@@ -499,7 +499,7 @@ export const en: typeof ru = {
   payShot: { transfer: 'Transfer', card: 'Card', record: 'Record', onShot: 'on the screenshot {{sum}}', saved: 'Payment recorded' },
   buy: { title: 'Order', supplier: 'Supplier', none: 'No parts with suppliers’ prices', when: 'When', go: 'Order · {{n}}', whens: { soon: 'Collect now', evening: 'Today 17:00', morning: 'Tomorrow 9:00', deliver: 'Deliver' }, kind: { oem: 'original', aftermarket: 'copy', used: 'used' } },
   qa: { title: 'Add', addedN: 'Added · {{n}}', undo: 'Remove {{name}}', addTyped: 'Add «{{name}}»', add: 'Add', labor: 'Labor', kind: 'What to add', auto: 'Auto', autoPlaceholder: 'A part, work or a service', fixed: 'fixed', templates: 'Templates', together: 'Often together', voice: 'Dictate', stop: 'Done', listening: 'Speak… {{time}}', hearing: 'The AI is listening…', voiceNone: 'Not heard — say it again', have: '✓ on the job', bought: 'bought from {{who}} · {{price}}' },
-  price: { add: 'Add a price', word: 'Price', cost: 'Cost', sell: 'Sell' },
+  price: { add: 'Add a price', word: 'Price', cost: 'Cost', sell: 'Sell', withVat: 'with VAT', noCarN: 'Car not said · {{n}}' },
   // v0.82: a line's own discount; the job's «Suppliers» sheet.
   lineOff: { title: 'Discount', amount: 'Amount', amountLabel: 'Discount, AED' },
   ask: { title: 'Suppliers', parts: 'Parts', who: 'To', search: 'Find a supplier', noParts: 'No parts', noSuppliers: 'Nobody found', send: 'Send · {{n}}', noWa: 'WhatsApp is not linked', sent: 'Sent to suppliers: {{n}}', queuedReview: 'Check and send · {{n}}', best: 'Best · {{n}}', textTitle: 'The request', noNumber: 'No number: {{names}}', used: 'used', answersFor: '{{make}} · answered {{n}}', replies: 'answers in ~{{time}}', top: 'Main', soldFor: 'Bought {{part}} for {{model}}', sold: 'Bought: {{part}}' },
@@ -1203,13 +1203,14 @@ export const en: typeof ru = {
     jobNo: 'No. {{n}}',
   },
   qi: {
-    sumClient: 'Customer pays',
+    sumClient: 'Customer',
     sumVat: 'incl. VAT {{vat}}',
     sumNoVat: 'no VAT',
-    sumCost: 'Cost with VAT',
+    sumCost: 'Cost + VAT',
     sumMargin: 'Margin',
     sumLeft: 'Left',
     partNo: 'Part no.',
+    partNoAdd: 'add',
     work: 'Labour',
     parts: 'Parts',
     frequent: 'Frequent',
@@ -1276,7 +1277,7 @@ export const en: typeof ru = {
     reissued: 'Done: credit note {{credit}}, new invoice {{invoice}}',
   },
   job: {
-    hist: { fill: 'Prices from history · {{n}}', fillNote: 'As bought for this car', put: 'Set', done: 'Prices from history: {{n}}', one: 'Cost from history: {{who}} · {{price}}', told: 'quote' },
+    hist: { fill: 'Prices from history · {{n}}', fillNote: 'As bought for this car', put: 'Set', done: 'Prices from history: {{n}}', one: 'Cost {{price}} · {{who}}', told: 'quote', set: 'set', each: 'each' },
     // v1.05.1: this part for this model was bought before (a supplier's invoice).
     boughtBefore: 'Bought from {{who}} · {{price}}',
     // v0.81: the quote's state in the job.
@@ -1336,6 +1337,7 @@ export const en: typeof ru = {
     unconfirm: 'Unconfirm',
     confirm: 'Confirm',
     unconfirmChip: 'Not confirmed',
+    unconfirmNote: 'left out of the quote and the invoice',
     includeN: 'Include · {{n}}',
     agreeOnDone_one: '{{count}} line agreed in person',
     agreeOnDone_few: '{{count}} lines agreed in person',
@@ -2533,8 +2535,8 @@ export const en: typeof ru = {
     days1: 'Tomorrow',
     days2: '2 days',
     days7: 'A week',
-    title: 'Options',
-    titleN: 'Options · {{n}}',
+    title: 'Offers',
+    titleN: 'Offers · {{n}}',
     new: 'Option',
     add: 'Add',
     cost: 'Option cost',
@@ -2624,6 +2626,7 @@ export const en: typeof ru = {
   // v0.66: the catalogues by the car's VIN — links (v0.85: the fitment of the AI's numbers went with its search).
   vinCats: {
     title: 'Catalogues by VIN',
+    more: '{{n}} more',
     noVin: 'No VIN',
     copied: 'VIN {{vin}} copied — paste it into the search',
   },

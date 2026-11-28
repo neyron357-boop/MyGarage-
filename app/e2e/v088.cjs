@@ -94,7 +94,7 @@ function photoTaken() {
   await settle(700);
   await page.locator('[data-line-unconfirmed]').scrollIntoViewIfNeeded();
   await page.locator('[data-line-unconfirmed]').click();
-  await page.waitForFunction(() => document.querySelector('[data-line-unconfirmed]')?.getAttribute('aria-pressed') === 'true');
+  await page.waitForFunction(() => document.querySelector('[data-line-unconfirmed]')?.getAttribute('data-on') === 'true');
   await settle(300);
   await page.screenshot({ path: path.join(OUT, 'phone-01-line-sheet.png') });
   await page.keyboard.press('Escape');

@@ -1,5 +1,5 @@
-import { ActionIcon, Autocomplete, Button, Group, Modal, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
-import { IconBuildingFactory2, IconCar, IconCheck, IconHelpCircle, IconListDetails, IconMinus, IconPlus, IconUser, IconX } from '@tabler/icons-react';
+import { ActionIcon, Autocomplete, Button, Group, Modal, SegmentedControl, Stack, Switch, Text, TextInput } from '@mantine/core';
+import { IconBuildingFactory2, IconCar, IconCheck, IconListDetails, IconTrash, IconMinus, IconPlus, IconUser, IconX } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -28,6 +28,7 @@ import { SendDialog, type SendRequest } from '../../ui/SendDialog';
 import { DaysChips, KindSegment, RequestButton, SupplierChips, WhoChips } from './PartTools';
 import { QtyAsk } from './QtyCheck';
 import { cleanOff, LineOffRow, type LineOff } from './LineOff';
+import { PriceLabel } from './PriceSheet';
 import { qtyShort } from '../../domain/sides';
 
 /**
@@ -368,7 +369,7 @@ export function LineSheet({
       photos: kept,
     });
   return (
-    <Modal opened={opened} onClose={onClose} title={item ? t(service ? 'job.addService' : kind === 'labor' ? 'job.addWork' : 'job.addPart') : service ? t('qi.addService') : kind === 'labor' ? t('qi.addWork') : t('qi.addPart')} classNames={{ content: 'sheet-grouped' }}>
+    <Modal opened={opened} onClose={onClose} title={item ? itemTitle(item, b.order.docLanguage) || t(service ? 'job.addService' : kind === 'labor' ? 'job.addWork' : 'job.addPart') : service ? t('qi.addService') : kind === 'labor' ? t('qi.addWork') : t('qi.addPart')} classNames={{ content: 'sheet-grouped' }}>
       <Stack gap="lg">
         {!item && !typing && (suggestions?.top.length ?? 0) > 0 && (
           // The usual ones, one tap each: two columns of tiles (name, last price) — all in sight, none off the side.
@@ -489,7 +490,7 @@ export function LineSheet({
               <div className="value">
                 <TextInput
                   aria-label={t('qi.partNo')}
-                  placeholder="—"
+                  placeholder={t('qi.partNoAdd')}
                   value={partNumber}
                   onChange={(e) => setPartNumber(e.currentTarget.value)}
                   autoComplete="off"
@@ -501,21 +502,6 @@ export function LineSheet({
                   rightSectionWidth={partNumber.trim() ? 40 : undefined}
                 />
               </div>
-            </div>
-          )}
-          {/* The catalogues by this car's VIN (v0.66): links — the manager looks the part up there by the car's VIN. */}
-          {kind === 'part' && <VinCatalogsRow car={{ vin: b.vehicle.vin, make: b.vehicle.make, model: b.vehicle.model, year: b.vehicle.year }} />}
-          {kind === 'part' && (
-            <div className="ios-row">
-              <SegmentedControl
-                fullWidth
-                value={part}
-                onChange={(v) => setPart(v as PartState)}
-                color={PART_COLOR[part]}
-                aria-label={t('job.partState')}
-                data={PART_STATES.map((s) => ({ value: s, label: t(`job.part.${s}`) }))}
-                style={{ flex: 1 }}
-              />
             </div>
           )}
         </div>
@@ -535,7 +521,7 @@ export function LineSheet({
               </FormRow>
             )}
             {(kind === 'part' || out) && (
-              <FormRow label={out ? t('outsource.cost') : t('qi.costShort')}>
+              <FormRow label={out ? t('outsource.cost') : <PriceLabel word={t('qi.costShort')} note={[counts && (qty ?? 1) > 1 ? t('job.hist.each') : '', t('qi.sumNoVat')].filter(Boolean).join(' · ')} />}>
                 <MoneyInput
                   label={undefined}
                   ariaLabel={out ? t('outsource.cost') : t('qi.cost')}
@@ -547,9 +533,7 @@ export function LineSheet({
                 />
               </FormRow>
             )}
-            <FormRow label={kind === 'part' ? t('qi.priceShort') : t('qi.price')}>
-              <MoneyInput label={undefined} ariaLabel={kind === 'part' ? t('qi.unitPrice') : t('qi.price')} value={price} onChange={setPrice} />
-            </FormRow>
+            {/* VAT before the price (v1.06.1, the audit of 29/11): how the price is typed is chosen before it is typed. */}
             <FormRow label="VAT">
               <SegmentedControl
                 value={mode}
@@ -557,6 +541,9 @@ export function LineSheet({
                 aria-label={t('item.vatMode.label')}
                 data={(['add', 'incl', 'none'] as const).map((m) => ({ value: m, label: t(`item.vatShort.${m}`, { rate }) }))}
               />
+            </FormRow>
+            <FormRow label={<PriceLabel word={kind === 'part' ? t('qi.priceShort') : t('qi.price')} note={[counts && (qty ?? 1) > 1 ? t('job.hist.each') : '', mode === 'incl' ? t('price.withVat') : t('qi.sumNoVat')].filter(Boolean).join(' · ')} />}>
+              <MoneyInput label={undefined} ariaLabel={kind === 'part' ? t('qi.unitPrice') : t('qi.price')} value={price} onChange={setPrice} />
             </FormRow>
             <LineOffRow value={off} onChange={setOff} />
           </RowGroup>
@@ -571,7 +558,7 @@ export function LineSheet({
                   {c.key === 'cost' && item?.costAi && cost === item.costPriceFils && <AiMark size={13} label={t('ai.costByAi')} />}
                 </span>
                 <span className="line-sum-value">
-                  <Money fils={c.fils} signed={c.key === 'margin'} roll />
+                  <Money fils={c.fils} signed={c.key === 'margin'} roll bare />
                 </span>
                 {c.note && <span className="line-sum-note">{c.note}</span>}
               </div>
@@ -579,22 +566,39 @@ export function LineSheet({
           </div>
         )}
 
+        {/* Where the part is (v1.06.1: after the prices — it changes later, as the part comes). */}
+        {kind === 'part' && (
+          <div className="ios-group">
+            <div className="ios-row">
+              <SegmentedControl
+                fullWidth
+                value={part}
+                onChange={(v) => setPart(v as PartState)}
+                color={PART_COLOR[part]}
+                aria-label={t('job.partState')}
+                data={PART_STATES.map((s) => ({ value: s, label: t(`job.part.${s}`) }))}
+                style={{ flex: 1 }}
+              />
+            </div>
+          </div>
+        )}
+
         {item?.approvalState === 'draft' && (
           // Not confirmed yet (v0.88, the owner: «отмечать позиции как неподтверждённые, чтобы они не попадали в смету или
-          // инвойс пока»): a tap, at once — out of the quote and the invoice; again — confirmed.
-          <div>
-            <button
-              type="button"
-              className="chip"
-              data-active={!!live?.unconfirmed}
-              aria-pressed={!!live?.unconfirmed}
-              data-line-unconfirmed
-              onClick={() => void run(async () => (await setUnconfirmed([item.id], !live?.unconfirmed), haptic('selection')))}
-            >
-              <IconHelpCircle size={16} stroke={2} style={{ verticalAlign: -3, marginRight: 6 }} color="var(--mantine-color-yellow-7)" aria-hidden />
-              {t('job.unconfirmChip')}
-            </button>
-          </div>
+          // инвойс пока»): a tap, at once — out of the quote and the invoice; again — confirmed. v1.06.1 (the audit of 29/11: a
+          // grey pill with a «?» — on or off?): a switch, and what it does said under its name.
+          <RowGroup mt={0}>
+            <FormRow label={<PriceLabel word={t('job.unconfirmChip')} note={t('job.unconfirmNote')} />}>
+              <Switch
+                checked={!!live?.unconfirmed}
+                aria-label={t('job.unconfirmChip')}
+                // the switch you see carries the mark (its box is hidden): what a test taps and reads
+                wrapperProps={{ 'data-line-unconfirmed': true, 'data-on': !!live?.unconfirmed } as Record<string, unknown>}
+                color="yellow"
+                onChange={() => void run(async () => (await setUnconfirmed([item.id], !live?.unconfirmed), haptic('selection')))}
+              />
+            </FormRow>
+          </RowGroup>
         )}
 
         {kind === 'part' && !own && (
@@ -604,10 +608,18 @@ export function LineSheet({
             {/* Ask the sellers (car, VIN, part, photos), and keep what each offered. */}
             <Group grow gap={8} mt="sm" wrap="nowrap">
               <RequestButton vehicle={b.vehicle} item={{ titleEn: picked?.titleEn || item?.titleEn || lineName(title.trim()), titleRu: undefined, partNumber: partNumber.trim() || undefined, qty: qty || 1 }} supplierId={supplierId} photoIds={kept} />
-              <Button variant={offersOpen ? 'filled' : 'light'} leftSection={<IconListDetails size={18} />} onClick={() => setOffersOpen((o) => !o)}>
+              <Button variant={offersOpen ? 'light' : 'default'} leftSection={<IconListDetails size={18} />} onClick={() => setOffersOpen((o) => !o)}>
                 {offers.length ? t('offer.titleN', { n: offers.length }) : t('offer.title')}
               </Button>
             </Group>
+          </div>
+        )}
+
+        {/* The catalogues by this car's VIN (v0.66): links — v1.06.1 (the audit of 29/11: eight pills in four rows above the
+            quantity and the price): below the supplier, the first two in sight, the rest a tap away. */}
+        {kind === 'part' && (
+          <div className="ios-group">
+            <VinCatalogsRow car={{ vin: b.vehicle.vin, make: b.vehicle.make, model: b.vehicle.model, year: b.vehicle.year }} fold />
           </div>
         )}
 
@@ -756,7 +768,7 @@ export function LineSheet({
           )}
         </div>
         {item && onDelete && (
-          <Button variant="subtle" color="red" onClick={onDelete}>
+          <Button variant="subtle" color="gray" leftSection={<IconTrash size={18} />} onClick={onDelete} mt={8} className="sheet-delete">
             {t('common.delete')}
           </Button>
         )}

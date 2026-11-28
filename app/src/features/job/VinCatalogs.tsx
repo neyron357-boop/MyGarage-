@@ -1,5 +1,6 @@
 import { notifications } from '@mantine/notifications';
 import { IconExternalLink } from '@tabler/icons-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isVin } from '../../domain/vin';
 import { vinCatalogs } from '../../domain/vinCatalogs';
@@ -13,8 +14,9 @@ type Car = { vin?: string; make?: string; model?: string; year?: number };
  * opens one on this car — the VIN in the address (EMEX, EXIST), else copied for pasting into its search. Links only: the
  * manager looks the part up there himself (v0.85 — the AI's catalogue search is gone).
  */
-export function VinCatalogsRow({ car }: { car: Car }) {
+export function VinCatalogsRow({ car, fold }: { car: Car; /** v1.06.1: the first two in sight, the rest a tap away. */ fold?: boolean }) {
   const { t } = useTranslation();
+  const [all, setAll] = useState(!fold);
   const v = (car.vin ?? '').toUpperCase().replace(/\s/g, '');
   const vin = isVin(v) ? v : '';
   const list = vinCatalogs(car);
@@ -25,7 +27,7 @@ export function VinCatalogsRow({ car }: { car: Car }) {
         {!vin && <span className="vin-cats-novin">{t('vinCats.noVin')}</span>}
       </div>
       <div className="chip-row wrap vin-cat-row">
-        {list.map((c) => (
+        {(all ? list : list.slice(0, 2)).map((c) => (
           <a
             key={c.id}
             className="chip vin-cat"
@@ -44,6 +46,11 @@ export function VinCatalogsRow({ car }: { car: Car }) {
             <IconExternalLink size={13} stroke={2} aria-hidden />
           </a>
         ))}
+        {!all && list.length > 2 && (
+          <button type="button" className="chip vin-cat-more" onClick={() => setAll(true)} data-vin-catalogs-more>
+            {t('vinCats.more', { n: list.length - 2 })}
+          </button>
+        )}
       </div>
     </div>
   );

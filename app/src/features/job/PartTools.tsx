@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
 import { canonicalMake } from '../../domain/carCatalog';
 import { formatPhone, normalizePhone } from '../../domain/phone';
-import { looksLikePhone, supplierMatches } from '../../domain/suppliers';
+import { looksLikePhone, shortSupplier, supplierMatches } from '../../domain/suppliers';
 import { starsOf } from '../../domain/supplierRank';
 import { loadTop, TOP_TABLES } from '../../services/supplierRank';
 import { useCalmQuery } from '../../ui/calmQuery';
@@ -73,7 +73,7 @@ export function SupplierChips({ value, onChange, make, service, label }: { value
     <>
       {/* v0.32: the search first — a tap, a name (or a number) typed, picked; a new one at the top of its list. Then the
           picked one and the usual ones, each name cut to a chip's width. */}
-      <div className="chip-row" ref={row} aria-label={label ?? t('job.supplier')}>
+      <div className="chip-row supplier-chip-row" ref={row} aria-label={label ?? t('job.supplier')}>
         <button type="button" className="chip chip-find" onClick={() => setPicker(true)} aria-label={t('suppliers.all')}>
           <IconSearch size={16} stroke={2.2} aria-hidden />
           {t('suppliers.find')}
@@ -93,7 +93,7 @@ function SupplierChip({ s, on, onTap, onHold }: { s: Supplier; on: boolean; onTa
   return (
     <button type="button" className="chip chip-supplier" data-active={on} data-supplier={s.id} title={s.name} {...press.handlers} onClick={() => !press.consumeClick() && onTap()}>
       {on && <IconCheck size={15} stroke={2.6} aria-hidden />}
-      <span className="chip-name">{s.name}</span>
+      <span className="chip-name">{shortSupplier(s.name)}</span>
     </button>
   );
 }

@@ -159,6 +159,8 @@ const TAPPABLE = [
   'button.papers-seller',
   'button.papers-photo',
   'button.supplier-papers',
+  // v1.06.1: a price of the book in «+ Цена»
+  'button.price-hint-row',
   // v0.81: a draft line's «+ Цена» and its price; the quick sheet's kinds, hints and «×».
   'button.price-add',
   'button.price-tap-row',

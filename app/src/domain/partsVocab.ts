@@ -206,6 +206,8 @@ const V: Entry[] = [
 
 /** English words spelt two ways, and words meaning the same on an invoice. */
 const EN_ALIAS: Record<string, string> = { disk: 'disc', rotor: 'disc', tire: 'tyre', hood: 'bonnet', windscreen: 'windshield', absorber: 'absorber', shocks: 'shock', damper: 'absorber', dampers: 'absorber', pulley: 'pulley', ac: 'ac', 'a/c': 'ac', aircon: 'ac', airconditioning: 'ac', lamp: 'light', lamps: 'light', bulbs: 'bulb', plugs: 'plug', trans: 'transmission', gear: 'gearbox', antifreeze: 'coolant' };
+/** Misspellings too far for the near-word search, put right (v1.06.1: «FRONT DEFERNTIAL RIGHT SEAL»). */
+const EN_TYPOS: Record<string, string> = { deferntial: 'differential', defrential: 'differential', diffrential: 'differential', diferential: 'differential', differntial: 'differential', defferential: 'differential', deferential: 'differential' };
 /** Side and kit words: allowed beside a name, said after it. */
 const EN_MODS: Record<string, string> = { lh: 'LH', left: 'LH', rh: 'RH', right: 'RH', kit: 'KIT', set: 'SET', pair: 'SET', pcs: '', pc: '', x2: '', x4: '', '2pcs': '', '4pcs': '' };
 const RU_MODS: [stem: string, mod: string][] = [['лев', 'LH'], ['прав', 'RH'], ['комплект', 'KIT'], ['набор', 'SET'], ['шт', ''], ['пар', 'SET']];
@@ -234,6 +236,8 @@ const slack = (len: number) => (len >= 9 ? 2 : len >= 5 ? 1 : 0);
 /** The known English word a typed word is, exactly or a letter or two off; '' when none. */
 function nearEn(typed: string): { word: string; exact: boolean } {
   const w = enWord(typed);
+  const typo = EN_TYPOS[typed.toLowerCase()];
+  if (typo) return { word: typo, exact: false };
   if (EN_WORDS.has(w)) return { word: w, exact: true };
   let best = '';
   let bestD = 3;

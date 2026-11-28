@@ -2583,3 +2583,18 @@ html.desk .desk-tab-new {
   height: 30px;
   margin: 0 0 3px 2px;
 }
+
+/* v1.06.1 (the audit of 29/11): a job's line has its price button at the right («+ Цена», its sum) — the strip under the
+   mouse lay over it, and the price could not be clicked: the strip ends before it (and before the grip); on a line with the
+   history's prices under it, the strip is the first line's height, not over the prices. */
+html.desk .list-row:has(> .price-add, > .price-tap-row) > .row-hover {
+  right: 136px;
+  padding-right: 4px;
+}
+html.desk .list-row:has(> .sort-grip):has(> .price-add, > .price-tap-row) > .row-hover {
+  right: 182px;
+}
+html.desk .list-row[data-below] > .row-hover {
+  bottom: auto;
+  height: 56px;
+}

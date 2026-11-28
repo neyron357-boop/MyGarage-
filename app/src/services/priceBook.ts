@@ -81,7 +81,8 @@ export async function priceHintsFor(itemId: string): Promise<{ hints: PriceHint[
   const part = lineName((item.titleEn || item.titleRu || '').trim());
   if (!part) return { hints: [], suppliers: new Map() };
   const [points, sups] = await Promise.all([db.priceBook.toArray(), db.suppliers.toArray()]);
-  const hints = priceHints(points, { part, make: vehicle?.make, model: vehicle?.model, vin: vehicle?.vin, itemId });
+  // The very part (v1.06.1: 0.9 — «BRACKET ASSY-ENGINE MTG» is a piece of a mount, not one), no work's price; six at most.
+  const hints = priceHints(points.filter((p) => !p.service), { part, make: vehicle?.make, model: vehicle?.model, vin: vehicle?.vin, itemId }, 6, 0.9);
   return { hints, suppliers: new Map(sups.map((s) => [s.id, s])) };
 }
 
@@ -128,6 +129,8 @@ export interface HistoryOffer {
   bought: boolean;
   /** The line as the invoice printed it. */
   name?: string;
+  /** The car it was bought for («Toyota Hiace»), as said. */
+  car?: string;
   kind: PricePoint['kind'];
   brand?: string;
 }
@@ -158,7 +161,7 @@ export async function historyOffersFor(orderId: string): Promise<Map<string, { o
     if (!hints.length) continue;
     const best = historyBest(hints);
     out.set(i.id, {
-      offers: hints.map(({ point: p, near }) => ({ id: p.id, supplierId: p.supplierId!, supplier: names.get(p.supplierId!) ?? '', fils: p.costFils!, at: p.at, near, bought: p.via === 'paper', ...(p.name ? { name: p.name } : {}), kind: p.kind, ...(p.brand ? { brand: p.brand } : {}) })),
+      offers: hints.map(({ point: p, near }) => ({ id: p.id, supplierId: p.supplierId!, supplier: names.get(p.supplierId!) ?? '', fils: p.costFils!, at: p.at, near, bought: p.via === 'paper', ...(p.name ? { name: p.name } : {}), ...(p.make ? { car: [p.make, p.model].filter(Boolean).join(' ') } : {}), kind: p.kind, ...(p.brand ? { brand: p.brand } : {}) })),
       ...(best ? { best: best.point.id } : {}),
     });
   }

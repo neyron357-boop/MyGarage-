@@ -639,8 +639,8 @@ html.kb .screen > .screen-bottom {
      between the floating bars, easing out over the top third. */
   background: linear-gradient(
     to top,
-    color-mix(in srgb, var(--app-canvas) 98%, transparent) 0%,
-    color-mix(in srgb, var(--app-canvas) 90%, transparent) 40%,
+    color-mix(in srgb, var(--app-canvas) 100%, transparent) 0%,
+    color-mix(in srgb, var(--app-canvas) 96%, transparent) 40%,
     color-mix(in srgb, var(--app-canvas) 55%, transparent) 70%,
     color-mix(in srgb, var(--app-canvas) 0%, transparent) 100%
   );
@@ -11225,61 +11225,67 @@ button.supplier-papers .supplier-stats {
   color: var(--mantine-color-teal-7);
 }
 
-/* v1.06: the history's prices of a part on the job — under its name, a row of chips (who, how much, which car, when); the one
-   on the line in teal. Its own row under the line's words; never cut: the supplier shortened, the rest whole. */
+/* v1.06 → v1.06.1 (the audit of 29/11): the history's prices of a part on the job — a block under the line, the whole row
+   wide. A chip: the short name and the price on top, then «set · each · the car · when» — wrapped, never cut; the one set —
+   a tint and a check, not a loud fill. */
 .hist-offers {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   margin-top: 6px;
   width: 100%;
 }
 .chip.hist-offer {
-  /* two lines: who; how much, for which car, when */
   display: inline-flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
   gap: 1px;
   max-width: 100%;
-  text-align: left;
+  min-width: 0;
   height: auto;
   min-height: 44px;
-  padding: 5px 12px;
+  padding: 6px 12px;
   border-radius: 14px;
-  font-size: 13px;
+  text-align: left;
+  white-space: normal;
   color: var(--mantine-color-teal-8);
   background: var(--mantine-color-teal-light);
+  box-shadow: inset 0 0 0 1px transparent;
 }
 .chip.hist-offer[data-near='1'] {
-  color: var(--app-label-2);
+  color: var(--mantine-color-text);
   background: var(--app-fill, rgba(120, 120, 128, 0.12));
 }
 .chip.hist-offer[data-active] {
-  color: #fff;
-  background: var(--mantine-color-teal-filled);
+  color: var(--mantine-color-teal-8);
+  background: var(--mantine-color-teal-light);
+  box-shadow: inset 0 0 0 1.5px var(--mantine-color-teal-6);
 }
-.chip.hist-offer .chip-note {
-  color: inherit;
-  opacity: 0.75;
-  margin-left: 2px;
-  white-space: nowrap;
-}
-.hist-offer-top,
-.hist-offer-sub {
+.hist-offer-top {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   max-width: 100%;
   min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
 }
 .hist-offer-who {
-  max-width: 220px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 600;
+}
+.hist-offer-price {
+  flex-shrink: 0;
+}
+.hist-offer-sub {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  opacity: 0.75;
+  overflow-wrap: anywhere;
 }
 /* v1.06: a suggestion bought for this car before — the car and from whom, in teal (its make only — grey). */
 .qa-bought {
@@ -11315,4 +11321,131 @@ button.supplier-papers .supplier-stats {
   -webkit-box-orient: vertical;
   overflow: hidden;
   font-weight: 600;
+}
+
+/* v1.06.1: a block under a row, the row's whole width from where its words begin (the history's prices of a job's part —
+   in the words' narrow column they were cut). */
+.list-row[data-below] {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.list-row[data-below] > .row-below {
+  flex-basis: 100%;
+  min-width: 0;
+  /* where the line's words begin: its mark, its photo and the gaps between */
+  padding: 0 0 12px 84px;
+}
+.list-row[data-below] > .row-below .hist-offers {
+  margin-top: 0;
+}
+
+/* v1.06.1 (the audit of 29/11) — the prices of a line. */
+/* A price field's name, and under it what the figure is («each · without VAT»). */
+.price-label {
+  display: inline-flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+.price-label-note {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--app-label-2);
+}
+/* The price book: a row each — the short name, the price in a column at the right; what it was, which car, when under them. */
+.price-hint-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 14px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: var(--app-card);
+  box-shadow: inset 0 0 0 1px var(--app-hairline);
+  cursor: pointer;
+  transition: transform var(--dur-0) var(--spring);
+}
+.price-hint-row:active {
+  transform: scale(0.98);
+}
+.price-hint-row[data-active] {
+  background: color-mix(in srgb, var(--mantine-color-teal-6) 10%, var(--app-card));
+  box-shadow: inset 0 0 0 1.5px var(--mantine-color-teal-6);
+}
+.price-hint-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.price-hint-row[data-active] .price-hint-top {
+  color: var(--mantine-color-teal-8);
+}
+.price-hint-top .price-hint-who {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.price-hint-price {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.price-hint-note {
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--app-label-2);
+  overflow-wrap: anywhere;
+}
+.chip.price-hints-more {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+/* The line's sums: each name whole (two lines if it must), the figure without «AED», never past the sheet's edge. */
+.line-sum-label {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.2;
+}
+.line-sum-note {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+.line-sum-value {
+  font-size: 19px;
+}
+/* The part's card (v1.06.1, the audit of 29/11). */
+/* The suppliers' row: its edge fades where it goes on (a name cut by the screen's edge read as a mistake). */
+.supplier-chip-row {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  padding-right: 28px;
+}
+/* The supplier picked: a tint and its check, not a loud fill (red read as an error). */
+.chip.chip-supplier[data-active='true'] {
+  color: var(--mantine-color-cobalt-8);
+  background: color-mix(in srgb, var(--mantine-color-cobalt-6) 14%, var(--app-card));
+  box-shadow: inset 0 0 0 1.5px var(--mantine-color-cobalt-6);
+}
+[data-mantine-color-scheme='dark'] .chip.chip-supplier[data-active='true'] {
+  color: var(--mantine-color-cobalt-2);
+}
+.chip.vin-cat-more {
+  color: var(--mantine-color-cobalt-7);
+}
+/* «Удалить» under «Сохранить»: grey, apart — not the main button's colour. */
+.sheet-delete {
+  color: var(--app-label-2);
 }

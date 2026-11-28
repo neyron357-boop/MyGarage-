@@ -238,7 +238,7 @@ const READS = {
   await page.goto(BASE + `#/orders/${jobId}`);
   await top('.price-add').first().waitFor({ timeout: 10000 });
   await top('.price-add').first().click();
-  const hint = page.locator('[data-price-hints] .price-hint').first();
+  const hint = page.locator('[data-price-hints] [data-price-hint]').first();
   await hint.waitFor({ timeout: 8000 });
   await settle(500);
   await shot('phone-08-price-hint');
@@ -278,6 +278,18 @@ const READS = {
     return i?.costPriceFils === undefined && !i?.costFrom;
   }, jobId);
   check(undone, '«Отменить» — the cost gone again');
+  // v1.06.1: the part's card — its name as the title, the prices before the catalogues (folded), a switch for «не подтверждена»
+  await top('.list-row .title').filter({ hasText: 'BRAKE' }).first().click();
+  const card2 = page.locator('.mantine-Modal-content').last();
+  await card2.waitFor({ timeout: 8000 });
+  await settle(700);
+  await shot('phone-12-part-card-top');
+  check((await card2.locator('[data-vin-catalogs] a[data-catalog]').count()) <= 2, 'the catalogues folded to two');
+  await card2.locator('.mantine-Modal-body').evaluate((el) => el.closest('.mantine-Modal-content').scrollTo(0, 99999));
+  await settle(500);
+  await shot('phone-12b-part-card-bottom');
+  await page.keyboard.press('Escape');
+  await settle(600);
   // v1.06: the suggestions — the part bought for this car, said with a car
   await top('[data-add-line]').click();
   await settle(600);
@@ -330,6 +342,26 @@ const READS = {
   await desk.locator('[data-paper]').first().click();
   await desk.waitForTimeout(1200);
   await desk.screenshot({ path: `${OUT}/desk-02-paper.png` });
+  // v1.06.1: the PC — a Hiace job's part with the history's prices under it, and its «+ Цена»
+  await desk.keyboard.press('Escape');
+  const deskJob = await desk.evaluate(async () => {
+    const { createCustomer } = await import('/src/services/customers.ts');
+    const { checkIn } = await import('/src/services/orders.ts');
+    const { addItem } = await import('/src/services/estimate.ts');
+    const c = await createCustomer({ name: 'Desk Test', phone: '050 111 2233', preferredChannel: 'whatsapp', docLanguage: 'en', type: 'individual' });
+    const o = await checkIn({ customerId: c.id, plate: { emirate: 'DXB', code: 'J', number: '55511' }, make: 'Toyota', model: 'Hiace', name: c.name, phone: c.phone, docLanguage: 'en', complaint: '', arrivedNow: true });
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Front brake pads', unitPriceFils: 0 });
+    return o.id;
+  });
+  await desk.goto(BASE + '#/orders/' + deskJob);
+  await desk.locator('[data-hist-offers]').first().waitFor({ timeout: 15000 });
+  await desk.waitForTimeout(800);
+  await desk.screenshot({ path: path.join(OUT, "desk-03-job-history.png") });
+  check((await desk.locator('[data-hist-offers] .hist-offer').count()) >= 1, 'PC: the history’s prices under the part');
+  await desk.locator('.price-add:visible').first().click();
+  await desk.locator('[data-price-hints]').waitFor({ timeout: 8000 });
+  await desk.waitForTimeout(600);
+  await desk.screenshot({ path: path.join(OUT, "desk-04-price.png") });
   await deskCtx.close();
 
   await browser.close();

@@ -97,7 +97,7 @@ export function undoToast(message: ReactNode, undoLabel: string, onUndo: () => v
 
 /* ---------------- Money ---------------- */
 
-export function Money({ fils, size, fw, c, display, roll, signed }: { fils: number; size?: string; fw?: number; c?: string; display?: boolean; /** Runs to a new value instead of blinking to it (totals, balances). */ roll?: boolean; /** Money in: "+" before it (a book of ins and outs). */ signed?: boolean }) {
+export function Money({ fils, size, fw, c, display, roll, signed, bare }: { fils: number; size?: string; fw?: number; c?: string; display?: boolean; /** Runs to a new value instead of blinking to it (totals, balances). */ roll?: boolean; /** Money in: "+" before it (a book of ins and outs). */ signed?: boolean; /** v1.06.1: without «AED» — a column of the job's lines, a chip (the room is the name's). */ bare?: boolean }) {
   const lang = useLang();
   const shown = useRolling(fils, !!roll);
   // Sized by the final figure, so the cell does not twitch while the digits run.
@@ -107,7 +107,7 @@ export function Money({ fils, size, fw, c, display, roll, signed }: { fils: numb
     <Text span size={size} fz={size ? undefined : 'inherit'} fw={fw ?? (display ? undefined : 600)} c={c} className={display ? 'money display' : 'money'} style={{ '--chars': s.length } as React.CSSProperties}>
       {signed && fils > 0 && '+'}
       <Figure text={roll ? formatAed(shown, lang, false) : s} />
-      <span className="cur">AED</span>
+      {!bare && <span className="cur">AED</span>}
     </Text>
   );
 }
@@ -646,6 +646,8 @@ export function ListRow({
   leading,
   dim,
   grip,
+  titleClamp = 3,
+  below,
   'data-route': route,
 }: {
   left?: ReactNode;
@@ -666,6 +668,10 @@ export function ListRow({
   dim?: boolean;
   /** The handle that moves the row in edit mode (≡, `ui/sortable.ts`), at its very end. */
   grip?: ReactNode;
+  /** How many lines the title may take (0 — all: a job's line, its whole name — v1.06.1). */
+  titleClamp?: number;
+  /** A block of its own under the title and subtitle (v1.06.1: the history's prices of a job's part). */
+  below?: ReactNode;
   /** The screen the row opens (v0.89): on a PC a right click opens it in a new tab (App.tsx `DeskRouteMenu`). */
   'data-route'?: string;
 }) {
@@ -720,6 +726,7 @@ export function ListRow({
       }}
       data-selected={selected || undefined}
       data-done={dim || undefined}
+      data-below={below ? true : undefined}
       data-route={route}
       aria-pressed={selected}
       className={`list-row${onClick ? ' clickable' : ''}${swipes ? ' swipe-row' : ''}`}
@@ -735,7 +742,7 @@ export function ListRow({
       {leading && action(leading, true)}
       {left}
       <div className="body">
-        <Text className="title" lineClamp={3} component="div">
+        <Text className="title" lineClamp={titleClamp || undefined} component="div">
           {title}
         </Text>
         {subtitle && (
@@ -747,6 +754,7 @@ export function ListRow({
       {right}
       {chevron && <IconChevronRight size={18} stroke={2.4} className="chevron" aria-hidden />}
       {grip}
+      {below && <div className="row-below">{below}</div>}
       {desk && swipes && (
         <span className="row-hover">
           {[leading, trailing]
@@ -1211,7 +1219,12 @@ export function MoneyInput({
 }) {
   // A filled-in amount reads as the app writes amounts: "31,5" in Russian, "31.5" in English.
   const lang = useLang();
-  const asText = (fils: number | undefined) => (fils === undefined ? '' : lang === 'ru' ? String(fils / 100).replace('.', ',') : String(fils / 100));
+  // Two figures after the point when there are any (v1.06.1, the audit of 29/11: «202.5» beside «637.88»).
+  const asText = (fils: number | undefined) => {
+    if (fils === undefined) return '';
+    const s = fils % 100 === 0 ? String(fils / 100) : (fils / 100).toFixed(2);
+    return lang === 'ru' ? s.replace('.', ',') : s;
+  };
   const [text, setText] = useState(() => asText(value));
   useEffect(() => {
     const parsed = parseAed(text);

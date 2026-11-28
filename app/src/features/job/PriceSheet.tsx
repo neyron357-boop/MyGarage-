@@ -1,5 +1,8 @@
 import { Button, Modal, Stack } from '@mantine/core';
 import { useEffect, useState } from 'react';
+import { IconCheck, IconChevronDown } from '@tabler/icons-react';
+import { shortSupplier } from '../../domain/suppliers';
+import type { PricePoint } from '../../domain/types';
 import { useTranslation } from 'react-i18next';
 import { itemAmounts, itemCostPaid, itemTitle } from '../../domain/items';
 import { formatAed, roundFils, withMarkup } from '../../domain/money';
@@ -35,6 +38,8 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
   const [price, setPrice] = useState<number>();
   // The line's own discount (v0.82).
   const [off, setOff] = useState<LineOff>();
+  // The prices of a car not said (v1.06.1, the audit of 29/11: four of five, beside the one bought for this make — not to compare): folded.
+  const [noCarOpen, setNoCarOpen] = useState(false);
   const i = item;
   const incl = b.settings.pricesIncludeVat;
   const taxRate = i?.vatRateBp ? i.vatRateBp : b.settings.vatRateBp;
@@ -48,12 +53,19 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
     if (!opened || !i) return;
     setCost(i.costPriceFils);
     setOff(i.lineOff);
+    setNoCarOpen(false);
     const p = enteredPrice(i, taxRate, mode);
     setPrice(p > 0 ? p : undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened, i?.id]);
   if (!i) return null;
   const qty = i.qty || 1;
+  /** A price of the book taken: the cost, and the customer's price with it while it is the markup's (or none). */
+  const take = (p: PricePoint) => {
+    haptic('selection');
+    if (!price || price === fromCost(cost)) setPrice(fromCost(p.costFils));
+    setCost(p.costFils);
+  };
   const priced = { ...priceFromEntered(price ?? 0, taxRate, mode), vatRateBp: rateFor(mode, taxRate) };
   const total = price ? itemAmounts({ ...i, ...priced, lineOff: cleanOff(off) }) : undefined;
   const paid = costs && cost !== undefined ? (part ? itemCostPaid({ kind: 'part', costPriceFils: cost, qty, vatRateBp: priced.vatRateBp, purchaseVatFils: cost === i.costPriceFils ? i.purchaseVatFils : undefined }) : roundFils(cost * qty)) : undefined;
@@ -85,7 +97,7 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
       <Stack gap="md" onKeyDown={(e) => e.key === 'Enter' && !(e.nativeEvent as KeyboardEvent).isComposing && (e.preventDefault(), void save())}>
         <div className="ios-group">
           {costs && (
-            <FormRow label={t('price.cost')}>
+            <FormRow label={<PriceLabel word={t('price.cost')} note={[qty !== 1 ? t('job.hist.each') : '', t('qi.sumNoVat')].filter(Boolean).join(' · ')} />}>
               <MoneyInput
                 label={undefined}
                 ariaLabel={t('price.cost')}
@@ -100,7 +112,7 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
               />
             </FormRow>
           )}
-          <FormRow label={t('price.sell')}>
+          <FormRow label={<PriceLabel word={t('price.sell')} note={[qty !== 1 ? t('job.hist.each') : '', mode === 'incl' ? t('price.withVat') : mode === 'none' ? t('qi.sumNoVat') : t('qi.sumNoVat')].filter(Boolean).join(' · ')} />}>
             <MoneyInput label={undefined} ariaLabel={t('price.sell')} value={price} autoFocus={!costs} leftSection={qty !== 1 ? `${qty} ×` : undefined} onChange={setPrice} />
           </FormRow>
           <LineOffRow value={off} onChange={setOff} />
@@ -108,34 +120,25 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
         {!!hints?.hints.length && (
           <div className="price-hints" data-price-hints>
             <span className="price-hints-title">{t('priceBook.hint')}</span>
-            <div className="chip-row wrap">
-              {hints.hints.map(({ point: p, near }) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className="chip price-hint"
-                  data-active={cost === p.costFils || undefined}
-                  onClick={() => {
-                    haptic('selection');
-                    if (!price || price === fromCost(cost)) setPrice(fromCost(p.costFils));
-                    setCost(p.costFils);
-                  }}
-                  data-price-hint={p.id}
-                >
-                  <span className="price-hint-who">{hints.suppliers.get(p.supplierId ?? '')?.name ?? t('priceBook.someone')}</span>
-                  <Money fils={p.costFils!} />
-                  <span className="chip-note">
-                    {(p.via === 'paper'
-                      ? // bought (v1.05.1): the line as its invoice printed it, the car, the month
-                        [p.name, near === 0 && !p.make ? t('suppliers.bought.noCar') : t(`priceBook.hintNear.${near}`), `${t('papers.paperWord')} ${p.at.slice(5, 7)}/${p.at.slice(0, 4)}`]
-                      : [t(p.kind === 'oem' ? 'priceBook.oem' : p.kind === 'used' ? 'priceBook.used' : 'priceBook.copy'), p.brand, t(`priceBook.hintNear.${near}`)]
-                    )
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </span>
-                </button>
+            {/* v1.06.1 (the audit of 29/11): one row each, the price in a column at the right; under it, always the same: what it
+                was called · for which car · where from and when; the one taken — a tint and a check; a car not said — folded. */}
+            {hints.hints
+              .filter((h) => !!h.point.make || h.near > 0)
+              .map(({ point: p }) => (
+                <PriceHintRow key={p.id} p={p} who={hints.suppliers.get(p.supplierId ?? '')?.name} on={cost === p.costFils} onTake={() => take(p)} />
               ))}
-            </div>
+            {hints.hints.some((h) => !h.point.make && h.near === 0) && (
+              <>
+                <button type="button" className="chip price-hints-more" aria-expanded={noCarOpen} onClick={() => setNoCarOpen((v) => !v)} data-price-nocar>
+                  {t('price.noCarN', { n: hints.hints.filter((h) => !h.point.make && h.near === 0).length })}
+                  <IconChevronDown size={16} stroke={2.2} style={{ transform: noCarOpen ? 'rotate(180deg)' : undefined }} aria-hidden />
+                </button>
+                {noCarOpen &&
+                  hints.hints
+                    .filter((h) => !h.point.make && h.near === 0)
+                    .map(({ point: p }) => <PriceHintRow key={p.id} p={p} who={hints.suppliers.get(p.supplierId ?? '')?.name} on={cost === p.costFils} onTake={() => take(p)} />)}
+              </>
+            )}
           </div>
         )}
         {cells.length > 0 && (
@@ -144,17 +147,54 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
               <div key={c.key} className="line-sum-cell" data-sum={c.key} data-tone={c.tone}>
                 <span className="line-sum-label">{c.label}</span>
                 <span className="line-sum-value">
-                  <Money fils={c.fils} signed={c.key === 'margin'} roll />
+                  <Money fils={c.fils} signed={c.key === 'margin'} roll bare />
                 </span>
                 {c.note && <span className="line-sum-note">{c.note}</span>}
               </div>
             ))}
           </div>
         )}
-        <Button size="lg" fullWidth loading={busy} disabled={!price} onClick={() => void save()}>
-          {t('common.save')}
-        </Button>
+        {/* Pinned to the bottom (v1.06.1: five prices pushed it out of sight) */}
+        <div className="sheet-footer">
+          <Button size="lg" fullWidth loading={busy} disabled={!price} onClick={() => void save()}>
+            {t('common.save')}
+          </Button>
+        </div>
       </Stack>
     </Modal>
+  );
+}
+
+/** A price field's name and, under it, what the figure is (one piece · without VAT) — the audit of 29/11: «Cost 150» for three? */
+export function PriceLabel({ word, note }: { word: string; note: string }) {
+  return (
+    <span className="price-label">
+      {word}
+      {note && <span className="price-label-note">{note}</span>}
+    </span>
+  );
+}
+
+/**
+ * A price of the book (v1.06.1): the supplier's short name and the price in a column at the right; under them, always in this
+ * order — the line as it was called (an invoice's, its leading «*» gone), the car it was for (or «car not said»), where from
+ * and when. Taken — tinted, with a check.
+ */
+function PriceHintRow({ p, who, on, onTake }: { p: PricePoint; who?: string; on: boolean; onTake: () => void }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const printed = (p.name ?? '').replace(/^[^\p{L}\p{N}]+/u, '').trim();
+  const car = p.make ? [p.make, p.model].filter(Boolean).join(' ') : t('suppliers.bought.noCar');
+  const when = `${p.at.slice(5, 7)}/${p.at.slice(0, 4)}`;
+  const from = p.via === 'paper' ? `${t('papers.paperWord')} ${when}` : `${t('job.hist.told')} ${when}`;
+  return (
+    <button type="button" className="price-hint-row" data-active={on || undefined} aria-pressed={on} onClick={onTake} data-price-hint={p.id}>
+      <span className="price-hint-top">
+        {on && <IconCheck size={15} stroke={2.8} aria-hidden />}
+        <span className="price-hint-who">{who ? shortSupplier(who) : t('priceBook.someone')}</span>
+        <span className="price-hint-price tnum">{formatAed(p.costFils ?? 0, lang, false)}</span>
+      </span>
+      <span className="price-hint-note">{[printed && printed !== p.part ? printed : p.part, p.brand, car, from, p.kind === 'oem' ? t('priceBook.oem') : p.kind === 'used' ? t('priceBook.used') : ''].filter(Boolean).join(' · ')}</span>
+    </button>
   );
 }

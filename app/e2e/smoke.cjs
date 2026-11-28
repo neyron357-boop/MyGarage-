@@ -1345,7 +1345,7 @@ async function launchBrowser() {
     // Several of a part: the price of one, the line's total under it; Enter saves.
     await front('.list-row').filter({ hasText: 'Spark plug' }).click();
     await dlg.getByRole('button', { name: 'Изменить цену' }).click();
-    if ((await price.inputValue()) !== '31,5') throw new Error(`the price of one part, not ${await price.inputValue()}`);
+    if ((await price.inputValue()) !== '31,50') throw new Error(`the price of one part, not ${await price.inputValue()}`);
     await price.fill('25');
     await dlg.getByText(/= 100,00/).waitFor();
     await shot('35b-price-per-unit');
@@ -1529,7 +1529,7 @@ async function launchBrowser() {
     await labour.waitFor({ state: 'detached' });
     await front('.list-row').filter({ hasText: 'Headlight LH' }).first().click();
     await dlg.getByLabel('Номер').fill('81150-06B20');
-    await dlg.getByRole('button', { name: /^Варианты/ }).click();
+    await dlg.getByRole('button', { name: /^Предложения/ }).click();
     await dlg.getByText('Вариант', { exact: true }).click();
     await dlg.getByLabel('Закупка варианта').fill('300');
     await dlg.getByRole('button', { name: 'Добавить', exact: true }).click();
@@ -2168,7 +2168,7 @@ async function launchBrowser() {
     await phone.fill('056 909 1357');
     await top().locator('button.suggest[data-twin]').waitFor({ state: 'detached' });
     await top().getByRole('button', { name: 'Сохранить' }).click();
-    const chip = line.locator('[aria-label="Поставщик"] button.chip[data-active="true"]').filter({ hasText: 'DEIRA AUTO SPARES' });
+    const chip = line.locator('[aria-label="Поставщик"] button.chip[data-active="true"][title="DEIRA AUTO SPARES"]');
     await chip.waitFor();
     const kept = await page.evaluate(async () => (await (await import('/src/db/db.ts')).db.suppliers.filter((s) => s.name === 'DEIRA AUTO SPARES').toArray()).map((s) => [s.phone, s.makes?.join(), s.cardMediaIds?.length]));
     if (JSON.stringify(kept) !== JSON.stringify([['+971569091357', job.make, 1]])) throw new Error('kept as ' + JSON.stringify(kept));
@@ -3587,6 +3587,9 @@ async function launchBrowser() {
       await front('.list-row').filter({ hasText: 'ENGINE BELT' }).click();
       const cats = dlg.locator('[data-vin-catalogs] a[data-catalog]');
       await cats.first().waitFor();
+      // v1.06.1: the first two in sight, the rest a tap away
+      if ((await cats.count()) !== 2) throw new Error('the catalogues folded to two: ' + (await cats.count()));
+      await dlg.locator('[data-vin-catalogs-more]').click();
       const ids = await cats.evaluateAll((as) => as.map((a) => a.dataset.catalog));
       if (ids[0] !== 'emex' || ids[1] !== 'catcar' || ids.length !== 8) throw new Error('the catalogues’ order: ' + ids.join());
       const emex = await dlg.locator('[data-vin-catalogs] a[data-catalog="emex"]').evaluate((a) => [a.getAttribute('href'), a.getAttribute('target')]);

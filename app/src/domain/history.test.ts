@@ -3,6 +3,8 @@ import { withBought } from './linePrices';
 import { isWorkLine, lineOf, twinSweep } from './papers';
 import { historyBefore, historyBest, historyOffers, historyPatch, searchBought } from './priceBook';
 import { quickMatches } from './quickAdd';
+import { matchPartName } from './partsVocab';
+import { shortSupplier } from './suppliers';
 import { rankForJob, supplierUse, type BoughtLine } from './supplierRank';
 import type { OrderItem, PricePoint, Supplier, SupplierPaper } from './types';
 
@@ -142,5 +144,20 @@ describe('v1.06: the papers — work lines, a maker as the brand, the same paper
     expect(twinSweep([p('a', {}), p('bb', { date: '2027-01-20', totalFils: 5000 })]).size).toBe(0);
     expect(twinSweep([two[0], { ...two[1], alone: true }]).size).toBe(1);
     expect(twinSweep([{ ...two[0], alone: true }, two[1]]).size).toBe(0);
+  });
+});
+
+describe('v1.06.1: the audit of 29/11 — names as a chip says them, a misspelling put right', () => {
+  it('a supplier’s short name: the trade and legal words at its end gone, a branch gone, capitals as a name', () => {
+    expect(shortSupplier('Desert Star Auto Spare Parts Trading LLC')).toBe('Desert Star');
+    expect(shortSupplier('BLUE GULF AUTO SPARE PARTS L.L.C.SP - BRANCH 2')).toBe('Blue Gulf');
+    expect(shortSupplier('Al Noor Trading LLC (BR.1)')).toBe('Al Noor');
+    expect(shortSupplier('Sand Hill Auto Spare Parts Trading — Branch')).toBe('Sand Hill');
+    expect(shortSupplier('Sand Tyres')).toBe('Sand Tyres');
+    // nothing but the trade's words — the name as it is
+    expect(shortSupplier('Auto Parts')).toBe('Auto Parts');
+  });
+  it('«DEFERNTIAL» — DIFFERENTIAL', () => {
+    expect(matchPartName('FRONT DEFERNTIAL RIGHT SEAL')).toMatchObject({ fixed: 'FRONT DIFFERENTIAL RIGHT SEAL', changed: true });
   });
 });

@@ -109,3 +109,30 @@ export function alreadyInBase<T extends Pick<Supplier, 'id' | 'name' | 'phone' |
   const name = v.name ? key(v.name) : '';
   return name.length >= 3 ? others.find((s) => key(s.name) === name) : undefined;
 }
+
+/* ---------- A supplier's name, short (v1.06.1) ---------- */
+
+/** The words a trade name ends with that say nothing of who it is («… Auto Spare Parts Trading L.L.C.SP»). */
+const TAIL = new Set(['llc', 'l.l.c', 'l.l.c.', 'l.l.c.sp', 'llc.sp', 'l', 'c', 'sp', 's.p', 'fze', 'fzco', 'fzc', 'est', 'est.', 'co', 'co.', 'company', 'trading', 'tr', 'tr.', 'trd', 'general', 'auto', 'autos', 'automotive', 'spare', 'spear', 'spares', 'parts', 'part', 'branch', 'br', 'br.', 'int', 'sole', 'proprietorship', 'motor', 'motors', 'a/c', 'ac', 'and', '&', '-', '—']);
+
+/**
+ * The name as a chip says it (the audit of 29/11: «Desert Star Auto Spare Pa…», «BLUE GULF AUTO …», «Al Noor Trading LLC (B…» —
+ * cut at what says nothing, in capitals or not): the legal and trade words at its end gone, a branch in brackets gone, capitals
+ * written as a name («BLUE GULF» — «Blue Gulf»). Nothing left — the name as it is. Only for showing: the name is kept whole.
+ */
+export function shortSupplier(name: string): string {
+  const raw = (name ?? '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\s[-—–]\s*branch\b.*$/i, ' ')
+    .replace(/[—–]\s*branch.*$/i, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const words = raw.split(' ');
+  while (words.length > 1 && TAIL.has(words[words.length - 1].toLowerCase().replace(/,$/, ''))) words.pop();
+  const left = words.join(' ').replace(/[\s,.\-&]+$/, '').trim();
+  // Only the trade's own words were there («Auto Parts»): the name as it is.
+  const short = left && !(words.length === 1 && TAIL.has(left.toLowerCase())) ? left : raw || name;
+  const letters = short.replace(/[^A-Za-z]/g, '');
+  // In capitals: as a name, short words of two letters too («AL» — «Al»); else as written.
+  return letters.length > 2 && letters === letters.toUpperCase() ? short.toLowerCase().replace(/(^|[\s\-/(])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase()) : short;
+}

@@ -503,7 +503,7 @@ export const ru = {
   payShot: { transfer: 'Перевод', card: 'Карта', record: 'Записать', onShot: 'на скрине {{sum}}', saved: 'Оплата записана' },
   buy: { title: 'Заказать', supplier: 'Поставщик', none: 'Нет деталей с ценами поставщиков', when: 'Когда', go: 'Заказать · {{n}}', whens: { soon: 'Заберём сейчас', evening: 'Сегодня 17:00', morning: 'Завтра 9:00', deliver: 'Привезите' }, kind: { oem: 'оригинал', aftermarket: 'копия', used: 'б/у' } },
   qa: { title: 'Добавить', addedN: 'Добавлено · {{n}}', undo: 'Убрать {{name}}', addTyped: 'Добавить «{{name}}»', add: 'Добавить', labor: 'Работа', kind: 'Что добавить', auto: 'Авто', autoPlaceholder: 'Запчасть, работа или услуга', fixed: 'исправлено', templates: 'Шаблоны', together: 'Часто вместе', voice: 'Надиктовать', stop: 'Готово', listening: 'Говорите… {{time}}', hearing: 'ИИ слушает…', voiceNone: 'Не расслышал — скажите ещё раз', have: '✓ уже есть', bought: 'брали у {{who}} · {{price}}' },
-  price: { add: 'Добавить цену', word: 'Цена', cost: 'Закупка', sell: 'Продажа' },
+  price: { add: 'Добавить цену', word: 'Цена', cost: 'Закупка', sell: 'Продажа', withVat: 'с VAT', noCarN: 'Без машины · {{n}}' },
   // v0.82: скидка строки; лист «Поставщики» заказа.
   lineOff: { title: 'Скидка', amount: 'Сумма', amountLabel: 'Скидка, AED' },
   ask: { title: 'Поставщики', parts: 'Детали', who: 'Кому', search: 'Найти поставщика', noParts: 'Нет запчастей', noSuppliers: 'Никого не нашлось', send: 'Отправить · {{n}}', noWa: 'WhatsApp не подключён', sent: 'Отправлено поставщикам: {{n}}', queuedReview: 'Проверьте и отправьте · {{n}}', best: 'Лучшие · {{n}}', textTitle: 'Текст заявки', noNumber: 'Без номера: {{names}}', used: 'б/у', answersFor: '{{make}} · ответил {{n}}', replies: 'отвечает за ~{{time}}', top: 'Главный', soldFor: 'Брали {{part}} для {{model}}', sold: 'Брали: {{part}}' },
@@ -1215,10 +1215,11 @@ export const ru = {
     sumClient: 'Клиенту',
     sumVat: 'в т. ч. VAT {{vat}}',
     sumNoVat: 'без VAT',
-    sumCost: 'Закупка с VAT',
+    sumCost: 'Закупка + VAT',
     sumMargin: 'Наценка',
     sumLeft: 'Остаётся',
     partNo: 'Номер',
+    partNoAdd: 'добавить',
     work: 'Работы',
     parts: 'Запчасти',
     frequent: 'Частые',
@@ -1285,7 +1286,7 @@ export const ru = {
     reissued: 'Готово: кредит-нота {{credit}}, новый инвойс {{invoice}}',
   },
   job: {
-    hist: { fill: 'Цены из истории · {{n}}', fillNote: 'Как брали для этой машины', put: 'Поставить', done: 'Цены из истории: {{n}}', one: 'Закупка из истории: {{who}} · {{price}}', told: 'ответ' },
+    hist: { fill: 'Цены из истории · {{n}}', fillNote: 'Как брали для этой машины', put: 'Поставить', done: 'Цены из истории: {{n}}', one: 'Закупка {{price}} · {{who}}', told: 'ответ', set: 'стоит', each: 'за шт.' },
     // v1.05.1: эту деталь для этой модели уже покупали (инвойс поставщика).
     boughtBefore: 'Брали у {{who}} · {{price}}',
     // v0.81: состояние сметы в заказе.
@@ -1347,6 +1348,7 @@ export const ru = {
     unconfirm: 'Не подтв.',
     confirm: 'Подтвердить',
     unconfirmChip: 'Не подтверждена',
+    unconfirmNote: 'не войдёт в смету и инвойс',
     includeN: 'Включить · {{n}}',
     agreeOnDone_one: '{{count}} строка согласуется лично',
     agreeOnDone_few: '{{count}} строки согласуются лично',
@@ -2562,8 +2564,8 @@ export const ru = {
     days1: 'Завтра',
     days2: '2 дня',
     days7: 'Неделя',
-    title: 'Варианты',
-    titleN: 'Варианты · {{n}}',
+    title: 'Предложения',
+    titleN: 'Предложения · {{n}}',
     new: 'Вариант',
     add: 'Добавить',
     cost: 'Закупка варианта',
@@ -2653,6 +2655,7 @@ export const ru = {
   // v0.66: the catalogues by the car's VIN — links (v0.85: the fitment of the AI's numbers went with its search).
   vinCats: {
     title: 'Каталоги по VIN',
+    more: 'Ещё {{n}}',
     noVin: 'VIN нет',
     copied: 'VIN {{vin}} скопирован — вставьте в поиск',
   },

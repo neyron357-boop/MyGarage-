@@ -102,6 +102,7 @@ import { useLongPress } from '../../ui/longPress';
 import { useSortable } from '../../ui/sortable';
 import { useAction, useLang, useOrderBundle, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { useCalmQuery } from '../../ui/calmQuery';
+import { shortSupplier } from '../../domain/suppliers';
 import { historyOffersFor, priceFromHistory, takeHistoryPrice, undoHistoryPrices, type HistoryOffer } from '../../services/priceBook';
 import { useDesk, useDeskHotkeys, useDeskPane } from '../../ui/desk';
 import { openTwin, useTwin } from '../../ui/deskTwin';
@@ -230,38 +231,41 @@ const TILE_COLOR: Record<string, string> = {
  * The history's prices of a part (v1.06): who, for how much, for which car, when — bought (a paper invoice) or told; the one
  * on the line marked. A tap does not open the line.
  */
-function HistoryChips({ item, offers, model, make, onTake }: { item: OrderItem; offers: HistoryOffer[]; model?: string; make?: string; onTake: (o: HistoryOffer) => void }) {
+function HistoryChips({ item, offers, onTake }: { item: OrderItem; offers: HistoryOffer[]; onTake: (o: HistoryOffer) => void }) {
   const { t } = useTranslation();
+  const lang = useLang();
   return (
     <span className="hist-offers" data-hist-offers={item.id} onClick={(e) => e.stopPropagation()}>
-      {offers.map((o) => (
-        <button
-          key={o.id}
-          type="button"
-          className="chip hist-offer"
-          data-active={item.costFrom?.point === o.id || undefined}
-          data-near={o.near}
-          data-hist-offer={o.id}
-          onClick={(e) => {
-            e.stopPropagation();
-            onTake(o);
-          }}
-        >
-          {/* two lines: who; how much, for which car, when */}
-          <span className="hist-offer-top">
-            {o.near >= 2 ? <IconCar size={14} stroke={2.2} aria-hidden /> : <IconHistory size={14} stroke={2.2} aria-hidden />}
-            <span className="hist-offer-who">{o.supplier || t('priceBook.someone')}</span>
-          </span>
-          <span className="hist-offer-sub">
-            <Money fils={o.fils} />
-            <span className="chip-note">
-              {[o.near >= 2 ? model : make, o.bought ? `${o.at.slice(5, 7)}/${o.at.slice(2, 4)}` : t('job.hist.told'), o.kind === 'oem' ? t('priceBook.oem') : '']
+      {offers.map((o) => {
+        const on = item.costFrom?.point === o.id;
+        return (
+          <button
+            key={o.id}
+            type="button"
+            className="chip hist-offer"
+            data-active={on || undefined}
+            data-near={o.near}
+            data-hist-offer={o.id}
+            aria-pressed={on}
+            onClick={(e) => {
+              e.stopPropagation();
+              onTake(o);
+            }}
+          >
+            {/* who and how much (one piece, without VAT — as a cost is typed); then: set, for which car, when — wrapped, never cut */}
+            <span className="hist-offer-top">
+              {on ? <IconCheck size={14} stroke={2.8} aria-hidden /> : o.near >= 2 ? <IconCar size={14} stroke={2.2} aria-hidden /> : <IconHistory size={14} stroke={2.2} aria-hidden />}
+              <span className="hist-offer-who">{shortSupplier(o.supplier) || t('priceBook.someone')}</span>
+              <span className="hist-offer-price tnum">{formatAed(o.fils, lang, false)}</span>
+            </span>
+            <span className="hist-offer-sub">
+              {[on ? t('job.hist.set') : '', item.qty > 1 ? t('job.hist.each') : '', o.car, o.bought ? `${o.at.slice(5, 7)}/${o.at.slice(2, 4)}` : t('job.hist.told'), o.kind === 'oem' ? t('priceBook.oem') : '']
                 .filter(Boolean)
                 .join(' · ')}
             </span>
-          </span>
-        </button>
-      ))}
+          </button>
+        );
+      })}
     </span>
   );
 }
@@ -779,7 +783,7 @@ export function JobPage() {
       const had = await takeHistoryPrice(i.id, o.id);
       if (!had) return;
       await syncStage(i.orderId);
-      undoToast(t('job.hist.one', { who: o.supplier || t('priceBook.someone'), price: formatAed(o.fils) }), t('common.undo'), () => void run(async () => (await updateItem(i.id, had), await syncStage(i.orderId))));
+      undoToast(t('job.hist.one', { who: shortSupplier(o.supplier) || t('priceBook.someone'), price: formatAed(o.fils, lang, false) }), t('common.undo'), () => void run(async () => (await updateItem(i.id, had), await syncStage(i.orderId))));
     });
   const fillFromHistory = () =>
     void run(async () => {
@@ -957,8 +961,10 @@ export function JobPage() {
         <IconCopy size={size > 40 ? 20 : 18} />
       </ActionIcon>
     );
+  // «Ищем» is the state every new part is in (v1.06.1, the audit of 29/11: an orange «Looking» on every line) — not said; the
+  // others are news (ordered, here, the customer's).
   const partNote = (i: OrderItem) =>
-    i.kind === 'part' && !inv && !i.done
+    i.kind === 'part' && !inv && !i.done && partStateOf(i) !== 'needed'
       ? partStateOf(i) === 'ordered' && i.receivedQty
         ? t('parts.nOf', { n: i.receivedQty, of: i.qty })
         : t(`job.part.${partStateOf(i)}`)
@@ -1071,12 +1077,13 @@ export function JobPage() {
         ),
         outNote(i),
         whoNote(i),
-        // v1.06: the history's prices of this part for this car — a tap, its cost (and the customer's price by the markup).
-        !picking && editable && history?.get(i.id) && (
-          <HistoryChips key="hist" item={i} offers={history.get(i.id)!.offers} model={b.vehicle?.model} make={b.vehicle?.make} onTake={(o) => takeFromHistory(i, o)} />
-        ),
         i.vatRateBp === 0 && !i.customerSupplied ? t('item.noVat') : '',
       ])}
+      // v1.06: the history's prices of this part for this car — a tap, its cost (and the customer's price by the markup); a block
+      // of its own under the line's words, not one more «·» (the audit of 29/11: a lone dot was left on a line of its own).
+      below={!picking && editable && history?.get(i.id) ? <HistoryChips item={i} offers={history.get(i.id)!.offers} onTake={(o) => takeFromHistory(i, o)} /> : undefined}
+      // Its whole name (v1.06.1): «FRONT DEFERNTIAL RIGHT SEAL…» hid the word that says which seal.
+      titleClamp={0}
       right={
         editable && !picking && i.approvalState === 'draft' && !i.customerSupplied ? (
           // A draft's price (v0.81): «+ Цена» while it has none — a tap, the cost and the price; then the price itself,
@@ -1098,7 +1105,7 @@ export function JobPage() {
                 {t('price.word')}
               </>
             ) : (
-              <Money fils={itemAmounts(i).gross} />
+              <Money fils={itemAmounts(i).gross} bare={phone} />
             )}
           </button>
         ) : unpriced.includes(i) ? (
@@ -1107,7 +1114,7 @@ export function JobPage() {
             ?
           </Text>
         ) : (
-          <Money fils={itemAmounts(i).gross} c={i.kind === 'discount' ? 'green.7' : i.approvalState === 'declined' ? 'dimmed' : undefined} />
+          <Money fils={itemAmounts(i).gross} bare={phone} c={i.kind === 'discount' ? 'green.7' : i.approvalState === 'declined' ? 'dimmed' : undefined} />
         )
       }
       // The grip is always there (the user's call, v0.17.2): a line is moved up or down without edit mode.
@@ -1344,8 +1351,10 @@ export function JobPage() {
           <Button variant="default" c="green.7" loading={busy} disabled={unpriced.length > 0} leftSection={<IconChecks size={18} />} onClick={() => (setInvDay(invoiceDayFor(b.order)), setFinish(true))} style={{ flex: '0 0 auto' }} data-done-now>
             {t('job.done')}
           </Button>
-        ) : (
-          <Button variant="default" loading={busy} disabled={unpriced.length > 0} leftSection={<IconCheck size={18} />} onClick={agreeAll} style={{ flex: '0 0 auto' }}>
+        ) : unpriced.length > 0 ? null : (
+          // Not while a part has no price (v1.06.1, the audit of 29/11: a grey button that could not be tapped squeezed «Цена · 2»
+          // under «＋»): the price first, then the customer.
+          <Button variant="default" loading={busy} leftSection={<IconCheck size={18} />} onClick={agreeAll} style={{ flex: '0 0 auto' }}>
             {t('job.agreedInPerson')}
           </Button>
         )}
