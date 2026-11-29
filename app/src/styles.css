@@ -5590,6 +5590,22 @@ html.desk .wa-pending {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* v1.12: a note the AI wrote out of the work group's talk — light, as a message from others (not the manager's own blue), its mark and
+   where it came from above its words. */
+.note-bubble[data-note-ai] {
+  background: var(--app-card);
+  color: var(--mantine-color-text);
+  box-shadow: inset 0 0 0 0.5px var(--app-hairline);
+}
+.note-ai {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-label-2);
+}
 /* The time sits in the bubble's last line, as in a messenger. */
 .note-bubble .note-time {
   float: right;

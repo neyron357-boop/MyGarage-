@@ -93,6 +93,15 @@ ${asks.map((a, k) => `${String.fromCharCode(65 + k)}) ${a.car || 'car'}: ${a.lin
 ${context.length ? `The chat about it just before, oldest first ("G:" the garage, "S:" the supplier):\n${context.map((c) => `  ${c.slice(0, 160)}`).join('\n')}\n` : ''}${focus.length ? `The garage's last words there were about line${focus.length > 1 ? 's' : ''} ${focus.join(', ')}.\n` : ''}The supplier's message${quote ? ` (a reply to: "${quote.slice(0, 300)}")` : ''}:
 """${text.slice(0, 2000)}"""
 ask: the letter of the request it answers ("" if it gives no prices or answers none). lines: each line it gives a price or "not available" for — n (line number; a bare price or "na" is about the line the talk was about), offers: each price it says for it — price (AED for ONE piece: "95x2" or "2x95" for two pieces is 95; parts of a set added up, "150+80+75+80", is 385 for the line), kind ("oem" original/genuine, "aftermarket" copy/duplicate/brand, "used", "" if not said), brand ("" if none), na (true: not available). A size (0.25, std, 4L), a quantity, a part number, a phone or account number, a percentage, a time or a day is never a price; a question or a remark with no price gives no lines. vat: "incl" if the prices include VAT, "excl" if VAT is on top ("+", "+VAT", "+TAX"), "" if not said. Only what the message says.`,
+  // v1.12 (the owner: «в WhatsApp есть рабочая группа, там всякое обсуждается… ИИ мониторил и понимал контекст всего разговора…
+  // к какому заказу относится — прописать в заметках этого заказа… голосовые и фотографии… если связано с гаражом — в заметках
+  // гаража»): the work group's new messages — each subject: its job, or the garage, or nothing to keep; its note; its photos.
+  group: (jobs, lines, earlier, lang, photos) =>
+    `A car repair garage in Dubai talks in its WhatsApp work group (the manager, the mechanics, the owner). The garage's jobs now:
+${jobs.length ? jobs.map((j) => `  №${j.n}: ${j.car}${j.plate ? `, plate ${j.plate}` : ''}${j.who ? `, ${j.who}` : ''}${j.what ? ` — ${j.what}` : ''}`).join('\n') : '  (none)'}
+${earlier.length ? `Said before (already noted — for the context only):\n${earlier.map((l) => `  ${l}`).join('\n')}\n` : ''}The new messages, oldest first — each with its id in brackets; a voice message written down as (voice) …; a photo as [photo] with its caption${photos ? ' (the photos are attached in the same order, after this text)' : ''}:
+${lines.map((l) => `  ${l}`).join('\n')}
+For each subject talked about in the new messages: job — the number of the job it is about, only when the words, the car, the plate, the customer, the parts, a photo or the talk before tie it to that one job; "garage" — about the garage itself (its tools, supplies, the building, the staff, its money, the day's plan); "none" — small talk, greetings, nothing worth keeping. note — what happened, in ${lang === 'en' ? 'English' : 'Russian'}, a few short lines: who said or did what, what was found, decided, asked, promised, the numbers and prices said; the people by their names. photos — the ids of the photos that belong to it. messages — the ids of the new messages it covers. A subject you cannot tie to one job is "garage" only if it is about the garage, otherwise "none"; never guess a job.`,
   // v1.10.2 (the owner: «один поставщик сказал not have, но приложение не пошло дальше… должно понимать контекст… искусственный
   // интеллект должен всё это анализировать и по очерёдности идти дальше по поставщикам»): where a supplier's words since a
   // request leave each of its parts — the queue of suppliers asked in turn goes on by it.
@@ -689,6 +698,40 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
           }))
           .filter((l) => l.n >= 1 && l.n <= ask.lines.length && l.offers.length);
         return { ask: ask.id, lines, vat: value.vat === 'incl' || value.vat === 'excl' ? value.vat : '' };
+      });
+    },
+
+    /**
+     * v1.12: the garage's work group — its new messages (and a few before, for the context), the jobs now, a few of the
+     * photos (small): each subject's job (or the garage, or nothing), its note, its photos and messages. Kept by its words.
+     */
+    async group({ jobs = [], lines = [], earlier = [], lang = 'ru', images = [] } = {}) {
+      const js = (Array.isArray(jobs) ? jobs : []).slice(0, 60).map((j) => ({ n: String(j?.n ?? '').slice(0, 12), car: String(j?.car ?? '').slice(0, 60), plate: String(j?.plate ?? '').slice(0, 30), who: String(j?.who ?? '').slice(0, 60), what: String(j?.what ?? '').slice(0, 120) })).filter((j) => j.n);
+      const ls = (Array.isArray(lines) ? lines : []).slice(-60).map((l) => String(l).slice(0, 600));
+      const before = (Array.isArray(earlier) ? earlier : []).slice(-8).map((l) => String(l).slice(0, 300));
+      if (!ls.length) throw httpError(400, 'nothing to read');
+      const pics = (Array.isArray(images) ? images : []).slice(0, 8).map((p) => picOf(p));
+      const lng = lang === 'en' ? 'en' : 'ru';
+      const key = createHash('sha1').update(JSON.stringify([js, ls, before, lng, pics.map((p) => createHash('sha1').update(p.data).digest('hex'))])).digest('hex');
+      return cached(`group:1:${key}`, 'group', async () => {
+        const { value } = await json(
+          P.group(js, ls, before, lng, pics.length),
+          {
+            type: 'object',
+            properties: { topics: { type: 'array', items: { type: 'object', properties: { job: { type: 'string' }, note: { type: 'string' }, photos: { type: 'array', items: { type: 'string' } }, messages: { type: 'array', items: { type: 'string' } } }, required: ['job', 'note', 'photos', 'messages'] } } },
+            required: ['topics'],
+          },
+          { kind: 'group', ...(pics.length ? { images: pics, media: 'low' } : {}), thinking: 'low', timeout: 90_000 },
+        );
+        const nums = new Set(js.map((j) => j.n));
+        const topics = (Array.isArray(value.topics) ? value.topics : [])
+          .map((t) => {
+            const raw = String(t?.job ?? '').trim().toLowerCase().replace(/^№\s*/, '');
+            const job = raw === 'garage' ? 'garage' : nums.has(raw) ? raw : 'none';
+            return { job, note: String(t?.note ?? '').trim().slice(0, 2000), photos: (Array.isArray(t?.photos) ? t.photos : []).map(String).slice(0, 12), messages: (Array.isArray(t?.messages) ? t.messages : []).map(String).slice(0, 60) };
+          })
+          .filter((t) => t.job !== 'none' && t.note);
+        return { topics };
       });
     },
 

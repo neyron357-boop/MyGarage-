@@ -1,0 +1,158 @@
+import { db } from '../db/db';
+import i18n from '../i18n';
+import { dubaiTime } from '../domain/dates';
+import { formatPlate } from '../domain/plates';
+import type { JobNote, Order, Vehicle, Customer } from '../domain/types';
+import { waAutoOf } from '../domain/waAuto';
+import { kindOf, type WaMessage } from '../domain/whatsapp';
+import { aiGroupNotes, aiOn, aiVoiceText } from './ai';
+import { keepNotesThrough, notesThroughOf } from './chatStudy';
+import { claimOnce } from './claim';
+import { addNote, GARAGE_NOTES } from './notes';
+import { getSettings } from './settings';
+import { fetchChatMessages, onWaEvent, waFileBlob, waReady } from './whatsapp';
+
+/*
+ * The work group's talk in the jobs' notes (v1.12, the owner: «в WhatsApp есть рабочая группа, там всякое обсуждается… ИИ
+ * мониторил и понимал контекст всего разговора… к какому заказу относится — прописать в заметках этого заказа всё, что там
+ * творится… чтобы я не искал в WhatsApp… голосовые и фотографии… если связано с гаражом — в заметках самого гаража»).
+ *
+ * When the group has been quiet a few minutes (a subject talked through), one open device (the server's `claimOnce` — two do
+ * not write the same twice) takes its new messages: voice messages written down by the garage's AI, the photos given to it
+ * small (the server fetches them), a few messages before for the context, the jobs now (number, car, plate, customer, the
+ * complaint). The AI says each subject's job — or the garage, or nothing worth keeping — its note and its photos; the note
+ * and the photos go into that job's notes (the garage's own for the garage), marked as the AI's and the group's
+ * (`JobNote.ai`). A subject it cannot tie to one job is not put on any. Where it read up to is kept with the group's
+ * record (`ChatFact.notesThrough`), so every device goes on from there.
+ *
+ * An exception the owner made to «the chats are never copied» (v0.78): only the work group picked in «WhatsApp сам», only what
+ * the AI wrote of it and its photos, into the garage's own notes; off — «Заметки из группы (ИИ)».
+ */
+
+/** How long the group is to be quiet before its talk is read. */
+export const QUIET_MS = 3 * 60_000;
+/** Read at once, however busy the talk, past this many new messages. */
+const MANY = 30;
+/** The first time: the last day only. */
+const FIRST_MS = 24 * 3600_000;
+
+/** The work group to read, when the setting is on. */
+async function workGroup(): Promise<{ chat: string; lang: 'ru' | 'en' } | undefined> {
+  const s = waAutoOf((await getSettings()).waAuto);
+  if (!s.work.notes || !s.work.to?.chat) return undefined;
+  return { chat: s.work.to.chat, lang: i18n.language === 'en' ? 'en' : 'ru' };
+}
+
+/** The jobs the talk may be about: open ones, and those closed in the last three days — the newest first. */
+async function jobsNow(): Promise<{ order: Order; line: { n: string; car: string; plate: string; who: string; what: string } }[]> {
+  const since = new Date(Date.now() - 3 * 24 * 3600_000).toISOString();
+  const orders = (await db.orders.toArray()).filter((o) => (!['closed', 'cancelled'].includes(o.stage) || (o.closedAt ?? o.updatedAt ?? '') > since)).sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt)).slice(0, 60);
+  const [cars, people] = await Promise.all([db.vehicles.bulkGet(orders.map((o) => o.vehicleId)), db.customers.bulkGet(orders.map((o) => o.customerId).filter((x): x is string => !!x))]);
+  const car = new Map(cars.filter((v): v is Vehicle => !!v).map((v) => [v.id, v]));
+  const who = new Map(people.filter((c): c is Customer => !!c).map((c) => [c.id, c]));
+  return orders.map((o) => {
+    const v = car.get(o.vehicleId);
+    const c = o.customerId ? who.get(o.customerId) : undefined;
+    return {
+      order: o,
+      line: {
+        n: String(o.number),
+        car: [v?.make, v?.model, v?.year].filter(Boolean).join(' '),
+        plate: v?.plate ? formatPlate(v.plate) : '',
+        who: ((c?.type === 'company' && c.companyName) || c?.name || '').trim(),
+        what: (o.complaint ?? '').replace(/\s+/g, ' ').trim().slice(0, 120),
+      },
+    };
+  });
+}
+
+/** A message as a line for the AI: its short id, its time, who, its words (a voice message's as written down, a photo's caption). */
+function lineOf(m: WaMessage, id: string | undefined, voice: Map<string, string>): string {
+  const kind = kindOf(m.type);
+  const who = m.me ? 'Garage' : m.from?.name || m.from?.phone || 'Someone';
+  const words = (m.text ?? '').replace(/\s+/g, ' ').trim();
+  const body =
+    kind === 'voice' ? `(voice) ${voice.get(m.id) ?? '…'}` : kind === 'photo' ? `[photo]${words ? ` ${words}` : ''}` : kind === 'video' ? `[video]${words ? ` ${words}` : ''}` : kind === 'text' ? words : `[${kind}]${words ? ` ${words}` : ''}`;
+  return `${id ? `[${id}] ` : ''}${dubaiTime(new Date(m.t).toISOString())} ${who}: ${body}`;
+}
+
+/** What is not talk: a message WhatsApp itself put there, one deleted. */
+const quiet = (m: WaMessage) => ['notification', 'e2e_notification', 'gp2', 'revoked', 'call_log', 'protocol'].includes(m.type);
+
+let running: Promise<number> | undefined;
+/**
+ * The work group's new talk read and put into the notes: how many notes were written. Not when the group is still talking
+ * (`QUIET_MS`, unless `now`), not on two devices at once.
+ */
+export function readWorkGroup(opts: { now?: boolean } = {}): Promise<number> {
+  running ??= readNow(opts).finally(() => (running = undefined));
+  return running;
+}
+
+async function readNow(opts: { now?: boolean }): Promise<number> {
+  const g = await workGroup();
+  if (!g || !waReady() || !aiOn()) return 0;
+  const through = (await notesThroughOf(g.chat)) ?? Date.now() - FIRST_MS;
+  const all = (await fetchChatMessages(g.chat, 80).catch(() => [] as WaMessage[])).filter((m) => !quiet(m)).sort((a, b) => a.t - b.t);
+  const fresh = all.filter((m) => m.t > through);
+  if (!fresh.length) return 0;
+  const last = fresh.at(-1)!;
+  if (!opts.now && Date.now() - last.t < QUIET_MS && fresh.length < MANY) return 0;
+  // one device reads it (the same first message — the same claim on every device)
+  if (!(await claimOnce(`worknote:${g.chat}:${fresh[0].id}`))) return 0;
+  // voice messages written down (three minutes at most)
+  const voice = new Map<string, string>();
+  for (const m of fresh) {
+    if (kindOf(m.type) !== 'voice' || (m.file?.sec ?? 0) > 180) continue;
+    const v = await aiVoiceText(m.id);
+    if (v?.text) voice.set(m.id, v.text.replace(/\s+/g, ' ').trim());
+  }
+  const short = new Map(fresh.map((m, k) => [m.id, `m${k + 1}`]));
+  const byShort = new Map(fresh.map((m, k) => [`m${k + 1}`, m]));
+  const lines = fresh.map((m) => lineOf(m, short.get(m.id), voice));
+  const earlier = all.filter((m) => m.t <= through).slice(-6).map((m) => lineOf(m, undefined, voice));
+  const photos = fresh.filter((m) => kindOf(m.type) === 'photo').slice(-8).map((m) => ({ id: m.id, label: short.get(m.id)! }));
+  const jobs = await jobsNow();
+  const topics = await aiGroupNotes({ jobs: jobs.map((j) => j.line), lines, earlier, lang: g.lang, photos });
+  // the AI did not answer: read again later, from the same place
+  if (!topics) return 0;
+  let written = 0;
+  const span = `${dubaiTime(new Date(fresh[0].t).toISOString())}–${dubaiTime(new Date(last.t).toISOString())}`;
+  for (const t of topics) {
+    const orderId = t.job === 'garage' ? GARAGE_NOTES : jobs.find((j) => j.line.n === t.job)?.order.id;
+    if (orderId === undefined) continue;
+    const covered = t.messages.map((id) => byShort.get(id)).filter((m): m is WaMessage => !!m);
+    const ai: NonNullable<JobNote['ai']> = { from: 'work', span, msgs: covered.map((m) => m.id).slice(0, 60) };
+    const note = await addNote(orderId, { text: t.note, ai });
+    written++;
+    for (const id of t.photos) {
+      const m = byShort.get(id);
+      if (!m || kindOf(m.type) !== 'photo') continue;
+      const file = await waFileBlob(m).catch(() => undefined);
+      if (!file) continue;
+      await addNote(orderId, { photo: file, text: m.text?.trim() || undefined, replyTo: note.id, ai: { from: 'work', span, msgs: [m.id] } });
+      written++;
+    }
+  }
+  await keepNotesThrough(g.chat, last.t);
+  return written;
+}
+
+let started = false;
+let soon: ReturnType<typeof setTimeout> | undefined;
+/** Once, at the app's start: the group read when it has been quiet a while after a message; when WhatsApp is ready; now and then. */
+export function startWorkNotes() {
+  if (started || typeof window === 'undefined') return;
+  started = true;
+  const later = (ms: number) => {
+    clearTimeout(soon);
+    soon = setTimeout(() => void readWorkGroup().catch(() => 0), ms);
+  };
+  onWaEvent((ev) => {
+    if (ev.t === 'msg') {
+      void workGroup().then((g) => g && ev.msg.chat === g.chat && later(QUIET_MS + 15_000));
+    }
+    if (ev.t === 'state' && ev.state.phase === 'ready') later(30_000);
+  });
+  setInterval(() => document.visibilityState === 'visible' && void readWorkGroup().catch(() => 0), 10 * 60_000);
+}

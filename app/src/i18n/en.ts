@@ -2438,6 +2438,7 @@ export const en: typeof ru = {
       suppliers: 'Suppliers',
       suppliersNote: 'The request goes to each chosen supplier in turn. Answers are read by themselves — prices become the lines’ offers.',
       gap: 'Pause',
+      workNotes: 'The group’s talk — into the jobs’ notes (AI)',
       turnMin: 'In turn — wait for an answer',
       minShort: 'min',
       sec: 's',
@@ -2503,6 +2504,7 @@ export const en: typeof ru = {
     },
   },
   notes: {
+    fromWork: 'Work group · {{span}}',
     title: 'Notes',
     add: 'Note',
     voice: 'Voice',

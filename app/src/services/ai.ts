@@ -32,7 +32,7 @@ import { namedByParts, partNames, partsKey } from '../domain/labourName';
  * определения VIN.»): not to come back without his word.
  */
 
-export type AiPath = 'vin' | 'part-name' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn';
+export type AiPath = 'vin' | 'part-name' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group';
 type Transport = (path: AiPath, body: unknown) => Promise<unknown>;
 let transport: Transport | undefined;
 /** The server's part played by a test (and by the browser scenario). */
@@ -456,6 +456,20 @@ export async function aiReadReply(text: string, quote: string, asks: { id: strin
     // v1.04: the chat's talk before it («G:» the garage, «S:» the supplier) and the lines it was about — a server before
     // v1.04 reads without them.
     return await askAi<AiReply>('reply', { text, quote, asks, ...(extra.context?.length ? { context: extra.context } : {}), ...(extra.focus?.length ? { focus: extra.focus } : {}) }, `reply:${asks[0].id}:${text.slice(0, 40)}`, 40_000);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * v1.12: the work group's new talk — each subject's job (its number), the garage's, or nothing; its note; its photos and messages
+ * (the short ids the lines carry). `photos` — the photo messages the server fetches and shows the AI, small (each with its short
+ * id). Not answered — `undefined` (read again later).
+ */
+export async function aiGroupNotes(q: { jobs: { n: string; car: string; plate: string; who: string; what: string }[]; lines: string[]; earlier: string[]; lang: 'ru' | 'en'; photos: { id: string; label: string }[] }): Promise<{ job: string; note: string; photos: string[]; messages: string[] }[] | undefined> {
+  if (!aiOn() || !q.lines.length) return undefined;
+  try {
+    return (await askAi<{ topics: { job: string; note: string; photos: string[]; messages: string[] }[] }>('group', q, `group:${q.lines.at(-1)?.slice(0, 30)}`, 120_000)).topics ?? [];
   } catch {
     return undefined;
   }

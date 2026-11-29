@@ -19,6 +19,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useTranslation } from 'react-i18next';
 import { dayHeading, dubaiDate, dubaiTime } from '../../domain/dates';
 import type { JobNote } from '../../domain/types';
+import { AiMark } from '../ai/Ai';
 import { flatPeaks } from '../../domain/waveform';
 import { cachedMediaSrc, mediaBlob, mediaSrc } from '../../services/media';
 import { addNote, removeNote, restoreNote, setNotePeaks, type RemovedNote } from '../../services/notes';
@@ -468,6 +469,17 @@ function Quote({ note, onGo }: { note: JobNote | 'gone'; onGo: (id: string) => v
  * One note as a message of one's own: on the right, the time in its corner. A swipe to the right answers it
  * (ui/swipeReply.ts); a long press begins picking notes (a tick on the left; a tap then picks or lets go).
  */
+/** v1.12: a note the AI wrote out of the work group's talk — its mark, «Рабочая группа», the talk's time. */
+function NoteFromAi({ span }: { span: string }) {
+  const { t } = useTranslation();
+  return (
+    <span className="note-ai">
+      <AiMark size={14} />
+      {t('notes.fromWork', { span })}
+    </span>
+  );
+}
+
 const Bubble = memo(function Bubble({ n, tail, gap, voice, rate, quote, picking, picked, onPlay, onSeek, onRate, onPhoto, onVideo, onHold, onPick, onReply, onQuote }: BubbleProps) {
   const { t } = useTranslation();
   const press = useLongPress(() => onHold(n));
@@ -532,7 +544,9 @@ const Bubble = memo(function Bubble({ n, tail, gap, voice, rate, quote, picking,
             </div>
           </>
         ) : (
-          <div className="note-bubble" data-tail={tail || undefined} data-kind={n.kind}>
+          <div className="note-bubble" data-tail={tail || undefined} data-kind={n.kind} data-note-ai={n.ai?.from}>
+            {/* v1.12: written by the AI out of the work group's talk */}
+            {n.ai && <NoteFromAi span={n.ai.span} />}
             {q}
             {n.kind === 'voice' ? (
               <VoiceNote n={n} voice={voice} rate={rate} onPlay={onPlay} onSeek={onSeek} onRate={onRate} consumeClick={press.consumeClick} held={press.held} time={time} />

@@ -30,6 +30,8 @@ export interface WaAuto {
     complaint: boolean;
     lines: boolean;
     mechanics: boolean;
+    /** v1.12: the group's talk read by the AI into the jobs' notes (and the garage's). */
+    notes: boolean;
   };
   /** A company's own group (the group is the customer's: `Customer.waGroup`): a report of the visit, one tap — no prices. */
   client: {
@@ -101,7 +103,7 @@ export const WASH_WORDS = ['CAR WASH', 'WASH', 'WASHING', 'МОЙКА'];
 export const ASK_V = 2;
 
 export const WA_AUTO: WaAuto = {
-  work: { on: true, lang: 'en', checkin: false, agreed: true, done: false, complaint: true, lines: true, mechanics: true },
+  work: { on: true, lang: 'en', checkin: false, agreed: true, done: false, complaint: true, lines: true, mechanics: true, notes: true },
   client: { on: true, lang: 'en', driver: true, mileage: true, lines: true, complaint: false, photos: 1, done: false },
   boss: { on: true, lang: 'en', estimate: true, invoice: true, payment: true, income: true, expense: true, pdf: true, photo: true, daily: true },
   wash: { on: true, words: WASH_WORDS, caption: 'CAR WASH', plate: false },

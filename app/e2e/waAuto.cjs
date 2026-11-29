@@ -366,6 +366,29 @@ async function playServer(page) {
     await shot('phone-07-line-offers');
     check((await page.locator('[data-offer-wa]').count()) === 2, 'the line sheet shows the two offers read from WhatsApp');
     await page.keyboard.press('Escape');
+    // v1.12: the work group's talk read by the AI (played here) into the job's notes — marked «Рабочая группа»
+    {
+      const n = await page.evaluate(async ({ number }) => {
+        const G = window.__wa.chats.find((c) => c.name === 'Garage team').id;
+        const t = Date.now() - 10 * 60_000;
+        window.__wa.messages[G] = [
+          { id: `false_${G}_W1`, chat: G, t, me: false, type: 'chat', text: 'hiace front pads finished, disc also bad', ack: 0, from: { id: '971500000101@c.us', name: 'Ali' } },
+          { id: `false_${G}_W2`, chat: G, t: t + 60_000, me: true, type: 'chat', text: 'ok order both', ack: 3 },
+        ];
+        (await import('/src/services/ai.ts')).setAiTransport(async (path) => {
+          if (path !== 'group') throw new Error('no ai');
+          return { topics: [{ job: String(number), note: 'Али: передние колодки закончились, диск тоже плохой. Решили заказать оба.', photos: [], messages: ['m1', 'm2'] }] };
+        });
+        (await import('/src/services/claim.ts')).setClaimTransport(async () => true);
+        return (await import('/src/services/workNotes.ts')).readWorkGroup({ now: true });
+      }, { number: await page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.orders.get(id)).number, job.id) });
+      check(n === 1, 'the work group’s talk — one note on the job');
+      await go(`#/orders/${job.id}?tab=notes`, 1500);
+      await top().locator('[data-note-ai="work"]').first().waitFor({ timeout: 10000 });
+      check(/Рабочая группа/.test(await top().locator('[data-note-ai="work"] .note-ai').first().innerText()), 'the note says it is the AI’s, from the work group');
+      await settle(400);
+      await shot('phone-08-work-group-note');
+    }
     await ctx.close();
 
     // 6. A PC: the settings, the suppliers with their answers.

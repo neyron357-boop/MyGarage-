@@ -128,6 +128,19 @@ function aiWanted(chat: WaChat, fact: ChatFact | undefined, people: Map<string, 
   return fact?.aiRole === 'other' && signsKey(fact.signs).length > (fact.aiSigns ?? '').length ? 'unknown' : undefined;
 }
 
+/* ---------- The work group's notes (v1.12) ---------- */
+
+/** Where the work group's talk was put into the notes up to (its message's time, ms) — every device goes on from there. */
+export async function notesThroughOf(chat: string): Promise<number | undefined> {
+  return (await db.chatFacts.get(chat))?.notesThrough;
+}
+
+/** The work group's talk put into the notes up to this message's time (never back). */
+export async function keepNotesThrough(chat: string, t: number): Promise<void> {
+  const was = (await db.chatFacts.get(chat))?.notesThrough ?? 0;
+  if (t > was) await keep(chat, { notesThrough: t });
+}
+
 /* ---------- One chat ---------- */
 
 /** Its kept record, changed by `patch` (read and written at once — another device's makes by hand are not lost). */

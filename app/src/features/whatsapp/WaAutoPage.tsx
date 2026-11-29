@@ -105,6 +105,8 @@ export function WaAutoPage() {
           <On label={t('wa.auto.complaint')} value={s.work.complaint} onChange={(v) => save('work', { complaint: v })} mark="work-complaint" />
           <On label={t('wa.auto.lines')} value={s.work.lines} onChange={(v) => save('work', { lines: v })} mark="work-lines" />
           <On label={t('wa.auto.mechanics')} value={s.work.mechanics} onChange={(v) => save('work', { mechanics: v })} mark="work-mechanics" />
+          {/* v1.12: the group's talk read by the AI into the jobs' notes */}
+          <On label={t('wa.auto.workNotes')} value={s.work.notes} onChange={(v) => save('work', { notes: v })} mark="work-notes" />
           {langChips('work', s.work.lang)}
         </RowGroup>
 

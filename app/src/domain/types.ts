@@ -537,6 +537,8 @@ export interface ChatFact {
   turns?: Turn[];
   /** Its messages were read up to this one's time (ms). */
   through?: number;
+  /** v1.12: the work group — its talk put into the notes up to this message's time (ms). */
+  notesThrough?: number;
   studiedAt?: string;
   /** Read once as deep as WhatsApp Web has it (v0.91.1); after that — what is new. */
   deepAt?: string;
@@ -623,6 +625,11 @@ export interface JobNote {
   peaks?: number[];
   /** The note this one answers (a swipe to the right on it, v0.19). */
   replyTo?: string;
+  /**
+   * v1.12: written by the garage's AI out of the work group's talk (services/workNotes.ts): the talk's time («10:02–10:15»),
+   * the messages it covers (WhatsApp's ids).
+   */
+  ai?: { from: 'work'; span: string; msgs?: string[] };
   createdAt: string;
 }
 

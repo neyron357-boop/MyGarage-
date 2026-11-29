@@ -298,6 +298,31 @@ describe('v0.86: the labour line, a supplier’s answer, who chats are — light
     await assert.rejects(ai.turn({ parts: ['X'], talk: ['G: hello'] }), /nothing to read/);
   });
 
+  it('v1.12: the work group — each subject’s job (a job not on the list is nothing), the garage’s, the photos small; kept', async () => {
+    let body = null;
+    const { f, seen } = fake([
+      [
+        /generateContent/,
+        (url, init) => {
+          body = JSON.parse(String(init.body));
+          return answer({ topics: [{ job: '№358', note: 'Али: на Hiace стучит суппорт, нужен новый.', photos: ['m2'], messages: ['m1', 'm2'] }, { job: 'garage', note: 'Закончилась бумага для принтера.', photos: [], messages: ['m3'] }, { job: '999', note: 'x', photos: [], messages: [] }, { job: 'none', note: 'привет', photos: [], messages: [] }] });
+        },
+      ],
+    ]);
+    const ai = createAi({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'mg-ai-g-')), env: { GEMINI_API_KEY: 'k' }, fetchImpl: f });
+    const q = { jobs: [{ n: '358', car: 'Toyota Hiace', plate: 'DXB W 79079', who: 'Desert Logistics', what: 'brakes noise' }], lines: ['[m1] 10:02 Ali: hiace caliper knocking', '[m2] 10:03 Ali: [photo] caliper', '[m3] 10:10 Manager: printer paper finished'], lang: 'ru', images: [{ type: 'image/jpeg', data: 'A'.repeat(800) }] };
+    const r = await ai.group(q);
+    assert.deepEqual(r.topics.map((t) => t.job), ['358', 'garage']);
+    assert.deepEqual(r.topics[0].photos, ['m2']);
+    const prompt = body.contents[0].parts.map((p) => p.text ?? '').join('');
+    assert.match(prompt, /№358: Toyota Hiace, plate DXB W 79079/);
+    assert.match(prompt, /in Russian/);
+    assert.equal(body.generationConfig.mediaResolution, 'MEDIA_RESOLUTION_LOW');
+    await ai.group(q);
+    assert.equal(seen.length, 1);
+    await assert.rejects(ai.group({ jobs: [], lines: [] }), /nothing to read/);
+  });
+
   it('says who chats are; a role it was not asked for is left out', async () => {
     const { f } = fake([[/generateContent/, () => answer({ chats: [{ id: 'c1', role: 'supplier', confidence: 0.9 }, { id: 'zz', role: 'customer', confidence: 1 }, { id: 'c2', role: 'boss', confidence: 1 }] })]]);
     const ai = createAi({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'mg-ai-c-')), env: { GEMINI_API_KEY: 'k' }, fetchImpl: f });
