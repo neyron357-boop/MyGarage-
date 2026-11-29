@@ -196,7 +196,7 @@ function PriceHintRow({ p, who, on, onTake }: { p: PricePoint; who?: string; on:
         <span className="price-hint-who">{who ? shortSupplier(who) : t('priceBook.someone')}</span>
         <span className="price-hint-price tnum">{formatAed(p.costFils ?? 0, lang, false)}</span>
       </span>
-      <span className="price-hint-note">{[printed && printed !== p.part ? printed : p.part, p.brand, car, from, p.kind === 'oem' ? t('priceBook.oem') : p.kind === 'used' ? t('priceBook.used') : ''].filter(Boolean).join(' · ')}</span>
+      <span className="price-hint-note">{[printed && printed !== p.part ? printed : p.part, p.partNumber ? `№ ${p.partNumber}` : '', p.brand, car, from, p.kind === 'oem' ? t('priceBook.oem') : p.kind === 'used' ? t('priceBook.used') : ''].filter(Boolean).join(' · ')}</span>
     </button>
   );
 }

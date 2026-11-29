@@ -58,7 +58,7 @@ const READS = {
     dateText: '10/06/2025',
     date: '2025-06-10',
     carText: 'TOYOTA HIACE',
-    items: [{ name: 'Brake pad front', part: 'FRONT BRAKE PADS', qty: 1, unitPrice: 175, total: 175 }],
+    items: [{ name: 'Brake pad front', part: 'FRONT BRAKE PADS', partNumber: '04465-ZZ999', qty: 1, unitPrice: 175, total: 175 }],
     total: 175,
     confidence: 0.9,
   },
@@ -311,6 +311,18 @@ const READS = {
   check((await noorRow.getAttribute('aria-pressed')) === 'true' && /Брали .* для Hiace/.test(rowText) && /175/.test(rowText), `the seller of it picked at once: «${rowText.replace(/s+/g, ' ')}»`);
   await page.keyboard.press('Escape');
   await settle(500);
+  // v1.07: a part number copied from a catalogue, typed into the board's search (without its dash): who sold it, for how much
+  await page.goto(BASE + '#/');
+  await settle(1200);
+  const boardSearch = top('input[type="search"], input[inputmode="search"]').first();
+  await boardSearch.click();
+  await boardSearch.fill('04465ZZ999');
+  const numHit = page.locator('[data-search-by-number] .list-row').first();
+  await numHit.waitFor({ timeout: 10000 });
+  await settle(500);
+  await shot('phone-10b-search-by-number');
+  const numText = await numHit.innerText();
+  check(/04465-ZZ999/.test(numText) && /Al Noor/.test(numText) && /175/.test(numText), `the board's search by a part number: «${numText.replace(/\s+/g, ' ')}»`);
   // v1.06: «Поставщики» searched by a part and a car — who sold it to the garage, for how much; «Спросить снова».
   await page.goto(BASE + '#/parts?tab=suppliers&q=' + encodeURIComponent('brake pads hiace'));
   // (a fresh start on that address: the suppliers' screen of step 5 is still in the stack, its search empty)

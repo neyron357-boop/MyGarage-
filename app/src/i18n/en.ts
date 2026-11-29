@@ -548,7 +548,7 @@ export const en: typeof ru = {
     often: 'Most often',
     paperWord: 'invoice',
   },
-  priceBook: { tab: 'Prices', search: 'Part, make, model, VIN, brand', allMakes: 'All makes', empty: 'No prices yet', emptyHint: 'Prices come by themselves — from the suppliers’ WhatsApp answers, the prices on the jobs’ lines and the suppliers’ invoices (Money → Expenses → Supplier invoices).', none: 'Nothing found', prices_one: '{{count}} price', prices_few: '{{count}} prices', prices_many: '{{count}} prices', prices_other: '{{count}} prices', from: 'from', na: 'not available', oem: 'original', copy: 'copy', used: 'used', someone: 'Supplier', hint: 'From the price book', hintNear: { 3: 'this car', 2: 'same model', 1: 'same make', 0: 'another car' } },
+  priceBook: { tab: 'Prices', search: 'Part, make, model, VIN, brand', allMakes: 'All makes', empty: 'No prices yet', emptyHint: 'Prices come by themselves — from the suppliers’ WhatsApp answers, the prices on the jobs’ lines and the suppliers’ invoices (Money → Expenses → Supplier invoices).', none: 'Nothing found', prices_one: '{{count}} price', prices_few: '{{count}} prices', prices_many: '{{count}} prices', prices_other: '{{count}} prices', from: 'from', na: 'not available', oem: 'original', copy: 'copy', used: 'used', someone: 'Supplier', hint: 'From the price book', hintNear: { 4: 'this part no.', 3: 'this car', 2: 'same model', 1: 'same make', 0: 'another car' } },
   later: { title: 'Send later', exact: 'Exact time', today: 'Today', tomorrow: 'Tomorrow', in30: 'In 30 min', in60: 'In 1 h', in120: 'In 2 h', evening: 'Today at {{time}}', morning: 'Tomorrow at {{time}}', go: 'Send at {{time}} · {{n}}', pick: 'Pick a time', past: 'That time has passed', queued: 'Goes at {{time}}: {{n}} suppliers', oldServer: 'Update the garage server — it cannot send later yet' },
   newOrder: {
     // v0.81: the VIN in the plate's card.
@@ -2638,7 +2638,7 @@ export const en: typeof ru = {
     another: 'Diagram',
   },
   suppliers: {
-    bought: { title: 'Bought before', noCar: 'car not said', ask: 'Ask again', more: '{{n}} more — narrow the search' },
+    bought: { byNumber: 'By part number', title: 'Bought before', noCar: 'car not said', ask: 'Ask again', more: '{{n}} more — narrow the search' },
     region: 'Region',
     area: 'Area',
     allRegions: 'All regions',

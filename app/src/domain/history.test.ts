@@ -5,6 +5,8 @@ import { historyBefore, historyBest, historyOffers, historyPatch, searchBought }
 import { quickMatches } from './quickAdd';
 import { matchPartName } from './partsVocab';
 import { shortSupplier } from './suppliers';
+import { cleanPn, looksLikePn, pnKeys, pnMatch, samePn } from './partNumbers';
+import { priceHints, searchByNumber } from './priceBook';
 import { rankForJob, supplierUse, type BoughtLine } from './supplierRank';
 import type { OrderItem, PricePoint, Supplier, SupplierPaper } from './types';
 
@@ -159,5 +161,63 @@ describe('v1.06.1: the audit of 29/11 — names as a chip says them, a misspelli
   });
   it('«DEFERNTIAL» — DIFFERENTIAL', () => {
     expect(matchPartName('FRONT DEFERNTIAL RIGHT SEAL')).toMatchObject({ fixed: 'FRONT DIFFERENTIAL RIGHT SEAL', changed: true });
+  });
+});
+
+describe('v1.07: part numbers — kept, compared by their letters and digits, searched', () => {
+  it('one number written many ways; several on one line; a placeholder is none', () => {
+    expect(pnKeys('90210-AB123')).toEqual(['90210AB123']);
+    expect(pnKeys('707070 / QQ-123ZZ(QQ-456YY)')).toEqual(['707070QQ123ZZQQ456YY', '707070', 'QQ123ZZ', 'QQ456YY']);
+    expect(cleanPn('12345')).toBeUndefined();
+    expect(cleanPn(' 90210-AB123 ')).toBe('90210-AB123');
+    expect(pnMatch('90210AB123', '90210-AB123')).toBe(3);
+    expect(pnMatch('90210 ab123', '90210-AB123')).toBe(3);
+    // a seller's tail after the number
+    expect(pnMatch('55555-XYZ-100', '55555-XYZ-100AM')).toBe(2);
+    expect(pnMatch('QQ-456YY', '707070 / QQ-123ZZ(QQ-456YY)')).toBe(3);
+    expect(pnMatch('90210', '90210-AB123')).toBe(2);
+    expect(pnMatch('11111-AB123', '90210-AB123')).toBe(0);
+    expect(samePn('55555XYZ100', '55555-XYZ-100AM')).toBe(true);
+  });
+  it('what looks like a number typed: a code, not words, a year, a tyre size or a phone', () => {
+    expect(looksLikePn('90210-AB123')).toBe(true);
+    expect(looksLikePn('90210 AB123')).toBe(true);
+    expect(looksLikePn('MB123456')).toBe(true);
+    expect(looksLikePn('front bumper')).toBe(false);
+    expect(looksLikePn('2018')).toBe(false);
+    expect(looksLikePn('0501234567')).toBe(false);
+    expect(looksLikePn('oil filter 2')).toBe(false);
+  });
+  it('searched: the same number first (an invoice before a word), then the ones beginning with it; one per supplier', () => {
+    const pts = [
+      pt('paper:n1:0', { part: 'ENGINE MOUNT', partNumber: '55555-XYZ-100', supplierId: 's1', make: 'Honda', model: 'Civic', costFils: 21000 }),
+      pt('paper:n2:0', { part: 'ENGINE MOUNT', partNumber: '55555XYZ100AM', supplierId: 's2', costFils: 9000 }),
+      pt('wa:n3', { part: 'ENGINE MOUNT', partNumber: '55555-XYZ-100', supplierId: 's3', via: 'wa', costFils: 20000, at: '2026-11-01T08:00:00.000Z' }),
+      pt('paper:n4:0', { part: 'ENGINE MOUNT', partNumber: '66666-XYZ-100', supplierId: 's4', costFils: 1000 }),
+    ];
+    expect(searchByNumber(pts, '55555XYZ100').map((h) => [h.point.id, h.near])).toEqual([
+      ['paper:n1:0', 3],
+      ['wa:n3', 3],
+      ['paper:n2:0', 2],
+    ]);
+    // a job's line with its number: that price first — whatever its name and car
+    const h = priceHints(pts, { part: 'Mounting', make: 'Toyota', model: 'Hiace', partNumber: '55555-XYZ-100' }, 5, 0.9);
+    expect(h.slice(0, 2).map((x) => [x.point.id, x.near])).toEqual([
+      ['wa:n3', 4],
+      ['paper:n1:0', 4],
+    ]);
+  });
+  it('the supplier who sold the job part’s very number — first; a price taken brings its number to the line', () => {
+    const sup = (id: string): Supplier => ({ id, name: id, phone: '+971500000000', createdAt: '2026-01-01' });
+    const history: BoughtLine[] = [
+      { supplierId: 'byNumber', orderId: 'paper:a', at: '2026-05-01T08:00:00.000Z', title: 'MOUNTING ENG', name: 'MOUNTING ENG', pn: '55555-XYZ-100', paper: true },
+      { supplierId: 'main', orderId: 'paper:b', at: '2026-05-01T08:00:00.000Z', title: 'BRAKE PADS', name: 'BRAKE PADS', paper: true },
+    ];
+    const r = rankForJob([sup('main'), sup('byNumber')], supplierUse(history), history, { make: 'Toyota', model: 'Hiace', parts: [{ name: 'ENGINE MOUNT', title: 'ENGINE MOUNT 55555XYZ100', pn: '55555XYZ100' }], onJob: new Set() }, NOW, undefined, new Map([['main', 0]]));
+    expect(r[0].supplier.id).toBe('byNumber');
+    expect(r[0].why).toContainEqual(expect.objectContaining({ kind: 'sold', pn: '55555XYZ100' }));
+    const s = { defaultMarkupBp: 3000, vatRateBp: 500, pricesIncludeVat: false };
+    expect(historyPatch({ approvalState: 'draft', unitPriceFils: 0 } as OrderItem, { ...POINTS[0], partNumber: '90210-AB123' }, s).partNumber).toBe('90210-AB123');
+    expect(historyPatch({ approvalState: 'draft', unitPriceFils: 0, partNumber: 'OWN-1' } as OrderItem, { ...POINTS[0], partNumber: '90210-AB123' }, s).partNumber).toBeUndefined();
   });
 });

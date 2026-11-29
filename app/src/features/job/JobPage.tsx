@@ -40,6 +40,7 @@ import { IconHelpCircle,
   IconPhone,
   IconPhoto,
   IconBuildingStore,
+  IconHash,
   IconTool,
   IconRestore,
   IconScale,
@@ -256,12 +257,12 @@ function HistoryChips({ item, offers, onTake }: { item: OrderItem; offers: Histo
           >
             {/* who and how much (one piece, without VAT — as a cost is typed); then: set, for which car, when — wrapped, never cut */}
             <span className="hist-offer-top">
-              {on ? <IconCheck size={14} stroke={2.8} aria-hidden /> : o.near >= 2 ? <IconCar size={14} stroke={2.2} aria-hidden /> : <IconHistory size={14} stroke={2.2} aria-hidden />}
+              {on ? <IconCheck size={14} stroke={2.8} aria-hidden /> : o.byNumber ? <IconHash size={14} stroke={2.4} aria-hidden /> : o.near >= 2 ? <IconCar size={14} stroke={2.2} aria-hidden /> : <IconHistory size={14} stroke={2.2} aria-hidden />}
               <span className="hist-offer-who">{shortSupplier(o.supplier) || t('priceBook.someone')}</span>
               <span className="hist-offer-price tnum">{formatAed(o.fils, lang, false)}</span>
             </span>
             <span className="hist-offer-sub">
-              {[on ? t('job.hist.set') : '', item.qty > 1 ? t('job.hist.each') : '', o.car, o.bought ? `${o.at.slice(5, 7)}/${o.at.slice(2, 4)}` : t('job.hist.told'), o.kind === 'oem' ? t('priceBook.oem') : '']
+              {[on ? t('job.hist.set') : '', item.qty > 1 ? t('job.hist.each') : '', o.byNumber ? `№ ${o.pn}` : o.car, o.bought ? `${o.at.slice(5, 7)}/${o.at.slice(2, 4)}` : t('job.hist.told'), o.kind === 'oem' ? t('priceBook.oem') : '']
                 .filter(Boolean)
                 .join(' · ')}
             </span>
@@ -773,7 +774,7 @@ export function JobPage() {
   // up to three prices under the line, a tap — its cost (read calmly: the price book grows as invoices are read).
   const partsKey = (b?.items ?? [])
     .filter((i) => i.kind === 'part' && (i.costPriceFils === undefined || !!i.costFrom))
-    .map((i) => `${i.id}:${i.titleEn ?? i.titleRu ?? ''}:${i.costFrom?.point ?? ''}`)
+    .map((i) => `${i.id}:${i.titleEn ?? i.titleRu ?? ''}:${i.costFrom?.point ?? ''}:${i.partNumber ?? ''}`)
     .join('|');
   const history = useCalmQuery(['priceBook', 'suppliers'], () => (id && partsKey ? historyOffersFor(id) : Promise.resolve(new Map<string, { offers: HistoryOffer[]; best?: string }>())), [id, partsKey]);
   // «Цены из истории · N»: the parts without a cost that have a price bought for this very car.

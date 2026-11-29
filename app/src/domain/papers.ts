@@ -6,6 +6,7 @@ import { printedDate, receiptExpense, type ReceiptRead } from './receipt';
 import { brandWord } from './supplierReply';
 import { sellerKey } from './suppliers';
 import { editDistance } from './ai';
+import { cleanPn } from './partNumbers';
 import type { Expense, PaperItem, SupplierPaper } from './types';
 
 /*
@@ -401,7 +402,8 @@ export function lineOf(l: { name: string; part?: string; car?: string; brand?: s
   return {
     name: l.name,
     ...(part ? { part } : {}),
-    ...(l.partNumber ? { partNumber: l.partNumber } : {}),
+    // v1.07: a placeholder printed for a code («12345») is no part's number
+    ...(cleanPn(l.partNumber) ? { partNumber: cleanPn(l.partNumber) } : {}),
     qty: l.qty,
     ...(l.unitFils !== undefined ? { unitFils: l.unitFils } : {}),
     ...(l.totalFils !== undefined ? { totalFils: l.totalFils } : {}),
@@ -417,8 +419,11 @@ export function lineOf(l: { name: string; part?: string; car?: string; brand?: s
 }
 
 /** The version of the reading rules a paper was learnt by: one learnt by older rules is tidied again (services/papers.ts). */
-/** 3 (v1.06): a car maker as the brand gives the make; work lines said so; the same paper read twice on two devices told. */
-export const PAPER_V = 3;
+/**
+ * 3 (v1.06): a car maker as the brand gives the make; work lines said so; the same paper read twice on two devices told.
+ * 4 (v1.07): a placeholder code («12345») is no part number.
+ */
+export const PAPER_V = 4;
 
 /* ---------- The day by its number ---------- */
 

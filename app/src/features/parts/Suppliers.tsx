@@ -7,7 +7,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db, uid } from '../../db/db';
 import { CAR_MAKES, canonicalMake, POPULAR_MAKES } from '../../domain/carCatalog';
 import { formatPhone, normalizePhone } from '../../domain/phone';
-import { alreadyInBase, cardName, phonesInText, supplierMatches } from '../../domain/suppliers';
+import { alreadyInBase, cardName, phonesInText, shortSupplier, supplierMatches } from '../../domain/suppliers';
 import { starsOf, useOf, type SupplierKnow } from '../../domain/supplierRank';
 import { dayShort, formatDate } from '../../domain/dates';
 import { formatAed } from '../../domain/money';
@@ -465,7 +465,7 @@ const SupplierRow = memo(function SupplierRow({ s, area, jobs, papers, know, top
  * the invoices' lines that fit, this car first: the line as printed, who, for how much (one piece, without VAT), when; a tap —
  * the supplier's card; «Спросить» — the question to it in «Проверить и отправить» (sent only by the manager's tap).
  */
-function BoughtSearch({ found, onOpen }: { found?: Awaited<ReturnType<typeof searchBoughtParts>>; onOpen: (s: Supplier) => void }) {
+export function BoughtSearch({ found, onOpen }: { found?: Awaited<ReturnType<typeof searchBoughtParts>>; onOpen: (s: Supplier) => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   const { run } = useAction();
@@ -474,7 +474,8 @@ function BoughtSearch({ found, onOpen }: { found?: Awaited<ReturnType<typeof sea
   return (
     <div className="bought-search" data-bought-search={found.hits.length}>
       <div className="group-title">
-        {t('suppliers.bought.title')}
+        {/* v1.07: a part number typed — said so */}
+        {found.byNumber ? t('suppliers.bought.byNumber') : t('suppliers.bought.title')}
         <span className="count">{found.hits.length}</span>
       </div>
       <List>
@@ -486,10 +487,10 @@ function BoughtSearch({ found, onOpen }: { found?: Awaited<ReturnType<typeof sea
               onClick={sup ? () => onOpen(sup) : undefined}
               left={<IconHistory size={20} stroke={1.9} color={near >= 2 ? 'var(--mantine-color-teal-6)' : 'var(--app-label-2)'} aria-hidden />}
               title={<span className="bought-hit-name">{p.name || p.part}</span>}
-              subtitle={[sup?.name ?? t('priceBook.someone'), [p.make, p.model].filter(Boolean).join(' ') || t('suppliers.bought.noCar'), `${p.at.slice(5, 7)}/${p.at.slice(0, 4)}`, p.kind === 'oem' ? t('priceBook.oem') : ''].filter(Boolean).join(' · ')}
+              subtitle={[p.partNumber ? `№ ${p.partNumber}` : '', sup ? shortSupplier(sup.name) : t('priceBook.someone'), [p.make, p.model].filter(Boolean).join(' ') || t('suppliers.bought.noCar'), `${p.via === 'paper' ? '' : `${t('job.hist.told')} `}${p.at.slice(5, 7)}/${p.at.slice(0, 4)}`, p.kind === 'oem' ? t('priceBook.oem') : ''].filter(Boolean).join(' · ')}
               right={
                 <Group gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
-                  <Money fils={p.costFils!} />
+                  <Money fils={p.costFils!} bare />
                   {sup?.phone && (
                     <ActionIcon
                       variant="light"

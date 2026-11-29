@@ -1,11 +1,12 @@
 import { db } from '../db/db';
 import { nowIso } from '../domain/dates';
 import { lineName } from '../domain/items';
-import { bookMakes, groupPrices, historyBefore, historyBest, historyOffers, historyPatch, pointsOf, priceHints, samePoint, searchBought, type BoughtHit, type PriceGroup, type PriceHint } from '../domain/priceBook';
+import { bookMakes, groupPrices, historyBefore, historyBest, historyOffers, historyPatch, pointsOf, priceHints, samePoint, searchBought, searchByNumber, type BoughtHit, type PriceGroup, type PriceHint } from '../domain/priceBook';
 import type { OrderItem, PricePoint, Supplier } from '../domain/types';
 import { updateItem } from './estimate';
 import { carsOfLine } from '../domain/papers';
 import { tokenize } from '../domain/search';
+import { looksLikePn } from '../domain/partNumbers';
 import { chatIdOf } from '../domain/whatsapp';
 import { queueWa } from './waOutbox';
 import { getSettings } from './settings';
@@ -82,7 +83,7 @@ export async function priceHintsFor(itemId: string): Promise<{ hints: PriceHint[
   if (!part) return { hints: [], suppliers: new Map() };
   const [points, sups] = await Promise.all([db.priceBook.toArray(), db.suppliers.toArray()]);
   // The very part (v1.06.1: 0.9 — «BRACKET ASSY-ENGINE MTG» is a piece of a mount, not one), no work's price; six at most.
-  const hints = priceHints(points.filter((p) => !p.service), { part, make: vehicle?.make, model: vehicle?.model, vin: vehicle?.vin, itemId }, 6, 0.9);
+  const hints = priceHints(points.filter((p) => !p.service), { part, make: vehicle?.make, model: vehicle?.model, vin: vehicle?.vin, itemId, partNumber: item.partNumber }, 6, 0.9);
   return { hints, suppliers: new Map(sups.map((s) => [s.id, s])) };
 }
 
@@ -131,6 +132,9 @@ export interface HistoryOffer {
   name?: string;
   /** The car it was bought for («Toyota Hiace»), as said. */
   car?: string;
+  /** v1.07: its part number; `byNumber` — found by the line's own number. */
+  pn?: string;
+  byNumber?: true;
   kind: PricePoint['kind'];
   brand?: string;
 }
@@ -150,18 +154,19 @@ export async function historyOffersFor(orderId: string): Promise<Map<string, { o
   const items = (await db.items.where('orderId').equals(orderId).toArray()).filter((i) => open(i) && (i.costPriceFils === undefined || !!i.costFrom));
   if (!items.length) return out;
   const vehicle = await db.vehicles.get(order.vehicleId);
-  if (!vehicle?.make && !vehicle?.vin) return out;
+  const numbered = items.some((i) => !!i.partNumber?.trim());
+  if (!vehicle?.make && !vehicle?.vin && !numbered) return out;
   const [points, sups] = await Promise.all([db.priceBook.toArray(), db.suppliers.toArray()]);
   if (!points.length) return out;
   const names = new Map(sups.map((s) => [s.id, s.name]));
   for (const i of items) {
     const part = lineName((i.titleEn || i.titleRu || '').trim());
     if (!part) continue;
-    const hints = historyOffers(points, { part, make: vehicle.make, model: vehicle.model, vin: vehicle.vin, itemId: i.id }, 3);
+    const hints = historyOffers(points, { part, make: vehicle?.make, model: vehicle?.model, vin: vehicle?.vin, itemId: i.id, partNumber: i.partNumber }, 3);
     if (!hints.length) continue;
     const best = historyBest(hints);
     out.set(i.id, {
-      offers: hints.map(({ point: p, near }) => ({ id: p.id, supplierId: p.supplierId!, supplier: names.get(p.supplierId!) ?? '', fils: p.costFils!, at: p.at, near, bought: p.via === 'paper', ...(p.name ? { name: p.name } : {}), ...(p.make ? { car: [p.make, p.model].filter(Boolean).join(' ') } : {}), kind: p.kind, ...(p.brand ? { brand: p.brand } : {}) })),
+      offers: hints.map(({ point: p, near }) => ({ id: p.id, supplierId: p.supplierId!, supplier: names.get(p.supplierId!) ?? '', fils: p.costFils!, at: p.at, near, bought: p.via === 'paper', ...(p.name ? { name: p.name } : {}), ...(p.make ? { car: [p.make, p.model].filter(Boolean).join(' ') } : {}), ...(p.partNumber ? { pn: p.partNumber } : {}), ...(near === 4 ? { byNumber: true as const } : {}), kind: p.kind, ...(p.brand ? { brand: p.brand } : {}) })),
       ...(best ? { best: best.point.id } : {}),
     });
   }
@@ -210,9 +215,16 @@ export async function undoHistoryPrices(before: Map<string, Partial<OrderItem>>)
  * была вот эта деталь для такого-то автомобиля… и заново могу запрос дать ему»): the car read off the words (domain/papers.ts
  * `carsOfLine`), the rest — the part, in either language; the invoices' lines that fit (domain/priceBook.ts `searchBought`).
  */
-export async function searchBoughtParts(query: string): Promise<{ hits: BoughtHit[]; suppliers: Map<string, Supplier>; car?: { make?: string; model?: string } }> {
+export async function searchBoughtParts(query: string): Promise<{ hits: BoughtHit[]; suppliers: Map<string, Supplier>; car?: { make?: string; model?: string }; byNumber?: boolean }> {
   const q = query.trim();
   if (q.length < 3) return { hits: [], suppliers: new Map() };
+  // v1.07: a part number (copied from a catalogue) — every price kept with it, the invoices' first
+  if (looksLikePn(q)) {
+    const all = await db.priceBook.filter((p) => !!p.partNumber).toArray();
+    const hits = searchByNumber(all, q);
+    const sups = hits.length ? await db.suppliers.bulkGet([...new Set(hits.map((h) => h.point.supplierId!))]) : [];
+    return { hits, suppliers: new Map(sups.filter((s): s is Supplier => !!s).map((s) => [s.id, s])), byNumber: true };
+  }
   const car = carsOfLine(q);
   const carWords = new Set(q.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).filter((_, k) => car.words.includes(k)));
   const tokens = tokenize(q).filter((tk) => !carWords.has(tk) && !/^\d{4}$/.test(tk));

@@ -1,5 +1,6 @@
 import { canonicalMake } from './carCatalog';
 import { carWordsOf, partName, partSimilarity, type PartName } from './partMatch';
+import { samePn } from './partNumbers';
 import { chatMakes, rateSeen, seenOf, type ChatRating, type ChatSeen, type KnownMake } from './chatStudy';
 import { expandToken, indexText, matchToken, tokenize, type Indexed } from './search';
 import type { ChatFact, Supplier } from './types';
@@ -35,6 +36,8 @@ export interface BoughtLine {
   fils?: number;
   /** v1.05: off a supplier's paper invoice (`orderId` is the paper's): a purchase, not a job. */
   paper?: true;
+  /** v1.07: the part's number, as the invoice (or the job's line) said it. */
+  pn?: string;
 }
 
 export interface SupplierUse {
@@ -191,7 +194,7 @@ export type Why =
    * It sold such a part (v1.05.1: for this very model — `model`, its last price `fils`; v1.06: for this make — `make`; `same` —
    * the very part, not only a word of it).
    */
-  | { kind: 'sold'; part: string; times: number; model?: string; make?: string; fils?: number; same?: true }
+  | { kind: 'sold'; part: string; times: number; model?: string; make?: string; fils?: number; same?: true; /** v1.07: sold by this very number */ pn?: string }
   | { kind: 'make'; make: string }
   | { kind: 'sells'; part: string }
   /** The manager's mark (v0.71): good — first, silent — does not answer, last. */
@@ -218,8 +221,8 @@ export interface JobNeeds {
   make?: string;
   /** v1.05.1: the car's model — a part sold for this very model counts most. */
   model?: string;
-  /** The job's parts (or service lines for contractors): their shown name and what is searched. */
-  parts: { name: string; title: string }[];
+  /** The job's parts (or service lines for contractors): their shown name and what is searched; v1.07 — their number. */
+  parts: { name: string; title: string; pn?: string }[];
   /** Suppliers already on its lines (picked, offered, handed to). */
   onJob: Set<string>;
 }
@@ -245,15 +248,15 @@ function speaksOf(part: ReturnType<typeof partTerms>, x: Indexed): boolean {
 export function rankForJob(list: Supplier[], use: Map<string, SupplierUse>, history: BoughtLine[], job: JobNeeds, now: string, know?: Map<string, SupplierKnow>, top?: Map<string, number>): Ranked[] {
   const make = makeKey(job.make);
   const model = modelKey(job.model);
-  const parts = job.parts.map((p) => ({ name: p.name, terms: partTerms(p.title) })).filter((p) => p.terms.length);
+  const parts = job.parts.map((p) => ({ name: p.name, pn: p.pn, terms: partTerms(p.title) })).filter((p) => p.terms.length || !!p.pn);
   // What each supplier sold before, prepared once.
   const cars = new Set(carWordsOf(job.make, job.model));
   const named = parts.map((p) => partName(p.name, cars));
-  const sold = new Map<string, { x: Indexed; pn: PartName; name?: string; make?: string; model?: string; models?: string[]; fils?: number }[]>();
+  const sold = new Map<string, { x: Indexed; pn: PartName; num?: string; name?: string; make?: string; model?: string; models?: string[]; fils?: number }[]>();
   for (const l of history) {
     let a = sold.get(l.supplierId);
     if (!a) sold.set(l.supplierId, (a = []));
-    a.push({ x: indexText(l.title), pn: partName(l.name || l.title, cars), name: l.name, make: l.make, model: l.model, models: l.models, fils: l.fils });
+    a.push({ x: indexText(l.title), pn: partName(l.name || l.title, cars), num: l.pn, name: l.name, make: l.make, model: l.model, models: l.models, fils: l.fils });
   }
   type Sold = NonNullable<ReturnType<typeof sold.get>>[number];
   const sameModel = (h: Sold) => !!model && ((modelKey(h.model) === model && (!make || !h.make || makeKey(h.make) === make)) || !!h.models?.some((m) => modelKey(m) === model));
@@ -298,18 +301,20 @@ export function rankForJob(list: Supplier[], use: Map<string, SupplierUse>, hist
     let forCar: Why | undefined;
     parts.forEach((p, k) => {
       // The very part (domain/partMatch.ts, 0.9: «FRONT BUMPER» is not «BUMPER BRACKET» — a piece of it is 0.85), else one speaking of it.
-      const same = theirs.filter((h) => partSimilarity(named[k], h.pn) >= 0.9);
+      // v1.07: the job's part's own number sold — the very part, whatever its name and car
+      const byNumber = p.pn ? theirs.filter((h) => samePn(p.pn, h.num)) : [];
+      const same = theirs.filter((h) => partSimilarity(named[k], h.pn) >= 0.9 || (!!p.pn && samePn(p.pn, h.num)));
       const like = same.length ? same : theirs.filter((h) => speaksOf(p.terms, h.x));
       if (!like.length) return;
       partsSold++;
       // v1.05.1/v1.06 (the owner: «первыми те поставщики, у которых уже в истории есть такой же автомобиль, такая же деталь»):
       // the very part for this very model, then for this make, then for any car.
-      const mine = same.filter(sameModel);
+      const mine = byNumber.length ? byNumber : same.filter(sameModel);
       const ours = mine.length ? [] : same.filter(sameMake);
       if (mine.length) {
         carSold++;
         const last = mine[mine.length - 1];
-        forCar ??= { kind: 'sold', part: last.name || p.name, times: mine.length, model: job.model, same: true, ...(last.fils ? { fils: last.fils } : {}) };
+        forCar ??= { kind: 'sold', part: last.name || p.name, times: mine.length, model: job.model, same: true, ...(byNumber.length && p.pn ? { pn: p.pn } : {}), ...(last.fils ? { fils: last.fils } : {}) };
       } else if (ours.length) {
         makeSold++;
         const last = ours[ours.length - 1];

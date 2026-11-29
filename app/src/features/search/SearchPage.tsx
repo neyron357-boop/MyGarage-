@@ -11,6 +11,9 @@ import type { Customer, Order, Stage } from '../../domain/types';
 import { search, type SearchHit } from '../../services/customers';
 import { whatsappUrl } from '../../services/messages';
 import { loadJobIndex, type JobHitData } from '../../services/search';
+import { searchBoughtParts } from '../../services/priceBook';
+import { looksLikePn } from '../../domain/partNumbers';
+import { BoughtSearch } from '../parts/Suppliers';
 import { EmptyState, List, ListRow, PageHeader, PlateLine, SearchField, Section, PersonAvatar } from '../../ui/components';
 import { OrderStatus } from '../job/phase';
 import { useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
@@ -162,6 +165,14 @@ export function SearchResults({ q, exclude, quiet }: { q: string; exclude?: Set<
       })
       .slice(0, 6);
   }, [allSuppliers, dq]);
+  // v1.07 (the owner: «в каталогах номер появляется — скопировал, вбил в поиск у себя в приложении и находил по номерам»): a part
+  // number typed — who sold it to the garage, for how much, for which car (the invoices' and the suppliers' prices), first.
+  const byNumber = useScreenLiveQuery(() => (looksLikePn(dq) ? searchBoughtParts(dq) : Promise.resolve(undefined)), [dq]);
+  const numSec = q && !!byNumber?.hits.length && (
+    <div className="search-by-number" data-search-by-number={byNumber.hits.length}>
+      <BoughtSearch found={byNumber} onOpen={(s) => navigate(`/parts?tab=suppliers&q=${encodeURIComponent(s.name)}`)} />
+    </div>
+  );
   // What was found: the cars and customers, the jobs, the suppliers.
   const carsSec = q && !!hits?.length && (
     <Section title={t('search.cars')} mt={0}>
@@ -256,7 +267,7 @@ export function SearchResults({ q, exclude, quiet }: { q: string; exclude?: Set<
   );
   return (
     <>
-      {q && !quiet && hits?.length === 0 && jobs?.total === 0 && !suppliers.length && (
+      {q && !quiet && hits?.length === 0 && jobs?.total === 0 && !suppliers.length && !byNumber?.hits.length && (
         <EmptyState
           icon={IconUserSearch}
           title={t('search.noResults')}
@@ -271,6 +282,7 @@ export function SearchResults({ q, exclude, quiet }: { q: string; exclude?: Set<
       )}
       {phone ? (
         <>
+          {numSec}
           {carsSec}
           {jobsSec}
           {supSec}
@@ -279,6 +291,7 @@ export function SearchResults({ q, exclude, quiet }: { q: string; exclude?: Set<
         // On a PC (v0.41): the cars and customers (and the suppliers) on the left, the jobs found on the right.
         <div className="desk-search">
           <div>
+            {numSec}
             {carsSec}
             {supSec}
           </div>

@@ -217,6 +217,43 @@ describe('the suppliers’ paper invoices read in bulk (v1.05)', () => {
     expect(askAgainText(found.hits[0].point, found.car)).toContain('*FRONT BRAKE PADS* for Toyota Hiace');
   });
 
+  it('v1.07: a part number on an invoice — kept (not a placeholder), searched by it however it is typed, and a job line with it gets its price first', async () => {
+    READS.P = {
+      isReceipt: true,
+      vendor: 'Sand Hill Auto Parts LLC',
+      vendorTrn: '100000000000009',
+      kind: 'parts',
+      invoiceNo: '8801',
+      dateText: '02/09/2025',
+      date: '2025-09-02',
+      items: [
+        { name: 'MOUNTING ENGINE', part: 'ENGINE MOUNT', partNumber: '55555-XYZ-100', qty: 1, unitPrice: 210, total: 220.5 },
+        { name: 'UP HOSE', part: 'UPPER HOSE', partNumber: '12345', qty: 1, unitPrice: 40, total: 42 },
+      ],
+      subtotal: 250,
+      vat: 12.5,
+      total: 262.5,
+      confidence: 0.9,
+    };
+    await addPapers([photo('P')]);
+    await readPapers();
+    const paper = (await db.papers.toArray()).find((p) => p.invoiceNo === '8801')!;
+    expect(paper.lines!.map((l) => l.partNumber)).toEqual(['55555-XYZ-100', undefined]);
+    // searched however it is typed
+    for (const q of ['55555XYZ100', '55555-xyz-100', '55555 XYZ 100']) {
+      const found = await searchBoughtParts(q);
+      expect([found.byNumber, found.hits.map((h) => h.point.costFils)]).toEqual([true, [21000]]);
+    }
+    // a job's line with this number (the car not said on the invoice): its price first, the number shown
+    const c = await createCustomer({ name: 'Omar', phone: '050 765 4321', preferredChannel: 'whatsapp', docLanguage: 'en', type: 'individual' });
+    const o = await checkIn({ customerId: c.id, plate: { emirate: 'DXB', code: 'K', number: '44444' }, make: 'Honda', model: 'Civic', name: c.name, phone: c.phone, docLanguage: 'en', complaint: '', arrivedNow: true });
+    const mount = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Engine mounting', unitPriceFils: 0 });
+    await updateItem(mount.id, { partNumber: '55555XYZ100' });
+    const offers = await historyOffersFor(o.id);
+    expect(offers.get(mount.id)?.offers[0]).toMatchObject({ fils: 21000, byNumber: true, pn: '55555-XYZ-100' });
+    delete READS.P;
+  });
+
   it('v1.05.2: papers learnt by older rules tidied once — each line’s cars, part and kind again, the year by the supplier’s numbering (not a day set by hand), their prices again', async () => {
     const base = { hash: 'h', mediaId: 'm', state: 'done' as const, supplierId: 's1', createdAt: '', updatedAt: '' };
     const old = (id: string, invoiceNo: string, date: string, more = {}) => ({ ...base, id, hash: id, invoiceNo, date, dateSure: true, ...more });

@@ -1,3 +1,4 @@
+import { pnKeys } from '../domain/partNumbers';
 import { db } from '../db/db';
 import { itemTitle } from '../domain/items';
 import { indexText, type JobDoc, type JobField } from '../domain/search';
@@ -59,7 +60,8 @@ export async function loadJobIndex(lang: Lang): Promise<JobDoc<JobHitData>[]> {
     for (const i of itemsBy.get(order.id) ?? []) {
       if (i.kind === 'discount') continue;
       const title = itemTitle(i, lang);
-      fields.push(field('item', [title, i.partNumber].filter(Boolean).join(' · '), [i.titleRu, i.titleEn, i.partNumber, i.brand].filter(Boolean).join(' ')));
+      // v1.07: its number by its letters and digits too — «90210AB123» finds «90210-AB123»
+      fields.push(field('item', [title, i.partNumber].filter(Boolean).join(' · '), [i.titleRu, i.titleEn, i.partNumber, ...pnKeys(i.partNumber), i.brand].filter(Boolean).join(' ')));
     }
     const ins = inspBy.get(order.id) ?? [];
     const complaints = new Set([order.complaint, ...ins.map((x) => x.complaint ?? '')].map((s) => s.trim()).filter(Boolean));

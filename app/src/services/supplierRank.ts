@@ -33,7 +33,7 @@ export async function boughtLines(): Promise<BoughtLine[]> {
     const make = car?.make;
     const at = i.orderedAt ?? i.receivedAt ?? i.outsource?.sentAt ?? i.createdAt;
     const who = i.kind === 'part' ? i.supplierId : i.outsource?.supplierId ?? i.supplierId;
-    if (who) out.push({ supplierId: who, orderId: i.orderId, at, make, model: car?.model || undefined, fils: i.costPriceFils || undefined, title: titleOf(i), name: lineName(i.titleEn || i.titleRu || '', i.kind) || undefined });
+    if (who) out.push({ supplierId: who, orderId: i.orderId, at, make, model: car?.model || undefined, fils: i.costPriceFils || undefined, title: titleOf(i), name: lineName(i.titleEn || i.titleRu || '', i.kind) || undefined, ...(i.partNumber ? { pn: i.partNumber } : {}) });
   }
   // v1.05: what the suppliers' paper invoices say was bought (a paper is a purchase of its own, its lines with its car).
   const papers = await db.papers.where('state').anyOf(['done', 'look']).toArray();
@@ -43,7 +43,7 @@ export async function boughtLines(): Promise<BoughtLine[]> {
     for (const l of p.lines ?? []) {
       const name = partOfLine(l);
       if (!name) continue;
-      out.push({ supplierId: p.supplierId, orderId: `paper:${p.id}`, at, make: l.make ?? p.make, model: l.model ?? (l.make && l.make !== p.make ? undefined : p.model), ...(l.fits?.length ? { models: l.fits.map((x) => x.model) } : {}), fils: l.unitFils, title: [l.name, l.part, l.partNumber, l.brand].filter(Boolean).join(' '), name, paper: true });
+      out.push({ supplierId: p.supplierId, orderId: `paper:${p.id}`, at, make: l.make ?? p.make, model: l.model ?? (l.make && l.make !== p.make ? undefined : p.model), ...(l.fits?.length ? { models: l.fits.map((x) => x.model) } : {}), fils: l.unitFils, title: [l.name, l.part, l.partNumber, l.brand].filter(Boolean).join(' '), name, paper: true, ...(l.partNumber ? { pn: l.partNumber } : {}) });
     }
   }
   return out.sort((a, b) => a.at.localeCompare(b.at));
@@ -181,7 +181,7 @@ export async function suppliersForJob(orderId: string, lang: Lang): Promise<{ pa
   // In the job's order (v0.59: the list sent and the diagrams' sheets are numbered alike).
   const partLines = items.filter((i) => i.kind === 'part' && !i.customerSupplied && i.approvalState !== 'declined').sort(byPosition);
   const handed = items.filter((i) => !!i.outsource);
-  const named = (i: OrderItem) => ({ name: lineName(itemTitle(i, lang), i.kind), title: titleOf(i) });
+  const named = (i: OrderItem) => ({ name: lineName(itemTitle(i, lang), i.kind), title: titleOf(i), ...(i.partNumber?.trim() ? { pn: i.partNumber.trim() } : {}) });
   // What this job's own lines say is not history of it.
   const history = lines.filter((l) => l.orderId !== orderId);
   const chatOf = new Map(fromChats.map((x) => [x.supplier.id, x.chat]));

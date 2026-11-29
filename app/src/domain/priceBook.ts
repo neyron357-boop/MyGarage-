@@ -1,6 +1,7 @@
 import { lineName } from './items';
 import { expandToken, indexText, matchToken } from './search';
 import { withMarkup } from './money';
+import { pnKeys, pnMatch, samePn } from './partNumbers';
 import { enteredPrice, priceFromEntered, vatModeOf } from './vat';
 import { carWordsOf, partName, partSimilarity } from './partMatch';
 import type { Order, OrderItem, PricePoint, Vehicle } from './types';
@@ -72,7 +73,8 @@ export function groupPrices(points: PricePoint[], opts: { query?: string; make?:
   for (const p of points) {
     if (opts.make && p.make !== opts.make) continue;
     if (words.length) {
-      const hay = fold(`${p.part} ${p.partRu ?? ''} ${p.make ?? ''} ${p.model ?? ''} ${p.vin ?? ''} ${p.brand ?? ''}`);
+      // v1.07: its part's number too, as written and by its letters and digits («90210-AB123» found by «90210AB123»)
+      const hay = fold(`${p.part} ${p.partRu ?? ''} ${p.make ?? ''} ${p.model ?? ''} ${p.vin ?? ''} ${p.brand ?? ''} ${p.partNumber ?? ''} ${pnKeys(p.partNumber).join(' ')} ${p.name ?? ''}`);
       if (!words.every((w) => hay.includes(w))) continue;
     }
     by.set(p.part, [...(by.get(p.part) ?? []), p]);
@@ -104,7 +106,7 @@ export function bookMakes(points: PricePoint[]): { make: string; n: number }[] {
 
 export interface PriceHint {
   point: PricePoint;
-  /** How near its car is: 3 — this VIN, 2 — the same model, 1 — the same make, 0 — another. */
+  /** How near it is: 4 — the line's own part number (v1.07), 3 — this VIN, 2 — the same model, 1 — the same make, 0 — another. */
   near: number;
 }
 
@@ -117,15 +119,16 @@ export interface PriceHint {
 const fitsCar = (p: PricePoint, line: { make?: string; model?: string }) => !!line.make && !!line.model && !!p.fits?.some((f) => f.trim().toLowerCase() === `${line.make} ${line.model}`.trim().toLowerCase());
 const fitsMake = (p: PricePoint, line: { make?: string }) => !!line.make && !!p.fits?.some((f) => f.toLowerCase().startsWith(`${line.make!.toLowerCase()} `));
 
-export function priceHints(points: PricePoint[], line: { part: string; make?: string; model?: string; vin?: string; itemId?: string }, limit = 5, minSim = 0.85): PriceHint[] {
+export function priceHints(points: PricePoint[], line: { part: string; make?: string; model?: string; vin?: string; itemId?: string; partNumber?: string }, limit = 5, minSim = 0.85): PriceHint[] {
   const cars = new Set(carWordsOf(line.make, line.model));
   const me = partName(line.part, cars);
   const same = (a?: string, b?: string) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
   const fit = points
     .filter((p) => p.itemId !== line.itemId && !p.na && p.costFils !== undefined)
-    .map((p) => ({ p, sim: p.part === lineName(line.part) ? 1 : partSimilarity(me, partName(p.part, cars)) }))
-    .filter((x) => x.sim >= minSim)
-    .map(({ p }) => ({ point: p, near: line.vin && p.vin === line.vin ? 3 : (same(p.model, line.model) && same(p.make, line.make)) || fitsCar(p, line) ? 2 : same(p.make, line.make) || fitsMake(p, line) ? 1 : 0 }))
+    // v1.07: the same part's number — the very part, whatever it was called and whatever car (4, before all)
+    .map((p) => ({ p, num: samePn(line.partNumber, p.partNumber), sim: p.part === lineName(line.part) ? 1 : partSimilarity(me, partName(p.part, cars)) }))
+    .filter((x) => x.num || x.sim >= minSim)
+    .map(({ p, num }) => ({ point: p, near: num ? 4 : line.vin && p.vin === line.vin ? 3 : (same(p.model, line.model) && same(p.make, line.make)) || fitsCar(p, line) ? 2 : same(p.make, line.make) || fitsMake(p, line) ? 1 : 0 }))
     // Another make's part is another part (a Toyota's pads are not a Nissan's): only when the car is not known.
     .filter((h) => !line.make || h.near > 0 || !h.point.make);
   fit.sort((a, b) => b.near - a.near || b.point.at.localeCompare(a.point.at));
@@ -158,8 +161,8 @@ const bought = (p: PricePoint) => p.via === 'paper';
  * a model the paper's line fits) — 2 and up, the same make — 1 (a part of a car not said is no price for this one); bought
  * before told, the newest first within; one per supplier and kind; no service's line. At most `limit`.
  */
-export function historyOffers(points: PricePoint[], line: { part: string; make?: string; model?: string; vin?: string; itemId?: string }, limit = 3): PriceHint[] {
-  if (!line.make && !line.vin) return [];
+export function historyOffers(points: PricePoint[], line: { part: string; make?: string; model?: string; vin?: string; itemId?: string; partNumber?: string }, limit = 3): PriceHint[] {
+  if (!line.make && !line.vin && !line.partNumber) return [];
   return priceHints(
     points.filter((p) => !!p.supplierId && !p.service),
     line,
@@ -209,8 +212,8 @@ export function searchBought(points: PricePoint[], words: { tokens: string[]; ca
       near = !pm && !fitMake ? 0 : fitModel || !model ? 2 : 1;
     }
     if (terms.length) {
-      const x = indexText(`${p.part} ${p.partRu ?? ''} ${p.name ?? ''}`);
-      if (!terms.every(({ tk, terms }) => matchToken(tk, terms, x))) continue;
+      const x = indexText(`${p.part} ${p.partRu ?? ''} ${p.name ?? ''} ${p.partNumber ?? ''} ${pnKeys(p.partNumber).join(' ')}`);
+      if (!terms.every(({ tk, terms }) => matchToken(tk, terms, x) || pnMatch(tk, p.partNumber) >= 2)) continue;
     }
     hits.push({ point: p, near });
   }
@@ -232,7 +235,7 @@ export function searchBought(points: PricePoint[], words: { tokens: string[]; ca
  * on a draft without a customer's price, or with the one the history put — the customer's price by the garage's markup
  * (`withMarkup`, in the line's VAT mode, as «+ Цена» counts it). The AI's and the answers' marks go: the history set it.
  */
-export function historyPatch(item: Pick<OrderItem, 'approvalState' | 'unitPriceFils' | 'unitGrossFils' | 'vatRateBp' | 'costFrom'>, point: Pick<PricePoint, 'id' | 'costFils' | 'supplierId' | 'at'>, s: { defaultMarkupBp: number; vatRateBp: number; pricesIncludeVat: boolean }): Partial<OrderItem> {
+export function historyPatch(item: Pick<OrderItem, 'approvalState' | 'unitPriceFils' | 'unitGrossFils' | 'vatRateBp' | 'costFrom'> & { partNumber?: string }, point: Pick<PricePoint, 'id' | 'costFils' | 'supplierId' | 'at'> & { partNumber?: string }, s: { defaultMarkupBp: number; vatRateBp: number; pricesIncludeVat: boolean }): Partial<OrderItem> {
   const fils = point.costFils ?? 0;
   const from: NonNullable<OrderItem['costFrom']> = { point: point.id, fils, at: point.at };
   const patch: Partial<OrderItem> = { costPriceFils: fils, supplierId: point.supplierId, costAi: undefined, costBy: undefined };
@@ -244,11 +247,14 @@ export function historyPatch(item: Pick<OrderItem, 'approvalState' | 'unitPriceF
     from.price = patch.unitPriceFils;
   }
   patch.costFrom = from;
+  // v1.07: the part's number as the invoice said it, on a line that has none (the next request, the next search find it)
+  if (!item.partNumber?.trim() && point.partNumber) patch.partNumber = point.partNumber;
   return patch;
 }
 
 /** What a line had of what `historyPatch` writes — put back by «Отменить». */
 export const historyBefore = (i: OrderItem): Partial<OrderItem> => ({
+  partNumber: i.partNumber,
   costPriceFils: i.costPriceFils,
   supplierId: i.supplierId,
   unitPriceFils: i.unitPriceFils,
@@ -257,3 +263,26 @@ export const historyBefore = (i: OrderItem): Partial<OrderItem> => ({
   costBy: i.costBy,
   costFrom: i.costFrom,
 });
+
+/**
+ * A part number searched (v1.07, the owner: «в каталогах номер появляется — скопировал, вбил в поиск у себя в приложении и находил по
+ * номерам»): the prices kept with that number — the same first, then those beginning with it (a seller's tail), then one inside
+ * the other; bought (an invoice) before told; the newest first; one per supplier, number and kind.
+ */
+export function searchByNumber(points: PricePoint[], query: string, limit = 40): BoughtHit[] {
+  const hits = points
+    .filter((p) => !!p.supplierId && !p.service && !p.na && p.costFils !== undefined && !!p.partNumber)
+    .map((p) => ({ point: p, near: pnMatch(query, p.partNumber) }))
+    .filter((h) => h.near > 0)
+    .sort((a, b) => b.near - a.near || Number(b.point.via === 'paper') - Number(a.point.via === 'paper') || b.point.at.localeCompare(a.point.at));
+  const seen = new Set<string>();
+  const out: BoughtHit[] = [];
+  for (const h of hits) {
+    const k = `${h.point.supplierId}|${pnKeys(h.point.partNumber)[0] ?? ''}|${h.point.kind}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(h);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
