@@ -1206,6 +1206,11 @@ export interface Supplier {
   mark?: 'good' | 'silent' | 'off';
   /** Car makes they work with ("Toyota", "Nissan"…); empty — any. */
   makes?: string[];
+  /**
+   * v1.15: the countries of the parts it sells (Japanese, Korean, American…), set by hand on its card; none — read from its name
+   * and makes (domain/carOrigin.ts `originsOf`).
+   */
+  origins?: ('jp' | 'kr' | 'us' | 'de' | 'eu' | 'cn' | 'in')[];
   /** New parts, used ones, or both. */
   condition?: 'new' | 'used' | 'both';
   /** What they sell or do, in a few words ("gearbox, electrics", "headlights"). */

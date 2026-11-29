@@ -2689,6 +2689,8 @@ export const ru = {
     allRegions: 'Все регионы',
     noRegion: 'Без региона',
     allMakes: 'Все марки',
+    // v1.15: the countries of the parts a supplier sells
+    origin: { title: 'Страна запчастей', all: 'Все страны', jp: 'Японские', kr: 'Корейские', us: 'Американские', de: 'Немецкие', eu: 'Европейские', cn: 'Китайские', in: 'Индийские', byName: 'по названию', byMakes: 'по маркам', byHand: 'вручную' },
     allKinds: 'Все',
     guessed: 'угадано',
     tidy: 'Перевести и дополнить',

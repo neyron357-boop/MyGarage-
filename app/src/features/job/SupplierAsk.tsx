@@ -367,6 +367,9 @@ function whyWords(r: Ranked, t: (k: string, o?: Record<string, unknown>) => stri
   if (r.why.some((w) => w.kind === 'onJob')) out.push(t('suppliers.why.onJob'));
   const make = r.why.find((w): w is Extract<Why, { kind: 'make' | 'answers' | 'aiMake' | 'boughtFor' }> => w.kind === 'make' || w.kind === 'answers' || w.kind === 'aiMake' || w.kind === 'boughtFor');
   if (make) out.push(make.kind === 'answers' ? t('ask.answersFor', { make: make.make, n: make.n }) : make.make);
+  // v1.15: it deals with the parts of the car's country («Корейские») — said when no make of it is
+  const origin = r.why.find((w): w is Extract<Why, { kind: 'origin' }> => w.kind === 'origin');
+  if (origin && !make) out.push(t(`suppliers.origin.${origin.origin}`));
   const seen = r.know?.seen;
   if (seen?.replyMin !== undefined && seen.answered >= 2) out.push(t('ask.replies', { time: replyTime(t, seen.replyMin) }));
   if (partsType(s) === 'used') out.push(t('ask.used'));

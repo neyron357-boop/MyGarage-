@@ -90,6 +90,12 @@ type Filter = 'all' | 'archive' | 'debts' | StatusTab | Phase;
 const STATUS_OF: Record<StatusTab, BoardStatus> = { inwork: 'work', waiting: 'wait', requests: 'request' };
 const TAB_OF: Record<BoardStatus, StatusTab> = { work: 'inwork', wait: 'waiting', request: 'requests' };
 const isStatusTab = (k: string): k is StatusTab => k in STATUS_OF;
+/**
+ * The tabs on top of a phone's board (v1.15, the owner's note of 29/11: «Добавить наверху вкладки: букинг, архивы и оплата»): all
+ * the cars, those booked, those to be paid, the archive — one tap; the rest of the lists stay under «Фильтры».
+ */
+const QUICK_STEPS: Filter[] = ['booked', 'pay'];
+const QUICK_TABS: Filter[] = ['all', 'booked', 'pay', 'archive'];
 
 type Job = { b: OrderBundle; phase: Phase };
 
@@ -279,7 +285,8 @@ export function BoardPage() {
   // A step is a tab while it has cars and is not left out («Вид»); the one picked counts only while it is a tab.
   const hidden = new Set<string>(view.hidden);
   const stepShown = (p: Phase) => count(p) > 0 && !hidden.has(p);
-  const phaseFilter = isStep(filter) && stepShown(filter) ? filter : undefined;
+  // v1.15: «Запись» and «Оплата» are tabs on top of a phone's board — picked, they stay, with cars or none
+  const phaseFilter = isStep(filter) && (stepShown(filter) || (mobile && QUICK_STEPS.includes(filter))) ? filter : undefined;
   // v0.70: a tab of the manager's (shown unless left out in «Вид») — its jobs, wherever their step is.
   const statusFilter = isStatusTab(filter) && !hidden.has(filter) ? STATUS_OF[filter] : undefined;
   const statusOf = (j: Job) => boardStatusOf(j.b.order, j.phase);
@@ -538,8 +545,24 @@ export function BoardPage() {
       {mobile ? (
         <>
           {findBar}
-          {/* A filter picked (v0.81): said under the search, × — back to «Все». */}
-          {picked1 && !finding && (
+          {/* v1.15: «Все · Запись · Оплата · Архив» on top — one tap */}
+          {!finding && !picking && (
+            <div className="chip-row fade-row board-quick" role="tablist" aria-label={t('board.filters')} data-board-quick>
+              {QUICK_TABS.map((k) => {
+                // (the archive: no number — its closed jobs are read only when it is open)
+                const n = k === 'all' ? jobs.length : k === 'archive' ? 0 : count(k as Phase);
+                const on = tabNow === k;
+                return (
+                  <button key={k} type="button" role="tab" aria-selected={on} className="chip" data-active={on} data-quick={k} onClick={() => (setFilter(on && k !== 'all' ? 'all' : k), haptic('selection'))}>
+                    {k === 'all' ? t('board.all') : k === 'archive' ? t('board.archive') : t(`job.phase.${k}`)}
+                    {n > 0 && <span className="chip-count">{n}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {/* A filter picked (v0.81): said under the search, × — back to «Все» (one of the tabs on top — said by them). */}
+          {picked1 && !finding && !QUICK_TABS.includes(filter) && (
             <div className="board-filter-on rise-enter">
               <button type="button" className="chip" data-active="true" onClick={() => setFiltersOpen(true)}>
                 {picked1.label}

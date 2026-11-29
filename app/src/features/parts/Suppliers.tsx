@@ -1,11 +1,12 @@
 import { ActionIcon, Button, Group, Loader, Modal, SegmentedControl, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
 import { IconBrandWhatsapp, IconCamera, IconHistory, IconMapPin, IconPhone, IconPinFilled, IconPlus, IconStar, IconStarFilled, IconTruck } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db, uid } from '../../db/db';
 import { CAR_MAKES, canonicalMake, POPULAR_MAKES } from '../../domain/carCatalog';
+import { ORIGINS, originsOf, type Origin } from '../../domain/carOrigin';
 import { formatPhone, normalizePhone } from '../../domain/phone';
 import { alreadyInBase, cardName, phonesInText, shortSupplier, supplierMatches } from '../../domain/suppliers';
 import { starsOf, useOf, type SupplierKnow } from '../../domain/supplierRank';
@@ -84,6 +85,15 @@ export function SupplierSheet({
   const makes = v.makes ?? [];
   const toggleMake = (m: string) => setV({ ...v, makes: makes.includes(m) ? makes.filter((x) => x !== m) : [...makes, m] });
   const chips = [...new Set([...makes, ...POPULAR_MAKES])];
+  // v1.15: the countries of its parts — read from its name and makes (on the card, in its chat, bought from it), or set here
+  const derived = originsOf({ ...v, origins: undefined, name: v.name ?? '' }, [...(know?.makes.map((m) => m.make) ?? []), ...Object.keys(use?.makeJobs ?? {})]);
+  const origins = v.origins?.length ? v.origins : derived.list;
+  const toggleOrigin = (o: Origin) => {
+    const next = ORIGINS.filter((x) => (x === o ? !origins.includes(o) : origins.includes(x)));
+    // back to what its name and makes say — not set by hand any more
+    const asRead = next.join() === ORIGINS.filter((x) => derived.list.includes(x)).join();
+    setV({ ...v, origins: asRead || !next.length ? undefined : next });
+  };
   // The one already in the base this new one would be (its number, its name).
   const twin = !v.id && all ? alreadyInBase(all, v) : undefined;
   const openTwin = (s: Supplier) => {
@@ -279,6 +289,20 @@ export function SupplierSheet({
           />
         </div>
 
+        <div data-supplier-origins>
+          <div className="group-title">
+            {t('suppliers.origin.title')}
+            {origins.length > 0 && <span className="count">{t(v.origins?.length ? 'suppliers.origin.byHand' : derived.by === 'name' ? 'suppliers.origin.byName' : 'suppliers.origin.byMakes')}</span>}
+          </div>
+          <div className="chip-row wrap" aria-label={t('suppliers.origin.title')}>
+            {ORIGINS.map((o) => (
+              <button key={o} type="button" className="chip" data-active={origins.includes(o)} data-origin={o} onClick={() => toggleOrigin(o)}>
+                {t(`suppliers.origin.${o}`)}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div>
           <div className="group-title">
             {t('suppliers.makes')}
@@ -414,7 +438,13 @@ function PaperBlock({ supplierId, onOpen }: { supplierId: string; onOpen: () => 
  * A supplier's row on the phone (v0.60.1): drawn again only when its supplier, area or jobs change — a list of a thousand
  * drawn as it is scrolled does not draw the rows above again each time it grows.
  */
-const SupplierRow = memo(function SupplierRow({ s, area, jobs, papers, know, top, onOpen }: { s: Supplier; area?: string; jobs: number; papers?: number; know?: SupplierKnow; top?: boolean; onOpen: (s: Supplier) => void }) {
+/** A supplier's countries in words: two at most, then how many more (v1.15). */
+export function originWords(origins: Origin[] | undefined, t: (k: string) => string): string {
+  if (!origins?.length) return '';
+  return [...origins.slice(0, 2).map((o) => t(`suppliers.origin.${o}`)), ...(origins.length > 2 ? [`+${origins.length - 2}`] : [])].join(' · ');
+}
+
+const SupplierRow = memo(function SupplierRow({ s, area, jobs, papers, know, top, origins, onOpen }: { s: Supplier; area?: string; jobs: number; papers?: number; know?: SupplierKnow; top?: boolean; origins?: Origin[]; onOpen: (s: Supplier) => void }) {
   const { t } = useTranslation();
   return (
     <ListRow
@@ -428,6 +458,8 @@ const SupplierRow = memo(function SupplierRow({ s, area, jobs, papers, know, top
       }
       subtitle={
         [
+          // v1.15: the countries of its parts first («Японские · Корейские»)
+          originWords(origins, t),
           area ?? '',
           jobs ? t('suppliers.jobs', { count: jobs }) : '',
           // v1.06: its invoices read — how much the garage bought from it before the app
@@ -544,7 +576,9 @@ export function SuppliersTab() {
   const [edit, setEdit] = useState<Partial<Supplier> | null>(null);
   const phone = usePhone();
   const lang = useLang();
-  const filter = useSupplierFilter(all);
+  // v1.15: the makes it is known for besides its card (its chat's, those bought from it) — its countries are read from them too
+  const seen = useCallback((x: Supplier) => (ranked ? [...(ranked.know.get(x.id)?.makes.map((m) => m.make) ?? []), ...Object.keys(useOf(ranked.use, x.id).makeJobs)] : []), [ranked]);
+  const filter = useSupplierFilter(all, seen);
   // v1.06: the parts bought, searched with the same words (a part, a car)
   const bought = useScreenLiveQuery(() => (q.trim().length >= 3 ? searchBoughtParts(q) : Promise.resolve(undefined)), [q]);
   // Found by its name, makes, what it sells — or its number as said here (050…); by region, make and kind (v0.60).
@@ -563,7 +597,7 @@ export function SuppliersTab() {
     return [...by.entries()].sort((a, b) => (a[0] === NO_REGION ? 1 : b[0] === NO_REGION ? -1 : b[1].length - a[1].length)).map(([key, rows]) => ({ key, rows }));
   })();
   // v0.60.1 (1000+ suppliers made the screen hang): the rows drawn as the list is scrolled — the first thirty at once.
-  const shown = useMoreRows(list.length, `${q}|${filter.f.region}|${filter.f.area}|${filter.f.make}|${filter.f.type}`);
+  const shown = useMoreRows(list.length, `${q}|${filter.f.region}|${filter.f.area}|${filter.f.origin}|${filter.f.make}|${filter.f.type}`);
   let room = shown.limit;
   const groups = grouped
     .map((g) => {
@@ -597,6 +631,8 @@ export function SuppliersTab() {
     {
       key: 'name',
       label: t('desk.col.supplier'),
+      // v1.15: the name its share of the table (three columns shared what was left alike — names cut at a dozen letters)
+      width: '20%',
       sort: (s) => s.name.toLowerCase(),
       cell: (s) => (
         <span className="supplier-name">
@@ -606,14 +642,24 @@ export function SuppliersTab() {
         </span>
       ),
     },
-    { key: 'phone', label: t('desk.col.phone'), cell: (s) => (s.phone ? formatPhone(s.phone) : ''), sort: (s) => s.phone ?? '', muted: true, nowrap: true, width: 180 },
-    { key: 'region', label: t('suppliers.region'), cell: (s) => <span className="dt-clip">{regionLabel(regionOfS(s), lang)}</span>, sort: (s) => regionLabel(regionOfS(s), lang) || '~', muted: true, width: 220 },
-    { key: 'makes', label: t('desk.col.makes'), cell: (s) => <span className="dt-clip">{s.service ? t('suppliers.contractor') : s.makes?.join(', ')}</span>, sort: (s) => (s.service ? t('suppliers.contractor') : s.makes?.join(', ') ?? '') },
+    { key: 'phone', label: t('desk.col.phone'), cell: (s) => (s.phone ? formatPhone(s.phone) : ''), sort: (s) => s.phone ?? '', muted: true, nowrap: true, width: 150 },
+    { key: 'region', label: t('suppliers.region'), cell: (s) => <span className="dt-clip">{regionLabel(regionOfS(s), lang)}</span>, sort: (s) => regionLabel(regionOfS(s), lang) || '~', muted: true, width: 170 },
+    // v1.15: the countries of its parts first, then its makes — one column (a column of its own left the names no room)
+    {
+      key: 'makes',
+      label: t('desk.col.makes'),
+      cell: (s) => <span className="dt-clip">{s.service ? t('suppliers.contractor') : [originWords(filter.facts.origins.get(s.id)?.list, t), s.makes?.join(', ')].filter(Boolean).join(' · ')}</span>,
+      // by its first country (those without — after), then its makes
+      sort: (s) => {
+        const first = filter.facts.origins.get(s.id)?.list[0];
+        return s.service ? '~' : `${String(first ? ORIGINS.indexOf(first) : 98).padStart(2, '0')}${s.makes?.join(', ') ?? ''}`;
+      },
+    },
     { key: 'parts', label: t('desk.col.part'), cell: (s) => <span className="dt-clip">{s.parts}</span>, sort: (s) => s.parts ?? '', muted: true },
-    { key: 'jobs', label: t('desk.col.jobs'), cell: (s) => useOf(ranked!.use, s.id).jobs || '', sort: (s) => useOf(ranked!.use, s.id).jobs, desc: true, align: 'right', width: 100 },
+    { key: 'jobs', label: t('desk.col.jobs'), cell: (s) => useOf(ranked!.use, s.id).jobs || '', sort: (s) => useOf(ranked!.use, s.id).jobs, desc: true, align: 'right', width: 84 },
     // v1.06: its invoices read
-    { key: 'papers', label: t('papers.short'), cell: (s) => useOf(ranked!.use, s.id).papers || '', sort: (s) => useOf(ranked!.use, s.id).papers, desc: true, align: 'right', width: 100 },
-    { key: 'contact', label: '', cell: (s) => contact(s, 34), align: 'right', width: 150 },
+    { key: 'papers', label: t('papers.short'), cell: (s) => useOf(ranked!.use, s.id).papers || '', sort: (s) => useOf(ranked!.use, s.id).papers, desc: true, align: 'right', width: 84 },
+    { key: 'contact', label: '', cell: (s) => contact(s, 34), align: 'right', width: 136 },
   ];
   return (
     <Stack gap="md">
@@ -660,7 +706,7 @@ export function SuppliersTab() {
             </div>
         <List>
           {g.rows.map((s) => (
-            <SupplierRow key={s.id} s={s} area={regionOfS(s)?.area} jobs={useOf(ranked!.use, s.id).jobs} papers={useOf(ranked!.use, s.id).papers} know={ranked!.know.get(s.id)} top={ranked!.top.suppliers.has(s.id)} onOpen={setEdit} />
+            <SupplierRow key={s.id} s={s} area={regionOfS(s)?.area} jobs={useOf(ranked!.use, s.id).jobs} papers={useOf(ranked!.use, s.id).papers} know={ranked!.know.get(s.id)} top={ranked!.top.suppliers.has(s.id)} origins={filter.facts.origins.get(s.id)?.list} onOpen={setEdit} />
           ))}
         </List>
           </div>

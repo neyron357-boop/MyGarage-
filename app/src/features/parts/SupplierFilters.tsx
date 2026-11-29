@@ -1,6 +1,7 @@
-import { IconCar, IconMapPin, IconPackage } from '@tabler/icons-react';
+import { IconCar, IconMapPin, IconPackage, IconWorld } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ORIGINS, originsOf, type SupplierOrigins } from '../../domain/carOrigin';
 import { EMIRATES } from '../../domain/plates';
 import { partsType, regionOf, type Region } from '../../domain/supplierTidy';
 import type { Lang, Supplier } from '../../domain/types';
@@ -29,6 +30,8 @@ export function regionLabel(r: Region | undefined, lang: Lang): string {
 export interface SupplierFilter {
   region: string;
   area: string;
+  /** v1.15: the country of the parts (Japanese, Korean…). */
+  origin: string;
   make: string;
   /** New or used (v0.60.2: the only two kinds of parts suppliers). */
   type: string;
@@ -40,27 +43,34 @@ const counted = (keys: string[]) => {
   return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 };
 
-/** The filters' state and what they let through; each supplier's region and kinds read once a list. */
-export function useSupplierFilter(all: Supplier[] | undefined) {
+/**
+ * The filters' state and what they let through; each supplier's region, kinds and countries read once a list. `seen` (v1.15) —
+ * the makes a supplier is known for besides its card (its chat's, those bought from it): its countries are read from them too.
+ */
+export function useSupplierFilter(all: Supplier[] | undefined, seen?: (s: Supplier) => string[]) {
   const [f, setF] = useState<SupplierFilter>({
     region: '',
     area: '',
+    origin: '',
     make: '',
     type: '',
   });
   const facts = useMemo(() => {
     const regions = new Map<string, Region>();
     const types = new Map<string, Supplier['condition']>();
+    const origins = new Map<string, SupplierOrigins>();
     for (const s of all ?? []) {
       regions.set(s.id, regionOf(s));
       types.set(s.id, partsType(s));
+      origins.set(s.id, originsOf(s, seen?.(s)));
     }
-    return { regions, types };
-  }, [all]);
+    return { regions, types, origins };
+  }, [all, seen]);
   const pass = (s: Supplier, skip?: keyof SupplierFilter) => {
     const r = facts.regions.get(s.id);
     if (skip !== 'region' && f.region && (r?.emirate ?? NO_REGION) !== f.region) return false;
     if (skip !== 'area' && skip !== 'region' && f.area && r?.area !== f.area) return false;
+    if (skip !== 'origin' && f.origin && !facts.origins.get(s.id)?.list.includes(f.origin as never)) return false;
     if (skip !== 'make' && f.make && !s.makes?.includes(f.make)) return false;
     // «both» is one of the new and one of the used
     if (skip !== 'type' && f.type && ![f.type, 'both'].includes(facts.types.get(s.id) ?? '')) return false;
@@ -71,7 +81,7 @@ export function useSupplierFilter(all: Supplier[] | undefined) {
     setF,
     facts,
     pass,
-    on: !!(f.region || f.area || f.make || f.type),
+    on: !!(f.region || f.area || f.origin || f.make || f.type),
   };
 }
 
@@ -84,6 +94,8 @@ export function SupplierFilters({ all, api }: { all: Supplier[]; api: FilterApi 
   // Each row counts what the other rows let through: a make's number is in the region picked.
   const regionRow = counted(all.filter((s) => pass(s, 'region')).map((s) => facts.regions.get(s.id)?.emirate ?? NO_REGION));
   const areaRow = f.region ? counted(all.filter((s) => pass(s, 'area')).flatMap((s) => (facts.regions.get(s.id)?.area ? [facts.regions.get(s.id)!.area!] : []))) : [];
+  // v1.15: the countries, in the order shops are spoken of (those no supplier has — left out)
+  const originRow = ORIGINS.map((o) => [o, all.filter((s) => pass(s, 'origin') && facts.origins.get(s.id)?.list.includes(o)).length] as const).filter(([, n]) => n > 0);
   const makeRow = counted(all.filter((s) => pass(s, 'make')).flatMap((s) => s.makes ?? [])).slice(0, 24);
   const typeRow = (['new', 'used'] as const).map((k) => [k, all.filter((s) => pass(s, 'type') && [k, 'both'].includes(facts.types.get(s.id) ?? '')).length] as const);
   const chip = (key: string, label: string, n: number | undefined, active: boolean, onClick: () => void) => (
@@ -108,6 +120,13 @@ export function SupplierFilters({ all, api }: { all: Supplier[]; api: FilterApi 
       {areaRow.length > 1 && (
         <div className="chip-row" aria-label={t('suppliers.area')} data-filter="area">
           {areaRow.map(([a, n]) => chip(a, a, n, f.area === a, () => pick('area', a)))}
+        </div>
+      )}
+      {originRow.length > 0 && (
+        <div className="chip-row" aria-label={t('suppliers.origin.title')} data-filter="origin">
+          <IconWorld size={18} className="filter-icon" aria-hidden />
+          {chip('all', t('suppliers.origin.all'), undefined, !f.origin, () => setF((x) => ({ ...x, origin: '' })))}
+          {originRow.map(([o, n]) => chip(o, t(`suppliers.origin.${o}`), n, f.origin === o, () => pick('origin', o)))}
         </div>
       )}
       {makeRow.length > 0 && (

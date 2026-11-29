@@ -1,4 +1,5 @@
 import { canonicalMake } from './carCatalog';
+import { originFit, originOfMake, originsOf, type Origin } from './carOrigin';
 import { carWordsOf, partName, partSimilarity, type PartName } from './partMatch';
 import { samePn } from './partNumbers';
 import { chatMakes, rateSeen, seenOf, type ChatRating, type ChatSeen, type KnownMake } from './chatStudy';
@@ -204,7 +205,9 @@ export type Why =
   | { kind: 'answers'; make: string; n: number }
   | { kind: 'aiMake'; make: string }
   /** v0.91.6: one of the garage's main suppliers. */
-  | { kind: 'top' };
+  | { kind: 'top' }
+  /** v1.15: it deals with the parts of the car's country (Japanese, Korean, American…). */
+  | { kind: 'origin'; origin: Origin };
 
 export interface Ranked {
   supplier: Supplier;
@@ -248,6 +251,8 @@ function speaksOf(part: ReturnType<typeof partTerms>, x: Indexed): boolean {
 export function rankForJob(list: Supplier[], use: Map<string, SupplierUse>, history: BoughtLine[], job: JobNeeds, now: string, know?: Map<string, SupplierKnow>, top?: Map<string, number>): Ranked[] {
   const make = makeKey(job.make);
   const model = modelKey(job.model);
+  // v1.15: the car's country — its suppliers first, those of other countries only after the rest
+  const carOrigin = originOfMake(job.make);
   const parts = job.parts.map((p) => ({ name: p.name, pn: p.pn, terms: partTerms(p.title) })).filter((p) => p.terms.length || !!p.pn);
   // What each supplier sold before, prepared once.
   const cars = new Set(carWordsOf(job.make, job.model));
@@ -347,6 +352,17 @@ export function rankForJob(list: Supplier[], use: Map<string, SupplierUse>, hist
       score += 12;
       if (!forMake) why.push({ kind: 'aiMake', make: known.make });
     } else if (make && (s.makes?.length || k?.makes.some((m) => m.by !== 'ai'))) score -= 10;
+    // v1.15 (the owner: «если сама машина — Корея или Америка, то поставщики предлагались соответственно»): a shop of the car's
+    // country above one nothing is known of — as much as twice its make on its card (not above a job it is on, a part bought
+    // from it); a shop that says it is of other countries only (its card, its name — not a part once bought) — below them.
+    if (carOrigin) {
+      const theirs = originsOf(s, [...(k?.makes.map((m) => m.make) ?? []), ...Object.keys(u.makeJobs)]);
+      if (originFit(theirs, carOrigin) === 'yes') {
+        score += 60;
+        // said when nothing of the make itself is ('Корейские' under a shop that never named Hyundai)
+        if (!why.some((w) => w.kind === 'make' || w.kind === 'answers' || w.kind === 'aiMake' || w.kind === 'boughtFor' || (w.kind === 'sold' && (w.make || w.model)))) why.push({ kind: 'origin', origin: carOrigin });
+      } else if (originFit(originsOf(s), carOrigin) === 'other') score -= 60;
+    }
     if (s.parts) {
       const x = indexText(s.parts);
       const p = parts.find((q) => speaksOf(q.terms, x));

@@ -8499,6 +8499,15 @@ html.desk .mark-layer-body {
 .board-find {
   margin-top: 4px;
 }
+/* v1.15: «Все · Запись · Оплата · Архив» on top of a phone's board */
+.board-quick {
+  margin: -4px 0 12px;
+}
+.board-quick .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .board-filter-on {
   display: flex;
   align-items: center;

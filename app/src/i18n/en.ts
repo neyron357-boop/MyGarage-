@@ -2657,6 +2657,8 @@ export const en: typeof ru = {
     allRegions: 'All regions',
     noRegion: 'No region',
     allMakes: 'All makes',
+    // v1.15: the countries of the parts a supplier sells
+    origin: { title: 'Parts from', all: 'All countries', jp: 'Japanese', kr: 'Korean', us: 'American', de: 'German', eu: 'European', cn: 'Chinese', in: 'Indian', byName: 'by name', byMakes: 'by makes', byHand: 'set by hand' },
     allKinds: 'All',
     guessed: 'guessed',
     tidy: 'Translate and fill in',
