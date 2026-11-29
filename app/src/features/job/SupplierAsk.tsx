@@ -1,3 +1,7 @@
+import { waTarget } from '../../domain/supplierWa';
+import { resolveMany, resolveSupplierWa } from '../../services/supplierWa';
+import { formatPhone, normalizePhone } from '../../domain/phone';
+import { shortSupplier } from '../../domain/suppliers';
 import { ActionIcon, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconBrandWhatsapp, IconCircle, IconCircleCheckFilled, IconClock, IconCopy, IconSend, IconStarFilled } from '@tabler/icons-react';
@@ -85,6 +89,9 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
     preset.current = true;
     const bought = data.parts.filter((r) => r.supplier.mark !== 'off' && !!r.supplier.phone && r.why.some((w) => w.kind === 'sold' && !!w.model)).slice(0, 3);
     if (bought.length) setWho(new Set(bought.map((r) => r.supplier.id)));
+    // v1.08: the WhatsApp of those at the top made sure of in the background (one at a time) — the rows say it as it comes
+    const base = (r: Ranked) => !r.supplier.id.startsWith('wa:');
+    void resolveMany([...bought.filter(base), ...data.parts.filter((r) => base(r) && r.supplier.mark !== 'off').slice(0, 6)].map((r) => r.supplier.id), 8).catch(() => undefined);
   }, [opened, data]);
   const lines = data?.partLines ?? [];
   const toBuy = lines.filter((i) => !i.procurementStatus || i.procurementStatus === 'needed');
@@ -110,7 +117,7 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
   // The picked ones stay in sight whatever is searched.
   const pickedRows = sellers.filter((r) => who.has(r.supplier.id) && !shown.includes(r));
   // The best three with a number to write to.
-  const best = useMemo(() => sellers.filter((r) => !!r.supplier.phone).slice(0, 3).map((r) => r.supplier.id), [sellers]);
+  const best = useMemo(() => sellers.filter((r) => !!r.supplier.phone && waTarget(r.supplier).state !== 'none').slice(0, 3).map((r) => r.supplier.id), [sellers]);
   const text = b.vehicle && asked.length ? partsRequestText(b.vehicle, asked) : '';
   const toggle = (set: Set<string>, id: string) => {
     const n = new Set(set);
@@ -128,6 +135,8 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
       );
       haptic('success');
       if (r.noNumber.length) notifications.show({ color: 'orange', message: t('ask.noNumber', { names: r.noNumber.join(', ') }) });
+      // v1.08: none of their numbers on WhatsApp — not sent to them, said by name
+      if (r.noWa.length) notifications.show({ color: 'orange', message: t('ask.noWaFor', { names: r.noWa.map(shortSupplier).join(', ') }), autoClose: 8000 });
       // Says what really happened (v0.99, audit W28): «Отправлено» only when it went.
       notifications.show({ color: 'green', message: after ? t('later.queued', { n: r.asked, time: dubaiTime(new Date(after).toISOString()) }) : r.queued ? t('ask.queuedReview', { n: r.asked }) : t('ask.sent', { n: r.asked }) });
       setLater(false);
@@ -144,7 +153,18 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
       notifications.show({ color: 'green', message: t('job.copiedLines') });
     }).catch((e) => notifications.show({ color: 'red', message: errorText(e) }));
   const allOn = lines.length > 0 && asked.length === lines.length;
-  const row = (r: Ranked) => <SupplierPick key={r.supplier.id} r={r} on={who.has(r.supplier.id)} onTap={() => setWho((w) => toggle(w, r.supplier.id))} link={!canSend && text ? { text, orderId: b.order.id, items: asked } : undefined} />;
+  // v1.08: picked — its WhatsApp made sure of at once (its other numbers, its invoices'), the row says it
+  const [checking, setChecking] = useState<Set<string>>(() => new Set());
+  const pick = (r: Ranked) => {
+    const id = r.supplier.id;
+    setWho((w) => toggle(w, id));
+    if (who.has(id) || id.startsWith('wa:') || waTarget(r.supplier).state !== 'unknown' || !canSend) return;
+    setChecking((c) => new Set(c).add(id));
+    void resolveSupplierWa(id)
+      .catch(() => undefined)
+      .finally(() => setChecking((c) => ((c = new Set(c)), c.delete(id), c)));
+  };
+  const row = (r: Ranked) => <SupplierPick key={r.supplier.id} r={r} on={who.has(r.supplier.id)} checking={checking.has(r.supplier.id)} onTap={() => pick(r)} link={!canSend && text ? { text, orderId: b.order.id, items: asked } : undefined} />;
   return (
     <Modal opened={opened} onClose={onClose} title={t('ask.title')} classNames={{ content: 'sheet-grouped ask-sheet' }}>
       <Stack gap="md">
@@ -270,11 +290,32 @@ function whyWords(r: Ranked, t: (k: string, o?: Record<string, unknown>) => stri
   return out.slice(0, 4).join(' · ');
 }
 
+/** Where a supplier's WhatsApp stands, in a few words under its name (v1.08). */
+function WaState({ s, checking }: { s: Supplier; checking?: boolean }) {
+  const { t } = useTranslation();
+  const w = waTarget(s);
+  if (checking && w.state === 'unknown') return <span className="ask-row-wa" data-wa-state="checking">{t('supWa.checking')}</span>;
+  if (w.state === 'ok')
+    return (
+      <span className="ask-row-wa" data-wa-state="ok">
+        <IconBrandWhatsapp size={13} stroke={2} aria-hidden />
+        {w.to && w.to !== normalizePhone(s.phone ?? '') ? t('supWa.okOther', { number: formatPhone(w.to) }) : t('supWa.ok')}
+      </span>
+    );
+  if (w.state === 'none')
+    return (
+      <span className="ask-row-wa" data-wa-state="none">
+        {t('supWa.none')}
+      </span>
+    );
+  return null;
+}
+
 /**
  * A supplier to ask: its WhatsApp picture (v0.91), a tap — picked; why it fits under its name; the stars (the manager's,
  * else those its answers earned — paler); without the garage's WhatsApp — its chat by a link.
  */
-function SupplierPick({ r, on, onTap, link }: { r: Ranked; on: boolean; onTap: () => void; link?: { text: string; orderId: string; items: OrderItem[] } }) {
+function SupplierPick({ r, on, onTap, link, checking }: { r: Ranked; on: boolean; onTap: () => void; link?: { text: string; orderId: string; items: OrderItem[] }; checking?: boolean }) {
   const { t } = useTranslation();
   const s: Supplier = r.supplier;
   const why = whyWords(r, t);
@@ -287,13 +328,15 @@ function SupplierPick({ r, on, onTap, link }: { r: Ranked; on: boolean; onTap: (
         <span className="ask-row-main">
           <span className="ask-row-name supplier-name-text">{s.name}</span>
           {why && <span className="ask-row-why">{why}</span>}
+          {/* v1.08: its WhatsApp — on it (the number it goes to), being checked, or none of its numbers on it */}
+          {!r.chat && <WaState s={s} checking={checking} />}
         </span>
         <StarsPill s={s} know={r.know} />
       </button>
       {link && s.phone && (
         <ActionIcon
           component="a"
-          href={whatsappUrl(s.phone, link.text)}
+          href={whatsappUrl(s.whatsapp ?? s.phone!, link.text)}
           target="_blank"
           rel="noopener"
           size={40}

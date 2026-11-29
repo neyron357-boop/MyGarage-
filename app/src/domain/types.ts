@@ -1031,6 +1031,8 @@ export interface SupplierPaper {
   supplierId?: string;
   /** The seller as printed. */
   vendor?: string;
+  /** v1.08: every number the paper printed for the seller (E.164; a fax left out). */
+  phones?: string[];
   /** The supplier was added to the base off this paper. */
   added?: true;
   invoiceNo?: string;
@@ -1204,6 +1206,16 @@ export interface Supplier {
   nameAr?: string;
   /** What the app guessed from its name (v0.60) — not said by the supplier or the manager; a field edited by hand leaves it. */
   guessed?: ('parts' | 'makes' | 'condition')[];
+  /**
+   * v1.08 (the owner: «при отправке из карточки заказа — всегда на актуальный и рабочий WhatsApp»): the number messages go to
+   * (E.164) — set by hand (`waBy` 'hand') or found working on WhatsApp (`waBy` 'check'); the supplier's other numbers (its
+   * invoices'); what WhatsApp said of each number asked (domain/supplierWa.ts); when its invoices were read again for numbers.
+   */
+  whatsapp?: string;
+  waBy?: 'hand' | 'check';
+  phones?: string[];
+  waChecks?: Record<string, { ok: boolean; at: string }>;
+  waPapersAt?: string;
   createdAt: string;
   archivedAt?: string;
 }

@@ -11587,3 +11587,38 @@ button.supplier-papers .supplier-stats {
 .screen[data-tabbar='true']:has(> .screen-bottom > .sticky-bar) {
   --edge-h: calc(var(--bar-zone) + 116px);
 }
+
+/* v1.08: a supplier's WhatsApp — under its name in the request sheet, and on its card. */
+.ask-row-wa {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--app-label-2);
+}
+.ask-row-wa[data-wa-state='ok'] {
+  color: var(--mantine-color-green-7);
+}
+.ask-row-wa[data-wa-state='none'] {
+  color: var(--mantine-color-orange-7);
+}
+.supplier-wa-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.supplier-wa-words {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+  color: var(--app-label-2);
+}
+.supplier-wa-words[data-wa-state='ok'] {
+  color: var(--mantine-color-green-7);
+}
+.supplier-wa-words[data-wa-state='none'] {
+  color: var(--mantine-color-orange-7);
+}

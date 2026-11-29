@@ -1103,7 +1103,8 @@ export async function loadPeople(): Promise<Map<string, Who>> {
   const [customers, suppliers, employees, drivers] = await Promise.all([db.customers.toArray(), db.suppliers.toArray(), db.employees.toArray(), db.drivers.toArray()]);
   const list: Person[] = [
     ...customers.filter((c) => !c.archivedAt).map((c): Person => ({ kind: 'customer', id: c.id, name: ((c.type === 'company' && c.companyName) || c.name || '').trim(), phones: [c.whatsapp, c.phone] })),
-    ...suppliers.map((s): Person => ({ kind: 'supplier', id: s.id, name: s.name, phones: [s.phone] })),
+    // v1.08: its WhatsApp number too (found working, or set by hand) — its chat is the supplier's
+    ...suppliers.map((s): Person => ({ kind: 'supplier', id: s.id, name: s.name, phones: [s.phone, s.whatsapp] })),
     ...employees.filter((e) => e.active).map((e): Person => ({ kind: 'employee', id: e.id, name: e.name, phones: [e.phone] })),
     ...drivers.filter((d) => !d.archivedAt).map((d): Person => ({ kind: 'driver', id: d.id, name: d.name, phones: [d.phone] })),
   ];

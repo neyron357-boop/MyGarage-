@@ -7,8 +7,8 @@ import { updateItem } from './estimate';
 import { carsOfLine } from '../domain/papers';
 import { tokenize } from '../domain/search';
 import { looksLikePn } from '../domain/partNumbers';
-import { chatIdOf } from '../domain/whatsapp';
 import { queueWa } from './waOutbox';
+import { resolveSupplierWa } from './supplierWa';
 import { getSettings } from './settings';
 
 /*
@@ -245,7 +245,11 @@ export function askAgainText(p: PricePoint, car?: { make?: string; model?: strin
 /** Asked again through «Проверить и отправить» (seen and sent by the manager's tap — services/waConfirm.ts). */
 export async function askAgain(p: PricePoint, car?: { make?: string; model?: string }): Promise<boolean> {
   const s = p.supplierId ? await db.suppliers.get(p.supplierId) : undefined;
-  if (!s?.phone) return false;
-  const [r] = await queueWa([{ key: `askpart:${p.id}:${nowIso().slice(0, 10)}`, phone: s.phone, chat: chatIdOf(s.phone), parts: [{ text: askAgainText(p, car) }], title: s.name }]);
+  if (!s) return false;
+  // v1.08: to its working WhatsApp (asked now when not known); none on it — not sent
+  const t = await resolveSupplierWa(s.id);
+  const to = t.to ?? (t.state === 'unknown' ? s.phone : undefined);
+  if (!to) return false;
+  const [r] = await queueWa([{ key: `askpart:${p.id}:${nowIso().slice(0, 10)}`, phone: to.replace(/D/g, ''), parts: [{ text: askAgainText(p, car) }], title: s.name }]);
   return !!r && r.state !== 'none';
 }

@@ -57,7 +57,7 @@ export function supplierKnow(suppliers: Supplier[], facts: ChatFact[], now = now
   const byPhone = new Map(facts.filter((f) => f.phone).map((f) => [f.phone, f]));
   const out = new Map<string, SupplierKnow>();
   for (const s of suppliers) {
-    const d = waDigits(s.phone);
+    const d = waDigits(s.whatsapp) || waDigits(s.phone);
     const k = knowOf(d ? byPhone.get(d) : undefined, now, s.makes);
     if (k) out.set(s.id, k);
   }
@@ -113,7 +113,7 @@ export async function loadTop(given?: { facts: ChatFact[]; suppliers: Supplier[]
     given?.roles ?? loadChatRoles(given?.facts ? { facts: given.facts } : undefined),
   ]);
   const now = Date.now();
-  const byPhone = new Map(sups.filter((s) => waDigits(s.phone)).map((s) => [waDigits(s.phone), s]));
+  const byPhone = new Map(sups.flatMap((s) => [waDigits(s.phone), waDigits(s.whatsapp)].filter(Boolean).map((d) => [d, s] as const)));
   const list: TopCandidate[] = [];
   const of = new Map<string, { chat?: string; supplier?: string }>();
   const counted = new Set<string>();

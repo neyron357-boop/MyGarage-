@@ -1,3 +1,5 @@
+import { resolveSupplierWa } from './supplierWa';
+import { waCandidates } from '../domain/supplierWa';
 import { db, uid, whereAnyOf } from '../db/db';
 import { nowIso } from '../domain/dates';
 import { itemTitle, lineName } from '../domain/items';
@@ -34,7 +36,8 @@ import { chatOfPhone, fetchChatMessages, loadChatRoles, numberOnWa, onWaEvent, w
 const askLines = (items: OrderItem[]): AskLine[] => items.map((i) => ({ name: lineName((i.titleEn || i.titleRu || '').trim()), qty: i.qty || 1, number: i.partNumber?.trim() || undefined }));
 
 /** A supplier's number as WhatsApp has it (its own WhatsApp number from the book first). */
-const phoneOf = (s: Supplier): string => waDigits(s.phone) || '';
+/** v1.08: its WhatsApp (the number found working, or set by hand), else its phone. */
+const phoneOf = (s: Supplier): string => waDigits(s.whatsapp) || waDigits(s.phone) || '';
 
 export interface AskPick {
   supplierId: string;
@@ -56,7 +59,7 @@ export async function supplierOfChat(chatId: string): Promise<string | undefined
   const chat = waStore().chats.find((c) => c.id === chatId);
   const phone = chat?.phone || fact?.phone;
   if (!phone) return undefined;
-  const have = (await db.suppliers.toArray()).find((s) => waDigits(s.phone) === phone);
+  const have = (await db.suppliers.toArray()).find((s) => waDigits(s.phone) === phone || waDigits(s.whatsapp) === phone);
   if (have) return have.id;
   const s = await saveSupplier({ name: (chat?.name || fact?.name || '').trim() || `+${phone}`, phone: `+${phone}`, makes: fact?.makes?.length ? fact.makes : undefined, service: roles.tags[chatId] === 'service' || undefined });
   return s.id;
@@ -77,12 +80,12 @@ export async function askSuppliers(
      */
     seen?: boolean;
   },
-): Promise<{ asked: number; noNumber: string[]; queued: boolean }> {
+): Promise<{ asked: number; noNumber: string[]; noWa: string[]; queued: boolean }> {
   const s = waAutoOf((await getSettings()).waAuto);
   const later = x.after && x.after > Date.now() + 30_000 ? x.after : undefined;
   // A server that does not keep a message until its time would send it now.
   if (later && !waStore().status?.later) throw new AppError('later.oldServer');
-  if (!picks.length) return { asked: 0, noNumber: [], queued: false };
+  if (!picks.length) return { asked: 0, noNumber: [], noWa: [], queued: false };
   if (picks.length > s.ask.max) throw new AppError('wa.err.tooManySuppliers', { n: s.ask.max });
   if (!x.items.length) throw new AppError('wa.err.noParts');
   // Suppliers only in WhatsApp (v0.91): of the base now — the request is kept on the job under them.
@@ -98,10 +101,25 @@ export async function askSuppliers(
   const used = await Promise.all(x.usedFiles.map(async (f) => ({ data: await blobBase64(f), name: f.name || 'photo.jpg', mime: f.type || 'image/jpeg' })));
   const batch = uid().slice(0, 8);
   const noNumber: string[] = [];
+  // v1.08 (the owner: «при отправке из карточки заказа — всегда на актуальный и рабочий WhatsApp»): the number on WhatsApp,
+  // made sure of now when not known (its other numbers, its invoices'); none of them on it — not sent, said.
+  const noWa: string[] = [];
   const asks: PartAsk[] = [];
   const items: OutItem[] = [];
-  for (const sup of suppliers) {
-    const phone = phoneOf(sup);
+  for (const sup0 of suppliers) {
+    // no number at all — said as before
+    if (!waCandidates(sup0).length) {
+      noNumber.push(sup0.name);
+      continue;
+    }
+    const t = await resolveSupplierWa(sup0.id);
+    const sup = (await db.suppliers.get(sup0.id)) ?? sup0;
+    if (t.state === 'none') {
+      noWa.push(sup.name);
+      continue;
+    }
+    // Not asked yet (WhatsApp not ready): its number as before — the server asks WhatsApp before it sends.
+    const phone = t.to ? waDigits(t.to) : phoneOf(sup);
     if (!phone) {
       noNumber.push(sup.name);
       continue;
@@ -115,12 +133,12 @@ export async function askSuppliers(
     asks.push(ask);
     items.push({ key, phone, gap: s.ask.gapSec, title: `#${order.number} · ${sup.name}`, parts: [{ text }, ...files], ask: { orderId, ask }, ...(later ? { after: later } : {}) });
   }
-  if (!items.length) return { asked: 0, noNumber, queued: false };
+  if (!items.length) return { asked: 0, noNumber, noWa, queued: false };
   const went = await queueWa(items, { confirmed: !!x.seen });
   // Kept on the job only once it went (audit 27/11): a request dropped in «Проверить и отправить» is not «asked» —
   // `keepSentAsks` keeps it at «Отправить». Handed over already (seen in the sheet, or no review on this device) — kept now.
   await keepSentAsks(items.filter((_, k) => went[k]?.state !== 'confirm'));
-  return { asked: asks.length, noNumber, queued: went.some((w) => w.state === 'confirm') };
+  return { asked: asks.length, noNumber, noWa, queued: went.some((w) => w.state === 'confirm') };
 }
 
 /** The supplier requests among what really went (audit 27/11): each kept on its job, its answer looked for after it. */

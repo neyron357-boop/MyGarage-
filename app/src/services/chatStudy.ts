@@ -663,7 +663,7 @@ export async function loadChatMakes(given?: { facts?: ChatFact[]; suppliers?: Su
     if (k?.makes.length) byChat.set(f.id, k.makes);
   }
   for (const s of sups) {
-    const d = waDigits(s.phone);
+    const d = waDigits(s.whatsapp) || waDigits(s.phone);
     if (!d) continue;
     const k = knowOf(factOf.get(d), now, s.makes);
     if (k?.makes.length) byPhone.set(d, k.makes);

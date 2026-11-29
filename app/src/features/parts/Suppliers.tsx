@@ -30,6 +30,7 @@ import { useMoreRows } from '../../ui/moreRows';
 import { PhotoStrip } from '../../ui/PhotoStrip';
 import { usePhotoPick } from '../../ui/photoPick';
 import { SupplierBookActions } from './SupplierBookActions';
+import { SupplierWaRow } from './SupplierWa';
 import { partsType } from '../../domain/supplierTidy';
 import { emirateName, NO_REGION, regionLabel, SupplierFilters, useSupplierFilter } from './SupplierFilters';
 import { Autocomplete } from '@mantine/core';
@@ -206,6 +207,8 @@ export function SupplierSheet({
               rightSection={reading ? <Loader size={16} /> : undefined}
             />
           </FormRow>
+          {/* v1.08: its WhatsApp — the number its messages go to, checked */}
+          {supplier.id && <SupplierWaRow id={supplier.id} />}
           {found.length > 1 && (
             <div className="ios-row">
               <div className="chip-row wrap" aria-label={t('suppliers.card')} data-card-phones>
@@ -443,8 +446,8 @@ const SupplierRow = memo(function SupplierRow({ s, area, jobs, papers, know, top
               <IconMapPin size={18} />
             </ActionIcon>
           )}
-          {(s.phone || supplierChatLink(s)) && (
-            <ActionIcon component="a" href={supplierChatLink(s) ?? whatsappUrl(s.phone!, '')} target="_blank" rel="noopener" variant="light" color="green" size={36} radius="xl" aria-label="WhatsApp" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+          {(s.whatsapp || s.phone || supplierChatLink(s)) && (
+            <ActionIcon component="a" href={s.whatsapp ? whatsappUrl(s.whatsapp, '') : supplierChatLink(s) ?? whatsappUrl(s.phone!, '')} target="_blank" rel="noopener" variant="light" color="green" size={36} radius="xl" aria-label="WhatsApp" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
               <IconBrandWhatsapp size={19} />
             </ActionIcon>
           )}
@@ -577,8 +580,8 @@ export function SuppliersTab() {
           <IconMapPin size={18} />
         </ActionIcon>
       )}
-      {(s.phone || supplierChatLink(s)) && (
-        <ActionIcon component="a" href={supplierChatLink(s) ?? whatsappUrl(s.phone!, '')} target="_blank" rel="noopener" variant="light" color="green" size={size} radius="xl" aria-label="WhatsApp" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+      {(s.whatsapp || s.phone || supplierChatLink(s)) && (
+        <ActionIcon component="a" href={s.whatsapp ? whatsappUrl(s.whatsapp, '') : supplierChatLink(s) ?? whatsappUrl(s.phone!, '')} target="_blank" rel="noopener" variant="light" color="green" size={size} radius="xl" aria-label="WhatsApp" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
           <IconBrandWhatsapp size={19} />
         </ActionIcon>
       )}

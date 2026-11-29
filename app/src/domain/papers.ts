@@ -7,6 +7,7 @@ import { brandWord } from './supplierReply';
 import { sellerKey } from './suppliers';
 import { editDistance } from './ai';
 import { cleanPn } from './partNumbers';
+import { paperPhones } from './supplierWa';
 import type { Expense, PaperItem, SupplierPaper } from './types';
 
 /*
@@ -465,6 +466,8 @@ export interface PaperFields {
   kind: 'parts' | 'service' | 'other';
   vendor?: string;
   vendorPhone?: string;
+  /** v1.08: every number the paper printed for the seller (E.164, the WhatsApp one first). */
+  phones: string[];
   vendorTrn?: string;
   vendorEmail?: string;
   vendorAddress?: string;
@@ -498,6 +501,7 @@ export function paperFields(read: ReceiptRead, today = dubaiDate()): PaperFields
     kind: x.kind === 'parts' || x.kind === 'service' ? x.kind : 'other',
     vendor: x.vendor,
     vendorPhone: x.vendorPhone,
+    phones: paperPhones(read.vendorPhones, x.vendorPhone),
     vendorTrn: x.vendorTrn?.replace(/\D/g, '') || undefined,
     vendorEmail: x.vendorEmail,
     vendorAddress: x.vendorAddress,

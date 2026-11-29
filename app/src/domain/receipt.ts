@@ -33,6 +33,8 @@ export interface ReceiptRead {
   vendor?: string;
   vendorTrn?: string;
   vendorPhone?: string;
+  /** v1.08: every number printed for the seller, each with its label (WhatsApp, mobile, tel, fax). */
+  vendorPhones?: { number?: string; label?: string }[];
   vendorAddress?: string;
   /** The seller's e-mail, as printed (v0.51: read on the phone — the supplier is known by it). */
   vendorEmail?: string;

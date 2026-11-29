@@ -108,7 +108,7 @@ makes: for a supplier, the car makes it sells parts for when its name or words s
 ${chats.map((c) => `${c.key}${c.known ? ` (known ${c.known})` : ''} — "${c.name}": ${c.texts.length ? c.texts.map((t) => `"${t.slice(0, 160)}"`).join(' / ') : '(no messages)'}`).join('\n')}`,
   receipt: () =>
     `A photo (or a PDF) of a supplier's invoice or receipt in the UAE (amounts in AED; VAT 5 %). The garage is the buyer; read the seller's paper exactly as printed.
-Return: isReceipt (an invoice/receipt/bill at all); vendor (the seller's name as printed, not the buyer's); vendorTrn; vendorPhone (a mobile first, "" if none); vendorEmail ("" if none); vendorAddress (a few words, "" if none); kind — "parts" (car parts, accessories, oils, consumables), "service" (a workshop's or contractor's bill for work: paint, alignment, machining, towing, car wash), "fuel", "food" or "other"; invoiceNo;
+Return: isReceipt (an invoice/receipt/bill at all); vendor (the seller's name as printed, not the buyer's); vendorTrn; vendorPhone (a mobile first, "" if none), vendorPhones (every number printed for the seller, each {number, label}: label as printed — "whatsapp", "mobile", "tel", "fax" or "other"; a WhatsApp sign beside a number — "whatsapp"; [] if none); vendorEmail ("" if none); vendorAddress (a few words, "" if none); kind — "parts" (car parts, accessories, oils, consumables), "service" (a workshop's or contractor's bill for work: paint, alignment, machining, towing, car wash), "fuel", "food" or "other"; invoiceNo;
 dateText — the document's date exactly as printed ("18-Nov-2026", "17/11/26"; "" if none); date — that date as YYYY-MM-DD: UAE papers write the day first (05/11/2026 is 5 November); read every digit of day, month and year — a stamp or a fold may cover some; dateSure — false if any digit of the date is hidden or unclear;
 items — every line printed, none left out and none twice, each {name (as printed), part (the usual English name of the part alone, in full words: no brand, car, years, sizes, side, quantity or code — "TAIL LIGHT COVER", "MUD FLAP", "ATF PAN GASKET"; shorthand written out and misspellings put right — RD: RADIATOR, CON: CONDENSER (CON ROD: CONNECTING ROD), COC: CLUTCH OPERATING CYLINDER, CMC: CLUTCH MASTER CYLINDER, FRT BRK PAD: FRONT BRAKE PADS, ENG MOUNT: ENGINE MOUNT, BREAK FLUID: BRAKE FLUID; these papers write the car first: "TUCSON AC VALVE KX" is an AC valve of a Hyundai Tucson, "COROLLA HYBRID FAN MOTOR ZR" a fan motor of a Toyota Corolla Hybrid), car (the car make/model the line names, as written — "TUCSON", "COROLLA HYBRID"; "" if none), brand (a maker or a short code written with the part — "KX", "ZR", "DENSO"; never read as a word of the part — a code "SAT" is not "SET"; "" if none), kind ("oem" when the line says genuine/original or ends in G, "aftermarket" when it says duplicate/copy or ends in D, "used", "" if not said), partNumber (the item's code as printed — its own column ("Item code", "Part No.", "Code", "Ref", "Item #"), else a code written inside the description ("90210-AB123 MOUNTING SHOCK" — 90210-AB123); several — all, joined with " / "; never a size, a year, a quantity or a placeholder such as 12345; "" if none), qty, unitPrice, total (as printed)};
 subtotal (before VAT, "" if not printed); vat (as printed, 0 if the paper says none, "" if not printed); total (the amount to pay incl. VAT); paymentMethod ("cash", "card", "transfer", "credit" when it says credit / sales credit / unpaid / due, "" if not said); carText (car model, plate, chassis or VIN on the paper, "" if none); confidence 0..1.
@@ -447,7 +447,7 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
       // v1.05: a PDF invoice too (the multi-scanner of the suppliers' papers)
       if (!/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(type) || data.length < 1000 || data.length > 8_000_000) throw httpError(400, 'no picture');
       const hash = createHash('sha256').update(data).digest('hex');
-      return cached(`receipt:7:${hash}`, 'receipt', async () => {
+      return cached(`receipt:8:${hash}`, 'receipt', async () => {
         const { value, model } = await json(
           P.receipt(),
           {
@@ -456,7 +456,7 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
               isReceipt: { type: 'boolean' },
               vendor: { type: 'string' },
               vendorTrn: { type: 'string' },
-              vendorPhone: { type: 'string' },
+              vendorPhone: { type: 'string' }, vendorPhones: { type: 'array', items: { type: 'object', properties: { number: { type: 'string' }, label: { type: 'string' } } } },
               vendorEmail: { type: 'string' },
               vendorAddress: { type: 'string' },
               kind: { type: 'string', enum: ['parts', 'service', 'fuel', 'food', 'other'] },

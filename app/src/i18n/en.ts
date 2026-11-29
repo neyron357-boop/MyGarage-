@@ -502,7 +502,7 @@ export const en: typeof ru = {
   price: { add: 'Add a price', word: 'Price', cost: 'Cost', sell: 'Customer price', withVat: 'with VAT', noCarN: 'Car not said · {{n}}' },
   // v0.82: a line's own discount; the job's «Suppliers» sheet.
   lineOff: { title: 'Discount', amount: 'Amount', amountLabel: 'Discount, AED', none: 'none' },
-  ask: { title: 'Suppliers', parts: 'Parts', who: 'To', search: 'Find a supplier', noParts: 'No parts', noSuppliers: 'Nobody found', send: 'Send · {{n}}', noWa: 'WhatsApp is not linked', sent: 'Sent to suppliers: {{n}}', queuedReview: 'Check and send · {{n}}', best: 'Best · {{n}}', textTitle: 'The request', noNumber: 'No number: {{names}}', used: 'used', answersFor: '{{make}} · answered {{n}}', replies: 'answers in ~{{time}}', top: 'Main', soldFor: 'Bought {{part}} for {{model}}', sold: 'Bought: {{part}}' },
+  ask: { title: 'Suppliers', parts: 'Parts', who: 'To', search: 'Find a supplier', noParts: 'No parts', noSuppliers: 'Nobody found', send: 'Send · {{n}}', noWa: 'WhatsApp is not linked', sent: 'Sent to suppliers: {{n}}', queuedReview: 'Check and send · {{n}}', best: 'Best · {{n}}', textTitle: 'The request', noNumber: 'No number: {{names}}', noWaFor: 'Not sent — no WhatsApp: {{names}}. Type a working number on the supplier’s card.', used: 'used', answersFor: '{{make}} · answered {{n}}', replies: 'answers in ~{{time}}', top: 'Main', soldFor: 'Bought {{part}} for {{model}}', sold: 'Bought: {{part}}' },
   // v1.05: the multi-scanner of the suppliers' old invoices.
   papers: {
     short: 'Invoices',
@@ -2637,6 +2637,8 @@ export const en: typeof ru = {
     ringed: 'Ringed',
     another: 'Diagram',
   },
+  // v1.08: a supplier's working WhatsApp
+  supWa: { checking: 'checking WhatsApp…', ok: 'on WhatsApp', okOther: 'WhatsApp: {{number}}', none: 'no WhatsApp — none of its numbers', noneLong: 'None of its numbers is on WhatsApp — type one above', unknown: 'WhatsApp not checked', hand: 'Set by hand', okNumber: 'Working: {{number}}', check: 'Check', numbers: 'Its numbers' },
   suppliers: {
     bought: { byNumber: 'By part number', title: 'Bought before', noCar: 'car not said', ask: 'Ask again', more: '{{n}} more — narrow the search' },
     region: 'Region',

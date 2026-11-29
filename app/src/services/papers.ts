@@ -1,3 +1,4 @@
+import { normalizePhone } from '../domain/phone';
 import { db, uid } from '../db/db';
 import { dubaiDate, nowIso } from '../domain/dates';
 import { carOfText, dateByNumbers, expenseOf, lineOf, PAPER_V, paperDoubts, paperFields, paperStats, partOfLine, setGarageModels, twinOf, twinSweep, type PaperFields, type PaperStats } from '../domain/papers';
@@ -202,6 +203,10 @@ async function sellerFor(f: PaperFields, tries: number): Promise<{ supplier?: Su
     const words = (s?: string) => (s ?? '').split(/[^\p{L}\p{N}]+/u).filter(Boolean).length;
     if (first?.vendor && found.name === first.vendor && f.vendor && words(f.vendor) > words(found.name)) fill.name = f.vendor.trim();
     if (!found.phone?.trim() && f.vendorPhone) fill.phone = f.vendorPhone;
+    // v1.08: every other number the paper printed — kept, to find the one that is on WhatsApp (services/supplierWa.ts)
+    const main = normalizePhone(fill.phone ?? found.phone ?? '') ?? '';
+    const others = f.phones.filter((n) => n !== main && !(found.phones ?? []).includes(n));
+    if (others.length) fill.phones = [...(found.phones ?? []), ...others].slice(0, 8);
     if (!found.address?.trim() && f.vendorAddress) fill.address = f.vendorAddress;
     // Its TRN and e-mail in its notes: the next paper of it is known by them (and read on the phone — services/receipts.ts).
     const notes = found.notes ?? '';
@@ -218,6 +223,8 @@ async function sellerFor(f: PaperFields, tries: number): Promise<{ supplier?: Su
   const supplier = await saveSupplier({
     name,
     phone: f.vendorPhone,
+    // v1.08: the paper's other numbers (its WhatsApp first)
+    ...(f.phones.filter((n) => n !== (normalizePhone(f.vendorPhone ?? '') ?? '')).length ? { phones: f.phones.filter((n) => n !== (normalizePhone(f.vendorPhone ?? '') ?? '')).slice(0, 8) } : {}),
     address: f.vendorAddress,
     service: f.kind === 'service' || undefined,
     parts: sold || undefined,
@@ -258,6 +265,7 @@ async function learn(id: string, f: PaperFields, by: 'ai' | 'phone' | undefined,
     model: f.model,
     lines: f.lines,
     adds: f.adds,
+    ...(f.phones.length ? { phones: f.phones } : {}),
     expenseId,
     why: undefined,
     v: PAPER_V,
