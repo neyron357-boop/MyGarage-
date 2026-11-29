@@ -1,4 +1,5 @@
 import { ActionIcon, Box, Button, Group, Kbd, Modal, SegmentedControl, Stack, Text, Textarea, UnstyledButton } from '@mantine/core';
+import { builtIn } from '../../domain/vin';
 import { AiLineWork, AiMark } from '../ai/Ai';
 import { CarCheckPill } from '../ai/CarCheck';
 import { IconHelpCircle,
@@ -954,6 +955,8 @@ export function JobPage() {
     }, 'job.copiedLines');
   // The VIN alone, one tap (v0.70, «быстрый способ копирования VIN — только VIN»): pasted into a catalogue, a chat.
   const vin = b.vehicle.vin?.trim();
+  // v1.11: where it was built — only when the VIN is sure of it (domain/vin.ts `builtIn`)
+  const made = builtIn(vin, b.vehicle.make);
   const copyVin = () =>
     run(async () => {
       if (!vin || !(await copyText(vin))) throw new AppError('err.copy');
@@ -1877,6 +1880,11 @@ export function JobPage() {
                   <span className="vin-line-text">VIN {vin}</span>
                   <IconCopy size={14} stroke={2} aria-hidden />
                 </button>
+              )}
+              {made && (
+                <span className="vin-made" data-vin-made={made}>
+                  {t('made.line', { country: t(`country.${made}`) })}
+                </span>
               )}
               {/* The photo and the VIN say different cars (v0.89): the person chooses. */}
               <CarCheckPill vehicle={b.vehicle} />

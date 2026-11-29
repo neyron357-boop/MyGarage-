@@ -12,6 +12,8 @@ import { ensureSeed } from './seed';
 import { askSuppliers } from './waAsk';
 import type { OutItem } from './waOutbox';
 import { keepOutbox, refreshWa, setWaTransport, type WaCallInit } from './whatsapp';
+import { setAiTransport } from './ai';
+import { parseReply } from '../domain/supplierReply';
 
 /*
  * v1.10 — suppliers asked in turn: the first now, each next one only when the one before had its time (silent 20 min, or
@@ -22,9 +24,13 @@ import { keepOutbox, refreshWa, setWaTransport, type WaCallInit } from './whatsa
 const MIN = 60_000;
 // 10:00 in Dubai — the shops open
 const TEN = Date.parse('2026-11-29T06:00:00.000Z');
-type Face = { state: string; at: number; after?: number; heard?: number; text: string; gate?: OutItem['gate'] };
+type Face = { state: string; at: number; after?: number; heard?: number; heardFrom?: string; text: string; gate?: OutItem['gate'] };
 let box: Map<string, Face>;
 let calls: string[];
+/** v1.10.2: the suppliers' chats (by chat id) and what the AI says of them. */
+let chats: Record<string, { id: string; t: number; me: boolean; type: string; text: string; ack: number; chat: string }[]>;
+let aiSays: ((body: { car: string; parts: string[]; talk: string[] }) => { parts: { n: number; state: string }[] }) | undefined;
+let aiAsked: { car: string; parts: string[]; talk: string[] }[];
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -34,14 +40,24 @@ beforeEach(async () => {
   await ensureSeed();
   box = new Map();
   calls = [];
+  chats = {};
+  aiSays = undefined;
+  aiAsked = [];
+  setAiTransport(async (path, body) => {
+    if (path !== 'turn' || !aiSays) throw new Error('no ai');
+    aiAsked.push(body as never);
+    return aiSays(body as never);
+  });
   const face = (key: string) => {
     const f = box.get(key);
-    return f ? { key, state: f.state, at: f.at, after: f.after, heard: f.heard } : { key, state: 'none' };
+    return f ? { key, state: f.state, at: f.at, after: f.after, heard: f.heard, heardFrom: f.heardFrom } : { key, state: 'none' };
   };
   setWaTransport(async (path: string, init: WaCallInit) => {
     if (path === 'status') return { available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: 0, unread: 0, later: true, turns: true };
     if (path === 'chats') return { chats: [], total: 0, unread: 0 };
     if (path === 'number') return { ok: true, chat: `${init.query!.phone}@c.us` };
+    // by the number: the chat's id is WhatsApp's (a number's, or a hidden one)
+    if (path === 'messages') return { messages: chats[String(init.query!.chat).split('@')[0]] ?? chats[init.query!.chat] ?? [] };
     if (path === 'outbox' && !init.body) return { items: (init.query?.keys ?? '').split(',').filter(Boolean).map(face), queued: 0, failed: 0, sent: 0 };
     if (path === 'outbox') {
       const items = (init.body as { items: OutItem[] }).items;
@@ -73,7 +89,10 @@ beforeEach(async () => {
   });
   await refreshWa();
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  setAiTransport(undefined);
+});
 
 async function job() {
   const c = await createCustomer({ name: 'Omar', phone: '050 765 4321', preferredChannel: 'whatsapp', docLanguage: 'en', type: 'individual' });
@@ -229,5 +248,67 @@ describe('v1.10: suppliers asked in turn', () => {
     await answer(o.id, sups[0].id, { [pads.id]: 'na' });
     await settleTurns(o.id);
     expect([box.get(k3)!.state, box.get(k3)!.after]).toEqual(['queued', TEN + 40 * MIN]);
+  });
+  it('v1.10.2: «NISSAN NOT HAVE», «don’t have», «مافي» — «not available» by the rules', () => {
+    const one = [{ name: 'FRONT BRAKE PADS', qty: 1 }];
+    for (const text of ['NISSAN NOT HAVE', 'sorry we dont have', 'مافي']) {
+      const r = parseReply(text, one);
+      expect(r.lines[0]?.offers[0]?.na).toBe(true);
+    }
+  });
+});
+
+describe('v1.10.2: the AI reads what a supplier wrote, the queue goes by it', () => {
+  // an hour after the other tests' times: the app's clock never goes back (`nowIso`)
+  const T = TEN + 60 * MIN;
+  /** A queue of three on a job; the first one asked; then it writes (the server holds the second). */
+  async function wrote(text: string) {
+    vi.setSystemTime(T);
+    const { o, pads, sups } = await job();
+    await askSuppliers(o.id, sups.map((s) => ({ supplierId: s.id })), { items: [pads], sheets: [], usedFiles: [], seen: true, turns: 20 });
+    const [k1, k2] = sups.map((s) => keyOf(o.id, s.id));
+    vi.setSystemTime(T + 6 * MIN);
+    const chat = '971501112233@c.us';
+    chats['971501112233'] = [
+      { id: 'm1', chat, t: T + 1000, me: true, type: 'chat', text: box.get(k1)!.text, ack: 3 },
+      { id: 'm2', chat, t: T + 6 * MIN, me: false, type: 'chat', text, ack: 0 },
+    ];
+    Object.assign(box.get(k2)!, { state: 'held', heard: T + 6 * MIN, heardFrom: '971501112233' });
+    keepOutbox([{ key: k2, state: 'held', heard: T + 6 * MIN, heardFrom: '971501112233' }]);
+    await settleTurns(o.id);
+    return { o, pads, sups, k2, k3: keyOf(o.id, sups[2].id) };
+  }
+  it('«this model we keep no more» — the AI says «no»: the next one at once; its word kept on the request', async () => {
+    aiSays = () => ({ parts: [{ n: 1, state: 'no' }] });
+    const { o, pads, sups, k2, k3 } = await wrote('this model we keep no more bro');
+    expect(box.get(k2)!.state).toBe('sent');
+    expect(box.get(k3)!.after).toBe(T + 26 * MIN);
+    expect(aiAsked[0].talk).toEqual([expect.stringMatching(/^G: /), 'S: this model we keep no more bro']);
+    expect(aiAsked[0].parts).toEqual(['FRONT BRAKE PADS']);
+    const ask = (await db.orders.get(o.id))!.asks!.find((a) => a.supplierId === sups[0].id)!;
+    expect(ask.heard?.parts[pads.id]).toBe('no');
+    // asked once: the same last message is not asked again
+    await settleTurns(o.id);
+    expect(aiAsked).toHaveLength(1);
+  });
+  it('«let me check, I will tell you» — «checking»: the next one 20 minutes from that word', async () => {
+    aiSays = () => ({ parts: [{ n: 1, state: 'checking' }] });
+    const { k2 } = await wrote('let me check, I will tell you');
+    expect([box.get(k2)!.state, box.get(k2)!.after]).toEqual(['queued', T + 26 * MIN]);
+  });
+  it('«yes available» — «has»: nobody else is asked', async () => {
+    aiSays = () => ({ parts: [{ n: 1, state: 'has' }] });
+    const { o, k2, k3 } = await wrote('yes available brother');
+    expect([box.get(k2)!.state, box.get(k3)!.state]).toEqual(['dropped', 'dropped']);
+    expect((await db.orders.get(o.id))!.askTurns![0].done?.why).toBe('priced');
+  });
+  it('«hello» — «none»: its time stays as it was', async () => {
+    aiSays = () => ({ parts: [{ n: 1, state: 'none' }] });
+    const { k2 } = await wrote('hello');
+    expect([box.get(k2)!.state, box.get(k2)!.after]).toEqual(['queued', T + 20 * MIN]);
+  });
+  it('no AI (no key, no server) — the rules: a word it wrote is its time again', async () => {
+    const { k2 } = await wrote('this model we keep no more bro');
+    expect([box.get(k2)!.state, box.get(k2)!.after]).toEqual(['queued', T + 26 * MIN]);
   });
 });

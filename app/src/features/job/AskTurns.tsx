@@ -60,7 +60,7 @@ export function AskTurnsRow({ b }: { b: OrderBundle }) {
   // v1.10.1: a price came late from one whose turn had passed — nobody else is asked until «Продолжить»
   const late = view.late;
   const sub = [
-    late && view.next ? t('turns.next', { name: name(view.next.supplierId), time: t('turns.afterYou') }) : view.held ? t('turns.answered', { name: name(view.last?.supplierId) }) : view.next ? t('turns.next', { name: name(view.next.supplierId), time: view.nextAt ? dubaiTime(new Date(view.nextAt).toISOString()) : t('turns.now') }) : view.last ? t('turns.waitLast', { name: name(view.last.supplierId) }) : '',
+    late && view.next ? t('turns.next', { name: name(view.next.supplierId), time: t('turns.afterYou') }) : view.going && view.next ? t('turns.going', { name: name(view.next.supplierId) }) : view.held ? t('turns.answered', { name: name(view.last?.supplierId) }) : view.next ? t('turns.next', { name: name(view.next.supplierId), time: view.nextAt ? dubaiTime(new Date(view.nextAt).toISOString()) : t('turns.now') }) : view.last ? t('turns.waitLast', { name: name(view.last.supplierId) }) : '',
     view.missing ? t('turns.missing', { n: view.missing }) : '',
   ].filter(Boolean);
   return (
@@ -94,7 +94,7 @@ export function AskTurnsRow({ b }: { b: OrderBundle }) {
               <Button
                 size="compact-md"
                 variant="light"
-                disabled={busy}
+                disabled={busy || view.going}
                 data-ask-turn-next
                 onClick={() =>
                   run(async () => {

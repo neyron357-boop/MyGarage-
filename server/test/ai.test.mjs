@@ -277,6 +277,27 @@ describe('v0.86: the labour line, a supplier’s answer, who chats are — light
     assert.match(asked, /never a price/);
   });
 
+  it('v1.10.2: where a supplier’s words leave each part — «not have» is «no»; a part not asked about is dropped; kept', async () => {
+    let asked = '';
+    const { f, seen } = fake([
+      [
+        /generateContent/,
+        (url, init) => {
+          asked = String(init.body);
+          return answer({ parts: [{ n: 1, state: 'no' }, { n: 2, state: 'checking' }, { n: 7, state: 'has' }, { n: 2, state: 'has' }] });
+        },
+      ],
+    ]);
+    const ai = createAi({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'mg-ai-t-')), env: { GEMINI_API_KEY: 'k' }, fetchImpl: f });
+    const q = { car: 'Nissan Patrol 2018', parts: ['BRAKE PADS FRONT', 'BRAKE DISC FRONT'], talk: ['G: *Nissan Patrol 2018* 1. BRAKE PADS FRONT 2. BRAKE DISC FRONT', 'S: NISSAN NOT HAVE pads, disc checking'] };
+    assert.deepEqual(await ai.turn(q), { parts: [{ n: 1, state: 'no' }, { n: 2, state: 'checking' }] });
+    assert.match(asked, /S: NISSAN NOT HAVE/);
+    assert.match(seen[0].url, /flash-lite/);
+    await ai.turn(q);
+    assert.equal(seen.length, 1);
+    await assert.rejects(ai.turn({ parts: ['X'], talk: ['G: hello'] }), /nothing to read/);
+  });
+
   it('says who chats are; a role it was not asked for is left out', async () => {
     const { f } = fake([[/generateContent/, () => answer({ chats: [{ id: 'c1', role: 'supplier', confidence: 0.9 }, { id: 'zz', role: 'customer', confidence: 1 }, { id: 'c2', role: 'boss', confidence: 1 }] })]]);
     const ai = createAi({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'mg-ai-c-')), env: { GEMINI_API_KEY: 'k' }, fetchImpl: f });

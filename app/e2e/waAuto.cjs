@@ -218,7 +218,15 @@ async function playServer(page) {
 
     // 5. Suppliers: picked, asked through the server, one answers — its prices on the lines.
     // v0.82 (#22): «Поставщики» under the job's lines — picked in its sheet, «Отправить» sends at once (no confirmation).
+    // v1.11: the car's VIN (made up: a Toyota's maker code, built in Japan) — said beside the VIN and to the suppliers
+    await page.evaluate(async (id) => {
+      const { db } = await import('/src/db/db.ts');
+      const o = await db.orders.get(id);
+      await db.vehicles.update(o.vehicleId, { vin: 'JTFSS22P0K0123456', make: 'Toyota' });
+    }, job.id);
     await go(`#/orders/${job.id}`, 1200);
+    await top().locator('[data-vin-made="JP"]').waitFor({ timeout: 10000 });
+    await shot('phone-05a-job-built-in');
     await top().locator('button.add-extra[aria-label="Поставщики"]').click();
     const askSheet = page.locator('.mantine-Modal-content.ask-sheet');
     await askSheet.locator('[data-ask-supplier]').first().waitFor();
@@ -240,6 +248,8 @@ async function playServer(page) {
     await askSheet.waitFor({ state: 'detached' });
     const asks = await waitOut('ask:', 2);
     check(asks.length === 2 && asks.every((a) => /1\. BRAKE PADS FRONT/.test(a.parts[0].text) && a.gap === 8), 'each picked supplier gets the request, a pause between');
+    check(asks.every((a) => /^Made in Japan$/m.test(a.parts[0].text)), 'v1.11: the request says where the car was built (its VIN sure of it)');
+    check(/Япония/.test(await top().locator('[data-vin-made="JP"]').innerText()), 'v1.11: beside the VIN — «сборка Япония»');
     // The first supplier answers in its own way: the list copied back with prices.
     const sup = sups[0];
     const at = Date.now() + 2000;

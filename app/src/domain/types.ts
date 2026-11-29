@@ -1105,6 +1105,11 @@ export interface PartAsk {
   used?: boolean;
   /** The supplier's answers read: the message, when, its words (the first 400), how many parts it priced. */
   replies?: { id: string; at: string; text: string; lines: number }[];
+  /**
+   * v1.10.2: asked in turn — what the AI read in the supplier's words since this request, each of its lines (by id): has ·
+   * no · checking · question · none; `through` — its last message read, `at` — when it was said.
+   */
+  heard?: { through: string; at: string; parts: Record<string, 'has' | 'no' | 'checking' | 'question' | 'none'> };
 }
 
 /** A line handed to someone outside the garage (a supplier marked as a contractor). The price to them is the line's cost. */

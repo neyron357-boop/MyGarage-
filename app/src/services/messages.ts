@@ -6,6 +6,7 @@ import { formatPlate } from '../domain/plates';
 import { itemAmounts, itemTitle, lineName, unitGross } from '../domain/items';
 import type { Channel, Customer, EstimateVersion, Lang, Order, OrderItem, PartOffer, Vehicle } from '../domain/types';
 import { sumAmounts } from '../domain/vat';
+import { builtIn } from '../domain/vin';
 import { tFor } from '../i18n';
 
 export function whatsappUrl(phone: string, text: string): string {
@@ -192,6 +193,10 @@ export function partsRequestText(
   const head: string[] = [];
   if (car) head.push(`*${car}*`);
   if (vehicle.vin?.trim()) head.push(`VIN: ${vehicle.vin.trim()}`);
+  // v1.11: where it was built (the owner: «японский, корейский, американский… чтобы это тоже отображалось поставщику»), only
+  // when sure — the VIN's maker code its make, or it adds up (domain/vin.ts `builtIn`)
+  const made = builtIn(vehicle.vin, vehicle.make);
+  if (made) head.push(`Made in ${tFor('en')(`country.${made}`)}`);
   const parts = items.map((i, k) => {
     const name = lineName((i.titleEn || i.titleRu || '').trim());
     const number = i.partNumber?.trim();

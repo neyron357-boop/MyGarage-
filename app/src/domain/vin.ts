@@ -160,14 +160,16 @@ const MAKERS: [makes: string[], prefixes: string[]][] = [
   // Mitsubishi Fuso's trucks — a Mitsubishi to most of their owners.
   [['fuso', 'mitsubishi fuso', 'mitsubishi'], ['JL5', 'JL6', 'JL7']],
   [['honda', 'acura'], ['JH', '1HG', '2HG', '5FN', '5J6', '5J8', '19X', '19U', 'MRH', 'SHH', 'SHS', 'LUC', '7FA']],
-  [['mazda'], ['JM1', 'JM3', 'JMZ', '1YV', '4F2', 'MM7', 'MM8', '3MZ', '3MD', '3MV', 'PE1']],
+  // v1.11: JM7, JM8 — the garage's Mazda SUVs (their VINs were «no maker known»)
+  [['mazda'], ['JM1', 'JM3', 'JMZ', 'JM7', 'JM8', '1YV', '4F2', 'MM7', 'MM8', '3MZ', '3MD', '3MV', 'PE1']],
   [['hyundai', 'genesis'], ['KMH', 'KM8', 'KMF', 'KMT', 'KMJ', '5NP', '5NM', 'MAL', 'NLH', 'TMA', 'KMC']],
   [['kia'], ['KNA', 'KNC', 'KND', 'KNE', '5XY', '3KP', 'U5Y', 'U6Y', 'MZB', 'KNM']],
   [['suzuki'], ['JS', 'MA3', 'TSM', 'MBH', 'MMS']],
   [['isuzu'], ['JAA', 'JAL', 'JAC', 'MPA', 'MP1', '4S1']],
   [['subaru'], ['JF1', 'JF2', '4S3', '4S4']],
   [['ford', 'lincoln'], ['1F', '2F', '3F', 'WF0', 'MAJ', 'MNB', '6FP', 'NM0', '1L', '5L', '2L', '1Z', 'LVS']],
-  [['chevrolet', 'gmc', 'cadillac', 'buick', 'hummer'], ['1G', '2G', '3G', 'KL', '5GA', '5GT', 'LSG', '6G']],
+  // v1.11: 2CT — GM's Canadian plant (a GMC of the garage's was taken for a Chrysler by «2C»)
+  [['chevrolet', 'gmc', 'cadillac', 'buick', 'hummer'], ['1G', '2G', '3G', 'KL', '5GA', '5GT', 'LSG', '6G', '2CT']],
   [['dodge', 'chrysler', 'jeep', 'ram'], ['1C', '2C', '3C', '1J', '1D', '2D', '3D', 'ZAC']],
   [['mercedes-benz', 'mercedes'], ['WDB', 'WDC', 'WDD', 'WDF', 'WMX', 'W1K', 'W1N', 'W1V', 'W1W', '4JG', '55S']],
   [['bmw', 'mini'], ['WBA', 'WBS', 'WBX', 'WBY', '5UX', '5YM', '4US', 'WMW']],
@@ -196,6 +198,8 @@ const MAKERS: [makes: string[], prefixes: string[]][] = [
   [['changan'], ['LS5']],
   [['byd'], ['LGX', 'LC0']],
   [['ssangyong'], ['KPT']],
+  // v1.11: a JAC of the garage's
+  [['jac'], ['LJ1', 'LJ8']],
 ];
 
 const plainMake = (s: string) => s.toLowerCase().replace(/[-_.]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -211,38 +215,84 @@ function makersOf(vin: string): string[] | undefined {
 export const vinMaker = (vin: string): string | undefined => makersOf(vin)?.[0];
 
 /**
- * Where the VIN says the car was built — its first character is the region, the second narrows it (ISO 3780) — for the
- * parts catalogues (v0.49): a Camry built in Japan for the Gulf and one built in the USA take different numbers.
+ * Where the VIN says the car was built (ISO 3780: its first character is the region, the second narrows it to a country) —
+ * as a country's code (ISO 3166). For the parts catalogues (v0.49: a Camry built in Japan for the Gulf and one built in the
+ * USA take different numbers) and, v1.11, said with the car — on the job and to the suppliers («Made in Japan»): the
+ * owner — «узнавать… страну производителя, то есть японский, корейский, американский… при отправке запроса поставщикам —
+ * чтобы это тоже отображалось». The VIN tells where the car was built, not the market it was made for (a Tahoe built in the
+ * USA may be a Gulf one). A pair no country has — none.
  */
-export function vinBuilt(vin: string): string | undefined {
-  const v = vin.toUpperCase();
+export function vinCountry(vin: string): string | undefined {
+  const v = vin.trim().toUpperCase();
   if (v.length < 3) return undefined;
   const a = v[0];
-  const ab = v.slice(0, 2);
-  const abc = v.slice(0, 3);
-  if ('145'.includes(a)) return 'USA';
-  if (a === '2') return 'Canada';
-  if (a === '3') return 'Mexico';
-  if (a === '6') return 'Australia';
-  if (a === '7') return 'New Zealand';
-  if (a === '8') return 'Argentina';
-  if (a === '9') return 'Brazil';
-  if (a === 'J') return 'Japan';
-  if (a === 'K') return 'Korea';
-  if (a === 'L') return 'China';
-  if (a === 'M') return 'ABCDE'.includes(v[1]) ? 'India' : 'FGHJK'.includes(v[1]) ? 'Indonesia' : 'LMNPR'.includes(v[1]) ? 'Thailand' : 'Asia';
-  if (a === 'N') return 'LMNPR'.includes(v[1]) ? 'Turkey' : 'Iran';
-  if (a === 'P') return 'LMNPR'.includes(v[1]) ? 'Malaysia' : 'Philippines';
-  if (a === 'R') return 'ABCDE'.includes(v[1]) ? 'UAE' : 'LMNPR'.includes(v[1]) ? 'Taiwan' : 'Asia';
-  if (a === 'S') return 'ABCDEFGHJKLM'.includes(v[1]) ? 'UK' : 'NPRST'.includes(v[1]) ? 'Germany' : 'Poland';
-  if (a === 'T') return 'ABCDEFGH'.includes(v[1]) ? 'Switzerland' : 'JKLMNP'.includes(v[1]) ? 'Czech Republic' : 'Hungary';
-  if (a === 'U') return 'Europe';
-  if (a === 'V') return 'ABCDE'.includes(v[1]) ? 'Austria' : 'FGHJKLMNPR'.includes(v[1]) ? 'France' : 'Spain';
-  if (a === 'W') return 'Germany';
-  if (a === 'X') return 'Russia';
-  if (a === 'Y') return 'ABCDE'.includes(v[1]) ? 'Belgium' : 'FGHJK'.includes(v[1]) ? 'Finland' : 'Sweden';
-  if (a === 'Z') return 'Italy';
-  return ab === 'AA' || abc === 'AHT' ? 'South Africa' : undefined;
+  const i = ISO_ORDER.indexOf(v[1]);
+  if (i < 0) return undefined;
+  for (const [first, from, to, code] of ISO_REGIONS) if (first === a && i >= ISO_ORDER.indexOf(from) && i <= ISO_ORDER.indexOf(to)) return code;
+  return undefined;
+}
+
+/** The order of a VIN's second character in ISO 3780's ranges: the letters, then 1 to 9, then 0. */
+const ISO_ORDER = 'ABCDEFGHJKLMNPRSTUVWXYZ1234567890';
+
+/** ISO 3780's regions: the first character, the second's range, the country. */
+const ISO_REGIONS: [string, string, string, string][] = [
+  ['A', 'A', 'H', 'ZA'], ['A', 'J', 'N', 'CI'],
+  ['B', 'A', 'E', 'AO'], ['B', 'F', 'K', 'KE'], ['B', 'L', 'R', 'TZ'],
+  ['C', 'A', 'E', 'BJ'], ['C', 'F', 'K', 'MG'], ['C', 'L', 'R', 'TN'],
+  ['D', 'A', 'E', 'EG'], ['D', 'F', 'K', 'MA'], ['D', 'L', 'R', 'ZM'],
+  ['E', 'A', 'E', 'ET'], ['E', 'F', 'K', 'MZ'],
+  ['F', 'A', 'E', 'GH'], ['F', 'F', 'K', 'NG'],
+  ['J', 'A', '0', 'JP'],
+  ['K', 'A', 'E', 'LK'], ['K', 'F', 'K', 'IL'], ['K', 'L', 'R', 'KR'], ['K', 'S', '0', 'KZ'],
+  ['L', 'A', '0', 'CN'],
+  ['M', 'A', 'E', 'IN'], ['M', 'F', 'K', 'ID'], ['M', 'L', 'R', 'TH'], ['M', 'S', '0', 'MM'],
+  ['N', 'A', 'E', 'IR'], ['N', 'F', 'K', 'PK'], ['N', 'L', 'R', 'TR'],
+  ['P', 'A', 'E', 'PH'], ['P', 'F', 'K', 'SG'], ['P', 'L', 'R', 'MY'],
+  ['R', 'A', 'E', 'AE'], ['R', 'F', 'K', 'TW'], ['R', 'L', 'R', 'VN'], ['R', 'S', '0', 'SA'],
+  ['S', 'A', 'M', 'GB'], ['S', 'N', 'T', 'DE'], ['S', 'U', 'Z', 'PL'], ['S', '1', '4', 'LV'],
+  ['T', 'A', 'H', 'CH'], ['T', 'J', 'P', 'CZ'], ['T', 'R', 'V', 'HU'], ['T', 'W', '1', 'PT'],
+  ['U', 'H', 'M', 'DK'], ['U', 'N', 'T', 'IE'], ['U', 'U', 'Z', 'RO'], ['U', '5', '7', 'SK'],
+  ['V', 'A', 'E', 'AT'], ['V', 'F', 'R', 'FR'], ['V', 'S', 'W', 'ES'], ['V', 'X', '2', 'RS'], ['V', '3', '5', 'HR'], ['V', '6', '0', 'EE'],
+  ['W', 'A', '0', 'DE'],
+  ['X', 'A', 'E', 'BG'], ['X', 'F', 'K', 'GR'], ['X', 'L', 'R', 'NL'], ['X', 'S', 'W', 'RU'], ['X', 'X', '2', 'LU'], ['X', '3', '0', 'RU'],
+  ['Y', 'A', 'E', 'BE'], ['Y', 'F', 'K', 'FI'], ['Y', 'L', 'R', 'MT'], ['Y', 'S', 'W', 'SE'], ['Y', 'X', '2', 'NO'], ['Y', '3', '5', 'BY'], ['Y', '6', '0', 'UA'],
+  ['Z', 'A', 'R', 'IT'], ['Z', 'X', '2', 'SI'], ['Z', '3', '5', 'LT'], ['Z', '6', '0', 'RU'],
+  ['1', 'A', '0', 'US'], ['4', 'A', '0', 'US'], ['5', 'A', '0', 'US'],
+  ['2', 'A', '0', 'CA'],
+  ['3', 'A', 'W', 'MX'], ['3', 'X', '7', 'CR'], ['3', '8', '9', 'KY'],
+  ['6', 'A', 'W', 'AU'],
+  ['7', 'A', 'E', 'NZ'], ['7', 'F', '0', 'US'],
+  ['8', 'A', 'E', 'AR'], ['8', 'F', 'K', 'CL'], ['8', 'L', 'R', 'EC'], ['8', 'S', 'W', 'PE'], ['8', 'X', '2', 'VE'],
+  ['9', 'A', 'E', 'BR'], ['9', 'F', 'K', 'CO'], ['9', 'L', 'R', 'PY'], ['9', 'S', 'W', 'UY'], ['9', 'X', '2', 'TT'], ['9', '3', '9', 'BR'],
+];
+
+/** The countries the catalogues are ordered by, in English (v0.49). */
+const BUILT_NAMES: Record<string, string> = { US: 'USA', CA: 'Canada', MX: 'Mexico', JP: 'Japan', KR: 'Korea', CN: 'China', IN: 'India', ID: 'Indonesia', TH: 'Thailand', DE: 'Germany', GB: 'UK', FR: 'France', AU: 'Australia', SE: 'Sweden', IT: 'Italy', TR: 'Turkey', ZA: 'South Africa', AE: 'UAE', TW: 'Taiwan', ES: 'Spain' };
+
+/** Where the VIN says the car was built, in English (the catalogues' order — domain/vinCatalogs.ts). */
+export function vinBuilt(vin: string): string | undefined {
+  const c = vinCountry(vin);
+  return c ? (BUILT_NAMES[c] ?? c) : undefined;
+}
+
+/**
+ * Where the car was built, said only when sure (v1.11: «если не уверен — не показывать поставщику»): the VIN whole, and its
+ * maker's code the card's own make — or, the maker's code not known, the VIN adding up by its check digit. A maker's code of
+ * another make, a VIN that neither matches its make nor adds up — not said.
+ */
+export function builtIn(vin: string | undefined, make?: string): string | undefined {
+  const v = (vin ?? '').trim().toUpperCase();
+  if (!isVin(v)) return undefined;
+  const m = makeMatches(v, make);
+  if (m === false || (m !== true && !checkDigitOk(v))) return undefined;
+  return vinCountry(v);
+}
+
+/** Whether the table knows this make's maker codes (v1.11). */
+export function knownMake(make?: string): boolean {
+  const m = make ? plainMake(make) : '';
+  return !!m && MAKERS.some(([makes]) => makes.some((x) => m === x || m.startsWith(`${x} `)));
 }
 
 /** Whether the VIN is one of the car's maker's: yes, no — or not known (the code or the car's make unknown). */
@@ -355,8 +405,14 @@ export function pickVin(reads: VinRead[], years: number[], car: { make?: string 
     const check = adds && e.plain >= 2;
     const fixed = !e.plain;
     const make = makeMatches(vin, car.make);
+    // v1.11: a VIN whose first two characters are no country's (ISO 3780) is no VIN — a card's other numbers read as one
+    // and adding up by chance (the garage's photos: a Mulkiya's front, its plate, dates and policy number, «proved» so).
+    const real = !!vinCountry(vin);
+    // …and a car whose make the table knows proves only a VIN of that make's codes: a maker code nobody has is a card's
+    // numbers read as a VIN (measured on the garage's 46 photos: it took away the one false proof, none of the right ones).
+    const strange = make === undefined && knownMake(car.make);
     // Two photos read the same; or it adds up, read so twice — and the shapes did not read it otherwise.
-    const proven = make !== false && ((check && !shapesDisagree(reads, vin)) || e.sources.size >= 2);
+    const proven = real && !strange && make !== false && ((check && !shapesDisagree(reads, vin)) || e.sources.size >= 2);
     // A VIN that adds up only once fitted (a look-alike swapped) still ranks above the misreading it was fitted from —
     // unless that was read so again and again (v0.25): a line read the same however its picture was prepared, by both
     // engines, is read right, and its VIN one made for elsewhere, with no check digit (a Gulf Toyota's "JTMHV05J…").
@@ -364,7 +420,7 @@ export function pickVin(reads: VinRead[], years: number[], car: { make?: string 
     const fitting = fixed ? 2 + 3 * Math.max(0, source - 1) : 0;
     // Adding up counts for nothing in a guess cut out of a longer word, and only that (it was taken because it adds up).
     const guessed = reads.every((r) => r.vin !== vin || r.cut);
-    const score = e.votes + 4 * e.sources.size + (check ? 12 : adds && !guessed ? 6 : 0) + (make === true ? 4 : make === false ? -8 : 0) - fitting;
+    const score = e.votes + 4 * e.sources.size + (check ? 12 : adds && !guessed ? 6 : 0) + (make === true ? 4 : make === false ? -8 : 0) - fitting - (real ? 0 : 20);
     return { vin, e, check, make, proven, score };
   });
   // …and above one the other reads are farther from (v0.25): of two that add up only once fitted, the one most reads

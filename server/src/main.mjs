@@ -55,7 +55,7 @@ const push = createPush({ store, log, contact: config.pushContact });
 push.start();
 // The garage's WhatsApp (v0.78): this computer as a linked device of it — a bridge of its own beside the server,
 // started when it was linked (server/whatsapp, whatsapp.mjs).
-const wa = createWhatsApp({ config, store, log, events });
+const wa = createWhatsApp({ config, store, log, events, ai });
 wa.start();
 pairing.issue();
 

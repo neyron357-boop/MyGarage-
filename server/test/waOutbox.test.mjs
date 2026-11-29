@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { cleanItem, createOutbox } from '../src/waOutbox.mjs';
+import { cleanItem, createOutbox, NA_WORDS, requestOf } from '../src/waOutbox.mjs';
 
 /*
  * What goes by itself (v0.79): reports and requests kept on this computer and sent when WhatsApp answers — once, in
@@ -263,5 +263,111 @@ describe('whatsapp outbox', () => {
     } finally {
       t.done();
     }
+  });
+  it('v1.10.3: a held step decided here — the AI reads the supplier before it: «no» — it goes now, the next one timed from now; only the next one in the queue is decided', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-outbox-'));
+    const texts = [];
+    const chats = {};
+    let asked = null;
+    let says = 'no';
+    const bridge = {
+      async json(p, init = {}) {
+        if (p.startsWith('/number')) return { ok: true, chat: `${p.split('=')[1]}@c.us` };
+        if (p.startsWith('/messages')) return { messages: chats[decodeURIComponent(p.split('chat=')[1].split('&')[0])] ?? [] };
+        if (p === '/send') texts.push([init.body.chat, init.body.text]);
+        return { ok: true };
+      },
+    };
+    const think = async (q) => ((asked = q), { parts: q.parts.map((_, n) => ({ n: n + 1, state: says })) });
+    try {
+      const box = createOutbox({ dir, store: null, bridge, ready: () => true, pace: fast, think });
+      const text = '*Nissan Patrol 2018*\nVIN: JN1TANY62U0000000\n\n1. STEERING PUMP MOTOR (49110-XX000)\n\nPrice and availability, please: original / aftermarket?';
+      const t0 = Date.now() - 5 * 60_000;
+      box.put({ key: 'ask:job9:q1:s1', phone: '971500001111', parts: [{ text }] });
+      await box.tick();
+      const k1 = 'ask:job9:q1:s1';
+      box.put({ key: 'ask:job9:q1:s2', phone: '971500002222', parts: [{ text }], after: Date.now() + 15 * 60_000, gate: { keys: [k1], phones: ['971500001111'], since: t0, min: 20 } });
+      box.put({ key: 'ask:job9:q1:s3', phone: '971500003333', parts: [{ text }], after: Date.now() + 35 * 60_000, gate: { keys: [k1, 'ask:job9:q1:s2'], phones: ['971500001111', '971500002222'], since: t0, min: 20 } });
+      // the first one writes «NISSAN NOT HAVE»: both held, the next one decided, the one after it back to waiting
+      chats['971500001111@c.us'] = [
+        { id: 'a', me: true, t: Date.now(), text },
+        { id: 'b', me: false, t: Date.now(), text: 'NISSAN NOT HAVE' },
+      ];
+      box.heard({ chat: '971500001111@c.us', phone: '971500001111', t: Date.now() });
+      await box.judge('ask:job9:q1:s3');
+      await box.judge('ask:job9:q1:s2');
+      assert.deepEqual(asked, { car: 'Nissan Patrol 2018', parts: ['STEERING PUMP MOTOR'], talk: [`G: ${text.replace(/\s+/g, ' ').trim()}`, 'S: NISSAN NOT HAVE'] });
+      const [s2, s3] = box.list(['ask:job9:q1:s2', 'ask:job9:q1:s3']);
+      assert.equal(s2.state, 'queued');
+      assert.equal(s2.after, undefined);
+      assert.equal(s3.state, 'queued');
+      assert.ok(Math.abs(s3.after - (Date.now() + 20 * 60_000)) < 5000, 'the one after it — 20 minutes from now');
+      await box.tick();
+      assert.equal(box.list(['ask:job9:q1:s2'])[0].state, 'sent');
+      // the second one: «checking» — its time again from that word; the third one after it
+      says = 'checking';
+      chats['971500002222@c.us'] = [{ id: 'c', me: false, t: Date.now(), text: 'let me check bro' }];
+      box.heard({ chat: '971500002222@c.us', phone: '971500002222', t: Date.now() });
+      await box.judge('ask:job9:q1:s3');
+      const s3b = box.list(['ask:job9:q1:s3'])[0];
+      assert.equal(s3b.state, 'queued');
+      assert.ok(Math.abs(s3b.after - (Date.now() + 20 * 60_000)) < 5000);
+      // the first one (its turn passed) says «not have» again, late: the third one keeps its time
+      says = 'no';
+      const was = s3b.after;
+      chats['971500001111@c.us'].push({ id: 'd', me: false, t: Date.now() + 5, text: 'not have' });
+      box.heard({ chat: '971500001111@c.us', phone: '971500001111', t: Date.now() + 5 });
+      await box.judge('ask:job9:q1:s3');
+      assert.deepEqual([box.list(['ask:job9:q1:s3'])[0].state, box.list(['ask:job9:q1:s3'])[0].after], ['queued', was]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('v1.10.3: «has» — held for the manager; no AI — «not available» in words still lets it go; a step held by the app is never judged', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-outbox-'));
+    const chats = {};
+    let think = async () => ({ parts: [{ n: 1, state: 'has' }] });
+    const bridge = {
+      async json(p) {
+        if (p.startsWith('/number')) return { ok: true, chat: `${p.split('=')[1]}@c.us` };
+        if (p.startsWith('/messages')) return { messages: chats[decodeURIComponent(p.split('chat=')[1].split('&')[0])] ?? [] };
+        return { ok: true };
+      },
+    };
+    try {
+      const box = createOutbox({ dir, store: null, bridge, ready: () => true, pace: fast, think: (q) => think(q) });
+      const text = '*Toyota Hilux 2020*\n\n1. HEAD LAMP LEFT\n\nPrice and availability, please: original / aftermarket?';
+      box.put({ key: 'ask:job8:q:s1', phone: '971500001111', parts: [{ text }] });
+      await box.tick();
+      const gate = { keys: ['ask:job8:q:s1'], phones: ['971500001111'], since: Date.now() - 60_000, min: 20 };
+      box.put({ key: 'ask:job8:q:s2', phone: '971500002222', parts: [{ text }], after: Date.now() + 15 * 60_000, gate });
+      chats['971500001111@c.us'] = [{ id: 'a', me: false, t: Date.now(), text: 'available 350' }];
+      box.heard({ chat: '971500001111@c.us', phone: '971500001111', t: Date.now() });
+      await box.judge('ask:job8:q:s2');
+      assert.equal(box.list(['ask:job8:q:s2'])[0].state, 'held');
+      // no AI: «sorry not available» — it goes
+      think = async () => {
+        throw new Error('ai off');
+      };
+      box.update('ask:job8:q:s2', { after: Date.now() + 15 * 60_000, gate: { ...gate, since: Date.now() } });
+      chats['971500001111@c.us'] = [{ id: 'b', me: false, t: Date.now() + 1, text: 'sorry not available' }];
+      box.heard({ chat: '971500001111@c.us', phone: '971500001111', t: Date.now() + 1 });
+      await box.judge('ask:job8:q:s2');
+      assert.equal(box.list(['ask:job8:q:s2'])[0].state, 'queued');
+      assert.equal(box.list(['ask:job8:q:s2'])[0].after, undefined);
+      // held by the app (a late price): left to the manager
+      box.update('ask:job8:q:s2', { hold: true });
+      await box.judge('ask:job8:q:s2');
+      assert.equal(box.list(['ask:job8:q:s2'])[0].state, 'held');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('v1.10.3: a request’s car and parts out of its words; «not available» as suppliers write it', () => {
+    assert.deepEqual(requestOf('*Toyota Camry 2018*\nVIN: X\n\n1. FRONT BRAKE PADS (04465-33471)\n2. TIE ROD END × 2\n\nPrice?'), { car: 'Toyota Camry 2018', parts: ['FRONT BRAKE PADS', 'TIE ROD END'] });
+    for (const w of ['NISSAN NOT HAVE', 'sorry', 'out of stock', 'we dont have', 'مافي']) assert.ok(NA_WORDS.test(w), w);
+    for (const w of ['have 350', 'available', 'checking']) assert.ok(!NA_WORDS.test(w), w);
   });
 });

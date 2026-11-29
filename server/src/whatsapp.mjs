@@ -38,7 +38,7 @@ import { createOutbox } from './waOutbox.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MAX_FILE = 50 * 1024 * 1024;
 
-export function createWhatsApp({ config, store, log = () => {}, events, port = Number(process.env.WA_PORT) || 8790, bridge = null, dir = path.join(here, '..', 'whatsapp') }) {
+export function createWhatsApp({ config, store, log = () => {}, events, ai = null, port = Number(process.env.WA_PORT) || 8790, bridge = null, dir = path.join(here, '..', 'whatsapp') }) {
   /** A test's own bridge (already running): nothing is started here. */
   const given = bridge;
   const base = given?.url ?? `http://127.0.0.1:${port}`;
@@ -291,6 +291,8 @@ export function createWhatsApp({ config, store, log = () => {}, events, port = N
   const outbox = createOutbox({
     dir: path.join(config.dataDir, DIRS.service, 'whatsapp', 'outbox'),
     store,
+    // v1.10.3: a held queue step decided here — the garage's AI reads what the supplier before it wrote
+    think: (q) => (ai?.on?.() ? ai.turn(q) : Promise.reject(new Error('ai off'))),
     ready: () => available() && turnedOn() && last?.phase === 'ready',
     tell,
     log,

@@ -231,6 +231,8 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
           // v0.86: the labour line said by the parts; a supplier's answer; who chats are.
           if (parts[2] === 'labour') return send(res, 200, await ai.labour(body));
           if (parts[2] === 'reply') return send(res, 200, await ai.reply(body));
+          // v1.10.2: where a supplier's words leave each part of a request — the queue of suppliers asked in turn.
+          if (parts[2] === 'turn') return send(res, 200, await ai.turn(body));
           if (parts[2] === 'roles') return send(res, 200, await ai.roles(body));
           // v0.90: a customer's request in WhatsApp — the car and what is asked.
           if (parts[2] === 'request') return send(res, 200, await ai.request(body));

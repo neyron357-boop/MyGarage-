@@ -7540,6 +7540,13 @@ html.desk .mark-layer-body {
 .vin-line svg {
   color: var(--mantine-color-cobalt-6);
 }
+/* v1.11: where the car was built, beside its VIN — only when the VIN is sure of it. */
+.vin-made {
+  margin-left: 8px;
+  font-size: 13px;
+  color: var(--app-label-2);
+  white-space: nowrap;
+}
 /* v0.71 («2 ряда сделать — поместить капсулы»): the job card's capsules in two rows on a phone, sideways if more. */
 .chip-row.job-foot:not(.wrap) {
   display: grid;

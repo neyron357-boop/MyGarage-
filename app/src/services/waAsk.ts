@@ -192,7 +192,7 @@ export async function askSuppliers(
       if (!k) continue;
       prev = turnAt(prev, x.turns);
       it.after = prev;
-      it.gate = { keys: items.slice(0, k).map((p) => p.key), phones: items.slice(0, k).map((p) => p.phone ?? ''), since: start };
+      it.gate = { keys: items.slice(0, k).map((p) => p.key), phones: items.slice(0, k).map((p) => p.phone ?? ''), since: start, min: x.turns };
       asks[k].at = new Date(prev).toISOString();
     }
     const lines = (await db.items.bulkGet(x.items.map((i) => i.id))).filter((i): i is OrderItem => !!i);

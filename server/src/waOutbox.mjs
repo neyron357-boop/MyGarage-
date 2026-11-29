@@ -27,6 +27,13 @@ import path from 'node:path';
  * WhatsApp at the step's time — a server restarted in between heard nothing): the step is held (`held`) — not sent by
  * itself; the app reads what was said (prices, «not available», «checking») and updates it (`update`: its parts, its time,
  * a new gate) or drops it. Nobody wrote: it goes at its time — the next supplier is asked.
+ *
+ * v1.10.3 (the owner: «автоотправка по очередям нормально не работает… нажимаю Next — не отправляет… важная система»): a held
+ * step waited for an open app — a phone in a pocket stopped the queue. This server decides it itself now (`judge`): the chat
+ * of the supplier that wrote, since its request, read and asked of the garage's AI (`think`, ai.mjs `turn`) — «no» to all
+ * of the step's parts: it goes now, the steps after it timed from now; «checking» or a question: its time again from that
+ * word; «has» (a price, «available»): held for the manager; nothing about the parts: its time as it was. No AI — «not
+ * available» in so many words (`NA_WORDS`) still lets it go. The app's own decision, when it comes, changes it as before.
  */
 
 const DAY = 24 * 60 * 60_000;
@@ -39,14 +46,30 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const jitter = (a, b) => a + Math.random() * (b - a);
 
 /** An item as the app hands it over: checked, nothing else kept. */
-/** A queue step's gate (v1.10): the steps before it, their numbers, since when a word of theirs holds it. */
+/** A queue step's gate (v1.10): the steps before it, their numbers, since when a word of theirs holds it; v1.10.3 — a supplier's time (minutes). */
 function cleanGate(g) {
   if (!g || typeof g !== 'object') return undefined;
   const keys = (Array.isArray(g.keys) ? g.keys : []).map(String).filter((k) => KEY.test(k)).slice(0, 15);
   const phones = (Array.isArray(g.phones) ? g.phones : []).map((p) => String(p).replace(/\D/g, '')).filter((p) => p.length >= 8 && p.length <= 15).slice(0, 15);
   const since = Number(g.since) || 0;
   if ((!keys.length && !phones.length) || !Number.isFinite(since) || since <= 0) return undefined;
-  return { keys, phones, since };
+  const min = Math.round(Number(g.min) || 0);
+  return { keys, phones, since, ...(min >= 1 && min <= 240 ? { min } : {}) };
+}
+
+/** «Not available», as suppliers here write it (v1.10.3: the server's own word, when the AI cannot say). */
+export const NA_WORDS = /\b(n\/?a|not\s*(?:available|avail|in\s*stock|have|found)|do\s*n[o']?t\s*have|dont\s*have|no\s*(?:have|stock|available)|out\s*of\s*stock|sor+y|finished)\b|ما\s*في|مافي|لا\s*يوجد|غير\s*متو?فر|ما\s*عند(?:نا|ي)/i;
+
+/** A request's parts and car, out of its own words («*Toyota Camry 2018*», «1. FRONT BRAKE PADS (04465-…) × 2»). */
+export function requestOf(text) {
+  const t = String(text ?? '');
+  const car = (t.match(/^\*([^*\n]+)\*/m) ?? [])[1]?.trim() ?? '';
+  const parts = t
+    .split('\n')
+    .map((l) => l.match(/^\s*\d+\.\s+(.+)$/)?.[1])
+    .filter(Boolean)
+    .map((l) => l.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s*[×x]\s*\d+\s*$/i, '').trim());
+  return { car, parts };
 }
 
 export function cleanItem(x) {
@@ -83,7 +106,7 @@ export function cleanItem(x) {
   return { key, chat, phone, parts, gap, title, ...(after > Date.now() ? { after } : {}), ...(gate ? { gate } : {}) };
 }
 
-export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log = () => {}, now = () => Date.now(), pace = { message: [1200, 2200], chats: [4000, 8000] }, waitMedia = 2 * 60 * 60_000 }) {
+export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log = () => {}, now = () => Date.now(), pace = { message: [1200, 2200], chats: [4000, 8000] }, waitMedia = 2 * 60 * 60_000, think = null }) {
   fs.mkdirSync(dir, { recursive: true });
   const sentFile = path.join(dir, 'sent.json');
   const fileOf = (key) => path.join(dir, `${crypto.createHash('sha1').update(key).digest('hex')}.json`);
@@ -159,9 +182,130 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
     it.state = 'held';
     it.heard = t;
     it.heardFrom = who || undefined;
+    delete it.decided;
     save(it);
     log(`outbox: ${it.key} held — a supplier before it wrote`);
     tell({ t: 'outbox', item: face(it) });
+    // v1.10.3: decided here, not waiting for an open app
+    void judge(it.key).catch((e) => log(`outbox: ${it.key} not judged — ${e?.message ?? e}`));
+  }
+
+  /**
+   * The steps of a queue after the one at `pos` (its batch: «ask:<job>:<batch>:»; a step's place — how many steps its gate
+   * names), waiting — timed from `from`, a supplier's time apart, in their order. One held stays held.
+   */
+  function retime(key, pos, from, min) {
+    const batch = batchOf(key);
+    let at = from;
+    const later = items()
+      .filter((y) => y.key !== key && y.key.startsWith(batch) && (y.state === 'queued' || y.state === 'held') && placeOf(y) > pos)
+      .sort((a, b) => placeOf(a) - placeOf(b));
+    for (const x of later) {
+      at += min * 60_000;
+      if (x.state === 'held') continue;
+      x.after = at;
+      x.next = at;
+      save(x);
+      tell({ t: 'outbox', item: face(x) });
+    }
+  }
+
+  /** A queue's steps share «ask:<job>:<batch>:»; a step's place — how many steps come before it. */
+  const batchOf = (key) => key.split(':').slice(0, 3).join(':') + ':';
+  const placeOf = (y) => y.gate?.keys?.length ?? y.place ?? 0;
+
+  /** The steps being decided now — asked again, the same deciding is waited for. */
+  const judging = new Map();
+  /**
+   * v1.10.3: a held step decided by this server — the supplier that wrote, its chat since its request, the AI's word on each
+   * of this step's parts (no AI: «not available» in so many words). Not decided (nothing read, «has») — held for the app and
+   * the manager.
+   */
+  function judge(key) {
+    if (judging.has(key)) return judging.get(key);
+    const p = judgeNow(key).finally(() => judging.delete(key));
+    judging.set(key, p);
+    return p;
+  }
+
+  async function judgeNow(key) {
+    {
+      const it = read(fileOf(key));
+      // held by the manager's app (a late price) or for a part a supplier has — theirs to decide
+      if (!it || it.state !== 'held' || !it.gate || it.decided === 'has' || it.decided === 'manager') return;
+      // only the next one in the queue is decided; one after it waits for its own time again
+      const pos = placeOf(it);
+      const before = items().some((y) => y.key !== key && y.key.startsWith(batchOf(key)) && (y.state === 'queued' || y.state === 'held') && placeOf(y) < pos);
+      if (before) {
+        Object.assign(it, { state: 'queued', next: it.after || 0, gate: { ...it.gate, since: it.heard || now() } });
+        delete it.heard;
+        delete it.heardFrom;
+        save(it);
+        tell({ t: 'outbox', item: face(it) });
+        return;
+      }
+      const { car, parts } = requestOf(it.parts.find((p) => p.text)?.text);
+      if (!parts.length) return;
+      // the supplier that wrote: its step (the keys and the numbers go in the queue's order), its chat, when it was asked
+      const who = String(it.heardFrom || '');
+      const g = it.gate;
+      let i = g.phones.findIndex((p) => p && (p === who || who.split('@')[0] === p));
+      if (i < 0) i = g.keys.findIndex((k) => sent[k]?.chat && sent[k].chat === who);
+      if (i < 0) return;
+      const k = g.keys[i];
+      const chat = sent[k]?.chat || (g.phones[i] ? `${g.phones[i]}@c.us` : '');
+      const since = sent[k]?.at || g.since;
+      if (!chat) return;
+      const r = await bridge.json(`/messages?chat=${encodeURIComponent(chat)}&limit=30`);
+      const msgs = (r?.messages ?? []).filter((m) => m.t >= since - 60_000).sort((a, b) => a.t - b.t);
+      const talk = msgs.slice(-12).map((m) => `${m.me ? 'G' : 'S'}: ${String(m.text || `[${m.type || 'message'}]`).replace(/\s+/g, ' ').trim().slice(0, 300)}`);
+      const theirs = talk.filter((t) => t.startsWith('S:'));
+      if (!theirs.length) return;
+      let states;
+      try {
+        const said = think ? await think({ car, parts, talk }) : null;
+        if (said?.parts) states = parts.map((_, n) => said.parts.find((p) => p.n === n + 1)?.state ?? 'none');
+      } catch {
+        states = undefined;
+      }
+      // no AI: only «not available» in so many words, every word of theirs
+      if (!states && theirs.every((t) => NA_WORDS.test(t))) states = parts.map(() => 'no');
+      if (!states) return;
+      const now0 = read(fileOf(key));
+      if (!now0 || now0.state !== 'held') return;
+      const min = g.min || 20;
+      const heardAt = now0.heard || now();
+      // the one asked right before it (its turn now) — or one whose turn passed: its «no» changes nothing (v1.10.1), its «has» stops the queue
+      const current = i === g.keys.length - 1;
+      if (current && states.every((s) => s === 'no')) {
+        // not available: the next one now, the ones after it from now
+        Object.assign(now0, { state: 'queued', next: 0, error: '', decided: 'no', place: g.keys.length });
+        delete now0.after;
+        delete now0.gate;
+        delete now0.heard;
+        delete now0.heardFrom;
+        save(now0);
+        log(`outbox: ${key} released — the supplier before it has none`);
+        tell({ t: 'outbox', item: face(now0) });
+        retime(key, g.keys.length, now(), min);
+      } else if (states.some((s) => s === 'has')) {
+        now0.decided = 'has';
+        save(now0);
+        log(`outbox: ${key} held — the supplier before it has a part (the manager decides)`);
+      } else {
+        const busy = current && states.some((s) => s === 'checking' || s === 'question');
+        const after = busy ? Math.max(heardAt + min * 60_000, now() + 60_000) : now0.after || 0;
+        Object.assign(now0, { state: 'queued', next: after > now() ? after : 0, error: '', gate: { ...g, since: heardAt }, decided: busy ? 'wait' : 'none' });
+        if (after > now()) now0.after = after;
+        else delete now0.after;
+        delete now0.heard;
+        delete now0.heardFrom;
+        save(now0);
+        log(`outbox: ${key} back in the queue — ${busy ? 'the supplier before it is checking' : 'nothing about its parts'}`);
+        tell({ t: 'outbox', item: face(now0) });
+        if (busy) retime(key, g.keys.length, after, min);
+      }
+    }
   }
 
   /** A message from someone (not the garage): a step waiting on that supplier is held until the app says what next. */
@@ -200,7 +344,8 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
     if (it.state === 'sending') throw httpError(409, 'sending now');
     const x = cleanItem({ key: it.key, chat: it.chat, phone: it.phone, gap: it.gap, title: patch.title ?? it.title, parts: patch.parts ?? it.parts, after: 'after' in patch ? patch.after : it.after, gate: 'gate' in patch ? patch.gate : it.gate });
     const held = !!patch.hold;
-    const next = { ...it, parts: x.parts, title: x.title, after: x.after, gate: x.gate, state: held ? 'held' : 'queued', next: x.after || 0, error: '', tries: 0 };
+    const next = { ...it, parts: x.parts, title: x.title, after: x.after, gate: x.gate, state: held ? 'held' : 'queued', next: x.after || 0, error: '', tries: 0, decided: held ? 'manager' : undefined };
+    if (!held) delete next.decided;
     if (!next.after) delete next.after;
     if (!next.gate) delete next.gate;
     if (held) next.heard ||= now();
@@ -326,6 +471,7 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
   for (const it of items()) if (it.state === 'sending') save({ ...it, state: 'queued' });
 
   let timer = null;
+  let judgeTimer = null;
   return {
     put,
     list,
@@ -333,6 +479,7 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
     drop,
     update,
     heard,
+    judge,
     tick,
     /** How many wait and how many did not go (this computer's page). */
     counts() {
@@ -342,10 +489,18 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
     start(ms = 3000) {
       timer ??= setInterval(() => void tick(), ms);
       timer.unref?.();
+      // v1.10.3: steps held and not decided (a restart in between, the AI away) — looked at again every five minutes
+      judgeTimer ??= setInterval(() => {
+        if (!ready()) return;
+        for (const it of items()) if (it.state === 'held' && it.gate && it.decided !== 'has') void judge(it.key).catch(() => undefined);
+      }, 5 * 60_000);
+      judgeTimer.unref?.();
     },
     stop() {
       clearInterval(timer);
       timer = null;
+      clearInterval(judgeTimer);
+      judgeTimer = null;
     },
   };
 }

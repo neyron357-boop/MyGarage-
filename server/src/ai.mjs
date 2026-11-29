@@ -93,6 +93,15 @@ ${asks.map((a, k) => `${String.fromCharCode(65 + k)}) ${a.car || 'car'}: ${a.lin
 ${context.length ? `The chat about it just before, oldest first ("G:" the garage, "S:" the supplier):\n${context.map((c) => `  ${c.slice(0, 160)}`).join('\n')}\n` : ''}${focus.length ? `The garage's last words there were about line${focus.length > 1 ? 's' : ''} ${focus.join(', ')}.\n` : ''}The supplier's message${quote ? ` (a reply to: "${quote.slice(0, 300)}")` : ''}:
 """${text.slice(0, 2000)}"""
 ask: the letter of the request it answers ("" if it gives no prices or answers none). lines: each line it gives a price or "not available" for — n (line number; a bare price or "na" is about the line the talk was about), offers: each price it says for it — price (AED for ONE piece: "95x2" or "2x95" for two pieces is 95; parts of a set added up, "150+80+75+80", is 385 for the line), kind ("oem" original/genuine, "aftermarket" copy/duplicate/brand, "used", "" if not said), brand ("" if none), na (true: not available). A size (0.25, std, 4L), a quantity, a part number, a phone or account number, a percentage, a time or a day is never a price; a question or a remark with no price gives no lines. vat: "incl" if the prices include VAT, "excl" if VAT is on top ("+", "+VAT", "+TAX"), "" if not said. Only what the message says.`,
+  // v1.10.2 (the owner: «один поставщик сказал not have, но приложение не пошло дальше… должно понимать контекст… искусственный
+  // интеллект должен всё это анализировать и по очерёдности идти дальше по поставщикам»): where a supplier's words since a
+  // request leave each of its parts — the queue of suppliers asked in turn goes on by it.
+  turn: (car, parts, talk) =>
+    `A garage in the UAE asked an auto-parts supplier on WhatsApp for these parts of ${car || 'a car'} (numbered):
+${parts.map((p, n) => `${n + 1}. ${p}`).join('\n')}
+The chat since that request, oldest first ("G:" the garage, "S:" the supplier):
+${talk.map((t) => `  ${t}`).join('\n')}
+For each part, what the supplier's words say about it now: "has" — they have it, or gave its price; "no" — they do not have it (not available, not have, no stock, sorry, finished — said of this part, or of the whole request, or of the car); "checking" — they are looking or will answer later; "question" — they ask the garage something first (the year, a photo, the VIN, the part's number); "none" — nothing about it yet (a greeting, "ok", a word about something else). A later word replaces an earlier one. Only what the supplier wrote.`,
   // v0.86: who a chat is to the garage, by its name and its last words. v0.91 (the owner: «на какие марки авто она часто
   // отвечает»): and the car makes a supplier deals with. v0.91.2 (the owner: «ИИ очень плохо анализировал чаты — те, что ни к
   // чему и не к гаражу, он присвоил статус клиента или поставщика»; measured on made-up chats: a friend's own car problem —
@@ -680,6 +689,35 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
           }))
           .filter((l) => l.n >= 1 && l.n <= ask.lines.length && l.offers.length);
         return { ask: ask.id, lines, vat: value.vat === 'incl' || value.vat === 'excl' ? value.vat : '' };
+      });
+    },
+
+    /**
+     * v1.10.2: where a supplier's words since a request leave each of its parts — has · no · checking · question · none
+     * (the queue of suppliers asked in turn: «no» to all that is missing — the next one at once). Kept by the words.
+     */
+    async turn({ car = '', parts = [], talk = [] } = {}) {
+      const list = (Array.isArray(parts) ? parts : []).slice(0, 25).map((l) => String(l).slice(0, 80));
+      const words = (Array.isArray(talk) ? talk : []).slice(-12).map((c) => String(c).slice(0, 300));
+      if (!list.length || !words.some((w) => w.startsWith('S:'))) throw httpError(400, 'nothing to read');
+      const what = String(car).slice(0, 60);
+      const key = createHash('sha1').update(JSON.stringify([what, list, words])).digest('hex');
+      return cached(`turn:1:${key}`, 'turn', async () => {
+        const { value } = await json(
+          P.turn(what, list, words),
+          { type: 'object', properties: { parts: { type: 'array', items: { type: 'object', properties: { n: { type: 'number' }, state: { type: 'string' } }, required: ['n', 'state'] } } }, required: ['parts'] },
+          { kind: 'turn', thinking: 'minimal' },
+        );
+        const states = new Set(['has', 'no', 'checking', 'question', 'none']);
+        const seen = new Set();
+        const out = [];
+        for (const p of Array.isArray(value.parts) ? value.parts : []) {
+          const n = Math.round(Number(p?.n));
+          if (!(n >= 1 && n <= list.length) || seen.has(n)) continue;
+          seen.add(n);
+          out.push({ n, state: states.has(p?.state) ? p.state : 'none' });
+        }
+        return { parts: out };
       });
     },
 

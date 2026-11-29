@@ -15,6 +15,8 @@ describe('the parts request to a supplier', () => {
       [
         '*Toyota Camry 2018*',
         'VIN: JTNB11HK5J3012345',
+        // v1.11: where it was built — a Toyota's maker code, so sure
+        'Made in Japan',
         '',
         '1. FRONT BRAKE PADS (04465-33471)',
         '2. НАКОНЕЧНИК РУЛЕВОЙ ТЯГИ × 2',
@@ -33,10 +35,15 @@ describe('the parts request to a supplier', () => {
     expect(partsRequestText({ make: '', model: '' }, parts.slice(0, 1))).toBe('1. FRONT BRAKE PADS (04465-33471)\n\nPrice and availability, please: original / aftermarket?');
   });
 
+  it('no line where it was built unless sure: a maker code of another make', () => {
+    expect(partsRequestText({ ...car, vin: 'MMBJNKB40FD123456' }, parts)).not.toMatch(/Made in/);
+    expect(partsRequestText({ ...car, vin: 'KMHD35LE2JU123456', make: 'Hyundai' }, parts)).toMatch(/^Made in Korea$/m);
+  });
+
   it('the link keeps the lines', () => {
     const url = whatsappUrl('+971501234567', partsRequestText(car, parts));
     expect(url).toMatch(/^https:\/\/wa\.me\/971501234567\?text=/);
-    expect(decodeURIComponent(url.split('?text=')[1]).split('\n')).toHaveLength(7);
+    expect(decodeURIComponent(url.split('?text=')[1]).split('\n')).toHaveLength(8);
   });
 
   it('a supplier’s own WhatsApp link: its number, so the list can go with it', () => {

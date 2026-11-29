@@ -32,7 +32,7 @@ import { namedByParts, partNames, partsKey } from '../domain/labourName';
  * определения VIN.»): not to come back without his word.
  */
 
-export type AiPath = 'vin' | 'part-name' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines';
+export type AiPath = 'vin' | 'part-name' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn';
 type Transport = (path: AiPath, body: unknown) => Promise<unknown>;
 let transport: Transport | undefined;
 /** The server's part played by a test (and by the browser scenario). */
@@ -456,6 +456,23 @@ export async function aiReadReply(text: string, quote: string, asks: { id: strin
     // v1.04: the chat's talk before it («G:» the garage, «S:» the supplier) and the lines it was about — a server before
     // v1.04 reads without them.
     return await askAi<AiReply>('reply', { text, quote, asks, ...(extra.context?.length ? { context: extra.context } : {}), ...(extra.focus?.length ? { focus: extra.focus } : {}) }, `reply:${asks[0].id}:${text.slice(0, 40)}`, 40_000);
+  } catch {
+    return undefined;
+  }
+}
+
+/** v1.10.2: what a supplier's words say of each part of a request (the queue of suppliers asked in turn). */
+export type TurnState = 'has' | 'no' | 'checking' | 'question' | 'none';
+/**
+ * Where a supplier's words since a request leave each of its parts (v1.10.2, the owner: «искусственный интеллект должен всё
+ * это анализировать и по очерёдности идти дальше»): `talk` — «G: …» the garage, «S: …» the supplier, oldest first. Not
+ * answered (no server, no key, a server before v1.10.2) — `undefined`: the queue goes by the rules alone.
+ */
+export async function aiTurn(car: string, parts: string[], talk: string[]): Promise<TurnState[] | undefined> {
+  if (!aiOn() || !parts.length || !talk.some((t) => t.startsWith('S:'))) return undefined;
+  try {
+    const r = await askAi<{ parts: { n: number; state: TurnState }[] }>('turn', { car, parts, talk }, `turn:${talk.at(-1)?.slice(0, 40)}`, 40_000);
+    return parts.map((_, k) => r.parts?.find((p) => p.n === k + 1)?.state ?? 'none');
   } catch {
     return undefined;
   }

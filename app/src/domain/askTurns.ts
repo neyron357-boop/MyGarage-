@@ -19,6 +19,12 @@ import type { OrderItem, PartAsk } from './types';
  * passed (the one after it already asked) gives a price — the queue stops (`pause`: its steps held on the server) until the
  * manager says «Продолжить» (`AskTurns.go`) or every part has its price; «not available» late changes nothing — and the word
  * of a supplier whose turn passed does not move the current one's time.
+ *
+ * The supplier's words read by the AI (v1.10.2, the owner: «один поставщик сказал not have, но приложение не пошло дальше…
+ * искусственный интеллект должен всё это анализировать и по очерёдности идти дальше»): what the rules did not settle, the AI
+ * says of each part (`PartAsk.heard`: has · no · checking · question · none). «no» to all it was asked that is still
+ * missing — the next one at once; «has» — that part needs nobody else; «checking» or «question» — its time again from that
+ * word; «none» (a greeting, «ok») — its time as it was.
  */
 
 /** A queue of a job (`Order.askTurns`). */
@@ -64,9 +70,20 @@ export function turnAt(from: number, min: number): number {
   return shopOpen(t) ? t : openAt(t) + min * MIN;
 }
 
-/** A part needs nothing more: priced by someone since the queue began (an offer with a price), bought, or not wanted. */
-export function partSettled(i: OrderItem | undefined, seen: Set<string>): boolean {
+/** v1.10.2: the parts a supplier of the queue has, as the AI read its words (a step that went). */
+export function hasSaid(q: AskTurns, asks: Map<string, PartAsk>): Set<string> {
+  const out = new Set<string>();
+  for (const s of q.steps) for (const [id, state] of Object.entries(asks.get(s.ask)?.heard?.parts ?? {})) if (state === 'has') out.add(id);
+  return out;
+}
+
+/**
+ * A part needs nothing more: priced by someone since the queue began (an offer with a price), bought, or not wanted; v1.10.2 —
+ * or a supplier said it has it (the AI's reading, `has`).
+ */
+export function partSettled(i: OrderItem | undefined, seen: Set<string>, has?: Set<string>): boolean {
   if (!i || i.approvalState === 'declined' || i.customerSupplied) return true;
+  if (has?.has(i.id)) return true;
   if (i.procurementStatus && i.procurementStatus !== 'needed') return true;
   return (i.offers ?? []).some((o) => !seen.has(o.id) && !o.na && (o.costFils ?? 0) > 0);
 }
@@ -98,6 +115,12 @@ export function latePrice(q: AskTurns, x: { faces: Record<string, StepFace | und
       const t = Date.parse(r.at);
       if (r.lines > 0 && t >= f.at - 30_000 && t > go && (!found || r.at > found.at)) found = { supplierId: step.supplierId, at: r.at };
     }
+    // v1.10.2: it said it has a part (the AI's reading) — as good as a price
+    const h = x.asks.get(step.ask)?.heard;
+    if (h && Object.values(h.parts).includes('has')) {
+      const t = Date.parse(h.at);
+      if (t >= f.at - 30_000 && t > go && (!found || h.at > found.at)) found = { supplierId: step.supplierId, at: h.at };
+    }
   }
   return found;
 }
@@ -106,7 +129,7 @@ export type TurnPlan =
   | { kind: 'wait' }
   | { kind: 'done'; why: 'priced'; drop: string[] }
   | { kind: 'pause'; hold: string[] }
-  | { kind: 'move'; steps: { key: string; parts: string[]; after: number; gate: { keys: string[]; phones: string[]; since: number } }[]; drop: string[] };
+  | { kind: 'move'; steps: { key: string; parts: string[]; after: number; gate: { keys: string[]; phones: string[]; since: number; min: number } }[]; drop: string[] };
 
 /**
  * What to do with a queue now: everything priced — over (the steps not gone are dropped); else the next steps — for the
@@ -115,7 +138,8 @@ export type TurnPlan =
 export function turnPlan(q: AskTurns, x: { items: Map<string, OrderItem>; faces: Record<string, StepFace | undefined>; asks: Map<string, PartAsk>; now: number }): TurnPlan {
   if (q.done) return { kind: 'wait' };
   const seen = new Set(q.seen);
-  const missing = q.parts.filter((id) => !partSettled(x.items.get(id), seen));
+  const has = hasSaid(q, x.asks);
+  const missing = q.parts.filter((id) => !partSettled(x.items.get(id), seen, has));
   const state = (key: string) => x.faces[key]?.state ?? 'none';
   const pending = q.steps.filter((s) => state(s.key) === 'queued' || state(s.key) === 'held');
   if (!missing.length) return { kind: 'done', why: 'priced', drop: pending.map((s) => s.key) };
@@ -131,7 +155,8 @@ export function turnPlan(q: AskTurns, x: { items: Map<string, OrderItem>; faces:
   const lastAsk = x.asks.get(last.ask);
   const sentAt = lastFace?.at ?? (lastAsk ? Date.parse(lastAsk.at) : x.now);
   // What the last one said of the parts still missing: «not available» to all of them — the next one now.
-  const said = (id: string) => (x.items.get(id)?.offers ?? []).some((o) => !seen.has(o.id) && o.supplierId === last.supplierId);
+  // v1.10.2: or the AI read «no» in its words
+  const said = (id: string) => (x.items.get(id)?.offers ?? []).some((o) => !seen.has(o.id) && o.supplierId === last.supplierId) || lastAsk?.heard?.parts[id] === 'no';
   const asked = new Set(lastAsk?.items ?? missing);
   const itsOwn = missing.filter((id) => asked.has(id));
   const allNo = lastFace?.state === 'failed' || lastFace?.state === 'dropped' || (itsOwn.length > 0 && itsOwn.every(said)) || !itsOwn.length;
@@ -139,7 +164,11 @@ export function turnPlan(q: AskTurns, x: { items: Map<string, OrderItem>; faces:
   const replies = (lastAsk?.replies ?? []).map((r) => Date.parse(r.at)).filter((t) => t >= sentAt - MIN);
   const itsChat = (who?: string) => !!who && (who === last.phone || who.split('@')[0] === last.phone || (!!lastFace?.chat && who === lastFace.chat));
   const heard = Math.max(0, ...pending.map((s) => (itsChat(x.faces[s.key]?.heardFrom) ? (x.faces[s.key]?.heard ?? 0) : 0)));
-  const talk = Math.max(0, ...replies, heard);
+  // v1.10.2: the AI read its words — its time again only for «checking» or «question»; words after that reading still count
+  const verdict = lastAsk?.heard;
+  const vt = verdict ? Date.parse(verdict.at) : 0;
+  const busy = !!verdict && itsOwn.some((id) => verdict.parts[id] === 'checking' || verdict.parts[id] === 'question');
+  const talk = Math.max(0, ...replies.filter((t) => t > vt), heard > vt ? heard : 0, busy ? vt : 0);
   const goAt = allNo ? openAt(x.now) : turnAt(talk > sentAt ? talk : sentAt, q.min);
   const steps: Extract<TurnPlan, { kind: 'move' }>['steps'] = [];
   const drop: string[] = [];
@@ -156,7 +185,7 @@ export function turnPlan(q: AskTurns, x: { items: Map<string, OrderItem>; faces:
     first = false;
     prev = when;
     const before = q.steps.slice(0, q.steps.indexOf(s));
-    steps.push({ key: s.key, parts, after: when <= x.now ? 0 : when, gate: { keys: before.map((b) => b.key), phones: before.map((b) => b.phone), since: x.now } });
+    steps.push({ key: s.key, parts, after: when <= x.now ? 0 : when, gate: { keys: before.map((b) => b.key), phones: before.map((b) => b.phone), since: x.now, min: q.min } });
   }
   // Nothing to change: the same parts, about the same time, nobody held.
   const same = steps.every((st) => {
@@ -174,7 +203,8 @@ export function turnPlan(q: AskTurns, x: { items: Map<string, OrderItem>; faces:
  */
 export function turnView(q: AskTurns, x: { items: Map<string, OrderItem>; faces: Record<string, StepFace | undefined>; asks: Map<string, PartAsk> }) {
   const seen = new Set(q.seen);
-  const missing = q.parts.filter((id) => !partSettled(x.items.get(id), seen)).length;
+  const has = hasSaid(q, x.asks);
+  const missing = q.parts.filter((id) => !partSettled(x.items.get(id), seen, has)).length;
   const state = (key: string) => x.faces[key]?.state ?? 'none';
   const went = q.steps.filter((s) => state(s.key) === 'sent');
   const next = q.steps.find((s) => state(s.key) === 'queued' || state(s.key) === 'held');
@@ -185,6 +215,8 @@ export function turnView(q: AskTurns, x: { items: Map<string, OrderItem>; faces:
     next,
     nextAt: next ? x.faces[next.key]?.after : undefined,
     held: !!next && state(next.key) === 'held',
+    // v1.10.3: let go — the server sends it within seconds («Следующему» is not pressed twice)
+    going: !!next && state(next.key) === 'queued' && !(x.faces[next.key]?.after && x.faces[next.key]!.after! > Date.now()),
     missing,
     left: q.steps.filter((s) => state(s.key) === 'queued' || state(s.key) === 'held').length,
     late: next && missing ? latePrice(q, x) : undefined,

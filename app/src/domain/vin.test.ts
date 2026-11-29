@@ -111,8 +111,11 @@ const twice = (vin: string, source = 'plate') => [
 
 describe('the VIN out of all that was read', () => {
   it('is sure by its check digit read so twice, or by two photos reading the same', () => {
-    const two = pickVin(twice(US), [], { make: 'Ford' }, NOW);
+    const two = pickVin(twice(US), [], {}, NOW);
     expect([two.vin, two.sure, two.why]).toEqual([US, true, 'check']);
+    // v1.11: a make whose maker codes the table knows, and a maker code none of them — a candidate to look at, not proven
+    const strange = pickVin(twice(US), [], { make: 'Ford' }, NOW);
+    expect([strange.vin, strange.sure]).toEqual([US, false]);
     // Read once only: a lucky misreading may add up too.
     const once = pickVin([{ vin: US, source: 'plate' }], [], { make: 'Ford' }, NOW);
     expect([once.vin, once.sure]).toEqual([US, false]);

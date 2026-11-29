@@ -102,7 +102,10 @@ const BRANDS = new Set(
 /** A maker of parts or a car's make (a line's «KYB», «GEAR OIL NISSAN NS-3» — not what the part is). */
 export const brandWord = (w: string): boolean => BRANDS.has(w.toLowerCase());
 // «ONLY HONDA» is none for this car; «ONLY TOMORROW» is when (v1.04, read in the garage's chats)
-const NA = /\b(n\/?a|not\s*(?:available|availabl|avl|avail|in\s*stock)|no\s*(?:have|stock|stok|available)|out\s*of\s*stock|nil|finished|only\s+(?!tomorrow|today|now|tonight|morning|evening|after|original|orginal|org|genuine|dup|dupl|duplicate|copy|used|one|1)\w+\s*$)\b/i;
+// v1.10.2: «NISSAN NOT HAVE» (a queue stood 20 minutes on it), «don't have», «not found» — and the Arabic «ما في», «مافي»,
+// «لا يوجد», «غير متوفر», «ما عندنا» (`AR_NA`: no \b around Arabic letters)
+const NA = /\b(n\/?a|not\s*(?:available|availabl|avl|avail|in\s*stock|have|found)|do\s*n[o']?t\s*have|dont\s*have|no\s*(?:have|stock|stok|available)|out\s*of\s*stock|nil|finished|only\s+(?!tomorrow|today|now|tonight|morning|evening|after|original|orginal|org|genuine|dup|dupl|duplicate|copy|used|one|1)\w+\s*$)\b/i;
+const AR_NA = /(ما\s*في|مافي|لا\s*يوجد|غير\s*متو?فر|ما\s*عند(?:نا|ي)|خلص)/;
 const PENDING = /\b(checking|will\s+check|let\s+me\s+check|check(?:ing)?\s+and\s+(?:tell|update))\b/i;
 const ACK = /^(ok(?:ay)?|okk?|sent|yes|yeah|sure|done|noted|thanks?|thank\s+you|👍|✅)[.!\s]*$/i;
 const UNIT = /^\s*(l|lt|ltr|ltrs|liter|litre|liters|litres|litr|ml|pcs?|pieces?|psc|nos|hours?|hrs?|days?|mins?|minutes?|kg|g|mm|cm|inch|v|w|amp|ah|k)\b/i;
@@ -136,7 +139,7 @@ function nameTokens(name: string) {
 function ours(line: string): boolean {
   const l = line.trim();
   if (!l) return true;
-  if (/^(vin\b|price and availability|diagrams in the photos|photos of the car|used parts|part no\b|part:)/i.test(l)) return true;
+  if (/^(vin\b|made in\b|price and availability|diagrams in the photos|photos of the car|used parts|part no\b|part:)/i.test(l)) return true;
   if (/^[A-HJ-NPR-Z0-9]{17}$/i.test(l)) return true;
   // our car line, as we write it: «Toyota Camry 2019» (a model's year, no price words)
   if (/^\*?[A-Za-z][\w -]{1,40}\s(19|20)\d{2}\*?$/.test(l) && !/\b(org|dup|vat|tax|aed)\b/i.test(l)) return true;
@@ -249,7 +252,7 @@ function offersOf(text: string, ctx: { qty: number; wants?: OfferKind; make?: st
   const found = atoms(t);
   const ws = wordsAt(t);
   if (!found.length) {
-    if (NA.test(t) || /^\s*-*\s*(na|n\/a|no)\s*$/i.test(t) || /\bsor+y+\b/i.test(t)) return [{ kind: ctx.wants ?? 'aftermarket', kindSaid: false, vat: 'unsaid', na: true, note: naNote(t) || undefined }];
+    if (NA.test(t) || AR_NA.test(t) || /^\s*-*\s*(na|n\/a|no)\s*$/i.test(t) || /\bsor+y+\b/i.test(t)) return [{ kind: ctx.wants ?? 'aftermarket', kindSaid: false, vat: 'unsaid', na: true, note: naNote(t) || undefined }];
     if (PENDING.test(t)) return [{ kind: ctx.wants ?? 'aftermarket', kindSaid: false, vat: 'unsaid', pending: true }];
     return [];
   }
@@ -444,7 +447,7 @@ export function parseReply(text: string, ask: AskLine[], opts: { make?: string; 
   }
   // Lines without numbers: one part asked — all of them are its; else by a word of the part's name; else, as many
   // priced lines as parts, in their order.
-  const priced = free.filter((l) => atoms(l).length || NA.test(l) || PENDING.test(l));
+  const priced = free.filter((l) => atoms(l).length || NA.test(l) || AR_NA.test(l) || PENDING.test(l));
   if (ask.length === 1) {
     for (const l of priced) add(0, offersOf(l, ctx(0)));
     for (const l of free) if (!priced.includes(l) && l) out.unmatched.push(l);
@@ -455,7 +458,7 @@ export function parseReply(text: string, ask: AskLine[], opts: { make?: string; 
       if (i !== undefined) add(i, offersOf(l, ctx(i)));
       else left.push(l);
     }
-    const allNa = left.length && left.every((l) => !atoms(l).length && (NA.test(l) || /\bsor+y\b/i.test(l)));
+    const allNa = left.length && left.every((l) => !atoms(l).length && (NA.test(l) || AR_NA.test(l) || /\bsor+y\b/i.test(l)));
     // v1.04: what the talk before it was about (our «Here cap coming», «Brother check radiator bottle» — services/waAsk.ts
     // from domain/supplierThread.ts): a bare price or «na» is about those lines, not the whole request.
     // Only a line that names no part goes there («GEAR OIL 240» after «Here cap coming» is not the cap's).
