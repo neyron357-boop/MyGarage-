@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
-import { openAt, turnAt, turnPlan, type AskTurns } from '../domain/askTurns';
+import { openAt, turnAt, turnPlan, turnView, type AskTurns } from '../domain/askTurns';
 import type { OrderItem, PartAsk } from '../domain/types';
-import { settleTurns, stopTurns, turnNext } from './askTurns';
+import { settleTurns, stopTurns, turnGo, turnNext } from './askTurns';
 import { createCustomer } from './customers';
 import { addItem, updateItem } from './estimate';
 import { checkIn } from './orders';
@@ -51,8 +51,14 @@ beforeEach(async () => {
       return { items: items.map((it) => face(it.key)) };
     }
     if (path === 'outbox-update') {
-      const { key, patch } = init.body as { key: string; patch: { parts?: { text: string }[]; after?: number; gate?: OutItem['gate'] } };
+      const { key, patch } = init.body as { key: string; patch: { parts?: { text: string }[]; after?: number; gate?: OutItem['gate']; hold?: boolean } };
       const f = box.get(key)!;
+      if (patch.hold) {
+        // held for the manager: its time and words as they were
+        Object.assign(f, { state: 'held', heard: f.heard ?? Date.now() });
+        calls.push(`hold ${key}`);
+        return { item: face(key) };
+      }
       Object.assign(f, { text: patch.parts?.[0].text ?? f.text, after: patch.after || undefined, gate: patch.gate, heard: undefined, state: patch.after ? 'queued' : 'sent', at: patch.after ? f.at : Date.now() });
       calls.push(`update ${key} ${patch.after ? 'later' : 'now'}`);
       return { item: face(key) };
@@ -186,5 +192,42 @@ describe('v1.10: suppliers asked in turn', () => {
     const { o, pads, sups } = await job();
     const r = await askSuppliers(o.id, [{ supplierId: sups[0].id }], { items: [pads], sheets: [], usedFiles: [], seen: true, turns: 20 });
     expect([r.asked, r.next, (await db.orders.get(o.id))!.askTurns]).toEqual([1, undefined, undefined]);
+  });
+  it('v1.10.1: the queue went on, and the one before gave a price late — it stops until «Продолжить»; then only what is still missing', async () => {
+    const { o, pads, disc, sups } = await job();
+    await askSuppliers(o.id, sups.map((s) => ({ supplierId: s.id })), { items: [pads, disc], sheets: [], usedFiles: [], seen: true, turns: 20 });
+    const [, k2, k3] = sups.map((s) => keyOf(o.id, s.id));
+    // the first was silent: the second asked at its time
+    Object.assign(box.get(k2)!, { state: 'sent', at: TEN + 20 * MIN });
+    vi.setSystemTime(TEN + 25 * MIN);
+    // the server heard the first one and held the third
+    Object.assign(box.get(k3)!, { state: 'held', heard: TEN + 25 * MIN });
+    keepOutbox([{ key: k2, state: 'sent', at: TEN + 20 * MIN }, { key: k3, state: 'held', heard: TEN + 25 * MIN, heardFrom: '971501112233' }]);
+    await answer(o.id, sups[0].id, { [pads.id]: 18000 });
+    await settleTurns(o.id);
+    // nothing changed: held for the manager
+    expect(box.get(k3)!.state).toBe('held');
+    expect(calls.filter((c) => c.startsWith('update'))).toEqual([]);
+    const order = (await db.orders.get(o.id))!;
+    const items = new Map((await db.items.bulkGet([pads.id, disc.id])).map((i) => [i!.id, i!]));
+    const faces = Object.fromEntries([...box].map(([k, v]) => [k, { state: v.state as never, at: v.at, after: v.after, heard: v.heard }]));
+    expect(turnView(order.askTurns![0], { items, faces, asks: new Map(order.asks!.map((a) => [a.id, a])) }).late?.supplierId).toBe(sups[0].id);
+    // «Продолжить»: the third — at the second one's time (20 minutes from its request), for the disc alone
+    await turnGo(o.id, order.askTurns![0].id);
+    expect([box.get(k3)!.state, box.get(k3)!.after]).toEqual(['queued', TEN + 40 * MIN]);
+    expect(box.get(k3)!.text).toContain('FRONT BRAKE DISC');
+    expect(box.get(k3)!.text).not.toContain('FRONT BRAKE PADS');
+  });
+  it('v1.10.1: the one before says «not available» late — the queue goes on as it was (its word does not move the current one’s time)', async () => {
+    const { o, pads, sups } = await job();
+    await askSuppliers(o.id, sups.map((s) => ({ supplierId: s.id })), { items: [pads], sheets: [], usedFiles: [], seen: true, turns: 20 });
+    const [, k2, k3] = sups.map((s) => keyOf(o.id, s.id));
+    Object.assign(box.get(k2)!, { state: 'sent', at: TEN + 20 * MIN });
+    vi.setSystemTime(TEN + 25 * MIN);
+    Object.assign(box.get(k3)!, { state: 'held', heard: TEN + 25 * MIN });
+    keepOutbox([{ key: k2, state: 'sent', at: TEN + 20 * MIN }, { key: k3, state: 'held', heard: TEN + 25 * MIN, heardFrom: '971501112233' }]);
+    await answer(o.id, sups[0].id, { [pads.id]: 'na' });
+    await settleTurns(o.id);
+    expect([box.get(k3)!.state, box.get(k3)!.after]).toEqual(['queued', TEN + 40 * MIN]);
   });
 });

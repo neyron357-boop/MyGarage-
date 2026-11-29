@@ -23,7 +23,7 @@ async function facesOf(keys: string[]): Promise<Record<string, StepFace | undefi
   return Object.fromEntries(keys.map((k) => [k, box[k] as StepFace | undefined]));
 }
 
-async function updateStep(key: string, patch: { parts?: OutItem['parts']; after?: number; gate?: OutItem['gate'] }): Promise<void> {
+async function updateStep(key: string, patch: { parts?: OutItem['parts']; after?: number; gate?: OutItem['gate']; hold?: boolean }): Promise<void> {
   const r = await waCall<{ item: OutboxFace }>('outbox-update', { method: 'POST', body: { key, patch } });
   keepOutbox([r.item]);
 }
@@ -55,6 +55,11 @@ async function settleOne(orderId: string, turn: string): Promise<void> {
   const asks = new Map((order.asks ?? []).map((a) => [a.id, a]));
   const plan = turnPlan(q, { items, faces, asks, now: Date.now() });
   if (plan.kind === 'wait') return;
+  // v1.10.1: a late price — the steps held until the manager says «Продолжить»
+  if (plan.kind === 'pause') {
+    for (const key of plan.hold) await updateStep(key, { hold: true }).catch(() => undefined);
+    return;
+  }
   for (const key of plan.drop) await dropStep(key);
   const dropAsks = new Set(q.steps.filter((s) => plan.drop.includes(s.key)).map((s) => s.ask));
   const changed = new Map<string, Partial<PartAsk>>();
@@ -95,6 +100,15 @@ export function settleTurns(orderId?: string): Promise<void> {
     }
   });
   return settling;
+}
+
+/**
+ * «Продолжить» after a late price (v1.10.1): the late prices seen — the queue goes on by its rules (the current one's time,
+ * what is still missing).
+ */
+export async function turnGo(orderId: string, turn: string): Promise<void> {
+  await writeTurns(orderId, { turn, patch: { go: nowIso() } });
+  await settleTurns(orderId);
 }
 
 /** «Следующему сейчас»: the next one asked at once (for what is still missing). */

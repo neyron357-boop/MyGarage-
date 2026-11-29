@@ -1,5 +1,5 @@
 import { Button, Group, Text } from '@mantine/core';
-import { IconListNumbers } from '@tabler/icons-react';
+import { IconListNumbers, IconPlayerPause } from '@tabler/icons-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dubaiTime } from '../../domain/dates';
@@ -7,7 +7,7 @@ import { turnView, type StepFace } from '../../domain/askTurns';
 import { shortSupplier } from '../../domain/suppliers';
 import type { OrderItem, Supplier } from '../../domain/types';
 import { db } from '../../db/db';
-import { activeTurns, stopTurns, turnNext } from '../../services/askTurns';
+import { activeTurns, stopTurns, turnGo, turnNext } from '../../services/askTurns';
 import type { OrderBundle } from '../../services/orders';
 import { useOutboxKeys } from '../../services/waOutbox';
 import { ListRow, undoToast } from '../../ui/components';
@@ -39,8 +39,8 @@ export function AskTurnsRow({ b }: { b: OrderBundle }) {
       if (state) faces[k] = { state: state as StepFace['state'], after: Number(after) || undefined, at: Number(at) || undefined, heard: Number(heard) || undefined };
     });
     const items = new Map(b.items.map((i: OrderItem) => [i.id, i]));
-    return turnView(q, { items, faces });
-  }, [q, faceKey, b.items]);
+    return turnView(q, { items, faces, asks: new Map((b.order.asks ?? []).map((a) => [a.id, a])) });
+  }, [q, faceKey, b.items, b.order.asks]);
   if (!q || !view) return null;
   const name = (id?: string) => (id ? names?.get(id) : undefined) ?? '';
   if (q.done) {
@@ -57,36 +57,55 @@ export function AskTurnsRow({ b }: { b: OrderBundle }) {
       />
     );
   }
+  // v1.10.1: a price came late from one whose turn had passed — nobody else is asked until «Продолжить»
+  const late = view.late;
   const sub = [
-    view.held ? t('turns.answered', { name: name(view.last?.supplierId) }) : view.next ? t('turns.next', { name: name(view.next.supplierId), time: view.nextAt ? dubaiTime(new Date(view.nextAt).toISOString()) : t('turns.now') }) : view.last ? t('turns.waitLast', { name: name(view.last.supplierId) }) : '',
+    late && view.next ? t('turns.next', { name: name(view.next.supplierId), time: t('turns.afterYou') }) : view.held ? t('turns.answered', { name: name(view.last?.supplierId) }) : view.next ? t('turns.next', { name: name(view.next.supplierId), time: view.nextAt ? dubaiTime(new Date(view.nextAt).toISOString()) : t('turns.now') }) : view.last ? t('turns.waitLast', { name: name(view.last.supplierId) }) : '',
     view.missing ? t('turns.missing', { n: view.missing }) : '',
   ].filter(Boolean);
   return (
     <ListRow
-      left={<IconListNumbers size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />}
+      left={late ? <IconPlayerPause size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden /> : <IconListNumbers size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />}
       title={
-        <Text span inherit fw={600} data-ask-turns="run">
-          {t('turns.title', { n: Math.max(1, view.asked), of: view.of })}
+        <Text span inherit fw={600} data-ask-turns={late ? 'paused' : 'run'}>
+          {late ? t('turns.paused', { name: name(late.supplierId) }) : t('turns.title', { n: Math.max(1, view.asked), of: view.of })}
         </Text>
       }
       subtitle={sub.join(' · ')}
       below={
         view.next ? (
           <Group gap={8} wrap="nowrap" className="ask-turns-actions">
-            <Button
-              size="compact-md"
-              variant="light"
-              disabled={busy}
-              data-ask-turn-next
-              onClick={() =>
-                run(async () => {
-                  await turnNext(b.order.id, q.id);
-                  haptic('light');
-                })
-              }
-            >
-              {t('turns.nextNow')}
-            </Button>
+            {late ? (
+              <Button
+                size="compact-md"
+                variant="light"
+                disabled={busy}
+                data-ask-turn-go
+                onClick={() =>
+                  run(async () => {
+                    await turnGo(b.order.id, q.id);
+                    haptic('light');
+                  })
+                }
+              >
+                {t('turns.go')}
+              </Button>
+            ) : (
+              <Button
+                size="compact-md"
+                variant="light"
+                disabled={busy}
+                data-ask-turn-next
+                onClick={() =>
+                  run(async () => {
+                    await turnNext(b.order.id, q.id);
+                    haptic('light');
+                  })
+                }
+              >
+                {t('turns.nextNow')}
+              </Button>
+            )}
             <Button
               size="compact-md"
               variant="subtle"

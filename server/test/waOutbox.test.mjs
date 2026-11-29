@@ -244,4 +244,24 @@ describe('whatsapp outbox', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+  it('v1.10.1: held for the manager (a late price) — not sent at its time; who wrote is said; changed again — it goes', async () => {
+    const t = setup();
+    try {
+      t.box.put({ key: 'ask:job3:b:s1', phone: '971500001111', parts: [{ text: 'pads' }] });
+      await t.box.tick();
+      t.box.put({ key: 'ask:job3:b:s2', phone: '971500002222', parts: [{ text: 'pads' }], after: Date.now() + 20 * 60_000, gate: { keys: ['ask:job3:b:s1'], phones: ['971500001111'], since: Date.now() - 1000 } });
+      t.box.heard({ chat: '971500001111@c.us', phone: '971500001111', t: Date.now() });
+      assert.equal(t.box.list(['ask:job3:b:s2'])[0].heardFrom, '971500001111');
+      t.box.update('ask:job3:b:s2', { hold: true, after: 0 });
+      t.due();
+      await t.box.tick();
+      assert.equal(t.box.list(['ask:job3:b:s2'])[0].state, 'held');
+      assert.equal(t.said.filter((x) => x.p === '/send').length, 1);
+      t.box.update('ask:job3:b:s2', { after: 0, gate: { keys: ['ask:job3:b:s1'], phones: [], since: Date.now() + 5 } });
+      await t.box.tick();
+      assert.equal(t.box.list(['ask:job3:b:s2'])[0].state, 'sent');
+    } finally {
+      t.done();
+    }
+  });
 });

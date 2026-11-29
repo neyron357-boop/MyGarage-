@@ -68,7 +68,8 @@ async function playServer(page) {
       if (p === 'outbox-update') {
         const x = world.out.find((o) => o.key === init.body.key);
         const { patch } = init.body;
-        Object.assign(x, patch.parts ? { parts: patch.parts } : {}, { after: patch.after || undefined, gate: patch.gate, state: patch.after ? 'queued' : 'sent', at: patch.after ? x.at : Date.now() });
+        if (patch.hold) x.state = 'held';
+        else Object.assign(x, patch.parts ? { parts: patch.parts } : {}, { after: patch.after || undefined, gate: patch.gate, state: patch.after ? 'queued' : 'sent', at: patch.after ? x.at : Date.now() });
         return { ok: true, item: face(x) };
       }
       if (p === 'outbox-drop') {
@@ -315,6 +316,27 @@ async function playServer(page) {
       await top().locator('[data-ask-turn-next]').click();
       for (let i = 0; i < 50 && (await out('ask:')).find((x) => x.key === second.key)?.state !== 'sent'; i++) await page.waitForTimeout(150);
       check((await out('ask:')).find((x) => x.key === second.key)?.state === 'sent', '«Следующему» — the second asked at once');
+      // v1.10.1: a third one waits (held by the server), and the first gives a price after the second was asked — the queue
+      // stops for the manager; «Продолжить» — it goes on.
+      await page.evaluate(async (jobId) => {
+        const { db } = await import('/src/db/db.ts');
+        const o = await db.orders.get(jobId);
+        const q = o.askTurns.at(-1);
+        const [s1, s2] = q.steps;
+        const key = s2.key.replace(/[^:]+$/, 'third');
+        window.__wa.out.push({ key, phone: '971500000077', parts: [{ text: 'BRAKE PADS FRONT' }], title: 'x', state: 'held', at: Date.now(), after: Date.now() + 20 * 60_000 });
+        const third = { ...o.asks.find((a) => a.id === s2.ask), id: 'third-ask', key, at: new Date(Date.now() + 20 * 60_000).toISOString(), replies: [] };
+        const asks = o.asks.map((a) => (a.id === s1.ask ? { ...a, replies: [...(a.replies ?? []), { id: 'late-1', at: new Date(Date.now() - 500).toISOString(), text: 'pads 150', lines: 1 }] } : a));
+        await db.orders.update(jobId, { asks: [...asks, third], askTurns: o.askTurns.map((x) => (x.id === q.id ? { ...x, steps: [...x.steps, { supplierId: s2.supplierId, ask: 'third-ask', key, phone: '971500000077' }] } : x)) });
+      }, job.id);
+      await top().locator('[data-ask-turns="paused"]').waitFor({ timeout: 10000 });
+      check(/дал цену/.test(await top().locator('[data-ask-turns="paused"]').innerText()), 'a late price: «Пауза · … дал цену»');
+      check((await top().locator('[data-ask-turn-next]').count()) === 0 && (await top().locator('[data-ask-turn-go]').count()) === 1, 'paused: «Продолжить», no «Следующему»');
+      await settle(400);
+      await shot('phone-06e-job-paused');
+      await top().locator('[data-ask-turn-go]').click();
+      await top().locator('[data-ask-turns="run"]').waitFor({ timeout: 10000 });
+      check(/2 из 3/.test(await top().locator('[data-ask-turns="run"]').innerText()), '«Продолжить» — the queue goes on («2 из 3»)');
     }
     // The line's sheet: the offers read, a tap takes one.
     await go(`#/orders/${job.id}`, 1200);

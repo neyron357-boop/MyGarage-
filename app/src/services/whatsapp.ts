@@ -1220,6 +1220,8 @@ export interface OutboxFace {
   state: 'queued' | 'sending' | 'sent' | 'failed' | 'dropped' | 'none' | 'held';
   /** v1.10: when it was held (the supplier's message). */
   heard?: number;
+  /** v1.10.1: whose message held it (a number's digits, or a chat). */
+  heardFrom?: string;
   at?: number;
   /** v0.91.7 (#76): kept until then («Отправить позже»). */
   after?: number;

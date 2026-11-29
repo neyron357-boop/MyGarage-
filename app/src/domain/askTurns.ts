@@ -13,6 +13,12 @@ import type { OrderItem, PartAsk } from './types';
  *
  * The steps wait on the garage's server with their time and a gate (server/src/waOutbox.mjs): one of the suppliers before a
  * step wrote — the server holds it, and this decides (`turnPlan`); nobody wrote — it goes at its time with nobody's help.
+ *
+ * A price late (v1.10.1, the owner: «если после 20 минут очередь перешла к другому поставщику, и тот предыдущий ответил, дал
+ * цену — очередь останавливается, пока не обработаю; если нет в наличии — очерёдность продолжается»): a supplier whose turn
+ * passed (the one after it already asked) gives a price — the queue stops (`pause`: its steps held on the server) until the
+ * manager says «Продолжить» (`AskTurns.go`) or every part has its price; «not available» late changes nothing — and the word
+ * of a supplier whose turn passed does not move the current one's time.
  */
 
 /** A queue of a job (`Order.askTurns`). */
@@ -30,6 +36,8 @@ export interface AskTurns {
   seen: string[];
   /** Over: every part priced, or stopped by the manager. */
   done?: { at: string; why: 'priced' | 'stopped' };
+  /** v1.10.1: «Продолжить» after a late price — the late prices said before this are seen. */
+  go?: string;
 }
 
 /** The shops' hours in Dubai (minutes of the day): nobody is asked before or after. */
@@ -69,11 +77,35 @@ export interface StepFace {
   at?: number;
   after?: number;
   heard?: number;
+  /** v1.10.1: who the server heard (a number's digits, or a chat) — the step held for. */
+  heardFrom?: string;
+  /** The chat a sent step went to (as WhatsApp named it). */
+  chat?: string;
+}
+
+/**
+ * v1.10.1: a price from a supplier whose turn had passed — said after the one after it was asked (and after «Продолжить»): the
+ * queue waits for the manager. None — `undefined`.
+ */
+export function latePrice(q: AskTurns, x: { faces: Record<string, StepFace | undefined>; asks: Map<string, PartAsk> }): { supplierId: string; at: string } | undefined {
+  const go = q.go ? Date.parse(q.go) : 0;
+  let found: { supplierId: string; at: string } | undefined;
+  for (const [k, step] of q.steps.entries()) {
+    const after = q.steps[k + 1];
+    const f = after ? x.faces[after.key] : undefined;
+    if (!after || f?.state !== 'sent' || !f.at) continue;
+    for (const r of x.asks.get(step.ask)?.replies ?? []) {
+      const t = Date.parse(r.at);
+      if (r.lines > 0 && t >= f.at - 30_000 && t > go && (!found || r.at > found.at)) found = { supplierId: step.supplierId, at: r.at };
+    }
+  }
+  return found;
 }
 
 export type TurnPlan =
   | { kind: 'wait' }
   | { kind: 'done'; why: 'priced'; drop: string[] }
+  | { kind: 'pause'; hold: string[] }
   | { kind: 'move'; steps: { key: string; parts: string[]; after: number; gate: { keys: string[]; phones: string[]; since: number } }[]; drop: string[] };
 
 /**
@@ -90,6 +122,8 @@ export function turnPlan(q: AskTurns, x: { items: Map<string, OrderItem>; faces:
   if (!pending.length) return { kind: 'wait' };
   // a step the server does not know (still on this device, the network away): nothing decided over it
   if (q.steps.some((s) => state(s.key) === 'none' || state(s.key) === 'sending')) return { kind: 'wait' };
+  // v1.10.1: a price came late from one whose turn had passed — nobody else asked until the manager decides
+  if (latePrice(q, x)) return { kind: 'pause', hold: pending.filter((s) => state(s.key) !== 'held').map((s) => s.key) };
   const at = q.steps.indexOf(pending[0]);
   const last = q.steps[at - 1];
   if (!last) return { kind: 'wait' };
@@ -101,9 +135,10 @@ export function turnPlan(q: AskTurns, x: { items: Map<string, OrderItem>; faces:
   const asked = new Set(lastAsk?.items ?? missing);
   const itsOwn = missing.filter((id) => asked.has(id));
   const allNo = lastFace?.state === 'failed' || lastFace?.state === 'dropped' || (itsOwn.length > 0 && itsOwn.every(said)) || !itsOwn.length;
-  // Its last word (read, or heard by the server): its time again from then.
+  // Its last word (read, or heard by the server): its time again from then. One whose turn passed — not its time.
   const replies = (lastAsk?.replies ?? []).map((r) => Date.parse(r.at)).filter((t) => t >= sentAt - MIN);
-  const heard = Math.max(0, ...pending.map((s) => x.faces[s.key]?.heard ?? 0));
+  const itsChat = (who?: string) => !!who && (who === last.phone || who.split('@')[0] === last.phone || (!!lastFace?.chat && who === lastFace.chat));
+  const heard = Math.max(0, ...pending.map((s) => (itsChat(x.faces[s.key]?.heardFrom) ? (x.faces[s.key]?.heard ?? 0) : 0)));
   const talk = Math.max(0, ...replies, heard);
   const goAt = allNo ? openAt(x.now) : turnAt(talk > sentAt ? talk : sentAt, q.min);
   const steps: Extract<TurnPlan, { kind: 'move' }>['steps'] = [];
@@ -133,8 +168,11 @@ export function turnPlan(q: AskTurns, x: { items: Map<string, OrderItem>; faces:
   return { kind: 'move', steps, drop };
 }
 
-/** Where a queue stands, for the job's row: the step asked last, the next one and when, how many parts are still missing. */
-export function turnView(q: AskTurns, x: { items: Map<string, OrderItem>; faces: Record<string, StepFace | undefined> }) {
+/**
+ * Where a queue stands, for the job's row: the step asked last, the next one and when, how many parts are still missing;
+ * v1.10.1 — stopped for a late price (whose).
+ */
+export function turnView(q: AskTurns, x: { items: Map<string, OrderItem>; faces: Record<string, StepFace | undefined>; asks: Map<string, PartAsk> }) {
   const seen = new Set(q.seen);
   const missing = q.parts.filter((id) => !partSettled(x.items.get(id), seen)).length;
   const state = (key: string) => x.faces[key]?.state ?? 'none';
@@ -149,5 +187,6 @@ export function turnView(q: AskTurns, x: { items: Map<string, OrderItem>; faces:
     held: !!next && state(next.key) === 'held',
     missing,
     left: q.steps.filter((s) => state(s.key) === 'queued' || state(s.key) === 'held').length,
+    late: next && missing ? latePrice(q, x) : undefined,
   };
 }

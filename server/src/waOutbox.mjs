@@ -114,7 +114,7 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
       .sort((a, b) => a.at - b.at);
 
   /** What an item is now, for the app (no message's words beyond its title). */
-  const face = (it) => ({ key: it.key, state: it.state, at: it.at, after: it.after || undefined, title: it.title, chat: it.chat || undefined, error: it.error || undefined, tries: it.tries || 0, parts: it.parts.length, done: it.done || 0, ...(it.heard ? { heard: it.heard } : {}), ...(it.gate ? { gated: true } : {}) });
+  const face = (it) => ({ key: it.key, state: it.state, at: it.at, after: it.after || undefined, title: it.title, chat: it.chat || undefined, error: it.error || undefined, tries: it.tries || 0, parts: it.parts.length, done: it.done || 0, ...(it.heard ? { heard: it.heard } : {}), ...(it.heardFrom ? { heardFrom: it.heardFrom } : {}), ...(it.gate ? { gated: true } : {}) });
 
   function put(raw, by) {
     const x = cleanItem(raw);
@@ -154,9 +154,11 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
   /** The chats a gate looks at: the chats the steps before went to (as WhatsApp named them), and their numbers. */
   const gateChats = (g) => [...new Set([...(g.keys ?? []).map((k) => sent[k]?.chat).filter(Boolean), ...(g.phones ?? []).map((p) => `${p}@c.us`)])];
 
-  function hold(it, t) {
+  /** Held: who wrote (a number's digits or a chat — the app moves only the current supplier's time by its word). */
+  function hold(it, t, who) {
     it.state = 'held';
     it.heard = t;
+    it.heardFrom = who || undefined;
     save(it);
     log(`outbox: ${it.key} held — a supplier before it wrote`);
     tell({ t: 'outbox', item: face(it) });
@@ -167,38 +169,45 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
     const digits = String(phone || (/@c\.us$/.test(chat) ? chat.split('@')[0] : '')).replace(/\D/g, '');
     for (const it of items()) {
       if (it.state !== 'queued' || !it.gate || !(t > it.gate.since)) continue;
-      if ((digits && it.gate.phones.includes(digits)) || (chat && gateChats(it.gate).includes(chat))) hold(it, t);
+      if ((digits && it.gate.phones.includes(digits)) || (chat && gateChats(it.gate).includes(chat))) hold(it, t, digits || chat);
     }
   }
 
   /** At a step's time: did one of the suppliers before it write since? Asked of WhatsApp (nothing heard over a restart). */
   async function spoke(g) {
     let last = 0;
+    let who = '';
     for (const chat of gateChats(g)) {
       try {
         const r = await bridge.json(`/messages?chat=${encodeURIComponent(chat)}&limit=8`);
-        for (const m of r?.messages ?? []) if (!m.me && m.t > g.since && m.t > last) last = m.t;
+        for (const m of r?.messages ?? []) if (!m.me && m.t > g.since && m.t > last) (last = m.t), (who = chat);
       } catch (e) {
         // a chat WhatsApp does not have — nothing said there; anything else — not known now
         if (!(e?.status >= 400 && e?.status < 500)) throw e;
       }
     }
-    return last;
+    return { t: last, who };
   }
 
   /**
    * A step changed by the app (v1.10): its parts (the request for what is still missing), its time (none — now), its gate;
-   * held or waiting — waiting again. Sent or sending — refused.
+   * held or waiting — waiting again; `hold` (v1.10.1, a late price — the manager decides) — held until changed again. Sent or
+   * sending — refused.
    */
   function update(key, patch = {}) {
     const it = read(fileOf(String(key)));
     if (!it) throw httpError(404, 'no such item');
     if (it.state === 'sending') throw httpError(409, 'sending now');
     const x = cleanItem({ key: it.key, chat: it.chat, phone: it.phone, gap: it.gap, title: patch.title ?? it.title, parts: patch.parts ?? it.parts, after: 'after' in patch ? patch.after : it.after, gate: 'gate' in patch ? patch.gate : it.gate });
-    const next = { ...it, parts: x.parts, title: x.title, after: x.after, gate: x.gate, state: 'queued', next: x.after || 0, heard: undefined, error: '', tries: 0 };
+    const held = !!patch.hold;
+    const next = { ...it, parts: x.parts, title: x.title, after: x.after, gate: x.gate, state: held ? 'held' : 'queued', next: x.after || 0, error: '', tries: 0 };
     if (!next.after) delete next.after;
     if (!next.gate) delete next.gate;
-    delete next.heard;
+    if (held) next.heard ||= now();
+    else {
+      delete next.heard;
+      delete next.heardFrom;
+    }
     save(next);
     tell({ t: 'outbox', item: face(next) });
     return face(next);
@@ -284,8 +293,8 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
     if (it.gate) {
       busy = true;
       try {
-        const t = await spoke(it.gate);
-        if (t) return hold(it, t);
+        const said = await spoke(it.gate);
+        if (said.t) return hold(it, said.t, said.who);
       } catch (e) {
         return fail(it, e?.message || 'later', { wait: 30_000 });
       } finally {
