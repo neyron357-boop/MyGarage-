@@ -161,6 +161,7 @@ import { DeclinedBefore, PrevVisit } from './PrevVisit';
 import { CustomerAnswerRow } from './CustomerAnswer';
 import { PaymentShotRow } from './PaymentShot';
 import { AutopilotRow } from './Autopilot';
+import { AskTurnsRow } from './AskTurns';
 import { ShareJobButton } from './ShareJob';
 import { ClientView } from './ClientView';
 import { lockForClient, useClientLock } from '../../ui/clientLock';
@@ -1728,6 +1729,8 @@ export function JobPage() {
             {(phase === 'wait' || sentOptions.length > 0) && <CustomerAnswerRow orderId={oid} phone={c?.whatsapp || c?.phone} />}
             {/* v0.98: a request's autopilot — its one next step (ask the suppliers, the quote ready). */}
             {(phase === 'booked' || phase === 'look' || phase === 'price') && b.order.fromChat && <AutopilotRow b={b} onSend={toClient} />}
+            {/* v1.10: suppliers asked in turn — whom it waits for, the next one and when, «Следующему сейчас» / «Стоп». */}
+            {!!b.order.askTurns?.length && <AskTurnsRow b={b} />}
             {/* v1.06 (the owner's dream): every part priced from what the garage paid for it for this car — the quote without waiting. */}
             {editable && fromHistory > 0 && (
               <ListRow

@@ -19,6 +19,14 @@ import path from 'node:path';
  * Later (v0.91.7, task #76, the owner: «если нажать и удержать — окно с установкой таймера отправки, чтобы вставить время,
  * когда сообщение должно отправиться автоматически»): `after` — not before this moment (ms; up to a week ahead); the item
  * waits here, the app may be closed by then. Its three days to go count from that moment.
+ *
+ * In turn (v1.10, the owner: «чтобы отправка не сразу была, а по очередности… первому поставщику отправил заявку, приложение
+ * ждёт где-то 20 минут, если поставщик не отвечает, следующему отправляют… если нет в наличии, то запрос уходит следующему»):
+ * a step of a suppliers' queue has its time (`after`) and a gate — the steps before it (`gate.keys`, their numbers
+ * `gate.phones`) and since when (`gate.since`). One of those suppliers wrote after that (heard as it comes, and asked of
+ * WhatsApp at the step's time — a server restarted in between heard nothing): the step is held (`held`) — not sent by
+ * itself; the app reads what was said (prices, «not available», «checking») and updates it (`update`: its parts, its time,
+ * a new gate) or drops it. Nobody wrote: it goes at its time — the next supplier is asked.
  */
 
 const DAY = 24 * 60 * 60_000;
@@ -31,6 +39,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const jitter = (a, b) => a + Math.random() * (b - a);
 
 /** An item as the app hands it over: checked, nothing else kept. */
+/** A queue step's gate (v1.10): the steps before it, their numbers, since when a word of theirs holds it. */
+function cleanGate(g) {
+  if (!g || typeof g !== 'object') return undefined;
+  const keys = (Array.isArray(g.keys) ? g.keys : []).map(String).filter((k) => KEY.test(k)).slice(0, 15);
+  const phones = (Array.isArray(g.phones) ? g.phones : []).map((p) => String(p).replace(/\D/g, '')).filter((p) => p.length >= 8 && p.length <= 15).slice(0, 15);
+  const since = Number(g.since) || 0;
+  if ((!keys.length && !phones.length) || !Number.isFinite(since) || since <= 0) return undefined;
+  return { keys, phones, since };
+}
+
 export function cleanItem(x) {
   if (!x || typeof x !== 'object') throw httpError(400, 'bad item');
   const key = String(x.key ?? '');
@@ -61,7 +79,8 @@ export function cleanItem(x) {
   const title = typeof x.title === 'string' ? x.title.slice(0, 120) : '';
   const after = Number(x.after) || 0;
   if (after && (!Number.isFinite(after) || after > Date.now() + 7 * DAY)) throw httpError(400, 'bad time');
-  return { key, chat, phone, parts, gap, title, ...(after > Date.now() ? { after } : {}) };
+  const gate = cleanGate(x.gate);
+  return { key, chat, phone, parts, gap, title, ...(after > Date.now() ? { after } : {}), ...(gate ? { gate } : {}) };
 }
 
 export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log = () => {}, now = () => Date.now(), pace = { message: [1200, 2200], chats: [4000, 8000] }, waitMedia = 2 * 60 * 60_000 }) {
@@ -95,7 +114,7 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
       .sort((a, b) => a.at - b.at);
 
   /** What an item is now, for the app (no message's words beyond its title). */
-  const face = (it) => ({ key: it.key, state: it.state, at: it.at, after: it.after || undefined, title: it.title, chat: it.chat || undefined, error: it.error || undefined, tries: it.tries || 0, parts: it.parts.length, done: it.done || 0 });
+  const face = (it) => ({ key: it.key, state: it.state, at: it.at, after: it.after || undefined, title: it.title, chat: it.chat || undefined, error: it.error || undefined, tries: it.tries || 0, parts: it.parts.length, done: it.done || 0, ...(it.heard ? { heard: it.heard } : {}), ...(it.gate ? { gated: true } : {}) });
 
   function put(raw, by) {
     const x = cleanItem(raw);
@@ -128,6 +147,61 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
     save(it);
     tell({ t: 'outbox', item: face(it) });
     return face(it);
+  }
+
+  /* ---------- In turn (v1.10) ---------- */
+
+  /** The chats a gate looks at: the chats the steps before went to (as WhatsApp named them), and their numbers. */
+  const gateChats = (g) => [...new Set([...(g.keys ?? []).map((k) => sent[k]?.chat).filter(Boolean), ...(g.phones ?? []).map((p) => `${p}@c.us`)])];
+
+  function hold(it, t) {
+    it.state = 'held';
+    it.heard = t;
+    save(it);
+    log(`outbox: ${it.key} held — a supplier before it wrote`);
+    tell({ t: 'outbox', item: face(it) });
+  }
+
+  /** A message from someone (not the garage): a step waiting on that supplier is held until the app says what next. */
+  function heard({ chat = '', phone = '', t = 0 } = {}) {
+    const digits = String(phone || (/@c\.us$/.test(chat) ? chat.split('@')[0] : '')).replace(/\D/g, '');
+    for (const it of items()) {
+      if (it.state !== 'queued' || !it.gate || !(t > it.gate.since)) continue;
+      if ((digits && it.gate.phones.includes(digits)) || (chat && gateChats(it.gate).includes(chat))) hold(it, t);
+    }
+  }
+
+  /** At a step's time: did one of the suppliers before it write since? Asked of WhatsApp (nothing heard over a restart). */
+  async function spoke(g) {
+    let last = 0;
+    for (const chat of gateChats(g)) {
+      try {
+        const r = await bridge.json(`/messages?chat=${encodeURIComponent(chat)}&limit=8`);
+        for (const m of r?.messages ?? []) if (!m.me && m.t > g.since && m.t > last) last = m.t;
+      } catch (e) {
+        // a chat WhatsApp does not have — nothing said there; anything else — not known now
+        if (!(e?.status >= 400 && e?.status < 500)) throw e;
+      }
+    }
+    return last;
+  }
+
+  /**
+   * A step changed by the app (v1.10): its parts (the request for what is still missing), its time (none — now), its gate;
+   * held or waiting — waiting again. Sent or sending — refused.
+   */
+  function update(key, patch = {}) {
+    const it = read(fileOf(String(key)));
+    if (!it) throw httpError(404, 'no such item');
+    if (it.state === 'sending') throw httpError(409, 'sending now');
+    const x = cleanItem({ key: it.key, chat: it.chat, phone: it.phone, gap: it.gap, title: patch.title ?? it.title, parts: patch.parts ?? it.parts, after: 'after' in patch ? patch.after : it.after, gate: 'gate' in patch ? patch.gate : it.gate });
+    const next = { ...it, parts: x.parts, title: x.title, after: x.after, gate: x.gate, state: 'queued', next: x.after || 0, heard: undefined, error: '', tries: 0 };
+    if (!next.after) delete next.after;
+    if (!next.gate) delete next.gate;
+    delete next.heard;
+    save(next);
+    tell({ t: 'outbox', item: face(next) });
+    return face(next);
   }
 
   function drop(key) {
@@ -202,8 +276,22 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
     const due = items().filter((it) => it.state === 'queued' && (it.next || 0) <= now());
     // Waited three days and still not gone (WhatsApp unlinked meanwhile): said so, not sent late.
     for (const it of due) if (now() - Math.max(it.at, it.after || 0) > 3 * DAY) fail(it, 'expired', { final: true });
+    // Held and never decided (no device opened in three days): not sent late.
+    for (const it of items()) if (it.state === 'held' && now() - Math.max(it.at, it.after || 0, it.heard || 0) > 3 * DAY) fail(it, 'expired', { final: true });
     const it = due.find((x) => x.state === 'queued');
     if (!it) return;
+    // v1.10: a queue's step — one of the suppliers before it wrote: held, the app decides.
+    if (it.gate) {
+      busy = true;
+      try {
+        const t = await spoke(it.gate);
+        if (t) return hold(it, t);
+      } catch (e) {
+        return fail(it, e?.message || 'later', { wait: 30_000 });
+      } finally {
+        busy = false;
+      }
+    }
     busy = true;
     it.state = 'sending';
     save(it);
@@ -234,6 +322,8 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
     list,
     retry,
     drop,
+    update,
+    heard,
     tick,
     /** How many wait and how many did not go (this computer's page). */
     counts() {

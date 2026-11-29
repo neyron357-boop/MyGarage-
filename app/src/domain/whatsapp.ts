@@ -35,6 +35,8 @@ export interface WaStatus {
   unread: number;
   /** v0.91.7: the server keeps a message until its time («Отправить позже»). */
   later?: boolean;
+  /** v1.10: a suppliers' queue — a step held while a supplier before it speaks, changed by the app. */
+  turns?: boolean;
 }
 
 export interface WaLast {

@@ -85,6 +85,8 @@ export interface WaAuto {
     vat: 'net' | 'gross';
     /** Which variant is put on the line by itself: the original, or the cheapest. */
     prefer: 'oem' | 'cheap';
+    /** v1.10: asked in turn — how long a supplier is given before the next one is asked, minutes. */
+    turnMin: number;
     /** The settings' version (v0.86: an answer's prices are the line's cost by default — set once). */
     v?: number;
   };
@@ -103,7 +105,7 @@ export const WA_AUTO: WaAuto = {
   client: { on: true, lang: 'en', driver: true, mileage: true, lines: true, complaint: false, photos: 1, done: false },
   boss: { on: true, lang: 'en', estimate: true, invoice: true, payment: true, income: true, expense: true, pdf: true, photo: true, daily: true },
   wash: { on: true, words: WASH_WORDS, caption: 'CAR WASH', plate: false },
-  ask: { gapSec: 8, max: 15, read: true, prices: 'cost', vat: 'net', prefer: 'oem', v: ASK_V },
+  ask: { gapSec: 8, max: 15, read: true, prices: 'cost', vat: 'net', prefer: 'oem', turnMin: 20, v: ASK_V },
 };
 
 type Deep<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends unknown[] ? T[K] : Partial<T[K]>) : T[K] };

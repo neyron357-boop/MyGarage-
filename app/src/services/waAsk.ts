@@ -1,6 +1,8 @@
 import { resolveSupplierWa } from './supplierWa';
 import { waCandidates } from '../domain/supplierWa';
 import { askedFor, askedOnJob, notAskedYet, type AskOutState } from '../domain/askedBefore';
+import { turnAt, type AskTurns } from '../domain/askTurns';
+import { settleTurns } from './askTurns';
 import { db, uid, whereAnyOf } from '../db/db';
 import { nowIso } from '../domain/dates';
 import { itemTitle, lineName } from '../domain/items';
@@ -96,12 +98,17 @@ export async function askSuppliers(
     /** v0.91.7 (#76): sent then, not now (ms). */
     after?: number;
     /**
+     * v1.10: in turn — the suppliers asked one after another in the order picked, each given this many minutes; the next one
+     * only for what is still missing (services/askTurns.ts). Only from the sheet the manager sees (`seen`).
+     */
+    turns?: number;
+    /**
      * v0.99 (audit W28): the request's words were in front of the person when he tapped «Отправить» (the sheet shows them) —
      * that tap is the one that sends (v0.84.4: seen and tapped); otherwise it waits in «Проверить и отправить».
      */
     seen?: boolean;
   },
-): Promise<{ asked: number; noNumber: string[]; noWa: string[]; queued: boolean; already: string[]; onlyNew: number }> {
+): Promise<{ asked: number; noNumber: string[]; noWa: string[]; queued: boolean; already: string[]; onlyNew: number; next?: number }> {
   const s = waAutoOf((await getSettings()).waAuto);
   const later = x.after && x.after > Date.now() + 30_000 ? x.after : undefined;
   // A server that does not keep a message until its time would send it now.
@@ -174,11 +181,35 @@ export async function askSuppliers(
     items.push({ key, phone, gap: s.ask.gapSec, title: `#${order.number} · ${sup.name}`, parts: [{ text }, ...files], ask: { orderId, ask }, ...(later ? { after: later } : {}) });
   }
   if (!items.length) return { asked: 0, noNumber, noWa, queued: false, already, onlyNew };
+  // v1.10: in turn — the first now (or at its time), each next one a supplier's time later and held by the server while one
+  // before it speaks; the job keeps the queue, any open device settles it as the answers come.
+  let turn: AskTurns | undefined;
+  if (x.turns && x.seen && items.length > 1) {
+    if (!waStore().status?.turns) throw new AppError('turns.oldServer');
+    const start = later ?? Date.now();
+    let prev = start;
+    for (const [k, it] of items.entries()) {
+      if (!k) continue;
+      prev = turnAt(prev, x.turns);
+      it.after = prev;
+      it.gate = { keys: items.slice(0, k).map((p) => p.key), phones: items.slice(0, k).map((p) => p.phone ?? ''), since: start };
+      asks[k].at = new Date(prev).toISOString();
+    }
+    const lines = (await db.items.bulkGet(x.items.map((i) => i.id))).filter((i): i is OrderItem => !!i);
+    turn = { id: batch, at: nowIso(), min: x.turns, parts: x.items.map((i) => i.id), steps: items.map((it, k) => ({ supplierId: asks[k].supplierId, ask: asks[k].id, key: it.key, phone: it.phone ?? '' })), seen: lines.flatMap((i) => (i.offers ?? []).map((o) => o.id)) };
+  }
   const went = await queueWa(items, { confirmed: !!x.seen });
   // Kept on the job only once it went (audit 27/11): a request dropped in «Проверить и отправить» is not «asked» —
   // `keepSentAsks` keeps it at «Отправить». Handed over already (seen in the sheet, or no review on this device) — kept now.
   await keepSentAsks(items.filter((_, k) => went[k]?.state !== 'confirm'));
-  return { asked: asks.length, noNumber, noWa, queued: went.some((w) => w.state === 'confirm'), already, onlyNew };
+  if (turn) {
+    const t = turn;
+    await db.transaction('rw', db.orders, async () => {
+      const o = await db.orders.get(orderId);
+      if (o) await db.orders.update(orderId, { askTurns: [...(o.askTurns ?? []), t].slice(-6) });
+    });
+  }
+  return { asked: turn ? 1 : asks.length, noNumber, noWa, queued: went.some((w) => w.state === 'confirm'), already, onlyNew, ...(turn ? { next: items[1].after } : {}) };
 }
 
 /** The supplier requests among what really went (audit 27/11): each kept on its job, its answer looked for after it. */
@@ -337,6 +368,8 @@ export function readReplies(phones?: string[]): Promise<number> {
   }
   reading = readNow(phones).finally(() => {
     reading = undefined;
+    // v1.10: what was read moves the queues of suppliers asked in turn
+    void settleTurns().catch(() => undefined);
     if (again) {
       again = false;
       void readReplies();

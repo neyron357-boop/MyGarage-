@@ -549,6 +549,7 @@ export const en: typeof ru = {
     paperWord: 'invoice',
   },
   priceBook: { tab: 'Prices', search: 'Part, make, model, VIN, brand', allMakes: 'All makes', empty: 'No prices yet', emptyHint: 'Prices come by themselves — from the suppliers’ WhatsApp answers, the prices on the jobs’ lines and the suppliers’ invoices (Money → Expenses → Supplier invoices).', none: 'Nothing found', prices_one: '{{count}} price', prices_few: '{{count}} prices', prices_many: '{{count}} prices', prices_other: '{{count}} prices', from: 'from', na: 'not available', oem: 'original', copy: 'copy', used: 'used', someone: 'Supplier', hint: 'From the price book', hintNear: { 4: 'this part no.', 3: 'this car', 2: 'same model', 1: 'same make', 0: 'another car' } },
+  turns: { mode: 'How to send', inTurn: 'In turn · {{min}} min', allAtOnce: 'All at once', note: 'The next one — if the one before is silent {{min}} min or has nothing. Prices in — nobody else is asked.', send: 'In turn · {{n}}', started: '{{name}} asked. The next one at {{time}} unless it answers', title: 'In turn · {{n}} of {{of}}', next: 'next {{name}} · {{time}}', now: 'now', answered: '{{name}} answered', waitLast: 'waiting for {{name}}', missing: 'no price: {{n}}', nextNow: 'Next one', stop: 'Stop', stopped: 'Queue stopped — not asked: {{n}}', priced: 'Prices in', skipped: 'Not sent to the rest: {{n}}', oldServer: 'Restart the garage server — it cannot send in turn yet' },
   later: { title: 'Send later', exact: 'Exact time', today: 'Today', tomorrow: 'Tomorrow', in30: 'In 30 min', in60: 'In 1 h', in120: 'In 2 h', evening: 'Today at {{time}}', morning: 'Tomorrow at {{time}}', go: 'Send at {{time}} · {{n}}', pick: 'Pick a time', past: 'That time has passed', queued: 'Goes at {{time}}: {{n}} suppliers', oldServer: 'Update the garage server — it cannot send later yet' },
   newOrder: {
     // v0.81: the VIN in the plate's card.
@@ -2435,6 +2436,8 @@ export const en: typeof ru = {
       suppliers: 'Suppliers',
       suppliersNote: 'The request goes to each chosen supplier in turn. Answers are read by themselves — prices become the lines’ offers.',
       gap: 'Pause',
+      turnMin: 'In turn — wait for an answer',
+      minShort: 'min',
       sec: 's',
       max: 'At most',
       read: 'Read the answers',

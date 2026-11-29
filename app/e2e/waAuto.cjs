@@ -46,19 +46,36 @@ async function playServer(page) {
     window.__wa = world;
     setWaTransport(async (p, init) => {
       await new Promise((r) => setTimeout(r, 60));
-      if (p === 'status') return { ok: true, available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '2.3000', error: '', chats: chats.length, unread: 0 };
+      if (p === 'status') return { ok: true, available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '2.3000', error: '', chats: chats.length, unread: 0, later: true, turns: true };
       if (p === 'chats') return { chats: world.chats, total: world.chats.length, unread: 0 };
       if (p === 'messages') return { messages: world.messages[init.query.chat] ?? [], more: false };
       if (p === 'number') {
         const known = world.chats.find((c) => !c.group && c.phone === init.query.phone);
         return { ok: true, chat: known?.id ?? `${init.query.phone}@c.us` };
       }
+      // v1.10: an item with a time waits (a queue's step), one without goes at once; changed and dropped by the app
+      const face = (x) => ({ key: x.key, state: x.state, at: x.at, after: x.after, title: x.title });
       if (p === 'outbox' && init.method === 'POST') {
         const items = init.body.items;
-        for (const x of items) if (!world.out.some((o) => o.key === x.key)) world.out.push(x);
-        return { ok: true, items: items.map((x) => ({ key: x.key, state: 'queued', at: Date.now(), title: x.title })) };
+        for (const x of items) if (!world.out.some((o) => o.key === x.key)) world.out.push({ ...x, state: x.after ? 'queued' : 'sent', at: Date.now() });
+        return { ok: true, items: items.map((x) => face(world.out.find((o) => o.key === x.key))) };
       }
-      if (p === 'outbox') return { ok: true, items: world.out.map((x) => ({ key: x.key, state: 'sent', at: Date.now(), title: x.title })), queued: 0, failed: 0, sent: world.out.length };
+      if (p === 'outbox') {
+        const keys = (init.query?.keys ?? '').split(',').filter(Boolean);
+        const list = keys.length ? keys.map((k) => world.out.find((o) => o.key === k) ?? { key: k, state: 'none' }) : world.out;
+        return { ok: true, items: list.map(face), queued: 0, failed: 0, sent: world.out.length };
+      }
+      if (p === 'outbox-update') {
+        const x = world.out.find((o) => o.key === init.body.key);
+        const { patch } = init.body;
+        Object.assign(x, patch.parts ? { parts: patch.parts } : {}, { after: patch.after || undefined, gate: patch.gate, state: patch.after ? 'queued' : 'sent', at: patch.after ? x.at : Date.now() });
+        return { ok: true, item: face(x) };
+      }
+      if (p === 'outbox-drop') {
+        const x = world.out.find((o) => o.key === init.body.key);
+        x.state = 'dropped';
+        return { ok: true, item: face(x) };
+      }
       throw new SyncError(404, 'not found');
     });
     (await import('/src/services/waAuto.ts')).setWaAutoDelays({ agree: 300, checkin: 300, cover: 300, ready: 300, wash: 300 });
@@ -213,6 +230,10 @@ async function playServer(page) {
     }
     await askSheet.locator('.search-field input').first().fill('');
     await settle(300);
+    // v1.10: two picked — «По очереди» (numbered) or «Всем сразу»; here all at once
+    check(await askSheet.locator('[data-ask-turns-on][aria-checked="true"]').isVisible(), 'two picked: «По очереди» is offered and on');
+    await askSheet.locator('[data-ask-turns-off]').click();
+    await settle(300);
     await shot('phone-05-suppliers-picked');
     await askSheet.locator('[data-ask-send]').click();
     await askSheet.waitFor({ state: 'detached' });
@@ -264,6 +285,36 @@ async function playServer(page) {
       await page.keyboard.press('Escape');
       await again.waitFor({ state: 'detached' });
       check((await out('ask:')).length === n, 'closed without sending — nothing went again');
+    }
+    // v1.10: in turn — the two asked again, numbered in the order picked; the first now, the second at its time; the job's row
+    // says whom it waits for, «Следующему» asks the next one at once.
+    {
+      await top().locator('button.add-extra[aria-label="Поставщики"]').click();
+      const sheet = page.locator('.mantine-Modal-content.ask-sheet');
+      const rows = sheet.locator('[data-ask-asked] [data-ask-supplier]');
+      await rows.first().waitFor();
+      await rows.nth(0).click();
+      await settle(450);
+      await rows.nth(1).click();
+      await settle(300);
+      await sheet.locator('[data-ask-turns-on]').click();
+      await settle(300);
+      check((await sheet.locator('[data-ask-place="1"]').count()) === 1 && (await sheet.locator('[data-ask-place="2"]').count()) === 1, 'in turn: the picked ones numbered 1 and 2');
+      check(/По очереди · 2/.test(await sheet.locator('[data-ask-send]').innerText()), '«По очереди · 2» on the button');
+      await shot('phone-06c-suppliers-in-turn');
+      const n = (await out('ask:')).length;
+      await sheet.locator('[data-ask-send]').click();
+      await sheet.waitFor({ state: 'detached' });
+      const all = await waitOut('ask:', n + 2);
+      const [first, second] = all.slice(n);
+      check(first.state === 'sent' && second.state === 'queued' && second.after > Date.now() + 15 * 60_000 && second.gate?.keys?.[0] === first.key, 'the first asked now, the second waits its time, held while the first speaks');
+      await top().locator('[data-ask-turns="run"]').waitFor({ timeout: 10000 });
+      check(/1 из 2/.test(await top().locator('[data-ask-turns="run"]').innerText()), 'the job says «По очереди · 1 из 2»');
+      await settle(400);
+      await shot('phone-06d-job-in-turn');
+      await top().locator('[data-ask-turn-next]').click();
+      for (let i = 0; i < 50 && (await out('ask:')).find((x) => x.key === second.key)?.state !== 'sent'; i++) await page.waitForTimeout(150);
+      check((await out('ask:')).find((x) => x.key === second.key)?.state === 'sent', '«Следующему» — the second asked at once');
     }
     // The line's sheet: the offers read, a tap takes one.
     await go(`#/orders/${job.id}`, 1200);

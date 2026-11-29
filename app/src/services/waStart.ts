@@ -1,4 +1,5 @@
 import { startWaReplies } from './waAsk';
+import { startAskTurns } from './askTurns';
 import { startChatStudy } from './chatStudy';
 import { fillPriceBook } from './priceBook';
 import { startWaAuto } from './waAuto';
@@ -24,4 +25,6 @@ export function startWaAutomation() {
 }
 export function startWaAsk() {
   startWaReplies();
+  // v1.10: the suppliers asked in turn — each next one when the one before had its time
+  startAskTurns();
 }

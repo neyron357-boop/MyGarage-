@@ -232,6 +232,8 @@ export function createWhatsApp({ config, store, log = () => {}, events, port = N
             } else {
               // The garage wrote from its phone: WhatsApp is open there — the phone may answer now (v0.91.3).
               if (ev.t === 'msg' && ev.msg?.me && !ev.was) history.nudge();
+              // A supplier wrote (v1.10): the next step of a queue waiting on it is held until the app decides.
+              if (ev.t === 'msg' && ev.msg && !ev.msg.me && !ev.was) outbox.heard({ chat: ev.msg.chat, phone: ev.chat?.phone, t: ev.msg.t });
               // How many chats there are and how many messages wait: kept with the state (this computer's page shows them).
               if (last && ev.t === 'chats') last = { ...last, chats: ev.n, unread: ev.unread };
               if (last && ev.t === 'chat' && typeof ev.unread === 'number') last = { ...last, unread: ev.unread };
@@ -277,6 +279,8 @@ export function createWhatsApp({ config, store, log = () => {}, events, port = N
       outbox: outbox.counts(),
       // v0.91.7: an item may wait for its time (`after`) — the app offers «send later» only to a server that keeps it.
       later: true,
+      // v1.10: a queue's steps — held while a supplier before them speaks, changed by the app (`outbox-update`).
+      turns: true,
       // Started and not heard yet: starting, not off.
       ...(!last && (child || given) && turnedOn() ? { phase: 'starting' } : {}),
     };
@@ -348,6 +352,11 @@ export function createWhatsApp({ config, store, log = () => {}, events, port = N
     if (get && what === 'outbox') {
       const keys = (url.searchParams.get('keys') || '').split(',').filter(Boolean).slice(0, 200);
       send(res, 200, { ok: true, items: outbox.list(keys), ...outbox.counts() });
+      return true;
+    }
+    if (req.method === 'POST' && what === 'outbox-update') {
+      const body = await readJson(req, 4 * 1024 * 1024);
+      send(res, 200, { ok: true, item: outbox.update(body.key, body.patch ?? {}) });
       return true;
     }
     if (req.method === 'POST' && (what === 'outbox-retry' || what === 'outbox-drop')) {

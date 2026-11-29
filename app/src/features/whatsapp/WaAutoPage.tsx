@@ -178,6 +178,10 @@ export function WaAutoPage() {
           <Stack label={t('wa.auto.gap')}>
             <Chips value={s.ask.gapSec} options={[5, 8, 15, 30].map((n) => ({ v: n, label: `${n} ${t('wa.auto.sec')}` }))} onChange={(v) => save('ask', { gapSec: v })} mark="ask-gap" />
           </Stack>
+          {/* v1.10: in turn — how long each supplier is given before the next one is asked */}
+          <Stack label={t('wa.auto.turnMin')}>
+            <Chips value={s.ask.turnMin} options={[10, 20, 30, 60].map((n) => ({ v: n, label: `${n} ${t('wa.auto.minShort')}` }))} onChange={(v) => save('ask', { turnMin: v })} mark="ask-turn" />
+          </Stack>
           <Stack label={t('wa.auto.max')}>
             <Chips value={s.ask.max} options={[5, 10, 15, 20].map((n) => ({ v: n, label: String(n) }))} onChange={(v) => save('ask', { max: v })} mark="ask-max" />
           </Stack>

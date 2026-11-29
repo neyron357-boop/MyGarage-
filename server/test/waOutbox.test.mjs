@@ -182,4 +182,66 @@ describe('whatsapp outbox', () => {
       t.done();
     }
   });
+  it('v1.10: in turn — the next supplier asked at its time; held when one before it wrote; changed by the app, it goes', async () => {
+    const t = setup();
+    try {
+      const since = Date.now();
+      t.box.put({ key: 'ask:job1:b1:s1', phone: '971500001111', parts: [{ text: 'brake pads' }] });
+      await t.box.tick();
+      assert.equal(t.box.list(['ask:job1:b1:s1'])[0].state, 'sent');
+      const gate = { keys: ['ask:job1:b1:s1'], phones: ['971500001111'], since };
+      t.box.put({ key: 'ask:job1:b1:s2', phone: '971500002222', parts: [{ text: 'brake pads' }], after: Date.now() + 20 * 60_000, gate });
+      t.box.put({ key: 'ask:job1:b1:s3', phone: '971500003333', parts: [{ text: 'brake pads' }], after: Date.now() + 40 * 60_000, gate });
+      // somebody else wrote: nothing held
+      t.box.heard({ chat: '971509999999@c.us', t: Date.now() });
+      assert.deepEqual(t.box.list(['ask:job1:b1:s2', 'ask:job1:b1:s3']).map((x) => x.state), ['queued', 'queued']);
+      // the first supplier answered (WhatsApp named its chat by the id it sent to): both steps after it held
+      t.box.heard({ chat: '55512345678901@lid', t: Date.now() + 1 });
+      assert.deepEqual(t.box.list(['ask:job1:b1:s2', 'ask:job1:b1:s3']).map((x) => x.state), ['held', 'held']);
+      t.due();
+      await t.box.tick();
+      assert.equal(t.said.filter((x) => x.p === '/send').length, 1, 'held — not sent by itself');
+      // the app read «not available»: the next one now, for what is still missing; the one after — later, gated anew
+      const now2 = Date.now() + 5;
+      t.box.update('ask:job1:b1:s2', { after: 0, parts: [{ text: 'brake pads only' }], gate: { ...gate, since: now2 } });
+      t.box.update('ask:job1:b1:s3', { after: Date.now() + 20 * 60_000, gate: { keys: ['ask:job1:b1:s1', 'ask:job1:b1:s2'], phones: [], since: now2 } });
+      await t.box.tick();
+      assert.equal(t.box.list(['ask:job1:b1:s2'])[0].state, 'sent');
+      assert.equal(t.said.at(-1).body.text, 'brake pads only');
+      assert.equal(t.box.list(['ask:job1:b1:s3'])[0].state, 'queued');
+      assert.throws(() => t.box.update('ask:job1:b1:s2', { after: 0 }), /no such item/);
+    } finally {
+      t.done();
+    }
+  });
+
+  it('v1.10: at its time a step asks WhatsApp whether one before it wrote (a server restarted heard nothing)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-outbox-'));
+    const sentTexts = [];
+    let answer = [];
+    const bridge = {
+      async json(p, init = {}) {
+        if (p.startsWith('/number')) return { ok: true, chat: `${p.split('=')[1]}@c.us` };
+        if (p.startsWith('/messages')) return { messages: answer };
+        if (p === '/send') sentTexts.push(init.body.text);
+        return { ok: true };
+      },
+    };
+    try {
+      const box = createOutbox({ dir, store: null, bridge, ready: () => true, pace: fast });
+      const since = Date.now() - 60_000;
+      box.put({ key: 'ask:job2:b:s2', phone: '971500002222', parts: [{ text: 'mirror' }], gate: { keys: [], phones: ['971500001111'], since } });
+      answer = [{ id: 'a', me: false, t: since + 10_000, text: 'checking' }];
+      await box.tick();
+      assert.equal(box.list(['ask:job2:b:s2'])[0].state, 'held');
+      assert.equal(box.list(['ask:job2:b:s2'])[0].heard, since + 10_000);
+      box.update('ask:job2:b:s2', { gate: { keys: [], phones: ['971500001111'], since: since + 10_000 } });
+      // only our own message since — it goes
+      answer = [{ id: 'b', me: true, t: since + 20_000, text: 'ok' }];
+      await box.tick();
+      assert.deepEqual(sentTexts, ['mirror']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

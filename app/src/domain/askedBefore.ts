@@ -10,7 +10,7 @@ import type { PartAsk } from './types';
  */
 
 /** What the server's outbox says of a request it was handed (services/whatsapp.ts `OutboxFace.state`). */
-export type AskOutState = 'queued' | 'sending' | 'sent' | 'failed' | 'dropped' | 'none';
+export type AskOutState = 'queued' | 'sending' | 'sent' | 'failed' | 'dropped' | 'none' | 'held';
 
 export interface AskedBefore {
   supplierId: string;
@@ -41,7 +41,7 @@ export function askedOnJob(asks: PartAsk[], waiting: PartAsk[] = [], states: Rec
     if (st === 'failed' || st === 'dropped') return;
     const was = by.get(a.supplierId);
     const phone = digits(a.phone);
-    const later = !wait && st !== 'sent' && Date.parse(a.at) > now;
+    const later = !wait && (st === 'queued' || st === 'held' || (st !== 'sent' && Date.parse(a.at) > now));
     const e: AskedBefore = was ?? { supplierId: a.supplierId, phones: [], items: [], at: a.at, answered: false };
     if (phone && !e.phones.includes(phone)) e.phones.push(phone);
     for (const id of a.items) if (!e.items.includes(id)) e.items.push(id);

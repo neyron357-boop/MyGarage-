@@ -28,7 +28,8 @@ import { SendLaterSheet } from './SendLater';
 import { copyText } from '../../ui/clipboard';
 import { PersonAvatar, SearchField } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
-import { useAction, useErrorText, useLang, useScreenLiveQuery } from '../../ui/hooks';
+import { useAction, useErrorText, useLang, useScreenLiveQuery, useSettings } from '../../ui/hooks';
+import { waAutoOf } from '../../domain/waAuto';
 import { useMoreRows } from '../../ui/moreRows';
 import { useWaSel } from '../../ui/waSel';
 import { replyTime, WaAvatar } from '../whatsapp/WaParts';
@@ -76,6 +77,21 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
   const [parts, setParts] = useState<Set<string> | null>(null);
   const [who, setWho] = useState<Set<string>>(() => new Set());
   const [query, setQuery] = useState('');
+  // v1.10 (the owner: «отправка не сразу, а по очередности… если поставщик не отвечает — следующему… если нет в наличии —
+  // следующему»): two or more picked — asked in turn by default (the choice kept on this device), in the order picked.
+  const [inTurn, setInTurn] = useState(() => globalThis.localStorage?.getItem('mygarage.ask.turns') !== '0');
+  const pickTurn = (v: boolean) => {
+    setInTurn(v);
+    haptic('selection');
+    try {
+      globalThis.localStorage?.setItem('mygarage.ask.turns', v ? '1' : '0');
+    } catch {
+      // kept for this time only
+    }
+  };
+  const turnMin = waAutoOf(useSettings()?.waAuto).ask.turnMin;
+  // a server that does not keep a queue yet (not restarted since v1.10): all at once, as before
+  const turnsOk = useWaSel((st) => !!st.status?.turns);
   // Opened: the parts still to buy (else all of them), nobody picked yet.
   const preset = useRef(false);
   useEffect(() => {
@@ -153,11 +169,12 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
   };
   const send = (after?: number) =>
     run(async () => {
+      const turns = turnsOk && inTurn && who.size > 1 ? turnMin : undefined;
       const r = await askSuppliers(
         b.order.id,
         // v1.09: one the sheet says was asked about all of them — picked again on purpose
         [...who].map((supplierId) => ({ supplierId, again: fullIds.has(supplierId) || undefined })),
-        { items: asked, sheets: [], usedFiles: [], after, seen: true },
+        { items: asked, sheets: [], usedFiles: [], after, seen: true, turns },
       );
       haptic('success');
       if (r.noNumber.length) notifications.show({ color: 'orange', message: t('ask.noNumber', { names: r.noNumber.join(', ') }) });
@@ -165,8 +182,13 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
       if (r.noWa.length) notifications.show({ color: 'orange', message: t('ask.noWaFor', { names: r.noWa.map(shortSupplier).join(', ') }), autoClose: 8000 });
       // v1.09: asked on this job already (another card of the same shop, the same chat) — not sent twice
       if (r.already.length) notifications.show({ color: 'orange', message: t('ask.already', { names: r.already.map(shortSupplier).join(', ') }), autoClose: 8000 });
+      // v1.10: in turn — the first asked, the next one at its time unless prices come
+      if (r.next) {
+        const first = everyone.find((x) => x.supplier.id === [...who][0])?.supplier.name ?? '';
+        notifications.show({ color: 'green', message: t('turns.started', { name: shortSupplier(first), time: dubaiTime(new Date(r.next).toISOString()) }), autoClose: 8000 });
+      }
       // Says what really happened (v0.99, audit W28): «Отправлено» only when it went.
-      if (r.asked) notifications.show({ color: 'green', message: after ? t('later.queued', { n: r.asked, time: dubaiTime(new Date(after).toISOString()) }) : r.queued ? t('ask.queuedReview', { n: r.asked }) : t('ask.sent', { n: r.asked }) });
+      else if (r.asked) notifications.show({ color: 'green', message: after ? t('later.queued', { n: r.asked, time: dubaiTime(new Date(after).toISOString()) }) : r.queued ? t('ask.queuedReview', { n: r.asked }) : t('ask.sent', { n: r.asked }) });
       setLater(false);
       onClose();
     });
@@ -193,9 +215,12 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
       .catch(() => undefined)
       .finally(() => setChecking((c) => ((c = new Set(c)), c.delete(id), c)));
   };
+  // v1.10: in turn — each picked one its place in the queue (the order picked)
+  const turnOrder = canSend && turnsOk && inTurn && who.size > 1;
   const row = (r: Ranked) => {
     const was = beforeOf(r);
-    return <SupplierPick key={r.supplier.id} r={r} on={who.has(r.supplier.id)} checking={checking.has(r.supplier.id)} onTap={() => pick(r)} link={!canSend && text ? { text, orderId: b.order.id, items: asked } : undefined} before={was} fresh={was ? notAskedYet(was, asked).length : undefined} of={asked.length} />;
+    const place = turnOrder && who.has(r.supplier.id) ? [...who].indexOf(r.supplier.id) + 1 : undefined;
+    return <SupplierPick key={r.supplier.id} r={r} on={who.has(r.supplier.id)} place={place} checking={checking.has(r.supplier.id)} onTap={() => pick(r)} link={!canSend && text ? { text, orderId: b.order.id, items: asked } : undefined} before={was} fresh={was ? notAskedYet(was, asked).length : undefined} of={asked.length} />;
   };
   return (
     <Modal opened={opened} onClose={onClose} title={t('ask.title')} classNames={{ content: 'sheet-grouped ask-sheet' }}>
@@ -262,6 +287,20 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
               <pre>{text}</pre>
             </details>
           )}
+          {/* v1.10: two or more picked — in turn (the next one if the one before is silent or has nothing) or all at once */}
+          {canSend && turnsOk && who.size > 1 && (
+            <div className="ask-mode" data-ask-mode>
+              <div className="ask-mode-chips" role="radiogroup" aria-label={t('turns.mode')}>
+                <button type="button" className="chip" role="radio" aria-checked={inTurn} data-active={inTurn} onClick={() => pickTurn(true)} data-ask-turns-on>
+                  {t('turns.inTurn', { min: turnMin })}
+                </button>
+                <button type="button" className="chip" role="radio" aria-checked={!inTurn} data-active={!inTurn} onClick={() => pickTurn(false)} data-ask-turns-off>
+                  {t('turns.allAtOnce')}
+                </button>
+              </div>
+              {inTurn && <div className="ask-mode-note">{t('turns.note', { min: turnMin })}</div>}
+            </div>
+          )}
           <Group gap={8} wrap="nowrap">
             <ActionIcon size={48} radius="xl" variant="light" aria-label={t('job.copyLines')} disabled={!asked.length} onClick={copy} data-ask-copy>
               <IconCopy size={20} />
@@ -280,7 +319,7 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
               }}
               data-ask-send
             >
-              {!canSend ? t('ask.noWa') : who.size > 0 && [...who].every((id) => fullIds.has(id)) ? t('ask.sendAgain', { n: who.size }) : t('ask.send', { n: who.size })}
+              {!canSend ? t('ask.noWa') : turnOrder ? t('turns.send', { n: who.size }) : who.size > 0 && [...who].every((id) => fullIds.has(id)) ? t('ask.sendAgain', { n: who.size }) : t('ask.send', { n: who.size })}
             </Button>
             {/* «Отправить позже» in sight (v0.99, audit W29): it was only a long press. */}
             {canSend && (
@@ -386,7 +425,7 @@ function AskedState({ before, on, fresh, of }: { before: AskedBefore; on: boolea
  * A supplier to ask: its WhatsApp picture (v0.91), a tap — picked; why it fits under its name; the stars (the manager's,
  * else those its answers earned — paler); without the garage's WhatsApp — its chat by a link.
  */
-function SupplierPick({ r, on, onTap, link, checking, before, fresh, of }: { r: Ranked; on: boolean; onTap: () => void; link?: { text: string; orderId: string; items: OrderItem[] }; checking?: boolean; before?: AskedBefore; fresh?: number; of?: number }) {
+function SupplierPick({ r, on, onTap, link, checking, before, fresh, of, place }: { r: Ranked; on: boolean; onTap: () => void; link?: { text: string; orderId: string; items: OrderItem[] }; checking?: boolean; before?: AskedBefore; fresh?: number; of?: number; place?: number }) {
   const { t } = useTranslation();
   const s: Supplier = r.supplier;
   const why = whyWords(r, t);
@@ -394,7 +433,15 @@ function SupplierPick({ r, on, onTap, link, checking, before, fresh, of }: { r: 
   return (
     <div className="ask-row-wrap">
       <button type="button" className="ask-row" aria-pressed={on} onClick={onTap} data-ask-supplier={s.id} data-ask-chat-only={r.chat ? true : undefined} data-ask-top={r.why.some((w) => w.kind === 'top') || undefined} data-ask-sold={r.why.find((w): w is Extract<Why, { kind: 'sold' }> => w.kind === 'sold')?.model ? 'model' : r.why.find((w): w is Extract<Why, { kind: 'sold' }> => w.kind === 'sold')?.make ? 'make' : undefined}>
-        {on ? <IconCircleCheckFilled size={22} className="ask-check" data-on data-again={(before && !fresh) || undefined} aria-hidden /> : <IconCircle size={22} stroke={1.6} className="ask-check" aria-hidden />}
+        {place ? (
+          <span className="ask-place tnum" data-again={(before && !fresh) || undefined} data-ask-place={place} aria-label={String(place)}>
+            {place}
+          </span>
+        ) : on ? (
+          <IconCircleCheckFilled size={22} className="ask-check" data-on data-again={(before && !fresh) || undefined} aria-hidden />
+        ) : (
+          <IconCircle size={22} stroke={1.6} className="ask-check" aria-hidden />
+        )}
         {chat ? <WaAvatar id={chat} name={s.name} size={36} /> : <PersonAvatar name={s.name} size={36} />}
         <span className="ask-row-main">
           <span className="ask-row-name supplier-name-text">{s.name}</span>

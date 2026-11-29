@@ -1216,7 +1216,10 @@ export function onWaEvent(fn: WaListener): () => void {
 /** What the server's outbox says of an item: queued, sent, failed (v0.79, server/src/waOutbox.mjs). */
 export interface OutboxFace {
   key: string;
-  state: 'queued' | 'sending' | 'sent' | 'failed' | 'dropped' | 'none';
+  /** v1.10: `held` — a queue's step, one of the suppliers before it wrote: the app decides. */
+  state: 'queued' | 'sending' | 'sent' | 'failed' | 'dropped' | 'none' | 'held';
+  /** v1.10: when it was held (the supplier's message). */
+  heard?: number;
   at?: number;
   /** v0.91.7 (#76): kept until then («Отправить позже»). */
   after?: number;

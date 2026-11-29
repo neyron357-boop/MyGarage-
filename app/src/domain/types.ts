@@ -488,6 +488,8 @@ export interface Order {
    * list's numbers), and the answers read — their prices are the lines' offers (`PartOffer.msg`).
    */
   asks?: PartAsk[];
+  /** v1.10: suppliers asked in turn — each next one only for what is still missing, when the one before had its time. */
+  askTurns?: import('./askTurns').AskTurns[];
   /** What WhatsApp said of this job by itself or by a tap (v0.79): the report to the work group, the company's group, the wash. */
   waSent?: { kind: 'work' | 'client' | 'wash'; at: string; key: string; trigger?: string }[];
   /** The lines the work group was told of as agreed (v0.79): a later agreement says only the new ones («Добавлено»). */
