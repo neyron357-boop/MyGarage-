@@ -1,5 +1,6 @@
 import { resolveSupplierWa } from './supplierWa';
 import { waCandidates } from '../domain/supplierWa';
+import { askedFor, askedOnJob, notAskedYet, type AskOutState } from '../domain/askedBefore';
 import { db, uid, whereAnyOf } from '../db/db';
 import { nowIso } from '../domain/dates';
 import { itemTitle, lineName } from '../domain/items';
@@ -18,7 +19,8 @@ import { updateItem } from './estimate';
 import { partsRequestText } from './messages';
 import { saveSupplier } from './parts';
 import { getSettings } from './settings';
-import { blobBase64, queueWa, type OutItem } from './waOutbox';
+import { blobBase64, outboxStatus, queueWa, type OutItem } from './waOutbox';
+import { waAsks } from './waConfirm';
 import { chatOfPhone, fetchChatMessages, loadChatRoles, numberOnWa, onWaEvent, waReady, waStore } from './whatsapp';
 
 /*
@@ -43,6 +45,25 @@ export interface AskPick {
   supplierId: string;
   /** A seller of used parts: the car's and the parts' photos with the words. */
   used?: boolean;
+  /**
+   * v1.09: asked again on purpose — every part picked, though it was asked about them on this job (the manager's tap on a
+   * supplier the sheet says was asked). Otherwise a supplier asked before gets only the parts it was not asked about.
+   */
+  again?: boolean;
+}
+
+/**
+ * Who was already asked on this job (v1.09, domain/askedBefore.ts): its requests, those waiting in «Проверить и отправить» on
+ * this device; a request the server failed or dropped was not asked (its state read when not known here).
+ */
+export async function askedBefore(order: Order) {
+  const waiting = waAsks().flatMap((a) => (a.item.ask?.orderId === order.id ? [a.item.ask.ask] : []));
+  const keys = (order.asks ?? []).map((a) => a.key).filter((k): k is string => !!k);
+  const unknown = keys.filter((k) => !waStore().outbox[k]);
+  if (unknown.length && waReady()) await outboxStatus(unknown).catch(() => undefined);
+  const faces = waStore().outbox;
+  const states: Record<string, AskOutState | undefined> = Object.fromEntries(keys.map((k) => [k, faces[k]?.state]));
+  return askedOnJob(order.asks ?? [], waiting, states);
 }
 
 /**
@@ -80,12 +101,12 @@ export async function askSuppliers(
      */
     seen?: boolean;
   },
-): Promise<{ asked: number; noNumber: string[]; noWa: string[]; queued: boolean }> {
+): Promise<{ asked: number; noNumber: string[]; noWa: string[]; queued: boolean; already: string[]; onlyNew: number }> {
   const s = waAutoOf((await getSettings()).waAuto);
   const later = x.after && x.after > Date.now() + 30_000 ? x.after : undefined;
   // A server that does not keep a message until its time would send it now.
   if (later && !waStore().status?.later) throw new AppError('later.oldServer');
-  if (!picks.length) return { asked: 0, noNumber: [], noWa: [], queued: false };
+  if (!picks.length) return { asked: 0, noNumber: [], noWa: [], queued: false, already: [], onlyNew: 0 };
   if (picks.length > s.ask.max) throw new AppError('wa.err.tooManySuppliers', { n: s.ask.max });
   if (!x.items.length) throw new AppError('wa.err.noParts');
   // Suppliers only in WhatsApp (v0.91): of the base now — the request is kept on the job under them.
@@ -106,7 +127,19 @@ export async function askSuppliers(
   const noWa: string[] = [];
   const asks: PartAsk[] = [];
   const items: OutItem[] = [];
+  // v1.09: no request twice to one supplier — asked on this job (sent, or waiting to be sent) about every part picked: not
+  // again, unless picked again on purpose; asked about some — only the others go. One chat once a batch (two cards, one number).
+  const prior = await askedBefore(order);
+  const already: string[] = [];
+  let onlyNew = 0;
+  const toNow = new Set<string>();
   for (const sup0 of suppliers) {
+    const pick = picks.find((p) => p.supplierId === sup0.id);
+    const again = !!pick?.again;
+    if (!again && !notAskedYet(askedFor(prior, sup0.id), x.items).length) {
+      already.push(sup0.name);
+      continue;
+    }
     // no number at all — said as before
     if (!waCandidates(sup0).length) {
       noNumber.push(sup0.name);
@@ -124,21 +157,28 @@ export async function askSuppliers(
       noNumber.push(sup.name);
       continue;
     }
-    const isUsed = !!picks.find((p) => p.supplierId === sup.id)?.used;
+    const fresh = again ? x.items : notAskedYet(askedFor(prior, sup.id, phone), x.items);
+    if (!fresh.length || toNow.has(phone)) {
+      already.push(sup.name);
+      continue;
+    }
+    toNow.add(phone);
+    if (fresh.length < x.items.length) onlyNew++;
+    const isUsed = !!pick?.used;
     const files = isUsed ? used : sheets;
-    const text = partsRequestText(vehicle as Vehicle, x.items, { diagrams: !isUsed && sheets.length > 0, used: isUsed });
+    const text = partsRequestText(vehicle as Vehicle, fresh, { diagrams: !isUsed && sheets.length > 0, used: isUsed });
     const key = `ask:${orderId}:${batch}:${sup.id}`;
     // Asked when it goes: an answer is looked for after it.
-    const ask: PartAsk = { id: `${batch}:${sup.id}`, supplierId: sup.id, phone, at: later ? new Date(later).toISOString() : nowIso(), items: x.items.map((i) => i.id), text, via: 'server', key, used: isUsed || undefined };
+    const ask: PartAsk = { id: `${batch}:${sup.id}`, supplierId: sup.id, phone, at: later ? new Date(later).toISOString() : nowIso(), items: fresh.map((i) => i.id), text, via: 'server', key, used: isUsed || undefined };
     asks.push(ask);
     items.push({ key, phone, gap: s.ask.gapSec, title: `#${order.number} · ${sup.name}`, parts: [{ text }, ...files], ask: { orderId, ask }, ...(later ? { after: later } : {}) });
   }
-  if (!items.length) return { asked: 0, noNumber, noWa, queued: false };
+  if (!items.length) return { asked: 0, noNumber, noWa, queued: false, already, onlyNew };
   const went = await queueWa(items, { confirmed: !!x.seen });
   // Kept on the job only once it went (audit 27/11): a request dropped in «Проверить и отправить» is not «asked» —
   // `keepSentAsks` keeps it at «Отправить». Handed over already (seen in the sheet, or no review on this device) — kept now.
   await keepSentAsks(items.filter((_, k) => went[k]?.state !== 'confirm'));
-  return { asked: asks.length, noNumber, noWa, queued: went.some((w) => w.state === 'confirm') };
+  return { asked: asks.length, noNumber, noWa, queued: went.some((w) => w.state === 'confirm'), already, onlyNew };
 }
 
 /** The supplier requests among what really went (audit 27/11): each kept on its job, its answer looked for after it. */

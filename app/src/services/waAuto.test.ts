@@ -239,7 +239,7 @@ describe('suppliers', () => {
     const b = await db.suppliers.add({ id: uid(), name: 'No Phone Parts' } as never);
     const sheet = new File([new Uint8Array(300)], 'diagrams-1.jpg', { type: 'image/jpeg' });
     const r = await askSuppliers(o.id, [{ supplierId: a.id }, { supplierId: b as string }], { items: [pads, filter], sheets: [sheet], usedFiles: [] });
-    expect(r).toEqual({ asked: 1, noNumber: ['No Phone Parts'], noWa: [], queued: true });
+    expect(r).toEqual({ asked: 1, noNumber: ['No Phone Parts'], noWa: [], queued: true, already: [], onlyNew: 0 });
     await tap();
     const ask = keyed('ask:')[0];
     expect(ask.phone).toBe('971507776655');
@@ -253,7 +253,7 @@ describe('suppliers', () => {
     const { o } = await job();
     const pads = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Brake pads front', unitPriceFils: 0 });
     const supId = (await db.suppliers.add({ id: uid(), name: 'Noor Parts', phone: '+971507776655' } as never)) as string;
-    expect(await askSuppliers(o.id, [{ supplierId: supId }], { items: [pads], sheets: [], usedFiles: [] })).toEqual({ asked: 1, noNumber: [], noWa: [], queued: true });
+    expect(await askSuppliers(o.id, [{ supplierId: supId }], { items: [pads], sheets: [], usedFiles: [] })).toEqual({ asked: 1, noNumber: [], noWa: [], queued: true, already: [], onlyNew: 0 });
     // Waiting for «Отправить»: not asked yet.
     expect((await db.orders.get(o.id))!.asks ?? []).toHaveLength(0);
     forgetAsks(waAsks().map((a) => a.id));
@@ -265,7 +265,7 @@ describe('suppliers', () => {
     const { o } = await job();
     const pads = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Brake pads front', unitPriceFils: 0 });
     const supId = (await db.suppliers.add({ id: uid(), name: 'Noor Parts', phone: '+971507776655' } as never)) as string;
-    expect(await askSuppliers(o.id, [{ supplierId: supId }], { items: [pads], sheets: [], usedFiles: [], seen: true })).toEqual({ asked: 1, noNumber: [], noWa: [], queued: false });
+    expect(await askSuppliers(o.id, [{ supplierId: supId }], { items: [pads], sheets: [], usedFiles: [], seen: true })).toEqual({ asked: 1, noNumber: [], noWa: [], queued: false, already: [], onlyNew: 0 });
     expect(waAsks()).toHaveLength(0);
     expect(keyed('ask:')).toHaveLength(1);
     expect((await db.orders.get(o.id))!.asks).toMatchObject([{ supplierId: supId }]);
@@ -279,7 +279,7 @@ describe('suppliers', () => {
     // The server of before (no «later» in its status) would send it now: not handed over.
     await expect(askSuppliers(o.id, [{ supplierId: supId }], { items: [pads], sheets: [], usedFiles: [], after })).rejects.toThrow('later.oldServer');
     waStore().status = { ...waStore().status!, later: true };
-    expect(await askSuppliers(o.id, [{ supplierId: supId }], { items: [pads], sheets: [], usedFiles: [], after })).toEqual({ asked: 1, noNumber: [], noWa: [], queued: true });
+    expect(await askSuppliers(o.id, [{ supplierId: supId }], { items: [pads], sheets: [], usedFiles: [], after })).toEqual({ asked: 1, noNumber: [], noWa: [], queued: true, already: [], onlyNew: 0 });
     await tap();
     expect(keyed('ask:')[0].after).toBe(after);
     expect(Date.parse((await db.orders.get(o.id))!.asks![0].at)).toBe(after);

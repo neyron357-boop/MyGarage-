@@ -11603,6 +11603,37 @@ button.supplier-papers .supplier-stats {
 .ask-row-wa[data-wa-state='none'] {
   color: var(--mantine-color-orange-7);
 }
+/* v1.09: those already asked on this job — their own group above the list; a pick of one asked about all of them goes again (orange). */
+.ask-asked-head {
+  padding: 10px 16px 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-label-2);
+}
+.ask-asked-head .count {
+  margin-left: 4px;
+}
+.ask-row-asked {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--app-label-2);
+}
+.ask-row-asked[data-asked-state='answered'] {
+  color: var(--mantine-color-green-7);
+}
+.ask-row-asked[data-asked-state='new'] {
+  color: var(--mantine-color-cobalt-7);
+}
+.ask-row-asked[data-asked-state='again'] {
+  color: var(--mantine-color-orange-7);
+}
+.ask-check[data-again] {
+  color: var(--mantine-color-orange-6);
+}
+.ask-row-note[data-asked] {
+  color: var(--app-label-3);
+  white-space: nowrap;
+}
 .supplier-wa-state {
   display: flex;
   align-items: center;

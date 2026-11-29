@@ -244,6 +244,27 @@ async function playServer(page) {
     check(disc?.[0]?.na === true, '«NA» is said on its line');
     await settle(500);
     await shot('phone-06-suppliers-answered');
+    // v1.09: the sheet again — those asked in their own group above (when, the one that answered), not picked; a tap on one
+    // asked about every part says it goes again; nothing sent here.
+    {
+      await top().locator('button.add-extra[aria-label="Поставщики"]').click();
+      const again = page.locator('.mantine-Modal-content.ask-sheet');
+      await again.locator('[data-ask-asked] [data-ask-supplier]').first().waitFor();
+      const asked = await again.locator('[data-ask-asked] [data-ask-supplier]').count();
+      check(asked === 2, `both asked suppliers in «Уже спрошены» (${asked})`);
+      check((await again.locator('[data-ask-asked] [data-asked-state="answered"]').count()) === 1, 'the one that answered says so');
+      check((await again.locator('[data-ask-asked] [aria-pressed="true"]').count()) === 0, 'those asked are not picked by themselves');
+      check((await again.locator('[data-ask-part] [data-asked]').count()) >= 1, 'a part says how many were asked about it');
+      await again.locator('[data-ask-asked] [data-ask-supplier]').first().click();
+      await again.locator('[data-asked-state="again"]').waitFor({ timeout: 5000 });
+      check(/ещё раз · 1/.test(await again.locator('[data-ask-send]').innerText()), '«Отправить ещё раз · 1» — the button says it goes again');
+      check((await again.getByText('Никого не нашлось').count()) === 0, 'all of them asked — no «nobody found» under them');
+      await shot('phone-06b-suppliers-asked');
+      const n = (await out('ask:')).length;
+      await page.keyboard.press('Escape');
+      await again.waitFor({ state: 'detached' });
+      check((await out('ask:')).length === n, 'closed without sending — nothing went again');
+    }
     // The line's sheet: the offers read, a tap takes one.
     await go(`#/orders/${job.id}`, 1200);
     await top().locator('.list-row', { hasText: 'BRAKE PADS FRONT' }).first().click();

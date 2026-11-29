@@ -1,4 +1,7 @@
 import { waTarget } from '../../domain/supplierWa';
+import { askedFor, askedOnJob, notAskedYet, type AskedBefore, type AskOutState } from '../../domain/askedBefore';
+import { useWaAsks } from '../../services/waConfirm';
+import { useOutboxKeys } from '../../services/waOutbox';
 import { resolveMany, resolveSupplierWa } from '../../services/supplierWa';
 import { formatPhone, normalizePhone } from '../../domain/phone';
 import { shortSupplier } from '../../domain/suppliers';
@@ -18,7 +21,7 @@ import type { OrderBundle } from '../../services/orders';
 import { suppliersForJob } from '../../services/supplierRank';
 import { askSuppliers, recordLinkAsk } from '../../services/waAsk';
 import { waReady } from '../../services/whatsapp';
-import { dubaiTime } from '../../domain/dates';
+import { dayShort, dubaiTime } from '../../domain/dates';
 import { LazySheet } from '../../ui/lazy';
 import { useLongPress } from '../../ui/longPress';
 import { SendLaterSheet } from './SendLater';
@@ -87,7 +90,8 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
   useEffect(() => {
     if (!opened || !data || preset.current) return;
     preset.current = true;
-    const bought = data.parts.filter((r) => r.supplier.mark !== 'off' && !!r.supplier.phone && r.why.some((w) => w.kind === 'sold' && !!w.model)).slice(0, 3);
+    // v1.09: not those already asked on this job
+    const bought = data.parts.filter((r) => r.supplier.mark !== 'off' && !!r.supplier.phone && !beforeOf(r) && r.why.some((w) => w.kind === 'sold' && !!w.model)).slice(0, 3);
     if (bought.length) setWho(new Set(bought.map((r) => r.supplier.id)));
     // v1.08: the WhatsApp of those at the top made sure of in the background (one at a time) — the rows say it as it comes
     const base = (r: Ranked) => !r.supplier.id.startsWith('wa:');
@@ -97,8 +101,29 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
   const toBuy = lines.filter((i) => !i.procurementStatus || i.procurementStatus === 'needed');
   const picked = parts ?? new Set((toBuy.length ? toBuy : lines).map((i) => i.id));
   const asked = lines.filter((i) => picked.has(i.id));
-  // Sellers of parts, the manager's «off» ones left out — all of them, the best first; the search finds any of them.
-  const sellers = useMemo(() => (data?.parts ?? []).filter((r) => r.supplier.mark !== 'off'), [data]);
+  // v1.09 (the owner: «забыл, каким поставщикам отправил, чтобы им ещё раз не отправить дублированно»): who was already
+  // asked on this job — sent, waiting in «Проверить и отправить», to go later; a request that never went is not asked.
+  const waiting = useWaAsks();
+  const askKeys = opened ? (b.order.asks ?? []).map((a) => a.key).filter((k): k is string => !!k) : [];
+  useOutboxKeys(askKeys);
+  const states = useWaSel((st) => askKeys.map((k) => st.outbox[k]?.state).join(','));
+  const prior = useMemo(() => {
+    const st = states.split(',');
+    const faces: Record<string, AskOutState | undefined> = Object.fromEntries(askKeys.map((k, n) => [k, (st[n] || undefined) as AskOutState | undefined]));
+    return askedOnJob(b.order.asks ?? [], waiting.flatMap((a) => (a.item.ask?.orderId === b.order.id ? [a.item.ask.ask] : [])), faces);
+  }, [b.order.asks, b.order.id, waiting, states]);
+  const beforeOf = (r: Ranked): AskedBefore | undefined => (prior.length ? askedFor(prior, r.supplier.id, r.chat ? r.chat.replace(/@.*/, '') : (waTarget(r.supplier).to ?? r.supplier.whatsapp ?? r.supplier.phone)) : undefined);
+  // asked about every part picked: a pick is a request again, on purpose
+  const isFull = (r: Ranked) => {
+    const was = beforeOf(r);
+    return !!was && notAskedYet(was, asked).length === 0;
+  };
+  // Sellers of parts, the manager's «off» ones left out — all of them, the best first; the search finds any of them. v1.09:
+  // those already asked on this job — their own group above, «Уже спрошены».
+  const everyone = useMemo(() => (data?.parts ?? []).filter((r) => r.supplier.mark !== 'off'), [data]);
+  const askedRows = useMemo(() => (prior.length ? everyone.filter((r) => !!beforeOf(r)).sort((a, b) => (beforeOf(b)?.at ?? '').localeCompare(beforeOf(a)?.at ?? '')) : []),
+    [everyone, prior]);
+  const sellers = useMemo(() => (askedRows.length ? everyone.filter((r) => !askedRows.includes(r)) : everyone), [everyone, askedRows]);
   const q = query.trim().toLowerCase();
   const qDigits = /\p{L}/u.test(q) ? '' : searchDigits(q);
   const found = useMemo(
@@ -130,21 +155,25 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
     run(async () => {
       const r = await askSuppliers(
         b.order.id,
-        [...who].map((supplierId) => ({ supplierId })),
+        // v1.09: one the sheet says was asked about all of them — picked again on purpose
+        [...who].map((supplierId) => ({ supplierId, again: fullIds.has(supplierId) || undefined })),
         { items: asked, sheets: [], usedFiles: [], after, seen: true },
       );
       haptic('success');
       if (r.noNumber.length) notifications.show({ color: 'orange', message: t('ask.noNumber', { names: r.noNumber.join(', ') }) });
       // v1.08: none of their numbers on WhatsApp — not sent to them, said by name
       if (r.noWa.length) notifications.show({ color: 'orange', message: t('ask.noWaFor', { names: r.noWa.map(shortSupplier).join(', ') }), autoClose: 8000 });
+      // v1.09: asked on this job already (another card of the same shop, the same chat) — not sent twice
+      if (r.already.length) notifications.show({ color: 'orange', message: t('ask.already', { names: r.already.map(shortSupplier).join(', ') }), autoClose: 8000 });
       // Says what really happened (v0.99, audit W28): «Отправлено» only when it went.
-      notifications.show({ color: 'green', message: after ? t('later.queued', { n: r.asked, time: dubaiTime(new Date(after).toISOString()) }) : r.queued ? t('ask.queuedReview', { n: r.asked }) : t('ask.sent', { n: r.asked }) });
+      if (r.asked) notifications.show({ color: 'green', message: after ? t('later.queued', { n: r.asked, time: dubaiTime(new Date(after).toISOString()) }) : r.queued ? t('ask.queuedReview', { n: r.asked }) : t('ask.sent', { n: r.asked }) });
       setLater(false);
       onClose();
     });
   // v0.91.7 (#76): held — «Отправить позже», the time picked; a right click on a PC.
   const [later, setLater] = useState(false);
   const ready = canSend && who.size > 0 && asked.length > 0;
+  const fullIds = new Set(askedRows.filter(isFull).map((r) => r.supplier.id));
   const hold = useLongPress(() => ready && setLater(true));
   const copy = () =>
     void run(async () => {
@@ -164,7 +193,10 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
       .catch(() => undefined)
       .finally(() => setChecking((c) => ((c = new Set(c)), c.delete(id), c)));
   };
-  const row = (r: Ranked) => <SupplierPick key={r.supplier.id} r={r} on={who.has(r.supplier.id)} checking={checking.has(r.supplier.id)} onTap={() => pick(r)} link={!canSend && text ? { text, orderId: b.order.id, items: asked } : undefined} />;
+  const row = (r: Ranked) => {
+    const was = beforeOf(r);
+    return <SupplierPick key={r.supplier.id} r={r} on={who.has(r.supplier.id)} checking={checking.has(r.supplier.id)} onTap={() => pick(r)} link={!canSend && text ? { text, orderId: b.order.id, items: asked } : undefined} before={was} fresh={was ? notAskedYet(was, asked).length : undefined} of={asked.length} />;
+  };
   return (
     <Modal opened={opened} onClose={onClose} title={t('ask.title')} classNames={{ content: 'sheet-grouped ask-sheet' }}>
       <Stack gap="md">
@@ -179,7 +211,7 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
           </Group>
           <div className="ios-group">
             {lines.map((i) => (
-              <PartPick key={i.id} i={i} lang={b.order.docLanguage} on={picked.has(i.id)} onTap={() => setParts(toggle(picked, i.id))} />
+              <PartPick key={i.id} i={i} lang={b.order.docLanguage} on={picked.has(i.id)} onTap={() => setParts(toggle(picked, i.id))} askedBy={prior.filter((e) => e.items.includes(i.id)).length} />
             ))}
             {!lines.length && (
               <Text c="dimmed" p="md" size="sm">
@@ -201,12 +233,21 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
               </button>
             )}
           </Group>
+          {/* v1.09: already asked on this job — when, whether it answered; picked again, the row says it goes again */}
+          {askedRows.length > 0 && (
+            <div className="ios-group ask-asked" style={{ marginBottom: 8 }} data-ask-asked>
+              <div className="ask-asked-head">
+                {t('ask.asked')} <span className="count">{askedRows.length}</span>
+              </div>
+              {askedRows.map(row)}
+            </div>
+          )}
           <SearchField value={query} onChange={setQuery} placeholder={t('ask.search')} />
           <div className="ios-group" style={{ marginTop: 8 }}>
             {pickedRows.map(row)}
             {shown.map(row)}
             {more()}
-            {!shown.length && !pickedRows.length && (
+            {!shown.length && !pickedRows.length && (!!q || !askedRows.length) && (
               <Text c="dimmed" p="md" size="sm">
                 {t('ask.noSuppliers')}
               </Text>
@@ -239,7 +280,7 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
               }}
               data-ask-send
             >
-              {canSend ? t('ask.send', { n: who.size }) : t('ask.noWa')}
+              {!canSend ? t('ask.noWa') : who.size > 0 && [...who].every((id) => fullIds.has(id)) ? t('ask.sendAgain', { n: who.size }) : t('ask.send', { n: who.size })}
             </Button>
             {/* «Отправить позже» in sight (v0.99, audit W29): it was only a long press. */}
             {canSend && (
@@ -255,13 +296,19 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
   );
 }
 
-/** A part to ask about: a tap — in or out. */
-function PartPick({ i, lang, on, onTap }: { i: OrderItem; lang: 'en' | 'ru'; on: boolean; onTap: () => void }) {
+/** A part to ask about: a tap — in or out; v1.09 — how many suppliers were asked about it on this job. */
+function PartPick({ i, lang, on, onTap, askedBy }: { i: OrderItem; lang: 'en' | 'ru'; on: boolean; onTap: () => void; askedBy?: number }) {
+  const { t } = useTranslation();
   return (
     <button type="button" className="ask-row" aria-pressed={on} onClick={onTap} data-ask-part={i.id}>
       {on ? <IconCircleCheckFilled size={22} className="ask-check" data-on aria-hidden /> : <IconCircle size={22} stroke={1.6} className="ask-check" aria-hidden />}
       <span className="ask-row-name">{itemTitle(i, lang)}</span>
       {i.qty !== 1 && <span className="ask-row-note tnum">× {i.qty}</span>}
+      {!!askedBy && (
+        <span className="ask-row-note tnum" data-asked>
+          {t('ask.partAsked', { n: askedBy })}
+        </span>
+      )}
     </button>
   );
 }
@@ -312,10 +359,34 @@ function WaState({ s, checking }: { s: Supplier; checking?: boolean }) {
 }
 
 /**
+ * What a supplier was asked on this job (v1.09), under its name: when, whether it answered (or it waits in «Проверить и
+ * отправить», or goes later); asked about some of the parts picked — how many; picked — what will go: only the new parts, or
+ * all of them again (orange).
+ */
+function AskedState({ before, on, fresh, of }: { before: AskedBefore; on: boolean; fresh: number; of: number }) {
+  const { t } = useTranslation();
+  const d = dayShort(before.at);
+  const when = d.word === 'today' ? dubaiTime(before.at) : `${d.word ? t(`common.${d.word}`) : d.text} ${dubaiTime(before.at)}`;
+  if (on)
+    return (
+      <span className="ask-row-asked" data-asked-state={fresh ? 'new' : 'again'}>
+        {fresh ? t('ask.onlyNew', { n: fresh }) : t('ask.again')}
+      </span>
+    );
+  const state = before.waiting ? t('ask.inReview') : before.later ? t('ask.goesAt', { when }) : before.answered ? t('ask.answered') : t('ask.noAnswer');
+  const words = [before.waiting || before.later ? '' : t('ask.askedAt', { when }), state, fresh && fresh < of ? t('ask.newOf', { n: fresh }) : ''].filter(Boolean);
+  return (
+    <span className="ask-row-asked" data-asked-state={before.answered ? 'answered' : 'asked'}>
+      {words.join(' · ')}
+    </span>
+  );
+}
+
+/**
  * A supplier to ask: its WhatsApp picture (v0.91), a tap — picked; why it fits under its name; the stars (the manager's,
  * else those its answers earned — paler); without the garage's WhatsApp — its chat by a link.
  */
-function SupplierPick({ r, on, onTap, link, checking }: { r: Ranked; on: boolean; onTap: () => void; link?: { text: string; orderId: string; items: OrderItem[] }; checking?: boolean }) {
+function SupplierPick({ r, on, onTap, link, checking, before, fresh, of }: { r: Ranked; on: boolean; onTap: () => void; link?: { text: string; orderId: string; items: OrderItem[] }; checking?: boolean; before?: AskedBefore; fresh?: number; of?: number }) {
   const { t } = useTranslation();
   const s: Supplier = r.supplier;
   const why = whyWords(r, t);
@@ -323,13 +394,14 @@ function SupplierPick({ r, on, onTap, link, checking }: { r: Ranked; on: boolean
   return (
     <div className="ask-row-wrap">
       <button type="button" className="ask-row" aria-pressed={on} onClick={onTap} data-ask-supplier={s.id} data-ask-chat-only={r.chat ? true : undefined} data-ask-top={r.why.some((w) => w.kind === 'top') || undefined} data-ask-sold={r.why.find((w): w is Extract<Why, { kind: 'sold' }> => w.kind === 'sold')?.model ? 'model' : r.why.find((w): w is Extract<Why, { kind: 'sold' }> => w.kind === 'sold')?.make ? 'make' : undefined}>
-        {on ? <IconCircleCheckFilled size={22} className="ask-check" data-on aria-hidden /> : <IconCircle size={22} stroke={1.6} className="ask-check" aria-hidden />}
+        {on ? <IconCircleCheckFilled size={22} className="ask-check" data-on data-again={(before && !fresh) || undefined} aria-hidden /> : <IconCircle size={22} stroke={1.6} className="ask-check" aria-hidden />}
         {chat ? <WaAvatar id={chat} name={s.name} size={36} /> : <PersonAvatar name={s.name} size={36} />}
         <span className="ask-row-main">
           <span className="ask-row-name supplier-name-text">{s.name}</span>
           {why && <span className="ask-row-why">{why}</span>}
           {/* v1.08: its WhatsApp — on it (the number it goes to), being checked, or none of its numbers on it */}
-          {!r.chat && <WaState s={s} checking={checking} />}
+          {!r.chat && !before && <WaState s={s} checking={checking} />}
+          {before && <AskedState before={before} on={on} fresh={fresh ?? 0} of={of ?? 0} />}
         </span>
         <StarsPill s={s} know={r.know} />
       </button>
