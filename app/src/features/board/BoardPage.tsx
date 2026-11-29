@@ -20,7 +20,7 @@ import { formatPhone } from '../../domain/phone';
 import { coverIndex } from '../../services/cover';
 import { loadDebtors } from '../../services/debts';
 import { archiveJob, phaseOf, setBoardStatus } from '../../services/flow';
-import { bundleAmountDue, loadOrderBundle, loadRowBundles, prefetchBundle, type OrderBundle } from '../../services/orders';
+import { bundleAmountDue, loadOrderBundles, loadRowBundles, prefetchBundle, type OrderBundle } from '../../services/orders';
 import { useBoardView, type BoardTab } from '../../ui/boardView';
 import { EmptyState, List, ListRow, MediaImage, Money, PageHeader, PageSkeleton, PlateText, SearchField, StickyBar, undoToast, type TabItem } from '../../ui/components';
 import { DataTable, type Column } from '../../ui/DataTable';
@@ -37,6 +37,7 @@ import { BoardViewSheet } from './BoardViewSheet';
 import { DeskBoard } from './DeskBoard';
 import { BOARD_STEPS as STEPS, isBoardStep as isStep, jobAmount, jobTotal } from './jobFacts';
 import { JobRow, type RowSwipe } from './JobRow';
+import { useMoreRows } from '../../ui/moreRows';
 import { TodayBell } from './TodayBell';
 
 /** The board as it was read last: coming back to it shows the cars at once, the live read follows. */
@@ -60,7 +61,8 @@ function keep(b: OrderBundle): OrderBundle {
 async function loadBoard(showArchive: boolean) {
   // The jobs not closed, by the stage's index (v0.37: the closed history is not read).
   const orders = await db.orders.where('stage').noneOf(['closed', 'cancelled']).toArray();
-  const [open, closed] = await Promise.all([Promise.all(orders.map((o) => loadOrderBundle(o.id))), showArchive ? loadClosed() : undefined]);
+  // v1.13: all of them at once, a table at a time (each as its own read gives it, kept to open it at once)
+  const [open, closed] = await Promise.all([loadOrderBundles(orders), showArchive ? loadClosed() : undefined]);
   const bundles = open.filter((b): b is OrderBundle => !!b).map(keep);
   const covers = await coverIndex([...bundles, ...(closed ?? [])].map((b) => b.vehicle.id));
   const ids = new Set(orders.map((o) => o.id));
@@ -331,6 +333,10 @@ export function BoardPage() {
   const tabNow = archive ? 'archive' : debtsTab ? 'debts' : statusFilter ? TAB_OF[statusFilter] : (phaseFilter ?? 'all');
   // v0.81: the filters are a sheet, not a strip — a sideways swipe on the board is the tab bar's (Money beside it).
   const sw = useTabSwipe(mobile ? [tabNow] : tabOrder, tabNow, (v) => setFilter(v as Filter), (dir) => void stepMainTab(navigate, hintNavigation, '/', dir));
+  // v1.13 (the garage's board: 69 cars): on a phone the cards in sight first, the next ones as the end comes near — all of
+  // them made and laid out before the first frame were most of the app's start.
+  const inTab = statusFilter ? statusCount(statusFilter) : phaseFilter ? count(phaseFilter) : jobs.length;
+  const rows = useMoreRows(inTab, `${tabNow}|${compact}`, compact ? 24 : 10);
   if (!data) return <PageSkeleton />;
   const { bundles, covers } = data;
   const closed = live?.closed;
@@ -565,11 +571,14 @@ export function BoardPage() {
             ) : archive ? (
               archiveList
             ) : shown.length ? (
-              <List animate className={compact ? 'mini-list' : 'board-cards'}>
-                {shown.map((j) => (
-                  <JobRow key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.vehicle.id)} tick={tick} swipe={picking ? undefined : toArchive(j.b)} variant={compact ? 'row' : 'card'} picking={picking} picked={picked.has(j.b.order.id)} onPick={pick} onStartPick={startPick} status={statusOf(j)} pinned={pinnedIds.has(j.b.order.id) || undefined} />
-                ))}
-              </List>
+              <>
+                <List animate className={compact ? 'mini-list' : 'board-cards'}>
+                  {(mobile ? shown.slice(0, rows.limit) : shown).map((j) => (
+                    <JobRow key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.vehicle.id)} tick={tick} swipe={picking ? undefined : toArchive(j.b)} variant={compact ? 'row' : 'card'} picking={picking} picked={picked.has(j.b.order.id)} onPick={pick} onStartPick={startPick} status={statusOf(j)} pinned={pinnedIds.has(j.b.order.id) || undefined} />
+                  ))}
+                </List>
+                {mobile && rows.more()}
+              </>
             ) : (
               <EmptyState icon={IconLayoutKanban} title={t('board.emptyTitle')} />
             )}

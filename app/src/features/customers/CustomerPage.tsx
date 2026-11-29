@@ -10,7 +10,7 @@ import { formatDate } from '../../domain/dates';
 import { activeInvoice } from '../../domain/invoice';
 import { formatPhone } from '../../domain/phone';
 import { loadHistoryDebts } from '../../services/debts';
-import { bundleAmountDue, loadOrderBundle } from '../../services/orders';
+import { bundleAmountDue, loadRowBundles } from '../../services/orders';
 import { ContactTiles, EmptyState, Field, Kpi, List, ListRow, Money, PageHeader, PageSkeleton, PlateText, Section, PersonAvatar } from '../../ui/components';
 import { LinkedMoney } from '../money/MoneyEntry';
 import { OrderStatus } from '../job/phase';
@@ -38,7 +38,8 @@ export function CustomerPage() {
     const c = await db.customers.get(id!);
     if (!c) return null;
     const [cars, orders] = await Promise.all([db.vehicles.where('customerId').equals(c.id).toArray(), db.orders.where('customerId').equals(c.id).reverse().sortBy('createdAt')]);
-    const bundles = (await Promise.all(orders.map((o) => loadOrderBundle(o.id)))).filter(Boolean);
+    // v1.13: what the sums need of each job (its lines, invoices, payments) — a table at a time, not every job whole
+    const bundles = (await loadRowBundles(orders)).filter(Boolean);
     let debt = 0;
     let spent = 0;
     for (const b of bundles) {

@@ -58,6 +58,152 @@ export class ImmutableError extends Error {
   }
 }
 
+/*
+ * The database's schema, step by step (v1 … v14) — the history of its tables and indexes, each step only what it changed.
+ * v1.13: Dexie is given their sum once, as the last version. Given every step it parsed them all again at each one (14
+ * steps, every table — about a fifth of the app's start on a phone), and none of them moves data (no `upgrade`): from
+ * any version on a device it adds what is missing (Dexie ≥ 3 compares with the tables there). A new step — added here;
+ * one that moves data — its own `this.version(n).upgrade(…)` after the sum.
+ */
+export const SCHEMA_STEPS: readonly Record<string, string>[] = [
+  // v1: the app on the device (v0.1).
+  {
+    settings: 'id',
+    customers: 'id, name, phone, createdAt',
+    vehicles: 'id, customerId, plateSearch, vin',
+    ownerships: 'id, vehicleId, customerId',
+    orders: 'id, number, customerId, vehicleId, stage, createdAt',
+    events: 'id, orderId, at',
+    inspections: 'id, orderId',
+    damageMarks: 'id, inspectionId',
+    addenda: 'id, inspectionId',
+    media: 'id, ownerId',
+    mediaBlobs: 'id',
+    items: 'id, orderId, supplierId, procurementStatus',
+    versions: 'id, orderId',
+    decisions: 'id, versionId, itemId, orderId',
+    suppliers: 'id, name',
+    supplierReturns: 'id, status, supplierId, orderId',
+    payments: 'id, orderId, receivedAt',
+    invoices: 'id, orderId, number, issuedAt',
+    debts: 'id, orderId, status',
+    cashMovements: 'id, at, closingId',
+    cashClosings: 'id, date',
+    expenses: 'id, date, categoryId',
+    expenseCategories: 'id, code',
+    employees: 'id',
+    salaryPayments: 'id, employeeId, month',
+    messages: 'id, orderId, customerId',
+    jobTemplates: 'id, code',
+    relatedRules: 'id, triggerTemplateCode',
+    claims: 'id, orderId, vehicleId',
+    incidents: 'id, orderId',
+    counters: 'name',
+  },
+  // v2: money book — other income, expenses linked to a car / customer.
+  {
+    expenses: 'id, date, categoryId, orderId, vehicleId, customerId',
+    incomes: 'id, date, orderId, vehicleId, customerId',
+  },
+  // v3: a job's notes (text, photo, voice).
+  {
+    notes: 'id, orderId, createdAt',
+  },
+  // v4: the supplier base workbook last brought in (its other sheets go back out with an export).
+  {
+    books: 'id',
+  },
+  // v5: expenses on credit and what was paid towards them; a job's payments found by the income they came in.
+  {
+    creditPayments: 'id, expenseId, date',
+    payments: 'id, orderId, receivedAt, incomeId',
+  },
+  // v6: categories of money in (v0.26) — the four of the app (`ensureSeed` puts them in) and the garage's own.
+  {
+    incomeCategories: 'id, code',
+  },
+  // v7 (v0.40): syncing with the garage's server — every record's stamp of its last change here, indexed (`_t`, see
+  // db/syncHooks.ts); a photo's files waiting to be sent (`up`); deletions waiting to be told (`syncTombs`).
+  {
+    settings: 'id, _t',
+    customers: 'id, name, phone, createdAt, _t',
+    vehicles: 'id, customerId, plateSearch, vin, _t',
+    ownerships: 'id, vehicleId, customerId, _t',
+    orders: 'id, number, customerId, vehicleId, stage, createdAt, _t',
+    events: 'id, orderId, at, _t',
+    inspections: 'id, orderId, _t',
+    damageMarks: 'id, inspectionId, _t',
+    addenda: 'id, inspectionId, _t',
+    media: 'id, ownerId, _t',
+    mediaBlobs: 'id, up',
+    items: 'id, orderId, supplierId, procurementStatus, _t',
+    versions: 'id, orderId, _t',
+    decisions: 'id, versionId, itemId, orderId, _t',
+    suppliers: 'id, name, _t',
+    supplierReturns: 'id, status, supplierId, orderId, _t',
+    payments: 'id, orderId, receivedAt, incomeId, _t',
+    invoices: 'id, orderId, number, issuedAt, _t',
+    debts: 'id, orderId, status, _t',
+    cashMovements: 'id, at, closingId, _t',
+    cashClosings: 'id, date, _t',
+    expenses: 'id, date, categoryId, orderId, vehicleId, customerId, _t',
+    incomes: 'id, date, orderId, vehicleId, customerId, _t',
+    expenseCategories: 'id, code, _t',
+    incomeCategories: 'id, code, _t',
+    employees: 'id, _t',
+    salaryPayments: 'id, employeeId, month, _t',
+    messages: 'id, orderId, customerId, _t',
+    jobTemplates: 'id, code, _t',
+    relatedRules: 'id, triggerTemplateCode, _t',
+    claims: 'id, orderId, vehicleId, _t',
+    incidents: 'id, orderId, _t',
+    counters: 'name, _t',
+    notes: 'id, orderId, createdAt, _t',
+    books: 'id, _t',
+    creditPayments: 'id, expenseId, date, _t',
+    syncTombs: '++n',
+  },
+  // v8 (v0.43): the customers' drivers (synced like every table, `_t`); the jobs a driver brought, by `driver.id`.
+  // Nothing to move: a job from before has no driver, and stays so.
+  {
+    drivers: 'id, phone, _t',
+    orders: 'id, number, customerId, vehicleId, stage, createdAt, _t, driver.id',
+  },
+  // v9 (v0.45): a customer's invoices from before this app and its monthly summaries, read off their PDFs; the
+  // catalogue of standard services. New tables only — nothing to move (a car's body type is a field of its own).
+  {
+    historyInvoices: 'id, customerId, vehicleId, orderId, date, _t',
+    historySummaryRows: 'id, customerId, month, _t',
+    serviceCategories: 'id, _t',
+    services: 'id, categoryId, _t',
+    serviceMap: 'id, serviceId, _t',
+  },
+  // v10 (v0.61): whom the garage owes because they paid for it — a new table only; an expense on credit from before
+  // has no `lenderId` and owes its seller, as it did.
+  {
+    lenders: 'id, phone, _t',
+  },
+  // v11 (v0.74): the manager's own reminders — a new table only.
+  {
+    reminders: 'id, at, orderId, _t',
+  },
+  // v12 (v0.91): what the garage knows of its WhatsApp chats — a new table only (a supplier of the base by `phone`).
+  {
+    chatFacts: 'id, phone, _t',
+  },
+  // v13 (v0.91.7): the price book — what the suppliers said, part by part, car by car.
+  {
+    priceBook: 'id, part, make, supplierId, at, itemId, _t',
+  },
+  // v14 (v1.05): the suppliers' paper invoices read by the multi-scanner — a new table only.
+  {
+    papers: 'id, hash, supplierId, state, date, _t',
+  },
+];
+/** The schema now: every table with its indexes as the last step that named it left them. */
+export const SCHEMA_NOW: Record<string, string> = Object.assign({}, ...SCHEMA_STEPS);
+export const SCHEMA_VERSION = SCHEMA_STEPS.length;
+
 export class GarageDB extends Dexie {
   settings!: Table<Settings, string>;
   customers!: Table<Customer, string>;
@@ -119,138 +265,7 @@ export class GarageDB extends Dexie {
 
   constructor(name = 'mygarage') {
     super(name);
-    this.version(1).stores({
-      settings: 'id',
-      customers: 'id, name, phone, createdAt',
-      vehicles: 'id, customerId, plateSearch, vin',
-      ownerships: 'id, vehicleId, customerId',
-      orders: 'id, number, customerId, vehicleId, stage, createdAt',
-      events: 'id, orderId, at',
-      inspections: 'id, orderId',
-      damageMarks: 'id, inspectionId',
-      addenda: 'id, inspectionId',
-      media: 'id, ownerId',
-      mediaBlobs: 'id',
-      items: 'id, orderId, supplierId, procurementStatus',
-      versions: 'id, orderId',
-      decisions: 'id, versionId, itemId, orderId',
-      suppliers: 'id, name',
-      supplierReturns: 'id, status, supplierId, orderId',
-      payments: 'id, orderId, receivedAt',
-      invoices: 'id, orderId, number, issuedAt',
-      debts: 'id, orderId, status',
-      cashMovements: 'id, at, closingId',
-      cashClosings: 'id, date',
-      expenses: 'id, date, categoryId',
-      expenseCategories: 'id, code',
-      employees: 'id',
-      salaryPayments: 'id, employeeId, month',
-      messages: 'id, orderId, customerId',
-      jobTemplates: 'id, code',
-      relatedRules: 'id, triggerTemplateCode',
-      claims: 'id, orderId, vehicleId',
-      incidents: 'id, orderId',
-      counters: 'name',
-    });
-    // v2: money book — other income, expenses linked to a car / customer.
-    this.version(2).stores({
-      expenses: 'id, date, categoryId, orderId, vehicleId, customerId',
-      incomes: 'id, date, orderId, vehicleId, customerId',
-    });
-    // v3: a job's notes (text, photo, voice).
-    this.version(3).stores({
-      notes: 'id, orderId, createdAt',
-    });
-    // v4: the supplier base workbook last brought in (its other sheets go back out with an export).
-    this.version(4).stores({
-      books: 'id',
-    });
-    // v5: expenses on credit and what was paid towards them; a job's payments found by the income they came in.
-    this.version(5).stores({
-      creditPayments: 'id, expenseId, date',
-      payments: 'id, orderId, receivedAt, incomeId',
-    });
-    // v6: categories of money in (v0.26) — the four of the app (`ensureSeed` puts them in) and the garage's own.
-    this.version(6).stores({
-      incomeCategories: 'id, code',
-    });
-    // v7 (v0.40): syncing with the garage's server — every record's stamp of its last change here, indexed (`_t`, see
-    // db/syncHooks.ts); a photo's files waiting to be sent (`up`); deletions waiting to be told (`syncTombs`).
-    this.version(7).stores({
-      settings: 'id, _t',
-      customers: 'id, name, phone, createdAt, _t',
-      vehicles: 'id, customerId, plateSearch, vin, _t',
-      ownerships: 'id, vehicleId, customerId, _t',
-      orders: 'id, number, customerId, vehicleId, stage, createdAt, _t',
-      events: 'id, orderId, at, _t',
-      inspections: 'id, orderId, _t',
-      damageMarks: 'id, inspectionId, _t',
-      addenda: 'id, inspectionId, _t',
-      media: 'id, ownerId, _t',
-      mediaBlobs: 'id, up',
-      items: 'id, orderId, supplierId, procurementStatus, _t',
-      versions: 'id, orderId, _t',
-      decisions: 'id, versionId, itemId, orderId, _t',
-      suppliers: 'id, name, _t',
-      supplierReturns: 'id, status, supplierId, orderId, _t',
-      payments: 'id, orderId, receivedAt, incomeId, _t',
-      invoices: 'id, orderId, number, issuedAt, _t',
-      debts: 'id, orderId, status, _t',
-      cashMovements: 'id, at, closingId, _t',
-      cashClosings: 'id, date, _t',
-      expenses: 'id, date, categoryId, orderId, vehicleId, customerId, _t',
-      incomes: 'id, date, orderId, vehicleId, customerId, _t',
-      expenseCategories: 'id, code, _t',
-      incomeCategories: 'id, code, _t',
-      employees: 'id, _t',
-      salaryPayments: 'id, employeeId, month, _t',
-      messages: 'id, orderId, customerId, _t',
-      jobTemplates: 'id, code, _t',
-      relatedRules: 'id, triggerTemplateCode, _t',
-      claims: 'id, orderId, vehicleId, _t',
-      incidents: 'id, orderId, _t',
-      counters: 'name, _t',
-      notes: 'id, orderId, createdAt, _t',
-      books: 'id, _t',
-      creditPayments: 'id, expenseId, date, _t',
-      syncTombs: '++n',
-    });
-    // v8 (v0.43): the customers' drivers (synced like every table, `_t`); the jobs a driver brought, by `driver.id`.
-    // Nothing to move: a job from before has no driver, and stays so.
-    this.version(8).stores({
-      drivers: 'id, phone, _t',
-      orders: 'id, number, customerId, vehicleId, stage, createdAt, _t, driver.id',
-    });
-    // v9 (v0.45): a customer's invoices from before this app and its monthly summaries, read off their PDFs; the
-    // catalogue of standard services. New tables only — nothing to move (a car's body type is a field of its own).
-    this.version(9).stores({
-      historyInvoices: 'id, customerId, vehicleId, orderId, date, _t',
-      historySummaryRows: 'id, customerId, month, _t',
-      serviceCategories: 'id, _t',
-      services: 'id, categoryId, _t',
-      serviceMap: 'id, serviceId, _t',
-    });
-    // v10 (v0.61): whom the garage owes because they paid for it — a new table only; an expense on credit from before
-    // has no `lenderId` and owes its seller, as it did.
-    this.version(10).stores({
-      lenders: 'id, phone, _t',
-    });
-    // v11 (v0.74): the manager's own reminders — a new table only.
-    this.version(11).stores({
-      reminders: 'id, at, orderId, _t',
-    });
-    // v12 (v0.91): what the garage knows of its WhatsApp chats — a new table only (a supplier of the base by `phone`).
-    this.version(12).stores({
-      chatFacts: 'id, phone, _t',
-    });
-    // v0.91.7: the price book — what the suppliers said, part by part, car by car.
-    this.version(13).stores({
-      priceBook: 'id, part, make, supplierId, at, itemId, _t',
-    });
-    // v1.05: the suppliers' paper invoices read by the multi-scanner — a new table only.
-    this.version(14).stores({
-      papers: 'id, hash, supplierId, state, date, _t',
-    });
+    this.version(SCHEMA_VERSION).stores(SCHEMA_NOW);
     installGuards(this);
     installSyncHooks(this);
   }

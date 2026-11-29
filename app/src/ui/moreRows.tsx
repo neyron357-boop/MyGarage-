@@ -33,7 +33,9 @@ function MoreRows({ onMore, as, cols }: { onMore: () => void; as: 'div' | 'tr'; 
       onMore();
       return;
     }
-    const io = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && onMore(), { rootMargin: '800px 0px' });
+    // v1.13: watched against the screen's own scroll on a phone (`.screen-scroll`) — against the window the 800 px ahead do
+    // not count inside a scrolling screen (a margin is the root's only), and the next rows came when the end was in sight.
+    const io = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && onMore(), { root: el.closest('.screen-scroll'), rootMargin: '800px 0px' });
     io.observe(el);
     return () => io.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps

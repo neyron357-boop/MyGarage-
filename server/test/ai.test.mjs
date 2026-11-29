@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { builtWhere, createAi, parseJson } from '../src/ai.mjs';
+import { builtWhere, createAi, parseJson, pictureLines } from '../src/ai.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-ai-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -376,14 +376,24 @@ describe('v0.86: the labour line, a supplier’s answer, who chats are — light
 });
 
 describe('audit 27/11: a message translated, a voice message written down — neither kept', () => {
-  it('translates for the manager, asked again each time (the chat’s words are never stored)', async () => {
+  it('translates for the manager; the same words within hours answered from memory only — never stored (v1.13)', async () => {
     const { f, seen } = fake([[/generateContent/, () => answer({ text: 'Тормозные колодки есть, 250 дирхам', from: 'ar' })]]);
-    const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });
+    let t = Date.parse('2026-11-29T10:00:00Z');
+    const put = [];
+    const store = { aiCacheGet: () => undefined, aiCachePut: (k) => put.push(k) };
+    const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f, now: () => t, store });
     const r = await ai.translate({ text: 'فحمات الفرامل موجودة 250 درهم', to: 'ru' });
     assert.equal(r.text, 'Тормозные колодки есть, 250 дирхам');
     assert.equal(r.from, 'ar');
     await ai.translate({ text: 'فحمات الفرامل موجودة 250 درهم', to: 'ru' });
-    assert.equal(seen.filter((s) => s.url.includes('generateContent')).length, 2);
+    assert.equal(seen.filter((s) => s.url.includes('generateContent')).length, 1);
+    assert.equal(ai.status().usage.today.saved, 1);
+    // another language — another question; hours later — asked again
+    await ai.translate({ text: 'فحمات الفرامل موجودة 250 درهم', to: 'en' });
+    t += 7 * 3600e3;
+    await ai.translate({ text: 'فحمات الفرامل موجودة 250 درهم', to: 'ru' });
+    assert.equal(seen.filter((s) => s.url.includes('generateContent')).length, 3);
+    assert.deepEqual(put, []);
     assert.match(seen[0].body.contents[0].parts[0].text, /into Russian/);
     await assert.rejects(ai.translate({ text: '  ' }), /no text/);
   });
@@ -438,8 +448,10 @@ describe('audit 27/11: a message translated, a voice message written down — ne
     assert.equal(r.text, '1. brake pads original 180\n2. disc copy 95');
     const parts = seen.at(-1).body.contents[0].parts;
     assert.deepEqual(parts.slice(-2), [{ text: 'Picture 1:' }, { inline_data: { mime_type: 'image/jpeg', data } }]);
+    // v1.13: plain lines asked (no JSON to be cut short); the same picture again — from memory
+    assert.equal(seen.at(-1).body.generationConfig.responseMimeType, undefined);
     await ai.pictureText({ image: { type: 'image/jpeg', data } });
-    assert.equal(seen.filter((s) => s.url.includes('generateContent')).length, 2);
+    assert.equal(seen.filter((s) => s.url.includes('generateContent')).length, 1);
     const p = await ai.payment({ image: { type: 'image/png', data } });
     assert.equal(p.isPayment, true);
     assert.equal(p.amount, 1250);
@@ -447,7 +459,29 @@ describe('audit 27/11: a message translated, a voice message written down — ne
     await assert.rejects(ai.payment({ image: { type: 'audio/ogg', data } }), /no picture/);
     await ai.pictureText({ image: { type: 'application/pdf', data } });
     assert.equal(seen.at(-1).body.contents[0].parts.at(-1).inline_data.mime_type, 'application/pdf');
+    assert.equal(seen.filter((s) => s.url.includes('generateContent')).length, 3);
     await assert.rejects(ai.payment({ image: { type: 'application/pdf', data } }), /no picture/);
     await assert.rejects(ai.pictureText({ image: { type: 'image/jpeg', data: 'x' } }), /no picture/);
+  });
+});
+
+describe('v1.13: a supplier’s picture as plain lines', () => {
+  it('takes the lines, says nothing for «NONE», keeps what a list cut short read', () => {
+    assert.equal(pictureLines('1. brake pads original 180\n2. disc copy 95\n'), '1. brake pads original 180\n2. disc copy 95');
+    assert.equal(pictureLines('NONE'), '');
+    assert.equal(pictureLines('"none".'), '');
+    assert.equal(pictureLines('no prices here'), '');
+    assert.equal(pictureLines('```\n1. pads 180\n```'), '1. pads 180');
+    assert.equal(pictureLines('{"text":"1. pads 180"}'), '1. pads 180');
+    assert.equal(pictureLines('1. pads 180\n2. disc 95\n3. sho'), '1. pads 180\n2. disc 95\n3. sho');
+  });
+
+  it('a long invoice may take a long answer; a small question keeps the small limit', async () => {
+    const { f, seen } = fake([[/generateContent/, (_u, init) => (/invoice or receipt/.test(JSON.parse(init.body).contents[0].parts[0].text) ? answer({ isReceipt: true, kind: 'parts', dateText: '', date: '', items: [], total: 1, confidence: 0.9 }) : answer({ fixed: 'x', english: 'X', isPart: true, kind: 'part', kindSure: 1, confidence: 1 }))]]);
+    const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });
+    await ai.receipt({ image: { type: 'image/jpeg', data: Buffer.alloc(2000, 9).toString('base64') } });
+    await ai.partName({ name: 'brake pads v113' });
+    assert.equal(seen[0].body.generationConfig.maxOutputTokens, 8192);
+    assert.equal(seen[1].body.generationConfig.maxOutputTokens, 2048);
   });
 });

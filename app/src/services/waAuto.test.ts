@@ -372,6 +372,43 @@ describe('suppliers', () => {
     setAiTransport(undefined);
   });
 
+  it('v1.13: a supplier’s photo with no price in it (a part, a car) — the AI asked once, not at every reading; no answer — asked later', async () => {
+    const { o } = await job();
+    const pads = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Brake pads front', unitPriceFils: 0 });
+    const supId = (await db.suppliers.add({ id: uid(), name: 'Noor Parts', phone: '+971507776655' } as never)) as string;
+    await recordLinkAsk(o.id, supId, [pads], '*Toyota Hiace*\n\n1. BRAKE PADS FRONT');
+    const seen: string[] = [];
+    let away = true;
+    setAiTransport(async (path, body) => {
+      if (path === 'picture') {
+        seen.push((body as { id: string }).id);
+        if (away) throw new Error('ai away');
+        return { text: '' };
+      }
+      if (path === 'voice') {
+        seen.push((body as { id: string }).id);
+        return { text: '', english: '', from: '' };
+      }
+      throw new Error('not played: ' + path);
+    });
+    chatMsgs['55512345678901@lid'] = [
+      { id: 'false_55512345678901@lid_Q1', chat: '55512345678901@lid', t: Date.now() + 3000, me: false, type: 'image', text: '', ack: 0 } as never,
+      { id: 'false_55512345678901@lid_Q2', chat: '55512345678901@lid', t: Date.now() + 4000, me: false, type: 'ptt', text: '', ack: 0, file: { sec: 4 } } as never,
+    ];
+    await loadChats(true);
+    expect(await readReplies()).toBe(0);
+    // the AI away: the photo is asked again at the next reading; the voice it heard (nothing said) — not
+    expect(await readReplies()).toBe(0);
+    expect(seen).toEqual(['false_55512345678901@lid_Q1', 'false_55512345678901@lid_Q2', 'false_55512345678901@lid_Q1']);
+    away = false;
+    expect(await readReplies()).toBe(0);
+    expect(await readReplies()).toBe(0);
+    expect(await readReplies()).toBe(0);
+    expect(seen).toEqual(['false_55512345678901@lid_Q1', 'false_55512345678901@lid_Q2', 'false_55512345678901@lid_Q1', 'false_55512345678901@lid_Q1']);
+    expect((await db.items.get(pads.id))!.offers ?? []).toEqual([]);
+    setAiTransport(undefined);
+  });
+
   it('v0.98: a request’s autopilot — «Спросить цены» to the ranked supplier, its answer prices the part with the markup, «Смета готова» told', async () => {
     const told: NewsItem[] = [];
     setNewsTransport(async (n) => void told.push(n));

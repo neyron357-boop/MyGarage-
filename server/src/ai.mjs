@@ -57,8 +57,10 @@ const P = {
   // Audit 27/11: the manager dictates a job's lines. No part named as an example — a light model gives an example back.
   lines: () =>
     `A car garage manager in the UAE dictates what a car needs — parts to replace, work, services — in Russian, English, Arabic or Hindi/Urdu, maybe mixed. "lines": each thing said, in the order said: "name" — in English, in capitals, as a UAE garage writes it on an invoice (the part's usual trade name, with front/rear and left/right when said); "qty" — as said ("both", "left and right", "pair", "обе", "пара" → 2; a set of four → 4), else 1; "kind" — "part" (a thing bought and fitted), "labor" (work the garage does), "service" (a car service done outside or by the hour: wash, towing, painting, alignment); "price" — the sale price in AED only when a number is said for that thing, else 0. Only what is said, nothing added; nothing said — "lines": []. "text": what was said, word for word.`,
+  // v1.13: plain lines, not JSON — a long price list cut at the answer's limit still gives what it read (as JSON it gave
+  // nothing: «no JSON», asked again and again), and no quotes and escapes to pay for.
   pictureText: () =>
-    `A picture or PDF a supplier sent to a car garage in the UAE in answer to a parts request — a price list, a photo of parts with prices, a screenshot of their system, a quotation. "text": every line with a part and its price as written, one per line ("1. brake pads original 180"), numbers as digits; "" if no price is in it.`,
+    `A picture or PDF a supplier sent to a car garage in the UAE in answer to a parts request — a price list, a photo of parts with prices, a screenshot of their system, a quotation. Write every line with a part and its price as written, one per line ("1. brake pads original 180"), numbers as digits, nothing else. No price in it — write only: NONE`,
   payment: () =>
     `A picture a customer sent to a car garage in the UAE. isPayment: it is a payment's proof — a bank transfer's confirmation, a card slip, an Apple Pay / wallet receipt. amount: as printed (a number); currency: as printed (AED…); date: as printed, YYYY-MM-DD; reference: the transaction's reference / number; bank: the bank or app; way: "card" for a card slip / POS receipt, else "transfer". Only what is printed — "" or 0 for what is not; confidence 0..1.`,
   // v0.88 (the owner: «по VIN ИИ узнала… марку угадала, но модель неверная: верный Veloz, а ИИ написала Land Cruiser»): no
@@ -146,6 +148,25 @@ export function parseJson(text) {
   }
 }
 
+/**
+ * A supplier's picture written down (v1.13: plain lines): its lines as text — "" when it has no price («NONE»), the fence
+ * or the JSON a model may still wrap them in taken off; a list cut at the answer's limit keeps its whole lines.
+ */
+export function pictureLines(text) {
+  let s = String(text ?? '').replace(/```[a-z]*\n?/gi, '').trim();
+  if (s.startsWith('{')) {
+    const j = parseJson(s);
+    if (j && typeof j.text === 'string') s = j.text.trim();
+  }
+  if (/^["']?none["']?\.?$/i.test(s) || !/\d/.test(s)) return '';
+  return s
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !/^none$/i.test(l))
+    .slice(0, 200)
+    .join('\n');
+}
+
 /** Where a VIN says the car was built — its first characters. */
 export function builtWhere(vin) {
   const v = String(vin ?? '').toUpperCase();
@@ -231,13 +252,31 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
     // nothing spent yet
   }
   const day = () => new Date(now()).toISOString().slice(0, 10);
+  const rowOf = () => (usage[day()] ??= { questions: 0, searches: 0, in: 0, out: 0, think: 0, byKind: {} });
+  let writing;
+  /** The count written down — at most once a second (a scan of a hundred papers asks three at a time). */
+  function keepUsage() {
+    if (writing) return;
+    writing = setTimeout(() => {
+      writing = undefined;
+      for (const k of Object.keys(usage)) if (new Date(k).getTime() < now() - 62 * DAY) delete usage[k];
+      try {
+        fs.mkdirSync(path.dirname(usageFile), { recursive: true });
+        fs.writeFileSync(usageFile, JSON.stringify(usage));
+      } catch {
+        // a count, not a need
+      }
+    }, 1000);
+    writing.unref?.();
+  }
   function spent(kind, u) {
-    const d = day();
-    const row = (usage[d] ??= { questions: 0, searches: 0, in: 0, out: 0, think: 0, byKind: {} });
+    const row = rowOf();
     row.questions++;
     row.in += (u?.promptTokenCount ?? 0) + (u?.toolUsePromptTokenCount ?? 0);
     row.out += u?.candidatesTokenCount ?? 0;
     row.think += u?.thoughtsTokenCount ?? 0;
+    // v1.13: of the tokens in, those Gemini had kept from a question before (charged a quarter or less)
+    row.cachedIn = (row.cachedIn ?? 0) + (u?.cachedContentTokenCount ?? 0);
     row.byKind[kind] = (row.byKind[kind] ?? 0) + 1;
     // Tokens by kind too (v0.86): what each question of the garage costs, seen on its own.
     row.tokensByKind ??= {};
@@ -245,16 +284,18 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
     t.in += (u?.promptTokenCount ?? 0) + (u?.toolUsePromptTokenCount ?? 0);
     t.out += u?.candidatesTokenCount ?? 0;
     t.think += u?.thoughtsTokenCount ?? 0;
-    for (const k of Object.keys(usage)) if (new Date(k).getTime() < now() - 62 * DAY) delete usage[k];
-    try {
-      fs.mkdirSync(path.dirname(usageFile), { recursive: true });
-      fs.writeFileSync(usageFile, JSON.stringify(usage));
-    } catch {
-      // a count, not a need
-    }
+    keepUsage();
+  }
+  /** v1.13: a question answered by what was kept — no tokens; counted, so the garage's page shows what the memory saves. */
+  function served(kind) {
+    const row = rowOf();
+    row.saved = (row.saved ?? 0) + 1;
+    row.savedByKind ??= {};
+    row.savedByKind[kind] = (row.savedByKind[kind] ?? 0) + 1;
+    keepUsage();
   }
   const sum = (days) => {
-    const out = { questions: 0, searches: 0, in: 0, out: 0, think: 0, byKind: {}, tokensByKind: {} };
+    const out = { questions: 0, searches: 0, in: 0, out: 0, think: 0, cachedIn: 0, saved: 0, byKind: {}, tokensByKind: {}, savedByKind: {} };
     for (const d of days) {
       const r = usage[d];
       if (!r) continue;
@@ -263,6 +304,9 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
       out.in += r.in;
       out.out += r.out;
       out.think += r.think;
+      out.cachedIn += r.cachedIn ?? 0;
+      out.saved += r.saved ?? 0;
+      for (const [k, v] of Object.entries(r.savedByKind ?? {})) out.savedByKind[k] = (out.savedByKind[k] ?? 0) + v;
       for (const [k, v] of Object.entries(r.byKind)) out.byKind[k] = (out.byKind[k] ?? 0) + v;
       for (const [k, v] of Object.entries(r.tokensByKind ?? {})) {
         const t = (out.tokensByKind[k] ??= { in: 0, out: 0, think: 0 });
@@ -295,14 +339,16 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
    * low resolution (v0.89: a car's make — a few hundred tokens, not a thousand; a model that does not take it is asked
    * again without it); `'medium'` — a paper's letters (v0.90: a registration card in a WhatsApp request).
    */
-  async function ask(text, { kind = 'other', schema, images = [], audio, models: list, timeout = 25_000, thinking = 'low', media } = {}) {
+  async function ask(text, { kind = 'other', schema, images = [], audio, models: list, timeout = 25_000, thinking = 'low', media, maxOut = 2048 } = {}) {
     if (!key()) throw httpError(503, 'ai off');
     const bodyFor = (model, res) => ({
       // Each picture under its own label («Picture 1:»…).
       contents: [{ parts: [{ text }, ...images.flatMap((i, k) => [{ text: `Picture ${k + 1}:` }, { inline_data: { mime_type: i.type, data: i.data } }]), ...(audio ? [{ text: 'Voice message:' }, { inline_data: { mime_type: audio.type, data: audio.data } }] : [])] }],
       generationConfig: {
         temperature: 0,
-        maxOutputTokens: 2048,
+        // v1.13: what the answer may take — a long invoice (40 lines) needs more than 2 048, cut short it gave no JSON and
+        // was read again; a small question keeps the small limit (a model that loops stops early).
+        maxOutputTokens: maxOut,
         thinkingConfig: { thinkingLevel: thinking === 'minimal' && !/lite/.test(model) ? 'low' : thinking },
         ...(res ? { mediaResolution: res === 'medium' ? 'MEDIA_RESOLUTION_MEDIUM' : 'MEDIA_RESOLUTION_LOW' } : {}),
         ...(schema ? { responseMimeType: 'application/json', responseJsonSchema: schema } : {}),
@@ -358,13 +404,20 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
   function cached(k, kind, make) {
     const hit = cache.get(k);
     // Being made right now: the same answer for everyone who asks.
-    if (hit && !('result' in hit)) return hit.value;
-    if (hit && now() - hit.at < TTL) return hit.value;
+    if (hit && !('result' in hit)) {
+      served(kind);
+      return hit.value;
+    }
+    if (hit && now() - hit.at < TTL) {
+      served(kind);
+      return hit.value;
+    }
     if (store?.aiCacheGet) {
       const row = store.aiCacheGet(k);
       if (row && now() - row.at < TTL) {
         const entry = { at: row.at, result: row.value, value: Promise.resolve(row.value) };
         cache.set(k, entry);
+        served(kind);
         return entry.value;
       }
     }
@@ -387,6 +440,43 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
     cache.set(k, entry);
     return entry.value;
   }
+
+  /*
+   * v1.13: the chat's own words (a message translated, a voice message, a supplier's picture, a payment's proof) — the same
+   * question asked again within a few hours (another device, the answers read again, the work group read once more after
+   * the AI was away) answered once: held in this server's memory only — never in SQLite, never on disk (the chat is never
+   * copied, v0.78), gone with a restart; a few hundred at most, the oldest let go first.
+   */
+  const brief = new Map();
+  const BRIEF_MS = 6 * 60 * 60_000;
+  const BRIEF_MAX = 300;
+  function briefly(k, kind, make) {
+    const hit = brief.get(k);
+    if (hit && (!hit.done || now() - hit.at < BRIEF_MS)) {
+      served(kind);
+      return hit.value;
+    }
+    const entry = { at: now(), done: false };
+    entry.value = make().then(
+      (v) => {
+        entry.done = true;
+        return v;
+      },
+      (e) => {
+        brief.delete(k);
+        throw e;
+      },
+    );
+    brief.delete(k);
+    brief.set(k, entry);
+    while (brief.size > BRIEF_MAX) brief.delete(brief.keys().next().value);
+    return entry.value;
+  }
+  const hashOf = (...parts) => {
+    const h = createHash('sha256');
+    for (const p of parts) h.update(String(p)).update('\u0000');
+    return h.digest('hex');
+  };
 
   /** The official decoder's facts (it knows the cars sold in the USA best; others — the maker and the year at least). */
   async function vpic(vin) {
@@ -499,7 +589,7 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
             },
             required: ['isReceipt', 'kind', 'dateText', 'date', 'items', 'total', 'confidence'],
           },
-          { kind: 'receipt', images: [{ type, data }], models: RECEIPT_MODELS, timeout: 60_000 },
+          { kind: 'receipt', images: [{ type, data }], models: RECEIPT_MODELS, timeout: 90_000, maxOut: 8192 },
         );
         const num = (x) => (x === '' || x === null || x === undefined || Number.isNaN(Number(x)) ? undefined : Number(x));
         return { ...value, subtotal: num(value.subtotal), vat: num(value.vat), total: num(value.total), by: model };
@@ -568,8 +658,11 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
     async translate({ text, to } = {}) {
       const t = String(text ?? '').trim().slice(0, 2000);
       if (!t) throw httpError(400, 'no text');
-      const { value, model } = await json(`${P.translate(to === 'ru' ? 'ru' : 'en')}\n\nMessage:\n${t}`, { type: 'object', properties: { text: { type: 'string' }, from: { type: 'string' } }, required: ['text', 'from'] }, { kind: 'translate', thinking: 'minimal', timeout: 20_000 });
-      return { text: String(value.text ?? ''), from: String(value.from ?? ''), by: model };
+      const lang = to === 'ru' ? 'ru' : 'en';
+      return briefly(`translate:${hashOf(lang, t)}`, 'translate', async () => {
+        const { value, model } = await json(`${P.translate(lang)}\n\nMessage:\n${t}`, { type: 'object', properties: { text: { type: 'string' }, from: { type: 'string' } }, required: ['text', 'from'] }, { kind: 'translate', thinking: 'minimal', timeout: 20_000 });
+        return { text: String(value.text ?? ''), from: String(value.from ?? ''), by: model };
+      });
     },
 
     /**
@@ -582,8 +675,10 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
       if (!/^audio\/(ogg|opus|mpeg|mp3|mp4|m4a|aac|wav|webm)$/.test(type) || data.length < 200 || data.length > 8_000_000) throw httpError(400, 'no voice');
       // Gemini knows m4a, not mp4 (an iPhone's recording is AAC in MP4).
       const mime = type === 'audio/mp4' ? 'audio/m4a' : type;
-      const { value, model } = await json(P.voice(), { type: 'object', properties: { text: { type: 'string' }, english: { type: 'string' }, from: { type: 'string' } }, required: ['text', 'english', 'from'] }, { kind: 'voice', audio: { type: mime, data }, thinking: 'minimal', timeout: 60_000 });
-      return { text: String(value.text ?? ''), english: String(value.english ?? ''), from: String(value.from ?? ''), by: model };
+      return briefly(`voice:${hashOf(mime, data)}`, 'voice', async () => {
+        const { value, model } = await json(P.voice(), { type: 'object', properties: { text: { type: 'string' }, english: { type: 'string' }, from: { type: 'string' } }, required: ['text', 'english', 'from'] }, { kind: 'voice', audio: { type: mime, data }, thinking: 'minimal', timeout: 60_000, maxOut: 4096 });
+        return { text: String(value.text ?? ''), english: String(value.english ?? ''), from: String(value.from ?? ''), by: model };
+      });
     },
 
     /**
@@ -623,8 +718,10 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
 
     async pictureText({ image } = {}) {
       const pic = picOf(image, { pdf: true });
-      const { value, model } = await json(P.pictureText(), { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }, { kind: 'picture', images: [pic], thinking: 'minimal', media: 'medium', timeout: 40_000 });
-      return { text: String(value.text ?? ''), by: model };
+      return briefly(`picture:${hashOf(pic.type, pic.data)}`, 'picture', async () => {
+        const r = await ask(P.pictureText(), { kind: 'picture', images: [pic], thinking: 'minimal', media: 'medium', timeout: 40_000, maxOut: 3072 });
+        return { text: pictureLines(r.text), by: r.model };
+      });
     },
 
     /**
@@ -633,16 +730,18 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
      */
     async payment({ image } = {}) {
       const pic = picOf(image);
-      const { value, model } = await json(
-        P.payment(),
-        {
-          type: 'object',
-          properties: { isPayment: { type: 'boolean' }, amount: { type: 'number' }, currency: { type: 'string' }, date: { type: 'string' }, reference: { type: 'string' }, bank: { type: 'string' }, way: { type: 'string' }, confidence: { type: 'number' } },
-          required: ['isPayment', 'amount', 'currency', 'confidence'],
-        },
-        { kind: 'payment', images: [pic], thinking: 'minimal', media: 'medium', timeout: 40_000 },
-      );
-      return { ...value, by: model };
+      return briefly(`payment:${hashOf(pic.type, pic.data)}`, 'payment', async () => {
+        const { value, model } = await json(
+          P.payment(),
+          {
+            type: 'object',
+            properties: { isPayment: { type: 'boolean' }, amount: { type: 'number' }, currency: { type: 'string' }, date: { type: 'string' }, reference: { type: 'string' }, bank: { type: 'string' }, way: { type: 'string' }, confidence: { type: 'number' } },
+            required: ['isPayment', 'amount', 'currency', 'confidence'],
+          },
+          { kind: 'payment', images: [pic], thinking: 'minimal', media: 'medium', timeout: 40_000 },
+        );
+        return { ...value, by: model };
+      });
     },
 
     /** v0.86: what the labour charge is for, by the job's parts and work (a light model; kept for the same parts). */
@@ -721,7 +820,7 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
             properties: { topics: { type: 'array', items: { type: 'object', properties: { job: { type: 'string' }, note: { type: 'string' }, photos: { type: 'array', items: { type: 'string' } }, messages: { type: 'array', items: { type: 'string' } } }, required: ['job', 'note', 'photos', 'messages'] } } },
             required: ['topics'],
           },
-          { kind: 'group', ...(pics.length ? { images: pics, media: 'low' } : {}), thinking: 'low', timeout: 90_000 },
+          { kind: 'group', ...(pics.length ? { images: pics, media: 'low' } : {}), thinking: 'low', timeout: 90_000, maxOut: 4096 },
         );
         const nums = new Set(js.map((j) => j.n));
         const topics = (Array.isArray(value.topics) ? value.topics : [])

@@ -399,11 +399,12 @@ export async function aiVoiceText(id: string): Promise<{ text: string; english: 
 /**
  * Audit 27/11: a supplier's prices in a picture or a PDF from the chat (a price list, a screenshot of their system, a
  * quotation) — written down by the garage's AI as lines, read then by the app's own rules (`parseReply`). Not kept.
+ * v1.13: '' — the AI looked and it has no price (not to be asked again); undefined — not asked, or no answer (later).
  */
 export async function aiPictureText(id: string): Promise<string | undefined> {
   if (!aiOn() || !id) return undefined;
   try {
-    return (await askAi<{ text: string }>('picture', { id }, `picture:${id}`, 60_000)).text?.trim() || undefined;
+    return (await askAi<{ text: string }>('picture', { id }, `picture:${id}`, 60_000)).text?.trim() ?? '';
   } catch {
     return undefined;
   }

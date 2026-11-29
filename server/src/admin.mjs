@@ -156,7 +156,7 @@ function aiHtml(a) {
   // What the key paid for (v0.49): questions, tokens in / out / thinking — and the paid Google searches, only on the
   // days before v0.85 that made them (the part search is gone: none since).
   const k = (n) => (n >= 1000 ? (n / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + ' тыс.' : String(n));
-  const spent = (u) => u ? esc(u.questions + ' вопр.' + (u.searches ? ' · ' + u.searches + ' поиск.' : '') + ' · токены: ' + k(u.in) + ' вход, ' + k(u.out) + ' ответ, ' + k(u.think) + ' размышл.') : '—';
+  const spent = (u) => u ? esc(u.questions + ' вопр.' + (u.searches ? ' · ' + u.searches + ' поиск.' : '') + ' · токены: ' + k(u.in) + ' вход' + (u.cachedIn ? ' (из них ' + k(u.cachedIn) + ' из кеша Gemini)' : '') + ', ' + k(u.out) + ' ответ, ' + k(u.think) + ' размышл.' + (u.saved ? ' · из памяти без токенов: ' + u.saved : '')) : '—';
   return '<div class="row"><span>Ключ</span>' + (a.on ? '<span class="ok">● ' + esc(a.key) + '</span>' : '<span class="dim">не задан</span>') + '</div>' +
     (a.on ? '<div class="row"><span>Последний ответ</span><span>' + (a.lastOk ? when(a.lastOk) : '—') + '</span></div>' +
       '<div class="row"><span>Сегодня</span><span class="dim">' + spent(a.usage && a.usage.today) + '</span></div>' +

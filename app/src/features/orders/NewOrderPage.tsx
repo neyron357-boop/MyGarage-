@@ -1,7 +1,7 @@
 import { ActionIcon, Autocomplete, Box, Button, Group, Loader, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
 import { IconAlertTriangle, IconCamera, IconCameraOff, IconCar, IconCheck, IconKeyboard, IconRestore, IconScan, IconUser, IconX } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
@@ -94,6 +94,12 @@ function PlateBlock({
   const lang = useLang();
   const [plate, setPlate] = useTypedValue(page, onChange);
   const numberRef = useRef<HTMLInputElement>(null);
+  // v1.13: focused in the commit that opens the page — still in the tap, so an iPhone gives its keyboard — without the
+  // scroll into view `autoFocus` asks for: the page slides up from below, and that scroll measured the whole page in the
+  // middle of the tap (the heaviest part of opening «Новый заказ»).
+  useLayoutEffect(() => {
+    if (focus) numberRef.current?.focus({ preventScroll: true });
+  }, []);
   return (
     <Box className="surface" p="md" pos="relative">
       {camera}
@@ -165,7 +171,6 @@ function PlateBlock({
           }}
           maxLength={6}
           size="lg"
-          autoFocus={focus}
           data-autofocus={focus || undefined}
           classNames={{ input: unsure?.number ? 'plate-unsure' : undefined }}
           style={{ flex: 1 }}

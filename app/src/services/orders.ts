@@ -323,6 +323,99 @@ export async function loadOrderBundle(orderId: string): Promise<OrderBundle | un
 }
 
 /**
+ * Many jobs read whole at once (v1.13: the board's open jobs — 69 at the garage): each exactly as `loadOrderBundle` gives
+ * it, and kept the same way (a job opened from the board shows at once), but a table at a time for them all — about
+ * twenty reads of the database instead of fifteen for every job (a thousand at the garage's start; on an iPhone each one
+ * is a trip to another process). The records of a table come in the same order as a job's own read (the index, then the
+ * key), so the same sorting gives the same lists.
+ */
+export async function loadOrderBundles(orders: Order[]): Promise<(OrderBundle | undefined)[]> {
+  if (!orders.length) return [];
+  const ids = orders.map((o) => o.id);
+  const [settings, customers, vehicles, items, versions, decisions, inspections, payments, invoices, debts, events, messages, incidents, claims, notes, mechanics] = await Promise.all([
+    getSettings(),
+    db.customers.bulkGet([...new Set(orders.map((o) => o.customerId))]),
+    db.vehicles.bulkGet([...new Set(orders.map((o) => o.vehicleId))]),
+    db.items.where('orderId').anyOf(ids).toArray().then(byOrder),
+    db.versions.where('orderId').anyOf(ids).toArray().then(byOrder),
+    db.decisions.where('orderId').anyOf(ids).toArray().then(byOrder),
+    db.inspections.where('orderId').anyOf(ids).toArray().then(byOrder),
+    db.payments.where('orderId').anyOf(ids).toArray().then(byOrder),
+    db.invoices.where('orderId').anyOf(ids).toArray().then(byOrder),
+    db.debts.where('orderId').anyOf(ids).toArray().then(byOrder),
+    db.events.where('orderId').anyOf(ids).toArray().then(byOrder),
+    db.messages.where('orderId').anyOf(ids).toArray().then(byOrder),
+    db.incidents.where('orderId').anyOf(ids).toArray().then(byOrder),
+    db.claims.where('orderId').anyOf(ids).toArray().then(byOrder),
+    db.notes.where('orderId').anyOf(ids).toArray().then(byOrder),
+    (async () => {
+      const want = [...new Set(orders.map((o) => o.mechanicId).filter((m): m is string => !!m))];
+      const got = want.length ? await db.employees.bulkGet(want) : [];
+      return new Map(got.filter((e): e is Employee => !!e).map((e) => [e.id, e]));
+    })(),
+  ]);
+  const customerBy = new Map(customers.filter((c): c is Customer => !!c).map((c) => [c.id, c]));
+  const vehicleBy = new Map(vehicles.filter((v): v is Vehicle => !!v).map((v) => [v.id, v]));
+  // The photos and the damage marks belong to the job's own records: the job of each owner, then one read for all.
+  const ownerJob = new Map<string, string>();
+  const inspJob = new Map<string, string>();
+  for (const id of ids) {
+    ownerJob.set(id, id);
+    for (const i of inspections.get(id) ?? []) (ownerJob.set(i.id, id), inspJob.set(i.id, id));
+    for (const x of items.get(id) ?? []) ownerJob.set(x.id, id);
+    for (const x of versions.get(id) ?? []) ownerJob.set(x.id, id);
+    for (const x of debts.get(id) ?? []) ownerJob.set(x.id, id);
+  }
+  const [marks, media] = await Promise.all([
+    inspJob.size ? db.damageMarks.where('inspectionId').anyOf([...inspJob.keys()]).toArray() : Promise.resolve([] as DamageMark[]),
+    db.media.where('ownerId').anyOf([...ownerJob.keys()]).toArray(),
+  ]);
+  const group = <T,>(list: T[], jobOf: (r: T) => string | undefined) => {
+    const out = new Map<string, T[]>();
+    for (const r of list) {
+      const j = jobOf(r);
+      if (!j) continue;
+      const l = out.get(j);
+      if (l) l.push(r);
+      else out.set(j, [r]);
+    }
+    return out;
+  };
+  const marksBy = group(marks, (m) => inspJob.get(m.inspectionId));
+  const mediaBy = group(media, (m) => ownerJob.get(m.ownerId));
+  return orders.map((order): OrderBundle | undefined => {
+    const id = order.id;
+    const customer = customerBy.get(order.customerId);
+    const vehicle = vehicleBy.get(order.vehicleId);
+    if (!customer || !vehicle) return undefined;
+    const insp = inspections.get(id) ?? [];
+    const pick = (kind: Inspection['kind']) => insp.filter((i) => i.kind === kind).sort((a, c) => Number(c.locked) - Number(a.locked) || a.createdAt.localeCompare(c.createdAt))[0];
+    return remember({
+      order,
+      customer,
+      vehicle,
+      mechanic: order.mechanicId ? mechanics.get(order.mechanicId) : undefined,
+      items: sortedBy(items.get(id) ?? [], 'createdAt').sort(byPosition),
+      versions: sortedBy(versions.get(id) ?? [], 'number'),
+      decisions: sortedBy(decisions.get(id) ?? [], 'decidedAt'),
+      intake: pick('intake'),
+      handover: pick('handover'),
+      marks: marksBy.get(id) ?? [],
+      media: sortedBy(mediaBy.get(id) ?? [], 'createdAt'),
+      payments: sortedBy(payments.get(id) ?? [], 'receivedAt'),
+      invoices: sortedBy(invoices.get(id) ?? [], 'issuedAt'),
+      debts: debts.get(id) ?? [],
+      events: sortedBy(events.get(id) ?? [], 'at'),
+      messages: sortedBy(messages.get(id) ?? [], 'createdAt'),
+      incidents: incidents.get(id) ?? [],
+      claims: claims.get(id) ?? [],
+      notes: sortedBy(notes.get(id) ?? [], 'createdAt'),
+      settings,
+    });
+  });
+}
+
+/**
  * Jobs as a row of a list shows them (v0.37: the archive's sixty latest) — their order, customer and car, lines,
  * versions, invoices, payments, debts and incidents: what the row, its step, its flags and its sums are made of. Their
  * journal, messages, notes, photos and acts are not read (a row shows none of them; a job's journal is the most of
