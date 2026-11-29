@@ -367,7 +367,7 @@ describe('whatsapp outbox', () => {
 
   it('v1.10.3: a request’s car and parts out of its words; «not available» as suppliers write it', () => {
     assert.deepEqual(requestOf('*Toyota Camry 2018*\nVIN: X\n\n1. FRONT BRAKE PADS (04465-33471)\n2. TIE ROD END × 2\n\nPrice?'), { car: 'Toyota Camry 2018', parts: ['FRONT BRAKE PADS', 'TIE ROD END'] });
-    for (const w of ['NISSAN NOT HAVE', 'sorry', 'out of stock', 'we dont have', 'مافي']) assert.ok(NA_WORDS.test(w), w);
-    for (const w of ['have 350', 'available', 'checking']) assert.ok(!NA_WORDS.test(w), w);
+    for (const w of ['NISSAN NOT HAVE', 'NOT HAVE THIS', 'no', 'S: no', 'sorry', 'out of stock', 'we dont have', 'مافي']) assert.ok(NA_WORDS.test(w), w);
+    for (const w of ['have 350', 'available', 'checking', 'no problem, i will check']) assert.ok(!NA_WORDS.test(w), w);
   });
 });

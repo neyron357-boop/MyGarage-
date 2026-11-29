@@ -58,7 +58,7 @@ function cleanGate(g) {
 }
 
 /** «Not available», as suppliers here write it (v1.10.3: the server's own word, when the AI cannot say). */
-export const NA_WORDS = /\b(n\/?a|not\s*(?:available|avail|in\s*stock|have|found)|do\s*n[o']?t\s*have|dont\s*have|no\s*(?:have|stock|available)|out\s*of\s*stock|sor+y|finished)\b|ما\s*في|مافي|لا\s*يوجد|غير\s*متو?فر|ما\s*عند(?:نا|ي)/i;
+export const NA_WORDS = /^\s*(?:S:\s*)?no\.?\s*$|\b(n\/?a|not\s*(?:available|avail|in\s*stock|have|found)|do\s*n[o']?t\s*have|dont\s*have|no\s*(?:have|stock|available)|out\s*of\s*stock|sor+y|finished)\b|ما\s*في|مافي|لا\s*يوجد|غير\s*متو?فر|ما\s*عند(?:نا|ي)/i;
 
 /** A request's parts and car, out of its own words («*Toyota Camry 2018*», «1. FRONT BRAKE PADS (04465-…) × 2»). */
 export function requestOf(text) {
