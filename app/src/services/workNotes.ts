@@ -66,10 +66,13 @@ async function jobsNow(): Promise<{ order: Order; line: { n: string; car: string
   });
 }
 
-/** A message as a line for the AI: its short id, its time, who, its words (a voice message's as written down, a photo's caption). */
-function lineOf(m: WaMessage, id: string | undefined, voice: Map<string, string>): string {
+/**
+ * A message as a line for the AI: its short id, its time, who, its words (a voice message's as written down, a photo's caption).
+ * `them` (v1.14, a customer's chat) — the other side's name when a message does not carry one.
+ */
+export function lineOf(m: WaMessage, id: string | undefined, voice: Map<string, string>, them?: string): string {
   const kind = kindOf(m.type);
-  const who = m.me ? 'Garage' : m.from?.name || m.from?.phone || 'Someone';
+  const who = m.me ? 'Garage' : m.from?.name || them || m.from?.phone || 'Someone';
   const words = (m.text ?? '').replace(/\s+/g, ' ').trim();
   const body =
     kind === 'voice' ? `(voice) ${voice.get(m.id) ?? '…'}` : kind === 'photo' ? `[photo]${words ? ` ${words}` : ''}` : kind === 'video' ? `[video]${words ? ` ${words}` : ''}` : kind === 'text' ? words : `[${kind}]${words ? ` ${words}` : ''}`;
@@ -77,7 +80,7 @@ function lineOf(m: WaMessage, id: string | undefined, voice: Map<string, string>
 }
 
 /** What is not talk: a message WhatsApp itself put there, one deleted. */
-const quiet = (m: WaMessage) => ['notification', 'e2e_notification', 'gp2', 'revoked', 'call_log', 'protocol'].includes(m.type);
+export const quiet = (m: WaMessage) => ['notification', 'e2e_notification', 'gp2', 'revoked', 'call_log', 'protocol'].includes(m.type);
 
 let running: Promise<number> | undefined;
 /**

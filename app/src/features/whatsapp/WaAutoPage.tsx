@@ -110,6 +110,11 @@ export function WaAutoPage() {
           {langChips('work', s.work.lang)}
         </RowGroup>
 
+        {/* v1.14: the customers' chats — what matters in them into their jobs' notes */}
+        <RowGroup title={t('wa.auto.chats')} note={t('wa.auto.chatsNote')}>
+          <On label={t('wa.auto.chatsNotes')} value={s.chats.notes} onChange={(v) => save('chats', { notes: v })} mark="chats-notes" />
+        </RowGroup>
+
         {/* A company's own group */}
         <RowGroup title={t('wa.auto.client')} note={t('wa.auto.clientNote')}>
           <On label={t('wa.auto.clientOn')} value={s.client.on} onChange={(v) => save('client', { on: v })} mark="client-on" />

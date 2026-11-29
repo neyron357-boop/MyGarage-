@@ -1,6 +1,7 @@
 import { startWaReplies } from './waAsk';
 import { startAskTurns } from './askTurns';
 import { startWorkNotes } from './workNotes';
+import { startClientNotes } from './clientNotes';
 import { startChatStudy } from './chatStudy';
 import { fillPriceBook } from './priceBook';
 import { startWaAuto } from './waAuto';
@@ -30,4 +31,6 @@ export function startWaAsk() {
   startAskTurns();
   // v1.12: the work group's talk into the jobs' notes (the garage's own too)
   startWorkNotes();
+  // v1.14: the customers' chats — what matters in them into their jobs' notes
+  startClientNotes();
 }

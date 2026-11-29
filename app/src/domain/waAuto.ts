@@ -46,6 +46,13 @@ export interface WaAuto {
     /** It goes by itself when the job is ready too (not only by the button). */
     done: boolean;
   };
+  /**
+   * v1.14: the chats with the garage's customers (their numbers in the base, a company's own group): what matters in them read
+   * by the AI into the job's notes (services/clientNotes.ts).
+   */
+  chats: {
+    notes: boolean;
+  };
   /** The boss: what happens to the money, as it happens. */
   boss: {
     to?: WaTarget;
@@ -105,6 +112,7 @@ export const ASK_V = 2;
 export const WA_AUTO: WaAuto = {
   work: { on: true, lang: 'en', checkin: false, agreed: true, done: false, complaint: true, lines: true, mechanics: true, notes: true },
   client: { on: true, lang: 'en', driver: true, mileage: true, lines: true, complaint: false, photos: 1, done: false },
+  chats: { notes: true },
   boss: { on: true, lang: 'en', estimate: true, invoice: true, payment: true, income: true, expense: true, pdf: true, photo: true, daily: true },
   wash: { on: true, words: WASH_WORDS, caption: 'CAR WASH', plate: false },
   ask: { gapSec: 8, max: 15, read: true, prices: 'cost', vat: 'net', prefer: 'oem', turnMin: 20, v: ASK_V },
@@ -118,6 +126,7 @@ export function waAutoOf(kept?: Deep<WaAuto> | null): WaAuto {
   const out = {
     work: { ...WA_AUTO.work, ...k.work },
     client: { ...WA_AUTO.client, ...k.client },
+    chats: { ...WA_AUTO.chats, ...k.chats },
     boss: { ...WA_AUTO.boss, ...k.boss },
     wash: { ...WA_AUTO.wash, ...k.wash },
     ask: { ...WA_AUTO.ask, ...k.ask },

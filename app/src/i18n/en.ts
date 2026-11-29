@@ -2412,6 +2412,9 @@ export const en: typeof ru = {
       complaint: 'Complaint',
       lines: 'Work and parts',
       mechanics: 'Mechanics',
+      chats: 'Chats with customers',
+      chatsNote: 'What matters in a customer’s chat — into their job’s notes. Greetings and thanks are not written.',
+      chatsNotes: 'Into the job’s notes (AI)',
       client: 'Company groups',
       clientNote: "The group is set on the customer's card. The report is a tile in the job's «…» — no prices.",
       clientOn: "Report to the customer's group",
@@ -2505,6 +2508,7 @@ export const en: typeof ru = {
   },
   notes: {
     fromWork: 'Work group · {{span}}',
+    fromClient: 'Customer chat · {{span}}',
     title: 'Notes',
     add: 'Note',
     voice: 'Voice',

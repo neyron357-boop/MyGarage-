@@ -28,6 +28,8 @@ import { DIRS, httpError } from './store.mjs';
  *        /api/ai/translate {text, to}, /api/ai/voice {id} — a chat message translated, a voice message written down
  *        /api/ai/picture {id}, /api/ai/payment {id} — a supplier's prices in a picture; a customer's payment proof
  *        /api/ai/lines {audio}            — a job's lines dictated: name, number, kind, a price when said
+ *        /api/ai/group, /api/ai/client {jobs, lines, earlier, lang, photos, who?} — the work group's talk (v1.12), a
+ *                                         customer's chat (v1.14) into the jobs' notes
  *                                         (audit 27/11; neither kept — the chat's words are never stored)
  *   GET  /api/push/key                   — this server's key for notifications, and whether this device takes them (v0.74, push.mjs)
  *   POST /api/push/subscribe {subscription} · /api/push/unsubscribe — this device takes notifications, or no more
@@ -221,7 +223,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
         if (req.method === 'GET' && parts[2] === 'status') return send(res, 200, ai.status());
         if (req.method === 'POST') {
           // A receipt comes as a picture (v0.50): up to 8 MB; the other questions are a few lines.
-          const body = await readJson(req, parts[2] === 'receipt' ? 8 * 1024 * 1024 : parts[2] === 'car' ? 2 * 1024 * 1024 : parts[2] === 'request' ? 3 * 1024 * 1024 : parts[2] === 'lines' ? 6 * 1024 * 1024 : parts[2] === 'group' ? 256 * 1024 : 16 * 1024);
+          const body = await readJson(req, parts[2] === 'receipt' ? 8 * 1024 * 1024 : parts[2] === 'car' ? 2 * 1024 * 1024 : parts[2] === 'request' ? 3 * 1024 * 1024 : parts[2] === 'lines' ? 6 * 1024 * 1024 : parts[2] === 'group' || parts[2] === 'client' ? 256 * 1024 : 16 * 1024);
           ai.allow(device.id);
           if (parts[2] === 'vin') return send(res, 200, await ai.vin(body.vin));
           if (parts[2] === 'receipt') return send(res, 200, await ai.receipt(body));
@@ -242,17 +244,23 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
           if (parts[2] === 'lines') return send(res, 200, await ai.voiceLines(body));
           // Audit 27/11: a supplier's prices in a picture; a customer's payment proof — the picture from the bridge too.
           // v1.12: the work group's talk — whose job it is; its photos fetched here (from the bridge), small
-          if (parts[2] === 'group') {
+          // v1.14: a customer's chat — the same, with its customer's jobs only
+          if (parts[2] === 'group' || parts[2] === 'client') {
             const images = [];
-            for (const id of (Array.isArray(body.photos) ? body.photos : []).slice(0, 8)) {
+            // v1.14: each photo as the app gives it — `{ id, label }` (its message, its short id in the lines; until v1.14 the
+            // object was taken for an id, and no photo ever reached the AI) or a bare id
+            for (const p of (Array.isArray(body.photos) ? body.photos : []).slice(0, 8)) {
+              const id = typeof p === 'string' ? p : String(p?.id ?? '');
+              const label = typeof p === 'string' ? '' : String(p?.label ?? '').slice(0, 12);
+              if (!id) continue;
               try {
-                const m = await wa?.mediaBytes?.(String(id));
-                if (m && /^image\/(jpeg|png|webp)$/.test(m.type)) images.push({ type: m.type, data: m.bytes.toString('base64') });
+                const m = await wa?.mediaBytes?.(id);
+                if (m && /^image\/(jpeg|png|webp)$/.test(m.type)) images.push({ type: m.type, data: m.bytes.toString('base64'), label });
               } catch {
                 // a photo no longer on WhatsApp's servers: its caption speaks for it
               }
             }
-            return send(res, 200, await ai.group({ ...body, images }));
+            return send(res, 200, await (parts[2] === 'client' ? ai.client({ ...body, images }) : ai.group({ ...body, images })));
           }
           if (parts[2] === 'picture' || parts[2] === 'payment') {
             if (!wa?.mediaBytes) throw httpError(503, 'whatsapp is off');

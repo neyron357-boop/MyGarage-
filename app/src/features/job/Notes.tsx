@@ -469,13 +469,13 @@ function Quote({ note, onGo }: { note: JobNote | 'gone'; onGo: (id: string) => v
  * One note as a message of one's own: on the right, the time in its corner. A swipe to the right answers it
  * (ui/swipeReply.ts); a long press begins picking notes (a tick on the left; a tap then picks or lets go).
  */
-/** v1.12: a note the AI wrote out of the work group's talk — its mark, «Рабочая группа», the talk's time. */
-function NoteFromAi({ span }: { span: string }) {
+/** v1.12: a note the AI wrote out of the work group's talk — its mark, «Рабочая группа», the talk's time; v1.14 — out of the customer's chat. */
+function NoteFromAi({ from, span }: { from: 'work' | 'client'; span: string }) {
   const { t } = useTranslation();
   return (
     <span className="note-ai">
       <AiMark size={14} />
-      {t('notes.fromWork', { span })}
+      {t(from === 'client' ? 'notes.fromClient' : 'notes.fromWork', { span })}
     </span>
   );
 }
@@ -546,7 +546,7 @@ const Bubble = memo(function Bubble({ n, tail, gap, voice, rate, quote, picking,
         ) : (
           <div className="note-bubble" data-tail={tail || undefined} data-kind={n.kind} data-note-ai={n.ai?.from}>
             {/* v1.12: written by the AI out of the work group's talk */}
-            {n.ai && <NoteFromAi span={n.ai.span} />}
+            {n.ai && <NoteFromAi from={n.ai.from} span={n.ai.span} />}
             {q}
             {n.kind === 'voice' ? (
               <VoiceNote n={n} voice={voice} rate={rate} onPlay={onPlay} onSeek={onSeek} onRate={onRate} consumeClick={press.consumeClick} held={press.held} time={time} />

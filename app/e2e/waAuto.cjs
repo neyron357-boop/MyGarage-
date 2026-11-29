@@ -389,6 +389,42 @@ async function playServer(page) {
       await settle(400);
       await shot('phone-08-work-group-note');
     }
+    // v1.14: the customer's own chat read by the AI (played here) into the job's notes — marked «Чат с клиентом»; «ok thanks» alone
+    // — the AI not asked
+    {
+      const r = await page.evaluate(async ({ id }) => {
+        const { db } = await import('/src/db/db.ts');
+        const { waDigits } = await import('/src/domain/whatsapp.ts');
+        const o = await db.orders.get(id);
+        const c = await db.customers.get(o.customerId);
+        const C = `${waDigits(c.phone)}@c.us`;
+        const t = Date.now() - 12 * 60_000;
+        let asked = 0;
+        (await import('/src/services/ai.ts')).setAiTransport(async (path) => {
+          if (path !== 'client') throw new Error('no ai');
+          asked++;
+          return { topics: [{ job: String(o.number), note: 'Клиент: тормоза скрипят сильнее на холодную. Заберёт завтра после 17:00, оплатит картой.', photos: [], messages: ['m1', 'm3'] }] };
+        });
+        (await import('/src/services/claim.ts')).setClaimTransport(async () => true);
+        const { readClientChat } = await import('/src/services/clientNotes.ts');
+        window.__wa.messages[C] = [{ id: `false_${C}_K0`, chat: C, t: t - 60_000, me: false, type: 'chat', text: 'ok thanks', ack: 0 }];
+        const thanks = await readClientChat(C, { now: true });
+        const before = asked;
+        window.__wa.messages[C].push(
+          { id: `false_${C}_K1`, chat: C, t, me: false, type: 'chat', text: 'brakes squeak more when cold. I collect tomorrow after 5, pay by card', ack: 0 },
+          { id: `true_${C}_K2`, chat: C, t: t + 60_000, me: true, type: 'chat', text: 'ok, it will be ready', ack: 3 },
+          { id: `false_${C}_K3`, chat: C, t: t + 120_000, me: false, type: 'chat', text: 'thank you', ack: 0 },
+        );
+        return { thanks, before, n: await readClientChat(C, { now: true }), asked };
+      }, { id: job.id });
+      check(r.thanks === 0 && r.before === 0, 'the customer’s «ok thanks» alone — the AI not asked');
+      check(r.n === 1 && r.asked === 1, 'the customer’s chat — one note on the job');
+      await go(`#/orders/${job.id}?tab=notes`, 1500);
+      await top().locator('[data-note-ai="client"]').first().waitFor({ timeout: 10000 });
+      check(/Чат с клиентом/.test(await top().locator('[data-note-ai="client"] .note-ai').first().innerText()), 'the note says it is the AI’s, from the customer’s chat');
+      await settle(400);
+      await shot('phone-09-customer-chat-note');
+    }
     await ctx.close();
 
     // 6. A PC: the settings, the suppliers with their answers.
@@ -406,6 +442,8 @@ async function playServer(page) {
     await p.waitForTimeout(600);
     await p.screenshot({ path: `${OUT}/pc-01-auto.png` });
     check(await p.evaluate(() => document.querySelector('.wa-auto').getBoundingClientRect().width <= 770), 'PC: the settings are a readable column');
+    // v1.14: the customers' chats into the notes — on by default
+    check(await p.locator('[data-wa-auto="chats-notes"]').isChecked(), 'the customers’ chats — into the notes, on by default');
     await desk.close();
   } catch (e) {
     await current?.screenshot({ path: `${OUT}/failed.png` }).catch(() => undefined);

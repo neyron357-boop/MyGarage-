@@ -101,9 +101,19 @@ ask: the letter of the request it answers ("" if it gives no prices or answers n
   group: (jobs, lines, earlier, lang, photos) =>
     `A car repair garage in Dubai talks in its WhatsApp work group (the manager, the mechanics, the owner). The garage's jobs now:
 ${jobs.length ? jobs.map((j) => `  №${j.n}: ${j.car}${j.plate ? `, plate ${j.plate}` : ''}${j.who ? `, ${j.who}` : ''}${j.what ? ` — ${j.what}` : ''}`).join('\n') : '  (none)'}
-${earlier.length ? `Said before (already noted — for the context only):\n${earlier.map((l) => `  ${l}`).join('\n')}\n` : ''}The new messages, oldest first — each with its id in brackets; a voice message written down as (voice) …; a photo as [photo] with its caption${photos ? ' (the photos are attached in the same order, after this text)' : ''}:
+${earlier.length ? `Said before (already noted — for the context only):\n${earlier.map((l) => `  ${l}`).join('\n')}\n` : ''}The new messages, oldest first — each with its id in brackets; a voice message written down as (voice) …; a photo as [photo] with its caption${photos ? ' (the photos are attached after this text, each under the id of its message: «Photo m2:»)' : ''}:
 ${lines.map((l) => `  ${l}`).join('\n')}
 For each subject talked about in the new messages: job — the number of the job it is about, only when the words, the car, the plate, the customer, the parts, a photo or the talk before tie it to that one job; "garage" — about the garage itself (its tools, supplies, the building, the staff, its money, the day's plan); "none" — small talk, greetings, nothing worth keeping. note — what happened, in ${lang === 'en' ? 'English' : 'Russian'}, a few short lines: who said or did what, what was found, decided, asked, promised, the numbers and prices said; the people by their names. photos — the ids of the photos that belong to it. messages — the ids of the new messages it covers. A subject you cannot tie to one job is "garage" only if it is about the garage, otherwise "none"; never guess a job.`,
+  // v1.14 (the owner: «есть функция, которая запоминает из рабочего чата… такую функцию надо проделать и с клиентами тоже: если я
+  // переписываюсь с клиентом — запоминал важные вещи и прописывал в заметках этого заказа»): a customer's chat with the garage —
+  // only what matters for a job is kept; small talk, thanks and the garage's own estimate or invoice texts are not.
+  client: (jobs, lines, earlier, lang, photos, who) =>
+    `A car repair garage in Dubai writes on WhatsApp with its customer${who ? ` ${who}` : ''}. The customer's jobs at the garage:
+${jobs.map((j) => `  №${j.n}: ${j.car}${j.plate ? `, plate ${j.plate}` : ''}${j.what ? ` — ${j.what}` : ''}`).join('\n')}
+${earlier.length ? `Said before (already noted — for the context only):\n${earlier.map((l) => `  ${l}`).join('\n')}\n` : ''}The new messages, oldest first — each with its id in brackets; "Garage" is the garage; a voice message written down as (voice) …; a photo as [photo] with its caption${photos ? ' (the photos are attached after this text, each under the id of its message: «Photo m2:»)' : ''}:
+${lines.map((l) => `  ${l}`).join('\n')}
+Keep only what matters for a job and is worth remembering: what the customer reports or asks (symptoms, noises, lights, what to do or not do), what they agree to or refuse, prices, discounts and payment said, when they bring or collect the car or pay, what the garage promised (when it is ready, what it costs), places and times, complaints. Not greetings, thanks, "ok", stickers; not the garage's own estimate, invoice or reminder texts (the job has them) — only the customer's answer to them.
+For each such subject: job — the number of the job it is about (one job — what is about their car is that job; several — only when the car, the plate, the parts or the talk tie it to one); "none" — nothing worth keeping, or it cannot be tied to one job. note — in ${lang === 'en' ? 'English' : 'Russian'}, one to four short lines: who said what, what was decided or promised, the numbers and prices said. photos — the ids of the photos that belong to it (the car, a damage, a dashboard, a document). messages — the ids of the new messages it covers. Never guess a job; nothing worth keeping — no subjects.`,
   // v1.10.2 (the owner: «один поставщик сказал not have, но приложение не пошло дальше… должно понимать контекст… искусственный
   // интеллект должен всё это анализировать и по очерёдности идти дальше по поставщикам»): where a supplier's words since a
   // request leave each of its parts — the queue of suppliers asked in turn goes on by it.
@@ -342,8 +352,8 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
   async function ask(text, { kind = 'other', schema, images = [], audio, models: list, timeout = 25_000, thinking = 'low', media, maxOut = 2048 } = {}) {
     if (!key()) throw httpError(503, 'ai off');
     const bodyFor = (model, res) => ({
-      // Each picture under its own label («Picture 1:»…).
-      contents: [{ parts: [{ text }, ...images.flatMap((i, k) => [{ text: `Picture ${k + 1}:` }, { inline_data: { mime_type: i.type, data: i.data } }]), ...(audio ? [{ text: 'Voice message:' }, { inline_data: { mime_type: audio.type, data: audio.data } }] : [])] }],
+      // Each picture under its own label («Picture 1:»…; v1.14: a talk's photo — under its message's id, «Photo m2:»).
+      contents: [{ parts: [{ text }, ...images.flatMap((i, k) => [{ text: i.label ? `Photo ${i.label}:` : `Picture ${k + 1}:` },{ inline_data: { mime_type: i.type, data: i.data } }]), ...(audio ? [{ text: 'Voice message:' }, { inline_data: { mime_type: audio.type, data: audio.data } }] : [])] }],
       generationConfig: {
         temperature: 0,
         // v1.13: what the answer may take — a long invoice (40 lines) needs more than 2 048, cut short it gave no JSON and
@@ -504,6 +514,43 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
   }
 
   const carLine = (c) => [c.year, c.make, c.model, c.engine].filter(Boolean).join(' ');
+
+  /**
+   * A talk put into the jobs' notes: the work group's (v1.12) or a customer's chat (v1.14, `talk: 'client'` — its jobs only,
+   * `who` — the customer). Each subject's job (one of the list — or the garage's own, in the work group only), its note, its
+   * photos (looked at small) and messages.
+   */
+  async function talkNotes({ jobs = [], lines = [], earlier = [], lang = 'ru', images = [], who = '' } = {}, talk) {
+    const js = (Array.isArray(jobs) ? jobs : []).slice(0, 60).map((j) => ({ n: String(j?.n ?? '').slice(0, 12), car: String(j?.car ?? '').slice(0, 60), plate: String(j?.plate ?? '').slice(0, 30), who: String(j?.who ?? '').slice(0, 60), what: String(j?.what ?? '').slice(0, 120) })).filter((j) => j.n);
+    const ls = (Array.isArray(lines) ? lines : []).slice(-60).map((l) => String(l).slice(0, 600));
+    const before = (Array.isArray(earlier) ? earlier : []).slice(-8).map((l) => String(l).slice(0, 300));
+    if (!ls.length || (talk === 'client' && !js.length)) throw httpError(400, 'nothing to read');
+    // v1.14: each photo under its message's short id («Photo m2:»), as the lines name it
+    const pics = (Array.isArray(images) ? images : []).slice(0, 8).map((p) => ({ ...picOf(p), ...(p?.label ? { label: String(p.label).slice(0, 12) } : {}) }));
+    const lng = lang === 'en' ? 'en' : 'ru';
+    const name = String(who ?? '').slice(0, 60);
+    const key = createHash('sha1').update(JSON.stringify([js, ls, before, lng, ...(talk === 'client' ? [name] : []), pics.map((p) => createHash('sha1').update(p.data).digest('hex'))])).digest('hex');
+    return cached(`${talk === 'client' ? 'client' : 'group'}:1:${key}`, talk === 'client' ? 'client' : 'group', async () => {
+      const { value } = await json(
+        talk === 'client' ? P.client(js, ls, before, lng, pics.length, name) : P.group(js, ls, before, lng, pics.length),
+        {
+          type: 'object',
+          properties: { topics: { type: 'array', items: { type: 'object', properties: { job: { type: 'string' }, note: { type: 'string' }, photos: { type: 'array', items: { type: 'string' } }, messages: { type: 'array', items: { type: 'string' } } }, required: ['job', 'note', 'photos', 'messages'] } } },
+          required: ['topics'],
+        },
+        { kind: talk === 'client' ? 'client' : 'group', ...(pics.length ? { images: pics, media: 'low' } : {}), thinking: 'low', timeout: 90_000, maxOut: 4096 },
+      );
+      const nums = new Set(js.map((j) => j.n));
+      const topics = (Array.isArray(value.topics) ? value.topics : [])
+        .map((t) => {
+          const raw = String(t?.job ?? '').trim().toLowerCase().replace(/^№\s*/, '');
+          const job = raw === 'garage' && talk !== 'client' ? 'garage' : nums.has(raw) ? raw : 'none';
+          return { job, note: String(t?.note ?? '').trim().slice(0, 2000), photos: (Array.isArray(t?.photos) ? t.photos : []).map(String).slice(0, 12), messages: (Array.isArray(t?.messages) ? t.messages : []).map(String).slice(0, 60) };
+        })
+        .filter((t) => t.job !== 'none' && t.note);
+      return { topics };
+    });
+  }
 
   return {
     on: () => !!key(),
@@ -804,35 +851,12 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
      * v1.12: the garage's work group — its new messages (and a few before, for the context), the jobs now, a few of the
      * photos (small): each subject's job (or the garage, or nothing), its note, its photos and messages. Kept by its words.
      */
-    async group({ jobs = [], lines = [], earlier = [], lang = 'ru', images = [] } = {}) {
-      const js = (Array.isArray(jobs) ? jobs : []).slice(0, 60).map((j) => ({ n: String(j?.n ?? '').slice(0, 12), car: String(j?.car ?? '').slice(0, 60), plate: String(j?.plate ?? '').slice(0, 30), who: String(j?.who ?? '').slice(0, 60), what: String(j?.what ?? '').slice(0, 120) })).filter((j) => j.n);
-      const ls = (Array.isArray(lines) ? lines : []).slice(-60).map((l) => String(l).slice(0, 600));
-      const before = (Array.isArray(earlier) ? earlier : []).slice(-8).map((l) => String(l).slice(0, 300));
-      if (!ls.length) throw httpError(400, 'nothing to read');
-      const pics = (Array.isArray(images) ? images : []).slice(0, 8).map((p) => picOf(p));
-      const lng = lang === 'en' ? 'en' : 'ru';
-      const key = createHash('sha1').update(JSON.stringify([js, ls, before, lng, pics.map((p) => createHash('sha1').update(p.data).digest('hex'))])).digest('hex');
-      return cached(`group:1:${key}`, 'group', async () => {
-        const { value } = await json(
-          P.group(js, ls, before, lng, pics.length),
-          {
-            type: 'object',
-            properties: { topics: { type: 'array', items: { type: 'object', properties: { job: { type: 'string' }, note: { type: 'string' }, photos: { type: 'array', items: { type: 'string' } }, messages: { type: 'array', items: { type: 'string' } } }, required: ['job', 'note', 'photos', 'messages'] } } },
-            required: ['topics'],
-          },
-          { kind: 'group', ...(pics.length ? { images: pics, media: 'low' } : {}), thinking: 'low', timeout: 90_000, maxOut: 4096 },
-        );
-        const nums = new Set(js.map((j) => j.n));
-        const topics = (Array.isArray(value.topics) ? value.topics : [])
-          .map((t) => {
-            const raw = String(t?.job ?? '').trim().toLowerCase().replace(/^№\s*/, '');
-            const job = raw === 'garage' ? 'garage' : nums.has(raw) ? raw : 'none';
-            return { job, note: String(t?.note ?? '').trim().slice(0, 2000), photos: (Array.isArray(t?.photos) ? t.photos : []).map(String).slice(0, 12), messages: (Array.isArray(t?.messages) ? t.messages : []).map(String).slice(0, 60) };
-          })
-          .filter((t) => t.job !== 'none' && t.note);
-        return { topics };
-      });
-    },
+    group: (q) => talkNotes(q, 'work'),
+    /**
+     * v1.14: a customer's chat — the same, with that customer's jobs only and the customer's own question: what matters for a
+     * job (what they report, agree, refuse, promise; prices and times said); never «garage». Kept by its words.
+     */
+    client: (q) => talkNotes(q, 'client'),
 
     /**
      * v1.10.2: where a supplier's words since a request leave each of its parts — has · no · checking · question · none

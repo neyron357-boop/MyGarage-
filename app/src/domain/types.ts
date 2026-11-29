@@ -627,9 +627,9 @@ export interface JobNote {
   replyTo?: string;
   /**
    * v1.12: written by the garage's AI out of the work group's talk (services/workNotes.ts): the talk's time («10:02–10:15»),
-   * the messages it covers (WhatsApp's ids).
+   * the messages it covers (WhatsApp's ids). v1.14: `client` — out of a customer's chat (services/clientNotes.ts).
    */
-  ai?: { from: 'work'; span: string; msgs?: string[] };
+  ai?: { from: 'work' | 'client'; span: string; msgs?: string[] };
   createdAt: string;
 }
 

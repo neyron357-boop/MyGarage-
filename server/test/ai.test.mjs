@@ -323,6 +323,35 @@ describe('v0.86: the labour line, a supplier’s answer, who chats are — light
     await assert.rejects(ai.group({ jobs: [], lines: [] }), /nothing to read/);
   });
 
+  it('v1.14: a customer’s chat — its own question, the customer named; its jobs only, never «garage»; no job — not asked; kept', async () => {
+    let body = null;
+    const { f, seen } = fake([
+      [
+        /generateContent/,
+        (url, init) => {
+          body = JSON.parse(String(init.body));
+          return answer({ topics: [{ job: '412', note: 'Клиент: стук справа спереди на кочках; заберёт в четверг после 18:00.', photos: ['m2'], messages: ['m1', 'm2', 'm3'] }, { job: 'garage', note: 'x', photos: [], messages: [] }, { job: '358', note: 'чужой заказ', photos: [], messages: [] }] });
+        },
+      ],
+    ]);
+    const ai = createAi({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'mg-ai-c-')), env: { GEMINI_API_KEY: 'k' }, fetchImpl: f });
+    const q = { jobs: [{ n: '412', car: 'Nissan Patrol 2019', plate: 'DXB A 12345', who: '', what: 'noise front' }], lines: ['[m1] 10:02 Omar: knocking front right on bumps', '[m2] 10:03 Omar: [photo] here', '[m3] 10:05 Garage: ok, bring it Thursday', '[m4] 10:06 Omar: thursday after 6'], earlier: [], lang: 'ru', who: 'Omar Khalid', images: [{ type: 'image/jpeg', data: 'A'.repeat(800), label: 'm2' }] };
+    const r = await ai.client(q);
+    assert.deepEqual(r.topics.map((t) => t.job), ['412']);
+    const prompt = body.contents[0].parts.map((p) => p.text ?? '').join('');
+    assert.match(prompt, /with its customer Omar Khalid/);
+    assert.match(prompt, /№412: Nissan Patrol 2019, plate DXB A 12345/);
+    assert.match(prompt, /not the garage's own estimate, invoice or reminder texts/);
+    assert.doesNotMatch(prompt, /work group/);
+    // the photo under its message's id
+    assert.ok(body.contents[0].parts.some((p) => p.text === 'Photo m2:'));
+    // the same words — kept; the work group's question of the same words is another one
+    await ai.client(q);
+    assert.equal(seen.length, 1);
+    assert.equal(ai.status().usage.today.byKind.client, 1);
+    await assert.rejects(ai.client({ ...q, jobs: [] }), /nothing to read/);
+  });
+
   it('says who chats are; a role it was not asked for is left out', async () => {
     const { f } = fake([[/generateContent/, () => answer({ chats: [{ id: 'c1', role: 'supplier', confidence: 0.9 }, { id: 'zz', role: 'customer', confidence: 1 }, { id: 'c2', role: 'boss', confidence: 1 }] })]]);
     const ai = createAi({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'mg-ai-c-')), env: { GEMINI_API_KEY: 'k' }, fetchImpl: f });

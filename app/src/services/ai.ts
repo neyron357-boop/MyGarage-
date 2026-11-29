@@ -32,7 +32,7 @@ import { namedByParts, partNames, partsKey } from '../domain/labourName';
  * определения VIN.»): not to come back without his word.
  */
 
-export type AiPath = 'vin' | 'part-name' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group';
+export type AiPath = 'vin' | 'part-name' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client';
 type Transport = (path: AiPath, body: unknown) => Promise<unknown>;
 let transport: Transport | undefined;
 /** The server's part played by a test (and by the browser scenario). */
@@ -471,6 +471,19 @@ export async function aiGroupNotes(q: { jobs: { n: string; car: string; plate: s
   if (!aiOn() || !q.lines.length) return undefined;
   try {
     return (await askAi<{ topics: { job: string; note: string; photos: string[]; messages: string[] }[] }>('group', q, `group:${q.lines.at(-1)?.slice(0, 30)}`, 120_000)).topics ?? [];
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * v1.14: a customer's chat — the same, with the customer's own jobs and name (`who`): what matters in the talk, each subject's
+ * job of theirs (never «garage»). Not answered — `undefined` (read again later); a server before v1.14 — the same (404).
+ */
+export async function aiClientNotes(q: { jobs: { n: string; car: string; plate: string; who: string; what: string }[]; lines: string[]; earlier: string[]; lang: 'ru' | 'en'; photos: { id: string; label: string }[]; who: string }): Promise<{ job: string; note: string; photos: string[]; messages: string[] }[] | undefined> {
+  if (!aiOn() || !q.lines.length || !q.jobs.length) return undefined;
+  try {
+    return (await askAi<{ topics: { job: string; note: string; photos: string[]; messages: string[] }[] }>('client', q, `client:${q.lines.at(-1)?.slice(0, 30)}`, 120_000)).topics ?? [];
   } catch {
     return undefined;
   }
