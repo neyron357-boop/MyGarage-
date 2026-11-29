@@ -11449,3 +11449,141 @@ button.supplier-papers .supplier-stats {
 .sheet-delete {
   color: var(--app-label-2);
 }
+
+/* ---------- v1.06.2 — the design audit of the job's lines and the part's card (calm, even, one accent) ---------- */
+/* A draft's mark says nothing: its room kept, the lines' words in one column. */
+.line-mark-none {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+}
+/* Work and services: a square as wide as a part's photo, their sign in it — the words of every line start in one place. */
+.kind-thumb {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  color: var(--app-label-2);
+  background: var(--app-fill, rgba(120, 120, 128, 0.12));
+}
+/* A labour charge's words after «:» — under its name, quieter. */
+.labour-detail {
+  font-size: 13px;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+/* A part with no photo: a quiet square with a small camera — not a dashed «fill me». */
+.part-thumb[data-empty] {
+  background: var(--app-fill, rgba(120, 120, 128, 0.12));
+  box-shadow: none;
+  outline: 0;
+  color: var(--app-label-3);
+}
+/* The grip ≡: there, but quiet. */
+.sort-grip {
+  color: color-mix(in srgb, var(--app-label-3) 70%, transparent);
+}
+/* A row of chips that goes on sideways: its edge fades (a chip cut by the screen's edge read as a mistake). */
+.chip-row.fade-row {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  padding-right: 28px;
+}
+/* The usual jobs: the name cut inside the chip, its price always there. */
+.chip.quick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(280px, 78vw);
+}
+.quick-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chip.quick-chip .chip-note {
+  flex-shrink: 0;
+}
+/* The tiles under the lines: as wide as each other, all in sight, their words on two lines if they must; signs quiet. */
+.add-row.add-extras > .add-extra {
+  min-width: 0;
+  color: var(--app-label-2);
+}
+.add-row.add-extras .add-extra-word {
+  white-space: normal;
+  text-align: center;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.add-row > .add-btn.add-one {
+  min-height: 50px;
+}
+/* A mechanic on the job: a tint and a ring, not the accent's loud fill. */
+.chip.mechanic-chip[data-active='true'] {
+  color: var(--mantine-color-text);
+  background: color-mix(in srgb, var(--mantine-color-cobalt-6) 12%, var(--app-card));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--mantine-color-cobalt-6) 55%, transparent);
+}
+/* A paper of the car still to photograph: the words plain, the camera in the accent. */
+.chip.vin-chip[data-empty] {
+  color: var(--mantine-color-text);
+  font-weight: 500;
+}
+.chip.vin-chip[data-empty] > svg {
+  color: var(--mantine-color-cobalt-6);
+}
+/* «Согласен лично» — a round ✓ beside the main button. */
+.bar-round {
+  flex: 0 0 48px;
+}
+/* The part's name is its card's title. */
+.line-name-input {
+  font-size: 20px !important;
+  font-weight: 600 !important;
+}
+/* No picture yet: «Фото» a small pill, not a big square alone. */
+.line-media[data-alone] .line-media-add {
+  --tile: auto;
+  flex: 0 0 auto;
+  width: auto;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  border-radius: 999px;
+  color: var(--mantine-color-text);
+  background: var(--app-card);
+}
+.line-media[data-alone] .line-media-add svg {
+  width: 20px;
+  height: 20px;
+  color: var(--mantine-color-cobalt-6);
+}
+[data-mantine-color-scheme='dark'] .line-media[data-alone] .line-media-add {
+  background: var(--app-soft);
+}
+/* The discount folded while there is none: one row. */
+.line-off-closed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.line-off-closed .line-off-none {
+  margin-left: auto;
+  color: var(--app-label-2);
+}
+/* The sums under the prices: the sheet's own step from the group above (they were glued to it). */
+.line-sum {
+  margin-top: 0;
+}
+/* Under the floating bottom buttons: a taller, denser fade — no «Total» or «9» peeking between them. */
+.screen:has(> .screen-bottom > .sticky-bar) {
+  --edge-h: calc(env(safe-area-inset-bottom, 0px) + 116px);
+}
+.screen[data-tabbar='true']:has(> .screen-bottom > .sticky-bar) {
+  --edge-h: calc(var(--bar-zone) + 116px);
+}

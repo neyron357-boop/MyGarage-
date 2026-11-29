@@ -1,3 +1,5 @@
+import { IconChevronRight } from '@tabler/icons-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatAed } from '../../domain/money';
 import type { Lang, OrderItem } from '../../domain/types';
@@ -29,6 +31,16 @@ export function LineOffRow({ value, onChange }: { value: LineOff; onChange: (v: 
   const { t } = useTranslation();
   const lang = useLang();
   const amount = !!value && 'grossFils' in value;
+  // Folded while there is none (v1.06.2, the design audit: five chips the whole width every time, for a thing done rarely).
+  const [open, setOpen] = useState(!!value);
+  if (!open && !value)
+    return (
+      <div className="ios-row clickable line-off-closed" role="button" tabIndex={0} onClick={() => (haptic('selection'), setOpen(true))} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setOpen(true))} data-line-off-open>
+        <span className="label">{t('lineOff.title')}</span>
+        <span className="line-off-none">{t('lineOff.none')}</span>
+        <IconChevronRight size={18} color="var(--mantine-color-gray-5)" aria-hidden />
+      </div>
+    );
   return (
     <>
       <div className="ios-row line-off-row">

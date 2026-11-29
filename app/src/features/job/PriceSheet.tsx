@@ -88,8 +88,9 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
   if (total && total.gross) {
     cells.push({ key: 'total', label: t('qi.sumClient'), fils: total.gross, note: mode === 'none' ? t('qi.sumNoVat') : t('qi.sumVat', { vat: formatAed(total.vat, uiLang, false) }) });
     if (paid !== undefined) {
-      cells.push({ key: 'cost', label: part ? t('qi.sumCost') : t('outsource.cost'), fils: paid });
-      cells.push({ key: 'margin', label: part ? t('qi.sumMargin') : t('qi.sumLeft'), fils: total.gross - paid, tone: total.gross >= paid ? 'good' : 'bad' });
+      const bought = cost !== undefined ? roundFils(cost * qty) : paid;
+      cells.push({ key: 'cost', label: part ? t('qi.sumCost') : t('outsource.cost'), fils: paid, note: part ? (paid > bought ? t('qi.sumVat', { vat: formatAed(paid - bought, uiLang, false) }) : t('qi.sumNoVat')) : undefined });
+      cells.push({ key: 'margin', label: part ? t('qi.sumMargin') : t('qi.sumLeft'), fils: total.gross - paid, tone: total.gross >= paid ? 'good' : 'bad', note: total.gross > 0 ? `${Math.round(((total.gross - paid) / total.gross) * 100)} %` : undefined });
     }
   }
   return (
@@ -99,6 +100,7 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
           {costs && (
             <FormRow label={<PriceLabel word={t('price.cost')} note={[qty !== 1 ? t('job.hist.each') : '', t('qi.sumNoVat')].filter(Boolean).join(' · ')} />}>
               <MoneyInput
+                bare
                 label={undefined}
                 ariaLabel={t('price.cost')}
                 value={cost}
@@ -112,8 +114,8 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
               />
             </FormRow>
           )}
-          <FormRow label={<PriceLabel word={t('price.sell')} note={[qty !== 1 ? t('job.hist.each') : '', mode === 'incl' ? t('price.withVat') : mode === 'none' ? t('qi.sumNoVat') : t('qi.sumNoVat')].filter(Boolean).join(' · ')} />}>
-            <MoneyInput label={undefined} ariaLabel={t('price.sell')} value={price} autoFocus={!costs} leftSection={qty !== 1 ? `${qty} ×` : undefined} onChange={setPrice} />
+          <FormRow label={<PriceLabel word={t('price.sell')} note={[qty !== 1 ? t('job.hist.each') : '', mode === 'incl' ? t('price.withVat') : t('qi.sumNoVat')].filter(Boolean).join(' · ')} />}>
+            <MoneyInput bare label={undefined} ariaLabel={t('price.sell')} value={price} autoFocus={!costs} leftSection={qty !== 1 ? `${qty} ×` : undefined} onChange={setPrice} />
           </FormRow>
           <LineOffRow value={off} onChange={setOff} />
         </div>

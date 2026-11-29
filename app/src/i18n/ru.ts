@@ -503,9 +503,9 @@ export const ru = {
   payShot: { transfer: 'Перевод', card: 'Карта', record: 'Записать', onShot: 'на скрине {{sum}}', saved: 'Оплата записана' },
   buy: { title: 'Заказать', supplier: 'Поставщик', none: 'Нет деталей с ценами поставщиков', when: 'Когда', go: 'Заказать · {{n}}', whens: { soon: 'Заберём сейчас', evening: 'Сегодня 17:00', morning: 'Завтра 9:00', deliver: 'Привезите' }, kind: { oem: 'оригинал', aftermarket: 'копия', used: 'б/у' } },
   qa: { title: 'Добавить', addedN: 'Добавлено · {{n}}', undo: 'Убрать {{name}}', addTyped: 'Добавить «{{name}}»', add: 'Добавить', labor: 'Работа', kind: 'Что добавить', auto: 'Авто', autoPlaceholder: 'Запчасть, работа или услуга', fixed: 'исправлено', templates: 'Шаблоны', together: 'Часто вместе', voice: 'Надиктовать', stop: 'Готово', listening: 'Говорите… {{time}}', hearing: 'ИИ слушает…', voiceNone: 'Не расслышал — скажите ещё раз', have: '✓ уже есть', bought: 'брали у {{who}} · {{price}}' },
-  price: { add: 'Добавить цену', word: 'Цена', cost: 'Закупка', sell: 'Продажа', withVat: 'с VAT', noCarN: 'Без машины · {{n}}' },
+  price: { add: 'Добавить цену', word: 'Цена', cost: 'Закупка', sell: 'Цена клиенту', withVat: 'с VAT', noCarN: 'Без машины · {{n}}' },
   // v0.82: скидка строки; лист «Поставщики» заказа.
-  lineOff: { title: 'Скидка', amount: 'Сумма', amountLabel: 'Скидка, AED' },
+  lineOff: { title: 'Скидка', amount: 'Сумма', amountLabel: 'Скидка, AED', none: 'нет' },
   ask: { title: 'Поставщики', parts: 'Детали', who: 'Кому', search: 'Найти поставщика', noParts: 'Нет запчастей', noSuppliers: 'Никого не нашлось', send: 'Отправить · {{n}}', noWa: 'WhatsApp не подключён', sent: 'Отправлено поставщикам: {{n}}', queuedReview: 'Проверьте и отправьте · {{n}}', best: 'Лучшие · {{n}}', textTitle: 'Текст заявки', noNumber: 'Без номера: {{names}}', used: 'б/у', answersFor: '{{make}} · ответил {{n}}', replies: 'отвечает за ~{{time}}', top: 'Главный', soldFor: 'Брали {{part}} для {{model}}', sold: 'Брали: {{part}}' },
   // v0.91.7: прайс-лист — цены из ответов поставщиков.
   // v1.05: мультисканер старых инвойсов поставщиков.
@@ -1215,8 +1215,8 @@ export const ru = {
     sumClient: 'Клиенту',
     sumVat: 'в т. ч. VAT {{vat}}',
     sumNoVat: 'без VAT',
-    sumCost: 'Закупка + VAT',
-    sumMargin: 'Наценка',
+    sumCost: 'Закупка',
+    sumMargin: 'Прибыль',
     sumLeft: 'Остаётся',
     partNo: 'Номер',
     partNoAdd: 'добавить',
@@ -1243,7 +1243,7 @@ export const ru = {
     unitPrice: 'Цена за шт.',
     cost: 'Закупка за шт.',
     costShort: 'Закупка',
-    priceShort: 'Цена',
+    priceShort: 'Цена клиенту',
     costHint: 'По желанию — для отчёта о прибыли',
     subtotal: 'Сумма без VAT',
     vat: 'VAT {{rate}} %',

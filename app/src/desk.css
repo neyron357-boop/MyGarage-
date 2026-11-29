@@ -2598,3 +2598,13 @@ html.desk .list-row[data-below] > .row-hover {
   bottom: auto;
   height: 56px;
 }
+/* v1.06.2: a PC has room — the usual jobs' names whole, the row not faded (it wraps). */
+html.desk .chip.quick-chip {
+  max-width: none;
+}
+html.desk .chip-row.fade-row.wrap,
+html.desk .chip-row.fade-row:has(> .quick-chip) {
+  -webkit-mask-image: none;
+  mask-image: none;
+  padding-right: 0;
+}

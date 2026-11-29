@@ -1199,8 +1199,11 @@ export function MoneyInput({
   leftSection,
   big,
   readOnly,
+  bare,
 }: {
   label: ReactNode;
+  /** v1.06.2: without «AED» after it — a sheet where every figure is in dirhams (a line's prices). */
+  bare?: boolean;
   /** Shown, not typed in (the sum a sheet acts on as it is). */
   readOnly?: boolean;
   /** In a row whose label is beside it: the field's name for screen readers (and tests). */
@@ -1219,10 +1222,12 @@ export function MoneyInput({
 }) {
   // A filled-in amount reads as the app writes amounts: "31,5" in Russian, "31.5" in English.
   const lang = useLang();
-  // Two figures after the point when there are any (v1.06.1, the audit of 29/11: «202.5» beside «637.88»).
+  // Two figures after the point, always (v1.06.2, the design audit: «45» in the field, «47.25» in the sums under it); a tap
+  // selects the figure, so typing replaces it.
   const asText = (fils: number | undefined) => {
-    if (fils === undefined) return '';
-    const s = fils % 100 === 0 ? String(fils / 100) : (fils / 100).toFixed(2);
+    // none — the grey «0» of an empty field (not a black «0,00»)
+    if (fils === undefined || fils === 0) return '';
+    const s = (fils / 100).toFixed(2);
     return lang === 'ru' ? s.replace('.', ',') : s;
   };
   const [text, setText] = useState(() => asText(value));
@@ -1250,11 +1255,13 @@ export function MoneyInput({
       }
       leftSectionWidth={leftSection ? 52 : undefined}
       rightSection={
-        <Text size="xs" c="dimmed" fw={600}>
-          AED
-        </Text>
+        bare ? undefined : (
+          <Text size="xs" c="dimmed" fw={600}>
+            AED
+          </Text>
+        )
       }
-      rightSectionWidth={48}
+      rightSectionWidth={bare ? undefined : 48}
       value={text}
       readOnly={readOnly}
       // In a form row (no label above) an empty amount still reads as a field: "0" in grey.
@@ -1263,6 +1270,8 @@ export function MoneyInput({
       autoFocus={autoFocus}
       // Tapping a filled amount selects it, so typing replaces the old price instead of appending.
       onFocus={(e) => e.currentTarget.select()}
+      // Typed «45» reads «45,00» once the finger is off it.
+      onBlur={() => setText((x) => (x.trim() ? asText(parseAed(x) ?? undefined) || x : x))}
       styles={{ input: { fontVariantNumeric: 'tabular-nums' } }}
       onChange={(e) => {
         setText(e.currentTarget.value);

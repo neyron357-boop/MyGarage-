@@ -333,8 +333,9 @@ export function LineSheet({
     if (kind === 'part' && cost !== undefined) {
       const same = !!item && cost === item.costPriceFils && (qty || 1) === item.qty;
       const paid = itemCostPaid({ kind: 'part', costPriceFils: cost, qty: qty || 1, vatRateBp: priced.vatRateBp, purchaseVatFils: same ? item?.purchaseVatFils : undefined });
-      cells.push({ key: 'cost', label: t('qi.sumCost'), fils: paid });
-      cells.push({ key: 'margin', label: t('qi.sumMargin'), fils: lineTotal.gross - paid, tone: lineTotal.gross >= paid ? 'good' : 'bad' });
+      const bought = roundFils(cost * (qty || 1));
+      cells.push({ key: 'cost', label: t('qi.sumCost'), fils: paid, note: paid > bought ? t('qi.sumVat', { vat: formatAed(paid - bought, uiLang, false) }) : t('qi.sumNoVat') });
+      cells.push({ key: 'margin', label: t('qi.sumMargin'), fils: lineTotal.gross - paid, tone: lineTotal.gross >= paid ? 'good' : 'bad', note: lineTotal.gross > 0 ? `${Math.round(((lineTotal.gross - paid) / lineTotal.gross) * 100)} %` : undefined });
     } else if (out && cost !== undefined) {
       // What we pay them is per one, as the price (a service's quantity — v0.68).
       const paid = roundFils(cost * lineQty);
@@ -369,7 +370,7 @@ export function LineSheet({
       photos: kept,
     });
   return (
-    <Modal opened={opened} onClose={onClose} title={item ? itemTitle(item, b.order.docLanguage) || t(service ? 'job.addService' : kind === 'labor' ? 'job.addWork' : 'job.addPart') : service ? t('qi.addService') : kind === 'labor' ? t('qi.addWork') : t('qi.addPart')} classNames={{ content: 'sheet-grouped' }}>
+    <Modal opened={opened} onClose={onClose} title={item ? t(service ? 'job.addService' : kind === 'labor' ? 'job.addWork' : 'job.addPart') : service ? t('qi.addService') : kind === 'labor' ? t('qi.addWork') : t('qi.addPart')} classNames={{ content: 'sheet-grouped' }}>
       <Stack gap="lg">
         {!item && !typing && (suggestions?.top.length ?? 0) > 0 && (
           // The usual ones, one tap each: two columns of tiles (name, last price) — all in sight, none off the side.
@@ -422,6 +423,8 @@ export function LineSheet({
         <div className="ios-group">
           <div className="ios-row left line-name">
             <Autocomplete
+              // v1.06.2: the name is the card's title — set as one
+              classNames={{ input: 'line-name-input' }}
               aria-label={nameLabel}
               placeholder={service ? t('qi.servicePlaceholder') : kind === 'labor' ? t('qi.workPlaceholder') : t('qi.partPlaceholder')}
               data={names}
@@ -520,9 +523,19 @@ export function LineSheet({
                 <QtyStepper value={qty} onChange={setQty} label={t('qi.qty')} />
               </FormRow>
             )}
+            {/* VAT first (v1.06.2, the design audit): between the cost and the price it split «bought for — sold for» */}
+            <FormRow label="VAT">
+              <SegmentedControl
+                value={mode}
+                onChange={(m) => setMode(m as VatMode)}
+                aria-label={t('item.vatMode.label')}
+                data={(['add', 'incl', 'none'] as const).map((m) => ({ value: m, label: t(`item.vatShort.${m}`, { rate }) }))}
+              />
+            </FormRow>
             {(kind === 'part' || out) && (
               <FormRow label={out ? t('outsource.cost') : <PriceLabel word={t('qi.costShort')} note={[counts && (qty ?? 1) > 1 ? t('job.hist.each') : '', t('qi.sumNoVat')].filter(Boolean).join(' · ')} />}>
                 <MoneyInput
+                  bare
                   label={undefined}
                   ariaLabel={out ? t('outsource.cost') : t('qi.cost')}
                   value={cost}
@@ -533,17 +546,9 @@ export function LineSheet({
                 />
               </FormRow>
             )}
-            {/* VAT before the price (v1.06.1, the audit of 29/11): how the price is typed is chosen before it is typed. */}
-            <FormRow label="VAT">
-              <SegmentedControl
-                value={mode}
-                onChange={(m) => setMode(m as VatMode)}
-                aria-label={t('item.vatMode.label')}
-                data={(['add', 'incl', 'none'] as const).map((m) => ({ value: m, label: t(`item.vatShort.${m}`, { rate }) }))}
-              />
-            </FormRow>
-            <FormRow label={<PriceLabel word={kind === 'part' ? t('qi.priceShort') : t('qi.price')} note={[counts && (qty ?? 1) > 1 ? t('job.hist.each') : '', mode === 'incl' ? t('price.withVat') : t('qi.sumNoVat')].filter(Boolean).join(' · ')} />}>
-              <MoneyInput label={undefined} ariaLabel={kind === 'part' ? t('qi.unitPrice') : t('qi.price')} value={price} onChange={setPrice} />
+            {/* The customer's price: «за шт.» when there are several (its VAT is the switch above — not said again) */}
+            <FormRow label={<PriceLabel word={kind === 'part' ? t('qi.priceShort') : t('qi.price')} note={counts && (qty ?? 1) > 1 ? t('job.hist.each') : ''} />}>
+              <MoneyInput bare label={undefined} ariaLabel={kind === 'part' ? t('qi.unitPrice') : t('qi.price')} value={price} onChange={setPrice} />
             </FormRow>
             <LineOffRow value={off} onChange={setOff} />
           </RowGroup>
@@ -785,8 +790,8 @@ function QtyStepper({ value, onChange, label }: { value: number; onChange: (n: n
   const step = (d: number) => onChange(Math.max(1, Math.round((value + d) * 100) / 100));
   return (
     <Group gap={6} wrap="nowrap" className="qty-stepper">
-      <ActionIcon variant="light" color="gray" size={36} radius="xl" aria-label="−" disabled={value <= 1} onClick={() => step(-1)}>
-        <IconMinus size={18} />
+      <ActionIcon variant="light" color="gray" size={30} radius="xl" aria-label="−" disabled={value <= 1} onClick={() => step(-1)}>
+        <IconMinus size={16} />
       </ActionIcon>
       <TextInput
         aria-label={label}
@@ -802,8 +807,8 @@ function QtyStepper({ value, onChange, label }: { value: number; onChange: (n: n
         onBlur={() => setText(String(value))}
         styles={{ input: { textAlign: 'center', fontVariantNumeric: 'tabular-nums' } }}
       />
-      <ActionIcon variant="light" color="gray" size={36} radius="xl" aria-label="+" onClick={() => step(1)}>
-        <IconPlus size={18} />
+      <ActionIcon variant="light" color="gray" size={30} radius="xl" aria-label="+" onClick={() => step(1)}>
+        <IconPlus size={16} />
       </ActionIcon>
     </Group>
   );

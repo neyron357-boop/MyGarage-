@@ -55,7 +55,7 @@ export function LineMedia({
   const word = (k: Tile['kind']) => (k === 'diagram' ? t('ai.diagram') : k === 'sample' ? t('ai.sample') : '');
   return (
     <>
-      <div className="line-media" data-line-media>
+      <div className="line-media" data-line-media data-alone={!tiles.length || undefined}>
         <button type="button" className="line-media-tile line-media-add" aria-label={t('photos.addAria')} onClick={() => input.current?.click()}>
           <IconCameraPlus size={26} stroke={1.7} aria-hidden />
           <span>{t('photos.add')}</span>

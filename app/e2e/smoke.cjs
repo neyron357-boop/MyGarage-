@@ -142,7 +142,7 @@ async function launchBrowser() {
     const dlg = page.locator('.mantine-Modal-content.price-sheet');
     await dlg.waitFor();
     if (cost !== undefined) await dlg.getByLabel('Закупка').fill(String(cost));
-    if (price !== undefined) await dlg.getByLabel('Продажа').fill(String(price));
+    if (price !== undefined) await dlg.getByLabel('Цена клиенту').fill(String(price));
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
     await dlg.waitFor({ state: 'detached' });
   };
@@ -1334,7 +1334,7 @@ async function launchBrowser() {
     await front('.list-row').filter({ hasText: 'Front brake pads replacement' }).click();
     await dlg.getByRole('button', { name: 'Изменить цену' }).click();
     const price = dlg.getByLabel('Изменить цену');
-    if ((await price.inputValue()) !== '126') throw new Error(`the field starts from the price shown, not ${await price.inputValue()}`);
+    if ((await price.inputValue()) !== '126,00') throw new Error(`the field starts from the price shown, not ${await price.inputValue()}`);
     await price.fill('100');
     await shot('35-price-edit');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
@@ -1521,7 +1521,7 @@ async function launchBrowser() {
     await addLine('part', 'Headlight LH');
     // v0.90 (#70): the job's first part, no work of its own — the labour charge came by itself, named by the part, last of
     // the lines. Taken off by hand here: it does not come back on this job (the paint shop's work below is not ours).
-    const labour = front('.list-row').filter({ hasText: /LABOU?R CHARGES?: HEADLIGHT/ }).first();
+    const labour = front('.list-row').filter({ hasText: /LABOU?R CHARGES?[\s\S]*HEADLIGHT/ }).first();
     await labour.waitFor();
     await shot('34a-labour-by-itself');
     await labour.click();
@@ -3476,7 +3476,7 @@ async function launchBrowser() {
     await dlg.locator('.choice-card[data-active="true"] [data-debt-month="2026-05"]').waitFor();
     // v0.63: its invoice left (№302) is under it, picked with the month.
     await dlg.locator('.choice-card[data-active="true"] [data-debt-invoice="302"]').waitFor();
-    if ((await dlg.getByLabel('Сумма').inputValue()) !== '105') throw new Error('the month offered ' + (await dlg.getByLabel('Сумма').inputValue()));
+    if ((await dlg.getByLabel('Сумма').inputValue()) !== '105,00') throw new Error('the month offered ' + (await dlg.getByLabel('Сумма').inputValue()));
     await shot('49b-pay-a-month');
     await dlg.getByRole('button', { name: /^Записать приход/ }).click();
     await dlg.waitFor({ state: 'hidden' });

@@ -105,7 +105,8 @@ function photoTaken() {
   check(after.some((x) => /Клиенту ·[\s\S]*178[.,]50/.test(x)), `its sum is out of «Клиенту · сумма» (441.00 − 262.50 = 178.50: ${after.join(' | ')})`);
 
   // «Согласен», then «Готово»: the dialog says one line will not be on the invoice; the invoice is without it.
-  await page.locator('button:visible', { hasText: 'Согласен' }).last().click();
+  // v1.06.2: «Согласен лично» — a round ✓ beside the main button (its name for screen readers)
+  await page.locator('button:visible[aria-label="Согласен лично"], button:visible:has-text("Согласен")').last().click();
   await page.locator('button:visible', { hasText: /^Готово ·/ }).last().waitFor({ timeout: 10000 });
   await page.locator('button:visible', { hasText: /^Готово ·/ }).last().click();
   await page.locator('[data-unconfirmed-out]').waitFor({ timeout: 10000 });

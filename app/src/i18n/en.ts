@@ -499,9 +499,9 @@ export const en: typeof ru = {
   payShot: { transfer: 'Transfer', card: 'Card', record: 'Record', onShot: 'on the screenshot {{sum}}', saved: 'Payment recorded' },
   buy: { title: 'Order', supplier: 'Supplier', none: 'No parts with suppliers’ prices', when: 'When', go: 'Order · {{n}}', whens: { soon: 'Collect now', evening: 'Today 17:00', morning: 'Tomorrow 9:00', deliver: 'Deliver' }, kind: { oem: 'original', aftermarket: 'copy', used: 'used' } },
   qa: { title: 'Add', addedN: 'Added · {{n}}', undo: 'Remove {{name}}', addTyped: 'Add «{{name}}»', add: 'Add', labor: 'Labor', kind: 'What to add', auto: 'Auto', autoPlaceholder: 'A part, work or a service', fixed: 'fixed', templates: 'Templates', together: 'Often together', voice: 'Dictate', stop: 'Done', listening: 'Speak… {{time}}', hearing: 'The AI is listening…', voiceNone: 'Not heard — say it again', have: '✓ on the job', bought: 'bought from {{who}} · {{price}}' },
-  price: { add: 'Add a price', word: 'Price', cost: 'Cost', sell: 'Sell', withVat: 'with VAT', noCarN: 'Car not said · {{n}}' },
+  price: { add: 'Add a price', word: 'Price', cost: 'Cost', sell: 'Customer price', withVat: 'with VAT', noCarN: 'Car not said · {{n}}' },
   // v0.82: a line's own discount; the job's «Suppliers» sheet.
-  lineOff: { title: 'Discount', amount: 'Amount', amountLabel: 'Discount, AED' },
+  lineOff: { title: 'Discount', amount: 'Amount', amountLabel: 'Discount, AED', none: 'none' },
   ask: { title: 'Suppliers', parts: 'Parts', who: 'To', search: 'Find a supplier', noParts: 'No parts', noSuppliers: 'Nobody found', send: 'Send · {{n}}', noWa: 'WhatsApp is not linked', sent: 'Sent to suppliers: {{n}}', queuedReview: 'Check and send · {{n}}', best: 'Best · {{n}}', textTitle: 'The request', noNumber: 'No number: {{names}}', used: 'used', answersFor: '{{make}} · answered {{n}}', replies: 'answers in ~{{time}}', top: 'Main', soldFor: 'Bought {{part}} for {{model}}', sold: 'Bought: {{part}}' },
   // v1.05: the multi-scanner of the suppliers' old invoices.
   papers: {
@@ -1206,8 +1206,8 @@ export const en: typeof ru = {
     sumClient: 'Customer',
     sumVat: 'incl. VAT {{vat}}',
     sumNoVat: 'no VAT',
-    sumCost: 'Cost + VAT',
-    sumMargin: 'Margin',
+    sumCost: 'Cost',
+    sumMargin: 'Profit',
     sumLeft: 'Left',
     partNo: 'Part no.',
     partNoAdd: 'add',
@@ -1234,7 +1234,7 @@ export const en: typeof ru = {
     unitPrice: 'Price per piece',
     cost: 'Purchase cost per piece',
     costShort: 'Cost',
-    priceShort: 'Price',
+    priceShort: 'Customer price',
     costHint: 'Optional — for the profit report',
     subtotal: 'Before VAT',
     vat: 'VAT {{rate}}%',

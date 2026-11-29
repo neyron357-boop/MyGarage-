@@ -39,7 +39,8 @@ import { IconHelpCircle,
   IconPencil,
   IconPhone,
   IconPhoto,
-  IconPointFilled,
+  IconBuildingStore,
+  IconTool,
   IconRestore,
   IconScale,
   IconSend,
@@ -185,8 +186,9 @@ function LineMark({ item }: { item: OrderItem }) {
     ) : state === 'declined' ? (
       <IconCircleX size={20} stroke={1.9} color="var(--mantine-color-red-6)" aria-hidden />
     ) : (
-      // Not told to the customer yet: a small dot (an empty circle would read as a box to tick).
-      <IconPointFilled size={20} color="var(--app-label-3)" aria-hidden />
+      // Not told to the customer yet: nothing to say (v1.06.2, the design audit: a grey dot on every line of a quote not sent
+      // was noise) — its room kept, so every line's words begin in one column.
+      <span className="line-mark-none" aria-hidden />
     );
   return (
     <span key={state} className={shown.current ? 'line-mark pop-in' : 'line-mark'}>
@@ -994,6 +996,23 @@ export function JobPage() {
               ? { label: t('job.confirm'), icon: IconCheck, color: 'green', full: false, onCommit: () => void run(async () => (await setUnconfirmed([i.id], false), haptic('success'))) }
               : { label: t('job.unconfirm'), icon: IconHelpCircle, color: 'yellow', full: false, onCommit: () => void run(async () => (await setUnconfirmed([i.id], true), haptic('light'))) }
             : undefined;
+  /**
+   * A line's title as the job shows it (v1.06.2, the design audit): a labour charge «LABOR CHARGE: …» — its head, the words after
+   * the colon under it; a part whose name begins with its quantity («2 AXLE SEAL», 2 pcs) — without it (the «2 ×» is under it).
+   * The documents print the name as it is.
+   */
+  const titleOf = (i: OrderItem): { head: string; detail?: string } => {
+    const full = itemTitle(i, docLang) || '—';
+    if (i.kind === 'labor') {
+      const k = full.indexOf(':');
+      if (k > 0 && k < full.length - 1) return { head: full.slice(0, k).trim(), detail: full.slice(k + 1).trim() };
+    }
+    if (i.kind === 'part' && i.qty > 1) {
+      const m = /^(\d+)\s+(?:(?:X|PCS?)\s+)?(?=\S)/i.exec(full);
+      if (m && Number(m[1]) === i.qty) return { head: full.slice(m[0].length).trim() };
+    }
+    return { head: full };
+  };
   const row = (i: OrderItem) => (
     <PickRow
       key={i.id}
@@ -1017,12 +1036,18 @@ export function JobPage() {
             <PartThumb item={i} editable={editable} />
           </Group>
         ) : (
-          <LineMark item={i} />
+          <Group gap={8} wrap="nowrap">
+            <LineMark item={i} />
+            {/* v1.06.2: work and services — their sign in a square as wide as a part's photo (the words in one column) */}
+            <span className="kind-thumb" data-kind={sheetKind(i)} aria-hidden>
+              {sheetKind(i) === 'service' ? <IconBuildingStore size={20} stroke={1.8} /> : <IconTool size={20} stroke={1.8} />}
+            </span>
+          </Group>
         )
       }
       title={
         <Text span inherit td={i.approvalState === 'declined' ? 'line-through' : undefined} c={i.approvalState === 'declined' ? 'dimmed' : undefined}>
-          {itemTitle(i, docLang) || '—'}
+          {titleOf(i).head}
           {!!i.mediaIds?.length && i.kind !== 'part' && <IconPhoto size={15} stroke={1.9} color="var(--mantine-color-dimmed)" aria-label={t('slot.photo')} style={{ marginLeft: 6, verticalAlign: -2 }} />}
           {/* The garage's AI looking at the line's name (v0.86: every line): its mark twinkles after the name. */}
           {i.kind !== 'discount' && <AiLineWork itemId={i.id} />}
@@ -1035,6 +1060,12 @@ export function JobPage() {
         </Text>
       }
       subtitle={dots([
+        // A labour charge's words after «:» (v1.06.2): under its name, quieter — not four lines of capitals.
+        titleOf(i).detail && (
+          <span key="detail" className="labour-detail">
+            {titleOf(i).detail}
+          </span>
+        ),
         // Not confirmed yet (v0.88): said in its own colour — out of the quote and the invoice.
         isUnconfirmed(i) && (
           <span key="unconfirmed" className="line-unconfirmed">
@@ -1055,7 +1086,7 @@ export function JobPage() {
             {t('qty.short', { n: qtyShort(i) })}
           </button>
         ),
-        i.kind === 'part' && i.qty !== 1 ? `${i.qty} × ${formatAed(unitGross(i))}` : '',
+        i.kind === 'part' && i.qty !== 1 ? `${i.qty} × ${formatAed(unitGross(i), lang, false)}` : '',
         // The labour charge priced by the garage's history (v0.90, #70) — said, until a price is typed by hand.
         i.labourGuess && i.unitPriceFils > 0 && i.unitPriceFils === i.labourGuess.fils && (
           <span key="guess" className="labour-guess" data-labour-guess={i.labourGuess.basis} title={t('job.byHistoryN', { n: i.labourGuess.jobs })}>
@@ -1121,7 +1152,7 @@ export function JobPage() {
       grip={
         canPick(i) && lines.length > 1 ? (
           <span className="sort-grip" aria-label={t('job.move')} {...sortGrip(i.id)}>
-            <IconMenu2 size={20} stroke={2} aria-hidden />
+            <IconMenu2 size={18} stroke={1.8} aria-hidden />
           </span>
         ) : undefined
       }
@@ -1353,17 +1384,18 @@ export function JobPage() {
           </Button>
         ) : unpriced.length > 0 ? null : (
           // Not while a part has no price (v1.06.1, the audit of 29/11: a grey button that could not be tapped squeezed «Цена · 2»
-          // under «＋»): the price first, then the customer.
-          <Button variant="default" loading={busy} leftSection={<IconCheck size={18} />} onClick={agreeAll} style={{ flex: '0 0 auto' }}>
-            {t('job.agreedInPerson')}
-          </Button>
+          // under «＋»): the price first, then the customer. v1.06.2 (the design audit: «Send · 409.50» squeezed to «nd · 409.5»):
+          // a round ✓ — its name for the finger that holds it and for screen readers; the main button whole.
+          <ActionIcon variant="default" size={48} radius="xl" loading={busy} onClick={agreeAll} aria-label={t('job.agreedInPerson')} title={t('job.agreedInPerson')} className="bar-round" data-agreed-in-person>
+            <IconCheck size={22} stroke={2.4} />
+          </ActionIcon>
         )}
         {unpriced.length > 0 ? (
           <Button color="orange" loading={busy} leftSection={<IconTag size={18} />} onClick={() => openPrice(unpriced[0])} style={{ flex: 1 }} data-price-missing>
             {t('job.priceMissing', { n: unpriced.length })}
           </Button>
         ) : (
-          <Button loading={busy} leftSection={<IconSend size={18} />} onClick={toClient} style={{ flex: 1 }}>
+          <Button loading={busy} leftSection={<IconSend size={18} />} onClick={toClient} style={{ flex: 1, minWidth: 0 }}>
             {t('job.toClient')} · {formatAed(sum.gross)}
           </Button>
         )}
@@ -1563,7 +1595,7 @@ export function JobPage() {
           who does the job (one or several — each chip on or off by itself), its suppliers. On a phone two rows that
           scroll sideways (v0.71, «2 ряда — поместить капсулы»; v0.57: three rows pushed the job's lines below the screen) — the
           papers first, they are taken as the car comes in; on a PC, beside the lines, they wrap. */}
-      <div className={phone ? 'chip-row job-foot' : 'chip-row wrap job-foot'} aria-label={t('order.mechanic')}>
+      <div className={phone ? 'chip-row job-foot fade-row' : 'chip-row wrap job-foot'} aria-label={t('order.mechanic')}>
         <JobDayChip job={b} fixed={!!lockedMonth} />
         {open && phase !== 'booked' && <DueChip order={b.order} lang={lang} />}
         <VinTile vehicleId={b.vehicle.id} vin={b.vehicle.vin} year={b.vehicle.year} hideEmpty={!open} />
@@ -1736,11 +1768,6 @@ export function JobPage() {
                     {b.versions.length ? t('job.quoteNewUnsent') : t('job.quoteUnsent')}
                   </Text>
                 }
-                right={
-                  <Button variant="light" color="grape" size="compact-md" disabled={unpriced.length > 0} onClick={toClient}>
-                    {t('job.quoteSend')}
-                  </Button>
-                }
               />
             )}
             {sentAt && (
@@ -1784,10 +1811,10 @@ export function JobPage() {
         {(phase === 'look' || phase === 'price') && editable && quick.length > 0 && (
           // Building the quote: the usual jobs for such a complaint, one tap each (name, last price) — under
           // the lines, where the work is added.
-          <div className="chip-row" style={{ marginTop: 12 }} aria-label={t('qi.frequent')}>
+          <div className="chip-row fade-row" style={{ marginTop: 12 }} aria-label={t('qi.frequent')}>
             {quick.map(([name, s]) => (
-              <button key={name} type="button" className="chip" onClick={() => quickAdd(s)}>
-                {name}
+              <button key={name} type="button" className="chip quick-chip" title={name} onClick={() => quickAdd(s)}>
+                <span className="quick-chip-name">{name}</span>
                 <span className="chip-note">
                   {formatAed(s.gross ?? s.price, lang, false)}
                   <PriceFromMark from={s.from} />
