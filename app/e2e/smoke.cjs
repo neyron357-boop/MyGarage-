@@ -474,6 +474,8 @@ async function launchBrowser() {
     before = await cashNow();
     await front('button').filter({ hasText: /^Расход$/ }).first().click();
     await dlg.getByLabel('Сумма').fill('1000');
+    // v1.18.3 (the stress audit of 30/11, Д5): no category is picked by itself.
+    await dlg.getByRole('button', { name: 'Запчасти', exact: true }).first().click();
     await dlg.getByRole('radio', { name: 'В кредит' }).click();
     // v0.61: whom the garage owes is said before it is saved — here a person who paid for it, added in «Найти».
     // v0.99 (audit Ф12): the button is lit — a tap says what is missing, and nothing is saved.
@@ -2439,6 +2441,7 @@ async function launchBrowser() {
     // The expense: paid with other money — not a debt, not the cash box.
     await front('button').filter({ hasText: /^Расход$/ }).first().click();
     await sheet.getByLabel('Сумма').fill('70');
+    await sheet.getByRole('button', { name: 'Прочее', exact: true }).first().click();
     await sheet.getByRole('radio', { name: 'Не из кассы' }).click();
     await sheet.locator('button.chip[data-way="outside"][data-active="true"]').waitFor();
     await shot('39a-expense-outside');

@@ -1266,7 +1266,9 @@ export function MoneyInput({
       readOnly={readOnly}
       // In a form row (no label above) an empty amount still reads as a field: "0" in grey.
       placeholder={label === undefined || big ? '0' : undefined}
-      error={error}
+      // Not an amount (v1.18.3, audit Д3: «12.3456», «1,25,0») — the field says so, nothing is rounded.
+      error={error ?? (text.trim() && parseAed(text) === null ? true : undefined)}
+      data-money-bad={text.trim() && parseAed(text) === null ? 'true' : undefined}
       autoFocus={autoFocus}
       // Tapping a filled amount selects it, so typing replaces the old price instead of appending.
       onFocus={(e) => e.currentTarget.select()}
@@ -1479,9 +1481,9 @@ function ConfirmSheet({
   );
 }
 
-export function SelectCard({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+export function SelectCard({ active, onClick, children, ...rest }: { active: boolean; onClick: () => void; children: ReactNode } & { [k: `data-${string}`]: string | undefined }) {
   return (
-    <UnstyledButton className="choice-card" data-active={active} onClick={onClick}>
+    <UnstyledButton className="choice-card" data-active={active} onClick={onClick} {...rest}>
       {children}
     </UnstyledButton>
   );

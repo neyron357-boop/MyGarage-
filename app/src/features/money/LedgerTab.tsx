@@ -247,8 +247,15 @@ export function EntryDetails({
       if (patch.method) undoable(t('ledger.changedWay', { way: wayLabel(t, patch.method, entry.source === 'payment' ? 'in' : entry.kind) }), () => updateEntry(ref, { method: entry.method ?? 'cash' }));
       else if (patch.date) undoable(t('ledger.changedDay', { day: formatDate(patch.date) }), () => updateEntry(ref, { date: entry.date }));
     });
+  const linkTo = (l: Links) =>
+    entry.source === 'income' ? updateIncome(entry.id, { orderId: l.orderId, vehicleId: l.vehicleId, customerId: l.customerId }) : updateExpense(entry.id, { orderId: l.orderId, vehicleId: l.vehicleId, customerId: l.customerId });
+  // Moved to another job or let go of it — with «Отменить» (v1.18.3, audit Д13: one tap moved an expense, nothing said).
   const relink = (l: Links) =>
-    run(() => (entry.source === 'income' ? updateIncome(entry.id, { orderId: l.orderId, vehicleId: l.vehicleId, customerId: l.customerId }) : updateExpense(entry.id, { orderId: l.orderId, vehicleId: l.vehicleId, customerId: l.customerId })));
+    run(async () => {
+      const was: Links = { orderId: entry.orderId, vehicleId: entry.vehicleId, customerId: entry.customerId };
+      await linkTo(l);
+      undoable(t(l.orderId || l.vehicleId || l.customerId ? 'ledger.changedLink' : 'ledger.unlinked'), () => linkTo(was));
+    });
   const remove = () =>
     run(async () => {
       const removed = await removeEntry(ref);
@@ -269,6 +276,8 @@ export function EntryDetails({
                   await updateEntry(ref, { amountFils });
                   haptic('light');
                   setPricing(false);
+                  // v1.18.3, audit Д9: a new sum — with «Отменить», as the day and the way.
+                  undoable(t('ledger.changedAmount', { sum: formatAed(amountFils) }), () => updateEntry(ref, { amountFils: entry.amountFils }));
                 })
               }
             />

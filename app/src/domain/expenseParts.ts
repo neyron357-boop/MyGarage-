@@ -77,3 +77,16 @@ export function shareVat(vatFils: number, parts: readonly ExpensePart[]): number
   }
   return shares;
 }
+
+/*
+ * The VAT of an expense (v1.18.3, stress audit 30/11, Д6): the sum typed is what was paid, VAT in it — a supplier's
+ * expense (parts, consumables, tools, a subcontractor) has 5 % VAT in it unless the manager says it has none; the VAT was
+ * hidden in a fold and 0 by default, and the report's purchases went without it.
+ */
+export const VAT_IN_CATEGORIES: readonly string[] = ['parts', 'consumables', 'tools', 'subcontract'];
+
+/** The 5 % VAT inside a sum paid (fils), as the receipt's «VAT 5 %» is counted from its total. */
+export function vatInside(grossFils: number, rateBp = 500): number {
+  if (!(grossFils > 0)) return 0;
+  return Math.round(grossFils - (grossFils * 10000) / (10000 + rateBp));
+}

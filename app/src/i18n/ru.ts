@@ -80,6 +80,8 @@ export const ru = {
       left: 'Ушла',
     },
   },
+  // v1.18.3 (стресс-аудит, Д11): набранное в листе денег не теряется.
+  keep: { title: 'Закрыть без сохранения?', body: 'Набранное не сохранится.', close: 'Закрыть' },
   common: {
     share: 'Поделиться',
     close: 'Закрыть',
@@ -1756,6 +1758,10 @@ export const ru = {
     found: 'Найдено {{n}}',
     changedDay: 'День: {{day}}',
     changedCategory: 'Категория изменена',
+    changedAmount: 'Сумма: {{sum}}',
+    changedLink: 'Привязка изменена',
+    unlinked: 'Отвязано',
+    unlink: 'Отвязать',
     addProof: 'Добавить фото',
     closingText: 'Пересчитано {{actual}}, расхождение {{diff}}',
     linkedTitle: 'Расходы и приходы',
@@ -1791,6 +1797,12 @@ export const ru = {
     over: 'Лишние {{sum}}',
     why: { change: 'Сдача', unwritten: 'Не записал расход', owner: 'Взял владелец' },
     reasonChip: { collection: 'Сдал владельцу', adjustment: 'Корректировка', other: 'Другое' },
+    // v1.18.3 (стресс-аудит, Д12, Д15)
+    pickDir: 'Внести или изъять?',
+    pickReason: 'Выберите причину',
+    putIn: 'Внести',
+    takeOut: 'Изъять',
+    diffShort: 'расхождение {{sum}}',
   },
   docImport: {
     button: 'Из инвойса или сметы (PDF)',
@@ -1850,6 +1862,10 @@ export const ru = {
     amountGross: 'Сумма (с VAT)',
     vat: 'VAT в чеке',
     vatFromGross: 'посчитать 5%',
+    // v1.18.3 (стресс-аудит, Д6)
+    totalVat: 'Итого с VAT',
+    vatIn: 'в т. ч. VAT {{sum}}',
+    noVat: 'без VAT',
     vendor: 'Где / у кого',
     byCategory: 'По категориям',
     limitUsage: 'Норма: {{spent}} из {{limit}}',
@@ -3171,6 +3187,7 @@ export const ru = {
     receiptNoJob: 'Без заказа',
     receiptClose: 'Проверьте заказ',
     receiptFailed: 'Чек не прочитан — впишите сумму',
+    receiptTwin: 'Этот чек уже записан',
     receiptCheck: 'Проверьте сумму и дату',
     receiptSupplierNew: 'новый поставщик',
     receiptItems_one: '{{count}} позиция',

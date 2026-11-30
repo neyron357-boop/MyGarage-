@@ -626,3 +626,14 @@ export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<voi
   // Paid in full now: the job settles as after any payment (its debt paid; a car already gone — closed).
   for (const id of t.orders) await settleIfPaid(id);
 }
+
+/**
+ * An expense paid in parts taken back whole (v1.18.3, stress audit 30/11, Д10: «Отменить» after «Частями» took nothing —
+ * each part had to be found in «Учёт» and deleted): every part of `splitId`, as each is deleted.
+ */
+export async function removeSplit(splitId: string): Promise<RemovedEntry[]> {
+  const parts = (await db.expenses.toArray()).filter((e) => e.splitId === splitId || e.id === splitId);
+  const out: RemovedEntry[] = [];
+  for (const e of parts) out.push(await removeEntry({ source: 'expense', id: e.id }));
+  return out;
+}

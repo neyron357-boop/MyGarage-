@@ -74,6 +74,8 @@ export interface ReceiptExpense {
   /** The date is as printed and read whole (false: a digit hidden, or its year put right here) — the manager should look. */
   dateSure: boolean;
   method: ExpenseMethod;
+  /** The paper says how it was paid (v1.18.3, audit Д7): else the way is cash by default — orange on the card, to look at. */
+  methodSure?: boolean;
   /** The paper's number («#98352»); the positions are `items` (v0.77: not in the note). */
   note: string;
   /** The lines, named as the garage names lines (capitals), each with its net price per piece in fils when the paper gives one. */
@@ -220,6 +222,7 @@ export function receiptExpense(read: ReceiptRead, today = dubaiDate()): ReceiptE
     date,
     dateSure,
     method,
+    methodSure: /card|transfer|bank|credit|unpaid|due|cash/.test(pm),
     note,
     items,
     vatShareBp: net > 0 && vat > 0 ? Math.round((vat * 10000) / net) : 0,
@@ -412,4 +415,20 @@ export function guessJob(ranked: JobScore[]): JobGuess | undefined {
   const close = !!second && best.score - second.score < 0.5;
   if (close && best.gone) return undefined;
   return { orderId: best.orderId, number: best.number, score: best.score, matched: best.matched, close, by: 'app' };
+}
+
+/*
+ * The same paper twice (v1.18.3, stress audit 30/11, Д8: one receipt photographed again — a second expense, the money
+ * counted twice): the same day and the same sum, and nothing that says it is another paper — its printed number differs, or
+ * both name a seller and the names differ.
+ */
+const paperNo = (note?: string) => /#\s*([A-Za-z0-9-]+)/.exec(note ?? '')?.[1]?.toLowerCase();
+const sellerKeyOf = (v?: string) => (v ?? '').toLowerCase().replace(/[^a-z0-9؀-ۿЀ-ӿ]+/g, '');
+export function sameReceipt(a: { date: string; amountFils: number; vendor?: string; note?: string }, b: { date: string; amountFils: number; vendor?: string; note?: string }): boolean {
+  if (a.date !== b.date || a.amountFils !== b.amountFils || !(a.amountFils > 0)) return false;
+  const [na, nb] = [paperNo(a.note), paperNo(b.note)];
+  if (na && nb) return na === nb;
+  const [va, vb] = [sellerKeyOf(a.vendor), sellerKeyOf(b.vendor)];
+  if (va && vb) return va === vb || va.includes(vb) || vb.includes(va);
+  return true;
 }

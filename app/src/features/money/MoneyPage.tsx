@@ -27,6 +27,7 @@ import { proofIndex } from '../../services/proofs';
 import { removeEntry } from '../../services/entries';
 import { EmptyState, List, ListRow, MediaImage, Money, MoneyInput, PageHeader, PageSkeleton, PlateText, ScrollTabs, Section, SelectCard, PersonAvatar, undoToast } from '../../ui/components';
 import { MonthField } from '../../ui/DateFields';
+import { useKeepTyped } from '../../ui/keepTyped';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
 import { stepMainTab } from '../../ui/mainSwipe';
@@ -82,13 +83,24 @@ function CashTab() {
   const label = useCategoryLabel(data?.cats);
   const [opened, setOpened] = useState<string | null>(null);
   const [moveOpen, setMoveOpen] = useState(false);
-  const [dir, setDir] = useState<'in' | 'out'>('out');
-  const [reason, setReason] = useState<CashReason>('collection');
+  // Nothing picked when it opens (v1.18.3, audit Д12: «Расход · Сдал владельцу» was there, the last pick kept).
+  const [dir, setDir] = useState<'in' | 'out'>();
+  const [reason, setReason] = useState<CashReason>();
+  const openMove = () => {
+    setDir(undefined);
+    setReason(undefined);
+    setAmount(undefined);
+    setNote('');
+    setMoveOpen(true);
+  };
   const [amount, setAmount] = useState<number>();
   const [note, setNote] = useState('');
   const [closeOpen, setCloseOpen] = useState(false);
   const [actual, setActual] = useState<number>();
   const [comment, setComment] = useState('');
+  // Typed and not saved — not lost to a stray tap (v1.18.3, audit Д11).
+  const keepMove = useKeepTyped(moveOpen && (!!amount || !!note.trim()), () => setMoveOpen(false));
+  const keepClose = useKeepTyped(closeOpen && actual !== undefined, () => setCloseOpen(false));
   // On a PC (v0.41): the box and its closings in a column, the movements beside them.
   const phone = usePhone();
   if (!data) return <PageSkeleton />;
@@ -96,6 +108,27 @@ function CashTab() {
   // The sheet follows its entry as it changes; when the day is closed, the line is gone and the sheet with it.
   const open = opened ? data.lines.find((l) => l.m.id === opened)?.entry : undefined;
   const diff = actual !== undefined ? actual - st.expected : 0;
+  const moveLabel = !dir ? t('cash.pickDir') : `${t(dir === 'in' ? 'cash.putIn' : 'cash.takeOut')}${amount ? ` · ${formatAed(amount)}` : ''}`;
+  const saveMove = () =>
+    run(async () => {
+      if (!dir) throw new Error(t('cash.pickDir'));
+      if (!reason) throw new Error(t('cash.pickReason'));
+      const id = await addCashMovement({ direction: dir, amountFils: amount ?? 0, reason, note });
+      setMoveOpen(false);
+      setAmount(undefined);
+      setNote('');
+      undoToast(moveLabel, t('common.undo'), () => void removeEntry({ source: 'movement', id }));
+    });
+  // The day's close says what it records (v1.18.3, audit Д15) and can be taken back.
+  const closeLabel = actual === undefined ? t('cash.close') : `${t('cash.close')} · ${formatAed(actual)}${diff ? ` (${t('cash.diffShort', { sum: `${diff > 0 ? '+' : '−'}${formatAed(Math.abs(diff))}` })})` : ''}`;
+  const saveClose = () =>
+    run(async () => {
+      const c = await closeCashDay(actual ?? 0, comment);
+      setCloseOpen(false);
+      setActual(undefined);
+      setComment('');
+      undoToast(t('cash.closed'), t('common.undo'), () => void removeEntry({ source: 'closing', id: c.id }));
+    });
   return (
     <Stack gap="lg" className={phone ? undefined : 'desk-cash'}>
       <Box p="lg" className="surface">
@@ -122,7 +155,7 @@ function CashTab() {
           <Button fullWidth leftSection={<IconLock size={18} />} onClick={() => setCloseOpen(true)}>
             {t('cash.closeDay')}
           </Button>
-          <Button fullWidth variant="light" onClick={() => setMoveOpen(true)}>
+          <Button fullWidth variant="light" onClick={openMove}>
             {t('cash.addMovement')}
           </Button>
         </Stack>
@@ -191,11 +224,12 @@ function CashTab() {
           </List>
         </Section>
       )}
-      <Modal opened={moveOpen} onClose={() => setMoveOpen(false)} title={t('cash.addMovement')}>
+      <Modal opened={moveOpen} onClose={keepMove.close} closeOnClickOutside={keepMove.outside} title={t('cash.addMovement')}>
+        {keepMove.ask}
         <Stack>
           <SimpleGrid cols={2} spacing="xs">
             {(['in', 'out'] as const).map((d) => (
-              <SelectCard key={d} active={dir === d} onClick={() => setDir(d)}>
+              <SelectCard key={d} active={dir === d} onClick={() => setDir(d)} data-cash-dir={d}>
                 <Group gap={6}>
                   {d === 'in' ? <IconArrowDownLeft size={18} color="var(--mantine-color-green-6)" /> : <IconArrowUpRight size={18} color="var(--mantine-color-red-6)" />}
                   <Text fw={600} size="sm">
@@ -214,12 +248,13 @@ function CashTab() {
           </div>
           <MoneyInput label={t('common.amount')} value={amount} onChange={setAmount} />
           <TextInput label={t('common.comment')} value={note} onChange={(e) => setNote(e.currentTarget.value)} description={t('cash.commentHint')} />
-          <Button loading={busy} onClick={() => run(async () => { await addCashMovement({ direction: dir, amountFils: amount ?? 0, reason, note }); setMoveOpen(false); setAmount(undefined); setNote(''); }, 'common.saved')}>
-            {t('common.save')}
+          <Button loading={busy} color={dir === 'in' ? 'green' : dir === 'out' ? 'red' : undefined} onClick={saveMove} data-cash-move-save>
+            {moveLabel}
           </Button>
         </Stack>
       </Modal>
-      <Modal opened={closeOpen} onClose={() => setCloseOpen(false)} title={t('cash.closeDay')}>
+      <Modal opened={closeOpen} onClose={keepClose.close} closeOnClickOutside={keepClose.outside} title={t('cash.closeDay')}>
+        {keepClose.ask}
         <Stack>
           <Box className="surface-soft" p="md">
             <div className="eyebrow">{t('cash.shouldBe')}</div>
@@ -242,8 +277,8 @@ function CashTab() {
               <TextInput label={t('common.comment')} required value={comment} onChange={(e) => setComment(e.currentTarget.value)} />
             </>
           )}
-          <Button loading={busy} disabled={actual === undefined} leftSection={<IconLock size={18} />} onClick={() => run(async () => { await closeCashDay(actual ?? 0, comment); setCloseOpen(false); setActual(undefined); setComment(''); }, 'cash.closed')}>
-            {t('cash.close')}
+          <Button loading={busy} disabled={actual === undefined} leftSection={<IconLock size={18} />} onClick={saveClose} data-cash-close>
+            {closeLabel}
           </Button>
         </Stack>
       </Modal>

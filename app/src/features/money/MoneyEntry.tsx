@@ -27,7 +27,7 @@ import { notifications } from '@mantine/notifications';
 import { db } from '../../db/db';
 import { dubaiDate, formatDate, monthLong } from '../../domain/dates';
 import { byMonths, debtQueue, historyKey, monthKeys, spread, type DebtJob, type DebtMonth, type HistoryDue } from '../../domain/debts';
-import { PART_WAYS, partRows, partsOf, partsRest } from '../../domain/expenseParts';
+import { PART_WAYS, partRows, partsOf, partsRest, VAT_IN_CATEGORIES, vatInside } from '../../domain/expenseParts';
 import { incomeCategoryName, KEPT_INCOME, renamedIn } from '../../domain/incomeCategories';
 import type { OwedPick } from '../../domain/lenders';
 import { formatAed } from '../../domain/money';
@@ -40,9 +40,10 @@ import { loadDebtors, paysWhat, type PaysWhat } from '../../services/debts';
 import { addIncomeCategory, loadIncomeCategories, removeIncomeCategory, restoreIncomeCategory, saveIncomeCategory } from '../../services/incomeCategories';
 import { addIncome, moneyOf, type Links } from '../../services/ledger';
 import { addExpense, addPayment, categoryMonthSpent } from '../../services/money';
-import { removeEntry } from '../../services/entries';
+import { removeEntry, removeSplit } from '../../services/entries';
 import { CaptureButton } from '../../ui/CaptureButton';
 import { FormRow, Money, MoneyInput, PersonAvatar, PlateText, SelectCard, undoToast } from '../../ui/components';
+import { useKeepTyped } from '../../ui/keepTyped';
 import { DayPill } from '../../ui/DateFields';
 import { Fold } from '../../ui/Fold';
 import { haptic } from '../../ui/haptics';
@@ -339,8 +340,9 @@ export function LinkPicker({ value, onChange }: { value: Links; onChange: (v: Li
     setHits([]);
     if (!h.vehicle) return onChange({ customerId: h.customer.id });
     const orders = await db.orders.where('vehicleId').equals(h.vehicle.id).toArray();
-    const open = orders.filter((o) => OPEN_STAGES.has(o.stage)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-    onChange({ vehicleId: h.vehicle.id, customerId: h.customer.id, orderId: open?.id });
+    // One open job — it; two or more (a copy of the visit, v1.17) — none picked: the manager taps which (v1.18.3, audit Д14).
+    const open = orders.filter((o) => OPEN_STAGES.has(o.stage));
+    onChange({ vehicleId: h.vehicle.id, customerId: h.customer.id, orderId: open.length === 1 ? open[0].id : undefined });
   };
 
   if (value.vehicleId || value.customerId) {
@@ -363,7 +365,7 @@ export function LinkPicker({ value, onChange }: { value: Links; onChange: (v: Li
               </Text>
             </Box>
           </Group>
-          <ActionIcon variant="subtle" color="gray" onClick={() => onChange({})} aria-label={t('common.delete')}>
+          <ActionIcon variant="subtle" color="gray" onClick={() => onChange({})} aria-label={t('ledger.unlink')}>
             <IconX size={18} />
           </ActionIcon>
         </Group>
@@ -552,7 +554,7 @@ function DebtorField({ value, onChange, amountFils, onAmount }: { value: DebtPic
               )}
             </Box>
           </Group>
-          <ActionIcon variant="subtle" color="gray" onClick={() => onChange({})} aria-label={t('common.delete')}>
+          <ActionIcon variant="subtle" color="gray" onClick={() => onChange({})} aria-label={t('ledger.unlink')}>
             <IconX size={18} />
           </ActionIcon>
         </Group>
@@ -790,6 +792,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const [more, setMore] = useState(false);
   const [vendor, setVendor] = useState('');
   const [vat, setVat] = useState<number>();
+  const [vatAuto, setVatAuto] = useState(true);
   const [receipt, setReceipt] = useState<File>();
   const [over, setOver] = useState('');
   const [spent, setSpent] = useState(0);
@@ -829,6 +832,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
     setDate(preset?.expense?.date ?? dubaiDate());
     setVendor(preset?.expense?.vendor ?? '');
     setVat(preset?.expense?.vatFils);
+    setVatAuto(true);
     setReceipt(preset?.receipt);
     setOver('');
     setOwed(undefined);
@@ -858,9 +862,11 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
     };
     // (the link's ids, not the object: a new object with the same picks is the same question)
   }, [opened, kind, link.orderId, link.customerId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The category is picked by the manager (v1.18.3, audit Д5: «Запчасти» was there by itself — rent and fuel went as
+  // parts). A receipt read before the sheet is a purchase of parts: picked as before.
   useEffect(() => {
-    if (!expenseCat && cats?.length) setExpenseCat(cats.find((c) => c.code === 'parts')?.id ?? cats[0].id);
-  }, [cats, expenseCat]);
+    if (opened && !expenseCat && cats?.length && preset?.receipt) setExpenseCat(cats.find((c) => c.code === 'parts')?.id ?? cats[0].id);
+  }, [opened, cats, expenseCat, preset]);
   // «The seller» picked as the one owed follows the seller's name as it is typed (erased — nobody picked).
   useEffect(() => {
     const name = vendor.trim();
@@ -876,6 +882,9 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   }, [kind, expenseCat, date]);
 
   const cat = cats?.find((c) => c.id === expenseCat);
+  // The VAT inside the sum (v1.18.3, audit Д6): typed — as typed; a supplier's category — 5 % of the sum by itself, off by a tap.
+  const vatAutoOk = kind === 'out' && !!cat && VAT_IN_CATEGORIES.includes(cat.code ?? '') && vat === undefined;
+  const vatShown = vat !== undefined ? vat : vatAutoOk && vatAuto ? vatInside(amount ?? 0) : 0;
   const overLimit = kind === 'out' && !!cat && cat.monthlyLimitFils > 0 && spent + (amount ?? 0) > cat.monthlyLimitFils;
   const debtIn = kind === 'in' && incomeCat === 'debt';
   // The job's own payment (Д1): money in for a job in the garage with something due.
@@ -921,7 +930,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           date,
           categoryId: expenseCat!,
           amountFils: amount ?? 0,
-          vatFils: vat ?? 0,
+          vatFils: vatShown,
           vendor,
           method,
           parts: split,
@@ -932,7 +941,8 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           owedTo: onCredit ? owed : undefined,
           ...link,
         });
-        if (!split) undo = () => removeEntry({ source: 'expense', id: ex.id });
+        // Paid in parts — «Отменить» takes every part (v1.18.3, audit Д10).
+        undo = split ? () => removeSplit(ex.splitId ?? ex.id) : () => removeEntry({ source: 'expense', id: ex.id });
       }
       haptic('success');
       onClose();
@@ -943,8 +953,12 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
     });
   };
 
+  // Typed and not saved — not lost to a stray tap (v1.18.3, audit Д11).
+  const typedSomething = (amount ?? 0) !== (preset?.amountFils ?? preset?.expense?.amountFils ?? 0) || note !== (preset?.expense?.note ?? '') || vendor !== (preset?.expense?.vendor ?? '');
+  const keep = useKeepTyped(opened && typedSomething, onClose);
   return (
-    <Modal opened={opened} onClose={onClose} title={t(kind === 'in' ? 'ledger.addIn' : 'ledger.addOut')}>
+    <Modal opened={opened} onClose={keep.close} closeOnClickOutside={keep.outside} title={t(kind === 'in' ? 'ledger.addIn' : 'ledger.addOut')}>
+      {keep.ask}
       {/* Ctrl+Enter (⌘+Enter) — «Записать» from any field (v0.99, audit К34: a PC). */}
       <Stack
         gap="md"
@@ -965,6 +979,22 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           ]}
         />
         <MoneyInput label={t('common.amount')} value={amount} onChange={(v) => (setOverOk(false), setAmount(v))} autoFocus big error={tried && missing === 'amount' ? t('ledger.missing.amount') : undefined} />
+        {kind === 'out' && (
+          <Group justify="center" gap="xs" mt={-8} data-expense-vat>
+            <Text size="sm" c="dimmed">
+              {t('expense.totalVat')}
+            </Text>
+            {vatAutoOk ? (
+              <button type="button" className="chip" data-active={vatAuto} onClick={() => setVatAuto((v) => !v)} data-vat-auto={vatAuto}>
+                {vatAuto ? t('expense.vatIn', { sum: formatAed(vatShown) }) : t('expense.noVat')}
+              </button>
+            ) : vatShown > 0 ? (
+              <Text size="sm" fw={600}>
+                {t('expense.vatIn', { sum: formatAed(vatShown) })}
+              </Text>
+            ) : null}
+          </Group>
+        )}
         {/* The day and the receipt right under the sum (v0.99, audit Ф9): the receipt was two taps away in a fold. */}
         <Group gap="xs" wrap="nowrap">
           <DayPill value={date} onChange={setDate} label={t('common.date')} />
@@ -1055,7 +1085,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
                 <TextInput label={t('expense.vendor')} value={vendor} onChange={(e) => setVendor(e.currentTarget.value)} />
                 <MoneyInput
                   label={t('expense.vat')}
-                  value={vat}
+                  value={vat ?? (vatShown || undefined)}
                   onChange={setVat}
                   description={
                     amount ? (

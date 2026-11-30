@@ -60,6 +60,7 @@ import { ErrorBoundary } from './ui/ErrorBoundary';
 import { useLang, usePhone, useSettings } from './ui/hooks';
 import { PwaUpdater } from './ui/pwa';
 import { useBackClosesSheets } from './ui/backCloses';
+import { useKeyboardHarmony } from './ui/keyboardHarmony';
 import { useEscapeClosesTopSheet } from './ui/escapeTop';
 import { useSheetSwipe } from './ui/sheetSwipe';
 import { PhoneStack, useScreenTitle, useViewportSync } from './ui/stack';
@@ -829,6 +830,8 @@ function Shell() {
   useClientLockGuard();
   useSheetSwipe(mobile);
   useBackClosesSheets(mobile);
+  // v1.19: the iPhone's keyboard goes with a closed sheet, a dragged list, a tap around the fields
+  useKeyboardHarmony(mobile);
   useEscapeClosesTopSheet();
   useStatusBarColor();
   // The garage's WhatsApp (v0.78): whether it is linked and how many messages wait — asked once, a moment after the

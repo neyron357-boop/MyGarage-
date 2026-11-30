@@ -5,6 +5,7 @@ import {
   guessJob,
   rankJobs,
   receiptExpense,
+  sameReceipt,
   supplierFromReceipt,
   type JobForGuess,
   type JobGuess,
@@ -61,7 +62,9 @@ export interface ReceiptScan {
    * or a contractor's paper (`kind`: fuel, food…) — the sheet opens with what was read, the category is the manager's;
    * read on the phone but not proven, and no AI to read it (`unsure`) — the sheet, filled in, to be looked at.
    */
-  failed?: 'ai' | 'amount' | 'kind' | 'unsure';
+  failed?: 'ai' | 'amount' | 'kind' | 'unsure' | 'twin';
+  /** The same paper is recorded already (v1.18.3, audit Д8): its expense — opened, nothing written. */
+  twinId?: string;
 }
 
 /** The picture as the server takes it: a JPEG no longer than 1600 px (a receipt's figures stay legible; a few hundred KB); a PDF as it is (v1.05). */
@@ -238,6 +241,9 @@ export async function scanReceipt(file: File): Promise<ReceiptScan> {
   if (!fields.ok) return { costed: 0, failed: 'amount', read, fields, others: [] };
   // Read on the phone but not proven (and no AI to read it): not recorded — the sheet opens with it, to be looked at.
   if (!sure) return { costed: 0, failed: 'unsure', read, fields, others: [] };
+  // The same paper recorded before (v1.18.3, audit Д8): its expense, not a second one.
+  const twin = (await db.expenses.where('date').equals(fields.date).toArray()).find((e) => sameReceipt(fields, e));
+  if (twin) return { costed: 0, failed: 'twin', twinId: twin.id, read, fields, others: [] };
   // Fuel, food, anything but parts or a contractor's work: which category is the manager's call — the sheet, filled in.
   if (fields.kind !== 'parts' && fields.kind !== 'service') return { costed: 0, failed: 'kind', read, fields, others: [] };
   const [jobs, found] = await Promise.all([jobsFor(fields.date), knownSeller(fields)]);
@@ -290,6 +296,8 @@ export async function scanReceipt(file: File): Promise<ReceiptScan> {
     vendor: expense.vendor,
     date: fields.date,
     dateSure: fields.dateSure,
+    method: expense.method,
+    methodSure: !!fields.methodSure,
     supplier: seller ? { name: seller.supplier.name, added: seller.added } : undefined,
     items: fields.items.length,
     close: false,

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
-import { aiAfterPart, aiFixPartName, aiReadVin, aiWorking, onAiNotice, setAiTransport, type AiNotice } from './ai';
+import { aiAfterPart, aiFixPartName, aiReadVin, aiWorking, onAiNotice, setAiTransport, sweepNames, type AiNotice } from './ai';
 import { updateVehicle } from './customers';
 import { addItem } from './estimate';
 import { checkIn } from './orders';
@@ -186,6 +186,38 @@ describe('the AI looks at a part', () => {
     const i = (await db.items.get(pads.id))!;
     expect([i.titleRu, i.titleEn, i.partNumber, i.aiFind, i.diagramIds, i.sampleIds]).toEqual(['КОЛОДКИ ТОРМОЗНЫЕ ПЕРЕДНИЕ', 'FRONT BRAKE PADS', undefined, undefined, undefined, undefined]);
     expect(asked.map((a) => a.path).filter((p) => p !== 'part-name')).toEqual([]);
+  });
+
+  it('v1.19: the AI away when the line was added — it is looked at again later, not left as typed for ever', async () => {
+    const o = await car('Toyota', 'Corolla');
+    answers['part-name'] = { fixed: 'shock absorber front', english: 'SHOCK ABSORBER FRONT', isPart: true, confidence: 0.95 };
+    setAiTransport(async () => {
+      throw new Error('offline');
+    });
+    const line = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'shockabsorbr front', qty: 1, unitPriceFils: 0 });
+    expect(await aiFixPartName(line.id)).toBeUndefined();
+    expect((await db.items.get(line.id))!.aiName).toBeUndefined();
+    // back online: the sweep looks at it
+    setAiTransport(async (path, body) => {
+      asked.push({ path, body: body as Record<string, unknown> });
+      return answers[path];
+    });
+    expect(await sweepNames()).toBe(1);
+    expect((await db.items.get(line.id))!.titleEn).toBe('SHOCK ABSORBER FRONT');
+    // looked at: not asked again
+    asked = [];
+    expect(await sweepNames()).toBe(0);
+    expect(asked).toHaveLength(0);
+  });
+
+  it('v1.19: the AI away — the dictionary still puts the spelling right, even of a kind only guessed', async () => {
+    const o = await car('Toyota', 'Corolla');
+    setAiTransport(async () => {
+      throw new Error('offline');
+    });
+    const line = await addItem(o.id, { kind: 'part', block: 'A', titleRu: 'колодки тормазные передние', qty: 1, unitPriceFils: 0, autoKind: true });
+    expect(await aiFixPartName(line.id)).toBe(true);
+    expect((await db.items.get(line.id))!.titleRu).toBe('КОЛОДКИ ТОРМОЗНЫЕ ПЕРЕДНИЕ');
   });
 });
 

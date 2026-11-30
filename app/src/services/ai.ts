@@ -95,7 +95,7 @@ export type AiNotice =
   /** A supplier's receipt read and recorded as an expense (v0.50, services/receipts.ts). */
   /** A customer's request in WhatsApp made a job of «Заявки» (v0.90, services/waRequest.ts). */
   | { kind: 'request'; orderId: string; number: number; car: string; undo: () => Promise<void> }
-  | { kind: 'expense'; expenseId: string; amountFils: number; vendor?: string; date: string; dateSure: boolean; job?: { number: number; car: string }; supplier?: { name: string; added: boolean }; items: number; close: boolean; undo: () => Promise<void> };
+  | { kind: 'expense'; expenseId: string; amountFils: number; vendor?: string; date: string; dateSure: boolean; method?: string; methodSure?: boolean; job?: { number: number; car: string }; supplier?: { name: string; added: boolean }; items: number; close: boolean; undo: () => Promise<void> };
 
 const listeners = new Set<(n: AiNotice) => void>();
 /** What the AI did by itself (the app's notices show it, with «Отменить»). */
@@ -268,13 +268,27 @@ export function aiFixPartName(itemId: string, { quiet = false }: { quiet?: boole
         if (russian && !item.titleEn && memo.titleEn && memo.titleEn !== memo.titleRu) fix.english = memo.titleEn;
       }
     }
-    // 3. The AI.
+    // 3. The AI. v1.19 (the owner: «автоисправление текста в названиях деталей не всегда работает»): the AI away or failing —
+    // the dictionary's own spelling still goes (it was skipped for a kind only guessed), and the line is looked at again later
+    // (`sweepNames`), not left as typed for ever.
+    const own = m.known && m.changed && m.fixed !== was ? { title: m.fixed, ...(russian && !item.titleEn && m.english ? { english: m.english } : {}) } : undefined;
     if (!fix) {
-      if (!aiOn()) return false;
-      const car = await carOf(item);
-      const r = await askAi<AiName>('part-name', { name: typed, make: car?.make ?? '', model: car?.model ?? '', year: car?.year ?? '' }, `name:${itemId}`);
-      fix = nameFix(typed, r, !!item.titleEn);
-      kind = aiKindOf(r);
+      if (!aiOn()) {
+        if (!own) return false;
+        fix = own;
+      } else {
+        const car = await carOf(item);
+        try {
+          const r = await askAi<AiName>('part-name', { name: typed, make: car?.make ?? '', model: car?.model ?? '', year: car?.year ?? '' }, `name:${itemId}`);
+          fix = nameFix(typed, r, !!item.titleEn);
+          kind = aiKindOf(r);
+          // the AI kept it as typed while the dictionary knows better
+          if (!fix.title && own) fix = { ...own, ...fix, title: own.title };
+        } catch (e) {
+          if (!own) throw e;
+          fix = own;
+        }
+      }
     }
     const now = await db.items.get(itemId);
     if (!now || now.approvalState !== 'draft' || (now.titleRu || now.titleEn) !== typed) return false;
@@ -331,6 +345,38 @@ export function aiAfterLine(itemId: string) {
     const item = await db.items.get(itemId);
     if (item) await aiLabourName(item.orderId);
   })();
+}
+
+/**
+ * v1.19: the lines whose name was never looked at — the AI away when they were added (no network, the server restarting, a
+ * busy model): a failed look marked nothing, and nothing asked again, so such a line kept its typo for ever. Now: the draft
+ * lines of the open jobs touched within a week, not looked at in their present words — looked at again, a few at a time, when
+ * the app starts, comes back, and every 10 minutes. A line asked and failed waits for the next round.
+ */
+export async function sweepNames(max = 8): Promise<number> {
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const open = (await db.orders.where('stage').noneOf(['closed', 'cancelled']).toArray()).filter((o) => (o.updatedAt ?? '') >= since).map((o) => o.id);
+  if (!open.length) return 0;
+  const items = await db.items.where('orderId').anyOf(open).toArray();
+  const todo = items.filter((i) => {
+    const typed = i.titleRu || i.titleEn || '';
+    return i.kind !== 'discount' && i.approvalState === 'draft' && !!typed.trim() && !namedByParts(i) && i.aiName?.from !== typed && i.aiName?.to !== typed;
+  });
+  let n = 0;
+  for (const i of todo.slice(0, max)) if ((await aiFixPartName(i.id)) !== undefined) n++;
+  return n;
+}
+
+let sweeping = false;
+/** Started once at the app's start (main.tsx). */
+export function startNameSweep() {
+  if (sweeping || typeof window === 'undefined') return;
+  sweeping = true;
+  const go = () => void sweepNames().catch(() => undefined);
+  setTimeout(go, 20_000);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && setTimeout(go, 4000));
+  window.addEventListener('online', () => setTimeout(go, 4000));
+  setInterval(() => document.visibilityState === 'visible' && go(), 10 * 60_000);
 }
 
 /**

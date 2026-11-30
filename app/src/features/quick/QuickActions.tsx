@@ -84,6 +84,11 @@ export function useQuickActions(live = false) {
         if (r.expense) {
           haptic('success');
           setRecorded({ id: r.expense.id, others: r.others });
+        } else if (r.failed === 'twin' && r.twinId) {
+          // Recorded before (v1.18.3, audit Д8): that expense opens, nothing is written again.
+          haptic('warning');
+          notifications.show({ color: 'orange', message: t('ai.receiptTwin') });
+          setRecorded({ id: r.twinId, others: [] });
         } else {
           // Fuel, food, another kind of paper: read, but which category is the manager's call — the sheet, filled in, no word.
           if (r.failed !== 'kind') notifications.show({ color: 'orange', message: t(r.failed === 'unsure' ? 'ai.receiptCheck' : 'ai.receiptFailed') });

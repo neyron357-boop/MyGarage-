@@ -1,7 +1,8 @@
 import { Box, Button, Group, Modal, SimpleGrid, Stack, Text } from '@mantine/core';
 import { IconBrandWhatsapp, IconCalendarCheck, IconCalendarDollar, IconCalendarMonth, IconCash, IconChevronDown, IconClockDollar, IconFileInvoice, IconFileZip, IconLock, IconReceipt, IconTrash, IconUser, IconUserDollar } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Fragment, memo, useEffect, useState } from 'react';
+import type { TFunction } from 'i18next';
+import { Fragment, memo, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
@@ -26,6 +27,7 @@ import { useWaSel } from '../../ui/waSel';
 import { EmptyState, List, ListRow, Money, MoneyInput, PageSkeleton, PersonAvatar, PlateLine, undoToast } from '../../ui/components';
 import { DayPill } from '../../ui/DateFields';
 import { Fold } from '../../ui/Fold';
+import { useKeepTyped } from '../../ui/keepTyped';
 import { haptic } from '../../ui/haptics';
 import { useAction, useLang, useScreenLiveQuery } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
@@ -357,6 +359,8 @@ const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onC
   const where = (e: CompanyDebt['expense']) => (c.lender ? e.vendor ?? '' : '');
   // v0.62: credits of two months or more — by month (a supplier's monthly statement); a month's row pays that month.
   const months = creditMonths(c.credits);
+  // A month's row shows its credits (v1.18.3, audit Д4: it opened the payment at once); paying — «Оплатить» below.
+  const [shownMonths, setShownMonths] = useState<string[]>([]);
   const credit = ({ expense: e, paid, leftFils }: CompanyDebt, indent?: boolean) => (
     <ListRow
       key={e.id}
@@ -391,7 +395,7 @@ const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onC
           ? months.map((m) => (
               <Fragment key={m.month}>
                 <ListRow
-                  onClick={() => onPay(c, m.month)}
+                  onClick={() => setShownMonths((x) => (x.includes(m.month) ? x.filter((y) => y !== m.month) : [...x, m.month]))}
                   left={
                     <span className="row-icon" style={tint('red')} aria-hidden>
                       <IconCalendarDollar size={19} stroke={2} />
@@ -403,9 +407,14 @@ const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onC
                     </Text>
                   }
                   subtitle={t('debt.credits', { count: m.credits.length })}
-                  right={<Money fils={m.leftFils} size="sm" c="orange.7" fw={600} roll />}
+                  right={
+                    <Group gap={6} wrap="nowrap" aria-expanded={shownMonths.includes(m.month)}>
+                      <Money fils={m.leftFils} size="sm" c="orange.7" fw={600} roll />
+                      <IconChevronDown size={16} color="var(--app-label-3)" style={{ transform: shownMonths.includes(m.month) ? 'rotate(180deg)' : undefined }} aria-hidden />
+                    </Group>
+                  }
                 />
-                {m.credits.map((d) => credit(d, true))}
+                {shownMonths.includes(m.month) && m.credits.map((d) => credit(d, true))}
               </Fragment>
             ))
           : c.credits.map((d) => credit(d))}
@@ -488,7 +497,8 @@ function SupplierPaySheet({ c, months: start, opened, onClose }: { c: Creditor<C
   const months = creditMonths(c.credits);
   const owes = (picked: string[]) => months.reduce((a, m) => a + (picked.includes(m.month) ? m.leftFils : 0), 0);
   const [picked, setPicked] = useState(start);
-  const [amount, setAmount] = useState<number | undefined>(start.length ? owes(start) : c.leftFils);
+  // Nothing typed in by itself but the months picked (v1.18.3, audit Д4: the whole debt was there, a tap paid it all).
+  const [amount, setAmount] = useState<number | undefined>(start.length ? owes(start) : undefined);
   const [method, setMethod] = useState<PayMethod>('cash');
   const [date, setDate] = useState(dubaiDate());
   const first = months.filter((m) => picked.includes(m.month)).flatMap((m) => m.credits.map((d) => d.expense.id));
@@ -496,13 +506,24 @@ function SupplierPaySheet({ c, months: start, opened, onClose }: { c: Creditor<C
   // A month picked or let go: the sum follows while it is what the months picked owe (a sum typed over it stays).
   const toggle = (month: string) => {
     const next = picked.includes(month) ? picked.filter((x) => x !== month) : [...picked, month];
-    if (!amount || amount === (picked.length ? owes(picked) : c.leftFils)) setAmount(next.length ? owes(next) : c.leftFils);
+    if (!amount || amount === (picked.length ? owes(picked) : undefined)) setAmount(next.length ? owes(next) : undefined);
     setPicked(next);
   };
+  const keep = useKeepTyped(opened && (amount ?? 0) !== (start.length ? owes(start) : 0), onClose);
   return (
-    <Modal opened={opened} onClose={onClose} title={c.name}>
+    <Modal opened={opened} onClose={keep.close} closeOnClickOutside={keep.outside} title={c.name}>
+      {keep.ask}
       <Stack gap="md">
-        <MoneyInput label={t('common.amount')} value={amount} onChange={setAmount} big />
+        <MoneyInput label={t('common.amount')} value={amount} onChange={setAmount} big autoFocus={!start.length} />
+        {!amount && c.leftFils > 0 && (
+          <Group justify="center" mt={-8}>
+            <Button size="compact-md" variant="light" radius="xl" onClick={() => setAmount(c.leftFils)} data-pay-all>
+              <span>{t('payment.fullDue')}</span>
+              <span style={{ margin: '0 6px', opacity: 0.6 }}>·</span>
+              <Money fils={c.leftFils} />
+            </Button>
+          </Group>
+        )}
         {months.length > 1 && (
           <div className="chip-row wrap">
             {months.map((m) => (
@@ -544,20 +565,36 @@ function SupplierPaySheet({ c, months: start, opened, onClose }: { c: Creditor<C
           disabled={!amount || amount > c.leftFils}
           onClick={() =>
             run(async () => {
-              await paySupplier(
+              const paid = await paySupplier(
                 c.credits.map((d) => d.expense.id),
                 { amountFils: amount ?? 0, method, date, first },
               );
               haptic('success');
               onClose();
-            }, 'debt.paid')
+              undoCredit(t, paid.map((p) => p.id), amount ?? 0, method);
+            })
           }
+          data-pay-credit
         >
-          {t('debt.pay')}
+          {payBy(t, method)}
           {amount ? ` · ${formatAed(amount)}` : ''}
         </Button>
       </Stack>
     </Modal>
+  );
+}
+
+/** The way on a payment's button (v1.18.3, audit Д4: «Оплатить» said nothing of the cash box). */
+function payBy(t: TFunction, method: PayMethod): string {
+  return method === 'cash' || method === 'card' || method === 'transfer' ? t(`payment.by.${method}`) : wayLabel(t, method, 'out');
+}
+
+/** «Оплачено … · Отменить» after paying what the garage owes: the payments go as an operation of the book does. */
+function undoCredit(t: TFunction, ids: string[], fils: number, method: PayMethod) {
+  undoToast(`${t('debt.paid')} · ${formatAed(fils)} · ${wayLabel(t, method, 'out')}`, t('common.undo'), () =>
+    void (async () => {
+      for (const id of ids) await removeEntry({ source: 'credit', id });
+    })(),
   );
 }
 
@@ -596,9 +633,13 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
   const [date, setDate] = useState(dubaiDate());
   const [shown, setShown] = useState<string | null>(null);
   const left = data?.d?.leftFils;
-  // The whole remainder is offered (a part is typed over it); after a payment — what is left now.
+  // The whole remainder is offered once, when the sheet opens (a part is typed over it). After a payment the sheet closes
+  // (v1.18.3, audit Д4: it stayed with the rest typed in — a second tap paid again).
+  const offered = useRef(false);
   useEffect(() => {
-    if (left !== undefined) setAmount(left > 0 ? left : undefined);
+    if (left === undefined || offered.current) return;
+    offered.current = true;
+    setAmount(left > 0 ? left : undefined);
   }, [left]);
   const d = data?.d;
   const title = d ? [catName(d.expense.categoryId), d.expense.vendor].filter(Boolean).join(' · ') : t('debt.company');
@@ -611,8 +652,10 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
       haptic('light');
       undoToast(t('debt.removed'), t('common.undo'), () => void restoreEntry(removed));
     });
+  const keep = useKeepTyped(opened && left !== undefined && (amount ?? 0) !== Math.max(0, left), onClose);
   return (
-    <Modal opened={opened} onClose={onClose} title={title}>
+    <Modal opened={opened} onClose={keep.close} closeOnClickOutside={keep.outside} title={title}>
+      {keep.ask}
       {!data ? (
         <PageSkeleton variant="detail" />
       ) : !d ? (
@@ -666,12 +709,15 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
                 disabled={!amount || amount > d.leftFils}
                 onClick={() =>
                   run(async () => {
-                    await payCredit(expenseId, { amountFils: amount ?? 0, method, date });
+                    const p = await payCredit(expenseId, { amountFils: amount ?? 0, method, date });
                     haptic('success');
-                  }, 'debt.paid')
+                    onClose();
+                    undoCredit(t, [p.id], amount ?? 0, method);
+                  })
                 }
+                data-pay-credit
               >
-                {t('debt.pay')}
+                {payBy(t, method)}
                 {amount ? ` · ${formatAed(amount)}` : ''}
               </Button>
             </>

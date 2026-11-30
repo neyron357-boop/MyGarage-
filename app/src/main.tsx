@@ -24,6 +24,7 @@ import { startPush } from './services/push';
 import { startSync } from './services/sync/engine';
 import { startWaAsk, startWaAutomation } from './services/waStart';
 import { startPaperReader } from './services/papers';
+import { startNameSweep } from './services/ai';
 
 /** The Mini App owns vertical swipes inside its webview. Telegram's header still handles dismissal. */
 function prepareTelegramGestures() {
@@ -94,6 +95,8 @@ async function start() {
   startWaAsk();
   // v1.05: the suppliers' paper invoices taken in are read on by themselves (the multi-scanner).
   startPaperReader();
+  // v1.19: a line whose name the AI could not look at when it was added — looked at again later.
+  startNameSweep();
   // Notifications (v0.74): the plan of what to remind of follows the data; a notification tapped opens its job.
   startNotifyPlan();
   startPush();

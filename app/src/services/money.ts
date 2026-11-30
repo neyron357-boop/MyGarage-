@@ -320,12 +320,14 @@ export async function createDebt(orderId: string, amountFils: number, dueDate: s
 
 // ---------- Cash ----------
 
-export async function addCashMovement(input: { direction: 'in' | 'out'; amountFils: number; reason: CashReason; note?: string }): Promise<void> {
+export async function addCashMovement(input: { direction: 'in' | 'out'; amountFils: number; reason: CashReason; note?: string }): Promise<string> {
   if (!(input.amountFils > 0)) throw new AppError('err.amountRequired');
   if ((input.reason === 'other' || input.reason === 'adjustment' || input.reason === 'collection') && !input.note?.trim()) {
     throw new AppError('err.reasonRequired');
   }
-  await db.cashMovements.add({ id: uid(), at: nowIso(), ...input, note: input.note?.trim() || undefined });
+  const id = uid();
+  await db.cashMovements.add({ id, at: nowIso(), ...input, note: input.note?.trim() || undefined });
+  return id;
 }
 
 export async function cashState() {

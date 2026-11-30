@@ -47,6 +47,12 @@ describe('a part’s name looked at by the AI', () => {
     expect(onlyTypos('PADS', 'FRONT BRAKE PADS')).toBe(false);
     expect(onlyTypos('OIL FILTER', 'AIR FILTER')).toBe(false);
     expect(onlyTypos('TYRE 265/65 R17', 'TYRE 265/60 R17')).toBe(false);
+    // v1.19: a word split or two joined — the same letters
+    expect(onlyTypos('SHOCKABSORBER FRONT', 'SHOCK ABSORBER FRONT')).toBe(true);
+    expect(onlyTypos('SHOKABSORBER', 'SHOCK ABSORBER')).toBe(true);
+    expect(onlyTypos('AIR CON FILTER', 'AIRCON FILTER')).toBe(true);
+    expect(onlyTypos('BRAKEPADS', 'FRONT BRAKE PADS')).toBe(false);
+    expect(onlyTypos('TYRE 26565R17', 'TYRE 265 65 R17')).toBe(false);
   });
   it('puts the spelling right when sure; the English name for a name typed in Russian', () => {
     const r = nameFix('колодки тормазные пердние', { fixed: 'колодки тормозные передние', english: 'Front brake pads', isPart: true, confidence: 0.95 }, false);

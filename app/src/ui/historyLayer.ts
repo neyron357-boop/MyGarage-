@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
+import { dropKeyboard } from './keyboardHarmony';
 
 const openLayers: Record<string, number> = {};
 
@@ -32,6 +33,8 @@ export function useHistoryLayer(key: string, onBack: () => void): () => void {
 
   useEffect(() => {
     openLayers[key] = (openLayers[key] ?? 0) + 1;
+    // v1.19: a full-screen layer over a sheet — the keyboard of the sheet's field goes
+    dropKeyboard();
     if (!history.state?.[key]) history.pushState({ ...(history.state ?? {}), [key]: true }, '');
     const onPop = () => {
       if (done.current || history.state?.[key]) return;

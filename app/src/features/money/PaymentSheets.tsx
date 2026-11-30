@@ -20,6 +20,7 @@ import { celebrate } from '../../ui/motion';
 import { Money, MoneyInput, PlateText, SelectCard, undoToast } from '../../ui/components';
 import { customerName } from './Debts';
 import { DateField, DayPill } from '../../ui/DateFields';
+import { useKeepTyped } from '../../ui/keepTyped';
 import { useAction } from '../../ui/hooks';
 import { SignatureBox, type SignatureHandle } from '../../ui/SignatureBox';
 
@@ -118,6 +119,9 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
   // More than due by another way than cash: the second tap says it is right.
   const [over, setOver] = useState(false);
   const sig = useRef<SignatureHandle>(null);
+  // Typed by hand (a sum, a part now, a slip number) — not lost to a stray tap (v1.18.3, audit Д11).
+  const [touched, setTouched] = useState(false);
+  const keep = useKeepTyped(opened && touched, onClose);
   // Beside the payment: the owner, the car on credit, no money — only where the job allows them.
   const unpaidOk = kind === 'payment' && canCloseUnpaid(b.order.stage, due);
   const debtOk = kind === 'payment' && canLeaveOnDebt(b);
@@ -207,7 +211,8 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
   return (
     <Modal
       opened={opened}
-      onClose={onClose}
+      onClose={keep.close}
+      closeOnClickOutside={keep.outside}
       title={
         <span className="pay-title" data-pay-title>
           <span>{`${t(`payment.kind.${kind}`)} · ${t('payment.jobNo', { n: b.order.number })}`}</span>
@@ -216,6 +221,7 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
         </span>
       }
     >
+      {keep.ask}
       <Stack gap="md">
         {/* The sum first and large, as a bank app asks it; the amount due is already in (no keyboard over the
             button unless there is nothing to suggest), the whole of it one tap away when another was typed.
@@ -223,7 +229,7 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
         <MoneyInput
           label={settle === 'debt' ? t('payment.method.debt') : t('common.amount')}
           value={amountShown}
-          onChange={(v) => (setOver(false), setAmount(v))}
+          onChange={(v) => (setOver(false), setTouched(true), setAmount(v))}
           autoFocus={!amount}
           required
           big
@@ -279,7 +285,7 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
           <>
             {/* A part now (card, cash, transfer), the rest on credit — one sheet, one signature. */}
             <div>
-              <MoneyInput label={t('payment.now')} value={now} onChange={setNow} />
+              <MoneyInput label={t('payment.now')} value={now} onChange={(v) => (setTouched(true), setNow(v))} />
               {!!now && (
                 <div className="chip-row wrap" style={{ marginTop: 8 }}>
                   {PAY_METHODS.map((m) => (

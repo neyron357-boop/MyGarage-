@@ -137,8 +137,9 @@ describe('a receipt scanned', () => {
     expect(r.others.map((o) => o.orderId)).toEqual([lc.id]);
     const n = notices.find((x) => x.kind === 'expense')!;
     expect(n.kind === 'expense' && n.supplier).toEqual({ name: 'NEW PARTS LLC', added: true });
-    // The same seller on the next paper (its number typed as it is said) — the same supplier, not another.
-    answer = { ...base(), vendor: 'New Parts L.L.C.', vendorPhone: '0504421190', items: [{ name: 'Oil filter', total: 40 }], subtotal: undefined, vat: undefined, total: 40 };
+    // The same seller on the next paper (its number typed as it is said) — the same supplier, not another. (Its own
+    // number: the same paper twice is not recorded again — v1.18.3, Д8.)
+    answer = { ...base(), invoiceNo: 'A-1043', vendor: 'New Parts L.L.C.', vendorPhone: '0504421190', items: [{ name: 'Oil filter', total: 40 }], subtotal: undefined, vat: undefined, total: 40 };
     const again = await scanReceipt(PHOTO());
     expect(again.supplier).toEqual({ id: s.id, name: 'NEW PARTS LLC', added: false });
     expect(await db.suppliers.count()).toBe(1);
@@ -164,10 +165,12 @@ describe('a receipt scanned', () => {
     // Cancelled: found as well.
     await removeEntry({ source: 'expense', id: r.expense!.id });
     await db.orders.update(lc.id, { stage: 'cancelled' });
+    answer = { ...(answer as object), invoiceNo: 'A-2001' };
     const cancelled = await scanReceipt(PHOTO());
     expect([cancelled.expense!.orderId, cancelled.others[0]?.orderId]).toEqual([undefined, lc.id]);
     // Opened over a year before the paper: not looked at.
     await db.orders.update(lc.id, { stage: 'closed', createdAt: day(400), closedAt: day(390) });
+    answer = { ...(answer as object), invoiceNo: 'A-2002' };
     const old = await scanReceipt(PHOTO());
     expect(old.expense!.orderId).toBeUndefined();
     expect(old.others.map((o) => o.orderId)).not.toContain(lc.id);
@@ -269,5 +272,15 @@ describe('a receipt scanned', () => {
     const now = (await db.expenses.get(old.id))!;
     expect([now.note, now.lines]).toEqual(['paid by Ali', line.lines]);
     expect(expenseEntry(now).note).toBe('Al Maroof · paid by Ali · SWITCH ON OFF 3PIN D ×2 · RELAY 12V');
+  });
+});
+describe('the same paper twice (v1.18.3, stress audit 30/11, Д8)', () => {
+  it('is not recorded again: the expense recorded before is given back', async () => {
+    await job('Toyota', 'Land Cruiser', ['OIL FILTER']);
+    const first = await scanReceipt(PHOTO());
+    expect(first.expense).toBeTruthy();
+    const second = await scanReceipt(PHOTO());
+    expect([second.expense, second.failed, second.twinId]).toEqual([undefined, 'twin', first.expense!.id]);
+    expect(await db.expenses.count()).toBe(1);
   });
 });

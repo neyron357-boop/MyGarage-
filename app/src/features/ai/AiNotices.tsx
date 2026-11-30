@@ -4,6 +4,7 @@ import { useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dayShort, dubaiDate } from '../../domain/dates';
 import { formatAed } from '../../domain/money';
+import { UNDO_MS } from '../../ui/components';
 import { useLang } from '../../ui/hooks';
 import { onAiNotice, type AiNotice } from '../../services/ai';
 import { openRoute } from '../../ui/openRoute';
@@ -72,6 +73,16 @@ export function AiNotices() {
                   {day(n.date)}
                   {n.dateSure ? '' : '?'}
                 </span>
+                {n.method && (
+                  <>
+                    {' · '}
+                    {/* How it was paid (v1.18.3, audit Д7): not on the paper — the cash said by default, orange. */}
+                    <span className={n.methodSure ? undefined : 'ai-unsure'} data-receipt-method={n.method}>
+                      {t(`payment.method.${n.method}`)}
+                      {n.methodSure ? '' : '?'}
+                    </span>
+                  </>
+                )}
                 {' · '}
                 {[n.job ? `№${n.job.number}${n.job.car ? ` · ${n.job.car}` : ''}` : t('ai.receiptNoJob'), n.supplier?.added ? t('ai.receiptSupplierNew') : '', t('ai.receiptItems', { count: n.items })].filter(Boolean).join(' · ')}
               </span>
@@ -84,7 +95,8 @@ export function AiNotices() {
         notifications.show({
           id,
           className: 'ai-toast',
-          autoClose: 6000,
+          // As long as «Отменить» lives anywhere else (v1.18.3, audit Д7: 6 s — the way was unread before it went).
+          autoClose: UNDO_MS,
           message: (
             <span className="ai-toast-body" data-ai-notice={garage ? 'garage' : n.kind}>
               {garage ? (

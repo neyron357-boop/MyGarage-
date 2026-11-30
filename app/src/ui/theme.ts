@@ -255,7 +255,8 @@ export const theme = createTheme({
 const phoneOverrides = createTheme({
   components: {
     Modal: Modal.extend({
-      defaultProps: { transitionProps: { transition: SHEET_OUT, duration: 440, exitDuration: 280, timingFunction: EASE_IOS } },
+      // v1.19: a closed sheet does not give the focus back — on a phone that brought the keyboard back up (ui/keyboardHarmony.ts)
+      defaultProps: { returnFocus: false, transitionProps: { transition: SHEET_OUT, duration: 440, exitDuration: 280, timingFunction: EASE_IOS } },
     }),
   },
 });

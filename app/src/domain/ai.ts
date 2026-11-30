@@ -114,7 +114,16 @@ export function editDistance(a: string, b: string): number {
 export function onlyTypos(typed: string, fixed: string): boolean {
   const a = typed.trim().toUpperCase().split(/\s+/).filter(Boolean);
   const b = fixed.trim().toUpperCase().split(/\s+/).filter(Boolean);
-  if (!a.length || a.length !== b.length) return false;
+  if (!a.length || !b.length) return false;
+  // v1.19: a word split or two joined («SHOCKABSORBER» → «SHOCK ABSORBER», «AIR CON» ↔ «AIRCON») — the same letters, spaces
+  // aside, a letter or two off; the numbers as typed; one or two words more or fewer at most
+  if (a.length !== b.length) {
+    if (Math.abs(a.length - b.length) > 2) return false;
+    const digits = (ws: string[]) => ws.join(' ').match(/\d+/g)?.join(',') ?? '';
+    if (digits(a) !== digits(b)) return false;
+    const x = a.join('');
+    return editDistance(x, b.join('')) <= Math.max(1, Math.ceil(x.length / 8));
+  }
   return a.every((w, i) => {
     const v = b[i];
     if (/\d/.test(w) || /\d/.test(v)) return w === v;
