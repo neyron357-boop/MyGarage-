@@ -82,6 +82,15 @@ export function originsOf(s: Pick<Supplier, 'origins' | 'name' | 'nameAr' | 'mak
   return { list, by: named.length ? 'name' : list.length ? 'makes' : 'none' };
 }
 
+/*
+ * Parts any shop sells whatever the car's country (v1.16.1): tyres, batteries, oils and fluids, paint — a tyre shop has no
+ * country. Not what is the car's own though named alike: a tyre pressure sensor, a hybrid battery, an oil filter, cooler, seal.
+ */
+// (Cyrillic is not a \b word: its own edges)
+const ANY_PART = /\b(?:tyres?|tires?|batter(?:y|ies)|coolant|antifreeze|atf|brake fluid|oils?|paint)\b|(?:^|[^а-яё])шин[аыу]?(?![а-яё])|покрышк|аккумулятор|антифриз|(?:^|[^а-яё])масл[оа](?![а-яё])|тормозн\S* жидкост|краск/i;
+const OWN_PART = /\b(?:sensor|valve|cover|bracket|tray|hybrid|pressure|tpms|caps?|seals?|cooler|pump|filter|pan|gaskets?|hoses?|tank|level|switch|cables?|terminals?|clamps?|lamp|light|indicator|dipstick)\b|датчик|клапан|крышк|кронштейн|гибрид|фильтр|насос|сальник|прокладк|радиатор|шланг|бачок|щуп|колпач/i;
+export const anyCountryPart = (text: string): boolean => ANY_PART.test(text) && !OWN_PART.test(text);
+
 /**
  * How a supplier's countries meet a car's (a request's ranking): `yes` — it deals with the car's country; `other` — it deals only
  * with others (a shop of Japanese parts for a Korean car); `unknown` — nothing known of it, or of the car.
@@ -90,3 +99,6 @@ export function originFit(o: SupplierOrigins, car: Origin | undefined): 'yes' | 
   if (!car || !o.list.length) return 'unknown';
   return o.list.includes(car) ? 'yes' : 'other';
 }
+
+/** v1.16.1: a supplier's chip for a car's line — by what the supplier says of itself (hand, name, card makes). */
+export const fitForMake = (s: Pick<Supplier, 'origins' | 'name' | 'nameAr' | 'makes' | 'service'>, make: string | undefined) => originFit(originsOf(s), originOfMake(make));

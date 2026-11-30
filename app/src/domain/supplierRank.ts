@@ -1,5 +1,5 @@
 import { canonicalMake } from './carCatalog';
-import { originFit, originOfMake, originsOf, type Origin } from './carOrigin';
+import { anyCountryPart, originFit, originOfMake, originsOf, type Origin } from './carOrigin';
 import { carWordsOf, partName, partSimilarity, type PartName } from './partMatch';
 import { samePn } from './partNumbers';
 import { chatMakes, rateSeen, seenOf, type ChatRating, type ChatSeen, type KnownMake } from './chatStudy';
@@ -218,6 +218,12 @@ export interface Ranked {
   know?: SupplierKnow;
   /** A supplier only in WhatsApp (v0.91): its chat — it becomes one of the base when it is asked. */
   chat?: string;
+  /**
+   * v1.16.1: how it meets the car's country: `yes` its country's shop (or proven for this car: the part sold for it, its make,
+   * on this job), `other` — says it is of other countries only. None — the car's country is not known, or the parts are any
+   * shop's (tyres, batteries, oils).
+   */
+  fit?: 'yes' | 'unknown' | 'other';
 }
 
 export interface JobNeeds {
@@ -229,6 +235,15 @@ export interface JobNeeds {
   /** Suppliers already on its lines (picked, offered, handed to). */
   onJob: Set<string>;
 }
+
+/**
+ * v1.16.1: the weight of the car's country in a request's order — a shop of its country above any shop nothing is known of
+ * (more than all its stars, answers, purchases and recency weigh: about 100), below being on this job or one of the main ones
+ * (those of other countries lose that — see `rankForJob`); a shop of other countries only — below a good one (2000) and
+ * whatever else it has: after everyone but «silent».
+ */
+const COUNTRY = 150;
+const ELSEWHERE = 2500;
 
 /** Words that say nothing of which part (a side, a set, "new"). */
 const NOISE = new Set(['front', 'rear', 'left', 'right', 'lh', 'rh', 'fr', 'rr', 'set', 'kit', 'assy', 'new', 'used', 'original', 'oem', 'part', 'parts', 'and', 'for', 'with', 'перед', 'передн', 'задн', 'лев', 'прав', 'комплект', 'новый', 'новая', 'для']);
@@ -251,8 +266,9 @@ function speaksOf(part: ReturnType<typeof partTerms>, x: Indexed): boolean {
 export function rankForJob(list: Supplier[], use: Map<string, SupplierUse>, history: BoughtLine[], job: JobNeeds, now: string, know?: Map<string, SupplierKnow>, top?: Map<string, number>): Ranked[] {
   const make = makeKey(job.make);
   const model = modelKey(job.model);
-  // v1.15: the car's country — its suppliers first, those of other countries only after the rest
-  const carOrigin = originOfMake(job.make);
+  // v1.15: the car's country — its suppliers first, those of other countries only after the rest. v1.16.1: not when every part
+  // is any shop's (tyres, batteries, oils — a tyre shop has no country).
+  const carOrigin = job.parts.length && job.parts.every((p) => anyCountryPart(`${p.name} ${p.title}`)) ? undefined : originOfMake(job.make);
   const parts = job.parts.map((p) => ({ name: p.name, pn: p.pn, terms: partTerms(p.title) })).filter((p) => p.terms.length || !!p.pn);
   // What each supplier sold before, prepared once.
   const cars = new Set(carWordsOf(job.make, job.model));
@@ -283,8 +299,11 @@ export function rankForJob(list: Supplier[], use: Map<string, SupplierUse>, hist
       why.push({ kind: 'silent' });
     }
     // The garage's main suppliers (v0.91.6): first, as the manager's own good ones — among them, the best fit for this job.
+    // (v1.16.1: not for a car of another country than all it is known for — below)
+    let general = 0;
     if (top?.has(s.id) && s.mark !== 'silent') {
       score += 1000;
+      general += 1000;
       why.push({ kind: 'top' });
     }
     if (job.onJob.has(s.id)) {
@@ -336,7 +355,9 @@ export function rankForJob(list: Supplier[], use: Map<string, SupplierUse>, hist
       score += 1500 + 150 * (makeSold - 1) + 20 * anySold;
       why.push(makeWhy);
     } else if (firstSold) {
-      score += anySold ? 200 + 50 * (anySold - 1) : Math.min(40, 20 * partsSold);
+      const any = anySold ? 200 + 50 * (anySold - 1) : Math.min(40, 20 * partsSold);
+      score += any;
+      general += any;
       why.push(firstSold);
     }
     const declared = make && s.makes?.some((m) => makeKey(m) === make);
@@ -352,16 +373,31 @@ export function rankForJob(list: Supplier[], use: Map<string, SupplierUse>, hist
       score += 12;
       if (!forMake) why.push({ kind: 'aiMake', make: known.make });
     } else if (make && (s.makes?.length || k?.makes.some((m) => m.by !== 'ai'))) score -= 10;
-    // v1.15 (the owner: «если сама машина — Корея или Америка, то поставщики предлагались соответственно»): a shop of the car's
-    // country above one nothing is known of — as much as twice its make on its card (not above a job it is on, a part bought
-    // from it); a shop that says it is of other countries only (its card, its name — not a part once bought) — below them.
+    // v1.15 (the owner: «если сама машина — Корея или Америка, то поставщики предлагались соответственно»); v1.16.1 (the owner:
+    // «спецификация авто / страна производителя играет очень важную роль для точности подбора… если авто китайская, нужны
+    // поставщики, занимающиеся китайскими автозапчастями»). Its country: by hand, its name, the makes on its card, answered for
+    // in its chat, bought from it; on this job (it priced this car's part) or the part sold for this car or its make — of its
+    // country whatever else.
+    //  - Of the car's country: `COUNTRY` — above every shop nothing is known of, whatever its stars, answers and purchases.
+    //  - All it is known for is of other countries (a main one whose chat answered Toyotas only, for an MG): being one of the
+    //    main ones and having sold such a part for another car do not count for this car — the Chinese shops come before the
+    //    garage's main ones for an MG. It stays with those nothing is known of: what its chat answered is what the garage asked.
+    //  - Says itself it is of other countries only (by hand, its name, its card): after everyone but «silent» (`ELSEWHERE`).
+    // The manager's good mark stands unless the shop says it is of other countries.
+    let fit: Ranked['fit'];
     if (carOrigin) {
       const theirs = originsOf(s, [...(k?.makes.map((m) => m.make) ?? []), ...Object.keys(u.makeJobs)]);
-      if (originFit(theirs, carOrigin) === 'yes') {
-        score += 60;
+      const seen = originFit(theirs, carOrigin);
+      if (forCar || makeWhy || job.onJob.has(s.id) || seen === 'yes') {
+        fit = 'yes';
+        score += COUNTRY;
         // said when nothing of the make itself is ('Корейские' under a shop that never named Hyundai)
-        if (!why.some((w) => w.kind === 'make' || w.kind === 'answers' || w.kind === 'aiMake' || w.kind === 'boughtFor' || (w.kind === 'sold' && (w.make || w.model)))) why.push({ kind: 'origin', origin: carOrigin });
-      } else if (originFit(originsOf(s), carOrigin) === 'other') score -= 60;
+        if (!why.some((w) => w.kind === 'make' || w.kind === 'answers' || w.kind === 'aiMake' || w.kind === 'boughtFor' || w.kind === 'onJob' || (w.kind === 'sold' && (w.make || w.model)))) why.push({ kind: 'origin', origin: carOrigin });
+      } else {
+        if (seen === 'other') score -= general;
+        fit = originFit(originsOf(s), carOrigin) === 'other' ? 'other' : 'unknown';
+        if (fit === 'other') score -= ELSEWHERE;
+      }
     }
     if (s.parts) {
       const x = indexText(s.parts);
@@ -371,9 +407,12 @@ export function rankForJob(list: Supplier[], use: Map<string, SupplierUse>, hist
         if (!firstSold) why.push({ kind: 'sells', part: p.name });
       }
     }
-    return { supplier: s, score, use: u, why, ...(k ? { know: k } : {}) };
+    return { supplier: s, score, use: u, why, ...(k ? { know: k } : {}), ...(fit ? { fit } : {}) };
   });
-  ranked.sort((a, b) => b.score - a.score || buys(b.use) - buys(a.use) || a.supplier.name.localeCompare(b.supplier.name));
+  // The one that does not answer (the manager's «silent») last whatever it sold and whatever its country (v1.16.1: with the
+  // country's weight one that sold the part for this car could come above a shop of other countries).
+  const silent = (r: Ranked) => (r.supplier.mark === 'silent' ? 1 : 0);
+  ranked.sort((a, b) => silent(a) - silent(b) || b.score - a.score || buys(b.use) - buys(a.use) || a.supplier.name.localeCompare(b.supplier.name));
   return ranked;
 }
 

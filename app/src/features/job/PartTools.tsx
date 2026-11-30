@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
 import { canonicalMake } from '../../domain/carCatalog';
+import { fitForMake } from '../../domain/carOrigin';
 import { formatPhone, normalizePhone } from '../../domain/phone';
 import { looksLikePhone, shortSupplier, supplierMatches } from '../../domain/suppliers';
 import { starsOf } from '../../domain/supplierRank';
@@ -33,10 +34,14 @@ export function useSuppliers(make?: string, service?: boolean): Supplier[] {
   const top = useCalmQuery(TOP_TABLES, () => loadTop().then((x) => x.suppliers), []);
   return useMemo(() => {
     const m = make ? canonicalMake(make).toLowerCase() : '';
-    const score = (s: Supplier) => (service !== undefined && !!s.service === service ? 0 : 2) + (m && s.makes?.some((x) => x.toLowerCase() === m) ? 0 : 1);
+    // v1.16.1: the car's country — a shop of other countries only (by its own words) after the rest, main or not; one of its
+    // country next to those of its make
+    const fit = new Map(all.map((s) => [s.id, fitForMake(s, make)]));
+    const away = (s: Supplier) => (fit.get(s.id) === 'other' ? 1 : 0);
+    const score = (s: Supplier) => (service !== undefined && !!s.service === service ? 0 : 2) + (m && s.makes?.some((x) => x.toLowerCase() === m) ? 0 : fit.get(s.id) === 'yes' ? 0.5 : 1);
     const used = (s: Supplier) => (starsOf(s) ?? 3) * 1000 + Math.min(999, bought?.get(s.id) ?? 0);
     const rank = (s: Supplier) => top?.get(s.id) ?? Infinity;
-    return [...all].sort((a, b) => rank(a) - rank(b) || score(a) - score(b) || used(b) - used(a) || a.name.localeCompare(b.name));
+    return [...all].sort((a, b) => away(a) - away(b) || rank(a) - rank(b) || score(a) - score(b) || used(b) - used(a) || a.name.localeCompare(b.name));
   }, [all, bought, make, service, top]);
 }
 
