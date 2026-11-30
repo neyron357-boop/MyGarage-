@@ -109,7 +109,8 @@ export async function askSuppliers(
     seen?: boolean;
   },
 ): Promise<{ asked: number; noNumber: string[]; noWa: string[]; queued: boolean; already: string[]; onlyNew: number; next?: number }> {
-  const s = waAutoOf((await getSettings()).waAuto);
+  const settings = await getSettings();
+  const s = waAutoOf(settings.waAuto);
   const later = x.after && x.after > Date.now() + 30_000 ? x.after : undefined;
   // A server that does not keep a message until its time would send it now.
   if (later && !waStore().status?.later) throw new AppError('later.oldServer');
@@ -173,7 +174,7 @@ export async function askSuppliers(
     if (fresh.length < x.items.length) onlyNew++;
     const isUsed = !!pick?.used;
     const files = isUsed ? used : sheets;
-    const text = partsRequestText(vehicle as Vehicle, fresh, { diagrams: !isUsed && sheets.length > 0, used: isUsed });
+    const text = partsRequestText(vehicle as Vehicle, fresh, { diagrams: !isUsed && sheets.length > 0, used: isUsed, from: settings.name });
     const key = `ask:${orderId}:${batch}:${sup.id}`;
     // Asked when it goes: an answer is looked for after it.
     const ask: PartAsk = { id: `${batch}:${sup.id}`, supplierId: sup.id, phone, at: later ? new Date(later).toISOString() : nowIso(), items: fresh.map((i) => i.id), text, via: 'server', key, used: isUsed || undefined };

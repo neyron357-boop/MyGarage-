@@ -89,7 +89,8 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
       // kept for this time only
     }
   };
-  const turnMin = waAutoOf(useSettings()?.waAuto).ask.turnMin;
+  const settings = useSettings();
+  const turnMin = waAutoOf(settings?.waAuto).ask.turnMin;
   // a server that does not keep a queue yet (not restarted since v1.10): all at once, as before
   const turnsOk = useWaSel((st) => !!st.status?.turns);
   // Opened: the parts still to buy (else all of them), nobody picked yet.
@@ -159,7 +160,7 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
   const pickedRows = sellers.filter((r) => who.has(r.supplier.id) && !shown.includes(r));
   // The best three with a number to write to.
   const best = useMemo(() => sellers.filter((r) => !!r.supplier.phone && waTarget(r.supplier).state !== 'none').slice(0, 3).map((r) => r.supplier.id), [sellers]);
-  const text = b.vehicle && asked.length ? partsRequestText(b.vehicle, asked) : '';
+  const text = b.vehicle && asked.length ? partsRequestText(b.vehicle, asked, { from: settings?.name }) : '';
   const toggle = (set: Set<string>, id: string) => {
     const n = new Set(set);
     if (n.has(id)) n.delete(id);

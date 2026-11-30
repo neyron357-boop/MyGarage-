@@ -7,6 +7,7 @@ import { itemAmounts, itemTitle, lineName, unitGross } from '../domain/items';
 import type { Channel, Customer, EstimateVersion, Lang, Order, OrderItem, PartOffer, Vehicle } from '../domain/types';
 import { sumAmounts } from '../domain/vat';
 import { builtIn } from '../domain/vin';
+import { signed } from '../domain/signature';
 import { tFor } from '../i18n';
 
 export function whatsappUrl(phone: string, text: string): string {
@@ -188,7 +189,8 @@ export function partsRequestText(
   vehicle: Pick<Vehicle, 'make' | 'model' | 'year' | 'vin' | 'engine'>,
   items: Pick<OrderItem, 'titleEn' | 'titleRu' | 'partNumber' | 'qty'>[],
   /** `used` (v0.71): to a seller of used parts — the car's and the parts' photos with it, its own last line. */
-  opts: { diagrams?: boolean; used?: boolean } = {},
+  /** `from` (v1.19): the garage's name, signed under it small (domain/signature.ts). */
+  opts: { diagrams?: boolean; used?: boolean; from?: string } = {},
 ): string {
   // «*» would break WhatsApp's bold (and a car never has one)
   const car = [vehicle.make, vehicle.model, vehicle.year, vehicle.engine].filter(Boolean).join(' ').replace(/\*/g, '').trim();
@@ -207,7 +209,7 @@ export function partsRequestText(
   const end = opts.used
     ? ['Photos of the car and the parts attached.', 'Used parts — price and availability, please?']
     : [...(opts.diagrams ? ['Diagrams in the photos — the same numbers.'] : []), 'Price and availability, please: original / aftermarket?'];
-  return [...head, ...(head.length ? [''] : []), ...parts, '', ...end].join('\n');
+  return signed([...head, ...(head.length ? [''] : []), ...parts, '', ...end].join('\n'), opts.from);
 }
 
 /** When an offer is here, in words: today, tomorrow, in 3 days. */

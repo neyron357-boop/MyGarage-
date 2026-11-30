@@ -46,6 +46,8 @@ describe('the reports', () => {
     const t = clientText({ car, day: '2026-11-24', driver: 'Ahmed', mileageKm: 123456, lines }, 'en', { driver: true, mileage: true, lines: true, complaint: false });
     expect(t).toBe('*Toyota Camry 2019* · Dubai A 12345\nDate: 24/11/2026\nDriver: Ahmed\nMileage: 123,456 km\n\nWork:\n• BRAKE PADS FRONT × 2\n• OIL SERVICE');
     expect(clientText({ car, day: '2026-11-24', lines }, 'en', { driver: true, mileage: true, lines: false, complaint: false })).toBe('*Toyota Camry 2019* · Dubai A 12345\nDate: 24/11/2026');
+    // v1.19: the job's number under the car — the caption of its photo in the company's group
+    expect(clientText({ car, day: '2026-11-24', number: 412, lines }, 'en', { driver: false, mileage: false, lines: false, complaint: false })).toBe('*Toyota Camry 2019* · Dubai A 12345\n*JOB NO: 412*\nDate: 24/11/2026');
   });
 
   it('the boss: what happened to the money', () => {

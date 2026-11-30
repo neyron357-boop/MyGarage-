@@ -137,12 +137,25 @@ export const serviceName = (key: ServiceKey, lang: Lang): string => tFor(lang)(`
 export function serviceNoticeText(customer: Pick<Customer, 'name' | 'companyName' | 'type'>, cars: CarService[], lang: Lang, garage: string): string {
   const t = tFor(lang);
   const name = ((customer.type === 'company' && customer.companyName) || customer.name || '').trim();
-  const rows = cars.map((c) => {
-    const car = [c.vehicle.make, c.vehicle.model].filter(Boolean).join(' ');
-    const what = c.due.map((d) => `${serviceName(d.key, lang)} (${d.daysLeft < 0 ? t('service.msg.overdue') : t('service.msg.by', { date: formatDate(d.dueAt.slice(0, 10)).slice(0, 5) })})`).join(', ');
-    return `• ${[car, c.vehicle.plate ? formatPlate(c.vehicle.plate, lang) : ''].filter(Boolean).join(' · ')} — ${what}`;
-  });
-  return [name ? t('service.msg.hello', { name }) : t('service.msg.helloNo'), t(cars.length > 1 ? 'service.msg.headMany' : 'service.msg.headOne'), ...rows, t('service.msg.foot'), garage].filter(Boolean).join('\n');
+  // v1.19 (the owner: «добавить, когда был последний сервис; убрать „запишем на удобное время“; не утверждать уверенно, что
+  // нужно менять, а предупреждать — проверить стикеры, масло»): each car, under it each service with when it was last done here
+  const rows = cars.flatMap((c) => [`• ${[[c.vehicle.make, c.vehicle.model].filter(Boolean).join(' '), c.vehicle.plate ? formatPlate(c.vehicle.plate, lang) : ''].filter(Boolean).join(' · ')}`, ...c.due.map((d) => `   – ${serviceSaid(d, lang)}`)]);
+  const checks = serviceChecks(cars.flatMap((c) => c.due.map((d) => d.key)), lang);
+  return [name ? t('service.msg.hello', { name }) : t('service.msg.helloNo'), t(cars.length > 1 ? 'service.msg.headMany' : 'service.msg.headOne'), ...rows, '', t('service.msg.foot', { checks }), ...(garage.trim() ? [garage.trim()] : [])].join('\n');
+}
+
+/** v1.19: a service as the customer reads it — its name and when it was last done here, with the mileage then. */
+export function serviceSaid(d: { key: ServiceKey; lastAt?: string; lastKm?: number }, lang: Lang): string {
+  const t = tFor(lang);
+  const when = d.lastAt ? t('service.msg.last', { date: formatDate(dubaiDate(d.lastAt)) }) : '';
+  const km = d.lastKm ? `${d.lastKm.toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-US')} ${t('unit.km')}` : '';
+  return [serviceName(d.key, lang), [when, km].filter(Boolean).join(', ')].filter(Boolean).join(' — ');
+}
+
+/** v1.19: what the customer can look at to tell whether it is due — the oil sticker, a squeal when braking… (each once). */
+export function serviceChecks(keys: ServiceKey[], lang: Lang): string {
+  const t = tFor(lang);
+  return [...new Set(keys)].map((k) => t(`service.check.${k}`)).join('; ');
 }
 
 /**

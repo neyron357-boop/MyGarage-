@@ -7,6 +7,7 @@ import { updateItem } from './estimate';
 import { carsOfLine } from '../domain/papers';
 import { tokenize } from '../domain/search';
 import { looksLikePn } from '../domain/partNumbers';
+import { signed } from '../domain/signature';
 import { queueWa } from './waOutbox';
 import { resolveSupplierWa } from './supplierWa';
 import { getSettings } from './settings';
@@ -236,10 +237,10 @@ export async function searchBoughtParts(query: string): Promise<{ hits: BoughtHi
 }
 
 /** The question to a supplier about a part bought from it before — its words as on the invoice, its number, the car. */
-export function askAgainText(p: PricePoint, car?: { make?: string; model?: string }): string {
+export function askAgainText(p: PricePoint, car?: { make?: string; model?: string }, from?: string): string {
   const forCar = [car?.make ?? p.make, car?.model ?? p.model].filter(Boolean).join(' ');
   const said = [p.invoiceNo ? `invoice ${p.invoiceNo}` : '', `${p.at.slice(5, 7)}/${p.at.slice(0, 4)}`, p.partNumber ? `part no. ${p.partNumber}` : ''].filter(Boolean).join(', ');
-  return `Salam! Do you have *${p.part}*${forCar ? ` for ${forCar}` : ''}?\nWe bought it from you before (${said}${p.name && p.name !== p.part ? `: ${p.name}` : ''}).\nPrice please.`;
+  return signed(`Salam! Do you have *${p.part}*${forCar ? ` for ${forCar}` : ''}?\nWe bought it from you before (${said}${p.name && p.name !== p.part ? `: ${p.name}` : ''}).\nPrice please.`, from);
 }
 
 /** Asked again through «Проверить и отправить» (seen and sent by the manager's tap — services/waConfirm.ts). */
@@ -250,6 +251,6 @@ export async function askAgain(p: PricePoint, car?: { make?: string; model?: str
   const t = await resolveSupplierWa(s.id);
   const to = t.to ?? (t.state === 'unknown' ? s.phone : undefined);
   if (!to) return false;
-  const [r] = await queueWa([{ key: `askpart:${p.id}:${nowIso().slice(0, 10)}`, phone: to.replace(/D/g, ''), parts: [{ text: askAgainText(p, car) }], title: s.name }]);
+  const [r] = await queueWa([{ key: `askpart:${p.id}:${nowIso().slice(0, 10)}`, phone: to.replace(/\D/g, ''), parts: [{ text: askAgainText(p, car, (await getSettings()).name) }], title: s.name }]);
   return !!r && r.state !== 'none';
 }

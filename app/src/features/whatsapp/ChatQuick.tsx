@@ -14,6 +14,7 @@ import { sendClientReport } from '../../services/waAuto';
 import { askToSend } from '../../services/waConfirm';
 import { blobBase64 } from '../../services/waOutbox';
 import { partsRequestText } from '../../services/messages';
+import { getSettings } from '../../services/settings';
 import { sendWaFile } from '../../services/whatsapp';
 import { liveLines } from '../../domain/flow';
 import { ConfirmModal, List, ListRow, Money, SearchField } from '../../ui/components';
@@ -95,7 +96,7 @@ function AnyQuick({ chatId, opened, onClose, onFiles }: { chatId: string; opened
   const sendList = (b: OrderBundle) =>
     void run(async () => {
       const parts = liveLines(b.items).filter((i) => i.kind === 'part');
-      const text = partsRequestText(b.vehicle, parts.length ? parts : liveLines(b.items).filter((i) => i.kind !== 'discount'));
+      const text = partsRequestText(b.vehicle, parts.length ? parts : liveLines(b.items).filter((i) => i.kind !== 'discount'), { from: (await getSettings()).name });
       askToSend([{ key: `list:${chatId}:${b.order.id}:${Date.now()}`, chat: chatId, title: [`№${b.order.number}`, carOf(b)].filter(Boolean).join(' · '), parts: [{ text }] }]);
       haptic('light');
       onClose();

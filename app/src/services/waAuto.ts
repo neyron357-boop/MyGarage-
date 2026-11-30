@@ -73,10 +73,11 @@ async function carPhotos(vehicleId: string, n: number): Promise<string[]> {
 }
 
 /** The words, with the photos: on the first photo when they fit a caption, else before them. */
-function withPhotos(text: string, photos: string[]): OutPart[] {
+function withPhotos(text: string, photos: string[], short?: string): OutPart[] {
   if (!photos.length) return [{ text }];
   if (text.length <= 900) return [{ media: photos[0], caption: text, fallback: text }, ...photos.slice(1).map((media) => ({ media }))];
-  return [{ text }, ...photos.map((media) => ({ media }))];
+  // too long for a caption: the words first, the photo under them still says what it is (`short` — the car and its job's number)
+  return [{ text }, ...photos.map((media, i) => (i === 0 && short ? { media, caption: short } : { media }))];
 }
 
 async function remember(orderId: string, entry: NonNullable<Order['waSent']>[number]) {
@@ -145,10 +146,10 @@ export async function sendClientReport(orderId: string, auto = false): Promise<b
   // What was done or agreed; nothing agreed yet — what is on the job.
   const agreed = items.filter((i) => i.approvalState === 'approved' && i.kind !== 'discount');
   const lines = agreed.length ? agreed : liveLines(items);
-  const text = clientText({ car, day: dubaiDate(order.arrivedAt ?? order.createdAt), driver: order.driver?.name, mileageKm: order.mileageKm, complaint: order.complaint, lines: lineFaces(lines, s.client.lang) }, s.client.lang, s.client);
+  const text = clientText({ car, day: dubaiDate(order.arrivedAt ?? order.createdAt), number: order.number, driver: order.driver?.name, mileageKm: order.mileageKm, complaint: order.complaint, lines: lineFaces(lines, s.client.lang) }, s.client.lang, s.client);
   const photos = vehicle ? await carPhotos(vehicle.id, s.client.photos) : [];
   const key = auto ? `client:done:${orderId}` : `client:hand:${orderId}:${uid().slice(0, 8)}`;
-  const [r] = await queueWa([{ key, chat: to.chat, parts: withPhotos(text, photos), title: `#${order.number} · ${to.name}`, note: { orderId, kind: 'client', trigger: auto ? 'done' : 'manual' } }]);
+  const [r] = await queueWa([{ key, chat: to.chat, parts: withPhotos(text, photos, text.split('\n').slice(0, 2).join('\n')), title: `#${order.number} · ${to.name}`, note: { orderId, kind: 'client', trigger: auto ? 'done' : 'manual' } }]);
   if (r.state === 'sent' && auto) return false;
   return true;
 }

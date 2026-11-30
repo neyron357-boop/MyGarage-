@@ -7,6 +7,7 @@ import { AppError } from './errors';
 import { setProcurement } from './parts';
 import { resolveSupplierWa } from './supplierWa';
 import { queueWa, type OutItem } from './waOutbox';
+import { getSettings } from './settings';
 
 /*
  * «Заказать у X» (audit 27/11): the parts a supplier offered — taken in one tap. The order goes to the supplier through
@@ -65,7 +66,7 @@ export async function orderFromSupplier(orderId: string, supplierId: string, pic
     return { name: itemTitle(i, 'en'), qty: i.qty, kind: o?.kind, brand: o?.brand, costFils: o?.costFils };
   });
   const title = [vehicle?.make, vehicle?.model, vehicle?.year].filter(Boolean).join(' ');
-  const text = supplierOrderText({ title, vin: vehicle?.vin }, lines, collect);
+  const text = supplierOrderText({ title, vin: vehicle?.vin }, lines, collect, (await getSettings()).name);
   const buy: BuyNote = { orderId, supplierId, lines: items.map((i) => ({ itemId: i.id, costFils: offerOf(i)?.costFils })), expectedAt: collect.expectedAt };
   const item: OutItem = { key: `buy:${orderId}:${supplierId}:${uid().slice(0, 8)}`, phone, title: `#${order.number} · ${supplier.name}`, parts: [{ text }], buy };
   const [r] = await queueWa([item]);

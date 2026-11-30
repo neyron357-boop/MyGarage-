@@ -6,6 +6,7 @@ import type { Order, OrderItem, PartAsk, Vehicle } from '../domain/types';
 import { kindOf } from '../domain/whatsapp';
 import { aiTurn } from './ai';
 import { partsRequestText } from './messages';
+import { getSettings } from './settings';
 import { dropOutbox, outboxStatus, queueWa, type OutItem } from './waOutbox';
 import { chatOfPhone, fetchChatMessages, keepOutbox, numberOnWa, onWaEvent, waCall, waReady, waStore, type OutboxFace } from './whatsapp';
 
@@ -115,9 +116,10 @@ async function settleOne(orderId: string, turn: string): Promise<void> {
   const changed = new Map<string, Partial<PartAsk>>();
   if (plan.kind === 'move') {
     const vehicle = await db.vehicles.get(order.vehicleId);
+    const from = (await getSettings()).name;
     for (const st of plan.steps) {
       const step = q.steps.find((s) => s.key === st.key)!;
-      const text = partsRequestText(vehicle as Vehicle, linesOf(st.parts, items));
+      const text = partsRequestText(vehicle as Vehicle, linesOf(st.parts, items), { from });
       try {
         // going now — no gate: nothing to wait for (v1.10.3: the server asked WhatsApp first, seconds more)
         await updateStep(st.key, { parts: [{ text }], after: st.after, gate: st.after ? st.gate : null });

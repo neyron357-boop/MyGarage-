@@ -6,7 +6,8 @@ import type { Media, MediaBlob, MediaOwner } from '../domain/types';
 import { CARD_SIDE, shrinkPhoto } from './photoSize';
 import { onMediaArrived, remoteMedia, remoteMediaSrc, sendCard } from './sync/engine';
 
-export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+/** A video as it was shot, no smaller copy (v1.19, the owner: «до 200 МБ в оригинальном качестве без сжатия»). */
+export const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
 
 export async function sha256Hex(blob: Blob): Promise<string> {
   const buf = await blob.arrayBuffer();

@@ -24,7 +24,7 @@ import { whatsappUrl } from '../../services/messages';
 import { archiveSupplier, saveSupplier, setSupplierCard } from '../../services/parts';
 import { ContactTiles, EmptyState, FormRow, List, ListRow, Money, SearchField, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
-import { typedOnly, useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
+import { typedOnly, useAction, useLang, usePhone, useScreenLiveQuery, useSettings } from '../../ui/hooks';
 import { DataTable, type Column } from '../../ui/DataTable';
 import { SheetFor } from '../../ui/lazy';
 import { useMoreRows } from '../../ui/moreRows';
@@ -504,6 +504,7 @@ export function BoughtSearch({ found, onOpen }: { found?: Awaited<ReturnType<typ
   const { t } = useTranslation();
   const lang = useLang();
   const { run } = useAction();
+  const settings = useSettings();
   if (!found?.hits.length) return null;
   const hits = found.hits.slice(0, 12);
   return (
@@ -537,7 +538,7 @@ export function BoughtSearch({ found, onOpen }: { found?: Awaited<ReturnType<typ
                       onClick={(e: React.MouseEvent) => {
                         e.stopPropagation();
                         if (!waCan()) {
-                          window.open(whatsappUrl(sup.phone!, askAgainText(p, found.car)), '_blank', 'noopener');
+                          window.open(whatsappUrl(sup.phone!, askAgainText(p, found.car, settings?.name)), '_blank', 'noopener');
                           return;
                         }
                         void run(() => askAgain(p, found.car));

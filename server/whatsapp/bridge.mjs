@@ -43,7 +43,7 @@ import { findBrowser } from './browser.mjs';
 import { createHearing, MARK_TIED, PAGE_HEARS, TOLD_KINDS } from './hearing.mjs';
 import { createOnce } from './once.mjs';
 import { CHAT_ID, chatRow, lastRow, MESSAGE_ID, messageRow, phoneOf, sortChats } from './rows.mjs';
-import { oggOpus, PAGE_OPUS } from './voice.mjs';
+import { oggOpus, pageOpusCall } from './voice.mjs';
 
 const { Client, LocalAuth, MessageMedia } = wweb;
 
@@ -1060,7 +1060,7 @@ async function forwardMessage(body) {
 
 /** A recording as WhatsApp's voice message: Opus packets from this Chrome (WebCodecs), put in Ogg here. */
 async function toVoice(c, bytes) {
-  const r = await within(c.pupPage.evaluate(PAGE_OPUS, bytes.toString('base64')), 60_000, 'voice');
+  const r = await within(c.pupPage.evaluate(pageOpusCall(bytes.toString('base64'))), 60_000, 'voice');
   return oggOpus(r.packets.map((p) => Buffer.from(p, 'base64')), { samples: r.samples });
 }
 
@@ -1082,7 +1082,8 @@ async function sendFileNow(url, bytes, type) {
   let asVoice = false;
   if (voice) {
     try {
-      const ogg = /ogg/.test(mime) ? bytes : await toVoice(c, bytes);
+      // Always through the page (v1.19): an Ogg recording is made loud too; the page failing — an Ogg goes as it is.
+      const ogg = await toVoice(c, bytes).catch((e) => (/ogg/.test(mime) ? bytes : Promise.reject(e)));
       media = new MessageMedia('audio/ogg; codecs=opus', ogg.toString('base64'), 'voice.ogg', ogg.length);
       asVoice = true;
     } catch (e) {

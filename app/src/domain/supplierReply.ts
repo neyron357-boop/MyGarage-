@@ -1,4 +1,5 @@
 import { roundFils } from './money';
+import { isSignatureLine } from './signature';
 
 /*
  * A supplier's answer to the garage's parts request, read without AI (v0.79, the user: «прочитать переписки с
@@ -141,6 +142,8 @@ function ours(line: string): boolean {
   if (!l) return true;
   if (/^(vin\b|made in\b|price and availability|diagrams in the photos|photos of the car|used parts|part no\b|part:)/i.test(l)) return true;
   if (/^[A-HJ-NPR-Z0-9]{17}$/i.test(l)) return true;
+  // v1.19: our signature under the request, pasted back with it
+  if (isSignatureLine(l)) return true;
   // our car line, as we write it: «Toyota Camry 2019» (a model's year, no price words)
   if (/^\*?[A-Za-z][\w -]{1,40}\s(19|20)\d{2}\*?$/.test(l) && !/\b(org|dup|vat|tax|aed)\b/i.test(l)) return true;
   return false;

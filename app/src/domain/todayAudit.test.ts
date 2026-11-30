@@ -47,7 +47,7 @@ describe('«Сегодня» — audit 27/11', () => {
     expect(todayTasks({ ...base, open: [], past: [{ ...past('2026-11-10T08:00:00.000Z', oil), km }] }).some((x) => x.kind === 'service')).toBe(false);
     // The half-year rule still stands without a pace.
     expect(todayTasks({ ...base, open: [], past: [past('2026-05-01T08:00:00.000Z', oil)] }).find((x) => x.kind === 'service')?.kmNow).toBeUndefined();
-    expect(customerMessage({ kind: 'service', at: NOW, kmNow: 142_000, kmAt: 130_500 }, 'en', '', [])).toEqual({ tpl: 'serviceDueKm', vars: { km: '11 500', lastKm: '130 500' } });
+    expect(customerMessage({ kind: 'service', at: NOW, kmNow: 142_000, kmAt: 130_500 }, 'en', '', [])).toEqual({ tpl: 'serviceDueKm', vars: { km: '11 500', lastKm: '130 500', last: '' } });
     expect(customerMessage({ kind: 'service', at: NOW }, 'en', '', []).tpl).toBe('serviceDue');
   });
 

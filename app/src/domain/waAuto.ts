@@ -169,8 +169,8 @@ const carLine = (c: CarFace, lang: Lang) => {
 };
 
 const W = {
-  en: { job: 'Job', arrived: 'Car in', agreed: 'Agreed — to do', added: 'Added', ready: 'Ready', complaint: 'Complaint', todo: 'To do', mechanics: 'Mechanics', date: 'Date', driver: 'Driver', mileage: 'Mileage', work: 'Work', km: 'km', customer: 'Customer', estimate: 'Estimate', invoice: 'Invoice', payment: 'Payment received', income: 'Money in', expense: 'Expense', total: 'Total', due: 'Still due', paid: 'Paid in full', debt: 'Debt payment', method: { cash: 'Cash', card: 'Card', transfer: 'Transfer', outside: 'To the owner', credit: 'On credit' }, vatIncl: 'incl. VAT', for: 'For', receipt: 'Receipt' },
-  ru: { job: 'Заказ', arrived: 'Машина принята', agreed: 'Согласовано — к работе', added: 'Добавлено', ready: 'Готово', complaint: 'Жалоба', todo: 'Сделать', mechanics: 'Механики', date: 'Дата', driver: 'Водитель', mileage: 'Пробег', work: 'Работы', km: 'км', customer: 'Клиент', estimate: 'Смета', invoice: 'Инвойс', payment: 'Оплата получена', income: 'Приход', expense: 'Расход', total: 'Итого', due: 'Осталось оплатить', paid: 'Оплачено полностью', debt: 'Оплата долга', method: { cash: 'Наличные', card: 'Карта', transfer: 'Перевод', outside: 'Владельцу', credit: 'В кредит' }, vatIncl: 'с VAT', for: 'За', receipt: 'Чек' },
+  en: { job: 'Job', arrived: 'Car in', agreed: 'Agreed — to do', added: 'Added', ready: 'Ready', complaint: 'Complaint', todo: 'To do', mechanics: 'Mechanics', date: 'Date', driver: 'Driver', mileage: 'Mileage', work: 'Work', km: 'km', customer: 'Customer', estimate: 'Estimate', invoice: 'Invoice', payment: 'Payment received', income: 'Money in', expense: 'Expense', total: 'Total', due: 'Still due', paid: 'Paid in full', debt: 'Debt payment', method: { cash: 'Cash', card: 'Card', transfer: 'Transfer', outside: 'To the owner', credit: 'On credit' }, vatIncl: 'incl. VAT', for: 'For', receipt: 'Receipt', jobNo: 'JOB NO' },
+  ru: { job: 'Заказ', arrived: 'Машина принята', agreed: 'Согласовано — к работе', added: 'Добавлено', ready: 'Готово', complaint: 'Жалоба', todo: 'Сделать', mechanics: 'Механики', date: 'Дата', driver: 'Водитель', mileage: 'Пробег', work: 'Работы', km: 'км', customer: 'Клиент', estimate: 'Смета', invoice: 'Инвойс', payment: 'Оплата получена', income: 'Приход', expense: 'Расход', total: 'Итого', due: 'Осталось оплатить', paid: 'Оплачено полностью', debt: 'Оплата долга', method: { cash: 'Наличные', card: 'Карта', transfer: 'Перевод', outside: 'Владельцу', credit: 'В кредит' }, vatIncl: 'с VAT', for: 'За', receipt: 'Чек', jobNo: '№ заказа' },
 } as const;
 
 export type WorkTrigger = 'checkin' | 'agreed' | 'added' | 'done' | 'manual';
@@ -198,12 +198,14 @@ export function workText(
 
 /** To a company's group: the car, the day, who brought it, its mileage, what was done — no prices. */
 export function clientText(
-  x: { car: CarFace; day: string; driver?: string; mileageKm?: number; complaint?: string; lines: LineFace[] },
+  x: { car: CarFace; day: string; number?: number; driver?: string; mileageKm?: number; complaint?: string; lines: LineFace[] },
   lang: Lang,
   opts: Pick<WaAuto['client'], 'driver' | 'mileage' | 'lines' | 'complaint'>,
 ): string {
   const w = W[lang];
-  const out = [carLine(x.car, lang), `${w.date}: ${formatDate(x.day)}`];
+  // v1.19 (the owner: «в подписи под фото авто добавить JOB NO»): the job's number under the car, in bold — what the
+  // company's people quote back
+  const out = [carLine(x.car, lang), ...(x.number ? [`*${w.jobNo}: ${x.number}*`] : []), `${w.date}: ${formatDate(x.day)}`];
   if (opts.driver && x.driver?.trim()) out.push(`${w.driver}: ${x.driver.trim()}`);
   if (opts.mileage && x.mileageKm) out.push(`${w.mileage}: ${x.mileageKm.toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-US')} ${w.km}`);
   if (opts.complaint && x.complaint?.trim()) out.push(`${w.complaint}: ${x.complaint.trim()}`);

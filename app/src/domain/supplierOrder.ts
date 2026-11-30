@@ -1,5 +1,6 @@
 import { formatAed } from './money';
 import type { OrderItem, PartOffer } from './types';
+import { signed } from './signature';
 
 /*
  * «Заказать у X» (audit 27/11: «беру» was typed to the supplier by hand — ~15 taps and a message for each part; the
@@ -24,7 +25,7 @@ export type Collect = { by: 'pickup'; at: string } | { by: 'deliver' };
 const KIND: Record<string, string> = { oem: 'original', aftermarket: 'copy', used: 'used' };
 
 /** The order to the supplier: the car, each part as offered, when it is collected. `at` — «today 16:00», as said. */
-export function supplierOrderText(car: { title: string; vin?: string }, lines: OrderLine[], collect: Collect): string {
+export function supplierOrderText(car: { title: string; vin?: string }, lines: OrderLine[], collect: Collect, from?: string): string {
   const out = [`*${car.title.trim()}*${car.vin ? ` · VIN ${car.vin}` : ''}`, '', 'Please keep for us:'];
   for (const [k, l] of lines.entries()) {
     const what = [l.kind ? KIND[l.kind] ?? l.kind : '', l.brand ?? ''].filter(Boolean).join(' ');
@@ -33,7 +34,8 @@ export function supplierOrderText(car: { title: string; vin?: string }, lines: O
     out.push(`${k + 1}. ${l.name}${what ? ` (${what})` : ''}${qty}${price}`);
   }
   out.push('', collect.by === 'deliver' ? 'Please deliver to the garage.' : `We will collect ${collect.at}.`, 'Thank you!');
-  return out.join('\n');
+  // v1.19: the garage's name under it, small (domain/signature.ts)
+  return signed(out.join('\n'), from);
 }
 
 /** A part the garage still has to buy, with something a supplier offered for it. */

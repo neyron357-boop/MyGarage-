@@ -1,9 +1,8 @@
 import { db } from '../db/db';
-import { addDays, dubaiTime, formatDate, hoursBetween, nowIso } from '../domain/dates';
+import { addDays, dubaiDate, dubaiTime, formatDate, hoursBetween, nowIso } from '../domain/dates';
 import { isAwaitingClient, itemTitle } from '../domain/items';
 import { declinedLines, DECLINED_DAYS, DECLINED_UNTIL, FOLLOW_UP_DAYS, SERVICE_DAYS, SERVICE_UNTIL, todayTasks, type OpenJob, type PastJob, type ServiceCarDue, type Task } from '../domain/today';
-import { loadServicePlan, noticeTo, serviceName, untold, type CarService } from './regularService';
-import { tFor } from '../i18n';
+import { loadServicePlan, noticeTo, serviceChecks, serviceSaid, untold, type CarService } from './regularService';
 import type { Customer, Lang, Order, Reminder, Vehicle } from '../domain/types';
 import { formatKm } from '../domain/odometer';
 import { serviceForecast, SERVICE_MIN_DAYS, type KmPoint, type ServiceForecast } from '../domain/serviceDue';
@@ -82,7 +81,7 @@ export async function loadPast(now = nowIso()): Promise<{ past: PastJob[]; vehic
         due: c.due
           .filter((d) => !d.told)
           // due by the km (its pace known): the mileage at the service and about now — «Пора на ТО · ~N км»
-          .map((d) => ({ key: d.key, dueAt: d.dueAt, ...(d.byKm && d.lastKm && c.perDay ? { kmAt: d.lastKm, kmNow: Math.round((d.lastKm + c.perDay * Math.max(0, (Date.parse(now) - Date.parse(d.lastAt)) / 86_400_000)) / 500) * 500 } : {}) })),
+          .map((d) => ({ key: d.key, dueAt: d.dueAt, lastAt: d.lastAt, ...(d.lastKm ? { lastKm: d.lastKm } : {}), ...(d.byKm && d.lastKm && c.perDay ? { kmAt: d.lastKm, kmNow: Math.round((d.lastKm + c.perDay * Math.max(0, (Date.parse(now) - Date.parse(d.lastAt)) / 86_400_000)) / 500) * 500 } : {}) })),
       })),
   };
 }
@@ -111,18 +110,19 @@ export function tasksFor(bundles: OrderBundle[], past: Awaited<ReturnType<typeof
  * to every customer alike (audit 27/11: asking only the happy ones is «review gating», which Google's rules forbid);
  * "time for a service"; the lines declined last time, by name; tomorrow's booking, its time.
  */
-export function customerMessage(task: Pick<Task, 'kind' | 'at' | 'kmNow' | 'kmAt' | 'expires' | 'dues'>, lang: Lang, mapsUrl: string | undefined, items: PastJob['items'], bookedFor?: string): { tpl: SimpleTemplate; vars: Record<string, string> } {
+export function customerMessage(task: Pick<Task, 'kind' | 'at' | 'kmNow' | 'kmAt' | 'expires' | 'dues' | 'lastAt'>, lang: Lang, mapsUrl: string | undefined, items: PastJob['items'], bookedFor?: string): { tpl: SimpleTemplate; vars: Record<string, string> } {
   switch (task.kind) {
     case 'service':
       // v1.16: its regular services due, each with its day (past — said so)
+      // v1.19: when each was last done here (not «overdue»: the garage does not know what was done elsewhere), and what the
+      // customer can check — no booking offered
       if (task.dues?.length) {
-        const t = tFor(lang);
-        const now = Date.now();
-        const list = task.dues.map((d) => `${serviceName(d.key, lang)} (${Date.parse(d.dueAt) < now ? t('service.msg.overdue') : t('service.msg.by', { date: formatDate(d.dueAt.slice(0, 10)).slice(0, 5) })})`);
-        return { tpl: 'serviceDueList', vars: { services: list.join(', ') } };
+        const list = task.dues.map((d) => serviceSaid(d, lang));
+        return { tpl: 'serviceDueList', vars: { services: list.join('; '), checks: serviceChecks(task.dues.map((d) => d.key), lang) } };
       }
+      const last = task.lastAt ? formatDate(dubaiDate(task.lastAt)) : '';
       // By the mileage (audit 27/11): about how far the car has gone since its last service here.
-      return task.kmNow && task.kmAt ? { tpl: 'serviceDueKm', vars: { km: formatKm(Math.max(0, task.kmNow - task.kmAt)), lastKm: formatKm(task.kmAt) } } : { tpl: 'serviceDue', vars: {} };
+      return task.kmNow && task.kmAt ? { tpl: 'serviceDueKm', vars: { km: formatKm(Math.max(0, task.kmNow - task.kmAt)), lastKm: formatKm(task.kmAt), last } } : { tpl: 'serviceDue', vars: { last } };
     case 'declined':
       return { tpl: 'declinedOffer', vars: { lines: declinedLines(items).map((i) => itemTitle(i, lang)).filter(Boolean).join(', ') } };
     case 'bookedTomorrow':

@@ -43,7 +43,9 @@ export interface Task {
   /** v1.16, a service due: what (by its day, the earliest first), and the cars (a company's, several — `count` of them). */
   services?: ServiceKey[];
   vehicleIds?: string[];
-  dues?: { vehicleId: string; key: ServiceKey; dueAt: string }[];
+  dues?: { vehicleId: string; key: ServiceKey; dueAt: string; lastAt?: string; lastKm?: number }[];
+  /** v1.19: when the car was last serviced here (the message says it). */
+  lastAt?: string;
 }
 
 export interface OpenJob {
@@ -74,7 +76,7 @@ export interface ServiceCarDue {
   orderId?: string;
   /** A company: one line for all its cars. */
   company: boolean;
-  due: { key: ServiceKey; dueAt: string; kmAt?: number; kmNow?: number }[];
+  due: { key: ServiceKey; dueAt: string; kmAt?: number; kmNow?: number; lastAt?: string; lastKm?: number }[];
 }
 
 export interface TodayInput {
@@ -217,7 +219,7 @@ export function todayTasks(input: TodayInput): Task[] {
     if (now < due || d < SERVICE_MIN_DAYS || d > SERVICE_UNTIL) continue;
     const reminded = input.vehicles.get(vehicleId)?.serviceRemindedAt;
     if (reminded && reminded > o.closedAt) continue;
-    tasks.push({ kind: 'service', key: `service:${vehicleId}`, orderId: o.id, vehicleId, customerId: o.customerId, at: due, late: false, ...(byKm ? { kmNow: byKm.nowKm, kmAt: byKm.atKm } : {}) });
+    tasks.push({ kind: 'service', key: `service:${vehicleId}`, orderId: o.id, vehicleId, customerId: o.customerId, at: due, late: false, lastAt: o.closedAt, ...(byKm ? { kmNow: byKm.nowKm, kmAt: byKm.atKm } : {}) });
   }
 
   // Audit 27/11: the Mulkiya runs out — the customer reminded two weeks before (until a month after), once for that day;
@@ -255,7 +257,7 @@ export function serviceTasks(list: ServiceCarDue[], here: Set<string> = new Set(
   for (const c of list) if (c.due.length && !here.has(c.vehicleId)) by.set(c.customerId, [...(by.get(c.customerId) ?? []), c]);
   const out: Task[] = [];
   for (const [customerId, cars] of by) {
-    const dues = cars.flatMap((c) => c.due.map((d) => ({ vehicleId: c.vehicleId, key: d.key, dueAt: d.dueAt }))).sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+    const dues = cars.flatMap((c) => c.due.map((d) => ({ vehicleId: c.vehicleId, key: d.key, dueAt: d.dueAt, ...(d.lastAt ? { lastAt: d.lastAt } : {}), ...(d.lastKm ? { lastKm: d.lastKm } : {}) }))).sort((a, b) => a.dueAt.localeCompare(b.dueAt));
     const services = [...new Set(dues.map((d) => d.key))];
     const at = new Date(Date.parse(dues[0].dueAt) - SOON_DAYS * 86_400_000).toISOString();
     const vehicleIds = cars.map((c) => c.vehicleId);

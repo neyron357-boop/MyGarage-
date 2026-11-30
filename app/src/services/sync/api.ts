@@ -73,7 +73,12 @@ export async function callJson<T>(cfg: Pick<SyncConfig, 'url' | 'token'>, path: 
 }
 
 /** A file sent; the server says how much came — anything else is a failure (the file stays here). */
+/** A file over this goes in parts (v1.19): a Cloudflare quick tunnel takes no request over 100 MB. */
+export const WHOLE_FILE_MAX = 40 * 1024 * 1024;
+export const FILE_PART = 16 * 1024 * 1024;
+
 export async function putFile(cfg: SyncConfig, id: string, variant: 'blob' | 'thumb' | 'card', blob: Blob): Promise<void> {
+  if (blob.size > WHOLE_FILE_MAX) return putParts(cfg, id, variant, blob);
   const res = await timed(
     `${cfg.url}/api/media/${encodeURIComponent(id)}/${variant}`,
     { method: 'PUT', headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': blob.type || 'application/octet-stream', 'X-Size': String(blob.size) }, body: blob },
@@ -82,6 +87,37 @@ export async function putFile(cfg: SyncConfig, id: string, variant: 'blob' | 'th
   if (!res.ok) throw await failure(res);
   const got = (await res.json()) as { size?: number };
   if (got.size !== blob.size) throw new SyncError(500, `size ${got.size} ≠ ${blob.size}`);
+}
+
+/**
+ * A big file (a video up to 200 MB) in parts of 16 MB, one after another (`?at=&total=`); the server says where its copy
+ * ends when a part comes out of place (409 `have`) — the next part goes from there, so a broken send goes on, not again.
+ */
+async function putParts(cfg: SyncConfig, id: string, variant: 'blob' | 'thumb' | 'card', blob: Blob): Promise<void> {
+  const type = blob.type || 'application/octet-stream';
+  let at = 0;
+  for (let turns = 0; turns < 64; turns++) {
+    const part = blob.slice(at, Math.min(blob.size, at + FILE_PART));
+    const res = await timed(
+      `${cfg.url}/api/media/${encodeURIComponent(id)}/${variant}?at=${at}&total=${blob.size}`,
+      { method: 'PUT', headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': type }, body: part },
+      Math.max(60_000, part.size / 50),
+    );
+    if (res.status === 409) {
+      const have = Number(((await res.json().catch(() => ({}))) as { have?: number }).have);
+      at = Number.isSafeInteger(have) && have >= 0 && have < blob.size && have % FILE_PART === 0 ? have : 0;
+      continue;
+    }
+    if (!res.ok) throw await failure(res);
+    const got = (await res.json()) as { size?: number; partial?: boolean; have?: number };
+    if (!got.partial) {
+      if (got.size !== blob.size) throw new SyncError(500, `size ${got.size} ≠ ${blob.size}`);
+      return;
+    }
+    at = Number(got.have);
+    if (!Number.isSafeInteger(at) || at <= 0 || at >= blob.size) throw new SyncError(500, 'bad part');
+  }
+  throw new SyncError(500, 'too many parts');
 }
 
 /** A file back from the server (none — not there). */

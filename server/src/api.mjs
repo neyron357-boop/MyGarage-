@@ -138,6 +138,53 @@ export function createPairing() {
 }
 
 export function createApi({ store, config, pairing, log, onSeen, events, cards, relay, ai, push, wa }) {
+  /**
+   * A big file in parts (v1.19, the owner: «видео выше 50 МБ… до 200 МБ в оригинальном качестве»): a Cloudflare quick
+   * tunnel takes no request over 100 MB, so a device sends a file over 40 MB in parts of 16 MB — `?at=<offset>&total=`.
+   * Each part goes on the end of the file being made (`<id>.<variant>.upload`); a part not where the file ends — 409 with
+   * what is here (`have`: the device goes on from there); the last one — the file kept as a whole one is (hash, place).
+   */
+  async function putPart(req, res, url, id, variant) {
+    const type = String(req.headers['content-type'] || 'application/octet-stream').slice(0, 100);
+    const at = Number(url.searchParams.get('at'));
+    const total = Number(url.searchParams.get('total'));
+    if (!Number.isSafeInteger(at) || at < 0 || !Number.isSafeInteger(total) || total <= 0 || at >= total) throw httpError(400, 'bad part');
+    if (total > config.maxFileBytes) throw httpError(413, 'file too large');
+    const dir = path.join(store.dataDir, DIRS.tmp);
+    fs.mkdirSync(dir, { recursive: true });
+    const part = path.join(dir, `${id}.${variant}.upload`);
+    const have = fs.existsSync(part) ? fs.statSync(part).size : 0;
+    if (at === 0) fs.rmSync(part, { force: true });
+    else if (have !== at) {
+      req.resume();
+      return send(res, 409, { ok: false, error: 'part out of place', have });
+    }
+    let size = 0;
+    await pipeline(
+      req,
+      async function* (source) {
+        for await (const chunk of source) {
+          size += chunk.length;
+          if (at + size > total) throw httpError(413, 'part too large');
+          yield chunk;
+        }
+      },
+      fs.createWriteStream(part, { flags: 'a' }),
+    );
+    const now = at + size;
+    if (now < total) return send(res, 200, { ok: true, partial: true, have: now });
+    const h = crypto.createHash('sha256');
+    await pipeline(fs.createReadStream(part), async function (source) {
+      for await (const chunk of source) h.update(chunk);
+    });
+    try {
+      const rel = store.keepFile(id, variant, type, part, total, h.digest('hex'));
+      return send(res, 200, { ok: true, size: total, path: rel });
+    } finally {
+      fs.rmSync(part, { force: true });
+    }
+  }
+
   return async function api(req, res) {
     const origin = req.headers.origin;
     const allowed = origin && config.origins.includes(origin);
@@ -362,6 +409,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       if (parts[0] === 'api' && parts[1] === 'media' && parts.length === 4) {
         const [, , id, variant] = parts;
         if (!ID.test(id) || !VARIANTS.has(variant)) throw httpError(400, 'bad media address');
+        if (req.method === 'PUT' && url.searchParams.has('at')) return await putPart(req, res, url, id, variant);
         if (req.method === 'PUT') {
           const type = String(req.headers['content-type'] || 'application/octet-stream').slice(0, 100);
           const expected = Number(req.headers['x-size']);

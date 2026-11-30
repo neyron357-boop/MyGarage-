@@ -100,20 +100,87 @@ export function oggOpus(packets, { samples, serial = 0x4d47, preSkip = PRE_SKIP,
 }
 
 /**
- * The bridge's Chrome (the page of WhatsApp Web) — the recording, any form Chrome can play, as Opus packets: decoded,
- * made one channel at 48 kHz, encoded by WebCodecs at 32 kbit/s (as WhatsApp's own voice notes). Returned in base64.
+ * A voice as loud as WhatsApp's own (v1.19, the owner: «голосовые отправляются, но собеседник не слышит»). An iPhone's
+ * web recording without echo cancelling skips the phone's voice processing and its level: the garage's recordings came
+ * at −56…−60 dB (their peaks −43…−48 dB) in two channels, the second silent — made one by averaging, 6 dB quieter
+ * still — while WhatsApp's own voice notes are −13…−22 dB with peaks at 0: the other side heard nothing. Here: the
+ * channels that carry the voice (within 20 dB of the loudest; a silent one does not halve it), the rumble under 70 Hz
+ * away, the speech (its 20 ms blocks: the quarter loudest, a click not among them) brought to −18 dB, the peaks (but the loudest 0.05 % — a click)
+ * to no more than −1 dB with a soft knee above 0.85 (to 0.95: the decoder overshoots a little); never more than +40 dB, never quieter, silence left silent.
+ * Pure: plain Float32Arrays in and out — it runs in the bridge's page (as its own source, see `pageOpusCall`).
  */
-export const PAGE_OPUS = async (b64) => {
+export function shapeVoice(channels, rate = 48000) {
+  const list = (channels || []).filter((c) => c && c.length);
+  if (!list.length) return new Float32Array(0);
+  const len = Math.min(...list.map((c) => c.length));
+  const power = list.map((c) => {
+    let s = 0;
+    for (let i = 0; i < len; i++) s += c[i] * c[i];
+    return s / len;
+  });
+  const top = Math.max(...power);
+  const used = list.filter((_, i) => power[i] > 0 && power[i] >= top / 100);
+  const out = new Float32Array(len);
+  if (!used.length) return out;
+  for (const c of used) for (let i = 0; i < len; i++) out[i] += c[i] / used.length;
+  // The rumble away: a first-order high-pass at 70 Hz (a car, the floor, the phone in the hand).
+  const rc = 1 / (2 * Math.PI * 70);
+  const a = rc / (rc + 1 / rate);
+  let prevX = 0;
+  let prevY = 0;
+  for (let i = 0; i < len; i++) {
+    const x = out[i];
+    const y = a * (prevY + x - prevX);
+    prevX = x;
+    prevY = y;
+    out[i] = y;
+  }
+  // The speech's level: the 20 ms block a quarter from the loudest (a click is one block).
+  const block = Math.max(1, Math.round(rate / 50));
+  const blocks = [];
+  for (let i = 0; i < len; i += block) {
+    let s = 0;
+    const end = Math.min(len, i + block);
+    for (let k = i; k < end; k++) s += out[k] * out[k];
+    blocks.push(s / (end - i));
+  }
+  blocks.sort((x, y) => y - x);
+  const speech = Math.sqrt(blocks[Math.floor(blocks.length / 4)]);
+  // The peak but a click: the loudest 0.05 % of the samples do not count.
+  const mags = new Float32Array(len);
+  for (let i = 0; i < len; i++) mags[i] = Math.abs(out[i]);
+  mags.sort();
+  const peak = mags[Math.min(len - 1, Math.floor(len * 0.9995))] || mags[len - 1];
+  if (!(peak > 1e-5) || !(speech > 1e-6)) return out;
+  const db = (x) => Math.pow(10, x / 20);
+  const gain = Math.max(1, Math.min(db(-18) / speech, (db(-1) / peak) * db(6), db(40)));
+  for (let i = 0; i < len; i++) {
+    const v = out[i] * gain;
+    const m = Math.abs(v);
+    out[i] = m <= 0.85 ? v : Math.sign(v) * (0.85 + 0.1 * Math.tanh((m - 0.85) / 0.1));
+  }
+  return out;
+}
+
+/**
+ * The bridge's Chrome (the page of WhatsApp Web) — the recording, any form Chrome can play, as Opus packets: decoded at
+ * 48 kHz, made one loud channel (`shape` — `shapeVoice`), encoded by WebCodecs at 32 kbit/s (as WhatsApp's own voice
+ * notes). Returned in base64. Called through `pageOpusCall`: the page gets `shapeVoice` as its own source.
+ */
+export const PAGE_OPUS = async (b64, shape) => {
   const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
   const probe = new OfflineAudioContext(1, 1, 48000);
   const decoded = await probe.decodeAudioData(bin.buffer);
   const length = Math.max(1, Math.ceil(decoded.duration * 48000));
-  const ctx = new OfflineAudioContext(1, length, 48000);
+  const ctx = new OfflineAudioContext(decoded.numberOfChannels, length, 48000);
   const src = ctx.createBufferSource();
   src.buffer = decoded;
   src.connect(ctx.destination);
   src.start();
-  const pcm = (await ctx.startRendering()).getChannelData(0);
+  const rendered = await ctx.startRendering();
+  const chans = [];
+  for (let c = 0; c < rendered.numberOfChannels; c++) chans.push(rendered.getChannelData(c));
+  const pcm = shape ? shape(chans, 48000) : chans[0];
   const packets = [];
   let failed = null;
   const enc = new AudioEncoder({
@@ -139,3 +206,11 @@ export const PAGE_OPUS = async (b64) => {
   if (failed) throw failed;
   return { packets, samples: pcm.length };
 };
+
+/**
+ * The page's call: one expression with the recording and `shapeVoice` as source (WhatsApp Web's own rules would not let
+ * the page make a function from text; an expression sent by the bridge is not the page's).
+ */
+export function pageOpusCall(b64) {
+  return `(${PAGE_OPUS.toString()})(${JSON.stringify(String(b64))}, ${shapeVoice.toString()})`;
+}

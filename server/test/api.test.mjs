@@ -148,6 +148,23 @@ describe('MyGarage server', () => {
     assert.equal((await call('/api/media/m1/blob')).status, 401);
   });
 
+  it('a big video comes in parts (v1.19: a quick tunnel takes no request over 100 MB); a part out of place says where to go on', async () => {
+    await call('/api/sync/push', { token: a, method: 'POST', body: { changes: [{ t: 'media', k: 'v1', d: { id: 'v1', kind: 'video', mime: 'video/mp4', createdAt: '2026-11-17T10:00:00.000Z' } }] } });
+    const bytes = Uint8Array.from({ length: 25 }, (_, i) => i);
+    const put = (at, part) => call(`/api/media/v1/blob?at=${at}&total=25`, { token: a, method: 'PUT', body: part, headers: { 'Content-Type': 'video/mp4' } });
+    const first = await (await put(0, bytes.slice(0, 10))).json();
+    assert.deepEqual(first, { ok: true, partial: true, have: 10 });
+    const lost = await put(20, bytes.slice(20));
+    assert.equal(lost.status, 409);
+    assert.equal((await lost.json()).have, 10);
+    assert.equal((await put(10, bytes.slice(10, 20))).status, 200);
+    const last = await (await put(20, bytes.slice(20))).json();
+    assert.equal(last.size, 25);
+    const got = new Uint8Array(await (await call('/api/media/v1/blob', { token: b })).arrayBuffer());
+    assert.deepEqual([...got], [...bytes]);
+    assert.equal((await call('/api/media/v1/blob?at=0&total=999999999999', { token: a, method: 'PUT', body: bytes, headers: { 'Content-Type': 'video/mp4' } })).status, 413);
+  });
+
   it('an invoice’s PDF is also kept under «Документы/Инвойсы/<month>» by its own name', async () => {
     const pdf = new TextEncoder().encode('%PDF-1.4 test');
     await call('/api/media/p1/blob', { token: a, method: 'PUT', body: pdf, headers: { 'Content-Type': 'application/pdf', 'X-Size': String(pdf.length) } });

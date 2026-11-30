@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { oggCrc, oggOpus, opusSamples, PRE_SKIP } from '../whatsapp/voice.mjs';
+import { oggCrc, oggOpus, opusSamples, pageOpusCall, PRE_SKIP, shapeVoice } from '../whatsapp/voice.mjs';
 
 // A 20 ms CELT frame (config 31, one frame) — what Chrome's encoder gives by default.
 const frame = (n = 40) => Buffer.from([0xf8, ...Array.from({ length: n }, (_, i) => i % 251)]);
@@ -53,4 +53,36 @@ test('a packet longer than 255 bytes is laced over segments; nothing to send —
   assert.equal(pages[2].body.length, big.length + frame().length);
   assert.ok(pages.every((p) => p.ok));
   assert.throws(() => oggOpus([]), /no sound/);
+});
+
+// v1.19: the owner's voice notes reached the other side at −56…−60 dB — nobody heard them.
+const rms = (x) => 20 * Math.log10(Math.sqrt(x.reduce((n, v) => n + v * v, 0) / x.length) || 1e-12);
+const peakOf = (x) => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+const tone = (amp, secs = 1, hz = 300, rate = 48000) => Float32Array.from({ length: secs * rate }, (_, i) => amp * Math.sin((2 * Math.PI * hz * i) / rate));
+
+test('a quiet recording with a silent second channel comes out as loud as WhatsApp\'s own voice notes', () => {
+  const voice = tone(0.0015); // ≈ −59 dB, as the iPhone's web recordings
+  const silent = new Float32Array(voice.length);
+  const out = shapeVoice([voice, silent]);
+  assert.equal(out.length, voice.length);
+  assert.ok(rms(out) > -22 && rms(out) < -15, `rms ${rms(out)}`);
+  assert.ok(peakOf(out) <= 1);
+});
+
+test('the voice is never made quieter, silence stays silent, a click does not hold the level down, +40 dB at most', () => {
+  const loud = tone(0.5);
+  assert.ok(Math.abs(rms(shapeVoice([loud])) - rms(loud)) < 1.5);
+  assert.equal(peakOf(shapeVoice([new Float32Array(48000)])), 0);
+  const clicked = tone(0.003);
+  clicked[100] = 0.9;
+  assert.ok(rms(shapeVoice([clicked])) > -22);
+  const whisper = tone(0.00002); // −97 dB: +40 dB leaves it −57
+  assert.ok(rms(shapeVoice([whisper])) < -50);
+  assert.ok(peakOf(shapeVoice([tone(0.01)])) <= 1);
+});
+
+test('the page gets the voice shaped by the same function, as one expression', () => {
+  const call = pageOpusCall('QUJD');
+  assert.ok(call.includes('"QUJD"'));
+  assert.ok(call.includes('function shapeVoice('));
 });

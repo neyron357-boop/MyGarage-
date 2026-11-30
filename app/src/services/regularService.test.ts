@@ -119,8 +119,12 @@ describe('v1.16: the regular services of a company’s cars', () => {
     expect(item.chat).toBe('120363000000000077@g.us');
     const text = item.parts[0].text!;
     expect(text).toMatch(/^Dear Desert Logistics LLC,/);
-    expect(text).toMatch(/Toyota Hiace · Dubai W 22222 — Engine oil & filter \(overdue\)/);
-    expect(text).toMatch(/Nissan Urvan · Dubai W 33333 — Brake pads \(overdue\), Engine oil & filter \(by \d\d\/\d\d\)/);
+    // v1.19: each car, under it each service with when it was last done here; what to check, no booking offered
+    expect(text).toMatch(/• Toyota Hiace · Dubai W 22222\n   – Engine oil & filter — last done with us \d\d\/\d\d\/\d{4}/);
+    expect(text).toMatch(/• Nissan Urvan · Dubai W 33333\n   – Brake pads — last done with us \d\d\/\d\d\/\d{4}.*\n   – Engine oil & filter — last done/);
+    expect(text).toMatch(/It may be due\. Please check: .*the oil change sticker \(windscreen or door\) and the oil level/);
+    expect(text).toMatch(/any squeal or vibration when braking/);
+    expect(text).not.toMatch(/book|overdue/i);
     expect(text).not.toMatch(/11111/);
     // «Отправить»: it goes, the cars told — not in «Сегодня» again until done again
     await sendAsked(asks);
@@ -149,7 +153,9 @@ describe('v1.16: the regular services of a company’s cars', () => {
   });
 
   it('in the customer’s language', () => {
-    const cars = [{ vehicle: { make: 'Kia', model: 'Rio', plate: { emirate: 'DXB', code: 'A', number: '1' } }, due: [{ key: 'oil', daysLeft: -3, dueAt: ago(3) }] }] as never;
-    expect(serviceNoticeText({ name: 'Иван', type: 'individual' }, cars, 'ru', 'Мастерская')).toBe('Здравствуйте, Иван!\nПодходит срок планового сервиса вашей машины:\n• Kia Rio · Дубай A 1 — Масло и фильтр (срок прошёл)\nПривезите, пожалуйста, или ответьте — запишем на удобное время.\nМастерская');
+    const cars = [{ vehicle: { make: 'Kia', model: 'Rio', plate: { emirate: 'DXB', code: 'A', number: '1' } }, due: [{ key: 'oil', daysLeft: -3, dueAt: ago(3), lastAt: '2026-06-14T08:00:00.000Z', lastKm: 85000 }] }] as never;
+    expect(serviceNoticeText({ name: 'Иван', type: 'individual' }, cars, 'ru', 'Мастерская').replace(/ /g, ' ')).toBe(
+      'Здравствуйте, Иван!\nНапоминаем о плановом обслуживании вашей машины. По нашим записям:\n• Kia Rio · Дубай A 1\n   – Масло и фильтр — последний раз у нас 14/06/2026, 85 000 км\n\nВозможно, подходит срок. Пожалуйста, проверьте: наклейку о замене масла (на лобовом стекле или двери) и уровень масла.\nМастерская',
+    );
   });
 });
