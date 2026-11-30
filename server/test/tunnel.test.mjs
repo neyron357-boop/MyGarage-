@@ -158,6 +158,45 @@ describe('the Cloudflare tunnel', () => {
     assert.deepEqual(got, ['https://late-bay-pen-solo.trycloudflare.com', '', 'https://fresh-hill-cup-wren.trycloudflare.com']);
   });
 
+  it('v1.15.2: a tunnel Cloudflare forgot, its program still running («Tunnel not found») — a new one at once', async () => {
+    const dir = folder({ pid: 4242, url: 'https://late-bay-pen-solo.trycloudflare.com' }, ADDRESS_LINE);
+    const pc = computer([4242]);
+    let asked = 0;
+    // answered when the server started; then Cloudflare drops it
+    const reach = async (u) => (u.includes('late-bay') ? ++asked === 1 : true);
+    const { t, got, logged } = tunnelIn(dir, pc, { reach, reachEvery: 0 });
+    t.start();
+    await until(() => t.url());
+    fs.appendFileSync(path.join(dir, 'cloudflared.log'), 'INF Registered tunnel connection connIndex=0\nERR Register tunnel error from server side error="Unauthorized: Tunnel not found" connIndex=0\n');
+    await until(() => t.url() === 'https://fresh-hill-cup-wren.trycloudflare.com');
+    await wait(200);
+    t.detach();
+    assert.deepEqual(pc.done, ['end 4242', 'launch 9000']);
+    assert.deepEqual(got, ['https://late-bay-pen-solo.trycloudflare.com', '', 'https://fresh-hill-cup-wren.trycloudflare.com']);
+    assert.ok(logged.some((x) => /tunnel not found/.test(x)), logged.join('\n'));
+  });
+
+  it('v1.15.2: an address that misses now and then is kept; one that does not answer four times in a row is replaced', async () => {
+    const dir = folder({ pid: 4242, url: 'https://late-bay-pen-solo.trycloudflare.com' }, ADDRESS_LINE);
+    const pc = computer([4242]);
+    // when the server started — answered; then: no, yes, no, yes … — kept
+    const answers = [true, false, true, false, true, false, true];
+    let k = 0;
+    const flaky = tunnelIn(dir, pc, { reach: async () => answers[Math.min(k++, answers.length - 1)], reachEvery: 0 });
+    flaky.t.start();
+    await until(() => k >= answers.length);
+    flaky.t.detach();
+    assert.deepEqual(pc.done, []);
+    // and silent four times in a row — a new one
+    let n = 0;
+    const silent = tunnelIn(dir, pc, { reach: async (u) => (u.includes('late-bay') ? ++n === 1 : true), reachEvery: 0 });
+    silent.t.start();
+    await until(() => silent.t.url() === 'https://fresh-hill-cup-wren.trycloudflare.com');
+    silent.t.detach();
+    assert.ok(n >= 5, String(n));
+    assert.deepEqual(pc.done, ['end 4242', 'launch 9000']);
+  });
+
   it('turned off: no tunnel of the program goes on', async () => {
     const dir = folder({ pid: 4242, url: 'https://late-bay-pen-solo.trycloudflare.com' }, ADDRESS_LINE);
     const pc = computer([4242]);

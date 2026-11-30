@@ -15,6 +15,12 @@ import path from 'node:path';
  * evening 23 times in two hours — and each «no» started one more cloudflared beside it: 24 at once, two addresses the
  * devices came through, the address in server.log flipping every minute. Now a tunnel is stopped only when the running
  * processes say so too, and before one is kept or started, every other cloudflared of this program is stopped.
+ *
+ * v1.15.2: a tunnel can die with its program still running. 30/11 Cloudflare dropped the garage's quick tunnel («Unauthorized:
+ * Tunnel not found» — its address no longer even in DNS); cloudflared kept knocking with the dead one, the server saw the
+ * process and kept it — the phones reached nothing («WhatsApp не подключён»). Now the address is also asked, every two minutes
+ * (through Cloudflare, as a phone comes): cloudflared's own last word «Tunnel not found» and no answer — a new tunnel at once;
+ * no answer four times in a row (some eight minutes) — a new one too. A check that fails once does nothing (v0.62.3).
  */
 
 const ADDRESS = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/;
@@ -113,6 +119,8 @@ export function createTunnel({
   reach = answers,
   every = 15_000,
   pause = (tries) => Math.min(60_000, 2000 * 2 ** Math.min(tries, 5)),
+  reachEvery = 120_000,
+  now = Date.now,
 }) {
   const stateFile = dir ? path.join(dir, 'tunnel.json') : '';
   const outFile = dir ? path.join(dir, 'cloudflared.log') : '';
@@ -132,6 +140,9 @@ export function createTunnel({
   let tries = 0;
   let watch = null;
   let again = null;
+  /** v1.15.2: when the address was last asked, and how many times in a row it did not answer. */
+  let lastReach = 0;
+  let missed = 0;
 
   const readState = () => {
     try {
@@ -150,8 +161,28 @@ export function createTunnel({
   const setUrl = (u) => {
     if (u === url) return;
     url = u;
+    missed = 0;
+    lastReach = now();
     if (u) log(`tunnel: ${u}`);
     onUrl(u);
+  };
+
+  /** cloudflared's last word (the end of its output): Cloudflare does not know its tunnel any more — and it was not registered since. */
+  const notFound = () => {
+    try {
+      const fd = fs.openSync(outFile, 'r');
+      try {
+        const size = fs.fstatSync(fd).size;
+        const buf = Buffer.alloc(Math.min(size, 16_384));
+        fs.readSync(fd, buf, 0, buf.length, size - buf.length);
+        const tail = buf.toString('utf8');
+        return tail.lastIndexOf('Tunnel not found') > tail.lastIndexOf('Registered tunnel connection');
+      } finally {
+        fs.closeSync(fd);
+      }
+    } catch {
+      return false;
+    }
   };
 
   /** These tunnels stopped, and gone before anything goes on (a few seconds at most). */
@@ -191,6 +222,23 @@ export function createTunnel({
           tries = 0;
           setUrl(found);
           writeState();
+        }
+        // v1.15.2: running is not reaching — the address asked now and then, as a phone comes to it
+        if (url && now() - lastReach >= reachEvery) {
+          lastReach = now();
+          if (await reach(url, 2)) missed = 0;
+          else {
+            missed++;
+            const gone = notFound();
+            if (wanted && pid && (gone || missed >= 4)) {
+              log(`tunnel ${url} does not answer${gone ? ' (Cloudflare: tunnel not found)' : ` (${missed} times)`}: a new one`);
+              await stopAll([pid]);
+              pid = 0;
+              setUrl('');
+              looking = false;
+              void start();
+            }
+          }
         }
         return;
       }
