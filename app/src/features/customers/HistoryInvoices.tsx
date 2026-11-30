@@ -1,5 +1,6 @@
 import { Alert, Box, Button, Group, Modal, SegmentedControl, Stack, Table, Text } from '@mantine/core';
-import { IconAlertTriangle, IconCheck, IconFileImport, IconFileSpreadsheet, IconFileText, IconListCheck, IconReportAnalytics } from '@tabler/icons-react';
+import { IconAlertTriangle, IconCheck, IconFileImport, IconFileInvoice, IconFileSpreadsheet, IconFileText, IconListCheck, IconReportAnalytics } from '@tabler/icons-react';
+import { ContractorImportSheet } from './ContractorImport';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -30,6 +31,7 @@ export function CustomerHistory({ customer }: { customer: Customer }) {
   const { t } = useTranslation();
   const [importing, setImporting] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const [contracting, setContracting] = useState(false);
   // The sheet starts afresh each time it opens (a result or a check left from before is not shown again).
   const [round, setRound] = useState(0);
   const stats = useScreenLiveQuery(
@@ -69,8 +71,18 @@ export function CustomerHistory({ customer }: { customer: Customer }) {
               setImporting(true);
             }}
           />
+          <ListRow
+            left={<IconFileInvoice size={22} stroke={1.8} />}
+            title={t('contractor.row')}
+            chevron
+            onClick={() => {
+              setRound((n) => n + 1);
+              setContracting(true);
+            }}
+          />
         </List>
       </Section>
+      <LazySheet opened={contracting}>{(o) => <ContractorImportSheet key={round} customer={customer} opened={o} onClose={() => setContracting(false)} />}</LazySheet>
       <LazySheet opened={reporting}>{(o) => <ReportSheet customer={customer} opened={o} onClose={() => setReporting(false)} lastDay={stats.last} />}</LazySheet>
       <LazySheet opened={importing}>{(o) => <HistoryImportSheet key={round} customer={customer} opened={o} onClose={() => setImporting(false)} />}</LazySheet>
     </>

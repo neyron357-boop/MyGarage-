@@ -885,6 +885,11 @@ export interface OrderItem {
    */
   costFrom?: { point: string; fils: number; price?: number; at?: string };
   /**
+   * v1.18: put on the job by the import of a contractor's invoices (domain/contractorImport.ts): which paper (`key` — the
+   * contractor and its number: the same paper is not put on twice), its number and day as printed.
+   */
+  fromInvoice?: { key: string; no: string; date: string; vendor: string };
+  /**
    * Left by the AI's search for the part's number (v0.48–v0.84: the numbers it found, their catalogues' word) — gone
    * v0.85 by the owner's decision. Records may still hold it; nothing reads or writes it now (kept as data, no migration).
    */
