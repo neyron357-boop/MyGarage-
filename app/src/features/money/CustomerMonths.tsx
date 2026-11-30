@@ -52,7 +52,9 @@ function WorkRow({ w, view, onHistory }: { w: MonthWork; view: WorkMonthsView; o
   const v = job?.vehicle;
   const car = v ? [v.make, v.model].filter(Boolean).join(' ') : h ? h.vehicleText : w.label;
   // An invoice from before the app of a job carried over: its job; else its lines.
-  const open = () => (w.orderId ? navigate(`/orders/${w.orderId}`) : h?.orderId ? navigate(`/orders/${h.orderId}`) : h && onHistory(h));
+  const jobId = w.orderId ?? h?.orderId;
+  const route = jobId ? `/orders/${jobId}` : undefined;
+  const open = () => (route ? navigate(route) : h && onHistory(h));
   const phase = w.kind === 'open' ? job?.phase : undefined;
   const meta = phase ? PHASE_META[phase] : undefined;
   const [Icon, color] = meta ? [meta.icon, meta.color] : w.kind === 'history' ? [IconFileInvoice, 'gray'] : [IconCar, 'cobalt'];
@@ -61,6 +63,9 @@ function WorkRow({ w, view, onHistory }: { w: MonthWork; view: WorkMonthsView; o
     <ListRow
       chevron
       onClick={open}
+      // A job — on a PC a right click «Открыть в новой вкладке», the wheel or Ctrl+click a tab behind (v1.17.1, the owner: «каждый
+      // заказ можно было открыть в отдельной вкладке»); an invoice from before the app without a job opens its lines here only.
+      data-route={route}
       left={
         <span className="row-icon" style={tint(color)} aria-hidden>
           <Icon size={18} stroke={2} />
