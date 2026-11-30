@@ -646,6 +646,21 @@ const JOB_TABS = ['main', 'notes'] as const;
  * each, and one button for the next step — tell the customer, agreed, done, paid, gone. The job moves
  * through its stages by itself; everything rarer lives under "…".
  */
+/** True for a moment after `on` turns true while the screen is open (not when it opens so; undefined — not read yet). */
+function useFreshStep(on: boolean | undefined, ms = 1200): boolean {
+  const [fresh, setFresh] = useState(false);
+  const was = useRef(on);
+  useEffect(() => {
+    const before = was.current;
+    was.current = on;
+    if (!on || before !== false) return;
+    setFresh(true);
+    const id = window.setTimeout(() => setFresh(false), ms);
+    return () => window.clearTimeout(id);
+  }, [on, ms]);
+  return fresh && !!on;
+}
+
 export function JobPage() {
   const { id } = useParams();
   const { t } = useTranslation();
@@ -819,6 +834,9 @@ export function JobPage() {
   const bodyRef = useRef<HTMLDivElement>(null);
   useStuck(tabsMark, tabsBar, !!b);
   usePhaseGlow(bodyRef, phase);
+  // Paid in full: «Выдать» takes the place of «Оплата» — a moment before it can be tapped, so the second tap of habit
+  // does not hand the car over (v1.18.2, audit Г7).
+  const outFresh = useFreshStep(phase ? phase === 'out' : undefined);
 
   // Lines moved by hand in edit mode (≡ at the row's end): the quote and the invoice list them so.
   const sortIds = b ? jobLines(b.items).filter((i) => i.kind !== 'discount').map((i) => i.id) : [];
@@ -1504,6 +1522,8 @@ export function JobPage() {
         loading={busy}
         leftSection={<IconKey size={20} />}
         onClick={handOver}
+        disabled={outFresh}
+        data-hand-over
       >
         {t('job.handOver')}
       </Button>

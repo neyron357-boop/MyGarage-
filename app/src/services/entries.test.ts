@@ -422,8 +422,9 @@ describe('after the review: «Отменить» over a newer change, the day an
   it('a refund deleted leaves the job paid in full: its debt is paid and the car gone is closed', async () => {
     const o = await invoicedJob(600);
     await leaveOnDebt(o.id, { amountFils: 60_000, dueDate: '2026-12-01', signature: signature() });
-    const refund = await addPayment(o.id, { kind: 'refund', method: 'cash', amountFils: 10_000 });
+    // (v1.18.2: a refund gives back no more than was paid — paid first.)
     await addPayment(o.id, { kind: 'payment', method: 'cash', amountFils: 60_000 });
+    const refund = await addPayment(o.id, { kind: 'refund', method: 'cash', amountFils: 10_000 });
     expect(await due(o.id)).toBe(10_000);
     await removeEntry({ source: 'payment', id: refund.id });
     expect(await due(o.id)).toBe(0);

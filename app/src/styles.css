@@ -11771,3 +11771,19 @@ button.supplier-papers .supplier-stats {
 .supplier-wa-words[data-wa-state='none'] {
   color: var(--mantine-color-orange-7);
 }
+
+/* v1.18.2 (stress audit 30/11, Г2): the payment sheet says whose job — the plate and the customer beside its number. */
+.pay-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.pay-title-who {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--mantine-color-dimmed);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

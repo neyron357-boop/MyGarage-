@@ -29,12 +29,21 @@ const year = () => Number(dubaiDate().slice(0, 4));
  * How this customer paid last time (v0.99, audit С29): the payment sheet's first choice — a customer who pays by card
  * does not get cash put on him silently. Newest payments first, until his (a few hundred a year at most).
  */
-export async function lastPayMethod(customerId: string): Promise<PayMethod | undefined> {
+export async function lastPayMethod(customerId: string, orderId?: string): Promise<PayMethod | undefined> {
   if (!customerId) return undefined;
+  // Not this job's payment of today (v1.18.2, audit Г4): its second part is not offered the way of the first.
+  const today = dubaiDate();
   const p = await db.payments
     .orderBy('receivedAt')
     .reverse()
-    .filter((x) => x.customerId === customerId && x.kind !== 'refund' && !x.incomeId && (x.method === 'cash' || x.method === 'card' || x.method === 'transfer'))
+    .filter(
+      (x) =>
+        x.customerId === customerId &&
+        x.kind !== 'refund' &&
+        !x.incomeId &&
+        (x.method === 'cash' || x.method === 'card' || x.method === 'transfer') &&
+        !(orderId && x.orderId === orderId && dubaiDate(x.typedAt ?? x.receivedAt) === today),
+    )
     .first();
   return p?.method;
 }
@@ -54,6 +63,11 @@ export async function addPayment(orderId: string, input: PaymentInput): Promise<
   if (!(input.amountFils > 0)) throw new AppError('err.amountRequired');
   // Not after today — the services say it too, not only the day picker (audit 25/11).
   if (input.date && input.date > dubaiDate()) throw new AppError('err.futureDate');
+  // A refund gives back no more than was paid on the job (v1.18.2, audit Г6).
+  if (input.kind === 'refund') {
+    const paid = (await db.payments.where('orderId').equals(orderId).toArray()).reduce((s, x) => s + (x.kind === 'refund' ? -x.amountFils : x.amountFils), 0);
+    if (input.amountFils > paid) throw new AppError('err.refundTooMuch');
+  }
   const typedAt = nowIso();
   const earlier = !!input.date && input.date !== dubaiDate(typedAt);
   const now = earlier ? onDubaiDay(typedAt, input.date!) : typedAt;

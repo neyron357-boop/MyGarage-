@@ -1,4 +1,4 @@
-import { db, uid } from '../db/db';
+import { db, purge, uid } from '../db/db';
 import { binOf, draftLike, withoutRemoved, withRemoved } from '../domain/bin';
 import type { BoardStatus } from '../domain/boardStatus';
 import { nowIso } from '../domain/dates';
@@ -7,7 +7,7 @@ import { discountBase, discountLines, grossOf } from '../domain/discount';
 import { activeInvoice, canAmendInvoice } from '../domain/invoice';
 import { byPosition, canReprice, isAwaitingClient, itemAmounts, unitGrossPrice } from '../domain/items';
 import { canCloseUnpaid, canReopen, checkTransition, partsReady, reopenStage } from '../domain/stages';
-import type { DecisionVia, OrderItem, SendVia, Stage } from '../domain/types';
+import type { DecisionVia, Order, OrderItem, SendVia, Stage } from '../domain/types';
 import { syncDiscount } from './discount';
 import { syncLabourNames } from './labourName';
 import { isCharge } from './labourLine';
@@ -63,15 +63,52 @@ export function canLeaveOnDebt(b: OrderBundle): boolean {
  * due ("debt", red on the board) until it is paid — the payment that clears it closes the job and the debt
  * (services/money.ts). A debt signed earlier is taken as it is.
  */
-export async function leaveOnDebt(orderId: string, debt?: { amountFils: number; dueDate: string; signature: Blob }): Promise<void> {
+export async function leaveOnDebt(orderId: string, debt?: { amountFils: number; dueDate: string; signature: Blob }): Promise<LeaveUndo> {
   const b = await loadOrderBundle(orderId);
   if (!b) throw new AppError('err.notFound');
   if (!activeInvoice(b.invoices) || bundleAmountDue(b) <= 0 || !LEAVES_FROM.includes(b.order.stage)) throw new AppError('stageErr.notAllowed');
   const signed = b.debts.some((d) => d.status === 'open');
   if (!signed && !debt) throw new AppError('sign.required');
-  if (!signed && debt) await createDebt(orderId, debt.amountFils, debt.dueDate, debt.signature);
+  const made = !signed && debt ? await createDebt(orderId, debt.amountFils, debt.dueDate, debt.signature) : undefined;
   if (b.order.stage !== 'ready') await changeStage(orderId, 'ready');
   await changeStage(orderId, 'delivered');
+  return { orderId, before: b.order, at: (await db.orders.get(orderId))?.stageChangedAt ?? '', writtenOff: [], debtId: made?.id, debtMedia: made?.signatureMediaId };
+}
+
+/**
+ * What «Отменить» needs after the car went with no money now (v1.18.2, stress audit 30/11 Г1, Г5: «Без оплаты»,
+ * «Главному» and «В долг» closed the job — and wrote off a signed debt — with one tap and no way back): the job as it
+ * was, the debts written off, the debt signed in the sheet.
+ */
+export interface LeaveUndo {
+  orderId: string;
+  before: Order;
+  /** The job's `stageChangedAt` right after — «Отменить» only while nothing moved it since. */
+  at: string;
+  writtenOff: string[];
+  debtId?: string;
+  debtMedia?: string;
+}
+
+/**
+ * «Отменить» right after the car went (`closeUnpaid`, `leaveOnDebt`): the job back as it was, the debts written off open
+ * again, the debt just signed gone (with its signature — an undo of a moment ago, not a change of a kept record). False —
+ * the job moved since: nothing is changed.
+ */
+export async function undoLeave(u: LeaveUndo): Promise<boolean> {
+  const order = await db.orders.get(u.orderId);
+  if (!order || order.stageChangedAt !== u.at) return false;
+  await db.transaction('rw', db.orders, db.debts, db.events, async () => {
+    await db.orders.put({ ...u.before, updatedAt: nowIso() });
+    for (const id of u.writtenOff) await db.debts.update(id, { status: 'open' });
+    await logEvent(u.orderId, 'reopened', { from: order.stage, to: u.before.stage, undo: true });
+  });
+  if (u.debtId) await purge(db.debts, [u.debtId]);
+  if (u.debtMedia) {
+    await purge(db.media, [u.debtMedia]);
+    await db.mediaBlobs.delete(u.debtMedia).catch(() => undefined);
+  }
+  return true;
 }
 
 /** A booked car has come: it is in, and — as at check-in — goes straight on to diagnostics. */
@@ -160,7 +197,7 @@ export async function refuseAll(orderId: string): Promise<'closed' | 'open'> {
  * debt is written off; the invoice, payments and lines stay as they are. Reopening the job brings the
  * amount back.
  */
-export async function closeUnpaid(orderId: string, via?: 'owner'): Promise<void> {
+export async function closeUnpaid(orderId: string, via?: 'owner'): Promise<LeaveUndo> {
   // A month closed (v0.69): what its jobs owe is not written off.
   await assertJobOpen(orderId);
   const b = await loadOrderBundle(orderId);
@@ -177,6 +214,8 @@ export async function closeUnpaid(orderId: string, via?: 'owner'): Promise<void>
     await logEvent(orderId, via === 'owner' ? 'closed_owner' : 'closed_unpaid', { fils: due });
   });
   await changeStage(orderId, 'closed');
+  const writtenOff = b.debts.filter((d) => d.status === 'open').map((d) => d.id);
+  return { orderId, before: b.order, at: (await db.orders.get(orderId))?.stageChangedAt ?? '', writtenOff };
 }
 
 /**
