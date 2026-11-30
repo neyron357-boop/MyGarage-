@@ -83,6 +83,8 @@ export type SimpleTemplate =
   | 'followUp'
   | 'serviceDue'
   | 'serviceDueKm'
+  /** v1.16: the regular services due of one car, by name and day. */
+  | 'serviceDueList'
   | 'declinedOffer'
   | 'bookedTomorrow'
   | 'mulkiyaDue';

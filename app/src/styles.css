@@ -8499,6 +8499,56 @@ html.desk .mark-layer-body {
 .board-find {
   margin-top: 4px;
 }
+/* v1.16: «Сервис по графику» — a car's services as chips, coloured by how close they are (past — red, this week — orange) */
+.service-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.service-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  line-height: 18px;
+  background: var(--app-fill, rgba(120, 120, 128, 0.12));
+  color: var(--mantine-color-dimmed);
+}
+.service-chip[data-state='soon'] {
+  background: color-mix(in srgb, var(--mantine-color-orange-6) 14%, transparent);
+  color: var(--mantine-color-orange-8);
+}
+.service-chip[data-state='due'] {
+  background: color-mix(in srgb, var(--mantine-color-red-6) 14%, transparent);
+  color: var(--mantine-color-red-8);
+}
+.service-chip[data-told] {
+  opacity: 0.6;
+}
+.service-car {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.service-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+/* the chips under a car's row: from where its words begin (the row has no mark or photo) */
+.list-row[data-below] > .row-below:has(> .service-chips) {
+  padding-left: 0;
+}
+.service-group-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* v1.15: «Все · Запись · Оплата · Архив» on top of a phone's board */
 .board-quick {
   margin: -4px 0 12px;

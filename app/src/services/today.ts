@@ -1,7 +1,9 @@
 import { db } from '../db/db';
 import { addDays, dubaiTime, formatDate, hoursBetween, nowIso } from '../domain/dates';
 import { isAwaitingClient, itemTitle } from '../domain/items';
-import { declinedLines, DECLINED_DAYS, DECLINED_UNTIL, FOLLOW_UP_DAYS, SERVICE_DAYS, SERVICE_UNTIL, todayTasks, type OpenJob, type PastJob, type Task } from '../domain/today';
+import { declinedLines, DECLINED_DAYS, DECLINED_UNTIL, FOLLOW_UP_DAYS, SERVICE_DAYS, SERVICE_UNTIL, todayTasks, type OpenJob, type PastJob, type ServiceCarDue, type Task } from '../domain/today';
+import { loadServicePlan, noticeTo, serviceName, untold, type CarService } from './regularService';
+import { tFor } from '../i18n';
 import type { Customer, Lang, Order, Reminder, Vehicle } from '../domain/types';
 import { formatKm } from '../domain/odometer';
 import { serviceForecast, SERVICE_MIN_DAYS, type KmPoint, type ServiceForecast } from '../domain/serviceDue';
@@ -26,7 +28,7 @@ export function openJobOf(b: OrderBundle): OpenJob {
  * the car?") and each car's last job (time for the next service). History from Eaglecart counts for
  * the service, not for "how is the car".
  */
-export async function loadPast(now = nowIso()): Promise<{ past: PastJob[]; vehicles: Map<string, Vehicle>; customers: Map<string, Customer> }> {
+export async function loadPast(now = nowIso()): Promise<{ past: PastJob[]; vehicles: Map<string, Vehicle>; customers: Map<string, Customer>; service: ServiceCarDue[] }> {
   const closed = await db.orders.where('stage').equals('closed').toArray();
   const since = addDays(now, -420);
   const recent = closed.filter((o) => (o.closedAt ?? o.updatedAt) >= since);
@@ -56,10 +58,12 @@ export async function loadPast(now = nowIso()): Promise<{ past: PastJob[]; vehic
     const byKm = kmOf.get(o.id);
     return (days >= SERVICE_DAYS - 1 && days <= SERVICE_UNTIL + 1) || (days >= DECLINED_DAYS - 1 && days <= DECLINED_UNTIL + 1) || (!!byKm && byKm.dueAt <= now && days >= SERVICE_MIN_DAYS - 1);
   });
-  const [items, customers, vehicles] = await Promise.all([
+  const [items, customers, vehicles, plan] = await Promise.all([
     wanted.length ? db.items.where('orderId').anyOf(wanted.map((o) => o.id)).toArray() : [],
     db.customers.bulkGet([...new Set(recent.map((o) => o.customerId))]),
     db.vehicles.bulkGet([...new Set(recent.map((o) => o.vehicleId))]),
+    // v1.16: the cars' regular services due within the week, not told — the customer reachable, the car not here
+    loadServicePlan({ now }).catch(() => [] as CarService[]),
   ]);
   const byOrder = new Map<string, PastJob['items']>();
   for (const i of items) byOrder.set(i.orderId, [...(byOrder.get(i.orderId) ?? []), i]);
@@ -68,6 +72,18 @@ export async function loadPast(now = nowIso()): Promise<{ past: PastJob[]; vehic
     past: recent.map((o) => ({ order: o, items: byOrder.get(o.id) ?? [], hasPhone: phone.get(o.customerId) ?? false, ...(kmOf.has(o.id) ? { km: kmOf.get(o.id) } : {}) })),
     vehicles: new Map(vehicles.filter((v): v is Vehicle => !!v).map((v) => [v.id, v])),
     customers: new Map(customers.filter((c): c is Customer => !!c).map((c) => [c.id, c])),
+    service: untold(plan)
+      .filter((c) => !!noticeTo(c.customer))
+      .map((c) => ({
+        vehicleId: c.vehicle.id,
+        customerId: c.customer.id,
+        orderId: c.lastJob,
+        company: c.customer.type === 'company',
+        due: c.due
+          .filter((d) => !d.told)
+          // due by the km (its pace known): the mileage at the service and about now — «Пора на ТО · ~N км»
+          .map((d) => ({ key: d.key, dueAt: d.dueAt, ...(d.byKm && d.lastKm && c.perDay ? { kmAt: d.lastKm, kmNow: Math.round((d.lastKm + c.perDay * Math.max(0, (Date.parse(now) - Date.parse(d.lastAt)) / 86_400_000)) / 500) * 500 } : {}) })),
+      })),
   };
 }
 
@@ -85,6 +101,7 @@ export function tasksFor(bundles: OrderBundle[], past: Awaited<ReturnType<typeof
     warnHours: warnHours ?? s?.boardWarnHours ?? 2,
     alertHours: s?.boardAlertHours ?? 24,
     reminders,
+    ...(past?.service ? { service: past.service } : {}),
     now,
   });
 }
@@ -94,9 +111,16 @@ export function tasksFor(bundles: OrderBundle[], past: Awaited<ReturnType<typeof
  * to every customer alike (audit 27/11: asking only the happy ones is «review gating», which Google's rules forbid);
  * "time for a service"; the lines declined last time, by name; tomorrow's booking, its time.
  */
-export function customerMessage(task: Pick<Task, 'kind' | 'at' | 'kmNow' | 'kmAt' | 'expires'>, lang: Lang, mapsUrl: string | undefined, items: PastJob['items'], bookedFor?: string): { tpl: SimpleTemplate; vars: Record<string, string> } {
+export function customerMessage(task: Pick<Task, 'kind' | 'at' | 'kmNow' | 'kmAt' | 'expires' | 'dues'>, lang: Lang, mapsUrl: string | undefined, items: PastJob['items'], bookedFor?: string): { tpl: SimpleTemplate; vars: Record<string, string> } {
   switch (task.kind) {
     case 'service':
+      // v1.16: its regular services due, each with its day (past — said so)
+      if (task.dues?.length) {
+        const t = tFor(lang);
+        const now = Date.now();
+        const list = task.dues.map((d) => `${serviceName(d.key, lang)} (${Date.parse(d.dueAt) < now ? t('service.msg.overdue') : t('service.msg.by', { date: formatDate(d.dueAt.slice(0, 10)).slice(0, 5) })})`);
+        return { tpl: 'serviceDueList', vars: { services: list.join(', ') } };
+      }
       // By the mileage (audit 27/11): about how far the car has gone since its last service here.
       return task.kmNow && task.kmAt ? { tpl: 'serviceDueKm', vars: { km: formatKm(Math.max(0, task.kmNow - task.kmAt)), lastKm: formatKm(task.kmAt) } } : { tpl: 'serviceDue', vars: {} };
     case 'declined':

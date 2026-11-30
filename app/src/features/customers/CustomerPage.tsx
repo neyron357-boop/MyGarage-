@@ -21,6 +21,7 @@ import { ChatPicker } from '../whatsapp/ChatPicker';
 import { setCustomerGroup } from '../../services/waAuto';
 import { waReady } from '../../services/whatsapp';
 import { useWaSel } from '../../ui/waSel';
+import { CustomerServiceBlock } from '../service/ServiceBlocks';
 import { useAction } from '../../ui/hooks';
 
 export function CustomerPage() {
@@ -164,6 +165,8 @@ export function CustomerPage() {
                 </List>
               )}
             </Section>
+            {/* v1.16: its cars due for a regular service — one tap to them and their message */}
+            <CustomerServiceBlock customerId={c.id} />
             {/* Who brought its cars (v0.43): a company's drivers, each with the jobs he brought. */}
             <CustomerDrivers customerId={c.id} />
             {/* Its invoices from before the app (v0.45): read off their PDFs, for its reports. */}

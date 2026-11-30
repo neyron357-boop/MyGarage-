@@ -1,5 +1,5 @@
 import { Box, Image, Text } from '@mantine/core';
-import { IconBell, IconBrandWhatsapp, IconCash, IconChartBar, IconChevronRight, IconCloudDownload, IconDevices, IconNotes, IconPackage, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
+import { IconBell, IconBrandWhatsapp, IconCalendarCheck, IconCash, IconChartBar, IconChevronRight, IconCloudDownload, IconDevices, IconNotes, IconPackage, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -21,6 +21,8 @@ const LINKS: { to: string; icon: Icon; label: string; hint: string; color: strin
   // The garage's WhatsApp (v0.78) — green, as the app itself.
   { to: '/whatsapp', icon: IconBrandWhatsapp, label: 'nav.whatsapp', hint: 'more.whatsappHint', color: 'green' },
   { to: '/customers', icon: IconUsers, label: 'nav.customers', hint: 'more.customersHint', color: 'blue' },
+  // v1.16: the cars' regular services due — the companies told before it is time
+  { to: '/service', icon: IconCalendarCheck, label: 'service.title', hint: 'more.serviceHint', color: 'teal' },
   { to: '/parts', icon: IconPackage, label: 'nav.parts', hint: 'more.partsHint', color: 'orange' },
   { to: '/parts?tab=suppliers', icon: IconTruck, label: 'nav.suppliers', hint: 'more.suppliersHint', color: 'cyan' },
   { to: '/money', icon: IconCash, label: 'nav.money', hint: 'more.moneyHint', color: 'green' },

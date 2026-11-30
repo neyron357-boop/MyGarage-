@@ -38,6 +38,7 @@ import type { OrderBundle } from '../../services/orders';
 import { setBadge } from '../../services/push';
 import { doneReminder, openReminders, restoreReminder } from '../../services/reminders';
 import { customerMessage, loadPast, tasksFor } from '../../services/today';
+import { askServiceNotice, noticeTo } from '../../services/regularService';
 import { markCustomerDone, writeAllToday, type TodayMessage } from '../../services/todayBatch';
 import { waCan } from '../../services/whatsapp';
 import { EmptyState, Money, PlateText, UNDO_MS, undoToast } from '../../ui/components';
@@ -151,6 +152,9 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
       case 'followUp':
         return t('today.followUp');
       case 'service':
+        // v1.16: a company's cars — how many; one car — what it is due for
+        if ((task.count ?? 1) > 1 || !task.vehicleId) return t('today.serviceCars', { count: task.count ?? 1, who: whoOf(task) });
+        if (task.services?.length) return t('today.serviceList', { list: task.services.map((k) => t(`service.kind.${k}`)).join(', ') });
         return task.kmNow ? t('today.serviceKm', { km: formatKm(task.kmNow) }) : t('today.service');
       case 'booked':
         return t(task.late ? 'today.bookedLate' : 'today.booked', { time: dubaiTime(task.at) });
@@ -191,8 +195,11 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
    * The morning's customer messages in one go (audit 27/11): each ready message — to «Проверить и отправить», all of
    * them together; what went leaves the list there.
    */
+  /** v1.16: a company's cars due as one line — its message is the company's own (all its cars, to its group). */
+  const fleetLine = (task: Task) => task.kind === 'service' && !task.vehicleId;
+  const fleets = waCan() ? tasks.filter((task) => fleetLine(task) && task.customerId && !!customerOf(task) && !!noticeTo(customerOf(task)!)) : [];
   const batch: TodayMessage[] = waCan()
-    ? tasks.filter((task) => CUSTOMER_KINDS.includes(task.kind)).flatMap((task) => {
+    ? tasks.filter((task) => CUSTOMER_KINDS.includes(task.kind) && !fleetLine(task)).flatMap((task) => {
         const ready = prepare(task);
         const phone = ready?.customer.whatsapp || ready?.customer.phone;
         if (!ready || !phone) return [];
@@ -202,7 +209,8 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
     : [];
   const writeAll = () =>
     run(async () => {
-      await writeAllToday(batch, dubaiDate());
+      if (batch.length) await writeAllToday(batch, dubaiDate());
+      for (const task of fleets) await askServiceNotice(task.customerId!, task.vehicleIds);
       setOpen(false);
     });
   // «Не нужно» with «Отменить» (v0.99, audit Д24): out of the list at once, written after the toast is gone.
@@ -241,7 +249,9 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
   const go = (task: Task) => {
     if (task.kind === 'reminder') return setReminder({ r: reminders.find((r) => r.id === task.reminderId) });
     setOpen(false);
-    if (isCustomer(task)) write(task);
+    // v1.16: a company's cars due — its page of «Сервис по графику» (each car, and one message for them all)
+    if (task.kind === 'service' && ((task.count ?? 1) > 1 || !task.vehicleId)) navigate(`/service?customer=${task.customerId}`);
+    else if (isCustomer(task)) write(task);
     else if (task.kind === 'pickup') navigate('/parts?tab=pickup');
     else if (task.orderId) navigate(`/orders/${task.orderId}`);
   };
@@ -264,11 +274,11 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
               <div key={`h-${section}`} className="group-title today-section" data-today-section={section}>
                 {t(`today.section.${section}`)} <span className="count">{list.length}</span>
               </div>,
-              ...(section === 'customers' && batch.length > 1
+              ...(section === 'customers' && batch.length + fleets.length > 1
                 ? [
                     <button key="batch" type="button" className="today-add today-batch" onClick={writeAll} data-today-batch>
                       <IconSend size={18} stroke={2.2} aria-hidden />
-                      {t('today.writeAll', { n: batch.length })}
+                      {t('today.writeAll', { n: batch.length + fleets.length })}
                     </button>,
                   ]
                 : []),

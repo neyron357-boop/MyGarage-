@@ -2,7 +2,8 @@ import type { Task, TaskKind } from '../domain/today';
 import type { Lang } from '../domain/types';
 import { waDigits } from '../domain/whatsapp';
 import { logMessage } from './messages';
-import { markBookingReminded, markDeclinedOffered, markFollowedUp, markMulkiyaReminded, markServiceReminded } from './today';
+import { markServiceTold } from './regularService';
+import { markBookingReminded, markDeclinedOffered, markFollowedUp, markMulkiyaReminded } from './today';
 import { queueWa, type OutItem } from './waOutbox';
 
 /*
@@ -23,6 +24,8 @@ export interface TodaySend {
   lang: Lang;
   /** The Mulkiya's expiry it is about. */
   expires?: string;
+  /** v1.16: the cars a service message is about (a company's, several). */
+  vehicleIds?: string[];
 }
 
 export interface TodayMessage {
@@ -36,8 +39,9 @@ export interface TodayMessage {
 }
 
 /** Sent, or not needed: the customer's thing leaves «Сегодня». */
-export function markCustomerDone(task: Pick<Task, 'kind' | 'orderId' | 'vehicleId' | 'expires'>): Promise<void> {
-  if (task.kind === 'service') return markServiceReminded(task.vehicleId);
+export function markCustomerDone(task: Pick<Task, 'kind' | 'orderId' | 'vehicleId' | 'expires' | 'customerId' | 'vehicleIds'>): Promise<void> {
+  // v1.16: the cars' regular services due now — told, not said again until done again
+  if (task.kind === 'service') return markServiceTold(task.customerId || undefined, task.vehicleIds ?? (task.vehicleId ? [task.vehicleId] : undefined));
   if (task.kind === 'mulkiya') return markMulkiyaReminded(task.vehicleId, task.expires);
   if (!task.orderId) return Promise.resolve();
   if (task.kind === 'declined') return markDeclinedOffered(task.orderId);
@@ -54,7 +58,7 @@ export function todayItems(list: TodayMessage[], day: string): OutItem[] {
       phone: waDigits(m.phone),
       title: m.title,
       parts: [{ text: m.text }],
-      today: { kind: m.task.kind, orderId: m.task.orderId, vehicleId: m.task.vehicleId, customerId: m.task.customerId, template: m.template, lang: m.lang, ...(m.task.expires ? { expires: m.task.expires } : {}) },
+      today: { kind: m.task.kind, orderId: m.task.orderId, vehicleId: m.task.vehicleId, customerId: m.task.customerId, template: m.template, lang: m.lang, ...(m.task.expires ? { expires: m.task.expires } : {}), ...(m.task.vehicleIds ? { vehicleIds: m.task.vehicleIds } : {}) },
     }));
 }
 

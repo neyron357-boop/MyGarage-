@@ -1,3 +1,4 @@
+import { SOON_DAYS, type ServiceKey } from './regularService';
 import { SERVICE_MIN_DAYS, type ServiceForecast } from './serviceDue';
 import { addDays, dubaiDate, hoursBetween, nowIso, shiftDay } from './dates';
 import type { Phase } from './flow';
@@ -39,6 +40,10 @@ export interface Task {
   /** A reminder: its record and its words. */
   reminderId?: string;
   text?: string;
+  /** v1.16, a service due: what (by its day, the earliest first), and the cars (a company's, several — `count` of them). */
+  services?: ServiceKey[];
+  vehicleIds?: string[];
+  dues?: { vehicleId: string; key: ServiceKey; dueAt: string }[];
 }
 
 export interface OpenJob {
@@ -61,6 +66,17 @@ export interface PastJob {
   km?: ServiceForecast;
 }
 
+/** A car's regular services due (v1.16): its customer reachable, the car not in the garage now. */
+export interface ServiceCarDue {
+  vehicleId: string;
+  customerId: string;
+  /** Its last job (a car alone opens its message from it). */
+  orderId?: string;
+  /** A company: one line for all its cars. */
+  company: boolean;
+  due: { key: ServiceKey; dueAt: string; kmAt?: number; kmNow?: number }[];
+}
+
 export interface TodayInput {
   open: OpenJob[];
   /** Closed jobs (the app's and the history carried over). */
@@ -70,6 +86,11 @@ export interface TodayInput {
   alertHours: number;
   /** The manager's own reminders (v0.74), not done yet. */
   reminders?: Pick<Reminder, 'id' | 'text' | 'at' | 'orderId' | 'doneAt'>[];
+  /**
+   * v1.16: the cars' regular services due within the week and not told (services/regularService.ts) — in place of the oil
+   * half a year after (the rule before v1.16, kept for a list made without them).
+   */
+  service?: ServiceCarDue[];
   now?: string;
 }
 
@@ -184,7 +205,8 @@ export function todayTasks(input: TodayInput): Task[] {
     const prev = last.get(p.order.vehicleId);
     if (p.order.closedAt && (!prev || (prev.order.closedAt ?? '') < p.order.closedAt)) last.set(p.order.vehicleId, p);
   }
-  for (const [vehicleId, p] of last) {
+  if (input.service) tasks.push(...serviceTasks(input.service, openVehicles));
+  else for (const [vehicleId, p] of last) {
     const o = p.order;
     if (!o.closedAt || openVehicles.has(vehicleId) || !p.hasPhone || !wasOilService(p.items)) continue;
     const d = daysAgo(o.closedAt);
@@ -222,4 +244,26 @@ export function todayTasks(input: TodayInput): Task[] {
   // Late first, then by time; the customers to write to after the cars on the ground.
   const rank = (t: Task) => (t.late ? 0 : CUSTOMER_KINDS.includes(t.kind) ? 2 : 1);
   return tasks.sort((a, b) => rank(a) - rank(b) || a.at.localeCompare(b.at));
+}
+
+/**
+ * v1.16: the regular services due as «Сегодня» lines — a week before the first of them: a company's cars as one line (its cars
+ * and what each is due for — the manager sends one message for them all), another customer's car on its own.
+ */
+export function serviceTasks(list: ServiceCarDue[], here: Set<string> = new Set()): Task[] {
+  const by = new Map<string, ServiceCarDue[]>();
+  for (const c of list) if (c.due.length && !here.has(c.vehicleId)) by.set(c.customerId, [...(by.get(c.customerId) ?? []), c]);
+  const out: Task[] = [];
+  for (const [customerId, cars] of by) {
+    const dues = cars.flatMap((c) => c.due.map((d) => ({ vehicleId: c.vehicleId, key: d.key, dueAt: d.dueAt }))).sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+    const services = [...new Set(dues.map((d) => d.key))];
+    const at = new Date(Date.parse(dues[0].dueAt) - SOON_DAYS * 86_400_000).toISOString();
+    const vehicleIds = cars.map((c) => c.vehicleId);
+    if (cars[0].company || cars.length > 1) out.push({ kind: 'service', key: `service:c:${customerId}`, vehicleId: '', customerId, at, late: false, count: cars.length, services, vehicleIds, dues });
+    else {
+      const km = cars[0].due.find((d) => d.kmAt && d.kmNow);
+      out.push({ kind: 'service', key: `service:${cars[0].vehicleId}`, orderId: cars[0].orderId, vehicleId: cars[0].vehicleId, customerId, at, late: false, count: 1, services, vehicleIds, dues, ...(km ? { kmAt: km.kmAt, kmNow: km.kmNow } : {}) });
+    }
+  }
+  return out;
 }

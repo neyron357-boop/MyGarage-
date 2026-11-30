@@ -15,6 +15,7 @@ import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks
 import { DeskSplit } from '../../ui/desk';
 import { VehicleModal } from './forms';
 import { OrderStatus } from '../job/phase';
+import { CarServiceBlock } from '../service/ServiceBlocks';
 import { LinkedMoney } from '../money/MoneyEntry';
 
 export function VehiclePage() {
@@ -127,6 +128,8 @@ export function VehiclePage() {
                 </Alert>
               </Section>
             )}
+            {/* v1.16: its regular services — when last, how often, when next */}
+            <CarServiceBlock vehicleId={v.id} />
             <Section title={t('customer.orders')}>
               {orders.length === 0 ? (
                 <EmptyState>{t('customer.noOrders')}</EmptyState>

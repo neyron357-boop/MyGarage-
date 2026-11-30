@@ -76,7 +76,7 @@ describe('«Сегодня» reading only the lines it needs (v0.37)', () => {
       await addItem(o.id, { kind: 'labor', block: 'A', titleEn: oil ? 'Oil change' : 'Brake repair', unitPriceFils: 10000 });
       await approveAll(o.id);
       const at = addDays(now, -days);
-      await db.orders.update(o.id, { stage: 'closed', closedAt: at, outcome: 'completed', updatedAt: at });
+      await db.orders.update(o.id, { stage: 'closed', closedAt: at, arrivedAt: at, outcome: 'completed', updatedAt: at });
       ids.push(o.id);
     }
     const lean = tasksFor([], await loadPast(now), now);
@@ -93,8 +93,16 @@ describe('«Сегодня» reading only the lines it needs (v0.37)', () => {
       alertHours: 24,
       now,
     });
-    expect(lean).toEqual(full);
-    expect(lean.map((t) => t.kind).sort()).toEqual(['followUp', 'service']);
+    // v1.16: the service by the cars' regular services (services/regularService.ts) — the rest as the full reading gives it
+    const other = (list: typeof lean) => list.filter((t) => t.kind !== 'service');
+    expect(other(lean)).toEqual(other(full));
+    expect(other(lean).map((t) => t.kind)).toEqual(['followUp']);
+    // the oil half a year ago — due; the oil 300 days ago, a repair since — still due (the repair is not its service); the
+    // oil 700 days ago — long past, left out
+    const service = lean.filter((t) => t.kind === 'service');
+    const vehicleOf = async (id: string) => (await db.orders.get(id))!.vehicleId;
+    expect(service.map((t) => t.vehicleId).sort()).toEqual([await vehicleOf(ids[0]), await vehicleOf(ids[3])].sort());
+    expect(service.every((t) => t.services?.includes('oil'))).toBe(true);
   });
 });
 

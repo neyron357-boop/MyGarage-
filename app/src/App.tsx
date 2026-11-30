@@ -5,7 +5,7 @@ import { notifications, Notifications } from '@mantine/notifications';
 import {
   IconArrowRight,
   IconBell,
-  IconBrandWhatsapp,
+  IconBrandWhatsapp, IconCalendarCheck,
   IconCash,
   IconChartBar,
   IconExternalLink,
@@ -33,6 +33,7 @@ import { BoardPage } from './features/board/BoardPage';
 import { CustomerPage } from './features/customers/CustomerPage';
 import { CustomersPage } from './features/customers/CustomersPage';
 import { VehiclePage } from './features/customers/VehiclePage';
+import { ServicePlanPage } from './features/service/ServicePlanPage';
 import { MoneyPage } from './features/money/MoneyPage';
 import { DebtPaymentsPage } from './features/money/DebtPayments';
 import { PapersPage } from './features/money/Papers';
@@ -102,6 +103,8 @@ function AppRoutes({ location }: { location: Location }) {
       <Route path="/customers" element={<CustomersPage />} />
       <Route path="/customers/:id" element={<CustomerPage />} />
       <Route path="/vehicles/:id" element={<VehiclePage />} />
+      {/* v1.16: the cars' regular services due — by customer, one message for a company's cars */}
+      <Route path="/service" element={<ServicePlanPage />} />
       <Route path="/parts" element={<PartsPage />} />
       <Route path="/money" element={<MoneyPage />} />
       <Route path="/money/payments" element={<DebtPaymentsPage />} />
@@ -153,6 +156,8 @@ const NAV_GROUPS = [
     items: [
       { to: '/', icon: IconLayoutKanban, key: 'nav.board', end: true },
       { to: '/customers', icon: IconUsers, key: 'nav.customers' },
+      // v1.16: the cars' regular services due
+      { to: '/service', icon: IconCalendarCheck, key: 'service.title' },
       { to: '/parts', icon: IconPackage, key: 'nav.parts' },
       { to: '/parts?tab=suppliers', icon: IconTruck, key: 'nav.suppliers' },
       { to: '/notes', icon: IconNotes, key: 'notes.title' },
