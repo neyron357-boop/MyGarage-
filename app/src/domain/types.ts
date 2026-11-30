@@ -484,6 +484,11 @@ export interface Order {
   quoteOptions?: QuoteOption[];
   /** Made by itself of a customer's request in WhatsApp (v0.90, #69): the chat and its last message then — not twice. */
   fromChat?: { chat: string; msg: string };
+  /**
+   * A copy of another job (v1.17, the owner: «дублирование заказа… разделить на два инвойса»): the same visit — the groups and
+   * the wash are not told of it again (services/waAuto.ts `liveJob`); its number is shown on the copy.
+   */
+  copyOf?: { id: string; number: number };
   /** The car's mileage on this visit, km (v0.44): read off the odometer's photo when sure, or typed / looked at. */
   mileageKm?: number;
   /** What the odometer's photo was read as when not sure, best first ([] — nothing read): waits to be looked at. */

@@ -7,6 +7,7 @@ import { hoursBetween, nowIso } from '../../domain/dates';
 import { itemAmounts, itemTitle } from '../../domain/items';
 import { formatAed } from '../../domain/money';
 import { declinedBefore } from '../../domain/together';
+import { sameVisit } from '../../domain/jobCopy';
 import { formatKm } from '../../domain/odometer';
 import type { Order, Settings } from '../../domain/types';
 import { addDeclinedBack } from '../../services/estimate';
@@ -23,10 +24,10 @@ import { useAction, useLang, useScreenLiveQuery } from '../../ui/hooks';
 const visitDay = (o: Pick<Order, 'arrivedAt' | 'createdAt'>): string => o.arrivedAt ?? o.createdAt;
 
 /** The car's visit before this one, and whether its work is still under the garage's warranty. */
-async function previousVisit(order: Pick<Order, 'id' | 'vehicleId' | 'createdAt' | 'arrivedAt'>, lang: 'ru' | 'en') {
+async function previousVisit(order: Pick<Order, 'id' | 'vehicleId' | 'createdAt' | 'arrivedAt' | 'copyOf'>, lang: 'ru' | 'en') {
   const all = await db.orders.where('vehicleId').equals(order.vehicleId).toArray();
   const prev = all
-    .filter((o) => o.id !== order.id && o.stage !== 'cancelled' && o.stage !== 'booked' && visitDay(o) <= visitDay(order))
+    .filter((o) => o.id !== order.id && !sameVisit(o, order) && o.stage !== 'cancelled' && o.stage !== 'booked' && visitDay(o) <= visitDay(order))
     .sort((a, b) => visitDay(b).localeCompare(visitDay(a)))[0];
   if (!prev) return null;
   const [items, acts] = await Promise.all([db.items.where('orderId').equals(prev.id).toArray(), db.inspections.where('orderId').equals(prev.id).toArray()]);
@@ -39,7 +40,7 @@ async function previousVisit(order: Pick<Order, 'id' | 'vehicleId' | 'createdAt'
  * "Был 12 д назад · 118 200 км · Oil change, Brake pads" on the job's card when the car has been here before — its
  * mileage then (v0.44), the last visit one tap away; within the garage's warranty period the row says so.
  */
-export function PrevVisit({ order, settings, lang }: { order: Pick<Order, 'id' | 'vehicleId' | 'createdAt' | 'arrivedAt'>; settings: Pick<Settings, 'warrantyLaborMonths'>; lang: 'ru' | 'en' }) {
+export function PrevVisit({ order, settings, lang }: { order: Pick<Order, 'id' | 'vehicleId' | 'createdAt' | 'arrivedAt' | 'copyOf'>; settings: Pick<Settings, 'warrantyLaborMonths'>; lang: 'ru' | 'en' }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const prev = useScreenLiveQuery(() => previousVisit(order, lang), [order.id, order.vehicleId, lang]);
@@ -66,9 +67,9 @@ export function PrevVisit({ order, settings, lang }: { order: Pick<Order, 'id' |
 }
 
 /** The car's earlier visits with their lines — what the customer declined then (audit 27/11). */
-async function declinedOnCar(order: Pick<Order, 'id' | 'vehicleId' | 'createdAt' | 'arrivedAt'>, onJob: string[], lang: 'ru' | 'en') {
+async function declinedOnCar(order: Pick<Order, 'id' | 'vehicleId' | 'createdAt' | 'arrivedAt' | 'copyOf'>, onJob: string[], lang: 'ru' | 'en') {
   const all = await db.orders.where('vehicleId').equals(order.vehicleId).toArray();
-  const earlier = all.filter((o) => o.id !== order.id && o.stage !== 'cancelled' && o.stage !== 'booked' && visitDay(o) <= visitDay(order));
+  const earlier = all.filter((o) => o.id !== order.id && !sameVisit(o, order) && o.stage !== 'cancelled' && o.stage !== 'booked' && visitDay(o) <= visitDay(order));
   if (!earlier.length) return [];
   const items = await db.items.where('orderId').anyOf(earlier.map((o) => o.id)).toArray();
   const byJob = new Map<string, typeof items>();
@@ -85,7 +86,7 @@ async function declinedOnCar(order: Pick<Order, 'id' | 'vehicleId' | 'createdAt'
  * "В прошлый раз отказался: FRONT BRAKE DISCS · 380 AED · Добавить" (audit 27/11; docs/01 §10.8): on the car's new visit,
  * what was said no to before and is still not done — one tap puts it on this job as a draft. Only while lines can be added.
  */
-export function DeclinedBefore({ orderId, order, onJob, lang }: { orderId: string; order: Pick<Order, 'id' | 'vehicleId' | 'createdAt' | 'arrivedAt'>; onJob: string[]; lang: 'ru' | 'en' }) {
+export function DeclinedBefore({ orderId, order, onJob, lang }: { orderId: string; order: Pick<Order, 'id' | 'vehicleId' | 'createdAt' | 'arrivedAt' | 'copyOf'>; onJob: string[]; lang: 'ru' | 'en' }) {
   const { t } = useTranslation();
   const uiLang = useLang();
   const { run, busy } = useAction();

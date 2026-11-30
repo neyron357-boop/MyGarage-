@@ -1,0 +1,64 @@
+import { jobLines } from './flow';
+import { byPosition } from './items';
+import type { Order, OrderItem } from './types';
+
+/*
+ * A job's copy (v1.17, the owner: «очень не хватает дублирования заказа… для этого же заказа нужно разделить на два инвойса…
+ * кнопка, которая создаёт дубликат, потом перехожу на этот дубликат, убираю или добавляю… получается два заказа одного клиента»):
+ * the same customer and car, the same visit, the lines picked — each a draft of its own with its price, cost and supplier,
+ * nothing the customer was told or agreed, no document, no money. Written only by services/jobCopy.ts.
+ */
+
+/** The lines a copy can take, in the job's order: those its screen lists (drafts, sent, agreed) — not the discount (it is set anew). */
+export function copyableLines(items: OrderItem[]): OrderItem[] {
+  return jobLines(items)
+    .filter((i) => i.kind !== 'discount')
+    .sort(byPosition);
+}
+
+/**
+ * One line for the copy: what it is (name, kind, quantity, price, VAT, its own discount, number, brand) and how it was bought
+ * (supplier, cost, offers, where the purchase stands) — as a draft: not sent, not agreed, not done, no versions. Not its
+ * photos and diagrams: they are the job's own (they go with it if it is deleted).
+ */
+export function lineCopy(i: OrderItem, to: { orderId: string; id: string; at: string; position: number }): OrderItem {
+  const {
+    approvalState: _state,
+    introducedInVersionId: _in,
+    lastVersionId: _last,
+    done: _done,
+    doneAt: _doneAt,
+    bChoice: _b,
+    bNeeded: _bn,
+    mediaIds: _media,
+    diagramIds: _diagrams,
+    diagramMark: _mark,
+    diagramMarks: _marks,
+    sampleIds: _samples,
+    receiptMediaId: _receipt,
+    restoredAt: _restored,
+    aiFind: _find,
+    fitment: _fit,
+    autoKind: _kind,
+    autoLabour: _auto,
+    outsource,
+    ...kept
+  } = i;
+  const copy: OrderItem = {
+    ...kept,
+    id: to.id,
+    orderId: to.orderId,
+    approvalState: 'draft',
+    done: false,
+    position: to.position,
+    createdAt: to.at,
+  };
+  // Work done outside — who does it, not its payment (the expense is the job's it was paid on).
+  if (outsource) copy.outsource = { ...(outsource.supplierId ? { supplierId: outsource.supplierId } : {}), state: outsource.state === 'back' ? 'back' : 'todo' };
+  return copy;
+}
+
+/** A job and its copy (or two copies of one job) — one visit of the car: not each other's «earlier visit». */
+export function sameVisit(a: Pick<Order, 'id' | 'copyOf'>, b: Pick<Order, 'id' | 'copyOf'>): boolean {
+  return a.copyOf?.id === b.id || b.copyOf?.id === a.id || (!!a.copyOf && a.copyOf.id === b.copyOf?.id);
+}

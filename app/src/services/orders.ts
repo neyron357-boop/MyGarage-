@@ -69,7 +69,7 @@ export interface NewOrderInput {
  */
 export const FIRST_OWN_NUMBER = 350;
 
-async function nextOrderNumber(): Promise<number> {
+export async function nextOrderNumber(): Promise<number> {
   const c = await db.counters.get('order');
   const value = Math.max(FIRST_OWN_NUMBER, (c?.value ?? 0) + 1);
   await db.counters.put({ name: 'order', value });

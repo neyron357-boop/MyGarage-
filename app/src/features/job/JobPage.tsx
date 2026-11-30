@@ -154,6 +154,8 @@ import { LineSheet, PART_COLOR, PART_STATES, partStateOf, PriceFromMark, useSugg
 import { isLabourCharge } from '../../domain/linePrices';
 import { binOf } from '../../domain/bin';
 import { BinSheet } from './BinSheet';
+import { DuplicateSheet } from './Duplicate';
+import { duplicateJob, undoDuplicate } from '../../services/jobCopy';
 import { qtyShort } from '../../domain/sides';
 import { labourWords, plainLabour } from '../../domain/labourName';
 import { QtyCheckList, QtyCheckSheet } from './QtyCheck';
@@ -765,6 +767,8 @@ export function JobPage() {
   const [optionsOpen, setOptionsOpen] = useState(false);
   // The job's bin (v0.68): the lines deleted and taken off, to see and bring back.
   const [binOpen, setBinOpen] = useState(false);
+  // «Дублировать» (v1.17): a copy of the job with the lines picked — opened at once.
+  const [copyOpen, setCopyOpen] = useState(false);
   // The parts picked when it opened (they stay its parts while it slides away).
   const [batch, setBatch] = useState<OrderItem[] | null>(null);
   // A scanner report (PDF) read into the job: codes, odometer, what the car card is missing.
@@ -1289,6 +1293,8 @@ export function JobPage() {
   if (live.some((i) => i.kind !== 'discount')) tiles.push({ key: 'owner', icon: IconUserCheck, onClick: () => setOwnerOpen(true) });
   if (lines.some(canPick)) tiles.push({ key: 'select', icon: IconListCheck, onClick: () => setPicked(new Set()) });
   if (amendable) tiles.push({ key: 'amend', icon: IconPencil, onClick: () => setAmend({}) });
+  // A copy of the job (v1.17, the owner: «разделить на два инвойса… кнопка, которая создаёт дубликат»): any job, not into a closed month.
+  if (!lockedMonth) tiles.push({ key: 'copy', icon: IconCopy, color: 'cyan', onClick: () => setCopyOpen(true) });
   if (editable && phase !== 'booked' && !reissue) tiles.push({ key: 'refuse', icon: IconUserX, color: 'red', onClick: () => setRefuse(true) });
   if (binOf(b.order, b.items).length) tiles.push({ key: 'bin', icon: IconArrowBackUp, color: 'gray', onClick: () => setBinOpen(true) });
   if (phone) tiles.push({ key: 'lock', icon: IconLock, color: 'gray', onClick: () => (haptic('light'), lockForClient(b.order.id)) });
@@ -1306,9 +1312,26 @@ export function JobPage() {
     if (live.some((i) => i.kind !== 'discount')) out.push({ key: 'owner', icon: IconUserCheck, color: 'grape', run: () => setOwnerOpen(true) });
     if (inv || hasAgreed) out.push({ key: 'report', icon: IconClipboardCheck, color: 'green', run: report });
     if (waLinked && waPhone) out.push({ key: 'whatsapp', icon: IconBrandWhatsapp, color: 'green', run: openChat });
+    if (!lockedMonth) out.push({ key: 'copy', icon: IconCopy, color: 'cyan', run: () => setCopyOpen(true) });
     out.push({ key: 'new', icon: IconPlus, color: 'gray', run: () => navigate('/orders/new') });
     return out;
   };
+
+  // «Дублировать» (v1.17): the copy opened at once; «Отменить» — it goes, back to this job.
+  const makeCopy = (itemIds: string[]) =>
+    run(async () => {
+      const c = await duplicateJob(oid, itemIds);
+      haptic('success');
+      setCopyOpen(false);
+      navigate(`/orders/${c.id}`);
+      undoToast(t('jobCopy.made', { n: c.number }), t('common.undo'), () =>
+        void run(async () => {
+          await undoDuplicate(c.id);
+          if (stackBack) stackBack(`/orders/${oid}`);
+          else navigate(`/orders/${oid}`, { replace: true });
+        }),
+      );
+    });
 
   // «Согласен» (v0.99, audit З10 / С12): the customer's yes in person, with «Отменить» — a thumb that missed «Клиенту»
   // sent the job «В работу» for good. Undo: the lines just agreed go back to drafts (`reviseLine`).
@@ -1870,7 +1893,7 @@ export function JobPage() {
         back="/"
         // The day the car came (v0.88, the owner: «первоначальная дата должна сохраниться… какой день физически машина
         // приезжала»): always in sight — work continued later, the job closed and opened again, it stays the first one.
-        eyebrow={phase === 'booked' ? `№${b.order.number}` : `№${b.order.number} · ${formatDate(b.order.arrivedAt ?? b.order.createdAt)}`}
+        eyebrow={[phase === 'booked' ? `№${b.order.number}` : `№${b.order.number} · ${formatDate(b.order.arrivedAt ?? b.order.createdAt)}`, b.order.copyOf ? t('jobCopy.of', { n: b.order.copyOf.number }) : ''].filter(Boolean).join(' · ')}
         // The VIN alone, one tap (v0.70) — small, under the car's name (v0.71, «переместить наверх под названием авто мелко»).
         subtitle={
           vin || b.vehicle.carCheck ? (
@@ -1983,6 +2006,7 @@ export function JobPage() {
         )}
       </LazySheet>
       <LazySheet opened={binOpen}>{(o) => <BinSheet b={b} opened={o} onClose={() => setBinOpen(false)} canRestore={binRestore} />}</LazySheet>
+      <LazySheet opened={copyOpen}>{(o) => <DuplicateSheet b={b} opened={o} onClose={() => setCopyOpen(false)} onMake={makeCopy} busy={busy} />}</LazySheet>
       <DueSheet order={b.order} lang={lang} opened={dueOpen} onClose={() => setDueOpen(false)} />
       <LazySheet opened={remindOpen}>{(o) => <ReminderSheet opened={o} onClose={() => setRemindOpen(false)} orderId={oid} />}</LazySheet>
       <JobDaySheet job={b} opened={dayOpen} onClose={() => setDayOpen(false)} />

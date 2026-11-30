@@ -1,0 +1,150 @@
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { db, GarageDB, setDb, uid } from '../db/db';
+import { dubaiDate } from '../domain/dates';
+import { itemAmounts } from '../domain/items';
+import { copyableLines, lineCopy, sameVisit } from '../domain/jobCopy';
+import { invoiceDayFor } from '../domain/jobDay';
+import type { OrderItem } from '../domain/types';
+import { setDiscount } from './discount';
+import { addItem } from './estimate';
+import { amendInvoice, approveAll, dropLine, removeLines } from './flow';
+import { activeInvoice } from '../domain/invoice';
+import { duplicateJob, undoDuplicate } from './jobCopy';
+import { addPayment, quickInvoice } from './money';
+import { checkIn, loadOrderBundle } from './orders';
+import { ensureSeed } from './seed';
+
+/*
+ * v1.17 — a job's copy (the owner: «дублирование заказа… разделить на два инвойса»): the same customer, car and visit, the
+ * lines picked as drafts with their prices, costs and suppliers; nothing sent, agreed, invoiced or paid; the original as it was.
+ */
+
+const job = (day?: string) =>
+  checkIn({ plate: { emirate: 'DXB', code: 'T', number: String(Math.floor(Math.random() * 90000) + 10000) }, make: 'Toyota', model: 'Camry', name: 'Copy Test', phone: '050 111 2233', docLanguage: 'en', complaint: 'Brake noise', arrivedNow: true, day });
+
+beforeEach(async () => {
+  db.close();
+  setDb(new GarageDB('test-' + uid()));
+  await ensureSeed();
+});
+
+describe('v1.17: a job’s copy', () => {
+  it('an invoiced, part-paid job: the copy takes the lines picked as drafts — the original keeps its invoice, lines and money', async () => {
+    const o = await job();
+    const labour = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'LABOR CHARGE', unitPriceFils: 20000 });
+    const pads = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'FRONT BRAKE PADS', unitPriceFils: 30000 });
+    const discs = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'FRONT BRAKE DISCS', unitPriceFils: 50000 });
+    await db.items.update(discs.id, { supplierId: 'sup-1', costPriceFils: 35000, procurementStatus: 'received', partNumber: '43512-06190', brand: 'TOYOTA' });
+    await approveAll(o.id);
+    const inv = await quickInvoice(o.id);
+    await addPayment(o.id, { kind: 'payment', method: 'cash', amountFils: 10000 });
+    const before = (await loadOrderBundle(o.id))!;
+
+    const c = await duplicateJob(o.id, [discs.id]);
+    const b = (await loadOrderBundle(c.id))!;
+    expect(c.number).toBeGreaterThan(o.number);
+    expect(c.copyOf).toEqual({ id: o.id, number: o.number });
+    expect([c.customerId, c.vehicleId, c.complaint, c.docLanguage, c.arrivedAt]).toEqual([o.customerId, o.vehicleId, o.complaint, o.docLanguage, o.arrivedAt]);
+    // only the discs — a draft with the original's price, cost, supplier, number, brand; where the purchase stands (fitted, as
+    // the original's invoice left it — the same part)
+    const lines = b.items.filter((i) => i.kind !== 'discount');
+    expect(lines).toHaveLength(1);
+    const d = lines[0];
+    expect(d.id).not.toBe(discs.id);
+    expect(d).toMatchObject({ orderId: c.id, titleEn: 'FRONT BRAKE DISCS', unitPriceFils: 50000, supplierId: 'sup-1', costPriceFils: 35000, procurementStatus: before.items.find((i) => i.id === discs.id)!.procurementStatus, partNumber: '43512-06190', brand: 'TOYOTA', approvalState: 'draft', done: false });
+    expect(d.lastVersionId).toBeUndefined();
+    // no documents, no money of its own; the labour left on the original — the app does not add one to the copy
+    expect([b.invoices.length, b.payments.length, b.versions.length]).toEqual([0, 0, 0]);
+    expect(b.order.labourOff).toBe(true);
+    // the original as it was
+    const after = (await loadOrderBundle(o.id))!;
+    expect(after.items.map((i) => [i.id, i.approvalState])).toEqual(before.items.map((i) => [i.id, i.approvalState]));
+    expect(after.invoices.map((i) => i.id)).toEqual([inv.id]);
+    expect(after.payments).toHaveLength(1);
+    expect(after.order.stage).toBe(before.order.stage);
+    void labour;
+    void pads;
+
+    // «Готово» on the copy — its own invoice, of its own lines
+    const inv2 = await quickInvoice(c.id);
+    expect(inv2.id).not.toBe(inv.id);
+    expect(inv2.totalFils).toBe(itemAmounts(d).gross);
+
+    // …and the original's invoice split as the owner does it: «Изменить» (a credit note), the discs taken off, «Готово» — a new
+    // invoice of what is left; the two invoices together — the first one's total
+    await amendInvoice(o.id);
+    await removeLines([discs.id]);
+    const inv3 = await quickInvoice(o.id);
+    const now = (await loadOrderBundle(o.id))!;
+    expect(activeInvoice(now.invoices)?.id).toBe(inv3.id);
+    expect(inv3.totalFils + inv2.totalFils).toBe(inv.totalFils);
+  });
+
+  it('no lines picked — all the job shows, in its order; a refused line and the discount’s lines are not taken, the percentage is set anew', async () => {
+    const o = await job();
+    const a = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'OIL FILTER', unitPriceFils: 4000 });
+    const b = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'AIR FILTER', unitPriceFils: 6000 });
+    const gone = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'CABIN FILTER', unitPriceFils: 5000 });
+    await approveAll(o.id);
+    await dropLine(gone.id);
+    await setDiscount(o.id, { pctBp: 1000 });
+    const c = await duplicateJob(o.id);
+    const items = (await loadOrderBundle(c.id))!.items;
+    const names = items.filter((i) => i.kind !== 'discount').sort((x, y) => (x.position ?? 0) - (y.position ?? 0)).map((i) => i.titleEn);
+    expect(names.filter((n) => !/LABOU?R/.test(n ?? ''))).toEqual(['OIL FILTER', 'AIR FILTER']);
+    const off = items.filter((i) => i.kind === 'discount');
+    expect(off.length).toBeGreaterThan(0);
+    expect(off.every((x) => x.discountPctBp === 1000 && x.approvalState === 'draft')).toBe(true);
+    void a;
+    void b;
+  });
+
+  it('a job typed in after the fact: the copy is of its day too — its invoice on that day', async () => {
+    const day = dubaiDate(new Date(Date.now() - 5 * 86400_000).toISOString());
+    const o = await job(day);
+    await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'WHEEL ALIGNMENT', unitPriceFils: 15000 });
+    const c = await duplicateJob(o.id);
+    expect(c.backdated).toBe(true);
+    expect(dubaiDate(c.arrivedAt!)).toBe(day);
+    expect(dubaiDate(c.createdAt)).toBe(day);
+    // «Готово» offers the job's day (`invoiceDayFor`, as on the screen)
+    expect(invoiceDayFor(c)).toBe(day);
+    const inv = await quickInvoice(c.id, { day: invoiceDayFor(c) });
+    expect(dubaiDate(inv.issuedAt)).toBe(day);
+  });
+
+  it('«Отменить» right after: the copy goes; the original stays', async () => {
+    const o = await job();
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'BATTERY 70AH', unitPriceFils: 40000 });
+    const c = await duplicateJob(o.id);
+    await undoDuplicate(c.id);
+    expect(await db.orders.get(c.id)).toBeUndefined();
+    expect(await db.items.where('orderId').equals(c.id).count()).toBe(0);
+    expect(await db.orders.get(o.id)).toBeDefined();
+    // not a job that is no copy
+    await undoDuplicate(o.id);
+    expect(await db.orders.get(o.id)).toBeDefined();
+  });
+});
+
+describe('v1.17: what a line keeps', () => {
+  const line = (x: Partial<OrderItem>): OrderItem => ({ id: 'i1', orderId: 'o1', kind: 'part', block: 'A', qty: 2, unit: 'pcs', unitPriceFils: 10000, vatRateBp: 500, approvalState: 'approved', done: true, createdAt: '2026-11-01T08:00:00.000Z', ...x });
+  it('a draft of its own: not sent, agreed or done; not the job’s photos; work done outside — who, not its payment', () => {
+    const c = lineCopy(line({ lastVersionId: 'v1', introducedInVersionId: 'v1', doneAt: '2026-11-02T08:00:00.000Z', mediaIds: ['m1'], diagramIds: ['d1'], lineOff: { pctBp: 1000 }, outsource: { supplierId: 's9', state: 'back', expenseId: 'e1', sentAt: 'x' } }), { orderId: 'o2', id: 'i2', at: '2026-11-30T08:00:00.000Z', position: 3 });
+    expect(c).toMatchObject({ id: 'i2', orderId: 'o2', approvalState: 'draft', done: false, position: 3, qty: 2, unitPriceFils: 10000, lineOff: { pctBp: 1000 }, outsource: { supplierId: 's9', state: 'back' } });
+    for (const k of ['lastVersionId', 'introducedInVersionId', 'doneAt', 'mediaIds', 'diagramIds'] as const) expect(c[k]).toBeUndefined();
+    expect(c.outsource?.expenseId).toBeUndefined();
+  });
+  it('a job and its copies — one visit (not each other’s «earlier visit»); another job of the car — not', () => {
+    const o = { id: 'o' };
+    const c1 = { id: 'c1', copyOf: { id: 'o', number: 400 } };
+    const c2 = { id: 'c2', copyOf: { id: 'o', number: 400 } };
+    expect([sameVisit(o, c1), sameVisit(c1, o), sameVisit(c1, c2)]).toEqual([true, true, true]);
+    expect([sameVisit(o, { id: 'x' }), sameVisit(c1, { id: 'x' }), sameVisit({ id: 'x' }, { id: 'y' })]).toEqual([false, false, false]);
+  });
+  it('the lines a copy can take: drafts, sent, agreed — not refused, cancelled or the discount', () => {
+    const ls = [line({ id: 'a', approvalState: 'draft', position: 1 }), line({ id: 'b', approvalState: 'declined' }), line({ id: 'c', approvalState: 'cancelled' }), line({ id: 'd', kind: 'discount' }), line({ id: 'e', approvalState: 'pending', position: 0 })];
+    expect(copyableLines(ls).map((i) => i.id)).toEqual(['e', 'a']);
+  });
+});

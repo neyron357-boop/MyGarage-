@@ -108,9 +108,9 @@ export async function rememberSent(items: OutItem[]): Promise<void> {
  * A car in the garage now (v0.85, the owner: «не отправлять в рабочую группу как check in и т. д., если я создаю заказ
  * задним числом — только когда в реальном времени автомобиль заходит в гараж и я принимаю»): not typed in after the fact
  * (`backdated`), not brought from the old system. The work group, the wash and the company's group by themselves — only
- * for such a job.
+ * for such a job. Not a job's copy either (v1.17): the same visit, told of with the original.
  */
-const liveJob = (o: Order | undefined): o is Order => !!o && !o.backdated && !o.imported && o.stage !== 'closed' && o.stage !== 'cancelled';
+const liveJob = (o: Order | undefined): o is Order => !!o && !o.backdated && !o.imported && !o.copyOf && o.stage !== 'closed' && o.stage !== 'cancelled';
 
 /* ---------- The work group ---------- */
 
@@ -335,8 +335,8 @@ async function checkedIn(orderId: string) {
 async function ready(orderId: string) {
   const s = await waAutoSettings();
   const order = await db.orders.get(orderId);
-  // «Готово» of a job typed in after the fact: nothing for the groups (v0.85).
-  if (!order || order.backdated || order.imported) return;
+  // «Готово» of a job typed in after the fact: nothing for the groups (v0.85); nor of a job's copy (v1.17) — the same visit.
+  if (!order || order.backdated || order.imported || order.copyOf) return;
   if (s.work.on && s.work.done && s.work.to) await sendWorkReport(orderId, 'done').catch(() => undefined);
   const customer = await db.customers.get(order.customerId);
   if (s.client.on && s.client.done && customer?.waGroup) await sendClientReport(orderId, true).catch(() => undefined);
