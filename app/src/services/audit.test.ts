@@ -126,6 +126,33 @@ describe('«Заказать» — an order to a supplier', () => {
     expect([after.procurementStatus, after.supplierId, after.costPriceFils, after.expectedAt]).toEqual(['ordered', supId, 18000, '2026-11-27T13:00:00.000Z']);
     setWaTransport(undefined);
   });
+
+  it('goes to the number the supplier answered this job from, not its main phone; no number on WhatsApp — not sent (audit 30/11, Е1)', async () => {
+    const { o } = await job();
+    const supId = (await db.suppliers.add({ id: uid(), name: 'Rana Parts', phone: '+97142223344' } as never)) as string;
+    const pads = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'FRONT BRAKE PADS', qty: 1, unitPriceFils: 30000 });
+    await db.items.update(pads.id, { offers: [{ id: 'of2', kind: 'oem', costFils: 18000, supplierId: supId, msg: 'm-77' }] });
+    await db.orders.update(o.id, {
+      asks: [{ id: 'a1', supplierId: supId, phone: '971558887766', at: '2026-11-30T08:00:00.000Z', items: [pads.id], text: 'FRONT BRAKE PADS', via: 'server', replies: [{ id: 'm-77', at: '2026-11-30T08:10:00.000Z', text: '180', lines: 1 }] }],
+    });
+    setWaTransport(async (path: string) => {
+      if (path === 'status') return { available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: 0, unread: 0 };
+      if (path === 'chats') return { chats: [], total: 0, unread: 0 };
+      // the landline is not on WhatsApp
+      if (path === 'number') return { ok: false };
+      throw new Error('not played: ' + path);
+    });
+    await refreshWa();
+    await orderFromSupplier(o.id, supId, [{ itemId: pads.id, offerId: 'of2' }], { by: 'pickup', at: 'today at 17:00' });
+    const ask = waAsks().find((a) => a.item.key.startsWith(`buy:${o.id}:${supId}`));
+    expect(ask?.item.phone).toBe('971558887766');
+    // The supplier never answered here, and its only number is not on WhatsApp: nothing queued, its name said.
+    await db.orders.update(o.id, { asks: [] });
+    const before = waAsks().length;
+    await expect(orderFromSupplier(o.id, supId, [{ itemId: pads.id, offerId: 'of2' }], { by: 'pickup', at: 'today at 17:00' })).rejects.toMatchObject({ code: 'ask.noWaFor', params: { names: 'Rana Parts' } });
+    expect(waAsks().length).toBe(before);
+    setWaTransport(undefined);
+  });
 });
 
 describe('the owner’s summary of the day', () => {

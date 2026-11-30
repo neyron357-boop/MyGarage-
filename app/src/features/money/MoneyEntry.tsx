@@ -1,4 +1,4 @@
-import { ActionIcon, Box, Button, Group, Modal, SegmentedControl, Stack, Text, TextInput, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Box, Button, Group, Modal, SegmentedControl, Stack, Switch, Text, TextInput, UnstyledButton } from '@mantine/core';
 import {
   IconArrowDownLeft,
   IconArrowsSplit2,
@@ -32,14 +32,14 @@ import { incomeCategoryName, KEPT_INCOME, renamedIn } from '../../domain/incomeC
 import type { OwedPick } from '../../domain/lenders';
 import { formatAed } from '../../domain/money';
 import { formatPhone } from '../../domain/phone';
-import type { ExpenseMethod, IncomeCategory, Order, PaperLine } from '../../domain/types';
+import type { ExpenseMethod, IncomeCategory, Order, PaperLine, PayMethod } from '../../domain/types';
 import { netFromGross, vatOf } from '../../domain/vat';
 import { expenseNoteLine } from '../../domain/paperLines';
 import { search, type SearchHit } from '../../services/customers';
-import { loadDebtors } from '../../services/debts';
+import { loadDebtors, paysWhat, type PaysWhat } from '../../services/debts';
 import { addIncomeCategory, loadIncomeCategories, removeIncomeCategory, restoreIncomeCategory, saveIncomeCategory } from '../../services/incomeCategories';
 import { addIncome, moneyOf, type Links } from '../../services/ledger';
-import { addExpense, categoryMonthSpent } from '../../services/money';
+import { addExpense, addPayment, categoryMonthSpent } from '../../services/money';
 import { removeEntry } from '../../services/entries';
 import { CaptureButton } from '../../ui/CaptureButton';
 import { FormRow, Money, MoneyInput, PersonAvatar, PlateText, SelectCard, undoToast } from '../../ui/components';
@@ -798,6 +798,10 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   // A tap on «Записать» with something missing: what (v0.99, audit Ф12). A debt payment over the debt: the second tap.
   const [tried, setTried] = useState(false);
   const [overOk, setOverOk] = useState(false);
+  // Money in for a car or a customer that owes (the audit of 30/11, Д1): what it really pays — the job's payment, or a debt
+  // payment — and whether this income is that (the job's, by default; a switch for income that is not).
+  const [pays, setPays] = useState<PaysWhat | null>(null);
+  const [asJob, setAsJob] = useState(true);
   const debtors = useLiveQuery(() => (opened && kind === 'in' ? loadDebtors() : undefined), [opened, kind]);
   // Money comes in by a way it can be counted: "on credit" is only a way to spend.
   const setKind = (k: 'in' | 'out') => {
@@ -831,7 +835,29 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
     setMore(!!preset?.expense?.vendor || !!preset?.expense?.vatFils);
     setTried(false);
     setOverOk(false);
+    setPays(null);
+    setAsJob(true);
   }, [opened, preset]);
+  // A car or a customer picked for money in: a job with something due — its payment; a debt — «Оплата долга» with them.
+  useEffect(() => {
+    if (!opened || kind !== 'in' || (!link.orderId && !link.customerId)) return setPays(null);
+    let alive = true;
+    void paysWhat(link).then((p) => {
+      if (!alive) return;
+      setPays(p);
+      setAsJob(true);
+      if (!p) return;
+      setAmount((a) => a ?? p.dueFils);
+      if (p.kind === 'debt') {
+        setIncomeCat('debt');
+        setDebt({ customerId: p.customerId, orderId: p.orderId });
+      }
+    });
+    return () => {
+      alive = false;
+    };
+    // (the link's ids, not the object: a new object with the same picks is the same question)
+  }, [opened, kind, link.orderId, link.customerId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!expenseCat && cats?.length) setExpenseCat(cats.find((c) => c.code === 'parts')?.id ?? cats[0].id);
   }, [cats, expenseCat]);
@@ -852,14 +878,18 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const cat = cats?.find((c) => c.id === expenseCat);
   const overLimit = kind === 'out' && !!cat && cat.monthlyLimitFils > 0 && spent + (amount ?? 0) > cat.monthlyLimitFils;
   const debtIn = kind === 'in' && incomeCat === 'debt';
+  // The job's own payment (Д1): money in for a job in the garage with something due.
+  const job = kind === 'in' && !debtIn && asJob && pays?.kind === 'job' ? pays : undefined;
   const split = kind === 'out' && parts ? partsOf(amount, parts, typed) : undefined;
   // Something of it taken on credit: whom it is owed to is said before it is saved (v0.61).
   const onCredit = kind === 'out' && (parts ? parts.includes('credit') : method === 'credit');
-  // What stops the button, said (v0.99, audit Ф12): a grey «Записать» did nothing and did not say why.
-  const missing = !amount ? 'amount' : kind === 'out' && !expenseCat ? 'category' : kind === 'out' && !!parts && !split ? 'parts' : onCredit && !owed ? 'owed' : overLimit && !over.trim() ? 'over' : null;
-  // A debt payment more than all the customer owes (v0.99, audit Ф16): a typo 2500 for 250 is asked once more.
+  // What stops the button, said (v0.99, audit Ф12): a grey «Записать» did nothing and did not say why. A debt payment with
+  // nobody picked (the audit of 30/11, Д2): it went in as plain income — the debt stayed, and it could not be set right later.
+  const missing = !amount ? 'amount' : debtIn && !debt.customerId ? 'customer' : kind === 'out' && !expenseCat ? 'category' : kind === 'out' && !!parts && !split ? 'parts' : onCredit && !owed ? 'owed' : overLimit && !over.trim() ? 'over' : null;
+  // A debt payment more than all the customer owes (v0.99, audit Ф16): a typo 2500 for 250 is asked once more. A job's payment
+  // over what it owes — the same.
   const owedAll = debtIn && debt.customerId ? debtors?.find((d) => d.customer.id === debt.customerId)?.totalFils : undefined;
-  const overDebt = owedAll !== undefined && (amount ?? 0) > owedAll ? (amount ?? 0) - owedAll : 0;
+  const overDebt = owedAll !== undefined && (amount ?? 0) > owedAll ? (amount ?? 0) - owedAll : job && (amount ?? 0) > job.dueFils ? (amount ?? 0) - job.dueFils : 0;
   const save = () => {
     if (missing) {
       setTried(true);
@@ -875,6 +905,13 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
       let undo: (() => Promise<unknown>) | undefined;
       if (kind === 'in') {
         const way = method === 'credit' ? 'cash' : method;
+        if (job) {
+          const p = await addPayment(job.orderId, { kind: job.payKind, method: way as PayMethod, amountFils: amount ?? 0, date, reference: note });
+          haptic('success');
+          onClose();
+          undoToast(t('ledger.savedJob', { n: job.number }) + ' · ' + formatAed(p.amountFils), t('common.undo'), () => void removeEntry({ source: 'payment', id: p.id }));
+          return;
+        }
         const inc = debtIn
           ? await addIncome({ date, category: 'debt', amountFils: amount ?? 0, method: way, note, customerId: debt.customerId, orderId: debt.orderId, months: debt.months, keys: debt.keys })
           : await addIncome({ date, category: incomeCat, amountFils: amount ?? 0, method: way, note, ...link });
@@ -939,18 +976,27 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
         </Group>
         {overDebt > 0 && (
           <Text size="sm" fw={600} c="orange" data-over-debt>
-            {t('ledger.overDebt', { sum: formatAed(overDebt) })}
+            {t(job ? 'ledger.overDue' : 'ledger.overDebt', { sum: formatAed(overDebt) })}
           </Text>
         )}
         <PursePicker value={method} onChange={setMethod} kind={kind} credit={kind === 'out'} parts={kind === 'out' ? parts : undefined} onParts={kind === 'out' ? setParts : undefined} />
         {kind === 'out' && parts && <SplitRows amountFils={amount} ways={parts} typed={typed} onTyped={setTyped} />}
         {onCredit && <OwedToField value={owed} onChange={setOwed} seller={vendor.trim() ? { kind: 'seller', name: vendor.trim() } : undefined} missing={!owed} />}
-        <div>
+        {/* The job's own payment (Д1): no category — it is the job's money. */}
+        <div hidden={!!job}>
           <Text size="sm" fw={500} mb={6}>
             {t('expense.category')}
           </Text>
           {kind === 'in' ? (
-            <IncomeChips value={incomeCat} onChange={setIncomeCat} debt />
+            <IncomeChips
+              value={incomeCat}
+              onChange={(c) => {
+                setIncomeCat(c);
+                // «Оплата долга» picked by hand (Д1): the customer already picked goes with it — not to be found again.
+                if (c === 'debt' && !debt.customerId && link.customerId) setDebt({ customerId: link.customerId, orderId: pays?.kind === 'debt' ? pays.orderId : undefined });
+              }}
+              debt
+            />
           ) : (
             <div className="chip-row wrap">
               {(cats ?? []).map((c) => (
@@ -980,6 +1026,14 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
               </Text>
             </Group>
             <LinkPicker value={link} onChange={setLink} />
+            {kind === 'in' && pays?.kind === 'job' && (
+              <Group justify="space-between" wrap="nowrap" gap="sm" mt={10} data-entry-pays-job>
+                <Text size="sm" fw={600} c={asJob ? 'green.7' : 'dimmed'}>
+                  {t('ledger.paysJob', { n: pays.number, sum: formatAed(pays.dueFils) })}
+                </Text>
+                <Switch checked={asJob} onChange={(e) => setAsJob(e.currentTarget.checked)} aria-label={t('ledger.paysJobSwitch')} />
+              </Group>
+            )}
           </div>
         )}
         {kind === 'out' && preset?.expense?.lines && <PaperLines lines={preset.expense.lines} />}
@@ -1040,7 +1094,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
             onClick={() => void save()}
             data-entry-save
           >
-            {t(kind === 'in' ? 'ledger.saveIn' : 'ledger.saveOut')}
+            {job ? t('ledger.saveJob', { n: job.number }) : t(kind === 'in' ? 'ledger.saveIn' : 'ledger.saveOut')}
             {amount ? ' · ' + formatAed(amount) : ''}
           </Button>
         </div>

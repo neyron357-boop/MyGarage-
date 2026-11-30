@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { itemAmounts } from './items';
-import { chosenLines, freshOptionLines, liveOptions, optionGross, optionItems, optionName } from './quoteOptions';
+import { chosenLines, freshOptionLines, liveOptions, optionGross, optionItems, optionName, optionsToChoose } from './quoteOptions';
 import type { OrderItem, QuoteOption } from './types';
 
 const line = (id: string, gross: number, p: Partial<OrderItem> = {}): OrderItem => ({
@@ -54,5 +54,18 @@ describe('quote options (v0.90, #72)', () => {
 
   it('chosen: its drafts confirmed, the other drafts not', () => {
     expect(chosenLines(items, opt('b', ['l2', 'l3', 'l4']))).toEqual({ confirm: ['l4'], unconfirm: ['l1'] });
+  });
+});
+
+describe('options to choose between (the audit of 30/11, В2)', () => {
+  it('two or more with lines and none chosen — the customer chooses; one, or one chosen — a quote as usual', () => {
+    const items = [line('oem', 30000), line('copy', 18000), line('oil', 5000)];
+    const two = [opt('o1', ['oem', 'oil']), opt('o2', ['copy', 'oil'])];
+    expect(optionsToChoose(items, two).map((o) => o.id)).toEqual(['o1', 'o2']);
+    expect(optionsToChoose(items, [two[0]])).toEqual([]);
+    expect(optionsToChoose(items, [two[0], { ...two[1], chosenAt: '2026-11-30T09:00:00Z' }])).toEqual([]);
+    // an option whose lines are all gone is no choice
+    expect(optionsToChoose(items, [two[0], opt('o3', ['gone'])])).toEqual([]);
+    expect(optionsToChoose(items, undefined)).toEqual([]);
   });
 });

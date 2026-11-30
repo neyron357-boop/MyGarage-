@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { liveLines } from '../../domain/flow';
 import { activeInvoice, paidNet } from '../../domain/invoice';
 import { itemAmounts, itemTitle, lineName } from '../../domain/items';
+import { optionGross, optionName, optionsToChoose } from '../../domain/quoteOptions';
 import { formatAed, roundFils } from '../../domain/money';
 import { sumAmounts } from '../../domain/vat';
 import type { OrderBundle } from '../../services/orders';
@@ -88,6 +89,8 @@ export function ClientView({ b }: { b: OrderBundle }) {
   const paid = paidNet(b.payments);
   const total = inv ? inv.totalFils : sum.gross;
   const due = Math.max(0, total - paid);
+  // Options to choose between (the audit of 30/11, В2): each its own sum — their lines summed are no one's price.
+  const options = inv ? [] : optionsToChoose(b.items, b.order.quoteOptions);
   const qtyNote = (qty: number, gross: number) => (qty !== 1 ? `${qty} × ${formatAed(roundFils(gross / qty), lang)}` : undefined);
   return (
     <div className="client-view" data-client-view>
@@ -128,19 +131,24 @@ export function ClientView({ b }: { b: OrderBundle }) {
         )}
         <Box mt="lg">
           <List>
-            <ListRow
-              title={
-                <Text span fw={700} inherit>
-                  {t('job.total')}
-                </Text>
-              }
-              subtitle={!inv && sum.vat ? t('job.vatIn', { vat: formatAed(sum.vat, lang, false) }) : undefined}
-              right={
-                <Text fz={24} lh={1.1}>
-                  <Money fils={total} display />
-                </Text>
-              }
-            />
+            {options.map((o, k) => (
+              <ListRow key={o.id} title={<Text span fw={700} inherit>{optionName(o, k + 1, docLang)}</Text>} right={<Text fz={20} lh={1.1}><Money fils={optionGross(b.items, o)} display /></Text>} data-client-option />
+            ))}
+            {!options.length && (
+              <ListRow
+                title={
+                  <Text span fw={700} inherit>
+                    {t('job.total')}
+                  </Text>
+                }
+                subtitle={!inv && sum.vat ? t('job.vatIn', { vat: formatAed(sum.vat, lang, false) }) : undefined}
+                right={
+                  <Text fz={24} lh={1.1}>
+                    <Money fils={total} display />
+                  </Text>
+                }
+              />
+            )}
             {paid > 0 && <ListRow title={<Text span c="dimmed" inherit>{t('qi.paid')}</Text>} right={<Money fils={paid} c="green.7" />} />}
             {paid > 0 && due > 0 && <ListRow title={<Text span c="dimmed" inherit>{t('qi.due')}</Text>} right={<Money fils={due} c="red.7" />} />}
           </List>

@@ -70,6 +70,16 @@ export function liveOptions(items: OrderItem[], options: QuoteOption[] | undefin
   return (options ?? []).map((o) => (o.itemIds.every((id) => ok.has(id)) ? o : { ...o, itemIds: o.itemIds.filter((id) => ok.has(id)) }));
 }
 
+/**
+ * The options the customer is to choose between (the audit of 30/11, В2): two or more with lines, none chosen yet. While there
+ * are, the job's lines are alternatives — the original and the copy side by side — not one quote: «Клиенту», «Согласен лично»
+ * and the autopilot's «Смета готова» sent and agreed them all, summed (two parts for one place on the invoice). None — [].
+ */
+export function optionsToChoose(items: OrderItem[], options: QuoteOption[] | undefined): QuoteOption[] {
+  const live = liveOptions(items, options).filter((o) => o.itemIds.length);
+  return live.length >= 2 && !live.some((o) => o.chosenAt) ? live : [];
+}
+
 /** Choosing an option: its drafts confirmed, the job's other drafts not confirmed (the sent and agreed are left as they are). */
 export function chosenLines(items: OrderItem[], option: QuoteOption): { confirm: string[]; unconfirm: string[] } {
   const has = new Set(option.itemIds);

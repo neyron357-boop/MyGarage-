@@ -458,6 +458,12 @@ async function launchBrowser() {
     await dlg.getByLabel('Сумма').fill('100');
     await dlg.getByRole('button', { name: 'Оплата долга' }).click();
     await dlg.getByRole('button', { name: /^Записать приход/ }).click();
+    // v1.18.1 (the stress audit of 30/11, Д2): a debt payment with nobody picked is not written — it went in as plain income
+    // and the debt stayed; said, and nothing moves. As other income it goes into the cash.
+    await dlg.locator('[data-entry-missing]').filter({ hasText: 'кто платит долг' }).waitFor();
+    if ((await cashNow()) !== before) throw new Error('a debt payment with nobody picked was written');
+    await dlg.getByRole('button', { name: 'Прочий приход' }).click();
+    await dlg.getByRole('button', { name: /^Записать приход/ }).click();
     await dlg.waitFor({ state: 'hidden' });
     if ((await cashNow()) - before !== 10000) throw new Error('money in with no customer: the cash moved by ' + ((await cashNow()) - before));
     await page.waitForFunction(

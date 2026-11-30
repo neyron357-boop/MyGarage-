@@ -1,10 +1,11 @@
 import { db, uid } from '../db/db';
 import { itemTitle } from '../domain/items';
 import { supplierOrderText, type Collect, type OrderLine } from '../domain/supplierOrder';
-import type { OrderItem, PartOffer } from '../domain/types';
+import type { Order, OrderItem, PartAsk, PartOffer, Supplier } from '../domain/types';
 import { waDigits } from '../domain/whatsapp';
 import { AppError } from './errors';
 import { setProcurement } from './parts';
+import { resolveSupplierWa } from './supplierWa';
 import { queueWa, type OutItem } from './waOutbox';
 
 /*
@@ -28,11 +29,28 @@ export interface BuyNote {
   expectedAt?: string;
 }
 
+/**
+ * Where an order to a supplier goes (the audit of 30/11, Е1: «беру» went to `supplier.phone` — often a landline, «not on
+ * WhatsApp», or another branch's mobile, while the lines were already «заказано»): the number it answered this job from (the
+ * price taken came from there), else its working WhatsApp (v1.08, `resolveSupplierWa`); none working — not sent, named.
+ */
+async function orderNumber(order: Order, supplier: Supplier, msgs: Set<string>): Promise<string> {
+  const asks = (order.asks ?? []).filter((a) => a.supplierId === supplier.id && waDigits(a.phone));
+  const last = (a: PartAsk) => a.replies?.[a.replies.length - 1]?.at ?? a.at;
+  const newest = (list: PartAsk[]) => [...list].sort((a, b) => last(b).localeCompare(last(a)))[0];
+  const ask = newest(asks.filter((a) => a.replies?.some((r) => msgs.has(r.id)))) ?? newest(asks.filter((a) => a.replies?.length));
+  if (ask) return waDigits(ask.phone);
+  const t = await resolveSupplierWa(supplier.id);
+  if (t.state === 'none') throw new AppError('ask.noWaFor', { names: supplier.name });
+  if (t.to) return waDigits(t.to);
+  // Not asked yet (WhatsApp not ready): its number as a request takes it — the server asks WhatsApp before it sends.
+  const s = (await db.suppliers.get(supplier.id)) ?? supplier;
+  return waDigits(s.whatsapp) || waDigits(s.phone);
+}
+
 export async function orderFromSupplier(orderId: string, supplierId: string, picks: BuyPick[], collect: Collect & { expectedAt?: string }): Promise<{ queued: number }> {
   const [order, supplier] = await Promise.all([db.orders.get(orderId), db.suppliers.get(supplierId)]);
   if (!order || !supplier) throw new AppError('err.notFound');
-  const phone = waDigits(supplier.phone);
-  if (!phone) throw new AppError('wa.err.noSupplierNumber');
   const vehicle = await db.vehicles.get(order.vehicleId);
   const items = (await db.items.bulkGet(picks.map((p) => p.itemId))).filter((i): i is OrderItem => !!i && i.kind === 'part');
   if (!items.length) throw new AppError('wa.err.noParts');
@@ -40,6 +58,8 @@ export async function orderFromSupplier(orderId: string, supplierId: string, pic
     const id = picks.find((p) => p.itemId === i.id)?.offerId;
     return id ? i.offers?.find((o) => o.id === id) : undefined;
   };
+  const phone = await orderNumber(order, supplier, new Set(items.map((i) => offerOf(i)?.msg).filter((m): m is string => !!m)));
+  if (!phone) throw new AppError('wa.err.noSupplierNumber');
   const lines: OrderLine[] = items.map((i) => {
     const o = offerOf(i);
     return { name: itemTitle(i, 'en'), qty: i.qty, kind: o?.kind, brand: o?.brand, costFils: o?.costFils };

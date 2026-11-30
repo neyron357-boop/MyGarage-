@@ -371,4 +371,39 @@ async function payOne(expenseId: string, input: { amountFils: number; method: Pa
   return paid;
 }
 
+/** What money in for a car or a customer settles — `paysWhat`. */
+export type PaysWhat =
+  | { kind: 'job'; orderId: string; number: number; dueFils: number; payKind: 'payment' | 'prepayment' }
+  | { kind: 'debt'; customerId: string; orderId?: string; dueFils: number };
+
+/** A job still in the garage — its money is the job's payment, not income beside it. */
+const IN_GARAGE = new Set(['booked', 'intake', 'diagnostics', 'awaiting_approval', 'awaiting_parts', 'in_progress', 'quality_check', 'ready']);
+
+/**
+ * What money in «for» a car or a customer really pays (the audit of 30/11, Д1: «＋ → Приход» for a car picked its open job and
+ * wrote income beside it — the job stayed «К оплате», the customer in «Долги», the report counted the revenue twice; a debtor's
+ * card had «Приход» as its only money button): a job in the garage with something due — its payment (an advance before its
+ * invoice); a job gone with something due, or a customer who owes — a debt payment, that job first. Nothing due — plain income.
+ */
+export async function paysWhat(link: { orderId?: string; customerId?: string }): Promise<PaysWhat | null> {
+  let customerId = link.customerId;
+  if (link.orderId) {
+    const [order, items, invoices, payments] = await Promise.all([
+      db.orders.get(link.orderId),
+      db.items.where('orderId').equals(link.orderId).toArray(),
+      db.invoices.where('orderId').equals(link.orderId).toArray(),
+      db.payments.where('orderId').equals(link.orderId).toArray(),
+    ]);
+    if (order) {
+      customerId = customerId || order.customerId;
+      const due = orderDue(order, items, invoices, payments);
+      if (due > 0 && isCustomerDebt(order, due)) return { kind: 'debt', customerId: order.customerId, orderId: order.id, dueFils: due };
+      if (due > 0 && IN_GARAGE.has(order.stage)) return { kind: 'job', orderId: order.id, number: order.number, dueFils: due, payKind: activeInvoice(invoices) ? 'payment' : 'prepayment' };
+    }
+  }
+  if (!customerId) return null;
+  const owes = (await loadDebtors()).find((d) => d.customer.id === customerId);
+  return owes && owes.totalFils > 0 ? { kind: 'debt', customerId, dueFils: owes.totalFils } : null;
+}
+
 export type { Creditor, DebtJob, Debtor };

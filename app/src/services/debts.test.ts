@@ -4,7 +4,7 @@ import { db, GarageDB, setDb, uid } from '../db/db';
 import { dubaiDate } from '../domain/dates';
 import { moved } from '../domain/ledger';
 import { computeReport } from '../domain/reports';
-import { addDebtPayment, companyDebtOf, debtPaymentHistory, loadCompanyDebts, loadCreditors, loadCustomerMonths, loadDebtJobs, loadDebtors, loadHistoryDebts, payCredit, paySupplier } from './debts';
+import { addDebtPayment, paysWhat, companyDebtOf, debtPaymentHistory, loadCompanyDebts, loadCreditors, loadCustomerMonths, loadDebtJobs, loadDebtors, loadHistoryDebts, payCredit, paySupplier } from './debts';
 import { customerAccount, customerStatement, loadDebtPayments } from './account';
 import { statementOf } from '../domain/account';
 import { removeEntry, restoreEntry } from './entries';
@@ -630,5 +630,21 @@ describe('two debt payments at once (audit 25/11)', () => {
     const { customerId } = await twoDebts();
     const tomorrow = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
     await expect(addDebtPayment({ amountFils: 1_000, method: 'cash', customerId, date: tomorrow })).rejects.toThrow('err.futureDate');
+  });
+});
+
+describe('what money in for a car or a customer pays (the audit of 30/11, Д1)', () => {
+  it('a job in the garage with its invoice due — its payment; paid — plain income; the car gone on credit — a debt payment, that job first; a customer who owes — a debt payment', async () => {
+    const here = await invoicedJob(300);
+    expect(await paysWhat({ orderId: here.id, customerId: here.customerId })).toMatchObject({ kind: 'job', orderId: here.id, number: here.number, dueFils: 30_000, payKind: 'payment' });
+    await addPayment(here.id, { kind: 'payment', method: 'cash', amountFils: 30_000 });
+    expect(await paysWhat({ orderId: here.id, customerId: here.customerId })).toBeNull();
+    // (the same customer — the same name and number)
+    const { a, customerId } = await twoDebts();
+    expect(customerId).toBe(here.customerId);
+    expect(await paysWhat({ orderId: a.id, customerId })).toMatchObject({ kind: 'debt', customerId, orderId: a.id, dueFils: 60_000 });
+    expect(await paysWhat({ customerId })).toMatchObject({ kind: 'debt', customerId, dueFils: 100_000 });
+    // its paid job picked, the customer owing on others: a debt payment
+    expect(await paysWhat({ orderId: here.id, customerId })).toMatchObject({ kind: 'debt', customerId, dueFils: 100_000 });
   });
 });

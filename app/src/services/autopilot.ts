@@ -2,6 +2,7 @@ import { db } from '../db/db';
 import { autopilotStep, partsToPrice, type AutopilotStep } from '../domain/autopilot';
 import { liveLines } from '../domain/flow';
 import { itemAmounts } from '../domain/items';
+import { optionGross, optionsToChoose } from '../domain/quoteOptions';
 import type { OrderItem } from '../domain/types';
 import { waAutoOf } from '../domain/waAuto';
 import { waDigits } from '../domain/whatsapp';
@@ -27,6 +28,8 @@ export interface AutopilotView {
   /** Lines still without a price (the parts priced). */
   left: OrderItem[];
   totalFils: number;
+  /** The quote's options to choose between (the audit of 30/11, В2: «оригинал / копия» summed as one quote) — each its own sum. */
+  optionTotals?: number[];
 }
 
 /** How many suppliers the autopilot asks (no more than the garage's own limit). */
@@ -59,6 +62,7 @@ export async function autopilotOf(orderId: string): Promise<AutopilotView | unde
     answered: asks.filter((a) => (a.replies ?? []).some((r) => r.lines > 0)).length,
     left: live.filter((i) => i.approvalState === 'draft' && !i.customerSupplied && !(itemAmounts(i).gross > 0)),
     totalFils: live.reduce((n, i) => n + (itemAmounts(i).gross || 0), 0),
+    optionTotals: ((o) => (o.length ? o.map((x) => optionGross(items, x)) : undefined))(optionsToChoose(items, order.quoteOptions)),
   };
 }
 

@@ -71,7 +71,7 @@ export function AutopilotRow({ b, onSend }: { b: OrderBundle; onSend: () => void
   if (v.step === 'wait') return row(t('autopilot.wait'), t('autopilot.answered', { n: v.answered, of: v.asked }));
   if (v.step === 'left') return row(t('autopilot.left'), names(v.left));
   return row(
-    t('autopilot.quote', { sum: formatAed(v.totalFils, lang) }),
+    v.optionTotals ? t('autopilot.quoteOptions', { sums: v.optionTotals.map((f) => formatAed(f, lang)).join(' · ') }) : t('autopilot.quote', { sum: formatAed(v.totalFils, lang) }),
     t('autopilot.quoteHint'),
     <Button size="compact-md" variant="filled" disabled={busy} onClick={onSend} data-autopilot-send>
       {t('autopilot.send')}

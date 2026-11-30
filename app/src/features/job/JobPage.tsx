@@ -69,7 +69,7 @@ import { formatDate, hoursBetween, monthLong, shortDuration } from '../../domain
 import { lockedMonthOf } from '../../domain/monthLock';
 import { discountBase } from '../../domain/discount';
 import { isToSend, isUnconfirmed, jobLines, liveLines, type Phase } from '../../domain/flow';
-import { liveOptions, optionGross, optionName } from '../../domain/quoteOptions';
+import { liveOptions, optionGross, optionName, optionsToChoose } from '../../domain/quoteOptions';
 import { chooseQuoteOption, putQuoteOptions } from '../../services/quoteOptions';
 import type { QuoteOption } from '../../domain/types';
 import { activeInvoice, canAmendInvoice, invoiceBuyer, paidNet, reissueDue, chooseInvoiceType } from '../../domain/invoice';
@@ -886,8 +886,12 @@ export function JobPage() {
     });
   /** The quote to the customer's chat; the lines wait for the answer only once it really went. */
   const sendNow = () => run(() => sv.prepare(oid, { via: c.preferredChannel === 'telegram' ? 'telegram' : 'whatsapp' }));
+  // The quote's options made and not sent yet (the audit of 30/11, В2): the lines are alternatives — they go as options (each
+  // its own page and sum), never summed as one quote; «Согласен лично» waits for the customer's choice.
+  const toChoose = phase === 'price' ? optionsToChoose(b.items, b.order.quoteOptions) : [];
+  const optionsFirst = toChoose.length > 0 && !toChoose.some((o) => o.sentAt);
   // A part whose name asks for more than its quantity (v0.70): looked at before the customer sees the price.
-  const toClient = () => (live.some((i) => qtyShort(i)) ? setQtyCheck(true) : void sendNow());
+  const toClient = () => (optionsFirst ? setOptionsOpen(true) : live.some((i) => qtyShort(i)) ? setQtyCheck(true) : void sendNow());
   const remind = () => {
     const v = b.versions.filter((x) => waiting.some((i) => i.lastVersionId === x.id)).pop();
     // v0.99 (audit С7): a short reminder, not the whole quote again; its PDF stays with it.
@@ -1245,6 +1249,9 @@ export function JobPage() {
   const hasAgreed = live.some((i) => i.kind !== 'discount' && i.approvalState === 'approved');
   // What «Готово» agrees in person on the way (v0.99, audit С16): said in its sheet.
   const toAgree = live.filter((i) => i.kind !== 'discount' && isToSend(i)).length;
+  // Lines at 0 AED going into the invoice (the audit of 30/11, В1): said in «Готово» — a warranty line may be free, a part
+  // agreed before its price was typed must not be.
+  const freeLines = live.filter((i) => i.kind !== 'discount' && !i.customerSupplied && (i.approvalState === 'approved' || isToSend(i)) && itemAmounts(i).gross === 0);
   // v0.99 (audit С1): the options went and none is chosen yet — «Варианты отправлены», and the bar is «Вариант N · сумма»
   // (its «Клиенту · сумма» was every line, the original and the copy at once).
   const allOptions = liveOptions(b.items, b.order.quoteOptions);
@@ -1346,6 +1353,20 @@ export function JobPage() {
         }),
       );
     });
+  // The customer's «yes» to the quote that went (the audit of 30/11, В1): only the lines they saw — those waiting. «Согласен»
+  // was `approveAll`: lines added after the quote went (even with no price — at 0 AED into the invoice) were agreed «in person»
+  // too, and nothing on «Ждём» said they were never sent. Those stay drafts — «Не отправлены клиенту · Отправить».
+  const agreeWaiting = () =>
+    run(async () => {
+      const ids = live.filter(isAwaitingClient).map((i) => i.id);
+      await answerLines(ids, 'approve');
+      haptic('success');
+      undoToast(t('job.answeredN', { n: ids.length }), t('common.undo'), () =>
+        void run(async () => {
+          for (const id of ids) if ((await db.items.get(id))?.approvalState === 'approved') await reviseLine(id);
+        }),
+      );
+    });
   // «Выдать» (v0.99, audit С38): back on the board, «Выдана · Отменить» — the closed job no longer stays on screen with
   // a big «Возобновить» where «Выдать» was.
   const handOver = () =>
@@ -1405,7 +1426,7 @@ export function JobPage() {
   else if (phase === 'price')
     bar = (
       <Group gap={10} wrap="nowrap">
-        {hasAgreed ? (
+        {optionsFirst ? null : hasAgreed ? (
           // v0.99 (audit С16): a line added while the work went on — «Готово» agrees it in person and makes the invoice.
           <Button variant="default" c="green.7" loading={busy} disabled={unpriced.length > 0} leftSection={<IconChecks size={18} />} onClick={() => (setInvDay(invoiceDayFor(b.order)), setFinish(true))} style={{ flex: '0 0 auto' }} data-done-now>
             {t('job.done')}
@@ -1423,8 +1444,8 @@ export function JobPage() {
             {t('job.priceMissing', { n: unpriced.length })}
           </Button>
         ) : (
-          <Button loading={busy} leftSection={<IconSend size={18} />} onClick={toClient} style={{ flex: 1, minWidth: 0 }}>
-            {t('job.toClient')} · {formatAed(sum.gross)}
+          <Button loading={busy} leftSection={<IconSend size={18} />} onClick={toClient} style={{ flex: 1, minWidth: 0 }} data-to-client>
+            {optionsFirst ? t('qo.toClientN', { n: toChoose.length }) : `${t('job.toClient')} · ${formatAed(sum.gross)}`}
           </Button>
         )}
       </Group>
@@ -1437,7 +1458,7 @@ export function JobPage() {
         <Button variant="default" c="red" loading={busy} onClick={() => setRefuse(true)} style={{ flex: '0 0 auto' }}>
           {t('job.refused')}
         </Button>
-        <Button color="green" loading={busy} leftSection={<IconCheck size={18} />} onClick={agreeAll} style={{ flex: 1 }}>
+        <Button color="green" loading={busy} leftSection={<IconCheck size={18} />} onClick={agreeWaiting} style={{ flex: 1 }} data-agree-waiting>
           {t('job.agreed')}
         </Button>
       </Group>
@@ -1815,6 +1836,25 @@ export function JobPage() {
                 }
               />
             )}
+            {/* Lines added while the quote waits (the audit of 30/11, В1): said, and sent from here — «Согласен» answers only what
+                the customer saw. */}
+            {phase === 'wait' && editable && toAgree > 0 && (
+              <ListRow
+                left={<IconSend size={20} stroke={1.9} color="var(--mantine-color-grape-6)" aria-hidden />}
+                title={
+                  <Text span inherit c="grape.7" fw={600} data-quote-state="new-unsent">
+                    {t('job.quoteNewUnsentN', { n: toAgree })}
+                  </Text>
+                }
+                right={
+                  unpriced.length ? undefined : (
+                    <Button variant="light" color="grape" size="compact-md" loading={busy} onClick={toClient} data-send-new>
+                      {t('job.sendNew')}
+                    </Button>
+                  )
+                }
+              />
+            )}
           </List>
         )}
         {editable && phase !== 'booked' && (
@@ -1856,11 +1896,27 @@ export function JobPage() {
         {live.length > 0 && (
           <Box mt="lg">
             <List>
-              <ListRow
-                title={<Text span fw={700} inherit>{t('job.total')}</Text>}
-                subtitle={sum.vat ? t('job.vatIn', { vat: formatAed(sum.vat, lang, false) }) : undefined}
-                right={<Text fz={24} lh={1.1}><Money fils={sum.gross} display roll /></Text>}
-              />
+              {toChoose.length ? (
+                // Options to choose between (В2): each its own sum — the lines are alternatives, their sum is no one's total.
+                <ListRow
+                  title={<Text span fw={700} inherit>{t('qo.title')}</Text>}
+                  right={
+                    <Stack gap={2} align="flex-end" data-option-totals>
+                      {toChoose.map((o, k) => (
+                        <Text key={o.id} size="sm" fw={600} className="tnum">
+                          {optionName(o, allOptions.findIndex((x) => x.id === o.id) + 1 || k + 1, lang)} · {formatAed(optionGross(b.items, o), lang)}
+                        </Text>
+                      ))}
+                    </Stack>
+                  }
+                />
+              ) : (
+                <ListRow
+                  title={<Text span fw={700} inherit>{t('job.total')}</Text>}
+                  subtitle={sum.vat ? t('job.vatIn', { vat: formatAed(sum.vat, lang, false) }) : undefined}
+                  right={<Text fz={24} lh={1.1}><Money fils={sum.gross} display roll /></Text>}
+                />
+              )}
               {reissue && paid > 0 && <ListRow title={<Text span c="dimmed" inherit>{t('qi.paid')}</Text>} right={<Money fils={paid} c="green.7" />} />}
               {reissue && debtRow}
               {waivedRow}
@@ -2082,6 +2138,11 @@ export function JobPage() {
               {t('job.includeN', { n: unconfirmed.length })}
             </Button>
           </Group>
+        )}
+        {freeLines.length > 0 && (
+          <Text size="sm" c="orange.7" fw={600} mb="xs" data-free-lines>
+            {t('job.freeLines', { names: freeLines.map((i) => itemTitle(i, lang)).join(', ') })}
+          </Text>
         )}
         {phase === 'price' && toAgree > 0 && (
           <Text size="sm" c="dimmed" mb="xs" data-agree-on-done>
