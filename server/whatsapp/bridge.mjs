@@ -252,6 +252,7 @@ function wire(c) {
     mine(async () => {
       tries = 0;
       stalls = 0;
+      notReady = 0;
       meId = c.info?.wid?._serialized || '';
       const me = { id: meId, phone: c.info?.wid?.user || '', name: c.info?.pushname || '' };
       let web = '';
@@ -415,6 +416,9 @@ let stood = '';
 let halfWay = 0;
 let stalls = 0;
 const STALL_MS = 25_000;
+/** Starts in a row that did not get ready (v1.15.1) — and how long the next one is given: 2.5 min, then 5, then 10. */
+let notReady = 0;
+const readyWithin = () => 150_000 * 2 ** Math.min(notReady, 2);
 setInterval(async () => {
   const c = client;
   if (!c || !c.pupPage || (state.phase !== 'loading' && state.phase !== 'starting')) return;
@@ -459,8 +463,13 @@ setInterval(async () => {
   } catch (e) {
     log(`still ${state.phase}: ${e?.message || e}`);
   }
-  if (client === c && state.phase !== 'ready' && waited > 150_000) {
-    log('WhatsApp Web did not get ready: started again');
+  // v1.15.1: each start that did not get ready gives the next one more time — 2.5, 5, 10 minutes. 30/11: WhatsApp Web's new
+  // version, opened with the garage's session, kept its page busy longer than two and a half minutes (its own data brought up
+  // to the new version); cut off there every time, it began again from scratch — an hour without WhatsApp, until one start
+  // happened to be quick enough.
+  if (client === c && state.phase !== 'ready' && waited > readyWithin()) {
+    notReady++;
+    log(`WhatsApp Web did not get ready in ${Math.round(waited / 1000)} s: started again (the next start waits ${Math.round(readyWithin() / 1000)} s)`);
     await drop(c);
     set('offline', { error: 'not ready' });
     again('not ready');
