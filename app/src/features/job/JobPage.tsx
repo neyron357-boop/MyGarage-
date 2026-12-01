@@ -23,6 +23,7 @@ import { IconHelpCircle,
   IconChecks,
   IconCircle,
   IconCircleCheckFilled,
+  IconBox,
   IconCircleX,
   IconClipboardCheck,
   IconClock,
@@ -115,6 +116,8 @@ import { useAction, useLang, useOrderBundle, usePhone, useScreenLiveQuery } from
 import { useCalmQuery } from '../../ui/calmQuery';
 import { shortSupplier } from '../../domain/suppliers';
 import { historyOffersFor, priceFromHistory, takeHistoryPrice, undoHistoryPrices, type HistoryOffer } from '../../services/priceBook';
+import { putOnStock, removeStockPart, retakeStock, returnToStock, stockForJob, takeFromStock, undoTakeFromStock } from '../../services/stock';
+import { stockCar, type StockFit } from '../../domain/stock';
 import { useDesk, useDeskHotkeys, useDeskPane } from '../../ui/desk';
 import { openTwin, useTwin } from '../../ui/deskTwin';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
@@ -306,6 +309,46 @@ function HistoryPanel({ item, offers, make, onTake }: { item: OrderItem; offers:
               </span>
             )}
           </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * The garage's own stock has this part (v1.24, the owner: «чтобы система показывала, если подходящий заказ будет и ему нужны такие
+ * же детали, которые у нас уже есть, чтобы не заказывать»): under the line, before the history's prices — the part on the shelf, for
+ * which car, how many, where it lies; «Взять» — onto this line (its cost, the price by the markup), with «Отменить». Sure only for the
+ * same model or number; the same part for a car not said — «проверьте, подходит ли».
+ */
+function StockPanel({ fits, make, onTake }: { fits: StockFit[]; make?: string; onTake: (f: StockFit) => void }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  return (
+    <div className="stock-panel" data-stock-panel onClick={(e) => e.stopPropagation()}>
+      {fits.slice(0, 2).map((f) => {
+        const car = stockCar(f.part);
+        // the job's own make is not said again («Camry», not «Toyota Camry» on a Toyota's job)
+        const carText = car.make && make && car.make.toLowerCase() === make.toLowerCase() ? car.model ?? car.make : [car.make, car.model].filter(Boolean).join(' ');
+        const sub = [carText || t('stock.anyCar'), f.part.kind ? t(`stock.kinds.${f.part.kind}`) : '', f.part.place ?? '', f.part.costFils !== undefined ? formatAed(f.part.costFils, lang, false) : ''].filter(Boolean).join(' · ');
+        return (
+          <div key={f.part.id} className="stock-offer" data-near={f.near} data-stock-offer={f.part.id}>
+            <span className="stock-offer-icon" aria-hidden>
+              <IconBox size={18} stroke={2} />
+            </span>
+            <span className="hist-main">
+              <span className="stock-offer-head">
+                {t('stock.inStock')} · {t('stock.pcs', { n: f.left })}
+              </span>
+              <span className="hist-sub stock-offer-sub">
+                {sub}
+                {f.near === 1 && <span className="stock-check"> · {t('stock.check')}</span>}
+              </span>
+            </span>
+            <Button size="compact-md" color="green" onClick={(e) => (e.stopPropagation(), onTake(f))} data-stock-take>
+              {t('stock.take')}
+            </Button>
+          </div>
         );
       })}
     </div>
@@ -655,6 +698,42 @@ function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: Order
             {(state === 'ordered' || state === 'received') && !i.done && <ReturnTerms item={i} />}
           </>
         )}
+        {/* v1.24: off the garage's shelf — back onto it (the line wants its part again), with «Отменить» */}
+        {part && i.fromStock && !invoiced && !i.done && (
+          <Button
+            variant="light"
+            color="gray"
+            loading={busy}
+            leftSection={<IconBox size={18} />}
+            onClick={() =>
+              act(async () => {
+                const before = await returnToStock(i.id);
+                undoToast(t('stock.returned', { name: itemTitle(i, 'en') }), t('common.undo'), () => void run(() => retakeStock(i.id, before)));
+              })
+            }
+            data-line-to-stock
+          >
+            {t('stock.returnTo')}
+          </Button>
+        )}
+        {/* v1.24: a part here that the customer refused (or the line cancelled) — onto the shelf, for the next car that needs it */}
+        {i.kind === 'part' && !i.customerSupplied && !i.fromStock && (i.approvalState === 'declined' || i.approvalState === 'cancelled') && state === 'received' && (
+          <Button
+            variant="light"
+            color="green"
+            loading={busy}
+            leftSection={<IconBox size={18} />}
+            onClick={() =>
+              act(async () => {
+                const p = await putOnStock(i.id);
+                undoToast(t('stock.added', { name: p.name }), t('common.undo'), () => void run(() => removeStockPart(p.id)));
+              })
+            }
+            data-line-put-stock
+          >
+            {t('stock.putOn')}
+          </Button>
+        )}
         {i.kind === 'labor' && !invoiced && !i.done && agreed && (
           <>
             <WhoChips value={i.employeeId} onChange={(e) => void run(() => updateItem(i.id, { employeeId: e }))} />
@@ -920,6 +999,19 @@ export function JobPage() {
       undoToast(t('job.hist.done', { n: had.size }), t('common.undo'), () => void run(async () => (await undoHistoryPrices(had), await syncStage(id))));
     });
 
+  // v1.24: the garage's own stock — the parts to find that the shelf has (read calmly: other jobs take from it too)
+  const wantKey = (b?.items ?? [])
+    .filter((i) => i.kind === 'part' && !i.fromStock && (i.procurementStatus ?? 'needed') === 'needed')
+    .map((i) => `${i.id}:${i.titleEn ?? i.titleRu ?? ''}:${i.partNumber ?? ''}:${i.approvalState}`)
+    .join('|');
+  const inStock = useCalmQuery(['stock', 'items'], () => (id && wantKey ? stockForJob(id) : Promise.resolve(new Map<string, StockFit[]>())), [id, wantKey, b?.vehicle.make, b?.vehicle.model]);
+  const takeStock = (i: OrderItem, f: StockFit) =>
+    void run(async () => {
+      const { before, took } = await takeFromStock(i.id, f.part.id);
+      haptic('success');
+      undoToast(t('stock.took', { name: f.part.name, n: took }), t('common.undo'), () => void run(() => undoTakeFromStock(i.id, before)));
+    });
+
   const orderId = b?.order.id;
   const phase: Phase | undefined = b ? phaseOf(b) : undefined;
   // A percentage discount follows the lines (it writes only when it is off). The stage is moved by the
@@ -1145,7 +1237,12 @@ export function JobPage() {
   // «Ищем» is the state every new part is in (v1.06.1, the audit of 29/11: an orange «Looking» on every line) — not said; the
   // others are news (ordered, here, the customer's).
   const partNote = (i: OrderItem) =>
-    i.kind === 'part' && !inv && !i.done && partStateOf(i) !== 'needed'
+    // v1.24: off the garage's own shelf — said so (and how many of how many when the shelf had fewer)
+    i.kind === 'part' && i.fromStock && !i.done
+      ? i.fromStock.qty < i.qty
+        ? t('stock.fromStockN', { n: i.fromStock.qty, of: i.qty })
+        : t('stock.fromStock')
+      : i.kind === 'part' && !inv && !i.done && partStateOf(i) !== 'needed'
       ? partStateOf(i) === 'ordered' && i.receivedQty
         ? t('parts.nOf', { n: i.receivedQty, of: i.qty })
         : t(`job.part.${partStateOf(i)}`)
@@ -1192,6 +1289,8 @@ export function JobPage() {
     }
     return { head: full };
   };
+  /** The shelf's parts for a part to find (v1.24) — while the job is open; not while lines are being picked. */
+  const stockOf = (i: OrderItem): StockFit[] | undefined => (!picking && open ? inStock?.get(i.id) : undefined);
   /** The history's prices under a part (v1.06) — while its lines can be changed. */
   const histOf = (i: OrderItem): HistoryOffer[] | undefined => (!picking && editable ? history?.get(i.id)?.offers : undefined);
   /**
@@ -1333,7 +1432,15 @@ export function JobPage() {
       ])}
       // v1.06: the history's prices of this part for this car — a tap, its cost (and the customer's price by the markup); a block
       // of its own under the line's words, not one more «·» (the audit of 29/11: a lone dot was left on a line of its own).
-      below={histOf(i) ? <HistoryPanel item={i} offers={histOf(i)!} make={b.vehicle.make} onTake={(o) => takeFromHistory(i, o)} /> : undefined}
+      // v1.24: the shelf has it — first (not to order what is here), then the history's prices.
+      below={
+        stockOf(i) || histOf(i) ? (
+          <>
+            {stockOf(i) && <StockPanel fits={stockOf(i)!} make={b.vehicle.make} onTake={(f) => takeStock(i, f)} />}
+            {histOf(i) && <HistoryPanel item={i} offers={histOf(i)!} make={b.vehicle.make} onTake={(o) => takeFromHistory(i, o)} />}
+          </>
+        ) : undefined
+      }
       // Its whole name (v1.06.1): «FRONT DEFERNTIAL RIGHT SEAL…» hid the word that says which seal.
       titleClamp={0}
       right={

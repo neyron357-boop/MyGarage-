@@ -34,6 +34,9 @@ import { boughtBeforeFor } from '../../services/priceBook';
 import { formatAed } from '../../domain/money';
 import { shortSupplier } from '../../domain/suppliers';
 import { SuppliersTab } from './Suppliers';
+import { StockTab } from './Stock';
+import { stockFits, type StockFit } from '../../domain/stock';
+import { stockLefts, takeFromStock, undoTakeFromStock } from '../../services/stock';
 
 const STATUS_META: Record<string, { icon: Icon; color: string }> = {
   needed: { icon: IconShoppingCart, color: 'orange' },
@@ -59,10 +62,24 @@ async function loadParts() {
   const toFind = [...new Set(items.filter((i) => (i.procurementStatus ?? 'needed') === 'needed').map((i) => i.orderId))].slice(0, 20);
   const bought = new Map<string, { supplier: string; fils: number; at: string }>();
   for (const id of toFind) for (const [itemId, b] of await boughtBeforeFor(id).catch(() => new Map())) bought.set(itemId, b);
-  return { items, byId, vById, suppliers, returns, returnItems, customers, bought };
+  // v1.24: the garage's own stock — how many parts are on the shelf, and which part to find is there already
+  const shelf = (await db.stock.toArray()).filter((p) => !p.goneAt);
+  const lefts = shelf.length ? await stockLefts(shelf) : new Map<string, number>();
+  const stockN = shelf.filter((p) => (lefts.get(p.id) ?? 0) > 0).length;
+  const inStock: Map<string, StockFit[]> = shelf.length
+    ? stockFits(
+        items.map((i) => {
+          const v = vById.get(byId.get(i.orderId)?.vehicleId ?? '');
+          return { ...i, car: { ...(v?.make ? { make: v.make } : {}), ...(v?.model ? { model: v.model } : {}) } };
+        }),
+        shelf,
+        lefts,
+      )
+    : new Map();
+  return { items, byId, vById, suppliers, returns, returnItems, customers, bought, stockN, inStock };
 }
 
-const PARTS_TABS = ['needed', 'ordered', 'pickup', 'returns', 'suppliers', 'prices'];
+const PARTS_TABS = ['needed', 'ordered', 'pickup', 'stock', 'returns', 'suppliers', 'prices'];
 
 export function PartsPage() {
   const { t } = useTranslation();
@@ -84,7 +101,7 @@ export function PartsPage() {
   const sw = useTabSwipe(PARTS_TABS, tab, (v) => setParams({ tab: v }, { replace: true }));
   useTabScroll(tab, phone);
   if (!data) return <PageSkeleton />;
-  const { byId, vById, suppliers, returns, returnItems, customers, bought } = data;
+  const { byId, vById, suppliers, returns, returnItems, customers, bought, inStock } = data;
   // v1.19.8 (the owner: «модуль «Запчасти» сделать умнее — где я смотрю, какие детали жду, какие заказаны»): the overview, the jobs
   const sum = partsSummary(data.items, today);
   const waitWords = (i: OrderItem) => {
@@ -126,6 +143,13 @@ export function PartsPage() {
         }),
       );
     });
+  // v1.24: a part to find that the shelf has — taken onto its line in a tap, with «Отменить»
+  const fromShelf = (i: OrderItem, f: StockFit) =>
+    run(async () => {
+      const { before, took } = await takeFromStock(i.id, f.part.id);
+      haptic('success');
+      undoToast(t('stock.took', { name: f.part.name, n: took }), t('common.undo'), () => void run(() => undoTakeFromStock(i.id, before)));
+    });
   // (`inJob` — under its job's head: the plate and the job's number are said there, not again)
   const row = (i: OrderItem, inJob?: unknown) => {
     const grouped = inJob === true;
@@ -163,6 +187,20 @@ export function PartsPage() {
               <span className={waitWords(i)!.late ? 'parts-wait parts-late' : 'parts-wait'} data-part-late={waitWords(i)!.late || undefined}>
                 {waitWords(i)!.text}
               </span>
+            )}
+            {/* v1.24: the shelf has it — «На складе · Взять» */}
+            {inStock.get(i.id) && (
+              <button
+                type="button"
+                className="parts-in-stock"
+                data-parts-in-stock={i.id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void fromShelf(i, inStock.get(i.id)![0]);
+                }}
+              >
+                {t('stock.inStock')} · {t('stock.pcs', { n: inStock.get(i.id)![0].left })} · {t('stock.take')}
+              </button>
             )}
             {/* v1.19.8: to find — who sold it for this car before */}
             {bought.get(i.id) && (
@@ -247,7 +285,7 @@ export function PartsPage() {
       ),
     },
     { key: 'supplier', label: t('desk.col.supplier'), cell: (i) => <span className="dt-clip">{i.supplierId ? sName(i.supplierId) : ''}</span>, sort: (i) => (i.supplierId ? sName(i.supplierId) : ''), width: '18%' },
-    { key: 'expected', label: t('desk.col.expected'), cell: (i) => { const w = waitWords(i); return w ? <span className={w.late ? 'parts-late' : undefined}>{w.text}</span> : bought.get(i.id) ? <span className="parts-bought">{t('parts.boughtAt', { who: shortSupplier(bought.get(i.id)!.supplier), sum: formatAed(bought.get(i.id)!.fils, lang) })}</span> : ''; }, sort: (i) => i.expectedAt ?? '', nowrap: true, width: 190 },
+    { key: 'expected', label: t('desk.col.expected'), cell: (i) => { const w = waitWords(i); return w ? <span className={w.late ? 'parts-late' : undefined}>{w.text}</span> : inStock.get(i.id) ? <button type="button" className="parts-in-stock" data-parts-in-stock={i.id} onClick={(e) => { e.stopPropagation(); void fromShelf(i, inStock.get(i.id)![0]); }}>{t('stock.inStock')} · {t('stock.pcs', { n: inStock.get(i.id)![0].left })} · {t('stock.take')}</button> : bought.get(i.id) ? <span className="parts-bought">{t('parts.boughtAt', { who: shortSupplier(bought.get(i.id)!.supplier), sum: formatAed(bought.get(i.id)!.fils, lang) })}</span> : ''; }, sort: (i) => i.expectedAt ?? '', nowrap: true, width: 190 },
     { key: 'cost', label: t('desk.col.cost'), cell: (i) => (i.costPriceFils !== undefined ? <Money fils={itemCostPaid(i)} /> : null), sort: (i) => (i.costPriceFils !== undefined ? itemCostPaid(i) : -1), desc: true, align: 'right', nowrap: true, width: 128 },
     {
       key: 'next',
@@ -324,6 +362,8 @@ export function PartsPage() {
           { value: 'needed', label: t('parts.tabNeeded'), count: needed.length },
           { value: 'ordered', label: t('parts.tabOrdered'), count: ordered.length },
           { value: 'pickup', label: t('parts.tabPickup'), count: pickup.length },
+          // v1.24: the garage's own shelf
+          { value: 'stock', label: t('stock.tab'), count: data.stockN },
           { value: 'returns', label: t('parts.tabReturns'), count: returns.length },
           { value: 'suppliers', label: t('nav.suppliers'), count: suppliers.filter((s) => !s.archivedAt).length },
           // v0.91.7: every price the suppliers said, part by part.
@@ -416,6 +456,7 @@ export function PartsPage() {
             ))}
           </List>
         ))}
+      {tab === 'stock' && <StockTab />}
       {tab === 'suppliers' && <SuppliersTab />}
       {tab === 'prices' && <PriceBookTab />}
       </div>

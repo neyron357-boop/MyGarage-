@@ -166,6 +166,9 @@ const TAPPABLE = [
   // v1.19.8: the parts' tiles and a job's head
   'button.parts-sum-tile',
   'button.parts-job-head',
+  // v1.24: the stock's job under a part, a part to find the shelf has
+  'button.stock-job-main',
+  'button.parts-in-stock',
   // v1.05: the multi-scanner's paper (its seller, its photo) and a supplier's invoices on its card
   'button.papers-seller',
   'button.papers-photo',

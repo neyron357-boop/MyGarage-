@@ -3,6 +3,7 @@ import type {
   Addendum,
   ChatFact,
   PricePoint,
+  StockPart,
   SupplierPaper,
   CashClosing,
   CashMovement,
@@ -199,6 +200,12 @@ export const SCHEMA_STEPS: readonly Record<string, string>[] = [
   {
     papers: 'id, hash, supplierId, state, date, _t',
   },
+  // v15 (v1.24): the garage's own stock of parts — a new table; a job's line found by the stock part it took (`fromStock.id`).
+  // Nothing to move: a line from before took nothing off the stock.
+  {
+    stock: 'id, name, make, _t',
+    items: 'id, orderId, supplierId, procurementStatus, _t, fromStock.id',
+  },
 ];
 /** The schema now: every table with its indexes as the last step that named it left them. */
 export const SCHEMA_NOW: Record<string, string> = Object.assign({}, ...SCHEMA_STEPS);
@@ -252,6 +259,8 @@ export class GarageDB extends Dexie {
   priceBook!: Table<PricePoint, string>;
   /** v1.05: the suppliers' paper invoices read by the multi-scanner (services/papers.ts) — knowledge, not money. */
   papers!: Table<SupplierPaper, string>;
+  /** v1.24: the parts on the garage's own shelf (services/stock.ts) — what is left, the jobs' lines say. */
+  stock!: Table<StockPart, string>;
   /** Invoices given before this app, read off their PDFs (v0.45): the customer's reports read them, money here does not. */
   historyInvoices!: Table<HistoryInvoice, string>;
   /** The rows of the monthly summaries that came with them (v0.45): the garage's own check. */

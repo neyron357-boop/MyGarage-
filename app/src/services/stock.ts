@@ -1,0 +1,244 @@
+import { db, uid, whereAnyOf } from '../db/db';
+import { nowIso } from '../domain/dates';
+import { itemTitle, lineName } from '../domain/items';
+import { cleanPn } from '../domain/partNumbers';
+import { holdsStock, stockBefore, stockFits, stockLeft, stockPatch, stockTaken, wantsPart, type StockFit, type StockNear } from '../domain/stock';
+import type { Order, OrderItem, StockPart, Vehicle } from '../domain/types';
+import { AppError } from './errors';
+import { updateItem } from './estimate';
+import { syncStage } from './flow';
+import { logEvent } from './orders';
+import { getSettings } from './settings';
+
+/*
+ * The garage's own stock (v1.24, domain/stock.ts): the only writer of `stock` and of a line's `fromStock`. A part comes onto the
+ * shelf by hand («Запчасти → Склад → ＋») or off a job's line that is here and not needed (refused, cancelled); it goes to a job
+ * by a tap («Взять» under the line, or under the part on the shelf) — with «Отменить»; never by itself.
+ */
+
+export interface StockInput {
+  name: string;
+  partNumber?: string;
+  brand?: string;
+  kind?: StockPart['kind'];
+  make?: string;
+  model?: string;
+  qty: number;
+  costFils?: number;
+  place?: string;
+  supplierId?: string;
+}
+
+const tidy = (s?: string) => s?.trim() || undefined;
+
+function fields(input: StockInput): Omit<StockPart, 'id' | 'createdAt'> {
+  const name = lineName(input.name.trim().replace(/\s+/g, ' '));
+  if (!name) throw new AppError('stock.noName');
+  const qty = Math.max(1, Math.round(input.qty || 1));
+  const make = tidy(input.make);
+  return {
+    name,
+    qty,
+    ...(cleanPn(input.partNumber) ? { partNumber: cleanPn(input.partNumber) } : {}),
+    ...(tidy(input.brand) ? { brand: lineName(input.brand!.trim()) } : {}),
+    ...(input.kind ? { kind: input.kind } : {}),
+    ...(make ? { make } : {}),
+    ...(make && tidy(input.model) ? { model: tidy(input.model) } : {}),
+    ...(input.costFils !== undefined && input.costFils >= 0 ? { costFils: input.costFils } : {}),
+    ...(tidy(input.place) ? { place: tidy(input.place) } : {}),
+    ...(input.supplierId ? { supplierId: input.supplierId } : {}),
+  };
+}
+
+/** A part onto the shelf. */
+export async function addStockPart(input: StockInput): Promise<StockPart> {
+  const part: StockPart = { id: uid(), ...fields(input), createdAt: nowIso() };
+  await db.stock.add(part);
+  return part;
+}
+
+/** A part on the shelf changed (its pieces may not be fewer than its jobs took). What it was — for «Отменить». */
+export async function updateStockPart(id: string, input: StockInput): Promise<StockPart> {
+  const before = await db.stock.get(id);
+  if (!before) throw new AppError('err.notFound');
+  const next = fields(input);
+  const taken = stockTaken(before, await takers([id]));
+  if (next.qty < taken) throw new AppError('stock.qtyTaken', { n: taken });
+  // the whole record, as typed: what was cleared goes
+  await db.stock.put({ id, createdAt: before.createdAt, ...(before.fromItem ? { fromItem: before.fromItem } : {}), ...next, updatedAt: nowIso() });
+  return before;
+}
+
+/** The part as it was («Отменить» after a change). */
+export async function putStockPart(part: StockPart): Promise<void> {
+  await db.stock.put({ ...part, updatedAt: nowIso() });
+}
+
+/** Off the list (sold elsewhere, thrown away): not offered any more; «Отменить» — `restoreStockPart`. */
+export async function removeStockPart(id: string): Promise<void> {
+  await db.stock.update(id, { goneAt: nowIso(), updatedAt: nowIso() });
+}
+
+export async function restoreStockPart(id: string): Promise<void> {
+  await db.stock.update(id, { goneAt: undefined, updatedAt: nowIso() });
+}
+
+/** The jobs' lines that took pieces of these stock parts. */
+async function takers(ids: string[]): Promise<OrderItem[]> {
+  return ids.length ? whereAnyOf(db.items, 'fromStock.id', ids) : [];
+}
+
+/** Each stock part's pieces left. */
+export async function stockLefts(parts: StockPart[]): Promise<Map<string, number>> {
+  const lines = await takers(parts.map((p) => p.id));
+  return new Map(parts.map((p) => [p.id, stockLeft(p, lines)]));
+}
+
+/** A job's lines that want a part the shelf has: the stock parts that fit each (the surest first). Nothing for a closed job. */
+export async function stockForJob(orderId: string): Promise<Map<string, StockFit[]>> {
+  const stock = (await db.stock.toArray()).filter((p) => !p.goneAt);
+  if (!stock.length) return new Map();
+  const order = await db.orders.get(orderId);
+  if (!order || order.stage === 'closed' || order.stage === 'cancelled') return new Map();
+  const [items, vehicle, lefts] = await Promise.all([db.items.where('orderId').equals(orderId).toArray(), db.vehicles.get(order.vehicleId), stockLefts(stock)]);
+  const car = { ...(vehicle?.make ? { make: vehicle.make } : {}), ...(vehicle?.model ? { model: vehicle.model } : {}) };
+  return stockFits(
+    items.filter(wantsPart).map((i) => ({ ...i, car })),
+    stock,
+    lefts,
+  );
+}
+
+export interface StockJobLine {
+  item: OrderItem;
+  order: Order;
+  vehicle?: Vehicle;
+}
+
+export interface StockRow {
+  part: StockPart;
+  left: number;
+  /** The jobs' live lines that took it. */
+  taken: StockJobLine[];
+  /** The open jobs' lines that want it now (the surest first). */
+  fits: (StockJobLine & { near: StockNear })[];
+}
+
+/** The shelf: each part with its pieces left, the jobs that took it and the open jobs that want it — those wanted first. */
+export async function loadStock(): Promise<StockRow[]> {
+  const stock = (await db.stock.toArray()).filter((p) => !p.goneAt);
+  if (!stock.length) return [];
+  const taking = await takers(stock.map((p) => p.id));
+  const lefts = new Map(stock.map((p) => [p.id, stockLeft(p, taking)]));
+  const open = await db.orders.where('stage').noneOf(['closed', 'cancelled']).toArray();
+  const openItems = open.length ? await whereAnyOf(db.items, 'orderId', open.map((o) => o.id)) : [];
+  const live = taking.filter(holdsStock);
+  const orderIds = [...new Set(live.map((i) => i.orderId))].filter((id) => !open.some((o) => o.id === id));
+  const orders = new Map([...open, ...((await db.orders.bulkGet(orderIds)).filter(Boolean) as Order[])].map((o) => [o.id, o]));
+  const vehicles = new Map(((await db.vehicles.bulkGet([...new Set([...orders.values()].map((o) => o.vehicleId))])).filter(Boolean) as Vehicle[]).map((v) => [v.id, v]));
+  const carOf = (orderId: string) => {
+    const v = vehicles.get(orders.get(orderId)?.vehicleId ?? '');
+    return { ...(v?.make ? { make: v.make } : {}), ...(v?.model ? { model: v.model } : {}) };
+  };
+  const wanted = stockFits(
+    openItems.filter(wantsPart).map((i) => ({ ...i, car: carOf(i.orderId) })),
+    stock,
+    lefts,
+  );
+  const byPart = new Map<string, (StockJobLine & { near: StockNear })[]>();
+  for (const [itemId, fits] of wanted) {
+    const item = openItems.find((i) => i.id === itemId)!;
+    const order = orders.get(item.orderId)!;
+    for (const f of fits) byPart.set(f.part.id, [...(byPart.get(f.part.id) ?? []), { item, order, vehicle: vehicles.get(order.vehicleId), near: f.near }]);
+  }
+  const rows: StockRow[] = stock.map((part) => ({
+    part,
+    left: lefts.get(part.id) ?? 0,
+    taken: live
+      .filter((i) => i.fromStock!.id === part.id && orders.has(i.orderId))
+      .map((item) => ({ item, order: orders.get(item.orderId)!, vehicle: vehicles.get(orders.get(item.orderId)!.vehicleId) }))
+      .sort((a, b) => b.item.fromStock!.at.localeCompare(a.item.fromStock!.at)),
+    fits: (byPart.get(part.id) ?? []).sort((a, b) => b.near - a.near || b.order.createdAt.localeCompare(a.order.createdAt)),
+  }));
+  // Wanted by a job first, then those with pieces (the newest on the shelf first), then those all taken.
+  const rank = (r: StockRow) => (r.left > 0 ? (r.fits.length ? 0 : 1) : 2);
+  return rows.sort((a, b) => rank(a) - rank(b) || b.part.createdAt.localeCompare(a.part.createdAt));
+}
+
+/**
+ * A stock part onto a job's line that wants it (a tap): as many pieces as it needs and the shelf has, its cost, the customer's price
+ * by the markup on a draft without one, here when all are. What the line had — for «Отменить» (`undoTakeFromStock`).
+ */
+export async function takeFromStock(itemId: string, stockId: string): Promise<{ before: Partial<OrderItem>; took: number }> {
+  const [item, part, settings] = await Promise.all([db.items.get(itemId), db.stock.get(stockId), getSettings()]);
+  if (!item || !part || part.goneAt) throw new AppError('err.notFound');
+  if (!wantsPart(item)) throw new AppError('stock.notWanted');
+  const left = stockLeft(part, await takers([part.id]));
+  if (left <= 0) throw new AppError('stock.noneLeft');
+  const took = Math.min(item.qty, left);
+  const before = stockBefore(item);
+  await updateItem(item.id, stockPatch(item, part, took, nowIso(), settings));
+  await logEvent(item.orderId, 'procurement', { itemId, status: 'stock', stockId, qty: took });
+  await syncStage(item.orderId);
+  return { before, took };
+}
+
+/** «Отменить» after «Взять»: the line as it was — only while it still holds the stock's pieces. */
+export async function undoTakeFromStock(itemId: string, before: Partial<OrderItem>): Promise<void> {
+  const now = await db.items.get(itemId);
+  if (!now?.fromStock) return;
+  await updateItem(itemId, before);
+  await syncStage(now.orderId);
+}
+
+/**
+ * «Вернуть на склад»: the pieces back on the shelf, the line wants its part again (its cost goes when it was the stock's; the
+ * customer's price stays — it may be said). What the line had — for «Отменить» (`undoTakeFromStock`'s other way: `retakeStock`).
+ */
+export async function returnToStock(itemId: string): Promise<Partial<OrderItem>> {
+  const item = await db.items.get(itemId);
+  if (!item?.fromStock) throw new AppError('err.notFound');
+  const part = await db.stock.get(item.fromStock.id);
+  const before = stockBefore(item);
+  const costWasStock = part?.costFils !== undefined && item.costPriceFils === part.costFils;
+  await updateItem(itemId, {
+    fromStock: undefined,
+    ...(item.procurementStatus === 'received' ? { procurementStatus: 'needed' as const, receivedAt: undefined } : {}),
+    ...(costWasStock ? { costPriceFils: undefined, purchaseVatFils: undefined, supplierId: undefined } : {}),
+  });
+  await logEvent(item.orderId, 'procurement', { itemId, status: 'needed', stockId: item.fromStock.id, back: true });
+  await syncStage(item.orderId);
+  return before;
+}
+
+/** «Отменить» after «Вернуть на склад»: the line holds its pieces again (only while it wants nothing else). */
+export async function retakeStock(itemId: string, before: Partial<OrderItem>): Promise<void> {
+  const now = await db.items.get(itemId);
+  if (!now || now.fromStock) return;
+  await updateItem(itemId, before);
+  await syncStage(now.orderId);
+}
+
+/**
+ * A job's part that is here and not needed (refused by the customer, the line or the job cancelled) onto the shelf: its name,
+ * number, brand, the job's car, its pieces, its cost and seller. Once a line.
+ */
+export async function putOnStock(itemId: string): Promise<StockPart> {
+  const item = await db.items.get(itemId);
+  if (!item || item.kind !== 'part') throw new AppError('err.notFound');
+  if ((await db.stock.toArray()).some((p) => p.fromItem === itemId && !p.goneAt)) throw new AppError('stock.already');
+  const order = await db.orders.get(item.orderId);
+  const vehicle = order ? await db.vehicles.get(order.vehicleId) : undefined;
+  const part = await addStockPart({
+    name: itemTitle(item, 'en'),
+    partNumber: item.partNumber,
+    brand: item.brand,
+    make: vehicle?.make,
+    model: vehicle?.model,
+    qty: item.receivedQty || item.qty,
+    costFils: item.costPriceFils,
+    supplierId: item.supplierId,
+  });
+  await db.stock.update(part.id, { fromItem: itemId });
+  return { ...part, fromItem: itemId };
+}

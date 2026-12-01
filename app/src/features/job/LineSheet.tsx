@@ -1,5 +1,6 @@
 import { ActionIcon, Autocomplete, Button, Group, Modal, SegmentedControl, Stack, Switch, Text, TextInput } from '@mantine/core';
-import { IconBuildingFactory2, IconCameraPlus, IconCar, IconCheck, IconListDetails, IconTrash, IconMinus, IconPlus, IconUser, IconX } from '@tabler/icons-react';
+import { IconBox, IconBuildingFactory2, IconCameraPlus, IconCar, IconCheck, IconListDetails, IconTrash, IconPlus, IconUser, IconX } from '@tabler/icons-react';
+import { QtyStepper } from '../../ui/QtyStepper';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -21,7 +22,8 @@ import { setUnconfirmed, syncStage } from '../../services/flow';
 import { offerWhen, optionsText } from '../../services/messages';
 import type { OrderBundle } from '../../services/orders';
 import { setProcurement } from '../../services/parts';
-import { FormRow, Money, MoneyInput, RowGroup } from '../../ui/components';
+import { FormRow, Money, MoneyInput, RowGroup, undoToast } from '../../ui/components';
+import { retakeStock, returnToStock } from '../../services/stock';
 import { haptic } from '../../ui/haptics';
 import { typedOnly, useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
@@ -801,6 +803,27 @@ export function LineSheet({
             </Group>
           )}
         </div>
+        {/* v1.24: off the garage's shelf — back onto it (the line wants its part again), with «Отменить» */}
+        {item?.fromStock && !item.done && (
+          <Button
+            variant="subtle"
+            color="gray"
+            leftSection={<IconBox size={18} />}
+            loading={busy}
+            onClick={() =>
+              void run(async () => {
+                const before = await returnToStock(item.id);
+                haptic('light');
+                onClose();
+                undoToast(t('stock.returned', { name: itemTitle(item, 'en') }), t('common.undo'), () => void run(() => retakeStock(item.id, before)));
+              })
+            }
+            className="sheet-delete"
+            data-line-to-stock
+          >
+            {t('stock.returnTo')}
+          </Button>
+        )}
         {item && onDelete && (
           <Button variant="subtle" color="gray" leftSection={<IconTrash size={18} />} onClick={onDelete} mt={8} className="sheet-delete">
             {t('common.delete')}
@@ -824,42 +847,5 @@ function FieldRow({ label, children }: { label: React.ReactNode; children: React
         {children}
       </div>
     </label>
-  );
-}
-
-/**
- * A quantity with − and + (and typed when it is not a whole number) — v1.22.2: one control, as the iPhone's stepper: a grey pill,
- * − | the figure | +, each half a full touch (two loose grey circles before).
- */
-function QtyStepper({ value, onChange, label }: { value: number; onChange: (n: number) => void; label: string }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
-  const step = (d: number) => {
-    haptic('selection');
-    onChange(Math.max(1, Math.round((value + d) * 100) / 100));
-  };
-  return (
-    <div className="qty-stepper">
-      <button type="button" className="qty-step" aria-label="−" disabled={value <= 1} onClick={() => step(-1)}>
-        <IconMinus size={18} stroke={2.2} />
-      </button>
-      <TextInput
-        aria-label={label}
-        inputMode="decimal"
-        value={text}
-        w={44}
-        onFocus={(e) => e.currentTarget.select()}
-        onChange={(e) => {
-          setText(e.currentTarget.value);
-          const n = Number(e.currentTarget.value.replace(',', '.'));
-          if (n > 0) onChange(n);
-        }}
-        onBlur={() => setText(String(value))}
-        styles={{ input: { textAlign: 'center', fontVariantNumeric: 'tabular-nums' } }}
-      />
-      <button type="button" className="qty-step" aria-label="+" onClick={() => step(1)}>
-        <IconPlus size={18} stroke={2.2} />
-      </button>
-    </div>
   );
 }

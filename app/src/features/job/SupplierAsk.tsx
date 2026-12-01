@@ -19,6 +19,8 @@ import { chatIdOf, searchDigits } from '../../domain/whatsapp';
 import { partNamesText, partsRequestText, whatsappUrl } from '../../services/messages';
 import type { OrderBundle } from '../../services/orders';
 import { suppliersForJob } from '../../services/supplierRank';
+import { stockForJob } from '../../services/stock';
+import { useCalmQuery } from '../../ui/calmQuery';
 import { askSuppliers, recordLinkAsk } from '../../services/waAsk';
 import { waReady } from '../../services/whatsapp';
 import { dayShort, dubaiTime } from '../../domain/dates';
@@ -72,6 +74,8 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
   const lang = useLang();
   const errorText = useErrorText();
   const data = useScreenLiveQuery(() => (opened ? suppliersForJob(b.order.id, lang) : undefined), [b.order.id, lang, opened]);
+  // v1.24: the parts the garage's own shelf has — not picked at first (not to ask for what is here), said on their row
+  const shelf = useCalmQuery(['stock', 'items'], () => (opened ? stockForJob(b.order.id) : Promise.resolve(undefined)), [b.order.id, opened], 800);
   const canSend = useWaSel(waReady);
   const { run, busy } = useAction({ exclusive: true });
   const [parts, setParts] = useState<Set<string> | null>(null);
@@ -121,8 +125,9 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
     void resolveMany([...bought.filter(base), ...data.parts.filter((r) => base(r) && r.supplier.mark !== 'off').slice(0, 6)].map((r) => r.supplier.id), 8).catch(() => undefined);
   }, [opened, data]);
   const lines = data?.partLines ?? [];
-  const toBuy = lines.filter((i) => !i.procurementStatus || i.procurementStatus === 'needed');
-  const picked = parts ?? new Set((toBuy.length ? toBuy : lines).map((i) => i.id));
+  const needed = lines.filter((i) => !i.procurementStatus || i.procurementStatus === 'needed');
+  const toBuy = needed.filter((i) => !shelf?.has(i.id));
+  const picked = parts ?? new Set((toBuy.length ? toBuy : needed.length ? [] : lines).map((i) => i.id));
   const asked = lines.filter((i) => picked.has(i.id));
   // v1.09 (the owner: «забыл, каким поставщикам отправил, чтобы им ещё раз не отправить дублированно»): who was already
   // asked on this job — sent, waiting in «Проверить и отправить», to go later; a request that never went is not asked.
@@ -245,7 +250,7 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
           </Group>
           <div className="ios-group">
             {lines.map((i) => (
-              <PartPick key={i.id} i={i} lang={b.order.docLanguage} on={picked.has(i.id)} onTap={() => setParts(toggle(picked, i.id))} askedBy={prior.filter((e) => e.items.includes(i.id)).length} />
+              <PartPick key={i.id} i={i} lang={b.order.docLanguage} on={picked.has(i.id)} onTap={() => setParts(toggle(picked, i.id))} askedBy={prior.filter((e) => e.items.includes(i.id)).length} inStock={shelf?.get(i.id)?.[0]?.left} />
             ))}
             {!lines.length && (
               <Text c="dimmed" p="md" size="sm">
@@ -351,13 +356,18 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
 }
 
 /** A part to ask about: a tap — in or out; v1.09 — how many suppliers were asked about it on this job. */
-function PartPick({ i, lang, on, onTap, askedBy }: { i: OrderItem; lang: 'en' | 'ru'; on: boolean; onTap: () => void; askedBy?: number }) {
+function PartPick({ i, lang, on, onTap, askedBy, inStock }: { i: OrderItem; lang: 'en' | 'ru'; on: boolean; onTap: () => void; askedBy?: number; inStock?: number }) {
   const { t } = useTranslation();
   return (
     <button type="button" className="ask-row" aria-pressed={on} onClick={onTap} data-ask-part={i.id}>
       {on ? <IconCircleCheckFilled size={22} className="ask-check" data-on aria-hidden /> : <IconCircle size={22} stroke={1.6} className="ask-check" aria-hidden />}
       <span className="ask-row-name">{itemTitle(i, lang)}</span>
       {i.qty !== 1 && <span className="ask-row-note tnum">× {i.qty}</span>}
+      {!!inStock && (
+        <span className="ask-row-note ask-in-stock tnum" data-in-stock>
+          {t('stock.inStock')} · {t('stock.pcs', { n: inStock })}
+        </span>
+      )}
       {!!askedBy && (
         <span className="ask-row-note tnum" data-asked>
           {t('ask.partAsked', { n: askedBy })}

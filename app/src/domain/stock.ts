@@ -1,0 +1,186 @@
+import { canonicalMake } from './carCatalog';
+import { lineName } from './items';
+import { withMarkup } from './money';
+import { carOfLine, partWithoutCar } from './papers';
+import { carWordsOf, partName, partSimilarity } from './partMatch';
+import { pnKeys, samePn } from './partNumbers';
+import { catalogueCar } from './stockCars';
+import type { OrderItem, StockPart } from './types';
+import { enteredPrice, priceFromEntered, vatModeOf } from './vat';
+
+/*
+ * The garage's own stock (v1.24, the owner: «у нас в наличии есть несколько готовых автозапчастей и их нужно продавать. Мне нужно
+ * чтобы система показывала, если подходящий заказ будет и ему нужно такие же детали, которые у нас уже есть, чтобы не заказывать.
+ * Система должна подсказывать»). Pure, no AI:
+ *   - how many pieces of a stock part are left — what came onto the shelf less what the jobs' live lines took (`stockLeft`);
+ *     a line refused, cancelled, deleted gives its pieces back by itself;
+ *   - which job's line wants a part (to find, not bought, not from the customer — `wantsPart`);
+ *   - whether a stock part is that very part for that car (`stockFit`): its number — the very part, whatever its name; else the
+ *     same part by its name (0.9, as the history's prices — «TAIL LIGHT COVER» is not «TAIL LIGHT») and not another car: another
+ *     make, another model — never; for the same model — sure, for its make or a car not said — «проверьте, подходит ли»;
+ *   - what taking it writes on the line (`stockPatch`): the pieces taken, its cost, the customer's price by the garage's markup
+ *     on a draft without one (as «+ Цена» counts it), here — when all are.
+ */
+
+/** How sure a stock part is the line's: 3 — the same number; 2 — the same part for the same model; 1 — the same part, its car or the job's not said (or only the make). */
+export type StockNear = 1 | 2 | 3;
+
+export interface StockFit {
+  part: StockPart;
+  near: StockNear;
+  /** Pieces left on the shelf. */
+  left: number;
+}
+
+/** A job's line that holds pieces of the stock: taken and still live (not refused, cancelled, gone back to a seller). */
+export function holdsStock(i: Pick<OrderItem, 'fromStock' | 'approvalState' | 'procurementStatus'>): boolean {
+  return !!i.fromStock && i.approvalState !== 'declined' && i.approvalState !== 'cancelled' && i.procurementStatus !== 'returned' && i.procurementStatus !== 'cancelled';
+}
+
+/** Pieces of a stock part its live lines took. */
+export function stockTaken(part: Pick<StockPart, 'id'>, lines: Pick<OrderItem, 'fromStock' | 'approvalState' | 'procurementStatus'>[]): number {
+  return lines.reduce((n, i) => n + (holdsStock(i) && i.fromStock!.id === part.id ? i.fromStock!.qty : 0), 0);
+}
+
+/** Pieces of a stock part left: those that came onto the shelf less those its live lines took. */
+export function stockLeft(part: Pick<StockPart, 'id' | 'qty' | 'goneAt'>, lines: Pick<OrderItem, 'fromStock' | 'approvalState' | 'procurementStatus'>[]): number {
+  if (part.goneAt) return 0;
+  return Math.max(0, part.qty - stockTaken(part, lines));
+}
+
+/** A job's line that still wants its part: a part to find (not ordered, not here), not the customer's own, not taken off the stock. */
+export function wantsPart(i: OrderItem): boolean {
+  return (
+    i.kind === 'part' &&
+    !i.customerSupplied &&
+    !i.fromStock &&
+    !i.done &&
+    (i.procurementStatus ?? 'needed') === 'needed' &&
+    i.approvalState !== 'declined' &&
+    i.approvalState !== 'cancelled'
+  );
+}
+
+/** A stock part's car: as picked, else as its name says («CAMRY FRONT BUMPER» — Toyota Camry). */
+export function stockCar(p: Pick<StockPart, 'name' | 'make' | 'model'>): { make?: string; model?: string } {
+  if (p.make) return { make: p.make, ...(p.model ? { model: p.model } : {}) };
+  const c = carOfLine(p.name);
+  return { ...(c.make ? { make: c.make } : {}), ...(c.model ? { model: c.model } : {}) };
+}
+
+/** What the stock part is, without its car («CAMRY FRONT BUMPER» → «FRONT BUMPER»). */
+export function stockPartName(p: Pick<StockPart, 'name' | 'make'>): string {
+  const name = lineName(p.name.trim());
+  if (p.make) return name;
+  return partWithoutCar(name).trim() || name;
+}
+
+const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const sameMake = (a: string, b: string) => flat(canonicalMake(a)) === flat(canonicalMake(b));
+
+/** One model: the catalogue's same model (both known to it), else the same words — or one the other's longer name («Land Cruiser 200»). */
+function sameModel(make: string, a: string, b: string): boolean {
+  const ca = catalogueCar(make, a);
+  const cb = catalogueCar(make, b);
+  if (ca && cb) return ca.model === cb.model;
+  const x = flat(a);
+  const y = flat(b);
+  if (!x || !y) return false;
+  return x === y || (Math.min(x.length, y.length) >= 2 && (x.startsWith(y) || y.startsWith(x)));
+}
+
+/** The line a stock part is matched against: the part as named on the job, its number, the job's car. */
+export interface StockLine {
+  part: string;
+  partNumber?: string;
+  make?: string;
+  model?: string;
+}
+
+/** Whether a stock part is the line's part for the line's car, and how sure (0 — not it). */
+export function stockFit(p: Pick<StockPart, 'name' | 'make' | 'model' | 'partNumber'>, line: StockLine): 0 | StockNear {
+  // Both numbers known: the number says it — another number is another part, whatever the name.
+  if (pnKeys(p.partNumber).length && pnKeys(line.partNumber).length) return samePn(p.partNumber, line.partNumber) ? 3 : 0;
+  const car = stockCar(p);
+  // Another make's part is another part; another model's — too.
+  if (car.make && line.make && !sameMake(car.make, line.make)) return 0;
+  if (car.make && car.model && line.model && !sameModel(line.make ?? car.make, car.model, line.model)) return 0;
+  const cars = new Set([...carWordsOf(line.make, line.model), ...carWordsOf(car.make, car.model)]);
+  const lineText = partWithoutCar(lineName(line.part.trim())).trim() || line.part;
+  const sim = partSimilarity(partName(lineText, cars), partName(stockPartName(p), cars));
+  if (sim < 0.9) return 0;
+  return car.model && line.model ? 2 : 1;
+}
+
+/**
+ * The stock parts that fit each line that wants its part: those with pieces left, the surest first, then the most pieces. `lefts` —
+ * each stock part's pieces left (`stockLeft`).
+ */
+export function stockFits(lines: (OrderItem & { car?: { make?: string; model?: string } })[], stock: StockPart[], lefts: Map<string, number>): Map<string, StockFit[]> {
+  const out = new Map<string, StockFit[]>();
+  const shelf = stock.filter((p) => !p.goneAt && (lefts.get(p.id) ?? 0) > 0);
+  if (!shelf.length) return out;
+  for (const i of lines) {
+    if (!wantsPart(i)) continue;
+    const part = (i.titleEn || i.titleRu || '').trim();
+    if (!part) continue;
+    const line: StockLine = { part, ...(i.partNumber ? { partNumber: i.partNumber } : {}), ...(i.car?.make ? { make: i.car.make } : {}), ...(i.car?.model ? { model: i.car.model } : {}) };
+    const fits: StockFit[] = [];
+    for (const p of shelf) {
+      const near = stockFit(p, line);
+      if (near) fits.push({ part: p, near, left: lefts.get(p.id)! });
+    }
+    if (fits.length) out.set(i.id, fits.sort((a, b) => b.near - a.near || b.left - a.left || a.part.createdAt.localeCompare(b.part.createdAt)));
+  }
+  return out;
+}
+
+/**
+ * What taking `take` pieces of a stock part writes on the line: the pieces, the part's cost (its marks of the AI, an answer, the
+ * history go), its number and brand where the line has none; on a draft without a customer's price (or with the one an answer or
+ * the history put) — the price by the garage's markup in the line's VAT mode; here — when all its pieces are.
+ */
+export function stockPatch(
+  item: Pick<OrderItem, 'qty' | 'approvalState' | 'unitPriceFils' | 'unitGrossFils' | 'vatRateBp' | 'costFrom' | 'costBy' | 'partNumber' | 'brand'>,
+  part: Pick<StockPart, 'id' | 'costFils' | 'supplierId' | 'partNumber' | 'brand'>,
+  take: number,
+  at: string,
+  s: { defaultMarkupBp: number; vatRateBp: number; pricesIncludeVat: boolean },
+): Partial<OrderItem> {
+  const patch: Partial<OrderItem> = { fromStock: { id: part.id, qty: take, at }, costAi: undefined, costBy: undefined, costFrom: undefined };
+  if (part.costFils !== undefined) {
+    patch.costPriceFils = part.costFils;
+    patch.purchaseVatFils = undefined;
+    patch.supplierId = part.supplierId;
+    const byApp = (item.costFrom?.price !== undefined && item.unitPriceFils === item.costFrom.price) || (item.costBy?.price !== undefined && item.unitPriceFils === item.costBy.price);
+    if (item.approvalState === 'draft' && (!item.unitPriceFils || byApp)) {
+      const rate = item.vatRateBp || s.vatRateBp;
+      const mode = vatModeOf(item, s.pricesIncludeVat);
+      Object.assign(patch, priceFromEntered(enteredPrice({ unitPriceFils: withMarkup(part.costFils, s.defaultMarkupBp) }, rate, mode), rate, mode));
+    }
+  }
+  if (!item.partNumber?.trim() && part.partNumber) patch.partNumber = part.partNumber;
+  if (!item.brand?.trim() && part.brand) patch.brand = part.brand;
+  if (take >= item.qty) {
+    patch.procurementStatus = 'received';
+    patch.receivedAt = at;
+  }
+  return patch;
+}
+
+/** What a line had of what `stockPatch` writes — put back by «Отменить» and «Вернуть на склад». */
+export const stockBefore = (i: OrderItem): Partial<OrderItem> => ({
+  fromStock: i.fromStock,
+  costPriceFils: i.costPriceFils,
+  purchaseVatFils: i.purchaseVatFils,
+  supplierId: i.supplierId,
+  unitPriceFils: i.unitPriceFils,
+  unitGrossFils: i.unitGrossFils,
+  costAi: i.costAi,
+  costBy: i.costBy,
+  costFrom: i.costFrom,
+  partNumber: i.partNumber,
+  brand: i.brand,
+  procurementStatus: i.procurementStatus,
+  receivedAt: i.receivedAt,
+});

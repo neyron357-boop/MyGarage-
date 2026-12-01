@@ -963,6 +963,11 @@ export interface OrderItem {
    * until it is confirmed. A draft only (services/estimate.ts `setUnconfirmed`).
    */
   unconfirmed?: true;
+  /**
+   * v1.24: the part taken off the garage's own stock (`StockPart`, domain/stock.ts) — which one and how many pieces; not bought
+   * for this job. A line refused, cancelled or deleted gives them back by itself (the stock's «left» is counted from these).
+   */
+  fromStock?: { id: string; qty: number; at: string };
   createdAt: string;
 }
 
@@ -1038,6 +1043,38 @@ export interface PaperItem {
   said?: { part?: string; car?: string; brand?: string; kind?: 'oem' | 'aftermarket' | 'used' };
   /** v1.06: work done, not a part (an alignment, «… SKIMMING», «… FITTING»): kept, not offered as a part's price. */
   service?: true;
+}
+
+/**
+ * A part on the garage's own shelf (v1.24, the owner: «у нас в наличии есть несколько готовых автозапчастей и их нужно
+ * продавать… если подходящий заказ будет и ему нужны такие же детали — чтобы не заказывать; система должна подсказывать»).
+ * How many are left is not kept: `qty` came onto the shelf, the jobs' lines that took it (`OrderItem.fromStock`) say the rest
+ * (domain/stock.ts `stockLeft`). Written only by services/stock.ts.
+ */
+export interface StockPart {
+  id: string;
+  /** The part as named (capitals), maybe with its car («CAMRY FRONT BUMPER» — the car is read off it when none is picked). */
+  name: string;
+  partNumber?: string;
+  brand?: string;
+  kind?: 'oem' | 'aftermarket' | 'used';
+  /** For which car (none — any, or not known). */
+  make?: string;
+  model?: string;
+  /** Pieces that came onto the shelf. */
+  qty: number;
+  /** One piece's cost, without VAT (as a cost is typed); none — not known. */
+  costFils?: number;
+  /** Who sold it (a line put on the stock keeps its supplier). */
+  supplierId?: string;
+  /** Where it lies («полка 3», «склад»). */
+  place?: string;
+  /** A job's line it came off (put on the stock from a refused or cancelled job). */
+  fromItem?: string;
+  /** Taken off the list by hand (sold elsewhere, thrown away): not offered any more. */
+  goneAt?: string;
+  createdAt: string;
+  updatedAt?: string;
 }
 
 /**
