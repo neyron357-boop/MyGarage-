@@ -56,12 +56,18 @@ export default defineConfig(({ mode }) => {
           globPatterns: ['**/*.{js,mjs,css,html,woff2,ttf,png,svg,webmanifest}'],
           // The VIN reader's engine and model (~16 MB, public/ocr) are not part of the install: they are kept the
           // first time a VIN is read, and from then on read offline.
-          globIgnores: ['ocr/**'],
+          // The models' reference photos (v1.23, public/cars, ~600) neither: each is kept the first time a card shows it.
+          globIgnores: ['ocr/**', 'cars/**'],
           runtimeCaching: [
             {
               urlPattern: ({ url }) => url.pathname.includes('/ocr/'),
               handler: 'CacheFirst',
               options: { cacheName: 'mygarage-ocr', expiration: { maxEntries: 12 } },
+            },
+            {
+              urlPattern: ({ url }) => url.pathname.includes('/cars/'),
+              handler: 'CacheFirst',
+              options: { cacheName: 'mygarage-cars', expiration: { maxEntries: 300 } },
             },
           ],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,

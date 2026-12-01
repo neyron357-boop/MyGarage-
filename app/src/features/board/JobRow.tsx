@@ -12,6 +12,7 @@ import { haptic } from '../../ui/haptics';
 import { useOpenChat } from '../whatsapp/openChat';
 import { prefetchBundle, type OrderBundle } from '../../services/orders';
 import { List, ListRow, MediaImage, Money, PlateText } from '../../ui/components';
+import { StockCar } from '../../ui/StockCar';
 import { DeskMenu } from '../../ui/desk';
 import { useAction, useLang, usePhone } from '../../ui/hooks';
 import { LazySheet } from '../../ui/lazy';
@@ -167,7 +168,14 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
     <>
       <span className="job-mini-pic">
         <span className="car-thumb">
-          {cover ? <MediaImage id={cover} h={56} w={56} radius="0" /> : <IconCar size={28} stroke={1.6} aria-hidden />}
+          {cover ? (
+            <MediaImage id={cover} h={56} w={56} radius="0" />
+          ) : (
+            <>
+              <IconCar size={28} stroke={1.6} aria-hidden />
+              <StockCar make={b.vehicle.make} model={b.vehicle.model} />
+            </>
+          )}
         </span>
         {badge && (
           <span className="job-mini-badge" style={{ background: `var(--mantine-color-${badge.color}-filled)` }} title={t(`job.phase.${phase}`)}>
@@ -293,8 +301,10 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
               {cover ? (
                 <MediaImage id={cover} card h="100%" w="100%" radius="0" />
               ) : (
+                // Without one, its model's reference photo (v1.23) over the car drawn — the drawing stays where none loads.
                 <span className="job-card-art" aria-hidden>
                   <IconCar size={120} stroke={1.1} />
+                  <StockCar make={b.vehicle.make} model={b.vehicle.model} />
                 </span>
               )}
               <span className="job-card-shade" aria-hidden />

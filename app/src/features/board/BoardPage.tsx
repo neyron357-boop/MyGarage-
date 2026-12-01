@@ -23,6 +23,7 @@ import { archiveJob, phaseOf, setBoardStatus } from '../../services/flow';
 import { bundleAmountDue, loadOrderBundles, loadRowBundles, prefetchBundle, type OrderBundle } from '../../services/orders';
 import { useBoardView, type BoardTab } from '../../ui/boardView';
 import { EmptyState, List, ListRow, MediaImage, Money, PageHeader, PageSkeleton, PlateText, SearchField, StickyBar, undoToast, type TabItem } from '../../ui/components';
+import { StockCar } from '../../ui/StockCar';
 import { DataTable, type Column } from '../../ui/DataTable';
 import { DeskMenu, type DeskMenuItem } from '../../ui/desk';
 import { openTab } from '../../ui/deskTabs';
@@ -147,7 +148,16 @@ function DeskArchive({ jobs, byHand, covers, onBack }: { jobs: Job[]; byHand: Se
         const cover = covers?.get(j.b.vehicle.id);
         return (
           <span className="dt-who">
-            <span className="dt-thumb">{cover ? <MediaImage id={cover} h={40} w={40} radius="0" /> : <IconCar size={22} stroke={1.6} aria-hidden />}</span>
+            <span className="dt-thumb">
+              {cover ? (
+                <MediaImage id={cover} h={40} w={40} radius="0" />
+              ) : (
+                <>
+                  <IconCar size={22} stroke={1.6} aria-hidden />
+                  <StockCar make={j.b.vehicle.make} model={j.b.vehicle.model} />
+                </>
+              )}
+            </span>
             <span className="dt-main dt-clip">{name(j)}</span>
           </span>
         );

@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { carOwned, coverOf, MULKIYA_SIDES, mulkiyaOf, removeCarPhoto, restoreCarPhoto, rotateCarPhoto, setCover, setMulkiya, setVinPhoto, vinPhotoOf, type CarSlot, type MulkiyaSide } from '../../services/cover';
 import { carPhotoLater } from '../../services/carPhoto';
 import { MediaImage, undoToast } from '../../ui/components';
+import { StockCar, stockCarSrc } from '../../ui/StockCar';
 import { LazySheet } from '../../ui/lazy';
 import { AheadPill } from '../../ui/DateFields';
 import { dubaiDate, formatDate } from '../../domain/dates';
@@ -62,9 +63,10 @@ function useCarPhotoEdits(vehicleId: string) {
 /**
  * The car's main photo across the top of the job's card. Without one, a tap on the tile opens the camera
  * (one shot becomes the car's photo) and a long press the phone's photos; with one, a tap shows it full
- * screen (retake it or choose another), a long press chooses another from the photos.
+ * screen (retake it or choose another), a long press chooses another from the photos. Without one, its model's
+ * reference photo (v1.23, domain/stockCars.ts) in the photo's place — a tap still takes the car's own.
  */
-export function CarCover({ vehicleId, hideEmpty }: { vehicleId: string; hideEmpty?: boolean }) {
+export function CarCover({ vehicleId, make, model, hideEmpty }: { vehicleId: string; make: string; model: string; hideEmpty?: boolean }) {
   const { t } = useTranslation();
   const { run } = useAction();
   // The photo, and whether it is the car's own (one taken from a check-in act is not taken off here).
@@ -82,13 +84,24 @@ export function CarCover({ vehicleId, hideEmpty }: { vehicleId: string; hideEmpt
   );
   const edits = useCarPhotoEdits(vehicleId);
   if (!cover) return <div className="action-tile job-cover" data-empty="true" aria-hidden="true" />;
-  // A closed job shows the photo if the car has one — not a tile asking for it.
-  if (hideEmpty && !cover.id) return null;
+  const stock = !cover.id && !!stockCarSrc(make, model);
+  // A closed job shows the photo if the car has one (or its model's) — not a tile asking for it.
+  if (hideEmpty && !cover.id && !stock) return null;
   return (
     <>
       {cover.id ? (
         <button type="button" className="action-tile job-cover" aria-label={t('job.carPhoto')} {...pick.handlers} onClick={() => !pick.consumeClick() && setViewing(true)}>
           <MediaImage id={cover.id} card h="100%" w="100%" radius="0" />
+        </button>
+      ) : stock ? (
+        <button type="button" className="action-tile job-cover" data-stock="true" aria-label={t('job.carPhoto')} {...pick.handlers} onClick={() => !pick.consumeClick() && pick.camera()}>
+          <StockCar make={make} model={model} />
+          {!hideEmpty && (
+            <span className="job-cover-take">
+              <IconCameraPlus size={16} stroke={2.2} aria-hidden />
+              {t('job.carPhoto')}
+            </span>
+          )}
         </button>
       ) : (
         <button type="button" className="action-tile job-cover" data-empty="true" aria-label={t('job.carPhoto')} {...pick.handlers} onClick={() => !pick.consumeClick() && pick.camera()}>
@@ -124,12 +137,22 @@ export function CarCover({ vehicleId, hideEmpty }: { vehicleId: string; hideEmpt
   );
 }
 
-/** The car's main photo as a small square (a known car at check-in); a car symbol while there is none. */
+/** The car's main photo as a small square (a known car at check-in); its model's (v1.23), else a car symbol, while there is none. */
 export function CarThumb({ vehicleId, size = 56 }: { vehicleId: string; size?: number }) {
-  const cover = useScreenLiveQuery(async () => ({ id: await coverOf(vehicleId) }), [vehicleId]);
+  const cover = useScreenLiveQuery(async () => {
+    const [id, car] = await Promise.all([coverOf(vehicleId), db.vehicles.get(vehicleId)]);
+    return { id, make: car?.make ?? '', model: car?.model ?? '' };
+  }, [vehicleId]);
   return (
     <span className="car-thumb" style={{ width: size, height: size }}>
-      {cover?.id ? <MediaImage id={cover.id} h={size} w={size} radius="0" /> : <IconCar size={Math.round(size * 0.46)} stroke={1.6} aria-hidden />}
+      {cover?.id ? (
+        <MediaImage id={cover.id} h={size} w={size} radius="0" />
+      ) : (
+        <>
+          <IconCar size={Math.round(size * 0.46)} stroke={1.6} aria-hidden />
+          {cover && <StockCar make={cover.make} model={cover.model} />}
+        </>
+      )}
     </span>
   );
 }

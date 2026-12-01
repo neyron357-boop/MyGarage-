@@ -1884,7 +1884,7 @@ export function JobPage() {
     </Box>
   ) : (
     <Box className="surface" p="md" mb="lg">
-      <CarCover vehicleId={b.vehicle.id} hideEmpty={!open} />
+      <CarCover vehicleId={b.vehicle.id} make={b.vehicle.make} model={b.vehicle.model} hideEmpty={!open} />
       <Group gap="sm" wrap="nowrap" justify="space-between">
         {hasPlate(b.vehicle.plate) ? (
           <PlateText plate={b.vehicle.plate} size="card" />

@@ -40,6 +40,7 @@ import { useOpenChat } from '../whatsapp/openChat';
 import { prefetchBundle, type OrderBundle } from '../../services/orders';
 import type { BoardTab } from '../../ui/boardView';
 import { EmptyState, List, MediaImage, Money, PlateText, undoToast } from '../../ui/components';
+import { StockCar } from '../../ui/StockCar';
 import { DataTable, type Column, type TableSection } from '../../ui/DataTable';
 import { DeskMenu, type DeskMenuItem } from '../../ui/desk';
 import { openTab } from '../../ui/deskTabs';
@@ -189,7 +190,16 @@ function DeskCardView({ b, phase, cover, important, pinned, onMenu }: CardProps)
       }}
     >
       <button type="button" className="dcard-open" onPointerDown={() => prefetchBundle(id)} data-route={`/orders/${id}`} onClick={() => navigate(`/orders/${id}`)}>
-        <span className="dcard-pic">{cover ? <MediaImage id={cover} card h="100%" w="100%" radius="0" /> : <IconCar size={44} stroke={1.3} aria-hidden />}</span>
+        <span className="dcard-pic">
+          {cover ? (
+            <MediaImage id={cover} card h="100%" w="100%" radius="0" />
+          ) : (
+            <>
+              <IconCar size={44} stroke={1.3} aria-hidden />
+              <StockCar make={b.vehicle.make} model={b.vehicle.model} />
+            </>
+          )}
+        </span>
         <span className="dcard-body">
           <span className="dcard-row dcard-status">
             <StepLine f={f} phase={phase} lang={lang} t={t} />
@@ -289,7 +299,16 @@ function DeskList({ jobs, steps, covers, onMenu }: { jobs: DeskJob[]; steps: Pha
         const cover = covers?.get(j.b.vehicle.id);
         return (
           <span className="dt-who">
-            <span className="dt-thumb">{cover ? <MediaImage id={cover} h={40} w={40} radius="0" /> : <IconCar size={22} stroke={1.6} aria-hidden />}</span>
+            <span className="dt-thumb">
+              {cover ? (
+                <MediaImage id={cover} h={40} w={40} radius="0" />
+              ) : (
+                <>
+                  <IconCar size={22} stroke={1.6} aria-hidden />
+                  <StockCar make={j.b.vehicle.make} model={j.b.vehicle.model} />
+                </>
+              )}
+            </span>
             {/* The car, and under it what the job is about: the column takes the room the others leave. */}
             <span className="dlist-car">
               <span className="dt-main dt-clip">{of(j).name}</span>

@@ -2090,6 +2090,42 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
 .job-cover:active {
   transform: scale(0.98);
 }
+/* The model's reference photo (v1.23, ui/StockCar.tsx) where the car has none of its own: it fills its place over what
+   is drawn there (which shows again if it does not load). */
+.stock-car {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.car-thumb {
+  position: relative;
+}
+/* On the job: the model's photo in the photo's place, «Фото машины» on it — a tap takes the car's own. */
+.job-cover[data-stock] {
+  background: var(--app-soft);
+}
+.job-cover-take {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.5);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
 /* Swipe a row (ui/swipe.ts), like the iPhone's lists: the row's content slides with the finger, the
    action under it grows from its edge — the trailing one from the right, the leading one from the left.
    Past half the row the button's symbol swells: letting go there does the action. */
