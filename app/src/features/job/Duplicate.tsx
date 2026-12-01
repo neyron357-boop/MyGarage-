@@ -18,10 +18,11 @@ import { haptic } from '../../ui/haptics';
 export function DuplicateSheet({ b, opened, onClose, onMake, busy }: { b: OrderBundle; opened: boolean; onClose: () => void; onMake: (itemIds: string[]) => void; busy?: boolean }) {
   const { t } = useTranslation();
   const lines = useMemo(() => copyableLines(b.items), [b.items]);
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(lines.map((i) => i.id)));
-  // Opened: every line picked.
+  // Nothing picked when it opens (v1.18.5, stress audit В4: every line was — the copy charged them twice): the lines to move
+  // are tapped, «Все» picks them all.
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
   useEffect(() => {
-    if (opened) setPicked(new Set(lines.map((i) => i.id)));
+    if (opened) setPicked(new Set());
     // (the lines of the moment it opened)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened]);

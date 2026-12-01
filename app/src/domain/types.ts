@@ -488,7 +488,7 @@ export interface Order {
    * A copy of another job (v1.17, the owner: «дублирование заказа… разделить на два инвойса»): the same visit — the groups and
    * the wash are not told of it again (services/waAuto.ts `liveJob`); its number is shown on the copy.
    */
-  copyOf?: { id: string; number: number };
+  copyOf?: { id: string; number: number; /** v1.18.5 (В4): the original's lines copied — the original says they are in the copy too. */ itemIds?: string[] };
   /** The car's mileage on this visit, km (v0.44): read off the odometer's photo when sure, or typed / looked at. */
   mileageKm?: number;
   /** What the odometer's photo was read as when not sure, best first ([] — nothing read): waits to be looked at. */

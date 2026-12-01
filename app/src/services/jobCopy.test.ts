@@ -44,7 +44,7 @@ describe('v1.17: a job’s copy', () => {
     const c = await duplicateJob(o.id, [discs.id]);
     const b = (await loadOrderBundle(c.id))!;
     expect(c.number).toBeGreaterThan(o.number);
-    expect(c.copyOf).toEqual({ id: o.id, number: o.number });
+    expect(c.copyOf).toEqual({ id: o.id, number: o.number, itemIds: [discs.id] });
     expect([c.customerId, c.vehicleId, c.complaint, c.docLanguage, c.arrivedAt]).toEqual([o.customerId, o.vehicleId, o.complaint, o.docLanguage, o.arrivedAt]);
     // only the discs — a draft with the original's price, cost, supplier, number, brand; where the purchase stands (fitted, as
     // the original's invoice left it — the same part)
@@ -146,5 +146,15 @@ describe('v1.17: what a line keeps', () => {
   it('the lines a copy can take: drafts, sent, agreed — not refused, cancelled or the discount', () => {
     const ls = [line({ id: 'a', approvalState: 'draft', position: 1 }), line({ id: 'b', approvalState: 'declined' }), line({ id: 'c', approvalState: 'cancelled' }), line({ id: 'd', kind: 'discount' }), line({ id: 'e', approvalState: 'pending', position: 0 })];
     expect(copyableLines(ls).map((i) => i.id)).toEqual(['e', 'a']);
+  });
+});
+
+describe('v1.18.5 — the stress audit of 30/11, block В', () => {
+  it('В4: the copy remembers which of the original’s lines it took', async () => {
+    const o = await job();
+    const pads = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'FRONT BRAKE PADS', unitPriceFils: 30000 });
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'FRONT BRAKE DISCS', unitPriceFils: 50000 });
+    const c = await duplicateJob(o.id, [pads.id]);
+    expect(c.copyOf?.itemIds).toEqual([pads.id]);
   });
 });

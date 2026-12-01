@@ -275,6 +275,15 @@ async function launchBrowser() {
     // hover keeps a Mantine banner up — a phone has none), and the next one wait behind it.
     await page.mouse.move(2, 2);
   };
+  /**
+   * v1.18.5 (the stress audit of 30/11, В7): «Согласен лично» takes two taps — the round ✓, then «Согласен лично · N»;
+   * «Согласен» on «Ждём» one.
+   */
+  const agree = async () => {
+    await agree();
+    const sure = page.locator('[data-agreed-in-person-sure]');
+    if (await sure.waitFor({ timeout: 1500 }).then(() => true, () => false)) await sure.click();
+  };
   /** The board's lists as «Фильтры» names them, in their order. */
   const filterNames = async () => {
     const sheet = await filters();
@@ -365,6 +374,8 @@ async function launchBrowser() {
     const newPrice = String((was.gross + 5000) / 100).replace('.', ',');
     await dlg.getByLabel('Изменить цену').fill(newPrice);
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
+    // v1.18.5 (the stress audit of 30/11, В3): an agreed line's new price — who agrees is asked.
+    await dlg.locator('[data-reprice-person]').click();
     const [whole, cents = ''] = newPrice.split(',');
     const shown = new RegExp(whole.replace(/\B(?=(\d{3})+$)/g, '[\\s\\u00a0\\u202f]?') + ',' + cents.padEnd(2, '0'));
     await dlg.getByRole('button', { name: 'Изменить цену' }).filter({ hasText: shown }).waitFor();
@@ -846,7 +857,7 @@ async function launchBrowser() {
     await page.getByText('Открыть чат').waitFor();
     await page.locator('.mantine-Modal-close').first().click();
     // The customer agrees in person: the work starts, the part is marked as here.
-    await page.getByRole('button', { name: 'Согласен' }).click();
+    await agree();
     await page.locator('.screen[data-role="top"]').getByText('В работе').first().waitFor();
     await page.locator('.list-row').filter({ hasText: 'CABIN FILTER' }).first().click();
     await dlg.getByText('Есть', { exact: true }).click();
@@ -1046,7 +1057,7 @@ async function launchBrowser() {
     // v0.81: added in the quick sheet; «+ Цена» — what we pay them (its cost) and the customer's price.
     await addLine('service', 'Car wash', { cost: 25, price: 35 });
     await front('.list-row').filter({ hasText: 'CAR WASH' }).waitFor();
-    await page.getByRole('button', { name: 'Согласен' }).first().click();
+    await agree();
     await page.waitForTimeout(600);
     await front('.list-row').filter({ hasText: 'CAR WASH' }).first().click();
     await dlg.getByRole('button', { name: /^Оплатить/ }).click();
@@ -1258,7 +1269,7 @@ async function launchBrowser() {
     await page.getByRole('button', { name: 'Принять' }).click();
     const dlg = page.getByRole('dialog');
     await addLine('labor', 'Warranty rework', { price: '200' });
-    await page.getByRole('button', { name: 'Согласен' }).click();
+    await agree();
     await page.getByRole('button', { name: /^Готово/ }).click();
     await dlg.getByRole('button', { name: 'Выписать инвойс' }).click();
     await page.getByRole('button', { name: 'Оплата · 210,00 AED' }).waitFor();
@@ -1306,7 +1317,7 @@ async function launchBrowser() {
     await page.getByRole('button', { name: 'Принять', exact: true }).click();
     const dlg = page.getByRole('dialog');
     await addLine('labor', 'Gearbox repair', { price: '1000' });
-    await page.getByRole('button', { name: 'Согласен' }).click();
+    await agree();
     await page.getByRole('button', { name: /^Готово/ }).click();
     await dlg.getByRole('button', { name: 'Выписать инвойс' }).click();
     await page.getByRole('button', { name: 'Оплата · 1 050,00 AED' }).waitFor();
@@ -1339,7 +1350,7 @@ async function launchBrowser() {
     await dlg.getByLabel('Цена за шт.').fill('30');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
     await page.getByRole('button', { name: 'Клиенту · 252,00 AED' }).waitFor();
-    await page.getByRole('button', { name: 'Согласен' }).click();
+    await agree();
     await page.getByRole('button', { name: 'Готово · 252,00 AED' }).waitFor();
     // Agreed: the price on the line's sheet is a button; the new one is agreed in person.
     await front('.list-row').filter({ hasText: 'Front brake pads replacement' }).click();
@@ -1349,6 +1360,7 @@ async function launchBrowser() {
     await price.fill('100');
     await shot('35-price-edit');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
+    await dlg.locator('[data-reprice-person]').click();
     await dlg.getByRole('button', { name: 'Изменить цену' }).filter({ hasText: '100,00' }).waitFor();
     await shot('35a-price-changed');
     await page.locator('.mantine-Modal-close').first().click();
@@ -1361,6 +1373,7 @@ async function launchBrowser() {
     await dlg.getByText(/= 100,00/).waitFor();
     await shot('35b-price-per-unit');
     await price.press('Enter');
+    await dlg.locator('[data-reprice-person]').click();
     await dlg.getByRole('button', { name: 'Изменить цену' }).filter({ hasText: '100,00' }).waitFor();
     await page.locator('.mantine-Modal-close').first().click();
     await page.getByRole('button', { name: 'Готово · 200,00 AED' }).waitFor();
@@ -1374,7 +1387,8 @@ async function launchBrowser() {
     if (JSON.stringify(kept) !== JSON.stringify({ kinds: ['initial', 'price_change', 'price_change'], first: [12600, 12600], changed: [[12600, 10000], [12600, 10000]] })) throw new Error('the price change must keep what was agreed: ' + JSON.stringify(kept));
     // Waiting for the answer: a new price takes the line back — the job asks to send the price again.
     await addLine('labor', 'Brake fluid flush', { price: '80' });
-    await page.getByRole('button', { name: 'Клиенту · 284,00 AED' }).waitFor();
+    // v1.18.5 (the stress audit of 30/11, В9): lines agreed already — «Клиенту» says what goes now (80 + 5 % VAT), not the job.
+    await page.getByRole('button', { name: 'Клиенту · 84,00 AED' }).waitFor();
     await page.evaluate(async (orderId) => {
       const { sendVersion } = await import('/src/services/estimate.ts');
       await sendVersion(orderId, { via: 'whatsapp' });
@@ -1386,7 +1400,7 @@ async function launchBrowser() {
     await price.fill('70');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
     await dlg.waitFor({ state: 'hidden' });
-    await page.getByRole('button', { name: 'Клиенту · 270,00 AED' }).waitFor();
+    await page.getByRole('button', { name: 'Клиенту · 70,00 AED' }).waitFor();
     await shot('35c-price-back-to-send', true);
   });
   await step('v0.7: due time, notes, offers, return terms, work outside, mechanic, report', async () => {
@@ -1563,7 +1577,7 @@ async function launchBrowser() {
     await shot('34c-outside');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
     await page.locator('.list-row', { hasText: 'Bumper paint' }).getByText(/Отдать/).waitFor();
-    await page.getByRole('button', { name: 'Согласен' }).click();
+    await agree();
     await page.locator('.screen[data-role="top"]').getByText('В работе').first().waitFor();
     // Bought: the seller takes it back within 7 days, the receipt photo kept with the line.
     await page.locator('.list-row', { hasText: 'Headlight LH' }).first().click();
@@ -1713,7 +1727,7 @@ async function launchBrowser() {
     if (await line('Wheel alignment').locator('.swipe-btn', { hasText: 'Удалить' }).count()) throw new Error('a swipe uncovered a button on a draft line');
     await shot('36a-line-swipe');
     // Agreed in person; a swipe right marks the work done, the line steps back.
-    await page.getByRole('button', { name: 'Согласен' }).click();
+    await agree();
     await page.locator('.screen[data-role="top"]').getByText('В работе').first().waitFor();
     // v0.99 (audit З9): a long swipe only uncovers «Сделано» — its tap does it.
     await swipe(line('Oil change'), 1);
@@ -3553,7 +3567,7 @@ async function launchBrowser() {
     if (earlier) await front('.day-chip').filter({ hasText: 'Вчера' }).waitFor();
     // «Готово» offers its own day for the invoice.
     await page.evaluate(async (id) => (await import('/src/services/estimate.ts')).addItem(id, { kind: 'labor', block: 'A', titleEn: 'Gearbox oil change', qty: 1, unitPriceFils: 20000 }), made.id);
-    await page.getByRole('button', { name: 'Согласен' }).click();
+    await agree();
     await page.getByRole('button', { name: /^Готово/ }).click();
     await dlg.locator('button.day-pill-input').filter({ hasText: earlier ? 'Вчера' : 'Сегодня' }).waitFor();
     await shot('46b-invoice-day');

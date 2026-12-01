@@ -225,7 +225,7 @@ export async function closeUnpaid(orderId: string, via?: 'owner'): Promise<Leave
  * the price goes in as a version of its own (`agreeNewPrice`). The journal keeps the old and the new
  * price. Returns what the line is now; null — the same price, nothing changed.
  */
-export async function repriceLine(itemId: string, unitGrossFils: number): Promise<'draft' | 'agreed' | null> {
+export async function repriceLine(itemId: string, unitGrossFils: number, how: 'in_person' | 'send' = 'in_person'): Promise<'draft' | 'agreed' | null> {
   const item = await db.items.get(itemId);
   if (!item) throw new AppError('err.notFound');
   if (!canReprice(item)) throw new AppError('err.itemSent');
@@ -236,12 +236,15 @@ export async function repriceLine(itemId: string, unitGrossFils: number): Promis
   const from = itemAmounts(item).gross;
   const to = itemAmounts({ ...item, ...price }).gross;
   if (to === from) return null;
-  const waiting = item.approvalState === 'pending';
+  // An agreed line whose new price goes to the customer (v1.18.5, stress audit В3: the new price was written «agreed in person»
+  // with no question): a draft again at the new price, sent with the next quote.
+  const waiting = item.approvalState === 'pending' || how === 'send';
   // A discount given as an amount stays as it is: the lines must still be worth more than it.
   const next = items.map((i): OrderItem => (i.id === itemId ? { ...i, ...price, approvalState: waiting ? 'draft' : i.approvalState } : i));
   if (grossOf(discountBase(next)) + grossOf(discountLines(next)) < 0) throw new AppError('err.discountTooBig');
   if (waiting) {
-    await withdrawItems([itemId]);
+    if (item.approvalState === 'pending') await withdrawItems([itemId]);
+    else await reviseLine(itemId);
     await updateItem(itemId, price);
   } else {
     await agreeNewPrice(item, price);

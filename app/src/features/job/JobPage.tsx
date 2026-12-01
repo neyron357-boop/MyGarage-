@@ -448,13 +448,39 @@ function PriceField({ item, onDone }: { item: OrderItem; onDone: (now: 'draft' |
   const { run, busy } = useAction();
   const [value, setValue] = useState<number | undefined>(() => unitGross(item));
   const several = item.qty !== 1;
-  const save = () =>
+  // An agreed line: who agrees to the new price is asked (v1.18.5, stress audit В3) — the customer in person, or it goes to him.
+  const agreed = item.approvalState === 'approved';
+  const [asking, setAsking] = useState(false);
+  const was = unitGross(item);
+  const save = (how?: 'in_person' | 'send') =>
     run(async () => {
       if (!value) return;
-      const now = await repriceLine(item.id, value);
+      if (agreed && !how && value !== was) return setAsking(true);
+      const now = await repriceLine(item.id, value, how ?? 'in_person');
       if (now) haptic('light');
+      if (now === 'agreed')
+        undoToast(t('job.priceAgreed', { sum: formatAed(value) }), t('common.undo'), () =>
+          void (async () => {
+            await reviseLine(item.id);
+            await updateItem(item.id, unitGrossPrice(item, was));
+          })(),
+        );
       onDone(now);
     });
+  if (asking)
+    return (
+      <Stack gap="xs" className="rise-enter" data-reprice-ask>
+        <Text size="sm" fw={600}>
+          {t('job.newPriceWho', { sum: formatAed(value ?? 0) })}
+        </Text>
+        <Button color="green" loading={busy} leftSection={<IconCheck size={18} />} onClick={() => void save('in_person')} data-reprice-person>
+          {t('job.newPricePerson')}
+        </Button>
+        <Button variant="light" loading={busy} leftSection={<IconSend size={18} />} onClick={() => void save('send')} data-reprice-send>
+          {t('job.newPriceSend')}
+        </Button>
+      </Stack>
+    );
   return (
     <div className="rise-enter">
       <Group gap="sm" wrap="nowrap" onKeyDown={(e) => e.key === 'Enter' && void save()}>
@@ -462,7 +488,7 @@ function PriceField({ item, onDone }: { item: OrderItem; onDone: (now: 'draft' |
           {/* What the figure is (v1.18.4, stress audit Б2: a price with VAT here, without it in «+ Цена», no word on it). */}
           <MoneyInput label={undefined} ariaLabel={t('job.changePrice')} value={value} onChange={setValue} autoFocus leftSection={several ? `${item.qty} ×` : undefined} description={several ? t('price.grossEach') : t('price.withVat')} />
         </Box>
-        <ActionIcon size={44} radius="xl" variant="filled" loading={busy} disabled={!value} aria-label={t('common.save')} onClick={() => void save()}>
+        <ActionIcon size={44} radius="xl" variant="filled" loading={busy} disabled={!value} aria-label={t('common.save')} onClick={() => void save()} data-reprice-save>
           <IconCheck size={22} />
         </ActionIcon>
       </Group>
@@ -858,6 +884,20 @@ export function JobPage() {
   // Paid in full: «Выдать» takes the place of «Оплата» — a moment before it can be tapped, so the second tap of habit
   // does not hand the car over (v1.18.2, audit Г7).
   const outFresh = useFreshStep(phase ? phase === 'out' : undefined);
+  // «Согласен лично» in two taps (v1.18.5, stress audit В7: the round ✓ sat by «Клиенту» under the thumb, and «Готово» took its
+  // place at once): the first turns it into «Согласен лично · N», the second agrees; it folds back by itself.
+  const [agreeArmed, setAgreeArmed] = useState(false);
+  useEffect(() => {
+    if (!agreeArmed) return;
+    const id = window.setTimeout(() => setAgreeArmed(false), 4000);
+    return () => window.clearTimeout(id);
+  }, [agreeArmed]);
+  // Its copies (v1.17) and the lines of it they took (v1.18.5, stress audit В4: nothing on the original said the lines were in
+  // the copy too — both invoiced them).
+  const copies = useScreenLiveQuery(
+    async () => (b ? (await db.orders.where('vehicleId').equals(b.order.vehicleId).toArray()).filter((o) => o.copyOf?.id === b.order.id && o.stage !== 'cancelled') : []),
+    [b?.order.id, b?.order.vehicleId],
+  );
   // A newer answer of a supplier moved a draft's price (v1.18.4, Б6): said, briefly.
   useEffect(
     () =>
@@ -1319,10 +1359,15 @@ export function JobPage() {
     />
   ) : null;
   const hasAgreed = live.some((i) => i.kind !== 'discount' && i.approvalState === 'approved');
+  // With lines agreed already, «Клиенту» says what goes now — not the whole job (v1.18.5, stress audit В9: «Клиенту · 1 800» for
+  // 300 added).
+  const sendGross = live.filter((i) => i.kind !== 'discount' && isToSend(i)).reduce((s, i) => s + itemAmounts(i).gross, 0);
   // What «Готово» agrees in person on the way (v0.99, audit С16): said in its sheet.
   const toAgree = live.filter((i) => i.kind !== 'discount' && isToSend(i)).length;
   // Lines at 0 AED going into the invoice (the audit of 30/11, В1): said in «Готово» — a warranty line may be free, a part
   // agreed before its price was typed must not be.
+  // The lines «Готово» invoices: agreed or still to agree, not the discount (said as the sum).
+  const invoiceLinesShown = live.filter((i) => i.kind !== 'discount' && (i.approvalState === 'approved' || isToSend(i) || isAwaitingClient(i)));
   const freeLines = live.filter((i) => i.kind !== 'discount' && !i.customerSupplied && (i.approvalState === 'approved' || isToSend(i)) && itemAmounts(i).gross === 0);
   // v0.99 (audit С1): the options went and none is chosen yet — «Варианты отправлены», and the bar is «Вариант N · сумма»
   // (its «Клиенту · сумма» was every line, the original and the copy at once).
@@ -1417,9 +1462,12 @@ export function JobPage() {
   const agreeAll = () =>
     run(async () => {
       const ids = live.filter((i) => i.kind !== 'discount' && (isToSend(i) || isAwaitingClient(i))).map((i) => i.id);
+      // The lines that went to the customer are agreed the way they went (WhatsApp, a call — `answer`), only those never sent
+      // «in person»: the toast says «лично» only then (v1.18.5, stress audit В8).
+      const sentToo = live.some((i) => i.kind !== 'discount' && isAwaitingClient(i));
       await approveAll(oid);
       haptic('success');
-      undoToast(t('job.agreedN', { n: ids.length }), t('common.undo'), () =>
+      undoToast(t(sentToo ? 'job.answeredN' : 'job.agreedN', { n: ids.length }), t('common.undo'), () =>
         void run(async () => {
           for (const id of ids) if ((await db.items.get(id))?.approvalState === 'approved') await reviseLine(id);
         }),
@@ -1507,17 +1555,23 @@ export function JobPage() {
           // Not while a part has no price (v1.06.1, the audit of 29/11: a grey button that could not be tapped squeezed «Цена · 2»
           // under «＋»): the price first, then the customer. v1.06.2 (the design audit: «Send · 409.50» squeezed to «nd · 409.5»):
           // a round ✓ — its name for the finger that holds it and for screen readers; the main button whole.
-          <ActionIcon variant="default" size={48} radius="xl" loading={busy} onClick={agreeAll} aria-label={t('job.agreedInPerson')} title={t('job.agreedInPerson')} className="bar-round" data-agreed-in-person>
-            <IconCheck size={22} stroke={2.4} />
-          </ActionIcon>
+          agreeArmed ? (
+            <Button color="green" loading={busy} leftSection={<IconCheck size={18} />} onClick={() => (setAgreeArmed(false), agreeAll())} style={{ flex: 1 }} data-agreed-in-person-sure>
+              {t('job.agreedInPersonN', { n: live.filter((i) => i.kind !== 'discount' && (isToSend(i) || isAwaitingClient(i))).length })}
+            </Button>
+          ) : (
+            <ActionIcon variant="default" size={48} radius="xl" loading={busy} onClick={() => (haptic('selection'), setAgreeArmed(true))} aria-label={t('job.agreedInPerson')} title={t('job.agreedInPerson')} className="bar-round" data-agreed-in-person>
+              <IconCheck size={22} stroke={2.4} />
+            </ActionIcon>
+          )
         )}
-        {unpriced.length > 0 ? (
+        {agreeArmed ? null : unpriced.length > 0 ? (
           <Button color="orange" loading={busy} leftSection={<IconTag size={18} />} onClick={() => openPrice(unpriced[0])} style={{ flex: 1 }} data-price-missing>
             {t('job.priceMissing', { n: unpriced.length })}
           </Button>
         ) : (
           <Button loading={busy} leftSection={<IconSend size={18} />} onClick={toClient} style={{ flex: 1, minWidth: 0 }} data-to-client>
-            {optionsFirst ? t('qo.toClientN', { n: toChoose.length }) : `${t('job.toClient')} · ${formatAed(sum.gross)}`}
+            {optionsFirst ? t('qo.toClientN', { n: toChoose.length }) : `${t('job.toClient')} · ${formatAed(hasAgreed ? sendGross : sum.gross)}`}
           </Button>
         )}
       </Group>
@@ -1968,6 +2022,14 @@ export function JobPage() {
             ))}
           </div>
         )}
+        {copies?.map((c) => {
+          const also = live.filter((i) => c.copyOf?.itemIds?.includes(i.id));
+          return also.length ? (
+            <Text key={c.id} size="sm" c="orange.7" fw={600} mt="sm" data-also-in-copy={c.number}>
+              {t('jobCopy.alsoIn', { lines: also.map((i) => lineName(i.titleEn || i.titleRu || '')).join(', '), n: c.number })}
+            </Text>
+          ) : null;
+        })}
         {live.length > 0 && (
           <Box mt="lg">
             <List>
@@ -2237,6 +2299,24 @@ export function JobPage() {
             </Button>
           </Group>
         )}
+        {/* What goes on it (v1.18.5, stress audit В6: the window said only the sum): up to six lines, «ещё N». */}
+        <Stack gap={2} mt="sm" data-invoice-lines>
+          {invoiceLinesShown.slice(0, 6).map((i) => (
+            <Group key={i.id} justify="space-between" wrap="nowrap" gap="sm">
+              <Text size="sm" lineClamp={1}>
+                {itemTitle(i, lang)}
+              </Text>
+              <Text size="sm" className="tnum" style={{ flexShrink: 0 }}>
+                {formatAed(itemAmounts(i).gross, lang)}
+              </Text>
+            </Group>
+          ))}
+          {invoiceLinesShown.length > 6 && (
+            <Text size="sm" c="dimmed">
+              {t('invoice.moreLines', { n: invoiceLinesShown.length - 6 })}
+            </Text>
+          )}
+        </Stack>
         <Group mt="sm" justify="space-between" wrap="nowrap" gap="sm">
           <Text fw={700} fz={20}>
             <Money fils={sum.gross} display />

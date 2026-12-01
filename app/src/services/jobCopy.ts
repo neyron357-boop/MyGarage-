@@ -58,7 +58,7 @@ export async function duplicateJob(orderId: string, itemIds?: string[]): Promise
       ...(from.notifyOff ? { notifyOff: true } : {}),
       // its labour charge left on the original (or taken off by hand there) — the app does not add one to the copy
       ...(from.labourOff || (all.some(isCharge) && !lines.some(isCharge)) ? { labourOff: true as const } : {}),
-      copyOf: { id: from.id, number: from.number },
+      copyOf: { id: from.id, number: from.number, itemIds: lines.map((i) => i.id) },
       stageChangedAt: now,
       // typed in after the fact: made on its day, as the original (the board and «Был N д назад» read the day it came)
       createdAt: from.backdated ? (from.arrivedAt ?? from.createdAt) : now,

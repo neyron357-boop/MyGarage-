@@ -1352,6 +1352,11 @@ export const en: typeof ru = {
     priceMovedBy: 'Price moved by an answer of {{who}}',
     agreedOne: 'Agreed: {{name}}',
     refusedOne: 'Refused: {{name}}',
+    priceAgreed: 'New price {{sum}} · agreed in person',
+    newPriceWho: 'New price {{sum}} — does the customer know?',
+    newPricePerson: 'Customer agrees in person',
+    newPriceSend: 'Send to the customer',
+    agreedInPersonN: 'Agreed in person · {{n}}',
     hist: { fill: 'Prices from history · {{n}}', fillNote: 'As bought for this car', put: 'Set', done: 'Prices from history: {{n}}', one: 'Cost {{price}} · {{who}}', told: 'quote', set: 'set', each: 'each' },
     // v1.05.1: this part for this model was bought before (a supplier's invoice).
     boughtBefore: 'Bought from {{who}} · {{price}}',
@@ -1486,6 +1491,7 @@ export const en: typeof ru = {
     amendText: '{{number}} is cancelled by a credit note. The new invoice — with “Done”.',
   },
   invoice: {
+    moreLines: '{{n}} more',
     confirmTitle: 'Issue the invoice?',
     noTrnShort: 'A company with no TRN — a simplified one',
     addTrn: 'Add the TRN',
@@ -3045,7 +3051,7 @@ export const en: typeof ru = {
     footer: 'All sums in AED with VAT',
   },
   // v1.17: a copy of the job — the same customer, car and visit, the lines picked as drafts.
-  jobCopy: { title: 'Copy of the job', lines: 'Lines', make: 'Make a copy · {{n}}', makeEmpty: 'Make a copy without lines', noLines: 'No lines — the copy takes the customer and the car', made: 'Copy #{{n}}', of: 'copy of #{{n}}' },
+  jobCopy: { title: 'Copy of the job', lines: 'Lines', make: 'Make a copy · {{n}}', makeEmpty: 'Make a copy without lines', noLines: 'No lines — the copy takes the customer and the car', made: 'Copy #{{n}}', of: 'copy of #{{n}}', alsoIn: '{{lines}} — also on the copy #{{n}}' },
   quick: {
     title: 'Quick actions',
     job: {
