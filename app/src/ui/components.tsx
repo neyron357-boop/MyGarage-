@@ -497,38 +497,24 @@ function DeskBack({ to }: { to?: string }) {
 }
 
 /**
- * Screen header like iOS: a translucent navigation bar (back, actions, and the title once the large
- * one has scrolled under it) above a large title that fades as it goes. On a phone the bar lives
- * outside the screen's scroll view, so it never moves when the content bounces.
+ * The phone's screen header (design/calm, the owner's calibration 01/12/2026: «компактная строка», not the 34-pt large
+ * title — docs/design/DESIGN.md): one bar — back, the screen's name at the left, its buttons at the right. What stood over
+ * and under the large title (the job's number and day, its VIN) is a small line right under the bar. The bar lives
+ * outside the screen's scroll view, so it never moves when the content bounces; once content scrolls under it, its
+ * canvas shows. `inline` (WhatsApp's chat head) and `lead` keep their own bar, the title in it as before.
  */
 function PhoneHeader({ title, back, right, subtitle, eyebrow, inline, lead }: HeaderProps) {
   const screen = useScreen();
   const barRef = useRef<HTMLDivElement>(null);
-  const headRef = useRef<HTMLElement>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
-  const [compact, setCompact] = useState(false);
   useEffect(() => {
-    const title = titleRef.current;
-    const head = headRef.current;
-    if (!title || !head) return;
     const target: HTMLElement | Window = screen?.scroller.current ?? window;
     let frame = 0;
-    // Written only when they change: a scroll far below the title touches no style at all.
-    let shownO = '';
+    // Written only when it changes: a scroll far below the top touches no style at all.
     let shownScrolled = '';
     const update = () => {
       frame = 0;
       const bar = barRef.current;
-      const barBottom = bar?.getBoundingClientRect().bottom ?? 44;
-      // How much of the large title is still below the bar: it fades over its last 28 px.
-      const left = title.getBoundingClientRect().bottom - barBottom;
-      const o = Math.max(0, Math.min(1, left / 28)).toFixed(2);
-      if (o !== shownO) {
-        shownO = o;
-        head.style.setProperty('--title-o', o);
-      }
-      setCompact(left <= 8);
-      // Content under the bar: the scroll edge shows (iOS 26).
+      // Content under the bar: its canvas shows.
       const y = target instanceof Window ? target.scrollY : target.scrollTop;
       const scrolled = String(y > 2);
       if (bar && scrolled !== shownScrolled) {
@@ -541,23 +527,27 @@ function PhoneHeader({ title, back, right, subtitle, eyebrow, inline, lead }: He
     };
     update();
     target.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', schedule);
     return () => {
       cancelAnimationFrame(frame);
       target.removeEventListener('scroll', schedule);
-      window.removeEventListener('resize', schedule);
     };
-  }, [screen, inline]);
+  }, [screen]);
+  const calm = !inline && !lead;
   const bar = (
-    <div className="nav-bar" data-compact={inline || compact} data-inline={inline || undefined} data-lead={lead ? true : undefined} ref={barRef}>
+    <div className="nav-bar" data-compact={!!inline} data-calm={calm || undefined} data-inline={inline || undefined} data-lead={lead ? true : undefined} ref={barRef}>
       <div className="nav-left" style={{ minWidth: 0 }}>
         {back && <BackButton to={typeof back === 'string' ? back : undefined} />}
         {lead}
       </div>
-      {!lead && (
-        <div className="nav-title" aria-hidden>
-          {title}
-        </div>
+      {calm ? (
+        // The screen's heading itself (it was the large title's): «.large-title» kept for the checks that read it.
+        <h1 className="nav-title large-title">{title}</h1>
+      ) : (
+        !lead && (
+          <div className="nav-title" aria-hidden>
+            {title}
+          </div>
+        )
       )}
       <div className="nav-right">{right}</div>
     </div>
@@ -565,16 +555,13 @@ function PhoneHeader({ title, back, right, subtitle, eyebrow, inline, lead }: He
   return (
     <>
       {screen ? createPortal(bar, screen.nav) : bar}
-      {!inline && (
-      <header className="page-head" ref={headRef}>
+      {calm && (eyebrow || subtitle) && (
+      <header className="page-head" data-calm>
         {eyebrow && (
           <div className="page-eyebrow">{eyebrow}</div>
         )}
-        <h1 ref={titleRef} className="large-title">
-          {title}
-        </h1>
         {subtitle && (
-          <Text size="sm" c="dimmed" component="div" mt={4}>
+          <Text size="sm" c="dimmed" component="div" mt={2}>
             {subtitle}
           </Text>
         )}

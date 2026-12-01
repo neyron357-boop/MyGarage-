@@ -34,4 +34,11 @@ describe('the board view on this device', () => {
     expect(since.hidden).toEqual(['look']);
     expect(DEFAULT_VIEW.order.filter((k) => !DEFAULT_VIEW.hidden.includes(k))).toEqual(['all', 'inwork', 'waiting', 'requests', 'archive']);
   });
+
+  it('opens in rows (design/calm): «large» kept before v2 was the old default; chosen since, it stays', () => {
+    expect(DEFAULT_VIEW.size).toBe('compact');
+    expect(normalizeBoardView({ size: 'large' }).size).toBe('compact');
+    expect(normalizeBoardView({ size: 'large', v: 2 }).size).toBe('large');
+    expect(normalizeBoardView({ size: 'compact', v: 2 }).size).toBe('compact');
+  });
 });

@@ -20,6 +20,8 @@ export interface BoardView {
   /** Steps the strip leaves out (their cars stay under «Все»). */
   hidden: BoardTab[];
   size: CardSize;
+  /** 2 (design/calm): rows are the board's look; a size kept before it is not a choice. */
+  v?: number;
 }
 
 /** Tabs that can be left out of the strip: all but «Все» and «Архив» (v0.70: «Долги» too — it is in «Деньги» as well). */
@@ -30,7 +32,8 @@ export const STATUS_TABS = ['inwork', 'waiting', 'requests'] as const;
 /** Left out at first (v0.70): the steps and «Долги» — switched on in «Вид» when wanted. */
 const QUIET: BoardTab[] = ['look', 'price', 'wait', 'work', 'pay', 'out', 'booked', 'debts'];
 
-export const DEFAULT_VIEW: BoardView = { order: [...BOARD_TABS], hidden: [...QUIET], size: 'large' };
+// Rows by default (design/calm, the owner's calibration 01/12/2026: rows with the photo on the left over the big 2 : 1 cards).
+export const DEFAULT_VIEW: BoardView = { order: [...BOARD_TABS], hidden: [...QUIET], size: 'compact', v: 2 };
 
 const known = (x: unknown): x is BoardTab => typeof x === 'string' && (BOARD_TABS as readonly string[]).includes(x);
 
@@ -57,8 +60,9 @@ export function normalizeBoardView(raw: unknown): BoardView {
   const before = Array.isArray(r.order) && !r.order.some((k) => (STATUS_TABS as readonly unknown[]).includes(k));
   const kept = Array.isArray(r.hidden) ? r.hidden : QUIET;
   const hidden = [...new Set([...kept, ...(before ? QUIET : [])].filter(known).filter(canHide))];
-  const size: CardSize = r.size === 'compact' ? 'compact' : 'large';
-  return { order, hidden, size };
+  // A view kept before v2 (design/calm) had «large» as the old default, not a choice: rows. «Крупно» chosen since — kept.
+  const size: CardSize = r.v === 2 && r.size === 'large' ? 'large' : 'compact';
+  return { order, hidden, size, v: 2 };
 }
 
 const KEY = 'mygarage.board';

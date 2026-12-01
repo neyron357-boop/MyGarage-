@@ -183,34 +183,53 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
           </span>
         )}
       </span>
-      <span className="job-mini-body">
-        <span className="job-mini-line">
-          <span className="job-mini-name">{name}</span>
-          {dated ? (
-            <span className="job-mini-date tnum">{dayText}</span>
-          ) : (
-            <>
-              {marks.length > 0 && <span className="job-mini-marks">{marks.map(mark)}</span>}
-              <span className="job-mini-step tnum" title={stepText}>
-                <m.icon size={13} stroke={2.4} aria-hidden />
-                {/* In a narrow row (a lane of the PC board, which names its step) only the symbol and the time. */}
-                <span className="job-mini-step-name">{stepName} · </span>
-                {booked ? dueShort(booked, lang) : shortDuration(hours, lang)}
+      {dated ? (
+        // The archive's row: the board's three lines (design/calm — one row everywhere), the day it left the board last.
+        <span className="job-mini-body" data-three>
+          <span className="job-mini-line">
+            <span className="job-mini-name">{name}</span>
+            {rowAmount > 0 && (
+              <span className="job-mini-amount">
+                <Money fils={rowAmount} fw={600} />
               </span>
-            </>
-          )}
+            )}
+          </span>
+          <span className="job-mini-line">
+            <PlateText plate={b.vehicle.plate} size="xs" />
+            {who && <span className="job-mini-who">{who}</span>}
+          </span>
+          <span className="job-mini-line">
+            <span className="job-mini-date tnum">{dayText}</span>
+          </span>
         </span>
-        <span className="job-mini-line">
-          <PlateText plate={b.vehicle.plate} size="xs" />
-          {who && <span className="job-mini-who">{who}</span>}
-          {!dated && dueChip}
-          {rowAmount > 0 && (
-            <span className="job-mini-amount">
-              <Money fils={rowAmount} fw={600} />
+      ) : (
+        // The board's row (design/calm, the owner's calibration: three lines beside an 88×60 photo): the car and its
+        // money; the plate and whose; the step as a tinted pill with its time, the marks and the due date after it.
+        <span className="job-mini-body" data-three>
+          <span className="job-mini-line">
+            <span className="job-mini-name">{name}</span>
+            {rowAmount > 0 && (
+              <span className="job-mini-amount">
+                <Money fils={rowAmount} fw={600} />
+              </span>
+            )}
+          </span>
+          <span className="job-mini-line">
+            <PlateText plate={b.vehicle.plate} size="xs" />
+            {who && <span className="job-mini-who">{who}</span>}
+          </span>
+          <span className="job-mini-line">
+            <span className="job-mini-step tnum" title={stepText}>
+              <m.icon size={13} stroke={2.4} aria-hidden />
+              {/* In a narrow row (a lane of the PC board, which names its step) only the symbol and the time. */}
+              <span className="job-mini-step-name">{stepName} · </span>
+              {booked ? dueShort(booked, lang) : shortDuration(hours, lang)}
             </span>
-          )}
+            {marks.length > 0 && <span className="job-mini-marks">{marks.map(mark)}</span>}
+            {dueChip}
+          </span>
         </span>
-      </span>
+      )}
     </>
   ) : null;
   return (

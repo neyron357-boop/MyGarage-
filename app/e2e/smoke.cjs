@@ -33,6 +33,9 @@ async function launchBrowser() {
   await ctx.addInitScript(() => localStorage.getItem('mygarage.feedback') ?? localStorage.setItem('mygarage.feedback', '0'));
   // v1.18.9 (И1): the car's card whole on every step — these steps tap its chips; the folded card is e2e/v1189.cjs's.
   await ctx.addInitScript(() => localStorage.setItem('mygarage.carCompact', '0'));
+  // design/calm: the board opens in rows; these steps check the large cards and «Вид» from them — the large cards chosen once
+  // (the rows default is checked in its own step below).
+  await ctx.addInitScript(() => localStorage.getItem('mygarage.board') ?? localStorage.setItem('mygarage.board', JSON.stringify({ v: 2, size: 'large' })));
   // A phone has no hover: a banner never pauses (Mantine stops its timer under a mouse) because the script's mouse was left
   // where a banner then appeared — the next one waited behind it for good (v0.99: banners at the bottom, at the top over a sheet).
   await ctx.addInitScript(() => {
@@ -1234,10 +1237,11 @@ async function launchBrowser() {
     const back = page.locator('.job-row', { hasText: '31415' }).first();
     await back.waitFor();
     // v0.22: the archive's rows are small and dated — no 2 : 1 cards there; the job just taken off is «Сегодня».
+    // design/calm: the board's three lines (car and money, plate and whose, the day) — up to 100 pt, all one height.
     const rows = await page.evaluate(() =>
       [...document.querySelectorAll('.screen[data-role="top"] .job-mini')].map((r) => ({ h: Math.round(r.getBoundingClientRect().height), d: r.querySelector('.job-mini-date')?.textContent?.trim() ?? '' })),
     );
-    if (!rows.length || rows.some((r) => r.h > 88 || !/^(Сегодня|Вчера|\d{2}\/\d{2}(\/\d{4})?)$/.test(r.d))) throw new Error('archive rows: ' + JSON.stringify(rows));
+    if (!rows.length || new Set(rows.map((r) => r.h)).size > 1 || rows.some((r) => r.h > 100 || !/^(Сегодня|Вчера|\d{2}\/\d{2}(\/\d{4})?)$/.test(r.d))) throw new Error('archive rows: ' + JSON.stringify(rows));
     if (await front('.job-card').count()) throw new Error('a large card in the archive');
     await back.locator('.job-mini-date', { hasText: 'Сегодня' }).waitFor();
     await shot('02c-archive');
@@ -3590,9 +3594,11 @@ async function launchBrowser() {
     await dlg.waitFor({ state: 'detached' });
     const inv = await page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.invoices.where('orderId').equals(id).first())?.issuedAt, made.id);
     if (!inv || dubaiDay(inv) !== back) throw new Error('the invoice of the job typed in later: ' + inv);
-    // The payment sheet offers the invoice's day.
+    // The payment sheet: the day of the payment is today (v1.18.2, stress audit Г), the invoice's day a chip beside it
+    // (this check expected «Вчера» and failed on every day but the 1st).
     await page.getByRole('button', { name: /^Оплата/ }).first().click();
-    await dlg.locator('button.day-pill-input').filter({ hasText: earlier ? 'Вчера' : 'Сегодня' }).waitFor();
+    await dlg.locator('button.day-pill-input').filter({ hasText: 'Сегодня' }).waitFor();
+    if (earlier) await dlg.getByText(/День инвойса/).first().waitFor();
     await page.keyboard.press('Escape');
     await dlg.waitFor({ state: 'detached' });
     // The same car again: «Принять» makes a second job (the open one a tap away).

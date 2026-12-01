@@ -442,8 +442,9 @@ export function BoardPage() {
     <>
       {pull}
       <PageHeader
-        // Picking jobs for a tab (v0.70): how many in place of the date.
-        eyebrow={picking ? (picked.size ? t('board.picked', { n: picked.size }) : t('board.pickHint')) : dateLabel}
+        // Picking jobs for a tab (v0.70): how many in place of the date. The phone's compact header (design/calm) has no
+        // date: the owner chose the bar alone over the large title with the day over it.
+        eyebrow={picking ? (picked.size ? t('board.picked', { n: picked.size }) : t('board.pickHint')) : mobile ? undefined : dateLabel}
         title={t('board.title')}
         right={
           mobile ? (

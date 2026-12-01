@@ -131,11 +131,15 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
 /* An icon square drawn in the accent (a tile with no colour of its own) was a black square, the heaviest tile on the screen:
    a quiet grey instead. Squares with their own colour keep it. */
 :is(.tile-icon, .row-icon, .today-icon, .empty-icon)[style*='cobalt'] {
-  --c: #8e8e93;
+  /* (Their colour is written inline: only !important reaches it.) */
+  --c: #8e8e93 !important;
+}
+.row-icon[style*='cobalt'] {
+  background: #8e8e93 !important;
 }
 /* The chosen money card («В кассе», «Нам должны») is ringed in the ink, not in its meaning colour: choosing is grey. */
 button.kpi-tab[data-active] {
-  box-shadow: inset 0 0 0 2px var(--mantine-color-cobalt-6);
+  box-shadow: inset 0 0 0 1.5px var(--mantine-color-cobalt-6);
 }
 /* The cash card: one flat ink, no gradient, no coloured glow, no light from the corner — a bank card held flat. Cash below
    zero keeps its warning colour, flat too. */
@@ -172,4 +176,198 @@ button.kpi-tab[data-active] {
 }
 :root:root[data-accent='graphite'][data-mantine-color-scheme='dark'] {
   --viz-1: #e5e5ea;
+}
+
+/* ---------- 7. Package 2a: the compact header (phone) ---------- */
+/* One bar: back, the screen's name at the left in 20 pt, its buttons at the right (calibration 4, pair 3 — 3.6 s, one
+   look at the other: the 34-pt large title with the date over it lost). ui/components.tsx PhoneHeader marks it data-calm. */
+.nav-bar[data-calm] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.nav-bar[data-calm] > .nav-left {
+  flex: none;
+}
+.nav-bar[data-calm] > .nav-left:empty {
+  display: none;
+}
+.nav-bar[data-calm] > .nav-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+  text-align: left;
+  opacity: 1;
+  transform: none;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nav-bar[data-calm] > .nav-right {
+  flex: none;
+  margin-left: auto;
+}
+/* What stood over and under the large title (the job's number and day, its VIN): one quiet line under the bar. */
+.page-head[data-calm] {
+  margin: 0 0 12px;
+}
+.page-head[data-calm] .page-eyebrow {
+  font-size: 13px;
+  font-weight: 500;
+  margin: 0;
+}
+
+/* ---------- 8. Package 2b: the board in rows ---------- */
+/* Rows are the board's look by default (ui/boardView.ts v2): the photo 88×60 with rounded corners on the left, three lines
+   beside it — the car and its money, the plate and whose, the step's tinted pill (calibration 2 pair 1, 3 pair 7, 3 pair 9). */
+.job-mini .job-card-open {
+  align-items: flex-start;
+  /* Every row one height, with or without a plate or money (three lines: 94). */
+  min-height: 94px;
+  padding: 12px 16px 12px 16px;
+}
+.job-mini-pic {
+  width: 88px;
+  height: 60px;
+}
+.job-mini-pic > .car-thumb {
+  border-radius: 10px;
+  overflow: hidden;
+}
+.job-mini + .job-mini > .job-card-open::before {
+  left: 116px;
+}
+.job-mini-body[data-three] {
+  gap: 3px;
+}
+.job-mini-body[data-three] .job-mini-name {
+  font-size: 16px;
+}
+.job-mini-body[data-three] .job-mini-amount {
+  font-size: 15px;
+}
+.job-mini-body[data-three] .job-mini-who {
+  font-size: 13px;
+}
+.job-mini-body[data-three] > .job-mini-line:last-child {
+  margin-top: 3px;
+}
+/* The step on the row: the tinted pill of DESIGN.md — the word a step deeper, no shadow. */
+.job-mini-body[data-three] .job-mini-step {
+  height: 22px;
+  padding: 0 9px 0 7px;
+  font-size: 12px;
+}
+@container (max-width: 340px) {
+  .job-mini-pic {
+    width: 64px;
+    height: 46px;
+  }
+  .job-mini + .job-mini > .job-card-open::before {
+    left: 92px;
+  }
+}
+/* The car's own photo fills the whole 88×60 (MediaImage sets its box inline). */
+.job-mini-pic .media-reveal {
+  width: 100% !important;
+  height: 100% !important;
+}
+.job-mini-pic .media-reveal > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* ---------- 9. Package 2c: a plain white list (the board) ---------- */
+/* The board's rows run edge to edge on white, hairlines from where the words start — like WhatsApp's and Telegram's chats
+   (calibration 4, pair 7: the plain white list over white groups on grey). The screen that holds it turns white. */
+html.phone-shell[data-mantine-color-scheme='light'] .screen:has(.mini-list) {
+  --app-canvas: #ffffff;
+}
+.mini-list {
+  background: transparent;
+  border-radius: 0;
+  margin-inline: calc(-1 * var(--page-pad));
+  box-shadow: none !important;
+}
+.mini-list .job-mini .job-card-open {
+  background: transparent;
+}
+/* The header's round buttons: a grey fill, no glass, no shadow (they floated as lit glass over the content). A filled one
+   (an active filter, «×» while picking) stays the ink. */
+.screen-nav .nav-bar :is(.mantine-ActionIcon-root:not([data-variant='filled']), .nav-glass, .mantine-Button-root[data-variant]:not([data-variant='filled'])) {
+  background: var(--app-fill);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+/* A filled word-button in the header in the dark: black words on the light ink. */
+:root[data-accent='graphite'][data-mantine-color-scheme='dark'] .screen-nav .nav-bar .mantine-Button-root:is([data-variant='filled'], :not([data-variant])) {
+  color: #000000;
+}
+
+/* ---------- 10. After the critic of package 2 ---------- */
+/* The dark's light ink under white words, found by a contrast scan of the phone screens (scratch contrast.js):
+   Mantine's own filled buttons in the primary colour (no inline colour: their white comes from Mantine's class), the
+   chosen kind of a new line, an accent swipe, the chosen settings tab's symbol — black on the light ink. */
+:root[data-accent='graphite'][data-mantine-color-scheme='dark'] .mantine-Button-root:is([data-variant='filled'], :not([data-variant])):not([style*='--button-bg']) {
+  /* Mantine writes the white inline: only !important reaches it. */
+  --button-color: #000000 !important;
+}
+:root[data-accent='graphite'][data-mantine-color-scheme='dark'] .mantine-ActionIcon-root[data-variant='filled']:not([style*='--ai-bg']) {
+  --ai-color: #000000 !important;
+}
+:root[data-accent='graphite'][data-mantine-color-scheme='dark'] :is(.qa-kind[data-active='true'][style*='cobalt'], .qa-kind[data-active='true'][style*='cobalt'] svg, .swipe-action[style*='cobalt'], .settings-tab[data-active] > svg) {
+  color: #000000;
+}
+/* The header's filled round button (an active filter): the ink, not the glass the other circles had. */
+.screen-nav .nav-bar .mantine-ActionIcon-root[data-variant='filled'] {
+  background: var(--mantine-color-cobalt-filled);
+  color: var(--mantine-color-white);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+:root[data-accent='graphite'][data-mantine-color-scheme='dark'] .screen-nav .nav-bar .mantine-ActionIcon-root[data-variant='filled'] {
+  color: #000000;
+}
+/* The compact bar once content runs under it: solid, a hairline at its foot (a half-cut row under the title read as a glitch). */
+.screen-nav > .nav-bar[data-calm]::before {
+  bottom: 0;
+  background: var(--app-canvas);
+  border-bottom: 0.5px solid var(--app-hairline);
+}
+/* Air under the compact bar: the large title used to give it; the first group touched the bar's buttons. */
+html.phone-shell .screen:has(> .screen-nav > .nav-bar[data-calm]) .screen-body {
+  padding-top: calc(env(safe-area-inset-top, 0px) + var(--app-nav-h) + 8px);
+}
+/* The line under the bar starts where the title does (after «‹»), not under the back button. */
+html.phone-shell .screen:has(> .screen-nav > .nav-bar[data-calm] > .nav-left:not(:empty)) .page-head[data-calm] {
+  padding-left: 52px;
+}
+/* The board is white on every tab (it was white only while a list of rows showed — «Долги» flipped it back to grey); a card
+   on it keeps a hairline edge. */
+html.phone-shell[data-mantine-color-scheme='light'] .screen:has(.board-quick) {
+  --app-canvas: #ffffff;
+}
+html.phone-shell[data-mantine-color-scheme='light'] .screen:has(.board-quick) :is(.list, .ios-group):not(.mini-list) {
+  box-shadow: inset 0 0 0 0.5px var(--app-hairline);
+}
+/* A board row: the photo in the middle of its three lines. */
+.job-mini .job-card-open {
+  align-items: center;
+}
+/* Notes: white under them — my light grey bubbles and the AI's white ones with a hairline both read on it. */
+html.phone-shell[data-mantine-color-scheme='light'] .screen:has(.note-row) {
+  --app-canvas: #ffffff;
+}
+/* The archive's day on its third line: small and grey, where the board's row has its step. */
+.job-mini-body[data-three] .job-mini-date {
+  font-size: 13px;
 }
