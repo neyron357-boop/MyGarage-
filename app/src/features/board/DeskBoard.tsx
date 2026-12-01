@@ -256,7 +256,8 @@ function JobMenu({ target, onClose, archive, canvas }: { target: { j: DeskJob; a
           ]
         : []),
       { key: 'archive', label: off.label, icon: IconArchive, divided: true, onClick: () => off.onCommit() },
-      { key: 'delete', label: t('order.delete'), icon: IconTrash, color: 'red', onClick: () => setRemove({ id, number: b.order.number }) },
+      // Apart from «В архив» (v1.18.8, stress audit Ж6): a line between them.
+      { key: 'delete', label: t('order.delete'), icon: IconTrash, color: 'red', divided: true, onClick: () => setRemove({ id, number: b.order.number }) },
     ];
   }
   return (

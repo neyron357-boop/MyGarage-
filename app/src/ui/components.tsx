@@ -1453,7 +1453,7 @@ function ConfirmSheet({
         <Stack gap="md">
           <Box>{children}</Box>
           <Stack gap="xs">
-            <Button size="lg" color={color} leftSection={icon} loading={busy === 'main'} disabled={busy === 'second'} data-autofocus onClick={() => void go('main', onConfirm)}>
+            <Button size="lg" color={color} leftSection={icon} loading={busy === 'main'} disabled={busy === 'second'} onClick={() => void go('main', onConfirm)}>
               {confirmLabel}
             </Button>
             <Button size="lg" variant="light" color={secondary.color} loading={busy === 'second'} disabled={busy === 'main'} onClick={() => void go('second', secondary.onClick)}>
@@ -1469,10 +1469,11 @@ function ConfirmSheet({
         <Box>{children}</Box>
         {/* As an iPhone asks: the action across the sheet, in reach of the thumb; cancel quietly under it. */}
         <Stack gap={6}>
-          <Button size="lg" color={color} leftSection={icon} loading={busy === 'main'} disabled={waiting} data-autofocus onClick={() => void go('main', onConfirm)}>
+          {/* The focus on «Отмена», not on the action (v1.18.8, stress audit Ж2: Enter on a PC issued the invoice). */}
+          <Button size="lg" color={color} leftSection={icon} loading={busy === 'main'} disabled={waiting} onClick={() => void go('main', onConfirm)}>
             {confirmLabel}
           </Button>
-          <Button size="lg" variant="subtle" color="gray" className="confirm-cancel" onClick={onClose} disabled={!!busy}>
+          <Button size="lg" variant="subtle" color="gray" className="confirm-cancel" onClick={onClose} disabled={!!busy} data-autofocus>
             {t('common.cancel')}
           </Button>
         </Stack>
