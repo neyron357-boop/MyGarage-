@@ -1571,6 +1571,17 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   --mc-a: var(--mantine-color-orange-6);
   --mc-b: var(--mantine-color-red-8);
 }
+/* In the dark (v1.20.7, design audit 01/12, Т2): the bright green card with its green glow was the loudest thing on a black
+   screen; a deep green, tinted into the card's own surface, no coloured glow — the figures still white on it. */
+[data-mantine-color-scheme='dark'] .money-card[data-purse='cash'] {
+  --mc-a: color-mix(in srgb, var(--mantine-color-green-8) 62%, var(--app-card));
+  --mc-b: color-mix(in srgb, var(--mantine-color-green-9) 38%, var(--app-card));
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+[data-mantine-color-scheme='dark'] .money-card[data-purse='cash'][data-negative] {
+  --mc-a: color-mix(in srgb, var(--mantine-color-orange-8) 62%, var(--app-card));
+  --mc-b: color-mix(in srgb, var(--mantine-color-red-9) 38%, var(--app-card));
+}
 .money-card-at {
   font-size: 13px;
   font-weight: 600;
@@ -2615,7 +2626,9 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: rgb(255 255 255 / 0.94);
+  /* The same plate as «Смета» beside it (v1.20.7, design audit 01/12, Т5: in the dark they stayed white circles beside a
+     dark «Смета»); in the light the same white as before. */
+  background: var(--glass-solid);
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
 }
 .job-card-foot {
