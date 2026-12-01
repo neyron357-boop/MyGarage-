@@ -1277,6 +1277,13 @@ export const en: typeof ru = {
     closedDay: 'day closed',
     undoneLeave: 'Job open again',
   },
+  detail: {
+    title: 'Description',
+    add: 'Used, a copy, warranty…',
+    fromName: 'From the name: {{words}}',
+    group: { kind: 'What the part is', warranty: 'Warranty' },
+    chip: { genuine: 'Genuine', copy: 'Copy', used: 'Used', w1: 'Warranty 1 month', w3: '3 months', w6: '6 months', w12: '1 year', w0: 'No warranty' },
+  },
   qi: {
     sumClient: 'Customer',
     sumVat: 'incl. VAT {{vat}}',

@@ -123,7 +123,7 @@ export function linesText(vehicle: Pick<Vehicle, 'make' | 'model' | 'year' | 'pl
       // Its own discount (v0.82): said with its price.
       const off = i.lineOff && !i.customerSupplied ? ` (${t('msg.lineOff')} ${'pctBp' in i.lineOff ? `${i.lineOff.pctBp / 100}%` : money(i.lineOff.grossFils)})` : '';
       const price = i.customerSupplied ? t('msg.customerPart') : gross ? money(gross) + off : '?';
-      out.push(`${n + 1}. ${itemTitle(i, lang)}${each} — ${price}`);
+      out.push(`${n + 1}. ${itemTitle(i, lang)}${i.detail?.trim() ? ` (${i.detail.trim()})` : ''}${each} — ${price}`);
     });
   const off = items.filter((i) => i.kind === 'discount');
   if (off.length) out.push('', `${itemTitle(off[0], lang)}: ${money(off.reduce((a, i) => a + itemAmounts(i).gross, 0))}`);
@@ -304,7 +304,8 @@ export function versionMessage(ctx: MsgContext, v: EstimateVersion): string {
         i.minGross !== undefined && i.maxGross !== undefined && i.minGross !== i.maxGross
           ? `${money(i.minGross)} – ${money(i.maxGross)}`
           : money(i.gross);
-      let line = `• ${lineName(i.title, i.kind)} — ${price}`;
+      // v1.19.4: its description in brackets (used, a copy, its warranty) — as the PDF prints it under the name
+      let line = `• ${lineName(i.title, i.kind)}${i.detail ? ` (${i.detail})` : ''} — ${price}`;
       if (i.urgency) line = `${urg[i.urgency]} ${line}`;
       if (i.customerSupplied) line += ` (${t('msg.customerPart')})`;
       lines.push(line);

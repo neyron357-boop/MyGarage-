@@ -365,8 +365,8 @@ export async function renderVersion(versionId: string): Promise<Blob> {
   const rows: DocRow[] = [
     ...spread.lines.map(({ line: i, discount, vat, gross }) =>
       ranged(i)
-        ? { description: lineName(i.title, i.kind), qty: i.qty, total: i.maxGross!, totalText: `${aed(i.minGross!)} – ${formatAed(i.maxGross!, 'en', false)}` }
-        : { description: lineName(i.title, i.kind) + (i.customerSupplied ? ' (customer supplied part)' : ''), price: Math.round((i.net + (i.discountFils ?? 0)) / (i.qty || 1)), discount, vat, qty: i.qty, total: gross },
+        ? { description: lineName(i.title, i.kind), detail: i.detail, qty: i.qty, total: i.maxGross!, totalText: `${aed(i.minGross!)} – ${formatAed(i.maxGross!, 'en', false)}` }
+        : { description: lineName(i.title, i.kind) + (i.customerSupplied ? ' (customer supplied part)' : ''), detail: i.detail, price: Math.round((i.net + (i.discountFils ?? 0)) / (i.qty || 1)), discount, vat, qty: i.qty, total: gross },
     ),
     ...spread.rest.map((i) => ({ description: lineName(i.title, i.kind), price: Math.round(i.net / (i.qty || 1)), vat: i.vat, qty: i.qty, total: i.gross })),
   ];
@@ -397,7 +397,7 @@ function quoteOf(items: OrderItem[]) {
   const priced = items.map((i) => ({ ...itemAmounts(i), kind: i.kind, vatRateBp: i.vatRateBp, item: i, ...(itemOff(i) ? { discountFils: itemOff(i) } : {}) }));
   const spread = spreadDiscount(priced);
   const rows: DocRow[] = [
-    ...spread.lines.map(({ line: { item: i }, discount, vat, gross }) => ({ description: itemTitle(i, 'en') + (i.customerSupplied ? ' (customer supplied part)' : ''), price: i.customerSupplied ? 0 : i.unitPriceFils, discount, vat, qty: i.qty, total: gross })),
+    ...spread.lines.map(({ line: { item: i }, discount, vat, gross }) => ({ description: itemTitle(i, 'en') + (i.customerSupplied ? ' (customer supplied part)' : ''), detail: i.detail?.trim() || undefined, price: i.customerSupplied ? 0 : i.unitPriceFils, discount, vat, qty: i.qty, total: gross })),
     ...spread.rest.map(({ item: i, vat, gross }) => ({ description: itemTitle(i, 'en'), price: -Math.abs(i.unitPriceFils), vat, qty: i.qty, total: gross })),
   ];
   const gross = rows.reduce((x, r) => x + r.total, 0);
@@ -550,6 +550,7 @@ export async function invoicePageView(invoiceId: string, paidAt?: string): Promi
   const rows: DocRow[] = [
     ...spread.lines.map(({ line: l, discount, vat, gross }) => ({
       description: lineName(l.description, l.kind) + (l.customerSupplied ? ' (customer supplied part)' : ''),
+      detail: l.detail,
       price: l.unitPriceFils,
       discount,
       vat,

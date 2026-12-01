@@ -192,6 +192,8 @@ export function BlockLabel({ en, ar, right }: { en: string; ar: string; right?: 
 
 export interface DocRow {
   description: string;
+  /** v1.19.4: a few words under the name, small and grey (what the part is, its warranty) — `OrderItem.detail`. */
+  detail?: string;
   /** Unit price excl. VAT; undefined → shown empty (a price range). */
   price?: number;
   /** The line's part of the discount, excl. VAT (positive). */
@@ -274,7 +276,15 @@ export function ItemsTable({ rows }: { rows: DocRow[] }) {
       {rows.map((r, i) => (
         <View key={i} wrap={false} style={{ flexDirection: 'row', paddingVertical: 5, borderBottomWidth: i < rows.length - 1 ? 0.7 : 0, borderColor: COLOR.rowRule }}>
           <Text style={cell(w.no)}>{texts[i].no}</Text>
-          <Text style={cell(undefined)}>{r.description.replace(/,(?=\S)/g, ', ')}</Text>
+          {r.detail ? (
+            // v1.19.4: the description under the name — smaller and grey, the row's columns as they were
+            <View style={{ ...box(undefined), paddingHorizontal: PAD }}>
+              <Text style={{ fontSize: FS }}>{r.description.replace(/,(?=\S)/g, ', ')}</Text>
+              <Text style={{ fontSize: FS - 1.8, color: COLOR.label, marginTop: 1.5 }}>{r.detail}</Text>
+            </View>
+          ) : (
+            <Text style={cell(undefined)}>{r.description.replace(/,(?=\S)/g, ', ')}</Text>
+          )}
           <Text style={cell(w.price)}>{texts[i].price}</Text>
           <Text style={cell(w.discount)}>{texts[i].discount}</Text>
           <Text style={cell(w.vat)}>{texts[i].vat}</Text>

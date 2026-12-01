@@ -11635,6 +11635,28 @@ button.supplier-papers .supplier-stats {
   line-height: 1.3;
   letter-spacing: 0;
 }
+/* v1.19.4: a line's description (used, a copy, its warranty) under its name, and its chips in the line's sheet */
+.line-detail-text {
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--app-label-2);
+  overflow-wrap: anywhere;
+}
+.line-detail {
+  margin: 4px 0 12px;
+}
+.line-detail-chips {
+  margin-top: 8px;
+}
+.line-detail-move {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
 /* A part with no photo: a quiet square with a small camera — not a dashed «fill me». */
 .part-thumb[data-empty] {
   background: var(--app-fill, rgba(120, 120, 128, 0.12));

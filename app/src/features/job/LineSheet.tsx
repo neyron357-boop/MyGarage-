@@ -30,6 +30,8 @@ import { QtyAsk } from './QtyCheck';
 import { cleanOff, LineOffRow, type LineOff } from './LineOff';
 import { PriceLabel } from './PriceSheet';
 import { qtyShort } from '../../domain/sides';
+import { cleanDetail } from '../../domain/lineDetail';
+import { DetailField, DetailRow } from './LineDetail';
 
 /**
  * What is added: work (the labour charge), a part, or a service — anything done to the car (a change of oil, a wash),
@@ -160,6 +162,8 @@ export function LineSheet({
   const suppliers = useLiveQuery(() => db.suppliers.filter((s) => !s.archivedAt).toArray(), []) ?? [];
   const [title, setTitle] = useState('');
   const [partNumber, setPartNumber] = useState('');
+  // v1.19.4: the line's description under its name on the documents (used, a copy, its warranty…)
+  const [detail, setDetail] = useState('');
   // Offers found for the part (original, aftermarket, used), and the one being typed.
   const [offers, setOffers] = useState<PartOffer[]>([]);
   const [offersOpen, setOffersOpen] = useState(false);
@@ -218,6 +222,7 @@ export function LineSheet({
     setPart(item ? partStateOf(item) : 'needed');
     setSupplierId(item?.supplierId);
     setPartNumber(item?.partNumber ?? '');
+    setDetail(item?.detail ?? '');
     setOffers(item?.offers ?? []);
     setOffersOpen(!!item?.offers?.length);
     setDraft(null);
@@ -270,7 +275,7 @@ export function LineSheet({
       const typed = lineName(title.trim());
       // A typed name goes where its letters belong (Cyrillic → Russian title), whatever the documents' language.
       const titles = picked && itemTitle(picked, lang) === typed ? { titleRu: picked.titleRu || typed, titleEn: picked.titleEn || typed } : /[а-яё]/i.test(typed) ? { titleRu: typed, titleEn: undefined } : { titleEn: typed, titleRu: undefined };
-      const patch: Partial<OrderItem> = { ...titles, qty: lineQty, ...priced, lineOff: own ? undefined : cleanOff(off) };
+      const patch: Partial<OrderItem> = { ...titles, qty: lineQty, ...priced, lineOff: own ? undefined : cleanOff(off), detail: cleanDetail(detail) };
       const status = kind === 'part' && !own ? (part as Exclude<PartState, 'customer'>) : undefined;
       if (kind === 'part') {
         patch.costPriceFils = own ? undefined : cost;
@@ -509,7 +514,10 @@ export function LineSheet({
               </div>
             </div>
           )}
+          {/* v1.19.4: its description — what it is, its warranty — printed small under its name on the quote and the invoice */}
+          <DetailField detail={detail} onDetail={setDetail} />
         </div>
+        <DetailRow detail={detail} onDetail={setDetail} name={title} onName={setTitle} />
 
         {/* A part whose name asks for more than its quantity (v0.70): asked here, as it is typed. */}
         {kind === 'part' && !own && !item?.customerSupplied && (() => {

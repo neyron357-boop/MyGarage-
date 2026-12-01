@@ -1179,6 +1179,12 @@ export function JobPage() {
             {titleOf(i).detail}
           </span>
         ),
+        // Its description (v1.19.4): used, a copy, its warranty — as the documents print it under the name.
+        i.detail?.trim() && (
+          <span key="line-detail" className="line-detail-text">
+            {i.detail.trim()}
+          </span>
+        ),
         // Not confirmed yet (v0.88): said in its own colour — out of the quote and the invoice.
         isUnconfirmed(i) && (
           <span key="unconfirmed" className="line-unconfirmed">

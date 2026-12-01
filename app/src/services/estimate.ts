@@ -231,6 +231,8 @@ function snapshotItem(i: OrderItem, lang: 'ru' | 'en'): SnapshotItem {
     urgency: i.urgency,
     ifNotDone: (lang === 'ru' ? i.ifNotDoneRu || i.ifNotDoneEn : i.ifNotDoneEn || i.ifNotDoneRu) || undefined,
     customerSupplied: i.customerSupplied,
+    // v1.19.4: its description, as it was when the version went
+    ...(i.detail?.trim() ? { detail: i.detail.trim() } : {}),
   };
 }
 

@@ -45,6 +45,8 @@ export function invoiceLines(items: OrderItem[], lang: Lang): InvoiceLine[] {
         customerSupplied: i.customerSupplied || undefined,
         // Its own discount (v0.82): the price × qty above is before it, `net` after.
         ...(itemOff(i) ? { discountFils: itemOff(i) } : {}),
+        // v1.19.4: its description, as it was when the invoice was issued
+        ...(i.detail?.trim() ? { detail: i.detail.trim() } : {}),
       };
     });
 }

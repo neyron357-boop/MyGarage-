@@ -917,6 +917,11 @@ export interface OrderItem {
   /** Photos of the part itself off the catalogue pages (v0.48.2–v0.84, the AI's search; media, slot `sample`) — not sent with a quote either. */
   sampleIds?: string[];
   brand?: string;
+  /**
+   * v1.19.4: a few words under the line's name on the quote and the invoice, in English as they are — what the part is (genuine,
+   * a copy, used) and its warranty, or anything typed (domain/lineDetail.ts). Not the name: the name stays the part's.
+   */
+  detail?: string;
   customerSupplied?: boolean;
   supplierId?: string;
   costPriceFils?: number;
@@ -1171,6 +1176,8 @@ export interface SnapshotItem {
   urgency?: Urgency;
   ifNotDone?: string;
   customerSupplied?: boolean;
+  /** v1.19.4: the line's description as it was when the version was frozen. */
+  detail?: string;
 }
 
 export interface EstimateVersion {
@@ -1337,6 +1344,8 @@ export interface InvoiceLine {
   customerSupplied?: boolean;
   /** The line's own discount without VAT (v0.82, `OrderItem.lineOff`): `net` is after it, unit price × qty before. */
   discountFils?: number;
+  /** v1.19.4: the line's description as it was when the invoice was issued. */
+  detail?: string;
 }
 
 export interface PartySnapshot {
