@@ -165,6 +165,42 @@ describe('whatsapp outbox', () => {
     }
   });
 
+  it('v1.19.3: a note forwarded — its own file (not the card), a video by its type, a recording as a voice message; over 64 MB — not sent', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-outbox-note-'));
+    const put = (name, bytes) => (fs.writeFileSync(path.join(dir, name), bytes), path.join(dir, name));
+    const files = {
+      'p1:card': { abs: put('p1c.jpg', Buffer.alloc(5)), type: 'image/jpeg' },
+      'p1:blob': { abs: put('p1.jpg', Buffer.alloc(9)), type: 'image/jpeg' },
+      'v1:blob': { abs: put('v1.mp4', Buffer.alloc(11)), type: 'video/mp4' },
+      'a1:blob': { abs: put('a1.m4a', Buffer.alloc(7)), type: 'audio/mp4' },
+      'big:blob': { abs: put('big.mp4', Buffer.alloc(3)), type: 'video/mp4', size: 65 * 1024 * 1024 },
+    };
+    const said = [];
+    const bridge = {
+      json: async (p, init) => (said.push({ p, body: init?.body }), { ok: true }),
+      file: async (x) => (said.push({ p: '/file', name: x.name, mime: x.mime, size: x.bytes.length, voice: x.voice }), { ok: true }),
+    };
+    const box = createOutbox({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-outbox-')), store: { file: (id, v) => files[`${id}:${v}`] }, bridge, ready: () => true, pace: fast, waitMedia: 50 });
+    try {
+      box.put({ key: 'note:fwd:1', chat: '971500000001@c.us', parts: [{ media: 'p1', full: true, caption: 'brake' }, { media: 'v1', full: true }, { media: 'a1', voice: true }] });
+      await box.tick();
+      assert.deepEqual(
+        said.map((x) => [x.name, x.mime, x.size, x.voice]),
+        [
+          ['p1.jpg', 'image/jpeg', 9, false],
+          ['v1.mp4', 'video/mp4', 11, false],
+          ['a1.m4a', 'audio/mp4', 7, true],
+        ],
+      );
+      box.put({ key: 'note:fwd:2', chat: '971500000001@c.us', parts: [{ media: 'big', full: true }] });
+      await box.tick();
+      assert.equal(box.list(['note:fwd:2'])[0].state, 'failed');
+      assert.equal(said.length, 3);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('an item left half-sent by a stopped server goes on from the part it reached', async () => {
     const t = setup();
     try {

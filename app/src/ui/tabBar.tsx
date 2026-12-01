@@ -19,7 +19,7 @@ const MORE: Tab = { to: '/more', icon: IconDotsFilled, key: 'nav.more' };
 const WHATSAPP: Tab = { to: '/whatsapp', icon: IconBrandWhatsappFilled, key: 'nav.whatsapp' };
 const TABS_PLAIN: Tab[] = [BOARD, MONEY, MORE];
 const TABS_WA: Tab[] = [BOARD, MONEY, WHATSAPP, MORE];
-const MORE_PATHS = ['/more', '/notes', '/whatsapp', '/customers', '/vehicles', '/parts', '/reports', '/settings'];
+const MORE_PATHS = ['/more', '/notes', '/snaps', '/whatsapp', '/customers', '/vehicles', '/parts', '/reports', '/settings'];
 
 /** WhatsApp has its tab: the app is the garage server's device (WhatsApp lives on that server). */
 export const waTab = (): boolean => waCan();

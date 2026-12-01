@@ -1,5 +1,5 @@
 import { Box, Image, Text } from '@mantine/core';
-import { IconBell, IconBrandWhatsapp, IconCalendarCheck, IconCash, IconChartBar, IconChevronRight, IconCloudDownload, IconDevices, IconNotes, IconPackage, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
+import { IconBell, IconBrandWhatsapp, IconCalendarCheck, IconCash, IconChartBar, IconChevronRight, IconCloudDownload, IconDevices, IconNotes, IconPackage, IconPhotoVideo, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -9,6 +9,7 @@ import { List, ListRow, PageHeader } from '../../ui/components';
 import { useScreenLiveQuery } from '../../ui/hooks';
 import { getSettings } from '../../services/settings';
 import { garageNoteCount } from '../../services/notes';
+import { snapCount } from '../../services/snaps';
 import { WaCount } from '../../ui/WaCount';
 import { useBackupAge } from '../../ui/device';
 import { SetupChecklist } from '../board/BoardNotices';
@@ -18,6 +19,8 @@ import { TransferSheet } from './Transfer';
 const LINKS: { to: string; icon: Icon; label: string; hint: string; color: string }[] = [
   // The workshop's own notes (v0.22), yellow as the iPhone's Notes; a job's notes stay on the job.
   { to: '/notes', icon: IconNotes, label: 'notes.title', hint: 'more.notesHint', color: 'yellow' },
+  // v1.19.3: the shots of «＋» → «Камера», to pass on
+  { to: '/snaps', icon: IconPhotoVideo, label: 'snaps.title', hint: 'more.notesHint', color: 'grape' },
   // The garage's WhatsApp (v0.78) — green, as the app itself.
   { to: '/whatsapp', icon: IconBrandWhatsapp, label: 'nav.whatsapp', hint: 'more.whatsappHint', color: 'green' },
   { to: '/customers', icon: IconUsers, label: 'nav.customers', hint: 'more.customersHint', color: 'blue' },
@@ -61,6 +64,7 @@ export function MorePage() {
   const backup = useBackupAge();
   const [transfer, setTransfer] = useState(false);
   const noteCount = useScreenLiveQuery(garageNoteCount, []);
+  const shots = useScreenLiveQuery(snapCount, []);
   return (
     <>
       <PageHeader title={t('nav.more')} />
@@ -77,9 +81,9 @@ export function MorePage() {
             }
             title={t(l.label)}
             right={
-              l.to === '/notes' && noteCount ? (
+              (l.to === '/notes' && noteCount) || (l.to === '/snaps' && shots) ? (
                 <Text c="dimmed" className="tnum" aria-hidden>
-                  {noteCount}
+                  {l.to === '/snaps' ? shots : noteCount}
                 </Text>
               ) : l.to === '/whatsapp' ? (
                 // WhatsApp messages waiting to be read (v0.78) — drawn by itself (v0.80.2).

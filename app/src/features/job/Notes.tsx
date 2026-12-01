@@ -1,6 +1,7 @@
 import { ActionIcon, Button, Text, Textarea } from '@mantine/core';
 import {
   IconArrowBackUp,
+  IconArrowForwardUp,
   IconArrowUp,
   IconCamera,
   IconCheck,
@@ -36,6 +37,8 @@ import { peaksOfBlob, rateLabel, savedVoiceRate, saveVoiceRate, voicePeaks, VOIC
 import { AppError } from '../../services/errors';
 import { useScreen } from '../../ui/stack';
 import { useSwipeReply } from '../../ui/swipeReply';
+import { LazySheet } from '../../ui/lazy';
+import { NotesForwardSheet } from './NotesForward';
 
 /** Notes this close in time read as one run: one tail, no gap between them. */
 const RUN_MINUTES = 3;
@@ -790,13 +793,15 @@ function Composer({
  * long press begins picking notes — several at once: answer the one, copy their words, delete them (with Undo).
  * The same chat holds the workshop's own notes (`orderId` = `GARAGE_NOTES`, `GarageNotesPage`).
  */
-export function NotesChat({ orderId, notes, editable }: { orderId: string; notes: JobNote[]; editable: boolean }) {
+export function NotesChat({ orderId, notes, editable, composer }: { orderId: string; notes: JobNote[]; editable: boolean; /** v1.19.3: the shots — their own field (the camera), not the notes' one. */ composer?: ReactNode }) {
   const { t } = useTranslation();
   const lang = useLang();
   const { run } = useAction();
   const [viewing, setViewing] = useState<string | null>(null);
   const [reply, setReply] = useState<JobNote | null>(null);
   const [picked, setPicked] = useState<Set<string> | null>(null);
+  // v1.19.3: the picked notes passed on — to a WhatsApp chat, into a job, by «Поделиться»
+  const [forward, setForward] = useState<JobNote[] | null>(null);
   const fill = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const sorted = [...notes].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -959,6 +964,10 @@ export function NotesChat({ orderId, notes, editable }: { orderId: string; notes
                 <IconCopy size={20} />
               </ActionIcon>
             )}
+            {/* v1.19.3: passed on — WhatsApp, a job, «Поделиться» */}
+            <ActionIcon size={44} radius="xl" variant="default" className="notes-round glass" aria-label={t('notes.forward')} onClick={() => setForward(chosen)} data-notes-forward>
+              <IconArrowForwardUp size={21} />
+            </ActionIcon>
             {editable && (
               <ActionIcon size={44} radius="xl" color="red" aria-label={t('common.delete')} onClick={() => void remove(chosen)}>
                 <IconTrash size={20} />
@@ -966,6 +975,8 @@ export function NotesChat({ orderId, notes, editable }: { orderId: string; notes
             )}
           </div>
         </StickyBar>
+      ) : composer ? (
+        <StickyBar>{composer}</StickyBar>
       ) : (
         editable && (
           <StickyBar>
@@ -980,6 +991,7 @@ export function NotesChat({ orderId, notes, editable }: { orderId: string; notes
           </StickyBar>
         )
       )}
+      <LazySheet opened={!!forward}>{(o) => <NotesForwardSheet opened={o} onClose={() => setForward(null)} notes={forward ?? []} from={orderId} onDone={() => setPicked(null)} />}</LazySheet>
       {film && <VideoPlayer video={film.el} file={filmFile} onClose={() => setFilm(null)} />}
       {viewing && (
         <PhotoViewer

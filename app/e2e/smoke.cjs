@@ -2643,8 +2643,13 @@ async function launchBrowser() {
     await page.waitForTimeout(500);
     await page.mouse.click(cx, cy, { button: 'right' });
     await page.locator('.quick-layer[data-mode="sticky"]').waitFor();
-    await page.locator('[data-quick="note"]').click();
-    await page.waitForURL(/#\/notes/);
+    // v1.19.3: no «Заметка» and «Напоминание» — «Камера»: the phone's camera (photo or video), the shot kept in «Снимки».
+    if (await page.locator('[data-quick="note"], [data-quick="remind"]').count()) throw new Error('«Заметка» / «Напоминание» still among the quick actions');
+    const [snapFile] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-quick="snap"]').click()]);
+    await snapFile.setFiles({ name: 'snap.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(photo, 'base64') });
+    await page.getByText('Снимок сохранён').first().waitFor();
+    await page.goto(BASE + '#/snaps');
+    await page.locator('.note-bubble, .note-photo, [data-note-id]').first().waitFor();
   });
   await step('v0.50: «Расход» in the quick actions is the receipt’s camera — the paper read on the garage’s server, the expense recorded with the photo; v0.81: no job put on it by itself, its likely job a tap away, the lines untouched; not read — the plain sheet, the photo attached', async () => {
     await page.goto(BASE + '#/');

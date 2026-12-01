@@ -1,5 +1,5 @@
 import { Button, Kbd, Menu } from '@mantine/core';
-import { IconAlarm, IconArrowDownLeft, IconArrowUpRight, IconCamera, IconNote, IconPlus, type Icon } from '@tabler/icons-react';
+import { IconArrowDownLeft, IconArrowUpRight, IconCamera, IconPhotoVideo, IconPlus, type Icon } from '@tabler/icons-react';
 import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -8,8 +8,7 @@ import { liveCameraAvailable } from '../../ui/camera';
 import { haptic, slideTicksAvailable, useHaptics } from '../../ui/haptics';
 import { LiveCamera } from '../../ui/LiveCamera';
 import { PlateScan, type ScanTally } from './PlateScan';
-import { LazySheet, SheetFor } from '../../ui/lazy';
-import { ReminderSheet } from '../notify/ReminderSheet';
+import { SheetFor } from '../../ui/lazy';
 import { EntrySheet, type EntryPreset } from '../money/MoneyEntry';
 import { holdCarShot } from '../orders/carShot';
 import { EntryDetails } from '../money/LedgerTab';
@@ -20,6 +19,8 @@ import { expenseEntry } from '../../domain/ledger';
 import { db } from '../../db/db';
 import { notifications } from '@mantine/notifications';
 import { jobQuickNow, type JobQuick } from '../../ui/jobQuick';
+import { addSnap } from '../../services/snaps';
+import { undoToast } from '../../ui/components';
 
 /*
  * Quick actions of «＋» (v0.28): a tap is a new job, as always; a press held, or a swipe up from it, brings the actions
@@ -28,21 +29,22 @@ import { jobQuickNow, type JobQuick } from '../../ui/jobQuick';
  *   - «Фото номера»: the camera inside the app (ui/LiveCamera.tsx, v0.31 — the phone's own opens only for a tap, not
  *     where a slide lets go); the photo goes to "New job", which reads the plate off it (services/plateReader.ts);
  *   - «Приход», «Расход»: the money sheet;
- *   - «Заметка»: the workshop's notes;
- *   - «Напоминание» (v0.74): the manager's own reminder — its words and when.
+ *   - «Камера» (v1.19.3, the owner: «убрать напоминание и заметки; добавить действие, которое сразу открывает камеру — фото или
+ *     видео по выбору; снятое сохраняется сначала в одном месте как заметки, потом его можно переслать»): the phone's own
+ *     camera, photo or video, — the shot kept in «Снимки» (services/snaps.ts), «Открыть» on its banner; by a slide (the
+ *     phone's camera opens only for a tap) — the app's camera, a photo.
  * The actions run right in the finger's lift (touchend). On an iPhone each action the finger slides onto ticks (v0.68,
  * the user: «вибро отклик должен быть оригинальный iPhone»): a hidden switch under the finger (`slideTicksAvailable`).
  */
 
-export type QuickKey = 'photo' | 'in' | 'out' | 'note' | 'remind';
+export type QuickKey = 'photo' | 'in' | 'out' | 'snap';
 
 /** Nearest the thumb first: from «＋» up. */
 export const QUICK: { key: QuickKey; icon: Icon; color: string }[] = [
   { key: 'photo', icon: IconCamera, color: 'cobalt' },
   { key: 'in', icon: IconArrowDownLeft, color: 'green' },
   { key: 'out', icon: IconArrowUpRight, color: 'red' },
-  { key: 'note', icon: IconNote, color: 'yellow' },
-  { key: 'remind', icon: IconAlarm, color: 'indigo' },
+  { key: 'snap', icon: IconPhotoVideo, color: 'grape' },
 ];
 
 /**
@@ -55,9 +57,9 @@ export function useQuickActions(live = false) {
   const navigate = useNavigate();
   const camera = useRef<HTMLInputElement>(null);
   const receiptInput = useRef<HTMLInputElement>(null);
+  const snapInput = useRef<HTMLInputElement>(null);
   const [sheet, setSheet] = useState<EntryPreset | null>(null);
-  const [remind, setRemind] = useState(false);
-  const [cam, setCam] = useState<false | 'plate' | 'receipt'>(false);
+  const [cam, setCam] = useState<false | 'plate' | 'receipt' | 'snap'>(false);
   // A receipt being read on the server (v0.50): a pill says so; the expense's sheet opens once it is recorded.
   const [scanning, setScanning] = useState(false);
   const [recorded, setRecorded] = useState<{ id: string; others: JobOption[] } | null>(null);
@@ -112,8 +114,29 @@ export function useQuickActions(live = false) {
       if (slide && live && liveCameraAvailable()) setCam('receipt');
       else receiptInput.current?.click();
     } else if (k === 'in') setSheet({ kind: k });
-    else if (k === 'remind') setRemind(true);
-    else navigate('/notes');
+    else if (k === 'snap') {
+      if (slide && live && liveCameraAvailable()) setCam('snap');
+      else snapInput.current?.click();
+    }
+  };
+  /** A shot kept in «Снимки» (v1.19.3): said, with «Открыть». */
+  const snap = (files: File[]) => {
+    setCam(false);
+    if (!files.length) return;
+    void (async () => {
+      let n = 0;
+      for (const f of files) {
+        try {
+          await addSnap(f);
+          n++;
+        } catch (e) {
+          notifications.show({ color: 'red', message: e instanceof Error && e.message === 'video_too_large' ? t('err.videoTooLarge') : t('snaps.failed') });
+        }
+      }
+      if (!n) return;
+      haptic('success');
+      undoToast(t('snaps.kept', { count: n }), t('common.open'), () => navigate('/snaps'));
+    })();
   };
   // The phone's own camera closed without a photo: the sheet to type the expense.
   useEffect(() => {
@@ -128,6 +151,11 @@ export function useQuickActions(live = false) {
     e.currentTarget.value = '';
     if (file) shot(file);
   };
+  const pickedSnap = (e: ChangeEvent<HTMLInputElement>) => {
+    const files = [...(e.currentTarget.files ?? [])];
+    e.currentTarget.value = '';
+    snap(files);
+  };
   const pickedReceipt = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.currentTarget.files?.[0];
     e.currentTarget.value = '';
@@ -137,6 +165,8 @@ export function useQuickActions(live = false) {
     <>
       <input ref={camera} type="file" accept="image/*" capture="environment" hidden data-quick-camera onChange={picked} />
       <input ref={receiptInput} type="file" accept="image/*" capture="environment" hidden data-quick-receipt onChange={pickedReceipt} />
+      {/* v1.19.3: the phone's camera with its photo and video modes */}
+      <input ref={snapInput} type="file" accept="image/*,video/*" capture="environment" hidden data-quick-snap onChange={pickedSnap} />
       {cam === 'plate' && (
         <LiveCamera
           label={t('quick.photo')}
@@ -146,6 +176,7 @@ export function useQuickActions(live = false) {
         />
       )}
       {cam === 'receipt' && <LiveCamera label={t('ai.receiptCamera')} onShot={receipt} onClose={() => (setCam(false), setSheet({ kind: 'out' }))} />}
+      {cam === 'snap' && <LiveCamera label={t('quick.snap')} onShot={(f) => snap([f])} onClose={() => setCam(false)} />}
       {scanning && (
         <div className="ai-scan-pill glass" role="status" data-ai-scanning>
           <AiMark size={20} busy />
@@ -153,7 +184,6 @@ export function useQuickActions(live = false) {
         </div>
       )}
       <SheetFor value={sheet}>{(s, o) => <EntrySheet opened={o} onClose={() => setSheet(null)} preset={s} />}</SheetFor>
-      <LazySheet opened={remind}>{(o) => <ReminderSheet opened={o} onClose={() => setRemind(false)} />}</LazySheet>
       <SheetFor value={recorded}>{(r, o) => <RecordedExpense id={r.id} others={r.others} opened={o} onClose={() => setRecorded(null)} />}</SheetFor>
     </>
   );

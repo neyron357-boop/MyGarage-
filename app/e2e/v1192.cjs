@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 /*
  * v1.19.2 — the phone's board as its tabs (the owner's night list of 30/11, п. 9, 11, 12; a phone 390×844 with touch and a PC
  * 1440×900; every name and number is made up):
- * - no «Все»: «В работе · Ожидание · Оплата» (+ «Заявки», «Запись» while they have cars), a job awaiting its money only under
+ * - «Все» without the jobs awaiting their money, «В работе · Ожидание · Оплата» (+ «Заявки», «Запись» while they have cars), a job awaiting its money only under
  *   «Оплата»;
  * - a customer with two jobs or more — a tab of their own, its head with the customer's card one tap away;
  * - a job's state is a button: «В работе» picked for a job that needs a price — the job moves to «В работе» on the board;
@@ -84,10 +84,14 @@ async function seed(page) {
         const quick = top('[data-board-quick]');
         await quick.waitFor({ timeout: 20000 });
         const tabs = await quick.locator('button').allInnerTexts();
-        check(!tabs.some((x) => /^Все/.test(x.trim())), `phone: no «Все» (${tabs.map((x) => x.replace(/\s+/g, ' ').trim()).join(' | ')})`);
-        check((await quick.locator('[data-quick="inwork"][data-active="true"]').count()) === 1, 'phone: opens on «В работе»');
+        check(/^Все/.test(tabs[0].trim()) && /В работе/.test(tabs[1]) && tabs.some((x) => /^Оплата/.test(x.trim())), `phone: «Все», then the places (${tabs.map((x) => x.replace(/\s+/g, ' ').trim()).join(' | ')})`);
+        check((await quick.locator('[data-quick="all"][data-active="true"]').count()) === 1, 'phone: opens on «Все»');
+        const all = await page.evaluate(() => document.querySelector('.screen[data-role="top"] .tab-panel')?.textContent ?? '');
+        check(/Hiace/.test(all) && !/Urvan/.test(all), 'phone: the invoiced job is not in «Все»');
+        await tap(quick.locator('[data-quick="inwork"]'));
+        await page.waitForTimeout(600);
         const work = await page.evaluate(() => document.querySelector('.screen[data-role="top"] .tab-panel')?.textContent ?? '');
-        check(!/81102/.test(work.replace(/\s/g, '')) , 'phone: the invoiced job is not in «В работе»');
+        check(/Hiace/.test(work) && !/Urvan/.test(work), 'phone: … nor in «В работе»');
         await shot('01-in-work');
         await tap(quick.locator('[data-quick="pay"]'));
         await page.waitForTimeout(700);

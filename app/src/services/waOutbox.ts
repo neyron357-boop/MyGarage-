@@ -24,6 +24,10 @@ export interface OutPart {
   name?: string;
   mime?: string;
   doc?: boolean;
+  /** v1.19.3: the stored file as it was taken (a note's photo or video), not its card. */
+  full?: boolean;
+  /** v1.19.3: a recording as WhatsApp's own voice message. */
+  voice?: boolean;
 }
 
 /** What a job's message was (v0.85): kept on the job once it really went (`rememberSent`), never sent to the server. */

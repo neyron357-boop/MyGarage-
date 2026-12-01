@@ -54,7 +54,8 @@ const SESSION = path.join(DATA, 'session-garage');
 const MARK = path.join(DATA, 'linked.json');
 const MEDIA = path.join(DATA, 'media');
 const AVATARS = path.join(DATA, 'avatars');
-const MAX_FILE = 50 * 1024 * 1024;
+// v1.19.3: 64 MB (a note's video forwarded; the page takes it whole, in base64)
+const MAX_FILE = 64 * 1024 * 1024;
 
 const browser = findBrowser();
 

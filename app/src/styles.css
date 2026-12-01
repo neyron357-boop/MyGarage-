@@ -6243,6 +6243,17 @@ html.desk .wa-pending {
 .notes-page {
   max-width: 860px;
 }
+/* v1.19.3: «Снимки» — the camera and the phone's gallery at the foot, in place of the notes' field */
+.snaps-bar {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 8px 0;
+}
+.snaps-bar > .mantine-Button-root {
+  flex: 1 1 0;
+  min-width: 0;
+}
 
 /* ---------- Sideways rows run to the edge (as on iOS) ----------
    A row of tabs or chips that scrolls sideways reaches the edge of the screen, the card or the sheet

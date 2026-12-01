@@ -13,6 +13,7 @@ import {
   IconLayoutColumns,
   IconLayoutKanban,
   IconNotes,
+  IconPhotoVideo,
   IconPackage,
   IconPalette,
   IconPlus,
@@ -41,6 +42,7 @@ import { CustomerMonthsPage } from './features/money/CustomerMonths';
 import { JobPage } from './features/job/JobPage';
 import { MorePage } from './features/more/MorePage';
 import { GarageNotesPage } from './features/more/GarageNotes';
+import { SnapsPage } from './features/more/Snaps';
 import { NotifyPage } from './features/notify/NotifyPage';
 import { NewOrderPage } from './features/orders/NewOrderPage';
 import { PartsPage } from './features/parts/PartsPage';
@@ -115,6 +117,8 @@ function AppRoutes({ location }: { location: Location }) {
       <Route path="/settings" element={<SettingsPage />} />
       <Route path="/more" element={<MorePage />} />
       <Route path="/notes" element={<GarageNotesPage />} />
+      {/* v1.19.3: the shots of «＋» → «Камера» */}
+      <Route path="/snaps" element={<SnapsPage />} />
       <Route path="/notify" element={<NotifyPage />} />
       {/* v0.78: the garage's WhatsApp — its chats, a chat, its setup (the server is a linked device of the account). */}
       <Route path="/whatsapp" element={<WhatsAppPage />} />
@@ -162,6 +166,7 @@ const NAV_GROUPS = [
       { to: '/parts', icon: IconPackage, key: 'nav.parts' },
       { to: '/parts?tab=suppliers', icon: IconTruck, key: 'nav.suppliers' },
       { to: '/notes', icon: IconNotes, key: 'notes.title' },
+      { to: '/snaps', icon: IconPhotoVideo, key: 'snaps.title' },
       // The garage's WhatsApp (v0.78): its chats beside the work.
       { to: '/whatsapp', icon: IconBrandWhatsapp, key: 'nav.whatsapp' },
     ],

@@ -99,9 +99,10 @@ const isStatusTab = (k: string): k is StatusTab => k in STATUS_OF;
 const QUICK_STEPS: Filter[] = ['booked', 'pay'];
 /*
  * v1.19 (the owner: «если заказы ждут оплаты — только во вкладке «Оплата»; можно вообще убрать «Все» — заказы в своих вкладках»;
- * «чтобы можно было менять статусы и каждый отображался в своей вкладке правильно»): on top of a phone's board its places —
- * «В работе · Ожидание · Заявки · Запись · Оплата» (domain/boardStatus.ts `boardPlaceOf`: each job in exactly one), then the
- * customers with two jobs or more, «Архив» last; no «Все». «Заявки» and «Запись» are there while they have cars.
+ * «чтобы можно было менять статусы и каждый отображался в своей вкладке правильно»): on top of a phone's board — «Все» (every
+ * car but those awaiting their money), its places «В работе · Ожидание · Заявки · Запись · Оплата» (domain/boardStatus.ts
+ * `boardPlaceOf`: each job in exactly one), then the customers with two jobs or more, «Архив» last. «Заявки» and «Запись» are
+ * there while they have cars.
  */
 const QUICK_PLACES: { tab: Filter; place: BoardPlace; always?: true }[] = [
   { tab: 'inwork', place: 'work', always: true },
@@ -110,7 +111,7 @@ const QUICK_PLACES: { tab: Filter; place: BoardPlace; always?: true }[] = [
   { tab: 'booked', place: 'booked' },
   { tab: 'pay', place: 'pay', always: true },
 ];
-const QUICK_TABS: Filter[] = [...QUICK_PLACES.map((p) => p.tab), 'archive'];
+const QUICK_TABS: Filter[] = ['all', ...QUICK_PLACES.map((p) => p.tab), 'archive'];
 
 type Job = { b: OrderBundle; phase: Phase };
 
@@ -258,8 +259,8 @@ export function BoardPage() {
   const navigate = useNavigate();
   const { run } = useAction();
   const mobile = usePhone();
-  // A phone opens on «В работе» (v1.19: no «Все»); a PC on its «Все».
-  const home: Filter = mobile ? 'inwork' : 'all';
+  // «Все» — every car but those awaiting their money (v1.19).
+  const home: Filter = 'all';
   const [filter, setFilter] = useState<Filter>(home);
   // The board's own search (v0.81): a plate, a name, a phone — the board's cars first, the rest of the base under them.
   const [q, setQ] = useState('');
@@ -351,7 +352,7 @@ export function BoardPage() {
   // On a PC every step is in its strip (v0.42): one picked counts while it has cars, whatever «Вид» leaves out on a phone.
   const deskStep = !mobile && isStep(filter) && count(filter) > 0 ? filter : undefined;
   // Its last car gone, or the step left out: the board is back on «Все» (and stays there when a car comes).
-  const lost = !!data && ((isStep(filter) && !(mobile ? phaseFilter : deskStep)) || (isStatusTab(filter) && !mobile) || (!!customerNow && !customerJobs) || (mobile && filter === 'all'));
+  const lost = !!data && ((isStep(filter) && !(mobile ? phaseFilter : deskStep)) || (isStatusTab(filter) && !mobile) || (!!customerNow && !customerJobs));
   useEffect(() => {
     if (lost) setFilter(home);
   }, [lost, home]);
@@ -397,8 +398,8 @@ export function BoardPage() {
   // The board's lists in the order of «Вид»: «Все», the manager's tabs, the steps that have cars and are not left out,
   // «Долги», «Архив» — a PC's bar, a phone's «Фильтры» (v0.81: no strip on a phone).
   const tabItem = (k: BoardTab): TabItem | null => {
-    // (a phone has no «Все» — v1.19)
-    if (k === 'all') return mobile ? null : { value: 'all', label: t('board.all'), count: jobs.filter((j) => j.phase !== 'pay').length };
+    // (v1.19: without the jobs awaiting their money — they are under «Оплата»)
+    if (k === 'all') return { value: 'all', label: t('board.all'), count: jobs.filter((j) => j.phase !== 'pay').length };
     if (k === 'debts') return hidden.has('debts') ? null : { value: 'debts', label: t('board.tabDebts'), count: owing || undefined, color: PHASE_META.debt.color, icon: IconUserDollar };
     if (isStatusTab(k)) {
       if (hidden.has(k)) return null;
@@ -577,9 +578,13 @@ export function BoardPage() {
       {mobile ? (
         <>
           {findBar}
-          {/* v1.19: the places on top (no «Все»), then the customers with two jobs or more, «Архив» last — one tap */}
+          {/* v1.19: «Все» (but those awaiting their money), the places, the customers with two jobs or more, «Архив» — one tap */}
           {!finding && !picking && (
             <div className="chip-row fade-row board-quick" role="tablist" aria-label={t('board.filters')} data-board-quick>
+              <button type="button" role="tab" aria-selected={tabNow === 'all'} className="chip" data-active={tabNow === 'all'} data-quick="all" onClick={() => (setFilter('all'), haptic('selection'))}>
+                {t('board.all')}
+                <span className="chip-count">{jobs.filter((j) => j.phase !== 'pay').length}</span>
+              </button>
               {QUICK_PLACES.map(({ tab, place, always }) => {
                 const n = placeCount(place);
                 const on = tabNow === tab;

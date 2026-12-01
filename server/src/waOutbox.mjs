@@ -40,6 +40,10 @@ const DAY = 24 * 60 * 60_000;
 const KEY = /^[A-Za-z0-9:._@-]{3,200}$/;
 const CHAT = /^[0-9A-Za-z._-]{3,80}@(c\.us|g\.us|lid)$/;
 const MAX_ITEM = 24 * 1024 * 1024;
+/** A stored file sent by its id (v1.19.3): WhatsApp Web takes it whole through the page — no more than this. */
+export const MAX_MEDIA = 64 * 1024 * 1024;
+/** A file's ending by its type (WhatsApp shows the name of a document). */
+export const extOf = (mime) => ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3', 'audio/ogg': 'ogg', 'audio/webm': 'webm', 'application/pdf': 'pdf' })[String(mime).split(';')[0]] ?? 'bin';
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -88,7 +92,10 @@ export function cleanItem(x) {
       return { text };
     }
     const caption = typeof p?.caption === 'string' ? p.caption.slice(0, 4000) : undefined;
-    if (typeof p?.media === 'string' && /^[A-Za-z0-9._-]{1,120}$/.test(p.media)) return { media: p.media, caption, fallback: typeof p.fallback === 'string' ? p.fallback.slice(0, 4000) : undefined };
+    // v1.19.3: `full` — the file as it was taken (a note's photo or video forwarded), not its card; `voice` — a recording as
+    // WhatsApp's own voice message
+    if (typeof p?.media === 'string' && /^[A-Za-z0-9._-]{1,120}$/.test(p.media))
+      return { media: p.media, caption, fallback: typeof p.fallback === 'string' ? p.fallback.slice(0, 4000) : undefined, ...(p.full ? { full: true } : {}), ...(p.voice ? { voice: true } : {}) };
     if (typeof p?.data === 'string' && p.data.length) {
       const mime = String(p.mime || 'application/octet-stream').split(';')[0].slice(0, 100);
       const name = String(p.name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 180);
@@ -401,14 +408,17 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
       const p = it.parts[i];
       if (p.text) await bridge.json('/send', { method: 'POST', body: { chat, text: p.text } });
       else if (p.media) {
-        const f = store?.file(p.media, 'card') || store?.file(p.media, 'blob');
+        const f = p.full || p.voice ? store?.file(p.media, 'blob') : store?.file(p.media, 'card') || store?.file(p.media, 'blob');
         if (!f) {
           // The photo is still on the phone: waited for, then the item goes on without it (its words, if it has some).
           if (now() - it.at < waitMedia) return fail(it, 'waiting for the photo', { wait: 60_000 });
           if (p.caption || p.fallback) await bridge.json('/send', { method: 'POST', body: { chat, text: p.fallback || p.caption } });
         } else {
+          // WhatsApp Web takes a file whole through the page: over 64 MB it is not sent from here (the phone's «Поделиться» does it)
+          if ((f.size ?? fs.statSync(f.abs).size) > MAX_MEDIA) return fail(it, 'the file is too large for WhatsApp from the app', { final: true });
           const bytes = fs.readFileSync(f.abs);
-          await bridge.file({ chat, name: `${p.media}.jpg`, caption: p.caption, mime: f.type || 'image/jpeg', bytes });
+          const mime = f.type || 'image/jpeg';
+          await bridge.file({ chat, name: `${p.media}.${extOf(mime)}`, caption: p.caption, mime, bytes, voice: !!p.voice });
         }
       } else if (p.data) {
         await bridge.file({ chat, name: p.name, caption: p.caption, mime: p.mime, doc: p.doc, bytes: Buffer.from(p.data, 'base64') });

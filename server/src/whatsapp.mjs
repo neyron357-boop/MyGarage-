@@ -36,7 +36,8 @@ import { createOutbox } from './waOutbox.mjs';
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const MAX_FILE = 50 * 1024 * 1024;
+// v1.19.3: 64 MB (a note's video forwarded) — WhatsApp Web takes a file whole through its page
+const MAX_FILE = 64 * 1024 * 1024;
 
 export function createWhatsApp({ config, store, log = () => {}, events, ai = null, port = Number(process.env.WA_PORT) || 8790, bridge = null, dir = path.join(here, '..', 'whatsapp') }) {
   /** A test's own bridge (already running): nothing is started here. */
@@ -298,10 +299,11 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
     log,
     bridge: {
       json: (p, init = {}) => call(p, { ...init, timeout: 90_000 }),
-      async file({ chat, name, caption, mime, doc, bytes }) {
+      async file({ chat, name, caption, mime, doc, bytes, voice }) {
         const q = new URLSearchParams({ chat, name: name || 'file' });
         if (caption) q.set('caption', caption);
         if (doc) q.set('doc', '1');
+        if (voice) q.set('voice', '1');
         let res;
         try {
           res = await fetch(`${base}/file?${q}`, { method: 'POST', headers: { 'X-Bridge': secret, 'Content-Type': mime || 'application/octet-stream' }, body: bytes, signal: AbortSignal.timeout(300_000) });

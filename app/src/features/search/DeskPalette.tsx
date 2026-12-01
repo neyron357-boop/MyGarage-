@@ -6,6 +6,7 @@ import {
   IconChartBar,
   IconChevronRight,
   IconNote,
+  IconPhotoVideo,
   IconPackage,
   IconPlus,
   IconSearch,
@@ -93,7 +94,8 @@ export function DeskPalette({ opened, onClose }: { opened: boolean; onClose: () 
     action('customers', IconUsers, 'cyan', t('nav.customers'), go('/customers')),
     action('parts', IconPackage, 'orange', t('nav.parts'), go('/parts')),
     action('suppliers', IconTruck, 'grape', t('nav.suppliers'), go('/parts?tab=suppliers')),
-    action('note', IconNote, 'yellow', t('quick.note'), () => quick.run('note')),
+    action('note', IconNote, 'yellow', t('notes.title'), go('/notes')),
+    action('snaps', IconPhotoVideo, 'grape', t('snaps.title'), go('/snaps')),
     action('settings', IconSettings, 'gray', t('nav.settings'), go('/settings')),
   ];
   const typed = q.trim().toLowerCase();
