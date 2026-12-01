@@ -10,7 +10,7 @@ import { getSettings, saveSettings } from './settings';
 
 /** The whole money book (both purses, running balances) from what the app has recorded. */
 export async function loadLedger(): Promise<LedgerResult & { cashStartFils: number; cardStartFils: number; cashStartLocked: boolean }> {
-  const [settings, payments, incomes, expenses, movements, closings, orders, creditPayments] = await Promise.all([
+  const [settings, payments, incomes, expenses, movements, closings, orders, creditPayments, salaries] = await Promise.all([
     getSettings(),
     db.payments.toArray(),
     db.incomes.toArray(),
@@ -19,6 +19,7 @@ export async function loadLedger(): Promise<LedgerResult & { cashStartFils: numb
     db.cashClosings.toArray(),
     db.orders.toArray(),
     db.creditPayments.toArray(),
+    db.salaryPayments.toArray(),
   ]);
   // Once a day was closed, the cash box counts from what was counted: the opening cash is the one that
   // closing started from (changing "Cash Start" later would no longer match the cash in the box).
@@ -31,7 +32,7 @@ export async function loadLedger(): Promise<LedgerResult & { cashStartFils: numb
   const supplierIds = [...new Set(credits.map((e) => e.supplierId).filter((id): id is string => !!id))];
   const [lenders, suppliers] = await Promise.all([credits.length ? db.lenders.toArray() : [], db.suppliers.bulkGet(supplierIds)]);
   const owed = owedIndex(suppliers.filter((s) => !!s), lenders);
-  return { ...buildLedger({ cashStartFils, cardStartFils, payments, incomes, expenses, movements, closings, creditPayments, orders, owed }), cashStartFils, cardStartFils, cashStartLocked: !!first };
+  return { ...buildLedger({ cashStartFils, cardStartFils, payments, incomes, expenses, movements, closings, creditPayments, orders, owed, salaries }), cashStartFils, cardStartFils, cashStartLocked: !!first };
 }
 
 /** "Cash Start" and "Card Start": what was in the cash box and on the card when the book began. */

@@ -25,6 +25,7 @@ import { PaperLines } from './PaperLines';
 import { EntrySheet, expenseCatOrder, IncomeChips, LinkPicker, PURSE_ICON, PursePicker, SplitParts, useIncomeCategories, useIncomeLabel, wayLabel, type EntryPreset } from './MoneyEntry';
 import { ExpenseOwedTo, OwedName } from './OwedTo';
 import { Proofs } from './Proofs';
+import { SalaryEntryBlock, salaryLabel } from './Salaries';
 import { SheetFor } from '../../ui/lazy';
 
 type KindFilter = 'all' | 'in' | 'out';
@@ -35,6 +36,8 @@ export function useCategoryLabel(cats: ExpenseCategory[] | undefined) {
   const lang = useLang();
   const income = useIncomeLabel(useIncomeCategories());
   return (e: LedgerEntry) => {
+    // Money given to an employee (v1.25): «Аванс», «Зарплата за ноябрь» — his name is the line's note.
+    if (e.salary) return salaryLabel(t, lang, e.salary, e.date);
     if (e.source === 'payment') return t(e.category === 'refund' ? 'cashReason.refund' : e.category === 'prepayment' ? 'cashReason.prepayment' : 'ledger.cat.order');
     if (e.source === 'income') return income(e.category);
     if (e.source === 'credit') return t('cashReason.credit_payment');
@@ -230,7 +233,9 @@ export function EntryDetails({
   const debt = entry.source === 'income' && entry.category === 'debt';
   const live = !entry.cancelled && entry.source !== 'closing';
   // What it was for (category, job, car, customer) — money in or out of its own; a debt payment keeps its customer.
-  const relinkable = live && ((entry.source === 'income' && !debt) || entry.source === 'expense');
+  // A salary (v1.25) is for an employee, not a job or a category: whose and for which month — its own block.
+  const salary = useLiveQuery(async () => (entry.source === 'expense' ? !!(await db.salaryPayments.filter((s) => s.expenseId === entry.id).count()) : false), [entry.source, entry.id]) ?? !!entry.salary;
+  const relinkable = live && !salary && ((entry.source === 'income' && !debt) || entry.source === 'expense');
   const amountable = live && !debt;
   const wayable = live && entry.source !== 'movement';
   const noteable = live && entry.source !== 'credit';
@@ -305,12 +310,13 @@ export function EntryDetails({
         </Group>
         {/* Whose it is (v0.99, audit Ф20): a job's car, number and customer; a credit's payment — to whom. */}
         <EntryWho entry={entry} />
+        {salary && <SalaryEntryBlock expenseId={entry.id} />}
         {/* The receipt and the proofs on top (v0.77, the owner: «фотографии чеков — сверху»), what the paper lists under them. */}
         <Proofs entry={entry} />
         {entry.lines && <PaperLines lines={entry.lines} />}
         {wayable && (
           // A job's refund leaves the card account (no "it does not reduce the card" note under it): passed as money in.
-          <PursePicker value={entry.method ?? 'cash'} onChange={(method) => method !== entry.method && change({ method })} kind={entry.source === 'payment' ? 'in' : entry.kind} credit={entry.source === 'expense'} />
+          <PursePicker value={entry.method ?? 'cash'} onChange={(method) => method !== entry.method && change({ method })} kind={entry.source === 'payment' ? 'in' : entry.kind} credit={entry.source === 'expense' && !salary} />
         )}
         {entry.source === 'expense' && entry.splitId && <SplitParts splitId={entry.splitId} current={entry.id} />}
         {entry.source === 'expense' && entry.method === 'credit' && live && <ExpenseOwedTo expenseId={entry.id} />}

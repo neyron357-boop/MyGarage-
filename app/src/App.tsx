@@ -39,6 +39,7 @@ import { MoneyPage } from './features/money/MoneyPage';
 import { DebtPaymentsPage } from './features/money/DebtPayments';
 import { PapersPage } from './features/money/Papers';
 import { CustomerMonthsPage } from './features/money/CustomerMonths';
+import { StaffPage } from './features/money/StaffPage';
 import { JobPage } from './features/job/JobPage';
 import { MorePage } from './features/more/MorePage';
 import { GarageNotesPage } from './features/more/GarageNotes';
@@ -113,6 +114,7 @@ function AppRoutes({ location }: { location: Location }) {
       <Route path="/money/payments" element={<DebtPaymentsPage />} />
       <Route path="/money/papers" element={<PapersPage />} />
       <Route path="/money/months" element={<CustomerMonthsPage />} />
+      <Route path="/money/staff/:id" element={<StaffPage />} />
       <Route path="/reports" element={<ReportsPage />} />
       <Route path="/settings" element={<SettingsPage />} />
       <Route path="/more" element={<MorePage />} />

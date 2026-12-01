@@ -4,6 +4,7 @@ import type {
   ChatFact,
   PricePoint,
   StockPart,
+  StaffPosition,
   SupplierPaper,
   CashClosing,
   CashMovement,
@@ -206,6 +207,11 @@ export const SCHEMA_STEPS: readonly Record<string, string>[] = [
     stock: 'id, name, make, _t',
     items: 'id, orderId, supplierId, procurementStatus, _t, fromStock.id',
   },
+  // v16 (v1.25): the garage's own staff positions (and the app's ones renamed or taken out) — a new table only; an
+  // employee from before keeps his code ('mechanic', 'electrician', 'other' are the app's).
+  {
+    positions: 'id, code, _t',
+  },
 ];
 /** The schema now: every table with its indexes as the last step that named it left them. */
 export const SCHEMA_NOW: Record<string, string> = Object.assign({}, ...SCHEMA_STEPS);
@@ -261,6 +267,8 @@ export class GarageDB extends Dexie {
   papers!: Table<SupplierPaper, string>;
   /** v1.24: the parts on the garage's own shelf (services/stock.ts) — what is left, the jobs' lines say. */
   stock!: Table<StockPart, string>;
+  /** v1.25: the staff positions of the garage's own, and the app's renamed or taken out (services/payroll.ts). */
+  positions!: Table<StaffPosition, string>;
   /** Invoices given before this app, read off their PDFs (v0.45): the customer's reports read them, money here does not. */
   historyInvoices!: Table<HistoryInvoice, string>;
   /** The rows of the monthly summaries that came with them (v0.45): the garage's own check. */

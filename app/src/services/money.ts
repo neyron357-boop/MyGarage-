@@ -13,6 +13,7 @@ import type { CashClosing, CashMovement, CashReason, Debt, Expense, ExpenseMetho
 import { placeInDay, recountClosing } from './cashDays';
 import { setDiscount } from './discount';
 import { AppError } from './errors';
+import { addSignature } from './payroll';
 import { assertDayOpen, assertJobOpen } from './monthLock';
 import { recordDecisions, sendVersion, setDone } from './estimate';
 import { owedFields } from './lenders';
@@ -505,21 +506,52 @@ export async function addExpense(input: ExpenseInput): Promise<Expense> {
 
 // ---------- Salaries ----------
 
-export async function paySalary(input: { employeeId: string; month: string; kind: SalaryPayment['kind']; amountFils: number; method: PayMethod }): Promise<string> {
+/**
+ * Money given to an employee — an advance, the salary or a bonus for a month (v1.25: any day up to today, a note, and his
+ * signature that he got it — the picture goes with the payment). Its expense of «Зарплаты» is the money: its cash, its
+ * day, its way; the payment says whose and for which month. A deduction moves no money — `addDeduction` (services/payroll.ts).
+ */
+export async function paySalary(input: {
+  employeeId: string;
+  month: string;
+  kind: Exclude<SalaryPayment['kind'], 'deduction'>;
+  amountFils: number;
+  method: PayMethod;
+  date?: string;
+  note?: string;
+  signature?: Blob;
+}): Promise<string> {
   if (!(input.amountFils > 0)) throw new AppError('err.amountRequired');
+  const date = input.date ?? dubaiDate();
+  if (date > dubaiDate()) throw new AppError('err.futureDate');
   const [emp, cat] = await Promise.all([db.employees.get(input.employeeId), db.expenseCategories.where('code').equals('salaries').first()]);
   if (!emp || !cat) throw new AppError('err.notFound');
+  const note = input.note?.trim() || undefined;
   const expense = await addExpense({
-    date: dubaiDate(),
+    date,
     categoryId: cat.id,
     amountFils: input.amountFils,
     vatFils: 0,
     vendor: emp.name,
     method: input.method,
-    note: `${input.kind} ${input.month}`,
+    note,
   });
-  await db.salaryPayments.add({ id: uid(), ...input, paidAt: nowIso(), expenseId: expense.id });
-  // Its expense: the payment's «Отменить» takes it away (with the salary record and the cash, `removeEntry`).
+  const id = uid();
+  const signatureMediaId = input.signature ? await addSignature(id, input.signature) : undefined;
+  const paidAt = nowIso();
+  await db.salaryPayments.add({
+    id,
+    employeeId: input.employeeId,
+    month: input.month,
+    kind: input.kind,
+    amountFils: input.amountFils,
+    method: input.method,
+    paidAt,
+    expenseId: expense.id,
+    note,
+    ...(signatureMediaId ? { signatureMediaId, signedAt: paidAt } : {}),
+  });
+  // Its expense: the payment's «Отменить» takes it away (with the salary record, its signature and the cash, `removeEntry`).
   return expense.id;
 }
 

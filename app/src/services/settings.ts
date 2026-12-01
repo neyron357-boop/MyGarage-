@@ -1,5 +1,5 @@
 import { db } from '../db/db';
-import type { Employee, ExpenseCategory, JobTemplate, Settings } from '../domain/types';
+import type { ExpenseCategory, JobTemplate, Settings } from '../domain/types';
 import { BRAND_LOGO } from './brandLogo';
 import { AppError } from './errors';
 
@@ -109,11 +109,6 @@ export async function saveTemplate(t: JobTemplate): Promise<void> {
     await db.jobTemplates.put({ ...t, titleRu: t.titleRu.trim(), titleEn: t.titleEn.trim() });
     await saveSettings({ pricesReviewed: true });
   });
-}
-
-export async function saveEmployee(e: Employee): Promise<void> {
-  if (!e.name.trim()) throw new AppError('err.nameRequired');
-  await db.employees.put({ ...e, name: e.name.trim() });
 }
 
 export async function saveCategory(c: ExpenseCategory): Promise<void> {

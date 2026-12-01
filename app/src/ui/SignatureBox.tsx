@@ -10,11 +10,18 @@ export interface SignatureHandle {
   clear(): void;
 }
 
-export const SignatureBox = forwardRef<SignatureHandle, { height?: number }>(function SignatureBox({ height = 200 }, ref) {
+/** `onChange` — empty or not (v1.25: the salary sheet's button says «Нужна подпись» until there is one). */
+export const SignatureBox = forwardRef<SignatureHandle, { height?: number; onChange?: (empty: boolean) => void }>(function SignatureBox({ height = 200, onChange }, ref) {
   const { t } = useTranslation();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const padRef = useRef<SignaturePad>();
-  const [empty, setEmpty] = useState(true);
+  const [empty, setEmptyState] = useState(true);
+  const said = useRef(onChange);
+  said.current = onChange;
+  const setEmpty = (e: boolean) => {
+    setEmptyState(e);
+    said.current?.(e);
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current!;

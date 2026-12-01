@@ -57,13 +57,15 @@ import { ServerCard } from './ServerCard';
 import { loadDemoData } from '../../services/demo';
 import { addIncomeCategory, loadIncomeCategories, saveIncomeCategory } from '../../services/incomeCategories';
 import { blobToDataUrl } from '../../services/media';
-import { saveCategory, saveEmployee, saveSettings, saveTemplate } from '../../services/settings';
+import { saveCategory, saveSettings, saveTemplate } from '../../services/settings';
+import { positionName } from '../../domain/payroll';
+import { EmployeeSheet, newEmployee, usePositions } from '../money/Employee';
 import { ConfirmModal, List, ListRow, MoneyInput, PageHeader, PageSkeleton, StickyBar, Tip, PersonAvatar } from '../../ui/components';
 import { formatBytes, insecureContext, requestPersistence, useBackupAge, useStorageInfo } from '../../ui/device';
 import { useAction, useLang, usePhone, useSettings } from '../../ui/hooks';
 import { useInstall } from '../../ui/pwa';
 import { hasUnsaved, useMarkUnsaved } from '../../ui/unsaved';
-import { LazySheet } from '../../ui/lazy';
+import { LazySheet, SheetFor } from '../../ui/lazy';
 import { ListsTab } from './ListsTab';
 import { ServicesTab } from './ServicesTab';
 import { EaglecartImportCard, EaglecartUndoRow } from './EaglecartImport';
@@ -227,51 +229,30 @@ function TextsTab({ s }: { s: Settings }) {
 
 function StaffTab() {
   const { t } = useTranslation();
-  const { run } = useAction();
+  const lang = useLang();
   const list = useLiveQuery(() => db.employees.toArray(), []);
+  const positions = usePositions();
   const [edit, setEdit] = useState<Employee | null>(null);
+  // v1.25: the same card as in «Зарплаты» — his position (the garage's own too), the salary from which month, working or not.
+  const sorted = [...(list ?? [])].sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
   return (
     <Stack gap="md">
       <List>
-        {list?.map((e) => (
+        {sorted.map((e) => (
           <ListRow
             key={e.id}
             onClick={() => setEdit(e)}
             chevron
-            left={
-              <PersonAvatar name={e.name} muted={!e.active} />
-            }
+            left={<PersonAvatar name={e.name} muted={!e.active} />}
             title={e.name}
-            subtitle={`${t(`role.${e.role}`)} · ${t('salary.salary')} ${formatAed(e.monthlySalaryFils)}${e.active ? '' : ` · ${t('settings.inactive')}`}`}
+            subtitle={[positionName(e.role, positions, lang) || t('salary.noRole'), `${t('salary.salary')} ${formatAed(e.monthlySalaryFils)}`, e.active ? '' : t('salary.gone')].filter(Boolean).join(' · ')}
           />
         ))}
       </List>
-      <Button
-        variant="light"
-        leftSection={<IconPlus size={18} />}
-        w="fit-content"
-        onClick={() =>
-          run(async () => {
-            const e: Employee = { id: uid(), name: '', role: 'mechanic', monthlySalaryFils: 0, active: true };
-            setEdit(e);
-          })
-        }
-      >
+      <Button variant="light" leftSection={<IconPlus size={18} />} w="fit-content" onClick={() => setEdit(newEmployee())} data-staff-add>
         {t('settings.addEmployee')}
       </Button>
-      <Modal opened={!!edit} onClose={() => setEdit(null)} title={t('settings.employee')}>
-        {edit && (
-          <Stack>
-            <TextInput label={t('customer.name')} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.currentTarget.value })} data-autofocus />
-            <Select label={t('settings.role')} value={edit.role} onChange={(r) => r && setEdit({ ...edit, role: r as Employee['role'] })} data={(['mechanic', 'electrician', 'other'] as const).map((r) => ({ value: r, label: t(`role.${r}`) }))} allowDeselect={false} />
-            <MoneyInput label={t('salary.salary')} value={edit.monthlySalaryFils} onChange={(x) => setEdit({ ...edit, monthlySalaryFils: x ?? 0 })} />
-            <Switch label={t('settings.active')} checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.currentTarget.checked })} />
-            <Button disabled={!edit.name.trim()} onClick={() => run(async () => { await saveEmployee(edit); setEdit(null); }, 'common.saved')}>
-              {t('common.save')}
-            </Button>
-          </Stack>
-        )}
-      </Modal>
+      <SheetFor value={edit}>{(e, o) => <EmployeeSheet opened={o} employee={e} onClose={() => setEdit(null)} />}</SheetFor>
     </Stack>
   );
 }

@@ -1,7 +1,8 @@
 import { dubaiDate, inRange } from './dates';
 import { owedToOf, type OwedIndex } from './debts';
 import { expenseNoteLine, paperOf } from './paperLines';
-import type { CashClosing, CashMovement, CreditPayment, Expense, ExpenseMethod, Income, Order, PaperLine, Payment } from './types';
+import { machineNote } from './payroll';
+import type { CashClosing, CashMovement, CreditPayment, Expense, ExpenseMethod, Income, Order, PaperLine, Payment, SalaryPayment } from './types';
 
 /*
  * The money book, kept the way the garage keeps its money sheet:
@@ -61,6 +62,11 @@ export interface LedgerEntry {
   vehicleId?: string;
   customerId?: string;
   receiptMediaId?: string;
+  /**
+   * Money given to an employee (v1.25): which kind, for which month, whose — the line says it in the screen's language;
+   * whether he signed for it (cash without his signature — orange).
+   */
+  salary?: { paymentId: string; employeeId: string; kind: SalaryPayment['kind']; month: string; signed: boolean };
   /** Day closing: counted cash and the difference. */
   closing?: { actualFils: number; diffFils: number };
   /**
@@ -85,6 +91,8 @@ export interface LedgerInput {
   creditPayments?: CreditPayment[];
   /** The people and suppliers the credits are owed to (v0.61): the lines name them. */
   owed?: OwedIndex;
+  /** The salary payments (v1.25): a salary's expense line says whose and for which month. */
+  salaries?: SalaryPayment[];
   orders: Pick<Order, 'id' | 'vehicleId' | 'customerId'>[];
 }
 
@@ -208,6 +216,9 @@ export function withEntries<T extends { m: CashMovement; after: number }>(lines:
   });
 }
 
+/** Money given to an employee, as its line says it (v1.25). */
+export const salaryOf = (p: SalaryPayment): NonNullable<LedgerEntry['salary']> => ({ paymentId: p.id, employeeId: p.employeeId, kind: p.kind, month: p.month, signed: !!p.signatureMediaId });
+
 export function buildLedger(input: LedgerInput): LedgerResult {
   const orders = new Map(input.orders.map((o) => [o.id, o]));
   const linkOf = (orderId?: string, vehicleId?: string, customerId?: string) => {
@@ -255,11 +266,15 @@ export function buildLedger(input: LedgerInput): LedgerResult {
   const paid = new Map<string, number>();
   const owedTo = (e: Expense) => (input.owed ? owedToOf(e, input.owed)?.name : undefined);
   for (const c of input.creditPayments ?? []) if (!c.voidedAt) paid.set(c.expenseId, (paid.get(c.expenseId) ?? 0) + c.amountFils);
+  const salaries = new Map((input.salaries ?? []).filter((p) => p.expenseId).map((p) => [p.expenseId!, p]));
   for (const e of input.expenses) {
     if (e.voidedAt) continue;
     // On credit (v0.58): a line of its own purse — no money moved; its payments are lines of the money that did.
     const left = e.method === 'credit' ? { leftFils: Math.max(0, e.amountFils - (paid.get(e.id) ?? 0)), owedTo: owedTo(e) } : {};
-    raw.push({ ...expenseEntry(e), ...left, ...linkOf(e.orderId, e.vehicleId, e.customerId) });
+    // A salary (v1.25): the line says whose and for which month; the note written before («advance 2026-11») is not the manager's.
+    const sp = salaries.get(e.id);
+    const shown = sp && e.note === machineNote(sp) ? { ...e, note: undefined } : e;
+    raw.push({ ...expenseEntry(shown), ...left, ...linkOf(e.orderId, e.vehicleId, e.customerId), ...(sp ? { salary: salaryOf(sp) } : {}) });
   }
   for (const c of input.creditPayments ?? []) {
     const e = expenses.get(c.expenseId);

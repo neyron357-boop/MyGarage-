@@ -18,14 +18,14 @@ import { db } from '../../db/db';
 import { dayShort, dubaiTime, formatDate, formatDateTime, monthKey } from '../../domain/dates';
 import { expenseEntry, withEntries } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
-import type { CashReason, ExpenseMethod, PayMethod, SalaryPayment } from '../../domain/types';
+import type { CashReason, ExpenseMethod } from '../../domain/types';
 import { expenseNoteLine } from '../../domain/paperLines';
 import { loadCredits } from '../../services/debts';
 import { loadLedger } from '../../services/ledger';
-import { addCashMovement, cashState, closeCashDay, paySalary } from '../../services/money';
+import { addCashMovement, cashState, closeCashDay } from '../../services/money';
 import { proofIndex } from '../../services/proofs';
 import { removeEntry } from '../../services/entries';
-import { EmptyState, List, ListRow, MediaImage, Money, MoneyInput, PageHeader, PageSkeleton, PlateText, ScrollTabs, Section, SelectCard, PersonAvatar, undoToast } from '../../ui/components';
+import { EmptyState, List, ListRow, MediaImage, Money, MoneyInput, PageHeader, PageSkeleton, PlateText, ScrollTabs, Section, SelectCard, undoToast } from '../../ui/components';
 import { MonthField } from '../../ui/DateFields';
 import { useKeepTyped } from '../../ui/keepTyped';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
@@ -40,29 +40,9 @@ import { EntrySheet, PURSE_ICON, wayLabel } from './MoneyEntry';
 import { MoneySheetActions } from './MoneySheetActions';
 import { MoneyOverview } from './MoneyOverview';
 import { OwedName } from './OwedTo';
+import { SalariesTab } from './Salaries';
 
 const METHOD_ICON: Record<ExpenseMethod, Icon> = PURSE_ICON;
-
-function MethodPicker({ value, onChange }: { value: PayMethod; onChange: (m: PayMethod) => void }) {
-  const { t } = useTranslation();
-  return (
-    <SimpleGrid cols={3} spacing="xs">
-      {(['cash', 'card', 'transfer'] as const).map((m) => {
-        const I = METHOD_ICON[m];
-        return (
-          <SelectCard key={m} active={value === m} onClick={() => onChange(m)}>
-            <Stack gap={4} align="center">
-              <I size={20} stroke={1.7} />
-              <Text size="sm" fw={600}>
-                {t(`payment.method.${m}`)}
-              </Text>
-            </Stack>
-          </SelectCard>
-        );
-      })}
-    </SimpleGrid>
-  );
-}
 
 /** A moment as people say it (v0.99, audit Ф32): «Сегодня 20:28», «Вчера 09:10», «14/11 18:02». */
 function whenSaid(t: TFunction, iso: string): string {
@@ -419,80 +399,6 @@ function ExpensesTab({ addOpen }: { addOpen: boolean }) {
 }
 
 const OUT = { kind: 'out' as const };
-
-function SalariesTab() {
-  const { t } = useTranslation();
-  const lang = useLang();
-  const { run, busy } = useAction();
-  const [month, setMonth] = useState(monthKey());
-  const data = useScreenLiveQuery(async () => ({ emps: await db.employees.filter((e) => e.active).toArray(), pays: await db.salaryPayments.where('month').equals(month).toArray() }), [month]);
-  const [pay, setPay] = useState<{ employeeId: string; kind: SalaryPayment['kind'] } | null>(null);
-  const [amount, setAmount] = useState<number>();
-  const [method, setMethod] = useState<PayMethod>('cash');
-  if (!data) return <PageSkeleton />;
-  return (
-    <Stack gap="lg">
-      <MonthField value={month} onChange={setMonth} />
-      <List>
-        {data.emps.map((e) => {
-          const paid = data.pays.filter((p) => p.employeeId === e.id).reduce((s, p) => s + p.amountFils, 0);
-          const pct = e.monthlySalaryFils ? Math.min(100, (paid / e.monthlySalaryFils) * 100) : 0;
-          return (
-            <ListRow
-              key={e.id}
-              left={
-                <PersonAvatar name={e.name} />
-              }
-              title={e.name}
-              subtitle={
-                <Stack gap={4}>
-                  <span>{t(`role.${e.role}`)}</span>
-                  {/* Paid this month out of the salary: the figures and a bar that turns green when it is all paid. */}
-                  <span className="tnum" aria-label={`${t('salary.paid')} ${formatAed(paid)} ${t('problem.of')} ${formatAed(e.monthlySalaryFils)}`}>
-                    <Text span inherit fw={600} c={pct >= 100 ? 'green.7' : 'var(--mantine-color-text)'}>
-                      {formatAed(paid, lang, false)}
-                    </Text>
-                    {' / '}
-                    {formatAed(e.monthlySalaryFils)}
-                  </span>
-                  {e.monthlySalaryFils > 0 && <Progress value={pct} size="sm" radius="xl" color={pct >= 100 ? 'green' : 'cobalt'} maw={220} />}
-                </Stack>
-              }
-              right={
-                <Group gap={4} wrap="nowrap">
-                  <Button size="compact-sm" variant="default" onClick={() => { setPay({ employeeId: e.id, kind: 'advance' }); setAmount(undefined); }}>
-                    {t('salary.kind.advance')}
-                  </Button>
-                  <Button size="compact-sm" onClick={() => { setPay({ employeeId: e.id, kind: 'salary' }); setAmount(Math.max(0, e.monthlySalaryFils - paid) || undefined); }}>
-                    {t('salary.kind.salary')}
-                  </Button>
-                </Group>
-              }
-            />
-          );
-        })}
-      </List>
-      <Modal opened={!!pay} onClose={() => setPay(null)} title={pay ? t(`salary.kind.${pay.kind}`) : ''}>
-        <Stack>
-          <MoneyInput label={t('common.amount')} value={amount} onChange={setAmount} autoFocus big />
-          <MethodPicker value={method} onChange={setMethod} />
-          <Button size="lg" disabled={!amount} loading={busy} onClick={() =>
-              pay &&
-              run(async () => {
-                const id = await paySalary({ ...pay, month, amountFils: amount ?? 0, method });
-                setPay(null);
-                // v0.99 (audit Ф50): paid — said with «Отменить», as any money written.
-                undoToast(t('salary.paidN', { sum: formatAed(amount ?? 0) }), t('common.undo'), () => void run(() => removeEntry({ source: 'expense', id })));
-              })
-            }
-          >
-            {t('common.save')}
-          </Button>
-        </Stack>
-      </Modal>
-    </Stack>
-  );
-}
 
 const MONEY_TABS = ['book', 'cash', 'expenses', 'salaries', 'debts'];
 

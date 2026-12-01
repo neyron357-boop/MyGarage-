@@ -50,6 +50,8 @@ function sheetCategory(e: LedgerEntry, cats: Map<string, ExpenseCategory>, incom
   }
 }
 
+const WAGE = { advance: 'Advance', salary: 'Salary', bonus: 'Bonus', deduction: 'Deduction' } as const;
+
 /** The whole money book as rows of the sheet, each with its way (and, taken on credit, what is still owed on it). */
 async function bookRows(): Promise<{ cashStartFils: number; cardStartFils: number; rows: (MoneyRow & Pick<MoneyBookRow, 'way' | 'leftFils'>)[] }> {
   const [book, cats, incomeCats, orders, vehicles, customers] = await Promise.all([
@@ -80,13 +82,15 @@ async function bookRows(): Promise<{ cashStartFils: number; cardStartFils: numbe
     // The seller owed is named once (its name before the note goes — `noteBesides`).
     const what = e.source === 'closing' ? 'Day closing difference' : e.source === 'credit' ? [paidTo, noteBesides(e)].filter(Boolean).join(': ') : noteBesides(e) ?? '';
     const credit = e.purse === 'credit';
+    // Money given to an employee (v1.25): which and for which month — «Advance Dec 2026 — Rashid Khan».
+    const wage = e.salary ? `${WAGE[e.salary.kind]} ${new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${e.salary.month}-15T00:00:00Z`))}` : '';
     const row: MoneyRow & Pick<MoneyBookRow, 'way' | 'leftFils'> = {
       date: e.date,
       type: e.kind === 'in' ? 'Income' : 'Expense',
       amountFils: e.amountFils,
       payment: credit ? 'Credit' : e.purse === 'cash' ? 'Cash' : e.purse === 'outside' ? 'Owner' : 'Card',
       category: sheetCategory(e, catBy, incomeBy),
-      notes: [credit && e.owedTo ? `Owed to ${e.owedTo}` : '', about, what].filter(Boolean).join(' — '),
+      notes: [credit && e.owedTo ? `Owed to ${e.owedTo}` : '', about, wage, what].filter(Boolean).join(' — '),
       way: wayOf(e),
       leftFils: credit ? e.leftFils : undefined,
     };

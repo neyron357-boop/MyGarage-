@@ -751,7 +751,9 @@ export type MediaOwner =
   /** A job note's photo or voice message. */
   | 'note'
   /** A supplier's paper invoice read by the multi-scanner (v1.05). */
-  | 'paper';
+  | 'paper'
+  /** Money given to an employee (v1.25): his signature that he got it. */
+  | 'salary';
 
 export interface Media {
   id: string;
@@ -1600,21 +1602,81 @@ export interface CreditPayment {
 export interface Employee {
   id: string;
   name: string;
-  role: 'mechanic' | 'electrician' | 'other';
+  /**
+   * The position's code (v1.25, the owner: «разные должности есть, нужно чтобы можно было менять профессии, то есть
+   * должности»): one of the app's (`POSITIONS` in domain/payroll.ts — 'mechanic', 'electrician', 'helper'…) or the garage's
+   * own (`p_…`, table `positions`). Read its name through `positionName`.
+   */
+  role: string;
+  /** The salary now; a month before a change has the one of then (`history`, `salaryFor`). */
   monthlySalaryFils: number;
   phone?: string;
   active: boolean;
+  /**
+   * The first month the app counts the salary of (YYYY-MM, v1.25): what is left of a month is carried to the next only from
+   * here on. Unset (an employee from before v1.25) — `LEGACY_SINCE`: nothing from before is counted as owed.
+   */
+  since?: string;
+  /** Let go (v1.25): the last month counted (YYYY-MM); none after it is owed. Set when `active` goes off, gone when it is back. */
+  until?: string;
+  /**
+   * Each change of the position or the salary (v1.25), oldest first: the position and the salary from `from` (YYYY-MM) on,
+   * when it was made. A month is paid by the step it falls in (`salaryFor`) — a raise in December does not change November.
+   */
+  history?: StaffStep[];
 }
 
+/** A step of an employee's history (v1.25): from this month on — this position, this salary. */
+export interface StaffStep {
+  /** YYYY-MM: the first month it holds. */
+  from: string;
+  role: string;
+  salaryFils: number;
+  /** When it was changed (ISO). */
+  at: string;
+}
+
+/**
+ * A position of the garage's own, or an app's one renamed or taken out of the list (v1.25, table `positions`). The app's
+ * are not written until changed — their record's id is `pos:<code>` (two devices write one record, not two).
+ */
+export interface StaffPosition {
+  id: string;
+  /** What an employee keeps (`Employee.role`): an app's code, or `p_…` for the garage's own. */
+  code: string;
+  nameRu: string;
+  nameEn: string;
+  /** Offered in the employee's card (an employee who has it keeps its name either way). */
+  active: boolean;
+  /** Works on the cars: offered as a job's mechanic (a washer, a driver, a manager — not). */
+  crew: boolean;
+}
+
+/**
+ * Money given to an employee (v1.25: and what is held back of the salary): an advance, the salary, a bonus — an expense of
+ * «Зарплаты» each (`expenseId`, its cash and its day — the expense's); a deduction (a fine, a damage) — no money moves, the
+ * month owes that much less.
+ */
 export interface SalaryPayment {
   id: string;
   employeeId: string;
+  /** The month it is for (YYYY-MM), whatever day it was paid. */
   month: string; // YYYY-MM
-  kind: 'advance' | 'salary' | 'bonus';
+  kind: 'advance' | 'salary' | 'bonus' | 'deduction';
   amountFils: number;
   method: PayMethod;
   paidAt: string;
   expenseId?: string;
+  /** The day (YYYY-MM-DD, Dubai) of a deduction; a payment's day is its expense's. */
+  date?: string;
+  /** What it is for (a bonus, a deduction). */
+  note?: string;
+  /**
+   * The employee's signature that he got it (v1.25, the owner: «когда сотрудник получает аванс или зарплату — подпись
+   * сотрудника, чтобы он поставил во время того, когда получит»): media `salary` / `signature`, goes with the payment.
+   */
+  signatureMediaId?: string;
+  signedAt?: string;
 }
 
 export interface MessageLog {

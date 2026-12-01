@@ -69,6 +69,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
 import type { TFunction } from 'i18next';
 import { mechanicsOf } from '../../domain/crew';
+import { jobCrew } from '../../services/payroll';
 import { dubaiTime, dueShort, formatDate, hoursBetween, monthLong, shortDuration } from '../../domain/dates';
 import { notifications } from '@mantine/notifications';
 import { lockedMonthOf } from '../../domain/monthLock';
@@ -901,7 +902,9 @@ export function JobPage() {
     !!b && !['closed', 'cancelled'].includes(b.order.stage) && !activeInvoice(b.invoices),
   );
   const sv = useSendVersion(b);
-  const mechanics = useScreenLiveQuery(() => db.employees.filter((e) => e.active).toArray(), []) ?? [];
+  // v1.25: the staff who work on the cars (a washer, a manager are staff, not a job's mechanics) — and whoever is on it.
+  const crewIds = b ? mechanicsOf(b.order).join(',') : '';
+  const mechanics = useScreenLiveQuery(() => jobCrew(crewIds ? crewIds.split(',') : []), [crewIds]) ?? [];
   const [sheet, setSheet] = useState<{ kind: LineKind; item?: OrderItem } | null>(null);
   // A part as a part; the labour charge as work; anything else done to the car — a service (v0.68), outside or here.
   const sheetKind = (i: OrderItem): LineKind => (i.kind === 'part' ? 'part' : i.outsource || !isLabourCharge(itemTitle(i, i.titleEn ? 'en' : 'ru')) ? 'service' : 'labor');

@@ -4,6 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
+import { jobCrew } from '../../services/payroll';
 import { canonicalMake } from '../../domain/carCatalog';
 import { fitForMake } from '../../domain/carOrigin';
 import { formatPhone, normalizePhone } from '../../domain/phone';
@@ -235,7 +236,8 @@ export function ReceivedStepper({ value, of, onChange }: { value: number; of: nu
 /** Who does a line: the mechanics as chips (only when there is more than one to choose from). */
 export function WhoChips({ value, onChange }: { value?: string; onChange: (id: string | undefined) => void }) {
   const { t } = useTranslation();
-  const staff = useLiveQuery(() => db.employees.filter((e) => e.active).toArray(), []) ?? [];
+  // v1.25: the staff who work on the cars (and the one on this line).
+  const staff = useLiveQuery(() => jobCrew(value ? [value] : []), [value]) ?? [];
   if (staff.length < 2) return null;
   return (
     <div>

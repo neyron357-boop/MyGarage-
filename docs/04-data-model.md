@@ -105,9 +105,15 @@ erDiagram
 | Поле | Описание |
 |---|---|
 | `name`, `phone` | |
-| `role` | `mechanic` · `electrician` · `other` |
-| `monthly_salary_fils` | фиксированный оклад |
+| `role` | код должности (v1.25): приложения — `mechanic` · `electrician` · `ac` · `body` · `helper` · `washer` · `driver` · `manager` · `accountant` · `other`; своя мастерской — `p_…` (таблица `positions`) |
+| `monthly_salary_fils` | оклад сейчас (прошлые месяцы — по `history`) |
 | `active` | работает ли сейчас |
+| `since` | с какого месяца приложение считает его зарплату (ГГГГ-ММ; у сотрудников до v1.25 — 2026-12) |
+| `until` | уволен: последний месяц, за который начисляется оклад |
+| `history` | шаги должности и оклада: `from` (ГГГГ-ММ), `role`, `salary_fils`, `at` — месяц считается по своему шагу |
+
+**`positions`** (v1.25) — должности мастерской: свои (`p_…`) и переименованные или убранные должности приложения (id `pos:<код>`):
+`code`, `name_ru`, `name_en`, `active`, `crew` (работает на машинах — предлагается механиком на заказе).
 
 ### 3.2. Клиенты и машины
 
@@ -505,7 +511,7 @@ Tracker» оплата долга — Repair Labor, оплата кредита 
 
 **`expense_categories`**: `name_ru`, `name_en`, `monthly_limit_fils`, `active`. Стартовый набор: запчасти, расходники, аренда, коммуналка, зарплаты, инструмент, реклама, инциденты, прочее.
 
-**`salary_payments`**: `employee_id`, `month` (ГГГГ-ММ), `kind` (`advance` · `salary` · `bonus`), `amount_fils`, `method`, `paid_at`, `cash_movement_id`, `note`.
+**`salary_payments`**: `employee_id`, `month` (ГГГГ-ММ — за какой месяц), `kind` (`advance` · `salary` · `bonus` · `deduction` — удержание, v1.25, без денег), `amount_fils`, `method`, `paid_at`, `expense_id` (деньги — расход «Зарплаты»: его день, сумма и способ), `date` (день удержания), `note`, `signature_media_id` + `signed_at` (v1.25: подпись сотрудника, что получил; медиа `salary`/`signature`, уходит вместе с выплатой).
 
 ### 3.8. Связь с клиентом
 

@@ -157,7 +157,11 @@ async function takeExpense(t: Touch, e: Expense) {
   await takeMovements(t, await movementsOf('expenseId', e.id));
   // On credit: what was paid towards it goes too (it paid off this debt and nothing else).
   for (const c of await db.creditPayments.where('expenseId').equals(e.id).toArray()) await takeCredit(t, c);
-  for (const s of await db.salaryPayments.filter((s) => s.expenseId === e.id).toArray()) await t.drop('salaryPayments', s);
+  // A salary payment (v1.25: with the signature of the one who got it — a payment that never was keeps no signature).
+  for (const s of await db.salaryPayments.filter((s) => s.expenseId === e.id).toArray()) {
+    await t.drop('salaryPayments', s);
+    await takeMediaOf(t, s.id);
+  }
   // A contractor paid from the job: its line is not paid any more («Платим» again).
   for (const it of await db.items.filter((i) => i.outsource?.expenseId === e.id).toArray()) {
     const outsource = { ...it.outsource! };
@@ -308,7 +312,8 @@ function parentOf(table: Kept, rec: Rec): [Kept, string][] {
       return [];
   }
 }
-const OWNERS: Kept[] = ['payments', 'incomes', 'expenses', 'creditPayments', 'cashMovements'];
+// v1.25: a salary payment owns its signature.
+const OWNERS: Kept[] = ['payments', 'incomes', 'expenses', 'creditPayments', 'cashMovements', 'salaryPayments'];
 
 /**
  * "Undo": what the deletion took comes back — each record only where what it hangs on is still there; the fields it
