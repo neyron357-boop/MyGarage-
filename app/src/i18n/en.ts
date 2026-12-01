@@ -1310,6 +1310,8 @@ export const en: typeof ru = {
     fromName: 'From the name: {{words}}',
     group: { kind: 'What the part is', warranty: 'Warranty' },
     chip: { genuine: 'Genuine', copy: 'Copy', used: 'Used', w1: 'Warranty 1 month', w3: '3 months', w6: '6 months', w12: '1 year', w0: 'No warranty' },
+    // v1.22.2: short, in the line sheet's «Warranty» row
+    short: { w1: '1 mo', w3: '3 mo', w6: '6 mo', w12: '1 yr', w0: 'None' },
   },
   qi: {
     sumClient: 'Customer',
@@ -1398,11 +1400,11 @@ export const en: typeof ru = {
     newPricePerson: 'Customer agrees in person',
     newPriceSend: 'Send to the customer',
     agreedInPersonN: 'Agreed in person · {{n}}',
-    checkPrices: 'Check the prices: {{list}}',
-    byAiN: 'by the AI — {{n}}',
-    byHistoryN2: 'by history — {{n}}',
-    byReplyN: 'from answers — {{n}}',
-    hist: { fill: 'Prices from history · {{n}}', fillNote: 'As bought for this car', put: 'Set', done: 'Prices from history: {{n}}', one: 'Cost {{price}} · {{who}}', told: 'quote', set: 'set', each: 'each' },
+    checkPricesN_one: 'Check the price', checkPricesN_few: 'Check the prices · {{count}}', checkPricesN_many: 'Check the prices · {{count}}', checkPricesN_other: 'Check the prices · {{count}}',
+    byAiN: 'by the AI: {{n}}',
+    byHistoryN2: 'by history: {{n}}',
+    byReplyN: 'from answers: {{n}}',
+    hist: { fill: 'Prices from history · {{n}}', fillNote: 'As bought for this car', put: 'Set', done: 'Prices from history: {{n}}', one: 'Cost {{price}} · {{who}}', told: 'quote', set: 'set', each: 'each', head: 'From history' },
     // v1.05.1: this part for this model was bought before (a supplier's invoice).
     boughtBefore: 'Bought from {{who}} · {{price}}',
     // v0.81: the quote's state in the job.

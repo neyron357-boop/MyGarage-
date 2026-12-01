@@ -17,7 +17,6 @@ import { IconHelpCircle,
   IconCar,
   IconCash,
   IconCashOff,
-  IconAlertTriangle,
   IconChevronDown,
   IconWand,
   IconCheck,
@@ -45,7 +44,6 @@ import { IconHelpCircle,
   IconPhone,
   IconPhoto,
   IconBuildingStore,
-  IconHash,
   IconTool,
   IconRestore,
   IconScale,
@@ -64,7 +62,7 @@ import { IconHelpCircle,
   IconUserX,
   type Icon,
 } from '@tabler/icons-react';
-import { Children, Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
@@ -247,44 +245,90 @@ const TILE_COLOR: Record<string, string> = {
  * "…" tiles — then the extras (the discount, the copy, a change after the invoice) as narrow tiles beside them.
  */
 /**
- * The history's prices of a part (v1.06): who, for how much, for which car, when — bought (a paper invoice) or told; the one
- * on the line marked. A tap does not open the line.
+ * The history's prices of a part (v1.06; v1.22.2 — the owner's design pass of 01/12 on the job's lines: «Golden World 23.00»
+ * chips of every width, the price stuck to the name, all three kept under the line for good): one quiet panel under the line's
+ * words — a row each, the supplier on the left, the price in a column on the right (one piece, without VAT — as a cost is typed),
+ * for which car and when under the name. Nothing taken — all of them, a tap takes one; taken — only it, folded, «+2 ⌄» — a tap
+ * opens the others again. A tap does not open the line.
  */
-function HistoryChips({ item, offers, onTake }: { item: OrderItem; offers: HistoryOffer[]; onTake: (o: HistoryOffer) => void }) {
+function HistoryPanel({ item, offers, make, onTake }: { item: OrderItem; offers: HistoryOffer[]; make?: string; onTake: (o: HistoryOffer) => void }) {
   const { t } = useTranslation();
   const lang = useLang();
+  const taken = offers.find((o) => item.costFrom?.point === o.id);
+  const [open, setOpen] = useState(false);
+  const folded = !!taken && !open && offers.length > 1;
+  const shown = folded ? [taken] : offers;
   return (
-    <span className="hist-offers" data-hist-offers={item.id} onClick={(e) => e.stopPropagation()}>
-      {offers.map((o) => {
-        const on = item.costFrom?.point === o.id;
+    <div className="hist-panel" data-hist-offers={item.id} data-folded={folded || undefined} onClick={(e) => e.stopPropagation()}>
+      {!folded && (
+        <div className="hist-head" aria-hidden>
+          <IconHistory size={14} stroke={2.2} />
+          {item.qty > 1 ? `${t('job.hist.head')} · ${t('job.hist.each')}` : t('job.hist.head')}
+        </div>
+      )}
+      {shown.map((o) => {
+        const on = taken?.id === o.id;
+        // For which car (or by its number), when (or «ответ» — told, not bought), the original — under the name, one line. The
+        // job's own make is not said again («L200», not «Mitsubishi L200» on a Mitsubishi's job).
+        const own = make && o.car?.toLowerCase().startsWith(`${make.toLowerCase()} `) ? o.car.slice(make.length + 1) : o.car;
+        const sub = [o.byNumber ? `№ ${o.pn}` : own, o.bought ? `${o.at.slice(5, 7)}/${o.at.slice(2, 4)}` : t('job.hist.told'), o.kind === 'oem' ? t('priceBook.oem') : ''].filter(Boolean).join(' · ');
         return (
           <button
             key={o.id}
             type="button"
-            className="chip hist-offer"
+            className="hist-offer"
             data-active={on || undefined}
             data-near={o.near}
             data-hist-offer={o.id}
             aria-pressed={on}
+            aria-expanded={on && offers.length > 1 ? !folded : undefined}
             onClick={(e) => {
               e.stopPropagation();
+              // The one taken: its tap opens (or folds) the others — taking it again would change nothing.
+              if (on) return offers.length > 1 && (haptic('selection'), setOpen((x) => !x));
+              setOpen(false);
               onTake(o);
             }}
           >
-            {/* who and how much (one piece, without VAT — as a cost is typed); then: set, for which car, when — wrapped, never cut */}
-            <span className="hist-offer-top">
-              {on ? <IconCheck size={14} stroke={2.8} aria-hidden /> : o.byNumber ? <IconHash size={14} stroke={2.4} aria-hidden /> : o.near >= 2 ? <IconCar size={14} stroke={2.2} aria-hidden /> : <IconHistory size={14} stroke={2.2} aria-hidden />}
-              <span className="hist-offer-who">{shortSupplier(o.supplier) || t('priceBook.someone')}</span>
-              <span className="hist-offer-price tnum">{formatAed(o.fils, lang, false)}</span>
+            <span className="hist-tick" aria-hidden>
+              {on ? <IconCircleCheckFilled size={20} /> : <IconCircle size={20} stroke={1.6} />}
             </span>
-            <span className="hist-offer-sub">
-              {[on ? t('job.hist.set') : '', item.qty > 1 ? t('job.hist.each') : '', o.byNumber ? `№ ${o.pn}` : o.car, o.bought ? `${o.at.slice(5, 7)}/${o.at.slice(2, 4)}` : t('job.hist.told'), o.kind === 'oem' ? t('priceBook.oem') : '']
-                .filter(Boolean)
-                .join(' · ')}
+            <span className="hist-main">
+              <span className="hist-who">{shortSupplier(o.supplier) || t('priceBook.someone')}</span>
+              <span className="hist-sub">{sub}</span>
             </span>
+            <span className="hist-price tnum">{formatAed(o.fils, lang, false)}</span>
+            {!!taken && offers.length > 1 && (
+              // On the taken one «+2 ⌄»; on the others its room, unseen — the prices stay one column when they are open.
+              <span className="hist-more" data-ghost={!on || undefined} aria-hidden>
+                {folded && <span className="tnum">+{offers.length - 1}</span>}
+                <IconChevronDown size={16} stroke={2.2} aria-hidden />
+              </span>
+            )}
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * A line's short facts under its name (v1.22.2): «4 × 31,40 · ✦ по истории · Заказано» — each fact whole on its line, the dot
+ * between them; a fact that moves to the next line takes no dot to its start (the run's own clip hides it), and none is left
+ * hanging at the end of the line before it (it was: «4 × 31.40 ·» and «cost by history» alone under it).
+ */
+function LineMeta({ parts }: { parts: ReactNode[] }) {
+  const list = parts.filter(Boolean);
+  if (!list.length) return null;
+  return (
+    <span className="line-meta">
+      <span className="line-meta-in">
+        {list.map((p, n) => (
+          <span key={n} className="line-meta-item">
+            {p}
+          </span>
+        ))}
+      </span>
     </span>
   );
 }
@@ -415,18 +459,6 @@ function ComplaintSheet({ b, opened, onClose }: { b: OrderBundle; opened: boolea
 }
 
 /** A line row that a long press starts picking from (like the iPhone's lists): the press is not also a tap. */
-/** Short notes in one line, a dot between them ("4 × 30,00 AED · Ordered"); nothing when there are none. */
-function dots(parts: ReactNode[]): ReactNode {
-  const list = parts.filter(Boolean);
-  if (!list.length) return undefined;
-  return list.map((p, n) => (
-    <Fragment key={n}>
-      {n > 0 && ' · '}
-      {p}
-    </Fragment>
-  ));
-}
-
 /**
  * A mechanic's chip on the job's card: a tap puts them on the job or takes them off; a hold (a right click on a
  * PC) opens the task for the job's mechanics — in English, with the lines' photos, to share or copy (v0.21: it was
@@ -1160,6 +1192,27 @@ export function JobPage() {
     }
     return { head: full };
   };
+  /** The history's prices under a part (v1.06) — while its lines can be changed. */
+  const histOf = (i: OrderItem): HistoryOffer[] | undefined => (!picking && editable ? history?.get(i.id)?.offers : undefined);
+  /**
+   * Under a line's name (v1.22.2): the labour charge's words after «:» and its description, each a line of its own (they may be
+   * long); then its short facts in one run (`LineMeta`).
+   */
+  const lineSub = (i: OrderItem, facts: ReactNode[]): ReactNode => {
+    const detail = titleOf(i).detail;
+    const desc = i.detail?.trim();
+    const meta = facts.filter(Boolean);
+    if (!detail && !desc && !meta.length) return undefined;
+    return (
+      <>
+        {/* A labour charge's words after «:» (v1.06.2): under its name, quieter — not four lines of capitals. */}
+        {detail && <span className="labour-detail">{detail}</span>}
+        {/* Its description (v1.19.4): used, a copy, its warranty — as the documents print it under the name. */}
+        {desc && <span className="line-detail-text">{desc}</span>}
+        <LineMeta parts={meta} />
+      </>
+    );
+  };
   const row = (i: OrderItem) => (
     <PickRow
       key={i.id}
@@ -1195,7 +1248,7 @@ export function JobPage() {
         )
       }
       title={
-        <Text span inherit td={i.approvalState === 'declined' ? 'line-through' : undefined} c={i.approvalState === 'declined' ? 'dimmed' : undefined}>
+        <Text span inherit td={i.approvalState === 'declined' ? 'line-through' : undefined} c={i.approvalState === 'declined' ? 'dimmed' : undefined} data-line={i.id}>
           {titleOf(i).head}
           {!!i.mediaIds?.length && i.kind !== 'part' && <IconPhoto size={15} stroke={1.9} color="var(--mantine-color-dimmed)" aria-label={t('slot.photo')} style={{ marginLeft: 6, verticalAlign: -2 }} />}
           {/* The garage's AI looking at the line's name (v0.86: every line): its mark twinkles after the name. */}
@@ -1208,19 +1261,7 @@ export function JobPage() {
           )}
         </Text>
       }
-      subtitle={dots([
-        // A labour charge's words after «:» (v1.06.2): under its name, quieter — not four lines of capitals.
-        titleOf(i).detail && (
-          <span key="detail" className="labour-detail">
-            {titleOf(i).detail}
-          </span>
-        ),
-        // Its description (v1.19.4): used, a copy, its warranty — as the documents print it under the name.
-        i.detail?.trim() && (
-          <span key="line-detail" className="line-detail-text">
-            {i.detail.trim()}
-          </span>
-        ),
+      subtitle={lineSub(i, [
         // Not confirmed yet (v0.88): said in its own colour — out of the quote and the invoice.
         isUnconfirmed(i) && (
           <span key="unconfirmed" className="line-unconfirmed">
@@ -1241,7 +1282,8 @@ export function JobPage() {
             {t('qty.short', { n: qtyShort(i) })}
           </button>
         ),
-        i.kind === 'part' && i.qty !== 1 ? `${i.qty} × ${formatAed(unitGross(i), lang, false)}` : '',
+        // How many, and one at what price — no «4 × 0,00» before it has a price (v1.22.2): «× 4».
+        i.kind === 'part' && i.qty !== 1 ? (unitGross(i) ? `${i.qty} × ${formatAed(unitGross(i), lang, false)}` : `× ${i.qty}`) : '',
         // The quantity the app read off the name (v1.18.4, Б1): said, until it is typed by hand.
         i.qtyByName && i.qtyByName === i.qty && (
           <AppSet key="qty-name" from="name" title={t('appSet.name')}>
@@ -1250,8 +1292,9 @@ export function JobPage() {
             </span>
           </AppSet>
         ),
-        // A cost the history put (v1.06) — the same mark as every figure the app set (v1.18.9, И5).
-        i.costFrom && i.costPriceFils === i.costFrom.fils && !i.costBy && (
+        // A cost the history put (v1.06) — the same mark as every figure the app set (v1.18.9, И5); not while the history's panel
+        // is under the line (v1.22.2: its ticked row says it — the mark said it a second time).
+        i.costFrom && i.costPriceFils === i.costFrom.fils && !i.costBy && !histOf(i) && (
           <AppSet key="cost-history" from="history" title={t('appSet.history')}>
             {t('appSet.costHistory')}
           </AppSet>
@@ -1290,7 +1333,7 @@ export function JobPage() {
       ])}
       // v1.06: the history's prices of this part for this car — a tap, its cost (and the customer's price by the markup); a block
       // of its own under the line's words, not one more «·» (the audit of 29/11: a lone dot was left on a line of its own).
-      below={!picking && editable && history?.get(i.id) ? <HistoryChips item={i} offers={history.get(i.id)!.offers} onTake={(o) => takeFromHistory(i, o)} /> : undefined}
+      below={histOf(i) ? <HistoryPanel item={i} offers={histOf(i)!} make={b.vehicle.make} onTake={(o) => takeFromHistory(i, o)} /> : undefined}
       // Its whole name (v1.06.1): «FRONT DEFERNTIAL RIGHT SEAL…» hid the word that says which seal.
       titleClamp={0}
       right={
@@ -1355,8 +1398,25 @@ export function JobPage() {
   );
 
   // The discount once, as on the documents — however many VAT rates it is split over underneath.
+  // Among the lines (v1.22.2): its sign in a square as the lines' squares, the marks' column as theirs — its words begin where
+  // theirs do (they began 24 pt to the left of every other name).
   const discountRow = (state: OrderItem | undefined, title: string, gross: number, onClick?: () => void) => (
-    <ListRow key="discount" left={state ? <LineMark item={state} /> : undefined} title={title} right={<Money fils={gross} c="green.7" />} onClick={onClick} />
+    <ListRow
+      key="discount"
+      left={
+        state ? (
+          <Group gap={8} wrap="nowrap">
+            {marked && <LineMark item={state} />}
+            <span className="kind-thumb" data-kind="discount" aria-hidden>
+              <IconDiscount size={20} stroke={1.8} />
+            </span>
+          </Group>
+        ) : undefined
+      }
+      title={<span data-line="discount">{title}</span>}
+      right={<Money fils={gross} c="green.7" bare={phone} />}
+      onClick={onClick}
+    />
   );
   const invOff = inv ? inv.lines.filter((l) => l.kind === 'discount') : [];
   const paid = paidNet(b.payments);
@@ -1421,8 +1481,23 @@ export function JobPage() {
     const ai = going.filter((i) => i.costAi);
     const history = going.filter((i) => !i.costAi && ((i.costFrom && i.costPriceFils === i.costFrom.fils) || (i.labourGuess && i.unitPriceFils === i.labourGuess.fils)));
     const reply = going.filter((i) => !i.costAi && !history.includes(i) && i.costBy && i.costPriceFils === i.costBy.fils);
-    return { ai: ai.length, history: history.length, reply: reply.length, first: [...ai, ...history, ...reply][0]?.id };
+    return { ai: ai.length, history: history.length, reply: reply.length, ids: [...ai, ...history, ...reply].map((i) => i.id) };
   })();
+  /** The lines in question shown (v1.22.2): the first in the middle of the screen, each lit for a moment (`.line-lit`). */
+  const showLines = (ids: string[]) => {
+    const rows = ids.map((x) => document.querySelector(`.job-lines [data-line="${x}"]`)?.closest('.list-row')).filter((r): r is Element => !!r);
+    if (!rows.length) return;
+    haptic('selection');
+    // In order of the screen, not of the list made: the first the eye meets.
+    rows.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+    for (const r of rows) {
+      r.classList.remove('line-lit');
+      // (read back, so the class put again starts the glow again)
+      void (r as HTMLElement).offsetWidth;
+      r.classList.add('line-lit');
+      window.setTimeout(() => r.classList.remove('line-lit'), 1800);
+    }
+  };
   // What «Готово» agrees in person on the way (v0.99, audit С16): said in its sheet.
   const toAgree = live.filter((i) => i.kind !== 'discount' && isToSend(i)).length;
   // Lines at 0 AED going into the invoice (the audit of 30/11, В1): said in «Готово» — a warranty line may be free, a part
@@ -2001,7 +2076,9 @@ export function JobPage() {
     ) : (
       <>
         {(lines.length > 0 || refusedLines.length > 0) && (
-          <List animate={!picking}>
+          // `job-lines` (v1.22.2): the lines' own rhythm — the rows a breath taller than their square, the names a step smaller
+          // (capitals), the history's panel where the words begin (`-marked`: after the marks' column too).
+          <List animate={!picking} className={marked ? 'job-lines job-lines-marked' : 'job-lines'}>
             {/* A long job comes in two steps (v0.56): its first lines with the screen, the rest a frame later. */}
             {/* Audit 27/11: the customer's WhatsApp answer to the quote, a proposal — one tap records it; first, above the lines, where it is seen. */}
             {(phase === 'wait' || sentOptions.length > 0) && <CustomerAnswerRow orderId={oid} phone={c?.whatsapp || c?.phone} />}
@@ -2045,14 +2122,18 @@ export function JobPage() {
             {/* Prices nobody typed, about to go to the customer (v1.18.7, stress audit Е12: the autopilot's quote went with the AI's and
                 the history's figures): how many, a tap — the first of them. */}
             {phase === 'price' && editable && byApp.ai + byApp.history + byApp.reply > 0 && (
+              // v1.22.2: the wand of every figure the app set (not an alarm triangle — nothing is wrong), how many in the title, from
+              // where under it; a tap — the lines, each lit for a moment where it stands (the first in the middle of the screen).
               <ListRow
-                onClick={() => document.querySelector(`[data-sort-id="${byApp.first}"]`)?.closest(".list-row")?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
-                left={stateLeft(<IconAlertTriangle size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />)}
+                onClick={() => showLines(byApp.ids)}
+                left={stateLeft(<IconWand size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />)}
                 title={
                   <Text span inherit c="orange.7" fw={600} data-check-prices>
-                    {t('job.checkPrices', { list: [byApp.ai ? t('job.byAiN', { n: byApp.ai }) : '', byApp.history ? t('job.byHistoryN2', { n: byApp.history }) : '', byApp.reply ? t('job.byReplyN', { n: byApp.reply }) : ''].filter(Boolean).join(', ') })}
+                    {t('job.checkPricesN', { count: byApp.ai + byApp.history + byApp.reply })}
                   </Text>
                 }
+                subtitle={[byApp.ai ? t('job.byAiN', { n: byApp.ai }) : '', byApp.history ? t('job.byHistoryN2', { n: byApp.history }) : '', byApp.reply ? t('job.byReplyN', { n: byApp.reply }) : ''].filter(Boolean).join(' · ')}
+                chevron
               />
             )}
             {phase === 'price' && editable && !optionsSentAt && (

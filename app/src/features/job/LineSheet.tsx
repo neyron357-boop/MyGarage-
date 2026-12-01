@@ -1,5 +1,5 @@
 import { ActionIcon, Autocomplete, Button, Group, Modal, SegmentedControl, Stack, Switch, Text, TextInput } from '@mantine/core';
-import { IconBuildingFactory2, IconCar, IconCheck, IconListDetails, IconTrash, IconMinus, IconPlus, IconUser, IconX } from '@tabler/icons-react';
+import { IconBuildingFactory2, IconCameraPlus, IconCar, IconCheck, IconListDetails, IconTrash, IconMinus, IconPlus, IconUser, IconX } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -190,6 +190,9 @@ export function LineSheet({
   const [fresh, setFresh] = useState<{ id: string; file: File; src: string }[]>([]);
   // The line as it is now, read live (its pictures and outlines on top of the sheet) — the form itself keeps what is typed.
   const live = useScreenLiveQuery(() => (item ? db.items.get(item.id) : undefined), [item?.id]);
+  // Pictures to show on top (its own, the AI's diagram and samples): none — the camera square beside the name (v1.22.2).
+  const pictured = kept.length + fresh.length + (kind === 'part' ? (live?.diagramIds?.length ?? 0) + (live?.sampleIds?.length ?? 0) : 0) > 0;
+  const pickPhoto = useRef<(() => void) | null>(null);
   const incl = b.settings.pricesIncludeVat;
   const taxRate = item?.vatRateBp ? item.vatRateBp : b.settings.vatRateBp;
   // Lines added one after another in this sheet (v0.68, the user: «механик диктует 10 деталей — я быстро заполняю
@@ -377,7 +380,7 @@ export function LineSheet({
       photos: kept,
     });
   return (
-    <Modal opened={opened} onClose={onClose} title={item ? t(service ? 'job.addService' : kind === 'labor' ? 'job.addWork' : 'job.addPart') : service ? t('qi.addService') : kind === 'labor' ? t('qi.addWork') : t('qi.addPart')} classNames={{ content: 'sheet-grouped' }}>
+    <Modal opened={opened} onClose={onClose} title={item ? t(service ? 'job.addService' : kind === 'labor' ? 'job.addWork' : 'job.addPart') : service ? t('qi.addService') : kind === 'labor' ? t('qi.addWork') : t('qi.addPart')} classNames={{ content: 'sheet-grouped line-sheet' }}>
       <Stack gap="lg">
         {!item && !typing && (suggestions?.top.length ?? 0) > 0 && (
           // The usual ones, one tap each: two columns of tiles (name, last price) — all in sight, none off the side.
@@ -409,9 +412,12 @@ export function LineSheet({
           </div>
         )}
 
-        {/* Every picture first (v0.52): the line's own, then the AI's — one row, one size (not while the name is typed). */}
-        {!typing && (
+        {/* Every picture first (v0.52): the line's own, then the AI's — one row, one size (not while the name is typed). None yet
+            (v1.22.2): no row — the camera square beside the name adds the first (the picker is here all the same). */}
         <LineMedia
+          pickRef={pickPhoto}
+          stripless
+          hideStrip={typing}
           own={[...kept.map((id) => ({ id, removable: true })), ...fresh.map((p) => ({ id: p.id, src: p.src, removable: true }))]}
           onAdd={(files) => setFresh((f) => [...f, ...files.map((file) => ({ id: uid(), file, src: URL.createObjectURL(file) }))])}
           onRemove={(p) => {
@@ -424,11 +430,16 @@ export function LineSheet({
           diagramIds={kind === 'part' ? live?.diagramIds : undefined}
           sampleIds={kind === 'part' ? live?.sampleIds : undefined}
         />
-        )}
 
         {/* What it is: the name, large; for a part — where it stands. */}
         <div className="ios-group">
-          <div className="ios-row left line-name">
+          <div className="ios-row left line-name" data-with-photo={!pictured || undefined}>
+            {!pictured && (
+              // v1.22.2: its first photo — a square beside its name, as the job's line shows it (the «Фото» pill stood alone above).
+              <button type="button" className="line-name-photo" aria-label={t('photos.addAria')} onMouseDown={(e) => e.preventDefault()} onClick={() => pickPhoto.current?.()} data-line-photo-add>
+                <IconCameraPlus size={22} stroke={1.8} aria-hidden />
+              </button>
+            )}
             <Autocomplete
               // v1.06.2: the name is the card's title — set as one
               classNames={{ input: 'line-name-input' }}
@@ -514,10 +525,11 @@ export function LineSheet({
               </div>
             </div>
           )}
-          {/* v1.19.4: its description — what it is, its warranty — printed small under its name on the quote and the invoice */}
+          {/* v1.19.4: its description — what it is, its warranty — printed small under its name on the quote and the invoice;
+              v1.22.2 — its chips in the same group, a row each */}
           <DetailField detail={detail} onDetail={setDetail} />
+          <DetailRow detail={detail} onDetail={setDetail} name={title} onName={setTitle} />
         </div>
-        <DetailRow detail={detail} onDetail={setDetail} name={title} onName={setTitle} />
 
         {/* A part whose name asks for more than its quantity (v0.70): asked here, as it is typed. */}
         {kind === 'part' && !own && !item?.customerSupplied && (() => {
@@ -543,7 +555,7 @@ export function LineSheet({
               />
             </FormRow>
             {(kind === 'part' || out) && (
-              <FormRow label={out ? t('outsource.cost') : <PriceLabel word={t('qi.costShort')} note={[counts && (qty ?? 1) > 1 ? t('job.hist.each') : '', t('qi.sumNoVat')].filter(Boolean).join(' · ')} />}>
+              <FieldRow label={out ? t('outsource.cost') : <PriceLabel word={t('qi.costShort')} note={[counts && (qty ?? 1) > 1 ? t('job.hist.each') : '', t('qi.sumNoVat')].filter(Boolean).join(' · ')} />}>
                 <MoneyInput
                   bare
                   label={undefined}
@@ -554,12 +566,12 @@ export function LineSheet({
                     setCost(c);
                   }}
                 />
-              </FormRow>
+              </FieldRow>
             )}
             {/* The customer's price: «за шт.» when there are several (its VAT is the switch above — not said again) */}
-            <FormRow label={<PriceLabel word={kind === 'part' ? t('qi.priceShort') : t('qi.price')} note={counts && (qty ?? 1) > 1 ? t('job.hist.each') : ''} />}>
+            <FieldRow label={<PriceLabel word={kind === 'part' ? t('qi.priceShort') : t('qi.price')} note={counts && (qty ?? 1) > 1 ? t('job.hist.each') : ''} />}>
               <MoneyInput bare label={undefined} ariaLabel={kind === 'part' ? t('qi.unitPrice') : t('qi.price')} value={price} onChange={setPrice} />
-            </FormRow>
+            </FieldRow>
             <LineOffRow value={off} onChange={setOff} />
           </RowGroup>
         )}
@@ -583,16 +595,18 @@ export function LineSheet({
 
         {/* Where the part is (v1.06.1: after the prices — it changes later, as the part comes). */}
         {kind === 'part' && (
+          // v1.22.2: the iPhone's own switch — a white segment on its track, the state's word in its colour (to find — orange,
+          // ordered — blue, here — green), not a dark orange fill.
           <div className="ios-group">
-            <div className="ios-row">
+            <div className="ios-row part-state-row">
               <SegmentedControl
                 fullWidth
                 value={part}
-                onChange={(v) => setPart(v as PartState)}
-                color={PART_COLOR[part]}
+                onChange={(v) => (haptic('selection'), setPart(v as PartState))}
                 aria-label={t('job.partState')}
                 data={PART_STATES.map((s) => ({ value: s, label: t(`job.part.${s}`) }))}
-                style={{ flex: 1 }}
+                className="part-state"
+                style={{ flex: 1, '--sc-label-color': `var(--mantine-color-${PART_COLOR[part]}-${part === 'customer' ? 7 : 6})` } as React.CSSProperties}
               />
             </div>
           </div>
@@ -619,7 +633,12 @@ export function LineSheet({
         {kind === 'part' && !own && (
           <div>
             <div className="group-title">{t('job.supplier')}</div>
-            <SupplierChips value={supplierId} onChange={setSupplierId} make={b.vehicle.make} />
+            {/* v1.22.2: in a group of its own (grey chips on the grey sheet were barely seen). */}
+            <div className="ios-group">
+              <div className="ios-row supplier-row">
+                <SupplierChips value={supplierId} onChange={setSupplierId} make={b.vehicle.make} />
+              </div>
+            </div>
             {/* Ask the sellers (car, VIN, part, photos), and keep what each offered. */}
             <Group grow gap={8} mt="sm" wrap="nowrap">
               <RequestButton vehicle={b.vehicle} item={{ titleEn: picked?.titleEn || item?.titleEn || lineName(title.trim()), titleRu: undefined, partNumber: partNumber.trim() || undefined, qty: qty || 1 }} supplierId={supplierId} photoIds={kept} />
@@ -793,21 +812,42 @@ export function LineSheet({
   );
 }
 
-/** A quantity with − and + beside it (and typed when it is not a whole number). */
+/**
+ * A row whose field takes a tap anywhere on it (v1.22.2: a tap on «Закупка» or «Цена клиенту» did nothing — the figure had to be
+ * hit): the row is the field's <label>, as the iPhone's settings rows.
+ */
+function FieldRow({ label, children }: { label: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <label className="ios-row field-row">
+      <span className="label">{label}</span>
+      <div className="value" style={{ display: 'flex', justifyContent: 'flex-end', textAlign: 'right' }}>
+        {children}
+      </div>
+    </label>
+  );
+}
+
+/**
+ * A quantity with − and + (and typed when it is not a whole number) — v1.22.2: one control, as the iPhone's stepper: a grey pill,
+ * − | the figure | +, each half a full touch (two loose grey circles before).
+ */
 function QtyStepper({ value, onChange, label }: { value: number; onChange: (n: number) => void; label: string }) {
   const [text, setText] = useState(String(value));
   useEffect(() => setText(String(value)), [value]);
-  const step = (d: number) => onChange(Math.max(1, Math.round((value + d) * 100) / 100));
+  const step = (d: number) => {
+    haptic('selection');
+    onChange(Math.max(1, Math.round((value + d) * 100) / 100));
+  };
   return (
-    <Group gap={6} wrap="nowrap" className="qty-stepper">
-      <ActionIcon variant="light" color="gray" size={30} radius="xl" aria-label="−" disabled={value <= 1} onClick={() => step(-1)}>
-        <IconMinus size={16} />
-      </ActionIcon>
+    <div className="qty-stepper">
+      <button type="button" className="qty-step" aria-label="−" disabled={value <= 1} onClick={() => step(-1)}>
+        <IconMinus size={18} stroke={2.2} />
+      </button>
       <TextInput
         aria-label={label}
         inputMode="decimal"
         value={text}
-        w={56}
+        w={44}
         onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => {
           setText(e.currentTarget.value);
@@ -817,9 +857,9 @@ function QtyStepper({ value, onChange, label }: { value: number; onChange: (n: n
         onBlur={() => setText(String(value))}
         styles={{ input: { textAlign: 'center', fontVariantNumeric: 'tabular-nums' } }}
       />
-      <ActionIcon variant="light" color="gray" size={30} radius="xl" aria-label="+" onClick={() => step(1)}>
-        <IconPlus size={16} />
-      </ActionIcon>
-    </Group>
+      <button type="button" className="qty-step" aria-label="+" onClick={() => step(1)}>
+        <IconPlus size={18} stroke={2.2} />
+      </button>
+    </div>
   );
 }

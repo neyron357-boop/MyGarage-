@@ -14,16 +14,20 @@ import { haptic } from '../../ui/haptics';
 export function DetailField({ detail, onDetail }: { detail: string; onDetail: (d: string) => void }) {
   const { t } = useTranslation();
   return (
-    <div className="ios-row">
+    <label className="ios-row field-row">
       <span className="label">{t('detail.title')}</span>
       <div className="value">
         <TextInput aria-label={t('detail.title')} placeholder={t('detail.add')} value={detail} onChange={(e) => onDetail(e.currentTarget.value)} autoComplete="off" enterKeyHint="done" data-detail-input />
       </div>
-    </div>
+    </label>
   );
 }
 
-/** Under the group: the name's words to move, then the chips — what the part is, its warranty. */
+/**
+ * Under the description, in the same group (v1.22.2, the owner's design pass of 01/12: eight chips in three rows outside the group
+ * took more of the sheet than the prices — «Цена клиенту» was pushed to its bottom edge): the name's words to move, then a row for
+ * what the part is (three) and a row for its warranty (five, short words — «Гарантия» says the rest), each of equal width.
+ */
 export function DetailRow({ detail, onDetail, name, onName }: { detail: string; onDetail: (d: string) => void; name: string; onName: (n: string) => void }) {
   const { t } = useTranslation();
   const chips = detailChips(detail);
@@ -32,32 +36,41 @@ export function DetailRow({ detail, onDetail, name, onName }: { detail: string; 
     haptic('selection');
     onDetail(withChip(detail, g, chips[g] === key ? null : key));
   };
-  return (
-    <div className="line-detail" data-line-detail>
-      {inName && (
-        <button
-          type="button"
-          className="chip chip-find line-detail-move"
-          onClick={() => {
-            haptic('selection');
-            onName(inName.name);
-            onDetail([inName.detail, ...detail.split(/\s*·\s*/).filter((p) => p && !inName.detail.split(' · ').includes(p))].join(' · '));
-          }}
-          data-detail-move
-        >
-          <IconArrowDown size={15} stroke={2.2} aria-hidden />
-          {t('detail.fromName', { words: inName.detail })}
+  const grid = (g: DetailGroup) => (
+    <div className="detail-grid" data-group={g} role="group" aria-label={t(`detail.group.${g}`)}>
+      {DETAIL_CHIPS[g].map((c) => (
+        <button key={c.key} type="button" className="chip" data-active={chips[g] === c.key} aria-pressed={chips[g] === c.key} aria-label={t(`detail.chip.${c.key}`)} onClick={() => toggle(g, c.key)} data-detail-chip={c.key}>
+          {g === 'warranty' ? t(`detail.short.${c.key}`) : t(`detail.chip.${c.key}`)}
         </button>
-      )}
-      {(Object.keys(DETAIL_CHIPS) as DetailGroup[]).map((g) => (
-        <div key={g} className="chip-row wrap line-detail-chips" role="group" aria-label={t(`detail.group.${g}`)}>
-          {DETAIL_CHIPS[g].map((c) => (
-            <button key={c.key} type="button" className="chip" data-active={chips[g] === c.key} aria-pressed={chips[g] === c.key} onClick={() => toggle(g, c.key)} data-detail-chip={c.key}>
-              {t(`detail.chip.${c.key}`)}
-            </button>
-          ))}
-        </div>
       ))}
     </div>
+  );
+  return (
+    <>
+      {inName && (
+        <div className="ios-row detail-move-row">
+          <button
+            type="button"
+            className="chip chip-find line-detail-move"
+            onClick={() => {
+              haptic('selection');
+              onName(inName.name);
+              onDetail([inName.detail, ...detail.split(/\s*·\s*/).filter((p) => p && !inName.detail.split(' · ').includes(p))].join(' · '));
+            }}
+            data-detail-move
+          >
+            <IconArrowDown size={15} stroke={2.2} aria-hidden />
+            {t('detail.fromName', { words: inName.detail })}
+          </button>
+        </div>
+      )}
+      <div className="ios-row detail-pick" data-line-detail>
+        {grid('kind')}
+      </div>
+      <div className="ios-row detail-pick">
+        <span className="detail-cap">{t('detail.group.warranty')}</span>
+        {grid('warranty')}
+      </div>
+    </>
   );
 }

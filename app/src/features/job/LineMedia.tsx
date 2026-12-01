@@ -1,6 +1,6 @@
 import { Button } from '@mantine/core';
 import { IconCameraPlus, IconTrash } from '@tabler/icons-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
 import { siteOf } from '../../domain/ai';
@@ -29,6 +29,9 @@ export function LineMedia({
   item,
   diagramIds = [],
   sampleIds = [],
+  pickRef,
+  stripless,
+  hideStrip,
 }: {
   own: StripPhoto[];
   onAdd: (files: File[]) => void;
@@ -37,6 +40,12 @@ export function LineMedia({
   item?: OrderItem;
   diagramIds?: string[];
   sampleIds?: string[];
+  /** v1.22.2: the photos' picker opened from elsewhere (the part sheet's square beside the name). */
+  pickRef?: MutableRefObject<(() => void) | null>;
+  /** v1.22.2: no row while there is nothing to show — the picker only (the square beside the name adds the first photo). */
+  stripless?: boolean;
+  /** v1.22.2: the row out of sight for now (a new line's name typed) — its picker still there. */
+  hideStrip?: boolean;
 }) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
@@ -52,9 +61,17 @@ export function LineMedia({
     ...(ai?.diagrams ?? []).map((d) => ({ id: d.id, kind: 'diagram' as const, site: d.site })),
     ...(ai?.samples ?? []).map((s) => ({ id: s.id, kind: 'sample' as const, site: s.site })),
   ];
+  useEffect(() => {
+    if (!pickRef) return;
+    pickRef.current = () => input.current?.click();
+    return () => {
+      pickRef.current = null;
+    };
+  }, [pickRef]);
   const word = (k: Tile['kind']) => (k === 'diagram' ? t('ai.diagram') : k === 'sample' ? t('ai.sample') : '');
   return (
     <>
+      {!(hideStrip || (stripless && !tiles.length)) && (
       <div className="line-media" data-line-media data-alone={!tiles.length || undefined}>
         <button type="button" className="line-media-tile line-media-add" aria-label={t('photos.addAria')} onClick={() => input.current?.click()}>
           <IconCameraPlus size={26} stroke={1.7} aria-hidden />
@@ -75,6 +92,7 @@ export function LineMedia({
           );
         })}
       </div>
+      )}
       <input
         ref={input}
         type="file"

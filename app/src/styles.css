@@ -11546,68 +11546,6 @@ button.supplier-papers .supplier-stats {
   color: var(--mantine-color-teal-7);
 }
 
-/* v1.06 → v1.06.1 (the audit of 29/11): the history's prices of a part on the job — a block under the line, the whole row
-   wide. A chip: the short name and the price on top, then «set · each · the car · when» — wrapped, never cut; the one set —
-   a tint and a check, not a loud fill. */
-.hist-offers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 6px;
-  width: 100%;
-}
-.chip.hist-offer {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 1px;
-  max-width: 100%;
-  min-width: 0;
-  height: auto;
-  min-height: 44px;
-  padding: 6px 12px;
-  border-radius: 14px;
-  text-align: left;
-  white-space: normal;
-  color: var(--mantine-color-teal-8);
-  background: var(--mantine-color-teal-light);
-  box-shadow: inset 0 0 0 1px transparent;
-}
-.chip.hist-offer[data-near='1'] {
-  color: var(--mantine-color-text);
-  background: var(--app-fill, rgba(120, 120, 128, 0.12));
-}
-.chip.hist-offer[data-active] {
-  color: var(--mantine-color-teal-8);
-  background: var(--mantine-color-teal-light);
-  box-shadow: inset 0 0 0 1.5px var(--mantine-color-teal-6);
-}
-.hist-offer-top {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  min-width: 0;
-  font-size: 15px;
-  font-weight: 600;
-}
-.hist-offer-who {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.hist-offer-price {
-  flex-shrink: 0;
-}
-.hist-offer-sub {
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.3;
-  opacity: 0.75;
-  overflow-wrap: anywhere;
-}
 /* v1.06: a suggestion bought for this car before — the car and from whom, in teal (its make only — grey). */
 .qa-bought {
   /* a line of its own under the row */
@@ -11655,9 +11593,6 @@ button.supplier-papers .supplier-stats {
   min-width: 0;
   /* where the line's words begin: its mark, its photo and the gaps between */
   padding: 0 0 12px 84px;
-}
-.list-row[data-below] > .row-below .hist-offers {
-  margin-top: 0;
 }
 
 /* v1.06.1 (the audit of 29/11) — the prices of a line. */
@@ -12211,4 +12146,363 @@ button.supplier-papers .supplier-stats {
   .chip {
     min-height: 44px;
   }
+}
+
+/* ---------- v1.22.2 — the job's lines (the owner's design pass of 01/12: «каждый блок, кнопку, мельчайшие детали») ---------- */
+/* A line: a breath taller than its 44 pt square — 8 pt above and below it (the squares of two lines nearly touched through the
+   hairline); its name (capitals) a step smaller: «CHANGE OIL & FILTER (10K KILOMETERS)» in two lines, not three. */
+html:not(.desk) .job-lines > .list-row:has([data-line]) {
+  min-height: 60px;
+}
+/* (its own part too, when the history's panel is under it: the square stayed flush with the group's top edge) */
+html:not(.desk) .job-lines > .list-row:has([data-line]) > .body {
+  min-height: 60px;
+}
+html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
+  font-size: 16px;
+  letter-spacing: 0;
+}
+/* Under the name: the labour charge's words and the description each a line of their own, then the short facts in one run. */
+.job-lines .subtitle > .labour-detail,
+.job-lines .subtitle > .line-detail-text {
+  display: block;
+}
+.job-lines .subtitle > :is(.labour-detail, .line-detail-text) + :is(.labour-detail, .line-detail-text, .line-meta) {
+  margin-top: 2px;
+}
+/* The run: each fact whole, a dot before it — the dots that would begin a line lie in the run's clipped margin. */
+.line-meta {
+  display: block;
+  overflow: hidden;
+}
+.line-meta-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 2px;
+  margin-left: -14px;
+}
+.line-meta-item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  padding-left: 14px;
+  white-space: nowrap;
+}
+.line-meta-item::before {
+  content: '·';
+  position: absolute;
+  left: 4px;
+  color: var(--app-label-3);
+}
+/* A state row under the lines (the quote not sent, prices to check): quieter than a line — a step smaller and shorter. */
+.job-lines > .list-row:has(> .line-state-left) .title {
+  font-size: 15px;
+}
+.job-lines > .list-row:has(> .line-state-left) .subtitle {
+  font-size: 13px;
+}
+/* The history's panel where the line's words begin (the square 44 + 12; after the marks' column 20 + 8 too) — it began 28 pt
+   to the right of them. */
+.job-lines .list-row[data-below] > .row-below {
+  padding-left: 56px;
+}
+.job-lines.job-lines-marked .list-row[data-below] > .row-below {
+  padding-left: 84px;
+}
+/* A press on what has its own tap inside a line — the history's price, the price, the photo, ≡, «×2?» — does not light the
+   whole line up as if the line were opened. */
+.job-lines .list-row.clickable:has(:is(.hist-panel, .price-add, .price-tap-row, .part-thumb, .sort-grip, .qty-short):active) {
+  background: transparent;
+}
+/* The lines asked for («Проверьте цены»): lit for a moment where they stand. */
+.job-lines .list-row.line-lit {
+  animation: line-lit 1.8s var(--ease-out);
+}
+@keyframes line-lit {
+  0%,
+  35% {
+    background: color-mix(in srgb, var(--mantine-color-orange-6) 14%, transparent);
+  }
+  100% {
+    background: transparent;
+  }
+}
+/* The discount among the lines: its sign in their square. */
+.kind-thumb[data-kind='discount'] {
+  color: var(--mantine-color-green-7);
+}
+
+/* The history's prices of a part: one quiet panel — a row each: the tick, the supplier and under it for which car and when, the
+   price in a column on the right; taken — that one alone, «+2 ⌄». */
+.hist-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--app-fill, rgba(120, 120, 128, 0.12));
+}
+.hist-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--app-label-2);
+}
+.hist-offer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--dur-3) ease;
+}
+.hist-offer + .hist-offer::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 42px;
+  border-top: 0.5px solid var(--app-hairline);
+}
+.hist-offer:active {
+  background: var(--app-press);
+  transition: none;
+}
+.hist-offer:focus-visible {
+  outline: 2px solid var(--mantine-color-cobalt-5);
+  outline-offset: -2px;
+  border-radius: 14px;
+}
+.hist-tick {
+  display: inline-grid;
+  flex: 0 0 20px;
+  place-items: center;
+  color: var(--app-label-3);
+}
+.hist-offer[data-active] .hist-tick {
+  color: var(--mantine-color-teal-6);
+}
+.hist-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.hist-who {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hist-sub {
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--app-label-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hist-price {
+  flex-shrink: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.hist-offer[data-active] .hist-price {
+  color: var(--mantine-color-teal-7);
+}
+.hist-more {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  margin-right: -4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-label-2);
+}
+.hist-more svg {
+  transition: transform var(--dur-2) var(--ease-ios);
+}
+.hist-more[data-ghost] {
+  visibility: hidden;
+}
+.hist-offer[aria-expanded='true'] .hist-more svg {
+  transform: rotate(180deg);
+}
+[data-mantine-color-scheme='dark'] .hist-offer[data-active] .hist-price {
+  color: var(--mantine-color-teal-4);
+}
+
+/* ---------- v1.22.2 — the part's sheet (`LineSheet`, the owner's design pass of 01/12) ---------- */
+/* No picture yet: its first photo a square beside the name (the «Фото» pill stood alone above the name). */
+.line-sheet .line-name[data-with-photo] {
+  gap: 12px;
+  padding-left: 12px;
+}
+.line-sheet .line-name > :not(.line-name-photo) {
+  flex: 1;
+  min-width: 0;
+}
+.line-name-photo {
+  position: relative;
+  display: inline-grid;
+  flex: 0 0 44px;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  color: var(--mantine-color-cobalt-6);
+  background: color-mix(in srgb, var(--mantine-color-cobalt-6) 10%, var(--app-card));
+  cursor: pointer;
+  transition: transform var(--dur-1) var(--spring);
+}
+.line-name-photo:active {
+  transform: scale(0.92);
+}
+[data-mantine-color-scheme='dark'] .line-name-photo {
+  background: color-mix(in srgb, var(--mantine-color-cobalt-5) 16%, var(--app-soft));
+}
+/* A row whose field takes a tap anywhere on it. */
+.line-sheet label.ios-row.field-row {
+  cursor: text;
+}
+/* The description's chips, in its group: a row for what the part is, one for its warranty — each chip of equal width. */
+.line-sheet .ios-row.detail-pick {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding-top: 10px;
+  padding-bottom: 12px;
+}
+/* (right under the description: no line between them) */
+.line-sheet .ios-row.detail-pick[data-line-detail],
+.line-sheet .ios-row.detail-move-row {
+  padding-top: 0;
+}
+.line-sheet .ios-row.detail-pick[data-line-detail]::before,
+.line-sheet .ios-row.detail-move-row::before {
+  display: none;
+}
+.line-sheet .ios-row.detail-move-row {
+  min-height: 0;
+  padding-bottom: 8px;
+}
+.line-sheet .ios-row.detail-move-row .chip {
+  max-width: 100%;
+}
+.detail-cap {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--app-label-2);
+}
+.detail-grid {
+  display: grid;
+  gap: 6px;
+}
+.detail-grid[data-group='kind'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.detail-grid[data-group='warranty'] {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.detail-grid .chip {
+  min-width: 0;
+  overflow: hidden;
+  padding-inline: 4px;
+  text-align: center;
+  text-overflow: ellipsis;
+}
+/* chosen: a tint and its ring, not a loud fill (as the supplier chosen) */
+.detail-grid .chip[data-active='true'] {
+  font-weight: 600;
+  color: var(--mantine-color-cobalt-8);
+  background: color-mix(in srgb, var(--mantine-color-cobalt-6) 14%, var(--app-card));
+  box-shadow: inset 0 0 0 1.5px var(--mantine-color-cobalt-6);
+}
+[data-mantine-color-scheme='dark'] .detail-grid .chip[data-active='true'] {
+  color: var(--mantine-color-cobalt-2);
+  background: color-mix(in srgb, var(--mantine-color-cobalt-5) 22%, var(--app-soft));
+}
+/* In the dark the sheet's groups are the chips' own colour: the chips a step lighter there. */
+[data-mantine-color-scheme='dark'] .line-sheet .ios-group .chip:not([data-active='true']) {
+  background: var(--app-fill);
+}
+/* The quantity: one grey pill, − | the figure | +. */
+.qty-stepper {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--app-fill);
+}
+.qty-step {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  color: var(--mantine-color-text);
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--dur-2) ease;
+}
+.qty-step::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+.qty-step:active:not(:disabled) {
+  background: var(--app-press);
+  transition: none;
+}
+.qty-step:disabled {
+  color: var(--app-label-3);
+  cursor: default;
+}
+.line-sheet .qty-stepper .mantine-Input-input {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 !important;
+  font-weight: 600;
+}
+/* Where the part is: the switch nearly fills its card (it stood in a white box inside a grey one). */
+.line-sheet .ios-row.part-state-row {
+  padding: 6px;
+}
+.part-state .mantine-SegmentedControl-label[data-active] {
+  font-weight: 600;
+}
+/* The suppliers' chips in a group of their own. */
+.line-sheet .ios-row.supplier-row {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+/* In the dark the sheet is the card's colour: the line's sums one step lighter, as its groups (they were not seen). */
+[data-mantine-color-scheme='dark'] .line-sheet .line-sum-cell {
+  background: var(--app-soft);
 }

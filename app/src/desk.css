@@ -2732,3 +2732,18 @@ html.desk .ledger-filters > .chip {
   justify-content: center;
   min-width: 0;
 }
+
+/* v1.22.2: the history's panel under a job's part where the line's words begin on a PC (its gaps are 10 pt, not 12). */
+html.desk .job-lines .list-row[data-below] > .row-below {
+  padding-left: 54px;
+}
+html.desk .job-lines.job-lines-marked .list-row[data-below] > .row-below {
+  padding-left: 82px;
+}
+/* v1.22.2: a job's line a breath taller than its 44 pt square — two lines' squares touched. */
+html.desk .job-lines > .list-row:has([data-line]) {
+  min-height: 52px;
+}
+html.desk .job-lines > .list-row:has([data-line]) > .body {
+  min-height: 52px;
+}
