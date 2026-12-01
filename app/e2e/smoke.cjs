@@ -2933,10 +2933,10 @@ async function launchBrowser() {
       },
       { job, b64: fs.readFileSync(FIXTURE).toString('base64') },
     );
-    // «…» → «Владельцу» (v0.82: a PDF with its message), then «Отправить» (a download on a PC).
+    // «Владельцу» (v0.82: a PDF with its message), then «Отправить» (a download on a PC). v1.20.6: a job with parts has it under
+    // its lines only, not again in «…».
     await page.waitForTimeout(400);
-    await front('[aria-label="Ещё"]').first().click();
-    await page.getByRole('dialog').getByText('Владельцу').click();
+    await front('.add-extra').filter({ hasText: 'Владельцу' }).first().click();
     // v0.82 (#23): its four figures, the message ready (a job with no labour charge priced asks about it), the PDF.
     await page.locator('[data-owner-check]').waitFor({ timeout: 20000 });
     const words = await page.locator('[data-owner-text]').inputValue();
