@@ -187,6 +187,12 @@ const check = (name, ok, detail) => {
       const { checkIn } = await import('/src/services/orders.ts');
       for (let k = 0; k < 24; k++) await checkIn({ plate: { emirate: 'DXB', code: 'M', number: String(50000 + k) }, make: 'Toyota', model: 'Yaris', name: '', phone: '', docLanguage: 'en', complaint: '', arrivedNow: true });
     });
+    // v1.13: the phone's board draws the cards in view first (10), the next ones as its scroll nears the end.
+    await dp.waitForFunction(() => document.querySelectorAll('.stack > .screen[data-role="top"] .job-row').length >= 10, null, { timeout: 10000 });
+    for (let k = 0; k < 8 && (await dp.evaluate(() => document.querySelectorAll('.stack > .screen[data-role="top"] .job-row').length)) < 24; k++) {
+      await dp.evaluate(() => { const s = document.querySelector('.stack > .screen[data-role="top"] .screen-scroll'); s.scrollTo(0, s.scrollHeight); });
+      await dp.waitForTimeout(300);
+    }
     await dp.waitForFunction(() => document.querySelectorAll('.stack > .screen[data-role="top"] .job-row').length >= 24, null, { timeout: 10000 });
     await dp.waitForTimeout(300);
     const dcdp = await dc.newCDPSession(dp);

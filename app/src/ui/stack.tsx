@@ -4,6 +4,7 @@ import { NavigationType, UNSAFE_LocationContext as LocationContext, useLocation,
 import { project, springEase, Velocity } from './fling';
 import { layers } from './historyLayer';
 import { mainTabs, stepMainTab, watchMainSwipe } from './mainSwipe';
+import { bringScroll, forgetRestored, notePlace, placeWanted, restoredSteps, scrollsItself } from './place';
 
 /*
  * The phone's navigation stack, built like UINavigationController.
@@ -417,7 +418,20 @@ export function PhoneStack({ render, onTop }: { render: Render; onTop?: (locatio
   const location = useLocation();
   const action = useNavigationType();
   const navigate = useNavigate();
-  const [model, setModel] = useState<Model>(() => ({ entries: [{ id: `${location.key || 'k'}-0`, location, idx: historyIdx() }], out: null, anim: null }));
+  // The app opened again where it was left (v1.21, ui/place.ts): the screens it had, the one in front last.
+  const [start] = useState(() => {
+    const steps = restoredSteps(location.key);
+    if (!steps) return { entries: [{ id: `${location.key || 'k'}-0`, location, idx: historyIdx() }], scrolls: new Map<string, number>() };
+    const last = steps.length - 1;
+    const entries: Entry[] = steps.map((s, i) => ({
+      id: `${s.key}-r${i}`,
+      location: i === last ? location : { pathname: s.pathname, search: s.search, hash: s.hash, state: null, key: s.key },
+      idx: i,
+    }));
+    const scrolls = new Map(entries.flatMap((e, i) => (steps[i].scroll && !scrollsItself(steps[i].pathname, steps[i].search) ? [[e.id, steps[i].scroll!] as const] : [])));
+    return { entries, scrolls };
+  });
+  const [model, setModel] = useState<Model>(() => ({ entries: start.entries, out: null, anim: null }));
   const modelRef = useRef(model);
   modelRef.current = model;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -425,6 +439,8 @@ export function PhoneStack({ render, onTop }: { render: Render; onTop?: (locatio
 
   // Follow the history.
   useLayoutEffect(() => {
+    // Gone somewhere from the place brought back: a screen opened from now on starts as it always does.
+    if (location.key !== start.entries[start.entries.length - 1].location.key) forgetRestored();
     const h = hint;
     hint = null;
     const from = gestureFrom.current;
@@ -449,6 +465,69 @@ export function PhoneStack({ render, onTop }: { render: Render; onTop?: (locatio
   useEffect(() => onTop?.(top.location), [top.location, onTop]);
 
   const el = (id: string | undefined): HTMLElement | null => (id ? (rootRef.current?.querySelector<HTMLElement>(`:scope > .screen[data-id="${CSS.escape(id)}"]`) ?? null) : null);
+  const scrollerOf = (id: string) => el(id)?.querySelector<HTMLElement>(':scope > .screen-scroll') ?? null;
+
+  // A screen brought back with the place (v1.21) goes back to where it was scrolled — once it is on the page (the one
+  // in front and the one under it at once, a deeper one when «Назад» reaches it).
+  const mountedBelow = mountBelow ? below?.id : undefined;
+  useEffect(() => {
+    const stops: (() => void)[] = [];
+    for (const id of [top.id, mountedBelow]) {
+      const y = id ? start.scrolls.get(id) : undefined;
+      const s = id && y !== undefined ? scrollerOf(id) : null;
+      if (!id || !s || y === undefined) continue;
+      // Let go of once it has come back by itself (a screen gone meanwhile tries again when it is back).
+      stops.push(bringScroll(s, y, () => start.scrolls.delete(id)));
+    }
+    return () => stops.forEach((stop) => stop());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [top.id, mountedBelow]);
+
+  // The place is written as it changes — a screen opened or gone, a scroll come to rest — and at once when the app is
+  // put away: iOS may unload it from the background without a word (ui/place.ts). Each screen's scroll as its own
+  // scroll events told it — not read as the app is put away: the page may already be laid out for leaving then (seen in
+  // Chrome: a screen shorter by a bar, its scroll clamped).
+  const scrollsSeen = useRef(new Map<string, number>());
+  const writePlace = useRef((now: boolean) => {
+    const seen = scrollsSeen.current;
+    const steps = modelRef.current.entries.map((e) => {
+      // Still on its way back (brought back with the place) — where it is going; otherwise where it was seen last.
+      const y = start.scrolls.get(e.id) ?? seen.get(e.id) ?? scrollerOf(e.id)?.scrollTop ?? 0;
+      return { pathname: e.location.pathname, search: e.location.search, hash: e.location.hash, key: e.location.key, scroll: y };
+    });
+    for (const id of seen.keys()) if (!modelRef.current.entries.some((e) => e.id === id)) seen.delete(id);
+    notePlace('phone', steps, now);
+  });
+  useEffect(() => {
+    if (!model.anim) writePlace.current(false);
+  }, [model.entries, model.anim]);
+  useEffect(() => {
+    if (!placeWanted()) return;
+    const root = rootRef.current;
+    let rest = 0;
+    const onScroll = (e: Event) => {
+      const s = e.target as HTMLElement | null;
+      const id = s?.classList?.contains('screen-scroll') ? (s.parentElement as HTMLElement | null)?.dataset.id : undefined;
+      if (!id) return;
+      scrollsSeen.current.set(id, s!.scrollTop);
+      window.clearTimeout(rest);
+      rest = window.setTimeout(() => writePlace.current(false), 600);
+    };
+    const away = () => {
+      window.clearTimeout(rest);
+      writePlace.current(true);
+    };
+    const onVisibility = () => document.visibilityState === 'hidden' && away();
+    root?.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', away);
+    return () => {
+      window.clearTimeout(rest);
+      root?.removeEventListener('scroll', onScroll, { capture: true });
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', away);
+    };
+  }, []);
 
   // Run the animation of the last navigation.
   useLayoutEffect(() => {

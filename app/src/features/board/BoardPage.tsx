@@ -38,6 +38,7 @@ import { DeskBoard } from './DeskBoard';
 import { BOARD_STEPS as STEPS, isBoardStep as isStep, jobAmount, jobTotal } from './jobFacts';
 import { JobRow, type RowSwipe } from './JobRow';
 import { useMoreRows } from '../../ui/moreRows';
+import { useKeptState } from '../../ui/place';
 import { TodayBell } from './TodayBell';
 
 /** The board as it was read last: coming back to it shows the cars at once, the live read follows. */
@@ -261,9 +262,10 @@ export function BoardPage() {
   const mobile = usePhone();
   // «Все» — every car but those awaiting their money (v1.19).
   const home: Filter = 'all';
-  const [filter, setFilter] = useState<Filter>(home);
+  // Its tab and its search come back with the app opened again where it was left (v1.21, ui/place.ts).
+  const [filter, setFilter] = useKeptState<Filter>('board.filter', home);
   // The board's own search (v0.81): a plate, a name, a phone — the board's cars first, the rest of the base under them.
-  const [q, setQ] = useState('');
+  const [q, setQ] = useKeptState('board.q', '');
   const finding = q.trim().length > 0;
   const [filtersOpen, setFiltersOpen] = useState(false);
   // How the board looks on this device: large cards or rows, the tabs' order and the steps left out («Вид»).

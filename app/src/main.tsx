@@ -19,6 +19,7 @@ import { armSound } from './ui/sound';
 armSound();
 import { installTapGuard } from './ui/tapGuard';
 import { installVirtualHistory } from './ui/virtualHistory';
+import { restorePlace } from './ui/place';
 import { startNotifyPlan } from './services/notify';
 import { startPush } from './services/push';
 import { startSync } from './services/sync/engine';
@@ -57,6 +58,8 @@ async function start() {
   html.classList.toggle('standalone', window.matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true);
   // The installed app on an iPhone: the browser's history stays at one page — no Safari swipe between pages (v0.83).
   installVirtualHistory();
+  // Opened again after iOS unloaded it in the background (v1.21): back where it was left — its screens, before the router.
+  restorePlace();
   prepareTelegramGestures();
   blockPinchZoom();
   // The accent chosen on this device, before the first paint (no blue flash).
