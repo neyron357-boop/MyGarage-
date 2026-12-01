@@ -124,7 +124,7 @@ async function launchBrowser() {
     const open = await page.locator('.mantine-Modal-content .qa-field').filter({ visible: true }).count();
     // (The tap guard — ui/tapGuard.ts — drops a tap on another control near the last one right after an action, e.g. «Сохранить»
     // of the sheet before: a person does not tap that fast; the scenario waits as a person would.)
-    if (!open) await page.waitForTimeout(400);
+    if (!open) await page.waitForTimeout(900);
     if (!open) await front('[data-add-line]').first().click();
     const dlg = page.locator('.mantine-Modal-content').filter({ has: page.locator('.qa-field') });
     await dlg.waitFor();
