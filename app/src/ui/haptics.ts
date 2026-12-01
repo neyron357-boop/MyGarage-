@@ -163,6 +163,9 @@ const TAPPABLE = [
   // v1.19: a job's state (its tab on the board) and a customer's tab head on the board
   'button.phase-state-button',
   'button.board-customer-head',
+  // v1.19.8: the parts' tiles and a job's head
+  'button.parts-sum-tile',
+  'button.parts-job-head',
   // v1.05: the multi-scanner's paper (its seller, its photo) and a supplier's invoices on its card
   'button.papers-seller',
   'button.papers-photo',

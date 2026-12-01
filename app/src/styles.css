@@ -11938,3 +11938,93 @@ button.supplier-papers .supplier-stats {
   color: var(--mantine-color-teal-7);
   font-weight: 500;
 }
+
+/* ---------- «Запчасти» smarter (v1.19.8) ----------
+   On top: four small tiles — to find, ordered (late of them), to collect today, jobs ready for the work; a tap is its list. The
+   parts by their job under a quiet head (number, car, plate, whose); how long a part waits under its name, late in red; who sold
+   it before for this car, in green. */
+.parts-sum {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 14px;
+}
+.parts-sum-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 10px 9px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--app-card);
+  color: var(--mantine-color-text);
+  font: inherit;
+  text-align: left;
+}
+.parts-sum-tile[data-active] {
+  box-shadow: inset 0 0 0 2px var(--c);
+}
+.parts-sum-tile:disabled {
+  cursor: default;
+}
+.parts-sum-n {
+  font-family: var(--font-rounded);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--c);
+  font-variant-numeric: tabular-nums;
+}
+.parts-sum-label {
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--app-label-2);
+  overflow-wrap: anywhere;
+}
+.parts-sum-sub {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mantine-color-red-6);
+}
+.parts-job-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  width: 100%;
+  margin: 0 0 6px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--mantine-color-text);
+  font: inherit;
+  text-align: left;
+}
+.parts-job-name {
+  font-size: 15px;
+  font-weight: 700;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.parts-job-who {
+  font-size: 13px;
+  color: var(--app-label-2);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 50%;
+}
+.parts-wait {
+  color: var(--app-label-2);
+}
+.parts-late {
+  color: var(--mantine-color-red-6);
+  font-weight: 600;
+}
+.parts-bought {
+  color: var(--mantine-color-green-7);
+  font-weight: 500;
+}

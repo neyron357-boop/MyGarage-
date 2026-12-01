@@ -28,6 +28,10 @@ import { DataTable, type Column } from '../../ui/DataTable';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { useTabSwipe } from '../../ui/tabSwipe';
 import { ProcurementModal } from './Procurement';
+import { partsByJob, partsSummary, partWait } from '../../domain/partsBoard';
+import { boughtBeforeFor } from '../../services/priceBook';
+import { formatAed } from '../../domain/money';
+import { shortSupplier } from '../../domain/suppliers';
 import { SuppliersTab } from './Suppliers';
 
 const STATUS_META: Record<string, { icon: Icon; color: string }> = {
@@ -49,7 +53,12 @@ async function loadParts() {
   const suppliers = await db.suppliers.toArray();
   const returns = await db.supplierReturns.where('status').equals('open').toArray();
   const returnItems = await db.items.bulkGet(returns.map((r) => r.itemId));
-  return { items, byId, vById, suppliers, returns, returnItems };
+  const customers = new Map((await db.customers.bulkGet([...new Set(orders.map((o) => o.customerId))])).filter((c): c is NonNullable<typeof c> => !!c).map((c) => [c.id, c]));
+  // v1.19.8: a part still to find — who sold it for this car before, at what price (the garage's invoices), a few jobs at most
+  const toFind = [...new Set(items.filter((i) => (i.procurementStatus ?? 'needed') === 'needed').map((i) => i.orderId))].slice(0, 20);
+  const bought = new Map<string, { supplier: string; fils: number; at: string }>();
+  for (const id of toFind) for (const [itemId, b] of await boughtBeforeFor(id).catch(() => new Map())) bought.set(itemId, b);
+  return { items, byId, vById, suppliers, returns, returnItems, customers, bought };
 }
 
 const PARTS_TABS = ['needed', 'ordered', 'pickup', 'returns', 'suppliers', 'prices'];
@@ -73,7 +82,15 @@ export function PartsPage() {
   // The tabs move like pages: a swipe sideways opens the next one.
   const sw = useTabSwipe(PARTS_TABS, tab, (v) => setParams({ tab: v }, { replace: true }));
   if (!data) return <PageSkeleton />;
-  const { byId, vById, suppliers, returns, returnItems } = data;
+  const { byId, vById, suppliers, returns, returnItems, customers, bought } = data;
+  // v1.19.8 (the owner: «модуль «Запчасти» сделать умнее — где я смотрю, какие детали жду, какие заказаны»): the overview, the jobs
+  const sum = partsSummary(data.items, today);
+  const waitWords = (i: OrderItem) => {
+    const w = partWait(i, today);
+    if (w.pastDays !== undefined) return w.pastDays > 0 ? { text: t('parts.lateDays', { count: w.pastDays }), late: true } : w.pastDays === 0 ? { text: t('parts.dueToday'), late: false } : { text: `${t('parts.expected')} ${formatDate(i.expectedAt!)}`, late: false };
+    if (w.orderedDays !== undefined) return { text: w.orderedDays === 0 ? t('parts.orderedToday') : t('parts.orderedAgo', { count: w.orderedDays }), late: w.late };
+    return undefined;
+  };
   const sName = (id?: string) => suppliers.find((s) => s.id === id)?.name ?? t('parts.noSupplier');
   const groups = new Map<string, OrderItem[]>();
   for (const i of pickup) groups.set(i.supplierId ?? '', [...(groups.get(i.supplierId ?? '') ?? []), i]);
@@ -107,7 +124,9 @@ export function PartsPage() {
         }),
       );
     });
-  const row = (i: OrderItem) => {
+  // (`inJob` — under its job's head: the plate and the job's number are said there, not again)
+  const row = (i: OrderItem, inJob?: unknown) => {
+    const grouped = inJob === true;
     const o = byId.get(i.orderId);
     const v = o ? vById.get(o.vehicleId) : undefined;
     const m = STATUS_META[i.procurementStatus ?? 'needed'];
@@ -131,27 +150,41 @@ export function PartsPage() {
         title={`${itemTitle(i, lang)} × ${i.qty}`}
         subtitle={
           <Group gap={6} wrap="wrap">
-            {v && <PlateText plate={v.plate} size="xs" />}
+            {v && !grouped && <PlateText plate={v.plate} size="xs" />}
             <span>
-              №{o?.number} · {sName(i.supplierId)}
+              {grouped ? '' : `№${o?.number} · `}
+              {i.supplierId ? shortSupplier(sName(i.supplierId)) : sName(i.supplierId)}
               {i.partNumber ? ` · ${i.partNumber}` : ''}
-              {i.expectedAt ? ` · ${t('parts.expected')} ${formatDate(i.expectedAt)}` : ''}
             </span>
+            {/* v1.19.8: how long it waits — late in red */}
+            {waitWords(i) && (
+              <span className={waitWords(i)!.late ? 'parts-wait parts-late' : 'parts-wait'} data-part-late={waitWords(i)!.late || undefined}>
+                {waitWords(i)!.text}
+              </span>
+            )}
+            {/* v1.19.8: to find — who sold it for this car before */}
+            {bought.get(i.id) && (
+              <span className="parts-bought" data-part-bought>
+                {t('parts.boughtAt', { who: shortSupplier(bought.get(i.id)!.supplier), sum: formatAed(bought.get(i.id)!.fils, lang) })}
+              </span>
+            )}
           </Group>
         }
         right={
           <Stack gap={4} align="flex-end" style={{ flexShrink: 0 }}>
             {i.costPriceFils !== undefined && <Money fils={itemCostPaid(i)} size="sm" />}
-            <Button
-              size="compact-xs"
-              variant="subtle"
-              onClick={(e) => {
-                e.stopPropagation();
-                navigate(`/orders/${i.orderId}?tab=work`);
-              }}
-            >
-              №{o?.number}
-            </Button>
+            {!grouped && (
+              <Button
+                size="compact-xs"
+                variant="subtle"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigate(`/orders/${i.orderId}?tab=work`);
+                }}
+              >
+                №{o?.number}
+              </Button>
+            )}
           </Stack>
         }
       />
@@ -212,7 +245,7 @@ export function PartsPage() {
       ),
     },
     { key: 'supplier', label: t('desk.col.supplier'), cell: (i) => <span className="dt-clip">{i.supplierId ? sName(i.supplierId) : ''}</span>, sort: (i) => (i.supplierId ? sName(i.supplierId) : ''), width: '18%' },
-    { key: 'expected', label: t('desk.col.expected'), cell: (i) => (i.expectedAt ? formatDate(i.expectedAt) : ''), sort: (i) => i.expectedAt ?? '', muted: true, nowrap: true, width: 112 },
+    { key: 'expected', label: t('desk.col.expected'), cell: (i) => { const w = waitWords(i); return w ? <span className={w.late ? 'parts-late' : undefined}>{w.text}</span> : bought.get(i.id) ? <span className="parts-bought">{t('parts.boughtAt', { who: shortSupplier(bought.get(i.id)!.supplier), sum: formatAed(bought.get(i.id)!.fils, lang) })}</span> : ''; }, sort: (i) => i.expectedAt ?? '', nowrap: true, width: 190 },
     { key: 'cost', label: t('desk.col.cost'), cell: (i) => (i.costPriceFils !== undefined ? <Money fils={itemCostPaid(i)} /> : null), sort: (i) => (i.costPriceFils !== undefined ? itemCostPaid(i) : -1), desc: true, align: 'right', nowrap: true, width: 128 },
     {
       key: 'next',
@@ -240,9 +273,48 @@ export function PartsPage() {
   ];
   const table = (list: OrderItem[], id: string) => <DataTable rows={list} columns={cols} rowKey={(i) => i.id} onRow={setProc} sortId={`parts-${id}`} label={t('nav.parts')} />;
 
+  // v1.19.8: the parts of a list by their job — the car, its plate, whose, how many — the job with something late first
+  const grouped = (list: OrderItem[]) =>
+    partsByJob(list, byId, today).map((g) => {
+      const o = byId.get(g.orderId);
+      const v = o ? vById.get(o.vehicleId) : undefined;
+      const c = o ? customers.get(o.customerId) : undefined;
+      const who = (c?.type === 'company' && c.companyName) || c?.name || '';
+      return (
+        <div key={g.orderId} className="parts-job" data-parts-job={g.orderId}>
+          <button type="button" className="parts-job-head" data-route={`/orders/${g.orderId}`} onClick={() => navigate(`/orders/${g.orderId}`)}>
+            <span className="parts-job-name">
+              №{o?.number} · {[v?.make, v?.model].filter(Boolean).join(' ')}
+            </span>
+            {v && <PlateText plate={v.plate} size="xs" />}
+            <span className="parts-job-who">{who}</span>
+            {g.late > 0 && <span className="parts-late">{t('parts.lateN', { count: g.late })}</span>}
+          </button>
+          <List animate>{g.parts.map((p) => row(p, true))}</List>
+        </div>
+      );
+    });
+  const tiles = [
+    { key: 'needed', n: sum.needed, label: t('parts.sumNeeded'), color: 'orange', go: 'needed' },
+    { key: 'ordered', n: sum.ordered, label: t('parts.sumOrdered'), sub: sum.late ? t('parts.lateN', { count: sum.late }) : undefined, color: 'cobalt', go: 'ordered' },
+    { key: 'today', n: sum.today, label: t('parts.sumToday'), color: 'violet', go: 'pickup' },
+    { key: 'ready', n: sum.ready, label: t('parts.sumReady'), color: 'green', go: undefined },
+  ];
   return (
     <>
       <PageHeader back={phone ? '/more' : undefined} title={t('nav.parts')} />
+      {/* v1.19.8: what waits, at a glance — a tap is its list */}
+      {(tab === 'needed' || tab === 'ordered' || tab === 'pickup') && (
+        <div className="parts-sum" data-parts-sum>
+          {tiles.map((x) => (
+            <button key={x.key} type="button" className="parts-sum-tile" data-active={tab === x.go || undefined} disabled={!x.go} style={{ '--c': `var(--mantine-color-${x.color}-6)` } as React.CSSProperties} onClick={() => x.go && setParams({ tab: x.go }, { replace: true })} data-sum={x.key}>
+              <span className="parts-sum-n">{x.n}</span>
+              <span className="parts-sum-label">{x.label}</span>
+              {x.sub && <span className="parts-sum-sub">{x.sub}</span>}
+            </button>
+          ))}
+        </div>
+      )}
       <ScrollTabs
         value={tab}
         onChange={(v) => setParams({ tab: v }, { replace: true })}
@@ -257,8 +329,8 @@ export function PartsPage() {
         ]}
       />
       <div key={tab} ref={sw.panel} className="tab-panel">
-      {tab === 'needed' && (needed.length ? phone ? <List animate>{needed.map(row)}</List> : table(needed, 'needed') : <EmptyState icon={IconPackage} title={t('parts.nothingNeeded')}>{t('parts.nothingNeededHint')}</EmptyState>)}
-      {tab === 'ordered' && (ordered.length ? phone ? <List animate>{ordered.map(row)}</List> : table(ordered, 'ordered') : <EmptyState icon={IconReceipt2} title={t('parts.nothingOrdered')} />)}
+      {tab === 'needed' && (needed.length ? phone ? <Stack gap="md">{grouped(needed)}</Stack> : table(needed, 'needed') : <EmptyState icon={IconPackage} title={t('parts.nothingNeeded')}>{t('parts.nothingNeededHint')}</EmptyState>)}
+      {tab === 'ordered' && (ordered.length ? phone ? <Stack gap="md">{grouped(ordered)}</Stack> : table(ordered, 'ordered') : <EmptyState icon={IconReceipt2} title={t('parts.nothingOrdered')} />)}
       {tab === 'pickup' && (
         // On a PC the suppliers to drive to sit side by side (v0.41).
         <Stack gap="md" className={phone ? undefined : 'desk-cols desk-cols-gap'}>
