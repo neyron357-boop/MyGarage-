@@ -250,11 +250,12 @@ export function EntryDetails({
   const linkTo = (l: Links) =>
     entry.source === 'income' ? updateIncome(entry.id, { orderId: l.orderId, vehicleId: l.vehicleId, customerId: l.customerId }) : updateExpense(entry.id, { orderId: l.orderId, vehicleId: l.vehicleId, customerId: l.customerId });
   // Moved to another job or let go of it — with «Отменить» (v1.18.3, audit Д13: one tap moved an expense, nothing said).
-  const relink = (l: Links) =>
+  // (A likely job picked from the chips under it — a choice in sight, «Отвязать» beside it: no toast over the receipt's card.)
+  const relink = (l: Links, quiet = false) =>
     run(async () => {
       const was: Links = { orderId: entry.orderId, vehicleId: entry.vehicleId, customerId: entry.customerId };
       await linkTo(l);
-      undoable(t(l.orderId || l.vehicleId || l.customerId ? 'ledger.changedLink' : 'ledger.unlinked'), () => linkTo(was));
+      if (!quiet) undoable(t(l.orderId || l.vehicleId || l.customerId ? 'ledger.changedLink' : 'ledger.unlinked'), () => linkTo(was));
     });
   const remove = () =>
     run(async () => {
@@ -359,7 +360,7 @@ export function EntryDetails({
         {relinkable && !!suggest?.length && (
           <div className="chip-row" aria-label={t('ledger.otherJobs')} data-suggest-jobs>
             {suggest.map((s) => (
-              <button key={s.orderId} type="button" className="chip" onClick={() => relink({ orderId: s.orderId, vehicleId: s.vehicleId, customerId: s.customerId })}>
+              <button key={s.orderId} type="button" className="chip" onClick={() => relink({ orderId: s.orderId, vehicleId: s.vehicleId, customerId: s.customerId }, true)}>
                 №{s.number}
                 {s.car && <span className="chip-note">{s.car}</span>}
               </button>
