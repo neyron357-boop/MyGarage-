@@ -1561,7 +1561,8 @@ async function launchBrowser() {
     await dlg.getByLabel('Закупка варианта').fill('300');
     await dlg.getByRole('button', { name: 'Добавить', exact: true }).click();
     await dlg.getByText('Вариант', { exact: true }).click();
-    await dlg.getByText('Б/у', { exact: true }).click();
+    // (the offer's kind — not the line's own «Б/у» chip of v1.19.4)
+    await dlg.locator('.mantine-SegmentedControl-innerLabel').filter({ hasText: 'Б/у' }).click();
     await dlg.getByLabel('Закупка варианта').fill('120');
     await dlg.getByRole('button', { name: 'Добавить', exact: true }).click();
     if ((await dlg.locator('.offer-row').count()) !== 2) throw new Error('two offers expected');
