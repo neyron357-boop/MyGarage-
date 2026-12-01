@@ -280,7 +280,7 @@ async function launchBrowser() {
    * «Согласен» on «Ждём» one.
    */
   const agree = async () => {
-    await agree();
+    await page.getByRole('button', { name: 'Согласен' }).first().click();
     const sure = page.locator('[data-agreed-in-person-sure]');
     if (await sure.waitFor({ timeout: 1500 }).then(() => true, () => false)) await sure.click();
   };
