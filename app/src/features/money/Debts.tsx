@@ -29,7 +29,7 @@ import { DayPill } from '../../ui/DateFields';
 import { Fold } from '../../ui/Fold';
 import { useKeepTyped } from '../../ui/keepTyped';
 import { haptic } from '../../ui/haptics';
-import { useAction, useLang, useScreenLiveQuery } from '../../ui/hooks';
+import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
 import { shareOrDownload } from '../../ui/share';
 import { useTabSwipe } from '../../ui/tabSwipe';
@@ -134,7 +134,7 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
         onClick={() => setOpen((o) => !o)}
         left={<PersonAvatar name={name} company={d.customer.type === 'company'} />}
         title={
-          <Text span inherit fw={600} lineClamp={1}>
+          <Text span inherit fw={600} lineClamp={2}>
             {name}
           </Text>
         }
@@ -766,11 +766,57 @@ export function DebtsOverview({ onEdge }: { onEdge?: (dir: 1 | -1) => void }) {
     return { debtors, owe, cats };
   }, []);
   const [credit, setCredit] = useState<string | null>(null);
+  const desk = !usePhone();
   if (!data) return <PageSkeleton />;
   const owed = data.debtors.reduce((s, d) => s + d.totalFils, 0);
   const owe = data.owe.creditors.reduce((s, c) => s + c.leftFils, 0) + data.owe.loose.reduce((s, d) => s + d.leftFils, 0);
   // Whom the garage owes: one seller is one (v0.50.2), however many credits it has.
   const owing = data.owe.creditors.length + data.owe.loose.length;
+  // v1.19.6 (the owner: «экраны финансов и долгов компании… их структура, размещение и оформление — очень не нравится»): on a PC
+  // both ways side by side — whom the garage waits for, whom it owes — each under its own head with its sum; no switching.
+  if (desk)
+    return (
+      <Stack gap="lg">
+        <List>
+          <ListRow
+            chevron
+            data-route={'/money/payments'}
+            onClick={() => navigate('/money/payments')}
+            left={
+              <span className="row-icon" style={tint('teal')} aria-hidden>
+                <IconReceipt size={19} stroke={2} />
+              </span>
+            }
+            title={
+              <Text span inherit fw={600} data-debt-payments>
+                {t('debtPays.title')}
+              </Text>
+            }
+          />
+        </List>
+        <div className="debts-two" data-debts-two>
+          <section className="debts-col" data-side="owed">
+            <div className="debts-col-head">
+              <span className="group-title">
+                {t('debt.owed')} {data.debtors.length > 0 && <span className="count">{data.debtors.length}</span>}
+              </span>
+              <Money fils={owed} c={owed ? 'red' : undefined} fw={700} roll />
+            </div>
+            {data.debtors.length ? <DebtorList debtors={data.debtors} /> : <EmptyState icon={IconUserDollar} title={t('debt.none')} />}
+          </section>
+          <section className="debts-col" data-side="owe">
+            <div className="debts-col-head">
+              <span className="group-title">
+                {t('debt.weOwe')} {owing > 0 && <span className="count">{owing}</span>}
+              </span>
+              <Money fils={owe} c={owe ? 'orange.7' : undefined} fw={700} roll />
+            </div>
+            {owing ? <CreditorList creditors={data.owe.creditors} loose={data.owe.loose} cats={data.cats} onOpen={setCredit} /> : <EmptyState icon={IconClockDollar} title={t('debt.companyNone')} />}
+          </section>
+        </div>
+        <SheetFor value={credit}>{(id, o) => <CreditSheet expenseId={id} opened={o} onClose={() => setCredit(null)} />}</SheetFor>
+      </Stack>
+    );
   return (
     <Stack gap="lg">
       <SimpleGrid cols={2} spacing="sm" role="tablist">

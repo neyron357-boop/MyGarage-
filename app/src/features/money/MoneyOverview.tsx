@@ -1,0 +1,96 @@
+import { IconArrowDownLeft, IconArrowUpRight, IconCash, IconClockDollar, IconUserDollar, type Icon } from '@tabler/icons-react';
+import { useTranslation } from 'react-i18next';
+import { monthKey, monthRange } from '../../domain/dates';
+import { periodTotals } from '../../domain/ledger';
+import { formatAed } from '../../domain/money';
+import { loadCreditors, loadDebtors } from '../../services/debts';
+import { loadLedger } from '../../services/ledger';
+import { cashState } from '../../services/money';
+import { Money } from '../../ui/components';
+import { haptic } from '../../ui/haptics';
+import { useLang, useScreenLiveQuery } from '../../ui/hooks';
+
+/*
+ * «Деньги» at a glance (v1.19.6, the owner: «финансы — самый важный модуль… максимально качественно и понятно, особенно на ПК…
+ * чтобы все блоки и информация были гармонично расположены и упакованы»): on a PC's wide screen, above the tabs, five tiles —
+ * the cash in the box now, money in and out this month (with its ways under it), what customers owe, what the garage owes; a
+ * click on one is its tab. The phone keeps its own cash card on «Учёт» (the screen is narrow) — this band is the PC's.
+ */
+
+export interface Glance {
+  box: number;
+  inFils: number;
+  outFils: number;
+  inWays: { cash: number; card: number; outside: number };
+  outWays: { cash: number; card: number; outside: number };
+  credit: number;
+  owed: number;
+  owedWho: number;
+  owe: number;
+  oweWho: number;
+}
+
+export async function loadGlance(month = monthKey()): Promise<Glance> {
+  const [cash, book, debtors, creditors] = await Promise.all([cashState(), loadLedger(), loadDebtors(), loadCreditors()]);
+  const [from, to] = monthRange(month);
+  const t = periodTotals(book.entries, from, to);
+  return {
+    box: cash.expected,
+    inFils: t.cash.inFils + t.card.inFils + t.outside.inFils,
+    outFils: t.cash.outFils + t.card.outFils + t.outside.outFils,
+    inWays: { cash: t.cash.inFils, card: t.card.inFils, outside: t.outside.inFils },
+    outWays: { cash: t.cash.outFils, card: t.card.outFils, outside: t.outside.outFils },
+    credit: t.credit.outFils,
+    owed: debtors.reduce((s, d) => s + d.totalFils, 0),
+    owedWho: debtors.length,
+    owe: creditors.creditors.reduce((s, c) => s + c.leftFils, 0) + creditors.loose.reduce((s, d) => s + d.leftFils, 0),
+    oweWho: creditors.creditors.length + creditors.loose.length,
+  };
+}
+
+type Go = (tab: string, side?: 'owed' | 'owe') => void;
+
+export function MoneyOverview({ tab, side, onGo }: { tab: string; side?: string; onGo: Go }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const g = useScreenLiveQuery(() => loadGlance(), []);
+  const ways = (w: Glance['inWays']) =>
+    (['cash', 'card', 'outside'] as const)
+      .filter((k) => w[k] > 0)
+      .map((k) => `${k === 'outside' ? t('ledger.outside') : t(`payment.method.${k}`)} ${formatAed(w[k], lang, false)}`)
+      .join(' · ');
+  const tiles: { key: string; icon: Icon; color: string; label: string; fils?: number; sub?: string; on: boolean; go: () => void; tone?: string }[] = [
+    { key: 'box', icon: IconCash, color: 'green', label: t('glance.box'), fils: g?.box, sub: t('glance.boxSub'), on: tab === 'cash', go: () => onGo('cash') },
+    { key: 'in', icon: IconArrowDownLeft, color: 'green', label: t('glance.in'), fils: g?.inFils, sub: g ? ways(g.inWays) : '', on: false, go: () => onGo('book') },
+    { key: 'out', icon: IconArrowUpRight, color: 'red', label: t('glance.out'), fils: g?.outFils, sub: g ? [ways(g.outWays), g.credit ? `${t('glance.credit')} ${formatAed(g.credit, lang, false)}` : ''].filter(Boolean).join(' · ') : '', on: tab === 'expenses', go: () => onGo('book') },
+    { key: 'owed', icon: IconUserDollar, color: 'red', label: t('debt.owed'), fils: g?.owed, sub: g?.owedWho ? t('debt.clientsN', { count: g.owedWho }) : t('glance.nobody'), on: tab === 'debts' && side !== 'owe', go: () => onGo('debts', 'owed'), tone: g?.owed ? 'red' : undefined },
+    { key: 'owe', icon: IconClockDollar, color: 'orange', label: t('debt.weOwe'), fils: g?.owe, sub: g?.oweWho ? t('debt.toWhomN', { count: g.oweWho }) : t('glance.nobody'), on: tab === 'debts' && side === 'owe', go: () => onGo('debts', 'owe'), tone: g?.owe ? 'orange' : undefined },
+  ];
+  return (
+    <div className="money-glance" role="navigation" aria-label={t('glance.title')} data-money-glance>
+      {tiles.map((x) => (
+        <button
+          key={x.key}
+          type="button"
+          className="money-glance-tile"
+          data-active={x.on || undefined}
+          data-glance={x.key}
+          style={{ '--c': `var(--mantine-color-${x.color}-6)` } as React.CSSProperties}
+          onClick={() => (haptic('selection'), x.go())}
+        >
+          <span className="money-glance-head">
+            <span className="money-glance-icon" aria-hidden>
+              <x.icon size={15} stroke={2.3} />
+            </span>
+            {x.label}
+            {(x.key === 'in' || x.key === 'out') && <span className="money-glance-month">{t('glance.month')}</span>}
+          </span>
+          <span className="money-glance-value" style={x.tone ? { color: `var(--mantine-color-${x.tone}-text, var(--mantine-color-${x.tone}-6))` } : undefined}>
+            {x.fils === undefined ? '…' : <Money fils={x.key === 'out' ? 0 - x.fils : x.fils} roll />}
+          </span>
+          <span className="money-glance-sub">{x.sub || ' '}</span>
+        </button>
+      ))}
+    </div>
+  );
+}

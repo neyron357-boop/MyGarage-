@@ -2608,3 +2608,112 @@ html.desk .chip-row.fade-row:has(> .quick-chip) {
   mask-image: none;
   padding-right: 0;
 }
+
+/* ---------- Money at a glance (v1.19.6) ----------
+   The owner: «финансы — самый важный модуль… особенно на ПК… блоки и информация гармонично расположены и упакованы». Above
+   Money's tabs, five tiles of one size: the cash now, the month in and out (their ways under them), owed to us, we owe; a
+   click is its tab. Quiet — a hairline, the figure in the rounded digits, colour only on what means something. */
+html.desk .money-glance {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin: 4px 0 18px;
+}
+html.desk .money-glance-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 16px 12px;
+  border: 1px solid var(--app-hairline);
+  border-radius: 14px;
+  background: var(--app-card);
+  color: var(--mantine-color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-1) ease, box-shadow var(--dur-1) ease;
+}
+html.desk .money-glance-tile:hover {
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+}
+html.desk .money-glance-tile[data-active] {
+  border-color: var(--c);
+  box-shadow: 0 0 0 1px var(--c);
+}
+html.desk .money-glance-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html.desk .money-glance-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--c) 14%, transparent);
+  color: var(--c);
+}
+html.desk .money-glance-month {
+  font-weight: 500;
+  color: var(--app-label-3);
+}
+html.desk .money-glance-value {
+  font-family: var(--font-rounded);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+html.desk .money-glance-sub {
+  max-width: 100%;
+  font-size: 12px;
+  color: var(--app-label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The debts on a PC: both ways side by side, each under its head with its sum (v1.19.6). */
+html.desk .debts-two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+html.desk .debts-col-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 4px 8px;
+}
+html.desk .debts-col-head .group-title {
+  margin: 0;
+}
+/* The ledger's filters on a PC (v1.19.6): an even grid in the left column — not a row breaking one chip onto a line of its own. */
+html.desk .ledger-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+html.desk .ledger-filters > .chip {
+  justify-content: center;
+  min-width: 0;
+}

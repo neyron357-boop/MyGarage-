@@ -627,11 +627,14 @@ export function LedgerTab() {
                   {p === 'cash' ? <IconCash size={14} stroke={2.2} aria-hidden /> : p === 'outside' ? <IconUserDollar size={14} stroke={2.2} aria-hidden /> : <IconCreditCard size={14} stroke={2.2} aria-hidden />}
                   {p === 'outside' ? t('ledger.outside') : t(`payment.method.${p}`)}
                 </span>
+                {/* v1.19.6: in and out said by their arrows — two bare figures read as nothing */}
                 <span className="money-card-in" data-zero={totals[p].inFils === 0 || undefined}>
+                  <IconArrowDownLeft size={13} stroke={2.6} aria-hidden />
                   <Money fils={totals[p].inFils} signed roll />
                 </span>
                 {/* 0 − x, not −x: a minus zero would be written as «−0,00». */}
                 <span className="money-card-out" data-zero={totals[p].outFils === 0 || undefined}>
+                  <IconArrowUpRight size={13} stroke={2.6} aria-hidden />
                   <Money fils={0 - totals[p].outFils} roll />
                 </span>
               </div>
@@ -651,7 +654,7 @@ export function LedgerTab() {
 
       {/* One row of filters — income or expenses, cash or card (a second tap takes one off) — and the search. */}
       <Stack gap="xs" maw={560}>
-        <div className="chip-row bleed">
+        <div className="chip-row bleed ledger-filters">
           {(['in', 'out'] as const).map((k) => (
             <button key={k} type="button" className="chip" data-active={kind === k} aria-pressed={kind === k} onClick={() => setKind(kind === k ? 'all' : k)} style={{ '--chip-on': `var(--mantine-color-${k === 'in' ? 'green' : 'red'}-filled)`, '--chip-ink': `var(--mantine-color-${k === 'in' ? 'green' : 'red'}-6)` } as React.CSSProperties}>
               {k === 'in' ? <IconArrowDownLeft size={17} stroke={2.2} aria-hidden /> : <IconArrowUpRight size={17} stroke={2.2} aria-hidden />}

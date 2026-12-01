@@ -1454,6 +1454,12 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   color: var(--app-label-2);
   margin-top: 2px;
 }
+/* v1.19.6 (п. 10: long words out of their frame): a long unbroken word — an e-mail, a part number, a company's run-together name —
+   breaks inside the row, never past the screen's edge */
+.list-row .title,
+.list-row .subtitle {
+  overflow-wrap: anywhere;
+}
 /* A small mark set in a line of text (the paperclip of a line with photos): on the text's middle, a space after. */
 .inline-icon {
   vertical-align: -2px;
@@ -1670,10 +1676,19 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
 }
 .money-card-in,
 .money-card-out {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
   font-size: 15px;
   line-height: 1.3;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+.money-card-in > svg,
+.money-card-out > svg {
+  flex: none;
+  opacity: 0.75;
 }
 .money-card-out {
   font-size: 15px;
@@ -3182,6 +3197,13 @@ html:not(.desk) .scroll-tabs[data-segmented] button[data-active='true'] {
   padding: 4px 12px;
   background: transparent;
   color: var(--mantine-color-text);
+}
+/* v1.19.6: five segments (Money's tabs) — a size smaller and tighter, so the words never touch */
+html:not(.desk) .scroll-tabs[data-segmented] button:first-of-type:nth-last-of-type(n + 5),
+html:not(.desk) .scroll-tabs[data-segmented] button:first-of-type:nth-last-of-type(n + 5) ~ button {
+  padding-inline: 4px;
+  font-size: 14px;
+  letter-spacing: -0.02em;
 }
 html:not(.desk) .scroll-tabs[data-segmented] .scroll-tabs-pill,
 html:not(.desk) .scroll-tabs[data-segmented]:not([data-ready='true']) button[data-active='true'] {
@@ -6652,6 +6674,13 @@ button.kpi-tab .eyebrow {
 }
 .debt-fold {
   transition: transform var(--dur-3) var(--ease-ios);
+}
+/* v1.19.6 (the owner: «длинные тексты выходят за рамки»): a debtor's or a creditor's line — two lines at most under its name */
+.debt-card .list-row > .body .subtitle {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .debt-card.is-open .debt-fold {
   transform: rotate(180deg);

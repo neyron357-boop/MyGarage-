@@ -37,6 +37,7 @@ import { DebtsOverview } from './Debts';
 import { EntryDetails, LedgerTab, useCategoryLabel } from './LedgerTab';
 import { EntrySheet, PURSE_ICON, wayLabel } from './MoneyEntry';
 import { MoneySheetActions } from './MoneySheetActions';
+import { MoneyOverview } from './MoneyOverview';
 import { OwedName } from './OwedTo';
 
 const METHOD_ICON: Record<ExpenseMethod, Icon> = PURSE_ICON;
@@ -510,10 +511,15 @@ export function MoneyPage() {
     if (to) setParams({ tab: to }, { replace: true });
     else mainEdge(dir);
   };
+  const phone = usePhone();
   return (
     <>
       <PageHeader title={t('nav.money')} right={<MoneySheetActions />} />
+      {/* v1.19.6: the whole of the money at a glance on a PC — the cash, the month in and out, the debts both ways */}
+      {!phone && <MoneyOverview tab={tab} side={params.get('side') ?? undefined} onGo={(to, side) => setParams(side ? { tab: to, side } : { tab: to }, { replace: true })} />}
       <ScrollTabs
+        // v1.19.6: on a phone the five tabs as one segmented control — «Долги» was off the screen's edge
+        segmented={phone}
         value={tab}
         onChange={(v) => setParams({ tab: v }, { replace: true })}
         items={[

@@ -1717,6 +1717,16 @@ export const en: typeof ru = {
     outcome: { rejected: 'Not justified', warranty: 'Warranty repair', goodwill: 'Goodwill' },
   },
   money: { book: 'Book', cash: 'Cash', expenses: 'Expenses', salaries: 'Salaries', debts: 'Debts' },
+  glance: {
+    title: 'Money at a glance',
+    box: 'In the cash box',
+    boxSub: 'cash now',
+    in: 'Money in',
+    out: 'Money out',
+    month: 'month',
+    credit: 'on credit',
+    nobody: 'nobody',
+  },
   ledger: {
     // v0.68: an operation to the owner — the text, the photos (a receipt) and the job's invoice in one «Share».
     shareOwed: 'Owed to: {{name}}',
