@@ -40,3 +40,18 @@ export function formatPhone(e164: string): string {
   if (l) return `+971 ${l[1]} ${l[2]} ${l[3]}`;
   return e164;
 }
+
+/**
+ * Two numbers one or two digits apart (v1.18.6, stress audit 30/11, А5): a digit typed right over a wrong one — the same person,
+ * not another one who brought the car.
+ */
+export function phoneNear(a: string, b: string): boolean {
+  const x = a.replace(/\D/g, '').slice(-9);
+  const y = b.replace(/\D/g, '').slice(-9);
+  if (!x || !y || x === y) return false;
+  const d: number[][] = Array.from({ length: x.length + 1 }, (_, i) => [i, ...Array(y.length).fill(0)]);
+  for (let j = 1; j <= y.length; j++) d[0][j] = j;
+  for (let i = 1; i <= x.length; i++)
+    for (let j = 1; j <= y.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+  return d[x.length][y.length] <= 2;
+}

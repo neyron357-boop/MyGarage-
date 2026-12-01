@@ -4918,6 +4918,10 @@ html.kb .viewer[data-typing] {
   background: var(--app-fill);
 }
 /* An emirate other than the garage's usual one (v0.99, audit П10): orange — seen, not slipped in. */
+/* v1.18.6 (stress audit 30/11, А3): the emirate as the garage's usual, not picked by a finger nor read off a photo — orange. */
+.chip[data-active='true'][data-unsure] {
+  box-shadow: inset 0 0 0 2px var(--mantine-color-orange-6);
+}
 .chip[data-active][data-odd] {
   background: var(--mantine-color-orange-filled);
   color: #fff;

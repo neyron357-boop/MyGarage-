@@ -125,6 +125,11 @@ export interface CheckInInput {
   year?: number;
   /** An existing customer picked from the suggestions. */
   customerId?: string;
+  /**
+   * Another customer than the one the app would take (v1.18.6, stress audit А4): not the known car's owner, not the customer
+   * of the phone typed — a new customer of the name and phone typed, on this job.
+   */
+  newCustomer?: boolean;
   name: string;
   phone: string;
   docLanguage: Lang;
@@ -147,7 +152,9 @@ export async function checkIn(input: CheckInInput): Promise<Order> {
     let vehicle = input.vehicleId ? await db.vehicles.get(input.vehicleId) : undefined;
     let customer: Customer | undefined;
     if (vehicle) {
-      customer = await db.customers.get(vehicle.customerId);
+      customer = input.newCustomer ? undefined : await db.customers.get(vehicle.customerId);
+      if (!customer && input.newCustomer)
+        customer = await createCustomer({ name: input.name, phone: input.phone, preferredChannel: 'whatsapp', docLanguage: input.docLanguage, type: 'individual' });
       const patch: { make?: string; model?: string; vin?: string; year?: number } = {};
       if (!vehicle.make && input.make.trim()) patch.make = input.make.trim();
       if (!vehicle.model && input.model.trim()) patch.model = input.model.trim();
@@ -156,7 +163,7 @@ export async function checkIn(input: CheckInInput): Promise<Order> {
       if (Object.keys(patch).length) await updateVehicle(vehicle.id, patch);
     } else {
       if (input.customerId) customer = await db.customers.get(input.customerId);
-      if (!customer && input.phone.trim()) customer = await findCustomerByPhone(input.phone);
+      if (!customer && input.phone.trim() && !input.newCustomer) customer = await findCustomerByPhone(input.phone);
       if (!customer)
         customer = await createCustomer({ name: input.name, phone: input.phone, preferredChannel: 'whatsapp', docLanguage: input.docLanguage, type: 'individual' });
       vehicle = await createVehicle(customer.id, { plate: input.plate, make: input.make.trim(), model: input.model.trim(), vin: input.vin?.trim().toUpperCase() || undefined, year: input.year || undefined });

@@ -8,11 +8,11 @@ import { db } from '../../db/db';
 import { CAR_MAKES, canonicalMake, canonicalModel, modelsFor, POPULAR_MAKES } from '../../domain/carCatalog';
 import { dubaiDate, nowIso } from '../../domain/dates';
 import { formatPhone } from '../../domain/phone';
-import { EMIRATES } from '../../domain/plates';
+import { EMIRATES, splitTypedCode } from '../../domain/plates';
 import { checkDigitOk, isVin, vinChars } from '../../domain/vin';
 import type { VinCar } from '../../domain/vinDecode';
 import type { Customer, Emirate, Lang, Order, Plate, Vehicle } from '../../domain/types';
-import { findVehicleForCheckIn, findVehiclesByNumber, plateHabits, popularMakes, popularModels, suggestCustomers, type CheckInCar } from '../../services/customers';
+import { findCustomerByPhone, findVehicleForCheckIn, findVehiclesByNumber, plateHabits, popularMakes, popularModels, suggestCustomers, type CheckInCar } from '../../services/customers';
 import { NUMERIC_CODES, type PlateHabits } from '../../domain/plateHabits';
 import { parseKm } from '../../domain/odometer';
 import { setJobMileage } from '../../services/mileage';
@@ -94,6 +94,11 @@ function PlateBlock({
   const lang = useLang();
   const [plate, setPlate] = useTypedValue(page, onChange);
   const numberRef = useRef<HTMLInputElement>(null);
+  // The emirate is the garage's usual one until a finger picks it (v1.18.6, stress audit А3): orange till then — unless a photo
+  // read it. A code of figures under an emirate of letter codes — orange too.
+  const [emirateTouched, setEmirateTouched] = useState(false);
+  const emirateSure = emirateTouched || !!unsure;
+  const oddCode = /^\d+$/.test(plate.code) && !NUMERIC_CODES.includes(plate.emirate);
   // v1.13: focused in the commit that opens the page — still in the tap, so an iPhone gives its keyboard — without the
   // scroll into view `autoFocus` asks for: the page slides up from below, and that scroll measured the whole page in the
   // middle of the tap (the heaviest part of opening «Новый заказ»).
@@ -107,7 +112,8 @@ function PlateBlock({
         {plate.number ? (
           <PlateText plate={plate} size="xl" />
         ) : (
-          <span className="plate xl" style={{ opacity: 0.28 }} aria-hidden>
+          // Paler (v1.18.6, А6: the grey «Dubai A 12345» read as a plate typed).
+          <span className="plate xl" style={{ opacity: 0.12 }} aria-hidden>
             <span className="em">{EMIRATES.find((e) => e.code === plate.emirate)?.en}</span>
             <span className="code">A</span>
             <span className="num">12345</span>
@@ -124,8 +130,9 @@ function PlateBlock({
             aria-checked={plate.emirate === e.code}
             data-active={plate.emirate === e.code}
             data-odd={(plate.emirate === e.code && !!usual && e.code !== usual) || undefined}
+            data-unsure={(plate.emirate === e.code && !emirateSure) || undefined}
             onMouseDown={(ev) => ev.preventDefault()}
-            onClick={() => setPlate({ ...plate, emirate: e.code })}
+            onClick={() => (setEmirateTouched(true), setPlate({ ...plate, emirate: e.code }))}
           >
             {e[lang]}
           </button>
@@ -136,8 +143,16 @@ function PlateBlock({
           aria-label={t('vehicle.plateCode')}
           placeholder={t('vehicle.plateCode')}
           value={plate.code}
-          onChange={(e) => setPlate({ ...plate, code: e.currentTarget.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })}
-          maxLength={3}
+          onChange={(e) => {
+            // Figures past a code are the number (v1.18.6, stress audit А2: «45678» in «Код» became the code «456», the number
+            // empty): moved there, the cursor with them.
+            const split = splitTypedCode(e.currentTarget.value);
+            if (split.number) {
+              setPlate({ ...plate, code: split.code, number: plate.number || split.number });
+              numberRef.current?.focus();
+            } else setPlate({ ...plate, code: split.code });
+          }}
+          maxLength={8}
           autoCapitalize="characters"
           autoCorrect="off"
           spellCheck={false}
@@ -151,7 +166,8 @@ function PlateBlock({
           }}
           autoComplete="off"
           size="lg"
-          classNames={{ input: unsure?.code ? 'plate-unsure' : undefined }}
+          classNames={{ input: unsure?.code || oddCode ? 'plate-unsure' : undefined }}
+          data-odd-code={oddCode || undefined}
           style={{ flex: '0 0 96px' }}
           styles={{ input: { fontFamily: 'var(--font-plate)', fontSize: 24, textAlign: 'center', fontWeight: 600 } }}
         />
@@ -599,7 +615,12 @@ export function NewOrderPage() {
   const auto = !picked && match ? match : undefined;
   const known = picked ?? auto;
   const activeJob = picked?.activeOrder ?? match?.activeOrder;
-  const owner = known?.owner ?? pickedCustomer;
+  // «Другой клиент» (v1.18.6, stress audit А4): not the known car's owner nor the phone's customer — the one typed.
+  const [otherCustomer, setOtherCustomer] = useState(false);
+  const owner = otherCustomer ? undefined : known?.owner ?? pickedCustomer;
+  // The phone typed is a customer's of the base: said, with «Это …» and «Другой клиент» — it was taken silently.
+  const phoneOwner = useLiveQuery(async () => (!owner && !otherCustomer && phone.replace(/\D/g, '').length >= 7 ? ((await findCustomerByPhone(phone)) ?? null) : null), [phone, !!owner, otherCustomer]);
+  const nameDiffers = !!phoneOwner && !!name.trim() && name.trim().toLowerCase() !== (phoneOwner.name ?? '').trim().toLowerCase();
 
   // The photo asked about the car only once the plate is looked up and the car is not in the base (a car the garage
   // knows has its make and model — no tokens), and only while its make or model is empty.
@@ -678,7 +699,8 @@ export function NewOrderPage() {
         // A VIN that proved itself, was looked at (✓) or typed — not one still to be checked.
         vin: isVin(vin) && vinState !== 'check' && vinState !== 'reading' ? vin : undefined,
         year,
-        customerId: (car?.owner ?? pickedCustomer)?.id,
+        customerId: otherCustomer ? undefined : (car?.owner ?? pickedCustomer)?.id,
+        newCustomer: otherCustomer || undefined,
         name,
         phone,
         docLanguage,
@@ -906,8 +928,14 @@ export function NewOrderPage() {
                               </Text>
                             </Group>
                             <Text size="xs" c="dimmed" lineClamp={1} mt={2}>
-                              {[who(c.owner, noName), c.activeOrder ? t('newOrder.inWork', { n: c.activeOrder.number }) : ''].filter(Boolean).join(' · ')}
+                              {who(c.owner, noName)}
                             </Text>
+                            {/* Its own line (v1.18.6, А1: «Уже в работе: заказ №…» was cut by the ellipsis). */}
+                            {c.activeOrder && (
+                              <Text size="xs" c="orange.7" fw={600} mt={2} data-in-work={c.activeOrder.number}>
+                                {t('newOrder.inWork', { n: c.activeOrder.number })}
+                              </Text>
+                            )}
                           </Box>
                           <Text size="sm" c="cobalt.6" fw={600} style={{ flexShrink: 0 }}>
                             {t('newOrder.useThis')}
@@ -1028,6 +1056,11 @@ export function NewOrderPage() {
                         <IconX size={18} />
                       </Button>
                     )}
+                    {known && (
+                      <Button variant="subtle" size="compact-md" onClick={() => setOtherCustomer(true)} style={{ flexShrink: 0 }} data-other-customer>
+                        {t('newOrder.otherCustomer')}
+                      </Button>
+                    )}
                   </Group>
                 </Box>
               ) : (
@@ -1040,6 +1073,26 @@ export function NewOrderPage() {
                       <TextInput aria-label={t('customer.name')} placeholder={t('newOrder.namePlaceholder')} value={name} onChange={(e) => setName(e.currentTarget.value)} autoComplete="off" autoCapitalize="words" w="100%" />
                     </FormRow>
                   </RowGroup>
+                  {phoneOwner && (
+                    <Box className="surface-soft rise-enter" p="sm" mt={10} data-phone-owner>
+                      <Text size="sm" fw={600} c={nameDiffers ? 'orange.7' : undefined}>
+                        {t('newOrder.phoneIs', { who: who(phoneOwner, noName) })}
+                      </Text>
+                      <Group gap="xs" mt={8} wrap="nowrap">
+                        <Button size="compact-md" onClick={() => setPickedCustomer(phoneOwner)} data-its-them>
+                          {t('customer.itsThem', { name: phoneOwner.name || noName })}
+                        </Button>
+                        <Button size="compact-md" variant="default" onClick={() => setOtherCustomer(true)} data-other-customer>
+                          {t('newOrder.otherCustomer')}
+                        </Button>
+                      </Group>
+                    </Box>
+                  )}
+                  {otherCustomer && (
+                    <Text size="sm" c="orange.7" fw={600} mt={8} data-new-customer>
+                      {t('newOrder.newCustomerHere')}
+                    </Text>
+                  )}
                   {suggestions.length > 0 && (
                     <Stack gap={8} mt={10}>
                       {suggestions.map((c) => (
@@ -1106,6 +1159,17 @@ export function NewOrderPage() {
           <Button fullWidth onClick={() => submit('book')} loading={busy} disabled={!bookedFor || (!plate.number && !known)}>
             {t('newOrder.book')}
           </Button>
+        ) : !known && byNumber.length > 0 && plate.number ? (
+          // The number is a car of the base typed without its code (v1.18.6, stress audit А1: the main «Принять» made a new car
+          // with no code and no customer): the main button takes that car, a new car is the second.
+          <Group gap={10} wrap="nowrap">
+            <Button variant="default" onClick={() => submit('job')} loading={busy} style={{ flex: '0 0 auto' }} data-new-car>
+              {t('newOrder.newCar')}
+            </Button>
+            <Button style={{ flex: 1, minWidth: 0 }} leftSection={<IconCar size={20} />} onClick={() => setPicked(byNumber[0])} data-take-known>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{[byNumber[0].vehicle.model || byNumber[0].vehicle.make, [byNumber[0].vehicle.plate.code, byNumber[0].vehicle.plate.number].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}</span>
+            </Button>
+          </Group>
         ) : activeJob ? (
           // The car is already in work (v0.99, audit П1): opening that job is the main button — the big «Принять» made a
           // second job by habit. A second job stays possible (v0.53), as the second button.

@@ -328,6 +328,7 @@ export const ru = {
     itsThem: 'Это {{name}}',
     saveAnyway: 'Всё равно сохранить с этим номером',
     newForJob: 'Новый клиент для заказа',
+    fixPhone: 'Исправить номер',
     fixThis: 'Исправить этого клиента',
     contact: 'Контактное лицо',
     visits: 'визитов',
@@ -685,6 +686,11 @@ export const ru = {
     openOrder: 'Открыть',
     openN: 'Открыть №{{n}}',
     secondJob: 'Второй заказ',
+    // v1.18.6 (стресс-аудит, А1)
+    newCar: 'Новая машина',
+    otherCustomer: 'Другой клиент',
+    phoneIs: 'Этот номер — {{who}}',
+    newCustomerHere: 'Новый клиент для заказа',
     acceptOn: 'Принять · {{day}}',
     // v0.99 (аудит П2, П5)
     draft: 'Продолжить набранное',

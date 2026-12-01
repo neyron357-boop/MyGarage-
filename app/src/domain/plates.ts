@@ -45,3 +45,16 @@ export function plateMatches(key: string, query: string): boolean {
   const q = normalizePlatePart(query);
   return q.length > 0 && key.includes(q);
 }
+
+/**
+ * What was typed into a plate's «Код» (v1.18.6, stress audit 30/11, А2: the field took three signs and dropped the rest —
+ * «45678» became the code «456» and no number): letters (up to three) and the figures after them — those are the number;
+ * figures alone — a code of up to two (Abu Dhabi, Sharjah), more of them — the number, no code.
+ */
+export function splitTypedCode(typed: string): { code: string; number: string } {
+  const v = typed.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const letters = /^[A-Z]{1,3}/.exec(v)?.[0];
+  if (letters) return { code: letters, number: v.slice(letters.length).replace(/\D/g, '') };
+  const figures = v.replace(/\D/g, '');
+  return figures.length <= 2 ? { code: figures, number: '' } : { code: '', number: figures };
+}

@@ -1,6 +1,6 @@
 import { Box, Button, Group, Modal, SegmentedControl, Select, SimpleGrid, Stack, Text, Textarea, TextInput, UnstyledButton } from '@mantine/core';
 import { IconChevronDown } from '@tabler/icons-react';
-import { formatPhone } from '../../domain/phone';
+import { formatPhone, phoneNear } from '../../domain/phone';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Customer, Plate, Vehicle, VehicleType } from '../../domain/types';
@@ -251,6 +251,8 @@ export function CustomerModal({
   // v0.99 (audit П2): on a job, a customer who had a number gets another one typed over it — likely another person
   // brought the car: «Новый клиент для заказа» first; changing this one (in every job, debt and statement) second.
   const another = !!orderId && !!customer && !samePhone && !!customer.phone && !!typedPhone;
+  // A digit or two put right, or a company's number (v1.18.6, stress audit А5): «Исправить номер» first, a new customer second.
+  const fixFirst = another && (phoneNear(customer!.phone, typedPhone) || customer!.type === 'company');
   const saveAsNew = () =>
     run(async () => {
       const c = await createCustomer({ ...EMPTY_CUSTOMER, name: v.name, phone: v.phone });
@@ -293,7 +295,7 @@ export function CustomerModal({
               autoCapitalize="words"
               autoComplete="off"
               enterKeyHint="done"
-              onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && (e.preventDefault(), void (samePhone ? pick(samePhone) : another ? saveAsNew() : save()))}
+              onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && (e.preventDefault(), void (samePhone ? pick(samePhone) : another && !fixFirst ? saveAsNew() : save()))}
               w="100%"
             />
           </FormRow>
@@ -310,7 +312,16 @@ export function CustomerModal({
         ) : (
           <>
             {suggestions}
-            {another ? (
+            {fixFirst ? (
+              <>
+                <Button size="lg" fullWidth onClick={save} loading={busy} data-fix-phone>
+                  {t('customer.fixPhone')}
+                </Button>
+                <Button variant="subtle" fullWidth onClick={() => void saveAsNew()} loading={busy} data-new-for-job>
+                  {t('customer.newForJob')}
+                </Button>
+              </>
+            ) : another ? (
               <>
                 <Button size="lg" fullWidth onClick={() => void saveAsNew()} loading={busy} data-new-for-job>
                   {t('customer.newForJob')}
