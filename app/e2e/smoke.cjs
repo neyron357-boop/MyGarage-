@@ -31,6 +31,8 @@ async function launchBrowser() {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: false, locale: 'ru-RU' });
   // The developer's feedback pencil (src/devtools/feedback) out of the way of scripted taps.
   await ctx.addInitScript(() => localStorage.getItem('mygarage.feedback') ?? localStorage.setItem('mygarage.feedback', '0'));
+  // v1.18.9 (И1): the car's card whole on every step — these steps tap its chips; the folded card is e2e/v1189.cjs's.
+  await ctx.addInitScript(() => localStorage.setItem('mygarage.carCompact', '0'));
   // A phone has no hover: a banner never pauses (Mantine stops its timer under a mouse) because the script's mouse was left
   // where a banner then appeared — the next one waited behind it for good (v0.99: banners at the bottom, at the top over a sheet).
   await ctx.addInitScript(() => {

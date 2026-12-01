@@ -1767,7 +1767,8 @@ export function JobPage() {
   // The car and its customer: on a phone on top of the job, on a PC (v0.41) in the column beside its lines.
   // v1.18.9 (stress audit 30/11, И1: on an iPhone 12 the first line of the job was 620–650 pt down, «Итого» under the fold): on
   // «Цена», «Ждём» and «В работе» a phone folds it to one row — the plate, the customer, the job's place — a tap opens it whole.
-  const compactCar = phone && !carOpen && (phase === 'price' || phase === 'wait' || phase === 'work');
+  // (`mygarage.carCompact` = '0' on a device keeps the card whole — the older e2e scenarios tap its chips.)
+  const compactCar = phone && !carOpen && (phase === 'price' || phase === 'wait' || phase === 'work') && globalThis.localStorage?.getItem('mygarage.carCompact') !== '0';
   const carCard = compactCar ? (
     <Box className="surface job-car-compact" px="md" py="sm" mb="md" data-car-compact>
       <Group gap="sm" wrap="nowrap" justify="space-between">
