@@ -159,7 +159,8 @@ import { duplicateJob, undoDuplicate } from '../../services/jobCopy';
 import { qtyShort } from '../../domain/sides';
 import { labourWords, plainLabour } from '../../domain/labourName';
 import { QtyCheckList, QtyCheckSheet } from './QtyCheck';
-import { PhasePill, PhaseTrack, usePhaseGlow } from './phase';
+import { PhaseTrack, usePhaseGlow } from './phase';
+import { JobPlacePill } from '../board/PlaceSheet';
 import { DeclinedBefore, PrevVisit } from './PrevVisit';
 import { CustomerAnswerRow } from './CustomerAnswer';
 import { PaymentShotRow } from './PaymentShot';
@@ -1610,7 +1611,8 @@ export function JobPage() {
         <PlateText plate={b.vehicle.plate} size="card" />
         {/* The step's name pops when the job moves on. */}
         <span key={phase} className="pop-in" style={{ flexShrink: 0 }}>
-          <PhasePill phase={phase} filled />
+          {/* v1.19: its tab on the board — a tap picks it (features/board/PlaceSheet.tsx) */}
+          <JobPlacePill order={b.order} phase={phase} />
         </span>
       </Group>
       {!phone && <PhaseTrack phase={phase} />}

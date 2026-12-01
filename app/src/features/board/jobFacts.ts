@@ -37,7 +37,8 @@ export function jobTotal(b: OrderBundle): number {
  */
 export function jobFacts(b: OrderBundle, phase: Phase, lang: Lang) {
   // Put in a tab by hand (v0.70) other than its step would put it: the card says where — its colour, its word.
-  const manual = b.order.boardTab && b.order.boardTab !== boardStatusOf({}, phase) ? b.order.boardTab : undefined;
+  // (v1.19: awaiting its money it is in «Оплата» whatever tab it was put in — the card says so)
+  const manual = b.order.boardTab && phase !== 'pay' && b.order.boardTab !== boardStatusOf({}, phase) ? b.order.boardTab : undefined;
   const m = manual ? PHASE_META[STATUS_PHASE[manual]] : PHASE_META[phase];
   const { flags, waitingHours } = orderFlags(b);
   const hours = phase === 'wait' && waitingHours !== undefined ? waitingHours : hoursBetween(b.order.stageChangedAt);

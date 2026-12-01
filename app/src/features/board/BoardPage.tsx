@@ -1,5 +1,5 @@
 import { ActionIcon, Box, Button, Group, Modal, Stack } from '@mantine/core';
-import { IconAdjustmentsHorizontal, IconArchive, IconArrowBackUp, IconCheck, IconFilter, IconFilterFilled, IconLayoutGrid, IconX, IconCar, IconExternalLink, IconLayoutKanban, IconPlus, IconUserDollar } from '@tabler/icons-react';
+import { IconAdjustmentsHorizontal, IconArchive, IconArrowBackUp, IconCheck, IconChevronRight, IconFilter, IconFilterFilled, IconLayoutGrid, IconX, IconCar, IconExternalLink, IconLayoutKanban, IconPlus, IconUser, IconUserDollar } from '@tabler/icons-react';
 import { boardMatches } from '../../domain/boardSearch';
 import { jobOpenedAt } from '../../ui/recentJobs';
 import { SearchResults } from '../search/SearchPage';
@@ -13,7 +13,7 @@ import { useNavigate } from 'react-router-dom';
 import { db } from '../../db/db';
 import { dayLong, dayShort } from '../../domain/dates';
 import { lastChange, leftBoardAt, type Phase } from '../../domain/flow';
-import { BOARD_STATUSES, boardStatusOf, STATUS_PHASE, type BoardStatus } from '../../domain/boardStatus';
+import { BOARD_STATUSES, boardPlaceOf, boardStatusOf, customersWithMany, PLACE_PHASE, STATUS_PHASE, type BoardPlace, type BoardStatus } from '../../domain/boardStatus';
 import { haptic } from '../../ui/haptics';
 import { notifications } from '@mantine/notifications';
 import { formatPhone } from '../../domain/phone';
@@ -86,7 +86,9 @@ async function loadClosed() {
 
 /** v0.70: the tabs the manager puts jobs in — «В работе», «Ожидание», «Заявки» (domain/boardStatus.ts). */
 type StatusTab = 'inwork' | 'waiting' | 'requests';
-type Filter = 'all' | 'archive' | 'debts' | StatusTab | Phase;
+/** v1.19: a customer's own tab (`c:<id>`) — the customer with two jobs or more on the board. */
+type Filter = 'all' | 'archive' | 'debts' | StatusTab | Phase | `c:${string}`;
+const customerTab = (f: string): string | undefined => (f.startsWith('c:') ? f.slice(2) : undefined);
 const STATUS_OF: Record<StatusTab, BoardStatus> = { inwork: 'work', waiting: 'wait', requests: 'request' };
 const TAB_OF: Record<BoardStatus, StatusTab> = { work: 'inwork', wait: 'waiting', request: 'requests' };
 const isStatusTab = (k: string): k is StatusTab => k in STATUS_OF;
@@ -95,7 +97,20 @@ const isStatusTab = (k: string): k is StatusTab => k in STATUS_OF;
  * the cars, those booked, those to be paid, the archive — one tap; the rest of the lists stay under «Фильтры».
  */
 const QUICK_STEPS: Filter[] = ['booked', 'pay'];
-const QUICK_TABS: Filter[] = ['all', 'booked', 'pay', 'archive'];
+/*
+ * v1.19 (the owner: «если заказы ждут оплаты — только во вкладке «Оплата»; можно вообще убрать «Все» — заказы в своих вкладках»;
+ * «чтобы можно было менять статусы и каждый отображался в своей вкладке правильно»): on top of a phone's board its places —
+ * «В работе · Ожидание · Заявки · Запись · Оплата» (domain/boardStatus.ts `boardPlaceOf`: each job in exactly one), then the
+ * customers with two jobs or more, «Архив» last; no «Все». «Заявки» and «Запись» are there while they have cars.
+ */
+const QUICK_PLACES: { tab: Filter; place: BoardPlace; always?: true }[] = [
+  { tab: 'inwork', place: 'work', always: true },
+  { tab: 'waiting', place: 'wait', always: true },
+  { tab: 'requests', place: 'request' },
+  { tab: 'booked', place: 'booked' },
+  { tab: 'pay', place: 'pay', always: true },
+];
+const QUICK_TABS: Filter[] = [...QUICK_PLACES.map((p) => p.tab), 'archive'];
 
 type Job = { b: OrderBundle; phase: Phase };
 
@@ -243,7 +258,9 @@ export function BoardPage() {
   const navigate = useNavigate();
   const { run } = useAction();
   const mobile = usePhone();
-  const [filter, setFilter] = useState<Filter>('all');
+  // A phone opens on «В работе» (v1.19: no «Все»); a PC on its «Все».
+  const home: Filter = mobile ? 'inwork' : 'all';
+  const [filter, setFilter] = useState<Filter>(home);
   // The board's own search (v0.81): a plate, a name, a phone — the board's cars first, the rest of the base under them.
   const [q, setQ] = useState('');
   const finding = q.trim().length > 0;
@@ -291,6 +308,14 @@ export function BoardPage() {
   const statusFilter = isStatusTab(filter) && !hidden.has(filter) ? STATUS_OF[filter] : undefined;
   const statusOf = (j: Job) => boardStatusOf(j.b.order, j.phase);
   const statusCount = (s: BoardStatus) => jobs.filter((j) => statusOf(j) === s).length;
+  // v1.19: where each job is on a phone's board — one place each, awaiting its money only in «Оплата».
+  const placeOf = (j: Job) => boardPlaceOf(j.b.order, j.phase);
+  const placeCount = (p: BoardPlace) => jobs.filter((j) => placeOf(j) === p).length;
+  const placeTab = mobile ? QUICK_PLACES.find((p) => p.tab === filter)?.place : undefined;
+  // v1.19: the customers with two jobs or more — a tab each (no name nor phone — not a customer to group by).
+  const many = customersWithMany(jobs, (j) => (j.b.customer.name.trim() || j.b.customer.companyName?.trim() || j.b.customer.phone ? j.b.order.customerId : undefined));
+  const customerNow = customerTab(filter);
+  const customerJobs = customerNow ? many.find((c) => c.customerId === customerNow)?.jobs : undefined;
   // Picking jobs to put in a tab (v0.70): «Выбрать» in the head, then the tab at the foot.
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
@@ -326,23 +351,23 @@ export function BoardPage() {
   // On a PC every step is in its strip (v0.42): one picked counts while it has cars, whatever «Вид» leaves out on a phone.
   const deskStep = !mobile && isStep(filter) && count(filter) > 0 ? filter : undefined;
   // Its last car gone, or the step left out: the board is back on «Все» (and stays there when a car comes).
-  const lost = !!data && ((isStep(filter) && !(mobile ? phaseFilter : deskStep)) || (isStatusTab(filter) && (!mobile || hidden.has(filter))));
+  const lost = !!data && ((isStep(filter) && !(mobile ? phaseFilter : deskStep)) || (isStatusTab(filter) && !mobile) || (!!customerNow && !customerJobs) || (mobile && filter === 'all'));
   useEffect(() => {
-    if (lost) setFilter('all');
-  }, [lost]);
+    if (lost) setFilter(home);
+  }, [lost, home]);
   // A step picked: the screen glows in its colours, as a job on that step does (debts — in red).
   const glowRef = useRef<HTMLSpanElement>(null);
-  usePhaseGlow(glowRef, debtsTab ? 'debt' : statusFilter ? STATUS_PHASE[statusFilter] : phaseFilter);
+  usePhaseGlow(glowRef, debtsTab ? 'debt' : placeTab ? PLACE_PHASE[placeTab] : statusFilter ? STATUS_PHASE[statusFilter] : phaseFilter);
   // The tabs are pages (v0.68, the user: «свайпы должны быть между этими вкладками»): a sideways swipe — the next tab, in
   // the strip's order; past the first or the last — the tab bar's place beside the board (as Money's pages). A card's
   // own swipes stay at its edges.
   const tabOrder = view.order.filter((k) => k === 'all' || k === 'archive' || ((k === 'debts' || isStatusTab(k)) && !hidden.has(k)) || (isStep(k) && stepShown(k)));
-  const tabNow = archive ? 'archive' : debtsTab ? 'debts' : statusFilter ? TAB_OF[statusFilter] : (phaseFilter ?? 'all');
+  const tabNow = archive ? 'archive' : debtsTab ? 'debts' : customerJobs ? filter : placeTab ? filter : statusFilter ? TAB_OF[statusFilter] : (phaseFilter ?? 'all');
   // v0.81: the filters are a sheet, not a strip — a sideways swipe on the board is the tab bar's (Money beside it).
   const sw = useTabSwipe(mobile ? [tabNow] : tabOrder, tabNow, (v) => setFilter(v as Filter), (dir) => void stepMainTab(navigate, hintNavigation, '/', dir));
   // v1.13 (the garage's board: 69 cars): on a phone the cards in sight first, the next ones as the end comes near — all of
   // them made and laid out before the first frame were most of the app's start.
-  const inTab = statusFilter ? statusCount(statusFilter) : phaseFilter ? count(phaseFilter) : jobs.length;
+  const inTab = customerJobs ? customerJobs.length : placeTab ? placeCount(placeTab) : statusFilter ? statusCount(statusFilter) : phaseFilter ? count(phaseFilter) : jobs.length;
   const rows = useMoreRows(inTab, `${tabNow}|${compact}`, compact ? 24 : 10);
   if (!data) return <PageSkeleton />;
   const { bundles, covers } = data;
@@ -372,7 +397,8 @@ export function BoardPage() {
   // The board's lists in the order of «Вид»: «Все», the manager's tabs, the steps that have cars and are not left out,
   // «Долги», «Архив» — a PC's bar, a phone's «Фильтры» (v0.81: no strip on a phone).
   const tabItem = (k: BoardTab): TabItem | null => {
-    if (k === 'all') return { value: 'all', label: t('board.all'), count: jobs.length };
+    // (a phone has no «Все» — v1.19)
+    if (k === 'all') return mobile ? null : { value: 'all', label: t('board.all'), count: jobs.filter((j) => j.phase !== 'pay').length };
     if (k === 'debts') return hidden.has('debts') ? null : { value: 'debts', label: t('board.tabDebts'), count: owing || undefined, color: PHASE_META.debt.color, icon: IconUserDollar };
     if (isStatusTab(k)) {
       if (hidden.has(k)) return null;
@@ -408,8 +434,8 @@ export function BoardPage() {
               )}
               <TodayBell bundles={bundles} />
               {/* «Фильтры» (v0.81): «Все» unless one is picked — then it is lit. */}
-              <ActionIcon variant={filter !== 'all' ? 'filled' : 'default'} size={40} radius="xl" aria-label={t('board.filters')} onClick={() => setFiltersOpen(true)} data-board-filters>
-                {filter !== 'all' ? <IconFilterFilled size={20} /> : <IconFilter size={22} stroke={2} />}
+              <ActionIcon variant={!QUICK_TABS.includes(filter) && !customerNow ? 'filled' : 'default'} size={40} radius="xl" aria-label={t('board.filters')} onClick={() => setFiltersOpen(true)} data-board-filters>
+                {!QUICK_TABS.includes(filter) && !customerNow ? <IconFilterFilled size={20} /> : <IconFilter size={22} stroke={2} />}
               </ActionIcon>
             </Group>
           ) : (
@@ -524,7 +550,12 @@ export function BoardPage() {
       </>
     );
 
-  const shown = pinnedFirst(statusFilter ? jobs.filter((j) => statusOf(j) === statusFilter) : phaseFilter ? jobs.filter((j) => j.phase === phaseFilter) : jobs, (j) => j.b.order.id, mobile ? pins : []);
+  // v1.19 (п. 11): the jobs awaiting their money are under «Оплата» only — not in «Все» (a PC's) either.
+  const shown = pinnedFirst(
+    customerJobs ?? (placeTab ? jobs.filter((j) => placeOf(j) === placeTab) : statusFilter ? jobs.filter((j) => statusOf(j) === statusFilter) : phaseFilter ? jobs.filter((j) => j.phase === phaseFilter) : jobs.filter((j) => j.phase !== 'pay')),
+    (j) => j.b.order.id,
+    mobile ? pins : [],
+  );
   const pinnedIds = new Set(mobile ? pins : []);
   // Searching (v0.81): the board's cars that match — whatever the filter, those taken off the board too — freshest first.
   const found = finding
@@ -536,7 +567,8 @@ export function BoardPage() {
       )
     : [];
   const foundIds = new Set(found.map((j) => j.b.order.id));
-  const picked1 = filter !== 'all' ? filterTabs().find((x) => x.value === tabNow) : undefined;
+  const picked1 = filter !== 'all' && !customerNow ? filterTabs().find((x) => x.value === tabNow) : undefined;
+  const customerName = (b: OrderBundle) => ((b.customer.type === 'company' && b.customer.companyName?.trim()) || b.customer.name.trim() || (b.customer.phone ? formatPhone(b.customer.phone) : '')).trim();
   return (
     <>
       <span ref={glowRef} hidden />
@@ -545,21 +577,53 @@ export function BoardPage() {
       {mobile ? (
         <>
           {findBar}
-          {/* v1.15: «Все · Запись · Оплата · Архив» on top — one tap */}
+          {/* v1.19: the places on top (no «Все»), then the customers with two jobs or more, «Архив» last — one tap */}
           {!finding && !picking && (
             <div className="chip-row fade-row board-quick" role="tablist" aria-label={t('board.filters')} data-board-quick>
-              {QUICK_TABS.map((k) => {
-                // (the archive: no number — its closed jobs are read only when it is open)
-                const n = k === 'all' ? jobs.length : k === 'archive' ? 0 : count(k as Phase);
-                const on = tabNow === k;
+              {QUICK_PLACES.map(({ tab, place, always }) => {
+                const n = placeCount(place);
+                const on = tabNow === tab;
+                if (!always && !n && !on) return null;
+                const m = PHASE_META[PLACE_PHASE[place]];
                 return (
-                  <button key={k} type="button" role="tab" aria-selected={on} className="chip" data-active={on} data-quick={k} onClick={() => (setFilter(on && k !== 'all' ? 'all' : k), haptic('selection'))}>
-                    {k === 'all' ? t('board.all') : k === 'archive' ? t('board.archive') : t(`job.phase.${k}`)}
+                  <button key={tab} type="button" role="tab" aria-selected={on} className="chip" data-active={on} data-quick={tab} data-place={place} onClick={() => (setFilter(tab), haptic('selection'))}>
+                    <span className="board-quick-dot" style={{ background: `var(--mantine-color-${m.color}-6)` }} aria-hidden />
+                    {t(`board.place.${place}`)}
                     {n > 0 && <span className="chip-count">{n}</span>}
                   </button>
                 );
               })}
+              {many.map((c) => {
+                const tab: Filter = `c:${c.customerId}`;
+                const on = filter === tab;
+                return (
+                  <button key={tab} type="button" role="tab" aria-selected={on} className="chip board-quick-customer" data-active={on} data-quick-customer={c.customerId} onClick={() => (setFilter(on ? home : tab), haptic('selection'))}>
+                    <IconUser size={14} stroke={2.2} aria-hidden />
+                    <span className="board-quick-name">{customerName(c.jobs[0].b)}</span>
+                    <span className="chip-count">{c.jobs.length}</span>
+                  </button>
+                );
+              })}
+              <button type="button" role="tab" aria-selected={archive} className="chip" data-active={archive} data-quick="archive" onClick={() => (setFilter(archive ? home : 'archive'), haptic('selection'))}>
+                {t('board.archive')}
+              </button>
             </div>
+          )}
+          {/* v1.19: a customer's tab — who, how many, what is due, their card one tap away */}
+          {customerJobs && !finding && (
+            <button type="button" className="board-customer-head rise-enter" data-route={`/customers/${customerNow}`} onClick={() => navigate(`/customers/${customerNow}`)} data-board-customer>
+              <span className="board-customer-name">{customerName(customerJobs[0].b)}</span>
+              <span className="board-customer-sub">
+                {t('board.customerJobs', { count: customerJobs.length })}
+                {customerJobs.some((j) => j.phase === 'pay') && (
+                  <>
+                    {' · '}
+                    {t('board.customerDue')} <Money fils={customerJobs.filter((j) => j.phase === 'pay').reduce((s, j) => s + jobAmount(j.b), 0)} bare />
+                  </>
+                )}
+              </span>
+              <IconChevronRight size={18} stroke={2} aria-hidden />
+            </button>
           )}
           {/* A filter picked (v0.81): said under the search, × — back to «Все» (one of the tabs on top — said by them). */}
           {picked1 && !finding && !QUICK_TABS.includes(filter) && (
@@ -597,7 +661,7 @@ export function BoardPage() {
               <>
                 <List animate className={compact ? 'mini-list' : 'board-cards'}>
                   {(mobile ? shown.slice(0, rows.limit) : shown).map((j) => (
-                    <JobRow key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.vehicle.id)} tick={tick} swipe={picking ? undefined : toArchive(j.b)} variant={compact ? 'row' : 'card'} picking={picking} picked={picked.has(j.b.order.id)} onPick={pick} onStartPick={startPick} status={statusOf(j)} pinned={pinnedIds.has(j.b.order.id) || undefined} />
+                    <JobRow key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.vehicle.id)} tick={tick} swipe={picking ? undefined : toArchive(j.b)} variant={compact ? 'row' : 'card'} picking={picking} picked={picked.has(j.b.order.id)} onPick={pick} onStartPick={startPick} status={j.phase === 'pay' ? undefined : statusOf(j)} pinned={pinnedIds.has(j.b.order.id) || undefined} />
                   ))}
                 </List>
                 {mobile && rows.more()}

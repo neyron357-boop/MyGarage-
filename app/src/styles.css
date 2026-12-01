@@ -812,10 +812,11 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   .day-pill-input,
   .price-add,
   .price-tap-row,
-  .qa-added-x {
+  .qa-added-x,
+  .phase-state-button {
     position: relative;
   }
-  :is(.mantine-Button-root[data-size^='compact'], .mantine-ActionIcon-root, .mantine-CloseButton-root, .mantine-InputClearButton-root, .stage-btn, .search-clear, .voice-rate, .jc-pin, .day-pill-input, .price-add, .price-tap-row, .qa-added-x, .car-check-pill, .qo-drop, .job-card-doc, .wa-extra-ask)::after {
+  :is(.mantine-Button-root[data-size^='compact'], .mantine-ActionIcon-root, .mantine-CloseButton-root, .mantine-InputClearButton-root, .stage-btn, .search-clear, .voice-rate, .jc-pin, .day-pill-input, .price-add, .price-tap-row, .qa-added-x, .car-check-pill, .qo-drop, .job-card-doc, .wa-extra-ask, .phase-state-button)::after {
     content: '';
     position: absolute;
     inset: -9px -5px;
@@ -6339,6 +6340,18 @@ html.desk .wa-pending {
   color: var(--phase);
   white-space: nowrap;
 }
+/* v1.19: the state in a job's head is a button — its tab on the board (features/board/PlaceSheet.tsx) */
+.phase-state-button {
+  border: 0;
+  background: color-mix(in srgb, var(--phase) 10%, transparent);
+  border-radius: 999px;
+  padding: 6px 10px 6px 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.phase-state-button > svg {
+  opacity: 0.7;
+}
 .phase-state-dot {
   width: 8px;
   height: 8px;
@@ -8557,6 +8570,57 @@ html.desk .mark-layer-body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+/* v1.19: each place its step's colour as a dot; a customer's tab — a name cut short, never wider than half the screen */
+.board-quick-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+.board-quick .chip[data-active='true'] .board-quick-dot {
+  box-shadow: 0 0 0 2px var(--app-card);
+}
+.board-quick-customer .board-quick-name {
+  max-width: 42vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-customer-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  margin: -4px 0 12px;
+  padding: 8px 12px 8px 16px;
+  border: 0;
+  border-radius: var(--radius-group);
+  background: var(--app-card);
+  color: var(--mantine-color-text);
+  font: inherit;
+  text-align: left;
+}
+.board-customer-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-customer-sub {
+  flex: none;
+  font-size: 13px;
+  color: var(--app-label-2);
+  white-space: nowrap;
+}
+.board-customer-head > svg {
+  flex: none;
+  color: var(--app-label-3);
 }
 .board-filter-on {
   display: flex;

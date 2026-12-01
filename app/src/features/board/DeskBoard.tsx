@@ -523,7 +523,8 @@ export function DeskBoard({
   const pinned = new Set(desk.pinned);
   const byStep = [...jobs].sort((x, y) => (rank.get(x.phase) ?? 99) - (rank.get(y.phase) ?? 99) || Number(important.has(y.b.order.id)) - Number(important.has(x.b.order.id)));
   const sorted = pinnedFirst(byStep, (j) => j.b.order.id, desk.pinned);
-  const shown = step ? sorted.filter((j) => j.phase === step) : sorted;
+  // v1.19 (п. 11): «Все» without the jobs awaiting their money — they are under «Оплата» only.
+  const shown = step ? sorted.filter((j) => j.phase === step) : sorted.filter((j) => j.phase !== 'pay');
   const sum = shown.reduce((s, j) => s + jobAmount(j.b), 0);
   return (
     <>
@@ -531,7 +532,7 @@ export function DeskBoard({
         <div className="dboard-tabs" role="toolbar" aria-label={t('board.title')} data-board-steps>
           <button type="button" className="dboard-tab" data-active={tab === 'all' || undefined} aria-pressed={tab === 'all'} onClick={() => onTab('all')}>
             {t('board.all')}
-            <span className="dboard-n">{jobs.length}</span>
+            <span className="dboard-n">{jobs.filter((j) => j.phase !== 'pay').length}</span>
           </button>
           {steps
             .filter((p) => count(p) > 0)

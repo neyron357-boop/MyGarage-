@@ -519,14 +519,16 @@ export async function archiveJob(orderId: string, archived: boolean): Promise<vo
  * Jobs put in a tab of the board by the manager (v0.70, domain/boardStatus.ts): in work, waiting, a request. Only a place
  * on the board — the job's step, documents and money are not touched.
  */
-export async function setBoardStatus(orderIds: string[], status: BoardStatus): Promise<number> {
+export async function setBoardStatus(orderIds: string[], status: BoardStatus | null): Promise<number> {
+  // null (v1.19): by its step again — the tab put by hand taken off
+  const to = status ?? undefined;
   let n = 0;
   await db.transaction('rw', db.orders, db.events, async () => {
     for (const id of orderIds) {
       const order = await db.orders.get(id);
-      if (!order || order.boardTab === status) continue;
-      await db.orders.update(id, { boardTab: status, updatedAt: nowIso() });
-      await logEvent(id, 'updated', { fields: ['boardTab'], to: status });
+      if (!order || order.boardTab === to) continue;
+      await db.orders.update(id, { boardTab: to, updatedAt: nowIso() });
+      await logEvent(id, 'updated', { fields: ['boardTab'], to: status ?? 'step' });
       n++;
     }
   });

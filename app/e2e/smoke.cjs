@@ -509,7 +509,10 @@ async function launchBrowser() {
     await front('.debt-card.is-open').filter({ hasText: 'Karim Lender' }).locator('.list-row').filter({ hasText: 'Запчасти' }).filter({ hasText: '1 000,00' }).first().click();
     await dlg.locator('[data-owed-chip="Karim Lender"][data-active="true"]').waitFor();
     await dlg.getByLabel('Сумма').fill('300');
-    await dlg.getByRole('button', { name: /^Оплатить/ }).click();
+    // v1.18.3 (the stress audit of 30/11, Д4): the button says the way, the sheet closes after paying — opened again.
+    await dlg.locator('[data-pay-credit]').click();
+    await dlg.waitFor({ state: 'detached' });
+    await front('.debt-card.is-open').filter({ hasText: 'Karim Lender' }).locator('.list-row').filter({ hasText: 'Запчасти' }).first().click();
     await dlg.locator('[data-credit-left="70000"]').waitFor();
     if (before - (await cashNow()) !== 30000) throw new Error('300 paid towards the credit: the cash moved by ' + (before - (await cashNow())));
     await shot('22d-credit-paid');
@@ -2060,7 +2063,9 @@ async function launchBrowser() {
     await dlg.getByLabel('Сумма').fill('10');
     await pickDay(dlg);
     await dlg.locator('button.day-pill-input').filter({ hasText: day === Number(today.slice(8)) ? 'Сегодня' : /Вчера|\d\d\/\d\d/ }).waitFor();
-    await dlg.getByRole('button', { name: /^Оплатить/ }).click();
+    await dlg.locator('[data-pay-credit]').click();
+    await dlg.waitFor({ state: 'detached' });
+    await front('.debt-card.is-open').filter({ hasText: 'E2E AHMAD' }).locator('.list-row').filter({ hasText: 'E2E RECOVERY' }).click();
     await dlg.locator('[data-credit-left="17000"]').waitFor();
     const paid = await page.evaluate(async () => {
       const { db } = await import('/src/db/db.ts');
@@ -2831,7 +2836,7 @@ async function launchBrowser() {
     await open.locator('[data-pay-supplier]').click();
     const payDlg = page.getByRole('dialog');
     await payDlg.getByLabel('Сумма').fill('100');
-    await payDlg.getByRole('button', { name: /^Оплатить/ }).click();
+    await payDlg.locator('[data-pay-credit]').click();
     await payDlg.waitFor({ state: 'detached' });
     const left = await page.evaluate(async (ids) => {
       const { companyDebtOf } = await import('/src/services/debts.ts');
