@@ -13,6 +13,7 @@ import { IconHelpCircle,
   IconBell,
   IconBellOff,
   IconCalendar,
+  IconCalendarTime,
   IconCar,
   IconCash,
   IconCashOff,
@@ -69,7 +70,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
 import type { TFunction } from 'i18next';
 import { mechanicsOf } from '../../domain/crew';
-import { dubaiTime, formatDate, hoursBetween, monthLong, shortDuration } from '../../domain/dates';
+import { dubaiTime, dueShort, formatDate, hoursBetween, monthLong, shortDuration } from '../../domain/dates';
 import { notifications } from '@mantine/notifications';
 import { lockedMonthOf } from '../../domain/monthLock';
 import { discountBase } from '../../domain/discount';
@@ -347,6 +348,8 @@ function ActionTiles({ tiles, onPick }: { tiles: Tile[]; onPick?: () => void }) 
           key={x.key}
           type="button"
           className="action-tile"
+          // (v1.20.6: on a PC the symbols are the text's colour, the tile's own only where it warns — desk.css)
+          data-tone={x.color ?? TILE_COLOR[x.key] ?? 'cobalt'}
           onClick={() => {
             onPick?.();
             x.onClick();
@@ -1469,12 +1472,14 @@ export function JobPage() {
   if (b.payments.some((p) => p.kind !== 'refund')) tiles.push({ key: 'refund', icon: IconCash, color: 'red', onClick: () => setPay('refund') });
   // On credit and without payment are ways to settle the job: in the payment sheet ("Pay"), not here.
   if (phase === 'closed') tiles.push({ key: 'claim', icon: IconScale, color: 'orange', onClick: () => navigate(`/orders/${oid}/claim`) });
-  if (live.some((i) => i.kind !== 'discount')) tiles.push({ key: 'owner', icon: IconUserCheck, onClick: () => setOwnerOpen(true) });
+  // Each action in one place (v1.20.6, design audit 01/12, П1): «Владельцу» is under the lines while the job has parts,
+  // «Изменить» under the invoice, «Отказ» beside «Согласен» on «Ждём» — not again among these tiles.
+  if (live.some((i) => i.kind !== 'discount') && (inv || !parts.length)) tiles.push({ key: 'owner', icon: IconUserCheck, onClick: () => setOwnerOpen(true) });
   if (lines.some(canPick)) tiles.push({ key: 'select', icon: IconListCheck, onClick: () => setPicked(new Set()) });
-  if (amendable) tiles.push({ key: 'amend', icon: IconPencil, onClick: () => setAmend({}) });
+  if (amendable && !inv) tiles.push({ key: 'amend', icon: IconPencil, onClick: () => setAmend({}) });
   // A copy of the job (v1.17, the owner: «разделить на два инвойса… кнопка, которая создаёт дубликат»): any job, not into a closed month.
   if (!lockedMonth) tiles.push({ key: 'copy', icon: IconCopy, color: 'cyan', onClick: () => setCopyOpen(true) });
-  if (editable && phase !== 'booked' && !reissue) tiles.push({ key: 'refuse', icon: IconUserX, color: 'red', onClick: () => setRefuse(true) });
+  if (editable && phase !== 'booked' && phase !== 'wait' && !reissue) tiles.push({ key: 'refuse', icon: IconUserX, color: 'red', onClick: () => setRefuse(true) });
   if (binOf(b.order, b.items).length) tiles.push({ key: 'bin', icon: IconArrowBackUp, color: 'gray', onClick: () => setBinOpen(true) });
   if (phone) tiles.push({ key: 'lock', icon: IconLock, color: 'gray', onClick: () => (haptic('light'), lockForClient(b.order.id)) });
   if (!lockedMonth) tiles.push({ key: 'remove', icon: IconTrash, color: 'red', onClick: () => setRemove(true) });
@@ -2085,6 +2090,17 @@ export function JobPage() {
                 }
               />
             )}
+          </List>
+        )}
+        {!phone && phase === 'booked' && (
+          // A booked car on a PC (v1.20.6, design audit 01/12, П2): its column said nothing — «Приехал» alone at the top, the
+          // time it is booked for nowhere on the screen. When it comes and why.
+          <List data-booked-card>
+            <ListRow
+              left={<IconCalendarTime size={20} stroke={1.9} color="var(--mantine-color-gray-6)" aria-hidden />}
+              title={b.order.bookedFor ? `${t('job.state.booked')} · ${dueShort(b.order.bookedFor, lang)}` : t('job.state.booked')}
+              subtitle={b.order.complaint || undefined}
+            />
           </List>
         )}
         {editable && phase !== 'booked' && (

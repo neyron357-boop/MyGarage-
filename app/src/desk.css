@@ -1332,6 +1332,20 @@ html.desk .job-desk-actions .action-tile > .tile-icon svg {
   width: 16px;
   height: 16px;
 }
+/* A quiet inspector (v1.20.6, design audit 01/12, П3): 15 tiles each on its own bright colour read as a phone's home screen,
+   and the colours meant nothing. The symbols are the text's colour on a grey square; only the tiles that warn (delete,
+   refuse, refund) keep their red. */
+html.desk .job-desk-actions .action-tile > .tile-icon {
+  background: var(--app-fill);
+  color: var(--app-label-2);
+}
+html.desk .job-desk-actions .action-tile[data-tone='red'] > .tile-icon {
+  background: color-mix(in srgb, var(--mantine-color-red-6) 12%, transparent);
+  color: var(--mantine-color-red-6);
+}
+html.desk .job-desk-actions .action-tile[data-tone='red'] {
+  color: var(--mantine-color-red-7);
+}
 html.desk .job-desk-actions .action-tile > span:not(.tile-icon) {
   min-width: 0;
   overflow: hidden;

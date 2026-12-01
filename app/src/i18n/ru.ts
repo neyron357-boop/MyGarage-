@@ -1527,7 +1527,7 @@ export const ru = {
     noMoney: 'Денег не будет',
     changePrice: 'Изменить цену',
     accept: 'Принять',
-    more: { quote: 'Смета', invoice: 'Инвойс', prepay: 'Предоплата', refund: 'Возврат', refuse: 'Отказ', customer: 'Клиент', car: 'Машина', claim: 'Гарантия', select: 'Выбрать', amend: 'Изменить', scanner: 'Сканер', remove: 'Удалить', report: 'Отчёт', due: 'Срок', day: 'День', owner: 'Владельцу', driver: 'Водитель', bin: 'Корзина', remind: 'Напомнить', quiet: 'Тихо', lock: 'Показать клиенту', loud: 'Напоминать', whatsapp: 'Чат', toWork: 'В группу', toClient: 'Группе клиента', copy: 'Дублировать' },
+    more: { quote: 'Смета', invoice: 'Инвойс', prepay: 'Предоплата', refund: 'Возврат', refuse: 'Отказ', customer: 'Клиент', car: 'Машина', claim: 'Гарантия', select: 'Выбрать', amend: 'Изменить', scanner: 'Сканер', remove: 'Удалить', report: 'Отчёт', due: 'Срок', day: 'День', owner: 'Владельцу', driver: 'Водитель', bin: 'Корзина', remind: 'Напоминание', quiet: 'Тихо', lock: 'Показать клиенту', loud: 'Напоминать', whatsapp: 'Чат', toWork: 'В группу', toClient: 'Группе клиента', copy: 'Дублировать' },
     // v0.68: корзина заказа — удалённые и снятые строки, вернуть одним касанием.
     bin: { title: 'Корзина', deleted: 'Удалена', cancelled: 'Снята', declined: 'Отказ', restore: 'Вернуть', restoreAll: 'Вернуть все · {{n}}', restored_one: 'Возвращена {{count}} строка', restored_few: 'Возвращены {{count}} строки', restored_many: 'Возвращено {{count}} строк', restored_other: 'Возвращено {{count}} строк', empty: 'Пусто' },
     partPhoto: 'Фото запчасти',

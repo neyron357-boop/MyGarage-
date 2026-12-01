@@ -690,8 +690,8 @@ let current = null;
 
   // v0.80: «Владельцу на проверку» — one tap to the owner's WhatsApp (picked the first time, then at once); v0.82 — a PDF with its message.
   await go(`#/orders/${jobId}`, 1200);
-  await top().getByRole('button', { name: /^(Ещё|More)$/ }).first().click();
-  await page.locator('.action-tile', { hasText: 'Владельцу' }).click();
+  // v1.20.6: «Владельцу» is under the lines (the job's parts), not again in «…».
+  await top().locator('.add-extra', { hasText: 'Владельцу' }).click();
   await page.locator('[data-owner-check]').waitFor({ timeout: 15000 });
   await settle(500);
   await shot('phone-17-owner-check');
@@ -707,8 +707,8 @@ let current = null;
   check(!!boss?.to?.chat && boss.on === false, 'v0.80: the chat picked is the owner’s from now on — its automatic reports not turned on by it');
   check(went3[0].query.chat === boss.to.chat, 'v0.80: … and the picture went to it');
   await settle(900);
-  await top().getByRole('button', { name: /^(Ещё|More)$/ }).first().click();
-  await page.locator('.action-tile', { hasText: 'Владельцу' }).click();
+  // v1.20.6: «Владельцу» is under the lines (the job's parts), not again in «…».
+  await top().locator('.add-extra', { hasText: 'Владельцу' }).click();
   await page.locator('[data-owner-check]').waitFor({ timeout: 15000 });
   await settle(400);
   const before4 = await page.evaluate(() => window.__wa.asked.length);

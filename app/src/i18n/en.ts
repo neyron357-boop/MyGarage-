@@ -1504,7 +1504,7 @@ export const en: typeof ru = {
     noMoney: 'No money coming',
     changePrice: 'Change the price',
     accept: 'Accept',
-    more: { quote: 'Quote', invoice: 'Invoice', prepay: 'Deposit', refund: 'Refund', refuse: 'Refused', customer: 'Customer', car: 'Car', claim: 'Warranty', select: 'Select', amend: 'Change', scanner: 'Scanner', remove: 'Delete', report: 'Report', due: 'Due', day: 'Day', owner: 'To the owner', driver: 'Driver', bin: 'Bin', remind: 'Remind', quiet: 'Quiet', lock: 'Show the customer', loud: 'Unmute', whatsapp: 'Chat', toWork: 'To the group', toClient: "Customer's group", copy: 'Duplicate' },
+    more: { quote: 'Quote', invoice: 'Invoice', prepay: 'Deposit', refund: 'Refund', refuse: 'Refused', customer: 'Customer', car: 'Car', claim: 'Warranty', select: 'Select', amend: 'Change', scanner: 'Scanner', remove: 'Delete', report: 'Report', due: 'Due', day: 'Day', owner: 'To the owner', driver: 'Driver', bin: 'Bin', remind: 'Reminder', quiet: 'Quiet', lock: 'Show the customer', loud: 'Unmute', whatsapp: 'Chat', toWork: 'To the group', toClient: "Customer's group", copy: 'Duplicate' },
     // v0.68: the job's bin — lines deleted and taken off, back in one tap.
     bin: { title: 'Bin', deleted: 'Deleted', cancelled: 'Taken off', declined: 'Refused', restore: 'Restore', restoreAll: 'Restore all · {{n}}', restored_one: '{{count}} line restored', restored_few: '{{count}} lines restored', restored_many: '{{count}} lines restored', restored_other: '{{count}} lines restored', empty: 'Empty' },
     partPhoto: 'Part photo',
