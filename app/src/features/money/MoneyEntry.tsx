@@ -1118,7 +1118,8 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           <Button
             size="lg"
             fullWidth
-            color={overDebt && overOk ? 'orange' : kind === 'in' ? 'green' : 'red'}
+            // The ink, as every main button (docs/design/DESIGN.md): red is for what destroys; orange still warns past the debt.
+            color={overDebt && overOk ? 'orange' : undefined}
             leftSection={kind === 'in' ? <IconArrowDownLeft size={20} /> : <IconArrowUpRight size={20} />}
             loading={busy}
             onClick={() => void save()}

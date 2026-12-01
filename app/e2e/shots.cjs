@@ -169,16 +169,20 @@ async function launchBrowser() {
     await shot(`${prefix}-02e-job-part`);
     await closeSheet();
     // The job card: the car's outline; a tap — a damage point with its kind (the first tour only: it writes).
-    await page.locator('.screen[data-role="top"]').getByRole('button', { name: 'Job card', exact: true }).click();
-    await settle(700);
-    if (prefix === 'phone-light') {
-      // The 3D car (or the drawing without WebGL): a tap on its middle — a point.
-      const area = await page.getByRole('dialog').locator('canvas.car3d-canvas, svg[role="img"]').first().boundingBox();
-      if (area) await page.mouse.click(area.x + area.width * 0.5, area.y + area.height * 0.55);
-      await settle(600);
+    // The chip is not on every step's car card (the compact card of «Цена», v1.18.9, hides it): shot only where it is.
+    const jobCard = page.locator('.screen[data-role="top"]').getByRole('button', { name: 'Job card', exact: true });
+    if (await jobCard.isVisible().catch(() => false)) {
+      await jobCard.click();
+      await settle(700);
+      if (prefix === 'phone-light') {
+        // The 3D car (or the drawing without WebGL): a tap on its middle — a point.
+        const area = await page.getByRole('dialog').locator('canvas.car3d-canvas, svg[role="img"]').first().boundingBox();
+        if (area) await page.mouse.click(area.x + area.width * 0.5, area.y + area.height * 0.55);
+        await settle(600);
+      }
+      await shot(`${prefix}-02g-job-card`);
+      await closeSheet();
     }
-    await shot(`${prefix}-02g-job-card`);
-    await closeSheet();
     // Jobs on the other steps: waiting for the customer's answer, in work.
     for (const [k, step] of [[1, /Ждём|Waiting/], [2, /В работе|In work/]]) {
       await go('#/');

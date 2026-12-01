@@ -9,7 +9,7 @@ export const en: typeof ru = {
     themeAuto: 'Auto',
     appearance: 'Appearance',
     accent: 'Colour',
-    accents: { blue: 'Blue', indigo: 'Indigo', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green' },
+    accents: { graphite: 'Graphite', blue: 'Blue', indigo: 'Indigo', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green' },
     haptics: 'Haptics',
     aiSound: 'AI sound',
     uiSound: 'Interface sounds',

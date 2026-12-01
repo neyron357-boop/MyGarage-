@@ -7,7 +7,7 @@ export const ru = {
     themeAuto: 'Авто',
     appearance: 'Оформление',
     accent: 'Цвет',
-    accents: { blue: 'Синий', indigo: 'Индиго', purple: 'Фиолетовый', pink: 'Розовый', orange: 'Оранжевый', green: 'Зелёный' },
+    accents: { graphite: 'Графит', blue: 'Синий', indigo: 'Индиго', purple: 'Фиолетовый', pink: 'Розовый', orange: 'Оранжевый', green: 'Зелёный' },
     haptics: 'Виброотклик',
     aiSound: 'Звук ИИ',
     // v1.19.7

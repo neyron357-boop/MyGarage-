@@ -1,0 +1,175 @@
+/*
+ * calm.css — the owner's calibrated look (docs/design/DESIGN.md · DESIGN_TASTE_PROFILE.md, 01/12/2026), loaded after
+ * styles.css and desk.css so it wins without touching their rules. Package 1, the tone of the whole app:
+ *   · one graphite accent (no blue anywhere: buttons, chips, tabs, links, the date) — «всё графит»;
+ *   · nothing glows: no glow under the title, no coloured shadow under a button, a tile, the «＋»;
+ *   · a step is a tinted pill (light ground, the step's colour in its word), not a solid one;
+ *   · names in a job's lines semibold, like the board's.
+ * When the redesign has settled, fold these into styles.css where each rule lives and drop this file.
+ */
+
+/* ---------- 1. Graphite: the accent's shades («cobalt» in the theme) ---------- */
+/* Light: ink #1C1C1E is the filled button, the chosen chip and tab, a link; the light tints are grey washes of it. */
+:root[data-accent='graphite'] {
+  --mantine-color-cobalt-0: #f2f2f7;
+  --mantine-color-cobalt-1: #e5e5ea;
+  --mantine-color-cobalt-2: #d1d1d6;
+  --mantine-color-cobalt-3: #aeaeb2;
+  --mantine-color-cobalt-4: #636366;
+  --mantine-color-cobalt-5: #3a3a3c;
+  --mantine-color-cobalt-6: #1c1c1e;
+  --mantine-color-cobalt-7: #3a3a3c;
+  --mantine-color-cobalt-8: #2c2c2e;
+  --mantine-color-cobalt-9: #000000;
+}
+/* Dark: the ink turns light — a filled button, the chosen chip and tab are near-white with black words; links, ticks and
+   the date light grey (a mid grey, tried first, read as «disabled»: the critic of package 1). */
+:root[data-accent='graphite'][data-mantine-color-scheme='dark'] {
+  --mantine-color-cobalt-3: #aeaeb2;
+  --mantine-color-cobalt-4: #e5e5ea;
+  --mantine-color-cobalt-5: #f2f2f7;
+  --mantine-color-cobalt-6: #e5e5ea;
+  --mantine-color-cobalt-7: #d1d1d6;
+  --mantine-color-cobalt-8: #c7c7cc;
+}
+/* …so whatever is painted in the ink takes black words: Mantine's filled controls (their white comes from
+   --mantine-color-white, set by the colour they are drawn in) and the app's own capsules. */
+:root[data-accent='graphite'][data-mantine-color-scheme='dark'] :is([style*='cobalt-filled'], [style*='primary-color-filled']) {
+  --mantine-color-white: #000000;
+}
+:root[data-accent='graphite'][data-mantine-color-scheme='dark']
+  :is(
+    .chip[data-active='true'],
+    .line-quick > .chip[data-active='true'],
+    .car-shot-badge,
+    .today-bell-n,
+    .job-row[data-picked] .job-pick,
+    .qo-n,
+    .qo-line[aria-pressed='true'] .qo-check,
+    .settings-tab[data-active],
+    .ask-place,
+    .stage-track span.done,
+    .note-row[data-picked] .note-tick,
+    .tab-plus
+  ) {
+  color: #000000;
+}
+/* A chip that carries its own meaning colour (money in green, out red) keeps white words on it. */
+:root[data-accent='graphite'][data-mantine-color-scheme='dark'] .chip[data-active='true'][style*='--chip-on'] {
+  color: #ffffff;
+}
+
+/* ---------- 2. Nothing glows ---------- */
+/* The glow under the title (and the step's colours on a job's screen) — a plain canvas. WhatsApp's wall keeps its own. */
+.screen:not([data-wa-wall]) .screen-body::before,
+.page-shell::before {
+  content: none;
+}
+html.phone-shell .screen-scroll {
+  background: var(--app-canvas);
+}
+/* Filled buttons: no coloured shadow, no lit top edge. */
+.mantine-Button-root[data-variant='filled']:not([data-size^='compact']):not([data-disabled]):not(:disabled),
+:root .screen-nav .nav-bar .mantine-Button-root:is([data-variant='filled'], :not([data-variant])),
+.screen-bottom > .sticky-bar .mantine-Button-root:is([data-variant='filled'], :not([data-variant])) {
+  box-shadow: none;
+}
+/* The «＋»: solid ink, a plain shadow to lift it off the list — no coloured haze, no glass. */
+.tab-plus {
+  background: var(--mantine-color-cobalt-6);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18), 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+[data-mantine-color-scheme='dark'] .tab-plus {
+  background: var(--mantine-color-cobalt-5);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+}
+/* The tab you are in: a light grey lens (15 % of the ink over the glass read as a dirty smudge). */
+.tab-lens {
+  background: rgba(118, 118, 128, 0.14);
+}
+[data-mantine-color-scheme='dark'] .tab-lens {
+  background: rgba(235, 235, 245, 0.14);
+}
+/* Icon squares (tiles, «Сегодня», an empty screen, the garage's logo): their colour stays — it names the thing — the glow
+   under them goes. */
+.action-tile > .tile-icon,
+.today-icon,
+.empty-icon,
+.garage-logo:not(:has(img)) {
+  box-shadow: none;
+}
+
+/* ---------- 3. Quiet words in the accent ---------- */
+/* The day over the board's title, the job's number: grey, not coloured. */
+.page-eyebrow,
+[data-mantine-color-scheme='dark'] .page-eyebrow {
+  color: var(--app-label-2);
+}
+
+/* ---------- 4. A step is a tinted pill ---------- */
+/* On the board's card: the step's colour as a light ground and its word in the deep shade (was a solid capsule with a
+   coloured shadow). It sits on the photo, so the ground is opaque. */
+.job-card-step {
+  background: color-mix(in srgb, var(--c) 16%, #ffffff);
+  color: color-mix(in srgb, var(--c) 60%, #000000);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+[data-mantine-color-scheme='dark'] .job-card-step {
+  background: color-mix(in srgb, var(--c) 30%, #1c1c1e);
+  color: color-mix(in srgb, var(--c) 55%, #ffffff);
+}
+
+/* ---------- 5. Names semibold ---------- */
+/* A job's lines: what is being sold reads first (calibration 1, pair 3 — the quickest choice of all). */
+html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
+  font-weight: 600;
+}
+
+/* ---------- 6. After the critic of package 1 ---------- */
+/* An icon square drawn in the accent (a tile with no colour of its own) was a black square, the heaviest tile on the screen:
+   a quiet grey instead. Squares with their own colour keep it. */
+:is(.tile-icon, .row-icon, .today-icon, .empty-icon)[style*='cobalt'] {
+  --c: #8e8e93;
+}
+/* The chosen money card («В кассе», «Нам должны») is ringed in the ink, not in its meaning colour: choosing is grey. */
+button.kpi-tab[data-active] {
+  box-shadow: inset 0 0 0 2px var(--mantine-color-cobalt-6);
+}
+/* The cash card: one flat ink, no gradient, no coloured glow, no light from the corner — a bank card held flat. Cash below
+   zero keeps its warning colour, flat too. */
+.money-card,
+[data-mantine-color-scheme='dark'] .money-card[data-purse='cash'] {
+  background: #1c1c1e;
+  box-shadow: none;
+}
+[data-mantine-color-scheme='dark'] .money-card {
+  background: #1c1c1e;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+}
+.money-card[data-purse='cash'][data-negative],
+[data-mantine-color-scheme='dark'] .money-card[data-purse='cash'][data-negative] {
+  background: #a33a12;
+}
+.money-card::after {
+  content: none;
+}
+/* My own notes: a light grey bubble (as one's own words in the owner's messengers), not a black block; the AI's stay white
+   with a hairline. */
+.note-bubble:not([data-note-ai]),
+.note-swipe > .note-quote {
+  background: #e9e9eb;
+  color: #000000;
+}
+[data-mantine-color-scheme='dark'] :is(.note-bubble:not([data-note-ai]), .note-swipe > .note-quote) {
+  background: #3a3a3c;
+  color: #ffffff;
+}
+/* Charts: one series is drawn in the ink (the report's category bars were iOS blue); the second and third keep their colours. */
+:root:root[data-accent='graphite'] {
+  --viz-1: #1c1c1e;
+}
+:root:root[data-accent='graphite'][data-mantine-color-scheme='dark'] {
+  --viz-1: #e5e5ea;
+}

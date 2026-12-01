@@ -1,26 +1,29 @@
 import { useSyncExternalStore } from 'react';
 
 /*
- * The app's accent colour on this device ("More → Appearance"): the iOS blue, or another iOS colour. It is
- * only a set of CSS variables (styles.css, `data-accent` on <html>): buttons, chips, tabs, links and the
- * glow follow at once, nothing renders again. The steps of a job keep their own colours (PHASE_META).
+ * The app's accent colour on this device ("More → Appearance"). It is only a set of CSS variables (styles.css and
+ * calm.css, `data-accent` on <html>): buttons, chips, tabs and links follow at once, nothing renders again. The steps
+ * of a job keep their own colours (PHASE_META).
+ * Graphite first and by default (the owner's calibration, 01/12/2026, docs/design/DESIGN.md: «всё графит» — no blue,
+ * not even in small things); the iOS colours stay for whoever wants one.
  */
 
-export const ACCENTS = ['blue', 'indigo', 'purple', 'pink', 'orange', 'green'] as const;
+export const ACCENTS = ['graphite', 'blue', 'indigo', 'purple', 'pink', 'orange', 'green'] as const;
 export type Accent = (typeof ACCENTS)[number];
 
 /** The theme colour a swatch of the accent is painted with. */
-export const ACCENT_COLOR: Record<Accent, string> = { blue: 'blue', indigo: 'indigo', purple: 'grape', pink: 'pink', orange: 'orange', green: 'green' };
+export const ACCENT_COLOR: Record<Accent, string> = { graphite: 'dark', blue: 'blue', indigo: 'indigo', purple: 'grape', pink: 'pink', orange: 'orange', green: 'green' };
 
-const KEY = 'mygarage.accent';
+// A new key (v2): a blue kept from before the calibration was the old default, not a choice — everyone starts graphite.
+const KEY = 'mygarage.accent.v2';
 const EVENT = 'mygarage:accent';
 
 function read(): Accent {
   try {
     const v = localStorage.getItem(KEY);
-    return (ACCENTS as readonly string[]).includes(v ?? '') ? (v as Accent) : 'blue';
+    return (ACCENTS as readonly string[]).includes(v ?? '') ? (v as Accent) : 'graphite';
   } catch {
-    return 'blue';
+    return 'graphite';
   }
 }
 
@@ -50,5 +53,5 @@ const subscribe = (cb: () => void) => {
 };
 
 export function useAccent(): Accent {
-  return useSyncExternalStore(subscribe, () => (current ??= read()), () => 'blue' as Accent);
+  return useSyncExternalStore(subscribe, () => (current ??= read()), () => 'graphite' as Accent);
 }
