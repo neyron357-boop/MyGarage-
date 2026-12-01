@@ -83,7 +83,8 @@ export function PapersPage() {
   const read = c.all - c.waiting;
   return (
     <>
-      <PageHeader title={sup ? sup.name : t('papers.title')} subtitle={sup ? t('papers.title') : undefined} />
+      {/* «‹» (v1.20.3, design audit 01/12, Р2): opened from «Деньги → Расходы» or a supplier's card. */}
+      <PageHeader back title={sup ? sup.name : t('papers.title')} subtitle={sup ? t('papers.title') : undefined} />
       <input ref={pick} type="file" accept="image/*,application/pdf" multiple hidden onChange={picked} data-papers-pick />
       <input ref={system} type="file" accept="image/*" capture="environment" hidden onChange={picked} />
       <Stack gap="lg" data-papers>

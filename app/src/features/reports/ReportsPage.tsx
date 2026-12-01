@@ -18,7 +18,7 @@ import { downloadBlob, toCsv } from '../../services/backup';
 import { openPdf } from '../../services/documents';
 import { EmptyState, Kpi, List, ListRow, Money, PageHeader, PageSkeleton, ScrollTabs, Section } from '../../ui/components';
 import { DateField } from '../../ui/DateFields';
-import { useAction, useLang, useScreenLiveQuery } from '../../ui/hooks';
+import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 
 type Period = 'today' | 'week' | 'month' | 'custom';
 
@@ -108,6 +108,7 @@ function LooseExpense({ id, suggest, cats, label, opened, onClose }: { id: strin
 }
 
 export function ReportsPage() {
+  const phone = usePhone();
   const { t } = useTranslation();
   const lang = useLang();
   const { run, busy } = useAction();
@@ -190,7 +191,8 @@ export function ReportsPage() {
   const empty = r.revenueGross === 0 && r.expensesGross === 0 && r.ordersReceived === 0;
   return (
     <>
-      <PageHeader title={t('report.title')} subtitle={`${formatDate(f)} – ${formatDate(tt)}`} />
+      {/* «‹» on a phone (v1.20.3, design audit 01/12, Р2): it is opened from «Ещё», not a tab of the bar. */}
+      <PageHeader back={phone ? '/more' : undefined} title={t('report.title')} subtitle={`${formatDate(f)} – ${formatDate(tt)}`} />
       <ScrollTabs value={period} onChange={(v) => setPeriod(v as Period)} items={(['today', 'week', 'month', 'custom'] as const).map((p) => ({ value: p, label: t(`report.period.${p}`) }))} />
       {period === 'custom' && (
         <SimpleGrid cols={2} mb="md">

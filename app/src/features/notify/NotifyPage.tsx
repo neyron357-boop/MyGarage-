@@ -14,7 +14,7 @@ import { openReminders } from '../../services/reminders';
 import { getSettings } from '../../services/settings';
 import { FormRow, List, ListRow, PageHeader, PageSkeleton, RowGroup } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
-import { useAction, useScreenLiveQuery } from '../../ui/hooks';
+import { useAction, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
 import { TASK_META } from '../board/TodayBell';
 import { ReminderSheet } from './ReminderSheet';
@@ -186,6 +186,7 @@ function RuleSheet({ kind, rule, opened, onClose, onChange }: { kind: TaskKind; 
  * long, how often; and the manager's own reminders. Every change is kept at once and the plan on the server follows.
  */
 export function NotifyPage() {
+  const phone = usePhone();
   const { t } = useTranslation();
   const { run } = useAction();
   const ruleLine = useRuleLine();
@@ -210,7 +211,8 @@ export function NotifyPage() {
   };
   return (
     <>
-      <PageHeader title={t('notify.title')} back="/more" />
+      {/* On a PC a section of the side menu: no «‹» (v1.20.3, design audit 01/12, П8). */}
+      <PageHeader title={t('notify.title')} back={phone ? '/more' : undefined} />
       <div className="surface notify-card">
         <DeviceCard />
       </div>

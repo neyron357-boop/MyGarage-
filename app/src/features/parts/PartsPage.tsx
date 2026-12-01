@@ -27,6 +27,7 @@ import { haptic } from '../../ui/haptics';
 import { DataTable, type Column } from '../../ui/DataTable';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { useTabSwipe } from '../../ui/tabSwipe';
+import { useTabScroll } from '../../ui/tabScroll';
 import { ProcurementModal } from './Procurement';
 import { partsByJob, partsSummary, partWait } from '../../domain/partsBoard';
 import { boughtBeforeFor } from '../../services/priceBook';
@@ -81,6 +82,7 @@ export function PartsPage() {
   const tab = explicitTab ?? (needed.length ? 'needed' : pickup.length ? 'pickup' : ordered.length ? 'ordered' : data?.returns.length ? 'returns' : 'needed');
   // The tabs move like pages: a swipe sideways opens the next one.
   const sw = useTabSwipe(PARTS_TABS, tab, (v) => setParams({ tab: v }, { replace: true }));
+  useTabScroll(tab, phone);
   if (!data) return <PageSkeleton />;
   const { byId, vById, suppliers, returns, returnItems, customers, bought } = data;
   // v1.19.8 (the owner: «модуль «Запчасти» сделать умнее — где я смотрю, какие детали жду, какие заказаны»): the overview, the jobs

@@ -12,7 +12,7 @@ import { waCan } from '../../services/whatsapp';
 import { EmptyState, List, ListRow, PageHeader, PageSkeleton, PlateText } from '../../ui/components';
 
 import { haptic } from '../../ui/haptics';
-import { useAction, useScreenLiveQuery } from '../../ui/hooks';
+import { useAction, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
 
 /*
@@ -63,6 +63,7 @@ export function ServiceChip({ d, bare }: { d: ServiceDue & { told?: boolean }; b
 
 export function ServicePlanPage() {
   const { t } = useTranslation();
+  const phone = usePhone();
   const navigate = useNavigate();
   const { run } = useAction();
   const [params] = useSearchParams();
@@ -104,7 +105,8 @@ export function ServicePlanPage() {
   return (
     <>
       <PageHeader
-        back
+        // On a PC the whole plan is a section of the side menu: «‹» only for one customer's (v1.20.3, design audit 01/12, П8).
+        back={phone || !!only}
         title={only && cars[0] ? nameOf(cars[0].customer) : t('service.title')}
         eyebrow={only ? t('service.title') : undefined}
       />

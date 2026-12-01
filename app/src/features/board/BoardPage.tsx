@@ -370,6 +370,17 @@ export function BoardPage() {
   // them made and laid out before the first frame were most of the app's start.
   const inTab = customerJobs ? customerJobs.length : placeTab ? placeCount(placeTab) : statusFilter ? statusCount(statusFilter) : phaseFilter ? count(phaseFilter) : jobs.length;
   const rows = useMoreRows(inTab, `${tabNow}|${compact}`, compact ? 24 : 10);
+  // The tab picked is seen in its row (v1.20.3, design audit 01/12, Д3): «Архив» — the row's last — picked from «Фильтры» sat
+  // past the screen's edge, and nothing on the board said where one was. Its row slides to it (sideways only).
+  useEffect(() => {
+    if (!mobile) return;
+    const row = document.querySelector<HTMLElement>('.screen[data-role="top"] [data-board-quick]');
+    const chip = row?.querySelector<HTMLElement>('.chip[data-active="true"]');
+    if (!row || !chip) return;
+    const left = chip.getBoundingClientRect().left - row.getBoundingClientRect().left + row.scrollLeft;
+    if (left >= row.scrollLeft && left + chip.offsetWidth <= row.scrollLeft + row.clientWidth) return;
+    row.scrollTo({ left: Math.max(0, left - (row.clientWidth - chip.offsetWidth) / 2), behavior: 'smooth' });
+  }, [tabNow, mobile, data]);
   if (!data) return <PageSkeleton />;
   const { bundles, covers } = data;
   const closed = live?.closed;

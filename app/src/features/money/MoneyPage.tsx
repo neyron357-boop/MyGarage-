@@ -33,6 +33,7 @@ import { SheetFor } from '../../ui/lazy';
 import { stepMainTab } from '../../ui/mainSwipe';
 import { hintNavigation } from '../../ui/stack';
 import { useTabSwipe } from '../../ui/tabSwipe';
+import { useTabScroll } from '../../ui/tabScroll';
 import { DebtsOverview } from './Debts';
 import { EntryDetails, LedgerTab, useCategoryLabel } from './LedgerTab';
 import { EntrySheet, PURSE_ICON, wayLabel } from './MoneyEntry';
@@ -512,6 +513,7 @@ export function MoneyPage() {
     else mainEdge(dir);
   };
   const phone = usePhone();
+  useTabScroll(tab, phone);
   return (
     <>
       <PageHeader title={t('nav.money')} right={<MoneySheetActions />} />

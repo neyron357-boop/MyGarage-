@@ -76,7 +76,8 @@ export function DebtPaymentsPage() {
 
   const head = (
     <>
-      <PageHeader title={t('debtPays.title')} subtitle={kind === 'all' ? t('debtPays.period.all') : `${formatDate(from)} – ${formatDate(to)}`} />
+      {/* «‹» (v1.20.3, design audit 01/12, Р2): opened from «Долги» or a debtor's card. */}
+      <PageHeader back title={t('debtPays.title')} subtitle={kind === 'all' ? t('debtPays.period.all') : `${formatDate(from)} – ${formatDate(to)}`} />
       <ScrollTabs
         segmented
         value={side}
