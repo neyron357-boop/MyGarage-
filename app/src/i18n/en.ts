@@ -2204,7 +2204,9 @@ export const en: typeof ru = {
     pushAway: '🌙 While you were away',
     news: {
       title: 'At once — what happened',
-      kind: { answer: 'A customer answered the quote', prices: 'A supplier gave prices', payment: 'A customer sent a payment', request: 'A request in WhatsApp' },
+      kind: { answer: 'A customer answered the quote', prices: 'A supplier gave prices', payment: 'A customer sent a payment', request: 'A request in WhatsApp', stock: 'A part is in stock' },
+      stock: '📦 In stock · No. {{no}} · {{car}}',
+      stockBody: '{{parts}} — no need to order, take it from stock',
       answer: '{{who}}: «{{words}}»',
       answerAll: '✅ {{who}} agrees · {{car}}',
       answerNone: '❌ {{who}} refused · {{car}}',

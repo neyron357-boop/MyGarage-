@@ -41,7 +41,7 @@ describe('the settings of notifications', () => {
     // «99 % не замечаю»: nothing said again and again; only a booking, a time promised, a reminder — on their own.
     expect(NOTIFY_KINDS.filter((k) => s.rules[k].when === 'now')).toEqual(['promised', 'booked', 'reminder']);
     expect(NOTIFY_KINDS.every((k) => s.rules[k].every === 0)).toBe(true);
-    expect(s.news).toEqual({ answer: true, prices: true, payment: true, request: true });
+    expect(s.news).toEqual({ answer: true, prices: true, payment: true, request: true, stock: true });
   });
 
   it('v0.82: settings kept under the old defaults take the new kinds’ rules once — their hours, days and summary stay', () => {

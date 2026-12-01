@@ -2239,7 +2239,9 @@ export const ru = {
     // v0.97: новости — сразу, с тем, что случилось.
     news: {
       title: 'Сразу — что случилось',
-      kind: { answer: 'Клиент ответил на смету', prices: 'Поставщик дал цены', payment: 'Клиент прислал оплату', request: 'Заявка из WhatsApp' },
+      kind: { answer: 'Клиент ответил на смету', prices: 'Поставщик дал цены', payment: 'Клиент прислал оплату', request: 'Заявка из WhatsApp', stock: 'Деталь есть на складе' },
+      stock: '📦 На складе есть · №{{no}} · {{car}}',
+      stockBody: '{{parts}} — не заказывайте, возьмите со склада',
       answer: '{{who}}: «{{words}}»',
       answerAll: '✅ {{who}} согласен · {{car}}',
       answerNone: '❌ {{who}} отказался · {{car}}',

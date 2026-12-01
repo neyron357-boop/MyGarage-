@@ -89,6 +89,25 @@ async function launch() {
     check(/На складе · 2 шт/.test(await top('[data-stock-panel]').innerText()), `the job: «${(await top('[data-stock-panel]').innerText()).replace(/\s+/g, ' ')}»`);
     await shot('02-job-panel');
 
+    // 2b. The phone told (the server played in the page): both Camry jobs; on job A's own screen — no toast of A (its panel says it).
+    const heard = await page.evaluate(async () => {
+      const { setNewsTransport } = await import('/src/services/news.ts');
+      const { stockNews } = await import('/src/services/stockNews.ts');
+      const got = [];
+      setNewsTransport(async (x) => void got.push(x));
+      const n = await stockNews();
+      setNewsTransport(undefined);
+      return { n, got };
+    });
+    const nos = await page.evaluate(async (ids) => { const { db } = await import('/src/db/db.ts'); return Promise.all(ids.map(async (id) => (await db.orders.get(id)).number)); }, [jobs.a.id, jobs.b.id]);
+    const urlOf = (id) => `#/orders/${id}`;
+    check(heard.got.some((x) => x.url === urlOf(jobs.a.id)) && heard.got.some((x) => x.url === urlOf(jobs.b.id)) && !heard.got.some((x) => x.url === urlOf(jobs.c.id)), `news: both Camry jobs, not the Corolla (${heard.got.map((x) => x.title).join(' | ')})`);
+    check(/📦/.test(heard.got[0]?.title ?? '') && /FRONT BUMPER/.test(heard.got[0]?.body ?? ''), 'news: its words');
+    await page.waitForTimeout(400);
+    const toasts = await page.locator('.news-here').allInnerTexts();
+    check(!toasts.some((x) => x.includes(`№${nos[0]} `)) && toasts.some((x) => x.includes(`№${nos[1]} `)), `news here: not of the job on the screen, of the other one (${toasts.join(' | ').replace(/\s+/g, ' ')})`);
+    await shot('02b-news');
+
     // 3. «Взять», «Отменить», «Взять» again.
     await top('[data-stock-take]').tap();
     await page.waitForTimeout(800);

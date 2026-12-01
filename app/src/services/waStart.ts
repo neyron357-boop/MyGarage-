@@ -10,6 +10,7 @@ import { startSentMarks } from './waSentMarks';
 import { startWaRequests } from './waRequest';
 import { startDailySummary } from './dailySummary';
 import { startNewsWatch } from './newsWatch';
+import { startStockNews } from './stockNews';
 
 /** The garage's WhatsApp by itself (v0.79), started once with the app: the reports heard, the outbox kept, the answers read. */
 export function startWaAutomation() {
@@ -27,6 +28,8 @@ export function startWaAutomation() {
   startDailySummary();
   // v0.97: what happened, told at once — a customer's answer to the quote, a payment's proof (services/newsWatch.ts).
   startNewsWatch();
+  // v1.24: a job needs a part the garage's own stock has — told (services/stockNews.ts).
+  startStockNews();
 }
 export function startWaAsk() {
   startWaReplies();

@@ -41,10 +41,10 @@ export interface NotifyRule {
 /**
  * News (v0.97): something happened that needs the manager now — said at once by the device that saw it, with what
  * happened in it (services/news.ts): the customer answered the quote, a supplier gave prices, a payment came, a request
- * came in WhatsApp.
+ * came in WhatsApp; v1.24 — a job needs a part the garage's own stock has (domain/stock.ts `stockNewsOf`).
  */
-export type NewsKind = 'answer' | 'prices' | 'payment' | 'request';
-export const NEWS_KINDS: NewsKind[] = ['answer', 'prices', 'payment', 'request'];
+export type NewsKind = 'answer' | 'prices' | 'payment' | 'request' | 'stock';
+export const NEWS_KINDS: NewsKind[] = ['answer', 'prices', 'payment', 'request', 'stock'];
 
 export interface NotifySettings {
   /** All of it: off — the phone is told nothing. */
@@ -125,7 +125,7 @@ export const DEFAULT_RULES: Record<TaskKind, NotifyRule> = {
   bookedTomorrow: { on: true, after: 0, every: 0, when: 'plan' },
   mulkiya: { on: true, after: 0, every: 0, when: 'plan' },
 };
-export const DEFAULT_NEWS: Record<NewsKind, boolean> = { answer: true, prices: true, payment: true, request: true };
+export const DEFAULT_NEWS: Record<NewsKind, boolean> = { answer: true, prices: true, payment: true, request: true, stock: true };
 
 export const DEFAULT_NOTIFY: NotifySettings = { on: true, from: 8 * 60, to: 21 * 60, days: [0, 1, 2, 3, 4, 5, 6], digest: { on: true, at: 9 * 60, again: 15 * 60 }, rules: DEFAULT_RULES, news: DEFAULT_NEWS };
 

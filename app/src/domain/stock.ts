@@ -184,3 +184,52 @@ export const stockBefore = (i: OrderItem): Partial<OrderItem> => ({
   procurementStatus: i.procurementStatus,
   receivedAt: i.receivedAt,
 });
+
+/*
+ * The phone told (v1.24, the owner: «да, добавь» — a notification when a job needs a part the stock has): only the sure ones (the
+ * same number, or the same part for the same model — `near` ≥ 2: a part with no car would fit every job), only new — the line or
+ * the part on the shelf came within `STOCK_NEWS_DAYS` (an old job and an old shelf part were seen on the job long ago), one piece of
+ * news a job with its parts; its key changes when another part of it fits (said again, with all of them).
+ */
+export const STOCK_NEWS_DAYS = 2;
+
+export interface StockNews {
+  orderId: string;
+  key: string;
+  parts: { itemId: string; part: StockPart; left: number }[];
+}
+
+/** A short stable mark of the job's lines told (the server keeps a key to 120 letters). */
+function mark(s: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36);
+}
+
+/** The jobs to tell: each open job's lines that a sure stock part fits, new ones only. */
+export function stockNewsOf(
+  jobs: { orderId: string; car?: { make?: string; model?: string }; items: OrderItem[] }[],
+  stock: StockPart[],
+  lefts: Map<string, number>,
+  now: string,
+): StockNews[] {
+  const since = Date.parse(now) - STOCK_NEWS_DAYS * 86_400_000;
+  const out: StockNews[] = [];
+  for (const j of jobs) {
+    const fits = stockFits(
+      j.items.map((i) => ({ ...i, ...(j.car ? { car: j.car } : {}) })),
+      stock,
+      lefts,
+    );
+    const parts: StockNews['parts'] = [];
+    for (const [itemId, list] of fits) {
+      const item = j.items.find((i) => i.id === itemId)!;
+      const best = list.find((f) => f.near >= 2);
+      if (!best) continue;
+      if (Math.max(Date.parse(item.createdAt), Date.parse(best.part.createdAt)) < since) continue;
+      parts.push({ itemId, part: best.part, left: best.left });
+    }
+    if (parts.length) out.push({ orderId: j.orderId, key: `stock:${j.orderId}:${mark(parts.map((p) => `${p.itemId}>${p.part.id}`).sort().join('|'))}`, parts });
+  }
+  return out;
+}

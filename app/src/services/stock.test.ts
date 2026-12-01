@@ -113,3 +113,33 @@ describe('the stock and the jobs', () => {
     expect((await stockForJob(other.id)).size).toBe(0);
   });
 });
+
+describe('v1.24: the phone told when a job needs a part the shelf has', () => {
+  it('said once with the job and its parts; not when the manager turned it off', async () => {
+    const { setNewsTransport } = await import('./news');
+    const { stockNews } = await import('./stockNews');
+    const { saveSettings } = await import('./settings');
+    const { notifyOf } = await import('../domain/notify');
+    const told: { key: string; title: string; body?: string; url?: string }[] = [];
+    setNewsTransport(async (item) => void told.push(item));
+    try {
+      await addStockPart({ name: 'FRONT BUMPER', make: 'Toyota', model: 'Camry', qty: 1, costFils: 40000 });
+      const o = await job();
+      await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Front bumper', unitPriceFils: 0 });
+      expect(await stockNews()).toBe(1);
+      expect(told).toHaveLength(1);
+      expect(told[0]).toMatchObject({ url: `#/orders/${o.id}` });
+      expect(told[0].title).toContain('Toyota Camry');
+      expect(told[0].body).toContain('FRONT BUMPER');
+      // looked again: the same news, not again
+      expect(await stockNews()).toBe(0);
+      // the manager does not want it
+      const other = await job('Camry', '88888');
+      await addItem(other.id, { kind: 'part', block: 'A', titleEn: 'FRONT BUMPER', unitPriceFils: 0 });
+      await saveSettings({ notify: { ...notifyOf(undefined), news: { ...notifyOf(undefined).news, stock: false } } });
+      expect(await stockNews()).toBe(0);
+    } finally {
+      setNewsTransport(undefined);
+    }
+  });
+});

@@ -102,3 +102,32 @@ describe('what taking writes on the line', () => {
     expect(p.costPriceFils).toBe(10000);
   });
 });
+
+describe('v1.24: what the phone is told', () => {
+  const now = '2026-12-01T12:00:00.000Z';
+  const camry = { make: 'Toyota', model: 'Camry' };
+  it('only the sure ones, only new; another part of the job that fits — another key', async () => {
+    const { stockNewsOf } = await import('./stock');
+    const sure = part({ id: 'a', make: 'Toyota', model: 'Camry', createdAt: '2026-11-01T08:00:00.000Z' });
+    const anyCar = part({ id: 'b', name: 'OIL FILTER', createdAt: '2026-11-01T08:00:00.000Z' });
+    const lefts = new Map([['a', 1], ['b', 3]]);
+    const bumper = line({ id: 'i1', createdAt: '2026-12-01T11:00:00.000Z' });
+    const filter = line({ id: 'i2', titleEn: 'OIL FILTER', createdAt: '2026-12-01T11:00:00.000Z' });
+    const told = stockNewsOf([{ orderId: 'o1', car: camry, items: [bumper, filter] }], [sure, anyCar], lefts, now);
+    // the oil filter with no car fits every job: not told
+    expect(told.map((n) => [n.orderId, n.parts.map((p) => [p.itemId, p.part.id])])).toEqual([['o1', [['i1', 'a']]]]);
+    // an old line and an old shelf part: seen on the job long ago
+    expect(stockNewsOf([{ orderId: 'o1', car: camry, items: [{ ...bumper, createdAt: '2026-11-20T08:00:00.000Z' }] }], [sure], lefts, now)).toEqual([]);
+    // the part put on the shelf today: the old job is told
+    expect(stockNewsOf([{ orderId: 'o1', car: camry, items: [{ ...bumper, createdAt: '2026-11-20T08:00:00.000Z' }] }], [{ ...sure, createdAt: '2026-12-01T10:00:00.000Z' }], lefts, now)).toHaveLength(1);
+    // one more part of the job fits — said again, with both (another key)
+    const pads = part({ id: 'c', name: 'FRONT BRAKE PADS', make: 'Toyota', model: 'Camry', createdAt: '2026-12-01T10:00:00.000Z' });
+    const padsLine = line({ id: 'i3', titleEn: 'FRONT BRAKE PADS', createdAt: '2026-12-01T11:30:00.000Z' });
+    const two = stockNewsOf([{ orderId: 'o1', car: camry, items: [bumper, padsLine] }], [sure, pads], new Map([['a', 1], ['c', 1]]), now);
+    expect(two[0].parts).toHaveLength(2);
+    expect(two[0].key).not.toBe(told[0].key);
+    expect(two[0].key.length).toBeLessThanOrEqual(120);
+    // taken off the stock — nothing more to tell
+    expect(stockNewsOf([{ orderId: 'o1', car: camry, items: [{ ...bumper, fromStock: { id: 'a', qty: 1, at: now } }] }], [sure], lefts, now)).toEqual([]);
+  });
+});

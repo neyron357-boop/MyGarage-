@@ -39,14 +39,17 @@ export function onNewsHere(fn: (item: NewsItem) => void): () => void {
 /** Told already from this device (the same message looked at again). */
 const told = new Set<string>();
 
-/** One piece of news: said if the manager wants this kind said; true — shown here or gone to the server. */
-export async function tellNews(kind: NewsKind, item: NewsItem): Promise<boolean> {
+/**
+ * One piece of news: said if the manager wants this kind said; true — shown here or gone to the server. `here: false` — not shown
+ * on this device's screen even when it is on (v1.24: the job it is about is open there — it says it already); not pushed to it either.
+ */
+export async function tellNews(kind: NewsKind, item: NewsItem, { here: show = true }: { here?: boolean } = {}): Promise<boolean> {
   if (told.has(item.key)) return false;
   const s = notifyOf((await getSettings()).notify);
   if (!s.on || !s.news[kind]) return false;
   told.add(item.key);
   const visible = typeof document !== 'undefined' && document.visibilityState === 'visible';
-  if (visible) here.forEach((f) => f(item));
+  if (visible && show) here.forEach((f) => f(item));
   const body = { ...item, url: item.url ?? '#/', except: visible };
   try {
     if (transport) await transport(body);
