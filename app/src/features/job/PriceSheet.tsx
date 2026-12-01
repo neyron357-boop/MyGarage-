@@ -1,4 +1,4 @@
-import { Button, Modal, Stack } from '@mantine/core';
+import { Button, Modal, Stack, Text } from '@mantine/core';
 import { useEffect, useState } from 'react';
 import { IconCheck, IconChevronDown } from '@tabler/icons-react';
 import { shortSupplier } from '../../domain/suppliers';
@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { itemAmounts, itemCostPaid, itemTitle } from '../../domain/items';
 import { formatAed, roundFils, withMarkup } from '../../domain/money';
 import type { OrderItem } from '../../domain/types';
-import { enteredPrice, priceFromEntered, rateFor, vatModeOf } from '../../domain/vat';
+import { enteredPrice, fromNet, priceFromEntered, rateFor, vatModeOf } from '../../domain/vat';
 import { updateItem } from '../../services/estimate';
 import { syncStage } from '../../services/flow';
 import type { OrderBundle } from '../../services/orders';
@@ -117,6 +117,12 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
           <FormRow label={<PriceLabel word={t('price.sell')} note={[qty !== 1 ? t('job.hist.each') : '', mode === 'incl' ? t('price.withVat') : t('qi.sumNoVat')].filter(Boolean).join(' · ')} />}>
             <MoneyInput bare label={undefined} ariaLabel={t('price.sell')} value={price} autoFocus={!costs} leftSection={qty !== 1 ? `${qty} ×` : undefined} onChange={setPrice} />
           </FormRow>
+          {/* Typed without VAT: what the customer sees on the line, beside it (v1.18.4, stress audit Б2 — 120 here, 126 on the job). */}
+          {mode === 'add' && !!price && (
+            <Text size="sm" c="dimmed" ta="right" px="md" pb={6} data-price-gross>
+              {t('price.isGross', { sum: formatAed(fromNet(price, priced.vatRateBp).gross, uiLang) })}
+            </Text>
+          )}
           <LineOffRow value={off} onChange={setOff} />
         </div>
         {!!hints?.hints.length && (

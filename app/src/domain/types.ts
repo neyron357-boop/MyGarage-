@@ -878,7 +878,7 @@ export interface OrderItem {
    * The cost (and the customer's price, by the markup) as a supplier's answer put them (v1.04, «ALL PRICES NOT SAME» —
    * the supplier's corrected prices stayed behind the first ones): while the line still has them, a newer answer moves them.
    */
-  costBy?: { offer: string; fils: number; price?: number };
+  costBy?: { offer: string; fils: number; price?: number; /** v1.18.4 (Б6): whose answer and when — said on the line. */ who?: string; at?: string };
   /**
    * v1.06: its cost taken from the garage's history (a part bought before for this car — a paper invoice, or a supplier's word on
    * another job): the record (`PricePoint`), its cost, and the customer's price it put by the markup. Typed by hand — gone.
@@ -946,6 +946,8 @@ export interface OrderItem {
    * (v0.70, domain/sides.ts): how many it was said for — the line is not asked about again.
    */
   qtyNoted?: number;
+  /** The quantity put by itself from the name (v1.18.4, stress audit Б1): «×5 · по названию» on the line until it is typed by hand. */
+  qtyByName?: number;
   /** A cancelled (v0.68) or refused (v0.70) line brought back from the bin as a new draft: the bin lists it no more. */
   restoredAt?: string;
   /**

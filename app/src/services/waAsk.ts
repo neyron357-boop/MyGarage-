@@ -596,6 +596,13 @@ async function heardOf(raw: WaMessage): Promise<string | null | undefined> {
  * v1.04: a newer answer of the supplier for a line replaces his earlier offer of the same kind («ALL PRICES NOT SAME» and
  * the list again), and a cost (and the customer's price) the answers put follows it while nobody has changed it.
  */
+/** Who is told when a newer answer moves a draft's price the answers put (v1.18.4, Б6). */
+const answerMoved = new Set<(orderId: string, itemId: string, who?: string) => void>();
+export function onAnswerMoved(f: (orderId: string, itemId: string, who?: string) => void): () => void {
+  answerMoved.add(f);
+  return () => answerMoved.delete(f);
+}
+
 async function applyReply(orderId: string, askId: string, m: { id: string; t: number; text: string }, parsed: ParsedReply & { ai?: true }, settings: Awaited<ReturnType<typeof getSettings>>, s: ReturnType<typeof waAutoOf>): Promise<number> {
   const order = await db.orders.get(orderId);
   const ask = order?.asks?.find((a) => a.id === askId);
@@ -638,7 +645,9 @@ async function applyReply(orderId: string, askId: string, m: { id: string; t: nu
       patch.supplierId = best.supplierId;
       // Put by the AI's reading: said so on the line (v0.86).
       patch.costAi = best.ai ? true : undefined;
-      const by: NonNullable<OrderItem['costBy']> = { offer: best.id, fils: best.costFils };
+      // Whose answer and when — said on the line (v1.18.4, stress audit Б6: the cost and the price moved, unmarked).
+      const who = best.supplierId ? (await db.suppliers.get(best.supplierId))?.name : undefined;
+      const by: NonNullable<OrderItem['costBy']> = { offer: best.id, fils: best.costFils, who, at: new Date(m.t > 1e12 ? m.t : m.t * 1000).toISOString() };
       // …and the customer's price by the garage's markup — a draft line without a price, or with the one the answers put.
       const priceByAnswers = item.costBy?.price !== undefined && item.unitPriceFils === item.costBy.price;
       if (prices === 'price' && item.approvalState === 'draft' && (!item.unitPriceFils || priceByAnswers)) {
@@ -647,6 +656,8 @@ async function applyReply(orderId: string, askId: string, m: { id: string; t: nu
         const net = withMarkup(best.costFils, settings.defaultMarkupBp);
         Object.assign(patch, priceFromEntered(enteredPrice({ unitPriceFils: net }, rate, mode), rate, mode));
         by.price = patch.unitPriceFils;
+        // A price the manager may have seen already, moved by a newer answer: said (the job's screen shows it).
+        if (priceByAnswers && patch.unitPriceFils !== item.unitPriceFils) answerMoved.forEach((f) => f(orderId, item.id, who));
       }
       patch.costBy = by;
     }

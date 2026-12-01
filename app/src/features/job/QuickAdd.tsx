@@ -8,11 +8,11 @@ import { db } from '../../db/db';
 import { lineName } from '../../domain/items';
 import { hintsFor } from '../../domain/together';
 import type { JobTemplate } from '../../domain/types';
-import type { Suggestion, SuggestionSet } from '../../domain/linePrices';
+import { takesPrice, type Suggestion, type SuggestionSet } from '../../domain/linePrices';
 import { formatAed } from '../../domain/money';
 import { autoMatches, exactTitle, guessKind, quickMatches, sideOf, typedPrice, type AutoKind } from '../../domain/quickAdd';
 import { matchPartName } from '../../domain/partsVocab';
-import { enteredPrice, priceFromEntered, rateFor, vatModeOf } from '../../domain/vat';
+import { fromNet, priceFromEntered, rateFor, vatModeOf } from '../../domain/vat';
 import { aiAfterLine, aiOn, aiVoiceLines, type SaidLine } from '../../services/ai';
 import { addItem, addTemplate, ensureLabourLine } from '../../services/estimate';
 import { takeHistoryPrice } from '../../services/priceBook';
@@ -111,8 +111,13 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
   /** A title's suggestion, from the set it is in. */
   const sugOf = (title: string) => (auto ? (kindOfMatch.get(title) === 'part' ? suggestions?.part : suggestions?.work)?.list.get(title) ?? suggestions?.part.list.get(title) ?? suggestions?.work.list.get(title) : set?.list.get(title));
   const incl = b.settings.pricesIncludeVat;
-  /** A suggestion's price as the line will show it (with VAT if it was typed with VAT). */
-  const shown = (s: Suggestion) => enteredPrice({ unitPriceFils: s.price, unitGrossFils: s.gross }, s.rate || b.settings.vatRateBp, vatModeOf({ vatRateBp: s.rate, unitGrossFils: s.gross }, incl));
+  /**
+   * A suggestion's price as the job's line will show it: per piece, with VAT (v1.18.4, stress audit Б2: the suggestions were
+   * without VAT — 180 here, 189 on the line), whatever way it was typed.
+   */
+  const shown = (s: Suggestion) => s.gross ?? fromNet(s.price, s.rate ?? b.settings.vatRateBp).gross;
+  /** A price typed after «--», with VAT as the line will show it. */
+  const typedGross = (fils: number) => (incl ? fils : fromNet(fils, b.settings.vatRateBp).gross);
 
   /** `heard` (audit 27/11): a line said aloud — its number and the price said for it. */
   const add = (title: string, forced?: AutoKind, heard?: { qty?: number; priceFils?: number }) => {
@@ -134,7 +139,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
       const vat = vatModeOf(s ? { vatRateBp: s.rate, unitGrossFils: s.gross } : undefined, incl);
       const price = own
         ? { ...priceFromEntered(own, b.settings.vatRateBp, vat), vatRateBp: rateFor(vat, b.settings.vatRateBp) }
-        : s && s.price > 0
+        : s && s.price > 0 && takesPrice(lineKind, s.from)
           ? { unitPriceFils: s.price, unitGrossFils: s.gross, ...(s.rate !== undefined ? { vatRateBp: s.rate } : {}) }
           : {};
       const item = await addItem(b.order.id, { kind: lineKind, block: 'A', qty: heard?.qty && heard.qty > 1 ? heard.qty : 1, ...titles, ...price, ...(guess && !guess.sure ? { autoKind: true as const } : {}) });
@@ -212,7 +217,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
   const historyPrice = (ti: JobTemplate['items'][number]) => {
     const title = lineName((docLang === 'ru' ? ti.titleRu || ti.titleEn : ti.titleEn || ti.titleRu).trim());
     const s = (ti.kind === 'part' ? suggestions?.part : suggestions?.work)?.list.get(title);
-    return s && s.price > 0 && s.from !== 'list' ? { unitPriceFils: s.price, unitGrossFils: s.gross, ...(s.rate !== undefined ? { vatRateBp: s.rate } : {}) } : { unitPriceFils: 0 };
+    return s && s.price > 0 && s.from !== 'list' && takesPrice(ti.kind, s.from) ? { unitPriceFils: s.price, unitGrossFils: s.gross, ...(s.rate !== undefined ? { vatRateBp: s.rate } : {}) } : { unitPriceFils: 0 };
   };
   const addTpl = (tpl: JobTemplate) => {
     focus();
@@ -277,6 +282,12 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
         )}
         {(matches.length > 0 || typed) && (
           <div className="qa-list ios-group" role="listbox" aria-label={t('qi.frequent')}>
+            {/* What the figures are, once (v1.18.4, stress audit Б2). */}
+            {matches.some((m) => (sugOf(m)?.price ?? 0) > 0) && (
+              <div className="qa-caption" data-qa-caption>
+                {t('qa.pricesGross')}
+              </div>
+            )}
             {typed && !exact && (
               <button type="button" role="option" aria-selected={false} className="qa-row qa-new" onMouseDown={keep} onClick={() => add(typed)}>
                 <IconPlus size={18} stroke={2.4} aria-hidden />
@@ -287,6 +298,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
                 {said.priceFils && (
                   <Text span className="qa-price tnum" data-typed-price>
                     {formatAed(said.priceFils, uiLang, false)}
+                    {!incl && <span className="qa-price-gross">{` = ${formatAed(typedGross(said.priceFils), uiLang, false)}`}</span>}
                   </Text>
                 )}
               </button>

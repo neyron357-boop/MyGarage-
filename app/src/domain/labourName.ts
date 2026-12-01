@@ -88,3 +88,21 @@ export function typedOwnName(i: OrderItem, next: Pick<OrderItem, 'titleEn' | 'ti
     !t || !plainLabour(t) || t === labourWords(t) || t === labourName(t, partNames(items, lang)) || (lang === 'en' && t === aiLabourTitle(i, t, partsKey(items)));
   return asParts(en, 'en') && asParts(ru, 'ru') ? undefined : true;
 }
+
+/*
+ * Work that carries the labour of the job's parts (v1.18.4, stress audit 30/11, Б4): its name is about one of them —
+ * «FRONT BRAKE PADS REPLACEMENT» for «FRONT BRAKE PADS», «OIL CHANGE» for «ENGINE OIL». A wash, a diagnosis or work on
+ * something else does not: the app's labour charge stays.
+ */
+const WORK_WORDS = new Set(['REPLACE', 'REPLACEMENT', 'CHANGE', 'CHANGING', 'REPAIR', 'SERVICE', 'CHECK', 'CHECKING', 'LABOUR', 'LABOR', 'CHARGE', 'CHARGES', 'FIX', 'FIXING', 'INSTALL', 'INSTALLATION', 'REMOVE', 'FITTING', 'FRONT', 'REAR', 'LEFT', 'RIGHT', 'SIDE', 'AND', 'WITH', 'FOR', 'NEW', 'OLD', 'ЗАМЕНА', 'РЕМОНТ', 'ПРОВЕРКА', 'УСТАНОВКА', 'ПЕРЕДНИЙ', 'ПЕРЕДНИЕ', 'ЗАДНИЙ', 'ЗАДНИЕ', 'ЛЕВЫЙ', 'ПРАВЫЙ']);
+const meaning = (name: string) =>
+  name
+    .toUpperCase()
+    .split(/[^A-ZА-ЯЁ0-9]+/)
+    .filter((w) => w.length >= 3 && !WORK_WORDS.has(w))
+    .map((w) => w.slice(0, 5));
+export function workOfParts(work: string, parts: string[]): boolean {
+  const said = new Set(meaning(work));
+  if (!said.size) return false;
+  return parts.some((p) => meaning(p).some((w) => said.has(w)));
+}

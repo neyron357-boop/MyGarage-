@@ -267,6 +267,10 @@ function nearRu(typed: string): { stem: string; exact: boolean; fixed: string } 
     const i = [...s].findIndex((ch, k) => w[k] !== ch);
     if (i > 0 && /[аеёиоуыэюя]/.test(w[i]) && w.slice(0, i) + w.slice(i + 1, s.length + 1) === s) return { stem: s, exact: true, fixed: typed };
   }
+  // A word begun, not finished («колод» of «колодки»): known, left as typed — never «КОЛОДК», a stem's stump put as the
+  // name (v1.18.4, stress audit Б5).
+  const begun = w.length >= 4 ? RU_STEMS.filter((s) => s.length > w.length && s.startsWith(w)).sort((a, b) => a.length - b.length)[0] : undefined;
+  if (begun) return { stem: begun, exact: true, fixed: typed };
   let best = '';
   let bestD = 3;
   let cut = 0;

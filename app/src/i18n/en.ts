@@ -557,8 +557,8 @@ export const en: typeof ru = {
   },
   payShot: { transfer: 'Transfer', card: 'Card', record: 'Record', onShot: 'on the screenshot {{sum}}', saved: 'Payment recorded' },
   buy: { title: 'Order', supplier: 'Supplier', none: 'No parts with suppliers’ prices', when: 'When', go: 'Order · {{n}}', whens: { soon: 'Collect now', evening: 'Today 17:00', morning: 'Tomorrow 9:00', deliver: 'Deliver' }, kind: { oem: 'original', aftermarket: 'copy', used: 'used' } },
-  qa: { title: 'Add', addedN: 'Added · {{n}}', undo: 'Remove {{name}}', addTyped: 'Add «{{name}}»', add: 'Add', labor: 'Labor', kind: 'What to add', auto: 'Auto', autoPlaceholder: 'A part, work or a service', fixed: 'fixed', templates: 'Templates', together: 'Often together', voice: 'Dictate', stop: 'Done', listening: 'Speak… {{time}}', hearing: 'The AI is listening…', voiceNone: 'Not heard — say it again', have: '✓ on the job', bought: 'bought from {{who}} · {{price}}' },
-  price: { add: 'Add a price', word: 'Price', cost: 'Cost', sell: 'Customer price', withVat: 'with VAT', noCarN: 'Car not said · {{n}}' },
+  qa: { title: 'Add', addedN: 'Added · {{n}}', undo: 'Remove {{name}}', addTyped: 'Add «{{name}}»', add: 'Add', labor: 'Labor', kind: 'What to add', auto: 'Auto', autoPlaceholder: 'A part, work or a service', fixed: 'fixed', templates: 'Templates', together: 'Often together', voice: 'Dictate', stop: 'Done', listening: 'Speak… {{time}}', hearing: 'The AI is listening…', voiceNone: 'Not heard — say it again', have: '✓ on the job', bought: 'bought from {{who}} · {{price}}', pricesGross: 'Prices — each, with VAT' },
+  price: { add: 'Add a price', word: 'Price', cost: 'Cost', sell: 'Customer price', withVat: 'with VAT', noCarN: 'Car not said · {{n}}', grossEach: 'each · with VAT', isGross: '= {{sum}} with VAT each' },
   // v0.82: a line's own discount; the job's «Suppliers» sheet.
   lineOff: { title: 'Discount', amount: 'Amount', amountLabel: 'Discount, AED', none: 'none' },
   ask: { title: 'Suppliers', parts: 'Parts', who: 'To', search: 'Find a supplier', noParts: 'No parts', noSuppliers: 'Nobody found', send: 'Send · {{n}}', noWa: 'WhatsApp is not linked', sent: 'Sent to suppliers: {{n}}', queuedReview: 'Check and send · {{n}}', best: 'Best · {{n}}', textTitle: 'The request', noNumber: 'No number: {{names}}', noWaFor: 'Not sent — no WhatsApp: {{names}}. Type a working number on the supplier’s card.', used: 'used', answersFor: '{{make}} · answered {{n}}', replies: 'answers in ~{{time}}', top: 'Main', soldFor: 'Bought {{part}} for {{model}}', sold: 'Bought: {{part}}', asked: 'Already asked', askedAt: 'asked {{when}}', answered: 'answered', noAnswer: 'no answer yet', inReview: 'waiting in «Check and send»', goesAt: 'goes {{when}}', newOf: '{{n}} new', onlyNew: 'Only the new ones go · {{n}}', again: 'Will be sent again', sendAgain: 'Send again · {{n}}', already: 'Already asked — not sent again: {{names}}', partAsked: 'asked {{n}}' },
@@ -1346,6 +1346,12 @@ export const en: typeof ru = {
     reissued: 'Done: credit note {{credit}}, new invoice {{invoice}}',
   },
   job: {
+    addedLine: 'Added: {{name}}',
+    labourGone: 'Labour charge taken off',
+    byReply: 'reply · {{who}} · {{time}}',
+    priceMovedBy: 'Price moved by an answer of {{who}}',
+    agreedOne: 'Agreed: {{name}}',
+    refusedOne: 'Refused: {{name}}',
     hist: { fill: 'Prices from history · {{n}}', fillNote: 'As bought for this car', put: 'Set', done: 'Prices from history: {{n}}', one: 'Cost {{price}} · {{who}}', told: 'quote', set: 'set', each: 'each' },
     // v1.05.1: this part for this model was bought before (a supplier's invoice).
     boughtBefore: 'Bought from {{who}} · {{price}}',
@@ -1568,6 +1574,7 @@ export const en: typeof ru = {
   },
   // v0.70: a part's name asks for more than its quantity («LEFT & RIGHT» × 1).
   qty: {
+    byName: '×{{n}} · from the name',
     says: 'The name says {{n}}',
     priceFor: 'Price for {{n}}',
     short: '×{{n}}?',

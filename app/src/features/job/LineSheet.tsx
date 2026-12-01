@@ -349,8 +349,10 @@ export function LineSheet({
   const takeOffer = (o: PartOffer) => {
     setSupplierId(o.supplierId);
     if (o.costFils !== undefined) {
+      // The customer's price follows only while it is the markup's (or none) — a price typed by hand stays (v1.18.4, stress
+      // audit Б7), as the cost field does.
+      if (!price || price === fromCost(cost)) setPrice(fromCost(o.costFils));
       setCost(o.costFils);
-      setPrice(fromCost(o.costFils));
     }
     haptic('selection');
   };

@@ -64,8 +64,10 @@ import { Children, Fragment, useEffect, useRef, useState, type ReactNode } from 
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
+import type { TFunction } from 'i18next';
 import { mechanicsOf } from '../../domain/crew';
-import { formatDate, hoursBetween, monthLong, shortDuration } from '../../domain/dates';
+import { dubaiTime, formatDate, hoursBetween, monthLong, shortDuration } from '../../domain/dates';
+import { notifications } from '@mantine/notifications';
 import { lockedMonthOf } from '../../domain/monthLock';
 import { discountBase } from '../../domain/discount';
 import { isToSend, isUnconfirmed, jobLines, liveLines, type Phase } from '../../domain/flow';
@@ -79,13 +81,15 @@ import { formatPhone } from '../../domain/phone';
 import { quickList } from '../../domain/quickLists';
 import { jobProfit } from '../../domain/profit';
 import { canReopen } from '../../domain/stages';
-import { sumAmounts } from '../../domain/vat';
+import { fromNet, sumAmounts } from '../../domain/vat';
 import type { OrderItem, Payment } from '../../domain/types';
 import { tFor } from '../../i18n';
 import { syncDiscount } from '../../services/discount';
 import { AppError } from '../../services/errors';
 import { debtPdf, invoicePdf, openPdf, quotationPdf, versionPdf } from '../../services/documents';
 import { addItem, ensureLabourLine, updateItem } from '../../services/estimate';
+import { onLabourGone } from '../../services/labourLine';
+import { onAnswerMoved } from '../../services/waAsk';
 import { amendInvoice, answerLines, approveAll, carArrived, dropLine, leaveOnDebt, lineDone, phaseOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack } from '../../services/flow';
 import { invoiceTemplate, partNamesText, quoteReminder, reportText, simpleMessage, whatsappUrl } from '../../services/messages';
 import { waReady } from '../../services/whatsapp';
@@ -455,7 +459,8 @@ function PriceField({ item, onDone }: { item: OrderItem; onDone: (now: 'draft' |
     <div className="rise-enter">
       <Group gap="sm" wrap="nowrap" onKeyDown={(e) => e.key === 'Enter' && void save()}>
         <Box style={{ flex: 1, minWidth: 0 }}>
-          <MoneyInput label={undefined} ariaLabel={t('job.changePrice')} value={value} onChange={setValue} autoFocus leftSection={several ? `${item.qty} ×` : undefined} />
+          {/* What the figure is (v1.18.4, stress audit Б2: a price with VAT here, without it in «+ Цена», no word on it). */}
+          <MoneyInput label={undefined} ariaLabel={t('job.changePrice')} value={value} onChange={setValue} autoFocus leftSection={several ? `${item.qty} ×` : undefined} description={several ? t('price.grossEach') : t('price.withVat')} />
         </Box>
         <ActionIcon size={44} radius="xl" variant="filled" loading={busy} disabled={!value} aria-label={t('common.save')} onClick={() => void save()}>
           <IconCheck size={22} />
@@ -553,10 +558,10 @@ function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: Order
         )}
         {waiting && (
           <Group grow gap="sm">
-            <Button color="red" variant="light" loading={busy} onClick={() => act(() => answerLines([i.id], 'decline'))}>
+            <Button color="red" variant="light" loading={busy} onClick={() => act(() => answerOne(i, 'decline', t))}>
               {t('job.refused')}
             </Button>
-            <Button color="green" loading={busy} leftSection={<IconCheck size={18} />} onClick={() => act(() => answerLines([i.id], 'approve'))}>
+            <Button color="green" loading={busy} leftSection={<IconCheck size={18} />} onClick={() => act(() => answerOne(i, 'approve', t))}>
               {t('job.agreed')}
             </Button>
           </Group>
@@ -647,6 +652,21 @@ const JOB_TABS = ['main', 'notes'] as const;
  * each, and one button for the next step — tell the customer, agreed, done, paid, gone. The job moves
  * through its stages by itself; everything rarer lives under "…".
  */
+/**
+ * The customer's answer on one line — with «Отменить» (v1.18.5, stress audit 30/11, В5: one tap in the line's sheet or a
+ * swipe wrote it for good): an agreed line back to a draft, a refused one back from the job's bin.
+ */
+async function answerOne(i: OrderItem, decision: 'approve' | 'decline', t: TFunction): Promise<void> {
+  await answerLines([i.id], decision);
+  undoToast(t(decision === 'approve' ? 'job.agreedOne' : 'job.refusedOne', { name: lineName(i.titleEn || i.titleRu || '') }), t('common.undo'), () =>
+    void (async () => {
+      const now = await db.items.get(i.id);
+      if (decision === 'approve' && now?.approvalState === 'approved') await reviseLine(i.id);
+      else if (decision === 'decline') await restoreFromBin(i.orderId, [i.id]);
+    })(),
+  );
+}
+
 /** True for a moment after `on` turns true while the screen is open (not when it opens so; undefined — not read yet). */
 function useFreshStep(on: boolean | undefined, ms = 1200): boolean {
   const [fresh, setFresh] = useState(false);
@@ -838,6 +858,23 @@ export function JobPage() {
   // Paid in full: «Выдать» takes the place of «Оплата» — a moment before it can be tapped, so the second tap of habit
   // does not hand the car over (v1.18.2, audit Г7).
   const outFresh = useFreshStep(phase ? phase === 'out' : undefined);
+  // A newer answer of a supplier moved a draft's price (v1.18.4, Б6): said, briefly.
+  useEffect(
+    () =>
+      onAnswerMoved((jobId, _itemId, who) => {
+        if (jobId === orderId) notifications.show({ color: 'orange', autoClose: 4000, message: t('job.priceMovedBy', { who: who ?? '' }) });
+      }),
+    [orderId, t],
+  );
+  // The app's own labour charge gone by itself (work of the parts came): said, with «Отменить» (v1.18.4, stress audit Б4).
+  useEffect(
+    () =>
+      onLabourGone((jobId, itemId) => {
+        if (jobId !== orderId) return;
+        undoToast(t('job.labourGone'), t('common.undo'), () => void restoreFromBin(jobId, [itemId]));
+      }),
+    [orderId, t],
+  );
 
   // Lines moved by hand in edit mode (≡ at the row's end): the quote and the invoice list them so.
   const sortIds = b ? jobLines(b.items).filter((i) => i.kind !== 'discount').map((i) => i.id) : [];
@@ -951,13 +988,15 @@ export function JobPage() {
     .filter((name) => !onJob.has(name))
     .slice(0, 8)
     .map((name) => [name, suggestions!.work.list.get(name)!] as const);
+  // A tap adds a line with its price — said, with «Отменить» (v1.18.4, stress audit Б8: nothing said, nothing to take it back).
   const quickAdd = (s: Suggestion) =>
     run(async () => {
-      await addItem(oid, { kind: 'labor', block: 'A', titleRu: s.titleRu || undefined, titleEn: s.titleEn || undefined, qty: 1, unitPriceFils: s.price, unitGrossFils: s.gross, ...(s.rate !== undefined ? { vatRateBp: s.rate } : {}) });
+      const added = await addItem(oid, { kind: 'labor', block: 'A', titleRu: s.titleRu || undefined, titleEn: s.titleEn || undefined, qty: 1, unitPriceFils: s.price, unitGrossFils: s.gross, ...(s.rate !== undefined ? { vatRateBp: s.rate } : {}) });
       // The labour charge stays last of the lines (v0.90, #70).
       await ensureLabourLine(oid);
       await syncStage(oid);
       haptic('light');
+      undoToast(t('job.addedLine', { name: lineName(added.titleEn || added.titleRu || '') }), t('common.undo'), () => void run(async () => (await removeLines([added.id]), await syncStage(oid))));
     });
   // Picking: the lines that can come off (not the discount, not refused ones, not after the invoice).
   const canPick = (i: OrderItem) => editable && i.kind !== 'discount' && ['draft', 'pending', 'approved'].includes(i.approvalState);
@@ -1019,7 +1058,7 @@ export function JobPage() {
       : picking || !canPick(i)
       ? undefined
       : isAwaitingClient(i)
-        ? { label: t('job.agreed'), icon: IconCheck, color: 'green', full: false, onCommit: () => void run(async () => (await answerLines([i.id], 'approve'), haptic('success'))) }
+        ? { label: t('job.agreed'), icon: IconCheck, color: 'green', full: false, onCommit: () => void run(async () => (await answerOne(i, 'approve', t), haptic('success'))) }
         : i.approvalState === 'approved'
           ? { label: i.done ? t('job.lineUndone') : t('job.lineDone'), icon: IconChecks, color: i.done ? 'gray' : 'green', full: false, onCommit: () => void run(async () => (await lineDone(i.id, !i.done), haptic(i.done ? 'light' : 'success'))) }
           : i.approvalState === 'draft' && i.kind !== 'discount'
@@ -1053,7 +1092,9 @@ export function JobPage() {
       // No swipe that takes a line away (v0.83, the owner: «убрать свайп для удаления»): a line goes from its sheet or
       // by «Выбрать» (a hold on it).
       leading={swipeOn(i)}
-      dim={(i.done || isUnconfirmed(i)) && !picking}
+      // Done lines go into the invoice: their words stay black, the green ✓✓ says done (v1.18.4, stress audit Б9); pale — only
+      // the unconfirmed ones (out of the totals).
+      dim={isUnconfirmed(i) && !picking}
       left={
         picking && canPick(i) ? (
           picked.has(i.id) ? (
@@ -1119,6 +1160,18 @@ export function JobPage() {
           </button>
         ),
         i.kind === 'part' && i.qty !== 1 ? `${i.qty} × ${formatAed(unitGross(i), lang, false)}` : '',
+        // The quantity the app read off the name (v1.18.4, Б1): said, until it is typed by hand.
+        i.qtyByName && i.qtyByName === i.qty && (
+          <span key="qty-name" className="qty-by-name" data-qty-by-name={i.qty}>
+            {t('qty.byName', { n: i.qty })}
+          </span>
+        ),
+        // Its cost put by a supplier's answer (v1.18.4, stress audit Б6): whose and when, until it is typed by hand.
+        i.costBy?.who && i.costPriceFils === i.costBy.fils && (
+          <span key="by-reply" className="line-by-reply" data-by-reply>
+            {t('job.byReply', { who: shortSupplier(i.costBy.who), time: i.costBy.at ? dubaiTime(i.costBy.at) : '' })}
+          </span>
+        ),
         // The labour charge priced by the garage's history (v0.90, #70) — said, until a price is typed by hand.
         i.labourGuess && i.unitPriceFils > 0 && i.unitPriceFils === i.labourGuess.fils && (
           <span key="guess" className="labour-guess" data-labour-guess={i.labourGuess.basis} title={t('job.byHistoryN', { n: i.labourGuess.jobs })}>
@@ -1908,7 +1961,7 @@ export function JobPage() {
               <button key={name} type="button" className="chip quick-chip" title={name} onClick={() => quickAdd(s)}>
                 <span className="quick-chip-name">{name}</span>
                 <span className="chip-note">
-                  {formatAed(s.gross ?? s.price, lang, false)}
+                  {formatAed(s.gross ?? fromNet(s.price, s.rate ?? b.settings.vatRateBp).gross, lang, false)}
                   <PriceFromMark from={s.from} />
                 </span>
               </button>

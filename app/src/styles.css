@@ -11851,3 +11851,24 @@ button.supplier-papers .supplier-stats {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* v1.18.4 (stress audit 30/11, Б1): a quantity the app read off the name — said in orange until it is typed by hand. */
+.qty-by-name {
+  color: var(--mantine-color-orange-7);
+  font-weight: 600;
+}
+/* v1.18.4 (Б2): the quick sheet says once what its prices are; a price typed without VAT shows its gross beside it. */
+.qa-caption {
+  padding: 6px 16px 2px;
+  font-size: 13px;
+  color: var(--mantine-color-dimmed);
+}
+.qa-price-gross {
+  color: var(--mantine-color-dimmed);
+  font-weight: 500;
+}
+/* v1.18.4 (Б6): a cost a supplier's answer put — whose and when, as «по истории». */
+.line-by-reply {
+  color: var(--mantine-color-teal-7);
+  font-weight: 500;
+}

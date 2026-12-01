@@ -54,3 +54,17 @@ describe('labourName', () => {
     expect(typedOwnName(parts[0], { titleEn: 'OIL FILTER' }, parts)).toBeUndefined();
   });
 });
+
+import { workOfParts } from './labourName';
+describe('work that carries the parts’ labour (v1.18.4, stress audit Б4)', () => {
+  it('about one of the parts — yes', () => {
+    expect(workOfParts('FRONT BRAKE PADS REPLACEMENT', ['FRONT BRAKE PADS'])).toBe(true);
+    expect(workOfParts('OIL CHANGE', ['ENGINE OIL 5W30', 'OIL FILTER'])).toBe(true);
+    expect(workOfParts('ЗАМЕНА КОЛОДОК', ['КОЛОДКИ ТОРМОЗНЫЕ'])).toBe(true);
+  });
+  it('a wash, a diagnosis, work on something else — no', () => {
+    expect(workOfParts('CAR WASH', ['FRONT BRAKE PADS'])).toBe(false);
+    expect(workOfParts('COMPUTER DIAGNOSTICS', ['AIR FILTER'])).toBe(false);
+    expect(workOfParts('AC SERVICE', ['FRONT BUMPER'])).toBe(false);
+  });
+});

@@ -563,8 +563,8 @@ export const ru = {
   },
   payShot: { transfer: 'Перевод', card: 'Карта', record: 'Записать', onShot: 'на скрине {{sum}}', saved: 'Оплата записана' },
   buy: { title: 'Заказать', supplier: 'Поставщик', none: 'Нет деталей с ценами поставщиков', when: 'Когда', go: 'Заказать · {{n}}', whens: { soon: 'Заберём сейчас', evening: 'Сегодня 17:00', morning: 'Завтра 9:00', deliver: 'Привезите' }, kind: { oem: 'оригинал', aftermarket: 'копия', used: 'б/у' } },
-  qa: { title: 'Добавить', addedN: 'Добавлено · {{n}}', undo: 'Убрать {{name}}', addTyped: 'Добавить «{{name}}»', add: 'Добавить', labor: 'Работа', kind: 'Что добавить', auto: 'Авто', autoPlaceholder: 'Запчасть, работа или услуга', fixed: 'исправлено', templates: 'Шаблоны', together: 'Часто вместе', voice: 'Надиктовать', stop: 'Готово', listening: 'Говорите… {{time}}', hearing: 'ИИ слушает…', voiceNone: 'Не расслышал — скажите ещё раз', have: '✓ уже есть', bought: 'брали у {{who}} · {{price}}' },
-  price: { add: 'Добавить цену', word: 'Цена', cost: 'Закупка', sell: 'Цена клиенту', withVat: 'с VAT', noCarN: 'Без машины · {{n}}' },
+  qa: { title: 'Добавить', addedN: 'Добавлено · {{n}}', undo: 'Убрать {{name}}', addTyped: 'Добавить «{{name}}»', add: 'Добавить', labor: 'Работа', kind: 'Что добавить', auto: 'Авто', autoPlaceholder: 'Запчасть, работа или услуга', fixed: 'исправлено', templates: 'Шаблоны', together: 'Часто вместе', voice: 'Надиктовать', stop: 'Готово', listening: 'Говорите… {{time}}', hearing: 'ИИ слушает…', voiceNone: 'Не расслышал — скажите ещё раз', have: '✓ уже есть', bought: 'брали у {{who}} · {{price}}', pricesGross: 'Цены — за шт. с VAT' },
+  price: { add: 'Добавить цену', word: 'Цена', cost: 'Закупка', sell: 'Цена клиенту', withVat: 'с VAT', noCarN: 'Без машины · {{n}}', grossEach: 'за шт. · с VAT', isGross: '= {{sum}} с VAT за шт.' },
   // v0.82: скидка строки; лист «Поставщики» заказа.
   lineOff: { title: 'Скидка', amount: 'Сумма', amountLabel: 'Скидка, AED', none: 'нет' },
   ask: { title: 'Поставщики', parts: 'Детали', who: 'Кому', search: 'Найти поставщика', noParts: 'Нет запчастей', noSuppliers: 'Никого не нашлось', send: 'Отправить · {{n}}', noWa: 'WhatsApp не подключён', sent: 'Отправлено поставщикам: {{n}}', queuedReview: 'Проверьте и отправьте · {{n}}', best: 'Лучшие · {{n}}', textTitle: 'Текст заявки', noNumber: 'Без номера: {{names}}', noWaFor: 'Не отправлено — нет WhatsApp: {{names}}. Впишите рабочий номер в карточке поставщика.', used: 'б/у', answersFor: '{{make}} · ответил {{n}}', replies: 'отвечает за ~{{time}}', top: 'Главный', soldFor: 'Брали {{part}} для {{model}}', sold: 'Брали: {{part}}', asked: 'Уже спрошены', askedAt: 'спрошен {{when}}', answered: 'ответил', noAnswer: 'ждём ответа', inReview: 'ждёт в «Проверить и отправить»', goesAt: 'уйдёт {{when}}', newOf: 'новых {{n}}', onlyNew: 'Уйдут только новые · {{n}}', again: 'Отправим ещё раз', sendAgain: 'Отправить ещё раз · {{n}}', already: 'Уже спрошены — повторно не отправлено: {{names}}', partAsked: 'спрошено у {{n}}' },
@@ -1360,6 +1360,13 @@ export const ru = {
     reissued: 'Готово: кредит-нота {{credit}}, новый инвойс {{invoice}}',
   },
   job: {
+    // v1.18.4 (стресс-аудит, блок Б)
+    addedLine: 'Добавлено: {{name}}',
+    labourGone: 'Оплата труда убрана',
+    byReply: 'ответ · {{who}} · {{time}}',
+    priceMovedBy: 'Цена изменена ответом {{who}}',
+    agreedOne: 'Согласовано: {{name}}',
+    refusedOne: 'Отказ: {{name}}',
     hist: { fill: 'Цены из истории · {{n}}', fillNote: 'Как брали для этой машины', put: 'Поставить', done: 'Цены из истории: {{n}}', one: 'Закупка {{price}} · {{who}}', told: 'ответ', set: 'стоит', each: 'за шт.' },
     // v1.05.1: эту деталь для этой модели уже покупали (инвойс поставщика).
     boughtBefore: 'Брали у {{who}} · {{price}}',
@@ -1584,6 +1591,7 @@ export const ru = {
   },
   // v0.70: в названии детали больше, чем количество («LEFT & RIGHT» × 1).
   qty: {
+    byName: '×{{n}} · по названию',
     says: 'В названии — {{n}} шт.',
     priceFor: 'Цена за {{n}}',
     short: '×{{n}}?',

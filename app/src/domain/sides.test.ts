@@ -30,3 +30,19 @@ describe('a part short of what its name says (v0.70)', () => {
   });
   it('the price said for two, the name now asking for four: asked again', () => expect(qtyShort({ ...part, titleEn: 'TYRES X4', qtyNoted: 2 })).toBe(4));
 });
+
+describe('a model is not a count (v1.18.4, stress audit Б1)', () => {
+  it('«X5» of a model, «FOUR WHEEL DRIVE»', () => {
+    for (const name of ['BMW X5 HEADLIGHT LEFT', 'BMW X6 FRONT BUMPER', 'GEELY X7 OIL FILTER', 'FOUR WHEEL DRIVE SENSOR', 'X5 HEADLIGHT', 'TOYOTA 4 WHEEL DRIVE SWITCH', 'BMW X3'])
+      expect([name, nameCount(name)]).toEqual([name, undefined]);
+  });
+  it('counts still read', () => {
+    expect(nameCount('BRAKE PADS X4')).toBe(4);
+    expect(nameCount('SPARK PLUG (X4) NGK')).toBe(4);
+    expect(nameCount('WHEEL BOLT X 5 CHROME')).toBe(5);
+    expect(nameCount('TYRE ALL FOUR')).toBe(4);
+    expect(nameCount('FOUR TYRES 265/65 R17')).toBe(4);
+    expect(nameCount('BMW X5 HEADLIGHT LEFT AND RIGHT')).toBe(2);
+    expect(nameCount('BMW X5 SPARK PLUG X6')).toBe(6);
+  });
+});

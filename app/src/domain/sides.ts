@@ -31,14 +31,22 @@ const BOTH: RegExp[] = [
   /(?:^|[^А-ЯЁ])(?:ПАРА|КОМПЛЕКТ\s+ИЗ\s+2)(?![А-ЯЁ])/,
   /ПЕРЕДН[А-ЯЁ]*\s*(?:И|&|\+|\/|,)\s*ЗАДН/,
 ];
-/** A count said in the name. */
+/**
+ * A count said in the name. «X5» glued to its figure is a count only at the end of the name or in brackets («PADS X4»,
+ * «(X2)»); before more words, or after a make, it is a model (v1.18.4, stress audit 30/11, Б1: «BMW X5 HEADLIGHT» was 5
+ * headlights, «GEELY X7 FILTER» 7). With a space («× 2», «X 4») it is a count anywhere.
+ */
 const COUNT: RegExp[] = [
-  /(?:^|[\s(])[X×]\s*(\d{1,2})(?![\d.,])/,
+  /(?:^|[\s(])[X×]\s+(\d{1,2})(?![\d.,])/,
+  /(?:^|[\s(])[X×](\d{1,2})\s*(?:\)|$)/,
   /\b(\d{1,2})\s*(?:PCS|PC|PIECES|NOS|UNITS)\b/,
   /\bSET\s+OF\s+(\d{1,2})\b/,
   /(?:^|[^\d])(\d{1,2})\s*ШТ/,
 ];
-const FOUR = /\bALL\s+(?:4|FOUR)\b|\bFOUR\b|\b4\s*(?:WHEELS|TYRES|TIRES|SIDES|DOORS)\b|ВСЕ\s+4|ЧЕТЫРЕ/;
+// «FOUR» alone is not a count («FOUR WHEEL DRIVE», v1.18.4, Б1): only with what there are four of.
+const FOUR = /\bALL\s+(?:4|FOUR)\b|\b(?:4|FOUR)\s*(?:WHEELS|TYRES|TIRES|SIDES|DOORS|PCS)\b|ВСЕ\s+4|ЧЕТЫРЕ\s+(?:КОЛЕС|ШИН|ДВЕР)/;
+/** Car makes whose models are «X» and a figure: the word after them is the model, not a count. */
+const X_MAKES = /\b(?:BMW|GEELY|CHERY|JETOUR|BAIC|HAVAL|EXEED|GAC|TESLA|MODEL)\s+[X×]\s*\d/;
 
 /** How many of it the name asks for — none when it says nothing (or one). */
 export function nameCount(title: string): number | undefined {
@@ -47,8 +55,9 @@ export function nameCount(title: string): number | undefined {
   let n = 0;
   if (BOTH.some((re) => re.test(s))) n = 2;
   if (FOUR.test(s)) n = Math.max(n, 4);
+  const counted = X_MAKES.test(s) ? s.replace(X_MAKES, ' ') : s;
   for (const re of COUNT) {
-    const m = re.exec(s);
+    const m = re.exec(counted);
     if (m) n = Math.max(n, Number(m[1]));
   }
   return n >= 2 && n <= 24 ? n : undefined;

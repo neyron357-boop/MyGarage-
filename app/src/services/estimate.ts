@@ -62,7 +62,10 @@ export async function addItem(orderId: string, input: NewItem): Promise<OrderIte
   Object.assign(item, capitals(item, item));
   // How many the name says, put at once — no question (v0.85, the owner: «LINK ROD LEFT AND RIGHT — это уже 2»).
   const said = qtyShort(item);
-  if (said) item.qty = said;
+  if (said) {
+    item.qty = said;
+    item.qtyByName = said;
+  }
   await db.transaction('rw', db.items, db.events, async () => {
     await db.items.add(item);
     await logEvent(orderId, 'item_added', { itemId: item.id, title: item.titleRu || item.titleEn, block: item.block });
@@ -138,8 +141,12 @@ export async function updateItem(id: string, patch: Partial<OrderItem>): Promise
     // them (as «Цена за N»), nothing to warn about.
     if (renamed && !typedQty) {
       const said = qtyShort(named);
-      if (said) next.qty = said;
+      if (said) {
+        next.qty = said;
+        next.qtyByName = said;
+      }
     } else if (typedQty) {
+      next.qtyByName = undefined;
       const n = nameCount(named.titleEn || named.titleRu || '');
       if (n && next.qty! < n && named.kind === 'part') next.qtyNoted = n;
     }

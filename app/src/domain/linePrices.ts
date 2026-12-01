@@ -201,3 +201,13 @@ export function withBought(part: Suggestions, points: PricePoint[], ctx: Pick<Pr
   }
   return { list, top: part.top };
 }
+
+/**
+ * Whether a suggestion's price goes onto the line by itself (v1.18.4, stress audit 30/11, Б3: a part took the price of any
+ * car, make or the price list, unmarked, past «Цена · N»). A part's price — only this car's, this customer's or the same
+ * model's; else the line is added without one (the farther prices are offered in «+ Цена»). Work and services — as before.
+ */
+export function takesPrice(kind: 'part' | 'labor' | 'service' | string, from: PriceFrom): boolean {
+  if (kind !== 'part') return true;
+  return from === 'car' || from === 'customer' || from === 'model';
+}

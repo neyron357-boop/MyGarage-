@@ -2,7 +2,9 @@ import { db } from '../db/db';
 import { liveLines } from '../domain/flow';
 import { activeInvoice } from '../domain/invoice';
 import { byPosition, lineName } from '../domain/items';
-import { labourWords } from '../domain/labourName';
+import { withRemoved } from '../domain/bin';
+import { nowIso } from '../domain/dates';
+import { labourWords, workOfParts } from '../domain/labourName';
 import { labourGuess, type LabourJob } from '../domain/labourPrice';
 import { isLabourCharge } from '../domain/linePrices';
 import type { OrderItem } from '../domain/types';
@@ -23,9 +25,11 @@ export const isCharge = (i: OrderItem): boolean => i.kind === 'labor' && !i.outs
 const byHistory = (i: OrderItem) => !i.unitPriceFils || (!!i.labourGuess && i.unitPriceFils === i.labourGuess.fils && i.unitGrossFils === i.labourGuess.gross);
 
 /** The parts' names, in the lines' order. */
+// A line whose kind the app only guessed («Авто», `autoKind`) is not counted yet (v1.18.4, stress audit Б10: the labour
+// charge came and went by itself while the kind was unsure).
 const partsOf = (items: OrderItem[]) =>
   liveLines(items)
-    .filter((i) => i.kind === 'part')
+    .filter((i) => i.kind === 'part' && !i.autoKind)
     .sort(byPosition)
     .map((i) => lineName((i.titleEn || i.titleRu || '').trim()))
     .filter(Boolean);
@@ -78,7 +82,17 @@ export async function usualLabourWords(): Promise<string> {
  * Work of the job's own that is not the labour charge (a repair, a service — «FRONT BRAKE PADS REPLACEMENT», «OIL CHANGE»):
  * it carries the labour — the app adds none beside it (that would charge the work twice).
  */
-const ownWork = (items: OrderItem[]) => items.some((i) => i.kind === 'labor' && !i.outsource && !isCharge(i) && ['draft', 'pending', 'approved'].includes(i.approvalState));
+// Only work about the job's parts carries their labour (v1.18.4, stress audit Б4: any work typed — a wash, a diagnosis —
+// took the labour charge away, silently): `workOfParts` (domain/labourName.ts).
+const ownWork = (items: OrderItem[]) =>
+  items.some((i) => i.kind === 'labor' && !i.autoKind && !i.outsource && !isCharge(i) && ['draft', 'pending', 'approved'].includes(i.approvalState) && workOfParts(lineName((i.titleEn || i.titleRu || '').trim()), partsOf(items)));
+
+/** Who is told when the app's own labour charge goes by itself (the job's screen: «Оплата труда убрана · Отменить»). */
+const goneListeners = new Set<(orderId: string, itemId: string) => void>();
+export function onLabourGone(f: (orderId: string, itemId: string) => void): () => void {
+  goneListeners.add(f);
+  return () => goneListeners.delete(f);
+}
 
 /** The job wants a labour charge the app adds: open, no invoice, parts and no work of its own, not taken off by hand. */
 export async function wantsLabour(orderId: string): Promise<boolean> {
@@ -117,7 +131,13 @@ export async function settleLabour(orderId: string): Promise<void> {
   // Its own line, nobody's work in it, the parts gone or the job's own work come: off again (as it came).
   const lone = charges.length === 1 ? charges[0] : undefined;
   if (lone?.autoLabour && (!parts.length || ownWork(items)) && lone.approvalState === 'draft' && !lone.ownName && byHistory(lone) && !lone.mediaIds?.length) {
-    await db.items.delete(lone.id);
+    // Into the job's bin, not gone for good (v1.18.4, Б4): back with «Отменить» as a line of the job's own.
+    await db.transaction('rw', db.items, db.orders, async () => {
+      await db.items.delete(lone.id);
+      const { autoLabour: _own, labourGuess: _guess, ...kept } = lone;
+      await db.orders.update(orderId, { removedLines: withRemoved(order, [kept as OrderItem], nowIso()) });
+    });
+    goneListeners.forEach((f) => f(orderId, lone.id));
     return;
   }
 
