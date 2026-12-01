@@ -266,7 +266,7 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
           </span>
         )}
       </ActionIcon>
-      <Modal opened={open} onClose={() => setOpen(false)} title={t('today.title')}>
+      <Modal opened={open} onClose={() => setOpen(false)} title={t('today.title')} classNames={{ content: 'sheet-grouped' }}>
         {tasks.length ? (
           <div className="today-list" ref={list}>
             {/* v0.99 (audit Д22): what is late first, then the cars' things, then the customers' — and «Написать всем» heads them. */}

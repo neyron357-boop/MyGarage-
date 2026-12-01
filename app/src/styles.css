@@ -6764,7 +6764,9 @@ button.kpi-tab .eyebrow {
   min-height: 60px;
   padding: 10px 12px;
   border-radius: 18px;
-  background: color-mix(in srgb, var(--c) 9%, var(--app-card));
+  /* White, the colour only on its symbol (v1.20.5, design audit 01/12, Д8: five tinted cards in a row — pink, blue,
+     beige, grey, green — read as a rainbow, not as what to do). */
+  background: var(--app-card);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   transition: transform var(--dur-2) var(--spring);
@@ -6787,6 +6789,28 @@ button.kpi-tab .eyebrow {
   font-size: 16px;
   font-weight: 600;
   line-height: 1.25;
+}
+/* The car under the thing to do (v1.20.5, design audit 01/12, Д2): the plate and the words were two spans with nothing
+   between them — «9876Toyota» on every row; a gap, and the car and whose in the secondary colour. */
+.today-note-sub {
+  display: block;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 1.3;
+  color: var(--app-label-2);
+}
+.sheet-grouped .today-add {
+  background: var(--app-card);
+}
+[data-mantine-color-scheme='dark'] .sheet-grouped .today-add {
+  background: var(--app-soft);
+}
+[data-mantine-color-scheme='dark'] .sheet-grouped .today-note {
+  background: var(--app-soft);
+}
+.today-note-sub > :first-child {
+  margin-right: 6px;
+  vertical-align: 1px;
 }
 
 /* A board card (v0.30): what the job is about in a line under the car, its paper (quote or invoice) on top. */

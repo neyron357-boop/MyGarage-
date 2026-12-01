@@ -2338,7 +2338,7 @@ export const en: typeof ru = {
     serviceCars_many: '{{who}}: {{count}} cars due for service',
     serviceCars_other: '{{who}}: {{count}} cars due for service',
     notNeeded: 'Not needed',
-    section: { now: 'Now', today: 'Today', customers: 'Customers' },
+    section: { now: 'Now', today: 'Later today', customers: 'Customers' },
     dismissed: 'Off «Today»',
     snooze: 'Later',
     snoozeFor: { hour: 'In 1 h', evening: 'This evening', tomorrow: 'Tomorrow morning' },

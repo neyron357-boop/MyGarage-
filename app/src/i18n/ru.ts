@@ -2371,7 +2371,7 @@ export const ru = {
     serviceCars_other: '{{who}}: {{count}} машины — пора на сервис',
     notNeeded: 'Не нужно',
     // v0.99 (аудит Д22–Д25)
-    section: { now: 'Сейчас', today: 'Сегодня', customers: 'Клиентам' },
+    section: { now: 'Сейчас', today: 'Позже сегодня', customers: 'Клиентам' },
     dismissed: 'Убрано из «Сегодня»',
     snooze: 'Отложить',
     snoozeFor: { hour: 'Через 1 ч', evening: 'Вечером', tomorrow: 'Завтра утром' },
