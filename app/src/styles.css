@@ -8546,11 +8546,16 @@ html.desk .mark-layer-body {
   align-items: center;
   gap: 4px 8px;
 }
+/* The buttons of a job in «＋» of a chat (v1.20.4): under its words, from where they begin (the row has no picture). */
+.list-row[data-below] > .row-below:has(> .wa-quick-docs) {
+  padding-left: 0;
+}
 .wa-quick-docs {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 8px;
+  margin-top: 8px;
 }
 .wa-quick-docs .chip {
   display: inline-flex;

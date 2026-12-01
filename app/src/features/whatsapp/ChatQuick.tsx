@@ -140,7 +140,9 @@ function AnyQuick({ chatId, opened, onClose, onFiles }: { chatId: string; opened
                       {b.customer.name && <span>{b.customer.name}</span>}
                     </span>
                   }
-                  right={
+                  // Under the row, not beside it (v1.20.4, design audit 01/12, W1–W2): beside it they took the row's width — «№354» stood
+                  // letter by letter, the title of the next rows was gone.
+                  below={
                     <span className="wa-quick-docs">
                       {lines && (
                         <button type="button" className="chip" disabled={busy} onClick={() => sendList(b)} data-wa-quick-doc="list">
@@ -331,7 +333,9 @@ function CustomerQuick({ chatId, quick, desk, at, opened, onClose, onFiles }: { 
                       {carOf(b) && <span>{carOf(b)}</span>}
                     </span>
                   }
-                  right={
+                  // Under the row, not beside it (v1.20.4, design audit 01/12, W1–W2): beside it they took the row's width — «№354» stood
+                  // letter by letter, the title of the next rows was gone.
+                  below={
                     <span className="wa-quick-docs">
                       {jobActs(b).map((a) => (
                         <button
