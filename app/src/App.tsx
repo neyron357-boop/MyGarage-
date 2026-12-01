@@ -66,7 +66,6 @@ import { useKeyboardHarmony } from './ui/keyboardHarmony';
 import { useEscapeClosesTopSheet } from './ui/escapeTop';
 import { useSheetSwipe } from './ui/sheetSwipe';
 import { PhoneStack, useScreenTitle, useViewportSync } from './ui/stack';
-import { flushPlace, forgetRestored, notePlace } from './ui/place';
 import { DeskContext, DeskKeys, DeskMenu, DeskPaneContext, MOD_KEY, deskPage, deskScreenKey, setActivePane, sheetOpen, useDeskShell, useDeskWheel, type DeskPaneInfo } from './ui/desk';
 import { DeskTips } from './ui/deskTips';
 import { closeTab, DeskTabContext, focusTab, MAIN_TAB, moveTab, noteTab, openTab, scrollOfTab, useDeskTab, useDeskTabs, type DeskTab } from './ui/deskTabs';
@@ -716,21 +715,6 @@ function MainTab({ front, slot }: { front: boolean; slot: HTMLElement | null }) 
     if (!twin && front) setActivePane('main');
   }, [twin, front]);
   useEffect(() => noteTab(MAIN_TAB, { path: location.pathname + location.search }), [location.pathname, location.search]);
-  // The window's screen comes back when the installed app is opened again the same day (v1.21, ui/place.ts).
-  const firstKey = useRef(location.key);
-  useEffect(() => {
-    if (location.key !== firstKey.current) forgetRestored();
-    notePlace('desk', [{ pathname: location.pathname, search: location.search, hash: location.hash, key: location.key }]);
-  }, [location.pathname, location.search, location.hash, location.key]);
-  useEffect(() => {
-    const away = () => document.visibilityState === 'hidden' && flushPlace();
-    document.addEventListener('visibilitychange', away);
-    window.addEventListener('pagehide', flushPlace);
-    return () => {
-      document.removeEventListener('visibilitychange', away);
-      window.removeEventListener('pagehide', flushPlace);
-    };
-  }, []);
   return (
     <>
       <ScrollManager active={front} />

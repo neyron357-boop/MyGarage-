@@ -6,8 +6,6 @@ const { chromium } = require('playwright');
  * goes everywhere as before — screens, a sheet and Back, a tab, the swipe from the edge, a reload — while the browser's own
  * history never gets one page more (WebKit then has nowhere to swipe to).
  *
- * v1.21: with `mygarage.place.on = 1` — the place left comes back when the app is opened again (ui/place.ts).
- *
  * Usage: start the dev server afresh (npm run dev -- --port 5173), then: node e2e/vhistory.cjs (BASE_URL to aim elsewhere).
  */
 const BASE = process.env.BASE_URL || 'http://localhost:5173/';
@@ -131,57 +129,6 @@ async function launch() {
   await T('.nav-back').tap();
   await T('.job-row').first().waitFor({ timeout: 5000 });
   check(true, '«‹» after a reload leads to the board');
-
-  // v1.21 (ui/place.ts, the owner: «свернул, но не закрыл — при открытии с того же места»): the installed app unloaded by
-  // iOS and opened again at its first address is back where it was left — the job in front, the board under it on its
-  // tab, the job's scroll; «‹» leads to that board. A launch at another address (a notification) opens there; a place
-  // left yesterday — the board, as a new day.
-  await p.evaluate(() => localStorage.setItem('mygarage.place.on', '1'));
-  await p.reload();
-  await T('.job-row').first().waitFor({ timeout: 60000 });
-  await wait(600);
-  await T('[data-quick="inwork"]').tap();
-  await wait(500);
-  await T('.job-row').first().tap();
-  await p.waitForFunction(() => /^#\/orders\/[^/?]+$/.test(location.hash), null, { timeout: 5000 });
-  await T('.list-row').first().waitFor({ timeout: 10000 });
-  await wait(900);
-  const left = await p.evaluate(() => {
-    const s = document.querySelector('.screen[data-role="top"] > .screen-scroll');
-    s.scrollTop = Math.min(120, s.scrollHeight - s.clientHeight);
-    return { hash: location.hash, scroll: Math.round(s.scrollTop) };
-  });
-  await wait(1100);
-  await p.goto(BASE);
-  await T('.list-row').first().waitFor({ timeout: 60000 });
-  await wait(1500);
-  const back = await p.evaluate(() => ({
-    hash: location.hash,
-    roles: [...document.querySelectorAll('.stack > .screen')].map((s) => s.dataset.role),
-    scroll: Math.round(document.querySelector('.screen[data-role="top"] > .screen-scroll').scrollTop),
-    steps: history.length,
-  }));
-  check(back.hash === left.hash && back.roles.join() === 'below,top' && back.steps === 2, 'opened again: the job in front, the board under it');
-  check(left.scroll > 0 && Math.abs(back.scroll - left.scroll) <= 2, `the job's scroll back (${left.scroll} → ${back.scroll})`);
-  await T('.nav-back').tap();
-  await T('.job-row').first().waitFor({ timeout: 5000 });
-  await wait(600);
-  check((await T('[data-quick="inwork"]').getAttribute('aria-selected')) === 'true' && (await p.evaluate(() => location.hash)) === '#/', '«‹»: the board, on the tab it was left on');
-  await p.goto(BASE + '?from=push#/money');
-  await wait(1500);
-  check((await p.evaluate(() => [location.hash, document.querySelectorAll('.stack > .screen').length].join())) === '#/money,1', 'opened at another address: that screen, nothing brought back');
-  await p.evaluate(() => {
-    localStorage.setItem('mygarage.place.on', '0');
-    const place = JSON.parse(localStorage.getItem('mygarage.place'));
-    place.steps.push({ pathname: '/orders/x', search: '', hash: '', key: 'k-yesterday' });
-    place.at = Date.now() - 30 * 3600 * 1000;
-    localStorage.setItem('mygarage.place', JSON.stringify(place));
-  });
-  await p.goto(BASE + '?day=2');
-  await p.evaluate(() => localStorage.setItem('mygarage.place.on', '1'));
-  await p.reload();
-  await T('.job-row').first().waitFor({ timeout: 60000 });
-  check((await p.evaluate(() => [location.hash, document.querySelectorAll('.stack > .screen').length].join())) === ',1', 'left yesterday: a new day on the board');
 
   check(!errors.length, 'no errors in the console' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await browser.close();

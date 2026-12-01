@@ -614,37 +614,9 @@ function useChatScroll(fill: React.RefObject<HTMLDivElement>, count: number) {
 
 /**
  * What was typed and not sent yet, per job: the composer goes away with its tab (a swipe or a tap to the job) and
- * comes back with the text where it was left — and on the device (v1.21): the app unloaded by iOS in the background and
- * opened again still has it (as a WhatsApp chat's draft).
+ * comes back with the text where it was left.
  */
-const DRAFTS_KEY = 'mygarage.noteDrafts';
-const drafts = (() => {
-  const map = new Map<string, string>();
-  try {
-    const kept = JSON.parse(localStorage.getItem(DRAFTS_KEY) ?? '{}') as Record<string, unknown>;
-    for (const [id, text] of Object.entries(kept ?? {})) if (typeof text === 'string' && text) map.set(id, text);
-  } catch {
-    // nothing kept
-  }
-  return map;
-})();
-let keepTimer = 0;
-const writeDrafts = () => {
-  window.clearTimeout(keepTimer);
-  keepTimer = 0;
-  try {
-    // The newest 30 jobs' drafts: an old one forgotten is a line typed somewhere long ago.
-    localStorage.setItem(DRAFTS_KEY, JSON.stringify(Object.fromEntries(Array.from(drafts).slice(-30))));
-  } catch {
-    // storage full: kept while the app is open
-  }
-};
-// Not on every key: a moment after the typing — and at once when the app is put away.
-const keepDrafts = () => {
-  window.clearTimeout(keepTimer);
-  keepTimer = window.setTimeout(writeDrafts, 400);
-};
-if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && keepTimer && writeDrafts());
+const drafts = new Map<string, string>();
 
 /**
  * The bottom of the chat: "+" (photos and videos from the phone), the text, the camera and the voice. Answering a
@@ -670,10 +642,8 @@ function Composer({
   const [text, setShown] = useState(() => drafts.get(orderId) ?? '');
   const setText = (v: string) => {
     setShown(v);
-    // The latest typed last (the oldest are the ones let go when there are too many).
-    drafts.delete(orderId);
     if (v) drafts.set(orderId, v);
-    keepDrafts();
+    else drafts.delete(orderId);
   };
   const rec = useRecorder();
   const gallery = useRef<HTMLInputElement>(null);
