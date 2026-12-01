@@ -5,6 +5,7 @@ import { formatPlate } from '../domain/plates';
 import type { JobNote, Order, Vehicle, Customer } from '../domain/types';
 import { waAutoOf } from '../domain/waAuto';
 import { kindOf, type WaMessage } from '../domain/whatsapp';
+import { groupWorthNoting } from '../domain/workTalk';
 import { aiGroupNotes, aiOn, aiVoiceText } from './ai';
 import { keepNotesThrough, notesThroughOf } from './chatStudy';
 import { claimOnce } from './claim';
@@ -101,6 +102,11 @@ async function readNow(opts: { now?: boolean }): Promise<number> {
   if (!fresh.length) return 0;
   const last = fresh.at(-1)!;
   if (!opts.now && Date.now() - last.t < QUIET_MS && fresh.length < MANY) return 0;
+  // v1.19.9: nothing said but «ok», a sticker or the app's own reports — read up to here, no question to the AI
+  if (!groupWorthNoting(fresh)) {
+    await keepNotesThrough(g.chat, last.t);
+    return 0;
+  }
   // one device reads it (the same first message — the same claim on every device)
   if (!(await claimOnce(`worknote:${g.chat}:${fresh[0].id}`))) return 0;
   // voice messages written down (three minutes at most)

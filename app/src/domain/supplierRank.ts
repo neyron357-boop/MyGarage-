@@ -207,7 +207,9 @@ export type Why =
   /** v0.91.6: one of the garage's main suppliers. */
   | { kind: 'top' }
   /** v1.15: it deals with the parts of the car's country (Japanese, Korean, American…). */
-  | { kind: 'origin'; origin: Origin };
+  | { kind: 'origin'; origin: Origin }
+  /** v1.19.9: it said «нет в наличии» about this part for this car a few days ago (domain/saidNo.ts). */
+  | { kind: 'saidNo'; part: string; at: string };
 
 export interface Ranked {
   supplier: Supplier;
@@ -411,9 +413,28 @@ export function rankForJob(list: Supplier[], use: Map<string, SupplierUse>, hist
   });
   // The one that does not answer (the manager's «silent») last whatever it sold and whatever its country (v1.16.1: with the
   // country's weight one that sold the part for this car could come above a shop of other countries).
-  const silent = (r: Ranked) => (r.supplier.mark === 'silent' ? 1 : 0);
-  ranked.sort((a, b) => silent(a) - silent(b) || b.score - a.score || buys(b.use) - buys(a.use) || a.supplier.name.localeCompare(b.supplier.name));
+  ranked.sort(byRank);
   return ranked;
+}
+
+const silent = (r: Ranked) => (r.supplier.mark === 'silent' ? 1 : 0);
+const byRank = (a: Ranked, b: Ranked) => silent(a) - silent(b) || b.score - a.score || buys(b.use) - buys(a.use) || a.supplier.name.localeCompare(b.supplier.name);
+
+/** v1.19.9: how far down one that said «нет» about the part lately goes — below every fit but «Не отвечает», above nothing it sold. */
+export const SAID_NO = 4000;
+
+/**
+ * The list with those who said «нет в наличии» lately about one of the job's parts for this car (domain/saidNo.ts `saidNoFor`):
+ * its reason said, its place lowered (`SAID_NO`) — whatever it sold, it said it has none now.
+ */
+export function withSaidNo(ranked: Ranked[], no: Map<string, { part: string; at: string }>): Ranked[] {
+  if (!no.size) return ranked;
+  return ranked
+    .map((r) => {
+      const n = no.get(r.supplier.id);
+      return n ? { ...r, score: r.score - SAID_NO, why: [...r.why, { kind: 'saidNo' as const, part: n.part, at: n.at }] } : r;
+    })
+    .sort(byRank);
 }
 
 /** A supplier with a reason to be asked for this job (on it, its make, its part, its stars, how it answers). */

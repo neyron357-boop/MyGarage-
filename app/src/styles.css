@@ -11842,6 +11842,13 @@ button.supplier-papers .supplier-stats {
 .ask-check[data-again] {
   color: var(--mantine-color-orange-6);
 }
+/* v1.19.9: said «нет в наличии» about this part for this car lately */
+.ask-row-no {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--mantine-color-orange-7);
+  overflow-wrap: anywhere;
+}
 .ask-row-note[data-asked] {
   color: var(--app-label-3);
   white-space: nowrap;

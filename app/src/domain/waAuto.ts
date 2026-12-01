@@ -96,6 +96,8 @@ export interface WaAuto {
     prefer: 'oem' | 'cheap';
     /** v1.10: asked in turn — how long a supplier is given before the next one is asked, minutes. */
     turnMin: number;
+    /** v1.19.9: days a supplier's «нет в наличии» about a part for a make is remembered — it is not picked and stands low (0 — off). */
+    noDays: number;
     /** The settings' version (v0.86: an answer's prices are the line's cost by default — set once). */
     v?: number;
   };
@@ -115,7 +117,7 @@ export const WA_AUTO: WaAuto = {
   chats: { notes: true },
   boss: { on: true, lang: 'en', estimate: true, invoice: true, payment: true, income: true, expense: true, pdf: true, photo: true, daily: true },
   wash: { on: true, words: WASH_WORDS, caption: 'CAR WASH', plate: false },
-  ask: { gapSec: 8, max: 15, read: true, prices: 'cost', vat: 'net', prefer: 'oem', turnMin: 20, v: ASK_V },
+  ask: { gapSec: 8, max: 15, read: true, prices: 'cost', vat: 'net', prefer: 'oem', turnMin: 20, noDays: 7, v: ASK_V },
 };
 
 type Deep<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends unknown[] ? T[K] : Partial<T[K]>) : T[K] };
@@ -136,6 +138,7 @@ export function waAutoOf(kept?: Deep<WaAuto> | null): WaAuto {
   out.client.photos = Math.min(4, Math.max(0, Math.round(out.client.photos)));
   out.ask.gapSec = Math.min(60, Math.max(3, Math.round(out.ask.gapSec)));
   out.ask.max = Math.min(30, Math.max(1, Math.round(out.ask.max)));
+  out.ask.noDays = Math.min(30, Math.max(0, Math.round(Number(out.ask.noDays) || 0)));
   if ((k.ask?.v ?? 0) < ASK_V && out.ask.prices === 'offers') out.ask.prices = 'cost';
   out.ask.v = ASK_V;
   return out;

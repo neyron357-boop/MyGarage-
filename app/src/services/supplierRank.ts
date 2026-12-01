@@ -3,10 +3,13 @@ import { nowIso } from '../domain/dates';
 import { byPosition, itemTitle, lineName } from '../domain/items';
 import { partOfLine } from '../domain/papers';
 import { rateSeen, seenOf } from '../domain/chatStudy';
-import { buys, knowOf, pickTop, rankForJob, rankSuppliers, relevance, supplierUse, useOf, type BoughtLine, type Ranked, type SupplierKnow, type SupplierUse, type TopCandidate } from '../domain/supplierRank';
+import { buys, knowOf, pickTop, rankForJob, withSaidNo, rankSuppliers, relevance, supplierUse, useOf, type BoughtLine, type Ranked, type SupplierKnow, type SupplierUse, type TopCandidate } from '../domain/supplierRank';
 import type { ChatFact, Lang, OrderItem, Supplier, Vehicle } from '../domain/types';
 import { chatIdOf, chatRole, waDigits, type ChatRoles, type WaChat, type Who } from '../domain/whatsapp';
 import { AppError } from './errors';
+import { noesOf, saidNoFor } from '../domain/saidNo';
+import { waAutoOf } from '../domain/waAuto';
+import { getSettings } from './settings';
 import { loadChatRoles, loadPeople, waStore } from './whatsapp';
 
 /*
@@ -193,14 +196,35 @@ export async function suppliersForJob(orderId: string, lang: Lang): Promise<{ pa
   const sellers = withChats.filter((s) => !s.service);
   const doers = withChats.filter((s) => !!s.service);
   const marked = (list: Ranked[]) => list.map((r) => (chatOf.has(r.supplier.id) ? { ...r, chat: chatOf.get(r.supplier.id) } : r));
+  // v1.19.9: who said «нет в наличии» lately about one of these parts for this car — low, not picked by the sheet
+  const no = await recentNoes(vehicle, partLines.map((i) => itemTitle(i, 'en')), now);
   return {
-    parts: marked(rankForJob(sellers, use, history, { make: vehicle?.make, model: vehicle?.model, parts: partLines.map(named), onJob }, now, know, topOf)),
+    parts: marked(withSaidNo(rankForJob(sellers, use, history, { make: vehicle?.make, model: vehicle?.model, parts: partLines.map(named), onJob }, now, know, topOf), no)),
     contractors: handed.length ? marked(rankForJob(doers, use, history, { make: vehicle?.make, model: vehicle?.model, parts: handed.map(named), onJob }, now, know, topOf)) : [],
     // Taken off the list by the manager (v0.71): folded under it, to bring back.
     off: all.filter((s) => s.mark === 'off').sort((a, b) => a.name.localeCompare(b.name)),
     partLines,
     vehicle,
   };
+}
+
+/**
+ * v1.19.9: the suppliers' «нет» about these parts for this car within the days set (`ask.noDays`): the requests of the jobs made
+ * in the last two months (a request is a job's, the job is older than it), this one's own included — its earlier request.
+ */
+async function recentNoes(vehicle: Vehicle | undefined, parts: string[], now: string): Promise<Map<string, { part: string; at: string }>> {
+  const days = waAutoOf((await getSettings()).waAuto).ask.noDays;
+  if (!days || !vehicle?.make || !parts.length) return new Map();
+  const since = new Date(Date.parse(now) - (days + 60) * 86_400_000).toISOString();
+  const jobs = (await db.orders.where('createdAt').above(since).toArray()).filter((o) => o.asks?.length);
+  if (!jobs.length) return new Map();
+  const ids = jobs.map((o) => o.id);
+  const [items, cars] = await Promise.all([db.items.where('orderId').anyOf(ids).toArray(), db.vehicles.bulkGet([...new Set(jobs.map((o) => o.vehicleId))])]);
+  const car = new Map(cars.filter((v): v is Vehicle => !!v).map((v) => [v.id, v]));
+  const byJob = new Map<string, OrderItem[]>();
+  for (const i of items) byJob.set(i.orderId, [...(byJob.get(i.orderId) ?? []), i]);
+  const noes = noesOf(jobs.map((o) => ({ order: o, items: byJob.get(o.id) ?? [], vehicle: car.get(o.vehicleId) })));
+  return saidNoFor(noes, { make: vehicle.make, model: vehicle.model, parts }, now, days);
 }
 
 /** The manager's mark on a supplier (v0.71: good, silent, off — or none). Returns the one it had (for «Отменить»). */

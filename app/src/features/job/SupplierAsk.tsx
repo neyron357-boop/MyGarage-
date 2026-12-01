@@ -111,7 +111,7 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
     if (!opened || !data || preset.current) return;
     preset.current = true;
     // v1.09: not those already asked on this job
-    const bought = data.parts.filter((r) => r.supplier.mark !== 'off' && !!r.supplier.phone && !beforeOf(r) && r.why.some((w) => w.kind === 'sold' && !!w.model)).slice(0, 3);
+    const bought = data.parts.filter((r) => r.supplier.mark !== 'off' && !!r.supplier.phone && !beforeOf(r) && !saidNoOf(r) && r.why.some((w) => w.kind === 'sold' && !!w.model)).slice(0, 3);
     if (bought.length) {
       autoPicked.current = new Set(bought.map((r) => r.supplier.id));
       setWho(new Set(bought.map((r) => r.supplier.id)));
@@ -165,7 +165,7 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
   // The picked ones stay in sight whatever is searched.
   const pickedRows = sellers.filter((r) => who.has(r.supplier.id) && !shown.includes(r));
   // The best three with a number to write to.
-  const best = useMemo(() => sellers.filter((r) => !!r.supplier.phone && waTarget(r.supplier).state !== 'none').slice(0, 3).map((r) => r.supplier.id), [sellers]);
+  const best = useMemo(() => sellers.filter((r) => !!r.supplier.phone && !saidNoOf(r) && waTarget(r.supplier).state !== 'none').slice(0, 3).map((r) => r.supplier.id), [sellers]);
   const text = b.vehicle && asked.length ? partsRequestText(b.vehicle, asked, { from: settings?.name }) : '';
   const toggle = (set: Set<string>, id: string) => {
     const n = new Set(set);
@@ -394,6 +394,20 @@ function whyWords(r: Ranked, t: (k: string, o?: Record<string, unknown>) => stri
   return out.slice(0, 4).join(' · ');
 }
 
+/** v1.19.9: its «нет в наличии» lately about one of the job's parts for this car (domain/saidNo.ts). */
+const saidNoOf = (r: Ranked) => r.why.find((w): w is Extract<Why, { kind: 'saidNo' }> => w.kind === 'saidNo');
+
+function SaidNo({ no }: { no: { part: string; at: string } }) {
+  const { t } = useTranslation();
+  const d = dayShort(no.at);
+  const when = d.word ? t(`common.${d.word}`) : d.text;
+  return (
+    <span className="ask-row-no" data-ask-no>
+      {t('ask.saidNo', { part: no.part, when })}
+    </span>
+  );
+}
+
 /** Where a supplier's WhatsApp stands, in a few words under its name (v1.08). */
 function WaState({ s, checking }: { s: Supplier; checking?: boolean }) {
   const { t } = useTranslation();
@@ -447,6 +461,7 @@ function SupplierPick({ r, on, onTap, link, checking, before, fresh, of, place }
   const { t } = useTranslation();
   const s: Supplier = r.supplier;
   const why = whyWords(r, t);
+  const no = saidNoOf(r);
   const chat = r.chat ?? chatIdOf(s.phone);
   return (
     <div className="ask-row-wrap">
@@ -464,6 +479,8 @@ function SupplierPick({ r, on, onTap, link, checking, before, fresh, of, place }
         <span className="ask-row-main">
           <span className="ask-row-name supplier-name-text">{s.name}</span>
           {why && <span className="ask-row-why">{why}</span>}
+          {/* v1.19.9: it said «нет в наличии» about this part for this car lately — orange, low on the list, not picked by itself */}
+          {no && <SaidNo no={no} />}
           {/* v1.08: its WhatsApp — on it (the number it goes to), being checked, or none of its numbers on it */}
           {!r.chat && !before && <WaState s={s} checking={checking} />}
           {before && <AskedState before={before} on={on} fresh={fresh ?? 0} of={of ?? 0} />}
