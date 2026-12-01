@@ -341,29 +341,64 @@ export function aiAfterPart(itemId: string) {
  */
 export function aiAfterLine(itemId: string) {
   void (async () => {
-    await aiFixPartName(itemId);
+    // v1.19.5: a look that failed (the AI away) is remembered here — `sweepNames` asks again for it, and for nothing else
+    if ((await aiFixPartName(itemId)) === undefined) namePending(itemId, true);
+    else namePending(itemId, false);
     const item = await db.items.get(itemId);
     if (item) await aiLabourName(item.orderId);
   })();
 }
 
+/** The lines whose look failed on this device (v1.19.5), with when — a week at most. */
+const PENDING = 'mygarage.namePending';
+/** Where the device keeps nothing (private mode, the tests): asked again only while the app is open. */
+let pendingHere: Record<string, number> = {};
+function pendingNames(): Record<string, number> {
+  let raw: Record<string, number> = pendingHere;
+  try {
+    if (typeof localStorage !== 'undefined') raw = JSON.parse(localStorage.getItem(PENDING) || '{}') as Record<string, number>;
+  } catch {
+    // as kept here
+  }
+  const week = Date.now() - 7 * 86_400_000;
+  return Object.fromEntries(Object.entries(raw).filter(([, at]) => typeof at === 'number' && at > week));
+}
+function namePending(itemId: string, on: boolean) {
+  const now = pendingNames();
+  if (on) now[itemId] = Date.now();
+  else if (!(itemId in now)) return;
+  else delete now[itemId];
+  pendingHere = now;
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(PENDING, JSON.stringify(now));
+  } catch {
+    // kept here only
+  }
+}
+
 /**
- * v1.19: the lines whose name was never looked at — the AI away when they were added (no network, the server restarting, a
- * busy model): a failed look marked nothing, and nothing asked again, so such a line kept its typo for ever. Now: the draft
- * lines of the open jobs touched within a week, not looked at in their present words — looked at again, a few at a time, when
- * the app starts, comes back, and every 10 minutes. A line asked and failed waits for the next round.
+ * v1.19: a line added by hand whose name the AI could not look at then (no network, the server restarting, a busy model) — a
+ * failed look marked nothing and nothing asked again, so the line kept its typo for ever. v1.19.5: only those lines, remembered on
+ * this device when their look failed (`namePending`) — not every line never looked at (a document carried over keeps its paper's
+ * words): looked at again, a few at a time, when the app starts, comes back, and every 10 minutes; still a draft in the same words.
  */
 export async function sweepNames(max = 8): Promise<number> {
-  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
-  const open = (await db.orders.where('stage').noneOf(['closed', 'cancelled']).toArray()).filter((o) => (o.updatedAt ?? '') >= since).map((o) => o.id);
-  if (!open.length) return 0;
-  const items = await db.items.where('orderId').anyOf(open).toArray();
-  const todo = items.filter((i) => {
-    const typed = i.titleRu || i.titleEn || '';
-    return i.kind !== 'discount' && i.approvalState === 'draft' && !!typed.trim() && !namedByParts(i) && i.aiName?.from !== typed && i.aiName?.to !== typed;
-  });
+  const ids = Object.keys(pendingNames());
+  if (!ids.length) return 0;
   let n = 0;
-  for (const i of todo.slice(0, max)) if ((await aiFixPartName(i.id)) !== undefined) n++;
+  for (const id of ids.slice(0, max)) {
+    const i = await db.items.get(id);
+    const typed = i?.titleRu || i?.titleEn || '';
+    if (!i || i.approvalState !== 'draft' || !typed.trim() || i.aiName?.from === typed || i.aiName?.to === typed) {
+      namePending(id, false);
+      continue;
+    }
+    const r = await aiFixPartName(id);
+    if (r !== undefined) {
+      namePending(id, false);
+      n++;
+    }
+  }
   return n;
 }
 

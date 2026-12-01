@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
-import { aiAfterPart, aiFixPartName, aiReadVin, aiWorking, onAiNotice, setAiTransport, sweepNames, type AiNotice } from './ai';
+import { aiAfterLine, aiAfterPart, aiFixPartName, aiReadVin, aiWorking, onAiNotice, setAiTransport, sweepNames, type AiNotice } from './ai';
 import { updateVehicle } from './customers';
 import { addItem } from './estimate';
 import { checkIn } from './orders';
@@ -195,7 +195,11 @@ describe('the AI looks at a part', () => {
       throw new Error('offline');
     });
     const line = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'shockabsorbr front', qty: 1, unitPriceFils: 0 });
-    expect(await aiFixPartName(line.id)).toBeUndefined();
+    // a line of a document carried over, never looked at: not the sweep's (v1.19.5)
+    const paper = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'shok absorbr rear', qty: 1, unitPriceFils: 0 });
+    aiAfterLine(line.id);
+    await until(async () => !aiWorking(`name:${line.id}`));
+    await new Promise((r) => setTimeout(r, 30));
     expect((await db.items.get(line.id))!.aiName).toBeUndefined();
     // back online: the sweep looks at it
     setAiTransport(async (path, body) => {
@@ -204,6 +208,7 @@ describe('the AI looks at a part', () => {
     });
     expect(await sweepNames()).toBe(1);
     expect((await db.items.get(line.id))!.titleEn).toBe('SHOCK ABSORBER FRONT');
+    expect((await db.items.get(paper.id))!.titleEn).toBe('SHOK ABSORBR REAR');
     // looked at: not asked again
     asked = [];
     expect(await sweepNames()).toBe(0);
