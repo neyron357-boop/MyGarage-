@@ -3250,12 +3250,14 @@ html .job-tabs .scroll-tabs button[data-tint='green'][role='tab'] .count {
   top: auto;
   margin: 0;
 }
+/* v1.20.1 (design audit 01/12, Д1): solid down to the bar's own bottom, the fade only under it — the fade used to
+   start 12 pt inside the bar, and the content showed as a ghost line right under the small title. */
 .screen-nav > .nav-bar::before {
-  bottom: -18px;
+  bottom: -16px;
   background: linear-gradient(
     to bottom,
     var(--app-canvas) 0%,
-    var(--app-canvas) calc(100% - 30px),
+    var(--app-canvas) calc(100% - 16px),
     color-mix(in srgb, var(--app-canvas) 0%, transparent) 100%
   );
   -webkit-backdrop-filter: none;
@@ -5530,13 +5532,15 @@ html.desk .wa-pending {
 .job-tabs::before {
   content: '';
   position: absolute;
-  inset: 0 0 -18px;
+  inset: 0 0 -16px;
   z-index: -1;
   pointer-events: none;
+  /* Solid to the tabs' own bottom, the fade only under it (v1.20.1, design audit 01/12, З9: a line's name showed
+     as a ghost right under the tabs). */
   background: linear-gradient(
     to bottom,
     var(--app-canvas) 0%,
-    var(--app-canvas) calc(100% - 26px),
+    var(--app-canvas) calc(100% - 16px),
     color-mix(in srgb, var(--app-canvas) 0%, transparent) 100%
   );
   opacity: 0;

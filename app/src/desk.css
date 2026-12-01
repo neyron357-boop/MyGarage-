@@ -397,9 +397,8 @@ html.desk .desk-bar::before {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: color-mix(in srgb, var(--app-canvas) 84%, transparent);
-  -webkit-backdrop-filter: saturate(180%) blur(18px);
-  backdrop-filter: saturate(180%) blur(18px);
+  /* Opaque (v1.20.1, design audit 01/12, П4): at 84 % the board's tabs showed through the title on «Холст». */
+  background: var(--app-canvas);
   box-shadow: 0 0.5px 0 var(--app-hairline);
   opacity: 0;
   transition: opacity var(--dur-2) ease;
