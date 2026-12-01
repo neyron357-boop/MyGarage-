@@ -12028,3 +12028,35 @@ button.supplier-papers .supplier-stats {
   color: var(--mantine-color-green-7);
   font-weight: 500;
 }
+/* v1.18.9 (stress audit 30/11, И5): one mark for a figure the app set itself — the same wand and colour everywhere. */
+.app-set {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--mantine-color-teal-light-color);
+  font-weight: 500;
+}
+.app-set .qty-by-name,
+.app-set .line-by-reply,
+.app-set .labour-guess {
+  color: inherit;
+}
+
+/* v1.18.9 (stress audit 30/11, И6): the touch of 44 pt where an iPhone 12 found less — the job card's «Жалоба» and «Водитель»
+   rows (20 pt), the job's «Основная / Заметки» (32 pt), a board card's «Смета» (21 pt), the chips (36–38 pt). */
+@media (pointer: coarse) {
+  .job-complaint {
+    min-height: 44px;
+    align-items: center;
+  }
+  html:not(.desk) .scroll-tabs[data-segmented] button,
+  html:not(.desk) .scroll-tabs[data-segmented] button[data-active='true'] {
+    min-height: 40px;
+  }
+  .job-card-doc::after {
+    inset: -12px -8px !important;
+  }
+  .chip {
+    min-height: 44px;
+  }
+}

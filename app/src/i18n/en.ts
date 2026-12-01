@@ -1380,6 +1380,7 @@ export const en: typeof ru = {
   },
   job: {
     addedLine: 'Added: {{name}}',
+    showCar: 'The car and the customer',
     labourGone: 'Labour charge taken off',
     byReply: 'reply · {{who}} · {{time}}',
     priceMovedBy: 'Price moved by an answer of {{who}}',
@@ -1616,6 +1617,7 @@ export const en: typeof ru = {
     monthInvoices: 'Invoices of the month',
   },
   // v0.70: a part's name asks for more than its quantity («LEFT & RIGHT» × 1).
+  appSet: { name: 'The quantity — from the name', reply: 'The cost — from a supplier answer', history: 'From the garage history', costHistory: 'cost by history' },
   qty: {
     byName: '×{{n}} · from the name',
     says: 'The name says {{n}}',

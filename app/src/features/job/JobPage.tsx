@@ -17,6 +17,8 @@ import { IconHelpCircle,
   IconCash,
   IconCashOff,
   IconAlertTriangle,
+  IconChevronDown,
+  IconWand,
   IconCheck,
   IconChecks,
   IconCircle,
@@ -92,6 +94,7 @@ import { addItem, ensureLabourLine, updateItem } from '../../services/estimate';
 import { onLabourGone } from '../../services/labourLine';
 import { onAnswerMoved } from '../../services/waAsk';
 import { NotGoneRows } from '../whatsapp/NotGone';
+import { undoLeave } from '../../services/flow';
 import { amendInvoice, answerLines, approveAll, carArrived, dropLine, leaveOnDebt, lineDone, phaseOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack } from '../../services/flow';
 import { invoiceTemplate, partNamesText, quoteReminder, reportText, simpleMessage, whatsappUrl } from '../../services/messages';
 import { waReady } from '../../services/whatsapp';
@@ -695,6 +698,19 @@ async function answerOne(i: OrderItem, decision: 'approve' | 'decline', t: TFunc
   );
 }
 
+/**
+ * A figure the app set itself (v1.18.9, stress audit И5): one mark for all — the quantity read off the name, a supplier's answer's
+ * cost, the history's cost or labour price; its words say from where (the title says more). Gone once a person types the figure.
+ */
+function AppSet({ from, title, children }: { from: 'name' | 'reply' | 'history'; title: string; children: ReactNode }) {
+  return (
+    <span className="app-set" data-app-set={from} title={title}>
+      <IconWand size={13} stroke={2.2} aria-hidden />
+      {children}
+    </span>
+  );
+}
+
 /** True for a moment after `on` turns true while the screen is open (not when it opens so; undefined — not read yet). */
 function useFreshStep(on: boolean | undefined, ms = 1200): boolean {
   const [fresh, setFresh] = useState(false);
@@ -886,6 +902,8 @@ export function JobPage() {
   // Paid in full: «Выдать» takes the place of «Оплата» — a moment before it can be tapped, so the second tap of habit
   // does not hand the car over (v1.18.2, audit Г7).
   const outFresh = useFreshStep(phase ? phase === 'out' : undefined);
+  // The car's card opened by a tap on its folded row (И1) — for this job, while the screen is open.
+  const [carOpen, setCarOpen] = useState(false);
   // «Согласен лично» in two taps (v1.18.5, stress audit В7: the round ✓ sat by «Клиенту» under the thumb, and «Готово» took its
   // place at once): the first turns it into «Согласен лично · N», the second agrees; it folds back by itself.
   const [agreeArmed, setAgreeArmed] = useState(false);
@@ -1210,22 +1228,33 @@ export function JobPage() {
         i.kind === 'part' && i.qty !== 1 ? `${i.qty} × ${formatAed(unitGross(i), lang, false)}` : '',
         // The quantity the app read off the name (v1.18.4, Б1): said, until it is typed by hand.
         i.qtyByName && i.qtyByName === i.qty && (
-          <span key="qty-name" className="qty-by-name" data-qty-by-name={i.qty}>
-            {t('qty.byName', { n: i.qty })}
-          </span>
+          <AppSet key="qty-name" from="name" title={t('appSet.name')}>
+            <span className="qty-by-name" data-qty-by-name={i.qty}>
+              {t('qty.byName', { n: i.qty })}
+            </span>
+          </AppSet>
+        ),
+        // A cost the history put (v1.06) — the same mark as every figure the app set (v1.18.9, И5).
+        i.costFrom && i.costPriceFils === i.costFrom.fils && !i.costBy && (
+          <AppSet key="cost-history" from="history" title={t('appSet.history')}>
+            {t('appSet.costHistory')}
+          </AppSet>
         ),
         // Its cost put by a supplier's answer (v1.18.4, stress audit Б6): whose and when, until it is typed by hand.
         i.costBy?.who && i.costPriceFils === i.costBy.fils && (
-          <span key="by-reply" className="line-by-reply" data-by-reply>
-            {t('job.byReply', { who: shortSupplier(i.costBy.who), time: i.costBy.at ? dubaiTime(i.costBy.at) : '' })}
-          </span>
+          <AppSet key="by-reply" from="reply" title={t('appSet.reply')}>
+            <span className="line-by-reply" data-by-reply>
+              {t('job.byReply', { who: shortSupplier(i.costBy.who), time: i.costBy.at ? dubaiTime(i.costBy.at) : '' })}
+            </span>
+          </AppSet>
         ),
         // The labour charge priced by the garage's history (v0.90, #70) — said, until a price is typed by hand.
         i.labourGuess && i.unitPriceFils > 0 && i.unitPriceFils === i.labourGuess.fils && (
-          <span key="guess" className="labour-guess" data-labour-guess={i.labourGuess.basis} title={t('job.byHistoryN', { n: i.labourGuess.jobs })}>
-            <IconHistory size={13} stroke={2.2} aria-hidden />
-            {t('job.byHistory')}
-          </span>
+          <AppSet key="guess" from="history" title={t('job.byHistoryN', { n: i.labourGuess.jobs })}>
+            <span className="labour-guess" data-labour-guess={i.labourGuess.basis}>
+              {t('job.byHistory')}
+            </span>
+          </AppSet>
         ),
         // Its own discount (v0.82), in green.
         i.lineOff && (
@@ -1625,7 +1654,16 @@ export function JobPage() {
         <Button variant="default" leftSection={<IconCash size={18} />} onClick={() => setPay('payment')} style={{ flex: '0 0 auto' }}>
           {t('job.pay')}
         </Button>
-        <Button color="teal" loading={busy} leftSection={<IconKey size={20} />} onClick={() => run(async () => (await leaveOnDebt(oid), haptic('success')), 'debt.saved')} style={{ flex: 1 }}>
+        <Button color="teal" loading={busy} leftSection={<IconKey size={20} />} onClick={() =>
+            run(async () => {
+              const u = await leaveOnDebt(oid);
+              haptic('success');
+              // «Отменить» (v1.18.9, stress audit И2): the car back, the debt as it was.
+              undoToast(t('debt.saved'), t('common.undo'), () => void undoLeave(u));
+            })
+          }
+          style={{ flex: 1 }}
+        >
           {t('debt.give')}
         </Button>
       </Group>
@@ -1727,7 +1765,27 @@ export function JobPage() {
     );
 
   // The car and its customer: on a phone on top of the job, on a PC (v0.41) in the column beside its lines.
-  const carCard = (
+  // v1.18.9 (stress audit 30/11, И1: on an iPhone 12 the first line of the job was 620–650 pt down, «Итого» under the fold): on
+  // «Цена», «Ждём» and «В работе» a phone folds it to one row — the plate, the customer, the job's place — a tap opens it whole.
+  const compactCar = phone && !carOpen && (phase === 'price' || phase === 'wait' || phase === 'work');
+  const carCard = compactCar ? (
+    <Box className="surface job-car-compact" px="md" py="sm" mb="md" data-car-compact>
+      <Group gap="sm" wrap="nowrap" justify="space-between">
+        <UnstyledButton onClick={() => setCarOpen(true)} aria-expanded={false} aria-label={t('job.showCar')} style={{ flex: 1, minWidth: 0 }} className="job-car-compact-open">
+          <Group gap="sm" wrap="nowrap">
+            <PlateText plate={b.vehicle.plate} size="sm" />
+            <Text fw={500} lineClamp={1} style={{ minWidth: 0 }}>
+              {(c.type === 'company' && c.companyName ? c.companyName : c.name) || formatPhone(c.phone) || t('customer.noName')}
+            </Text>
+            <IconChevronDown size={18} color="var(--app-label-3)" style={{ flexShrink: 0 }} aria-hidden />
+          </Group>
+        </UnstyledButton>
+        <span style={{ flexShrink: 0 }}>
+          <JobPlacePill order={b.order} phase={phase} />
+        </span>
+      </Group>
+    </Box>
+  ) : (
     <Box className="surface" p="md" mb="lg">
       <CarCover vehicleId={b.vehicle.id} hideEmpty={!open} />
       <Group gap="sm" wrap="nowrap" justify="space-between">
