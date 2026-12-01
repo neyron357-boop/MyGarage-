@@ -20,6 +20,7 @@ import { db } from '../../db/db';
 import { notifications } from '@mantine/notifications';
 import { jobQuickNow, type JobQuick } from '../../ui/jobQuick';
 import { addSnap } from '../../services/snaps';
+import { SnapCamera } from './SnapCamera';
 import { undoToast } from '../../ui/components';
 
 /*
@@ -31,8 +32,8 @@ import { undoToast } from '../../ui/components';
  *   - «Приход», «Расход»: the money sheet;
  *   - «Камера» (v1.19.3, the owner: «убрать напоминание и заметки; добавить действие, которое сразу открывает камеру — фото или
  *     видео по выбору; снятое сохраняется сначала в одном месте как заметки, потом его можно переслать»): the phone's own
- *     camera, photo or video, — the shot kept in «Снимки» (services/snaps.ts), «Открыть» on its banner; by a slide (the
- *     phone's camera opens only for a tap) — the app's camera, a photo.
+ *     camera, photo or video, — the shot kept in «Снимки» (services/snaps.ts), «Открыть» on its banner; v1.22 — the app's camera
+ *     (features/quick/SnapCamera.tsx): photos and videos one after another, «Готово · N».
  * The actions run right in the finger's lift (touchend). On an iPhone each action the finger slides onto ticks (v0.68,
  * the user: «вибро отклик должен быть оригинальный iPhone»): a hidden switch under the finger (`slideTicksAvailable`).
  */
@@ -115,9 +116,17 @@ export function useQuickActions(live = false) {
       else receiptInput.current?.click();
     } else if (k === 'in') setSheet({ kind: k });
     else if (k === 'snap') {
-      if (slide && live && liveCameraAvailable()) setCam('snap');
+      // v1.22 (the owner: «мультиснимок, а также видео»): the app's camera, photos and videos one after another — a tap too; no
+      // camera of the app (plain http, a PC) — the phone's own / the file picker, several at once.
+      if (live && liveCameraAvailable()) setCam('snap');
       else snapInput.current?.click();
     }
+  };
+  /** The shots kept by the camera of «Снимки» (v1.22): said, with «Открыть». */
+  const snapsKept = (n: number) => {
+    if (!n) return;
+    haptic('success');
+    undoToast(t('snaps.kept', { count: n }), t('common.open'), () => navigate('/snaps'), { undo: false });
   };
   /** A shot kept in «Снимки» (v1.19.3): said, with «Открыть». */
   const snap = (files: File[]) => {
@@ -135,7 +144,7 @@ export function useQuickActions(live = false) {
       }
       if (!n) return;
       haptic('success');
-      undoToast(t('snaps.kept', { count: n }), t('common.open'), () => navigate('/snaps'));
+      undoToast(t('snaps.kept', { count: n }), t('common.open'), () => navigate('/snaps'), { undo: false });
     })();
   };
   // The phone's own camera closed without a photo: the sheet to type the expense.
@@ -166,7 +175,7 @@ export function useQuickActions(live = false) {
       <input ref={camera} type="file" accept="image/*" capture="environment" hidden data-quick-camera onChange={picked} />
       <input ref={receiptInput} type="file" accept="image/*" capture="environment" hidden data-quick-receipt onChange={pickedReceipt} />
       {/* v1.19.3: the phone's camera with its photo and video modes */}
-      <input ref={snapInput} type="file" accept="image/*,video/*" capture="environment" hidden data-quick-snap onChange={pickedSnap} />
+      <input ref={snapInput} type="file" accept="image/*,video/*" capture={live ? 'environment' : undefined} multiple hidden data-quick-snap onChange={pickedSnap} />
       {cam === 'plate' && (
         <LiveCamera
           label={t('quick.photo')}
@@ -176,7 +185,7 @@ export function useQuickActions(live = false) {
         />
       )}
       {cam === 'receipt' && <LiveCamera label={t('ai.receiptCamera')} onShot={receipt} onClose={() => (setCam(false), setSheet({ kind: 'out' }))} />}
-      {cam === 'snap' && <LiveCamera label={t('quick.snap')} onShot={(f) => snap([f])} onClose={() => setCam(false)} />}
+      {cam === 'snap' && <SnapCamera onClose={() => setCam(false)} onKept={snapsKept} />}
       {scanning && (
         <div className="ai-scan-pill glass" role="status" data-ai-scanning>
           <AiMark size={20} busy />

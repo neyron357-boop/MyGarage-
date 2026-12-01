@@ -8,12 +8,14 @@ import { PageHeader, PageSkeleton } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { NotesChat } from '../job/Notes';
+import { SnapCamera } from '../quick/SnapCamera';
+import { liveCameraAvailable } from '../../ui/camera';
 
 /**
  * «Снимки» (v1.19.3, the owner: «снимаю — оно сначала сохраняется в одном месте в приложении, как заметки, потом их можно
  * переслать в заметки заказов, в чат WhatsApp»): the shots of «＋» → «Камера», as a chat of notes — a tap opens a photo or plays a
  * video; held — picked: «Переслать» (a WhatsApp chat, a job's notes — moved there, «Поделиться»), «Удалить». At the foot: the
- * phone's camera (photo or video) and its gallery (several at once).
+ * camera — the app's, photos and videos one after another (v1.22) — and the phone's gallery (several at once).
  */
 export function SnapsPage() {
   const { t } = useTranslation();
@@ -22,6 +24,9 @@ export function SnapsPage() {
   const camera = useRef<HTMLInputElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  // v1.22: the app's camera — photos and videos one after another (features/quick/SnapCamera.tsx); a PC, plain http — as before.
+  const [cam, setCam] = useState(false);
+  const shoot = () => (phone && liveCameraAvailable() ? setCam(true) : camera.current?.click());
   const keep = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = [...(e.currentTarget.files ?? [])];
     e.currentTarget.value = '';
@@ -56,13 +61,14 @@ export function SnapsPage() {
               <Button size="md" radius="xl" variant="default" className="glass" leftSection={<IconPhoto size={20} />} onClick={() => gallery.current?.click()} disabled={busy}>
                 {t('snaps.gallery')}
               </Button>
-              <Button size="md" radius="xl" leftSection={<IconCamera size={20} />} onClick={() => camera.current?.click()} loading={busy}>
+              <Button size="md" radius="xl" leftSection={<IconCamera size={20} />} onClick={shoot} loading={busy} data-snaps-shoot>
                 {t('snaps.shoot')}
               </Button>
             </div>
           }
         />
       </div>
+      {cam && <SnapCamera onClose={() => setCam(false)} onKept={(n) => n > 0 && haptic('success')} />}
     </>
   );
 }

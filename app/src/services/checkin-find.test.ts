@@ -2,7 +2,9 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { mulkiyaOf, setMulkiya } from './cover';
-import { createCustomer, createVehicle, findVehicleForCheckIn, findVehiclesByNumber, popularMakes, popularModels } from './customers';
+import { checkInCarOf, createCustomer, createVehicle, findVehicleForCheckIn, findVehiclesByNumber, findVehiclesByVin, popularMakes, popularModels, updateVehicle } from './customers';
+import { formatPlate, hasPlate } from '../domain/plates';
+import { mechanicText } from './messages';
 import { addMedia } from './media';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
@@ -72,5 +74,32 @@ describe('the Mulkiya of a car, both sides', () => {
     expect(await mulkiyaOf(o.vehicleId)).toEqual({ mulkiya: front.id, mulkiya_back: again.id });
     expect(await db.media.get(back.id)).toBeUndefined();
     expect(await db.media.get(old.id)).toBeDefined();
+  });
+});
+
+describe('a car without a plate (v1.22, the owner: «часто машины приходят без номеров»)', () => {
+  it('is checked in with no number, any number of them; found again by its VIN or by itself, not by an empty plate', async () => {
+    const vin = 'JTDBR32E720123456';
+    const a = await checkIn({ plate: { emirate: 'DXB', code: '', number: '' }, make: 'Toyota', model: 'Land Cruiser', vin, name: '', phone: '', docLanguage: 'en', complaint: '', arrivedNow: true });
+    const b = await checkIn({ plate: { emirate: 'DXB', code: '', number: '' }, make: 'Nissan', model: 'Patrol', name: 'Omar', phone: '', docLanguage: 'en', complaint: '', arrivedNow: true });
+    const car = (await db.vehicles.get(a.vehicleId))!;
+    expect(car.plate.number).toBe('');
+    expect(hasPlate(car.plate)).toBe(false);
+    expect(formatPlate(car.plate)).toBe('');
+    expect(a.vehicleId).not.toBe(b.vehicleId);
+    // An empty plate is no car's plate.
+    expect(await findVehicleForCheckIn({ emirate: 'DXB', code: '', number: '' })).toBeUndefined();
+    expect(await findVehiclesByNumber({ emirate: 'DXB', code: '', number: '' })).toEqual([]);
+    // Its VIN finds it again, with its job open.
+    const byVin = await findVehiclesByVin(vin.toLowerCase());
+    expect(byVin.map((c) => [c.vehicle.id, c.activeOrder?.id])).toEqual([[a.vehicleId, a.id]]);
+    expect((await checkInCarOf(b.vehicleId))?.owner?.name).toBe('Omar');
+    // A plate put on later: the car has it; a second car with that plate — refused as before.
+    await updateVehicle(a.vehicleId, { plate: { emirate: 'DXB', code: 'A', number: '55555' } });
+    expect((await findVehicleForCheckIn({ emirate: 'DXB', code: 'A', number: '55555' }))?.vehicle.id).toBe(a.vehicleId);
+    const c = await customer('Sam');
+    await expect(createVehicle(c.id, { plate: { emirate: 'DXB', code: 'A', number: '55555' }, make: '', model: '' })).rejects.toThrow();
+    // Words for a mechanic: no « · » left hanging.
+    expect(mechanicText({ make: 'Nissan', model: 'Patrol', plate: { emirate: 'DXB', code: '', number: '' } }, { number: 7, complaint: '' }, [], [])).toBe('#7 Nissan Patrol');
   });
 });

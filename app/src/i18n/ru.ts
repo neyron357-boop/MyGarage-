@@ -535,6 +535,9 @@ export const ru = {
     emirate: 'Эмират',
     plateCode: 'Код',
     plateNumber: 'Номер',
+    // v1.22: машина без номера
+    noPlate: 'Без номера',
+    addPlate: 'Указать номер',
     make: 'Марка',
     model: 'Модель',
     year: 'Год',
@@ -548,7 +551,8 @@ export const ru = {
   },
   // v0.81: быстрый лист «＋» заказа и «+ Цена».
   answer: { all: 'Согласен на всё', none: 'Отказ от всего', option: 'Вариант {{n}}', some: 'Да: {{agree}} · нет: {{refuse}}', agree: 'Согласовать', refuse: 'Отказ', record: 'Записать: {{what}}' },
-  mulkiya: { until: 'До', expires: 'Срок Mulkiya' },
+  // v1.22: имя клиента — из Mulkiya, если не указано
+  mulkiya: { until: 'До', expires: 'Срок Mulkiya', named: 'Имя клиента из Mulkiya: {{name}}' },
   // v0.98: автопилот заявки — следующий шаг на заказе.
   autopilot: {
     ask: 'Спросить цены · деталей: {{n}}',
@@ -955,6 +959,12 @@ export const ru = {
     system: 'Камера телефона',
     retry: 'Ещё раз',
     done: 'Готово',
+    // v1.22: съёмка подряд и видео («Снимки»)
+    mode: 'Режим камеры',
+    photo: 'Фото',
+    video: 'Видео',
+    startVideo: 'Начать видео',
+    stopVideo: 'Остановить видео',
   },
   damage: {
     none: 'Повреждений нет',

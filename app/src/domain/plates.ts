@@ -29,9 +29,18 @@ export function emirateName(e: Emirate, lang: Lang): string {
   return found ? found[lang] : e;
 }
 
-/** "Dubai A 12345" */
+/**
+ * A car without a plate (v1.22, the owner: «часто машины приходят без номеров»): a new car, an export one, its plates off —
+ * checked in all the same; its plate's number is empty, it is never looked up by plate, and the words say «Без номера».
+ */
+export function hasPlate(p: Plate | undefined): boolean {
+  return !!p && !!normalizePlatePart(p.number ?? '');
+}
+
+/** "Dubai A 12345" — nothing for a car without a plate (the callers leave the empty out). */
 export function formatPlate(p: Plate, lang: Lang = 'en'): string {
   const n = normalizePlate(p);
+  if (!n.number) return '';
   return [emirateName(n.emirate, lang), n.code, n.number].filter(Boolean).join(' ');
 }
 

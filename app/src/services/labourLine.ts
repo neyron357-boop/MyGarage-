@@ -50,9 +50,14 @@ async function labourHistory(): Promise<LabourJob[]> {
   for (const o of orders) {
     if (o.stage === 'cancelled') continue;
     const lines = byJob.get(o.id) ?? [];
-    const charges = lines.filter((i) => isCharge(i) && i.unitPriceFils > 0 && i.approvalState !== 'declined' && i.approvalState !== 'cancelled');
     const parts = partsOf(lines);
-    if (!charges.length || !parts.length) continue;
+    if (!parts.length) continue;
+    const said = lines.filter((i) => i.unitPriceFils > 0 && i.approvalState !== 'declined' && i.approvalState !== 'cancelled' && !i.unconfirmed);
+    // v1.22 («ещё умнее по истории»): a job with no labour charge but work of its own about its parts («FRONT BRAKE PADS
+    // REPLACEMENT · 150») — that work is its labour for those parts.
+    const own = said.filter(isCharge);
+    const charges = own.length ? own : said.filter((i) => i.kind === 'labor' && !i.outsource && !i.autoKind && workOfParts(lineName((i.titleEn || i.titleRu || '').trim()), parts));
+    if (!charges.length) continue;
     const net = charges.reduce((s, i) => s + i.unitPriceFils * (i.qty || 1), 0);
     const typedGross = charges.every((i) => i.unitGrossFils !== undefined);
     const v = cars.get(o.vehicleId);

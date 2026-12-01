@@ -529,6 +529,8 @@ export const en: typeof ru = {
     emirate: 'Emirate',
     plateCode: 'Code',
     plateNumber: 'Number',
+    noPlate: 'No plate',
+    addPlate: 'Add the plate',
     make: 'Make',
     model: 'Model',
     year: 'Year',
@@ -542,7 +544,7 @@ export const en: typeof ru = {
   },
   // v0.81: the job's quick «＋» sheet and «+ Price».
   answer: { all: 'Agrees to all', none: 'Refuses all', option: 'Option {{n}}', some: 'Yes: {{agree}} · no: {{refuse}}', agree: 'Agree', refuse: 'Refuse', record: 'Record: {{what}}' },
-  mulkiya: { until: 'Until', expires: 'Mulkiya expiry' },
+  mulkiya: { until: 'Until', expires: 'Mulkiya expiry', named: 'The customer’s name from the Mulkiya: {{name}}' },
   autopilot: {
     ask: 'Ask prices · parts: {{n}}',
     askGo: 'Ask',
@@ -942,6 +944,11 @@ export const en: typeof ru = {
     system: 'Phone camera',
     retry: 'Try again',
     done: 'Done',
+    mode: 'Camera mode',
+    photo: 'Photo',
+    video: 'Video',
+    startVideo: 'Start the video',
+    stopVideo: 'Stop the video',
   },
   damage: {
     none: 'No damage',

@@ -140,7 +140,8 @@ import { scrollToTop, useStackBack } from '../../ui/stack';
 import { useStuck } from '../../ui/sticky';
 import { useTabSwipe } from '../../ui/tabSwipe';
 import { useSwipeHint, type SwipeSpec } from '../../ui/swipe';
-import { CustomerModal } from '../customers/forms';
+import { CustomerModal, VehicleModal } from '../customers/forms';
+import { hasPlate } from '../../domain/plates';
 import { DiscountSheet } from '../money/DiscountSheet';
 import { PaymentModal } from '../money/PaymentSheets';
 import { DeleteJobModal } from '../orders/DeleteJob';
@@ -907,6 +908,8 @@ export function JobPage() {
   const outFresh = useFreshStep(phase ? phase === 'out' : undefined);
   // The car's card opened by a tap on its folded row (И1) — for this job, while the screen is open.
   const [carOpen, setCarOpen] = useState(false);
+  // A car without a plate (v1.22): its «Без номера» — a tap, the car's card to put the plate in once it has one.
+  const [plateEdit, setPlateEdit] = useState(false);
   // «Согласен лично» in two taps (v1.18.5, stress audit В7: the round ✓ sat by «Клиенту» under the thumb, and «Готово» took its
   // place at once): the first turns it into «Согласен лично · N», the second agrees; it folds back by itself.
   const [agreeArmed, setAgreeArmed] = useState(false);
@@ -1808,7 +1811,13 @@ export function JobPage() {
     <Box className="surface" p="md" mb="lg">
       <CarCover vehicleId={b.vehicle.id} hideEmpty={!open} />
       <Group gap="sm" wrap="nowrap" justify="space-between">
-        <PlateText plate={b.vehicle.plate} size="card" />
+        {hasPlate(b.vehicle.plate) ? (
+          <PlateText plate={b.vehicle.plate} size="card" />
+        ) : (
+          <UnstyledButton onClick={() => setPlateEdit(true)} aria-label={t('vehicle.addPlate')} data-add-plate>
+            <PlateText plate={b.vehicle.plate} size="card" />
+          </UnstyledButton>
+        )}
         {/* The step's name pops when the job moves on. */}
         <span key={phase} className="pop-in" style={{ flexShrink: 0 }}>
           {/* v1.19: its tab on the board — a tap picks it (features/board/PlaceSheet.tsx) */}
@@ -2290,6 +2299,7 @@ export function JobPage() {
         </div>
       )}
 
+      <LazySheet opened={plateEdit}>{(o) => <VehicleModal opened={o} onClose={() => setPlateEdit(false)} vehicle={b.vehicle} />}</LazySheet>
       <LazySheet opened={!!sheet} warm={editable}>
         {(o) => (
           <LineSheet

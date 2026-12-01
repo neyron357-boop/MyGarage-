@@ -1350,6 +1350,28 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
 .plate.xl.pl-shj {
   --pl-bw: 0.13em;
 }
+/* A car without a plate (v1.22): the words in the plate's place — dashed, quiet, the app's own font. */
+.plate.plate-none {
+  border-style: dashed;
+  border-color: var(--app-label-3, var(--mantine-color-dimmed));
+  background: transparent;
+  box-shadow: none;
+  color: var(--app-label-2, var(--mantine-color-dimmed));
+  font-family: inherit;
+}
+.plate.plate-none > span {
+  font-size: 0.78em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  padding: 0.1em 0;
+}
+/* Small plates: no letters under 11 px. */
+.plate.plate-none.xs > span {
+  font-size: 11px;
+}
+.plate.plate-none.sm > span {
+  font-size: 12px;
+}
 
 /* ---------- Stage track ---------- */
 .stage-track {
@@ -4630,6 +4652,59 @@ html.kb .screen-bottom > .sticky-bar {
   opacity: 0.4;
   cursor: default;
 }
+/* v1.22: «Фото · Видео» over the shutter, as the iPhone's camera — the chosen one white and bold, the other grey; the video's
+   shutter is red, recording — a red square, the clock in red at the top. */
+.cam[data-modes] {
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+}
+.cam-modes {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 0 0;
+  transition: opacity var(--dur-2) ease;
+}
+.cam-modes[data-hidden] {
+  opacity: 0;
+  pointer-events: none;
+}
+.cam-modes button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+}
+.cam-modes button[data-active='true'] {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+}
+.cam-modes + .cam-controls {
+  padding-top: 8px;
+}
+.cam-shutter[data-mode='video'] span {
+  background: #ff3b30;
+  transition:
+    transform var(--dur-2) var(--ease-out),
+    border-radius var(--dur-2) var(--ease-out);
+}
+.cam-shutter[data-mode='video'][data-on] span {
+  transform: scale(0.46);
+  border-radius: 8px;
+}
+.cam-rec {
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: #ff3b30;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 600;
+}
 
 /* The plate read while the camera is aimed (v0.33): a ring where it is, a pill over the shutter — orange while the frames
    do not agree yet, green with a tick when they do. */
@@ -4965,6 +5040,10 @@ html.kb .viewer[data-typing] {
 }
 .plate-codes {
   margin-top: 10px;
+}
+/* v1.22: «Без номера» under the plate's fields. */
+.plate-none-row {
+  margin-top: 12px;
 }
 .vin-type-row {
   display: grid;

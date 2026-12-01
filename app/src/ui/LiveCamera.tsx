@@ -19,6 +19,8 @@ export function LiveCamera({
   onClose,
   overlay,
   burst,
+  video: withVideo,
+  accept,
 }: {
   label: string;
   /** The photo (taken here, or picked from the phone): the camera has gone and its step in the history with it. */
@@ -31,6 +33,14 @@ export function LiveCamera({
    * photos — many at once; «Готово» (with how many so far) closes it.
    */
   burst?: { count: number };
+  /**
+   * «Фото · Видео» (v1.22, the owner: «быстрые снимки… мультиснимок, а также видео»): the shutter records a video with its sound
+   * (the microphone asked when the first one starts; refused — a video without sound), a tap again stops it; each video goes to
+   * `onShot` as a file, as the photos. Where the phone cannot record, there is no switch.
+   */
+  video?: boolean;
+  /** What the phone's photos may give (by default photos; the papers' camera — PDF too). */
+  accept?: string;
 }) {
   const { t } = useTranslation();
   const video = useRef<HTMLVideoElement>(null);
@@ -44,12 +54,26 @@ export function LiveCamera({
   const [canTorch, setCanTorch] = useState(false);
   const [flash, setFlash] = useState(0);
   const [busy, setBusy] = useState(false);
+  const canRecord = !!withVideo && recordingAvailable();
+  const [mode, setMode] = useState<'photo' | 'video'>('photo');
+  /** When the video being recorded started (its clock counts from it). */
+  const [rec, setRec] = useState<number | null>(null);
+  const [, tick] = useState(0);
+  const recorder = useRef<MediaRecorder | null>(null);
+  const mic = useRef<MediaStream | null>(null);
+  /** What runs once the video being recorded is kept (the camera closed while it recorded). */
+  const afterRec = useRef<(() => void) | null>(null);
+  const onShotRef = useRef(onShot);
+  onShotRef.current = onShot;
 
   /** Each opening counts: a camera that comes after it was let go (stopped, closed, opened again) is let go at once. */
   const opening = useRef(0);
   // Let go (v0.50.2): kept a few minutes, its picture and torch off, for the next camera (ui/camera.ts) — the app away: at once.
   const stop = useCallback(() => {
     opening.current++;
+    // A video being recorded is kept as it is (the app put away, the camera closed): its file goes on when the recorder ends.
+    const r = recorder.current;
+    if (r && r.state !== 'inactive') r.stop();
     const s = stream.current;
     stream.current = null;
     const track = s?.getVideoTracks()[0];
@@ -111,9 +135,14 @@ export function LiveCamera({
     (popped = false) => {
       if (closing.current) return;
       closing.current = true;
+      const done = () => {
+        if (!popped) release();
+        onClose();
+      };
+      // Closed while a video records: the video is kept first, then the camera goes.
+      if (recorder.current && recorder.current.state !== 'inactive') afterRec.current = done;
       stop();
-      if (!popped) release();
-      onClose();
+      if (!afterRec.current) done();
     },
     [onClose, stop, release],
   );
@@ -167,6 +196,72 @@ export function LiveCamera({
     }
   };
 
+  /** The video: the camera's picture and the microphone's sound, recorded on the phone; a tap again — kept. */
+  const record = async () => {
+    const s = stream.current;
+    if (phase !== 'live' || !s) return;
+    const going = recorder.current;
+    if (going) {
+      if (going.state !== 'inactive') going.stop();
+      haptic('medium');
+      return;
+    }
+    setBusy(true);
+    try {
+      if (!mic.current) mic.current = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).catch(() => null);
+    } finally {
+      setBusy(false);
+    }
+    // Gone while the microphone was asked for: nothing.
+    if (stream.current !== s || closing.current) return;
+    const type = recordType();
+    let r: MediaRecorder;
+    try {
+      r = new MediaRecorder(new MediaStream([...s.getVideoTracks(), ...(mic.current?.getAudioTracks() ?? [])]), { ...(type ? { mimeType: type } : {}), videoBitsPerSecond: 3_000_000 });
+    } catch {
+      return;
+    }
+    const chunks: Blob[] = [];
+    r.ondataavailable = (e) => {
+      if (e.data.size) chunks.push(e.data);
+    };
+    r.onstop = () => {
+      recorder.current = null;
+      setRec(null);
+      mic.current?.getTracks().forEach((x) => x.stop());
+      mic.current = null;
+      const kind = (r.mimeType || type || 'video/mp4').split(';')[0];
+      const blob = new Blob(chunks, { type: kind });
+      if (blob.size) onShotRef.current(new File([blob], `video-${Date.now()}.${/webm/.test(kind) ? 'webm' : /quicktime/.test(kind) ? 'mov' : 'mp4'}`, { type: kind }));
+      const after = afterRec.current;
+      afterRec.current = null;
+      after?.();
+    };
+    r.start(1000);
+    recorder.current = r;
+    setRec(Date.now());
+    haptic('medium');
+  };
+  // The clock of the video being recorded; at the longest a video may be (`MAX_REC_MS`) — kept by itself.
+  useEffect(() => {
+    if (rec === null) return;
+    const id = window.setInterval(() => {
+      tick((n) => n + 1);
+      if (Date.now() - rec >= MAX_REC_MS && recorder.current?.state === 'recording') recorder.current.stop();
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [rec]);
+  // The microphone is never kept past the camera.
+  useEffect(
+    () => () => {
+      mic.current?.getTracks().forEach((x) => x.stop());
+      mic.current = null;
+    },
+    [],
+  );
+  const recording = rec !== null;
+  const secs = recording ? Math.max(0, Math.floor((Date.now() - rec) / 1000)) : 0;
+
   const toggleTorch = async () => {
     const track = stream.current?.getVideoTracks()[0];
     if (!track) return;
@@ -179,13 +274,18 @@ export function LiveCamera({
   };
 
   return createPortal(
-    <div className="cam" role="dialog" aria-modal="true" aria-label={label} data-phase={phase}>
-      <input ref={photos} type="file" accept={burst ? 'image/*,application/pdf' : 'image/*'} multiple={!!burst} hidden data-cam-photos onChange={picked} />
-      <input ref={system} type="file" accept="image/*" capture="environment" hidden data-cam-system onChange={picked} />
+    <div className="cam" role="dialog" aria-modal="true" aria-label={label} data-phase={phase} data-modes={canRecord || undefined} data-recording={recording || undefined}>
+      <input ref={photos} type="file" accept={accept ?? (burst ? 'image/*,application/pdf' : 'image/*')} multiple={!!burst} hidden data-cam-photos onChange={picked} />
+      <input ref={system} type="file" accept={withVideo ? 'image/*,video/*' : 'image/*'} capture="environment" hidden data-cam-system onChange={picked} />
       <div className="cam-top">
         <button type="button" className="cam-icon" onClick={() => finish()} aria-label={t('camera.close')}>
           <IconX size={22} />
         </button>
+        {recording && (
+          <span className="cam-rec tnum" role="timer" data-cam-rec>
+            {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}
+          </span>
+        )}
         {canTorch ? (
           <button type="button" className="cam-icon" data-on={torch} onClick={() => void toggleTorch()} aria-label={t('camera.torch')} aria-pressed={torch}>
             {torch ? <IconBolt size={21} /> : <IconBoltOff size={21} />}
@@ -220,15 +320,41 @@ export function LiveCamera({
           </div>
         )}
       </div>
+      {canRecord && (
+        <div className="cam-modes" role="radiogroup" aria-label={t('camera.mode')} data-hidden={recording || undefined}>
+          {(['photo', 'video'] as const).map((m) => (
+            <button key={m} type="button" role="radio" aria-checked={mode === m} data-active={mode === m} data-cam-mode={m} disabled={recording} onClick={() => (haptic('selection'), setMode(m))}>
+              {t(m === 'photo' ? 'camera.photo' : 'camera.video')}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="cam-controls">
         <div className="cam-side">
-          <button type="button" className="cam-icon cam-photos" onClick={() => photos.current?.click()} aria-label={t('camera.photos')}>
-            <IconPhoto size={22} />
-          </button>
+          {!recording && (
+            <button type="button" className="cam-icon cam-photos" onClick={() => photos.current?.click()} aria-label={t('camera.photos')}>
+              <IconPhoto size={22} />
+            </button>
+          )}
         </div>
-        <button type="button" className="cam-shutter" onClick={() => void shoot()} disabled={phase !== 'live' || busy} aria-label={t('camera.shoot')}>
-          <span />
-        </button>
+        {mode === 'video' ? (
+          <button
+            type="button"
+            className="cam-shutter"
+            data-mode="video"
+            data-on={recording || undefined}
+            onClick={() => void record()}
+            disabled={phase !== 'live' || busy}
+            aria-label={t(recording ? 'camera.stopVideo' : 'camera.startVideo')}
+            aria-pressed={recording}
+          >
+            <span />
+          </button>
+        ) : (
+          <button type="button" className="cam-shutter" onClick={() => void shoot()} disabled={phase !== 'live' || busy} aria-label={t('camera.shoot')}>
+            <span />
+          </button>
+        )}
         <div className="cam-side cam-side-end">
           {burst && (
             <button type="button" className="cam-done" onClick={() => finish()} data-cam-done={burst.count}>
@@ -241,4 +367,16 @@ export function LiveCamera({
     </div>,
     document.body,
   );
+}
+
+/** The longest video the camera records at once: five minutes (about 110 MB — under what a note keeps, services/media.ts). */
+const MAX_REC_MS = 5 * 60_000;
+const REC_TYPES = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+/** The phone records video itself (MediaRecorder): the iPhone since iOS 14.3, Android, a PC. */
+export function recordingAvailable(): boolean {
+  return typeof MediaRecorder !== 'undefined' && typeof MediaStream !== 'undefined';
+}
+/** The kind of video the phone records best: MP4 on the iPhone (it plays everywhere), else WebM. */
+function recordType(): string | undefined {
+  return REC_TYPES.find((x) => MediaRecorder.isTypeSupported?.(x));
 }

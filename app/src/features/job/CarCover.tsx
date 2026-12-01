@@ -11,7 +11,7 @@ import { LazySheet } from '../../ui/lazy';
 import { AheadPill } from '../../ui/DateFields';
 import { dubaiDate, formatDate } from '../../domain/dates';
 import { expiryState } from '../../domain/mulkiya';
-import { readMulkiyaExpiry, setMulkiyaExpiry } from '../../services/mulkiya';
+import { forgetMulkiyaName, readMulkiya, setMulkiyaExpiry } from '../../services/mulkiya';
 import { useAction, useScreenLiveQuery } from '../../ui/hooks';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { usePhotoPick } from '../../ui/photoPick';
@@ -347,8 +347,11 @@ export function MulkiyaTile({ vehicleId, hideEmpty }: { vehicleId: string; hideE
       if (files.length === 1 && order[0] === MULKIYA_SIDES[0] && !photos?.[MULKIYA_SIDES[1]])
         undoToast(t('job.mulkiyaFrontTaken'), t('job.mulkiyaBack'), () => ((shown.current = MULKIYA_SIDES[1]), sidePick.camera()), { undo: false });
       readVin(vehicleId, t);
-      // Audit 27/11: the front's expiry, read on the phone after the VIN (one reader at a time) — each photo once.
-      void readMulkiyaExpiry(vehicleId).catch(() => undefined);
+      // Audit 27/11: the front's expiry, read on the phone after the VIN (one reader at a time) — each photo once. v1.22: and the
+      // owner's name for a customer with none — said, with «Отменить».
+      void readMulkiya(vehicleId)
+        .then(({ named }) => named && undoToast(t('mulkiya.named', { name: named.name }), t('common.undo'), () => void forgetMulkiyaName(named.customerId, named.name), { replace: false }))
+        .catch(() => undefined);
     });
   // The chip: one photo goes to the side still missing (the front first); several are front and back, in that order.
   const pick = usePhotoPick((files) => store(files.length > 1 ? MULKIYA_SIDES : [...missing, ...present])(files), { multiple: true });

@@ -267,7 +267,8 @@ export function mechanicText(
   notes: string[],
 ): string {
   const car = [vehicle.make, vehicle.model, vehicle.year].filter(Boolean).join(' ');
-  const out = [`#${order.number} ${car} · ${formatPlate(vehicle.plate, 'en')}`];
+  // A car without a plate (v1.22): no « · » left hanging.
+  const out = [[[`#${order.number}`, car].filter(Boolean).join(' '), formatPlate(vehicle.plate, 'en')].filter(Boolean).join(' · ')];
   if (order.complaint) out.push(`Complaint: ${order.complaint}`);
   if (lines.length) {
     out.push('', 'To do:');

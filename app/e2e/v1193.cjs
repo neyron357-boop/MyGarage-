@@ -63,9 +63,14 @@ async function launch() {
     check((await page.locator('[data-quick="snap"]').count()) === 1, 'п.14: «Камера» among the quick actions');
     check((await page.locator('[data-quick="note"], [data-quick="remind"]').count()) === 0, 'п.14: no «Заметка» and «Напоминание»');
     await shot('01-quick');
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-quick="snap"]').click()]);
+    // v1.22: the app's camera, photos and videos one after another — here its corner of the phone's photos (no camera here).
+    await page.locator('[data-quick="snap"]').click();
+    await page.locator('.cam').waitFor({ timeout: 10000 });
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('.cam-photos').click()]);
     check(/image\/\*,video\/\*/.test((await chooser.element().getAttribute('accept')) || ''), 'п.14: the camera — photo or video');
     await chooser.setFiles({ name: 'snap.jpg', mimeType: 'image/jpeg', buffer: JPG });
+    await page.waitForFunction(() => document.querySelector('[data-cam-done]')?.getAttribute('data-cam-done') === '1', null, { timeout: 10000 });
+    await page.locator('.cam-done').click();
     await page.getByText('Снимок сохранён').first().waitFor({ timeout: 10000 });
     await page.locator('.mantine-Notification-root').getByRole('button', { name: 'Открыть' }).first().click();
     await page.waitForURL(/#\/snaps/);

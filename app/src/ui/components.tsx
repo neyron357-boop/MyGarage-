@@ -195,6 +195,8 @@ const PLATE_NAME: Record<Emirate, { ar: string; lat: string }> = {
 /** Sizes: xs–lg in lists and headers, `card` — the job card (widest plate + step still fit a phone), xl — typing it. */
 export function PlateText({ plate, size = 'sm' }: { plate: Plate; size?: 'xs' | 'sm' | 'md' | 'lg' | 'card' | 'xl' }) {
   const p = normalizePlate(plate);
+  // A car without a plate (v1.22): said in words, not drawn as a plate.
+  if (!p.number) return <NoPlate size={size} />;
   const e = PLATE_NAME[p.emirate] ? p.emirate : 'DXB';
   const code = p.code ? <span className="code">{p.code}</span> : null;
   const name = (
@@ -226,6 +228,16 @@ export function PlateText({ plate, size = 'sm' }: { plate: Plate; size?: 'xs' | 
         </>
       )}
       <span className="num">{p.number}</span>
+    </span>
+  );
+}
+
+/** «Без номера» where the plate would be (v1.22): a quiet dashed pill of the plate's size. */
+function NoPlate({ size }: { size: string }) {
+  const { t } = useTranslation();
+  return (
+    <span className={`plate plate-none ${size}`} data-no-plate>
+      <span>{t('vehicle.noPlate')}</span>
     </span>
   );
 }

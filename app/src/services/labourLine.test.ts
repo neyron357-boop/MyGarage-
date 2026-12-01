@@ -76,6 +76,19 @@ describe('the labour charge by itself (v0.90, #70)', () => {
     expect((await charge(o.id))!.unitPriceFils).toBe(50_000);
   });
 
+  it('a job whose labour was work of its own about its parts is history too (v1.22)', async () => {
+    const a = await job('Toyota', 'Corolla');
+    await addItem(a.id, { kind: 'part', block: 'A', titleEn: 'ALTERNATOR', unitPriceFils: 90_000 });
+    await addItem(a.id, { kind: 'labor', block: 'A', titleEn: 'ALTERNATOR REPLACEMENT', unitPriceFils: 25_000 });
+    // Work about something else (a wash) is not this labour.
+    await addItem(a.id, { kind: 'labor', block: 'A', titleEn: 'CAR WASH', unitPriceFils: 3_000 });
+    const o = await job();
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Alternator' });
+    await ensureLabourLine(o.id);
+    const c = (await charge(o.id))!;
+    expect([c.unitPriceFils, c.labourGuess?.basis]).toEqual([25_000, 'same']);
+  });
+
   it('taken off by hand — not added again; its own, untouched, goes with the last part', async () => {
     const o = await job();
     const part = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Radiator' });

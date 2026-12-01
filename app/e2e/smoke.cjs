@@ -2649,8 +2649,14 @@ async function launchBrowser() {
     await page.locator('.quick-layer[data-mode="sticky"]').waitFor();
     // v1.19.3: no «Заметка» and «Напоминание» — «Камера»: the phone's camera (photo or video), the shot kept in «Снимки».
     if (await page.locator('[data-quick="note"], [data-quick="remind"]').count()) throw new Error('«Заметка» / «Напоминание» still among the quick actions');
-    const [snapFile] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-quick="snap"]').click()]);
+    // v1.22: the app's camera — photos and videos one after another (e2e/v122.cjs films with it); here its corner of the phone's
+    // photos, then «Готово».
+    await page.locator('[data-quick="snap"]').click();
+    await page.locator('.cam').waitFor();
+    const [snapFile] = await Promise.all([page.waitForEvent('filechooser'), page.locator('.cam-photos').click()]);
     await snapFile.setFiles({ name: 'snap.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(photo, 'base64') });
+    await page.waitForFunction(() => document.querySelector('[data-cam-done]')?.getAttribute('data-cam-done') === '1');
+    await page.locator('.cam-done').click();
     await page.getByText('Снимок сохранён').first().waitFor();
     await page.goto(BASE + '#/snaps');
     await page.locator('.note-bubble, .note-photo, [data-note-id]').first().waitFor();

@@ -1,5 +1,5 @@
 import { ActionIcon, Autocomplete, Box, Button, Group, Loader, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
-import { IconAlertTriangle, IconCamera, IconCameraOff, IconCar, IconCheck, IconKeyboard, IconRestore, IconScan, IconUser, IconX } from '@tabler/icons-react';
+import { IconAlertTriangle, IconCamera, IconCameraOff, IconCar, IconCheck, IconKeyboard, IconLicenseOff, IconRestore, IconScan, IconUser, IconX } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,7 +12,7 @@ import { EMIRATES, splitTypedCode } from '../../domain/plates';
 import { checkDigitOk, isVin, vinChars } from '../../domain/vin';
 import type { VinCar } from '../../domain/vinDecode';
 import type { Customer, Emirate, Lang, Order, Plate, Vehicle } from '../../domain/types';
-import { findCustomerByPhone, findVehicleForCheckIn, findVehiclesByNumber, plateHabits, popularMakes, popularModels, suggestCustomers, type CheckInCar } from '../../services/customers';
+import { checkInCarOf, findCustomerByPhone, findVehicleForCheckIn, findVehiclesByNumber, findVehiclesByVin, plateHabits, popularMakes, popularModels, suggestCustomers, type CheckInCar } from '../../services/customers';
 import { NUMERIC_CODES, type PlateHabits } from '../../domain/plateHabits';
 import { parseKm } from '../../domain/odometer';
 import { setJobMileage } from '../../services/mileage';
@@ -20,6 +20,8 @@ import { clearNewOrderDraft, readNewOrderDraft, saveNewOrderDraft, type NewOrder
 import { setCover, setVinPhoto } from '../../services/cover';
 import { decodeVin } from '../../services/vinDecode';
 import { checkIn } from '../../services/orders';
+import { forgetMulkiyaName, nameOffCard, readMulkiya } from '../../services/mulkiya';
+import i18n from '../../i18n';
 import { carDriver, type DriverDraft } from '../../services/drivers';
 import { DriverFields, PickedDriver } from '../job/Driver';
 import type { PlateFound } from '../../services/plateReader';
@@ -27,7 +29,7 @@ import { haptic } from '../../ui/haptics';
 import { usePhotoPick } from '../../ui/photoPick';
 import { dropCarShot, heldCarShot, heldPlate } from './carShot';
 import { DocImportButton } from './DocImport';
-import { FormRow, PageHeader, PlateText, RowGroup, StickyBar } from '../../ui/components';
+import { FormRow, PageHeader, PlateText, RowGroup, StickyBar, undoToast } from '../../ui/components';
 import { CarThumb } from '../job/CarCover';
 import { PrevVisit } from '../job/PrevVisit';
 import { DateTimeField, DayPill } from '../../ui/DateFields';
@@ -60,6 +62,16 @@ function who(c: Customer | undefined, noName: string): string {
   return [c.name || noName, c.phone ? formatPhone(c.phone) : ''].filter(Boolean).join(' · ');
 }
 
+/** The customer named off the car's Mulkiya, or off the card scanned for its VIN (v1.22) — said, with «Отменить». */
+async function nameFromMulkiya(vehicleId: string, card?: File): Promise<void> {
+  try {
+    const named = (await readMulkiya(vehicleId, { forName: true })).named ?? (card ? await nameOffCard(vehicleId, card) : undefined);
+    if (named) undoToast(i18n.t('mulkiya.named', { name: named.name }), i18n.t('common.undo'), () => void forgetMulkiyaName(named.customerId, named.name), { replace: false });
+  } catch {
+    // not read — the name is typed as before
+  }
+}
+
 /**
  * Big UAE plate: emirate chips, code and number, live preview. The number is the one thing check-in needs. Read off a
  * photo (v0.28), what the reading was not sure of is ringed orange until it is typed over; the camera (a hold — the
@@ -75,6 +87,8 @@ function PlateBlock({
   codes,
   usual,
   onEnter,
+  noPlate,
+  onNoPlate,
   children,
 }: {
   plate: Plate;
@@ -88,6 +102,9 @@ function PlateBlock({
   usual?: Emirate;
   /** Enter in the number (a PC): «Принять». */
   onEnter?: () => void;
+  /** «Без номера» (v1.22, the owner: «часто машины приходят без номеров»): chosen — the car is checked in with no plate. */
+  noPlate?: boolean;
+  onNoPlate?: (on: boolean) => void;
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -109,7 +126,7 @@ function PlateBlock({
     <Box className="surface" p="md" pos="relative">
       {camera}
       <Box ta="center" mb="md" mt={4}>
-        {plate.number ? (
+        {plate.number || noPlate ? (
           <PlateText plate={plate} size="xl" />
         ) : (
           // Paler (v1.18.6, А6: the grey «Dubai A 12345» read as a plate typed).
@@ -193,6 +210,24 @@ function PlateBlock({
           styles={{ input: { fontFamily: 'var(--font-plate)', fontSize: 24, letterSpacing: '0.08em', fontWeight: 600 } }}
         />
       </Group>
+      {/* A car without a plate (v1.22): one tap, «Принять» lit; a number typed takes its place. */}
+      {onNoPlate && !plate.number && (
+        <div className="chip-row plate-none-row">
+          <button
+            type="button"
+            className="chip"
+            role="switch"
+            aria-checked={!!noPlate}
+            data-active={!!noPlate}
+            data-no-plate-chip
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => (haptic('selection'), onNoPlate(!noPlate))}
+          >
+            <IconLicenseOff size={16} stroke={2} style={{ marginRight: 4, verticalAlign: -3 }} />
+            {t('vehicle.noPlate')}
+          </button>
+        </div>
+      )}
       {!plate.code && codes && codes.length > 0 && (
         <div className="chip-row plate-codes" data-plate-codes aria-label={t('vehicle.plateCode')}>
           {codes.map((c) => (
@@ -427,6 +462,9 @@ export function NewOrderPage() {
     plateNow.current = p;
     setPlateState(p);
   }, []);
+  // A car without a plate (v1.22): «Без номера» chosen — while no number is typed.
+  const [noPlateOn, setNoPlate] = useState(false);
+  const noPlate = noPlateOn && !plate.number;
   // The garage's plate habits (v0.99, audit П8–П10): its usual emirate is the default while nothing is typed.
   const [habits, setHabits] = useState<PlateHabits>();
   useEffect(() => {
@@ -585,8 +623,8 @@ export function NewOrderPage() {
   const preVehicle = useLiveQuery(async () => {
     const id = params.get('vehicleId');
     if (!id) return undefined;
-    const v = await db.vehicles.get(id);
-    return v ? findVehicleForCheckIn(v.plate) : undefined;
+    // By the car itself (v1.22): a car without a plate is not found by its plate.
+    return checkInCarOf(id);
   }, [params]);
   useEffect(() => {
     if (preVehicle) setPicked(preVehicle);
@@ -608,6 +646,9 @@ export function NewOrderPage() {
   }, [picked, lookup.emirate, lookup.code, lookup.number]);
   const match = found?.match;
   const byNumber = found?.byNumber ?? [];
+  // A car of the base by its VIN (v1.22): a car without a plate comes again — no number to find it by.
+  const vinCars = useLiveQuery(async () => (picked || plate.number || !isVin(vin) ? [] : findVehiclesByVin(vin)), [picked, !!plate.number, vin]) ?? [];
+  const offered = byNumber.length ? byNumber : vinCars;
   const suggestions = useLiveQuery(() => (picked || pickedCustomer ? [] : suggestCustomers(phone, name)), [picked, pickedCustomer, phone, name]) ?? [];
   // A plate already in the base is that car: taken by itself, with its photo and owner. A car with a job open on it too
   // (v0.53, the user: «разреши добавить одному и тому же авто и клиенту два разных заказа»): «Принять» makes a second
@@ -624,7 +665,7 @@ export function NewOrderPage() {
 
   // The photo asked about the car only once the plate is looked up and the car is not in the base (a car the garage
   // knows has its make and model — no tokens), and only while its make or model is empty.
-  const carIsNew = !!shot && !known && !byNumber.length && !!plate.number && lookup === plate && !!found;
+  const carIsNew = !!shot && !known && !byNumber.length && ((!!plate.number && lookup === plate && !!found) || noPlate);
   useEffect(() => {
     if (!shot || !carIsNew || (formCar.current.make.trim() && formCar.current.model.trim())) return;
     let alive = true;
@@ -732,6 +773,9 @@ export function NewOrderPage() {
       if (vinShot && !car) await setVinPhoto(o.vehicleId, vinShot.file).catch(() => undefined);
       // Straight to the job: findings, prices and the customer's answer all happen there.
       navigate(`/orders/${o.id}`, { replace: true });
+      // No name typed (v1.22, the owner: «имя клиента должно браться из Mulkiya, если есть»): the car's Mulkiya — or the card
+      // scanned for the VIN — names the customer, read on the phone after the job opens; said with «Отменить».
+      if (!name.trim()) void nameFromMulkiya(o.vehicleId, vinShot?.file);
     });
 
   // The draft kept as it is typed; while the one offered waits, typing anything new puts the offer away.
@@ -757,7 +801,7 @@ export function NewOrderPage() {
   const enter = () => {
     if (later || busy) return;
     if (activeJob) navigate(`/orders/${activeJob.id}`);
-    else if (plateNow.current.number || known) void submit('job');
+    else if (plateNow.current.number || known || noPlate) void submit('job');
   };
   const enterRef = useRef(enter);
   enterRef.current = enter;
@@ -841,6 +885,8 @@ export function NewOrderPage() {
                     codes={habits?.codes[plate.emirate]}
                     usual={habits?.emirate}
                     onEnter={onPhone ? undefined : () => enterRef.current()}
+                    noPlate={noPlate}
+                    onNoPlate={setNoPlate}
                     camera={
                       !shot && (
                         <ActionIcon className="plate-cam" size={40} radius="xl" variant="light" aria-label={t('newOrder.photo')} {...shoot.handlers} onClick={() => !shoot.consumeClick() && shoot.camera()}>
@@ -909,10 +955,10 @@ export function NewOrderPage() {
                       </Text>
                     </button>
                   )}
-                  {byNumber.length > 0 && (
-                    // The number is in the base with another code (or none): one tap — that car and its customer.
+                  {offered.length > 0 && (
+                    // The number is in the base with another code (or none): one tap — that car and its customer. Or its VIN (v1.22).
                     <Stack gap={8} mt={10}>
-                      {byNumber.map((c) => (
+                      {offered.map((c) => (
                         <button
                           key={c.vehicle.id}
                           type="button"
@@ -952,7 +998,7 @@ export function NewOrderPage() {
                       </div>
                       <Stack gap={8} data-own-cars>
                         {ownCars.map((v) => (
-                          <button key={v.id} type="button" className="suggest rise-enter" onClick={() => void findVehicleForCheckIn(v.plate).then((c) => c && setPicked(c))}>
+                          <button key={v.id} type="button" className="suggest rise-enter" onClick={() => void checkInCarOf(v.id).then((c) => c && setPicked(c))}>
                             <CarThumb vehicleId={v.id} size={44} />
                             <Group gap={8} wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
                               <PlateText plate={v.plate} size="sm" />
@@ -1156,18 +1202,18 @@ export function NewOrderPage() {
       <StickyBar>
         {later ? (
           // A booking needs the car's number (v0.99, audit П29: the button was lit, the save then failed).
-          <Button fullWidth onClick={() => submit('book')} loading={busy} disabled={!bookedFor || (!plate.number && !known)}>
+          <Button fullWidth onClick={() => submit('book')} loading={busy} disabled={!bookedFor || (!plate.number && !known && !noPlate)}>
             {t('newOrder.book')}
           </Button>
-        ) : !known && byNumber.length > 0 && plate.number ? (
+        ) : !known && offered.length > 0 && (plate.number || vinCars.length > 0) ? (
           // The number is a car of the base typed without its code (v1.18.6, stress audit А1: the main «Принять» made a new car
           // with no code and no customer): the main button takes that car, a new car is the second.
           <Group gap={10} wrap="nowrap">
             <Button variant="default" onClick={() => submit('job')} loading={busy} style={{ flex: '0 0 auto' }} data-new-car>
               {t('newOrder.newCar')}
             </Button>
-            <Button style={{ flex: 1, minWidth: 0 }} leftSection={<IconCar size={20} />} onClick={() => setPicked(byNumber[0])} data-take-known>
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{[byNumber[0].vehicle.model || byNumber[0].vehicle.make, [byNumber[0].vehicle.plate.code, byNumber[0].vehicle.plate.number].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}</span>
+            <Button style={{ flex: 1, minWidth: 0 }} leftSection={<IconCar size={20} />} onClick={() => setPicked(offered[0])} data-take-known>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{[offered[0].vehicle.model || offered[0].vehicle.make, [offered[0].vehicle.plate.code, offered[0].vehicle.plate.number].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}</span>
             </Button>
           </Group>
         ) : activeJob ? (
@@ -1184,7 +1230,7 @@ export function NewOrderPage() {
         ) : (
           // Lit once there is a number (or a known car): no tap that only says "type the number". Another day than today
           // says so on the button, in orange (v0.99, audit П30).
-          <Button fullWidth onClick={() => submit('job')} loading={busy} disabled={!plate.number && !known} leftSection={<IconCheck size={20} />} color={day !== dubaiDate() ? 'orange' : undefined}>
+          <Button fullWidth onClick={() => submit('job')} loading={busy} disabled={!plate.number && !known && !noPlate} leftSection={<IconCheck size={20} />} color={day !== dubaiDate() ? 'orange' : undefined}>
             {day !== dubaiDate() ? t('newOrder.acceptOn', { day: `${day.slice(8, 10)}/${day.slice(5, 7)}` }) : t('job.accept')}
           </Button>
         )}

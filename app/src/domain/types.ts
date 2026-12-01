@@ -163,6 +163,8 @@ export interface Vehicle {
   regFrom?: 'read' | 'hand';
   /** The Mulkiya front photo already read for its expiry (a photo is read once). */
   regReadOf?: string;
+  /** v1.22: the Mulkiya front photo already read for the owner's name (a customer with no name takes it; a photo is read once). */
+  ownerReadOf?: string;
   /** The expiry the customer was reminded of (once for each). */
   regRemindedFor?: string;
   createdAt: string;

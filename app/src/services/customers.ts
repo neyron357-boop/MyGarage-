@@ -42,6 +42,8 @@ export async function updateCustomer(id: string, patch: Partial<CustomerInput>):
 }
 
 async function assertPlateFree(v: Pick<Vehicle, 'plate'>, exceptId?: string) {
+  // A car without a plate (v1.22): any number of them — none is another's.
+  if (!normalizePlate(v.plate).number) return;
   const key = plateSearchKey(v.plate);
   const same = await db.vehicles.where('plateSearch').equals(key).toArray();
   if (same.some((x) => x.id !== exceptId && !x.archivedAt && x.plate.emirate === v.plate.emirate)) {
@@ -50,8 +52,8 @@ async function assertPlateFree(v: Pick<Vehicle, 'plate'>, exceptId?: string) {
 }
 
 export async function createVehicle(customerId: string, input: VehicleInput): Promise<Vehicle> {
+  // A car may come without a plate (v1.22, the owner: «часто машины приходят без номеров»): its number stays empty.
   const plate = normalizePlate(input.plate);
-  if (!plate.number) throw new AppError('err.plateRequired');
   await assertPlateFree({ plate });
   const v: Vehicle = {
     ...input,
@@ -130,6 +132,26 @@ export interface CheckInCar {
   vehicle: Vehicle;
   owner?: Customer;
   activeOrder?: Order;
+}
+
+const openJob = (orders: Order[], vehicleId: string) => orders.find((o) => o.vehicleId === vehicleId && !['delivered', 'closed', 'cancelled'].includes(o.stage));
+
+/** The car itself for check-in — its owner and the job it is in (v1.22: a car without a plate is not found by its plate). */
+export async function checkInCarOf(vehicleId: string): Promise<CheckInCar | undefined> {
+  const vehicle = await db.vehicles.get(vehicleId);
+  if (!vehicle || vehicle.archivedAt) return undefined;
+  const [owner, orders] = await Promise.all([db.customers.get(vehicle.customerId), db.orders.where('vehicleId').equals(vehicle.id).toArray()]);
+  return { vehicle, owner, activeOrder: openJob(orders, vehicle.id) };
+}
+
+/** The cars of the base with this VIN (v1.22: a car without a plate comes again — its VIN finds it). */
+export async function findVehiclesByVin(vin: string, limit = 3): Promise<CheckInCar[]> {
+  const v = vin.toUpperCase().replace(/\s/g, '');
+  if (v.length !== 17) return [];
+  const cars = (await db.vehicles.where('vin').equals(v).toArray()).filter((x) => !x.archivedAt).slice(0, limit);
+  if (!cars.length) return [];
+  const orders = await db.orders.where('vehicleId').anyOf(cars.map((c) => c.id)).toArray();
+  return Promise.all(cars.map(async (vehicle) => ({ vehicle, owner: await db.customers.get(vehicle.customerId), activeOrder: openJob(orders, vehicle.id) })));
 }
 
 /**
