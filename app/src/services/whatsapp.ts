@@ -287,6 +287,13 @@ export function keepOutbox(items: OutboxFace[]) {
   const next = { ...store.outbox };
   for (const it of items) next[it.key] = it;
   set({ outbox: next });
+  faceListeners.forEach((f) => f(items));
+}
+/** Who hears what the server says of outbox items, read or by the stream (v1.18.7: the marks of what went — waSentMarks.ts). */
+const faceListeners = new Set<(faces: OutboxFace[]) => void>();
+export function onOutboxFaces(f: (faces: OutboxFace[]) => void): () => void {
+  faceListeners.add(f);
+  return () => void faceListeners.delete(f);
 }
 let store: WaStore = startStore();
 // The kept chats' pictures, ready before the list is opened (a moment after the start, from this device alone).
@@ -1252,7 +1259,10 @@ function waHeard(value: unknown) {
   if (!ev || typeof ev !== 'object' || !('t' in ev)) return;
   if (ev.t === 'outbox') {
     const item = ev.item;
-    if (item?.key) set({ outbox: { ...store.outbox, [item.key]: item } });
+    if (item?.key) {
+      set({ outbox: { ...store.outbox, [item.key]: item } });
+      faceListeners.forEach((f) => f([item]));
+    }
     return;
   }
   if (ev.t === 'state') {

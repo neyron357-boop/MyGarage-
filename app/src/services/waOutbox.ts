@@ -28,6 +28,10 @@ export interface OutPart {
   full?: boolean;
   /** v1.19.3: a recording as WhatsApp's own voice message. */
   voice?: boolean;
+  /** v1.18.7 (Е14): how the app makes this PDF again — kept without its bytes when room is short (services/waRemake.ts). */
+  remake?: { kind: 'invoice' | 'version' | 'quote' | 'statement'; id: string };
+  /** v1.18.7 (Е14): its bytes were not kept and cannot be made again — said on the card, not sent without it. */
+  lost?: boolean;
 }
 
 /** What a job's message was (v0.85): kept on the job once it really went (`rememberSent`), never sent to the server. */
@@ -35,6 +39,8 @@ export interface WaNote {
   orderId: string;
   kind: 'work' | 'client' | 'wash';
   trigger?: string;
+  /** v1.18.7 (Е10): the agreed lines the work group is told of — on the job (`waSentItems`) once it went. */
+  items?: string[];
 }
 
 export interface OutItem {
@@ -44,6 +50,8 @@ export interface OutItem {
   ask?: { orderId: string; ask: PartAsk };
   /** An order to a supplier (audit 27/11): its lines «заказано» once it really went (`keepSentBuys`), never sent to the server. */
   buy?: { orderId: string; supplierId: string; lines: { itemId: string; costFils?: number }[]; expectedAt?: string };
+  /** v1.18.7 (Е10): an expense to the boss — `Expense.toBoss` once it went, never sent to the server. */
+  boss?: { expenseId: string; orderId?: string };
   /** A customer's message of «Сегодня» (audit 27/11): the thing leaves the list once it really went (`keepSentToday`), never sent to the server. */
   today?: TodaySend;
   chat?: string;
@@ -59,20 +67,25 @@ export interface OutItem {
 }
 
 const PENDING = 'mygarage.wa.outbox';
+/** Items too large to keep on the device: here while the app is open (v1.18.7). */
+let heldHere: OutItem[] = [];
 const readPending = (): OutItem[] => {
   try {
-    return JSON.parse(globalThis.localStorage?.getItem(PENDING) ?? '[]') as OutItem[];
+    const kept = JSON.parse(globalThis.localStorage?.getItem(PENDING) ?? '[]') as OutItem[];
+    return [...kept, ...heldHere.filter((h) => !kept.some((k) => k.key === h.key))];
   } catch {
-    return [];
+    return heldHere;
   }
 };
 const writePending = (list: OutItem[]) => {
   try {
     globalThis.localStorage?.setItem(PENDING, JSON.stringify(list));
   } catch {
-    // too large for the device's storage: the files go, the words stay
+    // Too large for the device's storage: a PDF the app makes is kept by its recipe (made again when it goes — v1.18.7, Е14);
+    // an item with another file stays only while the app is open (`heldHere`) — never its words without it.
+    heldHere = list.filter((it) => it.parts.some((p) => p.data && !p.remake));
     try {
-      globalThis.localStorage?.setItem(PENDING, JSON.stringify(list.map((it) => ({ ...it, parts: it.parts.filter((p) => !p.data) })).filter((it) => it.parts.length)));
+      globalThis.localStorage?.setItem(PENDING, JSON.stringify(list.filter((it) => !heldHere.includes(it)).map((it) => ({ ...it, parts: it.parts.map((p) => (p.remake ? { ...p, data: undefined } : p)) }))));
     } catch {
       // nothing more to do
     }
@@ -91,16 +104,16 @@ export async function blobBase64(blob: Blob): Promise<string> {
  * Handed to the server: each item queued there (or sent already — its key known). Not reached: kept here to be handed
  * over again (`flushWaOutbox`) — the result says «local».
  */
-export async function queueWa(raw: OutItem[], { confirmed = false }: { confirmed?: boolean } = {}): Promise<{ key: string; state: OutboxFace['state'] | 'local' | 'confirm' }[]> {
+export async function queueWa(raw: OutItem[], { confirmed = false, auto = false }: { confirmed?: boolean; /** Prepared by itself, not by a tap (Е9). */ auto?: boolean } = {}): Promise<{ key: string; state: OutboxFace['state'] | 'local' | 'confirm' }[]> {
   if (!raw.length) return [];
   if (!waCan()) return raw.map((it) => ({ key: it.key, state: 'none' as const }));
   // Seen first (v0.85, the owner: «все автоотправки — с подтверждением и предварительным просмотром»): what the app
   // prepared waits for «Отправить» in «Проверить и отправить» (features/whatsapp/WaConfirm.tsx); that tap sends it.
   if (!confirmed) {
-    askToSend(raw);
+    askToSend(raw, { auto });
     return raw.map((it) => ({ key: it.key, state: 'confirm' as const }));
   }
-  const items = raw.map(({ note: _note, ask: _ask, buy: _buy, today: _today, ...item }) => item);
+  const items = raw.map(({ note: _note, ask: _ask, buy: _buy, today: _today, boss: _boss, ...item }) => item);
   try {
     const out: OutboxFace[] = [];
     // A few at a time: a request's sheets of diagrams make each item large.
@@ -128,9 +141,13 @@ export async function flushWaOutbox(): Promise<number> {
   if (!list.length) return 0;
   flushing = true;
   try {
-    const r = await waCall<{ items: OutboxFace[] }>('outbox', { method: 'POST', body: { items: list.slice(0, 20) }, timeout: 120_000 });
+    // A PDF kept by its recipe — made again now (Е14).
+    const { remakeParts } = await import('./waRemake');
+    const batch = await Promise.all(list.slice(0, 20).map(async (it) => ({ ...it, parts: await remakeParts(it.parts) })));
+    const r = await waCall<{ items: OutboxFace[] }>('outbox', { method: 'POST', body: { items: batch.filter((it) => !it.parts.some((p) => p.lost)) }, timeout: 120_000 });
     keepOutbox(r.items ?? []);
     const done = new Set((r.items ?? []).map((x) => x.key));
+    heldHere = heldHere.filter((x) => !done.has(x.key));
     writePending(readPending().filter((x) => !done.has(x.key)));
     return done.size;
   } catch {

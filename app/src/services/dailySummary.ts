@@ -54,7 +54,7 @@ export async function dayFacts(day = dubaiDate()): Promise<DayFacts> {
 export async function sendDailySummary(day = dubaiDate()): Promise<boolean> {
   const s = waAutoOf((await getSettings()).waAuto);
   if (!s.boss.on || !s.boss.daily || !s.boss.to) return false;
-  await queueWa([{ key: `boss:daily:${day}`, chat: s.boss.to.chat, parts: [{ text: dailyText(await dayFacts(day), s.boss.lang) }], title: s.boss.to.name }]);
+  await queueWa([{ key: `boss:daily:${day}`, chat: s.boss.to.chat, parts: [{ text: dailyText(await dayFacts(day), s.boss.lang) }], title: s.boss.to.name }], { auto: true });
   return true;
 }
 

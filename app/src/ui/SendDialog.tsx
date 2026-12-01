@@ -37,6 +37,11 @@ export interface SendRequest {
    * makes the version). None — `pdf` itself.
    */
   bossPdf?: () => Promise<{ blob: Blob; filename: string }>;
+  /**
+   * Opened from a chat's «＋» (v1.18.7, stress audit Е3): it goes into that chat — not to the customer's number on the card
+   * (a company's group, the customer's other number); a number other than the card's is said above the words.
+   */
+  chat?: string;
 }
 
 /** The photos as files, ready before the tap (iOS shares only straight from a tap). */
@@ -111,8 +116,12 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
   if (!request) return null;
   const phone = customer.whatsapp || customer.phone;
   const url = channel === 'whatsapp' ? whatsappUrl(phone, text) : telegramUrl(text);
+  // The chat it was opened from (Е3): its number, when it is a person's chat.
+  const chatTo = request.chat;
+  const chatPhone = chatTo && /@(c\.us|s\.whatsapp\.net)$/.test(chatTo) ? chatTo.split('@')[0] : '';
+  const otherNumber = !!chatTo && (!chatPhone || !phone || phone.replace(/\D/g, '').slice(-9) !== chatPhone.slice(-9));
 
-  const direct = channel === 'whatsapp' && prefs.direct && waLinked && !!phone;
+  const direct = channel === 'whatsapp' && prefs.direct && waLinked && (!!chatTo || !!phone);
 
   const confirm = async (said = 'send.logged') => {
     try {
@@ -132,13 +141,15 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
   const sendDirect = async () => {
     setSending(true);
     try {
-      const to = await numberOnWa(phone);
+      const to = chatTo ? { ok: true, chat: chatTo } : await numberOnWa(phone);
       if (!to.ok) throw new AppError('wa.notOnWa');
-      await sendWaText(to.chat, text);
+      // The document first, the words after it (v1.18.7, Е7): a file that failed left the words gone — and the next try sent
+      // them twice.
       if (request.pdf && withPdf) {
         const { blob, filename } = await request.pdf();
         await sendWaFile(to.chat, blob, { name: filename, doc: true });
       }
+      await sendWaText(to.chat, text);
       if (withPhotos) for (const f of files) await sendWaFile(to.chat, f, { name: f.name });
       await confirm('wa.sentDirect');
     } catch (e) {
@@ -182,7 +193,8 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
     setSharing(true);
     let pdf: { blob: Blob; filename: string };
     try {
-      pdf = await request.pdf();
+      // Shared by hand: the document as it is, nothing frozen (v1.18.7, Е7) — the version is made on «Да, отправлено».
+      pdf = await (request.bossPdf ?? request.pdf)();
     } finally {
       setSharing(false);
     }
@@ -220,12 +232,18 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
       onClick={() => (boss.to ? void sendBoss(boss.to) : setPickingBoss(true))}
       data-send-boss
     >
-      {bossDone ? t('wa.sentToBoss') : t('wa.toBossFirst')}
+      {bossDone ? t('wa.sentToBoss') : boss.to ? `${t('wa.toBossFirst')} · ${boss.to.name}` : t('wa.toBossFirst')}
     </Button>
   ) : null;
   return (
     <Modal opened={shown && !!live} onClose={onClose} title={t('send.title')} size="lg">
       <Stack gap="md">
+        {/* Into the chat it was opened from — whose number is not the card's (Е3): said, large. */}
+        {chatTo && otherNumber && (
+          <Text fw={700} c="orange.7" data-send-other-chat>
+            {t('send.toThisChat', { chat: chatPhone ? formatPhone('+' + chatPhone) : t('send.thisGroup') })}
+          </Text>
+        )}
         {!direct && (
         <SimpleGrid cols={2} spacing="xs">
           <SelectCard active={channel === 'whatsapp'} onClick={() => setChannel('whatsapp')}>
@@ -343,7 +361,7 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
           </Group>
         )}
       </Stack>
-      {waLinked && <ChatPicker opened={pickingBoss} onClose={() => setPickingBoss(false)} onPick={pickBoss} kind="person" title={t('wa.pickBoss')} />}
+      {waLinked && <ChatPicker opened={pickingBoss} onClose={() => setPickingBoss(false)} onPick={pickBoss} kind="person" title={t('wa.pickBoss')} confirmLabel={t('wa.pickThis')} />}
     </Modal>
   );
 }

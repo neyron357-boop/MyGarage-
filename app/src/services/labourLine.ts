@@ -84,6 +84,9 @@ export async function usualLabourWords(): Promise<string> {
  */
 // Only work about the job's parts carries their labour (v1.18.4, stress audit Б4: any work typed — a wash, a diagnosis —
 // took the labour charge away, silently): `workOfParts` (domain/labourName.ts).
+/** Any work of the job's own (it was there first: the app adds no labour charge beside it — v0.90). */
+const anyOwnWork = (items: OrderItem[]) => items.some((i) => i.kind === 'labor' && !i.autoKind && !i.outsource && !isCharge(i) && ['draft', 'pending', 'approved'].includes(i.approvalState));
+/** Work about the parts — it takes the app's labour charge off once it is there (v1.18.4, Б4). */
 const ownWork = (items: OrderItem[]) =>
   items.some((i) => i.kind === 'labor' && !i.autoKind && !i.outsource && !isCharge(i) && ['draft', 'pending', 'approved'].includes(i.approvalState) && workOfParts(lineName((i.titleEn || i.titleRu || '').trim()), partsOf(items)));
 
@@ -98,7 +101,7 @@ export function onLabourGone(f: (orderId: string, itemId: string) => void): () =
 export async function wantsLabour(orderId: string): Promise<boolean> {
   const [order, items, invoices] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray(), db.invoices.where('orderId').equals(orderId).toArray()]);
   if (!order || order.labourOff || order.imported || order.stage === 'closed' || order.stage === 'cancelled' || activeInvoice(invoices)) return false;
-  return partsOf(items).length > 0 && !items.some(isCharge) && !ownWork(items);
+  return partsOf(items).length > 0 && !items.some(isCharge) && !anyOwnWork(items);
 }
 
 /**

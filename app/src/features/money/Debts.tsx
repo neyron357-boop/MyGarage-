@@ -123,7 +123,7 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
           key: `debt:${d.customer.id}:${Date.now()}`,
           phone: to,
           title: name,
-          parts: [{ text }, { data: await blobBase64(pdf.blob), name: pdf.filename, mime: 'application/pdf' }],
+          parts: [{ text }, { data: await blobBase64(pdf.blob), name: pdf.filename, mime: 'application/pdf', remake: { kind: 'statement', id: d.customer.id } }],
         },
       ]);
       haptic('light');

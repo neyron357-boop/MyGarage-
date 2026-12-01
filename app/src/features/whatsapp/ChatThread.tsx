@@ -1869,13 +1869,16 @@ export function ChatThread({
           onClose={() => setForwarding(null)}
           kind="person"
           title={t('wa.forwardTo')}
+          confirmLabel={t('wa.forward')}
           onPick={(to) => {
             const m = forwarding;
             setForwarding(null);
-            // A customer's message says whose it is (the chat's customer, or in a group the customer who wrote it).
+            // A customer's message says whose it is (the chat's customer, or in a group the customer who wrote it) — to a
+            // supplier without the customer's number (v1.18.7, stress audit Е4).
             const from = m.me ? undefined : group ? (m.from?.phone ? people.get(m.from.phone) : undefined) : who;
             const fromPhone = group ? m.from?.phone : phone;
-            void forwardNote(from?.kind === 'customer' ? { name: from.name, phone: fromPhone } : undefined)
+            const toSupplier = people.get(to.chat.split('@')[0])?.kind === 'supplier';
+            void forwardNote(from?.kind === 'customer' ? { name: from.name, phone: toSupplier ? undefined : fromPhone } : undefined)
               .then((note) => forwardWa(m, to.chat, note))
               .then(() => {
                 haptic('success');

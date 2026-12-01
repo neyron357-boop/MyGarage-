@@ -6,6 +6,7 @@ import { startChatStudy } from './chatStudy';
 import { fillPriceBook } from './priceBook';
 import { startWaAuto } from './waAuto';
 import { startWaOutbox } from './waOutbox';
+import { startSentMarks } from './waSentMarks';
 import { startWaRequests } from './waRequest';
 import { startDailySummary } from './dailySummary';
 import { startNewsWatch } from './newsWatch';
@@ -14,6 +15,8 @@ import { startNewsWatch } from './newsWatch';
 export function startWaAutomation() {
   startWaAuto();
   startWaOutbox();
+  // v1.18.7: what a message means — written when the server says it went.
+  startSentMarks();
   // Who a chat is (v0.86), and what the garage's requests in it came to, its makes (v0.91) — all chats once, then as they speak.
   startChatStudy();
   // The prices the suppliers said before the price book (v0.91.7) — into it, once.

@@ -16,6 +16,8 @@ import { keepSentToday } from './todayBatch';
 import { keepSentAsks } from './waAsk';
 import { forgetAsks, waAsks, type WaAsk } from './waConfirm';
 import { blobBase64, queueWa, type OutItem, type OutPart } from './waOutbox';
+import { holdMarks, setMarkWriter } from './waSentMarks';
+import { remakeParts } from './waRemake';
 
 /*
  * What the garage's WhatsApp says by itself (v0.79, the rules — domain/waAuto.ts): what happens here (a job in, the
@@ -87,22 +89,40 @@ async function remember(orderId: string, entry: NonNullable<Order['waSent']>[num
 }
 
 /** «Отправить» tapped on what was prepared (v0.85, WaConfirm): handed to the server, off the list, kept on its jobs. */
-export async function sendAsked(asks: WaAsk[]): Promise<void> {
-  if (!asks.length) return;
-  await queueWa(
-    asks.map((a) => a.item),
-    { confirmed: true },
-  );
+export async function sendAsked(asks: WaAsk[]): Promise<{ key: string; state: string }[]> {
+  if (!asks.length) return [];
+  // A file kept without its bytes — made again; one that cannot be — the message waits (Е14).
+  const items = await Promise.all(asks.map(async (a) => ({ ...a.item, parts: await remakeParts(a.item.parts) })));
+  if (items.some((it) => it.parts.some((p) => p.lost))) throw new AppError('wa.err.fileLost');
+  const states = await queueWa(items, { confirmed: true });
   forgetAsks(asks.map((a) => a.id));
-  await rememberSent(asks.map((a) => a.item));
-  await keepSentAsks(asks.map((a) => a.item));
-  await keepSentBuys(asks.map((a) => a.item));
-  await keepSentToday(asks.map((a) => a.item));
+  // What they mean is written when the server says they went (v1.18.7, stress audit Е2): handed over is not gone. A supplier's
+  // request — at hand-over, as before (`askedOnJob` reads a failed one as not asked).
+  await keepSentAsks(items);
+  await holdMarks(items, states);
+  return states;
 }
+
+/** What a message gone means, written (the marks waiting in waSentMarks.ts call it). */
+export async function writeSentMarks(items: OutItem[]): Promise<void> {
+  await rememberSent(items);
+  await keepSentBuys(items);
+  await keepSentToday(items);
+}
+setMarkWriter(writeSentMarks);
 
 /** What really went (v0.85: tapped «Отправить» after seeing it): kept on its job — not what was only prepared. */
 export async function rememberSent(items: OutItem[]): Promise<void> {
-  for (const it of items) if (it.note) await remember(it.note.orderId, { kind: it.note.kind, at: nowIso(), key: it.key, trigger: it.note.trigger });
+  for (const it of items) {
+    if (it.note) await remember(it.note.orderId, { kind: it.note.kind, at: nowIso(), key: it.key, trigger: it.note.trigger });
+    // The agreed lines the work group heard of (v1.18.7, Е10: written when prepared — a report dropped in the review left them «told»).
+    if (it.note?.items?.length) {
+      const o = await db.orders.get(it.note.orderId);
+      if (o) await db.orders.update(it.note.orderId, { waSentItems: [...new Set([...(o.waSentItems ?? []), ...it.note.items])] });
+    }
+    // An expense to the boss — gone (v1.18.7, Е10: `toBoss` was written before it went).
+    if (it.boss?.orderId) await db.expenses.update(it.boss.expenseId, { toBoss: { at: nowIso(), orderId: it.boss.orderId } });
+  }
 }
 
 /**
@@ -130,7 +150,7 @@ export async function sendWorkReport(orderId: string, trigger: WorkTrigger = 'ma
   const text = workText({ car, number: order.number, complaint: order.complaint, lines: lineFaces(live, s.work.lang), mechanics, trigger }, s.work.lang, s.work);
   const photo = vehicle ? await coverOf(vehicle.id) : undefined;
   const key = trigger === 'manual' ? `work:hand:${orderId}:${uid().slice(0, 8)}` : `work:${trigger}:${orderId}${lines ? `:${hashOf(lines.map((i) => i.id))}` : ''}`;
-  const [r] = await queueWa([{ key, chat: to.chat, parts: withPhotos(text, photo ? [photo] : []), title: `#${order.number} · ${to.name}`, note: { orderId, kind: 'work', trigger } }]);
+  const [r] = await queueWa([{ key, chat: to.chat, parts: withPhotos(text, photo ? [photo] : []), title: `#${order.number} · ${to.name}`, note: { orderId, kind: 'work', trigger, ...(lines && trigger !== 'manual' ? { items: lines.map((i) => i.id) } : {}) } }], { auto: trigger !== 'manual' });
   if (r.state === 'sent' && trigger !== 'manual') return false;
   return true;
 }
@@ -149,7 +169,7 @@ export async function sendClientReport(orderId: string, auto = false): Promise<b
   const text = clientText({ car, day: dubaiDate(order.arrivedAt ?? order.createdAt), number: order.number, driver: order.driver?.name, mileageKm: order.mileageKm, complaint: order.complaint, lines: lineFaces(lines, s.client.lang) }, s.client.lang, s.client);
   const photos = vehicle ? await carPhotos(vehicle.id, s.client.photos) : [];
   const key = auto ? `client:done:${orderId}` : `client:hand:${orderId}:${uid().slice(0, 8)}`;
-  const [r] = await queueWa([{ key, chat: to.chat, parts: withPhotos(text, photos, text.split('\n').slice(0, 2).join('\n')), title: `#${order.number} · ${to.name}`, note: { orderId, kind: 'client', trigger: auto ? 'done' : 'manual' } }]);
+  const [r] = await queueWa([{ key, chat: to.chat, parts: withPhotos(text, photos, text.split('\n').slice(0, 2).join('\n')), title: `#${order.number} · ${to.name}`, note: { orderId, kind: 'client', trigger: auto ? 'done' : 'manual' } }], { auto });
   if (r.state === 'sent' && auto) return false;
   return true;
 }
@@ -166,7 +186,7 @@ export async function sendWash(orderId: string): Promise<boolean> {
   const text = washText({ car }, 'en', s.wash);
   const photo = vehicle ? await coverOf(vehicle.id) : undefined;
   const key = `wash:${orderId}`;
-  const [r] = await queueWa([{ key, chat: to.chat, parts: photo ? [{ media: photo, caption: text, fallback: `${text}\n${[car.make, car.model].filter(Boolean).join(' ')}` }] : [{ text: [text, [car.make, car.model].filter(Boolean).join(' ')].filter(Boolean).join('\n') }], title: `#${order.number} · ${to.name}`, note: { orderId, kind: 'wash' } }]);
+  const [r] = await queueWa([{ key, chat: to.chat, parts: photo ? [{ media: photo, caption: text, fallback: `${text}\n${[car.make, car.model].filter(Boolean).join(' ')}` }] : [{ text: [text, [car.make, car.model].filter(Boolean).join(' ')].filter(Boolean).join('\n') }], title: `#${order.number} · ${to.name}`, note: { orderId, kind: 'wash' } }], { auto: true });
   if (r.state === 'sent') return false;
   return true;
 }
@@ -176,13 +196,13 @@ export async function sendWash(orderId: string): Promise<boolean> {
 async function toBoss(key: string, event: BossEvent, files: OutPart[] = []): Promise<void> {
   const s = await waAutoSettings();
   if (!s.boss.on || !s.boss.to) return;
-  await queueWa([{ key, chat: s.boss.to.chat, parts: [{ text: bossText(event, s.boss.lang) }, ...files], title: s.boss.to.name }]);
+  await queueWa([{ key, chat: s.boss.to.chat, parts: [{ text: bossText(event, s.boss.lang) }, ...files], title: s.boss.to.name }], { auto: true });
 }
 
-async function pdfPart(make: () => Promise<{ blob: Blob; filename: string }>): Promise<OutPart[]> {
+async function pdfPart(make: () => Promise<{ blob: Blob; filename: string }>, remake?: OutPart['remake']): Promise<OutPart[]> {
   try {
     const f = await make();
-    return [{ data: await blobBase64(f.blob), name: f.filename, mime: 'application/pdf', doc: true }];
+    return [{ data: await blobBase64(f.blob), name: f.filename, mime: 'application/pdf', doc: true, remake }];
   } catch {
     // the words go without it
     return [];
@@ -193,7 +213,7 @@ async function bossInvoice(inv: Invoice) {
   const s = await waAutoSettings();
   if (!s.boss.invoice || inv.type === 'credit_note') return;
   const { order, customer, car } = await jobFace(inv.orderId);
-  const files = s.boss.pdf ? await pdfPart(() => invoicePdf(inv.id)) : [];
+  const files = s.boss.pdf ? await pdfPart(() => invoicePdf(inv.id), { kind: 'invoice', id: inv.id }) : [];
   await toBoss(`boss:invoice:${inv.id}`, { kind: 'invoice', number: inv.number, car, customer: nameOf(customer), total: inv.totalFils, jobNumber: order.number }, files);
 }
 
@@ -202,7 +222,7 @@ async function bossEstimate(v: EstimateVersion) {
   if (!s.boss.estimate || v.status !== 'sent') return;
   const { order, customer, car } = await jobFace(v.orderId);
   const lines = v.items.filter((i) => i.kind !== 'discount').map((i) => ({ title: i.title, gross: i.gross }));
-  const files = s.boss.pdf ? await pdfPart(() => versionPdf(v.id)) : [];
+  const files = s.boss.pdf ? await pdfPart(() => versionPdf(v.id), { kind: 'version', id: v.id }) : [];
   await toBoss(`boss:estimate:${v.id}`, { kind: 'estimate', number: order.number, car, customer: nameOf(customer), lines, total: v.fixedGross, version: v.number }, files);
 }
 
@@ -285,8 +305,8 @@ export async function sendExpenseToBoss(expenseId: string, to?: WaTarget): Promi
     parts: parts.length > 1 ? parts.map((x) => ({ method: x.method, amount: x.amountFils })) : undefined,
     lines: e.lines?.map((l) => ({ name: l.name, qty: l.qty })),
   };
-  await queueWa([{ key: `boss:expense:${e.splitId ?? e.id}:${e.orderId}`, chat: chat.chat, parts: [{ text: bossText(event, s.boss.lang) }, ...(photo ? [{ media: photo }] : [])], title: chat.name }]);
-  await db.expenses.update(e.id, { toBoss: { at: nowIso(), orderId: e.orderId } });
+  // `toBoss` once it went (v1.18.7, Е10) — the review shows it first.
+  await queueWa([{ key: `boss:expense:${e.splitId ?? e.id}:${e.orderId}`, chat: chat.chat, parts: [{ text: bossText(event, s.boss.lang) }, ...(photo ? [{ media: photo }] : [])], title: chat.name, boss: { expenseId: e.id, orderId: e.orderId } }]);
 }
 
 /* ---------- Heard as it is kept ---------- */
@@ -313,14 +333,12 @@ async function agreed(orderId: string) {
   const order = await db.orders.get(orderId);
   if (!liveJob(order)) return;
   const items = (await db.items.where('orderId').equals(orderId).toArray()).filter((i) => i.approvalState === 'approved' && i.kind !== 'discount');
-  // Told already: only what was agreed since («Добавлено»).
-  const told = new Set(order.waSentItems ?? []);
+  // Told already — or waiting in the review to be told (v1.18.7, Е10: written once it went): only what was agreed since.
+  const waiting = waAsks().flatMap((a) => (a.item.note?.orderId === orderId ? a.item.note.items ?? [] : []));
+  const told = new Set([...(order.waSentItems ?? []), ...waiting]);
   const fresh = items.filter((i) => !told.has(i.id));
   if (!fresh.length) return;
-  if (await sendWorkReport(orderId, told.size ? 'added' : 'agreed', fresh)) {
-    const now = await db.orders.get(orderId);
-    await db.orders.update(orderId, { waSentItems: [...new Set([...(now?.waSentItems ?? []), ...fresh.map((i) => i.id)])] });
-  }
+  await sendWorkReport(orderId, told.size ? 'added' : 'agreed', fresh);
 }
 
 async function checkedIn(orderId: string) {

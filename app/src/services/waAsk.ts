@@ -202,6 +202,7 @@ export async function askSuppliers(
   const went = await queueWa(items, { confirmed: !!x.seen });
   // Kept on the job only once it went (audit 27/11): a request dropped in «Проверить и отправить» is not «asked» —
   // `keepSentAsks` keeps it at «Отправить». Handed over already (seen in the sheet, or no review on this device) — kept now.
+  // (A request handed over is «спрошен» — one the server then failed or dropped is not: `askedOnJob` reads its state, v1.09.)
   await keepSentAsks(items.filter((_, k) => went[k]?.state !== 'confirm'));
   if (turn) {
     const t = turn;

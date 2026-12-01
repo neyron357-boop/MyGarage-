@@ -150,7 +150,9 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
     const x = cleanItem(raw);
     if (sent[x.key]) return { key: x.key, state: 'sent', at: sent[x.key].at };
     const have = read(fileOf(x.key));
-    if (have) return { key: x.key, state: have.state, at: have.at };
+    // Failed or taken off, then asked again (v1.18.7, stress audit 30/11, Е2: the same key was answered «failed» and nothing
+    // went — the app said «sent»): queued anew.
+    if (have && have.state !== 'failed' && have.state !== 'dropped') return { key: x.key, state: have.state, at: have.at };
     const item = { ...x, at: now(), state: 'queued', tries: 0, done: 0, next: x.after || 0, by: by || '' };
     save(item);
     tell({ t: 'outbox', item: face(item) });

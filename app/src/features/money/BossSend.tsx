@@ -45,7 +45,8 @@ export function BossSend({ expenseId }: { expenseId: string }) {
         data-boss-send
         onClick={() => (boss.to ? void send() : setPicking(true))}
       >
-        {sent ? t('wa.boss.sentAt', { time: formatDateTime(e.toBoss!.at) }) : t('wa.boss.send')}
+        {/* Whose chat it goes to (v1.18.7, stress audit Е4). */}
+        {sent ? t('wa.boss.sentAt', { time: formatDateTime(e.toBoss!.at) }) : boss.to ? `${t('wa.boss.send')} · ${boss.to.name}` : t('wa.boss.send')}
       </Button>
       {!e.orderId && (
         <Text size="sm" c="dimmed" ta="center">
@@ -57,6 +58,7 @@ export function BossSend({ expenseId }: { expenseId: string }) {
         onClose={() => setPicking(false)}
         kind="person"
         title={t('ownerCheck.pickOwner')}
+        confirmLabel={t('wa.pickThis')}
         onPick={(to) => {
           // The boss's chat from now on; its reports are not turned on from here.
           void saveWaAuto('boss', settings.waAuto?.boss?.on === undefined ? { to, on: false } : { to });

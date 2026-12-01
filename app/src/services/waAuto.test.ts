@@ -63,7 +63,8 @@ beforeEach(async () => {
     if (path === 'chats') return { chats: [{ id: '55512345678901@lid', name: 'Noor Parts', group: false, phone: '971507776655', unread: 0, t: 1, archived: false, pinned: false, muted: false, self: false, last: null }], total: 1, unread: 0 };
     if (path === 'outbox') {
       const items = (init.body as { items: OutItem[] }).items;
-      const res = items.map((x) => ({ key: x.key, state: out.some((o) => o.key === x.key) ? 'queued' : 'queued' }));
+      // v1.18.7: the played server sends at once — what a message means is written when it says «sent» (waSentMarks.ts).
+      const res = items.map((x) => ({ key: x.key, state: 'sent' }));
       for (const x of items) if (!out.some((o) => o.key === x.key)) out.push(x);
       return { items: res };
     }

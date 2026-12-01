@@ -108,7 +108,7 @@ describe('«Заказать» — an order to a supplier', () => {
       if (path === 'outbox') {
         const items = (init.body as { items: OutItem[] }).items;
         sent.push(...items);
-        return { items: items.map((x) => ({ key: x.key, state: 'queued' })) };
+        return { items: items.map((x) => ({ key: x.key, state: 'sent' })) };
       }
       throw new Error('not played: ' + path);
     });
@@ -262,7 +262,7 @@ describe('the morning’s customer messages in one go', () => {
       if (path === 'outbox') {
         const items = (init.body as { items: OutItem[] }).items;
         sent.push(...items);
-        return { items: items.map((x) => ({ key: x.key, state: 'queued' })) };
+        return { items: items.map((x) => ({ key: x.key, state: 'sent' })) };
       }
       throw new Error('not played: ' + path);
     });

@@ -143,7 +143,7 @@ export function NotesForwardSheet({ opened, onClose, notes, from, onDone }: { op
           </Stack>
         )}
       </Modal>
-      <LazySheet opened={chat}>{(o) => <ChatPicker opened={o} onClose={() => setChat(false)} onPick={(to) => toChat(to)} kind="person" title={t('notes.toWa')} />}</LazySheet>
+      <LazySheet opened={chat}>{(o) => <ChatPicker opened={o} onClose={() => setChat(false)} onPick={(to) => toChat(to)} kind="person" title={t('notes.toWa')} confirmLabel={t('wa.forward')} />}</LazySheet>
     </>
   );
 }

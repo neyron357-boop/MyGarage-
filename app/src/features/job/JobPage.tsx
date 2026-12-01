@@ -16,6 +16,7 @@ import { IconHelpCircle,
   IconCar,
   IconCash,
   IconCashOff,
+  IconAlertTriangle,
   IconCheck,
   IconChecks,
   IconCircle,
@@ -90,6 +91,7 @@ import { debtPdf, invoicePdf, openPdf, quotationPdf, versionPdf } from '../../se
 import { addItem, ensureLabourLine, updateItem } from '../../services/estimate';
 import { onLabourGone } from '../../services/labourLine';
 import { onAnswerMoved } from '../../services/waAsk';
+import { NotGoneRows } from '../whatsapp/NotGone';
 import { amendInvoice, answerLines, approveAll, carArrived, dropLine, leaveOnDebt, lineDone, phaseOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack } from '../../services/flow';
 import { invoiceTemplate, partNamesText, quoteReminder, reportText, simpleMessage, whatsappUrl } from '../../services/messages';
 import { waReady } from '../../services/whatsapp';
@@ -1368,6 +1370,14 @@ export function JobPage() {
   // With lines agreed already, «Клиенту» says what goes now — not the whole job (v1.18.5, stress audit В9: «Клиенту · 1 800» for
   // 300 added).
   const sendGross = live.filter((i) => i.kind !== 'discount' && isToSend(i)).reduce((s, i) => s + itemAmounts(i).gross, 0);
+  // The prices of the lines going that the app set itself (Е12): the AI's cost, the history's, a supplier's answer's, the labour guess.
+  const byApp = (() => {
+    const going = live.filter((i) => i.kind !== 'discount' && isToSend(i) && i.unitPriceFils > 0);
+    const ai = going.filter((i) => i.costAi);
+    const history = going.filter((i) => !i.costAi && ((i.costFrom && i.costPriceFils === i.costFrom.fils) || (i.labourGuess && i.unitPriceFils === i.labourGuess.fils)));
+    const reply = going.filter((i) => !i.costAi && !history.includes(i) && i.costBy && i.costPriceFils === i.costBy.fils);
+    return { ai: ai.length, history: history.length, reply: reply.length, first: [...ai, ...history, ...reply][0]?.id };
+  })();
   // What «Готово» agrees in person on the way (v0.99, audit С16): said in its sheet.
   const toAgree = live.filter((i) => i.kind !== 'discount' && isToSend(i)).length;
   // Lines at 0 AED going into the invoice (the audit of 30/11, В1): said in «Готово» — a warranty line may be free, a part
@@ -1946,6 +1956,19 @@ export function JobPage() {
                 }
               />
             )}
+            {/* Prices nobody typed, about to go to the customer (v1.18.7, stress audit Е12: the autopilot's quote went with the AI's and
+                the history's figures): how many, a tap — the first of them. */}
+            {phase === 'price' && editable && byApp.ai + byApp.history + byApp.reply > 0 && (
+              <ListRow
+                onClick={() => document.querySelector(`[data-sort-id="${byApp.first}"]`)?.closest(".list-row")?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
+                left={<IconAlertTriangle size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />}
+                title={
+                  <Text span inherit c="orange.7" fw={600} data-check-prices>
+                    {t('job.checkPrices', { list: [byApp.ai ? t('job.byAiN', { n: byApp.ai }) : '', byApp.history ? t('job.byHistoryN2', { n: byApp.history }) : '', byApp.reply ? t('job.byReplyN', { n: byApp.reply }) : ''].filter(Boolean).join(', ') })}
+                  </Text>
+                }
+              />
+            )}
             {phase === 'price' && editable && !optionsSentAt && (
               <ListRow
                 left={<IconSend size={20} stroke={1.9} color="var(--mantine-color-grape-6)" aria-hidden />}
@@ -2028,6 +2051,8 @@ export function JobPage() {
             ))}
           </div>
         )}
+        {/* What did not go in WhatsApp (v1.18.7, Е2): red, with why and «Повторить». */}
+        <NotGoneRows orderId={b.order.id} />
         {copies?.map((c) => {
           const also = live.filter((i) => c.copyOf?.itemIds?.includes(i.id));
           return also.length ? (

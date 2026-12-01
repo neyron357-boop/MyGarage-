@@ -95,10 +95,13 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
   const turnsOk = useWaSel((st) => !!st.status?.turns);
   // Opened: the parts still to buy (else all of them), nobody picked yet.
   const preset = useRef(false);
+  // Those the sheet picked by itself (v1.18.7, stress audit Е11): the manager's own picks go first in the queue, before them.
+  const autoPicked = useRef(new Set<string>());
   useEffect(() => {
     if (!opened) return;
     setParts(null);
     setWho(new Set());
+    autoPicked.current = new Set();
     setQuery('');
     preset.current = false;
   }, [opened]);
@@ -109,7 +112,10 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
     preset.current = true;
     // v1.09: not those already asked on this job
     const bought = data.parts.filter((r) => r.supplier.mark !== 'off' && !!r.supplier.phone && !beforeOf(r) && r.why.some((w) => w.kind === 'sold' && !!w.model)).slice(0, 3);
-    if (bought.length) setWho(new Set(bought.map((r) => r.supplier.id)));
+    if (bought.length) {
+      autoPicked.current = new Set(bought.map((r) => r.supplier.id));
+      setWho(new Set(bought.map((r) => r.supplier.id)));
+    }
     // v1.08: the WhatsApp of those at the top made sure of in the background (one at a time) — the rows say it as it comes
     const base = (r: Ranked) => !r.supplier.id.startsWith('wa:');
     void resolveMany([...bought.filter(base), ...data.parts.filter((r) => base(r) && r.supplier.mark !== 'off').slice(0, 6)].map((r) => r.supplier.id), 8).catch(() => undefined);
@@ -168,13 +174,15 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
     haptic('selection');
     return n;
   };
+  // The manager's own picks first, then those the sheet picked (Е11).
+  const queueOrder = [...[...who].filter((id) => !autoPicked.current.has(id)), ...[...who].filter((id) => autoPicked.current.has(id))];
   const send = (after?: number) =>
     run(async () => {
       const turns = turnsOk && inTurn && who.size > 1 ? turnMin : undefined;
       const r = await askSuppliers(
         b.order.id,
         // v1.09: one the sheet says was asked about all of them — picked again on purpose
-        [...who].map((supplierId) => ({ supplierId, again: fullIds.has(supplierId) || undefined })),
+        queueOrder.map((supplierId) => ({ supplierId, again: fullIds.has(supplierId) || undefined })),
         { items: asked, sheets: [], usedFiles: [], after, seen: true, turns },
       );
       haptic('success');
@@ -185,7 +193,7 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
       if (r.already.length) notifications.show({ color: 'orange', message: t('ask.already', { names: r.already.map(shortSupplier).join(', ') }), autoClose: 8000 });
       // v1.10: in turn — the first asked, the next one at its time unless prices come
       if (r.next) {
-        const first = everyone.find((x) => x.supplier.id === [...who][0])?.supplier.name ?? '';
+        const first = everyone.find((x) => x.supplier.id === queueOrder[0])?.supplier.name ?? '';
         notifications.show({ color: 'green', message: t('turns.started', { name: shortSupplier(first), time: dubaiTime(new Date(r.next).toISOString()) }), autoClose: 8000 });
       }
       // Says what really happened (v0.99, audit W28): «Отправлено» only when it went.
@@ -220,7 +228,7 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
   const turnOrder = canSend && turnsOk && inTurn && who.size > 1;
   const row = (r: Ranked) => {
     const was = beforeOf(r);
-    const place = turnOrder && who.has(r.supplier.id) ? [...who].indexOf(r.supplier.id) + 1 : undefined;
+    const place = turnOrder && who.has(r.supplier.id) ? queueOrder.indexOf(r.supplier.id) + 1 : undefined;
     return <SupplierPick key={r.supplier.id} r={r} on={who.has(r.supplier.id)} place={place} checking={checking.has(r.supplier.id)} onTap={() => pick(r)} link={!canSend && text ? { text, orderId: b.order.id, items: asked } : undefined} before={was} fresh={was ? notAskedYet(was, asked).length : undefined} of={asked.length} />;
   };
   return (
@@ -301,6 +309,12 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
               </div>
               {inTurn && <div className="ask-mode-note">{t('turns.note', { min: turnMin })}</div>}
             </div>
+          )}
+          {/* Whom it goes to, by name, in order (Е11: three were picked by the sheet, unseen under the fold). */}
+          {who.size > 0 && (
+            <Text size="sm" fw={600} data-ask-to>
+              {t('wa.pickTo', { who: queueOrder.map((id) => shortSupplier(everyone.find((x) => x.supplier.id === id)?.supplier.name ?? '')).filter(Boolean).join(', ') })}
+            </Text>
           )}
           <Group gap={8} wrap="nowrap">
             <ActionIcon size={48} radius="xl" variant="light" aria-label={t('job.copyLines')} disabled={!asked.length} onClick={copy} data-ask-copy>

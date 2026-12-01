@@ -21,6 +21,8 @@ export interface ChatJobs {
   jobs: OrderBundle[];
   /** What the customer owes in all (their statement can go): 0 — nothing. */
   owesFils: number;
+  /** More jobs than shown: the search is offered (v1.18.7). */
+  more?: boolean;
 }
 
 /** A company's own group chat (`Customer.waGroup`, v0.79): whose group it is. */
@@ -51,7 +53,11 @@ export async function findJobs(query: string, limit = 8): Promise<OrderBundle[]>
   return bundles.sort((a, b) => (at.get(b.order.id) ?? '').localeCompare(at.get(a.order.id) ?? '')).slice(0, limit);
 }
 
-export async function chatJobs(customerId: string | undefined, jobId?: string): Promise<ChatJobs> {
+/**
+ * v1.18.7 (stress audit 30/11, Е8: a company's chat offered its four newest jobs, no number, no search): `query` — any of the
+ * customer's jobs by its number, its plate, its car.
+ */
+export async function chatJobs(customerId: string | undefined, jobId?: string, query = ''): Promise<ChatJobs> {
   const focus = jobId ? await db.orders.get(jobId) : undefined;
   const id = customerId ?? focus?.customerId;
   if (!id) return { jobs: [], owesFils: 0 };
@@ -61,5 +67,12 @@ export async function chatJobs(customerId: string | undefined, jobId?: string): 
   const worth = bundles.filter((b) => b.order.id === jobId || !['closed', 'cancelled'].includes(b.order.stage) || (!!activeInvoice(b.invoices) && bundleAmountDue(b) > 0));
   const at = new Map(worth.map((b) => [b.order.id, lastChange(b)]));
   worth.sort((a, b) => (a.order.id === jobId ? -1 : b.order.id === jobId ? 1 : (at.get(b.order.id) ?? '').localeCompare(at.get(a.order.id) ?? '')));
-  return { customer, jobs: worth.slice(0, MAX_JOBS), owesFils: debtors.find((d) => d.customer.id === id)?.totalFils ?? 0 };
+  const owesFils = debtors.find((d) => d.customer.id === id)?.totalFils ?? 0;
+  const q = query.trim().toLowerCase().replace(/^[#№]/, '');
+  if (q) {
+    const all = bundles.filter((b) => [String(b.order.number), b.vehicle.plate?.number ?? '', `${b.vehicle.plate?.code ?? ''}${b.vehicle.plate?.number ?? ''}`, `${b.vehicle.make} ${b.vehicle.model}`].some((x) => x.toLowerCase().includes(q)));
+    all.sort((a, b) => b.order.number - a.order.number);
+    return { customer, jobs: all.slice(0, 12), owesFils, more: false };
+  }
+  return { customer, jobs: worth.slice(0, MAX_JOBS), owesFils, more: bundles.length > MAX_JOBS };
 }

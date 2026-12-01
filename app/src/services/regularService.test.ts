@@ -50,7 +50,7 @@ beforeEach(async () => {
     if (path === 'outbox') {
       const items = (init.body as { items: OutItem[] }).items;
       sent.push(...items);
-      return { items: items.map((x) => ({ key: x.key, state: 'queued' })) };
+      return { items: items.map((x) => ({ key: x.key, state: 'sent' })) };
     }
     throw new Error('not played: ' + path);
   });

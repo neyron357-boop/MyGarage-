@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { formatPlate } from '../../domain/plates';
+import { formatDate } from '../../domain/dates';
 import { chatJobs, findJobs, type ChatJobs } from '../../services/chatJobs';
 import { invoicePdf, quotationPdf } from '../../services/documents';
 import { activeInvoice } from '../../domain/invoice';
@@ -89,7 +90,8 @@ function AnyQuick({ chatId, opened, onClose, onFiles }: { chatId: string; opened
       const file = kind === 'invoice' && inv ? await invoicePdf(inv.id) : await quotationPdf(b.order.id);
       const plate = b.vehicle.plate?.number ? formatPlate(b.vehicle.plate, lang) : '';
       const caption = [`№${b.order.number}`, carOf(b), plate].filter(Boolean).join(' · ');
-      askToSend([{ key: `doc:${chatId}:${b.order.id}:${kind}:${Date.now()}`, chat: chatId, title: caption, parts: [{ data: await blobBase64(file.blob), name: file.filename, mime: 'application/pdf', caption }] }]);
+      // Not the customer's chat (v1.18.7, stress audit Е5): the review says the paper has the customer's prices.
+      askToSend([{ key: `doc:${chatId}:${b.order.id}:${kind}:${Date.now()}`, chat: chatId, title: `${caption} · ${t('wa.quick.withPrices')}`, parts: [{ data: await blobBase64(file.blob), name: file.filename, mime: 'application/pdf', caption, remake: kind === 'invoice' && inv ? { kind: 'invoice', id: inv.id } : { kind: 'quote', id: b.order.id } }] }]);
       haptic('light');
       onClose();
     });
@@ -149,13 +151,13 @@ function AnyQuick({ chatId, opened, onClose, onFiles }: { chatId: string; opened
                       {lines && !group && (
                         <button type="button" className="chip" disabled={busy} onClick={() => sendDoc(b, 'quote')} data-wa-quick-doc="quote">
                           <IconFileDollar size={16} stroke={2} aria-hidden />
-                          {t('wa.quick.estimate')}
+                          {t('wa.quick.estimate')} · {t('wa.quick.withPrices')}
                         </button>
                       )}
                       {inv && !group && (
                         <button type="button" className="chip" disabled={busy} onClick={() => sendDoc(b, 'invoice')} data-wa-quick-doc="invoice">
                           <IconFileInvoice size={16} stroke={2} aria-hidden />
-                          {t('wa.quick.invoice')}
+                          {t('wa.quick.invoice')} · {t('wa.quick.withPrices')}
                         </button>
                       )}
                     </span>
@@ -182,6 +184,7 @@ function CustomerQuick({ chatId, quick, desk, at, opened, onClose, onFiles }: { 
   const navigate = useNavigate();
   const { run, busy } = useAction();
   const [data, setData] = useState<ChatJobs | null>(null);
+  const [jq, setJq] = useState('');
   const [send, setSend] = useState<{ req: SendRequest; orderId: string } | null>(null);
   const [qty, setQty] = useState<{ b: OrderBundle; go: () => void } | null>(null);
   const [statement, setStatement] = useState(false);
@@ -193,11 +196,12 @@ function CustomerQuick({ chatId, quick, desk, at, opened, onClose, onFiles }: { 
   useEffect(() => {
     if (!opened) return undefined;
     let alive = true;
-    void chatJobs(quick.customerId, quick.jobId).then((d) => alive && setData(d));
+    const timer = window.setTimeout(() => void chatJobs(quick.customerId, quick.jobId, jq).then((d) => alive && setData(d)), jq ? 150 : 0);
     return () => {
       alive = false;
+      window.clearTimeout(timer);
     };
-  }, [opened, quick.customerId, quick.jobId]);
+  }, [opened, quick.customerId, quick.jobId, jq]);
 
   const close = (then?: () => void) => () => {
     onClose();
@@ -210,11 +214,14 @@ function CustomerQuick({ chatId, quick, desk, at, opened, onClose, onFiles }: { 
     const acts: Act[] = [];
     const estimate = d.estimate;
     if (estimate) {
-      const go = () => void run(async () => setSend({ req: await estimate.make(), orderId: oid }));
-      acts.push({ key: 'estimate', label: t('wa.quick.estimate'), icon: IconFileDollar, color: 'violet', run: () => (d.qtyAsk ? setQty({ b, go }) : go()) });
+      // Into this chat (v1.18.7, Е3), not to the number on the customer's card.
+      const go = () => void run(async () => setSend({ req: { ...(await estimate.make()), chat: chatId }, orderId: oid }));
+      // The quote that goes again says which and of when (v1.18.7, stress audit Е13: a line without a price — the old one went as «Смета»).
+      const label = estimate.again ? t('wa.quick.estimateAgain', { n: estimate.again.number, day: formatDate(estimate.again.at) }) : t('wa.quick.estimate');
+      acts.push({ key: 'estimate', label, icon: IconFileDollar, color: 'violet', run: () => (d.qtyAsk ? setQty({ b, go }) : go()) });
     }
     const invoice = d.invoice;
-    if (invoice) acts.push({ key: 'invoice', label: t('wa.quick.invoice'), icon: IconFileInvoice, color: 'green', run: () => setSend({ req: invoice(), orderId: oid }) });
+    if (invoice) acts.push({ key: 'invoice', label: t('wa.quick.invoice'), icon: IconFileInvoice, color: 'green', run: () => setSend({ req: { ...invoice(), chat: chatId }, orderId: oid }) });
     return acts;
   };
   const customer = data?.customer;
@@ -307,19 +314,21 @@ function CustomerQuick({ chatId, quick, desk, at, opened, onClose, onFiles }: { 
           <Group justify="center" py="md">
             <Loader size="sm" />
           </Group>
-        ) : jobs.length > 0 ? (
+        ) : jobs.length > 0 || jq ? (
           <>
             <div className="group-title wa-quick-title">{t('wa.quick.jobs')}</div>
+            {(data?.more || jq) && <SearchField value={jq} onChange={setJq} placeholder={t('wa.quick.find')} />}
             <List>
               {jobs.map((b) => (
                 <ListRow
                   key={b.order.id}
                   onClick={close(() => navigate(`/orders/${b.order.id}`))}
-                  title={<span data-wa-quick-job={b.order.id}>{carOf(b) || `№${b.order.number}`}</span>}
+                  // Its number and plate first (Е8: a company's cars are alike), the car under them.
+                  title={<span data-wa-quick-job={b.order.id}>{[`№${b.order.number}`, plate(b)].filter(Boolean).join(' · ')}</span>}
                   subtitle={
                     <span className="wa-quick-sub">
                       <PhaseTag phase={phaseOf(b)} />
-                      {plate(b) && <span className="tnum">{plate(b)}</span>}
+                      {carOf(b) && <span>{carOf(b)}</span>}
                     </span>
                   }
                   right={

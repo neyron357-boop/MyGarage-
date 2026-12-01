@@ -7,6 +7,7 @@ import { AppError } from './errors';
 import { setProcurement } from './parts';
 import { resolveSupplierWa } from './supplierWa';
 import { queueWa, type OutItem } from './waOutbox';
+import { holdMarks } from './waSentMarks';
 import { getSettings } from './settings';
 
 /*
@@ -71,7 +72,7 @@ export async function orderFromSupplier(orderId: string, supplierId: string, pic
   const item: OutItem = { key: `buy:${orderId}:${supplierId}:${uid().slice(0, 8)}`, phone, title: `#${order.number} · ${supplier.name}`, parts: [{ text }], buy };
   const [r] = await queueWa([item]);
   // Handed over already (no review on this device): kept now.
-  if (r && r.state !== 'confirm') await keepSentBuys([item]);
+  if (r && r.state !== 'confirm') await holdMarks([item], [r]);
   return { queued: items.length };
 }
 

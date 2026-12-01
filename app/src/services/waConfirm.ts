@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { uid } from '../db/db';
 import type { OutItem } from './waOutbox';
+import { lightPart } from './waRemakeLight';
 
 /*
  * Nothing goes to WhatsApp by itself (v0.85, the owner: «все автоотправки в ватсап должны быть с подтверждением и нажатием
@@ -15,6 +16,8 @@ export interface WaAsk {
   id: string;
   at: string;
   item: OutItem;
+  /** Prepared by itself (a report on an event, the evening summary) — not by the tap just made (v1.18.7, stress audit Е9). */
+  auto?: boolean;
 }
 
 const KEY = 'mygarage.wa.confirm';
@@ -34,9 +37,10 @@ function keep() {
   try {
     globalThis.localStorage?.setItem(KEY, JSON.stringify(list));
   } catch {
-    // Too large to keep (PDFs): what has files stays in memory only — the words are kept.
+    // Too large to keep (PDFs): kept without the bytes — a PDF the app makes is made again when it goes, another file is said
+    // «не сохранён» on its card (v1.18.7, stress audit Е14: such a message was lost at the next start).
     try {
-      globalThis.localStorage?.setItem(KEY, JSON.stringify(list.filter((a) => !a.item.parts.some((p) => p.data))));
+      globalThis.localStorage?.setItem(KEY, JSON.stringify(list.map((a) => ({ ...a, item: { ...a.item, parts: a.item.parts.map(lightPart) } }))));
     } catch {
       // nothing kept — it waits while the app is open
     }
@@ -44,11 +48,11 @@ function keep() {
 }
 
 /** Prepared, to be seen and sent by hand. The same key again replaces what was waiting under it (the newer words). */
-export function askToSend(items: OutItem[]): void {
+export function askToSend(items: OutItem[], { auto = false }: { auto?: boolean } = {}): void {
   if (!items.length) return;
   const at = new Date().toISOString();
   const keys = new Set(items.map((i) => i.key));
-  list = [...list.filter((a) => !keys.has(a.item.key)), ...items.map((item) => ({ id: uid(), at, item }))];
+  list = [...list.filter((a) => !keys.has(a.item.key)), ...items.map((item) => ({ id: uid(), at, item, ...(auto ? { auto: true } : {}) }))];
   keep();
   tell();
 }

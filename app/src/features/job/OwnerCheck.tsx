@@ -129,7 +129,7 @@ export function OwnerCheckSheet({
           </Button>
         )}
       </Stack>
-      {ready && <ChatPicker opened={picking} onClose={() => setPicking(false)} onPick={pickOwner} kind="person" title={t('ownerCheck.pickOwner')} />}
+      {ready && <ChatPicker opened={picking} onClose={() => setPicking(false)} onPick={pickOwner} kind="person" title={t('ownerCheck.pickOwner')} confirmLabel={t('wa.pickThis')} />}
     </Modal>
   );
 }

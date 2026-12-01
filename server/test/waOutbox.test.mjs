@@ -109,9 +109,15 @@ describe('whatsapp outbox', () => {
       const [a, b] = t.box.list(['ask:job1:sup1:1', 'ask:job1:sup2:1']);
       assert.equal(a.state, 'sent');
       assert.deepEqual([b.state, b.error], ['failed', 'the number is not on WhatsApp']);
-      assert.equal(t.box.retry('ask:job1:sup2:1').state, 'queued');
-      assert.equal(t.box.drop('ask:job1:sup2:1').state, 'dropped');
-      assert.equal(t.box.list(['ask:job1:sup2:1'])[0].state, 'none');
+      // v1.18.7 (the stress audit of 30/11, Е2): asked again under the same key after it failed — queued anew, not «failed».
+      assert.equal(t.box.put({ key: 'ask:job1:sup2:1', phone: '971500009998', parts: [{ text: '1. BRAKE PADS' }] }).state, 'queued');
+      await t.box.tick();
+      assert.equal(t.box.list(['ask:job1:sup2:1'])[0].state, 'sent');
+      t.box.put({ key: 'ask:job1:sup3:1', phone: '971500009999', parts: [{ text: '1. BRAKE PADS' }] });
+      await t.box.tick();
+      assert.equal(t.box.retry('ask:job1:sup3:1').state, 'queued');
+      assert.equal(t.box.drop('ask:job1:sup3:1').state, 'dropped');
+      assert.equal(t.box.list(['ask:job1:sup3:1'])[0].state, 'none');
     } finally {
       t.done();
     }

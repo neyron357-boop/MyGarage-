@@ -19,7 +19,7 @@ import type { SendRequest } from '../../ui/SendDialog';
 
 export interface JobDocs {
   /** The estimate: the drafts as a new version (`fresh`), else the version the customer has not answered, else the last. */
-  estimate?: { fresh: boolean; make: () => Promise<SendRequest> };
+  estimate?: { fresh: boolean; make: () => Promise<SendRequest>; /** v1.18.7 (Е13): not fresh — the version it repeats and its day. */ again?: { number: number; at: string } };
   /** A part short of its name (v0.70): looked at before a new estimate goes, as before «Клиенту». */
   qtyAsk: boolean;
   /** The invoice in force, its PDF with the words of «машина готова» (or «документы» when nothing is owed). */
@@ -63,7 +63,7 @@ export function jobDocs(b: OrderBundle): JobDocs {
     };
   else {
     const v = waiting.length ? b.versions.filter((x) => waiting.some((i) => i.lastVersionId === x.id)).pop() : b.versions[b.versions.length - 1];
-    if (v) estimate = { fresh: false, make: async () => sent(v, waiting.flatMap((i) => i.mediaIds ?? [])) };
+    if (v) estimate = { fresh: false, again: { number: v.number, at: v.sentAt }, make: async () => sent(v, waiting.flatMap((i) => i.mediaIds ?? [])) };
   }
 
   const due = Math.max(0, bundleAmountDue(b));
