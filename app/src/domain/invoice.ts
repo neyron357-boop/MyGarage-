@@ -1,5 +1,6 @@
 import { byPosition, itemAmounts, itemOff, itemTitle } from './items';
 import type { Customer, Invoice, InvoiceLine, InvoiceType, Lang, Order, OrderItem, PartySnapshot, Payment, Stage } from './types';
+import { tidyDetail } from './lineDetail';
 
 /** The name a customer goes by on a document: a company's name, else the person's. */
 export const buyerName = (c: Pick<Customer, 'type' | 'companyName' | 'name'>): string => (c.type === 'company' && c.companyName ? c.companyName : c.name);
@@ -46,7 +47,7 @@ export function invoiceLines(items: OrderItem[], lang: Lang): InvoiceLine[] {
         // Its own discount (v0.82): the price × qty above is before it, `net` after.
         ...(itemOff(i) ? { discountFils: itemOff(i) } : {}),
         // v1.19.4: its description, as it was when the invoice was issued
-        ...(i.detail?.trim() ? { detail: i.detail.trim() } : {}),
+        ...(tidyDetail(i.detail) ? { detail: tidyDetail(i.detail) } : {}),
       };
     });
 }

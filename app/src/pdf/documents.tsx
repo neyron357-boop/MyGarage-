@@ -23,6 +23,7 @@ import tinosRegular from './fonts/Tinos-Regular.ttf?url';
 import arabicBold from './fonts/MarkaziText-Bold.ttf?url';
 import arabicRegular from './fonts/MarkaziText-Regular.ttf?url';
 import { aed, AR_LABEL, BiLine, BlockLabel, Codes, COLOR, GarageFooter, GarageHeader, ItemsTable, PaidStamp, Signatures, TitleBar, Totals, type DocRow } from './garage';
+import { tidyDetail } from '../domain/lineDetail';
 
 Font.registerHyphenationCallback((w) => [w]);
 
@@ -397,7 +398,7 @@ function quoteOf(items: OrderItem[]) {
   const priced = items.map((i) => ({ ...itemAmounts(i), kind: i.kind, vatRateBp: i.vatRateBp, item: i, ...(itemOff(i) ? { discountFils: itemOff(i) } : {}) }));
   const spread = spreadDiscount(priced);
   const rows: DocRow[] = [
-    ...spread.lines.map(({ line: { item: i }, discount, vat, gross }) => ({ description: itemTitle(i, 'en') + (i.customerSupplied ? ' (customer supplied part)' : ''), detail: i.detail?.trim() || undefined, price: i.customerSupplied ? 0 : i.unitPriceFils, discount, vat, qty: i.qty, total: gross })),
+    ...spread.lines.map(({ line: { item: i }, discount, vat, gross }) => ({ description: itemTitle(i, 'en') + (i.customerSupplied ? ' (customer supplied part)' : ''), detail: tidyDetail(i.detail), price: i.customerSupplied ? 0 : i.unitPriceFils, discount, vat, qty: i.qty, total: gross })),
     ...spread.rest.map(({ item: i, vat, gross }) => ({ description: itemTitle(i, 'en'), price: -Math.abs(i.unitPriceFils), vat, qty: i.qty, total: gross })),
   ];
   const gross = rows.reduce((x, r) => x + r.total, 0);

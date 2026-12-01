@@ -12,7 +12,8 @@ export type DetailGroup = 'kind' | 'warranty';
 export const DETAIL_CHIPS: Record<DetailGroup, { key: string; en: string }[]> = {
   kind: [
     { key: 'genuine', en: 'Genuine' },
-    { key: 'copy', en: 'Aftermarket (not original)' },
+    // v1.24.2, the owner: «убрать упоминание не оригинал» — «Aftermarket» says it (v1.19.4–v1.24.1: «Aftermarket (not original)»)
+    { key: 'copy', en: 'Aftermarket' },
     { key: 'used', en: 'Used' },
   ],
   warranty: [
@@ -25,6 +26,16 @@ export const DETAIL_CHIPS: Record<DetailGroup, { key: string; en: string }[]> = 
 };
 
 const SEP = ' · ';
+/** The copy chip's words of v1.19.4–v1.24.1, still on lines made then. */
+const OLD_COPY = /aftermarket\s*\(\s*not\s+original\s*\)/gi;
+/**
+ * A line's description as it is shown, sent and put on a new quote or invoice now: the old copy chip's words — «Aftermarket»
+ * (v1.24.2); the rest as typed. What was sent or issued before keeps its own words (the versions and invoices do not change).
+ */
+export function tidyDetail(detail: string | undefined): string | undefined {
+  const d = (detail ?? '').replace(OLD_COPY, 'Aftermarket').trim();
+  return d || undefined;
+}
 const split = (detail: string | undefined) =>
   (detail ?? '')
     .split(/\s*·\s*/)
@@ -32,7 +43,7 @@ const split = (detail: string | undefined) =>
     .filter(Boolean);
 const chipOf = (part: string) => {
   for (const g of Object.keys(DETAIL_CHIPS) as DetailGroup[]) {
-    const c = DETAIL_CHIPS[g].find((x) => x.en.toLowerCase() === part.toLowerCase());
+    const c = DETAIL_CHIPS[g].find((x) => x.en.toLowerCase() === (tidyDetail(part) ?? '').toLowerCase());
     if (c) return { group: g, key: c.key };
   }
   return undefined;
@@ -60,7 +71,7 @@ export function withChip(detail: string | undefined, group: DetailGroup, key: st
 
 /** A description as kept: spaces tidied, at most 160 characters; empty — none. */
 export function cleanDetail(detail: string | undefined): string | undefined {
-  const d = (detail ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  const d = (tidyDetail(detail) ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
   return d || undefined;
 }
 

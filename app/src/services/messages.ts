@@ -9,6 +9,7 @@ import { sumAmounts } from '../domain/vat';
 import { builtIn } from '../domain/vin';
 import { signed } from '../domain/signature';
 import { tFor } from '../i18n';
+import { tidyDetail } from '../domain/lineDetail';
 
 export function whatsappUrl(phone: string, text: string): string {
   // A number kept as typed (a supplier added before v0.24: «050 123 4567») opens the same chat as its E.164.
@@ -123,7 +124,8 @@ export function linesText(vehicle: Pick<Vehicle, 'make' | 'model' | 'year' | 'pl
       // Its own discount (v0.82): said with its price.
       const off = i.lineOff && !i.customerSupplied ? ` (${t('msg.lineOff')} ${'pctBp' in i.lineOff ? `${i.lineOff.pctBp / 100}%` : money(i.lineOff.grossFils)})` : '';
       const price = i.customerSupplied ? t('msg.customerPart') : gross ? money(gross) + off : '?';
-      out.push(`${n + 1}. ${itemTitle(i, lang)}${i.detail?.trim() ? ` (${i.detail.trim()})` : ''}${each} — ${price}`);
+      const detail = tidyDetail(i.detail);
+      out.push(`${n + 1}. ${itemTitle(i, lang)}${detail ? ` (${detail})` : ''}${each} — ${price}`);
     });
   const off = items.filter((i) => i.kind === 'discount');
   if (off.length) out.push('', `${itemTitle(off[0], lang)}: ${money(off.reduce((a, i) => a + itemAmounts(i).gross, 0))}`);

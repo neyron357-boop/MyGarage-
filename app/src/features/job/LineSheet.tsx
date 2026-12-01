@@ -32,7 +32,7 @@ import { QtyAsk } from './QtyCheck';
 import { cleanOff, LineOffRow, type LineOff } from './LineOff';
 import { PriceLabel } from './PriceSheet';
 import { qtyShort } from '../../domain/sides';
-import { cleanDetail } from '../../domain/lineDetail';
+import { cleanDetail, tidyDetail } from '../../domain/lineDetail';
 import { DetailField, DetailRow } from './LineDetail';
 
 /**
@@ -227,7 +227,7 @@ export function LineSheet({
     setPart(item ? partStateOf(item) : 'needed');
     setSupplierId(item?.supplierId);
     setPartNumber(item?.partNumber ?? '');
-    setDetail(item?.detail ?? '');
+    setDetail(tidyDetail(item?.detail) ?? '');
     setOffers(item?.offers ?? []);
     setOffersOpen(!!item?.offers?.length);
     setDraft(null);

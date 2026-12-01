@@ -181,6 +181,7 @@ import { AskTurnsRow } from './AskTurns';
 import { ShareJobButton } from './ShareJob';
 import { ClientView } from './ClientView';
 import { lockForClient, useClientLock } from '../../ui/clientLock';
+import { tidyDetail } from '../../domain/lineDetail';
 
 /** What a line is to the job right now, as one symbol. */
 function LineMark({ item }: { item: OrderItem }) {
@@ -1299,7 +1300,7 @@ export function JobPage() {
    */
   const lineSub = (i: OrderItem, facts: ReactNode[]): ReactNode => {
     const detail = titleOf(i).detail;
-    const desc = i.detail?.trim();
+    const desc = tidyDetail(i.detail);
     const meta = facts.filter(Boolean);
     if (!detail && !desc && !meta.length) return undefined;
     return (
