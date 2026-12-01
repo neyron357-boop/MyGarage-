@@ -666,8 +666,11 @@ let current = null;
   await page.locator('[data-send-direct]').click();
   await page.getByText('Отправлено').first().waitFor({ timeout: 20000 });
   const went = await page.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'send' || a.path === 'file'), before);
-  check(went.length === 2 && went[0].path === 'send' && went[0].body.chat === A && /Brake pads front/i.test(went[0].body.text), 'the estimate’s words went to the customer’s chat');
-  check(went[1].path === 'file' && went[1].file.type === 'application/pdf' && went[1].query.doc === '1' && /\.pdf$/.test(went[1].query.name), 'its PDF went after them, as a document');
+  // v1.18.7 (stress audit Е): the PDF goes before the words — the customer reads the message under the document.
+  const words = went.find((a) => a.path === 'send');
+  const pdf = went.find((a) => a.path === 'file');
+  check(went.length === 2 && words && words.body.chat === A && /Brake pads front/i.test(words.body.text), 'the estimate’s words went to the customer’s chat');
+  check(pdf && pdf.file.type === 'application/pdf' && pdf.query.doc === '1' && /\.pdf$/.test(pdf.query.name) && went.indexOf(pdf) < went.indexOf(words), 'its PDF went before them, as a document');
   check(await page.locator('[data-send-direct]').waitFor({ state: 'hidden', timeout: 5000 }).then(() => true, () => false), 'the sheet closed: nobody is asked whether it was sent');
 
   // v0.80: the estimate again from the customer's chat («＋» → «Смета»): the version waiting for the answer, its PDF.
@@ -681,7 +684,9 @@ let current = null;
   await page.locator('[data-send-direct]').click();
   await page.locator('[data-send-direct]').waitFor({ state: 'hidden', timeout: 20000 });
   const went2 = await page.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'send' || a.path === 'file'), before2);
-  check(went2.length === 2 && went2[0].body.chat === A && /Brake pads front/i.test(went2[0].body.text) && went2[1].file.type === 'application/pdf', 'v0.80: «Смета» from the chat’s «＋» sends the words and the PDF to the customer');
+  const words2 = went2.find((a) => a.path === 'send');
+  const pdf2 = went2.find((a) => a.path === 'file');
+  check(went2.length === 2 && words2?.body.chat === A && /Brake pads front/i.test(words2.body.text) && pdf2?.file.type === 'application/pdf', 'v0.80: «Смета» from the chat’s «＋» sends the words and the PDF to the customer');
 
   // v0.80: «Владельцу на проверку» — one tap to the owner's WhatsApp (picked the first time, then at once); v0.82 — a PDF with its message.
   await go(`#/orders/${jobId}`, 1200);
