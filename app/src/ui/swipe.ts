@@ -221,9 +221,18 @@ export function useSwipeHint(ready: boolean) {
     }
     let back = 0;
     const show = window.setTimeout(() => {
-      const row = document.querySelector<HTMLElement>('.screen[data-role="top"] .list-row.swipe-row');
+      // v1.20.2 (design audit 01/12, З3): the action that is there — a job's lines lost their left swipe in v0.83, and the
+      // hint slid the first line left onto nothing (its square cut by the card's edge). Now the first row with a leading
+      // action slides right and shows it; a row with a trailing one only — left, as before.
+      const rows = [...document.querySelectorAll<HTMLElement>('.screen[data-role="top"] .list-row.swipe-row')];
+      const lead = rows.find((r) => r.querySelector(':scope > .swipe-action.lead'));
+      const trail = rows.find((r) => r.querySelector(':scope > .swipe-action:not(.lead)'));
+      const row = lead ?? trail;
       if (!row) return;
-      row.style.setProperty('--swipe', '-60px');
+      // The whole button peeks out (60 px cut its word: «Не подт»).
+      const btn = row.querySelector<HTMLElement>(`:scope > .swipe-action${lead ? '.lead' : ':not(.lead)'} .swipe-btn`);
+      const w = Math.min(Math.max(btn?.offsetWidth ?? 60, 60), 120);
+      row.style.setProperty('--swipe', `${lead ? w : -w}px`);
       back = window.setTimeout(() => row.style.setProperty('--swipe', '0px'), 640);
       try {
         localStorage.setItem(HINT_KEY, '1');

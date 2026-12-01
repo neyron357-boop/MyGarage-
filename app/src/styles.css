@@ -6393,6 +6393,12 @@ html.desk .wa-pending {
 .phase-state-button > svg {
   opacity: 0.7;
 }
+/* The folded car card of a phone (v1.20.2, design audit 01/12, З1): a size smaller, so the customer's name has room. */
+.job-car-compact .phase-state-button {
+  gap: 5px;
+  padding: 4px 8px 4px 10px;
+  font-size: 13px;
+}
 .phase-state-dot {
   width: 8px;
   height: 8px;
@@ -11650,6 +11656,20 @@ button.supplier-papers .supplier-stats {
   display: inline-block;
   width: 20px;
   height: 20px;
+}
+/* A state row under the lines (v1.20.2, design audit 01/12, З4: «Смета не отправлена» began its own third left edge): its
+   symbol over the squares' column, its words where the lines' words begin — with the marks' column or without it. */
+.line-state-left {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+}
+.line-state-left[data-marked] {
+  flex-basis: 72px;
+  width: 72px;
+  padding-left: 28px;
+  box-sizing: border-box;
 }
 /* Work and services: a square as wide as a part's photo, their sign in it — the words of every line start in one place. */
 .kind-thumb {

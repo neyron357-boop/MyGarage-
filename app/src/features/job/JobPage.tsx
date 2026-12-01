@@ -971,6 +971,16 @@ export function JobPage() {
   const listed = jobLines(b.items);
   const lines = listed.filter((i) => i.kind !== 'discount');
   const unconfirmed = lines.filter(isUnconfirmed);
+  // The marks' column (v1.20.2, design audit 01/12, З2) only when a line has a mark: on a quote not sent yet every line is a
+  // plain draft, and the empty 28 pt column pushed the names into three lines. Once one line has a mark, every line keeps
+  // its room — the words still begin in one column.
+  const marked = lines.some((i) => i.approvalState !== 'draft' || isUnconfirmed(i));
+  /** A state row under the lines: its symbol over the lines' squares, its words where the lines' words begin. */
+  const stateLeft = (icon: ReactNode) => (
+    <span className="line-state-left" data-marked={marked || undefined}>
+      {icon}
+    </span>
+  );
   const discounts = live.filter((i) => i.kind === 'discount');
   // Refused by the customer — those not brought back from the bin (v0.70).
   const refusedLines = b.items.filter((i) => i.approvalState === 'declined' && !i.restoredAt);
@@ -1165,12 +1175,12 @@ export function JobPage() {
         ) : i.kind === 'part' ? (
           // A part: its photo beside its state (v0.29) — a place for one, a tap away.
           <Group gap={8} wrap="nowrap">
-            <LineMark item={i} />
+            {marked && <LineMark item={i} />}
             <PartThumb item={i} editable={editable} />
           </Group>
         ) : (
           <Group gap={8} wrap="nowrap">
-            <LineMark item={i} />
+            {marked && <LineMark item={i} />}
             {/* v1.06.2: work and services — their sign in a square as wide as a part's photo (the words in one column) */}
             <span className="kind-thumb" data-kind={sheetKind(i)} aria-hidden>
               {sheetKind(i) === 'service' ? <IconBuildingStore size={20} stroke={1.8} /> : <IconTool size={20} stroke={1.8} />}
@@ -1771,14 +1781,17 @@ export function JobPage() {
   const compactCar = phone && !carOpen && (phase === 'price' || phase === 'wait' || phase === 'work') && globalThis.localStorage?.getItem('mygarage.carCompact') !== '0';
   const carCard = compactCar ? (
     <Box className="surface job-car-compact" px="md" py="sm" mb="md" data-car-compact>
-      <Group gap="sm" wrap="nowrap" justify="space-between">
+      <Group gap={8} wrap="nowrap" justify="space-between">
         <UnstyledButton onClick={() => setCarOpen(true)} aria-expanded={false} aria-label={t('job.showCar')} style={{ flex: 1, minWidth: 0 }} className="job-car-compact-open">
-          <Group gap="sm" wrap="nowrap">
+          {/* v1.20.2 (design audit 01/12, З1): the name was cut to «Rahul…», «Ahme…» on every job — the plate, the step's capsule and
+              the gaps left it 65 px. Tighter gaps, a smaller capsule (.job-car-compact), the name at 15 px on up to two lines. */}
+          <Group gap={8} wrap="nowrap">
             <PlateText plate={b.vehicle.plate} size="sm" />
-            <Text fw={500} lineClamp={1} style={{ minWidth: 0 }}>
+            <Text fz={15} fw={500} lh={1.25} lineClamp={2} style={{ minWidth: 0 }} data-car-compact-name>
               {(c.type === 'company' && c.companyName ? c.companyName : c.name) || formatPhone(c.phone) || t('customer.noName')}
+              {/* Right after the last word, not a column of its own (it kept 26 px away from a short name). */}
+              <IconChevronDown size={15} stroke={2.2} color="var(--app-label-3)" style={{ marginLeft: 4, verticalAlign: -2 }} aria-hidden />
             </Text>
-            <IconChevronDown size={18} color="var(--app-label-3)" style={{ flexShrink: 0 }} aria-hidden />
           </Group>
         </UnstyledButton>
         <span style={{ flexShrink: 0 }}>
@@ -1985,7 +1998,7 @@ export function JobPage() {
             {/* v1.06 (the owner's dream): every part priced from what the garage paid for it for this car — the quote without waiting. */}
             {editable && fromHistory > 0 && (
               <ListRow
-                left={<IconHistory size={20} stroke={1.9} color="var(--mantine-color-teal-6)" aria-hidden />}
+                left={stateLeft(<IconHistory size={20} stroke={1.9} color="var(--mantine-color-teal-6)" aria-hidden />)}
                 title={
                   <Text span inherit fw={600} data-hist-fill={fromHistory}>
                     {t('job.hist.fill', { n: fromHistory })}
@@ -2007,7 +2020,7 @@ export function JobPage() {
                 hand; sent — since when, and a reminder to the customer by hand. */}
             {optionsSentAt && editable && (
               <ListRow
-                left={<IconHourglassHigh size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />}
+                left={stateLeft(<IconHourglassHigh size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />)}
                 title={
                   <Text span inherit c="orange.7" data-quote-state="options">
                     {t('job.optionsSentAgo', { n: sentOptions.length, time: shortDuration(hoursBetween(optionsSentAt), lang) })}
@@ -2020,7 +2033,7 @@ export function JobPage() {
             {phase === 'price' && editable && byApp.ai + byApp.history + byApp.reply > 0 && (
               <ListRow
                 onClick={() => document.querySelector(`[data-sort-id="${byApp.first}"]`)?.closest(".list-row")?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
-                left={<IconAlertTriangle size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />}
+                left={stateLeft(<IconAlertTriangle size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />)}
                 title={
                   <Text span inherit c="orange.7" fw={600} data-check-prices>
                     {t('job.checkPrices', { list: [byApp.ai ? t('job.byAiN', { n: byApp.ai }) : '', byApp.history ? t('job.byHistoryN2', { n: byApp.history }) : '', byApp.reply ? t('job.byReplyN', { n: byApp.reply }) : ''].filter(Boolean).join(', ') })}
@@ -2030,7 +2043,7 @@ export function JobPage() {
             )}
             {phase === 'price' && editable && !optionsSentAt && (
               <ListRow
-                left={<IconSend size={20} stroke={1.9} color="var(--mantine-color-grape-6)" aria-hidden />}
+                left={stateLeft(<IconSend size={20} stroke={1.9} color="var(--mantine-color-grape-6)" aria-hidden />)}
                 title={
                   <Text span inherit c="dimmed" data-quote-state="unsent">
                     {b.versions.length ? t('job.quoteNewUnsent') : t('job.quoteUnsent')}
@@ -2040,7 +2053,7 @@ export function JobPage() {
             )}
             {sentAt && (
               <ListRow
-                left={<IconHourglassHigh size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />}
+                left={stateLeft(<IconHourglassHigh size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />)}
                 title={
                   <Text span inherit c="orange.7" data-quote-state="sent">
                     {t('job.quoteSentAgo', { time: shortDuration(hoursBetween(sentAt), lang) })}
@@ -2057,7 +2070,7 @@ export function JobPage() {
                 the customer saw. */}
             {phase === 'wait' && editable && toAgree > 0 && (
               <ListRow
-                left={<IconSend size={20} stroke={1.9} color="var(--mantine-color-grape-6)" aria-hidden />}
+                left={stateLeft(<IconSend size={20} stroke={1.9} color="var(--mantine-color-grape-6)" aria-hidden />)}
                 title={
                   <Text span inherit c="grape.7" fw={600} data-quote-state="new-unsent">
                     {t('job.quoteNewUnsentN', { n: toAgree })}
