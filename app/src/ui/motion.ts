@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { uiSound } from './sound';
 
 /*
  * Motion that a native list has and a web page lacks. Everything here stands down when the phone asks
@@ -128,6 +129,8 @@ export function useRolling(value: number, on = true): number {
 type Listener = (label: string) => void;
 const listeners = new Set<Listener>();
 export function celebrate(label: string): void {
+  // v1.19.7: a moment finished (paid, handed over) — the coin's sound
+  uiSound('coin');
   listeners.forEach((l) => l(label));
 }
 export function onCelebrate(l: Listener): () => void {

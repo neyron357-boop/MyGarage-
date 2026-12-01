@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { uiSound, type UiSound } from './sound';
 
 /**
  * Tactile feedback.
@@ -136,7 +137,11 @@ export function slideTicksAvailable(): boolean {
  * A haptic started by the app itself (after a payment is saved, a photo taken). Android only: on an
  * iPhone a page cannot start one — there the user's taps tick through the labels.
  */
+/** v1.19.7: each kind's sound (ui/sound.ts) — every `haptic()` of the app sounds, on the iPhone too (it does not vibrate). */
+const SOUND: Record<Haptic, UiSound> = { selection: 'tick', light: 'tap', medium: 'thunk', heavy: 'thunk', success: 'success', warning: 'warning', error: 'error' };
+
 export function haptic(kind: Haptic = 'light') {
+  uiSound(SOUND[kind]);
   if (!enabled || !canVibrate()) return;
   try {
     navigator.vibrate(PATTERNS[kind]);
