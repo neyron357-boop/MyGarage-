@@ -206,7 +206,7 @@ function LineMark({ item }: { item: OrderItem }) {
       <span className="line-mark-none" aria-hidden />
     );
   return (
-    <span key={state} className={shown.current ? 'line-mark pop-in' : 'line-mark'}>
+    <span key={state} className={shown.current ? 'line-mark pop-in' : 'line-mark'} data-line-state={state}>
       {mark}
     </span>
   );

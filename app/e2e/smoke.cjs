@@ -1735,7 +1735,8 @@ async function launchBrowser() {
     // v0.99 (audit З9): a long swipe only uncovers «Сделано» — its tap does it.
     await swipe(line('Oil change'), 1);
     await line('Oil change').locator('.swipe-btn', { hasText: 'Сделано' }).click();
-    await front('.list-row[data-done]').filter({ hasText: 'Oil change' }).waitFor();
+    // v1.18.4 (Б9): a done line is not pale — its ✓✓ says done.
+    await front('.list-row').filter({ hasText: 'Oil change' }).locator('[data-line-state="done"]').waitFor();
     // An agreed line swiped left: nothing (v0.83) — it is taken off from its sheet.
     await swipe(line('Wheel alignment'), -1);
     await page.waitForTimeout(600);
