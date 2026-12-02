@@ -794,7 +794,7 @@ let soon: ReturnType<typeof setTimeout> | undefined;
 const waiting = new Set<string>();
 /** A message's chat's number: from the event, the chats' list, else the chat's own id («971501234567@c.us»). */
 const phoneOfEvent = (ev: { msg: WaMessage; chat?: { phone?: string } | null }): string =>
-  ev.chat?.phone || waStore().chats.find((c) => c.id === ev.msg.chat)?.phone || (/^(d{8,})@c.us$/.exec(ev.msg.chat)?.[1] ?? '');
+  ev.chat?.phone || waStore().chats.find((c) => c.id === ev.msg.chat)?.phone || (/^(\d{8,})@c\.us$/.exec(ev.msg.chat)?.[1] ?? '');
 
 /**
  * Once, at the app's start: an answer read the moment it comes (v1.28: 0.6 s after it, ahead of anything else being read —
