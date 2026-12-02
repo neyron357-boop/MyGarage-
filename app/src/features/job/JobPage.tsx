@@ -1973,77 +1973,74 @@ export function JobPage() {
   // «Цена», «Ждём» and «В работе» a phone folds it to one row — the plate, the customer, the job's place — a tap opens it whole.
   // (`mygarage.carCompact` = '0' on a device keeps the card whole — the older e2e scenarios tap its chips.)
   const compactCar = phone && !carOpen && (phase === 'price' || phase === 'wait' || phase === 'work') && globalThis.localStorage?.getItem('mygarage.carCompact') !== '0';
-  const carCard = compactCar ? (
-    <Box className="surface job-car-compact" px="md" py="sm" mb="md" data-car-compact>
-      <Group gap={8} wrap="nowrap" justify="space-between">
-        <UnstyledButton onClick={() => setCarOpen(true)} aria-expanded={false} aria-label={t('job.showCar')} style={{ flex: 1, minWidth: 0 }} className="job-car-compact-open">
-          {/* v1.20.2 (design audit 01/12, З1): the name was cut to «Rahul…», «Ahme…» on every job — the plate, the step's capsule and
-              the gaps left it 65 px. Tighter gaps, a smaller capsule (.job-car-compact), the name at 15 px on up to two lines. */}
-          <Group gap={8} wrap="nowrap">
-            <PlateText plate={b.vehicle.plate} size="sm" />
-            <Text fz={15} fw={500} lh={1.25} lineClamp={2} style={{ minWidth: 0 }} data-car-compact-name>
-              {(c.type === 'company' && c.companyName ? c.companyName : c.name) || formatPhone(c.phone) || t('customer.noName')}
-              {/* Right after the last word, not a column of its own (it kept 26 px away from a short name). */}
+  // design/calm (the owner's calibration «Машина на заказе: строка с фото», 01/12/2026): the car as the board shows it — an
+  // 88×60 photo (a tap — the camera or the photo, a hold — the phone's photos, as the band across the card did), whose, the
+  // plate and their number, the job's place — not a band of photo across the card. Folded (above) it is this row alone.
+  const who = (c.type === 'company' && c.companyName ? c.companyName : c.name) || '';
+  const carRow = (folded: boolean) => (
+    <div className="job-car-row" data-car-row>
+      <CarCover vehicleId={b.vehicle.id} make={b.vehicle.make} model={b.vehicle.model} hideEmpty={!open} thumb />
+      <div className="job-car-row-body">
+        {folded ? (
+          <UnstyledButton onClick={() => setCarOpen(true)} aria-expanded={false} aria-label={t('job.showCar')} className="job-car-compact-open job-car-row-name">
+            <Text span fz={16} fw={600} lh={1.25} lineClamp={1} style={{ minWidth: 0 }} data-car-compact-name>
+              {who || formatPhone(c.phone) || t('customer.noName')}
               <IconChevronDown size={15} stroke={2.2} color="var(--app-label-3)" style={{ marginLeft: 4, verticalAlign: -2 }} aria-hidden />
             </Text>
-          </Group>
-        </UnstyledButton>
-        <span style={{ flexShrink: 0 }}>
-          <JobPlacePill order={b.order} phase={phase} />
-        </span>
-      </Group>
-    </Box>
-  ) : (
-    <Box className="surface" p="md" mb="lg">
-      <CarCover vehicleId={b.vehicle.id} make={b.vehicle.make} model={b.vehicle.model} hideEmpty={!open} />
-      <Group gap="sm" wrap="nowrap" justify="space-between">
-        {hasPlate(b.vehicle.plate) ? (
-          <PlateText plate={b.vehicle.plate} size="card" />
-        ) : (
-          <UnstyledButton onClick={() => setPlateEdit(true)} aria-label={t('vehicle.addPlate')} data-add-plate>
-            <PlateText plate={b.vehicle.plate} size="card" />
           </UnstyledButton>
-        )}
-        {/* The step's name pops when the job moves on. */}
-        <span key={phase} className="pop-in" style={{ flexShrink: 0 }}>
-          {/* v1.19: its tab on the board — a tap picks it (features/board/PlaceSheet.tsx) */}
-          <JobPlacePill order={b.order} phase={phase} />
-        </span>
-      </Group>
-      {!phone && <PhaseTrack phase={phase} />}
-      <Group justify="space-between" wrap="nowrap" mt="sm" gap="sm">
-        {c.name || c.phone ? (
-          <UnstyledButton className="job-line" onClick={() => setCustomerOpen(true)}>
-            <Text fw={500} lineClamp={1}>
-              {(c.type === 'company' && c.companyName ? c.companyName : c.name) || formatPhone(c.phone)}
+        ) : who || c.phone ? (
+          <UnstyledButton className="job-line job-car-row-name" onClick={() => setCustomerOpen(true)}>
+            <Text fz={16} fw={600} lh={1.25} lineClamp={1}>
+              {who || formatPhone(c.phone)}
             </Text>
-            {c.name && c.phone && (
-              <Text size="sm" c="dimmed" lineClamp={1}>
-                {formatPhone(c.phone)}
-              </Text>
-            )}
           </UnstyledButton>
         ) : open ? (
-          <Button variant="light" size="compact-md" leftSection={<IconUserPlus size={16} />} onClick={() => setCustomerOpen(true)}>
-            {t('job.client')}
-          </Button>
-        ) : (
-          <span />
-        )}
-        {c.phone && (
-          <Group gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
-            {/* The garage's WhatsApp linked: the chat only from «＋» (v0.90, #71); without it — WhatsApp itself, as before. */}
-            {!waLinked && (
-              <ActionIcon component="a" href={whatsappUrl(c.whatsapp || c.phone, '')} target="_blank" rel="noopener" variant="light" color="green" size={40} radius="xl" aria-label="WhatsApp">
-                <IconBrandWhatsapp size={21} />
-              </ActionIcon>
-            )}
-            <ActionIcon component="a" href={`tel:${c.phone}`} variant="light" color="green" size={40} radius="xl" aria-label={t('customer.call')}>
-              <IconPhone size={20} />
+          // The owner, 02/12: «очень не нравится, как расположена кнопка добавления клиента» — a grey capsule over the plate. The
+          // first line of the row instead, where the name will be: plain words, the whole line to tap.
+          <UnstyledButton className="job-line job-car-row-name job-car-row-add" onClick={() => setCustomerOpen(true)} data-add-client>
+            <IconUserPlus size={18} stroke={2} aria-hidden />
+            <span>{t('job.addClient')}</span>
+          </UnstyledButton>
+        ) : null}
+        <div className="job-car-row-sub">
+          {hasPlate(b.vehicle.plate) ? (
+            <PlateText plate={b.vehicle.plate} size="xs" />
+          ) : (
+            <UnstyledButton onClick={() => setPlateEdit(true)} aria-label={t('vehicle.addPlate')} data-add-plate>
+              <PlateText plate={b.vehicle.plate} size="xs" />
+            </UnstyledButton>
+          )}
+          {/* Folded, the number in words; opened, the round buttons beside are the number (it was cut to «+971 5…» by them). */}
+          {folded && who && c.phone && <span className="job-car-row-phone tnum">{formatPhone(c.phone)}</span>}
+        </div>
+        {/* The step's name pops when the job moves on; v1.19: its tab on the board — a tap picks it (features/board/PlaceSheet.tsx). */}
+        <span key={phase} className="pop-in job-car-row-place">
+          <JobPlacePill order={b.order} phase={phase} />
+        </span>
+      </div>
+      {!folded && c.phone && (
+        <Group gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
+          {/* The garage's WhatsApp linked: the chat only from «＋» (v0.90, #71); without it — WhatsApp itself, as before. */}
+          {!waLinked && (
+            <ActionIcon component="a" href={whatsappUrl(c.whatsapp || c.phone, '')} target="_blank" rel="noopener" variant="light" color="green" size={40} radius="xl" aria-label="WhatsApp">
+              <IconBrandWhatsapp size={21} />
             </ActionIcon>
-          </Group>
-        )}
-      </Group>
+          )}
+          <ActionIcon component="a" href={`tel:${c.phone}`} variant="light" color="green" size={40} radius="xl" aria-label={t('customer.call')}>
+            <IconPhone size={20} />
+          </ActionIcon>
+        </Group>
+      )}
+    </div>
+  );
+  const carCard = compactCar ? (
+    <Box className="surface job-car-compact" px="md" py={0} mb="md" data-car-compact>
+      {carRow(true)}
+    </Box>
+  ) : (
+    <Box className="surface job-car-card" px="md" pt={0} pb="md" mb="lg">
+      {carRow(false)}
+      {!phone && <PhaseTrack phase={phase} />}
       <DriverLine driver={b.order.driver} company={c.type === 'company'} open={open} onOpen={() => setDriverOpen(true)} />
       {(open || !!b.order.complaint) && (
         <UnstyledButton className="job-line job-complaint" mt="sm" onClick={open ? () => setComplaintOpen(true) : undefined} aria-label={t('job.complaint')}>
@@ -2061,14 +2058,17 @@ export function JobPage() {
           who does the job (one or several — each chip on or off by itself), its suppliers. On a phone two rows that
           scroll sideways (v0.71, «2 ряда — поместить капсулы»; v0.57: three rows pushed the job's lines below the screen) — the
           papers first, they are taken as the car comes in; on a PC, beside the lines, they wrap. */}
-      <div className={phone ? 'chip-row job-foot fade-row' : 'chip-row wrap job-foot'} aria-label={t('order.mechanic')}>
-        <JobDayChip job={b} fixed={!!lockedMonth} />
-        {open && phase !== 'booked' && <DueChip order={b.order} lang={lang} />}
+      {/* design/calm (the owner's calibration): the car's papers — VIN, Mulkiya, Job card, the mileage (v0.44: the odometer's
+          photo, read on the phone) — rows as in the iPhone's Settings, not chips; a tap and a hold do what the chips did. */}
+      <div className="job-papers">
         <VinTile vehicleId={b.vehicle.id} vin={b.vehicle.vin} year={b.vehicle.year} hideEmpty={!open} />
         <MulkiyaTile vehicleId={b.vehicle.id} hideEmpty={!open} />
         <JobCardChip orderId={oid} open={open} />
-        {/* The car's mileage on this visit (v0.44): the odometer's photo, read on the phone. */}
         <OdometerChip order={b.order} open={open} />
+      </div>
+      <div className={phone ? 'chip-row job-foot fade-row' : 'chip-row wrap job-foot'} aria-label={t('order.mechanic')}>
+        <JobDayChip job={b} fixed={!!lockedMonth} />
+        {open && phase !== 'booked' && <DueChip order={b.order} lang={lang} />}
         {open &&
           mechanics.map((m) => (
             <MechanicChip

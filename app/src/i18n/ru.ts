@@ -1558,6 +1558,8 @@ export const ru = {
     remind: 'Напомнить',
     complaint: 'Жалоба',
     client: 'Клиент',
+    /** design/calm: the car's row on a job with no customer yet — its first line. */
+    addClient: 'Добавить клиента',
     carPhoto: 'Фото машины',
     copyLines: 'Скопировать запчасти',
     /** The copy's tile, under its symbol (v0.57). */
@@ -1568,6 +1570,8 @@ export const ru = {
     vinCopied: 'VIN скопирован',
     vinPhoto: 'Фото VIN',
     vinTake: 'Снять VIN',
+    /** design/calm: a paper row of the car with nothing yet (VIN, Mulkiya, mileage) — what a tap does. */
+    paperTake: 'Снять',
     vinCamera: 'Камера',
     vinGallery: 'Из фото',
     retakePhoto: 'Переснять',

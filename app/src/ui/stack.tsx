@@ -358,7 +358,8 @@ const Screen = memo(function Screen({ entry, role, render }: { entry: Entry; rol
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const where = useMemo(() => ({ location: entry.location, navigationType: NavigationType.Pop }), [pathname, search, hash, key]);
   return (
-    <section ref={ref} className="screen" data-id={entry.id} data-role={role} data-tabbar={barOf(entry.location)} data-modal={isModal(entry.location.pathname) || undefined}>
+    // data-path (design/calm): which screen it is, for the look of a whole screen (calm.css: the plain white lists).
+    <section ref={ref} className="screen" data-id={entry.id} data-role={role} data-path={entry.location.pathname} data-tabbar={barOf(entry.location)} data-modal={isModal(entry.location.pathname) || undefined}>
       <div className="screen-scroll" ref={scroller}>
         <div className="screen-body">
           <LocationContext.Provider value={where}>

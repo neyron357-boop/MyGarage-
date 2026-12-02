@@ -28,13 +28,14 @@ export function JobPlacePill({ order, phase }: { order: Pick<Order, 'id' | 'boar
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const manual = manualPlace(order, phase);
-  const color = PHASE_META[manual ? STATUS_PHASE[manual] : phase].color;
+  const meta = PHASE_META[manual ? STATUS_PHASE[manual] : phase];
+  const color = meta.color;
   const onBoard = phase !== 'closed' && phase !== 'cancelled' && phase !== 'debt';
   const words = manual ? t(`board.statusOne.${manual}`) : t(`job.state.${phase}`);
   if (!onBoard)
     return (
       <span className="phase-state" style={{ '--phase': `var(--mantine-color-${color}-6)` } as React.CSSProperties} data-phase={phase}>
-        <span className="phase-state-dot" aria-hidden />
+        <meta.icon size={12} stroke={2.4} aria-hidden />
         {words}
       </span>
     );
@@ -50,9 +51,9 @@ export function JobPlacePill({ order, phase }: { order: Pick<Order, 'id' | 'boar
         onClick={() => (setOpen(true), haptic('selection'))}
         data-job-place
       >
-        <span className="phase-state-dot" aria-hidden />
+        <meta.icon size={12} stroke={2.4} aria-hidden />
         {words}
-        <IconChevronDown size={14} stroke={2.4} aria-hidden />
+        <IconChevronDown size={13} stroke={2.4} aria-hidden />
       </button>
       <LazySheet opened={open}>{(o) => <PlaceSheet opened={o} onClose={() => setOpen(false)} order={order} phase={phase} />}</LazySheet>
     </>

@@ -77,7 +77,7 @@ describe('money', () => {
   });
   it('formats', () => {
     expect(formatAed(123450, 'en')).toBe('1,234.50 AED');
-    expect(formatAed(123450, 'ru')).toBe('1 234,50 AED');
+    expect(formatAed(123450, 'ru')).toBe('1,234.50 AED'); // design/calm: the UAE's way in both languages
   });
 });
 

@@ -1,6 +1,6 @@
 import { ActionIcon, Button, Group, Modal, Stack } from '@mantine/core';
 import { useAiWorking } from '../ai/Ai';
-import { IconCamera, IconCameraPlus, IconCar, IconPhoto, IconTrash } from '@tabler/icons-react';
+import { IconCamera, IconCameraPlus, IconCar, IconChevronRight, IconId, IconPhoto, IconScan, IconTrash } from '@tabler/icons-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { db } from '../../db/db';
 import { useTranslation } from 'react-i18next';
@@ -17,6 +17,34 @@ import { useAction, useScreenLiveQuery } from '../../ui/hooks';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { usePhotoPick } from '../../ui/photoPick';
 import { readVin, TypeVinButton, useVinState, VinButton, VinCheckSheet, VinTypeIn } from './VinRead';
+
+/**
+ * design/calm (the owner's calibration «VIN и Mulkiya — строками как в Настройках»): a paper of the car as a row of the
+ * iPhone's Settings — its square of colour with its symbol (the photo itself once there is one), its name, what it says in
+ * grey, a chevron. The row is the button the chip was: a tap and a hold do what they did.
+ */
+export function PaperFace({ color, icon, photo, label, value, due }: { color: string; icon: ReactNode; photo?: ReactNode; label: ReactNode; value?: ReactNode; /** The value is a date running out: orange within a month, red when past. */ due?: string }) {
+  return (
+    <>
+      {photo ? (
+        <span className="paper-square" data-photo>
+          {photo}
+        </span>
+      ) : (
+        <span className="paper-square" style={{ '--c': `var(--mantine-color-${color}-6)` } as React.CSSProperties}>
+          {icon}
+        </span>
+      )}
+      <span className="paper-label">{label}</span>
+      {value != null && value !== false && value !== '' && (
+        <span className="paper-value tnum" data-due={due}>
+          {value}
+        </span>
+      )}
+      <IconChevronRight size={18} stroke={2.2} className="paper-chev" aria-hidden />
+    </>
+  );
+}
 
 /**
  * In the photo's full-screen view: take it again, choose another one from the phone's photos, or take a wrong
@@ -66,7 +94,7 @@ function useCarPhotoEdits(vehicleId: string) {
  * screen (retake it or choose another), a long press chooses another from the photos. Without one, its model's
  * reference photo (v1.23, domain/stockCars.ts) in the photo's place — a tap still takes the car's own.
  */
-export function CarCover({ vehicleId, make, model, hideEmpty }: { vehicleId: string; make: string; model: string; hideEmpty?: boolean }) {
+export function CarCover({ vehicleId, make, model, hideEmpty, thumb }: { vehicleId: string; make: string; model: string; hideEmpty?: boolean; /** design/calm (the owner's calibration): an 88×60 photo at the start of the car's row, not a band across the card. */ thumb?: boolean }) {
   const { t } = useTranslation();
   const { run } = useAction();
   // The photo, and whether it is the car's own (one taken from a check-in act is not taken off here).
@@ -83,30 +111,30 @@ export function CarCover({ vehicleId, make, model, hideEmpty }: { vehicleId: str
     }),
   );
   const edits = useCarPhotoEdits(vehicleId);
-  if (!cover) return <div className="action-tile job-cover" data-empty="true" aria-hidden="true" />;
+  if (!cover) return <div className="action-tile job-cover" data-empty="true" data-thumb={thumb || undefined} aria-hidden="true" />;
   const stock = !cover.id && !!stockCarSrc(make, model);
   // A closed job shows the photo if the car has one (or its model's) — not a tile asking for it.
-  if (hideEmpty && !cover.id && !stock) return null;
+  if (hideEmpty && !cover.id && !stock) return thumb ? <span className="action-tile job-cover" data-empty="true" data-thumb aria-hidden="true"><IconCar size={26} stroke={1.6} /></span> : null;
   return (
     <>
       {cover.id ? (
-        <button type="button" className="action-tile job-cover" aria-label={t('job.carPhoto')} {...pick.handlers} onClick={() => !pick.consumeClick() && setViewing(true)}>
+        <button type="button" className="action-tile job-cover" data-thumb={thumb || undefined} aria-label={t('job.carPhoto')} {...pick.handlers} onClick={() => !pick.consumeClick() && setViewing(true)}>
           <MediaImage id={cover.id} card h="100%" w="100%" radius="0" />
         </button>
       ) : stock ? (
-        <button type="button" className="action-tile job-cover" data-stock="true" aria-label={t('job.carPhoto')} {...pick.handlers} onClick={() => !pick.consumeClick() && pick.camera()}>
+        <button type="button" className="action-tile job-cover" data-stock="true" data-thumb={thumb || undefined} aria-label={t('job.carPhoto')} {...pick.handlers} onClick={() => !pick.consumeClick() && pick.camera()}>
           <StockCar make={make} model={model} />
           {!hideEmpty && (
             <span className="job-cover-take">
               <IconCameraPlus size={16} stroke={2.2} aria-hidden />
-              {t('job.carPhoto')}
+              {!thumb && t('job.carPhoto')}
             </span>
           )}
         </button>
       ) : (
-        <button type="button" className="action-tile job-cover" data-empty="true" aria-label={t('job.carPhoto')} {...pick.handlers} onClick={() => !pick.consumeClick() && pick.camera()}>
+        <button type="button" className="action-tile job-cover" data-empty="true" data-thumb={thumb || undefined} aria-label={t('job.carPhoto')} {...pick.handlers} onClick={() => !pick.consumeClick() && pick.camera()}>
           <IconCameraPlus size={26} stroke={1.7} aria-hidden />
-          <span>{t('job.carPhoto')}</span>
+          {!thumb && <span>{t('job.carPhoto')}</span>}
         </button>
       )}
       {pick.inputs}
@@ -221,7 +249,7 @@ export function VinTile({ vehicleId, vin, year, hideEmpty }: { vehicleId: string
       {/* A chip among the card's chips: a camera while there is no photo, its round thumbnail once there is. */}
       <button
         type="button"
-        className="chip vin-chip ai-ring"
+        className="chip vin-chip paper-row ai-ring"
         data-ai-busy={aiReading || undefined}
         data-empty={!photo?.id || undefined}
         data-reading={vinState.reading || undefined}
@@ -237,14 +265,20 @@ export function VinTile({ vehicleId, vin, year, hideEmpty }: { vehicleId: string
           else setStart(true);
         }}
       >
-        {photo?.id ? (
-          <span className="vin-thumb">
-            <MediaImage id={photo.id} h={26} w={26} radius="0" />
-          </span>
-        ) : (
-          <IconCameraPlus size={17} stroke={1.9} aria-hidden />
-        )}
-        <span>VIN</span>
+        <PaperFace
+          color="indigo"
+          icon={<IconScan size={18} stroke={2} aria-hidden />}
+          photo={
+            photo?.id && (
+              <span className="vin-thumb">
+                <MediaImage id={photo.id} h={30} w={30} radius="0" />
+              </span>
+            )
+          }
+          label="VIN"
+          // The whole VIN is under the car's name already (with its copy button): here only what a tap does while there is none.
+          value={!vin && !photo?.id ? t('job.paperTake') : undefined}
+        />
       </button>
       {pick.inputs}
       {sheet}
@@ -402,7 +436,7 @@ export function MulkiyaTile({ vehicleId, hideEmpty }: { vehicleId: string; hideE
     <>
       <button
         type="button"
-        className="chip vin-chip"
+        className="chip vin-chip paper-row"
         data-empty={!present.length || undefined}
         data-reading={(vinState.reading && present.length > 0) || undefined}
         data-check={(vinState.check && !vinState.reading && present.length > 0 && found && !found.vin) || undefined}
@@ -417,25 +451,36 @@ export function MulkiyaTile({ vehicleId, hideEmpty }: { vehicleId: string; hideE
           else pick.camera();
         }}
       >
-        {present.length ? (
-          <span className="mulkiya-thumbs">
-            {items.map((x) => (
-              <span key={x.side} className="vin-thumb">
-                <MediaImage id={x.id} h={26} w={26} radius="0" />
+        <PaperFace
+          color="green"
+          icon={<IconId size={18} stroke={2} aria-hidden />}
+          photo={
+            // Both sides: the back tucked in the front's corner (it was two round thumbnails on the chip).
+            present.length > 0 && (
+              <span className="mulkiya-thumbs">
+                {items.map((x) => (
+                  <span key={x.side} className="vin-thumb">
+                    <MediaImage id={x.id} h={30} w={30} radius="0" />
+                  </span>
+                ))}
               </span>
-            ))}
-          </span>
-        ) : (
-          <IconCameraPlus size={17} stroke={1.9} aria-hidden />
-        )}
-        <span>{t('intake.mulkiya')}</span>
-        {present.length === 1 && <span className="chip-note tnum">1/2</span>}
-        {/* Audit 27/11: the registration runs out within a month (orange) or has (red). */}
-        {(due === 'soon' || due === 'past') && found?.expires && (
-          <span className="chip-note tnum" data-due={due} data-mulkiya-due>
-            {formatDate(found.expires).slice(0, 5)}
-          </span>
-        )}
+            )
+          }
+          label={t('intake.mulkiya')}
+          // Audit 27/11: the registration runs out within a month (orange) or has (red); one side of two — «1/2».
+          value={
+            !present.length ? (
+              t('job.paperTake')
+            ) : found?.expires && (due === 'soon' || due === 'past') ? (
+              <span data-mulkiya-due>{formatDate(found.expires)}</span>
+            ) : present.length === 1 ? (
+              '1/2'
+            ) : found?.expires ? (
+              formatDate(found.expires)
+            ) : undefined
+          }
+          due={due === 'soon' || due === 'past' ? due : undefined}
+        />
       </button>
       {pick.inputs}
       {sidePick.inputs}

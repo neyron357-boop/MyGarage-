@@ -61,11 +61,13 @@ export function filsToAed(fils: number): number {
   return fils / 100;
 }
 
+// The UAE's way in both languages (design/calm, the owner's choice 01/12/2026: «1,240.00», not «1 240,00»): a comma
+// between thousands, a point before the fils — the figure reads the same on the screen, the invoice and the receipt.
 const formatters: Record<string, Intl.NumberFormat> = {};
-function nf(lang: Lang): Intl.NumberFormat {
-  const key = lang;
+function nf(_lang: Lang): Intl.NumberFormat {
+  const key = 'aed';
   if (!formatters[key]) {
-    formatters[key] = new Intl.NumberFormat(lang === 'ru' ? 'ru-RU' : 'en-US', {
+    formatters[key] = new Intl.NumberFormat('en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     });
@@ -80,7 +82,7 @@ export function setDefaultMoneyLang(lang: Lang) {
   defaultLang = lang;
 }
 
-/** "1,234.50 AED" (en) / "1 234,50 AED" (ru). */
+/** "1,234.50 AED" — in both languages. */
 export function formatAed(fils: number, lang: Lang = defaultLang, withCurrency = true): string {
   const s = nf(lang).format(fils / 100).replace(/ /g, ' ');
   return withCurrency ? `${s} AED` : s;

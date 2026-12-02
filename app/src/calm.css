@@ -371,3 +371,368 @@ html.phone-shell[data-mantine-color-scheme='light'] .screen:has(.note-row) {
 .job-mini-body[data-three] .job-mini-date {
   font-size: 13px;
 }
+
+/* ================= 11. The car on the job — a row with its photo (package 3) =================
+   The owner's calibration («Машина на заказе: строка с фото»): the board's row on the job — an 88×60 photo, whose, the plate
+   and their number, the job's place as a tinted pill; the band of photo across the card is gone. */
+.job-car-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 84px;
+  padding: 12px 0;
+}
+.job-car-card > .job-car-row {
+  margin-bottom: 12px;
+  border-bottom: 0.5px solid var(--app-hairline);
+}
+.job-car-row > .job-cover[data-thumb] {
+  position: relative;
+  flex: 0 0 88px;
+  width: 88px;
+  height: 60px;
+  min-height: 0;
+  max-height: none;
+  aspect-ratio: auto;
+  margin: 0;
+  padding: 0;
+  border-radius: 10px;
+  align-items: center;
+  justify-content: center;
+  background: var(--app-fill);
+  color: var(--app-label-2);
+}
+.job-car-row > .job-cover[data-thumb] img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* The model's reference photo: a small camera in its corner says a tap takes the car's own. */
+.job-cover[data-thumb] .job-cover-take {
+  right: 4px;
+  bottom: 4px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  justify-content: center;
+}
+.job-car-row-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+}
+.job-car-row-name {
+  flex: none;
+  max-width: 100%;
+}
+.job-car-row-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+.job-car-row-phone {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.job-car-row-place {
+  margin-top: 3px;
+}
+
+/* ================= 12. One status pill (package 3) =================
+   The job's state in its head was a dot and a word (v0.99); DESIGN.md: one form everywhere — the board's tinted pill. */
+.phase-state {
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--phase) 16%, #ffffff);
+  color: color-mix(in srgb, var(--phase) 60%, #000000);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.phase-state-button,
+.job-car-compact .phase-state-button {
+  gap: 4px;
+  padding: 0 8px 0 10px;
+  background: color-mix(in srgb, var(--phase) 16%, #ffffff);
+  font-size: 13px;
+}
+.phase-state > .phase-state-dot {
+  display: none;
+}
+[data-mantine-color-scheme='dark'] :is(.phase-state, .phase-state-button) {
+  background: color-mix(in srgb, var(--phase) 30%, #1c1c1e);
+  color: color-mix(in srgb, var(--phase) 55%, #ffffff);
+}
+
+/* ================= 13. The car's papers as Settings rows (package 3) =================
+   VIN, Mulkiya, Job card, the mileage: a square of colour with its symbol (the photo once there is one), the name, what it
+   says in grey, a chevron — the iPhone's Settings. The buttons stay the chips they were (a tap, a hold, the haptic label). */
+.job-papers {
+  display: flex;
+  flex-direction: column;
+  margin-top: 4px;
+}
+.job-papers:not(:has(.paper-row)) {
+  display: none;
+}
+.chip.paper-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  padding: 8px 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--mantine-color-text);
+  font-size: 16px;
+  font-weight: 400;
+  text-align: left;
+}
+.chip.paper-row:not([data-empty]) {
+  padding-left: 0;
+  color: var(--mantine-color-text);
+}
+.chip.paper-row:active {
+  transform: none;
+  background: var(--app-press);
+}
+.job-papers > .paper-row ~ .paper-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 42px;
+  border-top: 0.5px solid var(--app-hairline);
+  pointer-events: none;
+}
+.paper-square {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 30px;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  background: var(--c);
+  color: #ffffff;
+  overflow: hidden;
+}
+.paper-square[data-photo] {
+  background: var(--app-fill);
+}
+.paper-square > .vin-thumb {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+}
+.paper-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.paper-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--app-label-2);
+  font-size: 15px;
+  text-overflow: ellipsis;
+}
+.paper-value[data-due='soon'] {
+  color: var(--mantine-color-orange-7);
+}
+.paper-value[data-due='past'] {
+  color: var(--mantine-color-red-7);
+}
+.paper-chev {
+  flex: 0 0 auto;
+  margin-right: -4px;
+  color: var(--app-label-3);
+}
+/* A read waiting to be looked at: the orange dot sits on the square's corner, not on the row's. */
+.chip.paper-row[data-check]::after {
+  top: 4px;
+  right: auto;
+  left: 24px;
+}
+.job-papers + .job-foot {
+  margin-top: 8px;
+}
+/* With the papers out of it, the chips left (the day, the due date, the mechanics) are one row that scrolls sideways — the
+   two rows were for six capsules (v0.71). */
+.job-papers + .chip-row.job-foot:not(.wrap) {
+  grid-template-rows: auto;
+}
+/* The PC's path of the job: the step it is on is wider, not glowing. */
+.phase-track > span[data-now] {
+  box-shadow: none;
+}
+
+/* ================= 14. Plain white lists on the list screens (package 3) =================
+   The owner's calibration («Вид списков: сплошной белый список»): the screens that are a list — customers, search, parts,
+   service — white, the list edge to edge with the iPhone's hairlines, not white groups on grey. Settings, forms, the job and
+   money keep their groups (a group there is a thing of its own). */
+html.phone-shell[data-mantine-color-scheme='light'] .screen:is([data-path='/customers'], [data-path='/search'], [data-path='/parts'], [data-path='/service']) {
+  --app-canvas: #ffffff;
+}
+html.phone-shell .screen:is([data-path='/customers'], [data-path='/search'], [data-path='/parts'], [data-path='/service']) .screen-body .list {
+  margin-inline: calc(-1 * var(--page-pad));
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+/* The Mulkiya's two sides in its square: the front, the back small in its corner. */
+.paper-square > .mulkiya-thumbs {
+  position: relative;
+  display: block;
+  width: 30px;
+  height: 30px;
+}
+.paper-square > .mulkiya-thumbs > .vin-thumb + .vin-thumb {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1.5px var(--app-card);
+}
+/* The step in lists (search, a customer's visits — PhaseTag): the board's tint. */
+.row-phase {
+  background: color-mix(in srgb, var(--c) 16%, #ffffff);
+  color: color-mix(in srgb, var(--c) 60%, #000000);
+}
+[data-mantine-color-scheme='dark'] .row-phase {
+  background: color-mix(in srgb, var(--c) 30%, #1c1c1e);
+  color: color-mix(in srgb, var(--c) 55%, #ffffff);
+}
+
+/* ================= 15. The third critic's fixes (package 3) ================= */
+/* One status pill everywhere — the board's row, lists (search), the job's state, the PC's card: 22 high, 12/600, the step's
+   symbol, the tint of DESIGN.md (16 % of the step's colour, its word 60 % deeper). The job's pill keeps its chevron (a tap —
+   its place on the board). */
+:is(.job-mini-step, .row-phase, .phase-state) {
+  gap: 4px;
+  height: 22px;
+  padding: 0 9px 0 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.job-mini-body[data-three] .job-mini-step,
+.job-mini-step {
+  background: color-mix(in srgb, var(--c) 16%, #ffffff);
+  color: color-mix(in srgb, var(--c) 60%, #000000);
+}
+.phase-state,
+.phase-state-button,
+.job-car-compact .phase-state-button {
+  height: 22px;
+  padding: 0 6px 0 7px;
+  font-size: 12px;
+}
+[data-mantine-color-scheme='dark'] .job-mini-step {
+  background: color-mix(in srgb, var(--c) 30%, #1c1c1e);
+  color: color-mix(in srgb, var(--c) 55%, #ffffff);
+}
+html.desk .dstep {
+  height: 22px;
+  gap: 4px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--c) 16%, #ffffff);
+  color: color-mix(in srgb, var(--c) 60%, #000000);
+}
+html.desk[data-mantine-color-scheme='dark'] .dstep {
+  background: color-mix(in srgb, var(--c) 30%, #1c1c1e);
+  color: color-mix(in srgb, var(--c) 55%, #ffffff);
+}
+html.desk .dstep-dot {
+  display: none;
+}
+html.desk .dstep-time {
+  color: inherit;
+  font-weight: 600;
+}
+html.desk .dstep-time::before {
+  margin-right: 4px;
+  color: inherit;
+}
+
+/* A mechanic on the job reads at a glance: the ink fill of a picked chip (it was a faint tint and ring — and black words on
+   dark grey in the dark theme). */
+.chip.mechanic-chip[data-active='true'] {
+  background: var(--mantine-color-cobalt-6);
+  color: #ffffff;
+  box-shadow: none;
+}
+:root[data-accent='graphite'][data-mantine-color-scheme='dark'] .chip.mechanic-chip[data-active='true'] {
+  color: #000000;
+}
+.chip.mechanic-chip[data-active='true'] .person-avatar {
+  box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.7);
+}
+
+/* The papers' chevrons are label-3, as every list's. */
+/* (.chip.vin-chip[data-empty] > svg paints the camera of an empty chip in the accent — not the row's chevron.) */
+.chip.vin-chip.paper-row > .paper-chev {
+  color: var(--app-label-3);
+}
+/* The papers are a section of their own under the complaint and the last visit (their icons sit on another column). */
+.job-papers:has(.paper-row) {
+  margin-top: 8px;
+  border-top: 0.5px solid var(--app-hairline);
+}
+
+/* The car's row: two lines of text and the pill beside a 60-high photo — about 80 pt, not 98. */
+.job-car-row {
+  min-height: 80px;
+  padding: 10px 0;
+}
+.job-car-row-body {
+  gap: 2px;
+}
+.job-car-row-place {
+  margin-top: 2px;
+}
+
+/* People: a flat tint of their colour and the initials in it — no gradient, no gloss (DESIGN.md: nothing glows). */
+.person-avatar {
+  background: color-mix(in srgb, var(--c) 18%, #ffffff);
+  color: color-mix(in srgb, var(--c2) 75%, #000000);
+  box-shadow: none;
+}
+[data-mantine-color-scheme='dark'] .person-avatar {
+  background: color-mix(in srgb, var(--c) 32%, #1c1c1e);
+  color: color-mix(in srgb, var(--c) 45%, #ffffff);
+}
+/* No customer yet: the row's first line is «＋ Добавить клиента» in grey, where the name will stand — not a capsule over the
+   plate (the owner, 02/12). Its padding reaches up into the row's air (not down onto the plate, which may be a button), its place stays. */
+.job-car-row-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: -12px 0 -4px;
+  padding: 12px 0 4px;
+  color: var(--app-label-2);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+}

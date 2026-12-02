@@ -60,7 +60,7 @@ async function launch() {
       await tap(page.locator('body'));
       await page.evaluate(async () => {
         const { askToSend } = await import('/src/services/waConfirm.ts');
-        askToSend([{ key: 'boss:payment:e2e', chat: '971509990000@c.us', title: 'Boss', parts: [{ text: 'Payment 420,00 AED' }] }], { auto: true });
+        askToSend([{ key: 'boss:payment:e2e', chat: '971509990000@c.us', title: 'Boss', parts: [{ text: 'Payment 420.00 AED' }] }], { auto: true });
       });
       await page.waitForTimeout(800);
       check((await page.locator('[data-wa-confirm]').count()) === 0 && (await page.locator('[data-wa-pending]').count()) === 1, `${view} Е9: a report by itself — the capsule, the sheet not opened`);

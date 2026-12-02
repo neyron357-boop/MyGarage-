@@ -132,7 +132,7 @@ const stageOf = (page, id) => page.evaluate(async (id) => (await (await import('
       await sheet().locator('input').filter({ hasNot: page.locator('[readonly]') }).nth(1).fill('200');
       await page.waitForTimeout(300);
       const credit = (await sheet().locator('[data-pay-save]').innerText()).replace(/\s+/g, ' ');
-      check(/Сейчас 200,00 AED наличными · в долг 325,00 AED/.test(credit), `${view} Г5: «${credit}»`);
+      check(/Сейчас 200.00 AED наличными · в долг 325.00 AED/.test(credit), `${view} Г5: «${credit}»`);
       check((await sheet().locator('.chip[data-active="true"]', { hasText: 'Наличные' }).count()) === 1, `${view} Г5: the part now — cash`);
       await shot('04-credit-now');
       await page.keyboard.press('Escape');
@@ -159,7 +159,7 @@ const stageOf = (page, id) => page.evaluate(async (id) => (await (await import('
         await sheet().locator('input').first().fill('100');
         await page.waitForTimeout(200);
         const r = (await sheet().locator('[data-pay-save]').innerText()).replace(/\s+/g, ' ');
-        check(/Возврат на карту · 100,00 AED/.test(r), `${view} Г6: «${r}»`);
+        check(/Возврат на карту · 100.00 AED/.test(r), `${view} Г6: «${r}»`);
         await shot('06-refund');
       }
       await ctx.close();

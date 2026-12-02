@@ -129,7 +129,7 @@ async function run(browser, { phone }, check, errors) {
   const plan = await page.getByRole('dialog').innerText();
   check(/Новый заказ · 1/.test(plan) && /Q 71111/.test(plan), `${tag}: Q 71111 — a new job`);
   check(/Добавить в заказ · 1/.test(plan) && new RegExp(`№${s.jbNumber}`).test(plan), `${tag}: Q 72222 — added to №${s.jbNumber}`);
-  check(/336,00 → 352,80/.test(plan), `${tag}: the tyre — the purchase with VAT 336,00, the sale 352,80`);
+  check(/336.00 → 352.80/.test(plan), `${tag}: the tyre — the purchase with VAT 336.00, the sale 352.80`);
   check(/Машина другого клиента · 1/.test(plan) && /Made Up Person/.test(plan), `${tag}: Q 73333 — another customer's car`);
   check(/Без номера машины · 1/.test(plan) && /BATTERY ACME 55AH/.test(plan), `${tag}: the page without a plate told, with what it is for`);
   check(/Выполнить · 2/.test(plan), `${tag}: «Выполнить · 2»`);
@@ -160,7 +160,7 @@ async function run(browser, { phone }, check, errors) {
   check(b.lines.length === 2 && b.cn === 1 && b.inv?.[0] === '2026-11-19' && b.inv?.[1] === 65124 && b.debt, `${tag}: Q 72222 — the tyre added, its invoice issued again on 19/11 (${JSON.stringify(b.inv)})`);
   check(r.c.length === 0, `${tag}: Q 73333 — nothing`);
   const done = await page.getByRole('dialog').innerText();
-  check(/Сделано: 2/.test(done) && /740,88/.test(done) && /651,24/.test(done), `${tag}: «Сделано: 2» with the invoices`);
+  check(/Сделано: 2/.test(done) && /740.88/.test(done) && /651.24/.test(done), `${tag}: «Сделано: 2» with the invoices`);
   await shot('02-done');
 
   // 3. The same PDF again: nothing twice

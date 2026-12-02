@@ -162,7 +162,7 @@ describe('estimate and approvals', () => {
     expect(v1.fixedGross).toBe(31500);
     expect(v1.maxGross).toBe(31500 + 52500);
     expect((await db.orders.get(o.id))!.stage).toBe('awaiting_approval');
-    expect(versionMessage({ customer: (await db.customers.get(o.customerId))!, vehicle: (await db.vehicles.get(o.vehicleId))!, order: o, garageName: 'G' }, v1)).toContain('от 315,00 AED до 840,00 AED');
+    expect(versionMessage({ customer: (await db.customers.get(o.customerId))!, vehicle: (await db.vehicles.get(o.vehicleId))!, order: o, garageName: 'G' }, v1)).toContain('от 315.00 AED до 840.00 AED');
 
     // Sent items are frozen; work cannot be marked done before approval.
     await expectAppError(updateItem(pads.id, { unitPriceFils: 1 }), 'err.itemSent');

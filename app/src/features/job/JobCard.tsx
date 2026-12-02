@@ -1,5 +1,6 @@
 import { ActionIcon, Button, Modal, SegmentedControl, Stack, Text } from '@mantine/core';
 import { IconCameraPlus, IconCarCrash, IconLock, IconTrash } from '@tabler/icons-react';
+import { PaperFace } from './CarCover';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
@@ -213,10 +214,8 @@ export function JobCardChip({ orderId, open }: { orderId: string; open: boolean 
   if (!card || (!open && !n)) return null;
   return (
     <>
-      <button type="button" className="chip vin-chip" data-empty={!n || undefined} aria-label={t('jobCard.title')} onClick={() => setShown(true)}>
-        <IconCarCrash size={17} stroke={1.9} aria-hidden />
-        <span>{t('jobCard.title')}</span>
-        {n > 0 && <span className="chip-note tnum">{n}</span>}
+      <button type="button" className="chip vin-chip paper-row" data-empty={!n || undefined} aria-label={t('jobCard.title')} onClick={() => setShown(true)}>
+        <PaperFace color="orange" icon={<IconCarCrash size={18} stroke={2} aria-hidden />} label={t('jobCard.title')} value={n > 0 ? n : undefined} />
       </button>
       <LazySheet opened={shown}>{(o) => <JobCardSheet orderId={orderId} card={card} opened={o} onClose={() => setShown(false)} />}</LazySheet>
     </>

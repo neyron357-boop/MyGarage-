@@ -157,7 +157,7 @@ async function sign(page, sheet) {
     check(/Выдать · 1\s?500/.test(await sheet().locator('[data-salary-give]').innerText()), 'by transfer — no signature asked');
     await sheet().locator('[data-salary-give]').tap();
     await gone();
-    check(/0,00|Выплачено/.test(await top('[data-staff-left]').innerText()) || (await top('[data-staff-left]').innerText()).includes('0'), 'all paid');
+    check(/0.00|Выплачено/.test(await top('[data-staff-left]').innerText()) || (await top('[data-staff-left]').innerText()).includes('0'), 'all paid');
     await top('[data-pay-deduction]').tap();
     await sheet().locator('[data-deduction-sheet]').waitFor();
     await page.waitForTimeout(400);

@@ -1532,6 +1532,7 @@ export const en: typeof ru = {
     remind: 'Remind',
     complaint: 'Complaint',
     client: 'Customer',
+    addClient: 'Add customer',
     carPhoto: 'Car photo',
     copyLines: 'Copy the parts',
     /** The copy's tile, under its symbol (v0.57). */
@@ -1542,6 +1543,7 @@ export const en: typeof ru = {
     vinCopied: 'VIN copied',
     vinPhoto: 'VIN photo',
     vinTake: 'Take the VIN',
+    paperTake: 'Take',
     vinCamera: 'Camera',
     vinGallery: 'Photos',
     retakePhoto: 'Retake',

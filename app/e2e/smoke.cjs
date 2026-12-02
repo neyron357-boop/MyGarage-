@@ -382,7 +382,8 @@ async function launchBrowser() {
     // v1.18.5 (the stress audit of 30/11, В3): an agreed line's new price — who agrees is asked.
     await dlg.locator('[data-reprice-person]').click();
     const [whole, cents = ''] = newPrice.split(',');
-    const shown = new RegExp(whole.replace(/\B(?=(\d{3})+$)/g, '[\\s\\u00a0\\u202f]?') + ',' + cents.padEnd(2, '0'));
+    // Shown the UAE's way in both languages (design/calm): «1,234.50» — typed the old way above, read the same.
+    const shown = new RegExp(whole.replace(/\B(?=(\d{3})+$)/g, ',?') + '\\.' + cents.padEnd(2, '0'));
     await dlg.getByRole('button', { name: 'Изменить цену' }).filter({ hasText: shown }).waitFor();
     await page.locator('.mantine-Modal-close').first().click();
     await page.getByRole('button', { name: /^Готово ·/ }).click();
@@ -441,7 +442,7 @@ async function launchBrowser() {
     await viewSheet.waitFor({ state: 'hidden' });
     await boardFilter('Долги');
     const card = front('.debt-card').filter({ hasText: 'Rashid Debtor' });
-    await card.filter({ hasText: '1 000,00' }).waitFor();
+    await card.filter({ hasText: '1,000.00' }).waitFor();
     // v0.30: a customer is folded — a tap unfolds the cars and the papers.
     await card.locator('.list-row').first().click();
     await card.locator('.list-row').filter({ hasText: 'Altima' }).waitFor();
@@ -453,15 +454,15 @@ async function launchBrowser() {
     await card.locator('.debt-actions').getByText('Оплата', { exact: true }).click();
     await dlg.getByRole('button', { name: 'Оплата долга' }).and(page.locator('[data-active="true"]')).waitFor();
     await dlg.getByLabel('Сумма').fill('250');
-    await dlg.locator('[data-debt-job]').first().filter({ hasText: '250,00' }).waitFor();
+    await dlg.locator('[data-debt-job]').first().filter({ hasText: '250.00' }).waitFor();
     await shot('22b-debt-payment');
     await dlg.getByRole('button', { name: /^Записать приход/ }).click();
     await dlg.waitFor({ state: 'hidden' });
     if ((await cashNow()) - before !== 25000) throw new Error('a debt payment of 250 in cash: the cash moved by ' + ((await cashNow()) - before));
-    await card.filter({ hasText: '750,00' }).waitFor();
+    await card.filter({ hasText: '750.00' }).waitFor();
     // Money → Debts: the same card, the same sum left.
     await page.goto(BASE + '#/money?tab=debts');
-    await front('.debt-card').filter({ hasText: 'Rashid Debtor' }).filter({ hasText: '750,00' }).waitFor();
+    await front('.debt-card').filter({ hasText: 'Rashid Debtor' }).filter({ hasText: '750.00' }).waitFor();
     // Money in as a debt payment with nobody picked: in the cash, no debt touched.
     await page.goto(BASE + '#/money?tab=book');
     // v0.22: the month's money in and out sit on the cash card (no month block); the month row above the card.
@@ -513,16 +514,16 @@ async function launchBrowser() {
     // The book names him on the line.
     await front('[data-owed-to="Karim Lender"]').first().waitFor();
     await page.goto(BASE + '#/money?tab=debts');
-    await front('.kpi').filter({ hasText: 'Мы должны' }).filter({ hasText: '1 000,00' }).waitFor();
+    await front('.kpi').filter({ hasText: 'Мы должны' }).filter({ hasText: '1,000.00' }).waitFor();
     // v0.30: what the garage owes is its own tab.
     await front('.kpi-tab[data-side="owe"]').click();
     // v0.61: the person is a card of his own, his phone under the name.
     const karim = front('.debt-card').filter({ hasText: 'Karim Lender' });
-    await karim.filter({ hasText: '+971 50 444 5566' }).filter({ hasText: '1 000,00' }).waitFor();
+    await karim.filter({ hasText: '+971 50 444 5566' }).filter({ hasText: '1,000.00' }).waitFor();
     await shot('22c-money-debts', true);
     // 300 of it paid in cash: the cash −300, 700 left.
     await karim.locator('.list-row').first().click();
-    await front('.debt-card.is-open').filter({ hasText: 'Karim Lender' }).locator('.list-row').filter({ hasText: 'Запчасти' }).filter({ hasText: '1 000,00' }).first().click();
+    await front('.debt-card.is-open').filter({ hasText: 'Karim Lender' }).locator('.list-row').filter({ hasText: 'Запчасти' }).filter({ hasText: '1,000.00' }).first().click();
     await dlg.locator('[data-owed-chip="Karim Lender"][data-active="true"]').waitFor();
     await dlg.getByLabel('Сумма').fill('300');
     // v1.18.3 (the stress audit of 30/11, Д4): the button says the way, the sheet closes after paying — opened again.
@@ -534,7 +535,7 @@ async function launchBrowser() {
     await shot('22d-credit-paid');
     await closeModal();
     await dlg.waitFor({ state: 'detached' });
-    await front('.kpi').filter({ hasText: 'Мы должны' }).filter({ hasText: '700,00' }).waitFor();
+    await front('.kpi').filter({ hasText: 'Мы должны' }).filter({ hasText: '700.00' }).waitFor();
     // The customer pays the rest: both jobs closed, off the debts — back in the archive.
     await front('.kpi-tab[data-side="owed"]').click();
     await front('.debt-card').filter({ hasText: 'Rashid Debtor' }).locator('.list-row').first().click();
@@ -820,7 +821,7 @@ async function launchBrowser() {
     await page.locator('.viewer button').first().click();
     await page.locator('.viewer').waitFor({ state: 'detached' });
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
-    await page.getByText('220,50').first().waitFor(); // (150 + 2 × 30) AED + 5 % VAT
+    await page.getByText('220.50').first().waitFor(); // (150 + 2 × 30) AED + 5 % VAT
     // A part shows its photo itself beside its name (v0.29).
     await page.locator('.list-row').filter({ hasText: 'CABIN FILTER' }).locator('.part-thumb:not([data-empty]) img').waitFor();
     // v0.82 (#22): «Поставщики» under the lines — the parts picked (those still to buy), the suppliers that fit; the copy
@@ -842,23 +843,23 @@ async function launchBrowser() {
     await front('.list-row').filter({ hasText: 'RTA TEST FEE' }).first().click();
     await dlg.getByLabel('Цена', { exact: true }).fill('100');
     // v0.32: the line's money at a glance — what the customer pays, the VAT in it.
-    await dlg.locator('.line-sum [data-sum="total"]').filter({ hasText: '105,00' }).filter({ hasText: 'в т. ч. VAT 5,00' }).waitFor();
+    await dlg.locator('.line-sum [data-sum="total"]').filter({ hasText: '105.00' }).filter({ hasText: 'в т. ч. VAT 5.00' }).waitFor();
     await dlg.getByText('Без', { exact: true }).click();
-    await dlg.locator('.line-sum [data-sum="total"]').filter({ hasText: '100,00' }).filter({ hasText: 'без VAT' }).waitFor();
+    await dlg.locator('.line-sum [data-sum="total"]').filter({ hasText: '100.00' }).filter({ hasText: 'без VAT' }).waitFor();
     await shot('31a-line-no-vat');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
-    await page.getByText('320,50').first().waitFor(); // 220.50 + 100 without VAT
+    await page.getByText('320.50').first().waitFor(); // 220.50 + 100 without VAT
     if (await front('.list-row').filter({ hasText: 'LABOUR CHARGES' }).count()) throw new Error('v0.90: a labour charge came by itself');
     // A discount before the invoice: one tap rounds the total down.
     await page.getByRole('button', { name: 'Скидка на всё' }).click();
-    await dlg.getByRole('button', { name: 'К оплате 320,00 AED' }).click();
+    await dlg.getByRole('button', { name: 'К оплате 320.00 AED' }).click();
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
-    await page.getByRole('button', { name: 'Клиенту · 320,00 AED' }).waitFor();
+    await page.getByRole('button', { name: 'Клиенту · 320.00 AED' }).waitFor();
     // Split over the lines with VAT and without, the discount still shows once.
     if ((await page.locator('.list-row').filter({ hasText: /^Discount/ }).count()) !== 1) throw new Error('the discount must show as one line');
     await shot('31-job-price', true);
     // To the customer: the message is ready; closed without sending, the lines stay as they are.
-    await page.getByRole('button', { name: 'Клиенту · 320,00 AED' }).click();
+    await page.getByRole('button', { name: 'Клиенту · 320.00 AED' }).click();
     await page.getByText('Открыть чат').waitFor();
     await page.locator('.mantine-Modal-close').first().click();
     // The customer agrees in person: the work starts, the part is marked as here.
@@ -878,7 +879,7 @@ async function launchBrowser() {
     await dlg.getByRole('button', { name: '10 %' }).click();
     await dlg.getByRole('button', { name: 'Оформить скидку' }).click();
     await page.getByRole('dialog').last().getByRole('button', { name: 'Оформить скидку' }).click();
-    await page.getByRole('button', { name: 'Оплата · 288,45 AED' }).waitFor();
+    await page.getByRole('button', { name: 'Оплата · 288.45 AED' }).waitFor();
     await shot('32-job-invoiced', true);
     // Something forgotten after the invoice (v0.12): the invoice is changed — a credit note, the line added and
     // agreed, “Done” issues a new invoice; the name is in capitals.
@@ -892,7 +893,7 @@ async function launchBrowser() {
     await page.locator('[data-done-now]').click();
     await dlg.locator('[data-agree-on-done]').waitFor();
     await dlg.getByRole('button', { name: 'Выписать инвойс' }).click();
-    await page.getByRole('button', { name: 'Оплата · 309,45 AED' }).waitFor(); // 288.45 + 20 + 5 % VAT
+    await page.getByRole('button', { name: 'Оплата · 309.45 AED' }).waitFor(); // 288.45 + 20 + 5 % VAT
     await shot('32b-job-amended', true);
     await page.getByRole('button', { name: /^Оплата ·/ }).click();
     await dlg.locator('[data-pay-save]').click();
@@ -999,7 +1000,7 @@ async function launchBrowser() {
   });
   await step('v0.12: a customer already in the base, picked on the job', async () => {
     // The car came without a name: typing one that is in the base offers that customer; a tap — the job is theirs.
-    await page.getByRole('button', { name: 'Клиент', exact: true }).click();
+    await page.getByRole('button', { name: 'Добавить клиента', exact: true }).click();
     const dlg = page.getByRole('dialog');
     await dlg.getByRole('textbox', { name: /^Имя/ }).fill('Серг');
     await dlg.locator('.suggest').filter({ hasText: 'Сергей Иванов' }).waitFor();
@@ -1047,7 +1048,7 @@ async function launchBrowser() {
     await page.locator('.screen[data-role="top"] input[data-doc-input]').setInputFiles({ name: 'invoice-512.pdf', mimeType: 'application/pdf', buffer: pdf });
     const seen = async (what, loc, state = 'visible') => loc.waitFor({ state, timeout: 20000 }).catch(() => { throw new Error('not shown: ' + what); });
     await seen('the toast', page.getByText('Инвойс 512').first());
-    await seen('the button', page.getByRole('button', { name: 'Готово · 315,00 AED' }));
+    await seen('the button', page.getByRole('button', { name: 'Готово · 315.00 AED' }));
     await seen('the line', page.locator('.screen[data-role="top"] .list-row').filter({ hasText: 'BRAKE PADS FRONT' }));
     await seen('the customer', page.locator('.screen[data-role="top"] .job-line').filter({ hasText: 'SAND DUNE TRADING LLC' }));
     await shot('30g-job-from-pdf');
@@ -1278,7 +1279,7 @@ async function launchBrowser() {
     await agree();
     await page.getByRole('button', { name: /^Готово/ }).click();
     await dlg.getByRole('button', { name: 'Выписать инвойс' }).click();
-    await page.getByRole('button', { name: 'Оплата · 210,00 AED' }).waitFor();
+    await page.getByRole('button', { name: 'Оплата · 210.00 AED' }).waitFor();
     // "…" no longer has "On credit" or "No payment" (v0.19): both are in the payment sheet; nor (v0.21) Photos,
     // Mechanic or Discount — with the invoice out, too.
     await page.locator('.screen[data-role="top"] .nav-bar .mantine-ActionIcon-root').last().click();
@@ -1297,7 +1298,7 @@ async function launchBrowser() {
     await dlg.getByRole('button', { name: 'Закрыть · денег не будет' }).click();
     await dlg.waitFor({ state: 'hidden' });
     await page.getByText('Закрыт').first().waitFor();
-    await page.locator('.list-row').filter({ hasText: 'Без оплаты' }).filter({ hasText: '210,00' }).first().waitFor();
+    await page.locator('.list-row').filter({ hasText: 'Без оплаты' }).filter({ hasText: '210.00' }).first().waitFor();
     // (the main button of a job to be paid: «Оплата · сумма»)
     if (await page.getByRole('button', { name: /^Оплата ·/ }).count()) throw new Error('a job closed without payment still asks for it');
     await shot('33e-job-unpaid', true);
@@ -1326,7 +1327,7 @@ async function launchBrowser() {
     await agree();
     await page.getByRole('button', { name: /^Готово/ }).click();
     await dlg.getByRole('button', { name: 'Выписать инвойс' }).click();
-    await page.getByRole('button', { name: 'Оплата · 1 050,00 AED' }).waitFor();
+    await page.getByRole('button', { name: 'Оплата · 1,050.00 AED' }).waitFor();
     await page.getByRole('button', { name: /^Оплата ·/ }).click();
     // v0.99: «Главному» — a way beside the money; nothing picked for it beforehand.
     await dlg.getByRole('button', { name: 'Главному', exact: true }).click();
@@ -1335,7 +1336,7 @@ async function launchBrowser() {
     await dlg.waitFor({ state: 'hidden' });
     await page.getByText('Закрыт').first().waitFor();
     if (await page.getByRole('button', { name: /^Оплата ·/ }).count()) throw new Error('a job paid to the owner still asks for payment');
-    await page.locator('.list-row').filter({ hasText: 'Оплата у главного' }).filter({ hasText: '1 050,00' }).first().waitFor();
+    await page.locator('.list-row').filter({ hasText: 'Оплата у главного' }).filter({ hasText: '1,050.00' }).first().waitFor();
     await shot('33i-job-owner', true);
     if ((await cashOf()) !== before) throw new Error('paid to the owner must not touch the cash');
     await page.goto(BASE + '#/money?tab=debts');
@@ -1355,34 +1356,34 @@ async function launchBrowser() {
     await dlg.getByLabel('Кол-во').fill('4');
     await dlg.getByLabel('Цена за шт.').fill('30');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
-    await page.getByRole('button', { name: 'Клиенту · 252,00 AED' }).waitFor();
+    await page.getByRole('button', { name: 'Клиенту · 252.00 AED' }).waitFor();
     await agree();
-    await page.getByRole('button', { name: 'Готово · 252,00 AED' }).waitFor();
+    await page.getByRole('button', { name: 'Готово · 252.00 AED' }).waitFor();
     // Agreed: the price on the line's sheet is a button; the new one is agreed in person.
     await front('.list-row').filter({ hasText: 'Front brake pads replacement' }).click();
     await dlg.getByRole('button', { name: 'Изменить цену' }).click();
     const price = dlg.getByLabel('Изменить цену');
-    if ((await price.inputValue()) !== '126,00') throw new Error(`the field starts from the price shown, not ${await price.inputValue()}`);
+    if ((await price.inputValue()) !== '126.00') throw new Error(`the field starts from the price shown, not ${await price.inputValue()}`);
     await price.fill('100');
     await shot('35-price-edit');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
     await dlg.locator('[data-reprice-person]').click();
-    await dlg.getByRole('button', { name: 'Изменить цену' }).filter({ hasText: '100,00' }).waitFor();
+    await dlg.getByRole('button', { name: 'Изменить цену' }).filter({ hasText: '100.00' }).waitFor();
     await shot('35a-price-changed');
     await page.locator('.mantine-Modal-close').first().click();
-    await page.getByRole('button', { name: 'Готово · 226,00 AED' }).waitFor();
+    await page.getByRole('button', { name: 'Готово · 226.00 AED' }).waitFor();
     // Several of a part: the price of one, the line's total under it; Enter saves.
     await front('.list-row').filter({ hasText: 'Spark plug' }).click();
     await dlg.getByRole('button', { name: 'Изменить цену' }).click();
-    if ((await price.inputValue()) !== '31,50') throw new Error(`the price of one part, not ${await price.inputValue()}`);
+    if ((await price.inputValue()) !== '31.50') throw new Error(`the price of one part, not ${await price.inputValue()}`);
     await price.fill('25');
-    await dlg.getByText(/= 100,00/).waitFor();
+    await dlg.getByText(/= 100.00/).waitFor();
     await shot('35b-price-per-unit');
     await price.press('Enter');
     await dlg.locator('[data-reprice-person]').click();
-    await dlg.getByRole('button', { name: 'Изменить цену' }).filter({ hasText: '100,00' }).waitFor();
+    await dlg.getByRole('button', { name: 'Изменить цену' }).filter({ hasText: '100.00' }).waitFor();
     await page.locator('.mantine-Modal-close').first().click();
-    await page.getByRole('button', { name: 'Готово · 200,00 AED' }).waitFor();
+    await page.getByRole('button', { name: 'Готово · 200.00 AED' }).waitFor();
     // What was agreed before stays: two versions told in person, the journal keeps both prices.
     const kept = await page.evaluate(async (orderId) => {
       const { db } = await import('/src/db/db.ts');
@@ -1394,7 +1395,7 @@ async function launchBrowser() {
     // Waiting for the answer: a new price takes the line back — the job asks to send the price again.
     await addLine('labor', 'Brake fluid flush', { price: '80' });
     // v1.18.5 (the stress audit of 30/11, В9): lines agreed already — «Клиенту» says what goes now (80 + 5 % VAT), not the job.
-    await page.getByRole('button', { name: 'Клиенту · 84,00 AED' }).waitFor();
+    await page.getByRole('button', { name: 'Клиенту · 84.00 AED' }).waitFor();
     await page.evaluate(async (orderId) => {
       const { sendVersion } = await import('/src/services/estimate.ts');
       await sendVersion(orderId, { via: 'whatsapp' });
@@ -1406,7 +1407,7 @@ async function launchBrowser() {
     await price.fill('70');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
     await dlg.waitFor({ state: 'hidden' });
-    await page.getByRole('button', { name: 'Клиенту · 70,00 AED' }).waitFor();
+    await page.getByRole('button', { name: 'Клиенту · 70.00 AED' }).waitFor();
     await shot('35c-price-back-to-send', true);
   });
   await step('v0.7: due time, notes, offers, return terms, work outside, mechanic, report', async () => {
@@ -1574,7 +1575,7 @@ async function launchBrowser() {
     await dlg.getByRole('button', { name: /^Запрос/ }).waitFor();
     await shot('34b-part-offers');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
-    await page.getByText('409,50').first().waitFor(); // 300 + 30 % markup + 5 % VAT
+    await page.getByText('409.50').first().waitFor(); // 300 + 30 % markup + 5 % VAT
     // Work outside: the paint shop, what we pay them.
     // (v0.81: added quickly — its card is a service's: what we pay them is right there.)
     await addLine('service', 'Bumper paint');
@@ -1606,7 +1607,7 @@ async function launchBrowser() {
     // The profit (blurred until tapped), with VAT since v0.22: 934.50 (409.50 + 525.00) − 315 (the part, 300 with the
     // seller's 5 % — v0.31) − 300.
     await page.locator('.list-row', { hasText: 'Прибыль' }).click();
-    await page.locator('.profit-amount[data-shown="true"]').getByText('319,50').waitFor();
+    await page.locator('.profit-amount[data-shown="true"]').getByText('319.50').waitFor();
     // Two mechanics on the job (v0.17.2): each chip on by itself; the task goes to both.
     const crewChips = front('.job-foot button.mechanic-chip');
     // The name only: the chip shows the mechanic's initials beside it (v0.57).
@@ -1891,7 +1892,8 @@ async function launchBrowser() {
     await page.goto(BASE + '#/reports');
     await page.getByText('Валовая прибыль').first().waitFor();
     if (await page.getByText(/VAT с продаж|VAT в покупках|VAT к уплате|без VAT/).count()) throw new Error('the report still takes VAT apart');
-    const fils = (s) => Math.round(Number(s.replace(/[^\d,−-]/g, '').replace('−', '-').replace(',', '.')) * 100);
+    // «1,234.50» in both languages (design/calm): the commas are thousands.
+    const fils = (s) => Math.round(Number(s.replace(/[^\d.−-]/g, '').replace('−', '-')) * 100);
     const kpi = fils(await front('.kpi').filter({ hasText: 'Выручка с VAT' }).locator('.money').first().textContent());
     const rows = await front('.list')
       .filter({ hasText: 'Валовая прибыль' })
@@ -2380,7 +2382,7 @@ async function launchBrowser() {
     await page.goto(BASE + '#/orders/' + job.id);
     const invRow = front('.list-row').filter({ hasText: job.number });
     await invRow.waitFor();
-    await front('button').filter({ hasText: /^Клиент$/ }).click();
+    await front('button').filter({ hasText: /^Добавить клиента$/ }).click();
     const dlg = page.getByRole('dialog');
     await dlg.getByRole('textbox', { name: /^Имя/ }).fill('Omar Haddad');
     await dlg.getByRole('textbox', { name: /^Телефон/ }).fill('050 777 1234');
@@ -2411,7 +2413,7 @@ async function launchBrowser() {
     await shot('38a-income-emil');
     await sheet.getByRole('button', { name: /^Записать приход/ }).click();
     await sheet.waitFor({ state: 'detached' });
-    await front('.list-row').filter({ hasText: 'Emil' }).filter({ hasText: '120,00' }).first().waitFor();
+    await front('.list-row').filter({ hasText: 'Emil' }).filter({ hasText: '120.00' }).first().waitFor();
     // «＋»: a category of its own by its name — picked at once.
     await addIn();
     await sheet.getByLabel('Сумма').fill('15');
@@ -2425,7 +2427,7 @@ async function launchBrowser() {
     await shot('38b-income-own');
     await sheet.getByRole('button', { name: /^Записать приход/ }).click();
     await sheet.waitFor({ state: 'detached' });
-    const row = front('.list-row').filter({ hasText: 'Чаевые' }).filter({ hasText: '15,00' }).first();
+    const row = front('.list-row').filter({ hasText: 'Чаевые' }).filter({ hasText: '15.00' }).first();
     await row.waitFor();
     // A hold on its chip (a right click, as on a PC): its name and «Удалить» — out of the chips; «Отменить» — back.
     await addIn();
@@ -2482,8 +2484,8 @@ async function launchBrowser() {
     await sheet.waitFor({ state: 'detached' });
     if ((await cashNow()) !== before) throw new Error('money past the cash box moved the cash by ' + ((await cashNow()) - before));
     // In the book: lines of their own, the month's row of them on the card, a filter.
-    await front('.list-row').filter({ hasText: 'Не из кассы' }).filter({ hasText: '70,00' }).first().waitFor();
-    await front('.list-row').filter({ hasText: 'Владельцу' }).filter({ hasText: '50,00' }).first().waitFor();
+    await front('.list-row').filter({ hasText: 'Не из кассы' }).filter({ hasText: '70.00' }).first().waitFor();
+    await front('.list-row').filter({ hasText: 'Владельцу' }).filter({ hasText: '50.00' }).first().waitFor();
     const row = front('.money-card [data-month-purse="outside"]');
     await row.waitFor();
     if ((await row.getAttribute('data-in')) !== '5000' || (await row.getAttribute('data-out')) !== '7000') throw new Error('the month past the cash box: ' + (await row.getAttribute('data-in')) + ' / ' + (await row.getAttribute('data-out')));
@@ -2858,7 +2860,7 @@ async function launchBrowser() {
     });
     await page.goto(BASE + '#/money?tab=debts&side=owe');
     const card = front('.debt-card').filter({ hasText: 'NORTH STAR SPARE PARTS' });
-    await card.filter({ hasText: '2 кредита' }).filter({ hasText: '162,75' }).waitFor();
+    await card.filter({ hasText: '2 кредита' }).filter({ hasText: '162.75' }).waitFor();
     if ((await card.count()) !== 1) throw new Error('one seller, ' + (await card.count()) + ' cards');
     await card.locator('.list-row').first().click();
     const open = front('.debt-card.is-open').filter({ hasText: 'NORTH STAR SPARE PARTS' });
@@ -2876,7 +2878,7 @@ async function launchBrowser() {
       return Promise.all(ids.map(async (id) => (await companyDebtOf(id)).leftFils));
     }, credits);
     if (left.join() !== '0,6275') throw new Error('100 to the seller left ' + left.join());
-    await card.filter({ hasText: '62,75' }).waitFor();
+    await card.filter({ hasText: '62.75' }).waitFor();
     await page.evaluate(async (ids) => {
       const { removeEntry } = await import('/src/services/entries.ts');
       for (const id of ids) await removeEntry({ source: 'expense', id });
@@ -3290,10 +3292,10 @@ async function launchBrowser() {
     await shot('46a-mileage-new-order');
     await page.getByRole('button', { name: 'Принять' }).click();
     // The job's card: the same line.
-    await front('.job-foot').waitFor();
+    await front('.job-papers').waitFor(); // design/calm: the car's papers are rows of their own
     await front('.job-line').filter({ hasText: '118 200 км' }).first().waitFor();
     // The chip: a tap — the camera; the dashboard's photo read on the phone, the sure mileage in by itself.
-    const chip = front('.job-foot').getByRole('button', { name: 'Пробег' });
+    const chip = front('.job-papers').getByRole('button', { name: 'Пробег' });
     await chip.scrollIntoViewIfNeeded();
     const dashboard = await page.evaluate(() => {
       const c = document.createElement('canvas');
@@ -3327,11 +3329,11 @@ async function launchBrowser() {
     const [odo] = await Promise.all([page.waitForEvent('filechooser'), odoSheet.getByRole('button', { name: 'Фото пробега' }).click()]);
     if (!(await odo.element().getAttribute('capture'))) throw new Error('«Фото пробега» must open the camera');
     await odo.setFiles({ name: 'odometer.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(dashboard, 'base64') });
-    await front('.job-foot').getByRole('button', { name: 'Пробег' }).filter({ hasText: '123 456 км' }).waitFor({ timeout: 60000 });
+    await front('.job-papers').getByRole('button', { name: 'Пробег' }).filter({ hasText: '123 456 км' }).waitFor({ timeout: 60000 });
     await page.getByText('Пробег с фото: 123 456 км').first().waitFor();
     await shot('46b-mileage-read');
     // Its sheet: the photo, the number, the last visit and how far since.
-    await front('.job-foot').getByRole('button', { name: 'Пробег' }).click();
+    await front('.job-papers').getByRole('button', { name: 'Пробег' }).click();
     const dlg = page.getByRole('dialog');
     await dlg.getByText('118 200 км').first().waitFor();
     await dlg.getByText('+5 256 км').first().waitFor();
@@ -3342,7 +3344,7 @@ async function launchBrowser() {
     await dlg.getByLabel('Пробег, км').fill('123 460');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
     await dlg.waitFor({ state: 'detached' });
-    await front('.job-foot').getByRole('button', { name: 'Пробег' }).filter({ hasText: '123 460 км' }).waitFor();
+    await front('.job-papers').getByRole('button', { name: 'Пробег' }).filter({ hasText: '123 460 км' }).waitFor();
     // The car's page: its last mileage, and its mileage by visit.
     await page.goto(BASE + '#/vehicles/' + ids.v);
     await page.getByText('123 460 км').first().waitFor();
@@ -3407,7 +3409,7 @@ async function launchBrowser() {
     // The check before anything is written: the month, its invoice, its sums; a car brought in.
     await dlg.getByText('Всего').first().waitFor({ timeout: 60000 });
     await dlg.getByText('Машин: 1, новых: 1').waitFor();
-    await dlg.getByText('231,00').first().waitFor();
+    await dlg.getByText('231.00').first().waitFor();
     await shot('47a-history-check');
     // «Импортировать» stands where «Выбрать PDF» was tapped: a tap there right after the reading is a double tap's
     // second (ui/tapGuard.ts drops it) — a person looks at the table first.
@@ -3523,7 +3525,7 @@ async function launchBrowser() {
     await dlg.locator('.choice-card[data-active="true"] [data-debt-month="2026-05"]').waitFor();
     // v0.63: its invoice left (№302) is under it, picked with the month.
     await dlg.locator('.choice-card[data-active="true"] [data-debt-invoice="302"]').waitFor();
-    if ((await dlg.getByLabel('Сумма').inputValue()) !== '105,00') throw new Error('the month offered ' + (await dlg.getByLabel('Сумма').inputValue()));
+    if ((await dlg.getByLabel('Сумма').inputValue()) !== '105.00') throw new Error('the month offered ' + (await dlg.getByLabel('Сумма').inputValue()));
     await shot('49b-pay-a-month');
     await dlg.getByRole('button', { name: /^Записать приход/ }).click();
     await dlg.waitFor({ state: 'hidden' });

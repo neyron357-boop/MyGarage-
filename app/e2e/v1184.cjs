@@ -92,7 +92,7 @@ async function seed(page) {
       await field.fill('ZZ TEST BRACKET -- 100');
       await page.waitForTimeout(400);
       const typed = page.locator('.qa-new [data-typed-price]');
-      check((await typed.count()) === 1 && /100,00 = 105,00/.test((await typed.innerText()).replace(/\s+/g, ' ')), `${view} Б2: «-- 100» typed without VAT shows «= 105,00» (${(await typed.count()) ? await typed.innerText() : '—'})`);
+      check((await typed.count()) === 1 && /100.00 = 105.00/.test((await typed.innerText()).replace(/\s+/g, ' ')), `${view} Б2: «-- 100» typed without VAT shows «= 105.00» (${(await typed.count()) ? await typed.innerText() : '—'})`);
       await shot('01-quick');
       await page.keyboard.press('Escape');
       await page.waitForTimeout(800);

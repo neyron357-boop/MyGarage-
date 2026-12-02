@@ -90,7 +90,7 @@ async function seed(page) {
       // В9 + В3
       await openJob(s.a);
       const go = page.locator('[data-to-client]').last();
-      check(/Клиенту · 105,00/.test(await go.innerText()), `${view} В9: «${(await go.innerText()).replace(/\s+/g, ' ')}» — only the line added`);
+      check(/Клиенту · 105.00/.test(await go.innerText()), `${view} В9: «${(await go.innerText()).replace(/\s+/g, ' ')}» — only the line added`);
       await tap(top('.list-row').filter({ hasText: 'AC SERVICE' }).first());
       await sheet().waitFor();
       await tap(sheet().getByRole('button', { name: 'Изменить цену' }));

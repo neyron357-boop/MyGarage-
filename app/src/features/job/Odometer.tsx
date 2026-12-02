@@ -1,5 +1,6 @@
 import { Box, Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
-import { IconCamera, IconCameraPlus, IconGauge, IconPhoto } from '@tabler/icons-react';
+import { IconCamera, IconGauge, IconPhoto } from '@tabler/icons-react';
+import { PaperFace } from './CarCover';
 import { useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDate } from '../../domain/dates';
@@ -90,7 +91,7 @@ export function OdometerChip({ order, open }: { order: JobFor; open: boolean }) 
     <>
       <button
         type="button"
-        className="chip vin-chip odo-chip"
+        className="chip vin-chip odo-chip paper-row"
         data-empty={(km === undefined && !photo?.id) || undefined}
         data-reading={busy || undefined}
         data-check={(!!offered && !busy) || undefined}
@@ -105,16 +106,19 @@ export function OdometerChip({ order, open }: { order: JobFor; open: boolean }) 
           setSheet(true);
         }}
       >
-        {photo?.id ? (
-          <span className="vin-thumb">
-            <MediaImage id={photo.id} h={26} w={26} radius="0" />
-          </span>
-        ) : km !== undefined ? (
-          <IconGauge size={17} stroke={1.9} aria-hidden />
-        ) : (
-          <IconCameraPlus size={17} stroke={1.9} aria-hidden />
-        )}
-        <span className="tnum">{label}</span>
+        <PaperFace
+          color="teal"
+          icon={<IconGauge size={18} stroke={2} aria-hidden />}
+          photo={
+            photo?.id && (
+              <span className="vin-thumb">
+                <MediaImage id={photo.id} h={30} w={30} radius="0" />
+              </span>
+            )
+          }
+          label={t('odo.title')}
+          value={km !== undefined || offered?.length ? label : t('job.paperTake')}
+        />
       </button>
       {pick.inputs}
       <OdometerSheet order={order} photoId={photo?.id} opened={sheet} onClose={() => setSheet(false)} onPhoto={take} reading={busy} />

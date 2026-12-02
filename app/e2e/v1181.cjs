@@ -118,7 +118,7 @@ const dueOf = (page, id) =>
       const row = sheet().locator('[data-entry-pays-job]');
       check((await row.count()) === 1 && (await row.innerText()).includes(`№${s.here.n}`), `${view} Д1: «Оплата заказа №${s.here.n} · к оплате …» under the car`);
       const save = sheet().locator('[data-entry-save]');
-      check(new RegExp(`Оплата №${s.here.n} · 420`).test(await save.innerText()), `${view} Д1: the button «Оплата №${s.here.n} · 420,00 AED» (${(await save.innerText()).replace(/\s+/g, ' ')})`);
+      check(new RegExp(`Оплата №${s.here.n} · 420`).test(await save.innerText()), `${view} Д1: the button «Оплата №${s.here.n} · 420.00 AED» (${(await save.innerText()).replace(/\s+/g, ' ')})`);
       await shot('01-income-pays-job');
       await save.click();
       await page.waitForTimeout(1200);

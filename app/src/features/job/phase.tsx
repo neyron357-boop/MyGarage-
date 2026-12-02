@@ -74,7 +74,7 @@ export function PhasePill({ phase, size = 'lg', filled }: { phase: Phase; size?:
   if (filled)
     return (
       <span className="phase-state" style={{ '--phase': `var(--mantine-color-${m.color}-6)` } as React.CSSProperties} data-phase={phase}>
-        <span className="phase-state-dot" aria-hidden />
+        <m.icon size={12} stroke={2.4} aria-hidden />
         {t(`job.state.${phase}`)}
       </span>
     );
@@ -106,7 +106,8 @@ export function PhaseTag({ phase, children }: { phase: Phase; /** After the name
   const { t } = useTranslation();
   const m = PHASE_META[phase];
   return (
-    <span className="row-phase tnum" style={{ background: `var(--mantine-color-${m.color}-light)`, color: `var(--mantine-color-${m.color}-light-color)` }}>
+    // design/calm: the tint of the board's pill (calm.css «One status pill») — one form in every list.
+    <span className="row-phase tnum" style={{ '--c': `var(--mantine-color-${m.color}-6)` } as React.CSSProperties}>
       <m.icon size={13} stroke={2.4} aria-hidden />
       {t(`job.phase.${phase}`)}
       {children}

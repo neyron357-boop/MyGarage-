@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
  * - Д5: no category picked by itself — «Записать» says what is missing;
  * - Д6: a supplier's category — «Итого с VAT · в т. ч. VAT …», off by a tap;
  * - Д11 / Ж1: a sheet with a sum typed asks before it closes (Escape, a tap beside it);
- * - Д12: «Приход / расход» of the cash box — nothing picked, «Внести · 500,00 AED», «Отменить»;
+ * - Д12: «Приход / расход» of the cash box — nothing picked, «Внести · 500.00 AED», «Отменить»;
  * - Д4: «Мы должны» — no sum by itself, «Наличные · …» on the button, the sheet closes, «Отменить».
  * Screenshots — test-results/v1183/.
  *
@@ -84,7 +84,7 @@ const count = (page, table) => page.evaluate(async (t) => (await (await import('
       await tap(sheet().locator('.chip', { hasText: 'Запчасти' }).first());
       await page.waitForTimeout(300);
       const vat = sheet().locator('[data-vat-auto]');
-      check((await vat.count()) === 1 && /59,52/.test(await vat.innerText()), `${view} Д3+Д6: «1,250» is 1 250,00 with VAT 59,52 inside (${(await vat.count()) ? await vat.innerText() : '—'})`);
+      check((await vat.count()) === 1 && /59.52/.test(await vat.innerText()), `${view} Д3+Д6: «1,250» is 1,250.00 with VAT 59.52 inside (${(await vat.count()) ? await vat.innerText() : '—'})`);
       await shot('01-expense-vat');
       // Д11: Escape with a sum typed asks first
       await page.keyboard.press('Escape');
@@ -125,12 +125,12 @@ const count = (page, table) => page.evaluate(async (t) => (await (await import('
       await sheet().locator('input').first().fill('500');
       await sheet().locator('input').nth(1).fill('test');
       await page.waitForTimeout(200);
-      check(/Внести · 500,00 AED/.test(await mv.innerText()), `${view} Д12: «${await mv.innerText()}»`);
+      check(/Внести · 500.00 AED/.test(await mv.innerText()), `${view} Д12: «${await mv.innerText()}»`);
       const moves = await count(page, 'cashMovements');
       await tap(mv);
       await page.waitForTimeout(800);
-      const undo = page.locator('.mantine-Notification-root', { hasText: 'Внести · 500,00' });
-      check((await undo.count()) > 0, `${view} Д12: «Внести · 500,00 AED · Отменить»`);
+      const undo = page.locator('.mantine-Notification-root', { hasText: 'Внести · 500.00' });
+      check((await undo.count()) > 0, `${view} Д12: «Внести · 500.00 AED · Отменить»`);
       await shot('03-cash-move');
       await undo.getByRole('button', { name: 'Отменить' }).click();
       await page.waitForTimeout(800);
@@ -153,13 +153,13 @@ const count = (page, table) => page.evaluate(async (t) => (await (await import('
       check(!/\d/.test(await sheet().locator('input').first().inputValue()), `${view} Д4: no sum typed in by itself`);
       await sheet().locator('input').first().fill('300');
       await page.waitForTimeout(200);
-      check(/^Наличные · 300,00 AED$/.test((await pay.innerText()).trim()), `${view} Д4: «${(await pay.innerText()).trim()}»`);
+      check(/^Наличные · 300.00 AED$/.test((await pay.innerText()).trim()), `${view} Д4: «${(await pay.innerText()).trim()}»`);
       await shot('04-owe-pay');
       const paid = await count(page, 'creditPayments');
       await tap(pay);
       await page.waitForTimeout(900);
       check((await page.locator('.mantine-Modal-content').count()) === 0, `${view} Д4: the sheet closes`);
-      const u = page.locator('.mantine-Notification-root', { hasText: '300,00' });
+      const u = page.locator('.mantine-Notification-root', { hasText: '300.00' });
       check((await u.count()) > 0 && (await count(page, 'creditPayments')) === paid + 1, `${view} Д4: paid, «Отменить» offered`);
       await u.getByRole('button', { name: 'Отменить' }).first().click();
       await page.waitForTimeout(900);

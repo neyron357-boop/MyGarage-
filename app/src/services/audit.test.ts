@@ -317,7 +317,7 @@ describe('the oil service by the mileage; the Mulkiya’s expiry — through «�
 });
 
 describe('v0.97: news — what happened, told at once', () => {
-  it('the customer agreed to the quote: «✅ Ahmed согласен · Toyota Camry», their words and the sum; a payment’s screenshot: «💵 Перевод 315,00 AED»', async () => {
+  it('the customer agreed to the quote: «✅ Ahmed согласен · Toyota Camry», their words and the sum; a payment’s screenshot: «💵 Перевод 315.00 AED»', async () => {
     const told: NewsItem[] = [];
     setNewsTransport(async (n) => void told.push(n));
     const { o } = await job();

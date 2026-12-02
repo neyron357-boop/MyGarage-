@@ -1219,15 +1219,13 @@ export function MoneyInput({
   /** The sum is what the sheet is about (money in or out): large rounded figures, the name only for screen readers. */
   big?: boolean;
 }) {
-  // A filled-in amount reads as the app writes amounts: "31,5" in Russian, "31.5" in English.
-  const lang = useLang();
+  // A filled-in amount reads as the app writes amounts: "31.50" in both languages (design/calm: the UAE's way).
   // Two figures after the point, always (v1.06.2, the design audit: «45» in the field, «47.25» in the sums under it); a tap
   // selects the figure, so typing replaces it.
   const asText = (fils: number | undefined) => {
     // none — the grey «0» of an empty field (not a black «0,00»)
     if (fils === undefined || fils === 0) return '';
-    const s = (fils / 100).toFixed(2);
-    return lang === 'ru' ? s.replace('.', ',') : s;
+    return (fils / 100).toFixed(2);
   };
   const [text, setText] = useState(() => asText(value));
   useEffect(() => {
