@@ -40,6 +40,23 @@ import { useScreen } from '../../ui/stack';
 import { useSwipeReply } from '../../ui/swipeReply';
 import { LazySheet } from '../../ui/lazy';
 import { NotesForwardSheet } from './NotesForward';
+import type { HistoryEntry } from '../../domain/jobHistory';
+import { HistoryRun } from './HistoryRows';
+
+/** A day's row: a note, or a run of the job's history between notes (v1.35). */
+type Row = { at: string; note?: JobNote; run?: HistoryEntry[] };
+
+/** The notes and the history on one line of time (a note and an entry of one moment: the entry first). */
+function timeline(notes: JobNote[], history: HistoryEntry[] = []): { at: string; note?: JobNote; e?: HistoryEntry }[] {
+  const out: { at: string; note?: JobNote; e?: HistoryEntry }[] = [];
+  let k = 0;
+  for (const n of notes) {
+    while (k < history.length && history[k].at <= n.createdAt) out.push({ at: history[k].at, e: history[k++] });
+    out.push({ at: n.createdAt, note: n });
+  }
+  while (k < history.length) out.push({ at: history[k].at, e: history[k++] });
+  return out;
+}
 
 /** Notes this close in time read as one run: one tail, no gap between them. */
 const RUN_MINUTES = 3;
@@ -813,7 +830,23 @@ function Composer({
  * long press begins picking notes — several at once: answer the one, copy their words, delete them (with Undo).
  * The same chat holds the workshop's own notes (`orderId` = `GARAGE_NOTES`, `GarageNotesPage`).
  */
-export function NotesChat({ orderId, notes, editable, composer }: { orderId: string; notes: JobNote[]; editable: boolean; /** v1.19.3: the shots — their own field (the camera), not the notes' one. */ composer?: ReactNode }) {
+export function NotesChat({
+  orderId,
+  notes,
+  editable,
+  composer,
+  history,
+  suppliers,
+}: {
+  orderId: string;
+  notes: JobNote[];
+  editable: boolean;
+  /** v1.19.3: the shots — their own field (the camera), not the notes' one. */
+  composer?: ReactNode;
+  /** v1.35: a job's «История» — what happened on it, in time between the notes (features/job/History.tsx). */
+  history?: HistoryEntry[];
+  suppliers?: ReadonlyMap<string, string>;
+}) {
   const { t } = useTranslation();
   const lang = useLang();
   const { run } = useAction();
@@ -838,7 +871,7 @@ export function NotesChat({ orderId, notes, editable, composer }: { orderId: str
     const ext = /quicktime/.test(b.type) ? 'mov' : /webm/.test(b.type) ? 'webm' : 'mp4';
     return new File([b], `video-${dubaiDate(film!.n.createdAt)}.${ext}`, { type: b.type || 'video/mp4' });
   }, [film]);
-  const toEnd = useChatScroll(fill, sorted.length);
+  const toEnd = useChatScroll(fill, sorted.length + (history?.length ?? 0));
   const animate = useAutoAnimate<HTMLDivElement>();
   const picking = !!picked;
 
@@ -898,19 +931,26 @@ export function NotesChat({ orderId, notes, editable, composer }: { orderId: str
       if (!words || !(await copyText(words))) throw new AppError('err.copy');
     }, 'notes.copied');
 
-  const days: [string, JobNote[]][] = [];
-  for (const n of sorted) {
-    const d = dubaiDate(n.createdAt);
-    const last = days[days.length - 1];
-    if (last && last[0] === d) last[1].push(n);
-    else days.push([d, [n]]);
-  }
+  // By day: the notes, and (a job's history, v1.35) runs of what happened between them. Kept while the notes and the history
+  // are the same: a voice note playing draws the chat several times a second — the history's rows (memo) stay as they are.
+  const days = useMemo(() => {
+    const out: [string, Row[]][] = [];
+    for (const r of timeline([...notes].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), history)) {
+      const d = dubaiDate(r.at);
+      let last = out[out.length - 1];
+      if (!last || last[0] !== d) out.push((last = [d, []]));
+      const prev = last[1][last[1].length - 1];
+      if (r.e && prev?.run) prev.run.push(r.e);
+      else last[1].push(r.e ? { at: r.at, run: [r.e] } : { at: r.at, note: r.note });
+    }
+    return out;
+  }, [notes, history]);
   const photos = sorted.filter((n) => n.kind === 'photo' && n.mediaId);
 
   return (
     <>
-      <div className="notes-chat" ref={fill} aria-label={t('notes.title')}>
-        {sorted.length === 0 ? (
+      <div className="notes-chat" ref={fill} aria-label={t(history ? 'job.tab.notes' : 'notes.title')}>
+        {days.length === 0 ? (
           <div className="notes-empty">
             <span className="empty-icon" aria-hidden>
               <IconNotes size={30} stroke={1.8} />
@@ -925,12 +965,17 @@ export function NotesChat({ orderId, notes, editable, composer }: { orderId: str
                 <div key={`d-${day}`} className="note-day">
                   {head.word ? t(`common.${head.word}`) : head.text}
                 </div>,
-                ...list.map((n, i) => (
+                ...list.map((r, i) => {
+                  if (r.run) return <HistoryRun key={`h-${r.run[0].id}`} entries={r.run} suppliers={suppliers} />;
+                  const n = r.note!;
+                  const before = list[i - 1]?.note;
+                  const after = list[i + 1]?.note;
+                  return (
                   <Bubble
                     key={n.id}
                     n={n}
-                    gap={i > 0 && minutesApart(list[i - 1], n) > RUN_MINUTES}
-                    tail={i === list.length - 1 || minutesApart(n, list[i + 1]) > RUN_MINUTES}
+                    gap={i > 0 && (!before || minutesApart(before, n) > RUN_MINUTES)}
+                    tail={!after || minutesApart(n, after) > RUN_MINUTES}
                     voice={player.cur?.id === n.id ? { playing: player.cur.playing, pos: player.pos } : null}
                     rate={player.rate}
                     quote={n.replyTo ? (byId.get(n.replyTo) ?? 'gone') : undefined}
@@ -946,7 +991,8 @@ export function NotesChat({ orderId, notes, editable, composer }: { orderId: str
                     onReply={onReply}
                     onQuote={onQuote}
                   />
-                )),
+                  );
+                }),
               ];
             })}
           </div>

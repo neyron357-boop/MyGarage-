@@ -159,7 +159,7 @@ import { OdometerChip } from './Odometer';
 import { JobCardChip } from './JobCard';
 import { HANDOVER_CHECKS, HandoverChecks } from './HandoverChecks';
 import { MechanicSheet } from './MechanicSheet';
-import { NotesChat } from './Notes';
+import { JobHistory } from './History';
 import { OutsourceActions, ReceivedRow, ReturnTerms } from './LineExtras';
 import { RequestButton, SupplierChips, WhoChips } from './PartTools';
 import { ObdLine, useObdImport } from './ObdScan';
@@ -2090,7 +2090,7 @@ export function JobPage() {
     </Box>
   );
 
-  // The tabs and what they show: the job (its lines, money, next step) or its notes.
+  // The tabs and what they show: the job (its lines, money, next step) or its history — what happened, and the notes (v1.35).
   const panel = (
     <>
     <div ref={tabsMark} aria-hidden />
@@ -2102,13 +2102,13 @@ export function JobPage() {
         segmented
         items={[
           { value: 'main', label: t('job.tab.main') },
-          { value: 'notes', label: t('job.tab.notes'), count: b.notes.length || undefined },
+          { value: 'notes', label: t('job.tab.notes') },
         ]}
       />
     </div>
     <div key={tab} ref={sw.panel} className="job-panel">
     {tab === 'notes' ? (
-      <NotesChat orderId={oid} notes={b.notes} editable={open} />
+      <JobHistory b={b} editable={open} />
     ) : (
     <>
     {phone && carCard}

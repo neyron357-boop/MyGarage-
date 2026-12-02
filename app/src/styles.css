@@ -6002,6 +6002,49 @@ html.desk .wa-pending {
   font-size: 13px;
   font-weight: 600;
 }
+/* v1.35: the job's «История» — what happened on the job, between the notes. Quiet rows, not bubbles (the notes are the
+   manager's words, these are the job's): the time, a small sign, the words; the details quieter after a «·». Colour only
+   where it means something: money in and the customer's yes — green, their no and money back — red. */
+.jh-run {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.jh-row {
+  display: grid;
+  grid-template-columns: 40px 16px minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: start;
+  font-size: 15px;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+  color: var(--mantine-color-text);
+}
+.jh-time {
+  font-size: 13px;
+  color: var(--app-label-2);
+  font-variant-numeric: tabular-nums;
+}
+.jh-sign {
+  margin-top: 2px;
+  color: var(--app-label-2);
+}
+.jh-row[data-tone='green'] .jh-sign {
+  color: var(--mantine-color-green-6);
+}
+.jh-row[data-tone='red'] .jh-sign {
+  color: var(--mantine-color-red-6);
+}
+.jh-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.jh-more {
+  color: var(--app-label-2);
+}
 .note-row {
   position: relative;
   display: flex;

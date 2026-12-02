@@ -245,7 +245,7 @@ export async function repriceLine(itemId: string, unitGrossFils: number, how: 'i
   if (waiting) {
     if (item.approvalState === 'pending') await withdrawItems([itemId]);
     else await reviseLine(itemId);
-    await updateItem(itemId, price);
+    await updateItem(itemId, price, { log: false });
   } else {
     await agreeNewPrice(item, price);
   }
@@ -266,10 +266,10 @@ export async function setLineQty(itemId: string, qty: number): Promise<void> {
   if (!(qty > 0)) throw new AppError('err.amountRequired');
   if (qty === item.qty) return;
   if (activeInvoice(await db.invoices.where('orderId').equals(item.orderId).toArray())) throw new AppError('err.invoiceExists');
-  if (item.approvalState === 'draft') await updateItem(itemId, { qty });
+  if (item.approvalState === 'draft') await updateItem(itemId, { qty }, { log: false });
   else if (item.approvalState === 'pending') {
     await withdrawItems([itemId]);
-    await updateItem(itemId, { qty });
+    await updateItem(itemId, { qty }, { log: false });
   } else if (item.approvalState === 'approved') await agreeNewPrice(item, { qty });
   else throw new AppError('err.itemSent');
   await logEvent(item.orderId, 'updated', { fields: ['qty'], itemId, from: item.qty, to: qty });

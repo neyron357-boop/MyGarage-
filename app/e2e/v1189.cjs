@@ -76,7 +76,7 @@ async function launch() {
     const complaint = await top('.job-complaint').first().evaluate((e) => Math.round(e.getBoundingClientRect().height));
     check(complaint >= 44, `И6: «Жалоба» ${complaint} pt`);
     const seg = await page.locator('.scroll-tabs[data-segmented] button').first().evaluate((e) => Math.round(e.getBoundingClientRect().height));
-    check(seg >= 40, `И6: «Основная / Заметки» ${seg} pt (+ its rim)`);
+    check(seg >= 40, `И6: «Основная / История» ${seg} pt (+ its rim)`);
     const chip = await top('.chip').first().evaluate((e) => Math.round(e.getBoundingClientRect().height)).catch(() => 0);
     check(chip >= 44, `И6: a chip ${chip} pt`);
     await shot('02-open');

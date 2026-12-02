@@ -1,0 +1,262 @@
+import {
+  IconAlertTriangle,
+  IconArchive,
+  IconArchiveOff,
+  IconArrowBackUp,
+  IconBuildingStore,
+  IconCalendarEvent,
+  IconCar,
+  IconCash,
+  IconCheck,
+  IconCircleOff,
+  IconCopy,
+  IconFileImport,
+  IconFileInvoice,
+  IconFiles,
+  IconFlag,
+  IconHash,
+  IconMinus,
+  IconPackage,
+  IconPencil,
+  IconPercentage,
+  IconPlus,
+  IconReceiptRefund,
+  IconRotate,
+  IconSend,
+  IconSignature,
+  IconStethoscope,
+  IconTag,
+  IconThumbDown,
+  IconThumbUp,
+  IconTool,
+  IconTruck,
+  IconTruckReturn,
+  IconUser,
+  IconUsersGroup,
+  IconX,
+  type Icon,
+} from '@tabler/icons-react';
+import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import { dubaiTime, formatDate } from '../../domain/dates';
+import type { HistoryEntry, HistoryWhat, LineChange } from '../../domain/jobHistory';
+import { formatAed } from '../../domain/money';
+import type { Lang } from '../../domain/types';
+import { useLang } from '../../ui/hooks';
+
+/**
+ * The job's history between its notes (v1.35, «История»): what happened, a quiet row each — its time, a small sign, the words
+ * (domain/jobHistory.ts says what; here it is said). Not a bubble: the notes are the manager's own words, these are the job's.
+ */
+const ICON: Record<HistoryWhat, Icon> = {
+  created: IconCar,
+  booked: IconCalendarEvent,
+  arrived: IconCar,
+  added: IconPlus,
+  removed: IconMinus,
+  withdrawn: IconArrowBackUp,
+  changed: IconPencil,
+  repriced: IconTag,
+  revised: IconPencil,
+  done: IconCheck,
+  undone: IconX,
+  unconfirmed: IconPencil,
+  confirmed: IconCheck,
+  quote: IconSend,
+  options: IconFiles,
+  optionChosen: IconCheck,
+  agreed: IconThumbUp,
+  declined: IconThumbDown,
+  invoice: IconFileInvoice,
+  credit: IconReceiptRefund,
+  payment: IconCash,
+  prepayment: IconCash,
+  refund: IconReceiptRefund,
+  debt: IconSignature,
+  sent: IconSend,
+  asked: IconBuildingStore,
+  group: IconUsersGroup,
+  parts: IconPackage,
+  outsource: IconTruck,
+  supplierReturn: IconTruckReturn,
+  discount: IconPercentage,
+  step: IconFlag,
+  back: IconArrowBackUp,
+  reopened: IconRotate,
+  closedUnpaid: IconCircleOff,
+  closedOwner: IconCash,
+  repairDeclined: IconX,
+  mechanic: IconTool,
+  customer: IconUser,
+  field: IconPencil,
+  copied: IconCopy,
+  imported: IconFileImport,
+  obd: IconStethoscope,
+  archived: IconArchive,
+  unarchived: IconArchiveOff,
+  renumbered: IconHash,
+  signed: IconSignature,
+  claim: IconAlertTriangle,
+};
+
+/** Meaning in colour, and only there: money in, the customer's yes — green; their no, money back — red. */
+const TONE: Partial<Record<HistoryWhat, 'green' | 'red'>> = { payment: 'green', prepayment: 'green', agreed: 'green', declined: 'red', refund: 'red' };
+
+const MAX_NAMES = 6;
+
+function namesOf(e: HistoryEntry, t: TFunction): string {
+  const list = e.names ?? [];
+  if (list.length <= MAX_NAMES) return list.join(', ');
+  return `${list.slice(0, MAX_NAMES - 1).join(', ')} ${t('jobHistory.more', { n: list.length - MAX_NAMES + 1 })}`;
+}
+
+/** A line's change in words: «цена 0.00 → 120.00 · закупка 90.00 · ответ AL NOOR». */
+function changeWords(c: LineChange, t: TFunction, lang: Lang, suppliers?: ReadonlyMap<string, string>): string[] {
+  const aed = (f: number) => formatAed(f, lang, false);
+  const out: string[] = [];
+  if (c.price) out.push(c.price[1] === 0 ? t('jobHistory.priceOff') : c.price[0] === 0 ? t('jobHistory.priceSet', { to: aed(c.price[1]) }) : t('jobHistory.price', { from: aed(c.price[0]), to: aed(c.price[1]) }));
+  if (c.cost) {
+    const [a, b] = c.cost;
+    out.push(!b ? t('jobHistory.costOff') : !a ? t('jobHistory.costSet', { to: aed(b) }) : t('jobHistory.cost', { from: aed(a), to: aed(b) }));
+  }
+  if (c.qty) out.push(t('jobHistory.qty', { from: c.qty[0], to: c.qty[1] }));
+  if (c.name) out.push(t('jobHistory.renamed', { from: c.name[0] }));
+  if (c.detail) out.push(c.detail[1] ? t('jobHistory.detail', { to: c.detail[1] }) : t('jobHistory.detailOff'));
+  if (c.supplier) {
+    const who = c.supplier[1] ? suppliers?.get(c.supplier[1]) : undefined;
+    out.push(!c.supplier[1] ? t('jobHistory.supplierOff') : who ? t('jobHistory.supplier', { to: who }) : t('jobHistory.supplierSet'));
+  }
+  if (c.by) out.push(c.by === 'reply' && c.who ? t('jobHistory.by.replyWho', { who: c.who }) : t(`jobHistory.by.${c.by}`));
+  return out;
+}
+
+/** What the entry says: its main words and, quieter after them, the details. */
+export function historyWords(e: HistoryEntry, t: TFunction, lang: Lang, suppliers?: ReadonlyMap<string, string>): { main: string; more?: string } {
+  const aed = (f?: number) => formatAed(f ?? 0, lang, false);
+  const names = namesOf(e, t);
+  const via = e.via && e.via !== 'messenger' ? t(`jobHistory.via.${e.via}`, { defaultValue: '' }) : '';
+  switch (e.what) {
+    case 'created':
+      return { main: t(e.word === 'copy' ? 'jobHistory.createdCopy' : e.word === 'warranty' ? 'jobHistory.createdWarranty' : 'jobHistory.created') };
+    case 'booked':
+      return { main: t('jobHistory.booked') };
+    case 'arrived':
+      return { main: t('jobHistory.arrived') };
+    case 'added':
+      return { main: t('jobHistory.added', { names }), more: e.fils && e.names?.length === 1 ? aed(e.fils) : undefined };
+    case 'removed':
+      return { main: names ? t('jobHistory.removed', { names }) : t('jobHistory.removedN', { n: e.fils ?? 1 }) };
+    case 'withdrawn':
+      return { main: names ? t('jobHistory.withdrawn', { names }) : t('jobHistory.withdrawnN', { n: e.fils ?? 1 }) };
+    case 'changed':
+      return { main: names, more: e.change ? changeWords(e.change, t, lang, suppliers).join(' · ') : undefined };
+    case 'repriced':
+      return { main: t('jobHistory.repriced', { name: names }), more: typeof e.from === 'number' && typeof e.to === 'number' ? `${aed(e.from)} → ${aed(e.to)}` : undefined };
+    case 'revised':
+      return { main: t('jobHistory.revised', { names }) };
+    case 'done':
+      return { main: t('jobHistory.done', { names }) };
+    case 'undone':
+      return { main: t('jobHistory.undone', { names }) };
+    case 'unconfirmed':
+      return { main: t('jobHistory.unconfirmed', { n: e.fils ?? 1 }) };
+    case 'confirmed':
+      return { main: t('jobHistory.confirmed', { n: e.fils ?? 1 }) };
+    case 'quote':
+      return { main: t('jobHistory.quote', { n: e.ref }), more: [aed(e.fils), via].filter(Boolean).join(' · ') };
+    case 'options':
+      return { main: t('jobHistory.options') };
+    case 'optionChosen':
+      return { main: t('jobHistory.optionChosen') };
+    case 'agreed':
+      return { main: names ? t(e.via === 'in_person' ? 'jobHistory.agreedPerson' : 'jobHistory.agreed', { names }) : t('jobHistory.agreedAll'), more: e.via === 'in_person' ? undefined : via || undefined };
+    case 'declined':
+      return { main: names ? t('jobHistory.declined', { names }) : t('jobHistory.declinedAll'), more: via || undefined };
+    case 'invoice':
+      return { main: t('jobHistory.invoice', { ref: e.ref }), more: aed(e.fils) };
+    case 'credit':
+      return { main: t('jobHistory.credit', { ref: e.ref }), more: aed(e.fils) };
+    case 'payment':
+    case 'prepayment':
+    case 'refund':
+      return { main: t(`jobHistory.${e.what}`, { sum: aed(e.fils) }), more: e.word ? t(`payment.method.${e.word}`, { defaultValue: '' }) || undefined : undefined };
+    case 'debt':
+      return { main: t('jobHistory.debt', { sum: aed(e.fils) }), more: e.ref ? t('jobHistory.until', { day: formatDate(e.ref) }) : undefined };
+    case 'sent':
+      return { main: t('jobHistory.sent', { what: t(`jobHistory.sentWhat.${e.word ?? 'other'}`) }), more: via || undefined };
+    case 'asked':
+      return { main: names ? t('jobHistory.asked', { names }) : t('jobHistory.askedAny'), more: e.fils ? t('jobHistory.askedParts', { n: e.fils }) : undefined };
+    case 'group':
+      return { main: t(`jobHistory.group.${e.word ?? 'work'}`) };
+    case 'parts':
+      return { main: names, more: e.word === 'stock' ? t('jobHistory.fromStock') : e.word === 'back' ? t('jobHistory.toStock') : e.word ? t(`proc.${e.word}`, { defaultValue: '' }) || undefined : undefined };
+    case 'outsource':
+      return { main: names, more: t(`jobHistory.outsource.${e.word === 'back' ? 'back' : e.word === 'out' ? 'out' : 'todo'}`) };
+    case 'supplierReturn':
+      return { main: t('jobHistory.supplierReturn', { names }) };
+    case 'discount':
+      return { main: t('jobHistory.discount'), more: e.word ?? (e.fils ? aed(e.fils) : undefined) };
+    case 'step':
+      return { main: t(`jobHistory.step.${e.word ?? 'ready'}`) };
+    case 'back':
+      return { main: t('jobHistory.back', { stage: t(`stage.${e.word}`, { defaultValue: '' }) }) };
+    case 'reopened':
+      return { main: t('jobHistory.reopened') };
+    case 'closedUnpaid':
+      return { main: t('jobHistory.closedUnpaid'), more: e.fils ? aed(e.fils) : undefined };
+    case 'closedOwner':
+      return { main: t('jobHistory.closedOwner'), more: e.fils ? aed(e.fils) : undefined };
+    case 'repairDeclined':
+      return { main: t('jobHistory.repairDeclined') };
+    case 'mechanic':
+      return { main: names ? t('jobHistory.mechanic', { names }) : t('jobHistory.mechanicNone') };
+    case 'customer':
+      return { main: t('jobHistory.customer') };
+    case 'field':
+      return { main: t(`jobHistory.field.${e.word ?? 'complaint'}`, { day: e.ref ? formatDate(e.ref) : '' }) };
+    case 'copied':
+      return { main: t('jobHistory.copied', { ref: e.ref ?? '' }) };
+    case 'imported':
+      return { main: t('jobHistory.imported'), more: e.ref };
+    case 'obd':
+      return { main: t('jobHistory.obd'), more: e.ref };
+    case 'archived':
+    case 'unarchived':
+      return { main: t(`jobHistory.${e.what}`) };
+    case 'renumbered':
+      return { main: t('jobHistory.renumbered', { from: e.from ?? '', to: e.to ?? '' }) };
+    case 'signed':
+      return { main: t(`jobHistory.signed.${e.word === 'handover' ? 'handover' : 'intake'}`) };
+    case 'claim':
+      return { main: t(`jobHistory.claim.${e.word === 'incident' ? 'incident' : e.word === 'warranty_order' ? 'warranty_order' : 'claim'}`) };
+    default:
+      return { main: '' };
+  }
+}
+
+/** A run of history rows (between two notes, on one day). */
+export const HistoryRun = memo(function HistoryRun({ entries, suppliers }: { entries: HistoryEntry[]; suppliers?: ReadonlyMap<string, string> }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  return (
+    <ol className="jh-run">
+      {entries.map((e) => {
+        const words = historyWords(e, t, lang, suppliers);
+        const Sign = ICON[e.what];
+        return (
+          <li key={e.id} className="jh-row" data-hist={e.what} data-tone={TONE[e.what]}>
+            <span className="jh-time">{dubaiTime(e.at)}</span>
+            <Sign className="jh-sign" size={16} stroke={2} aria-hidden />
+            <span className="jh-text">
+              {words.main}
+              {/* The dot stays with the words before it: a line that wraps does not start with «·». */}
+              {words.more ? <span className="jh-more">{' · '}{words.more}</span> : null}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+});
+

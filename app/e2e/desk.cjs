@@ -359,8 +359,8 @@ async function launchBrowser() {
       await shot('03c-job-part');
       await p.keyboard.press('Escape');
       await settle(500);
-      // The job's notes in the wide column, the car beside them.
-      await p.getByRole('tab', { name: /^Заметки/ }).click();
+      // The job's history and notes (v1.35: «История») in the wide column, the car beside them.
+      await p.getByRole('tab', { name: /^История/ }).click();
       await settle(700);
       await shot('03d-job-notes');
       await go('#/orders/new', 900);

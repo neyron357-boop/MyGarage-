@@ -38,6 +38,7 @@ import { placeLabourLast, usualLabourWords, wantsLabour } from './labourLine';
 import { typedOwnName } from '../domain/labourName';
 import { nameCount, qtyShort } from '../domain/sides';
 import { tidyDetail } from '../domain/lineDetail';
+import { lineChangeOf } from '../domain/jobHistory';
 
 export type NewItem = Partial<OrderItem> & Pick<OrderItem, 'kind' | 'block'>;
 
@@ -69,7 +70,8 @@ export async function addItem(orderId: string, input: NewItem): Promise<OrderIte
   }
   await db.transaction('rw', db.items, db.events, async () => {
     await db.items.add(item);
-    await logEvent(orderId, 'item_added', { itemId: item.id, title: item.titleRu || item.titleEn, block: item.block });
+    const fils = itemAmounts(item).gross;
+    await logEvent(orderId, 'item_added', { itemId: item.id, title: item.titleRu || item.titleEn, block: item.block, ...(fils ? { fils } : {}) });
   });
   // A part added — the labour charge says it; a labour charge added — says the parts (v0.80).
   await syncLabourNames(orderId);
@@ -127,7 +129,12 @@ export async function addDeclinedBack(orderId: string, itemId: string): Promise<
   return added;
 }
 
-export async function updateItem(id: string, patch: Partial<OrderItem>): Promise<void> {
+/**
+ * A line changed. What a person sees of it that changed (price, cost, quantity, name, description, supplier) goes into the
+ * job's journal as it was and is (v1.35, «История» — domain/jobHistory.ts); `log: false` — the caller says it itself
+ * (`repriceLine`, `setLineQty`).
+ */
+export async function updateItem(id: string, patch: Partial<OrderItem>, opts: { log?: boolean } = {}): Promise<void> {
   const item = await db.items.get(id);
   if (!item) throw new AppError('err.notFound');
   if (item.approvalState !== 'draft' && LOCKED_FIELDS.some((f) => f in patch && patch[f] !== item[f])) {
@@ -162,6 +169,10 @@ export async function updateItem(id: string, patch: Partial<OrderItem>): Promise
   // …and no longer the history's (v1.06).
   if ('costPriceFils' in patch && !('costFrom' in patch) && item.costFrom && patch.costPriceFils !== item.costPriceFils) next.costFrom = undefined;
   await db.items.update(id, next);
+  if (opts.log !== false) {
+    const change = lineChangeOf(item, { ...item, ...next });
+    if (change) await logEvent(item.orderId, 'line_changed', { ...change });
+  }
   await syncLabourNames(item.orderId);
   // A part's offers (a supplier's answer read, a price typed on it): into the price book (v0.91.7).
   if ('offers' in patch) await notePrices(id);

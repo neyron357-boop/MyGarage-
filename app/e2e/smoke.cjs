@@ -1428,8 +1428,8 @@ async function launchBrowser() {
     await shot('34a-due-sheet');
     await page.getByRole('dialog', { name: 'Когда будет готова' }).locator('button.chip').first().click();
     await front('.due-chip[data-state="set"]').waitFor();
-    // The job's notes: their own tab, a chat with oneself — the text, "+" for photos and videos, camera, voice.
-    await front('.scroll-tabs > button').filter({ hasText: 'Заметки' }).click();
+    // The job's notes: their own tab (v1.35: «История» — the job's history between them), a chat with oneself — the text, "+" for photos and videos, camera, voice.
+    await front('.scroll-tabs > button').filter({ hasText: 'История' }).click();
     await page.getByLabel('Заметка').fill('Front pads at 2 mm, discs OK');
     await front('[aria-label="Добавить"]').click();
     await front('.note-bubble').filter({ hasText: 'Front pads at 2 mm' }).waitFor();
