@@ -704,9 +704,14 @@ let current = null;
 
   // v0.80: «Владельцу на проверку» — one tap to the owner's WhatsApp (picked the first time, then at once); v0.82 — a PDF with its message.
   await go(`#/orders/${jobId}`, 1200);
-  // v1.20.6: «Владельцу» is under the lines (the job's parts), not again in «…».
-  await top().locator('.add-extra', { hasText: 'Владельцу' }).click();
-  await page.locator('[data-owner-check]').waitFor({ timeout: 15000 });
+  // v1.20.6 (design audit П1): «Владельцу» is under the lines while the job has parts; this job has only its work — so in «…».
+  const ownerCheck = async () => {
+    check(!(await top().locator('.add-extra', { hasText: 'Владельцу' }).count()), 'v1.20.6: a job without parts — no «Владельцу» under its lines');
+    await top().getByRole('button', { name: /^(Ещё|More)$/ }).first().click();
+    await page.locator('.action-tile', { hasText: 'Владельцу' }).click();
+    await page.locator('[data-owner-check]').waitFor({ timeout: 15000 });
+  };
+  await ownerCheck();
   await settle(500);
   await shot('phone-17-owner-check');
   await page.locator('[data-owner-wa]').click();
@@ -714,6 +719,11 @@ let current = null;
   await settle(400);
   const before3 = await page.evaluate(() => window.__wa.asked.length);
   await page.locator('[data-chat-picker] .list-row').first().click();
+  // v1.18.7 (stress audit Е): the chat picked is named first; «Выбрать» — the second tap — sends.
+  await page.locator('[data-chat-confirm]').waitFor();
+  await settle(400);
+  check(!(await page.evaluate((n) => window.__wa.asked.slice(n).some((a) => a.path === 'send' || a.path === 'file'), before3)), 'v1.18.7: a chat picked for the owner — nothing sent before «Выбрать»');
+  await page.locator('[data-chat-confirm]').click();
   await page.getByText('Отправлено владельцу').first().waitFor({ timeout: 20000 });
   const went3 = await page.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'file'), before3);
   check(went3.length === 1 && went3[0].file.type === 'application/pdf' && went3[0].query.doc === '1' && /(Клиенту|Customer):/.test(went3[0].query.caption ?? ''), 'v0.82: the owner’s check went to the chosen chat as a PDF with its message');
@@ -721,9 +731,7 @@ let current = null;
   check(!!boss?.to?.chat && boss.on === false, 'v0.80: the chat picked is the owner’s from now on — its automatic reports not turned on by it');
   check(went3[0].query.chat === boss.to.chat, 'v0.80: … and the picture went to it');
   await settle(900);
-  // v1.20.6: «Владельцу» is under the lines (the job's parts), not again in «…».
-  await top().locator('.add-extra', { hasText: 'Владельцу' }).click();
-  await page.locator('[data-owner-check]').waitFor({ timeout: 15000 });
+  await ownerCheck();
   await settle(400);
   const before4 = await page.evaluate(() => window.__wa.asked.length);
   await page.locator('[data-owner-wa]').click();
@@ -896,6 +904,11 @@ let current = null;
       await p.locator('[data-chat-picker] .list-row').first().waitFor();
       const before7 = await p.evaluate(() => window.__wa.asked.length);
       await p.locator('[data-chat-picker] .list-row').first().click();
+      // v1.18.7 (stress audit Е): the chat picked is named first; «Переслать» — the second tap — sends.
+      await p.locator('[data-chat-confirm]').waitFor();
+      await wait(300);
+      check(!(await p.evaluate((n) => window.__wa.asked.slice(n).some((a) => a.path === 'send' || a.path === 'forward'), before7)), 'PC v1.18.7: a chat picked — nothing forwarded before «Переслать»');
+      await p.locator('[data-chat-confirm]').click();
       await p.getByText(/^Переслано/).first().waitFor({ timeout: 20000 });
       const went7 = await p.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'send' || a.path === 'forward'), before7);
       check(went7.length === 2 && went7[0].path === 'send' && /^From customer .+ \(\+971/.test(went7[0].body.text) && went7[1].path === 'forward' && /^false_/.test(went7[1].body.id) && went7[1].body.to === went7[0].body.chat, 'PC v0.80.3: a customer’s message forwarded — the line whose it is, then the message itself');
