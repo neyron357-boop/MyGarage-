@@ -1,0 +1,153 @@
+import { BOARD_TABS, QA_KINDS, type ScreenName } from './schema';
+
+/*
+ * What an element is, in fixed words — read from the app's own classes and data attributes, never from what is
+ * written on or in it (a button may carry a customer's name, a chip a plate, a route an order's id).
+ */
+
+/** A screen by its path — only the pattern, never the path itself (it holds ids). */
+export function screenName(path: string): ScreenName {
+  const p = path.split('?')[0].replace(/\/+$/, '') || '/';
+  if (p === '/') return 'board';
+  if (p === '/orders/new') return 'newOrder';
+  if (/^\/orders\/[^/]+(\/(intake|invoice|suppliers))?$/.test(p)) return 'job';
+  if (p === '/search') return 'search';
+  if (p === '/settings') return 'settings';
+  if (p === '/more') return 'more';
+  if (p === '/customers') return 'customers';
+  if (/^\/customers\/[^/]+$/.test(p)) return 'customer';
+  if (/^\/vehicles\/[^/]+$/.test(p)) return 'vehicle';
+  if (p === '/parts') return 'parts';
+  if (p === '/money' || p.startsWith('/money/')) return 'money';
+  if (p === '/whatsapp' || p.startsWith('/whatsapp/')) return 'whatsapp';
+  if (p === '/notes' || p === '/snaps') return 'notes';
+  return 'other';
+}
+
+/** The screen an element is on (phone: the stack's screens carry their path; a PC: the window's address). */
+export function screenOf(el: Element | null): ScreenName {
+  const s = el?.closest('.screen');
+  const path = s?.getAttribute('data-path');
+  if (path) return screenName(path);
+  return screenName(location.hash.replace(/^#/, '') || '/');
+}
+
+const SHEET_CLASSES: [string, string][] = [
+  ['qa-sheet', 'quickAdd'],
+  ['line-sheet', 'lineSheet'],
+  ['price-sheet', 'priceSheet'],
+  ['customer-sheet', 'customerSheet'],
+  ['buy-sheet', 'buySheet'],
+  ['ask-sheet', 'askSheet'],
+];
+
+export function sheetName(el: Element): string {
+  for (const [cls, name] of SHEET_CLASSES) if (el.classList.contains(cls)) return name;
+  return 'sheet';
+}
+
+/** The open sheets and dialogs (Mantine's content element carries role="dialog"). */
+export const DIALOG_SELECTOR = '.mantine-Modal-content, .mantine-Drawer-content, [role="dialog"]';
+
+export function dialogOf(el: Element | null): Element | null {
+  return el?.closest(DIALOG_SELECTOR) ?? null;
+}
+
+export function zoneOf(el: Element): string {
+  if (dialogOf(el)) return 'sheet';
+  if (el.closest('.mantine-Notification-root, .mantine-Notifications-root')) return 'toast';
+  if (el.closest('.screen-nav, .nav-bar')) return 'nav';
+  if (el.closest('.tab-bar-wrap, .tab-bar, .tab-plus')) return 'tabbar';
+  if (el.closest('.screen-bottom, .sticky-bar')) return 'bottom';
+  if (el.closest('.screen, .page-shell')) return 'screen';
+  return 'other';
+}
+
+const CONTROL_SELECTOR = [
+  'button',
+  'a[href]',
+  '[role="button"]',
+  '[role="tab"]',
+  '[role="radio"]',
+  '[role="option"]',
+  '[role="switch"]',
+  '[role="checkbox"]',
+  '[role="menuitem"]',
+  'input[type="checkbox"]',
+  'input[type="radio"]',
+  '.list-row.clickable',
+  'label.mantine-SegmentedControl-label',
+].join(', ');
+
+const pick = <T extends string>(v: string | null, allowed: readonly T[]): T | null => (v && (allowed as readonly string[]).includes(v) ? (v as T) : null);
+
+/** The control under a tap and its fixed name; `null` — the tap was not on a control. */
+export function controlOf(target: EventTarget | null): { el: Element; name: string } | null {
+  if (!(target instanceof Element)) return null;
+  const el = target.closest(CONTROL_SELECTOR);
+  if (!el) return null;
+  return { el, name: controlName(el) };
+}
+
+export function controlName(el: Element): string {
+  if (el.matches('[data-add-line]')) return 'addLine';
+  if (el.closest('[data-board-quick]')) {
+    if (el.matches('.board-quick-customer')) return 'boardCustomer';
+    const q = pick(el.getAttribute('data-quick'), BOARD_TABS);
+    return q ? `boardTab.${q}` : 'boardTab';
+  }
+  if (el.matches('[data-board-filters]')) return 'boardFilters';
+  if (el.matches('.job-card-open') || el.closest('.job-card, .job-mini')) return 'jobCard';
+  if (el.matches('.nav-back')) return 'back';
+  if (el.matches('.mantine-Modal-close, .mantine-Drawer-close, [data-sheet-close]')) return 'sheetClose';
+  if (el.matches('.qa-kind')) {
+    const k = pick(el.getAttribute('data-qa-mode'), QA_KINDS);
+    return k ? `qaKind.${k}` : 'radio';
+  }
+  if (el.matches('.qa-new')) return 'qaAddTyped';
+  if (el.matches('.qa-row')) return 'qaSuggestion';
+  if (el.matches('.qa-added-x')) return 'qaUndo';
+  if (el.closest('.qa-field')) return el.hasAttribute('data-qa-voice') ? 'qaVoice' : 'qaAdd';
+  if (el.closest('[data-qa-together], [data-qa-templates]')) return 'qaChip';
+  if (el.closest('.tab-bar')) return 'tabBar';
+  if (el.matches('.tab-plus') || el.closest('.tab-plus')) return 'plus';
+  if (el.closest('.sticky-bar')) return 'stickyBar';
+  if (el.closest('.sheet-footer')) return 'sheetFooter';
+  if (el.matches('.action-tile')) return 'tile';
+  if (el.matches('.chip')) return 'chip';
+  if (el.matches('.list-row') || el.closest('.list-row')) return 'row';
+  if (dialogOf(el) && el.matches('button')) return 'sheetButton';
+  const role = el.getAttribute('role');
+  if (role === 'tab' || role === 'radio' || role === 'option' || role === 'switch' || role === 'checkbox' || role === 'menuitem') return role;
+  if (el.matches('input[type="checkbox"]')) return 'checkbox';
+  if (el.matches('input[type="radio"], label.mantine-SegmentedControl-label')) return 'radio';
+  if (el.matches('a[href]')) return 'link';
+  return 'button';
+}
+
+/** A field that takes the keyboard (typing into it), or null. */
+export function fieldOf(target: EventTarget | null): HTMLElement | null {
+  if (!(target instanceof HTMLElement)) return null;
+  if (target.isContentEditable) return target;
+  if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return target;
+  if (target instanceof HTMLInputElement && !/^(checkbox|radio|button|submit|reset|range|color|file|image|hidden)$/i.test(target.type)) return target;
+  return null;
+}
+
+const FIELD_TYPES = ['text', 'search', 'tel', 'number', 'email', 'url', 'password', 'date', 'time'];
+const MODES = ['none', 'text', 'decimal', 'numeric', 'tel', 'search', 'email', 'url'];
+
+/** What kind of field (its type and keyboard), never its name, label, placeholder or value. */
+export function fieldKind(el: HTMLElement): { type: string; mode: string; readOnly: boolean } {
+  let type = 'other';
+  // The app's keyboard holder (ui/keyboard.ts): a hidden field of the page itself, focused in the tap that opens a sheet.
+  if (el instanceof HTMLInputElement && el.parentElement === document.body && el.getAttribute('aria-hidden') === 'true') type = 'holder';
+  else if (el.isContentEditable) type = 'editable';
+  else if (el instanceof HTMLTextAreaElement) type = 'textarea';
+  else if (el instanceof HTMLSelectElement) type = 'select';
+  else if (el instanceof HTMLInputElement) type = FIELD_TYPES.includes(el.type) ? el.type : 'other';
+  const m = el.getAttribute('inputmode');
+  const mode = m && MODES.includes(m) ? m : 'default';
+  const readOnly = (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.readOnly;
+  return { type, mode, readOnly };
+}

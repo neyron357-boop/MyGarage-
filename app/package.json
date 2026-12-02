@@ -10,6 +10,8 @@
     "dev": "vite",
     "build": "tsc -p tsconfig.json && vite build",
     "build:single": "tsc -p tsconfig.json && vite build --mode single",
+    "build:diag": "tsc -p tsconfig.json && vite build --mode diag",
+    "preview:diag": "vite preview --mode diag --host --port 4175",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
@@ -19,6 +21,7 @@
     "e2e:photo": "node e2e/photopick.cjs",
     "e2e:whatsapp": "node e2e/whatsapp.cjs",
     "e2e:waauto": "node e2e/waAuto.cjs",
+    "e2e:diag": "node e2e/diag.cjs",
     "shots": "node e2e/shots.cjs",
     "moves": "node e2e/moves.cjs dist 4",
     "history:check": "vite-node scripts/history-check.ts --"

@@ -22,6 +22,7 @@ import {
 } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import {
+  IconActivityHeartbeat,
   IconAlertTriangle,
   IconArrowDownLeft,
   IconBuildingStore,
@@ -43,7 +44,7 @@ import {
   type Icon,
 } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db, uid } from '../../db/db';
@@ -639,7 +640,13 @@ function DataTab() {
 
 // design/calm (the owner's series 5, «Как в iPhone»): on a phone the settings are one list of sections, each on a square of
 // its own colour (as «Ещё» and the iPhone's Settings) — a tap opens the section as a screen of its own, «‹» back to the list.
+// «Диагностика iPhone» — only in the test build (`npm run build:diag`, src/devtools/diag): elsewhere `__DIAG__` is false and
+// neither the section nor its code is in the app.
+const DiagSection = __DIAG__ ? lazy(() => import('../../devtools/diag/DiagSection')) : null;
+const DIAG_TITLE = { ru: 'Диагностика iPhone', en: 'iPhone diagnostics' };
+
 const TABS: { key: string; icon: Icon; color: string }[] = [
+  ...(__DIAG__ ? [{ key: 'diag', icon: IconActivityHeartbeat, color: 'red' }] : []),
   { key: 'business', icon: IconBuildingStore, color: 'indigo' },
   { key: 'rules', icon: IconSettings, color: 'gray' },
   { key: 'texts', icon: IconFileText, color: 'teal' },
@@ -652,7 +659,9 @@ const TABS: { key: string; icon: Icon; color: string }[] = [
 ];
 
 export function SettingsPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  // The test build's own section is named by its own words (as src/devtools/diag/strings.ts), not the app's dictionaries.
+  const tabLabel = (key: string) => (__DIAG__ && key === 'diag' ? DIAG_TITLE[i18n.language.startsWith('en') ? 'en' : 'ru'] : t(`settings.tab.${key}`));
   const s = useSettings();
   const mobile = useMediaQuery('(max-width: 62em)', true, { getInitialValueInEffect: false });
   const phone = usePhone();
@@ -684,7 +693,7 @@ export function SettingsPage() {
                   <x.icon size={19} stroke={2} />
                 </span>
               }
-              title={t(`settings.tab.${x.key}`)}
+              title={tabLabel(x.key)}
               chevron
               data-route={`/settings?tab=${x.key}`}
               // A step of its own (the iPhone's way): «Назад» comes back to this list.
@@ -705,6 +714,11 @@ export function SettingsPage() {
       {tab === 'services' && <ServicesTab />}
       {tab === 'categories' && <CategoriesTab />}
       {tab === 'data' && <DataTab />}
+      {tab === 'diag' && DiagSection && (
+        <Suspense fallback={<PageSkeleton />}>
+          <DiagSection />
+        </Suspense>
+      )}
       <ConfirmModal
         opened={!!pendingTab}
         onClose={() => setPendingTab(null)}
@@ -723,7 +737,7 @@ export function SettingsPage() {
   return (
     <>
       {/* A phone: the section is a screen of its own (series 5), named in the head; «‹» — back to the list. */}
-      <PageHeader back={phone ? '/settings' : undefined} title={mobile ? t(`settings.tab.${tab}`) : t('nav.settings')} />
+      <PageHeader back={phone ? '/settings' : undefined} title={mobile ? tabLabel(tab) : t('nav.settings')} />
       {mobile ? (
         content
       ) : (
@@ -731,7 +745,7 @@ export function SettingsPage() {
           <Grid.Col span={3}>
             <Box className="surface" p={6} style={{ position: 'sticky', top: 'calc(var(--app-nav-h) + env(safe-area-inset-top, 0px) + 16px)' }}>
               {TABS.map((x) => (
-                <NavLink key={x.key} component="button" active={tab === x.key} label={t(`settings.tab.${x.key}`)} leftSection={<x.icon size={18} />} onClick={() => openTab(x.key)} style={{ borderRadius: 10 }} />
+                <NavLink key={x.key} component="button" active={tab === x.key} label={tabLabel(x.key)} leftSection={<x.icon size={18} />} onClick={() => openTab(x.key)} style={{ borderRadius: 10 }} />
               ))}
             </Box>
           </Grid.Col>
