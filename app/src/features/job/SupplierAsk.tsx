@@ -140,6 +140,24 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
     const faces: Record<string, AskOutState | undefined> = Object.fromEntries(askKeys.map((k, n) => [k, (st[n] || undefined) as AskOutState | undefined]));
     return askedOnJob(b.order.asks ?? [], waiting.flatMap((a) => (a.item.ask?.orderId === b.order.id ? [a.item.ask.ask] : [])), faces);
   }, [b.order.asks, b.order.id, waiting, states]);
+  // design/calm (the owner's series 5, «По очереди»: one «Начать», the app takes the best ones): the first request on a job with
+  // the garage's WhatsApp and a server that keeps a queue — nobody picked yet, the best three for this car picked, in turn by
+  // default. «Начать» is still the manager's tap; asked before on this job — nobody is picked by itself (as before). Its own step:
+  // the sellers and WhatsApp's state come at different moments.
+  const bestDone = useRef(false);
+  useEffect(() => {
+    if (!opened) {
+      bestDone.current = false;
+      return;
+    }
+    if (bestDone.current || !data || !preset.current || !canSend || !turnsOk || prior.length || who.size) return;
+    bestDone.current = true;
+    const best3 = data.parts.filter((r) => r.supplier.mark !== 'off' && !!r.supplier.phone && !saidNoOf(r) && waTarget(r.supplier).state !== 'none').slice(0, 3);
+    if (!best3.length) return;
+    autoPicked.current = new Set(best3.map((r) => r.supplier.id));
+    setWho(new Set(best3.map((r) => r.supplier.id)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened, data, canSend, turnsOk, prior.length]);
   const beforeOf = (r: Ranked): AskedBefore | undefined => (prior.length ? askedFor(prior, r.supplier.id, r.chat ? r.chat.replace(/@.*/, '') : (waTarget(r.supplier).to ?? r.supplier.whatsapp ?? r.supplier.phone)) : undefined);
   // asked about every part picked: a pick is a request again, on purpose
   const isFull = (r: Ranked) => {
@@ -312,11 +330,24 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
                   {t('turns.allAtOnce')}
                 </button>
               </div>
-              {inTurn && <div className="ask-mode-note">{t('turns.note', { min: turnMin })}</div>}
+              {/* The queue below says it (series 5); the words only while it is not shown. */}
+              {inTurn && !turnOrder && <div className="ask-mode-note">{t('turns.note', { min: turnMin })}</div>}
             </div>
           )}
+          {/* In turn (series 5): the queue itself — 1 now, 2 in N minutes, then the next; whom, by name. */}
+          {turnOrder && (
+            <ol className="ask-queue" data-ask-queue>
+              {queueOrder.map((id, n) => (
+                <li key={id}>
+                  <span className="ask-queue-n tnum">{n + 1}</span>
+                  <span className="ask-queue-who">{shortSupplier(everyone.find((x) => x.supplier.id === id)?.supplier.name ?? '')}</span>
+                  <span className="ask-queue-when">{n === 0 ? t('turns.now') : n === 1 ? t('turns.inMin', { min: turnMin }) : t('turns.then')}</span>
+                </li>
+              ))}
+            </ol>
+          )}
           {/* Whom it goes to, by name, in order (Е11: three were picked by the sheet, unseen under the fold). */}
-          {who.size > 0 && (
+          {who.size > 0 && !turnOrder && (
             <Text size="sm" fw={600} data-ask-to>
               {t('wa.pickTo', { who: queueOrder.map((id) => shortSupplier(everyone.find((x) => x.supplier.id === id)?.supplier.name ?? '')).filter(Boolean).join(', ') })}
             </Text>

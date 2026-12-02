@@ -736,3 +736,174 @@ html.desk .dstep-time::before {
   font-weight: 600;
   line-height: 1.25;
 }
+
+/* ================= 16. The price sheet's chips (UX package 4, series 5–6) =================
+   Under the cost: the customer's price at 20 · 30 · 40 % (the garage's own markup among them); under the price: round sums. */
+.price-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 16px 12px;
+}
+.price-chips .chip {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 15px;
+}
+.price-chips .chip .chip-note {
+  margin-left: 6px;
+}
+.price-chips-word {
+  font-size: 13px;
+  color: var(--app-label-2);
+  margin-right: 2px;
+}
+/* The markups in one row of tiles (as the owner picked them): the percent small, the price under it. */
+.price-chips[data-markup-chips] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+}
+.price-chips[data-markup-chips] .chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 54px;
+  padding: 6px 4px;
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.price-chips[data-markup-chips] .chip .chip-note {
+  margin: 0;
+  opacity: 1;
+  font-size: 16px;
+  font-weight: 600;
+}
+.price-chips[data-markup-chips] .chip:not([data-active='true']) {
+  color: var(--app-label-2);
+}
+.price-chips[data-markup-chips] .chip:not([data-active='true']) .chip-note {
+  color: var(--mantine-color-text);
+}
+/* In turn: the queue itself in the sheet's foot — the number, whom, when. */
+.ask-queue {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ask-queue li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+}
+.ask-queue-n {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--app-fill);
+  font-size: 13px;
+  font-weight: 700;
+}
+.ask-queue li:first-child .ask-queue-n {
+  background: var(--mantine-color-cobalt-6);
+  color: #ffffff;
+}
+:root[data-accent='graphite'][data-mantine-color-scheme='dark'] .ask-queue li:first-child .ask-queue-n {
+  color: #000000;
+}
+.ask-queue-who {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ask-queue-when {
+  flex: none;
+  color: var(--app-label-2);
+  font-size: 13px;
+}
+
+/* ================= 17. WhatsApp: two folders, the own chats on top (UX package 4, series 5–6) ================= */
+.wa-own {
+  display: flex;
+  gap: 8px;
+  margin: 0 calc(-1 * var(--page-pad));
+  padding: 8px var(--page-pad) 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.wa-own::-webkit-scrollbar {
+  display: none;
+}
+.chip.wa-own-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+}
+.wa-own-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wa-own-n {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--mantine-color-green-6);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+}
+.wa-folders {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  margin: 8px 0 6px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--app-fill);
+}
+.wa-folder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--app-label-2);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wa-folder[data-on] {
+  background: var(--app-card);
+  color: var(--mantine-color-text);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+/* In a folder its role is the folder's name: «Клиент» on every row of «Клиенты» said nothing (a search keeps the tags). */
+.wa-chats.wa-in-folder .wa-who {
+  display: none;
+}

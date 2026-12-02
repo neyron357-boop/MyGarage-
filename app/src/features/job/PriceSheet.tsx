@@ -7,7 +7,8 @@ import { useTranslation } from 'react-i18next';
 import { itemAmounts, itemCostPaid, itemTitle } from '../../domain/items';
 import { formatAed, roundFils, withMarkup } from '../../domain/money';
 import type { OrderItem } from '../../domain/types';
-import { enteredPrice, fromNet, priceFromEntered, rateFor, vatModeOf } from '../../domain/vat';
+import { enteredPrice, fromNet, priceFromEntered, rateFor, vatModeOf, type VatMode } from '../../domain/vat';
+import { markupChoices, roundUps } from '../../domain/priceChoices';
 import { updateItem } from '../../services/estimate';
 import { syncStage } from '../../services/flow';
 import type { OrderBundle } from '../../services/orders';
@@ -40,13 +41,17 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
   const [off, setOff] = useState<LineOff>();
   // The prices of a car not said (v1.06.1, the audit of 29/11: four of five, beside the one bought for this make — not to compare): folded.
   const [noCarOpen, setNoCarOpen] = useState(false);
+  // design/calm (the owner's series 5–6): the markup picked by a chip — the price follows the cost at it; a round price picked
+  // for a line priced without VAT keeps that round sum with VAT (stored as typed with VAT, so it does not drift by a fils).
+  const [markupBp, setMarkupBp] = useState(b.settings.defaultMarkupBp);
+  const [roundedIncl, setRoundedIncl] = useState(false);
   const i = item;
   const incl = b.settings.pricesIncludeVat;
   const taxRate = i?.vatRateBp ? i.vatRateBp : b.settings.vatRateBp;
-  const mode = vatModeOf(i ?? undefined, incl);
+  const mode: VatMode = roundedIncl ? 'incl' : vatModeOf(i ?? undefined, incl);
   const part = i?.kind === 'part';
   const costs = part || service;
-  const fromCost = (c: number | undefined) => (c === undefined ? undefined : enteredPrice({ unitPriceFils: withMarkup(c, b.settings.defaultMarkupBp) }, taxRate, mode));
+  const fromCost = (c: number | undefined, bp = markupBp) => (c === undefined ? undefined : enteredPrice({ unitPriceFils: withMarkup(c, bp) }, taxRate, mode));
   // v0.91.7: what the suppliers said before for this part — this car, its model, its make first (the price book); a tap — the cost.
   const hints = useScreenLiveQuery(() => (opened && i && part ? priceHintsFor(i.id) : undefined), [opened, i?.id, part]);
   useEffect(() => {
@@ -54,6 +59,8 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
     setCost(i.costPriceFils);
     setOff(i.lineOff);
     setNoCarOpen(false);
+    setMarkupBp(b.settings.defaultMarkupBp);
+    setRoundedIncl(false);
     const p = enteredPrice(i, taxRate, mode);
     setPrice(p > 0 ? p : undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -114,9 +121,47 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
               />
             </FormRow>
           )}
+          {/* The cost's markups (series 5, «Закупка и наценка»): the customer's price at 20, 30, 40 % — a tap puts it. */}
+          {costs && !!cost && (
+            <div className="price-chips" data-markup-chips>
+              {markupChoices(b.settings.defaultMarkupBp).map((bp) => {
+                const at = fromCost(cost, bp);
+                return (
+                  <button
+                    key={bp}
+                    type="button"
+                    className="chip"
+                    data-active={price === at ? 'true' : undefined}
+                    aria-pressed={price === at}
+                    // The field keeps the keyboard (a chip does not take the focus).
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      haptic('selection');
+                      setMarkupBp(bp);
+                      setPrice(at);
+                    }}
+                  >
+                    {t('price.markupChip', { n: bp / 100 })}
+                    <span className="chip-note tnum">{formatAed(at ?? 0, uiLang, false)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <FormRow label={<PriceLabel word={t('price.sell')} note={[qty !== 1 ? t('job.hist.each') : '', mode === 'incl' ? t('price.withVat') : t('qi.sumNoVat')].filter(Boolean).join(' · ')} />}>
             <MoneyInput bare label={undefined} ariaLabel={t('price.sell')} value={price} autoFocus={!costs} leftSection={qty !== 1 ? `${qty} ×` : undefined} onChange={setPrice} />
           </FormRow>
+          {/* Round prices (series 6, «Выбираю сам»): the customer's sum with VAT up to 1, 5, 10 AED — a tap puts it; nothing rounds by itself. */}
+          {!!price && (
+            <RoundChips
+              gross={mode === 'add' ? fromNet(price, priced.vatRateBp).gross : price}
+              onPick={(r) => {
+                haptic('selection');
+                if (mode === 'add') setRoundedIncl(true);
+                setPrice(r);
+              }}
+            />
+          )}
           {/* Typed without VAT: what the customer sees on the line, beside it (v1.18.4, stress audit Б2 — 120 here, 126 on the job). */}
           {mode === 'add' && !!price && (
             <Text size="sm" c="dimmed" ta="right" px="md" pb={6} data-price-gross>
@@ -170,6 +215,23 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
         </div>
       </Stack>
     </Modal>
+  );
+}
+
+/** Round sums above the customer's price with VAT: «392 · 395 · 400». */
+function RoundChips({ gross, onPick }: { gross: number; onPick: (fils: number) => void }) {
+  const { t } = useTranslation();
+  const ups = roundUps(gross);
+  if (!ups.length) return null;
+  return (
+    <div className="price-chips" data-round-chips aria-label={t('price.round')}>
+      <span className="price-chips-word">{t('price.round')}</span>
+      {ups.map((r) => (
+        <button key={r} type="button" className="chip tnum" onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(r)}>
+          {r / 100}
+        </button>
+      ))}
+    </div>
   );
 }
 

@@ -254,34 +254,10 @@ let current = null;
   check(await top().locator('[data-wa-unlink]').isVisible(), 'linked: the setup shows the device and how to unlink it');
   await shot('phone-05-setup-ready');
 
-  // 3. The chats: whose they are, how many wait, the tabs, a search.
+  // 3. The chats. design/calm (the owner's series 5–6): two folders «Клиенты · Поставщики», the garage's own chats as chips
+  // over them; a stranger, a group the garage does not write to, an old muted chat — in no folder, found by a search.
   await go('#/whatsapp');
   await top().locator('[data-wa-chat]').first().waitFor();
-  // v0.81: «Только гараж» on by default — the customers', the supplier's and one's own chat; a stranger, a group the garage
-  // does not write to, an old muted chat — not.
-  const garage = await top().locator('.wa-row-name').allInnerTexts();
-  // v0.99 (audit W1): a new number that wrote and is unread stays in sight — not a muted old one.
-  check(garage.length === 5 && garage.includes('+971 52 444 0000') && !garage.includes('Old muted chat') && !garage.includes('Garage team'), `v0.81: «Только гараж» lists the garage's chats only (${garage.join(' | ')})`);
-  await shot('phone-06a-garage-only');
-  // Off — every chat.
-  await top().locator('.wa-list-tools .mantine-Switch-track').click();
-  await settle(400);
-  const names = await top().locator('.wa-row-name').allInnerTexts();
-  check(names.length === 7, `seven chats are listed, the archived one is not (${names.length})`);
-  // Two chats without a status picked and given one — «Работа»; back on «Только гараж», they are in it.
-  await top().locator('[data-wa-pick]').click();
-  await top().locator('.list-row').filter({ hasText: '+971 52 444 0000' }).click();
-  await top().locator('.list-row').filter({ hasText: 'Old muted chat' }).click();
-  check((await top().locator('[data-wa-picked]').count()) === 2, 'v0.81: two chats picked');
-  await shot('phone-06b-chats-picked');
-  await page.locator('[data-wa-tag-picked]').click();
-  await page.getByRole('dialog').locator('.list-row').filter({ hasText: /^Работа$/ }).click();
-  await page.locator('[data-wa-tag-picked]').waitFor({ state: 'detached' });
-  await top().locator('.wa-list-tools .mantine-Switch-track').click();
-  await settle(500);
-  const tagged = await top().locator('.wa-row-name').allInnerTexts();
-  check(tagged.length === 6 && tagged.includes('+971 52 444 0000') && tagged.includes('Old muted chat') && !tagged.includes('Garage team'), `v0.81: the chats given «Работа» are among the garage's now (${tagged.join(' | ')})`);
-  check((await top().locator('.list-row').filter({ hasText: 'Old muted chat' }).locator('.wa-who').innerText()) === 'Работа', 'v0.81: their status is shown on them');
   const demo = await page.evaluate(async () => {
     const { db } = await import('/src/db/db.ts');
     const { waDigits } = await import('/src/domain/whatsapp.ts');
@@ -289,11 +265,15 @@ let current = null;
     const s = (await db.suppliers.toArray()).filter((x) => waDigits(x.phone)).sort((a, b) => a.name.localeCompare(b.name));
     return { customer: (c[0].type === 'company' && c[0].companyName) || c[0].name, customerId: c[0].id, supplier: s[0].name, supplierPhone: s[0].phone };
   });
+  const names = await top().locator('.wa-row-name').allInnerTexts();
+  // v0.99 (audit W1): a new number that wrote and is unread is in «Клиенты» — not a muted old one.
+  check(names.includes(demo.customer) && names.includes('+971 52 444 0000') && !names.includes(demo.supplier) && !names.includes('Old muted chat') && !names.includes('Garage team') && !names.includes('Вы (себе)'), `«Клиенты» — the customers and the new number only (${names.join(' | ')})`);
+  check((await top().locator('[data-wa-own]').innerText()).includes('Вы (себе)'), 'the account’s own chat is a chip over the folders, named so');
+  check((await top().locator('.wa-list-tools .mantine-Switch-track').count()) === 0, '«Только гараж» is gone — the folders are the garage’s');
+  await shot('phone-06a-garage-only');
   check(names[0] === demo.customer, `the pinned chat is first, under the garage's own name for the customer («${names[0]}»)`);
-  check((await top().locator('.list-row').first().locator('.wa-who').innerText()) === 'Клиент', 'a customer’s chat is tagged');
+  check(!(await top().locator('.list-row').first().locator('.wa-who').isVisible()), 'in «Клиенты» a customer’s chat does not repeat «Клиент» (the folder says it)');
   check((await top().locator('.list-row').first().locator('.wa-badge').innerText()) === '2', 'what waits to be read is counted on the chat');
-  check(names.includes(demo.supplier), 'a supplier’s chat has the name the garage keeps');
-  check(names.includes('Вы (себе)'), 'the account’s own chat is named so');
   // v0.80: WhatsApp is a tab of its own in the bar, with how many wait.
   const waTabBtn = page.locator('.tab-bar button[data-href="/whatsapp"]');
   check(await waTabBtn.isVisible(), 'v0.80: WhatsApp has its own tab in the bar');
@@ -302,18 +282,28 @@ let current = null;
   await shot('phone-06-chats');
   await top().getByRole('tab', { name: /^Поставщики/ }).click();
   await settle(400);
-  check((await top().locator('.wa-row-name').allInnerTexts()).join('|') === demo.supplier, 'the suppliers’ tab shows the supplier’s chat only');
-  await top().getByRole('tab', { name: /^Новые/ }).click();
+  check((await top().locator('.wa-row-name').allInnerTexts()).join('|') === demo.supplier, '«Поставщики» — the supplier’s chat only, under the name the garage keeps');
+  await top().getByRole('tab', { name: /^Клиенты/ }).click();
+  await settle(300);
+  // A chat in no folder given a status: found by a search, picked, «Работа» — now one of the garage's own chips.
+  await top().locator('[data-wa-pick]').click();
+  await top().locator('.search-field input').fill('old muted');
   await settle(400);
-  check((await top().locator('.wa-row-name').count()) === 3, 'the unread tab: three chats');
-  await top().getByRole('tab', { name: /^Все/ }).click();
+  await top().locator('.list-row').filter({ hasText: 'Old muted chat' }).click();
+  check((await top().locator('[data-wa-picked]').count()) === 1, 'v0.81: a chat picked from a search');
+  await shot('phone-06b-chats-picked');
+  await page.locator('[data-wa-tag-picked]').click();
+  await page.getByRole('dialog').locator('.list-row').filter({ hasText: /^Работа$/ }).click();
+  await page.locator('[data-wa-tag-picked]').waitFor({ state: 'detached' });
+  await top().locator('.search-field input').fill('');
+  await settle(500);
+  check((await top().locator('[data-wa-own]').innerText()).includes('Old muted chat'), 'v0.81: the chat given «Работа» is one of the garage’s own now (a chip over the folders)');
   await top().locator('.search-field input').fill('archived');
   await settle(400);
-  // v0.99 (audit W7): a search goes through every chat, «Только гараж» or not — an archived one is found at once.
-  check((await top().locator('.wa-row-name').allInnerTexts()).join('|') === 'Archived one', 'v0.99: a search goes through the whole list, even under «Только гараж»');
+  // v0.99 (audit W7): a search goes through every chat — an archived one is found at once.
+  check((await top().locator('.wa-row-name').allInnerTexts()).join('|') === 'Archived one', 'v0.99: a search goes through the whole list, whatever the folders');
+  check((await top().locator('.wa-folders').count()) === 0, 'while searching, the folders step aside');
   await shot('phone-06c-search-garage');
-  await top().locator('.wa-list-tools .mantine-Switch-track').click();
-  await settle(300);
   await top().locator('.search-field input').fill('052 444');
   await settle(400);
   check((await top().locator('.wa-row-name').count()) === 1, 'a search by the number as it is said');
@@ -572,6 +562,7 @@ let current = null;
 
   // v0.80.3: «＋» in a chat that is not a customer's (a supplier's) — any job found, its quote or invoice into this chat.
   await go('#/whatsapp');
+  await top().getByRole('tab', { name: /^Поставщики/ }).click();
   await top().locator('.wa-row-name', { hasText: demo.supplier }).click();
   await top().locator('[data-wa-list]').waitFor();
   await top().locator('[data-wa-plus]').click();
@@ -833,7 +824,7 @@ let current = null;
       await p.screenshot({ path: `${OUT}/pc-${scheme}-03-reply.png` });
       // Another chat: the group, with who wrote — a group the garage does not write to: in the whole list (v0.81, «Только
       // гараж» off).
-      await p.locator('.wa-list-tools .mantine-Switch-track').click();
+      await p.locator('.search-field input').first().fill('Garage team');
       await p.locator('.wa-row-name', { hasText: 'Garage team' }).click();
       await p.locator('.wa-author').first().waitFor();
       check((await p.locator('.wa-author').first().innerText()) === 'Rashid', 'PC: in a group a run of messages says who wrote it');

@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Group, Loader, Modal, Stack, Switch, Text } from '@mantine/core';
+import { ActionIcon, Button, Group, Loader, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconBrandWhatsapp, IconBriefcase, IconCar, IconPinFilled, IconPinnedOff, IconChevronLeft, IconCircle, IconCircleCheckFilled, IconCloudOff, IconListCheck, IconSearch, IconStarFilled, IconTag, IconTool, IconX, IconCopy, IconExternalLink, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconMessageCircle, IconMessagePlus, IconPhone, IconPin, IconPlus, IconServer, IconSettings, IconTruck, IconUser, IconUserPlus, IconUsers, IconVolumeOff, type Icon } from '@tabler/icons-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -8,7 +8,7 @@ import { dayShort, dubaiDate, dubaiTime } from '../../domain/dates';
 import { CAR_MAKES, POPULAR_MAKES } from '../../domain/carCatalog';
 import type { KnownMake } from '../../domain/chatStudy';
 import { formatPhone } from '../../domain/phone';
-import { aiRoleOf, CHAT_TABS, chatPath, chatRole, chatTitle, filterChats, NO_ROLES, tabCounts, WA_TAGS, waDigits, whoOf, type ChatTab, type WaChat, type WaTag, type Who, type WhoKind } from '../../domain/whatsapp';
+import { aiRoleOf, CHAT_FOLDERS, chatPath, chatRole, chatTitle, filterChats, folderChats, folderCounts, NO_ROLES, ownChats, WA_TAGS, waDigits, whoOf, type ChatFolder, type WaChat, type WaTag, type Who, type WhoKind } from '../../domain/whatsapp';
 import type { Supplier } from '../../domain/types';
 import { whatsappUrl } from '../../services/messages';
 import { loadChatRoles, loadChats, loadPeople, numberOnWa, refreshWa, tagChats, waCan, waReady, type WaStore } from '../../services/whatsapp';
@@ -361,7 +361,8 @@ function ChatKnowBlock({ id, phone, name }: { id: string; phone: string; name: s
  * текущей сессии… при следующем запуске снова включай рабочий фильтр»): the tab, the search, «Только гараж», how far it was
  * scrolled and how many rows were drawn — kept while the app is open; «Только гараж» is on again at each start.
  */
-const view = { tab: 'all' as ChatTab, query: '', garageOnly: true, scroll: 0, shown: 0 };
+// design/calm (the owner's series 5–6): two folders, «Клиенты» first; «Только гараж» is gone — the folders are the garage's.
+const view = { folder: 'customers' as ChatFolder, query: '', scroll: 0, shown: 0 };
 
 function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<string, Who>; active?: string; onOpen: (c: WaChat) => void }) {
   const { t } = useTranslation();
@@ -371,13 +372,10 @@ function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<strin
   const [openPicture, pictureView] = useWaPictureView();
   const screen = useScreen();
   const { run } = useAction();
-  const [tab, setTabState] = useState<ChatTab>(view.tab);
+  const [folder, setFolderState] = useState<ChatFolder>(view.folder);
   const [query, setQueryState] = useState(view.query);
-  // «Только гараж» (v0.81): on by default; the garage's chats are its people's, those given a status, its groups.
-  const [garageOnly, setGarageOnlyState] = useState(view.garageOnly);
-  const setTab = (v: ChatTab) => setTabState((view.tab = v));
+  const setFolder = (v: ChatFolder) => setFolderState((view.folder = v));
   const setQuery = (v: string) => setQueryState((view.query = v));
-  const setGarageOnly = (v: boolean) => setGarageOnlyState((view.garageOnly = v));
   // Who the chats are, what their requests came to (studied by services/chatStudy.ts as the app runs, v0.91), the garage's
   // main suppliers (v0.91.6) — one read, kept calm (v0.91.7: three reads on each chat studied made the list stutter).
   const index = useCalmQuery(CHAT_INDEX_TABLES, loadChatIndex, []);
@@ -386,14 +384,15 @@ function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<strin
   const top = index?.top ?? NO_TOP;
   const study = useSyncExternalStore(onStudyProgress, studyProgress);
   const marks = useUnreadMarks();
-  const rows = useMemo(() => filterChats(s.chats, { tab, query, people, roles, garageOnly, top: top.chats, marked: marks }), [s.chats, tab, query, people, roles, garageOnly, top, marks]);
-  // A search with «Только гараж» on: how many more the whole list has (one tap shows them).
-  const elsewhere = useMemo(
-    () => (garageOnly && query.trim() ? filterChats(s.chats, { tab, query, people, roles, garageOnly: false }).length - rows.length : 0),
-    [garageOnly, query, s.chats, tab, people, roles, rows.length],
+  // A folder's chats; a search — every chat, whatever folder (audit W7: a name that is there is found).
+  const rows = useMemo(
+    () => (query.trim() ? filterChats(s.chats, { tab: 'all', query, people, roles, top: top.chats, marked: marks }) : folderChats(s.chats, { folder, people, roles, top: top.chats, marked: marks })),
+    [s.chats, folder, query, people, roles, top, marks],
   );
-  const counts = useMemo(() => tabCounts(s.chats, people, roles, garageOnly), [s.chats, people, roles, garageOnly]);
-  const { limit, more } = useMoreRows(rows.length, `${tab}|${query}|${garageOnly}`, undefined, view.shown);
+  // «Свои сверху»: the work group, the boss, the wash, the garage's people — over the folders.
+  const own = useMemo(() => ownChats(s.chats, people, roles), [s.chats, people, roles]);
+  const counts = useMemo(() => folderCounts(s.chats, people, roles), [s.chats, people, roles]);
+  const { limit, more } = useMoreRows(rows.length, `${folder}|${query}`, undefined, view.shown);
   view.shown = Math.min(limit, rows.length);
   // A phone (v0.84): the list on the screen's plain colour, as WhatsApp's (no group card, no glow).
   useLayoutEffect(() => {
@@ -496,16 +495,6 @@ function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<strin
             <Button variant="subtle" size="compact-md" leftSection={<IconListCheck size={18} />} onClick={() => setPicking(true)} data-wa-pick>
               {t('wa.tags.pick')}
             </Button>
-            <Switch
-              label={t('wa.garageOnly')}
-              labelPosition="left"
-              checked={garageOnly}
-              onChange={(e) => {
-                haptic('selection');
-                setGarageOnly(e.currentTarget.checked);
-              }}
-              data-wa-garage-only
-            />
           </>
         )}
       </div>
@@ -517,26 +506,40 @@ function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<strin
           <span>{t(study.kind === 'phone' ? 'wa.study.phone' : 'wa.study.going', { done: study.done, total: study.total })}</span>
         </div>
       )}
-      <div className="wa-filters" role="tablist" data-own-swipe>
-        {CHAT_TABS.map((k) => (
-          <button
-            key={k}
-            type="button"
-            role="tab"
-            aria-selected={tab === k}
-            className="wa-filter tap"
-            data-on={tab === k || undefined}
-            onClick={() => {
-              haptic('selection');
-              setTab(k);
-            }}
-            data-wa-tab={k}
-          >
-            {t(`wa.tab.${k}`)}
-            {k !== 'all' && counts[k] > 0 && <span className="wa-filter-n">{counts[k]}</span>}
-          </button>
-        ))}
-      </div>
+      {/* «Свои сверху» (series 6): the garage's own chats as chips over the folders — a tap opens the chat. */}
+      {own.length > 0 && !query.trim() && (
+        <div className="wa-own fade-row" data-own-swipe data-wa-own>
+          {own.map((c) => (
+            <button key={c.id} type="button" className="chip wa-own-chip" onClick={() => onOpen(c)} data-wa-own-chat={c.id}>
+              <span className="wa-own-name">{c.self ? t('wa.self') : chatTitle(c, whoOf(c, people))}</span>
+              {c.unread > 0 && !c.muted && <span className="wa-own-n tnum">{c.unread}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+      {/* «Две папки» (series 5): «Клиенты · Поставщики»; a search goes through every chat, so the folders step aside for it. */}
+      {!query.trim() && (
+        <div className="wa-folders" role="tablist" data-own-swipe>
+          {CHAT_FOLDERS.map((k) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={folder === k}
+              className="wa-folder tap"
+              data-on={folder === k || undefined}
+              onClick={() => {
+                haptic('selection');
+                setFolder(k);
+              }}
+              data-wa-tab={k}
+            >
+              {t(`wa.tab.${k}`)}
+              {counts[k] > 0 && <span className="wa-filter-n">{counts[k]}</span>}
+            </button>
+          ))}
+        </div>
+      )}
     </>
   );
   return (
@@ -572,34 +575,17 @@ function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<strin
             icon={IconSearch}
             title={t('wa.noFound')}
             action={
-              <Group gap="xs" justify="center">
-                {elsewhere > 0 && (
-                  <Button variant="light" onClick={() => setGarageOnly(false)} data-wa-search-all>
-                    {t('wa.searchAll', { n: elsewhere })}
-                  </Button>
-                )}
-                <Button variant="subtle" onClick={() => setQuery('')} data-wa-clear>
-                  {t('wa.clearSearch')}
-                </Button>
-              </Group>
-            }
-          />
-        ) : garageOnly && tab === 'all' && s.chats.length > 0 ? (
-          <EmptyState
-            icon={IconBriefcase}
-            title={t('wa.noGarage')}
-            action={
-              <Button variant="light" onClick={() => setGarageOnly(false)} data-wa-show-all>
-                {t('wa.showAll')}
+              <Button variant="subtle" onClick={() => setQuery('')} data-wa-clear>
+                {t('wa.clearSearch')}
               </Button>
             }
           />
         ) : (
-          <EmptyState icon={IconBrandWhatsapp} title={t(tab === 'all' ? 'wa.empty' : 'wa.emptyTab')} />
+          <EmptyState icon={IconBrandWhatsapp} title={t(s.chats.length ? 'wa.emptyTab' : 'wa.empty')} />
         )
       ) : (
         <>
-          <List className="wa-chats">
+          <List className={query.trim() ? 'wa-chats' : 'wa-chats wa-in-folder'}>
             {rows.slice(0, limit).map((c) => (
               <ChatRow
                 key={c.id}
@@ -620,11 +606,6 @@ function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<strin
             ))}
             {more()}
           </List>
-          {elsewhere > 0 && (
-            <Button variant="subtle" fullWidth mt="xs" onClick={() => setGarageOnly(false)} data-wa-search-all>
-              {t('wa.searchAll', { n: elsewhere })}
-            </Button>
-          )}
         </>
       )}
       {picking && (

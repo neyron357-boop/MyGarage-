@@ -23,6 +23,10 @@ import {
   unreadTotal,
   waDigits,
   whoOf,
+  folderOf,
+  folderChats,
+  ownChats,
+  folderCounts,
   type WaChat,
   type WaLists,
   type WaMessage,
@@ -391,5 +395,34 @@ describe('v0.84: where the unread begin, a number typed, a message’s state', (
     expect(ticksOf({ ack: 2 })).toBe('got');
     expect(ticksOf({ ack: 3 })).toBe('read');
     expect(ticksOf({ ack: 0, pending: true, queued: true, failed: true })).toBe('failed');
+  });
+});
+
+describe('two folders and the own chats pinned over them (design/calm, series 5–6)', () => {
+  const ali = chat('971501234567@c.us', { t: 5000 });
+  const noor = chat('971507776655@c.us', { t: 4500 });
+  const stranger = chat('971554443333@c.us', { t: 4000, unread: 2 });
+  const quiet = chat('971551112222@c.us', { t: 3900 });
+  const work = chat('120363@g.us', { t: 2000, name: 'Work' });
+  const boss = chat('971509998877@c.us', { t: 3000, name: 'Boss' });
+  const company = chat('120777@g.us', { t: 1500, name: 'Desert group', unread: 1 });
+  const family = chat('120999@g.us', { t: 1000 });
+  const rashid = chat('971559990000@c.us', { t: 800 });
+  const me = chat('971500000000@c.us', { self: true, t: 900 });
+  const all = [ali, noor, stranger, quiet, work, boss, company, family, rashid, me];
+  const roles = { tags: {}, groups: new Set([work.id, boss.id, company.id]), own: [work.id, boss.id] };
+
+  it('customers (a company’s group and a new number too), suppliers, the own ones; the rest out of sight', () => {
+    expect(all.map((c) => folderOf(c, people, roles))).toEqual(['customers', 'suppliers', 'customers', undefined, 'own', 'own', 'customers', undefined, 'own', 'own']);
+    expect(folderChats(all, { folder: 'customers', people, roles }).map((c) => c.id)).toEqual([stranger.id, company.id, ali.id]);
+    expect(folderChats(all, { folder: 'suppliers', people, roles }).map((c) => c.id)).toEqual([noor.id]);
+    expect(ownChats(all, people, roles).map((c) => c.id)).toEqual([work.id, boss.id, me.id, rashid.id]);
+    expect(folderCounts(all, people, roles)).toEqual({ customers: 2, suppliers: 0 });
+  });
+
+  it('a status by hand decides; «Работа» by hand is the garage’s own; archived is nowhere', () => {
+    expect(folderOf(quiet, people, { ...roles, tags: { [quiet.id]: 'supplier' } })).toBe('suppliers');
+    expect(folderOf(company, people, { ...roles, tags: { [company.id]: 'work' } })).toBe('own');
+    expect(folderOf({ ...ali, archived: true }, people, roles)).toBeUndefined();
   });
 });

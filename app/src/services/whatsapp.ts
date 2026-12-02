@@ -1135,7 +1135,9 @@ export async function loadChatRoles(given?: { facts?: ChatFact[] }): Promise<Cha
       off.add(f.id);
     } else if (f.aiRole && (f.aiV ?? 0) >= AI_ROLES_V) ai[f.id] = f.aiRole;
   }
-  return { tags: settings.waChatTags ?? {}, groups, ai, off };
+  // design/calm: the garage's own groups, pinned over the list's two folders in this order.
+  const own = [auto.work.to?.chat, auto.boss.to?.chat, auto.wash.to?.chat].filter((x): x is string => !!x);
+  return { tags: settings.waChatTags ?? {}, groups, ai, off, own };
 }
 
 /**

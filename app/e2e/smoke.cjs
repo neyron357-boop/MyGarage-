@@ -1541,14 +1541,15 @@ async function launchBrowser() {
       }, dir);
     await jobSwipe(1);
     await page.waitForFunction(() => !location.hash.includes('tab=notes'));
-    await page.getByRole('button', { name: 'Добавить позицию', exact: true }).waitFor();
+    // The swipe's picture of the page leaving holds a copy of it for a moment — wait for the one left.
+    await page.waitForFunction(() => document.querySelectorAll('.screen[data-role="top"] [data-add-line]').length === 1);
     await page.waitForTimeout(450);
     await jobSwipe(-1);
     await page.waitForFunction(() => location.hash.includes('tab=notes'));
     await front('.note-text').filter({ hasText: 'Front pads at 2 mm' }).waitFor();
     await page.waitForTimeout(450);
     await front('.scroll-tabs > button').filter({ hasText: 'Основная' }).click();
-    await page.getByRole('button', { name: 'Добавить позицию', exact: true }).waitFor();
+    await page.waitForFunction(() => document.querySelectorAll('.screen[data-role="top"] [data-add-line]').length === 1);
     // A part with its number and two offers: the first one goes on the line (cost + markup).
     await addLine('part', 'Headlight LH');
     // v0.90 (#70): the job's first part, no work of its own — the labour charge came by itself, named by the part, last of
@@ -2243,7 +2244,8 @@ async function launchBrowser() {
     });
     try {
       await page.goto(BASE + '#/orders/' + job.id);
-      await page.getByRole('button', { name: 'Добавить позицию', exact: true }).waitFor();
+      // The screen on top (while it slides in, the job before is on the screen too, with a button of its own).
+      await front('[data-add-line]').waitFor();
       // A VIN put in the car's card (its own service): the AI reads it — model, year, engine, body; the make typed stays.
       await page.evaluate(async (id) => (await import('/src/services/customers.ts')).updateVehicle(id, { vin: 'JTDBR42E39J016456' }), job.vehicleId);
       // At work: a ring of the AI's colours round the VIN chip; then its card — the car's values as pills.

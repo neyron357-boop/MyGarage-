@@ -175,6 +175,8 @@ async function playServer(page) {
       return { id: o.id, customerId: c.id, pads: pads.id, disc: disc.id };
     });
     await page.evaluate(async (id) => (await import('/src/services/flow.ts')).approveAll(id), job.id);
+    // v1.18.7: «Проверить и отправить» opens by itself only right after a tap — what came on its own waits in the capsule.
+    await page.locator('[data-wa-pending]').first().click({ timeout: 10000 });
     await page.locator('[data-wa-ask^="work:agreed"]').waitFor({ timeout: 10000 });
     check((await out('work:')).length === 0, 'nothing goes before «Отправить»: the work group’s report waits, seen first');
     await settle(500);
@@ -230,6 +232,16 @@ async function playServer(page) {
     await top().locator('button.add-extra[aria-label="Поставщики"]').click();
     const askSheet = page.locator('.mantine-Modal-content.ask-sheet');
     await askSheet.locator('[data-ask-supplier]').first().waitFor();
+    // design/calm (the owner's series 5, «По очереди»): the first request on a job picks the best ones by itself and shows the
+    // queue; the scenario takes them off and picks its own two.
+    await settle(400);
+    const auto = askSheet.locator('[data-ask-supplier][aria-pressed="true"]');
+    check((await auto.count()) >= 1 && (await askSheet.locator('[data-ask-queue] li').count()) === (await auto.count()), 'the first request: the best ones picked by themselves, the queue shown');
+    await shot('phone-05b-suppliers-queue');
+    while (await auto.count()) {
+      await auto.first().click();
+      await settle(450);
+    }
     const sups = await page.evaluate(() => window.__wa.sups);
     for (const s of sups.slice(0, 2)) {
       await askSheet.locator('[data-ask-search] input, .search-field input').first().fill(s.name);

@@ -508,7 +508,8 @@ const check = (name, ok, detail) => {
   check('tab bar: pressed off the lens — it comes under the finger and follows', offLens.gap <= 1 && offLens.routes.join() === '#/money' && Math.abs(offLens.lens - tSearch.x) <= 1, offLens);
 
   // A form with unsaved edits: a slide to another tab asks first, as a tapped tab does; nothing opens until "Leave".
-  await page.evaluate(() => (location.hash = '#/settings'));
+  // design/calm: on a phone «Настройки» is a list of sections — the garage's own one has the form.
+  await page.evaluate(() => (location.hash = '#/settings?tab=business'));
   await page.waitForTimeout(900);
   await page.locator('.screen[data-role="top"] input:not([type]), .screen[data-role="top"] input[type="text"]').first().fill('Garage edited');
   await page.waitForTimeout(300);

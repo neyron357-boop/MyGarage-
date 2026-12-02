@@ -189,6 +189,8 @@ export interface ChatRoles {
   ai?: Record<string, 'customer' | 'supplier' | 'other'>;
   /** «Не относится к гаражу» given by hand (`ChatFact.noRole`, v0.91.7): no status, whoever the number is in the base. */
   off?: Set<string>;
+  /** design/calm: the garage's own groups — the work group, the boss, the wash, in this order (pinned over the folders). */
+  own?: string[];
 }
 export const NO_ROLES: ChatRoles = { tags: {}, groups: new Set() };
 
@@ -278,6 +280,57 @@ export function filterChats(chats: WaChat[], opts: { tab: ChatTab; query?: strin
 /** A number that wrote and is nobody to the garage yet, not read (v0.99, audit W1): shown even under «Только гараж». */
 // A muted chat is not news, however much it has unread (an old muted stranger was in «Только гараж»).
 const newNumber = (c: WaChat) => c.unread > 0 && !c.group && !c.self && !c.archived && !c.muted;
+
+/* ---------- Two folders (design/calm, the owner's series 5–6, 02/12/2026) ----------
+   «Две папки»: the list is «Клиенты» and «Поставщики»; «Свои сверху»: the work group, the boss, the wash (and the garage's
+   people — mechanics, drivers, chats given «Работа») pinned over the folders; a company's group is in «Клиенты». Everything
+   else is out of sight — a search goes through every chat. */
+export type ChatFolder = 'customers' | 'suppliers';
+export const CHAT_FOLDERS: ChatFolder[] = ['customers', 'suppliers'];
+
+/** Where a chat lives in the list: a folder, the pinned own ones, or nowhere (found by a search). */
+export function folderOf(chat: WaChat, people: Map<string, Who>, roles: ChatRoles): ChatFolder | 'own' | undefined {
+  if (chat.archived) return undefined;
+  if (chat.self || roles.own?.includes(chat.id)) return 'own';
+  const role = chatRole(chat, people, roles);
+  if (role === 'supplier' || role === 'service') return 'suppliers';
+  if (role === 'customer') return 'customers';
+  // A group the garage writes to that is not its own: a company's (`Customer.waGroup`) — with the customers.
+  if (role === 'work') return chat.group && roles.groups.has(chat.id) && !roles.tags[chat.id] ? 'customers' : 'own';
+  if (role === 'employee' || role === 'driver') return 'own';
+  // A new number's first words (audit W1) — a new customer, most likely.
+  if (newNumber(chat)) return 'customers';
+  return undefined;
+}
+
+/** A folder's chats: suppliers — the main ones first (v0.91.6); customers — the unread first (audit W3), then as WhatsApp. */
+export function folderChats(chats: WaChat[], opts: { folder: ChatFolder; people: Map<string, Who>; roles?: ChatRoles; top?: Map<string, number>; marked?: Set<string> }): WaChat[] {
+  const roles = opts.roles ?? NO_ROLES;
+  const out = chats.filter((c) => folderOf(c, opts.people, roles) === opts.folder);
+  if (opts.folder === 'suppliers') return orderChats(out, opts.top);
+  const waiting = (c: WaChat) => (c.unread > 0 || !!opts.marked?.has(c.id)) && !c.muted;
+  const ordered = orderChats(out);
+  return [...ordered.filter(waiting), ...ordered.filter((c) => !waiting(c))];
+}
+
+/** The pinned own chats: the work group, the boss, the wash first (as set), then the garage's people, the newest first. */
+export function ownChats(chats: WaChat[], people: Map<string, Who>, roles: ChatRoles = NO_ROLES): WaChat[] {
+  const own = roles.own ?? [];
+  const mine = chats.filter((c) => folderOf(c, people, roles) === 'own');
+  const first = own.map((id) => mine.find((c) => c.id === id)).filter((c): c is WaChat => !!c);
+  return [...first, ...orderChats(mine.filter((c) => !own.includes(c.id)))];
+}
+
+/** How many chats of each folder wait to be read. */
+export function folderCounts(chats: WaChat[], people: Map<string, Who>, roles: ChatRoles = NO_ROLES): Record<ChatFolder, number> {
+  const n: Record<ChatFolder, number> = { customers: 0, suppliers: 0 };
+  for (const c of chats) {
+    if (!c.unread || c.muted) continue;
+    const f = folderOf(c, people, roles);
+    if (f === 'customers' || f === 'suppliers') n[f]++;
+  }
+  return n;
+}
 
 /** How many chats of each tab wait to be read (the tab's number). */
 export function tabCounts(chats: WaChat[], people: Map<string, Who>, roles: ChatRoles = NO_ROLES, garageOnly = false): Record<ChatTab, number> {

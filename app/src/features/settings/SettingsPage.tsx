@@ -45,7 +45,7 @@ import {
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db, uid } from '../../db/db';
 import { dubaiDate, formatDateTime } from '../../domain/dates';
 import { formatAed } from '../../domain/money';
@@ -637,16 +637,18 @@ function DataTab() {
   );
 }
 
-const TABS: { key: string; icon: Icon }[] = [
-  { key: 'business', icon: IconBuildingStore },
-  { key: 'rules', icon: IconSettings },
-  { key: 'texts', icon: IconFileText },
-  { key: 'staff', icon: IconUsers },
-  { key: 'prices', icon: IconList },
-  { key: 'lists', icon: IconListCheck },
-  { key: 'services', icon: IconTool },
-  { key: 'categories', icon: IconCategory },
-  { key: 'data', icon: IconDatabase },
+// design/calm (the owner's series 5, «Как в iPhone»): on a phone the settings are one list of sections, each on a square of
+// its own colour (as «Ещё» and the iPhone's Settings) — a tap opens the section as a screen of its own, «‹» back to the list.
+const TABS: { key: string; icon: Icon; color: string }[] = [
+  { key: 'business', icon: IconBuildingStore, color: 'indigo' },
+  { key: 'rules', icon: IconSettings, color: 'gray' },
+  { key: 'texts', icon: IconFileText, color: 'teal' },
+  { key: 'staff', icon: IconUsers, color: 'orange' },
+  { key: 'prices', icon: IconList, color: 'green' },
+  { key: 'lists', icon: IconListCheck, color: 'grape' },
+  { key: 'services', icon: IconTool, color: 'cyan' },
+  { key: 'categories', icon: IconCategory, color: 'pink' },
+  { key: 'data', icon: IconDatabase, color: 'gray' },
 ];
 
 export function SettingsPage() {
@@ -655,6 +657,9 @@ export function SettingsPage() {
   const mobile = useMediaQuery('(max-width: 62em)', true, { getInitialValueInEffect: false });
   const phone = usePhone();
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  // A phone with no section asked: the list of sections (series 5). A PC — the first one, its list beside it, as before.
+  const listOnly = mobile && !params.get('tab');
   // An old or mistyped link opens the first tab, not an empty screen.
   const asked = params.get('tab') ?? 'business';
   const tab = TABS.some((x) => x.key === asked) ? asked : 'business';
@@ -666,6 +671,29 @@ export function SettingsPage() {
     else setParams({ tab: v }, { replace: true });
   };
   if (!s) return <PageSkeleton />;
+  if (listOnly)
+    return (
+      <>
+        <PageHeader back={phone ? '/more' : undefined} title={t('nav.settings')} />
+        <List>
+          {TABS.map((x) => (
+            <ListRow
+              key={x.key}
+              left={
+                <span className="row-icon" style={{ background: `var(--mantine-color-${x.color}-6)` }}>
+                  <x.icon size={19} stroke={2} />
+                </span>
+              }
+              title={t(`settings.tab.${x.key}`)}
+              chevron
+              data-route={`/settings?tab=${x.key}`}
+              // A step of its own (the iPhone's way): «Назад» comes back to this list.
+              onClick={() => navigate(`/settings?tab=${x.key}`)}
+            />
+          ))}
+        </List>
+      </>
+    );
   const content = (
     <div key={tab} className="fade-enter tab-panel">
       {tab === 'business' && <BusinessTab s={s} />}
@@ -694,20 +722,10 @@ export function SettingsPage() {
   );
   return (
     <>
-      <PageHeader back={phone ? '/more' : undefined} title={t('nav.settings')} />
+      {/* A phone: the section is a screen of its own (series 5), named in the head; «‹» — back to the list. */}
+      <PageHeader back={phone ? '/settings' : undefined} title={mobile ? t(`settings.tab.${tab}`) : t('nav.settings')} />
       {mobile ? (
-        <>
-          {/* All nine at once (v0.99, audit Н39): a strip of pills hid «Данные» past the screen's edge. */}
-          <div className="settings-tabs" role="tablist" aria-label={t('nav.settings')}>
-            {TABS.map((x) => (
-              <button key={x.key} type="button" role="tab" aria-selected={tab === x.key} data-active={tab === x.key || undefined} className="settings-tab" onClick={() => openTab(x.key)}>
-                <x.icon size={18} stroke={1.9} aria-hidden />
-                <span>{t(`settings.tab.${x.key}`)}</span>
-              </button>
-            ))}
-          </div>
-          {content}
-        </>
+        content
       ) : (
         <Grid gutter="xl">
           <Grid.Col span={3}>
