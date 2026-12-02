@@ -221,6 +221,11 @@ async function start() {
     browserName: 'Chrome',
     // Not linked and nobody scans: the QR is renewed some three minutes, then the browser is closed.
     qrMaxRetries: 8,
+    // v1.33.1: the library waits for WhatsApp Web's page as long as the bridge does (`readyWithin`: 2.5, 5, 10 minutes), not its
+    // own 30 s. 02/12 after a restart: WhatsApp Web had a new version, its page brought the garage's data up to it longer than
+    // 30 s — the library gave up («Waiting failed: 30000ms exceeded»), its Chrome was ended in the middle of it, the next start
+    // heard LOGOUT and the library removed the session: the garage had to link again. Not to come back to the library's default.
+    authTimeoutMs: readyWithin(),
   });
   client = c;
   // A new WhatsApp Web: heard from scratch, and a start-again waiting for the last one is not needed any more.
