@@ -2860,6 +2860,8 @@ export const en: typeof ru = {
     tooBigWa: 'Over 64 MB — only by «Share»',
     fromWork: 'Work group · {{span}}',
     fromClient: 'Customer chat · {{span}}',
+    fromSupplier: 'Supplier · {{who}}',
+    heard: { voice: 'voice message', photo: 'photo', file: 'PDF' },
     title: 'Notes',
     add: 'Note',
     voice: 'Voice',

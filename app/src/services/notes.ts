@@ -1,6 +1,8 @@
 import { db, uid } from '../db/db';
 import { nowIso } from '../domain/dates';
 import type { JobNote, Media, MediaBlob } from '../domain/types';
+import { keptWords } from '../domain/supplierNote';
+import { msgKey } from '../domain/whatsapp';
 import { AppError } from './errors';
 import { addMedia } from './media';
 
@@ -41,6 +43,22 @@ export async function addNote(orderId: string, input: { text?: string; photo?: B
     // A job's note puts the job first on the board; the workshop's has no job.
     if (orderId !== GARAGE_NOTES) await db.orders.update(orderId, { updatedAt: note.createdAt });
   });
+  return note;
+}
+
+/**
+ * A supplier's answer kept in the job's notes as written (v1.28, services/waAsk.ts): one note per message — its id is made of
+ * the job and the message, so two devices reading the same answer write one note, and one removed is not written again here
+ * (its mark of removal is kept). At the message's own time (not after now); the job's place on the board is not moved by it.
+ */
+export async function keepSupplierWords(orderId: string, at: number, text: string, said: NonNullable<JobNote['said']>): Promise<JobNote | undefined> {
+  const words = keptWords(text);
+  if (!words || !orderId) return undefined;
+  const id = `said:${orderId}:${msgKey(said.msg)}`;
+  if (await db.notes.get(id)) return undefined;
+  const ms = at > 1e12 ? at : at * 1000;
+  const note: JobNote = { id, orderId, kind: 'text', text: words, said, createdAt: new Date(Math.min(ms || Date.now(), Date.now())).toISOString() };
+  await db.notes.put(note);
   return note;
 }
 

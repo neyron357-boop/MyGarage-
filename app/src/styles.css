@@ -5766,6 +5766,19 @@ html.desk .wa-pending {
   font-weight: 600;
   color: var(--app-label-2);
 }
+/* v1.28: a supplier's answer as written — its name may be long: it wraps inside the bubble, the mark stays at its first line. */
+.note-ai[data-note-said] {
+  align-items: flex-start;
+}
+.note-ai[data-note-said] > svg,
+.note-ai[data-note-said] > .ai-mark {
+  flex: none;
+  margin-top: 1px;
+}
+.note-said-who {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 /* The time sits in the bubble's last line, as in a messenger. */
 .note-bubble .note-time {
   float: right;

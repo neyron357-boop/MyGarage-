@@ -607,6 +607,61 @@ describe('a supplier’s chat read as a conversation (v1.04)', () => {
     expect((await db.items.get(arm.id))!.offers).toBeUndefined();
     expect((await db.orders.get(one.id))!.asks).toMatchObject([{ via: 'chat', supplierId: sup, items: [pads.id], replies: [{ lines: 1 }] }]);
   });
+
+  it('v1.28: asked by hand in the chat of a supplier never asked through the app — its answer is read the moment it is asked for', async () => {
+    const one = await car(VIN1, '1006', 'Toyota', 'Corolla');
+    const pads = await addItem(one.id, { kind: 'part', block: 'A', titleEn: 'Front brake pads', unitPriceFils: 0 });
+    const sup = await supplier();
+    const at = Date.now() + 5000;
+    chatMsgs[CHAT] = [msg(true, at, `Toyota Corolla\nVIN ${VIN1}\n\n1. FRONT BRAKE PADS`), msg(false, at + 2000, '180 org')];
+    await loadChats(true);
+    // until v1.28 nothing was read: the supplier had no request through the app
+    expect(await readReplies(['971507776655'])).toBe(1);
+    expect((await db.items.get(pads.id))!.offers?.map((x) => [x.kind, x.costFils, x.supplierId === sup])).toEqual([['oem', 18000, true]]);
+    // a whole reading finds it too (the supplier spoke last in his chat), and reads it once
+    resetWaReplies();
+    expect(await readReplies()).toBe(0);
+  });
+
+  it('v1.28: a supplier’s prices — his words as written in the job’s notes, under his name, at the message’s time; once', async () => {
+    const one = await car(VIN1, '1007', 'Toyota', 'Corolla');
+    const cap = await addItem(one.id, { kind: 'part', block: 'A', titleEn: 'Radiator cap', unitPriceFils: 0 });
+    const bottle = await addItem(one.id, { kind: 'part', block: 'A', titleEn: 'Radiator bottle', unitPriceFils: 0 });
+    const sup = await supplier();
+    const req = `*Toyota Corolla*\nVIN: ${VIN1}\n\n1. RADIATOR CAP\n2. RADIATOR BOTTLE`;
+    await recordLinkAsk(one.id, sup, [cap, bottle], req);
+    const at = Date.now() - 60_000;
+    const words = '1. Radiator cap  org 45\n2. Radiator bottle  dupl 120\n+VAT\nDelivery tomorrow';
+    chatMsgs[CHAT] = [msg(true, at - 1000, req), msg(false, at, 'ok wait'), msg(false, at + 1000, words), msg(false, at + 2000, 'CAN YOU SEND ME RECEIPT FOR 358 PLZ')];
+    await loadChats(true);
+    expect(await readReplies()).toBe(2);
+    const notes = await db.notes.where('orderId').equals(one.id).toArray();
+    // only the answer about the parts: not «ok wait», not the bill's money
+    expect(notes.map((x) => [x.kind, x.text, x.said?.by, x.said?.who, x.said?.supplierId === sup])).toEqual([['text', words, 'supplier', 'Noor Parts', true]]);
+    expect(notes[0].createdAt).toBe(new Date(at + 1000).toISOString());
+    // read again (another device, the same message): one note
+    resetWaReplies();
+    await db.orders.update(one.id, { asks: (await db.orders.get(one.id))!.asks!.map((a) => ({ ...a, replies: undefined })) });
+    await readReplies();
+    expect(await db.notes.where('orderId').equals(one.id).count()).toBe(1);
+  });
+
+  it('v1.28: a price the rules could not put on a line — its words in the notes all the same', async () => {
+    const one = await car(VIN1, '1008', 'Toyota', 'Corolla');
+    const cap = await addItem(one.id, { kind: 'part', block: 'A', titleEn: 'Radiator cap', unitPriceFils: 0 });
+    const bottle = await addItem(one.id, { kind: 'part', block: 'A', titleEn: 'Radiator bottle', unitPriceFils: 0 });
+    const sup = await supplier();
+    const req = `*Toyota Corolla*\nVIN: ${VIN1}\n\n1. RADIATOR CAP\n2. RADIATOR BOTTLE`;
+    await recordLinkAsk(one.id, sup, [cap, bottle], req);
+    const at = Date.now() - 30_000;
+    const words = 'one of them we have for 65, other one checking';
+    chatMsgs[CHAT] = [msg(true, at - 1000, req), msg(false, at, words)];
+    await loadChats(true);
+    await readReplies();
+    expect([(await db.items.get(cap.id))!.offers, (await db.items.get(bottle.id))!.offers]).toEqual([undefined, undefined]);
+    const notes = await db.notes.where('orderId').equals(one.id).toArray();
+    expect(notes.map((x) => [x.text, x.said?.who])).toEqual([[words, 'Noor Parts']]);
+  });
 });
 
 describe('nothing goes by itself (v0.85)', () => {

@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { cameraErrorKind, captureFrame, openBackCamera, releaseCamera, setTorch, torchSupported, waitForFrames, type CameraError } from './camera';
 import { haptic } from './haptics';
 import { useHistoryLayer, useLockScroll } from './historyLayer';
+import { letMicIn } from './recorder';
 
 /**
  * The camera inside the app (v0.31). «Фото номера» runs where a finger that slid onto it lets go — and the iPhone opens
@@ -208,6 +209,7 @@ export function LiveCamera({
     }
     setBusy(true);
     try {
+      if (!mic.current) letMicIn();
       if (!mic.current) mic.current = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).catch(() => null);
     } finally {
       setBusy(false);

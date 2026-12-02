@@ -26,6 +26,21 @@ export function canRecord(): boolean {
 }
 
 /**
+ * Before the microphone (v1.26.2): the page's audio session as the iPhone records in. A type the page set itself
+ * («ambient», «playback»…) comes before the capture in WebKit — the recording is silence; «auto» lets WebKit take
+ * PlayAndRecord while it records. Every getUserMedia with sound goes after this.
+ */
+export function letMicIn(): void {
+  const session = typeof navigator === 'undefined' ? undefined : (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+  if (!session || session.type === 'auto' || session.type === 'play-and-record') return;
+  try {
+    session.type = 'auto';
+  } catch {
+    // an older WebKit: nothing to free
+  }
+}
+
+/**
  * A voice message, like in a messenger: start, the seconds run, stop — the recording comes back
  * (or nothing, when cancelled). The microphone is let go as soon as it stops.
  * `keep` (v0.84, a chat's microphone): the screen going away stops the recording but keeps it — its chat offers it
@@ -64,6 +79,7 @@ export function useRecorder({ keep = false }: { keep?: boolean } = {}) {
   const start = async (): Promise<{ blob: Blob; seconds: number } | null> => {
     // A browser that cannot give that voice gives its own (never no recording for a setting); a "no" to the
     // microphone stays a no — it is not asked twice.
+    letMicIn();
     const s = await navigator.mediaDevices
       .getUserMedia({ audio: VOICE })
       .catch((e: unknown) => ((e as Error)?.name === 'OverconstrainedError' || (e as Error)?.name === 'TypeError' ? navigator.mediaDevices.getUserMedia({ audio: true }) : Promise.reject(e)));

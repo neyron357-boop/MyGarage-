@@ -642,6 +642,12 @@ export interface JobNote {
    * the messages it covers (WhatsApp's ids). v1.14: `client` — out of a customer's chat (services/clientNotes.ts).
    */
   ai?: { from: 'work' | 'client'; span: string; msgs?: string[] };
+  /**
+   * v1.28: a supplier's answer copied as written (services/waAsk.ts, domain/supplierNote.ts; the owner: «скопировать весь текст
+   * из чата поставщика и вставить в заметках заказа с отметкой названия поставщика»): whose, which message; `how` — a voice
+   * message or a picture whose words the garage's AI wrote down. The note's time is the message's.
+   */
+  said?: { by: 'supplier'; who: string; supplierId?: string; msg: string; how?: 'voice' | 'photo' | 'file' };
   createdAt: string;
 }
 

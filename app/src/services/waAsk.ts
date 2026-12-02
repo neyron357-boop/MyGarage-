@@ -17,13 +17,16 @@ import { waAutoOf } from '../domain/waAuto';
 import { waDigits } from '../domain/whatsapp';
 import { AppError } from './errors';
 import { pricesNews, quoteNews } from './newsWatch';
+import { keepSupplierWords } from './notes';
+import { copiesToNotes } from '../domain/supplierNote';
 import { updateItem } from './estimate';
 import { partsRequestText } from './messages';
 import { saveSupplier } from './parts';
 import { getSettings } from './settings';
 import { blobBase64, outboxStatus, queueWa, type OutItem } from './waOutbox';
 import { waAsks } from './waConfirm';
-import { chatOfPhone, fetchChatMessages, loadChatRoles, numberOnWa, onWaEvent, waReady, waStore } from './whatsapp';
+import { chatOfPhone, fetchChatMessages, loadChatRoles, numberOnWa, onWaEvent, subscribeWa, waReady, waStore } from './whatsapp';
+import { onStreamBack } from './sync/engine';
 
 /*
  * Parts asked of suppliers through the garage's WhatsApp, and their answers read (v0.79, the user: «автоотправка
@@ -241,15 +244,33 @@ async function keepAsks(orderId: string, asks: PartAsk[]) {
 /* ---------- The answers ---------- */
 
 /**
- * The numbers asked and not yet past their five days (v0.80.2): a message from anyone else is not a supplier's answer —
- * nothing is read for it. Kept a minute (a busy account writes every few seconds); a new request puts it aside at once.
+ * The numbers whose message is read at once (v0.80.2): those asked and not yet past their five days — and (v1.28) every
+ * supplier of the base while a job still needs parts: the manager asks in the chat by hand too, and until v1.28 such an
+ * answer waited for the supplier's next request through the app (measured on the garage's data, 02/12: 20–50 minutes, once
+ * eight days). A message from anyone else is not a supplier's answer — nothing is read for it. Kept a minute (a busy account
+ * writes every few seconds); a new request puts it aside at once.
  */
 let askPhones: { at: number; set: Set<string> } | undefined;
 async function openAskPhones(): Promise<Set<string>> {
   if (askPhones && Date.now() - askPhones.at < 60_000) return askPhones.set;
-  const set = new Set(asksOf(await openOrders()).map((x) => x.ask.phone));
+  const orders = await openOrders();
+  const set = new Set(asksOf(orders).map((x) => x.ask.phone));
+  for (const p of (await handPhones(orders)).keys()) set.add(p);
   askPhones = { at: Date.now(), set };
   return set;
+}
+
+/** The suppliers of the base by their numbers — those asked by hand in their chat are read (only while a job needs parts). */
+async function handPhones(orders: Order[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!orders.length) return out;
+  const needs = await whereAnyOf(db.items, 'orderId', orders.map((o) => o.id)).then((items) => items.some((i) => i.kind === 'part' && (!i.procurementStatus || i.procurementStatus === 'needed') && !i.customerSupplied));
+  if (!needs) return out;
+  for (const s of await db.suppliers.toArray()) {
+    if (s.archivedAt) continue;
+    for (const p of [waDigits(s.whatsapp), waDigits(s.phone)]) if (p && !out.has(p)) out.set(p, s.id);
+  }
+  return out;
 }
 
 const openOrders = () => db.orders.where('stage').noneOf(['closed', 'cancelled']).toArray();
@@ -357,104 +378,179 @@ function bestOffer(offers: PartOffer[], prefer: 'oem' | 'cheap'): PartOffer | un
   return cheap(priced);
 }
 
+/*
+ * v1.28 (the owner, 02/12: «поставщик написал цены, а приложение заметило аж через несколько минут… нужна моментальность»):
+ * the chats are read one at a time from a queue, and the chat a message has just come from goes first — before the rest of a
+ * reading of all the requests (at the start, on the way back to the app, every few minutes). Until v1.28 a message heard
+ * during such a reading waited for it to end, then for a second whole one: measured on the garage's data, most prices were on
+ * the job 5–10 s after the message, some 2–4 minutes.
+ */
+/** Chats to read before anything else: a message has just come from these numbers. */
+const urgent = new Set<string>();
+/** All the requests to be read (the start, the way back, the timer). */
+let wholePass = false;
 let reading: Promise<number> | undefined;
-let again = false;
+let lastWhole = 0;
+
 /**
  * The answers to the open requests read: each supplier's chat once, the messages after the request that were not read
- * yet; their prices put on the lines. `phones` — only these suppliers' chats (a message just came from one).
+ * yet; their prices put on the lines. `phones` — these suppliers' chats, first (a message just came from one); none — all.
+ * The promise ends when everything asked for, here and meanwhile, has been read.
  */
 export function readReplies(phones?: string[]): Promise<number> {
-  if (reading) {
-    again = true;
-    return reading;
-  }
-  reading = readNow(phones).finally(() => {
+  if (phones) for (const p of phones) urgent.add(p);
+  else wholePass = true;
+  return (reading ??= drain().finally(() => {
     reading = undefined;
     // v1.10: what was read moves the queues of suppliers asked in turn
     void settleTurns().catch(() => undefined);
-    if (again) {
-      again = false;
-      void readReplies();
-    }
-  });
-  return reading;
+    // asked for while it was ending
+    if (urgent.size || wholePass) void readReplies([]);
+  }));
 }
 
 type Open = { order: Order; ask: PartAsk };
 
-/**
- * v1.04 (the owner: «ИИ не понимает контекста ответов поставщиков и присваивает большинство из них к не тем заказам»): a
- * supplier's chat is read as the conversation it is (domain/supplierThread.ts) — each of their messages goes to the request
- * the talk before it was about, or nowhere; until v1.04 a message without a quote went to the request sent last, and,
- * once its job was closed, was read again onto another one.
- */
-async function readNow(phones?: string[]): Promise<number> {
+/** What a chat is read against: the settings, the open jobs, their requests by number, the suppliers asked by hand. */
+interface ReadCtx {
+  settings: Awaited<ReturnType<typeof getSettings>>;
+  s: ReturnType<typeof waAutoOf>;
+  orders: Order[];
+  byPhone: Map<string, Open[]>;
+  hand: Map<string, string>;
+  jobs: ThreadJob[];
+}
+async function readCtx(): Promise<ReadCtx | undefined> {
   const settings = await getSettings();
   const s = waAutoOf(settings.waAuto);
-  if (!s.ask.read || !waReady()) return 0;
+  if (!s.ask.read || !waReady()) return undefined;
   const orders = await openOrders();
   const byPhone = new Map<string, Open[]>();
-  for (const x of asksOf(orders)) if (!phones || phones.includes(x.ask.phone)) byPhone.set(x.ask.phone, [...(byPhone.get(x.ask.phone) ?? []), x]);
-  if (!byPhone.size) return 0;
-  const jobs = await threadJobs(orders);
-  const memo = readHere();
+  for (const x of asksOf(orders)) byPhone.set(x.ask.phone, [...(byPhone.get(x.ask.phone) ?? []), x]);
+  const [hand, jobs] = await Promise.all([handPhones(orders), threadJobs(orders)]);
+  return { settings, s, orders, byPhone, hand, jobs };
+}
+
+/** The queue read through: the urgent chats first, each against what is on the jobs now; then the rest of a whole reading. */
+async function drain(): Promise<number> {
   let priced = 0;
-  for (const [phone, asks] of byPhone) {
-    let chat = chatOfPhone(phone)?.id;
-    if (!chat) {
-      try {
-        const r = await numberOnWa(phone);
-        chat = r.ok ? r.chat : undefined;
-      } catch {
-        chat = undefined;
+  let pass: { ctx: ReadCtx; phones: string[]; at: number } | undefined;
+  const readAt = new Map<string, number>();
+  for (;;) {
+    const first = urgent.values().next();
+    if (!first.done) {
+      urgent.delete(first.value);
+      const ctx = await readCtx();
+      if (!ctx) {
+        urgent.clear();
+        break;
       }
-    }
-    if (!chat) continue;
-    let msgs: WaMessage[];
-    try {
-      msgs = (await fetchChatMessages(chat, 100)).sort((a, b) => a.t - b.t);
-    } catch {
+      priced += await readChat(first.value, ctx);
+      readAt.set(first.value, Date.now());
       continue;
     }
-    const threads = readThreads(
-      msgs.map((m) => ({ id: m.id, t: m.t, me: m.me, text: m.text, quote: m.quote ? { id: m.quote.id, text: m.quote.text } : undefined })),
-      asks.map((x) => ({ id: x.ask.id, orderId: x.order.id, at: Date.parse(x.ask.at), text: x.ask.text, items: x.ask.items })),
-      jobs,
-    );
-    const seen = new Set(asks.flatMap((a) => (a.ask.replies ?? []).map((r) => r.id)));
-    const supplierId = [...asks].sort((a, b) => Date.parse(b.ask.at) - Date.parse(a.ask.at))[0].ask.supplierId;
-    for (const raw of msgs) {
-      if (raw.me || seen.has(raw.id) || memo.has(raw.id)) continue;
-      const th = threads.get(raw.id);
-      const x = th?.ask ? asks.find((a) => a.ask.id === th.ask) : th?.chat ? byHand(th.chat, orders, phone, supplierId) : undefined;
-      // About no request of ours (another car, parts asked by hand of no open job, nothing said before it): put nowhere.
-      if (!x || raw.t < Date.parse(x.ask.at) - 60_000) continue;
-      // Audit 27/11: an answer said aloud (a voice message up to 3 minutes) or shown (a photo of the price list, a
-      // screenshot of their system, a PDF quotation) — written down by the garage's AI, then read as words by the rules.
-      const heard = await heardOf(raw);
-      if (heard === null) {
-        memo.set(raw.id, raw.t);
-        continue;
-      }
-      const m = heard ? { ...raw, text: heard } : raw;
-      if (!(m.text ?? '').trim()) continue;
-      const got = await answer(x, { id: m.id, t: m.t, text: m.text ?? '', quote: m.quote?.text }, th, settings, s, { heard: !!heard, context: contextOf(msgs, threads, raw) });
-      if (got === undefined) {
-        memo.set(raw.id, raw.t);
-        continue;
-      }
-      seen.add(raw.id);
-      priced += got;
-      // v0.97: the prices told at once — the supplier, the car, the lines with their prices.
-      if (got > 0) {
-        const now = await db.orders.get(x.order.id);
-        const ask = now?.asks?.find((a) => a.id === x.ask.id);
-        if (now && ask && (await pricesNews({ order: now, ask }, m.id).catch(() => false))) void quoteNews(now.id).catch(() => false);
-      }
+    if (wholePass) {
+      wholePass = false;
+      lastWhole = Date.now();
+      const ctx = await readCtx();
+      if (!ctx) break;
+      pass = { ctx, phones: [...new Set([...ctx.byPhone.keys(), ...handSpoke(ctx)])], at: Date.now() };
+      continue;
     }
+    const next = pass?.phones.shift();
+    if (next === undefined) break;
+    // read a moment ago (a message came from it during this reading): not again
+    if ((readAt.get(next) ?? 0) >= pass!.at) continue;
+    priced += await readChat(next, pass!.ctx);
   }
   keepRead();
   return priced;
+}
+
+/**
+ * One supplier's chat read (v1.04, the owner: «ИИ не понимает контекста ответов поставщиков и присваивает большинство из них
+ * к не тем заказам»): as the conversation it is (domain/supplierThread.ts) — each of their messages goes to the request the
+ * talk before it was about, or nowhere; until v1.04 a message without a quote went to the request sent last, and, once its
+ * job was closed, was read again onto another one. v1.28: a supplier with no request through the app is read too — parts
+ * asked by hand in the chat.
+ */
+async function readChat(phone: string, ctx: ReadCtx): Promise<number> {
+  const asks = ctx.byPhone.get(phone) ?? [];
+  const supplierId = asks.length ? [...asks].sort((a, b) => Date.parse(b.ask.at) - Date.parse(a.ask.at))[0].ask.supplierId : ctx.hand.get(phone);
+  if (!supplierId) return 0;
+  let chat = chatOfPhone(phone)?.id;
+  if (!chat) {
+    try {
+      const r = await numberOnWa(phone);
+      chat = r.ok ? r.chat : undefined;
+    } catch {
+      chat = undefined;
+    }
+  }
+  if (!chat) return 0;
+  let msgs: WaMessage[];
+  try {
+    msgs = (await fetchChatMessages(chat, 100)).sort((a, b) => a.t - b.t);
+  } catch {
+    return 0;
+  }
+  const { orders, jobs, settings, s } = ctx;
+  const memo = readHere();
+  const threads = readThreads(
+    msgs.map((m) => ({ id: m.id, t: m.t, me: m.me, text: m.text, quote: m.quote ? { id: m.quote.id, text: m.quote.text } : undefined })),
+    asks.map((x) => ({ id: x.ask.id, orderId: x.order.id, at: Date.parse(x.ask.at), text: x.ask.text, items: x.ask.items })),
+    jobs,
+  );
+  const seen = new Set(asks.flatMap((a) => (a.ask.replies ?? []).map((r) => r.id)));
+  let priced = 0;
+  for (const raw of msgs) {
+    if (raw.me || seen.has(raw.id) || memo.has(raw.id)) continue;
+    const th = threads.get(raw.id);
+    const x = th?.ask ? asks.find((a) => a.ask.id === th.ask) : th?.chat ? byHand(th.chat, orders, phone, supplierId) : undefined;
+    // About no request of ours (another car, parts asked by hand of no open job, nothing said before it): put nowhere.
+    if (!x || raw.t < Date.parse(x.ask.at) - 60_000) continue;
+    // Audit 27/11: an answer said aloud (a voice message up to 3 minutes) or shown (a photo of the price list, a
+    // screenshot of their system, a PDF quotation) — written down by the garage's AI, then read as words by the rules.
+    const heard = await heardOf(raw);
+    if (heard === null) {
+      memo.set(raw.id, raw.t);
+      continue;
+    }
+    const m = heard ? { ...raw, text: heard } : raw;
+    if (!(m.text ?? '').trim()) continue;
+    const how = heard ? heardHow(raw) : undefined;
+    const got = await answer(x, { id: m.id, t: m.t, text: m.text ?? '', quote: m.quote?.text, how }, th, settings, s, { heard: !!heard, context: contextOf(msgs, threads, raw) });
+    if (got === undefined) {
+      memo.set(raw.id, raw.t);
+      continue;
+    }
+    seen.add(raw.id);
+    priced += got;
+    // v0.97: the prices told at once — the supplier, the car, the lines with their prices.
+    if (got > 0) {
+      const now = await db.orders.get(x.order.id);
+      const ask = now?.asks?.find((a) => a.id === x.ask.id);
+      if (now && ask && (await pricesNews({ order: now, ask }, m.id).catch(() => false))) void quoteNews(now.id).catch(() => false);
+    }
+  }
+  return priced;
+}
+
+/**
+ * Suppliers asked by hand who spoke last in their chat these two days (the chats' list as this device has it): read with all
+ * the requests — an answer that came while no app was open.
+ */
+function handSpoke(ctx: ReadCtx): string[] {
+  const since = Date.now() - 2 * 24 * 3600_000;
+  return waStore()
+    .chats.filter((c) => !c.group && !!c.phone && ctx.hand.has(c.phone) && c.t > since && c.last && !c.last.me)
+    .map((c) => c.phone);
+}
+
+/** How a message's words came when the AI wrote them down: said aloud, a picture, a PDF. */
+function heardHow(m: WaMessage): 'voice' | 'photo' | 'file' {
+  const kind = kindOf(m.type);
+  return kind === 'voice' || kind === 'audio' ? 'voice' : kind === 'photo' ? 'photo' : 'file';
 }
 
 /** A request asked by hand in the chat (v1.04): kept on its job only once its answer gives something. */
@@ -488,7 +584,7 @@ function contextOf(msgs: WaMessage[], threads: Map<string, Thread>, m: WaMessage
  */
 async function answer(
   x: Open,
-  m: { id: string; t: number; text: string; quote?: string },
+  m: Said & { quote?: string },
   th: Thread | undefined,
   settings: Awaited<ReturnType<typeof getSettings>>,
   s: ReturnType<typeof waAutoOf>,
@@ -604,7 +700,10 @@ export function onAnswerMoved(f: (orderId: string, itemId: string, who?: string)
   return () => answerMoved.delete(f);
 }
 
-async function applyReply(orderId: string, askId: string, m: { id: string; t: number; text: string }, parsed: ParsedReply & { ai?: true }, settings: Awaited<ReturnType<typeof getSettings>>, s: ReturnType<typeof waAutoOf>): Promise<number> {
+/** A supplier's message as it is read: its words (written down by the AI for a voice message or a picture — `how`). */
+type Said = { id: string; t: number; text: string; how?: 'voice' | 'photo' | 'file' };
+
+async function applyReply(orderId: string, askId: string, m: Said, parsed: ParsedReply & { ai?: true }, settings: Awaited<ReturnType<typeof getSettings>>, s: ReturnType<typeof waAutoOf>): Promise<number> {
   const order = await db.orders.get(orderId);
   const ask = order?.asks?.find((a) => a.id === askId);
   if (!order || !ask || ask.replies?.some((r) => r.id === m.id)) return 0;
@@ -614,6 +713,8 @@ async function applyReply(orderId: string, askId: string, m: { id: string; t: nu
   // When each earlier answer on this job was said (an offer older than this message may be replaced by it).
   const said = new Map((order.asks ?? []).flatMap((a) => (a.replies ?? []).map((r) => [r.id, Date.parse(r.at)] as const)));
   let priced = 0;
+  // v1.28: lines the message put something on (a price, «not available», the kind)
+  let placed = 0;
   const short = m.id.slice(-10);
   for (const [n, itemId] of ask.items.entries()) {
     const item = items.find((i) => i.id === itemId);
@@ -633,6 +734,7 @@ async function applyReply(orderId: string, askId: string, m: { id: string; t: nu
       if (line.offers.some((o) => !o.na && !o.pending)) priced++;
     }
     if (JSON.stringify(offers) === before) continue;
+    placed++;
     const patch: Partial<OrderItem> = { offers };
     // As set: the line's cost (and its supplier) from the best offer — on a line without a cost yet, or whose cost the
     // answers put and nobody changed since (v1.04); not bought yet.
@@ -673,10 +775,15 @@ async function applyReply(orderId: string, askId: string, m: { id: string; t: nu
   const now = await db.orders.get(orderId);
   const asks = (now?.asks ?? []).map((a) => (a.id === askId ? { ...a, replies: [...(a.replies ?? []), { id: m.id, at: new Date(m.t).toISOString(), text: m.text.slice(0, 400), lines: priced }].slice(-12) } : a));
   await db.orders.update(orderId, { asks });
-  if (priced) {
-    const sup = await db.suppliers.get(ask.supplierId);
-    for (const fn of readListeners) fn({ orderId, number: order.number, supplier: sup?.name ?? '', lines: priced });
+  const sup = await db.suppliers.get(ask.supplierId);
+  // v1.28 (the owner: «скопировать весь текст из чата поставщика и вставить в заметках заказа с отметкой названия поставщика»):
+  // the answer's words as written, in the job's notes under the supplier's name — the prices put on the lines and the
+  // message they came from, side by side; a price the rules could not place is read there.
+  if (copiesToNotes(m.text, placed > 0)) {
+    const who = sup?.name?.trim() || chatOfPhone(ask.phone)?.name?.trim() || `+${ask.phone}`;
+    await keepSupplierWords(orderId, m.t, m.text, { by: 'supplier', who, supplierId: ask.supplierId, msg: m.id, ...(m.how ? { how: m.how } : {}) }).catch(() => undefined);
   }
+  if (priced) for (const fn of readListeners) fn({ orderId, number: order.number, supplier: sup?.name ?? '', lines: priced });
   return priced;
 }
 
@@ -685,15 +792,26 @@ async function applyReply(orderId: string, askId: string, m: { id: string; t: nu
 let started = false;
 let soon: ReturnType<typeof setTimeout> | undefined;
 const waiting = new Set<string>();
-/** Once, at the app's start: an answer read the moment it comes; all open requests when WhatsApp is ready, and every 15 minutes. */
+/** A message's chat's number: from the event, the chats' list, else the chat's own id («971501234567@c.us»). */
+const phoneOfEvent = (ev: { msg: WaMessage; chat?: { phone?: string } | null }): string =>
+  ev.chat?.phone || waStore().chats.find((c) => c.id === ev.msg.chat)?.phone || (/^(d{8,})@c.us$/.exec(ev.msg.chat)?.[1] ?? '');
+
+/**
+ * Once, at the app's start: an answer read the moment it comes (v1.28: 0.6 s after it, ahead of anything else being read —
+ * until v1.28 2.5 s, and behind a reading of all the requests); all the open requests as soon as WhatsApp is ready here
+ * (until v1.28 a fixed 15 s after the start — WhatsApp not ready by then, the next reading was in 15 minutes), when the app
+ * comes back to the screen and its stream to the server opens again (what was said while this device did not hear it), and
+ * every 5 minutes (until v1.28 — 15).
+ */
 export function startWaReplies() {
   if (started || typeof window === 'undefined') return;
   started = true;
+  const whole = () => void readReplies().catch(() => undefined);
   onWaEvent((ev) => {
     if (ev.t === 'msg' && !ev.msg.me) {
-      const phone = ev.chat?.phone || waStore().chats.find((c) => c.id === ev.msg.chat)?.phone;
+      const phone = phoneOfEvent(ev);
       if (!phone) return;
-      // Only a number asked for parts: the rest of the account's messages read nothing (v0.80.2).
+      // Only a number asked for parts (or a supplier asked by hand): the rest of the account's messages read nothing (v0.80.2).
       void openAskPhones()
         .then((asked) => {
           if (!asked.has(phone)) return;
@@ -703,14 +821,29 @@ export function startWaReplies() {
             const list = [...waiting];
             waiting.clear();
             void readReplies(list).catch(() => undefined);
-          }, 2500);
+          }, 600);
         })
         .catch(() => undefined);
     }
-    if (ev.t === 'state' && ev.state.phase === 'ready') setTimeout(() => void readReplies().catch(() => undefined), 5000);
+    // The server did not hear WhatsApp for a moment: what it said meanwhile is read.
+    if (ev.t === 'gap') setTimeout(whole, 1500);
   });
-  setTimeout(() => void readReplies().catch(() => undefined), 15_000);
-  setInterval(() => document.visibilityState === 'visible' && void readReplies().catch(() => undefined), 15 * 60_000);
+  // WhatsApp ready here — at the start, linked again, the server back: everything once.
+  let ready = false;
+  const look = () => {
+    const now = waReady();
+    if (now && !ready) setTimeout(whole, 1200);
+    ready = now;
+  };
+  subscribeWa(look);
+  look();
+  // Back from the background (an iPhone runs nothing there) or the stream open again: what was said meanwhile.
+  const back = () => {
+    if (waReady() && Date.now() - lastWhole > 20_000) setTimeout(whole, 800);
+  };
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && back());
+  onStreamBack(back);
+  setInterval(() => document.visibilityState === 'visible' && whole(), 5 * 60_000);
 }
 
 /** The words of a line as a supplier is asked (the list's own). */
