@@ -1904,6 +1904,9 @@ export const ru = {
     changedCategory: 'Категория изменена',
     changedAmount: 'Сумма: {{sum}}',
     changedLink: 'Привязка изменена',
+    // v1.26.1 (ZIP 02/12, #32): поставщик расхода — руками.
+    changedSeller: 'Поставщик: {{name}}',
+    sellerOff: 'Поставщик убран',
     unlinked: 'Отвязано',
     unlink: 'Отвязать',
     addProof: 'Добавить фото',

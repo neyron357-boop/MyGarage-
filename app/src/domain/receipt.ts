@@ -262,6 +262,38 @@ export function supplierFromReceipt(fields: ReceiptExpense, make = ''): ReceiptS
   };
 }
 
+const TRN_MARK = /^TRN[\s:#.-]*1(?:\s?\d){14}$/i;
+const EMAIL_MARK = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+
+/**
+ * The paper's marks in a supplier's notes (v1.26.1): its TRN and its e-mail, written there by its first paper
+ * (`supplierFromReceipt`) — the next paper of that seller knows the supplier by them (services/receipts.ts `knownOf`).
+ * The notes split into those marks and the rest, each line kept a line.
+ */
+export function paperMarks(notes: string | undefined): { marks: string[]; rest: string } {
+  const marks: string[] = [];
+  const rest = (notes ?? '')
+    .split('\n')
+    .map((line) => {
+      const kept = line.split(/\s+·\s+/).filter((part) => {
+        const p = part.trim();
+        if (!p || !(TRN_MARK.test(p) || EMAIL_MARK.test(p))) return !!p;
+        marks.push(p);
+        return false;
+      });
+      return kept.join(' · ').trim();
+    })
+    .filter(Boolean)
+    .join('\n');
+  return { marks, rest };
+}
+
+/** The notes already tell a paper's seller (a TRN or an e-mail anywhere in them): another paper's marks are not added. */
+export function knowsPaper(notes: string | undefined): boolean {
+  const n = (notes ?? '').replace(/(\d)\s(?=\d)/g, '$1');
+  return /\b1\d{14}\b/.test(n) || /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(n);
+}
+
 /** A job the receipt's parts may have been bought for: its lines (parts, work done outside) and its car. */
 export interface JobForGuess {
   id: string;

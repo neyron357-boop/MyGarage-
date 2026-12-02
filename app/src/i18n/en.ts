@@ -1871,6 +1871,8 @@ export const en: typeof ru = {
     changedCategory: 'Category changed',
     changedAmount: 'Amount: {{sum}}',
     changedLink: 'Link changed',
+    changedSeller: 'Supplier: {{name}}',
+    sellerOff: 'Supplier removed',
     unlinked: 'Unlinked',
     unlink: 'Unlink',
     addProof: 'Add proof',

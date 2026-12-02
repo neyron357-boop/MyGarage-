@@ -136,15 +136,20 @@ export function DebtPaymentsPage() {
       <Stack gap="lg">
         {/* Who: everyone, or one. */}
         {chips.length > 0 && (
-          <div className="chip-row bleed" aria-label={t(side === 'owed' ? 'debt.who' : 'owed.title')}>
+          // A long name is cut inside its capsule, the whole of it on hover (v1.26.1, ZIP 02/12 #33: «тексты выпирают наружу
+          // из капсулы» — the name was bare text, which a chip of a set width cannot cut).
+          <div className="chip-row bleed pays-who" aria-label={t(side === 'owed' ? 'debt.who' : 'owed.title')}>
             <button type="button" className="chip" data-active={!who} data-pays-who="" onClick={() => set({ who: '' })}>
               {t('debtPays.all')}
             </button>
-            {chips.map((o) => (
-              <button key={o.key} type="button" className="chip chip-supplier" data-active={who === o.key} data-pays-who={o.key} onClick={() => set({ who: who === o.key ? '' : o.key })}>
-                {o.name || t(side === 'owed' ? 'customer.noName' : 'debtPays.nobody')}
-              </button>
-            ))}
+            {chips.map((o) => {
+              const name = o.name || t(side === 'owed' ? 'customer.noName' : 'debtPays.nobody');
+              return (
+                <button key={o.key} type="button" className="chip chip-supplier" title={name} data-active={who === o.key} data-pays-who={o.key} onClick={() => set({ who: who === o.key ? '' : o.key })}>
+                  <span className="chip-name">{name}</span>
+                </button>
+              );
+            })}
           </div>
         )}
         {/* What was paid in the period; what is owed now. */}

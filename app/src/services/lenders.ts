@@ -75,7 +75,9 @@ export async function setOwedTo(expenseId: string, pick: OwedPick): Promise<void
     const e = await db.expenses.get(expenseId);
     if (!e || e.voidedAt) throw new AppError('err.notFound');
     const patch = await owedFields(pick, e);
-    await db.expenses.update(expenseId, { lenderId: patch.lenderId, supplierId: patch.supplierId || undefined, vendor: patch.vendor || undefined });
+    // A supplier of the base picked here is the expense's seller (v1.26.1, ZIP 02/12 #32): his name, not the one a paper misread.
+    const vendor = pick.kind === 'supplier' ? pick.name : patch.vendor;
+    await db.expenses.update(expenseId, { lenderId: patch.lenderId, supplierId: patch.supplierId || undefined, vendor: vendor || undefined });
   });
 }
 
