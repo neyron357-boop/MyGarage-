@@ -903,6 +903,21 @@ html.desk .dstep-time::before {
   color: var(--mantine-color-text);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
 }
+/* «Гараж · Личные» (02/12/2026, the owner): the shared segmented control at the right of «Выбрать» — its size only. */
+.wa-sides {
+  flex: 0 1 236px;
+  min-width: 0;
+}
+.wa-sides .scroll-tabs {
+  margin: 0;
+}
+html.desk .wa-sides .scroll-tabs {
+  width: 100%;
+}
+html.desk .wa-sides .scroll-tabs button {
+  flex: 1 1 0;
+  justify-content: center;
+}
 /* In a folder its role is the folder's name: «Клиент» on every row of «Клиенты» said nothing (a search keeps the tags). */
 .wa-chats.wa-in-folder .wa-who {
   display: none;

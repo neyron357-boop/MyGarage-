@@ -27,6 +27,9 @@ import {
   folderChats,
   ownChats,
   folderCounts,
+  personalChats,
+  sideCounts,
+  sideOf,
   type WaChat,
   type WaLists,
   type WaMessage,
@@ -424,5 +427,34 @@ describe('two folders and the own chats pinned over them (design/calm, series 5�
     expect(folderOf(quiet, people, { ...roles, tags: { [quiet.id]: 'supplier' } })).toBe('suppliers');
     expect(folderOf(company, people, { ...roles, tags: { [company.id]: 'work' } })).toBe('own');
     expect(folderOf({ ...ali, archived: true }, people, roles)).toBeUndefined();
+  });
+
+  it('the garage’s or one’s own (02/12/2026): every folder and own chip — the garage, the rest — personal', () => {
+    expect(all.map((c) => sideOf(c, people, roles))).toEqual(['garage', 'garage', 'garage', 'personal', 'garage', 'garage', 'garage', 'personal', 'garage', 'garage']);
+    // The same split as the folders: a chat a folder or the own chips hold is the garage's, nothing else is.
+    for (const c of all) expect(sideOf(c, people, roles) === 'garage').toBe(folderOf(c, people, roles) !== undefined);
+    expect(personalChats(all, people, roles).map((c) => c.id)).toEqual([quiet.id, family.id]);
+    expect(sideCounts(all, people, roles)).toEqual({ garage: 2, personal: 0 });
+    // «Личный» by hand: a new number not read yet — personal too (it was in «Клиенты» with its unread).
+    const off = { ...roles, off: new Set([stranger.id, ali.id]) };
+    expect(sideOf(stranger, people, off)).toBe('personal');
+    expect(folderOf(stranger, people, off)).toBeUndefined();
+    expect(sideOf(ali, people, off)).toBe('personal');
+    expect(sideCounts(all, people, off)).toEqual({ garage: 1, personal: 1 });
+    // A status given later — the garage's again; the garage's own groups and oneself — always.
+    expect(sideOf(ali, people, { ...off, tags: { [ali.id]: 'customer' } })).toBe('garage');
+    expect(sideOf(work, people, { ...roles, off: new Set([work.id]) })).toBe('garage');
+    // Archived and muted — not in the counts; pinned personal first, as WhatsApp.
+    expect(sideCounts([{ ...family, unread: 3, muted: true }, { ...quiet, unread: 1, archived: true }], people, roles)).toEqual({ garage: 0, personal: 0 });
+    expect(personalChats([quiet, { ...family, pinned: true }, { ...rashid, archived: true }], people, roles).map((c) => c.id)).toEqual([family.id, quiet.id]);
+  });
+
+  it('a search keeps to the side; archived chats found by it too', () => {
+    const find = (query: string, side: 'garage' | 'personal') => filterChats(all, { tab: 'all', query, people, roles, side }).map((c) => c.id);
+    expect(find('55111', 'personal')).toEqual([quiet.id]);
+    expect(find('55111', 'garage')).toEqual([]);
+    expect(find('050 123', 'garage')).toEqual([ali.id]);
+    expect(find('050 123', 'personal')).toEqual([]);
+    expect(filterChats([{ ...quiet, archived: true }], { tab: 'all', query: '55111', people, roles, side: 'personal' }).map((c) => c.id)).toEqual([quiet.id]);
   });
 });

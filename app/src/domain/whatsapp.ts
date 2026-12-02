@@ -243,7 +243,7 @@ const fold = (s: string) => s.toLowerCase().replace(/ё/g, 'е').trim();
  * finds them. A search goes by the garage's name, WhatsApp's name and the number however it is typed («050 123-45-67»,
  * «+971…», «00971…»).
  */
-export function filterChats(chats: WaChat[], opts: { tab: ChatTab; query?: string; people: Map<string, Who>; roles?: ChatRoles; garageOnly?: boolean; top?: Map<string, number>; /** Marked unread on this device (v0.99, audit W6). */ marked?: Set<string> }): WaChat[] {
+export function filterChats(chats: WaChat[], opts: { tab: ChatTab; query?: string; people: Map<string, Who>; roles?: ChatRoles; garageOnly?: boolean; top?: Map<string, number>; /** Marked unread on this device (v0.99, audit W6). */ marked?: Set<string>; /** Only the garage's, or only one's own (02/12/2026). */ side?: ChatSide }): WaChat[] {
   const q = fold(opts.query ?? '');
   // Letters in it — a name, not a number («Ali 2» is not «2»).
   const qDigits = /\p{L}/u.test(q) ? '' : searchDigits(q);
@@ -262,6 +262,7 @@ export function filterChats(chats: WaChat[], opts: { tab: ChatTab; query?: strin
     // v0.99 (audit W1): a new number that wrote and is not read yet stays in sight — a new customer's first words.
     // v0.99 (audit W7): a search goes through every chat — a name that is there was «Ничего не найдено» under the filter.
     if (opts.garageOnly && !q && !role && !c.self && !newNumber(c)) return false;
+    if (opts.side && sideOf(c, opts.people, roles) !== opts.side) return false;
     if (opts.tab === 'unread') return c.unread > 0 || !!opts.marked?.has(c.id);
     if (opts.tab === 'customers') return role === 'customer';
     if (opts.tab === 'suppliers') return role === 'supplier' || role === 'service';
@@ -298,9 +299,34 @@ export function folderOf(chat: WaChat, people: Map<string, Who>, roles: ChatRole
   // A group the garage writes to that is not its own: a company's (`Customer.waGroup`) — with the customers.
   if (role === 'work') return chat.group && roles.groups.has(chat.id) && !roles.tags[chat.id] ? 'customers' : 'own';
   if (role === 'employee' || role === 'driver') return 'own';
-  // A new number's first words (audit W1) — a new customer, most likely.
-  if (newNumber(chat)) return 'customers';
+  // A new number's first words (audit W1) — a new customer, most likely; one given «Личный» by hand stays personal.
+  if (newNumber(chat) && !roles.off?.has(chat.id)) return 'customers';
   return undefined;
+}
+
+/* ---------- The garage's or one's own (the owner, 02/12/2026) ----------
+   «Переключатель между чатами гаража и личными: переключил на гараж — только те чаты, которые касаются гаража и работы;
+   переключил на личный — только личные чаты, не касающиеся гаража». The garage's — every chat a folder or the own chips
+   hold; personal — the rest (family, friends, a number that is nobody to the garage, «Личный» given by hand). */
+export type ChatSide = 'garage' | 'personal';
+export const CHAT_SIDES: ChatSide[] = ['garage', 'personal'];
+
+/** Whose a chat is: the garage's (oneself, its own groups, a status of any kind, a new number not read) or the person's. */
+export function sideOf(chat: WaChat, people: Map<string, Who>, roles: ChatRoles = NO_ROLES): ChatSide {
+  if (chat.self || roles.own?.includes(chat.id) || chatRole(chat, people, roles)) return 'garage';
+  return newNumber(chat) && !roles.off?.has(chat.id) ? 'garage' : 'personal';
+}
+
+/** The personal chats, as WhatsApp lists them: pinned first, then the newest (archived ones — a search finds them). */
+export function personalChats(chats: WaChat[], people: Map<string, Who>, roles: ChatRoles = NO_ROLES): WaChat[] {
+  return orderChats(chats.filter((c) => !c.archived && sideOf(c, people, roles) === 'personal'));
+}
+
+/** How many chats of each side wait to be read (muted and archived ones do not count). */
+export function sideCounts(chats: WaChat[], people: Map<string, Who>, roles: ChatRoles = NO_ROLES): Record<ChatSide, number> {
+  const n: Record<ChatSide, number> = { garage: 0, personal: 0 };
+  for (const c of chats) if (c.unread && !c.muted && !c.archived) n[sideOf(c, people, roles)]++;
+  return n;
 }
 
 /** A folder's chats: suppliers — the main ones first (v0.91.6); customers — the unread first (audit W3), then as WhatsApp. */

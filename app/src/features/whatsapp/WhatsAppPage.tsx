@@ -1,6 +1,6 @@
 import { ActionIcon, Button, Group, Loader, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconBrandWhatsapp, IconBriefcase, IconCar, IconPinFilled, IconPinnedOff, IconChevronLeft, IconCircle, IconCircleCheckFilled, IconCloudOff, IconListCheck, IconSearch, IconStarFilled, IconTag, IconTool, IconX, IconCopy, IconExternalLink, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconMessageCircle, IconMessagePlus, IconPhone, IconPin, IconPlus, IconServer, IconSettings, IconTruck, IconUser, IconUserPlus, IconUsers, IconVolumeOff, type Icon } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconBriefcase, IconCar, IconHome, IconPinFilled, IconPinnedOff, IconChevronLeft, IconCircle, IconCircleCheckFilled, IconCloudOff, IconListCheck, IconSearch, IconStarFilled, IconTag, IconTool, IconCopy, IconExternalLink, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconMessageCircle, IconMessagePlus, IconPhone, IconPin, IconPlus, IconServer, IconSettings, IconTruck, IconUser, IconUserPlus, IconUsers, IconVolumeOff, type Icon } from '@tabler/icons-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -8,7 +8,7 @@ import { dayShort, dubaiDate, dubaiTime } from '../../domain/dates';
 import { CAR_MAKES, POPULAR_MAKES } from '../../domain/carCatalog';
 import type { KnownMake } from '../../domain/chatStudy';
 import { formatPhone } from '../../domain/phone';
-import { aiRoleOf, CHAT_FOLDERS, chatPath, chatRole, chatTitle, filterChats, folderChats, folderCounts, NO_ROLES, ownChats, WA_TAGS, waDigits, whoOf, type ChatFolder, type WaChat, type WaTag, type Who, type WhoKind } from '../../domain/whatsapp';
+import { aiRoleOf, CHAT_FOLDERS, CHAT_SIDES, chatPath, chatRole, chatTitle, filterChats, folderChats, folderCounts, NO_ROLES, ownChats, personalChats, sideCounts, WA_TAGS, waDigits, whoOf, type ChatFolder, type ChatSide, type WaChat, type WaTag, type Who, type WhoKind } from '../../domain/whatsapp';
 import type { Supplier } from '../../domain/types';
 import { whatsappUrl } from '../../services/messages';
 import { loadChatRoles, loadChats, loadPeople, numberOnWa, refreshWa, tagChats, waCan, waReady, type WaStore } from '../../services/whatsapp';
@@ -21,7 +21,7 @@ import { AiMark } from '../ai/Ai';
 import { haptic } from '../../ui/haptics';
 import { useWaStatus } from '../../ui/waSel';
 import { copyText } from '../../ui/clipboard';
-import { EmptyState, List, ListRow, PageHeader, SearchField, StickyBar } from '../../ui/components';
+import { EmptyState, List, ListRow, PageHeader, ScrollTabs, SearchField, StickyBar } from '../../ui/components';
 import { useDesk } from '../../ui/desk';
 import { setWaSideHidden, useWaSideHidden } from '../../ui/deskSide';
 import { useAction, useErrorText, useScreenLiveQuery } from '../../ui/hooks';
@@ -229,7 +229,8 @@ function TagSheet({ opened, onClose, n, onTag }: { opened: boolean; onClose: () 
             <ListRow key={tag} left={<I size={20} stroke={1.9} color="var(--mantine-color-cobalt-6)" aria-hidden />} title={t(`wa.who.${tag}`)} onClick={() => onTag(tag)} chevron />
           );
         })}
-        <ListRow left={<IconX size={20} stroke={1.9} color="var(--mantine-color-dimmed)" aria-hidden />} title={<Text span inherit c="dimmed">{t('wa.tags.none')}</Text>} onClick={() => onTag(null)} />
+        {/* «Личный» (02/12/2026): nothing to the garage — the chat goes to «Личные» (was «Не относится к гаражу»). */}
+        <ListRow left={<IconHome size={20} stroke={1.9} color="var(--mantine-color-dimmed)" aria-hidden />} title={<Text span inherit c="dimmed">{t('wa.tags.none')}</Text>} onClick={() => onTag(null)} data-wa-tag-none />
       </List>
     </Modal>
   );
@@ -362,7 +363,8 @@ function ChatKnowBlock({ id, phone, name }: { id: string; phone: string; name: s
  * scrolled and how many rows were drawn — kept while the app is open; «Только гараж» is on again at each start.
  */
 // design/calm (the owner's series 5–6): two folders, «Клиенты» first; «Только гараж» is gone — the folders are the garage's.
-const view = { folder: 'customers' as ChatFolder, query: '', scroll: 0, shown: 0 };
+// 02/12/2026 (the owner: «переключатель между чатами гаража и личными»): «Гараж · Личные» — the garage's at each start.
+const view = { side: 'garage' as ChatSide, folder: 'customers' as ChatFolder, query: '', scroll: 0, shown: 0 };
 
 function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<string, Who>; active?: string; onOpen: (c: WaChat) => void }) {
   const { t } = useTranslation();
@@ -372,8 +374,10 @@ function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<strin
   const [openPicture, pictureView] = useWaPictureView();
   const screen = useScreen();
   const { run } = useAction();
+  const [side, setSideState] = useState<ChatSide>(view.side);
   const [folder, setFolderState] = useState<ChatFolder>(view.folder);
   const [query, setQueryState] = useState(view.query);
+  const setSide = (v: ChatSide) => setSideState((view.side = v));
   const setFolder = (v: ChatFolder) => setFolderState((view.folder = v));
   const setQuery = (v: string) => setQueryState((view.query = v));
   // Who the chats are, what their requests came to (studied by services/chatStudy.ts as the app runs, v0.91), the garage's
@@ -384,15 +388,30 @@ function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<strin
   const top = index?.top ?? NO_TOP;
   const study = useSyncExternalStore(onStudyProgress, studyProgress);
   const marks = useUnreadMarks();
-  // A folder's chats; a search — every chat, whatever folder (audit W7: a name that is there is found).
+  // «Гараж»: a folder's chats; «Личные»: the chats that are nothing to the garage. A search — every chat of the side,
+  // whatever folder (audit W7: a name that is there is found); the other side's — one tap away («Ещё в личных · N»).
+  const searching = !!query.trim();
   const rows = useMemo(
-    () => (query.trim() ? filterChats(s.chats, { tab: 'all', query, people, roles, top: top.chats, marked: marks }) : folderChats(s.chats, { folder, people, roles, top: top.chats, marked: marks })),
-    [s.chats, folder, query, people, roles, top, marks],
+    () =>
+      searching
+        ? filterChats(s.chats, { tab: 'all', query, people, roles, top: top.chats, marked: marks, side })
+        : side === 'personal'
+          ? personalChats(s.chats, people, roles)
+          : folderChats(s.chats, { folder, people, roles, top: top.chats, marked: marks }),
+    [s.chats, side, folder, query, searching, people, roles, top, marks],
   );
+  const otherSide: ChatSide = side === 'garage' ? 'personal' : 'garage';
+  const elsewhere = useMemo(() => (searching ? filterChats(s.chats, { tab: 'all', query, people, roles, side: otherSide }).length : 0), [s.chats, query, searching, people, roles, otherSide]);
   // «Свои сверху»: the work group, the boss, the wash, the garage's people — over the folders.
   const own = useMemo(() => ownChats(s.chats, people, roles), [s.chats, people, roles]);
   const counts = useMemo(() => folderCounts(s.chats, people, roles), [s.chats, people, roles]);
-  const { limit, more } = useMoreRows(rows.length, `${folder}|${query}`, undefined, view.shown);
+  const sides = useMemo(() => sideCounts(s.chats, people, roles), [s.chats, people, roles]);
+  const pickSide = (v: ChatSide) => {
+    if (v === side) return;
+    haptic('selection');
+    setSide(v);
+  };
+  const { limit, more } = useMoreRows(rows.length, `${side}|${folder}|${query}`, undefined, view.shown);
   view.shown = Math.min(limit, rows.length);
   // A phone (v0.84): the list on the screen's plain colour, as WhatsApp's (no group card, no glow).
   useLayoutEffect(() => {
@@ -479,7 +498,7 @@ function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<strin
   const failed = !!s.chatsFailed && !s.chatsLoading;
   const head = (
     <>
-      {/* «Выбрать» on the left (while picking: «Выбрано N» and «Отмена»), «Только гараж» on the right. */}
+      {/* «Выбрать» on the left (while picking: «Выбрано N» and «Отмена»), «Гараж · Личные» on the right (02/12/2026). */}
       <div className="wa-list-tools" data-picking={picking || undefined}>
         {picking ? (
           <>
@@ -495,6 +514,10 @@ function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<strin
             <Button variant="subtle" size="compact-md" leftSection={<IconListCheck size={18} />} onClick={() => setPicking(true)} data-wa-pick>
               {t('wa.tags.pick')}
             </Button>
+            {/* The garage's chats or one's own — the same segmented control as the job's two views; a side's unread, a number. */}
+            <div className="wa-sides" data-wa-sides={side}>
+              <ScrollTabs segmented mb="0" value={side} onChange={(v) => pickSide(v as ChatSide)} items={CHAT_SIDES.map((k) => ({ value: k, label: t(`wa.side.${k}`), count: sides[k] || undefined }))} />
+            </div>
           </>
         )}
       </div>
@@ -507,7 +530,7 @@ function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<strin
         </div>
       )}
       {/* «Свои сверху» (series 6): the garage's own chats as chips over the folders — a tap opens the chat. */}
-      {own.length > 0 && !query.trim() && (
+      {side === 'garage' && own.length > 0 && !searching && (
         <div className="wa-own fade-row" data-own-swipe data-wa-own>
           {own.map((c) => (
             <button key={c.id} type="button" className="chip wa-own-chip" onClick={() => onOpen(c)} data-wa-own-chat={c.id}>
@@ -518,7 +541,7 @@ function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<strin
         </div>
       )}
       {/* «Две папки» (series 5): «Клиенты · Поставщики»; a search goes through every chat, so the folders step aside for it. */}
-      {!query.trim() && (
+      {side === 'garage' && !searching && (
         <div className="wa-folders" role="tablist" data-own-swipe>
           {CHAT_FOLDERS.map((k) => (
             <button
@@ -575,9 +598,15 @@ function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<strin
             icon={IconSearch}
             title={t('wa.noFound')}
             action={
-              <Button variant="subtle" onClick={() => setQuery('')} data-wa-clear>
-                {t('wa.clearSearch')}
-              </Button>
+              elsewhere > 0 ? (
+                <Button variant="light" onClick={() => pickSide(otherSide)} data-wa-elsewhere>
+                  {t(`wa.side.also.${otherSide}`, { n: elsewhere })}
+                </Button>
+              ) : (
+                <Button variant="subtle" onClick={() => setQuery('')} data-wa-clear>
+                  {t('wa.clearSearch')}
+                </Button>
+              )
             }
           />
         ) : (
@@ -585,7 +614,7 @@ function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<strin
         )
       ) : (
         <>
-          <List className={query.trim() ? 'wa-chats' : 'wa-chats wa-in-folder'}>
+          <List className={searching ? 'wa-chats' : 'wa-chats wa-in-folder'}>
             {rows.slice(0, limit).map((c) => (
               <ChatRow
                 key={c.id}
@@ -606,6 +635,14 @@ function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<strin
             ))}
             {more()}
           </List>
+          {/* The search found some on the other side too: there in a tap, the search kept. */}
+          {elsewhere > 0 && limit >= rows.length && (
+            <Group justify="center" py="sm">
+              <Button variant="subtle" onClick={() => pickSide(otherSide)} data-wa-elsewhere>
+                {t(`wa.side.also.${otherSide}`, { n: elsewhere })}
+              </Button>
+            </Group>
+          )}
         </>
       )}
       {picking && (
