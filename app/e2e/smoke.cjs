@@ -184,7 +184,7 @@ async function launchBrowser() {
   await step('new order', async () => {
     // Fast check-in: the plate first, make and model from chips, the customer is optional.
     await page.goto(BASE + '#/orders/new');
-    await page.getByLabel('Код').fill('B');
+    await page.getByRole('textbox', { name: 'Код', exact: true }).fill('B');
     // Typed as fast as a thumb types: every digit stays (v0.20 — the iPhone lost some while the page was busy).
     await page.getByLabel('Номер').pressSequentially('55555', { delay: 12 });
     if ((await page.getByLabel('Номер').inputValue()) !== '55555') throw new Error('fast typing lost digits: ' + (await page.getByLabel('Номер').inputValue()));
@@ -3573,7 +3573,7 @@ async function launchBrowser() {
     const back = `${today.slice(0, 8)}${String(day).padStart(2, '0')}`;
     const earlier = back < today;
     await page.goto(BASE + '#/orders/new');
-    await page.getByLabel('Код').fill('Q');
+    await page.getByRole('textbox', { name: 'Код', exact: true }).fill('Q');
     await page.getByLabel('Номер').pressSequentially('55443', { delay: 12 });
     await front('button.day-pill-input').click();
     await page.locator('button.mantine-DatePickerInput-day:not([data-outside])').filter({ hasText: new RegExp(`^${day}$`) }).first().click();
@@ -3607,7 +3607,7 @@ async function launchBrowser() {
     await dlg.waitFor({ state: 'detached' });
     // The same car again: «Принять» makes a second job (the open one a tap away).
     await page.goto(BASE + '#/orders/new');
-    await page.getByLabel('Код').fill('Q');
+    await page.getByRole('textbox', { name: 'Код', exact: true }).fill('Q');
     await page.getByLabel('Номер').pressSequentially('55443', { delay: 12 });
     await page.getByText(/Уже в работе: заказ №/).waitFor();
     await shot('46c-second-job');
