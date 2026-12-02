@@ -35,8 +35,12 @@ import { lineOf, quiet } from './workNotes';
  * the AI wrote of them and their photos, into the garage's own notes; off — «WhatsApp сам → Переписка с клиентами».
  */
 
-/** How long a customer's chat is to be quiet before its talk is read (a customer writes in bursts, and answers come). */
-export const CLIENT_QUIET_MS = 5 * 60_000;
+/**
+ * How long a customer's chat is to be quiet before its talk is read (a customer writes in bursts, and answers come). v1.28 (the
+ * owner, 02/12: «ИИ обрабатывает ответы… клиентов очень долго… нужна моментальность»): 45 s — until v1.28 five minutes, the
+ * note came some 5½ minutes after the customer's last word. A talk that goes on is read again from where it was read.
+ */
+export const CLIENT_QUIET_MS = 45_000;
 /** Read at once, however busy the talk, past this many new messages. */
 const MANY = 30;
 /** The first time a chat is read: the last day only. */
@@ -206,7 +210,7 @@ export function startClientNotes() {
         setTimeout(() => {
           later.delete(chat);
           void readClientChat(chat).catch(() => 0);
-        }, CLIENT_QUIET_MS + 15_000),
+        }, CLIENT_QUIET_MS + 5_000),
       );
     }
     if (ev.t === 'state' && ev.state.phase === 'ready') {
@@ -215,4 +219,12 @@ export function startClientNotes() {
     }
   });
   setInterval(() => document.visibilityState === 'visible' && void sweepClientChats().catch(() => 0), 10 * 60_000);
+  // v1.28: back on the screen (an iPhone runs nothing in the background) — the talk had meanwhile, once in two minutes at most.
+  let backAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !waReady() || Date.now() - backAt < 2 * 60_000) return;
+    backAt = Date.now();
+    clearTimeout(sweepSoon);
+    sweepSoon = setTimeout(() => void sweepClientChats().catch(() => 0), 5_000);
+  });
 }

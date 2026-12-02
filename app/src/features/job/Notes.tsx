@@ -3,6 +3,7 @@ import {
   IconArrowBackUp,
   IconArrowForwardUp,
   IconArrowUp,
+  IconBrandWhatsapp,
   IconCamera,
   IconCheck,
   IconCopy,
@@ -483,6 +484,23 @@ function NoteFromAi({ from, span }: { from: 'work' | 'client'; span: string }) {
   );
 }
 
+/**
+ * v1.28: a supplier's answer copied as written (services/waAsk.ts) — «Поставщик · NOOR PARTS» over its words; written down by
+ * the AI from a voice message or a picture — its mark and how it came.
+ */
+function NoteFromSupplier({ said }: { said: NonNullable<JobNote['said']> }) {
+  const { t } = useTranslation();
+  return (
+    <span className="note-ai" data-note-said>
+      {said.how ? <AiMark size={14} /> : <IconBrandWhatsapp size={14} stroke={1.8} aria-hidden />}
+      <span className="note-said-who">
+        {t('notes.fromSupplier', { who: said.who })}
+        {said.how && ` · ${t(`notes.heard.${said.how}`)}`}
+      </span>
+    </span>
+  );
+}
+
 const Bubble = memo(function Bubble({ n, tail, gap, voice, rate, quote, picking, picked, onPlay, onSeek, onRate, onPhoto, onVideo, onHold, onPick, onReply, onQuote }: BubbleProps) {
   const { t } = useTranslation();
   const press = useLongPress(() => onHold(n));
@@ -547,9 +565,11 @@ const Bubble = memo(function Bubble({ n, tail, gap, voice, rate, quote, picking,
             </div>
           </>
         ) : (
-          <div className="note-bubble" data-tail={tail || undefined} data-kind={n.kind} data-note-ai={n.ai?.from}>
+          <div className="note-bubble" data-tail={tail || undefined} data-kind={n.kind} data-note-ai={n.ai?.from ?? (n.said ? 'supplier' : undefined)}>
             {/* v1.12: written by the AI out of the work group's talk */}
             {n.ai && <NoteFromAi from={n.ai.from} span={n.ai.span} />}
+            {/* v1.28: a supplier's answer as written */}
+            {!n.ai && n.said && <NoteFromSupplier said={n.said} />}
             {q}
             {n.kind === 'voice' ? (
               <VoiceNote n={n} voice={voice} rate={rate} onPlay={onPlay} onSeek={onSeek} onRate={onRate} consumeClick={press.consumeClick} held={press.held} time={time} />

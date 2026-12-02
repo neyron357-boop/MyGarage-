@@ -1,5 +1,5 @@
 import { ActionIcon, Box, Button, Group, Modal, Stack } from '@mantine/core';
-import { IconAdjustmentsHorizontal, IconArchive, IconArrowBackUp, IconCheck, IconChevronRight, IconFilter, IconFilterFilled, IconLayoutGrid, IconX, IconCar, IconExternalLink, IconLayoutKanban, IconPlus, IconUser, IconUserDollar } from '@tabler/icons-react';
+import { IconAdjustmentsHorizontal, IconArchive, IconArrowBackUp, IconCheck, IconChevronRight, IconFilter, IconFilterFilled, IconLayoutGrid, IconX, IconCar, IconExternalLink, IconLayoutKanban, IconPlus, IconUserDollar } from '@tabler/icons-react';
 import { boardMatches } from '../../domain/boardSearch';
 import { jobOpenedAt } from '../../ui/recentJobs';
 import { SearchResults } from '../search/SearchPage';
@@ -22,7 +22,7 @@ import { loadDebtors } from '../../services/debts';
 import { archiveJob, phaseOf, setBoardStatus } from '../../services/flow';
 import { bundleAmountDue, loadOrderBundles, loadRowBundles, prefetchBundle, type OrderBundle } from '../../services/orders';
 import { useBoardView, type BoardTab } from '../../ui/boardView';
-import { EmptyState, List, ListRow, MediaImage, Money, PageHeader, PageSkeleton, PlateText, SearchField, StickyBar, undoToast, type TabItem } from '../../ui/components';
+import { EmptyState, List, ListRow, MediaImage, Money, PageHeader, PersonAvatar, PageSkeleton, PlateText, SearchField, StickyBar, undoToast, type TabItem } from '../../ui/components';
 import { StockCar } from '../../ui/StockCar';
 import { DataTable, type Column } from '../../ui/DataTable';
 import { DeskMenu, type DeskMenuItem } from '../../ui/desk';
@@ -102,14 +102,16 @@ const QUICK_STEPS: Filter[] = ['booked', 'pay'];
  * v1.19 (the owner: «если заказы ждут оплаты — только во вкладке «Оплата»; можно вообще убрать «Все» — заказы в своих вкладках»;
  * «чтобы можно было менять статусы и каждый отображался в своей вкладке правильно»): on top of a phone's board — «Все» (every
  * car but those awaiting their money), its places «В работе · Ожидание · Заявки · Запись · Оплата» (domain/boardStatus.ts
- * `boardPlaceOf`: each job in exactly one), then the customers with two jobs or more, «Архив» last. «Заявки» and «Запись» are
- * there while they have cars.
+ * `boardPlaceOf`: each job in exactly one), «Архив» last. «Заявки» is there while it has cars.
+ * v1.30 (the owner's note #34, 02/12: «размести вкладки клиентов как-то отдельно, появление как-то по-другому… где вкладка
+ * букинг»): «Запись» always (an empty one was gone from the row, and the bookings with it); the customers with two jobs or
+ * more — a row of their own under the places, each a person (initials, name, how many), as the mechanics on a job.
  */
 const QUICK_PLACES: { tab: Filter; place: BoardPlace; always?: true }[] = [
   { tab: 'inwork', place: 'work', always: true },
   { tab: 'waiting', place: 'wait', always: true },
   { tab: 'requests', place: 'request' },
-  { tab: 'booked', place: 'booked' },
+  { tab: 'booked', place: 'booked', always: true },
   { tab: 'pay', place: 'pay', always: true },
 ];
 const QUICK_TABS: Filter[] = ['all', ...QUICK_PLACES.map((p) => p.tab), 'archive'];
@@ -384,12 +386,15 @@ export function BoardPage() {
   // past the screen's edge, and nothing on the board said where one was. Its row slides to it (sideways only).
   useEffect(() => {
     if (!mobile) return;
-    const row = document.querySelector<HTMLElement>('.screen[data-role="top"] [data-board-quick]');
-    const chip = row?.querySelector<HTMLElement>('.chip[data-active="true"]');
-    if (!row || !chip) return;
-    const left = chip.getBoundingClientRect().left - row.getBoundingClientRect().left + row.scrollLeft;
-    if (left >= row.scrollLeft && left + chip.offsetWidth <= row.scrollLeft + row.clientWidth) return;
-    row.scrollTo({ left: Math.max(0, left - (row.clientWidth - chip.offsetWidth) / 2), behavior: 'smooth' });
+    // (v1.30: and the customers' row under it)
+    for (const row of document.querySelectorAll<HTMLElement>('.screen[data-role="top"] :is([data-board-quick], [data-board-people])')) {
+      const chip = row.querySelector<HTMLElement>('.chip[data-active="true"]');
+      if (!chip) continue;
+      const left = chip.getBoundingClientRect().left - row.getBoundingClientRect().left + row.scrollLeft;
+      // (the row's last 28 px fade out — a chip under them is not in sight)
+      if (left >= row.scrollLeft && left + chip.offsetWidth <= row.scrollLeft + row.clientWidth - 28) continue;
+      row.scrollTo({ left: Math.max(0, left - (row.clientWidth - chip.offsetWidth) / 2), behavior: 'smooth' });
+    }
   }, [tabNow, mobile, data]);
   if (!data) return <PageSkeleton />;
   const { bundles, covers } = data;
@@ -600,7 +605,7 @@ export function BoardPage() {
       {mobile ? (
         <>
           {findBar}
-          {/* v1.19: «Все» (but those awaiting their money), the places, the customers with two jobs or more, «Архив» — one tap */}
+          {/* v1.19: «Все» (but those awaiting their money), the places, «Архив» — one tap; v1.30: the customers — their own row */}
           {!finding && !picking && (
             <div className="chip-row fade-row board-quick" role="tablist" aria-label={t('board.filters')} data-board-quick>
               <button type="button" role="tab" aria-selected={tabNow === 'all'} className="chip" data-active={tabNow === 'all'} data-quick="all" onClick={() => (setFilter('all'), haptic('selection'))}>
@@ -620,20 +625,26 @@ export function BoardPage() {
                   </button>
                 );
               })}
+              <button type="button" role="tab" aria-selected={archive} className="chip" data-active={archive} data-quick="archive" onClick={() => (setFilter(archive ? home : 'archive'), haptic('selection'))}>
+                {t('board.archive')}
+              </button>
+            </div>
+          )}
+          {/* v1.30: the customers with two jobs or more — a row of their own, each a person */}
+          {!finding && !picking && many.length > 0 && (
+            <div className="chip-row fade-row board-people" role="tablist" aria-label={t('nav.customers')} data-board-people>
               {many.map((c) => {
                 const tab: Filter = `c:${c.customerId}`;
                 const on = filter === tab;
+                const b = c.jobs[0].b;
                 return (
                   <button key={tab} type="button" role="tab" aria-selected={on} className="chip board-quick-customer" data-active={on} data-quick-customer={c.customerId} onClick={() => (setFilter(on ? home : tab), haptic('selection'))}>
-                    <IconUser size={14} stroke={2.2} aria-hidden />
-                    <span className="board-quick-name">{customerName(c.jobs[0].b)}</span>
+                    <PersonAvatar name={customerName(b)} company={b.customer.type === 'company'} size={24} />
+                    <span className="board-quick-name">{customerName(b)}</span>
                     <span className="chip-count">{c.jobs.length}</span>
                   </button>
                 );
               })}
-              <button type="button" role="tab" aria-selected={archive} className="chip" data-active={archive} data-quick="archive" onClick={() => (setFilter(archive ? home : 'archive'), haptic('selection'))}>
-                {t('board.archive')}
-              </button>
             </div>
           )}
           {/* v1.19: a customer's tab — who, how many, what is due, their card one tap away */}

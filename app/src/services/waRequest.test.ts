@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
+import { dubaiAt, dubaiDate, shiftDay } from '../domain/dates';
 import { byPosition } from '../domain/items';
 import { optionItems } from '../domain/quoteOptions';
 import { requestPlan } from '../domain/waRequest';
@@ -180,6 +181,81 @@ describe('a job made of a WhatsApp request', () => {
       msgs = [...msgs, { id: 'false_c_4', chat: BOSS, t: now, me: false, type: 'chat', text: 'thanks', ack: 0 } as WaMessage];
       await considerChat(BOSS);
       expect(asked).toEqual([]);
+    } finally {
+      (globalThis as { localStorage?: unknown }).localStorage = was;
+      setAiTransport(undefined);
+      setClaimTransport(undefined);
+      setWaTransport(undefined);
+    }
+  });
+});
+
+describe('v1.30 (the owner’s note #34): a booking from the chat, and a request said in pieces', () => {
+  const CUST = '971500000077@c.us';
+  const play = (msgs: () => WaMessage[]) =>
+    setWaTransport(async (path: string, init: WaCallInit) => {
+      if (path === 'status') return { available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: 1, unread: 0 };
+      if (path === 'chats') return { chats: [{ id: CUST, name: 'Ali', group: false, phone: '971500000077', unread: 1, t: Date.now(), archived: false, pinned: false, muted: false, self: false, last: null }], total: 1, unread: 1 };
+      if (path === 'messages') return { messages: init.query?.chat === CUST ? msgs() : [], more: false };
+      throw new Error('not played: ' + path);
+    });
+
+  it('a booking: the job is in «Запись» on its day and time (not «Заявки»); the same car’s request becomes the booking', async () => {
+    const at = dubaiAt(shiftDay(dubaiDate(new Date()), 1), 10);
+    const made = (await makeRequestJob({ ...plan('22222'), bookedFor: at }, chat, false, 'tomorrow 10am', 'false_x_D1'))!;
+    expect(made.booked).toBe(true);
+    const order = (await db.orders.get(made.orderId))!;
+    expect([order.stage, order.boardTab, order.bookedFor]).toEqual(['booked', undefined, at]);
+    // A request of another car, then its booking said: the same job, booked, out of «Заявки».
+    const req = (await makeRequestJob(plan('33333'), chat, false, 'brakes', 'false_x_D2'))!;
+    expect((await db.orders.get(req.orderId))!.boardTab).toBe('request');
+    const later = (await makeRequestJob({ ...plan('33333'), lines: [], bookedFor: at }, chat, false, 'tomorrow 10', 'false_x_D3'))!;
+    expect([later.orderId, later.merged, later.booked]).toEqual([req.orderId, true, true]);
+    const moved = (await db.orders.get(req.orderId))!;
+    expect([moved.boardTab, moved.bookedFor]).toEqual([undefined, at]);
+  });
+
+  it('read 4 s after the last message: a car said first and the work after — one request, the pieces looked at together', async () => {
+    const kept = new Map<string, string>();
+    const was = (globalThis as { localStorage?: unknown }).localStorage;
+    (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
+    try {
+      let msgs: WaMessage[] = [];
+      play(() => msgs);
+      await refreshWa();
+      const { loadChats } = await import('./whatsapp');
+      await loadChats(true);
+      const asked: string[][] = [];
+      const tomorrow = shiftDay(dubaiDate(new Date()), 1);
+      setAiTransport(async (path, body) => {
+        if (path !== 'request') throw new Error('not played: ' + path);
+        const texts = (body as { texts: string[] }).texts;
+        asked.push(texts);
+        return { isRequest: true, car: { make: 'Toyota', model: 'Camry', plate: { emirate: 'DXB', code: 'K', number: '44444' } }, items: [{ name: 'Front brake pads', kind: 'part' }], owner: '', picture: '', when: { date: tomorrow, time: '10:00' }, confidence: 0.9 };
+      });
+      setClaimTransport(async () => true);
+      const now = Date.now();
+      // The car alone: nothing asked of it (nothing is asked) — and nothing lost.
+      msgs = [{ id: 'false_p_1', chat: CUST, t: now - 30_000, me: false, type: 'chat', text: 'My Toyota Camry DXB K 44444', ack: 0 } as WaMessage];
+      await considerChat(CUST);
+      expect(asked).toEqual([]);
+      // «ok» — nothing.
+      msgs = [...msgs, { id: 'false_p_2', chat: CUST, t: now - 20_000, me: false, type: 'chat', text: 'ok', ack: 0 } as WaMessage];
+      await considerChat(CUST);
+      expect(asked).toEqual([]);
+      // The work and the day: asked with the car said before.
+      msgs = [...msgs, { id: 'false_p_3', chat: CUST, t: now, me: false, type: 'chat', text: 'need to change front brake pads, can I come tomorrow 10am?', ack: 0 } as WaMessage];
+      await considerChat(CUST);
+      expect(asked).toHaveLength(1);
+      expect(asked[0][0]).toBe('My Toyota Camry DXB K 44444');
+      expect(asked[0].at(-1)).toMatch(/tomorrow 10am/);
+      const job = (await db.orders.toArray()).find((o) => o.fromChat?.chat === CUST)!;
+      expect([job.stage, job.boardTab, job.bookedFor]).toEqual(['booked', undefined, dubaiAt(tomorrow, 10)]);
+      expect(job.complaint).toMatch(/^My Toyota Camry DXB K 44444 · ok · need to change/);
+      // «thanks» after it — nothing asked, the conversation that made the job not looked at again.
+      msgs = [...msgs, { id: 'false_p_4', chat: CUST, t: now + 5_000, me: false, type: 'chat', text: 'thanks', ack: 0 } as WaMessage];
+      await considerChat(CUST);
+      expect(asked).toHaveLength(1);
     } finally {
       (globalThis as { localStorage?: unknown }).localStorage = was;
       setAiTransport(undefined);

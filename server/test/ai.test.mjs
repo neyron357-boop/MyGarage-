@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { builtWhere, createAi, parseJson, pictureLines } from '../src/ai.mjs';
+import { builtWhere, createAi, dubaiMoment, parseJson, pictureLines } from '../src/ai.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-ai-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -182,6 +182,23 @@ describe('the AI', () => {
     await ai.request({ texts, image });
     assert.equal(seen.filter((x) => /generateContent/.test(x.url)).length, 1);
     await assert.rejects(ai.request({ texts: [] }), /no messages/);
+  });
+
+  it('v1.30: a booking — the day the last message was sent is in the question («tomorrow» from it), «when» always answered', async () => {
+    assert.equal(dubaiMoment(Date.parse('2026-12-02T10:15:00Z')), 'Wednesday 2026-12-02 14:15');
+    assert.equal(dubaiMoment(Date.parse('2026-12-05T21:30:00Z')), 'Sunday 2026-12-06 01:30');
+    const { f, seen } = fake([[/gemini-3.5-flash-lite/, () => answer({ isRequest: true, car: { make: 'Toyota', model: 'Camry' }, items: [], when: { date: '2026-12-03', time: '10:00' }, confidence: 0.9 })]]);
+    const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });
+    const texts = ['Camry DXB K 55555 comes tomorrow at 10'];
+    const r = await ai.request({ texts, sent: Date.parse('2026-12-02T10:15:00Z') });
+    assert.deepEqual(r.when, { date: '2026-12-03', time: '10:00' });
+    const ask = seen.find((x) => /generateContent/.test(x.url));
+    assert.match(ask.body.contents[0].parts[0].text, /the last one was sent Wednesday 2026-12-02 14:15 \(Dubai time\)/);
+    assert.ok(ask.body.generationConfig.responseSchema?.required?.includes('when') || JSON.stringify(ask.body.generationConfig).includes('"when"'));
+    // The same words sent another day — asked again (their «tomorrow» is another day); the same day — not.
+    await ai.request({ texts, sent: Date.parse('2026-12-02T10:15:00Z') });
+    await ai.request({ texts, sent: Date.parse('2026-12-04T10:15:00Z') });
+    assert.equal(seen.filter((x) => /generateContent/.test(x.url)).length, 2);
   });
 
   it('a device may ask 120 times a minute (a long list of parts is asked at once)', () => {

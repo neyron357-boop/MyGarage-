@@ -400,6 +400,13 @@ export function kindOnly(text: string): OfferKind | undefined {
 }
 
 /**
+ * v1.04: «CAN YOU SEND ME RECIPE FOR 358 PLZ», bank details — the money of a bill, not a part's price («TRANSFER CASE OIL»
+ * is a part).
+ */
+const BILL_TALK = /\b(receipts?|recipe|reciept|invoices?|bills?|payments?|iban|bank|balance|paid|account\s*(?:no|number|details))\b|\btransfer(?:red)?\s+(?:the|money|amount|it|from|to)\b/i;
+export const billTalk = (text: string): boolean => BILL_TALK.test(clean(text));
+
+/**
  * A supplier's message read against the request it answers: for each part — its offers (price, kind, VAT, when, a
  * note) or «not available». `make` — the car's make (its own brand is the original).
  */
@@ -408,9 +415,7 @@ export function parseReply(text: string, ask: AskLine[], opts: { make?: string; 
   if (!ask.length) return out;
   const all = clean(text);
   if (ACK.test(all.trim())) return { ...out, ack: true };
-  // v1.04: «CAN YOU SEND ME RECIPE FOR 358 PLZ», bank details — the money of a bill, not a part's price
-  // («TRANSFER CASE OIL» is a part)
-  if (/\b(receipts?|recipe|reciept|invoices?|bills?|payments?|iban|bank|balance|paid|account\s*(?:no|number|details))\b|\btransfer(?:red)?\s+(?:the|money|amount|it|from|to)\b/i.test(all)) return { ...out, unmatched: [all.trim()] };
+  if (BILL_TALK.test(all)) return { ...out, unmatched: [all.trim()] };
   const raw = all.split('\n').map((l) => l.trim());
   // What holds for the whole message: «+TAX» or «ORIGINAL» on a line of its own.
   const lines: string[] = [];

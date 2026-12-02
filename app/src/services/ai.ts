@@ -94,7 +94,7 @@ export type AiNotice =
   | { kind: 'name'; itemId: string; from: string; to: string; undo: () => Promise<void> }
   /** A supplier's receipt read and recorded as an expense (v0.50, services/receipts.ts). */
   /** A customer's request in WhatsApp made a job of «Заявки» (v0.90, services/waRequest.ts). */
-  | { kind: 'request'; orderId: string; number: number; car: string; undo: () => Promise<void> }
+  | { kind: 'request'; orderId: string; number: number; car: string; /** v1.30: a booking — when the car comes. */ booked?: string; undo: () => Promise<void> }
   | { kind: 'expense'; expenseId: string; amountFils: number; vendor?: string; date: string; dateSure: boolean; method?: string; methodSure?: boolean; job?: { number: number; car: string }; supplier?: { name: string; added: boolean }; items: number; close: boolean; undo: () => Promise<void> };
 
 const listeners = new Set<(n: AiNotice) => void>();

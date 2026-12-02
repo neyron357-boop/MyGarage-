@@ -45,13 +45,12 @@ function audio(): AudioContext | undefined {
   const C = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!C) return undefined;
   try {
-    if (!ctx) {
-      // v1.19.7: the interface's sounds are «ambient» (Safari 16.4+): they mix with the phone's music and the silent switch silences
-      // them, as the iPhone's own clicks.
-      const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
-      if (session) session.type = 'ambient';
-      ctx = new C();
-    }
+    // The page's audio session is never set here (v1.26.2, «голосовая запись не работает»). Web Audio alone is already «ambient»
+    // on the iPhone (WebKit picks AmbientSound for it: it mixes with the phone's music, the silent switch silences it). v1.19.7
+    // set `navigator.audioSession.type = 'ambient'` at the first touch: WebKit puts that override before the capture's
+    // PlayAndRecord, so the microphone recorded nothing (notes, dictated lines, WhatsApp voice, a video's sound) and voice notes
+    // and videos went silent with the switch. Not to bring back.
+    if (!ctx) ctx = new C();
   } catch {
     return undefined;
   }

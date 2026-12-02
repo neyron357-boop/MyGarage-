@@ -99,9 +99,14 @@ async function seed(page) {
         check(/Urvan/.test(pay) && !/Hiace|Yaris|Rio/.test(pay), 'phone: «Оплата» — the invoiced job only');
         await shot('02-pay');
         // п. 9: the customer's tab
-        const cust = quick.locator(`[data-quick-customer="${s.customer}"]`);
-        check((await cust.count()) === 1, 'phone: a tab for the customer with three jobs');
-        check((await quick.locator('[data-quick-customer]').count()) === 1, 'phone: none for the customer with one job');
+        // v1.30 (#34): «Запись» always among the places; the customers — a row of their own under them, each a person
+        check((await quick.locator('[data-quick="booked"]').count()) === 1, 'phone: «Запись» with no car booked');
+        check((await quick.locator('[data-quick-customer]').count()) === 0, 'phone: no customer among the places');
+        const people = top('[data-board-people]');
+        const cust = people.locator(`[data-quick-customer="${s.customer}"]`);
+        check((await cust.count()) === 1 && (await cust.locator('.person-avatar').count()) === 1, 'phone: a tab for the customer with three jobs — a person, in their own row');
+        check((await people.locator('[data-quick-customer]').count()) === 1, 'phone: none for the customer with one job');
+        await shot('02b-customers-row');
         await tap(cust);
         await page.waitForTimeout(700);
         const mine = await page.evaluate(() => document.querySelector('.screen[data-role="top"] .tab-panel')?.textContent ?? '');

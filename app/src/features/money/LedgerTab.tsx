@@ -24,6 +24,7 @@ import { ShareEntryButton } from './ShareEntry';
 import { PaperLines } from './PaperLines';
 import { EntrySheet, expenseCatOrder, IncomeChips, LinkPicker, PURSE_ICON, PursePicker, SplitParts, useIncomeCategories, useIncomeLabel, wayLabel, type EntryPreset } from './MoneyEntry';
 import { ExpenseOwedTo, OwedName } from './OwedTo';
+import { ExpenseSeller } from './ExpenseSeller';
 import { Proofs } from './Proofs';
 import { SalaryEntryBlock, salaryLabel } from './Salaries';
 import { SheetFor } from '../../ui/lazy';
@@ -362,6 +363,8 @@ export function EntryDetails({
             ))}
           </div>
         )}
+        {/* Who sold it — put right by hand (v1.26.1, ZIP 02/12 #32: the AI may name the seller wrong). */}
+        {relinkable && entry.source === 'expense' && <ExpenseSeller expenseId={entry.id} />}
         {relinkable && <LinkPicker value={{ orderId: entry.orderId, vehicleId: entry.vehicleId, customerId: entry.customerId }} onChange={relink} />}
         {relinkable && !!suggest?.length && (
           <div className="chip-row" aria-label={t('ledger.otherJobs')} data-suggest-jobs>

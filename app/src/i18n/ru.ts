@@ -1904,6 +1904,9 @@ export const ru = {
     changedCategory: 'Категория изменена',
     changedAmount: 'Сумма: {{sum}}',
     changedLink: 'Привязка изменена',
+    // v1.26.1 (ZIP 02/12, #32): поставщик расхода — руками.
+    changedSeller: 'Поставщик: {{name}}',
+    sellerOff: 'Поставщик убран',
     unlinked: 'Отвязано',
     unlink: 'Отвязать',
     addProof: 'Добавить фото',
@@ -2290,6 +2293,9 @@ export const ru = {
       paymentBody: '{{car}} · должен {{due}} → Записать',
       request: '🆕 Заявка: {{car}}',
       requestBody: '{{who}} · строк: {{n}}',
+      // v1.30: запись из чата — машина приедет в этот день и час
+      booking: '📅 Запись: {{car}}',
+      bookingBody: '{{who}} · {{when}}',
     },
     planTitle: 'В плане дня',
     nowTitle: 'Сразу, в своё время',
@@ -2915,6 +2921,9 @@ export const ru = {
     // v1.12: заметка ИИ из разговора рабочей группы
     fromWork: 'Рабочая группа · {{span}}',
     fromClient: 'Чат с клиентом · {{span}}',
+    // v1.28: ответ поставщика, скопированный в заметки как написан
+    fromSupplier: 'Поставщик · {{who}}',
+    heard: { voice: 'голосовое', photo: 'фото', file: 'PDF' },
     title: 'Заметки',
     add: 'Заметка',
     voice: 'Голосовое',
@@ -3393,6 +3402,7 @@ export const ru = {
     carPhoto: 'Машина по фото',
     // v0.90: a customer's request in WhatsApp made a job of «Заявки».
     requestTitle: 'Заявка из WhatsApp',
+    bookingTitle: 'Запись из WhatsApp',
     checkTitle: 'Фото или VIN?',
     checkPill: 'Фото ≠ VIN',
     byPhotoShort: 'Фото',

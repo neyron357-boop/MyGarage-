@@ -558,6 +558,10 @@ html.desk .chip {
 html.desk .chip-row {
   gap: 6px;
 }
+/* Whose payments (v1.26.1, ZIP 02/12 #33): the window has room — a company's name whole, a longer one cut inside its capsule. */
+html.desk .pays-who .chip.chip-supplier {
+  max-width: 380px;
+}
 /* Tabs inside a screen: a segmented control of a desktop app — a grey track, the chosen one white. */
 html.desk .scroll-tabs {
   width: fit-content;

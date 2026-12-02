@@ -2,7 +2,7 @@ import { notifications } from '@mantine/notifications';
 import { IconCar } from '@tabler/icons-react';
 import { useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { dayShort, dubaiDate } from '../../domain/dates';
+import { dayShort, dubaiDate, whenParts } from '../../domain/dates';
 import { formatAed } from '../../domain/money';
 import { UNDO_MS } from '../../ui/components';
 import { useLang } from '../../ui/hooks';
@@ -46,11 +46,13 @@ export function AiNotices() {
             </span>
           );
         } else if (n.kind === 'request') {
-          // A customer's request in WhatsApp made a job of «Заявки» (v0.90, #69): a tap — the job.
-          title = t('ai.requestTitle');
+          // A customer's request in WhatsApp made a job of «Заявки» (v0.90, #69): a tap — the job. v1.30: a booking — «Запись»,
+          // and when the car comes.
+          title = n.booked ? t('ai.bookingTitle') : t('ai.requestTitle');
+          const when = n.booked ? whenParts(n.booked, lang) : undefined;
           body = (
             <button type="button" className="ai-toast-main ai-toast-link" data-ai-request={n.orderId} onClick={() => (openRoute(`/orders/${n.orderId}`), notifications.hide(id))}>
-              {[`№${n.number}`, n.car].filter(Boolean).join(' · ')}
+              {[`№${n.number}`, n.car, when && `${when.day || t('common.today')} ${when.time}`].filter(Boolean).join(' · ')}
             </button>
           );
         } else if (n.kind === 'name') {
