@@ -18,6 +18,8 @@ export interface AiCarPhoto {
   make?: string;
   model?: string;
   confidence?: number;
+  /** Its body's paint (v1.38): one of domain/carColor.ts's keys, or "". */
+  color?: string;
 }
 
 /** What the photo says the car is (a model may be unknown: ''). */

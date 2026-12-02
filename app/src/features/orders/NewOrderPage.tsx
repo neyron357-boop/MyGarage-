@@ -37,7 +37,7 @@ import { typedOnly, useAction, useLang, usePhone, useSettings } from '../../ui/h
 import { DeskSplit } from '../../ui/desk';
 import { useTypedValue } from '../../ui/typedValue';
 import { carCheckOf, photoFill, sameMake, type PhotoCar, type VinSaid } from '../../domain/carPhoto';
-import { askCarCheck, CAR_PHOTO_WORK, carPhotoLater, guessCar, takePhotoCar } from '../../services/carPhoto';
+import { askCarCheck, CAR_PHOTO_WORK, carPhotoLater, colorFromPhoto, guessCar, takePhotoCar } from '../../services/carPhoto';
 import { AiMark, useAiWorking } from '../ai/Ai';
 import { CarChoice } from '../ai/CarCheck';
 
@@ -757,7 +757,7 @@ export function NewOrderPage() {
       clearNewOrderDraft();
       // The photo is the car's main photo now (a fresh one of a car in the base takes the place of the old).
       if (shot) {
-        await setCover(o.vehicleId, shot.file).catch(() => undefined);
+        const cover = await setCover(o.vehicleId, shot.file).catch(() => undefined);
         if (shot.id) dropCarShot(shot.id);
         // A new car's make and model off this photo (v0.89), kept for its VIN: chosen here or still in question — as it
         // stands; else its answer (now or when it comes) goes to the car's card.
@@ -766,8 +766,10 @@ export function NewOrderPage() {
           if (g && (chosen.current || clash)) {
             await takePhotoCar(o.vehicleId, g, { checked: chosen.current === 'photo' });
             if (clash) await askCarCheck(o.vehicleId, clash);
-          } else carPhotoLater(o.vehicleId, shot.file);
-        }
+            // Its colour off the same answer (v1.38 — no second question).
+            void colorFromPhoto(o.vehicleId, shot.file, cover?.id);
+          } else carPhotoLater(o.vehicleId, shot.file, cover?.id);
+        } else void colorFromPhoto(o.vehicleId, shot.file, cover?.id);
       }
       // The VIN's photo is the car's VIN photo (its «VIN» chip on the job reads it there again, if it was not sure).
       if (vinShot && !car) await setVinPhoto(o.vehicleId, vinShot.file).catch(() => undefined);

@@ -1,8 +1,11 @@
 import { db } from '../db/db';
+import { PAINTS, paintOf, photoPaint, type PaintKey } from '../domain/carColor';
 import { carCheckOf, photoCar, photoFill, photoProven, sameMake, type AiCarPhoto, type PhotoCar, type VinSaid } from '../domain/carPhoto';
 import { nowIso } from '../domain/dates';
 import type { Vehicle } from '../domain/types';
 import { aiOn, aiReadVinLater, askAi, notifyAi } from './ai';
+import { coverOf } from './cover';
+import { mediaBlob } from './media';
 import { shrinkPhoto } from './photoSize';
 
 /*
@@ -17,10 +20,10 @@ const SIDE = 512;
 /** The work the app shows the AI busy with while it looks (`useAiWorking`). */
 export const CAR_PHOTO_WORK = 'carPhoto';
 
-const asked = new WeakMap<Blob, Promise<PhotoCar | undefined>>();
+const asked = new WeakMap<Blob, Promise<AiCarPhoto | undefined>>();
 
-/** The make and model the AI sees on this photo (asked once per photo; nothing — no server, no key, not sure). */
-export function guessCar(file: Blob): Promise<PhotoCar | undefined> {
+/** What the AI sees on this photo — the car, and (v1.38) its colour — asked once per photo (nothing: no server, no key). */
+function askCarPhoto(file: Blob): Promise<AiCarPhoto | undefined> {
   if (!aiOn() || !file.type.startsWith('image/')) return Promise.resolve(undefined);
   let p = asked.get(file);
   if (!p) {
@@ -31,7 +34,7 @@ export function guessCar(file: Blob): Promise<PhotoCar | undefined> {
         let bin = '';
         for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
         const image = { type: small.type || 'image/jpeg', data: btoa(bin) };
-        return photoCar(await askAi<AiCarPhoto>('car', { image }, CAR_PHOTO_WORK, 45_000));
+        return await askAi<AiCarPhoto>('car', { image }, CAR_PHOTO_WORK, 45_000);
       } catch {
         return undefined;
       }
@@ -39,6 +42,71 @@ export function guessCar(file: Blob): Promise<PhotoCar | undefined> {
     asked.set(file, p);
   }
   return p;
+}
+
+/** The make and model the AI sees on this photo (asked once per photo; nothing — no server, no key, not sure). */
+export async function guessCar(file: Blob): Promise<PhotoCar | undefined> {
+  return photoCar(await askCarPhoto(file));
+}
+
+/** The paint the AI sees on this photo (v1.38; the same question as the make and model — never a second one). */
+export async function guessColor(file: Blob): Promise<PaintKey | undefined> {
+  return photoPaint(await askCarPhoto(file));
+}
+
+/**
+ * The car's colour off its photo (v1.38, the owner: «в зависимости от цвета автомобиля цвет 3D-модельки должен быть таким же;
+ * дай ИИ для определения цвета»): only into an empty colour, with «Отменить»; each photo asked once (`colorAi.photo`).
+ */
+export async function colorFromPhoto(vehicleId: string, file: Blob, photoId?: string): Promise<void> {
+  const v = await db.vehicles.get(vehicleId);
+  if (!v || v.color?.trim() || (photoId && v.colorAi?.photo === photoId)) return;
+  const key = await guessColor(file);
+  const now = await db.vehicles.get(vehicleId);
+  if (!now) return;
+  const color = key ? PAINTS[key].en : undefined;
+  if (now.color?.trim() || !color) {
+    await db.vehicles.update(vehicleId, { colorAi: { ...(photoId ? { photo: photoId } : {}), at: nowIso() } });
+    return;
+  }
+  await db.vehicles.update(vehicleId, { color, colorAi: { ...(photoId ? { photo: photoId } : {}), color, at: nowIso() } });
+  notifyAi({
+    kind: 'car',
+    vehicleId,
+    filled: { color },
+    from: 'photo',
+    undo: async () => {
+      const cur = await db.vehicles.get(vehicleId);
+      if (cur && cur.color === color) await db.vehicles.update(vehicleId, { color: undefined });
+    },
+  });
+}
+
+/** The job card opened on a car whose colour is not known: its main photo asked (once a photo), not waited for. */
+export function colorFromCoverLater(vehicleId: string) {
+  void (async () => {
+    const v = await db.vehicles.get(vehicleId);
+    if (!v || v.color?.trim() || !aiOn()) return;
+    const cover = await coverOf(vehicleId);
+    if (!cover || v.colorAi?.photo === cover) return;
+    const file = await mediaBlob(cover).catch(() => undefined);
+    if (file) await colorFromPhoto(vehicleId, file, cover);
+  })();
+}
+
+/** The colour as the job card draws it: the card's words as a paint (none — the app's grey). */
+export const carPaint = (v: { color?: string } | undefined): PaintKey | undefined => paintOf(v?.color);
+
+/**
+ * The colour chosen by hand in the job card (a paint of the palette — its English name, as the AI writes it), with
+ * «Отменить» from the screen: it gets back the colour as it was (the words it had, or none). Returns that.
+ */
+export async function setCarColor(vehicleId: string, to: PaintKey | { was: string | undefined }): Promise<string | undefined> {
+  const v = await db.vehicles.get(vehicleId);
+  if (!v) return undefined;
+  const color = typeof to === 'string' ? PAINTS[to].en : to.was?.trim() || undefined;
+  await db.vehicles.update(vehicleId, { color });
+  return v.color;
 }
 
 /** This photo was asked about already (the «Новый заказ» form asked it): its answer is used, not asked again. */
@@ -49,10 +117,13 @@ export const guessedFor = (file: Blob): boolean => asked.has(file);
  * of them and no photo said them before; or, when «Новый заказ» asked this photo already, its answer kept for the VIN.
  * Not waited for.
  */
-export function carPhotoLater(vehicleId: string, file: Blob) {
+export function carPhotoLater(vehicleId: string, file: Blob, photoId?: string) {
   void (async () => {
     const v = await db.vehicles.get(vehicleId);
-    if (!v || v.photoAi) return;
+    if (!v) return;
+    // Its colour (v1.38): asked with the make and model when they are asked, else alone — only for an empty colour.
+    if (!v.color?.trim()) void colorFromPhoto(vehicleId, file, photoId);
+    if (v.photoAi) return;
     if (v.make?.trim() && v.model?.trim() && !guessedFor(file)) return;
     const guess = await guessCar(file);
     if (guess) await takePhotoCar(vehicleId, guess);

@@ -6,10 +6,12 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
 import { BODY_SHAPES, bodyShapeOf, damagedParts, orderMarks, partLabelKey, partOfMark, partsOf, type BodyShape } from '../../domain/carBody';
+import { PAINT_KEYS, PAINTS, type PaintKey } from '../../domain/carColor';
 import { formatPlate } from '../../domain/plates';
 import type { DamageMark, DamageType, DamageView, Inspection, Order, Vehicle } from '../../domain/types';
 import { tFor } from '../../i18n';
 import { AppError } from '../../services/errors';
+import { carPaint, colorFromCoverLater, setCarColor } from '../../services/carPhoto';
 import { updateVehicle } from '../../services/customers';
 import { jobCardPdf, openPdf, viewPdf } from '../../services/documents';
 import { addDamageMark, addMarkPhoto, getOrCreateInspection, markPhotos, restoreDamageMark, restoreMarkPhoto, setMarkPart, takeDamageMark, takeMarkPhoto, updateDamageMark } from '../../services/inspections';
@@ -205,18 +207,47 @@ function MarkEditor({ mark, n, shape, locked, onGone }: { mark: DamageMark; n: n
   );
 }
 
-/** The car's body over the 3D car: a pill — its name; a tap — all the bodies to choose from. */
-function BodyPill({ shape, vehicleId }: { shape: BodyShape; vehicleId?: string }) {
+/** A paint's little round (its colour is the data — the car's paint, not a colour of the app). */
+function Swatch({ paint }: { paint?: PaintKey }) {
+  return <span className="jc-swatch" style={paint ? { background: PAINTS[paint].hex } : undefined} data-none={!paint || undefined} aria-hidden />;
+}
+
+/**
+ * The car's body and colour over the 3D car (v1.31; the colour v1.38): two pills — their names; a tap — all to choose from
+ * under them. The colour chosen here (or seen by the AI on the car's photo) is the 3D car's and its PDF's; «Отменить» gets the
+ * words it had back.
+ */
+function LookPills({ shape, vehicle }: { shape: BodyShape; vehicle?: Vehicle }) {
   const { t } = useTranslation();
   const { run } = useAction();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<'body' | 'color' | null>(null);
+  const vehicleId = vehicle?.id;
+  const paint = carPaint(vehicle);
+  // A colour the palette does not know (a wrap, two colours): its words as they are, the car the app's grey.
+  const colorName = paint ? t(`carColor.${paint}`) : vehicle?.color?.trim() || t('jobCard.color');
+  const toggle = (what: 'body' | 'color') => setOpen((v) => (v === what ? null : what));
+  const pickColor = (key: PaintKey) => {
+    setOpen(null);
+    if (!vehicleId || key === paint) return;
+    void run(async () => {
+      const was = await setCarColor(vehicleId, key);
+      undoToast(t('jobCard.colorSet', { color: t(`carColor.${key}`) }), t('common.undo'), () => void run(() => setCarColor(vehicleId, { was })));
+    });
+  };
   return (
     <div className="jc-body-pick" data-open={open || undefined}>
-      <button type="button" className="jc-body-pill glass" aria-expanded={open} aria-label={`${t('jobCard.body')}: ${t(`vehicle.bodyTypes.${shape}`)}`} disabled={!vehicleId} onClick={() => setOpen((v) => !v)}>
-        {t(`vehicle.bodyTypes.${shape}`)}
-        <IconChevronDown size={15} stroke={2.2} aria-hidden />
-      </button>
-      {open && vehicleId && (
+      <div className="jc-look-pills">
+        <button type="button" className="jc-body-pill glass" aria-expanded={open === 'body'} aria-label={`${t('jobCard.body')}: ${t(`vehicle.bodyTypes.${shape}`)}`} disabled={!vehicleId} onClick={() => toggle('body')}>
+          {t(`vehicle.bodyTypes.${shape}`)}
+          <IconChevronDown size={15} stroke={2.2} aria-hidden />
+        </button>
+        <button type="button" className="jc-body-pill jc-color-pill glass" data-color={paint} aria-expanded={open === 'color'} aria-label={`${t('jobCard.color')}: ${colorName}`} disabled={!vehicleId} onClick={() => toggle('color')}>
+          <Swatch paint={paint} />
+          <span className="jc-color-name">{colorName}</span>
+          <IconChevronDown size={15} stroke={2.2} aria-hidden />
+        </button>
+      </div>
+      {open === 'body' && vehicleId && (
         <div className="chip-row jc-bodies fade-row fade-enter" aria-label={t('jobCard.body')}>
           {BODY_SHAPES.map((b) => (
             <button
@@ -225,11 +256,21 @@ function BodyPill({ shape, vehicleId }: { shape: BodyShape; vehicleId?: string }
               className="chip"
               data-active={b === shape}
               onClick={() => {
-                setOpen(false);
+                setOpen(null);
                 if (b !== shape) void run(() => updateVehicle(vehicleId, { type: b }));
               }}
             >
               {t(`vehicle.bodyTypes.${b}`)}
+            </button>
+          ))}
+        </div>
+      )}
+      {open === 'color' && vehicleId && (
+        <div className="chip-row jc-bodies jc-colors fade-row fade-enter" aria-label={t('jobCard.color')}>
+          {PAINT_KEYS.map((k) => (
+            <button key={k} type="button" className="chip jc-color-chip" data-paint={k} data-active={k === paint} onClick={() => pickColor(k)}>
+              <Swatch paint={k} />
+              {t(`carColor.${k}`)}
             </button>
           ))}
         </div>
@@ -252,6 +293,12 @@ function JobCardScreen({ orderId, card, onClose }: { orderId: string; card: Card
   const locked = !!card.insp?.locked;
   const marks = card.marks;
   const shape = bodyShapeOf(card.vehicle);
+  // The car in its own colour, with its own number (v1.38); an unknown colour — asked of the AI off its main photo, not waited for.
+  const paint = carPaint(card.vehicle);
+  const vehicleId = card.vehicle?.id;
+  useEffect(() => {
+    if (vehicleId) colorFromCoverLater(vehicleId);
+  }, [vehicleId]);
   const words = useMarkWords(shape);
   const mark = marks.find((m) => m.id === picked);
   useLockScroll();
@@ -327,6 +374,8 @@ function JobCardScreen({ orderId, card, onClose }: { orderId: string; card: Card
           <Car3D
             ref={car}
             shape={shape}
+            paint={paint}
+            plate={card.vehicle?.plate}
             marks={marks}
             picked={picked}
             locked={locked}
@@ -339,7 +388,7 @@ function JobCardScreen({ orderId, card, onClose }: { orderId: string; card: Card
               </div>
             }
           />
-          <BodyPill shape={shape} vehicleId={card.vehicle?.id} />
+          <LookPills shape={shape} vehicle={card.vehicle} />
           <SegmentedControl
             fullWidth
             size="xs"

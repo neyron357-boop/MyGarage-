@@ -88,7 +88,7 @@ export async function aiStatus(): Promise<{ on: boolean }> {
 /** A part number looked up on Yandex (the globe by «Номер» in a part's sheet). */
 export const yandexUrl = (number: string): string => `https://yandex.ru/search/?text=${encodeURIComponent(number.trim())}`;
 
-export type CarFill = Partial<Pick<Vehicle, 'make' | 'model' | 'year' | 'engine' | 'type'>>;
+export type CarFill = Partial<Pick<Vehicle, 'make' | 'model' | 'year' | 'engine' | 'type' | 'color'>>;
 export type AiNotice =
   /** `from: 'garage'` (v0.88): said by the garage's own car of the same VIN, not by the AI; `'photo'` (v0.89): seen on its photo by the AI. */
   | { kind: 'car'; vehicleId: string; filled: CarFill; from?: 'garage' | 'photo'; undo: () => Promise<void> }
@@ -170,7 +170,8 @@ export function aiReadVin(vehicleId: string): Promise<CarFill | undefined> {
     const fromAi = ai ? vinFill({ ...now, ...own }, vin, ai) : {};
     const fill: CarFill = { ...own, ...fromAi };
     const keys = Object.keys(fill) as (keyof CarFill)[];
-    const byAi = Object.keys(fromAi) as (keyof CarFill)[];
+    // The VIN never says a colour (v1.38: the colour is the photo's alone).
+    const byAi = (Object.keys(fromAi) as (keyof CarFill)[]).filter((k): k is Exclude<keyof CarFill, 'color'> => k !== 'color');
     const before: CarFill = Object.fromEntries(keys.map((k) => [k, now[k]]));
     // Marked read once the AI answered (or had nothing to add): the garage's own word alone leaves it to be asked later.
     const done = !!ai || whole({ ...now, ...fill });

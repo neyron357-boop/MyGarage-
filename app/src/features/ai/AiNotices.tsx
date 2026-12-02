@@ -2,6 +2,7 @@ import { notifications } from '@mantine/notifications';
 import { IconCar } from '@tabler/icons-react';
 import { useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { paintOf } from '../../domain/carColor';
 import { dayShort, dubaiDate, whenParts } from '../../domain/dates';
 import { formatAed } from '../../domain/money';
 import { UNDO_MS } from '../../ui/components';
@@ -35,7 +36,10 @@ export function AiNotices() {
         if (n.kind === 'car') {
           // Seen on the car's photo (v0.89): the AI's, its mark and sound.
           title = garage ? t('ai.carGarage') : n.from === 'photo' ? t('ai.carPhoto') : t('ai.carTitle');
-          const values = [n.filled.make, n.filled.model, n.filled.year, n.filled.engine, n.filled.type ? t(`vehicle.bodyTypes.${n.filled.type}`) : ''].filter(Boolean);
+          // The colour off the photo (v1.38): its paint's name in the language of the screen.
+          const paint = paintOf(n.filled.color);
+          const color = paint ? t(`carColor.${paint}`) : n.filled.color;
+          const values = [n.filled.make, n.filled.model, n.filled.year, n.filled.engine, n.filled.type ? t(`vehicle.bodyTypes.${n.filled.type}`) : '', color].filter(Boolean);
           body = (
             <span className="ai-pills">
               {values.map((v) => (

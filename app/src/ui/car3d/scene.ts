@@ -2,6 +2,8 @@ import {
   BoxGeometry,
   BufferGeometry,
   CanvasTexture,
+  CapsuleGeometry,
+  CircleGeometry,
   Color,
   CylinderGeometry,
   DirectionalLight,
@@ -12,20 +14,29 @@ import {
   LatheGeometry,
   Mesh,
   MeshBasicMaterial,
-  MeshLambertMaterial,
-  MeshPhongMaterial,
+  MeshStandardMaterial,
+  NeutralToneMapping,
   PerspectiveCamera,
   PlaneGeometry,
+  PMREMGenerator,
   Raycaster,
   Scene,
   SphereGeometry,
+  SRGBColorSpace,
+  TorusGeometry,
   Vector2,
   Vector3,
   Vector4,
   WebGLRenderer,
   type Material,
   type Object3D,
+  type Texture,
 } from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { PAINTS, paintLight, type PaintKey } from '../../domain/carColor';
+import type { Plate } from '../../domain/types';
+import { plateCanvas } from './plate';
 import { BODIES, bodyMath, dimsOf, partOfMark, partOnSurface, pillarAt, regionsOf, wheelsOf, type BodyShape, type PartKey, type Region, type Surface } from '../../domain/carBody';
 import { rayOfMark, toDrawing, viewOfNormal, VIEW_ANGLES } from '../../domain/damage3d';
 import type { DamageMark, DamageView } from '../../domain/types';
@@ -45,6 +56,14 @@ import { DAMAGE_COLORS } from '../DamageDiagram';
  * part under the finger. Turning, zooming or catching the car as it coasts never puts a point. The points are pins over
  * the picture, hidden when their side faces away. Drawn only when something moves. `carPictures` draws the same car
  * from its sides, the points on it, for the job card's PDF.
+ *
+ * v1.38 (the owner: «3D-модельку сделать более детализированной и качественной, все детали отдельно видны… но оптимизация, чтобы
+ * телефон не зависал»; «цвет 3D-модельки — как у автомобиля»; «номер — как в настоящем»): lit as in a studio (its light
+ * reflected in the paint, the glass and the chrome — physically based materials, a soft studio environment made once), alloy
+ * wheels with twin spokes, brake discs and calipers, a grille with its frame, slats and badge, daytime running lights, tail
+ * lights in bands with the reverse light, fog lamps, side repeaters, chrome along the windows, wipers, the aerial, the fuel
+ * flap, the exhaust; the car in its own colour (`CarLook.paint`, domain/carColor.ts) with its own plate (./plate.ts). The
+ * details come in steps after the first frame — one a few milliseconds — so the phone is never held up while they come.
  */
 
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -347,7 +366,7 @@ ${lines.join('\n')}
 }
 
 /** A material whose panels are tinted: what the job card writes of a point is what is coloured. */
-function tinted<M extends MeshPhongMaterial>(m: M, key: string, glsl: string, uniform: { value: Vector4[] }): M {
+function tinted<M extends MeshStandardMaterial>(m: M, key: string, glsl: string, uniform: { value: Vector4[] }): M {
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uCarTint = uniform;
     shader.vertexShader = shader.vertexShader
@@ -364,20 +383,67 @@ function tinted<M extends MeshPhongMaterial>(m: M, key: string, glsl: string, un
 /** A part's tint: its colour and how much of it. */
 export type Tints = Map<PartKey, { color: string; amount: number }>;
 
+/** What the car looks like besides its body: its paint (the car's colour) and its number plate. */
+export interface CarLook {
+  paint?: PaintKey;
+  plate?: Plate;
+}
+
+/** The light grey the car is drawn in when its colour is not known. */
+const NO_PAINT = '#e9ecef';
+
 /**
- * The car itself: meshes in one group, and those a tap can land on (each knows its part, or the surface it lies on);
- * `details` adds what lies on the body (seams, trims, lamps, handles, mirrors) — done after the car is first drawn, so
- * the job card opens as quickly as without them; `tint` colours the parts.
+ * An alloy wheel's face, looking out along +x (the car's left; a right wheel is the same turned round): twin spokes from the
+ * centre cap to the lip, five nuts — one geometry, the wheel's metal. `x` — where the face stands off the wheel's middle.
  */
-function buildCar(shape: BodyShape): { car: Group; touchable: Object3D[]; details: () => void; tint: (t: Tints) => void; dispose: () => void } {
+function alloyFace(rim: number, x: number): BufferGeometry {
+  const parts: BufferGeometry[] = [];
+  parts.push(new TorusGeometry(rim * 0.965, Math.max(0.012, rim * 0.07), 8, 44).rotateY(PI / 2).translate(x, 0, 0));
+  const inner = rim * 0.3;
+  const len = rim * 0.93 - inner;
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * PI * 2;
+    for (const off of [-0.085, 0.085]) {
+      const spoke = new BoxGeometry(0.022, len, rim * 0.11);
+      spoke.translate(x - 0.006, inner + len / 2, 0);
+      spoke.rotateX(a + off);
+      parts.push(spoke);
+    }
+  }
+  parts.push(new CylinderGeometry(rim * 0.32, rim * 0.34, 0.03, 28).rotateZ(PI / 2).translate(x, 0, 0));
+  parts.push(new CylinderGeometry(rim * 0.12, rim * 0.12, 0.012, 20).rotateZ(PI / 2).translate(x + 0.02, 0, 0));
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * PI * 2 + PI / 5;
+    parts.push(new CylinderGeometry(0.011, 0.011, 0.02, 8).rotateZ(PI / 2).translate(x + 0.016, Math.cos(a) * rim * 0.22, Math.sin(a) * rim * 0.22));
+  }
+  const g = mergeGeometries(parts)!;
+  for (const p of parts) p.dispose();
+  return g;
+}
+
+/**
+ * The car itself: meshes in one group, and those a tap can land on (each knows its part, or the surface it lies on).
+ * `steps` add what lies on the body — seams and trims, the glass's pillars and chrome, the lamps, the rest — one at a time
+ * after the car is first drawn (v1.38: the phone stays free while they come; each is a few milliseconds); `tint` colours the
+ * parts; `look` paints the car its colour and puts its plate on it.
+ */
+function buildCar(shape: BodyShape): {
+  car: Group;
+  touchable: Object3D[];
+  steps: (() => void)[];
+  tint: (t: Tints) => void;
+  look: (l: CarLook) => Promise<void>;
+  dispose: () => void;
+} {
   const spec = BODIES[shape];
   const M = bodyMath(shape);
-  const { skin, glass: glass0, glassAt, sAtHeight, waist, underside, zEnd } = M;
+  const { skin, glass: glass0, glassAt, sAtHeight, waist, underside, roofLine, zEnd } = M;
   const L = spec.length;
   const W = spec.width;
   const car = new Group();
   const geos: BufferGeometry[] = [];
   const mats: Material[] = [];
+  const texs: Texture[] = [];
   const mat = <T extends Material>(m: T) => (mats.push(m), m);
   const geo = <G extends BufferGeometry>(g: G) => (geos.push(g), g);
 
@@ -400,22 +466,39 @@ function buildCar(shape: BodyShape): { car: Group; touchable: Object3D[]; detail
     'skin',
     index,
   );
-  // Meshes that are one part each: tinted by their own material's colour.
-  const tagged: { key: PartKey; mat: MeshPhongMaterial | MeshLambertMaterial; base: Color }[] = [];
+  type Tintable = MeshStandardMaterial | MeshBasicMaterial;
+  // Meshes that are one part each: tinted by their own material's colour (those in the car's paint follow its colour).
+  const tagged: { key: PartKey; mat: Tintable; base: Color; paint?: boolean }[] = [];
+  // Everything in the car's paint: the body, the roof, the pillars, the mirrors.
+  const painted = new Set<MeshStandardMaterial>();
 
-  const paint = mat(tinted(new MeshPhongMaterial({ color: 0xe9ecef, specular: 0x9aa1a9, shininess: 80 }), `car-${shape}-paint`, skinGlsl, tintUniform));
-  const glass = mat(tinted(new MeshPhongMaterial({ color: 0x263240, specular: 0xb8c4d0, shininess: 120 }), `car-${shape}-glass`, glassGlsl, tintUniform));
-  const rubber = mat(new MeshLambertMaterial({ color: 0x25272a, side: DoubleSide }));
-  const metal = mat(new MeshPhongMaterial({ color: 0xc9cdd3, specular: 0xffffff, shininess: 90 }));
-  const trim = mat(new MeshPhongMaterial({ color: 0x2c3036, specular: 0x555555, shininess: 40 }));
-  const plate = mat(new MeshLambertMaterial({ color: 0xffffff }));
+  // Physically based (v1.38): the studio's light is reflected in the paint, the glass, the chrome (stage: the environment).
+  const over = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
+  const std = (o: ConstructorParameters<typeof MeshStandardMaterial>[0]) => mat(new MeshStandardMaterial(o));
+  const paintOf = (extra = {}) => {
+    const m = std({ color: NO_PAINT, roughness: 0.36, metalness: 0.15, ...extra });
+    painted.add(m);
+    return m;
+  };
+  const paint = tinted(paintOf(), `car-${shape}-paint`, skinGlsl, tintUniform);
+  const glass = tinted(std({ color: 0x141b23, roughness: 0.05, metalness: 0.2, envMapIntensity: 1.4 }), `car-${shape}-glass`, glassGlsl, tintUniform);
+  const rubber = std({ color: 0x1b1d20, roughness: 0.92, metalness: 0, side: DoubleSide });
+  const alloy = std({ color: 0xc8cdd3, roughness: 0.24, metalness: 0.95 });
+  const barrel = std({ color: 0x3e4349, roughness: 0.55, metalness: 0.6, side: DoubleSide });
+  const discMat = std({ color: 0x858b92, roughness: 0.35, metalness: 0.9 });
+  const caliperMat = std({ color: 0xa3222b, roughness: 0.45, metalness: 0.2 });
+  const chrome = std({ color: 0xe4e8ec, roughness: 0.08, metalness: 1 });
+  const trim = std({ color: 0x23272c, roughness: 0.6, metalness: 0.1 });
+  const plateMat = std({ color: 0xffffff, roughness: 0.5, metalness: 0 });
   const touchable: Object3D[] = [];
   /** A mesh: on a surface (its part read from where a tap lands), or one part (`key`, its own colour to tint). */
   const add = (g: BufferGeometry, m: Material, at?: [number, number, number], who?: { on: 'skin' | 'glass' } | { key: PartKey } | null) => {
     let material = m;
-    if (who && 'key' in who && (m instanceof MeshPhongMaterial || m instanceof MeshLambertMaterial)) {
+    if (who && 'key' in who && (m instanceof MeshStandardMaterial || m instanceof MeshBasicMaterial)) {
       const own = mat(m.clone());
-      tagged.push({ key: who.key, mat: own, base: own.color.clone() });
+      const isPaint = m instanceof MeshStandardMaterial && painted.has(m);
+      if (isPaint) painted.add(own as MeshStandardMaterial);
+      tagged.push({ key: who.key, mat: own, base: own.color.clone(), paint: isPaint });
       index(who.key);
       material = own;
     }
@@ -460,58 +543,140 @@ function buildCar(shape: BodyShape): { car: Group; touchable: Object3D[]; detail
       stations(spec.roof.z[0], spec.roof.z[1], Math.max(30, Math.round((spec.roof.z[1] - spec.roof.z[0]) * 22)), false).map((z) => archOf(glassAt(0.008), z, 18, PI / 2 - half, PI / 2 + half)),
       false,
     ),
-    mat(new MeshPhongMaterial({ color: 0xe9ecef, specular: 0x9aa1a9, shininess: 80 })),
+    paintOf(),
     undefined,
     { key: 'roof' },
   );
 
-  /* What a damage is told by: panels, their seams, trims, lamps. */
-  const details = () => {
-    // What lies on the surfaces is drawn over them (and lifted a little off them).
-    const over = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
-    const seamInk = mat(new MeshBasicMaterial({ color: 0x3a4048, ...over }));
-    // (The dark trims are tinted only as the sills they are: an arch's lip is not the door above it.)
-    const trimOn = mat(tinted(new MeshPhongMaterial({ color: 0x2c3036, specular: 0x555555, shininess: 40, ...over }), `car-${shape}-trim`, sillGlsl, tintUniform));
-    const paintOn = mat(new MeshPhongMaterial({ color: 0xe9ecef, specular: 0x9aa1a9, shininess: 80, ...over }));
-    const postOn = mat(new MeshPhongMaterial({ color: 0x2c3036, specular: 0x555555, shininess: 40, ...over }));
-    const lampOn = mat(new MeshPhongMaterial({ color: 0x4f5964, specular: 0xffffff, shininess: 150, ...over }));
-    const lensOn = mat(new MeshPhongMaterial({ color: 0xe4ebf2, emissive: 0x58636f, specular: 0xffffff, shininess: 150, ...over }));
-    const tailOn = mat(new MeshPhongMaterial({ color: 0xe03131, emissive: 0x4a0b0b, specular: 0xffffff, shininess: 100, ...over }));
-    const bedOn = mat(new MeshPhongMaterial({ color: 0x3b4047, specular: 0x333333, shininess: 20, ...over }));
+  /*
+   * The wheels: a tyre, an alloy face with twin spokes, the barrel behind it, a brake disc and its caliper (v1.38) — one
+   * geometry of each for all the wheels, a mesh each (a right wheel is the same turned round).
+   */
+  const wh = spec.wheel;
+  const faceX = wh.w * 0.55;
+  const tyreGeo = geo(tyre(wh.hole, wh.r, wh.w));
+  const faceGeo = geo(alloyFace(wh.rim, faceX));
+  const barrelGeo = geo(
+    mergeGeometries([new CylinderGeometry(wh.rim * 0.97, wh.rim * 0.97, wh.w * 1.5, 36, 1, true).rotateZ(PI / 2), new CircleGeometry(wh.rim * 0.97, 36).rotateY(PI / 2).translate(-wh.w * 0.7, 0, 0)])!,
+  );
+  const discGeo = geo(new CylinderGeometry(wh.rim * 0.78, wh.rim * 0.78, 0.022, 32).rotateZ(PI / 2).translate(faceX - 0.07, 0, 0));
+  const caliperGeo = geo(
+    new BoxGeometry(0.05, wh.rim * 0.42, wh.rim * 0.62)
+      .translate(faceX - 0.045, wh.rim * 0.62, 0)
+      .rotateX(-PI / 3.2),
+  );
+  for (const w of wheelsOf(shape))
+    for (const side of [-1, 1])
+      w.x.forEach((x, n) => {
+        const at: [number, number, number] = [side * x, wh.r, w.z];
+        const key = `${w.part}.${side > 0 ? 'l' : 'r'}`;
+        const parts: [BufferGeometry, Material][] = [
+          [tyreGeo, rubber],
+          [barrelGeo, barrel],
+          // The inner of a truck's twin wheels shows no face (its partner's is in front of it).
+          ...(n === 0
+            ? ([
+                [faceGeo, alloy],
+                [discGeo, discMat],
+                [caliperGeo, caliperMat],
+              ] as [BufferGeometry, Material][])
+            : []),
+        ];
+        for (const [g, m] of parts) {
+          const mesh = add(g, m, at, { key });
+          // The face looks out of the car: the right wheels turned round.
+          if (side < 0) mesh.rotation.y = PI;
+        }
+      });
+
+  // The grille: a dark mesh in a chrome frame, three slats, the maker's badge in the middle (v1.38).
+  const gr = spec.grille;
+  const gz = zEnd - 0.025;
+  add(new BoxGeometry(gr.w, gr.h, 0.06), trim, [0, gr.y, gz], { key: 'grille' });
+  {
+    const frame = 0.014;
+    const bars: BufferGeometry[] = [
+      new BoxGeometry(gr.w + frame * 2, frame, 0.02).translate(0, gr.h / 2, 0),
+      new BoxGeometry(gr.w + frame * 2, frame, 0.02).translate(0, -gr.h / 2, 0),
+      new BoxGeometry(frame, gr.h, 0.02).translate(gr.w / 2, 0, 0),
+      new BoxGeometry(frame, gr.h, 0.02).translate(-gr.w / 2, 0, 0),
+      new CylinderGeometry(Math.min(0.05, gr.h * 0.38), Math.min(0.05, gr.h * 0.38), 0.016, 28).rotateX(PI / 2).translate(0, 0, 0.012),
+    ];
+    const slats: BufferGeometry[] = [1, 2, 3].map((k) => new BoxGeometry(gr.w * 0.96, Math.max(0.006, gr.h * 0.07), 0.012).translate(0, -gr.h / 2 + (gr.h * k) / 4, 0.002));
+    add(mergeGeometries(bars)!, chrome, [0, gr.y, gz + 0.03], { key: 'grille' });
+    add(mergeGeometries(slats)!, std({ color: 0x3a3f46, roughness: 0.3, metalness: 0.6 }), [0, gr.y, gz + 0.03], { key: 'grille' });
+    for (const g of [...bars, ...slats]) g.dispose();
+  }
+  // The plates: a white plate with the car's own number on it (`look`); none for a car without a number.
+  const plateParts: Mesh[] = [];
+  // (A white map until the number is drawn: the face's shader is made with the car's, not later.)
+  const blankCanvas = document.createElement('canvas');
+  blankCanvas.width = blankCanvas.height = 4;
+  const bg = blankCanvas.getContext('2d');
+  if (bg) {
+    bg.fillStyle = '#ffffff';
+    bg.fillRect(0, 0, 4, 4);
+  }
+  const blank = new CanvasTexture(blankCanvas);
+  texs.push(blank);
+  const faces: Mesh[] = [];
+  for (const [y, z, turn] of [
+    [spec.plates.front, zEnd + 0.012, 0],
+    [spec.plates.rear, -zEnd - 0.012, PI],
+  ] as const) {
+    const key = partOnSurface(shape, 'skin', { x: 0, y, z: Math.sign(z) * zEnd });
+    plateParts.push(add(new BoxGeometry(0.52, 0.112, 0.018), plateMat, [0, y, z], { key }));
+    const face = add(new PlaneGeometry(0.5, 0.104), std({ color: 0xffffff, roughness: 0.55, metalness: 0, map: blank }), [0, y, z + Math.sign(z || 1) * 0.0095], { key });
+    face.rotation.y = turn;
+    faces.push(face);
+  }
+  // A truck's chassis under its box: dark rails (nothing to tap).
+  if (spec.chassis) {
+    const c = spec.chassis;
+    for (const side of [1, -1]) add(new BoxGeometry(0.12, c.y[1] - c.y[0], c.z[1] - c.z[0]), trim, [side * c.x, (c.y[0] + c.y[1]) / 2, (c.z[0] + c.z[1]) / 2], null);
+  }
+  const tex = shadowTexture();
+  texs.push(tex);
+  const shadow = new Mesh(geo(new PlaneGeometry(W + 0.78, L + 1.0)), mat(new MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })));
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.003;
+  shadow.renderOrder = -1;
+  car.add(shadow);
+
+  /* What a damage is told by, laid on the body after it is first drawn — a step at a time. */
+  const seamInk = mat(new MeshBasicMaterial({ color: 0x3a4048, ...over }));
+  const trimOn = tinted(std({ color: 0x24282d, roughness: 0.6, metalness: 0.1, ...over }), `car-${shape}-trim`, sillGlsl, tintUniform);
+  const paintOn = paintOf(over);
+  const postOn = std({ color: 0x1c2025, roughness: 0.35, metalness: 0.2, ...over });
+  const chromeOn = std({ color: 0xe4e8ec, roughness: 0.08, metalness: 1, ...over });
+  const S = (side: 1 | -1) => (s: number) => (side > 0 ? s : PI - s);
+  const sideOf = (side: 1 | -1) => (side > 0 ? 'l' : 'r');
+  const SEAM = 0.009;
+  for (const m of [seamInk, trimOn]) {
+    const warm = new Mesh(new BufferGeometry(), m);
+    warm.frustumCulled = false;
+    car.add(warm);
+  }
+  const lowLights = !['bus', 'truck'].includes(shape);
+  const { front: bf, rear: br } = spec.bumpers;
+
+  const panels = () => {
     const seams = skinLayer();
     const trims = skinLayer();
-    const SEAM = 0.008;
-    const k = spec.mirror.scale ?? 1;
-    const mirrorPaint = mat(new MeshPhongMaterial({ color: 0xe9ecef, specular: 0x9aa1a9, shininess: 80 }));
-    const mirrorGlass = mat(new MeshPhongMaterial({ color: 0x263240, specular: 0xb8c4d0, shininess: 120 }));
-    const handleGeo = geo(new SphereGeometry(1, 14, 8).scale(0.014, 0.017, 0.07));
-    const mirrorGeo = geo(new SphereGeometry(1, 18, 12).scale(0.055 * k, 0.06 * k, 0.1 * k));
-    const mirrorGlassGeo = geo(new SphereGeometry(1, 14, 8).scale(0.045 * k, 0.048 * k, 0.012 * k));
-    const armGeo = geo(new BoxGeometry(0.13 * k, 0.03 * k, 0.06 * k));
     const [s0, s1] = spec.seam;
-    const { front: bf, rear: br } = spec.bumpers;
     for (const side of [1, -1] as const) {
-      const lr = side > 0 ? 'l' : 'r';
-      // The same place on either side: the right side is the left one mirrored.
-      const S = (s: number) => (side > 0 ? s : PI - s);
-      const seam = (line: [number, number][]) => seams.strip(BODY, line.map(([z, s]) => [z, S(s)]), SEAM);
+      const s = S(side);
+      const seam = (line: [number, number][]) => seams.strip(BODY, line.map(([z, a]) => [z, s(a)]), SEAM);
       // The doors and the panels of the side: the line between each two.
-      const segs = side > 0 ? spec.sides.l : spec.sides.r;
-      for (const g of segs.slice(0, -1)) seam(along(16, (t) => [g.to, lerp(s0, s1, t)]));
-      // … and the pillars between the side windows, up the glass.
-      for (const post of spec.posts) {
-        const layer = skinLayer();
-        layer.patch(GLASS, spans(post.z[1], post.z[0], 0.05, GLASS.zs), () => spans(S(0), S(PI / 2 - half + 0.05), 0.1, GLASS.ss), 0.003);
-        add(layer.geometry(), postOn, undefined, { key: `${post.part}.${lr}` });
-      }
+      for (const g of (side > 0 ? spec.sides.l : spec.sides.r).slice(0, -1)) seam(along(16, (t) => [g.to, lerp(s0, s1, t)]));
       // The bonnet, the boot lid, the bed: along the wings, and across (to the middle; the other side draws the rest).
       for (const top of spec.tops) {
         if (top.lid && top.s !== undefined) {
           const [z0, z1] = top.lid;
-          const s = top.s;
-          seam(along(24, (t) => [lerp(z0, z1, t), s]));
-          seam(along(10, (t) => [z0, lerp(s, PI / 2, t)]));
-          seam(along(10, (t) => [z1, lerp(s, PI / 2, t)]));
+          const a = top.s;
+          seam(along(24, (t) => [lerp(z0, z1, t), a]));
+          seam(along(10, (t) => [z0, lerp(a, PI / 2, t)]));
+          seam(along(10, (t) => [z1, lerp(a, PI / 2, t)]));
         }
         // A tailgate's (rear doors') edge down the side, from the bumper to the top of the body.
         if (top.edge !== undefined) {
@@ -533,52 +698,19 @@ function buildCar(shape: BodyShape): { car: Group; touchable: Object3D[]; detail
         );
         seam(along(8, (t) => [zA, sAtHeight(zA, lerp(y, underside(zA) + 0.1, t))]));
       }
+      // The fuel filler's flap (v1.38): a ring on the right rear wing, over the wheel.
+      if (side < 0 && lowLights && !['van'].includes(shape)) {
+        const zc = wh.zs[1] - 0.12;
+        const yc = waist(zc) - 0.12;
+        seam(along(28, (t) => [zc + Math.cos(t * PI * 2) * 0.07, sAtHeight(zc + Math.cos(t * PI * 2) * 0.07, yc + Math.sin(t * PI * 2) * 0.07)]));
+      }
       // The sills under the doors, arch to arch, and the lips of the wheel arches: dark, as on the car.
-      // (The body's own stations and points round it give these their shape; few more are needed between them.)
-      const lower = (a: number, b: number) => () => spans(S(a), S(b), 0.3, BODY.ss, BODY.period);
+      const lower = (a: number, b: number) => () => spans(s(a), s(b), 0.3, BODY.ss, BODY.period);
       if (spec.sill) trims.patch(BODY, spans(spec.sill.z[0], spec.sill.z[1], 0.3, BODY.zs), lower(spec.sill.s[0], spec.sill.s[1]));
-      const arches = spec.wheel.arches ?? [true, true];
-      spec.wheel.zs.forEach((zw, i) => {
-        if (arches[i]) trims.patch(BODY, spans(zw - spec.wheel.arch - 0.04, zw + spec.wheel.arch + 0.04, 0.12, BODY.zs), lower(spec.lips[0], spec.lips[1]));
+      const arches = wh.arches ?? [true, true];
+      wh.zs.forEach((zw, i) => {
+        if (arches[i]) trims.patch(BODY, spans(zw - wh.arch - 0.04, zw + wh.arch + 0.04, 0.12, BODY.zs), lower(spec.lips[0], spec.lips[1]));
       });
-      // The pillars of the windscreen and of the rear window, in the car's colour: the glass reads as windows.
-      for (const d of [spec.front, spec.rear]) {
-        const layer = skinLayer();
-        layer.strip(GLASS, along(16, (t) => [lerp(d.from[0], d.to[0], t), S(lerp(d.from[1], d.to[1], t))]), d.w, 0.003);
-        add(layer.geometry(), paintOn, undefined, { key: `${d.part}.${lr}` });
-      }
-      // Lamps shaped to the corners: the headlights wrap round from the nose to the wing — a dark housing, a bright
-      // lens in it — and the tail lights round the tail.
-      const { head, lens, tail } = spec.lamps;
-      for (const [lamp, m, key, lift] of [
-        [head, lampOn, `headlight.${lr}`, 0.004],
-        [lens, lensOn, `headlight.${lr}`, 0.006],
-        [tail, tailOn, `taillight.${lr}`, 0.004],
-      ] as const) {
-        const layer = skinLayer();
-        // (Kept inside the body where it drops at its ends: a lamp over its top would spread across the whole tail.)
-        const within = (z: number, y: number) => clamp(y, underside(z) + 0.03, waist(z) - 0.035);
-        layer.patch(BODY, spans(lamp.z[0], lamp.z[1], 0.04, BODY.zs), (z) => Array.from({ length: 5 }, (_, j) => S(sAtHeight(z, within(z, lerp(lamp.y[0], lamp.y[1], j / 4))))), lift);
-        add(layer.geometry(), m, undefined, { key });
-      }
-      // Door handles, near each door's back edge.
-      for (const z of spec.handles.zs) {
-        const s = S(sAtHeight(z, spec.handles.y));
-        const p = pointOn(skin, z, s).addScaledVector(normalOn(skin, z, s), 0.011);
-        const h = new Mesh(handleGeo, metal);
-        h.position.copy(p);
-        h.userData = { on: 'skin' };
-        car.add(h);
-        touchable.push(h);
-      }
-      // Mirrors: the housing on an arm, its glass to the back.
-      const mr = spec.mirror;
-      const parts: [BufferGeometry, Material, number, number, number][] = [
-        [mirrorGeo, mirrorPaint, side * mr.x, mr.y, mr.z],
-        [armGeo, trim, side * (mr.x - 0.1 * k), mr.y - 0.032 * k, mr.z + 0.03 * k],
-        [mirrorGlassGeo, mirrorGlass, side * (mr.x + 0.003), mr.y, mr.z - 0.098 * k],
-      ];
-      for (const [g, m, x, y, z] of parts) add(g, m, [x, y, z], { key: `mirror.${lr}` });
     }
     add(seams.geometry(), seamInk, undefined, { on: 'skin' });
     if (!trims.empty()) add(trims.geometry(), trimOn, undefined, { on: 'skin' });
@@ -586,71 +718,224 @@ function buildCar(shape: BodyShape): { car: Group; touchable: Object3D[]; detail
     if (spec.bed) {
       const layer = skinLayer();
       layer.patch(BODY, spans(spec.bed.z[0], spec.bed.z[1], 0.06, BODY.zs), () => spans(spec.bed!.s, PI - spec.bed!.s, 0.12, BODY.ss, BODY.period), 0.004);
-      add(layer.geometry(), bedOn, undefined, { key: 'bed' });
+      add(layer.geometry(), std({ color: 0x31363d, roughness: 0.85, metalness: 0, ...over }), undefined, { key: 'bed' });
     }
+  };
+
+  /** The angle round the glass at `dy` over its foot at `z` (its sides rise fast: an angle is no height). */
+  const glassFoot = (z: number, dy: number) => {
+    const h = Math.max(0.01, roofLine(z) - (waist(z) - 0.03));
+    return Math.asin(Math.min(1, Math.pow(Math.min(1, dy / h), 1 / G.e)));
+  };
+  const glazing = () => {
+    const belt = skinLayer();
+    for (const side of [1, -1] as const) {
+      const s = S(side);
+      const lr = sideOf(side);
+      // The pillars between the side windows, up the glass.
+      for (const post of spec.posts) {
+        const layer = skinLayer();
+        layer.patch(GLASS, spans(post.z[1], post.z[0], 0.05, GLASS.zs), () => spans(s(0), s(PI / 2 - half + 0.05), 0.1, GLASS.ss), 0.003);
+        add(layer.geometry(), postOn, undefined, { key: `${post.part}.${lr}` });
+      }
+      // The pillars of the windscreen and of the rear window, in the car's colour: the glass reads as windows.
+      for (const d of [spec.front, spec.rear]) {
+        const layer = skinLayer();
+        layer.strip(GLASS, along(16, (t) => [lerp(d.from[0], d.to[0], t), s(lerp(d.from[1], d.to[1], t))]), d.w, 0.003);
+        add(layer.geometry(), paintOn, undefined, { key: `${d.part}.${lr}` });
+      }
+      // A chrome line along the foot of the side windows, a dark one where the roof meets them (v1.38).
+      belt.strip(GLASS, along(24, (t) => {
+        const z = lerp(spec.rear.to[0] + 0.03, spec.front.to[0] - 0.03, t);
+        return [z, s(glassFoot(z, 0.055))];
+      }), 0.014, 0.0035);
+      const rail = skinLayer();
+      rail.strip(GLASS, along(24, (t) => [lerp(spec.roof.z[0], spec.roof.z[1], t), s(PI / 2 - half - 0.02)]), 0.012, 0.006);
+      add(rail.geometry(), postOn, undefined, { key: 'roof' });
+    }
+    add(belt.geometry(), chromeOn, undefined, { on: 'glass' });
+    // The wipers, down at the foot of the windscreen.
+    const wipers = skinLayer();
+    const wz = spec.front.to[0] - 0.07;
+    wipers.strip(GLASS, along(14, (t) => [wz, lerp(0.3, 1.45, t)]), 0.016, 0.012);
+    wipers.strip(GLASS, along(14, (t) => [wz - 0.012, lerp(1.62, 2.82, t)]), 0.016, 0.012);
+    add(wipers.geometry(), postOn, undefined, { key: 'windscreen' });
     // Roof rails (an SUV): two dark bars along the roof.
     if (spec.roof.rails) {
       const [r0, r1] = spec.roof.rails;
       for (const side of [1, -1]) {
         const layer = skinLayer();
-        const s = side > 0 ? PI / 2 - half * 0.82 : PI / 2 + half * 0.82;
-        layer.strip({ f: glassAt(0.03), zs: GLASS.zs, ss: GLASS.ss }, along(20, (t) => [lerp(r0, r1, t), s]), 0.045, 0.012);
+        const a = side > 0 ? PI / 2 - half * 0.82 : PI / 2 + half * 0.82;
+        layer.strip({ f: glassAt(0.03), zs: GLASS.zs, ss: GLASS.ss }, along(20, (t) => [lerp(r0, r1, t), a]), 0.045, 0.012);
         add(layer.geometry(), postOn, undefined, { key: 'roof' });
       }
     }
+    // The aerial, a fin at the back of the roof.
+    if (lowLights && shape !== 'van') {
+      const za = spec.roof.z[0] + 0.16;
+      add(new SphereGeometry(1, 14, 10).scale(0.022, 0.04, 0.09), trim, [0, roofLine(za) + 0.035, za], { key: 'roof' });
+    }
   };
 
-  const tyreGeo = geo(tyre(spec.wheel.hole, spec.wheel.r, spec.wheel.w));
-  const rimGeo = geo(new CylinderGeometry(spec.wheel.rim, spec.wheel.rim, spec.wheel.w * 1.74, 30).rotateZ(Math.PI / 2));
-  const hubGeo = geo(new CylinderGeometry(0.06, 0.06, spec.wheel.w * 1.87, 16).rotateZ(Math.PI / 2));
-  for (const w of wheelsOf(shape))
-    for (const side of [-1, 1])
-      for (const x of w.x) {
-        const at: [number, number, number] = [side * x, spec.wheel.r, w.z];
-        const key = `${w.part}.${side > 0 ? 'l' : 'r'}`;
-        add(tyreGeo, rubber, at, { key });
-        add(rimGeo, metal, at, { key });
-        add(hubGeo, trim, at, { key });
+  const lights = () => {
+    const k = spec.mirror.scale ?? 1;
+    const lampOn = std({ color: 0x353c45, roughness: 0.15, metalness: 0.5, ...over });
+    const lensOn = std({ color: 0xdfe6ed, roughness: 0.04, metalness: 0.3, emissive: 0x5d6873, ...over });
+    const drlOn = mat(new MeshBasicMaterial({ color: 0xf6f9ff, ...over }));
+    const tailOn = std({ color: 0xd11a24, roughness: 0.15, metalness: 0.1, emissive: 0x52090d, ...over });
+    const tailBand = std({ color: 0x6a0b10, roughness: 0.2, metalness: 0.1, ...over });
+    const reverseOn = std({ color: 0xf0f2f4, roughness: 0.1, metalness: 0.2, emissive: 0x3a3f44, ...over });
+    const amber = std({ color: 0xf08a1a, roughness: 0.2, metalness: 0.1, emissive: 0x6a3205, ...over });
+    const fogOn = std({ color: 0xe9eef2, roughness: 0.05, metalness: 0.2, emissive: 0x4a5056, ...over });
+    const reflector = std({ color: 0xb3121b, roughness: 0.3, metalness: 0.1, ...over });
+    const handleGeo = geo(new CapsuleGeometry(0.016, 0.11, 4, 10).rotateX(PI / 2));
+    const mirrorGeo = geo(new SphereGeometry(1, 20, 14).scale(0.055 * k, 0.06 * k, 0.1 * k));
+    const mirrorGlassGeo = geo(new SphereGeometry(1, 16, 10).scale(0.045 * k, 0.048 * k, 0.012 * k));
+    const indicatorGeo = geo(new SphereGeometry(1, 12, 8).scale(0.012 * k, 0.012 * k, 0.05 * k));
+    const armGeo = geo(new BoxGeometry(0.13 * k, 0.03 * k, 0.06 * k));
+    const mirrorPaint = paintOf();
+    const mirrorGlass = std({ color: 0x9fb0c0, roughness: 0.02, metalness: 1 });
+    for (const side of [1, -1] as const) {
+      const s = S(side);
+      const lr = sideOf(side);
+      // (Kept inside the body where it drops at its ends: a lamp over its top would spread across the whole tail.)
+      const within = (z: number, y: number) => clamp(y, underside(z) + 0.03, waist(z) - 0.035);
+      const lamp = (z: [number, number], y: [number, number], m: Material, key: PartKey, lift: number) => {
+        const layer = skinLayer();
+        layer.patch(BODY, spans(z[0], z[1], 0.03, BODY.zs), (zz) => Array.from({ length: 5 }, (_, j) => s(sAtHeight(zz, within(zz, lerp(y[0], y[1], j / 4))))), lift);
+        add(layer.geometry(), m, undefined, { key });
+      };
+      const { head, lens, tail } = spec.lamps;
+      // The headlight: a dark housing, a bright lens in it, a daytime running light along its foot (v1.38).
+      lamp(head.z, head.y, lampOn, `headlight.${lr}`, 0.004);
+      lamp(lens.z, lens.y, lensOn, `headlight.${lr}`, 0.006);
+      lamp(lens.z, [lens.y[0] - 0.004, lens.y[0] + 0.01], drlOn, `headlight.${lr}`, 0.008);
+      // The tail light: red, a darker band across it, the reverse light at its inner end.
+      lamp(tail.z, tail.y, tailOn, `taillight.${lr}`, 0.004);
+      const tm = (tail.y[0] + tail.y[1]) / 2;
+      lamp(tail.z, [tm - 0.01, tm + 0.01], tailBand, `taillight.${lr}`, 0.006);
+      const zi = Math.min(tail.z[0], tail.z[1]);
+      lamp([zi, zi + Math.abs(tail.z[1] - tail.z[0]) * 0.3], [tail.y[0] + 0.01, tail.y[0] + Math.max(0.03, (tail.y[1] - tail.y[0]) * 0.35)], reverseOn, `taillight.${lr}`, 0.007);
+      if (lowLights) {
+        // Fog lamps low on the front bumper's corners, reflectors on the rear one's.
+        const fz = zEnd - 0.13;
+        lamp([fz - 0.035, fz + 0.035], [bf.y - 0.16, bf.y - 0.1], trim, 'bumperFront', 0.004);
+        lamp([fz - 0.025, fz + 0.025], [bf.y - 0.15, bf.y - 0.11], fogOn, 'bumperFront', 0.006);
+        const rz = -zEnd + 0.12;
+        lamp([rz - 0.05, rz + 0.05], [br.y - 0.13, br.y - 0.11], reflector, 'bumperRear', 0.005);
       }
-  // The grille and the plates.
-  const g = spec.grille;
-  add(new BoxGeometry(g.w, g.h, 0.06), trim, [0, g.y, zEnd - 0.025], { key: 'grille' });
-  add(new BoxGeometry(0.5, 0.11, 0.02), plate, [0, spec.plates.front, zEnd + 0.012], { key: partOnSurface(shape, 'skin', { x: 0, y: spec.plates.front, z: zEnd }) });
-  add(new BoxGeometry(0.5, 0.11, 0.02), plate, [0, spec.plates.rear, -zEnd - 0.012], { key: partOnSurface(shape, 'skin', { x: 0, y: spec.plates.rear, z: -zEnd }) });
-  // A truck's chassis under its box: dark rails (nothing to tap).
-  if (spec.chassis) {
-    const c = spec.chassis;
-    for (const side of [1, -1]) add(new BoxGeometry(0.12, c.y[1] - c.y[0], c.z[1] - c.z[0]), trim, [side * c.x, (c.y[0] + c.y[1]) / 2, (c.z[0] + c.z[1]) / 2], null);
-  }
-  const tex = shadowTexture();
-  const shadow = new Mesh(geo(new PlaneGeometry(W + 0.78, L + 1.0)), mat(new MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })));
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 0.003;
-  shadow.renderOrder = -1;
-  car.add(shadow);
+      // The side repeater on the front wing.
+      const z0 = (side > 0 ? spec.sides.l : spec.sides.r)[0].to + 0.13;
+      if (z0 < zEnd - 0.1) lamp([z0 - 0.035, z0 + 0.035], [waist(z0) - 0.17, waist(z0) - 0.15], amber, `fender.${lr}`, 0.005);
+      // Door handles, near each door's back edge: chrome, along the door.
+      for (const z of spec.handles.zs) {
+        const a = s(sAtHeight(z, spec.handles.y));
+        const p = pointOn(skin, z, a).addScaledVector(normalOn(skin, z, a), 0.012);
+        const h = new Mesh(handleGeo, chrome);
+        h.position.copy(p);
+        h.userData = { on: 'skin' };
+        car.add(h);
+        touchable.push(h);
+      }
+      // Mirrors: the housing on an arm, its glass to the back, an indicator on its front.
+      const mr = spec.mirror;
+      const parts: [BufferGeometry, Material, number, number, number][] = [
+        [mirrorGeo, mirrorPaint, side * mr.x, mr.y, mr.z],
+        [armGeo, trim, side * (mr.x - 0.1 * k), mr.y - 0.032 * k, mr.z + 0.03 * k],
+        [mirrorGlassGeo, mirrorGlass, side * (mr.x + 0.003), mr.y, mr.z - 0.098 * k],
+        [indicatorGeo, amber, side * (mr.x + 0.012 * k), mr.y - 0.035 * k, mr.z + 0.045 * k],
+      ];
+      for (const [g, m, x, y, z] of parts) add(g, m, [x, y, z], { key: `mirror.${lr}` });
+    }
+  };
+
+  const underneath = () => {
+    // The exhaust's tip under the rear bumper (nothing to tap).
+    if (lowLights) {
+      const zt = -zEnd + 0.06;
+      const ex = add(new CylinderGeometry(0.032, 0.032, 0.14, 18).rotateX(PI / 2), chrome, [W * 0.18, Math.max(0.18, underside(zt + 0.08) - 0.035), zt], null);
+      ex.renderOrder = 1;
+    }
+  };
+
+  /* The car's colour and plate. */
   const c = new Color();
+  let tints: Tints = new Map();
+  const paintIt = (key: PaintKey | undefined) => {
+    const p = key ? PAINTS[key] : undefined;
+    const color = new Color(p?.hex ?? NO_PAINT);
+    for (const m of painted) {
+      m.color.copy(color);
+      m.metalness = p ? 0.08 + p.metal * 0.55 : 0.15;
+      m.roughness = p ? 0.4 - p.metal * 0.14 : 0.36;
+    }
+    for (const t of tagged) if (t.paint) t.base.copy(color);
+    // The seams between the panels show on any paint: darker than a light car, lighter than a dark one.
+    const light = paintLight(key);
+    seamInk.color.copy(light > 0.3 ? color.clone().multiplyScalar(0.28) : new Color('#8b929a'));
+  };
+  const plateTex: CanvasTexture[] = [];
+  let lastPlate = '';
+  const plateIt = async (plate: Plate | undefined) => {
+    const k = plate ? `${plate.emirate}|${plate.code}|${plate.number}` : '';
+    if (k === lastPlate) return;
+    lastPlate = k;
+    const canvas = await plateCanvas(plate);
+    if (lastPlate !== k) return;
+    for (const t of plateTex.splice(0)) t.dispose();
+    const shown = !!canvas;
+    for (const m of [...plateParts, ...faces]) m.visible = shown;
+    if (!canvas) return;
+    for (const f of faces) {
+      const t = new CanvasTexture(canvas);
+      t.colorSpace = SRGBColorSpace;
+      t.anisotropy = 8;
+      plateTex.push(t);
+      const m = f.material as MeshStandardMaterial;
+      m.map = t;
+      m.needsUpdate = true;
+    }
+  };
+  const applyTints = () => {
+    keys.slice(0, shaded).forEach((k, i) => {
+      const v = tints.get(k);
+      if (v) {
+        c.set(v.color);
+        tintUniform.value[i].set(c.r, c.g, c.b, v.amount);
+      } else tintUniform.value[i].set(0, 0, 0, 0);
+    });
+    for (const m of tagged) {
+      const v = tints.get(m.key);
+      m.mat.color.copy(m.base);
+      if (v) m.mat.color.lerp(c.set(v.color), v.amount);
+    }
+  };
+  let paintKey: PaintKey | undefined;
+  const refresh = () => {
+    paintIt(paintKey);
+    applyTints();
+  };
   return {
     car,
     touchable,
-    details,
+    // Each step in the car's paint and tints as soon as it is laid on.
+    steps: [panels, glazing, lights, underneath].map((step) => () => {
+      step();
+      refresh();
+    }),
     tint(t: Tints) {
-      keys.slice(0, shaded).forEach((k, i) => {
-        const v = t.get(k);
-        if (v) {
-          c.set(v.color);
-          tintUniform.value[i].set(c.r, c.g, c.b, v.amount);
-        } else tintUniform.value[i].set(0, 0, 0, 0);
-      });
-      for (const m of tagged) {
-        const v = t.get(m.key);
-        m.mat.color.copy(m.base);
-        if (v) m.mat.color.lerp(c.set(v.color), v.amount);
-      }
+      tints = t;
+      applyTints();
+    },
+    async look(l: CarLook) {
+      paintKey = l.paint;
+      refresh();
+      await plateIt(l.plate);
     },
     dispose: () => {
       for (const g of geos) g.dispose();
       for (const m of mats) m.dispose();
-      tex.dispose();
+      for (const t of [...texs, ...plateTex]) t.dispose();
     },
   };
 }
@@ -684,6 +969,8 @@ export interface CarScene {
   face(mark: DamageMark): void;
   /** Back to the whole car (from close up), the side it is turned to kept. */
   resetZoom(): void;
+  /** The car's colour and plate. */
+  setLook(look: CarLook): void;
   dispose(): void;
 }
 
@@ -717,18 +1004,29 @@ function tintsOf(shape: BodyShape, marks: DamageMark[], picked: string | null): 
 function stage(canvas: HTMLCanvasElement, shape: BodyShape, opts: { keep?: boolean; detailed?: boolean } = {}) {
   const spec = BODIES[shape];
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power', preserveDrawingBuffer: !!opts.keep });
+  // Colours as the eye takes them (a neutral tone curve keeps the car's own colour), the studio's light reflected in the car.
+  renderer.toneMapping = NeutralToneMapping;
+  renderer.toneMappingExposure = 1;
   const scene = new Scene();
+  const pmrem = new PMREMGenerator(renderer);
+  const room = new RoomEnvironment();
+  const studio = pmrem.fromScene(room, 0.04).texture;
+  room.dispose();
+  pmrem.dispose();
+  scene.environment = studio;
+  scene.environmentIntensity = 0.85;
   const camera = new PerspectiveCamera(30, 1, 0.05, 120);
   const built = buildCar(shape);
-  if (opts.detailed) built.details();
+  if (opts.detailed) for (const step of built.steps) step();
   scene.add(built.car);
-  scene.add(new HemisphereLight(0xffffff, 0x7d8996, 1.35));
-  const key = new DirectionalLight(0xffffff, 2.6);
+  scene.add(new HemisphereLight(0xffffff, 0x8a95a1, 0.55));
+  const key = new DirectionalLight(0xffffff, 1.9);
   key.position.set(3.5, 7, 4.5);
   scene.add(key);
-  const rim = new DirectionalLight(0xdfe8ff, 0.9);
+  const rim = new DirectionalLight(0xdfe8ff, 0.7);
   rim.position.set(-5, 3, -4);
   scene.add(rim);
+  const free = () => studio.dispose();
   // The point the camera looks at when the whole car is in sight, and the car's box about it.
   const center = new Vector3(0, spec.height * 0.43, 0);
   const corners = [-1, 1].flatMap((x) => [0, spec.height + 0.05].flatMap((y) => [-1, 1].map((z) => new Vector3(x * (spec.width / 2 + 0.07), y - center.y, z * (spec.length / 2 + 0.03)))));
@@ -768,7 +1066,10 @@ function stage(canvas: HTMLCanvasElement, shape: BodyShape, opts: { keep?: boole
       const f = i * 0.12;
       const { from, dir } = rayOfMark(m.view, m.x + (0.5 - m.x) * f, m.y + (0.5 - m.y) * f, dims);
       raycaster.set(new Vector3(from.x, from.y, from.z), new Vector3(dir.x, dir.y, dir.z));
-      const hit = raycaster.intersectObjects(built.touchable, false)[0];
+      const hit = raycaster.intersectObjects(
+        built.touchable.filter((o) => o.visible),
+        false,
+      )[0];
       if (hit?.face) return { key: k, point: hit.point.clone(), normal: hit.face.normal.clone().transformDirection(hit.object.matrixWorld) };
     }
     const { from, dir } = rayOfMark(m.view, m.x, m.y, dims);
@@ -782,7 +1083,7 @@ function stage(canvas: HTMLCanvasElement, shape: BodyShape, opts: { keep?: boole
     if (who.on) return partOnSurface(shape, who.on, point);
     return pillarAt(shape, point);
   };
-  return { spec, renderer, scene, camera, built, center, fit, dirOf, place, raycaster, anchorFor, partOfHit, dims };
+  return { spec, renderer, scene, camera, built, center, fit, dirOf, place, raycaster, anchorFor, partOfHit, dims, free };
 }
 
 /** The views of the car in its PDF: the three-quarters front left and rear right, each side, from above. */
@@ -821,14 +1122,16 @@ const FRAMES: Record<CarShot, { w: number; h: number }> = {
  * tinted in their damage's colour, each point a numbered pin where it is (only those its side shows) — big enough to read
  * on paper. Off the screen, then let go.
  */
-export async function carPictures(shape: BodyShape, marks: DamageMark[], views: CarShot[]): Promise<Partial<Record<CarShot, CarPicture>>> {
+export async function carPictures(shape: BodyShape, marks: DamageMark[], views: CarShot[], look: CarLook = {}): Promise<Partial<Record<CarShot, CarPicture>>> {
   const canvas = document.createElement('canvas');
   const s = stage(canvas, shape, { keep: true, detailed: true });
   const out: Partial<Record<CarShot, CarPicture>> = {};
   try {
     s.renderer.setPixelRatio(1);
     s.renderer.setClearColor(0xffffff, 1);
+    await s.built.look(look);
     s.built.tint(tintsOf(shape, marks, null));
+    await s.renderer.compileAsync(s.scene, s.camera).catch(() => undefined);
     const anchors = marks.map((m) => ({ m, a: s.anchorFor(m) }));
     const flat = document.createElement('canvas');
     const g = flat.getContext('2d', { willReadFrequently: true })!;
@@ -903,10 +1206,22 @@ export async function carPictures(shape: BodyShape, marks: DamageMark[], views: 
     }
   } finally {
     s.built.dispose();
+    s.free();
     s.renderer.dispose();
     s.renderer.forceContextLoss();
   }
   return out;
+}
+
+/** The car of the job card closed last: its renderer with its shaders made, its car built, the steps it has still to lay on. */
+let spare: { shape: BodyShape; st: ReturnType<typeof stage>; canvas: HTMLCanvasElement; steps: (() => void)[] } | null = null;
+
+/** A kept car let go: its geometry, its studio, its WebGL. */
+function letGo(s: NonNullable<typeof spare>) {
+  s.st.built.dispose();
+  s.st.free();
+  s.st.renderer.dispose();
+  s.st.renderer.forceContextLoss();
 }
 
 /**
@@ -918,6 +1233,7 @@ export function createCarScene(
   host: HTMLElement,
   opts: {
     shape: BodyShape;
+    look?: CarLook;
     onTap: (at: CarTap) => void;
     onPick: (id: string) => void;
     onTurn: () => void;
@@ -925,22 +1241,39 @@ export function createCarScene(
     locked: boolean;
   },
 ): CarScene {
-  const canvas = document.createElement('canvas');
+  const shape = opts.shape;
+  // The car of the job card closed last, of this body, ready (v1.38): opened again — no shaders to make, nothing to build.
+  const kept = spare && spare.shape === shape && !spare.st.renderer.getContext().isContextLost() ? spare : undefined;
+  if (spare && spare !== kept) letGo(spare);
+  spare = null;
+  const canvas = kept?.canvas ?? document.createElement('canvas');
   canvas.className = 'car3d-canvas';
   host.appendChild(canvas);
   const pinsHost = document.createElement('div');
   pinsHost.className = 'car3d-pins';
   host.appendChild(pinsHost);
 
-  const shape = opts.shape;
-  const st = stage(canvas, shape);
+  const st = kept?.st ?? stage(canvas, shape);
   const { renderer, scene, camera, built, center: CENTER, spec } = st;
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-  const { touchable, details } = built;
+  const { touchable } = built;
+  // The steps not laid on yet (a car kept has them all, or those its first opening did not reach).
+  const steps = kept ? kept.steps : [...built.steps];
+  // The car's colour and plate (the plate's face is drawn when its font is here).
+  void built.look(opts.look ?? {}).then(() => request());
   const ZOOM_MAX = spec.zoomMax ?? 5;
   // The details come right after the car is first on the screen (and the points are found on them again).
   let detailed = false;
   let detailTimer = 0;
+  // One step of the details at a time, a breath between them: the page stays free for the finger.
+  const nextStep = () => {
+    const step = steps.shift();
+    if (!step) return;
+    step();
+    anchors.clear();
+    request();
+    if (steps.length) detailTimer = window.setTimeout(nextStep, 16);
+  };
 
   let turn = VIEW_ANGLES['3d'].turn;
   let rise = VIEW_ANGLES['3d'].rise;
@@ -1032,8 +1365,20 @@ export function createCarScene(
   let frame = 0;
   let tween: { from: Pose; to: Pose; t0: number; ms: number } | null = null;
   let coast: { vt: number; vr: number; last: number } | null = null;
+  // The car's shaders made off the main thread where the browser can (v1.38): the screen is not held while they are; the
+  // car is drawn when they are ready.
+  let compiled = false;
+  const compiling = renderer
+    .compileAsync(scene, camera)
+    .catch(() => undefined)
+    .then(() => {
+      compiled = true;
+      request();
+    });
+  void compiling;
   const draw = (now: number) => {
     frame = 0;
+    if (!compiled) return;
     let more = false;
     if (tween) {
       const k = Math.min(1, (now - tween.t0) / tween.ms);
@@ -1062,7 +1407,7 @@ export function createCarScene(
     if (!detailed) {
       detailed = true;
       detailTimer = window.setTimeout(() => {
-        details();
+        nextStep();
         built.tint(tintsOf(shape, marks, picked));
         anchors.clear();
         request();
@@ -1273,6 +1618,9 @@ export function createCarScene(
     resetZoom() {
       easeTo({ turn, rise, zoom: 1 });
     },
+    setLook(look) {
+      void built.look(look).then(() => request());
+    },
     dispose() {
       cancelAnimationFrame(frame);
       window.clearTimeout(wheelEnd);
@@ -1284,11 +1632,12 @@ export function createCarScene(
       canvas.removeEventListener('pointercancel', onUp);
       canvas.removeEventListener('wheel', onWheel);
       pinsHost.removeEventListener('wheel', onWheel);
-      built.dispose();
-      renderer.dispose();
-      renderer.forceContextLoss();
       canvas.remove();
       pinsHost.remove();
+      // Kept for the next opening of a car of this body (one at a time; another body's lets this go).
+      built.tint(new Map());
+      if (spare) letGo(spare);
+      spare = { shape, st, canvas, steps };
     },
   };
 }

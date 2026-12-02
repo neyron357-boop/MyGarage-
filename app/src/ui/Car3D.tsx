@@ -3,7 +3,8 @@ import { IconZoomReset } from '@tabler/icons-react';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { BodyShape } from '../domain/carBody';
-import type { DamageMark } from '../domain/types';
+import type { PaintKey } from '../domain/carColor';
+import type { DamageMark, Plate } from '../domain/types';
 import type { CarScene, CarTap, CarView } from './car3d/scene';
 
 export type { CarTap, CarView };
@@ -18,6 +19,10 @@ export interface Car3DHandle {
 interface Props {
   /** The car's body (v1.31): a sedan, an SUV, a pickup… — the car is made again when it changes. */
   shape: BodyShape;
+  /** Its paint (v1.38: the car's colour, said by hand or seen by the AI on its photo; none — the app's grey). */
+  paint?: PaintKey;
+  /** Its number, drawn on its plates as the emirate's plate has it (v1.38; none — no plates). */
+  plate?: Plate;
   marks: DamageMark[];
   picked: string | null;
   /** A signed act: its points are only looked at (a tap on the car puts none). */
@@ -58,6 +63,7 @@ export const Car3D = forwardRef<Car3DHandle, Props>(function Car3D(props, ref) {
         if (!webglOk()) return setState('failed');
         made = createCarScene(host.current, {
           shape: props.shape,
+          look: { paint: live.current.paint, plate: live.current.plate },
           onTap: (at) => live.current.onAdd(at),
           onPick: (id) => live.current.onPick(id),
           onTurn: () => live.current.onTurn(),
@@ -81,6 +87,18 @@ export const Car3D = forwardRef<Car3DHandle, Props>(function Car3D(props, ref) {
   useEffect(() => {
     scene.current?.setMarks(props.marks, props.picked);
   }, [props.marks, props.picked, state]);
+  // The colour or the number changed while the card is open: repainted in place (the car is not made again).
+  const plateKey = props.plate ? `${props.plate.emirate}|${props.plate.code}|${props.plate.number}` : '';
+  const shown = useRef<string | null>(null);
+  useEffect(() => {
+    const key = `${props.paint ?? ''}#${plateKey}`;
+    if (state !== 'ready' || !scene.current) return;
+    if (shown.current === null) shown.current = key;
+    else if (shown.current !== key) {
+      shown.current = key;
+      scene.current.setLook({ paint: props.paint, plate: props.plate });
+    }
+  }, [props.paint, plateKey, state]);
   if (state === 'failed') return <>{props.fallback}</>;
   return (
     <div ref={host} className="car3d" data-loading={state === 'loading' || undefined} data-shape={props.shape} role="img" aria-label="3D">

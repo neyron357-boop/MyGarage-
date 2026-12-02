@@ -302,12 +302,39 @@ describe('v0.89: the car off its photo, then its VIN', () => {
     await until(async () => !!(await db.vehicles.get(o.vehicleId))?.photoAi?.checked);
     const v = (await db.vehicles.get(o.vehicleId))!;
     expect([v.model, v.photoAi?.checked, v.carCheck]).toEqual(['Veloz', true, undefined]);
-    // Typed: no tokens on its photo.
+    // Typed, its colour too: no tokens on its photo.
     const typed = await car('Nissan', 'Patrol');
+    await updateVehicle(typed.vehicleId, { color: 'White' });
     const before = asked.length;
     carPhotoLater(typed.vehicleId, photo());
     await new Promise((r) => setTimeout(r, 30));
     expect(asked.length).toBe(before);
+  });
+
+  it('v1.38: the colour off the photo — only into an empty colour, said with «Отменить»; one question for the car and its colour', async () => {
+    const { carPhotoLater, colorFromPhoto } = await import('./carPhoto');
+    answers.car = { isCar: true, make: 'Toyota', model: 'Camry', confidence: 0.9, color: 'silver' };
+    const o = await car();
+    const file = photo();
+    const before = asked.filter((a) => a.path === 'car').length;
+    carPhotoLater(o.vehicleId, file, 'm1');
+    await until(async () => !!(await db.vehicles.get(o.vehicleId))?.colorAi);
+    await until(async () => !!(await db.vehicles.get(o.vehicleId))?.photoAi);
+    let v = (await db.vehicles.get(o.vehicleId))!;
+    expect([v.make, v.model, v.color, v.colorAi?.photo]).toEqual(['Toyota', 'Camry', 'Silver', 'm1']);
+    // The make, the model and the colour: one question.
+    expect(asked.filter((a) => a.path === 'car').length - before).toBe(1);
+    const said = notices.filter((n) => n.kind === 'car' && n.filled.color === 'Silver');
+    expect(said).toHaveLength(1);
+    await said[0].undo();
+    expect((await db.vehicles.get(o.vehicleId))!.color).toBeUndefined();
+    // The same photo is not asked again; a colour typed is never written over.
+    await colorFromPhoto(o.vehicleId, file, 'm1');
+    expect((await db.vehicles.get(o.vehicleId))!.color).toBeUndefined();
+    await updateVehicle(o.vehicleId, { color: 'Red' });
+    await colorFromPhoto(o.vehicleId, photo(), 'm2');
+    v = (await db.vehicles.get(o.vehicleId))!;
+    expect(v.color).toBe('Red');
   });
 
   it('a person writing the make or model answers the question', async () => {

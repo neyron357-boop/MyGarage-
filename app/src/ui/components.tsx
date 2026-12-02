@@ -30,7 +30,7 @@ import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { formatAed, parseAed } from '../domain/money';
-import { normalizePlate } from '../domain/plates';
+import { normalizePlate, PLATE_NAME } from '../domain/plates';
 import type { Emirate, Plate, Stage } from '../domain/types';
 import { cachedCardUrl, cachedMediaUrl, cardUrl, mediaSrc, mediaUrl } from '../services/media';
 import { LazySheet } from './lazy';
@@ -174,17 +174,6 @@ const EMIRATE_ON_PLATE: Record<Emirate, string> = {
   RAK: 'RAK',
   UAQ: 'UAQ',
   FUJ: 'Fujairah',
-};
-
-/** The emirate's name as each emirate's plate prints it, in Arabic and in Latin letters. */
-const PLATE_NAME: Record<Emirate, { ar: string; lat: string }> = {
-  DXB: { ar: 'دبي', lat: 'DUBAI' },
-  AUH: { ar: 'أبوظبي', lat: 'A.D' },
-  SHJ: { ar: 'الشارقة', lat: 'SHARJAH' },
-  AJM: { ar: 'عجمان', lat: 'AJMAN' },
-  RAK: { ar: 'رأس الخيمة', lat: 'RAK' },
-  UAQ: { ar: 'أم القيوين', lat: 'UAQ' },
-  FUJ: { ar: 'الفجيرة', lat: 'U.A.E' },
 };
 
 /**

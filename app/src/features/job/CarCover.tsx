@@ -106,8 +106,9 @@ export function CarCover({ vehicleId, make, model, hideEmpty, thumb }: { vehicle
   // A car with no make or model yet: the AI looks at the photo (v0.89, services/carPhoto.ts — once, a small picture).
   const pick = usePhotoPick(([file]) =>
     void run(async () => {
-      await setCover(vehicleId, file);
-      carPhotoLater(vehicleId, file);
+      const cover = await setCover(vehicleId, file);
+      // (v1.38: its colour too, for the job card's 3D car.)
+      carPhotoLater(vehicleId, file, cover.id);
     }),
   );
   const edits = useCarPhotoEdits(vehicleId);

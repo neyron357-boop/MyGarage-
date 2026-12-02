@@ -2598,6 +2598,38 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
 .jc-body-pill:disabled {
   cursor: default;
 }
+/* v1.38: the car's colour beside its body — a round of its paint and its name; open — the palette under them. */
+.jc-look-pills {
+  display: flex;
+  gap: 8px;
+  max-width: 100%;
+}
+.jc-color-pill {
+  gap: 6px;
+  min-width: 0;
+}
+.jc-color-name {
+  min-width: 0;
+  max-width: 132px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jc-swatch {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 0.5px var(--app-hairline), 0 0 0 0.5px var(--app-hairline);
+}
+.jc-swatch[data-none] {
+  background: var(--app-fill);
+}
+.jc-color-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
 .jc-bodies {
   max-width: 100%;
   padding: 6px;

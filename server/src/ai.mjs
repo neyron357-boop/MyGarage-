@@ -71,8 +71,10 @@ const P = {
 Give make, model (the name it is sold under), year, engine (litres and cylinders; "" if unknown), body (one of pickup, van, bus, truck, suv, mpv, sedan; "" if unknown), confidence 0..1 that the model is right. The model only if characters 1-8 tell it — never a model that plant does not build; "" rather than a guess.`,
   // v0.89 (the owner: «распознавание марки и модели автомобиля по фотографии… расход токенов минимальным»): a small photo
   // of the car taken at check-in; no model named in the question (v0.88: a light model gives an example back).
+  // v1.38 (the owner: «цвет 3D-модельки — как у автомобиля, дай ИИ для определения цвета»): its body's colour too, one of the
+  // app's paints (app/src/domain/carColor.ts), in the same look — no second question.
   car: () =>
-    `A photo taken as a car comes into a garage in the UAE. isCar: a car (or van, pickup, truck) is the main thing in it. make and model: as it is sold, read off its badges, grille, lights and body; "" for what you cannot tell. confidence 0..1 that the model is right.`,
+    `A photo taken as a car comes into a garage in the UAE. isCar: a car (or van, pickup, truck) is the main thing in it. make and model: as it is sold, read off its badges, grille, lights and body; "" for what you cannot tell. confidence 0..1 that the model is right. color: its body's paint, one of white, pearl, silver, grey, darkgrey, black, red, maroon, blue, navy, lightblue, green, beige, brown, gold, yellow, orange, purple ("" if you cannot tell — the light, a wrap, two colours).`,
   // v0.90 (the owner's note #69: «на такие запросы в ватсапе реагировать и автоматически создавать заявку/карточку
   // заказа»): the messages a chat just sent, a picture last (a registration card, the car) when there was one.
   // v1.30 (the owner's note #34: «где вкладка букинг, автоматическое добавление из ватсапа чата босса также»): a booking —
@@ -669,10 +671,10 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
       const data = String(image?.data ?? '');
       if (!/^image\/(jpeg|png|webp)$/.test(type) || data.length < 1000 || data.length > 1_500_000) throw httpError(400, 'no picture');
       const hash = createHash('sha256').update(data).digest('hex');
-      return cached(`car:1:${hash}`, 'car', async () => {
+      return cached(`car:2:${hash}`, 'car', async () => {
         const { value, model } = await json(
           P.car(),
-          { type: 'object', properties: { isCar: { type: 'boolean' }, make: { type: 'string' }, model: { type: 'string' }, confidence: { type: 'number' } }, required: ['isCar', 'make', 'model', 'confidence'] },
+          { type: 'object', properties: { isCar: { type: 'boolean' }, make: { type: 'string' }, model: { type: 'string' }, confidence: { type: 'number' }, color: { type: 'string' } }, required: ['isCar', 'make', 'model', 'confidence', 'color'] },
           { kind: 'car', images: [{ type, data }], thinking: 'minimal', media: 'low', timeout: 30_000 },
         );
         return { ...value, by: model };

@@ -1,5 +1,6 @@
 import { Document, Image, Page, StyleSheet, Text, View } from '@react-pdf/renderer';
 import { bodyShapeOf, orderMarks, partLabelKey, partOfMark } from '../domain/carBody';
+import { paintOf } from '../domain/carColor';
 import { formatDate } from '../domain/dates';
 import { formatPhone } from '../domain/phone';
 import { formatPlate } from '../domain/plates';
@@ -10,7 +11,7 @@ import { blobToDataUrl, cardBlob } from '../services/media';
 import { mileageOfJob } from '../services/mileage';
 import { loadOrderBundle } from '../services/orders';
 import { DAMAGE_COLORS } from '../ui/DamageDiagram';
-import type { CarPicture, CarShot } from '../ui/car3d/scene';
+import type { CarLook, CarPicture, CarShot } from '../ui/car3d/scene';
 import { renderDoc } from './documents';
 import { Ar, BlockLabel, COLOR, GarageFooter, GarageHeader, Signatures, TitleBar } from './garage';
 
@@ -60,11 +61,11 @@ function Dot({ n, type, size = 14 }: { n: number; type: DamageMark['type']; size
 }
 
 /** The car drawn from its sides (off the screen, by the job card's own 3D car); none where 3D cannot be drawn. */
-async function pictures(shape: ReturnType<typeof bodyShapeOf>, marks: DamageMark[]): Promise<Partial<Record<CarShot, CarPicture>>> {
+async function pictures(shape: ReturnType<typeof bodyShapeOf>, marks: DamageMark[], look: CarLook): Promise<Partial<Record<CarShot, CarPicture>>> {
   try {
     const scene = await import('../ui/car3d/scene');
     if (!scene.webglOk()) return {};
-    return await scene.carPictures(shape, marks, VIEWS);
+    return await scene.carPictures(shape, marks, VIEWS, look);
   } catch (e) {
     console.warn('job card pictures:', e);
     return {};
@@ -80,7 +81,8 @@ export async function renderJobCard(orderId: string): Promise<Blob> {
   const marks = orderMarks(b.intake ? b.marks.filter((m) => m.inspectionId === b.intake!.id) : []);
   const words = (m: DamageMark) => ({ part: t(partLabelKey(partOfMark(shape, m))), kind: t(`damage.type.${m.type}`) });
   const [shots, photos] = await Promise.all([
-    pictures(shape, marks),
+    // In the car's own colour, with its own number (v1.38), as on the screen.
+    pictures(shape, marks, { paint: paintOf(b.vehicle?.color), plate: b.vehicle?.plate }),
     Promise.all(
       marks.map(async (m) =>
         (

@@ -1,5 +1,16 @@
 import type { Emirate, Lang, Plate } from './types';
 
+/** The emirate's name as each emirate's plate prints it, in Arabic and in Latin letters (`PlateText`, the job card's 3D car). */
+export const PLATE_NAME: Record<Emirate, { ar: string; lat: string }> = {
+  DXB: { ar: 'دبي', lat: 'DUBAI' },
+  AUH: { ar: 'أبوظبي', lat: 'A.D' },
+  SHJ: { ar: 'الشارقة', lat: 'SHARJAH' },
+  AJM: { ar: 'عجمان', lat: 'AJMAN' },
+  RAK: { ar: 'رأس الخيمة', lat: 'RAK' },
+  UAQ: { ar: 'أم القيوين', lat: 'UAQ' },
+  FUJ: { ar: 'الفجيرة', lat: 'U.A.E' },
+};
+
 export const EMIRATES: { code: Emirate; en: string; ru: string }[] = [
   { code: 'DXB', en: 'Dubai', ru: 'Дубай' },
   { code: 'SHJ', en: 'Sharjah', ru: 'Шарджа' },

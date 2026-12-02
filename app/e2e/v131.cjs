@@ -49,6 +49,9 @@ async function run(browser, size, tag) {
     return o.id;
   });
   await page.goto(BASE + '#/orders/' + orderId);
+  // On a phone at «Нужна цена» / «В работе» the car's card is one row — opened first (v1.18.9).
+  await page.locator('.job-car-compact-open, .job-papers').first().waitFor({ timeout: 30000 });
+  if (await page.locator('.job-car-compact-open').count()) await page.locator('.job-car-compact-open').first().click();
   const chip = page.locator('button.vin-chip[aria-label="Job card"]').first();
   await chip.waitFor({ timeout: 20000 });
   await chip.click();
@@ -149,7 +152,7 @@ async function run(browser, size, tag) {
   if (sharp[0] !== 2560) fail('a damage photo kept at ' + sharp.join('×'));
   await shot('04-door');
   // The body: an SUV — the car made again, the points kept.
-  await card.locator('.jc-body-pill').click();
+  await card.locator('.jc-body-pill:not(.jc-color-pill)').click();
   await card.locator('.jc-bodies').getByRole('button', { name: 'Внедорожник', exact: true }).click();
   await card.locator('.car3d[data-shape="suv"]').waitFor();
   await page.waitForTimeout(1500);

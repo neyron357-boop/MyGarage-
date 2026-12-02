@@ -145,6 +145,11 @@ export interface Vehicle {
    */
   photoAi?: { make: string; model: string; at: string; checked?: true };
   /**
+   * The colour the garage's AI saw on the car's photo (v1.38, the job card's 3D car in the car's colour): which photo was asked
+   * (each once), what it said — written into `color` only when that was empty.
+   */
+  colorAi?: { photo?: string; color?: string; at: string };
+  /**
    * The photo and the VIN say different cars (v0.89, the owner: «если есть разногласия — приложение должно попросить ручное
    * вмешательство»): what each said, until a person chooses (`settleCarCheck`) or writes the make and model themselves.
    */
