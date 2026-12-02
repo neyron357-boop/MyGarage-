@@ -30,7 +30,7 @@ import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { formatAed, parseAed } from '../domain/money';
-import { keepNumbers } from '../domain/nbsp';
+import { keepNumbers, keepShort } from '../domain/nbsp';
 import { normalizePlate, PLATE_NAME } from '../domain/plates';
 import type { Emirate, Plate, Stage } from '../domain/types';
 import { cachedCardUrl, cachedMediaUrl, cardUrl, mediaSrc, mediaUrl } from '../services/media';
@@ -567,7 +567,7 @@ function PhoneHeader({ title, back, right, subtitle, eyebrow, inline, lead }: He
 export function Section({ title, description, action, children, mt = 'xl' }: { title: ReactNode; description?: ReactNode; action?: ReactNode; children: ReactNode; mt?: string | number }) {
   return (
     <Box mt={mt}>
-      <Group justify="space-between" align="flex-end" mb={8} wrap="nowrap" gap="sm" px={2}>
+      <Group justify="space-between" align="flex-end" mb={8} wrap="nowrap" gap="sm" px={2} className="section-head">
         <Box style={{ minWidth: 0 }}>
           <Title order={5} fz={20} lh={1.25} style={{ letterSpacing: '-0.015em' }}>
             {title}
@@ -883,7 +883,7 @@ export function Kpi({ label, value, hint, color, onClick }: { label: ReactNode; 
 
 export function EmptyState({ icon: I, title, children, action }: { icon?: Icon; title?: ReactNode; children?: ReactNode; action?: ReactNode }) {
   return (
-    <Stack align="center" gap={8} py="xl" px="md" ta="center" className="surface">
+    <Stack align="center" gap={8} px="md" ta="center" className="empty-state">
       {I && (
         <span className="empty-icon" aria-hidden>
           <I size={30} stroke={1.8} />
@@ -1407,6 +1407,7 @@ function ConfirmSheet({
   waiting,
 }: ConfirmProps) {
   const { t } = useTranslation();
+  const phone = usePhone();
   const [busy, setBusy] = useState<false | 'main' | 'second'>(false);
   // Running now (set at once — a second tap in the same frame does nothing), whatever the sheet does meanwhile;
   // and done — after a success the button stays busy while the sheet slides out (an invoice issued twice →
@@ -1454,11 +1455,20 @@ function ConfirmSheet({
         </Stack>
       </Modal>
     );
+  // A question about one thing (v1.40, design audit 02/12, Л12): a window in the middle on a phone too, as an iPhone asks —
+  // no ×, «Отмена» under the action; its words keep a short word with the next one.
   return (
-    <Modal opened={opened} onClose={onClose} title={title}>
+    <Modal
+      opened={opened}
+      onClose={onClose}
+      title={title}
+      withCloseButton={false}
+      classNames={{ root: 'mg-alert' }}
+      transitionProps={phone ? { transition: 'pop', duration: 200, timingFunction: 'cubic-bezier(0.2, 0.9, 0.3, 1)' } : undefined}
+    >
       <Stack gap="md">
-        <Box>{children}</Box>
-        {/* As an iPhone asks: the action across the sheet, in reach of the thumb; cancel quietly under it. */}
+        <Box>{typeof children === 'string' ? keepShort(children) : children}</Box>
+        {/* As an iPhone asks: the action across the window; cancel quietly under it. */}
         <Stack gap={6}>
           {/* The focus on «Отмена», not on the action (v1.18.8, stress audit Ж2: Enter on a PC issued the invoice). */}
           <Button size="lg" color={color} leftSection={icon} loading={busy === 'main'} disabled={waiting} onClick={() => void go('main', onConfirm)}>

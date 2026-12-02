@@ -8,6 +8,7 @@ import {
   IconCar,
   IconCash,
   IconClock,
+  IconArrowRight,
   IconExternalLink,
   IconFileInvoice,
   IconFileTypePdf,
@@ -252,7 +253,7 @@ function JobMenu({ target, onClose, archive, canvas }: { target: { j: DeskJob; a
     const off = archive(b);
     label = `№${b.order.number} · ${f.car}`.trim();
     items = [
-      { key: 'open', label: t('common.open'), icon: IconExternalLink, onClick: () => navigate(`/orders/${id}`) },
+      { key: 'open', label: t('common.open'), icon: IconArrowRight, onClick: () => navigate(`/orders/${id}`) },
       // The PC's own tabs (v0.89): the job in a new tab, the board stays.
       { key: 'tab', label: t('desk.openInTab'), icon: IconExternalLink, onClick: () => void openTab(`/orders/${id}`) },
       ...(f.doc ? [{ key: 'doc', label: t(f.doc === 'invoice' ? 'job.more.invoice' : 'job.more.quote'), icon: f.doc === 'invoice' ? IconFileInvoice : IconFileTypePdf, onClick: () => void run(async () => openPdf(f.inv ? await invoicePdf(f.inv.id) : await quotationPdf(id))) }] : []),

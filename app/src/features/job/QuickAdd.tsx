@@ -18,6 +18,7 @@ import { addItem, addTemplate, ensureLabourLine } from '../../services/estimate'
 import { takeHistoryPrice } from '../../services/priceBook';
 import { removeLines, syncStage } from '../../services/flow';
 import type { OrderBundle } from '../../services/orders';
+import { Money } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { useAction, useErrorText, useLang } from '../../ui/hooks';
 import { canRecord, clock, useRecorder } from '../../ui/recorder';
@@ -256,7 +257,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
             {hints.length > 0 && (
               <>
                 <Text className="qa-hints-title">{t('qa.together')}</Text>
-                <div className="chip-row" data-qa-together>
+                <div className="chip-row fade-row" data-qa-together>
                   {hints.map((h) => (
                     <button key={h.title} type="button" className="chip" onMouseDown={keep} onClick={() => add(h.title, h.kind)}>
                       <IconPlus size={14} stroke={2.4} aria-hidden />
@@ -269,7 +270,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
             {!added.length && !!templates?.length && (
               <>
                 <Text className="qa-hints-title">{t('qa.templates')}</Text>
-                <div className="chip-row" data-qa-templates>
+                <div className="chip-row fade-row" data-qa-templates>
                   {templates.map((tpl) => (
                     <button key={tpl.id} type="button" className="chip" onMouseDown={keep} onClick={() => addTpl(tpl)}>
                       {uiLang === 'ru' ? tpl.titleRu : tpl.titleEn}
@@ -330,8 +331,9 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
                     </Text>
                   ) : (
                     s.price > 0 && (
+                      // Through Money, in a column of their own (Л9: plain grey figures, shifting with the marks before them).
                       <Text span className="qa-price tnum">
-                        {formatAed(shown(s), uiLang, false)}
+                        <Money fils={shown(s)} />
                         <PriceFromMark from={s.from} />
                       </Text>
                     )

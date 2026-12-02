@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keepNumbers, keepTogether, NBSP } from './nbsp';
+import { keepNumbers, keepShort, keepTogether, NBSP } from './nbsp';
 
 const nb = (s: string) => s.replace(/_/g, NBSP);
 
@@ -23,5 +23,12 @@ describe('keepNumbers (design audit 02/12, С6)', () => {
 describe('keepTogether', () => {
   it('turns every space into a no-break one', () => {
     expect(keepTogether('+971 52 555 1212')).toBe(nb('+971_52_555_1212'));
+  });
+});
+
+describe('keepShort', () => {
+  it('a short word goes with the next one', () => {
+    expect(keepShort('останутся в истории и на месте')).toBe('останутся в истории и на месте');
+    expect(keepShort('В работе')).toBe('В работе');
   });
 });

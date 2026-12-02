@@ -199,12 +199,13 @@ export function CustomerModal({
   const { run, busy } = useAction();
   const [v, setV] = useState<CustomerInput>(EMPTY_CUSTOMER);
   useEffect(() => {
-    if (opened) setV(customer ? { ...customer } : { ...EMPTY_CUSTOMER, ...initial });
+    // The phone shown as the header shows it, «+971 50 123 4567» (Л3: «+971501234567» in the field); saving makes it E.164 again.
+    if (opened) setV(customer ? { ...customer, phone: customer.phone ? formatPhone(customer.phone) : '' } : { ...EMPTY_CUSTOMER, ...initial });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened, customer]);
   // Only what was typed here is looked up (not the name the card opened with).
   const typedName = v.name !== (customer?.name ?? '') ? v.name : '';
-  const typedPhone = v.phone !== (customer?.phone ?? '') ? v.phone : '';
+  const typedPhone = v.phone.replace(/\D/g, '') !== (customer?.phone ?? '').replace(/\D/g, '') ? v.phone : '';
   const found = useScreenLiveQuery(() => ((orderId || onPick) && opened ? suggestCustomers(typedPhone, typedName, 3, customer?.id) : []), [orderId, opened, typedName, typedPhone, customer?.id]) ?? [];
   const pick = (c: Customer) =>
     run(async () => {

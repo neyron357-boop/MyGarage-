@@ -1,5 +1,5 @@
 import { ActionIcon, Box, Button, Group, Modal, Stack } from '@mantine/core';
-import { IconAdjustmentsHorizontal, IconArchive, IconArrowBackUp, IconCheck, IconChevronRight, IconFilter, IconFilterFilled, IconLayoutGrid, IconX, IconCar, IconExternalLink, IconLayoutKanban, IconPlus, IconUserDollar } from '@tabler/icons-react';
+import { IconAdjustmentsHorizontal, IconArchive, IconArrowBackUp, IconArrowRight, IconCheck, IconChevronRight, IconFilter, IconFilterFilled, IconLayoutGrid, IconX, IconCar, IconExternalLink, IconLayoutKanban, IconPlus, IconUserDollar } from '@tabler/icons-react';
 import { boardMatches } from '../../domain/boardSearch';
 import { jobOpenedAt } from '../../ui/recentJobs';
 import { SearchResults } from '../search/SearchPage';
@@ -193,7 +193,7 @@ function DeskArchive({ jobs, byHand, covers, onBack }: { jobs: Job[]; byHand: Se
   ];
   const items: DeskMenuItem[] = menu
     ? [
-        { key: 'open', label: t('common.open'), icon: IconExternalLink, onClick: () => open(menu.j) },
+        { key: 'open', label: t('common.open'), icon: IconArrowRight, onClick: () => open(menu.j) },
         // The PC's own tabs (v0.89).
         { key: 'tab', label: t('desk.openInTab'), icon: IconExternalLink, onClick: () => void openTab(`/orders/${menu.j.b.order.id}`) },
         ...(byHand.has(menu.j.b.order.id) ? [{ key: 'back', label: t('board.unarchive'), icon: IconArrowBackUp, onClick: () => onBack(menu.j.b) }] : []),

@@ -25,6 +25,7 @@ import { AiMark } from '../ai/Ai';
 import { flatPeaks } from '../../domain/waveform';
 import { cachedMediaSrc, mediaBlob, mediaSrc } from '../../services/media';
 import { addNote, removeNote, restoreNote, setNotePeaks, type RemovedNote } from '../../services/notes';
+import { SNAPS } from '../../services/snaps';
 import { copyText } from '../../ui/clipboard';
 import { MediaImage, StickyBar, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
@@ -953,9 +954,9 @@ export function NotesChat({
         {days.length === 0 ? (
           <div className="notes-empty">
             <span className="empty-icon" aria-hidden>
-              <IconNotes size={30} stroke={1.8} />
+              {orderId === SNAPS ? <IconCamera size={30} stroke={1.8} /> : <IconNotes size={30} stroke={1.8} />}
             </span>
-            <Text c="dimmed">{t('notes.empty')}</Text>
+            <Text c="dimmed">{t(orderId === SNAPS ? 'snaps.empty' : 'notes.empty')}</Text>
           </div>
         ) : (
           <div className="notes-list" ref={animate} data-picking={picking || undefined}>

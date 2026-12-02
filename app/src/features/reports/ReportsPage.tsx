@@ -206,7 +206,8 @@ export function ReportsPage() {
         </EmptyState>
       ) : (
         <>
-          <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm">
+          {/* One size for the row's sums (Ф7: «0.00» large beside «−1,655.00» small). */}
+          <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm" className="kpi-row" style={{ '--row-chars': Math.max(...[r.revenueGross, r.grossProfit, r.averageTicketGross].map((f) => formatAed(f, lang, false).length)) } as React.CSSProperties}>
             <Kpi label={t('report.revenueGross')} value={<Money fils={r.revenueGross} display />} hint={t('report.invoicesInPeriod')} />
             <Kpi label={t('report.grossProfit')} value={<Money fils={r.grossProfit} display />} color={r.grossProfit >= 0 ? 'green' : 'red'} hint={t('report.profitHint')} />
             <Kpi label={t('report.avgTicket')} value={<Money fils={r.averageTicketGross} display />} />
@@ -218,7 +219,7 @@ export function ReportsPage() {
                 <SegmentedBar
                   parts={[
                     { key: 'labor', label: t('item.kind.labor'), value: r.laborGross, color: 'var(--viz-1)' },
-                    { key: 'parts', label: t('item.kind.part'), value: r.partsGross, color: 'var(--viz-2)' },
+                    { key: 'parts', label: t('nav.parts'), value: r.partsGross, color: 'var(--viz-2)' },
                     { key: 'other', label: t('report.other'), value: r.otherGross, color: 'var(--viz-3)' },
                   ]}
                 />
@@ -294,7 +295,8 @@ export function ReportsPage() {
       <SheetFor value={loose}>
         {(l, o) => <LooseExpense id={l.e.id} suggest={l.suggest} cats={data.cats} label={catName(l.e.categoryId)} opened={o} onClose={() => setLoose(null)} />}
       </SheetFor>
-      <Group mt="xl" gap="xs">
+      {/* The main one across, the two others side by side under it (Ф7: three buttons wrapped as a staircase). */}
+      <Group mt="xl" gap="xs" className="report-actions">
         <Button leftSection={<IconShare size={18} />} loading={busy} onClick={() => run(share)}>
           {t('report.sendOwner')}
         </Button>

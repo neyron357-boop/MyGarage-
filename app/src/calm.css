@@ -1176,3 +1176,427 @@ html:not(.desk) body[data-scroll-locked] .mantine-Notifications-root[data-positi
 :is(.money-card, .chip[data-active='true'], .mantine-Button-root, .mantine-Badge-root, .job-mini-step) .money[data-zero] {
   color: inherit;
 }
+
+/* С8 — five segments (Money's tabs): each as wide as its word with the same room on both sides («Расходы» and «Зарплаты»
+   nearly touched in equal parts), 15 on the iOS scale; two to four stay equal parts. The track stays 44 (the touch rule). */
+html:not(.desk) .scroll-tabs[data-segmented] button,
+html:not(.desk) .scroll-tabs[data-segmented] button[data-active='true'] {
+  min-height: 40px;
+}
+html:not(.desk) .scroll-tabs[data-segmented] button:first-of-type:nth-last-of-type(n + 5),
+html:not(.desk) .scroll-tabs[data-segmented] button:first-of-type:nth-last-of-type(n + 5) ~ button {
+  flex: 1 1 auto;
+  padding-inline: 8px;
+  font-size: 15px;
+  letter-spacing: -0.015em;
+}
+/* Л17 — a sheet's segments (Mantine's) as tall as the screen's: 44 with the track. */
+html:not(.desk) .mantine-SegmentedControl-root {
+  padding: 2px;
+}
+html:not(.desk) .mantine-SegmentedControl-label {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* С9 — one section title on the phone: 17/700 (a group's caption and a Section were 22, 17 and 13 grey on one page), its left
+   edge on the words inside the card — 16 in from the card's edge — not 4 pt off it. */
+html:not(.desk) .group-title {
+  margin-inline: 16px;
+}
+html:not(.desk) .section-head {
+  padding-inline: 16px !important;
+}
+html:not(.desk) .section-head h5.mantine-Title-root {
+  font-size: 17px !important;
+  font-weight: 700;
+  line-height: 1.3 !important;
+  letter-spacing: -0.02em !important;
+}
+
+/* С11 — sizes on the iOS scale: the line's sum 20 (was 19). */
+.line-sum-value {
+  font-size: 20px;
+}
+
+/* С12 — an empty screen: no card of its own (one sat in a white card, the others on the canvas), the same place on every
+   screen — a fixed room above, not the middle of whatever holds it — and one line under the title. */
+.empty-state {
+  padding-top: 40px;
+  padding-bottom: 24px;
+  background: none;
+}
+/* С9 (cont.) — on the white list screens the list runs edge to edge and its words start 16 from the screen's edge: the title
+   there sits on the screen's margin (16), not 16 further. */
+html.phone-shell .screen:is([data-path='/customers'], [data-path='/search'], [data-path='/parts'], [data-path='/service'], [data-path='/']) .screen-body :is(.group-title) {
+  margin-inline: 0;
+}
+html.phone-shell .screen:is([data-path='/customers'], [data-path='/search'], [data-path='/parts'], [data-path='/service'], [data-path='/']) .screen-body .section-head {
+  padding-inline: 0 !important;
+}
+
+/* Д5 — what the search found: in bold, without the grey plate (it ran 5 px over the next line and lowered the contrast);
+   the found car's photo — the board's 88×60 with its corners. */
+.search-mark {
+  background: none;
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+  font-weight: 700;
+  color: var(--mantine-color-text);
+}
+.list-row .car-thumb {
+  border-radius: 10px;
+}
+
+/* Д6 — the emirate taken as the garage's usual (not picked by a finger nor read off a photo): a small orange dot on its chip,
+   not a 2 px orange ring round the black chip (it read as a glitch of drawing). */
+.chip[data-active='true'][data-unsure] {
+  position: relative;
+  box-shadow: none;
+}
+.chip[data-active='true'][data-unsure]::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--mantine-color-orange-6);
+  box-shadow: 0 0 0 2px var(--app-card);
+  pointer-events: none;
+}
+
+/* Д8 — the plate's card: the camera on the plate's middle (it stood 10 pt above it); the letter codes round 44 (were 38×44
+   ovals); the VIN's keyboard a round button like the camera (it was a bare symbol). */
+.plate-cam {
+  top: 22px;
+}
+.plate-codes .chip {
+  width: 44px;
+  min-width: 44px;
+  padding-inline: 0;
+  justify-content: center;
+}
+.vin-scan .vin-type-btn {
+  flex: none;
+}
+
+/* Д9 — the complaint: its words in the white card itself (a grey field inside the white card was a frame in a frame). */
+.complaint-field .mantine-Textarea-input {
+  background: transparent;
+  padding-inline: 0;
+  border: 0;
+}
+
+/* К8 — a sideways row scrolled from its start fades at its left edge too (ui/fadeRows.ts sets `data-scrolled`). */
+.chip-row.fade-row[data-scrolled] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 28px), transparent);
+}
+html:not(.desk) .scroll-tabs:not([data-segmented]) {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  padding-right: 24px;
+}
+html:not(.desk) .scroll-tabs:not([data-segmented])[data-scrolled] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+}
+
+/* ================= 19. The design audit of 02/12, packages 9–17 (v1.40) ================= */
+/* З1 — a swiped line's button in the group's rounded corner: the first line's top corner and the last line's bottom one are
+   the group's (its corner stood square inside the rounded group while the swipe hint showed). A clip-path: the group's own
+   rounded clip did not reach the action's layer while it moved. */
+.job-lines > .list-row:first-child > .swipe-action.lead {
+  clip-path: inset(0 round var(--radius-group) 0 0 0);
+}
+.job-lines > .list-row:last-child > .swipe-action.lead {
+  clip-path: inset(0 round 0 0 0 var(--radius-group));
+}
+.job-lines > .list-row:first-child:last-child > .swipe-action.lead {
+  clip-path: inset(0 round var(--radius-group) 0 0 var(--radius-group));
+}
+.job-lines > .list-row:first-child > .swipe-action:not(.lead) {
+  clip-path: inset(0 round 0 var(--radius-group) 0 0);
+}
+.job-lines > .list-row:last-child > .swipe-action:not(.lead) {
+  clip-path: inset(0 round 0 0 var(--radius-group) 0);
+}
+.job-lines > .list-row:first-child:last-child > .swipe-action:not(.lead) {
+  clip-path: inset(0 round 0 var(--radius-group) var(--radius-group) 0);
+}
+/* З2 — the line's name gets the room: ≡ takes 18 pt of the row (it took 28; its touch stays 44 over the row's edge), so a name
+   is two lines, not three («FRONT BRAKE / PADS / REPLACEMENT»). */
+html:not(.desk) .job-lines .sort-grip {
+  margin: 0 -14px 0 -12px;
+}
+/* З3 — «＋» beside the step bar's buttons is their height (52), not a 62-pt circle beside 52-pt capsules. */
+html:not(.kb) .app-root:has(> .stack > .screen[data-role='top'][data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([data-full])) > .tab-bar-wrap > .tab-plus {
+  transform: scale(0.84);
+}
+/* З4 — the car's card ends with what it says: an empty row of mechanics left 12 pt and its own padding under a closed job. */
+.chip-row.job-foot:empty {
+  display: none !important;
+}
+/* З6 — the tiles under the lines: one grid of four, whatever their number (two wide tiles on a debt, four narrow ones while
+   waiting). */
+html:not(.desk) .add-row.add-extras {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+/* З7 — the profit hidden from a customer at the screen: an eye and dots, grey (a blurred green patch read as a glitch). */
+.profit-hidden {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--app-label-2);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+/* Л5 — a sheet's title is the screen's (20/700); its sections (17/700, С9) are not larger than it. */
+@media (max-width: 48em) {
+  .mg-sheet .mantine-Modal-title {
+    font-size: 20px !important;
+    font-weight: 700 !important;
+    letter-spacing: -0.01em !important;
+  }
+  /* Л15 — the sheet's round «×» 40 (DESIGN: round buttons 40–52; it was 36), on the title's line. */
+  .mg-sheet .mantine-Modal-close {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    align-self: center;
+  }
+  /* Л12 — a question about one thing: a window in the middle, not a sheet from below (ConfirmModal). */
+  .mg-alert .mantine-Modal-inner {
+    align-items: center !important;
+    padding: 0 28px !important;
+  }
+  .mg-alert .mantine-Modal-content {
+    flex: 0 0 100% !important;
+    max-width: 340px;
+    margin-inline: auto;
+    border-radius: 28px !important;
+  }
+  .mg-alert .mantine-Modal-header {
+    padding-top: 22px;
+    justify-content: center;
+    text-align: center;
+    touch-action: auto;
+  }
+  .mg-alert .mantine-Modal-header::before {
+    display: none;
+  }
+  .mg-alert .mantine-Modal-title {
+    font-size: 17px !important;
+    text-align: center;
+  }
+  .mg-alert .mantine-Modal-body {
+    text-align: center;
+    padding-bottom: 16px;
+  }
+}
+/* Л16 — the quick menu of «＋»: a firmer veil (the lines' sums and names read right next to the menu's words). */
+.quick-scrim {
+  background: rgba(0, 0, 0, 0.36);
+}
+[data-mantine-color-scheme='dark'] .quick-scrim {
+  background: rgba(0, 0, 0, 0.6);
+}
+/* Л4 — a sheet holding white groups of rows is the grouped sheet (grey under the groups), whichever sheet it is — the
+   driver's, the due time's, the reminder's were white with their groups lost on it (labels hanging 16 pt in, no card). */
+@media (max-width: 48em) {
+  .mg-sheet .mantine-Modal-content:not(.sheet-grouped):has(> .mantine-Modal-body .ios-group) {
+    background: var(--app-canvas) !important;
+    --sheet-bg: var(--app-canvas);
+  }
+  .mg-sheet .mantine-Modal-content:not(.sheet-grouped):has(> .mantine-Modal-body .ios-group) > .mantine-Modal-header {
+    background: inherit;
+  }
+  [data-mantine-color-scheme='dark'] .mg-sheet .mantine-Modal-content:not(.sheet-grouped):has(> .mantine-Modal-body .ios-group) {
+    background: var(--app-card) !important;
+    --sheet-bg: var(--app-card);
+  }
+  [data-mantine-color-scheme='dark'] .mg-sheet .mantine-Modal-content:not(.sheet-grouped):has(> .mantine-Modal-body .ios-group) .ios-group {
+    background: var(--app-soft);
+  }
+}
+/* Л6 — «Сегодня»: a debt's sum and its chevron together at the row's end. */
+.today-note-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+/* С9 (cont.) — only a title over a card steps in to the card's words; a title over chips or a field («Другое время» in the
+   due sheet) keeps its own edge, where the chips start. */
+html:not(.desk) .group-title:not(:has(+ :is(.ios-group, .list, .surface))) {
+  margin-inline: 4px;
+}
+html:not(.desk) .section-head:not(:has(+ :is(.ios-group, .list, .surface, .mantine-Stack-root))) {
+  padding-inline: 4px !important;
+}
+/* Л11 — the due sheet's hours: a grid of four across the sheet (it stopped 62 pt short of the right edge); the reminder's date
+   field 12 pt under its chips (it stuck to them at 4). */
+.chip-row.due-times {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.chip-row.due-times > .chip {
+  justify-content: center;
+}
+.reminder-when + * {
+  margin-top: 12px;
+}
+/* Л15 (cont.) — the «×» on the title's first line (in «Предоплата · №353» it stood 11 pt under it, centred on two lines). */
+@media (max-width: 48em) {
+  .mg-sheet:not(.mg-alert) .mantine-Modal-header {
+    align-items: flex-start;
+  }
+  .mg-sheet:not(.mg-alert) .mantine-Modal-close {
+    margin-top: -7px;
+  }
+}
+/* Л7 — one «selected» in the sheets: the ink with a white word, as a picked chip (a picked way of paying was a black ring). */
+.choice-card[data-active='true'] {
+  box-shadow: none;
+  background: var(--mantine-color-cobalt-6);
+  color: #ffffff;
+}
+[data-mantine-color-scheme='dark'] .choice-card[data-active='true'] {
+  background: #f2f2f7;
+  color: #000000;
+}
+/* Л9 — the quick sheet's prices in one column (they shifted with the marks before them), the marks one width. */
+.qa-row .qa-price {
+  min-width: 72px;
+  text-align: right;
+}
+.qa-row .qa-kind-mark {
+  min-width: 84px;
+  justify-content: center;
+}
+/* Л8 — the new entry: the sum's figures end at its «AED» (the number stood in the middle, «AED» 70 pt off at the edge); the
+   day and the receipt one size of capsule, one grey. */
+.money-big .mantine-Input-input {
+  text-align: right;
+  padding-inline: 16px 60px !important;
+}
+.money-big .mantine-Input-section[data-position='right'] {
+  width: 60px;
+  justify-content: flex-start;
+  padding-left: 6px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--app-label-2);
+}
+.mantine-Button-root[data-receipt-tile] {
+  --button-height: 36px;
+  --button-fz: 15px;
+  position: relative;
+}
+.mantine-Button-root[data-receipt-tile]:not([data-variant='filled']) {
+  background: var(--app-fill);
+  color: var(--mantine-color-cobalt-6);
+}
+.mantine-Button-root[data-receipt-tile]::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+/* К2 — a part's facts with «·» between them (the gap alone read as a double space). */
+.list-row .subtitle .parts-wait::before {
+  content: '· ';
+  color: var(--app-label-3);
+}
+/* Ф6/Ф7 — tiles side by side say their sums in one size: the longest figure of the row sets it (`--row-chars`, set where the
+   row is made), not each tile its own. */
+.kpi-row :is(.kpi, .amount-cell) .money {
+  font-size: min(1em, calc(100cqi / (var(--row-chars, var(--chars, 6)) * 0.6 + 1.7))) !important;
+}
+/* Ф7 — the report's buttons: the main one across the screen, PDF and CSV in a row under it. */
+html:not(.desk) .report-actions {
+  display: grid;
+  grid-template-columns: auto 1fr;
+}
+html:not(.desk) .report-actions > :first-child {
+  grid-column: 1 / -1;
+}
+/* Р2 — a field written right to left (the garage's name and address in Arabic, the documents' Arabic footer) starts at the
+   right: its `dir` was there, a `text-align: left` beat it. */
+.mantine-Input-input[dir='rtl'],
+textarea[dir='rtl'],
+input[dir='rtl'] {
+  text-align: right;
+}
+/* Р4 — a label and its field never touch: the label wraps first. */
+.ios-row > .label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Р5 — a settings switch with its words at the left, the switch at the right edge. */
+.switch-row .mantine-Switch-body {
+  justify-content: space-between;
+}
+.switch-row .mantine-Switch-labelWrapper {
+  flex: 1;
+}
+
+/* ---------- Package 15 — the PC (v1.40) ---------- */
+/* П2 — «Расходы» on a PC: the list and the month's bars share the width (the list in 320 px broke every row: «К…», «VAT 5.71 /
+   AED», «Al Futtaim / Parts»). */
+html.desk .desk-expenses {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+/* П5 — a table's name in two lines rather than cut; a job's number link at its column's left, in the text's weight. */
+.dt-clamp2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+}
+html.desk .mantine-Button-root.dt-link {
+  padding-inline: 0;
+  font-weight: 400;
+}
+html.desk .mantine-Button-root.dt-link .mantine-Button-inner {
+  justify-content: flex-start;
+}
+/* П7 — the PC header's small line on one baseline: «№355 · 02/12/2026 · VIN …» (the VIN's button sat 2 px lower and its «·»
+   read as a full stop). */
+html.desk .desk-bar-sub {
+  align-items: baseline;
+}
+html.desk .desk-bar-sub .vin-line {
+  font-size: 12px;
+  line-height: inherit;
+  vertical-align: baseline;
+}
+/* П10 — a layer over the whole window (the PDF and photo viewers, the job card): the scrollbar's room is given up as for a
+   sheet, so the layer reaches the window's right edge (a 12 px strip of the page showed there), and the page under it keeps
+   its place. */
+html.desk:has(:is(.viewer, .jc-full)) {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+html.desk:has(:is(.viewer, .jc-full)) body {
+  padding-right: var(--desk-sb);
+}
+/* П13 — «По месяцам»: a day's heading with its capital («Воскресенье, 29 ноября»). */
+.group-title.month-day::first-letter {
+  text-transform: uppercase;
+}
+/* П15 — the key's hint on «Добавить позицию» drawn as a key (outlined), not as a grey count capsule. */
+html.desk .add-kbd {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--app-label-3);
+  border-radius: 4px;
+}

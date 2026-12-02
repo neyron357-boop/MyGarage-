@@ -89,7 +89,8 @@ export function WaAutoPage() {
   const save = <K extends Section>(section: K, patch: Partial<WaAuto[K]>) => void run(() => saveWaAuto(section, patch));
   const langChips = (section: 'work' | 'client' | 'boss', value: Lang) => (
     <FormRow label={t('wa.auto.lang')}>
-      <Chips value={value} options={[{ v: 'en', label: 'English' }, { v: 'ru', label: 'Русский' }]} onChange={(v) => save(section, { lang: v })} mark={`${section}-lang`} />
+      {/* Русский first, as the language switch of «Оформление» (Р11). */}
+      <Chips value={value} options={[{ v: 'ru', label: 'Русский' }, { v: 'en', label: 'English' }]} onChange={(v) => save(section, { lang: v })} mark={`${section}-lang`} />
     </FormRow>
   );
   return (
@@ -167,7 +168,8 @@ export function WaAutoPage() {
           <FormRow label={t('wa.auto.words')}>
             <TextInput
               variant="unstyled"
-              defaultValue={s.wash.words.join(', ')}
+              // Each word once (Р11: «CAR WASH, WASH, WASH»).
+              defaultValue={[...new Set(s.wash.words.map((w) => w.trim()).filter(Boolean))].join(', ')}
               onBlur={(e) => save('wash', { words: e.currentTarget.value.split(',').map((w) => w.trim()).filter(Boolean) })}
               aria-label={t('wa.auto.words')}
               styles={{ input: { textAlign: 'right' } }}

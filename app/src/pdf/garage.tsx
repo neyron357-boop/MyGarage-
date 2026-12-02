@@ -7,6 +7,19 @@ import type { Settings } from '../domain/types';
 import { barRuns, code128, qrModules } from './codes';
 
 /*
+ * v1.40 (design audit 02/12, У8): @react-pdf/layout asks `Buffer.isBuffer(source)` after an image of the document has loaded —
+ * a browser has no Buffer, and every PDF with a picture (the logo, a supplier's WhatsApp picture) said «Buffer is not defined»
+ * (the picture stayed, its cache key did not). What a document draws from is a data URL or a Blob, never a Buffer: a stand-in
+ * that says so. Only where there is no Buffer (the tests run in Node, which has one).
+ */
+const g = globalThis as unknown as { Buffer?: unknown };
+if (typeof g.Buffer === 'undefined') {
+  const NoBuffer = function NoBuffer() {} as unknown as { isBuffer: (x: unknown) => boolean };
+  NoBuffer.isBuffer = () => false;
+  g.Buffer = NoBuffer;
+}
+
+/*
  * The garage's own document design, measured from its Eaglecart tax invoice and quotation:
  * Times (Tinos, metrically the same) with Arabic (Markazi Text), company in English on the left,
  * logo in the middle, the same in Arabic on the right, a grey title bar, seller and customer
@@ -263,13 +276,15 @@ export function ItemsTable({ rows }: { rows: DocRow[] }) {
     total: r.totalText ?? aed(r.total),
   }));
   const w = Object.fromEntries((Object.keys(HEAD) as Col[]).map((k) => [k, Math.ceil(Math.max(HEAD[k], ...texts.map((t) => textWidth(t[k])))) + 2 * PAD + 1])) as Record<Col, number>;
+  // No discount on any line — no Discount column (Б4: an empty column down the whole table).
+  const off = rows.some((r) => !!r.discount);
   return (
     <View style={{ marginTop: 14 }}>
       <View style={{ flexDirection: 'row', borderTopWidth: 0.7, borderBottomWidth: 0.7, borderColor: COLOR.rule, paddingVertical: 5 }} fixed>
         <HeadCell en="#" w={w.no} />
         <HeadCell en="Description" ar={AR_LABEL.description} />
         <HeadCell en="Price" ar={AR_LABEL.price} w={w.price} />
-        <HeadCell en="Discount" ar={AR_LABEL.discount} w={w.discount} />
+        {off && <HeadCell en="Discount" ar={AR_LABEL.discount} w={w.discount} />}
         <HeadCell en="VAT" w={w.vat} />
         <HeadCell en="Qty" ar={AR_LABEL.qty} w={w.qty} align="center" />
         <HeadCell en="Total" ar={AR_LABEL.total} w={w.total} align="right" />
@@ -288,7 +303,7 @@ export function ItemsTable({ rows }: { rows: DocRow[] }) {
             <Text style={cell(undefined)}>{r.description.replace(/,(?=\S)/g, ', ')}</Text>
           )}
           <Text style={cell(w.price)}>{texts[i].price}</Text>
-          <Text style={cell(w.discount)}>{texts[i].discount}</Text>
+          {off && <Text style={cell(w.discount)}>{texts[i].discount}</Text>}
           <Text style={cell(w.vat)}>{texts[i].vat}</Text>
           <Text style={cell(w.qty, 'center')}>{texts[i].qty}</Text>
           <Text style={cell(w.total, 'right')}>{texts[i].total}</Text>
@@ -398,17 +413,18 @@ export function Signatures({ company, customer }: { company: string; customer: s
   const col = (en: string, ar: string, who: string, capEn: string, capAr: string) => (
     <View style={{ flex: 1, paddingHorizontal: 2 }}>
       {/* Same height on both sides, so the two signature lines are level even if a name wraps. */}
-      <View style={{ flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', height: 22 }}>
-        <Text style={{ fontSize: 8.2, fontWeight: 'bold', color: COLOR.label }}>{en}{SP}{SP}</Text>
-        <Ar size={8.2} bold color={COLOR.label}>
-          {ar}
-        </Ar>
-        <Text style={{ fontSize: 8.2, fontWeight: 'bold', color: COLOR.label, marginLeft: 2.5 }}>
-          —{SP}
-          {who}
-        </Text>
+      {/* The heading, then the name on its own line (Б6: «… — RUKN ZAMZAM GARAGE LLC» and «… — AHMED AL MANSOORI» met in the
+          middle); the same height on both sides, so the two signature lines are level. */}
+      <View style={{ height: 30 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+          <Text style={{ fontSize: 8.2, fontWeight: 'bold', color: COLOR.label }}>{en}{SP}{SP}</Text>
+          <Ar size={8.2} bold color={COLOR.label}>
+            {ar}
+          </Ar>
+        </View>
+        <Text style={{ fontSize: 8.2, color: COLOR.strong, marginTop: 2 }}>{who}</Text>
       </View>
-      <View style={{ borderTopWidth: 0.75, borderColor: COLOR.rule, marginTop: 52 }} />
+      <View style={{ borderTopWidth: 0.75, borderColor: COLOR.rule, marginTop: 44 }} />
       <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', marginTop: 4 }}>
         <Text style={{ fontSize: 7.5, color: COLOR.sign }}>{capEn}{SP}{SP}</Text>
         <Ar size={7.5} color={COLOR.sign}>
@@ -418,7 +434,7 @@ export function Signatures({ company, customer }: { company: string; customer: s
     </View>
   );
   return (
-    <View style={{ borderTopWidth: 0.7, borderColor: COLOR.boxRule, marginTop: 20, paddingTop: 5, flexDirection: 'row', gap: 6 }} wrap={false}>
+    <View style={{ borderTopWidth: 0.7, borderColor: COLOR.boxRule, marginTop: 20, paddingTop: 5, flexDirection: 'row', gap: 28 }} wrap={false}>
       {col('AUTHORIZED BY', AR_LABEL.authorizedBy, company.toUpperCase(), 'Signature & Stamp', AR_LABEL.signStamp)}
       {col('CUSTOMER APPROVAL', AR_LABEL.customerApproval, customer.toUpperCase(), 'Signature & Date', AR_LABEL.signDate)}
     </View>

@@ -325,7 +325,8 @@ function QuotationDocument({ fam, settings, customer, vehicle, number, date, val
   return (
     <Page size="A4" style={[s.page, { fontFamily: fam }]}>
       <GarageHeader s={settings} />
-      <TitleBar en="Quotation" ar={AR_LABEL.quotation} spaced={false} />
+      {/* As the invoice's: capitals, spaced (Б3: «Quotation» in small letters, «TAX INVOICE» in capitals). */}
+      <TitleBar en="QUOTATION" ar={AR_LABEL.quotation} />
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 }}>
         <SellerBlock
           s={settings}

@@ -160,8 +160,9 @@ export function SupplierSheet({
               </span>
             )}
             {use.lastAt && (
+              // «последний раз вчера» (Л18: a bold «Вчера» alone, no word with it).
               <span>
-                <b>{dayShort(use.lastAt).word ? t(`common.${dayShort(use.lastAt).word}`) : dayShort(use.lastAt).text}</b>
+                {t('suppliers.statLast', { when: dayShort(use.lastAt).word ? t(`common.${dayShort(use.lastAt).word}`).toLowerCase() : dayShort(use.lastAt).text })}
               </span>
             )}
           </div>
@@ -275,8 +276,8 @@ export function SupplierSheet({
           </button>
         )}
 
+        {/* The tile says «Визитка» itself (Л18: a title and a tile with the same word). */}
         <div>
-          <div className="group-title">{t('suppliers.card')}</div>
           <PhotoStrip
             name="card"
             addLabel={t('suppliers.cardAdd')}
@@ -451,8 +452,9 @@ const SupplierRow = memo(function SupplierRow({ s, area, jobs, papers, know, top
       onClick={() => onOpen(s)}
       title={
         <span className="supplier-name">
-          {top && <IconPinFilled size={14} className="wa-row-top" aria-label={t('wa.top.label')} data-supplier-top />}
+          {/* The pin after the name (К7: before it the name started 9 pt right of its neighbours'). */}
           <span className="supplier-name-text">{s.name}</span>
+          {top && <IconPinFilled size={14} className="wa-row-top" aria-label={t('wa.top.label')} data-supplier-top />}
           <StarsPill s={s} know={know} />
         </span>
       }
@@ -479,12 +481,12 @@ const SupplierRow = memo(function SupplierRow({ s, area, jobs, papers, know, top
             </ActionIcon>
           )}
           {(s.whatsapp || s.phone || supplierChatLink(s)) && (
-            <ActionIcon component="a" href={s.whatsapp ? whatsappUrl(s.whatsapp, '') : supplierChatLink(s) ?? whatsappUrl(s.phone!, '')} target="_blank" rel="noopener" variant="light" color="green" size={36} radius="xl" aria-label="WhatsApp" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+            <ActionIcon component="a" href={s.whatsapp ? whatsappUrl(s.whatsapp, '') : supplierChatLink(s) ?? whatsappUrl(s.phone!, '')} target="_blank" rel="noopener" variant="light" color="gray" size={36} radius="xl" aria-label="WhatsApp" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
               <IconBrandWhatsapp size={19} />
             </ActionIcon>
           )}
           {s.phone && (
-            <ActionIcon component="a" href={`tel:${s.phone}`} variant="light" color="green" size={36} radius="xl" aria-label={t('customer.call')} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+            <ActionIcon component="a" href={`tel:${s.phone}`} variant="light" color="gray" size={36} radius="xl" aria-label={t('customer.call')} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
               <IconPhone size={18} />
             </ActionIcon>
           )}
@@ -616,12 +618,12 @@ export function SuppliersTab() {
         </ActionIcon>
       )}
       {(s.whatsapp || s.phone || supplierChatLink(s)) && (
-        <ActionIcon component="a" href={s.whatsapp ? whatsappUrl(s.whatsapp, '') : supplierChatLink(s) ?? whatsappUrl(s.phone!, '')} target="_blank" rel="noopener" variant="light" color="green" size={size} radius="xl" aria-label="WhatsApp" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+        <ActionIcon component="a" href={s.whatsapp ? whatsappUrl(s.whatsapp, '') : supplierChatLink(s) ?? whatsappUrl(s.phone!, '')} target="_blank" rel="noopener" variant="light" color="gray" size={size} radius="xl" aria-label="WhatsApp" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
           <IconBrandWhatsapp size={19} />
         </ActionIcon>
       )}
       {s.phone && (
-        <ActionIcon component="a" href={`tel:${s.phone}`} variant="light" color="green" size={size} radius="xl" aria-label={t('customer.call')} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+        <ActionIcon component="a" href={`tel:${s.phone}`} variant="light" color="gray" size={size} radius="xl" aria-label={t('customer.call')} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
           <IconPhone size={18} />
         </ActionIcon>
       )}
@@ -637,8 +639,8 @@ export function SuppliersTab() {
       sort: (s) => s.name.toLowerCase(),
       cell: (s) => (
         <span className="supplier-name">
-          {ranked?.top.suppliers.has(s.id) && <IconPinFilled size={14} className="wa-row-top" aria-label={t('wa.top.label')} data-supplier-top />}
           <span className="supplier-name-text dt-main">{s.name}</span>
+          {ranked?.top.suppliers.has(s.id) && <IconPinFilled size={14} className="wa-row-top" aria-label={t('wa.top.label')} data-supplier-top />}
           <StarsPill s={s} know={ranked?.know.get(s.id)} />
         </span>
       ),

@@ -9,7 +9,7 @@ import { db } from '../../db/db';
 import { daysBetween, dubaiDate, formatDate, monthLong } from '../../domain/dates';
 import { byMonths, creditMonths, creditSince, spread, type Creditor, type DebtJob, type DebtMonth, type Debtor } from '../../domain/debts';
 import { creditEntry } from '../../domain/ledger';
-import { keepTogether } from '../../domain/nbsp';
+import { keepTogether, NBSP } from '../../domain/nbsp';
 import { expenseNoteLine } from '../../domain/paperLines';
 import { formatAed } from '../../domain/money';
 import { formatPhone } from '../../domain/phone';
@@ -151,7 +151,8 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
         ]
           .filter(Boolean)
           .map(keepTogether)
-          .join(' · ')}
+          // «·» goes with the part after it (Ф6: the cut line ended «1 заказ ·…»).
+          .join(` ·${NBSP}`)}
         right={
           <Group gap={6} wrap="nowrap" aria-expanded={open}>
             <Money fils={d.totalFils} c="red" fw={700} roll />
@@ -825,7 +826,8 @@ export function DebtsOverview({ onEdge }: { onEdge?: (dir: 1 | -1) => void }) {
     );
   return (
     <Stack gap="lg">
-      <SimpleGrid cols={2} spacing="sm" role="tablist">
+      {/* One size for both sums (Ф6: each tile fitted its own — «262.50» large, «1,150.00» small, on different lines). */}
+      <SimpleGrid cols={2} spacing="sm" role="tablist" className="kpi-row" style={{ '--row-chars': Math.max(formatAed(owed, undefined, false).length, formatAed(owe, undefined, false).length) } as React.CSSProperties}>
         {(
           [
             ['owed', t('debt.owed'), owed, 'red', data.debtors.length],

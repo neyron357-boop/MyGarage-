@@ -42,6 +42,7 @@ import { askServiceNotice, noticeTo } from '../../services/regularService';
 import { markCustomerDone, writeAllToday, type TodayMessage } from '../../services/todayBatch';
 import { waCan } from '../../services/whatsapp';
 import { EmptyState, Money, PlateText, UNDO_MS, undoToast } from '../../ui/components';
+import { keepTogether, NBSP } from '../../domain/nbsp';
 import { snooze, unsnooze, useSnoozed, type SnoozeFor } from '../../ui/todaySnooze';
 import { haptic } from '../../ui/haptics';
 import { useAction, useLang, useScreenLiveQuery } from '../../ui/hooks';
@@ -306,7 +307,8 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
                     {v && (
                       <span className="today-note-sub">
                         <PlateText plate={v.plate} size="xs" />
-                        <span className="today-note-who">{[[v.make, v.model].filter(Boolean).join(' '), whoOf(task)].filter(Boolean).join(' · ')}</span>
+                        {/* Each part whole, «·» with the part after it (Л6: «Toyota / Hilux · Desert / Logistics LLC», a «·» left hanging). */}
+                        <span className="today-note-who">{[[v.make, v.model].filter(Boolean).join(' '), whoOf(task)].filter(Boolean).map(keepTogether).join(` ·${NBSP}`)}</span>
                       </span>
                     )}
                   </span>
@@ -316,7 +318,11 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
                     </ActionIcon>
                   )}
                   {task.kind === 'debt' && task.amountFils ? (
-                    <Money fils={task.amountFils} c="red.7" fw={600} />
+                    // The sum, then the same chevron as every row that opens (Л6: a sum alone, a chevron alone, a × alone).
+                    <span className="today-note-end">
+                      <Money fils={task.amountFils} c="red.7" fw={600} />
+                      <IconChevronRight size={18} color="var(--app-label-3)" aria-hidden />
+                    </span>
                   ) : task.kind === 'reminder' ? (
                     <ActionIcon variant="light" color="green" size={34} radius="xl" aria-label={t('reminder.done')} onClick={(e) => (e.stopPropagation(), void done(task))} data-reminder-tick>
                       <IconCheck size={18} stroke={2.6} />

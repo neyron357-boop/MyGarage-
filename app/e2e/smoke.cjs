@@ -560,7 +560,7 @@ async function launchBrowser() {
     await page.goto(BASE + '#/settings?tab=lists');
     // The lines are editable fields: the standard complaints are their values.
     await page.locator('input.quick-input[value="Scheduled service"]').first().waitFor();
-    const add = page.getByPlaceholder('Новая строка (на английском)').first();
+    const add = page.getByPlaceholder('Новая строка').first();
     await add.fill('Wheel balancing');
     await add.press('Enter');
     await page.waitForTimeout(400);

@@ -137,7 +137,7 @@ function PlateBlock({
           </span>
         )}
       </Box>
-      <div className="chip-row" role="radiogroup" aria-label={t('vehicle.emirate')}>
+      <div className="chip-row fade-row" role="radiogroup" aria-label={t('vehicle.emirate')}>
         {EMIRATES.map((e) => (
           <button
             key={e.code}
@@ -258,7 +258,7 @@ function VinBlock({ vin, state, crop, open, pick, onOpen, onChange, onConfirm }:
         <Button variant="light" style={{ flex: 1 }} leftSection={<IconScan size={18} stroke={2} />} {...pick.handlers} onClick={() => !pick.consumeClick() && pick.camera()}>
           {t('newOrder.scanVin')}
         </Button>
-        <ActionIcon size={36} radius="xl" variant="subtle" color="gray" aria-label={t('newOrder.typeVin')} onClick={onOpen}>
+        <ActionIcon size={44} radius="xl" variant="light" color="gray" className="vin-type-btn" aria-label={t('newOrder.typeVin')} onClick={onOpen}>
           <IconKeyboard size={20} stroke={1.8} />
         </ActionIcon>
       </Group>
@@ -318,7 +318,7 @@ const MakeModelBlock = memo(function MakeModelBlock({ make, model, year, onMake,
   const picked = canonicalModel(make, model);
   return (
     <Box className="surface" p="md">
-      <div className="chip-row" aria-label={t('vehicle.make')}>
+      <div className="chip-row fade-row" aria-label={t('vehicle.make')}>
         {makes.map((m) => (
           <button
             key={m}
@@ -352,7 +352,7 @@ const MakeModelBlock = memo(function MakeModelBlock({ make, model, year, onMake,
       {canon && (
         <Box className="rise-enter">
           {models.length > 0 && (
-            <div className="chip-row" style={{ marginTop: 12 }} aria-label={t('vehicle.model')}>
+            <div className="chip-row fade-row" style={{ marginTop: 12 }} aria-label={t('vehicle.model')}>
               {models.map((m) => (
                 <button key={m} type="button" className="chip" data-active={!!picked && same(picked, m)} onClick={() => onModel(m)}>
                   {m}
@@ -381,7 +381,6 @@ const MakeModelBlock = memo(function MakeModelBlock({ make, model, year, onMake,
         placeholder={t('vehicle.year')}
         inputMode="numeric"
         maxLength={4}
-        w={120}
         value={year ? String(year) : ''}
         onChange={(e) => onYear(Number(e.currentTarget.value.replace(/\D/g, '')) || undefined)}
         autoComplete="off"
@@ -399,7 +398,7 @@ const ComplaintBlock = memo(function ComplaintBlock({ complaint, onChange }: { c
   const { t } = useTranslation();
   return (
     <Box className="surface" p="md">
-      <Textarea aria-label={t('order.complaint')} placeholder={t('order.complaintHint')} autosize minRows={2} value={complaint} onChange={(e) => onChange(e.currentTarget.value)} />
+      <Textarea aria-label={t('order.complaint')} placeholder={t('order.complaintHint')} autosize minRows={2} value={complaint} onChange={(e) => onChange(e.currentTarget.value)} className="complaint-field" />
     </Box>
   );
 });
@@ -1067,10 +1066,13 @@ export function NewOrderPage() {
                       value={km}
                       onChange={(e) => setKm(e.currentTarget.value.replace(/[^\d\s]/g, ''))}
                       autoComplete="off"
+                      // «км» once there is a number: «123 456 км» in grey read as a mileage typed (Д9).
                       rightSection={
-                        <Text size="sm" c="dimmed">
-                          {t('newOrder.km')}
-                        </Text>
+                        km ? (
+                          <Text size="sm" c="dimmed">
+                            {t('newOrder.km')}
+                          </Text>
+                        ) : undefined
                       }
                       w="100%"
                       data-new-km

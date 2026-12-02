@@ -71,7 +71,8 @@ export function formatBytes(n: number | undefined, lang: 'ru' | 'en'): string {
     v /= 1024;
     i++;
   }
-  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1).replace('.', lang === 'ru' ? ',' : '.')} ${units[i]}`;
+  // A point in a fraction, as money and everything else (С15: «3,0 МБ» beside «1,240.00»).
+  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
 }
 
 /** Opened over plain http (phone on the local network): no install, no offline mode. */

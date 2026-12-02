@@ -86,7 +86,8 @@ export function DebtPaymentsPage() {
           { value: 'owe', label: t('debt.weOwe') },
         ]}
       />
-      <ScrollTabs value={kind} onChange={(v) => setKind(v as PeriodKind)} items={PERIODS.map((p) => ({ value: p, label: t(`debtPays.period.${p}`) }))} />
+      {/* One kind of switch on the screen (Ф8: segments, black chips, segments again). */}
+      <ScrollTabs segmented value={kind} onChange={(v) => setKind(v as PeriodKind)} items={PERIODS.map((p) => ({ value: p, label: t(`debtPays.period.${p}`) }))} />
       <ScrollTabs
         segmented
         value={by}

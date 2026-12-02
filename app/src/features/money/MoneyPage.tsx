@@ -175,7 +175,8 @@ function CashTab() {
                         {' · '}
                       </>
                     )}
-                    {`${timed ? whenSaid(t, m.at) : formatDate(date)}${m.note ? ` · ${m.note}` : ''}`}
+                    {/* The note when it says more than whom (Ф4: «Al Futtaim Parts · Сегодня 21:34 · Al Futtaim Parts»). */}
+                    {`${timed ? whenSaid(t, m.at) : formatDate(date)}${m.note && m.note !== entry.owedTo ? ` · ${m.note}` : ''}`}
                   </>
                 }
                 right={
@@ -339,7 +340,12 @@ function ExpensesTab({ addOpen }: { addOpen: boolean }) {
                     ) : null}
                   </Text>
                 </Group>
-                {c.monthlyLimitFils > 0 && <Progress value={Math.min(100, pct)} color={pct > 100 ? 'red' : pct > 80 ? 'orange' : 'cobalt'} size="sm" />}
+                {/* Every category its bar (Ф5: «Запчасти» had none): against its limit, or — without one — its share of the month, grey. */}
+                {c.monthlyLimitFils > 0 ? (
+                  <Progress value={Math.min(100, pct)} color={pct > 100 ? 'red' : pct > 80 ? 'orange' : 'cobalt'} size="sm" />
+                ) : (
+                  <Progress value={total ? (s / total) * 100 : 0} color="gray" size="sm" />
+                )}
               </div>
             );
           })}

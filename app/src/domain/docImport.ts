@@ -111,10 +111,13 @@ export const money = (s: string): number | undefined => {
   return (m[1] ? -1 : 1) * (whole * 100 + frac);
 };
 
-/** "30 Nov 2026" → "2026-11-30". */
+/** "30 Nov 2026" → "2026-11-30"; this app's documents since v1.40 — "30/11/2026, 21:45". */
 export function docDate(text: string): string | undefined {
   const m = /(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?\s+(\d{4})/.exec(text);
-  if (!m) return undefined;
+  if (!m) {
+    const d = /\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/.exec(text);
+    return d ? `${d[3]}-${d[2].padStart(2, '0')}-${d[1].padStart(2, '0')}` : undefined;
+  }
   const month = MONTHS.indexOf(m[2].toLowerCase());
   if (month < 0) return undefined;
   return `${m[3]}-${String(month + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`;

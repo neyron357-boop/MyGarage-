@@ -102,7 +102,8 @@ export function ReminderSheet({ opened, onClose, orderId, reminder }: { opened: 
           autoComplete="off"
         />
         <div>
-          <div className="chip-row wrap" role="group" aria-label={t('reminder.when')}>
+          {/* Л11: when — one row that scrolls («Через неделю» was alone on a second line), the date field 12 pt under it. */}
+          <div className="chip-row fade-row reminder-when" role="group" aria-label={t('reminder.when')}>
             {quick.map((q) => (
               <button key={q.key} type="button" className="chip" data-active={at === q.at} onClick={() => setAt(q.at)} data-when={q.key}>
                 {t(`reminder.in.${q.key}`)}

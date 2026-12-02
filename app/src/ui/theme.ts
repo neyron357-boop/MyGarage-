@@ -166,7 +166,8 @@ export const theme = createTheme({
     },
   },
   // 16 px body on a PC; on a phone every field is 17 px (styles.css) — iPhone Safari zooms into smaller ones.
-  fontSizes: { xs: rem(12), sm: rem(14), md: rem(16), lg: rem(18), xl: rem(21) },
+  // The iOS scale (С11, the design audit of 02/12): 12 · 15 · 16 · 17 · 20 — 14, 18 and 21 are not on it.
+  fontSizes: { xs: rem(12), sm: rem(15), md: rem(16), lg: rem(17), xl: rem(20) },
   lineHeights: { xs: '1.35', sm: '1.4', md: '1.45', lg: '1.45', xl: '1.35' },
   // iOS 26 corners: 12 for fields and small cards, 24 for inset groups and cards, 32 for dialogs.
   radius: { xs: rem(6), sm: rem(10), md: rem(12), lg: rem(24), xl: rem(32) },
@@ -366,6 +367,9 @@ export const cssResolver: CSSVariablesResolver = () => ({
     '--mantine-color-green-text': '#1e7b3a',
     '--mantine-color-red-text': '#c4271c',
     '--mantine-color-red-light-color': '#c4271c',
+    // A filled red button is DESIGN.md's danger #D70015 — only «Удалить» and the like (Л12: it was the iOS #FF3B30).
+    '--mantine-color-red-filled': '#d70015',
+    '--mantine-color-red-filled-hover': '#b80012',
     // A grey tinted button says its word in the ink (С3: «Приход», «Расход», «Отправить» went grey and their words faint).
     '--mantine-color-gray-light-color': '#1c1c1e',
     // Mint and yellow are too pale for words on white: their words and filled buttons take deep shades.

@@ -3,7 +3,7 @@ import { IconBrandWhatsapp, IconCalendarCheck, IconTool } from '@tabler/icons-re
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { formatDate } from '../../domain/dates';
+import { dubaiDate, formatDate } from '../../domain/dates';
 import type { ServiceDue } from '../../domain/regularService';
 import type { Customer } from '../../domain/types';
 import { askAllServiceNotices, askServiceNotice, loadServicePlan, markServiceTold, noticeTo, serviceNoticeText, type CarService } from '../../services/regularService';
@@ -36,7 +36,8 @@ export function useDueWords() {
           ? t('service.tomorrow')
           : d.state === 'soon'
             ? t('service.inDays', { count: d.daysLeft })
-            : t('service.on', { date: formatDate(d.dueAt.slice(0, 10)).slice(0, 5) });
+            : // Another year — with it (К6: «к 30/11» read as gone).
+              t('service.on', { date: d.dueAt.slice(0, 4) === dubaiDate().slice(0, 4) ? formatDate(d.dueAt.slice(0, 10)).slice(0, 5) : formatDate(d.dueAt.slice(0, 10)) });
 }
 
 /** How often, and by what: «раз в 3 мес. · по истории машины», «раз в год · обычно». */

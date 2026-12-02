@@ -54,6 +54,7 @@ import { IconHelpCircle,
   IconSteeringWheel,
   IconTrash,
   IconArrowBackUp,
+  IconEye,
   IconUser,
   IconUserDollar,
   IconUserPlus,
@@ -85,6 +86,7 @@ import { formatAed, roundFils } from '../../domain/money';
 import { formatPhone } from '../../domain/phone';
 import { quickList } from '../../domain/quickLists';
 import { jobProfit } from '../../domain/profit';
+import { keepNumbers, NBSP } from '../../domain/nbsp';
 import { canReopen } from '../../domain/stages';
 import { fromNet, sumAmounts } from '../../domain/vat';
 import type { OrderItem, Payment } from '../../domain/types';
@@ -200,11 +202,14 @@ function LineMark({ item }: { item: OrderItem }) {
       // Not confirmed yet (v0.88): out of the quote and the invoice until it is.
       <IconHelpCircle size={20} stroke={2} color="var(--mantine-color-yellow-7)" aria-label={t('job.unconfirmed')} />
     ) : state === 'pending' ? (
-      <IconHourglassHigh size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />
+      // Waiting for the customer: said once, by the state row under the lines (v1.40, design audit 02/12, З5: five hourglasses
+      // in a column, one at every line and one at «Смета отправлена»).
+      <span className="line-mark-none" aria-hidden />
     ) : state === 'done' ? (
       <IconChecks size={20} stroke={2.2} color="var(--mantine-color-green-6)" aria-hidden />
     ) : state === 'approved' ? (
-      <IconCheck size={20} stroke={2.2} color="var(--mantine-color-cobalt-6)" aria-hidden />
+      // Agreed — a quiet grey tick; done — the green double one (З8: a black ✓ beside a green ✓✓ read as one mark drawn twice).
+      <IconCheck size={20} stroke={2.2} color="var(--app-label-2)" aria-hidden />
     ) : state === 'declined' ? (
       <IconCircleX size={20} stroke={1.9} color="var(--mantine-color-red-6)" aria-hidden />
     ) : (
@@ -461,7 +466,8 @@ function ActionTiles({ tiles, onPick }: { tiles: Tile[]; onPick?: () => void }) 
 function MoreSheet({ opened, onClose, tiles }: { opened: boolean; onClose: () => void; tiles: Tile[] }) {
   const { t } = useTranslation();
   return (
-    <Modal opened={opened} onClose={onClose} title={t('common.more')}>
+    // «Действия» (Л19: «Ещё» was the tab, this sheet and the customer's fold at once).
+    <Modal opened={opened} onClose={onClose} title={t('job.actionsTitle')}>
       <ActionTiles tiles={tiles} onPick={onClose} />
     </Modal>
   );
@@ -681,7 +687,8 @@ function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: Order
           </Group>
         )}
         {agreed && !invoiced && (
-          <Button color="green" variant={i.done ? 'light' : 'filled'} loading={busy} leftSection={<IconChecks size={18} />} onClick={() => act(() => lineDone(i.id, !i.done))}>
+          // «Не сделано» undoes: grey, its symbol a step back — not the green ✓✓ of «done» (З8).
+          <Button color={i.done ? 'gray' : 'green'} variant={i.done ? 'light' : 'filled'} loading={busy} leftSection={i.done ? <IconArrowBackUp size={18} /> : <IconChecks size={18} />} onClick={() => act(() => lineDone(i.id, !i.done))}>
             {i.done ? t('job.lineUndone') : t('job.lineDone')}
           </Button>
         )}
@@ -1112,7 +1119,7 @@ export function JobPage() {
   // The marks' column (v1.20.2, design audit 01/12, З2) only when a line has a mark: on a quote not sent yet every line is a
   // plain draft, and the empty 28 pt column pushed the names into three lines. Once one line has a mark, every line keeps
   // its room — the words still begin in one column.
-  const marked = lines.some((i) => i.approvalState !== 'draft' || isUnconfirmed(i));
+  const marked = lines.some((i) => (i.approvalState !== 'draft' && i.approvalState !== 'pending') || isUnconfirmed(i));
   /** A state row under the lines: its symbol over the lines' squares, its words where the lines' words begin. */
   const stateLeft = (icon: ReactNode) => (
     <span className="line-state-left" data-marked={marked || undefined}>
@@ -1273,7 +1280,7 @@ export function JobPage() {
       : isAwaitingClient(i)
         ? { label: t('job.agreed'), icon: IconCheck, color: 'green', full: false, onCommit: () => void run(async () => (await answerOne(i, 'approve', t), haptic('success'))) }
         : i.approvalState === 'approved'
-          ? { label: i.done ? t('job.lineUndone') : t('job.lineDone'), icon: IconChecks, color: i.done ? 'gray' : 'green', full: false, onCommit: () => void run(async () => (await lineDone(i.id, !i.done), haptic(i.done ? 'light' : 'success'))) }
+          ? { label: i.done ? t('job.lineUndone') : t('job.lineDone'), icon: i.done ? IconArrowBackUp : IconChecks, color: i.done ? 'gray' : 'green', full: false, onCommit: () => void run(async () => (await lineDone(i.id, !i.done), haptic(i.done ? 'light' : 'success'))) }
           : i.approvalState === 'draft' && i.kind !== 'discount'
             ? // A draft (v0.88): not confirmed yet — out of the quote and the invoice; again — confirmed.
               isUnconfirmed(i)
@@ -1579,9 +1586,17 @@ export function JobPage() {
     <ListRow
       title={<Text span c="dimmed" inherit>{t('job.profit')}</Text>}
       right={
-        <span className="profit-amount" data-shown={profitShown}>
-          <Money fils={profit.profit} c={profit.profit < 0 ? 'red.7' : 'green.7'} />
-        </span>
+        // Hidden from a customer at the screen: an eye and dots until tapped (З7: the blur read as a glitch of drawing).
+        profitShown ? (
+          <span className="profit-amount" data-shown>
+            <Money fils={profit.profit} c={profit.profit < 0 ? 'red.7' : 'green.7'} />
+          </span>
+        ) : (
+          <span className="profit-hidden" aria-label={t('job.profit')}>
+            <IconEye size={18} stroke={1.8} aria-hidden />
+            <span aria-hidden>•••</span>
+          </span>
+        )
       }
       onClick={() => setProfitShown((s) => !s)}
     />
@@ -1676,7 +1691,7 @@ export function JobPage() {
   if (amendable && !inv) tiles.push({ key: 'amend', icon: IconPencil, onClick: () => setAmend({}) });
   // A copy of the job (v1.17, the owner: «разделить на два инвойса… кнопка, которая создаёт дубликат»): any job, not into a closed month.
   if (!lockedMonth) tiles.push({ key: 'copy', icon: IconCopy, color: 'cyan', onClick: () => setCopyOpen(true) });
-  if (editable && phase !== 'booked' && phase !== 'wait' && !reissue) tiles.push({ key: 'refuse', icon: IconUserX, color: 'red', onClick: () => setRefuse(true) });
+  if (editable && phase !== 'booked' && phase !== 'wait' && !reissue) tiles.push({ key: 'refuse', icon: IconUserX, color: 'gray', onClick: () => setRefuse(true) });
   if (binOf(b.order, b.items).length) tiles.push({ key: 'bin', icon: IconArrowBackUp, color: 'gray', onClick: () => setBinOpen(true) });
   if (phone) tiles.push({ key: 'lock', icon: IconLock, color: 'gray', onClick: () => (haptic('light'), lockForClient(b.order.id)) });
   if (!lockedMonth) tiles.push({ key: 'remove', icon: IconTrash, color: 'red', onClick: () => setRemove(true) });
@@ -1973,7 +1988,8 @@ export function JobPage() {
           style={{ flex: 1 }}
         >
           {/* Beside the parts' two buttons (v0.53) the words did not fit a phone: its symbol and the number. */}
-          {(pickedParts.length > 0 || pickedDrafts.length > 0) && phone ? pickedLines.length : t('job.removeN', { n: pickedLines.length })}
+          {/* Nothing picked — «Удалить», not «Удалить · 0» (Л19). */}
+          {(pickedParts.length > 0 || pickedDrafts.length > 0) && phone ? pickedLines.length || null : pickedLines.length ? t('job.removeN', { n: pickedLines.length }) : t('job.more.remove')}
         </Button>
       </Group>
     );
@@ -2135,7 +2151,7 @@ export function JobPage() {
             right={
               <Group gap={6} wrap="nowrap">
                 {copyButton(36)}
-                <ActionIcon variant="light" size={36} radius="xl" aria-label={t('common.sendClient')} onClick={sendInvoice}>
+                <ActionIcon variant="light" color="gray" size={36} radius="xl" aria-label={t('common.sendClient')} onClick={sendInvoice}>
                   <IconSend size={18} />
                 </ActionIcon>
                 <ActionIcon variant="light" color="gray" size={36} radius="xl" aria-label="PDF" loading={busy} onClick={() => run(async () => openPdf(await invoicePdf(inv.id)))}>
@@ -2180,7 +2196,7 @@ export function JobPage() {
           // Something forgotten or to change after the invoice: the same tiles, the invoice is redone. "%" — a
           // discount on the invoice out (a credit note and a new invoice at once), while money is due.
           <AddBar onAdd={(kind) => setAmend({ then: () => setQuick(kind) })}>
-            {due > 0 && <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.all')} onClick={() => setDiscountOpen(true)} />}
+            {due > 0 && <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />}
             <AddExtra icon={IconPencil} label={t('job.amend')} word={t('job.amend')} onClick={() => setAmend({})} />
           </AddBar>
         )}
@@ -2274,7 +2290,7 @@ export function JobPage() {
                 left={stateLeft(<IconHourglassHigh size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />)}
                 title={
                   <Text span inherit c="orange.7" data-quote-state="sent">
-                    {t('job.quoteSentAgo', { time: shortDuration(hoursBetween(sentAt), lang) })}
+                    {keepNumbers(t('job.quoteSentAgo', { time: shortDuration(hoursBetween(sentAt), lang) })).replace(' · ', `${NBSP}·${NBSP}`)}
                   </Text>
                 }
                 right={
@@ -2319,7 +2335,7 @@ export function JobPage() {
         {editable && phase !== 'booked' && (
           // Under the lines: work, a part, a service (done by others, the garage pays) — then the discount and the copy.
           <AddBar onAdd={openQuick} flush={!lines.length}>
-            {lines.length > 0 && <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.all')} onClick={() => setDiscountOpen(true)} />}
+            {lines.length > 0 && <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />}
             {/* v0.82 (#22, in «Копия»'s place — the copy is in its sheet): the parts to the suppliers that fit, by WhatsApp. */}
             {parts.length > 0 && <AddExtra icon={IconTruck} label={t('ask.title')} word={t('ask.title')} onClick={() => setAskOpen(true)} />}
             {/* Audit 27/11: the parts the suppliers offered — ordered in one tap («Заказать»). */}
@@ -2333,7 +2349,7 @@ export function JobPage() {
           // A booked car's quote (its lines brought in from a PDF): its discount too — "%" is the only way to one. Its
           // options (v0.90): a request from WhatsApp comes with them (original or copy) — the prices go before the car.
           <div className="add-row">
-            <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.all')} onClick={() => setDiscountOpen(true)} />
+            <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />
             {!inv && <AddExtra icon={IconStack2} label={t('qo.title')} word={t('qo.tile')} onClick={() => setOptionsOpen(true)} />}
           </div>
         )}
@@ -2382,7 +2398,7 @@ export function JobPage() {
               ) : (
                 <ListRow
                   title={<Text span fw={700} inherit>{t('job.total')}</Text>}
-                  subtitle={sum.vat ? t('job.vatIn', { vat: formatAed(sum.vat, lang, false) }) : undefined}
+                  subtitle={sum.vat ? t('job.vatIn', { vat: formatAed(sum.vat, lang) }) : undefined}
                   right={<Text fz={24} lh={1.1}><Money fils={sum.gross} display roll /></Text>}
                 />
               )}
@@ -2640,7 +2656,7 @@ export function JobPage() {
           {invoiceLinesShown.slice(0, 6).map((i) => (
             <Group key={i.id} justify="space-between" wrap="nowrap" gap="sm">
               <Text size="sm" lineClamp={1}>
-                {itemTitle(i, lang)}
+                {itemTitle(i, docLang)}
               </Text>
               <Text size="sm" className="tnum" style={{ flexShrink: 0 }}>
                 {formatAed(itemAmounts(i).gross, lang)}

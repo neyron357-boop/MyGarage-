@@ -12,7 +12,8 @@ import { RestoreModal } from '../settings/RestoreModal';
 /** "3,4 МБ" / "3.4 MB": the size in the interface's own number format. */
 function size(bytes: number, lang: string): string {
   const mb = bytes / 1024 / 1024;
-  const n = (x: number, digits: number) => x.toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-US', { maximumFractionDigits: digits });
+  // A point in a fraction in both languages (С15).
+  const n = (x: number, digits: number) => x.toLocaleString('en-US', { maximumFractionDigits: digits });
   return mb >= 1 ? `${n(mb, mb >= 10 ? 0 : 1)} ${lang === 'ru' ? 'МБ' : 'MB'}` : `${Math.max(1, Math.round(bytes / 1024))} ${lang === 'ru' ? 'КБ' : 'KB'}`;
 }
 

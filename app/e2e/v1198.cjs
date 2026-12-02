@@ -53,7 +53,7 @@ fs.mkdirSync(OUT, { recursive: true });
       const sum = page.locator('[data-parts-sum]').first();
       check((await sum.count()) === 1, `${view}: the overview on top`);
       const tiles = (await sum.locator('button').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim());
-      check(tiles.some((x) => /^1 Найти/.test(x)) && tiles.some((x) => /^2 Заказано опаздывает: 1/.test(x)) && tiles.some((x) => /^1 Готово к работе/.test(x)), `${view}: ${tiles.join(' | ')}`);
+      check(tiles.some((x) => /^1 Заказать/.test(x)) && tiles.some((x) => /^2 Заказано опаздывает: 1/.test(x)) && tiles.some((x) => /^1 На месте/.test(x)), `${view}: ${tiles.join(' | ')}`);
       const late = await page.locator('.parts-late').count();
       check(late >= 1, `${view}: a late part in red (${late})`);
       if (phone) check((await page.locator('[data-parts-job]').count()) === 2, `${view}: the ordered parts by their job`);

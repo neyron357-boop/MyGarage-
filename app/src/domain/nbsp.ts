@@ -20,3 +20,6 @@ export function keepNumbers(text: string): string {
 
 /** A short phrase that should never break inside — a part of a «·» line: «просрочен 1 д», «+971 52 555 1212». */
 export const keepTogether = (text: string): string => text.replace(/ /g, NBSP);
+
+/** A one- or two-letter word («в», «и», «на») never ends a line: it goes with the next word (Л12: «…останутся в / истории»). */
+export const keepShort = (text: string): string => text.replace(/(?<=^|[\s(«])([А-Яа-яЁёA-Za-z]{1,2}) /g, `$1${NBSP}`);

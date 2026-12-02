@@ -699,10 +699,10 @@ export function LinkedMoney({ link, by }: { link: Links; by: 'orderId' | 'vehicl
   const got = data.incomes.reduce((s, i) => s + i.amountFils, 0);
   return (
     <Box>
-      <Group justify="space-between" mb={6} px={4} wrap="nowrap">
-        <Text size="sm" fw={500} c="dimmed">
+      <Group justify="space-between" align="baseline" mb={8} wrap="nowrap" className="section-head">
+        <div className="group-title" style={{ margin: 0 }}>
           {t('ledger.linkedTitle')}
-        </Text>
+        </div>
         <Text size="xs" c="dimmed" className="tnum">
           {spent > 0 && `${t('ledger.outs')} ${formatAed(spent)}`}
           {spent > 0 && got > 0 && ' · '}
@@ -957,7 +957,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const typedSomething = (amount ?? 0) !== (preset?.amountFils ?? preset?.expense?.amountFils ?? 0) || note !== (preset?.expense?.note ?? '') || vendor !== (preset?.expense?.vendor ?? '');
   const keep = useKeepTyped(opened && typedSomething, onClose);
   return (
-    <Modal opened={opened} onClose={keep.close} closeOnClickOutside={keep.outside} title={t(kind === 'in' ? 'ledger.addIn' : 'ledger.addOut')}>
+    <Modal opened={opened} onClose={keep.close} closeOnClickOutside={keep.outside} title={t('ledger.entry')}>
       {keep.ask}
       {/* Ctrl+Enter (⌘+Enter) — «Записать» from any field (v0.99, audit К34: a PC). */}
       <Stack

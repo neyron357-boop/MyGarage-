@@ -107,10 +107,11 @@ export function CustomerPage() {
                 <Field label={t('customer.source')}>{c.source ? t(`source.${c.source}`) : '—'}</Field>
                 <Field label="TRN">{c.trn || '—'}</Field>
               </SimpleGrid>
+              {/* Labelled as the fields beside it (К6: the address alone, no label). */}
               {c.address && (
-                <Text size="sm" c="dimmed" mt="sm">
-                  {c.address}
-                </Text>
+                <Box mt="md">
+                  <Field label={t('customer.address')}>{c.address}</Field>
+                </Box>
               )}
             </Box>
             {c.notes && (

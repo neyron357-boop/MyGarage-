@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
-import { dayShort, formatDate, monthKey, monthLong } from '../../domain/dates';
+import { dayShort, formatDate, monthKey, monthLong, monthSince } from '../../domain/dates';
 import { expenseEntry, salaryOf, type LedgerEntry } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
 import { needsSignature, positionName, roleFor, toPay, type PayRow, type Position, type StaffMonth } from '../../domain/payroll';
@@ -175,7 +175,7 @@ export function StaffPage() {
               <Group gap="sm" wrap="nowrap" c="dimmed">
                 <PersonAvatar name={e.name} size={28} muted={!e.active} />
                 <Text size="sm" c="dimmed">
-                  {[e.phone, `${t('salary.since')} ${monthLong(e.since ?? m.month, lang).toLowerCase()}`].filter(Boolean).join(' · ')}
+                  {[e.phone, `${t('salary.since')} ${monthSince(e.since ?? m.month, lang)}`].filter(Boolean).join(' · ')}
                 </Text>
               </Group>
             </Stack>

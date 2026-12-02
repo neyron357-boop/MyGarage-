@@ -1,4 +1,4 @@
-import { ActionIcon, Modal, Stack, Text } from '@mantine/core';
+import { Button, Modal, Stack, Text } from '@mantine/core';
 import { IconFileSpreadsheet, IconTableExport, IconTableImport } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -34,9 +34,10 @@ export function MoneySheetActions() {
   }, [opened]);
   return (
     <>
-      <ActionIcon variant="default" size={40} radius="md" aria-label={t('moneySheet.title')} onClick={() => setOpened(true)}>
-        <IconFileSpreadsheet size={20} />
-      </ActionIcon>
+      {/* Says what it is (Ф9: a lone file symbol in the header read as nothing): «Excel», as «Поставщики → Excel». */}
+      <Button variant="default" radius="xl" size="compact-md" h={40} leftSection={<IconFileSpreadsheet size={18} />} aria-label={t('moneySheet.title')} onClick={() => setOpened(true)} data-money-excel>
+        Excel
+      </Button>
       <Modal opened={opened} onClose={() => setOpened(false)} title={t('moneySheet.title')}>
         <div className="action-tiles">
           <button
