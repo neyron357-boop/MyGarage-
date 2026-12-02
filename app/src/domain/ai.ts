@@ -1,5 +1,6 @@
 import { canonicalMake, canonicalModel } from './carCatalog';
 import { lineName } from './items';
+import { detailCaps } from './lineDetail';
 import type { Vehicle, VehicleType } from './types';
 import { isVin, makeMatches, vinYear } from './vin';
 
@@ -144,6 +145,31 @@ export function nameFix(typed: string, ai: AiName, hasEnglish: boolean): { title
   const en = ai.english?.trim() ? lineName(ai.english.trim()) : '';
   if (!hasEnglish && /[а-яё]/i.test(was) && en && !/[а-яё]/i.test(en) && en.length <= 60) out.english = en;
   return out;
+}
+
+/** A line's description looked at by the AI (v1.33): its spelling put right (`fixed`), the same said in English. */
+export interface AiDetail {
+  fixed?: string;
+  english?: string;
+  confidence?: number;
+}
+
+/**
+ * What the AI changes in a line's description (v1.33, the owner: «добавь также автоисправления с помощью ИИ в описаниях деталей»):
+ * its spelling, when only typing mistakes were put right and it is sure (0.7) — the same words, in the same order; typed in Russian
+ * for documents in English (`english`) — its English words, short (the description prints on the English quote and invoice). In
+ * capitals, as descriptions are. Anything else — none (the words stay as typed).
+ */
+export function detailFix(typed: string, ai: AiDetail, english: boolean): string | undefined {
+  const was = detailCaps(typed);
+  if (!was || (ai.confidence ?? 0) < 0.7) return undefined;
+  const words = (s: string) => s.replace(/·/g, ' ');
+  if (english && /[а-яё]/i.test(was)) {
+    const en = detailCaps(ai.english);
+    return en && !/[а-яё]/i.test(en) && en.length <= Math.max(40, was.length * 3) && en.length <= 160 && en !== was ? en : undefined;
+  }
+  const fixed = detailCaps(ai.fixed);
+  return fixed && fixed !== was && onlyTypos(words(was), words(fixed)) ? fixed : undefined;
 }
 
 /** The site a picture came from, as said under it («amayama.com» — a line's diagram kept from the AI's search before v0.85). */

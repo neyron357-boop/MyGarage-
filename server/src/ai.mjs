@@ -11,6 +11,7 @@ import { DIRS, httpError } from './store.mjs';
  *                       when they are enough (v0.49), else Gemini reads them with the VIN (cars sold outside the USA:
  *                       the decoder knows little of them);
  *   partName(…)       — a part's name as typed, its spelling mistakes put right, and its English name;
+ *   detail(…)         — a line's description as typed (v1.33: «used, warranty 3 months»), its spelling put right, in English;
  *   receipt(…)        — a supplier's receipt read off its photo (v0.50);
  *   request(…)        — a customer's request in WhatsApp (v0.90): the car and what is asked, off the chat's words and
  *                       its last picture (a registration card) — a light model, no thinking, the same messages never twice
@@ -83,6 +84,11 @@ isRequest: someone asks the garage to repair, service, fit or price parts or wor
   name: (name, car) =>
     `A line of a car repair job typed at a UAE garage${car ? ` for a ${car}` : ''}: "${name}" — a spare part, a service or work. It may have typos; it may be English, Russian, or Russian in Latin letters.
 fixed: the same words in the same order and language, only spelling put right (keep numbers, sizes, front/rear/left/right); english: the usual English invoice name (e.g. "FRONT BRAKE PADS", "WHEEL ALIGNMENT"); isPart: is it a car part, service or work item; kind: "part" (a spare part, fluid or material that is bought — "CHECK VALVE", "SERVICE KIT", "ENGINE OIL"), "labour" (the labour charge itself), "service" (work done on the car — repair, replacement, fitting, alignment, wash, AC service, towing); kindSure 0..1 for kind; confidence 0..1 for fixed.`,
+  // v1.33 (the owner: «добавь также автоисправления с помощью ИИ в описаниях деталей»): a line's few words under its name on the
+  // quote and the invoice — what the part is, its warranty, anything typed.
+  detail: (detail, part, car) =>
+    `The description under a line of a car repair quote typed at a UAE garage${car ? ` for a ${car}` : ''}${part ? ` (the line: "${part}")` : ''}: "${detail}". It may have typos; it may be English, Russian, or Russian in Latin letters.
+fixed: the same words in the same order and language, only spelling put right (keep numbers, months, brands, part numbers); english: the same said as an English invoice would, short (e.g. "USED · WARRANTY 3 MONTHS", "GENUINE · MADE IN JAPAN"), nothing added; confidence 0..1 for fixed.`,
   // v0.86: the labour line said by the job's parts and work, as a garage writes it on an invoice.
   labour: (parts, work) =>
     `Garage invoice, UAE. Parts on the job: ${parts.join('; ')}.${work.length ? ` Other work on it: ${work.join('; ')}.` : ''}
@@ -965,6 +971,22 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
           required: ['fixed', 'english', 'isPart', 'kind', 'kindSure', 'confidence'],
         }, { kind: 'name', thinking: 'minimal' });
         return { name, ...value };
+      });
+    },
+
+    /** v1.33: a line's description, its spelling put right and in English — the app decides what it takes (domain/ai.ts `detailFix`). */
+    async detail({ detail, part = '', make = '', model = '', year = '' } = {}) {
+      detail = String(detail ?? '').trim().slice(0, 160);
+      if (!detail) throw httpError(400, 'no detail');
+      part = String(part ?? '').trim().slice(0, 120);
+      const car = carLine({ make, model, year });
+      return cached(`detail:1:${detail.toLowerCase()}|${part.toLowerCase()}|${car.toLowerCase()}`, 'detail', async () => {
+        const { value } = await json(P.detail(detail, part, car), {
+          type: 'object',
+          properties: { fixed: { type: 'string' }, english: { type: 'string' }, confidence: { type: 'number' } },
+          required: ['fixed', 'english', 'confidence'],
+        }, { kind: 'detail', thinking: 'minimal' });
+        return { detail, ...value };
       });
     },
   };

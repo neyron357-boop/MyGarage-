@@ -26,15 +26,24 @@ export const DETAIL_CHIPS: Record<DetailGroup, { key: string; en: string }[]> = 
 };
 
 const SEP = ' · ';
+/**
+ * A description in capitals (v1.33, the owner: «описания позиций должны быть всегда заглавными») — as the lines' names are
+ * (`lineName`): kept so, and shown, sent and printed so — also those typed before (a version or an invoice keeps its record; it is
+ * shown in capitals).
+ */
+export function detailCaps(detail: string | undefined): string | undefined {
+  const d = (detail ?? '').trim();
+  return d ? d.toLocaleUpperCase('en') : undefined;
+}
 /** The copy chip's words of v1.19.4–v1.24.1, still on lines made then. */
 const OLD_COPY = /aftermarket\s*\(\s*not\s+original\s*\)/gi;
 /**
  * A line's description as it is shown, sent and put on a new quote or invoice now: the old copy chip's words — «Aftermarket»
- * (v1.24.2); the rest as typed. What was sent or issued before keeps its own words (the versions and invoices do not change).
+ * (v1.24.2); the rest as typed; all in capitals (v1.33). What was sent or issued before keeps its own words (the versions and
+ * invoices do not change) — shown in capitals (`detailCaps`).
  */
 export function tidyDetail(detail: string | undefined): string | undefined {
-  const d = (detail ?? '').replace(OLD_COPY, 'Aftermarket').trim();
-  return d || undefined;
+  return detailCaps((detail ?? '').replace(OLD_COPY, 'Aftermarket'));
 }
 const split = (detail: string | undefined) =>
   (detail ?? '')
@@ -66,10 +75,16 @@ export function withChip(detail: string | undefined, group: DetailGroup, key: st
   const rest = parts.filter((p) => !chipOf(p));
   const now = { ...chips, [group]: key ?? undefined };
   const chip = (g: DetailGroup) => DETAIL_CHIPS[g].find((c) => c.key === now[g])?.en;
-  return [chip('kind'), chip('warranty'), ...rest].filter(Boolean).join(SEP);
+  return [chip('kind'), chip('warranty'), ...rest].filter(Boolean).join(SEP).toLocaleUpperCase('en');
 }
 
-/** A description as kept: spaces tidied, at most 160 characters; empty — none. */
+/** v1.33: the description is the chips' words alone («USED · WARRANTY 3 MONTHS») — nothing for the AI to put right. */
+export function onlyChips(detail: string | undefined): boolean {
+  const parts = split(detail);
+  return parts.length > 0 && parts.every((p) => !!chipOf(p));
+}
+
+/** A description as kept: spaces tidied, in capitals, at most 160 characters; empty — none. */
 export function cleanDetail(detail: string | undefined): string | undefined {
   const d = (tidyDetail(detail) ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
   return d || undefined;
@@ -122,5 +137,5 @@ export function detailInName(name: string): { name: string; detail: string } | u
     .replace(/\s+/g, ' ')
     .trim();
   if (clean.replace(/[^\p{L}\p{N}]/gu, '').length < 2) return undefined;
-  return { name: clean, detail: found.join(SEP) };
+  return { name: clean, detail: found.join(SEP).toLocaleUpperCase('en') };
 }

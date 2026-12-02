@@ -870,6 +870,8 @@ export interface OrderItem {
   partNumber?: string;
   /** The garage's AI looked at the part's name as typed (v0.48): what it was, so it is not asked again; «Отменить» puts it back. */
   aiName?: { from: string; to?: string; at: string };
+  /** The garage's AI looked at the line's description as typed (v1.33): what it was, so it is not asked again; «Отменить» puts it back. */
+  aiDetail?: { from: string; to?: string; at: string };
   /**
    * What the labour charge is for, said by the AI for these parts (v0.86, the owner: «использовать ИИ для описания труда
    * исходя из деталей и позиций»): `parts` — the job's parts it was said for (domain/labourName.ts `partsKey`), `text` —

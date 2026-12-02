@@ -1,5 +1,6 @@
 import { db } from '../db/db';
-import { aiKindOf, type AiName, type AiVin, nameFix, vinFill } from '../domain/ai';
+import { aiKindOf, type AiDetail, type AiName, type AiVin, detailFix, nameFix, vinFill } from '../domain/ai';
+import { onlyChips } from '../domain/lineDetail';
 import { nowIso } from '../domain/dates';
 import { itemTitle, lineName } from '../domain/items';
 import { matchPartName } from '../domain/partsVocab';
@@ -32,7 +33,7 @@ import { namedByParts, partNames, partsKey } from '../domain/labourName';
  * определения VIN.»): not to come back without his word.
  */
 
-export type AiPath = 'vin' | 'part-name' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client';
+export type AiPath = 'vin' | 'part-name' | 'detail' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client';
 type Transport = (path: AiPath, body: unknown) => Promise<unknown>;
 let transport: Transport | undefined;
 /** The server's part played by a test (and by the browser scenario). */
@@ -92,6 +93,8 @@ export type AiNotice =
   /** `from: 'garage'` (v0.88): said by the garage's own car of the same VIN, not by the AI; `'photo'` (v0.89): seen on its photo by the AI. */
   | { kind: 'car'; vehicleId: string; filled: CarFill; from?: 'garage' | 'photo'; undo: () => Promise<void> }
   | { kind: 'name'; itemId: string; from: string; to: string; undo: () => Promise<void> }
+  /** A line's description put right (v1.33). */
+  | { kind: 'detail'; itemId: string; from: string; to: string; undo: () => Promise<void> }
   /** A supplier's receipt read and recorded as an expense (v0.50, services/receipts.ts). */
   /** A customer's request in WhatsApp made a job of «Заявки» (v0.90, services/waRequest.ts). */
   | { kind: 'request'; orderId: string; number: number; car: string; /** v1.30: a booking — when the car comes. */ booked?: string; undo: () => Promise<void> }
@@ -328,6 +331,49 @@ export function aiFixPartName(itemId: string, { quiet = false }: { quiet?: boole
 }
 
 /**
+ * A line's description as typed, looked at once (v1.33, the owner: «добавь также автоисправления с помощью ИИ в описаниях деталей»):
+ * typing mistakes put right; typed in Russian for documents in English — said in English (domain/ai.ts `detailFix`), in capitals.
+ * The app first: the chips' words alone are not asked about, the same words asked about before (another line) take that answer; the
+ * AI last. Any line but a discount (the description is not a sent line's locked field); a card with «Отменить» — the words as typed
+ * come back and are not asked about again.
+ */
+export function aiFixDetail(itemId: string, { quiet = false }: { quiet?: boolean } = {}): Promise<boolean | undefined> {
+  return once(`detail:${itemId}`, async () => {
+    const item = await db.items.get(itemId);
+    const typed = item?.detail?.trim() ?? '';
+    if (!item || item.kind === 'discount' || !typed || onlyChips(typed) || item.aiDetail?.from === typed || item.aiDetail?.to === typed) return false;
+    const order = await db.orders.get(item.orderId);
+    const english = (order?.docLanguage ?? 'en') === 'en';
+    let to: string | undefined;
+    const memo = await db.items.filter((i) => i.id !== itemId && i.aiDetail?.from === typed).first();
+    if (memo?.aiDetail) to = memo.aiDetail.to && memo.aiDetail.to !== typed ? memo.aiDetail.to : undefined;
+    else {
+      if (!aiOn()) return false;
+      const car = order ? await db.vehicles.get(order.vehicleId) : undefined;
+      const r = await askAi<AiDetail>('detail', { detail: typed, part: itemTitle(item, 'en'), make: car?.make ?? '', model: car?.model ?? '', year: car?.year ?? '' }, `detail:${itemId}`);
+      to = detailFix(typed, r, english);
+    }
+    // Changed while the AI looked — what was typed since is the person's.
+    const now = await db.items.get(itemId);
+    if (!now || (now.detail ?? '').trim() !== typed) return false;
+    await db.items.update(itemId, { ...(to ? { detail: to } : {}), aiDetail: { from: typed, to: to ?? typed, at: nowIso() } });
+    if (to && !quiet)
+      notify({
+        kind: 'detail',
+        itemId,
+        from: typed,
+        to,
+        undo: async () => {
+          const cur = await db.items.get(itemId);
+          if (!cur || (cur.detail ?? '') !== to) return;
+          await db.items.update(itemId, { detail: typed, aiDetail: { from: typed, to: typed, at: nowIso() } });
+        },
+      });
+    return !!to;
+  });
+}
+
+/**
  * A part line saved: its name looked at — not waited for (v0.53: nothing else is looked up by itself; v0.85: and
  * nothing else at all — the search for its number is gone).
  */
@@ -344,6 +390,8 @@ export function aiAfterLine(itemId: string) {
     // v1.19.5: a look that failed (the AI away) is remembered here — `sweepNames` asks again for it, and for nothing else
     if ((await aiFixPartName(itemId)) === undefined) namePending(itemId, true);
     else namePending(itemId, false);
+    // v1.33: its description too
+    await aiFixDetail(itemId);
     const item = await db.items.get(itemId);
     if (item) await aiLabourName(item.orderId);
   })();

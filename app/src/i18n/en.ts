@@ -2461,6 +2461,8 @@ export const en: typeof ru = {
     photoRemoved: 'Photo removed',
     removed: 'Damage removed',
     tapCar: 'Tap the car to mark a damage',
+    copyPlaces: 'Copy the damaged places',
+    placesCopied: 'Copied',
   },
   carPart: {
     bumperFront: 'Front bumper',
@@ -3416,6 +3418,7 @@ export const en: typeof ru = {
     byVin: 'VIN',
     otherCar: 'Other',
     nameTitle: 'Name corrected',
+    detailTitle: 'Description corrected',
     working: 'AI at work',
     yandex: 'Search on Yandex',
     // v0.50: a supplier's receipt scanned into an expense.

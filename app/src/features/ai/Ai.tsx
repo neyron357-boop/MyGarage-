@@ -27,8 +27,10 @@ export function AiMark({ size = 22, busy, label }: { size?: number; busy?: boole
 /** On a job's line: the AI looking at the part's name — the mark twinkling after the name. */
 export function AiLineWork({ itemId }: { itemId: string }) {
   const { t } = useTranslation();
-  const busy = useAiWorking(`name:${itemId}`);
-  if (!busy) return null;
+  const name = useAiWorking(`name:${itemId}`);
+  // v1.33: its description looked at too
+  const detail = useAiWorking(`detail:${itemId}`);
+  if (!name && !detail) return null;
   return (
     <span style={{ marginLeft: 6 }} className="fade-enter ai-line-work">
       <AiMark size={17} busy label={t('ai.working')} />

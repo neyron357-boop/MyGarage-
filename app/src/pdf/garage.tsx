@@ -1,5 +1,6 @@
 import { Image, Rect, Svg, Text, View } from '@react-pdf/renderer';
 import type { ReactNode } from 'react';
+import { detailCaps } from '../domain/lineDetail';
 import { formatAed } from '../domain/money';
 import { formatPhone } from '../domain/phone';
 import type { Settings } from '../domain/types';
@@ -280,7 +281,8 @@ export function ItemsTable({ rows }: { rows: DocRow[] }) {
             // v1.19.4: the description under the name — smaller and grey, the row's columns as they were
             <View style={{ ...box(undefined), paddingHorizontal: PAD }}>
               <Text style={{ fontSize: FS }}>{r.description.replace(/,(?=\S)/g, ', ')}</Text>
-              <Text style={{ fontSize: FS - 1.8, color: COLOR.label, marginTop: 1.5 }}>{r.detail}</Text>
+              {/* v1.33: in capitals, as the name above it — also on a version or an invoice kept before */}
+              <Text style={{ fontSize: FS - 1.8, color: COLOR.label, marginTop: 1.5 }}>{detailCaps(r.detail)}</Text>
             </View>
           ) : (
             <Text style={cell(undefined)}>{r.description.replace(/,(?=\S)/g, ', ')}</Text>

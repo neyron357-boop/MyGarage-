@@ -17,7 +17,8 @@ export function DetailField({ detail, onDetail }: { detail: string; onDetail: (d
     <label className="ios-row field-row">
       <span className="label">{t('detail.title')}</span>
       <div className="value">
-        <TextInput aria-label={t('detail.title')} placeholder={t('detail.add')} value={detail} onChange={(e) => onDetail(e.currentTarget.value)} autoComplete="off" enterKeyHint="done" data-detail-input />
+        {/* v1.33: in capitals, as the name — the keyboard types them so, the field shows them so; kept so (`cleanDetail`) */}
+        <TextInput classNames={{ input: 'detail-input' }} aria-label={t('detail.title')} placeholder={t('detail.add')} value={detail} onChange={(e) => onDetail(e.currentTarget.value)} autoComplete="off" autoCapitalize="characters" enterKeyHint="done" data-detail-input />
       </div>
     </label>
   );
@@ -55,7 +56,7 @@ export function DetailRow({ detail, onDetail, name, onName }: { detail: string; 
             onClick={() => {
               haptic('selection');
               onName(inName.name);
-              onDetail([inName.detail, ...detail.split(/\s*·\s*/).filter((p) => p && !inName.detail.split(' · ').includes(p))].join(' · '));
+              onDetail([inName.detail, ...detail.split(/\s*·\s*/).filter((p) => p && !inName.detail.split(' · ').includes(p.toLocaleUpperCase('en')))].join(' · ').toLocaleUpperCase('en'));
             }}
             data-detail-move
           >

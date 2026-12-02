@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
-import { aiAfterLine, aiAfterPart, aiFixPartName, aiReadVin, aiWorking, onAiNotice, setAiTransport, sweepNames, type AiNotice } from './ai';
+import { aiAfterLine, aiAfterPart, aiFixDetail, aiFixPartName, aiReadVin, aiWorking, onAiNotice, setAiTransport, sweepNames, type AiNotice } from './ai';
 import { updateVehicle } from './customers';
 import { addItem } from './estimate';
 import { checkIn } from './orders';
@@ -318,5 +318,51 @@ describe('v0.89: the car off its photo, then its VIN', () => {
     expect((await db.vehicles.get(o.vehicleId))!.carCheck).toBeDefined();
     await updateVehicle(o.vehicleId, { model: 'Veloz' });
     expect((await db.vehicles.get(o.vehicleId))!.carCheck).toBeUndefined();
+  });
+});
+
+describe('v1.33: a line’s description looked at', () => {
+  it('the chips’ words alone — not asked; typed words — put right, with «Отменить»; the same words on another line — that answer, no AI', async () => {
+    const o = await car('Toyota', 'Corolla');
+    const chips = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'ALTERNATOR', qty: 1, unitPriceFils: 0 });
+    await db.items.update(chips.id, { detail: 'USED · WARRANTY 3 MONTHS' });
+    expect(await aiFixDetail(chips.id)).toBe(false);
+    expect(asked).toHaveLength(0);
+
+    answers.detail = { fixed: 'used from japan', english: 'USED FROM JAPAN', confidence: 0.9 };
+    const a = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'ALTERNATOR', qty: 1, unitPriceFils: 0 });
+    await db.items.update(a.id, { detail: 'USED FROM JAPN' });
+    expect(await aiFixDetail(a.id)).toBe(true);
+    expect(asked).toEqual([{ path: 'detail', body: { detail: 'USED FROM JAPN', part: 'ALTERNATOR', make: 'Toyota', model: 'Corolla', year: '' } }]);
+    expect((await db.items.get(a.id))!.detail).toBe('USED FROM JAPAN');
+    const told = notices.find((x) => x.kind === 'detail')!;
+    expect([told.from, told.to]).toEqual(['USED FROM JAPN', 'USED FROM JAPAN']);
+    // not asked again about what it gave
+    expect(await aiFixDetail(a.id)).toBe(false);
+
+    const b = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'STARTER', qty: 1, unitPriceFils: 0 });
+    await db.items.update(b.id, { detail: 'USED FROM JAPN' });
+    expect(await aiFixDetail(b.id)).toBe(true);
+    expect((await db.items.get(b.id))!.detail).toBe('USED FROM JAPAN');
+    expect(asked).toHaveLength(1);
+
+    // «Отменить»: the words as typed come back — and are not asked about again
+    await told.undo();
+    expect((await db.items.get(a.id))!.detail).toBe('USED FROM JAPN');
+    expect(await aiFixDetail(a.id)).toBe(false);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('saved by hand: after the name, the description — nothing asked of a line without one', async () => {
+    const o = await car('Toyota', 'Corolla');
+    answers['part-name'] = { fixed: 'STARTER', english: 'STARTER', isPart: true, confidence: 0.9 };
+    answers.detail = { fixed: 'genuine from dubai', english: 'GENUINE FROM DUBAI', confidence: 0.9 };
+    const it1 = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'STARTRE', qty: 1, unitPriceFils: 0 });
+    await db.items.update(it1.id, { detail: 'GENUIN FROM DUBAI' });
+    aiAfterLine(it1.id);
+    await until(async () => (await db.items.get(it1.id))!.detail === 'GENUINE FROM DUBAI');
+    expect((await db.items.get(it1.id))!.detail).toBe('GENUINE FROM DUBAI');
+    // the name put right first (the dictionary knows it — no AI), then the description
+    expect([(await db.items.get(it1.id))!.titleEn, asked.map((a) => a.path)]).toEqual(['STARTER', ['detail']]);
   });
 });

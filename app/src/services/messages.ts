@@ -9,7 +9,7 @@ import { sumAmounts } from '../domain/vat';
 import { builtIn } from '../domain/vin';
 import { signed } from '../domain/signature';
 import { tFor } from '../i18n';
-import { tidyDetail } from '../domain/lineDetail';
+import { detailCaps, tidyDetail } from '../domain/lineDetail';
 
 export function whatsappUrl(phone: string, text: string): string {
   // A number kept as typed (a supplier added before v0.24: «050 123 4567») opens the same chat as its E.164.
@@ -308,7 +308,7 @@ export function versionMessage(ctx: MsgContext, v: EstimateVersion): string {
           ? `${money(i.minGross)} – ${money(i.maxGross)}`
           : money(i.gross);
       // v1.19.4: its description in brackets (used, a copy, its warranty) — as the PDF prints it under the name
-      let line = `• ${lineName(i.title, i.kind)}${i.detail ? ` (${i.detail})` : ''} — ${price}`;
+      let line = `• ${lineName(i.title, i.kind)}${detailCaps(i.detail) ? ` (${detailCaps(i.detail)})` : ''} — ${price}`;
       if (i.urgency) line = `${urg[i.urgency]} ${line}`;
       if (i.customerSupplied) line += ` (${t('msg.customerPart')})`;
       lines.push(line);

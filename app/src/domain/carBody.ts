@@ -1298,3 +1298,11 @@ export function partsOf(shape: BodyShape): PartKey[] {
 export function orderMarks<M extends Pick<DamageMark, 'at'>>(marks: M[]): M[] {
   return [...marks].sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''));
 }
+
+/**
+ * Where the car is damaged (v1.33, the owner: «из Job card одной кнопкой скопировать текст мест, где дефект — только мест и всё»):
+ * the parts its points are on, each once, in the order the points were put — no numbers, no kinds of damage.
+ */
+export function damagedParts(shape: BodyShape, marks: Pick<DamageMark, 'view' | 'x' | 'y' | 'part' | 'at'>[]): PartKey[] {
+  return [...new Set(orderMarks(marks).map((m) => partOfMark(shape, m)))];
+}

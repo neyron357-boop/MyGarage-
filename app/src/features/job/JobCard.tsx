@@ -1,16 +1,21 @@
 import { ActionIcon, Button, Loader, SegmentedControl, Text } from '@mantine/core';
-import { IconCameraPlus, IconCarCrash, IconChevronDown, IconFileTypePdf, IconLock, IconTrash, IconX } from '@tabler/icons-react';
+import { notifications } from '@mantine/notifications';
+import { IconCameraPlus, IconCarCrash, IconCheck, IconChevronDown, IconCopy, IconFileTypePdf, IconLock, IconTrash, IconX } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
-import { BODY_SHAPES, bodyShapeOf, orderMarks, partLabelKey, partOfMark, partsOf, type BodyShape } from '../../domain/carBody';
+import { BODY_SHAPES, bodyShapeOf, damagedParts, orderMarks, partLabelKey, partOfMark, partsOf, type BodyShape } from '../../domain/carBody';
 import { formatPlate } from '../../domain/plates';
 import type { DamageMark, DamageType, DamageView, Inspection, Order, Vehicle } from '../../domain/types';
+import { tFor } from '../../i18n';
+import { AppError } from '../../services/errors';
 import { updateVehicle } from '../../services/customers';
 import { jobCardPdf, openPdf, viewPdf } from '../../services/documents';
 import { addDamageMark, addMarkPhoto, getOrCreateInspection, markPhotos, restoreDamageMark, restoreMarkPhoto, setMarkPart, takeDamageMark, takeMarkPhoto, updateDamageMark } from '../../services/inspections';
 import { Car3D, type Car3DHandle, type CarTap, type CarView } from '../../ui/Car3D';
+import { copyText } from '../../ui/clipboard';
+import { haptic } from '../../ui/haptics';
 import { MediaImage, undoToast } from '../../ui/components';
 import { DAMAGE_COLORS, DamageDiagram } from '../../ui/DamageDiagram';
 import { useHistoryLayer, useLockScroll } from '../../ui/historyLayer';
@@ -289,6 +294,16 @@ function JobCardScreen({ orderId, card, onClose }: { orderId: string; card: Card
       setMaking(false);
     }
   };
+  // The places alone, one tap (v1.33, the owner: «одной кнопкой скопировать текст мест, где дефект, только мест и всё»): a part a
+  // line, each once, in the points' order — no numbers, no kinds; in the job's documents' language, as the PDF for the customer.
+  const copyPlaces = () =>
+    run(async () => {
+      const said = tFor(card.order?.docLanguage ?? 'en');
+      const places = damagedParts(shape, marks).map((k) => said(partLabelKey(k)));
+      if (!places.length || !(await copyText(places.join('\n')))) throw new AppError('err.copy');
+      haptic('light');
+      notifications.show({ color: 'green', message: `${t('jobCard.placesCopied')}: ${places.join(', ')}`, icon: <IconCheck size={18} stroke={2.6} /> });
+    });
   // Without 3D (no WebGL): the drawings, a side at a time.
   const flat: DamageView = view === '3d' ? 'top' : view;
   const carName = [card.vehicle?.make, card.vehicle?.model].filter(Boolean).join(' ');
@@ -358,6 +373,11 @@ function JobCardScreen({ orderId, card, onClose }: { orderId: string; card: Card
           <div className="jc-list-head">
             <span>{t('jobCard.marks')}</span>
             {marks.length > 0 && <span className="count">{marks.length}</span>}
+            {marks.length > 0 && (
+              <Button size="compact-sm" radius="xl" variant="light" color="gray" className="jc-copy" leftSection={<IconCopy size={16} stroke={2} />} aria-label={t('jobCard.copyPlaces')} onClick={() => void copyPlaces()} data-copy-places>
+                {t('common.copy')}
+              </Button>
+            )}
           </div>
           {marks.length ? (
             <div className="jc-list" role="list" aria-label={t('jobCard.marks')}>

@@ -55,8 +55,8 @@ export function AiNotices() {
               {[`№${n.number}`, n.car, when && `${when.day || t('common.today')} ${when.time}`].filter(Boolean).join(' · ')}
             </button>
           );
-        } else if (n.kind === 'name') {
-          title = t('ai.nameTitle');
+        } else if (n.kind === 'name' || n.kind === 'detail') {
+          title = n.kind === 'detail' ? t('ai.detailTitle') : t('ai.nameTitle');
           body = (
             <>
               <span className="ai-toast-main">{n.to}</span>

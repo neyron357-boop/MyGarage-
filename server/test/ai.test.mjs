@@ -95,6 +95,19 @@ describe('the AI', () => {
     assert.match(seen[0].body.contents[0].parts[0].text, /for a 2018 Toyota Camry: "колодки тормазные"/);
   });
 
+  it('v1.33: a line’s description — its spelling put right and in English, the line and the car said; no words — 400; asked once', async () => {
+    let n = 0;
+    const { f, seen } = fake([[/generateContent/, () => (n++, answer({ fixed: 'б/у гарантия 3 мес', english: 'USED · WARRANTY 3 MONTHS', confidence: 0.9 }))]]);
+    const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });
+    const r = await ai.detail({ detail: 'б/у гарантя 3 мес', part: 'ALTERNATOR', make: 'Toyota', model: 'Camry', year: 2018 });
+    assert.equal(r.fixed, 'б/у гарантия 3 мес');
+    assert.equal(r.english, 'USED · WARRANTY 3 MONTHS');
+    assert.match(seen[0].body.contents[0].parts[0].text, /for a 2018 Toyota Camry \(the line: "ALTERNATOR"\): "б\/у гарантя 3 мес"/);
+    await ai.detail({ detail: 'б/у гарантя 3 мес', part: 'ALTERNATOR', make: 'Toyota', model: 'Camry', year: 2018 });
+    assert.equal(n, 1);
+    await assert.rejects(ai.detail({ detail: '  ' }), /no detail/);
+  });
+
   it('a VIN the official decoder knows whole is not asked of Gemini; the answers are kept in the store for every device and restart', async () => {
     let gemini = 0;
     const rows = new Map();

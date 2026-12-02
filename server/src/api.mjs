@@ -20,7 +20,7 @@ import { DIRS, httpError } from './store.mjs';
  *   POST /api/sync/numbers               — job numbers kept for this device, for jobs made without the server (v0.84.2)
  *   POST /api/forget                     — this device leaves (its key no longer works)
  *   POST /api/claim {key}                — the first device to ask takes a piece of work (v0.98: a request made a job once)
- *   GET  /api/ai/status, POST /api/ai/vin {vin}, /api/ai/part-name {name, make, model, year},
+ *   GET  /api/ai/status, POST /api/ai/vin {vin}, /api/ai/part-name {name, make, model, year}, /api/ai/detail {detail, part, make, model, year},
  *        /api/ai/receipt {image}          — the garage's AI (v0.48, ai.mjs; the part-number search — gone, v0.85)
  *        /api/ai/labour {parts, work}, /api/ai/reply {text, quote, asks}, /api/ai/roles {chats} — v0.86, light models
  *        /api/ai/car {image}              — a car's make and model off a small photo (v0.89)
@@ -277,6 +277,8 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
           // v0.89: the car's make and model off a small photo.
           if (parts[2] === 'car') return send(res, 200, await ai.car(body));
           if (parts[2] === 'part-name') return send(res, 200, await ai.partName(body));
+          // v1.33: a line's description, its spelling put right.
+          if (parts[2] === 'detail') return send(res, 200, await ai.detail(body));
           // v0.86: the labour line said by the parts; a supplier's answer; who chats are.
           if (parts[2] === 'labour') return send(res, 200, await ai.labour(body));
           if (parts[2] === 'reply') return send(res, 200, await ai.reply(body));

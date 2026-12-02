@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { editDistance, nameFix, onlyTypos, siteOf, vinFill } from './ai';
+import { detailFix, editDistance, nameFix, onlyTypos, siteOf, vinFill } from './ai';
 
 const NOW = new Date('2026-11-19T08:00:00Z');
 const VIN = 'JTDBR42E39J016456'; // a Toyota (JT…), model year 2009 (10th: 9)
@@ -72,5 +72,26 @@ describe('a picture’s site', () => {
   it('the host it came from, without www; nothing for what is not an address', () => {
     expect(siteOf('https://www.amayama.com/p/1')).toBe('amayama.com');
     expect(siteOf('IMG_0042.jpg')).toBe('');
+  });
+});
+
+describe('v1.33: a line’s description looked at by the AI', () => {
+  it('its spelling put right — only typing mistakes, sure; in capitals', () => {
+    expect(detailFix('usd · waranty 3 monts', { fixed: 'used · warranty 3 months', english: 'USED · WARRANTY 3 MONTHS', confidence: 0.9 }, true)).toBe('USED · WARRANTY 3 MONTHS');
+    expect(detailFix('genuin from japan', { fixed: 'genuine from japan', confidence: 0.9 }, true)).toBe('GENUINE FROM JAPAN');
+    // not sure, nothing to put right, other words — none
+    expect(detailFix('genuin from japan', { fixed: 'genuine from japan', confidence: 0.5 }, true)).toBeUndefined();
+    expect(detailFix('FROM SHARJAH', { fixed: 'from Sharjah', confidence: 0.95 }, true)).toBeUndefined();
+    expect(detailFix('from sharjah', { fixed: 'new from dubai warehouse', confidence: 0.95 }, true)).toBeUndefined();
+    // a number is kept as typed
+    expect(detailFix('waranty 3 months', { fixed: 'warranty 6 months', confidence: 0.95 }, true)).toBeUndefined();
+  });
+
+  it('typed in Russian for documents in English — its English words; for documents in Russian — its spelling only', () => {
+    expect(detailFix('б/у гарантя 3 мес', { fixed: 'б/у гарантия 3 мес', english: 'Used · Warranty 3 months', confidence: 0.9 }, true)).toBe('USED · WARRANTY 3 MONTHS');
+    expect(detailFix('б/у гарантя 3 мес', { fixed: 'б/у гарантия 3 мес', english: 'Used · Warranty 3 months', confidence: 0.9 }, false)).toBe('Б/У ГАРАНТИЯ 3 МЕС');
+    // English said in Russian letters, or far longer than typed — none
+    expect(detailFix('б/у', { english: 'б/у', confidence: 0.9 }, true)).toBeUndefined();
+    expect(detailFix('б/у', { english: 'USED PART TAKEN FROM A JAPANESE CAR, CHECKED, WITH A WARRANTY OF THREE MONTHS', confidence: 0.9 }, true)).toBeUndefined();
   });
 });

@@ -2501,6 +2501,9 @@ export const ru = {
     photoRemoved: 'Фото убрано',
     removed: 'Повреждение убрано',
     tapCar: 'Тап по машине — отметить повреждение',
+    // v1.33: места повреждений одной кнопкой — только детали, по строке.
+    copyPlaces: 'Скопировать места повреждений',
+    placesCopied: 'Скопировано',
   },
   // Детали машины в Job card (v1.31, domain/carBody.ts): имя точки повреждения и строка PDF.
   carPart: {
@@ -3483,6 +3486,7 @@ export const ru = {
     byVin: 'VIN',
     otherCar: 'Другая',
     nameTitle: 'Название исправлено',
+    detailTitle: 'Описание исправлено',
     working: 'ИИ работает',
     yandex: 'Найти в Яндексе',
     // v0.50: a supplier's receipt scanned into an expense.

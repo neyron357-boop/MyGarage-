@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { en } from '../i18n/en';
 import { ru } from '../i18n/ru';
-import { BODIES, BODY_SHAPES, bodyMath, bodyShapeOf, orderMarks, partAtPoint, partLabelKey, partOfMark, partOnSurface, partsOf, regionsOf, wheelsOf, mirrorOf, type BodyShape } from './carBody';
+import { BODIES, BODY_SHAPES, bodyMath, bodyShapeOf, damagedParts, orderMarks, partAtPoint, partLabelKey, partOfMark, partOnSurface, partsOf, regionsOf, wheelsOf, mirrorOf, type BodyShape } from './carBody';
 import { toDrawing } from './damage3d';
 import { vehicleTypeOf } from './vehicleType';
 
@@ -126,5 +126,17 @@ describe('a point on the car is named by its part', () => {
   it('numbers the points in the order they were put (one kept before — first)', () => {
     const marks = [{ id: 'b', at: '2026-12-02T10:05:00Z' }, { id: 'old' }, { id: 'a', at: '2026-12-02T10:01:00Z' }];
     expect(orderMarks(marks).map((m) => m.id)).toEqual(['old', 'a', 'b']);
+  });
+
+  it('v1.33: the places to copy — each part once, in the points’ order', () => {
+    const at = (min: number) => `2026-12-02T10:0${min}:00Z`;
+    const marks = [
+      { view: 'top' as const, x: 0, y: 0, part: 'doorFront.l', at: at(3) },
+      { view: 'top' as const, x: 0, y: 0, part: 'bonnet', at: at(1) },
+      { view: 'top' as const, x: 0, y: 0, part: 'bonnet', at: at(2) },
+      { view: 'top' as const, x: 0, y: 0, part: 'bumperRear', at: at(4) },
+    ];
+    expect(damagedParts('sedan', marks)).toEqual(['bonnet', 'doorFront.l', 'bumperRear']);
+    expect(damagedParts('sedan', [])).toEqual([]);
   });
 });

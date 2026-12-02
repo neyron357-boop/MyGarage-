@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
 
 /*
  * v1.19.4 — a line's description (the owner's night list of 30/11, п. 7; a phone 390×844 with touch; every name made up):
- * - a part typed «BRAKE PADS USED 3 MONTHS WARRANTY»: its sheet offers «Из названия: Used · Warranty 3 months» — a tap leaves the
+ * - a part typed «BRAKE PADS USED 3 MONTHS WARRANTY»: its sheet offers «Из названия: USED · WARRANTY 3 MONTHS» — a tap leaves the
  *   name «BRAKE PADS» and the description; the chips show it; saved;
  * - the job's line says it under its name;
  * - the invoice's PDF prints it small under the name (its first page drawn by pdf.js → test-results/v1194/invoice.png).
@@ -59,23 +59,23 @@ async function launch() {
     await sheet().waitFor();
     await page.waitForTimeout(600);
     const move = sheet().locator('[data-detail-move]');
-    check((await move.count()) === 1 && /Used · Warranty 3 months/.test(await move.innerText()), `п.7: the sheet offers the words of the name (${(await move.count()) ? await move.innerText() : '—'})`);
+    check((await move.count()) === 1 && /USED · WARRANTY 3 MONTHS/.test(await move.innerText()), `п.7: the sheet offers the words of the name (${(await move.count()) ? await move.innerText() : '—'})`);
     await shot('01-sheet');
     await move.tap();
     await page.waitForTimeout(300);
     const detail = await sheet().locator('[data-detail-input]').inputValue();
-    check(detail === 'Used · Warranty 3 months', `п.7: the description (${detail})`);
+    check(detail === 'USED · WARRANTY 3 MONTHS', `п.7: the description (${detail})`);
     check((await sheet().locator('[data-detail-chip="used"][data-active="true"]').count()) === 1 && (await sheet().locator('[data-detail-chip="w3"][data-active="true"]').count()) === 1, 'п.7: the chips show it');
     await sheet().locator('[data-detail-chip="w6"]').tap();
     await page.waitForTimeout(200);
-    check((await sheet().locator('[data-detail-input]').inputValue()) === 'Used · Warranty 6 months', 'п.7: another warranty — one of its group');
+    check((await sheet().locator('[data-detail-input]').inputValue()) === 'USED · WARRANTY 6 MONTHS', 'п.7: another warranty — one of its group');
     await shot('02-chips');
     await sheet().getByRole('button', { name: 'Сохранить' }).last().tap();
     await sheet().waitFor({ state: 'detached', timeout: 10000 }).catch(() => undefined);
     await page.waitForTimeout(800);
     const saved = await page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.items.get(id)), job.item);
-    check(saved.titleEn === 'BRAKE PADS' && saved.detail === 'Used · Warranty 6 months', `п.7: saved — «${saved.titleEn}» / «${saved.detail}»`);
-    check((await top('.line-detail-text').filter({ hasText: 'Used · Warranty 6 months' }).count()) === 1, 'п.7: the job’s line says it under its name');
+    check(saved.titleEn === 'BRAKE PADS' && saved.detail === 'USED · WARRANTY 6 MONTHS', `п.7: saved — «${saved.titleEn}» / «${saved.detail}»`);
+    check((await top('.line-detail-text').filter({ hasText: 'USED · WARRANTY 6 MONTHS' }).count()) === 1, 'п.7: the job’s line says it under its name');
     await shot('03-line');
     // the invoice: the description under the name
     const png = await page.evaluate(async (id) => {
@@ -100,8 +100,8 @@ async function launch() {
       return { text, data: c.toDataURL('image/png').split(',')[1], lines: inv.lines.map((l) => l.detail ?? null) };
     }, job.id);
     fs.writeFileSync(`${OUT}/invoice.png`, Buffer.from(png.data, 'base64'));
-    check(/BRAKE PADS/.test(png.text) && /Used · Warranty 6 months/.test(png.text), 'п.7: the invoice prints the description');
-    check(png.lines.includes('Used · Warranty 6 months'), 'п.7: the invoice keeps it as it was');
+    check(/BRAKE PADS/.test(png.text) && /USED · WARRANTY 6 MONTHS/.test(png.text), 'п.7: the invoice prints the description');
+    check(png.lines.includes('USED · WARRANTY 6 MONTHS'), 'п.7: the invoice keeps it as it was');
     await ctx.close();
   } catch (e) {
     errors.push(String(e && e.stack ? e.stack : e));

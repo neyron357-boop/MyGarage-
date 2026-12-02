@@ -1956,6 +1956,13 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
 .line-name .mantine-Input-input::placeholder {
   text-transform: none;
 }
+/* v1.33: the line's description in capitals too, as it is kept and printed (the hint stays as written). */
+.detail-input {
+  text-transform: uppercase;
+}
+.detail-input::placeholder {
+  text-transform: none;
+}
 .line-name {
   min-height: 56px;
 }
@@ -2681,6 +2688,11 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
 .jc-list-head .count {
   font-weight: 600;
   color: var(--app-label-2);
+}
+/* v1.33: «Копировать» — the damaged places alone, at the list's edge. */
+.jc-list-head .jc-copy {
+  margin-left: auto;
+  align-self: center;
 }
 .jc-list {
   display: grid;
