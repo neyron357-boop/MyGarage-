@@ -141,12 +141,41 @@ let retry = null;
 let tries = 0;
 let meId = '';
 
-/** A Chrome left behind by a bridge that was ended, still holding the session's folder: a new one could not open it. */
+/**
+ * A Chrome left behind by a bridge that was ended, still holding the session's folder: a new one could not open it.
+ * (v1.30.1: a minute, not 20 s — on 02/12 the PC was at 100 % CPU, the search did not end in time, and the Chrome of 01/12
+ * stayed.)
+ */
 function endStrays() {
   if (process.platform !== 'win32') return Promise.resolve();
   const like = SESSION.replace(/'/g, "''");
   const ps = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${like}') -and $_.ProcessId -ne $PID } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
-  return new Promise((done) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 20_000 }, () => done()));
+  return new Promise((done) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 60_000 }, () => done()));
+}
+
+/**
+ * v1.30.1: the session's folder is open in a Chrome still (its `lockfile`, held while it runs and gone with it, does not open).
+ * A second Chrome on it was the end of the session on 02/12: WhatsApp Web said LOGOUT, the library removed the folder — the
+ * garage had to link again. Never started over a busy folder.
+ */
+function profileBusy(dir = SESSION) {
+  const lock = path.join(dir, 'lockfile');
+  if (!fs.existsSync(lock)) return false;
+  try {
+    fs.closeSync(fs.openSync(lock, 'r+'));
+    return false;
+  } catch (e) {
+    return e?.code === 'EBUSY' || e?.code === 'EPERM';
+  }
+}
+
+/** The browser of a client that would not close in time: ended (a Chrome left running holds the session's folder). */
+function endBrowser(c) {
+  try {
+    c?.pupBrowser?.process?.()?.kill('SIGKILL');
+  } catch {
+    // ended at the next start (endStrays)
+  }
 }
 
 async function drop(c) {
@@ -156,7 +185,8 @@ async function drop(c) {
   try {
     await within(c.destroy(), 15_000, 'close');
   } catch {
-    // a browser that would not close is ended at the next start (endStrays)
+    // a browser that would not close: ended now (and what is left — at the next start, endStrays)
+    endBrowser(c);
   }
 }
 
@@ -176,6 +206,13 @@ async function start() {
   set('starting', { error: '', qr: '', code: '', loading: 0 });
   await endStrays();
   if (client) return;
+  // v1.30.1: still held by a Chrome that would not end — not now (a second browser on it unlinks the garage), again later.
+  if (profileBusy()) {
+    log('the session is open in another browser still: not started');
+    set(state.linked ? 'offline' : 'off', { error: 'session busy' });
+    again('session busy');
+    return;
+  }
   const c = new Client({
     authStrategy: new LocalAuth({ dataPath: DATA, clientId: 'garage' }),
     webVersionCache: { type: 'local', path: path.join(DATA, 'web-cache') },
@@ -1325,7 +1362,8 @@ async function stop(why) {
     try {
       await within(c.destroy(), 10_000, 'close');
     } catch {
-      // the next start ends what is left
+      // v1.30.1: not closed in time — ended (it stayed on 01/12 and took the session's folder from the next bridge)
+      endBrowser(c);
     }
   }
   process.exit(0);
