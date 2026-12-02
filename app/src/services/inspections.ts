@@ -59,10 +59,10 @@ export async function updateInspection(id: string, patch: Partial<Inspection>): 
  * Add a photo to an open act. `replace`: a retake — the photos already in this slot are deleted only
  * after the new one is stored, so a failed save never leaves the slot empty.
  */
-export async function addInspectionPhoto(inspectionId: string, slot: string, file: Blob, opts: { thumb?: Blob; replace?: boolean } = {}) {
+export async function addInspectionPhoto(inspectionId: string, slot: string, file: Blob, opts: { thumb?: Blob; replace?: boolean; sharp?: boolean } = {}) {
   await getUnlocked(inspectionId);
   const old = opts.replace ? await db.media.where('ownerId').equals(inspectionId).filter((m) => m.slot === slot && m.kind === 'photo').toArray() : [];
-  const media = await addMedia({ ownerType: 'inspection', ownerId: inspectionId, slot, file, thumb: opts.thumb });
+  const media = await addMedia({ ownerType: 'inspection', ownerId: inspectionId, slot, file, thumb: opts.thumb, sharp: opts.sharp });
   for (const m of old) await deleteMedia(m.id);
   const insp = await db.inspections.get(inspectionId);
   if (insp?.skippedPhotos[slot]) {
@@ -75,7 +75,7 @@ export async function addInspectionPhoto(inspectionId: string, slot: string, fil
 
 export async function addDamageMark(inspectionId: string, mark: Omit<DamageMark, 'id' | 'inspectionId'>): Promise<DamageMark> {
   await getUnlocked(inspectionId);
-  const m: DamageMark = { ...mark, id: uid(), inspectionId };
+  const m: DamageMark = { ...mark, id: uid(), inspectionId, at: mark.at ?? nowIso() };
   await db.damageMarks.add(m);
   await db.inspections.update(inspectionId, { noDamage: false });
   return m;
@@ -93,6 +93,99 @@ export async function removeDamageMark(id: string): Promise<void> {
   if (!m) return;
   await getUnlocked(m.inspectionId);
   await db.damageMarks.delete(id);
+}
+
+/*
+ * The job card's points (v1.31): taken off with «Отменить» — their photos stay until the undo has passed (a point brought
+ * back comes with them); a photo of a point the same way; more than one photo of a point, sharper than the usual.
+ */
+
+/** Photos of points taken off, waiting for their «Отменить» to pass before they go. */
+const leaving = new Map<string, ReturnType<typeof setTimeout>>();
+const UNDO_GRACE_MS = 9500;
+function letGoLater(ids: string[]) {
+  for (const id of ids) {
+    clearTimeout(leaving.get(id));
+    leaving.set(
+      id,
+      setTimeout(() => {
+        leaving.delete(id);
+        void deleteMedia(id).catch(() => undefined);
+      }, UNDO_GRACE_MS),
+    );
+  }
+}
+function keepPhotos(ids: string[]) {
+  for (const id of ids) {
+    clearTimeout(leaving.get(id));
+    leaving.delete(id);
+  }
+}
+
+/** The photos of a point, the first first. */
+export const markPhotos = (m: Pick<DamageMark, 'mediaId' | 'more'>): string[] => [...(m.mediaId ? [m.mediaId] : []), ...(m.more ?? [])];
+
+/** A point off the car: it can be brought back (`restoreDamageMark`) until its photos go. */
+export async function takeDamageMark(id: string): Promise<DamageMark | undefined> {
+  const m = await db.damageMarks.get(id);
+  if (!m) return undefined;
+  await removeDamageMark(id);
+  letGoLater(markPhotos(m));
+  return m;
+}
+
+/** A point taken off, back as it was (with its photos, if they are still here). */
+export async function restoreDamageMark(m: DamageMark): Promise<void> {
+  await getUnlocked(m.inspectionId);
+  keepPhotos(markPhotos(m));
+  const here = new Set((await db.media.bulkGet(markPhotos(m))).flatMap((x) => (x ? [x.id] : [])));
+  const photos = markPhotos(m).filter((id) => here.has(id));
+  const back: DamageMark = { ...m, mediaId: photos[0], more: photos.length > 1 ? photos.slice(1) : undefined };
+  await db.damageMarks.put(back);
+  await db.inspections.update(m.inspectionId, { noDamage: false });
+}
+
+/** One more photo of a point (sharp: a close-up of a damage). */
+export async function addMarkPhoto(markId: string, file: Blob): Promise<void> {
+  const m = await db.damageMarks.get(markId);
+  if (!m) throw new AppError('err.notFound');
+  const media = await addInspectionPhoto(m.inspectionId, 'damage', file, { sharp: true });
+  const now = await db.damageMarks.get(markId);
+  if (!now) {
+    await deleteMedia(media.id).catch(() => undefined);
+    return;
+  }
+  await db.damageMarks.update(markId, now.mediaId ? { more: [...(now.more ?? []), media.id] } : { mediaId: media.id });
+}
+
+/** A photo off a point: it can be brought back (`restoreMarkPhoto`) until it goes. */
+export async function takeMarkPhoto(markId: string, mediaId: string): Promise<{ index: number } | undefined> {
+  const m = await db.damageMarks.get(markId);
+  if (!m) return undefined;
+  await getUnlocked(m.inspectionId);
+  const photos = markPhotos(m);
+  const index = photos.indexOf(mediaId);
+  if (index < 0) return undefined;
+  const rest = photos.filter((id) => id !== mediaId);
+  await db.damageMarks.update(markId, { mediaId: rest[0], more: rest.length > 1 ? rest.slice(1) : undefined });
+  letGoLater([mediaId]);
+  return { index };
+}
+
+/** A photo taken off a point, back in its place. */
+export async function restoreMarkPhoto(markId: string, mediaId: string, index: number): Promise<void> {
+  const m = await db.damageMarks.get(markId);
+  if (!m || !(await db.media.get(mediaId))) return;
+  await getUnlocked(m.inspectionId);
+  keepPhotos([mediaId]);
+  const photos = markPhotos(m).filter((id) => id !== mediaId);
+  photos.splice(Math.min(index, photos.length), 0, mediaId);
+  await db.damageMarks.update(markId, { mediaId: photos[0], more: photos.length > 1 ? photos.slice(1) : undefined });
+}
+
+/** The part a point is on, chosen by hand (the 3D car's guess put right). */
+export async function setMarkPart(markId: string, part: string): Promise<void> {
+  await updateDamageMark(markId, { part });
 }
 
 export async function inspectionState(id: string) {

@@ -1,3 +1,4 @@
+import { bodyShapeOf, orderMarks, partLabelKey, partOfMark } from '../domain/carBody';
 import { liveLines } from '../domain/flow';
 import { liveOptions, optionItems, optionName } from '../domain/quoteOptions';
 import { Document, Font, Image, Page, pdf, StyleSheet, Text, View } from '@react-pdf/renderer';
@@ -134,7 +135,9 @@ export async function renderInspection(inspectionId: string): Promise<Blob> {
   const lang = insp.language;
   const t = tFor(lang);
   const media = await db.media.where('ownerId').equals(insp.id).toArray();
-  const marks = b.marks.filter((m) => m.inspectionId === insp.id);
+  // The points in the order they were put, each named by its part (v1.31): «1. Bonnet — Dent».
+  const marks = orderMarks(b.marks.filter((m) => m.inspectionId === insp.id));
+  const shape = bodyShapeOf(b.vehicle);
   const photos = media.filter((m) => m.kind === 'photo');
   const ordered = [...photos].sort((a, c) => {
     const ia = (REQUIRED_SLOTS as readonly string[]).indexOf(a.slot);
@@ -173,7 +176,7 @@ export async function renderInspection(inspectionId: string): Promise<Blob> {
         {intake && (
           <>
             <Text style={s.h2}>{t('pdf.damage')}</Text>
-            {insp.noDamage ? <Text>{t('damage.none')}</Text> : marks.map((m, i) => <Text key={m.id}>{i + 1}. {t(`damage.type.${m.type}`)} — {t(`damage.view.${m.view}`)}{m.note ? ` — ${m.note}` : ''}</Text>)}
+            {insp.noDamage ? <Text>{t('damage.none')}</Text> : marks.map((m, i) => <Text key={m.id}>{i + 1}. {t(partLabelKey(partOfMark(shape, m)))} — {t(`damage.type.${m.type}`)}{m.note ? ` — ${m.note}` : ''}</Text>)}
           </>
         )}
         {!intake && (

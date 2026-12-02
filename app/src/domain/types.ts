@@ -171,8 +171,8 @@ export interface Vehicle {
   archivedAt?: string;
 }
 
-/** A car's body, as a fleet's report names it (v0.45): Pickup, Van / Minibus, Bus, Truck, SUV, MPV, Sedan. */
-export type VehicleType = 'pickup' | 'van' | 'bus' | 'truck' | 'suv' | 'mpv' | 'sedan';
+/** A car's body, as a fleet's report names it (v0.45): Pickup, Van / Minibus, Bus, Truck, SUV, MPV, Sedan (v1.31: Hatchback). */
+export type VehicleType = 'pickup' | 'van' | 'bus' | 'truck' | 'suv' | 'mpv' | 'sedan' | 'hatch';
 
 /**
  * An invoice the garage gave a customer before this app, read off its PDF (v0.45 — a corporate customer's history, May–October 2026):
@@ -724,6 +724,16 @@ export interface DamageMark {
   type: DamageType;
   note?: string;
   mediaId?: string;
+  /**
+   * The part of the car it is on (v1.31, domain/carBody.ts: 'bonnet', 'doorFront.l'…) — as the job card's 3D car
+   * recognised it under the finger, or as chosen by hand. A point kept before has none: its place on its side's drawing
+   * says it.
+   */
+  part?: string;
+  /** More photos of it (v1.31: the first is `mediaId`). */
+  more?: string[];
+  /** When it was put (v1.31): the points are numbered in this order (a point kept before — first, as it was). */
+  at?: string;
 }
 
 export interface Addendum {

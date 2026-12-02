@@ -79,6 +79,17 @@ export async function versionPdf(versionId: string): Promise<PdfFile> {
   return keep('version', versionId, documentFileName(v.number > 1 ? `Quotation v${v.number}` : 'Quotation', await carOf(order?.id)), async () => (await pdf()).renderVersion(versionId));
 }
 
+/**
+ * The job card for the customer (v1.31, pdf/jobCard.tsx): the car from its sides with its damage points, each part and its
+ * damage, their photos. Not stored: it changes with the points.
+ */
+export async function jobCardPdf(orderId: string): Promise<PdfFile> {
+  const order = await db.orders.get(orderId);
+  if (!order) throw new AppError('err.notFound');
+  const { renderJobCard } = await import('../pdf/jobCard');
+  return { blob: await renderJobCard(orderId), filename: documentFileName('Job card', await carOf(orderId)) };
+}
+
 /** Quotation of the job's current lines (quick path). Not stored: it changes with the lines. */
 export async function quotationPdf(orderId: string): Promise<PdfFile> {
   const order = await db.orders.get(orderId);
