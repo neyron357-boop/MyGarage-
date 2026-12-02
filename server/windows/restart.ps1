@@ -12,7 +12,18 @@ if (-not (Select-String -Path $vbs -Pattern 'Loop' -Quiet)) {
   exit $LASTEXITCODE
 }
 
+$before = Get-Date
 Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like "*$main*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -Confirm:$false }
+# v1.30.1: the WhatsApp bridge goes with the server; its Chrome must too. On 02/12 the Chrome of 01/12 stayed, the new bridge
+# opened a second one on the same session folder, WhatsApp Web said LOGOUT and the garage had to link again. The old bridge is
+# given a few seconds to close it; what is left of it is ended — only what was running before this restart (the launcher
+# starts the next server in 2 s, its bridge and browser are not touched); matched by the folder's Latin part (read as ANSI).
+$old = { param($name, $like) Get-CimInstance Win32_Process -Filter "Name='$name'" | Where-Object { $_.CommandLine -like $like -and $_.CreationDate -lt $before } }
+for ($i = 0; $i -lt 20; $i++) {
+  if (-not (& $old 'node.exe' '*bridge.mjs*')) { break }
+  Start-Sleep -Milliseconds 500
+}
+& $old 'chrome.exe' '*\whatsapp\session-garage*' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -Confirm:$false -ErrorAction SilentlyContinue }
 $launcher = Get-CimInstance Win32_Process -Filter "Name='wscript.exe'" | Where-Object { $_.CommandLine -like '*MyGarage Server.vbs*' }
 if (-not $launcher) {
   Start-Sleep -Milliseconds 500
