@@ -1,3 +1,4 @@
+import { daysBetween, dubaiAt, dubaiDate, dubaiTime, shiftDay } from './dates';
 import { matchPartName } from './partsVocab';
 import { CAR_MAKES } from './partMatch';
 import { normalizePlate } from './plates';
@@ -56,7 +57,43 @@ export function worthAsking(texts: string[], models: Set<string>, burst: { work:
 export function goesOn(texts: string[], models: Set<string>): boolean {
   const all = texts.join('\n');
   if (!all.trim() || namesCar(all, models)) return false;
-  return ASK_WORDS.test(all) || texts.some(namesPart);
+  // (v1.30: «tomorrow at 10» after the request — the day the car comes, said in a piece of its own)
+  return ASK_WORDS.test(all) || texts.some(namesPart) || saysWhen(texts);
+}
+
+/*
+ * v1.30 (the owner's note #34, 02/12: «где вкладка букинг, автоматическое добавление из ватсапа чата босса также, чтение
+ * моментальным должно быть»): a request that says when the car comes is a booking — the job goes to «Запись» on that day and
+ * time, not to «Заявки». The AI says the day (it knows the day the last message was sent); the app takes it only when the
+ * words themselves speak of a day or a time, only from that day on and up to two months ahead.
+ */
+const WHEN_EN =
+  /\b(today|tonight|tomorrow|tomorow|tmrw|tmr|morning|evening|afternoon|noon|monday|tuesday|wednesday|thursday|friday|saturday|sunday|appointment|booking|book)\b|\b\d{1,2}(:\d{2})?\s?(am|pm)\b|\b\d{1,2}:\d{2}\b|\bat \d{1,2}\b|\b\d{1,2}\/\d{1,2}(\/\d{2,4})?\b|\b\d{1,2}\.\d{1,2}\.\d{2,4}\b/i; // (a date — with a slash, or dots and its year: «2.5» is an engine)
+// (\b does not see Cyrillic letters: a word's start is «not a letter before it»)
+const WHEN_RU = /(^|[^а-яё])(сегодня|завтра|послезавтра|утр|вечер|понедельник|вторник|среду|среда|четверг|пятниц|суббот|воскресень|запис)|(^|\s)в \d{1,2}(?!\d)/i;
+const WHEN_AR = /اليوم|بكرة|بكره|باكر|غدا|الصبح|الصباح|المساء|مساء|العصر|الظهر|الساعة|الأحد|الاحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الاربعاء|الخميس|الجمعة|السبت|موعد|حجز|[٠-٩]{1,2}:[٠-٩]{2}/;
+
+/** The words speak of a day or a time («tomorrow 10am», «в пятницу», «بكرة الساعة ٤»). */
+export function saysWhen(texts: string[]): boolean {
+  return texts.some((t) => WHEN_EN.test(t) || WHEN_RU.test(t) || WHEN_AR.test(t));
+}
+
+/**
+ * The moment of the booking (ISO): the AI's day — from the day the last message was sent, at most 60 days on — and its time
+ * («HH:MM», 24 h); no time said — 09:00 (today: the next full hour). A moment more than an hour before the message is no
+ * booking (it tells of the past).
+ */
+export function bookingOf(when: AiRequest['when'], sent: Date): string | undefined {
+  const day = String(when?.date ?? '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || shiftDay(day, 0) !== day) return undefined;
+  const ahead = daysBetween(dubaiDate(sent), day);
+  if (!(ahead >= 0 && ahead <= 60)) return undefined;
+  const m = /^(\d{1,2})[:.](\d{2})$/.exec(String(when?.time ?? '').trim());
+  let at: string;
+  if (m && Number(m[1]) < 24 && Number(m[2]) < 60) at = dubaiAt(day, Number(m[1]), Number(m[2]));
+  else if (ahead > 0) at = dubaiAt(day, 9);
+  else at = dubaiAt(day, Math.min(23, Number(dubaiTime(sent.toISOString()).slice(0, 2)) + 1));
+  return new Date(at).getTime() < sent.getTime() - 3600_000 ? undefined : at;
 }
 
 /**
@@ -86,6 +123,8 @@ export interface AiRequest {
   car?: { make?: string; model?: string; year?: number; plate?: { emirate?: string; code?: string; number?: string }; vin?: string };
   items?: { name: string; kind: 'part' | 'work'; both?: boolean }[];
   owner?: string;
+  /** v1.30: when the car is booked to come — the day «YYYY-MM-DD» and the time «HH:MM» ("" — not said). */
+  when?: { date?: string; time?: string };
   confidence: number;
 }
 
@@ -102,6 +141,8 @@ export interface RequestPlan {
   owner: string;
   /** v0.98: the picture is the car's registration card (Mulkiya). */
   registration: boolean;
+  /** v1.30: a booking — the moment the car comes (`bookingOf`); its job is in «Запись». */
+  bookedFor?: string;
 }
 
 const EMIRATES: Emirate[] = ['DXB', 'AUH', 'SHJ', 'AJM', 'RAK', 'UAQ', 'FUJ'];
@@ -128,11 +169,16 @@ export function plateOf(p: { emirate?: string; code?: string; number?: string } 
 const caps = (s: string) => s.replace(/\s+/g, ' ').trim().toUpperCase();
 const PLAIN_SIDE = /\b(ORIGINAL|GENUINE|OEM|DUPLICATE|AFTERMARKET|COPY)\b/g;
 
-/** What of the AI's answer is taken (none — not a request, or not sure enough). */
-export function requestPlan(ai: AiRequest, now = new Date()): RequestPlan | undefined {
+/**
+ * What of the AI's answer is taken (none — not a request, or not sure enough). `now` — when the last message was sent;
+ * `texts` — the words the AI was given: its day of a booking is taken only when they speak of one (v1.30), and a booking
+ * needs no lines («Camry comes tomorrow at 10»).
+ */
+export function requestPlan(ai: AiRequest, now = new Date(), texts?: string[]): RequestPlan | undefined {
   if (!ai?.isRequest || !(ai.confidence >= 0.6)) return undefined;
   const items = (ai.items ?? []).filter((i) => i && typeof i.name === 'string' && caps(i.name));
-  if (!items.length) return undefined;
+  const bookedFor = texts && saysWhen(texts) ? bookingOf(ai.when, now) : undefined;
+  if (!items.length && !bookedFor) return undefined;
   const make = String(ai.car?.make ?? '').trim();
   const model = String(ai.car?.model ?? '').trim();
   const known = CAR_MAKES.has(make.toLowerCase().split(/\s+/)[0] ?? '');
@@ -151,5 +197,5 @@ export function requestPlan(ai: AiRequest, now = new Date()): RequestPlan | unde
       options = true;
     } else lines.push({ titleEn: name, kind });
   }
-  return { make: known ? make : '', model: known ? model : '', year, plate: plateOf(ai.car?.plate), vin, lines, options, owner: String(ai.owner ?? '').trim().slice(0, 60), registration: ai.picture === 'registration' };
+  return { make: known ? make : '', model: known ? model : '', year, plate: plateOf(ai.car?.plate), vin, lines, options, owner: String(ai.owner ?? '').trim().slice(0, 60), registration: ai.picture === 'registration', ...(bookedFor ? { bookedFor } : {}) };
 }

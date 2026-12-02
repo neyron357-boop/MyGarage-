@@ -1,4 +1,5 @@
 import { db } from '../db/db';
+import { whenParts } from '../domain/dates';
 import { formatAed } from '../domain/money';
 import { itemAmounts, itemTitle } from '../domain/items';
 import type { Customer, Lang, Order, OrderItem, PartAsk, Vehicle } from '../domain/types';
@@ -127,7 +128,12 @@ export async function quoteNews(orderId: string): Promise<boolean> {
 }
 
 /** A request in WhatsApp made a job of «Заявки» (services/waRequest.ts). */
-export async function requestNews(orderId: string, who: string, car: string, lines: number): Promise<boolean> {
+export async function requestNews(orderId: string, who: string, car: string, lines: number, booked?: string): Promise<boolean> {
   const t = tFor(lang());
+  // v1.30: a booking made of the chat — «📅 Запись: Toyota Camry» · «Omar · завтра 10:00» (its own key: a request's job booked later is news too).
+  if (booked) {
+    const w = whenParts(booked, lang());
+    return tellNews('request', { key: `booking:${orderId}:${booked}`, title: t('notify.news.booking', { car }), body: t('notify.news.bookingBody', { who: short(who), when: [w.day, w.time].filter(Boolean).join(' ') }), url: `#/orders/${orderId}` });
+  }
   return tellNews('request', { key: `request:${orderId}`, title: t('notify.news.request', { car }), body: t('notify.news.requestBody', { who: short(who), n: lines }), url: `#/orders/${orderId}` });
 }

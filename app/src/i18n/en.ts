@@ -2255,6 +2255,9 @@ export const en: typeof ru = {
       paymentBody: '{{car}} · owes {{due}} → Record',
       request: '🆕 Request: {{car}}',
       requestBody: '{{who}} · lines: {{n}}',
+      // v1.30: a booking made of the chat — the car comes on that day and time
+      booking: '📅 Booking: {{car}}',
+      bookingBody: '{{who}} · {{when}}',
     },
     planTitle: 'In the day plan',
     nowTitle: 'At once, on time',
@@ -3335,6 +3338,7 @@ export const en: typeof ru = {
     carPhoto: 'The car from its photo',
     // v0.90: a customer's request in WhatsApp made a job of «Заявки».
     requestTitle: 'A request from WhatsApp',
+    bookingTitle: 'A booking from WhatsApp',
     checkTitle: 'Photo or VIN?',
     checkPill: 'Photo ≠ VIN',
     byPhotoShort: 'Photo',

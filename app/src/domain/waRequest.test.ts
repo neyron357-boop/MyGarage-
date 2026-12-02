@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { vinCheckDigit } from './vin';
-import { goesOn, looksLikeRequest, plateOf, requestPlan } from './waRequest';
+import { bookingOf, goesOn, looksLikeRequest, plateOf, requestPlan, saysWhen } from './waRequest';
 
 // A made-up VIN of a Nissan built in the USA, its check digit put right.
 const raw = '1N4AL3AP0FN000123';
@@ -70,5 +70,51 @@ describe('a WhatsApp request (v0.90, #69)', () => {
     expect(requestPlan({ isRequest: true, items: [], confidence: 0.9 })).toBeUndefined();
     const odd = requestPlan({ isRequest: true, car: { make: 'Engine', model: 'Mount', year: 1890 }, items: [{ name: 'radiator', kind: 'part' }], confidence: 0.9 })!;
     expect([odd.make, odd.model, odd.year, odd.options]).toEqual(['', '', undefined, false]);
+  });
+});
+
+describe('a booking said in WhatsApp (v1.30, the owner’s note #34)', () => {
+  // Wednesday 02/12/2026 14:15 in Dubai
+  const sent = new Date('2026-12-02T10:15:00Z');
+  const ask = (when: { date?: string; time?: string }, items = [{ name: 'Oil service', kind: 'work' as const }]) => ({
+    isRequest: true,
+    car: { make: 'Toyota', model: 'Camry', plate: { emirate: 'DXB', code: 'K', number: '55555' } },
+    items,
+    when,
+    confidence: 0.9,
+  });
+
+  it('the words speak of a day or a time — in English, Russian, Arabic', () => {
+    for (const t of ['Camry tomorrow 10am', 'can I bring it at 5pm?', 'on Monday', 'today at 4', 'booking for 5/12', 'приедет завтра', 'в пятницу утром', 'буду в 10', 'بكرة الساعة ١٠', 'موعد يوم الخميس'])
+      expect(saysWhen([t]), t).toBe(true);
+    for (const t of ['change the front brake pads', 'how much for the engine mount', 'внутренний пыльник', 'ok thanks', 'Camry 2019 2.5'])
+      expect(saysWhen([t]), t).toBe(false);
+  });
+
+  it('the moment: the AI’s day and time in Dubai; no time — 09:00 (today: the next full hour); the past and far ahead — none', () => {
+    expect(bookingOf({ date: '2026-12-03', time: '10:00' }, sent)).toBe('2026-12-03T06:00:00.000Z');
+    expect(bookingOf({ date: '2026-12-03', time: '' }, sent)).toBe('2026-12-03T05:00:00.000Z');
+    expect(bookingOf({ date: '2026-12-02', time: '' }, sent)).toBe('2026-12-02T11:00:00.000Z');
+    expect(bookingOf({ date: '2026-12-02', time: '17:30' }, sent)).toBe('2026-12-02T13:30:00.000Z');
+    expect(bookingOf({ date: '2026-12-02', time: '09:00' }, sent)).toBeUndefined();
+    expect(bookingOf({ date: '2026-12-01', time: '10:00' }, sent)).toBeUndefined();
+    expect(bookingOf({ date: '2027-03-01', time: '10:00' }, sent)).toBeUndefined();
+    expect(bookingOf({ date: '2026-02-30', time: '10:00' }, sent)).toBeUndefined();
+    expect(bookingOf({ date: '', time: '10:00' }, sent)).toBeUndefined();
+    expect(bookingOf(undefined, sent)).toBeUndefined();
+  });
+
+  it('taken only when the words say when; a booking needs no lines; a piece with a day goes on with the request', () => {
+    const p = requestPlan(ask({ date: '2026-12-03', time: '10:00' }), sent, ['Camry DXB K 55555 tomorrow 10am for oil service'])!;
+    expect(p.bookedFor).toBe('2026-12-03T06:00:00.000Z');
+    // The AI’s day with no day in the words — not taken.
+    expect(requestPlan(ask({ date: '2026-12-03', time: '10:00' }), sent, ['Camry DXB K 55555 oil service'])!.bookedFor).toBeUndefined();
+    // No texts given (an old caller) — none.
+    expect(requestPlan(ask({ date: '2026-12-03', time: '10:00' }), sent)!.bookedFor).toBeUndefined();
+    // Only the booking: no work named.
+    const only = requestPlan(ask({ date: '2026-12-04', time: '' }, []), sent, ['Camry K 55555 comes on Friday'])!;
+    expect([only.bookedFor, only.lines]).toEqual(['2026-12-04T05:00:00.000Z', []]);
+    expect(requestPlan(ask({ date: '', time: '' }, []), sent, ['Camry K 55555 comes on Friday'])).toBeUndefined();
+    expect(goesOn(['tomorrow at 10am'], new Set())).toBe(true);
   });
 });
