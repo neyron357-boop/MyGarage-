@@ -288,6 +288,8 @@ async function launchBrowser() {
     await page.getByRole('button', { name: 'Согласен' }).first().click();
     const sure = page.locator('[data-agreed-in-person-sure]');
     if (await sure.waitFor({ timeout: 1500 }).then(() => true, () => false)) await sure.click();
+    // A person's next tap, not a double tap: «Готово» comes where «Согласен» was, and ui/tapGuard.ts drops a tap there within 350 ms.
+    await page.waitForTimeout(450);
   };
   /** The board's lists as «Фильтры» names them, in their order. */
   const filterNames = async () => {
