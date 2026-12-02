@@ -944,3 +944,235 @@ html.desk .wa-sides .scroll-tabs button {
 .board-people .chip[data-active='true'] .person-avatar {
   box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.7);
 }
+
+/* ================= 18. The design audit of 02/12/2026 (v1.39; the owner: «Делай пакеты 1–8») =================
+   One block per finding (its id in the audit doc: С… systemic, Л… sheets, З… job, Т… dark, П… PC). */
+
+/* С1 — nothing shows through under the bottom buttons: solid from the screen's foot to the buttons' top, the fade only in
+   the 28 px above them (before: 96 % at 40 % of the height — «Итого», «Поставщики» ghosted under «Готово», and the row
+   right above the buttons looked switched off). */
+.screen:has(> .screen-bottom > .sticky-bar)::after {
+  background: linear-gradient(
+    to top,
+    var(--app-canvas) 0,
+    var(--app-canvas) calc(100% - 28px),
+    color-mix(in srgb, var(--app-canvas) 0%, transparent) 100%
+  );
+}
+
+/* Л1 — a sheet's footer keeps the sheet's bottom margin under its button: stuck to the sheet's very edge it put «Записать
+   расход» into the sheet's rounded corners. The margin moves into the footer (solid under the button), so it stays when
+   the footer sticks over a scrolled list. */
+.mg-sheet .sheet-footer:last-child {
+  --sheet-foot: calc(var(--mantine-spacing-md) + max(0px, env(safe-area-inset-bottom, 0px) - 8px));
+  margin-bottom: calc(-1 * var(--sheet-foot));
+  padding-bottom: var(--sheet-foot);
+  background: linear-gradient(to top, var(--sheet-bg, var(--app-canvas)) calc(100% - 12px), transparent);
+}
+
+/* С7/П1 — the job's place pill stays inside the row: beside the round buttons on a PC it ran 8 px under WhatsApp. */
+.job-car-row-place,
+.job-car-row-place > * {
+  max-width: 100%;
+  min-width: 0;
+}
+.job-car-row-place .phase-state {
+  overflow: hidden;
+}
+/* С3 — the round WhatsApp and call buttons on the job's car: grey like the header's, the icon in the text colour. */
+.job-car-call {
+  background: var(--app-fill);
+  color: var(--mantine-color-text);
+}
+
+/* С2 — a long label in a settings row wraps instead of pushing its value out: «Разговор группы — в заметки заказов» put its
+   switch over the word «заказов» and past the card's edge (`.ios-row > .label` never shrank). A switch, a segmented choice or
+   chips keep their own width. */
+.ios-row > .label {
+  flex-shrink: 1;
+}
+.ios-row > .value:has(> .mantine-Switch-root, > .mantine-SegmentedControl-root, > .chip-row) {
+  flex: 0 0 auto;
+}
+
+/* С7 — whom the garage owes keeps its name in a row: it shrank to «Ka…» while the date and «В кредит» beside it kept theirs. */
+.mantine-Group-root > .owed-name {
+  flex-shrink: 0;
+}
+
+/* П3 — the ways under «Пришло / Ушло» on a PC wrap to a second line instead of cutting a sum («Карта 205.0…»). */
+html.desk .money-glance-sub {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+
+/* Д2 — a late job keeps its step's tint; only the time turns red (the red pill read as a debt). */
+.job-mini-time[data-late] {
+  color: var(--mantine-color-red-8);
+}
+[data-mantine-color-scheme='dark'] .job-mini-time[data-late] {
+  color: #ff8a80;
+}
+
+/* С3 — a chosen tile is ringed in the ink, not in its own colour (orange «Найти», purple «Забрать», green, red, orange). */
+.parts-sum-tile[data-active] {
+  box-shadow: inset 0 0 0 2px var(--mantine-color-text);
+}
+html.desk .money-glance-tile[data-active] {
+  border-color: var(--mantine-color-text);
+  box-shadow: 0 0 0 1px var(--mantine-color-text);
+}
+
+/* Ф1 — the cash card below zero stays the graphite card (it was filled rust red — the loudest block of the app); the sum and
+   its line say it in red. */
+.money-card[data-purse='cash'][data-negative],
+[data-mantine-color-scheme='dark'] .money-card[data-purse='cash'][data-negative] {
+  background: #1c1c1e;
+}
+.money-card[data-negative] .money-card-balance {
+  color: #ff6961;
+}
+.money-card[data-negative] .money-card-at {
+  color: #ffa39c;
+}
+
+/* Л10 — the action tiles of «…» and «＋» on a phone: one graphite symbol on the grey fill, as on a PC — not a rainbow of twelve
+   colours that meant nothing (and «Клиент» in the forbidden blue). Red stays for «Удалить» alone. */
+.action-tile:not([data-tone='red']) > .tile-icon {
+  background: var(--app-fill);
+  color: var(--mantine-color-text);
+  box-shadow: none;
+}
+
+/* Л7/Т5 — a picked supplier or lender is picked like any chip (the ink, white words; black on the light ink in the dark): its
+   own tint with a ring was a third look, and in the dark theme black words on dark grey (1.8 : 1). */
+.chip.chip-supplier[data-active='true'],
+[data-mantine-color-scheme='dark'] .chip.chip-supplier[data-active='true'] {
+  background: var(--chip-on, var(--mantine-color-cobalt-6));
+  box-shadow: none;
+}
+.chip.chip-supplier[data-active='true'] {
+  color: #fff;
+}
+
+/* Т1 — the board's pills in the dark theme: the light tint of the three-line row (`.job-mini-body[data-three]`) outweighed the
+   dark rule, so «Цена», «В работе», «Ждём» stayed light pills on black. */
+[data-mantine-color-scheme='dark'] .job-mini-body[data-three] .job-mini-step {
+  background: color-mix(in srgb, var(--c) 30%, #1c1c1e);
+  color: color-mix(in srgb, var(--c) 55%, #ffffff);
+}
+
+/* Д3 — the board's places without a coloured dot before the word (DESIGN: no dot-and-word as a status). */
+.board-quick-dot {
+  display: none;
+}
+
+/* С5/С6 — a sum never breaks from its «AED» («262.50 / AED» in the customer's tiles), its minus sits close («− 170.43» stood a
+   digit's width apart), and «AED» stays on the line of the figure (it rose as a superscript in the big totals). */
+.money {
+  white-space: nowrap;
+}
+.money .minus {
+  margin-right: -0.08em;
+  font-variant-numeric: proportional-nums;
+}
+.money.display .cur {
+  vertical-align: baseline;
+  font-size: 0.42em;
+}
+/* С4 — the fils of a coloured sum keep its colour, a step smaller — faded they fell to 2.0–2.35 : 1 (a green profit, a red debt). */
+.money[data-tint] .frac,
+.money-glance-value .money .frac,
+.kpi .money .frac,
+.kpi-tab .money .frac {
+  opacity: 1;
+}
+/* Д1 — a chip's count reads (30 % grey at 0.8 was 1.5 : 1 beside «В работе», «Ожидание», «Все машины»). */
+.chip .chip-count {
+  color: var(--app-label-2);
+}
+
+/* С2 (cont.) — the switch, the segmented choice or the chips stay at the row's right edge when the label is short. */
+.ios-row > .value:has(> .mantine-Switch-root, > .mantine-SegmentedControl-root, > .chip-row) {
+  margin-left: auto;
+}
+
+/* З3/Д7 — the bottom bar's other buttons («Отказ», «Возобновить») and a main one not ready yet («Принять» greyed): the grey
+   fill, no glass, no shadow — a white capsule with a shadow read as a card, and under the bar the screen is solid now (С1). */
+.screen-bottom > .sticky-bar .mantine-Button-root:is([data-variant='light'], [data-variant='default'], [data-variant='outline']),
+.screen-bottom > .sticky-bar .mantine-Button-root:is([data-variant='filled'], :not([data-variant])):is([data-disabled], :disabled) {
+  background: #e9e9eb;
+  box-shadow: none;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+[data-mantine-color-scheme='dark'] .screen-bottom > .sticky-bar .mantine-Button-root:is([data-variant='light'], [data-variant='default'], [data-variant='outline']),
+[data-mantine-color-scheme='dark'] .screen-bottom > .sticky-bar .mantine-Button-root:is([data-variant='filled'], :not([data-variant])):is([data-disabled], :disabled) {
+  background: #2c2c2e;
+}
+
+/* С12/Т3 — an empty screen's symbol: a quiet grey square, no gradient (graphite and gradient in the light theme, the darkest
+   thing on the screen; a light gradient with a white symbol in the dark, 1.3 : 1). */
+.empty-icon {
+  background: var(--app-fill);
+  color: var(--app-label-2);
+  box-shadow: none;
+}
+/* Т5 — the mileage visits' dots in the dark: the light ink with a black symbol (white on the light dot was invisible). */
+[data-mantine-color-scheme='dark'] .mantine-Timeline-itemBullet {
+  color: #000;
+}
+/* Т6 — the PC menu's chosen item in the dark reads as chosen, not as switched off (#AEAEB2 on #414143). */
+html.desk[data-mantine-color-scheme='dark'] .desk-nav-item[data-active] {
+  background: rgba(235, 235, 245, 0.14);
+  color: #f2f2f7;
+}
+
+/* Л2 — the message after an action (DESIGN: «внизу, тёмное, с «Отменить»»): solid ink, white words, no glass — the white
+   translucent banner let «Honda Accord · 315.00 AED» show through it and changed colour with what lay under it. */
+.mantine-Notification-root {
+  background: #1c1c1e;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+[data-mantine-color-scheme='dark'] .mantine-Notification-root {
+  background: #2c2c2e;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+}
+.mantine-Notification-root :is(.mantine-Notification-title, .mantine-Notification-description, .mantine-Text-root) {
+  color: #ffffff;
+}
+.mantine-Notification-root .mantine-Notification-closeButton {
+  color: rgba(235, 235, 245, 0.6);
+}
+.mantine-Notification-root .undo-btn {
+  color: #ffffff;
+  font-weight: 600;
+}
+.mantine-Notification-root .undo-btn:active {
+  background: rgba(255, 255, 255, 0.14);
+}
+/* With a sheet up it stands at the top — centred now, between equal margins (it sat 6 pt from the left, 65 pt from the
+   right), clear of the sheet's «×». */
+html:not(.desk) body[data-scroll-locked] .mantine-Notifications-root[data-position^='bottom'] {
+  left: 60px !important;
+  right: 60px !important;
+}
+
+/* С13 — a short tab of a screen with the tab bar does not scroll: the panel's full height (kept so a swipe works on its empty
+   part) now leaves out the room under the bar, which the screen adds again — «Склад», «Возвраты», «Долги» slid under the header. */
+.screen[data-tabbar='true'] .screen-body .tab-panel {
+  min-height: calc(100dvh - var(--app-nav-h) - env(safe-area-inset-top, 0px) - 56px - var(--bar-zone, 0px) - 28px);
+}
+
+/* С14 (cont.) — a zero coloured by its row («К выплате 0.00», «Оплачено 0.00» in green) is plain too; on the ink (the cash card, a
+   picked chip, a button) it keeps the colour of the words around it. */
+.money[data-zero] {
+  color: var(--mantine-color-text);
+}
+:is(.money-card, .chip[data-active='true'], .mantine-Button-root, .mantine-Badge-root, .job-mini-step) .money[data-zero] {
+  color: inherit;
+}

@@ -60,7 +60,7 @@ import { blobToDataUrl } from '../../services/media';
 import { saveCategory, saveSettings, saveTemplate } from '../../services/settings';
 import { positionName } from '../../domain/payroll';
 import { EmployeeSheet, newEmployee, usePositions } from '../money/Employee';
-import { ConfirmModal, List, ListRow, MoneyInput, PageHeader, PageSkeleton, StickyBar, Tip, PersonAvatar } from '../../ui/components';
+import { ConfirmModal, List, ListRow, Money, MoneyInput, PageHeader, PageSkeleton, StickyBar, Tip, PersonAvatar } from '../../ui/components';
 import { formatBytes, insecureContext, requestPersistence, useBackupAge, useStorageInfo } from '../../ui/device';
 import { useAction, useLang, usePhone, useSettings } from '../../ui/hooks';
 import { useInstall } from '../../ui/pwa';
@@ -348,8 +348,9 @@ function PricesTab() {
             title={lang === 'ru' ? tpl.titleRu : tpl.titleEn}
             subtitle={`${t('settings.lines', { n: tpl.items.length })}${tpl.active ? '' : ` · ${t('settings.inactive')}`}`}
             right={
-              <Text size="sm" fw={600} className="tnum" style={{ whiteSpace: 'nowrap' }}>
-                {formatAed(tpl.items.reduce((s, i) => s + Math.round(i.qty * i.unitPriceFils), 0))}
+              // v1.39 (design audit 02/12, С5): a sum as the app writes sums — the fils and «AED» a step quieter.
+              <Text span fz={15} className="tnum">
+                <Money fils={tpl.items.reduce((s, i) => s + Math.round(i.qty * i.unitPriceFils), 0)} />
               </Text>
             }
           />

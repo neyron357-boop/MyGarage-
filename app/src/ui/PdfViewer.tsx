@@ -74,7 +74,8 @@ export function PdfViewerHost() {
 const MAX_ZOOM = 4;
 /** A canvas no larger than this many pixels (an iPhone refuses bigger ones and runs out of memory with many). */
 const MAX_PIXELS = 10e6;
-const nameOf = (f?: string) => (f ?? "").replace(/\.pdf$/i, "");
+// v1.39 (design audit 02/12): the file's name with « · » between its parts, as titles read elsewhere — not « - ».
+const nameOf = (f?: string) => (f ?? "").replace(/\.pdf$/i, "").replace(/ - /g, " · ");
 
 interface PageSize {
   w: number;

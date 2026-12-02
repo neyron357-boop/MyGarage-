@@ -56,8 +56,9 @@ export function jobFacts(b: OrderBundle, phase: Phase, lang: Lang) {
   const due = working ? b.order.promisedReadyAt : undefined;
   const dueLate = !!due && due < nowIso();
   const dueText = due ? dueShort(due, lang) : '';
-  // The step in its colour — red once it has been there too long: the first thing the card says.
-  const tone = late ? 'red' : m.color;
+  // The step in its colour. v1.39 (design audit 02/12, Д2): a late one keeps it — only its time turns red (`late`); a red pill
+  // («Ждём · 3 ч» in the debt's pink) read as a debt and differed from the same state on the job.
+  const tone = m.color;
   const name = car || `№${b.order.number}`;
   // What the job is about, in a line (v0.30): its work and parts by name, else the complaint.
   const what = jobSummary(b.items, b.order.complaint, b.order.docLanguage);

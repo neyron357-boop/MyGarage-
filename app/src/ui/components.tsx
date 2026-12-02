@@ -30,6 +30,7 @@ import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { formatAed, parseAed } from '../domain/money';
+import { keepNumbers } from '../domain/nbsp';
 import { normalizePlate, PLATE_NAME } from '../domain/plates';
 import type { Emirate, Plate, Stage } from '../domain/types';
 import { cachedCardUrl, cachedMediaUrl, cardUrl, mediaSrc, mediaUrl } from '../services/media';
@@ -101,10 +102,12 @@ export function Money({ fils, size, fw, c, display, roll, signed, bare }: { fils
   const lang = useLang();
   const shown = useRolling(fils, !!roll);
   // Sized by the final figure, so the cell does not twitch while the digits run.
-  const s = formatAed(fils, lang, false);
+  // v1.39 (design audit 02/12, С14): nothing is zero but zero — no «−0.00», and no green or red on it («К выплате 0.00» green).
+  const zero = Math.round(fils) === 0;
+  const s = formatAed(zero ? 0 : fils, lang, false);
   // How long the figure is: in a tile or a figure cell it is sized to fit (styles.css, "fit to cell").
   return (
-    <Text span size={size} fz={size ? undefined : 'inherit'} fw={fw ?? (display ? undefined : 600)} c={c} className={display ? 'money display' : 'money'} style={{ '--chars': s.length } as React.CSSProperties}>
+    <Text span size={size} fz={size ? undefined : 'inherit'} fw={fw ?? (display ? undefined : 600)} c={zero ? undefined : c} className={display ? 'money display' : 'money'} data-zero={zero || undefined} data-tint={(c && !zero) || undefined} style={{ '--chars': s.length } as React.CSSProperties}>
       {signed && fils > 0 && '+'}
       <Figure text={roll ? formatAed(shown, lang, false) : s} />
       {!bare && <span className="cur">AED</span>}
@@ -121,7 +124,8 @@ function Figure({ text }: { text: string }) {
   if (!m) return <>{text}</>;
   return (
     <>
-      {m[1] && '−'}
+      {/* v1.39 (design audit 02/12, С5): the minus close to its figure — at a digit's width it stood apart («− 170.43»). */}
+      {m[1] && <span className="minus">−</span>}
       {m[2]}
       {m[3] && <span className="frac">{m[3]}</span>}
     </>
@@ -731,11 +735,12 @@ export function ListRow({
       {left}
       <div className="body">
         <Text className="title" lineClamp={titleClamp || undefined} component="div">
-          {title}
+          {typeof title === 'string' ? keepNumbers(title) : title}
         </Text>
+        {/* v1.39 (design audit 02/12, С6): a number does not break from what it counts («90 / 000 км», «1 / машина»). */}
         {subtitle && (
           <Text className="subtitle" component="div">
-            {subtitle}
+            {typeof subtitle === 'string' ? keepNumbers(subtitle) : subtitle}
           </Text>
         )}
       </div>
@@ -1160,11 +1165,11 @@ export function Logo({ size = 28 }: { size?: number }) {
   return (
     <Group gap={9} wrap="nowrap">
       <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
-        <rect width="32" height="32" rx="8" fill="#007aff" />
+        <rect width="32" height="32" rx="8" fill="#1C1C1E" />
         <path d="M6.5 19.5l2.2-5.6a3 3 0 012.8-1.9h9a3 3 0 012.8 1.9l2.2 5.6v4.2a1 1 0 01-1 1h-2a1 1 0 01-1-1v-1H10.5v1a1 1 0 01-1 1h-2a1 1 0 01-1-1z" fill="#fff" />
-        <path d="M9.6 17.2l1.5-3.4a1 1 0 01.9-.6h8a1 1 0 01.9.6l1.5 3.4z" fill="#007aff" />
-        <circle cx="11" cy="20.3" r="1.4" fill="#007aff" />
-        <circle cx="21" cy="20.3" r="1.4" fill="#007aff" />
+        <path d="M9.6 17.2l1.5-3.4a1 1 0 01.9-.6h8a1 1 0 01.9.6l1.5 3.4z" fill="#1C1C1E" />
+        <circle cx="11" cy="20.3" r="1.4" fill="#1C1C1E" />
+        <circle cx="21" cy="20.3" r="1.4" fill="#1C1C1E" />
       </svg>
       <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: size * 0.64, letterSpacing: '-0.01em' }}>MyGarage</span>
     </Group>

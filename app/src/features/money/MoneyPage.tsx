@@ -303,7 +303,7 @@ function ExpensesTab({ addOpen }: { addOpen: boolean }) {
   return (
     <Stack gap="lg" className={phone ? undefined : 'desk-expenses'}>
       <MonthField value={month} onChange={setMonth} />
-      <Button size="md" color="red" variant="light" leftSection={<IconPlus size={20} />} onClick={() => setOpen(true)}>
+      <Button size="md" color="gray" variant="light" leftSection={<IconPlus size={20} />} onClick={() => setOpen(true)}>
         {t('expense.add')}
       </Button>
       {/* v1.05: the suppliers' paper invoices read in bulk — what they teach, not money. */}
@@ -330,7 +330,7 @@ function ExpensesTab({ addOpen }: { addOpen: boolean }) {
                     {lang === 'ru' ? c.nameRu : c.nameEn}
                   </Text>
                   <Text size="sm" className="tnum" c={pct > 100 ? 'red' : undefined} fw={600}>
-                    {formatAed(s)}
+                    <Money fils={s} />
                     {c.monthlyLimitFils ? (
                       <Text span c="dimmed" fw={400} size="xs">
                         {' '}

@@ -1652,7 +1652,8 @@ export function JobPage() {
   if (open) tiles.push({ key: 'remind', icon: IconAlarm, onClick: () => setRemindOpen(true) });
   if (open) {
     const quiet = !!b.order.notifyOff;
-    tiles.push({ key: quiet ? 'loud' : 'quiet', icon: quiet ? IconBell : IconBellOff, color: 'gray', onClick: () => void run(() => setJobQuiet(oid, !quiet), quiet ? 'notify.jobLoud' : 'notify.jobQuiet') });
+    // v1.39 (design audit 02/12, Л2): it changes what the app will say — with «Отменить», as every such change.
+    tiles.push({ key: quiet ? 'loud' : 'quiet', icon: quiet ? IconBell : IconBellOff, color: 'gray', onClick: () => void setJobQuiet(oid, !quiet).then(() => undoToast(t(quiet ? 'notify.jobLoud' : 'notify.jobQuiet'), t('common.undo'), () => void setJobQuiet(oid, quiet))) });
   }
   // The day the car came (v0.53): a job typed in later is put on the day it was.
   if (open && phase !== 'booked' && !lockedMonth) tiles.push({ key: 'day', icon: IconCalendar, onClick: () => setDayOpen(true) });
@@ -1664,7 +1665,8 @@ export function JobPage() {
   if (open && !inv && !reissue) tiles.push({ key: 'prepay', icon: IconCash, color: 'green', onClick: () => setPay('prepayment') });
   // Money back (v0.99, audit С35): from here — the payment sheet no longer has «Оплата · Предоплата · Возврат» on top,
   // a refund one tap away from a payment.
-  if (b.payments.some((p) => p.kind !== 'refund')) tiles.push({ key: 'refund', icon: IconCash, color: 'red', onClick: () => setPay('refund') });
+  // v1.39 (design audit 02/12, Л10): a refund is not destructive — the plain tile, red is «Удалить»'s.
+  if (b.payments.some((p) => p.kind !== 'refund')) tiles.push({ key: 'refund', icon: IconCash, color: 'gray', onClick: () => setPay('refund') });
   // On credit and without payment are ways to settle the job: in the payment sheet ("Pay"), not here.
   if (phase === 'closed') tiles.push({ key: 'claim', icon: IconScale, color: 'orange', onClick: () => navigate(`/orders/${oid}/claim`) });
   // Each action in one place (v1.20.6, design audit 01/12, П1): «Владельцу» is under the lines while the job has parts,
@@ -1837,7 +1839,8 @@ export function JobPage() {
       <Group gap={10} wrap="nowrap">
         {/* v0.99 (audit С9): the same «Отказ» as «…» → «Отказ», asked first — one tap here wrote the customer's no for
             good and left the job on «Смотрим» with no main button. */}
-        <Button variant="default" c="red" loading={busy} onClick={() => setRefuse(true)} style={{ flex: '0 0 auto' }}>
+        {/* v1.39 (design audit 02/12, З3): grey like the PC's — a white capsule with a shadow beside the green «Согласен» was a third look. */}
+        <Button variant="light" color="gray" c="red" loading={busy} onClick={() => setRefuse(true)} style={{ flex: '0 0 auto' }}>
           {t('job.refused')}
         </Button>
         <Button color="green" loading={busy} leftSection={<IconCheck size={18} />} onClick={agreeWaiting} style={{ flex: 1 }} data-agree-waiting>
@@ -1997,7 +2000,8 @@ export function JobPage() {
           </UnstyledButton>
         ) : who || c.phone ? (
           <UnstyledButton className="job-line job-car-row-name" onClick={() => setCustomerOpen(true)}>
-            <Text fz={16} fw={600} lh={1.25} lineClamp={1}>
+            {/* v1.39 (design audit 02/12, С7/П1): two lines — beside the round buttons one cut the name to «Ahmed Al…», on a PC «Анна…». */}
+            <Text fz={16} fw={600} lh={1.25} lineClamp={2}>
               {who || formatPhone(c.phone)}
             </Text>
           </UnstyledButton>
@@ -2029,11 +2033,12 @@ export function JobPage() {
         <Group gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
           {/* The garage's WhatsApp linked: the chat only from «＋» (v0.90, #71); without it — WhatsApp itself, as before. */}
           {!waLinked && (
-            <ActionIcon component="a" href={whatsappUrl(c.whatsapp || c.phone, '')} target="_blank" rel="noopener" variant="light" color="green" size={40} radius="xl" aria-label="WhatsApp">
+            <ActionIcon component="a" href={whatsappUrl(c.whatsapp || c.phone, '')} target="_blank" rel="noopener" variant="light" color="gray" size={40} radius="xl" aria-label="WhatsApp" className="job-car-call">
               <IconBrandWhatsapp size={21} />
             </ActionIcon>
           )}
-          <ActionIcon component="a" href={`tel:${c.phone}`} variant="light" color="green" size={40} radius="xl" aria-label={t('customer.call')}>
+          {/* v1.39 (design audit 02/12, С3): grey round buttons, as the header's — not two green ones beside the name. */}
+          <ActionIcon component="a" href={`tel:${c.phone}`} variant="light" color="gray" size={40} radius="xl" aria-label={t('customer.call')} className="job-car-call">
             <IconPhone size={20} />
           </ActionIcon>
         </Group>
@@ -2152,7 +2157,7 @@ export function JobPage() {
               }
               right={
                 toldAt ? undefined : (
-                  <Button variant="light" color="violet" size="compact-md" onClick={sendInvoice}>
+                  <Button variant="light" color="gray" size="compact-md" onClick={sendInvoice}>
                     {t('job.quoteSend')}
                   </Button>
                 )
@@ -2273,7 +2278,7 @@ export function JobPage() {
                   </Text>
                 }
                 right={
-                  <Button variant="light" color="orange" size="compact-md" onClick={remind}>
+                  <Button variant="light" color="gray" size="compact-md" onClick={remind}>
                     {t('job.remind')}
                   </Button>
                 }

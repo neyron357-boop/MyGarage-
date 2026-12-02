@@ -731,10 +731,10 @@ export function LinkedMoney({ link, by }: { link: Links; by: 'orderId' | 'vehicl
         </Stack>
       )}
       <Group gap="xs">
-        <Button size="compact-md" variant="light" color="red" leftSection={<IconArrowUpRight size={16} />} onClick={() => setSheet({ kind: 'out', link })}>
+        <Button size="compact-md" variant="light" color="gray" leftSection={<IconArrowUpRight size={16} color="var(--mantine-color-red-7)" />} onClick={() => setSheet({ kind: 'out', link })}>
           {t('ledger.out')}
         </Button>
-        <Button size="compact-md" variant="light" color="green" leftSection={<IconArrowDownLeft size={16} />} onClick={() => setSheet({ kind: 'in', link })}>
+        <Button size="compact-md" variant="light" color="gray" leftSection={<IconArrowDownLeft size={16} color="var(--mantine-color-green-7)" />} onClick={() => setSheet({ kind: 'in', link })}>
           {t('ledger.in')}
         </Button>
       </Group>
@@ -972,7 +972,6 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           fullWidth
           value={kind}
           onChange={(v) => setKind(v as 'in' | 'out')}
-          color={kind === 'in' ? 'green' : 'red'}
           data={[
             { value: 'in', label: t('ledger.in') },
             { value: 'out', label: t('ledger.out') },

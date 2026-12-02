@@ -64,7 +64,7 @@ export function AppearanceControls() {
     <Stack gap={8}>
       <SegmentedControl fullWidth value={a.lang} onChange={a.setLang} aria-label={t('app.language')} data={a.langData} />
       <SegmentedControl fullWidth value={a.scheme} onChange={a.setScheme} aria-label={t('app.theme')} data={a.schemeData} />
-      <AccentPicker />
+      {/* v1.39 (design audit 02/12, Р3): no accent picker — the app is graphite (DESIGN.md); blue, violet, pink stood on offer. */}
     </Stack>
   );
 }
@@ -87,9 +87,6 @@ export function AppearanceRows() {
       </FormRow>
       <FormRow label={t('app.theme')}>
         <SegmentedControl value={a.scheme} onChange={a.setScheme} aria-label={t('app.theme')} data={a.schemeData} />
-      </FormRow>
-      <FormRow label={t('app.accent')}>
-        <AccentPicker />
       </FormRow>
       {hapticsAvailable() && (
         <FormRow label={t('app.haptics')}>
@@ -114,6 +111,6 @@ export function useStatusBarColor() {
   const scheme = useComputedColorScheme('light');
   useEffect(() => {
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (meta) meta.content = scheme === 'dark' ? '#000000' : '#f2f2f7';
+    if (meta) meta.content = scheme === 'dark' ? '#000000' : '#ffffff';
   }, [scheme]);
 }

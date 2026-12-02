@@ -653,10 +653,10 @@ export function LedgerTab() {
         </div>
 
         <Group gap="sm" grow>
-          <Button size="md" color="green" variant="light" leftSection={<IconArrowDownLeft size={20} />} onClick={() => setSheet({ kind: 'in' })}>
+          <Button size="md" color="gray" variant="light" leftSection={<IconArrowDownLeft size={20} color="var(--mantine-color-green-7)" />} onClick={() => setSheet({ kind: 'in' })}>
             {t('ledger.in')}
           </Button>
-          <Button size="md" color="red" variant="light" leftSection={<IconArrowUpRight size={20} />} onClick={() => setSheet({ kind: 'out' })}>
+          <Button size="md" color="gray" variant="light" leftSection={<IconArrowUpRight size={20} color="var(--mantine-color-red-7)" />} onClick={() => setSheet({ kind: 'out' })}>
             {t('ledger.out')}
           </Button>
         </Group>

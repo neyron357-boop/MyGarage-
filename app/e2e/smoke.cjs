@@ -3262,7 +3262,8 @@ async function launchBrowser() {
     const row = front('.list-row').filter({ has: page.locator('.person-avatar') }).filter({ hasText: 'Muhammad' }).first();
     await row.waitFor();
     const text = await row.innerText();
-    if (!/2 работы/.test(text) || !/2 машины/.test(text)) throw new Error('the driver’s row: ' + text);
+    // v1.39: a number and its word are joined by a no-break space in list rows (domain/nbsp.ts) — any space.
+    if (!/2\sработы/.test(text) || !/2\sмашины/.test(text)) throw new Error('the driver’s row: ' + text);
     await row.click();
     await dlg.locator('.list-row').first().waitFor();
     if ((await dlg.locator('.list-row').count()) !== 2) throw new Error('his jobs: ' + (await dlg.locator('.list-row').count()));

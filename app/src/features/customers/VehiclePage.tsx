@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Group, Select, SimpleGrid, Stack, Text, Timeline } from '@mantine/core';
+import { ActionIcon, Alert, Box, Button, Group, Select, SimpleGrid, Stack, Text, Timeline } from '@mantine/core';
 import { IconAlertTriangle, IconGauge, IconPencil, IconPlus, IconUser } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -56,9 +56,11 @@ export function VehiclePage() {
         eyebrow={t('vehicle.card')}
         title={`${v.make} ${v.model}${v.year ? ` ${v.year}` : ''}`}
         right={
-          <Button variant="default" leftSection={<IconPencil size={16} />} onClick={() => setEdit(true)}>
-            {t('common.edit')}
-          </Button>
+          // v1.39 (design audit 02/12, С7/К3): a round pencil, as on the staff page — the «✎ Изменить» capsule cut the title
+          // to «Desert Logistic…», «Lexus RX 350 2…».
+          <ActionIcon size={44} radius="xl" variant="default" className="glass" aria-label={t('common.edit')} onClick={() => setEdit(true)} data-edit>
+            <IconPencil size={20} />
+          </ActionIcon>
         }
       />
       {/* On a wide PC (v0.41) the card beside what it has; on a phone one after the other, as before. */}
