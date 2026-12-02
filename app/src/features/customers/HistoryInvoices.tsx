@@ -1,6 +1,7 @@
 import { Alert, Box, Button, Group, Modal, SegmentedControl, Stack, Table, Text } from '@mantine/core';
-import { IconAlertTriangle, IconCheck, IconFileImport, IconFileInvoice, IconFileSpreadsheet, IconFileText, IconListCheck, IconReportAnalytics } from '@tabler/icons-react';
+import { IconAlertTriangle, IconCheck, IconFileDollar, IconFileImport, IconFileInvoice, IconFileSpreadsheet, IconFileText, IconListCheck, IconReportAnalytics } from '@tabler/icons-react';
 import { ContractorImportSheet } from './ContractorImport';
+import { StatementSheet } from '../money/Statement';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -22,6 +23,10 @@ import { LazySheet } from '../../ui/lazy';
  * A customer's invoices from before this app (v0.45): on a company's card — how many, which months, their sum; the PDFs
  * brought in from here (services/historyImport.ts): chosen, read on the device, the month table and what does not agree
  * shown before anything is written; «Импортировать» writes all of it or none.
+ *
+ * v1.36 (the owner: «сейчас только для компании возможно было, и мне пришлось изменить тип клиента на компанию… независимо
+ * компания это или нет»): on every customer's card that has an invoice — the statement with its invoices first
+ * (features/money/Statement.tsx), the report of a period beside it; a company's card has the section always (its imports).
  */
 
 /** "05/2026"; the whole — "Всего". */
@@ -32,6 +37,7 @@ export function CustomerHistory({ customer }: { customer: Customer }) {
   const [importing, setImporting] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [contracting, setContracting] = useState(false);
+  const [stating, setStating] = useState(false);
   // The sheet starts afresh each time it opens (a result or a check left from before is not shown again).
   const [round, setRound] = useState(0);
   const stats = useScreenLiveQuery(
@@ -48,11 +54,12 @@ export function CustomerHistory({ customer }: { customer: Customer }) {
     undefined,
     150,
   );
-  if (!stats || (customer.type !== 'company' && !stats.n)) return null;
+  if (!stats || (customer.type !== 'company' && !stats.n && !stats.own)) return null;
   return (
     <>
       <Section title={t('history.title')}>
         <List>
+          {(stats.n > 0 || stats.own > 0) && <ListRow left={<IconFileDollar size={22} stroke={1.8} />} title={t('statement.row')} chevron onClick={() => setStating(true)} />}
           {stats.n > 0 && (
             <ListRow
               left={<IconFileText size={22} stroke={1.8} />}
@@ -82,6 +89,7 @@ export function CustomerHistory({ customer }: { customer: Customer }) {
           />
         </List>
       </Section>
+      <LazySheet opened={stating}>{(o) => <StatementSheet customerId={customer.id} opened={o} onClose={() => setStating(false)} />}</LazySheet>
       <LazySheet opened={contracting}>{(o) => <ContractorImportSheet key={round} customer={customer} opened={o} onClose={() => setContracting(false)} />}</LazySheet>
       <LazySheet opened={reporting}>{(o) => <ReportSheet customer={customer} opened={o} onClose={() => setReporting(false)} lastDay={stats.last} />}</LazySheet>
       <LazySheet opened={importing}>{(o) => <HistoryImportSheet key={round} customer={customer} opened={o} onClose={() => setImporting(false)} />}</LazySheet>

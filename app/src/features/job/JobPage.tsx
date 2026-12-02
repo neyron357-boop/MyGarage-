@@ -34,6 +34,7 @@ import { IconHelpCircle,
   IconLock,
   IconTag,
   IconEngine,
+  IconFileDollar,
   IconFileInvoice,
   IconFileTypePdf,
   IconHourglassHigh,
@@ -70,7 +71,7 @@ import { db } from '../../db/db';
 import type { TFunction } from 'i18next';
 import { mechanicsOf } from '../../domain/crew';
 import { jobCrew } from '../../services/payroll';
-import { dubaiTime, dueShort, formatDate, hoursBetween, monthLong, shortDuration } from '../../domain/dates';
+import { dubaiDate, dubaiTime, dueShort, formatDate, hoursBetween, monthLong, shortDuration } from '../../domain/dates';
 import { notifications } from '@mantine/notifications';
 import { lockedMonthOf } from '../../domain/monthLock';
 import { discountBase } from '../../domain/discount';
@@ -168,6 +169,7 @@ import { isLabourCharge } from '../../domain/linePrices';
 import { binOf } from '../../domain/bin';
 import { BinSheet } from './BinSheet';
 import { DuplicateSheet } from './Duplicate';
+import { StatementSheet } from '../money/Statement';
 import { duplicateJob, undoDuplicate } from '../../services/jobCopy';
 import { qtyShort } from '../../domain/sides';
 import { labourWords, plainLabour } from '../../domain/labourName';
@@ -968,6 +970,8 @@ export function JobPage() {
   const [binOpen, setBinOpen] = useState(false);
   // «Дублировать» (v1.17): a copy of the job with the lines picked — opened at once.
   const [copyOpen, setCopyOpen] = useState(false);
+  // The customer's statement with its invoices (v1.36): right after the invoice, owed or not.
+  const [statementOpen, setStatementOpen] = useState(false);
   // The parts picked when it opened (they stay its parts while it slides away).
   const [batch, setBatch] = useState<OrderItem[] | null>(null);
   // A scanner report (PDF) read into the job: codes, odometer, what the car card is missing.
@@ -1653,6 +1657,8 @@ export function JobPage() {
   // The day the car came (v0.53): a job typed in later is put on the day it was.
   if (open && phase !== 'booked' && !lockedMonth) tiles.push({ key: 'day', icon: IconCalendar, onClick: () => setDayOpen(true) });
   if (inv) tiles.push({ key: 'invoice', icon: IconFileInvoice, onClick: () => void run(async () => openPdf(await invoicePdf(inv.id))) });
+  // One file for the customer (v1.36, the owner: «два отдельных заказа и инвойса… один файл»): the statement, then the invoices.
+  if (inv) tiles.push({ key: 'statement', icon: IconFileDollar, color: 'violet', onClick: () => setStatementOpen(true) });
   else if (live.length) tiles.push({ key: 'quote', icon: IconFileTypePdf, onClick: () => void run(async () => openPdf(await quotationPdf(oid))) });
   if (inv || hasAgreed) tiles.push({ key: 'report', icon: IconClipboardCheck, color: 'green', onClick: report });
   if (open && !inv && !reissue) tiles.push({ key: 'prepay', icon: IconCash, color: 'green', onClick: () => setPay('prepayment') });
@@ -1678,6 +1684,7 @@ export function JobPage() {
   quickActs.current = () => {
     const out: JobQuick[] = [];
     if (inv) out.push({ key: 'invoice', icon: IconFileInvoice, color: 'violet', run: sendInvoice });
+    if (inv) out.push({ key: 'statement', icon: IconFileDollar, color: 'grape', run: () => setStatementOpen(true) });
     else if (phase === 'price' && !unpriced.length && live.length) out.push({ key: 'estimate', icon: IconSend, color: 'cobalt', run: toClient });
     else if (phase === 'wait') out.push({ key: 'remind', icon: IconAlarm, color: 'orange', run: remind });
     if (waLinked && waGroups?.work) out.push({ key: 'toWork', icon: IconUsersGroup, color: 'teal', run: toWork });
@@ -2520,6 +2527,9 @@ export function JobPage() {
         )}
       </LazySheet>
       <LazySheet opened={binOpen}>{(o) => <BinSheet b={b} opened={o} onClose={() => setBinOpen(false)} canRestore={binRestore} />}</LazySheet>
+      <LazySheet opened={statementOpen}>
+        {(o) => <StatementSheet customerId={b.customer.id} orderId={oid} day={inv ? dubaiDate(inv.issuedAt) : undefined} opened={o} onClose={() => setStatementOpen(false)} />}
+      </LazySheet>
       <LazySheet opened={copyOpen}>{(o) => <DuplicateSheet b={b} opened={o} onClose={() => setCopyOpen(false)} onMake={makeCopy} busy={busy} />}</LazySheet>
       <DueSheet order={b.order} lang={lang} opened={dueOpen} onClose={() => setDueOpen(false)} />
       <LazySheet opened={remindOpen}>{(o) => <ReminderSheet opened={o} onClose={() => setRemindOpen(false)} orderId={oid} />}</LazySheet>

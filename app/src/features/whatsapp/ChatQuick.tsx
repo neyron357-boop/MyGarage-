@@ -8,7 +8,6 @@ import { formatDate } from '../../domain/dates';
 import { chatJobs, findJobs, type ChatJobs } from '../../services/chatJobs';
 import { invoicePdf, quotationPdf } from '../../services/documents';
 import { activeInvoice } from '../../domain/invoice';
-import { statementPdf } from '../../services/debtDocs';
 import { phaseOf, syncStage } from '../../services/flow';
 import type { OrderBundle } from '../../services/orders';
 import { sendClientReport } from '../../services/waAuto';
@@ -16,9 +15,10 @@ import { askToSend } from '../../services/waConfirm';
 import { blobBase64 } from '../../services/waOutbox';
 import { partsRequestText } from '../../services/messages';
 import { getSettings } from '../../services/settings';
-import { sendWaFile } from '../../services/whatsapp';
 import { liveLines } from '../../domain/flow';
-import { ConfirmModal, List, ListRow, Money, SearchField } from '../../ui/components';
+import { List, ListRow, SearchField } from '../../ui/components';
+import { LazySheet } from '../../ui/lazy';
+import { StatementSheet } from '../money/Statement';
 import { DeskMenu, type DeskMenuItem } from '../../ui/desk';
 import { haptic } from '../../ui/haptics';
 import { db } from '../../db/db';
@@ -232,7 +232,8 @@ function CustomerQuick({ chatId, quick, desk, at, opened, onClose, onFiles }: { 
     { key: 'files', label: t('wa.quick.files'), icon: IconPaperclip, color: 'blue', run: onFiles },
     ...(customer ? [{ key: 'newJob', label: t('wa.quick.newJob'), icon: IconPlus, color: 'cobalt', run: () => navigate(`/orders/new?customerId=${customer.id}`) }] : []),
     ...(customer ? [{ key: 'customer', label: t('wa.quick.customer'), icon: IconUser, color: 'indigo', run: () => navigate(`/customers/${customer.id}`) }] : []),
-    ...(customer && data.owesFils > 0 && !quick.group ? [{ key: 'statement', label: t('wa.quick.statement'), icon: IconFileText, color: 'red', run: () => setStatement(true) }] : []),
+    // The statement with its invoices (v1.36): owed or not — once there is an invoice; never into a company's group (its prices).
+    ...(customer && (data.owesFils > 0 || data.invoiced) && !quick.group ? [{ key: 'statement', label: t('wa.quick.statement'), icon: IconFileText, color: data.owesFils > 0 ? 'red' : 'grape', run: () => setStatement(true) }] : []),
   ];
   const plate = (b: OrderBundle) => (b.vehicle.plate?.number ? formatPlate(b.vehicle.plate, lang) : '');
 
@@ -253,28 +254,8 @@ function CustomerQuick({ chatId, quick, desk, at, opened, onClose, onFiles }: { 
           goLabel={t('wa.quick.estimate')}
         />
       )}
-      <ConfirmModal
-        opened={statement}
-        onClose={() => setStatement(false)}
-        title={t('wa.quick.statementAsk')}
-        confirmLabel={t('wa.send')}
-        color="green"
-        onConfirm={() =>
-          run(async () => {
-            if (!customer) return;
-            const pdf = await statementPdf(customer.id);
-            await sendWaFile(chatId, pdf.blob, { name: pdf.filename, doc: true });
-            haptic('success');
-            setStatement(false);
-          }, 'wa.quick.sent')
-        }
-      >
-        {customer && (
-          <Text size="sm" c="dimmed">
-            <Money fils={data?.owesFils ?? 0} />
-          </Text>
-        )}
-      </ConfirmModal>
+      {/* The statement into this chat (v1.36): its sheet — the invoices picked, the charges, then «В чат» with the words. */}
+      {customer && <LazySheet opened={statement}>{(o) => <StatementSheet customerId={customer.id} chat={chatId} orderId={quick.jobId} opened={o} onClose={() => setStatement(false)} />}</LazySheet>}
     </>
   );
 

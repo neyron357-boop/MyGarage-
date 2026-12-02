@@ -17,7 +17,6 @@ import type { Customer, ExpenseCategory, PayMethod } from '../../domain/types';
 import { companyDebtOf, loadCreditors, loadCustomerMonths, loadDebtors, payCredit, paySupplier, type CompanyDebt } from '../../services/debts';
 import { openWhatsApp } from '../../services/messages';
 import { debtInvoicesZip, statementPdf } from '../../services/debtDocs';
-import { openPdf } from '../../services/documents';
 import { removeEntry, restoreEntry } from '../../services/entries';
 import { askToSend } from '../../services/waConfirm';
 import { blobBase64 } from '../../services/waOutbox';
@@ -30,12 +29,13 @@ import { Fold } from '../../ui/Fold';
 import { useKeepTyped } from '../../ui/keepTyped';
 import { haptic } from '../../ui/haptics';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
-import { SheetFor } from '../../ui/lazy';
+import { LazySheet, SheetFor } from '../../ui/lazy';
 import { shareOrDownload } from '../../ui/share';
 import { useTabSwipe } from '../../ui/tabSwipe';
 import { EntryDetails } from './LedgerTab';
 import { EntrySheet, PursePicker, wayLabel, type EntryPreset } from './MoneyEntry';
 import { ExpenseOwedTo, LenderSheet } from './OwedTo';
+import { StatementSheet } from './Statement';
 
 /*
  * Who owes whom (v0.20): the customers' debts as one card per customer — the board's "Debts" and "Money → Debts"
@@ -107,7 +107,8 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
   const came = new Map((papers ?? []).map((m) => [m.month, m.totalFils]));
   const owing = new Set(d.months.map((m) => m.month));
   const paid = (papers ?? []).filter((m) => m.dueFils <= 0 && !owing.has(m.month)).reverse();
-  const statement = () => run(async () => openPdf(await statementPdf(d.customer.id)));
+  // The statement (v1.36): its sheet — the invoices picked, the charges beside them, the invoices after it in one file.
+  const [stating, setStating] = useState(false);
   const archive = () => run(async () => shareOrDownload(await debtInvoicesZip(d.customer.id)));
   // v0.99 (audit Ф35): the reminder in the customer's language with the statement — to «Проверить и отправить», where
   // it is seen and sent by a tap (nothing goes by itself, v0.84.4).
@@ -251,7 +252,7 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
           </span>
           <span>{t('debtPays.tile')}</span>
         </button>
-        <button type="button" className="action-tile" disabled={busy} onClick={() => void statement()}>
+        <button type="button" className="action-tile" onClick={() => setStating(true)} data-debtor-statement>
           <span className="tile-icon" style={{ '--c': 'var(--mantine-color-grape-6)' } as React.CSSProperties}>
             <IconFileInvoice size={21} stroke={1.9} aria-hidden />
           </span>
@@ -274,6 +275,7 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
         </button>
       </div>
       </Fold>
+      <LazySheet opened={stating}>{(o) => <StatementSheet customerId={d.customer.id} opened={o} onClose={() => setStating(false)} />}</LazySheet>
     </List>
   );
 });

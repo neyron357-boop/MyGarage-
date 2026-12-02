@@ -1,6 +1,6 @@
 import { db } from '../db/db';
 import { dubaiDate, shiftDay } from '../domain/dates';
-import { appliedBy, momentOf, paymentRows, paymentsFor, statementOf, type AccountPayment, type OwedLine, type PaymentRow, type Statement } from '../domain/account';
+import { appliedBy, momentOf, paymentRows, paymentsFor, statementOf, statementPeriod, type AccountPayment, type OwedLine, type PaymentRow, type Statement, type StatementLine } from '../domain/account';
 import { historyKey, owedIndex, owedToOf } from '../domain/debts';
 import { activeInvoice } from '../domain/invoice';
 import { summarize } from '../domain/items';
@@ -21,6 +21,13 @@ import { loadCredits, loadDebtors } from './debts';
 /** A job that counts on the account: its car has left, not carried over from the old system, not closed unpaid. */
 const counts = (o: Order) => (o.stage === 'delivered' || o.stage === 'closed') && !o.imported?.history && !o.waived;
 
+/**
+ * A job on the customer's statement (v1.36, the owner: «не обязательно, чтобы было в долг… выпустить стейтмент сразу после
+ * выпуска инвойсов»): as on the account — and a job whose car is still here once its invoice is issued (`issued` below), and
+ * one settled with the owner (paid — not let go).
+ */
+const onStatement = (o: Order) => o.stage !== 'cancelled' && !o.imported?.history && (!o.waived || o.waived.via === 'owner');
+
 function groupBy<T extends { orderId: string }>(list: T[]): Map<string, T[]> {
   const m = new Map<string, T[]>();
   for (const x of list) m.set(x.orderId, [...(m.get(x.orderId) ?? []), x]);
@@ -33,8 +40,11 @@ export interface CustomerAccount {
   payments: AccountPayment[];
 }
 
-/** A customer's account: its invoices and every payment set against them. */
-export async function customerAccount(customerId: string): Promise<CustomerAccount | undefined> {
+/**
+ * A customer's account: its invoices and every payment set against them. `issued` — the statement's (v1.36): also the
+ * invoices issued while the car is still here, and a job settled with the owner (paid to him: what was due then, on its day).
+ */
+export async function customerAccount(customerId: string, opts: { issued?: boolean } = {}): Promise<CustomerAccount | undefined> {
   const customer = await db.customers.get(customerId);
   if (!customer) return undefined;
   const [orders, history, incomes] = await Promise.all([
@@ -42,7 +52,7 @@ export async function customerAccount(customerId: string): Promise<CustomerAccou
     db.historyInvoices.where('customerId').equals(customerId).toArray(),
     db.incomes.where('customerId').equals(customerId).toArray(),
   ]);
-  const jobs = orders.filter(counts);
+  const jobs = orders.filter(opts.issued ? onStatement : counts);
   const ids = jobs.map((o) => o.id);
   const [invoices, pays, cars] = await Promise.all([
     ids.length ? db.invoices.where('orderId').anyOf(ids).toArray().then(groupBy<Invoice>) : new Map<string, Invoice[]>(),
@@ -54,11 +64,15 @@ export async function customerAccount(customerId: string): Promise<CustomerAccou
   const bare = ids.filter((id) => !activeInvoice(invoices.get(id) ?? []));
   const items = bare.length ? groupBy<OrderItem>(await db.items.where('orderId').anyOf(bare).toArray()) : new Map<string, OrderItem[]>();
   const lines: OwedLine[] = [];
+  const listed = new Set<string>();
   for (const o of jobs) {
     const inv = activeInvoice(invoices.get(o.id) ?? []);
+    // The car still here: on the statement once its invoice is issued — its lines are not owed yet.
+    if (!inv && !counts({ ...o, waived: undefined })) continue;
     const iso = inv?.issuedAt ?? o.deliveredAt ?? o.closedAt ?? o.createdAt;
     const totalFils = inv ? inv.totalFils : summarize(items.get(o.id) ?? []).approvedGross;
     if (totalFils <= 0) continue;
+    listed.add(o.id);
     const v = car.get(o.vehicleId);
     const date = dubaiDate(iso);
     lines.push({
@@ -69,6 +83,7 @@ export async function customerAccount(customerId: string): Promise<CustomerAccou
       totalFils,
       number: inv?.number ?? `Job #${o.number}`,
       label: v ? [[v.make, v.model].filter(Boolean).join(' '), formatPlate(v.plate, 'en')].filter(Boolean).join(' · ') : undefined,
+      ...(inv ? { invoiceId: inv.id } : {}),
     });
   }
   for (const h of history) lines.push({ key: historyKey(h.id), owner: customerId, date: h.date, at: momentOf(h.date), totalFils: h.totalFils, number: h.number, label: [h.vehicleText, h.plate].filter(Boolean).join(' · ') });
@@ -114,7 +129,32 @@ export async function customerAccount(customerId: string): Promise<CustomerAccou
       debt: true,
     });
   }
+  // Settled with the owner («Оплата у главного»): paid to him what was due then — on the statement, a payment of its day.
+  for (const o of jobs)
+    if (o.waived?.via === 'owner' && o.waived.fils > 0 && listed.has(o.id)) {
+      const date = dubaiDate(o.waived.at);
+      payments.push({ id: `owner:${o.id}`, source: 'payment', owner: customerId, date, at: momentOf(date, o.waived.at), amountFils: o.waived.fils, method: 'outside', parts: [{ key: o.id, amountFils: o.waived.fils }], debt: false });
+    }
   return { customer, lines, payments };
+}
+
+/** What a statement can be of (v1.36): every invoice of the customer as it stands today, the latest first, and the period it opens on. */
+export interface StatementChoice {
+  customer: Customer;
+  lines: StatementLine[];
+  period: { from: string; to: string; owed: boolean };
+}
+
+/**
+ * The customer's invoices for its statement (v1.36): any customer, whether it owes or not — the invoices issued while the car
+ * is still here too; the period — the invoices still owed (`statementPeriod`), else the month of `day` (a job's invoice).
+ */
+export async function statementChoice(customerId: string, day?: string): Promise<StatementChoice | undefined> {
+  const account = await customerAccount(customerId, { issued: true });
+  if (!account) return undefined;
+  const today = dubaiDate();
+  const { lines } = statementOf(account.lines, account.payments, '0000-01-01', '9999-12-31', today);
+  return { customer: account.customer, lines: [...lines].reverse(), period: statementPeriod(lines, today, day) };
 }
 
 /** A customer's statement of the invoices of a period as they stand today (`statementOf`, v0.63), with the customer. */
@@ -213,7 +253,7 @@ async function customersPaid(from: string, to: string): Promise<DebtPayments> {
     const o = jobs.get(p.orderId);
     if (o?.deliveredAt && p.receivedAt > o.deliveredAt) who.add(o.customerId);
   }
-  const accounts = (await Promise.all([...who].map(customerAccount))).filter((a): a is CustomerAccount => !!a);
+  const accounts = (await Promise.all([...who].map((id) => customerAccount(id)))).filter((a): a is CustomerAccount => !!a);
   const rows = accounts.flatMap((a) => paymentRows(a.lines, a.payments, from, to, (p) => p.debt)).sort(latest);
   const customers = new Map<string, Customer>([...accounts.map((a) => [a.customer.id, a.customer] as const), ...debtors.map((d) => [d.customer.id, d.customer] as const)]);
   const left = new Map(debtors.map((d) => [d.customer.id, d.totalFils]));
@@ -236,7 +276,7 @@ async function customersFor(from: string, to: string): Promise<DebtPayments> {
   const issued = invoices.filter((i) => i.type !== 'credit_note' && i.status === 'issued' && dubaiDate(i.issuedAt) >= from && dubaiDate(i.issuedAt) <= to);
   const orders = (await db.orders.bulkGet([...new Set(issued.map((i) => i.orderId))])).filter((o): o is Order => !!o);
   const who = new Set([...history.map((h) => h.customerId), ...orders.map((o) => o.customerId)]);
-  const accounts = (await Promise.all([...who].map(customerAccount))).filter((a): a is CustomerAccount => !!a);
+  const accounts = (await Promise.all([...who].map((id) => customerAccount(id)))).filter((a): a is CustomerAccount => !!a);
   const rows: PaymentRow[] = [];
   const owners = new Map<string, PayOwner>();
   for (const a of accounts) {

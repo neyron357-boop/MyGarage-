@@ -9,14 +9,13 @@ import { dayHeading, dubaiDate, formatDate, monthKey, monthLong } from '../../do
 import type { LedgerEntry } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
 import { loadDebtPayments, type DebtSide, type PaidBy, type PayOwner } from '../../services/account';
-import { statementPdf } from '../../services/debtDocs';
-import { openPdf } from '../../services/documents';
 import { DataTable, type Column } from '../../ui/DataTable';
 import { DateField, MonthField } from '../../ui/DateFields';
 import { EmptyState, Kpi, List, ListRow, Money, PageHeader, PageSkeleton, PersonAvatar, ScrollTabs } from '../../ui/components';
 import { useDesk } from '../../ui/desk';
-import { useAction, useLang, useScreenLiveQuery } from '../../ui/hooks';
-import { SheetFor } from '../../ui/lazy';
+import { useLang, useScreenLiveQuery } from '../../ui/hooks';
+import { LazySheet, SheetFor } from '../../ui/lazy';
+import { StatementSheet } from './Statement';
 import { EntryDetails, useCategoryLabel } from './LedgerTab';
 import { wayLabel } from './MoneyEntry';
 
@@ -35,7 +34,6 @@ export function DebtPaymentsPage() {
   const { t } = useTranslation();
   const lang = useLang();
   const desk = useDesk();
-  const { run, busy } = useAction();
   const [params, setParams] = useSearchParams();
   const side: DebtSide = params.get('side') === 'owe' ? 'owe' : 'owed';
   const who = params.get('who') ?? '';
@@ -69,7 +67,8 @@ export function DebtPaymentsPage() {
   const nameOf = (key: string) => owners.find((o) => o.key === key)?.name || t(side === 'owed' ? 'customer.noName' : 'debtPays.nobody');
   const months = (r: PaymentRow) => r.months.map((m) => monthLong(m, lang)).join(', ');
   const way = (r: PaymentRow) => wayLabel(t, r.method, side === 'owed' ? 'in' : 'out');
-  const statement = () => run(async () => openPdf(await statementPdf(who, { from, to })));
+  // One customer's statement of the period (v1.36): its sheet, on these days.
+  const [stating, setStating] = useState(false);
   // Money in is green, what is owed to the garage red; what the garage paid out — plain, what it still owes orange (as «Мы должны»).
   const paidC = side === 'owed' ? 'green.7' : undefined;
   const leftC = side === 'owed' ? 'red' : 'orange.7';
@@ -158,7 +157,7 @@ export function DebtPaymentsPage() {
           <Kpi label={t('debtPays.left')} value={<Money fils={left} roll />} color={left > 0 ? (side === 'owed' ? 'red' : 'orange') : undefined} hint={t(by === 'invoice' ? 'debtPays.ofPeriod' : 'debtPays.now')} />
         </SimpleGrid>
         {side === 'owed' && who && (
-          <Button variant="light" size="md" leftSection={<IconFileInvoice size={18} />} loading={busy} onClick={() => void statement()} data-pays-statement>
+          <Button variant="light" size="md" leftSection={<IconFileInvoice size={18} />} onClick={() => setStating(true)} data-pays-statement>
             {t('debtPays.statement')}
           </Button>
         )}
@@ -246,6 +245,7 @@ export function DebtPaymentsPage() {
         )}
       </Stack>
       <SheetFor value={open}>{(e, o) => <EntryDetails opened={o} entry={e} label={label(e)} cats={data.cats} onClose={() => setOpen(null)} />}</SheetFor>
+      {who && <LazySheet opened={stating}>{(o) => <StatementSheet customerId={who} period={{ from, to }} opened={o} onClose={() => setStating(false)} />}</LazySheet>}
     </>
   );
 }

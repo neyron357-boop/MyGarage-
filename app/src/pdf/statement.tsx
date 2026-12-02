@@ -1,13 +1,15 @@
 import { Document, Page, Text, View } from '@react-pdf/renderer';
 import type { ReactNode } from 'react';
-import { statementOf, type LineStatus, type OwedLine } from '../domain/account';
+import { paidOffOn, statementOf, type LineStatus, type OwedLine, type Statement, type StatementPick } from '../domain/account';
 import { dubaiDate, formatDate } from '../domain/dates';
-import { buyerName } from '../domain/invoice';
+import { buyerName, invoicePaidAt } from '../domain/invoice';
 import { formatPhone } from '../domain/phone';
-import type { ExpenseMethod } from '../domain/types';
-import { customerAccount } from '../services/account';
+import type { Customer, ExpenseMethod, Settings } from '../domain/types';
+import { db } from '../db/db';
+import { customerAccount, type CustomerAccount } from '../services/account';
 import { getSettings } from '../services/settings';
-import { renderDoc } from './documents';
+import { historyPageView } from './customerReport';
+import { invoicePageView, InvoicePage, renderDoc, type InvoicePageView } from './documents';
 import { aed, Ar, AR_LABEL, BiLine, BlockLabel, COLOR, GarageFooter, GarageHeader, PaidStamp, TitleBar } from './garage';
 
 /*
@@ -23,6 +25,12 @@ import { aed, Ar, AR_LABEL, BiLine, BlockLabel, COLOR, GarageFooter, GarageHeade
  *     and what was left of them after it;
  *   — the one figure due, PAID when nothing is.
  * In English with Arabic labels, as the garage's documents are; the figures — domain/account.ts (services/account.ts).
+ *
+ * v1.36 (the owner: «два отдельных заказа и инвойса… один файл: на первой странице стейтмент, а на остальных инвойсы… независимо
+ * компания это или нет… не обязательно, чтобы было в долг — сразу после выпуска инвойсов»): any customer, the invoices issued
+ * while the car is still here too (`customerAccount` `issued`); only the invoices picked; the charges beside them («Recovery
+ * + AED 200.00», `StatementExtra`) in the balance due; and every invoice after the statement, each on its own page as the
+ * Tax Invoice is drawn (PAID when it is paid off).
  */
 
 const AR = {
@@ -55,13 +63,14 @@ const cell = { fontSize: 8.2 } as const;
 const small = { fontSize: 7.4, color: COLOR.label } as const;
 
 /** A section's head: the English, the Arabic, a rule under. */
-function Section({ en, ar }: { en: string; ar: string }) {
+function Section({ en, ar, note }: { en: string; ar: string; note?: string }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'baseline', marginTop: 14, marginBottom: 4 }} wrap={false} minPresenceAhead={40}>
       <Text style={{ fontSize: 10, fontWeight: 'bold' }}>{en}  </Text>
       <Ar size={10} bold>
         {ar}
       </Ar>
+      {note ? <Text style={{ fontSize: 8.2, color: COLOR.label, marginLeft: 10 }}>{note}</Text> : null}
     </View>
   );
 }
@@ -98,16 +107,44 @@ function Figure({ en, ar, fils, strong }: { en: string; ar: string; fils: number
   );
 }
 
+/** What the statement's PDF is of (v1.36): the invoices picked, the charges beside them, and the invoices' own pages after it. */
+export interface StatementRender extends StatementPick {
+  invoices?: boolean;
+}
+
+/**
+ * The pages of the statement's invoices, in its order: this app's — as the Tax Invoice is drawn, stamped PAID when it is
+ * paid off (`invoicePaidAt`, as its own PDF); one from before the app — as read off its PDF (PAID when «Оплаты долга» paid it).
+ * A job owed without an invoice has no page.
+ */
+async function invoicePages(account: CustomerAccount, s: Statement, settings: Settings, customer: Customer): Promise<{ key: string; v: InvoicePageView }[]> {
+  const out: { key: string; v: InvoicePageView }[] = [];
+  for (const l of s.lines) {
+    if (l.invoiceId) {
+      const [inv, order, invoices, payments] = await Promise.all([db.invoices.get(l.invoiceId), db.orders.get(l.key), db.invoices.where('orderId').equals(l.key).toArray(), db.payments.where('orderId').equals(l.key).toArray()]);
+      if (!inv || !order) continue;
+      out.push({ key: l.key, v: await invoicePageView(inv.id, invoicePaidAt(inv, invoices, payments, order)) });
+    } else if (l.key.startsWith('h:')) {
+      const h = await db.historyInvoices.get(l.key.slice(2));
+      if (h) out.push({ key: l.key, v: historyPageView(h, settings, customer, paidOffOn(l, account.payments)) });
+    }
+  }
+  return out;
+}
+
 /**
  * The customer's statement of the invoices of a period, as a PDF (v0.63: as they stand today — what was paid of them up
- * to today, whenever it was paid; the rest of the account beside them).
+ * to today, whenever it was paid; the rest of the account beside them). v1.36: of the invoices picked, with the charges
+ * beside them, and — `invoices` — every invoice after it on its own page.
  */
-export async function renderStatement(customerId: string, from: string, to: string): Promise<Blob> {
-  const [account, settings] = await Promise.all([customerAccount(customerId), getSettings()]);
+export async function renderStatement(customerId: string, from: string, to: string, opts: StatementRender = {}): Promise<Blob> {
+  const [account, settings] = await Promise.all([customerAccount(customerId, { issued: true }), getSettings()]);
   if (!account) throw new Error('not found');
   const today = dubaiDate();
-  const s = statementOf(account.lines, account.payments, from, to, today);
+  const s = statementOf(account.lines, account.payments, from, to, today, opts);
   const c = account.customer;
+  const pages = opts.invoices ? await invoicePages(account, s, settings, c) : [];
+  const extras = s.extras.length > 0;
   const line = new Map<string, OwedLine>(s.lines.map((l) => [l.key, l]));
   // What a payment paid of these invoices, by month: "Sept 2026: 230, 231".
   const appliedTo = (parts: { key: string; amountFils: number }[]) => {
@@ -120,7 +157,8 @@ export async function renderStatement(customerId: string, from: string, to: stri
     }
     return [...by].sort((a, b) => a[0].localeCompare(b[0])).map(([m, n]) => `${monthText(m, true)}: ${n.join(', ')}`);
   };
-  const settled = s.dueFils <= 0 && s.lines.length > 0;
+  // Paid when nothing is left of the invoices and no charge is beside them.
+  const settled = s.balanceFils <= 0 && s.lines.length > 0;
   const lastPaid = s.lines.map((l) => l.paidOn ?? '').sort().at(-1) || today;
   const first = from === '2000-01-01' ? s.lines[0]?.date ?? from : from;
   const last = to > today ? today : to;
@@ -157,16 +195,18 @@ export async function renderStatement(customerId: string, from: string, to: stri
         <View style={{ flexDirection: 'row', marginTop: 8 }} wrap={false}>
           <Figure en="Invoiced" ar={AR.invoiced} fils={s.invoicedFils} />
           <Figure en="Paid" ar={AR.paid} fils={s.paidFils} />
-          <Figure en="Balance due" ar={AR.balanceDue} fils={s.dueFils} strong />
+          <Figure en="Balance due" ar={AR.balanceDue} fils={s.balanceFils} strong />
         </View>
         <Text style={[small, { marginTop: 3 }]}>
-          {`Invoiced ${aed(s.invoicedFils)} − paid ${aed(s.paidFils)} = balance due ${aed(s.dueFils)}: the invoices of this period, with every payment made for them up to ${formatDate(today)}.`}
+          {extras
+            ? `Invoiced ${aed(s.invoicedFils)} − paid ${aed(s.paidFils)}${s.extras.map((e) => ` + ${e.label} ${aed(e.amountFils)}`).join('')} = balance due ${aed(s.balanceFils)}.`
+            : `Invoiced ${aed(s.invoicedFils)} − paid ${aed(s.paidFils)} = balance due ${aed(s.dueFils)}: the invoices of this period, with every payment made for them up to ${formatDate(today)}.`}
         </Text>
 
         {/* The months: what each came to, what is paid, what is left. */}
         {s.months.length > 0 && (
           <>
-            <Section en="SUMMARY BY MONTH" ar={AR.months} />
+            <Section en="SUMMARY BY MONTH" ar={AR.months} note={extras ? '(invoices only)' : undefined} />
             <Head cols={[{ label: 'Month' }, { label: 'Invoices', w: 56, right: true }, { label: 'Invoiced', w: 78, right: true }, { label: 'Paid', w: 78, right: true }, { label: 'Balance', w: 78, right: true }, { label: 'Status', w: 74, right: true }]} />
             {s.months.map((m, i) => (
               <View key={m.month} wrap={false} style={{ flexDirection: 'row', paddingVertical: 3.5, paddingHorizontal: 3, backgroundColor: i % 2 ? '#f6f7f9' : '#fff' }}>
@@ -290,10 +330,16 @@ export async function renderStatement(customerId: string, from: string, to: stri
           <Text style={[small, { marginTop: 2 }]}>No payments for these invoices yet.</Text>
         )}
 
-        {/* The one figure due — PAID when nothing is. */}
-        <View wrap={false} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginTop: 14 }}>
+        {/* The one figure due — PAID when nothing is; the charges beside the invoices just above it (v1.36). */}
+        <View wrap={false} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginTop: extras ? 8 : 14 }}>
           <View style={{ flex: 1 }}>{settled ? <PaidStamp on={formatDate(lastPaid)} /> : null}</View>
           <View style={{ width: 260 }}>
+            {s.extras.map((e, i) => (
+              <View key={`${e.label}-${i}`} style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'baseline', paddingHorizontal: 9, marginBottom: 4 }}>
+                <Text style={{ fontSize: 10, fontWeight: 'bold' }}>{e.label}</Text>
+                <Text style={{ fontSize: 10, fontWeight: 'bold', marginLeft: 8 }}>{`+ ${aed(e.amountFils)}`}</Text>
+              </View>
+            ))}
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: COLOR.bar, paddingVertical: 7, paddingHorizontal: 9 }}>
               <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
                 <Text style={{ fontSize: 11, fontWeight: 'bold' }}>BALANCE DUE  </Text>
@@ -301,7 +347,7 @@ export async function renderStatement(customerId: string, from: string, to: stri
                   {AR.totalDue}
                 </Ar>
               </View>
-              <Text style={{ fontSize: 13, fontWeight: 'bold' }}>{aed(Math.max(0, s.dueFils))}</Text>
+              <Text style={{ fontSize: 13, fontWeight: 'bold' }}>{aed(Math.max(0, s.balanceFils))}</Text>
             </View>
             <Text style={[small, { marginTop: 3, textAlign: 'right' }]}>{`for ${dayText(first)} – ${dayText(last)}, as of ${dayText(today)}`}</Text>
           </View>
@@ -312,6 +358,9 @@ export async function renderStatement(customerId: string, from: string, to: stri
         {settings.bankDetails ? <Text style={{ fontSize: 8, color: COLOR.head, marginTop: 8 }}>{settings.bankDetails}</Text> : null}
         <GarageFooter s={settings} />
       </Page>
+      {pages.map((p) => (
+        <InvoicePage key={p.key} fam={fam} v={p.v} />
+      ))}
     </Document>
   ));
 }

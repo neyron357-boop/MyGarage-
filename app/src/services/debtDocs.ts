@@ -2,6 +2,8 @@ import { db } from '../db/db';
 import { dubaiDate } from '../domain/dates';
 import { activeInvoice, buyerName } from '../domain/invoice';
 import { zipStore, type ZipFile } from '../domain/zip';
+import type { StatementPick } from '../domain/account';
+import { statementChoice } from './account';
 import { loadDebtors } from './debts';
 import { invoicePdf, type PdfFile } from './documents';
 import { AppError } from './errors';
@@ -20,17 +22,25 @@ async function debtorName(customerId: string): Promise<string> {
   return safe(buyerName(c) || c.phone || 'Customer');
 }
 
+/** What the statement's file is of (v1.36): the invoices picked, the charges beside them, the invoices' pages after it. */
+export interface StatementOpts extends StatementPick {
+  /** The invoices after the statement, each on its own page (v1.36: so, unless said otherwise). */
+  invoices?: boolean;
+}
+
 /**
  * The statement of account of a period (v0.62.2, pdf/statement.tsx): the account in four figures, the months, every
  * invoice and every payment. No period — from the first day of the oldest month still owed (else this month) to today.
+ * v1.36 (the owner: «на первой странице стейтмент, а на остальных инвойсы… независимо компания это или нет… не обязательно,
+ * чтобы было в долг»): any customer, the invoices just issued too, and the invoices themselves after it — one file.
  */
-export async function statementPdf(customerId: string, period?: { from: string; to: string }): Promise<PdfFile> {
+export async function statementPdf(customerId: string, period?: { from: string; to: string }, opts: StatementOpts = {}): Promise<PdfFile> {
   const name = await debtorName(customerId);
   const today = dubaiDate();
-  const oldest = (await loadDebtors()).find((d) => d.customer.id === customerId)?.months[0]?.month ?? today.slice(0, 7);
-  const { from, to } = period ?? { from: `${oldest}-01`, to: today };
+  const { from, to } = period ?? (await statementChoice(customerId))?.period ?? { from: `${today.slice(0, 7)}-01`, to: today };
   const { renderStatement } = await import('../pdf/statement');
-  return { blob: await renderStatement(customerId, from, to), filename: `Statement - ${name} - ${from} - ${to}.pdf` };
+  const blob = await renderStatement(customerId, from, to, { invoices: true, ...opts });
+  return { blob, filename: `Statement - ${name} - ${from === to ? from : `${from} - ${to}`}.pdf` };
 }
 
 /** Every invoice of the jobs the customer owes for, each its own PDF, in one folder of a .zip. */

@@ -19,8 +19,10 @@ export interface ChatJobs {
   customer?: Customer;
   /** The job of the screen the chat is on first, then the open ones and those still owed for — the newest first. */
   jobs: OrderBundle[];
-  /** What the customer owes in all (their statement can go): 0 — nothing. */
+  /** What the customer owes in all: 0 — nothing. */
   owesFils: number;
+  /** An invoice of theirs is issued (this app's or from before it): their statement can go, owed or not (v1.36). */
+  invoiced?: boolean;
   /** More jobs than shown: the search is offered (v1.18.7). */
   more?: boolean;
 }
@@ -68,11 +70,12 @@ export async function chatJobs(customerId: string | undefined, jobId?: string, q
   const at = new Map(worth.map((b) => [b.order.id, lastChange(b)]));
   worth.sort((a, b) => (a.order.id === jobId ? -1 : b.order.id === jobId ? 1 : (at.get(b.order.id) ?? '').localeCompare(at.get(a.order.id) ?? '')));
   const owesFils = debtors.find((d) => d.customer.id === id)?.totalFils ?? 0;
+  const invoiced = bundles.some((b) => !!activeInvoice(b.invoices)) || (await db.historyInvoices.where('customerId').equals(id).count()) > 0;
   const q = query.trim().toLowerCase().replace(/^[#№]/, '');
   if (q) {
     const all = bundles.filter((b) => [String(b.order.number), b.vehicle.plate?.number ?? '', `${b.vehicle.plate?.code ?? ''}${b.vehicle.plate?.number ?? ''}`, `${b.vehicle.make} ${b.vehicle.model}`].some((x) => x.toLowerCase().includes(q)));
     all.sort((a, b) => b.order.number - a.order.number);
-    return { customer, jobs: all.slice(0, 12), owesFils, more: false };
+    return { customer, jobs: all.slice(0, 12), owesFils, invoiced, more: false };
   }
-  return { customer, jobs: worth.slice(0, MAX_JOBS), owesFils, more: bundles.length > MAX_JOBS };
+  return { customer, jobs: worth.slice(0, MAX_JOBS), owesFils, invoiced, more: bundles.length > MAX_JOBS };
 }

@@ -28,6 +28,8 @@ export interface OwedLine {
   number?: string;
   /** What it is for: "Nissan Urvan · K 71001", "Запчасти · Al Noor". */
   label?: string;
+  /** This app's invoice in force for the job (its page in the statement's PDF, v1.36); none — the agreed lines are owed. */
+  invoiceId?: string;
 }
 
 /** A payment on the account: what it set against which line (`parts` — a refund less than nothing); the rest, against none. */
@@ -177,6 +179,28 @@ export interface StatementMonth {
   status: LineStatus;
 }
 
+/**
+ * A charge on the statement beside its invoices (v1.36 — the owner's statement: «Recovery + AED 200.00» under the payments,
+ * in the balance due): typed for this statement only, in no invoice and in no book — what is owed in the app is the invoices'.
+ */
+export interface StatementExtra {
+  label: string;
+  amountFils: number;
+}
+
+/**
+ * What a statement is of (v1.36, the owner: «два отдельных заказа и инвойса… один файл»): only these invoices of the period
+ * (`keys` — the lines' keys; none — every one), and the charges beside them.
+ */
+export interface StatementPick {
+  keys?: string[];
+  extras?: StatementExtra[];
+}
+
+/** The charges worth printing: a name and a sum above nothing. */
+export const cleanExtras = (extras: StatementExtra[] | undefined): StatementExtra[] =>
+  (extras ?? []).map((e) => ({ label: e.label.replace(/\s+/g, ' ').trim(), amountFils: Math.round(e.amountFils) })).filter((e) => e.label && e.amountFils > 0);
+
 export interface Statement {
   /** The invoices of these days (YYYY-MM-DD)… */
   from: string;
@@ -187,6 +211,11 @@ export interface Statement {
   invoicedFils: number;
   paidFils: number;
   dueFils: number;
+  /** The charges beside the invoices (v1.36) and their sum. */
+  extras: StatementExtra[];
+  extrasFils: number;
+  /** The one figure to pay: what is left of the invoices and the charges — due + extras. */
+  balanceFils: number;
   /** Owed on the account's other invoices (before the period or after it). */
   otherDueFils: number;
   /** All owed on the account: due + other. */
@@ -201,13 +230,15 @@ export interface Statement {
 /**
  * A statement of the invoices of a period as they stand on a day (v0.63; the account's days before — v0.62.2 — left a
  * month paid later unpaid on its own statement): every invoice dated in the period, what was paid of it by `asOf` and
- * when it was paid off, its months, the payments that paid them, and what else the account owes.
+ * when it was paid off, its months, the payments that paid them, and what else the account owes. Picked (v1.36) — only
+ * those invoices of the period, and the charges beside them in the balance due.
  */
-export function statementOf(lines: OwedLine[], payments: AccountPayment[], from: string, to: string, asOf: string): Statement {
+export function statementOf(lines: OwedLine[], payments: AccountPayment[], from: string, to: string, asOf: string, pick: StatementPick = {}): Statement {
   const end = dayEnd(asOf);
   const by = appliedBy(payments, end);
+  const keys = pick.keys && new Set(pick.keys);
   const shown: StatementLine[] = lines
-    .filter((l) => l.date >= from && l.date <= to && l.at <= end)
+    .filter((l) => l.date >= from && l.date <= to && l.at <= end && (!keys || keys.has(l.key)))
     .sort((a, b) => a.at.localeCompare(b.at) || a.key.localeCompare(b.key))
     .map((l) => {
       const paidFils = by.get(l.key) ?? 0;
@@ -227,6 +258,8 @@ export function statementOf(lines: OwedLine[], payments: AccountPayment[], from:
   const invoicedFils = shown.reduce((a, l) => a + l.totalFils, 0);
   const paidFils = shown.reduce((a, l) => a + l.paidFils, 0);
   const totalDueFils = balanceAt(lines, payments, end);
+  const extras = cleanExtras(pick.extras);
+  const extrasFils = extras.reduce((a, e) => a + e.amountFils, 0);
   return {
     from,
     to,
@@ -234,12 +267,27 @@ export function statementOf(lines: OwedLine[], payments: AccountPayment[], from:
     invoicedFils,
     paidFils,
     dueFils: invoicedFils - paidFils,
+    extras,
+    extrasFils,
+    balanceFils: invoicedFils - paidFils + extrasFils,
     otherDueFils: totalDueFils - (invoicedFils - paidFils),
     totalDueFils,
     lines: shown,
     months: [...months.values()].sort((a, b) => a.month.localeCompare(b.month)),
-    payments: paymentsFor(lines, payments, from, to, end).reverse(),
+    // The payments of the invoices shown (picked — of those only).
+    payments: paymentsFor(keys ? lines.filter((l) => keys.has(l.key)) : lines, payments, from, to, end).reverse(),
   };
+}
+
+/**
+ * The period a statement opens on (v1.36): the invoices still owed — from the first of the month of the oldest of them to `today`; nothing
+ * owed — the month of `day` (the job's invoice, else today) to today.
+ */
+export function statementPeriod(lines: StatementLine[], today: string, day = today): { from: string; to: string; owed: boolean } {
+  const owed = lines.filter((l) => l.balanceFils > 0).map((l) => l.date).sort();
+  if (owed.length) return { from: `${owed[0].slice(0, 7)}-01`, to: today, owed: true };
+  const month = (day <= today ? day : today).slice(0, 7);
+  return { from: `${month}-01`, to: today, owed: false };
 }
 
 /** The periods a statement or a list of payments is asked for. */

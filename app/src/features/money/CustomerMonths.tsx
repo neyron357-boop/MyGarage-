@@ -7,15 +7,14 @@ import { dayHeading, dubaiDate, formatDate, monthLong, monthRange } from '../../
 import { formatAed } from '../../domain/money';
 import type { HistoryInvoice } from '../../domain/types';
 import { dayIn, type MonthWork, type WorkMonth } from '../../domain/workMonths';
-import { statementPdf } from '../../services/debtDocs';
-import { openPdf } from '../../services/documents';
 import { setMonthLocked } from '../../services/monthLock';
 import { loadWorkMonths, type WorkMonthsView } from '../../services/workMonths';
 import { ConfirmModal, EmptyState, List, ListRow, Money, PageHeader, PageSkeleton, PlateLine } from '../../ui/components';
 import { DeskSplit, useDesk } from '../../ui/desk';
 import { haptic } from '../../ui/haptics';
 import { useAction, useLang, useScreenLiveQuery } from '../../ui/hooks';
-import { SheetFor } from '../../ui/lazy';
+import { LazySheet, SheetFor } from '../../ui/lazy';
+import { StatementSheet } from './Statement';
 import { PHASE_META, PhaseTag } from '../job/phase';
 import { customerName } from './Debts';
 import { EntrySheet, type EntryPreset } from './MoneyEntry';
@@ -114,7 +113,8 @@ function MonthPanel({ m, view, onPay, onHistory, onUnlock }: { m: WorkMonth; vie
           haptic('success');
         }, 'months.closed');
   const add = () => navigate(`/orders/new?customerId=${view.customer.id}&day=${dayIn(m.month, dubaiDate())}`);
-  const statement = () => run(async () => openPdf(await statementPdf(view.customer.id, { from, to })));
+  // The month's statement (v1.36): its sheet, on the month — the invoices picked, the charges, the invoices after it.
+  const [stating, setStating] = useState(false);
   return (
     <div className="month-panel rise-enter" data-month-panel={m.month}>
       {m.locked && (
@@ -145,13 +145,14 @@ function MonthPanel({ m, view, onPay, onHistory, onUnlock }: { m: WorkMonth; vie
             <span>{t('debt.takeShort')}</span>
           </button>
         )}
-        <button type="button" className="action-tile" disabled={busy} onClick={() => void statement()}>
+        <button type="button" className="action-tile" onClick={() => setStating(true)} data-month-statement>
           <span className="tile-icon" style={{ '--c': 'var(--mantine-color-grape-6)' } as React.CSSProperties}>
             <IconFileInvoice size={21} stroke={1.9} aria-hidden />
           </span>
           <span>{t('debt.statement')}</span>
         </button>
       </div>
+      <LazySheet opened={stating}>{(o) => <StatementSheet customerId={view.customer.id} period={{ from, to }} opened={o} onClose={() => setStating(false)} />}</LazySheet>
       {[...days].map(([day, works]) => {
         const head = dayHeading(day, lang);
         return (
