@@ -103,6 +103,8 @@ export interface AddMediaInput {
   thumb?: Blob;
   /** When it was taken, said by whoever adds it (a turned copy keeps the photo's) — over the file's own Exif (v0.88). */
   takenAt?: string;
+  /** A photo kept sharper than the usual 1920 px (v1.31: a damage's close-up — its scratch must read in the PDF). */
+  sharp?: boolean;
 }
 
 /** A photo's own moment (its Exif) — none when it does not say or cannot be read. */
@@ -124,7 +126,7 @@ export async function addMedia(input: AddMediaInput): Promise<Media> {
   if (kind === 'video' && blob.size > MAX_VIDEO_BYTES) throw new Error('video_too_large');
   if (kind === 'photo' && !thumb && input.compress !== false && typeof document !== 'undefined') {
     try {
-      const c = await compressImage(blob);
+      const c = input.sharp ? await compressImage(blob, 2560, 0.9) : await compressImage(blob);
       blob = c.blob;
       thumb = c.thumb;
     } catch {

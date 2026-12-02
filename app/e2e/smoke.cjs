@@ -738,15 +738,16 @@ async function launchBrowser() {
     const [damage] = await Promise.all([page.waitForEvent('filechooser'), card.locator('.jc-mark .strip-tile[data-empty]').click()]);
     if (!(await damage.element().getAttribute('capture'))) throw new Error('the damage photo tile must open the camera');
     await damage.setFiles(FIXTURE);
-    await card.locator('.jc-mark .strip-tile img').waitFor();
+    await card.locator('.jc-mark .strip-tile img').first().waitFor();
     // A hold on the same tile (v0.20): the phone's photos, and only them — no camera after it; the photo picked
-    // takes the point's photo's place, as a camera's would.
+    // is one more photo of the point (v1.31: a point keeps several).
     const photoOf = () =>
       page.evaluate(async () => {
         const { db } = await import('/src/db/db.ts');
         const o = location.hash.match(/orders\/([^/?]+)/)[1];
         const insp = await db.inspections.where('orderId').equals(o).filter((i) => i.kind === 'intake').first();
-        return (await db.damageMarks.where('inspectionId').equals(insp.id).first()).mediaId;
+        const m = await db.damageMarks.where('inspectionId').equals(insp.id).first();
+        return [m.mediaId, ...(m.more ?? [])].filter(Boolean).length;
       });
     const firstPhoto = await photoOf();
     const tb = await card.locator('.jc-mark .strip-tile[data-empty]').boundingBox();
@@ -763,8 +764,8 @@ async function launchBrowser() {
     if (await page.waitForEvent('filechooser', { timeout: 900 }).catch(() => null)) throw new Error('a hold opened the camera too');
     await damagePhotos.setFiles(FIXTURE);
     for (let i = 0; i < 50 && (await photoOf()) === firstPhoto; i++) await page.waitForTimeout(100);
-    if ((await photoOf()) === firstPhoto) throw new Error('the photo from the phone did not go to the point');
-    await card.locator('.jc-mark .strip-tile img').waitFor();
+    if ((await photoOf()) !== firstPhoto + 1) throw new Error('the photo from the phone did not go to the point');
+    await card.locator('.jc-mark .jc-photo').nth(1).locator('img').first().waitFor();
     if (await car3d.count()) {
       // Close up (v0.20): a wheel over the car brings it nearer and puts no point; the round button — the whole car.
       // Right on the point just put: a wheel over its pin brings the car closer too (v0.33 — it scrolled the sheet).

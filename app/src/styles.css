@@ -2493,6 +2493,276 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   gap: 6px;
   padding-left: 8px;
 }
+/* ---------- The job card on the whole screen (v1.31, features/job/JobCard.tsx) ----------
+   A layer over the job (Back and Escape close it): a compact header — ×, «Job card» and the car, «PDF»; the car in 3D as
+   large as the screen leaves it, its body's pill over it and the sides under it; the point picked and every point as rows
+   of a plain white list (part — damage, its photo); «Готово» at the thumb. On a PC: the car on the left, the list on the
+   right. Under the photo viewer and the PDF viewer (410), over the job and its sheets. */
+.jc-full {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  background: var(--app-card);
+  color: var(--mantine-color-text);
+  animation: mg-fade-in var(--dur-2) ease both;
+}
+.jc-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 6px 12px;
+  border-bottom: 0.5px solid var(--app-hairline);
+}
+.jc-title {
+  flex: 1;
+  min-width: 0;
+}
+.jc-title-main {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 24px;
+}
+.jc-title-sub {
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--app-label-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.jc-pdf {
+  flex-shrink: 0;
+}
+.jc-main {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+}
+.jc-stage {
+  position: relative;
+  padding: 10px 12px 10px;
+}
+.jc-full .car3d {
+  height: clamp(250px, 44dvh, 460px);
+  border-radius: 18px;
+  background: var(--app-soft);
+}
+.jc-full .jc-diagram {
+  border-radius: 18px;
+}
+.jc-views {
+  margin-top: 10px;
+}
+/* The car's body: a pill over the car; open — every body in a row under it. */
+.jc-body-pick {
+  position: absolute;
+  top: 20px;
+  left: 22px;
+  right: 22px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+.jc-body-pick > * {
+  pointer-events: auto;
+}
+.jc-body-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 10px 0 12px;
+  border: 0.5px solid var(--app-hairline);
+  border-radius: 16px;
+  background: var(--app-card);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.jc-body-pill:disabled {
+  cursor: default;
+}
+.jc-bodies {
+  max-width: 100%;
+  padding: 6px;
+  border: 0.5px solid var(--app-hairline);
+  border-radius: 18px;
+  background: var(--app-card);
+}
+.jc-panel {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 16px 16px;
+}
+.jc-hint {
+  padding: 6px 0 2px;
+}
+.jc-full .jc-signed {
+  padding: 6px 0;
+}
+.jc-full .jc-mark {
+  margin-top: 4px;
+  border-radius: 18px;
+}
+.jc-mark-head {
+  align-items: center;
+}
+.jc-mark-name {
+  flex: 1;
+  min-width: 0;
+}
+.jc-part {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+.jc-kind {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--app-label-2);
+}
+.jc-other {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--app-fill);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.jc-other[data-open] svg {
+  transform: rotate(180deg);
+}
+.jc-parts {
+  max-height: 220px;
+  overflow-y: auto;
+}
+.jc-full .jc-mark-foot {
+  align-items: flex-start;
+}
+.jc-photos {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.jc-photo[data-busy] {
+  display: grid;
+  place-items: center;
+  background: var(--app-card);
+}
+.jc-list-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 16px 0 2px;
+  font-size: 17px;
+  font-weight: 700;
+}
+.jc-list-head .count {
+  font-weight: 600;
+  color: var(--app-label-2);
+}
+.jc-list {
+  display: grid;
+}
+.jc-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 4px;
+  border: 0;
+  border-bottom: 0.5px solid var(--app-hairline);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.jc-row[data-active] {
+  border-radius: 12px;
+  background: var(--app-fill);
+}
+.jc-row-words {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.jc-row-part {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+}
+.jc-row-kind {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--app-label-2);
+}
+.jc-row-photo {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: 8px;
+}
+.jc-empty {
+  padding: 10px 0;
+  font-size: 15px;
+  color: var(--app-label-2);
+}
+.jc-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  border-top: 0.5px solid var(--app-hairline);
+}
+/* A PC (and an iPad across): the car on the left as large as the window, the points on the right. */
+.jc-full:not([data-phone]) .jc-main {
+  grid-template-columns: minmax(0, 1fr) 420px;
+  grid-template-rows: minmax(0, 1fr);
+}
+.jc-full:not([data-phone]) .jc-stage {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  padding: 16px;
+}
+.jc-full:not([data-phone]) .car3d {
+  height: 100%;
+  min-height: 360px;
+}
+.jc-full:not([data-phone]) .jc-body-pick {
+  top: 28px;
+  left: 28px;
+}
+.jc-full:not([data-phone]) .jc-panel {
+  padding: 12px 20px 20px;
+  border-left: 0.5px solid var(--app-hairline);
+}
+.jc-full:not([data-phone]) .jc-foot .mantine-Button-root {
+  min-width: 160px;
+}
 /* ---------- Pull to refresh (ui/pullRefresh.tsx): the iPhone's spinner ---------- */
 /* Twelve spokes round a point under the navigation bar: they appear one by one as the page comes down,
    then turn (each fading after the one before) while the refresh runs. */
