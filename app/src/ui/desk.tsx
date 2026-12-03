@@ -53,14 +53,17 @@ export function useDeskShell() {
 /**
  * A sideways row of chips or tabs (car makes, suppliers, the steps) scrolls with the mouse's wheel on a PC: an ordinary
  * wheel only goes up and down, and the chips past the edge could not be reached. At the row's end the wheel scrolls
- * the page again.
+ * the page again. Any sideways row of chips — `.fade-row` too (v1.40.3, feedback #36: «в пк я не могу скролить рабочие
+ * чаты» — WhatsApp's own chats over the folders, a `.fade-row` but not a `.chip-row`, did not move), if it scrolls sideways.
  */
 export function useDeskWheel() {
   useLayoutEffect(() => {
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-      const row = (e.target as Element | null)?.closest?.<HTMLElement>('.chip-row:not(.wrap), .scroll-tabs');
+      const row = (e.target as Element | null)?.closest?.<HTMLElement>('.chip-row:not(.wrap), .scroll-tabs, .fade-row');
       if (!row || row.scrollWidth <= row.clientWidth + 1) return;
+      const ox = getComputedStyle(row).overflowX;
+      if (ox !== 'auto' && ox !== 'scroll') return;
       const dy = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY;
       const max = row.scrollWidth - row.clientWidth;
       if ((dy > 0 && row.scrollLeft >= max - 1) || (dy < 0 && row.scrollLeft <= 0)) return;

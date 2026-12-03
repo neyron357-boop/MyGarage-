@@ -2420,6 +2420,19 @@ html.desk .wa-list-head {
   background: var(--app-card);
   box-shadow: 0 1px 0 var(--app-hairline);
 }
+/* The own chats over the folders (v1.40.3, feedback #36: «в пк я не могу скролить рабочие чаты»): a row to the pane's
+   edges that the wheel scrolls (useDeskWheel), its edge fading where more chats go on — a chip cut sharp read as the end. */
+html.desk .wa-list-head .wa-own {
+  margin: 0 -12px;
+  padding: 8px 28px 4px 12px;
+  overscroll-behavior-x: contain;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+html.desk .wa-list-head .wa-own[data-scrolled] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 28px), transparent);
+}
 /* All the chips in sight — a pane is too narrow for them in one line: the last ones go under, never cut. */
 html.desk .wa-list-head .wa-filters {
   flex-wrap: wrap;
