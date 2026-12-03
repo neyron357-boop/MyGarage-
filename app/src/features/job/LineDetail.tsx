@@ -1,8 +1,10 @@
-import { TextInput } from '@mantine/core';
-import { IconArrowDown } from '@tabler/icons-react';
+import { Textarea } from '@mantine/core';
+import { IconAlignLeft, IconArrowDown, IconChevronDown, IconShieldCheck } from '@tabler/icons-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DETAIL_CHIPS, detailChips, detailInName, withChip, type DetailGroup } from '../../domain/lineDetail';
 import { haptic } from '../../ui/haptics';
+import { Fold } from '../../ui/Fold';
 
 /*
  * A line's description in its sheet (v1.19.4, the owner: «описание для каждой детали и позиции — б/у и срок гарантии, копия, не
@@ -10,42 +12,64 @@ import { haptic } from '../../ui/haptics';
  * what the name already says of it — «Перенести из названия» (the name left clean). Printed small under the line's name on the
  * quote and the invoice (pdf/garage.tsx `ItemsTable`).
  */
-/** The description's own row, in the group with the name and the number (as the iPhone's settings rows). */
+/**
+ * The description's own row, in the group with the name (v1.44: the whole width for its words — a «Описание» label beside it cut
+ * «ORIGINAL · WARRANTY 6 MONTHS» at «6»; its sign and its hint say what the row is; the chips under it, what goes in it). One line, and as many as its
+ * words take (three at most) — never cut; it is one line of words still: Enter is «done», a line break pasted is a space.
+ */
 export function DetailField({ detail, onDetail }: { detail: string; onDetail: (d: string) => void }) {
   const { t } = useTranslation();
   return (
-    <label className="ios-row field-row">
-      <span className="label">{t('detail.title')}</span>
+    <label className="ios-row left field-row detail-row">
+      <IconAlignLeft size={18} stroke={1.9} className="detail-sign" aria-hidden />
       <div className="value">
         {/* v1.33: in capitals, as the name — the keyboard types them so, the field shows them so; kept so (`cleanDetail`) */}
-        <TextInput classNames={{ input: 'detail-input' }} aria-label={t('detail.title')} placeholder={t('detail.add')} value={detail} onChange={(e) => onDetail(e.currentTarget.value)} autoComplete="off" autoCapitalize="characters" enterKeyHint="done" data-detail-input />
+        <Textarea
+          classNames={{ input: 'detail-input' }}
+          aria-label={t('detail.title')}
+          placeholder={t('detail.title')}
+          value={detail}
+          onChange={(e) => onDetail(e.currentTarget.value.replace(/\s*[\r\n]+\s*/g, ' '))}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            e.currentTarget.blur();
+          }}
+          autosize
+          minRows={1}
+          maxRows={3}
+          autoComplete="off"
+          autoCapitalize="characters"
+          enterKeyHint="done"
+          data-detail-input
+        />
       </div>
     </label>
   );
 }
 
 /**
- * Under the description, in the same group (v1.22.2, the owner's design pass of 01/12: eight chips in three rows outside the group
- * took more of the sheet than the prices — «Цена клиенту» was pushed to its bottom edge): the name's words to move, then a row for
- * what the part is (three) and a row for its warranty (five, short words — «Гарантия» says the rest), each of equal width.
+ * Under the description, in the same group: the name's words to move, then one row — what the part is (three) and its warranty
+ * (v1.44, the part's card on one screen: the five warranties folded behind their chip, which says the one picked — «6 мес»; a
+ * warranty is set once, what the part is — every time).
  */
 export function DetailRow({ detail, onDetail, name, onName }: { detail: string; onDetail: (d: string) => void; name: string; onName: (n: string) => void }) {
   const { t } = useTranslation();
   const chips = detailChips(detail);
   const inName = detailInName(name);
+  const [warranty, setWarranty] = useState(false);
   const toggle = (g: DetailGroup, key: string) => {
     haptic('selection');
     onDetail(withChip(detail, g, chips[g] === key ? null : key));
+    // A warranty picked: its row folds back — the chip says it.
+    if (g === 'warranty') setWarranty(false);
   };
-  const grid = (g: DetailGroup) => (
-    <div className="detail-grid" data-group={g} role="group" aria-label={t(`detail.group.${g}`)}>
-      {DETAIL_CHIPS[g].map((c) => (
-        <button key={c.key} type="button" className="chip" data-active={chips[g] === c.key} aria-pressed={chips[g] === c.key} aria-label={t(`detail.chip.${c.key}`)} onClick={() => toggle(g, c.key)} data-detail-chip={c.key}>
-          {g === 'warranty' ? t(`detail.short.${c.key}`) : t(`detail.chip.${c.key}`)}
-        </button>
-      ))}
-    </div>
+  const chip = (g: DetailGroup, c: { key: string }) => (
+    <button key={c.key} type="button" className="chip" data-active={chips[g] === c.key} aria-pressed={chips[g] === c.key} aria-label={t(`detail.chip.${c.key}`)} onClick={() => toggle(g, c.key)} data-detail-chip={c.key}>
+      {g === 'warranty' ? t(`detail.short.${c.key}`) : t(`detail.chip.${c.key}`)}
+    </button>
   );
+  const w = chips.warranty;
   return (
     <>
       {inName && (
@@ -65,13 +89,33 @@ export function DetailRow({ detail, onDetail, name, onName }: { detail: string; 
           </button>
         </div>
       )}
-      <div className="ios-row detail-pick" data-line-detail>
-        {grid('kind')}
+      <div className="ios-row detail-pick detail-line" data-line-detail>
+        <div className="detail-grid" data-group="kind" role="group" aria-label={t('detail.group.kind')}>
+          {DETAIL_CHIPS.kind.map((c) => chip('kind', c))}
+        </div>
+        {/* the warranty: its chip says the one picked; a tap — the five */}
+        <button
+          type="button"
+          className="chip detail-warranty"
+          data-active={!!w}
+          data-open={warranty || undefined}
+          aria-expanded={warranty}
+          aria-label={w ? `${t('detail.group.warranty')}: ${t(`detail.short.${w}`)}` : t('detail.group.warranty')}
+          onClick={() => (haptic('selection'), setWarranty((o) => !o))}
+          data-detail-warranty
+        >
+          {w ? <IconShieldCheck size={15} stroke={2} aria-hidden /> : null}
+          <span className="detail-warranty-word">{w ? t(`detail.short.${w}`) : t('detail.group.warranty')}</span>
+          <IconChevronDown size={13} stroke={2.4} className="detail-warranty-more" aria-hidden />
+        </button>
       </div>
-      <div className="ios-row detail-pick">
-        <span className="detail-cap">{t('detail.group.warranty')}</span>
-        {grid('warranty')}
-      </div>
+      <Fold open={warranty} className="detail-warranty-fold">
+        <div className="ios-row detail-pick">
+          <div className="detail-grid" data-group="warranty" role="group" aria-label={t('detail.group.warranty')}>
+            {DETAIL_CHIPS.warranty.map((c) => chip('warranty', c))}
+          </div>
+        </div>
+      </Fold>
     </>
   );
 }

@@ -1139,6 +1139,8 @@ export const en: typeof ru = {
     lineTotalNoVat: 'Line total, no VAT',
     vatMode: { label: 'How VAT is counted', add: '+ VAT {{rate}}%', incl: 'VAT incl.', none: 'No VAT' },
     vatShort: { add: '+{{rate}}%', incl: 'Incl.', none: 'None' },
+    // v1.44: on the part card's pill — how the price is counted
+    vatPill: { add: 'VAT +{{rate}}%', incl: 'VAT incl.', none: 'No VAT' },
     vatHint: { add: 'VAT {{rate}}% is added to the price', incl: 'VAT {{rate}}% is already in the price', none: 'No VAT on this line' },
     vatTotal: 'Total {{total}}, incl. VAT {{vat}}',
     vatTotalNone: 'Total {{total}}, no VAT',
@@ -1394,11 +1396,15 @@ export const en: typeof ru = {
     sumClient: 'Customer',
     sumVat: 'incl. VAT {{vat}}',
     sumNoVat: 'no VAT',
+    // v1.44: under its figure in the part card's narrow column
+    sumVatShort: 'VAT {{vat}}',
     sumCost: 'Cost',
     sumMargin: 'Profit',
     sumLeft: 'Left',
     partNo: 'Part no.',
     partNoAdd: 'add',
+    // v1.44: the part number — a line under the name
+    partNoHint: 'Part number',
     work: 'Labour',
     parts: 'Parts',
     frequent: 'Frequent',
@@ -1545,6 +1551,8 @@ export const en: typeof ru = {
     unconfirm: 'Unconfirm',
     confirm: 'Confirm',
     unconfirmChip: 'Not confirmed',
+    // v1.44: the part card's tile (the whole of it for a screen reader)
+    unconfirmTile: 'Unconfirmed',
     unconfirmNote: 'left out of the quote and the invoice',
     includeN: 'Include · {{n}}',
     agreeOnDone_one: '{{count}} line agreed in person',
@@ -3104,6 +3112,8 @@ export const en: typeof ru = {
     cost: 'Option cost',
     when: 'When',
     toClient: 'Options to the customer',
+    // v1.44: the tile in the strip of offers (the whole of it for a screen reader)
+    toClientShort: 'Customer',
   },
   outsource: {
     title: 'Outside',
@@ -3188,6 +3198,7 @@ export const en: typeof ru = {
   // v0.66: the catalogues by the car's VIN — links (v0.85: the fitment of the AI's numbers went with its search).
   vinCats: {
     title: 'Catalogues by VIN',
+    short: 'Catalogues',
     more: '{{n}} more',
     noVin: 'No VIN',
     copied: 'VIN {{vin}} copied — paste it into the search',

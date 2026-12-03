@@ -1,5 +1,5 @@
 import { ActionIcon, Button, Group, Modal, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
-import { IconCheck, IconMinus, IconPlus, IconSearch, IconSend } from '@tabler/icons-react';
+import { IconCheck, IconMinus, IconPlus, IconSearch, IconSend, type Icon } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -54,13 +54,14 @@ const CHIPS = 6;
  * a search (a number too, as said here: 050…) and «＋ Новый» on top of it — the supplier's card, with the car's make
  * already on (v0.24).
  */
-export function SupplierChips({ value, onChange, make, service, label }: { value?: string; onChange: (id: string | undefined) => void; make?: string; service?: boolean; label?: string }) {
+export function SupplierChips({ value, onChange, make, service, label, findLabel }: { value?: string; onChange: (id: string | undefined) => void; make?: string; service?: boolean; label?: string; findLabel?: string }) {
   const { t } = useTranslation();
   const list = useSuppliers(make, service);
   const [picker, setPicker] = useState(false);
   const [card, setCard] = useState<Supplier | null>(null);
   // The one picked is in sight in the row (a new one comes first, the row may be scrolled to its end) — again when the
-  // list has it (a new one is picked a moment before the list shows it).
+  // list has it (a new one is picked a moment before the list shows it). v1.44: as little as brings it in — the search chip
+  // before it (in the part's card it names the row) stays in sight as much as it can.
   const row = useRef<HTMLDivElement>(null);
   const inList = !!value && list.some((s) => s.id === value);
   useEffect(() => {
@@ -68,7 +69,9 @@ export function SupplierChips({ value, onChange, make, service, label }: { value
     const r = row.current;
     if (!on || !r) return;
     const dx = on.getBoundingClientRect().left - r.getBoundingClientRect().left;
-    if (dx < 0 || dx + on.offsetWidth > r.clientWidth) r.scrollTo({ left: Math.max(0, r.scrollLeft + dx - 16), behavior: 'smooth' });
+    const over = dx + on.offsetWidth - r.clientWidth;
+    if (dx < 0) r.scrollTo({ left: Math.max(0, r.scrollLeft + dx - 16), behavior: 'smooth' });
+    else if (over > 0) r.scrollTo({ left: r.scrollLeft + Math.min(dx, over + 16), behavior: 'smooth' });
   }, [value, inList]);
   // Work done outside, a service: the chips are those who do such work (a wash, a paint shop), not the parts
   // sellers — anyone is still in "All"; none yet — "+" adds one.
@@ -80,9 +83,11 @@ export function SupplierChips({ value, onChange, make, service, label }: { value
       {/* v0.32: the search first — a tap, a name (or a number) typed, picked; a new one at the top of its list. Then the
           picked one and the usual ones, each name cut to a chip's width. */}
       <div className="chip-row supplier-chip-row" ref={row} aria-label={label ?? t('job.supplier')}>
-        <button type="button" className="chip chip-find" onClick={() => setPicker(true)} aria-label={t('suppliers.all')}>
+        {/* v1.44: in the part's card its search chip names the row (a heading over it took a line) — until one is picked: then
+            the picked name says it, the search a sign beside it (a long name pushed the row aside, the chip half in sight) */}
+        <button type="button" className="chip chip-find" data-bare={(findLabel && value) || undefined} onClick={() => setPicker(true)} aria-label={t('suppliers.all')}>
           <IconSearch size={16} stroke={2.2} aria-hidden />
-          {t('suppliers.find')}
+          {findLabel && value ? null : (findLabel ?? t('suppliers.find'))}
         </button>
         {shown.map((s) => (
           <SupplierChip key={s.id} s={s} on={value === s.id} onTap={() => onChange(value === s.id ? undefined : s.id)} onHold={() => setCard(s)} />
@@ -174,7 +179,7 @@ function SupplierPicker({ opened, onClose, list, onPick, service, make }: { open
  * phone's share sheet to any chat (several sellers, one after another); to the picked supplier's WhatsApp
  * when the photos cannot go; or copied.
  */
-export function RequestButton({ vehicle, item, supplierId, photoIds }: { vehicle: Vehicle; item: Pick<OrderItem, 'titleEn' | 'titleRu' | 'partNumber' | 'qty'>; supplierId?: string; photoIds: string[] }) {
+export function RequestButton({ vehicle, item, supplierId, photoIds, tile }: { vehicle: Vehicle; item: Pick<OrderItem, 'titleEn' | 'titleRu' | 'partNumber' | 'qty'>; supplierId?: string; photoIds: string[]; /** v1.44: a tile of the part card's tools row */ tile?: boolean }) {
   const { t } = useTranslation();
   const supplier = useLiveQuery(() => (supplierId ? db.suppliers.get(supplierId) : undefined), [supplierId]);
   const [files, setFiles] = useState<File[]>([]);
@@ -208,10 +213,48 @@ export function RequestButton({ vehicle, item, supplierId, photoIds }: { vehicle
     }
     if (await copyText(text)) haptic('selection');
   };
+  const words = files.length ? t('parts.requestPhotos', { n: files.length }) : t('parts.request');
+  if (tile) return <ToolTile icon={IconSend} label={t('parts.request')} aria={words} badge={files.length || undefined} disabled={!(item.titleEn || item.titleRu)} onClick={() => void send()} />;
   return (
     <Button variant="light" leftSection={<IconSend size={18} />} disabled={!(item.titleEn || item.titleRu)} onClick={() => void send()}>
-      {files.length ? t('parts.requestPhotos', { n: files.length }) : t('parts.request')}
+      {words}
     </Button>
+  );
+}
+
+/**
+ * One of the part card's tools (v1.44): its sign over a short word, as the iPhone's contact card gives «message · call · mail» —
+ * four abreast in a row a thumb reaches. A switch (`on` given) says so to the screen reader; on — tinted, a warning (`tone`) — in
+ * its colour.
+ */
+export function ToolTile({
+  icon: I,
+  label,
+  aria,
+  badge,
+  on,
+  tone,
+  disabled,
+  onClick,
+  ...data
+}: {
+  icon: Icon;
+  label: string;
+  aria?: string;
+  badge?: number;
+  on?: boolean;
+  tone?: 'warn';
+  disabled?: boolean;
+  onClick: () => void;
+} & Record<`data-${string}`, string | boolean | undefined>) {
+  return (
+    <button type="button" className="line-tool" data-on={on === undefined ? undefined : String(on)} data-tone={tone} aria-label={aria ?? label} aria-pressed={on === undefined ? undefined : on} disabled={disabled} onClick={onClick} {...data}>
+      <span className="line-tool-icon">
+        <I size={21} stroke={1.8} />
+        {!!badge && <span className="line-tool-badge tnum">{badge}</span>}
+      </span>
+      <span className="line-tool-label">{label}</span>
+    </button>
   );
 }
 

@@ -846,7 +846,9 @@ async function launchBrowser() {
     await front('.list-row').filter({ hasText: 'RTA TEST FEE' }).first().click();
     await dlg.getByLabel('Цена', { exact: true }).fill('100');
     // v0.32: the line's money at a glance — what the customer pays, the VAT in it.
-    await dlg.locator('.line-sum [data-sum="total"]').filter({ hasText: '105.00' }).filter({ hasText: 'в т. ч. VAT 5.00' }).waitFor();
+    await dlg.locator('.line-sum [data-sum="total"]').filter({ hasText: '105.00' }).filter({ hasText: 'VAT 5.00' }).waitFor();
+    // v1.44: how VAT is counted — its pill, the three ways under it
+    await dlg.locator('[data-line-vat]').click();
     await dlg.getByText('Без', { exact: true }).click();
     await dlg.locator('.line-sum [data-sum="total"]').filter({ hasText: '100.00' }).filter({ hasText: 'без VAT' }).waitFor();
     await shot('31a-line-no-vat');
@@ -2172,7 +2174,8 @@ async function launchBrowser() {
     await page.goto(BASE + '#/orders/' + job.id);
     await front('.list-row').filter({ hasText: job.title.toUpperCase() }).first().click();
     const line = page.getByRole('dialog').first();
-    await line.getByText('Поставщик').first().waitFor();
+    // v1.44: the row named by its search chip (a sign alone once one is picked)
+    await line.locator('[aria-label="Поставщик"] button.chip-find').waitFor();
     // v0.32: the search is the first chip.
     await line.locator('[aria-label="Поставщик"] button.chip-find').click();
     // On top of the list, not under it.
@@ -3642,6 +3645,8 @@ async function launchBrowser() {
     try {
       await page.goto(BASE + '#/orders/' + made.job);
       await front('.list-row').filter({ hasText: 'ENGINE BELT' }).click();
+      // v1.44: the catalogues — a tile of the line's tools, their row under it
+      await dlg.locator('[data-line-tool="catalogs"]').click();
       const cats = dlg.locator('[data-vin-catalogs] a[data-catalog]');
       await cats.first().waitFor();
       // v1.06.1: the first two in sight, the rest a tap away

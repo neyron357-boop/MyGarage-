@@ -12914,6 +12914,568 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
   background: var(--app-soft);
 }
 
+/* ---------- v1.44 — the part's card on one screen (`LineSheet`; the owner: «занимает слишком много вертикального пространства,
+   требует постоянной прокрутки… разместить всю карточку в пределах одного экрана смартфона») ---------- */
+/* A sheet's own rare actions by its × (`ui/SheetHeadTools.tsx`): the same round grey buttons, apart from it. */
+.sheet-head-tools {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+  margin-right: 12px;
+}
+.sheet-head-tools:empty {
+  display: none;
+}
+/* the × after them, not halfway (Mantine's own `margin-left: auto` split the free space between the two) */
+.mantine-Modal-header > .sheet-head-tools + .mantine-Modal-close {
+  margin-left: 0;
+}
+/* as large as the × beside them: 28 in a PC's window, 40 on a phone (calm.css Л15) */
+.sheet-head-tools .sheet-head-tool.mantine-ActionIcon-root {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 50%;
+  color: var(--app-label-2);
+  background: var(--app-fill);
+}
+.sheet-head-tools .sheet-head-tool.mantine-ActionIcon-root:active {
+  background: var(--app-press);
+}
+.sheet-head-tools .sheet-head-tool svg {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 48em) {
+  .sheet-head-tools .sheet-head-tool.mantine-ActionIcon-root {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .sheet-head-tools .sheet-head-tool svg {
+    width: 20px;
+    height: 20px;
+  }
+  .mg-sheet:not(.mg-alert) .sheet-head-tools {
+    margin-top: -7px;
+  }
+}
+/* The blocks a step apart, not two. */
+.line-sheet .mantine-Modal-body > .mantine-Stack-root {
+  gap: 12px;
+}
+/* Its pictures: tiles of the line's square, not of a gallery. */
+.line-sheet .line-media-tile {
+  --tile: 64px;
+  border-radius: 14px;
+}
+.line-sheet .line-media-add {
+  gap: 2px;
+  font-size: 11px;
+}
+.line-sheet .line-media-add svg {
+  width: 22px;
+  height: 22px;
+}
+.line-sheet .line-media-ai {
+  left: 4px;
+  bottom: 4px;
+  padding: 1px 6px 1px 2px;
+  font-size: 10px;
+}
+/* Its photo, its name, its number under it — as a contact's card. */
+.line-sheet .ios-row.line-name {
+  min-height: 0;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.line-sheet .line-name-photo {
+  flex-basis: 48px;
+  width: 48px;
+  height: 48px;
+}
+.line-name-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.line-sheet .line-name-col .line-name-input {
+  height: 32px;
+  min-height: 32px;
+  line-height: 32px;
+}
+.line-no {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: text;
+}
+.line-no-sign {
+  flex: 0 0 auto;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--app-label-2);
+}
+.line-no > .mantine-TextInput-root {
+  flex: 1;
+  min-width: 0;
+}
+.line-sheet .line-no .mantine-Input-input {
+  height: 28px;
+  min-height: 28px;
+  font-size: 16px;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+/* The description: the row's whole width for its words, its sign where the other rows have a label. */
+.line-sheet .ios-row.detail-row {
+  min-height: 44px;
+  gap: 10px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.detail-sign {
+  flex: 0 0 auto;
+  color: var(--app-label-2);
+}
+.line-sheet .detail-row .mantine-Input-input {
+  font-size: 16px;
+}
+/* one line of words, and as many as they take — never cut */
+.line-sheet .detail-row textarea.mantine-Input-input {
+  min-height: 44px;
+  padding-block: 11px;
+  line-height: 22px;
+  resize: none;
+}
+/* What the part is — three chips — and its warranty, one row. */
+.line-sheet .ios-row.detail-line {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 10px;
+}
+.detail-line > .detail-grid[data-group='kind'] {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 6px;
+  min-width: 0;
+}
+.detail-line > .detail-grid[data-group='kind'] > .chip {
+  flex: 1 1 auto;
+}
+.line-sheet .detail-line .chip,
+.line-sheet .detail-warranty-fold .chip {
+  min-height: 34px;
+  padding-block: 6px;
+  font-size: 14px;
+}
+.chip.detail-warranty {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding-inline: 10px 8px;
+}
+.detail-warranty-more,
+.line-opt-more {
+  flex: 0 0 auto;
+  opacity: 0.5;
+  transition: transform var(--dur-2) var(--ease-out);
+}
+:is(.detail-warranty, .line-opt)[data-open] :is(.detail-warranty-more, .line-opt-more) {
+  transform: rotate(180deg);
+}
+/* the picked one as the rest of the description's chips: a tint and its ring */
+.chip.detail-warranty[data-active='true'],
+.chip.line-opt[data-active='true'] {
+  font-weight: 600;
+  color: var(--mantine-color-cobalt-8);
+  background: color-mix(in srgb, var(--mantine-color-cobalt-6) 14%, var(--app-card));
+  box-shadow: inset 0 0 0 1.5px var(--mantine-color-cobalt-6);
+}
+[data-mantine-color-scheme='dark'] .chip.detail-warranty[data-active='true'],
+[data-mantine-color-scheme='dark'] .chip.line-opt[data-active='true'] {
+  color: var(--mantine-color-cobalt-2);
+  background: color-mix(in srgb, var(--mantine-color-cobalt-5) 22%, var(--app-soft));
+}
+.line-sheet .detail-warranty-fold .ios-row.detail-pick {
+  padding-top: 0;
+}
+/* The money, side by side: each figure typed per one in its own grey field, its total with VAT under it. */
+.line-money .line-sum {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 0;
+  margin: 0;
+  overflow: visible;
+  border-radius: 0;
+  background: none;
+}
+.line-money .line-sum-cell {
+  position: relative;
+  gap: 0;
+  padding: 10px 10px 10px 12px;
+  background: none;
+  cursor: text;
+}
+.line-money .line-sum-cell:first-child {
+  padding-left: 16px;
+}
+.line-money .line-sum-cell:last-child {
+  padding-right: 16px;
+}
+.line-money .line-sum-cell + .line-sum-cell::before {
+  content: '';
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 0;
+  border-left: 0.5px solid var(--app-hairline);
+}
+.line-money .line-sum-cell[data-sum='margin'] {
+  cursor: default;
+}
+.line-money .line-sum-label {
+  display: flex;
+  flex-direction: column;
+  min-height: 16px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--app-label-2);
+}
+/* a column says «без VAT» or «за шт.» under its name: every column as high — the fields level */
+.line-money .line-sum[data-subs] .line-sum-label {
+  min-height: 30px;
+}
+.line-sum-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.line-sum-sub {
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.line-sum-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  margin-top: 4px;
+}
+.line-sum-field > .mantine-TextInput-root {
+  flex: 1;
+  min-width: 0;
+}
+.line-money .line-sum-field .mantine-Input-input {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  font-size: 17px;
+  font-weight: 600;
+  text-align: left;
+  background: var(--app-fill);
+}
+[data-mantine-color-scheme='dark'] .line-money .line-sum-field .mantine-Input-input {
+  background: var(--app-fill);
+}
+.line-money .line-sum-value {
+  margin-top: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.line-money .line-sum-note {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* what stays: as large as the figures typed, beside them */
+.line-money .line-sum-big {
+  font-family: var(--font-rounded);
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.line-money .line-sum-cell[data-tone='good'] .line-sum-big {
+  color: var(--mantine-color-green-7);
+}
+.line-money .line-sum-cell[data-tone='bad'] .line-sum-big {
+  color: var(--mantine-color-red-7);
+}
+.line-money .line-sum-pct {
+  font-weight: 500;
+  color: var(--app-label-2);
+}
+/* How many, and how the price is counted (VAT, the discount) — pills whose choices fold open under them. */
+.line-sheet .ios-row.line-opts {
+  flex-wrap: wrap;
+  min-height: 52px;
+  gap: 8px 6px;
+  padding: 8px 10px 8px 16px;
+}
+/* never cut: a long amount off with «VAT в цене» — the pills under the quantity (a rare second line, the words whole) */
+.line-opts-pills {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  margin-left: auto;
+}
+.chip.line-opt {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  min-height: 34px;
+  padding: 6px 5px 6px 10px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+/* the quantity beside them a little narrower: its − and + keep a 44 pt reach by their invisible edges */
+.line-opts .qty-step {
+  width: 38px;
+}
+.line-opts .qty-step::after {
+  inset: -6px -3px;
+}
+.line-opts .qty-stepper .mantine-TextInput-root {
+  width: 36px !important;
+}
+.line-sheet .ios-row.line-opt-row {
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 10px;
+}
+.line-sheet .ios-row.line-opt-row > .line-off-chips {
+  flex: 1;
+}
+.line-sheet .ios-row.supplier-row {
+  min-height: 0;
+}
+/* a supplier picked: the search a round sign before its name */
+.chip.chip-find[data-bare] {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  padding-inline: 0;
+}
+.line-sheet .ios-row.part-state-row {
+  min-height: 0;
+}
+/* The line's tools: four abreast, each its sign over a short word (as a contact card's «message · call · mail»). */
+.line-tools {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.line-tool {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 58px;
+  padding: 8px 2px 7px;
+  border: 0;
+  border-radius: 14px;
+  font: inherit;
+  color: var(--mantine-color-text);
+  background: var(--app-card);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--dur-1) var(--spring),
+    background-color var(--dur-2) ease;
+}
+.line-tool:active:not(:disabled) {
+  transform: scale(0.95);
+  background: var(--app-press);
+  transition-duration: var(--dur-0);
+}
+.line-tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.line-tool-icon {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  height: 22px;
+}
+.line-tool-badge {
+  position: absolute;
+  top: -5px;
+  left: calc(100% - 6px);
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+  text-align: center;
+  color: var(--app-card);
+  background: var(--mantine-color-text);
+}
+.line-tool-label {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  text-align: center;
+}
+/* On: a tint, no ring (a ringed tile is not «picked» here — DESIGN, v1.40); «не подтверждена» on — its yellow, as the line's «?». */
+.line-tool[data-on='true'] {
+  background: color-mix(in srgb, var(--mantine-color-cobalt-6) 10%, var(--app-card));
+}
+.line-tool[data-tone='warn'][data-on='true'] {
+  background: color-mix(in srgb, var(--mantine-color-yellow-5) 24%, var(--app-card));
+}
+.line-tool[data-tone='warn'][data-on='true'] .line-tool-icon {
+  color: var(--mantine-color-yellow-8);
+}
+[data-mantine-color-scheme='dark'] .line-tool {
+  background: var(--app-soft);
+}
+[data-mantine-color-scheme='dark'] .line-tool[data-on='true'] {
+  background: color-mix(in srgb, var(--mantine-color-cobalt-5) 22%, var(--app-soft));
+}
+[data-mantine-color-scheme='dark'] .line-tool[data-tone='warn'][data-on='true'] {
+  background: color-mix(in srgb, var(--mantine-color-yellow-5) 22%, var(--app-soft));
+}
+[data-mantine-color-scheme='dark'] .line-tool[data-tone='warn'][data-on='true'] .line-tool-icon {
+  color: var(--mantine-color-yellow-4);
+}
+/* What the sellers offered: side by side, «＋ Вариант» first. */
+.line-offers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.line-offer-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+}
+.line-offer-strip::-webkit-scrollbar {
+  display: none;
+}
+.line-offer-add {
+  display: grid;
+  flex: 0 0 64px;
+  place-content: center;
+  justify-items: center;
+  gap: 2px;
+  min-height: 64px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--mantine-color-text);
+  background: var(--app-card);
+  cursor: pointer;
+  scroll-snap-align: start;
+  transition: transform var(--dur-1) var(--spring);
+}
+.line-offer-add:active:not(:disabled) {
+  transform: scale(0.95);
+}
+.line-offer-add:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.line-offer-add[data-open] {
+  background: color-mix(in srgb, var(--mantine-color-cobalt-6) 10%, var(--app-card));
+}
+.line-offers .offer-row {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-width: 132px;
+  max-width: 200px;
+  min-height: 64px;
+  padding: 8px 30px 8px 12px;
+  border-radius: 14px;
+  background: var(--app-card);
+  cursor: pointer;
+  scroll-snap-align: start;
+  transition: transform var(--dur-1) var(--spring);
+}
+.line-offers .offer-row:active:not([data-offer-na]) {
+  transform: scale(0.97);
+}
+.line-offers .offer-row[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--mantine-color-cobalt-6) 10%, var(--app-card));
+}
+.line-offers .offer-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-label-2);
+  white-space: nowrap;
+}
+.line-offers .offer-row[aria-pressed='true'] .offer-kind {
+  color: var(--mantine-color-text);
+}
+.offer-top {
+  display: flex;
+  flex-direction: column;
+}
+.line-offers .offer-cost {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.line-offers .offer-meta {
+  flex: 0 0 auto;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--app-label-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.line-offers .offer-x {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+[data-mantine-color-scheme='dark'] :is(.line-offer-add, .line-offers .offer-row) {
+  background: var(--app-soft);
+}
+[data-mantine-color-scheme='dark'] .line-offers .offer-row[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--mantine-color-cobalt-5) 22%, var(--app-soft));
+}
+
 /* ---------- v1.24 — the garage's own stock (`features/parts/Stock.tsx`, `StockPanel` on a job's line) ---------- */
 /* Under a part to find that the shelf has: one quiet green panel — the box, «На складе · 2 шт. · 400,00», for which car and where
    under it, «Взять» on the right. Before the history's prices: not to order what is here. */

@@ -66,6 +66,10 @@ async function launch() {
     const detail = await sheet().locator('[data-detail-input]').inputValue();
     check(detail === 'USED · WARRANTY 3 MONTHS', `п.7: the description (${detail})`);
     check((await sheet().locator('[data-detail-chip="used"][data-active="true"]').count()) === 1 && (await sheet().locator('[data-detail-chip="w3"][data-active="true"]').count()) === 1, 'п.7: the chips show it');
+    // v1.44: the warranties folded behind their chip, which says the one picked
+    check(/3/.test(await sheet().locator('[data-detail-warranty]').innerText()), 'п.7: the warranty chip says «3 мес»');
+    await sheet().locator('[data-detail-warranty]').tap();
+    await page.waitForTimeout(350);
     await sheet().locator('[data-detail-chip="w6"]').tap();
     await page.waitForTimeout(200);
     check((await sheet().locator('[data-detail-input]').inputValue()) === 'USED · WARRANTY 6 MONTHS', 'п.7: another warranty — one of its group');

@@ -30,7 +30,6 @@ export function offLabel(off: LineOff, lang: Lang): string {
 export function LineOffRow({ value, onChange }: { value: LineOff; onChange: (v: LineOff) => void }) {
   const { t } = useTranslation();
   const lang = useLang();
-  const amount = !!value && 'grossFils' in value;
   // Folded while there is none (v1.06.2, the design audit: five chips the whole width every time, for a thing done rarely).
   const [open, setOpen] = useState(!!value);
   if (!open && !value)
@@ -48,47 +47,63 @@ export function LineOffRow({ value, onChange }: { value: LineOff; onChange: (v: 
           <span className="label">{t('lineOff.title')}</span>
           {value && <span className="line-off-note tnum">{offLabel(value, lang)}</span>}
         </div>
-        <div className="line-off-chips" role="group" aria-label={t('lineOff.title')}>
-          {PCTS.map((bp) => {
-            const on = !!value && 'pctBp' in value && value.pctBp === bp;
-            return (
-              <button
-                key={bp}
-                type="button"
-                className="chip"
-                data-active={on}
-                aria-pressed={on}
-                onClick={() => {
-                  haptic('selection');
-                  onChange(on ? undefined : { pctBp: bp });
-                }}
-              >
-                {bp / 100} %
-              </button>
-            );
-          })}
+        <LineOffChips value={value} onChange={onChange} />
+      </div>
+      <LineOffAmount value={value} onChange={onChange} />
+    </>
+  );
+}
+
+/** The discount's choices (v1.44: shared with the part's card, where they open from its «Скидка» pill). */
+export function LineOffChips({ value, onChange }: { value: LineOff; onChange: (v: LineOff) => void }) {
+  const { t } = useTranslation();
+  const amount = !!value && 'grossFils' in value;
+  return (
+    <div className="line-off-chips" role="group" aria-label={t('lineOff.title')}>
+      {PCTS.map((bp) => {
+        const on = !!value && 'pctBp' in value && value.pctBp === bp;
+        return (
           <button
+            key={bp}
             type="button"
             className="chip"
-            data-active={amount}
-            aria-pressed={amount}
+            data-active={on}
+            aria-pressed={on}
             onClick={() => {
               haptic('selection');
-              onChange(amount ? undefined : { grossFils: 0 });
+              onChange(on ? undefined : { pctBp: bp });
             }}
           >
-            {t('lineOff.amount')}
+            {bp / 100} %
           </button>
-        </div>
+        );
+      })}
+      <button
+        type="button"
+        className="chip"
+        data-active={amount}
+        aria-pressed={amount}
+        onClick={() => {
+          haptic('selection');
+          onChange(amount ? undefined : { grossFils: 0 });
+        }}
+      >
+        {t('lineOff.amount')}
+      </button>
+    </div>
+  );
+}
+
+/** «Сумма» picked: the amount off, its own row. */
+export function LineOffAmount({ value, onChange }: { value: LineOff; onChange: (v: LineOff) => void }) {
+  const { t } = useTranslation();
+  if (!value || !('grossFils' in value)) return null;
+  return (
+    <div className="ios-row rise-enter">
+      <span className="label">{t('lineOff.amountLabel')}</span>
+      <div className="value" style={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <MoneyInput label={undefined} ariaLabel={t('lineOff.amountLabel')} value={value.grossFils || undefined} autoFocus onChange={(f) => onChange({ grossFils: f ?? 0 })} />
       </div>
-      {amount && (
-        <div className="ios-row rise-enter">
-          <span className="label">{t('lineOff.amountLabel')}</span>
-          <div className="value" style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <MoneyInput label={undefined} ariaLabel={t('lineOff.amountLabel')} value={value.grossFils || undefined} autoFocus onChange={(f) => onChange({ grossFils: f ?? 0 })} />
-          </div>
-        </div>
-      )}
-    </>
+    </div>
   );
 }

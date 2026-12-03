@@ -1,5 +1,5 @@
-import { ActionIcon, Autocomplete, Button, Group, Modal, SegmentedControl, Stack, Switch, Text, TextInput } from '@mantine/core';
-import { IconBox, IconBuildingFactory2, IconCameraPlus, IconCar, IconCheck, IconListDetails, IconTrash, IconPlus, IconUser, IconX } from '@tabler/icons-react';
+import { ActionIcon, Autocomplete, Button, Group, Modal, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
+import { IconBook, IconBox, IconBuildingFactory2, IconCameraPlus, IconCar, IconCheck, IconChevronDown, IconHelpCircle, IconListDetails, IconTrash, IconPlus, IconSend, IconUser, IconX } from '@tabler/icons-react';
 import { QtyStepper } from '../../ui/QtyStepper';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -22,15 +22,16 @@ import { setUnconfirmed, syncStage } from '../../services/flow';
 import { offerWhen, optionsText } from '../../services/messages';
 import type { OrderBundle } from '../../services/orders';
 import { setProcurement } from '../../services/parts';
-import { FormRow, Money, MoneyInput, RowGroup, undoToast } from '../../ui/components';
+import { FormRow, Money, MoneyInput, undoToast } from '../../ui/components';
+import { Fold } from '../../ui/Fold';
+import { SheetHeadTools } from '../../ui/SheetHeadTools';
 import { retakeStock, returnToStock } from '../../services/stock';
 import { haptic } from '../../ui/haptics';
 import { typedOnly, useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
-import { DaysChips, KindSegment, RequestButton, SupplierChips, WhoChips } from './PartTools';
+import { DaysChips, KindSegment, RequestButton, SupplierChips, ToolTile, WhoChips } from './PartTools';
 import { QtyAsk } from './QtyCheck';
-import { cleanOff, LineOffRow, type LineOff } from './LineOff';
-import { PriceLabel } from './PriceSheet';
+import { cleanOff, LineOffAmount, LineOffChips, offLabel, type LineOff } from './LineOff';
 import { qtyShort } from '../../domain/sides';
 import { cleanDetail, tidyDetail } from '../../domain/lineDetail';
 import { DetailField, DetailRow } from './LineDetail';
@@ -338,13 +339,14 @@ export function LineSheet({
   // what stays; work outside — what we pay them and what stays.
   const sum = (() => {
     if (!lineTotal || own) return undefined;
-    const vatNote = mode === 'none' ? t('qi.sumNoVat') : t('qi.sumVat', { vat: formatAed(lineTotal.vat, uiLang, false) });
+    // v1.44: under its figure in a narrow column — «VAT 30.00», one line
+    const vatNote = mode === 'none' ? t('qi.sumNoVat') : t('qi.sumVatShort', { vat: formatAed(lineTotal.vat, uiLang, false) });
     const cells: { key: string; label: string; fils: number; note?: string; tone?: 'good' | 'bad' }[] = [{ key: 'total', label: t('qi.sumClient'), fils: lineTotal.gross, note: vatNote }];
     if (kind === 'part' && cost !== undefined) {
       const same = !!item && cost === item.costPriceFils && (qty || 1) === item.qty;
       const paid = itemCostPaid({ kind: 'part', costPriceFils: cost, qty: qty || 1, vatRateBp: priced.vatRateBp, purchaseVatFils: same ? item?.purchaseVatFils : undefined });
       const bought = roundFils(cost * (qty || 1));
-      cells.push({ key: 'cost', label: t('qi.sumCost'), fils: paid, note: paid > bought ? t('qi.sumVat', { vat: formatAed(paid - bought, uiLang, false) }) : t('qi.sumNoVat') });
+      cells.push({ key: 'cost', label: t('qi.sumCost'), fils: paid, note: paid > bought ? t('qi.sumVatShort', { vat: formatAed(paid - bought, uiLang, false) }) : t('qi.sumNoVat') });
       cells.push({ key: 'margin', label: t('qi.sumMargin'), fils: lineTotal.gross - paid, tone: lineTotal.gross >= paid ? 'good' : 'bad', note: lineTotal.gross > 0 ? `${Math.round(((lineTotal.gross - paid) / lineTotal.gross) * 100)} %` : undefined });
     } else if (out && cost !== undefined) {
       // What we pay them is per one, as the price (a service's quantity — v0.68).
@@ -381,9 +383,55 @@ export function LineSheet({
       orderId: b.order.id,
       photos: kept,
     });
+  // v1.44 (the owner: «карточка Part занимает слишком много вертикального пространства… разместить всю карточку в пределах одного
+  // экрана»): what is set rarely — VAT, the discount, the five warranties, the catalogues — opens from its own pill or tile.
+  const [opt, setOpt] = useState<'vat' | 'off' | null>(null);
+  const [cats, setCats] = useState(false);
+  useEffect(() => {
+    if (!opened) return;
+    setOpt(null);
+    setCats(false);
+  }, [opened, item]);
+  const toggleOpt = (o: 'vat' | 'off') => (haptic('selection'), setOpt((x) => (x === o ? null : o)));
+  // Several: the figures typed are per one — said under the columns' names.
+  const many = counts && (qty ?? 1) > 1;
+  const cell = (key: string) => sum?.cells.find((c) => c.key === key);
+  const shownOff = cleanOff(off);
+  const draftLine = item?.approvalState === 'draft';
+  const pricedOffers = offers.filter((o) => o.costFils !== undefined).length;
   return (
     <Modal opened={opened} onClose={onClose} title={item ? t(service ? 'job.addService' : kind === 'labor' ? 'job.addWork' : 'job.addPart') : service ? t('qi.addService') : kind === 'labor' ? t('qi.addWork') : t('qi.addPart')} classNames={{ content: 'sheet-grouped line-sheet' }}>
-      <Stack gap="lg">
+      {/* The rare ones by the ×, out of the thumb's way and a scroll away no more: back on the shelf (v1.24), delete (with «Отменить»). */}
+      <SheetHeadTools>
+        {item?.fromStock && !item.done && (
+          <ActionIcon
+            size={36}
+            radius="xl"
+            variant="subtle"
+            color="gray"
+            className="sheet-head-tool"
+            aria-label={t('stock.returnTo')}
+            loading={busy}
+            onClick={() =>
+              void run(async () => {
+                const before = await returnToStock(item.id);
+                haptic('light');
+                onClose();
+                undoToast(t('stock.returned', { name: itemTitle(item, 'en') }), t('common.undo'), () => void run(() => retakeStock(item.id, before)));
+              })
+            }
+            data-line-to-stock
+          >
+            <IconBox size={20} stroke={1.8} />
+          </ActionIcon>
+        )}
+        {item && onDelete && (
+          <ActionIcon size={36} radius="xl" variant="subtle" color="gray" className="sheet-head-tool" aria-label={t('common.delete')} onClick={onDelete} data-line-delete>
+            <IconTrash size={20} stroke={1.8} />
+          </ActionIcon>
+        )}
+      </SheetHeadTools>
+      <Stack gap={12}>
         {!item && !typing && (suggestions?.top.length ?? 0) > 0 && (
           // The usual ones, one tap each: two columns of tiles (name, last price) — all in sight, none off the side.
           <div className="line-quick" aria-label={t('qi.frequent')}>
@@ -433,102 +481,104 @@ export function LineSheet({
           sampleIds={kind === 'part' ? live?.sampleIds : undefined}
         />
 
-        {/* What it is: the name, large; for a part — where it stands. */}
+        {/* What it is: its photo, its name and — a part's — its number under it, as a contact's card; then its description. */}
         <div className="ios-group">
-          <div className="ios-row left line-name" data-with-photo={!pictured || undefined}>
+          <div className="ios-row left line-name" data-with-photo={!pictured || undefined} data-with-no={kind === 'part' || undefined}>
             {!pictured && (
               // v1.22.2: its first photo — a square beside its name, as the job's line shows it (the «Фото» pill stood alone above).
               <button type="button" className="line-name-photo" aria-label={t('photos.addAria')} onMouseDown={(e) => e.preventDefault()} onClick={() => pickPhoto.current?.()} data-line-photo-add>
                 <IconCameraPlus size={22} stroke={1.8} aria-hidden />
               </button>
             )}
-            <Autocomplete
-              // v1.06.2: the name is the card's title — set as one
-              classNames={{ input: 'line-name-input' }}
-              aria-label={nameLabel}
-              placeholder={service ? t('qi.servicePlaceholder') : kind === 'labor' ? t('qi.workPlaceholder') : t('qi.partPlaceholder')}
-              data={names}
-              filter={typedOnly}
-              limit={8}
-              value={title}
-              w="100%"
-              renderOption={({ option }) => {
-                const s = suggestions?.list.get(option.value);
-                const p = s?.price ? suggested(s).price : undefined;
-                return (
-                  <Group justify="space-between" wrap="nowrap" w="100%" gap="sm">
-                    <Text size="sm" lineClamp={2}>
-                      {option.value}
-                    </Text>
-                    {!!p && (
-                      <Text size="sm" c="dimmed" className="tnum" style={{ flexShrink: 0 }}>
-                        {formatAed(p)}
-                        <PriceFromMark from={s!.from} />
+            <div className="line-name-col">
+              <Autocomplete
+                // v1.06.2: the name is the card's title — set as one
+                classNames={{ input: 'line-name-input' }}
+                aria-label={nameLabel}
+                placeholder={service ? t('qi.servicePlaceholder') : kind === 'labor' ? t('qi.workPlaceholder') : t('qi.partPlaceholder')}
+                data={names}
+                filter={typedOnly}
+                limit={8}
+                value={title}
+                w="100%"
+                renderOption={({ option }) => {
+                  const s = suggestions?.list.get(option.value);
+                  const p = s?.price ? suggested(s).price : undefined;
+                  return (
+                    <Group justify="space-between" wrap="nowrap" w="100%" gap="sm">
+                      <Text size="sm" lineClamp={2}>
+                        {option.value}
                       </Text>
-                    )}
-                  </Group>
-                );
-              }}
-              onChange={(v) => {
-                setTitle(v);
-                const s = suggestions?.list.get(lineName(v.trim()));
-                if (s) {
-                  setPicked(s);
-                  if ((price === undefined || price === 0) && s.price) takeSuggestion(s);
-                }
-              }}
-              autoComplete="off"
-              // Names are in capitals: the keyboard types them so, and the field shows them so whatever is typed.
-              autoCapitalize="characters"
-              // The keyboard waits for a tap when the chips are on screen (it would cover them) and when a line is
-              // edited (it is the price or the state that changes, not the name).
-              data-autofocus={!item && !suggestions?.top.length ? true : undefined}
-              ref={nameRef}
-              // A new line: the keyboard's «next» saves this one and the field waits for the next (v0.68). After the
-              // list's own handling (an option picked with the keys is the name then).
-              enterKeyHint={item ? 'done' : 'next'}
-              onFocus={() => {
-                if (item || !phone) return;
-                window.clearTimeout(blurTimer.current);
-                setTyping(true);
-                inSight();
-              }}
-              onBlur={() => {
-                // A moment later: «＋ Ещё» takes the keyboard straight back (no tiles flashing in between).
-                blurTimer.current = window.setTimeout(() => setTyping(false), 220);
-              }}
-              onKeyDown={(e) => {
-                if (item || e.key !== 'Enter' || e.nativeEvent.isComposing) return;
-                e.preventDefault();
-                window.setTimeout(() => {
-                  if (titleRef.current.trim()) void saveRef.current(true);
-                }, 0);
-              }}
-            />
-          </div>
-          {kind === 'part' && (
-            // The catalogue number, for the request and for finding the part again (optional).
-            <div className="ios-row">
-              <span className="label">{t('qi.partNo')}</span>
-              <div className="value">
-                <TextInput
-                  aria-label={t('qi.partNo')}
-                  placeholder={t('qi.partNoAdd')}
-                  value={partNumber}
-                  onChange={(e) => setPartNumber(e.currentTarget.value)}
-                  autoComplete="off"
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                  // The number looked up on Yandex (v0.48.1, the user's ask) — a globe by the field once there is one.
-                  rightSection={partNumber.trim() ? <YandexButton number={partNumber} size={30} /> : undefined}
-                  rightSectionPointerEvents="all"
-                  rightSectionWidth={partNumber.trim() ? 40 : undefined}
-                />
-              </div>
+                      {!!p && (
+                        <Text size="sm" c="dimmed" className="tnum" style={{ flexShrink: 0 }}>
+                          {formatAed(p)}
+                          <PriceFromMark from={s!.from} />
+                        </Text>
+                      )}
+                    </Group>
+                  );
+                }}
+                onChange={(v) => {
+                  setTitle(v);
+                  const s = suggestions?.list.get(lineName(v.trim()));
+                  if (s) {
+                    setPicked(s);
+                    if ((price === undefined || price === 0) && s.price) takeSuggestion(s);
+                  }
+                }}
+                autoComplete="off"
+                // Names are in capitals: the keyboard types them so, and the field shows them so whatever is typed.
+                autoCapitalize="characters"
+                // The keyboard waits for a tap when the chips are on screen (it would cover them) and when a line is
+                // edited (it is the price or the state that changes, not the name).
+                data-autofocus={!item && !suggestions?.top.length ? true : undefined}
+                ref={nameRef}
+                // A new line: the keyboard's «next» saves this one and the field waits for the next (v0.68). After the
+                // list's own handling (an option picked with the keys is the name then).
+                enterKeyHint={item ? 'done' : 'next'}
+                onFocus={() => {
+                  if (item || !phone) return;
+                  window.clearTimeout(blurTimer.current);
+                  setTyping(true);
+                  inSight();
+                }}
+                onBlur={() => {
+                  // A moment later: «＋ Ещё» takes the keyboard straight back (no tiles flashing in between).
+                  blurTimer.current = window.setTimeout(() => setTyping(false), 220);
+                }}
+                onKeyDown={(e) => {
+                  if (item || e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                  e.preventDefault();
+                  window.setTimeout(() => {
+                    if (titleRef.current.trim()) void saveRef.current(true);
+                  }, 0);
+                }}
+              />
+              {kind === 'part' && (
+                // The catalogue number, for the request and for finding the part again (optional) — under the name (v1.44: its
+                // own row of the group before), looked up on Yandex by the globe once there is one (v0.48.1).
+                <label className="line-no">
+                  <span className="line-no-sign" aria-hidden>
+                    №
+                  </span>
+                  <TextInput
+                    aria-label={t('qi.partNo')}
+                    placeholder={t('qi.partNoHint')}
+                    value={partNumber}
+                    onChange={(e) => setPartNumber(e.currentTarget.value)}
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    enterKeyHint="done"
+                    rightSection={partNumber.trim() ? <YandexButton number={partNumber} size={28} /> : undefined}
+                    rightSectionPointerEvents="all"
+                    rightSectionWidth={partNumber.trim() ? 36 : undefined}
+                  />
+                </label>
+              )}
             </div>
-          )}
-          {/* v1.19.4: its description — what it is, its warranty — printed small under its name on the quote and the invoice;
-              v1.22.2 — its chips in the same group, a row each */}
+          </div>
+          {/* v1.19.4: its description — what it is, its warranty — printed small under its name on the quote and the invoice */}
           <DetailField detail={detail} onDetail={setDetail} />
           <DetailRow detail={detail} onDetail={setDetail} name={title} onName={setTitle} />
         </div>
@@ -539,210 +589,135 @@ export function LineSheet({
           return n ? <QtyAsk n={n} onFix={() => (setQty(n), haptic('selection'))} onNote={() => (setNoted(n), haptic('selection'))} /> : null;
         })()}
 
-        {/* How much: rows as in the iPhone's settings — the label on the left, the value on the right. */}
+        {/* The money, side by side (v1.44): what it costs us and what the customer pays — each typed per one, its total with VAT
+            under it — and what stays; then how many, and its VAT and discount as pills (set rarely: their choices a tap away). */}
         {!own && (
-          <RowGroup mt={0}>
-            {counts && (
-              <FormRow label={t('qi.qty')}>
-                <QtyStepper value={qty} onChange={setQty} label={t('qi.qty')} />
-              </FormRow>
-            )}
-            {/* VAT first (v1.06.2, the design audit): between the cost and the price it split «bought for — sold for» */}
-            <FormRow label="VAT">
-              <SegmentedControl
-                value={mode}
-                onChange={(m) => setMode(m as VatMode)}
-                aria-label={t('item.vatMode.label')}
-                data={(['add', 'incl', 'none'] as const).map((m) => ({ value: m, label: t(`item.vatShort.${m}`, { rate }) }))}
-              />
-            </FormRow>
-            {(kind === 'part' || out) && (
-              <FieldRow label={out ? t('outsource.cost') : <PriceLabel word={t('qi.costShort')} note={[counts && (qty ?? 1) > 1 ? t('job.hist.each') : '', t('qi.sumNoVat')].filter(Boolean).join(' · ')} />}>
-                <MoneyInput
-                  bare
-                  label={undefined}
-                  ariaLabel={out ? t('outsource.cost') : t('qi.cost')}
-                  value={cost}
-                  onChange={(c) => {
-                    if (!price || price === fromCost(cost)) setPrice(fromCost(c));
-                    setCost(c);
-                  }}
-                />
-              </FieldRow>
-            )}
-            {/* The customer's price: «за шт.» when there are several (its VAT is the switch above — not said again) */}
-            <FieldRow label={<PriceLabel word={kind === 'part' ? t('qi.priceShort') : t('qi.price')} note={counts && (qty ?? 1) > 1 ? t('job.hist.each') : ''} />}>
-              <MoneyInput bare label={undefined} ariaLabel={kind === 'part' ? t('qi.unitPrice') : t('qi.price')} value={price} onChange={setPrice} />
-            </FieldRow>
-            <LineOffRow value={off} onChange={setOff} />
-          </RowGroup>
-        )}
-        {sum && lineTotal && lineTotal.gross !== 0 && (
-          <div className="line-sum" role="group" aria-label={sum.label} data-cells={sum.cells.length}>
-            {sum.cells.map((c) => (
-              <div key={c.key} className="line-sum-cell" data-sum={c.key} data-tone={c.tone}>
-                <span className="line-sum-label">
-                  {c.label}
-                  {/* The cost the AI put from a supplier's answer (v0.86) — until it is changed by hand. */}
-                  {c.key === 'cost' && item?.costAi && cost === item.costPriceFils && <AiMark size={13} label={t('ai.costByAi')} />}
-                </span>
-                <span className="line-sum-value">
-                  <Money fils={c.fils} signed={c.key === 'margin'} roll bare />
-                </span>
-                {c.note && <span className="line-sum-note">{c.note}</span>}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Where the part is (v1.06.1: after the prices — it changes later, as the part comes). */}
-        {kind === 'part' && (
-          // v1.22.2: the iPhone's own switch — a white segment on its track, the state's word in its colour (to find — orange,
-          // ordered — blue, here — green), not a dark orange fill.
-          <div className="ios-group">
-            <div className="ios-row part-state-row">
-              <SegmentedControl
-                fullWidth
-                value={part}
-                onChange={(v) => (haptic('selection'), setPart(v as PartState))}
-                aria-label={t('job.partState')}
-                data={PART_STATES.map((s) => ({ value: s, label: t(`job.part.${s}`) }))}
-                className="part-state"
-                style={{ flex: 1, '--sc-label-color': `var(--mantine-color-${PART_COLOR[part]}-${part === 'customer' ? 7 : 6})` } as React.CSSProperties}
-              />
-            </div>
-          </div>
-        )}
-
-        {item?.approvalState === 'draft' && (
-          // Not confirmed yet (v0.88, the owner: «отмечать позиции как неподтверждённые, чтобы они не попадали в смету или
-          // инвойс пока»): a tap, at once — out of the quote and the invoice; again — confirmed. v1.06.1 (the audit of 29/11: a
-          // grey pill with a «?» — on or off?): a switch, and what it does said under its name.
-          <RowGroup mt={0}>
-            <FormRow label={<PriceLabel word={t('job.unconfirmChip')} note={t('job.unconfirmNote')} />}>
-              <Switch
-                checked={!!live?.unconfirmed}
-                aria-label={t('job.unconfirmChip')}
-                // the switch you see carries the mark (its box is hidden): what a test taps and reads
-                wrapperProps={{ 'data-line-unconfirmed': true, 'data-on': !!live?.unconfirmed } as Record<string, unknown>}
-                color="yellow"
-                onChange={() => void run(async () => (await setUnconfirmed([item.id], !live?.unconfirmed), haptic('selection')))}
-              />
-            </FormRow>
-          </RowGroup>
-        )}
-
-        {kind === 'part' && !own && (
-          <div>
-            <div className="group-title">{t('job.supplier')}</div>
-            {/* v1.22.2: in a group of its own (grey chips on the grey sheet were barely seen). */}
-            <div className="ios-group">
-              <div className="ios-row supplier-row">
-                <SupplierChips value={supplierId} onChange={setSupplierId} make={b.vehicle.make} />
-              </div>
-            </div>
-            {/* Ask the sellers (car, VIN, part, photos), and keep what each offered. */}
-            <Group grow gap={8} mt="sm" wrap="nowrap">
-              <RequestButton vehicle={b.vehicle} item={{ titleEn: picked?.titleEn || item?.titleEn || lineName(title.trim()), titleRu: undefined, partNumber: partNumber.trim() || undefined, qty: qty || 1 }} supplierId={supplierId} photoIds={kept} />
-              <Button variant={offersOpen ? 'light' : 'default'} leftSection={<IconListDetails size={18} />} onClick={() => setOffersOpen((o) => !o)}>
-                {offers.length ? t('offer.titleN', { n: offers.length }) : t('offer.title')}
-              </Button>
-            </Group>
-          </div>
-        )}
-
-        {/* The catalogues by this car's VIN (v0.66): links — v1.06.1 (the audit of 29/11: eight pills in four rows above the
-            quantity and the price): below the supplier, the first two in sight, the rest a tap away. */}
-        {kind === 'part' && (
-          <div className="ios-group">
-            <VinCatalogsRow car={{ vin: b.vehicle.vin, make: b.vehicle.make, model: b.vehicle.model, year: b.vehicle.year }} fold />
-          </div>
-        )}
-
-        {kind === 'part' && !own && offersOpen && (
-          <div className="rise-enter">
-            <div className="group-title">{t('offer.title')}</div>
-            <div className="ios-group">
-              {offers.map((o) => (
-                <div key={o.id} className="ios-row clickable offer-row" role="button" tabIndex={0} aria-pressed={offerTaken(o)} data-offer-na={o.na || undefined} data-offer-wa={o.msg ? true : undefined} onClick={() => !o.na && takeOffer(o)}>
-                  {/* Read from a supplier's WhatsApp answer (v0.79): the kind it did not say — «?»; none — «нет». */}
-                  <span className="offer-kind">
-                    {t(`offer.${o.kind}`)}
-                    {o.unsure ? '?' : ''}
-                    {/* Read by the AI (v0.86): the app's own rules found no price in the message. */}
-                    {o.ai && <AiMark size={13} label={t('ai.offerByAi')} />}
+          <div className="ios-group line-money">
+            <div className="line-sum" role="group" aria-label={sum?.label} data-cells={cell('margin') ? 3 : kind === 'part' || out ? 2 : 1} data-subs={kind === 'part' || many || undefined}>
+              {(kind === 'part' || out) && (
+                <label className="line-sum-cell" data-sum="cost">
+                  <span className="line-sum-label">
+                    <span className="line-sum-word">
+                      {out ? t('outsource.cost') : t('qi.costShort')}
+                      {/* The cost the AI put from a supplier's answer (v0.86) — until it is changed by hand. */}
+                      {item?.costAi && cost === item.costPriceFils && <AiMark size={13} label={t('ai.costByAi')} />}
+                    </span>
+                    {(!out || many) && <span className="line-sum-sub">{[many ? t('job.hist.each') : '', out ? '' : t('qi.sumNoVat')].filter(Boolean).join(' · ')}</span>}
                   </span>
-                  <Text size="sm" c="dimmed" className="offer-meta" lineClamp={1}>
-                    {[sName(o.supplierId), o.brand, o.na ? t('wa.ask.na') : offerWhen(o.days, uiLang), o.note].filter(Boolean).join(' · ')}
-                  </Text>
-                  <Text fw={600} className="tnum" style={{ flexShrink: 0 }}>
-                    {o.costFils !== undefined ? formatAed(o.costFils, uiLang, false) : '—'}
-                  </Text>
-                  {offerTaken(o) ? <IconCheck size={18} stroke={2.6} color="var(--mantine-color-cobalt-6)" style={{ flexShrink: 0 }} aria-hidden /> : <span style={{ width: 18 }} />}
-                  <ActionIcon
-                    size={30}
-                    radius="xl"
-                    variant="subtle"
-                    color="gray"
-                    aria-label={t('common.delete')}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setOffers((list) => list.filter((x) => x.id !== o.id));
-                    }}
-                  >
-                    <IconX size={16} />
-                  </ActionIcon>
-                </div>
-              ))}
-              {draft ? (
-                <>
-                  <div className="ios-row">
-                    <KindSegment value={draft.kind} onChange={(k) => setDraft({ ...draft, kind: k })} />
-                  </div>
-                  <FormRow label={t('qi.costShort')}>
-                    <MoneyInput label={undefined} ariaLabel={t('offer.cost')} value={draft.cost} onChange={(c) => setDraft({ ...draft, cost: c })} autoFocus />
-                  </FormRow>
-                  <div className="ios-row">
-                    <SupplierChips value={draft.supplierId} onChange={(s) => setDraft({ ...draft, supplierId: s })} make={b.vehicle.make} />
-                  </div>
-                  <div className="ios-row">
-                    <DaysChips value={draft.days} onChange={(d) => setDraft({ ...draft, days: d })} label={t('offer.when')} />
-                  </div>
-                  <div className="ios-row">
-                    <Button
-                      fullWidth
-                      variant="light"
-                      disabled={draft.cost === undefined}
-                      onClick={() => {
-                        const o: PartOffer = { id: uid(), kind: draft.kind, costFils: draft.cost, supplierId: draft.supplierId, days: draft.days };
-                        setOffers((list) => [...list, o]);
-                        // The first offer is the line's until another is picked.
-                        if (!offers.length) takeOffer(o);
-                        setDraft(null);
+                  <span className="line-sum-field">
+                    <MoneyInput
+                      bare
+                      label={undefined}
+                      ariaLabel={out ? t('outsource.cost') : t('qi.cost')}
+                      value={cost}
+                      onChange={(c) => {
+                        if (!price || price === fromCost(cost)) setPrice(fromCost(c));
+                        setCost(c);
                       }}
-                    >
-                      {t('offer.add')}
-                    </Button>
-                  </div>
-                </>
-              ) : (
-                <div className="ios-row clickable" role="button" tabIndex={0} onClick={() => setDraft({ kind: offers.length ? 'aftermarket' : 'oem' })}>
-                  <Text c="cobalt.6" fw={500}>
-                    <IconPlus size={17} stroke={2.2} style={{ verticalAlign: -3, marginRight: 6 }} aria-hidden />
-                    {t('offer.new')}
-                  </Text>
+                    />
+                  </span>
+                  {cell('cost') && (
+                    <>
+                      <span className="line-sum-value">
+                        <Money fils={cell('cost')!.fils} roll bare />
+                      </span>
+                      {cell('cost')!.note && <span className="line-sum-note">{cell('cost')!.note}</span>}
+                    </>
+                  )}
+                </label>
+              )}
+              <label className="line-sum-cell" data-sum="total">
+                <span className="line-sum-label">
+                  <span className="line-sum-word">{kind === 'part' ? t('qi.priceShort') : t('qi.price')}</span>
+                  {many && <span className="line-sum-sub">{t('job.hist.each')}</span>}
+                </span>
+                <span className="line-sum-field">
+                  <MoneyInput bare label={undefined} ariaLabel={kind === 'part' ? t('qi.unitPrice') : t('qi.price')} value={price} onChange={setPrice} />
+                </span>
+                {cell('total') && (
+                  <>
+                    <span className="line-sum-value">
+                      <Money fils={cell('total')!.fils} roll bare />
+                    </span>
+                    <span className="line-sum-note">{cell('total')!.note}</span>
+                  </>
+                )}
+              </label>
+              {cell('margin') && (
+                <div className="line-sum-cell" data-sum="margin" data-tone={cell('margin')!.tone}>
+                  <span className="line-sum-label">
+                    <span className="line-sum-word">{cell('margin')!.label}</span>
+                  </span>
+                  <span className="line-sum-field line-sum-big">
+                    <Money fils={cell('margin')!.fils} signed roll bare />
+                  </span>
+                  {cell('margin')!.note && <span className="line-sum-value line-sum-pct tnum">{cell('margin')!.note}</span>}
                 </div>
               )}
             </div>
-            {offers.filter((o) => o.costFils !== undefined).length >= 2 && (
-              <Button mt="sm" fullWidth variant="light" color="green" disabled={!title.trim()} onClick={showOptions}>
-                {t('offer.toClient')}
-              </Button>
-            )}
+            <div className="ios-row line-opts">
+              {counts && <QtyStepper value={qty} onChange={setQty} label={t('qi.qty')} />}
+              <div className="line-opts-pills">
+                {/* VAT: how the price above is counted — said on its pill, the three ways a tap away (v1.06.2: VAT first) */}
+                <button type="button" className="chip line-opt" data-open={opt === 'vat' || undefined} aria-expanded={opt === 'vat'} aria-label={`${t('item.vatMode.label')}: ${t(`item.vatPill.${mode}`, { rate })}`} onClick={() => toggleOpt('vat')} data-line-vat>
+                  <span className="line-opt-word">{t(`item.vatPill.${mode}`, { rate })}</span>
+                  <IconChevronDown size={13} stroke={2.4} className="line-opt-more" aria-hidden />
+                </button>
+                <button type="button" className="chip line-opt" data-active={!!shownOff} data-open={opt === 'off' || undefined} aria-expanded={opt === 'off'} aria-label={shownOff ? `${t('lineOff.title')} ${offLabel(shownOff, uiLang)}` : t('lineOff.title')} onClick={() => toggleOpt('off')} data-line-off-open>
+                  <span className="line-opt-word">{shownOff ? offLabel(shownOff, uiLang) : t('lineOff.title')}</span>
+                  <IconChevronDown size={13} stroke={2.4} className="line-opt-more" aria-hidden />
+                </button>
+              </div>
+            </div>
+            <Fold open={opt === 'vat'}>
+              <div className="ios-row line-opt-row">
+                <SegmentedControl
+                  fullWidth
+                  value={mode}
+                  onChange={(m) => (haptic('selection'), setMode(m as VatMode))}
+                  aria-label={t('item.vatMode.label')}
+                  data={(['add', 'incl', 'none'] as const).map((m) => ({ value: m, label: t(`item.vatShort.${m}`, { rate }) }))}
+                  style={{ flex: 1 }}
+                />
+              </div>
+            </Fold>
+            <Fold open={opt === 'off'}>
+              <div className="ios-row line-opt-row">
+                <LineOffChips value={off} onChange={setOff} />
+              </div>
+              <LineOffAmount value={off} onChange={setOff} />
+            </Fold>
           </div>
         )}
 
         {kind === 'labor' && <WhoChips value={who} onChange={setWho} />}
+
+        {/* Who sells it and where it is (v1.44: one group — the state changes as the supplier answers, brings, and it comes). */}
+        {kind === 'part' && (
+          <div>
+            <div className="ios-group">
+              {!own && (
+                // v1.22.2: in a group of its own (grey chips on the grey sheet were barely seen).
+                <div className="ios-row supplier-row">
+                  <SupplierChips value={supplierId} onChange={setSupplierId} make={b.vehicle.make} findLabel={t('job.supplier')} />
+                </div>
+              )}
+              {/* v1.22.2: the iPhone's own switch — a white segment on its track, the state's word in its colour (to find —
+                  orange, ordered — blue, here — green), not a dark orange fill. */}
+              <div className="ios-row part-state-row">
+                <SegmentedControl
+                  fullWidth
+                  value={part}
+                  onChange={(v) => (haptic('selection'), setPart(v as PartState))}
+                  aria-label={t('job.partState')}
+                  data={PART_STATES.map((s) => ({ value: s, label: t(`job.part.${s}`) }))}
+                  className="part-state"
+                  style={{ flex: 1, '--sc-label-color': `var(--mantine-color-${PART_COLOR[part]}-${part === 'customer' ? 7 : 6})` } as React.CSSProperties}
+                />
+              </div>
+            </div>
+          </div>
+        )}
         {service && outsource && (
           // A service: who does it (a wash, a tow, a paint shop — a supplier that serves).
           <div className="ios-group">
@@ -752,24 +727,137 @@ export function LineSheet({
             </div>
           </div>
         )}
-        {kind === 'labor' && (
+
+        {/* The line's tools (v1.44): four abreast, in the thumb's reach — what they open comes under them. */}
+        {(() => {
+          const tools: React.ReactNode[] = [];
+          if (kind === 'part' && !own) {
+            // Ask the sellers (car, VIN, part, photos), and keep what each offered.
+            tools.push(<RequestButton key="ask" tile vehicle={b.vehicle} item={{ titleEn: picked?.titleEn || item?.titleEn || lineName(title.trim()), titleRu: undefined, partNumber: partNumber.trim() || undefined, qty: qty || 1 }} supplierId={supplierId} photoIds={kept} />);
+            tools.push(<ToolTile key="offers" icon={IconListDetails} label={t('offer.title')} aria={offers.length ? t('offer.titleN', { n: offers.length }) : t('offer.title')} badge={offers.length || undefined} on={offersOpen} onClick={() => (haptic('selection'), setOffersOpen((o) => !o))} data-line-tool="offers" />);
+          }
+          // The catalogues by this car's VIN (v0.66): links — the likeliest two, the rest a tap away.
+          if (kind === 'part') tools.push(<ToolTile key="cats" icon={IconBook} label={t('vinCats.short')} aria={t('vinCats.title')} on={cats} onClick={() => (haptic('selection'), setCats((o) => !o))} data-line-tool="catalogs" />);
           // Work handed outside (paint, machining, alignment, a mobile electrician): who, what they charge, back when.
-          <div>
-            <button type="button" className="chip" data-active={out} aria-pressed={out} onClick={() => setOutsource(out ? undefined : { state: 'todo' })}>
-              <IconBuildingFactory2 size={16} stroke={2} style={{ verticalAlign: -3, marginRight: 6 }} aria-hidden />
-              {t('outsource.title')}
-            </button>
-            {out && outsource && (
-              <div className="ios-group rise-enter" style={{ marginTop: 10 }}>
+          if (kind === 'labor') tools.push(<ToolTile key="out" icon={IconBuildingFactory2} label={t('outsource.title')} on={out} onClick={() => (haptic('selection'), setOutsource(out ? undefined : { state: 'todo' }))} data-line-tool="outside" />);
+          if (draftLine)
+            // Not confirmed yet (v0.88, the owner: «отмечать позиции как неподтверждённые, чтобы они не попадали в смету или инвойс
+            // пока»): a tap, at once — out of the quote and the invoice; again — confirmed.
+            tools.push(
+              <ToolTile
+                key="unconfirmed"
+                icon={IconHelpCircle}
+                label={t('job.unconfirmTile')}
+                aria={`${t('job.unconfirmChip')} — ${t('job.unconfirmNote')}`}
+                on={!!live?.unconfirmed}
+                tone="warn"
+                onClick={() => void run(async () => (await setUnconfirmed([item!.id], !live?.unconfirmed), haptic('selection')))}
+                data-line-unconfirmed
+              />,
+            );
+          return tools.length ? (
+            <div className="line-tools" role="group" aria-label={t('common.more')}>
+              {tools}
+            </div>
+          ) : null;
+        })()}
+
+        {kind === 'part' && cats && (
+          <div className="ios-group rise-enter">
+            <VinCatalogsRow car={{ vin: b.vehicle.vin, make: b.vehicle.make, model: b.vehicle.model, year: b.vehicle.year }} fold />
+          </div>
+        )}
+
+        {kind === 'part' && !own && offersOpen && (
+          // What the sellers offered (v1.44: side by side — «＋ Вариант» first, as the photos' «Фото»), a tap takes one.
+          <div className="line-offers rise-enter" data-line-offers>
+            <div className="line-offer-strip">
+              <button type="button" className="line-offer-add" data-open={!!draft || undefined} aria-expanded={!!draft} onClick={() => (haptic('selection'), setDraft((d) => (d ? null : { kind: offers.length ? 'aftermarket' : 'oem' })))}>
+                <IconPlus size={18} stroke={2.2} aria-hidden />
+                <span>{t('offer.new')}</span>
+              </button>
+              {/* Two priced and more: the customer picks — as a tile here, first in sight (it was a row of its own under them). */}
+              {pricedOffers >= 2 && (
+                <button type="button" className="line-offer-add line-offer-send" disabled={!title.trim()} aria-label={t('offer.toClient')} onClick={() => (haptic('selection'), showOptions())} data-offers-send>
+                  <IconSend size={18} stroke={2} aria-hidden />
+                  <span>{t('offer.toClientShort')}</span>
+                </button>
+              )}
+              {offers.map((o) => (
+                <div key={o.id} className="offer-row" role="button" tabIndex={0} aria-pressed={offerTaken(o)} data-offer-na={o.na || undefined} data-offer-wa={o.msg ? true : undefined} onClick={() => !o.na && takeOffer(o)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && !o.na && (e.preventDefault(), takeOffer(o))}>
+                  <span className="offer-top">
+                    {/* Read from a supplier's WhatsApp answer (v0.79): the kind it did not say — «?»; none — «нет». */}
+                    <span className="offer-kind">
+                      {offerTaken(o) && <IconCheck size={14} stroke={2.8} aria-hidden />}
+                      {t(`offer.${o.kind}`)}
+                      {o.unsure ? '?' : ''}
+                      {/* Read by the AI (v0.86): the app's own rules found no price in the message. */}
+                      {o.ai && <AiMark size={13} label={t('ai.offerByAi')} />}
+                    </span>
+                    <span className="offer-cost tnum">{o.costFils !== undefined ? formatAed(o.costFils, uiLang, false) : '—'}</span>
+                  </span>
+                  <span className="offer-meta">{[sName(o.supplierId), o.brand, o.na ? t('wa.ask.na') : offerWhen(o.days, uiLang), o.note].filter(Boolean).join(' · ')}</span>
+                  <ActionIcon
+                    size={26}
+                    radius="xl"
+                    variant="subtle"
+                    color="gray"
+                    className="offer-x"
+                    aria-label={t('common.delete')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOffers((list) => list.filter((x) => x.id !== o.id));
+                    }}
+                  >
+                    <IconX size={14} />
+                  </ActionIcon>
+                </div>
+              ))}
+            </div>
+            {draft && (
+              <div className="ios-group rise-enter">
                 <div className="ios-row">
-                  <SupplierChips service value={outsource.supplierId} onChange={(s) => setOutsource({ ...outsource, supplierId: s })} label={t('outsource.who')} />
+                  <KindSegment value={draft.kind} onChange={(k) => setDraft({ ...draft, kind: k })} />
+                </div>
+                <FormRow label={t('qi.costShort')}>
+                  <MoneyInput label={undefined} ariaLabel={t('offer.cost')} value={draft.cost} onChange={(c) => setDraft({ ...draft, cost: c })} autoFocus />
+                </FormRow>
+                <div className="ios-row">
+                  <SupplierChips value={draft.supplierId} onChange={(s) => setDraft({ ...draft, supplierId: s })} make={b.vehicle.make} />
                 </div>
                 <div className="ios-row">
-                  <span className="label">{t('outsource.back')}</span>
-                  <DaysChips value={outDays ?? (outsource.dueAt ? Math.max(0, daysBetween(dubaiDate(), outsource.dueAt)) : undefined)} onChange={setOutDays} label={t('outsource.back')} />
+                  <DaysChips value={draft.days} onChange={(d) => setDraft({ ...draft, days: d })} label={t('offer.when')} />
+                </div>
+                <div className="ios-row">
+                  <Button
+                    fullWidth
+                    variant="light"
+                    disabled={draft.cost === undefined}
+                    onClick={() => {
+                      const o: PartOffer = { id: uid(), kind: draft.kind, costFils: draft.cost, supplierId: draft.supplierId, days: draft.days };
+                      setOffers((list) => [...list, o]);
+                      // The first offer is the line's until another is picked.
+                      if (!offers.length) takeOffer(o);
+                      setDraft(null);
+                    }}
+                  >
+                    {t('offer.add')}
+                  </Button>
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {kind === 'labor' && out && outsource && (
+          <div className="ios-group rise-enter">
+            <div className="ios-row">
+              <SupplierChips service value={outsource.supplierId} onChange={(s) => setOutsource({ ...outsource, supplierId: s })} label={t('outsource.who')} />
+            </div>
+            <div className="ios-row">
+              <span className="label">{t('outsource.back')}</span>
+              <DaysChips value={outDays ?? (outsource.dueAt ? Math.max(0, daysBetween(dubaiDate(), outsource.dueAt)) : undefined)} onChange={setOutDays} label={t('outsource.back')} />
+            </div>
           </div>
         )}
 
@@ -803,49 +891,8 @@ export function LineSheet({
             </Group>
           )}
         </div>
-        {/* v1.24: off the garage's shelf — back onto it (the line wants its part again), with «Отменить» */}
-        {item?.fromStock && !item.done && (
-          <Button
-            variant="subtle"
-            color="gray"
-            leftSection={<IconBox size={18} />}
-            loading={busy}
-            onClick={() =>
-              void run(async () => {
-                const before = await returnToStock(item.id);
-                haptic('light');
-                onClose();
-                undoToast(t('stock.returned', { name: itemTitle(item, 'en') }), t('common.undo'), () => void run(() => retakeStock(item.id, before)));
-              })
-            }
-            className="sheet-delete"
-            data-line-to-stock
-          >
-            {t('stock.returnTo')}
-          </Button>
-        )}
-        {item && onDelete && (
-          <Button variant="subtle" color="gray" leftSection={<IconTrash size={18} />} onClick={onDelete} mt={8} className="sheet-delete">
-            {t('common.delete')}
-          </Button>
-        )}
       </Stack>
       <SendDialog customer={b.customer} request={optionsSend} onClose={() => setOptionsSend(null)} />
     </Modal>
-  );
-}
-
-/**
- * A row whose field takes a tap anywhere on it (v1.22.2: a tap on «Закупка» or «Цена клиенту» did nothing — the figure had to be
- * hit): the row is the field's <label>, as the iPhone's settings rows.
- */
-function FieldRow({ label, children }: { label: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <label className="ios-row field-row">
-      <span className="label">{label}</span>
-      <div className="value" style={{ display: 'flex', justifyContent: 'flex-end', textAlign: 'right' }}>
-        {children}
-      </div>
-    </label>
   );
 }

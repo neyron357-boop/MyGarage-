@@ -1156,6 +1156,8 @@ export const ru = {
     lineTotalNoVat: 'Сумма строки без VAT',
     vatMode: { label: 'Как считать VAT', add: '+ VAT {{rate}} %', incl: 'VAT в цене', none: 'Без VAT' },
     vatShort: { add: '+{{rate}} %', incl: 'В цене', none: 'Без' },
+    // v1.44: на пилюле карточки запчасти — как считается цена
+    vatPill: { add: 'VAT +{{rate}} %', incl: 'VAT в цене', none: 'Без VAT' },
     vatHint: { add: 'VAT {{rate}} % добавится к цене', incl: 'VAT {{rate}} % уже внутри цены', none: 'VAT на эту строку не начисляется' },
     vatTotal: 'Итого {{total}}, в т. ч. VAT {{vat}}',
     vatTotalNone: 'Итого {{total}}, без VAT',
@@ -1416,11 +1418,15 @@ export const ru = {
     sumClient: 'Клиенту',
     sumVat: 'в т. ч. VAT {{vat}}',
     sumNoVat: 'без VAT',
+    // v1.44: под суммой в узкой колонке карточки запчасти
+    sumVatShort: 'VAT {{vat}}',
     sumCost: 'Закупка',
     sumMargin: 'Прибыль',
     sumLeft: 'Остаётся',
     partNo: 'Номер',
     partNoAdd: 'добавить',
+    // v1.44: номер детали — строкой под названием
+    partNoHint: 'Номер детали',
     work: 'Работы',
     parts: 'Запчасти',
     frequent: 'Частые',
@@ -1572,6 +1578,8 @@ export const ru = {
     unconfirm: 'Не подтв.',
     confirm: 'Подтвердить',
     unconfirmChip: 'Не подтверждена',
+    // v1.44: плитка карточки запчасти (полностью — в подсказке для экранного диктора)
+    unconfirmTile: 'Не подтв.',
     unconfirmNote: 'не войдёт в смету и инвойс',
     includeN: 'Включить · {{n}}',
     agreeOnDone_one: '{{count}} строка согласуется лично',
@@ -3173,6 +3181,8 @@ export const ru = {
     cost: 'Закупка варианта',
     when: 'Когда будет',
     toClient: 'Варианты клиенту',
+    // v1.44: плитка в ленте вариантов (полностью — в подсказке для экранного диктора)
+    toClientShort: 'Клиенту',
   },
   outsource: {
     title: 'На стороне',
@@ -3257,6 +3267,7 @@ export const ru = {
   // v0.66: the catalogues by the car's VIN — links (v0.85: the fitment of the AI's numbers went with its search).
   vinCats: {
     title: 'Каталоги по VIN',
+    short: 'Каталоги',
     more: 'Ещё {{n}}',
     noVin: 'VIN нет',
     copied: 'VIN {{vin}} скопирован — вставьте в поиск',
