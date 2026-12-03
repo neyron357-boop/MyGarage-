@@ -812,6 +812,7 @@ export function SearchField({
           placeholder={placeholder}
           aria-label={placeholder}
           autoFocus={autoFocus}
+          data-autofocus={autoFocus || undefined}
           value={value}
           onChange={(e) => onChange(e.currentTarget.value)}
           onFocus={() => setFocus(true)}
@@ -1261,6 +1262,9 @@ export function MoneyInput({
       error={error ?? (text.trim() && parseAed(text) === null ? true : undefined)}
       data-money-bad={text.trim() && parseAed(text) === null ? 'true' : undefined}
       autoFocus={autoFocus}
+      // In a sheet, the sheet's own first focus goes here too (v1.40.2, the iPhone recording of 03/12: without it Mantine's
+      // focus trap moved the focus from the amount to the sheet's ×, and the keyboard never came — «+ Цена», «Расход»).
+      data-autofocus={autoFocus || undefined}
       // Tapping a filled amount selects it, so typing replaces the old price instead of appending.
       onFocus={(e) => e.currentTarget.select()}
       // Typed «45» reads «45,00» once the finger is off it.

@@ -71,6 +71,8 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
   const { t } = useTranslation();
   const uiLang = useLang();
   const { run } = useAction();
+  /** The last line being added (its chip is already in sight): × waits for it. */
+  const adding = useRef<Promise<unknown>>(Promise.resolve());
   const [mode, setMode] = useState<QuickKind>(kind);
   const [q, setQ] = useState('');
   const [added, setAdded] = useState<{ id: string; title: string; kind?: AutoKind }[]>([]);
@@ -131,7 +133,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
     const guess = forced ? { kind: forced, sure: true } : auto ? (kindOfMatch.has(name) ? { kind: kindOfMatch.get(name)!, sure: true } : guessKind(name, suggestions, matchPartName(name).known)) : undefined;
     const kindNow: AutoKind = guess?.kind ?? (mode === 'auto' ? 'part' : mode);
     setQ('');
-    return run(async () => {
+    return (adding.current = run(async () => {
       const lineKind = kindNow === 'part' ? 'part' : 'labor';
       // A name of the history keeps both its languages; a typed one goes where its letters belong.
       const titles = s ? { titleRu: s.titleRu || name, titleEn: s.titleEn || name } : /[а-яё]/i.test(name) ? { titleRu: name } : { titleEn: name };
@@ -144,18 +146,20 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
           ? { unitPriceFils: s.price, unitGrossFils: s.gross, ...(s.rate !== undefined ? { vatRateBp: s.rate } : {}) }
           : {};
       const item = await addItem(b.order.id, { kind: lineKind, block: 'A', qty: heard?.qty && heard.qty > 1 ? heard.qty : 1, ...titles, ...price, ...(guess && !guess.sure ? { autoKind: true as const } : {}) });
+      // In sight as soon as it is on the job (v1.40.2, the iPhone recording of 03/12: the line showed 0.13 s after Enter,
+      // its chip here 0.43 s — it waited for the labour charge's price, read from the whole history).
+      haptic('light');
+      setAdded((a) => [...a, { id: item.id, title: name, kind: kindNow }]);
       // v1.06: bought for this car before (an invoice) — its cost and supplier on the line, as a tap on its price would put them.
       if (s?.bought && lineKind === 'part') await takeHistoryPrice(item.id, s.bought.point);
       // A job's first part brings its labour charge (v0.90, #70): last of the lines, named and priced by itself.
       await ensureLabourLine(b.order.id);
       await syncStage(b.order.id);
       forgetSuggestions();
-      haptic('light');
-      setAdded((a) => [...a, { id: item.id, title: name, kind: kindNow }]);
       // A part: the app's own dictionary names it in English (and the garage's AI looks it up) — in the background.
       // Every line's name looked at, and the labour charge said by the parts (v0.86).
       aiAfterLine(item.id);
-    });
+    }));
   };
   /**
    * Dictated (audit 27/11): the microphone in the field — tap, say the lines («колодки передние, диски обе, развал»), tap
@@ -206,6 +210,8 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
     focus();
     setAdded((a) => a.filter((x) => x.id !== id));
     void run(async () => {
+      // Its chip shows before its labour charge is settled: that first, then the line off (and the labour after it).
+      await adding.current;
       await removeLines([id]);
       haptic('light');
     });

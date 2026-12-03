@@ -2,7 +2,7 @@ import { db } from '../../db/db';
 import { isRemote, LOCAL_TABLES } from '../../db/syncHooks';
 import { cleanFile } from './clean';
 import { buildInfo, envInfo } from './env';
-import { controlOf, DIALOG_SELECTOR, dialogOf, fieldKind, fieldOf, screenName, screenOf, sheetName, zoneOf } from './names';
+import { controlOf, DIALOG_SELECTOR, dialogOf, fieldKind, fieldOf, screenName, screenOf, screenTab, sheetName, zoneOf } from './names';
 import {
   ABOUT,
   DIAG_FORMAT,
@@ -53,6 +53,10 @@ interface Session {
   dialogs: Set<Element>;
   topScreen: Element | null;
   topName: string | null;
+  /** The top screen's own tab (its address's `tab`), as noted last. */
+  topTab: string | null;
+  /** Fingers down now: where, when, on what (for `tap.up`). */
+  pointers: Map<number, { t: number; x: number; y: number; id: string | null; ctl: string }>;
   scrolls: WeakMap<Element | Document, { at: number; top: number; timer: number }>;
   lastSaveEnd: { t: number; op: string } | null;
   lastClick: number | null;
@@ -228,6 +232,7 @@ function readViewport() {
     ih,
     ch: document.documentElement.clientHeight,
     gap: vv ? r1(ih - (vv.offsetTop + vv.height)) : null,
+    cover: vv ? r1(document.documentElement.clientHeight - vv.height) : null,
     appKb: document.documentElement.classList.contains('kb'),
   };
   s.vvSrc.clear();
@@ -266,9 +271,18 @@ function checkDom() {
       const scroller = top.querySelector('.screen-scroll');
       s.topScreen = top;
       s.topName = screenOf(top);
-      push('panel.open', { kind: 'screen', name: s.topName, id: idOf('p', top), again, top: scroller ? Math.round(scroller.scrollTop) : null });
+      s.topTab = screenTab(location.hash);
+      push('panel.open', { kind: 'screen', name: s.topName, id: idOf('p', top), again, top: scroller ? Math.round(scroller.scrollTop) : null, tab: s.topTab });
       layoutSoon('panel');
       layoutLater('panelSettled', 520);
+    } else {
+      // The same screen, another of its own tabs (a swipe to the job's «История»): its list starts elsewhere.
+      const tab = screenTab(location.hash);
+      if (tab !== s.topTab) {
+        s.topTab = tab;
+        const scroller = top.querySelector('.screen-scroll');
+        push('panel.tab', { screen: s.topName, id: idOf('p', top), tab, top: scroller ? Math.round(scroller.scrollTop) : null });
+      }
     }
   } else {
     // A PC: no stack of screens — the window's address names the screen (only its pattern is noted).
@@ -426,6 +440,8 @@ export function startRecording(): void {
     dialogs: new Set(),
     topScreen: null,
     topName: null,
+    topTab: null,
+    pointers: new Map(),
     scrolls: new WeakMap(),
     lastSaveEnd: null,
     lastClick: null,
@@ -451,9 +467,23 @@ export function startRecording(): void {
     const f = c ? null : fieldOf(pe.target);
     const at = c?.el ?? (pe.target instanceof Element ? pe.target : null);
     const ptr = pe.pointerType === 'touch' || pe.pointerType === 'mouse' || pe.pointerType === 'pen' ? pe.pointerType : 'other';
-    push('tap.down', { id: c ? idOf('c', c.el) : f ? idOf('f', f) : null, ctl: c?.name ?? (f ? 'field' : 'none'), zone: at ? zoneOf(at) : 'other', ptr });
+    const id = c ? idOf('c', c.el) : f ? idOf('f', f) : null;
+    const ctl = c?.name ?? (f ? 'field' : 'none');
+    push('tap.down', { id, ctl, zone: at ? zoneOf(at) : 'other', ptr });
     if (c) s.downs.set(c.el, now());
+    if (pe.isPrimary) s.pointers.set(pe.pointerId, { t: now(), x: pe.clientX, y: pe.clientY, id, ctl });
   }, capture);
+  // The finger lifted (v1.40.2): how long it stayed and how far it went — a tap that did nothing, told from a swipe.
+  const lifted = (e: Event) => {
+    if (!s) return;
+    const pe = e as PointerEvent;
+    const d = s.pointers.get(pe.pointerId);
+    if (!d) return;
+    s.pointers.delete(pe.pointerId);
+    push('tap.up', { id: d.id, ctl: d.ctl, held: r1(now() - d.t), moved: Math.round(Math.hypot(pe.clientX - d.x, pe.clientY - d.y)), cancel: e.type === 'pointercancel' });
+  };
+  listen(document, 'pointerup', lifted, capture);
+  listen(document, 'pointercancel', lifted, capture);
   listen(document, 'click', (e) => {
     if (!s || !e.isTrusted) return;
     // The iPhone's haptic switch gets a click of its own after the label over a button: the button's is the tap.
