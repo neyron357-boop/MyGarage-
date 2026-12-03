@@ -10,6 +10,7 @@ import {
   IconClock,
   IconArrowRight,
   IconExternalLink,
+  IconLayoutColumns,
   IconFileInvoice,
   IconFileTypePdf,
   IconLayoutGrid,
@@ -45,6 +46,7 @@ import { StockCar } from '../../ui/StockCar';
 import { DataTable, type Column, type TableSection } from '../../ui/DataTable';
 import { DeskMenu, type DeskMenuItem } from '../../ui/desk';
 import { openTab } from '../../ui/deskTabs';
+import { useOpenBeside } from '../../ui/deskTwin';
 import { arrange, CARD, cardHeight, clampWidth, pinnedFirst, placeNew, resizeStep, setDeskBoard, setPlace, toggleImportant, togglePinned, useDeskBoard, type DeskMode, type Place } from '../../ui/deskBoard';
 import { useAction, useLang } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
@@ -238,6 +240,8 @@ function JobMenu({ target, onClose, archive, canvas }: { target: { j: DeskJob; a
   const navigate = useNavigate();
   const { run } = useAction();
   const desk = useDeskBoard();
+  // v1.43: the job in the other half of the window — this board stays.
+  const beside = useOpenBeside();
   // The customer's chat in the app while the garage's WhatsApp is linked (v0.80), WhatsApp itself when not.
   const openChat = useOpenChat();
   const [remove, setRemove] = useState<Pick<Order, 'id' | 'number'> | null>(null);
@@ -256,6 +260,7 @@ function JobMenu({ target, onClose, archive, canvas }: { target: { j: DeskJob; a
       { key: 'open', label: t('common.open'), icon: IconArrowRight, onClick: () => navigate(`/orders/${id}`) },
       // The PC's own tabs (v0.89): the job in a new tab, the board stays.
       { key: 'tab', label: t('desk.openInTab'), icon: IconExternalLink, onClick: () => void openTab(`/orders/${id}`) },
+      { key: 'beside', label: t('desk.openBeside'), icon: IconLayoutColumns, onClick: () => beside(`/orders/${id}`) },
       ...(f.doc ? [{ key: 'doc', label: t(f.doc === 'invoice' ? 'job.more.invoice' : 'job.more.quote'), icon: f.doc === 'invoice' ? IconFileInvoice : IconFileTypePdf, onClick: () => void run(async () => openPdf(f.inv ? await invoicePdf(f.inv.id) : await quotationPdf(id))) }] : []),
       ...(f.wa ? [{ key: 'wa', label: 'WhatsApp', icon: IconBrandWhatsapp, onClick: () => openChat(f.wa) }] : []),
       { key: 'important', label: t(important ? 'deskBoard.notImportant' : 'deskBoard.important'), icon: important ? IconStarFilled : IconStar, divided: true, onClick: () => toggleImportant(id) },

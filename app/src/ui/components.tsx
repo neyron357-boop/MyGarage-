@@ -41,7 +41,7 @@ import { telegramChatUrl, whatsappUrl } from '../services/messages';
 import { useLang, usePhone } from './hooks';
 import { useScreen, useScreenTitle, useStack } from './stack';
 import { useSwipeRow, type SwipeSpec } from './swipe';
-import { useDesk, useDeskPane } from './desk';
+import { useDesk, useDeskHotkeys, useDeskPane } from './desk';
 import { deskTabs, noteTab, useDeskTab } from './deskTabs';
 import { onCelebrate, useAutoAnimate, useRolling } from './motion';
 import { createPortal } from 'react-dom';
@@ -419,12 +419,12 @@ function DeskBar({ title, back, right, subtitle, eyebrow }: HeaderProps) {
   const ref = useRef<HTMLElement>(null);
   const head = useRef<HTMLHeadingElement>(null);
   const tab = useDeskTab();
-  const inPane = useDeskPane()?.id;
+  const inSide = !!useDeskPane()?.side;
   // The window's own title follows the screen (v0.72): the task bar, Alt+Tab and a second window say which screen it
   // is — «Honda Accord 2017», not «MyGarage» five times. The installed app's window puts its name before it itself.
   // The PC's tabs (v0.89): the screen names its tab; the window says the tab in front's (the job beside — not its).
   useEffect(() => {
-    if (inPane === 'side') return;
+    if (inSide) return;
     const text = head.current?.textContent?.replace(/\s+/g, ' ').trim();
     if (text) noteTab(tab, { title: text });
     if (deskTabs().active !== tab) return;
@@ -466,24 +466,32 @@ function DeskBar({ title, back, right, subtitle, eyebrow }: HeaderProps) {
   );
 }
 
-/** Back on a PC: a round button; where it goes — its name, shown under the mouse (ui/deskTips.tsx). */
+/**
+ * Back on a PC: a round button; where it goes — its name, shown under the mouse (ui/deskTips.tsx). Backspace outside a field
+ * is the same button (v1.43, the owner's note #37: «горячая клавиша… назад — кнопка, которая стирает текст»): in the tab in
+ * front and the half last clicked only, never under a sheet or a photo (`useDeskHotkeys`), never as an × (a tab or a half
+ * is closed only by the mouse).
+ */
 function DeskBack({ to }: { to?: string }) {
   const navigate = useNavigate();
   const { t } = useTranslation();
   const title = useScreenTitle();
+  const button = useRef<HTMLButtonElement>(null);
   // The job beside the main one (v0.80): «Назад» goes back in its own pane — and at its first screen closes it (×).
   const pane = useDeskPane();
   const back = pane?.back;
+  // (An × closes a tab or a half: Backspace never does — only a step back.)
+  useDeskHotkeys([['backspace', () => button.current?.click()]], !pane?.closes);
   if (back)
     return (
-      <button type="button" className="desk-back" aria-label={t(pane.closes ? 'common.close' : 'common.back')} onClick={back} data-pane-back>
+      <button ref={button} type="button" className="desk-back" aria-label={t(pane.closes ? 'common.close' : 'common.back')} onClick={back} data-pane-back>
         {pane.closes ? <IconX size={20} stroke={2.2} aria-hidden /> : <IconChevronLeft size={20} stroke={2.2} aria-hidden />}
       </button>
     );
   const name = to ? title(to) : t('common.back');
   const label = typeof name === 'string' && name ? name : t('common.back');
   return (
-    <button type="button" className="desk-back" aria-label={label} onClick={() => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate(to ?? '/'))}>
+    <button ref={button} type="button" className="desk-back" aria-label={label} onClick={() => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate(to ?? '/'))}>
       <IconChevronLeft size={20} stroke={2.2} aria-hidden />
     </button>
   );

@@ -164,7 +164,10 @@ async function launch() {
   await p.locator('.desk-tabs').waitFor();
   await p.waitForTimeout(700);
   const front = () => p.locator('.desk-tab:not([style*="none"])');
-  check((await p.locator('.desk-tab-chip').count()) === 2 && (await front().getAttribute('data-tab')) !== 'main', 'PC: a section’s right click — «Открыть в новой вкладке»: two tabs, the new one in front');
+  // v1.43 (the owner's note #38): the new tab comes behind — the board stays in front.
+  check((await p.locator('.desk-tab-chip').count()) === 2 && (await front().getAttribute('data-tab')) === 'main', 'PC: a section’s right click — «Открыть в новой вкладке»: two tabs, the board stays in front (v1.43)');
+  await p.locator('.desk-tab-chip').last().click();
+  await p.waitForTimeout(500);
   check((await front().locator('.desk-title').innerText()).includes('Клиенты') && (await p.evaluate(() => location.hash)) === '#/', 'PC: … the customers in it, the window’s own tab where it was');
   await p.keyboard.press('n');
   await front().locator('.desk-title', { hasText: 'Новый заказ' }).waitFor();

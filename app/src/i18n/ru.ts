@@ -42,13 +42,20 @@ export const ru = {
   // The computer (v0.41): its keys, the job's actions beside it, the columns of its tables.
   desk: {
     keys: 'Клавиши',
-    // A new job beside the job (v0.80).
-    twin: 'Вкладка рядом',
-    twinClose: 'Закрыть вкладку',
+    // A second screen beside this one (v0.80; v1.43 — «Экран рядом»: tabs are the PC's own tabs since v0.89).
+    twin: 'Экран рядом',
+    twinClose: 'Закрыть экран рядом',
+    // v1.43: the window in two — a right click's «Открыть рядом», a bar over each half, the line between them.
+    openBeside: 'Открыть рядом',
+    twinLeft: 'Левый экран',
+    twinRight: 'Правый экран',
+    closeHalf: 'Закрыть этот экран',
+    splitLine: 'Потяните — ширина экранов',
     // v0.89: the PC's own tabs.
     tabs: 'Вкладки',
     newTab: 'Новая вкладка',
     openInTab: 'Открыть в новой вкладке',
+    keyTabs: 'Соседняя вкладка',
     keyLines: 'Добавить позицию · Запчасть · Работа · Услуга в заказе',
     keyClose: 'Закрыть окно',
     actions: 'Действия',

@@ -24,7 +24,7 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ContextType } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ContextType, type CSSProperties, type ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { HashRouter, Link, MemoryRouter, Route, Routes, UNSAFE_LocationContext, UNSAFE_RouteContext, useLocation, useNavigate, useNavigationType, type Location } from 'react-router-dom';
@@ -67,11 +67,11 @@ import { useKeyboardHarmony } from './ui/keyboardHarmony';
 import { useEscapeClosesTopSheet } from './ui/escapeTop';
 import { useSheetSwipe } from './ui/sheetSwipe';
 import { PhoneStack, useScreenTitle, useViewportSync } from './ui/stack';
-import { DeskContext, DeskKeys, DeskMenu, DeskPaneContext, MOD_KEY, deskPage, deskScreenKey, setActivePane, sheetOpen, useDeskShell, useDeskWheel, type DeskPaneInfo } from './ui/desk';
+import { DeskContext, DeskKeys, DeskMenu, DeskPaneContext, MOD_KEY, OWN_ARROWS, deskPage, deskScreenKey, setActivePane, sheetOpen, useDeskShell, useDeskWheel, type DeskPaneInfo } from './ui/desk';
 import { DeskTips } from './ui/deskTips';
-import { closeTab, DeskTabContext, focusTab, MAIN_TAB, moveTab, noteTab, openTab, scrollOfTab, useDeskTab, useDeskTabs, type DeskTab } from './ui/deskTabs';
+import { bornAt, closeTab, DeskTabContext, deskTabs, focusTab, MAIN_TAB, moveTab, noteTab, openTab, scrollOfTab, useDeskTab, useDeskTabs, type DeskTab } from './ui/deskTabs';
 import { useWaSideHidden } from './ui/deskSide';
-import { closeTwin, keepTwinPath, openTwin, useTwin } from './ui/deskTwin';
+import { clampTwinAt, closeTwin, forgetTwins, halfKey, handTwin, keepTwinPath, openBeside, openTwin, setTwinAt, twinNow, useHalfGo, useTwin, useTwinAt, whereIs } from './ui/deskTwin';
 import { DeskPalette } from './features/search/DeskPalette';
 import { TabBar } from './ui/tabBar';
 import { UnsavedGuard } from './ui/unsaved';
@@ -218,9 +218,9 @@ function SideNav() {
   const navigate = useNavigate();
   const location = useLocation();
   const cash = useLiveQuery(cashState, []);
-  const twinOpen = !!useTwin();
-  // The panes side by side live in the window's own tab (v0.89): from another tab the button is not offered.
-  const inMain = useDeskTab() === MAIN_TAB;
+  // Every tab splits its own window (v1.43): the button is the tab in front's.
+  const tab = useDeskTab();
+  const twinOpen = !!useTwin(tab);
   const settings = useSettings();
   // WhatsApp messages waiting to be read (v0.78): a number beside its item — its own component (v0.80.2): the menu does not
   // draw again at each message.
@@ -272,13 +272,11 @@ function SideNav() {
           <span>{t('board.cash')}</span>
           {cash && <Money fils={cash.expected} fw={600} />}
         </UnstyledButton>
-        {/* A second tab beside the screen (v0.80.3): opened from anywhere, closed by its own «×». */}
-        {inMain && (
-          <UnstyledButton className="desk-side-btn" onClick={() => (twinOpen ? closeTwin() : openTwin('/'))} aria-pressed={twinOpen} data-twin-side>
-            <IconLayoutColumns size={18} stroke={1.9} aria-hidden />
-            <span>{t(twinOpen ? 'desk.twinClose' : 'desk.twin')}</span>
-          </UnstyledButton>
-        )}
+        {/* A second screen beside this one (v0.80.3): opened from anywhere, closed by its own «×». */}
+        <UnstyledButton className="desk-side-btn" onClick={() => (twinOpen ? closeTwin(tab) : openTwin(tab, '/'))} aria-pressed={twinOpen} data-twin-side>
+          <IconLayoutColumns size={18} stroke={1.9} aria-hidden />
+          <span>{t(twinOpen ? 'desk.twinClose' : 'desk.twin')}</span>
+        </UnstyledButton>
         <AppearanceButton />
       </div>
     </>
@@ -359,8 +357,10 @@ function ScrollManager({ active = true }: { /** The tab is in front (v0.89): a t
 /* ---------------- PC: a second tab beside the screen (v0.80, v0.80.3) ---------------- */
 
 const MAIN_PANE: DeskPaneInfo = { id: 'main' };
+/** A half's id for its keys: the window's tab — 'main' and 'side' (as before v1.43); another tab — its id and `<id>:side`. */
+const paneOf = (tab: string, side: boolean) => (tab === MAIN_TAB ? (side ? 'side' : 'main') : halfKey(tab, side));
 
-/** The second tab's places, one click each (v0.80.3: «новая вкладка всего приложения… всё, что захочу»). */
+/** A half's places, one click each (v0.80.3: «новая вкладка всего приложения… всё, что захочу»). */
 const TWIN_PLACES = [
   { to: '/', icon: IconLayoutKanban, key: 'nav.board', end: true },
   { to: '/search', icon: IconSearch, key: 'nav.search' },
@@ -371,13 +371,23 @@ const TWIN_PLACES = [
   { to: '/whatsapp', icon: IconBrandWhatsapp, key: 'nav.whatsapp' },
 ];
 
-/** The second tab's own bar: its places and «×» (it is closed only so — the board, Back, the left screen leave it be). */
-function TwinBar() {
+/**
+ * A half's own bar: its places and «×» (v0.80.3 — over the right half; v1.43 — over both, the owner's note #39: «при
+ * разделении экрана оба экрана должны быть одинаковыми»: the two screens start at the same height and look alike). The
+ * right half's × closes it; the left one's — the right one's screen takes the whole window. Nothing else closes them.
+ */
+function TwinBar({ tab, side }: { tab: string; side: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const close = () => {
+    if (side) return closeTwin(tab);
+    const to = twinNow(tab);
+    closeTwin(tab);
+    if (to) navigate(to);
+  };
   return (
-    <div className="desk-twin-bar" role="toolbar" aria-label={t('desk.twin')}>
+    <div className="desk-twin-bar" role="toolbar" aria-label={t(side ? 'desk.twinRight' : 'desk.twinLeft')}>
       {TWIN_PLACES.map((pl) => {
         const on = pl.end ? pathname === pl.to : pathname.startsWith(pl.to);
         return (
@@ -387,19 +397,19 @@ function TwinBar() {
           </UnstyledButton>
         );
       })}
-      <UnstyledButton className="desk-twin-close" aria-label={t('common.close')} onClick={closeTwin} data-twin-close>
+      <UnstyledButton className="desk-twin-close" aria-label={t('desk.closeHalf')} onClick={close} data-twin-close={side ? 'side' : 'main'}>
         <IconX size={18} stroke={2} aria-hidden />
       </UnstyledButton>
     </div>
   );
 }
 
-/** The screens of the second tab, on its own address (kept for the next time it is opened). */
-function SidePaneRoutes() {
+/** The screens of a tab's second screen, on its own address (kept for the next time it is opened). */
+function SidePaneRoutes({ tab }: { tab: string }) {
   const location = useLocation();
   const type = useNavigationType();
   const navigate = useNavigate();
-  // How deep in its own history (where its «Назад» leads): at the first screen «Назад» closes the tab.
+  // How deep in its own history (where its «Назад» leads): at the first screen «Назад» closes it.
   const [depth, setDepth] = useState(0);
   const last = useRef(location.key);
   useEffect(() => {
@@ -407,11 +417,13 @@ function SidePaneRoutes() {
     last.current = location.key;
     setDepth((d) => (type === 'PUSH' ? d + 1 : type === 'POP' ? Math.max(0, d - 1) : d));
   }, [location.key, type]);
-  useEffect(() => keepTwinPath(location.pathname + location.search), [location.pathname, location.search]);
-  const pane = useMemo<DeskPaneInfo>(() => ({ id: 'side', closes: depth === 0, back: () => (depth > 0 ? navigate(-1) : closeTwin()) }), [depth, navigate]);
+  useEffect(() => keepTwinPath(tab, location.pathname + location.search), [tab, location.pathname, location.search]);
+  // «Открыть рядом» from the left half comes here.
+  useHalfGo(halfKey(tab, true), navigate);
+  const pane = useMemo<DeskPaneInfo>(() => ({ id: paneOf(tab, true), side: true, closes: depth === 0, back: () => (depth > 0 ? navigate(-1) : closeTwin(tab)) }), [tab, depth, navigate]);
   return (
     <DeskPaneContext.Provider value={pane}>
-      <TwinBar />
+      <TwinBar tab={tab} side />
       <ErrorBoundary resetKey={deskScreenKey(location.pathname)}>
         <div key={deskScreenKey(location.pathname)} className="page-enter" data-pane-page={deskPage(location.pathname)}>
           <AppRoutes location={location} />
@@ -422,19 +434,124 @@ function SidePaneRoutes() {
 }
 
 /**
- * The second tab: a router of its own (its screens open and go back there, the window's screen stays). React Router
- * keeps one router to a page — the window's is left out of this one (its contexts cleared for it).
+ * A tab's second screen: a router of its own (its screens open and go back there, the tab's screen stays). React Router
+ * keeps one router to a page — the tab's is left out of this one (its contexts cleared for it).
  */
-function SidePane({ start }: { start: string }) {
+function SidePane({ tab, start }: { tab: string; start: string }) {
   const [first] = useState(start);
   return (
     <UNSAFE_LocationContext.Provider value={null as unknown as ContextType<typeof UNSAFE_LocationContext>}>
       <UNSAFE_RouteContext.Provider value={{ outlet: null, matches: [], isDataRoute: false }}>
         <MemoryRouter initialEntries={[first]}>
-          <SidePaneRoutes />
+          <SidePaneRoutes tab={tab} />
         </MemoryRouter>
       </UNSAFE_RouteContext.Provider>
     </UNSAFE_LocationContext.Provider>
+  );
+}
+
+/**
+ * The line between the two halves (v1.43, the owner's note #39: «между ними должна быть линия, которую можно было бы двигать,
+ * меняя ширину»): dragged — the halves follow the mouse (the width written into the grid's style, not React's state, while it
+ * moves), let go — kept on this computer for every split; a double click — half and half again; in focus — ← → move it.
+ */
+function TwinLine() {
+  const { t } = useTranslation();
+  const at = useTwinAt();
+  const drag = useRef<{ id: number; grid: HTMLElement; box: DOMRect; now: number } | null>(null);
+  const end = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    drag.current = null;
+    document.documentElement.removeAttribute('data-twin-resizing');
+    e.currentTarget.removeAttribute('data-drag');
+    setTwinAt(d.now);
+  };
+  return (
+    <div
+      className="desk-twin-line"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={t('desk.splitLine')}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(at * 100)}
+      tabIndex={0}
+      data-twin-line
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        const grid = e.currentTarget.parentElement;
+        if (!grid) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        e.currentTarget.setAttribute('data-drag', '');
+        document.documentElement.setAttribute('data-twin-resizing', '');
+        drag.current = { id: e.pointerId, grid, box: grid.getBoundingClientRect(), now: at };
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d || d.id !== e.pointerId) return;
+        d.now = clampTwinAt((e.clientX - d.box.left) / d.box.width, d.box.width);
+        d.grid.style.setProperty('--twin-at', `${(d.now * 100).toFixed(3)}%`);
+      }}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onDoubleClick={() => setTwinAt(0.5)}
+      onKeyDown={(e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        const width = e.currentTarget.parentElement?.getBoundingClientRect().width ?? 0;
+        setTwinAt(clampTwinAt(at + (e.key === 'ArrowLeft' ? -0.02 : 0.02), width));
+      }}
+    />
+  );
+}
+
+/**
+ * A tab's window: its own screen whole, or — its second screen open — the two halves side by side (v0.80; v1.43 — in every
+ * tab). The tab's own screen stays mounted when the window splits or joins again (nothing typed or folded in it is lost,
+ * its scroll goes with it): when whole, the halves' boxes are not drawn at all (`desk-solo`, display: contents).
+ */
+function TabWindow({ tab, start, own, ownPane }: { tab: string; start: string | null; own: ReactNode; ownPane: DeskPaneInfo | null }) {
+  const { t } = useTranslation();
+  const twin = !!start;
+  const at = useTwinAt();
+  const left = useRef<HTMLElement>(null);
+  const leftY = useRef(0);
+  const was = useRef(twin);
+  useLayoutEffect(() => {
+    if (was.current === twin) return;
+    was.current = twin;
+    if (deskTabs().active !== tab) return;
+    // The window's scroll into the left half, and back when the window is whole again.
+    if (twin && left.current) left.current.scrollTop = leftY.current = window.scrollY;
+    else window.scrollTo(0, leftY.current);
+  }, [twin, tab]);
+  const leftId = paneOf(tab, false);
+  const rightId = paneOf(tab, true);
+  return (
+    <div className={twin ? 'desk-twin' : 'desk-solo'} style={twin ? ({ '--twin-at': `${(at * 100).toFixed(3)}%` } as CSSProperties) : undefined}>
+      <DeskPaneContext.Provider value={ownPane}>
+        <section
+          ref={left}
+          className={twin ? 'desk-twin-pane' : 'desk-solo'}
+          data-pane={twin ? 'main' : undefined}
+          aria-label={twin ? t('desk.twinLeft') : undefined}
+          onPointerDownCapture={twin ? () => setActivePane(leftId) : undefined}
+          onFocusCapture={twin ? () => setActivePane(leftId) : undefined}
+          onScroll={twin ? (e) => (leftY.current = e.currentTarget.scrollTop) : undefined}
+        >
+          {twin && <TwinBar tab={tab} side={false} />}
+          {own}
+        </section>
+      </DeskPaneContext.Provider>
+      {start && (
+        <section className="desk-twin-pane" data-pane="side" aria-label={t('desk.twinRight')} onPointerDownCapture={() => setActivePane(rightId)} onFocusCapture={() => setActivePane(rightId)}>
+          <SidePane key={start} tab={tab} start={start} />
+        </section>
+      )}
+      {twin && <TwinLine />}
+    </div>
   );
 }
 
@@ -480,22 +597,32 @@ function TabRoutes({ id, front, slot }: { id: string; front: boolean; slot: HTML
     setDepth((d) => (type === 'PUSH' ? d + 1 : type === 'POP' ? Math.max(0, d - 1) : d));
   }, [location.key, type]);
   useEffect(() => noteTab(id, { path: location.pathname + location.search }), [id, location.pathname, location.search]);
+  // «Открыть рядом» from the right half comes here (v1.43).
+  useHalfGo(halfKey(id, false), navigate);
+  // Its own second screen (v1.43: every tab may split its window).
+  const side = useTwin(id);
   const pane = useMemo<DeskPaneInfo>(() => ({ id, closes: depth === 0, back: () => (depth > 0 ? navigate(-1) : void closeTab(id)) }), [id, depth, navigate]);
   return (
     <DeskTabContext.Provider value={id}>
-      <DeskPaneContext.Provider value={pane}>
-        <ScrollManager active={front} />
-        {front && <FrontTabParts slot={slot} />}
-        <div className="page-shell" data-page={deskPage(location.pathname)}>
-          <div className="desk-page">
-            <ErrorBoundary resetKey={deskScreenKey(location.pathname)}>
-              <div key={deskScreenKey(location.pathname)} className="page-enter">
-                <AppRoutes location={location} />
-              </div>
-            </ErrorBoundary>
-          </div>
+      <ScrollManager active={front} />
+      {/* (Outside the halves: the menu and N, ? act whichever half was clicked last.) */}
+      {front && <FrontTabParts slot={slot} />}
+      <div className="page-shell" data-page={side ? 'twin' : deskPage(location.pathname)}>
+        <div className="desk-page">
+          <TabWindow
+            tab={id}
+            start={side}
+            ownPane={pane}
+            own={
+              <ErrorBoundary resetKey={deskScreenKey(location.pathname)}>
+                <div key={deskScreenKey(location.pathname)} className="page-enter" data-pane-page={deskPage(location.pathname)}>
+                  <AppRoutes location={location} />
+                </div>
+              </ErrorBoundary>
+            }
+          />
         </div>
-      </DeskPaneContext.Provider>
+      </div>
     </DeskTabContext.Provider>
   );
 }
@@ -524,7 +651,10 @@ function DeskTabStrip({ onMainTo }: { onMainTo: (path: string) => void }) {
   const strip = useRef<HTMLDivElement>(null);
   const drag = useRef<TabDrag | null>(null);
   const close = (id: string) => {
-    const { mainTo } = closeTab(id);
+    const { mainTo, from } = closeTab(id);
+    // Its second screen goes with it (the window's own tab takes the next one's screen — and its second screen).
+    if (from) handTwin(from, MAIN_TAB);
+    else closeTwin(id);
     if (mainTo) onMainTo(mainTo);
   };
   const chips = () => Array.from(strip.current?.querySelectorAll<HTMLElement>('[data-tab-chip]') ?? []);
@@ -603,6 +733,8 @@ function DeskTabStrip({ onMainTo }: { onMainTo: (path: string) => void }) {
             tabIndex={0}
             aria-selected={on}
             data-active={on || undefined}
+            // Just opened (behind, from a right click — v1.43): it shows itself a moment where it came.
+            data-fresh={Date.now() - bornAt(tab.id) < 600 || undefined}
             data-tab-chip={tab.id}
             onClick={() => focusTab(tab.id)}
             onKeyDown={(e) => {
@@ -636,7 +768,7 @@ function DeskTabStrip({ onMainTo }: { onMainTo: (path: string) => void }) {
           </div>
         );
       })}
-      <button type="button" className="desk-tab-new" aria-label={t('desk.newTab')} onClick={() => openTab('/')} data-tab-new>
+      <button type="button" className="desk-tab-new" aria-label={t('desk.newTab')} onClick={() => openTab('/', { front: true })} data-tab-new>
         <IconPlus size={16} stroke={2.2} aria-hidden />
       </button>
     </div>
@@ -646,8 +778,9 @@ function DeskTabStrip({ onMainTo }: { onMainTo: (path: string) => void }) {
 /**
  * A control that opens a screen (v0.89, the owner: «правая кнопка мыши по любой кнопке, которая ведёт в другой экран, —
  * открыть в новой вкладке, как в браузере»): its address is on it (`data-route`, or a link's own). A right click — «Открыть
- * в новой вкладке» and «Открыть»; the wheel or Ctrl+click — a new tab behind, as a browser does. A control with a menu
- * of its own (a job's card, a table's row) says it in that menu.
+ * в новой вкладке» (behind: the screen stays — v1.43, #38), «Открыть рядом» (the window split in two — v1.43: «так же как и
+ * вкладки… открыть второй экран, разделив экран для мультиработы») and «Открыть»; the wheel or Ctrl+click — a new tab
+ * behind, as a browser does. A control with a menu of its own (a job's card, a table's row) says it in that menu.
  */
 function DeskRouteMenu() {
   const { t } = useTranslation();
@@ -700,58 +833,78 @@ function DeskRouteMenu() {
       onClose={() => setMenu(null)}
       items={[
         { key: 'tab', label: t('desk.openInTab'), icon: IconExternalLink, onClick: () => menu && openTab(menu.to) },
+        { key: 'beside', label: t('desk.openBeside'), icon: IconLayoutColumns, onClick: () => menu && openBeside(menu.to, whereIs(menu.el)) },
         { key: 'open', label: t('common.open'), icon: IconArrowRight, onClick: () => menu?.el.click() },
       ]}
     />
   );
 }
 
-/** The window's own tab: its address is the window's; the second tab beside it (v0.80.3) lives here. */
+/** The window's own tab: its address is the window's. */
 function MainTab({ front, slot }: { front: boolean; slot: HTMLElement | null }) {
-  const { t } = useTranslation();
   const location = useLocation();
-  // The second tab (v0.80.3): open beside whatever screen the window shows; closed only by its own «×».
-  const side = useTwin();
+  const navigate = useNavigate();
+  // Its second screen (v0.80.3): open beside whatever screen the window shows; closed only by a half's «×».
+  const side = useTwin(MAIN_TAB);
   const twin = !!side;
   useEffect(() => {
     if (!twin && front) setActivePane('main');
   }, [twin, front]);
   useEffect(() => noteTab(MAIN_TAB, { path: location.pathname + location.search }), [location.pathname, location.search]);
+  // «Открыть рядом» from the right half comes here (v1.43).
+  useHalfGo(halfKey(MAIN_TAB, false), navigate);
   return (
     <>
       <ScrollManager active={front} />
       {front && <FrontTabParts slot={slot} />}
-          {/* The screen decides its width (desk.css): the board the whole window, a job two columns, a form one. */}
-          <div className="page-shell" data-page={twin ? 'twin' : deskPage(location.pathname)}>
-            <div className="desk-page">
-              <PreviewNotice />
-              {twin ? (
-                // Two jobs in one window: each pane scrolls by itself; the keys act in the one last clicked.
-                <div className="desk-twin">
-                  <section className="desk-twin-pane" data-pane="main" onPointerDownCapture={() => setActivePane('main')} onFocusCapture={() => setActivePane('main')}>
-                    <DeskPaneContext.Provider value={MAIN_PANE}>
-                      <ErrorBoundary resetKey={deskScreenKey(location.pathname)}>
-                        <div key={deskScreenKey(location.pathname)} className="page-enter">
-                          <AppRoutes location={location} />
-                        </div>
-                      </ErrorBoundary>
-                    </DeskPaneContext.Provider>
-                  </section>
-                  <section className="desk-twin-pane" data-pane="side" aria-label={t('desk.twin')} onPointerDownCapture={() => setActivePane('side')} onFocusCapture={() => setActivePane('side')}>
-                    <SidePane start={side} />
-                  </section>
+      {/* The screen decides its width (desk.css): the board the whole window, a job two columns, a form one. */}
+      <div className="page-shell" data-page={twin ? 'twin' : deskPage(location.pathname)}>
+        <div className="desk-page">
+          <PreviewNotice />
+          <TabWindow
+            tab={MAIN_TAB}
+            start={side}
+            // Two halves: each scrolls by itself, the keys act in the one last clicked.
+            ownPane={twin ? MAIN_PANE : null}
+            own={
+              <ErrorBoundary resetKey={deskScreenKey(location.pathname)}>
+                <div key={deskScreenKey(location.pathname)} className="page-enter" data-pane-page={deskPage(location.pathname)}>
+                  <AppRoutes location={location} />
                 </div>
-              ) : (
-                <ErrorBoundary resetKey={deskScreenKey(location.pathname)}>
-                  <div key={deskScreenKey(location.pathname)} className="page-enter">
-                    <AppRoutes location={location} />
-                  </div>
-                </ErrorBoundary>
-              )}
-            </div>
-          </div>
+              </ErrorBoundary>
+            }
+          />
+        </div>
+      </div>
     </>
   );
+}
+
+/**
+ * ← → on a PC — the tab beside (v1.43, the owner's note #38: «добавить горячую клавишу — стрелки на клавиатуре влево,
+ * вправо — для перемещения между вкладками»): not in a field or anything that moves with ← → itself (`OWN_ARROWS`), not under a
+ * sheet, a photo or the customer's lock, not when the key was already taken (a voice's seek). On the tabs' strip the focus
+ * goes along with it.
+ */
+function useTabArrows() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return;
+      const el = e.target instanceof Element ? e.target : null;
+      if (el?.closest(OWN_ARROWS) || sheetOpen() || document.documentElement.hasAttribute('data-client-lock')) return;
+      const { tabs, active } = deskTabs();
+      if (tabs.length < 2) return;
+      const next = tabs[tabs.findIndex((tab) => tab.id === active) + (e.key === 'ArrowLeft' ? -1 : 1)];
+      if (!next) return;
+      e.preventDefault();
+      const onStrip = !!el?.closest('.desk-tab-chip');
+      focusTab(next.id);
+      if (onStrip) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-tab-chip="${next.id}"]`)?.focus());
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
 }
 
 function DesktopShell() {
@@ -764,11 +917,15 @@ function DesktopShell() {
   useDeskShell();
   useDeskWheel();
   const front = tabs.tabs.find((tab) => tab.id === tabs.active) ?? tabs.tabs[0];
-  // The tab in front: its keys act, its scroll comes back, the window says its title.
+  // The tab in front: its keys act (its own screen's, split or not), its scroll comes back, the window says its title.
   useLayoutEffect(() => {
-    if (tabs.active !== MAIN_TAB) setActivePane(tabs.active);
+    setActivePane(tabs.active === MAIN_TAB ? 'main' : tabs.active);
     window.scrollTo(0, scrollOfTab(tabs.active));
   }, [tabs.active]);
+  // A tab gone (closed, or made room for a newer one): its second screen is not kept (v1.43).
+  const ids = tabs.tabs.map((tab) => tab.id).join(',');
+  useEffect(() => forgetTwins(ids.split(',')), [ids]);
+  useTabArrows();
   useEffect(() => {
     if (front?.title) document.title = window.matchMedia('(display-mode: standalone)').matches ? front.title : `${front.title} — MyGarage`;
   }, [front?.title, tabs.active]);

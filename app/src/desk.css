@@ -1421,37 +1421,47 @@ html.desk .job-desk-main .job-panel > .chip-row {
 }
 /* ---------- Two jobs side by side (v0.80) ----------
    «Заказ рядом» on a job: the window in two panes — the job, and beside it a new one (then that job). Each pane scrolls
-   by itself, with its own toolbar; a job in a pane is one column (the car, then the lines; its tiles behind «…»). */
+   by itself, with its own toolbar; a job in a pane is one column (the car, then the lines; its tiles behind «…»).
+   v1.43 (the owner's note #39: «при разделении экрана оба экрана должны быть одинаковыми; между ними должна быть линия,
+   которую можно было бы двигать, меняя ширину»): any tab splits; both halves have the same bar, so their screens start at
+   the same height; the line between them moves (`--twin-at` — the left half's share; each half at least 360 px). */
 html.desk .page-shell[data-page='twin'] {
   --page-max: 100000px;
   padding-bottom: 0;
+  /* The halves fill the window under its tabs: the window itself does not scroll. */
+  min-height: 0;
+}
+/* The tab's screen whole: the halves' boxes are not drawn — the screen lays out as it always did (and stays mounted when
+   the window splits). */
+html.desk .desk-solo {
+  display: contents;
 }
 html.desk .desk-twin {
+  /* The window's tabs over the halves (kept here: inside a half the name means its own bar). */
+  --twin-outer: var(--desk-tabs-h, 0px);
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  height: 100dvh;
+  grid-template-columns: minmax(0, clamp(360px, var(--twin-at, 50%), calc(100% - 360px))) minmax(0, 1fr);
+  height: calc(100dvh - var(--twin-outer));
   margin: 0 calc(-1 * var(--page-pad));
 }
 html.desk .desk-twin-pane {
+  --twin-bar: 44px;
+  /* What sticks inside a half (its toolbar, a job's tabs, a table's head) sticks under the half's own bar. */
+  --desk-tabs-h: var(--twin-bar);
   position: relative;
   min-width: 0;
-  height: 100dvh;
+  height: 100%;
   padding: 0 var(--page-pad) 24px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
-html.desk .desk-twin-pane + .desk-twin-pane {
-  box-shadow: inset 0.5px 0 0 var(--app-hairline);
-}
 /* Nothing of a pane scrolls sideways (v0.80.3: a job's pane showed a bar of its own under it). */
 html.desk .desk-twin-pane {
   overflow-x: hidden;
 }
-/* The second tab's own bar (v0.80.3): its places and «×», over its screen's toolbar — both stay at the top. */
-html.desk .desk-twin-pane[data-pane='side'] {
-  --twin-bar: 44px;
-}
+/* A half's own bar (v0.80.3; v1.43 — over both): its places and «×», over its screen's toolbar — both stay at the top. */
 html.desk .desk-twin-bar {
   position: sticky;
   top: 0;
@@ -1501,17 +1511,79 @@ html.desk .desk-twin-close:hover {
   color: var(--mantine-color-text);
   background: var(--app-fill);
 }
-html.desk .desk-twin-pane[data-pane='side'] .desk-bar {
-  top: var(--twin-bar);
+/* The line between the halves (v1.43): a hairline with a grip in its middle; under the mouse, held or in focus — stronger.
+   Its whole 13 px take the mouse (the cursor says it moves sideways); a double click — half and half. */
+html.desk .desk-twin-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: clamp(360px, var(--twin-at, 50%), calc(100% - 360px));
+  z-index: 62;
+  width: 13px;
+  transform: translateX(-50%);
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
 }
-html.desk .desk-twin-pane[data-pane='side'] .job-desk .job-tabs,
-html.desk .desk-twin-pane[data-pane='side'] .dt th {
-  top: calc(var(--app-nav-h) + var(--twin-bar));
+html.desk .desk-twin-line::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  width: 3px;
+  background: var(--app-hairline);
+  transform: scaleX(0.34);
+  transition:
+    transform var(--dur-1) var(--ease-out),
+    background-color var(--dur-1) var(--ease-out);
+}
+html.desk .desk-twin-line::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 5px;
+  height: 36px;
+  margin-top: -18px;
+  border-radius: 3px;
+  background: var(--app-label-3);
+  opacity: 0.5;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+html.desk .desk-twin-line:hover::before,
+html.desk .desk-twin-line:focus-visible::before,
+html.desk .desk-twin-line[data-drag]::before {
+  background: var(--app-label-3);
+  transform: none;
+}
+html.desk .desk-twin-line:hover::after,
+html.desk .desk-twin-line:focus-visible::after,
+html.desk .desk-twin-line[data-drag]::after {
+  opacity: 1;
+}
+html.desk .desk-twin-line:focus-visible::after {
+  outline: 2px solid var(--mantine-color-cobalt-6);
+  outline-offset: 2px;
+}
+/* While the line moves: the cursor stays the line's, nothing under it lights up or gets selected. */
+html.desk[data-twin-resizing],
+html.desk[data-twin-resizing] * {
+  cursor: col-resize !important;
+}
+html.desk[data-twin-resizing] body {
+  user-select: none;
+}
+html.desk[data-twin-resizing] .desk-twin-pane {
+  pointer-events: none;
 }
 /* WhatsApp in a pane: its chats and chat within the pane's height (under its bars), the list narrower. */
 html.desk .desk-twin .wa-desk {
   grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
-  height: calc(100dvh - var(--app-nav-h, 64px) - 48px - var(--twin-bar, 0px) - var(--desk-tabs-h, 0px));
+  height: calc(100dvh - var(--twin-outer, 0px) - var(--app-nav-h, 64px) - 48px - var(--twin-bar, 0px));
+}
+html.desk .desk-twin .job-chat {
+  height: calc(100dvh - var(--twin-outer, 0px) - var(--app-nav-h, 64px) - 96px - var(--twin-bar, 0px));
 }
 html.desk .desk-twin .job-body.job-desk {
   grid-template-columns: minmax(0, 1fr);
@@ -2572,6 +2644,23 @@ html.desk .desk-tab-chip[data-active] {
   font-weight: 600;
   background: var(--app-card);
   border-color: var(--app-hairline);
+}
+/* Just opened behind (v1.43, #38: «вкладка должна появиться, а я чтобы остался на месте»): it comes up where it lands,
+   tinted a moment, so the eye finds it without the screen changing. */
+html.desk .desk-tab-chip[data-fresh] {
+  animation: desk-tab-fresh var(--dur-4) var(--ease-out) backwards;
+}
+@keyframes desk-tab-fresh {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    background-color: var(--app-fill);
+  }
+  60% {
+    opacity: 1;
+    transform: none;
+    background-color: var(--app-fill);
+  }
 }
 html.desk .desk-tab-chip:focus-visible {
   outline: 2px solid var(--mantine-color-cobalt-6);

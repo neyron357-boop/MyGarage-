@@ -33,6 +33,8 @@ export interface DeskPaneInfo {
   back?: () => void;
   /** At the pane's first screen: «Назад» closes it (an × then). */
   closes?: boolean;
+  /** The tab's second screen (v1.43: every tab may have one) — its title is not the tab's. */
+  side?: boolean;
 }
 export const DeskPaneContext = createContext<DeskPaneInfo | null>(null);
 export const useDeskPane = () => useContext(DeskPaneContext);
@@ -98,9 +100,17 @@ export function deskScreenKey(pathname: string): string {
 
 /**
  * Is a sheet, a dialog or a menu open? Keys of the page wait while one is (they would act behind it). A closed modal
- * keeps its root in the page; an open one has its content (as `ui/escapeTop.ts` finds the top one).
+ * keeps its root in the page; an open one has its content (as `ui/escapeTop.ts` finds the top one). v1.43: a layer of its
+ * own over the window (a photo, a video, a PDF, the Job card, the camera) too — Backspace and ← → are its, not the page's.
  */
-export const sheetOpen = () => !!document.querySelector('.mantine-Modal-content, .mantine-Menu-dropdown, .mantine-Popover-dropdown');
+export const sheetOpen = () => !!document.querySelector('.mantine-Modal-content, .mantine-Menu-dropdown, .mantine-Popover-dropdown, [aria-modal="true"]');
+
+/**
+ * What ← → act on themselves (v1.43): a field, a slider, a list of choices, a player, the line between the two screens.
+ * Over anything else ← → go to the tab beside (App.tsx `useTabArrows`).
+ */
+export const OWN_ARROWS =
+  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), video, audio, [role="slider"], [role="separator"], [role="listbox"], [role="option"], [role="menu"], [role="menuitem"], [role="radiogroup"], [role="radio"], [role="grid"], [role="tree"], [role="combobox"], [role="spinbutton"], [role="tablist"]:not(.desk-tabs)';
 
 /**
  * Keys on a PC: what the hand on the keyboard reaches without the mouse. Not in a field (Mantine skips inputs),
@@ -156,6 +166,14 @@ export function DeskKeys() {
       t('desk.keyLines'),
     ],
     [<Kbd key="esc">Esc</Kbd>, t('desk.keyClose')],
+    // v1.43 (the owner's notes #37, #38): Backspace — «Назад»; ← → — the tab beside.
+    [<Kbd key="bs">Backspace</Kbd>, t('common.back')],
+    [
+      <>
+        <Kbd>←</Kbd> <Kbd>→</Kbd>
+      </>,
+      t('desk.keyTabs'),
+    ],
     [<Kbd key="q">?</Kbd>, t('desk.keys')],
   ];
   return (

@@ -80,12 +80,19 @@ const scrolls = new Map<string, number>();
 export const scrollOfTab = (id: string): number => scrolls.get(id) ?? 0;
 
 let seq = 0;
-/** A new tab at this address — in front (a click on «Открыть в новой вкладке»), or behind (the wheel, Ctrl+click). */
-export function openTab(path: string, { front = true }: { front?: boolean } = {}): string {
+/** When each tab was opened in this window: a new one shows itself on the strip a moment (App.tsx `DeskTabStrip`). */
+const born = new Map<string, number>();
+export const bornAt = (id: string): number => born.get(id) ?? 0;
+/**
+ * A new tab at this address — behind, the screen in front stays (a right click's «Открыть в новой вкладке», the wheel,
+ * Ctrl+click: v1.43, the owner's note #38: «при открытии новой вкладки вкладка должна появиться, а я чтобы остался на месте»),
+ * or in front (＋). It goes after the last one (#38: «каждая новая вкладка должна появиться после предыдущей»), not beside the
+ * one in front — five opened from one list stand in the order they were opened.
+ */
+export function openTab(path: string, { front = false }: { front?: boolean } = {}): string {
   const id = `t${Date.now().toString(36)}${(seq++).toString(36)}`;
-  let tabs = [...state.tabs];
-  const at = tabs.findIndex((t) => t.id === state.active);
-  tabs.splice(at + 1, 0, { id, path });
+  let tabs = [...state.tabs, { id, path }];
+  born.set(id, Date.now());
   // Too many: the oldest one behind goes.
   while (tabs.length > MOST) {
     const old = tabs.find((t) => t.id !== MAIN_TAB && t.id !== state.active && t.id !== id);
@@ -104,8 +111,11 @@ export function focusTab(id: string) {
   set({ ...state, active: id });
 }
 
-/** A tab closed: the one beside it comes to the front (the window's own tab closed — the next one's address is its). */
-export function closeTab(id: string): { mainTo?: string } {
+/**
+ * A tab closed: the one beside it comes to the front (the window's own tab closed — the next one's address is its; `from` —
+ * that tab, whose second screen the window's tab takes: deskTwin `handTwin`).
+ */
+export function closeTab(id: string): { mainTo?: string; from?: string } {
   const at = state.tabs.findIndex((t) => t.id === id);
   if (at < 0 || state.tabs.length < 2) return {};
   scrolls.delete(id);
@@ -113,7 +123,7 @@ export function closeTab(id: string): { mainTo?: string } {
     // The window's tab stays the window's: it takes the next tab's address, that tab goes.
     const next = state.tabs[at + 1] ?? state.tabs[at - 1];
     set({ tabs: state.tabs.filter((t) => t.id !== next.id).map((t) => (t.id === MAIN_TAB ? { ...t, path: next.path, title: next.title } : t)), active: MAIN_TAB });
-    return { mainTo: next.path };
+    return { mainTo: next.path, from: next.id };
   }
   const tabs = state.tabs.filter((t) => t.id !== id);
   const active = state.active === id ? (tabs[at] ?? tabs[at - 1]).id : state.active;

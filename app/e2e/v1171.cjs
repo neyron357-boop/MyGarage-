@@ -78,9 +78,16 @@ const seed = (page) =>
   await p.locator('.desk-tabs').waitFor();
   await p.waitForTimeout(800);
   const front = () => p.locator('.desk-tab:not([style*="none"])');
-  check((await p.locator('.desk-tab-chip').count()) === 2 && (await front().getAttribute('data-tab')) !== 'main', 'PC: a job’s right click — «Открыть в новой вкладке»: a new tab in front');
-  const car = (await rows.first().locator('.title').innerText()).trim();
-  check((await front().locator('.desk-title').innerText()).includes(car), `PC: … the job open in it (${car})`);
+  // v1.43 (the owner's note #38): the new tab comes behind — «По месяцам» stays in front.
+  check((await p.locator('.desk-tab-chip').count()) === 2 && (await front().getAttribute('data-tab')) === 'main', 'PC: a job’s right click — «Открыть в новой вкладке»: a new tab behind (v1.43)');
+  await p.locator('.desk-tab-chip').last().click();
+  // (A list row ties a number to its word with a no-break space — «RX 350»; the job's title has a plain one.)
+  const car = (await rows.first().locator('.title').innerText()).replace(/\s+/g, ' ').trim();
+  // (A tab opened behind draws its job when it can: wait for it rather than a fixed moment.)
+  const shown = await p
+    .waitForFunction((c) => [...document.querySelectorAll('.desk-tab')].some((el) => el.style.display !== 'none' && (el.querySelector('.desk-title')?.textContent ?? '').replace(/\s+/g, ' ').includes(c)), car, { timeout: 8000 })
+    .then(() => true, () => false);
+  check(shown, `PC: … the job open in it (${car})`);
   check((await p.evaluate(() => location.hash)).startsWith('#/money/months'), 'PC: … «По месяцам» stays in the window’s own tab');
   await p.screenshot({ path: `${OUT}/pc-02-job-tab.png` });
   await p.locator('[data-tab-chip="main"]').click();

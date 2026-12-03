@@ -1,5 +1,5 @@
 import { ActionIcon, Box, Button, Group, Modal, Stack } from '@mantine/core';
-import { IconAdjustmentsHorizontal, IconArchive, IconArrowBackUp, IconArrowRight, IconCheck, IconChevronRight, IconFilter, IconFilterFilled, IconLayoutGrid, IconX, IconCar, IconExternalLink, IconLayoutKanban, IconPlus, IconUserDollar } from '@tabler/icons-react';
+import { IconAdjustmentsHorizontal, IconArchive, IconArrowBackUp, IconArrowRight, IconCheck, IconChevronRight, IconFilter, IconFilterFilled, IconLayoutGrid, IconX, IconCar, IconExternalLink, IconLayoutColumns, IconLayoutKanban, IconPlus, IconUserDollar } from '@tabler/icons-react';
 import { boardMatches } from '../../domain/boardSearch';
 import { jobOpenedAt } from '../../ui/recentJobs';
 import { SearchResults } from '../search/SearchPage';
@@ -27,6 +27,7 @@ import { StockCar } from '../../ui/StockCar';
 import { DataTable, type Column } from '../../ui/DataTable';
 import { DeskMenu, type DeskMenuItem } from '../../ui/desk';
 import { openTab } from '../../ui/deskTabs';
+import { useOpenBeside } from '../../ui/deskTwin';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { LazySheet } from '../../ui/lazy';
 import { checkForUpdate } from '../../ui/pwa';
@@ -127,6 +128,8 @@ function DeskArchive({ jobs, byHand, covers, onBack }: { jobs: Job[]; byHand: Se
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; j: Job } | null>(null);
+  // v1.43: the job in the other half of the window — the archive stays.
+  const beside = useOpenBeside();
   const open = (j: Job) => navigate(`/orders/${j.b.order.id}`);
   const name = (j: Job) => [j.b.vehicle.make, j.b.vehicle.model].filter(Boolean).join(' ') || `№${j.b.order.number}`;
   const who = (j: Job) => {
@@ -196,6 +199,7 @@ function DeskArchive({ jobs, byHand, covers, onBack }: { jobs: Job[]; byHand: Se
         { key: 'open', label: t('common.open'), icon: IconArrowRight, onClick: () => open(menu.j) },
         // The PC's own tabs (v0.89).
         { key: 'tab', label: t('desk.openInTab'), icon: IconExternalLink, onClick: () => void openTab(`/orders/${menu.j.b.order.id}`) },
+        { key: 'beside', label: t('desk.openBeside'), icon: IconLayoutColumns, onClick: () => beside(`/orders/${menu.j.b.order.id}`) },
         ...(byHand.has(menu.j.b.order.id) ? [{ key: 'back', label: t('board.unarchive'), icon: IconArrowBackUp, onClick: () => onBack(menu.j.b) }] : []),
       ]
     : [];
