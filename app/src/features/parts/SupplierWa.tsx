@@ -51,10 +51,12 @@ export function SupplierWaRow({ id }: { id: string }) {
               <IconBrandWhatsapp size={15} stroke={2} aria-hidden />
               {s.waBy === 'hand' ? t('supWa.hand') : t('supWa.okNumber', { number: formatPhone(w.to!) })}
             </>
-          ) : w.state === 'none' ? (
-            t('supWa.noneLong')
           ) : (
-            t('supWa.unknown')
+            // A status, not an empty field (Л18): its symbol, small and grey.
+            <>
+              <IconBrandWhatsapp size={15} stroke={2} aria-hidden />
+              {w.state === 'none' ? t('supWa.noneLong') : t('supWa.unknown')}
+            </>
           )}
         </span>
         {waCan() && (

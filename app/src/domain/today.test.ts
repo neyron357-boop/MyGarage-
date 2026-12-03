@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dubaiAt, shiftDay, whenParts } from './dates';
+import { dubaiAt, dueShort, shiftDay, whenParts } from './dates';
 import { jobProfit } from './profit';
 import { parseCsv, sameSupplier, suppliersFromRows } from './supplierSheet';
 import { todayTasks, wasOilService, type OpenJob, type PastJob } from './today';
@@ -38,6 +38,13 @@ describe('dates for promises', () => {
     expect(whenParts(dubaiAt('2026-11-11', 18), 'en', NOW).day).toBe('yesterday');
     expect(whenParts(dubaiAt('2026-11-16', 18), 'en', NOW).day).toBe('Mon');
     expect(whenParts(dubaiAt('2026-11-30', 18), 'ru', NOW)).toEqual({ day: '30/11', time: '18:00', today: false });
+  });
+  it('a booking on the board always says its day (Д4)', () => {
+    expect(dueShort(dubaiAt('2026-11-12', 22, 49), 'ru', NOW)).toBe('сегодня 22:49');
+    expect(dueShort(dubaiAt('2026-11-13', 10), 'ru', NOW)).toBe('завтра 10:00');
+    expect(dueShort(dubaiAt('2026-11-11', 10), 'en', NOW)).toBe('yesterday 10:00');
+    expect(dueShort(dubaiAt('2026-11-30', 9), 'ru', NOW)).toBe('30/11 09:00');
+    expect(dueShort(dubaiAt('2026-11-16', 9), 'ru', NOW)).toMatch(/^пн 09:00$/);
   });
 });
 

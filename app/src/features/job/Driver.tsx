@@ -1,5 +1,5 @@
 import { ActionIcon, Box, Button, Group, Modal, Stack, Text, TextInput, UnstyledButton } from '@mantine/core';
-import { IconBrandWhatsapp, IconCar, IconPencil, IconPhone, IconSteeringWheel, IconX } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconCar, IconPencil, IconPhone, IconPlus, IconSteeringWheel, IconX } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -76,12 +76,13 @@ export function DriverFields({
   const exact = value.phone.trim() ? normalizePhone(value.phone) : null;
   return (
     <>
+      {/* The customer's form and the driver's are one form (Л3): the phone first, then the name. */}
       <RowGroup mt={0}>
-        <FormRow label={t('driver.name')}>
-          <TextInput aria-label={`${t('driver.title')}: ${t('driver.name')}`} placeholder={t('driver.namePlaceholder')} value={value.name} onChange={(e) => onChange({ ...value, name: e.currentTarget.value })} autoComplete="off" autoCapitalize="words" w="100%" />
-        </FormRow>
         <FormRow label={t('driver.phone')}>
           <TextInput aria-label={`${t('driver.title')}: ${t('driver.phone')}`} type="tel" inputMode="tel" placeholder="050 123 4567" value={value.phone} onChange={(e) => onChange({ ...value, phone: e.currentTarget.value })} autoComplete="off" w="100%" />
+        </FormRow>
+        <FormRow label={t('driver.name')}>
+          <TextInput aria-label={`${t('driver.title')}: ${t('driver.name')}`} placeholder={t('driver.namePlaceholder')} value={value.name} onChange={(e) => onChange({ ...value, name: e.currentTarget.value })} autoComplete="off" autoCapitalize="words" w="100%" />
         </FormRow>
       </RowGroup>
       {found.length > 0 && (
@@ -131,9 +132,10 @@ export function DriverLine({ driver, company, open, onOpen }: { driver?: JobDriv
   if (!driver) {
     if (!company || !open) return null;
     return (
-      <UnstyledButton className="job-line job-complaint job-driver" mt="sm" onClick={onOpen} aria-label={t('driver.title')}>
-        <IconSteeringWheel size={18} stroke={1.8} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden />
-        <Text size="sm" c="dimmed">
+      // «＋ Водитель» — an action, as «＋ Новая машина» (З4: a grey label alone read as a field left empty).
+      <UnstyledButton className="job-line job-complaint job-driver" mt="sm" onClick={onOpen} aria-label={t('driver.title')} data-driver-add>
+        <IconPlus size={18} stroke={2} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden />
+        <Text size="sm" c="var(--mantine-color-text)">
           {t('driver.title')}
         </Text>
       </UnstyledButton>
@@ -156,10 +158,10 @@ export function DriverLine({ driver, company, open, onOpen }: { driver?: JobDriv
       </UnstyledButton>
       {driver.phone && (
         <Group gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
-          <ActionIcon component="a" href={whatsappUrl(driver.phone, '')} target="_blank" rel="noopener" variant="light" color="green" size={36} radius="xl" aria-label="WhatsApp">
+          <ActionIcon component="a" href={whatsappUrl(driver.phone, '')} target="_blank" rel="noopener" variant="light" color="gray" size={36} radius="xl" aria-label="WhatsApp">
             <IconBrandWhatsapp size={19} />
           </ActionIcon>
-          <ActionIcon component="a" href={`tel:${driver.phone}`} variant="light" color="green" size={36} radius="xl" aria-label={t('customer.call')}>
+          <ActionIcon component="a" href={`tel:${driver.phone}`} variant="light" color="gray" size={36} radius="xl" aria-label={t('customer.call')}>
             <IconPhone size={18} />
           </ActionIcon>
         </Group>
@@ -254,8 +256,8 @@ function DriverChoices({ order, onDone }: { order: JobFor; onDone: () => void })
       <Box>
         <DriverFields value={typed} onChange={setTyped} onPick={(d) => void pick(d)} customerId={order.customerId} vehicleId={order.vehicleId} except={cur?.id} suggest={!editing} />
       </Box>
-      <Button fullWidth loading={busy} disabled={!ready} onClick={() => void save()}>
-        {editing ? t('common.save') : t('driver.add')}
+      <Button fullWidth size="lg" loading={busy} disabled={!ready} onClick={() => void save()}>
+        {t('common.save')}
       </Button>
       {editing && (
         <Button

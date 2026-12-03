@@ -18,13 +18,10 @@ export const ACCENT_COLOR: Record<Accent, string> = { graphite: 'dark', blue: 'b
 const KEY = 'mygarage.accent.v2';
 const EVENT = 'mygarage:accent';
 
+// v1.39 (design audit 02/12, Р3): the picker is gone from «Оформление» — the app is graphite (DESIGN.md), and a colour chosen
+// on this device before does not stay stuck on with nothing to change it back.
 function read(): Accent {
-  try {
-    const v = localStorage.getItem(KEY);
-    return (ACCENTS as readonly string[]).includes(v ?? '') ? (v as Accent) : 'graphite';
-  } catch {
-    return 'graphite';
-  }
+  return 'graphite';
 }
 
 let current: Accent | undefined;

@@ -24,6 +24,12 @@ import { useMediaQuery } from '@mantine/hooks';
 import {
   IconActivityHeartbeat,
   IconAlertTriangle,
+  IconBolt,
+  IconDots,
+  IconDroplet,
+  IconPackage,
+  IconSpeakerphone,
+  IconTruck,
   IconArrowDownLeft,
   IconBuildingStore,
   IconCategory,
@@ -61,7 +67,7 @@ import { blobToDataUrl } from '../../services/media';
 import { saveCategory, saveSettings, saveTemplate } from '../../services/settings';
 import { positionName } from '../../domain/payroll';
 import { EmployeeSheet, newEmployee, usePositions } from '../money/Employee';
-import { ConfirmModal, List, ListRow, MoneyInput, PageHeader, PageSkeleton, StickyBar, Tip, PersonAvatar } from '../../ui/components';
+import { ConfirmModal, List, ListRow, Money, MoneyInput, PageHeader, PageSkeleton, StickyBar, Tip, PersonAvatar } from '../../ui/components';
 import { formatBytes, insecureContext, requestPersistence, useBackupAge, useStorageInfo } from '../../ui/device';
 import { useAction, useLang, usePhone, useSettings } from '../../ui/hooks';
 import { useInstall } from '../../ui/pwa';
@@ -126,7 +132,8 @@ function BusinessTab({ s }: { s: Settings }) {
               <IconBuildingStore size={30} />
             </ThemeIcon>
           )}
-          <Group gap="xs">
+          {/* «Удалить» beside «Загрузить логотип», on its line (Р8: it fell under it, out of line). */}
+          <Group gap="xs" wrap="nowrap">
             <FileButton accept="image/png,image/jpeg" onChange={(f) => f && run(async () => set({ logoDataUrl: await blobToDataUrl(f) }))}>
               {(props) => (
                 <Button variant="default" size="sm" {...props}>
@@ -174,7 +181,8 @@ function RulesTab({ s }: { s: Settings }) {
           <NumberInput label={t('settings.vatRate')} suffix=" %" decimalScale={2} value={v.vatRateBp / 100} onChange={(x) => set({ vatRateBp: Math.round(Number(x) * 100) })} />
           <NumberInput label={t('settings.markup')} suffix=" %" value={v.defaultMarkupBp / 100} onChange={(x) => set({ defaultMarkupBp: Math.round(Number(x) * 100) })} />
           <MoneyInput label={t('settings.laborRate')} value={v.laborRateFils} onChange={(x) => set({ laborRateFils: x ?? 0 })} />
-          <Switch mt={{ sm: 'xl' }} label={t('settings.pricesIncludeVat')} checked={v.pricesIncludeVat} onChange={(e) => set({ pricesIncludeVat: e.currentTarget.checked })} />
+          {/* The switch at the right, as everywhere in the app (Р5: it stood left of its words). */}
+          <Switch mt={{ sm: 'xl' }} labelPosition="left" className="switch-row" label={t('settings.pricesIncludeVat')} checked={v.pricesIncludeVat} onChange={(e) => set({ pricesIncludeVat: e.currentTarget.checked })} />
         </SimpleGrid>
       </Card>
       <Card title={t('settings.protection')} description={t('settings.protectionHint')}>
@@ -212,6 +220,11 @@ function TextsTab({ s }: { s: Settings }) {
           <Textarea key={lang} label={lang === 'ru' ? 'Русский' : 'English'} autosize minRows={3} value={v[key][lang] ?? ''} onChange={(e) => setV({ ...v, [key]: { ...v[key], [lang]: e.currentTarget.value } })} />
         ))}
       </SimpleGrid>
+      {key === 'warrantyText' && (
+        <Text size="xs" c="dimmed" mt={8}>
+          {t('settings.warrantyKeys')}
+        </Text>
+      )}
     </Card>
   );
   return (
@@ -279,7 +292,7 @@ function TemplateEditor({ tpl, onClose }: { tpl: JobTemplate | null; onClose: ()
               <Text size="xs" fw={700} c="dimmed">
                 #{i + 1}
               </Text>
-              <ActionIcon color="red" variant="subtle" onClick={() => setV({ ...v, items: v.items.filter((_, j) => j !== i) })} aria-label={t('common.delete')}>
+              <ActionIcon color="gray" variant="subtle" onClick={() => setV({ ...v, items: v.items.filter((_, j) => j !== i) })} aria-label={t('common.delete')}>
                 <IconTrash size={16} />
               </ActionIcon>
             </Group>
@@ -349,8 +362,9 @@ function PricesTab() {
             title={lang === 'ru' ? tpl.titleRu : tpl.titleEn}
             subtitle={`${t('settings.lines', { n: tpl.items.length })}${tpl.active ? '' : ` · ${t('settings.inactive')}`}`}
             right={
-              <Text size="sm" fw={600} className="tnum" style={{ whiteSpace: 'nowrap' }}>
-                {formatAed(tpl.items.reduce((s, i) => s + Math.round(i.qty * i.unitPriceFils), 0))}
+              // v1.39 (design audit 02/12, С5): a sum as the app writes sums — the fils and «AED» a step quieter.
+              <Text span fz={15} className="tnum">
+                <Money fils={tpl.items.reduce((s, i) => s + Math.round(i.qty * i.unitPriceFils), 0)} />
               </Text>
             }
           />
@@ -360,6 +374,19 @@ function PricesTab() {
     </Stack>
   );
 }
+
+const CAT_ICON: Record<string, typeof IconCategory> = {
+  parts: IconPackage,
+  consumables: IconDroplet,
+  rent: IconBuildingStore,
+  utilities: IconBolt,
+  salaries: IconUsers,
+  tools: IconTool,
+  marketing: IconSpeakerphone,
+  incidents: IconAlertTriangle,
+  subcontract: IconTruck,
+  other: IconDots,
+};
 
 function CategoriesTab() {
   const { t } = useTranslation();
@@ -382,7 +409,11 @@ function CategoriesTab() {
             chevron
             left={
               <ThemeIcon variant="light" color={c.active ? 'cobalt' : 'gray'} size={38} radius="md">
-                <IconCategory size={19} />
+                {/* Each category its own symbol (Р10: one grid symbol for all of them). */}
+                {(() => {
+                  const I = CAT_ICON[c.code] ?? IconCategory;
+                  return <I size={19} />;
+                })()}
               </ThemeIcon>
             }
             title={lang === 'ru' ? c.nameRu : c.nameEn}
@@ -743,7 +774,8 @@ export function SettingsPage() {
       ) : (
         <Grid gutter="xl">
           <Grid.Col span={3}>
-            <Box className="surface" p={6} style={{ position: 'sticky', top: 'calc(var(--app-nav-h) + env(safe-area-inset-top, 0px) + 16px)' }}>
+            {/* Sticks where it stands (П8: its offset, 10 px under its place, moved it on the pages long enough to scroll). */}
+            <Box className="surface settings-menu" p={6} style={{ position: 'sticky', top: 'calc(var(--app-nav-h) + env(safe-area-inset-top, 0px) + 6px)' }}>
               {TABS.map((x) => (
                 <NavLink key={x.key} component="button" active={tab === x.key} label={tabLabel(x.key)} leftSection={<x.icon size={18} />} onClick={() => openTab(x.key)} style={{ borderRadius: 10 }} />
               ))}

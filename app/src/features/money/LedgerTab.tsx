@@ -145,7 +145,7 @@ function CreditLeft({ expenseId }: { expenseId: string }) {
           <Money fils={d.leftFils} c={d.leftFils > 0 ? 'orange.7' : 'green.7'} />
         </Stack>
         {d.leftFils > 0 && (
-          <Button variant="light" color="orange" onClick={() => setOpen(true)}>
+          <Button variant="light" color="gray" onClick={() => setOpen(true)}>
             {t('debt.payCredit')}
           </Button>
         )}
@@ -271,7 +271,8 @@ export function EntryDetails({
       undoToast(t('ledger.removed'), t('common.undo'), () => void restoreEntry(removed));
     });
   return (
-    <Modal opened={opened} onClose={onClose} title={entry.vendor ? `${label} · ${entry.vendor}` : label}>
+    // Whom it was paid to is said once (Л18: «Al Futtaim Parts» in the title and again in the sheet's own row).
+    <Modal opened={opened} onClose={onClose} title={entry.vendor && !entry.owedTo ? `${label} · ${entry.vendor}` : label}>
       <Stack gap="md">
         <Group justify="space-between" align="center" wrap="nowrap" gap="sm" mih={44}>
           {pricing ? (
@@ -386,13 +387,12 @@ export function EntryDetails({
         {live && entry.source === 'expense' && <BossSend expenseId={entry.id} />}
         {/* To the owner (v0.68): what it was, its photos and — money for a job — the job's invoice. */}
         {entry.source !== 'closing' && <ShareEntryButton entry={entry} label={label} />}
-        <Group justify="space-between">
-          {entry.orderId ? (
+        {/* Alone, «Удалить» stands in the middle under the buttons above (Л18: pushed to the right edge). */}
+        <Group justify={entry.orderId ? 'space-between' : 'center'}>
+          {entry.orderId && (
             <Button variant="light" data-route={`/orders/${entry.orderId}`} onClick={() => navigate(`/orders/${entry.orderId}`)}>
               {t('order.open')}
             </Button>
-          ) : (
-            <span />
           )}
           <Button variant="subtle" color="red" loading={busy} leftSection={<IconTrash size={18} />} onClick={() => void remove()}>
             {t('common.delete')}
@@ -474,7 +474,8 @@ export function LedgerTab() {
   const netOf = (list: LedgerEntry[]) => list.filter(moved).reduce((s, e) => s + (e.kind === 'in' ? e.amountFils : -e.amountFils), 0);
   // Under a line's sum: the cash after it; past the cash box — how it went; on credit — what is still owed on it.
   const after = (e: LedgerEntry) =>
-    e.purse === 'cash' ? `${t('ledger.cashShort')} ${formatAed(e.cashAfter).replace(/^-/, '−')}` : e.purse === 'credit' ? (e.leftFils ? t('debt.leftSum', { sum: formatAed(e.leftFils) }) : t('payment.paidFull')) : e.purse === 'outside' ? t('ledger.outsideShort') : t('ledger.cardShort');
+    // One meaning under the sum (Ф3): the cash after it, or what is still owed; a card or the owner's money is said on the left.
+    e.purse === 'cash' ? `${t('ledger.cashShort')} ${formatAed(e.cashAfter).replace(/^-/, '−')}` : e.purse === 'credit' ? (e.leftFils ? t('debt.leftSum', { sum: formatAed(e.leftFils) }) : t('payment.paidFull')) : '';
   // A line's mark: in — green, out — red, out on credit — orange (as in the expenses), a day closing — grey.
   const markColor = (e: LedgerEntry) => (e.kind === 'in' ? 'green' : e.purse === 'credit' ? 'orange' : 'red');
   const dayHead = (day: string, list: LedgerEntry[]) => {
@@ -587,7 +588,8 @@ export function LedgerTab() {
           ),
         };
       })}
-      columns={cols}
+      // No job on any line of the month — no «Заказ» column; «Что» takes its room (П4: an empty column, «Что» cut).
+      columns={rows.some((e) => e.vehicleId || e.orderId || whoOf(e)) ? cols : cols.filter((c) => c.key !== 'car')}
       rowKey={(e) => `${e.source}-${e.id}`}
       onRow={setOpen}
       label={t('money.book')}
@@ -653,10 +655,10 @@ export function LedgerTab() {
         </div>
 
         <Group gap="sm" grow>
-          <Button size="md" color="green" variant="light" leftSection={<IconArrowDownLeft size={20} />} onClick={() => setSheet({ kind: 'in' })}>
+          <Button size="md" color="gray" variant="light" leftSection={<IconArrowDownLeft size={20} color="var(--mantine-color-green-7)" />} onClick={() => setSheet({ kind: 'in' })}>
             {t('ledger.in')}
           </Button>
-          <Button size="md" color="red" variant="light" leftSection={<IconArrowUpRight size={20} />} onClick={() => setSheet({ kind: 'out' })}>
+          <Button size="md" color="gray" variant="light" leftSection={<IconArrowUpRight size={20} color="var(--mantine-color-red-7)" />} onClick={() => setSheet({ kind: 'out' })}>
             {t('ledger.out')}
           </Button>
         </Group>
@@ -771,9 +773,11 @@ export function LedgerTab() {
                         <Stack gap={0} align="flex-end">
                           {/* As a bank shows it: money in green with a plus, money out in the text's colour with a minus. */}
                           <Money fils={e.kind === 'in' ? e.amountFils : -e.amountFils} c={e.kind === 'in' ? 'green.7' : undefined} fw={600} signed />
-                          <Text size="10px" c={e.purse === 'credit' && e.leftFils ? 'orange.7' : 'dimmed'} fw={e.purse === 'credit' && e.leftFils ? 600 : undefined} className="tnum" style={{ whiteSpace: 'nowrap' }}>
-                            {after(e)}
-                          </Text>
+                          {after(e) && (
+                            <Text size="xs" c={e.purse === 'credit' && e.leftFils ? 'orange.7' : 'dimmed'} fw={e.purse === 'credit' && e.leftFils ? 600 : undefined} className="tnum" style={{ whiteSpace: 'nowrap' }}>
+                              {after(e)}
+                            </Text>
+                          )}
                         </Stack>
                       }
                     />

@@ -88,6 +88,8 @@ export function PapersPage() {
       <input ref={pick} type="file" accept="image/*,application/pdf" multiple hidden onChange={picked} data-papers-pick />
       <input ref={system} type="file" accept="image/*" capture="environment" hidden onChange={picked} />
       <Stack gap="lg" data-papers>
+        {/* Nothing read yet — no «0 прочитано» card (Ф9): the empty screen says what to do. */}
+        {c.all > 0 && (
         <div className="surface papers-card" data-papers-card>
           <div className="papers-big">
             <span className="tnum">{read}</span>
@@ -115,6 +117,7 @@ export function PapersPage() {
             </div>
           )}
         </div>
+        )}
         <SimpleGrid cols={2} spacing="sm">
           <Button size="lg" leftSection={<IconCamera size={20} />} onClick={() => (liveCameraAvailable() ? (setShot(0), setCam(true)) : system.current?.click())} data-papers-camera>
             {t('papers.shoot')}

@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Group, Select, SimpleGrid, Stack, Text, Timeline } from '@mantine/core';
+import { ActionIcon, Alert, Box, Button, Group, Select, SimpleGrid, Stack, Text, Timeline } from '@mantine/core';
 import { IconAlertTriangle, IconGauge, IconPencil, IconPlus, IconUser } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -56,9 +56,11 @@ export function VehiclePage() {
         eyebrow={t('vehicle.card')}
         title={`${v.make} ${v.model}${v.year ? ` ${v.year}` : ''}`}
         right={
-          <Button variant="default" leftSection={<IconPencil size={16} />} onClick={() => setEdit(true)}>
-            {t('common.edit')}
-          </Button>
+          // v1.39 (design audit 02/12, С7/К3): a round pencil, as on the staff page — the «✎ Изменить» capsule cut the title
+          // to «Desert Logistic…», «Lexus RX 350 2…».
+          <ActionIcon size={44} radius="xl" variant="default" className="glass" aria-label={t('common.edit')} onClick={() => setEdit(true)} data-edit>
+            <IconPencil size={20} />
+          </ActionIcon>
         }
       />
       {/* On a wide PC (v0.41) the card beside what it has; on a phone one after the other, as before. */}
@@ -136,7 +138,13 @@ export function VehiclePage() {
               ) : (
                 <List>
                   {orders.map((o) => (
-                    <ListRow key={o.id} data-route={`/orders/${o.id}`} onClick={() => navigate(`/orders/${o.id}`)} chevron title={`№${o.number} · ${formatDate(o.arrivedAt ?? o.createdAt)}`} subtitle={[o.complaint, o.driver ? o.driver.name || formatPhone(o.driver.phone) : ''].filter(Boolean).join(' · ') || undefined} right={<OrderStatus orderId={o.id} stage={o.stage} />} />
+                    <ListRow key={o.id} data-route={`/orders/${o.id}`} onClick={() => navigate(`/orders/${o.id}`)} chevron title={`№${o.number} · ${formatDate(o.arrivedAt ?? o.createdAt)}`} subtitle={
+                        // The step under the words, as on the customer's page (К4: on the right it squeezed the complaint to two lines).
+                        <Stack gap={4} align="flex-start">
+                          {(o.complaint || o.driver) && <span>{[o.complaint, o.driver ? o.driver.name || formatPhone(o.driver.phone) : ''].filter(Boolean).join(' · ')}</span>}
+                          <OrderStatus orderId={o.id} stage={o.stage} />
+                        </Stack>
+                      } />
                   ))}
                 </List>
               )}
@@ -171,9 +179,9 @@ export function VehiclePage() {
                     </Group>
                   ))}
                 </Stack>
-                <Group mt="md" align="flex-end" wrap="nowrap">
+                {/* The choice across the card, its button under it (К5: both squeezed in one row, the hint cut). */}
+                <Stack mt="md" gap="sm">
                   <Select
-                    style={{ flex: 1 }}
                     label={t('vehicle.changeOwner')}
                     placeholder={t('vehicle.pickOwner')}
                     data={customers.filter((c) => c.id !== v.customerId).map((c) => ({ value: c.id, label: c.name }))}
@@ -181,10 +189,10 @@ export function VehiclePage() {
                     onChange={setOwnerPick}
                     searchable
                   />
-                  <Button variant="default" disabled={!ownerPick} onClick={() => ownerPick && run(() => changeVehicleOwner(v.id, ownerPick), 'common.saved')}>
+                  <Button variant="default" fullWidth disabled={!ownerPick} onClick={() => ownerPick && run(() => changeVehicleOwner(v.id, ownerPick), 'common.saved')}>
                     {t('common.save')}
                   </Button>
-                </Group>
+                </Stack>
               </Box>
             </Section>
           </>

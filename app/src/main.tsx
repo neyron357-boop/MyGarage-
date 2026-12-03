@@ -20,6 +20,7 @@ import { armSound } from './ui/sound';
 
 armSound();
 import { installTapGuard } from './ui/tapGuard';
+import { installFadeRows } from './ui/fadeRows';
 import { installVirtualHistory } from './ui/virtualHistory';
 import { startNotifyPlan } from './services/notify';
 import { startPush } from './services/push';
@@ -68,6 +69,8 @@ async function start() {
   installHaptics();
   // A double tap whose second tap lands on what the first one put under the finger is dropped.
   installTapGuard();
+  // A sideways row of chips scrolled from its start fades at its left edge too (К8).
+  installFadeRows();
   try {
     await navigator.storage?.persist?.();
   } catch {

@@ -167,18 +167,21 @@ export function CarCover({ vehicleId, make, model, hideEmpty, thumb }: { vehicle
 }
 
 /** The car's main photo as a small square (a known car at check-in); its model's (v1.23), else a car symbol, while there is none. */
-export function CarThumb({ vehicleId, size = 56 }: { vehicleId: string; size?: number }) {
+export function CarThumb({ vehicleId, size = 56, w, h }: { vehicleId: string; size?: number; w?: number; h?: number }) {
+  // A square by default; the board's 88×60 in the search's rows (Д5).
+  const W = w ?? size;
+  const H = h ?? size;
   const cover = useScreenLiveQuery(async () => {
     const [id, car] = await Promise.all([coverOf(vehicleId), db.vehicles.get(vehicleId)]);
     return { id, make: car?.make ?? '', model: car?.model ?? '' };
   }, [vehicleId]);
   return (
-    <span className="car-thumb" style={{ width: size, height: size }}>
+    <span className="car-thumb" style={{ width: W, height: H }}>
       {cover?.id ? (
-        <MediaImage id={cover.id} h={size} w={size} radius="0" />
+        <MediaImage id={cover.id} h={H} w={W} radius="0" />
       ) : (
         <>
-          <IconCar size={Math.round(size * 0.46)} stroke={1.6} aria-hidden />
+          <IconCar size={Math.round(Math.min(W, H) * 0.46)} stroke={1.6} aria-hidden />
           {cover && <StockCar make={cover.make} model={cover.model} />}
         </>
       )}

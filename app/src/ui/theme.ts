@@ -166,7 +166,8 @@ export const theme = createTheme({
     },
   },
   // 16 px body on a PC; on a phone every field is 17 px (styles.css) — iPhone Safari zooms into smaller ones.
-  fontSizes: { xs: rem(12), sm: rem(14), md: rem(16), lg: rem(18), xl: rem(21) },
+  // The iOS scale (С11, the design audit of 02/12): 12 · 15 · 16 · 17 · 20 — 14, 18 and 21 are not on it.
+  fontSizes: { xs: rem(12), sm: rem(15), md: rem(16), lg: rem(17), xl: rem(20) },
   lineHeights: { xs: '1.35', sm: '1.4', md: '1.45', lg: '1.45', xl: '1.35' },
   // iOS 26 corners: 12 for fields and small cards, 24 for inset groups and cards, 32 for dialogs.
   radius: { xs: rem(6), sm: rem(10), md: rem(12), lg: rem(24), xl: rem(32) },
@@ -357,6 +358,20 @@ export const cssResolver: CSSVariablesResolver = () => ({
     '--mantine-color-orange-filled': 'var(--mantine-color-orange-8)',
     '--mantine-color-orange-filled-hover': 'var(--mantine-color-orange-9)',
     '--mantine-color-orange-light-color': 'var(--mantine-color-orange-8)',
+    // v1.39 (design audit 02/12, С4): coloured WORDS on white take DESIGN.md's deep shades — the iOS shades as text were
+    // 2.2–3.6 : 1 («Смета отправлена · 3 ч», whom the garage owes, profit, «Расход»): orange #B25E00, green #1E7B3A, red #C4271C.
+    '--mantine-color-orange-7': '#b25e00',
+    '--mantine-color-green-7': '#1e7b3a',
+    '--mantine-color-red-7': '#c4271c',
+    '--mantine-color-orange-text': '#b25e00',
+    '--mantine-color-green-text': '#1e7b3a',
+    '--mantine-color-red-text': '#c4271c',
+    '--mantine-color-red-light-color': '#c4271c',
+    // A filled red button is DESIGN.md's danger #D70015 — only «Удалить» and the like (Л12: it was the iOS #FF3B30).
+    '--mantine-color-red-filled': '#d70015',
+    '--mantine-color-red-filled-hover': '#b80012',
+    // A grey tinted button says its word in the ink (С3: «Приход», «Расход», «Отправить» went grey and their words faint).
+    '--mantine-color-gray-light-color': '#1c1c1e',
     // Mint and yellow are too pale for words on white: their words and filled buttons take deep shades.
     '--mantine-color-teal-filled': 'var(--mantine-color-teal-8)',
     '--mantine-color-teal-light-color': 'var(--mantine-color-teal-8)',
@@ -382,6 +397,13 @@ export const cssResolver: CSSVariablesResolver = () => ({
     '--mantine-color-cobalt-light-color': 'var(--mantine-color-cobalt-4)',
     '--mantine-color-green-light-color': 'var(--mantine-color-green-5)',
     '--mantine-color-red-light-color': 'var(--mantine-color-red-4)',
+    '--mantine-color-gray-light-color': '#f2f2f7',
+    // v1.39 (design audit 02/12, Т2): the step's green and red buttons in the dark take the deep shade — white words on the
+    // bright #3CCB6A were 2.1 : 1 («Готово», «Согласен», «Оплата»), on #FF3B30 3.5 : 1 («Удалить · 1»).
+    '--mantine-color-green-filled': 'var(--mantine-color-green-8)',
+    '--mantine-color-green-filled-hover': 'var(--mantine-color-green-9)',
+    '--mantine-color-red-filled': 'var(--mantine-color-red-8)',
+    '--mantine-color-red-filled-hover': 'var(--mantine-color-red-9)',
     '--mantine-color-orange-light-color': 'var(--mantine-color-orange-5)',
     '--mantine-color-blue-light-color': 'var(--mantine-color-blue-5)',
     '--mantine-color-indigo-light-color': 'var(--mantine-color-indigo-4)',

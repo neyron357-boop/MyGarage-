@@ -231,9 +231,11 @@ export function useSwipeHint(ready: boolean) {
       if (!row) return;
       // The whole button peeks out (60 px cut its word: «Не подт»).
       const btn = row.querySelector<HTMLElement>(`:scope > .swipe-action${lead ? '.lead' : ':not(.lead)'} .swipe-btn`);
-      const w = Math.min(Math.max(btn?.offsetWidth ?? 60, 60), 120);
+      // v1.40 (design audit 02/12, З1): shorter and smaller — the button and no more, back sooner (the line's price left the
+      // screen while it showed).
+      const w = Math.min(Math.max(btn?.offsetWidth ?? 60, 60), 88);
       row.style.setProperty('--swipe', `${lead ? w : -w}px`);
-      back = window.setTimeout(() => row.style.setProperty('--swipe', '0px'), 640);
+      back = window.setTimeout(() => row.style.setProperty('--swipe', '0px'), 480);
       try {
         localStorage.setItem(HINT_KEY, '1');
       } catch {

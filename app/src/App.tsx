@@ -265,13 +265,13 @@ function SideNav() {
         ))}
       </div>
       <div className="desk-side-foot">
-        {cash && (
-          <UnstyledButton className="desk-side-btn desk-side-cash" data-route={'/money?tab=cash'} onClick={() => navigate('/money?tab=cash')}>
-            <IconCash size={18} stroke={1.9} aria-hidden />
-            <span>{t('board.cash')}</span>
-            <Money fils={cash.expected} fw={600} />
-          </UnstyledButton>
-        )}
+        {/* v1.39 (design audit 02/12): the row is there from the first frame — the sum comes when it is read, the foot
+            of the menu does not jump 36 px down when it does. */}
+        <UnstyledButton className="desk-side-btn desk-side-cash" data-route={'/money?tab=cash'} onClick={() => navigate('/money?tab=cash')}>
+          <IconCash size={18} stroke={1.9} aria-hidden />
+          <span>{t('board.cash')}</span>
+          {cash && <Money fils={cash.expected} fw={600} />}
+        </UnstyledButton>
         {/* A second tab beside the screen (v0.80.3): opened from anywhere, closed by its own «×». */}
         {inMain && (
           <UnstyledButton className="desk-side-btn" onClick={() => (twinOpen ? closeTwin() : openTwin('/'))} aria-pressed={twinOpen} data-twin-side>

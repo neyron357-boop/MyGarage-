@@ -124,14 +124,15 @@ function DueChoices({ order, lang, onDone }: { order: Pick<Order, 'id' | 'promis
       {/* Any other day and hour, two taps: the day, then the time (Dubai time). */}
       <div>
         <div className="group-title">{t('job.dueOther')}</div>
-        <div className="chip-row wrap" aria-label={t('job.dueDay')}>
+        {/* Л11: the week in one row that scrolls (it wrapped «Вт Ср» alone), the hours a grid across the sheet. */}
+        <div className="chip-row fade-row" aria-label={t('job.dueDay')}>
           {days.map((d) => (
             <button key={d.day} type="button" className="chip" data-active={day === d.day} onClick={() => (setDay(d.day), haptic('selection'))}>
               {d.label}
             </button>
           ))}
         </div>
-        <div className="chip-row wrap" style={{ marginTop: 10 }} aria-label={t('job.dueTime')}>
+        <div className="chip-row wrap due-times" style={{ marginTop: 10 }} aria-label={t('job.dueTime')}>
           {HOURS.map((h) => {
             const iso = dubaiAt(day, h);
             return (

@@ -76,7 +76,8 @@ export function BoardViewSheet({ opened, onClose }: { opened: boolean; onClose: 
                 left={icon(k)}
                 title={look(k).name}
                 // A job's step (v0.70: beside the manager's own tabs, «В работе» is both) — said so under its name.
-                subtitle={(PHASES as readonly string[]).includes(k) ? t('board.stepTab') : undefined}
+                // Only where the step's name is a tab's too (Л14: «шаг заказа» under seven rows; «В работе» twice).
+                subtitle={(PHASES as readonly string[]).includes(k) && movable.some((x) => x !== k && look(x).name === look(k).name) ? t('board.stepTab') : undefined}
                 dim={phone && hidden.has(k)}
                 right={
                   phone && canHide(k) ? (

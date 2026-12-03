@@ -16,6 +16,7 @@ import { looksLikePn } from '../../domain/partNumbers';
 import { BoughtSearch } from '../parts/Suppliers';
 import { EmptyState, List, ListRow, PageHeader, PlateLine, SearchField, Section, PersonAvatar } from '../../ui/components';
 import { OrderStatus } from '../job/phase';
+import { CarThumb } from '../job/CarCover';
 import { useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 
 export type Hit = SearchHit & { activeOrder?: { id: string; number: number; stage: Stage }; history?: Order[]; historyCount?: number };
@@ -53,11 +54,18 @@ export function HitRow({ hit, onClick, right }: { hit: Hit; onClick?: () => void
       onClick={onClick}
       chevron={!right}
       left={
-        hit.vehicle ? undefined : (
+        hit.vehicle ? (
+          <CarThumb vehicleId={hit.vehicle.id} w={88} h={60} />
+        ) : (
           <PersonAvatar name={hit.customer.companyName || hit.customer.name} company={hit.customer.type === 'company'} />
         )
       }
-      title={hit.vehicle ? `${hit.vehicle.make} ${hit.vehicle.model}${hit.vehicle.year ? ` ${hit.vehicle.year}` : ''}` : name}
+      // The board's row (Д5): the photo, the car 16/600, the plate and the customer under it, the step.
+      title={
+        <Text span fz={16} fw={600} lh={1.3}>
+          {hit.vehicle ? `${hit.vehicle.make} ${hit.vehicle.model}${hit.vehicle.year ? ` ${hit.vehicle.year}` : ''}` : name}
+        </Text>
+      }
       subtitle={
         <Stack gap={4} align="flex-start">
           <PlateLine plate={hit.vehicle?.plate}>{[hit.vehicle ? name : '', phone].filter(Boolean).join(' · ')}</PlateLine>
@@ -100,9 +108,16 @@ function JobRow({ m, onClick, 'data-route': route }: { m: JobMatch<JobHitData>; 
       data-route={route}
       onClick={onClick}
       chevron
-      title={<PlateLine plate={v?.plate}>{car || nameOf(c) || `№${o.number}`}</PlateLine>}
+      left={v ? <CarThumb vehicleId={v.id} w={88} h={60} /> : undefined}
+      // The board's row (Д5): the car 16/600, the plate and the customer under it, what matched, the step.
+      title={
+        <Text span fz={16} fw={600} lh={1.3}>
+          {car || nameOf(c) || `№${o.number}`}
+        </Text>
+      }
       subtitle={
         <Stack gap={4} align="flex-start">
+          {v && <PlateLine plate={v.plate}>{car ? nameOf(c) : ''}</PlateLine>}
           {!m.byNumber && (
             <Text span inherit lineClamp={1} style={{ maxWidth: '100%' }}>
               {shown.map((f, i) => (
@@ -117,7 +132,7 @@ function JobRow({ m, onClick, 'data-route': route }: { m: JobMatch<JobHitData>; 
           )}
           <Group gap={6} wrap="nowrap" style={{ maxWidth: '100%' }}>
             <Text span inherit lineClamp={1} style={{ minWidth: 0 }}>
-              {[`№${o.number}`, formatDate(o.createdAt), car ? nameOf(c) : ''].filter(Boolean).join(' · ')}
+              {[`№${o.number}`, formatDate(o.createdAt)].join(' · ')}
             </Text>
             <OrderStatus orderId={o.id} stage={o.stage} />
           </Group>
@@ -251,10 +266,10 @@ export function SearchResults({ q, exclude, quiet }: { q: string; exclude?: Set<
             right={
               s.phone ? (
                 <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
-                  <ActionIcon component="a" href={whatsappUrl(s.phone, '')} target="_blank" rel="noopener" variant="light" color="green" size={36} radius="xl" aria-label="WhatsApp" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+                  <ActionIcon component="a" href={whatsappUrl(s.phone, '')} target="_blank" rel="noopener" variant="light" color="gray" size={36} radius="xl" aria-label="WhatsApp" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
                     <IconBrandWhatsapp size={19} />
                   </ActionIcon>
-                  <ActionIcon component="a" href={`tel:${s.phone}`} variant="light" color="green" size={36} radius="xl" aria-label={t('customer.call')} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+                  <ActionIcon component="a" href={`tel:${s.phone}`} variant="light" color="gray" size={36} radius="xl" aria-label={t('customer.call')} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
                     <IconPhone size={18} />
                   </ActionIcon>
                 </Group>
@@ -321,13 +336,14 @@ export function SearchPage() {
   return (
     <>
       <PageHeader back={phone} title={t('search.title')} />
-      <Box mb="lg" maw={phone ? undefined : 720}>
+      {/* As wide as what it finds (П6: the field 720 px over results of 1100). */}
+      <Box mb="lg">
         {/* On a phone the keyboard waits for a tap on the field (opening the screen only shows the search). */}
         <SearchField autoFocus={!phone} placeholder={t('search.placeholder')} value={q} onChange={setQ} />
       </Box>
       <SearchResults q={q} />
       {!q && (
-        <Stack gap={0} maw={phone ? undefined : 720}>
+        <Stack gap={0}>
           {/* What can be searched for is said only while there is nothing to show yet (a new device). */}
           {recent && !recent.length && (
             <Text size="sm" c="dimmed">

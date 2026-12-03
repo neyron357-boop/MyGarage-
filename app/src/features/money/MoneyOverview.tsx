@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { monthKey, monthRange } from '../../domain/dates';
 import { periodTotals } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
+import { keepTogether } from '../../domain/nbsp';
 import { loadCreditors, loadDebtors } from '../../services/debts';
 import { loadLedger } from '../../services/ledger';
 import { cashState } from '../../services/money';
@@ -57,12 +58,13 @@ export function MoneyOverview({ tab, side, onGo }: { tab: string; side?: string;
   const ways = (w: Glance['inWays']) =>
     (['cash', 'card', 'outside'] as const)
       .filter((k) => w[k] > 0)
-      .map((k) => `${k === 'outside' ? t('ledger.outside') : t(`payment.method.${k}`)} ${formatAed(w[k], lang, false)}`)
+      // v1.39 (design audit 02/12, П3): each way whole on its line — «Карта 205.0…» cut the number itself.
+      .map((k) => keepTogether(`${k === 'outside' ? t('ledger.outside') : t(`payment.method.${k}`)} ${formatAed(w[k], lang, false)}`))
       .join(' · ');
   const tiles: { key: string; icon: Icon; color: string; label: string; fils?: number; sub?: string; on: boolean; go: () => void; tone?: string }[] = [
     { key: 'box', icon: IconCash, color: 'green', label: t('glance.box'), fils: g?.box, sub: t('glance.boxSub'), on: tab === 'cash', go: () => onGo('cash') },
     { key: 'in', icon: IconArrowDownLeft, color: 'green', label: t('glance.in'), fils: g?.inFils, sub: g ? ways(g.inWays) : '', on: false, go: () => onGo('book') },
-    { key: 'out', icon: IconArrowUpRight, color: 'red', label: t('glance.out'), fils: g?.outFils, sub: g ? [ways(g.outWays), g.credit ? `${t('glance.credit')} ${formatAed(g.credit, lang, false)}` : ''].filter(Boolean).join(' · ') : '', on: tab === 'expenses', go: () => onGo('book') },
+    { key: 'out', icon: IconArrowUpRight, color: 'red', label: t('glance.out'), fils: g?.outFils, sub: g ? [ways(g.outWays), g.credit ? keepTogether(`${t('glance.credit')} ${formatAed(g.credit, lang, false)}`) : ''].filter(Boolean).join(' · ') : '', on: tab === 'expenses', go: () => onGo('book') },
     { key: 'owed', icon: IconUserDollar, color: 'red', label: t('debt.owed'), fils: g?.owed, sub: g?.owedWho ? t('debt.clientsN', { count: g.owedWho }) : t('glance.nobody'), on: tab === 'debts' && side !== 'owe', go: () => onGo('debts', 'owed'), tone: g?.owed ? 'red' : undefined },
     { key: 'owe', icon: IconClockDollar, color: 'orange', label: t('debt.weOwe'), fils: g?.owe, sub: g?.oweWho ? t('debt.toWhomN', { count: g.oweWho }) : t('glance.nobody'), on: tab === 'debts' && side === 'owe', go: () => onGo('debts', 'owe'), tone: g?.owe ? 'orange' : undefined },
   ];

@@ -175,7 +175,8 @@ function CashTab() {
                         {' · '}
                       </>
                     )}
-                    {`${timed ? whenSaid(t, m.at) : formatDate(date)}${m.note ? ` · ${m.note}` : ''}`}
+                    {/* The note when it says more than whom (Ф4: «Al Futtaim Parts · Сегодня 21:34 · Al Futtaim Parts»). */}
+                    {`${timed ? whenSaid(t, m.at) : formatDate(date)}${m.note && m.note !== entry.owedTo ? ` · ${m.note}` : ''}`}
                   </>
                 }
                 right={
@@ -303,7 +304,7 @@ function ExpensesTab({ addOpen }: { addOpen: boolean }) {
   return (
     <Stack gap="lg" className={phone ? undefined : 'desk-expenses'}>
       <MonthField value={month} onChange={setMonth} />
-      <Button size="md" color="red" variant="light" leftSection={<IconPlus size={20} />} onClick={() => setOpen(true)}>
+      <Button size="md" color="gray" variant="light" leftSection={<IconPlus size={20} />} onClick={() => setOpen(true)}>
         {t('expense.add')}
       </Button>
       {/* v1.05: the suppliers' paper invoices read in bulk — what they teach, not money. */}
@@ -330,7 +331,7 @@ function ExpensesTab({ addOpen }: { addOpen: boolean }) {
                     {lang === 'ru' ? c.nameRu : c.nameEn}
                   </Text>
                   <Text size="sm" className="tnum" c={pct > 100 ? 'red' : undefined} fw={600}>
-                    {formatAed(s)}
+                    <Money fils={s} />
                     {c.monthlyLimitFils ? (
                       <Text span c="dimmed" fw={400} size="xs">
                         {' '}
@@ -339,7 +340,12 @@ function ExpensesTab({ addOpen }: { addOpen: boolean }) {
                     ) : null}
                   </Text>
                 </Group>
-                {c.monthlyLimitFils > 0 && <Progress value={Math.min(100, pct)} color={pct > 100 ? 'red' : pct > 80 ? 'orange' : 'cobalt'} size="sm" />}
+                {/* Every category its bar (Ф5: «Запчасти» had none): against its limit, or — without one — its share of the month, grey. */}
+                {c.monthlyLimitFils > 0 ? (
+                  <Progress value={Math.min(100, pct)} color={pct > 100 ? 'red' : pct > 80 ? 'orange' : 'cobalt'} size="sm" />
+                ) : (
+                  <Progress value={total ? (s / total) * 100 : 0} color="gray" size="sm" />
+                )}
               </div>
             );
           })}

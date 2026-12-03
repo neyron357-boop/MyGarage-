@@ -173,17 +173,18 @@ export function PartsPage() {
             <m.icon size={20} />
           </ThemeIcon>
         }
-        title={`${itemTitle(i, lang)} × ${i.qty}`}
+        // К2 (design audit 02/12): «× 1» said nothing — the count from two; the job's number once (its button on the right); «·»
+        // between the facts (a double space was all there was); on «Забрать» no «приедет сегодня» (the tab says it).
+        title={i.qty > 1 ? `${itemTitle(i, lang)} × ${i.qty}` : itemTitle(i, lang)}
         subtitle={
           <Group gap={6} wrap="wrap">
             {v && !grouped && <PlateText plate={v.plate} size="xs" />}
             <span>
-              {grouped ? '' : `№${o?.number} · `}
               {i.supplierId ? shortSupplier(sName(i.supplierId)) : sName(i.supplierId)}
               {i.partNumber ? ` · ${i.partNumber}` : ''}
             </span>
             {/* v1.19.8: how long it waits — late in red */}
-            {waitWords(i) && (
+            {waitWords(i) && !(tab === 'pickup' && !waitWords(i)!.late) && (
               <span className={waitWords(i)!.late ? 'parts-wait parts-late' : 'parts-wait'} data-part-late={waitWords(i)!.late || undefined}>
                 {waitWords(i)!.text}
               </span>
@@ -256,8 +257,9 @@ export function PartsPage() {
               <m.icon size={18} />
             </ThemeIcon>
             <span style={{ minWidth: 0 }}>
-              <span className="dt-main dt-clip">
-                {itemTitle(i, lang)} × {i.qty}
+              {/* П5: the name in two lines, not cut at a dozen letters beside empty columns; «× 1» not said (К2). */}
+              <span className="dt-main dt-clamp2">
+                {i.qty > 1 ? `${itemTitle(i, lang)} × ${i.qty}` : itemTitle(i, lang)}
               </span>
               {i.partNumber && <span className="dt-sub dt-clip">{i.partNumber}</span>}
             </span>
@@ -272,9 +274,11 @@ export function PartsPage() {
       sort: (i) => byId.get(i.orderId)?.number ?? '',
       width: 92,
       cell: (i) => (
+        // At the column's left edge, under its heading, plain weight (П5: centred and bolder than its neighbours).
         <Button
           size="compact-sm"
           variant="subtle"
+          className="dt-link"
           onClick={(e) => {
             e.stopPropagation();
             navigate(`/orders/${i.orderId}`);
@@ -284,7 +288,7 @@ export function PartsPage() {
         </Button>
       ),
     },
-    { key: 'supplier', label: t('desk.col.supplier'), cell: (i) => <span className="dt-clip">{i.supplierId ? sName(i.supplierId) : ''}</span>, sort: (i) => (i.supplierId ? sName(i.supplierId) : ''), width: '18%' },
+    { key: 'supplier', label: t('desk.col.supplier'), cell: (i) => <span className="dt-clip">{i.supplierId ? sName(i.supplierId) : '—'}</span>, sort: (i) => (i.supplierId ? sName(i.supplierId) : ''), width: '18%' },
     { key: 'expected', label: t('desk.col.expected'), cell: (i) => { const w = waitWords(i); return w ? <span className={w.late ? 'parts-late' : undefined}>{w.text}</span> : inStock.get(i.id) ? <button type="button" className="parts-in-stock" data-parts-in-stock={i.id} onClick={(e) => { e.stopPropagation(); void fromShelf(i, inStock.get(i.id)![0]); }}>{t('stock.inStock')} · {t('stock.pcs', { n: inStock.get(i.id)![0].left })} · {t('stock.take')}</button> : bought.get(i.id) ? <span className="parts-bought">{t('parts.boughtAt', { who: shortSupplier(bought.get(i.id)!.supplier), sum: formatAed(bought.get(i.id)!.fils, lang) })}</span> : ''; }, sort: (i) => i.expectedAt ?? '', nowrap: true, width: 190 },
     { key: 'cost', label: t('desk.col.cost'), cell: (i) => (i.costPriceFils !== undefined ? <Money fils={itemCostPaid(i)} /> : null), sort: (i) => (i.costPriceFils !== undefined ? itemCostPaid(i) : -1), desc: true, align: 'right', nowrap: true, width: 128 },
     {
@@ -343,8 +347,9 @@ export function PartsPage() {
   return (
     <>
       <PageHeader back={phone ? '/more' : undefined} title={t('nav.parts')} />
-      {/* v1.19.8: what waits, at a glance — a tap is its list */}
-      {(tab === 'needed' || tab === 'ordered' || tab === 'pickup') && (
+      {/* v1.19.8: what waits, at a glance — a tap is its list. v1.40 (design audit 02/12, К1): on every tab of the section (the
+          tabs jumped 70 pt under it), in the tabs' own words; the tabs it counts carry no second count. */}
+      {(
         <div className="parts-sum" data-parts-sum>
           {tiles.map((x) => (
             <button key={x.key} type="button" className="parts-sum-tile" data-active={tab === x.go || undefined} disabled={!x.go} style={{ '--c': `var(--mantine-color-${x.color}-6)` } as React.CSSProperties} onClick={() => x.go && setParams({ tab: x.go }, { replace: true })} data-sum={x.key}>
@@ -359,9 +364,9 @@ export function PartsPage() {
         value={tab}
         onChange={(v) => setParams({ tab: v }, { replace: true })}
         items={[
-          { value: 'needed', label: t('parts.tabNeeded'), count: needed.length },
-          { value: 'ordered', label: t('parts.tabOrdered'), count: ordered.length },
-          { value: 'pickup', label: t('parts.tabPickup'), count: pickup.length },
+          { value: 'needed', label: t('parts.tabNeeded') },
+          { value: 'ordered', label: t('parts.tabOrdered') },
+          { value: 'pickup', label: t('parts.tabPickup') },
           // v1.24: the garage's own shelf
           { value: 'stock', label: t('stock.tab'), count: data.stockN },
           { value: 'returns', label: t('parts.tabReturns'), count: returns.length },

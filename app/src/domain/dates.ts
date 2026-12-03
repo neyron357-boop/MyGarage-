@@ -64,23 +64,14 @@ export function formatDate(iso?: string): string {
   return `${p.day}/${p.month}/${p.year}`;
 }
 
-/** DD/MM/YYYY HH:mm (Dubai time). */
-const docFmt = new Intl.DateTimeFormat('en-US', {
-  timeZone: TZ,
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  hour: 'numeric',
-  minute: '2-digit',
-  second: '2-digit',
-  hour12: true,
-});
-
-/** Date on invoices and quotations, as the garage's documents show it: "8 Nov 2026, 9:30:00 AM · GST". */
+/**
+ * Date on invoices and quotations: "08/11/2026, 09:30" — the same day format as everywhere in the documents, 24 hours, no
+ * seconds (v1.40, design audit 02/12, Б1: "8 Nov 2026, 9:30:00 AM · GST" beside "Valid until 09/12/2026" in one quotation).
+ */
 export function formatDocDate(iso?: string): string {
   if (!iso) return '';
-  const p = Object.fromEntries(docFmt.formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
-  return `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute}:${p.second} ${(p.dayPeriod ?? '').toUpperCase()} · GST`;
+  const p = parts(iso);
+  return `${p.day}/${p.month}/${p.year}, ${p.hour === '24' ? '00' : p.hour}:${p.minute}`;
 }
 
 export function formatDateTime(iso?: string): string {
@@ -184,8 +175,16 @@ export function dayHeading(day: string, lang: Lang, now: string = nowIso()): { w
 
 /** On a board row: the time today, the weekday and the time on another day. */
 export function dueShort(iso: string, lang: Lang, now: string = nowIso()): string {
-  const w = whenParts(iso, lang, now);
-  return w.today ? w.time : `${weekdayShort(iso, lang)} ${w.time}`;
+  // Always with its day (Д4, the design audit of 02/12: «Запись · 22:49» did not say whether today or tomorrow):
+  // «сегодня 22:49», «завтра 10:00», «пт 10:00» within the week, «14/12 10:00» further.
+  const ru = lang === 'ru';
+  const diff = daysBetween(dubaiDate(now), dubaiDate(iso));
+  const time = dubaiTime(iso);
+  if (diff === 0) return `${ru ? 'сегодня' : 'today'} ${time}`;
+  if (diff === 1) return `${ru ? 'завтра' : 'tomorrow'} ${time}`;
+  if (diff === -1) return `${ru ? 'вчера' : 'yesterday'} ${time}`;
+  if (diff > 1 && diff < 7) return `${weekdayShort(iso, lang)} ${time}`;
+  return `${formatDate(dubaiDate(iso)).slice(0, 5)} ${time}`;
 }
 
 export function hoursBetween(fromIso: string, toIso: string = nowIso()): number {
@@ -212,6 +211,14 @@ export function monthRange(month: string): [string, string] {
 export function monthLong(month: string, lang: Lang): string {
   const name = fmt(lang, 'mon', { month: 'long' }).format(new Date(`${month}-15T12:00:00.000Z`));
   return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${month.slice(0, 4)}`;
+}
+
+/** «декабря 2026» after «с» / «since» (Ф2, the design audit of 02/12: «Учёт с декабрь 2026»): the month in the genitive. */
+export function monthSince(month: string, lang: Lang): string {
+  if (lang !== 'ru') return monthLong(month, lang);
+  // «1 декабря» — the day and the month in words give the genitive; the day is dropped.
+  const name = fmt(lang, 'dmGen', { day: 'numeric', month: 'long' }).format(new Date(`${month}-15T12:00:00.000Z`)).replace(/^[0-9]+/, '').trim();
+  return `${name} ${month.slice(0, 4)}`;
 }
 
 export function inRange(day: string, from: string, to: string): boolean {

@@ -25,7 +25,7 @@ $sizes = @(
   @{ w = 375; h = 667; r = 2 }   # iPhone 8, SE (2nd, 3rd)
 )
 $schemes = @(
-  @{ name = 'light'; bg = [System.Drawing.Color]::FromArgb(255, 242, 242, 247) },
+  @{ name = 'light'; bg = [System.Drawing.Color]::FromArgb(255, 255, 255, 255) },
   @{ name = 'dark'; bg = [System.Drawing.Color]::FromArgb(255, 0, 0, 0) }
 )
 

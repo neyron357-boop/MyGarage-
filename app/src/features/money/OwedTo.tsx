@@ -55,7 +55,7 @@ export function OwedToField({ value, onChange, seller, missing }: { value?: Owed
           {t('owed.title')}
         </Text>
       </Group>
-      <div className="chip-row" aria-label={t('owed.title')}>
+      <div className="chip-row fade-row" aria-label={t('owed.title')}>
         <button type="button" className="chip chip-find" onClick={() => setFinding(true)} data-owed-find>
           <IconSearch size={16} stroke={2.2} aria-hidden />
           {t('owed.find')}

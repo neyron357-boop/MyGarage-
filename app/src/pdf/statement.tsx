@@ -55,7 +55,8 @@ const STATUS: Record<LineStatus, { text: string; color: string }> = {
 };
 
 const monthText = (month: string, short = false) => new Intl.DateTimeFormat('en-GB', { month: short ? 'short' : 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-15T00:00:00Z`));
-const dayText = (date: string) => new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+// One day format in every document: DD/MM/YYYY (Б1: «01 Nov 2026 – 02 Dec 2026» here, «29/11/2026» further down).
+const dayText = (date: string) => formatDate(date);
 /** A sum in a table: the figure alone (the column says AED); a credit in brackets. */
 const num = (fils: number) => (fils < 0 ? `(${aed(-fils).replace(/^AED\s/, '')})` : aed(fils).replace(/^AED\s/, ''));
 
@@ -78,7 +79,8 @@ function Section({ en, ar, note }: { en: string; ar: string; note?: string }) {
 /** A table's head row (repeated on each page the table runs onto). */
 function Head({ cols }: { cols: { label: string; w?: number; right?: boolean }[] }) {
   return (
-    <View style={{ flexDirection: 'row', backgroundColor: COLOR.head, color: '#fff', paddingVertical: 4, paddingHorizontal: 3 }}>
+    // The invoices' table head: ruled above and below, dark words (Б2: a black bar with white words here, thin rules there).
+    <View style={{ flexDirection: 'row', borderTopWidth: 0.7, borderBottomWidth: 0.7, borderColor: COLOR.rule, paddingVertical: 4, paddingHorizontal: 3 }}>
       {cols.map((c) => (
         <Text key={c.label} style={[cell, { fontWeight: 'bold', textAlign: c.right ? 'right' : 'left', ...(c.w ? { width: c.w } : { flex: 1 }), paddingHorizontal: 2 }]}>
           {c.label}
@@ -175,7 +177,8 @@ export async function renderStatement(customerId: string, from: string, to: stri
   return renderDoc((fam) => (
     <Document title={`Statement of Account - ${buyerName(c)} - ${from} - ${to}`}>
       <Page size="A4" style={{ fontSize: 9, paddingTop: 36, paddingHorizontal: 34.5, paddingBottom: 46, color: '#000', fontFamily: fam }}>
-        <GarageHeader s={settings} compact />
+        {/* The letterhead of the invoices after it, full size (Б2: smaller here, «LLC» alone on a second line). */}
+        <GarageHeader s={settings} />
         <TitleBar en="STATEMENT OF ACCOUNT" ar={AR.statement} />
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10, marginBottom: 4 }}>
           <View>
@@ -200,7 +203,7 @@ export async function renderStatement(customerId: string, from: string, to: stri
         <Text style={[small, { marginTop: 3 }]}>
           {extras
             ? `Invoiced ${aed(s.invoicedFils)} − paid ${aed(s.paidFils)}${s.extras.map((e) => ` + ${e.label} ${aed(e.amountFils)}`).join('')} = balance due ${aed(s.balanceFils)}.`
-            : `Invoiced ${aed(s.invoicedFils)} − paid ${aed(s.paidFils)} = balance due ${aed(s.dueFils)}: the invoices of this period, with every payment made for them up to ${formatDate(today)}.`}
+            : `Invoices of this period and their payments up to ${formatDate(today)}.`}
         </Text>
 
         {/* The months: what each came to, what is paid, what is left. */}
@@ -273,7 +276,7 @@ export async function renderStatement(customerId: string, from: string, to: stri
                       {num(l.totalFils)}
                     </Cell>
                     <Cell w={64} right>
-                      {l.paidFils ? num(l.paidFils) : '—'}
+                      {num(l.paidFils ?? 0)}
                     </Cell>
                     <Cell w={64} right bold>
                       {num(l.balanceFils)}
@@ -353,7 +356,9 @@ export async function renderStatement(customerId: string, from: string, to: stri
           </View>
         </View>
         <Text style={[small, { marginTop: 10 }]}>
-          Each payment shows the part of it applied to the invoices above; "Balance after" is what was left of them right after that payment. Please quote the invoice numbers with your payment.
+          {s.payments.length
+            ? 'Each payment shows the part of it applied to the invoices above; "Balance after" is what was left of them right after that payment. Please quote the invoice numbers with your payment.'
+            : 'Please quote the invoice numbers with your payment.'}
         </Text>
         {settings.bankDetails ? <Text style={{ fontSize: 8, color: COLOR.head, marginTop: 8 }}>{settings.bankDetails}</Text> : null}
         <GarageFooter s={settings} />

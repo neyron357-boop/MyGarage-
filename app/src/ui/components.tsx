@@ -30,6 +30,7 @@ import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { formatAed, parseAed } from '../domain/money';
+import { keepNumbers, keepShort } from '../domain/nbsp';
 import { normalizePlate, PLATE_NAME } from '../domain/plates';
 import type { Emirate, Plate, Stage } from '../domain/types';
 import { cachedCardUrl, cachedMediaUrl, cardUrl, mediaSrc, mediaUrl } from '../services/media';
@@ -101,10 +102,12 @@ export function Money({ fils, size, fw, c, display, roll, signed, bare }: { fils
   const lang = useLang();
   const shown = useRolling(fils, !!roll);
   // Sized by the final figure, so the cell does not twitch while the digits run.
-  const s = formatAed(fils, lang, false);
+  // v1.39 (design audit 02/12, С14): nothing is zero but zero — no «−0.00», and no green or red on it («К выплате 0.00» green).
+  const zero = Math.round(fils) === 0;
+  const s = formatAed(zero ? 0 : fils, lang, false);
   // How long the figure is: in a tile or a figure cell it is sized to fit (styles.css, "fit to cell").
   return (
-    <Text span size={size} fz={size ? undefined : 'inherit'} fw={fw ?? (display ? undefined : 600)} c={c} className={display ? 'money display' : 'money'} style={{ '--chars': s.length } as React.CSSProperties}>
+    <Text span size={size} fz={size ? undefined : 'inherit'} fw={fw ?? (display ? undefined : 600)} c={zero ? undefined : c} className={display ? 'money display' : 'money'} data-zero={zero || undefined} data-tint={(c && !zero) || undefined} style={{ '--chars': s.length } as React.CSSProperties}>
       {signed && fils > 0 && '+'}
       <Figure text={roll ? formatAed(shown, lang, false) : s} />
       {!bare && <span className="cur">AED</span>}
@@ -121,7 +124,8 @@ function Figure({ text }: { text: string }) {
   if (!m) return <>{text}</>;
   return (
     <>
-      {m[1] && '−'}
+      {/* v1.39 (design audit 02/12, С5): the minus close to its figure — at a digit's width it stood apart («− 170.43»). */}
+      {m[1] && <span className="minus">−</span>}
       {m[2]}
       {m[3] && <span className="frac">{m[3]}</span>}
     </>
@@ -563,7 +567,7 @@ function PhoneHeader({ title, back, right, subtitle, eyebrow, inline, lead }: He
 export function Section({ title, description, action, children, mt = 'xl' }: { title: ReactNode; description?: ReactNode; action?: ReactNode; children: ReactNode; mt?: string | number }) {
   return (
     <Box mt={mt}>
-      <Group justify="space-between" align="flex-end" mb={8} wrap="nowrap" gap="sm" px={2}>
+      <Group justify="space-between" align="flex-end" mb={8} wrap="nowrap" gap="sm" px={2} className="section-head">
         <Box style={{ minWidth: 0 }}>
           <Title order={5} fz={20} lh={1.25} style={{ letterSpacing: '-0.015em' }}>
             {title}
@@ -731,11 +735,12 @@ export function ListRow({
       {left}
       <div className="body">
         <Text className="title" lineClamp={titleClamp || undefined} component="div">
-          {title}
+          {typeof title === 'string' ? keepNumbers(title) : title}
         </Text>
+        {/* v1.39 (design audit 02/12, С6): a number does not break from what it counts («90 / 000 км», «1 / машина»). */}
         {subtitle && (
           <Text className="subtitle" component="div">
-            {subtitle}
+            {typeof subtitle === 'string' ? keepNumbers(subtitle) : subtitle}
           </Text>
         )}
       </div>
@@ -878,7 +883,7 @@ export function Kpi({ label, value, hint, color, onClick }: { label: ReactNode; 
 
 export function EmptyState({ icon: I, title, children, action }: { icon?: Icon; title?: ReactNode; children?: ReactNode; action?: ReactNode }) {
   return (
-    <Stack align="center" gap={8} py="xl" px="md" ta="center" className="surface">
+    <Stack align="center" gap={8} px="md" ta="center" className="empty-state">
       {I && (
         <span className="empty-icon" aria-hidden>
           <I size={30} stroke={1.8} />
@@ -1160,11 +1165,11 @@ export function Logo({ size = 28 }: { size?: number }) {
   return (
     <Group gap={9} wrap="nowrap">
       <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
-        <rect width="32" height="32" rx="8" fill="#007aff" />
+        <rect width="32" height="32" rx="8" fill="#1C1C1E" />
         <path d="M6.5 19.5l2.2-5.6a3 3 0 012.8-1.9h9a3 3 0 012.8 1.9l2.2 5.6v4.2a1 1 0 01-1 1h-2a1 1 0 01-1-1v-1H10.5v1a1 1 0 01-1 1h-2a1 1 0 01-1-1z" fill="#fff" />
-        <path d="M9.6 17.2l1.5-3.4a1 1 0 01.9-.6h8a1 1 0 01.9.6l1.5 3.4z" fill="#007aff" />
-        <circle cx="11" cy="20.3" r="1.4" fill="#007aff" />
-        <circle cx="21" cy="20.3" r="1.4" fill="#007aff" />
+        <path d="M9.6 17.2l1.5-3.4a1 1 0 01.9-.6h8a1 1 0 01.9.6l1.5 3.4z" fill="#1C1C1E" />
+        <circle cx="11" cy="20.3" r="1.4" fill="#1C1C1E" />
+        <circle cx="21" cy="20.3" r="1.4" fill="#1C1C1E" />
       </svg>
       <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: size * 0.64, letterSpacing: '-0.01em' }}>MyGarage</span>
     </Group>
@@ -1402,6 +1407,7 @@ function ConfirmSheet({
   waiting,
 }: ConfirmProps) {
   const { t } = useTranslation();
+  const phone = usePhone();
   const [busy, setBusy] = useState<false | 'main' | 'second'>(false);
   // Running now (set at once — a second tap in the same frame does nothing), whatever the sheet does meanwhile;
   // and done — after a success the button stays busy while the sheet slides out (an invoice issued twice →
@@ -1449,11 +1455,20 @@ function ConfirmSheet({
         </Stack>
       </Modal>
     );
+  // A question about one thing (v1.40, design audit 02/12, Л12): a window in the middle on a phone too, as an iPhone asks —
+  // no ×, «Отмена» under the action; its words keep a short word with the next one.
   return (
-    <Modal opened={opened} onClose={onClose} title={title}>
+    <Modal
+      opened={opened}
+      onClose={onClose}
+      title={title}
+      withCloseButton={false}
+      classNames={{ root: 'mg-alert' }}
+      transitionProps={phone ? { transition: 'pop', duration: 200, timingFunction: 'cubic-bezier(0.2, 0.9, 0.3, 1)' } : undefined}
+    >
       <Stack gap="md">
-        <Box>{children}</Box>
-        {/* As an iPhone asks: the action across the sheet, in reach of the thumb; cancel quietly under it. */}
+        <Box>{typeof children === 'string' ? keepShort(children) : children}</Box>
+        {/* As an iPhone asks: the action across the window; cancel quietly under it. */}
         <Stack gap={6}>
           {/* The focus on «Отмена», not on the action (v1.18.8, stress audit Ж2: Enter on a PC issued the invoice). */}
           <Button size="lg" color={color} leftSection={icon} loading={busy === 'main'} disabled={waiting} onClick={() => void go('main', onConfirm)}>

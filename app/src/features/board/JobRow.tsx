@@ -101,7 +101,7 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
   // WhatsApp, when there is a number to write to. Only from the card's edge (v0.36): a card is most of what a thumb
   // touches on the board, and a scroll that drifted sideways sent cars to the archive.
   // What the card says, read off the job's facts (jobFacts.ts — the PC's card reads the same).
-  const { manual, m, flags, hours, booked, amount, car, find, coming, outside, due, dueLate, dueText, tone, name, what, inv, doc, wa, who } = jobFacts(b, phase, lang);
+  const { manual, m, flags, hours, booked, late, amount, car, find, coming, outside, due, dueLate, dueText, tone, name, what, inv, doc, wa, who } = jobFacts(b, phase, lang);
   // The customer's chat in the app while the garage's WhatsApp is linked (v0.80), WhatsApp itself when not.
   const openChat = useOpenChat();
   const openWa = () => openChat(wa);
@@ -223,7 +223,9 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
               <m.icon size={13} stroke={2.4} aria-hidden />
               {/* In a narrow row (a lane of the PC board, which names its step) only the symbol and the time. */}
               <span className="job-mini-step-name">{stepName} · </span>
-              {booked ? dueShort(booked, lang) : shortDuration(hours, lang)}
+              <span className="job-mini-time" data-late={late || undefined}>
+                {booked ? dueShort(booked, lang) : shortDuration(hours, lang)}
+              </span>
             </span>
             {marks.length > 0 && <span className="job-mini-marks">{marks.map(mark)}</span>}
             {dueChip}

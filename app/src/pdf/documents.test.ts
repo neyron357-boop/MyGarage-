@@ -12,9 +12,9 @@ vi.mock('./fonts/MarkaziText-Regular.ttf?url', () => ({ default: fontDir + 'Mark
 vi.mock('./fonts/MarkaziText-Bold.ttf?url', () => ({ default: fontDir + 'MarkaziText-Bold.ttf' }));
 
 describe('document helpers', () => {
-  it('writes dates as on the garage documents (Dubai time, GST)', () => {
-    expect(formatDocDate('2026-11-08T05:30:00.000Z')).toBe('8 Nov 2026, 9:30:00 AM · GST');
-    expect(formatDocDate('2026-11-08T11:25:00.000Z')).toBe('8 Nov 2026, 3:25:00 PM · GST');
+  it('writes dates in one format: DD/MM/YYYY, HH:mm in Dubai (v1.40, Б1)', () => {
+    expect(formatDocDate('2026-11-08T05:30:00.000Z')).toBe('08/11/2026, 09:30');
+    expect(formatDocDate('2026-11-08T11:25:00.000Z')).toBe('08/11/2026, 15:25');
   });
 
   it('encodes Code 128 and QR', () => {
