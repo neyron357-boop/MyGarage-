@@ -1,20 +1,26 @@
 import { ActionIcon, Box, Button, Group, Modal, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { IconCircle, IconCircleCheckFilled, IconFileTypePdf, IconPlus, IconSend, IconX } from '@tabler/icons-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cleanExtras, periodRange, type PeriodKind, type StatementLine } from '../../domain/account';
 import { dubaiDate, formatDate, monthKey } from '../../domain/dates';
+import { historyKeyOf } from '../../domain/debts';
+import { isToSend, jobLines } from '../../domain/flow';
+import { itemAmounts } from '../../domain/items';
+import { invoiceDayFor } from '../../domain/jobDay';
 import { formatAed } from '../../domain/money';
 import { statementChoice } from '../../services/account';
 import { statementPdf, type StatementOpts } from '../../services/debtDocs';
 import { openPdf } from '../../services/documents';
+import { quickInvoice } from '../../services/money';
 import { tidy } from '../../services/messages';
 import { tFor } from '../../i18n';
 import { DateField, MonthField } from '../../ui/DateFields';
-import { FormRow, Money, MoneyInput } from '../../ui/components';
+import { ConfirmModal, FormRow, Money, MoneyInput } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
-import { useAction, useLang, useScreenLiveQuery } from '../../ui/hooks';
+import { useAction, useLang, useOrderBundle, useScreenLiveQuery } from '../../ui/hooks';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
+import { InvoiceConfirmBody, invoiceToBe } from '../job/InvoiceConfirm';
 
 /*
  * «Выписка» (v1.36, the owner: «у одного клиента было 2 отдельных заказа и инвойса, мне нужно было ему отправить один файл —
@@ -26,6 +32,10 @@ import { SendDialog, type SendRequest } from '../../ui/SendDialog';
  *   — the invoices' own pages after the statement (so, unless switched off) and the charges beside them («Recovery»);
  *   — «PDF» — one file (pdf/statement.tsx); «Отправить» — it with the words in the customer's language (ui/SendDialog).
  * The charges are of this statement only: no invoice, no book, no debt is written.
+ * v1.40.2 (feedback #35: «в пдф появляется один стейтмент и один инвойс, а у этого клиента 2 инвойса»): a job owed with no
+ * invoice in force (a car gone on credit, its invoice cancelled by a credit note and the new one never issued) has no page
+ * in the file — its row says so («инвойс не выписан»), and «Выписать инвойс №…» under the list issues it as its «Готово»
+ * does (the same window, `InvoiceConfirmBody`), here — then the file has its page.
  */
 
 type Kind = 'due' | PeriodKind;
@@ -63,6 +73,7 @@ export function StatementSheet({ customerId, opened, onClose, orderId, day, peri
   const [pages, setPages] = useState(true);
   const [extras, setExtras] = useState<Extra[]>([]);
   const [send, setSend] = useState<SendRequest | null>(null);
+  const [issueFor, setIssueFor] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   // Each opening starts afresh: the period it opens on, every invoice of it picked, no charge.
   useEffect(() => {
@@ -108,6 +119,8 @@ export function StatementSheet({ customerId, opened, onClose, orderId, day, peri
     haptic('selection');
   };
   const allOn = chosen.length === lines.length && lines.length > 0;
+  // The period's jobs with no invoice in force that one can be issued for here.
+  const issuable = (data?.issuable ?? []).filter((j) => lines.some((l) => l.key === j.orderId));
 
   const invoiced = chosen.reduce((a, l) => a + l.totalFils, 0);
   const paid = chosen.reduce((a, l) => a + l.paidFils, 0);
@@ -176,6 +189,12 @@ export function StatementSheet({ customerId, opened, onClose, orderId, day, peri
                 {data ? t('statement.none') : ' '}
               </Text>
             )}
+            {/* No invoice in force — no page in the file: issued here, as at the job's «Готово». */}
+            {issuable.map((j) => (
+              <Button key={j.orderId} fullWidth mt={8} variant="light" color="orange" onClick={() => setIssueFor(j.orderId)} data-statement-issue={j.orderId}>
+                {t('statement.issue', { n: j.number })}
+              </Button>
+            ))}
           </div>
 
           <Switch checked={pages} onChange={(e) => setPages(e.currentTarget.checked)} label={t('statement.withPages')} data-statement-pages />
@@ -240,6 +259,7 @@ export function StatementSheet({ customerId, opened, onClose, orderId, day, peri
           </div>
         </Stack>
       </Modal>
+      <IssueSheet orderId={issueFor} onClose={() => setIssueFor(null)} />
       {customer && (
         <SendDialog
           customer={customer}
@@ -255,10 +275,49 @@ export function StatementSheet({ customerId, opened, onClose, orderId, day, peri
   );
 }
 
+/**
+ * «Выписать инвойс?» for a job on the statement with no invoice in force (v1.40.2, feedback #35): what its «Готово» says and
+ * does — `quickInvoice` on the day offered (`invoiceDayFor`); not while a line to invoice has no price or nothing is to invoice.
+ */
+function IssueSheet({ orderId, onClose }: { orderId: string | null; onClose: () => void }) {
+  const { t } = useTranslation();
+  const { run } = useAction();
+  // The job being asked about while the window slides out, too.
+  const last = useRef(orderId);
+  if (orderId) last.current = orderId;
+  const id = orderId ?? last.current;
+  const bundle = useOrderBundle(id ?? undefined);
+  const b = bundle && bundle.order.id === id ? bundle : undefined;
+  const [typed, setTyped] = useState<{ id: string; day: string } | null>(null);
+  const day = typed && typed.id === id ? typed.day : b ? invoiceDayFor(b.order) : '';
+  const unpriced = b ? jobLines(b.items).some((i) => i.kind !== 'discount' && isToSend(i) && !i.customerSupplied && itemAmounts(i).gross === 0) : false;
+  return (
+    <ConfirmModal
+      opened={!!orderId}
+      onClose={onClose}
+      title={t('invoice.confirmTitle')}
+      confirmLabel={t('invoice.issue')}
+      waiting={!b || unpriced || !invoiceToBe(b).lines.length}
+      onConfirm={() =>
+        run(async () => {
+          if (!id) return false;
+          await quickInvoice(id, { day: day || undefined });
+          haptic('success');
+          return true;
+        })
+      }
+    >
+      {b ? <InvoiceConfirmBody b={b} day={day} onDay={(d) => setTyped({ id: b.order.id, day: d })} /> : ' '}
+    </ConfirmModal>
+  );
+}
+
 /** An invoice of the period: picked or not, its number, day and car, its sum and what is left of it. */
 function InvoiceRow({ l, on, onToggle }: { l: StatementLine; on: boolean; onToggle: () => void }) {
   const { t } = useTranslation();
   const lang = useLang();
+  // A job of this app owed with no invoice in force: no page of it in the file (v1.40.2, feedback #35).
+  const bare = !l.invoiceId && !historyKeyOf(l.key);
   return (
     <button type="button" className="ask-row" aria-pressed={on} onClick={onToggle} data-statement-line={l.key}>
       {on ? <IconCircleCheckFilled size={22} className="ask-check" data-on aria-hidden /> : <IconCircle size={22} stroke={1.6} className="ask-check" aria-hidden />}
@@ -269,6 +328,11 @@ function InvoiceRow({ l, on, onToggle }: { l: StatementLine; on: boolean; onTogg
         <Text span c="dimmed" fz={13} lineClamp={1}>
           {[formatDate(l.date), l.label].filter(Boolean).join(' · ')}
         </Text>
+        {bare && (
+          <Text span c="orange.7" fz={13} fw={600} data-statement-bare>
+            {t('statement.noInvoice')}
+          </Text>
+        )}
       </span>
       <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', flexShrink: 0 }}>
         <Money fils={l.totalFils} bare />

@@ -1,0 +1,124 @@
+import { Button, Group, Stack, Text } from '@mantine/core';
+import { useTranslation } from 'react-i18next';
+import { isToSend, isUnconfirmed, jobLines, liveLines } from '../../domain/flow';
+import { chooseInvoiceType } from '../../domain/invoice';
+import { isAwaitingClient, itemAmounts, itemTitle } from '../../domain/items';
+import { jobDay } from '../../domain/jobDay';
+import { formatAed } from '../../domain/money';
+import { qtyShort } from '../../domain/sides';
+import { sumAmounts } from '../../domain/vat';
+import { setUnconfirmed } from '../../services/flow';
+import type { OrderBundle } from '../../services/orders';
+import { DayPill } from '../../ui/DateFields';
+import { Money } from '../../ui/components';
+import { haptic } from '../../ui/haptics';
+import { useAction, useLang } from '../../ui/hooks';
+import { QtyCheckList } from './QtyCheck';
+
+/*
+ * What «Выписать инвойс?» says before the invoice (`quickInvoice`): the parts short of their names, the unconfirmed lines
+ * left out, the lines at 0 AED, whom it bills, its lines and sum, its day. One window wherever an invoice is issued — the
+ * job's «Готово» and the statement's job with no invoice in force (v1.40.2, feedback #35: «в пдф один инвойс, а у этого
+ * клиента 2» — the other's invoice was cancelled by a credit note and the new one never issued).
+ */
+
+/** The lines `quickInvoice` will put on the invoice (agreed, or agreed on the way) and the sum it comes to. */
+export function invoiceToBe(b: Pick<OrderBundle, 'items'>) {
+  const live = liveLines(b.items);
+  return {
+    live,
+    lines: live.filter((i) => i.kind !== 'discount' && (i.approvalState === 'approved' || isToSend(i) || isAwaitingClient(i))),
+    sum: sumAmounts(live.map(itemAmounts)),
+  };
+}
+
+export function InvoiceConfirmBody({ b, day, onDay, agreeing, onAddTrn }: {
+  b: OrderBundle;
+  /** The invoice's day (empty — not offered). */
+  day: string;
+  onDay: (day: string) => void;
+  /** On «Цена»: the lines not sent yet are agreed in person on the way — said. */
+  agreeing?: boolean;
+  /** «Добавить TRN» for a company without one (where the customer's card can be opened). */
+  onAddTrn?: () => void;
+}) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const { run, busy } = useAction();
+  const docLang = b.order.docLanguage;
+  const c = b.customer;
+  const { live, lines: invoiceLinesShown, sum } = invoiceToBe(b);
+  const unconfirmed = jobLines(b.items).filter((i) => i.kind !== 'discount' && isUnconfirmed(i));
+  // What «Готово» agrees in person on the way (v0.99, audit С16).
+  const toAgree = live.filter((i) => i.kind !== 'discount' && isToSend(i)).length;
+  // Lines at 0 AED going into the invoice (the audit of 30/11, В1): a warranty line may be free, a part agreed before its
+  // price was typed must not be.
+  const freeLines = live.filter((i) => i.kind !== 'discount' && !i.customerSupplied && (i.approvalState === 'approved' || isToSend(i)) && itemAmounts(i).gross === 0);
+  return (
+    <>
+      {/* The parts short of their names (v0.70): the last look before the invoice. */}
+      <QtyCheckList items={live} lang={docLang} />
+      {/* Not confirmed (v0.88): they stay on the job, not on the invoice. */}
+      {unconfirmed.length > 0 && (
+        <Group gap="sm" wrap="nowrap" justify="space-between" mb="xs">
+          <Text size="sm" c="yellow.8" fw={600} data-unconfirmed-out>
+            {t('job.unconfirmedOut', { count: unconfirmed.length })}
+          </Text>
+          <Button size="compact-md" variant="light" color="yellow" loading={busy} onClick={() => run(async () => (await setUnconfirmed(unconfirmed.map((i) => i.id), false), haptic('success')))} style={{ flexShrink: 0 }} data-include-unconfirmed>
+            {t('job.includeN', { n: unconfirmed.length })}
+          </Button>
+        </Group>
+      )}
+      {freeLines.length > 0 && (
+        <Text size="sm" c="orange.7" fw={600} mb="xs" data-free-lines>
+          {t('job.freeLines', { names: freeLines.map((i) => itemTitle(i, lang)).join(', ') })}
+        </Text>
+      )}
+      {agreeing && toAgree > 0 && (
+        <Text size="sm" c="dimmed" mb="xs" data-agree-on-done>
+          {t('job.agreeOnDone', { count: toAgree })}
+        </Text>
+      )}
+      <Text size="sm" fw={600} mt={live.some((i) => qtyShort(i)) ? 'sm' : undefined} data-invoice-who>
+        {[c.name || t('customer.noName'), t(`invoice.type.${chooseInvoiceType(c)}`)].join(' · ')}
+      </Text>
+      {c.type === 'company' && !c.trn && (
+        <Group gap="sm" wrap="nowrap" justify="space-between" mt={6}>
+          <Text size="sm" c="orange.7" fw={600}>
+            {t('invoice.noTrnShort')}
+          </Text>
+          {onAddTrn && (
+            <Button size="compact-md" variant="light" color="orange" onClick={onAddTrn} style={{ flexShrink: 0 }} data-add-trn>
+              {t('invoice.addTrn')}
+            </Button>
+          )}
+        </Group>
+      )}
+      {/* What goes on it (v1.18.5, stress audit В6: the window said only the sum): up to six lines, «ещё N». */}
+      <Stack gap={2} mt="sm" data-invoice-lines>
+        {invoiceLinesShown.slice(0, 6).map((i) => (
+          <Group key={i.id} justify="space-between" wrap="nowrap" gap="sm">
+            <Text size="sm" lineClamp={1}>
+              {itemTitle(i, docLang)}
+            </Text>
+            <Text size="sm" className="tnum" style={{ flexShrink: 0 }}>
+              {formatAed(itemAmounts(i).gross, lang)}
+            </Text>
+          </Group>
+        ))}
+        {invoiceLinesShown.length > 6 && (
+          <Text size="sm" c="dimmed">
+            {t('invoice.moreLines', { n: invoiceLinesShown.length - 6 })}
+          </Text>
+        )}
+      </Stack>
+      <Group mt="sm" justify="space-between" wrap="nowrap" gap="sm">
+        <Text fw={700} fz={20}>
+          <Money fils={sum.gross} display />
+        </Text>
+        {/* Its day (v0.53): today, or an earlier one — not before the job's own. */}
+        {day && <DayPill value={day} min={jobDay(b.order)} onChange={onDay} label={t('invoice.day')} />}
+      </Group>
+    </>
+  );
+}

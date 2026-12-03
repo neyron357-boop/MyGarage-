@@ -80,7 +80,7 @@ import { isToSend, isUnconfirmed, jobLines, liveLines, type Phase } from '../../
 import { liveOptions, optionGross, optionName, optionsToChoose } from '../../domain/quoteOptions';
 import { chooseQuoteOption, putQuoteOptions } from '../../services/quoteOptions';
 import type { QuoteOption } from '../../domain/types';
-import { activeInvoice, canAmendInvoice, invoiceBuyer, paidNet, reissueDue, chooseInvoiceType } from '../../domain/invoice';
+import { activeInvoice, canAmendInvoice, invoiceBuyer, paidNet, reissueDue } from '../../domain/invoice';
 import { canReprice, isAwaitingClient, itemAmounts, itemTitle, lineName, unitGross, unitGrossPrice } from '../../domain/items';
 import { formatAed, roundFils } from '../../domain/money';
 import { formatPhone } from '../../domain/phone';
@@ -155,8 +155,7 @@ import { useSendVersion } from './sendVersion';
 import { DueChip, DueSheet } from './Due';
 import { JobDayChip, JobDaySheet } from './JobDay';
 import { FirstRows } from '../../ui/firstRows';
-import { invoiceDayFor, jobDay } from '../../domain/jobDay';
-import { DayPill } from '../../ui/DateFields';
+import { invoiceDayFor } from '../../domain/jobDay';
 import { DriverLine, DriverSheet } from './Driver';
 import { OdometerChip } from './Odometer';
 import { JobCardChip } from './JobCard';
@@ -175,7 +174,8 @@ import { StatementSheet } from '../money/Statement';
 import { duplicateJob, undoDuplicate } from '../../services/jobCopy';
 import { qtyShort } from '../../domain/sides';
 import { labourWords, plainLabour } from '../../domain/labourName';
-import { QtyCheckList, QtyCheckSheet } from './QtyCheck';
+import { QtyCheckSheet } from './QtyCheck';
+import { InvoiceConfirmBody } from './InvoiceConfirm';
 import { PhaseTrack, usePhaseGlow } from './phase';
 import { JobPlacePill } from '../board/PlaceSheet';
 import { DeclinedBefore, PrevVisit } from './PrevVisit';
@@ -1115,7 +1115,6 @@ export function JobPage() {
   // On the screen also the unconfirmed lines (v0.88) — out of every total, the quote and the invoice.
   const listed = jobLines(b.items);
   const lines = listed.filter((i) => i.kind !== 'discount');
-  const unconfirmed = lines.filter(isUnconfirmed);
   // The marks' column (v1.20.2, design audit 01/12, З2) only when a line has a mark: on a quote not sent yet every line is a
   // plain draft, and the empty 28 pt column pushed the names into three lines. Once one line has a mark, every line keeps
   // its room — the words still begin in one column.
@@ -1630,11 +1629,7 @@ export function JobPage() {
   };
   // What «Готово» agrees in person on the way (v0.99, audit С16): said in its sheet.
   const toAgree = live.filter((i) => i.kind !== 'discount' && isToSend(i)).length;
-  // Lines at 0 AED going into the invoice (the audit of 30/11, В1): said in «Готово» — a warranty line may be free, a part
-  // agreed before its price was typed must not be.
-  // The lines «Готово» invoices: agreed or still to agree, not the discount (said as the sum).
-  const invoiceLinesShown = live.filter((i) => i.kind !== 'discount' && (i.approvalState === 'approved' || isToSend(i) || isAwaitingClient(i)));
-  const freeLines = live.filter((i) => i.kind !== 'discount' && !i.customerSupplied && (i.approvalState === 'approved' || isToSend(i)) && itemAmounts(i).gross === 0);
+  // (What «Готово» says before the invoice — its lines, the ones at 0 AED, the unconfirmed — `InvoiceConfirmBody`.)
   // v0.99 (audit С1): the options went and none is chosen yet — «Варианты отправлены», and the bar is «Вариант N · сумма»
   // (its «Клиенту · сумма» was every line, the original and the copy at once).
   const allOptions = liveOptions(b.items, b.order.quoteOptions);
@@ -2615,67 +2610,7 @@ export function JobPage() {
           })
         }
       >
-        {/* The parts short of their names (v0.70): the last look before the invoice. */}
-        <QtyCheckList items={live} lang={docLang} />
-        {/* Not confirmed (v0.88): they stay on the job, not on the invoice. */}
-        {unconfirmed.length > 0 && (
-          <Group gap="sm" wrap="nowrap" justify="space-between" mb="xs">
-            <Text size="sm" c="yellow.8" fw={600} data-unconfirmed-out>
-              {t('job.unconfirmedOut', { count: unconfirmed.length })}
-            </Text>
-            <Button size="compact-md" variant="light" color="yellow" loading={busy} onClick={() => run(async () => (await setUnconfirmed(unconfirmed.map((i) => i.id), false), haptic('success')))} style={{ flexShrink: 0 }} data-include-unconfirmed>
-              {t('job.includeN', { n: unconfirmed.length })}
-            </Button>
-          </Group>
-        )}
-        {freeLines.length > 0 && (
-          <Text size="sm" c="orange.7" fw={600} mb="xs" data-free-lines>
-            {t('job.freeLines', { names: freeLines.map((i) => itemTitle(i, lang)).join(', ') })}
-          </Text>
-        )}
-        {phase === 'price' && toAgree > 0 && (
-          <Text size="sm" c="dimmed" mb="xs" data-agree-on-done>
-            {t('job.agreeOnDone', { count: toAgree })}
-          </Text>
-        )}
-        <Text size="sm" fw={600} mt={live.some((i) => qtyShort(i)) ? 'sm' : undefined} data-invoice-who>
-          {[c.name || t('customer.noName'), t(`invoice.type.${chooseInvoiceType(c)}`)].join(' · ')}
-        </Text>
-        {c.type === 'company' && !c.trn && (
-          <Group gap="sm" wrap="nowrap" justify="space-between" mt={6}>
-            <Text size="sm" c="orange.7" fw={600}>
-              {t('invoice.noTrnShort')}
-            </Text>
-            <Button size="compact-md" variant="light" color="orange" onClick={() => (setFinish(false), setCustomerOpen(true))} style={{ flexShrink: 0 }} data-add-trn>
-              {t('invoice.addTrn')}
-            </Button>
-          </Group>
-        )}
-        {/* What goes on it (v1.18.5, stress audit В6: the window said only the sum): up to six lines, «ещё N». */}
-        <Stack gap={2} mt="sm" data-invoice-lines>
-          {invoiceLinesShown.slice(0, 6).map((i) => (
-            <Group key={i.id} justify="space-between" wrap="nowrap" gap="sm">
-              <Text size="sm" lineClamp={1}>
-                {itemTitle(i, docLang)}
-              </Text>
-              <Text size="sm" className="tnum" style={{ flexShrink: 0 }}>
-                {formatAed(itemAmounts(i).gross, lang)}
-              </Text>
-            </Group>
-          ))}
-          {invoiceLinesShown.length > 6 && (
-            <Text size="sm" c="dimmed">
-              {t('invoice.moreLines', { n: invoiceLinesShown.length - 6 })}
-            </Text>
-          )}
-        </Stack>
-        <Group mt="sm" justify="space-between" wrap="nowrap" gap="sm">
-          <Text fw={700} fz={20}>
-            <Money fils={sum.gross} display />
-          </Text>
-          {/* Its day (v0.53): today, or an earlier one — not before the job's own. */}
-          {invDay && <DayPill value={invDay} min={jobDay(b.order)} onChange={setInvDay} label={t('invoice.day')} />}
-        </Group>
+        <InvoiceConfirmBody b={b} day={invDay} onDay={setInvDay} agreeing={phase === 'price'} onAddTrn={() => (setFinish(false), setCustomerOpen(true))} />
       </ConfirmModal>
       <ConfirmModal
         opened={!!amend}
