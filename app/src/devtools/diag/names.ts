@@ -21,6 +21,8 @@ export function screenName(path: string): ScreenName {
   if (p === '/money' || p.startsWith('/money/')) return 'money';
   if (p === '/whatsapp' || p.startsWith('/whatsapp/')) return 'whatsapp';
   if (p === '/notes' || p === '/snaps') return 'notes';
+  if (p === '/service') return 'service';
+  if (p === '/notify') return 'notify';
   return 'other';
 }
 
@@ -43,6 +45,8 @@ const SHEET_CLASSES: [string, string][] = [
 
 export function sheetName(el: Element): string {
   for (const [cls, name] of SHEET_CLASSES) if (el.classList.contains(cls)) return name;
+  // A question about one thing (ConfirmModal, v1.40): an alert in the middle, not a sheet.
+  if (el.closest('.mg-alert')) return 'confirm';
   return 'sheet';
 }
 
@@ -86,6 +90,9 @@ const CONTROL_SELECTOR = [
   'input[type="radio"]',
   '.list-row.clickable',
   'label.mantine-SegmentedControl-label',
+  // v2: the dimmed space around a sheet (a tap there closes it).
+  '.mantine-Modal-overlay',
+  '.mantine-Drawer-overlay',
 ].join(', ');
 
 const pick = <T extends string>(v: string | null, allowed: readonly T[]): T | null => (v && (allowed as readonly string[]).includes(v) ? (v as T) : null);
@@ -99,6 +106,8 @@ export function controlOf(target: EventTarget | null): { el: Element; name: stri
 }
 
 export function controlName(el: Element): string {
+  if (el.matches('.mantine-Modal-overlay, .mantine-Drawer-overlay')) return 'backdrop';
+  if (el.closest('.mantine-Notification-root')) return el.matches('.mantine-Notification-closeButton, .mantine-CloseButton-root') ? 'toastClose' : 'toastAction';
   if (el.matches('[data-add-line]')) return 'addLine';
   if (el.closest('[data-board-quick]')) {
     if (el.matches('.board-quick-customer')) return 'boardCustomer';
@@ -159,4 +168,44 @@ export function fieldKind(el: HTMLElement): { type: string; mode: string; readOn
   const mode = m && MODES.includes(m) ? m : 'default';
   const readOnly = (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.readOnly;
   return { type, mode, readOnly };
+}
+
+/*
+ * A control's signature (v2): the same control in every recording, never its words. A hash (FNV-1a, 32 bit) of the tag and
+ * classes of the element and of its parents up to three that have classes (state classes left out: a selected chip is
+ * the same chip), up to its screen or sheet. Run on the app in a browser (`sigOf` on each element) to find which it is.
+ */
+const STATE_CLASS = /^(active|selected|checked|open|opened|closed|loading|disabled|pressed|hover|hovered|focus|focused|dragging|sorting|visible|hidden|on|off|tap|haptic-hit)$|^is-|^has-|-(active|selected|open|on|off|pressed|loading)$/;
+
+export function sigOf(el: Element): string {
+  const parts: string[] = [];
+  let e: Element | null = el;
+  for (let classed = 0, steps = 0; e && classed < 4 && steps < 10; e = e.parentElement, steps++) {
+    if (e === document.body || e.matches('.screen')) break;
+    const cls = Array.from(e.classList)
+      .filter((c) => !STATE_CLASS.test(c))
+      .sort()
+      .join('.');
+    if (cls || steps === 0) parts.push(e.tagName.toLowerCase() + (cls ? `.${cls}` : ''));
+    if (cls) classed++;
+    if (e.matches(DIALOG_SELECTOR)) break;
+  }
+  let h = 0x811c9dc5;
+  const text = parts.join('>');
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `s${h.toString(16).padStart(8, '0')}`;
+}
+
+/** Where a control leads (its `data-route` or `#/` link): the screen's fixed word, never the address. */
+export function routeOf(el: Element): ScreenName | null {
+  const r = el.getAttribute('data-route') ?? (el.matches('a[href^="#/"]') ? (el.getAttribute('href') ?? '').slice(1) : null);
+  return r ? screenName(r) : null;
+}
+
+/** Whether the control could not be used when it was tapped. */
+export function isDisabled(el: Element): boolean {
+  return el.matches(':disabled, [data-disabled="true"], [data-disabled=""], [aria-disabled="true"]') || !!el.closest('fieldset:disabled');
 }

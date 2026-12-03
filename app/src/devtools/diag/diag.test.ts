@@ -10,7 +10,7 @@ const tables = new Set(['orders', 'items', 'events']);
 function file(events: DiagFile['events'], extra: Partial<DiagFile> = {}): DiagFile {
   return {
     format: 'mygarage-diag',
-    v: 1,
+    v: 2,
     about: ABOUT,
     build: { version: '1.0.18', date: '2026-12-02', commit: '9dc3af9', mode: 'main' },
     env: {
@@ -40,12 +40,12 @@ function file(events: DiagFile['events'], extra: Partial<DiagFile> = {}): DiagFi
 
 describe('diagnostics: nothing but fixed words', () => {
   it('keeps the fixed words, pseudo-ids, versions, dates and table names', () => {
-    for (const s of ['tap.click', 'boardTab.all', 'qaKind.part', 'c12', 'f3', 'w40', '1.0.18', '18.6', '2026-12-02', '2026-12-02T19:40:00.123Z', '9dc3af9', 'items', 'keyboardHeight'])
+    for (const s of ['tap.click', 'boardTab.all', 'qaKind.part', 'c12', 'f3', 'w40', 'o7', 's0a1b2c3d', 'gesture', 'edgeBack', 'insertText', 'sync.push', 'noKeyboard', '1.0.18', '18.6', '2026-12-02', '2026-12-02T19:40:00.123Z', '9dc3af9', 'items', 'keyboardHeight'])
       expect(allowedString(s, tables), s).toBe(true);
   });
 
   it('drops a VIN, a plate, a phone, a name, typed text, an address and a token', () => {
-    for (const s of ['1HGCM82633A004352', '1234', '0501119001', '71901', 'K 71901', '71901x', '+971501119001', 'Ahmed', 'BRAKE PADS FRONT', '#/orders/3f2a9c1e-77aa', 'https://x.trycloudflare.com', 'eyJhbGciOi', '<div>', 'Camry', 'part'])
+    for (const s of ['1HGCM82633A004352', '1234', '0501119001', '71901', 'K 71901', '71901x', '+971501119001', 'Ahmed', 'BRAKE PADS FRONT', '#/orders/3f2a9c1e-77aa', 'https://x.trycloudflare.com', 'eyJhbGciOi', '<div>', 'Camry', 'part', 's1234567', 'sAHMED123', '/api/sync/push', 'TypeError: cannot read Ahmed'])
       expect(allowedString(s, tables), s).toBe(false);
   });
 
@@ -69,6 +69,32 @@ describe('diagnostics: nothing but fixed words', () => {
     expect(c.about).toEqual(ABOUT);
     // A clean file stays the same when cleaned again.
     expect(cleanFile(c, tables)).toEqual(c);
+  });
+
+  it('v2: the reading is cleaned too, and a v1 file stays v1', () => {
+    const f = file([{ t: 0, e: 'rec.start', screen: 'job' }], {
+      insights: {
+        v: 1,
+        ms: 10,
+        signals: [{ t: 1, kind: 'noKeyboard', sev: 3, screen: 'job', sheet: 'Ahmed 0501119001' as never }],
+        top: ['noKeyboard'],
+        count: { noKeyboard: 1 },
+        screens: [],
+        taps: { n: 0, onControls: 0, onNothing: 0, small: 0, edgeMid: null, fingerMid: null },
+        response: { n: 0, firstMid: null, firstP90: null, paintMid: null, paintMax: null, openMid: null, openMax: null },
+        frames: { total: 0, late: 0, dropped: 0, worst: 0, base: null, smooth: null },
+        keyboard: { opens: 0, upMid: null, upMax: null },
+        typing: { fields: 0, inputs: 0, deletes: 0, lagMax: null, latMid: null },
+        saves: { n: 0, mid: null, max: null, errors: 0 },
+        marks: 0,
+      },
+    });
+    const c = cleanFile(f, tables);
+    expect(c.v).toBe(2);
+    expect(JSON.stringify(c)).not.toContain('Ahmed');
+    expect(c.insights?.signals[0].sheet).toBe('?');
+    expect(c.dropped).toBe(1);
+    expect(cleanFile({ ...file([]), v: 1 }, tables).v).toBe(1);
   });
 
   it('every event name and control name is a fixed word', () => {

@@ -1,3 +1,6 @@
+import i18n from '../../i18n';
+import { hapticsEnabled } from '../../ui/haptics';
+import { uiSoundEnabled } from '../../ui/sound';
 import type { DiagEnv, DiagFile } from './schema';
 
 /*
@@ -91,6 +94,36 @@ export function envInfo(): DiagEnv {
     safeArea: safe,
     share: { files },
     unsupported,
+    prefs: prefsInfo(),
+    touchPoints: navigator.maxTouchPoints || 0,
+  };
+}
+
+const media = (q: string) => typeof matchMedia === 'function' && matchMedia(q).matches;
+
+/** The system's text size on an Apple device: the body text style's size (17 px — the usual). Elsewhere null. */
+function textPx(): number | null {
+  if (typeof CSS === 'undefined' || !CSS.supports?.('font', '-apple-system-body')) return null;
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;font:-apple-system-body';
+  document.body.appendChild(probe);
+  const px = parseFloat(getComputedStyle(probe).fontSize);
+  probe.remove();
+  return Number.isFinite(px) ? r(px) : null;
+}
+
+/** v2: what changes how the app feels for this person — the system's settings and the app's own on this device. */
+export function prefsInfo(): NonNullable<DiagEnv['prefs']> {
+  const lang = i18n.language?.startsWith('en') ? 'en' : i18n.language?.startsWith('ru') ? 'ru' : 'other';
+  return {
+    reducedMotion: media('(prefers-reduced-motion: reduce)'),
+    reducedTransparency: media('(prefers-reduced-transparency: reduce)'),
+    moreContrast: media('(prefers-contrast: more)'),
+    dark: document.documentElement.getAttribute('data-mantine-color-scheme') === 'dark',
+    textPx: textPx(),
+    haptics: hapticsEnabled(),
+    uiSounds: uiSoundEnabled(),
+    lang,
   };
 }
 

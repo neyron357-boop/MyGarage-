@@ -3,9 +3,13 @@ const path = require('path');
 const { chromium } = require('playwright');
 
 /*
- * «Диагностика iPhone» (the test build, src/devtools/diag) in a browser — a phone 390×844 with touch, Chromium (not an
- * iPhone: Safari's keyboard, home-screen mode and share sheet are not here). Demo data only; the typed VIN, plate and
- * phone are made up.
+ * «Диагностика iPhone» (src/devtools/diag) in a browser — a phone 390×844 with touch, Chromium (not an iPhone: Safari's
+ * keyboard, home-screen mode, share sheet and motion sensor are not here). Demo data only; the typed VIN, plate and phone
+ * are made up.
+ * v2 (v1.41): the senses — a finger's way (a drag through CDP touch), two fingers held (a mark), a shake (motion events
+ * played), many taps on one spot, a disabled button, typing with deletions, a freeze, a slow input, an error, a picture
+ * that does not load, a list that jumps by itself; the reading of the recording (insights) and the section's findings;
+ * a recording the app never stopped is kept in pieces and comes back «прервана».
  * - nothing is recorded or kept without «Начать запись»: the scenario walked first leaves no recording, the tool's code
  *   is not even loaded until its section is opened;
  * - recorded: «Все» → a job → «Добавить позицию» → three parts typed (one of them a VIN) → × → «‹» to the board, with a
@@ -28,6 +32,31 @@ const VIN = '1HGCM82633A004352';
 const PLATE = '71901';
 const PHONE = '0501119001';
 const PARTS = ['BRAKE PADS FRONT', 'OIL FILTER', VIN];
+
+/** What the device keeps (IndexedDB `mygarage-diag`): the finished file, or the head and pieces of a running one; null — nothing. */
+const keptOn = (page) =>
+  page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const req = indexedDB.open('mygarage-diag', 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('rec');
+        req.onerror = () => resolve(null);
+        req.onsuccess = () => {
+          const idb = req.result;
+          const tx = idb.transaction('rec', 'readonly');
+          const all = tx.objectStore('rec').getAll();
+          const keys = tx.objectStore('rec').getAllKeys();
+          tx.oncomplete = () => {
+            idb.close();
+            const out = {};
+            keys.result.forEach((k, i) => (out[k] = all.result[i]));
+            if (out.file) return resolve(JSON.stringify(out.file));
+            if (out.head) return resolve(JSON.stringify({ head: out.head, pieces: Object.keys(out).filter((k) => k.startsWith('piece:')).length }));
+            resolve(null);
+          };
+        };
+      }),
+  );
 
 async function launch() {
   for (const channel of [process.env.E2E_BROWSER, undefined, 'chrome', 'msedge'].filter((x, i) => x || i === 1)) {
@@ -77,15 +106,20 @@ const dataStrings = (page) =>
   };
   try {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'ru-RU', hasTouch: true, isMobile: true, acceptDownloads: true });
-    await ctx.addInitScript(() => localStorage.setItem('mygarage.feedback', '0'));
+    await ctx.addInitScript(() => {
+      localStorage.setItem('mygarage.feedback', '0');
+      // The dev server loads hundreds of modules: the browser's list of loaded files (250 by default) must hold them all.
+      performance.setResourceTimingBufferSize(20000);
+    });
     const page = await ctx.newPage();
-    page.on('pageerror', (e) => errors.push(`page: ${e.message}`));
-    page.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text()) && errors.push(`console: ${m.text()}`));
+    // The error the test throws on purpose (3b) is not the app's.
+    page.on('pageerror', (e) => !/boom/.test(e.message) && errors.push(`page: ${e.message}`));
+    page.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource|boom/.test(m.text()) && errors.push(`console: ${m.text()}`));
     const shot = (name) => page.screenshot({ path: `${OUT}/${name}.png` });
     const top = (sel) => page.locator(`.screen[data-role="top"] ${sel}`);
     const sheet = () => page.locator('.mantine-Modal-content').last();
-    const kept = () => page.evaluate(() => localStorage.getItem('mygarage.diag.rec'));
-    const diagLoaded = () => page.evaluate(() => performance.getEntriesByType('resource').some((e) => /devtools\/diag|DiagSection|recorder/.test(e.name)));
+    const kept = () => keptOn(page);
+    const diagLoaded = () => page.evaluate(() => performance.getEntriesByType('resource').some((e) => /devtools\/diag\/|DiagSection/.test(e.name)));
 
     // Demo data, through the app itself.
     await page.goto(BASE + '#/settings?tab=data');
@@ -178,13 +212,116 @@ const dataStrings = (page) =>
     await shot('03-back-on-board');
     const fieldsAt = await page.evaluate(() => document.querySelectorAll('.diag, [data-diag-overlay]').length);
     check(fieldsAt === 0, 'while recording: no panel over the app');
+
+    // 3b. The senses (v2).
+    const cdp = await ctx.newCDPSession(page);
+    const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+    await page.goto(BASE + '#/');
+    await top('[data-board-quick]').first().waitFor({ timeout: 20000 });
+    await page.waitForTimeout(600);
+    // A finger dragged up the board's list (a scroll), then two fingers held still (the person's mark).
+    await touch('touchStart', [[200, 640]]);
+    for (let i = 1; i <= 12; i++) {
+      await touch('touchMove', [[200, 640 - i * 25]]);
+      await page.waitForTimeout(16);
+    }
+    await touch('touchEnd', []);
+    await page.waitForTimeout(700);
+    await touch('touchStart', [
+      [140, 520],
+      [260, 520],
+    ]);
+    await page.waitForTimeout(950);
+    await touch('touchEnd', []);
+    await page.waitForTimeout(1700);
+    // A shake: the motion sensor played (Chromium has none) — jolts there and back.
+    await page.evaluate(async () => {
+      const jolt = (x) => window.dispatchEvent(new DeviceMotionEvent('devicemotion', { acceleration: { x, y: 0, z: 0 }, accelerationIncludingGravity: { x, y: 9.8, z: 0 }, interval: 16 }));
+      for (let i = 0; i < 4; i++) {
+        jolt(i % 2 ? -22 : 22);
+        await new Promise((r) => setTimeout(r, 60));
+        jolt(0);
+        await new Promise((r) => setTimeout(r, 60));
+      }
+    });
+    await page.waitForTimeout(300);
+    // Typing with deletions in the board's search.
+    const finder = top('.board-find input').first();
+    await finder.tap();
+    await finder.pressSequentially('qzx', { delay: 40 });
+    await finder.press('Backspace');
+    await finder.press('Backspace');
+    await page.waitForTimeout(350);
+    await finder.fill('');
+    await finder.blur();
+    await page.waitForTimeout(300);
+    // A list that jumps by itself (no finger on the screen).
+    await page.evaluate(async () => {
+      const sc = document.querySelector('.screen[data-role="top"] .screen-scroll');
+      sc.scrollBy(0, 12);
+      await new Promise((r) => setTimeout(r, 400));
+      sc.scrollTo(0, 420);
+      await new Promise((r) => setTimeout(r, 400));
+      sc.scrollTo(0, 0);
+    });
+    await page.waitForTimeout(500);
+    // A freeze (the page held 350 ms), then a tap answered 260 ms late.
+    await page.evaluate(() => {
+      const t = performance.now();
+      while (performance.now() - t < 350);
+    });
+    await page.waitForTimeout(800);
+    await page.evaluate(() =>
+      document.addEventListener(
+        'pointerdown',
+        () => {
+          const t = performance.now();
+          while (performance.now() - t < 260);
+        },
+        { once: true, capture: true },
+      ),
+    );
+    await top('[data-board-quick] [data-quick="all"]').tap();
+    await page.waitForTimeout(800);
+    // An error and a picture that does not load (their words and address hold a name — never in the file).
+    await page.evaluate(() => {
+      setTimeout(() => {
+        throw new TypeError('boom Ahmed 0501119001');
+      });
+      const img = document.createElement('img');
+      img.src = 'nope-diag-Ahmed.png';
+      img.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0';
+      document.body.appendChild(img);
+      setTimeout(() => img.remove(), 800);
+    });
+    await page.waitForTimeout(1000);
+    // On the section: many taps on its words (nothing there), and the disabled «Начать запись».
+    await page.goto(BASE + '#/settings?tab=diag');
+    const words = page.locator('[data-diag-markhow]');
+    await words.waitFor();
+    await page.waitForTimeout(500);
+    const wb = await words.boundingBox();
+    for (let i = 0; i < 4; i++) {
+      await page.touchscreen.tap(wb.x + 12, wb.y + wb.height / 2);
+      await page.waitForTimeout(120);
+    }
+    const sb = await page.locator('[data-diag="start"]').boundingBox();
+    await page.touchscreen.tap(sb.x + sb.width / 2, sb.y + sb.height / 2);
+    await page.waitForTimeout(400);
     await page.goto(BASE + '#/settings?tab=diag');
     await page.locator('[data-diag-section]').waitFor();
     await page.locator('[data-diag="stop"]').tap();
     await page.waitForTimeout(400);
     const stored = JSON.parse((await kept()) || 'null');
     check(!!stored && stored.state === 'stopped', '«Стоп»: the recording is kept, stopped');
+    await page.locator('[data-diag-findings]').waitFor({ timeout: 5000 });
+    check((await page.locator('[data-diag-findings] [data-diag-signal="rageTap"]').count()) === 1, 'the section shows what the recording noticed (many taps on one spot)');
+    check((await page.locator('[data-diag-mark]').count()) === 2, 'the section lists the two marks');
     await shot('04-section-stopped');
+    await page.screenshot({ path: `${OUT}/04b-findings.png`, fullPage: true });
+    await page.evaluate(() => document.querySelector('[data-diag-findings]')?.scrollIntoView());
+    await page.waitForTimeout(300);
+    await shot('04c-findings-scrolled');
 
     // 4. Nothing more after «Стоп».
     const n = stored.events.length;
@@ -212,9 +349,9 @@ const dataStrings = (page) =>
       check(false, `the file is valid JSON (${e.message})`);
     }
     if (f) {
-      check(f.format === 'mygarage-diag' && f.v === 1 && Array.isArray(f.events), 'the file: format, version, events');
+      check(f.format === 'mygarage-diag' && f.v === 2 && Array.isArray(f.events), 'the file: format, version, events');
       check(f.dropped === 0, `the privacy check dropped nothing (${f.dropped})`);
-      check(['main', 'test'].includes(f.build.mode) && /^\d+\.\d+\.\d+$/.test(f.build.version), `build: ${f.build.version} · ${f.build.date} · ${f.build.commit}`);
+      check(['main', 'test', 'dev'].includes(f.build.mode) && /^\d+\.\d+\.\d+$/.test(f.build.version), `build: ${f.build.version} · ${f.build.date} · ${f.build.commit}`);
       check(['standalone', 'browser', 'fullscreen', 'minimal-ui', 'unknown'].includes(f.env.display), `env: display ${f.env.display}, standalone ${f.env.navigatorStandalone}, ${f.env.device}/${f.env.engine}`);
       check(f.env.unsupported.includes('keyboardHeight'), `env.unsupported names what was not measured: ${f.env.unsupported.join(', ')}`);
       const ev = (e, pred = () => true) => f.events.filter((x) => x.e === e && pred(x));
@@ -249,8 +386,42 @@ const dataStrings = (page) =>
       check(f.events.every((x, i) => i === 0 || x.t >= f.events[i - 1].t), 'events in time order');
       check(f.events[0].e === 'rec.start' && f.events[f.events.length - 1].e === 'rec.stop', 'from rec.start to rec.stop');
 
+      // v2: the senses.
+      has('gesture: the finger dragged up the list', ev('gesture', (x) => ['scroll', 'swipe', 'drag'].includes(x.kind) && x.dir === 'up' && x.path > 100 && typeof x.end === 'number'));
+      has('mark: two fingers held', ev('mark', (x) => x.how === 'twoFinger' && x.screen === 'board'));
+      has('mark: a shake', ev('mark', (x) => x.how === 'shake'));
+      has('tap.down: where, how big, how far from the edge, its signature', ev('tap.down', (x) => typeof x.x === 'number' && typeof x.w === 'number' && typeof x.edge === 'number' && /^s[0-9a-f]{8}$/.test(x.sig)));
+      has('tap.down: a tap on nothing', ev('tap.down', (x) => x.ctl === 'none'));
+      has('tap.click: how soon the screen answered', ev('tap.click', (x) => typeof x.changes === 'number' && x.changes > 0 && typeof x.firstChange === 'number' && typeof x.paint === 'number'));
+      has('tap.up: what moved under the finger', ev('tap.up', (x) => typeof x.shift === 'number'));
+      has('field.typed: inputs with deletions, never the text', ev('field.typed', (x) => x.del >= 2 && x.types.includes('deleteContentBackward') && typeof x.latMax === 'number'));
+      has('field.appChange: the field cleared by the app after Enter', ev('field.appChange', (x) => x.delta < 0 && typeof x.afterEnter === 'number'));
+      has('frames: the freeze', ev('frames', (x) => x.worst >= 300));
+      has('frames.sum', ev('frames.sum', (x) => x.frames > 100 && x.base > 0));
+      has('input.slow (Chromium measures it)', ev('input.slow', (x) => x.ms >= 250));
+      has('error.js by its name only', ev('error.js', (x) => x.name === 'TypeError'));
+      has('error.load: the picture', ev('error.load', (x) => x.tag === 'img'));
+      has('scroll.jump: the list jumped by itself', ev('scroll.jump', (x) => Math.abs(x.by) >= 60));
+      has('toast.show / toast.hide', ev('toast.show'));
+      has('panel.ready: «Добавить позицию» finished opening', ev('panel.ready', (x) => x.kind === 'sheet'));
+      has('panel.close: how — by ×', ev('panel.close', (x) => x.name === 'quickAdd' && x.how === 'x' && typeof x.ms === 'number'));
+      has('net.sum: requests by kind', ev('net.sum', (x) => typeof x.n === 'number'));
+      check(f.env.perf?.includes('event') && !!f.env.prefs && f.env.shake === 'on', `env v2: perf ${f.env.perf}, shake ${f.env.shake}, prefs ${JSON.stringify(f.env.prefs)}`);
+      check(typeof ev('rec.stop')[0]?.selfMs === 'number', `the recorder's own time: ${ev('rec.stop')[0]?.selfMs} ms`);
+      const ins = f.insights;
+      check(!!ins && Array.isArray(ins.signals), 'insights: the reading is in the file');
+      if (ins) {
+        const sig = (k) => ins.signals.filter((x) => x.kind === k);
+        for (const k of ['mark', 'rageTap', 'freeze', 'error', 'brokenMedia', 'scrollJump', 'slowInput']) check(sig(k).length > 0, `insights: ${k} (${sig(k).length})`);
+        console.log(`  disabledTap: ${sig('disabledTap').length} (Chromium sends no pointer events to a disabled button)`);
+        check(sig('mark').length === 2 && sig('mark').some((m) => m.before?.length), `insights: two marks with what came before (${JSON.stringify(sig('mark').map((m) => m.before))})`);
+        check(ins.screens.some((x) => x.name === 'job' && x.ms > 0) && ins.screens.some((x) => x.name === 'board'), 'insights: time on the board and the job');
+        check(ins.frames.total > 100 && ins.response.n > 3, `insights: frames ${ins.frames.total} (smooth ${ins.frames.smooth}%), answers ${ins.response.n} (mid ${ins.response.paintMid} ms)`);
+        console.log(`  signals: ${JSON.stringify(ins.count)}`);
+      }
+
       // Not one typed text, nor anything of the data.
-      for (const s of [VIN, PLATE, PHONE, '971501119001', ...PARTS, 'BRAKE', 'FILTER']) check(!text.includes(s), `no «${s}» in the file`);
+      for (const s of [VIN, PLATE, PHONE, '971501119001', ...PARTS, 'BRAKE', 'FILTER', 'boom', 'Ahmed', 'nope-diag', 'qzx']) check(!text.includes(s), `no «${s}» in the file`);
       const data = await dataStrings(page);
       const found = data.filter((s) => text.includes(s));
       check(found.length === 0, `none of ${data.length} strings of the data (names, phones, VINs, plates, ids, titles) is in the file${found.length ? `: ${found.slice(0, 5).join(' | ')}` : ''}`);
@@ -268,6 +439,30 @@ const dataStrings = (page) =>
     await page.locator('[data-diag="delete"]').tap();
     await page.waitForTimeout(300);
     check((await kept()) === null && (await page.locator('[data-diag="save"]').isDisabled()), 'deleted again: nothing to save');
+
+    // 6b. The app closed while recording (iOS unloads it): what was kept until the last checkpoint is there, «прервана».
+    await page.locator('[data-diag="start"]').tap();
+    await page.waitForTimeout(400);
+    await page.goto(BASE + '#/');
+    await top('[data-board-quick] [data-quick="all"]').tap();
+    await page.waitForTimeout(16500);
+    const piece = JSON.parse((await kept()) || 'null');
+    check(!!piece?.head && piece.pieces >= 1, `while recording: the head and ${piece?.pieces ?? 0} piece(s) are kept`);
+    await page.reload();
+    await page.goto(BASE + '#/settings?tab=diag');
+    await page.locator('[data-diag-section]').waitFor({ timeout: 20000 });
+    await page.waitForTimeout(600);
+    check((await page.locator('[data-diag-status]').getAttribute('data-diag-status')) === 'interrupted', 'reopened: the recording says «прервана»');
+    check(!(await page.locator('[data-diag="save"]').isDisabled()), 'the interrupted recording can be saved');
+    await shot('06-interrupted');
+    const cut = await (async () => {
+      const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('[data-diag="save"]').tap()]);
+      return JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
+    })();
+    check(cut.state === 'interrupted' && cut.events[0].e === 'rec.start' && cut.events.some((e) => e.e === 'tap.click') && !!cut.insights, `the interrupted file: ${cut.events.length} events with its reading`);
+    await page.locator('[data-diag="delete"]').tap();
+    await page.waitForTimeout(300);
+    check((await kept()) === null, 'the interrupted recording deleted');
 
     // 7. Where files can be shared: the share sheet gets the file, no download.
     const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ru-RU', hasTouch: true, isMobile: true, acceptDownloads: true });
