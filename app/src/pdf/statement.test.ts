@@ -6,7 +6,7 @@ import { statementOf } from '../domain/account';
 import { customerAccount, statementChoice } from '../services/account';
 import { statementPdf } from '../services/debtDocs';
 import { addItem } from '../services/estimate';
-import { approveAll, closeUnpaid } from '../services/flow';
+import { amendInvoice, approveAll, closeUnpaid, leaveOnDebt } from '../services/flow';
 import { addPayment, quickInvoice } from '../services/money';
 import { checkIn } from '../services/orders';
 import { ensureSeed } from '../services/seed';
@@ -108,5 +108,30 @@ describe('the statement with its invoices (v1.36: «два отдельных з
     expect(both.filename).toBe(`Statement - MR. Juan - ${period.from} - ${period.to}.pdf`);
     expect(await pagesOf((await statementPdf(a.o.customerId, period, { keys: [b.o.id] })).blob)).toBe(2);
     expect(await pagesOf((await statementPdf(a.o.customerId, period, { invoices: false })).blob)).toBe(1);
+  }, 180_000);
+
+  it('feedback #35 («в пдф один стейтмент и один инвойс, а у этого клиента 2»): a job gone on credit whose invoice a credit note cancelled — said, and issued from the statement', async () => {
+    const sig = () => new Blob(['sig'], { type: 'image/png' });
+    const a = await invoiced(1450);
+    const b = await invoiced(2570, a.o.customerId, a.o.vehicleId);
+    await leaveOnDebt(a.o.id, { amountFils: 152_250, dueDate: dubaiDate(), signature: sig() });
+    await leaveOnDebt(b.o.id, { amountFils: 269_850, dueDate: dubaiDate(), signature: sig() });
+    await addPayment(b.o.id, { kind: 'payment', method: 'cash', amountFils: 200_000 });
+    // The first job's invoice changed (a credit note) and its new one never issued: owed by its lines, no invoice.
+    await amendInvoice(a.o.id);
+    const today = dubaiDate();
+    const period = { from: `${today.slice(0, 7)}-01`, to: today };
+    let choice = (await statementChoice(a.o.customerId))!;
+    const bare = choice.lines.find((l) => l.key === a.o.id)!;
+    expect([bare.number, bare.invoiceId, bare.totalFils]).toEqual([`Job #${a.o.number}`, undefined, 152_250]);
+    expect(choice.issuable).toEqual([{ orderId: a.o.id, number: a.o.number }]);
+    // So the file has the statement and the other invoice only.
+    expect(await pagesOf((await statementPdf(a.o.customerId, period)).blob)).toBe(2);
+    // «Выписать инвойс №…» — as its «Готово»: both invoices, both pages.
+    const again = await quickInvoice(a.o.id);
+    choice = (await statementChoice(a.o.customerId))!;
+    expect(choice.issuable).toEqual([]);
+    expect(choice.lines.map((l) => [l.number, l.invoiceId]).sort()).toEqual([[again.number, again.id], [b.inv.number, b.inv.id]].sort());
+    expect(await pagesOf((await statementPdf(a.o.customerId, period)).blob)).toBe(3);
   }, 180_000);
 });

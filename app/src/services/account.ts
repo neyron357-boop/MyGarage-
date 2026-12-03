@@ -1,10 +1,11 @@
 import { db } from '../db/db';
 import { dubaiDate, shiftDay } from '../domain/dates';
 import { appliedBy, momentOf, paymentRows, paymentsFor, statementOf, statementPeriod, type AccountPayment, type OwedLine, type PaymentRow, type Statement, type StatementLine } from '../domain/account';
-import { historyKey, owedIndex, owedToOf } from '../domain/debts';
+import { historyKey, historyKeyOf, owedIndex, owedToOf } from '../domain/debts';
 import { activeInvoice } from '../domain/invoice';
 import { summarize } from '../domain/items';
 import { buildLedger, type LedgerEntry } from '../domain/ledger';
+import { lockedMonthOf } from '../domain/monthLock';
 import { formatPlate } from '../domain/plates';
 import type { CreditPayment, Customer, Expense, Income, Invoice, Order, OrderItem, Payment } from '../domain/types';
 import { expenseNoteLine } from '../domain/paperLines';
@@ -143,6 +144,12 @@ export interface StatementChoice {
   customer: Customer;
   lines: StatementLine[];
   period: { from: string; to: string; owed: boolean };
+  /**
+   * The jobs on it owed with no invoice in force that one can be issued for now (v1.40.2, feedback #35: «в пдф один стейтмент
+   * и один инвойс, а у этого клиента 2 инвойса» — a car gone on credit, its invoice cancelled by a credit note, the new one
+   * never issued: no page of it in the file): the car gone, its month not closed — as the job's own «Готово» issues it.
+   */
+  issuable: { orderId: string; number: number }[];
 }
 
 /**
@@ -154,7 +161,10 @@ export async function statementChoice(customerId: string, day?: string): Promise
   if (!account) return undefined;
   const today = dubaiDate();
   const { lines } = statementOf(account.lines, account.payments, '0000-01-01', '9999-12-31', today);
-  return { customer: account.customer, lines: [...lines].reverse(), period: statementPeriod(lines, today, day) };
+  const bare = lines.filter((l) => !l.invoiceId && !historyKeyOf(l.key)).map((l) => l.key);
+  const [jobs, invoices] = bare.length ? await Promise.all([db.orders.bulkGet(bare), db.invoices.where('orderId').anyOf(bare).toArray().then(groupBy<Invoice>)]) : [[], new Map<string, Invoice[]>()];
+  const issuable = jobs.filter((o): o is Order => !!o && o.stage === 'delivered' && !lockedMonthOf(o, invoices.get(o.id) ?? [], account.customer)).map((o) => ({ orderId: o.id, number: o.number }));
+  return { customer: account.customer, lines: [...lines].reverse(), period: statementPeriod(lines, today, day), issuable };
 }
 
 /** A customer's statement of the invoices of a period as they stand today (`statementOf`, v0.63), with the customer. */

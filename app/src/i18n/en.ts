@@ -430,6 +430,8 @@ export const en: typeof ru = {
     send: 'Send',
     toChat: 'To the chat',
     pick: 'Pick the invoices',
+    noInvoice: 'no invoice issued',
+    issue: 'Issue invoice #{{n}}',
   },
   history: {
     title: 'Invoices & statement',
