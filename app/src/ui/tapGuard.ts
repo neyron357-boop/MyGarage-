@@ -20,6 +20,10 @@
  *   click a label forwards to its control is part of the same tap, as is the iPhone haptic switch's
  *   (`ui/haptics.ts`); a haptic label laid over a control stands for that control.
  * - Actions done on the finger's release rather than on click (slides, long presses) are not seen here.
+ * - A tap on a sheet's dim (it closes the sheet) holds the window too (v1.40.3, the owner's iPhone recording of 03/12: a
+ *   tap above a line's card, open almost to the top, closed the card — and the same tap's click went to «‹ Назад» under
+ *   it, the job gave way to the board). The dim is not a control, so nothing guarded what it uncovered: now its finger
+ *   down counts as a tap on it.
  */
 const SETTLE = 350;
 const REACH = 24;
@@ -41,7 +45,7 @@ function onClick(e: MouseEvent) {
   if (!target?.closest) return;
   // The haptic switch's click, forwarded by the label the finger hit: the same tap.
   if (target.id === 'mg-haptic') return;
-  const hit = target.closest('.haptic-hit')?.parentElement ?? target.closest(CONTROL);
+  const hit = target.closest('.haptic-hit')?.parentElement ?? target.closest(CONTROL) ?? target.closest(DIM);
   const prev = last;
   // A label's activation clicks its control: the same tap, not a second one.
   if (hit && prev?.el instanceof HTMLLabelElement && prev.el.control === hit) return;
@@ -60,6 +64,16 @@ function onClick(e: MouseEvent) {
   last = { tap: e.timeStamp, t: e.timeStamp, x: e.clientX, y: e.clientY, el: hit, sig: sig(hit) };
 }
 
+/** A sheet's dim, where a tap closes the sheet. */
+const DIM = '.mantine-Modal-overlay, .mantine-Drawer-overlay';
+
+/** A finger down on a sheet's dim: the tap on it starts the window now — what it uncovers is not tapped by it. */
+function onDown(e: PointerEvent) {
+  if (!e.isTrusted) return;
+  const dim = (e.target as Element | null)?.closest?.(DIM);
+  if (dim) last = { tap: e.timeStamp, t: e.timeStamp, x: e.clientX, y: e.clientY, el: dim, sig: sig(dim) };
+}
+
 /** When the action now starting began: pass it back to `tapSettled` when the action ends. */
 export const actionStart = () => performance.now();
 
@@ -73,5 +87,6 @@ export function tapSettled(startedAt: number) {
 }
 
 export function installTapGuard() {
+  window.addEventListener('pointerdown', onDown, { capture: true, passive: true });
   window.addEventListener('click', onClick, { capture: true });
 }

@@ -29,12 +29,14 @@ export const EVENT_NAMES = [
   'rec.visible',
   'panel.open',
   'panel.close',
+  'panel.tab',
   'field.focus',
   'field.blur',
   'viewport',
   'layout',
   'scroll',
   'tap.down',
+  'tap.up',
   'tap.click',
   'save.start',
   'save.end',
@@ -55,6 +57,9 @@ export interface DiagEvent {
 
 export const SCREENS = ['board', 'job', 'newOrder', 'search', 'settings', 'more', 'customers', 'customer', 'vehicle', 'parts', 'money', 'whatsapp', 'notes', 'other'] as const;
 export type ScreenName = (typeof SCREENS)[number];
+
+/** A screen's own tabs (its address's `tab`, v1.40.3): the job's «История», Money's pages, Settings' sections… */
+export const SCREEN_TABS = ['main', 'notes', 'chat', 'book', 'cash', 'expenses', 'salaries', 'debts', 'needed', 'pickup', 'ordered', 'returns', 'suppliers', 'prices', 'stock', 'business', 'rules', 'texts', 'staff', 'lists', 'services', 'categories', 'data', 'diag', 'work', 'other'] as const;
 
 export const SHEETS = ['quickAdd', 'lineSheet', 'priceSheet', 'customerSheet', 'buySheet', 'askSheet', 'sheet'] as const;
 
@@ -134,9 +139,11 @@ export const MEASURES = [
 export const ABOUT = {
   time: 't — ms since the start of the recording (performance.now).',
   box: 'Boxes are [x, y, w, h] in CSS px from getBoundingClientRect, null when not on the screen.',
-  gap: 'viewport.gap = innerHeight − (visualViewport.offsetTop + visualViewport.height): space of the layout viewport below the visible area. A signal (keyboard, bar), not a measured keyboard height.',
+  gap: 'viewport.gap = innerHeight − (visualViewport.offsetTop + visualViewport.height): space of the layout viewport below the visible area. A signal (keyboard, bar), not a measured keyboard height. On an iPhone innerHeight follows the visible area once iOS scrolls the page for a field low on the screen — gap goes negative there; read cover.',
+  cover: 'viewport.cover = documentElement.clientHeight − visualViewport.height: how much of the app’s height is not visible (the keyboard with its bar, or a zoom). The nearest to a keyboard height a web page gets.',
   appKb: 'viewport.appKb — the app itself treats the keyboard as up (html.kb).',
-  tap: 'tap.click.fromDown — ms from the finger down to the click (includes how long the finger stayed); nextFrame — ms from the click to the next animation frame (the app’s own work in between). ctl keyEnter — the keyboard’s return key in a field (no other key is noted).',
+  tap: 'tap.click.fromDown — ms from the finger down to the click (includes how long the finger stayed); nextFrame — ms from the click to the next animation frame (the app’s own work in between). ctl keyEnter — the keyboard’s return key in a field (no other key is noted). tap.up — the finger lifted: held ms, moved px from where it went down, cancel — the browser took the touch (a scroll or a swipe began).',
+  tab: 'panel.tab — the screen on top changed its own tab (its address’s tab, a fixed word): a swipe or a tap between the job and its «История», Money’s pages.',
   save: 'save.* — one local database write (IndexedDB transaction): start at its first write, end at commit or error. Tables only, never the data.',
   shown: 'save.shown — what the screen showed after a save: a chip in «Добавить позицию», a new line on the job, a toast.',
   ids: 'c… controls, f… fields, p… panels, l… lists, w… saves: pseudo-ids of this recording only.',
@@ -153,6 +160,7 @@ export const TOKENS: ReadonlySet<string> = new Set<string>([
   'dev',
   ...EVENT_NAMES,
   ...SCREENS,
+  ...SCREEN_TABS,
   ...SHEETS,
   ...CONTROLS,
   ...ZONES,

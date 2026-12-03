@@ -2420,7 +2420,7 @@ html.desk .wa-list-head {
   background: var(--app-card);
   box-shadow: 0 1px 0 var(--app-hairline);
 }
-/* The own chats over the folders (v1.40.3, feedback #36: «в пк я не могу скролить рабочие чаты»): a row to the pane's
+/* The own chats over the folders (v1.40.4, feedback #36: «в пк я не могу скролить рабочие чаты»): a row to the pane's
    edges that the wheel scrolls (useDeskWheel), its edge fading where more chats go on — a chip cut sharp read as the end. */
 html.desk .wa-list-head .wa-own {
   margin: 0 -12px;

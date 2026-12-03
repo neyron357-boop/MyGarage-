@@ -2,8 +2,8 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { allowedString, cleanFile } from './clean';
 import { diagFileName, diagText } from './exportFile';
-import { screenName } from './names';
-import { ABOUT, CONTROLS, EVENT_NAMES, TOKENS, type DiagFile } from './schema';
+import { screenName, screenTab } from './names';
+import { ABOUT, CONTROLS, EVENT_NAMES, SCREEN_TABS, TOKENS, type DiagFile } from './schema';
 
 const tables = new Set(['orders', 'items', 'events']);
 
@@ -77,6 +77,14 @@ describe('diagnostics: nothing but fixed words', () => {
 });
 
 describe('diagnostics: screens by their pattern only', () => {
+  it('a screen\'s own tab — a fixed word or «other», never what the address says otherwise (v1.40.3)', () => {
+    expect(screenTab('#/orders/3f2a9c1e?tab=notes')).toBe('notes');
+    expect(screenTab('#/money?tab=cash&month=2026-11')).toBe('cash');
+    expect(screenTab('#/orders/3f2a9c1e')).toBe(null);
+    expect(screenTab('#/money?tab=AHMED-0501119001')).toBe('other');
+    for (const s of SCREEN_TABS) expect(TOKENS.has(s)).toBe(true);
+  });
+
   it('names the screens of the scenario and never keeps the path', () => {
     expect(screenName('/')).toBe('board');
     expect(screenName('/orders/3f2a9c1e-77aa-4b1e-9d0c-1a2b3c4d5e6f')).toBe('job');

@@ -53,7 +53,7 @@ export function useDeskShell() {
 /**
  * A sideways row of chips or tabs (car makes, suppliers, the steps) scrolls with the mouse's wheel on a PC: an ordinary
  * wheel only goes up and down, and the chips past the edge could not be reached. At the row's end the wheel scrolls
- * the page again. Any sideways row of chips — `.fade-row` too (v1.40.3, feedback #36: «в пк я не могу скролить рабочие
+ * the page again. Any sideways row of chips — `.fade-row` too (v1.40.4, feedback #36: «в пк я не могу скролить рабочие
  * чаты» — WhatsApp's own chats over the folders, a `.fade-row` but not a `.chip-row`, did not move), if it scrolls sideways.
  */
 export function useDeskWheel() {

@@ -1,4 +1,4 @@
-import { BOARD_TABS, QA_KINDS, type ScreenName } from './schema';
+import { BOARD_TABS, QA_KINDS, SCREEN_TABS, type ScreenName } from './schema';
 
 /*
  * What an element is, in fixed words — read from the app's own classes and data attributes, never from what is
@@ -51,6 +51,15 @@ export const DIALOG_SELECTOR = '.mantine-Modal-content, .mantine-Drawer-content,
 
 export function dialogOf(el: Element | null): Element | null {
   return el?.closest(DIALOG_SELECTOR) ?? null;
+}
+
+/** A screen's own tab from the window's address (`#/orders/…?tab=notes`): a fixed word, `other`, or none. */
+export function screenTab(hash: string): string | null {
+  const q = hash.indexOf('?');
+  if (q < 0) return null;
+  const tab = new URLSearchParams(hash.slice(q + 1)).get('tab');
+  if (tab === null) return null;
+  return (SCREEN_TABS as readonly string[]).includes(tab) ? tab : 'other';
 }
 
 export function zoneOf(el: Element): string {

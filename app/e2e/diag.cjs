@@ -115,6 +115,12 @@ const dataStrings = (page) =>
       await top('.job-card-open').first().tap();
       await top('[data-add-line]').first().waitFor({ timeout: 20000 });
       await page.waitForTimeout(600);
+      // The job's «История» and back (its own tab, v1.40.3).
+      await top('.scroll-tabs[data-segmented] [role="tab"]').nth(1).tap();
+      await page.waitForTimeout(600);
+      await top('.scroll-tabs[data-segmented] [role="tab"]').nth(0).tap();
+      await top('[data-add-line]').first().waitFor({ timeout: 20000 });
+      await page.waitForTimeout(500);
       await top('[data-add-line]').first().tap();
       await sheet().waitFor();
       await page.waitForTimeout(500);
@@ -226,6 +232,10 @@ const dataStrings = (page) =>
       has('scroll of the board list', ev('scroll', (x) => x.kind === 'screen' && x.screen === 'board' && x.top > 0));
       for (const c of ['boardTab.all', 'jobCard', 'addLine', 'sheetClose', 'back']) has(`tap.click on ${c}`, ev('tap.click', (x) => x.ctl === c && typeof x.fromDown === 'number'));
       has('tap.click with the time to the next frame', ev('tap.click', (x) => typeof x.nextFrame === 'number'));
+      // v1.40.3: the finger lifted (held, moved, taken by the browser) and how much the keyboard covers.
+      has('tap.up: how long and how far', ev('tap.up', (x) => typeof x.held === 'number' && typeof x.moved === 'number' && typeof x.cancel === 'boolean'));
+      has('viewport.cover: the height not visible', ev('viewport', (x) => typeof x.cover === 'number'));
+      has('panel.tab: the job and its «История»', ev('panel.tab', (x) => x.screen === 'job' && x.tab === 'notes'));
       check(ev('tap.click', (x) => x.ctl === 'keyEnter' && x.zone === 'sheet' && /^f\d+$/.test(x.field)).length === PARTS.length, `the keyboard's return key in the sheet, once per part (${ev('tap.click', (x) => x.ctl === 'keyEnter').length})`);
       has('tap.down on a field', ev('tap.down', (x) => x.ctl === 'field' && /^f\d+$/.test(x.id)));
       has('the keyboard holder focused in the tap that opens the sheet', ev('field.focus', (x) => x.type === 'holder'));

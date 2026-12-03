@@ -737,13 +737,14 @@ export function PhoneStack({ render, onTop }: { render: Render; onTop?: (locatio
 
 /* ---------------- The visible area and the keyboard ---------------- */
 
-const editableFocused = () => {
-  const a = document.activeElement as HTMLElement | null;
-  if (!a) return false;
+/** A field that brings the keyboard. */
+const editable = (a: EventTarget | Element | null): boolean => {
+  if (!(a instanceof HTMLElement)) return false;
   if (a.isContentEditable || a.tagName === 'TEXTAREA') return true;
   if (a.tagName !== 'INPUT') return false;
   return !/^(checkbox|radio|button|submit|reset|range|color|file|image)$/i.test((a as HTMLInputElement).type);
 };
+const editableFocused = () => editable(document.activeElement);
 
 /**
  * The app always covers exactly the visible part of the screen. While the keyboard is up the root
@@ -754,7 +755,16 @@ const editableFocused = () => {
  * tab bar floats over a black band — WebKit, iOS 17–18), and iOS 26.0 leaves the visual viewport
  * offset: a forced re-layout of the full-screen root after the keyboard brings the full height back,
  * and the root follows the visual viewport whenever it is moved.
+ *
+ * Frame by frame while it moves (v1.40.3, the owner's iPhone recording of 03/12): for a field low on the screen
+ * («Добавить позицию», the WhatsApp chat) iOS scrolls the whole page up by the keyboard's height (369 and 396 px), and
+ * when the keyboard went down the visual viewport was back at 0 a frame before its events came — the app was drawn that
+ * much lower until they did (the header at y 369 and 396 in the recording). After a field takes or lets go of the focus
+ * and while the visible area moves, every frame (for `FOLLOW_MS`) reads where it is and puts the root there in the same
+ * frame — not a frame after the events. A button taking the focus (a tab, a chip) moves no keyboard: no frames for it.
  */
+const FOLLOW_MS = 900;
+
 export function useViewportSync() {
   useEffect(() => {
     const html = document.documentElement;
@@ -765,6 +775,12 @@ export function useViewportSync() {
     let frame = 0;
     let healTimer = 0;
     let kbWas = false;
+    let followFrame = 0;
+    let followUntil = 0;
+    let seen = '';
+    // Where the visible area is and what has the focus — what `apply` puts the root after.
+    const geometry = () =>
+      vv ? `${Math.round(vv.offsetTop)}|${Math.round(vv.height)}|${window.innerHeight}|${window.innerWidth}|${Math.round(window.scrollY)}|${editableFocused()}` : '';
 
     const apply = () => {
       frame = 0;
@@ -774,6 +790,12 @@ export function useViewportSync() {
       }
       // iPhone: the keyboard covers the page (visual viewport shrinks); Android: the page itself shrinks.
       const kb = editableFocused() && ((!!vv && window.innerHeight - vv.height > 100) || maxH - window.innerHeight > 150);
+      // The page back at the top first, then the root put where the visible area is now (v1.40.3): the other way round it
+      // stayed where the scrolled page had it for a frame.
+      if (!kb) {
+        if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
+        maxH = Math.max(maxH, window.innerHeight);
+      }
       const shifted = !!vv && (kb || vv.offsetTop > 1);
       html.classList.toggle('kb', kb);
       html.classList.toggle('vv', shifted);
@@ -784,19 +806,28 @@ export function useViewportSync() {
         html.style.removeProperty('--vv-top');
         html.style.removeProperty('--vv-h');
       }
-      if (!kb) {
-        maxH = Math.max(maxH, window.innerHeight);
-        if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
-      }
       // The field being typed into stays in view in its screen.
       if (kb && !kbWas) {
         const a = document.activeElement as HTMLElement | null;
         window.setTimeout(() => a?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }), 60);
       }
       kbWas = kb;
+      seen = geometry();
+    };
+    const watch = () => {
+      followFrame = 0;
+      if (geometry() !== seen) apply();
+      if (performance.now() < followUntil) followFrame = requestAnimationFrame(watch);
+    };
+    // Every frame for a while: the visible area is (or is about to be) on the move.
+    const follow = () => {
+      if (!vv) return;
+      followUntil = performance.now() + FOLLOW_MS;
+      if (!followFrame) followFrame = requestAnimationFrame(watch);
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(apply);
+      follow();
     };
     const heal = () => {
       if (!standalone || editableFocused() || maxH - window.innerHeight <= 4) return;
@@ -812,7 +843,12 @@ export function useViewportSync() {
       }
       schedule();
     };
-    const onFocusOut = () => {
+    const onFocusIn = (e: FocusEvent) => {
+      if (editable(e.target)) schedule();
+      else if (!frame) frame = requestAnimationFrame(apply);
+    };
+    const onFocusOut = (e: FocusEvent) => {
+      if (editable(e.target)) follow();
       window.clearTimeout(healTimer);
       healTimer = window.setTimeout(() => {
         apply();
@@ -822,16 +858,19 @@ export function useViewportSync() {
     vv?.addEventListener('resize', schedule);
     vv?.addEventListener('scroll', schedule);
     window.addEventListener('resize', schedule);
-    document.addEventListener('focusin', schedule);
+    window.addEventListener('scroll', schedule, { passive: true });
+    document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
     apply();
     return () => {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(followFrame);
       window.clearTimeout(healTimer);
       vv?.removeEventListener('resize', schedule);
       vv?.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
-      document.removeEventListener('focusin', schedule);
+      window.removeEventListener('scroll', schedule);
+      document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
       html.classList.remove('kb', 'vv');
     };
