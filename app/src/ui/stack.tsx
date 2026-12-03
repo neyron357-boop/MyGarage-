@@ -756,7 +756,7 @@ const editableFocused = () => editable(document.activeElement);
  * offset: a forced re-layout of the full-screen root after the keyboard brings the full height back,
  * and the root follows the visual viewport whenever it is moved.
  *
- * Frame by frame while it moves (v1.40.2, the owner's iPhone recording of 03/12): for a field low on the screen
+ * Frame by frame while it moves (v1.40.3, the owner's iPhone recording of 03/12): for a field low on the screen
  * («Добавить позицию», the WhatsApp chat) iOS scrolls the whole page up by the keyboard's height (369 and 396 px), and
  * when the keyboard went down the visual viewport was back at 0 a frame before its events came — the app was drawn that
  * much lower until they did (the header at y 369 and 396 in the recording). After a field takes or lets go of the focus
@@ -790,7 +790,7 @@ export function useViewportSync() {
       }
       // iPhone: the keyboard covers the page (visual viewport shrinks); Android: the page itself shrinks.
       const kb = editableFocused() && ((!!vv && window.innerHeight - vv.height > 100) || maxH - window.innerHeight > 150);
-      // The page back at the top first, then the root put where the visible area is now (v1.40.2): the other way round it
+      // The page back at the top first, then the root put where the visible area is now (v1.40.3): the other way round it
       // stayed where the scrolled page had it for a frame.
       if (!kb) {
         if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);

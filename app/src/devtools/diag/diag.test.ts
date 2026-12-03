@@ -77,7 +77,7 @@ describe('diagnostics: nothing but fixed words', () => {
 });
 
 describe('diagnostics: screens by their pattern only', () => {
-  it('a screen\'s own tab — a fixed word or «other», never what the address says otherwise (v1.40.2)', () => {
+  it('a screen\'s own tab — a fixed word or «other», never what the address says otherwise (v1.40.3)', () => {
     expect(screenTab('#/orders/3f2a9c1e?tab=notes')).toBe('notes');
     expect(screenTab('#/money?tab=cash&month=2026-11')).toBe('cash');
     expect(screenTab('#/orders/3f2a9c1e')).toBe(null);

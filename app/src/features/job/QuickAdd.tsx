@@ -146,7 +146,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
           ? { unitPriceFils: s.price, unitGrossFils: s.gross, ...(s.rate !== undefined ? { vatRateBp: s.rate } : {}) }
           : {};
       const item = await addItem(b.order.id, { kind: lineKind, block: 'A', qty: heard?.qty && heard.qty > 1 ? heard.qty : 1, ...titles, ...price, ...(guess && !guess.sure ? { autoKind: true as const } : {}) });
-      // In sight as soon as it is on the job (v1.40.2, the iPhone recording of 03/12: the line showed 0.13 s after Enter,
+      // In sight as soon as it is on the job (v1.40.3, the iPhone recording of 03/12: the line showed 0.13 s after Enter,
       // its chip here 0.43 s — it waited for the labour charge's price, read from the whole history).
       haptic('light');
       setAdded((a) => [...a, { id: item.id, title: name, kind: kindNow }]);

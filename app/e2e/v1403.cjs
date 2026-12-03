@@ -1,14 +1,14 @@
 const { chromium } = require('playwright');
 
 /*
- * v1.40.2 — what the owner's iPhone recording of 03/12 showed (a phone 390×844 with touch; demo data only):
+ * v1.40.3 — what the owner's iPhone recording of 03/12 showed (a phone 390×844 with touch; demo data only):
  * - «+ Цена» opens with the focus in its field, not on the sheet's ×;
  * - «Деньги → Расход» opens with the focus in the amount;
  * - a tap on the dim closes the sheet, and a second tap at the same place right after it does not press «‹» under it;
  *   a tap there a moment later does.
  * The keyboard and the iPhone's own taps are not here — Chromium has neither; the owner's next recording checks them.
  *
- * Usage: start the dev server (npm run dev -- --port 5173), then: node e2e/v1402.cjs [base url]
+ * Usage: start the dev server (npm run dev -- --port 5173), then: node e2e/v1403.cjs [base url]
  */
 const BASE = process.argv[2] || process.env.BASE_URL || 'http://localhost:5173/';
 

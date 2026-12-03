@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { takenFromField } from './fieldFocus';
 
 /*
- * v1.40.2 (the owner's iPhone recording of 03/12): a sheet's focus trap took the focus from the field the sheet had just
+ * v1.40.3 (the owner's iPhone recording of 03/12): a sheet's focus trap took the focus from the field the sheet had just
  * focused (the amount of «+ Цена» → the ×), and the keyboard never came. The guard gives it back — only when no finger or
  * key moved the focus, and only inside one sheet.
  */

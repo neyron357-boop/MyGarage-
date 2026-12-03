@@ -1262,7 +1262,7 @@ export function MoneyInput({
       error={error ?? (text.trim() && parseAed(text) === null ? true : undefined)}
       data-money-bad={text.trim() && parseAed(text) === null ? 'true' : undefined}
       autoFocus={autoFocus}
-      // In a sheet, the sheet's own first focus goes here too (v1.40.2, the iPhone recording of 03/12: without it Mantine's
+      // In a sheet, the sheet's own first focus goes here too (v1.40.3, the iPhone recording of 03/12: without it Mantine's
       // focus trap moved the focus from the amount to the sheet's ×, and the keyboard never came — «+ Цена», «Расход»).
       data-autofocus={autoFocus || undefined}
       // Tapping a filled amount selects it, so typing replaces the old price instead of appending.

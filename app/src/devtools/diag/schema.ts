@@ -58,7 +58,7 @@ export interface DiagEvent {
 export const SCREENS = ['board', 'job', 'newOrder', 'search', 'settings', 'more', 'customers', 'customer', 'vehicle', 'parts', 'money', 'whatsapp', 'notes', 'other'] as const;
 export type ScreenName = (typeof SCREENS)[number];
 
-/** A screen's own tabs (its address's `tab`, v1.40.2): the job's «История», Money's pages, Settings' sections… */
+/** A screen's own tabs (its address's `tab`, v1.40.3): the job's «История», Money's pages, Settings' sections… */
 export const SCREEN_TABS = ['main', 'notes', 'chat', 'book', 'cash', 'expenses', 'salaries', 'debts', 'needed', 'pickup', 'ordered', 'returns', 'suppliers', 'prices', 'stock', 'business', 'rules', 'texts', 'staff', 'lists', 'services', 'categories', 'data', 'diag', 'work', 'other'] as const;
 
 export const SHEETS = ['quickAdd', 'lineSheet', 'priceSheet', 'customerSheet', 'buySheet', 'askSheet', 'sheet'] as const;

@@ -20,7 +20,7 @@
  *   click a label forwards to its control is part of the same tap, as is the iPhone haptic switch's
  *   (`ui/haptics.ts`); a haptic label laid over a control stands for that control.
  * - Actions done on the finger's release rather than on click (slides, long presses) are not seen here.
- * - A tap on a sheet's dim (it closes the sheet) holds the window too (v1.40.2, the owner's iPhone recording of 03/12: a
+ * - A tap on a sheet's dim (it closes the sheet) holds the window too (v1.40.3, the owner's iPhone recording of 03/12: a
  *   tap above a line's card, open almost to the top, closed the card — and the same tap's click went to «‹ Назад» under
  *   it, the job gave way to the board). The dim is not a control, so nothing guarded what it uncovered: now its finger
  *   down counts as a tap on it.

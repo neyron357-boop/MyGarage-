@@ -1,5 +1,5 @@
 /*
- * A field a sheet has focused keeps the focus (v1.40.2, the owner's iPhone recording of 03/12). As a sheet opens, Mantine's
+ * A field a sheet has focused keeps the focus (v1.40.3, the owner's iPhone recording of 03/12). As a sheet opens, Mantine's
  * focus trap moves the focus to its `[data-autofocus]` element or, without one, to its first control — the ×. A field the
  * sheet had focused itself (React's `autoFocus`, a sheet's own `focus()`) lost it in the same millisecond, and the keyboard
  * never came: in the recording «+ Цена», the amount of «Деньги» and a sheet opened by a chip on the job — each time the

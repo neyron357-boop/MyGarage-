@@ -70,7 +70,7 @@ async function start() {
   installHaptics();
   // A double tap whose second tap lands on what the first one put under the finger is dropped.
   installTapGuard();
-  // A field a sheet focused keeps the focus when the sheet's focus trap opens (v1.40.2).
+  // A field a sheet focused keeps the focus when the sheet's focus trap opens (v1.40.3).
   installFieldFocusGuard();
   // A sideways row of chips scrolled from its start fades at its left edge too (К8).
   installFadeRows();

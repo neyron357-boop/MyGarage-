@@ -473,7 +473,7 @@ export function startRecording(): void {
     if (c) s.downs.set(c.el, now());
     if (pe.isPrimary) s.pointers.set(pe.pointerId, { t: now(), x: pe.clientX, y: pe.clientY, id, ctl });
   }, capture);
-  // The finger lifted (v1.40.2): how long it stayed and how far it went — a tap that did nothing, told from a swipe.
+  // The finger lifted (v1.40.3): how long it stayed and how far it went — a tap that did nothing, told from a swipe.
   const lifted = (e: Event) => {
     if (!s) return;
     const pe = e as PointerEvent;
