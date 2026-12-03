@@ -124,15 +124,16 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
 
   /** `heard` (audit 27/11): a line said aloud — its number and the price said for it. */
   const add = (title: string, forced?: AutoKind, heard?: { qty?: number; priceFils?: number }) => {
-    // In the tap: the keyboard stays up for the next one.
-    focus();
+    // In the tap: the keyboard stays up for the next one. A line said aloud comes when the AI has heard it — the field is
+    // the manager's meanwhile (v1.40.6): what they typed stays, and the focus is not taken out of a tap.
+    if (!heard) focus();
     const name = lineName(title.trim());
     if (!name) return;
     const s = sugOf(name);
     // The kind: forced by the row above the keyboard, else the suggestion's own, else what the name says (v0.91.7).
     const guess = forced ? { kind: forced, sure: true } : auto ? (kindOfMatch.has(name) ? { kind: kindOfMatch.get(name)!, sure: true } : guessKind(name, suggestions, matchPartName(name).known)) : undefined;
     const kindNow: AutoKind = guess?.kind ?? (mode === 'auto' ? 'part' : mode);
-    setQ('');
+    if (!heard) setQ('');
     return (adding.current = run(async () => {
       const lineKind = kindNow === 'part' ? 'part' : 'labor';
       // A name of the history keeps both its languages; a typed one goes where its letters belong.
@@ -354,7 +355,10 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
           className="qa-field"
           aria-label={placeholder}
           placeholder={rec.recording ? t('qa.listening', { time: clock(rec.seconds) }) : hearing ? t('qa.hearing') : placeholder}
-          readOnly={rec.recording || hearing}
+          // Closed only while the microphone is on. While the AI hears the recording (up to 90 s) the field takes typing: the
+          // owner's iPhone recording of 03/12 (v1.40.6) — after «Надиктовать» the field was tapped ten times in 12 s, read-only,
+          // and the keyboard never came; the sheet was closed with nothing added.
+          readOnly={rec.recording}
           data-dictating={rec.recording || undefined}
           value={q}
           onChange={(e) => setQ(e.currentTarget.value)}

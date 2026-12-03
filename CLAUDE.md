@@ -629,7 +629,8 @@ PWA для менеджера небольшой автомастерской в
   `PaymentShotRow`, правила — `domain/paymentShot.ts`), запись — касанием (`acceptPaymentShot`: не больше долга, скриншот —
   пруф); «Написать всем» в «Сегодня» — `services/todayBatch.ts`, дело уходит из списка только ушедшим (`OutItem.today` →
   `keepSentToday`). v0.96: строки голосом — микрофон в пустом поле `QuickAddSheet` → `aiVoiceLines` (`/api/ai/lines`, без примеров
-  названий в вопросе), строки — через тот же `add` (словарь, история, вид по названию); ТО по пробегу — только `domain/serviceDue.ts`
+  названий в вопросе), строки — через тот же `add` (словарь, история, вид по названию; поле закрыто только на время записи —
+  пока ИИ слушает, оно набирается, строки ИИ его не трогают: v1.40.6, проверка `e2e/v1406.cjs`); ТО по пробегу — только `domain/serviceDue.ts`
   (`serviceForecast`, `PastJob.km`, `Task.kmNow`/`kmAt`, шаблон `serviceDueKm`); срок Mulkiya — `Vehicle.regExpires` (`regFrom`
   read · hand, `regReadOf`, `regRemindedFor`), правила — `domain/mulkiya.ts`, чтение — только на телефоне (`readMulkiya`, не
   ИИ: на карте личные данные), рукой — `setMulkiyaExpiry` (не перечитывается); вид «Сегодня» `mulkiya` (за 14 дней, до 30 после).
