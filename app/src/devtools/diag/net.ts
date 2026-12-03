@@ -94,10 +94,16 @@ export function startNet(): void {
   }
 }
 
+/** The requests so far, by kind, and counted again from zero (v1.42: at «Стоп» and when the app goes to the background). */
+export function flushNet(): void {
+  if (!agg) return;
+  for (const [kind, a] of agg) push('net.sum', { kind, n: a.n, ms: r0(a.ms), max: r0(a.max), fail: a.fail });
+  agg.clear();
+}
+
 export function stopNet(): void {
   obs?.disconnect();
   obs = null;
-  if (!agg) return;
-  for (const [kind, a] of agg) push('net.sum', { kind, n: a.n, ms: r0(a.ms), max: r0(a.max), fail: a.fail });
+  flushNet();
   agg = null;
 }

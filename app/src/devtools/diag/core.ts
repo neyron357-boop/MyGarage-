@@ -12,8 +12,18 @@ export type IdKind = 'c' | 'f' | 'p' | 'l' | 'w' | 'o';
 export type Doing = 'touch' | 'scroll' | 'panel' | 'typing' | 'keyboard' | 'save';
 
 export interface Core {
+  /** performance.now() at the recording's start by the clock (v1.42: t is the clock's, over segments). */
   t0: number;
+  /** The clock's time of the start (Date.now()). */
+  start: number;
+  /** The segment: 0 from «Начать запись», 1, 2… — each time the app was opened again during the recording. */
+  seg: number;
+  /** Events not yet put on the device (v1.42: what is kept is let go of — a whole day is never in memory). */
   events: DiagEvent[];
+  /** Events so far, all segments. */
+  count: number;
+  /** The recorder's own failures (a handler that threw — quiet, counted). */
+  errs: number;
   off: (() => void)[];
   timers: Set<number>;
   frames: Set<number>;
@@ -55,6 +65,7 @@ export function safe<A extends unknown[]>(fn: (...a: A) => void): (...a: A) => v
       fn(...a);
     } catch (e) {
       if (import.meta.env.DEV) console.warn('diag:', e);
+      if (s) s.errs++;
     }
     if (s) s.selfMs += now() - t;
   };
@@ -64,8 +75,18 @@ export function push(e: EventName, fields: Record<string, Value> = {}): DiagEven
   if (!s) return null;
   const ev = { t: r1(now() - s.t0), e, ...fields } as DiagEvent;
   s.events.push(ev);
-  if (s.events.length >= MAX) queueMicrotask(() => s?.limit());
+  if (++s.count >= MAX) queueMicrotask(() => s?.limit());
   return ev;
+}
+
+/**
+ * The recording's time follows the clock (v1.42): an iPhone's performance.now() stands still while the phone sleeps, the
+ * clock does not — when the app comes back, t catches up (only forward: the events stay in order).
+ */
+export function resync(): void {
+  if (!s) return;
+  const behind = Date.now() - s.start - (now() - s.t0);
+  if (behind > 500) s.t0 -= behind;
 }
 let MAX = Infinity;
 export function setMax(n: number): void {
@@ -114,9 +135,15 @@ export function listen(target: EventTarget, type: string, fn: (e: Event) => void
   s!.off.push(() => target.removeEventListener(type, h, opts));
 }
 
-/** Something is going on now (for late frames: what moved then). */
+/** Something is going on now (for late frames: what moved then) — and frames are watched from now (frames.ts). */
 export function doing(kind: Doing): void {
-  if (s) s.doing[kind] = now();
+  if (!s) return;
+  s.doing[kind] = now();
+  onDoing?.();
+}
+let onDoing: (() => void) | null = null;
+export function whenDoing(fn: (() => void) | null): void {
+  onDoing = fn;
 }
 
 /** What was going on within `ms` before `at`. */
@@ -128,9 +155,14 @@ export function doingAt(at: number, ms = 250): Doing[] {
   return out;
 }
 
-export function newCore(limit: () => void): Core {
+/** `start` — the clock's time the recording began; `seg` — this segment (0 at «Начать запись»). */
+export function newCore(limit: () => void, start = Date.now(), seg = 0): Core {
   return {
-    t0: now(),
+    t0: now() - (Date.now() - start),
+    start,
+    seg,
+    count: 0,
+    errs: 0,
     events: [],
     off: [],
     timers: new Set(),

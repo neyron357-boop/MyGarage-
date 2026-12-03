@@ -1,12 +1,14 @@
 import { db } from '../../db/db';
 import { canShareFile, downloadFile } from '../../ui/share';
 import { cleanFile } from './clean';
-import type { DiagFile } from './schema';
+import { fileStem } from './build';
+import type { DiagFile, KeptRec } from './schema';
 
 /*
- * «Сохранить JSON»: the phone's share sheet where files can be shared (iPhone over HTTPS — «Сохранить в Файлы»,
+ * «Отправить файл»: the phone's share sheet where files can be shared (iPhone over HTTPS — «Сохранить в Файлы»,
  * AirDrop, a messenger the user picks), otherwise a download of a local file. Nothing is sent anywhere by itself.
- * The file is made right in the tap, without waiting (iOS refuses the share sheet after a wait).
+ * v1.42: the file is the ZIP made when the recording stopped (build.ts) — handed over right in the tap, nothing is made
+ * then (iOS refuses the share sheet after a wait). A recording kept by v1.41 — its JSON, as then.
  */
 
 /** The header as an indented block, then one event per line — readable as text, valid as JSON. */
@@ -31,14 +33,22 @@ export function diagFile(f: DiagFile): File {
 
 export type SaveWay = 'share' | 'download';
 
-/** How «Сохранить JSON» will hand the file over on this device. */
+/** How «Отправить файл» will hand the file over on this device. */
 export function saveWay(): SaveWay {
-  return canShareFile(new File(['{}'], 'diag.json', { type: 'application/json' })) ? 'share' : 'download';
+  return canShareFile(new File(['{}'], 'diag.zip', { type: 'application/zip' })) ? 'share' : 'download';
+}
+
+/** The file of a kept recording: its ZIP, or (kept by v1.41) its JSON. */
+export function keptFile(rec: KeptRec): File | null {
+  if (rec.blob) return new File([rec.blob], `${fileStem(rec.env.startedAt)}.zip`, { type: 'application/zip' });
+  if (rec.file) return diagFile(rec.file);
+  return null;
 }
 
 /** 'shared' — the share sheet did its work; 'cancelled' — closed without choosing; 'downloaded' — a local file. */
-export async function saveDiag(f: DiagFile): Promise<'shared' | 'cancelled' | 'downloaded'> {
-  const file = diagFile(f);
+export async function saveDiag(rec: KeptRec): Promise<'shared' | 'cancelled' | 'downloaded' | 'none'> {
+  const file = keptFile(rec);
+  if (!file) return 'none';
   if (canShareFile(file)) {
     try {
       await navigator.share({ files: [file] });

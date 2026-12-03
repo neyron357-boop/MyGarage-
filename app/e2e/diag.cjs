@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { chromium } = require('playwright');
 
 /*
@@ -10,6 +11,10 @@ const { chromium } = require('playwright');
  * played), many taps on one spot, a disabled button, typing with deletions, a freeze, a slow input, an error, a picture
  * that does not load, a list that jumps by itself; the reading of the recording (insights) and the section's findings;
  * a recording the app never stopped is kept in pieces and comes back «прервана».
+ * v1.42 («Смена»): the file is a ZIP (unpacked here, its JSON read); reloaded mid-recording (the iPhone closing the app),
+ * the recording goes on by itself — a second segment, the last moments before closing kept (the tail), pseudo-ids not
+ * repeated; without its note on the device it is «прервана»; the finger's force and radius, a pinch, the app busy by
+ * itself, what the look of a screen got wrong (a label cut off — injected), the recordings kept before.
  * - nothing is recorded or kept without «Начать запись»: the scenario walked first leaves no recording, the tool's code
  *   is not even loaded until its section is opened;
  * - recorded: «Все» → a job → «Добавить позицию» → three parts typed (one of them a VIN) → × → «‹» to the board, with a
@@ -33,7 +38,10 @@ const PLATE = '71901';
 const PHONE = '0501119001';
 const PARTS = ['BRAKE PADS FRONT', 'OIL FILTER', VIN];
 
-/** What the device keeps (IndexedDB `mygarage-diag`): the finished file, or the head and pieces of a running one; null — nothing. */
+/**
+ * What the device keeps (IndexedDB `mygarage-diag`, and the running recording's note in localStorage): the finished files
+ * (newest first) and the running recording's pieces; null — nothing at all.
+ */
 const keptOn = (page) =>
   page.evaluate(
     () =>
@@ -50,13 +58,35 @@ const keptOn = (page) =>
             idb.close();
             const out = {};
             keys.result.forEach((k, i) => (out[k] = all.result[i]));
-            if (out.file) return resolve(JSON.stringify(out.file));
-            if (out.head) return resolve(JSON.stringify({ head: out.head, pieces: Object.keys(out).filter((k) => k.startsWith('piece:')).length }));
-            resolve(null);
+            const files = Object.keys(out)
+              .filter((k) => k.startsWith('file:'))
+              .sort()
+              .reverse()
+              .map((k) => ({ id: out[k].id, state: out[k].state, n: out[k].n, segs: out[k].segs, size: out[k].size, bytes: out[k].bytes ? out[k].bytes.byteLength : 0 }));
+            const pieces = Object.keys(out).filter((k) => k.startsWith('piece:'));
+            const running = out.head ? { pieces: pieces.length, events: pieces.reduce((n, k) => n + out[k].length, 0) } : null;
+            const on = localStorage.getItem('mygarage.diag.on');
+            resolve(files.length || running || on ? JSON.stringify({ files, running, on: !!on }) : null);
           };
         };
       }),
   );
+
+/** The JSON inside a recording's ZIP (one file; stored or deflated). Only unpacked and parsed — never run. */
+function zipJson(buf) {
+  let end = buf.length - 22;
+  while (end >= 0 && buf.readUInt32LE(end) !== 0x06054b50) end--;
+  if (end < 0) throw new Error('not a ZIP');
+  const at = buf.readUInt32LE(end + 16);
+  const method = buf.readUInt16LE(at + 10);
+  const size = buf.readUInt32LE(at + 20);
+  const name = buf.subarray(at + 46, at + 46 + buf.readUInt16LE(at + 28)).toString('utf8');
+  const local = buf.readUInt32LE(at + 42);
+  const dataAt = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+  const data = buf.subarray(dataAt, dataAt + size);
+  const text = (method === 8 ? zlib.inflateRawSync(data) : data).toString('utf8');
+  return { entry: name, method, text };
+}
 
 async function launch() {
   for (const channel of [process.env.E2E_BROWSER, undefined, 'chrome', 'msedge'].filter((x, i) => x || i === 1)) {
@@ -119,7 +149,14 @@ const dataStrings = (page) =>
     const top = (sel) => page.locator(`.screen[data-role="top"] ${sel}`);
     const sheet = () => page.locator('.mantine-Modal-content').last();
     const kept = () => keptOn(page);
-    const diagLoaded = () => page.evaluate(() => performance.getEntriesByType('resource').some((e) => /devtools\/diag\/|DiagSection/.test(e.name)));
+    // (the app's start reads one note — resume.ts, flag.ts, in the main bundle; the recorder itself is a chunk of its own)
+    const diagLoaded = () => page.evaluate(() => performance.getEntriesByType('resource').some((e) => /devtools\/diag\/(?!resume|flag)|DiagSection|recorder|build\.worker/.test(e.name)));
+    const download = async (sel = '[data-diag="save"]') => {
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator(sel).first().tap()]);
+      const buf = fs.readFileSync(await dl.path());
+      return { name: dl.suggestedFilename(), buf, ...zipJson(buf) };
+    };
+    const stopped = () => page.locator('[data-diag-status="stopped"], [data-diag-status="interrupted"]').waitFor({ timeout: 30000 });
 
     // Demo data, through the app itself.
     await page.goto(BASE + '#/settings?tab=data');
@@ -199,7 +236,7 @@ const dataStrings = (page) =>
     await shot('01-section-idle');
     check(await diagLoaded(), 'the section loads the tool when opened');
     check((await page.locator('[data-diag-status]').getAttribute('data-diag-status')) === 'idle', 'the section says: recording is off');
-    check(await page.locator('[data-diag="save"]').isDisabled(), '«Сохранить JSON» is off with no recording');
+    check(await page.locator('[data-diag="save"]').isDisabled(), '«Отправить файл» is off with no recording');
     check(await page.locator('[data-diag="stop"]').isDisabled(), '«Стоп» is off while not recording');
     await page.goto(BASE + '#/');
     await page.waitForTimeout(400);
@@ -221,7 +258,7 @@ const dataStrings = (page) =>
 
     // 3b. The senses (v2).
     const cdp = await ctx.newCDPSession(page);
-    const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+    const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id, force: 0.4, radiusX: 11, radiusY: 11 })) });
     await page.goto(BASE + '#/');
     await top('[data-board-quick]').first().waitFor({ timeout: 20000 });
     await page.waitForTimeout(600);
@@ -240,6 +277,20 @@ const dataStrings = (page) =>
     await page.waitForTimeout(950);
     await touch('touchEnd', []);
     await page.waitForTimeout(1700);
+    // A pinch: two fingers going apart (twice as far).
+    await touch('touchStart', [
+      [160, 560],
+      [230, 560],
+    ]);
+    for (let i = 1; i <= 8; i++) {
+      await touch('touchMove', [
+        [160 - i * 4.4, 560],
+        [230 + i * 4.4, 560],
+      ]);
+      await page.waitForTimeout(16);
+    }
+    await touch('touchEnd', []);
+    await page.waitForTimeout(700);
     // A shake: the motion sensor played (Chromium has none) — jolts there and back.
     await page.evaluate(async () => {
       const jolt = (x) => window.dispatchEvent(new DeviceMotionEvent('devicemotion', { acceleration: { x, y: 0, z: 0 }, accelerationIncludingGravity: { x, y: 9.8, z: 0 }, interval: 16 }));
@@ -289,6 +340,26 @@ const dataStrings = (page) =>
     );
     await top('[data-board-quick] [data-quick="all"]').tap();
     await page.waitForTimeout(800);
+    // A label cut off (put on the board by the test: a chip of the app's own style, too narrow for its words — the words
+    // hold a name, never in the file); found by itself once the list stopped.
+    await page.evaluate(() => {
+      const sc = document.querySelector('.screen[data-role="top"] .screen-scroll');
+      const box = document.createElement('div');
+      box.setAttribute('data-test-broken', '');
+      box.style.cssText = 'padding:8px 16px';
+      box.innerHTML = '<button class="chip" style="width:64px;overflow:hidden;white-space:nowrap">Очень длинная надпись Ahmed</button>';
+      sc.prepend(box);
+      sc.scrollBy(0, 4);
+    });
+    await page.waitForTimeout(2600);
+    await page.evaluate(() => document.querySelector('[data-test-broken]')?.remove());
+    // The app busy by itself, nothing moving (the watchdog, every 0.5 s: a timer 1.1 s late).
+    await page.waitForTimeout(2600);
+    await page.evaluate(() => {
+      const t = performance.now();
+      while (performance.now() - t < 1100);
+    });
+    await page.waitForTimeout(1500);
     // An error and a picture that does not load (their words and address hold a name — never in the file).
     await page.evaluate(() => {
       setTimeout(() => {
@@ -317,9 +388,9 @@ const dataStrings = (page) =>
     await page.goto(BASE + '#/settings?tab=diag');
     await page.locator('[data-diag-section]').waitFor();
     await page.locator('[data-diag="stop"]').tap();
-    await page.waitForTimeout(400);
+    await stopped();
     const stored = JSON.parse((await kept()) || 'null');
-    check(!!stored && stored.state === 'stopped', '«Стоп»: the recording is kept, stopped');
+    check(!!stored && stored.files[0]?.state === 'stopped' && !stored.running && !stored.on && stored.files[0].bytes > 0, `«Стоп»: the recording is kept, stopped, a ZIP of ${stored?.files[0]?.bytes} bytes; nothing running`);
     await page.locator('[data-diag-findings]').waitFor({ timeout: 5000 });
     check((await page.locator('[data-diag-findings] [data-diag-signal="rageTap"]').count()) === 1, 'the section shows what the recording noticed (many taps on one spot)');
     check((await page.locator('[data-diag-mark]').count()) === 2, 'the section lists the two marks');
@@ -330,7 +401,7 @@ const dataStrings = (page) =>
     await shot('04c-findings-scrolled');
 
     // 4. Nothing more after «Стоп».
-    const n = stored.events.length;
+    const n = stored.files[0].n;
     await page.goto(BASE + '#/');
     await page.waitForTimeout(400);
     await top('[data-board-quick] [data-quick="all"]').tap();
@@ -338,16 +409,18 @@ const dataStrings = (page) =>
     await page.waitForTimeout(800);
     await top('.nav-back').first().tap();
     await page.waitForTimeout(500);
-    check(JSON.parse(await kept()).events.length === n, `after «Стоп» nothing more is recorded (${n} events)`);
+    const after = JSON.parse(await kept());
+    check(after.files.length === 1 && after.files[0].n === n && !after.running, `after «Стоп» nothing more is recorded (${n} events)`);
 
-    // 5. «Сохранить JSON» — a download here (no share sheet in this browser).
+    // 5. «Отправить файл» — a download here (no share sheet in this browser): a ZIP with the JSON inside.
     await page.goto(BASE + '#/settings?tab=diag');
     await page.locator('[data-diag-section]').waitFor();
-    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.locator('[data-diag="save"]').tap()]);
-    const where = path.join(OUT, download.suggestedFilename());
-    await download.saveAs(where);
-    const text = fs.readFileSync(where, 'utf8');
-    check(/^mygarage-diag-\d{8}-\d{4}\.json$/.test(download.suggestedFilename()), `the file is named by time only (${download.suggestedFilename()})`);
+    const got = await download();
+    fs.writeFileSync(path.join(OUT, got.name), got.buf);
+    fs.writeFileSync(path.join(OUT, got.name.replace(/\.zip$/, '.json')), got.text);
+    const text = got.text;
+    check(/^mygarage-diag-\d{8}-\d{4}\.zip$/.test(got.name) && /^mygarage-diag-\d{8}-\d{4}\.json$/.test(got.name.replace(/zip$/, 'json')), `the file is named by time only (${got.name})`);
+    check(got.method === 8 && got.buf.length < text.length / 3, `the ZIP is packed (${(got.buf.length / 1024).toFixed(1)} KB of ${(text.length / 1024).toFixed(1)} KB)`);
     let f = null;
     try {
       f = JSON.parse(text);
@@ -355,7 +428,7 @@ const dataStrings = (page) =>
       check(false, `the file is valid JSON (${e.message})`);
     }
     if (f) {
-      check(f.format === 'mygarage-diag' && f.v === 2 && Array.isArray(f.events), 'the file: format, version, events');
+      check(f.format === 'mygarage-diag' && f.v === 3 && Array.isArray(f.events), 'the file: format, version, events');
       check(f.dropped === 0, `the privacy check dropped nothing (${f.dropped})`);
       check(['main', 'test', 'dev'].includes(f.build.mode) && /^\d+\.\d+\.\d+$/.test(f.build.version), `build: ${f.build.version} · ${f.build.date} · ${f.build.commit}`);
       check(['standalone', 'browser', 'fullscreen', 'minimal-ui', 'unknown'].includes(f.env.display), `env: display ${f.env.display}, standalone ${f.env.navigatorStandalone}, ${f.env.device}/${f.env.engine}`);
@@ -402,7 +475,7 @@ const dataStrings = (page) =>
       has('tap.up: what moved under the finger', ev('tap.up', (x) => typeof x.shift === 'number'));
       has('field.typed: inputs with deletions, never the text', ev('field.typed', (x) => x.del >= 2 && x.types.includes('deleteContentBackward') && typeof x.latMax === 'number'));
       has('field.appChange: the field cleared by the app after Enter', ev('field.appChange', (x) => x.delta < 0 && typeof x.afterEnter === 'number'));
-      has('frames: the freeze', ev('frames', (x) => x.worst >= 300));
+      has('frames or the watchdog: the freeze', [...ev('frames', (x) => x.worst >= 300), ...ev('stall', (x) => x.ms >= 300 && !x.during.includes('idle'))]);
       has('frames.sum', ev('frames.sum', (x) => x.frames > 100 && x.base > 0));
       has('input.slow (Chromium measures it)', ev('input.slow', (x) => x.ms >= 250));
       has('error.js by its name only', ev('error.js', (x) => x.name === 'TypeError'));
@@ -417,7 +490,17 @@ const dataStrings = (page) =>
       check(ev('tap.down', (x) => x.key != null).every((x) => /^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)+$/.test(x.key)), 'tap.down: a key is only ever a dictionary key');
       has('field.blur: why it let go', ev('field.blur', (x) => ['app', 'gone', 'moved', 'outside'].includes(x.by)));
       has('field.focus: how soon after a tap', ev('field.focus', (x) => typeof x.afterTap === 'number'));
-      has('frames: when the worst frame began and what went on then', ev('frames', (x) => x.worst >= 300 && typeof x.worstAt === 'number' && Array.isArray(x.worstDuring)));
+      has('frames: when the worst frame began and what went on then', ev('frames', (x) => x.worst >= 100 && typeof x.worstAt === 'number' && Array.isArray(x.worstDuring)));
+      // v1.42: the screen's sense of the finger, a pinch, the app busy by itself, the look, the page over the day.
+      has('tap.down: the finger\'s force and radius (as the screen read them)', ev('tap.down', (x) => x.ptr === 'touch' && x.force === 0.4 && x.r === 11));
+      has('tap.down: the classes of the app\'s own styles', ev('tap.down', (x) => Array.isArray(x.cls) && x.cls.length > 0));
+      check(ev('tap.down', (x) => Array.isArray(x.cls)).every((x) => x.cls.every((c) => /^\.[_a-zA-Z][_a-zA-Z0-9-]*$/.test(c))), 'tap.down: a class is only ever «.name»');
+      has('gesture: the pinch (scale 2)', ev('gesture', (x) => typeof x.scale === 'number' && x.scale > 1.8 && x.scale < 2.2));
+      has('stall: the app busy by itself, nothing moving', ev('stall', (x) => x.ms >= 500 && x.during.includes('idle')));
+      has('ui.issue: the label cut off, by its classes', ev('ui.issue', (x) => (x.kind === 'clipped' || x.kind === 'clippedLines') && Array.isArray(x.cls) && x.cls.includes('.chip') && x.screen === 'board'));
+      console.log(`  ui.issue: ${JSON.stringify(ev('ui.issue').map((x) => [x.kind, x.screen, x.sheet, x.ctl, x.cls]))}`);
+      has('health: the page', ev('health', (x) => x.nodes > 100));
+      check(ev('frames').every((x) => typeof x.from === 'number'), 'frames only in bursts while something moved');
       has('panel.close: what was typed and left in it', ev('panel.close', (x) => x.kind === 'sheet' && typeof x.left === 'number'));
       has('field.typed: what is left in the field', ev('field.typed', (x) => x.left === null || typeof x.left === 'number'));
       check(f.env.perf?.includes('event') && !!f.env.prefs && f.env.shake === 'on', `env v2: perf ${f.env.perf}, shake ${f.env.shake}, prefs ${JSON.stringify(f.env.prefs)}`);
@@ -426,7 +509,11 @@ const dataStrings = (page) =>
       check(!!ins && Array.isArray(ins.signals), 'insights: the reading is in the file');
       if (ins) {
         const sig = (k) => ins.signals.filter((x) => x.kind === k);
-        for (const k of ['mark', 'rageTap', 'freeze', 'error', 'brokenMedia', 'scrollJump', 'slowInput']) check(sig(k).length > 0, `insights: ${k} (${sig(k).length})`);
+        for (const k of ['mark', 'rageTap', 'error', 'brokenMedia', 'scrollJump', 'slowInput', 'idleStall']) check(sig(k).length > 0, `insights: ${k} (${sig(k).length})`);
+        check(sig('freeze').length + sig('busyTap').length > 0, `insights: the freeze or the busy tap (${sig('freeze').length} + ${sig('busyTap').length})`);
+        check(Array.isArray(ins.hours) && ins.hours.length >= 1 && ins.hours[0].taps > 0, `insights: the day by the hour (${JSON.stringify(ins.hours)})`);
+        check(Array.isArray(ins.design) && ins.design.some((d) => d.cls?.includes('.chip')), `insights: the look's list (${ins.design?.length})`);
+        check(Array.isArray(ins.places) && ins.places.length > 0 && ins.segments === 1, `insights: places (${ins.places?.length}), one segment`);
         console.log(`  disabledTap: ${sig('disabledTap').length} (Chromium sends no pointer events to a disabled button)`);
         check(sig('mark').length === 2 && sig('mark').some((m) => m.before?.length), `insights: two marks with what came before (${JSON.stringify(sig('mark').map((m) => m.before))})`);
         check(ins.screens.some((x) => x.name === 'job' && x.ms > 0) && ins.screens.some((x) => x.name === 'board'), 'insights: time on the board and the job');
@@ -435,7 +522,7 @@ const dataStrings = (page) =>
       }
 
       // Not one typed text, nor anything of the data.
-      for (const s of [VIN, PLATE, PHONE, '971501119001', ...PARTS, 'BRAKE', 'FILTER', 'boom', 'Ahmed', 'nope-diag', 'qzx']) check(!text.includes(s), `no «${s}» in the file`);
+      for (const s of [VIN, PLATE, PHONE, '971501119001', ...PARTS, 'BRAKE', 'FILTER', 'boom', 'Ahmed', 'nope-diag', 'qzx', 'Очень длинная', 'надпись']) check(!text.includes(s), `no «${s}» in the file`);
       const data = await dataStrings(page);
       const found = data.filter((s) => text.includes(s));
       check(found.length === 0, `none of ${data.length} strings of the data (names, phones, VINs, plates, ids, titles) is in the file${found.length ? `: ${found.slice(0, 5).join(' | ')}` : ''}`);
@@ -453,30 +540,82 @@ const dataStrings = (page) =>
     await page.locator('[data-diag="delete"]').tap();
     await page.waitForTimeout(300);
     check((await kept()) === null && (await page.locator('[data-diag="save"]').isDisabled()), 'deleted again: nothing to save');
+    check((await page.evaluate(() => localStorage.getItem('mygarage.diag.on'))) === null, 'not recording: no note of a recording on the device');
 
-    // 6b. The app closed while recording (iOS unloads it): what was kept until the last checkpoint is there, «прервана».
+    // 6b. The iPhone closes the app mid-shift: it goes on by itself when the app is opened again (a second segment), and
+    //     the last moments before closing — written at once when it went to the background (the tail) — are in the file.
     await page.locator('[data-diag="start"]').tap();
     await page.waitForTimeout(400);
     await page.goto(BASE + '#/');
     await top('[data-board-quick] [data-quick="all"]').tap();
-    await page.waitForTimeout(16500);
+    // (a piece is written every 5 s, with what is older than 6 s: the first one within ~10 s)
+    await page.waitForTimeout(11500);
     const piece = JSON.parse((await kept()) || 'null');
-    check(!!piece?.head && piece.pieces >= 1, `while recording: the head and ${piece?.pieces ?? 0} piece(s) are kept`);
+    check(!!piece?.running && piece.running.pieces >= 1 && piece.on, `while recording: ${piece?.running?.pieces ?? 0} piece(s) and the note on the device`);
+    await top('[data-board-quick] [data-quick="inwork"]').tap();
+    await page.waitForTimeout(150);
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const tail = await page.evaluate(() => localStorage.getItem('mygarage.diag.tail'));
+    check(!!tail && JSON.parse(tail).events.some((e) => e.e === 'rec.hidden'), 'to the background: the last moments written at once (the tail)');
+    await page.reload();
+    await top('[data-board-quick]').first().waitFor({ timeout: 20000 });
+    await page.waitForTimeout(600);
+    await top('[data-board-quick] [data-quick="all"]').tap();
+    await page.waitForTimeout(700);
+    await page.goto(BASE + '#/settings?tab=diag');
+    await page.locator('[data-diag-status="recording"]').waitFor({ timeout: 20000 });
+    check((await page.locator('[data-diag-status]').getAttribute('data-diag-seg')) === '1', 'reopened: the recording goes on by itself — its second segment');
+    await page.waitForTimeout(700);
+    await shot('06-resumed');
+    await page.locator('[data-diag="stop"]').tap();
+    await stopped();
+    const shift = JSON.parse((await download()).text);
+    const kinds = (e) => shift.events.filter((x) => x.e === e);
+    const resume = kinds('rec.resume')[0];
+    check(shift.state === 'stopped' && !!resume && typeof resume.gap === 'number' && ['reload', 'navigate'].includes(resume.nav), `the shift file: ${shift.events.length} events, went on after ${resume?.gap} ms (${resume?.nav}, first paint ${resume?.fcp} ms)`);
+    check(kinds('rec.hidden').length === 1 && kinds('rec.hidden')[0].t < resume.t, 'the last moments before closing are in the file');
+    check(shift.events.every((x, i) => i === 0 || x.t >= shift.events[i - 1].t), 'events in time order over both segments');
+    const idsOf = (list) => list.map((x) => Number(String(x.id ?? '').slice(1))).filter((x) => x > 0);
+    const before = idsOf(kinds('tap.down').filter((x) => x.t < resume.t && /^c\d+$/.test(x.id)));
+    const afterIds = idsOf(kinds('tap.down').filter((x) => x.t > resume.t && /^c\d+$/.test(x.id)));
+    check(before.length > 0 && afterIds.length > 0 && Math.max(...before) < Math.min(...afterIds), `pseudo-ids go on, not repeated (${Math.max(...before)} → ${Math.min(...afterIds)})`);
+    check(shift.insights?.segments === 2 && shift.insights.screens.every((x) => x.ms < shift.insights.ms + 1), `the reading counts two segments (${shift.insights?.segments})`);
+
+    // 6c. Without its note (cleared site data, a recording of v1.41 never stopped): what was kept comes back «прервана».
+    await page.locator('[data-diag="start"]').tap();
+    await page.waitForTimeout(400);
+    await page.goto(BASE + '#/');
+    await top('[data-board-quick] [data-quick="all"]').tap();
+    await page.waitForTimeout(11500);
+    // (the note is written again on the way out — pagehide: it is dropped before the app starts again)
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem('e2e.dropDiagNote') !== '1') return;
+      sessionStorage.removeItem('e2e.dropDiagNote');
+      localStorage.removeItem('mygarage.diag.on');
+    });
+    await page.evaluate(() => sessionStorage.setItem('e2e.dropDiagNote', '1'));
     await page.reload();
     await page.goto(BASE + '#/settings?tab=diag');
-    await page.locator('[data-diag-section]').waitFor({ timeout: 20000 });
-    await page.waitForTimeout(600);
-    check((await page.locator('[data-diag-status]').getAttribute('data-diag-status')) === 'interrupted', 'reopened: the recording says «прервана»');
-    check(!(await page.locator('[data-diag="save"]').isDisabled()), 'the interrupted recording can be saved');
+    await page.locator('[data-diag-status="interrupted"]').waitFor({ timeout: 20000 });
+    check(!(await page.locator('[data-diag="save"]').isDisabled()), 'the interrupted recording can be sent');
+    check((await page.locator('[data-diag="save-earlier"]').count()) === 1, 'the recording before it is kept, listed below');
     await shot('06-interrupted');
-    const cut = await (async () => {
-      const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('[data-diag="save"]').tap()]);
-      return JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
-    })();
+    await page.evaluate(() => document.querySelector('.screen[data-role="top"] .screen-scroll')?.scrollTo(0, 99999));
+    await page.waitForTimeout(300);
+    await shot('06b-earlier');
+    await page.evaluate(() => document.querySelector('.screen[data-role="top"] .screen-scroll')?.scrollTo(0, 0));
+    const cut = JSON.parse((await download()).text);
     check(cut.state === 'interrupted' && cut.events[0].e === 'rec.start' && cut.events.some((e) => e.e === 'tap.click') && !!cut.insights, `the interrupted file: ${cut.events.length} events with its reading`);
+    const older = await download('[data-diag="save-earlier"]');
+    check(JSON.parse(older.text).events.some((e) => e.e === 'rec.resume'), 'the earlier one is sent from the list');
     await page.locator('[data-diag="delete"]').tap();
     await page.waitForTimeout(300);
-    check((await kept()) === null, 'the interrupted recording deleted');
+    await page.locator('[data-diag="delete"]').tap();
+    await page.waitForTimeout(300);
+    check((await kept()) === null, 'both deleted: nothing kept');
 
     // 7. Where files can be shared: the share sheet gets the file, no download.
     const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ru-RU', hasTouch: true, isMobile: true, acceptDownloads: true });
@@ -484,7 +623,7 @@ const dataStrings = (page) =>
       localStorage.setItem('mygarage.feedback', '0');
       navigator.canShare = (d) => !!d?.files?.length;
       navigator.share = async (d) => {
-        window.__shared = { name: d.files[0].name, type: d.files[0].type, text: await d.files[0].text() };
+        window.__shared = { name: d.files[0].name, type: d.files[0].type, bytes: Array.from(new Uint8Array(await d.files[0].arrayBuffer())) };
       };
     });
     const p2 = await ctx2.newPage();
@@ -497,12 +636,12 @@ const dataStrings = (page) =>
     await p2.locator('[data-diag="start"]').tap();
     await p2.waitForTimeout(300);
     await p2.locator('[data-diag="stop"]').tap();
-    await p2.waitForTimeout(300);
+    await p2.locator('[data-diag-status="stopped"]').waitFor({ timeout: 30000 });
     await p2.locator('[data-diag="save"]').tap();
     await p2.waitForTimeout(800);
     const shared = await p2.evaluate(() => window.__shared ?? null);
-    check(!!shared && shared.type === 'application/json' && /\.json$/.test(shared.name), `share sheet: ${shared?.name} (${shared?.type})`);
-    check(!!shared && JSON.parse(shared.text).format === 'mygarage-diag', 'share sheet: the same JSON');
+    check(!!shared && shared.type === 'application/zip' && /\.zip$/.test(shared.name), `share sheet: ${shared?.name} (${shared?.type})`);
+    check(!!shared && JSON.parse(zipJson(Buffer.from(shared.bytes)).text).format === 'mygarage-diag', 'share sheet: the ZIP with the recording');
     check(!downloaded, 'share sheet: no download besides');
     await ctx2.close();
 

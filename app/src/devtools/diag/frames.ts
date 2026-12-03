@@ -1,6 +1,6 @@
-import { doingAt, push, r0, r1, s } from './core';
+import { doingAt, now, push, r0, r1, s, whenDoing } from './core';
 import { controlOf, fieldOf, zoneOf } from './names';
-import { INPUT_EVENTS, PERF_TYPES, type Box, type DiagEvent } from './schema';
+import { ACTIVE_MS, INPUT_EVENTS, PERF_TYPES, STALL_MS, type Box, type DiagEvent } from './schema';
 
 /*
  * Smoothness (v2): every frame's time is noted — only its time, nothing is read from the page — and late frames are told
@@ -8,6 +8,10 @@ import { INPUT_EVENTS, PERF_TYPES, type Box, type DiagEvent } from './schema';
  * keyboard, a save, or nothing). The usual frame of this device is learned as it goes (16.7 ms at 60 Hz, 33.3 in Low Power
  * Mode). Where the browser measures more itself (Chrome: Event Timing, Long Animation Frames, Layout Shift; Safari has
  * none of these yet), that is noted too — `env.perf` says what was there.
+ * v1.42 (a whole day): frames are watched only while something moves (a finger, a list, a sheet, typing, the keyboard, a
+ * save) and ACTIVE_MS after — a frame clock running all day kept the phone from resting (5.7 % of the CPU of a phone
+ * lying idle, 0.07 % without). In between, a check once a second (`stall`): late by STALL_MS or more — the app was busy by
+ * itself (a sync, WhatsApp, a list made again), what a tap would have met.
  */
 
 interface Burst {
@@ -25,6 +29,17 @@ interface Burst {
 
 interface Frames {
   raf: number;
+  /** Watching frames until this moment (performance.now); 0 — not watching. */
+  until: number;
+  running: boolean;
+  /** Time watched (ms) — the frames' share of the day. */
+  watched: number;
+  watchFrom: number;
+  /** The second's check: when it is due, how many were late, the worst. */
+  dog: number;
+  due: number;
+  stalls: number;
+  stallMax: number;
   /** Every frame drawn while recording (also those not measured) — `frameCount()`. */
   n: number;
   last: number;
@@ -64,6 +79,18 @@ function endBurst(b: Burst): void {
 
 function tick(ts: number): void {
   if (!f || !s) return;
+  // Nothing moves any more: the clock stops (a burst going on is told) until the next touch, scroll, sheet…
+  if (now() > f.until && s.fingers === 0) {
+    f.running = false;
+    f.raf = 0;
+    f.last = 0;
+    f.watched += now() - f.watchFrom;
+    if (f.burst) {
+      endBurst(f.burst);
+      f.burst = null;
+    }
+    return;
+  }
   f.raf = requestAnimationFrame(tick);
   f.n++;
   const t0 = performance.now();
@@ -107,6 +134,38 @@ function tick(ts: number): void {
   s.selfMs += performance.now() - t0;
 }
 
+/** Something moves: frames are watched from now until ACTIVE_MS after the last such moment. */
+export function wake(): void {
+  if (!f || document.visibilityState !== 'visible') return;
+  f.until = now() + ACTIVE_MS;
+  if (f.running) return;
+  f.running = true;
+  f.watchFrom = now();
+  f.last = 0;
+  f.raf = requestAnimationFrame(tick);
+}
+
+/**
+ * The half-second check (v1.42): a timer late by STALL_MS or more while the app is visible — it was busy. Every 0.5 s (not
+ * every second): a block is seen only when it holds a check up, and only by how far past it — every 0.5 s, any block of
+ * 0.75 s or more is seen, most of 0.4–0.75 s; a timer twice a second costs the phone nothing that shows.
+ */
+const DOG_MS = 500;
+function watchdog(): void {
+  if (!f || !s) return;
+  const t = now();
+  const late = t - f.due;
+  const visible = document.visibilityState === 'visible';
+  if (visible && f.due && late >= STALL_MS && late < 60_000) {
+    f.stalls++;
+    f.stallMax = Math.max(f.stallMax, late);
+    push('stall', { ms: r0(late), loop: f.running, during: doingAt(t, late + 300).length ? doingAt(t, late + 300) : ['idle'] });
+  }
+  // In the background timers sleep: the next check counts from now.
+  f.due = visible ? t + DOG_MS : 0;
+  f.dog = window.setTimeout(watchdog, DOG_MS);
+}
+
 /** Frames drawn since recording began: two reads tell whether the page was drawn between two moments. */
 export const frameCount = (): number => f?.n ?? 0;
 
@@ -143,8 +202,11 @@ type LoafEntry = PerformanceEntry & { blockingDuration?: number; renderStart?: n
 type ShiftEntry = PerformanceEntry & { value: number; hadRecentInput: boolean; sources?: { node?: Node | null; previousRect: DOMRectReadOnly; currentRect: DOMRectReadOnly }[] };
 
 export function startFrames(): void {
-  f = { raf: 0, n: 0, last: 0, ring: [], base: 16.7, total: 0, long: 0, dropped: 0, worst: 0, burst: null, observers: [] };
-  f.raf = requestAnimationFrame(tick);
+  f = { raf: 0, until: 0, running: false, watched: 0, watchFrom: 0, dog: 0, due: 0, stalls: 0, stallMax: 0, n: 0, last: 0, ring: [], base: 16.7, total: 0, long: 0, dropped: 0, worst: 0, burst: null, observers: [] };
+  whenDoing(wake);
+  wake();
+  f.due = now() + DOG_MS;
+  f.dog = window.setTimeout(watchdog, DOG_MS);
   // The browser's own: a slow interaction (≥ 64 ms from the input to the frame that showed it). One touch is reported as
   // many events (pointerdown, touchstart, mousedown, pointerup, click…): those of one interaction — the same interactionId,
   // or starting within 120 ms of it — are one input.slow, with the longest of them and how many there were.
@@ -213,12 +275,38 @@ export function startFrames(): void {
 }
 
 /** At «Стоп»: the last burst, then the whole recording's frames in one. */
+/**
+ * The frames so far told as one `frames.sum` and counted again from zero (v1.42): at «Стоп» and each time the app goes to
+ * the background — the iPhone may close it there, and a day's sum is the sum of its parts.
+ */
+export function flushFrames(): void {
+  if (!f) return;
+  if (f.burst) {
+    endBurst(f.burst);
+    f.burst = null;
+  }
+  if (f.running) {
+    f.watched += now() - f.watchFrom;
+    f.watchFrom = now();
+  }
+  if (f.total || f.watched || f.stalls)
+    push('frames.sum', { frames: f.total, long: f.long, dropped: f.dropped, worst: r1(f.worst), base: r1(f.base), watched: r0(f.watched), stalls: f.stalls, stallMax: r0(f.stallMax) });
+  f.total = 0;
+  f.long = 0;
+  f.dropped = 0;
+  f.worst = 0;
+  f.watched = 0;
+  f.stalls = 0;
+  f.stallMax = 0;
+}
+
 export function stopFrames(): void {
   if (!f) return;
   cancelAnimationFrame(f.raf);
+  window.clearTimeout(f.dog);
+  whenDoing(null);
   for (const o of f.observers) o.disconnect();
-  if (f.burst) endBurst(f.burst);
-  push('frames.sum', { frames: f.total, long: f.long, dropped: f.dropped, worst: r1(f.worst), base: r1(f.base) });
+  flushFrames();
   f = null;
 }
 

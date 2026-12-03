@@ -57,25 +57,44 @@ const JOLT = 13;
 const JOLTS = 3;
 const WITHIN = 1200;
 
+/**
+ * v1.42: the phone itself over the day — every minute while it is used: how much of the time it moved (in the hand, while
+ * walking) and lay flat (on the table, a car's roof), how many jolts. Numbers only, one event a minute.
+ */
+const MOVING = 1.2;
+const FLAT = 8.6;
+
 export function listenShake(): void {
   const peaks: number[] = [];
   let above = false;
+  const win = { n: 0, moving: 0, flat: 0, jolts: 0, from: now() };
+  const tellMotion = () => {
+    if (win.n >= 20 && document.visibilityState === 'visible')
+      push('motion', { n: win.n, moving: Math.round((100 * win.moving) / win.n) / 100, flat: Math.round((100 * win.flat) / win.n) / 100, jolts: win.jolts });
+    win.n = win.moving = win.flat = win.jolts = 0;
+    win.from = now();
+  };
   listen(
     window,
     'devicemotion',
     (e) => {
       const m = e as DeviceMotionEvent;
       const a = m.acceleration;
+      const g = m.accelerationIncludingGravity;
       let mag: number;
       if (a && a.x !== null && a.y !== null && a.z !== null) mag = Math.hypot(a.x, a.y, a.z);
       else {
-        const g = m.accelerationIncludingGravity;
         if (!g || g.x === null || g.y === null || g.z === null) return;
         mag = Math.abs(Math.hypot(g.x, g.y, g.z) - 9.81);
       }
+      win.n++;
+      if (mag >= MOVING) win.moving++;
+      if (g && g.z !== null && Math.abs(g.z) >= FLAT) win.flat++;
+      if (now() - win.from >= 60_000) tellMotion();
       // A jolt is counted once, when it begins.
       if (mag >= JOLT && !above) {
         above = true;
+        win.jolts++;
         const t = now();
         peaks.push(t);
         while (peaks.length && t - peaks[0] > WITHIN) peaks.shift();

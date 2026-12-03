@@ -76,7 +76,7 @@ export function zoneOf(el: Element): string {
   return 'other';
 }
 
-const CONTROL_SELECTOR = [
+export const CONTROL_SELECTOR = [
   'button',
   'a[href]',
   '[role="button"]',
@@ -176,6 +176,61 @@ export function fieldKind(el: HTMLElement): { type: string; mode: string; readOn
  * the same chip), up to its screen or sheet. Run on the app in a browser (`sigOf` on each element) to find which it is.
  */
 const STATE_CLASS = /^(active|selected|checked|open|opened|closed|loading|disabled|pressed|hover|hovered|focus|focused|dragging|sorting|visible|hidden|on|off|tap|haptic-hit)$|^is-|^has-|-(active|selected|open|on|off|pressed|loading)$/;
+
+/**
+ * The classes of the app's own styles, «.name» (v1.42) — read from its stylesheets once (again when more were added): an
+ * element's class is told only if the app's styles have it (clean.ts lets only these through). Not read on a tap — warmed
+ * a moment after the recording starts (`warmClasses`).
+ */
+let css: { set: Set<string>; sheets: number } | null = null;
+const CLASS_RE = /\.(-?[_a-zA-Z][_a-zA-Z0-9-]*)/g;
+
+export function appClasses(): ReadonlySet<string> {
+  if (typeof document === 'undefined') return new Set();
+  const n = document.styleSheets.length;
+  if (css && css.sheets === n) return css.set;
+  const set = new Set<string>();
+  const walk = (rules: CSSRuleList) => {
+    for (let i = 0; i < rules.length; i++) {
+      const rule = rules[i];
+      const sel = (rule as CSSStyleRule).selectorText;
+      if (sel) for (const m of sel.matchAll(CLASS_RE)) set.add('.' + m[1]);
+      const inner = (rule as CSSGroupingRule).cssRules;
+      if (inner && inner.length) walk(inner);
+    }
+  };
+  for (const sheet of Array.from(document.styleSheets))
+    try {
+      walk(sheet.cssRules);
+    } catch {
+      // another site's stylesheet: not the app's
+    }
+  css = { set, sheets: n };
+  return set;
+}
+
+/** Reads the app's classes now (in a quiet moment), so that a tap never waits for it. */
+export function warmClasses(): void {
+  appClasses();
+}
+
+/** An element's classes of the app's styles (up to 3; none of its own — its nearest parent's), «.name»; null — none known yet. */
+export function classesOf(el: Element | null): string[] | null {
+  if (!css || !el) return null;
+  const set = css.set;
+  let e: Element | null = el;
+  for (let up = 0; e && up < 4; e = e.parentElement, up++) {
+    if (e === document.body) break;
+    const own = Array.from(e.classList)
+      .filter((c) => !STATE_CLASS.test(c))
+      .map((c) => '.' + c)
+      .filter((c) => set.has(c))
+      .slice(0, 3);
+    if (own.length) return own;
+    if (e.matches('.screen') || e.matches(DIALOG_SELECTOR)) break;
+  }
+  return null;
+}
 
 export function sigOf(el: Element): string {
   const parts: string[] = [];

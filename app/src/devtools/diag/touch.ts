@@ -1,7 +1,7 @@
 import { clearTimer, doing, idOf, listen, now, push, r0, s, timer } from './core';
 import { markNow } from './marks';
 import { controlOf, dialogOf, screenOf, zoneOf } from './names';
-import { MARK_HOLD_MS } from './schema';
+import { MARK_HOLD_MS, type DiagEvent } from './schema';
 
 /*
  * The finger's whole way (v2): from the first finger down to the last one up — how far it went, how fast, how fast at
@@ -35,7 +35,32 @@ interface Seq {
   mouse: boolean;
   /** The element the touch began on, listened to itself (see `watchTarget`). */
   target: EventTarget | null;
+  /** v1.42 — the screen's reading of the finger: the strongest pressure (0–1) and the largest radius (px), where it gives them. */
+  force: number;
+  r: number;
+  /** Two fingers: their distance at the start and now (a pinch's scale). */
+  d0: number | null;
+  d1: number | null;
 }
+
+/** The screen's reading of the last finger down (v1.42): what tap.down tells with it. */
+let lastTouch: { t: number; force: number; r: number } | null = null;
+export function touchNow(): { force: number | null; r: number | null } {
+  if (!lastTouch || now() - lastTouch.t > 80) return { force: null, r: null };
+  return { force: lastTouch.force > 0 ? r2(lastTouch.force) : null, r: lastTouch.r > 0 ? Math.round(lastTouch.r) : null };
+}
+/**
+ * A tap.down told before its touchstart (browsers send the pointer event first): the touch, when it comes, fills in what
+ * the screen read of the finger — the same finger (within 100 ms, at the same place).
+ */
+let pendingDown: { ev: DiagEvent; t: number; x: number; y: number } | null = null;
+export function downWaitsForTouch(ev: DiagEvent | null, x: number, y: number): void {
+  pendingDown = ev ? { ev, t: now(), x, y } : null;
+}
+
+const forceOf = (t: Touch) => (typeof t.force === 'number' && Number.isFinite(t.force) ? t.force : 0);
+const radiusOf = (t: Touch) => Math.max(Number(t.radiusX) || 0, Number(t.radiusY) || 0);
+const spread = (list: TouchList) => (list.length >= 2 ? Math.hypot(list[0].clientX - list[1].clientX, list[0].clientY - list[1].clientY) : null);
 
 let seq: Seq | null = null;
 /** Touch ends already told (by the page's listener): the target's own listener does not tell them again. */
@@ -83,6 +108,10 @@ function begin(x: number, y: number, ident: number, target: EventTarget | null, 
     marked: false,
     mouse,
     target,
+    force: 0,
+    r: 0,
+    d0: null,
+    d1: null,
   };
 }
 
@@ -157,6 +186,9 @@ function finish(cancel: boolean): void {
     sheet: q.dialog ? idOf('p', q.dialog) : null,
     scrolled,
     cancel,
+    scale: q.d0 && q.d1 ? r2(q.d1 / q.d0) : null,
+    force: q.force > 0 ? r2(q.force) : null,
+    r: q.r > 0 ? r0(q.r) : null,
   });
   s.lastGesture = { t, kind, dir, dialog: q.dialog };
 }
@@ -176,14 +208,28 @@ export function listenTouch(): void {
       const te = e as TouchEvent;
       s.fingers = te.touches.length;
       doing('touch');
+      const first = te.changedTouches[0];
+      if (first) {
+        lastTouch = { t: now(), force: forceOf(first), r: radiusOf(first) };
+        const p = pendingDown;
+        if (p && now() - p.t <= 100 && Math.hypot(first.clientX - p.x, first.clientY - p.y) <= 20) {
+          if (p.ev.force === null && lastTouch.force > 0) p.ev.force = r2(lastTouch.force);
+          if (p.ev.r === null && lastTouch.r > 0) p.ev.r = Math.round(lastTouch.r);
+        }
+        pendingDown = null;
+      }
       if (!seq) {
-        const first = te.changedTouches[0];
         if (!first) return;
         begin(first.clientX, first.clientY, first.identifier, te.target, false);
         watchTarget(te.target);
       }
       if (!seq) return;
       seq.fingers = Math.max(seq.fingers, te.touches.length);
+      for (let i = 0; i < te.touches.length; i++) {
+        seq.force = Math.max(seq.force, forceOf(te.touches[i]));
+        seq.r = Math.max(seq.r, radiusOf(te.touches[i]));
+      }
+      if (te.touches.length === 2 && seq.d0 === null) seq.d0 = spread(te.touches);
       // Two fingers down: held still MARK_HOLD_MS — the person's mark.
       if (te.touches.length === 2 && !seq.two && !seq.marked) {
         const pts = new Map<number, [number, number]>();
@@ -210,7 +256,12 @@ export function listenTouch(): void {
       const te = e as TouchEvent;
       doing('touch');
       const tch = touchOf(te.touches, seq.ident);
-      if (tch) move(tch.clientX, tch.clientY);
+      if (tch) {
+        move(tch.clientX, tch.clientY);
+        seq.force = Math.max(seq.force, forceOf(tch));
+        seq.r = Math.max(seq.r, radiusOf(tch));
+      }
+      if (te.touches.length === 2 && seq.d0 !== null) seq.d1 = spread(te.touches);
       if (seq.two)
         for (let i = 0; i < te.touches.length; i++) {
           const p = seq.two.pts.get(te.touches[i].identifier);
@@ -292,4 +343,6 @@ export function resetTouch(): void {
   seq = null;
   unwatch?.();
   unwatch = null;
+  pendingDown = null;
+  lastTouch = null;
 }

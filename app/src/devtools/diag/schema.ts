@@ -15,11 +15,26 @@
  */
 
 export const DIAG_FORMAT = 'mygarage-diag';
-export const DIAG_V = 2;
+/** v3 (v1.42, «Смена»): a recording goes on over the app's restarts (segments), its time is the clock's; `ui.issue`, `stall`, `health`, `motion`. */
+export const DIAG_V = 3;
 
-/** A recording ends by itself after 30 minutes or 30 000 events (a working half-hour fits). */
-export const MAX_MS = 30 * 60_000;
-export const MAX_EVENTS = 30_000;
+/**
+ * A recording runs until «Стоп» — a whole working day (v1.42, владелец: «целые рабочие дни… 12 часов»): it ends by itself
+ * only after 14 hours by the clock or 500 000 events. The iPhone closing the app in between does not end it: it goes on when
+ * the app is opened again (a new segment, `rec.resume`).
+ */
+export const MAX_MS = 14 * 3_600_000;
+export const MAX_EVENTS = 500_000;
+/** An event stays in memory this long before it is put on the device (what comes into it later — an answer, a frame — is in by then). */
+export const SETTLE_MS = 6_000;
+/** Frames are watched while something moves and this long after (v1.42: not every frame of a whole day). */
+export const ACTIVE_MS = 2_500;
+/** A second's check of the app itself, also when nothing moves: late by this much — the app was busy (`stall`). */
+export const STALL_MS = 250;
+/** How the app is doing over the day (`health`): every this many ms. */
+export const HEALTH_MS = 5 * 60_000;
+/** The finished recordings the device keeps (the newest first): a day not sent yet is not lost by starting the next. */
+export const KEEP_FILES = 3;
 /** Geometry is read at moments, never on every frame: at most one reading per this many ms. */
 export const LAYOUT_GAP_MS = 60;
 /** A list's scroll: at most one event per this many ms while it moves, and its last position when it stops. */
@@ -35,11 +50,12 @@ export const RESPONSE_MAX_MS = 3000;
 /** Two fingers held still this long — the person's own mark («здесь что-то не так»). */
 export const MARK_HOLD_MS = 700;
 /** While recording, what was recorded is put on the device every this many ms (and when the app goes to the background). */
-export const CHECKPOINT_MS = 15_000;
+export const CHECKPOINT_MS = 5_000;
 
 /** The events (and only these). */
 export const EVENT_NAMES = [
   'rec.start',
+  'rec.resume',
   'rec.stop',
   'rec.hidden',
   'rec.visible',
@@ -84,6 +100,11 @@ export const EVENT_NAMES = [
   'error.promise',
   'error.load',
   'error.console',
+  // v1.42
+  'stall',
+  'health',
+  'motion',
+  'ui.issue',
 ] as const;
 export type EventName = (typeof EVENT_NAMES)[number];
 
@@ -276,6 +297,22 @@ export const CONSOLE_LEVELS = ['error', 'warn'] as const;
 export const PERF_TYPES = ['event', 'first-input', 'long-animation-frame', 'longtask', 'layout-shift', 'resource', 'paint', 'largest-contentful-paint', 'navigation', 'element', 'measure', 'visibility-state'] as const;
 /** The app's language at the start (env.prefs.lang). */
 export const LANGS = ['ru', 'en', 'other'] as const;
+/** How the page was opened (Navigation Timing) — a resumed segment's `nav`. */
+export const NAV_TYPES = ['navigate', 'reload', 'back_forward', 'prerender', 'other'] as const;
+
+/**
+ * What the look of a screen got wrong (v1.42, `ui.issue`, look.ts) — found by itself when a screen or sheet settles,
+ * from sizes and styles only, never from words:
+ * clipped — a label or text cut by its box (… or cut off); clippedLines — text cut after its lines; offscreen — a control
+ * or text partly off the screen with nothing to scroll it into view; overflowX — the screen wider than the phone;
+ * covered — a control under something else (a tap there goes to the other); overlap — two texts on top of each other;
+ * spill — text out of its box; tinyText — smaller than 11 px; offScale / offWeight — a size or weight not of the app's scale
+ * (iOS: 11 · 12 · 13 · 15 · 16 · 17 · 20 · 22 · 28 · 34; 400 · 500 · 600 · 700 · 800); smallTarget — a control smaller than
+ * 44 pt with no larger touch area; brokenImage — a picture that did not load; blank — a screen with nothing on it;
+ * underKeyboard — the field being typed in hidden by the keyboard.
+ */
+export const ISSUE_KINDS = ['clipped', 'clippedLines', 'offscreen', 'overflowX', 'covered', 'overlap', 'spill', 'tinyText', 'offScale', 'offWeight', 'smallTarget', 'brokenImage', 'blank', 'underKeyboard'] as const;
+export type IssueKind = (typeof ISSUE_KINDS)[number];
 
 /** What a recording could not measure on this device (always listed: there is no keyboard height in WebKit). */
 export const MEASURES = [
@@ -334,6 +371,12 @@ export const SIGNALS = [
   'brokenMedia',
   'consoleError',
   'stuck',
+  // v1.42: the look of the screens (each `ui.issue` kind is a signal of its own), the app busy by itself, a slow start,
+  // the page growing over the day
+  ...ISSUE_KINDS,
+  'idleStall',
+  'slowLaunch',
+  'growingDom',
 ] as const;
 export type SignalKind = (typeof SIGNALS)[number];
 
@@ -359,6 +402,13 @@ export const ABOUT = {
   errors: 'error.js / error.promise — the error’s name only; error.load — a picture or file that did not load (tag); error.console — how many console errors and warnings (no text).',
   ids: 'c… controls, f… fields, p… panels, l… lists, w… saves, o… toasts and waits: pseudo-ids of this recording only. sig (s + 8 hex) — the same control in every recording: a hash of its classes.',
   insights: 'insights — what the recording means, made from the events when it stopped: signals (each a moment: t, kind, sev 1–3, screen, sheet, ctl…), and summary numbers.',
+  clock: 'v3: t is the clock’s — the moment is env.startedAt + t (the garage’s time: Asia/Dubai, UTC+4), over the app’s restarts too.',
+  segments: 'rec.resume — the app was opened again during the recording (the iPhone had closed it): seg (1, 2…), gap (ms since the last event before), nav (how the page was opened), boot (ms from the page’s start to the recording going on), fcp / dom (ms to the first paint and to the page parsed, where measured). Pseudo-ids go on from the segment before.',
+  stall: 'stall — a second’s check of the app came late (ms) while it was visible: the app was busy; loop — frames were being watched then (false: nothing moved — the app busy by itself), during.',
+  health: 'health — every 5 minutes: nodes (elements on the page), screens (in the phone’s stack), sheets, imgs, heap (MB, where the browser says), store (MB used by the app’s storage, where the browser says).',
+  motion: 'motion — the phone itself, every minute while it was in use (with the motion sensor on): moving / flat (share of the time it moved / lay flat), jolts, n (readings).',
+  look: 'ui.issue — what the look of a screen got wrong, found by itself when it settled (kinds: see ISSUE_KINDS in the source): screen, sheet, zone, ctl, key, sig, cls (the element’s classes — of the app’s own styles only, «.name»), box, n (px over, or how many; smallTarget — the smaller side, w / h its touch area), ell (clipped: cut with «…» — on purpose, quieter), size / weight (of the text), byZone / byCtl / byCls (what covers it), bCls (the other text of an overlap).',
+  tap2: 'v3 tap.down: cls — the control’s classes (of the app’s styles only); force / r — the screen’s reading of the finger (pressure 0–1, radius px) where it gives one. gesture: scale (a pinch), force, r.',
 } as const;
 
 /** Which app made the file: the main build (GitHub Pages), the test app «MG Test» (`build:diag`), the dev server. */
@@ -410,6 +460,8 @@ export const TOKENS: ReadonlySet<string> = new Set<string>([
   ...PERF_TYPES,
   ...LANGS,
   ...SIGNALS,
+  ...NAV_TYPES,
+  ...ISSUE_KINDS,
 ]);
 
 export interface DiagEnv {
@@ -463,12 +515,14 @@ export interface Signal {
   n?: number | null;
   /** Which of the app's buttons (uiKeys.ts), from the tap that made the signal. */
   key?: string | null;
+  /** v1.42: the element's classes (of the app's own styles), from the tap or the look that made the signal. */
+  cls?: string[] | null;
   /** For a mark: what the reading found in the 10 s before it. */
   before?: string[];
 }
 
 export interface Insights {
-  v: 1;
+  v: 1 | 2;
   /** Length, ms. */
   ms: number;
   signals: Signal[];
@@ -483,11 +537,19 @@ export interface Insights {
   typing: { fields: number; inputs: number; deletes: number; lagMax: number | null; latMid: number | null };
   saves: { n: number; mid: number | null; max: number | null; errors: number };
   marks: number;
+  /** v1.42 (v 2): the day by the hour (the garage's clock), where it went wrong (screen · sheet · control), the look's findings, starts, the app busy by itself, the page over the day. */
+  hours?: { h: number; ms: number; taps: number; signals: number; heavy: number; dropped: number; stalls: number }[];
+  places?: { screen: string | null; sheet: string | null; ctl: string | null; key: string | null; cls: string[] | null; kinds: string[]; n: number; weight: number }[];
+  design?: { kind: string; sig: string | null; cls: string[] | null; key: string | null; ctl: string | null; screens: string[]; sheet: string | null; n: number; t: number; box: number[] | null; size: number | null }[];
+  launches?: { n: number; mid: number | null; max: number | null };
+  stalls?: { n: number; idle: number; max: number | null };
+  health?: { nodesFirst: number | null; nodesMax: number | null; nodesLast: number | null; heapMax: number | null };
+  segments?: number;
 }
 
 export interface DiagFile {
   format: typeof DIAG_FORMAT;
-  v: 1 | 2;
+  v: 1 | 2 | 3;
   about: typeof ABOUT;
   build: { version: string; date: string; commit: string | null; mode: BuildKind };
   env: DiagEnv;
@@ -500,4 +562,32 @@ export interface DiagFile {
   /** v2: what the recording means (made at «Стоп»; a v1 file has none). */
   insights?: Insights;
   events: DiagEvent[];
+}
+
+/**
+ * A finished recording as the device keeps it (v1.42): what it means and how it ended, and the file itself — a ZIP of the
+ * JSON, made off the page when it stopped (a whole day's events are never in the page's memory at once). A recording kept
+ * by an earlier version (its JSON as it was) has `file` instead.
+ */
+export interface KeptRec {
+  /** When it started (ISO) — also its key on the device. */
+  id: string;
+  build: DiagFile['build'];
+  env: DiagEnv;
+  limits: DiagFile['limits'];
+  state: DiagFile['state'];
+  stop: DiagFile['stop'];
+  counts: Record<string, number>;
+  insights?: Insights;
+  /** Events, length (ms), segments. */
+  n: number;
+  ms: number;
+  segs: number;
+  dropped: number;
+  /** The ZIP (application/zip) and its size in bytes; the JSON inside, uncompressed. */
+  blob: Blob | null;
+  size: number;
+  rawSize: number;
+  /** A recording of v1.41 kept as its JSON. */
+  file?: DiagFile;
 }

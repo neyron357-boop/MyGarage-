@@ -1,14 +1,19 @@
 import { db } from '../../db/db';
 import { cameraKept } from '../../ui/camera';
 import { isRemote, LOCAL_TABLES } from '../../db/syncHooks';
-import { cleanFile } from './clean';
-import { doing, doingAt, frame, hasId, idOf, listen, newCore, now, push, r0, r1, s, safe, setCore, setMax, teardown, timer, clearTimer, type Core } from './core';
+import { buildOffPage } from './buildOff';
+import type { BuildInput } from './build';
+import { doing, doingAt, frame, hasId, idOf, listen, newCore, now, push, r0, r1, resync, s, safe, setCore, setMax, teardown, timer, clearTimer, type Core } from './core';
 import { buildInfo, envInfo } from './env';
 import { listenErrors, stopErrors } from './errors';
-import { frameCount, perfTypes, startFrames, stopFrames } from './frames';
-import { insightsOf } from './insights';
+import { readOn, TAIL_KEY, writeOn } from './flag';
+import { flushFrames, frameCount, perfTypes, startFrames, stopFrames } from './frames';
+import { healthNow, launchInfo, startHealth } from './health';
+import { lookField, lookSoon, startLook, stopLook } from './look';
 import { listenShake } from './marks';
 import {
+  appClasses,
+  classesOf,
   controlOf,
   DIALOG_SELECTOR,
   dialogOf,
@@ -23,27 +28,29 @@ import {
   sigOf,
   zoneOf,
 } from './names';
-import { startNet, stopNet } from './net';
+import { flushNet, startNet, stopNet } from './net';
 import { stopResponse, watchResponse } from './response';
 import {
   ABOUT,
   CHECKPOINT_MS,
   DIAG_FORMAT,
   DIAG_V,
+  KEEP_FILES,
   LAYOUT_GAP_MS,
   MAX_EVENTS,
   MAX_MS,
   SCROLL_END_MS,
   SCROLL_GAP_MS,
   SCROLL_JUMP_PX,
+  SETTLE_MS,
   SHOWN_WITHIN_MS,
   type Box,
   type DiagEvent,
-  type DiagFile,
+  type KeptRec,
   type Value,
 } from './schema';
-import { beginKept, forgetKept, keepFile, keepPiece, readKept, type Head } from './store';
-import { listenTouch, resetTouch } from './touch';
+import { beginKept, finishKept, forgetKept, hasRunning, keepPiece, listKept, putKept, type Head } from './store';
+import { downWaitsForTouch, listenTouch, resetTouch, touchNow } from './touch';
 import { listenTyping, stopTyping, typedSaved, unsavedIn } from './typing';
 import { keyOfControl, keyOfWords } from './uiKeys';
 
@@ -83,7 +90,10 @@ interface ScrollState {
 }
 
 interface Rec {
-  head: Head;
+  startedAt: string;
+  shake: string;
+  /** The recorder's own time in the segments before this one. */
+  selfBefore: number;
   downs: WeakMap<Element, number>;
   writes: WeakMap<object, Write>;
   dialogs: Map<Element, Sheet>;
@@ -108,8 +118,13 @@ interface Rec {
   layoutWhy: string;
   lastLayout: string;
   later: Map<string, number>;
-  kept: number;
+  /** The next piece's number in this segment; the pieces being written, those the device would not take, events let go. */
   piece: number;
+  pending: Set<Promise<boolean>>;
+  unsent: { seg: number; n: number; events: DiagEvent[] }[];
+  lost: number;
+  /** When the app went to the background (0 — it is in front). */
+  hiddenAt: number;
   /** The keyboard holder's last focus (ui/keyboard.ts): when, and the frame count then (frames.ts). */
   hold: { t: number; frames: number } | null;
   /** Inside a `blur()` the app called (patched while recording): a blur then is the app's doing. */
@@ -117,19 +132,12 @@ interface Rec {
 }
 
 let r: Rec | null = null;
-/** The last finished recording, once read from the device (or just stopped). */
-let last: DiagFile | null = null;
-let loaded = false;
 
-export type RecState = { recording: false } | { recording: true; startedAt: string; events: number };
 const subs = new Set<() => void>();
 const tell = () => subs.forEach((fn) => fn());
 export function subscribe(fn: () => void): () => void {
   subs.add(fn);
   return () => subs.delete(fn);
-}
-export function recState(): RecState {
-  return s && r ? { recording: true, startedAt: r.head.env.startedAt, events: s.events.length } : { recording: false };
 }
 
 /* ---------------- geometry, at moments ---------------- */
@@ -245,6 +253,7 @@ function readViewport() {
   s.cover = cover ?? 0;
   push('viewport', fields);
   layoutLater('viewport', 160);
+  lookSoon('viewport', 600);
 }
 
 /* ---------------- what the page shows ---------------- */
@@ -309,6 +318,7 @@ function checkToasts(): void {
       r!.toasts.set(el, { id, t: now() });
       const action = Array.from(el.querySelectorAll('button')).some((b) => !b.matches('.mantine-Notification-closeButton, .mantine-CloseButton-root'));
       push('toast.show', { id, action, box: box(el) });
+      lookSoon('toast', 450);
     }
   });
   for (const [el, x] of r.toasts)
@@ -331,6 +341,7 @@ function checkDom() {
       doing('panel');
       layoutSoon('panel');
       layoutLater('panelSettled', 520);
+      lookSoon('open', 650);
     }
   for (const [d, x] of r.dialogs)
     if (!ds.has(d)) {
@@ -339,6 +350,7 @@ function checkDom() {
       push('panel.close', { kind: 'sheet', name: sheetName(d), id: idOf('p', d), ms: r0(t - x.openedAt), taps: x.taps, typed: x.typed, unsaved: un.n, left: un.left, how: closeHow(d) });
       doing('panel');
       layoutSoon('panel');
+      lookSoon('open', 500);
     }
   // The screen in front.
   const top = topScreenEl();
@@ -356,6 +368,7 @@ function checkDom() {
       noteScreenReady(top, id, t);
       layoutSoon('panel');
       layoutLater('panelSettled', 520);
+      lookSoon('open', 700);
     } else {
       // The same screen, another of its own tabs (a swipe to the job's «История»): its list starts elsewhere.
       const tab = screenTab(location.hash);
@@ -363,6 +376,7 @@ function checkDom() {
         r.topTab = tab;
         const scroller = top.querySelector('.screen-scroll');
         push('panel.tab', { screen: r.topName, id: idOf('p', top), tab, top: scroller ? Math.round(scroller.scrollTop) : null });
+        lookSoon('tab', 550);
       }
     }
   } else {
@@ -373,6 +387,7 @@ function checkDom() {
       s.screen = name;
       push('panel.open', { kind: 'screen', name, id: null, again: false, top: Math.round(document.scrollingElement?.scrollTop ?? 0) });
       doing('panel');
+      lookSoon('open', 700);
     }
   }
   checkWaits();
@@ -394,6 +409,7 @@ function checkDom() {
       if (counts[k] > r.shown[k]) {
         push('save.shown', { what: name, n: counts[k], op: recent.op, sinceSave: r1(t - recent.t), sinceTap: r.lastClick ? r1(t - r.lastClick.t) : null });
         layoutSoon('shown');
+        lookSoon('save', 400);
       }
   }
   r.shown = counts;
@@ -508,6 +524,8 @@ function onScroll(e: Event) {
     state.timer = 0;
     const y = el === document ? (document.scrollingElement?.scrollTop ?? window.scrollY) : (el as Element).scrollTop;
     note(y);
+    // v1.42: what the list stopped on is looked at (not more often than every 2 s)
+    lookSoon('scroll', 500);
   }, SCROLL_END_MS);
 }
 
@@ -542,7 +560,9 @@ function onDown(e: Event) {
   const edge = b ? Math.round(Math.min(x - b[0], b[0] + b[2] - x, y - b[1], b[1] + b[3] - y)) : null;
   const near = !el && pe.isPrimary ? nearControl(x, y) : null;
   const size = Math.max(pe.width || 0, pe.height || 0);
-  push('tap.down', {
+  // v1.42: the screen's own sense of the finger (iPhone: how hard and how wide — Touch.force, radius) and the app's classes
+  const touch = ptr === 'touch' ? touchNow() : null;
+  const downEv = push('tap.down', {
     id,
     ctl,
     zone: at ? zoneOf(at) : 'other',
@@ -560,7 +580,11 @@ function onDown(e: Event) {
     near: near?.name ?? null,
     nearDist: near?.dist ?? null,
     size: size > 1 ? Math.round(size) : null,
+    force: touch?.force ?? (pe.pressure > 0 && pe.pressure !== 0.5 ? Math.round(pe.pressure * 100) / 100 : null),
+    r: touch?.r ?? null,
+    cls: el ? classesOf(el) : at ? classesOf(at) : null,
   });
+  if (ptr === 'touch' && downEv && (downEv.force === null || downEv.r === null)) downWaitsForTouch(downEv, x, y);
   const t = now();
   const dialog = outerDialogOf(at);
   s.lastDown = { t, ctl, id, dialog };
@@ -654,36 +678,113 @@ function onKey(e: Event) {
 
 /* ---------------- keeping it on the device while it runs ---------------- */
 
-function checkpoint(): void {
+/** The running recording, said where the app's start finds it (flag.ts). */
+function saveFlag(): void {
   if (!s || !r) return;
-  const from = r.kept;
-  const to = s.events.length;
-  if (to <= from) return;
-  r.kept = to;
-  void keepPiece(r.piece++, s.events.slice(from, to));
+  writeOn({ startedAt: r.startedAt, start: s.start, seg: s.seg, piece: r.piece, lastT: r1(now() - s.t0), next: { ...s.next }, shake: r.shake, self: r1(r.selfBefore + s.selfMs), count: s.count });
 }
 
-/* ---------------- start, stop ---------------- */
+function writePiece(rx: Rec, seg: number, n: number, events: DiagEvent[]): void {
+  const p: Promise<boolean> = keepPiece(seg, n, events).then((ok) => {
+    rx.pending.delete(p);
+    if (!ok) rx.unsent.push({ seg, n, events });
+    return ok;
+  });
+  rx.pending.add(p);
+}
+
+/**
+ * What was recorded is put on the device (v1.42): every few seconds what is older than SETTLE_MS (what comes into an event
+ * later — an answer, a frame — is in by then), and everything when the app goes to the background (`all`; with `tail` it is
+ * also written at once into localStorage — the iPhone may close the app before IndexedDB finished). What is put there is let
+ * go of: a whole day is never in memory. A piece the device would not take is tried again; past 50 000 events waiting, the
+ * oldest are dropped and counted (`lost`).
+ */
+function checkpoint(all = false, tail = false): void {
+  if (!s || !r) return;
+  const rx = r;
+  if (rx.unsent.length && !rx.pending.size) {
+    const again = rx.unsent.splice(0);
+    for (const u of again) writePiece(rx, u.seg, u.n, u.events);
+    let waiting = again.reduce((n, u) => n + u.events.length, 0);
+    while (waiting > 50_000 && rx.unsent.length) {
+      const gone = rx.unsent.shift()!;
+      waiting -= gone.events.length;
+      rx.lost += gone.events.length;
+    }
+  }
+  let k = s.events.length;
+  if (!all) {
+    const settled = now() - s.t0 - SETTLE_MS;
+    k = 0;
+    while (k < s.events.length && s.events[k].t <= settled) k++;
+  }
+  if (k > 0) {
+    const batch = s.events.splice(0, k);
+    const n = rx.piece++;
+    if (tail)
+      try {
+        localStorage.setItem(TAIL_KEY, JSON.stringify({ seg: s.seg, n, events: batch }));
+      } catch {
+        // too big or blocked: IndexedDB only
+      }
+    writePiece(rx, s.seg, n, batch);
+  }
+  saveFlag();
+}
+
+/** The tail written when the app last went to the background goes into its piece (the iPhone may have closed it before). */
+function dropTail(): void {
+  try {
+    localStorage.removeItem(TAIL_KEY);
+  } catch {
+    // blocked
+  }
+}
+
+async function putTail(): Promise<void> {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(TAIL_KEY);
+  } catch {
+    return;
+  }
+  if (!raw) return;
+  try {
+    const x = JSON.parse(raw) as { seg: number; n: number; events: DiagEvent[] };
+    if (Array.isArray(x.events) && x.events.length) await keepPiece(x.seg, x.n, x.events);
+  } catch {
+    // a broken tail: nothing to put back
+  }
+  try {
+    localStorage.removeItem(TAIL_KEY);
+  } catch {
+    // blocked
+  }
+}
+
+/* ---------------- start, go on, stop ---------------- */
 
 export type ShakeState = 'on' | 'denied' | 'off' | 'unsupported';
 
-export function startRecording(opts: { shake?: ShakeState } = {}): void {
-  if (s) return;
-  last = null;
-  loaded = true;
-  const shake = opts.shake ?? 'off';
+function headOf(shake: ShakeState): Head {
   const env = { ...envInfo(), perf: perfTypes(), shake };
   if (!(env.perf ?? []).includes('event')) env.unsupported.push('eventTiming');
   if (!(env.perf ?? []).includes('long-animation-frame')) env.unsupported.push('longAnimationFrame');
   if (!(env.perf ?? []).includes('layout-shift')) env.unsupported.push('layoutShift');
   if (typeof TouchEvent === 'undefined') env.unsupported.push('touchEvents');
   if (shake !== 'on') env.unsupported.push('deviceMotion');
-  const head: Head = { format: DIAG_FORMAT, v: DIAG_V, about: ABOUT, build: buildInfo(), env, limits: { maxMs: MAX_MS, maxEvents: MAX_EVENTS }, state: 'recording' };
-  const core: Core = newCore(() => stopRecording('eventLimit'));
+  return { format: DIAG_FORMAT, v: DIAG_V, about: ABOUT, build: buildInfo(), env, limits: { maxMs: MAX_MS, maxEvents: MAX_EVENTS }, state: 'recording' };
+}
+
+/** Every listener, observer and timer of a recording — at «Начать запись» and each time the app is opened again during it. */
+function begin(core: Core, info: { startedAt: string; shake: string; selfBefore: number; piece: number }): void {
   setMax(MAX_EVENTS);
   setCore(core);
   r = {
-    head,
+    startedAt: info.startedAt,
+    shake: info.shake,
+    selfBefore: info.selfBefore,
     downs: new WeakMap(),
     writes: new WeakMap(),
     dialogs: new Map(),
@@ -708,14 +809,17 @@ export function startRecording(opts: { shake?: ShakeState } = {}): void {
     layoutWhy: 'start',
     lastLayout: '',
     later: new Map(),
-    kept: 0,
-    piece: 0,
+    piece: info.piece,
+    pending: new Set(),
+    unsent: [],
+    lost: 0,
+    hiddenAt: 0,
     hold: null,
     appBlur: 0,
   };
-  void beginKept(head);
-  push('rec.start', { screen: screenOf(topScreenEl()), shake });
+}
 
+function listenAll(core: Core, shake: string): void {
   const capture = { capture: true, passive: true };
   listen(document, 'pointerdown', onDown, capture);
   listen(document, 'pointerup', onUp, capture);
@@ -748,8 +852,11 @@ export function startRecording(opts: { shake?: ShakeState } = {}): void {
         // the app's camera still taken (closed a moment ago, kept — ui/camera.ts): the keyboard came, or not, with it
         cam: cameraKept(),
       });
+      doing('typing');
       layoutSoon('focus');
       layoutLater('focusSettled', 480);
+      // v1.42: once the keyboard settled — the field is not hidden under it
+      timer(lookField, 560);
     },
     capture,
   );
@@ -787,7 +894,7 @@ export function startRecording(opts: { shake?: ShakeState } = {}): void {
     }
   };
   HTMLElement.prototype.blur = counted;
-  s!.off.push(() => {
+  core.off.push(() => {
     if (HTMLElement.prototype.blur === counted) HTMLElement.prototype.blur = ownBlur;
   });
   // A sheet's own animation ended: it is ready under the finger.
@@ -843,19 +950,39 @@ export function startRecording(opts: { shake?: ShakeState } = {}): void {
   const orient = () => push('rec.orientation', { o: screen.orientation?.type ?? (matchMedia('(orientation: portrait)').matches ? 'portrait' : 'landscape') });
   if (screen.orientation) listen(screen.orientation, 'change', orient, { passive: true });
   else listen(window, 'orientationchange', orient, { passive: true });
+  // The app to the background: the frames and requests so far are told, everything is put on the device (the iPhone may
+  // close it there); back: the time catches up with the clock, a day past 14 hours ends.
+  const away = () => {
+    if (!s || !r || r.hiddenAt) return;
+    r.hiddenAt = Date.now();
+    safe(flushFrames)();
+    safe(flushNet)();
+    safe(healthNow)();
+    push('rec.hidden', { selfMs: r0(r.selfBefore + s.selfMs) });
+    checkpoint(true, true);
+  };
   listen(
     document,
     'visibilitychange',
     () => {
-      if (!s) return;
-      if (document.visibilityState === 'hidden') {
-        push('rec.hidden');
-        // The app may be closed in the background: what was recorded so far is put on the device («прервана»).
-        checkpoint();
-      } else push('rec.visible');
+      if (!s || !r) return;
+      if (document.visibilityState === 'hidden') away();
+      else {
+        const was = r.hiddenAt;
+        r.hiddenAt = 0;
+        resync();
+        push('rec.visible', { away: was ? r0(Date.now() - was) : null });
+        try {
+          localStorage.removeItem(TAIL_KEY);
+        } catch {
+          // blocked
+        }
+        if (now() - s.t0 >= MAX_MS) stopRecording('timeLimit');
+      }
     },
     { passive: true },
   );
+  listen(window, 'pagehide', away, { passive: true });
 
   const mo = new MutationObserver(() => {
     if (r && !r.domFrame) r.domFrame = frame(checkDom);
@@ -873,34 +1000,106 @@ export function startRecording(opts: { shake?: ShakeState } = {}): void {
   listenErrors();
   startNet();
   startFrames();
+  startHealth();
+  startLook();
   if (shake === 'on') listenShake();
 
-  timer(() => stopRecording('timeLimit'), MAX_MS);
+  timer(() => stopRecording('timeLimit'), Math.max(1000, MAX_MS - (now() - core.t0)));
   const keep = () => {
     checkpoint();
     timer(keep, CHECKPOINT_MS);
   };
   timer(keep, CHECKPOINT_MS);
+}
 
+export function startRecording(opts: { shake?: ShakeState } = {}): void {
+  // Not while the last one is being made into its file (its pieces are being read) or a recording is coming back.
+  if (s || resuming || building) return;
+  const shake = opts.shake ?? 'off';
+  const head = headOf(shake);
+  const core: Core = newCore(() => stopRecording('eventLimit'), Date.parse(head.env.startedAt) || Date.now(), 0);
+  begin(core, { startedAt: head.env.startedAt, shake, selfBefore: 0, piece: 0 });
+  void beginKept(head);
+  push('rec.start', { screen: screenOf(topScreenEl()), shake });
+  saveFlag();
+  listenAll(core, shake);
   readViewport();
   checkDom();
   takeLayout('start');
   tell();
 }
 
-function fileOf(head: Head, events: DiagEvent[], state: DiagFile['state'], stop: DiagFile['stop']): DiagFile {
-  const counts: Record<string, number> = {};
-  for (const ev of events) counts[ev.e] = (counts[ev.e] ?? 0) + 1;
-  const file: DiagFile = {
-    ...head,
-    state,
-    stop,
-    dropped: 0,
-    counts,
-    insights: insightsOf(events, head.env),
-    events,
-  };
-  return cleanFile(file, new Set(db.tables.map((t) => t.name)));
+let resuming = false;
+
+/**
+ * The app was opened again while a recording ran (v1.42, resume.ts at the app's start): the tail of the segment before is
+ * put back, and the recording goes on — a new segment, the same clock, the pseudo-ids going on. Past 14 hours by the clock it
+ * is not gone on with: it is made into its file, ended by the time limit.
+ */
+export async function resumeRecording(): Promise<void> {
+  if (s || resuming) return;
+  const flag = readOn();
+  if (!flag) return;
+  resuming = true;
+  try {
+    await putTail();
+    if (!(await hasRunning())) {
+      // Nothing of it on the device any more (deleted, the storage cleared): there is nothing to go on with.
+      writeOn(null);
+      return;
+    }
+    // «Стоп» was pressed and the app closed before the file was made; or the day is over by the clock.
+    const stop = flag.stopped ?? (Date.now() - flag.start >= MAX_MS ? { reason: 'timeLimit' as const, t: flag.lastT } : null);
+    if (stop) {
+      await finish({ state: 'stopped', stop });
+      writeOn(null);
+      return;
+    }
+    if (s) return;
+    const seg = flag.seg + 1;
+    const core: Core = newCore(() => stopRecording('eventLimit'), flag.start, seg);
+    core.count = Number(flag.count) || 0;
+    // The pseudo-ids go on (with room: what was given after the last note of the flag is not given twice).
+    for (const k of Object.keys(core.next) as (keyof Core['next'])[]) core.next[k] = (Number(flag.next?.[k]) || 0) + 500;
+    begin(core, { startedAt: flag.startedAt, shake: flag.shake, selfBefore: Number(flag.self) || 0, piece: 0 });
+    const t = now() - core.t0;
+    const launch = launchInfo();
+    push('rec.resume', { seg, gap: r0(Math.max(0, t - flag.lastT)), ...launch, shake: flag.shake, screen: screenOf(topScreenEl()) });
+    saveFlag();
+    listenAll(core, flag.shake === 'on' ? 'on' : 'off');
+    readViewport();
+    checkDom();
+    takeLayout('start');
+    tell();
+  } finally {
+    resuming = false;
+  }
+}
+
+/** Building the file now (after «Стоп»): the section says so. */
+let building = false;
+/** The device could not keep the last recording (the section says to save it while the app is open — never happens quietly). */
+let unkept = false;
+/** The finished recordings on the device, the newest first (read once, then kept up to date here). */
+let kept: KeptRec[] = [];
+let loaded = false;
+
+async function finish(input: Pick<BuildInput, 'state' | 'stop'>): Promise<void> {
+  building = true;
+  tell();
+  try {
+    const rec = await buildOffPage({ ...input, tables: db.tables.map((t) => t.name), classes: [...appClasses()] });
+    if (rec) {
+      unkept = !(await finishKept(rec));
+      kept = [rec, ...kept.filter((x) => x.id !== rec.id)].slice(0, KEEP_FILES);
+    }
+  } catch {
+    unkept = true;
+  } finally {
+    building = false;
+    loaded = true;
+    tell();
+  }
 }
 
 export function stopRecording(reason: 'manual' | 'timeLimit' | 'eventLimit' = 'manual'): void {
@@ -913,52 +1112,79 @@ export function stopRecording(reason: 'manual' | 'timeLimit' | 'eventLimit' = 'm
   safe(stopFrames)();
   safe(stopNet)();
   safe(stopErrors)();
-  push('rec.stop', { reason, selfMs: r0(x.selfMs) });
-  const stopAt = x.events[x.events.length - 1]?.t ?? 0;
+  safe(healthNow)();
+  const look = stopLook();
+  push('rec.stop', { reason, selfMs: r0(rx.selfBefore + x.selfMs), errs: x.errs, lost: rx.lost, segs: x.seg + 1, ...look });
+  const stopAt = x.events[x.events.length - 1]?.t ?? r1(now() - x.t0);
+  checkpoint(true);
+  // The note stays, saying it was stopped, until the file is made (the app closed meanwhile — it is made at the next start).
+  const flag = readOn();
+  if (flag) writeOn({ ...flag, stopped: { reason, t: stopAt } });
   setCore(null);
   r = null;
   resetTouch();
   teardown(x);
-  const file = fileOf(rx.head, x.events, 'stopped', { reason, t: stopAt });
-  last = file;
-  loaded = true;
-  void keepFile(file);
+  building = true;
   tell();
+  void (async () => {
+    // Every piece on the device first (one more try for what it would not take).
+    await Promise.all([...rx.pending]);
+    for (const u of rx.unsent.splice(0)) await keepPiece(u.seg, u.n, u.events);
+    try {
+      localStorage.removeItem(TAIL_KEY);
+    } catch {
+      // blocked
+    }
+    await finish({ state: 'stopped', stop: { reason, t: stopAt } });
+    writeOn(null);
+  })();
 }
 
-/** The finished recording, as known now (read it first with `loadLastRecording`). */
-export function lastRecording(): DiagFile | null {
-  return s ? null : last;
+export type RecState = { recording: false; building: boolean } | { recording: true; startedAt: string; events: number; seg: number; building: false };
+
+export function recState(): RecState {
+  return s && r ? { recording: true, startedAt: r.startedAt, events: s.count, seg: s.seg, building: false } : { recording: false, building };
 }
 
-/** Reads the device's recording once (an app closed mid-recording leaves one «interrupted», made into a file here). */
-export async function loadLastRecording(): Promise<DiagFile | null> {
-  if (s) return null;
-  if (loaded) return last;
-  const got = await readKept();
-  if (s || loaded) return last;
-  loaded = true;
-  if (!got) last = null;
-  else if ('file' in got) last = cleanFile(got.file, new Set(db.tables.map((t) => t.name)));
-  else last = fileOf(got.head, got.events, 'interrupted', { reason: 'interrupted', t: got.events[got.events.length - 1]?.t ?? 0 });
-  tell();
-  return last;
+/** The finished recordings, as known now (read them first with `loadRecordings`); `unkept` — the last could not be kept. */
+export function recordings(): { list: KeptRec[]; unkept: boolean } {
+  return { list: kept, unkept };
 }
 
-export function deleteRecording(): DiagFile | null {
-  const was = lastRecording();
-  last = null;
+/**
+ * Reads the device's recordings once. A recording left running (the app closed, and not opened since by its start — or the
+ * section opened first) goes on here; one left without its note (localStorage cleared, a v1.41 recording the app never
+ * stopped) is made into a file, «прервана».
+ */
+export async function loadRecordings(): Promise<KeptRec[]> {
+  if (loaded) return kept;
+  if (!s && readOn()) await resumeRecording();
+  if (!s && !readOn() && !building) {
+    // Its note gone (cleared site data, v1.41 never stopped): what was kept, with the last moments written on the way
+    // out (the tail), comes back «прервана».
+    if (await hasRunning()) {
+      await putTail();
+      await finish({ state: 'interrupted', stop: null });
+    } else dropTail();
+  }
+  // Read after the steps above: a file they made is one of the list, not the whole of it.
+  kept = (await listKept()).slice(0, KEEP_FILES + 1);
   loaded = true;
-  void forgetKept();
   tell();
-  return was;
+  return kept;
+}
+
+/** «Удалить запись»: this one goes (with «Отменить» — `restoreRecording`). */
+export function deleteRecording(rec: KeptRec): void {
+  kept = kept.filter((x) => x !== rec);
+  void forgetKept(rec);
+  tell();
 }
 
 /** «Отменить» of a deletion: the same recording back. */
-export function restoreRecording(f: DiagFile): void {
-  if (s) return;
-  last = f;
-  loaded = true;
-  void keepFile(f);
+export function restoreRecording(rec: KeptRec): void {
+  if (kept.includes(rec)) return;
+  kept = [...kept, rec].sort((a, b) => (a.id < b.id ? 1 : -1));
+  void putKept(rec);
   tell();
 }

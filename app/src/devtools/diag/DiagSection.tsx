@@ -1,26 +1,29 @@
 import { Button, Stack, Switch, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconDeviceFloppy, IconPlayerRecordFilled, IconPlayerStopFilled, IconTrash } from '@tabler/icons-react';
+import { IconDeviceFloppy, IconPlayerRecordFilled, IconPlayerStopFilled, IconShare2, IconTrash } from '@tabler/icons-react';
 import { useEffect, useReducer, useState } from 'react';
-import { dubaiTime } from '../../domain/dates';
+import { dubaiTime, formatDateTime } from '../../domain/dates';
 import { ConfirmModal, FormRow, RowGroup, undoToast } from '../../ui/components';
 import { openedAsApp } from './env';
 import { saveDiag, saveWay } from './exportFile';
 import { askMotion } from './marks';
-import { deleteRecording, lastRecording, loadLastRecording, recState, restoreRecording, startRecording, stopRecording, subscribe, type ShakeState } from './recorder';
-import type { DiagFile, Signal } from './schema';
+import { deleteRecording, loadRecordings, recordings, recState, restoreRecording, startRecording, stopRecording, subscribe, type ShakeState } from './recorder';
+import { ISSUE_KINDS, KEEP_FILES, type KeptRec, type Signal } from './schema';
 import { useDiagStrings, type DiagStrings } from './strings';
 import { wordsOfKey } from './uiKeys';
 
 /*
- * «Настройки → Диагностика iPhone»: «Начать запись», «Стоп», «Сохранить JSON», «Удалить запись». The recording runs while
+ * «Настройки → Диагностика iPhone»: «Начать запись», «Стоп», «Отправить файл», «Удалить запись». The recording runs while
  * the app is used as always — nothing is drawn over it; this screen only says its state and, after «Стоп», what the
- * recording noticed (insights.ts), the person's own marks and a short summary.
+ * recording noticed (insights.ts), the person's own marks and a short summary. v1.42 («Смена»): a whole day, going on
+ * over the app's restarts; the file is made after «Стоп» off the page (a ZIP); the last KEEP_FILES are kept.
  */
 
 const clock = (ms: number) => {
   const s = Math.max(0, Math.round(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const h = Math.floor(s / 3600);
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(h ? 2 : 1, '0');
+  return `${h ? `${h}:` : ''}${mm}:${String(s % 60).padStart(2, '0')}`;
 };
 
 const SHAKE_KEY = 'mygarage.diag.shake';
@@ -37,19 +40,30 @@ export default function DiagSection() {
   const [, bump] = useReducer((n: number) => n + 1, 0);
   useEffect(() => subscribe(bump), []);
   useEffect(() => {
-    void loadLastRecording().then(bump);
+    void loadRecordings().then(bump);
   }, []);
   const [replace, setReplace] = useState(false);
   const [shake, setShake] = useState(shakeWanted);
   const [shakeState, setShakeState] = useState<ShakeState | null>(null);
   const state = recState();
-  const rec = state.recording ? null : lastRecording();
+  const { list, unkept } = recordings();
+  const rec = state.recording || state.building ? null : (list[0] ?? null);
+  const earlier = state.recording ? list : list.slice(rec ? 1 : 0);
   const asApp = openedAsApp();
   const way = saveWay();
   const build = `${__APP_VERSION__}${__BUILD_COMMIT__ ? ` · ${__BUILD_COMMIT__}` : ''}`;
-  const length = rec ? w.lengthOf(clock(rec.events[rec.events.length - 1]?.t ?? 0), rec.events.length) : null;
+  const length = rec ? w.lengthOf(w.span(rec.ms), rec.n) : null;
   const reason = rec?.state === 'stopped' && rec.stop ? w.reason[rec.stop.reason] : '';
-  const status = state.recording ? w.recording(dubaiTime(state.startedAt)) : rec ? (rec.state === 'interrupted' ? w.interrupted : w.stopped) : w.idle;
+  const status = state.recording
+    ? `${w.recording(dubaiTime(state.startedAt))}${state.seg > 0 ? ` · ${w.resumed(state.seg)}` : ''}`
+    : state.building
+      ? w.building
+      : rec
+        ? rec.state === 'interrupted'
+          ? w.interrupted
+          : w.stopped
+        : w.idle;
+  const statusKey = state.recording ? 'recording' : state.building ? 'building' : rec ? rec.state : 'idle';
 
   const start = () => {
     // The motion sensor is asked right in the tap (iOS lets a page ask only then); the recording starts once it answered.
@@ -65,14 +79,17 @@ export default function DiagSection() {
     stopRecording('manual');
     notifications.show({ message: w.stoppedToast, autoClose: 3000 });
   };
-  const save = () => {
-    if (!rec) return;
-    // Made and handed over right in the tap: iOS opens the share sheet only then.
-    void saveDiag(rec).then((how) => notifications.show({ message: how === 'shared' ? w.shared : how === 'cancelled' ? w.cancelled : w.downloaded, autoClose: 3000 }));
+  const save = (x: KeptRec | null) => {
+    if (!x) return;
+    // Handed over right in the tap (the file was made at «Стоп»): iOS opens the share sheet only then.
+    void saveDiag(x).then((how) => {
+      if (how !== 'none') notifications.show({ message: how === 'shared' ? w.shared : how === 'cancelled' ? w.cancelled : w.downloaded, autoClose: 3000 });
+    });
   };
-  const remove = () => {
-    const was = deleteRecording();
-    if (was) undoToast(w.removed, w.undo, () => restoreRecording(was));
+  const remove = (x: KeptRec | null) => {
+    if (!x) return;
+    deleteRecording(x);
+    undoToast(w.removed, w.undo, () => restoreRecording(x));
   };
   const toggleShake = (on: boolean) => {
     setShake(on);
@@ -82,14 +99,23 @@ export default function DiagSection() {
       // the switch still works for this time
     }
   };
+  const busy = state.recording || state.building;
 
   return (
     <Stack gap="md" data-diag-section>
       <RowGroup mt={0}>
         <FormRow label={w.state}>
-          <span data-diag-status={state.recording ? 'recording' : rec ? rec.state : 'idle'}>{status}</span>
+          <span data-diag-status={statusKey} data-diag-seg={state.recording ? state.seg : undefined}>
+            {status}
+          </span>
         </FormRow>
+        {state.recording && <FormRow label={w.length}>{w.lengthOf(w.span(Date.now() - Date.parse(state.startedAt)), state.events)}</FormRow>}
         {length && <FormRow label={w.length}>{length}</FormRow>}
+        {rec && rec.size > 0 && (
+          <FormRow label={w.size}>
+            <span data-diag-size={rec.size}>{w.sizeOf(rec.size)}</span>
+          </FormRow>
+        )}
         {reason && <FormRow label={w.stopRow}>{reason}</FormRow>}
         <FormRow label={w.mode}>{asApp === null ? w.modeUnknown : asApp ? w.modeApp : w.modeSafari}</FormRow>
         <FormRow label={w.way}>{way === 'share' ? w.wayShare : w.wayDownload}</FormRow>
@@ -98,31 +124,47 @@ export default function DiagSection() {
           {state.recording && shakeState === 'denied' ? (
             <span data-diag-shake="denied">{w.shakeDenied}</span>
           ) : (
-            <Switch checked={shake} onChange={(e) => toggleShake(e.currentTarget.checked)} disabled={state.recording} aria-label={w.shake} data-diag-shake={shake ? 'on' : 'off'} />
+            <Switch checked={shake} onChange={(e) => toggleShake(e.currentTarget.checked)} disabled={busy} aria-label={w.shake} data-diag-shake={shake ? 'on' : 'off'} />
           )}
         </FormRow>
       </RowGroup>
       <Stack gap="sm">
-        <Button size="lg" leftSection={<IconPlayerRecordFilled size={18} />} color="red" disabled={state.recording} onClick={() => (rec ? setReplace(true) : start())} data-diag="start">
+        <Button size="lg" leftSection={<IconPlayerRecordFilled size={18} />} color="red" disabled={busy} onClick={() => (list.length >= KEEP_FILES ? setReplace(true) : start())} data-diag="start">
           {w.start}
         </Button>
         <Button size="lg" color="dark" leftSection={<IconPlayerStopFilled size={18} />} disabled={!state.recording} onClick={stop} data-diag="stop">
           {w.stop}
         </Button>
-        <Button size="lg" leftSection={<IconDeviceFloppy size={18} />} disabled={state.recording || !rec} onClick={save} data-diag="save">
+        <Button size="lg" leftSection={<IconDeviceFloppy size={18} />} disabled={busy || !rec} onClick={() => save(rec)} data-diag="save">
           {w.save}
         </Button>
-        <Button size="lg" variant="subtle" color="red" leftSection={<IconTrash size={18} />} disabled={state.recording || !rec} onClick={remove} data-diag="delete">
+        <Button size="lg" variant="subtle" color="red" leftSection={<IconTrash size={18} />} disabled={busy || !rec} onClick={() => remove(rec)} data-diag="delete">
           {w.remove}
         </Button>
       </Stack>
+      {unkept && (
+        <Text size="sm" c="red" data-diag-unkept>
+          {w.unkept}
+        </Text>
+      )}
       <Text size="sm" data-diag-markhow>
         {w.markHow}
         {shake ? w.markHowShake : ''}.
       </Text>
       {rec?.insights && <Findings w={w} rec={rec} />}
+      {earlier.length > 0 && (
+        <RowGroup title={w.earlier} mt={0} data-diag-earlier>
+          {earlier.map((x) => (
+            <FormRow key={x.id} label={w.earlierOf(formatDateTime(x.id), w.span(x.ms))}>
+              <Button size="compact-sm" variant="subtle" leftSection={<IconShare2 size={16} />} onClick={() => save(x)} data-diag="save-earlier">
+                {x.size > 0 ? w.sizeOf(x.size) : w.save}
+              </Button>
+            </FormRow>
+          ))}
+        </RowGroup>
+      )}
       <Text size="xs" c="dimmed">
-        {w.what} {w.limits}
+        {w.shift} {w.what} {w.limits}
       </Text>
       <ConfirmModal
         opened={replace}
@@ -148,9 +190,11 @@ function place(w: DiagStrings, x: Signal): string {
   return [screen, sheet].filter(Boolean).join(' · ');
 }
 
-function Findings({ w, rec }: { w: DiagStrings; rec: DiagFile }) {
+function Findings({ w, rec }: { w: DiagStrings; rec: KeptRec }) {
   const ins = rec.insights!;
+  const issues = new Set<string>(ISSUE_KINDS);
   const kinds = ins.top.filter((k) => k !== 'mark');
+  const looks = kinds.reduce((n, k) => n + (issues.has(k) ? (ins.count[k] ?? 0) : 0), 0);
   const marks = ins.signals.filter((x) => x.kind === 'mark');
   const worstOf = (k: string) => Math.max(...ins.signals.filter((x) => x.kind === k).map((x) => x.sev));
   // The button it was most often (v1.41.1): the app's own words for its key — never anything typed or shown from the data.
@@ -195,6 +239,9 @@ function Findings({ w, rec }: { w: DiagStrings; rec: DiagFile }) {
         {ins.keyboard.opens > 0 && <FormRow label={w.keyboard}>{w.keyboardOf(ins.keyboard.opens, ms(ins.keyboard.upMid))}</FormRow>}
         {ins.typing.inputs > 0 && <FormRow label={w.typing}>{w.typingOf(ins.typing.inputs, ins.typing.deletes)}</FormRow>}
         {ins.saves.n > 0 && <FormRow label={w.saves}>{w.savesOf(ms(ins.saves.mid), ms(ins.saves.max))}</FormRow>}
+        {ins.launches && ins.launches.n > 0 && <FormRow label={w.launches}>{w.launchesOf(ins.launches.n, ms(ins.launches.mid))}</FormRow>}
+        {ins.stalls && ins.stalls.n > 0 && <FormRow label={w.stalls}>{w.stallsOf(ins.stalls.n, ms(ins.stalls.max))}</FormRow>}
+        {ins.design && <FormRow label={w.look}>{w.lookOf(looks)}</FormRow>}
       </RowGroup>
     </Stack>
   );
