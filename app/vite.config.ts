@@ -8,8 +8,9 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 
 // mode "single" builds one self-contained index.html (used for previews);
 // the default build is an installable PWA that works offline.
-// mode "diag" (`npm run build:diag`) is the test build with «Диагностика iPhone» (src/devtools/diag): into dist-diag/,
-// named «MG Test» on the home screen. The default build has none of it (`__DIAG__` false — the code is left out).
+// «Диагностика iPhone» (src/devtools/diag) is in every build since 03/12 (the owner: «обнови основную сборку с этими
+// изменениями»); `__DIAG__` false would leave it out whole. Mode "diag" (`npm run build:diag`) is still a separate test app:
+// dist-diag/, «MG Test» on the home screen.
 export default defineConfig(({ mode }) => {
   const single = mode === 'single';
   const diag = mode === 'diag';
@@ -27,8 +28,8 @@ export default defineConfig(({ mode }) => {
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
       __BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)),
-      __DIAG__: JSON.stringify(diag),
-      __BUILD_COMMIT__: JSON.stringify(diag ? commit() : ''),
+      __DIAG__: JSON.stringify(true),
+      __BUILD_COMMIT__: JSON.stringify(commit()),
     },
     plugins: [
       react(),

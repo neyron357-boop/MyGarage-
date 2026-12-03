@@ -143,9 +143,14 @@ export const ABOUT = {
 } as const;
 
 /** Every fixed word a recording may hold. */
+/** Which app made the file: the main build (GitHub Pages), the test app «MG Test» (`build:diag`), the dev server. */
+export type BuildKind = 'main' | 'test' | 'dev';
+
 export const TOKENS: ReadonlySet<string> = new Set<string>([
   DIAG_FORMAT,
-  'diag',
+  'main',
+  'test',
+  'dev',
   ...EVENT_NAMES,
   ...SCREENS,
   ...SHEETS,
@@ -191,7 +196,7 @@ export interface DiagFile {
   format: typeof DIAG_FORMAT;
   v: typeof DIAG_V;
   about: typeof ABOUT;
-  build: { version: string; date: string; commit: string | null; mode: 'diag' };
+  build: { version: string; date: string; commit: string | null; mode: BuildKind };
   env: DiagEnv;
   limits: { maxMs: number; maxEvents: number };
   state: (typeof STATES)[number];

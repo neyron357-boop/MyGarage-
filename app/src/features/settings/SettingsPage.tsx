@@ -671,13 +671,12 @@ function DataTab() {
 
 // design/calm (the owner's series 5, «Как в iPhone»): on a phone the settings are one list of sections, each on a square of
 // its own colour (as «Ещё» and the iPhone's Settings) — a tap opens the section as a screen of its own, «‹» back to the list.
-// «Диагностика iPhone» — only in the test build (`npm run build:diag`, src/devtools/diag): elsewhere `__DIAG__` is false and
-// neither the section nor its code is in the app.
+// «Диагностика iPhone» (src/devtools/diag) — last; its code comes only when the section is opened. In every build since 03/12
+// (the owner: «обнови основную сборку с этими изменениями»); `__DIAG__` false (vite.config.ts) leaves it out whole.
 const DiagSection = __DIAG__ ? lazy(() => import('../../devtools/diag/DiagSection')) : null;
 const DIAG_TITLE = { ru: 'Диагностика iPhone', en: 'iPhone diagnostics' };
 
 const TABS: { key: string; icon: Icon; color: string }[] = [
-  ...(__DIAG__ ? [{ key: 'diag', icon: IconActivityHeartbeat, color: 'red' }] : []),
   { key: 'business', icon: IconBuildingStore, color: 'indigo' },
   { key: 'rules', icon: IconSettings, color: 'gray' },
   { key: 'texts', icon: IconFileText, color: 'teal' },
@@ -687,6 +686,7 @@ const TABS: { key: string; icon: Icon; color: string }[] = [
   { key: 'services', icon: IconTool, color: 'cyan' },
   { key: 'categories', icon: IconCategory, color: 'pink' },
   { key: 'data', icon: IconDatabase, color: 'gray' },
+  ...(__DIAG__ ? [{ key: 'diag', icon: IconActivityHeartbeat, color: 'gray' }] : []),
 ];
 
 export function SettingsPage() {

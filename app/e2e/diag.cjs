@@ -208,7 +208,7 @@ const dataStrings = (page) =>
     if (f) {
       check(f.format === 'mygarage-diag' && f.v === 1 && Array.isArray(f.events), 'the file: format, version, events');
       check(f.dropped === 0, `the privacy check dropped nothing (${f.dropped})`);
-      check(f.build.mode === 'diag' && /^\d+\.\d+\.\d+$/.test(f.build.version), `build: ${f.build.version} · ${f.build.date} · ${f.build.commit}`);
+      check(['main', 'test'].includes(f.build.mode) && /^\d+\.\d+\.\d+$/.test(f.build.version), `build: ${f.build.version} · ${f.build.date} · ${f.build.commit}`);
       check(['standalone', 'browser', 'fullscreen', 'minimal-ui', 'unknown'].includes(f.env.display), `env: display ${f.env.display}, standalone ${f.env.navigatorStandalone}, ${f.env.device}/${f.env.engine}`);
       check(f.env.unsupported.includes('keyboardHeight'), `env.unsupported names what was not measured: ${f.env.unsupported.join(', ')}`);
       const ev = (e, pred = () => true) => f.events.filter((x) => x.e === e && pred(x));

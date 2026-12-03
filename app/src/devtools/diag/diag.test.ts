@@ -12,7 +12,7 @@ function file(events: DiagFile['events'], extra: Partial<DiagFile> = {}): DiagFi
     format: 'mygarage-diag',
     v: 1,
     about: ABOUT,
-    build: { version: '1.0.18', date: '2026-12-02', commit: '9dc3af9', mode: 'diag' },
+    build: { version: '1.0.18', date: '2026-12-02', commit: '9dc3af9', mode: 'main' },
     env: {
       startedAt: '2026-12-02T19:40:00.123Z',
       display: 'standalone',

@@ -9,7 +9,8 @@ type Nav = Navigator & { standalone?: boolean };
 
 export function buildInfo(): DiagFile['build'] {
   const commit = typeof __BUILD_COMMIT__ === 'string' && /^[0-9a-f]{7,12}$/.test(__BUILD_COMMIT__) ? __BUILD_COMMIT__ : null;
-  return { version: __APP_VERSION__, date: __BUILD_DATE__, commit, mode: 'diag' };
+  const mode = import.meta.env.MODE === 'diag' ? 'test' : import.meta.env.DEV ? 'dev' : 'main';
+  return { version: __APP_VERSION__, date: __BUILD_DATE__, commit, mode };
 }
 
 const r = (n: number) => Math.round(n * 10) / 10;
