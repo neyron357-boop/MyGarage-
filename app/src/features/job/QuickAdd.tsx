@@ -317,7 +317,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
               const side = sideOf(title);
               const k = auto ? kindOfMatch.get(title) : undefined;
               return (
-                <button key={title} type="button" role="option" aria-selected={cursor >= 0 ? matches[cursor] === title : title === exact} data-cursor={matches[cursor] === title || undefined} className="qa-row" data-side={side} data-bought={s.bought ? true : undefined} onMouseDown={keep} onClick={() => add(title)}>
+                <button key={title} type="button" role="option" aria-selected={cursor >= 0 ? matches[cursor] === title : title === exact} data-cursor={matches[cursor] === title || undefined} className="qa-row" data-side={side} data-bought={s.bought ? true : undefined} data-have={have.has(title.trim().toUpperCase()) || undefined} onMouseDown={keep} onClick={() => add(title)}>
                   <span className="qa-name">{title}</span>
                   {/* v1.06: bought for this car (its model — the car in teal, its make — grey): from whom, for how much — a line of its own under the row */}
                   {s.bought && (
@@ -424,7 +424,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
               }}
               data-qa-mode={k}
             >
-              <I size={17} stroke={2.1} aria-hidden />
+              <I size={16} stroke={2.1} aria-hidden />
               <span>{t(label)}</span>
             </button>
           ))}

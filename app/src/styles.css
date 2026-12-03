@@ -814,16 +814,64 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   .price-tap-row,
   .qa-added-x,
   .phase-state-button,
-  .parts-in-stock {
+  .parts-in-stock,
+  .job-car-row-name {
     position: relative;
   }
+  /* v1.42.1 («Вид экранов» of the iPhone diagnostics: a 22 pt pill took 40, a 30 pt «×» with its border 38): at least 44 pt
+     each way whatever the control's size — the margin is measured from inside its border — and never less than 9 / 5 pt. */
   :is(.mantine-Button-root[data-size^='compact'], .mantine-ActionIcon-root, .mantine-CloseButton-root, .mantine-InputClearButton-root, .stage-btn, .search-clear, .voice-rate, .jc-pin, .day-pill-input, .price-add, .price-tap-row, .qa-added-x, .car-check-pill, .qo-drop, .job-card-doc, .wa-extra-ask, .phase-state-button, .parts-in-stock)::after {
     content: '';
     position: absolute;
-    inset: -9px -5px;
+    inset: min(-9px, calc(50% - 22px)) min(-5px, calc(50% - 22px));
   }
   :is(.mantine-Button-root[data-size^='compact'], .mantine-ActionIcon-root, .mantine-CloseButton-root, .voice-rate) > .haptic-hit {
-    inset: -9px -5px;
+    inset: min(-9px, calc(50% - 22px)) min(-5px, calc(50% - 22px));
+  }
+  /* The customer's name in the car's row (one line — 20 pt): taller only, the photo and the round buttons beside keep theirs.
+     The plate under it, a button when there is none, stays above that margin. */
+  .job-car-row-name::after {
+    content: '';
+    position: absolute;
+    inset: min(0px, calc(50% - 22px)) 0;
+  }
+  .job-car-row-sub [data-add-plate] {
+    position: relative;
+    z-index: 1;
+  }
+  /* The rows of capsule tabs (Запчасти, Отчёт: 36–38 pt): 4 pt inside the row above and below its tabs instead of 2, the 2 pt
+     taken back by its margins (ScrollTabs `--tabs-mb-fix`) — its place on the screen the same — and each tab's touch fills it,
+     44 pt, without sticking out of the row (it scrolls sideways only). */
+  html:not(.desk) .scroll-tabs:not([data-segmented]) {
+    padding-block: 4px;
+    margin-top: -2px;
+    --tabs-mb-fix: -2px;
+  }
+  html:not(.desk) .scroll-tabs:not([data-segmented]) .scroll-tabs-pill {
+    top: 4px;
+  }
+  html:not(.desk) .scroll-tabs:not([data-segmented]) > button::after {
+    content: '';
+    position: absolute;
+    inset: min(0px, calc(50% - 22px)) 0;
+  }
+  /* The days of the week (Уведомления): seven in a row, 41 pt each — each takes half the gap beside it. */
+  .ios-row.notify-days > .chip {
+    position: relative;
+  }
+  .ios-row.notify-days > .chip::after {
+    content: '';
+    position: absolute;
+    inset: 0 -3px;
+  }
+  /* «Авто · Запчасть · Работа · Услуга» over the keyboard (40 pt): 2 pt more touch above and below, the same look. */
+  .qa-kinds .qa-kind {
+    position: relative;
+  }
+  .qa-kinds .qa-kind::after {
+    content: '';
+    position: absolute;
+    inset: -2px 0;
   }
   :is(.scroll-tabs, .chip-row:not(.wrap)) :is(.mantine-Button-root, .mantine-ActionIcon-root)::after,
   :is(.scroll-tabs, .chip-row:not(.wrap)) :is(.mantine-Button-root, .mantine-ActionIcon-root) > .haptic-hit {
@@ -9350,6 +9398,16 @@ html.desk .mark-layer-body {
   font-weight: 600;
   color: var(--mantine-color-green-7);
 }
+/* v1.42.1 (the diagnostics' «Вид экранов»: beside the kind and the price it squeezed the name to a column — «FRONT / BRAKE /
+   PADS / (SET)» in 37 pt): a line of its own under the name, as «Брали у …». */
+.qa-row[data-have] {
+  flex-wrap: wrap;
+}
+.qa-row[data-have] > .qa-have {
+  flex-basis: 100%;
+  order: 9;
+  margin-top: -2px;
+}
 .qa-price {
   flex: none;
   font-size: 15px;
@@ -11553,10 +11611,22 @@ html.desk .wa-pane-foot {
 .qa-added-name[data-kind='service'] {
   --c: var(--mantine-color-violet-6);
 }
+/* v1.42.1 (the diagnostics' «Вид экранов»: 14 px is off the iOS scale, and «Запчасть» ran 6 px past its quarter on a 375 pt
+   iPhone): the iOS segmented control's 13 px semibold, each as wide as its words — «Авто» narrower, «Запчасть» wider. */
+.qa-kinds {
+  display: flex;
+}
 .qa-kinds .qa-kind {
-  font-size: 14px;
-  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  gap: 3px;
   padding: 0 4px;
+}
+.qa-kinds .qa-kind > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .qa-added-name[data-kind]::before {
   content: '';

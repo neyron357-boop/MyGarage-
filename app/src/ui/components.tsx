@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Box, Button, Group, Modal, SimpleGrid, Stack, Text, TextInput, Title, Tooltip, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Badge, Box, Button, getSpacing, Group, Modal, SimpleGrid, Stack, Text, TextInput, Title, Tooltip, UnstyledButton } from '@mantine/core';
 import {
   IconAlertTriangle,
   IconArchive,
@@ -1080,7 +1080,16 @@ export function ScrollTabs({
     return () => ro.disconnect();
   }, [value, order]);
   return (
-    <Box mb={mb} className="scroll-tabs" role="tablist" ref={ref} data-segmented={segmented || undefined} {...(onHold ? hold.handlers : {})}>
+    // The margin under the row through `--tabs-mb-fix` (v1.42.1): a phone's row of capsules is 2 pt deeper above and below for
+    // the touch of its tabs (styles.css «Touch targets») and takes those 2 pt back here — its place on the screen stays the same.
+    <Box
+      className="scroll-tabs"
+      role="tablist"
+      ref={ref}
+      data-segmented={segmented || undefined}
+      style={{ marginBottom: `calc(${getSpacing(mb) ?? '0px'} + var(--tabs-mb-fix, 0px))` }}
+      {...(onHold ? hold.handlers : {})}
+    >
       <span className="scroll-tabs-pill" ref={pill} aria-hidden />
       {items.map((it) => (
         <button
