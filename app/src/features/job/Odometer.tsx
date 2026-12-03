@@ -130,7 +130,7 @@ export function OdometerChip({ order, open }: { order: JobFor; open: boolean }) 
 /** The mileage's sheet: made anew each time it opens (what was typed last time is not there). */
 function OdometerSheet({ order, photoId, opened, onClose, onPhoto, reading: busy }: { order: JobFor; photoId?: string; opened: boolean; onClose: () => void; onPhoto: (files: File[]) => void; reading: boolean }) {
   const { t } = useTranslation();
-  // Without a photo the kilometres take the keyboard as it opens (ui/keyboard.ts, v1.40.4).
+  // Without a photo the kilometres take the keyboard as it opens (ui/keyboard.ts, v1.40.5).
   useKeyboardOnOpen(opened && !photoId);
   const [n, setN] = useState(0);
   const [was, setWas] = useState(opened);

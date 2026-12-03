@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { waitsForHold } from './keyboard';
 
 /*
- * v1.40.4 (the owner's second iPhone recording of 03/12): WebKit tells the keyboard about a focused field at the end of the
+ * v1.40.5 (the owner's second iPhone recording of 03/12): WebKit tells the keyboard about a focused field at the end of the
  * next rendering update. A sheet's field that took the focus from the tap's holder inside that frame lost the tap — no
  * keyboard. While the hold's first frame is not drawn, a field's focus() waits; the holder's own and a button's do not.
  */

@@ -79,7 +79,7 @@ function CashTab() {
   const [amount, setAmount] = useState<number>();
   const [note, setNote] = useState('');
   const [closeOpen, setCloseOpen] = useState(false);
-  // The counted cash takes the keyboard as «Закрыть день» opens (ui/keyboard.ts, v1.40.4).
+  // The counted cash takes the keyboard as «Закрыть день» opens (ui/keyboard.ts, v1.40.5).
   useKeyboardOnOpen(closeOpen);
   const [actual, setActual] = useState<number>();
   const [comment, setComment] = useState('');

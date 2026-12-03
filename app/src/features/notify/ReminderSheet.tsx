@@ -23,7 +23,7 @@ const REPEATS: (Reminder['repeat'] | undefined)[] = [undefined, 'day', 'week', '
  */
 export function ReminderSheet({ opened, onClose, orderId, reminder }: { opened: boolean; onClose: () => void; orderId?: string; reminder?: Reminder }) {
   const { t } = useTranslation();
-  // Its words take the keyboard as it opens (ui/keyboard.ts, v1.40.4).
+  // Its words take the keyboard as it opens (ui/keyboard.ts, v1.40.5).
   useKeyboardOnOpen(opened);
   const navigate = useNavigate();
   const { run, busy } = useAction();

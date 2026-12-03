@@ -8,7 +8,7 @@ import { TYPING } from './fieldFocus';
  * field takes the focus over as it mounts (focus moved from field to field keeps the keyboard up). Released by itself when
  * nothing took it over in a second.
  *
- * The takeover waits one frame (v1.40.4, the owner's second iPhone recording of 03/12: «Добавить позицию», «Расход» and the
+ * The takeover waits one frame (v1.40.5, the owner's second iPhone recording of 03/12: «Добавить позицию», «Расход» and the
  * pay of «Мы должны» — the field had the focus, the keyboard never came, each time the field was tapped by hand). WebKit
  * (WebPage::elementDidFocus) does not tell the keyboard about a focused field at once: it keeps it as pending and sends it
  * at the end of the next rendering update — with «the user is tapping» taken at the moment of the focus. Mantine mounts a

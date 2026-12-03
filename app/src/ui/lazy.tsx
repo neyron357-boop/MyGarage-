@@ -13,7 +13,7 @@ import { useKeyboardOnOpen } from './keyboard';
  *   <LazySheet opened={open}>{(o) => <SomeSheet opened={o} … />}</LazySheet>
  */
 export function LazySheet({ opened, warm, keyboard, children }: { opened: boolean; warm?: boolean; keyboard?: boolean; children: (opened: boolean) => ReactNode }) {
-  // Its field takes the keyboard as it opens: the tap holds it (ui/keyboard.ts, v1.40.4).
+  // Its field takes the keyboard as it opens: the tap holds it (ui/keyboard.ts, v1.40.5).
   useKeyboardOnOpen(opened && !!keyboard);
   const [mounted, setMounted] = useState(opened);
   const [ready, setReady] = useState(false);
@@ -45,7 +45,7 @@ const EXIT_MS = 450;
  *   <SheetFor value={pay}>{(kind, o) => <PaymentModal opened={o} kind={kind} … />}</SheetFor>
  */
 export function SheetFor<T>({ value, keyboard, children }: { value: T | null | undefined | false; keyboard?: boolean | ((value: T) => boolean); children: (value: T, opened: boolean) => ReactNode }) {
-  // Its field takes the keyboard as it opens (for this value): the tap holds it (ui/keyboard.ts, v1.40.4).
+  // Its field takes the keyboard as it opens (for this value): the tap holds it (ui/keyboard.ts, v1.40.5).
   useKeyboardOnOpen(!!value && (typeof keyboard === 'function' ? keyboard(value) : !!keyboard));
   const [held, setHeld] = useState<T | undefined>(value || undefined);
   const [shown, setShown] = useState(false);

@@ -198,7 +198,7 @@ export function CustomerModal({
 }) {
   const { t } = useTranslation();
   const { run, busy } = useAction();
-  // Its phone or name takes the keyboard as it opens (ui/keyboard.ts, v1.40.4).
+  // Its phone or name takes the keyboard as it opens (ui/keyboard.ts, v1.40.5).
   useKeyboardOnOpen(opened);
   const [v, setV] = useState<CustomerInput>(EMPTY_CUSTOMER);
   useEffect(() => {

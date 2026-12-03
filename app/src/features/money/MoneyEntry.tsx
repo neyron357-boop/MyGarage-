@@ -772,7 +772,7 @@ export interface EntryPreset {
  */
 export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClose: () => void; preset?: EntryPreset }) {
   const { t } = useTranslation();
-  // The amount takes the keyboard as the sheet opens: the tap that opened it holds it (ui/keyboard.ts, v1.40.4).
+  // The amount takes the keyboard as the sheet opens: the tap that opened it holds it (ui/keyboard.ts, v1.40.5).
   useKeyboardOnOpen(opened);
   const lang = useLang();
   const { run, busy } = useAction();

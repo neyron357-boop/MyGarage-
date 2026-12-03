@@ -73,7 +73,7 @@ async function start() {
   installTapGuard();
   // A field a sheet focused keeps the focus when the sheet's focus trap opens (v1.40.3).
   installFieldFocusGuard();
-  // The keyboard a tap holds up for a sheet's field: the field takes it a frame later (v1.40.4).
+  // The keyboard a tap holds up for a sheet's field: the field takes it a frame later (v1.40.5).
   installKeyboardHold();
   // A sideways row of chips scrolled from its start fades at its left edge too (К8).
   installFadeRows();
