@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { allowedString, cleanFile } from './clean';
 import { diagFileName, diagText } from './exportFile';
 import { screenName, screenTab } from './names';
+import { keyOfWords, uiKeys, wordsOfKey } from './uiKeys';
 import { ABOUT, CONTROLS, EVENT_NAMES, SCREEN_TABS, TOKENS, type DiagFile } from './schema';
 
 const tables = new Set(['orders', 'items', 'events']);
@@ -47,6 +48,20 @@ describe('diagnostics: nothing but fixed words', () => {
   it('drops a VIN, a plate, a phone, a name, typed text, an address and a token', () => {
     for (const s of ['1HGCM82633A004352', '1234', '0501119001', '71901', 'K 71901', '71901x', '+971501119001', 'Ahmed', 'BRAKE PADS FRONT', '#/orders/3f2a9c1e-77aa', 'https://x.trycloudflare.com', 'eyJhbGciOi', '<div>', 'Camry', 'part', 's1234567', 'sAHMED123', '/api/sync/push', 'TypeError: cannot read Ahmed'])
       expect(allowedString(s, tables), s).toBe(false);
+  });
+
+  it('a button by the key of its words in the app\'s dictionary — never the words, never the data (v1.41.1)', async () => {
+    await import('../../i18n');
+    const key = keyOfWords('Сохранить');
+    expect(key && uiKeys().has(key)).toBe(true);
+    expect(wordsOfKey(key!)).toBe('Сохранить');
+    expect(allowedString(key!, tables)).toBe(true);
+    // words on a control that are the garage's data, or the app's words with something put in: nothing
+    for (const w of ['Ahmed', 'BRAKE PADS FRONT', 'Toyota Camry', 'Q 12345', '1 250.00', 'Отправить · 3', '', null]) expect(keyOfWords(w), String(w)).toBeNull();
+    // the dictionary's words themselves are never kept as such
+    expect(allowedString('Сохранить', tables)).toBe(false);
+    // no key of the dictionary is a bare word or a number
+    for (const k of uiKeys()) expect(k, k).toMatch(/^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)+$/);
   });
 
   it('replaces what is not allowed and counts it — wherever it hides', () => {

@@ -71,14 +71,24 @@ function end(): void {
     latMid: lats.length ? r1(lats[Math.floor(lats.length / 2)]) : null,
     latMax: lats.length ? r1(lats[lats.length - 1]) : null,
     appChanges: c.appChanges,
+    // v1.41.1: what the field held when the person left it (a length) — typed and deleted all of it is not «lost».
+    left: c.el.isConnected ? lenOf(c.el) : null,
   });
 }
 
-/** Inputs typed in a sheet since its last save (asked by the sheet's closing). */
-export function unsavedIn(dialog: Element): number {
+/**
+ * Inputs typed in a sheet since its last save (asked by the sheet's closing), and (v1.41.1) the characters its typed fields
+ * still held then — what would be lost; typed and deleted again, nothing is.
+ */
+export function unsavedIn(dialog: Element): { n: number; left: number } {
   let n = 0;
-  dialog.querySelectorAll('input, textarea, [contenteditable="true"]').forEach((el) => (n += typedSince.get(el) ?? 0));
-  return n;
+  let left = 0;
+  dialog.querySelectorAll('input, textarea, [contenteditable="true"]').forEach((el) => {
+    const k = typedSince.get(el) ?? 0;
+    n += k;
+    if (k && el instanceof HTMLElement) left += lenOf(el);
+  });
+  return { n, left };
 }
 
 /** A save: what was typed is in it. */
@@ -117,7 +127,15 @@ export function listenTyping(onTyped: (field: HTMLElement) => void): void {
       const k = e as KeyboardEvent;
       if (!cur || k.target !== cur.el || k.isComposing) return;
       compare('typing');
-      if (k.key === 'Enter') cur.lastEnter = now();
+      if (k.key === 'Enter') {
+        cur.lastEnter = now();
+        // What Enter did to the field (a line added, the field emptied) — looked at when it settles, not at the next key.
+        const c = cur;
+        clearTimer(c.check);
+        c.check = timer(() => {
+          if (cur === c) compare('typing');
+        }, 300);
+      }
     },
     capture,
   );

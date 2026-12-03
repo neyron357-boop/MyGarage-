@@ -38,3 +38,27 @@ export function FirstRows({ rows }: { rows: ReactNode[] }) {
   const whole = useWholeList(rows.length);
   return <>{whole ? rows : rows.slice(0, FIRST_ROWS)}</>;
 }
+
+/**
+ * What a screen shows below its first view, made once that view is painted (v1.41.1, the owner's iPhone recording of
+ * 03/12: «＋» → «Новый заказ» held the phone 355 ms before its first frame — the whole form made, styled and laid out in
+ * the tap; 330 ms of it measured here at a phone's speed). The screen comes with its top (the plate and its keyboard), the
+ * rest `frames` frames later (2 — once the first is painted, as a long list's rows: `useWholeList`; more — a part after
+ * that one, so no frame makes it all). Its own component: the later step renders only what it holds. `when` false — all
+ * at once (the computer, where nothing slides in).
+ */
+export function Later({ children, when = true, frames = 2 }: { children: ReactNode; when?: boolean; frames?: number }) {
+  const [now, setNow] = useState(!when);
+  useEffect(() => {
+    if (now) return;
+    let left = frames;
+    let raf = 0;
+    const tick = () => {
+      if (--left <= 0) setNow(true);
+      else raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [now, frames]);
+  return now ? <>{children}</> : null;
+}

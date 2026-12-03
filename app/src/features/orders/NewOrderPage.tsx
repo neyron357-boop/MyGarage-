@@ -35,6 +35,7 @@ import { PrevVisit } from '../job/PrevVisit';
 import { DateTimeField, DayPill } from '../../ui/DateFields';
 import { typedOnly, useAction, useLang, usePhone, useSettings } from '../../ui/hooks';
 import { DeskSplit } from '../../ui/desk';
+import { Later } from '../../ui/firstRows';
 import { useTypedValue } from '../../ui/typedValue';
 import { carCheckOf, photoFill, sameMake, type PhotoCar, type VinSaid } from '../../domain/carPhoto';
 import { askCarCheck, CAR_PHOTO_WORK, carPhotoLater, colorFromPhoto, guessCar, takePhotoCar } from '../../services/carPhoto';
@@ -1015,75 +1016,81 @@ export function NewOrderPage() {
                       </Stack>
                     </>
                   )}
-                  {!auto && (
-                    <>
-                      <div className="group-title" style={{ marginTop: 22 }}>
-                        {t('newOrder.makeModel')}
-                        {/* The AI looking at the photo, then what it filled (v0.89). */}
-                        {photoBusy ? (
-                          <span className="by-photo">
-                            <AiMark size={18} busy label={t('ai.working')} />
-                          </span>
-                        ) : byPhoto ? (
-                          <span className="by-photo" data-by-photo>
-                            <AiMark size={18} />
-                            {t('newOrder.byPhoto')}
-                          </span>
-                        ) : null}
-                      </div>
-                      <MakeModelBlock make={make} model={model} year={year} onMake={setMake} onModel={setModel} onYear={setYear} />
-                      {clash && (
-                        // The photo and the VIN say different cars (v0.89): one tap — which.
-                        <Box className="surface rise-enter" p="md" mt={10} data-car-clash>
-                          <Text fw={600} c="orange.7" mb={10}>
-                            {t('ai.checkTitle')}
-                          </Text>
-                          <CarChoice
-                            check={clash}
-                            onPick={(p) => {
-                              const photo = sameMake(p.make, clash.photo.make) && (p.model ?? '') === clash.photo.model;
-                              chosen.current = photo ? 'photo' : 'vin';
-                              if (p.make) setMake(p.make);
-                              setModel(p.model ?? (sameMake(p.make, formCar.current.make) ? formCar.current.model : ''));
-                              setClash(undefined);
-                            }}
-                          />
-                        </Box>
-                      )}
-                    </>
-                  )}
+                  {/* Below the plate — two frames after the screen (v1.41.1): its first frame is the plate and the keyboard. */}
+                  <Later when={onPhone}>
+                    {!auto && (
+                      <>
+                        <div className="group-title" style={{ marginTop: 22 }}>
+                          {t('newOrder.makeModel')}
+                          {/* The AI looking at the photo, then what it filled (v0.89). */}
+                          {photoBusy ? (
+                            <span className="by-photo">
+                              <AiMark size={18} busy label={t('ai.working')} />
+                            </span>
+                          ) : byPhoto ? (
+                            <span className="by-photo" data-by-photo>
+                              <AiMark size={18} />
+                              {t('newOrder.byPhoto')}
+                            </span>
+                          ) : null}
+                        </div>
+                        <MakeModelBlock make={make} model={model} year={year} onMake={setMake} onModel={setModel} onYear={setYear} />
+                        {clash && (
+                          // The photo and the VIN say different cars (v0.89): one tap — which.
+                          <Box className="surface rise-enter" p="md" mt={10} data-car-clash>
+                            <Text fw={600} c="orange.7" mb={10}>
+                              {t('ai.checkTitle')}
+                            </Text>
+                            <CarChoice
+                              check={clash}
+                              onPick={(p) => {
+                                const photo = sameMake(p.make, clash.photo.make) && (p.model ?? '') === clash.photo.model;
+                                chosen.current = photo ? 'photo' : 'vin';
+                                if (p.make) setMake(p.make);
+                                setModel(p.model ?? (sameMake(p.make, formCar.current.make) ? formCar.current.model : ''));
+                                setClash(undefined);
+                              }}
+                            />
+                          </Box>
+                        )}
+                      </>
+                    )}
+                  </Later>
                 </>
               )}
               {/* Today's mileage at the counter (v0.99, audit П2) — the last visit's is right above it. */}
-              {!later && (
-                <RowGroup>
-                  <FormRow label={t('odo.title')}>
-                    <TextInput
-                      aria-label={t('odo.title')}
-                      inputMode="numeric"
-                      enterKeyHint="done"
-                      placeholder={t('newOrder.kmHint')}
-                      value={km}
-                      onChange={(e) => setKm(e.currentTarget.value.replace(/[^\d\s]/g, ''))}
-                      autoComplete="off"
-                      // «км» once there is a number: «123 456 км» in grey read as a mileage typed (Д9).
-                      rightSection={
-                        km ? (
-                          <Text size="sm" c="dimmed">
-                            {t('newOrder.km')}
-                          </Text>
-                        ) : undefined
-                      }
-                      w="100%"
-                      data-new-km
-                    />
-                  </FormRow>
-                </RowGroup>
-              )}
+              <Later when={onPhone}>
+                {!later && (
+                  <RowGroup>
+                    <FormRow label={t('odo.title')}>
+                      <TextInput
+                        aria-label={t('odo.title')}
+                        inputMode="numeric"
+                        enterKeyHint="done"
+                        placeholder={t('newOrder.kmHint')}
+                        value={km}
+                        onChange={(e) => setKm(e.currentTarget.value.replace(/[^\d\s]/g, ''))}
+                        autoComplete="off"
+                        // «км» once there is a number: «123 456 км» in grey read as a mileage typed (Д9).
+                        rightSection={
+                          km ? (
+                            <Text size="sm" c="dimmed">
+                              {t('newOrder.km')}
+                            </Text>
+                          ) : undefined
+                        }
+                        w="100%"
+                        data-new-km
+                      />
+                    </FormRow>
+                  </RowGroup>
+                )}
+              </Later>
             </>
           }
           main={
-            <>
+            // and below the car — after it (no frame makes both)
+            <Later when={onPhone} frames={5}>
               <div className="group-title" style={{ marginTop: 22 }}>
                 {t('job.complaint')}
               </div>
@@ -1198,7 +1205,7 @@ export function NewOrderPage() {
                   </Box>
                 )}
               </RowGroup>
-            </>
+            </Later>
           }
         />
       </Stack>

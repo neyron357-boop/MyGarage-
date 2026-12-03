@@ -158,6 +158,8 @@ export const ZONES = ['sheet', 'nav', 'bottom', 'tabbar', 'screen', 'toast', 'ot
 export const FIELD_TYPES = ['holder', 'text', 'search', 'tel', 'number', 'email', 'url', 'password', 'date', 'time', 'textarea', 'editable', 'select', 'other'] as const;
 export const INPUT_MODES = ['none', 'text', 'decimal', 'numeric', 'tel', 'search', 'email', 'url', 'default'] as const;
 export const BLUR_TO = ['field', 'control', 'none'] as const;
+/** Who took a field's focus (v1.41.1): the app’s blur(), the field gone or hidden, the focus moved on, from outside the page. */
+export const BLUR_BY = ['app', 'gone', 'moved', 'outside'] as const;
 export const POINTERS = ['touch', 'mouse', 'pen', 'other'] as const;
 export const VIEWPORT_SRC = ['start', 'vv.resize', 'vv.scroll', 'win.resize'] as const;
 export const LAYOUT_WHY = ['start', 'panel', 'panelSettled', 'focus', 'focusSettled', 'blur', 'blurSettled', 'viewport', 'shown', 'mark'] as const;
@@ -302,6 +304,7 @@ export const SIGNALS = [
   'disabledTap',
   'readOnlyTap',
   'targetMoved',
+  'eatenTap',
   'slowResponse',
   'busyTap',
   'slowInput',
@@ -341,14 +344,14 @@ export const ABOUT = {
   gap: 'viewport.gap = innerHeight − (visualViewport.offsetTop + visualViewport.height): space of the layout viewport below the visible area. A signal (keyboard, bar), not a measured keyboard height. On an iPhone innerHeight follows the visible area once iOS scrolls the page for a field low on the screen — gap goes negative there; read cover.',
   cover: 'viewport.cover = documentElement.clientHeight − visualViewport.height: how much of the app’s height is not visible (the keyboard with its bar, or a zoom). The nearest to a keyboard height a web page gets.',
   appKb: 'viewport.appKb — the app itself treats the keyboard as up (html.kb).',
-  tap: 'tap.down: x, y where the finger went down; w, h the control’s size; edge — px from the finger to the control’s nearest border (small — almost missed); near/nearDist — the control nearest to a tap on nothing; disabled, ro (a read-only field). tap.up: held ms, moved px, cancel (the browser took the touch), shift — px the control moved under the finger between down and up. tap.click: fromDown, nextFrame (ms to the next frame — the app’s own work), haptic (the phone ticked), firstChange / paint / settled — ms to the first change of the page, the frame that showed it, the last change; changes — how many. ctl keyEnter / keyEscape — keys in a field, no other key is noted.',
+  tap: 'tap.down: x, y where the finger went down; w, h the control’s size; edge — px from the finger to the control’s nearest border (small — almost missed); near/nearDist — the control nearest to a tap on nothing; disabled, ro (a read-only field). tap.up: held ms, moved px, cancel (the browser took the touch), shift — px the control’s middle moved under the finger between down and up (a press shrinking it does not move its middle; before 1.41.1 — its edges). key — which of the app’s buttons, by the key of its words in the app’s dictionary (i18n), when its words are exactly one entry; never the words. tap.click: fromDown, nextFrame (ms to the next frame — the app’s own work), haptic (the phone ticked), firstChange / paint / settled — ms to the first change of the page, the frame that showed it, the last change; changes — how many. ctl keyEnter / keyEscape — keys in a field, no other key is noted.',
   gesture: 'gesture — the finger’s whole way when it was more than a tap: kind, fingers, ms, dx dy (px), path (px walked), speed / end (px per ms, fastest and at release), dir, edge (the screen edge it started at), x y (start), on (the control under it), scrolled (a list moved under it).',
   mark: 'mark — the person marked the moment themself: two fingers held still (twoFinger) or the phone shaken (shake), with what was on the screen.',
-  frames: 'frames — late frames together: from, ms, frames, long (late ones), dropped (frames missed), worst (ms), during (touch · scroll · panel · typing · keyboard · save · idle). frames.sum — the whole recording; base — the usual frame (16.7 = 60 Hz).',
+  frames: 'frames — late frames together: from, ms, frames, long (late ones), dropped (frames missed), worst (ms), worstAt (when the worst frame began) with worstDuring, during (touch · scroll · panel · typing · keyboard · save · idle). frames.sum — the whole recording; base — the usual frame (16.7 = 60 Hz).',
   perf: 'input.slow / loaf / shift — what the browser itself measured, where it can (Event Timing, Long Animation Frames, Layout Shift; not in Safari — env.perf lists what was there).',
-  typing: 'field.typed — a field’s typing, at blur: inputs, ins / del (characters in and out, never which), types (InputEvent.inputType), latMid / latMax (ms from a key to the frame that showed it), appChanges. field.lag — one late letter. field.appChange — the app changed the field’s text by itself: delta (characters), sinceInput, sinceTap, afterEnter (ms).',
+  typing: 'field.typed — a field’s typing, at blur: inputs, ins / del (characters in and out, never which), types (InputEvent.inputType), latMid / latMax (ms from a key to the frame that showed it), appChanges, left (characters it held when left). field.focus: afterTap (ms since the last tap’s click), afterHold / framesAfterHold (after the keyboard holder’s focus — ui/keyboard.ts), cam (the app’s camera still taken, kept after it closed). field.blur: to, by (app — the app’s blur(); gone — the field removed or hidden; moved — the focus went to another; outside — none of these: the keyboard’s own button, the phone). field.lag — one late letter. field.appChange — the app changed the field’s text by itself: delta (characters), sinceInput, sinceTap, afterEnter (ms).',
   tab: 'panel.tab — the screen on top changed its own tab (its address’s tab, a fixed word): a swipe or a tap between the job and its «История», Money’s pages.',
-  panel: 'panel.ready — its animation ended (ms after open). panel.close — ms it was open, taps in it, typed (inputs) and unsaved (inputs after the last save), how it went (x · backdrop · back · swipe · enter · escape · action · app).',
+  panel: 'panel.ready — its animation ended (ms after open). panel.close — ms it was open, taps in it, typed (inputs) and unsaved (inputs after the last save), left (characters the typed fields still held), how it went (x · backdrop · back · swipe · enter · escape · action · app).',
   save: 'save.* — one local database write (IndexedDB transaction): start at its first write, end at commit or error. Tables only, never the data.',
   shown: 'save.shown — what the screen showed after a save: a chip in «Добавить позицию», a new line on the job, a toast.',
   waits: 'wait.start / wait.end — a spinner, a busy button or a skeleton on the screen, and how long. toast.show / toast.hide — a message at the bottom (action: it had a button such as «Отменить»), ms it stayed.',
@@ -376,6 +379,7 @@ export const TOKENS: ReadonlySet<string> = new Set<string>([
   ...FIELD_TYPES,
   ...INPUT_MODES,
   ...BLUR_TO,
+  ...BLUR_BY,
   ...POINTERS,
   ...VIEWPORT_SRC,
   ...LAYOUT_WHY,
@@ -457,6 +461,8 @@ export interface Signal {
   sig?: string | null;
   ms?: number | null;
   n?: number | null;
+  /** Which of the app's buttons (uiKeys.ts), from the tap that made the signal. */
+  key?: string | null;
   /** For a mark: what the reading found in the 10 s before it. */
   before?: string[];
 }

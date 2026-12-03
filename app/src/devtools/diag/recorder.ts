@@ -1,10 +1,11 @@
 import { db } from '../../db/db';
+import { cameraKept } from '../../ui/camera';
 import { isRemote, LOCAL_TABLES } from '../../db/syncHooks';
 import { cleanFile } from './clean';
 import { doing, doingAt, frame, hasId, idOf, listen, newCore, now, push, r0, r1, s, safe, setCore, setMax, teardown, timer, clearTimer, type Core } from './core';
 import { buildInfo, envInfo } from './env';
 import { listenErrors, stopErrors } from './errors';
-import { perfTypes, startFrames, stopFrames } from './frames';
+import { frameCount, perfTypes, startFrames, stopFrames } from './frames';
 import { insightsOf } from './insights';
 import { listenShake } from './marks';
 import {
@@ -44,6 +45,7 @@ import {
 import { beginKept, forgetKept, keepFile, keepPiece, readKept, type Head } from './store';
 import { listenTouch, resetTouch } from './touch';
 import { listenTyping, stopTyping, typedSaved, unsavedIn } from './typing';
+import { keyOfControl, keyOfWords } from './uiKeys';
 
 /*
  * The recorder. Nothing here runs until «Начать запись»: every listener, observer, the frame clock and the database hooks
@@ -108,6 +110,10 @@ interface Rec {
   later: Map<string, number>;
   kept: number;
   piece: number;
+  /** The keyboard holder's last focus (ui/keyboard.ts): when, and the frame count then (frames.ts). */
+  hold: { t: number; frames: number } | null;
+  /** Inside a `blur()` the app called (patched while recording): a blur then is the app's doing. */
+  appBlur: number;
 }
 
 let r: Rec | null = null;
@@ -247,6 +253,10 @@ function closeHow(d: Element): string {
   if (!s) return 'app';
   const t = now();
   const down = s.lastDown;
+  const g = s.lastGesture;
+  // Flung away first: a tap that came after it on the dim of the sheet already going did not close it (v1.41.1 — the
+  // owner's recording of 03/12 said «backdrop» for two sheets swiped away).
+  if (g && t - g.t < 1500 && g.dialog === d && g.dir === 'down' && (!down || down.t < g.t || (down.ctl === 'backdrop' && down.t - g.t < 1500))) return 'swipe';
   if (down && t - down.t < 900) {
     if (down.ctl === 'sheetClose') return 'x';
     if (down.ctl === 'backdrop') return 'backdrop';
@@ -255,7 +265,6 @@ function closeHow(d: Element): string {
     if (down.ctl === 'keyEscape') return 'escape';
     if (down.dialog === d) return 'action';
   }
-  const g = s.lastGesture;
   if (g && t - g.t < 900 && g.dialog === d && g.dir === 'down') return 'swipe';
   return 'app';
 }
@@ -318,7 +327,7 @@ function checkDom() {
   for (const d of ds)
     if (!r.dialogs.has(d)) {
       r.dialogs.set(d, { openedAt: t, taps: 0, typed: 0, ready: false });
-      push('panel.open', { kind: 'sheet', name: sheetName(d), id: idOf('p', d) });
+      push('panel.open', { kind: 'sheet', name: sheetName(d), id: idOf('p', d), key: keyOfWords(d.querySelector('.mantine-Modal-title, .mantine-Drawer-title')?.textContent) });
       doing('panel');
       layoutSoon('panel');
       layoutLater('panelSettled', 520);
@@ -326,7 +335,8 @@ function checkDom() {
   for (const [d, x] of r.dialogs)
     if (!ds.has(d)) {
       r.dialogs.delete(d);
-      push('panel.close', { kind: 'sheet', name: sheetName(d), id: idOf('p', d), ms: r0(t - x.openedAt), taps: x.taps, typed: x.typed, unsaved: unsavedIn(d), how: closeHow(d) });
+      const un = unsavedIn(d);
+      push('panel.close', { kind: 'sheet', name: sheetName(d), id: idOf('p', d), ms: r0(t - x.openedAt), taps: x.taps, typed: x.typed, unsaved: un.n, left: un.left, how: closeHow(d) });
       doing('panel');
       layoutSoon('panel');
     }
@@ -543,6 +553,7 @@ function onDown(e: Event) {
     h: b ? b[3] : null,
     edge,
     sig: el ? sigOf(el) : null,
+    key: c ? keyOfControl(c.el) : null,
     to: c ? routeOf(c.el) : null,
     disabled: c ? isDisabled(c.el) : false,
     ro: f ? fieldKind(f).readOnly : null,
@@ -575,7 +586,8 @@ function onUp(e: Event) {
   if (d.el && d.box && !cancel) {
     const nb = box(d.el);
     if (!nb) gone = true;
-    else shift = Math.round(Math.max(Math.abs(nb[0] - d.box[0]), Math.abs(nb[1] - d.box[1]), Math.abs(nb[2] - d.box[2]), Math.abs(nb[3] - d.box[3])));
+    // v1.41.1: its middle — a pressed control shrinks (0.95–0.98) around it, its edges move by up to 18 px, it does not.
+    else shift = Math.round(Math.hypot(nb[0] + nb[2] / 2 - (d.box[0] + d.box[2] / 2), nb[1] + nb[3] / 2 - (d.box[1] + d.box[3] / 2)));
   }
   const t = now();
   const ev = push('tap.up', { id: d.id, ctl: d.ctl, held: r1(t - d.t), moved, cancel, shift, gone });
@@ -698,6 +710,8 @@ export function startRecording(opts: { shake?: ShakeState } = {}): void {
     later: new Map(),
     kept: 0,
     piece: 0,
+    hold: null,
+    appBlur: 0,
   };
   void beginKept(head);
   push('rec.start', { screen: screenOf(topScreenEl()), shake });
@@ -716,7 +730,24 @@ export function startRecording(opts: { shake?: ShakeState } = {}): void {
       const f = fieldOf(e.target);
       if (!f) return;
       const d = dialogOf(f);
-      push('field.focus', { id: idOf('f', f), ...fieldKind(f), zone: zoneOf(f), sheet: d ? idOf('p', outerDialogOf(f) ?? d) : null });
+      const kind = fieldKind(f);
+      const t = now();
+      // v1.41.1: a field that takes the focus from the keyboard holder — how long after it, and how many frames were drawn
+      // between (WebKit tells the keyboard of a focus at the end of a frame: the field after the holder's frame, or in it).
+      const hold = kind.type !== 'holder' && r?.hold && t - r.hold.t <= 1500 ? r.hold : null;
+      if (kind.type === 'holder' && r) r.hold = { t, frames: frameCount() };
+      const click = r?.lastClick && t - r.lastClick.t <= 2000 ? r.lastClick.t : null;
+      push('field.focus', {
+        id: idOf('f', f),
+        ...kind,
+        zone: zoneOf(f),
+        sheet: d ? idOf('p', outerDialogOf(f) ?? d) : null,
+        afterTap: click !== null ? r0(t - click) : null,
+        afterHold: hold ? r0(t - hold.t) : null,
+        framesAfterHold: hold ? frameCount() - hold.frames : null,
+        // the app's camera still taken (closed a moment ago, kept — ui/camera.ts): the keyboard came, or not, with it
+        cam: cameraKept(),
+      });
       layoutSoon('focus');
       layoutLater('focusSettled', 480);
     },
@@ -731,13 +762,34 @@ export function startRecording(opts: { shake?: ShakeState } = {}): void {
       if (!f) return;
       const rel = (e as FocusEvent).relatedTarget;
       const to = fieldOf(rel) ? 'field' : controlOf(rel) ? 'control' : 'none';
-      push('field.blur', { id: idOf('f', f), to });
+      // v1.41.1: who took it — the app (its blur()), the field gone or hidden, or from outside the page (the keyboard's own
+      // «Готово» or ⌄, the phone): a blur no finger and no code made is the person's, not the app losing their typing.
+      const ev = push('field.blur', { id: idOf('f', f), to, by: r && r.appBlur > 0 ? 'app' : null });
+      if (ev && !ev.by)
+        timer(() => {
+          const gone = !f.isConnected || !(f.offsetWidth || f.offsetHeight || f.getClientRects().length);
+          ev.by = gone ? 'gone' : to === 'none' ? 'outside' : 'moved';
+        }, 0);
       layoutSoon('blur');
       layoutLater('blurSettled', 480);
     },
     capture,
   );
   listen(document, 'scroll', onScroll, capture);
+  // The app's own blur() (v1.41.1): only counted while it runs — while recording; put back as it was at «Стоп».
+  const ownBlur = HTMLElement.prototype.blur;
+  const counted = function blur(this: HTMLElement) {
+    if (r) r.appBlur++;
+    try {
+      ownBlur.call(this);
+    } finally {
+      if (r) r.appBlur = Math.max(0, r.appBlur - 1);
+    }
+  };
+  HTMLElement.prototype.blur = counted;
+  s!.off.push(() => {
+    if (HTMLElement.prototype.blur === counted) HTMLElement.prototype.blur = ownBlur;
+  });
   // A sheet's own animation ended: it is ready under the finger.
   listen(
     document,

@@ -124,6 +124,9 @@ const dataStrings = (page) =>
     // Demo data, through the app itself.
     await page.goto(BASE + '#/settings?tab=data');
     await page.getByRole('button', { name: 'Загрузить демо-данные' }).click();
+    // Until the demo is written — its own word (a cold dev server makes the demo's code first: 1.5 s was not always enough,
+    // and the page reloaded under a demo still writing had half of it).
+    await page.getByText('Демо-данные загружены').first().waitFor({ timeout: 60000 });
     await page.waitForTimeout(1500);
 
     /** The scenario: «Все» → a job → three parts → back. Fields get a VIN, a plate and a phone typed on the way. */
@@ -146,6 +149,9 @@ const dataStrings = (page) =>
       await page.waitForTimeout(400);
       await page.evaluate(() => document.querySelector('.screen[data-role="top"] .screen-scroll')?.scrollTo(0, 0));
       await page.waitForTimeout(300);
+      // A car in the workshop (the demo's freshest is a booking — no lines to add on it yet).
+      await top('[data-board-quick] [data-quick="inwork"]').tap();
+      await page.waitForTimeout(400);
       await top('.job-card-open').first().tap();
       await top('[data-add-line]').first().waitFor({ timeout: 20000 });
       await page.waitForTimeout(600);
@@ -406,6 +412,14 @@ const dataStrings = (page) =>
       has('panel.ready: «Добавить позицию» finished opening', ev('panel.ready', (x) => x.kind === 'sheet'));
       has('panel.close: how — by ×', ev('panel.close', (x) => x.name === 'quickAdd' && x.how === 'x' && typeof x.ms === 'number'));
       has('net.sum: requests by kind', ev('net.sum', (x) => typeof x.n === 'number'));
+      // v1.41.1: which button (the dictionary's key, never its words), why a field let go, where the worst frame was.
+      has('tap.down: a known control by its dictionary key', ev('tap.down', (x) => typeof x.key === 'string'));
+      check(ev('tap.down', (x) => x.key != null).every((x) => /^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)+$/.test(x.key)), 'tap.down: a key is only ever a dictionary key');
+      has('field.blur: why it let go', ev('field.blur', (x) => ['app', 'gone', 'moved', 'outside'].includes(x.by)));
+      has('field.focus: how soon after a tap', ev('field.focus', (x) => typeof x.afterTap === 'number'));
+      has('frames: when the worst frame began and what went on then', ev('frames', (x) => x.worst >= 300 && typeof x.worstAt === 'number' && Array.isArray(x.worstDuring)));
+      has('panel.close: what was typed and left in it', ev('panel.close', (x) => x.kind === 'sheet' && typeof x.left === 'number'));
+      has('field.typed: what is left in the field', ev('field.typed', (x) => x.left === null || typeof x.left === 'number'));
       check(f.env.perf?.includes('event') && !!f.env.prefs && f.env.shake === 'on', `env v2: perf ${f.env.perf}, shake ${f.env.shake}, prefs ${JSON.stringify(f.env.prefs)}`);
       check(typeof ev('rec.stop')[0]?.selfMs === 'number', `the recorder's own time: ${ev('rec.stop')[0]?.selfMs} ms`);
       const ins = f.insights;

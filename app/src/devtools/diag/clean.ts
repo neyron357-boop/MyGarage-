@@ -1,9 +1,10 @@
 import { ABOUT, TOKENS, type DiagFile } from './schema';
+import { uiKeys } from './uiKeys';
 
 /*
  * The last word on privacy: every string of a recording is either one of the fixed words (`TOKENS`), a database table's
- * name, a pseudo-id of this recording, or a version, a date, a commit, an OS number — anything else is dropped ("?")
- * and counted. A recording is cleaned when it is kept on the device and again when it is saved as a file.
+ * name, a pseudo-id of this recording, a key of the app's own dictionary (uiKeys.ts — which of its buttons), or a
+ * version, a date, a commit, an OS number — anything else is dropped ("?") and counted. A recording is cleaned when it is kept on the device and again when it is saved as a file.
  */
 
 const PSEUDO_ID = /^[cfplwo]\d{1,5}$/;
@@ -17,7 +18,7 @@ const COMMIT = /^(?=[0-9]*[a-f])[0-9a-f]{7,12}$/;
 
 export function allowedString(s: string, tables: ReadonlySet<string>): boolean {
   // "?" — what an earlier check already dropped.
-  return s === '?' || TOKENS.has(s) || tables.has(s) || PSEUDO_ID.test(s) || SIG.test(s) || VERSION.test(s) || DAY.test(s) || ISO.test(s) || COMMIT.test(s);
+  return s === '?' || TOKENS.has(s) || tables.has(s) || PSEUDO_ID.test(s) || SIG.test(s) || VERSION.test(s) || DAY.test(s) || ISO.test(s) || COMMIT.test(s) || uiKeys().has(s);
 }
 
 /** A copy with every unexpected string replaced by "?" (and how many were); `about` is the fixed text of the format. */

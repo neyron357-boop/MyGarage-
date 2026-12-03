@@ -33,9 +33,15 @@ interface Seq {
   two: { timer: number; pts: Map<number, [number, number]> } | null;
   marked: boolean;
   mouse: boolean;
+  /** The element the touch began on, listened to itself (see `watchTarget`). */
+  target: EventTarget | null;
 }
 
 let seq: Seq | null = null;
+/** Touch ends already told (by the page's listener): the target's own listener does not tell them again. */
+const told = new WeakSet<Event>();
+/** Takes the listeners off the touch's own target. */
+let unwatch: (() => void) | null = null;
 
 const EDGE_PX = 24;
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -76,6 +82,7 @@ function begin(x: number, y: number, ident: number, target: EventTarget | null, 
     two: null,
     marked: false,
     mouse,
+    target,
   };
 }
 
@@ -103,6 +110,8 @@ function stopTwo(): void {
 function finish(cancel: boolean): void {
   const q = seq;
   seq = null;
+  unwatch?.();
+  unwatch = null;
   if (!q || !s) return;
   stopTwo();
   if (q.marked) return;
@@ -171,6 +180,7 @@ export function listenTouch(): void {
         const first = te.changedTouches[0];
         if (!first) return;
         begin(first.clientX, first.clientY, first.identifier, te.target, false);
+        watchTarget(te.target);
       }
       if (!seq) return;
       seq.fingers = Math.max(seq.fingers, te.touches.length);
@@ -213,7 +223,8 @@ export function listenTouch(): void {
     opts,
   );
   const lift = (e: Event) => {
-    if (!s) return;
+    if (!s || told.has(e)) return;
+    told.add(e);
     const te = e as TouchEvent;
     s.fingers = te.touches.length;
     doing('touch');
@@ -225,6 +236,25 @@ export function listenTouch(): void {
   };
   listen(document, 'touchend', lift, opts);
   listen(document, 'touchcancel', lift, opts);
+  /*
+   * v1.41.1: a touch's end goes to the element it began on; taken off the page meanwhile (the dim of a sheet that closed
+   * under the finger), its end never reaches the page — the gesture was told at the next touch, seconds long. The target
+   * is listened to itself for the touch's end (passive, until it ends).
+   */
+  const watchTarget = (target: EventTarget | null) => {
+    unwatch?.();
+    unwatch = null;
+    if (!(target instanceof Node)) return;
+    const h = (e: Event) => {
+      if (s) lift(e);
+    };
+    target.addEventListener('touchend', h, opts);
+    target.addEventListener('touchcancel', h, opts);
+    unwatch = () => {
+      target.removeEventListener('touchend', h, opts);
+      target.removeEventListener('touchcancel', h, opts);
+    };
+  };
 
   // A computer: the mouse's drags (a phone's pointers are told by the touch events above).
   listen(
@@ -260,4 +290,6 @@ export function listenTouch(): void {
 /** At «Стоп»: a way still going is dropped. */
 export function resetTouch(): void {
   seq = null;
+  unwatch?.();
+  unwatch = null;
 }

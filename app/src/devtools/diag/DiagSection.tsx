@@ -10,6 +10,7 @@ import { askMotion } from './marks';
 import { deleteRecording, lastRecording, loadLastRecording, recState, restoreRecording, startRecording, stopRecording, subscribe, type ShakeState } from './recorder';
 import type { DiagFile, Signal } from './schema';
 import { useDiagStrings, type DiagStrings } from './strings';
+import { wordsOfKey } from './uiKeys';
 
 /*
  * «Настройки → Диагностика iPhone»: «Начать запись», «Стоп», «Сохранить JSON», «Удалить запись». The recording runs while
@@ -152,6 +153,14 @@ function Findings({ w, rec }: { w: DiagStrings; rec: DiagFile }) {
   const kinds = ins.top.filter((k) => k !== 'mark');
   const marks = ins.signals.filter((x) => x.kind === 'mark');
   const worstOf = (k: string) => Math.max(...ins.signals.filter((x) => x.kind === k).map((x) => x.sev));
+  // The button it was most often (v1.41.1): the app's own words for its key — never anything typed or shown from the data.
+  const buttonOf = (k: string) => {
+    const n = new Map<string, number>();
+    for (const x of ins.signals) if (x.kind === k && x.key) n.set(x.key, (n.get(x.key) ?? 0) + 1);
+    const top = [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+    const words = top ? wordsOfKey(top) : null;
+    return words ? ` · «${words}»` : '';
+  };
   const ms = (n: number | null) => (n === null ? '—' : w.ms(n));
   return (
     <Stack gap={0} data-diag-findings>
@@ -171,7 +180,7 @@ function Findings({ w, rec }: { w: DiagStrings; rec: DiagFile }) {
           <FormRow label={w.nothing} />
         ) : (
           kinds.map((k) => (
-            <FormRow key={k} label={w.signal[k] ?? k}>
+            <FormRow key={k} label={`${w.signal[k] ?? k}${buttonOf(k)}`}>
               <span data-diag-signal={k} data-sev={worstOf(k)} style={{ color: worstOf(k) >= 3 ? 'var(--mantine-color-red-6)' : worstOf(k) === 2 ? 'var(--mantine-color-orange-6)' : undefined }}>
                 {ins.count[k]}
               </span>

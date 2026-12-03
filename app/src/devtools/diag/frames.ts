@@ -16,12 +16,17 @@ interface Burst {
   long: number;
   dropped: number;
   worst: number;
+  /** When the worst frame began (the frame before it was drawn): where a freeze is put, with what went on then. */
+  worstAt: number;
+  worstDuring: string[];
   lastLong: number;
   during: Set<string>;
 }
 
 interface Frames {
   raf: number;
+  /** Every frame drawn while recording (also those not measured) — `frameCount()`. */
+  n: number;
   last: number;
   ring: number[];
   base: number;
@@ -51,6 +56,8 @@ function endBurst(b: Burst): void {
     long: b.long,
     dropped: b.dropped,
     worst: r1(b.worst),
+    worstAt: r1(b.worstAt - s.t0),
+    worstDuring: b.worstDuring.length ? b.worstDuring : ['idle'],
     during: b.during.size ? [...b.during] : ['idle'],
   });
 }
@@ -58,6 +65,7 @@ function endBurst(b: Burst): void {
 function tick(ts: number): void {
   if (!f || !s) return;
   f.raf = requestAnimationFrame(tick);
+  f.n++;
   const t0 = performance.now();
   const dt = f.last ? ts - f.last : 0;
   f.last = ts;
@@ -76,13 +84,18 @@ function tick(ts: number): void {
     f.long++;
     f.dropped += missed;
     f.worst = Math.max(f.worst, dt);
-    if (!f.burst) f.burst = { from: ts - dt, frames: 0, long: 0, dropped: 0, worst: 0, lastLong: ts, during: new Set() };
+    if (!f.burst) f.burst = { from: ts - dt, frames: 0, long: 0, dropped: 0, worst: 0, worstAt: ts - dt, worstDuring: [], lastLong: ts, during: new Set() };
     const b = f.burst;
     b.long++;
     b.dropped += missed;
-    b.worst = Math.max(b.worst, dt);
+    const going = doingAt(ts, Math.max(250, dt + 50));
+    if (dt > b.worst) {
+      b.worst = dt;
+      b.worstAt = ts - dt;
+      b.worstDuring = going;
+    }
     b.lastLong = ts;
-    for (const k of doingAt(ts, Math.max(250, dt + 50))) b.during.add(k);
+    for (const k of going) b.during.add(k);
   }
   if (f.burst) {
     f.burst.frames++;
@@ -93,6 +106,9 @@ function tick(ts: number): void {
   }
   s.selfMs += performance.now() - t0;
 }
+
+/** Frames drawn since recording began: two reads tell whether the page was drawn between two moments. */
+export const frameCount = (): number => f?.n ?? 0;
 
 const supported = (): string[] => {
   const types = typeof PerformanceObserver !== 'undefined' ? (PerformanceObserver.supportedEntryTypes ?? []) : [];
@@ -127,7 +143,7 @@ type LoafEntry = PerformanceEntry & { blockingDuration?: number; renderStart?: n
 type ShiftEntry = PerformanceEntry & { value: number; hadRecentInput: boolean; sources?: { node?: Node | null; previousRect: DOMRectReadOnly; currentRect: DOMRectReadOnly }[] };
 
 export function startFrames(): void {
-  f = { raf: 0, last: 0, ring: [], base: 16.7, total: 0, long: 0, dropped: 0, worst: 0, burst: null, observers: [] };
+  f = { raf: 0, n: 0, last: 0, ring: [], base: 16.7, total: 0, long: 0, dropped: 0, worst: 0, burst: null, observers: [] };
   f.raf = requestAnimationFrame(tick);
   // The browser's own: a slow interaction (≥ 64 ms from the input to the frame that showed it). One touch is reported as
   // many events (pointerdown, touchstart, mousedown, pointerup, click…): those of one interaction — the same interactionId,

@@ -52,7 +52,7 @@ node scripts/diag-read.cjs <файл.json> --json          # разбор JSON-�
 
 ## Что запись замечает сама (`insights.ts`, `file.insights`)
 
-Сигнал — `{t, kind, sev 1|2|3, screen, sheet, ctl, id, sig, ms, n, before}`; `sev` — насколько ощутимо (3 — человек точно
+Сигнал — `{t, kind, sev 1|2|3, screen, sheet, ctl, id, sig, key, ms, n, before}` (`key` — какая кнопка словами словаря, см. `tap.down`); `sev` — насколько ощутимо (3 — человек точно
 почувствовал). `top` — виды сигналов: отметки, затем худшие, затем частые.
 
 | Сигнал | Когда |
@@ -61,19 +61,20 @@ node scripts/diag-read.cjs <файл.json> --json          # разбор JSON-�
 | `rageTap` | ≥ 3 касания за 1,2 с в пределах 40 px, и хоть одно без ответа |
 | `deadTap` | касание кнопки, после которого на странице ничего не изменилось и ничего не случилось за 1 с (не последнее перед «Стоп») |
 | `noClick` | палец опустился и поднялся на кнопке неподвижно (≤ 10 px, < 0,7 с), щелчка не было |
-| `nearMiss` | касание мимо, а кнопка в 8–16 px (`near`, `nearDist`); с исправлением следующим касанием — заметнее |
+| `nearMiss` | неподвижное короткое касание мимо (≤ 10 px, < 0,7 с, без щелчка кнопки в 0,5 с), а кнопка в 8–16 px (`near`, `nearDist`); с исправлением следующим касанием — заметнее |
 | `disabledTap` / `readOnlyTap` | касание неактивной кнопки / поля только для чтения (клавиатуры не будет) |
-| `targetMoved` | кнопка сдвинулась под пальцем, пока он лежал (≥ 8 px) |
+| `targetMoved` | середина кнопки сдвинулась под неподвижным коротким касанием (≥ 8 px; не прокрутка, не удержание) |
+| `eatenTap` | касание ушло в затемнение листа, который уже закрывался (смахнут вниз за 1,5 с до него, или затемнение пропало под пальцем); `ms` — сколько держал палец |
 | `slowResponse` | от касания до первой отрисовки изменения ≥ 300 / 700 / 1500 мс |
 | `busyTap` | от щелчка до следующего кадра ≥ 150 / 400 мс — приложение было занято |
 | `slowInput` | браузер сам измерил медленное взаимодействие ≥ 200 мс (Event Timing; в Safari нет) |
-| `freeze` / `jank` | кадр ≥ 250 мс / пачка опоздавших кадров во время движения (касание, прокрутка, панель, набор, клавиатура) |
+| `freeze` / `jank` | кадр ≥ 250 мс — на момент начала худшего кадра (`worstAt`), с тем, что шло тогда / пачка опоздавших кадров во время движения (касание, прокрутка, панель, набор, клавиатура) |
 | `layoutShift` | экран сдвинулся сам (Layout Shift ≥ 0,05 без ввода; в Safari нет) |
-| `noKeyboard` / `keyboardLate` | поле взяло фокус касанием или при открытии листа, а клавиатура за 1,5 с не поднялась / поднялась ≥ 0,7 с (только телефон) |
-| `focusLost` | поле само потеряло курсор (ни касания, ни Enter, ни жеста, ни ухода в фон рядом), когда клавиатура была открыта или в нём набирали |
+| `noKeyboard` / `keyboardLate` | поле взяло фокус касанием (≤ 0,8 с после него) или при открытии листа и держало его ≥ 1 с, а клавиатура за 1,5 с не поднялась / поднялась ≥ 0,7 с (только телефон); `ms` / `n` — мс и кадры после держателя клавиатуры |
+| `focusLost` | поле само потеряло курсор (ни касания, ни Enter, ни жеста, ни ухода в фон рядом; не «Готово» клавиатуры — `by: outside`), когда клавиатура была открыта или в нём набирали |
 | `lettersLost` | приложение уменьшило текст поля в 0,6 с после нажатия (не после Enter) — набранное пропало |
 | `letterLag` | буква появлялась ≥ 100 мс после нажатия (`field.lag`) |
-| `typedLost` | лист с набранным и не сохранённым закрыт не кнопкой действия |
+| `typedLost` | лист с набранным и не сохранённым закрыт не кнопкой действия (`n` — сколько знаков осталось в полях, `left`) |
 | `quickClose` / `backAgain` | лист открыт и закрыт за 1,5 с без касаний в нём / экран открыт и сразу «назад» |
 | `swipeFailed` | свайп от левого края, после которого экран не сменился |
 | `scrollJump` | список сдвинулся на ≥ 60 px сам: без пальца, не докат, не сразу после касания, не от набора в поиске |
@@ -103,21 +104,21 @@ node scripts/diag-read.cjs <файл.json> --json          # разбор JSON-�
 | `rec.start` / `rec.stop` | `screen`, `shake` (on · denied · off · unsupported) / `reason`: `manual` · `timeLimit` · `eventLimit`, `selfMs` — сколько мс заняла сама запись |
 | `rec.hidden` / `rec.visible` / `rec.orientation` | приложение ушло в фон / вернулось / повёрнуто (`o`) |
 | `mark` | отметка: `how` (twoFinger · shake), `screen`, `sheet`, `field` (вид поля в фокусе), `kb` (клавиатура открыта), `lastCtl`, `sinceTap` |
-| `tap.down` | `id`, `ctl` (что: boardTab.all · jobCard · addLine · qaAdd · sheetClose · back · backdrop · toastAction · `field` · none…), `zone`, `ptr`, `x` `y` (точка), `w` `h` (размер нажатого), `edge` (px от пальца до края нажатого), `sig`, `to` (слово экрана, куда ведёт), `disabled`, `ro`, `near` + `nearDist` (мимо: ближайшая кнопка и px до неё), `size` (размер пятна пальца) |
-| `tap.up` | `id`, `ctl`, `held` (мс), `moved` (px), `cancel` (касание забрал телефон), `shift` (на сколько px сдвинулось нажатое, пока палец лежал), `gone` (ушло со страницы) |
+| `tap.down` | `id`, `ctl` (что: boardTab.all · jobCard · addLine · qaAdd · sheetClose · back · backdrop · toastAction · `field` · none…), `key` (v1.41.1: какая кнопка — ключ словаря приложения, `job.addLine`, только если её слова — ровно одна строка `i18n`; имя, номер, сумма, «Отправить · 3» — ничего; в разделе — словами), `zone`, `ptr`, `x` `y` (точка), `w` `h` (размер нажатого), `edge` (px от пальца до края нажатого), `sig`, `to` (слово экрана, куда ведёт), `disabled`, `ro`, `near` + `nearDist` (мимо: ближайшая кнопка и px до неё), `size` (размер пятна пальца) |
+| `tap.up` | `id`, `ctl`, `held` (мс), `moved` (px), `cancel` (касание забрал телефон), `shift` (на сколько px сдвинулась середина нажатого, пока палец лежал), `gone` (ушло со страницы; конец касания такого элемента слушается на нём самом) |
 | `tap.click` | `id`, `ctl`, `zone`, `fromDown`, `nextFrame`, `haptic` (щелчок отклика iPhone), `sig`, `to`; ответ экрана: `firstChange` (мс до первого изменения страницы), `paint` (до его отрисовки), `settled` (до тишины 200 мс), `changes`. `ctl: keyEnter` / `keyEscape` — клавиши |
 | `gesture` | движение пальцев (не простое касание): `kind` (longPress · swipe · drag · scroll · pull · edgeBack · pinch · twoTap), `fingers`, `ms`, `dx` `dy`, `path`, `speed` (наибольшая, px/мс), `end` (скорость при отпускании), `dir`, `edge` (от края экрана), `x` `y` (начало), `on`, `id`, `zone`, `screen`, `sheet`, `scrolled`, `cancel`. На ПК — перетаскивание мышью |
 | `panel.open` / `panel.tab` | экран стал передним (`name`, `again`, `top`, `tab`) или лист открыт (`name` — quickAdd · lineSheet · priceSheet · confirm… · sheet); вкладка экрана (`tab` из `SCREEN_TABS`) |
 | `panel.ready` | экран или лист закончил появляться: `ms` от открытия |
-| `panel.close` | лист ушёл: `ms` (сколько был открыт), `taps`, `typed`, `unsaved` (поля с набранным и не сохранённым), `how` (x · backdrop · back · swipe · enter · escape · action · app) |
-| `field.focus` / `field.blur` | `id`, `type`, `mode`, `readOnly`, `zone`, `sheet` / `to`: field · control · none |
-| `field.typed` | при уходе из поля: `ms`, `inputs`, `ins` / `del` (знаков вставлено / стёрто — числа, не текст), `types` (inputType: insertText · deleteContentBackward · insertFromPaste · insertReplacementText…), `latMid` / `latMax` (мс от нажатия до кадра с буквой), `appChanges` |
+| `panel.close` | лист ушёл: `ms` (сколько был открыт), `taps`, `typed`, `unsaved` (поля с набранным и не сохранённым), `left` (знаков в них), `how` (x · backdrop · back · swipe · enter · escape · action · app; swipe — по жесту вниз за 1,5 с) |
+| `field.focus` / `field.blur` | `id`, `type`, `mode`, `readOnly`, `zone`, `sheet`, `afterTap` (мс после щелчка касания), `afterHold` / `framesAfterHold` (мс и кадры после держателя клавиатуры), `cam` (камера приложения ещё взята) / `to`: field · control · none, `by`: app (`blur()` приложения) · gone (поле убрано) · moved (фокус ушёл на другое) · outside (ни то ни другое: «Готово» клавиатуры, телефон) |
+| `field.typed` | при уходе из поля: `ms`, `inputs`, `ins` / `del` (знаков вставлено / стёрто — числа, не текст), `types` (inputType: insertText · deleteContentBackward · insertFromPaste · insertReplacementText…), `latMid` / `latMax` (мс от нажатия до кадра с буквой), `appChanges`, `left` (знаков в поле при уходе) |
 | `field.lag` | буква появилась ≥ 100 мс после нажатия: `ms`, `type` |
 | `field.appChange` | текст поля изменило приложение, не клавиша: `delta` (знаков), `sinceInput`, `sinceTap`, `afterEnter`, `focused`, `where` |
 | `viewport` | `src`, `vw` `vh` `vTop` `vLeft` `pageTop` `scale`, `iw` `ih`, `ch`, `gap`, `cover` (сколько раскладки закрыто снизу), `appKb` |
 | `layout` | `why`; рамки `[x, y, w, h]`: `sheet`, `sheetHead`, `sheetBar`, `field`, `nav`, `bottom`, `tabBar`, `plus`; `vvTop` `vvH` `ih` |
 | `scroll` / `scroll.jump` | `id`, `kind`, `screen`/`sheet`, `top` / список сдвинулся сам: `from`, `to`, `by`, `during` (что шло в 0,6 с до: touch · scroll · panel · typing · keyboard · save) |
-| `frames` | пачка опоздавших кадров: `from`, `ms`, `frames`, `long`, `dropped`, `worst`, `during` (… · idle) |
+| `frames` | пачка опоздавших кадров: `from`, `ms`, `frames`, `long`, `dropped`, `worst`, `worstAt` (когда начался худший), `worstDuring` (что шло тогда), `during` (… · idle) |
 | `frames.sum` | при «Стоп»: `frames`, `long`, `dropped`, `worst`, `base` (обычный кадр, мс: 16,7 — 60 Гц, 8,3 — 120 Гц) |
 | `input.slow` | медленное взаимодействие по браузеру (Event Timing, ≥ 64 мс; одно на касание): `name`, `ms`, `delay`, `proc`, `present`, `ctl`, `zone`, `at`, `n` |
 | `loaf` | кадр ≥ 100 мс по браузеру (Long Animation Frames): `ms`, `block`, `script`, `layout`, `at` |
@@ -151,7 +152,8 @@ node scripts/diag-read.cjs <файл.json> --json          # разбор JSON-�
 сдвиг списка скриптом — `scroll.jump`, четыре касания в одно место — `rageTap`; раздел показывает «Что заметила запись» и две
 отметки; ни VIN, номера, телефона, ни одной из ~70 строк демо-данных, ни текста ошибки в файле, `dropped` 0; прерванная запись
 (перезагрузка через 16 с) — «прервана», сохраняется с разбором. Клавиатуру iPhone, датчик движения и отсутствие Event Timing в
-Safari Chromium не играет — проверит запись владельца.
+Safari Chromium не играет — проверит запись владельца. v1.41.1: `key` известной кнопки, `by` у ухода из поля, `afterTap`,
+`worstAt`, `left` у закрытого листа — в файле; ожидание демо целиком, машина «В работе» (первая на доске — запись).
 
 ## Как удалить
 

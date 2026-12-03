@@ -83,6 +83,11 @@ export function useSheetSwipe(enabled: boolean) {
         const overlay = overlayOf(c);
         const dim = overlay?.animate([{ opacity: getComputedStyle(overlay).opacity }, { opacity: 0 }], { duration: Math.min(ms, 280), easing: 'ease-out', fill: 'forwards' });
         if (dim) dims.set(c, dim);
+        // Flung away, the sheet takes no more taps (v1.41.1, the owner's recording of 03/12: the dim, faded already, stayed
+        // over the screen until the sheet had slid out and Mantine's own way out had run — ~0.7 s; a long press on «＋» right
+        // after the flick landed on it and did nothing). A flick is not a tap: nothing of a double tap to hold back here.
+        if (overlay) overlay.style.pointerEvents = 'none';
+        c.style.pointerEvents = 'none';
       }
       a.finished.then(
         () => {
@@ -94,12 +99,16 @@ export function useSheetSwipe(enabled: boolean) {
           if (shut) {
             // Out of sight already: Mantine's own way out (to 100 %, fading) has nothing left to show.
             c.style.opacity = '0';
+            // Mantine's `out` says "closing" by its own `pointer-events: none` (read below): not by ours.
+            c.style.pointerEvents = '';
             close!.click();
             // The sheet did not close after all (it asks about unsaved changes first): it comes back up.
             window.setTimeout(() => {
               if (!c.isConnected || getComputedStyle(c).pointerEvents === 'none') return;
               c.style.opacity = '';
-              for (const x of overlayOf(c)?.getAnimations() ?? []) x.cancel();
+              const overlay = overlayOf(c);
+              if (overlay) overlay.style.pointerEvents = '';
+              for (const x of overlay?.getAnimations() ?? []) x.cancel();
               const back = c.animate([{ transform: `translateY(${to}px)` }, { transform: 'translateY(0)' }], { duration: 320, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
               place(c, 0);
               void back.finished.then(() => (c.style.transition = ''), () => undefined);

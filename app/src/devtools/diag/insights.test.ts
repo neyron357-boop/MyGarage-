@@ -168,6 +168,78 @@ describe('diagnostics reading: smoothness, the page by itself, the person\'s mar
   });
 });
 
+describe('diagnostics reading: the fourth recording (03/12, 17:10)', () => {
+  it('a tap beside a control is no miss when the phone put it on the control, nor when the finger scrolled', () => {
+    const near = E(1000, 'tap.down', { ctl: 'none', x: 75, y: 367, near: 'chip', nearDist: 8 });
+    const still = E(1050, 'tap.up', { ctl: 'none', held: 48, moved: 0 });
+    expect(kinds([...start, near, still])).toContain('nearMiss');
+    // the iPhone moved it onto the chip: its click is the chip's
+    expect(kinds([...start, near, still, E(1100, 'tap.click', { id: 'c9', ctl: 'chip' })])).not.toContain('nearMiss');
+    // the start of a scroll, not a tap
+    expect(kinds([...start, near, E(2500, 'tap.up', { ctl: 'none', held: 1500, moved: 447 })])).not.toContain('nearMiss');
+  });
+
+  it('a control moved under a still tap — not under a finger that scrolled or slid it', () => {
+    const tap = (shift: number, moved: number, held: number) => [...start, E(1000, 'tap.down', { id: 'c1', ctl: 'button' }), E(1060, 'tap.up', { id: 'c1', ctl: 'button', held, moved, shift })];
+    expect(one(tap(177, 0, 93), 'targetMoved')?.sev).toBe(2);
+    expect(kinds(tap(35, 70, 349))).not.toContain('targetMoved');
+    expect(kinds(tap(312, 262, 2668))).not.toContain('targetMoved');
+  });
+
+  it('a tap the dim of a sheet already going took: flung down, then the dim tapped; or the dim gone under the finger', () => {
+    const flung = [...start, E(100, 'panel.open', { kind: 'sheet', name: 'sheet', id: 'p2' }), E(1300, 'gesture', { kind: 'swipe', dir: 'down', sheet: 'p2' })];
+    const s = one([...flung, E(1900, 'tap.down', { id: 'c5', ctl: 'backdrop' }), E(3300, 'tap.up', { id: 'c5', ctl: 'backdrop', held: 1394, moved: 0, gone: true })], 'eatenTap');
+    expect(s?.t).toBe(1900);
+    expect(s?.ms).toBe(1394);
+    // a dim tapped to close a sheet: its own tap, nothing eaten
+    expect(kinds([...start, E(100, 'panel.open', { kind: 'sheet', id: 'p2' }), E(2000, 'tap.down', { id: 'c5', ctl: 'backdrop' }), E(2060, 'tap.up', { id: 'c5', ctl: 'backdrop', held: 60, moved: 0, gone: false })])).not.toContain('eatenTap');
+  });
+
+  it('no keyboard for a field focused right after a tap, the sheet seen a moment later (the expense sheet after the camera)', () => {
+    const ev = [
+      ...start,
+      E(50, 'viewport', { cover: 0, scale: 1 }),
+      E(99918, 'tap.down', { id: 'c40', ctl: 'sheetButton' }),
+      E(100044, 'tap.click', { id: 'c40', ctl: 'sheetButton' }),
+      E(100054, 'field.focus', { id: 'f5', type: 'holder' }),
+      E(100113, 'field.focus', { id: 'f11', type: 'text', mode: 'decimal', afterTap: 69, afterHold: 59, framesAfterHold: 1 }),
+      E(100169, 'panel.open', { kind: 'sheet', name: 'sheet', id: 'p19' }),
+      E(102000, 'field.blur', { id: 'f11', to: 'none', by: 'app' }),
+    ];
+    const s = one(ev, 'noKeyboard');
+    expect(s?.ms).toBe(59);
+    expect(s?.n).toBe(1);
+    // the field only passed through (blurred at once): no
+    expect(kinds([...ev.slice(0, -1), E(100300, 'field.blur', { id: 'f11', to: 'field' })])).not.toContain('noKeyboard');
+  });
+
+  it('the keyboard put away from outside the page (its own «Готово») is no lost cursor; the app\'s blur() is', () => {
+    const base = [...start, E(50, 'viewport', { cover: 336 }), E(100, 'field.focus', { id: 'f1', type: 'text' })];
+    expect(kinds([...base, E(3000, 'field.blur', { id: 'f1', to: 'none', by: 'outside' })])).not.toContain('focusLost');
+    expect(kinds([...base, E(3000, 'field.blur', { id: 'f1', to: 'none', by: 'app' })])).toContain('focusLost');
+  });
+
+  it('typed and deleted again — nothing lost; what the fields still held — lost', () => {
+    const close = (left: number, how: string) => [...start, E(100, 'panel.open', { kind: 'sheet', id: 'p2' }), E(5000, 'panel.close', { kind: 'sheet', name: 'sheet', id: 'p2', ms: 4900, taps: 1, typed: 8, unsaved: 8, left, how })];
+    expect(kinds(close(0, 'backdrop'))).not.toContain('typedLost');
+    expect(one(close(4, 'swipe'), 'typedLost')?.n).toBe(4);
+    expect(one(close(3, 'x'), 'typedLost')?.sev).toBe(1);
+  });
+
+  it('a freeze is put at its worst frame, with what went on then', () => {
+    const f = E(41871, 'frames', { from: 37617, ms: 3751, frames: 204, long: 15, dropped: 57, worst: 395, worstAt: 39020, worstDuring: ['typing'], during: ['touch', 'keyboard'] });
+    const s = one([...start, f], 'freeze');
+    expect(s?.t).toBe(39020);
+    expect(s?.sev).toBe(3);
+    expect(one([...start, { ...f, worstDuring: ['idle'] }], 'freeze')?.sev).toBe(2);
+  });
+
+  it('a signal carries the key of the button its tap was on', () => {
+    const ev = [...start, E(1000, 'tap.down', { id: 'c1', ctl: 'button', key: 'common.save' }), E(1060, 'tap.up', { id: 'c1', ctl: 'button', held: 60, moved: 0, shift: 40 })];
+    expect(one(ev, 'targetMoved')?.key).toBe('common.save');
+  });
+});
+
 describe('diagnostics reading: the summary', () => {
   it('time on each screen, taps, answers, frames, saves', () => {
     const ev = [

@@ -129,10 +129,14 @@ export function insightsOf(events: E[], env: Partial<DiagEnv> = {}): Insights {
     add(u.t, 'noClick', 2, { ctl, id: str(u.id), sig: d ? str(d.sig) : null });
   }
 
-  // A tap on nothing right next to a control.
+  // A tap on nothing right next to a control: a still, short touch (v1.41.1 — not the start of a scroll or a swipe), whose
+  // click did not land on a control after all (the iPhone moves a near tap onto the control nearby: then nothing missed).
   for (let i = 0; i < downs.length; i++) {
     const d = downs[i];
     if (d.ctl !== 'none' || !str(d.near) || (num(d.nearDist) ?? 99) > 16) continue;
+    const u = ups.find((x) => x.t >= d.t && x.ctl === 'none' && x.t - d.t <= 3000);
+    if (u && (u.cancel || (num(u.moved) ?? 0) > 10 || (num(u.held) ?? 0) >= 700)) continue;
+    if (clicks.some((c) => c.t >= d.t && c.t - d.t <= 500 && str(c.ctl) && c.ctl !== 'none' && c.ctl !== 'keyEnter' && c.ctl !== 'keyEscape')) continue;
     const next = downs[i + 1];
     const corrected = !!next && next.t - d.t <= 2500 && next.ctl === d.near;
     add(d.t, 'nearMiss', corrected ? 2 : 1, { ctl: str(d.near), n: num(d.nearDist) });
@@ -165,11 +169,22 @@ export function insightsOf(events: E[], env: Partial<DiagEnv> = {}): Insights {
     roLast = d.t;
   }
 
-  // What the finger pressed moved under it.
+  // What the finger pressed moved under it — a still, short tap (v1.41.1: a finger that scrolled or slid moved it itself).
   for (const u of ups) {
     const sh = num(u.shift);
-    if (sh === null || sh < 8) continue;
+    if (sh === null || sh < 8 || u.cancel || (num(u.moved) ?? 0) > 10 || (num(u.held) ?? 0) >= 700) continue;
     add(u.t, 'targetMoved', sh >= 20 ? 2 : 1, { ctl: str(u.ctl), id: str(u.id), n: sh });
+  }
+
+  // A tap that the dim of a sheet already going took (v1.41.1, the owner's recording of 03/12: a sheet swiped away, the dim
+  // faded — still there, it took the long press on «＋» that came next, and the press did nothing): the dim left the page
+  // under the finger, or it was tapped just after its sheet was flung down.
+  for (const u of ups) {
+    if (u.ctl !== 'backdrop') continue;
+    const d = [...downs].reverse().find((x) => x.t <= u.t && x.id === u.id);
+    const at = d ? d.t : u.t - (num(u.held) ?? 0);
+    const flung = of('gesture').some((g) => g.dir === 'down' && str(g.sheet) && g.t <= at && at - g.t <= 1500);
+    if (u.gone || flung) add(at, 'eatenTap', 2, { ctl: 'backdrop', id: str(u.id), ms: num(u.held) });
   }
 
   /* ---- how soon the screen answered ---- */
@@ -190,8 +205,12 @@ export function insightsOf(events: E[], env: Partial<DiagEnv> = {}): Insights {
     const worst = num(f.worst) ?? 0;
     const during = Array.isArray(f.during) ? (f.during as string[]) : [];
     const moving = during.some((x) => MOTION.includes(x));
-    const at = num(f.from) ?? f.t;
-    if (worst >= 250) add(at, 'freeze', moving ? 3 : 2, { ms: Math.round(worst), n: num(f.dropped) });
+    // v1.41.1: where the worst frame was (a burst may last seconds), and what went on at that frame
+    const at = num(f.worstAt) ?? num(f.from) ?? f.t;
+    if (worst >= 250) {
+      const then = Array.isArray(f.worstDuring) ? (f.worstDuring as string[]) : during;
+      add(at, 'freeze', then.some((x) => MOTION.includes(x)) ? 3 : 2, { ms: Math.round(worst), n: num(f.dropped) });
+    }
     else if (moving && (worst >= 50 || (num(f.dropped) ?? 0) >= 4)) add(at, 'jank', worst >= 100 ? 2 : 1, { ms: Math.round(worst), n: num(f.dropped) });
   }
   for (const s of of('shift')) {
@@ -224,12 +243,20 @@ export function insightsOf(events: E[], env: Partial<DiagEnv> = {}): Insights {
       continue;
     }
     if (!phone || blurSoon) continue;
+    // The field stayed focused a while (a field the keyboard did not come for, not one passed through).
+    const kept = !of('field.blur').some((b) => b.id === f.id && b.t > f.t && b.t - f.t < 1000);
+    if (!kept) continue;
     const tapped = downs.some((d) => d.id === f.id && f.t - d.t >= 0 && f.t - d.t <= 800);
-    const sheetJustOpened = of('panel.open').some((p) => p.kind === 'sheet' && f.t - p.t >= 0 && f.t - p.t <= 1500);
-    if (tapped || sheetJustOpened) add(f.t, 'noKeyboard', 3, { ctl: 'field', id: str(f.id) });
+    // v1.41.1: the sheet is seen a moment after its field took the focus (03/12: the expense sheet after the camera)
+    const sheetJustOpened = of('panel.open').some((p) => p.kind === 'sheet' && f.t - p.t >= -400 && f.t - p.t <= 1500);
+    const afterTap = num(f.afterTap);
+    if (tapped || sheetJustOpened || (afterTap !== null && afterTap <= 800))
+      add(f.t, 'noKeyboard', 3, { ctl: 'field', id: str(f.id), ms: num(f.afterHold), n: num(f.framesAfterHold) });
   }
   for (const b of of('field.blur')) {
     if (b.to !== 'none') continue;
+    // v1.41.1: from outside the page (the keyboard's own «Готово», the phone) — the person put the keyboard away
+    if (b.by === 'outside') continue;
     const near = (names: string[], ms: number) => ev.some((e) => names.includes(e.e) && Math.abs(e.t - b.t) <= ms && e !== b);
     // The finger that took the cursor away: before the blur, or just after it (engines differ in which comes first).
     if (downs.some((d) => d.t - b.t <= 100 && b.t - d.t <= 500)) continue;
@@ -271,7 +298,9 @@ export function insightsOf(events: E[], env: Partial<DiagEnv> = {}): Insights {
     if (c.kind !== 'sheet') continue;
     const how = str(c.how);
     const away = how === 'x' || how === 'backdrop' || how === 'back' || how === 'swipe' || how === 'escape';
-    if (away && (num(c.unsaved) ?? 0) > 0) add(c.t, 'typedLost', 2, { sheet: str(c.name), n: num(c.unsaved) });
+    // v1.41.1: what the fields still held (typed and deleted again — nothing lost); files before it — the inputs
+    const lost = num(c.left) ?? num(c.unsaved) ?? 0;
+    if (away && lost > 0) add(c.t, 'typedLost', how === 'x' ? 1 : 2, { sheet: str(c.name), n: lost });
     else if (away && (num(c.ms) ?? 99999) < 1500 && !num(c.taps) && !num(c.typed)) add(c.t, 'quickClose', 1, { sheet: str(c.name), ms: num(c.ms) });
   }
   const screenOpens = of('panel.open').filter((p) => p.kind === 'screen');
@@ -333,6 +362,11 @@ export function insightsOf(events: E[], env: Partial<DiagEnv> = {}): Insights {
     if (b.t - a.t < 12000 || !sheetAt(a.t + 1)) continue;
     if (b.e === 'tap.down' && (b.ctl === 'sheetClose' || b.ctl === 'backdrop' || b.ctl === 'back')) add(a.t, 'stuck', 1, { ms: Math.round(b.t - a.t) });
   }
+
+  /* ---- which button (v1.41.1): the key of the tap behind a signal ---- */
+  const keyOfId = new Map<string, string>();
+  for (const d of downs) if (str(d.id) && str(d.key)) keyOfId.set(d.id as string, d.key as string);
+  for (const x of out) if (x.id && !x.key && keyOfId.has(x.id)) x.key = keyOfId.get(x.id);
 
   /* ---- marks, with what came before them ---- */
   out.sort((a, b) => a.t - b.t);

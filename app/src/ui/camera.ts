@@ -61,6 +61,14 @@ export function releaseCamera(stream: MediaStream | null | undefined, now = fals
   kept = { stream, timer: window.setTimeout(dropKept, KEEP_MS) };
 }
 
+/**
+ * The camera is taken now — kept with its picture off after it closed (above). Only read by «Диагностика iPhone» (v1.41.1:
+ * the receipt camera's × opened the expense sheet, its field had the focus and no keyboard came — with the camera kept).
+ */
+export function cameraKept(): boolean {
+  return !!kept && kept.stream.getVideoTracks().some((t) => t.readyState === 'live');
+}
+
 /** The back camera, 4:3 (the whole sensor), up to 1920 px on the long side — as the walk-around camera took. */
 export async function openBackCamera(): Promise<MediaStream> {
   const again = takeKept();

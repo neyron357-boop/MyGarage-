@@ -36,11 +36,13 @@ export function useKeyboardHarmony(enabled: boolean) {
     if (!enabled) return;
     let start: { x: number; y: number; scroller: Element | null; moved: boolean } | null = null;
 
-    // ×, the dim, a pull from a sheet's top: the keyboard goes with the sheet (a real tap and the swipe's own click).
+    // The dim, a pull from a sheet's top: the keyboard goes with the sheet as the finger comes down. Not × (v1.41.1, the
+    // owner's recording of 03/12: the keyboard, going on the finger's down, took the sheet 177 px lower — the × went from
+    // under the finger, its tap never clicked, every × needed a second tap): × takes it down on its click, below.
     const onDown = (e: PointerEvent) => {
       const t = e.target as Element | null;
       if (!t?.closest || !typing()) return;
-      if (t.closest('.mantine-Modal-close, .mantine-Modal-overlay, .mantine-Drawer-close, .mantine-Drawer-overlay, [data-sheet-close]')) return dropKeyboard();
+      if (t.closest('.mantine-Modal-overlay, .mantine-Drawer-overlay')) return dropKeyboard();
       // a sheet's top (its grab handle): the pull that closes it
       if (t.closest('.mg-sheet .mantine-Modal-header') && !t.closest('button, a, input, textarea, select')) return dropKeyboard();
     };

@@ -99,8 +99,8 @@ for (const k of others) {
   const worst = Math.max(...all.map((x) => x.sev));
   console.log(`  ${SEV[worst].padEnd(2)} ${k} ×${ins.count[k]}`);
   for (const x of all.slice(0, 6)) {
-    const where = [x.screen, x.sheet, x.ctl, x.id].filter(Boolean).join(' · ');
-    const how = [x.ms !== undefined && ms(x.ms), x.n !== undefined && `n ${x.n}`].filter(Boolean).join(' · ');
+    const where = [x.screen, x.sheet, x.ctl, x.key, x.id].filter(Boolean).join(' · ');
+    const how = [x.ms !== undefined && x.ms !== null && ms(x.ms), x.n !== undefined && x.n !== null && `n ${x.n}`].filter(Boolean).join(' · ');
     console.log(`       ${clock(x.t)}  ${where}${how ? `  (${how})` : ''}`);
   }
   if (all.length > 6) console.log(`       … ${all.length - 6} more`);
