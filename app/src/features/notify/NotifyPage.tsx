@@ -350,7 +350,7 @@ export function NotifyPage() {
       </div>
 
       <SheetFor value={rule}>{(k, o) => <RuleSheet kind={k} rule={s.rules[k]} opened={o} onClose={() => setRule(null)} onChange={(r) => save({ rules: { ...s.rules, [k]: r } })} />}</SheetFor>
-      <SheetFor value={reminder}>{(v, o) => <ReminderSheet opened={o} onClose={() => setReminder(null)} reminder={v.r} />}</SheetFor>
+      <SheetFor value={reminder} keyboard>{(v, o) => <ReminderSheet opened={o} onClose={() => setReminder(null)} reminder={v.r} />}</SheetFor>
     </>
   );
 }

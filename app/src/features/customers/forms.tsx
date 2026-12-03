@@ -12,6 +12,7 @@ import { Fold } from '../../ui/Fold';
 import { haptic } from '../../ui/haptics';
 import { PlateInput } from '../../ui/PlateInput';
 import { useAction, useScreenLiveQuery } from '../../ui/hooks';
+import { useKeyboardOnOpen } from '../../ui/keyboard';
 
 export const EMPTY_CUSTOMER: CustomerInput = {
   name: '',
@@ -197,6 +198,8 @@ export function CustomerModal({
 }) {
   const { t } = useTranslation();
   const { run, busy } = useAction();
+  // Its phone or name takes the keyboard as it opens (ui/keyboard.ts, v1.40.4).
+  useKeyboardOnOpen(opened);
   const [v, setV] = useState<CustomerInput>(EMPTY_CUSTOMER);
   useEffect(() => {
     // The phone shown as the header shows it, «+971 50 123 4567» (Л3: «+971501234567» in the field); saving makes it E.164 again.

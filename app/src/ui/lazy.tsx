@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { useKeyboardOnOpen } from './keyboard';
 
 /**
  * A sheet that is not there until it is first opened: the screen it belongs to renders without it (a job
@@ -11,7 +12,9 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react';
  *
  *   <LazySheet opened={open}>{(o) => <SomeSheet opened={o} … />}</LazySheet>
  */
-export function LazySheet({ opened, warm, children }: { opened: boolean; warm?: boolean; children: (opened: boolean) => ReactNode }) {
+export function LazySheet({ opened, warm, keyboard, children }: { opened: boolean; warm?: boolean; keyboard?: boolean; children: (opened: boolean) => ReactNode }) {
+  // Its field takes the keyboard as it opens: the tap holds it (ui/keyboard.ts, v1.40.4).
+  useKeyboardOnOpen(opened && !!keyboard);
   const [mounted, setMounted] = useState(opened);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -41,7 +44,9 @@ const EXIT_MS = 450;
  *
  *   <SheetFor value={pay}>{(kind, o) => <PaymentModal opened={o} kind={kind} … />}</SheetFor>
  */
-export function SheetFor<T>({ value, children }: { value: T | null | undefined | false; children: (value: T, opened: boolean) => ReactNode }) {
+export function SheetFor<T>({ value, keyboard, children }: { value: T | null | undefined | false; keyboard?: boolean | ((value: T) => boolean); children: (value: T, opened: boolean) => ReactNode }) {
+  // Its field takes the keyboard as it opens (for this value): the tap holds it (ui/keyboard.ts, v1.40.4).
+  useKeyboardOnOpen(!!value && (typeof keyboard === 'function' ? keyboard(value) : !!keyboard));
   const [held, setHeld] = useState<T | undefined>(value || undefined);
   const [shown, setShown] = useState(false);
   // Each opening is a sheet of its own: reopened while the last one is still sliding out, it must not be

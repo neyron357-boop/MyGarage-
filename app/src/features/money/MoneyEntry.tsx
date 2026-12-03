@@ -49,6 +49,7 @@ import { Fold } from '../../ui/Fold';
 import { haptic } from '../../ui/haptics';
 import { useAction, useLang, useScreenLiveQuery } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
+import { useKeyboardOnOpen } from '../../ui/keyboard';
 import { useLongPress } from '../../ui/longPress';
 import { OwedToField } from './OwedTo';
 import { PaperLines } from './PaperLines';
@@ -771,6 +772,8 @@ export interface EntryPreset {
  */
 export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClose: () => void; preset?: EntryPreset }) {
   const { t } = useTranslation();
+  // The amount takes the keyboard as the sheet opens: the tap that opened it holds it (ui/keyboard.ts, v1.40.4).
+  useKeyboardOnOpen(opened);
   const lang = useLang();
   const { run, busy } = useAction();
   // One fixed order of the categories (v0.99, audit Ф11): by use they moved from one day to the next, and the hand could

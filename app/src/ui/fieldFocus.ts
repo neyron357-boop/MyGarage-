@@ -8,7 +8,7 @@
  * goes back to the field. A tap or a key moves it as before (Tab, a button, a chip that takes the focus).
  */
 
-const TYPING =
+export const TYPING =
   'input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]):not([type=reset]):not([type=file]):not([type=hidden]), textarea, [contenteditable="true"]';
 const SHEET = '.mantine-Modal-content, .mantine-Drawer-content';
 /** A finger or a key this recently moved the focus itself. */

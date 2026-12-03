@@ -309,7 +309,7 @@ export function DebtorList({ debtors }: { debtors: Debtor[] }) {
           <DebtorCard key={d.customer.id} d={d} onPay={(customerId, m) => setPay(m ? { debt: { customerId, months: [m.month] }, amountFils: m.dueFils } : { debt: { customerId } })} />
         ))}
       </Stack>
-      <SheetFor value={pay}>{(p, o) => <EntrySheet opened={o} onClose={() => setPay(null)} preset={p} />}</SheetFor>
+      <SheetFor value={pay} keyboard>{(p, o) => <EntrySheet opened={o} onClose={() => setPay(null)} preset={p} />}</SheetFor>
     </>
   );
 }
@@ -618,7 +618,7 @@ export function CreditorList({ creditors, loose, cats, onOpen }: { creditors: Cr
         ))}
         {loose.length > 0 && <CompanyDebtList list={loose} cats={cats} onOpen={onOpen} />}
       </Stack>
-      <SheetFor value={pay}>{(p, o) => <SupplierPaySheet c={p.c} months={p.months} opened={o} onClose={() => setPay(null)} />}</SheetFor>
+      <SheetFor value={pay} keyboard={(p) => !p.months.length}>{(p, o) => <SupplierPaySheet c={p.c} months={p.months} opened={o} onClose={() => setPay(null)} />}</SheetFor>
       <SheetFor value={contact?.lender}>{(l, o) => <LenderSheet lender={l} opened={o} onClose={() => setContact(null)} />}</SheetFor>
     </>
   );

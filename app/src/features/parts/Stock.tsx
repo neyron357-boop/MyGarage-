@@ -141,7 +141,7 @@ export function StockTab() {
           <List animate>{gone.map(row)}</List>
         </>
       )}
-      <SheetFor value={open}>{(v, opened) => <StockSheet part={v === 'new' ? undefined : v} opened={opened} onClose={() => setOpen(null)} />}</SheetFor>
+      <SheetFor value={open} keyboard={(v) => v === 'new'}>{(v, opened) => <StockSheet part={v === 'new' ? undefined : v} opened={opened} onClose={() => setOpen(null)} />}</SheetFor>
     </Stack>
   );
 }

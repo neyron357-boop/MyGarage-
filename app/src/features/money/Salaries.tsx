@@ -237,7 +237,7 @@ export function SalariesTab() {
       <Button variant="light" leftSection={<IconPlus size={18} />} w="fit-content" onClick={() => setAdding(newEmployee())} data-staff-add>
         {t('salary.add')}
       </Button>
-      <SheetFor value={pay}>{(p, o) => <SalaryPaySheet opened={o} employeeId={p.employeeId} kind={p.kind} month={month} onClose={() => setPay(null)} />}</SheetFor>
+      <SheetFor value={pay} keyboard={(p) => p.kind !== 'salary'}>{(p, o) => <SalaryPaySheet opened={o} employeeId={p.employeeId} kind={p.kind} month={month} onClose={() => setPay(null)} />}</SheetFor>
       <SheetFor value={adding}>{(e, o) => <EmployeeSheet opened={o} employee={e} onClose={() => setAdding(null)} />}</SheetFor>
     </Stack>
   );

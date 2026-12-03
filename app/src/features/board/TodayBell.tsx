@@ -349,7 +349,7 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
           {t('reminder.add')}
         </button>
       </Modal>
-      <SheetFor value={reminder}>{(v, o) => <ReminderSheet opened={o} onClose={() => setReminder(null)} reminder={v.r} />}</SheetFor>
+      <SheetFor value={reminder} keyboard>{(v, o) => <ReminderSheet opened={o} onClose={() => setReminder(null)} reminder={v.r} />}</SheetFor>
       <SheetFor value={snoozing}>
         {(task, o) => (
           <Modal opened={o} onClose={() => setSnoozing(null)} title={t('today.snooze')}>

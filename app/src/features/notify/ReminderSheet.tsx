@@ -12,6 +12,7 @@ import { PlateText, undoToast } from '../../ui/components';
 import { DateTimeField } from '../../ui/DateFields';
 import { haptic } from '../../ui/haptics';
 import { useAction, useScreenLiveQuery } from '../../ui/hooks';
+import { useKeyboardOnOpen } from '../../ui/keyboard';
 
 const REPEATS: (Reminder['repeat'] | undefined)[] = [undefined, 'day', 'week', 'month'];
 
@@ -22,6 +23,8 @@ const REPEATS: (Reminder['repeat'] | undefined)[] = [undefined, 'day', 'week', '
  */
 export function ReminderSheet({ opened, onClose, orderId, reminder }: { opened: boolean; onClose: () => void; orderId?: string; reminder?: Reminder }) {
   const { t } = useTranslation();
+  // Its words take the keyboard as it opens (ui/keyboard.ts, v1.40.4).
+  useKeyboardOnOpen(opened);
   const navigate = useNavigate();
   const { run, busy } = useAction();
   const [text, setText] = useState('');

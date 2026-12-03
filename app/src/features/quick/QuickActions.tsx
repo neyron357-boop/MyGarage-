@@ -22,6 +22,7 @@ import { jobQuickNow, type JobQuick } from '../../ui/jobQuick';
 import { addSnap } from '../../services/snaps';
 import { SnapCamera } from './SnapCamera';
 import { undoToast } from '../../ui/components';
+import { holdKeyboard } from '../../ui/keyboard';
 
 /*
  * Quick actions of «＋» (v0.28): a tap is a new job, as always; a press held, or a swipe up from it, brings the actions
@@ -114,7 +115,11 @@ export function useQuickActions(live = false) {
     } else if (k === 'out') {
       if (slide && live && liveCameraAvailable()) setCam('receipt');
       else receiptInput.current?.click();
-    } else if (k === 'in') setSheet({ kind: k });
+    } else if (k === 'in') {
+      // Its amount takes the keyboard as the sheet opens: held in the very touch (a slide ends on a touchend — ui/keyboard.ts).
+      holdKeyboard();
+      setSheet({ kind: k });
+    }
     else if (k === 'snap') {
       // v1.22 (the owner: «мультиснимок, а также видео»): the app's camera, photos and videos one after another — a tap too; no
       // camera of the app (plain http, a PC) — the phone's own / the file picker, several at once.
@@ -192,7 +197,7 @@ export function useQuickActions(live = false) {
           <span>{t('ai.receiptReading')}</span>
         </div>
       )}
-      <SheetFor value={sheet}>{(s, o) => <EntrySheet opened={o} onClose={() => setSheet(null)} preset={s} />}</SheetFor>
+      <SheetFor value={sheet} keyboard>{(s, o) => <EntrySheet opened={o} onClose={() => setSheet(null)} preset={s} />}</SheetFor>
       <SheetFor value={recorded}>{(r, o) => <RecordedExpense id={r.id} others={r.others} opened={o} onClose={() => setRecorded(null)} />}</SheetFor>
     </>
   );

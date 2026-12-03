@@ -300,7 +300,7 @@ export function CustomerMonthsPage() {
           ) : null
         }
       />
-      <SheetFor value={pay}>{(p, o) => <EntrySheet opened={o} onClose={() => setPay(null)} preset={p} />}</SheetFor>
+      <SheetFor value={pay} keyboard>{(p, o) => <EntrySheet opened={o} onClose={() => setPay(null)} preset={p} />}</SheetFor>
       <SheetFor value={history}>{(h, o) => <HistorySheet h={h} opened={o} onClose={() => setHistory(null)} />}</SheetFor>
       <ConfirmModal
         opened={!!unlock}

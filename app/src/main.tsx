@@ -21,6 +21,7 @@ import { armSound } from './ui/sound';
 armSound();
 import { installTapGuard } from './ui/tapGuard';
 import { installFieldFocusGuard } from './ui/fieldFocus';
+import { installKeyboardHold } from './ui/keyboard';
 import { installFadeRows } from './ui/fadeRows';
 import { installVirtualHistory } from './ui/virtualHistory';
 import { startNotifyPlan } from './services/notify';
@@ -72,6 +73,8 @@ async function start() {
   installTapGuard();
   // A field a sheet focused keeps the focus when the sheet's focus trap opens (v1.40.3).
   installFieldFocusGuard();
+  // The keyboard a tap holds up for a sheet's field: the field takes it a frame later (v1.40.4).
+  installKeyboardHold();
   // A sideways row of chips scrolled from its start fades at its left edge too (К8).
   installFadeRows();
   try {

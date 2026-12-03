@@ -13,6 +13,7 @@ import { useAction, useScreenLiveQuery } from '../../ui/hooks';
 import { LazySheet } from '../../ui/lazy';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { usePhotoPick } from '../../ui/photoPick';
+import { useKeyboardOnOpen } from '../../ui/keyboard';
 
 /*
  * The car's mileage on this visit (v0.44): a chip among the job card's chips — a tap takes the odometer's photo (a
@@ -129,6 +130,8 @@ export function OdometerChip({ order, open }: { order: JobFor; open: boolean }) 
 /** The mileage's sheet: made anew each time it opens (what was typed last time is not there). */
 function OdometerSheet({ order, photoId, opened, onClose, onPhoto, reading: busy }: { order: JobFor; photoId?: string; opened: boolean; onClose: () => void; onPhoto: (files: File[]) => void; reading: boolean }) {
   const { t } = useTranslation();
+  // Without a photo the kilometres take the keyboard as it opens (ui/keyboard.ts, v1.40.4).
+  useKeyboardOnOpen(opened && !photoId);
   const [n, setN] = useState(0);
   const [was, setWas] = useState(opened);
   if (opened !== was) {

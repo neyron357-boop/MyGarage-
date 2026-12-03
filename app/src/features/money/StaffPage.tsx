@@ -182,8 +182,8 @@ export function StaffPage() {
           }
         />
       </Stack>
-      <SheetFor value={pay}>{(k, o) => <SalaryPaySheet opened={o} employeeId={e.id} kind={k} month={month} onClose={() => setPay(null)} />}</SheetFor>
-      <SheetFor value={holding && e.id}>{(eid, o) => <DeductionSheet opened={o} employeeId={eid} month={month} onClose={() => setHolding(false)} />}</SheetFor>
+      <SheetFor value={pay} keyboard={(k) => k !== 'salary'}>{(k, o) => <SalaryPaySheet opened={o} employeeId={e.id} kind={k} month={month} onClose={() => setPay(null)} />}</SheetFor>
+      <SheetFor value={holding && e.id} keyboard>{(eid, o) => <DeductionSheet opened={o} employeeId={eid} month={month} onClose={() => setHolding(false)} />}</SheetFor>
       <SheetFor value={editing && e}>{(emp, o) => <EmployeeSheet opened={o} employee={emp} onClose={() => setEditing(false)} />}</SheetFor>
       <SheetFor value={opened && 'entry' in opened ? opened.entry : null}>
         {(entry, o) => (

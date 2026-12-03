@@ -30,6 +30,7 @@ import { MonthField } from '../../ui/DateFields';
 import { useKeepTyped } from '../../ui/keepTyped';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
+import { useKeyboardOnOpen } from '../../ui/keyboard';
 import { stepMainTab } from '../../ui/mainSwipe';
 import { hintNavigation } from '../../ui/stack';
 import { useTabSwipe } from '../../ui/tabSwipe';
@@ -78,6 +79,8 @@ function CashTab() {
   const [amount, setAmount] = useState<number>();
   const [note, setNote] = useState('');
   const [closeOpen, setCloseOpen] = useState(false);
+  // The counted cash takes the keyboard as «Закрыть день» opens (ui/keyboard.ts, v1.40.4).
+  useKeyboardOnOpen(closeOpen);
   const [actual, setActual] = useState<number>();
   const [comment, setComment] = useState('');
   // Typed and not saved — not lost to a stray tap (v1.18.3, audit Д11).
