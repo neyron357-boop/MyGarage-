@@ -3662,5 +3662,14 @@ export const en: typeof ru = {
     receiptItems_other: '{{count}} lines',
     status: 'AI',
     off: 'Off',
+    downTitle: 'The AI is not working',
+    down: {
+      off: 'No Gemini key on the server',
+      key: 'The Gemini key was not accepted',
+      quota: 'Gemini’s limit is reached',
+      down: 'The models do not answer',
+    },
+    downNote: 'Names, receipts and suppliers’ answers go without the AI until it is back',
+    silentSince: 'Silent since {{time}}',
   },
 };

@@ -30,6 +30,7 @@ import { getSettings, saveSettings } from './settings';
 import { callJson, SyncError } from './sync/api';
 import { syncConfig } from './sync/config';
 import { filesBase, onServerSaid, onStreamBack } from './sync/engine';
+import { aiTrust } from './aiTrust';
 
 /*
  * The garage's WhatsApp on this device (v0.78): asked of the garage's server (server/src/whatsapp.mjs — the server is
@@ -1155,6 +1156,8 @@ export async function tagChats(ids: string[], tag: WaTag | null): Promise<void> 
   await db.transaction('rw', db.chatFacts, async () => {
     for (const id of ids) {
       const was = await db.chatFacts.get(id);
+      // v1.48 (audit У1): a chat's status the AI gave, put otherwise by hand — counted (the same status — the AI's word confirmed)
+      if ((was?.aiRole === 'customer' || was?.aiRole === 'supplier') && tag !== was.aiRole) aiTrust('roles', 'edited');
       if (tag && !was?.noRole) continue;
       const phone = was?.phone || store.chats.find((c) => c.id === id)?.phone || '';
       const { noRole: _no, ...rest } = was ?? { id, phone };

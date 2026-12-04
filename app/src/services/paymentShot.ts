@@ -8,6 +8,7 @@ import { bundleAmountDue, loadOrderBundle } from './orders';
 import { addProofs } from './proofs';
 import { oneAtATime } from './serial';
 import { chatOfPhone, fetchChatMessages, numberOnWa, waCan, waFileBlob } from './whatsapp';
+import { aiTrust } from './aiTrust';
 
 /*
  * A payment from the customer's screenshot (audit 27/11: «клиент присылает скрин перевода — менеджер переписывает сумму
@@ -114,6 +115,8 @@ export async function acceptPaymentShot(p: PaymentShotProposal): Promise<{ amoun
     const due = b ? Math.max(0, bundleAmountDue(b)) : 0;
     await db.orders.update(p.orderId, { payShotSeen: p.msgId });
     if (!(due > 0)) return undefined;
+    // v1.48 (audit У1): the AI's reading of the screenshot taken
+    aiTrust('payment', 'taken');
     const amountFils = Math.min(p.amountFils, due);
     const payment = await addPayment(p.orderId, { kind: 'payment', method: p.method, amountFils, reference: p.reference, date: p.date });
     try {
@@ -129,4 +132,6 @@ export async function acceptPaymentShot(p: PaymentShotProposal): Promise<{ amoun
 /** «×» — not this picture (not proposed again; a newer one is read). */
 export async function dismissPaymentShot(orderId: string, msgId: string): Promise<void> {
   await db.orders.update(orderId, { payShotSeen: msgId });
+  // v1.48 (audit У1): the proposal turned down
+  aiTrust('payment', 'undone');
 }

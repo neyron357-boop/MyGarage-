@@ -6,7 +6,7 @@ const VIN = 'JTDBR42E39J016456'; // a Toyota (JT…), model year 2009 (10th: 9)
 const empty = { make: '', model: '' };
 
 describe('a VIN read by the AI', () => {
-  const ai = { vin: VIN, make: 'TOYOTA', model: 'corolla', year: 2009, engine: '1.8L 4-cyl', body: 'sedan', confidence: 0.9, facts: { make: 'TOYOTA', year: '2009' } };
+  const ai = { vin: VIN, make: 'TOYOTA', model: 'corolla', year: 2009, engine: '1.8L 4-cyl', body: 'sedan', confidence: 0.95, facts: { make: 'TOYOTA', year: '2009' } };
   it('fills what the card is missing, in the catalogue’s spelling', () => {
     expect(vinFill(empty, VIN, ai, NOW)).toEqual({ make: 'Toyota', model: 'Corolla', year: 2009, engine: '1.8L 4-cyl', type: 'sedan' });
   });
@@ -25,6 +25,9 @@ describe('a VIN read by the AI', () => {
     expect(vinFill(empty, VIN, { ...ai, year: 1979 }, NOW).year).toBeUndefined();
     // Not sure enough, another VIN, not a VIN, a body not one of the app's.
     expect(vinFill(empty, VIN, { ...ai, confidence: 0.4 }, NOW)).toEqual({});
+    // v1.48 (the garage's own cars: the AI's wrong models came at 0.85–0.9): not surest — the VIN's own maker and year only
+    expect(vinFill(empty, VIN, { ...ai, confidence: 0.9 }, NOW)).toEqual({ make: 'Toyota', year: 2009 });
+    expect(vinFill(empty, VIN, { ...ai, confidence: 0.94 }, NOW).model).toBeUndefined();
     expect(vinFill(empty, VIN, { ...ai, vin: 'JTDBR42E39J016457' }, NOW)).toEqual({});
     expect(vinFill(empty, 'JTDBR42E39J01645', { ...ai, vin: 'JTDBR42E39J01645' }, NOW)).toEqual({});
     expect(vinFill(empty, VIN, { ...ai, body: 'hatchback' }, NOW).type).toBeUndefined();

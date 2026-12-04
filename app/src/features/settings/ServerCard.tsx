@@ -210,6 +210,12 @@ export function ServerCard() {
   useEffect(() => {
     if (config?.url) void aiStatus().then(setAi);
   }, [config?.url]);
+  // v1.48: since when the AI is silent — the time today, «вчера 18:40», else the day and time.
+  const sinceWhen = (iso: string) => {
+    const d = dayShort(iso);
+    const time = formatDateTime(iso).slice(11);
+    return d.word === 'today' ? time : d.word ? `${t(`common.${d.word}`)} ${time}` : `${d.text} ${time}`;
+  };
   // Only what the person must put right is said (v0.42.1): no network, the server starting again — tried again quietly.
   const errors: Record<string, string> = { revoked: t('sync.err.revoked'), main: t('sync.err.main'), update: t('sync.err.update') };
   if (!config)
@@ -266,8 +272,9 @@ export function ServerCard() {
             </span>
           }
         >
-          <Text size="sm" c={!ai?.on ? 'dimmed' : 'green'} data-ai-status>
-            {!ai ? '…' : !ai.on ? t('ai.off') : 'Gemini'}
+          {/* v1.48 (audit У4): silent since when and why — orange, the time in Dubai */}
+          <Text size="sm" c={!ai?.on ? 'dimmed' : ai.why ? 'orange' : 'green'} data-ai-status={ai?.why || undefined}>
+            {!ai ? '…' : !ai.on ? t('ai.off') : ai.why ? `${t('ai.silentSince', { time: ai.whyAt ? sinceWhen(ai.whyAt) : '' })} · ${t(`ai.down.${ai.why}`)}` : 'Gemini'}
           </Text>
         </FormRow>
         <FormRow label={t('sync.photos')}>

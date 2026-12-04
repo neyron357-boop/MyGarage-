@@ -7,7 +7,7 @@ import { dayShort, dubaiDate, whenParts } from '../../domain/dates';
 import { formatAed } from '../../domain/money';
 import { UNDO_MS } from '../../ui/components';
 import { useLang } from '../../ui/hooks';
-import { onAiNotice, type AiNotice } from '../../services/ai';
+import { onAiDown, onAiNotice, type AiNotice } from '../../services/ai';
 import { openRoute } from '../../ui/openRoute';
 import { chime } from '../../ui/sound';
 import { AiMark } from './Ai';
@@ -133,6 +133,28 @@ export function AiNotices() {
         });
       }),
     [t, lang],
+  );
+  // v1.48 (audit У4): the AI silent for a cause a person can put right (the key, Gemini's limit) — said once a day, plainly: no
+  // AI mark, no sound, nothing to undo.
+  useEffect(
+    () =>
+      onAiDown((why) =>
+        notifications.show({
+          id: `ai-down-${why}`,
+          // a plain card: not the AI's work (no AI frame)
+          autoClose: UNDO_MS,
+          message: (
+            <span className="ai-toast-body" data-ai-down={why}>
+              <span className="ai-toast-text">
+                <span className="ai-toast-title">{t('ai.downTitle')}</span>
+                <span className="ai-toast-main">{t(`ai.down.${why}`)}</span>
+                <span className="ai-toast-sub">{t('ai.downNote')}</span>
+              </span>
+            </span>
+          ),
+        }),
+      ),
+    [t],
   );
   return null;
 }

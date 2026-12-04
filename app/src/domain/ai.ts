@@ -63,6 +63,9 @@ export const sameModel = (a: string, b: string): boolean => {
  * the code repeats), the official decoder's year when it gave one. A car whose make is typed and is not the AI's keeps
  * its model too: one of them is wrong.
  */
+/** How sure the AI must be of a VIN's model (and of a make its maker code does not confirm) — v1.48, by the garage's own cars. */
+export const VIN_SUREST = 0.95;
+
 export function vinFill(car: CarFields, vin: string, ai: AiVin, now = new Date()): Partial<CarFields> {
   const out: Partial<CarFields> = {};
   if (!isVin(vin) || ai.vin !== vin || (ai.confidence ?? 0) < 0.6) return out;
@@ -70,15 +73,24 @@ export function vinFill(car: CarFields, vin: string, ai: AiVin, now = new Date()
   // The AI's make is not the VIN's maker: nothing it says about the car is taken.
   if (make && makeMatches(vin, make) === false) return out;
   if (make && car.make?.trim() && !same(canonicalMake(car.make), make)) return out;
-  if (make && !car.make?.trim()) out.make = make;
-  const theMake = car.make?.trim() || make;
-  if (ai.model?.trim() && !car.model?.trim() && theMake) out.model = titleCase(canonicalModel(theMake, ai.model.trim())).slice(0, 40);
+  /*
+   * v1.48 (the AI checked on the garage's own cars, `npm run ai:eval`: its wrong models — «Ertiga» said «Baleno», «Innova» —
+   * «Avanza», a Hilux's VIN — «Mitsubishi L200» — came at 0.85–0.9, its right ones at 0.95–0.99): a model, and a make the VIN's own
+   * maker code does not confirm, only when it is surest (the official decoder answers at 0.95). An empty field is better than a
+   * wrong car (v0.88).
+   */
+  const surest = (ai.confidence ?? 0) >= VIN_SUREST;
+  if (make && !car.make?.trim() && (surest || makeMatches(vin, make) === true)) out.make = make;
+  const theMake = car.make?.trim() || out.make || '';
+  if (ai.model?.trim() && !car.model?.trim() && theMake && surest) out.model = titleCase(canonicalModel(theMake, ai.model.trim())).slice(0, 40);
   const y = vinYear(vin, now);
   const factsYear = Number(ai.facts?.year) || undefined;
   if (ai.year && !car.year && y && (ai.year === y || ai.year === y - 30) && (!factsYear || factsYear === ai.year)) out.year = ai.year;
   // The card says another model than the AI (typed, or the garage's own car of the same VIN — v0.88): what the AI says
   // of the engine and the body is of another car.
   if (ai.model?.trim() && car.model?.trim() && !sameModel(canonicalModel(theMake, ai.model.trim()), canonicalModel(theMake, car.model.trim()))) return out;
+  // Its engine and body are its model's (v1.48: not surest — not taken: a van's body for an SUV)
+  if (!surest) return out;
   if (ai.engine?.trim() && !car.engine?.trim()) out.engine = ai.engine.trim().slice(0, 40);
   const body = ai.body?.trim().toLowerCase() as VehicleType | undefined;
   if (body && TYPES.includes(body) && !car.type) out.type = body;

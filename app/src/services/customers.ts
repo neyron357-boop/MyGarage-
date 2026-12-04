@@ -7,6 +7,7 @@ import { canonicalMake, canonicalModel } from '../domain/carCatalog';
 import { normalizePlate, plateMatches, plateSearchKey } from '../domain/plates';
 import type { Customer, Order, Vehicle } from '../domain/types';
 import { AppError } from './errors';
+import { aiTrust } from './aiTrust';
 
 export type CustomerInput = Omit<Customer, 'id' | 'createdAt' | 'archivedAt'>;
 export type VehicleInput = Omit<Vehicle, 'id' | 'createdAt' | 'archivedAt' | 'plateSearch' | 'customerId'>;
@@ -85,7 +86,11 @@ export async function updateVehicle(id: string, patch: Partial<VehicleInput>): P
   if (was?.vinAi?.filled.length) {
     const fixed = (['make', 'model', 'year', 'engine', 'type'] as const).filter((k) => k in patch && patch[k as keyof typeof patch] !== was[k]);
     if (fixed.length) out.vinAi = { ...was.vinAi, filled: was.vinAi.filled.filter((k) => !fixed.includes(k)) };
+    // v1.48 (audit У1): the AI's VIN reading put right by hand — counted (services/aiTrust.ts)
+    if (fixed.some((k) => was.vinAi!.filled.includes(k))) aiTrust('vin', 'edited');
   }
+  // …and its photo's make or model (v0.89) — the card still as the photo said it
+  if (was?.photoAi && !was.vinAi?.filled.length && ((patch.make !== undefined && patch.make !== was.make && was.make === was.photoAi.make) || (patch.model !== undefined && patch.model !== was.model && was.model === was.photoAi.model))) aiTrust('car', 'edited');
   // The make or the model written by a person (v0.89): the photo-or-VIN question is answered.
   if (was?.carCheck && ((patch.make !== undefined && patch.make !== was.make) || (patch.model !== undefined && patch.model !== was.model))) out.carCheck = undefined;
   await db.vehicles.update(id, out);

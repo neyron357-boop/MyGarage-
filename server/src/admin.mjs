@@ -22,6 +22,10 @@ const page = `<!doctype html>
   button.ghost { background:rgba(128,128,128,.16); color:inherit; } button.red { background:transparent; color:var(--red); }
   code, .mono { font-family: ui-monospace, Consolas, monospace; font-size:14px; word-break:break-all; }
   .ok { color:var(--green); } .bad { color:var(--red); }
+  table.trust { width:100%; border-collapse:collapse; font-size:14px; margin:6px 0 4px; font-variant-numeric:tabular-nums; }
+  table.trust th { text-align:right; font-weight:600; color:var(--dim); padding:4px 0 4px 10px; }
+  table.trust td { text-align:right; padding:5px 0 5px 10px; border-top:0.5px solid rgba(128,128,128,.25); }
+  table.trust th:first-child, table.trust td:first-child { text-align:left; padding-left:0; }
 </style></head><body><main>
 <h1>MyGarage — сервер</h1>
 <div class="card" id="state">…</div>
@@ -161,10 +165,36 @@ function aiHtml(a) {
     (a.on ? '<div class="row"><span>Последний ответ</span><span>' + (a.lastOk ? when(a.lastOk) : '—') + '</span></div>' +
       '<div class="row"><span>Сегодня</span><span class="dim">' + spent(a.usage && a.usage.today) + '</span></div>' +
       '<div class="row"><span>Этот месяц</span><span class="dim">' + spent(a.usage && a.usage.month) + '</span></div>' +
-      (a.lastError ? '<div class="row"><span>Ошибка</span><span class="bad mono">' + esc(a.lastError) + '</span></div>' : '') : '') +
+      (a.why ? '<div class="row"><span>Сейчас</span><span class="bad">не отвечает с ' + esc(when(a.whyAt)) + ' · ' + esc(aiWhy[a.why] || a.why) + '</span></div>' : '') +
+      (a.lastError ? '<div class="row"><span>Ошибка</span><span class="bad mono">' + esc(a.lastError) + '</span></div>' : '') +
+      trustHtml(a.usage && a.usage.month, a.eval) : '') +
     '<p class="dim" style="margin:8px 0 12px">VIN — марка, модель, год и двигатель сами; название запчасти — без ошибок; чек поставщика. Ключ хранится только на этом компьютере.</p>' +
+    // v1.48 (audit У7): what goes through the key — customers' and suppliers' chats, receipts; on Gemini's free tier Google may use them.
+    (a.on ? '<p class="dim" style="margin:0 0 12px">Через ИИ проходят переписка клиентов и поставщиков, чеки и фото. Ключ должен быть платного тарифа Gemini API (в Google AI Studio у проекта включена оплата): запросы бесплатного тарифа Google может использовать для улучшения своих продуктов.</p>' : '') +
     '<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="aikey" type="password" autocomplete="off" placeholder="Ключ Gemini API" onfocus="aiTyping=true" style="flex:1;min-width:220px;font:15px system-ui;padding:9px 12px;border-radius:12px;border:0.5px solid rgba(128,128,128,.4);background:transparent;color:inherit">' +
     '<button onclick="saveKey()">' + (a.on ? 'Заменить ключ' : 'Сохранить ключ') + '</button></div>';
+}
+// v1.48 (audit У4): why the AI is silent, in words.
+const aiWhy = { key: 'ключ не принят', quota: 'лимит Gemini исчерпан', down: 'модели не ответили' };
+const aiKinds = { receipt: 'Чеки и инвойсы', picture: 'Прайсы картинкой', reply: 'Ответы поставщиков', turn: 'Очередь поставщиков', roles: 'Статусы чатов', request: 'Заявки из WhatsApp', group: 'Рабочая группа', client: 'Чат клиента', voice: 'Голосовые', translate: 'Перевод', lines: 'Строки голосом', name: 'Названия строк', detail: 'Описания строк', labour: 'Слова оплаты труда', vin: 'VIN', car: 'Машина по фото', payment: 'Скриншоты оплаты', story: 'Страница авто', assistant: 'Ассистент страницы', suppliers: 'Подбор поставщиков', label: 'Фото детали' };
+// v1.48 (audit У1, У2): by kind this month — questions; what the AI put and the garage kept, undid, changed by hand; and the last
+// check against the made-up examples (npm run ai:eval) of the model asked first.
+function trustHtml(m, ev) {
+  const trust = (m && m.trust) || {};
+  const by = (m && m.byKind) || {};
+  const kinds = Object.keys(Object.assign({}, by, trust, ev && ev.results)).filter((k) => aiKinds[k]);
+  if (!kinds.length) return '';
+  kinds.sort((a, b) => (by[b] || 0) - (by[a] || 0));
+  const pct = (t) => (t && t.taken ? Math.round(100 * Math.max(0, t.taken - t.undone - t.edited) / t.taken) + ' %' : '—');
+  const check = (k) => { const r = ev && ev.results && ev.results[k]; return r ? r.pass + ' из ' + r.total + (r.wrong ? ' <span class="bad">· неверно ' + r.wrong + '</span>' : '') : '—'; };
+  let h = '<table class="trust"><tr><th>Месяц, по видам</th><th>Вопр.</th><th>Взято</th><th>Отменено</th><th>Исправлено</th><th>Без правок</th><th>Проверка</th></tr>';
+  for (const k of kinds) {
+    const t = trust[k];
+    h += '<tr><td>' + esc(aiKinds[k]) + '</td><td>' + (by[k] || 0) + '</td><td>' + (t ? t.taken : '—') + '</td><td>' + (t ? t.undone : '—') + '</td><td>' + (t ? t.edited : '—') + '</td><td>' + pct(t) + '</td><td>' + check(k) + '</td></tr>';
+  }
+  h += '</table>';
+  if (ev && ev.at) h += '<p class="dim" style="margin:4px 0 8px">Проверка ' + esc(when(ev.at)) + (ev.set ? ': ' + ev.set.live + ' ответов мастерской из её базы, ' + ev.set.made + ' придуманных' : '') + ' · npm run ai:eval в папке сервера</p>';
+  return h;
 }
 async function saveKey() {
   const v = document.getElementById('aikey').value.trim();

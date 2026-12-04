@@ -3743,5 +3743,15 @@ export const ru = {
     receiptItems_other: '{{count}} позиции',
     status: 'ИИ',
     off: 'Выключен',
+    // v1.48 (audit У4): the AI silent — said once a day, only what a person can put right; in the server's card — since when.
+    downTitle: 'ИИ не работает',
+    down: {
+      off: 'Ключ Gemini не задан на сервере',
+      key: 'Ключ Gemini не принят',
+      quota: 'Лимит Gemini исчерпан',
+      down: 'Модели не отвечают',
+    },
+    downNote: 'Названия, чеки и ответы поставщиков — без ИИ, пока его нет',
+    silentSince: 'Не отвечает с {{time}}',
   },
 };

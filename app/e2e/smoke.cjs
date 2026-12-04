@@ -2240,7 +2240,7 @@ async function launchBrowser() {
         window.__aiAsked.push(path);
         // Long enough to see the AI at work: the ring round the VIN chip, the mark on the line.
         await new Promise((r) => setTimeout(r, 1200));
-        if (path === 'vin') return { vin: body.vin, make: 'TOYOTA', model: 'Corolla', year: 2009, engine: '1.8L 4-cyl', body: 'sedan', confidence: 0.9 };
+        if (path === 'vin') return { vin: body.vin, make: 'TOYOTA', model: 'Corolla', year: 2009, engine: '1.8L 4-cyl', body: 'sedan', confidence: 0.95 };
         if (path === 'part-name') return { fixed: 'колодки тормозные передние', english: 'FRONT BRAKE PADS', isPart: true, confidence: 0.95 };
         throw new Error('the AI asked about ' + path);
       });

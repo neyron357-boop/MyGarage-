@@ -27,6 +27,7 @@ import { blobBase64, outboxStatus, queueWa, type OutItem } from './waOutbox';
 import { waAsks } from './waConfirm';
 import { chatOfPhone, fetchChatMessages, loadChatRoles, numberOnWa, onWaEvent, subscribeWa, waReady, waStore } from './whatsapp';
 import { onStreamBack } from './sync/engine';
+import { aiTrust } from './aiTrust';
 
 /*
  * Parts asked of suppliers through the garage's WhatsApp, and their answers read (v0.79, the user: «автоотправка
@@ -748,6 +749,8 @@ async function applyReply(orderId: string, askId: string, m: Said, parsed: Parse
       patch.supplierId = best.supplierId;
       // Put by the AI's reading: said so on the line (v0.86).
       patch.costAi = best.ai ? true : undefined;
+      // v1.48 (audit У1): the AI's reading put as the cost — counted (typed over by hand later — «edited», services/estimate.ts)
+      if (best.ai) aiTrust('reply', 'taken');
       // Whose answer and when — said on the line (v1.18.4, stress audit Б6: the cost and the price moved, unmarked).
       const who = best.supplierId ? (await db.suppliers.get(best.supplierId))?.name : undefined;
       const by: NonNullable<OrderItem['costBy']> = { offer: best.id, fils: best.costFils, who, at: new Date(m.t > 1e12 ? m.t : m.t * 1000).toISOString() };

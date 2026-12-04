@@ -11,7 +11,9 @@ const TOYOTA_JP = 'JTDBR42E39J016456';
 
 describe('the photo’s answer as the app takes it', () => {
   it('a car, a make the catalogue knows, sure enough; its model only when surer', () => {
-    expect(photoCar({ isCar: true, make: 'TOYOTA', model: 'land cruiser', confidence: 0.8 })).toEqual({ make: 'Toyota', model: 'Land Cruiser' });
+    expect(photoCar({ isCar: true, make: 'TOYOTA', model: 'land cruiser', confidence: 0.92 })).toEqual({ make: 'Toyota', model: 'Land Cruiser' });
+    // v1.48 (the garage's own cars' photos: 12 of 65 models wrong at 0.65, 7 at 0.9): the model only from 0.9
+    expect(photoCar({ isCar: true, make: 'TOYOTA', model: 'land cruiser', confidence: 0.85 })).toEqual({ make: 'Toyota', model: '' });
     expect(photoCar({ isCar: true, make: 'Toyota', model: 'Veloz', confidence: 0.55 })).toEqual({ make: 'Toyota', model: '' });
     expect(photoCar({ isCar: true, make: 'Toyota', model: 'Veloz', confidence: 0.3 })).toBeUndefined();
     expect(photoCar({ isCar: false, make: 'Toyota', model: 'Veloz', confidence: 0.9 })).toBeUndefined();

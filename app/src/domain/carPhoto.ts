@@ -41,11 +41,16 @@ export const sameMake = (a?: string, b?: string): boolean => !!plain(a) && plain
  * The photo's answer as the app takes it: a car, a make of the catalogue (a make it does not know is a guess), sure
  * enough; its model only when surer still.
  */
+/** How sure the photo's answer must be for its model (its make — 0.5) — v1.48, by the garage's own cars' photos. */
+export const PHOTO_MODEL_SURE = 0.9;
+
 export function photoCar(ai: AiCarPhoto | undefined): PhotoCar | undefined {
   if (!ai?.isCar || (ai.confidence ?? 0) < 0.5 || !ai.make?.trim()) return undefined;
   const make = canonicalMake(ai.make.trim());
   if (!CAR_MAKES.includes(make)) return undefined;
-  const model = (ai.confidence ?? 0) >= 0.65 && ai.model?.trim() ? canonicalModel(make, ai.model.trim()).slice(0, 40) : '';
+  // v1.48 (the AI checked on the garage's own cars' photos, `npm run ai:eval`: 12 of 65 models wrong at 0.65 — «Patrol» for a
+  // Pathfinder, «Altima» for a Maxima, «Tucson» for a Creta; at 0.9 — 7): its model only when it is surer still.
+  const model = (ai.confidence ?? 0) >= PHOTO_MODEL_SURE && ai.model?.trim() ? canonicalModel(make, ai.model.trim()).slice(0, 40) : '';
   return { make, model };
 }
 

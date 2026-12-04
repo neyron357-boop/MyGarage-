@@ -5,6 +5,7 @@ import { keptWords } from '../domain/supplierNote';
 import { msgKey } from '../domain/whatsapp';
 import { AppError } from './errors';
 import { addMedia } from './media';
+import { aiTrust } from './aiTrust';
 
 /**
  * A job's notes, a chat with oneself: what the mechanic found, what was checked, what the customer was
@@ -31,7 +32,11 @@ export async function addNote(orderId: string, input: { text?: string; photo?: B
   const note: JobNote = { id, orderId, kind, text: text || undefined, createdAt: nowIso() };
   if (input.replyTo) note.replyTo = input.replyTo;
   // v1.12: written by the AI out of the work group's talk
-  if (input.ai) note.ai = input.ai;
+  if (input.ai) {
+    note.ai = input.ai;
+    // v1.48 (audit У1): a note the AI wrote out of a chat — counted (its photos under it are not counted apart)
+    if (!input.replyTo) aiTrust(input.ai.from === 'work' ? 'group' : 'client', 'taken');
+  }
   if (input.voice) {
     note.mediaId = (await addMedia({ ownerType: 'note', ownerId: id, slot: 'voice', file: input.voice, kind: 'audio' })).id;
     note.seconds = input.seconds ? Math.round(input.seconds) : undefined;
@@ -94,6 +99,8 @@ export async function removeNote(id: string): Promise<RemovedNote | undefined> {
       await db.mediaBlobs.delete(note.mediaId);
     }
     await db.notes.delete(id);
+    // v1.48 (audit У1): the AI's note taken off — undone
+    if (note.ai && !note.replyTo) aiTrust(note.ai.from === 'work' ? 'group' : 'client', 'undone');
     return { note, media, blob };
   });
 }

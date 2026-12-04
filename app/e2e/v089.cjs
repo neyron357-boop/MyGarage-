@@ -60,8 +60,8 @@ async function launch() {
       window.__aiAsked = [];
       setAiTransport(async (p, body) => {
         window.__aiAsked.push(p);
-        if (p === 'car') return { isCar: true, make: car.make, model: car.model, confidence: 0.8 };
-        if (p === 'vin') return { vin: body.vin, make: 'Toyota', model: 'Veloz', year: 2023, confidence: 0.9 };
+        if (p === 'car') return { isCar: true, make: car.make, model: car.model, confidence: 0.92 };
+        if (p === 'vin') return { vin: body.vin, make: 'Toyota', model: 'Veloz', year: 2023, confidence: 0.95 };
         throw new Error('not played');
       });
       setVinDecoder(async () => null);

@@ -23,6 +23,7 @@ import { DIRS, httpError } from './store.mjs';
  *   POST /api/claim {key}                — the first device to ask takes a piece of work (v0.98: a request made a job once)
  *   GET  /api/ai/status, POST /api/ai/vin {vin}, /api/ai/part-name {name, make, model, year}, /api/ai/detail {detail, part, make, model, year},
  *        /api/ai/receipt {image}          — the garage's AI (v0.48, ai.mjs; the part-number search — gone, v0.85)
+ *        /api/ai/trust {day, kinds}       — how the AI's work was taken: taken · undone · edited by kind (v1.48)
  *        /api/ai/labour {parts, work}, /api/ai/reply {text, quote, asks}, /api/ai/roles {chats} — v0.86, light models
  *        /api/ai/car {image}              — a car's make and model off a small photo (v0.89)
  *        /api/ai/label {image}            — a stock part off its photo: name, numbers, maker (v1.47.1)
@@ -332,6 +333,8 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
           // A receipt comes as a picture (v0.50): up to 8 MB; the other questions are a few lines.
           const body = await readJson(req, parts[2] === 'receipt' ? 8 * 1024 * 1024 : parts[2] === 'car' ? 2 * 1024 * 1024 : parts[2] === 'request' ? 3 * 1024 * 1024 : parts[2] === 'lines' ? 6 * 1024 * 1024 : parts[2] === 'group' || parts[2] === 'client' || parts[2] === 'story' ? 256 * 1024 : parts[2] === 'suppliers' ? 64 * 1024 : 16 * 1024);
           ai.allow(device.id);
+          // v1.48 (audit У1): what a device did with the AI's work — numbers by kind (taken, undone, edited), nothing else.
+          if (parts[2] === 'trust') return send(res, 200, ai.trust(body));
           if (parts[2] === 'vin') return send(res, 200, await ai.vin(body.vin));
           if (parts[2] === 'receipt') return send(res, 200, await ai.receipt(body));
           // v0.89: the car's make and model off a small photo.

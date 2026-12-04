@@ -291,6 +291,8 @@ export async function scanReceipt(file: File): Promise<ReceiptScan> {
     });
   notifyAi({
     kind: 'expense',
+    // v1.48 (audit У1): read by the phone or by the AI — only the AI's reading is counted
+    by,
     expenseId: expense.id,
     amountFils: expense.amountFils,
     vendor: expense.vendor,

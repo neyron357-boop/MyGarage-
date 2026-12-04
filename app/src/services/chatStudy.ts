@@ -8,6 +8,7 @@ import { chatRole, orderChats, waDigits, whoOf, type ChatRoles, type WaChat, typ
 import { aiChatRoles, aiOn } from './ai';
 import { SyncError } from './sync/api';
 import { askPhoneHistory, fetchChatHistory, fetchChatMessages, knownPeople, loadChatRoles, loadPeople, onWaEvent, subscribeWa, waCall, waReady, waStore } from './whatsapp';
+import { aiTrust } from './aiTrust';
 
 /*
  * The garage's WhatsApp studied (v0.91, the owner: «ИИ должен быстро обрабатывать новые чаты или уже существующие,
@@ -263,6 +264,8 @@ async function askAiAbout(list: { chat: WaChat; words: string[]; known?: 'suppli
       ...(r.makes ? { aiAt: nowIso(), aiV: AI_ROLES_V, aiSigns: signsKey(signs) } : {}),
     });
     if (!one.known && role === 'supplier') suppliers++;
+    // v1.48 (audit У1): the AI's status given to a chat (not «other») — counted; put otherwise by hand — «edited» (tagChats)
+    if (!one.known && (role === 'customer' || role === 'supplier')) aiTrust('roles', 'taken');
   }
   return suppliers;
 }

@@ -1,7 +1,7 @@
 import { db } from '../db/db';
 import { aiKindOf, type AiDetail, type AiName, type AiVin, detailFix, nameFix, vinFill } from '../domain/ai';
 import { onlyChips } from '../domain/lineDetail';
-import { nowIso } from '../domain/dates';
+import { dubaiDate, nowIso } from '../domain/dates';
 import { itemTitle, lineName } from '../domain/items';
 import { matchPartName } from '../domain/partsVocab';
 import type { OrderItem, Vehicle } from '../domain/types';
@@ -10,8 +10,9 @@ import { canonicalMake, canonicalModel } from '../domain/carCatalog';
 import { photoSays, type VinSaid } from '../domain/carPhoto';
 import { checkCarByVin } from './carPhoto';
 import { stemCar, vinStem } from '../domain/vinDecode';
-import { callJson } from './sync/api';
+import { callJson, SyncError } from './sync/api';
 import { syncConfig } from './sync/config';
+import { aiTrust, type TrustKind } from './aiTrust';
 import { syncLabourNames } from './labourName';
 import { ensureLabourLine } from './estimate';
 import { liveLines } from '../domain/flow';
@@ -67,22 +68,85 @@ export async function askAi<T>(path: AiPath, body: unknown, key: string, timeout
     if (transport) return (await transport(path, body)) as T;
     const cfg = syncConfig();
     if (!cfg) throw new Error('no server');
-    return await callJson<T>(cfg, `/api/ai/${path}`, { method: 'POST', body, timeout });
+    const r = await callJson<T>(cfg, `/api/ai/${path}`, { method: 'POST', body, timeout });
+    heard();
+    return r;
+  } catch (e) {
+    heard(e);
+    throw e;
   } finally {
     working.delete(key);
     workChanged();
   }
 }
 
-/** How the garage's AI stands (Настройки → Данные → Сервер): on the server, or not. */
-export async function aiStatus(): Promise<{ on: boolean }> {
+/**
+ * How the garage's AI stands (Настройки → Данные → Сервер): on the server, or not; v1.48 (audit У4) — silent since when and why
+ * (`why`: «key» — the key not taken, «quota» — Gemini's limit, «down» — no model answered; '' — it answers).
+ */
+export async function aiStatus(): Promise<{ on: boolean; why?: '' | 'key' | 'quota' | 'down'; whyAt?: string }> {
   const cfg = syncConfig();
   if (!cfg) return { on: false };
   try {
-    return await callJson<{ on: boolean }>(cfg, '/api/ai/status', { timeout: 15_000 });
+    return await callJson<{ on: boolean; why?: '' | 'key' | 'quota' | 'down'; whyAt?: string }>(cfg, '/api/ai/status', { timeout: 15_000 });
   } catch {
     return { on: false };
   }
+}
+
+/*
+ * v1.48 (the AI audit У4: «нет сервера, ключа или ответа — приложение молчит; менеджер не знает, что ИИ сегодня выключен»): what a
+ * person can put right is said — once a day each: the key not set (once the AI has answered on this device), the key not taken,
+ * Gemini's limit reached. The network, a server starting again, a busy model — quiet, as the sync is (v0.42.1); the server's card
+ * in «Настройки» says the rest.
+ */
+export type AiDown = 'off' | 'key' | 'quota';
+const downListeners = new Set<(why: AiDown) => void>();
+export function onAiDown(fn: (why: AiDown) => void): () => void {
+  downListeners.add(fn);
+  return () => void downListeners.delete(fn);
+}
+const OK_KEY = 'mygarage.aiOk';
+const SAID_KEY = 'mygarage.aiDownSaid';
+/** Where the device keeps nothing (private mode, the tests): remembered while the app is open. */
+const keptHere = new Map<string, string>();
+const kept = (k: string): string | null => {
+  try {
+    if (typeof localStorage !== 'undefined') return localStorage.getItem(k);
+  } catch {
+    // as remembered here
+  }
+  return keptHere.get(k) ?? null;
+};
+const keep = (k: string, v: string) => {
+  keptHere.set(k, v);
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(k, v);
+  } catch {
+    // remembered here only
+  }
+};
+/** What the server's answer says of the AI (no error — it answered). */
+export function aiDownOf(e: unknown): AiDown | undefined {
+  if (!(e instanceof SyncError)) return undefined;
+  const m = e.message;
+  if (e.status === 503 && /ai off/i.test(m)) return 'off';
+  if (!/gemini/i.test(m)) return undefined;
+  if (e.status === 401 || e.status === 403 || (e.status === 400 && /api[ _-]?key/i.test(m))) return 'key';
+  if (e.status === 429) return 'quota';
+  return undefined;
+}
+function heard(e?: unknown) {
+  if (e === undefined) {
+    if (kept(OK_KEY) !== '1') keep(OK_KEY, '1');
+    return;
+  }
+  const why = aiDownOf(e);
+  if (!why || (why === 'off' && kept(OK_KEY) !== '1')) return;
+  const said = `${dubaiDate()}:${why}`;
+  if (kept(SAID_KEY) === said) return;
+  keep(SAID_KEY, said);
+  downListeners.forEach((f) => f(why));
 }
 
 /** A part number looked up on Yandex (the globe by «Номер» in a part's sheet). */
@@ -98,7 +162,8 @@ export type AiNotice =
   /** A supplier's receipt read and recorded as an expense (v0.50, services/receipts.ts). */
   /** A customer's request in WhatsApp made a job of «Заявки» (v0.90, services/waRequest.ts). */
   | { kind: 'request'; orderId: string; number: number; car: string; /** v1.30: a booking — when the car comes. */ booked?: string; undo: () => Promise<void> }
-  | { kind: 'expense'; expenseId: string; amountFils: number; vendor?: string; date: string; dateSure: boolean; method?: string; methodSure?: boolean; job?: { number: number; car: string }; supplier?: { name: string; added: boolean }; items: number; close: boolean; undo: () => Promise<void> };
+  /** `by` (v1.48): read by the phone itself or by the AI — only the AI's is counted (services/aiTrust.ts). */
+  | { kind: 'expense'; by?: 'phone' | 'ai'; expenseId: string; amountFils: number; vendor?: string; date: string; dateSure: boolean; method?: string; methodSure?: boolean; job?: { number: number; car: string }; supplier?: { name: string; added: boolean }; items: number; close: boolean; undo: () => Promise<void> };
 
 const listeners = new Set<(n: AiNotice) => void>();
 /** What the AI did by itself (the app's notices show it, with «Отменить»). */
@@ -106,7 +171,29 @@ export function onAiNotice(fn: (n: AiNotice) => void): () => void {
   listeners.add(fn);
   return () => void listeners.delete(fn);
 }
-const notify = (n: AiNotice) => listeners.forEach((f) => f(n));
+/**
+ * Said to the screens — and counted (v1.48, audit У1): the AI's work taken; its «Отменить» — undone. Said by the garage's own cars
+ * (no AI) or read by the phone itself — not counted.
+ */
+const notify = (n: AiNotice) => {
+  const kind = trustOf(n);
+  if (kind) aiTrust(kind, 'taken');
+  const shown: AiNotice = kind
+    ? {
+        ...n,
+        undo: async () => {
+          aiTrust(kind, 'undone');
+          await n.undo();
+        },
+      }
+    : n;
+  listeners.forEach((f) => f(shown));
+};
+function trustOf(n: AiNotice): TrustKind | undefined {
+  if (n.kind === 'car') return n.from === 'garage' ? undefined : n.from === 'photo' ? 'car' : 'vin';
+  if (n.kind === 'expense') return n.by === 'ai' ? 'receipt' : undefined;
+  return n.kind;
+}
 /** Said by another service of the AI's (the receipts'). */
 export const notifyAi = notify;
 
@@ -489,6 +576,7 @@ export function aiLabourName(orderId: string): Promise<boolean | undefined> {
     if (partsKey(now) !== key) return false;
     for (const c of now.filter(namedByParts)) await db.items.update(c.id, { labourAi: { parts: key, text } });
     await syncLabourNames(orderId);
+    aiTrust('labour', 'taken');
     return true;
   });
 }
@@ -578,7 +666,10 @@ export async function aiVoiceLines(voice: Blob): Promise<{ text: string; lines: 
   const bytes = new Uint8Array(await voice.arrayBuffer());
   let s = '';
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return askAi<{ text: string; lines: SaidLine[] }>('lines', { audio: { type: voice.type || 'audio/webm', data: btoa(s) } }, 'lines', 90_000);
+  const heard = await askAi<{ text: string; lines: SaidLine[] }>('lines', { audio: { type: voice.type || 'audio/webm', data: btoa(s) } }, 'lines', 90_000);
+  // v1.48 (audit У1): each line heard goes onto the job (QuickAdd `sayLines`) — counted
+  if (heard?.lines?.length) aiTrust('lines', 'taken', heard.lines.length);
+  return heard;
 }
 
 export async function aiReadReply(text: string, quote: string, asks: { id: string; car: string; lines: string[] }[], extra: { context?: string[]; focus?: number[] } = {}): Promise<AiReply | undefined> {

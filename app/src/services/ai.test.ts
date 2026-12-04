@@ -20,7 +20,7 @@ beforeEach(async () => {
   asked = [];
   notices.length = 0;
   answers = {
-    vin: { vin: VIN, make: 'TOYOTA', model: 'Corolla', year: 2009, engine: '1.8L 4-cyl', body: 'sedan', confidence: 0.9 },
+    vin: { vin: VIN, make: 'TOYOTA', model: 'Corolla', year: 2009, engine: '1.8L 4-cyl', body: 'sedan', confidence: 0.95 },
     'part-name': { fixed: 'колодки тормозные передние', english: 'FRONT BRAKE PADS', isPart: true, confidence: 0.95 },
   };
   setAiTransport(async (path, body) => {
@@ -75,7 +75,7 @@ describe('the AI reads a VIN put in the card', () => {
   it('v0.88: the garage’s own car of the same VIN answers first — a model the AI wrote and a person put right is learned; the AI adds only what is left, never another car’s engine', async () => {
     // A Toyota built in Indonesia, named «Land Cruiser» by the AI; the owner put it right: «Veloz».
     const first = await car('Toyota');
-    answers.vin = { vin: 'MHFAB1BY4P3069309', make: 'Toyota', model: 'Land Cruiser', year: 2023, engine: '4.0L V6', body: 'suv', confidence: 0.9 };
+    answers.vin = { vin: 'MHFAB1BY4P3069309', make: 'Toyota', model: 'Land Cruiser', year: 2023, engine: '4.0L V6', body: 'suv', confidence: 0.95 };
     await updateVehicle(first.vehicleId, { vin: 'MHFAB1BY4P3069309' });
     await until(async () => !!(await db.vehicles.get(first.vehicleId))?.vinAi);
     expect((await db.vehicles.get(first.vehicleId))!.model).toBe('Land Cruiser');
@@ -83,7 +83,7 @@ describe('the AI reads a VIN put in the card', () => {
     expect((await db.vehicles.get(first.vehicleId))!.vinAi!.filled).toEqual(['year']);
     // The next car of the same maker and model code: the garage's word; the AI asked for the year only — its «Land
     // Cruiser» engine and body are another car's.
-    answers.vin = { vin: 'MHFAB1BY0R3011111', make: 'Toyota', model: 'Land Cruiser', year: 2024, engine: '4.0L V6', body: 'suv', confidence: 0.9 };
+    answers.vin = { vin: 'MHFAB1BY0R3011111', make: 'Toyota', model: 'Land Cruiser', year: 2024, engine: '4.0L V6', body: 'suv', confidence: 0.95 };
     notices.length = 0;
     const second = await car();
     await updateVehicle(second.vehicleId, { vin: 'MHFAB1BY0R3011111' });
@@ -264,8 +264,8 @@ describe('v0.89: the car off its photo, then its VIN', () => {
 
   it('a car with no make: its photo looked at once — the card filled (said as the photo’s); the VIN says another model — the person is asked; chosen — the question goes', async () => {
     const { carPhotoLater, settleCarCheck } = await import('./carPhoto');
-    answers.car = { isCar: true, make: 'TOYOTA', model: 'Land Cruiser', confidence: 0.8 };
-    answers.vin = { vin: VELOZ, make: 'Toyota', model: 'Veloz', year: 2023, confidence: 0.9 };
+    answers.car = { isCar: true, make: 'TOYOTA', model: 'Land Cruiser', confidence: 0.92 };
+    answers.vin = { vin: VELOZ, make: 'Toyota', model: 'Veloz', year: 2023, confidence: 0.95 };
     const o = await car();
     const file = photo();
     carPhotoLater(o.vehicleId, file);
@@ -293,8 +293,8 @@ describe('v0.89: the car off its photo, then its VIN', () => {
 
   it('the photo and the VIN say the same car: nothing asked — the photo is proven; a car with its make and model typed is not looked at', async () => {
     const { carPhotoLater } = await import('./carPhoto');
-    answers.car = { isCar: true, make: 'Toyota', model: 'Veloz', confidence: 0.8 };
-    answers.vin = { vin: VELOZ, make: 'Toyota', model: 'Veloz', year: 2023, confidence: 0.9 };
+    answers.car = { isCar: true, make: 'Toyota', model: 'Veloz', confidence: 0.92 };
+    answers.vin = { vin: VELOZ, make: 'Toyota', model: 'Veloz', year: 2023, confidence: 0.95 };
     const o = await car();
     carPhotoLater(o.vehicleId, photo());
     await until(async () => !!(await db.vehicles.get(o.vehicleId))?.photoAi);

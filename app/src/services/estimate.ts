@@ -40,6 +40,7 @@ import { nameCount, qtyShort } from '../domain/sides';
 import { tidyDetail } from '../domain/lineDetail';
 import { lineChangeOf } from '../domain/jobHistory';
 import { newLinePlace } from '../domain/lineGroups';
+import { aiTrust } from './aiTrust';
 
 export type NewItem = Partial<OrderItem> & Pick<OrderItem, 'kind' | 'block'>;
 
@@ -175,7 +176,16 @@ export async function updateItem(id: string, patch: Partial<OrderItem>, opts: { 
   if (item.kind === 'labor' && ((next.titleEn !== undefined && next.titleEn !== item.titleEn) || (next.titleRu !== undefined && next.titleRu !== item.titleRu)))
     next.ownName = typedOwnName(item, next, await db.items.where('orderId').equals(item.orderId).toArray());
   // A cost typed by hand is no longer the AI's (v0.86).
-  if ('costPriceFils' in patch && !('costAi' in patch) && item.costAi && patch.costPriceFils !== item.costPriceFils) next.costAi = undefined;
+  if ('costPriceFils' in patch && !('costAi' in patch) && item.costAi && patch.costPriceFils !== item.costPriceFils) {
+    next.costAi = undefined;
+    aiTrust('reply', 'edited');
+  }
+  // v1.48 (audit У1): a name, a description or a labour charge the AI wrote, changed by hand — counted (services/aiTrust.ts).
+  const title = (i: Partial<OrderItem>) => i.titleRu || i.titleEn || '';
+  const titled = (next.titleRu !== undefined && next.titleRu !== item.titleRu) || (next.titleEn !== undefined && next.titleEn !== item.titleEn);
+  if (titled && item.aiName && item.aiName.to !== item.aiName.from && title(item) === item.aiName.to) aiTrust('name', 'edited');
+  if (next.detail !== undefined && next.detail !== item.detail && item.aiDetail && item.aiDetail.to !== item.aiDetail.from && item.detail === item.aiDetail.to) aiTrust('detail', 'edited');
+  if (titled && item.kind === 'labor' && item.labourAi?.text && title(item).includes(item.labourAi.text) && next.ownName) aiTrust('labour', 'edited');
   // …and no longer a supplier's answer's to move (v1.04).
   if ('costPriceFils' in patch && !('costBy' in patch) && item.costBy && patch.costPriceFils !== item.costPriceFils) next.costBy = undefined;
   // …and no longer the history's (v1.06).
