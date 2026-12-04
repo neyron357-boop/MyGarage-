@@ -131,7 +131,8 @@ export function liveCases(dataDir, rules) {
       id: `receipt-${mid.slice(0, 6)}`,
       live: true,
       want: `${(x.fils / 100).toFixed(2)} · ${[...x.dates].join(' / ')}`,
-      run: (ai) => ai.receipt({ image }),
+      // v1.50: an expense's receipt is asked as the app's «Расход» camera asks it — the light model first
+      run: (ai) => ai.receipt({ image, light: true }),
       check: (r) => {
         const e = taken(r);
         if (!e.ok || !(e.amountFils > 0)) return { ok: false, how: 'empty', note: 'не прочитан' };

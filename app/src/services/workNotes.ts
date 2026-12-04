@@ -46,13 +46,19 @@ async function workGroup(): Promise<{ chat: string; lang: 'ru' | 'en' } | undefi
   return { chat: s.work.to.chat, lang: i18n.language === 'en' ? 'en' : 'ru' };
 }
 
+/** A car still at the garage: not handed over, closed or cancelled. */
+const atGarage = (o: Order) => !['delivered', 'closed', 'cancelled'].includes(o.stage);
+
 /**
- * The jobs the talk may be about: open ones, and those closed in the last three days — the newest first. v1.49 (AI audit Н9, Н10):
- * with their lines, numbered (`ids` — which line each number is), so the AI can say what is new and what is finished.
+ * The jobs the talk may be about: the cars at the garage, and those handed over or closed in the last three days — the newest
+ * first. v1.49 (AI audit Н9, Н10): with their lines, numbered (`ids` — which line each number is), so the AI can say what is new
+ * and what is finished. v1.50 (the owner: «глубокая оптимизация расходов токенов… без урезания качества»): a car handed over
+ * long ago (a debt — half the board's jobs) is not talked about in the work group and is not sent; the lines — only of the cars
+ * at the garage (a car gone gets no «found / done»: `MechanicRow` is not shown there).
  */
 async function jobsNow(): Promise<{ order: Order; ids: string[]; line: { n: string; car: string; plate: string; who: string; what: string; items: string[] } }[]> {
   const since = new Date(Date.now() - 3 * 24 * 3600_000).toISOString();
-  const orders = (await db.orders.toArray()).filter((o) => (!['closed', 'cancelled'].includes(o.stage) || (o.closedAt ?? o.updatedAt ?? '') > since)).sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt)).slice(0, 60);
+  const orders = (await db.orders.toArray()).filter((o) => atGarage(o) || (o.stage !== 'cancelled' && (o.closedAt ?? o.updatedAt ?? '') > since)).sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt)).slice(0, 60);
   const [cars, people, items] = await Promise.all([
     db.vehicles.bulkGet(orders.map((o) => o.vehicleId)),
     db.customers.bulkGet(orders.map((o) => o.customerId).filter((x): x is string => !!x)),
@@ -65,7 +71,7 @@ async function jobsNow(): Promise<{ order: Order; ids: string[]; line: { n: stri
   return orders.map((o) => {
     const v = car.get(o.vehicleId);
     const c = o.customerId ? who.get(o.customerId) : undefined;
-    const lines = (linesOf.get(o.id) ?? []).slice(0, 25);
+    const lines = atGarage(o) ? (linesOf.get(o.id) ?? []).slice(0, 25) : [];
     return {
       order: o,
       ids: lines.map((i) => i.id),

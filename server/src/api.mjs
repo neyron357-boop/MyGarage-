@@ -22,7 +22,7 @@ import { DIRS, httpError } from './store.mjs';
  *   POST /api/forget                     — this device leaves (its key no longer works)
  *   POST /api/claim {key}                — the first device to ask takes a piece of work (v0.98: a request made a job once)
  *   GET  /api/ai/status, POST /api/ai/vin {vin}, /api/ai/part-name {name, make, model, year}, /api/ai/detail {detail, part, make, model, year},
- *        /api/ai/receipt {image}          — the garage's AI (v0.48, ai.mjs; the part-number search — gone, v0.85)
+ *        /api/ai/receipt {image, light?}  — the garage's AI (v0.48, ai.mjs; the part-number search — gone, v0.85)
  *        /api/ai/trust {day, kinds}       — how the AI's work was taken: taken · undone · edited by kind (v1.48)
  *        /api/ai/answer {lines, texts}, /api/ai/draft {facts, talk, name} — a customer's answer read; a reply drafted (v1.49)
  *        /api/ai/labour {parts, work}, /api/ai/reply {text, quote, asks}, /api/ai/roles {chats} — v0.86, light models

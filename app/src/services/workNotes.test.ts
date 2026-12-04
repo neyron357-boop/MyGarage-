@@ -4,6 +4,7 @@ import { db, GarageDB, setDb, uid } from '../db/db';
 import { setAiTransport } from './ai';
 import { setClaimTransport } from './claim';
 import { createCustomer } from './customers';
+import { addItem } from './estimate';
 import { GARAGE_NOTES } from './notes';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
@@ -123,5 +124,26 @@ describe('v1.12: the work group’s talk in the notes', () => {
     await saveWaAuto('work', { notes: false });
     msgs.push({ id: 'false_g_6', chat: G, t: at(5), me: false, type: 'chat', text: 'done', ack: 0 });
     expect(await readWorkGroup({ now: true })).toBe(0);
+  });
+
+  it('v1.50: a car handed over long ago is not sent; one handed over lately — without its lines', async () => {
+    const here = await job();
+    const c = await createCustomer({ name: 'Made Up Trading', phone: '050 111 2233', preferredChannel: 'whatsapp', docLanguage: 'en', type: 'individual' });
+    const gone = await checkIn({ customerId: c.id, plate: { emirate: 'DXB', code: 'K', number: '11223' }, make: 'Nissan', model: 'Patrol', name: c.name, phone: c.phone, docLanguage: 'en', complaint: '', arrivedNow: true });
+    const lately = await checkIn({ customerId: c.id, plate: { emirate: 'DXB', code: 'K', number: '44556' }, make: 'Honda', model: 'Accord', name: c.name, phone: c.phone, docLanguage: 'en', complaint: '', arrivedNow: true });
+    await addItem(here.id, { kind: 'part', block: 'A', titleRu: 'FRONT BRAKE PADS', qty: 1, unitPriceFils: 10_000 });
+    await addItem(gone.id, { kind: 'part', block: 'A', titleRu: 'OIL FILTER', qty: 1, unitPriceFils: 10_000 });
+    await addItem(lately.id, { kind: 'part', block: 'A', titleRu: 'AIR FILTER', qty: 1, unitPriceFils: 10_000 });
+    const old = new Date(Date.now() - 10 * 24 * 3600_000).toISOString();
+    await db.orders.update(gone.id, { stage: 'delivered', updatedAt: old });
+    await db.orders.update(lately.id, { stage: 'delivered', updatedAt: new Date(Date.now() - 24 * 3600_000).toISOString() });
+    talk();
+    says = () => ({ topics: [] });
+    await readWorkGroup({ now: true });
+    const sent = asked[0].jobs as unknown as { n: string; items: string[] }[];
+    const of = (o: { number: number }) => sent.find((j) => j.n === String(o.number));
+    expect(of(gone)).toBeUndefined();
+    expect(of(lately)?.items).toEqual([]);
+    expect(of(here)?.items).toContain('FRONT BRAKE PADS');
   });
 });

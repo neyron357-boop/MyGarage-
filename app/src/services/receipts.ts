@@ -224,7 +224,8 @@ async function readReceipt(file: File): Promise<{ read?: ReceiptRead; by: 'phone
   if (phone?.sure) return { read: phone.read, by: 'phone', sure: true };
   if (aiOn()) {
     try {
-      return { read: await askAi<ReceiptRead>('receipt', { image: await picture(file) }, 'receipt', 90_000), by: 'ai', sure: true };
+      // v1.50: an expense's receipt — the light model first, the strong one when the paper does not prove it (server/src/ai.mjs)
+      return { read: await askAi<ReceiptRead>('receipt', { image: await picture(file), light: true }, 'receipt', 90_000), by: 'ai', sure: true };
     } catch {
       // No server, no key: what the phone read stands — looked at in the sheet.
     }

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,6 +20,9 @@ import { appRules } from './app.mjs';
  *   npm run ai:eval -- --live | --made    only the garage's own answers | only the made-up examples
  *   npm run ai:eval -- --kind vin,car     only these questions
  *   npm run ai:eval -- --model gemini-3.5-flash-lite | --all-models   one model on its own | each model on its own
+ *   npm run ai:eval -- --fresh            every question asked again (v1.50: the very same question — the model, its words, its
+ *                                         pictures — is answered from Служебное/ai-eval-cache without tokens; a check re-run
+ *                                         after one question's words changed asks only that one)
  */
 
 const argv = process.argv.slice(2);
@@ -55,6 +59,40 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-ai-eval-'));
 fs.mkdirSync(path.join(tmp, 'Служебное'), { recursive: true });
 if (Array.isArray(saved.models)) fs.writeFileSync(path.join(tmp, 'Служебное', 'ai.json'), JSON.stringify({ models: saved.models }));
 
+/*
+ * v1.50 (the owner: «глубокая оптимизация расходов токенов… без урезания качества»): a whole check asked ~230 000 tokens — a
+ * week of the garage's own questions. The same request (its address — the model — and its body: the words, the pictures, the
+ * settings; never the key, which goes in a header) answered once is read back from Служебное/ai-eval-cache (this computer only,
+ * like the details) — without its count of tokens, so the check's total is what it spent now.
+ */
+const cacheDir = path.join(service, 'ai-eval-cache');
+const fresh = flag('--fresh');
+let fromCache = 0;
+async function cachingFetch(url, init) {
+  const file = path.join(cacheDir, `${createHash('sha256').update(`${url}\n${init?.body ?? ''}`).digest('hex')}.json`);
+  if (!fresh) {
+    try {
+      const body = fs.readFileSync(file, 'utf8');
+      fromCache++;
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } });
+    } catch {
+      // not asked yet
+    }
+  }
+  const res = await fetch(url, init);
+  if (!res.ok) return res;
+  const text = await res.text();
+  try {
+    const j = JSON.parse(text);
+    delete j.usageMetadata;
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(j));
+  } catch {
+    // not JSON — not kept
+  }
+  return new Response(text, { status: res.status, headers: { 'Content-Type': 'application/json' } });
+}
+
 const verdictOf = (v) => (v && typeof v === 'object' ? v : v === true ? { ok: true, how: 'right' } : { ok: false, how: 'wrong', note: String(v ?? '') });
 const all = { live: cases.filter((c) => c.live).length, made: cases.filter((c) => !c.live).length };
 console.log(`Примеров: ${cases.length} (живые данные мастерской — ${all.live}, придуманные — ${all.made}); моделей: ${runs.map((m) => m ?? 'как на сервере').join(', ')}\n`);
@@ -68,7 +106,8 @@ try {
 }
 const details = [];
 for (const model of runs) {
-  const ai = createAi({ dataDir: tmp, env: { GEMINI_API_KEY: key }, ...(model ? { only: model } : {}) });
+  const ai = createAi({ dataDir: tmp, env: { GEMINI_API_KEY: key }, fetchImpl: cachingFetch, ...(model ? { only: model } : {}) });
+  fromCache = 0;
   const results = {};
   let next = 0;
   const worker = async () => {
@@ -96,7 +135,7 @@ for (const model of runs) {
   };
   await Promise.all([worker(), worker(), worker()]);
   const used = ai.status().usage.today;
-  console.log(`\n\n${model ?? 'Как на сервере'} — токенов: ${(used.in + used.out + used.think).toLocaleString('ru-RU')}`);
+  console.log(`\n\n${model ?? 'Как на сервере'} — токенов: ${(used.in + used.out + used.think).toLocaleString('ru-RU')}${fromCache ? ` (ответов из прошлых проверок: ${fromCache}, без токенов; спросить заново — --fresh)` : ''}`);
   console.log('вопрос'.padEnd(12), 'верно'.padStart(9), 'неверно'.padStart(8), 'не взято'.padStart(9), 'ошибка'.padStart(7), 'живых'.padStart(6), 'мс/вопр.'.padStart(9));
   for (const [kind, r] of Object.entries(results).sort((a, b) => a[0].localeCompare(b[0])))
     console.log(kind.padEnd(12), `${r.pass}/${r.total}`.padStart(9), String(r.wrong).padStart(8), String(r.empty).padStart(9), String(r.error).padStart(7), String(r.live).padStart(6), String(Math.round(r.ms / r.total)).padStart(9));

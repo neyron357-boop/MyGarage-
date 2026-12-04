@@ -40,6 +40,52 @@ export const RECEIPT_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3
  * a day; a light model with none named a Toyota built in Indonesia «Land Cruiser»).
  */
 const VIN_MODELS = RECEIPT_MODELS;
+
+/**
+ * v1.50 (the owner: «глубокая оптимизация расходов токенов ии мастерской, максимальная экономия без урезания качества»): an
+ * expense's receipt (`receipt({ light: true })`) is read by a light model first, and its reading is kept only when the paper
+ * itself proves it (`paperProven`); anything short of that — the strong model reads it, as before (v0.50.2: the light one
+ * misread dates and totals). The strong model's answer costs several times the light one's, its words most of all. At full
+ * resolution: at «medium» the light model lost part numbers (18 of 27 kept, at full — 28 of 32).
+ */
+export const RECEIPT_PASSES = [{ models: MODELS.filter((m) => /lite/.test(m)) }, { models: RECEIPT_MODELS }];
+
+/**
+ * A paper's reading that the paper proves: a receipt with a seller, a total, a date printed and read sure (not after today),
+ * every line's total read, each line's quantity × price its total, and the sums adding up — the lines to what is printed before
+ * VAT (or to the total), before VAT and the VAT to the total. A digit misread breaks one of these; a paper with a discount,
+ * no lines or a sum not printed proves nothing — the strong model reads it.
+ */
+export function paperProven(v, today) {
+  if (!v || v.isReceipt !== true) return false;
+  const n = (x) => (x === '' || x === null || x === undefined || Number.isNaN(Number(x)) ? undefined : Number(x));
+  const near = (a, b) => Math.abs(a - b) <= Math.max(0.05, Math.abs(b) * 0.0005);
+  const total = n(v.total);
+  if (!(total > 0) || !String(v.vendor ?? '').trim()) return false;
+  const date = String(v.date ?? '');
+  if (v.dateSure !== true || !String(v.dateText ?? '').trim() || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) return false;
+  const d = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== date) return false;
+  const items = Array.isArray(v.items) ? v.items : [];
+  if (!items.length) return false;
+  let sum = 0;
+  for (const i of items) {
+    const t = n(i?.total);
+    if (t === undefined || t < 0) return false;
+    const q = n(i?.qty);
+    const u = n(i?.unitPrice);
+    if (q !== undefined && u !== undefined && q > 0 && !near(q * u, t) && !near(q * u * 1.05, t)) return false;
+    sum += t;
+  }
+  const sub = n(v.subtotal);
+  const vat = n(v.vat);
+  if (sub !== undefined) {
+    // before VAT and the VAT to the total (no VAT printed: the total is that sum, or it with 5 %); the lines to one of them
+    if (vat !== undefined ? !near(sub + vat, total) : !near(sub, total) && !near(sub * 1.05, total)) return false;
+    return near(sum, sub) || near(sum, total);
+  }
+  return near(sum, total) || (vat !== undefined && near(sum + vat, total)) || near(sum * 1.05, total);
+}
 const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
 const DAY = 24 * 60 * 60_000;
 /** How long an answer serves: a VIN, a name and a receipt's picture do not change. */
@@ -377,7 +423,7 @@ export function raceModels(models, one, hedgeMs) {
 /** How long a person waits before the next model is asked beside the first (v1.48, audit У3). */
 const HEDGE_MS = 6000;
 
-export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl = fetch, now = () => Date.now(), store, hedgeMs = HEDGE_MS, only } = {}) {
+export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl = fetch, now = () => Date.now(), store, hedgeMs = HEDGE_MS, only, receiptPasses = RECEIPT_PASSES } = {}) {
   const file = path.join(dataDir, DIRS.service, 'ai.json');
   const usageFile = path.join(dataDir, DIRS.service, 'ai-usage.json');
   let saved = {};
@@ -818,50 +864,66 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
 
     /**
      * A supplier's receipt read off its photo (v0.50): the seller, the lines, the sums, the total paid. A model looks at
-     * the picture once; the same picture (its bytes' hash) is never read twice.
+     * the picture once; the same picture (its bytes' hash) is never read twice. v1.50: `light` — an expense's receipt (the app's
+     * «Расход» camera): the light model first, kept when the paper proves it (`paperProven`), else the strong one. Measured on the
+     * garage's own: 44 expense receipts — 39 right, as many as the strong model alone (38); 60 supplier papers — the light model
+     * joined the shop's own code to the part number or kept one of several (5 of 32), so a supplier's paper, a contractor's
+     * invoice (their lines and part numbers are what they are read for) and anything else asked without `light` — the strong one.
      */
-    async receipt({ image } = {}) {
+    async receipt({ image, light = false } = {}) {
       const type = String(image?.type ?? '');
       const data = String(image?.data ?? '');
       // v1.05: a PDF invoice too (the multi-scanner of the suppliers' papers)
       if (!/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(type) || data.length < 1000 || data.length > 8_000_000) throw httpError(400, 'no picture');
       const hash = createHash('sha256').update(data).digest('hex');
-      return cached(`receipt:9:${hash}`, 'receipt', async () => {
-        const { value, model } = await json(
-          P.receipt(new Date(now() + 4 * 3600_000).toISOString().slice(0, 10)),
-          {
-            type: 'object',
-            properties: {
-              isReceipt: { type: 'boolean' },
-              vendor: { type: 'string' },
-              vendorTrn: { type: 'string' },
-              vendorPhone: { type: 'string' }, vendorPhones: { type: 'array', items: { type: 'object', properties: { number: { type: 'string' }, label: { type: 'string' } } } },
-              vendorEmail: { type: 'string' },
-              vendorAddress: { type: 'string' },
-              kind: { type: 'string', enum: ['parts', 'service', 'fuel', 'food', 'other'] },
-              invoiceNo: { type: 'string' },
-              dateText: { type: 'string' },
-              date: { type: 'string' },
-              dateSure: { type: 'boolean' },
+      return cached(`receipt:9:${light === true ? 'l:' : ''}${hash}`, 'receipt', async () => {
+        const today = new Date(now() + 4 * 3600_000).toISOString().slice(0, 10);
+        const schema = {
+          type: 'object',
+          properties: {
+            isReceipt: { type: 'boolean' },
+            vendor: { type: 'string' },
+            vendorTrn: { type: 'string' },
+            vendorPhone: { type: 'string' }, vendorPhones: { type: 'array', items: { type: 'object', properties: { number: { type: 'string' }, label: { type: 'string' } } } },
+            vendorEmail: { type: 'string' },
+            vendorAddress: { type: 'string' },
+            kind: { type: 'string', enum: ['parts', 'service', 'fuel', 'food', 'other'] },
+            invoiceNo: { type: 'string' },
+            dateText: { type: 'string' },
+            date: { type: 'string' },
+            dateSure: { type: 'boolean' },
+            items: {
+              type: 'array',
               items: {
-                type: 'array',
-                items: {
-                  type: 'object',
-                  properties: { name: { type: 'string' }, part: { type: 'string' }, car: { type: 'string' }, brand: { type: 'string' }, kind: { type: 'string' }, partNumber: { type: 'string' }, qty: { type: 'number' }, unitPrice: { type: 'number' }, total: { type: 'number' } },
-                  required: ['name'],
-                },
+                type: 'object',
+                properties: { name: { type: 'string' }, part: { type: 'string' }, car: { type: 'string' }, brand: { type: 'string' }, kind: { type: 'string' }, partNumber: { type: 'string' }, qty: { type: 'number' }, unitPrice: { type: 'number' }, total: { type: 'number' } },
+                required: ['name'],
               },
-              subtotal: { type: 'string' },
-              vat: { type: 'string' },
-              total: { type: 'number' },
-              paymentMethod: { type: 'string' },
-              carText: { type: 'string' },
-              confidence: { type: 'number' },
             },
-            required: ['isReceipt', 'kind', 'dateText', 'date', 'items', 'total', 'confidence'],
+            subtotal: { type: 'string' },
+            vat: { type: 'string' },
+            total: { type: 'number' },
+            paymentMethod: { type: 'string' },
+            carText: { type: 'string' },
+            confidence: { type: 'number' },
           },
-          { kind: 'receipt', images: [{ type, data }], models: RECEIPT_MODELS, timeout: 90_000, maxOut: 8192 },
-        );
+          required: ['isReceipt', 'kind', 'dateText', 'date', 'items', 'total', 'confidence'],
+        };
+        // v1.50: an expense's receipt — the cheap reading first, kept only when the paper proves it (`paperProven`); else the
+        // strong one, as before. One model asked on its own (`only`, the check of each model) — one reading, as it was.
+        const passes = only ? [{}] : light === true ? receiptPasses : [{}];
+        let got;
+        for (const [k, pass] of passes.entries()) {
+          const last = k === passes.length - 1;
+          try {
+            got = await json(P.receipt(today), schema, { kind: 'receipt', images: [{ type, data }], models: RECEIPT_MODELS, timeout: 90_000, maxOut: 8192, ...pass });
+          } catch (e) {
+            if (last) throw e;
+            continue;
+          }
+          if (last || paperProven(got.value, today)) break;
+        }
+        const { value, model } = got;
         const num = (x) => (x === '' || x === null || x === undefined || Number.isNaN(Number(x)) ? undefined : Number(x));
         return { ...value, subtotal: num(value.subtotal), vat: num(value.vat), total: num(value.total), by: model };
       });
