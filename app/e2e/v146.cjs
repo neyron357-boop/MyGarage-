@@ -20,7 +20,8 @@ const { chromium } = require('playwright');
  * sheet from the bar at the bottom, a newer page shown by itself, a link cut short — «not complete».
  * v1.46.2 (the owner: «более интерактивным и живым… чтобы клиент ощущал, что тут работают профессионалы»): the garage's logo and
  * «Directions» on top; «online» and the steps of the visit now, who works on it, what happened minute by minute, a word to the
- * garage written already; the visit before — checked before handover, the warranty with its days left; the mileage by visit;
+ * garage written already; the visit before — checked before handover (v1.46.4: no warranty — even a page left before it
+ * still carrying one shows none); the mileage by visit;
  * the services coming; the rating of the last visit (sent — «thank you», Google offered).
  * Screenshots — test-results/v146/.
  *
@@ -240,6 +241,7 @@ const watch = (page, tag) => {
       { at: '2026-09-15T12:00:00Z', kind: 'out' },
     ];
     oldVisit.checks = ['Test drive · 5 km', 'No leaks', 'Washed'];
+    // A page left on the server before v1.46.4 still carries the warranty: the page shows none of it.
     oldVisit.warranty = { until: soon(120), km: 81250 };
     oldVisit.team = [{ name: 'Rashid', role: 'Mechanic' }];
     page0.visits[0].team = [{ name: 'Ali', role: 'Auto electrician' }]; page0.visits[0].km = page0.visits[0].km ?? 84500;
@@ -379,7 +381,7 @@ const watch = (page, tag) => {
         await p.locator('#history .cp-checks').evaluate((e) => e.scrollIntoView({ block: 'center' }));
         await p.waitForTimeout(1500);
         check((await p.locator('#history .cp-checks li').count()) === 3 && /5 km/.test(await p.locator('#history .cp-checks').innerText()), 'checked before handover — the test drive with its km, once');
-        check((await p.locator('#history .cp-warranty[data-on]').count()) === 1 && /days left|дн/.test(await p.locator('#history .cp-warranty').innerText()), 'the warranty — its days left');
+        check((await p.locator('.cp-warranty').count()) === 0 && !/warrant|гаранти/i.test(await p.locator('body').innerText()), 'no warranty on the work — not even from a page left before (v1.46.4)');
         await p.screenshot({ path: `${OUT}/page-light-06b-report.png` });
         await p.locator('#history').screenshot({ path: `${OUT}/page-light-06-history.png` });
         await tap(p.locator('#history .cp-visit-toggle').first());

@@ -3,8 +3,8 @@ import { h, icon, ICONS } from './dom';
 import { w } from './strings';
 
 /*
- * What says the work was done properly (v1.46.2): the checks before handover ticked one after another, the test drive; the
- * garage's warranty on the work — until when, to what mileage, how much of it is left; the car's mileage visit by visit; its
+ * What says the work was done properly (v1.46.2): the checks before handover ticked one after another, the test drive (no
+ * warranty on the work — v1.46.4, the owner: «убрать гарантии на работы»); the car's mileage visit by visit; its
  * regular services coming (roughly — by the garage's own history of it); and the owner's rating — the stars, a few words, the
  * garage told at once; a review on Google offered to everyone (never only to the pleased).
  */
@@ -20,29 +20,6 @@ export function checks(v: PageVisit, fmt: Fmt): HTMLElement | null {
     { class: 'cp-checks', 'data-reveal': '' },
     h('div', { class: 'cp-sub' }, icon(ICONS.shield, 16), w('checksTitle')),
     h('ul', null, ...list.map((c, i) => h('li', { style: `--i:${i}` }, h('span', { class: 'cp-tick' }, icon(ICONS.check, 13)), c))),
-  );
-}
-
-/** The garage's warranty on the work: until when (and to what mileage), how much of it is left. */
-export function warranty(v: PageVisit, fmt: Fmt): HTMLElement | null {
-  if (!v.warranty) return null;
-  const from = new Date(v.until ?? v.at).getTime();
-  const to = new Date(v.warranty.until).getTime();
-  const left = Math.max(0, Math.ceil((to - Date.now()) / 86_400_000));
-  const part = to > from ? Math.min(1, Math.max(0, (Date.now() - from) / (to - from))) : 1;
-  const on = left > 0;
-  return h(
-    'div',
-    { class: 'cp-warranty', 'data-on': on ? '' : undefined, 'data-reveal': '' },
-    h('span', { class: 'cp-warranty-icon' }, icon(ICONS.shield, 22)),
-    h(
-      'div',
-      { class: 'cp-warranty-text' },
-      h('b', null, w('warranty')),
-      h('span', null, [w('warrantyUntil', { date: fmt.day(v.warranty.until) }), v.warranty.km ? w('warrantyKm', { km: fmt.km(v.warranty.km) }) : ''].filter(Boolean).join(' · ')),
-      h('span', { class: 'cp-warranty-bar' }, h('i', { style: `--left:${1 - part}` })),
-      h('small', null, on ? w('warrantyLeft', { n: left }) : w('warrantyOver')),
-    ),
   );
 }
 

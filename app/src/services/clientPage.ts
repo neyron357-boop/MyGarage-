@@ -284,7 +284,6 @@ export async function pageInput(link: ClientLink): Promise<Parameters<typeof bui
     lang,
     made: nowIso(),
     garage: { name: settings.name, phone: settings.phone, address: settings.address, nameAr: settings.nameAr, maps: settings.googleMapsUrl || undefined, logo: await smallLogo(settings.logoDataUrl) },
-    warranty: { months: settings.warrantyLaborMonths, km: settings.warrantyLaborKm },
     next,
     customer,
     vehicle,
@@ -410,7 +409,7 @@ const dirty = new Set<string>();
 let all = false;
 
 /** What a page shows of the garage's settings. */
-const PAGE_SETTINGS = ['name', 'nameAr', 'phone', 'address', 'logoDataUrl', 'googleMapsUrl', 'warrantyLaborMonths', 'warrantyLaborKm'];
+const PAGE_SETTINGS = ['name', 'nameAr', 'phone', 'address', 'logoDataUrl', 'googleMapsUrl'];
 
 /** The cars the writes touch (a line, a note, a point, a photo — through their job). */
 async function carsOf(writes: LocalWrite[]): Promise<Set<string> | 'all'> {
@@ -423,7 +422,7 @@ async function carsOf(writes: LocalWrite[]): Promise<Set<string> | 'all'> {
     const o = w.obj;
     switch (w.table) {
       case 'settings': {
-        // Only what a page shows of the garage (its name, number, logo, warranty…) — not every setting saved (v1.46.3).
+        // Only what a page shows of the garage (its name, number, logo, address…) — not every setting saved (v1.46.3).
         const was = w.was ?? {};
         if (PAGE_SETTINGS.some((k) => JSON.stringify(o[k]) !== JSON.stringify(was[k]))) return 'all';
         break;
@@ -464,14 +463,32 @@ async function carsOf(writes: LocalWrite[]): Promise<Set<string> | 'all'> {
   return cars;
 }
 
+/**
+ * What a page carries, by version: a new one — the pages this device left are made again once, one at a time (v1.46.4: the
+ * warranty on the work taken off the page — the pages left before still had it, and the assistant read it from them).
+ */
+const PAGE_V = 2;
+const PAGE_V_KEY = 'mygarage.pagesV';
+let again = false;
+const pagesV = () => {
+  try {
+    return Number(localStorage.getItem(PAGE_V_KEY) ?? 1);
+  } catch {
+    return PAGE_V;
+  }
+};
+
 async function round() {
   timer = undefined;
   const cars = new Set(dirty);
   const every = all;
+  const anew = again;
   dirty.clear();
   all = false;
+  again = false;
   const waiting = pending.all();
-  const links = (await db.clientLinks.toArray()).filter((l) => !l.offAt && (every || cars.has(l.vehicleId) || waiting.has(l.id)));
+  const left = anew ? sent.all() : {};
+  const links = (await db.clientLinks.toArray()).filter((l) => !l.offAt && (every || cars.has(l.vehicleId) || waiting.has(l.id) || !!left[l.id]));
   for (const l of links) {
     // One page at a time, the app free between them (v1.46.3: never a chain of pages built in one go while a person works).
     await breath();
@@ -483,6 +500,12 @@ async function round() {
       if (!timer) timer = setTimeout(() => void round(), 60_000);
     }
   }
+  if (anew)
+    try {
+      localStorage.setItem(PAGE_V_KEY, String(PAGE_V));
+    } catch {
+      // made again at the next launch
+    }
 }
 
 /** A moment the app is idle (or a second at most). */
@@ -541,7 +564,8 @@ export function startClientPages() {
   // A page never left (made without the network): tried again a while after the start — only those (v1.46.3: not every link's
   // page built again at every launch; another device's change is left by that device).
   setTimeout(() => {
-    if (pending.all().size && !timer) timer = setTimeout(() => void round(), 0);
+    if (pagesV() < PAGE_V) again = true;
+    if ((again || pending.all().size) && !timer) timer = setTimeout(() => void round(), 0);
   }, 30_000);
 }
 

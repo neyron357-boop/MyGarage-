@@ -9,7 +9,7 @@ import { picture, still, tile, type MediaCtx } from './media';
 import { guessLang, setWords, w, type WordKey } from './strings';
 import { agoWords, liveMark, steps, team, timeline } from './live';
 import { agoTicker, counters, reveal } from './motion';
-import { checks, mileage, nextService, rating, warranty } from './trust';
+import { checks, mileage, nextService, rating } from './trust';
 import { car3dSection } from './view3d';
 import { openViewer } from './viewer';
 
@@ -251,7 +251,6 @@ function render(page: ClientPage, base: string, stale: boolean) {
       v.lines.length ? h('ul', { class: 'cp-lines' }, ...v.lines.map(line)) : null,
       loose.length ? h('div', { class: 'cp-strip' }, ...loose.map((x) => tile(ctx, x, loose))) : null,
       checks(v, fmt),
-      warranty(v, fmt),
       now ? null : timeline(v, false, fmt),
     ];
   };

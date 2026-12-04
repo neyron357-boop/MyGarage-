@@ -118,8 +118,6 @@ export interface PageVisit {
   /** Checked before the car was handed over (the garage's words), and the test drive's km. */
   checks?: string[];
   testKm?: number;
-  /** The garage's warranty on the work: until when, and to what mileage. */
-  warranty?: { until: string; km?: number };
   /** Who works on the car (first names, their position). */
   team?: { name: string; role?: string }[];
   /** The owner's own rating of the visit, said on the page (1–5). */
@@ -193,8 +191,6 @@ export interface PageInput {
   made: string;
   garage: { name: string; phone?: string; address?: string; nameAr?: string; logo?: string; maps?: string };
   customer?: Customer;
-  /** The garage's warranty on its work (months, km; 0 — none). */
-  warranty?: { months: number; km: number };
   /** The car's regular services coming. */
   next?: PageNext[];
   vehicle: Vehicle;
@@ -361,9 +357,6 @@ export function buildClientPage(input: PageInput): { page: ClientPage; media: st
     // A visit with nothing on it is left out — unless it is the car's visit now (the customer sees it is in).
     const live = state !== 'done';
     if (!lines.length && !loose.length && !marks.length && !complaint && !live) continue;
-    const doneAt = state === 'done' ? o.deliveredAt ?? o.closedAt : undefined;
-    const w = input.warranty;
-    const worked = lines.some((l) => l.state === 'done');
     const driven = o.testDriveEndKm && o.testDriveStartKm && o.testDriveEndKm > o.testDriveStartKm ? o.testDriveEndKm - o.testDriveStartKm : undefined;
     const checks = Object.entries(o.qcChecks ?? {})
       .filter(([, on]) => on)
@@ -387,7 +380,6 @@ export function buildClientPage(input: PageInput): { page: ClientPage; media: st
       events: timelineOf(v, new Map(shown.map(({ i }, k) => [i.id, lines[k].name])), own.map((x) => x.n), input.hidden),
       ...(checks.length ? { checks } : {}),
       ...(testKm ? { testKm } : {}),
-      ...(doneAt && worked && w?.months ? { warranty: { until: addMonths(doneAt, w.months), ...(w.km && v.km ? { km: v.km + w.km } : {}) } } : {}),
       ...(v.team?.length ? { team: v.team } : {}),
       ...(rated ? { rating: rated } : {}),
     });
@@ -470,24 +462,12 @@ export function briefOf(page: ClientPage): string {
     if (v.marks.length) out.push(`  Damage noted at check-in: ${v.marks.map((m) => `${m.n}. ${m.partWords} — ${m.typeWords}`).join('; ')}.`);
     if (v.events.length) out.push(`  What happened: ${v.events.map((e) => `${formatDate(e.at)} ${e.kind}${e.n ? ` ×${e.n}` : ''}${e.name ? ` (${e.name})` : ''}`).join('; ')}.`);
     if (v.checks?.length) out.push(`  Checked before handover: ${v.checks.join(', ')}${v.testKm ? `; test drive ${v.testKm} km` : ''}.`);
-    if (v.warranty) out.push(`  The garage's warranty on this work: until ${formatDate(v.warranty.until)}${v.warranty.km ? ` or ${v.warranty.km} km` : ''}.`);
     if (v.team?.length) out.push(`  Worked on it: ${v.team.map((m) => [m.name, m.role].filter(Boolean).join(', ')).join('; ')}.`);
     const n = v.media.length + v.lines.reduce((s, l) => s + l.media.length, 0);
     if (n) out.push(`  Photos and videos of this visit: ${n}.`);
   }
   if (page.next?.length) out.push('', `Regular services coming (roughly, by this garage's history of the car): ${page.next.map((x) => `${x.name} — around ${formatDate(x.at)}`).join('; ')}.`);
   return out.join('\n').slice(0, 14_000);
-}
-
-/** The same day a number of months later (the last of a shorter month). */
-export function addMonths(iso: string, months: number): string {
-  const d = new Date(iso);
-  const day = d.getUTCDate();
-  d.setUTCDate(1);
-  d.setUTCMonth(d.getUTCMonth() + months);
-  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
-  d.setUTCDate(Math.min(day, last));
-  return d.toISOString();
 }
 
 const STEP_EVENT: Partial<Record<string, EventKind>> = { diagnostics: 'check', in_progress: 'work', quality_check: 'qc', ready: 'ready', delivered: 'out', closed: 'out' };

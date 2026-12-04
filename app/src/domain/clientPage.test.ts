@@ -149,14 +149,15 @@ describe('the customer’s page of their car (v1.46)', () => {
     expect(JSON.stringify(page.visits[0].events)).not.toContain('WIPER');
   });
 
-  it('v1.46.2: the report of a visit — the checks (the test drive with its km), the warranty, the team, the rating', () => {
+  it('v1.46.2: the report of a visit — the checks (the test drive with its km), the team, the rating; no warranty (v1.46.4)', () => {
     const o = order({ deliveredAt: '2026-12-02T10:00:00Z', stage: 'delivered', qcChecks: { test_drive: true, no_leaks: true, washed: false }, testDriveStartKm: 84500, testDriveEndKm: 84506 });
     const notes = [note({ id: 'rate:o1', text: '★★★★★', rating: { stars: 5, text: 'Great' } })];
-    const { page } = buildClientPage(input({ order: o, notes, team: [{ name: 'Ali', role: 'Mechanic' }] }, { warranty: { months: 6, km: 10000 }, t: (k) => (k.startsWith('qc.') ? k.slice(3).toUpperCase() : k) }));
+    const { page } = buildClientPage(input({ order: o, notes, team: [{ name: 'Ali', role: 'Mechanic' }] }, { t: (k) => (k.startsWith('qc.') ? k.slice(3).toUpperCase() : k) }));
     const v = page.visits[0];
     expect(v.checks).toEqual(['TEST_DRIVE · 6 km', 'NO_LEAKS']);
     expect(v.testKm).toBeUndefined();
-    expect(v.warranty).toEqual({ until: '2027-06-02T10:00:00.000Z', km: 94500 });
+    // The owner (v1.46.4): «убрать гарантии на работы» — not on the page, not told to the assistant.
+    expect(JSON.stringify(page)).not.toMatch(/warrant/i);
     expect(v.team).toEqual([{ name: 'Ali', role: 'Mechanic' }]);
     expect(v.rating).toBe(5);
     // The rating is the customer's word, not the manager's: never told to the AI.

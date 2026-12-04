@@ -52,7 +52,7 @@ function bigPage() {
     media: media.filter((m) => m.visit === `v${k}`).map((m) => m.id),
     marks: k % 2 ? [] : [{ id: `m${k}a`, n: 1, view: 'front', x: 0.3, y: 0.6, type: 'scratch', partWords: 'Front bumper', typeWords: 'Scratch', media: [media[5].id] }, { id: `m${k}b`, n: 2, view: 'left', x: 0.5, y: 0.5, type: 'dent', partWords: 'Front left door', typeWords: 'Dent', media: [] }],
     events: [{ at: new Date(Date.UTC(2026, 11 - k * 2, 3, 6)).toISOString(), kind: 'in' }, { at: new Date(Date.UTC(2026, 11 - k * 2, 3, 7)).toISOString(), kind: 'photos', n: 8 }, { at: new Date(Date.UTC(2026, 11 - k * 2, 3, 9)).toISOString(), kind: 'work' }],
-    ...(k ? { checks: ['Test drive · 5 km', 'No leaks', 'Washed'], warranty: { until: new Date(Date.UTC(2027, 5 - k * 2, 4)).toISOString(), km: 100000 - k * 7000 } } : {}),
+    ...(k ? { checks: ['Test drive · 5 km', 'No leaks', 'Washed'] } : {}),
     team: [{ name: 'Ali', role: 'Mechanic' }],
   }));
   return {
