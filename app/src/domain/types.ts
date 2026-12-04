@@ -827,7 +827,9 @@ export type MediaOwner =
   /** A supplier's paper invoice read by the multi-scanner (v1.05). */
   | 'paper'
   /** Money given to an employee (v1.25): his signature that he got it. */
-  | 'salary';
+  | 'salary'
+  /** A part on the garage's own stock (v1.47.1): its photos — the part, its box, its label. */
+  | 'stock';
 
 export interface Media {
   id: string;

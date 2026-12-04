@@ -3,8 +3,9 @@ import { nowIso } from '../domain/dates';
 import { itemTitle, lineName } from '../domain/items';
 import { cleanPn } from '../domain/partNumbers';
 import { holdsStock, stockBefore, stockFits, stockLeft, stockPatch, stockTaken, wantsPart, type StockFit, type StockNear } from '../domain/stock';
-import type { Order, OrderItem, StockPart, Vehicle } from '../domain/types';
+import type { Media, Order, OrderItem, StockPart, Vehicle } from '../domain/types';
 import { AppError } from './errors';
+import { addMedia, deleteMedia, putBackMedia, takeMedia, type RemovedMedia } from './media';
 import { updateItem } from './estimate';
 import { syncStage } from './flow';
 import { logEvent } from './orders';
@@ -83,6 +84,51 @@ export async function restoreStockPart(id: string): Promise<void> {
   await db.stock.update(id, { goneAt: undefined, updatedAt: nowIso() });
 }
 
+/** Where a stock part's photos are kept (v1.47.1): `media` of the owner `stock`. */
+export const STOCK_PHOTO = 'photo';
+
+/** A stock part's photos (their media ids), the first taken first. */
+export async function stockPhotos(partId: string): Promise<string[]> {
+  const list = await db.media.where('ownerId').equals(partId).toArray();
+  return list
+    .filter((m) => m.ownerType === 'stock' && m.kind === 'photo')
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .map((m) => m.id);
+}
+
+/** What a sheet's «Сохранить» did to the photos — for «Отменить» (`undoStockPhotos`). */
+export interface StockPhotosDone {
+  added: string[];
+  removed: RemovedMedia[];
+}
+
+/**
+ * The photos a stock part's sheet took (v1.47.1, note #41: the part, its box, its label) kept with it, and those taken off it
+ * gone — with the part's «Сохранить»; a photo that cannot be kept is passed over (the part is saved all the same).
+ */
+export async function saveStockPhotos(partId: string, add: Blob[], remove: string[] = []): Promise<StockPhotosDone> {
+  const added: string[] = [];
+  for (const file of add) {
+    try {
+      added.push((await addMedia({ ownerType: 'stock', ownerId: partId, slot: STOCK_PHOTO, file })).id);
+    } catch {
+      // a picture the phone cannot keep: the rest still go
+    }
+  }
+  const removed: RemovedMedia[] = [];
+  for (const id of remove) {
+    const r = await takeMedia(id).catch(() => undefined);
+    if (r) removed.push(r);
+  }
+  return { added, removed };
+}
+
+/** «Отменить» after the sheet's «Сохранить»: the photos it added gone, those it took off back. */
+export async function undoStockPhotos(done: StockPhotosDone): Promise<void> {
+  for (const id of done.added) await deleteMedia(id).catch(() => undefined);
+  for (const r of done.removed) await putBackMedia(r);
+}
+
 /** The jobs' lines that took pieces of these stock parts. */
 async function takers(ids: string[]): Promise<OrderItem[]> {
   return ids.length ? whereAnyOf(db.items, 'fromStock.id', ids) : [];
@@ -122,6 +168,8 @@ export interface StockRow {
   taken: StockJobLine[];
   /** The open jobs' lines that want it now (the surest first). */
   fits: (StockJobLine & { near: StockNear })[];
+  /** Its first photo (v1.47.1): the media id. */
+  photo?: string;
 }
 
 /** The shelf: each part with its pieces left, the jobs that took it and the open jobs that want it — those wanted first. */
@@ -151,8 +199,16 @@ export async function loadStock(): Promise<StockRow[]> {
     const order = orders.get(item.orderId)!;
     for (const f of fits) byPart.set(f.part.id, [...(byPart.get(f.part.id) ?? []), { item, order, vehicle: vehicles.get(order.vehicleId), near: f.near }]);
   }
+  // v1.47.1: each part's first photo
+  const photos = new Map<string, Media>();
+  for (const m of await whereAnyOf(db.media, 'ownerId', stock.map((p) => p.id))) {
+    if (m.ownerType !== 'stock' || m.kind !== 'photo') continue;
+    const was = photos.get(m.ownerId);
+    if (!was || m.createdAt < was.createdAt) photos.set(m.ownerId, m);
+  }
   const rows: StockRow[] = stock.map((part) => ({
     part,
+    ...(photos.has(part.id) ? { photo: photos.get(part.id)!.id } : {}),
     left: lefts.get(part.id) ?? 0,
     taken: live
       .filter((i) => i.fromStock!.id === part.id && orders.has(i.orderId))

@@ -177,6 +177,12 @@ dateText — the document's date exactly as printed ("18-Nov-2026", "17/11/26"; 
 items — every line printed, none left out and none twice, each {name (as printed), part (the usual English name of the part alone, in full words: no brand, car, years, sizes, side, quantity or code — "TAIL LIGHT COVER", "MUD FLAP", "ATF PAN GASKET"; shorthand written out and misspellings put right — RD: RADIATOR, CON: CONDENSER (CON ROD: CONNECTING ROD), COC: CLUTCH OPERATING CYLINDER, CMC: CLUTCH MASTER CYLINDER, FRT BRK PAD: FRONT BRAKE PADS, ENG MOUNT: ENGINE MOUNT, BREAK FLUID: BRAKE FLUID; these papers write the car first: "TUCSON AC VALVE KX" is an AC valve of a Hyundai Tucson, "COROLLA HYBRID FAN MOTOR ZR" a fan motor of a Toyota Corolla Hybrid), car (the car make/model the line names, as written — "TUCSON", "COROLLA HYBRID"; "" if none), brand (a maker or a short code written with the part — "KX", "ZR", "DENSO"; never read as a word of the part — a code "SAT" is not "SET"; "" if none), kind ("oem" when the line says genuine/original or ends in G, "aftermarket" when it says duplicate/copy or ends in D, "used", "" if not said), partNumber (the item's code as printed — its own column ("Item code", "Part No.", "Code", "Ref", "Item #"), else a code written inside the description ("90210-AB123 MOUNTING SHOCK" — 90210-AB123); several — all, joined with " / "; never a size, a year, a quantity or a placeholder such as 12345; "" if none), qty, unitPrice, total (as printed)};
 subtotal (before VAT, "" if not printed); vat (as printed, 0 if the paper says none, "" if not printed); total (the amount to pay incl. VAT); paymentMethod ("cash", "card", "transfer", "credit" when it says credit / sales credit / unpaid / due, "" if not said); carText (car model, plate, chassis or VIN on the paper, "" if none); confidence 0..1.
 Numbers as numbers; never invent a value the paper does not show.`,
+  // v1.47.1 (the owner's note #41: «сфоткать товар с названием товара и номерами деталей и бренд… чтобы автовставились поля,
+  // также с фото; использовать ИИ мастерской»): a part photographed for the garage's own stock — its box, its label, the part.
+  // No part or number named as an example (a light model gives an example back, v0.88).
+  label: () =>
+    `A photo a car garage in the UAE took of a spare part it keeps in stock: the part itself, its box, or the label or sticker on it. Read what is printed; say only what is plainly seen.
+isPart: a car part, its box or its label is the main thing in the photo. name: the part's usual English invoice name in capitals, in full words, with front/rear and left/right when printed or plainly seen — from the label's words, else from what the part plainly is; "" if you cannot tell. partNumbers: every part number printed on it — the maker's own first, then OEM or cross-reference numbers — each exactly as printed; never a barcode's digits, a date, a size, a quantity, a batch or lot number, a price or a phone number; [] if none. brand: the part's maker as printed or on its logo; "" if none. kind: "oem" — the car maker's own part (genuine, original, the car maker's name and logo on the box), "aftermarket" — another maker's part, "" when the photo does not show which. make and model: the car the part is for, only when printed on it; "" otherwise. confidence 0..1 that the name and the numbers are read right.`,
 };
 
 /** The JSON a model wrote (in a ```json fence or around words, when it could not be held to a schema). */
@@ -700,6 +706,39 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
           P.car(),
           { type: 'object', properties: { isCar: { type: 'boolean' }, make: { type: 'string' }, model: { type: 'string' }, confidence: { type: 'number' }, color: { type: 'string' } }, required: ['isCar', 'make', 'model', 'confidence', 'color'] },
           { kind: 'car', images: [{ type, data }], thinking: 'minimal', media: 'low', timeout: 30_000 },
+        );
+        return { ...value, by: model };
+      });
+    },
+
+    /**
+     * A stock part off its photo (v1.47.1, note #41): its name, its numbers, its maker, genuine or not, the car when printed. The
+     * app sends ~1600 px (a label's small print stays legible) — a light model, no thinking, the picture at its own resolution;
+     * the same picture never twice. The app takes only what it can check, and only into empty fields (domain/partLabel.ts).
+     */
+    async label({ image } = {}) {
+      const type = String(image?.type ?? '');
+      const data = String(image?.data ?? '');
+      if (!/^image\/(jpeg|png|webp)$/.test(type) || data.length < 1000 || data.length > 3_000_000) throw httpError(400, 'no picture');
+      const hash = createHash('sha256').update(data).digest('hex');
+      return cached(`label:1:${hash}`, 'label', async () => {
+        const { value, model } = await json(
+          P.label(),
+          {
+            type: 'object',
+            properties: {
+              isPart: { type: 'boolean' },
+              name: { type: 'string' },
+              partNumbers: { type: 'array', items: { type: 'string' } },
+              brand: { type: 'string' },
+              kind: { type: 'string', enum: ['oem', 'aftermarket', ''] },
+              make: { type: 'string' },
+              model: { type: 'string' },
+              confidence: { type: 'number' },
+            },
+            required: ['isPart', 'name', 'partNumbers', 'brand', 'kind', 'confidence'],
+          },
+          { kind: 'label', images: [{ type, data }], thinking: 'minimal', timeout: 45_000 },
         );
         return { ...value, by: model };
       });

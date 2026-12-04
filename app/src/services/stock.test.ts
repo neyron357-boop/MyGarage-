@@ -5,7 +5,9 @@ import { createCustomer } from './customers';
 import { addItem } from './estimate';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
-import { addStockPart, loadStock, putOnStock, removeStockPart, returnToStock, retakeStock, stockForJob, takeFromStock, undoTakeFromStock, updateStockPart } from './stock';
+import { setAiTransport } from './ai';
+import { readPartLabel } from './partLabel';
+import { addStockPart, loadStock, putOnStock, removeStockPart, returnToStock, retakeStock, saveStockPhotos, STOCK_PHOTO, stockForJob, stockPhotos, takeFromStock, undoStockPhotos, undoTakeFromStock, updateStockPart } from './stock';
 
 /* v1.24: the garage's own stock at work. Every customer, car and part is made up. */
 
@@ -141,5 +143,47 @@ describe('v1.24: the phone told when a job needs a part the shelf has', () => {
     } finally {
       setNewsTransport(undefined);
     }
+  });
+});
+
+describe('v1.47.1 (note #41): a stock part photographed', () => {
+  const jpeg = (n: number) => new File([new Uint8Array(3000).fill(n)], `p${n}.jpg`, { type: 'image/jpeg' });
+
+  it('the photos are kept with the part at «Сохранить»; its row shows the first; «Отменить» — as it was', async () => {
+    const p = await addStockPart({ name: 'oil filter', qty: 4 });
+    const first = await saveStockPhotos(p.id, [jpeg(1), jpeg(2)]);
+    expect(first.added).toHaveLength(2);
+    const ids = await stockPhotos(p.id);
+    // two kept in the same millisecond come in either order — the same order everywhere
+    expect([...ids].sort()).toEqual([...first.added].sort());
+    expect((await db.media.get(ids[0]))).toMatchObject({ ownerType: 'stock', ownerId: p.id, slot: STOCK_PHOTO, kind: 'photo' });
+    expect((await loadStock()).find((r) => r.part.id === p.id)?.photo).toBe(ids[0]);
+    // one more, the first taken off — and «Отменить»
+    const done = await saveStockPhotos(p.id, [jpeg(3)], [ids[0]]);
+    expect((await stockPhotos(p.id)).sort()).toEqual([ids[1], done.added[0]].sort());
+    await undoStockPhotos(done);
+    expect(await stockPhotos(p.id)).toEqual(ids);
+    // a part with no photo — the box on its row
+    const q = await addStockPart({ name: 'air filter', qty: 1 });
+    expect((await loadStock()).find((r) => r.part.id === q.id)?.photo).toBeUndefined();
+  });
+
+  it('the garage’s AI reads the photo once; what it says is taken only when sure; no AI — nothing asked', async () => {
+    const asked: { path: string; body: unknown }[] = [];
+    let answer: unknown = { isPart: true, name: 'spark plug', partNumbers: ['90919-01253'], brand: 'DENSO', kind: 'aftermarket', make: 'Toyota', model: 'Corolla', confidence: 0.85 };
+    setAiTransport(async (path, body) => (asked.push({ path, body }), answer));
+    try {
+      const f = jpeg(4);
+      expect(await readPartLabel(f)).toEqual({ name: 'SPARK PLUG', partNumber: '90919-01253', brand: 'DENSO', kind: 'aftermarket', make: 'Toyota', model: 'Corolla' });
+      await readPartLabel(f);
+      expect(asked.map((a) => a.path)).toEqual(['label']);
+      expect((asked[0].body as { image: { type: string } }).image.type).toBe('image/jpeg');
+      answer = { isPart: true, name: 'X', partNumbers: [], brand: '', kind: '', confidence: 0.2 };
+      expect(await readPartLabel(jpeg(5))).toBeUndefined();
+      expect(await readPartLabel(new File(['%PDF'], 'a.pdf', { type: 'application/pdf' }))).toBeUndefined();
+    } finally {
+      setAiTransport(undefined);
+    }
+    expect(await readPartLabel(jpeg(6))).toBeUndefined();
   });
 });

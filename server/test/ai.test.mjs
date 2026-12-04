@@ -180,6 +180,24 @@ describe('the AI', () => {
       await assert.rejects(ai.car(bad), /no picture/);
   });
 
+  it('v1.47.1: a stock part off its photo — a light model, no thinking, the picture at its own resolution, no part named; the same photo once', async () => {
+    const { f, seen } = fake([[/gemini-3\.5-flash-lite/, () => answer({ isPart: true, name: 'OIL FILTER', partNumbers: ['15400-RTA-003'], brand: 'HONDA', kind: 'oem', make: '', model: '', confidence: 0.9 })]]);
+    const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });
+    const image = { type: 'image/jpeg', data: 'z'.repeat(40_000) };
+    const r = await ai.label({ image });
+    assert.deepEqual([r.isPart, r.name, r.partNumbers, r.brand, r.kind, r.by], [true, 'OIL FILTER', ['15400-RTA-003'], 'HONDA', 'oem', 'gemini-3.5-flash-lite']);
+    const asks = seen.filter((x) => /generateContent/.test(x.url));
+    assert.equal(asks.length, 1);
+    assert.equal(asks[0].body.generationConfig.mediaResolution, undefined);
+    assert.equal(asks[0].body.generationConfig.thinkingConfig.thinkingLevel, 'minimal');
+    assert.deepEqual(asks[0].body.contents[0].parts.slice(-2), [{ text: 'Picture 1:' }, { inline_data: { mime_type: 'image/jpeg', data: image.data } }]);
+    assert.doesNotMatch(asks[0].body.contents[0].parts[0].text, /FILTER|BRAKE|BUMPER|DENSO|BOSCH/);
+    await ai.label({ image });
+    assert.equal(seen.filter((x) => /generateContent/.test(x.url)).length, 1);
+    for (const bad of [{ image: { type: 'application/pdf', data: 'x'.repeat(5000) } }, { image: { type: 'image/jpeg', data: 'x'.repeat(3_100_000) } }, {}])
+      await assert.rejects(ai.label(bad), /no picture/);
+  });
+
   it('v0.90: a WhatsApp request — the messages and the last picture at medium resolution, a light model; the same once', async () => {
     const { f, seen } = fake([[/gemini-3.5-flash-lite/, () => answer({ isRequest: true, car: { make: 'Nissan', model: 'Altima', year: 2015, plate: { emirate: 'DXB', code: 'V', number: '12345' }, vin: '' }, items: [{ name: 'ENGINE MOUNT', kind: 'part', both: true }], owner: '', confidence: 0.9 })]]);
     const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });

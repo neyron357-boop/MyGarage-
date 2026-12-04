@@ -13572,6 +13572,34 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
 [data-stock] .list-row[data-below] > .row-below {
   padding-left: 56px;
 }
+/* v1.47.1 (note #41): the part's photo on its row (the box when there is none); in its sheet — the camera square beside the name,
+   the AI at work after it, the AI's mark beside what it filled. */
+.stock-pic {
+  display: block;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 10px;
+}
+.stock-name[data-with-photo] {
+  padding-left: 12px;
+}
+.stock-name > .mantine-TextInput-root {
+  flex: 1;
+  min-width: 0;
+}
+.stock-name > .ai-mark {
+  flex-shrink: 0;
+}
+.stock-ai-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+[data-stock-kinds] .chip .ai-mark {
+  margin-left: 6px;
+}
 .stock-jobs {
   display: flex;
   flex-direction: column;

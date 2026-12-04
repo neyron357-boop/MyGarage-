@@ -25,6 +25,7 @@ import { DIRS, httpError } from './store.mjs';
  *        /api/ai/receipt {image}          — the garage's AI (v0.48, ai.mjs; the part-number search — gone, v0.85)
  *        /api/ai/labour {parts, work}, /api/ai/reply {text, quote, asks}, /api/ai/roles {chats} — v0.86, light models
  *        /api/ai/car {image}              — a car's make and model off a small photo (v0.89)
+ *        /api/ai/label {image}            — a stock part off its photo: name, numbers, maker (v1.47.1)
  *        /api/ai/request {texts, image?}  — a customer’s request in WhatsApp: the car and what is asked (v0.90)
  *        /api/ai/translate {text, to}, /api/ai/voice {id} — a chat message translated, a voice message written down
  *        /api/ai/picture {id}, /api/ai/payment {id} — a supplier's prices in a picture; a customer's payment proof
@@ -321,6 +322,12 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       if (parts[0] === 'api' && parts[1] === 'ai' && parts.length === 3) {
         if (!ai?.on()) throw httpError(503, 'ai off');
         if (req.method === 'GET' && parts[2] === 'status') return send(res, 200, ai.status());
+        // v1.47.1 (note #41): a stock part's photo — its name, numbers and maker; a picture of ~1600 px, up to 3 MB.
+        if (req.method === 'POST' && parts[2] === 'label') {
+          const body = await readJson(req, 3 * 1024 * 1024);
+          ai.allow(device.id);
+          return send(res, 200, await ai.label(body));
+        }
         if (req.method === 'POST') {
           // A receipt comes as a picture (v0.50): up to 8 MB; the other questions are a few lines.
           const body = await readJson(req, parts[2] === 'receipt' ? 8 * 1024 * 1024 : parts[2] === 'car' ? 2 * 1024 * 1024 : parts[2] === 'request' ? 3 * 1024 * 1024 : parts[2] === 'lines' ? 6 * 1024 * 1024 : parts[2] === 'group' || parts[2] === 'client' || parts[2] === 'story' ? 256 * 1024 : parts[2] === 'suppliers' ? 64 * 1024 : 16 * 1024);

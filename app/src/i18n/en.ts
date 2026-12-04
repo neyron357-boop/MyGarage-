@@ -689,6 +689,11 @@ export const en: typeof ru = {
     notWanted: 'This part is not wanted any more',
     already: 'Already in stock',
     gone: 'All taken',
+    // v1.47.1 (note #41): the part's photo — the garage's AI fills the empty fields
+    shoot: 'Photograph the part',
+    filled: 'Filled from the photo',
+    notRead: 'Nothing read off the photo',
+    byAi: 'From the photo, AI',
   },
   priceBook: { tab: 'Prices', search: 'Part, make, model, VIN, brand', allMakes: 'All makes', empty: 'No prices yet', emptyHint: 'They come from suppliers’ answers.', none: 'Nothing found', prices_one: '{{count}} price', prices_few: '{{count}} prices', prices_many: '{{count}} prices', prices_other: '{{count}} prices', from: 'from', na: 'not available', oem: 'original', copy: 'copy', used: 'used', someone: 'Supplier', hint: 'From the price book', hintNear: { 4: 'this part no.', 3: 'this car', 2: 'same model', 1: 'same make', 0: 'another car' } },
   made: { line: 'built in {{country}}' },
