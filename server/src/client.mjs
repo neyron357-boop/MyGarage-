@@ -17,7 +17,19 @@ import { httpError } from './store.mjs';
  * link, a few hundred a day in all — a link cannot spend the garage's AI.
  */
 
-const ID = /^[A-Za-z0-9_-]{16,64}$/;
+// v1.46.1: a link's id is 10 letters (a short link — the owner: «ссылка слишком длинная»); 22 before.
+const ID = /^[A-Za-z0-9_-]{8,64}$/;
+/** Letters that read well and are not confused (no 0 O o, 1 l I). */
+export const CODE_ABC = '23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
+export function randomCode(n) {
+  let out = '';
+  for (const b of crypto.randomBytes(n * 2)) {
+    if (b >= CODE_ABC.length * Math.floor(256 / CODE_ABC.length)) continue;
+    out += CODE_ABC[b % CODE_ABC.length];
+    if (out.length === n) return out;
+  }
+  return out + randomCode(n - out.length);
+}
 const MEDIA_ID = /^[A-Za-z0-9._-]{1,120}$/;
 export const PAGE_VARIANTS = new Set(['thumb', 'card', 'blob']);
 const MAX_PAGE = 2 * 1024 * 1024;
@@ -40,8 +52,34 @@ export function createClientPages({ store, ai, log = () => {}, now = () => Date.
     }
     return s;
   }
-  /** The pages' channel on the relay, as a device's (relay.mjs `channelOf` of this hash). */
-  const relayHash = () => (store.metaGet('clientRelay') ? keyHash(store.metaGet('clientRelay')) : undefined);
+  /**
+   * v1.46.1: the garage's code — 6 letters, the first of every short link (`#<code><link's id>`): the key of the address left
+   * for the pages, as the secret above was (links made with it go on working).
+   */
+  function code() {
+    let c = store.metaGet('clientCode');
+    if (!c) {
+      c = randomCode(6);
+      store.metaSet('clientCode', c);
+      relay?.paired?.(c);
+      log('client pages: the garage code made');
+    }
+    return c;
+  }
+  /** The pages' channels on the relay, as a device's (relay.mjs `channelOf` of these hashes): the code's, the old secret's. */
+  const relayHash = () => ['clientCode', 'clientRelay'].map((k) => store.metaGet(k)).filter(Boolean).map((s) => keyHash(s));
+
+  /* ---------- Who guesses links ---------- */
+  const misses = new Map();
+  /** A page asked for that is not there: an address that keeps asking (30 in 10 minutes) is not answered for a while. */
+  function missed(who) {
+    const t = now();
+    const list = (misses.get(who) ?? []).filter((x) => x > t - 600_000);
+    list.push(t);
+    misses.set(who, list);
+    if (misses.size > 5000) misses.delete(misses.keys().next().value);
+  }
+  const guessing = (who) => (misses.get(who) ?? []).filter((x) => x > now() - 600_000).length >= 30;
 
   /* ---------- What a link may ask ---------- */
   const perPage = new Map();
@@ -64,15 +102,19 @@ export function createClientPages({ store, ai, log = () => {}, now = () => Date.
     todayAll++;
   }
 
-  const live = (id) => {
-    if (!ID.test(String(id ?? ''))) throw httpError(404, 'no such page');
-    const p = store.pageGet(id);
-    if (!p) throw httpError(404, 'no such page');
+  const live = (id, who = '') => {
+    if (who && guessing(who)) throw httpError(429, 'too many tries');
+    const p = ID.test(String(id ?? '')) ? store.pageGet(id) : undefined;
+    if (!p) {
+      if (who) missed(who);
+      throw httpError(404, 'no such page');
+    }
     return p;
   };
 
   return {
     secret,
+    code,
     relayHash,
 
     /** The app leaves a page (or a newer one): its id, the page, the files it shows. The same page again — nothing to write. */
@@ -98,8 +140,8 @@ export function createClientPages({ store, ai, log = () => {}, now = () => Date.
     },
 
     /** The page as the customer reads it; a link turned off — 410, with the garage's name and number only. */
-    page(id) {
-      const p = live(id);
+    page(id, who) {
+      const p = live(id, who);
       if (p.off) throw Object.assign(httpError(410, 'link off'), { body: { ok: false, off: true, garage: p.data?.garage ?? null } });
       return p.data;
     },

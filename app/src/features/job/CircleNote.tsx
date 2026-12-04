@@ -4,7 +4,8 @@ import { IconArrowUp, IconCameraRotate, IconCircleDot, IconPlayerPlayFilled, Ico
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { mediaSrc } from '../../services/media';
+import { db } from '../../db/db';
+import { mediaSrc, mediaUrl } from '../../services/media';
 import { haptic } from '../../ui/haptics';
 import { useHistoryLayer } from '../../ui/historyLayer';
 import { clock, letMicIn } from '../../ui/recorder';
@@ -21,7 +22,8 @@ import './circle.css';
 
 const SIZE = 480;
 const MAX_S = 60;
-const VIDEO_BITS = 1_400_000;
+// v1.46.1 («загружаются долго»): a circle of 480 px needs no more — a minute ≈ 7 MB.
+const VIDEO_BITS = 900_000;
 /** A finger held this long and let go sends; a shorter touch leaves it recording. */
 const HOLD_MS = 450;
 
@@ -42,7 +44,9 @@ const camera = (facing: Facing): MediaTrackConstraints => ({ facingMode: { ideal
 const VOICE: MediaTrackConstraints = { channelCount: { ideal: 1 }, echoCancellation: false, noiseSuppression: true, autoGainControl: true };
 
 /** The recorder: its canvas (the circle on the screen is the recording itself), its state, start · stop · flip. */
-function useCircleRecorder(onDone: (r: { blob: Blob; seconds: number }) => void) {
+type Recorded = { blob: Blob; seconds: number; poster?: Blob };
+
+function useCircleRecorder(onDone: (r: Recorded) => void) {
   const { t } = useTranslation();
   const [phase, setPhaseState] = useState<Phase>('off');
   const [seconds, setSeconds] = useState(0);
@@ -53,7 +57,7 @@ function useCircleRecorder(onDone: (r: { blob: Blob; seconds: number }) => void)
   };
   const done = useRef(onDone);
   done.current = onDone;
-  const r = useRef<{ stream?: MediaStream; video?: HTMLVideoElement; rec?: MediaRecorder; chunks: Blob[]; started: number; raf: number; timer: number; send: boolean; facing: Facing; ring?: SVGCircleElement | null }>({
+  const r = useRef<{ stream?: MediaStream; video?: HTMLVideoElement; rec?: MediaRecorder; chunks: Blob[]; started: number; raf: number; timer: number; send: boolean; facing: Facing; ring?: SVGCircleElement | null; poster?: Blob }>({
     chunks: [],
     started: 0,
     raf: 0,
@@ -186,9 +190,12 @@ function useCircleRecorder(onDone: (r: { blob: Blob; seconds: number }) => void)
         return;
       }
       haptic('success');
-      done.current({ blob, seconds: secs });
+      done.current({ blob, seconds: secs, poster: x.poster });
     };
     x.started = performance.now();
+    // v1.46.1: its first picture kept as its preview — the circle shows at once, its video comes when it plays.
+    x.poster = undefined;
+    window.setTimeout(() => canvas.current?.toBlob((b) => void (b && (x.poster = b)), 'image/jpeg', 0.8), 350);
     rec.start(500);
     setPhase('rec');
     x.timer = window.setInterval(() => {
@@ -283,7 +290,7 @@ function CircleLayer({ rec }: { rec: ReturnType<typeof useCircleRecorder> }) {
  * The circle's button in the composer: touched — it records at once; held and let go — sent; a short touch — it records on
  * until ➤. Its layer comes with it.
  */
-export function CircleButton({ onRecorded }: { onRecorded: (r: { blob: Blob; seconds: number }) => void }) {
+export function CircleButton({ onRecorded }: { onRecorded: (r: Recorded) => void }) {
   const { t } = useTranslation();
   const rec = useCircleRecorder(onRecorded);
   const down = useRef(0);
@@ -328,6 +335,7 @@ export function CircleButton({ onRecorded }: { onRecorded: (r: { blob: Blob; sec
 export function NoteCircle({ id, seconds, consumeClick }: { id: string; seconds?: number; consumeClick: () => boolean }) {
   const { t } = useTranslation();
   const [url, setUrl] = useState<string>();
+  const [poster, setPoster] = useState<string>();
   const [playing, setPlaying] = useState(false);
   const [len, setLen] = useState<number | undefined>(seconds);
   const video = useRef<HTMLVideoElement>(null);
@@ -335,6 +343,8 @@ export function NoteCircle({ id, seconds, consumeClick }: { id: string; seconds?
   useEffect(() => {
     let alive = true;
     void mediaSrc(id).then((u) => alive && setUrl(u));
+    // v1.46.1: its first frame as a picture (a circle recorded since) — the video is not loaded until it plays.
+    void db.media.get(id).then((m) => m?.poster && mediaUrl(id, true).then((p) => alive && p && setPoster(p)));
     return () => {
       alive = false;
     };
@@ -363,9 +373,10 @@ export function NoteCircle({ id, seconds, consumeClick }: { id: string; seconds?
       {url ? (
         <video
           ref={video}
-          src={`${url}#t=0.001`}
+          src={poster ? url : `${url}#t=0.001`}
+          poster={poster}
           playsInline
-          preload="metadata"
+          preload={poster ? 'none' : 'metadata'}
           tabIndex={-1}
           aria-hidden
           onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setLen(e.currentTarget.duration)}

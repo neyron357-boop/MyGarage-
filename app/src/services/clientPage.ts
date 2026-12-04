@@ -21,7 +21,7 @@ import { syncConfig } from './sync/config';
  * server by what went in).
  */
 
-type Transport = { info(): Promise<{ g: string }>; page(id: string, page: ClientPage, media: string[]): Promise<unknown>; off(id: string, off: boolean): Promise<unknown> };
+type Transport = { info(): Promise<{ g?: string; c?: string }>; page(id: string, page: ClientPage, media: string[]): Promise<unknown>; off(id: string, off: boolean): Promise<unknown> };
 let transport: Transport | undefined;
 /** The server played by a test (and by the browser scenario). */
 export function setPagesTransport(t: Transport | undefined) {
@@ -33,7 +33,7 @@ const server = (): Transport | undefined => {
   const cfg = syncConfig();
   if (!cfg) return undefined;
   return {
-    info: () => callJson<{ g: string }>(cfg, '/api/client/info', { timeout: 20_000 }),
+    info: () => callJson<{ g?: string; c?: string }>(cfg, '/api/client/info', { timeout: 20_000 }),
     page: (id, page, media) => callJson(cfg, '/api/client/page', { method: 'POST', body: { id, page, media }, timeout: 60_000 }),
     off: (id, off) => callJson(cfg, '/api/client/off', { method: 'POST', body: { id, off }, timeout: 20_000 }),
   };
@@ -44,46 +44,67 @@ export const pagesOn = (): boolean => !!transport || !!syncConfig();
 
 /* ---------- The link ---------- */
 
-const G_KEY = 'mygarage.clientG';
-/** The garage's link secret (from its server, kept here): it goes after «#» in every link. */
-export async function linkSecret(): Promise<string> {
-  const kept = typeof localStorage !== 'undefined' ? localStorage.getItem(G_KEY) : null;
+/**
+ * Where the customers' pages are (v1.46.1, the owner: «ссылка слишком длинная… если клиент удалит последние строки ссылки, он
+ * может перейти на само приложение мастерской»): a site of their own — the root of `neyron357-boop.github.io` (its repository
+ * holds only the page, `npm run site`); the app is not there and nowhere on the page. On this computer while developing — the
+ * dev server's `car.html`.
+ */
+export const PAGES_SITE = 'https://neyron357-boop.github.io/';
+
+const C_KEY = 'mygarage.clientCode';
+/** The garage's code (6 letters, from its server, kept here): the first part of every link after «#». */
+export async function linkCode(): Promise<string> {
+  const kept = typeof localStorage !== 'undefined' ? localStorage.getItem(C_KEY) : null;
   if (kept) return kept;
   const s = server();
   if (!s) throw new AppError('carPage.noServer');
-  const { g } = await s.info();
-  if (!g) throw new AppError('carPage.noServer');
+  const { c } = await s.info();
+  if (!c) throw new AppError('carPage.noServer');
   try {
-    localStorage.setItem(G_KEY, g);
+    localStorage.setItem(C_KEY, c);
   } catch {
     // asked again next time
   }
-  return g;
+  return c;
 }
 
-/** 16 random bytes, as the link's id (getRandomValues works over plain http too). */
-function newId(): string {
-  const b = new Uint8Array(16);
-  crypto.getRandomValues(b);
-  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+/** Letters that read well and are not confused (no 0 O o, 1 l I) — the server's `CODE_ABC`. */
+const ABC = '23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
+/** A link's id: 10 such letters (~58 bits — not guessed; the server stops an address that keeps guessing). */
+export function newLinkId(n = 10): string {
+  let out = '';
+  while (out.length < n) {
+    const b = new Uint8Array(n * 2);
+    crypto.getRandomValues(b);
+    for (const x of b) if (x < ABC.length * Math.floor(256 / ABC.length) && out.length < n) out += ABC[x % ABC.length];
+  }
+  return out;
 }
+/** A link made before v1.46.1 (22 letters): its address was long — a short one is made in its place. */
+export const longLink = (id: string) => id.length > 12;
 
-/** The page's address: the app's own place, `car.html`, the garage's secret and the link's id after «#» (never sent to a server). */
-export function pageAddress(g: string, id: string, base = typeof location !== 'undefined' ? location.href : 'https://neyron357-boop.github.io/MyGarage-/'): string {
-  const u = new URL('car.html', base.split('#')[0]);
-  u.search = '';
-  return `${u.toString()}#${g}.${id}`;
+/** The page's address: the pages' site, and after «#» (never sent to a server) the garage's code and the link's id. */
+export function pageAddress(code: string, id: string, here = typeof location !== 'undefined' ? location : undefined): string {
+  const dev = here && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(here.hostname);
+  const base = dev ? new URL('car.html', here.href.split('#')[0]).toString().replace(/\?.*$/, '') : PAGES_SITE;
+  return `${base}#${code}${id}`;
 }
 
 /** The car's link (the newest, on or off). */
 export async function linkOf(vehicleId: string): Promise<ClientLink | undefined> {
   const all = await db.clientLinks.where('vehicleId').equals(vehicleId).toArray();
-  return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  return all.sort((a, b) => Number(longLink(a.id)) - Number(longLink(b.id)) || b.createdAt.localeCompare(a.createdAt))[0];
 }
 
 /** The car's link — made the first time, and its page left on the server at once. */
 export async function ensureLink(vehicleId: string): Promise<ClientLink> {
-  const had = await linkOf(vehicleId);
+  let had = await linkOf(vehicleId);
+  // v1.46.1: a long link from before — a short one in its place (the long one, if it was sent, goes on working; never sent — off).
+  if (had && longLink(had.id)) {
+    if (!had.sentAt && !had.offAt) await setLinkOff(had.id, true);
+    had = undefined;
+  }
   if (had) {
     if (had.offAt) {
       await db.clientLinks.update(had.id, { offAt: undefined });
@@ -94,7 +115,7 @@ export async function ensureLink(vehicleId: string): Promise<ClientLink> {
   }
   const car = await db.vehicles.get(vehicleId);
   if (!car) throw new AppError('err.notFound');
-  const link: ClientLink = { id: newId(), vehicleId, customerId: car.customerId, createdAt: nowIso() };
+  const link: ClientLink = { id: newLinkId(), vehicleId, customerId: car.customerId, createdAt: nowIso() };
   await db.clientLinks.add(link);
   await publishPage(link.id, { force: true });
   return link;

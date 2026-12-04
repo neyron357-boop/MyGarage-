@@ -23,7 +23,7 @@ function input(visit: Partial<VisitInput> = {}, more: Partial<PageInput> = {}): 
   const notes = visit.notes ?? [
     note({ id: 'n1', text: 'Pads down to 2 mm, supplier Ahmed gave 300 AED', createdAt: '2026-12-01T07:30:00Z' }),
     note({ id: 'n2', kind: 'photo', mediaId: 'm-note', createdAt: '2026-12-01T07:31:00Z' }),
-    note({ id: 'n3', kind: 'video', mediaId: 'm-circle', round: true, createdAt: '2026-12-01T07:32:00Z' }),
+    note({ id: 'n3', kind: 'video', mediaId: 'm-circle', round: true, seconds: 4, createdAt: '2026-12-01T07:32:00Z' }),
     note({ id: 'n4', kind: 'voice', mediaId: 'm-voice', createdAt: '2026-12-01T07:33:00Z' }),
     note({ id: 'n5', text: 'Shop: pads 120', said: { by: 'supplier', who: 'Parts LLC', msg: 'x' }, createdAt: '2026-12-01T07:34:00Z' }),
     note({ id: 'n6', kind: 'photo', mediaId: 'm-receipt', createdAt: '2026-12-01T07:35:00Z' }),
@@ -32,7 +32,7 @@ function input(visit: Partial<VisitInput> = {}, more: Partial<PageInput> = {}): 
   const all = [
     media('m-line', { ownerType: 'item' }),
     media('m-note'),
-    media('m-circle', { kind: 'video', mime: 'video/mp4' }),
+    media('m-circle', { kind: 'video', mime: 'video/mp4', poster: true }),
     media('m-voice', { kind: 'audio', mime: 'audio/mp4' }),
     media('m-receipt'),
     media('m-mark', { ownerType: 'inspection', slot: 'damage' }),
@@ -72,7 +72,7 @@ describe('the customer’s page of their car (v1.46)', () => {
     const { page, media } = buildClientPage(input());
     expect(new Set(media)).toEqual(new Set(['m-line', 'm-note', 'm-circle', 'm-mark', 'm-front', 'm-cover']));
     expect(page.car.cover).toBe('m-cover');
-    expect(page.media.find((m) => m.id === 'm-circle')).toMatchObject({ kind: 'video', round: true, visit: 'o1' });
+    expect(page.media.find((m) => m.id === 'm-circle')).toMatchObject({ kind: 'video', round: true, visit: 'o1', poster: true, secs: 4 });
     expect(page.visits[0].lines[0].media).toEqual(['m-line']);
     expect(page.visits[0].marks[0]).toMatchObject({ n: 1, partWords: 'carPart.bumperFront', typeWords: 'damage.type.scratch', media: ['m-mark'] });
   });

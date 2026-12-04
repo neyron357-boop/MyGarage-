@@ -206,7 +206,9 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
     const parts = url.pathname.split('/').filter(Boolean);
     try {
       const id = parts[2];
-      if ((req.method === 'GET' || req.method === 'HEAD') && parts.length === 3) return send(res, 200, clientPages.page(id), open);
+      // Who asks (behind the tunnel — the address Cloudflare saw): links guessed one after another are not answered.
+      const who = String(req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0] || req.socket.remoteAddress || '').trim();
+      if ((req.method === 'GET' || req.method === 'HEAD') && parts.length === 3) return send(res, 200, clientPages.page(id, who), open);
       if ((req.method === 'GET' || req.method === 'HEAD') && parts.length === 6 && parts[3] === 'f') return await sendFile(req, res, clientPages.file(id, parts[4], parts[5]));
       if (req.method === 'POST' && parts.length === 4 && parts[3] === 'ask') return send(res, 200, await clientPages.ask(id, await readJson(req, 32 * 1024)), open);
       throw httpError(404, 'not found');
@@ -364,7 +366,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
 
       // A customer's page of their car (v1.46, client.mjs): the link secret, a page left or turned off.
       if (clientPages && parts[0] === 'api' && parts[1] === 'client' && parts.length === 3) {
-        if (req.method === 'GET' && parts[2] === 'info') return send(res, 200, { ok: true, g: clientPages.secret() });
+        if (req.method === 'GET' && parts[2] === 'info') return send(res, 200, { ok: true, g: clientPages.secret(), c: clientPages.code() });
         if (req.method === 'POST' && parts[2] === 'page') return send(res, 200, clientPages.put(await readJson(req, 3 * 1024 * 1024)));
         if (req.method === 'POST' && parts[2] === 'off') return send(res, 200, clientPages.off(await readJson(req, 4096)));
       }

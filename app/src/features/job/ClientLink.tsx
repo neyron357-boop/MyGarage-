@@ -8,7 +8,7 @@ import { formatDate } from '../../domain/dates';
 import type { ClientPage, PageMedia } from '../../domain/clientPage';
 import type { ClientLink, Lang } from '../../domain/types';
 import { tFor } from '../../i18n';
-import { ensureLink, linkSecret, markLinkSent, pageAddress, pageForSheet, pagesOn, setLinkOff, setPageHidden, setPageLang } from '../../services/clientPage';
+import { ensureLink, linkCode, markLinkSent, pageAddress, pageForSheet, pagesOn, setLinkOff, setPageHidden, setPageLang } from '../../services/clientPage';
 import { mediaSrc } from '../../services/media';
 import { copyText } from '../../ui/clipboard';
 import { MediaImage, undoToast } from '../../ui/components';
@@ -73,9 +73,9 @@ function Body({ vehicleId, onSend }: { vehicleId: string; onSend: (text: string,
     void run(async () => {
       try {
         const l = await ensureLink(vehicleId);
-        const g = await linkSecret();
+        const code = await linkCode();
         if (!alive) return;
-        setUrl(pageAddress(g, l.id));
+        setUrl(pageAddress(code, l.id));
         await reload(l.id);
       } catch (e) {
         if (alive) setFailed(true);

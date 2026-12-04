@@ -705,9 +705,9 @@ function Composer({
     });
   };
   // v1.46: a round video kept as a note («кружочек»).
-  const circle = (r: { blob: Blob; seconds: number }) =>
+  const circle = (r: { blob: Blob; seconds: number; poster?: Blob }) =>
     void run(async () => {
-      await addNote(orderId, { video: r.blob, round: true, seconds: r.seconds, replyTo: reply?.id });
+      await addNote(orderId, { video: r.blob, round: true, seconds: r.seconds, poster: r.poster, replyTo: reply?.id });
       onReplyDone();
       onSent();
     });

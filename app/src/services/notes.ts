@@ -23,7 +23,7 @@ export const garageNotes = () => db.notes.where('orderId').equals(GARAGE_NOTES).
 /** How many workshop notes there are (the «Заметки» row in «Ещё»). */
 export const garageNoteCount = () => db.notes.where('orderId').equals(GARAGE_NOTES).count();
 
-export async function addNote(orderId: string, input: { text?: string; photo?: Blob; video?: Blob; voice?: Blob; seconds?: number; peaks?: number[]; replyTo?: string; ai?: JobNote['ai']; /** v1.46: a round video («кружочек»). */ round?: boolean }): Promise<JobNote> {
+export async function addNote(orderId: string, input: { text?: string; photo?: Blob; video?: Blob; voice?: Blob; seconds?: number; peaks?: number[]; replyTo?: string; ai?: JobNote['ai']; /** v1.46: a round video («кружочек»). */ round?: boolean; /** v1.46.1: its first frame, as its preview. */ poster?: Blob }): Promise<JobNote> {
   const text = input.text?.trim();
   if (!text && !input.photo && !input.video && !input.voice) throw new AppError('err.emptyNote');
   const id = uid();
@@ -37,7 +37,7 @@ export async function addNote(orderId: string, input: { text?: string; photo?: B
     note.seconds = input.seconds ? Math.round(input.seconds) : undefined;
     if (input.peaks?.length) note.peaks = input.peaks.map((p) => Math.round(Math.max(0, Math.min(1, p)) * 100) / 100);
   } else if (input.video) {
-    note.mediaId = (await addMedia({ ownerType: 'note', ownerId: id, slot: 'video', file: input.video, kind: 'video' })).id;
+    note.mediaId = (await addMedia({ ownerType: 'note', ownerId: id, slot: 'video', file: input.video, kind: 'video', thumb: input.poster })).id;
     // v1.46: a round video keeps its length (shown on its circle before it loads).
     if (input.round) {
       note.round = true;

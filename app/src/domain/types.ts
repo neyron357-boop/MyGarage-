@@ -842,6 +842,11 @@ export interface Media {
    * `createdAt` (taken here and kept at once, or a picture that does not say).
    */
   takenAt?: string;
+  /**
+   * A video with its first frame kept as its preview (v1.46.1, `MediaBlob.thumb` — the round videos and those picked from the
+   * phone): shown at once as a picture, the video itself only when it plays (the customer's page and the notes).
+   */
+  poster?: true;
 }
 
 export interface MediaBlob {

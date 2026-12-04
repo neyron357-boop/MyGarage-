@@ -2,27 +2,33 @@ import '@fontsource/oswald/latin-600.css';
 import './client.css';
 import type { ClientPage, ClientState, PageLine, PageMedia, PageVisit } from '../domain/clientPage';
 import { readRelay, RELAY } from '../services/sync/relay';
-import { chatSection } from './chat';
+import { assistant } from './chat';
+import { circlesRow, playCircles } from './circles';
 import { h, icon, ICONS } from './dom';
+import { picture, still, tile, type MediaCtx } from './media';
 import { guessLang, setWords, w, type WordKey } from './strings';
 import { car3dSection } from './view3d';
 import { openViewer } from './viewer';
 
 /*
- * The customer's page of their car (v1.46): a light page of its own (car.html — no React, no app), opened by the link the
- * garage sends: `car.html#<garage's secret>.<the link's id>` — after «#», so no server ever sees it in an address. The page
- * finds the garage's server as the garage's devices do (its address left on ntfy.sh, sealed with the secret — services/sync/
- * relay.ts), reads the page there (`/api/c/:id`) and its photos and videos (only those the page names). The page last read is
- * kept on the phone: it shows at once, and when the garage's computer is off.
+ * The customer's page of their car (v1.46; v1.46.1 — the owner: «ссылка слишком длинная… если клиент удалит последние строки,
+ * он может перейти на само приложение… кружочки адаптированы плохо… сделай ещё качественнее по UX/UI и интерактивнее»).
  *
- * What it shows (domain/clientPage.ts — never a price, a cost or a supplier): the car's photo and facts, the visit now and
- * its steps, every photo and video, the car in 3D with the check-in's points, the history of visits — each line with its
- * words on the left and its photos and videos on the right — and the garage's assistant; the garage's WhatsApp and number.
+ * A light page of its own (no React, no app), on a site of its own: `https://neyron357-boop.github.io/#<garage's code><link's id>`
+ * — the app is not there. After «#» (no server ever sees it): the garage's code (6 letters — the key of the server's address left
+ * on ntfy.sh, services/sync/relay.ts) and the link's id (10 letters); a link made before — `#<secret>.<id>`. The page last read is
+ * kept on the phone: it shows at once, and when the garage's computer is off; it looks again every minute and a half while it is
+ * open, and when the phone comes back to it — what changed shows by itself.
+ *
+ * What it shows (domain/clientPage.ts — never a price, a cost or a supplier): the car's photos (swiped), its facts; the round
+ * videos in a row as a messenger's; the visit now and its steps; every photo and video (all · photos · videos); the car in 3D
+ * with the check-in's points; the history, a visit a card that opens — its lines' words on the left, their photos on the right;
+ * the garage's assistant; WhatsApp, a call and a question always at the bottom.
  */
 
 const root = document.getElementById('app')!;
-
-const [g, id] = location.hash.replace(/^#/, '').split('.');
+const hash = location.hash.replace(/^#/, '');
+const [g, id] = hash.includes('.') ? hash.split('.') : [hash.slice(0, 6), hash.slice(6)];
 const PAGE_KEY = `mg.car.page.${id}`;
 const ADDR_KEY = `mg.car.server.${(g ?? '').slice(0, 8)}`;
 
@@ -57,6 +63,7 @@ async function fetchJson(url: string, init: RequestInit = {}, ms = 9000): Promis
 let lang: 'ru' | 'en' = guessLang();
 const fmtDay = (iso: string, time = false) =>
   new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', ...(time ? { hour: '2-digit', minute: '2-digit' } : {}), timeZone: 'Asia/Dubai' }).format(new Date(iso));
+const fmtTime = (iso: string) => new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : 'en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' }).format(new Date(iso));
 const fmtKm = (n: number) => w('km', { n: new Intl.NumberFormat('en-US').format(Math.round(n)) });
 
 /* ---------- Plain notes (no page) ---------- */
@@ -66,7 +73,7 @@ function note(title: WordKey, hint: WordKey, garage?: { name?: string; phone?: s
     h(
       'main',
       { class: 'cp cp-note' },
-      h('div', { class: 'cp-note-icon' }, icon(ICONS.link, 28)),
+      h('div', { class: 'cp-note-icon' }, icon(ICONS.car, 30)),
       h('h1', null, w(title)),
       h('p', { class: 'cp-muted' }, w(hint)),
       garage?.name ? h('p', { class: 'cp-note-garage' }, garage.name) : null,
@@ -89,193 +96,260 @@ function contacts(phone: string) {
 
 const STEP_OF: Record<ClientState, number> = { booked: 0, in: 1, wait: 2, parts: 3, work: 3, ready: 4, done: 5 };
 const STEPS: WordKey[] = ['step.in', 'step.check', 'step.agree', 'step.work', 'step.ready'];
+/** What stays as it was when the page is drawn again (a newer page came): the visits opened, the gallery's choice. */
+const kept = { open: new Set<string>(), filter: 'all' as 'all' | 'photo' | 'video', shown: 12 };
 
 function render(page: ClientPage, base: string, stale: boolean) {
   lang = page.lang === 'ru' ? 'ru' : 'en';
   setWords(lang);
   document.documentElement.lang = lang;
-  document.title = [page.car.title, page.garage.name].filter(Boolean).join(' — ') || w('title');
+  document.title = [page.car.title, page.garage.name].filter(Boolean).join(' · ') || w('title');
   const byId = new Map(page.media.map((m) => [m.id, m]));
   const src = (mid: string, variant: 'thumb' | 'card' | 'blob') => `${base}/api/c/${id}/f/${encodeURIComponent(mid)}/${variant}`;
-
-  /** A photo or video small, a tap — all of `list` full size from it. */
-  const thumb = (mid: string, list: string[] = [mid]) => {
-    const m = byId.get(mid);
-    if (!m) return h('span');
-    const media =
-      m.kind === 'photo'
-        ? h('img', { src: src(mid, 'thumb'), alt: m.caption ?? '', loading: 'lazy', decoding: 'async', draggable: 'false' })
-        : h('video', { src: `${src(mid, 'blob')}#t=0.001`, muted: true, playsinline: true, preload: 'metadata', tabindex: '-1', 'aria-hidden': 'true' });
-    media.addEventListener('error', () => el.setAttribute('data-broken', ''));
-    const el = h(
-      'button',
-      { type: 'button', class: 'cp-th', 'data-kind': m.kind, 'data-round': m.round ? '' : undefined, 'aria-label': m.caption || (m.kind === 'video' ? 'Video' : 'Photo'), onclick: () => view(list, list.indexOf(mid)) },
-      media,
-      m.kind === 'video' ? h('span', { class: 'cp-th-play' }, icon(ICONS.play, 14, true)) : null,
-    );
-    return el;
+  const ctx: MediaCtx = {
+    byId,
+    src,
+    open: (list, start) => {
+      const target = byId.get(list[start]);
+      if (target?.round) {
+        const rounds = list.filter((x) => byId.get(x)?.round);
+        return playCircles(ctx, rounds, rounds.indexOf(target.id));
+      }
+      const flat = list.filter((x) => !byId.get(x)?.round);
+      openViewer(flat.map((x) => byId.get(x)).filter((x): x is PageMedia => !!x), Math.max(0, flat.indexOf(list[start])), src);
+    },
   };
-  const view = (ids: string[], start: number) => {
-    const list = ids.map((x) => byId.get(x)).filter((x): x is PageMedia => !!x);
-    openViewer(list, Math.max(0, start), (mid, v) => src(mid, v));
-  };
-
   const pill = (state: ClientState, v?: PageVisit) => h('span', { class: 'cp-pill', 'data-state': state }, w(`state.${state}` as WordKey, { when: v ? fmtDay(v.at, true) : '' }));
-
-  /* The head: the car's photo, its name, plate, the facts. */
   const c = page.car;
   const live = page.visits.find((v) => v.state !== 'done');
-  const visitsDone = page.visits.filter((v) => v !== live);
+  const past = page.visits.filter((v) => v !== live);
+  const rounds = page.media.filter((m) => m.round).map((m) => m.id);
+
+  /* ----- The head: the car's photos swiped, its name, plate, facts. ----- */
+  // The car's photo first, then the visit's now, then the newest others — eight at most.
+  const photosNow = page.media.filter((m) => m.kind === 'photo' && m.id !== c.cover);
+  const heroIds = [c.cover, ...photosNow.filter((m) => live && m.visit === live.id), ...photosNow.filter((m) => !live || m.visit !== live.id)].map((m) => (typeof m === 'string' ? m : m?.id)).filter((x): x is string => !!x).slice(0, 8);
+  const heroTrack = h('div', { class: 'cp-hero-track' }, ...heroIds.map((x, i) => h('button', { type: 'button', class: 'cp-hero-slide', 'aria-label': `${i + 1} / ${heroIds.length}`, onclick: () => ctx.open(heroIds, i) }, picture(src(x, 'card'), c.title))));
+  const heroDots = h('div', { class: 'cp-hero-dots' }, ...heroIds.map((_, i) => h('i', { 'data-on': i === 0 ? '' : undefined })));
+  heroTrack.addEventListener(
+    'scroll',
+    () => {
+      const i = Math.round(heroTrack.scrollLeft / Math.max(1, heroTrack.clientWidth));
+      [...heroDots.children].forEach((d, k) => d.toggleAttribute('data-on', k === i));
+    },
+    { passive: true },
+  );
+  const hero = h('div', { class: 'cp-photo' }, heroIds.length ? heroTrack : h('div', { class: 'cp-photo-none' }, icon(ICONS.car, 64)), heroIds.length > 1 ? heroDots : null);
+
   const facts: [WordKey, string, boolean?][] = [];
   if (c.year) facts.push(['year', String(c.year)]);
   if (c.color) facts.push(['colour', c.color]);
   if (c.km) facts.push(['mileage', fmtKm(c.km)]);
   facts.push(['visits', String(page.visits.length)]);
   if (c.vin) facts.push(['vin', c.vin, true]);
+  const copyBtn = (v: string) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'cp-copy',
+        onclick: (e: Event) => {
+          const b = e.currentTarget as HTMLElement;
+          void navigator.clipboard?.writeText(v).then(() => {
+            b.setAttribute('data-done', w('copied'));
+            setTimeout(() => b.removeAttribute('data-done'), 1400);
+          });
+        },
+      },
+      v,
+      icon(ICONS.copy, 14),
+    );
   const head = h(
     'header',
     { class: 'cp-head' },
-    h('div', { class: 'cp-photo' }, c.cover ? h('img', { src: src(c.cover, 'card'), alt: c.title, decoding: 'async', fetchpriority: 'high', onclick: () => view([c.cover!], 0) }) : h('div', { class: 'cp-photo-none' }, icon(ICONS.car, 56))),
+    hero,
     h(
       'div',
       { class: 'cp-head-text' },
       page.garage.name ? h('div', { class: 'cp-garage' }, page.garage.name) : null,
       h('h1', null, c.title || w('title')),
-      c.plate ? plateChip(c.plate) : null,
-      h('p', { class: 'cp-hello' }, page.customer.name ? w('hello', { name: page.customer.name }) : w('helloNone')),
-      live ? pill(live.state, live) : null,
+      h('div', { class: 'cp-head-row' }, c.plate ? plateChip(c.plate) : null, live ? pill(live.state, live) : null),
+      h('p', { class: 'cp-hello' }, page.customer.name ? w('hello', { name: page.customer.name.split(/\s+/)[0] }) : w('helloNone')),
     ),
-    h(
-      'dl',
-      { class: 'cp-facts' },
-      ...facts.map(([k, v, copy]) =>
-        h(
-          'div',
-          { class: 'cp-fact', 'data-wide': copy ? '' : undefined },
-          h('dt', null, w(k)),
-          h(
-            'dd',
-            null,
-            copy
-              ? h(
-                  'button',
-                  {
-                    type: 'button',
-                    class: 'cp-copy',
-                    onclick: (e: Event) => {
-                      const b = e.currentTarget as HTMLElement;
-                      void navigator.clipboard?.writeText(v).then(() => {
-                        b.setAttribute('data-done', w('copied'));
-                        setTimeout(() => b.removeAttribute('data-done'), 1400);
-                      });
-                    },
-                  },
-                  v,
-                  icon(ICONS.copy, 14),
-                )
-              : v,
-          ),
-        ),
-      ),
-    ),
+    h('dl', { class: 'cp-facts' }, ...facts.map(([k, v, copy]) => h('div', { class: 'cp-fact', 'data-wide': copy ? '' : undefined }, h('dt', null, w(k)), h('dd', null, copy ? copyBtn(v) : v)))),
   );
 
-  /* A visit: when, its state, what was asked, its summary; each line — words left, photos right. */
+  /* ----- The round videos, as a messenger's: newest first. ----- */
+  // Shown once: the visit now has its own row — this one only when there are round videos of other visits too.
+  const liveRounds = live ? [...live.media, ...live.lines.flatMap((l) => l.media)].filter((x) => byId.get(x)?.round) : [];
+  const circles = rounds.length > liveRounds.length ? h('section', { class: 'cp-section cp-section-tight', id: 'circles' }, h('h2', null, w('circles'), h('span', { class: 'cp-count' }, String(rounds.length))), circlesRow(ctx, rounds)) : null;
+
+  /* ----- A visit: when, state, what was asked, in short; each line — its words left, its photos right. ----- */
   const line = (l: PageLine) => {
-    const media = l.media;
+    // A line's round videos are in its visit's row above it (not twice).
+    const media = l.media.filter((x) => !byId.get(x)?.round);
     return h(
       'li',
       { class: 'cp-line', 'data-state': l.state },
       h(
         'div',
         { class: 'cp-line-text' },
-        h('div', { class: 'cp-line-name' }, h('span', { class: 'cp-kind', 'data-kind': l.kind }, w(l.kind === 'part' ? 'part' : 'work')), l.state !== 'done' ? h('span', { class: 'cp-line-state' }, w(`line.${l.state}` as WordKey)) : null),
+        h('div', { class: 'cp-line-name' }, h('span', { class: 'cp-kind', 'data-kind': l.kind }, w(l.kind === 'part' ? 'part' : 'work')), l.state !== 'done' ? h('span', { class: 'cp-line-state' }, w(`line.${l.state}` as WordKey)) : h('span', { class: 'cp-line-done', 'aria-label': w('line.done') }, '✓')),
         h('b', null, l.name, l.qty ? h('span', { class: 'cp-qty' }, ` ×${l.qty}`) : null),
         l.detail ? h('span', { class: 'cp-detail' }, l.detail) : null,
         l.text ? h('p', null, l.text) : null,
       ),
-      media.length ? h('div', { class: 'cp-line-media', 'data-n': Math.min(media.length, 2) }, ...media.slice(0, 2).map((x) => thumb(x, media)), media.length > 2 ? h('button', { type: 'button', class: 'cp-th-more', onclick: () => view(media, 2) }, w('more', { n: media.length - 2 })) : null) : null,
+      media.length ? h('div', { class: 'cp-line-media', 'data-n': Math.min(media.length, 2) }, ...media.slice(0, 2).map((x) => tile(ctx, x, media)), media.length > 2 ? h('button', { type: 'button', class: 'cp-th-more', onclick: () => ctx.open(media, 2) }, w('more', { n: media.length - 2 })) : null) : null,
     );
   };
-  const visitCard = (v: PageVisit, now: boolean) => {
-    const loose = v.media;
-    return h(
-      'article',
-      { class: 'cp-visit', 'data-now': now ? '' : undefined },
-      h(
-        'div',
-        { class: 'cp-visit-head' },
-        h('div', null, h('b', null, v.state === 'booked' ? fmtDay(v.at, true) : v.until && fmtDay(v.until) !== fmtDay(v.at) ? `${fmtDay(v.at)} – ${fmtDay(v.until)}` : fmtDay(v.at)), h('span', { class: 'cp-muted' }, [w('visitNo', { n: `№${v.number}` }), v.km ? fmtKm(v.km) : ''].filter(Boolean).join(' · '))),
-        now ? null : pill(v.state, v),
-      ),
+  const visitBody = (v: PageVisit, now: boolean) => {
+    const loose = v.media.filter((x) => !byId.get(x)?.round);
+    const visitRounds = [...v.media, ...v.lines.flatMap((l) => l.media)].filter((x) => byId.get(x)?.round);
+    return [
       now && v.state !== 'booked' ? steps(v.state) : null,
+      visitRounds.length ? circlesRow(ctx, visitRounds) : null,
       v.complaint ? h('p', { class: 'cp-asked' }, h('span', null, w('asked')), `«${v.complaint}»`) : null,
-      v.summary ? h('p', { class: 'cp-summary' }, icon(ICONS.sparkle, 14), h('span', null, v.summary)) : null,
+      v.summary ? h('p', { class: 'cp-summary' }, h('span', { class: 'cp-ai cp-ai-s' }, icon(ICONS.sparkle, 12)), h('span', null, v.summary)) : null,
       v.lines.length ? h('ul', { class: 'cp-lines' }, ...v.lines.map(line)) : null,
-      loose.length ? h('div', { class: 'cp-strip' }, ...loose.map((x) => thumb(x, loose))) : null,
-    );
+      loose.length ? h('div', { class: 'cp-strip' }, ...loose.map((x) => tile(ctx, x, loose))) : null,
+    ];
   };
   const steps = (s: ClientState) => {
     const at = STEP_OF[s];
     return h('ol', { class: 'cp-steps', 'aria-label': w(`state.${s}` as WordKey, { when: '' }) }, ...STEPS.map((k, i) => h('li', { 'data-done': i < at ? '' : undefined, 'data-now': i === at ? '' : undefined }, h('i'), h('span', null, w(k)))));
   };
+  const visitHead = (v: PageVisit) =>
+    h(
+      'div',
+      { class: 'cp-visit-head' },
+      h('div', null, h('b', null, v.state === 'booked' ? fmtDay(v.at, true) : v.until && fmtDay(v.until) !== fmtDay(v.at) ? `${fmtDay(v.at)} – ${fmtDay(v.until)}` : fmtDay(v.at)), h('span', { class: 'cp-muted' }, [w('visitNo', { n: `№${v.number}` }), v.km ? fmtKm(v.km) : ''].filter(Boolean).join(' · '))),
+      pill(v.state, v),
+    );
 
-  /* The gallery: every photo and video, the newest first — twelve, then all. */
-  const all = page.media.map((m) => m.id);
-  const grid = h('div', { class: 'cp-grid' }, ...all.slice(0, 12).map((x) => thumb(x, all)));
-  const gallery = all.length
+  const nowSection = live
     ? h(
         'section',
-        { class: 'cp-section', id: 'photos' },
-        h('h2', null, w('photos'), h('span', { class: 'cp-count' }, String(all.length))),
-        grid,
-        all.length > 12
-          ? h(
-              'button',
-              {
-                type: 'button',
-                class: 'cp-btn cp-more',
-                onclick: (e: Event) => {
-                  grid.append(...all.slice(12).map((x) => thumb(x, all)));
-                  (e.currentTarget as HTMLElement).remove();
-                },
-              },
-              w('showAll', { n: all.length }),
-            )
-          : null,
+        { class: 'cp-section', id: 'now' },
+        h('h2', null, w('now'), h('span', { class: 'cp-updated' }, w('updated', { at: fmtTime(page.made) }))),
+        h('article', { class: 'cp-visit', 'data-now': '' }, visitHead(live), ...visitBody(live, true)),
       )
     : null;
 
-  const nowSection = live ? h('section', { class: 'cp-section', id: 'now' }, h('h2', null, w('now')), visitCard(live, true)) : null;
-  /** A photo small, not a button (inside a row that is one). */
-  const still = (mid: string) => {
-    const m = byId.get(mid);
-    const el = h('span', { class: 'cp-th', 'data-kind': m?.kind ?? 'photo' });
-    if (m?.kind === 'photo') el.append(h('img', { src: src(mid, 'thumb'), alt: '', loading: 'lazy', decoding: 'async' }));
-    else if (m) el.append(h('video', { src: `${src(mid, 'blob')}#t=0.001`, muted: true, playsinline: true, preload: 'metadata', 'aria-hidden': 'true' }));
-    return el;
+  /* ----- Every photo and video: all · photos · videos; twelve, then all. ----- */
+  const all = page.media.map((m) => m.id);
+  const photos = page.media.filter((m) => m.kind === 'photo').map((m) => m.id);
+  const videos = page.media.filter((m) => m.kind === 'video').map((m) => m.id);
+  const grid = h('div', { class: 'cp-grid' });
+  const more = h('button', { type: 'button', class: 'cp-btn cp-more' });
+  const filters = h('div', { class: 'cp-chips cp-filter' });
+  const pickList = () => (kept.filter === 'photo' ? photos : kept.filter === 'video' ? videos : all);
+  const drawGrid = () => {
+    const list = pickList();
+    grid.replaceChildren(...list.slice(0, kept.shown).map((x) => tile(ctx, x, list)));
+    more.hidden = list.length <= kept.shown;
+    more.textContent = w('showAll', { n: list.length });
+    filters.querySelectorAll('button').forEach((b) => b.toggleAttribute('data-on', b.dataset.f === kept.filter));
   };
-  const car3d = car3dSection(page, (ids, start) => view(ids, start), still, (iso) => fmtDay(iso));
-  const historySection = h('section', { class: 'cp-section', id: 'history' }, h('h2', null, w('history')), visitsDone.length ? h('div', { class: 'cp-visits' }, ...visitsDone.map((v) => visitCard(v, false))) : h('p', { class: 'cp-muted' }, w('historyNone')));
-  const chat = chatSection(page, async (q, talk) => {
+  more.addEventListener('click', () => {
+    kept.shown = 10_000;
+    drawGrid();
+  });
+  if (photos.length && videos.length)
+    for (const [f, k, n] of [
+      ['all', 'all', all.length],
+      ['photo', 'photosOnly', photos.length],
+      ['video', 'videosOnly', videos.length],
+    ] as const)
+      filters.append(h('button', { type: 'button', class: 'cp-chip', 'data-f': f, onclick: () => ((kept.filter = f), (kept.shown = 12), drawGrid()) }, w(k), h('span', { class: 'cp-chip-n' }, String(n))));
+  drawGrid();
+  const gallery = all.length ? h('section', { class: 'cp-section', id: 'photos' }, h('h2', null, w('photos'), h('span', { class: 'cp-count' }, String(all.length))), filters.childElementCount ? filters : null, grid, more) : null;
+
+  const car3d = car3dSection(page, (ids, start) => ctx.open(ids, start), (x) => still(ctx, x), (iso) => fmtDay(iso));
+
+  /* ----- The history: a visit a card — opened by a tap (the newest open). ----- */
+  if (!kept.open.size && past[0]) kept.open.add(past[0].id);
+  const pastCard = (v: PageVisit) => {
+    const open = kept.open.has(v.id);
+    const body = h('div', { class: 'cp-fold-in' }, ...visitBody(v, false));
+    const peek = [...v.media, ...v.lines.flatMap((l) => l.media)].filter((x, i, a) => a.indexOf(x) === i).slice(0, 4);
+    const card = h(
+      'article',
+      { class: 'cp-visit', 'data-open': open ? '' : undefined },
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'cp-visit-toggle',
+          'aria-expanded': String(open),
+          onclick: (e: Event) => {
+            const now = !card.hasAttribute('data-open');
+            card.toggleAttribute('data-open', now);
+            (e.currentTarget as HTMLElement).setAttribute('aria-expanded', String(now));
+            if (now) kept.open.add(v.id);
+            else kept.open.delete(v.id);
+          },
+        },
+        visitHead(v),
+        h(
+          'div',
+          { class: 'cp-visit-peek' },
+          h('span', { class: 'cp-muted' }, [v.lines.length ? w('worksN', { n: v.lines.length }) : '', v.summary ?? v.complaint ?? ''].filter(Boolean).join(' · ')),
+          peek.length ? h('span', { class: 'cp-peek-media' }, ...peek.map((x) => still(ctx, x))) : null,
+          h('span', { class: 'cp-chevron', 'aria-hidden': 'true' }, icon(ICONS.chevron, 18)),
+        ),
+      ),
+      h('div', { class: 'cp-fold' }, body),
+    );
+    return card;
+  };
+  const historySection = h(
+    'section',
+    { class: 'cp-section', id: 'history' },
+    h('h2', null, w('history'), past.length ? h('span', { class: 'cp-count' }, String(past.length)) : null),
+    past.length ? h('div', { class: 'cp-timeline' }, ...past.map(pastCard)) : h('p', { class: 'cp-muted' }, w('historyNone')),
+  );
+
+  const helper = assistant(page, async (q, talk) => {
     const r = await fetchJson(`${base}/api/c/${id}/ask`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q, h: talk }) }, 40_000);
     return { status: r.status, a: (r.body as { a?: string } | undefined)?.a };
   });
 
-  const nav = h(
-    'nav',
-    { class: 'cp-nav', 'aria-label': c.title },
-    ...(
-      [
-        [live, 'now', 'now'],
-        [gallery, 'photos', 'photos'],
-        [car3d, 'car3d', 'car3d'],
-        [true, 'history', 'history'],
-        [true, 'ask', 'ask'],
-      ] as [unknown, string, WordKey][]
-    )
-      .filter(([on]) => !!on)
-      .map(([, to, k]) => h('a', { href: `#${to}`, class: 'cp-nav-a', onclick: (e: Event) => (e.preventDefault(), document.getElementById(to)?.scrollIntoView({ behavior: 'smooth', block: 'start' })) }, w(`nav.${k}` as WordKey))),
+  /* ----- The sections' links: the one in sight marked. ----- */
+  const sections = [
+    [nowSection, 'now', 'nav.now'],
+    [circles, 'circles', 'nav.circles'],
+    [gallery, 'photos', 'nav.photos'],
+    [car3d, 'car3d', 'nav.car3d'],
+    [historySection, 'history', 'nav.history'],
+    [helper.card, 'ask', 'nav.ask'],
+  ].filter(([el]) => !!el) as [HTMLElement, string, WordKey][];
+  const nav = h('nav', { class: 'cp-nav', 'aria-label': c.title }, ...sections.map(([, to, k]) => h('a', { href: `#${to}`, class: 'cp-nav-a', 'data-to': to, onclick: (e: Event) => (e.preventDefault(), document.getElementById(to)?.scrollIntoView({ behavior: 'smooth', block: 'start' })) }, w(k))));
+  const spy = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        const a = nav.querySelector(`[data-to="${e.target.id}"]`) as HTMLElement | null;
+        nav.querySelectorAll('[data-on]').forEach((x) => x.removeAttribute('data-on'));
+        a?.setAttribute('data-on', '');
+        a && nav.scrollTo({ left: a.offsetLeft - 16, behavior: 'smooth' });
+      }
+    },
+    { rootMargin: '-45% 0px -50% 0px' },
+  );
+  sections.forEach(([el]) => spy.observe(el));
+
+  /* ----- Always at the bottom: WhatsApp, a call, a question. ----- */
+  const digits = (page.garage.phone ?? '').replace(/\D/g, '');
+  const bar = h(
+    'div',
+    { class: 'cp-bar' },
+    h(
+      'div',
+      { class: 'cp-bar-in' },
+      digits ? h('a', { class: 'cp-bar-btn', href: `https://wa.me/${digits}`, target: '_blank', rel: 'noopener' }, icon(ICONS.whatsapp, 20), w('whatsapp')) : null,
+      digits ? h('a', { class: 'cp-bar-btn', href: `tel:+${digits}` }, icon(ICONS.phone, 20), w('call')) : null,
+      h('button', { type: 'button', class: 'cp-bar-btn cp-bar-ask', onclick: () => helper.open() }, icon(ICONS.sparkle, 18), w('askShort')),
+    ),
   );
 
   const footer = h(
@@ -283,10 +357,12 @@ function render(page: ClientPage, base: string, stale: boolean) {
     { class: 'cp-foot' },
     h('b', null, page.garage.name),
     page.garage.address ? h('span', { class: 'cp-muted' }, page.garage.address) : null,
-    page.garage.phone ? contacts(page.garage.phone) : null,
+    h('span', { class: 'cp-muted cp-foot-time' }, w('updated', { at: fmtDay(page.made, true) })),
   );
 
-  root.replaceChildren(h('main', { class: 'cp' }, stale ? h('div', { class: 'cp-stale' }, w('saved')) : null, head, nav, nowSection, gallery, car3d, historySection, chat, footer));
+  const y = window.scrollY;
+  root.replaceChildren(h('main', { class: 'cp' }, stale ? h('div', { class: 'cp-stale' }, w('saved')) : null, head, nav, nowSection, circles, gallery, car3d, historySection, helper.card, footer), bar);
+  if (y) window.scrollTo(0, y);
 }
 
 /** The plate as the emirate's: its code and number (the emirate's name small). */
@@ -294,23 +370,13 @@ function plateChip(p: { emirate: string; code: string; number: string }) {
   return h('span', { class: 'cp-plate' }, p.code ? h('span', { class: 'cp-plate-code' }, p.code) : null, h('span', { class: 'cp-plate-no' }, p.number), h('span', { class: 'cp-plate-em' }, p.emirate));
 }
 
-/* ---------- Start ---------- */
+/* ---------- Start, and the page kept up to date ---------- */
 
-async function start() {
-  setWords(lang);
-  if (!g || !id || !/^[\w-]{16,64}$/.test(id)) return note('broken', 'brokenHint');
-  let kept: { page: ClientPage; base: string } | undefined;
-  try {
-    kept = JSON.parse(localStorage.getItem(PAGE_KEY) ?? 'null') ?? undefined;
-  } catch {
-    kept = undefined;
-  }
-  if (kept?.page) render(kept.page, kept.base, false);
-  else root.replaceChildren(h('main', { class: 'cp cp-note' }, h('div', { class: 'cp-spin' }), h('p', { class: 'cp-muted' }, w('loading'))));
-
-  let base = devServer() ?? localStorage.getItem(ADDR_KEY) ?? kept?.base ?? '';
+let shown = '';
+let base = '';
+async function look(first: boolean, keptPage?: { page: ClientPage; base: string }) {
   let got: Got = base ? await fetchJson(`${base}/api/c/${id}`) : { status: 0 };
-  // Not there (the garage's computer restarted — its address changed): the address it left, sealed with the secret.
+  // Not there (the garage's computer restarted — its address changed): the address it left, sealed with the code.
   if (got.status === 0 || got.status >= 500) {
     const found = await readRelay(RELAY, g);
     if (found?.u && found.u !== base) {
@@ -326,10 +392,18 @@ async function start() {
     } catch {
       // read again next time
     }
-    // The same page as shown: nothing redrawn under the finger.
-    if (!kept || JSON.stringify(kept.page) !== JSON.stringify(page) || kept.base !== base) render(page, base, false);
+    const { made: _made, ...same } = page;
+    const now = JSON.stringify([same, base]);
+    // The same page as shown: nothing drawn again under the finger.
+    if (now !== shown) {
+      const was = shown;
+      shown = now;
+      render(page, base, false);
+      if (was && !first) toast(w('fresh'));
+    }
     return;
   }
+  if (!first) return;
   if (got.status === 410) {
     localStorage.removeItem(PAGE_KEY);
     const garage = (got.body as { garage?: { name?: string; phone?: string } } | undefined)?.garage;
@@ -339,8 +413,37 @@ async function start() {
     localStorage.removeItem(PAGE_KEY);
     return note('broken', 'brokenHint');
   }
-  if (kept?.page) render(kept.page, kept.base, true);
+  if (got.status === 429) return note('away', 'awayHint');
+  if (keptPage?.page) render(keptPage.page, keptPage.base, true);
   else note('away', 'awayHint');
+}
+
+function toast(text: string) {
+  const t = h('div', { class: 'cp-toast', role: 'status' }, text);
+  document.body.append(t);
+  setTimeout(() => t.setAttribute('data-out', ''), 2200);
+  setTimeout(() => t.remove(), 2600);
+}
+
+async function start() {
+  setWords(lang);
+  if (!g || !id || !/^[\w-]{8,64}$/.test(id) || g.length < 6) return note('broken', 'brokenHint');
+  let keptPage: { page: ClientPage; base: string } | undefined;
+  try {
+    keptPage = JSON.parse(localStorage.getItem(PAGE_KEY) ?? 'null') ?? undefined;
+  } catch {
+    keptPage = undefined;
+  }
+  if (keptPage?.page) {
+    const { made: _made, ...same } = keptPage.page;
+    shown = JSON.stringify([same, keptPage.base]);
+    render(keptPage.page, keptPage.base, false);
+  } else root.replaceChildren(h('main', { class: 'cp cp-note' }, h('div', { class: 'cp-spin' }), h('p', { class: 'cp-muted' }, w('loading'))));
+  base = devServer() ?? localStorage.getItem(ADDR_KEY) ?? keptPage?.base ?? '';
+  await look(true, keptPage);
+  // Kept up to date while it is open: every minute and a half, and when the phone comes back to it.
+  setInterval(() => document.visibilityState === 'visible' && void look(false), 90_000);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void look(false));
 }
 
 // Another link opened in the same tab: that page, from the start.

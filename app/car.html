@@ -11,6 +11,12 @@
     <meta name="format-detection" content="telephone=no" />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <title>Your car</title>
+    <meta property="og:title" content="Your car" />
+    <meta property="og:description" content="Photos, videos and every visit of your car to the garage" />
+    <script>
+      // v1.46.1: the pages live on a site of their own — a link made under the app's address goes there, its words kept.
+      if (location.hostname === 'neyron357-boop.github.io' && location.pathname.indexOf('/MyGarage-/') === 0) location.replace('https://neyron357-boop.github.io/' + location.hash);
+    </script>
   </head>
   <body>
     <div id="app"></div>

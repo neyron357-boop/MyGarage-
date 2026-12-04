@@ -1039,3 +1039,852 @@ a {
     animation: none;
   }
 }
+
+/* ===== v1.46.1 — richer and more alive (the owner: «сделай ещё качественнее по UX/UI веб для клиента и интерактивнее»). ===== */
+
+.cp {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
+}
+/* Pictures show when they have come — never half drawn, never a broken frame. */
+.cp img,
+.cp-th video,
+.cp-circle-face video {
+  opacity: 0;
+  transition: opacity 260ms ease;
+}
+.cp img[data-in],
+.cp-th video[data-in],
+.cp-circle-face video[data-in] {
+  opacity: 1;
+}
+.cp img[data-broken] {
+  visibility: hidden;
+}
+
+/* The head: the car's photos swiped (dots under), its plate and state on one row. */
+.cp-photo {
+  position: relative;
+}
+.cp-hero-track {
+  display: flex;
+  height: 100%;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.cp-hero-track::-webkit-scrollbar {
+  display: none;
+}
+.cp-hero-slide {
+  flex: none;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  scroll-snap-align: center;
+  cursor: zoom-in;
+}
+.cp-hero-slide img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cp-hero-dots {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+}
+.cp-hero-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.5);
+  transition: background 200ms ease, transform 200ms ease;
+}
+.cp-hero-dots i[data-on] {
+  background: #fff;
+  transform: scale(1.25);
+}
+.cp-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cp-head-row .cp-pill {
+  margin-top: 0;
+}
+
+/* The links of the sections: the one in sight dark. */
+.cp-nav-a {
+  transition: background 160ms ease, color 160ms ease;
+}
+.cp-nav-a[data-on] {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.cp-section-tight {
+  padding-bottom: 14px;
+}
+.cp-updated {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--label-2);
+}
+
+/* The round videos in a row: a circle each, a ring while not yet watched, the length under it. */
+.cp-circles {
+  display: flex;
+  gap: 14px;
+  margin: 0 -16px;
+  padding: 2px 16px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cp-circles::-webkit-scrollbar {
+  display: none;
+}
+.cp-visit .cp-circles {
+  margin: 0;
+  padding: 2px 0 4px;
+}
+.cp-circle {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.cp-circle-face {
+  position: relative;
+  display: block;
+  width: 76px;
+  height: 76px;
+  padding: 3px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2.5px var(--ink);
+  transition: transform 160ms ease;
+}
+.cp-circle[data-seen] .cp-circle-face {
+  box-shadow: inset 0 0 0 1.5px var(--label-3);
+}
+.cp-circle:active .cp-circle-face {
+  transform: scale(0.94);
+}
+.cp-circle-face img,
+.cp-circle-face video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--fill);
+}
+.cp-circle-len {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The player of round videos: the circle large, the minute round it; a tap pauses; swiped. */
+.rp {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.92);
+  color: #fff;
+  animation: cv-in 200ms var(--ease) both;
+  touch-action: none;
+}
+.rp-close {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  cursor: pointer;
+  z-index: 2;
+}
+.rp-stage {
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  transition: transform 220ms var(--ease);
+}
+.rp-circle {
+  position: relative;
+  width: min(84vw, 60vh, 440px);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #1b1e21;
+  cursor: pointer;
+  animation: rp-grow 280ms var(--ease) both;
+}
+@keyframes rp-grow {
+  from {
+    transform: scale(0.7);
+  }
+}
+.rp-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.rp-ring {
+  position: absolute;
+  inset: -6px;
+  width: calc(100% + 12px);
+  height: calc(100% + 12px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+.rp-ring circle {
+  fill: none;
+  stroke-width: 1.6;
+}
+.rp-ring-track {
+  stroke: rgba(255, 255, 255, 0.16);
+}
+.rp-ring-run {
+  stroke: #fff;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  stroke-linecap: round;
+}
+.rp-state {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transition: opacity 160ms ease;
+  pointer-events: none;
+}
+.rp-state::before {
+  content: '';
+  position: absolute;
+  left: 25px;
+  top: 19px;
+  border-left: 20px solid #fff;
+  border-top: 13px solid transparent;
+  border-bottom: 13px solid transparent;
+}
+.rp[data-state='paused'] .rp-state,
+.rp[data-state='ended'] .rp-state {
+  opacity: 1;
+}
+.rp[data-state='loading'] .rp-state {
+  opacity: 1;
+  background: none;
+  border: 3px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  width: 44px;
+  height: 44px;
+  animation: cp-spin 0.8s linear infinite;
+}
+.rp[data-state='loading'] .rp-state::before {
+  display: none;
+}
+.rp-caption {
+  max-width: min(84vw, 440px);
+  font-size: 16px;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.9);
+}
+.rp-dots {
+  display: flex;
+  gap: 6px;
+}
+.rp-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.35);
+}
+.rp-dots i[data-on] {
+  background: #fff;
+}
+
+/* Small photos and videos: the length of a round one. */
+.cp-th-len {
+  position: absolute;
+  left: 50%;
+  bottom: 8%;
+  transform: translateX(-50%);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.cp-th[data-round] img {
+  width: 86%;
+  height: 86%;
+  margin: 7%;
+  border-radius: 50%;
+}
+
+/* The gallery's choice: all · photos · videos. */
+.cp-filter {
+  margin-bottom: 12px;
+}
+.cp-chip-n {
+  margin-left: 6px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.6;
+}
+
+/* A line done — a quiet tick. */
+.cp-line-done {
+  font-size: 12px;
+  font-weight: 700;
+  color: #1e7b3a;
+}
+@media (prefers-color-scheme: dark) {
+  .cp-line-done {
+    color: #5be07f;
+  }
+}
+.cp-ai-s {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  margin-top: 1px;
+}
+
+/* The history: a line down the left, a visit a card on it; a tap opens it (smoothly, its height its own). */
+.cp-timeline {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  padding-left: 18px;
+}
+.cp-timeline::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--sep);
+}
+.cp-timeline .cp-visit {
+  position: relative;
+  gap: 0;
+  padding: 0;
+}
+.cp-timeline .cp-visit::before {
+  content: '';
+  position: absolute;
+  left: -18px;
+  top: 18px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: inset 0 0 0 3px var(--label-3);
+}
+.cp-timeline .cp-visit[data-open]::before {
+  box-shadow: inset 0 0 0 3px var(--ink);
+}
+.cp-visit-toggle {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  padding: 14px;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.cp-visit-peek {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+}
+.cp-visit-peek > .cp-muted {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cp-peek-media {
+  display: flex;
+}
+.cp-peek-media .cp-th {
+  width: 30px;
+  height: 30px;
+  margin-left: -8px;
+  border-radius: 50%;
+  border: 2px solid var(--canvas-2);
+  pointer-events: none;
+}
+.cp-peek-media .cp-th[data-round] img {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+.cp-peek-media .cp-th-play,
+.cp-peek-media .cp-th-len {
+  display: none;
+}
+.cp-visit[data-open] .cp-peek-media {
+  display: none;
+}
+.cp-chevron {
+  display: grid;
+  color: var(--label-2);
+  transition: transform 260ms var(--ease);
+}
+.cp-visit[data-open] .cp-chevron {
+  transform: rotate(180deg);
+}
+.cp-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 300ms var(--ease);
+}
+.cp-visit[data-open] .cp-fold {
+  grid-template-rows: 1fr;
+}
+.cp-fold-in {
+  display: grid;
+  gap: 12px;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 14px;
+}
+.cp-visit[data-open] .cp-fold-in {
+  padding-bottom: 14px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cp-fold,
+  .cp-chevron,
+  .rp-stage {
+    transition: none;
+  }
+}
+
+/* The car in 3D: its sides under it, the whole screen in its corner. */
+.cp-3d {
+  position: relative;
+}
+.cp-views {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cp-views::-webkit-scrollbar {
+  display: none;
+}
+.cp-view {
+  flex: none;
+  padding: 7px 13px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.cp-view[data-on] {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.cp-3d-full,
+.cp-3d-shut {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--label);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+}
+.cp-3d-shut {
+  display: none;
+}
+.cp-3d[data-full] {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  padding: 0 0 calc(env(safe-area-inset-bottom, 0px) + 12px);
+  background: var(--canvas-2);
+}
+.cp-3d[data-full] .car3d {
+  height: auto;
+  margin: 0;
+  border-radius: 0;
+}
+.cp-3d[data-full] .cp-views {
+  justify-content: center;
+  padding: 0 12px;
+}
+.cp-3d[data-full] .cp-3d-full {
+  display: none;
+}
+.cp-3d[data-full] .cp-3d-shut {
+  display: grid;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+}
+@media (min-width: 560px) {
+  .cp-3d-full {
+    top: 10px;
+  }
+}
+.cp-none {
+  margin: 8px 0 0;
+}
+
+/* The assistant's card on the page: questions to tap, the field that opens the talk. */
+.cp-ask-card .cp-chips {
+  margin-bottom: 12px;
+}
+.cp-ask-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 6px 6px 16px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--fill);
+  color: var(--label-2);
+  font-size: 16px;
+  text-align: left;
+  cursor: text;
+}
+.cp-ask-open > span:first-child {
+  flex: 1;
+}
+.cp-ask-go {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+/* Always at the bottom: WhatsApp, a call, a question. */
+.cp-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  padding: 10px 12px calc(env(safe-area-inset-bottom, 0px) + 10px);
+  background: var(--canvas-2);
+  border-top: 0.5px solid var(--sep);
+}
+.cp-bar-in {
+  display: flex;
+  gap: 8px;
+  max-width: 696px;
+  margin: 0 auto;
+}
+.cp-bar-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 48px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--label);
+  font-size: 16px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 120ms ease;
+}
+.cp-bar-btn:active {
+  transform: scale(0.97);
+}
+.cp-bar-ask {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.cp-foot-time {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+/* A word on top for a moment («the page has been updated»). */
+.cp-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 84px);
+  z-index: 70;
+  transform: translateX(-50%);
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  animation: cv-in 200ms var(--ease) both;
+  transition: opacity 300ms ease;
+}
+.cp-toast[data-out] {
+  opacity: 0;
+}
+
+/* The talk with the assistant: a sheet from below (a window on a computer), above the keyboard. */
+.cs {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+}
+.cs-back {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  animation: cv-in 200ms ease both;
+}
+.cs-panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--kb, 0px);
+  display: grid;
+  grid-template-rows: auto auto 1fr auto auto;
+  height: min(88dvh, calc(var(--vh, 100dvh) - 24px));
+  max-width: 640px;
+  margin: 0 auto;
+  border-radius: 22px 22px 0 0;
+  background: var(--card);
+  color: var(--label);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+  animation: cs-up 280ms var(--ease) both;
+  transition: transform 200ms var(--ease);
+}
+@media (prefers-color-scheme: dark) {
+  .cs-panel {
+    background: #1c1c1e;
+  }
+}
+@keyframes cs-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+.cs[data-closing] .cs-panel {
+  transform: translateY(100%);
+}
+.cs[data-closing] .cs-back {
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+@media (min-width: 720px) {
+  .cs-panel {
+    bottom: auto;
+    top: 50%;
+    height: min(720px, 86vh);
+    border-radius: 22px;
+    transform: translateY(-50%);
+    animation: cv-in 200ms ease both;
+  }
+  .cs[data-closing] .cs-panel {
+    transform: translateY(-50%);
+    opacity: 0;
+  }
+  .cs-grab {
+    display: none;
+  }
+}
+.cs-grab {
+  justify-self: center;
+  width: 36px;
+  height: 5px;
+  margin: 8px 0 0;
+  border-radius: 3px;
+  background: var(--label-3);
+}
+.cs-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px 10px 16px;
+  border-bottom: 0.5px solid var(--sep);
+  touch-action: none;
+}
+.cs-title {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.cs-title b {
+  font-size: 17px;
+}
+.cs-title span {
+  font-size: 13px;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cs-close {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--label);
+  cursor: pointer;
+}
+.cs-log {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.cs-log .cp-msg {
+  animation: cs-msg 220ms var(--ease) both;
+}
+@keyframes cs-msg {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.cs-log .cp-msg[data-who='u'] {
+  align-self: flex-end;
+}
+.cs-log .cp-msg[data-who='a'] {
+  align-self: flex-start;
+}
+.cs-chips {
+  display: flex;
+  gap: 8px;
+  padding: 0 16px 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cs-chips::-webkit-scrollbar {
+  display: none;
+}
+.cs-chips .cp-chip {
+  flex: none;
+}
+.cs-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 12px 4px 16px;
+  border-top: 0.5px solid var(--sep);
+}
+.cs-field {
+  flex: 1;
+  min-height: 44px;
+  max-height: 120px;
+  padding: 11px 14px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--fill);
+  color: var(--label);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.35;
+  resize: none;
+  outline: none;
+}
+.cs-send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--on-ink);
+  cursor: pointer;
+}
+
+/* The layers over the page keep to the screen: a circle swiped sideways never widens the page (a phone would zoom it out). A
+   double tap never zooms the page (the photos' own double tap brings them closer); two fingers still do. */
+html {
+  touch-action: manipulation;
+}
+body {
+  overflow-x: hidden;
+}
+.rp,
+.cv,
+.cs,
+.cp-3d[data-full] {
+  overflow: hidden;
+}
+/* A visit's card is the column's width — its one line of words is cut with «…», never widens the page. */
+.cp-timeline,
+.cp-visit,
+.cp-visit-toggle,
+.cp-fold-in,
+.cp-visits {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.cp-visit-peek {
+  min-width: 0;
+}

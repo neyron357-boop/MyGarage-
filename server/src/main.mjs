@@ -43,7 +43,7 @@ const cards = createCards({ store, dataDir: config.dataDir, log });
 // The address, sealed, where the devices find it after it changes (a reboot gives the tunnel a new one).
 // v1.46: and for the customers' pages of their cars (client.mjs), under the garage's link secret.
 let clientPages;
-const relay = createRelay({ store, base: config.relayUrl, log, extra: () => [clientPages?.relayHash()] });
+const relay = createRelay({ store, base: config.relayUrl, log, extra: () => clientPages?.relayHash() ?? [] });
 // The garage's AI (v0.48): Gemini with the key kept on this computer (Служебное/ai.json); its answers kept in the
 // store (v0.49) — a year's worth.
 const ai = createAi({ dataDir: config.dataDir, log, store });

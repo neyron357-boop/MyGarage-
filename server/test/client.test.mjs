@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createApi, createPairing } from '../src/api.mjs';
-import { createClientPages, saysMoney } from '../src/client.mjs';
+import { createClientPages, randomCode, saysMoney } from '../src/client.mjs';
 import { loadConfig } from '../src/config.mjs';
 import { channelOf, createRelay, keyHash } from '../src/relay.mjs';
 import { openStore } from '../src/store.mjs';
@@ -16,7 +16,7 @@ const config = loadConfig({ DATA_DIR: dir, ALLOWED_ORIGINS: 'https://app.example
 const store = openStore(dir, { keepBackups: 1 });
 const pairing = createPairing();
 const sent = [];
-const relay = createRelay({ store, base: 'http://127.0.0.1:9/relay', fetchImpl: async (url, init) => (sent.push({ url, body: init.body }), new Response('{}')), extra: () => [pages.relayHash()] });
+const relay = createRelay({ store, base: 'http://127.0.0.1:9/relay', fetchImpl: async (url, init) => (sent.push({ url, body: init.body }), new Response('{}')), extra: () => pages.relayHash() });
 const asked = [];
 let answer = 'Your front brake pads were replaced on 02/12.';
 const ai = { on: () => true, assistant: async (x) => (asked.push(x), answer) };
@@ -61,6 +61,12 @@ describe('a customer’s page of their car (v1.46)', () => {
     await relay.flush();
     const { topic } = channelOf(keyHash(g));
     assert.ok(sent.some((s) => s.url.endsWith(`/${topic}`)), 'the pages’ topic is told');
+    // v1.46.1: the garage's short code — 6 clear letters, its own channel too.
+    const c = (await (await device('/api/client/info')).json()).c;
+    assert.match(c, /^[2-9a-km-zA-HJ-NP-Z]{6}$/);
+    assert.equal((await (await device('/api/client/info')).json()).c, c);
+    await relay.flush();
+    assert.ok(sent.some((s) => s.url.endsWith(`/${channelOf(keyHash(c)).topic}`)), 'the code’s topic is told');
     assert.ok(sent.every((s) => !String(s.body).includes('trycloudflare')), 'only sealed text');
   });
 
@@ -118,6 +124,17 @@ describe('a customer’s page of their car (v1.46)', () => {
     // Left again (the manager turned it on): it reads again.
     await device('/api/client/page', { id: ID, page, media: ['photo-shown'] });
     assert.equal((await fetch(`${base}/api/c/${ID}`)).status, 200);
+  });
+
+  it('a short link reads; links guessed one after another are not answered', async () => {
+    const SHORT = 'k7Qm2Xa9rT';
+    await device('/api/client/page', { id: SHORT, page, media: [] });
+    assert.equal((await fetch(`${base}/api/c/${SHORT}`)).status, 200);
+    let last = 404;
+    for (let i = 0; i < 31 && last === 404; i++) last = (await fetch(`${base}/api/c/guess${String(i).padStart(5, 'x')}`)).status;
+    assert.equal(last, 429);
+    assert.equal((await fetch(`${base}/api/c/${SHORT}`)).status, 429, 'the guesser is not answered for a while');
+    for (let i = 0; i < 500; i++) assert.match(randomCode(10), /^[2-9a-km-zA-HJ-NP-Z]{10}$/);
   });
 
   it('knows money in words', () => {

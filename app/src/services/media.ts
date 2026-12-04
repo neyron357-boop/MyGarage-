@@ -116,6 +116,47 @@ async function takenAtOf(file: Blob): Promise<string | undefined> {
   }
 }
 
+/**
+ * A video's first frame as a small JPEG (v1.46.1): its picture before it plays — on the customer's page and in the notes a
+ * video shows at once, its file comes only when it plays. Three seconds at most; a video that will not give a frame — none.
+ */
+export function videoPoster(file: Blob, side = 480): Promise<Blob | undefined> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const v = document.createElement('video');
+    let done = false;
+    const end = (b?: Blob) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      v.removeAttribute('src');
+      v.load();
+      URL.revokeObjectURL(url);
+      resolve(b);
+    };
+    const timer = setTimeout(() => end(), 3000);
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = 'auto';
+    v.addEventListener('loadeddata', () => {
+      v.currentTime = Math.min(0.15, (v.duration || 1) / 4);
+    });
+    v.addEventListener('seeked', () => {
+      const w = v.videoWidth;
+      const h = v.videoHeight;
+      if (!w || !h) return end();
+      const k = Math.min(1, side / Math.max(w, h));
+      const c = document.createElement('canvas');
+      c.width = Math.round(w * k);
+      c.height = Math.round(h * k);
+      c.getContext('2d')?.drawImage(v, 0, 0, c.width, c.height);
+      c.toBlob((b) => end(b ?? undefined), 'image/jpeg', 0.78);
+    });
+    v.addEventListener('error', () => end());
+    v.src = url;
+  });
+}
+
 export async function addMedia(input: AddMediaInput): Promise<Media> {
   const kind: Media['kind'] =
     input.kind ?? (input.file.type.startsWith('video/') ? 'video' : input.file.type.startsWith('audio/') ? 'audio' : input.file.type === 'application/pdf' ? 'pdf' : 'photo');
@@ -124,6 +165,8 @@ export async function addMedia(input: AddMediaInput): Promise<Media> {
   // When it was taken (v0.88): read off the file before it is made smaller (that drops its Exif).
   const takenAt = input.takenAt ?? (kind === 'photo' ? await takenAtOf(input.file) : undefined);
   if (kind === 'video' && blob.size > MAX_VIDEO_BYTES) throw new Error('video_too_large');
+  // v1.46.1: a video's first frame, its preview (not made in time — the video goes without one, as before).
+  if (kind === 'video' && !thumb && typeof document !== 'undefined') thumb = await videoPoster(blob).catch(() => undefined);
   if (kind === 'photo' && !thumb && input.compress !== false && typeof document !== 'undefined') {
     try {
       const c = input.sharp ? await compressImage(blob, 2560, 0.9) : await compressImage(blob);
@@ -146,6 +189,7 @@ export async function addMedia(input: AddMediaInput): Promise<Media> {
     locked: input.locked ?? false,
     createdAt: nowIso(),
     ...(takenAt ? { takenAt } : {}),
+    ...(kind === 'video' && thumb ? { poster: true as const } : {}),
   };
   await db.transaction('rw', db.media, db.mediaBlobs, async () => {
     await db.media.add(media);

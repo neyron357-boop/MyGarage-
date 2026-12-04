@@ -32,6 +32,10 @@ export interface PageMedia {
   kind: 'photo' | 'video';
   /** A round video («кружочек»). */
   round?: true;
+  /** A video with its first frame as a picture (`thumb`): shown at once, the video only when it plays. */
+  poster?: true;
+  /** A round video's length, seconds (shown before it loads). */
+  secs?: number;
   /** When it was taken (or kept). */
   at: string;
   /** A few words of what it shows (the garage's AI, from the manager's notes). */
@@ -246,7 +250,7 @@ export function buildClientPage(input: PageInput): { page: ClientPage; media: st
       if (extra.caption && !had.caption) had.caption = extra.caption;
       return id;
     }
-    all.set(id, { id, kind: m.kind, at: momentOf(m), ...(visit ? { visit } : {}), ...extra });
+    all.set(id, { id, kind: m.kind, at: momentOf(m), ...(m.kind === 'video' && m.poster ? { poster: true as const } : {}), ...(visit ? { visit } : {}), ...extra });
     return id;
   };
 
@@ -277,7 +281,7 @@ export function buildClientPage(input: PageInput): { page: ClientPage; media: st
     for (const { n, k } of own) {
       if ((n.kind !== 'photo' && n.kind !== 'video') || !n.mediaId) continue;
       const said = story?.media.find((x) => x.n === k);
-      const id = take(n.mediaId, o.id, { ...(n.round ? { round: true as const } : {}), ...(clientSafe(said?.caption, 120) ? { caption: clientSafe(said?.caption, 120) } : {}) });
+      const id = take(n.mediaId, o.id, { ...(n.round ? { round: true as const } : {}), ...(n.round && n.seconds ? { secs: n.seconds } : {}), ...(clientSafe(said?.caption, 120) ? { caption: clientSafe(said?.caption, 120) } : {}) });
       if (!id) continue;
       const line = said?.line ? lines.find((l) => l.n === said.line) : undefined;
       if (line && !line.media.includes(id)) line.media.push(id);

@@ -2,6 +2,7 @@ node_modules
 dist
 dist-single
 dist-diag
+dist-site
 *.local
 .env
 test-results

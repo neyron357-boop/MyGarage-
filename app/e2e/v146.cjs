@@ -13,6 +13,11 @@ const { chromium } = require('playwright');
  *    now with its steps, the gallery, the car in 3D with its points (a point — its photos full size), the history (lines with
  *    their photos), the assistant (a question — its answer), the garage's WhatsApp; never «AED»; light, dark, a PC; a link
  *    turned off — only that, and the garage.
+ * v1.46.1 (the owner: «ссылка слишком длинная… удалит последние строки — попадёт в приложение… кружочки адаптированы плохо и
+ * загружаются долго… сделай качественнее и интерактивнее»): the link — the pages' own site, `#<code><id>` (< 60 letters); a
+ * circle keeps its first frame as its picture; the page: the round videos in a row and their player (plays, swiped to the
+ * next, closed), the gallery's choice, the history's cards that open, the 3D car's sides and whole screen, the assistant in a
+ * sheet from the bar at the bottom, a newer page shown by itself, a link cut short — «not complete».
  * Screenshots — test-results/v146/.
  *
  * Usage: a fresh dev server, then: BASE_URL=http://127.0.0.1:5296/ node e2e/v146.cjs
@@ -37,6 +42,17 @@ const errors = [];
 const check = (ok, what) => {
   console.log(`${ok ? 'ok' : 'FAIL'} ${what}`);
   if (!ok) errors.push(what);
+};
+/** A tap where a finger would be: the element in the middle of the screen (the page's bars stay on top of its edges). */
+const tap = async (loc) => {
+  await loc.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  try {
+    await loc.click({ timeout: 8000 });
+  } catch (e) {
+    const info = await loc.evaluate((el) => { const r = el.getBoundingClientRect(); const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); const wide = [...document.querySelectorAll('body *')].filter((x) => { const b = x.getBoundingClientRect(); return b.right > innerWidth + 1 && !x.closest('.cp-hero-track, .cp-nav, .cp-circles, .cp-views, .cp-strip, .cp-chips'); }).slice(0, 6).map((x) => x.className + ':' + Math.round(x.getBoundingClientRect().right)); return { y: r.y, sx: scrollX, sw: document.documentElement.scrollWidth, iw: innerWidth, vv: visualViewport && visualViewport.scale, wide, at: at && (at.className || at.tagName) }; });
+    await loc.page().screenshot({ path: OUT + '/debug-tap.png' });
+    throw new Error('tap: ' + JSON.stringify(info));
+  }
 };
 const watch = (page, tag) => {
   page.on('pageerror', (e) => errors.push(`${tag} page: ${e.message}`));
@@ -81,7 +97,7 @@ const watch = (page, tag) => {
           if (p !== 'story') throw new Error('no ai');
           return { summary: 'We replaced the worn front brake pads and checked the wheels.', lines: [{ n: 1, text: 'New pads, so the car stops safely.' }], media: (body.visit.notes ?? []).filter((n) => n.kind !== 'text').map((n) => ({ n: n.n, line: 1, caption: 'The pads before and after' })) };
         });
-        cp.setPagesTransport({ info: async () => ({ g: 'TESTSECRETabcdefghijkl' }), page: async (id, pg, media) => window.__pages.push({ id, pg, media }), off: async () => undefined });
+        cp.setPagesTransport({ info: async () => ({ g: 'TESTSECRETabcdefghijkl', c: 'Gr4ge7' }), page: async (id, pg, media) => window.__pages.push({ id, pg, media }), off: async () => undefined });
       });
     });
     await page.goto(BASE + `#/orders/${job.id}?tab=notes`);
@@ -131,10 +147,15 @@ const watch = (page, tag) => {
       const bytes = new Uint8Array(await b.arrayBuffer());
       let s = '';
       for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      return { mime: m.mime, size: b.size, b64: btoa(s), seconds: n.seconds };
+      const t = (await db.mediaBlobs.get(n.mediaId)).thumb;
+      const tb = t ? new Uint8Array(await t.arrayBuffer()) : new Uint8Array();
+      let ts = '';
+      for (let i = 0; i < tb.length; i += 0x8000) ts += String.fromCharCode(...tb.subarray(i, i + 0x8000));
+      return { mime: m.mime, size: b.size, b64: btoa(s), seconds: n.seconds, poster: !!m.poster, thumb: btoa(ts) };
     }, job.id);
     check(vid.size > 5000 && /^video\//.test(vid.mime) && vid.seconds >= 2, `the circle is a video (${vid.mime}, ${vid.size} B, ${vid.seconds} s)`);
-    circleBytes = { mime: vid.mime.split(';')[0], data: Buffer.from(vid.b64, 'base64') };
+    check(vid.poster && vid.thumb.length > 1000, 'the circle keeps its first frame as its picture');
+    circleBytes = { mime: vid.mime.split(';')[0], data: Buffer.from(vid.b64, 'base64'), thumb: Buffer.from(vid.thumb, 'base64') };
 
     // «…» → «Страница авто».
     await page.goto(BASE + `#/orders/${job.id}`);
@@ -169,18 +190,21 @@ const watch = (page, tag) => {
     await page.locator('[data-cp-send]').click();
     await settle(1200);
     const text = await page.evaluate(() => document.body.innerText + [...document.querySelectorAll('textarea')].map((t) => t.value).join(' '));
-    check(/car\.html#TESTSECRETabcdefghijkl\./.test(text), 'the message carries the link');
+    check(/car\.html#Gr4ge7[2-9a-zA-Z]{10}\b/.test(text), 'the message carries the short link');
+    const prod = await page.evaluate(async () => (await import('/src/services/clientPage.ts')).pageAddress('Gr4ge7', 'k7Qm2Xa9rT', new URL('https://neyron357-boop.github.io/MyGarage-/')));
+    check(prod === 'https://neyron357-boop.github.io/#Gr4ge7k7Qm2Xa9rT' && prod.length < 60, `the link on the public site — the pages' own, short (${prod}, ${prod.length})`);
     await page.screenshot({ path: `${OUT}/app-04-send.png` });
     await ctx.close();
 
     /* ---------- 3. The page itself ---------- */
-    const ID = 'PageIdForTheTest123456';
-    const OFF = 'PageIdTurnedOff1234567';
+    const ID = 'k7Qm2Xa9rT';
+    const OFF = 'Offk7Qm2Xa';
     const page0 = leftPage.pg;
     // The test page: the app's page, a second visit from before with a point and photos, so every part shows.
     const photo = fs.readFileSync(path.join(__dirname, '..', 'public', 'cars', 'toyota-camry.jpg'));
     const photo2 = fs.readFileSync(path.join(__dirname, '..', 'public', 'cars', 'toyota-land-cruiser.jpg'));
-    const media = new Map(page0.media.map((m) => [m.id, m.kind === 'video' ? { type: circleBytes.mime, data: circleBytes.data } : { type: 'image/jpeg', data: photo }]));
+    const media = new Map(page0.media.map((m) => [m.id, m.kind === 'video' ? { type: circleBytes.mime, data: circleBytes.data, thumb: circleBytes.thumb } : { type: 'image/jpeg', data: photo }]));
+    const thumbsAsked = new Set();
     const oldVisit = {
       id: 'old',
       number: 351,
@@ -214,6 +238,10 @@ const watch = (page, tag) => {
       if (parts[3] === 'f') {
         const f = media.get(decodeURIComponent(parts[4]));
         if (!f) return res.writeHead(404, cors).end();
+        if (parts[5] === 'thumb' && f.thumb) {
+          thumbsAsked.add(parts[4]);
+          return res.writeHead(200, { ...cors, 'Content-Type': 'image/jpeg', 'Content-Length': f.thumb.length }).end(f.thumb);
+        }
         return res.writeHead(200, { ...cors, 'Content-Type': f.type, 'Content-Length': f.data.length }).end(f.data);
       }
       if (parts[3] === 'ask') {
@@ -229,7 +257,7 @@ const watch = (page, tag) => {
     });
     await new Promise((r) => garage.listen(0, '127.0.0.1', r));
     const server = `http://127.0.0.1:${garage.address().port}`;
-    const url = (id) => `${BASE}car.html?server=${encodeURIComponent(server)}#TESTSECRETabcdefghijkl.${id}`;
+    const url = (id) => `${BASE}car.html?server=${encodeURIComponent(server)}#Gr4ge7${id}`;
 
     for (const scheme of ['light', 'dark']) {
       const c2 = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'en-GB', hasTouch: true, isMobile: true, colorScheme: scheme });
@@ -239,46 +267,98 @@ const watch = (page, tag) => {
       await p.locator('.cp-head h1').waitFor({ timeout: 30000 });
       await p.waitForTimeout(1500);
       await p.screenshot({ path: `${OUT}/page-${scheme}-01-top.png` });
+      const width = await p.evaluate(() => ({ iw: innerWidth, wide: [...document.querySelectorAll('body *')].filter((x) => x.getBoundingClientRect().right > 391 && !x.closest('.cp-hero-track, .cp-nav, .cp-circles, .cp-views, .cp-strip, .cp-chips')).slice(0, 5).map((x) => x.className + ':' + Math.round(x.getBoundingClientRect().right)) }));
+      check(width.iw === 390 && !width.wide.length, `nothing wider than the phone (${JSON.stringify(width)})`);
       if (scheme === 'light') {
         const body = await p.locator('body').innerText();
         check(!/AED|SECRET|30001|04465/.test(body), 'the page says no money and no supplier');
         check(/Toyota Camry/.test(await p.locator('.cp-head h1').innerText()), 'the car’s name on top');
-        check((await p.locator('.cp-pill').first().innerText()).length > 0, 'the visit now — its state');
-        check((await p.locator('.cp-steps li').count()) === 5, 'its five steps');
-        check((await p.locator('#photos .cp-th').count()) === thePage.media.length, `the gallery — every photo and video (${thePage.media.length})`);
-        check((await p.locator('#photos .cp-th[data-round]').count()) === 2, 'the circles round in the gallery');
-        // A photo full size; swipe to the next; «Back» closes.
-        await p.locator('#photos .cp-th[data-kind="photo"]').first().click();
+        check((await p.locator('.cp-hero-slide').count()) >= 2 && (await p.locator('.cp-hero-dots i').count()) >= 2, 'the head — the car’s photos swiped, dots under');
+        check((await p.locator('.cp-steps li').count()) === 5, 'the visit now — its five steps');
+        check((await p.locator('.cp-bar a[href^="https://wa.me/"]').count()) === 1 && (await p.locator('.cp-bar a[href^="tel:"]').count()) === 1 && (await p.locator('.cp-bar-ask').count()) === 1, 'always at the bottom: WhatsApp, a call, a question');
+        // The round videos: a row, their pictures (not their files); the player.
+        check((await p.locator('#now .cp-circle').count()) === 2 && (await p.locator('#circles').count()) === 0 && (await p.locator('#now .cp-line-media [data-round]').count()) === 0, 'the round videos in a row, once (the visit now has them)');
+        await p.waitForTimeout(800);
+        check(thumbsAsked.size === 2, `their first frames, not their files (${thumbsAsked.size})`);
+        await p.locator('#now .cp-circle').first().click();
+        await p.locator('.rp').waitFor();
+        await p.waitForFunction(() => document.querySelector('.rp')?.getAttribute('data-state') === 'playing', null, { timeout: 15000 }).catch(() => undefined);
+        check((await p.locator('.rp').getAttribute('data-state')) === 'playing', 'the player plays at once');
+        await p.waitForTimeout(900);
+        await p.screenshot({ path: `${OUT}/page-light-02-circle-player.png` });
+        const box = await p.locator('.rp-stage').boundingBox();
+        await p.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2);
+        await p.mouse.down();
+        await p.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2, { steps: 6 });
+        await p.mouse.up();
+        await p.waitForTimeout(500);
+        check((await p.locator('.rp-dots i').nth(1).getAttribute('data-on')) === '', 'swiped — the next circle');
+        await p.locator('.rp').click({ position: { x: 20, y: 400 } }).catch(() => undefined);
+        await p.goBack();
+        await p.locator('.rp').waitFor({ state: 'detached' });
+        check((await p.locator('#now .cp-circle[data-seen]').count()) === 2, 'watched — the rings quiet');
+        // The gallery: all · photos · videos.
+        const n = thePage.media.length;
+        check((await p.locator('#photos .cp-grid .cp-th').count()) === Math.min(12, n), `the gallery (${n})`);
+        await tap(p.locator('#photos .cp-filter button[data-f="video"]'));
+        check((await p.locator('#photos .cp-grid .cp-th').count()) === 2, 'videos only — the two');
+        await tap(p.locator('#photos .cp-filter button[data-f="all"]'));
+        // A photo full size; a double tap — closer; «Back» closes.
+        await tap(p.locator('#photos .cp-th[data-kind="photo"]').first());
         await p.locator('.cv').waitFor();
-        await p.waitForTimeout(700);
-        await p.screenshot({ path: `${OUT}/page-light-02-viewer.png` });
+        await p.waitForTimeout(500);
+        await p.locator('.cv-slide img').first().dblclick();
+        await p.waitForTimeout(300);
+        check((await p.locator('.cv[data-zoomed]').count()) === 1, 'a double tap — the photo closer');
+        await p.screenshot({ path: `${OUT}/page-light-03-viewer.png` });
         await p.goBack();
         await p.locator('.cv').waitFor({ state: 'detached' });
-        // The car in 3D.
+        // The car in 3D: its points, its sides, the whole screen.
         await p.locator('#car3d').scrollIntoViewIfNeeded();
-        await p.locator('#car3d .car3d-canvas').waitFor({ timeout: 40000 });
         await p.locator('#car3d .car3d:not([data-loading])').waitFor({ timeout: 40000 });
         await p.waitForTimeout(2500);
         check((await p.locator('#car3d .jc-pin').count()) === 2, 'the check-in’s points on the car');
-        await p.locator('#car3d').screenshot({ path: `${OUT}/page-light-03-3d.png` });
-        await p.locator('.cp-mark').first().click();
+        check((await p.locator('#car3d .cp-view').count()) === 6, 'its sides to choose');
+        await tap(p.locator('#car3d .cp-view[data-view="front"]'));
+        await p.waitForTimeout(1200);
+        await p.locator('#car3d').screenshot({ path: `${OUT}/page-light-04-3d.png` });
+        await tap(p.locator('#car3d .cp-3d-full'));
+        await p.waitForTimeout(1200);
+        check((await p.locator('.cp-3d[data-full]').count()) === 1, 'the whole screen');
+        await p.screenshot({ path: `${OUT}/page-light-05-3d-full.png` });
+        await p.goBack();
+        await p.waitForTimeout(500);
+        check((await p.locator('.cp-3d[data-full]').count()) === 0, '«Back» — the page again');
+        await tap(p.locator('.cp-mark').first());
         await p.locator('.cv').waitFor({ timeout: 10000 });
-        await p.waitForTimeout(800);
         check(/scratch on the bumper/i.test(await p.locator('.cv-caption').innerText()), 'a point — its photo full size, with its words');
         await p.goBack();
         await p.waitForTimeout(600);
-        // The history: the old visit, its lines with photos on the right.
+        // The history: the newest card open; a tap closes it.
         await p.locator('#history .cp-visit').first().scrollIntoViewIfNeeded();
-        await p.waitForTimeout(800);
-        check((await p.locator('#history .cp-line-media .cp-th').count()) >= 2 && (await p.locator('#history .cp-th-more').count()) === 1, 'a line’s photos on its right, «+1» for the rest');
-        await p.locator('#history').screenshot({ path: `${OUT}/page-light-04-history.png` });
-        // The assistant.
-        await p.locator('#ask').scrollIntoViewIfNeeded();
-        await p.locator('#ask .cp-suggest .cp-chip').first().click();
-        await p.locator('#ask .cp-msg[data-who="a"]:not([data-wait])').waitFor({ timeout: 15000 });
-        check(asked.length === 1 && asked[0].q.length > 3, 'a question goes to the garage’s assistant');
-        await p.locator('#ask').screenshot({ path: `${OUT}/page-light-05-ask.png` });
-        await p.screenshot({ path: `${OUT}/page-light-06-full.png`, fullPage: true });
+        await p.waitForTimeout(600);
+        check((await p.locator('#history .cp-visit[data-open]').count()) === 1 && (await p.locator('#history .cp-line-media .cp-th').count()) >= 2, 'the history — the newest visit open, its lines’ photos on the right');
+        await p.locator('#history').screenshot({ path: `${OUT}/page-light-06-history.png` });
+        await tap(p.locator('#history .cp-visit-toggle').first());
+        await p.waitForTimeout(400);
+        check((await p.locator('#history .cp-visit[data-open]').count()) === 0, 'a tap — closed');
+        await tap(p.locator('#history .cp-visit-toggle').first());
+        // The assistant: from the bar, in its sheet.
+        await p.locator('.cp-bar-ask').click();
+        await p.locator('.cs-panel').waitFor();
+        await tap(p.locator('.cs-chips .cp-chip').first());
+        await p.waitForFunction(() => [...document.querySelectorAll('.cs-log .cp-msg[data-who="a"]')].some((m) => /front brake pads/.test(m.textContent ?? '')), null, { timeout: 15000 });
+        await p.waitForTimeout(1500);
+        check(asked.length === 1 && asked[0].q.length > 3, 'a question goes to the garage’s assistant, its answer in the sheet');
+        await p.screenshot({ path: `${OUT}/page-light-07-assistant.png` });
+        await p.goBack();
+        await p.locator('.cs').waitFor({ state: 'detached' });
+        await p.screenshot({ path: `${OUT}/page-light-08-full.png`, fullPage: true });
+        // A newer page (the car is ready now): shown by itself, said so.
+        thePage.visits[0] = { ...thePage.visits[0], state: 'ready' };
+        await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        await p.locator('.cp-toast').waitFor({ timeout: 15000 }).catch(() => undefined);
+        check(/Ready/.test(await p.locator('.cp-head .cp-pill').innerText()), 'a newer page shows by itself');
         // Kept on the phone: opened again with the garage away — the page still shows.
         garage.close();
         await p.reload();
@@ -286,6 +366,11 @@ const watch = (page, tag) => {
         await p.locator('.cp-stale').waitFor({ timeout: 30000 }).catch(() => undefined);
         check(await p.locator('.cp-stale').isVisible(), 'the garage away — the page kept on the phone shows, said so');
         await new Promise((r) => garage.listen(Number(server.split(':').pop()), '127.0.0.1', r));
+        // A link cut short: only «not complete».
+        // (the same page, another link: it opens anew by itself)
+        await p.goto(`${BASE}car.html?server=${encodeURIComponent(server)}#Gr4ge7`);
+        await p.locator('.cp-note h1').waitFor({ timeout: 15000 });
+        check(/not complete/i.test(await p.locator('.cp-note h1').innerText()), 'a link cut short — «not complete», nothing else');
       } else {
         await p.screenshot({ path: `${OUT}/page-dark-06-full.png`, fullPage: true });
       }
