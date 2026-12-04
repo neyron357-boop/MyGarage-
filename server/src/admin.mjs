@@ -193,7 +193,7 @@ function trustHtml(m, ev) {
     h += '<tr><td>' + esc(aiKinds[k]) + '</td><td>' + (by[k] || 0) + '</td><td>' + (t ? t.taken : '—') + '</td><td>' + (t ? t.undone : '—') + '</td><td>' + (t ? t.edited : '—') + '</td><td>' + pct(t) + '</td><td>' + check(k) + '</td></tr>';
   }
   h += '</table>';
-  if (ev && ev.at) h += '<p class="dim" style="margin:4px 0 8px">Проверка ' + esc(when(ev.at)) + (ev.set ? ': ' + ev.set.live + ' ответов мастерской из её базы, ' + ev.set.made + ' придуманных' : '') + ' · npm run ai:eval в папке сервера</p>';
+  if (ev && ev.at) h += '<p class="dim" style="margin:4px 0 8px">Проверка ' + esc(when(ev.at)) + (ev.set ? ' · из базы мастерской: ' + ev.set.live + ', придуманных: ' + ev.set.made : '') + ' · npm run ai:eval в папке сервера</p>';
   return h;
 }
 async function saveKey() {
