@@ -8,6 +8,14 @@
  * bridge's own ask is going (`window.__mgPhoneGate`), the others no more than a few in ten minutes — a loop of WhatsApp
  * Web's (a chunk asked again and again) cannot flood the phone. Every ask and every one held back is counted on the page
  * (`window.__mgPhone`), and the bridge writes them in the log: who asked the phone is known next time.
+ *
+ * The cause found the same day (13:45, live on the bridge's page): not the history — **a file asked again of the phone**.
+ * A message's photo, video or voice message no longer on WhatsApp's servers (older than some weeks) is brought by WhatsApp
+ * Web only by asking the phone to upload it again (`WAWebRequestMediaReuploadManager`, «media retry»), and the phone says
+ * «Finished syncing…» for each. The app opening a chat with old photos, or its readers of chats, asked for tens of such
+ * files in a minute (22 files at 11:53, 27 at 13:38–13:39 — the owner's two floods; 10 asks of the phone counted at 13:45).
+ * Now `PAGE_PHONE_GUARD` holds every such ask back (`reupload`): the file is not there — the app shows it as gone,
+ * the phone keeps it; only an ask this bridge opens itself (`window.__mgReuploadGate`) would go — none does now.
  */
 
 /** WhatsApp Web's kinds of asks (`WAWebWamEnumPeerDataRequestType`), for the log. */
@@ -39,15 +47,35 @@ export const PHONE_WINDOW_MS = 10 * 60_000;
 export const PAGE_PHONE_GUARD = (limits, windowMs) => {
   const st = (window.__mgPhone = window.__mgPhone || { sent: [], asked: {}, held: {}, at: Date.now() });
   const view = () => ({ asked: { ...st.asked }, held: { ...st.held }, at: st.at });
-  let M;
-  try {
-    M = window.require('WAWebSendNonMessageDataRequest');
-  } catch {
-    return { installed: false, missing: true, ...view() };
+  const mod = (name) => {
+    try {
+      return window.require(name);
+    } catch {
+      return undefined;
+    }
+  };
+  let installed = false;
+  // A file asked again of the phone: never, unless this bridge opened the gate for it.
+  const R = mod('WAWebRequestMediaReuploadManager')?.RequestMediaReuploadManager;
+  const files = !!R && typeof R.requestMediaReupload === 'function';
+  if (files && !R.requestMediaReupload.__mgGuard) {
+    const ask = R.requestMediaReupload;
+    const fileGuard = function (...a) {
+      if (typeof window.__mgReuploadGate === 'number' && window.__mgReuploadGate > Date.now()) {
+        st.asked['ours:reupload'] = (st.asked['ours:reupload'] || 0) + 1;
+        return ask.apply(this, a);
+      }
+      st.held.reupload = (st.held.reupload || 0) + 1;
+      return Promise.reject(new Error('held back by MyGarage: the phone is not asked to upload a file again'));
+    };
+    fileGuard.__mgGuard = true;
+    R.requestMediaReupload = fileGuard;
+    installed = true;
   }
+  const M = mod('WAWebSendNonMessageDataRequest');
   const cur = M && M.sendPeerDataOperationRequest;
-  if (typeof cur !== 'function') return { installed: false, missing: true, ...view() };
-  if (cur.__mgGuard) return { installed: false, ...view() };
+  const missing = !files || typeof cur !== 'function';
+  if (typeof cur !== 'function' || cur.__mgGuard) return { installed, ...(missing ? { missing } : {}), ...view() };
   const guard = function (op, ...rest) {
     const t = Date.now();
     const ours = typeof window.__mgPhoneGate === 'number' && window.__mgPhoneGate > t;
@@ -65,8 +93,11 @@ export const PAGE_PHONE_GUARD = (limits, windowMs) => {
   };
   guard.__mgGuard = true;
   M.sendPeerDataOperationRequest = guard;
-  return { installed: true, ...view() };
+  return { installed: true, ...(missing ? { missing } : {}), ...view() };
 };
+
+/** A file the phone was not asked for (`reupload` held back) — not tried again for this long (bridge.mjs `mediaOf`). */
+export const GONE_MS = 3_600_000;
 
 /**
  * This bridge's own asks of the phone (`/history-sync`): one at least `gapMs` after the last, at most `perHour` in an hour
@@ -101,7 +132,7 @@ export function phoneAsksSaid(before, now) {
         if (d <= 0) return '';
         const ours = k.startsWith('ours:');
         const op = ours ? k.slice(5) : k;
-        return `${ours ? 'ours ' : ''}${PHONE_ASK_KINDS[op] ?? `kind ${op}`} ${d}`;
+        return `${ours ? 'ours ' : ''}${op === 'reupload' ? 'file again' : PHONE_ASK_KINDS[op] ?? `kind ${op}`} ${d}`;
       })
       .filter(Boolean)
       .join(', ');

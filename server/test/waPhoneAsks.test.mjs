@@ -44,9 +44,12 @@ describe("WhatsApp Web's asks of the phone (PAGE_PHONE_GUARD)", () => {
 
   function page() {
     const sent = [];
+    const files = [];
     const mod = { sendPeerDataOperationRequest: (op, body) => (sent.push({ op, body }), Promise.resolve('ok')) };
-    globalThis.window = { require: (n) => (n === 'WAWebSendNonMessageDataRequest' ? mod : undefined) };
-    return { sent, mod };
+    const reupload = { RequestMediaReuploadManager: { requestMediaReupload: (msg) => (files.push(msg), Promise.resolve('uploaded')) } };
+    const mods = { WAWebSendNonMessageDataRequest: mod, WAWebRequestMediaReuploadManager: reupload };
+    globalThis.window = { require: (n) => mods[n] };
+    return { sent, mod, files, reupload: reupload.RequestMediaReuploadManager };
   }
 
   it('history asks of its own — held back; the bridge\'s own ask (the gate open) — goes; counted', async () => {
@@ -78,6 +81,21 @@ describe("WhatsApp Web's asks of the phone (PAGE_PHONE_GUARD)", () => {
     // a message to be sent again (one that did not decrypt) — as many as come
     for (let i = 0; i < 30; i++) await mod.sendPeerDataOperationRequest(4, {});
     assert.equal(sent.filter((s) => s.op === 4).length, 30);
+  });
+
+  it('a file asked again of the phone (the cause of 04/12) — never by itself; only with the gate this bridge opens', async () => {
+    const { files, reupload } = page();
+    PAGE_PHONE_GUARD(PHONE_LIMITS, PHONE_WINDOW_MS);
+    for (let i = 0; i < 25; i++) await assert.rejects(reupload.requestMediaReupload({ id: i }), /held back/);
+    assert.equal(files.length, 0);
+    window.__mgReuploadGate = Date.now() + 5000;
+    assert.equal(await reupload.requestMediaReupload({ id: 'x' }), 'uploaded');
+    window.__mgReuploadGate = 0;
+    const seen = PAGE_PHONE_GUARD(PHONE_LIMITS, PHONE_WINDOW_MS);
+    assert.equal(seen.held.reupload, 25);
+    assert.equal(seen.asked['ours:reupload'], 1);
+    assert.equal(seen.missing, undefined);
+    assert.deepEqual(phoneAsksSaid(null, seen), { asked: 'ours file again 1', held: 'file again 25' });
   });
 
   it('no such module on the page — said, nothing installed', () => {

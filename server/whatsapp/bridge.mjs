@@ -41,7 +41,7 @@ import QRCode from 'qrcode';
 import wweb from 'whatsapp-web.js';
 import { findBrowser } from './browser.mjs';
 import { createHearing, MARK_TIED, PAGE_HEARS, TOLD_KINDS } from './hearing.mjs';
-import { createAskLimit, PAGE_PHONE_GUARD, PHONE_LIMITS, PHONE_WINDOW_MS, phoneAsksSaid } from './phoneAsks.mjs';
+import { createAskLimit, GONE_MS, PAGE_PHONE_GUARD, PHONE_LIMITS, PHONE_WINDOW_MS, phoneAsksSaid } from './phoneAsks.mjs';
 import { createOnce } from './once.mjs';
 import { CHAT_ID, chatRow, lastRow, MESSAGE_ID, messageRow, phoneOf, sortChats } from './rows.mjs';
 import { oggOpus, pageOpusCall } from './voice.mjs';
@@ -592,7 +592,7 @@ async function lookAtPhoneAsks(c) {
   try {
     const now = await within(c.pupPage.evaluate(PAGE_PHONE_GUARD, PHONE_LIMITS, PHONE_WINDOW_MS), 10_000, 'phone guard');
     if (client !== c || !now) return;
-    if (now.missing && !phoneSeen?.missing) log('phone: WhatsApp Web has no peer asks here — its asks of the phone not watched');
+    if (now.missing && !phoneSeen?.missing) log('phone: WhatsApp Web has no peer or file asks here — its asks of the phone not all watched');
     const { asked, held } = phoneAsksSaid(phoneSeen, now);
     if (asked) log(`phone: WhatsApp Web asked the phone: ${asked}`);
     if (held) log(`phone: held back (not asked of the phone): ${held}`);
@@ -938,6 +938,8 @@ function bringAhead(id) {
 
 const keyOf = (id) => crypto.createHash('sha1').update(id).digest('hex');
 const fetching = new Map();
+/** Files WhatsApp no longer has and the phone was not asked for (04/12, phoneAsks.mjs): key → when; not tried again for `GONE_MS`. */
+const gone = new Map();
 
 /** A message's file, brought from WhatsApp once and kept here (30 days): `{ abs, mime, name, size }` — none when WhatsApp no longer has it. */
 function mediaOf(id) {
@@ -950,12 +952,19 @@ function mediaOf(id) {
     // not here yet
   }
   if (fetching.has(key)) return fetching.get(key);
+  if (Date.now() - (gone.get(key) ?? 0) < GONE_MS) return Promise.resolve(null);
   const c = need();
   const p = (async () => {
     const m = await within(c.getMessageById(id), 30_000, 'message');
     if (!m || !m.hasMedia) return null;
+    // Never the phone asked to upload it again (04/12 — each ask is «Finished syncing…» on it): the guard first.
+    await within(c.pupPage.evaluate(PAGE_PHONE_GUARD, PHONE_LIMITS, PHONE_WINDOW_MS), 10_000, 'phone guard');
     const media = await within(m.downloadMedia(), 180_000, 'file');
-    if (!media?.data) return null;
+    if (!media?.data) {
+      gone.set(key, Date.now());
+      if (gone.size > 5000) gone.delete(gone.keys().next().value);
+      return null;
+    }
     const bytes = Buffer.from(media.data, 'base64');
     const meta = { mime: String(media.mimetype || 'application/octet-stream').split(';')[0], name: media.filename || m._data?.filename || '', size: bytes.length };
     fs.writeFileSync(abs, bytes);
@@ -1131,6 +1140,7 @@ async function forwardMessage(body) {
     log(`forward: ${String(e?.message || e).slice(0, 120)} — sent anew`);
   }
   if (m.hasMedia) {
+    await within(c.pupPage.evaluate(PAGE_PHONE_GUARD, PHONE_LIMITS, PHONE_WINDOW_MS), 10_000, 'phone guard');
     const media = await within(m.downloadMedia(), 120_000, 'media');
     if (!media) throw httpError(410, 'the file is no longer on WhatsApp');
     const caption = String(m.body || '').slice(0, 4000);
