@@ -209,7 +209,9 @@ export type Why =
   /** v1.15: it deals with the parts of the car's country (Japanese, Korean, American…). */
   | { kind: 'origin'; origin: Origin }
   /** v1.19.9: it said «нет в наличии» about this part for this car a few days ago (domain/saidNo.ts). */
-  | { kind: 'saidNo'; part: string; at: string };
+  | { kind: 'saidNo'; part: string; at: string }
+  /** v1.47: the garage's AI picked it for this request — its few words, how sure (domain/supplierAi.ts). */
+  | { kind: 'ai'; words: string; fit: number };
 
 export interface Ranked {
   supplier: Supplier;
@@ -418,7 +420,8 @@ export function rankForJob(list: Supplier[], use: Map<string, SupplierUse>, hist
 }
 
 const silent = (r: Ranked) => (r.supplier.mark === 'silent' ? 1 : 0);
-const byRank = (a: Ranked, b: Ranked) => silent(a) - silent(b) || b.score - a.score || buys(b.use) - buys(a.use) || a.supplier.name.localeCompare(b.supplier.name);
+/** «Не отвечает» last, then the score, how much was bought, the name (v1.47: the AI's picks are put in order by it too). */
+export const byRank = (a: Ranked, b: Ranked) => silent(a) - silent(b) || b.score - a.score || buys(b.use) - buys(a.use) || a.supplier.name.localeCompare(b.supplier.name);
 
 /** v1.19.9: how far down one that said «нет» about the part lately goes — below every fit but «Не отвечает», above nothing it sold. */
 export const SAID_NO = 4000;

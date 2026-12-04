@@ -12329,6 +12329,26 @@ button.supplier-papers .supplier-stats {
 .ask-check[data-again] {
   color: var(--mantine-color-orange-6);
 }
+/* v1.47: the garage's AI picked it for this request — its few words, its mark; at work — by «Кому». */
+.ask-row-ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--mantine-color-text);
+  overflow-wrap: anywhere;
+}
+.ask-ai-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--app-label-2);
+  vertical-align: middle;
+}
 /* v1.19.9: said «нет в наличии» about this part for this car lately */
 .ask-row-no {
   font-size: 13px;

@@ -146,6 +146,17 @@ ${parts.map((p, n) => `${n + 1}. ${p}`).join('\n')}
 The chat since that request, oldest first ("G:" the garage, "S:" the supplier):
 ${talk.map((t) => `  ${t}`).join('\n')}
 For each part, what the supplier's words say about it now: "has" — they have it, or gave its price; "no" — they do not have it (not available, not have, no stock, sorry, finished — said of this part, or of the whole request, or of the car); "checking" — they are looking or will answer later; "question" — they ask the garage something first (the year, a photo, the VIN, the part's number); "none" — nothing about it yet (a greeting, "ok", a word about something else). A later word replaces an earlier one. Only what the supplier wrote.`,
+  // v1.47 (the owner: «при подборе поставщика для заявок… сделать сверхумный подбор используя ИИ мастерской, самыми первыми
+  // чтобы максимально подходящие»): the suppliers a job's request could go to, each with what the garage knows of it (its name,
+  // makes, countries, what it sells, what it sold before, how it answers on WhatsApp) — the best for these parts of this car.
+  // The rules already put them in order (app/src/domain/supplierRank.ts); the AI weighs it all at once and reads what a name says
+  // («RADIATORS», «GEAR BOX», «LEXUS GENUINE») — only the facts given, never a supplier not in the list.
+  suppliers: (car, parts, list, lang) =>
+    `A car garage in the UAE is about to ask auto-parts suppliers on WhatsApp for the price of these parts of ${car || 'a car'}:
+${parts.map((p, n) => `${n + 1}. ${p}`).join('\n')}
+The suppliers it can ask, each with all the garage knows of it ("sold" — bought from it before; "WhatsApp" — how it answered the garage's requests):
+${list.map((c) => `${c.key} — ${c.text}`).join('\n')}
+Pick the suppliers most likely to have these parts for this car and to answer soon with a price — best first, at most 10. Strongest: the very part sold for this car (or this make) before; then a shop of these parts (its name or what it sells: radiators, gearboxes, lights, body parts, AC…) or of this make or its country; then how it answers (prices, fast — better; "not available" often, silent — worse), the manager's mark and stars, the garage's main ones. A general spare-parts shop with nothing about this car or these parts comes only after those that fit; a shop of other makes or countries only — not at all. fit: 0..1 how well it fits; why: the main reason, at most 5 words in ${lang === 'ru' ? 'Russian' : 'English'}, from its facts only (e.g. ${lang === 'ru' ? '"радиаторы, Toyota", "продавал этот бампер"' : '"radiators, Toyota", "sold this bumper"'}). Only keys from the list; never a fact that is not given.`,
   // v0.86: who a chat is to the garage, by its name and its last words. v0.91 (the owner: «на какие марки авто она часто
   // отвечает»): and the car makes a supplier deals with. v0.91.2 (the owner: «ИИ очень плохо анализировал чаты — те, что ни к
   // чему и не к гаражу, он присвоил статус клиента или поставщика»; measured on made-up chats: a friend's own car problem —
@@ -919,6 +930,47 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
           out.push({ n, state: states.has(p?.state) ? p.state : 'none' });
         }
         return { parts: out };
+      });
+    },
+
+    /**
+     * v1.47: the suppliers a job's request should go to first — the car, its parts, and each candidate as a key and a line of
+     * what the garage knows of it (the app makes the list: the rules' best and those whose words speak of this car or these
+     * parts). The best up to ten, each its fit and a few words why. A light model, a little thinking; kept by what went in.
+     */
+    async suppliers({ car = '', parts = [], list = [], lang } = {}) {
+      const ps = (Array.isArray(parts) ? parts : []).map((p) => String(p).replace(/\s+/g, ' ').trim().slice(0, 80)).filter(Boolean).slice(0, 25);
+      const seen = new Set();
+      const cs = (Array.isArray(list) ? list : [])
+        .map((c) => ({ key: String(c?.key ?? '').trim().slice(0, 8), text: String(c?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 400) }))
+        .filter((c) => /^[a-z]\d{1,3}$/.test(c.key) && c.text && !seen.has(c.key) && seen.add(c.key))
+        .slice(0, 60);
+      if (!ps.length || cs.length < 2) throw httpError(400, 'nothing to pick');
+      const what = String(car ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      const lng = lang === 'en' ? 'en' : 'ru';
+      return cached(`suppliers:1:${hashOf(what, JSON.stringify(ps), JSON.stringify(cs), lng)}`, 'suppliers', async () => {
+        const { value, model } = await json(
+          P.suppliers(what, ps, cs, lng),
+          {
+            type: 'object',
+            properties: { picks: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, fit: { type: 'number' }, why: { type: 'string' } }, required: ['id', 'fit', 'why'] } } },
+            required: ['picks'],
+          },
+          // a little thinking: the facts weighed against each other, not a name guessed
+          { kind: 'suppliers', thinking: 'low', timeout: 40_000 },
+        );
+        const keys = new Set(cs.map((c) => c.key));
+        const taken = new Set();
+        const picks = [];
+        for (const p of Array.isArray(value.picks) ? value.picks : []) {
+          const id = String(p?.id ?? '').trim();
+          if (!keys.has(id) || taken.has(id)) continue;
+          taken.add(id);
+          const fit = Math.max(0, Math.min(1, Number(p?.fit) || 0));
+          picks.push({ id, fit: Math.round(fit * 100) / 100, why: String(p?.why ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) });
+          if (picks.length >= 12) break;
+        }
+        return { picks, by: model };
       });
     },
 

@@ -307,6 +307,35 @@ describe('v0.86: the labour line, a supplier’s answer, who chats are — light
     assert.match(asked, /never a price/);
   });
 
+  it('v1.47: the suppliers a request goes to first — only the keys given, each once, its fit held to 0..1; a light model; kept', async () => {
+    let asked = '';
+    const { f, seen } = fake([
+      [
+        /generateContent/,
+        (url, init) => {
+          asked = String(init.body);
+          return answer({ picks: [{ id: 's2', fit: 0.93, why: 'радиаторы, Toyota' }, { id: 's9', fit: 0.9, why: 'выдуман' }, { id: 's1', fit: 1.7, why: '  продавал этот   радиатор ' }, { id: 's2', fit: 0.1, why: 'дважды' }] });
+        },
+      ],
+    ]);
+    const ai = createAi({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'mg-ai-s-')), env: { GEMINI_API_KEY: 'k' }, fetchImpl: f });
+    const q = { car: 'Toyota Corolla 2019 (a Japanese car)', parts: ['RADIATOR', 'CONDENSER'], list: [{ key: 's1', text: '"AL NOOR AUTO PARTS" · sold: RADIATOR for this car' }, { key: 's2', text: '"SHARJAH RADIATORS LLC" · makes Toyota' }, { key: 'bad key', text: 'x' }], lang: 'ru' };
+    const r = await ai.suppliers(q);
+    assert.deepEqual(r.picks, [
+      { id: 's2', fit: 0.93, why: 'радиаторы, Toyota' },
+      { id: 's1', fit: 1, why: 'продавал этот радиатор' },
+    ]);
+    assert.match(asked, /1\. RADIATOR\\n2\. CONDENSER/);
+    assert.match(asked, /s2 — \\"SHARJAH RADIATORS LLC\\"/);
+    assert.doesNotMatch(asked, /bad key/);
+    assert.match(asked, /in Russian/);
+    assert.match(seen[0].url, /flash-lite/);
+    await ai.suppliers(q);
+    assert.equal(seen.length, 1);
+    await assert.rejects(ai.suppliers({ ...q, parts: [] }), /nothing to pick/);
+    await assert.rejects(ai.suppliers({ ...q, list: q.list.slice(0, 1) }), /nothing to pick/);
+  });
+
   it('v1.10.2: where a supplier’s words leave each part — «not have» is «no»; a part not asked about is dropped; kept', async () => {
     let asked = '';
     const { f, seen } = fake([

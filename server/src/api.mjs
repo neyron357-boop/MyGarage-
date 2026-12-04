@@ -29,6 +29,7 @@ import { DIRS, httpError } from './store.mjs';
  *        /api/ai/translate {text, to}, /api/ai/voice {id} — a chat message translated, a voice message written down
  *        /api/ai/picture {id}, /api/ai/payment {id} — a supplier's prices in a picture; a customer's payment proof
  *        /api/ai/lines {audio}            — a job's lines dictated: name, number, kind, a price when said
+ *        /api/ai/suppliers {car, parts, list, lang} — the suppliers a job's request goes to first (v1.47)
  *        /api/ai/group, /api/ai/client {jobs, lines, earlier, lang, photos, who?} — the work group's talk (v1.12), a
  *                                         customer's chat (v1.14) into the jobs' notes
  *                                         (audit 27/11; neither kept — the chat's words are never stored)
@@ -322,7 +323,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
         if (req.method === 'GET' && parts[2] === 'status') return send(res, 200, ai.status());
         if (req.method === 'POST') {
           // A receipt comes as a picture (v0.50): up to 8 MB; the other questions are a few lines.
-          const body = await readJson(req, parts[2] === 'receipt' ? 8 * 1024 * 1024 : parts[2] === 'car' ? 2 * 1024 * 1024 : parts[2] === 'request' ? 3 * 1024 * 1024 : parts[2] === 'lines' ? 6 * 1024 * 1024 : parts[2] === 'group' || parts[2] === 'client' || parts[2] === 'story' ? 256 * 1024 : 16 * 1024);
+          const body = await readJson(req, parts[2] === 'receipt' ? 8 * 1024 * 1024 : parts[2] === 'car' ? 2 * 1024 * 1024 : parts[2] === 'request' ? 3 * 1024 * 1024 : parts[2] === 'lines' ? 6 * 1024 * 1024 : parts[2] === 'group' || parts[2] === 'client' || parts[2] === 'story' ? 256 * 1024 : parts[2] === 'suppliers' ? 64 * 1024 : 16 * 1024);
           ai.allow(device.id);
           if (parts[2] === 'vin') return send(res, 200, await ai.vin(body.vin));
           if (parts[2] === 'receipt') return send(res, 200, await ai.receipt(body));
@@ -339,6 +340,8 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
           // v1.10.2: where a supplier's words leave each part of a request — the queue of suppliers asked in turn.
           if (parts[2] === 'turn') return send(res, 200, await ai.turn(body));
           if (parts[2] === 'roles') return send(res, 200, await ai.roles(body));
+          // v1.47: the suppliers a job's request goes to first — the rules' list weighed by the AI.
+          if (parts[2] === 'suppliers') return send(res, 200, await ai.suppliers(body));
           // v0.90: a customer's request in WhatsApp — the car and what is asked.
           if (parts[2] === 'request') return send(res, 200, await ai.request(body));
           // Audit 27/11: a message translated; a voice message (its bytes from the bridge on this computer) written down.
