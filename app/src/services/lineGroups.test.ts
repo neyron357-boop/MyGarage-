@@ -4,11 +4,11 @@ import { db, GarageDB, setDb, uid } from '../db/db';
 import { jobPhase, liveLines } from '../domain/flow';
 import { activeInvoice } from '../domain/invoice';
 import { byPosition, itemAmounts } from '../domain/items';
-import { asideFixes, chosenGroup, groupGross, groupLines, groupQuote, groupsOf, hasGroups } from '../domain/lineGroups';
+import { asideFixes, chosenGroup, groupGross, groupLines, groupQuote, groupsAwaiting, groupsOf, groupsToSend, hasGroups, unpricedIn } from '../domain/lineGroups';
 import { setDiscount } from './discount';
 import { addItem, ensureLabourLine, sendVersion } from './estimate';
 import { approveAll, removeLines, restoreLines, setUnconfirmed } from './flow';
-import { addLineGroup, chooseLineGroup, copyToGroup, dropCopies, moveToGroup, putLinesBack, removeLineGroup, renameLineGroup, restoreLineGroup } from './lineGroups';
+import { addLineGroup, chooseLineGroup, copyToGroup, dropCopies, markGroupsSent, moveToGroup, putLinesBack, removeLineGroup, renameLineGroup, restoreLineGroup, takeGroupAnswer } from './lineGroups';
 import { quickInvoice } from './money';
 import { bundleAmountDue, checkIn, loadOrderBundle } from './orders';
 import { ensureSeed } from './seed';
@@ -143,6 +143,46 @@ describe('v1.45: a job’s groups of lines', () => {
     const order = (await db.orders.get(o.id))!;
     expect(groupLines(order, await lines(o.id), g2.id).map((i) => i.id)).toEqual([x.id]);
     expect((await db.items.get(x.id))!.unconfirmed).toBe('group');
+  });
+
+  it('v1.45.1: every group to the customer — the groups with lines, unpriced ones stop it; his «2» agrees group 2, asked no more', async () => {
+    const o = await job();
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'CV JOINT ORIGINAL', unitPriceFils: 60000 });
+    const g2 = await addLineGroup(o.id);
+    let order = (await db.orders.get(o.id))!;
+    // One group with lines — nothing to choose between.
+    expect(groupsToSend(order, await lines(o.id), 'en')).toEqual([]);
+    const copy = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'CV JOINT AFTERMARKET', group: g2.id });
+    let out = groupsToSend(order, await lines(o.id), 'en');
+    expect(out.map((g) => g.name)).toEqual(['Group 1', 'Group 2']);
+    expect(unpricedIn(out)).toBe(1);
+    await db.items.update(copy.id, { unitPriceFils: 30000 });
+    out = groupsToSend(order, await lines(o.id), 'en');
+    expect(unpricedIn(out)).toBe(0);
+
+    await markGroupsSent(o.id, out.map((g) => g.id));
+    order = (await db.orders.get(o.id))!;
+    expect(groupsAwaiting(order)).toEqual(out.map((g) => g.id));
+    // Nothing frozen, nothing agreed: still drafts, the job's total its own group's.
+    expect((await lines(o.id)).every((i) => i.approvalState === 'draft')).toBe(true);
+
+    await takeGroupAnswer(o.id, g2.id);
+    const b = (await loadOrderBundle(o.id))!;
+    expect(chosenGroup(b.order)).toBe(g2.id);
+    expect(groupsAwaiting(b.order)).toEqual([]);
+    expect(b.items.find((i) => i.id === copy.id)!.approvalState).toBe('approved');
+    expect(b.items.find((i) => i.titleEn === 'CV JOINT ORIGINAL')!).toMatchObject({ approvalState: 'draft', unconfirmed: 'group' });
+  });
+
+  it('v1.45.1: choosing a group by hand after the groups went — he chose (his later «2» is not asked)', async () => {
+    const o = await job();
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'HEADLIGHT LEFT ORIGINAL', unitPriceFils: 90000 });
+    const g2 = await addLineGroup(o.id);
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'HEADLIGHT LEFT COPY', unitPriceFils: 40000, group: g2.id });
+    const order = (await db.orders.get(o.id))!;
+    await markGroupsSent(o.id, groupsToSend(order, await lines(o.id), 'en').map((g) => g.id));
+    await chooseLineGroup(o.id, g2.id);
+    expect((await db.orders.get(o.id))!.groupsSent?.answered).toBeTruthy();
   });
 
   it('a line back from the bin after another group was chosen: its flag follows the group chosen now', async () => {

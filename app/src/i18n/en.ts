@@ -1026,6 +1026,11 @@ export const en: typeof ru = {
     removed: 'Group «{{name}}» deleted',
     onlyCopy: 'Seen by the customer — copy only: {{n}}',
     empty: 'Empty group',
+    sendAll: 'Every group to the customer · {{n}}',
+    sendShort: 'Groups to the customer',
+    unpriced: 'No price: {{n}} — price them first',
+    sentAgo: 'Groups sent: {{n}} · {{time}}',
+    answer: 'Group {{n}}',
   },
   pdfView: {
     inBrowser: 'Open in the browser',
@@ -1624,7 +1629,7 @@ export const en: typeof ru = {
     noMoney: 'No money coming',
     changePrice: 'Change the price',
     accept: 'Accept',
-    more: { statement: 'Statement', quote: 'Quote', invoice: 'Invoice', prepay: 'Deposit', refund: 'Refund', refuse: 'Refused', customer: 'Customer', car: 'Car', claim: 'Warranty', select: 'Select', amend: 'Change', scanner: 'Scanner', remove: 'Delete', report: 'Report', due: 'Due', day: 'Day', owner: 'To the owner', driver: 'Driver', bin: 'Bin', remind: 'Reminder', quiet: 'Quiet', lock: 'To customer', loud: 'Unmute', whatsapp: 'Chat', toWork: 'To the group', toClient: "Customer's group", copy: 'Duplicate' },
+    more: { groups: 'Groups to the customer', statement: 'Statement', quote: 'Quote', invoice: 'Invoice', prepay: 'Deposit', refund: 'Refund', refuse: 'Refused', customer: 'Customer', car: 'Car', claim: 'Warranty', select: 'Select', amend: 'Change', scanner: 'Scanner', remove: 'Delete', report: 'Report', due: 'Due', day: 'Day', owner: 'To the owner', driver: 'Driver', bin: 'Bin', remind: 'Reminder', quiet: 'Quiet', lock: 'To customer', loud: 'Unmute', whatsapp: 'Chat', toWork: 'To the group', toClient: "Customer's group", copy: 'Duplicate' },
     // v0.68: the job's bin — lines deleted and taken off, back in one tap.
     bin: { title: 'Bin', deleted: 'Deleted', cancelled: 'Taken off', declined: 'Refused', restore: 'Restore', restoreAll: 'Restore all · {{n}}', restored_one: '{{count}} line restored', restored_few: '{{count}} lines restored', restored_many: '{{count}} lines restored', restored_other: '{{count}} lines restored', empty: 'Empty' },
     partPhoto: 'Part photo',
@@ -3506,6 +3511,7 @@ export const en: typeof ru = {
       copy: 'Duplicate the job',
       statement: 'Statement with invoices',
       new: 'New job',
+      groups: 'Every group to the customer',
     },
     plateSeen: 'Plate',
     plateLooking: 'Looking for the plate',

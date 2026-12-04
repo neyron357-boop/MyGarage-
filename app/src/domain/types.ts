@@ -509,6 +509,11 @@ export interface Order {
   lineGroups?: LineGroup[];
   /** The group that is the job's (v1.45): its lines count — quote, «Готово», invoice, money; the others wait aside. None — the first. */
   groupOn?: string;
+  /**
+   * Every group to the customer in one message and one PDF (v1.45.1, the owner: «Да, добавь»): when, which groups in their
+   * numbers then (the customer answers «2» — `ids[1]`), and when he chose (a group chosen since — by his answer or by hand).
+   */
+  groupsSent?: { at: string; ids: string[]; answered?: string };
   /** Made by itself of a customer's request in WhatsApp (v0.90, #69): the chat and its last message then — not twice. */
   fromChat?: { chat: string; msg: string };
   /**

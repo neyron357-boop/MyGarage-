@@ -103,6 +103,13 @@ export async function quotationPdf(orderId: string, group?: string): Promise<Pdf
   return { blob: await (await pdf()).renderQuotation(orderId, group), filename: documentFileName(k >= 0 ? `Quotation ${order.number}-${k + 1}` : 'Quotation', await carOf(orderId)) };
 }
 
+/** Every group of the job's lines (v1.45.1): one PDF, a page each («419-1», «419-2»). Not stored. */
+export async function quotationGroupsPdf(orderId: string): Promise<PdfFile> {
+  const order = await db.orders.get(orderId);
+  if (!order) throw new AppError('err.notFound');
+  return { blob: await (await pdf()).renderQuotationGroups(orderId), filename: documentFileName(`Quotation ${order.number}`, await carOf(orderId)) };
+}
+
 /** The quote's options (v0.90, #72): a page each; `ids` — only those (one option — «Quotation 434-2»). */
 export async function quoteOptionsPdf(orderId: string, ids?: string[]): Promise<PdfFile> {
   const order = await db.orders.get(orderId);

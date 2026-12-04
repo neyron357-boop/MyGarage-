@@ -1620,10 +1620,15 @@ html.desk .add-kbd {
   margin-inline: 0;
 }
 /* No fade at the end of this row: «＋» stands right after the last tab (the fade cut the open tab under it). */
-html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented]),
-html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
+html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented]) {
   -webkit-mask-image: none;
   mask-image: none;
+  padding-right: 2px;
+}
+/* Scrolled from its start (ui/fadeRows.ts): the first tab fades out at the left edge, as every sideways row does (К8). */
+html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 24px);
+  mask-image: linear-gradient(to right, transparent, #000 24px);
   padding-right: 2px;
 }
 .lg-tab {

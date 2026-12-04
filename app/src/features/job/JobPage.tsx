@@ -73,7 +73,7 @@ import { db } from '../../db/db';
 import type { TFunction } from 'i18next';
 import { mechanicsOf } from '../../domain/crew';
 import { jobCrew } from '../../services/payroll';
-import { dubaiDate, dubaiTime, dueShort, formatDate, hoursBetween, monthLong, shortDuration } from '../../domain/dates';
+import { addDays, dubaiDate, dubaiTime, dueShort, formatDate, hoursBetween, monthLong, nowIso, shortDuration } from '../../domain/dates';
 import { notifications } from '@mantine/notifications';
 import { lockedMonthOf } from '../../domain/monthLock';
 import { discountBase } from '../../domain/discount';
@@ -101,7 +101,7 @@ import { onAnswerMoved } from '../../services/waAsk';
 import { NotGoneRows } from '../whatsapp/NotGone';
 import { undoLeave } from '../../services/flow';
 import { amendInvoice, answerLines, approveAll, carArrived, dropLine, leaveOnDebt, lineDone, phaseOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack } from '../../services/flow';
-import { invoiceTemplate, partNamesText, quoteReminder, reportText, simpleMessage, whatsappUrl } from '../../services/messages';
+import { invoiceTemplate, optionsMessage, partNamesText, quoteReminder, reportText, simpleMessage, whatsappUrl } from '../../services/messages';
 import { waReady } from '../../services/whatsapp';
 import { useWaSel } from '../../ui/waSel';
 import { useOpenChat } from '../whatsapp/openChat';
@@ -142,8 +142,9 @@ import { ReminderSheet } from '../notify/ReminderSheet';
 import { OwnerCheckSheet } from './OwnerCheck';
 import { QuoteOptionsSheet } from './QuoteOptions';
 import { GroupMoveSheet, GroupSheet, GroupTabs } from './LineGroups';
-import { chosenGroup, groupGross, groupName, groupOf, groupsOf, switchOf } from '../../domain/lineGroups';
-import { addLineGroup, chooseLineGroup, removeLineGroup, restoreLineGroup } from '../../services/lineGroups';
+import { chosenGroup, groupGross, groupName, groupOf, groupsAwaiting, groupsOf, groupsToSend, switchOf, unpricedIn } from '../../domain/lineGroups';
+import { addLineGroup, chooseLineGroup, markGroupsSent, removeLineGroup, restoreLineGroup } from '../../services/lineGroups';
+import { quotationGroupsPdf } from '../../services/documents';
 import { PartThumb } from './PartThumb';
 import { PartsBatchSheet } from './PartsBatch';
 import { scrollToTop, useStackBack } from '../../ui/stack';
@@ -1198,6 +1199,29 @@ export function JobPage() {
     // v0.99 (audit С7): a short reminder, not the whole quote again; its PDF stays with it.
     if (v) setSend({ text: quoteReminder(ctx, v), template: 'estimate', lang: v.language, orderId: oid, pdf: () => versionPdf(v.id) });
   };
+  // v1.45.1 (the owner: «Да, добавь»): every group to the customer — one message (each group: its number, lines, total; «answer with
+  // the number») and one PDF, a page each; nothing frozen or agreed. A line without its price stops it (never «0.00»).
+  const groupsOut = groupsToSend(b.order, b.items, docLang);
+  const canSendGroups = editable && groupsOut.length >= 2;
+  const sendGroups = () => {
+    const n = unpricedIn(groupsOut);
+    if (n) {
+      haptic('error');
+      notifications.show({ color: 'orange', message: t('lg.unpriced', { n }) });
+      return;
+    }
+    setGroupSheet(null);
+    setSend({
+      text: optionsMessage(ctx, docLang, groupsOut.map((g) => ({ name: g.name, items: g.items })), addDays(nowIso(), b.settings.estimateValidityDays)),
+      template: 'quoteOptions',
+      lang: docLang,
+      orderId: oid,
+      pdf: () => quotationGroupsPdf(oid),
+      onConfirm: () => markGroupsSent(oid, groupsOut.map((g) => g.id)),
+    });
+  };
+  // The groups went and he has not chosen yet: said under the lines, his answer read (CustomerAnswerRow).
+  const groupsWait = groupsAwaiting(b.order);
   /** What was done, for the customer (or a company's group chat): the lines, the checks, mileage, warranty, photos. */
   const report = () => {
     const tt = tFor(docLang);
@@ -1705,6 +1729,7 @@ export function JobPage() {
   // One file for the customer (v1.36, the owner: «два отдельных заказа и инвойса… один файл»): the statement, then the invoices.
   if (inv && onChosen) tiles.push({ key: 'statement', icon: IconFileDollar, color: 'violet', onClick: () => setStatementOpen(true) });
   else if (multi ? lines.length : live.length) tiles.push({ key: 'quote', icon: IconFileTypePdf, onClick: () => void run(async () => openPdf(await quotationPdf(oid, multi ? openG : undefined))) });
+  if (canSendGroups) tiles.push({ key: 'groups', icon: IconSend, onClick: sendGroups });
   if (inv || hasAgreed) tiles.push({ key: 'report', icon: IconClipboardCheck, color: 'green', onClick: report });
   if (open && !inv && !reissue) tiles.push({ key: 'prepay', icon: IconCash, color: 'green', onClick: () => setPay('prepayment') });
   // Money back (v0.99, audit С35): from here — the payment sheet no longer has «Оплата · Предоплата · Возврат» on top,
@@ -1732,6 +1757,7 @@ export function JobPage() {
     if (inv) out.push({ key: 'invoice', icon: IconFileInvoice, color: 'violet', run: sendInvoice });
     if (inv) out.push({ key: 'statement', icon: IconFileDollar, color: 'grape', run: () => setStatementOpen(true) });
     else if (phase === 'price' && !unpriced.length && live.length) out.push({ key: 'estimate', icon: IconSend, color: 'cobalt', run: toClient });
+    if (canSendGroups) out.push({ key: 'groups', icon: IconSend, color: 'cobalt', run: sendGroups });
     else if (phase === 'wait') out.push({ key: 'remind', icon: IconAlarm, color: 'orange', run: remind });
     if (waLinked && waGroups?.work) out.push({ key: 'toWork', icon: IconUsersGroup, color: 'teal', run: toWork });
     if (waLinked && b.customer.waGroup) out.push({ key: 'toClient', icon: IconBuildingCommunity, color: 'indigo', run: toClientGroup });
@@ -2210,6 +2236,7 @@ export function JobPage() {
       onOpen={pickGroup}
       onEdit={(g) => (haptic('selection'), setGroupSheet(g))}
       canAdd={editable}
+      onSendAll={canSendGroups ? sendGroups : undefined}
       onAdd={() =>
         void run(async () => {
           const g = await addLineGroup(oid);
@@ -2324,7 +2351,7 @@ export function JobPage() {
           <List animate={!picking} className={marked ? 'job-lines job-lines-marked' : 'job-lines'}>
             {/* A long job comes in two steps (v0.56): its first lines with the screen, the rest a frame later. */}
             {/* Audit 27/11: the customer's WhatsApp answer to the quote, a proposal — one tap records it; first, above the lines, where it is seen. */}
-            {onChosen && (phase === 'wait' || sentOptions.length > 0) && <CustomerAnswerRow orderId={oid} phone={c?.whatsapp || c?.phone} />}
+            {onChosen && (phase === 'wait' || sentOptions.length > 0 || groupsWait.length > 0) && <CustomerAnswerRow orderId={oid} phone={c?.whatsapp || c?.phone} />}
             {/* v0.98: a request's autopilot — its one next step (ask the suppliers, the quote ready). */}
             {onChosen && (phase === 'booked' || phase === 'look' || phase === 'price') && b.order.fromChat && <AutopilotRow b={b} onSend={toClient} />}
             {/* v1.10: suppliers asked in turn — whom it waits for, the next one and when, «Следующему сейчас» / «Стоп». */}
@@ -2379,7 +2406,17 @@ export function JobPage() {
                 chevron
               />
             )}
-            {onChosen && phase === 'price' && editable && !optionsSentAt && (
+            {onChosen && groupsWait.length > 0 && editable && b.order.groupsSent && (
+              <ListRow
+                left={stateLeft(<IconHourglassHigh size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />)}
+                title={
+                  <Text span inherit c="orange.7" data-quote-state="groups">
+                    {t('lg.sentAgo', { n: groupsWait.length, time: shortDuration(hoursBetween(b.order.groupsSent.at), lang) })}
+                  </Text>
+                }
+              />
+            )}
+            {onChosen && phase === 'price' && editable && !optionsSentAt && !groupsWait.length && (
               <ListRow
                 left={stateLeft(<IconSend size={20} stroke={1.9} color="var(--mantine-color-grape-6)" aria-hidden />)}
                 title={
@@ -2706,7 +2743,7 @@ export function JobPage() {
       </LazySheet>
       {/* v1.45 (#40): a group's sheet; picked lines to another group; choosing a group the customer was told of another. */}
       <SheetFor value={groupSheet}>
-        {(g, o) => <GroupSheet b={b} id={g} opened={o} onClose={() => setGroupSheet(null)} editable={editable} onChoose={() => askChoose(g)} onPdf={() => void printGroup(g)} onRemove={() => void dropGroup(g)} />}
+        {(g, o) => <GroupSheet b={b} id={g} opened={o} onClose={() => setGroupSheet(null)} editable={editable} onChoose={() => askChoose(g)} onPdf={() => void printGroup(g)} onRemove={() => void dropGroup(g)} onSendAll={canSendGroups ? sendGroups : undefined} sendCount={groupsOut.length} />}
       </SheetFor>
       <LazySheet opened={moveOpen}>
         {(o) => (

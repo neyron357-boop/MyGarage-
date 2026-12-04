@@ -1,7 +1,7 @@
 import { bodyShapeOf, orderMarks, partLabelKey, partOfMark } from '../domain/carBody';
 import { liveLines } from '../domain/flow';
 import { liveOptions, optionItems, optionName } from '../domain/quoteOptions';
-import { groupName, groupQuote, groupsOf } from '../domain/lineGroups';
+import { groupName, groupQuote, groupsOf, groupsToSend } from '../domain/lineGroups';
 import { Document, Font, Image, Page, pdf, StyleSheet, Text, View } from '@react-pdf/renderer';
 import type { ReactNode } from 'react';
 import { db } from '../db/db';
@@ -438,6 +438,38 @@ export async function renderQuoteOptions(orderId: string, ids?: string[]): Promi
           />
         ),
       )}
+    </Document>
+  ));
+}
+
+/**
+ * Every group of the job's lines (v1.45.1): a page each — its lines, its total, «419-1», «419-2» and its name under the number; the
+ * groups with lines, in their tabs' order (domain/lineGroups.ts `groupsToSend`).
+ */
+export async function renderQuotationGroups(orderId: string): Promise<Blob> {
+  const b = (await loadOrderBundle(orderId))!;
+  const groups = groupsOf(b.order);
+  const sent = groupsToSend(b.order, b.items, 'en');
+  const now = nowIso();
+  return render((fam) => (
+    <Document title={`Quotation ${b.order.number} — groups`}>
+      {sent.map((g) => {
+        const k = groups.findIndex((x) => x.id === g.id);
+        return (
+          <QuotationDocument
+            key={g.id}
+            fam={fam}
+            settings={b.settings}
+            customer={b.customer}
+            vehicle={b.vehicle}
+            number={`${b.order.number}-${k + 1}`}
+            option={g.name}
+            date={now}
+            validUntil={addDays(now, b.settings.estimateValidityDays)}
+            {...quoteOf(g.items)}
+          />
+        );
+      })}
     </Document>
   ));
 }

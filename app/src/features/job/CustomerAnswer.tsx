@@ -41,7 +41,8 @@ export function CustomerAnswerRow({ orderId, phone }: { orderId: string; phone?:
       : p.answer.kind === 'none'
         ? t('answer.none')
         : p.answer.kind === 'option'
-          ? t('answer.option', { n: p.answer.option })
+          ? // v1.45.1: every group went — his number is a group's
+            t(p.groupId ? 'lg.answer' : 'answer.option', { n: p.answer.option })
           : t('answer.some', { agree: p.agree.length, refuse: p.refuse.length });
   return (
     <ListRow

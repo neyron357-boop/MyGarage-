@@ -113,6 +113,32 @@ export function switchOf(order: Pick<Order, 'lineGroups' | 'groupOn'>, items: Or
 }
 
 /**
+ * Every group to the customer at once (v1.45.1): the groups with lines, in their tabs' order — each its name and its quote. Two at
+ * least (one alone is no choice).
+ */
+export function groupsToSend(order: Pick<Order, 'lineGroups' | 'groupOn'>, items: OrderItem[], lang: Lang): { id: string; name: string; items: OrderItem[] }[] {
+  const out = groupsOf(order)
+    .map((g, k) => ({ id: g.id, name: groupName(g, k + 1, lang), items: groupQuote(order, items, g.id) }))
+    .filter((g) => g.items.some((i) => i.kind !== 'discount'));
+  return out.length >= 2 ? out : [];
+}
+
+/** Lines without a price among them — the groups wait for them (never «0.00» to the customer). */
+export const unpricedIn = (groups: { items: OrderItem[] }[]): number =>
+  groups.reduce((n, g) => n + g.items.filter((i) => i.kind !== 'discount' && !i.customerSupplied && !(i.unitPriceFils > 0)).length, 0);
+
+/**
+ * The groups went to the customer and he has not chosen yet: their ids in the numbers he saw (his «2» — the second; a group deleted
+ * since keeps its number, gone). None — two of them no longer here, or he chose.
+ */
+export function groupsAwaiting(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groupsSent'>): string[] {
+  const sent = order.groupsSent;
+  if (!sent || sent.answered) return [];
+  const groups = groupsOf(order);
+  return sent.ids.filter((id) => groups.some((g) => g.id === id)).length >= 2 ? sent.ids : [];
+}
+
+/**
  * The lines of each group as if it were the job's (a group aside — its flags off): the labour charge is kept per group (named by
  * its parts, priced by the history, last of its lines). A job with no groups — its lines, as they are.
  */

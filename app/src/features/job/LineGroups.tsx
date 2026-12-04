@@ -1,5 +1,5 @@
 import { ActionIcon, Modal, Stack, Text, TextInput } from '@mantine/core';
-import { IconArrowRight, IconCheck, IconChevronDown, IconCopy, IconFileTypePdf, IconPlus, IconTrash } from '@tabler/icons-react';
+import { IconArrowRight, IconCheck, IconChevronDown, IconCopy, IconFileTypePdf, IconPlus, IconSend, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
@@ -21,7 +21,7 @@ import { useAction, useLang } from '../../ui/hooks';
  * group from the picking bar (`GroupMoveSheet`).
  */
 
-export function GroupTabs({ b, open, onOpen, onEdit, onAdd, canAdd }: { b: OrderBundle; open: string; onOpen: (id: string) => void; onEdit: (id: string) => void; onAdd: () => void; canAdd: boolean }) {
+export function GroupTabs({ b, open, onOpen, onEdit, onAdd, canAdd, onSendAll }: { b: OrderBundle; open: string; onOpen: (id: string) => void; onEdit: (id: string) => void; onAdd: () => void; canAdd: boolean; /** v1.45.1: every group to the customer (two with lines). */ onSendAll?: () => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   const groups = groupsOf(b.order);
@@ -55,6 +55,11 @@ export function GroupTabs({ b, open, onOpen, onEdit, onAdd, canAdd }: { b: Order
           }))}
         />
       </div>
+      {onSendAll && (
+        <ActionIcon variant="default" size={36} radius="xl" className="lg-add" aria-label={t('lg.sendShort')} title={t('lg.sendShort')} onClick={onSendAll} data-groups-send>
+          <IconSend size={17} stroke={2} />
+        </ActionIcon>
+      )}
       {canAdd && (
         <ActionIcon variant="default" size={36} radius="xl" className="lg-add" aria-label={t('lg.add')} title={t('lg.add')} onClick={onAdd} data-group-add>
           <IconPlus size={18} stroke={2.2} />
@@ -88,7 +93,7 @@ function GroupNameField({ orderId, id, name, n }: { orderId: string; id: string;
 }
 
 /** One group's sheet: its name, «Выбрать для заказа» (not the job's yet), its quote's PDF, «Удалить группу» (not the job's). */
-export function GroupSheet({ b, id, opened, onClose, onChoose, onPdf, onRemove, editable }: { b: OrderBundle; id: string; opened: boolean; onClose: () => void; onChoose: () => void; onPdf: () => void; onRemove: () => void; editable: boolean }) {
+export function GroupSheet({ b, id, opened, onClose, onChoose, onPdf, onRemove, editable, onSendAll, sendCount = 0 }: { b: OrderBundle; id: string; opened: boolean; onClose: () => void; onChoose: () => void; onPdf: () => void; onRemove: () => void; editable: boolean; /** v1.45.1 */ onSendAll?: () => void; sendCount?: number }) {
   const { t } = useTranslation();
   const lang = useLang();
   const groups = groupsOf(b.order);
@@ -114,6 +119,12 @@ export function GroupSheet({ b, id, opened, onClose, onChoose, onPdf, onRemove, 
             <button type="button" className="ask-row" onClick={onPdf} data-group-pdf>
               <IconFileTypePdf size={20} stroke={1.9} className="ask-check" aria-hidden />
               <span className="ask-row-name">{t('lg.pdf')}</span>
+            </button>
+          )}
+          {onSendAll && sendCount >= 2 && (
+            <button type="button" className="ask-row" onClick={onSendAll} data-group-send-all>
+              <IconSend size={20} stroke={1.9} className="ask-check" aria-hidden />
+              <span className="ask-row-name">{t('lg.sendAll', { n: sendCount })}</span>
             </button>
           )}
           {!on && editable && groups.length > 1 && (

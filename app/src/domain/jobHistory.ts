@@ -243,6 +243,10 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
       case 'quote_options_sent':
         one('options', { fils: num(p.options) });
         break;
+      // v1.45.1: every group to the customer at once — as the options went
+      case 'line_groups_sent':
+        one('options', { fils: num(p.n) });
+        break;
       case 'quote_option_chosen':
         one('optionChosen');
         break;

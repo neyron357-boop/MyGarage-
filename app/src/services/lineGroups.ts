@@ -9,7 +9,7 @@ import type { LineGroup, Order, OrderItem } from '../domain/types';
 import { syncDiscount } from './discount';
 import { AppError } from './errors';
 import { removeItem } from './estimate';
-import { restoreLines, reviseLine, settleGroups, syncStage, takeBack } from './flow';
+import { approveAll, restoreLines, reviseLine, settleGroups, syncStage, takeBack } from './flow';
 import { syncLabourNames } from './labourName';
 import { logEvent } from './orders';
 
@@ -181,10 +181,35 @@ export async function chooseLineGroup(orderId: string, to: string): Promise<{ fr
   if (back.length) await takeBack(back);
   for (const id of revise) await reviseLine(id);
   await db.transaction('rw', db.orders, db.events, async () => {
-    await db.orders.update(orderId, { groupOn: to });
+    // The groups sent to the customer (v1.45.1): a group chosen since — he chose; his later «2» is not asked again.
+    await db.orders.update(orderId, { groupOn: to, ...(order.groupsSent && !order.groupsSent.answered ? { groupsSent: { ...order.groupsSent, answered: nowIso() } } : {}) });
     await logEvent(orderId, 'line_group_chosen', { name: nameOf(order, to) });
   });
   await settleGroups(orderId);
   await after(orderId);
   return { from, told: back.length + revise.length > 0 };
+}
+
+/**
+ * Every group went to the customer in one message and one PDF (v1.45.1; after «Отправить» really sent it): which, in the numbers he
+ * saw — his answer «2» is read against them (services/customerReply.ts).
+ */
+export async function markGroupsSent(orderId: string, ids: string[]): Promise<void> {
+  await db.transaction('rw', db.orders, db.events, async () => {
+    await db.orders.update(orderId, { groupsSent: { at: nowIso(), ids } });
+    await logEvent(orderId, 'line_groups_sent', { n: ids.length });
+  });
+}
+
+/**
+ * The customer chose a group of those sent (his WhatsApp «2», the manager's tap on it): it is the job's, its lines agreed — as the
+ * options' answer was (v0.90). The others stay aside.
+ */
+export async function takeGroupAnswer(orderId: string, to: string): Promise<void> {
+  const order = await db.orders.get(orderId);
+  if (!order) throw new AppError('err.notFound');
+  if (chosenGroup(order) !== to) await chooseLineGroup(orderId, to);
+  const now = await db.orders.get(orderId);
+  if (now?.groupsSent && !now.groupsSent.answered) await db.orders.update(orderId, { groupsSent: { ...now.groupsSent, answered: nowIso() } });
+  await approveAll(orderId);
 }

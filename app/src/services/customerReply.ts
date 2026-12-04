@@ -9,6 +9,8 @@ import { waDigits } from '../domain/whatsapp';
 import { recordDecisions } from './estimate';
 import { approveAll, syncStage } from './flow';
 import { chooseQuoteOption } from './quoteOptions';
+import { takeGroupAnswer } from './lineGroups';
+import { groupLines, groupsAwaiting, groupsOf } from '../domain/lineGroups';
 import { chatOfPhone, fetchChatMessages, numberOnWa, waCan } from './whatsapp';
 
 /*
@@ -30,6 +32,8 @@ export interface AnswerProposal {
   refuse: string[];
   /** The option it chose (its id). */
   optionId?: string;
+  /** The group it chose (v1.45.1: every group went to the customer — his «2»). */
+  groupId?: string;
 }
 
 const lineOf = (i: OrderItem, lang: 'ru' | 'en'): ReplyLine => {
@@ -47,10 +51,12 @@ export async function customerAnswerOf(orderId: string): Promise<AnswerProposal 
   if (!phone) return undefined;
   const pending = items.filter(isAwaitingClient);
   const sentOptions = liveOptions(items, order.quoteOptions).filter((o) => o.sentAt && !o.chosenAt);
-  if (!pending.length && sentOptions.length < 2) return undefined;
-  // Since the quote (or the options) went.
+  // v1.45.1: every group sent and none chosen since — his «2» is the second of them.
+  const sentGroups = groupsAwaiting(order);
+  if (!pending.length && sentOptions.length < 2 && sentGroups.length < 2) return undefined;
+  // Since the quote (or the options, the groups) went.
   const versions = await db.versions.bulkGet([...new Set(pending.map((i) => i.lastVersionId).filter((x): x is string => !!x))]);
-  const since = Math.min(...[...versions.map((v) => (v ? Date.parse(v.sentAt) : Infinity)), ...sentOptions.map((o) => Date.parse(o.sentAt!))]);
+  const since = Math.min(...[...versions.map((v) => (v ? Date.parse(v.sentAt) : Infinity)), ...sentOptions.map((o) => Date.parse(o.sentAt!)), ...(sentGroups.length ? [Date.parse(order.groupsSent!.at)] : [])]);
   if (!Number.isFinite(since)) return undefined;
   let chat = chatOfPhone(phone)?.id;
   if (!chat) {
@@ -73,13 +79,17 @@ export async function customerAnswerOf(orderId: string): Promise<AnswerProposal 
   if (!last || last.id === order.answerSeen) return undefined;
   const lang = order.docLanguage ?? 'en';
   const lines = pending.map((i) => lineOf(i, lang));
-  const answer = readCustomerAnswer(last.text, lines, pending.length ? 0 : sentOptions.length);
+  const answer = readCustomerAnswer(last.text, lines, pending.length ? 0 : sentGroups.length || sentOptions.length);
   if (answer.kind === 'question' || answer.kind === 'unknown') return undefined;
   const ids = pending.map((i) => i.id);
   const base = { orderId, msgId: last.id, text: last.text.trim().slice(0, 200), at: last.t };
   if (answer.kind === 'all') return { ...base, answer, agree: ids, refuse: [] };
   if (answer.kind === 'none') return { ...base, answer, agree: [], refuse: ids };
   if (answer.kind === 'some') return { ...base, answer, agree: answer.agree, refuse: answer.refuse };
+  if (sentGroups.length) {
+    const g = sentGroups[answer.option - 1];
+    return g && groupsOf(order).some((x) => x.id === g) ? { ...base, answer, agree: groupLines(order, items, g).map((i) => i.id), refuse: [], groupId: g } : undefined;
+  }
   const option = sentOptions[answer.option - 1];
   return option ? { ...base, answer, agree: option.itemIds, refuse: [], optionId: option.id } : undefined;
 }
@@ -87,7 +97,9 @@ export async function customerAnswerOf(orderId: string): Promise<AnswerProposal 
 /** The manager's tap on the proposal: the decision recorded with the customer's words and their time. */
 export async function acceptCustomerAnswer(p: AnswerProposal): Promise<void> {
   const note = `WhatsApp ${dubaiTime(new Date(p.at).toISOString())}: «${p.text.slice(0, 160)}»`;
-  if (p.optionId) {
+  if (p.groupId) {
+    await takeGroupAnswer(p.orderId, p.groupId);
+  } else if (p.optionId) {
     await chooseQuoteOption(p.orderId, p.optionId);
     await approveAll(p.orderId);
   } else {

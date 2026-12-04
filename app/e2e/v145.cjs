@@ -186,6 +186,36 @@ async function pdfText(page, id, group) {
       await settle(8500);
       await shot('05-group-2');
 
+      // ---- v1.45.1: every group to the customer — the button in the tabs' row: one message, a group each, one PDF
+      const sendBtn = top('[data-line-groups] [data-groups-send]');
+      check((await sendBtn.count()) === 1, `${scheme}: «Группы клиенту» beside the tabs`);
+      const rowFits = await page.evaluate(() => {
+        const r = document.querySelector('.screen[data-role="top"] [data-line-groups]');
+        return [...r.querySelectorAll('button')].every((x) => x.getBoundingClientRect().right <= 390 - 12);
+      });
+      check(rowFits, `${scheme}: the tabs, «Группы клиенту» and «＋» in the iPhone's width`);
+      await sendBtn.tap();
+      const dlg = page.locator('.mantine-Modal-content').filter({ has: page.locator('textarea') }).last();
+      await dlg.waitFor({ timeout: 10000 });
+      await settle(700);
+      const msg = await dlg.locator('textarea').inputValue();
+      check(/\*1\. Group 1\*/.test(msg) && /\*2\. Group 2\*/.test(msg) && /LOWER ARM/.test(msg) && /DISC SKIMMING/.test(msg), `${scheme}: one message — each group its number, lines, total`);
+      // (the garage's WhatsApp not linked here: the PDF goes by «PDF файлом»; linked — the «PDF» chip with the message)
+      check((await dlg.locator('[data-send-pdf]').count()) + (await dlg.getByRole('button', { name: /PDF/ }).count()) >= 1, `${scheme}: one PDF with it`);
+      await shot('05b-send-groups');
+      await page.keyboard.press('Escape');
+      await settle(700);
+      if (scheme === 'light') {
+        const all = await page.evaluate(async (id) => {
+          const { quotationGroupsPdf } = await import('/src/services/documents.ts');
+          const { pdfTextPages } = await import('/src/services/pdfText.ts');
+          const f = await quotationGroupsPdf(id);
+          const r = await pdfTextPages(f.blob);
+          return { pages: r.pages, text: r.items.map((x) => x.str).join(' ') };
+        }, id);
+        check(all.pages === 2 && /-1/.test(all.text) && /-2/.test(all.text), `every group's PDF — a page each (${all.pages})`);
+      }
+
       // ---- its sheet: the name; «Выбрать для заказа»
       await top('[data-line-groups] [role="tab"][aria-selected="true"]').tap();
       await page.locator('[data-group-sheet]').waitFor({ timeout: 10000 });
