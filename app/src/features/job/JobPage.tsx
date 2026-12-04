@@ -189,6 +189,7 @@ import { PhaseTrack, usePhaseGlow } from './phase';
 import { JobPlacePill } from '../board/PlaceSheet';
 import { DeclinedBefore, PrevVisit } from './PrevVisit';
 import { CustomerAnswerRow } from './CustomerAnswer';
+import { MechanicRow } from './MechanicFound';
 import { PaymentShotRow } from './PaymentShot';
 import { AutopilotRow } from './Autopilot';
 import { AskTurnsRow } from './AskTurns';
@@ -2359,6 +2360,8 @@ export function JobPage() {
             {/* A long job comes in two steps (v0.56): its first lines with the screen, the rest a frame later. */}
             {/* Audit 27/11: the customer's WhatsApp answer to the quote, a proposal — one tap records it; first, above the lines, where it is seen. */}
             {onChosen && (phase === 'wait' || sentOptions.length > 0 || groupsWait.length > 0) && <CustomerAnswerRow orderId={oid} phone={c?.whatsapp || c?.phone} />}
+            {/* v1.49 (AI audit Н9, Н10): what the mechanics found and finished, said in the work group — a proposal, one tap puts it. */}
+            {onChosen && phase !== 'out' && <MechanicRow orderId={oid} lang={b.order.docLanguage ?? 'en'} />}
             {/* v0.98: a request's autopilot — its one next step (ask the suppliers, the quote ready). */}
             {onChosen && (phase === 'booked' || phase === 'look' || phase === 'price') && b.order.fromChat && <AutopilotRow b={b} onSend={toClient} />}
             {/* v1.10: suppliers asked in turn — whom it waits for, the next one and when, «Следующему сейчас» / «Стоп». */}

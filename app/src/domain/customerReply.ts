@@ -115,3 +115,52 @@ export function readCustomerAnswer(text: string, lines: ReplyLine[], options = 0
   if (QUESTION.test(text) || words.some((w) => QUESTION.test(w))) return { kind: 'question' };
   return { kind: 'unknown' };
 }
+
+/*
+ * v1.49 (AI audit Н6, package 2): what the rules above leave («brakes yes, tyres later», Arabic, a voice message written down) —
+ * the garage's AI reads it (`/api/ai/answer`); its answer becomes a proposal only when it is sure and says which lines: the manager's
+ * tap still decides. A labour charge goes with the parts agreed, as with the rules; a line it names neither way stays waiting.
+ */
+export interface AiAnswer {
+  kind: 'all' | 'none' | 'some' | 'question' | 'other';
+  /** The quote's lines by their numbers (1 — the first of `lines`). */
+  agree: number[];
+  refuse: number[];
+  confidence: number;
+}
+/** How sure the AI must be of a customer's answer (`npm run ai:eval` — the garage's own answers). */
+export const ANSWER_SURE = 0.8;
+
+export function aiAnswerOf(ai: AiAnswer | undefined, lines: ReplyLine[]): CustomerAnswer | undefined {
+  if (!ai || (ai.confidence ?? 0) < ANSWER_SURE) return undefined;
+  if (ai.kind === 'all') return { kind: 'all' };
+  if (ai.kind === 'none') return { kind: 'none' };
+  if (ai.kind !== 'some') return undefined;
+  const at = (ns: number[]) => [...new Set(ns)].map((n) => lines[n - 1]).filter((l): l is ReplyLine => !!l);
+  const agreed = at(ai.agree).filter((l) => !l.labour);
+  const refused = at(ai.refuse).filter((l) => !l.labour && !agreed.includes(l));
+  if (!agreed.length && !refused.length) return undefined;
+  const labour = lines.filter((l) => l.labour).map((l) => l.id);
+  // the labour charge: with the parts when some are agreed, refused with them when none is
+  const agree = [...agreed.map((l) => l.id), ...(agreed.length ? labour : [])];
+  const refuse = [...refused.map((l) => l.id), ...(agreed.length ? [] : labour)];
+  return { kind: 'some', agree, refuse };
+}
+
+/*
+ * v1.49 (AI audit Н11): a customer's last message that waits for the garage's answer — a question, a request, something told, a voice
+ * message; not «ok», «thanks», a sticker or a bare photo (the rules, no AI). «Сегодня» says it once it has waited a while.
+ */
+const THANKS = [...POLITE, 'thank', 'thanks a lot', 'many thanks', 'welcome', 'noted', 'received', 'got it', 'see you', 'bye', 'good night', 'спасибо большое', 'понял', 'поняла', 'принято', 'хорошо спасибо', 'شكرا جزيلا', 'تمام شكرا', 'shukriya'];
+export function needsAnswer(last: { me: boolean; type: string; text: string }): boolean {
+  if (last.me) return false;
+  if (last.type === 'ptt' || last.type === 'audio') return true;
+  if (['sticker', 'reaction', 'revoked', 'notification', 'e2e_notification', 'call_log', 'gp2', 'protocol'].includes(last.type)) return false;
+  const t = norm(last.text ?? '');
+  // a bare photo, a video, a document without words: shown, not asked
+  if (!t) return false;
+  if (onlyOf(t, YES) || onlyOf(t, THANKS) || onlyOf(t, [...YES, ...THANKS])) return false;
+  if (QUESTION.test(last.text) || t.split(' ').some((w) => QUESTION.test(w))) return true;
+  // something told or asked without a «?» — a few words at least
+  return t.split(' ').filter((w) => w.length > 1).length >= 3;
+}

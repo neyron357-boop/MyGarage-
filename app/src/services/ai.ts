@@ -1,5 +1,6 @@
 import { db } from '../db/db';
 import { aiKindOf, type AiDetail, type AiName, type AiVin, detailFix, nameFix, vinFill } from '../domain/ai';
+import type { AiAnswer } from '../domain/customerReply';
 import { onlyChips } from '../domain/lineDetail';
 import { dubaiDate, nowIso } from '../domain/dates';
 import { itemTitle, lineName } from '../domain/items';
@@ -34,7 +35,7 @@ import { namedByParts, partNames, partsKey } from '../domain/labourName';
  * определения VIN.»): not to come back without his word.
  */
 
-export type AiPath = 'vin' | 'part-name' | 'detail' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label';
+export type AiPath = 'vin' | 'part-name' | 'detail' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'draft';
 type Transport = (path: AiPath, body: unknown) => Promise<unknown>;
 let transport: Transport | undefined;
 /** The server's part played by a test (and by the browser scenario). */
@@ -688,10 +689,19 @@ export async function aiReadReply(text: string, quote: string, asks: { id: strin
  * (the short ids the lines carry). `photos` — the photo messages the server fetches and shows the AI, small (each with its short
  * id). Not answered — `undefined` (read again later).
  */
-export async function aiGroupNotes(q: { jobs: { n: string; car: string; plate: string; who: string; what: string }[]; lines: string[]; earlier: string[]; lang: 'ru' | 'en'; photos: { id: string; label: string }[] }): Promise<{ job: string; note: string; photos: string[]; messages: string[] }[] | undefined> {
+/** v1.49 (AI audit Н9, Н10): a subject of the work group — with what the mechanics found the car needs and the lines (by number) they finished. */
+export interface GroupTopic {
+  job: string;
+  note: string;
+  photos: string[];
+  messages: string[];
+  found?: { name: string; kind: 'part' | 'work' }[];
+  done?: number[];
+}
+export async function aiGroupNotes(q: { jobs: { n: string; car: string; plate: string; who: string; what: string; items?: string[] }[]; lines: string[]; earlier: string[]; lang: 'ru' | 'en'; photos: { id: string; label: string }[] }): Promise<GroupTopic[] | undefined> {
   if (!aiOn() || !q.lines.length) return undefined;
   try {
-    return (await askAi<{ topics: { job: string; note: string; photos: string[]; messages: string[] }[] }>('group', q, `group:${q.lines.at(-1)?.slice(0, 30)}`, 120_000)).topics ?? [];
+    return (await askAi<{ topics: GroupTopic[] }>('group', q, `group:${q.lines.at(-1)?.slice(0, 30)}`, 120_000)).topics ?? [];
   } catch {
     return undefined;
   }
@@ -746,3 +756,34 @@ export async function aiChatRoles(chats: { id: string; name: string; texts: stri
     return undefined;
   }
 }
+
+/**
+ * v1.49 (AI audit Н6): a customer's answer to the estimate the rules could not read — the quote's lines as they were said and the
+ * customer's words since (a voice message written down). Not answered — `undefined`: nothing proposed (domain/customerReply.ts
+ * `aiAnswerOf` decides what of it is taken).
+ */
+export async function aiCustomerAnswer(lines: string[], texts: string[]): Promise<AiAnswer | undefined> {
+  if (!aiOn() || !lines.length || !texts.length) return undefined;
+  try {
+    return await askAi<AiAnswer>('answer', { lines, texts }, `answer:${texts.at(-1)?.slice(0, 30)}`, 40_000);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * v1.49 (AI audit Н11): a reply drafted for a customer who waits — the job's facts (never money) and the chat's last words. The
+ * draft goes into the chat's field: the manager reads it, changes it, sends it himself. Not answered, or an amount in it — nothing.
+ */
+export async function aiDraftReply(facts: string[], talk: string[], name: string, key: string): Promise<string | undefined> {
+  if (!aiOn() || !talk.length) return undefined;
+  try {
+    const r = await askAi<{ text: string; lang: string }>('draft', { facts, talk, name }, key, 40_000);
+    const text = String(r?.text ?? '').trim();
+    return text && !saysMoney(text) ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}
+/** An amount of money in words (a draft never names one — the garage's documents do). */
+export const saysMoney = (s: string): boolean => /\d[\d,.\s]*\s*(aed|dhs?|dirhams?|درهم|дирх\p{L}*|fils)(?![\p{L}])|(?<![\p{L}])(aed|dhs)\s*\d/iu.test(s);

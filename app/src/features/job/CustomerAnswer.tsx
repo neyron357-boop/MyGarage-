@@ -7,6 +7,7 @@ import { waDigits } from '../../domain/whatsapp';
 import { acceptCustomerAnswer, customerAnswerOf, dismissCustomerAnswer, type AnswerProposal } from '../../services/customerReply';
 import { onWaEvent } from '../../services/whatsapp';
 import { ListRow } from '../../ui/components';
+import { AiMark } from '../ai/Ai';
 import { haptic } from '../../ui/haptics';
 import { useAction } from '../../ui/hooks';
 
@@ -48,8 +49,14 @@ export function CustomerAnswerRow({ orderId, phone }: { orderId: string; phone?:
     <ListRow
       left={<IconMessageCheck size={20} stroke={1.9} color="var(--mantine-color-green-6)" aria-hidden />}
       title={
-        <Text span inherit data-customer-answer={p.answer.kind}>
-          «{p.text}»
+        <Text span inherit data-customer-answer={p.answer.kind} data-answer-by={p.by}>
+          {/* v1.49 (AI audit Н6): read by the garage's AI — its mark; a voice message — written down */}
+          {p.by === 'ai' && (
+            <>
+              <AiMark size={15} />{' '}
+            </>
+          )}
+          {p.voice ? '🎤 ' : ''}«{p.text}»
         </Text>
       }
       subtitle={`${dubaiTime(new Date(p.at).toISOString())} · ${what}`}
@@ -70,7 +77,7 @@ export function CustomerAnswerRow({ orderId, phone }: { orderId: string; phone?:
           >
             {p.answer.kind === 'none' ? t('answer.refuse') : p.answer.kind === 'all' ? t('answer.agree') : t('answer.record', { what })}
           </Button>
-          <ActionIcon variant="subtle" color="gray" size={36} radius="xl" aria-label={t('today.notNeeded')} onClick={() => run(async () => (await dismissCustomerAnswer(orderId, p.msgId), setP(undefined)))}>
+          <ActionIcon variant="subtle" color="gray" size={36} radius="xl" aria-label={t('today.notNeeded')} onClick={() => run(async () => (await dismissCustomerAnswer(orderId, p.msgId, p.by), setP(undefined)))}>
             <IconX size={16} />
           </ActionIcon>
         </>

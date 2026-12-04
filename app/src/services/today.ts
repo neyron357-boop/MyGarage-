@@ -1,4 +1,6 @@
 import { db } from '../db/db';
+import type { WaitingIn } from '../domain/today';
+import { waitingNow } from './customerWaiting';
 import { addDays, dubaiDate, dubaiTime, formatDate, hoursBetween, nowIso } from '../domain/dates';
 import { isAwaitingClient, itemTitle } from '../domain/items';
 import { declinedLines, DECLINED_DAYS, DECLINED_UNTIL, FOLLOW_UP_DAYS, SERVICE_DAYS, SERVICE_UNTIL, todayTasks, type OpenJob, type PastJob, type ServiceCarDue, type Task } from '../domain/today';
@@ -91,7 +93,7 @@ export async function loadPast(now = nowIso()): Promise<{ past: PastJob[]; vehic
  * by the notifications' plan (services/notify.ts): 0, a thing is listed as soon as it is so (how long to wait before
  * saying it is the notification's own rule).
  */
-export function tasksFor(bundles: OrderBundle[], past: Awaited<ReturnType<typeof loadPast>> | undefined, now = nowIso(), reminders: Reminder[] = [], warnHours?: number): Task[] {
+export function tasksFor(bundles: OrderBundle[], past: Awaited<ReturnType<typeof loadPast>> | undefined, now = nowIso(), reminders: Reminder[] = [], warnHours?: number, waiting: WaitingIn[] = waitingNow()): Task[] {
   const s = bundles[0]?.settings;
   return todayTasks({
     open: bundles.filter((b) => !b.order.archivedAt).map(openJobOf),
@@ -101,6 +103,8 @@ export function tasksFor(bundles: OrderBundle[], past: Awaited<ReturnType<typeof
     alertHours: s?.boardAlertHours ?? 24,
     reminders,
     ...(past?.service ? { service: past.service } : {}),
+    // v1.49 (AI audit Н11): customers who wait for an answer in WhatsApp
+    waiting,
     now,
   });
 }

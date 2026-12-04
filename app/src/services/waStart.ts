@@ -2,6 +2,7 @@ import { startWaReplies } from './waAsk';
 import { startAskTurns } from './askTurns';
 import { startWorkNotes } from './workNotes';
 import { startClientNotes } from './clientNotes';
+import { startCustomerWaiting } from './customerWaiting';
 import { startChatStudy } from './chatStudy';
 import { fillPriceBook } from './priceBook';
 import { startWaAuto } from './waAuto';
@@ -39,4 +40,6 @@ export function startWaAsk() {
   startWorkNotes();
   // v1.14: the customers' chats — what matters in them into their jobs' notes
   startClientNotes();
+  // v1.49 (AI audit Н11): a customer's question nobody answered — a thing of «Сегодня»
+  startCustomerWaiting();
 }

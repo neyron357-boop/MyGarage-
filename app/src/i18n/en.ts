@@ -577,6 +577,7 @@ export const en: typeof ru = {
   },
   // v0.81: the job's quick «＋» sheet and «+ Price».
   answer: { all: 'Agrees to all', none: 'Refuses all', option: 'Option {{n}}', some: 'Yes: {{agree}} · no: {{refuse}}', agree: 'Agree', refuse: 'Refuse', record: 'Record: {{what}}' },
+  mech: { found: 'The mechanic found', done: 'The mechanic: done', doneToo: 'done', add: 'Add · {{n}}', mark: 'Mark · {{n}}', both: 'Add and mark', taken: 'From the mechanic: {{added}} added, {{done}} marked' },
   mulkiya: { until: 'Until', expires: 'Mulkiya expiry', named: 'The customer’s name from the Mulkiya: {{name}}' },
   autopilot: {
     ask: 'Ask prices · parts: {{n}}',
@@ -2313,7 +2314,7 @@ export const en: typeof ru = {
   },
   notify: {
     // v0.82: notification titles — a sign and what to do.
-    push: { answer: '📞 No answer from the customer', order: '📦 Parts to order', pickup: '🚚 Parts to collect', promised: '⏰ Promised to the customer', booked: '🚗 Booked — on the way', collect: '🔑 Ready — not collected', outsource: '🏭 Collect from outside', returnBy: '↩️ Return a part', debt: '💰 Debt overdue', reminder: '🔔 Reminder', followUp: '💬 Ask how the car is', service: '🛢 Invite for a service', declined: '🔁 Offer the declined work again', bookedTomorrow: '📅 Remind of tomorrow’s booking', mulkiya: '🪪 A customer’s Mulkiya expires' },
+    push: { answer: '📞 No answer from the customer', order: '📦 Parts to order', pickup: '🚚 Parts to collect', promised: '⏰ Promised to the customer', booked: '🚗 Booked — on the way', collect: '🔑 Ready — not collected', outsource: '🏭 Collect from outside', returnBy: '↩️ Return a part', debt: '💰 Debt overdue', reminder: '🔔 Reminder', followUp: '💬 Ask how the car is', service: '🛢 Invite for a service', declined: '🔁 Offer the declined work again', bookedTomorrow: '📅 Remind of tomorrow’s booking', mulkiya: '🪪 A customer’s Mulkiya expires', reply: '💬 A customer waits for an answer' },
     pushDigest: '📋 Day plan',
     pushAgain: '📋 Still waiting',
     pushAway: '🌙 While you were away',
@@ -2360,6 +2361,7 @@ export const en: typeof ru = {
       declined: 'Offer declined work again',
       bookedTomorrow: 'Remind of a booking',
       mulkiya: 'Mulkiya expires',
+      reply: 'A customer waits for an answer',
       service: 'Invite for a service',
     },
     digestTitle: 'Today',
@@ -2502,6 +2504,9 @@ export const en: typeof ru = {
     declined: 'Declined last time — offer again',
     bookedTomorrow: 'Tomorrow at {{time}} — remind the customer',
     mulkiya: 'Mulkiya until {{date}} — remind the customer',
+    reply: '{{who}} waits for an answer · {{time}}',
+    replyVoice: '🎤 voice message',
+    someone: 'A customer',
     writeAll: 'Message all · {{n}}',
     service: 'Service due',
     serviceKm: 'Service due · ~{{km}} km',
@@ -2609,6 +2614,9 @@ export const en: typeof ru = {
   },
   // The garage's WhatsApp in the app (v0.78): the garage's server is a linked device of the account.
   wa: {
+    draft: 'Draft a reply',
+    drafting: 'Drafting…',
+    draftNone: 'No draft — write it yourself',
     // Audit 27/11: a message in the manager's language; a voice message in words.
     translate: 'Translate',
     voiceText: 'Text',

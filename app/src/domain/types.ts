@@ -581,6 +581,8 @@ export interface ChatFact {
   through?: number;
   /** v1.12: the work group — its talk put into the notes up to this message's time (ms). */
   notesThrough?: number;
+  /** v1.49 (AI audit Н11): the customer's message «Сегодня» no longer says waits for an answer (not needed, or answered elsewhere). */
+  replySeen?: string;
   studiedAt?: string;
   /** Read once as deep as WhatsApp Web has it (v0.91.1); after that — what is new. */
   deepAt?: string;
@@ -671,7 +673,17 @@ export interface JobNote {
    * v1.12: written by the garage's AI out of the work group's talk (services/workNotes.ts): the talk's time («10:02–10:15»),
    * the messages it covers (WhatsApp's ids). v1.14: `client` — out of a customer's chat (services/clientNotes.ts).
    */
-  ai?: { from: 'work' | 'client'; span: string; msgs?: string[] };
+  ai?: {
+    from: 'work' | 'client';
+    span: string;
+    msgs?: string[];
+    /** v1.49 (AI audit Н9): what the mechanics said the car needs that is not on the job yet — a proposal on it (MechanicRow). */
+    found?: { name: string; kind: 'part' | 'work' }[];
+    /** v1.49 (AI audit Н10): the job's agreed lines they said are done — a proposal to mark them. */
+    done?: string[];
+    /** What the manager did with the proposals: taken, or not needed. */
+    handled?: 'took' | 'dismissed';
+  };
   /**
    * v1.28: a supplier's answer copied as written (services/waAsk.ts, domain/supplierNote.ts; the owner: «скопировать весь текст
    * из чата поставщика и вставить в заметках заказа с отметкой названия поставщика»): whose, which message; `how` — a voice

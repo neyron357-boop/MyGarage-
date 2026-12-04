@@ -10924,6 +10924,17 @@ html.desk .wa-input .mantine-Textarea-input {
   color: var(--wa-ink);
 }
 /* A word over the bar: how to record, the microphone not given, a recording interrupted. */
+/* v1.49 (AI audit Н11): «Черновик ответа» — above a customer's field, when their word is the last */
+.wa-draft-row {
+  display: flex;
+  margin: 0 4px 6px;
+}
+.wa-draft-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+}
 .wa-mic-note {
   display: flex;
   align-items: center;

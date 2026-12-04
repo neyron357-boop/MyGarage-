@@ -39,7 +39,8 @@ describe('the settings of notifications', () => {
     expect(Object.keys(s.rules)).toEqual(NOTIFY_KINDS);
     expect(NOTIFY_KINDS).not.toContain('price');
     // «99 % не замечаю»: nothing said again and again; only a booking, a time promised, a reminder — on their own.
-    expect(NOTIFY_KINDS.filter((k) => s.rules[k].when === 'now')).toEqual(['promised', 'booked', 'reminder']);
+    // v1.49 (AI audit Н11): and a customer's question nobody answered — once a message, as news is
+    expect(NOTIFY_KINDS.filter((k) => s.rules[k].when === 'now')).toEqual(['promised', 'booked', 'reminder', 'reply']);
     expect(NOTIFY_KINDS.every((k) => s.rules[k].every === 0)).toBe(true);
     expect(s.news).toEqual({ answer: true, prices: true, payment: true, request: true, stock: true });
   });

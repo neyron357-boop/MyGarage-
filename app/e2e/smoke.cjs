@@ -3749,14 +3749,17 @@ async function launchBrowser() {
     await front('[data-rule]').first().waitFor();
     // v0.81 (the user's brief: «убрать автоматические уведомления «Нужно отправить цену»»): no price; v0.93 (the audit) — the
     // declined work offered again and tomorrow's booking: fourteen kinds.
-    if ((await front('[data-rule]').count()) !== 15) throw new Error('fifteen kinds of «Сегодня» are to be told of: ' + (await front('[data-rule]').count()));
+    // v1.49: and «Клиент ждёт ответа» — sixteen
+    if ((await front('[data-rule]').count()) !== 16) throw new Error('sixteen kinds of «Сегодня» are to be told of: ' + (await front('[data-rule]').count()));
     if (await front('[data-rule="price"]').count()) throw new Error('«Назвать цену» is still a notification');
     // v0.97 («99 % не замечаю»): a customer who has not answered — a line of the plan of the day, not a notification of
     // its own; the news (a customer's answer, a supplier's prices, a payment, a request; v1.24.1 — a part in stock) — at once.
     if ((await front('[data-news]').count()) !== 5) throw new Error('five kinds of news are to be told at once');
     const answer = front('.list-row').filter({ has: page.locator('[data-rule="answer"]') }).first();
     if (!(await front('[data-notify-when="plan"] [data-rule="answer"]').count())) throw new Error('«Клиент не ответил» must be in the plan of the day by default (v0.97)');
-    if ((await front('[data-notify-when="now"] [data-rule]').count()) !== 3) throw new Error('only a booking, a time promised and a reminder are said on their own by default');
+    // v1.49: and a customer's question nobody answered (once a message, as news is)
+    if ((await front('[data-notify-when="now"] [data-rule]').count()) !== 4) throw new Error('only a booking, a time promised, a reminder and a customer who waits are said on their own by default');
+    if (!(await front('[data-notify-when="now"] [data-rule="reply"]').count())) throw new Error('«Клиент ждёт ответа» is said at once (v1.49)');
     // The manager's own: said on its own, after half an hour, every quarter.
     await answer.click({ position: { x: 120, y: 20 } });
     await page.locator('[data-rule-sheet="answer"] .mantine-SegmentedControl-root').getByText('Сразу', { exact: true }).click();

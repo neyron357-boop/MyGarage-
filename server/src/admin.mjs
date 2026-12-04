@@ -176,7 +176,7 @@ function aiHtml(a) {
 }
 // v1.48 (audit У4): why the AI is silent, in words.
 const aiWhy = { key: 'ключ не принят', quota: 'лимит Gemini исчерпан', down: 'модели не ответили' };
-const aiKinds = { receipt: 'Чеки и инвойсы', picture: 'Прайсы картинкой', reply: 'Ответы поставщиков', turn: 'Очередь поставщиков', roles: 'Статусы чатов', request: 'Заявки из WhatsApp', group: 'Рабочая группа', client: 'Чат клиента', voice: 'Голосовые', translate: 'Перевод', lines: 'Строки голосом', name: 'Названия строк', detail: 'Описания строк', labour: 'Слова оплаты труда', vin: 'VIN', car: 'Машина по фото', payment: 'Скриншоты оплаты', story: 'Страница авто', assistant: 'Ассистент страницы', suppliers: 'Подбор поставщиков', label: 'Фото детали' };
+const aiKinds = { receipt: 'Чеки и инвойсы', picture: 'Прайсы картинкой', reply: 'Ответы поставщиков', turn: 'Очередь поставщиков', roles: 'Статусы чатов', request: 'Заявки из WhatsApp', group: 'Рабочая группа', client: 'Чат клиента', voice: 'Голосовые', translate: 'Перевод', lines: 'Строки голосом', name: 'Названия строк', detail: 'Описания строк', labour: 'Слова оплаты труда', vin: 'VIN', car: 'Машина по фото', payment: 'Скриншоты оплаты', story: 'Страница авто', assistant: 'Ассистент страницы', suppliers: 'Подбор поставщиков', label: 'Фото детали', answer: 'Ответ клиента на смету', draft: 'Черновик ответа клиенту' };
 // v1.48 (audit У1, У2): by kind this month — questions; what the AI put and the garage kept, undid, changed by hand; and the last
 // check against the made-up examples (npm run ai:eval) of the model asked first.
 function trustHtml(m, ev) {

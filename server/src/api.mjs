@@ -24,6 +24,7 @@ import { DIRS, httpError } from './store.mjs';
  *   GET  /api/ai/status, POST /api/ai/vin {vin}, /api/ai/part-name {name, make, model, year}, /api/ai/detail {detail, part, make, model, year},
  *        /api/ai/receipt {image}          — the garage's AI (v0.48, ai.mjs; the part-number search — gone, v0.85)
  *        /api/ai/trust {day, kinds}       — how the AI's work was taken: taken · undone · edited by kind (v1.48)
+ *        /api/ai/answer {lines, texts}, /api/ai/draft {facts, talk, name} — a customer's answer read; a reply drafted (v1.49)
  *        /api/ai/labour {parts, work}, /api/ai/reply {text, quote, asks}, /api/ai/roles {chats} — v0.86, light models
  *        /api/ai/car {image}              — a car's make and model off a small photo (v0.89)
  *        /api/ai/label {image}            — a stock part off its photo: name, numbers, maker (v1.47.1)
@@ -349,6 +350,9 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
           if (parts[2] === 'reply') return send(res, 200, await ai.reply(body));
           // v1.10.2: where a supplier's words leave each part of a request — the queue of suppliers asked in turn.
           if (parts[2] === 'turn') return send(res, 200, await ai.turn(body));
+          // v1.49 (AI audit, package 2): a customer's answer to the estimate the rules could not read; a reply drafted for the manager.
+          if (parts[2] === 'answer') return send(res, 200, await ai.answer(body));
+          if (parts[2] === 'draft') return send(res, 200, await ai.draft(body));
           if (parts[2] === 'roles') return send(res, 200, await ai.roles(body));
           // v1.47: the suppliers a job's request goes to first — the rules' list weighed by the AI.
           if (parts[2] === 'suppliers') return send(res, 200, await ai.suppliers(body));

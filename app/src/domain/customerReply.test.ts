@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readCustomerAnswer } from './customerReply';
+import { aiAnswerOf, needsAnswer, readCustomerAnswer } from './customerReply';
 
 const lines = [
   { id: 'p', name: 'FRONT BRAKE PADS' },
@@ -35,5 +35,43 @@ describe('the customer’s answer to the quote (audit 27/11)', () => {
     expect(readCustomerAnswer('I will call you', lines)).toEqual({ kind: 'unknown' });
     expect(readCustomerAnswer('yes tomorrow', lines)).toEqual({ kind: 'unknown' });
     expect(readCustomerAnswer('', lines)).toEqual({ kind: 'unknown' });
+  });
+});
+
+describe('v1.49: the AI’s reading of an answer the rules could not read (AI audit Н6)', () => {
+  const lines = [
+    { id: 'pads', name: 'FRONT BRAKE PADS' },
+    { id: 'discs', name: 'FRONT BRAKE DISCS' },
+    { id: 'labour', name: 'LABOR CHARGE: REPLACE FRONT BRAKE PADS', labour: true },
+  ];
+  it('sure — all, none, or the lines it names; the labour charge goes with the parts agreed', () => {
+    expect(aiAnswerOf({ kind: 'all', agree: [], refuse: [], confidence: 0.9 }, lines)).toEqual({ kind: 'all' });
+    expect(aiAnswerOf({ kind: 'none', agree: [], refuse: [], confidence: 0.9 }, lines)).toEqual({ kind: 'none' });
+    expect(aiAnswerOf({ kind: 'some', agree: [1], refuse: [2], confidence: 0.9 }, lines)).toEqual({ kind: 'some', agree: ['pads', 'labour'], refuse: ['discs'] });
+    // none agreed: the labour charge refused with them
+    expect(aiAnswerOf({ kind: 'some', agree: [], refuse: [1, 2], confidence: 0.9 }, lines)).toEqual({ kind: 'some', agree: [], refuse: ['pads', 'discs', 'labour'] });
+  });
+  it('not sure, a question, numbers the quote has not — nothing proposed', () => {
+    expect(aiAnswerOf({ kind: 'all', agree: [], refuse: [], confidence: 0.6 }, lines)).toBeUndefined();
+    expect(aiAnswerOf({ kind: 'question', agree: [], refuse: [], confidence: 0.95 }, lines)).toBeUndefined();
+    expect(aiAnswerOf({ kind: 'some', agree: [7], refuse: [], confidence: 0.95 }, lines)).toBeUndefined();
+    expect(aiAnswerOf(undefined, lines)).toBeUndefined();
+  });
+});
+
+describe('v1.49: a customer’s message that waits for an answer (AI audit Н11)', () => {
+  const m = (text: string, type = 'chat', me = false) => ({ text, type, me });
+  it('a question, a request, something told, a voice message — waits', () => {
+    expect(needsAnswer(m('when will my car be ready?'))).toBe(true);
+    expect(needsAnswer(m('кузов стучит справа сзади'))).toBe(true);
+    expect(needsAnswer(m('متى تكون السيارة جاهزة؟'))).toBe(true);
+    expect(needsAnswer(m('', 'ptt'))).toBe(true);
+  });
+  it('«ok», thanks, a sticker, a bare photo, the garage’s own — does not', () => {
+    for (const t of ['ok', 'OK 👍', 'thanks bro', 'Thank you', 'спасибо', 'شكرا', 'yes please', 'ok thanks'])
+      expect(needsAnswer(m(t))).toBe(false);
+    expect(needsAnswer(m('', 'sticker'))).toBe(false);
+    expect(needsAnswer(m('', 'image'))).toBe(false);
+    expect(needsAnswer(m('when ready?', 'chat', true))).toBe(false);
   });
 });

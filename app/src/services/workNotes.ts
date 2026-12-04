@@ -2,7 +2,9 @@ import { db } from '../db/db';
 import i18n from '../i18n';
 import { dubaiTime } from '../domain/dates';
 import { formatPlate } from '../domain/plates';
-import type { JobNote, Order, Vehicle, Customer } from '../domain/types';
+import type { JobNote, Order, OrderItem, Vehicle, Customer } from '../domain/types';
+import { liveLines } from '../domain/flow';
+import { byPosition, itemTitle } from '../domain/items';
 import { waAutoOf } from '../domain/waAuto';
 import { kindOf, type WaMessage } from '../domain/whatsapp';
 import { groupWorthNoting } from '../domain/workTalk';
@@ -44,24 +46,36 @@ async function workGroup(): Promise<{ chat: string; lang: 'ru' | 'en' } | undefi
   return { chat: s.work.to.chat, lang: i18n.language === 'en' ? 'en' : 'ru' };
 }
 
-/** The jobs the talk may be about: open ones, and those closed in the last three days — the newest first. */
-async function jobsNow(): Promise<{ order: Order; line: { n: string; car: string; plate: string; who: string; what: string } }[]> {
+/**
+ * The jobs the talk may be about: open ones, and those closed in the last three days — the newest first. v1.49 (AI audit Н9, Н10):
+ * with their lines, numbered (`ids` — which line each number is), so the AI can say what is new and what is finished.
+ */
+async function jobsNow(): Promise<{ order: Order; ids: string[]; line: { n: string; car: string; plate: string; who: string; what: string; items: string[] } }[]> {
   const since = new Date(Date.now() - 3 * 24 * 3600_000).toISOString();
   const orders = (await db.orders.toArray()).filter((o) => (!['closed', 'cancelled'].includes(o.stage) || (o.closedAt ?? o.updatedAt ?? '') > since)).sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt)).slice(0, 60);
-  const [cars, people] = await Promise.all([db.vehicles.bulkGet(orders.map((o) => o.vehicleId)), db.customers.bulkGet(orders.map((o) => o.customerId).filter((x): x is string => !!x))]);
+  const [cars, people, items] = await Promise.all([
+    db.vehicles.bulkGet(orders.map((o) => o.vehicleId)),
+    db.customers.bulkGet(orders.map((o) => o.customerId).filter((x): x is string => !!x)),
+    db.items.where('orderId').anyOf(orders.map((o) => o.id)).toArray(),
+  ]);
   const car = new Map(cars.filter((v): v is Vehicle => !!v).map((v) => [v.id, v]));
   const who = new Map(people.filter((c): c is Customer => !!c).map((c) => [c.id, c]));
+  const linesOf = new Map<string, OrderItem[]>();
+  for (const i of liveLines(items).filter((i) => i.kind !== 'discount').sort(byPosition)) linesOf.set(i.orderId, [...(linesOf.get(i.orderId) ?? []), i]);
   return orders.map((o) => {
     const v = car.get(o.vehicleId);
     const c = o.customerId ? who.get(o.customerId) : undefined;
+    const lines = (linesOf.get(o.id) ?? []).slice(0, 25);
     return {
       order: o,
+      ids: lines.map((i) => i.id),
       line: {
         n: String(o.number),
         car: [v?.make, v?.model, v?.year].filter(Boolean).join(' '),
         plate: v?.plate ? formatPlate(v.plate) : '',
         who: ((c?.type === 'company' && c.companyName) || c?.name || '').trim(),
         what: (o.complaint ?? '').replace(/\s+/g, ' ').trim().slice(0, 120),
+        items: lines.map((i) => itemTitle(i, 'en')),
       },
     };
   });
@@ -128,10 +142,14 @@ async function readNow(opts: { now?: boolean }): Promise<number> {
   let written = 0;
   const span = `${dubaiTime(new Date(fresh[0].t).toISOString())}–${dubaiTime(new Date(last.t).toISOString())}`;
   for (const t of topics) {
-    const orderId = t.job === 'garage' ? GARAGE_NOTES : jobs.find((j) => j.line.n === t.job)?.order.id;
+    const job = t.job === 'garage' ? undefined : jobs.find((j) => j.line.n === t.job);
+    const orderId = t.job === 'garage' ? GARAGE_NOTES : job?.order.id;
     if (orderId === undefined) continue;
     const covered = t.messages.map((id) => byShort.get(id)).filter((m): m is WaMessage => !!m);
-    const ai: NonNullable<JobNote['ai']> = { from: 'work', span, msgs: covered.map((m) => m.id).slice(0, 60) };
+    // v1.49 (AI audit Н9, Н10): what they found the car needs, and the lines (by number) they finished — proposals on the job
+    const found = job ? (t.found ?? []).filter((f) => f.name?.trim()).slice(0, 6) : [];
+    const done = job ? [...new Set((t.done ?? []).map((n) => job.ids[n - 1]).filter((id): id is string => !!id))] : [];
+    const ai: NonNullable<JobNote['ai']> = { from: 'work', span, msgs: covered.map((m) => m.id).slice(0, 60), ...(found.length ? { found } : {}), ...(done.length ? { done } : {}) };
     const note = await addNote(orderId, { text: t.note, ai });
     written++;
     for (const id of t.photos) {

@@ -82,6 +82,9 @@ import { showPdf } from '../../ui/PdfViewer';
 import { downloadFile, shareOrDownload } from '../../ui/share';
 import { useScreen } from '../../ui/stack';
 import { useWaSel } from '../../ui/waSel';
+import { aiOn } from '../../services/ai';
+import { draftOutcome, draftReply } from '../../services/replyDraft';
+import { AiMark } from '../ai/Ai';
 import { useSwipeReply } from '../../ui/swipeReply';
 import { startVideo, VideoPlayer } from '../../ui/VideoPlayer';
 import { ChatQuick, type QuickFor } from './ChatQuick';
@@ -1020,9 +1023,35 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
   const [quickAt, setQuickAt] = useState<{ x: number; y: number } | null>(null);
   const gallery = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
+  // v1.49 (AI audit Н11): «Черновик ответа» — the garage's AI drafts a reply into the field for a customer who waits; the manager
+  // sends it (as it is, changed — counted), or clears it (counted too, services/replyDraft.ts).
+  const drafted = useRef<string | null>(null);
+  const [drafting, setDrafting] = useState(false);
+  const theirsLast = useWaSel((s) => {
+    const l = s.messages[chatId]?.at(-1);
+    return !!l && !l.me;
+  });
   const setText = (v: string) => {
     setTextState(v);
     setWaDraft(chatId, v);
+    if (drafted.current !== null && !v.trim()) {
+      draftOutcome(drafted.current, undefined);
+      drafted.current = null;
+    }
+  };
+  const draft = () => {
+    if (drafting) return;
+    setDrafting(true);
+    haptic('light');
+    void draftReply(chatId)
+      .then((d) => {
+        if (!d) return void notifications.show({ color: 'orange', message: t('wa.draftNone') });
+        setTextState(d);
+        setWaDraft(chatId, d);
+        drafted.current = d;
+        field.current?.focus();
+      })
+      .finally(() => setDrafting(false));
   };
   const say = useCallback(
     (e: unknown) => {
@@ -1043,6 +1072,10 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
   const send = () => {
     const words = text.trim();
     if (!words) return;
+    if (drafted.current !== null) {
+      draftOutcome(drafted.current, words);
+      drafted.current = null;
+    }
     // Gone from the field at once: the message is in the chat, on its way (waiting for the network if there is none).
     setText('');
     const answered = takeReply();
@@ -1138,6 +1171,14 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
           </button>
           <button type="button" className="wa-icon-btn tap" aria-label={t('common.delete')} onClick={dropPicked}>
             <IconX size={18} stroke={2} />
+          </button>
+        </div>
+      )}
+      {/* v1.49: a customer's chat, their word last, the field empty — the garage's AI drafts the answer */}
+      {!!quick?.customerId && theirsLast && !text.trim() && !voice && !locked && aiOn() && (
+        <div className="wa-draft-row">
+          <button type="button" className="chip wa-draft-chip" onClick={draft} disabled={drafting} data-wa-draft>
+            <AiMark size={16} /> {drafting ? t('wa.drafting') : t('wa.draft')}
           </button>
         </div>
       )}

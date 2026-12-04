@@ -11,7 +11,7 @@ import type { Debt, Order, OrderItem, Reminder, Vehicle } from './types';
  * debt, and the customers to write to (how is the car, time for a service). Nothing is typed in — but the manager's
  * own reminders (v0.74): what he set for himself is due here on its day. v0.74 too: a car booked for today.
  */
-export type TaskKind = 'promised' | 'answer' | 'order' | 'pickup' | 'returnBy' | 'outsource' | 'collect' | 'debt' | 'followUp' | 'service' | 'booked' | 'reminder' | 'declined' | 'bookedTomorrow' | 'mulkiya';
+export type TaskKind = 'promised' | 'answer' | 'order' | 'pickup' | 'returnBy' | 'outsource' | 'collect' | 'debt' | 'followUp' | 'service' | 'booked' | 'reminder' | 'declined' | 'bookedTomorrow' | 'mulkiya' | 'reply';
 /** The kinds that are a message to the customer (a tap opens it, ready; × — not needed). */
 export const CUSTOMER_KINDS: TaskKind[] = ['followUp', 'service', 'declined', 'bookedTomorrow', 'mulkiya'];
 
@@ -37,9 +37,12 @@ export interface Task {
   kmAt?: number;
   /** The Mulkiya's expiry it is about (YYYY-MM-DD). */
   expires?: string;
-  /** A reminder: its record and its words. */
+  /** A reminder: its record and its words. v1.49: a customer who waits for an answer — their words. */
   reminderId?: string;
   text?: string;
+  /** v1.49 (AI audit Н11): the customer's chat that waits for the garage's answer, and their name. */
+  chat?: string;
+  who?: string;
   /** v1.16, a service due: what (by its day, the earliest first), and the cars (a company's, several — `count` of them). */
   services?: ServiceKey[];
   vehicleIds?: string[];
@@ -93,8 +96,27 @@ export interface TodayInput {
    * half a year after (the rule before v1.16, kept for a list made without them).
    */
   service?: ServiceCarDue[];
+  /**
+   * v1.49 (AI audit Н11): customers whose last WhatsApp message waits for the garage's answer (services/customerWaiting.ts — the
+   * chats as they are now, the rules of `needsAnswer`): since its time; late after an hour.
+   */
+  waiting?: WaitingIn[];
   now?: string;
 }
+
+export interface WaitingIn {
+  chat: string;
+  msgId: string;
+  customerId: string;
+  who: string;
+  orderId?: string;
+  vehicleId?: string;
+  /** Their message's time (ISO) and its words (a voice message — ''). */
+  at: string;
+  text: string;
+}
+/** A customer waiting this long for an answer is late. */
+export const REPLY_LATE_HOURS = 1;
 
 /** Ask "how is the car?" this many days after it left, and not after the second week. */
 export const FOLLOW_UP_DAYS = 3;
@@ -186,6 +208,8 @@ export function todayTasks(input: TodayInput): Task[] {
   }
 
   // What the manager set for himself (v0.74): from its day on, until it is done; its time gone — late.
+  for (const w of input.waiting ?? [])
+    tasks.push({ kind: 'reply', key: `reply:${w.chat}:${w.msgId}`, orderId: w.orderId, vehicleId: w.vehicleId ?? '', customerId: w.customerId, at: w.at, late: hoursBetween(w.at, now) >= REPLY_LATE_HOURS, chat: w.chat, who: w.who, text: w.text });
   for (const r of input.reminders ?? []) {
     if (r.doneAt || dubaiDate(r.at) > today) continue;
     tasks.push({ kind: 'reminder', key: `reminder:${r.id}`, orderId: r.orderId, vehicleId: '', customerId: '', at: r.at, late: r.at <= now, reminderId: r.id, text: r.text });

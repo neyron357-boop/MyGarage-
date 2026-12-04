@@ -17,6 +17,7 @@ import {
   IconKey,
   IconLicense,
   IconMessageCircle,
+  IconMessageQuestion,
   IconPlus,
   IconSend,
   IconShoppingCart,
@@ -24,7 +25,7 @@ import {
   IconX,
   type Icon,
 } from '@tabler/icons-react';
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
@@ -41,6 +42,8 @@ import { customerMessage, loadPast, tasksFor } from '../../services/today';
 import { askServiceNotice, noticeTo } from '../../services/regularService';
 import { markCustomerDone, writeAllToday, type TodayMessage } from '../../services/todayBatch';
 import { waCan } from '../../services/whatsapp';
+import { replyNeededAgain, replyNotNeeded, subscribeWaiting, waitingNow } from '../../services/customerWaiting';
+import { chatPath } from '../../domain/whatsapp';
 import { EmptyState, Money, PlateText, UNDO_MS, undoToast } from '../../ui/components';
 import { keepTogether, NBSP } from '../../domain/nbsp';
 import { snooze, unsnooze, useSnoozed, type SnoozeFor } from '../../ui/todaySnooze';
@@ -72,6 +75,8 @@ export const TASK_META: Record<TaskKind, { icon: Icon; color: string }> = {
   declined: { icon: IconArrowBackUpDouble, color: 'violet' },
   bookedTomorrow: { icon: IconCalendarTime, color: 'indigo' },
   mulkiya: { icon: IconLicense, color: 'teal' },
+  // v1.49 (AI audit Н11): a customer waits for the garage's answer in WhatsApp
+  reply: { icon: IconMessageQuestion, color: 'green' },
 };
 const META = TASK_META;
 
@@ -115,7 +120,9 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
   // Put off for a while on this device (v0.99, audit Д25), or taken off a moment ago with «Отменить» still possible (Д24).
   const snoozed = useSnoozed();
   const [leaving, setLeaving] = useState<Set<string>>(() => new Set());
-  const all = useMemo(() => tasksFor(bundles, past, undefined, reminders), [bundles, past, reminders]);
+  // v1.49: the customers who wait for an answer, as WhatsApp's chats say it now (services/customerWaiting.ts)
+  const waiting = useSyncExternalStore(subscribeWaiting, waitingNow, waitingNow);
+  const all = useMemo(() => tasksFor(bundles, past, undefined, reminders, undefined, waiting), [bundles, past, reminders, waiting]);
   const tasks = useMemo(() => all.filter((x) => !snoozed[x.key] && !leaving.has(x.key)), [all, snoozed, leaving]);
   const late = tasks.some((x) => x.late);
   // The number on the bell and the app's icon (v0.99, audit Д26): what is late and the cars' own things — not the calls to
@@ -167,6 +174,8 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
         return t('today.bookedTomorrow', { time: dubaiTime(byOrder.get(task.orderId ?? '')?.order.bookedFor ?? task.at) });
       case 'mulkiya':
         return t('today.mulkiya', { date: formatDate(task.expires) });
+      case 'reply':
+        return t('today.reply', { who: task.who || t('today.someone'), time: shortDuration(hoursBetween(task.at), lang) });
     }
   };
 
@@ -215,6 +224,15 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
       setOpen(false);
     });
   // «Не нужно» with «Отменить» (v0.99, audit Д24): out of the list at once, written after the toast is gone.
+  // v1.49: «Не нужно» for a customer who waits — their message is not said again (on every device), with «Отменить»
+  const notNeeded = (task: Task) =>
+    run(async () => {
+      const msgId = task.key.split(':').at(-1) ?? '';
+      if (!task.chat || !msgId) return;
+      haptic('light');
+      await replyNotNeeded(task.chat, msgId);
+      undoToast(t('today.dismissed'), t('common.undo'), () => void replyNeededAgain(task.chat!, msgId));
+    });
   const dismiss = (task: Task) => {
     haptic('light');
     setLeaving((s) => new Set(s).add(task.key));
@@ -250,6 +268,8 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
   const go = (task: Task) => {
     if (task.kind === 'reminder') return setReminder({ r: reminders.find((r) => r.id === task.reminderId) });
     setOpen(false);
+    // v1.49: the customer's chat — their words, the answer, «Черновик ответа» above the field
+    if (task.kind === 'reply' && task.chat) return navigate(chatPath(task.chat));
     // v1.16: a company's cars due — its page of «Сервис по графику» (each car, and one message for them all)
     if (task.kind === 'service' && ((task.count ?? 1) > 1 || !task.vehicleId)) navigate(`/service?customer=${task.customerId}`);
     else if (isCustomer(task)) write(task);
@@ -304,6 +324,12 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
                   <span className="today-note-body">
                     <span className="today-note-text">{text(task)}</span>
                     {/* Which car and whose (v0.99, audit Д20): a plate alone had to be remembered. */}
+                    {/* v1.49: a customer who waits — their words (a voice message — said so) */}
+                    {task.kind === 'reply' && (
+                      <span className="today-note-sub" data-today-reply>
+                        <span className="today-note-who">{task.text ? `«${task.text}»` : t('today.replyVoice')}</span>
+                      </span>
+                    )}
                     {v && (
                       <span className="today-note-sub">
                         <PlateText plate={v.plate} size="xs" />
@@ -326,6 +352,10 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
                   ) : task.kind === 'reminder' ? (
                     <ActionIcon variant="light" color="green" size={34} radius="xl" aria-label={t('reminder.done')} onClick={(e) => (e.stopPropagation(), void done(task))} data-reminder-tick>
                       <IconCheck size={18} stroke={2.6} />
+                    </ActionIcon>
+                  ) : task.kind === 'reply' ? (
+                    <ActionIcon variant="subtle" color="gray" size={30} radius="xl" aria-label={t('today.notNeeded')} onClick={(e) => (e.stopPropagation(), void notNeeded(task))} data-reply-not-needed>
+                      <IconX size={16} />
                     </ActionIcon>
                   ) : isCustomer(task) ? (
                     <ActionIcon variant="subtle" color="gray" size={30} radius="xl" aria-label={t('today.notNeeded')} onClick={(e) => (e.stopPropagation(), void dismiss(task))}>

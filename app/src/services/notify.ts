@@ -11,6 +11,8 @@ import { getSettings, saveSettings } from './settings';
 import { callJson, SyncError } from './sync/api';
 import { syncConfig } from './sync/config';
 import { onDataChanged } from './sync/engine';
+import { subscribeWaiting } from './customerWaiting';
+import { chatPath } from '../domain/whatsapp';
 import { loadPast, tasksFor } from './today';
 
 /*
@@ -62,11 +64,14 @@ function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<s
         case 'order':
         case 'pickup':
           return [name, task.count && task.count > 1 ? `×${task.count}` : ''].filter(Boolean).join(' · ');
+        case 'reply':
+          // v1.49: who waits and their words («Ahmed · when is it ready?»)
+          return [task.who, task.text ? `«${task.text.slice(0, 60)}»` : '', task.orderId ? car(vehicleOf(task)) : ''].filter(Boolean).join(' · ');
         default:
           return name;
       }
     },
-    url: (task) => (task.kind === 'pickup' ? '#/parts?tab=pickup' : CUSTOMER_KINDS.includes(task.kind) || !task.orderId ? TODAY_URL : `#/orders/${task.orderId}`),
+    url: (task) => (task.kind === 'reply' && task.chat ? `#${chatPath(task.chat)}` : task.kind === 'pickup' ? '#/parts?tab=pickup' : CUSTOMER_KINDS.includes(task.kind) || !task.orderId ? TODAY_URL : `#/orders/${task.orderId}`),
     listUrl: TODAY_URL,
     digest: t('notify.pushDigest'),
     again: t('notify.pushAgain'),
@@ -130,6 +135,8 @@ export function startNotifyPlan() {
   if (started || typeof document === 'undefined') return;
   started = true;
   onDataChanged(() => schedulePlan());
+  // v1.49 (AI audit Н11): a customer started (or stopped) waiting for an answer — not a change of the data
+  subscribeWaiting(() => schedulePlan(2000));
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && schedulePlan(3000));
   setInterval(() => schedulePlan(1000), 30 * 60_000);
   schedulePlan(6000);
