@@ -7,6 +7,9 @@ import { circlesRow, playCircles } from './circles';
 import { h, icon, ICONS } from './dom';
 import { picture, still, tile, type MediaCtx } from './media';
 import { guessLang, setWords, w, type WordKey } from './strings';
+import { agoWords, liveMark, steps, team, timeline } from './live';
+import { agoTicker, counters, reveal } from './motion';
+import { checks, mileage, nextService, rating, warranty } from './trust';
 import { car3dSection } from './view3d';
 import { openViewer } from './viewer';
 
@@ -94,11 +97,10 @@ function contacts(phone: string) {
 
 /* ---------- The page ---------- */
 
-const STEP_OF: Record<ClientState, number> = { booked: 0, in: 1, wait: 2, parts: 3, work: 3, ready: 4, done: 5 };
-const STEPS: WordKey[] = ['step.in', 'step.check', 'step.agree', 'step.work', 'step.ready'];
 /** What stays as it was when the page is drawn again (a newer page came): the visits opened, the gallery's choice. */
 const kept = { open: new Set<string>(), filter: 'all' as 'all' | 'photo' | 'video', shown: 12 };
 
+let ticker = 0;
 function render(page: ClientPage, base: string, stale: boolean) {
   lang = page.lang === 'ru' ? 'ru' : 'en';
   setWords(lang);
@@ -119,6 +121,16 @@ function render(page: ClientPage, base: string, stale: boolean) {
       openViewer(flat.map((x) => byId.get(x)).filter((x): x is PageMedia => !!x), Math.max(0, flat.indexOf(list[start])), src);
     },
   };
+  const fmt = {
+    day: (iso: string) => fmtDay(iso),
+    time: (iso: string) => fmtTime(iso),
+    month: (iso: string) => new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : 'en-GB', { month: 'long', year: 'numeric', timeZone: 'Asia/Dubai' }).format(new Date(iso)),
+    km: (n: number) => fmtKm(n),
+  };
+  const digits = (page.garage.phone ?? '').replace(/\D/g, '');
+  /** WhatsApp to the garage with the words already written (the car and its plate in them). */
+  const wa = (key: WordKey, extra: Record<string, string | number> = {}) =>
+    digits ? `https://wa.me/${digits}?text=${encodeURIComponent(w(key, { car: page.car.title, plate: page.car.plateText ?? '', ...extra }).replace(/\s+\(\)/, ''))}` : undefined;
   const pill = (state: ClientState, v?: PageVisit) => h('span', { class: 'cp-pill', 'data-state': state }, w(`state.${state}` as WordKey, { when: v ? fmtDay(v.at, true) : '' }));
   const c = page.car;
   const live = page.visits.find((v) => v.state !== 'done');
@@ -164,6 +176,14 @@ function render(page: ClientPage, base: string, stale: boolean) {
       v,
       icon(ICONS.copy, 14),
     );
+  const g = page.garage;
+  const brand = h(
+    'div',
+    { class: 'cp-brand' },
+    h('span', { class: 'cp-logo' }, g.logo ? h('img', { src: g.logo, alt: '', 'data-in': '' }) : (g.name || 'G').trim().slice(0, 1).toUpperCase()),
+    h('span', { class: 'cp-brand-name' }, h('b', null, g.name), g.nameAr ? h('small', { dir: 'rtl', lang: 'ar' }, g.nameAr) : null),
+    g.maps ? h('a', { class: 'cp-brand-map', href: g.maps, target: '_blank', rel: 'noopener', 'aria-label': w('directions') }, icon(ICONS.map, 18), h('span', null, w('directions'))) : null,
+  );
   const head = h(
     'header',
     { class: 'cp-head' },
@@ -171,12 +191,12 @@ function render(page: ClientPage, base: string, stale: boolean) {
     h(
       'div',
       { class: 'cp-head-text' },
-      page.garage.name ? h('div', { class: 'cp-garage' }, page.garage.name) : null,
       h('h1', null, c.title || w('title')),
       h('div', { class: 'cp-head-row' }, c.plate ? plateChip(c.plate) : null, live ? pill(live.state, live) : null),
       h('p', { class: 'cp-hello' }, page.customer.name ? w('hello', { name: page.customer.name.split(/\s+/)[0] }) : w('helloNone')),
     ),
-    h('dl', { class: 'cp-facts' }, ...facts.map(([k, v, copy]) => h('div', { class: 'cp-fact', 'data-wide': copy ? '' : undefined }, h('dt', null, w(k)), h('dd', null, copy ? copyBtn(v) : v)))),
+    h('dl', { class: 'cp-facts' }, ...facts.map(([k, v, copy]) => h('div', { class: 'cp-fact', 'data-wide': copy ? '' : undefined }, h('dt', null, w(k)), h('dd', null, copy ? copyBtn(v) : k === 'visits' ? h('span', { 'data-count': v }, v) : v)))),
+    mileage(page, fmt),
   );
 
   /* ----- The round videos, as a messenger's: newest first. ----- */
@@ -207,16 +227,25 @@ function render(page: ClientPage, base: string, stale: boolean) {
     const visitRounds = [...v.media, ...v.lines.flatMap((l) => l.media)].filter((x) => byId.get(x)?.round);
     return [
       now && v.state !== 'booked' ? steps(v.state) : null,
+      team(v),
+      now ? timeline(v, true, fmt) : null,
+      now && digits
+        ? h(
+            'div',
+            { class: 'cp-chips cp-quick' },
+            h('a', { class: 'cp-chip', href: wa('waStatus', { n: v.number }), target: '_blank', rel: 'noopener' }, icon(ICONS.message, 15), w('askStatus')),
+            h('a', { class: 'cp-chip', href: wa('waAsk', { n: v.number }), target: '_blank', rel: 'noopener' }, icon(ICONS.whatsapp, 15), w('askMaster')),
+          )
+        : null,
       visitRounds.length ? circlesRow(ctx, visitRounds) : null,
       v.complaint ? h('p', { class: 'cp-asked' }, h('span', null, w('asked')), `«${v.complaint}»`) : null,
       v.summary ? h('p', { class: 'cp-summary' }, h('span', { class: 'cp-ai cp-ai-s' }, icon(ICONS.sparkle, 12)), h('span', null, v.summary)) : null,
       v.lines.length ? h('ul', { class: 'cp-lines' }, ...v.lines.map(line)) : null,
       loose.length ? h('div', { class: 'cp-strip' }, ...loose.map((x) => tile(ctx, x, loose))) : null,
+      checks(v, fmt),
+      warranty(v, fmt),
+      now ? null : timeline(v, false, fmt),
     ];
-  };
-  const steps = (s: ClientState) => {
-    const at = STEP_OF[s];
-    return h('ol', { class: 'cp-steps', 'aria-label': w(`state.${s}` as WordKey, { when: '' }) }, ...STEPS.map((k, i) => h('li', { 'data-done': i < at ? '' : undefined, 'data-now': i === at ? '' : undefined }, h('i'), h('span', null, w(k)))));
   };
   const visitHead = (v: PageVisit) =>
     h(
@@ -230,7 +259,7 @@ function render(page: ClientPage, base: string, stale: boolean) {
     ? h(
         'section',
         { class: 'cp-section', id: 'now' },
-        h('h2', null, w('now'), h('span', { class: 'cp-updated' }, w('updated', { at: fmtTime(page.made) }))),
+        h('h2', null, w('now'), liveMark(page.made)),
         h('article', { class: 'cp-visit', 'data-now': '' }, visitHead(live), ...visitBody(live, true)),
       )
     : null;
@@ -339,7 +368,6 @@ function render(page: ClientPage, base: string, stale: boolean) {
   sections.forEach(([el]) => spy.observe(el));
 
   /* ----- Always at the bottom: WhatsApp, a call, a question. ----- */
-  const digits = (page.garage.phone ?? '').replace(/\D/g, '');
   const bar = h(
     'div',
     { class: 'cp-bar' },
@@ -352,17 +380,38 @@ function render(page: ClientPage, base: string, stale: boolean) {
     ),
   );
 
+  const lastDone = !live ? past.find((v) => v.state === 'done') : undefined;
+  const rateCard =
+    lastDone && lastDone.lines.length && Date.now() - new Date(lastDone.until ?? lastDone.at).getTime() < 45 * 86_400_000
+      ? rating(page, lastDone, async (stars, text) => {
+          const r = await fetchJson(`${base}/api/c/${id}/rate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ visit: lastDone.id, stars, text }) }, 20_000);
+          if (r.status !== 200) toast(w('rateFailed'));
+          return r.status === 200;
+        })
+      : null;
+  const next = nextService(page, fmt, wa('waBook'));
+
   const footer = h(
     'footer',
     { class: 'cp-foot' },
+    h('span', { class: 'cp-logo cp-logo-l' }, g.logo ? h('img', { src: g.logo, alt: '', 'data-in': '' }) : (g.name || 'G').trim().slice(0, 1).toUpperCase()),
     h('b', null, page.garage.name),
+    g.nameAr ? h('span', { class: 'cp-muted', dir: 'rtl', lang: 'ar' }, g.nameAr) : null,
     page.garage.address ? h('span', { class: 'cp-muted' }, page.garage.address) : null,
+    h('div', { class: 'cp-chips cp-foot-chips' }, g.maps ? h('a', { class: 'cp-chip', href: g.maps, target: '_blank', rel: 'noopener' }, icon(ICONS.map, 15), w('directions')) : null, digits ? h('a', { class: 'cp-chip', href: wa('waBook'), target: '_blank', rel: 'noopener' }, icon(ICONS.calendar, 15), w('nextBook')) : null),
     h('span', { class: 'cp-muted cp-foot-time' }, w('updated', { at: fmtDay(page.made, true) })),
   );
 
   const y = window.scrollY;
-  root.replaceChildren(h('main', { class: 'cp' }, stale ? h('div', { class: 'cp-stale' }, w('saved')) : null, head, nav, nowSection, circles, gallery, car3d, historySection, helper.card, footer), bar);
+  const main = h('main', { class: 'cp' }, brand, stale ? h('div', { class: 'cp-stale' }, w('saved')) : null, head, nav, rateCard, nowSection, circles, gallery, car3d, next, historySection, helper.card, footer);
+  for (const el of [rateCard, nowSection, circles, gallery, car3d, historySection, helper.card]) el?.setAttribute('data-reveal', '');
+  root.replaceChildren(main, bar);
   if (y) window.scrollTo(0, y);
+  // Alive: parts come up into place, numbers count, «updated N min ago» stays true.
+  reveal(main);
+  counters(main);
+  window.clearInterval(ticker);
+  ticker = agoTicker(main, agoWords);
 }
 
 /** The plate as the emirate's: its code and number (the emirate's name small). */

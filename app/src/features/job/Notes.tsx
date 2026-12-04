@@ -592,11 +592,17 @@ const Bubble = memo(function Bubble({ n, tail, gap, voice, rate, quote, picking,
             </div>
           </>
         ) : (
-          <div className="note-bubble" data-tail={tail || undefined} data-kind={n.kind} data-note-ai={n.ai?.from ?? (n.said ? 'supplier' : undefined)}>
+          <div className="note-bubble" data-tail={tail || undefined} data-kind={n.kind} data-note-ai={n.ai?.from ?? (n.said ? 'supplier' : n.rating ? 'rating' : undefined)}>
             {/* v1.12: written by the AI out of the work group's talk */}
             {n.ai && <NoteFromAi from={n.ai.from} span={n.ai.span} />}
             {/* v1.28: a supplier's answer as written */}
             {!n.ai && n.said && <NoteFromSupplier said={n.said} />}
+            {/* v1.46.2: the customer's rating, said on the page of their car */}
+            {n.rating && (
+              <span className="note-ai" data-note-rating>
+                {t('notes.rating')}
+              </span>
+            )}
             {q}
             {n.kind === 'voice' ? (
               <VoiceNote n={n} voice={voice} rate={rate} onPlay={onPlay} onSeek={onSeek} onRate={onRate} consumeClick={press.consumeClick} held={press.held} time={time} />

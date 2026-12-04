@@ -1888,3 +1888,668 @@ body {
 .cp-visit-peek {
   min-width: 0;
 }
+
+/* ===== v1.46.2 — alive, and plainly the work of professionals (the owner: «более интерактивным и живым… на высшем уровне…
+   чтобы клиент ощущал, что тут работают профессионалы»). Calm still: graphite, colour for meaning, nothing glows. ===== */
+
+/* The garage on top: its logo, its name (and in Arabic), the way to it. */
+.cp-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px 10px;
+  background: var(--card);
+  border-bottom: 0.5px solid var(--sep);
+}
+.cp-logo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 700;
+  font-size: 18px;
+}
+.cp-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #fff;
+  opacity: 1;
+}
+.cp-logo-l {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  margin-bottom: 6px;
+  font-size: 24px;
+}
+.cp-brand-name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.2;
+}
+.cp-brand-name b {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: 15px;
+  font-weight: 700;
+  overflow: hidden;
+}
+.cp-brand-name small {
+  font-size: 13px;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.cp-brand-map {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--fill);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.cp-head h1 {
+  font-size: 30px;
+  letter-spacing: -0.01em;
+}
+
+/* Parts come up into place as they come into sight. */
+[data-reveal] {
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity 520ms var(--ease), transform 620ms var(--ease);
+}
+[data-reveal][data-in] {
+  opacity: 1;
+  transform: none;
+}
+
+/* Online: a dot that breathes, «N min ago» beside it. */
+.cp-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--label-2);
+}
+.cp-live-dot {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #34c759;
+}
+.cp-live-dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid #34c759;
+  opacity: 0;
+  animation: cp-breathe 2.2s ease-out infinite;
+}
+@keyframes cp-breathe {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+/* Where it stands: the line filling up to now, the steps lit one after another. */
+.cp-steps {
+  position: relative;
+  --fill-at: 0;
+}
+.cp-steps::before,
+.cp-steps::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 10%;
+  height: 2px;
+  border-radius: 2px;
+}
+.cp-steps::before {
+  right: 10%;
+  background: var(--sep);
+}
+.cp-steps::after {
+  width: 0;
+  background: var(--ink);
+  transition: width 1100ms var(--ease) 200ms;
+}
+.cp-steps[data-in]::after {
+  width: calc(80% * var(--at));
+}
+.cp-steps li::before {
+  display: none;
+}
+.cp-steps i {
+  transition: background 300ms ease, box-shadow 300ms ease, transform 300ms var(--ease);
+  transition-delay: calc(var(--i) * 180ms + 200ms);
+}
+.cp-steps:not([data-in]) li i {
+  background: var(--sep) !important;
+  box-shadow: none !important;
+}
+.cp-steps li[data-now] i {
+  transform: scale(1.15);
+}
+
+/* Who works on it. */
+.cp-team {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.cp-team-label {
+  width: 100%;
+  font-size: 13px;
+  color: var(--label-2);
+}
+.cp-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.cp-person > span:last-child {
+  display: grid;
+  line-height: 1.2;
+}
+.cp-person b {
+  font-size: 15px;
+}
+.cp-person small {
+  font-size: 12px;
+  color: var(--label-2);
+}
+.cp-avatar {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* What happened, minute by minute: an icon on a line, the words, the time. */
+.cp-sub {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--label-2);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.cp-events {
+  position: relative;
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cp-events::before {
+  content: '';
+  position: absolute;
+  left: 13px;
+  top: 14px;
+  bottom: 14px;
+  width: 2px;
+  background: var(--sep);
+}
+.cp-ev {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  font-size: 15px;
+}
+[data-in] .cp-ev {
+  animation: cp-ev-in 460ms var(--ease) both;
+  animation-delay: calc(var(--i) * 70ms + 120ms);
+}
+@keyframes cp-ev-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+.cp-ev-icon {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1.5px var(--sep);
+  color: var(--label-2);
+}
+.cp-ev[data-first] .cp-ev-icon {
+  background: var(--ink);
+  box-shadow: none;
+  color: var(--on-ink);
+}
+.cp-ev[data-first] .cp-ev-text {
+  font-weight: 600;
+}
+.cp-ev[data-kind='ready'] .cp-ev-icon,
+.cp-ev[data-kind='qc'] .cp-ev-icon,
+.cp-ev[data-kind='done'] .cp-ev-icon {
+  color: #1e7b3a;
+}
+.cp-ev[data-first][data-kind='ready'] .cp-ev-icon {
+  background: #1e7b3a;
+  color: #fff;
+}
+.cp-ev-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cp-ev-time {
+  font-size: 13px;
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cp-ev-more {
+  margin: 4px 0 0 38px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--label);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.cp-quick {
+  margin: 0;
+}
+.cp-quick .cp-chip,
+.cp-foot-chips .cp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+}
+
+/* Checked before handover: a tick each, ticked one after another. */
+.cp-checks ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cp-checks li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+}
+.cp-tick {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #e2f6e8;
+  color: #1e7b3a;
+}
+[data-in] .cp-tick {
+  animation: cp-tick 420ms var(--ease) both;
+  animation-delay: calc(var(--i) * 120ms + 150ms);
+}
+@keyframes cp-tick {
+  from {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .cp-tick {
+    background: rgba(48, 209, 88, 0.22);
+    color: #5be07f;
+  }
+}
+
+/* The warranty: until when, how much of it is left. */
+.cp-warranty {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--sep);
+}
+.cp-warranty-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--fill);
+  color: var(--label-2);
+}
+.cp-warranty[data-on] .cp-warranty-icon {
+  background: #e2f6e8;
+  color: #1e7b3a;
+}
+@media (prefers-color-scheme: dark) {
+  .cp-warranty[data-on] .cp-warranty-icon {
+    background: rgba(48, 209, 88, 0.22);
+    color: #5be07f;
+  }
+}
+.cp-warranty-text {
+  display: grid;
+  gap: 3px;
+}
+.cp-warranty-text b {
+  font-size: 16px;
+}
+.cp-warranty-text > span:not(.cp-warranty-bar) {
+  font-size: 14px;
+}
+.cp-warranty-text small {
+  font-size: 13px;
+  color: var(--label-2);
+}
+.cp-warranty-bar {
+  display: block;
+  height: 5px;
+  margin: 5px 0 2px;
+  border-radius: 3px;
+  background: var(--fill);
+  overflow: hidden;
+}
+.cp-warranty-bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 3px;
+  background: #34c759;
+  transition: width 1200ms var(--ease) 250ms;
+}
+[data-in] .cp-warranty-bar i {
+  width: calc(100% * var(--left));
+}
+
+/* The mileage, visit by visit. */
+.cp-km {
+  grid-column: 1 / -1;
+  padding: 14px 16px 16px;
+  border-top: 0.5px solid var(--sep);
+}
+.cp-km-rate {
+  margin-left: auto;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+.cp-km-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.cp-km-chart polyline {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 1300ms var(--ease) 200ms;
+}
+[data-in] .cp-km-chart polyline {
+  stroke-dashoffset: 0;
+}
+.cp-km-chart circle {
+  fill: var(--card);
+  stroke: var(--ink);
+  stroke-width: 2;
+  cursor: pointer;
+  transition: r 160ms ease;
+}
+.cp-km-chart circle[data-on] {
+  fill: var(--ink);
+}
+.cp-km-say {
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The services coming. */
+.cp-next {
+  display: grid;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+.cp-next li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 0.5px solid var(--sep);
+}
+.cp-next li:first-child {
+  border-top: 0;
+}
+.cp-next-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--fill);
+  color: var(--label-2);
+}
+.cp-next-text {
+  display: grid;
+  line-height: 1.25;
+}
+.cp-next-text b {
+  font-size: 15px;
+}
+.cp-next-text small {
+  font-size: 12px;
+  color: var(--label-2);
+}
+.cp-next-when {
+  font-size: 14px;
+  color: var(--label-2);
+  white-space: nowrap;
+}
+.cp-next li[data-state='soon'] .cp-next-when,
+.cp-next li[data-state='due'] .cp-next-when {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #ffefd9;
+  color: #b25e00;
+  font-weight: 600;
+}
+.cp-wide {
+  width: 100%;
+}
+
+/* The rating: five stars, each lit to the touched one with a little pop; a few words; sent. */
+.cp-rate h2 {
+  justify-content: center;
+}
+.cp-rate {
+  text-align: center;
+}
+.cp-stars {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin: 6px 0 14px;
+}
+.cp-star {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--label-3);
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+.cp-star[data-on] {
+  color: #ffb800;
+}
+.cp-star[data-pop] {
+  animation: cp-pop 380ms var(--ease);
+}
+@keyframes cp-pop {
+  40% {
+    transform: scale(1.3);
+  }
+}
+.cp-rate-more {
+  display: grid;
+  grid-template-rows: 0fr;
+  overflow: hidden;
+  opacity: 0;
+  transition: grid-template-rows 320ms var(--ease), opacity 220ms ease;
+}
+.cp-rate[data-picked] .cp-rate-more {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.cp-rate-more > .cp-rate-in {
+  display: grid;
+  gap: 10px;
+  min-height: 0;
+  overflow: hidden;
+}
+.cp-rate-text {
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--fill);
+  color: var(--label);
+  font: inherit;
+  font-size: 16px;
+  resize: none;
+  outline: none;
+}
+.cp-btn:disabled {
+  opacity: 0.4;
+}
+.cp-rate .cp-btn + .cp-btn,
+.cp-rate .cp-hint + .cp-btn {
+  margin-top: 4px;
+}
+
+/* Pictures while they come: a quiet shimmer in their place. */
+.cp-th,
+.cp-hero-slide,
+.cp-circle-face {
+  background-image: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
+  background-size: 220% 100%;
+  animation: cp-shimmer 1.4s linear infinite;
+}
+@keyframes cp-shimmer {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -120% 0;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .cp-th,
+  .cp-hero-slide,
+  .cp-circle-face {
+    background-image: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.06) 50%, transparent 70%);
+  }
+}
+
+.cp-foot-chips {
+  justify-content: center;
+  margin-top: 8px;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-reveal] {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .cp-live-dot::after,
+  .cp-th,
+  .cp-hero-slide,
+  .cp-circle-face,
+  [data-in] .cp-ev,
+  [data-in] .cp-tick {
+    animation: none;
+  }
+  .cp-steps::after,
+  .cp-km-chart polyline,
+  .cp-warranty-bar i {
+    transition: none;
+  }
+}
+/* Come — the shimmer stops (it never runs behind a picture). */
+.cp-th:has(img[data-in], video[data-in]),
+.cp-hero-slide:has(img[data-in]),
+.cp-circle-face:has(img[data-in], video[data-in]),
+.cp-th[data-broken] {
+  animation: none;
+  background-image: none;
+}
+/* Printed (or read by something that never scrolls) — every part in place. */
+@media print {
+  [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .cp-bar,
+  .cp-nav {
+    display: none;
+  }
+}

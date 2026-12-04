@@ -39,7 +39,7 @@ const MAX_MEDIA = 2000;
 const MONEY = /(?:\b(?:aed|dhs?|dirhams?|usd)\s*\d|\$\s*\d|\d[\d.,]*\s*(?:aed|dhs?|dirhams?|usd|درهم|дирх\w*|дрх)(?![a-z]))/i;
 export const saysMoney = (s) => MONEY.test(String(s ?? ''));
 
-export function createClientPages({ store, ai, log = () => {}, now = () => Date.now(), relay } = {}) {
+export function createClientPages({ store, ai, log = () => {}, now = () => Date.now(), relay, events, news } = {}) {
   /** The garage's link secret: in every link after «#», the key of the address left for the pages. */
   function secret() {
     let s = store.metaGet('clientRelay');
@@ -68,6 +68,8 @@ export function createClientPages({ store, ai, log = () => {}, now = () => Date.
   }
   /** The pages' channels on the relay, as a device's (relay.mjs `channelOf` of these hashes): the code's, the old secret's. */
   const relayHash = () => ['clientCode', 'clientRelay'].map((k) => store.metaGet(k)).filter(Boolean).map((s) => keyHash(s));
+
+  const rated = new Map();
 
   /* ---------- Who guesses links ---------- */
   const misses = new Map();
@@ -154,6 +156,44 @@ export function createClientPages({ store, ai, log = () => {}, now = () => Date.
       const f = store.file(mediaId, variant) ?? (variant !== 'blob' ? store.file(mediaId, 'card') ?? store.file(mediaId, 'blob') : undefined);
       if (!f) throw httpError(404, 'no such file');
       return f;
+    },
+
+    /**
+     * v1.46.2: the owner rates a visit (stars 1–5, a few words) — the garage hears it at once: a note in the job's «История» (written
+     * here, as a device would: `notes`, `rate:<job>`, the devices take it now) and the news on the phones. Rated again — the same
+     * note. Only a visit of the page, done or ready; ten a day a link.
+     */
+    rate(id, body) {
+      const p = live(id);
+      if (p.off) throw httpError(410, 'link off');
+      const visitId = String(body?.visit ?? '');
+      const visit = (Array.isArray(p.data?.visits) ? p.data.visits : []).find((v) => v?.id === visitId);
+      if (!visit || (visit.state !== 'done' && visit.state !== 'ready')) throw httpError(400, 'no such visit');
+      const stars = Math.round(Number(body?.stars));
+      if (!(stars >= 1 && stars <= 5)) throw httpError(400, 'stars 1–5');
+      const text = String(body?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 500);
+      const t = now();
+      const list = (rated.get(id) ?? []).filter((x) => x > t - 86_400_000);
+      if (list.length >= 10) throw httpError(429, 'enough for today');
+      list.push(t);
+      rated.set(id, list);
+      const note = {
+        id: `rate:${visitId}`,
+        orderId: visitId,
+        kind: 'text',
+        text: `${'★'.repeat(stars)}${'☆'.repeat(5 - stars)}${text ? ` — «${text}»` : ''}`,
+        rating: { stars, ...(text ? { text } : {}) },
+        createdAt: new Date(t).toISOString(),
+      };
+      const rev = store.push(null, [{ t: 'notes', k: note.id, d: note }], { server: true });
+      events?.changed?.(rev, null);
+      // The page itself says it at once (the app's next page has it from the note).
+      visit.rating = stars;
+      store.pagePut(id, p.data, '', p.media);
+      const car = String(p.data?.car?.title ?? '').slice(0, 40);
+      void Promise.resolve(news?.({ key: `rate:${visitId}:${stars}:${text.length}`, title: `${'⭐'.repeat(Math.min(stars, 5))} ${car}`.trim(), body: text || String(p.data?.customer?.name ?? ''), url: `#/orders/${visitId}?tab=notes` })).catch(() => undefined);
+      log(`client pages: a visit rated ${stars}/5`);
+      return { ok: true };
     },
 
     /** A question of the page's owner, answered by the garage's AI from the page's own facts. */

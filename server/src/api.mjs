@@ -41,7 +41,8 @@ import { DIRS, httpError } from './store.mjs';
  *   GET  /api/client/info · POST /api/client/page {id, page, media} · POST /api/client/off {id, off} — a customer's page of
  *                                          their car (v1.46, client.mjs): the link secret, the page as the app made it
  *   POST /api/ai/story {lang, visit}     — a visit's work in the customer's words (v1.46)
- *   GET  /api/c/:id · GET /api/c/:id/f/:media/:variant · POST /api/c/:id/ask {q, h} — the page itself, its files, its
+ *   GET  /api/c/:id · GET /api/c/:id/f/:media/:variant · POST /api/c/:id/ask {q, h} · POST /api/c/:id/rate {visit, stars, text}
+ *                                          — the page itself, its files, its
  *                                          questions: by the link's id alone, from any page (no device key)
  *   PUT  /api/media/:id/:variant         — a photo's (PDF's…) file: blob | thumb | card (1080 px, v0.41.3)
  *   GET  /api/media/:id/:variant         — the file back, in parts when asked (Range: a video plays as it comes);
@@ -211,6 +212,8 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       if ((req.method === 'GET' || req.method === 'HEAD') && parts.length === 3) return send(res, 200, clientPages.page(id, who), open);
       if ((req.method === 'GET' || req.method === 'HEAD') && parts.length === 6 && parts[3] === 'f') return await sendFile(req, res, clientPages.file(id, parts[4], parts[5]));
       if (req.method === 'POST' && parts.length === 4 && parts[3] === 'ask') return send(res, 200, await clientPages.ask(id, await readJson(req, 32 * 1024)), open);
+      // v1.46.2: the owner's rating of a visit.
+      if (req.method === 'POST' && parts.length === 4 && parts[3] === 'rate') return send(res, 200, clientPages.rate(id, await readJson(req, 8 * 1024)), open);
       throw httpError(404, 'not found');
     } catch (e) {
       const status = e.status || 500;

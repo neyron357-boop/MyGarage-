@@ -20,7 +20,9 @@ const relay = createRelay({ store, base: 'http://127.0.0.1:9/relay', fetchImpl: 
 const asked = [];
 let answer = 'Your front brake pads were replaced on 02/12.';
 const ai = { on: () => true, assistant: async (x) => (asked.push(x), answer) };
-const pages = createClientPages({ store, ai, relay });
+const told = [];
+const changed = [];
+const pages = createClientPages({ store, ai, relay, events: { changed: (rev) => changed.push(rev) }, news: async (b) => told.push(b) });
 let base = '';
 let server;
 let token = '';
@@ -135,6 +137,28 @@ describe('a customer’s page of their car (v1.46)', () => {
     assert.equal(last, 429);
     assert.equal((await fetch(`${base}/api/c/${SHORT}`)).status, 429, 'the guesser is not answered for a while');
     for (let i = 0; i < 500; i++) assert.match(randomCode(10), /^[2-9a-km-zA-HJ-NP-Z]{10}$/);
+  });
+
+  it('the owner rates a visit: a note in the job’s history, the garage told at once', async () => {
+    const RATED = 'Rate7Qm2Xa';
+    await device('/api/client/page', { id: RATED, page: { ...page, car: { title: 'Toyota Camry' }, visits: [{ id: 'job-1', state: 'done' }, { id: 'job-2', state: 'work' }] }, media: [] });
+    const rate = (b) => fetch(`${base}/api/c/${RATED}/rate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+    assert.equal((await rate({ visit: 'job-1', stars: 5, text: '  Very   good, thank you ' })).status, 200);
+    const note = store.record('notes', 'rate:job-1');
+    assert.equal(note.orderId, 'job-1');
+    assert.deepEqual(note.rating, { stars: 5, text: 'Very good, thank you' });
+    assert.match(note.text, /^★★★★★ — «Very good, thank you»$/);
+    assert.ok(changed.length >= 1, 'the devices are told');
+    assert.equal(told.at(-1).url, '#/orders/job-1?tab=notes');
+    assert.match(told.at(-1).title, /Toyota Camry/);
+    // (this address guessed links in the test before — the page read as it is kept)
+    assert.equal(store.pageGet(RATED).data.visits[0].rating, 5);
+    // Again — the same note.
+    await rate({ visit: 'job-1', stars: 4 });
+    assert.equal(store.record('notes', 'rate:job-1').rating.stars, 4);
+    assert.equal((await rate({ visit: 'job-2', stars: 5 })).status, 400, 'not done yet');
+    assert.equal((await rate({ visit: 'nope', stars: 5 })).status, 400);
+    assert.equal((await rate({ visit: 'job-1', stars: 9 })).status, 400);
   });
 
   it('knows money in words', () => {

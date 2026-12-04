@@ -47,7 +47,8 @@ const relay = createRelay({ store, base: config.relayUrl, log, extra: () => clie
 // The garage's AI (v0.48): Gemini with the key kept on this computer (Служебное/ai.json); its answers kept in the
 // store (v0.49) — a year's worth.
 const ai = createAi({ dataDir: config.dataDir, log, store });
-clientPages = createClientPages({ store, ai, log, relay });
+// (the news of a rating — through push, made below; called only later)
+clientPages = createClientPages({ store, ai, log, relay, events, news: (body) => push.news('', body) });
 try {
   const gone = store.aiCachePrune(Date.now() - 366 * 24 * 60 * 60_000);
   if (gone) log(`ai: ${gone} old answers forgotten`);

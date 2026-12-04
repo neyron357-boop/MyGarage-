@@ -3095,6 +3095,7 @@ export const en: typeof ru = {
     circleSend: 'Send',
     circleNoCam: 'No access to the camera',
     circleShort: 'Too short',
+    rating: 'Customer’s rating · car page',
     forward: 'Forward',
     forwardN: 'Forward · {{n}}',
     toWa: 'To a WhatsApp chat',

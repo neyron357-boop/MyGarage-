@@ -18,6 +18,10 @@ const { chromium } = require('playwright');
  * circle keeps its first frame as its picture; the page: the round videos in a row and their player (plays, swiped to the
  * next, closed), the gallery's choice, the history's cards that open, the 3D car's sides and whole screen, the assistant in a
  * sheet from the bar at the bottom, a newer page shown by itself, a link cut short — «not complete».
+ * v1.46.2 (the owner: «более интерактивным и живым… чтобы клиент ощущал, что тут работают профессионалы»): the garage's logo and
+ * «Directions» on top; «online» and the steps of the visit now, who works on it, what happened minute by minute, a word to the
+ * garage written already; the visit before — checked before handover, the warranty with its days left; the mileage by visit;
+ * the services coming; the rating of the last visit (sent — «thank you», Google offered).
  * Screenshots — test-results/v146/.
  *
  * Usage: a fresh dev server, then: BASE_URL=http://127.0.0.1:5296/ node e2e/v146.cjs
@@ -226,14 +230,37 @@ const watch = (page, tag) => {
     };
     for (const [id, data] of [['p-oil-1', photo], ['p-oil-2', photo2], ['p-oil-3', photo], ['p-front', photo2], ['p-mark', photo]]) media.set(id, { type: 'image/jpeg', data });
     const extra = ['p-oil-1', 'p-oil-2', 'p-oil-3', 'p-front', 'p-mark'].map((id, k) => ({ id, kind: 'photo', at: `2026-09-14T0${k}:00:00Z`, visit: 'old', ...(id === 'p-mark' ? { caption: 'A scratch on the bumper' } : {}) }));
-    const thePage = { ...page0, car: { ...page0.car, km: page0.car.km ?? 84500, cover: page0.car.cover ?? 'p-front' }, media: [...page0.media, ...extra], visits: [...page0.visits, oldVisit] };
+    const soon = (d) => new Date(Date.now() + d * 86_400_000).toISOString();
+    oldVisit.events = [
+      { at: '2026-09-14T06:00:00Z', kind: 'in' },
+      { at: '2026-09-14T06:10:00Z', kind: 'photos', n: 8 },
+      { at: '2026-09-14T09:00:00Z', kind: 'work' },
+      { at: '2026-09-14T11:00:00Z', kind: 'done', name: 'ENGINE OIL 5W-30' },
+      { at: '2026-09-15T10:00:00Z', kind: 'qc' },
+      { at: '2026-09-15T12:00:00Z', kind: 'out' },
+    ];
+    oldVisit.checks = ['Test drive · 5 km', 'No leaks', 'Washed'];
+    oldVisit.warranty = { until: soon(120), km: 81250 };
+    oldVisit.team = [{ name: 'Rashid', role: 'Mechanic' }];
+    page0.visits[0].team = [{ name: 'Ali', role: 'Auto electrician' }]; page0.visits[0].km = page0.visits[0].km ?? 84500;
+    const thePage = { ...page0, garage: { ...page0.garage, nameAr: 'كراج الاختبار', maps: 'https://maps.google.com/?q=made+up+garage' }, next: [{ name: 'Engine oil & filter', at: soon(70), state: 'ok', lastAt: '2026-09-14T06:00:00Z' }, { name: 'Brake fluid', at: soon(4), state: 'soon' }], car: { ...page0.car, km: page0.car.km ?? 84500, cover: page0.car.cover ?? 'p-front' }, media: [...page0.media, ...extra], visits: [...page0.visits, oldVisit] };
     const asked = [];
+    const rates = [];
+    const RATE = 'Rate7Qm2Xa';
+    const ratedPage = { ...thePage, visits: [{ ...oldVisit, until: soon(-5), warranty: { until: soon(175), km: 81250 } }] };
     const garage = http.createServer((req, res) => {
       const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
       if (req.method === 'OPTIONS') return res.writeHead(204, cors).end();
       const parts = req.url.split('?')[0].split('/').filter(Boolean);
+      if (parts[2] === RATE && parts.length === 3) return res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(ratedPage));
+      if (parts[2] === RATE && parts[3] === 'rate') {
+        let body = '';
+        req.on('data', (c) => (body += c));
+        req.on('end', () => (rates.push(JSON.parse(body)), res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end('{"ok":true}')));
+        return;
+      }
       if (parts[2] === OFF) return res.writeHead(410, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: false, off: true, garage: { name: 'MADE UP GARAGE', phone: '+97140000000' } }));
-      if (parts[2] !== ID) return res.writeHead(404, cors).end('{}');
+      if (parts[2] !== ID && parts[2] !== RATE) return res.writeHead(404, cors).end('{}');
       if (parts.length === 3) return res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(thePage));
       if (parts[3] === 'f') {
         const f = media.get(decodeURIComponent(parts[4]));
@@ -275,6 +302,17 @@ const watch = (page, tag) => {
         check(/Toyota Camry/.test(await p.locator('.cp-head h1').innerText()), 'the car’s name on top');
         check((await p.locator('.cp-hero-slide').count()) >= 2 && (await p.locator('.cp-hero-dots i').count()) >= 2, 'the head — the car’s photos swiped, dots under');
         check((await p.locator('.cp-steps li').count()) === 5, 'the visit now — its five steps');
+        check((await p.locator('.cp-brand .cp-logo').count()) === 1 && (await p.locator('.cp-brand a[href^="https://maps.google.com"]').count()) === 1 && /كراج/.test(await p.locator('.cp-brand').innerText()), 'the garage on top: its logo, its name in Arabic too, the way to it');
+        await p.locator('#now').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+        await p.waitForTimeout(1600);
+        check(/live|онлайн/i.test(await p.locator('#now .cp-live').innerText()), 'online — «live · just now»');
+        check((await p.locator('#now .cp-events li').count()) >= 2, `what happened, minute by minute (${await p.locator('#now .cp-events li').count()})`);
+        check(/Ali/.test(await p.locator('#now .cp-team').innerText()), 'who works on the car');
+        check((await p.locator('#now .cp-quick a[href*="wa.me"][href*="text="]').count()) === 2, 'a word to the garage, written already');
+        check((await p.locator('#now .cp-steps[data-in]').count()) === 1, 'the steps fill up as they come into sight');
+        await p.screenshot({ path: `${OUT}/page-light-01b-now.png` });
+        check((await p.locator('.cp-km-chart circle').count()) === 2, 'the mileage by visit');
+        check((await p.locator('#next .cp-next li').count()) === 2 && (await p.locator('#next a[href*="wa.me"]').count()) === 1, 'the services coming, and booking one');
         check((await p.locator('.cp-bar a[href^="https://wa.me/"]').count()) === 1 && (await p.locator('.cp-bar a[href^="tel:"]').count()) === 1 && (await p.locator('.cp-bar-ask').count()) === 1, 'always at the bottom: WhatsApp, a call, a question');
         // The round videos: a row, their pictures (not their files); the player.
         check((await p.locator('#now .cp-circle').count()) === 2 && (await p.locator('#circles').count()) === 0 && (await p.locator('#now .cp-line-media [data-round]').count()) === 0, 'the round videos in a row, once (the visit now has them)');
@@ -338,6 +376,11 @@ const watch = (page, tag) => {
         await p.locator('#history .cp-visit').first().scrollIntoViewIfNeeded();
         await p.waitForTimeout(600);
         check((await p.locator('#history .cp-visit[data-open]').count()) === 1 && (await p.locator('#history .cp-line-media .cp-th').count()) >= 2, 'the history — the newest visit open, its lines’ photos on the right');
+        await p.locator('#history .cp-checks').evaluate((e) => e.scrollIntoView({ block: 'center' }));
+        await p.waitForTimeout(1500);
+        check((await p.locator('#history .cp-checks li').count()) === 3 && /5 km/.test(await p.locator('#history .cp-checks').innerText()), 'checked before handover — the test drive with its km, once');
+        check((await p.locator('#history .cp-warranty[data-on]').count()) === 1 && /days left|дн/.test(await p.locator('#history .cp-warranty').innerText()), 'the warranty — its days left');
+        await p.screenshot({ path: `${OUT}/page-light-06b-report.png` });
         await p.locator('#history').screenshot({ path: `${OUT}/page-light-06-history.png` });
         await tap(p.locator('#history .cp-visit-toggle').first());
         await p.waitForTimeout(400);
@@ -384,6 +427,21 @@ const watch = (page, tag) => {
     await p3.locator('.cp-head h1').waitFor({ timeout: 30000 });
     await p3.waitForTimeout(1500);
     await p3.screenshot({ path: `${OUT}/page-pc-01.png` });
+    // The rating of the last visit: stars, a few words, sent — «thank you», Google offered.
+    await p3.goto(url(RATE));
+    await p3.locator('#rate .cp-star').first().waitFor({ timeout: 30000 });
+    await p3.locator('#rate').evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    await p3.waitForTimeout(700);
+    await p3.locator('#rate .cp-star').nth(4).click();
+    await p3.locator('#rate .cp-rate-text').fill('Fast and clean, thank you');
+    await p3.waitForTimeout(600);
+    await p3.screenshot({ path: `${OUT}/page-pc-03-rate.png` });
+    await p3.locator('#rate button.cp-btn-ink').click();
+    await p3.locator('#rate .cp-stars[data-done]').waitFor({ timeout: 10000 });
+    check(rates.length === 1 && rates[0].stars === 5 && rates[0].visit === 'old' && /Fast/.test(rates[0].text), 'the rating goes to the garage');
+    check((await p3.locator('#rate a[href^="https://maps.google.com"]').count()) === 1, 'rated — thanked, Google offered');
+    await p3.screenshot({ path: `${OUT}/page-pc-04-rated.png` });
+    if (process.env.V146_DEBUG) console.log('circles', JSON.stringify(await p3.evaluate(() => [...document.querySelectorAll('.cp-circle-face')].map((f) => { const i = f.querySelector('img,video'); return { tag: i && i.tagName, src: i && (i.getAttribute('src') || '').slice(-40), inn: i && i.hasAttribute('data-in'), broken: i && i.hasAttribute('data-broken'), nw: i && i.naturalWidth, op: i && getComputedStyle(i).opacity }; }))));
     // A link turned off: only that, and the garage.
     await p3.goto(url(OFF));
     await p3.locator('.cp-note h1').waitFor({ timeout: 30000 });

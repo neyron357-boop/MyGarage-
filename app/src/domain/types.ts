@@ -680,6 +680,11 @@ export interface JobNote {
   said?: { by: 'supplier'; who: string; supplierId?: string; msg: string; how?: 'voice' | 'photo' | 'file' };
   /** v1.46: a round video («кружочек», as in Telegram) — recorded with one button, shown in a circle here and on the customer's page. */
   round?: true;
+  /**
+   * v1.46.2: the owner's rating of the visit, said on the page of their car (server/src/client.mjs writes this note): stars 1–5,
+   * their words. One a job (its id `rate:<job>`): rated again — the same note.
+   */
+  rating?: { stars: number; text?: string };
   createdAt: string;
 }
 

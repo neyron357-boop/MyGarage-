@@ -132,6 +132,37 @@ describe('the customer’s page of their car (v1.46)', () => {
     expect(page.brief).not.toMatch(/AED|45000|30000|supplier|BOSCH/i);
   });
 
+  it('v1.46.2: what happened, minute by minute — the steps, the parts, a line done, the photos; never a line not told', () => {
+    const events = [
+      { id: 'e1', orderId: 'o1', at: '2026-12-01T06:20:00Z', type: 'stage', payload: { from: 'intake', to: 'diagnostics' } },
+      { id: 'e2', orderId: 'o1', at: '2026-12-01T07:40:00Z', type: 'procurement', payload: { itemId: 'pads', status: 'ordered' } },
+      { id: 'e3', orderId: 'o1', at: '2026-12-01T09:00:00Z', type: 'procurement', payload: { itemId: 'pads', status: 'received' } },
+      { id: 'e4', orderId: 'o1', at: '2026-12-01T09:10:00Z', type: 'stage', payload: { from: 'awaiting_parts', to: 'in_progress' } },
+      { id: 'e5', orderId: 'o1', at: '2026-12-01T10:00:00Z', type: 'done', payload: { itemId: 'pads' } },
+      { id: 'e6', orderId: 'o1', at: '2026-12-01T10:05:00Z', type: 'done', payload: { itemId: 'draft' } },
+      { id: 'e7', orderId: 'o1', at: '2026-12-01T11:00:00Z', type: 'stage', payload: { from: 'in_progress', to: 'ready' } },
+      { id: 'e8', orderId: 'o1', at: '2026-12-01T11:30:00Z', type: 'stage', payload: { from: 'ready', to: 'in_progress', backward: true } },
+    ] as never[];
+    const { page } = buildClientPage(input({ events, versions: [{ sentAt: '2026-12-01T07:00:00Z' }], decisions: [{ decision: 'approve', decidedAt: '2026-12-01T07:20:00Z' }, { decision: 'approve', decidedAt: '2026-12-01T07:21:00Z' }] }));
+    const kinds = page.visits[0].events.map((e) => e.kind + (e.n ? `:${e.n}` : '') + (e.name ? `=${e.name}` : ''));
+    expect(kinds).toEqual(['in', 'photos:1', 'marks:1', 'check', 'quote', 'agreed:2', 'media:1', 'circle:1', 'partsOrdered:1', 'partsIn:1', 'work', 'done=FRONT BRAKE PADS', 'ready']);
+    expect(JSON.stringify(page.visits[0].events)).not.toContain('WIPER');
+  });
+
+  it('v1.46.2: the report of a visit — the checks (the test drive with its km), the warranty, the team, the rating', () => {
+    const o = order({ deliveredAt: '2026-12-02T10:00:00Z', stage: 'delivered', qcChecks: { test_drive: true, no_leaks: true, washed: false }, testDriveStartKm: 84500, testDriveEndKm: 84506 });
+    const notes = [note({ id: 'rate:o1', text: '★★★★★', rating: { stars: 5, text: 'Great' } })];
+    const { page } = buildClientPage(input({ order: o, notes, team: [{ name: 'Ali', role: 'Mechanic' }] }, { warranty: { months: 6, km: 10000 }, t: (k) => (k.startsWith('qc.') ? k.slice(3).toUpperCase() : k) }));
+    const v = page.visits[0];
+    expect(v.checks).toEqual(['TEST_DRIVE · 6 km', 'NO_LEAKS']);
+    expect(v.testKm).toBeUndefined();
+    expect(v.warranty).toEqual({ until: '2027-06-02T10:00:00.000Z', km: 94500 });
+    expect(v.team).toEqual([{ name: 'Ali', role: 'Mechanic' }]);
+    expect(v.rating).toBe(5);
+    // The rating is the customer's word, not the manager's: never told to the AI.
+    expect(storyInput({ ...input({ order: o, notes }).visits[0] }, 'en')?.notes ?? []).toEqual([]);
+  });
+
   it('keeps the AI’s safe words only', () => {
     expect(clientSafe('Replaced the pads')).toBe('Replaced the pads');
     for (const s of ['Price 450', 'cost us 30', 'Поставщик дал', 'оплата наличными', '120 AED', 'AED 90']) expect(clientSafe(s)).toBeUndefined();

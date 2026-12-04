@@ -3,7 +3,10 @@ import { onLocalWrites, type LocalWrite } from '../db/syncHooks';
 import { buildClientPage, storyInput, type ClientPage, type PageMedia, type StoryAnswer, type VisitInput } from '../domain/clientPage';
 import { nowIso } from '../domain/dates';
 import { sha256Bytes, toHex } from '../domain/sha256';
-import type { ClientLink, DamageMark, Inspection, JobNote, Lang, Media, OrderItem } from '../domain/types';
+import { mechanicsOf } from '../domain/crew';
+import { positionName, positionsOf } from '../domain/payroll';
+import type { ClientLink, DamageMark, Employee, EstimateVersion, Inspection, ItemDecision, JobNote, Lang, Media, Order, OrderEvent, OrderItem } from '../domain/types';
+import { loadServicePlan } from './regularService';
 import { tFor } from '../i18n';
 import { askAi } from './ai';
 import { coverOf } from './cover';
@@ -179,6 +182,29 @@ function keepStory(hash: string, a: StoryAnswer | null) {
 const hashOf = (x: unknown) => toHex(sha256Bytes(new TextEncoder().encode(JSON.stringify(x)))).slice(0, 32);
 let aiAway = 0;
 
+/** The garage's logo small (a page carries it in itself): 160 px, a PNG — made once a logo. */
+let logoKept: { from: string; to?: string } | undefined;
+async function smallLogo(dataUrl: string | undefined): Promise<string | undefined> {
+  if (!dataUrl || typeof document === 'undefined') return undefined;
+  if (logoKept?.from === dataUrl) return logoKept.to;
+  const to = await new Promise<string | undefined>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 160 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * k));
+      c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height);
+      const out = c.toDataURL('image/png');
+      resolve(out.length < 120_000 ? out : undefined);
+    };
+    img.onerror = () => resolve(undefined);
+    img.src = dataUrl;
+  });
+  logoKept = { from: dataUrl, to };
+  return to;
+}
+
 /** What the page of the car is made of, read from the records. */
 export async function pageInput(link: ClientLink): Promise<Parameters<typeof buildClientPage>[0] | undefined> {
   const vehicle = await db.vehicles.get(link.vehicleId);
@@ -197,6 +223,21 @@ export async function pageInput(link: ClientLink): Promise<Parameters<typeof bui
   const marks: DamageMark[] = intake.length ? await db.damageMarks.where('inspectionId').anyOf(intake.map((a) => a.id)).toArray() : [];
   const actMedia: Media[] = acts.length ? await db.media.where('ownerId').anyOf(acts.map((a) => a.id)).toArray() : [];
   const carMedia = await db.media.where('ownerId').equals(vehicle.id).toArray();
+  // v1.46.2: what happened on each visit, the quotes sent and the owner's answers; who works on the car.
+  const [journal, versions, decisions, staff, saved] = await Promise.all([
+    ids.length ? db.events.where('orderId').anyOf(ids).toArray() : Promise.resolve([] as OrderEvent[]),
+    ids.length ? db.versions.where('orderId').anyOf(ids).toArray() : Promise.resolve([] as EstimateVersion[]),
+    ids.length ? db.decisions.where('orderId').anyOf(ids).toArray() : Promise.resolve([] as ItemDecision[]),
+    db.employees.toArray(),
+    db.positions.toArray(),
+  ]);
+  const positions = positionsOf(saved);
+  const teamOf = (o: Order) =>
+    mechanicsOf(o)
+      .map((id) => staff.find((e) => e.id === id))
+      .filter((e): e is Employee => !!e)
+      .map((e) => ({ name: e.name.trim().split(/\s+/)[0], ...(positionName(e.role, positions, lang) ? { role: positionName(e.role, positions, lang) } : {}) }))
+      .filter((x) => x.name);
   const wanted = new Set<string>([
     ...items.flatMap((i) => i.mediaIds ?? []),
     ...notes.map((n) => n.mediaId).filter((x): x is string => !!x),
@@ -216,6 +257,10 @@ export async function pageInput(link: ClientLink): Promise<Parameters<typeof bui
       marks: marks.filter((m) => inIds.has(m.inspectionId)),
       actPhotos: actMedia.filter((m) => inIds.has(m.ownerId) && m.kind === 'photo'),
       km: mileageOfJob(order, its),
+      events: journal.filter((e) => e.orderId === order.id),
+      versions: versions.filter((x) => x.orderId === order.id),
+      decisions: decisions.filter((x) => x.orderId === order.id),
+      team: teamOf(order),
     };
   });
   const kept = stories();
@@ -225,10 +270,22 @@ export async function pageInput(link: ClientLink): Promise<Parameters<typeof bui
     if (s) words.set(v.order.id, kept[hashOf([lang, s])]?.a ?? undefined);
   }
   const t = tFor(lang);
+  // The car's regular services coming (the garage's history of it; roughly — never «due» said as a fact).
+  const next = await loadServicePlan({ vehicleId: vehicle.id })
+    .then((cars) =>
+      (cars[0]?.plan ?? [])
+        .filter((d) => d.daysLeft <= 200)
+        .sort((a, b) => a.dueAt.localeCompare(b.dueAt))
+        .slice(0, 4)
+        .map((d) => ({ name: t(`service.kind.${d.key}`), at: d.dueAt, state: d.state, lastAt: d.lastAt })),
+    )
+    .catch(() => []);
   return {
     lang,
     made: nowIso(),
-    garage: { name: settings.name, phone: settings.phone, address: settings.address },
+    garage: { name: settings.name, phone: settings.phone, address: settings.address, nameAr: settings.nameAr, maps: settings.googleMapsUrl || undefined, logo: await smallLogo(settings.logoDataUrl) },
+    warranty: { months: settings.warrantyLaborMonths, km: settings.warrantyLaborKm },
+    next,
     customer,
     vehicle,
     carPhotos: carMedia.filter((m) => m.kind === 'photo').sort((a, b) => b.createdAt.localeCompare(a.createdAt)),

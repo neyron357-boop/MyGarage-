@@ -6,7 +6,7 @@ import { EXTRA_SLOTS, REQUIRED_SLOTS } from './inspection';
 import { tidyDetail } from './lineDetail';
 import { isLabourCharge } from './linePrices';
 import { formatPlate, hasPlate } from './plates';
-import type { Customer, DamageMark, DamageType, DamageView, JobNote, Lang, Media, Order, OrderItem, Plate, Vehicle } from './types';
+import type { Customer, DamageMark, DamageType, DamageView, JobNote, Lang, Media, Order, OrderEvent, OrderItem, Plate, Vehicle } from './types';
 
 /*
  * The customer's page of their car (v1.46, the owner: «клиент открывает ссылку, там максимально лёгкий веб, в шапке фото его
@@ -72,6 +72,31 @@ export interface PageMark {
   media: string[];
 }
 
+/**
+ * What happened on a visit, when (v1.46.2, the owner: «сделать более интерактивным и живым… чтобы клиент ощущал, что тут работают
+ * профессионалы»): the car came, its photos round it, the damage noted, the check, the quote sent, the owner's yes, the parts
+ * ordered and come, the work begun, a line done, the photos and videos of the work, the quality check, ready, handed over. Never a
+ * price, a supplier, a line not told to the customer.
+ */
+export type EventKind = 'in' | 'photos' | 'marks' | 'check' | 'quote' | 'agreed' | 'partsOrdered' | 'partsIn' | 'work' | 'done' | 'media' | 'circle' | 'qc' | 'ready' | 'out';
+export interface PageEvent {
+  at: string;
+  kind: EventKind;
+  /** How many (photos, points, works agreed, parts). */
+  n?: number;
+  /** The line it is of (a line done). */
+  name?: string;
+}
+
+/** A regular service coming (the garage's history of the car — domain/regularService.ts): roughly when. */
+export interface PageNext {
+  name: string;
+  at: string;
+  state: 'ok' | 'soon' | 'due';
+  /** The last time it was done here. */
+  lastAt?: string;
+}
+
 export interface PageVisit {
   id: string;
   number: number;
@@ -88,13 +113,24 @@ export interface PageVisit {
   /** Its photos and videos not on a line (ids of `ClientPage.media`). */
   media: string[];
   marks: PageMark[];
+  /** What happened, in time order. */
+  events: PageEvent[];
+  /** Checked before the car was handed over (the garage's words), and the test drive's km. */
+  checks?: string[];
+  testKm?: number;
+  /** The garage's warranty on the work: until when, and to what mileage. */
+  warranty?: { until: string; km?: number };
+  /** Who works on the car (first names, their position). */
+  team?: { name: string; role?: string }[];
+  /** The owner's own rating of the visit, said on the page (1–5). */
+  rating?: number;
 }
 
 export interface ClientPage {
   v: number;
   lang: Lang;
   made: string;
-  garage: { name: string; phone?: string; address?: string };
+  garage: { name: string; phone?: string; address?: string; nameAr?: string; /** A small picture (a data address). */ logo?: string; /** Its place on Google Maps. */ maps?: string };
   customer: { name: string };
   car: {
     title: string;
@@ -115,6 +151,8 @@ export interface ClientPage {
   media: PageMedia[];
   /** The visits, the newest first. */
   visits: PageVisit[];
+  /** Its regular services coming, roughly (none — nothing known yet). */
+  next?: PageNext[];
   /** The facts the page's assistant answers from (plain text, nothing the page does not show). */
   brief: string;
 }
@@ -141,13 +179,24 @@ export interface VisitInput {
   /** The check-in act's photos round the car (its slots), and its dashboard. */
   actPhotos: Media[];
   km?: number;
+  /** The job's journal (its steps, parts, lines done). */
+  events?: OrderEvent[];
+  /** Its quotes sent, and the owner's answers. */
+  versions?: { sentAt?: string }[];
+  decisions?: { decision: string; decidedAt: string }[];
+  /** Its mechanics (first names, positions). */
+  team?: { name: string; role?: string }[];
 }
 
 export interface PageInput {
   lang: Lang;
   made: string;
-  garage: { name: string; phone?: string; address?: string };
+  garage: { name: string; phone?: string; address?: string; nameAr?: string; logo?: string; maps?: string };
   customer?: Customer;
+  /** The garage's warranty on its work (months, km; 0 — none). */
+  warranty?: { months: number; km: number };
+  /** The car's regular services coming. */
+  next?: PageNext[];
   vehicle: Vehicle;
   /** The car's own photos (its main photo first). */
   carPhotos: Media[];
@@ -207,7 +256,7 @@ const visible = (order: Order, items: OrderItem[]) =>
     .filter((x): x is { i: OrderItem; state: PageLine['state'] } => !!x.state);
 
 /** A manager's note the AI may read: their own words or media — not a supplier's words, not the AI's notes of a chat, not a voice. */
-const ownNote = (n: JobNote) => !n.said && !n.ai && n.kind !== 'voice';
+const ownNote = (n: JobNote) => !n.said && !n.ai && !n.rating && n.kind !== 'voice';
 
 /** What the garage's AI is told of a visit (numbered as the page will number them). Nothing to tell — none. */
 export function storyInput(v: VisitInput, lang: Lang): StoryInput | undefined {
@@ -312,6 +361,17 @@ export function buildClientPage(input: PageInput): { page: ClientPage; media: st
     // A visit with nothing on it is left out — unless it is the car's visit now (the customer sees it is in).
     const live = state !== 'done';
     if (!lines.length && !loose.length && !marks.length && !complaint && !live) continue;
+    const doneAt = state === 'done' ? o.deliveredAt ?? o.closedAt : undefined;
+    const w = input.warranty;
+    const worked = lines.some((l) => l.state === 'done');
+    const driven = o.testDriveEndKm && o.testDriveStartKm && o.testDriveEndKm > o.testDriveStartKm ? o.testDriveEndKm - o.testDriveStartKm : undefined;
+    const checks = Object.entries(o.qcChecks ?? {})
+      .filter(([, on]) => on)
+      .map(([k]) => (k === 'test_drive' && driven ? `${t(`qc.${k}`)} · ${driven} km` : t(`qc.${k}`)))
+      .filter((x) => x && !x.startsWith('qc.'));
+    // The test drive's km said on its own only when its check is not ticked.
+    const testKm = driven && !o.qcChecks?.test_drive ? driven : undefined;
+    const rated = v.notes.filter((n) => n.rating).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.rating?.stars;
     visits.push({
       id: o.id,
       number: o.number,
@@ -324,6 +384,12 @@ export function buildClientPage(input: PageInput): { page: ClientPage; media: st
       lines,
       media: loose,
       marks,
+      events: timelineOf(v, new Map(shown.map(({ i }, k) => [i.id, lines[k].name])), own.map((x) => x.n), input.hidden),
+      ...(checks.length ? { checks } : {}),
+      ...(testKm ? { testKm } : {}),
+      ...(doneAt && worked && w?.months ? { warranty: { until: addMonths(doneAt, w.months), ...(w.km && v.km ? { km: v.km + w.km } : {}) } } : {}),
+      ...(v.team?.length ? { team: v.team } : {}),
+      ...(rated ? { rating: rated } : {}),
     });
   }
 
@@ -343,7 +409,14 @@ export function buildClientPage(input: PageInput): { page: ClientPage; media: st
     v: CLIENT_PAGE_V,
     lang,
     made: input.made,
-    garage: { name: input.garage.name, ...(input.garage.phone ? { phone: input.garage.phone } : {}), ...(input.garage.address ? { address: input.garage.address } : {}) },
+    garage: {
+      name: input.garage.name,
+      ...(input.garage.phone ? { phone: input.garage.phone } : {}),
+      ...(input.garage.address ? { address: input.garage.address } : {}),
+      ...(input.garage.nameAr ? { nameAr: input.garage.nameAr } : {}),
+      ...(input.garage.logo ? { logo: input.garage.logo } : {}),
+      ...(input.garage.maps ? { maps: input.garage.maps } : {}),
+    },
     customer: { name },
     car: {
       title,
@@ -360,6 +433,7 @@ export function buildClientPage(input: PageInput): { page: ClientPage; media: st
     },
     media,
     visits,
+    ...(input.next?.length ? { next: input.next } : {}),
     brief: '',
   };
   page.brief = briefOf(page);
@@ -394,8 +468,74 @@ export function briefOf(page: ClientPage): string {
     if (v.summary) out.push(`  In short: ${v.summary}`);
     for (const l of v.lines) out.push(`  - ${l.name}${l.qty ? ` ×${l.qty}` : ''}${l.detail ? ` (${l.detail})` : ''} — ${l.state === 'done' ? 'done' : l.state === 'work' ? 'agreed, being done' : 'offered, waiting for the owner’s answer'}${l.text ? `. ${l.text}` : ''}`);
     if (v.marks.length) out.push(`  Damage noted at check-in: ${v.marks.map((m) => `${m.n}. ${m.partWords} — ${m.typeWords}`).join('; ')}.`);
+    if (v.events.length) out.push(`  What happened: ${v.events.map((e) => `${formatDate(e.at)} ${e.kind}${e.n ? ` ×${e.n}` : ''}${e.name ? ` (${e.name})` : ''}`).join('; ')}.`);
+    if (v.checks?.length) out.push(`  Checked before handover: ${v.checks.join(', ')}${v.testKm ? `; test drive ${v.testKm} km` : ''}.`);
+    if (v.warranty) out.push(`  The garage's warranty on this work: until ${formatDate(v.warranty.until)}${v.warranty.km ? ` or ${v.warranty.km} km` : ''}.`);
+    if (v.team?.length) out.push(`  Worked on it: ${v.team.map((m) => [m.name, m.role].filter(Boolean).join(', ')).join('; ')}.`);
     const n = v.media.length + v.lines.reduce((s, l) => s + l.media.length, 0);
     if (n) out.push(`  Photos and videos of this visit: ${n}.`);
   }
+  if (page.next?.length) out.push('', `Regular services coming (roughly, by this garage's history of the car): ${page.next.map((x) => `${x.name} — around ${formatDate(x.at)}`).join('; ')}.`);
   return out.join('\n').slice(0, 14_000);
+}
+
+/** The same day a number of months later (the last of a shorter month). */
+export function addMonths(iso: string, months: number): string {
+  const d = new Date(iso);
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, last));
+  return d.toISOString();
+}
+
+const STEP_EVENT: Partial<Record<string, EventKind>> = { diagnostics: 'check', in_progress: 'work', quality_check: 'qc', ready: 'ready', delivered: 'out', closed: 'out' };
+
+/**
+ * What happened on a visit, in time order (v1.46.2): from the job's journal and its records — what the customer may know only:
+ * the lines on the page, the manager's own photos and videos (not hidden), the steps. The same thing told twice within a few
+ * minutes — once (its count summed).
+ */
+export function timelineOf(v: VisitInput, names: ReadonlyMap<string, string>, own: JobNote[], hidden: ReadonlySet<string>): PageEvent[] {
+  const o = v.order;
+  const out: PageEvent[] = [];
+  const add = (e: PageEvent | undefined) => e && e.at && out.push(e);
+  if (o.stage !== 'booked') add({ at: o.arrivedAt ?? o.createdAt, kind: 'in' });
+  const acts = v.actPhotos.filter((m) => ACT_SLOTS.has(m.slot) && !hidden.has(m.id)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  if (acts.length) add({ at: acts[0].createdAt, kind: 'photos', n: acts.length });
+  const marks = orderMarks(v.marks).filter((m) => m.at);
+  if (v.marks.length) add({ at: marks[0]?.at ?? acts[0]?.createdAt ?? o.arrivedAt ?? o.createdAt, kind: 'marks', n: v.marks.length });
+  for (const q of v.versions ?? []) if (q.sentAt) add({ at: q.sentAt, kind: 'quote' });
+  const yes = (v.decisions ?? []).filter((d) => d.decision === 'approve').sort((a, b) => a.decidedAt.localeCompare(b.decidedAt));
+  for (const d of yes) add({ at: d.decidedAt, kind: 'agreed', n: 1 });
+  for (const e of [...(v.events ?? [])].sort((a, b) => a.at.localeCompare(b.at))) {
+    const p = (e.payload ?? {}) as Record<string, unknown>;
+    if (e.type === 'stage' && !p.backward) {
+      const k = STEP_EVENT[String(p.to)];
+      if (k && !(k === 'out' && out.some((x) => x.kind === 'out'))) add({ at: e.at, kind: k });
+    } else if (e.type === 'procurement' && !p.back) {
+      if (p.status === 'ordered') add({ at: e.at, kind: 'partsOrdered', n: 1 });
+      else if (p.status === 'received' || p.status === 'stock') add({ at: e.at, kind: 'partsIn', n: 1 });
+    } else if (e.type === 'done') {
+      const name = names.get(String(p.itemId ?? ''));
+      if (name) add({ at: e.at, kind: 'done', name });
+    }
+  }
+  for (const n of own) {
+    if ((n.kind !== 'photo' && n.kind !== 'video') || !n.mediaId || hidden.has(n.mediaId)) continue;
+    add({ at: n.createdAt, kind: n.round ? 'circle' : 'media', n: 1 });
+  }
+  if (o.qcDoneAt && !out.some((x) => x.kind === 'qc')) add({ at: o.qcDoneAt, kind: 'qc' });
+  out.sort((a, b) => a.at.localeCompare(b.at));
+  // The same thing within 15 minutes — once, counted (four photos added one after another — «4 photos»).
+  const merged: PageEvent[] = [];
+  for (const e of out) {
+    const last = merged[merged.length - 1];
+    const near = last && last.kind === e.kind && new Date(e.at).getTime() - new Date(last.at).getTime() < 15 * 60_000;
+    if (near && e.n !== undefined && last.n !== undefined) last.n += e.n;
+    else if (near && e.kind !== 'done') continue;
+    else merged.push({ ...e });
+  }
+  return merged.slice(-40);
 }
