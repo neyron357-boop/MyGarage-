@@ -8,6 +8,7 @@ import type {
   SupplierPaper,
   CashClosing,
   CashMovement,
+  ClientLink,
   Claim,
   Counter,
   CreditPayment,
@@ -212,6 +213,10 @@ export const SCHEMA_STEPS: readonly Record<string, string>[] = [
   {
     positions: 'id, code, _t',
   },
+  // v17 (v1.46): the customers' pages of their cars — a new table only (one link a car: found by `vehicleId`).
+  {
+    clientLinks: 'id, vehicleId, customerId, _t',
+  },
 ];
 /** The schema now: every table with its indexes as the last step that named it left them. */
 export const SCHEMA_NOW: Record<string, string> = Object.assign({}, ...SCHEMA_STEPS);
@@ -269,6 +274,7 @@ export class GarageDB extends Dexie {
   stock!: Table<StockPart, string>;
   /** v1.25: the staff positions of the garage's own, and the app's renamed or taken out (services/payroll.ts). */
   positions!: Table<StaffPosition, string>;
+  clientLinks!: Table<ClientLink, string>;
   /** Invoices given before this app, read off their PDFs (v0.45): the customer's reports read them, money here does not. */
   historyInvoices!: Table<HistoryInvoice, string>;
   /** The rows of the monthly summaries that came with them (v0.45): the garage's own check. */

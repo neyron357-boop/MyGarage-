@@ -1,0 +1,423 @@
+import { db } from '../db/db';
+import { onLocalWrites, type LocalWrite } from '../db/syncHooks';
+import { buildClientPage, storyInput, type ClientPage, type PageMedia, type StoryAnswer, type VisitInput } from '../domain/clientPage';
+import { nowIso } from '../domain/dates';
+import { sha256Bytes, toHex } from '../domain/sha256';
+import type { ClientLink, DamageMark, Inspection, JobNote, Lang, Media, OrderItem } from '../domain/types';
+import { tFor } from '../i18n';
+import { askAi } from './ai';
+import { coverOf } from './cover';
+import { AppError } from './errors';
+import { mileageOfJob } from './mileage';
+import { getSettings } from './settings';
+import { callJson, SyncError } from './sync/api';
+import { syncConfig } from './sync/config';
+
+/*
+ * The customer's page of their car (v1.46; what it holds — domain/clientPage.ts). One link a car (`clientLinks`); the page is
+ * made here from the car's records and left on the garage's server, which gives it to whoever has the link's id
+ * (server/src/client.mjs). Made again a few seconds after this device changed anything of the car — the device that changed
+ * it sends it (the server keeps the same page once); the garage's AI words each visit once (kept on this device and on the
+ * server by what went in).
+ */
+
+type Transport = { info(): Promise<{ g: string }>; page(id: string, page: ClientPage, media: string[]): Promise<unknown>; off(id: string, off: boolean): Promise<unknown> };
+let transport: Transport | undefined;
+/** The server played by a test (and by the browser scenario). */
+export function setPagesTransport(t: Transport | undefined) {
+  transport = t;
+}
+
+const server = (): Transport | undefined => {
+  if (transport) return transport;
+  const cfg = syncConfig();
+  if (!cfg) return undefined;
+  return {
+    info: () => callJson<{ g: string }>(cfg, '/api/client/info', { timeout: 20_000 }),
+    page: (id, page, media) => callJson(cfg, '/api/client/page', { method: 'POST', body: { id, page, media }, timeout: 60_000 }),
+    off: (id, off) => callJson(cfg, '/api/client/off', { method: 'POST', body: { id, off }, timeout: 20_000 }),
+  };
+};
+
+/** Pages can be made: the garage's server is here. */
+export const pagesOn = (): boolean => !!transport || !!syncConfig();
+
+/* ---------- The link ---------- */
+
+const G_KEY = 'mygarage.clientG';
+/** The garage's link secret (from its server, kept here): it goes after «#» in every link. */
+export async function linkSecret(): Promise<string> {
+  const kept = typeof localStorage !== 'undefined' ? localStorage.getItem(G_KEY) : null;
+  if (kept) return kept;
+  const s = server();
+  if (!s) throw new AppError('carPage.noServer');
+  const { g } = await s.info();
+  if (!g) throw new AppError('carPage.noServer');
+  try {
+    localStorage.setItem(G_KEY, g);
+  } catch {
+    // asked again next time
+  }
+  return g;
+}
+
+/** 16 random bytes, as the link's id (getRandomValues works over plain http too). */
+function newId(): string {
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** The page's address: the app's own place, `car.html`, the garage's secret and the link's id after «#» (never sent to a server). */
+export function pageAddress(g: string, id: string, base = typeof location !== 'undefined' ? location.href : 'https://neyron357-boop.github.io/MyGarage-/'): string {
+  const u = new URL('car.html', base.split('#')[0]);
+  u.search = '';
+  return `${u.toString()}#${g}.${id}`;
+}
+
+/** The car's link (the newest, on or off). */
+export async function linkOf(vehicleId: string): Promise<ClientLink | undefined> {
+  const all = await db.clientLinks.where('vehicleId').equals(vehicleId).toArray();
+  return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+}
+
+/** The car's link — made the first time, and its page left on the server at once. */
+export async function ensureLink(vehicleId: string): Promise<ClientLink> {
+  const had = await linkOf(vehicleId);
+  if (had) {
+    if (had.offAt) {
+      await db.clientLinks.update(had.id, { offAt: undefined });
+      await publishPage(had.id, { force: true });
+      return { ...had, offAt: undefined };
+    }
+    return had;
+  }
+  const car = await db.vehicles.get(vehicleId);
+  if (!car) throw new AppError('err.notFound');
+  const link: ClientLink = { id: newId(), vehicleId, customerId: car.customerId, createdAt: nowIso() };
+  await db.clientLinks.add(link);
+  await publishPage(link.id, { force: true });
+  return link;
+}
+
+/** A photo or a video taken off the page (or put back); the page follows. */
+export async function setPageHidden(linkId: string, mediaId: string, hide: boolean): Promise<void> {
+  const l = await db.clientLinks.get(linkId);
+  if (!l) throw new AppError('err.notFound');
+  const now = new Set(l.hidden ?? []);
+  if (hide) now.add(mediaId);
+  else now.delete(mediaId);
+  await db.clientLinks.update(linkId, { hidden: now.size ? [...now] : undefined });
+  await publishPage(linkId);
+}
+
+/** The page's language. */
+export async function setPageLang(linkId: string, lang: Lang): Promise<void> {
+  await db.clientLinks.update(linkId, { lang });
+  await publishPage(linkId);
+}
+
+/** The link turned off (its page says only that) — or on again. */
+export async function setLinkOff(linkId: string, off: boolean): Promise<void> {
+  await db.clientLinks.update(linkId, { offAt: off ? nowIso() : undefined });
+  if (off) {
+    const s = server();
+    if (s) await s.off(linkId, true).catch(() => undefined);
+    sent.delete(linkId);
+  } else await publishPage(linkId, { force: true });
+}
+
+/** The message with the link went to the customer. */
+export async function markLinkSent(linkId: string): Promise<void> {
+  await db.clientLinks.update(linkId, { sentAt: nowIso() });
+}
+
+/* ---------- The page made ---------- */
+
+/** The visits' words by the garage's AI, kept here by what went in (the same visit — not asked again). */
+const STORY_KEY = 'mygarage.story.v1';
+type StoryKept = Record<string, { a: StoryAnswer | null; at: number }>;
+function stories(): StoryKept {
+  try {
+    return JSON.parse(localStorage.getItem(STORY_KEY) ?? '{}') as StoryKept;
+  } catch {
+    return {};
+  }
+}
+function keepStory(hash: string, a: StoryAnswer | null) {
+  const all = stories();
+  all[hash] = { a, at: Date.now() };
+  const keys = Object.keys(all).sort((x, y) => all[y].at - all[x].at);
+  for (const k of keys.slice(300)) delete all[k];
+  try {
+    localStorage.setItem(STORY_KEY, JSON.stringify(all));
+  } catch {
+    // asked again later
+  }
+}
+const hashOf = (x: unknown) => toHex(sha256Bytes(new TextEncoder().encode(JSON.stringify(x)))).slice(0, 32);
+let aiAway = 0;
+
+/** What the page of the car is made of, read from the records. */
+export async function pageInput(link: ClientLink): Promise<Parameters<typeof buildClientPage>[0] | undefined> {
+  const vehicle = await db.vehicles.get(link.vehicleId);
+  if (!vehicle) return undefined;
+  const customer = await db.customers.get(vehicle.customerId);
+  const settings = await getSettings();
+  const lang: Lang = link.lang ?? customer?.docLanguage ?? 'en';
+  const orders = await db.orders.where('vehicleId').equals(vehicle.id).toArray();
+  const ids = orders.map((o) => o.id);
+  const [items, notes, acts] = await Promise.all([
+    ids.length ? db.items.where('orderId').anyOf(ids).toArray() : Promise.resolve([] as OrderItem[]),
+    ids.length ? db.notes.where('orderId').anyOf(ids).toArray() : Promise.resolve([] as JobNote[]),
+    ids.length ? db.inspections.where('orderId').anyOf(ids).toArray() : Promise.resolve([] as Inspection[]),
+  ]);
+  const intake = acts.filter((a) => a.kind === 'intake');
+  const marks: DamageMark[] = intake.length ? await db.damageMarks.where('inspectionId').anyOf(intake.map((a) => a.id)).toArray() : [];
+  const actMedia: Media[] = acts.length ? await db.media.where('ownerId').anyOf(acts.map((a) => a.id)).toArray() : [];
+  const carMedia = await db.media.where('ownerId').equals(vehicle.id).toArray();
+  const wanted = new Set<string>([
+    ...items.flatMap((i) => i.mediaIds ?? []),
+    ...notes.map((n) => n.mediaId).filter((x): x is string => !!x),
+    ...marks.flatMap((m) => [m.mediaId, ...(m.more ?? [])]).filter((x): x is string => !!x),
+  ]);
+  const cover = await coverOf(vehicle.id);
+  if (cover) wanted.add(cover);
+  const listed = (await db.media.bulkGet([...wanted])).filter((m): m is Media => !!m);
+  const media = new Map<string, Media>([...listed, ...actMedia, ...carMedia].map((m) => [m.id, m]));
+  const visits: VisitInput[] = orders.map((order) => {
+    const its = acts.filter((a) => a.orderId === order.id);
+    const inIds = new Set(its.filter((a) => a.kind === 'intake').map((a) => a.id));
+    return {
+      order,
+      items: items.filter((i) => i.orderId === order.id),
+      notes: notes.filter((n) => n.orderId === order.id),
+      marks: marks.filter((m) => inIds.has(m.inspectionId)),
+      actPhotos: actMedia.filter((m) => inIds.has(m.ownerId) && m.kind === 'photo'),
+      km: mileageOfJob(order, its),
+    };
+  });
+  const kept = stories();
+  const words = new Map<string, StoryAnswer | undefined>();
+  for (const v of visits) {
+    const s = storyInput(v, lang);
+    if (s) words.set(v.order.id, kept[hashOf([lang, s])]?.a ?? undefined);
+  }
+  const t = tFor(lang);
+  return {
+    lang,
+    made: nowIso(),
+    garage: { name: settings.name, phone: settings.phone, address: settings.address },
+    customer,
+    vehicle,
+    carPhotos: carMedia.filter((m) => m.kind === 'photo').sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    cover,
+    visits,
+    media,
+    hidden: new Set(link.hidden ?? []),
+    stories: words,
+    t: (k) => t(k),
+  };
+}
+
+/** The page of the car as it is now (for the manager's look at it, and to leave on the server). */
+export async function makePage(linkId: string): Promise<{ page: ClientPage; media: string[] } | undefined> {
+  const link = await db.clientLinks.get(linkId);
+  if (!link) return undefined;
+  const input = await pageInput(link);
+  return input ? buildClientPage(input) : undefined;
+}
+
+/** The page as it is, and every photo and video it could show — those hidden too (the manager's sheet). */
+export async function pageForSheet(linkId: string): Promise<{ page: ClientPage; all: PageMedia[] } | undefined> {
+  const link = await db.clientLinks.get(linkId);
+  if (!link) return undefined;
+  const input = await pageInput(link);
+  if (!input) return undefined;
+  return { page: buildClientPage(input).page, all: buildClientPage({ ...input, hidden: new Set() }).page.media };
+}
+
+/**
+ * The visits the garage's AI has not worded yet, asked (a few at a time — the rest at the next round). True when a new word came.
+ * The AI away (no key, no server) — not asked for half an hour.
+ */
+async function wordVisits(link: ClientLink, max = 3): Promise<boolean> {
+  if (Date.now() < aiAway) return false;
+  const input = await pageInput(link);
+  if (!input) return false;
+  const kept = stories();
+  let asked = 0;
+  let came = false;
+  for (const v of [...input.visits].sort((a, b) => (b.order.arrivedAt ?? b.order.createdAt).localeCompare(a.order.arrivedAt ?? a.order.createdAt))) {
+    if (asked >= max || v.order.stage === 'cancelled') continue;
+    const s = storyInput(v, input.lang);
+    if (!s) continue;
+    const h = hashOf([input.lang, s]);
+    if (h in kept) continue;
+    asked++;
+    try {
+      const a = await askAi<StoryAnswer>('story', { lang: input.lang, visit: s }, `story:${v.order.id}`, 60_000);
+      keepStory(h, a && typeof a.summary === 'string' ? { summary: a.summary, lines: a.lines ?? [], media: a.media ?? [] } : null);
+      came = true;
+    } catch (e) {
+      // No key, no server, the AI busy: quietly later.
+      if (e instanceof SyncError && (e.status === 503 || e.status === 404)) aiAway = Date.now() + 30 * 60_000;
+      return came;
+    }
+  }
+  return came;
+}
+
+/** What each link's page was last left as from this device: not sent again unchanged (kept across launches). */
+const SENT_KEY = 'mygarage.pagesSent';
+const sent = {
+  all(): Record<string, string> {
+    try {
+      return JSON.parse(localStorage.getItem(SENT_KEY) ?? '{}') as Record<string, string>;
+    } catch {
+      return {};
+    }
+  },
+  get(id: string): string | undefined {
+    return this.all()[id];
+  },
+  set(id: string, h: string) {
+    const a = this.all();
+    a[id] = h;
+    try {
+      localStorage.setItem(SENT_KEY, JSON.stringify(a));
+    } catch {
+      // sent again next time
+    }
+  },
+  delete(id: string) {
+    const a = this.all();
+    delete a[id];
+    try {
+      localStorage.setItem(SENT_KEY, JSON.stringify(a));
+    } catch {
+      // nothing kept
+    }
+  },
+  clear() {
+    try {
+      localStorage.removeItem(SENT_KEY);
+    } catch {
+      // nothing kept
+    }
+  },
+};
+
+/** The page made and left on the server (when it changed). The words of the AI that come after it — the page again. */
+export async function publishPage(linkId: string, { force = false }: { force?: boolean } = {}): Promise<boolean> {
+  const s = server();
+  const link = await db.clientLinks.get(linkId);
+  if (!s || !link || link.offAt) return false;
+  const made = await makePage(linkId);
+  if (!made) return false;
+  const { made: _at, ...same } = made.page;
+  const h = hashOf([same, made.media]);
+  if (!force && sent.get(linkId) === h) return false;
+  await s.page(linkId, made.page, made.media);
+  sent.set(linkId, h);
+  // The AI's words of the visits, then the page with them.
+  void wordVisits(link).then((came) => came && publishPage(linkId));
+  return true;
+}
+
+/* ---------- The pages follow the data ---------- */
+
+let timer: ReturnType<typeof setTimeout> | undefined;
+const dirty = new Set<string>();
+let all = false;
+
+/** The cars the writes touch (a line, a note, a point, a photo — through their job). */
+async function carsOf(writes: LocalWrite[]): Promise<Set<string> | 'all'> {
+  const cars = new Set<string>();
+  const orders = new Set<string>();
+  const items = new Set<string>();
+  const notes = new Set<string>();
+  const acts = new Set<string>();
+  for (const w of writes) {
+    const o = w.obj;
+    switch (w.table) {
+      case 'customers':
+      case 'settings':
+        return 'all';
+      case 'vehicles':
+        cars.add(w.key);
+        break;
+      case 'clientLinks':
+      case 'orders':
+        if (typeof o.vehicleId === 'string') cars.add(o.vehicleId);
+        break;
+      case 'items':
+      case 'notes':
+        if (typeof o.orderId === 'string') orders.add(o.orderId);
+        break;
+      case 'inspections':
+        if (typeof o.orderId === 'string') orders.add(o.orderId);
+        break;
+      case 'damageMarks':
+        if (typeof o.inspectionId === 'string') acts.add(o.inspectionId);
+        break;
+      case 'media':
+        if (o.ownerType === 'vehicle' && typeof o.ownerId === 'string') cars.add(o.ownerId);
+        else if (o.ownerType === 'item' && typeof o.ownerId === 'string') items.add(o.ownerId);
+        else if (o.ownerType === 'note' && typeof o.ownerId === 'string') notes.add(o.ownerId);
+        else if (o.ownerType === 'inspection' && typeof o.ownerId === 'string') acts.add(o.ownerId);
+        break;
+    }
+  }
+  for (const i of await db.items.bulkGet([...items])) if (i) orders.add(i.orderId);
+  for (const n of await db.notes.bulkGet([...notes])) if (n) orders.add(n.orderId);
+  for (const a of await db.inspections.bulkGet([...acts])) if (a) orders.add(a.orderId);
+  for (const o of await db.orders.bulkGet([...orders])) if (o) cars.add(o.vehicleId);
+  return cars;
+}
+
+async function round() {
+  timer = undefined;
+  const cars = new Set(dirty);
+  const every = all;
+  dirty.clear();
+  all = false;
+  const links = (await db.clientLinks.toArray()).filter((l) => !l.offAt && (every || cars.has(l.vehicleId)));
+  for (const l of links) {
+    // Not left (no network, the server restarting): tried again a minute later.
+    if (!(await publishPage(l.id).then(() => true, () => false))) {
+      dirty.add(l.vehicleId);
+      if (!timer) timer = setTimeout(() => void round(), 60_000);
+    }
+  }
+}
+
+let started = false;
+/** Once, at the app's start: a car's page follows what this device changes of it (a few seconds later). */
+export function startClientPages() {
+  if (started || typeof window === 'undefined') return;
+  started = true;
+  onLocalWrites((writes) => {
+    void carsOf(writes)
+      .then((c) => {
+        if (c === 'all') all = true;
+        else for (const x of c) dirty.add(x);
+        if (!all && !dirty.size) return;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => void round(), 6000);
+      })
+      .catch(() => undefined);
+  });
+  // A page changed on another device, or never left (made without the network): each link once, a while after the start.
+  setTimeout(() => {
+    all = true;
+    if (!timer) timer = setTimeout(() => void round(), 0);
+  }, 30_000);
+}
+
+/** For tests: forget what was sent. */
+export function forgetPagesSent() {
+  sent.clear();
+  aiAway = 0;
+}
+

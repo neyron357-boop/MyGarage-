@@ -1,6 +1,7 @@
 /// <reference types="vitest/config" />
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -92,12 +93,23 @@ export default defineConfig(({ mode }) => {
         },
       }),
       ...(single ? [viteSingleFile()] : []),
+      // v1.46: the customer's page of their car (car.html) is a page of its own, not the app: never installable as it.
+      {
+        name: 'car-page-plain',
+        enforce: 'post' as const,
+        transformIndexHtml: { order: 'post' as const, handler: (html: string, ctx: { filename: string }) => (/car\.html$/.test(ctx.filename) ? html.replace(/<link rel="manifest"[^>]*>/g, '') : html) },
+      },
     ],
     // Pre-bundled at dev-server start: discovered later (on the first PDF) they would reload the page.
     optimizeDeps: { include: ['qrcode', 'jsbarcode/bin/barcodes/CODE128/CODE128B', 'tesseract.js', 'three'] },
     build: single
       ? { outDir: 'dist-single', assetsInlineLimit: 100_000_000, chunkSizeWarningLimit: 20000 }
-      : { outDir: diag ? 'dist-diag' : 'dist', chunkSizeWarningLimit: 4000 },
+      : {
+          outDir: diag ? 'dist-diag' : 'dist',
+          chunkSizeWarningLimit: 4000,
+          // v1.46: the app, and the customer's page of their car (src/client — light, no React).
+          rollupOptions: { input: { main: fileURLToPath(new URL('./index.html', import.meta.url)), car: fileURLToPath(new URL('./car.html', import.meta.url)) } },
+        },
     test: { environment: 'node', include: ['src/**/*.test.ts'] },
   };
 });

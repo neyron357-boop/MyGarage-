@@ -40,7 +40,7 @@ import { plateCanvas } from './plate';
 import { BODIES, bodyMath, dimsOf, partOfMark, partOnSurface, pillarAt, regionsOf, wheelsOf, type BodyShape, type PartKey, type Region, type Surface } from '../../domain/carBody';
 import { rayOfMark, toDrawing, viewOfNormal, VIEW_ANGLES } from '../../domain/damage3d';
 import type { DamageMark, DamageView } from '../../domain/types';
-import { DAMAGE_COLORS } from '../DamageDiagram';
+import { DAMAGE_COLORS } from './colors';
 
 /*
  * The job card's car in 3D (three.js, loaded only with the job card): drawn from its body's own numbers

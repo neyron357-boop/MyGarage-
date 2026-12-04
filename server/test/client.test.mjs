@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { createServer } from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { createApi, createPairing } from '../src/api.mjs';
+import { createClientPages, saysMoney } from '../src/client.mjs';
+import { loadConfig } from '../src/config.mjs';
+import { channelOf, createRelay, keyHash } from '../src/relay.mjs';
+import { openStore } from '../src/store.mjs';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-client-'));
+const config = loadConfig({ DATA_DIR: dir, ALLOWED_ORIGINS: 'https://app.example' });
+const store = openStore(dir, { keepBackups: 1 });
+const pairing = createPairing();
+const sent = [];
+const relay = createRelay({ store, base: 'http://127.0.0.1:9/relay', fetchImpl: async (url, init) => (sent.push({ url, body: init.body }), new Response('{}')), extra: () => [pages.relayHash()] });
+const asked = [];
+let answer = 'Your front brake pads were replaced on 02/12.';
+const ai = { on: () => true, assistant: async (x) => (asked.push(x), answer) };
+const pages = createClientPages({ store, ai, relay });
+let base = '';
+let server;
+let token = '';
+
+const ID = 'AbCdEfGhIjKlMnOpQrStUv';
+const page = { v: 1, lang: 'en', garage: { name: 'Test Garage', phone: '+971500000000' }, car: { title: 'Toyota Camry' }, brief: 'Car: Toyota Camry. Visit 02/12: front brake pads replaced.' };
+
+before(async () => {
+  server = createServer(createApi({ store, config, pairing, log: () => {}, onSeen: () => {}, relay, ai, clientPages: pages }));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+  const { code } = pairing.issue();
+  const r = await fetch(`${base}/api/pair`, { method: 'POST', headers: { 'X-Sync': '2', 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name: 'iPhone', install: 'install-client-test-1' }) });
+  token = (await r.json()).token;
+  // Two files of the garage: one the page shows, one it does not.
+  for (const id of ['photo-shown', 'receipt-hidden']) {
+    const tmp = path.join(dir, `${id}.tmp`);
+    const bytes = Buffer.from(`bytes of ${id}`);
+    fs.writeFileSync(tmp, bytes);
+    store.keepFile(id, 'blob', 'image/jpeg', tmp, bytes.length, 'x');
+  }
+});
+after(() => {
+  relay.stop();
+  server.close();
+  store.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+const device = (p, body) => fetch(base + p, { method: body ? 'POST' : 'GET', headers: { 'X-Sync': '2', Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+
+describe('a customer’s page of their car (v1.46)', () => {
+  it('the link secret is made once, and the pages’ channel gets the server’s address with the devices’', async () => {
+    const g = (await (await device('/api/client/info')).json()).g;
+    assert.match(g, /^[\w-]{22}$/);
+    assert.equal((await (await device('/api/client/info')).json()).g, g);
+    relay.publish('https://new-name.trycloudflare.com');
+    await relay.flush();
+    const { topic } = channelOf(keyHash(g));
+    assert.ok(sent.some((s) => s.url.endsWith(`/${topic}`)), 'the pages’ topic is told');
+    assert.ok(sent.every((s) => !String(s.body).includes('trycloudflare')), 'only sealed text');
+  });
+
+  it('only a paired device leaves a page; anyone with the id reads it — nobody without it', async () => {
+    assert.equal((await fetch(`${base}/api/client/page`, { method: 'POST', body: '{}' })).status, 401);
+    const r = await device('/api/client/page', { id: ID, page, media: ['photo-shown'] });
+    assert.deepEqual(await r.json(), { ok: true, same: false });
+    assert.deepEqual(await (await device('/api/client/page', { id: ID, page, media: ['photo-shown'] })).json(), { ok: true, same: true });
+    const read = await fetch(`${base}/api/c/${ID}`, { headers: { Origin: 'https://anyone.example' } });
+    assert.equal(read.status, 200);
+    assert.equal(read.headers.get('access-control-allow-origin'), '*');
+    assert.deepEqual(await read.json(), page);
+    assert.equal((await fetch(`${base}/api/c/${ID.slice(0, -1)}x`)).status, 404);
+    assert.equal((await fetch(`${base}/api/c/short`)).status, 404);
+    // Nothing else of the server answers under the page's address.
+    assert.equal((await fetch(`${base}/api/c/${ID}/status`)).status, 404);
+  });
+
+  it('gives only the files the page names', async () => {
+    const ok = await fetch(`${base}/api/c/${ID}/f/photo-shown/blob`);
+    assert.equal(ok.status, 200);
+    assert.equal(await ok.text(), 'bytes of photo-shown');
+    // A thumb that was never made: the file itself.
+    assert.equal((await fetch(`${base}/api/c/${ID}/f/photo-shown/thumb`)).status, 200);
+    assert.equal((await fetch(`${base}/api/c/${ID}/f/receipt-hidden/blob`)).status, 404);
+    assert.equal((await fetch(`${base}/api/c/${ID}/f/photo-shown/doc`)).status, 404);
+    assert.equal((await fetch(`${base}/api/c/${ID}/f/..%2F..%2Fgarage.db/blob`)).status, 404);
+  });
+
+  it('answers questions from the page’s facts — never an amount of money', async () => {
+    const r = await fetch(`${base}/api/c/${ID}/ask`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://anyone.example' }, body: JSON.stringify({ q: 'What was done last time?', h: [{ r: 'u', t: 'hi' }, { r: 'a', t: 'Hello!' }] }) });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).a, answer);
+    assert.equal(asked[0].brief, page.brief);
+    assert.equal(asked[0].history.length, 2);
+    answer = 'The pads cost 450 AED.';
+    assert.doesNotMatch((await (await fetch(`${base}/api/c/${ID}/ask`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q: 'How much?' }) })).json()).a, /450/);
+    // A preflight from any page.
+    const pre = await fetch(`${base}/api/c/${ID}/ask`, { method: 'OPTIONS', headers: { Origin: 'https://anyone.example', 'Access-Control-Request-Method': 'POST' } });
+    assert.equal(pre.status, 204);
+  });
+
+  it('a link asks a few a minute at most', async () => {
+    let last = 200;
+    for (let i = 0; i < 10 && last === 200; i++) last = (await fetch(`${base}/api/c/${ID}/ask`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q: `q ${i}` }) })).status;
+    assert.equal(last, 429);
+  });
+
+  it('a link turned off says only that, with the garage — its files stop', async () => {
+    assert.deepEqual(await (await device('/api/client/off', { id: ID })).json(), { ok: true, had: true });
+    const r = await fetch(`${base}/api/c/${ID}`);
+    assert.equal(r.status, 410);
+    assert.deepEqual(await r.json(), { ok: false, off: true, garage: page.garage });
+    assert.equal((await fetch(`${base}/api/c/${ID}/f/photo-shown/blob`)).status, 404);
+    // Left again (the manager turned it on): it reads again.
+    await device('/api/client/page', { id: ID, page, media: ['photo-shown'] });
+    assert.equal((await fetch(`${base}/api/c/${ID}`)).status, 200);
+  });
+
+  it('knows money in words', () => {
+    for (const s of ['450 AED', 'AED 1,250', '12.5 dhs', '300 درهم', '300 дирхам', '$40']) assert.ok(saysMoney(s), s);
+    for (const s of ['Replaced on 02/12 at 84 500 km', 'Model 2021', 'Pads 2 mm']) assert.ok(!saysMoney(s), s);
+  });
+});
+
+// A page id as the app makes it: 16 random bytes.
+assert.match(crypto.randomBytes(16).toString('base64url'), /^[\w-]{22}$/);

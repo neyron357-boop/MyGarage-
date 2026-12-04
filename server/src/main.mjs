@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import { createAdmin } from './admin.mjs';
 import { createAi } from './ai.mjs';
+import { createClientPages } from './client.mjs';
 import { createApi, createPairing } from './api.mjs';
 import { createCards } from './cards.mjs';
 import { createEvents } from './events.mjs';
@@ -40,10 +41,13 @@ const pairing = createPairing();
 const events = createEvents();
 const cards = createCards({ store, dataDir: config.dataDir, log });
 // The address, sealed, where the devices find it after it changes (a reboot gives the tunnel a new one).
-const relay = createRelay({ store, base: config.relayUrl, log });
+// v1.46: and for the customers' pages of their cars (client.mjs), under the garage's link secret.
+let clientPages;
+const relay = createRelay({ store, base: config.relayUrl, log, extra: () => [clientPages?.relayHash()] });
 // The garage's AI (v0.48): Gemini with the key kept on this computer (Служебное/ai.json); its answers kept in the
 // store (v0.49) — a year's worth.
 const ai = createAi({ dataDir: config.dataDir, log, store });
+clientPages = createClientPages({ store, ai, log, relay });
 try {
   const gone = store.aiCachePrune(Date.now() - 366 * 24 * 60 * 60_000);
   if (gone) log(`ai: ${gone} old answers forgotten`);
@@ -107,7 +111,7 @@ function backupNow() {
   }
 }
 
-const api = createServer(createApi({ store, config, pairing, log, onSeen, events, cards, relay, ai, push, wa }));
+const api = createServer(createApi({ store, config, pairing, log, onSeen, events, cards, relay, ai, push, wa, clientPages }));
 // Streams stay open (events): no idle cut-off on this side.
 api.keepAliveTimeout = 65_000;
 api.requestTimeout = 0;

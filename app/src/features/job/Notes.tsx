@@ -41,6 +41,7 @@ import { useScreen } from '../../ui/stack';
 import { useSwipeReply } from '../../ui/swipeReply';
 import { LazySheet } from '../../ui/lazy';
 import { NotesForwardSheet } from './NotesForward';
+import { canCircle, CircleButton, NoteCircle } from './CircleNote';
 import type { HistoryEntry } from '../../domain/jobHistory';
 import { HistoryRun } from './HistoryRows';
 
@@ -455,7 +456,7 @@ interface BubbleProps {
 function noteGist(n: JobNote, t: (k: string) => string): string {
   if (n.kind === 'voice') return `${t('notes.voice')} · ${clock(n.seconds ?? 0)}`;
   if (n.kind === 'photo') return n.text || t('notes.photo');
-  if (n.kind === 'video') return n.text || t('notes.video');
+  if (n.kind === 'video') return n.text || t(n.round ? 'notes.circle' : 'notes.video');
   return n.text ?? '';
 }
 
@@ -556,7 +557,15 @@ const Bubble = memo(function Bubble({ n, tail, gap, voice, rate, quote, picking,
         <span className="note-reply-icon" aria-hidden>
           <IconArrowBackUp size={18} stroke={2.2} />
         </span>
-        {media ? (
+        {media && n.round ? (
+          <>
+            {q}
+            <div className="note-circle-wrap" data-kind="round">
+              <NoteCircle id={n.mediaId!} seconds={n.seconds} consumeClick={press.consumeClick} />
+              {time}
+            </div>
+          </>
+        ) : media ? (
           <>
             {q}
             <div className="note-media" data-tail={tail || undefined} data-kind={n.kind}>
@@ -695,6 +704,13 @@ function Composer({
       onSent();
     });
   };
+  // v1.46: a round video kept as a note («кружочек»).
+  const circle = (r: { blob: Blob; seconds: number }) =>
+    void run(async () => {
+      await addNote(orderId, { video: r.blob, round: true, seconds: r.seconds, replyTo: reply?.id });
+      onReplyDone();
+      onSent();
+    });
   const send = () =>
     run(async () => {
       if (!text.trim()) return;
@@ -787,6 +803,8 @@ function Composer({
           <ActionIcon size={44} radius="xl" variant="default" className="notes-round glass" aria-label={t('notes.camera')} onClick={() => camera.current?.click()}>
             <IconCamera size={21} />
           </ActionIcon>
+          {/* v1.46: a round video, as in Telegram — one button, the back camera at once */}
+          {canCircle() && <CircleButton onRecorded={circle} />}
           {canRecord() && (
             <ActionIcon size={44} radius="xl" variant="default" className="notes-round glass" aria-label={t('notes.record')} onClick={() => void record()}>
               <IconMicrophone size={21} />

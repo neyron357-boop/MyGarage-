@@ -93,6 +93,7 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS ai_cache (k TEXT PRIMARY KEY, kind TEXT NOT NULL, at INTEGER NOT NULL, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS reserved (number INTEGER PRIMARY KEY, device TEXT NOT NULL, at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS client_pages (id TEXT PRIMARY KEY, data TEXT NOT NULL, hash TEXT, media TEXT NOT NULL, at TEXT NOT NULL, off INTEGER NOT NULL DEFAULT 0);
   `);
   // v0.41.2: the app's own install number on each device (the same app connected again is the same device).
   if (!db.prepare('PRAGMA table_info(devices)').all().some((c) => c.name === 'install')) db.exec('ALTER TABLE devices ADD COLUMN install TEXT');
@@ -492,6 +493,25 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
     db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
   }
 
+  /*
+   * A customer's page of their car (v1.46, client.mjs): what the app made of the car's history for the customer — no price, no
+   * supplier — and the files it may show (`media`: its photos' and videos' ids). Read by the page's own address only.
+   */
+  const pageGet = (id) => {
+    const row = db.prepare('SELECT data, hash, media, at, off FROM client_pages WHERE id = ?').get(String(id));
+    if (!row) return undefined;
+    try {
+      return { data: JSON.parse(row.data), hash: row.hash || '', media: new Set(JSON.parse(row.media)), at: row.at, off: !!row.off };
+    } catch {
+      return undefined;
+    }
+  };
+  const pagePut = (id, data, hash, media) =>
+    db
+      .prepare('INSERT INTO client_pages (id, data, hash, media, at, off) VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT (id) DO UPDATE SET data = excluded.data, hash = excluded.hash, media = excluded.media, at = excluded.at, off = 0')
+      .run(String(id), JSON.stringify(data), String(hash || ''), JSON.stringify([...media]), now());
+  const pageOff = (id, off = true) => db.prepare('UPDATE client_pages SET off = ? WHERE id = ?').run(off ? 1 : 0, String(id)).changes > 0;
+
   const metaGet = (k) => db.prepare('SELECT value FROM meta WHERE key = ?').get(k)?.value;
   const metaSet = (k, v) => db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(k, v);
 
@@ -512,7 +532,7 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
   const aiCachePrune = (olderThan) => db.prepare('DELETE FROM ai_cache WHERE at < ?').run(Number(olderThan)).changes;
   const aiCacheCount = () => Number(db.prepare('SELECT COUNT(*) AS n FROM ai_cache').get().n);
 
-  return { dataDir, push, pull, replace, reserveNumbers, renumber, mainDevice, photosWithoutCard, mediaKey, mediaDevice, counts, lastRev: () => rev, record, addDevice, deviceOf, devices, relayDevices, revoke, keepFile, file, backup, snapshot, metaGet, metaSet, aiCacheGet, aiCachePut, aiCachePrune, aiCacheCount, close: () => db.close() };
+  return { dataDir, push, pull, replace, reserveNumbers, renumber, mainDevice, photosWithoutCard, mediaKey, mediaDevice, counts, lastRev: () => rev, record, addDevice, deviceOf, devices, relayDevices, revoke, keepFile, file, backup, snapshot, metaGet, metaSet, pageGet, pagePut, pageOff, aiCacheGet, aiCachePut, aiCachePrune, aiCacheCount, close: () => db.close() };
 }
 
 export function httpError(status, message) {

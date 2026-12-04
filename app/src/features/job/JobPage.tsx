@@ -64,6 +64,7 @@ import { IconHelpCircle,
   IconTruckDelivery,
   IconUserCheck,
   IconUserX,
+  IconWorldShare,
   type Icon,
 } from '@tabler/icons-react';
 import { Children, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -176,8 +177,10 @@ import { isLabourCharge } from '../../domain/linePrices';
 import { binOf } from '../../domain/bin';
 import { BinSheet } from './BinSheet';
 import { DuplicateSheet } from './Duplicate';
+import { ClientLinkSheet } from './ClientLink';
 import { StatementSheet } from '../money/Statement';
 import { duplicateJob, undoDuplicate } from '../../services/jobCopy';
+import { pagesOn } from '../../services/clientPage';
 import { qtyShort } from '../../domain/sides';
 import { labourWords, plainLabour } from '../../domain/labourName';
 import { QtyCheckSheet } from './QtyCheck';
@@ -998,6 +1001,8 @@ export function JobPage() {
   const [binOpen, setBinOpen] = useState(false);
   // «Дублировать» (v1.17): a copy of the job with the lines picked — opened at once.
   const [copyOpen, setCopyOpen] = useState(false);
+  // v1.46: «Страница авто» — the customer's page of their car (features/job/ClientLink.tsx).
+  const [carPageOpen, setCarPageOpen] = useState(false);
   // The customer's statement with its invoices (v1.36): right after the invoice, owed or not.
   const [statementOpen, setStatementOpen] = useState(false);
   // The parts picked when it opened (they stay its parts while it slides away).
@@ -1748,6 +1753,7 @@ export function JobPage() {
   if (editable && phase !== 'booked' && phase !== 'wait' && !reissue) tiles.push({ key: 'refuse', icon: IconUserX, color: 'gray', onClick: () => setRefuse(true) });
   if (binOf(b.order, b.items).length) tiles.push({ key: 'bin', icon: IconArrowBackUp, color: 'gray', onClick: () => setBinOpen(true) });
   if (phone) tiles.push({ key: 'lock', icon: IconLock, color: 'gray', onClick: () => (haptic('light'), lockForClient(b.order.id)) });
+  if (pagesOn()) tiles.push({ key: 'carPage', icon: IconWorldShare, color: 'teal', onClick: () => setCarPageOpen(true) });
   if (!lockedMonth) tiles.push({ key: 'remove', icon: IconTrash, color: 'red', onClick: () => setRemove(true) });
 
   // This job's «＋» (v0.85, the owner: «быстрое действие для отправки сметы или инвойса, в группу рабочий чат, боссу или
@@ -1764,6 +1770,7 @@ export function JobPage() {
     if (live.some((i) => i.kind !== 'discount')) out.push({ key: 'owner', icon: IconUserCheck, color: 'grape', run: () => setOwnerOpen(true) });
     if (inv || hasAgreed) out.push({ key: 'report', icon: IconClipboardCheck, color: 'green', run: report });
     if (waLinked && waPhone) out.push({ key: 'whatsapp', icon: IconBrandWhatsapp, color: 'green', run: openChat });
+    if (pagesOn()) out.push({ key: 'carPage', icon: IconWorldShare, color: 'teal', run: () => setCarPageOpen(true) });
     if (!lockedMonth) out.push({ key: 'copy', icon: IconCopy, color: 'cyan', run: () => setCopyOpen(true) });
     out.push({ key: 'new', icon: IconPlus, color: 'gray', run: () => navigate('/orders/new') });
     return out;
@@ -2704,6 +2711,15 @@ export function JobPage() {
         {(o) => <StatementSheet customerId={b.customer.id} orderId={oid} day={inv ? dubaiDate(inv.issuedAt) : undefined} opened={o} onClose={() => setStatementOpen(false)} />}
       </LazySheet>
       <LazySheet opened={copyOpen}>{(o) => <DuplicateSheet b={b} opened={o} onClose={() => setCopyOpen(false)} onMake={makeCopy} busy={busy} />}</LazySheet>
+      <ClientLinkSheet
+        vehicleId={b.vehicle.id}
+        opened={carPageOpen}
+        onClose={() => setCarPageOpen(false)}
+        onSend={(text, lang, onConfirm) => {
+          setCarPageOpen(false);
+          setSend({ text, template: 'carPage', lang, orderId: oid, onConfirm });
+        }}
+      />
       <DueSheet order={b.order} lang={lang} opened={dueOpen} onClose={() => setDueOpen(false)} />
       <LazySheet opened={remindOpen} keyboard>{(o) => <ReminderSheet opened={o} onClose={() => setRemindOpen(false)} orderId={oid} />}</LazySheet>
       <JobDaySheet job={b} opened={dayOpen} onClose={() => setDayOpen(false)} />

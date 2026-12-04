@@ -1,0 +1,198 @@
+/* v1.46 — a round video («кружочек», features/job/CircleNote.tsx): recording over the screen, and in the notes. */
+
+/* Recording: the screen dark, the circle up where the thumb does not cover it, the minute running round it. */
+.circle-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: calc(env(safe-area-inset-top, 0px) + 24px) 20px calc(env(safe-area-inset-bottom, 0px) + 28px);
+  background: rgba(10, 12, 14, 0.82);
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+  animation: circle-in var(--dur-2) var(--ease-out) both;
+}
+@keyframes circle-in {
+  from {
+    opacity: 0;
+  }
+}
+.circle-frame {
+  position: relative;
+  width: min(78vw, 360px, 52vh);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #1b1e21;
+  animation: circle-grow var(--dur-3) var(--ease-ios) both;
+}
+@keyframes circle-grow {
+  from {
+    transform: scale(0.6);
+  }
+}
+.circle-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+}
+.circle-src {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 2px;
+  height: 2px;
+  opacity: 0;
+  pointer-events: none;
+}
+.circle-layer[data-phase='warming'] .circle-canvas {
+  opacity: 0;
+}
+.circle-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+.circle-ring circle {
+  fill: none;
+  stroke-width: 2;
+}
+.circle-ring-track {
+  stroke: rgba(255, 255, 255, 0.16);
+}
+.circle-ring-run {
+  stroke: #ff453a;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  stroke-linecap: round;
+}
+.circle-time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.circle-layer[data-phase='warming'] .circle-time {
+  opacity: 0.5;
+}
+.circle-bar {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+.circle-btn.mantine-ActionIcon-root {
+  border: 0;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.circle-send.mantine-ActionIcon-root {
+  background: #fff;
+  color: #111;
+}
+.circle-send.mantine-ActionIcon-root:disabled,
+.circle-btn.mantine-ActionIcon-root:disabled {
+  opacity: 0.4;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.circle-start {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+
+/* In the notes: a circle without a bubble, its length under it, the play ring round it while it plays. */
+.note-circle {
+  position: relative;
+  display: block;
+  width: min(220px, 60vw);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #1b1e21;
+  cursor: pointer;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.note-circle video,
+.note-circle-blank {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+.note-circle-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-1) ease;
+}
+.note-circle[data-playing] .note-circle-ring {
+  opacity: 1;
+}
+.note-circle-ring circle {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.4;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  stroke-linecap: round;
+}
+.note-circle-play {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.42);
+  color: #fff;
+}
+.note-circle-len {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.note-circle-wrap {
+  position: relative;
+}
+.note-circle-wrap .note-time {
+  display: block;
+  margin-top: 4px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--app-label-2);
+  font-variant-numeric: tabular-nums;
+}

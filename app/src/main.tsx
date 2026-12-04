@@ -25,6 +25,7 @@ import { installKeyboardHold } from './ui/keyboard';
 import { installFadeRows } from './ui/fadeRows';
 import { installVirtualHistory } from './ui/virtualHistory';
 import { startNotifyPlan } from './services/notify';
+import { startClientPages } from './services/clientPage';
 import { startPush } from './services/push';
 import { startSync } from './services/sync/engine';
 import { startWaAsk, startWaAutomation } from './services/waStart';
@@ -115,6 +116,8 @@ async function start() {
   // Notifications (v0.74): the plan of what to remind of follows the data; a notification tapped opens its job.
   startNotifyPlan();
   startPush();
+  // v1.46: the customers' pages of their cars follow what this device changes of them.
+  startClientPages();
 }
 
 void start();

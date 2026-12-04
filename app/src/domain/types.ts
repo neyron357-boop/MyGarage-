@@ -678,7 +678,30 @@ export interface JobNote {
    * message or a picture whose words the garage's AI wrote down. The note's time is the message's.
    */
   said?: { by: 'supplier'; who: string; supplierId?: string; msg: string; how?: 'voice' | 'photo' | 'file' };
+  /** v1.46: a round video («кружочек», as in Telegram) — recorded with one button, shown in a circle here and on the customer's page. */
+  round?: true;
   createdAt: string;
+}
+
+/**
+ * The customer's page of their car (v1.46, the owner: «специальная ссылка для клиента для удобного просмотра информации про его
+ * автомобиль и про работы»): one link a car — its id is the link's secret (22 random letters: whoever has it reads the page).
+ * The page itself is made by the app (domain/clientPage.ts) and left on the garage's server (`/api/client/page`); this record
+ * is only which car, what the manager hid from it and whether it is on.
+ */
+export interface ClientLink {
+  id: string;
+  vehicleId: string;
+  customerId: string;
+  /** The page's language (none — the customer's documents' language). */
+  lang?: Lang;
+  /** Photos and videos the manager took off the page (media ids). */
+  hidden?: string[];
+  /** Turned off: the page says only that, and how to reach the garage. */
+  offAt?: string;
+  createdAt: string;
+  /** Last sent to the customer (the message with the link went). */
+  sentAt?: string;
 }
 
 export interface OrderEvent {

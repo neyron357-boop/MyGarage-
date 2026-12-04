@@ -1,16 +1,10 @@
 import { Box, SegmentedControl } from '@mantine/core';
 import type { MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { DamageMark, DamageType, DamageView } from '../domain/types';
+import type { DamageMark, DamageView } from '../domain/types';
+import { DAMAGE_COLORS } from './car3d/colors';
 
-export const DAMAGE_COLORS: Record<DamageType, string> = {
-  scratch: '#f08c00',
-  dent: '#1c7ed6',
-  chip: '#e8b600',
-  crack: '#e03131',
-  rust: '#a0522d',
-  other: '#868e96',
-};
+export { DAMAGE_COLORS };
 
 const BODY = { fill: 'var(--mantine-color-gray-1)', stroke: 'var(--mantine-color-gray-6)', strokeWidth: 2 } as const;
 const GLASS = { fill: 'var(--mantine-color-blue-1)', stroke: 'var(--mantine-color-gray-6)', strokeWidth: 1.5 } as const;

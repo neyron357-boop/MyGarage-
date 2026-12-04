@@ -57,7 +57,7 @@ export function openAddress(key, topic, text) {
  * The relay: the address sent to every paired device's channel when it is known or changes and every 6 hours, to a
  * device's when it pairs; a failed send is tried again later (it never stops the server). `base` empty: off.
  */
-export function createRelay({ store, base = DEFAULT_RELAY, log = () => {}, fetchImpl = globalThis.fetch, every = EVERY } = {}) {
+export function createRelay({ store, base = DEFAULT_RELAY, log = () => {}, fetchImpl = globalThis.fetch, every = EVERY, extra = () => [] } = {}) {
   base = String(base || '').replace(/\/+$/, '');
   if (!base) return null;
   let current = '';
@@ -91,7 +91,8 @@ export function createRelay({ store, base = DEFAULT_RELAY, log = () => {}, fetch
     const url = current;
     sending = (async () => {
       let failed = '';
-      const hashes = store.relayDevices();
+      // v1.46: and the customers' pages' channel (client.mjs) — the pages find the server as the devices do.
+      const hashes = [...store.relayDevices(), ...(extra() ?? []).filter(Boolean)];
       for (const h of hashes) {
         try {
           await leave(h, url);

@@ -1,0 +1,102 @@
+/* v1.46 — «Страница авто» (features/job/ClientLink.tsx): the customer's page of their car, from the job. */
+.cp-sheet {
+  display: grid;
+  gap: 16px;
+}
+.cp-wait {
+  display: grid;
+  place-items: center;
+  min-height: 160px;
+}
+.cp-head {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  gap: 12px;
+  align-items: center;
+}
+.cp-cover {
+  display: grid;
+  place-items: center;
+  color: var(--app-label-3, #c7c7cc);
+  width: 88px;
+  height: 60px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--app-soft);
+}
+.cp-head-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.cp-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: -4px;
+}
+.cp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+}
+.cp-section {
+  display: grid;
+  gap: 10px;
+}
+.cp-section-head {
+  display: grid;
+  gap: 2px;
+}
+.cp-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.cp-thumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--app-soft);
+  cursor: pointer;
+}
+.cp-thumb > *:first-child {
+  width: 100% !important;
+  height: 100% !important;
+}
+.cp-thumb video {
+  display: block;
+  object-fit: cover;
+}
+.cp-thumb[data-round] video {
+  border-radius: 50%;
+}
+.cp-thumb[data-hidden] > *:first-child {
+  opacity: 0.28;
+  filter: grayscale(1);
+}
+.cp-thumb-play {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+}
+.cp-thumb-off {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--mantine-color-text);
+}

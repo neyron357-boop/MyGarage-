@@ -38,6 +38,11 @@ import { DIRS, httpError } from './store.mjs';
  *   POST /api/push/news {key, title, body, url, except} — news said now to the other devices (v0.97; the same key once)
  *   /api/wa/…                            — the garage's WhatsApp, this computer a linked device of it (v0.78, whatsapp.mjs)
  *   (pair, status and pull also give `relay`: where the server leaves its address, sealed — relay.mjs, v0.42.2)
+ *   GET  /api/client/info · POST /api/client/page {id, page, media} · POST /api/client/off {id, off} — a customer's page of
+ *                                          their car (v1.46, client.mjs): the link secret, the page as the app made it
+ *   POST /api/ai/story {lang, visit}     — a visit's work in the customer's words (v1.46)
+ *   GET  /api/c/:id · GET /api/c/:id/f/:media/:variant · POST /api/c/:id/ask {q, h} — the page itself, its files, its
+ *                                          questions: by the link's id alone, from any page (no device key)
  *   PUT  /api/media/:id/:variant         — a photo's (PDF's…) file: blob | thumb | card (1080 px, v0.41.3)
  *   GET  /api/media/:id/:variant         — the file back, in parts when asked (Range: a video plays as it comes);
  *                                          by the device's key, or by `?d=<device>&k=<media key>` — a picture or a
@@ -137,7 +142,7 @@ export function createPairing() {
   };
 }
 
-export function createApi({ store, config, pairing, log, onSeen, events, cards, relay, ai, push, wa }) {
+export function createApi({ store, config, pairing, log, onSeen, events, cards, relay, ai, push, wa, clientPages }) {
   /**
    * A big file in parts (v1.19, the owner: «видео выше 50 МБ… до 200 МБ в оригинальном качестве»): a Cloudflare quick
    * tunnel takes no request over 100 MB, so a device sends a file over 40 MB in parts of 16 MB — `?at=<offset>&total=`.
@@ -185,6 +190,34 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
     }
   }
 
+  /**
+   * A customer's page (v1.46, client.mjs): `GET /api/c/:id` — the page; `GET|HEAD /api/c/:id/f/:media/:variant` — one of its
+   * files; `POST /api/c/:id/ask` — a question to the garage's AI. Any page may read them (the link's id is the permission);
+   * nothing else of the server answers here.
+   */
+  async function pageRoute(req, res) {
+    const open = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Max-Age': '600' };
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, open);
+      return res.end();
+    }
+    for (const [k, v] of Object.entries(open)) res.setHeader(k, v);
+    const url = new URL(req.url, 'http://local');
+    const parts = url.pathname.split('/').filter(Boolean);
+    try {
+      const id = parts[2];
+      if ((req.method === 'GET' || req.method === 'HEAD') && parts.length === 3) return send(res, 200, clientPages.page(id), open);
+      if ((req.method === 'GET' || req.method === 'HEAD') && parts.length === 6 && parts[3] === 'f') return await sendFile(req, res, clientPages.file(id, parts[4], parts[5]));
+      if (req.method === 'POST' && parts.length === 4 && parts[3] === 'ask') return send(res, 200, await clientPages.ask(id, await readJson(req, 32 * 1024)), open);
+      throw httpError(404, 'not found');
+    } catch (e) {
+      const status = e.status || 500;
+      if (status >= 500 && status !== 503) log(`error ${req.method} ${url.pathname.replace(/\/c\/[^/]+/, '/c/…')}: ${e.stack || e.message}`);
+      if (!res.headersSent) send(res, status, e.body ?? { ok: false, error: e.message }, open);
+      else res.destroy();
+    }
+  }
+
   return async function api(req, res) {
     const origin = req.headers.origin;
     const allowed = origin && config.origins.includes(origin);
@@ -197,6 +230,8 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
           Vary: 'Origin',
         }
       : {};
+    // A customer's page of their car (v1.46, client.mjs): open to any page that has the link's id — the id is the permission.
+    if (clientPages && req.url.startsWith('/api/c/')) return pageRoute(req, res);
     if (req.method === 'OPTIONS') {
       // The app on this same computer asks it straight (v0.42.3, Chrome's Private / Local Network Access).
       const near = allowed && req.headers['access-control-request-private-network'] ? { 'Access-Control-Allow-Private-Network': 'true' } : {};
@@ -270,7 +305,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
         if (req.method === 'GET' && parts[2] === 'status') return send(res, 200, ai.status());
         if (req.method === 'POST') {
           // A receipt comes as a picture (v0.50): up to 8 MB; the other questions are a few lines.
-          const body = await readJson(req, parts[2] === 'receipt' ? 8 * 1024 * 1024 : parts[2] === 'car' ? 2 * 1024 * 1024 : parts[2] === 'request' ? 3 * 1024 * 1024 : parts[2] === 'lines' ? 6 * 1024 * 1024 : parts[2] === 'group' || parts[2] === 'client' ? 256 * 1024 : 16 * 1024);
+          const body = await readJson(req, parts[2] === 'receipt' ? 8 * 1024 * 1024 : parts[2] === 'car' ? 2 * 1024 * 1024 : parts[2] === 'request' ? 3 * 1024 * 1024 : parts[2] === 'lines' ? 6 * 1024 * 1024 : parts[2] === 'group' || parts[2] === 'client' || parts[2] === 'story' ? 256 * 1024 : 16 * 1024);
           ai.allow(device.id);
           if (parts[2] === 'vin') return send(res, 200, await ai.vin(body.vin));
           if (parts[2] === 'receipt') return send(res, 200, await ai.receipt(body));
@@ -279,6 +314,8 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
           if (parts[2] === 'part-name') return send(res, 200, await ai.partName(body));
           // v1.33: a line's description, its spelling put right.
           if (parts[2] === 'detail') return send(res, 200, await ai.detail(body));
+          // v1.46: a visit's work in the customer's words, for the page of their car (client.mjs).
+          if (parts[2] === 'story') return send(res, 200, await ai.story(body));
           // v0.86: the labour line said by the parts; a supplier's answer; who chats are.
           if (parts[2] === 'labour') return send(res, 200, await ai.labour(body));
           if (parts[2] === 'reply') return send(res, 200, await ai.reply(body));
@@ -323,6 +360,13 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
             return send(res, 200, await ai.voice({ audio: { type: m.type, data: m.bytes.toString('base64') } }));
           }
         }
+      }
+
+      // A customer's page of their car (v1.46, client.mjs): the link secret, a page left or turned off.
+      if (clientPages && parts[0] === 'api' && parts[1] === 'client' && parts.length === 3) {
+        if (req.method === 'GET' && parts[2] === 'info') return send(res, 200, { ok: true, g: clientPages.secret() });
+        if (req.method === 'POST' && parts[2] === 'page') return send(res, 200, clientPages.put(await readJson(req, 3 * 1024 * 1024)));
+        if (req.method === 'POST' && parts[2] === 'off') return send(res, 200, clientPages.off(await readJson(req, 4096)));
       }
 
       // Notifications (v0.74, push.mjs): the device's subscription, the plan the app made, a test.
