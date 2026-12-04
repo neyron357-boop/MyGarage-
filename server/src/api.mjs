@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import zlib from 'node:zlib';
 import { VERSION } from './config.mjs';
 import { DIRS, httpError } from './store.mjs';
 
@@ -96,6 +97,17 @@ function sendFile(req, res, f) {
   res.writeHead(200, { ...head, 'Content-Length': size });
   if (req.method === 'HEAD') return res.end();
   return pour(fs.createReadStream(f.abs), res);
+}
+
+/**
+ * v1.46.3: the same, packed when the asker takes it (a customer's page of their car — tens of KB through a tunnel: a third of it).
+ */
+function sendPacked(req, res, status, body, headers = {}) {
+  const json = JSON.stringify(body);
+  if (json.length < 1500 || !/\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) return send(res, status, body, headers);
+  const packed = zlib.gzipSync(json, { level: 6 });
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding', 'Content-Length': packed.length, ...headers });
+  res.end(packed);
 }
 
 function send(res, status, body, headers = {}) {
@@ -209,7 +221,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       const id = parts[2];
       // Who asks (behind the tunnel — the address Cloudflare saw): links guessed one after another are not answered.
       const who = String(req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0] || req.socket.remoteAddress || '').trim();
-      if ((req.method === 'GET' || req.method === 'HEAD') && parts.length === 3) return send(res, 200, clientPages.page(id, who), open);
+      if ((req.method === 'GET' || req.method === 'HEAD') && parts.length === 3) return sendPacked(req, res, 200, clientPages.page(id, who), open);
       if ((req.method === 'GET' || req.method === 'HEAD') && parts.length === 6 && parts[3] === 'f') return await sendFile(req, res, clientPages.file(id, parts[4], parts[5]));
       if (req.method === 'POST' && parts.length === 4 && parts[3] === 'ask') return send(res, 200, await clientPages.ask(id, await readJson(req, 32 * 1024)), open);
       // v1.46.2: the owner's rating of a visit.

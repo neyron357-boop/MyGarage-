@@ -16,9 +16,12 @@ export interface MediaCtx {
 
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
 
-/** A picture that shows itself only when it has come (no half-drawn picture, no broken one). */
-export function picture(src: string, alt = ''): HTMLImageElement {
-  const img = h('img', { src, alt, loading: 'lazy', decoding: 'async', draggable: 'false' }) as HTMLImageElement;
+/**
+ * A picture that shows itself only when it has come (no half-drawn picture, no broken one). `eager` — on the first screen: asked
+ * for at once and first (the others when they come near).
+ */
+export function picture(src: string, alt = '', { eager = false, cls }: { eager?: boolean; cls?: string } = {}): HTMLImageElement {
+  const img = h('img', { src, alt, loading: eager ? 'eager' : 'lazy', fetchpriority: eager ? 'high' : undefined, decoding: 'async', draggable: 'false', class: cls }) as HTMLImageElement;
   const shown = () => img.setAttribute('data-in', '');
   if (img.complete && img.naturalWidth) shown();
   else img.addEventListener('load', shown, { once: true });

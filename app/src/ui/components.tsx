@@ -526,7 +526,9 @@ function PhoneHeader({ title, back, right, subtitle, eyebrow, inline, lead }: He
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
-    update();
+    // The first look a frame later, not while the screen is being built (v1.46.3: reading the scroll there made the browser lay
+    // the whole new screen out at once — ~170 ms of the start on a slow phone).
+    schedule();
     target.addEventListener('scroll', schedule, { passive: true });
     return () => {
       cancelAnimationFrame(frame);

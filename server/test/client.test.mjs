@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import http from 'node:http';
+import zlib from 'node:zlib';
 import fs from 'node:fs';
 import { createServer } from 'node:http';
 import os from 'node:os';
@@ -126,6 +128,16 @@ describe('a customer’s page of their car (v1.46)', () => {
     // Left again (the manager turned it on): it reads again.
     await device('/api/client/page', { id: ID, page, media: ['photo-shown'] });
     assert.equal((await fetch(`${base}/api/c/${ID}`)).status, 200);
+  });
+
+  it('a big page goes packed (gzip) to a page that takes it', async () => {
+    const BIG = 'Big7Qm2XaB';
+    const big = { ...page, brief: 'x'.repeat(20000) };
+    await device('/api/client/page', { id: BIG, page: big, media: [] });
+    const raw = await new Promise((resolve) => http.get(`${base}/api/c/${BIG}`, { headers: { 'Accept-Encoding': 'gzip' } }, (r) => { const parts = []; r.on('data', (c) => parts.push(c)); r.on('end', () => resolve({ enc: r.headers['content-encoding'], body: Buffer.concat(parts) })); }));
+    assert.equal(raw.enc, 'gzip');
+    assert.ok(raw.body.length < 2000, 'packed small');
+    assert.deepEqual(JSON.parse(zlib.gunzipSync(raw.body).toString()), big);
   });
 
   it('a short link reads; links guessed one after another are not answered', async () => {

@@ -123,17 +123,30 @@ export function car3dSection(page: ClientPage, onPhotos: (ids: string[], start: 
       })
       .catch(() => box.remove());
   };
-  // Only when the section comes near: the rest of the page never waits for three.js.
+  // Only when the section comes near — and the finger has stopped (v1.46.3: the car made in the middle of a swipe cost the swipe
+  // its frames); a touch on the car — at once.
+  let quiet = 0;
+  const whenStill = () => {
+    window.clearTimeout(quiet);
+    quiet = window.setTimeout(() => {
+      window.removeEventListener('scroll', whenStill);
+      const idle = (window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+      if (idle) idle(start, { timeout: 1200 });
+      else start();
+    }, 260);
+  };
   const io = new IntersectionObserver(
     (entries) => {
       if (entries.some((e) => e.isIntersecting)) {
         io.disconnect();
-        start();
+        window.addEventListener('scroll', whenStill, { passive: true });
+        whenStill();
       }
     },
-    { rootMargin: '400px 0px' },
+    { rootMargin: '500px 0px' },
   );
   io.observe(host);
+  host.addEventListener('pointerdown', () => start(), { once: true });
   drawList();
   const n = visit?.marks.length ?? 0;
   return h(

@@ -10,22 +10,33 @@ import { w } from './strings';
  */
 export function openViewer(list: PageMedia[], start: number, src: (id: string, variant: 'thumb' | 'card' | 'blob') => string) {
   if (!list.length) return;
+  let at = start;
   const counter = h('span', { class: 'cv-count' });
   const caption = h('div', { class: 'cv-caption' });
   const track = h('div', { class: 'cv-track' });
-  const slides = list.map((m) => {
-    const media =
-      m.kind === 'photo'
-        ? h('img', { src: src(m.id, 'card'), alt: m.caption ?? '', decoding: 'async', draggable: 'false' })
-        : h('video', { src: src(m.id, 'blob'), controls: true, playsinline: true, preload: m.poster ? 'none' : 'metadata', poster: m.poster ? src(m.id, 'thumb') : undefined });
-    return h('div', { class: 'cv-slide' }, media);
-  });
+  // v1.46.3: nothing asked for until it is near — the one open and its neighbours (40 photos opened used to ask for all 40 at
+  // full size at once, the one looked at waiting behind them); its small picture at once under it, the sharp one over it.
+  const slides = list.map(() => h('div', { class: 'cv-slide' }));
+  const filled = new Set<number>();
+  const fill = (k: number) => {
+    if (k < 0 || k >= list.length || filled.has(k)) return;
+    filled.add(k);
+    const m = list[k];
+    if (m.kind === 'photo') {
+      const low = h('img', { src: src(m.id, 'thumb'), alt: '', class: 'cv-low', decoding: 'async', draggable: 'false' });
+      const sharp = h('img', { src: src(m.id, 'card'), alt: m.caption ?? '', decoding: 'async', draggable: 'false', fetchpriority: k === at ? 'high' : 'low' });
+      sharp.addEventListener('load', () => low.remove(), { once: true });
+      slides[k].append(low, sharp);
+    } else slides[k].append(h('video', { src: src(m.id, 'blob'), controls: true, playsinline: true, preload: m.poster && k !== at ? 'none' : 'metadata', poster: m.poster ? src(m.id, 'thumb') : undefined }));
+  };
   track.append(...slides);
   const closeBtn = h('button', { type: 'button', class: 'cv-close', 'aria-label': w('close') }, icon(ICONS.close, 24));
   const layer = h('div', { class: 'cv', role: 'dialog', 'aria-modal': 'true' }, h('div', { class: 'cv-top' }, counter, closeBtn), track, caption);
-  let at = start;
   const show = (i: number) => {
     at = i;
+    fill(i);
+    fill(i + 1);
+    fill(i - 1);
     counter.textContent = list.length > 1 ? `${i + 1} / ${list.length}` : '';
     caption.textContent = list[i].caption ?? '';
     caption.hidden = !list[i].caption;

@@ -388,18 +388,27 @@ export function BoardPage() {
   const rows = useMoreRows(inTab, `${tabNow}|${compact}`, compact ? 24 : 10);
   // The tab picked is seen in its row (v1.20.3, design audit 01/12, Д3): «Архив» — the row's last — picked from «Фильтры» sat
   // past the screen's edge, and nothing on the board said where one was. Its row slides to it (sideways only).
+  // v1.46.3: looked at when the tab changes (and when the board first comes) — not with every change of the board's data, and
+  // a frame later: measured right after the board was built, the rows made the browser lay the whole board out at once (~165 ms
+  // of the start on a slow phone, again at every sync). The first chip of a row that was never slid needs no look.
+  const hasData = !!data;
+  const slid = useRef(false);
   useEffect(() => {
-    if (!mobile) return;
-    // (v1.30: and the customers' row under it)
-    for (const row of document.querySelectorAll<HTMLElement>('.screen[data-role="top"] :is([data-board-quick], [data-board-people])')) {
-      const chip = row.querySelector<HTMLElement>('.chip[data-active="true"]');
-      if (!chip) continue;
-      const left = chip.getBoundingClientRect().left - row.getBoundingClientRect().left + row.scrollLeft;
-      // (the row's last 28 px fade out — a chip under them is not in sight)
-      if (left >= row.scrollLeft && left + chip.offsetWidth <= row.scrollLeft + row.clientWidth - 28) continue;
-      row.scrollTo({ left: Math.max(0, left - (row.clientWidth - chip.offsetWidth) / 2), behavior: 'smooth' });
-    }
-  }, [tabNow, mobile, data]);
+    if (!mobile || !hasData) return;
+    const frame = requestAnimationFrame(() => {
+      // (v1.30: and the customers' row under it)
+      for (const row of document.querySelectorAll<HTMLElement>('.screen[data-role="top"] :is([data-board-quick], [data-board-people])')) {
+        const chip = row.querySelector<HTMLElement>('.chip[data-active="true"]');
+        if (!chip || (!slid.current && chip === row.querySelector('.chip'))) continue;
+        slid.current = true;
+        const left = chip.getBoundingClientRect().left - row.getBoundingClientRect().left + row.scrollLeft;
+        // (the row's last 28 px fade out — a chip under them is not in sight)
+        if (left >= row.scrollLeft && left + chip.offsetWidth <= row.scrollLeft + row.clientWidth - 28) continue;
+        row.scrollTo({ left: Math.max(0, left - (row.clientWidth - chip.offsetWidth) / 2), behavior: 'smooth' });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [tabNow, mobile, hasData]);
   if (!data) return <PageSkeleton />;
   const { bundles, covers } = data;
   const closed = live?.closed;

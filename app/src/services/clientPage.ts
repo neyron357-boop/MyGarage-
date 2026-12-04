@@ -409,6 +409,9 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 const dirty = new Set<string>();
 let all = false;
 
+/** What a page shows of the garage's settings. */
+const PAGE_SETTINGS = ['name', 'nameAr', 'phone', 'address', 'logoDataUrl', 'googleMapsUrl', 'warrantyLaborMonths', 'warrantyLaborKm'];
+
 /** The cars the writes touch (a line, a note, a point, a photo — through their job). */
 async function carsOf(writes: LocalWrite[]): Promise<Set<string> | 'all'> {
   const cars = new Set<string>();
@@ -419,9 +422,16 @@ async function carsOf(writes: LocalWrite[]): Promise<Set<string> | 'all'> {
   for (const w of writes) {
     const o = w.obj;
     switch (w.table) {
+      case 'settings': {
+        // Only what a page shows of the garage (its name, number, logo, warranty…) — not every setting saved (v1.46.3).
+        const was = w.was ?? {};
+        if (PAGE_SETTINGS.some((k) => JSON.stringify(o[k]) !== JSON.stringify(was[k]))) return 'all';
+        break;
+      }
       case 'customers':
-      case 'settings':
-        return 'all';
+        // A customer's name: the pages of their cars only.
+        for (const v of await db.vehicles.where('customerId').equals(w.key).toArray()) cars.add(v.id);
+        break;
       case 'vehicles':
         cars.add(w.key);
         break;
@@ -460,15 +470,57 @@ async function round() {
   const every = all;
   dirty.clear();
   all = false;
-  const links = (await db.clientLinks.toArray()).filter((l) => !l.offAt && (every || cars.has(l.vehicleId)));
+  const waiting = pending.all();
+  const links = (await db.clientLinks.toArray()).filter((l) => !l.offAt && (every || cars.has(l.vehicleId) || waiting.has(l.id)));
   for (const l of links) {
-    // Not left (no network, the server restarting): tried again a minute later.
-    if (!(await publishPage(l.id).then(() => true, () => false))) {
+    // One page at a time, the app free between them (v1.46.3: never a chain of pages built in one go while a person works).
+    await breath();
+    // Not left (no network, the server restarting): kept, tried again a minute later — and at the next launch.
+    if (await publishPage(l.id).then(() => true, () => false)) pending.drop(l.id);
+    else {
+      pending.add(l.id);
       dirty.add(l.vehicleId);
       if (!timer) timer = setTimeout(() => void round(), 60_000);
     }
   }
 }
+
+/** A moment the app is idle (or a second at most). */
+const breath = () =>
+  new Promise<void>((resolve) => {
+    const idle = (globalThis as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    if (idle) idle(() => resolve(), { timeout: 1000 });
+    else setTimeout(resolve, 50);
+  });
+
+/** The pages not left yet (made without the network): tried again later, at the next launch too. */
+const PENDING_KEY = 'mygarage.pagesPending';
+const pending = {
+  all(): Set<string> {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(PENDING_KEY) ?? '[]') as string[]);
+    } catch {
+      return new Set();
+    }
+  },
+  save(s: Set<string>) {
+    try {
+      if (s.size) localStorage.setItem(PENDING_KEY, JSON.stringify([...s]));
+      else localStorage.removeItem(PENDING_KEY);
+    } catch {
+      // tried at the next change
+    }
+  },
+  add(id: string) {
+    const s = this.all();
+    s.add(id);
+    this.save(s);
+  },
+  drop(id: string) {
+    const s = this.all();
+    if (s.delete(id)) this.save(s);
+  },
+};
 
 let started = false;
 /** Once, at the app's start: a car's page follows what this device changes of it (a few seconds later). */
@@ -486,10 +538,10 @@ export function startClientPages() {
       })
       .catch(() => undefined);
   });
-  // A page changed on another device, or never left (made without the network): each link once, a while after the start.
+  // A page never left (made without the network): tried again a while after the start — only those (v1.46.3: not every link's
+  // page built again at every launch; another device's change is left by that device).
   setTimeout(() => {
-    all = true;
-    if (!timer) timer = setTimeout(() => void round(), 0);
+    if (pending.all().size && !timer) timer = setTimeout(() => void round(), 0);
   }, 30_000);
 }
 

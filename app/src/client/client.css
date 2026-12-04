@@ -2486,30 +2486,6 @@ body {
   margin-top: 4px;
 }
 
-/* Pictures while they come: a quiet shimmer in their place. */
-.cp-th,
-.cp-hero-slide,
-.cp-circle-face {
-  background-image: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
-  background-size: 220% 100%;
-  animation: cp-shimmer 1.4s linear infinite;
-}
-@keyframes cp-shimmer {
-  from {
-    background-position: 120% 0;
-  }
-  to {
-    background-position: -120% 0;
-  }
-}
-@media (prefers-color-scheme: dark) {
-  .cp-th,
-  .cp-hero-slide,
-  .cp-circle-face {
-    background-image: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.06) 50%, transparent 70%);
-  }
-}
-
 .cp-foot-chips {
   justify-content: center;
   margin-top: 8px;
@@ -2534,14 +2510,6 @@ body {
     transition: none;
   }
 }
-/* Come — the shimmer stops (it never runs behind a picture). */
-.cp-th:has(img[data-in], video[data-in]),
-.cp-hero-slide:has(img[data-in]),
-.cp-circle-face:has(img[data-in], video[data-in]),
-.cp-th[data-broken] {
-  animation: none;
-  background-image: none;
-}
 /* Printed (or read by something that never scrolls) — every part in place. */
 @media print {
   [data-reveal] {
@@ -2552,4 +2520,58 @@ body {
   .cp-nav {
     display: none;
   }
+}
+
+/* ===== v1.46.3 — fast and smooth (the owner: «оптимизация веб для клиента… быстро, без зависаний, в высоком FPS… фото и видео —
+   максимально быстро»). Measured — e2e/carperf.cjs. ===== */
+
+/* Pictures while they come: their place quietly filled — never an animation that paints every frame (the shimmer of v1.46.2
+   repainted every tile each frame: scrolling cost 2 s of the main thread at ×4, 1 s of it painting). */
+.cp-th,
+.cp-hero-slide,
+.cp-circle-face {
+  background: var(--fill);
+}
+/* The car's photo: its small picture at once, the sharp one over it when it has come. */
+.cp-hero-slide {
+  position: relative;
+}
+.cp-hero-slide .cp-low {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(6px);
+  transform: scale(1.04);
+}
+.cp-hero-slide .cp-low + img {
+  position: relative;
+}
+/* The parts far below are not drawn until they come near (their place kept). */
+#photos,
+#history,
+#next,
+#ask,
+.cp-foot {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 900px;
+}
+/* Full size: the small picture under the sharp one while it comes. */
+.cv-slide {
+  position: relative;
+}
+.cv-low {
+  position: absolute;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  filter: blur(4px);
+}
+.cv-slide img:not(.cv-low) {
+  position: relative;
+}
+/* A layer of its own for what moves for long (the breathing dot) — the page around it is not painted again. */
+.cp-live-dot::after {
+  will-change: transform, opacity;
 }

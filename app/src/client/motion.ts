@@ -7,7 +7,8 @@ const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-red
 
 /** Parts that come up into place when they come into sight (once each). */
 export function reveal(root: ParentNode) {
-  const els = [...root.querySelectorAll<HTMLElement>('[data-reveal]')];
+  const els = [...root.querySelectorAll<HTMLElement>('[data-reveal]:not([data-in]):not([data-seen-by])')];
+  els.forEach((e) => e.setAttribute('data-seen-by', ''));
   if (still() || typeof IntersectionObserver === 'undefined') {
     els.forEach((e) => e.setAttribute('data-in', ''));
     return;
@@ -27,7 +28,8 @@ export function reveal(root: ParentNode) {
 
 /** A number that counts up to itself when it comes into sight (`data-count`). */
 export function counters(root: ParentNode, fmt: (n: number) => string = String) {
-  const els = [...root.querySelectorAll<HTMLElement>('[data-count]')];
+  const els = [...root.querySelectorAll<HTMLElement>('[data-count]:not([data-counted])')];
+  els.forEach((e) => e.setAttribute('data-counted', ''));
   const run = (el: HTMLElement) => {
     const to = Number(el.dataset.count);
     if (!Number.isFinite(to) || still() || to <= 0) return void (el.textContent = fmt(to));
