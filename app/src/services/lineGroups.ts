@@ -1,0 +1,190 @@
+import { db, uid } from '../db/db';
+import { withRemoved } from '../domain/bin';
+import { nowIso } from '../domain/dates';
+import { activeInvoice } from '../domain/invoice';
+import { byPosition } from '../domain/items';
+import { lineCopy } from '../domain/jobCopy';
+import { chosenGroup, copyable, FIRST_GROUP, groupLines, groupName, groupOf, groupsOf, movable, movedTo, switchOf } from '../domain/lineGroups';
+import type { LineGroup, Order, OrderItem } from '../domain/types';
+import { syncDiscount } from './discount';
+import { AppError } from './errors';
+import { removeItem } from './estimate';
+import { restoreLines, reviseLine, settleGroups, syncStage, takeBack } from './flow';
+import { syncLabourNames } from './labourName';
+import { logEvent } from './orders';
+
+/*
+ * A job's groups of lines (v1.45, the owner's note #40; the rules — domain/lineGroups.ts): the tabs above its lines, a group made
+ * by «＋» (empty), lines moved or copied between them, one group chosen as the job's. Written only here. Before the invoice, on an
+ * open job — as every change of its lines.
+ */
+
+async function changeable(orderId: string): Promise<{ order: Order; items: OrderItem[] }> {
+  const [order, items, invoices] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray(), db.invoices.where('orderId').equals(orderId).toArray()]);
+  if (!order) throw new AppError('err.notFound');
+  if (activeInvoice(invoices)) throw new AppError('err.invoiceExists');
+  if (order.stage === 'closed' || order.stage === 'cancelled') throw new AppError('err.notFound');
+  return { order, items };
+}
+
+/** What follows any change of the job's lines: its discount, labour charges, groups' flags and stage. */
+async function after(orderId: string): Promise<void> {
+  await syncDiscount(orderId);
+  await syncLabourNames(orderId);
+  await syncStage(orderId);
+}
+
+const nameOf = (order: Order, id: string) => {
+  const groups = groupsOf(order);
+  const k = groups.findIndex((g) => g.id === id);
+  return groupName(groups[Math.max(0, k)], k + 1, order.docLanguage);
+};
+
+/** A new group, empty (the owner: «создаёт вторую группу с пустыми позициями») — the last tab; the first written too. */
+export async function addLineGroup(orderId: string): Promise<LineGroup> {
+  const { order } = await changeable(orderId);
+  const groups = order.lineGroups?.length ? order.lineGroups : [{ id: FIRST_GROUP, name: '', createdAt: order.createdAt }];
+  const group: LineGroup = { id: uid(), name: '', createdAt: nowIso() };
+  await db.transaction('rw', db.orders, db.events, async () => {
+    await db.orders.update(orderId, { lineGroups: [...groups, group] });
+    await logEvent(orderId, 'line_group_added', { n: groups.length + 1 });
+  });
+  return group;
+}
+
+/** Its name, as typed («Оригинал», «Копия»); empty — «Группа N». */
+export async function renameLineGroup(orderId: string, id: string, name: string): Promise<void> {
+  const order = await db.orders.get(orderId);
+  if (!order) throw new AppError('err.notFound');
+  const groups = groupsOf(order);
+  if (!groups.some((g) => g.id === id)) return;
+  await db.orders.update(orderId, { lineGroups: groups.map((g) => (g.id === id ? { ...g, name: name.trim().slice(0, 40) } : g)) });
+}
+
+export interface GroupGone {
+  orderId: string;
+  groups: LineGroup[];
+  removed: OrderItem[];
+}
+
+/**
+ * A group off the job (not the job's own — another is chosen first): its drafts into the job's bin, as lines taken off. With
+ * «Отменить» (`restoreLineGroup`).
+ */
+export async function removeLineGroup(orderId: string, id: string): Promise<GroupGone> {
+  const { order, items } = await changeable(orderId);
+  const groups = groupsOf(order);
+  if (!groups.some((g) => g.id === id) || groups.length < 2) throw new AppError('err.notFound');
+  if (chosenGroup(order) === id) throw new AppError('err.groupChosen');
+  const name = nameOf(order, id);
+  const removed: OrderItem[] = [];
+  for (const i of groupLines(order, items, id).filter((x) => x.approvalState === 'draft')) {
+    const r = await removeItem(i.id);
+    if (r) removed.push(r);
+  }
+  const left = groups.filter((g) => g.id !== id);
+  await db.transaction('rw', db.orders, db.events, async () => {
+    const now = (await db.orders.get(orderId)) ?? order;
+    await db.orders.update(orderId, { lineGroups: left, ...(removed.length ? { removedLines: withRemoved(now, removed, nowIso()) } : {}) });
+    await logEvent(orderId, 'line_group_removed', { name, n: removed.length });
+  });
+  await after(orderId);
+  return { orderId, groups, removed };
+}
+
+/** «Отменить» of a group taken off: the group in its place, its lines out of the bin. */
+export async function restoreLineGroup(u: GroupGone): Promise<void> {
+  await db.orders.update(u.orderId, { lineGroups: u.groups });
+  if (u.removed.length) await restoreLines(u.removed);
+  else await after(u.orderId);
+}
+
+/** Where lines were before a move (its «Отменить»). */
+export type LinesWere = { orderId: string; lines: Pick<OrderItem, 'id' | 'group' | 'unconfirmed'>[] };
+
+/**
+ * Lines moved to another group (the owner: «позиции можно перемещать… между группами»): drafts — a line the customer was told of
+ * stays where he saw it (it can be copied). Aside, or the job's again, by where they go.
+ */
+export async function moveToGroup(itemIds: string[], to: string): Promise<LinesWere | null> {
+  const first = itemIds.length ? await db.items.get(itemIds[0]) : undefined;
+  if (!first) return null;
+  const { order, items } = await changeable(first.orderId);
+  const groups = groupsOf(order);
+  if (!groups.some((g) => g.id === to)) throw new AppError('err.notFound');
+  const wanted = new Set(itemIds);
+  const moving = items.filter((i) => wanted.has(i.id) && movable(i) && groupOf(i, groups) !== to);
+  if (!moving.length) return null;
+  await db.transaction('rw', db.items, db.events, async () => {
+    for (const i of moving) await db.items.update(i.id, movedTo(order, i, to));
+    await logEvent(order.id, 'lines_moved', { n: moving.length, name: nameOf(order, to) });
+  });
+  await after(order.id);
+  return { orderId: order.id, lines: moving.map((i) => ({ id: i.id, group: i.group, unconfirmed: i.unconfirmed })) };
+}
+
+/** «Отменить» of a move: each line back in its group (its flags settle by the group chosen now). */
+export async function putLinesBack(u: LinesWere): Promise<void> {
+  await db.transaction('rw', db.items, async () => {
+    for (const l of u.lines) if (await db.items.get(l.id)) await db.items.update(l.id, { group: l.group, unconfirmed: l.unconfirmed });
+  });
+  await after(u.orderId);
+}
+
+/**
+ * Lines copied into another group (the owner: «…или копировать между группами»): each a draft of its own there — its name, price,
+ * cost, supplier, description (`lineCopy`: not what the customer was told or agreed, not its photos, not the stock it took) — after
+ * the group's lines. Returns the copies' ids (for «Отменить»).
+ */
+export async function copyToGroup(itemIds: string[], to: string): Promise<{ orderId: string; ids: string[] } | null> {
+  const first = itemIds.length ? await db.items.get(itemIds[0]) : undefined;
+  if (!first) return null;
+  const { order, items } = await changeable(first.orderId);
+  if (!groupsOf(order).some((g) => g.id === to)) throw new AppError('err.notFound');
+  const wanted = new Set(itemIds);
+  const source = items.filter((i) => wanted.has(i.id) && copyable(i)).sort(byPosition);
+  if (!source.length) return null;
+  const now = nowIso();
+  const end = items.reduce((m, i) => Math.max(m, i.position ?? 0), 0) + 1;
+  const copies = source.map((i, k): OrderItem => {
+    const c = lineCopy(i, { orderId: order.id, id: uid(), at: now, position: end + k });
+    // The garage's own shelf is taken by the line that took it, not by its copy (v1.24: «left» is counted from the lines).
+    delete c.fromStock;
+    return { ...c, ...movedTo(order, { unconfirmed: i.unconfirmed === true && i.approvalState === 'draft' ? true : undefined }, to) };
+  });
+  await db.transaction('rw', db.items, db.events, async () => {
+    await db.items.bulkAdd(copies);
+    await logEvent(order.id, 'lines_copied', { n: copies.length, name: nameOf(order, to) });
+  });
+  await after(order.id);
+  return { orderId: order.id, ids: copies.map((c) => c.id) };
+}
+
+/** «Отменить» of a copy: the copies go (those still drafts). */
+export async function dropCopies(u: { orderId: string; ids: string[] }): Promise<void> {
+  const left = (await db.items.bulkGet(u.ids)).filter((i): i is OrderItem => !!i && i.approvalState === 'draft');
+  await db.items.bulkDelete(left.map((i) => i.id));
+  await after(u.orderId);
+}
+
+/**
+ * The customer chose this group (the owner's choice: the groups are alternatives): its lines are the job's — the quote, «Готово»,
+ * the invoice, the money; the group that was — aside, its lines the customer was told of drafts again (taken back, or agreed and
+ * now not: he chose the other). `told` — there were such: no «Отменить» then (the screen asks first).
+ */
+export async function chooseLineGroup(orderId: string, to: string): Promise<{ from: string; told: boolean }> {
+  const { order, items } = await changeable(orderId);
+  if (!groupsOf(order).some((g) => g.id === to)) throw new AppError('err.notFound');
+  const from = chosenGroup(order);
+  if (from === to) return { from, told: false };
+  const { back, revise } = switchOf(order, items);
+  if (back.length) await takeBack(back);
+  for (const id of revise) await reviseLine(id);
+  await db.transaction('rw', db.orders, db.events, async () => {
+    await db.orders.update(orderId, { groupOn: to });
+    await logEvent(orderId, 'line_group_chosen', { name: nameOf(order, to) });
+  });
+  await settleGroups(orderId);
+  await after(orderId);
+  return { from, told: back.length + revise.length > 0 };
+}

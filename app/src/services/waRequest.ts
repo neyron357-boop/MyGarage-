@@ -3,7 +3,6 @@ import { optionable } from '../domain/quoteOptions';
 import { chatRole, kindOf, whoOf, type WaChat, type WaEvent, type WaMessage } from '../domain/whatsapp';
 import { goesOn, namesCar, requestPlan, worthAsking, type AiRequest, type RequestPlan } from '../domain/waRequest';
 import { lineName } from '../domain/items';
-import type { QuoteOption } from '../domain/types';
 import { aiVoiceText, askAi, notifyAi } from './ai';
 import { claimOnce } from './claim';
 import { mulkiyaOf, setMulkiya } from './cover';
@@ -14,10 +13,9 @@ import { findVehicleByPlate } from './customers';
 import { addItem, ensureLabourLine } from './estimate';
 import { setBoardStatus } from './flow';
 import { checkIn, deleteJob, updateOrder } from './orders';
-import { putQuoteOptions } from './quoteOptions';
+import { addLineGroup, copyToGroup, moveToGroup, renameLineGroup } from './lineGroups';
+import { FIRST_GROUP } from '../domain/lineGroups';
 import { ensureChats, fetchChatMessages, loadChatRoles, loadPeople, onWaEvent, waFileBlob, waReady, waStore } from './whatsapp';
-import { uid } from '../db/db';
-import { nowIso } from '../domain/dates';
 
 /*
  * A customer's request in WhatsApp made a job by itself (v0.90, the owner's note #69: «на такие запросы в ватсапе им должен
@@ -178,14 +176,15 @@ export async function makeRequestJob(plan: RequestPlan, chat: Pick<WaChat, 'id' 
   for (const l of plan.lines) ids.push({ id: (await addItem(order.id, { kind: l.kind, block: 'A', qty: 1, titleEn: l.titleEn })).id, side: l.side });
   await ensureLabourLine(order.id);
   if (plan.options) {
+    // v1.45 (#40, the options are groups now): the original — the job's group «Original»; the copy — the group «Aftermarket» beside
+    // it; what is neither (the labour charge) — in both.
     const items = (await db.items.where('orderId').equals(order.id).toArray()).filter(optionable);
-    const of = (drop: 'original' | 'copy') => items.filter((i) => ids.find((x) => x.id === i.id)?.side !== drop).map((i) => i.id);
-    const at = nowIso();
-    const options: QuoteOption[] = [
-      { id: uid(), name: 'Original', itemIds: of('copy'), createdAt: at },
-      { id: uid(), name: 'Aftermarket', itemIds: of('original'), createdAt: at },
-    ];
-    await putQuoteOptions(order.id, options);
+    const side = (i: { id: string }) => ids.find((x) => x.id === i.id)?.side;
+    const g2 = await addLineGroup(order.id);
+    await renameLineGroup(order.id, FIRST_GROUP, 'Original');
+    await renameLineGroup(order.id, g2.id, 'Aftermarket');
+    await moveToGroup(items.filter((i) => side(i) === 'copy').map((i) => i.id), g2.id);
+    await copyToGroup(items.filter((i) => !side(i)).map((i) => i.id), g2.id);
   }
   if (card) await keepCard(order.vehicleId, card);
   return { orderId: order.id, number: order.number, added: plan.lines.length, ...(plan.bookedFor ? { booked: true } : {}) };

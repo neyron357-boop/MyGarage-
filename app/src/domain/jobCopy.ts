@@ -41,9 +41,12 @@ export function lineCopy(i: OrderItem, to: { orderId: string; id: string; at: st
     fitment: _fit,
     autoKind: _kind,
     autoLabour: _auto,
+    // v1.45: its group is the job's own (a group within the same job — services/lineGroups.ts puts it)
+    group: _group,
     outsource,
     ...kept
   } = i;
+  if (kept.unconfirmed === 'group') delete kept.unconfirmed;
   const copy: OrderItem = {
     ...kept,
     id: to.id,

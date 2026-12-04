@@ -66,6 +66,11 @@ const ICON: Record<HistoryWhat, Icon> = {
   quote: IconSend,
   options: IconFiles,
   optionChosen: IconCheck,
+  groupAdded: IconPlus,
+  groupChosen: IconCheck,
+  groupRemoved: IconMinus,
+  linesMoved: IconArrowBackUp,
+  linesCopied: IconFiles,
   agreed: IconThumbUp,
   declined: IconThumbDown,
   invoice: IconFileInvoice,
@@ -169,6 +174,16 @@ export function historyWords(e: HistoryEntry, t: TFunction, lang: Lang, supplier
       return { main: t('jobHistory.options') };
     case 'optionChosen':
       return { main: t('jobHistory.optionChosen') };
+    case 'groupAdded':
+      return { main: t('jobHistory.groupAdded', { n: e.ref }) };
+    case 'groupChosen':
+      return { main: t('jobHistory.groupChosen', { name: e.word ?? '' }) };
+    case 'groupRemoved':
+      return { main: t('jobHistory.groupRemoved', { name: e.word ?? '' }) };
+    case 'linesMoved':
+      return { main: t('jobHistory.linesMoved', { n: e.fils ?? 1, name: e.word ?? '' }) };
+    case 'linesCopied':
+      return { main: t('jobHistory.linesCopied', { n: e.fils ?? 1, name: e.word ?? '' }) };
     case 'agreed':
       return { main: names ? t(e.via === 'in_person' ? 'jobHistory.agreedPerson' : 'jobHistory.agreed', { names }) : t('jobHistory.agreedAll'), more: e.via === 'in_person' ? undefined : via || undefined };
     case 'declined':

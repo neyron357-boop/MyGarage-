@@ -1,5 +1,6 @@
 import { db } from '../db/db';
 import { labourRenames } from '../domain/labourName';
+import { linesByGroup } from '../domain/lineGroups';
 import { settleLabour } from './labourLine';
 
 /**
@@ -9,6 +10,7 @@ import { settleLabour } from './labourLine';
  */
 export async function syncLabourNames(orderId: string): Promise<void> {
   await settleLabour(orderId);
-  const items = await db.items.where('orderId').equals(orderId).toArray();
-  for (const r of labourRenames(items)) await db.items.update(r.id, r.patch);
+  const [order, items] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray()]);
+  // v1.45 (#40): each group's labour charge named by its own parts.
+  for (const lines of order ? linesByGroup(order, items) : [items]) for (const r of labourRenames(lines)) await db.items.update(r.id, r.patch);
 }

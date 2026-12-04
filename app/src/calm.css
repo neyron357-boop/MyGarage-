@@ -1600,3 +1600,57 @@ html.desk .add-kbd {
   box-shadow: inset 0 0 0 1px var(--app-label-3);
   border-radius: 4px;
 }
+
+/* ================= 20. The job's groups of lines (v1.45, the owner's note #40) ================= */
+/* Tabs over the lines (the board's capsules), «＋» at the row's end: one row on an iPhone 12 — the tabs scroll sideways under
+   their fade, «＋» stays where the thumb finds it. */
+.lg-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  min-width: 0;
+}
+.lg-tabs {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+/* The row of tabs ends where its box ends (its -2 px margins let the open tab's pill run under «＋»). */
+.lg-tabs .scroll-tabs {
+  margin-inline: 0;
+}
+/* No fade at the end of this row: «＋» stands right after the last tab (the fade cut the open tab under it). */
+html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented]),
+html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
+  -webkit-mask-image: none;
+  mask-image: none;
+  padding-right: 2px;
+}
+.lg-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+/* Its sum after its name — quieter, the same colour (on the dark pill too). */
+.lg-tab-sum {
+  font-size: 13px;
+  font-weight: 500;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+.lg-tab-on,
+.lg-tab-more {
+  flex-shrink: 0;
+}
+.lg-tab-more {
+  margin-left: -2px;
+  opacity: 0.7;
+}
+.lg-add {
+  flex: 0 0 auto;
+}
+.ask-row.lg-remove,
+.ask-row.lg-remove .ask-check {
+  color: var(--mantine-color-red-7);
+}

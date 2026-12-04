@@ -1,6 +1,7 @@
 import { bodyShapeOf, orderMarks, partLabelKey, partOfMark } from '../domain/carBody';
 import { liveLines } from '../domain/flow';
 import { liveOptions, optionItems, optionName } from '../domain/quoteOptions';
+import { groupName, groupQuote, groupsOf } from '../domain/lineGroups';
 import { Document, Font, Image, Page, pdf, StyleSheet, Text, View } from '@react-pdf/renderer';
 import type { ReactNode } from 'react';
 import { db } from '../db/db';
@@ -442,19 +443,23 @@ export async function renderQuoteOptions(orderId: string, ids?: string[]): Promi
 }
 
 /** Quotation of the job's current lines (quick path), before the invoice is issued. */
-export async function renderQuotation(orderId: string): Promise<Blob> {
+export async function renderQuotation(orderId: string, group?: string): Promise<Blob> {
   const b = (await loadOrderBundle(orderId))!;
-  // The lines that count — not the unconfirmed ones (v0.88).
-  const { rows, totals } = quoteOf(liveLines(b.items));
+  // The lines that count — not the unconfirmed ones (v0.88). v1.45 (#40): a job with groups — the group asked for (the tab it was
+  // printed from: «печатаются позиции именно той группы»), its number «419-2» and its name under it.
+  const groups = groupsOf(b.order);
+  const k = group && groups.length > 1 ? groups.findIndex((g) => g.id === group) : -1;
+  const { rows, totals } = quoteOf(k >= 0 ? groupQuote(b.order, b.items, group!) : liveLines(b.items));
   const now = nowIso();
   return render((fam) => (
-    <Document title={`Quotation ${b.order.number}`}>
+    <Document title={`Quotation ${b.order.number}${k >= 0 ? `-${k + 1}` : ''}`}>
       <QuotationDocument
         fam={fam}
         settings={b.settings}
         customer={b.customer}
         vehicle={b.vehicle}
-        number={String(b.order.number)}
+        number={k >= 0 ? `${b.order.number}-${k + 1}` : String(b.order.number)}
+        option={k >= 0 ? groupName(groups[k], k + 1, 'en') : undefined}
         date={now}
         validUntil={addDays(now, b.settings.estimateValidityDays)}
         rows={rows}

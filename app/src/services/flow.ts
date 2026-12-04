@@ -5,6 +5,7 @@ import { nowIso } from '../domain/dates';
 import { flowStage, isToSend, jobPhase, nothingToBill, stepToward, type Phase } from '../domain/flow';
 import { discountBase, discountLines, grossOf } from '../domain/discount';
 import { activeInvoice, canAmendInvoice } from '../domain/invoice';
+import { asideFixes } from '../domain/lineGroups';
 import { byPosition, canReprice, isAwaitingClient, itemAmounts, unitGrossPrice } from '../domain/items';
 import { canCloseUnpaid, canReopen, checkTransition, partsReady, reopenStage } from '../domain/stages';
 import type { DecisionVia, Order, OrderItem, SendVia, Stage } from '../domain/types';
@@ -37,8 +38,23 @@ async function hop(orderId: string, to: Stage): Promise<boolean> {
   }
 }
 
+/**
+ * The job's groups kept to their rule (v1.45, domain/lineGroups.ts): a draft of a group that is not the job's — aside, a line of the
+ * job's group — not (a line back from the bin or «Отменить» after another group was chosen). Silent: no journal, only the flags.
+ */
+export async function settleGroups(orderId: string): Promise<void> {
+  const order = await db.orders.get(orderId);
+  if (!order?.lineGroups?.length) return;
+  const fixes = asideFixes(order, await db.items.where('orderId').equals(orderId).toArray());
+  if (!fixes.length) return;
+  await db.transaction('rw', db.items, async () => {
+    for (const f of fixes) await db.items.update(f.id, { unconfirmed: f.unconfirmed });
+  });
+}
+
 /** Put the job on the stage its lines, answers and parts call for (in several hops if needed). */
 export async function syncStage(orderId: string): Promise<void> {
+  await settleGroups(orderId);
   for (let n = 0; n < 5; n++) {
     const b = await loadOrderBundle(orderId);
     if (!b) return;
@@ -355,7 +371,8 @@ export async function removeLines(itemIds: string[]): Promise<OrderItem[]> {
  * confirmed — a draft as any other, it goes with the next quote. Not after the invoice (as any line's change).
  */
 export async function setUnconfirmed(itemIds: string[], on: boolean): Promise<void> {
-  const items = (await db.items.bulkGet(itemIds)).filter((i): i is OrderItem => !!i && i.approvalState === 'draft' && i.kind !== 'discount' && !!i.unconfirmed !== on);
+  // (Not a line of a group aside (v1.45): it is out of the totals by its group — chosen with it.)
+  const items = (await db.items.bulkGet(itemIds)).filter((i): i is OrderItem => !!i && i.approvalState === 'draft' && i.kind !== 'discount' && i.unconfirmed !== 'group' && !!i.unconfirmed !== on);
   if (!items.length) return;
   const orderId = items[0].orderId;
   if (activeInvoice(await db.invoices.where('orderId').equals(orderId).toArray())) throw new AppError('err.invoiceExists');

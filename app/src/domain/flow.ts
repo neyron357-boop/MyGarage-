@@ -25,7 +25,12 @@ const billable = (i: OrderItem) => i.kind !== 'discount';
 /**
  * A draft the garage has not confirmed yet (v0.88): shown on the job, out of the quote, the invoice and every total.
  */
-export const isUnconfirmed = (i: Pick<OrderItem, 'approvalState' | 'unconfirmed'>): boolean => i.approvalState === 'draft' && !!i.unconfirmed;
+export const isUnconfirmed = (i: Pick<OrderItem, 'approvalState' | 'unconfirmed'>): boolean => i.approvalState === 'draft' && i.unconfirmed === true;
+/**
+ * A draft of a group that is not the job's (v1.45, domain/lineGroups.ts): out of every total like an unconfirmed line, shown on its
+ * own group's tab — not marked «?» there.
+ */
+export const isAside = (i: Pick<OrderItem, 'approvalState' | 'unconfirmed'>): boolean => i.approvalState === 'draft' && i.unconfirmed === 'group';
 /** A draft that goes to the customer with the next quote (not an unconfirmed one). */
 export const isToSend = (i: Pick<OrderItem, 'approvalState' | 'unconfirmed'>): boolean => i.approvalState === 'draft' && !i.unconfirmed;
 

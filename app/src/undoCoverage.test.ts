@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
  * (`ConfirmModal` / `onConfirm`). A new place without either fails here; a place that rightly has neither is listed below with why.
  */
 
-const WRITES = ['addPayment', 'closeUnpaid', 'leaveOnDebt', 'addExpense', 'addIncome', 'payCredit', 'paySupplier', 'addCashMovement', 'closeCashDay', 'answerLines', 'approveAll', 'refuseAll', 'repriceLine', 'updateEntry', 'setDiscount', 'amendInvoice', 'quickInvoice', 'duplicateJob', 'takeFromStock', 'returnToStock', 'paySalary', 'addDeduction'];
+const WRITES = ['addPayment', 'closeUnpaid', 'leaveOnDebt', 'addExpense', 'addIncome', 'payCredit', 'paySupplier', 'addCashMovement', 'closeCashDay', 'answerLines', 'approveAll', 'refuseAll', 'repriceLine', 'updateEntry', 'setDiscount', 'amendInvoice', 'quickInvoice', 'duplicateJob', 'takeFromStock', 'returnToStock', 'paySalary', 'addDeduction', 'chooseLineGroup', 'moveToGroup', 'copyToGroup', 'removeLineGroup'];
 const SAFE = /undoToast|undoGone|undoCredit|undoable|ConfirmModal|onConfirm|setConfirm|setFinish|setAmend|setRefuse/;
 /** Places with neither, and why. */
 const ALLOWED: Record<string, string> = {

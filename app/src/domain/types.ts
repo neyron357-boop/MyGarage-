@@ -379,6 +379,19 @@ export interface ImportedFrom {
   twins?: { jobId: string; jobNo: string }[];
 }
 
+/**
+ * A group of a job's lines (v1.45, the owner's note #40: «наверху вкладочки групп, первая текущая, и кнопка плюс… создаёт вторую
+ * группу с пустыми позициями… позиции можно перемещать / копировать между группами… убрать кнопку «Варианты», вместо этого это
+ * группы… переключил на вкладку другой группы и нажал на печать сметы — печатаются позиции именно той группы»; his choice 04/12:
+ * alternatives — one group is the job's, the others wait aside). Its lines say it (`OrderItem.group`).
+ */
+export interface LineGroup {
+  id: string;
+  /** As typed («Оригинал», «Копия»); empty — «Группа 1», «Group 1». */
+  name: string;
+  createdAt: string;
+}
+
 /** One option of a job's quote (v0.90, #72): its name and which of the job's lines it has. */
 export interface QuoteOption {
   id: string;
@@ -489,6 +502,13 @@ export interface Order {
    * lines themselves stay on the job as they are (domain/quoteOptions.ts).
    */
   quoteOptions?: QuoteOption[];
+  /**
+   * The job's groups of lines in their tabs' order (v1.45, #40; the first one too, once there are two) — domain/lineGroups.ts.
+   * None or one — the job is its lines, as always.
+   */
+  lineGroups?: LineGroup[];
+  /** The group that is the job's (v1.45): its lines count — quote, «Готово», invoice, money; the others wait aside. None — the first. */
+  groupOn?: string;
   /** Made by itself of a customer's request in WhatsApp (v0.90, #69): the chat and its last message then — not twice. */
   fromChat?: { chat: string; msg: string };
   /**
@@ -986,8 +1006,15 @@ export interface OrderItem {
    * Not confirmed yet (v0.88, the owner: «отмечать позиции как неподтверждённые, чтобы они не попадали в смету или
    * инвойс пока»): a draft kept on the job — out of the quote, the invoice and every total (domain/flow.ts `liveLines`)
    * until it is confirmed. A draft only (services/estimate.ts `setUnconfirmed`).
+   * v1.45 — `'group'`: a draft of a group of the job that is not the chosen one (domain/lineGroups.ts): out of every total the
+   * same way; the person's own «?» (`true`) kept apart from it.
    */
-  unconfirmed?: true;
+  unconfirmed?: true | 'group';
+  /**
+   * The job's group of lines it is in (v1.45, the owner's note #40: «вкладочки групп… позиции можно перемещать / копировать
+   * между группами… вместо «Варианты»»); none — the first group (domain/lineGroups.ts).
+   */
+  group?: string;
   /**
    * v1.24: the part taken off the garage's own stock (`StockPart`, domain/stock.ts) — which one and how many pieces; not bought
    * for this job. A line refused, cancelled or deleted gives them back by itself (the stock's «left» is counted from these).

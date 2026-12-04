@@ -7,7 +7,8 @@ import { nowIso } from '../domain/dates';
 import { labourWords, workOfParts } from '../domain/labourName';
 import { labourGuess, type LabourJob } from '../domain/labourPrice';
 import { isLabourCharge } from '../domain/linePrices';
-import type { OrderItem } from '../domain/types';
+import type { Order, OrderItem } from '../domain/types';
+import { chosenGroup, groupsOf, hasGroups, linesByGroup } from '../domain/lineGroups';
 import { getSettings } from './settings';
 
 /*
@@ -102,11 +103,22 @@ export function onLabourGone(f: (orderId: string, itemId: string) => void): () =
   return () => goneListeners.delete(f);
 }
 
-/** The job wants a labour charge the app adds: open, no invoice, parts and no work of its own, not taken off by hand. */
-export async function wantsLabour(orderId: string): Promise<boolean> {
-  const [order, items, invoices] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray(), db.invoices.where('orderId').equals(orderId).toArray()]);
+/**
+ * The job wants a labour charge the app adds: open, no invoice, parts and no work of its own, not taken off by hand. v1.45 (#40): of
+ * a group — its lines as if it were the job's (each alternative its own labour); none — the job's group.
+ */
+export async function wantsLabour(orderId: string, group?: string): Promise<boolean> {
+  const [order, all, invoices] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray(), db.invoices.where('orderId').equals(orderId).toArray()]);
   if (!order || order.labourOff || order.imported || order.stage === 'closed' || order.stage === 'cancelled' || activeInvoice(invoices)) return false;
+  const items = linesOfGroup(order, all, group);
   return partsOf(items).length > 0 && !items.some(isCharge) && !anyOwnWork(items);
+}
+
+/** The lines of a group as if it were the job's (v1.45); a job with no groups — all its lines. */
+function linesOfGroup(order: Order, items: OrderItem[], group?: string): OrderItem[] {
+  if (!hasGroups(order)) return items;
+  const at = groupsOf(order).findIndex((g) => g.id === (group ?? chosenGroup(order)));
+  return linesByGroup(order, items)[Math.max(0, at)];
 }
 
 /**
@@ -130,8 +142,14 @@ export async function placeLabourLast(orderId: string): Promise<void> {
  * labour). Not on a closed job or after the invoice.
  */
 export async function settleLabour(orderId: string): Promise<void> {
-  const [order, items, invoices] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray(), db.invoices.where('orderId').equals(orderId).toArray()]);
+  const [order, all, invoices] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray(), db.invoices.where('orderId').equals(orderId).toArray()]);
   if (!order || order.stage === 'closed' || order.stage === 'cancelled' || activeInvoice(invoices)) return;
+  // Each group its own labour charge (v1.45, #40): the rules below on its lines, as if it were the job's.
+  for (const items of linesByGroup(order, all)) await settleIn(order, items);
+}
+
+async function settleIn(order: Order, items: OrderItem[]): Promise<void> {
+  const orderId = order.id;
   const charges = items.filter(isCharge);
   if (!charges.length) return;
   const parts = partsOf(items);
@@ -143,7 +161,8 @@ export async function settleLabour(orderId: string): Promise<void> {
     await db.transaction('rw', db.items, db.orders, async () => {
       await db.items.delete(lone.id);
       const { autoLabour: _own, labourGuess: _guess, ...kept } = lone;
-      await db.orders.update(orderId, { removedLines: withRemoved(order, [kept as OrderItem], nowIso()) });
+      // (read again: another group's labour charge may have gone into the bin a moment ago)
+      await db.orders.update(orderId, { removedLines: withRemoved((await db.orders.get(orderId)) ?? order, [kept as OrderItem], nowIso()) });
     });
     goneListeners.forEach((f) => f(orderId, lone.id));
     return;

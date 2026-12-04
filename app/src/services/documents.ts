@@ -1,6 +1,7 @@
 import { db } from '../db/db';
 import { invoiceBuyer, invoicePaidAt } from '../domain/invoice';
 import { formatPlate } from '../domain/plates';
+import { groupsOf } from '../domain/lineGroups';
 import type { Media, MediaOwner, Vehicle } from '../domain/types';
 import { AppError } from './errors';
 import { downloadBlob } from './backup';
@@ -90,11 +91,16 @@ export async function jobCardPdf(orderId: string): Promise<PdfFile> {
   return { blob: await renderJobCard(orderId), filename: documentFileName('Job card', await carOf(orderId)) };
 }
 
-/** Quotation of the job's current lines (quick path). Not stored: it changes with the lines. */
-export async function quotationPdf(orderId: string): Promise<PdfFile> {
+/**
+ * Quotation of the job's current lines (quick path). Not stored: it changes with the lines. v1.45 (#40): `group` — that group's lines
+ * (the tab it was printed from), «Quotation 419-2».
+ */
+export async function quotationPdf(orderId: string, group?: string): Promise<PdfFile> {
   const order = await db.orders.get(orderId);
   if (!order) throw new AppError('err.notFound');
-  return { blob: await (await pdf()).renderQuotation(orderId), filename: documentFileName('Quotation', await carOf(orderId)) };
+  const groups = groupsOf(order);
+  const k = group && groups.length > 1 ? groups.findIndex((g) => g.id === group) : -1;
+  return { blob: await (await pdf()).renderQuotation(orderId, group), filename: documentFileName(k >= 0 ? `Quotation ${order.number}-${k + 1}` : 'Quotation', await carOf(orderId)) };
 }
 
 /** The quote's options (v0.90, #72): a page each; `ids` — only those (one option — «Quotation 434-2»). */

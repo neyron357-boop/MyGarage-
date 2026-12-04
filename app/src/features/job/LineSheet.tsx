@@ -144,10 +144,13 @@ export function LineSheet({
   onClose,
   onDelete,
   suggestions,
+  group,
 }: {
   b: OrderBundle;
   kind: LineKind;
   item?: OrderItem;
+  /** v1.45 (#40): the group of lines open on the job — a new line goes into it. */
+  group?: string;
   opened: boolean;
   onClose: () => void;
   onDelete?: () => void;
@@ -303,9 +306,9 @@ export function LineSheet({
         await updateItem(item.id, patch);
         if (status && status !== partStateOf(item)) await setProcurement(item.id, { status });
       } else {
-        itemId = (await addItem(b.order.id, { kind: lineKind, block: 'A', ...patch, procurementStatus: status })).id;
+        itemId = (await addItem(b.order.id, { kind: lineKind, block: 'A', ...patch, procurementStatus: status, ...(group ? { group } : {}) })).id;
         // A job's first part brings its labour charge (v0.90, #70); it stays last of the lines.
-        await ensureLabourLine(b.order.id);
+        await ensureLabourLine(b.order.id, group);
       }
       const before = item?.mediaIds ?? [];
       if (itemId && (fresh.length || kept.length !== before.length)) await setLinePhotos(itemId, kept, fresh.map((p) => p.file));

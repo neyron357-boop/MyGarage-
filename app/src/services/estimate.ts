@@ -39,6 +39,7 @@ import { typedOwnName } from '../domain/labourName';
 import { nameCount, qtyShort } from '../domain/sides';
 import { tidyDetail } from '../domain/lineDetail';
 import { lineChangeOf } from '../domain/jobHistory';
+import { newLinePlace } from '../domain/lineGroups';
 
 export type NewItem = Partial<OrderItem> & Pick<OrderItem, 'kind' | 'block'>;
 
@@ -61,6 +62,16 @@ export async function addItem(orderId: string, input: NewItem): Promise<OrderIte
     createdAt: now,
   };
   if (!item.titleRu?.trim() && !item.titleEn?.trim()) throw new AppError('err.titleRequired');
+  // v1.45 (#40): a job with groups — the group of the tab it was added on (`input.group`), else the job's; aside if not the job's.
+  // The discount is the job's, of no group.
+  delete item.group;
+  if (item.unconfirmed === 'group') delete item.unconfirmed;
+  const order = item.kind === 'discount' ? undefined : await db.orders.get(orderId);
+  const place = order ? newLinePlace(order, input.group) : null;
+  if (place) {
+    item.group = place.group;
+    if (place.unconfirmed && !item.unconfirmed) item.unconfirmed = place.unconfirmed;
+  }
   Object.assign(item, capitals(item, item));
   // How many the name says, put at once — no question (v0.85, the owner: «LINK ROD LEFT AND RIGHT — это уже 2»).
   const said = qtyShort(item);
@@ -84,8 +95,9 @@ export async function addItem(orderId: string, input: NewItem): Promise<OrderIte
  * named by the parts and priced by the history (services/labourLine.ts) — and kept last of the lines. A line added by hand
  * calls it (the quick sheet, a line's card); the documents carried over, the demo and the services' own work do not.
  */
-export async function ensureLabourLine(orderId: string): Promise<OrderItem | undefined> {
-  const added = (await wantsLabour(orderId)) ? await addItem(orderId, { kind: 'labor', block: 'A', qty: 1, titleEn: await usualLabourWords(), autoLabour: true }) : undefined;
+export async function ensureLabourLine(orderId: string, group?: string): Promise<OrderItem | undefined> {
+  // v1.45 (#40): of the group the lines were added to (each alternative its own labour); none — the job's.
+  const added = (await wantsLabour(orderId, group)) ? await addItem(orderId, { kind: 'labor', block: 'A', qty: 1, titleEn: await usualLabourWords(), autoLabour: true, ...(group ? { group } : {}) }) : undefined;
   await placeLabourLast(orderId);
   return added;
 }
@@ -95,14 +107,14 @@ export async function ensureLabourLine(orderId: string): Promise<OrderItem | und
  * `prices[k]` — the k-th line's price from the garage's history (this car, customer, model…), when it had one: the
  * template's own price is a starting figure, not the garage's. The job's labour charge stays last (`ensureLabourLine`).
  */
-export async function addTemplate(orderId: string, templateId: string, block: Block = 'A', prices: (Pick<OrderItem, 'unitPriceFils'> & Partial<Pick<OrderItem, 'unitGrossFils' | 'vatRateBp'>>)[] = []): Promise<OrderItem[]> {
+export async function addTemplate(orderId: string, templateId: string, block: Block = 'A', prices: (Pick<OrderItem, 'unitPriceFils'> & Partial<Pick<OrderItem, 'unitGrossFils' | 'vatRateBp'>>)[] = [], group?: string): Promise<OrderItem[]> {
   const t = await db.jobTemplates.get(templateId);
   if (!t) throw new AppError('err.notFound');
   const out: OrderItem[] = [];
   for (const [k, ti] of t.items.entries()) {
-    out.push(await addItem(orderId, { ...ti, ...(prices[k]?.unitPriceFils ? prices[k] : {}), block: block === 'A' ? ti.block : block, templateId }));
+    out.push(await addItem(orderId, { ...ti, ...(prices[k]?.unitPriceFils ? prices[k] : {}), block: block === 'A' ? ti.block : block, templateId, ...(group ? { group } : {}) }));
   }
-  await ensureLabourLine(orderId);
+  await ensureLabourLine(orderId, group);
   return out;
 }
 

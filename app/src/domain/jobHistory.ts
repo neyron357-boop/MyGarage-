@@ -81,6 +81,11 @@ export type HistoryWhat =
   | 'quote'
   | 'options'
   | 'optionChosen'
+  | 'groupAdded'
+  | 'groupChosen'
+  | 'groupRemoved'
+  | 'linesMoved'
+  | 'linesCopied'
   | 'agreed'
   | 'declined'
   | 'invoice'
@@ -240,6 +245,20 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
         break;
       case 'quote_option_chosen':
         one('optionChosen');
+        break;
+      // v1.45 (#40): the job's groups of lines
+      case 'line_group_added':
+        one('groupAdded', { ref: String(num(p.n) ?? '') });
+        break;
+      case 'line_group_chosen':
+        one('groupChosen', { word: str(p.name) });
+        break;
+      case 'line_group_removed':
+        one('groupRemoved', { word: str(p.name) });
+        break;
+      case 'lines_moved':
+      case 'lines_copied':
+        one(e.type === 'lines_moved' ? 'linesMoved' : 'linesCopied', { fils: num(p.n), word: str(p.name) });
         break;
       case 'procurement':
         if (line) one('parts', { names: [line], word: p.back ? 'back' : p.status === 'stock' ? 'stock' : (str(p.status) as ProcurementStatus | undefined) });

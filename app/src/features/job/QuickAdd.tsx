@@ -67,7 +67,7 @@ function KindMark({ kind, unsure }: { kind: AutoKind; unsure?: boolean }) {
 /** Taps on the sheet's buttons keep the field's focus (and the keyboard): a mouse's press does not take it either. */
 const keep = (e: React.MouseEvent) => e.preventDefault();
 
-export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: OrderBundle; kind: QuickKind; opened: boolean; onClose: () => void; suggestions?: SuggestionSet }) {
+export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: { b: OrderBundle; kind: QuickKind; opened: boolean; onClose: () => void; suggestions?: SuggestionSet; /** v1.45 (#40): the group of lines open on the job — the new lines go into it. */ group?: string }) {
   const { t } = useTranslation();
   const uiLang = useLang();
   const { run } = useAction();
@@ -146,7 +146,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
         : s && s.price > 0 && takesPrice(lineKind, s.from)
           ? { unitPriceFils: s.price, unitGrossFils: s.gross, ...(s.rate !== undefined ? { vatRateBp: s.rate } : {}) }
           : {};
-      const item = await addItem(b.order.id, { kind: lineKind, block: 'A', qty: heard?.qty && heard.qty > 1 ? heard.qty : 1, ...titles, ...price, ...(guess && !guess.sure ? { autoKind: true as const } : {}) });
+      const item = await addItem(b.order.id, { kind: lineKind, block: 'A', qty: heard?.qty && heard.qty > 1 ? heard.qty : 1, ...titles, ...price, ...(guess && !guess.sure ? { autoKind: true as const } : {}), ...(group ? { group } : {}) });
       // In sight as soon as it is on the job (v1.40.3, the iPhone recording of 03/12: the line showed 0.13 s after Enter,
       // its chip here 0.43 s — it waited for the labour charge's price, read from the whole history).
       haptic('light');
@@ -154,7 +154,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
       // v1.06: bought for this car before (an invoice) — its cost and supplier on the line, as a tap on its price would put them.
       if (s?.bought && lineKind === 'part') await takeHistoryPrice(item.id, s.bought.point);
       // A job's first part brings its labour charge (v0.90, #70): last of the lines, named and priced by itself.
-      await ensureLabourLine(b.order.id);
+      await ensureLabourLine(b.order.id, group);
       await syncStage(b.order.id);
       forgetSuggestions();
       // A part: the app's own dictionary names it in English (and the garage's AI looks it up) — in the background.
@@ -230,7 +230,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions }: { b: Or
   const addTpl = (tpl: JobTemplate) => {
     focus();
     return run(async () => {
-      const lines = await addTemplate(b.order.id, tpl.id, 'A', tpl.items.map(historyPrice));
+      const lines = await addTemplate(b.order.id, tpl.id, 'A', tpl.items.map(historyPrice), group);
       await syncStage(b.order.id);
       forgetSuggestions();
       haptic('light');

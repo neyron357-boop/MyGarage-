@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { dubaiAt, dubaiDate, shiftDay } from '../domain/dates';
 import { byPosition } from '../domain/items';
-import { optionItems } from '../domain/quoteOptions';
+import { chosenGroup, groupQuote, groupsOf } from '../domain/lineGroups';
 import { requestPlan } from '../domain/waRequest';
 import { ensureSeed } from './seed';
 import { considerChat, makeRequestJob } from './waRequest';
@@ -43,11 +43,13 @@ describe('a job made of a WhatsApp request', () => {
     const customer = (await db.customers.get(order.customerId))!;
     expect([customer.name, customer.phone]).toEqual(['Sam Lee', '']);
     const items = (await db.items.where('orderId').equals(order.id).toArray()).sort(byPosition);
-    expect(items.map((i) => i.titleEn)).toEqual(['ENGINE MOUNT ORIGINAL', 'ENGINE MOUNT AFTERMARKET', 'LABOUR CHARGES: ENGINE MOUNT']);
-    const [a, b] = order.quoteOptions!;
-    expect([a.name, b.name]).toEqual(['Original', 'Aftermarket']);
-    expect(optionItems(items, a).map((i) => i.titleEn)).toEqual(['ENGINE MOUNT ORIGINAL', items[2].titleEn]);
-    expect(optionItems(items, b).map((i) => i.titleEn)).toEqual(['ENGINE MOUNT AFTERMARKET', items[2].titleEn]);
+    // v1.45 (#40): two groups — the original the job's, the copy aside; the labour charge in each.
+    expect(items.map((i) => i.titleEn)).toEqual(['ENGINE MOUNT ORIGINAL', 'ENGINE MOUNT AFTERMARKET', 'LABOUR CHARGES: ENGINE MOUNT', 'LABOUR CHARGES: ENGINE MOUNT']);
+    const [a, b] = groupsOf(order);
+    expect([a.name, b.name, chosenGroup(order)]).toEqual(['Original', 'Aftermarket', a.id]);
+    expect(groupQuote(order, items, a.id).map((i) => i.titleEn)).toEqual(['ENGINE MOUNT ORIGINAL', 'LABOUR CHARGES: ENGINE MOUNT']);
+    expect(groupQuote(order, items, b.id).map((i) => i.titleEn)).toEqual(['ENGINE MOUNT AFTERMARKET', 'LABOUR CHARGES: ENGINE MOUNT']);
+    expect(items.filter((i) => i.unconfirmed === 'group').map((i) => i.group)).toEqual([b.id, b.id]);
     // The same messages looked at again — not a second job.
     expect(await makeRequestJob(plan(), chat, true, '', 'false_x_AAA')).toBeUndefined();
   });

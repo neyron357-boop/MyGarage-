@@ -4,6 +4,7 @@ import { AiLineWork, AiMark } from '../ai/Ai';
 import { CarCheckPill } from '../ai/CarCheck';
 import { IconHelpCircle,
   IconStack2,
+  IconX,
   IconHistory,
   IconBrandWhatsapp,
   IconPlus,
@@ -76,7 +77,7 @@ import { dubaiDate, dubaiTime, dueShort, formatDate, hoursBetween, monthLong, sh
 import { notifications } from '@mantine/notifications';
 import { lockedMonthOf } from '../../domain/monthLock';
 import { discountBase } from '../../domain/discount';
-import { isToSend, isUnconfirmed, jobLines, liveLines, type Phase } from '../../domain/flow';
+import { isAside, isToSend, isUnconfirmed, jobLines, liveLines, type Phase } from '../../domain/flow';
 import { liveOptions, optionGross, optionName, optionsToChoose } from '../../domain/quoteOptions';
 import { chooseQuoteOption, putQuoteOptions } from '../../services/quoteOptions';
 import type { QuoteOption } from '../../domain/types';
@@ -140,6 +141,9 @@ import { setJobQuiet } from '../../services/notify';
 import { ReminderSheet } from '../notify/ReminderSheet';
 import { OwnerCheckSheet } from './OwnerCheck';
 import { QuoteOptionsSheet } from './QuoteOptions';
+import { GroupMoveSheet, GroupSheet, GroupTabs } from './LineGroups';
+import { chosenGroup, groupGross, groupName, groupOf, groupsOf, switchOf } from '../../domain/lineGroups';
+import { addLineGroup, chooseLineGroup, removeLineGroup, restoreLineGroup } from '../../services/lineGroups';
 import { PartThumb } from './PartThumb';
 import { PartsBatchSheet } from './PartsBatch';
 import { scrollToTop, useStackBack } from '../../ui/stack';
@@ -874,6 +878,17 @@ export function JobPage() {
   const [params, setParams] = useSearchParams();
   const asked = params.get('tab');
   const tab = asked === 'notes' ? 'notes' : 'main';
+  // v1.45 (#40): the group of lines open on the job's tab — in the address too, without a step in the history; none — the job's own.
+  const askedGroup = params.get('group');
+  const pickGroup = (g: string) =>
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p);
+        next.set('group', g);
+        return next;
+      },
+      { replace: true },
+    );
   const openCustomerChat = useOpenChat();
   const openChat = () => b && openCustomerChat(b.customer.whatsapp || b.customer.phone);
   const pickTab = (v: string) => {
@@ -942,6 +957,10 @@ export function JobPage() {
     setPriceFor(i);
   };
   const shownSheet = sheet ?? lastSheet.current;
+  // v1.45 (#40): a group's sheet (its tab tapped again), picked lines to another group, the question before choosing a group.
+  const [groupSheet, setGroupSheet] = useState<string | null>(null);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [chooseAsk, setChooseAsk] = useState<string | null>(null);
   const [act, setAct] = useState<OrderItem | null>(null);
   const [more, setMore] = useState(false);
   const [finish, setFinish] = useState(false);
@@ -1083,7 +1102,13 @@ export function JobPage() {
   );
 
   // Lines moved by hand in edit mode (≡ at the row's end): the quote and the invoice list them so.
-  const sortIds = b ? jobLines(b.items).filter((i) => i.kind !== 'discount').map((i) => i.id) : [];
+  // v1.45 (#40): the job's groups — the open one's lines on the screen; the discount is the job's (on its own group's tab).
+  const lgGroups = b ? groupsOf(b.order) : [];
+  const lgOn = b ? chosenGroup(b.order) : '';
+  const openG = askedGroup && lgGroups.some((g) => g.id === askedGroup) ? askedGroup : lgOn;
+  const onChosen = openG === lgOn;
+  const inOpen = (i: OrderItem) => lgGroups.length < 2 || (i.kind === 'discount' ? onChosen : groupOf(i, lgGroups) === openG);
+  const sortIds = b ? jobLines(b.items).filter((i) => i.kind !== 'discount' && inOpen(i)).map((i) => i.id) : [];
   const sortGrip = useSortable(sortIds, (ids) => {
     if (orderId) void run(async () => (await reorderLines(orderId, ids), haptic('light')));
   });
@@ -1113,8 +1138,13 @@ export function JobPage() {
   const billTo = inv && invoiceBuyer(inv.buyer, c);
   const due = Math.max(0, bundleAmountDue(b));
   const live = liveLines(b.items);
-  // On the screen also the unconfirmed lines (v0.88) — out of every total, the quote and the invoice.
-  const listed = jobLines(b.items);
+  // On the screen also the unconfirmed lines (v0.88) — out of every total, the quote and the invoice. v1.45: of the group open.
+  const listed = jobLines(b.items).filter(inOpen);
+  const multi = lgGroups.length > 1;
+  const groupLabel = (id: string) => {
+    const k = Math.max(0, lgGroups.findIndex((g) => g.id === id));
+    return groupName(lgGroups[k], k + 1, lang);
+  };
   const lines = listed.filter((i) => i.kind !== 'discount');
   // The marks' column (v1.20.2, design audit 01/12, З2) only when a line has a mark: on a quote not sent yet every line is a
   // plain draft, and the empty 28 pt column pushed the names into three lines. Once one line has a mark, every line keeps
@@ -1128,7 +1158,7 @@ export function JobPage() {
   );
   const discounts = live.filter((i) => i.kind === 'discount');
   // Refused by the customer — those not brought back from the bin (v0.70).
-  const refusedLines = b.items.filter((i) => i.approvalState === 'declined' && !i.restoredAt);
+  const refusedLines = b.items.filter((i) => i.approvalState === 'declined' && !i.restoredAt && inOpen(i));
   const waiting = b.items.filter(isAwaitingClient);
   const sum = sumAmounts(live.map(itemAmounts));
   // A line with no price yet: «+ Цена» on it; one that goes with the quote stops it (an unconfirmed one does not).
@@ -1206,9 +1236,10 @@ export function JobPage() {
   // A tap adds a line with its price — said, with «Отменить» (v1.18.4, stress audit Б8: nothing said, nothing to take it back).
   const quickAdd = (s: Suggestion) =>
     run(async () => {
-      const added = await addItem(oid, { kind: 'labor', block: 'A', titleRu: s.titleRu || undefined, titleEn: s.titleEn || undefined, qty: 1, unitPriceFils: s.price, unitGrossFils: s.gross, ...(s.rate !== undefined ? { vatRateBp: s.rate } : {}) });
+      // v1.45 (#40): into the group open on the screen.
+      const added = await addItem(oid, { kind: 'labor', block: 'A', titleRu: s.titleRu || undefined, titleEn: s.titleEn || undefined, qty: 1, unitPriceFils: s.price, unitGrossFils: s.gross, ...(s.rate !== undefined ? { vatRateBp: s.rate } : {}), ...(multi ? { group: openG } : {}) });
       // The labour charge stays last of the lines (v0.90, #70).
-      await ensureLabourLine(oid);
+      await ensureLabourLine(oid, multi ? openG : undefined);
       await syncStage(oid);
       haptic('light');
       undoToast(t('job.addedLine', { name: lineName(added.titleEn || added.titleRu || '') }), t('common.undo'), () => void run(async () => (await removeLines([added.id]), await syncStage(oid))));
@@ -1281,8 +1312,8 @@ export function JobPage() {
         ? { label: t('job.agreed'), icon: IconCheck, color: 'green', full: false, onCommit: () => void run(async () => (await answerOne(i, 'approve', t), haptic('success'))) }
         : i.approvalState === 'approved'
           ? { label: i.done ? t('job.lineUndone') : t('job.lineDone'), icon: i.done ? IconArrowBackUp : IconChecks, color: i.done ? 'gray' : 'green', full: false, onCommit: () => void run(async () => (await lineDone(i.id, !i.done), haptic(i.done ? 'light' : 'success'))) }
-          : i.approvalState === 'draft' && i.kind !== 'discount'
-            ? // A draft (v0.88): not confirmed yet — out of the quote and the invoice; again — confirmed.
+          : i.approvalState === 'draft' && i.kind !== 'discount' && !isAside(i)
+            ? // A draft (v0.88): not confirmed yet — out of the quote and the invoice; again — confirmed. (Not a line of a group aside.)
               isUnconfirmed(i)
               ? { label: t('job.confirm'), icon: IconCheck, color: 'green', full: false, onCommit: () => void run(async () => (await setUnconfirmed([i.id], false), haptic('success'))) }
               : { label: t('job.unconfirm'), icon: IconHelpCircle, color: 'yellow', full: false, onCommit: () => void run(async () => (await setUnconfirmed([i.id], true), haptic('light'))) }
@@ -1668,10 +1699,12 @@ export function JobPage() {
   }
   // The day the car came (v0.53): a job typed in later is put on the day it was.
   if (open && phase !== 'booked' && !lockedMonth) tiles.push({ key: 'day', icon: IconCalendar, onClick: () => setDayOpen(true) });
-  if (inv) tiles.push({ key: 'invoice', icon: IconFileInvoice, onClick: () => void run(async () => openPdf(await invoicePdf(inv.id))) });
+  // v1.45 (#40, «переключил на вкладку другой группы и нажал на печать сметы или инвойса — печатаются позиции именно той группы»):
+  // the invoice is the job's group's — on its tab; another group's tab prints that group's quote.
+  if (inv && onChosen) tiles.push({ key: 'invoice', icon: IconFileInvoice, onClick: () => void run(async () => openPdf(await invoicePdf(inv.id))) });
   // One file for the customer (v1.36, the owner: «два отдельных заказа и инвойса… один файл»): the statement, then the invoices.
-  if (inv) tiles.push({ key: 'statement', icon: IconFileDollar, color: 'violet', onClick: () => setStatementOpen(true) });
-  else if (live.length) tiles.push({ key: 'quote', icon: IconFileTypePdf, onClick: () => void run(async () => openPdf(await quotationPdf(oid))) });
+  if (inv && onChosen) tiles.push({ key: 'statement', icon: IconFileDollar, color: 'violet', onClick: () => setStatementOpen(true) });
+  else if (multi ? lines.length : live.length) tiles.push({ key: 'quote', icon: IconFileTypePdf, onClick: () => void run(async () => openPdf(await quotationPdf(oid, multi ? openG : undefined))) });
   if (inv || hasAgreed) tiles.push({ key: 'report', icon: IconClipboardCheck, color: 'green', onClick: report });
   if (open && !inv && !reissue) tiles.push({ key: 'prepay', icon: IconCash, color: 'green', onClick: () => setPay('prepayment') });
   // Money back (v0.99, audit С35): from here — the payment sheet no longer has «Оплата · Предоплата · Возврат» on top,
@@ -1923,6 +1956,46 @@ export function JobPage() {
       </Button>
     );
 
+  // v1.45 (#40): the customer chose this group — its lines the job's. Nothing he was told of in the group that was: at once, with
+  // «Отменить»; else asked first (those lines become drafts again).
+  const chooseGroup = (g: string) =>
+    run(async () => {
+      const name = groupLabel(g);
+      const r = await chooseLineGroup(oid, g);
+      setChooseAsk(null);
+      setGroupSheet(null);
+      haptic('success');
+      if (r.told) notifications.show({ color: 'green', message: t('lg.chosenToast', { name }) });
+      else undoToast(t('lg.chosenToast', { name }), t('common.undo'), () => void run(() => chooseLineGroup(oid, r.from)));
+    });
+  const askChoose = (g: string) => {
+    const s = switchOf(b.order, b.items);
+    if (s.back.length + s.revise.length) setChooseAsk(g);
+    else void chooseGroup(g);
+  };
+  const printGroup = (g: string) => run(async () => openPdf(await quotationPdf(oid, g)));
+  const dropGroup = (g: string) =>
+    run(async () => {
+      const name = groupLabel(g);
+      const gone = await removeLineGroup(oid, g);
+      setGroupSheet(null);
+      if (openG === g) pickGroup(lgOn);
+      haptic('light');
+      undoToast(t('lg.removed', { name }), t('common.undo'), () => void run(() => restoreLineGroup(gone)));
+    });
+  // Another group's tab, lines still changeable: its PDF and «Выбрать · сумма» (the job's own steps act on the job's group).
+  if (multi && !onChosen && editable)
+    bar = (
+      <Group gap={10} wrap="nowrap">
+        <ActionIcon variant="default" size={48} radius="xl" className="bar-round" aria-label={t('lg.pdf')} title={t('lg.pdf')} loading={busy} disabled={!lines.length} onClick={() => void printGroup(openG)} data-group-pdf-bar>
+          <IconFileTypePdf size={22} stroke={1.9} />
+        </ActionIcon>
+        <Button loading={busy} disabled={!lines.length} leftSection={<IconCheck size={18} />} onClick={() => askChoose(openG)} style={{ flex: 1, minWidth: 0 }} data-group-choose-bar>
+          {t('lg.chooseN', { sum: formatAed(groupGross(b.order, b.items, openG)) })}
+        </Button>
+      </Group>
+    );
+
   // Picking lines: the bar becomes Cancel · All · Delete N. Drafts go at once (with Undo); lines the
   // customer was told are confirmed first — they stay in the history as cancelled.
   const pickedLines = picked ? lines.filter((i) => picked.has(i.id) && canPick(i)) : [];
@@ -1950,9 +2023,16 @@ export function JobPage() {
   if (picking)
     bar = (
       <Group gap={10} wrap="nowrap">
-        <Button variant="default" onClick={() => setPicked(null)} style={{ flex: '0 0 auto' }}>
-          {t('common.cancel')}
-        </Button>
+        {/* v1.45: on a phone a round «×» — beside «Все», the parts', «В группу», «?» and «Удалить» the word did not fit an iPhone 12. */}
+        {phone ? (
+          <ActionIcon size={44} radius="xl" variant="default" aria-label={t('common.cancel')} title={t('common.cancel')} onClick={() => setPicked(null)} style={{ flex: '0 0 auto' }} data-pick-cancel>
+            <IconX size={21} stroke={2} />
+          </ActionIcon>
+        ) : (
+          <Button variant="default" onClick={() => setPicked(null)} style={{ flex: '0 0 auto' }}>
+            {t('common.cancel')}
+          </Button>
+        )}
         <Button variant="default" onClick={() => setPicked(allPicked ? new Set() : new Set(lines.filter(canPick).map((i) => i.id)))} style={{ flex: '0 0 auto' }}>
           {allPicked ? t('job.pickNone') : t('job.pickAll')}
         </Button>
@@ -1961,7 +2041,13 @@ export function JobPage() {
             <IconTruckDelivery size={21} stroke={1.9} />
           </ActionIcon>
         )}
-        {pickedDrafts.length > 0 && (
+        {/* v1.45 (#40): the picked lines to another group — moved or copied. */}
+        {pickedLines.length > 0 && (
+          <ActionIcon size={44} radius="xl" variant="default" aria-label={t('lg.toGroup')} title={t('lg.toGroup')} onClick={() => setMoveOpen(true)} style={{ flex: '0 0 auto' }} data-pick-group>
+            <IconStack2 size={21} stroke={1.9} />
+          </ActionIcon>
+        )}
+        {pickedDrafts.length > 0 && onChosen && (
           <ActionIcon
             size={44}
             radius="xl"
@@ -1985,7 +2071,8 @@ export function JobPage() {
         >
           {/* Beside the parts' two buttons (v0.53) the words did not fit a phone: its symbol and the number. */}
           {/* Nothing picked — «Удалить», not «Удалить · 0» (Л19). */}
-          {(pickedParts.length > 0 || pickedDrafts.length > 0) && phone ? pickedLines.length || null : pickedLines.length ? t('job.removeN', { n: pickedLines.length }) : t('job.more.remove')}
+          {/* v1.45: with «В группу» beside it — always, once a line is picked. */}
+          {pickedLines.length > 0 && phone ? pickedLines.length : pickedLines.length ? t('job.removeN', { n: pickedLines.length }) : t('job.more.remove')}
         </Button>
       </Group>
     );
@@ -2114,6 +2201,25 @@ export function JobPage() {
     </Box>
   );
 
+  // v1.45 (#40): the groups' tabs over the lines — once the job has lines to group (or two groups); not beside the options of before.
+  const groupsShown = !toChoose.length && !sentOptions.length && (multi || (editable && lines.length > 0));
+  const groupsRow = groupsShown ? (
+    <GroupTabs
+      b={b}
+      open={openG}
+      onOpen={pickGroup}
+      onEdit={(g) => (haptic('selection'), setGroupSheet(g))}
+      canAdd={editable}
+      onAdd={() =>
+        void run(async () => {
+          const g = await addLineGroup(oid);
+          haptic('light');
+          pickGroup(g.id);
+        })
+      }
+    />
+  ) : null;
+
   // The tabs and what they show: the job (its lines, money, next step) or its history — what happened, and the notes (v1.35).
   const panel = (
     <>
@@ -2137,7 +2243,9 @@ export function JobPage() {
     <>
     {phone && carCard}
 
-    {inv ? (
+    {groupsRow}
+
+    {inv && onChosen ? (
       <>
         <List>
           <ListRow
@@ -2216,13 +2324,13 @@ export function JobPage() {
           <List animate={!picking} className={marked ? 'job-lines job-lines-marked' : 'job-lines'}>
             {/* A long job comes in two steps (v0.56): its first lines with the screen, the rest a frame later. */}
             {/* Audit 27/11: the customer's WhatsApp answer to the quote, a proposal — one tap records it; first, above the lines, where it is seen. */}
-            {(phase === 'wait' || sentOptions.length > 0) && <CustomerAnswerRow orderId={oid} phone={c?.whatsapp || c?.phone} />}
+            {onChosen && (phase === 'wait' || sentOptions.length > 0) && <CustomerAnswerRow orderId={oid} phone={c?.whatsapp || c?.phone} />}
             {/* v0.98: a request's autopilot — its one next step (ask the suppliers, the quote ready). */}
-            {(phase === 'booked' || phase === 'look' || phase === 'price') && b.order.fromChat && <AutopilotRow b={b} onSend={toClient} />}
+            {onChosen && (phase === 'booked' || phase === 'look' || phase === 'price') && b.order.fromChat && <AutopilotRow b={b} onSend={toClient} />}
             {/* v1.10: suppliers asked in turn — whom it waits for, the next one and when, «Следующему сейчас» / «Стоп». */}
-            {!!b.order.askTurns?.length && <AskTurnsRow b={b} />}
+            {onChosen && !!b.order.askTurns?.length && <AskTurnsRow b={b} />}
             {/* v1.06 (the owner's dream): every part priced from what the garage paid for it for this car — the quote without waiting. */}
-            {editable && fromHistory > 0 && (
+            {onChosen && editable && fromHistory > 0 && (
               <ListRow
                 left={stateLeft(<IconHistory size={20} stroke={1.9} color="var(--mantine-color-teal-6)" aria-hidden />)}
                 title={
@@ -2256,7 +2364,7 @@ export function JobPage() {
             )}
             {/* Prices nobody typed, about to go to the customer (v1.18.7, stress audit Е12: the autopilot's quote went with the AI's and
                 the history's figures): how many, a tap — the first of them. */}
-            {phase === 'price' && editable && byApp.ai + byApp.history + byApp.reply > 0 && (
+            {onChosen && phase === 'price' && editable && byApp.ai + byApp.history + byApp.reply > 0 && (
               // v1.22.2: the wand of every figure the app set (not an alarm triangle — nothing is wrong), how many in the title, from
               // where under it; a tap — the lines, each lit for a moment where it stands (the first in the middle of the screen).
               <ListRow
@@ -2271,7 +2379,7 @@ export function JobPage() {
                 chevron
               />
             )}
-            {phase === 'price' && editable && !optionsSentAt && (
+            {onChosen && phase === 'price' && editable && !optionsSentAt && (
               <ListRow
                 left={stateLeft(<IconSend size={20} stroke={1.9} color="var(--mantine-color-grape-6)" aria-hidden />)}
                 title={
@@ -2281,7 +2389,7 @@ export function JobPage() {
                 }
               />
             )}
-            {sentAt && (
+            {onChosen && sentAt && (
               <ListRow
                 left={stateLeft(<IconHourglassHigh size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />)}
                 title={
@@ -2298,7 +2406,7 @@ export function JobPage() {
             )}
             {/* Lines added while the quote waits (the audit of 30/11, В1): said, and sent from here — «Согласен» answers only what
                 the customer saw. */}
-            {phase === 'wait' && editable && toAgree > 0 && (
+            {onChosen && phase === 'wait' && editable && toAgree > 0 && (
               <ListRow
                 left={stateLeft(<IconSend size={20} stroke={1.9} color="var(--mantine-color-grape-6)" aria-hidden />)}
                 title={
@@ -2331,22 +2439,20 @@ export function JobPage() {
         {editable && phase !== 'booked' && (
           // Under the lines: work, a part, a service (done by others, the garage pays) — then the discount and the copy.
           <AddBar onAdd={openQuick} flush={!lines.length}>
-            {lines.length > 0 && <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />}
+            {onChosen && lines.length > 0 && <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />}
             {/* v0.82 (#22, in «Копия»'s place — the copy is in its sheet): the parts to the suppliers that fit, by WhatsApp. */}
-            {parts.length > 0 && <AddExtra icon={IconTruck} label={t('ask.title')} word={t('ask.title')} onClick={() => setAskOpen(true)} />}
+            {onChosen && parts.length > 0 && <AddExtra icon={IconTruck} label={t('ask.title')} word={t('ask.title')} onClick={() => setAskOpen(true)} />}
             {/* Audit 27/11: the parts the suppliers offered — ordered in one tap («Заказать»). */}
-            {parts.some(buyable) && <AddExtra icon={IconShoppingCart} label={t('buy.title')} word={t('buy.title')} onClick={() => setBuyOpen(true)} />}
-            {parts.length > 0 && <AddExtra icon={IconUserCheck} label={t('job.more.owner')} word={t('job.more.owner')} onClick={() => setOwnerOpen(true)} />}
-            {/* v0.90 (#72): the quote's options — the original and the copy, with a part and without it. */}
-            {lines.length > 0 && !inv && <AddExtra icon={IconStack2} label={t('qo.title')} word={t('qo.tile')} onClick={() => setOptionsOpen(true)} />}
+            {onChosen && parts.some(buyable) && <AddExtra icon={IconShoppingCart} label={t('buy.title')} word={t('buy.title')} onClick={() => setBuyOpen(true)} />}
+            {onChosen && parts.length > 0 && <AddExtra icon={IconUserCheck} label={t('job.more.owner')} word={t('job.more.owner')} onClick={() => setOwnerOpen(true)} />}
+            {/* v0.90 (#72) «Варианты» — the job's groups of lines since v1.45 (#40: «убрать кнопку «Варианты», вместо этого это группы»). */}
           </AddBar>
         )}
-        {editable && phase === 'booked' && lines.length > 0 && (
-          // A booked car's quote (its lines brought in from a PDF): its discount too — "%" is the only way to one. Its
-          // options (v0.90): a request from WhatsApp comes with them (original or copy) — the prices go before the car.
+        {editable && phase === 'booked' && lines.length > 0 && onChosen && (
+          // A booked car's quote (its lines brought in from a PDF): its discount too — "%" is the only way to one. (Its options — the
+          // groups' tabs above, v1.45.)
           <div className="add-row">
             <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />
-            {!inv && <AddExtra icon={IconStack2} label={t('qo.title')} word={t('qo.tile')} onClick={() => setOptionsOpen(true)} />}
           </div>
         )}
         {(phase === 'look' || phase === 'price') && editable && quick.length > 0 && (
@@ -2365,8 +2471,8 @@ export function JobPage() {
           </div>
         )}
         {/* What did not go in WhatsApp (v1.18.7, Е2): red, with why and «Повторить». */}
-        <NotGoneRows orderId={b.order.id} />
-        {copies?.map((c) => {
+        {onChosen && <NotGoneRows orderId={b.order.id} />}
+        {onChosen && copies?.map((c) => {
           const also = live.filter((i) => c.copyOf?.itemIds?.includes(i.id));
           return also.length ? (
             <Text key={c.id} size="sm" c="orange.7" fw={600} mt="sm" data-also-in-copy={c.number}>
@@ -2374,7 +2480,19 @@ export function JobPage() {
             </Text>
           ) : null;
         })}
-        {live.length > 0 && (
+        {!onChosen && lines.length > 0 && (
+          // Another group's tab (v1.45): its own sum — not the job's, said so.
+          <Box mt="lg">
+            <List>
+              <ListRow
+                title={<Text span fw={700} inherit>{t('job.total')}</Text>}
+                subtitle={t('lg.aside')}
+                right={<Text fz={24} lh={1.1} data-group-total><Money fils={groupGross(b.order, b.items, openG)} display roll /></Text>}
+              />
+            </List>
+          </Box>
+        )}
+        {onChosen && live.length > 0 && (
           <Box mt="lg">
             <List>
               {toChoose.length ? (
@@ -2526,11 +2644,12 @@ export function JobPage() {
             onClose={() => setSheet(null)}
             onDelete={sheet?.item ? () => removeLine(sheet.item!) : undefined}
             suggestions={shownSheet ? suggestions?.[shownSheet.kind] : undefined}
+            group={multi ? openG : undefined}
           />
         )}
       </LazySheet>
       <LazySheet opened={!!quickKind} warm={editable}>
-        {(o) => <QuickAddSheet b={b} kind={quickKind ?? lastQuick.current} opened={o} onClose={() => setQuick(null)} suggestions={suggestions} />}
+        {(o) => <QuickAddSheet b={b} kind={quickKind ?? lastQuick.current} opened={o} onClose={() => setQuick(null)} suggestions={suggestions} group={multi ? openG : undefined} />}
       </LazySheet>
       <LazySheet opened={askOpen}>{(o) => <SupplierAskSheet b={b} opened={o} onClose={() => setAskOpen(false)} />}</LazySheet>
       <LazySheet opened={buyOpen}>{(o) => <BuySheet b={b} opened={o} onClose={() => setBuyOpen(false)} />}</LazySheet>
@@ -2585,6 +2704,34 @@ export function JobPage() {
           />
         )}
       </LazySheet>
+      {/* v1.45 (#40): a group's sheet; picked lines to another group; choosing a group the customer was told of another. */}
+      <SheetFor value={groupSheet}>
+        {(g, o) => <GroupSheet b={b} id={g} opened={o} onClose={() => setGroupSheet(null)} editable={editable} onChoose={() => askChoose(g)} onPdf={() => void printGroup(g)} onRemove={() => void dropGroup(g)} />}
+      </SheetFor>
+      <LazySheet opened={moveOpen}>
+        {(o) => (
+          <GroupMoveSheet
+            b={b}
+            lines={pickedLines}
+            opened={o}
+            onClose={() => setMoveOpen(false)}
+            onDone={(g) => {
+              setMoveOpen(false);
+              setPicked(null);
+              pickGroup(g);
+            }}
+          />
+        )}
+      </LazySheet>
+      <ConfirmModal
+        opened={!!chooseAsk}
+        onClose={() => setChooseAsk(null)}
+        title={t('lg.askTitle', { name: chooseAsk ? groupLabel(chooseAsk) : '' })}
+        confirmLabel={t('lg.askGo')}
+        onConfirm={() => chooseGroup(chooseAsk!).then(() => true)}
+      >
+        <Text size="sm">{t('lg.askBody', { from: groupLabel(lgOn), n: ((s) => s.back.length + s.revise.length)(switchOf(b.order, b.items)) })}</Text>
+      </ConfirmModal>
       <LazySheet opened={ownerOpen}>
         {(o) => <OwnerCheckSheet b={b} expenses={expenses ?? []} partsCategoryId={partsCat || undefined} docLang={docLang} opened={o} onClose={() => setOwnerOpen(false)} />}
       </LazySheet>
