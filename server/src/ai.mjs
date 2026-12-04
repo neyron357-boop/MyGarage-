@@ -151,12 +151,15 @@ For each part, what the supplier's words say about it now: "has" — they have i
   // makes, countries, what it sells, what it sold before, how it answers on WhatsApp) — the best for these parts of this car.
   // The rules already put them in order (app/src/domain/supplierRank.ts); the AI weighs it all at once and reads what a name says
   // («RADIATORS», «GEAR BOX», «LEXUS GENUINE») — only the facts given, never a supplier not in the list.
+  // v1.47.2 (the owner: «работай с сервером с живыми данными реальными для обучения ИИ»): what has worked for this garage said
+  // in order — chosen on its own past requests and paper invoices (22 + 68 cases, docs/progress.md): a light model left to itself
+  // put a make's used-parts shop above the regular that priced the part; told so, the right one came first in 0.59 (was 0.41).
   suppliers: (car, parts, list, lang) =>
     `A car garage in the UAE is about to ask auto-parts suppliers on WhatsApp for the price of these parts of ${car || 'a car'}:
 ${parts.map((p, n) => `${n + 1}. ${p}`).join('\n')}
 The suppliers it can ask, each with all the garage knows of it ("sold" — bought from it before; "WhatsApp" — how it answered the garage's requests):
 ${list.map((c) => `${c.key} — ${c.text}`).join('\n')}
-Pick the suppliers most likely to have these parts for this car and to answer soon with a price — best first, at most 10. Strongest: the very part sold for this car (or this make) before; then a shop of these parts (its name or what it sells: radiators, gearboxes, lights, body parts, AC…) or of this make or its country; then how it answers (prices, fast — better; "not available" often, silent — worse), the manager's mark and stars, the garage's main ones. A general spare-parts shop with nothing about this car or these parts comes only after those that fit; a shop of other makes or countries only — not at all. fit: 0..1 how well it fits; why: the main reason, at most 5 words in ${lang === 'ru' ? 'Russian' : 'English'}, from its facts only (e.g. ${lang === 'ru' ? '"радиаторы, Toyota", "продавал этот бампер"' : '"radiators, Toyota", "sold this bumper"'}). Only keys from the list; never a fact that is not given.`,
+Pick the suppliers most likely to have these parts for this car and to answer soon with a price — best first, at most 10. What has worked for this garage, strongest first: (1) the very part (or its number) sold for this car, or for this make, before; (2) its regular suppliers — bought from many times, answering most requests with a price and fast, or marked good by the manager: they get most parts for most makes, even when their card names other makes; (3) a shop of these very parts (radiators, gearboxes, glass, AC, lights…) or of this make's genuine parts; (4) a shop of this make or its country the garage has hardly worked with. A used-parts or scrap shop only for what is usually bought used (an engine, a gearbox, a body panel, a door, a lamp); a shop that often says "not available" or is silent — last; a shop of other makes or countries only — not at all. fit: 0..1 how well it fits; why: the main reason, at most 5 words in ${lang === 'ru' ? 'Russian' : 'English'}, from its facts only (e.g. ${lang === 'ru' ? '"продавал этот бампер", "постоянный, отвечает с ценой", "радиаторы, Toyota"' : '"sold this bumper", "regular, answers with prices", "radiators, Toyota"'}). Only keys from the list; never a fact that is not given.`,
   // v0.86: who a chat is to the garage, by its name and its last words. v0.91 (the owner: «на какие марки авто она часто
   // отвечает»): and the car makes a supplier deals with. v0.91.2 (the owner: «ИИ очень плохо анализировал чаты — те, что ни к
   // чему и не к гаражу, он присвоил статус клиента или поставщика»; measured on made-up chats: a friend's own car problem —
@@ -987,7 +990,7 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
       if (!ps.length || cs.length < 2) throw httpError(400, 'nothing to pick');
       const what = String(car ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
       const lng = lang === 'en' ? 'en' : 'ru';
-      return cached(`suppliers:1:${hashOf(what, JSON.stringify(ps), JSON.stringify(cs), lng)}`, 'suppliers', async () => {
+      return cached(`suppliers:2:${hashOf(what, JSON.stringify(ps), JSON.stringify(cs), lng)}`, 'suppliers', async () => {
         const { value, model } = await json(
           P.suppliers(what, ps, cs, lng),
           {

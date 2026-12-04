@@ -325,7 +325,7 @@ describe('v0.86: the labour line, a supplier’s answer, who chats are — light
     assert.match(asked, /never a price/);
   });
 
-  it('v1.47: the suppliers a request goes to first — only the keys given, each once, its fit held to 0..1; a light model; kept', async () => {
+  it('v1.47 (v1.47.2): the suppliers a request goes to first — only the keys given, each once, its fit held to 0..1; a light model; kept', async () => {
     let asked = '';
     const { f, seen } = fake([
       [
@@ -347,6 +347,10 @@ describe('v0.86: the labour line, a supplier’s answer, who chats are — light
     assert.match(asked, /s2 — \\"SHARJAH RADIATORS LLC\\"/);
     assert.doesNotMatch(asked, /bad key/);
     assert.match(asked, /in Russian/);
+    // v1.47.2: what has worked for this garage, in order — its regulars before a make's used-parts shop
+    assert.match(asked, /What has worked for this garage/);
+    assert.match(asked, /its regular suppliers/);
+    assert.match(asked, /A used-parts or scrap shop only for what is usually bought used/);
     assert.match(seen[0].url, /flash-lite/);
     await ai.suppliers(q);
     assert.equal(seen.length, 1);

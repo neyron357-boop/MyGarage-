@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AI_RULES_TOP, aiCanWeigh, aiCarLine, aiLine, aiShortlist, partKinds, withAiPicks, type AiPicks } from './supplierAi';
+import { AI_RULES_TOP, aiCanWeigh, aiCarLine, aiLine, aiShortlist, partKinds, REGULAR_BUYS, withAiPicks, type AiPicks } from './supplierAi';
 import { knowOf, rankForJob, supplierUse, withSaidNo, type BoughtLine, type Ranked } from './supplierRank';
 import type { Supplier } from './types';
 
@@ -61,7 +61,7 @@ describe('the AI picks the suppliers of a request (v1.47)', () => {
     expect(s2).not.toContain('smg');
   });
 
-  it('a supplier told in one line of facts: its mark, what it sold for this car, makes, countries, what it sells, its WhatsApp', () => {
+  it('a supplier told in one line of facts, the strongest first (v1.47.2, chosen on the garage’s real requests): its mark, what it sold for this car, its WhatsApp, then makes, countries, what it sells', () => {
     const history = [line('a', 'o1', 'RADIATOR', 'Toyota', 'Corolla'), line('a', 'o2', 'CONDENSER', 'Toyota')];
     const know = new Map([
       [
@@ -73,15 +73,32 @@ describe('the AI picks the suppliers of a request (v1.47)', () => {
     const text = aiLine(ranked[0], { make: 'Toyota' });
     expect(text).toMatch(/^"AL 'NOOR' RADIATORS"/);
     expect(text).toContain('marked good by the manager');
-    expect(text).toContain('sold: RADIATOR for this very car model');
+    expect(text).toContain('sold this part (RADIATOR) for this very car model');
+    // a regular only from ten purchases or eight requests priced
+    expect(text).not.toContain('REGULAR');
     expect(text).toContain('makes: Toyota, Lexus');
     expect(text).toContain('parts of Japanese cars');
     expect(text).toContain('sells: ac & cooling');
     expect(text).toContain('new and used parts');
     expect(text).toContain('bought from it 2 times (2 for this make)');
-    expect(text).toMatch(/WhatsApp: asked 2, answered 2, with a price 1, "not available" 1, answers in ~\d+ min/);
+    expect(text).toMatch(/WhatsApp: answered 2 of 2 requests, 1 with a price, in ~\d+ min, often says "not available"/);
+    // what it sold and how it answers — before its makes and what it sells
+    expect(text.indexOf('sold this part')).toBeLessThan(text.indexOf('makes:'));
+    expect(text.indexOf('WhatsApp:')).toBeLessThan(text.indexOf('makes:'));
     expect(aiCarLine({ make: 'toyota', model: 'Corolla', year: 2019 })).toBe('2019 Toyota Corolla (a Japanese car)');
     expect(aiCarLine({})).toBe('');
     expect(partKinds(['FRONT BUMPER', 'RADIATOR'])).toEqual(['body', 'ac']);
+  });
+
+  it('v1.47.2: a regular of the garage said first; a different part of the same kind said so; often silent said', () => {
+    const many = Array.from({ length: REGULAR_BUYS }, (_, k) => line('reg', `o${k}`, 'ENGINE MOUNT', 'Nissan'));
+    const quietKnow = knowOf({ turns: [0, 1, 2, 3].map((d) => ({ t: Date.parse(NOW) - (10 + d) * 86_400_000 })) } as never, NOW)!;
+    const ranked = rankForJob([sup('reg', { name: 'GULF AUTO PARTS' }), sup('quiet')], supplierUse(many), many, { ...job, parts: [{ name: 'FRONT SHOCK MOUNT', title: 'FRONT SHOCK MOUNT' }] }, NOW, new Map([['quiet', quietKnow]]));
+    const reg = aiLine(ranked.find((r) => r.supplier.id === 'reg')!, { make: 'Toyota' });
+    expect(reg).toMatch(/^"GULF AUTO PARTS" · REGULAR supplier of the garage · /);
+    expect(reg).toContain('the garage bought from it 10 times');
+    expect(reg).not.toContain('for this make)');
+    const quiet = aiLine(ranked.find((r) => r.supplier.id === 'quiet')!, { make: 'Toyota' });
+    expect(quiet).toContain('WhatsApp: answered 0 of 4 requests, 0 with a price, often silent');
   });
 });
