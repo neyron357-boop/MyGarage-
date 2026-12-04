@@ -41,6 +41,7 @@ import QRCode from 'qrcode';
 import wweb from 'whatsapp-web.js';
 import { findBrowser } from './browser.mjs';
 import { createHearing, MARK_TIED, PAGE_HEARS, TOLD_KINDS } from './hearing.mjs';
+import { createAskLimit, PAGE_PHONE_GUARD, PHONE_LIMITS, PHONE_WINDOW_MS, phoneAsksSaid } from './phoneAsks.mjs';
 import { createOnce } from './once.mjs';
 import { CHAT_ID, chatRow, lastRow, MESSAGE_ID, messageRow, phoneOf, sortChats } from './rows.mjs';
 import { oggOpus, pageOpusCall } from './voice.mjs';
@@ -217,8 +218,9 @@ async function start() {
     authStrategy: new LocalAuth({ dataPath: DATA, clientId: 'garage' }),
     webVersionCache: { type: 'local', path: path.join(DATA, 'web-cache') },
     puppeteer: { executablePath: browser, headless: true, args: ['--no-first-run', '--no-default-browser-check', '--disable-extensions'] },
-    deviceName: 'MyGarage',
-    browserName: 'Chrome',
+    // (No `deviceName`/`browserName`, 04/12: on WhatsApp Web 2.3000.1056… the library's wrapper of
+    // `WAWebMiscBrowserUtils.info` caught it undefined and made it throw at every call — the device was named
+    // «Google Chrome (macOS)» on the phone anyway.)
     // Not linked and nobody scans: the QR is renewed some three minutes, then the browser is closed.
     qrMaxRetries: 8,
     // v1.33.1: the library waits for WhatsApp Web's page as long as the bridge does (`readyWithin`: 2.5, 5, 10 minutes), not its
@@ -307,6 +309,8 @@ function wire(c) {
       mark(me);
       set('ready', { qr: '', code: '', error: '', loading: 100, readyAt: Date.now(), web, platform: c.info?.platform || '' });
       void loadIndex();
+      // What it asks of the phone — counted, held back above its limits (04/12): from the first moment.
+      void lookAtPhoneAsks(c);
       // (Whether it hears WhatsApp Web is asked every half minute from now on: `checkHearing`.)
       // How the page stands at this moment, for the log: what a later WhatsApp Web changes is seen against it.
       c.pupPage
@@ -575,7 +579,28 @@ async function checkHearing(c) {
 setInterval(() => {
   const c = client;
   if (c) void checkHearing(c);
+  if (c && state.phase === 'ready') void lookAtPhoneAsks(c);
 }, 30_000).unref();
+
+/*
+ * 04/12 (the owner: «уведомления Finished syncing… каждую секунду… чтобы ватсап не забанил»): what WhatsApp Web
+ * asks of the phone goes through `PAGE_PHONE_GUARD` (phoneAsks.mjs) — installed again whenever the page has loaded itself
+ * — and what was asked or held back since the last look is written in the log, so who asked the phone is known.
+ */
+let phoneSeen = null;
+async function lookAtPhoneAsks(c) {
+  try {
+    const now = await within(c.pupPage.evaluate(PAGE_PHONE_GUARD, PHONE_LIMITS, PHONE_WINDOW_MS), 10_000, 'phone guard');
+    if (client !== c || !now) return;
+    if (now.missing && !phoneSeen?.missing) log('phone: WhatsApp Web has no peer asks here — its asks of the phone not watched');
+    const { asked, held } = phoneAsksSaid(phoneSeen, now);
+    if (asked) log(`phone: WhatsApp Web asked the phone: ${asked}`);
+    if (held) log(`phone: held back (not asked of the phone): ${held}`);
+    phoneSeen = now;
+  } catch (e) {
+    log(`phone guard: ${e?.message || e}`);
+  }
+}
 
 /* ---------- The chats ---------- */
 
@@ -786,7 +811,13 @@ const PAGE_HISTORY_SYNC = async (chatId, waitMs) => {
     on(BAD, bad);
     timer = setTimeout(() => done('none'), waitMs);
   });
-  await window.require('WAWebSendNonMessageDataRequest').sendPeerDataOperationRequest(3, { chatId: chat.id });
+  // The guard lets this one ask through (04/12, phoneAsks.mjs): WhatsApp Web's own history asks it holds back.
+  window.__mgPhoneGate = Date.now() + 10_000;
+  try {
+    await window.require('WAWebSendNonMessageDataRequest').sendPeerDataOperationRequest(3, { chatId: chat.id });
+  } finally {
+    window.__mgPhoneGate = 0;
+  }
   const result = await answer;
   // What the answer brought is written a moment after it is said.
   if (result === 'ok') await new Promise((r) => setTimeout(r, 1500));
@@ -808,15 +839,26 @@ const PAGE_HISTORY_STATE = () =>
     .Chat.getModelsArray()
     .map((c) => ({ id: c.id?._serialized || '', end: typeof c.endOfHistoryTransferType === 'number' ? c.endOfHistoryTransferType : null }))
     .filter((c) => /@(c\.us|lid)$/.test(c.id));
-/** One ask of the phone at a time, a few seconds apart. */
+/**
+ * One ask of the phone at a time — each is «syncing… / finished syncing» on it: 04/12 (the owner, «каждую секунду…
+ * чтобы ватсап не забанил») at least 20 s apart, at most 20 in an hour and 60 in a day (`createAskLimit`); past that —
+ * `limited`, nothing asked. Each ask is written in the log.
+ */
+const askLimit = createAskLimit();
 let historyAsks = Promise.resolve();
-let historyAskedAt = 0;
 function askHistory(c, chat) {
   const run = historyAsks.then(async () => {
-    const wait = historyAskedAt + 3000 - Date.now();
+    const wait = askLimit.wait();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-    historyAskedAt = Date.now();
-    return within(c.pupPage.evaluate(PAGE_HISTORY_SYNC, chat, 40_000), 60_000, 'history sync');
+    const may = askLimit.take();
+    if (!may.ok) {
+      log(`phone: history ask not sent (limit: ${may.why})`);
+      return { asked: false, limited: true, why: may.why, end: null };
+    }
+    await within(c.pupPage.evaluate(PAGE_PHONE_GUARD, PHONE_LIMITS, PHONE_WINDOW_MS), 10_000, 'phone guard');
+    const got = await within(c.pupPage.evaluate(PAGE_HISTORY_SYNC, chat, 40_000), 60_000, 'history sync');
+    log(`phone: history asked (${may.today} today): ${got?.asked ? got.result : 'not asked'}`);
+    return got;
   });
   historyAsks = run.catch(() => undefined);
   return run;

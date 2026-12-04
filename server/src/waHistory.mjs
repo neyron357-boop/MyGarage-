@@ -21,19 +21,21 @@ import path from 'node:path';
  *  - v0.91.7 (the owner: «на ватсапе уведомления не прекращаются… начата синх, потом финиш синх, и так постоянно»): every ask
  *    is a «sync started / sync finished» on the phone, given or not. By itself the phone is asked only while its last word
  *    is that it gives them (`gives`); a phone that was silent, gave nothing or was never asked — only by «Загрузить сейчас».
+ *  - 04/12 (the owner: «уведомления Finished syncing… каждую секунду… чтобы ватсап потом не забанил»): never by
+ *    itself any more — not every 15 minutes, not after WhatsApp is ready, not after a message from the phone; only by
+ *    «Загрузить сейчас». The bridge asks at most 20 in an hour and 60 in a day (whatsapp/phoneAsks.mjs); past that it answers
+ *    `limited` and the pass stops. The timings below stay for a pass by hand.
  * What is kept (`Служебное/whatsapp/history.json`): per chat its `end` and the asks' answers — never a message.
  */
 
 const MIN = 60_000;
-const DEFAULTS = { every: 15 * MIN, afterReady: MIN, nudgeGap: 3 * MIN, nudgeDelay: 5000, rounds: 5, silentStop: 3, retryChat: 30 * MIN };
+const DEFAULTS = { rounds: 5, silentStop: 3, retryChat: 30 * MIN };
 
 export function createHistoryLoader({ file, bridge, ready, tell = () => {}, log = () => {}, now = () => Date.now(), timing = {} }) {
   const T = { ...DEFAULTS, ...timing };
   let state = read();
   let running = null;
   let progress = { done: 0, total: 0 };
-  let timer = null;
-  let lastNudge = 0;
   let stopped = false;
 
   function read() {
@@ -78,13 +80,10 @@ export function createHistoryLoader({ file, bridge, ready, tell = () => {}, log 
     };
   }
 
-  /** May the phone be asked without the person (v0.91.7): only while its last word is that it gives older messages. */
-  const byItself = () => summary().phone === 'gives';
-
-  /** One pass over the chats with more on the phone (`hand` — asked by the person, or the phone just woke: each is asked). */
+  /** One pass over the chats with more on the phone — only asked by the person (`hand`, 04/12: never by itself). */
   function pass(why = 'time') {
     if (running) return running;
-    if (why !== 'hand' && !byItself()) return Promise.resolve(summary());
+    if (why !== 'hand') return Promise.resolve(summary());
     running = (async () => {
       try {
         if (!ready()) return summary();
@@ -116,6 +115,12 @@ export function createHistoryLoader({ file, bridge, ready, tell = () => {}, log 
               break;
             }
             const c = state.chats[id];
+            // The bridge's own limit (04/12): nothing asked — the pass stops here.
+            if (r?.limited) {
+              state.phone.limitedAt = now();
+              stop = true;
+              break;
+            }
             if (r?.paused) {
               state.phone.pausedAt = now();
               stop = true;
@@ -185,26 +190,16 @@ export function createHistoryLoader({ file, bridge, ready, tell = () => {}, log 
       void pass('hand');
       return summary();
     },
-    /** The garage wrote from the phone (WhatsApp is open on it): a pass in a few seconds, at most once in 3 minutes. */
-    nudge() {
-      if (stopped || now() - lastNudge < T.nudgeGap) return;
-      lastNudge = now();
-      setTimeout(() => void pass('phone'), T.nudgeDelay).unref?.();
-    },
-    /** With the server: a pass every 15 minutes (each looks whether WhatsApp is ready first). */
+    /** The garage wrote from the phone: nothing (04/12 — the phone is asked only by hand). */
+    nudge() {},
+    /** With the server: nothing by itself (04/12). */
     start() {
       stopped = false;
-      clearInterval(timer);
-      timer = setInterval(() => void pass('time'), T.every);
-      timer.unref?.();
     },
-    /** WhatsApp has just become ready: a pass a minute later. */
-    ready() {
-      if (!stopped) setTimeout(() => void pass('time'), T.afterReady).unref?.();
-    },
+    /** WhatsApp has just become ready: nothing by itself (04/12). */
+    ready() {},
     stop() {
       stopped = true;
-      clearInterval(timer);
     },
   };
 }

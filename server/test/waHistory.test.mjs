@@ -32,6 +32,20 @@ function setup(chats, answers) {
   return { loader, told, asked, file };
 }
 
+function setupLimited(chats, n) {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mg-hist-')), 'history.json');
+  const asked = [];
+  const bridge = {
+    async json(p, init = {}) {
+      if (p === '/history-state') return { chats: chats.map(({ id, end }) => ({ id, end })) };
+      asked.push(init.body.chat);
+      if (asked.length > n) return { asked: false, limited: true, why: 'hour', end: null };
+      return { asked: true, end: 0, result: 'ok', endNow: 1, older: true };
+    },
+  };
+  return { loader: createHistoryLoader({ file, bridge, ready: () => true }), asked };
+}
+
 describe('the older messages fetched from the phone by the server (v0.91.3)', () => {
   it('asks each chat with more on the phone; one that gives — asked again while more comes, the devices told; kept', async () => {
     const chats = [
@@ -104,7 +118,7 @@ describe('the older messages fetched from the phone by the server (v0.91.3)', ()
     assert.equal(asked.length, 3);
   });
 
-  it('v0.91.7: the phone gave older messages lately — asked by itself, as before', async () => {
+  it('04/12: the phone gave older messages lately — still never asked by itself (only «Загрузить сейчас»)', async () => {
     const chats = [
       { id: '971500000041@c.us', end: 0 },
       { id: '971500000042@c.us', end: 0 },
@@ -117,9 +131,25 @@ describe('the older messages fetched from the phone by the server (v0.91.3)', ()
     chats[1].end = 1;
     await loader.pass('hand');
     assert.equal(loader.summary().phone, 'gives');
-    // More came on the phone for the second (as WhatsApp says): by itself — asked.
+    // More came on the phone for the second (as WhatsApp says): by itself — every 15 minutes, when WhatsApp is ready, after
+    // a message from the phone — nothing is asked (each ask is «syncing… / finished syncing» on the phone).
     chats[1].end = 0;
     await loader.pass('time');
+    await loader.pass('phone');
+    loader.ready();
+    loader.nudge();
+    assert.deepEqual(asked, ['971500000041@c.us']);
+    // By hand — asked.
+    await loader.pass('hand');
     assert.deepEqual(asked, ['971500000041@c.us', '971500000042@c.us']);
+  });
+
+  it('04/12: the bridge says «limited» (its hour or day is used up) — the pass stops, nothing more is asked', async () => {
+    const chats = ['51', '52', '53'].map((n) => ({ id: `9715000000${n}@c.us`, end: 0 }));
+    // the played bridge asks the first chat, then answers «limited»
+    const { loader, asked } = setupLimited(chats, 1);
+    await loader.pass('hand');
+    assert.deepEqual(asked, ['971500000051@c.us', '971500000052@c.us']);
+    assert.equal(loader.summary().running, false);
   });
 });
