@@ -4,6 +4,8 @@ import { NavigationType, UNSAFE_LocationContext as LocationContext, useLocation,
 import { project, springEase, Velocity } from './fling';
 import { layers } from './historyLayer';
 import { mainTabs, stepMainTab, watchMainSwipe } from './mainSwipe';
+import { waitToFollow } from './keyboardBar';
+import { edgeLock } from './edgeSwipe';
 
 /*
  * The phone's navigation stack, built like UINavigationController.
@@ -613,8 +615,14 @@ export function PhoneStack({ render, onTop }: { render: Render; onTop?: (locatio
       const mx = t.clientX - x0;
       const my = t.clientY - y0;
       if (!lock) {
-        if (Math.abs(mx) < 6 && Math.abs(my) < 6) return;
-        lock = mx > 0 && Math.abs(mx) > Math.abs(my) * 1.2 ? 'h' : 'v';
+        // v1.53.1: a thumb from the side goes up first, then across — only the plain cases decide at once (ui/edgeSwipe.ts).
+        const way = edgeLock(mx, my);
+        if (!way) return;
+        if (way === 'wait') {
+          if (e.cancelable) e.preventDefault();
+          return;
+        }
+        lock = way;
         if (lock === 'v') {
           id = -1;
           return;
@@ -778,6 +786,13 @@ export function useViewportSync() {
     let followFrame = 0;
     let followUntil = 0;
     let seen = '';
+    // Where the root was put the last time, and for which field (v1.53.1: the keyboard's bar blinking — ui/keyboardBar.ts).
+    let shownTop = 0;
+    let shownH = 0;
+    let shownFor: Element | null = null;
+    let kbSince = 0;
+    let tallerSince = 0;
+    let holdTimer = 0;
     // Where the visible area is and what has the focus — what `apply` puts the root after.
     const geometry = () =>
       vv ? `${Math.round(vv.offsetTop)}|${Math.round(vv.height)}|${window.innerHeight}|${window.innerWidth}|${Math.round(window.scrollY)}|${editableFocused()}` : '';
@@ -790,6 +805,22 @@ export function useViewportSync() {
       }
       // iPhone: the keyboard covers the page (visual viewport shrinks); Android: the page itself shrinks.
       const kb = editableFocused() && ((!!vv && window.innerHeight - vv.height > 100) || maxH - window.innerHeight > 150);
+      const now = performance.now();
+      if (kb && !kbWas) kbSince = now;
+      // The bar over the keyboard away for a moment after a tap in the field: the root stays where it is (ui/keyboardBar.ts).
+      if (vv) {
+        const field = document.activeElement;
+        const wait = waitToFollow({ kb, kbWas, sameField: field === shownFor, top: shownTop, h: shownH, nextTop: vv.offsetTop, nextH: vv.height, kbSince, tallerSince, now });
+        if (wait > 0) {
+          if (!tallerSince) tallerSince = now;
+          window.clearTimeout(holdTimer);
+          holdTimer = window.setTimeout(apply, wait + 4);
+          seen = geometry();
+          return;
+        }
+      }
+      tallerSince = 0;
+      window.clearTimeout(holdTimer);
       // The page back at the top first, then the root put where the visible area is now (v1.40.3): the other way round it
       // stayed where the scrolled page had it for a frame.
       if (!kb) {
@@ -812,6 +843,9 @@ export function useViewportSync() {
         window.setTimeout(() => a?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }), 60);
       }
       kbWas = kb;
+      shownTop = vv?.offsetTop ?? 0;
+      shownH = vv?.height ?? 0;
+      shownFor = document.activeElement;
       seen = geometry();
     };
     const watch = () => {
@@ -866,6 +900,7 @@ export function useViewportSync() {
       cancelAnimationFrame(frame);
       cancelAnimationFrame(followFrame);
       window.clearTimeout(healTimer);
+      window.clearTimeout(holdTimer);
       vv?.removeEventListener('resize', schedule);
       vv?.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
