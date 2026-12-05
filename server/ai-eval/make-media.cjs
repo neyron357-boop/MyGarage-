@@ -84,6 +84,24 @@ const pictures = [
     file: 'picture-2.jpg',
     html: screen(`<div class="bar">Photo</div><div class="card"><div class="big">GEAR BOX MOUNT</div><div class="dim">Part shown on the shelf, no price written</div></div>`),
   },
+  // v1.54: a made-up registration card (mulkiya) and a VIN label — the VIN read off a photo (vinPhoto) and the boss's request
+  // with a card (request). Its VIN's check digit adds up; every name and number made up.
+  {
+    file: 'card-1.jpg',
+    html: paper(`<div class="row"><b>UNITED ARAB EMIRATES · MINISTRY OF INTERIOR</b><span>DUBAI POLICE</span></div><h1 style="margin-top:6px">VEHICLE LICENSE</h1>
+      <table><tr><td class="dim">Traffic Plate No.</td><td><b>54321</b></td><td class="dim">Plate Category</td><td><b>K</b> · Private · Dubai</td></tr>
+      <tr><td class="dim">Owner</td><td colspan="3">SAMPLE TEST OWNER</td></tr>
+      <tr><td class="dim">Nationality</td><td>—</td><td class="dim">T.C. No.</td><td>10203040</td></tr>
+      <tr><td class="dim">Exp. Date</td><td>14/03/2027</td><td class="dim">Reg. Date</td><td>15/03/2026</td></tr>
+      <tr><td class="dim">Model</td><td><b>2020</b></td><td class="dim">Origin</td><td>KOREA</td></tr>
+      <tr><td class="dim">Veh. Type</td><td>KIA SPORTAGE</td><td class="dim">Color</td><td>WHITE</td></tr>
+      <tr><td class="dim">Chassis No.</td><td colspan="3" style="letter-spacing:1px"><b>KNDPM3AC8L7123456</b></td></tr></table>`, 640),
+  },
+  {
+    file: 'vin-1.jpg',
+    html: paper(`<div class="dim">MFD. BY: TOYOTA MOTOR CORPORATION · 03/2002</div><div style="margin:10px 0;font:600 26px/1 'Courier New',monospace;letter-spacing:3px">JTDBR32E420123456</div>
+      <div class="dim">GVWR 1520 kg · FRONT GAWR 820 kg · REAR GAWR 760 kg · THIS VEHICLE CONFORMS TO ALL APPLICABLE STANDARDS</div>`, 520),
+  },
 ];
 
 const voices = [
@@ -92,9 +110,11 @@ const voices = [
 ];
 
 (async () => {
-  const browser = await chromium.launch().catch(() => chromium.launch({ channel: 'msedge' }));
+  const browser = await chromium.launch().catch(() => (process.env.PW_CHROMIUM ? chromium.launch({ executablePath: process.env.PW_CHROMIUM }) : chromium.launch({ channel: 'msedge' })));
   const page = await browser.newPage({ deviceScaleFactor: 1.5 });
-  for (const p of pictures) {
+  // ONLY=card-1.jpg,vin-1.jpg — just these (the others' bytes stay: the eval's answers are kept by them).
+  const only = (process.env.ONLY ?? '').split(',').filter(Boolean);
+  for (const p of pictures.filter((x) => !only.length || only.includes(x.file))) {
     // the paper or the phone's screen alone, not a wide empty page around it
     await page.setViewportSize({ width: /class="p"/.test(p.html) ? 800 : 390, height: 300 });
     await page.setContent(p.html);
@@ -103,7 +123,8 @@ const voices = [
     console.log(p.file, fs.statSync(shot).size);
   }
   await browser.close();
-  for (const v of voices) {
+  // (Windows' own voice: elsewhere the voice messages stay as they are)
+  for (const v of process.platform === 'win32' ? voices.filter((x) => !only.length || only.includes(x.file)) : []) {
     const file = path.join(out, v.file);
     const ps = `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = -1; $s.SetOutputToWaveFile('${file.replace(/'/g, "''")}'); $s.Speak('${v.say.replace(/'/g, "''")}'); $s.Dispose()`;
     execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { stdio: 'inherit' });

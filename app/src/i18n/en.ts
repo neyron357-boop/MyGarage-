@@ -617,6 +617,7 @@ export const en: typeof ru = {
   // v0.81: the job's quick «＋» sheet and «+ Price».
   answer: { all: 'Agrees to all', none: 'Refuses all', option: 'Option {{n}}', some: 'Yes: {{agree}} · no: {{refuse}}', agree: 'Agree', refuse: 'Refuse', record: 'Record: {{what}}' },
   mech: { found: 'The mechanic found', done: 'The mechanic: done', doneToo: 'done', add: 'Add · {{n}}', mark: 'Mark · {{n}}', both: 'Add and mark', taken: 'From the mechanic: {{added}} added, {{done}} marked' },
+  complaintAi: { say: 'Say it', stop: 'Done', listening: 'Speak… {{time}}', writing: 'The AI is writing…', toEnglish: 'In English', none: 'Did not catch it — say it again', noAi: 'The garage’s AI is not answering', translated: 'The complaint is in English' },
   mulkiya: { until: 'Until', expires: 'Mulkiya expiry', named: 'The customer’s name from the Mulkiya: {{name}}' },
   autopilot: {
     ask: 'Ask prices · parts: {{n}}',
@@ -977,6 +978,7 @@ export const en: typeof ru = {
     document_pdf: 'PDF',
   },
   vinRead: {
+    byAi: 'Read by the garage’s AI and the phone',
     read: 'Read VIN',
     checkBtn: 'Check VIN',
     title: 'VIN check',

@@ -1,7 +1,10 @@
 import { db } from '../db/db';
 import { optionable } from '../domain/quoteOptions';
 import { chatRole, kindOf, whoOf, type WaChat, type WaEvent, type WaMessage } from '../domain/whatsapp';
-import { goesOn, namesCar, requestPlan, worthAsking, type AiRequest, type RequestPlan } from '../domain/waRequest';
+import { goesOn, namesCar, requestPlans, runsOf, worthAsking, type AiRequest, type RequestPlan } from '../domain/waRequest';
+import { waAutoOf } from '../domain/waAuto';
+import type { Order } from '../domain/types';
+import { getSettings } from './settings';
 import { lineName } from '../domain/items';
 import { aiVoiceText, askAi, notifyAi } from './ai';
 import { claimOnce } from './claim';
@@ -9,7 +12,7 @@ import { mulkiyaOf, setMulkiya } from './cover';
 import { readMulkiyaExpiry } from './mulkiya';
 import { addNote } from './notes';
 import { requestNews } from './newsWatch';
-import { findVehicleByPlate } from './customers';
+import { findVehicleByPlate, findVehiclesByVin } from './customers';
 import { addItem, ensureLabourLine } from './estimate';
 import { setBoardStatus } from './flow';
 import { checkIn, deleteJob, updateOrder } from './orders';
@@ -44,6 +47,16 @@ import { ensureChats, fetchChatMessages, loadChatRoles, loadPeople, onWaEvent, w
  * (`CONTEXT_MS`) — so a request said in two pieces is not lost; a lone picture after a job just made goes onto it (the
  * registration card). A request that says when the car comes is a booking: its job is in «Запись» on that day and time
  * (domain/waRequest.ts `bookingOf`); the same car's booked job gets the new time.
+ * v1.54 (the owner: «из WhatsApp босса… каждый день часто… отправляет мульку и тексты с запросами… часто я пропускаю это, забываю
+ * прописать. Мне нужно, чтобы агент всё это за меня автоматически мониторил и создавал заказы. Точные заказы. Создавал карточки
+ * автомобилей»): the boss's chat (`waAuto.boss`) is a source of requests whoever its number is in the base (an employee, a
+ * customer — before, such a chat was passed over, or the boss became the car's customer), a group too; everything since the last
+ * look (up to three days) is looked at, cut where it was quiet 20 minutes — each piece by itself, oldest first (before, only the
+ * last half hour: the morning's requests were lost when the app opened in the evening); a piece with several cars — a job each
+ * (`requestPlans`), up to four pictures shown, each car's registration card (front, back) put on its car; the complaint in
+ * English, the words as written — a note; a car by its VIN first, then its plate; no plate but its card or VIN — a car «Без
+ * номера»; the owner by the phone written, else by a name the base has once; a request already done by hand (the car's job
+ * opened after it) — not again; the AI or the network failed — the piece is looked at again (three times).
  */
 
 const WAIT_MS = 4_000;
@@ -52,6 +65,18 @@ const BURST_MS = 30 * 60_000;
 /** v1.30: the messages before a piece, which made nothing yet, looked at with it — within this of its first one. */
 const CONTEXT_MS = 10 * 60_000;
 const SEEN_KEY = 'mygarage.waRequest.seen';
+/** v1.54: the boss's chat — everything since the last look, up to this far back. */
+const CATCH_MS = 3 * 86_400_000;
+/** v1.54: a piece of the boss's chat ends where it was quiet this long. */
+const RUN_GAP_MS = 20 * 60_000;
+/** v1.54: the pictures a piece shows the AI — the boss's (several cars' cards), a customer's (a card's two sides). */
+const BOSS_PICS = 4;
+const CHAT_PICS = 2;
+/** v1.54: a piece the AI or the network failed — looked at again, at most this many times. */
+const TRIES = 3;
+const tries = new Map<string, number>();
+/** v1.54: the boss's chat as last read from the settings — its messages wake the look even when it is a group. */
+let bossChat: string | undefined;
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -91,13 +116,20 @@ function markMade(chat: string, t: number) {
   globalThis.localStorage?.setItem(MADE_KEY, JSON.stringify(Object.fromEntries(keep)));
 }
 
-/** A picture as the AI takes it: at most 1280 px, JPEG. */
-async function pictureOf(m: WaMessage): Promise<{ type: string; data: string } | undefined> {
+/** A picture as the AI takes it: at most 1280 px (the boss's cards — 1600: their plate and print), JPEG. */
+async function pictureOf(m: WaMessage, max = 1280): Promise<{ type: string; data: string } | undefined> {
   const file = await waFileBlob(m).catch(() => undefined);
-  if (!file || !file.type.startsWith('image/') || typeof createImageBitmap === 'undefined') return undefined;
-  const bmp = await createImageBitmap(file).catch(() => undefined);
-  if (!bmp) return undefined;
-  const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+  if (!file || !file.type.startsWith('image/')) return undefined;
+  const bmp = typeof createImageBitmap === 'undefined' ? undefined : await createImageBitmap(file).catch(() => undefined);
+  if (!bmp) {
+    // Nothing here draws it (the tests): as it is, when it is a picture the AI takes and not too big.
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size > 2_000_000) return undefined;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return { type: file.type, data: btoa(bin) };
+  }
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas');
   c.width = Math.round(bmp.width * k);
   c.height = Math.round(bmp.height * k);
@@ -108,24 +140,55 @@ async function pictureOf(m: WaMessage): Promise<{ type: string; data: string } |
   return { type: 'image/jpeg', data: url.slice(url.indexOf(',') + 1) };
 }
 
+/** The job a request made (several cars of one piece — `<msg>#2`, `#3`…): its message. */
+const msgOf = (o: Pick<Order, 'fromChat'>) => o.fromChat?.msg.split('#')[0];
+const isOpen = (o: Order) => o.stage !== 'closed' && o.stage !== 'cancelled' && !o.archivedAt;
+const fold = (x: string) => x.toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** v1.54: the customer a name of the messages is — only when the base has that name (or company) once. */
+async function customerNamed(name: string): Promise<string | undefined> {
+  const n = fold(name);
+  if (n.length < 3) return undefined;
+  const found = await db.customers.filter((c) => !c.archivedAt && (fold(c.name) === n || fold(c.companyName ?? '') === n)).toArray();
+  return found.length === 1 ? found[0].id : undefined;
+}
+
+export interface RequestJobOptions {
+  /** v1.54: the words as written (the complaint is the AI's English): a note of the job. */
+  said?: string;
+  /** v1.54: when the request was sent — the car's job opened by hand after it means it is done already. */
+  at?: number;
+  /** v1.54: the boss's chat — a car without a plate (its card or VIN said) is a car «Без номера». */
+  plateless?: boolean;
+}
+
 /**
  * The job made of the request: in «Заявки» (a booking — in «Запись», v1.30), its lines, its labour charge and — original and
- * copy — two options. `booked` — a booking's time put on the job (a new one, or the same car's booked job moved).
+ * copy — two options. `booked` — a booking's time put on the job (a new one, or the same car's booked job moved). `card` — its
+ * registration card (v1.54: its two sides, front first).
  */
-export async function makeRequestJob(plan: RequestPlan, chat: Pick<WaChat, 'id' | 'name' | 'phone'>, forwarded: boolean, complaint: string, lastMsg: string, card?: Blob): Promise<{ orderId: string; number: number; merged?: boolean; added: number; booked?: boolean } | undefined> {
-  if (!plan.plate) return undefined;
+export async function makeRequestJob(plan: RequestPlan, chat: Pick<WaChat, 'id' | 'name' | 'phone'>, forwarded: boolean, complaint: string, lastMsg: string, card?: Blob | Blob[], opts: RequestJobOptions = {}): Promise<{ orderId: string; number: number; merged?: boolean; added: number; booked?: boolean } | undefined> {
+  const cards = Array.isArray(card) ? card : card ? [card] : [];
+  // No plate — no job (the board must know the car); v1.54: the boss's — its VIN or its card enough (a car «Без номера»).
+  if (!plan.plate && !(opts.plateless && (plan.vin || cards.length))) return undefined;
   // Made of these messages already (a device's second look, the same request again): not twice.
   const open = await db.orders.filter((o) => o.fromChat?.chat === chat.id && o.fromChat.msg === lastMsg).count();
   if (open) return undefined;
   const people = await loadPeople();
   const who = chatRole({ id: chat.id, phone: chat.phone, group: false }, people, await loadChatRoles());
-  const known = await findVehicleByPlate(plan.plate);
+  // v1.54: the car by its VIN first (a plate misread by a digit is another car), then by its plate.
+  const byVin = plan.vin ? (await findVehiclesByVin(plan.vin, 1))[0] : undefined;
+  const known = byVin ?? (plan.plate ? await findVehicleByPlate(plan.plate) : undefined);
+  const theirs = known ? await db.orders.where('vehicleId').equals(known.vehicle.id).toArray() : [];
   // v0.98: the car has a job open (more parts said later, another forward about it): the lines go onto it — not a second job.
-  const current = known
-    ? (await db.orders.where('vehicleId').equals(known.vehicle.id).toArray())
-        .filter((o) => o.stage !== 'closed' && o.stage !== 'cancelled' && !o.archivedAt)
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]
-    : undefined;
+  const current = theirs.filter(isOpen).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+  // v1.54: done by hand already — a job of this car typed after the request was sent (closed since, or its lines typed): not again.
+  if (opts.at) {
+    const byHand = (o: Order) => !o.fromChat && Date.parse(o.createdAt) >= opts.at! - 5 * 60_000;
+    if (!current && theirs.some(byHand)) return undefined;
+    if (current && byHand(current) && (await db.items.where('orderId').equals(current.id).count()) > 0) return undefined;
+  }
+  const said = opts.said?.trim() && opts.said.trim() !== complaint.trim() ? opts.said.trim() : '';
   if (current) {
     const have = new Set((await db.items.where('orderId').equals(current.id).toArray()).flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x).map((x) => lineName(x).toUpperCase())));
     let added = 0;
@@ -138,10 +201,11 @@ export async function makeRequestJob(plan: RequestPlan, chat: Pick<WaChat, 'id' 
     // The new words: the complaint when it had none, else a note of the job (the manager reads what was said).
     if (complaint) {
       if (!current.complaint?.trim()) await db.orders.update(current.id, { complaint });
-      else await addNote(current.id, { text: `WhatsApp: ${complaint}` });
+      else if (!said) await addNote(current.id, { text: `WhatsApp: ${complaint}` });
     }
+    if (said) await addNote(current.id, { text: `WhatsApp: ${said}` });
     await db.orders.update(current.id, { fromChat: { chat: chat.id, msg: lastMsg } });
-    if (card) await keepCard(current.vehicleId, card);
+    await keepCards(current.vehicleId, cards);
     // v1.30: a booking said for a car not here yet — its job is booked for that time (a request becomes a booking).
     let booked = false;
     if (plan.bookedFor && current.stage === 'booked' && !current.arrivedAt && current.bookedFor !== plan.bookedFor) {
@@ -152,18 +216,19 @@ export async function makeRequestJob(plan: RequestPlan, chat: Pick<WaChat, 'id' 
     return { orderId: current.id, number: current.number, merged: true, added, ...(booked ? { booked } : {}) };
   }
   const person = whoOf({ phone: chat.phone, group: false }, people);
-  const customerId = !forwarded && person?.kind === 'customer' ? person.id : undefined;
+  // A forwarded request: the chat's person passed it on — the car's owner is whom it names: v1.54 — by the phone written (the
+  // customer of that number, or a new one with it), else by a name the base has once; otherwise a new customer of that name.
+  const customerId = !forwarded && person?.kind === 'customer' ? person.id : forwarded && !known && !plan.phone && plan.owner ? await customerNamed(plan.owner) : undefined;
   const order = await checkIn({
     ...(known ? { vehicleId: known.vehicle.id } : {}),
     ...(customerId ? { customerId } : {}),
-    plate: plan.plate,
+    plate: plan.plate ?? { emirate: 'DXB', code: '', number: '' },
     make: plan.make,
     model: plan.model,
     year: plan.year,
     vin: plan.vin,
-    // A forwarded request: the chat's person passed it on — the car's owner is whom it names (no number).
     name: forwarded ? plan.owner : who === 'customer' ? '' : chat.name.replace(/^\+?[\d\s-]+$/, ''),
-    phone: forwarded ? '' : chat.phone ? `+${chat.phone}` : '',
+    phone: forwarded ? plan.phone : chat.phone ? `+${chat.phone}` : '',
     docLanguage: 'en',
     complaint,
     arrivedNow: false,
@@ -172,9 +237,10 @@ export async function makeRequestJob(plan: RequestPlan, chat: Pick<WaChat, 'id' 
   });
   await db.orders.update(order.id, { fromChat: { chat: chat.id, msg: lastMsg } });
   if (!plan.bookedFor) await setBoardStatus([order.id], 'request');
+  if (said) await addNote(order.id, { text: `WhatsApp: ${said}` });
   const ids: { id: string; side?: 'original' | 'copy' }[] = [];
   for (const l of plan.lines) ids.push({ id: (await addItem(order.id, { kind: l.kind, block: 'A', qty: 1, titleEn: l.titleEn })).id, side: l.side });
-  await ensureLabourLine(order.id);
+  if (plan.lines.length) await ensureLabourLine(order.id);
   if (plan.options) {
     // v1.45 (#40, the options are groups now): the original — the job's group «Original»; the copy — the group «Aftermarket» beside
     // it; what is neither (the labour charge) — in both.
@@ -186,17 +252,19 @@ export async function makeRequestJob(plan: RequestPlan, chat: Pick<WaChat, 'id' 
     await moveToGroup(items.filter((i) => side(i) === 'copy').map((i) => i.id), g2.id);
     await copyToGroup(items.filter((i) => !side(i)).map((i) => i.id), g2.id);
   }
-  if (card) await keepCard(order.vehicleId, card);
+  await keepCards(order.vehicleId, cards);
   return { orderId: order.id, number: order.number, added: plan.lines.length, ...(plan.bookedFor ? { booked: true } : {}) };
 }
 
 /**
- * The car's registration card sent with the request (v0.98): its Mulkiya when it has none — then read on this device for
- * its expiry (services/mulkiya.ts) and its VIN (services/vinReader.ts), in the background.
+ * The car's registration card sent with the request (v0.98): its Mulkiya when it has none (v1.54: both sides, front first) — then
+ * read on this device for its expiry and owner (services/mulkiya.ts) and its VIN (services/vinReader.ts — v1.54: with the garage's
+ * AI), in the background.
  */
-async function keepCard(vehicleId: string, card: Blob): Promise<void> {
-  if ((await mulkiyaOf(vehicleId)).mulkiya) return;
-  await setMulkiya(vehicleId, 'mulkiya', card);
+async function keepCards(vehicleId: string, cards: Blob[]): Promise<void> {
+  if (!cards.length || (await mulkiyaOf(vehicleId)).mulkiya) return;
+  await setMulkiya(vehicleId, 'mulkiya', cards[0]);
+  if (cards[1]) await setMulkiya(vehicleId, 'mulkiya_back', cards[1]);
   void (async () => {
     await readMulkiyaExpiry(vehicleId).catch(() => undefined);
     const { readCarVin } = await import('./vinReader');
@@ -222,93 +290,142 @@ export function considerChat(chatId: string): Promise<void> {
   return p;
 }
 
+const voice = (m: WaMessage) => kindOf(m.type) === 'voice' || kindOf(m.type) === 'audio';
+/** A message a request may be in: theirs — words, a picture, a voice note up to three minutes. */
+const usable = (m: WaMessage) => !m.me && !!(m.text.trim() || m.type === 'image' || (voice(m) && (m.file?.sec ?? 0) <= 180));
+
 async function lookAtChat(chatId: string): Promise<void> {
   try {
     const chat = waStore().chats.find((c) => c.id === chatId);
-    if (!chat || chat.group || chat.self) return;
-    const [people, roles] = await Promise.all([loadPeople(), loadChatRoles()]);
+    if (!chat || chat.self) return;
+    const [people, roles, settings] = await Promise.all([loadPeople(), loadChatRoles(), getSettings()]);
+    const auto = waAutoOf(settings.waAuto);
+    // v1.54: the boss's chat — requests come through it, whoever its number is in the base, a group too; the work group and the
+    // wash are never requests (the mechanics' talk goes to the jobs' notes — services/workNotes.ts).
+    bossChat = auto.boss.to?.chat;
+    const boss = bossChat === chatId;
+    if ((chat.group && !boss) || chatId === auto.work.to?.chat || chatId === auto.wash.to?.chat) return;
     // The boss's chat is one of the garage's own (its reports go there) — and requests come through it.
-    const role = chatRole(chat, people, roles);
+    const role = boss ? 'work' : chatRole(chat, people, roles);
     // Suppliers, contractors, mechanics: not customers' requests; nor a chat «Не относится к гаражу» by hand (v0.91.7).
-    if (role === 'supplier' || role === 'service' || role === 'employee' || roles.off?.has(chatId)) return;
-    const all = (await fetchChatMessages(chatId, 30)).sort((a, b) => a.t - b.t);
+    if (!boss && (role === 'supplier' || role === 'service' || role === 'employee' || roles.off?.has(chatId))) return;
+    const all = (await fetchChatMessages(chatId, boss ? 80 : 30)).sort((a, b) => a.t - b.t);
     const last = [...all].reverse().find((m) => !m.me);
     const was = seen()[chatId] ?? 0;
     if (!last || last.t <= was) return;
-    // The messages in a row (not ours), within half an hour of the last one, not looked at yet.
-    // (v0.98: the time is the message's own, in ms; and the voice notes are in it — the boss says what to do.)
-    const voice = (m: WaMessage) => kindOf(m.type) === 'voice' || kindOf(m.type) === 'audio';
-    const usable = (m: WaMessage) => !m.me && last.t - m.t <= BURST_MS && (m.text.trim() || m.type === 'image' || (voice(m) && (m.file?.sec ?? 0) <= 180));
-    const burst = all.filter((m) => usable(m) && m.t > was);
-    // v1.03: those looked at before — when they made a job (its last message is among them), the new ones may go on with it.
-    const earlier = all.filter((m) => usable(m) && m.t <= was);
-    markSeen(chatId, last.t);
-    const theirs = earlier.length ? await db.orders.filter((o) => o.fromChat?.chat === chatId && earlier.some((m) => m.id === o.fromChat?.msg)).toArray() : [];
-    const job = theirs.find((o) => o.stage !== 'closed' && o.stage !== 'cancelled' && !o.archivedAt);
-    // v1.30: the messages just before this piece that made nothing (after the last that made a job, within ten minutes) —
-    // the same request said in pieces: looked at with it.
-    const madeTill = Math.max(madeUpTo()[chatId] ?? 0, ...theirs.map((o) => earlier.find((m) => m.id === o.fromChat?.msg)?.t ?? 0));
-    const first = burst[0]?.t ?? last.t;
-    const ctx = job ? [] : earlier.filter((m) => m.t > madeTill && first - m.t <= CONTEXT_MS);
-    const pool = [...ctx, ...burst];
-    const work = role === 'work';
-    const pictures = burst.filter((m) => m.type === 'image');
+    // The messages in a row (not ours), not looked at yet (v0.98: the time is the message's own, in ms; the voice notes are in
+    // it — the boss says what to do): a customer's chat — the last half hour; v1.54: the boss's — everything since the last look
+    // (up to three days; this device's first look — the last half hour, as before), in pieces, oldest first.
+    const back = boss && was ? CATCH_MS : BURST_MS;
+    const fresh = all.filter((m) => usable(m) && m.t > was && last.t - m.t <= back);
+    const runs = boss ? runsOf(fresh, RUN_GAP_MS) : fresh.length ? [fresh] : [];
     const models = new Set((await db.vehicles.toArray()).flatMap((v) => (v.model ?? '').toLowerCase().split(/\s+/)).filter((w) => w.length >= 3));
-    const plain = burst.filter((m) => !voice(m)).map((m) => m.text.trim());
-    const poolPlain = pool.filter((m) => !voice(m)).map((m) => m.text.trim());
-    // A lone picture after a job just made (the registration card sent after the words) goes onto it.
-    const onlyPictures = burst.length > 0 && burst.every((m) => m.type === 'image' && !m.text.trim());
-    // The piece says something of its own: «ok», «thanks» — nothing looked at, whatever came before.
-    if (!namesCar(plain.join('\n'), models) && !goesOn(plain, models) && !pictures.length && !burst.some(voice)) return;
-    // Voice notes heard: the boss's, a job's, a conversation that names a car.
-    const listen = work || !!job || namesCar(poolPlain.join('\n'), models);
-    const hear = listen && pool.some(voice);
-    // Worth a look at all (the words alone, before a voice note is heard): a customer's chat — its words; the boss's — more.
-    if (!worthAsking(poolPlain, models, { work, forwarded: pool.some((m) => m.fwd), picture: pool.some((m) => m.type === 'image') }) && !hear && !(job && (goesOn(plain, models) || onlyPictures))) return;
-    // v0.98: whichever device of the garage saw it first does it — once (the PC at the desk, the phone when it is open).
-    if (!(await claimOnce(`request:${chatId}:${last.id}`))) return;
-    const words = async (list: WaMessage[], heard: boolean): Promise<string[]> => {
-      const out: string[] = [];
-      for (const m of list) {
-        const tag = m.fwd ? '[fwd] ' : '';
-        if (m.type === 'image') out.push(`${tag}[photo]${m.text.trim() ? ` ${m.text.trim()}` : ''}`);
-        else if (voice(m)) {
-          // (the messages before: their voice notes were heard then — not again)
-          const text = heard ? await aiVoiceText(m.id) : undefined;
-          if (text?.text.trim()) out.push(`${tag}[voice] ${(text.english || text.text).trim()}`);
-        } else out.push(`${tag}${m.text.trim()}`);
+    for (const run of runs) {
+      const end = run[run.length - 1];
+      if ((await lookAtRun(chat, role === 'work', boss, all, run, models)) === 'again') {
+        // The AI or the network failed: not marked — looked at again (the next message, the catch-up), at most three times.
+        const key = `${chatId}:${end.id}`;
+        const n = (tries.get(key) ?? 0) + 1;
+        tries.set(key, n);
+        if (n < TRIES) return;
+        tries.delete(key);
       }
-      return out;
-    };
-    const fresh = await words(burst, true);
-    // Goes on with the job just made (no car of its own): looked at with the messages before it.
-    const carry = !!job && !namesCar(fresh.join('\n'), models) && (goesOn(fresh, models) || onlyPictures);
-    // (v1.30: no job yet — the pieces before that made nothing come with it, their voice notes heard as this one's)
-    const before = carry ? await words(earlier, false) : await words(ctx, listen);
-    const texts = [...before, ...fresh];
-    const pic = pictures.at(-1) ?? (carry ? earlier : ctx).filter((m) => m.type === 'image').at(-1);
-    const passed = pool.some((m) => m.fwd) || (carry && earlier.some((m) => m.fwd));
-    if (!fresh.length || !worthAsking(texts, models, { work, forwarded: passed, picture: !!pic })) return;
-    const image = pic ? await pictureOf(pic) : undefined;
+      markSeen(chatId, end.t);
+    }
+    markSeen(chatId, last.t);
+  } catch {
+    // The server out of reach: nothing made; the next message looks again.
+  }
+}
+
+/** One piece of a chat looked at (a request — a job, several cars — a job each): 'again' — the AI or the network failed. */
+async function lookAtRun(chat: WaChat, work: boolean, boss: boolean, all: WaMessage[], run: WaMessage[], models: Set<string>): Promise<'done' | 'again'> {
+  const chatId = chat.id;
+  const end = run[run.length - 1];
+  // v1.03: those before it — when they made a job (its last message is among them), the new ones may go on with it.
+  const earlier = all.filter((m) => usable(m) && m.t < run[0].t && end.t - m.t <= BURST_MS);
+  const theirs = earlier.length ? await db.orders.filter((o) => o.fromChat?.chat === chatId && earlier.some((m) => m.id === msgOf(o))).toArray() : [];
+  const job = theirs.find(isOpen);
+  // v1.30: the messages just before this piece that made nothing (after the last that made a job, within ten minutes) —
+  // the same request said in pieces: looked at with it.
+  const madeTill = Math.max(madeUpTo()[chatId] ?? 0, ...theirs.map((o) => earlier.find((m) => m.id === msgOf(o))?.t ?? 0));
+  const ctx = job ? [] : earlier.filter((m) => m.t > madeTill && run[0].t - m.t <= CONTEXT_MS);
+  const pool = [...ctx, ...run];
+  const pictures = run.filter((m) => m.type === 'image');
+  const plain = run.filter((m) => !voice(m)).map((m) => m.text.trim());
+  const poolPlain = pool.filter((m) => !voice(m)).map((m) => m.text.trim());
+  // A lone picture after a job just made (the registration card sent after the words) goes onto it.
+  const onlyPictures = run.every((m) => m.type === 'image' && !m.text.trim());
+  // The piece says something of its own: «ok», «thanks» — nothing looked at, whatever came before.
+  if (!namesCar(plain.join('\n'), models) && !goesOn(plain, models) && !pictures.length && !run.some(voice)) return 'done';
+  // Voice notes heard: the boss's, a job's, a conversation that names a car.
+  const listen = work || !!job || namesCar(poolPlain.join('\n'), models);
+  const hear = listen && pool.some(voice);
+  // Worth a look at all (the words alone, before a voice note is heard): a customer's chat — its words; the boss's — more.
+  if (!worthAsking(poolPlain, models, { work, forwarded: pool.some((m) => m.fwd), picture: pool.some((m) => m.type === 'image') }) && !hear && !(job && (goesOn(plain, models) || onlyPictures))) return 'done';
+  // v0.98: whichever device of the garage saw it first does it — once (the PC at the desk, the phone when it is open).
+  if (!(await claimOnce(`request:${chatId}:${end.id}`))) return 'done';
+  /** Each message as the AI reads it — a picture «[photo]» (numbered once the pictures to show are chosen). */
+  const words = async (list: WaMessage[], heard: boolean): Promise<{ id: string; line: string }[]> => {
+    const out: { id: string; line: string }[] = [];
+    for (const m of list) {
+      const tag = m.fwd ? '[fwd] ' : '';
+      if (m.type === 'image') out.push({ id: m.id, line: `${tag}[photo]${m.text.trim() ? ` ${m.text.trim()}` : ''}` });
+      else if (voice(m)) {
+        // (the messages before: their voice notes were heard then — not again)
+        const text = heard ? await aiVoiceText(m.id) : undefined;
+        if (text?.text.trim()) out.push({ id: m.id, line: `${tag}[voice] ${(text.english || text.text).trim()}` });
+      } else out.push({ id: m.id, line: `${tag}${m.text.trim()}` });
+    }
+    return out;
+  };
+  const fresh = await words(run, true);
+  const freshLines = fresh.map((w) => w.line);
+  // Goes on with the job just made (no car of its own): looked at with the messages before it.
+  const carry = !!job && !namesCar(freshLines.join('\n'), models) && (goesOn(freshLines, models) || onlyPictures);
+  // (v1.30: no job yet — the pieces before that made nothing come with it, their voice notes heard as this one's)
+  const before = carry ? await words(earlier, false) : await words(ctx, listen);
+  const passed = pool.some((m) => m.fwd) || (carry && earlier.some((m) => m.fwd));
+  if (!fresh.length || !worthAsking([...before, ...fresh].map((w) => w.line), models, { work, forwarded: passed, picture: [...(carry ? earlier : ctx), ...run].some((m) => m.type === 'image') })) return 'done';
+  // The pictures shown (v1.54: the boss's — up to four, the cards of several cars; numbered in the words as «[photo N]»).
+  const shown: { m: WaMessage; image: { type: string; data: string } }[] = [];
+  for (const m of [...(carry ? earlier : ctx), ...run].filter((x) => x.type === 'image').slice(-(boss || work ? BOSS_PICS : CHAT_PICS))) {
+    const image = await pictureOf(m, boss ? 1600 : 1280);
+    if (image) shown.push({ m, image });
+  }
+  const n = (id: string) => shown.findIndex((x) => x.m.id === id) + 1;
+  const label = (w: { id: string; line: string }) => (n(w.id) ? w.line.replace('[photo]', `[photo ${n(w.id)}]`) : w.line);
+  const texts = [...before, ...fresh].map(label);
+  let said: AiRequest;
+  try {
     // (v1.30: when the last message was sent — «tomorrow» is the day after it)
-    const said = await askAi<AiRequest>('request', { texts, sent: last.t, ...(image ? { image } : {}) }, `request:${chatId}`, 60_000);
-    const plan = requestPlan(said, new Date(last.t), texts);
-    if (!plan) return;
-    // The registration card goes onto the car (its own file, not the AI's small copy).
-    const card = plan.registration && pic ? await waFileBlob(pic).catch(() => undefined) : undefined;
-    // The words of the new messages only (those before are on the job already; v1.30 — those before that made nothing too).
-    const complaint = (carry ? fresh : texts)
-      .filter((x) => !x.startsWith('[photo]') && !x.startsWith('[fwd] [photo]'))
-      .map((x) => x.replace(/^\[fwd\] /, '').replace(/^\[voice\] /, '🎤 '))
-      .join(' · ')
-      .slice(0, 300);
-    // Passed on (forwarded, or by the garage's own people — the boss): the chat's person is not the car's owner.
-    const relay = passed || work;
-    const made = await makeRequestJob(plan, chat, relay, complaint, last.id, card);
-    if (!made) return;
-    // (the conversation up to here made a job: its messages are not looked at again as pieces of the next request)
-    markMade(chatId, last.t);
-    if (made.merged && !made.added && !made.booked) return;
+    said = await askAi<AiRequest>('request', { texts, sent: end.t, ...(shown.length ? { images: shown.map((x) => x.image) } : {}), ...(boss ? { boss: true } : {}) }, `request:${chatId}`, 90_000);
+  } catch {
+    return 'again';
+  }
+  const plans = requestPlans(said, new Date(end.t), texts);
+  if (!plans.length) return 'done';
+  // The words of the new messages only (those before are on the job already; v1.30 — those before that made nothing too).
+  const raw = (carry ? fresh : [...before, ...fresh])
+    .map((w) => w.line)
+    .filter((x) => !x.startsWith('[photo]') && !x.startsWith('[fwd] [photo]'))
+    .map((x) => x.replace(/^\[fwd\] /, '').replace(/^\[voice\] /, '🎤 '))
+    .join(' · ')
+    .slice(0, 300);
+  // Passed on (forwarded, or by the garage's own people — the boss): the chat's person is not the car's owner.
+  const relay = passed || work;
+  let any = false;
+  for (const [k, plan] of plans.entries()) {
+    // The registration card goes onto the car (its own file, not the AI's small copy): the pictures the AI said are its card —
+    // v1.54; before, the last picture when it said «registration».
+    const cardMsgs = plan.cards.length ? plan.cards.map((c) => shown[c - 1]?.m).filter((m): m is WaMessage => !!m) : plan.registration && shown.length ? [shown[shown.length - 1].m] : [];
+    const cards = (await Promise.all(cardMsgs.map((m) => waFileBlob(m).catch(() => undefined)))).filter((b): b is File => !!b);
+    // v1.54: the AI's English complaint of this car — the words as written beside it, a note (one car); several cars — each its own.
+    const complaint = plan.complaint || (plans.length === 1 ? raw : '');
+    const made = await makeRequestJob(plan, chat, relay, complaint, k ? `${end.id}#${k + 1}` : end.id, cards, { said: plans.length === 1 ? raw : '', at: run[0].t, plateless: boss });
+    if (!made) continue;
+    any = true;
+    if (made.merged && !made.added && !made.booked) continue;
     const car = [plan.make, plan.model, plan.year].filter(Boolean).join(' ');
     // v0.97: told at once to the other devices — the car, who, how many lines (v0.98: what is next — the prices to ask;
     // v1.30: a booking — when it comes).
@@ -321,9 +438,10 @@ async function lookAtChat(chatId: string): Promise<void> {
       ...(made.booked && plan.bookedFor ? { booked: plan.bookedFor } : {}),
       undo: async () => void (await deleteJob(made.orderId, { withRecords: true })),
     });
-  } catch {
-    // The AI or the server out of reach: nothing made; the next message looks again.
   }
+  // (the conversation up to here made a job: its messages are not looked at again as pieces of the next request)
+  if (any) markMade(chatId, end.t);
+  return 'done';
 }
 
 /**
@@ -334,12 +452,17 @@ export async function catchUpRequests(now = Date.now()): Promise<number> {
   if (!waReady()) return 0;
   await ensureChats();
   const was = seen();
+  // v1.54: the boss's chat first and whoever wrote last (the manager's «ok» after the boss's card — the card still to be made a
+  // job), three days back; a group too.
+  const boss = (bossChat = waAutoOf((await getSettings()).waAuto).boss.to?.chat);
+  const bossRow = boss ? waStore().chats.find((c) => c.id === boss && c.last && now - c.last.t < CATCH_MS && c.last.t > (was[c.id] ?? 0)) : undefined;
   const due = waStore()
-    .chats.filter((c) => !c.group && !c.self && c.last && !c.last.me && c.last.t > (was[c.id] ?? 0) && now - c.last.t < 24 * 3600_000)
+    .chats.filter((c) => c.id !== boss && !c.group && !c.self && c.last && !c.last.me && c.last.t > (was[c.id] ?? 0) && now - c.last.t < 24 * 3600_000)
     .sort((a, b) => (b.last?.t ?? 0) - (a.last?.t ?? 0))
     .slice(0, 12);
-  for (const c of due) await considerChat(c.id);
-  return due.length;
+  const list = [...(bossRow ? [bossRow] : []), ...due];
+  for (const c of list) await considerChat(c.id);
+  return list.length;
 }
 
 let started = false;
@@ -347,6 +470,9 @@ let started = false;
 export function startWaRequests() {
   if (typeof window === 'undefined' || started) return;
   started = true;
+  void getSettings()
+    .then((s) => void (bossChat = waAutoOf(s.waAuto).boss.to?.chat))
+    .catch(() => undefined);
   let caught = false;
   const catchUp = () => {
     if (caught || !waReady()) return;
@@ -360,7 +486,8 @@ export function startWaRequests() {
     const e = ev as WaEvent;
     // WhatsApp ready (the app opened before it was): what came while nothing was open.
     if (e.t === 'state' && e.state.phase === 'ready') catchUp();
-    if (e.t !== 'msg' || e.msg.me || !e.chat || e.chat.group || e.chat.self) return;
+    // (v1.54: the boss's chat may be a group — the other groups are never requests)
+    if (e.t !== 'msg' || e.msg.me || !e.chat || e.chat.self || (e.chat.group && e.chat.id !== bossChat)) return;
     const id = e.chat.id;
     clearTimeout(timers.get(id));
     timers.set(

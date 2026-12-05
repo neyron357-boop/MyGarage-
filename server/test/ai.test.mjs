@@ -198,27 +198,38 @@ describe('the AI', () => {
       await assert.rejects(ai.label(bad), /no picture/);
   });
 
-  it('v0.90: a WhatsApp request — the messages and the last picture at medium resolution, a light model; the same once', async () => {
-    const { f, seen } = fake([[/gemini-3.5-flash-lite/, () => answer({ isRequest: true, car: { make: 'Nissan', model: 'Altima', year: 2015, plate: { emirate: 'DXB', code: 'V', number: '12345' }, vin: '' }, items: [{ name: 'ENGINE MOUNT', kind: 'part', both: true }], owner: '', confidence: 0.9 })]]);
+  it('v0.90 (v1.54): a WhatsApp request — the words alone a light model; with a picture (a registration card) the stronger ones; the same once', async () => {
+    const car = { make: 'Nissan', model: 'Altima', year: 2015, plate: { emirate: 'DXB', code: 'V', number: '12345' }, vin: '', cards: [1], owner: '', phone: '', items: [{ name: 'ENGINE MOUNT', kind: 'part', both: true }], complaint: 'Engine mount noise.', when: { date: '', time: '' } };
+    const { f, seen } = fake([[/gemini-3\.(8|5)-flash/, () => answer({ isRequest: true, cars: [car], confidence: 0.9 })]]);
     const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });
     const image = { type: 'image/jpeg', data: 'z'.repeat(40_000) };
+    // An app before v1.54: one picture, its «[photo]» — numbered for the question; the first car's fields as before.
     const texts = ['I want to change the engine mount', 'Nissan Altima 2015', 'Original or duplicate?', '[photo]'];
     const r = await ai.request({ texts, image });
-    assert.deepEqual([r.isRequest, r.car.model, r.items[0].both, r.by], [true, 'Altima', true, 'gemini-3.5-flash-lite']);
+    assert.deepEqual([r.isRequest, r.car.model, r.items[0].both, r.picture, r.cars.length, r.by], [true, 'Altima', true, 'registration', 1, 'gemini-3.8-flash']);
     const ask = seen.find((x) => /generateContent/.test(x.url));
-    assert.equal(ask.body.generationConfig.mediaResolution, 'MEDIA_RESOLUTION_MEDIUM');
-    assert.equal(ask.body.generationConfig.thinkingConfig.thinkingLevel, 'minimal');
-    assert.match(ask.body.contents[0].parts[0].text, /Original or duplicate?/);
+    assert.equal(ask.body.generationConfig.mediaResolution, undefined);
+    assert.equal(ask.body.generationConfig.thinkingConfig.thinkingLevel, 'low');
+    assert.match(ask.body.contents[0].parts[0].text, /Original or duplicate\?"\n- "\[photo 1\]"/);
     assert.ok(ask.body.contents[0].parts.some((p) => p.inline_data?.data === image.data));
     await ai.request({ texts, image });
     assert.equal(seen.filter((x) => /generateContent/.test(x.url)).length, 1);
     await assert.rejects(ai.request({ texts: [] }), /no messages/);
+    // v1.54: the boss's — up to four pictures, each its own; the boss said in the question.
+    const pics = [1, 2, 3, 4, 5].map((n) => ({ type: 'image/jpeg', data: String(n).repeat(5000) }));
+    await ai.request({ texts: ['[photo 1]', '[photo 2]', 'two cars: brakes and AC'], images: pics, boss: true });
+    const boss = seen.filter((x) => /generateContent/.test(x.url)).at(-1);
+    assert.equal(boss.body.contents[0].parts.filter((p) => p.inline_data).length, 4);
+    assert.match(boss.body.contents[0].parts[0].text, /from the garage's owner/);
+    // The words alone — the light model, as before.
+    await ai.request({ texts: ['Nissan Altima DXB V 12345 engine mount please'] });
+    assert.match(seen.filter((x) => /generateContent/.test(x.url)).at(-1).url, /gemini-3\.5-flash-lite/);
   });
 
   it('v1.30: a booking — the day the last message was sent is in the question («tomorrow» from it), «when» always answered', async () => {
     assert.equal(dubaiMoment(Date.parse('2026-12-02T10:15:00Z')), 'Wednesday 2026-12-02 14:15');
     assert.equal(dubaiMoment(Date.parse('2026-12-05T21:30:00Z')), 'Sunday 2026-12-06 01:30');
-    const { f, seen } = fake([[/gemini-3.5-flash-lite/, () => answer({ isRequest: true, car: { make: 'Toyota', model: 'Camry' }, items: [], when: { date: '2026-12-03', time: '10:00' }, confidence: 0.9 })]]);
+    const { f, seen } = fake([[/gemini-3.5-flash-lite/, () => answer({ isRequest: true, cars: [{ make: 'Toyota', model: 'Camry', plate: { emirate: 'DXB', code: 'K', number: '55555' }, cards: [], items: [], complaint: '', when: { date: '2026-12-03', time: '10:00' } }], confidence: 0.9 })]]);
     const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });
     const texts = ['Camry DXB K 55555 comes tomorrow at 10'];
     const r = await ai.request({ texts, sent: Date.parse('2026-12-02T10:15:00Z') });
@@ -544,6 +555,65 @@ describe('audit 27/11: a message translated, a voice message written down — ne
     lines = [];
     assert.deepEqual((await ai.voiceLines({ audio: { type: 'audio/webm', data } })).lines, []);
     await assert.rejects(ai.voiceLines({ audio: { type: 'image/png', data } }), /no voice/);
+  });
+
+  it('v1.54: the complaint said in Russian — written for the job card in English, a point a line; typed Russian too; not kept', async () => {
+    const { f, seen } = fake([
+      [/generateContent/, () => answer({ text: 'стучит спереди справа на кочках, и кондиционер плохо холодит', english: '- Knocking from the front right over bumps.\n\n2. The A/C is not cooling well.', from: 'ru' })],
+    ]);
+    const put = [];
+    const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f, store: { aiCacheGet: () => undefined, aiCachePut: (k) => put.push(k) } });
+    const data = Buffer.alloc(900, 9).toString('base64');
+    const r = await ai.complaint({ audio: { type: 'audio/mp4', data }, car: 'Toyota Camry 2018' });
+    assert.equal(r.english, 'Knocking from the front right over bumps.\nThe A/C is not cooling well.');
+    assert.equal(r.from, 'ru');
+    const parts = seen[0].body.contents[0].parts;
+    assert.match(parts[0].text, /says aloud what a customer complains of about their Toyota Camry 2018[\s\S]*nothing added/);
+    assert.equal(parts.at(-1).inline_data.mime_type, 'audio/m4a');
+    // the same recording again — one question; typed Russian — asked as words
+    await ai.complaint({ audio: { type: 'audio/mp4', data }, car: 'Toyota Camry 2018' });
+    assert.equal(seen.length, 1);
+    await ai.complaint({ text: 'Стучит спереди', car: '' });
+    assert.match(seen[1].body.contents[0].parts[0].text, /typed what a customer complains of[\s\S]*Typed:\nСтучит спереди/);
+    assert.equal(seen[1].body.contents[0].parts.length, 1);
+    assert.deepEqual(put, []);
+    await assert.rejects(ai.complaint({ audio: { type: 'image/png', data } }), /no voice/);
+  });
+
+  it('v1.54: a VIN off its photo — two stronger models, each on its own; their characters as a VIN has them; kept only when both read it', async () => {
+    let down = false;
+    const { f, seen } = fake([
+      [/gemini-3\.8-flash:/, () => answer({ vin: 'jtmhv05j0o4123456', unsure: [12, 40, 12], year: 2016, confidence: 0.93 })],
+      [/gemini-3\.6-flash:/, () => (down ? json({ error: { message: 'busy' } }, 503) : answer({ vin: 'JTMHV05J004123456', unsure: [], year: 2016, confidence: 0.97 }))],
+      [/generateContent/, () => answer({ vin: 'short', unsure: [], year: 0, confidence: 0.2 })],
+    ]);
+    const put = [];
+    const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f, store: { aiCacheGet: () => undefined, aiCachePut: (k) => put.push(k) } });
+    const data = Buffer.alloc(2000, 4).toString('base64');
+    const r = await ai.vinPhoto({ image: { type: 'image/jpeg', data }, kind: 'card' });
+    assert.deepEqual(
+      r.reads.map((x) => [x.model, x.vin, x.unsure, x.year]).sort(),
+      [
+        ['gemini-3.6-flash', 'JTMHV05J004123456', [], 2016],
+        ['gemini-3.8-flash', 'JTMHV05J004123456', [12], 2016],
+      ],
+    );
+    assert.match(seen[0].body.contents[0].parts[0].text, /registration card \(Mulkiya\)[\s\S]*never has I, O or Q[\s\S]*nothing else from the photo/);
+    assert.equal(seen[0].body.generationConfig.mediaResolution, undefined);
+    assert.equal(put.length, 1);
+    assert.match(put[0], /^vinphoto:1:c:[0-9a-f]{64}$/);
+    // the same photo again — no question
+    const n = seen.length;
+    await ai.vinPhoto({ image: { type: 'image/jpeg', data }, kind: 'card' });
+    assert.equal(seen.length, n);
+    // a plate: no year asked; one model down — one reading, not kept
+    down = true;
+    const plate = await ai.vinPhoto({ image: { type: 'image/jpeg', data: Buffer.alloc(2000, 6).toString('base64') }, kind: 'plate' });
+    assert.equal(plate.reads.length, 1);
+    assert.equal(plate.reads[0].year, 0);
+    assert.match(seen.at(-1).body.contents[0].parts[0].text, /VIN plate or sticker/);
+    assert.equal(put.length, 1);
+    await assert.rejects(ai.vinPhoto({ image: { type: 'text/plain', data } }), /no picture/);
   });
 
   it('a supplier’s picture written down as lines; a customer’s payment proof — what is printed; neither kept', async () => {

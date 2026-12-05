@@ -133,6 +133,7 @@ import { LazySheet, SheetFor } from '../../ui/lazy';
 import { holdKeyboard } from '../../ui/keyboard';
 import { markJobOpened } from '../../ui/recentJobs';
 import { QuickAddSheet, type QuickKind } from './QuickAdd';
+import { ComplaintAi } from './ComplaintAi';
 import { offLabel } from './LineOff';
 import { SupplierAskSheet } from './SupplierAsk';
 import { BuySheet } from './BuySheet';
@@ -505,6 +506,8 @@ function ComplaintSheet({ b, opened, onClose }: { b: OrderBundle; opened: boolea
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened]);
   const add = (p: string) => setText((c) => (c.includes(p) ? c : c ? `${c}, ${p}` : p));
+  // v1.54: said aloud in Russian — the garage's AI writes it in English (`ComplaintAi`); «Сохранить» waits while it writes.
+  const [writing, setWriting] = useState(false);
   return (
     <Modal opened={opened} onClose={onClose} title={t('job.complaint')}>
       <Stack gap="md">
@@ -516,9 +519,10 @@ function ComplaintSheet({ b, opened, onClose }: { b: OrderBundle; opened: boolea
           ))}
         </div>
         <Textarea aria-label={t('job.complaint')} autosize minRows={2} value={text} onChange={(e) => setText(e.currentTarget.value)} />
+        <ComplaintAi value={text} onChange={setText} car={[b.vehicle.make, b.vehicle.model, b.vehicle.year].filter(Boolean).join(' ')} onBusy={setWriting} />
         <Button
           size="lg"
-          loading={busy}
+          loading={busy || writing}
           onClick={() =>
             run(async () => {
               await updateOrder(b.order.id, { complaint: text.trim() });

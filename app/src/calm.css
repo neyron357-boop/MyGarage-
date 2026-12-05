@@ -1679,3 +1679,31 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
 .ios-row.part-own-row {
   justify-content: space-between;
 }
+
+/* v1.54: the complaint said aloud — «Сказать» and «На английский» under the field, the AI's mark while it writes. */
+.complaint-ai {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.complaint-ai:empty {
+  display: none;
+}
+.complaint-ai-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  color: var(--mantine-color-dimmed);
+}
+
+/* v1.54: the VIN in «Проверка VIN» read by the garage's AI with the phone — its mark and two words under the boxes. */
+.vin-ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--mantine-color-dimmed);
+}

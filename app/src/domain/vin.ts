@@ -5,7 +5,8 @@
  * every VIN made for North America and on many others), the maker's code (its first characters), the model year
  * (the 10th). A VIN is taken as read only when it proves itself — its check digit adding up, read so more than
  * once, or the same VIN read off two photos (the plate and the Mulkiya); anything less is offered to be looked at,
- * never written by itself.
+ * never written by itself. v1.54: the garage's AI reads the photo too, two of its models apart — a reader that errs otherwise
+ * than the phone (`pickVin`: «both», «ai»).
  */
 
 /** The characters a VIN is made of. */
@@ -338,6 +339,11 @@ export interface VinRead {
   cut?: boolean;
   /** Read by the characters' shapes (v0.35, domain/vinGlyphs.ts): one reader — however many of its readings say it, they are one. */
   shapes?: boolean;
+  /**
+   * v1.54: read by the garage's AI (the model that read it — `aiVinReads`): a reader of its own beside the phone's. Its `source` is
+   * the photo (two models on one photo are one photo).
+   */
+  ai?: string;
 }
 
 /**
@@ -350,7 +356,8 @@ export function plainReads(reads: VinRead[], vin: string): number {
   let shaped = false;
   let held = false;
   for (const r of reads) {
-    if (r.vin !== vin || r.from) continue;
+    // (v1.54: the AI's readings are counted on their own — `aiReaders`)
+    if (r.vin !== vin || r.from || r.ai) continue;
     if (r.shapes) shaped ||= !r.cut;
     else if (r.cut) held = true;
     else n++;
@@ -367,6 +374,49 @@ export function shapesDisagree(reads: VinRead[], vin: string): boolean {
   return reads.some((r) => r.shapes && !r.cut && !r.from && r.vin !== vin && apart(r.vin, vin) <= 3);
 }
 
+/** v1.54: the models of the garage's AI that read this VIN (two models — two readers). */
+export function aiReaders(reads: VinRead[], vin: string): Set<string> {
+  return new Set(reads.filter((r) => r.ai && r.vin === vin).map((r) => r.ai!));
+}
+
+/**
+ * v1.54: the places a reading of the garage's AI said it could not read for certain (its `conf` under 80) — looked at first.
+ */
+function aiUnsure(reads: VinRead[], vin: string): number[] {
+  const out = new Set<number>();
+  for (const r of reads) if (r.ai && r.vin === vin && r.conf?.length === 17) r.conf.forEach((c, i) => c < 80 && out.add(i));
+  return [...out];
+}
+
+/**
+ * v1.54: the phone read nearly this VIN (a character or two off — the usual slips of reading, never another VIN): what it read
+ * stands beside the AI's, character by character.
+ */
+function phoneNear(reads: VinRead[], vin: string): boolean {
+  return reads.some((r) => !r.ai && !r.cut && r.vin !== vin && apart(r.vin, vin) <= 2);
+}
+
+/**
+ * The AI's answer about a photo of a VIN (server: `vinPhoto`) as the readings `pickVin` weighs: each model's VIN — its characters
+ * as a VIN has them, 17 or nothing — on `source` (the photo), the places it was unsure of with a low `conf`; the printed model year.
+ */
+export function aiVinReads(answer: { reads?: { vin?: string; unsure?: number[]; year?: number; model?: string }[] } | undefined, source: string, now = new Date()): { reads: VinRead[]; years: number[] } {
+  const reads: VinRead[] = [];
+  const years: number[] = [];
+  const last = now.getUTCFullYear() + 1;
+  for (const [k, r] of (answer?.reads ?? []).entries()) {
+    const vin = vinChars(String(r?.vin ?? ''));
+    const model = String(r?.model ?? '').trim() || `ai${k + 1}`;
+    if (isVin(vin)) {
+      const unsure = new Set((Array.isArray(r?.unsure) ? r.unsure : []).map(Number).filter((n) => n >= 1 && n <= 17));
+      reads.push({ vin, source, ai: model, conf: Array.from({ length: 17 }, (_, i) => (unsure.has(i + 1) ? 40 : 97)) });
+    }
+    const y = Number(r?.year);
+    if (Number.isInteger(y) && y >= 1970 && y <= last) years.push(y);
+  }
+  return { reads, years };
+}
+
 export interface VinPick {
   vin?: string;
   year?: number;
@@ -374,8 +424,13 @@ export interface VinPick {
   sure: boolean;
   /** The year is the Mulkiya's printed one (agreeing with the VIN's), or a sure VIN's own. */
   yearSure: boolean;
-  /** How it proved itself. */
-  why?: 'check' | 'photos';
+  /**
+   * How it proved itself. v1.54: «both» — the phone and the garage's AI read it the same; «ai» — two of the AI's models read it the
+   * same, and its check digit adds up, its maker's code is the car's make's, or the phone read it a character or two off.
+   */
+  why?: 'check' | 'photos' | 'both' | 'ai';
+  /** v1.54: the garage's AI read this VIN (on the sheet — its mark). */
+  ai?: boolean;
   /** The VIN's maker by its code, and whether it is the car's. */
   maker?: string;
   makeOk?: boolean;
@@ -411,8 +466,16 @@ export function pickVin(reads: VinRead[], years: number[], car: { make?: string 
     // …and a car whose make the table knows proves only a VIN of that make's codes: a maker code nobody has is a card's
     // numbers read as a VIN (measured on the garage's 46 photos: it took away the one false proof, none of the right ones).
     const strange = make === undefined && knownMake(car.make);
+    // v1.54 (the owner: «каждый третий VIN считается неправильным… комбинировано с ИИ мастерской… чтобы прям на 100 % точно»): the
+    // garage's AI reads the photo too — a reader of its own. The phone's reading and the AI's the same — two readers that err
+    // differently agree (`both`); two of the AI's models the same — and something of the car's own says yes too: the check digit,
+    // the maker's code of the car's make, or the phone's reading a slip or two off (`twoAi`); one of them unsure of a character —
+    // not proven by the AI.
+    const ai = aiReaders(reads, vin);
+    const both = ai.size >= 1 && e.plain >= 1;
+    const twoAi = ai.size >= 2 && !aiUnsure(reads, vin).length && (adds || make === true || (!!vinMaker(vin) && phoneNear(reads, vin)));
     // Two photos read the same; or it adds up, read so twice — and the shapes did not read it otherwise.
-    const proven = real && !strange && make !== false && ((check && !shapesDisagree(reads, vin)) || e.sources.size >= 2);
+    const proven = real && !strange && make !== false && ((check && !shapesDisagree(reads, vin)) || e.sources.size >= 2 || both || twoAi);
     // A VIN that adds up only once fitted (a look-alike swapped) still ranks above the misreading it was fitted from —
     // unless that was read so again and again (v0.25): a line read the same however its picture was prepared, by both
     // engines, is read right, and its VIN one made for elsewhere, with no check digit (a Gulf Toyota's "JTMHV05J…").
@@ -420,8 +483,9 @@ export function pickVin(reads: VinRead[], years: number[], car: { make?: string 
     const fitting = fixed ? 2 + 3 * Math.max(0, source - 1) : 0;
     // Adding up counts for nothing in a guess cut out of a longer word, and only that (it was taken because it adds up).
     const guessed = reads.every((r) => r.vin !== vin || r.cut);
-    const score = e.votes + 4 * e.sources.size + (check ? 12 : adds && !guessed ? 6 : 0) + (make === true ? 4 : make === false ? -8 : 0) - fitting - (real ? 0 : 20);
-    return { vin, e, check, make, proven, score };
+    // (v1.54: the AI reads a line as a person does — its VIN first among the phone's misreadings of the same line)
+    const score = e.votes + 4 * e.sources.size + (check ? 12 : adds && !guessed ? 6 : 0) + (make === true ? 4 : make === false ? -8 : 0) - fitting - (real ? 0 : 20) + 10 * ai.size;
+    return { vin, e, check, make, proven, score, both, twoAi, ai: ai.size > 0 };
   });
   // …and above one the other reads are farther from (v0.25): of two that add up only once fitted, the one most reads
   // are a character or two off (a misreading here and there) — not the one fitted from a single reading.
@@ -437,7 +501,7 @@ export function pickVin(reads: VinRead[], years: number[], car: { make?: string 
 
   // Proven, and no other VIN proven beside it (two photos of two cars, two VINs that both add up: ask).
   const sure = top.proven && !scored.slice(1).some((x) => x.proven);
-  const why = !sure ? undefined : top.check ? 'check' : 'photos';
+  const why = !sure ? undefined : top.check ? 'check' : top.e.sources.size >= 2 ? 'photos' : top.both ? 'both' : 'ai';
   // To look at first: where other reads of it disagree (a different VIN altogether marks nothing), and where a
   // look-alike was swapped to make it add up.
   const doubt = new Set<number>();
@@ -446,6 +510,8 @@ export function pickVin(reads: VinRead[], years: number[], car: { make?: string 
   // …and characters the reading itself was unsure of (in every read of it that says how sure it was).
   const confident = reads.filter((r) => r.vin === top.vin && r.conf?.length === 17);
   if (confident.length) for (let i = 0; i < 17; i++) if (confident.every((r) => r.conf![i] < 80)) doubt.add(i);
+  // …and (v1.54) what the AI said it could not read for certain.
+  for (const i of aiUnsure(reads, top.vin)) doubt.add(i);
 
   // A VIN with a check digit tells its model year in the 10th place; one made for elsewhere may not.
   const own = top.check ? vinYear(top.vin, now) : undefined;
@@ -454,7 +520,7 @@ export function pickVin(reads: VinRead[], years: number[], car: { make?: string 
   // — two things that agree; with no printed year, a sure VIN's own.
   const yearSure =
     printed !== undefined ? (printedSure && (own === undefined || own === printed)) || (sure && own === printed) : sure && own !== undefined;
-  return { vin: top.vin, year, sure, yearSure, why, maker: vinMaker(top.vin), makeOk: top.make, doubt: [...doubt].sort((a, b) => a - b) };
+  return { vin: top.vin, year, sure, yearSure, why, ...(top.ai ? { ai: true } : {}), maker: vinMaker(top.vin), makeOk: top.make, doubt: [...doubt].sort((a, b) => a - b) };
 }
 
 /** The fewest single-character changes between two strings, with where each character of `ref` went in `text` (−1 — nowhere). */

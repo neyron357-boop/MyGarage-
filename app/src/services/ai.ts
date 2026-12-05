@@ -35,7 +35,7 @@ import { namedByParts, partNames, partsKey } from '../domain/labourName';
  * определения VIN.»): not to come back without his word.
  */
 
-export type AiPath = 'vin' | 'part-name' | 'detail' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'draft';
+export type AiPath = 'vin' | 'part-name' | 'detail' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'draft' | 'complaint' | 'vin-photo';
 type Transport = (path: AiPath, body: unknown) => Promise<unknown>;
 let transport: Transport | undefined;
 /** The server's part played by a test (and by the browser scenario). */
@@ -664,13 +664,39 @@ export interface SaidLine {
  */
 export async function aiVoiceLines(voice: Blob): Promise<{ text: string; lines: SaidLine[] } | undefined> {
   if (!aiOn()) return undefined;
-  const bytes = new Uint8Array(await voice.arrayBuffer());
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  const heard = await askAi<{ text: string; lines: SaidLine[] }>('lines', { audio: { type: voice.type || 'audio/webm', data: btoa(s) } }, 'lines', 90_000);
+  const heard = await askAi<{ text: string; lines: SaidLine[] }>('lines', { audio: await audioBody(voice) }, 'lines', 90_000);
   // v1.48 (audit У1): each line heard goes onto the job (QuickAdd `sayLines`) — counted
   if (heard?.lines?.length) aiTrust('lines', 'taken', heard.lines.length);
   return heard;
+}
+
+/** A recording as the questions take it: its bytes in base64 (the AI hears it once, on the garage's server). */
+export async function audioBody(voice: Blob): Promise<{ type: string; data: string }> {
+  const bytes = new Uint8Array(await voice.arrayBuffer());
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { type: voice.type || 'audio/webm', data: btoa(s) };
+}
+
+/** The customer's complaint as the AI wrote it (v1.54): English for the job card, and what was said. */
+export interface AiComplaint {
+  english: string;
+  text: string;
+  from: string;
+}
+
+/**
+ * v1.54 (the owner: «там, где жалоба клиента, нужно добавить голосовой ввод, чтобы я на русском всё это сказал, а там всё прописано
+ * было на английском, чётко»): the complaint said aloud — or typed in Russian — written for the job card in clear English, every
+ * point on its own line (server: `P.complaint`). Nothing written by itself: the sheet puts it in its field, the manager saves.
+ * `car` — the car's make and model, so its parts are named right. No server, no key — undefined.
+ */
+export async function aiComplaint(said: Blob | string, car = ''): Promise<AiComplaint | undefined> {
+  if (!aiOn()) return undefined;
+  const body = typeof said === 'string' ? { text: said.trim(), car } : { audio: await audioBody(said), car };
+  if ('text' in body && !body.text) return undefined;
+  const r = await askAi<AiComplaint>('complaint', body, 'complaint', 60_000);
+  return r?.english?.trim() ? { english: r.english.trim(), text: r.text ?? '', from: r.from ?? '' } : undefined;
 }
 
 export async function aiReadReply(text: string, quote: string, asks: { id: string; car: string; lines: string[] }[], extra: { context?: string[]; focus?: number[] } = {}): Promise<AiReply | undefined> {

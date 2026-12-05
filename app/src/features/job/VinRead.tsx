@@ -9,6 +9,8 @@ import { undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { useAction } from '../../ui/hooks';
 import { LazySheet } from '../../ui/lazy';
+import { aiTrust } from '../../services/aiTrust';
+import { AiMark } from '../ai/Ai';
 
 /*
  * The VIN read off the car's photos, as the job's card shows it (services/vinReader.ts): it runs by itself after
@@ -77,7 +79,17 @@ export function readVin(vehicleId: string, t: T, opts: { manual?: boolean } = {}
       // Read in the background (seconds): it waits its turn behind an undo the user may still want (v0.23.1).
       const later = { replace: false };
       if (r.filled.length && look) undoToast(`${said} · ${t('vinRead.check')}`, t('vinRead.look'), open, later);
-      else if (r.filled.length) undoToast(said, t('common.undo'), () => void setCarVin(vehicleId, r.before), later);
+      else if (r.filled.length)
+        undoToast(
+          said,
+          t('common.undo'),
+          () => {
+            void setCarVin(vehicleId, r.before);
+            // v1.54: a VIN the garage's AI read with the phone, undone — counted (audit У1)
+            if (r.ai && r.filled.includes('vin')) aiTrust('vinPhoto', 'undone');
+          },
+          later,
+        );
       else if (look) undoToast(t(r.differs.vin || r.differs.year ? 'vinRead.differs' : 'vinRead.check'), t('vinRead.look'), open, later);
       else if (opts.manual) notifications.show({ color: r.vin ? 'green' : 'orange', message: t(r.vin ? 'vinRead.same' : 'vinRead.none') });
     } catch (e) {
@@ -272,6 +284,13 @@ function CheckSheet({ vehicleId, current, opened: open }: { vehicleId: string; c
         <Stack gap="md">
           {r.crop && <img className="vin-crop" src={r.crop} alt="" />}
           <VinBoxes vin={typed} doubt={typed === r.vin ? r.doubt : []} />
+          {/* v1.54: the garage's AI read this VIN off the photo too — the orange places are where it or the phone were unsure */}
+          {r.ai && typed === r.vin && (
+            <span className="vin-ai" data-vin-ai>
+              <AiMark size={18} />
+              {t('vinRead.byAi')}
+            </span>
+          )}
           <TextInput
             aria-label="VIN"
             value={vin}
@@ -299,6 +318,8 @@ function CheckSheet({ vehicleId, current, opened: open }: { vehicleId: string; c
               run(async () => {
                 const { setCarVin } = await import('../../services/vinReader');
                 await setCarVin(vehicleId, { vin: ok ? typed : current.vin, year: year ? y : current.year }, { learn: ok });
+                // v1.54: the AI's VIN kept as it was — taken; put otherwise by hand — edited (audit У1)
+                if (r.ai && r.vin && ok) aiTrust('vinPhoto', typed === r.vin ? 'taken' : 'edited');
                 close();
                 haptic('success');
               }, 'common.saved')

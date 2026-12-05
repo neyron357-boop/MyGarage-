@@ -266,3 +266,226 @@ describe('v1.30 (the owner’s note #34): a booking from the chat, and a request
     }
   });
 });
+
+describe('v1.54 (the owner: «из WhatsApp босса… мульку и тексты с запросами… часто я пропускаю»): the boss’s chat, every request', () => {
+  const BOSS = '971500000009@c.us';
+  // A picture of a registration card, as WhatsApp gives its file (its bytes enough for the AI's look).
+  const card = (n: number) => `data:image/jpeg;base64,${btoa(String.fromCharCode(...new Uint8Array(1200).fill(40 + n)))}`;
+  const pic = (id: string, t: number, n: number, text = ''): WaMessage => ({ id, chat: BOSS, t, me: false, type: 'image', text, ack: 0, local: card(n) }) as WaMessage;
+  const say = (id: string, t: number, text: string, me = false): WaMessage => ({ id, chat: BOSS, t, me, type: 'chat', text, ack: 0 }) as WaMessage;
+
+  let kept: Map<string, string>;
+  let was: unknown;
+  beforeEach(async () => {
+    kept = new Map();
+    was = (globalThis as { localStorage?: unknown }).localStorage;
+    (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
+    // The boss is in the base as one of the garage's people (before v1.54 his chat was passed over then) — and the boss's chat set.
+    await db.employees.add({ id: uid(), name: 'Boss', role: 'manager', monthlySalaryFils: 0, phone: '+971500000009', active: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } as never);
+    await saveSettings({ waAuto: { boss: { to: { chat: BOSS, name: 'Boss' } } } } as never);
+    setClaimTransport(async () => true);
+  });
+  const play = (msgs: () => WaMessage[]) =>
+    setWaTransport(async (path: string, init: WaCallInit) => {
+      if (path === 'status') return { available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: 1, unread: 0 };
+      if (path === 'chats') {
+        const last = msgs().at(-1)!;
+        return { chats: [{ id: BOSS, name: 'Boss', group: false, phone: '971500000009', unread: 1, t: last.t, archived: false, pinned: false, muted: false, self: false, last: { id: last.id, t: last.t, me: last.me, type: last.type, text: last.text, ack: 0 } }], total: 1, unread: 1 };
+      }
+      if (path === 'messages') return { messages: init.query?.chat === BOSS ? msgs() : [], more: false };
+      throw new Error('not played: ' + path);
+    });
+  const done = () => {
+    (globalThis as { localStorage?: unknown }).localStorage = was;
+    setAiTransport(undefined);
+    setClaimTransport(undefined);
+    setWaTransport(undefined);
+  };
+  const jobs = async () => (await db.orders.toArray()).filter((o) => o.fromChat?.chat === BOSS).sort((a, b) => a.number - b.number);
+  const carOf = async (o: { vehicleId: string }) => (await db.vehicles.get(o.vehicleId))!;
+
+  it('the morning’s, the noon’s and the evening’s requests — caught up in one look, oldest first, each its own job; the cards on their cars', async () => {
+    try {
+      const now = Date.now();
+      let msgs: WaMessage[] = [];
+      play(() => msgs);
+      await refreshWa();
+      const { loadChats } = await import('./whatsapp');
+      // This device looked at the chat yesterday evening.
+      kept.set('mygarage.waRequest.seen', JSON.stringify({ [BOSS]: now - 12 * 3600_000 }));
+      msgs = [
+        say('false_m_1', now - 9 * 3600_000, 'Toyota Camry DXB K 11111 — тормоза скрипят, поменять колодки'),
+        pic('false_m_2', now - 9 * 3600_000 + 30_000, 1),
+        say('false_m_3', now - 5 * 3600_000, 'Nissan Patrol DXB A 22222 кондиционер не холодит'),
+        say('false_m_4', now - 4 * 3600_000, 'ok', true),
+        pic('false_m_5', now - 3600_000, 2),
+        pic('false_m_6', now - 3600_000 + 5_000, 3),
+        say('false_m_7', now - 3600_000 + 20_000, 'Лексус — масло и фильтры, клиент Ahmed 050 111 2233'),
+      ];
+      await loadChats(true);
+      const asked: { texts: string[]; images: number }[] = [];
+      setAiTransport(async (path, body) => {
+        if (path !== 'request') throw new Error('not played: ' + path);
+        const b = body as { texts: string[]; images?: unknown[]; boss?: boolean };
+        expect(b.boss).toBe(true);
+        asked.push({ texts: b.texts, images: b.images?.length ?? 0 });
+        const all = b.texts.join('\n');
+        if (/Camry/.test(all))
+          return { isRequest: true, confidence: 0.95, cars: [{ make: 'Toyota', model: 'Camry', plate: { emirate: 'DXB', code: 'K', number: '11111' }, cards: [1], items: [{ name: 'Front brake pads', kind: 'part' }], complaint: 'Brakes squeak.\nReplace the brake pads.', owner: '', phone: '' }] };
+        if (/Patrol/.test(all))
+          return { isRequest: true, confidence: 0.9, cars: [{ make: 'Nissan', model: 'Patrol', plate: { emirate: 'DXB', code: 'A', number: '22222' }, cards: [], items: [], complaint: 'A/C not cooling.' }] };
+        return { isRequest: true, confidence: 0.9, cars: [{ make: 'Lexus', model: 'LX', plate: { emirate: 'SHJ', code: '3', number: '33333' }, cards: [1, 2], items: [{ name: 'Engine oil', kind: 'part' }, { name: 'Oil filter', kind: 'part' }], complaint: 'Oil and filters change.', owner: 'Ahmed', phone: '050 111 2233' }] };
+      });
+      await considerChat(BOSS);
+      // Three pieces, three questions, in the order they were sent; the cards numbered in the words.
+      expect(asked.map((a) => a.images)).toEqual([1, 0, 2]);
+      expect(asked[0].texts).toEqual(['Toyota Camry DXB K 11111 — тормоза скрипят, поменять колодки', '[photo 1]']);
+      expect(asked[2].texts).toEqual(['[photo 1]', '[photo 2]', 'Лексус — масло и фильтры, клиент Ahmed 050 111 2233']);
+      const [camry, patrol, lexus] = await jobs();
+      expect([(await carOf(camry)).model, (await carOf(patrol)).model, (await carOf(lexus)).model]).toEqual(['Camry', 'Patrol', 'LX']);
+      // The complaint in English, the words as written — a note.
+      expect(camry.complaint).toBe('Brakes squeak.\nReplace the brake pads.');
+      expect((await db.notes.where('orderId').equals(camry.id).toArray()).map((n) => n.text)).toEqual(['WhatsApp: Toyota Camry DXB K 11111 — тормоза скрипят, поменять колодки']);
+      // A complaint alone (no parts said) — a job all the same.
+      expect([patrol.complaint, patrol.boardTab]).toEqual(['A/C not cooling.', 'request']);
+      // The boss is not the customer (he is one of the garage's people); the owner — by the number written.
+      expect((await db.customers.get(camry.customerId))!.phone).not.toBe('+971500000009');
+      expect([(await db.customers.get(lexus.customerId))!.name, (await db.customers.get(lexus.customerId))!.phone]).toEqual(['Ahmed', '+971501112233']);
+      // Each card on its own car: the Camry's front; the Lexus — front and back.
+      expect(Object.keys(await mulkiyaOf(camry.vehicleId))).toEqual(['mulkiya']);
+      expect(Object.keys(await mulkiyaOf(lexus.vehicleId)).sort()).toEqual(['mulkiya', 'mulkiya_back']);
+      expect(Object.keys(await mulkiyaOf(patrol.vehicleId))).toEqual([]);
+      // Looked at again — nothing asked, nothing twice.
+      asked.length = 0;
+      await considerChat(BOSS);
+      expect(asked).toEqual([]);
+      expect(await jobs()).toHaveLength(3);
+    } finally {
+      done();
+    }
+  });
+
+  it('two cars in one piece — a job each, its card on it; the AI down — looked at again, not lost', async () => {
+    try {
+      const now = Date.now();
+      const msgs = [pic('false_n_1', now - 60_000, 4), pic('false_n_2', now - 50_000, 5), say('false_n_3', now - 40_000, 'first one front brake pads, second one AC service')];
+      play(() => msgs);
+      await refreshWa();
+      const { loadChats } = await import('./whatsapp');
+      await loadChats(true);
+      let down = true;
+      let n = 0;
+      setAiTransport(async (path) => {
+        if (path !== 'request') throw new Error('not played: ' + path);
+        n++;
+        if (down) throw new Error('ai down');
+        return {
+          isRequest: true,
+          confidence: 0.9,
+          cars: [
+            { make: 'Toyota', model: 'Land Cruiser', plate: { emirate: 'DXB', code: 'B', number: '44444' }, cards: [1], items: [{ name: 'Front brake pads', kind: 'part' }], complaint: 'Replace the front brake pads.' },
+            { make: 'Kia', model: 'Sportage', plate: { emirate: 'AUH', code: '1', number: '55555' }, cards: [2], items: [{ name: 'AC service', kind: 'work' }], complaint: 'A/C service.' },
+          ],
+        };
+      });
+      await considerChat(BOSS);
+      expect([n, (await jobs()).length]).toEqual([1, 0]);
+      // The AI back: the same piece looked at again — two jobs.
+      down = false;
+      await considerChat(BOSS);
+      const [lc, kia] = await jobs();
+      expect([lc.fromChat?.msg, kia.fromChat?.msg]).toEqual(['false_n_3', 'false_n_3#2']);
+      expect([(await carOf(lc)).plate.number, (await carOf(kia)).plate.number]).toEqual(['44444', '55555']);
+      expect([lc.complaint, kia.complaint]).toEqual(['Replace the front brake pads.', 'A/C service.']);
+      // Several cars: no note of the words (they speak of both).
+      expect(await db.notes.where('orderId').anyOf([lc.id, kia.id]).count()).toBe(0);
+      expect((await mulkiyaOf(lc.vehicleId)).mulkiya).toBeTruthy();
+      expect((await mulkiyaOf(kia.vehicleId)).mulkiya).toBeTruthy();
+      expect((await mulkiyaOf(lc.vehicleId)).mulkiya).not.toBe((await mulkiyaOf(kia.vehicleId)).mulkiya);
+    } finally {
+      done();
+    }
+  });
+
+  it('caught up when the app opens — the boss’s chat even when the manager answered last («ok» after the card)', async () => {
+    try {
+      const now = Date.now();
+      const msgs = [say('false_u_1', now - 2 * 3600_000, 'Mitsubishi Pajero DXB F 31313 масло поменять'), say('false_u_2', now - 2 * 3600_000 + 60_000, 'ok', true)];
+      play(() => msgs);
+      await refreshWa();
+      const { loadChats } = await import('./whatsapp');
+      await loadChats(true);
+      setAiTransport(async () => ({ isRequest: true, confidence: 0.9, cars: [{ make: 'Mitsubishi', model: 'Pajero', plate: { emirate: 'DXB', code: 'F', number: '31313' }, cards: [], items: [{ name: 'Engine oil', kind: 'part' }], complaint: 'Oil change.' }] }));
+      const { catchUpRequests } = await import('./waRequest');
+      expect(await catchUpRequests()).toBe(1);
+      expect((await jobs()).map((o) => o.complaint)).toEqual(['Oil change.']);
+    } finally {
+      done();
+    }
+  });
+
+  it('the AI down three times — let go (not asked for ever)', async () => {
+    try {
+      const now = Date.now();
+      const msgs = [say('false_q_1', now - 60_000, 'Toyota Yaris DXB C 66666 change battery')];
+      play(() => msgs);
+      await refreshWa();
+      const { loadChats } = await import('./whatsapp');
+      await loadChats(true);
+      let n = 0;
+      setAiTransport(async () => {
+        n++;
+        throw new Error('ai down');
+      });
+      for (let i = 0; i < 5; i++) await considerChat(BOSS);
+      expect(n).toBe(3);
+    } finally {
+      done();
+    }
+  });
+});
+
+describe('v1.54: the job of a request — the car by its VIN, the owner by phone or by name, done by hand already', () => {
+  const VIN = '1HGCM82633A004352';
+  const base = (over: Partial<ReturnType<typeof plan>> = {}) => ({ ...plan('70707'), options: false, lines: [{ titleEn: 'OIL FILTER', kind: 'part' as const }], ...over });
+
+  it('a car by its VIN first (its plate misread by a digit is not another car); none of plate or VIN — no job, but the boss’s card is enough', async () => {
+    const first = (await makeRequestJob(base({ vin: VIN, make: 'Honda', model: 'Accord' }), chat, true, '', 'false_v_1'))!;
+    const vehicleId = (await db.orders.get(first.orderId))!.vehicleId;
+    await db.orders.update(first.orderId, { stage: 'closed', closedAt: new Date().toISOString() });
+    const again = (await makeRequestJob(base({ vin: VIN, plate: { emirate: 'DXB', code: 'V', number: '70701' } }), chat, true, '', 'false_v_2'))!;
+    expect((await db.orders.get(again.orderId))!.vehicleId).toBe(vehicleId);
+    // No plate, no VIN — a customer's chat: nothing; the boss's with the card: a car «Без номера», the card on it.
+    expect(await makeRequestJob(base({ plate: undefined }), chat, true, '', 'false_v_3')).toBeUndefined();
+    const cardBlob = new Blob([new Uint8Array(2000)], { type: 'image/jpeg' });
+    expect(await makeRequestJob(base({ plate: undefined }), chat, true, '', 'false_v_3', [], { plateless: true })).toBeUndefined();
+    const bare = (await makeRequestJob(base({ plate: undefined }), chat, true, '', 'false_v_4', [cardBlob], { plateless: true }))!;
+    const car = (await db.vehicles.get((await db.orders.get(bare.orderId))!.vehicleId))!;
+    expect(car.plate.number).toBe('');
+    expect((await mulkiyaOf(car.id)).mulkiya).toBeTruthy();
+  });
+
+  it('the owner named: by the phone written, else the one customer of that name or company — never a guess between two', async () => {
+    const { createCustomer } = await import('./customers');
+    const co = await createCustomer({ name: '', phone: '', type: 'company', companyName: 'Desert Fleet LLC', preferredChannel: 'whatsapp', docLanguage: 'en' } as never);
+    const byName = (await makeRequestJob(base({ owner: 'desert fleet llc', plate: { emirate: 'DXB', code: 'V', number: '80808' } }), chat, true, '', 'false_o_1'))!;
+    expect((await db.orders.get(byName.orderId))!.customerId).toBe(co.id);
+    await createCustomer({ name: 'Ali', phone: '', type: 'individual', preferredChannel: 'whatsapp', docLanguage: 'en' } as never);
+    await createCustomer({ name: 'Ali', phone: '', type: 'individual', preferredChannel: 'whatsapp', docLanguage: 'en' } as never);
+    const two = (await makeRequestJob(base({ owner: 'Ali', plate: { emirate: 'DXB', code: 'V', number: '80809' } }), chat, true, '', 'false_o_2'))!;
+    expect(await db.customers.where('name').equals('Ali').count()).toBe(3);
+    expect((await db.customers.get((await db.orders.get(two.orderId))!.customerId))!.name).toBe('Ali');
+    const byPhone = (await makeRequestJob(base({ owner: 'Ali', phone: '+971509998877', plate: { emirate: 'DXB', code: 'V', number: '80810' } }), chat, true, '', 'false_o_3'))!;
+    expect((await db.customers.get((await db.orders.get(byPhone.orderId))!.customerId))!.phone).toBe('+971509998877');
+  });
+
+  it('done by hand already — the car’s job typed after the request was sent: not made again', async () => {
+    const sent = Date.now() - 3 * 3600_000;
+    const { checkIn } = await import('./orders');
+    const byHand = await checkIn({ plate: { emirate: 'DXB', code: 'V', number: '90909' }, make: 'Kia', model: 'Rio', name: '', phone: '', docLanguage: 'en', complaint: '', arrivedNow: true });
+    await db.orders.update(byHand.id, { stage: 'closed', closedAt: new Date().toISOString() });
+    expect(await makeRequestJob(base({ plate: { emirate: 'DXB', code: 'V', number: '90909' } }), chat, true, '', 'false_h_1', [], { at: sent })).toBeUndefined();
+    // Sent after that job: a new request of the car — made.
+    expect(await makeRequestJob(base({ plate: { emirate: 'DXB', code: 'V', number: '90909' } }), chat, true, '', 'false_h_2', [], { at: Date.now() + 3600_000 })).toBeTruthy();
+  });
+});

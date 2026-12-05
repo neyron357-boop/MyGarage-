@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkDigitOk, fixByCheckDigit, isVin, makeMatches, mulkiyaYear, pickVin, plainReads, solveVin, vinChars, vinCheckDigit, vinMaker, vinsInText, vinYear, voteVin, type VinRead } from './vin';
+import { aiVinReads, checkDigitOk, fixByCheckDigit, isVin, makeMatches, mulkiyaYear, pickVin, plainReads, solveVin, vinChars, vinCheckDigit, vinMaker, vinsInText, vinYear, voteVin, type VinRead } from './vin';
 
 const NOW = new Date('2026-11-15T10:00:00Z');
 /** The textbook VIN (its check digit is X). */
@@ -319,5 +319,73 @@ describe('two readers that disagree (v0.35)', () => {
     const pick = pickVin([...reads, { vin: right, source: 'p', shapes: true }], []);
     expect(pick.sure).toBe(false);
     expect(pick.doubt).toContain(7);
+  });
+});
+
+/*
+ * v1.54 (the owner: «каждый третий VIN считается неправильным… комбинировано с ИИ мастерской… чтобы прям на 100 % точно»): the
+ * garage's AI reads the photo beside the phone, two of its models apart. Made-up VINs.
+ */
+describe('the VIN read with the garage’s AI (v1.54)', () => {
+  const ai = (vin: string, model: string, unsure: number[] = [], source = 'plate') => aiVinReads({ reads: [{ vin, unsure, model }] }, source, NOW).reads;
+
+  it('takes the AI’s answer as readings: a VIN’s characters only, 17 or nothing; the unsure places low', () => {
+    const r = aiVinReads({ reads: [{ vin: 'jtmhv05j o04 123456', unsure: [9, 30], model: 'm1', year: 2016 }, { vin: 'NOTAVIN', model: 'm2', year: 1890 }] }, 'mulkiya', NOW);
+    expect(r.reads).toHaveLength(1);
+    expect(r.reads[0]).toMatchObject({ vin: 'JTMHV05J004123456', source: 'mulkiya', ai: 'm1' });
+    expect(r.reads[0].conf![8]).toBeLessThan(80);
+    expect(r.reads[0].conf![0]).toBeGreaterThan(90);
+    expect(r.years).toEqual([2016]);
+    expect(aiVinReads(undefined, 'x', NOW)).toEqual({ reads: [], years: [] });
+  });
+
+  it('the phone and the AI reading the same — proven, a Gulf VIN with no check digit too', () => {
+    expect(checkDigitOk(GCC)).toBe(false);
+    const p = pickVin([{ vin: GCC, source: 'mulkiya' }, ...ai(GCC, 'm1', [], 'mulkiya')], [], { make: 'Toyota' }, NOW);
+    expect([p.vin, p.sure, p.why, p.ai]).toEqual([GCC, true, 'both', true]);
+    // the phone alone, once — as before, not proven
+    expect(pickVin([{ vin: GCC, source: 'mulkiya' }], [], { make: 'Toyota' }, NOW).sure).toBe(false);
+  });
+
+  it('the phone misread a character, the AI read it right twice — the AI’s VIN, proven by the car’s make; the slip marked', () => {
+    const slip = GCC.slice(0, 11) + '8' + GCC.slice(12); // a B or 8 the phone got wrong — here the AI's «4» stands
+    const p = pickVin([{ vin: slip, source: 'plate' }, { vin: slip, source: 'plate' }, ...ai(GCC, 'm1'), ...ai(GCC, 'm2')], [], { make: 'Toyota' }, NOW);
+    expect([p.vin, p.sure, p.why]).toEqual([GCC, true, 'ai']);
+    expect(p.doubt).toContain(11);
+  });
+
+  it('two models alone: not proven without the check digit, the car’s make or the phone near it', () => {
+    const nobody = pickVin([...ai(GCC, 'm1'), ...ai(GCC, 'm2')], [], {}, NOW);
+    expect([nobody.vin, nobody.sure]).toEqual([GCC, false]);
+    // the check digit adds up — proven
+    expect(pickVin([...ai(US, 'm1'), ...ai(US, 'm2')], [], {}, NOW)).toMatchObject({ vin: US, sure: true, why: 'ai' });
+    // the phone a character off — proven (its maker known)
+    const near = GCC.slice(0, 14) + '9' + GCC.slice(15);
+    expect(pickVin([{ vin: near, source: 'plate' }, ...ai(GCC, 'm1'), ...ai(GCC, 'm2')], [], {}, NOW)).toMatchObject({ vin: GCC, sure: true });
+  });
+
+  it('one model unsure of a character, or the two models apart — not proven by the AI; the places to look at marked', () => {
+    const unsure = pickVin([...ai(GCC, 'm1', [12]), ...ai(GCC, 'm2')], [], { make: 'Toyota' }, NOW);
+    expect([unsure.sure, unsure.doubt]).toEqual([false, [11]]);
+    const other = GCC.slice(0, 5) + 'X' + GCC.slice(6);
+    const apart = pickVin([...ai(GCC, 'm1'), ...ai(other, 'm2')], [], { make: 'Toyota' }, NOW);
+    expect(apart.sure).toBe(false);
+    expect(apart.doubt).toContain(5);
+  });
+
+  it('never proves a VIN of another make, nor one against a VIN the phone proved otherwise', () => {
+    const ford = withCheck('1FTFW1ETXDFC10312');
+    expect(pickVin([{ vin: ford, source: 'plate' }, ...ai(ford, 'm1'), ...ai(ford, 'm2')], [], { make: 'Toyota' }, NOW).sure).toBe(false);
+    const slip = US.slice(0, 13) + '7' + US.slice(14);
+    const fixed = withCheck(slip);
+    // the phone proves one VIN (its check digit, twice), the AI two models another a character off — asked, not written
+    const p = pickVin([...twice(fixed), ...ai(US, 'm1'), ...ai(US, 'm2')], [], {}, NOW);
+    if (fixed !== US) expect(p.sure).toBe(false);
+  });
+
+  it('the Mulkiya’s printed year read by two models — sure', () => {
+    const r = aiVinReads({ reads: [{ vin: GCC, model: 'm1', year: 2016 }, { vin: GCC, model: 'm2', year: 2016 }] }, 'mulkiya', NOW);
+    const p = pickVin([{ vin: GCC, source: 'mulkiya' }, ...r.reads], r.years, { make: 'Toyota' }, NOW);
+    expect([p.sure, p.year, p.yearSure]).toEqual([true, 2016, true]);
   });
 });

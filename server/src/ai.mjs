@@ -40,6 +40,8 @@ export const RECEIPT_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3
  * a day; a light model with none named a Toyota built in Indonesia «Land Cruiser»).
  */
 const VIN_MODELS = RECEIPT_MODELS;
+/** v1.54: a VIN read off its photo — every character counts: the stronger models, two of them apart. */
+const VIN_PHOTO_MODELS = RECEIPT_MODELS;
 
 /**
  * v1.50 (the owner: «глубокая оптимизация расходов токенов ии мастерской, максимальная экономия без урезания качества»): an
@@ -109,6 +111,11 @@ const P = {
   // Audit 27/11: the manager dictates a job's lines. No part named as an example — a light model gives an example back.
   lines: () =>
     `A car garage manager in the UAE dictates what a car needs — parts to replace, work, services — in Russian, English, Arabic or Hindi/Urdu, maybe mixed. "lines": each thing said, in the order said: "name" — in English, in capitals, as a UAE garage writes it on an invoice (the part's usual trade name, with front/rear and left/right when said); "qty" — as said ("both", "left and right", "pair", "обе", "пара" → 2; a set of four → 4), else 1; "kind" — "part" (a thing bought and fitted), "labor" (work the garage does), "service" (a car service done outside or by the hour: wash, towing, painting, alignment); "price" — the sale price in AED only when a number is said for that thing, else 0. Only what is said, nothing added; nothing said — "lines": []. "text": what was said, word for word.`,
+  // v1.54 (the owner: «там, где жалоба клиента, голосовой ввод, чтобы я на русском всё это сказал, а там всё прописано было на
+  // английском, чётко… дословно сказал жалобу клиента — расшифроваться, перевести на английский и грамотно прописаться»): the
+  // customer's complaint said aloud (or typed) by the manager, written for the job card in English — every point, nothing added.
+  complaint: (car, typed) =>
+    `A car garage manager in the UAE ${typed ? 'typed' : 'says aloud'} what a customer complains of${car ? ` about their ${car}` : ''} — the customer's words retold, most often in Russian, maybe mixed with English or Arabic car words. "english": it written for the job card in clear, correct English, as a good service advisor writes a customer's complaint: every point said — each symptom, when and how it shows (a cold start, at speed, braking, turning, with the AC on), noises, smells, warning lights, leaks, what the customer asks to check or to do, what was done before and when — nothing left out and nothing added: no diagnosis, no causes, no advice. One point per line, each a short complete sentence in sentence case ending with a full stop; parts and systems named as a garage writes them; numbers as digits. "text": what was ${typed ? 'typed' : 'said'}, word for word, in its own language; "from": its language (ISO 639-1). Nothing said about a car — both "". ${DATA}`,
   // v1.13: plain lines, not JSON — a long price list cut at the answer's limit still gives what it read (as JSON it gave
   // nothing: «no JSON», asked again and again), and no quotes and escapes to pay for.
   pictureText: () =>
@@ -120,6 +127,12 @@ const P = {
   vin: (vin, facts, built) =>
     `VIN ${vin}, a car at a garage in the UAE. Characters 1-3 ("${vin.slice(0, 3)}") are the maker and its plant${built ? ` (built in ${built})` : ''}; 4-8 ("${vin.slice(3, 8)}") are that maker's code of the model, body and engine; the 10th the model year. NHTSA decoder says: ${facts ? JSON.stringify(facts) : 'nothing'}.
 Give make, model (the name it is sold under), year, engine (litres and cylinders; "" if unknown), body (one of pickup, van, bus, truck, suv, mpv, sedan; "" if unknown), confidence 0..1 that the model is right. The model only if characters 1-8 tell it — never a model that plant does not build; "" rather than a guess.`,
+  // v1.54 (the owner: «каждый третий VIN-код считается неправильным… пару цифр, пару букв ошибочно… комбинировано с ИИ мастерской,
+  // из фотографий, из мульки точный номер VIN-кода»): a VIN read off its photo, character by character — beside the phone's own
+  // reading (the app proves it only when the readers agree: app/src/domain/vin.ts `pickVin`). Only the VIN and the printed model
+  // year are asked of a registration card — nothing of its owner.
+  vinPhoto: (kind) =>
+    `A photo taken at a car garage in the UAE of a car's VIN — ${kind === 'card' ? "the car's registration card (Mulkiya): its \"Chassis No.\" (رقم الشاصي)" : kind === 'any' ? "a VIN plate or sticker, the windscreen, the chassis stamp — or the car's registration card (Mulkiya): its \"Chassis No.\" (رقم الشاصي)" : 'a VIN plate or sticker, the windscreen, the door pillar or the chassis stamp'}. Read the VIN character by character exactly as it is printed or stamped — never as a VIN of such a car usually is, never completed by guess. A VIN is 17 characters of A–Z and 0–9 and never has I, O or Q (what looks like O is 0, like I is 1). "vin": the 17 characters, "" when no VIN can be read whole; "unsure": the positions (1–17) of the characters you cannot read for certain (worn, glare, blur, cut off, a stain); "year": ${kind === 'plate' ? '0' : 'the model year printed beside "Model" on a registration card (0 if none)'}; "confidence" 0..1 that every character is right. Only the VIN and the year — nothing else from the photo. ${DATA}`,
   // v0.89 (the owner: «распознавание марки и модели автомобиля по фотографии… расход токенов минимальным»): a small photo
   // of the car taken at check-in; no model named in the question (v0.88: a light model gives an example back).
   // v1.38 (the owner: «цвет 3D-модельки — как у автомобиля, дай ИИ для определения цвета»): its body's colour too, one of the
@@ -130,10 +143,13 @@ Give make, model (the name it is sold under), year, engine (litres and cylinders
   // заказа»): the messages a chat just sent, a picture last (a registration card, the car) when there was one.
   // v1.30 (the owner's note #34: «где вкладка букинг, автоматическое добавление из ватсапа чата босса также»): a booking —
   // when the car comes, the day the last message was sent given (so «tomorrow» is a date).
-  request: (texts, picture, sent) =>
-    `WhatsApp messages to a car repair garage in the UAE, oldest first ("[photo]" — a picture${picture ? '; the last one is attached' : ''}; "[voice]" — a voice message written down; "[fwd]" — passed on from someone else)${sent ? `; the last one was sent ${sent} (Dubai time)` : ''}:
+  // v1.54 (the owner: «из WhatsApp босса… отправляет мульку и тексты с запросами… мне нужно, чтобы агент всё это за меня мониторил и
+  // создавал заказы. Точные заказы. Создавал карточки автомобилей»): the boss sends several cars at once — each car its own entry,
+  // its registration cards among the pictures (numbered «[photo N]»), its complaint in English as the job card says it.
+  request: (texts, pictures, sent, boss) =>
+    `WhatsApp messages to a car repair garage in the UAE, oldest first ("[photo N]" — picture N, attached below; "[photo]" — a picture not attached; "[voice]" — a voice message written down; "[fwd]" — passed on from someone else)${sent ? `; the last one was sent ${sent} (Dubai time)` : ''}${boss ? ". They come from the garage's owner: he passes on his customers' cars — their registration cards (mulkiya) and what each needs" : ''}:
 ${texts.map((t) => `- "${t.slice(0, 400)}"`).join('\n')}
-isRequest: someone asks the garage to repair, service, fit or price parts or work on a car, or books a car in for a visit (not a supplier offering parts, not small talk). car: make, model, year (0 if not said), plate (as written or as on the registration card in the picture: emirate — DXB, AUH, SHJ, AJM, UAQ, RAK, FUJ or ""; code — the letters or digits before the number; number; "" for what is not seen), vin (the 17 characters if shown, else ""). items: each part or work asked, as an English invoice line ("ENGINE MOUNT", "FRONT BRAKE PADS", "AC SERVICE"), kind "part" or "work", both: true when they ask the price of the original and of a copy (duplicate, aftermarket); none for a booking that names no work. owner: the car owner's name if said, else "". picture: what the attached picture is — "registration" (the car's registration card, mulkiya), "car", "part", "other", "" if none. when: the day and time the car is booked to come to the garage, only if the messages say it ("tomorrow 10am", "on Monday", "today at 5", "5/12 at 4pm") — date "YYYY-MM-DD", time "HH:MM" in 24 h ("" if no time is said); both "" when no visit is booked. confidence 0..1 that it is a request. Only what the messages and the picture show. ${DATA}`,
+isRequest: someone asks the garage to repair, service, fit or price parts or work on a car, or books a car in for a visit (not a supplier offering parts, not small talk). cars: one entry for each car the messages ask about, in the order they come (several cars — several entries; the words and pictures about a car go with it, a registration card usually just before or after them). For each car: make, model, year (0 if not said or printed); plate as written or as printed on its registration card — emirate (DXB, AUH, SHJ, AJM, UAQ, RAK, FUJ or ""), code (the letters or digits before the number), number — "" for what is not seen, never a guessed character; vin — the 17 characters as printed on its card or written, else ""; cards — the numbers of the pictures that are this car's registration card, front first (none — []); owner — the owner's name as written in the messages, not off the card ("" if not said); phone — the owner's phone number if written ("" if not); items — each part or work asked, as an English invoice line ("ENGINE MOUNT", "FRONT BRAKE PADS", "AC SERVICE"), kind "part" or "work", both: true when they ask the price of the original and of a copy (duplicate, aftermarket); none for a booking or a complaint that names no part or work; complaint — what is wrong with this car or asked about it, in clear English as a garage writes it on the job card: every point said, one short sentence per line, nothing added ("" if nothing is said); when — the day and time this car is booked to come, only if the messages say it ("tomorrow 10am", "on Monday", "today at 5", "5/12 at 4pm") — date "YYYY-MM-DD", time "HH:MM" in 24 h ("" if no time is said), both "" when no visit is booked. confidence 0..1 that it is a request. Only what the messages and the pictures show. ${DATA}`,
   name: (name, car) =>
     `A line of a car repair job typed at a UAE garage${car ? ` for a ${car}` : ''}: "${name}" — a spare part, a service or work. It may have typos; it may be English, Russian, or Russian in Latin letters.
 fixed: the same words in the same order and language, only spelling put right (keep numbers, sizes, front/rear/left/right); english: the usual English invoice name (e.g. "FRONT BRAKE PADS", "WHEEL ALIGNMENT"); isPart: is it a car part, service or work item; kind: "part" (a spare part, fluid or material that is bought — "CHECK VALVE", "SERVICE KIT", "ENGINE OIL"), "labour" (the labour charge itself), "service" (work done on the car — repair, replacement, fitting, alignment, wash, AC service, towing); kindSure 0..1 for kind; confidence 0..1 for fixed.`,
@@ -337,6 +353,19 @@ function audioOf(audio) {
 }
 
 const LINE_KINDS = new Set(['part', 'labor', 'service']);
+
+/**
+ * v1.54: the complaint as the job card takes it — one point a line, a bullet or a number a model may still put before it taken
+ * off, empty lines gone, a sane length.
+ */
+export function complaintLines(english) {
+  return String(english ?? '')
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^\s*(?:[-•*·]\s+|\d{1,2}[.)]\s+)/, '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, 1500);
+}
 
 /** A picture as the questions take it: JPEG, PNG or WebP (a supplier's quotation also as a PDF), base64, a sane size. */
 function picOf(image, { pdf = false } = {}) {
@@ -950,6 +979,48 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
     },
 
     /**
+     * v1.54: a VIN read off its photo — a plate or a label (`kind: 'plate'`) or the Mulkiya (`'card'`) — by two of the stronger
+     * models, each on its own (two readers: the app proves a VIN when they and the phone agree — app/src/domain/vin.ts). The
+     * photo at its own resolution (the app sends ~2400 px: the small print of a card stays legible); kept a year by its bytes —
+     * only when both models read it (one alone is asked again next time). The answer is the VIN and the year only.
+     */
+    async vinPhoto({ image, kind } = {}) {
+      const pic = picOf(image);
+      // 'plate' — a VIN plate or label; 'card' — the Mulkiya; 'any' — a photo taken to scan a VIN, either of them (v1.54).
+      const k = kind === 'card' || kind === 'any' ? kind : 'plate';
+      const card = k !== 'plate';
+      const hash = createHash('sha256').update(pic.data).digest('hex');
+      const schema = {
+        type: 'object',
+        properties: { vin: { type: 'string' }, unsure: { type: 'array', items: { type: 'integer' } }, year: { type: 'integer' }, confidence: { type: 'number' } },
+        required: ['vin', 'unsure', 'confidence'],
+      };
+      const last = new Date(now()).getUTCFullYear() + 1;
+      const clean = ({ value, model }) => {
+        const vin = String(value?.vin ?? '').toUpperCase().replace(/[OQ]/g, '0').replace(/I/g, '1').replace(/[^A-Z0-9]/g, '');
+        const unsure = [...new Set((Array.isArray(value?.unsure) ? value.unsure : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 17))].sort((a, b) => a - b);
+        const y = Number(value?.year);
+        return { vin: VIN_RE.test(vin) ? vin : '', unsure, year: card && Number.isInteger(y) && y >= 1970 && y <= last ? y : 0, confidence: Math.max(0, Math.min(1, Number(value?.confidence) || 0)), model };
+      };
+      try {
+        return await cached(`vinphoto:1:${k[0]}:${hash}`, 'vinPhoto', async () => {
+          // Two models, each asked alone (a busy one does not hand its question to the other — they must be two).
+          const two = order(VIN_PHOTO_MODELS).slice(0, 2);
+          const asked = await Promise.allSettled(two.map((m) => json(P.vinPhoto(k), schema, { kind: 'vinPhoto', images: [pic], models: [m], thinking: 'low', timeout: 60_000, maxOut: 1024 })));
+          let got = asked.filter((x) => x.status === 'fulfilled').map((x) => clean(x.value));
+          // Neither answered: the rest in turn, one reading.
+          if (!got.length) got = [clean(await json(P.vinPhoto(k), schema, { kind: 'vinPhoto', images: [pic], models: VIN_PHOTO_MODELS.filter((m) => !two.includes(m)), thinking: 'low', timeout: 60_000, maxOut: 1024 }))];
+          const out = { reads: got, by: got.map((r) => r.model).join(',') };
+          if (new Set(got.map((r) => r.model)).size < 2) throw Object.assign(new Error('one reading'), { partial: out });
+          return out;
+        });
+      } catch (e) {
+        if (e?.partial) return e.partial;
+        throw e;
+      }
+    },
+
+    /**
      * A stock part off its photo (v1.47.1, note #41): its name, its numbers, its maker, genuine or not, the car when printed. The
      * app sends ~1600 px (a label's small print stays legible) — a light model, no thinking, the picture at its own resolution;
      * the same picture never twice. The app takes only what it can check, and only into empty fields (domain/partLabel.ts).
@@ -987,37 +1058,66 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
      * registration card in the picture), the parts and work asked. A light model, no thinking, the picture at medium
      * resolution; the same messages and picture never twice. The app checks what it takes (domain/waRequest.ts).
      */
-    async request({ texts = [], image, sent } = {}) {
-      const list = (Array.isArray(texts) ? texts : []).map((x) => String(x).trim().slice(0, 400)).filter(Boolean).slice(-12);
+    async request({ texts = [], image, images, sent, boss = false } = {}) {
+      let list = (Array.isArray(texts) ? texts : []).map((x) => String(x).trim().slice(0, 400)).filter(Boolean).slice(-16);
       if (!list.length) throw httpError(400, 'no messages');
-      const type = String(image?.type ?? '');
-      const data = String(image?.data ?? '');
-      const pic = /^image\/(jpeg|png|webp)$/.test(type) && data.length > 1000 && data.length < 3_000_000 ? [{ type, data }] : [];
+      // v1.54: up to four pictures (the boss's cards of several cars), numbered in the words; an app before v1.54 sends one —
+      // it is its last «[photo]».
+      const given = Array.isArray(images) ? images.slice(0, 4) : image ? [image] : [];
+      const pic = given
+        .map((i) => ({ type: String(i?.type ?? ''), data: String(i?.data ?? '') }))
+        .filter((i) => /^image\/(jpeg|png|webp)$/.test(i.type) && i.data.length > 1000 && i.data.length < 3_000_000);
+      if (pic.length === 1 && !Array.isArray(images) && !list.some((t) => /\[photo \d+\]/.test(t))) {
+        const k = list.findLastIndex((t) => /\[photo\]/.test(t));
+        if (k >= 0) list = list.map((t, i) => (i === k ? t.replace('[photo]', '[photo 1]') : t));
+      }
       // v1.30: when the last message was sent («Wednesday 2026-12-02 14:15») — the day a booking's «tomorrow» is counted from.
       const at = Number(sent);
       const when = Number.isFinite(at) && at > 1e12 ? dubaiMoment(at) : '';
-      const hash = createHash('sha256').update(JSON.stringify(list)).update(pic[0]?.data ?? '').update(when).digest('hex');
-      return cached(`request:3:${hash}`, 'request', async () => {
+      const hash = createHash('sha256').update(JSON.stringify(list)).update(pic.map((p) => p.data).join('|')).update(when).update(boss ? 'boss' : '').digest('hex');
+      return cached(`request:4:${hash}`, 'request', async () => {
         const item = { type: 'object', properties: { name: { type: 'string' }, kind: { type: 'string', enum: ['part', 'work'] }, both: { type: 'boolean' } }, required: ['name', 'kind'] };
         const plate = { type: 'object', properties: { emirate: { type: 'string' }, code: { type: 'string' }, number: { type: 'string' } }, required: ['emirate', 'code', 'number'] };
-        const { value, model } = await json(
-          P.request(list, pic.length > 0, when),
-          {
-            type: 'object',
-            properties: {
-              isRequest: { type: 'boolean' },
-              car: { type: 'object', properties: { make: { type: 'string' }, model: { type: 'string' }, year: { type: 'integer' }, plate, vin: { type: 'string' } }, required: ['make', 'model'] },
-              items: { type: 'array', items: item },
-              owner: { type: 'string' },
-              picture: { type: 'string' },
-              when: { type: 'object', properties: { date: { type: 'string' }, time: { type: 'string' } }, required: ['date', 'time'] },
-              confidence: { type: 'number' },
-            },
-            required: ['isRequest', 'items', 'when', 'confidence'],
+        const day = { type: 'object', properties: { date: { type: 'string' }, time: { type: 'string' } }, required: ['date', 'time'] };
+        const car = {
+          type: 'object',
+          properties: {
+            make: { type: 'string' },
+            model: { type: 'string' },
+            year: { type: 'integer' },
+            plate,
+            vin: { type: 'string' },
+            cards: { type: 'array', items: { type: 'integer' } },
+            owner: { type: 'string' },
+            phone: { type: 'string' },
+            items: { type: 'array', items: item },
+            complaint: { type: 'string' },
+            when: day,
           },
-          { kind: 'request', images: pic, thinking: 'minimal', media: 'medium', timeout: 40_000 },
+          required: ['make', 'model', 'plate', 'cards', 'items', 'complaint', 'when'],
+        };
+        // The boss's requests and registration cards read by the stronger models (a plate's digit, a card's print): a job is made of
+        // them; a customer's words alone — the light ones, as before.
+        const strong = boss || pic.length > 0;
+        const { value, model } = await json(
+          P.request(list, pic.length, when, boss),
+          { type: 'object', properties: { isRequest: { type: 'boolean' }, cars: { type: 'array', items: car }, confidence: { type: 'number' } }, required: ['isRequest', 'cars', 'confidence'] },
+          { kind: 'request', images: pic, thinking: strong ? 'low' : 'minimal', ...(strong ? { models: RECEIPT_MODELS } : { media: 'medium' }), timeout: strong ? 60_000 : 40_000, maxOut: 4096 },
         );
-        return { ...value, by: model };
+        const cars = (Array.isArray(value.cars) ? value.cars : []).slice(0, 6);
+        // The fields of before v1.54 — the first car (an app not updated yet reads them).
+        const first = cars[0] ?? {};
+        const last = pic.length;
+        return {
+          ...value,
+          cars,
+          car: { make: first.make ?? '', model: first.model ?? '', year: first.year ?? 0, plate: first.plate, vin: first.vin ?? '' },
+          items: first.items ?? [],
+          owner: first.owner ?? '',
+          picture: last && Array.isArray(first.cards) && first.cards.includes(last) ? 'registration' : '',
+          when: first.when ?? { date: '', time: '' },
+          by: model,
+        };
       });
     },
 
@@ -1084,6 +1184,25 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
         .filter((l) => l.name.length >= 2)
         .slice(0, 20);
       return { text: String(value.text ?? '').slice(0, 2000), lines, by: model };
+    },
+
+    /**
+     * v1.54: the customer's complaint said aloud by the manager (the job's «Жалоба» and «Новый заказ») — or typed in Russian —
+     * written for the job card in English: every point on its own line, nothing added. The recording comes from the device; held
+     * a few hours in memory (the same recording on two devices — one question), never on disk.
+     */
+    async complaint({ audio, text, car = '' } = {}) {
+      const typed = String(text ?? '').trim().slice(0, 2000);
+      const a = typed ? undefined : audioOf(audio);
+      const c = String(car ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      return briefly(`complaint:${hashOf(c, typed, a?.type ?? '', a?.data ?? '')}`, 'complaint', async () => {
+        const { value, model } = await json(
+          typed ? `${P.complaint(c, true)}\n\nTyped:\n${typed}` : P.complaint(c, false),
+          { type: 'object', properties: { text: { type: 'string' }, english: { type: 'string' }, from: { type: 'string' } }, required: ['text', 'english', 'from'] },
+          { kind: 'complaint', ...(a ? { audio: a } : {}), thinking: 'low', timeout: 45_000, hedge: hedgeMs * 2 },
+        );
+        return { text: String(value.text ?? '').trim().slice(0, 2000), english: complaintLines(value.english), from: String(value.from ?? ''), by: model };
+      });
     },
 
     async pictureText({ image } = {}) {

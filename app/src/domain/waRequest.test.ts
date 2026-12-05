@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { vinCheckDigit } from './vin';
-import { bookingOf, goesOn, looksLikeRequest, plateOf, requestPlan, saysWhen } from './waRequest';
+import { bookingOf, complaintOf, goesOn, looksLikeRequest, namesCar, plateOf, requestPlan, requestPlans, runsOf, saysWhen, worthAsking } from './waRequest';
 
 // A made-up VIN of a Nissan built in the USA, its check digit put right.
 const raw = '1N4AL3AP0FN000123';
@@ -116,5 +116,51 @@ describe('a booking said in WhatsApp (v1.30, the owner’s note #34)', () => {
     expect([only.bookedFor, only.lines]).toEqual(['2026-12-04T05:00:00.000Z', []]);
     expect(requestPlan(ask({ date: '', time: '' }, []), sent, ['Camry K 55555 comes on Friday'])).toBeUndefined();
     expect(goesOn(['tomorrow at 10am'], new Set())).toBe(true);
+  });
+});
+
+describe('v1.54: the boss’s chat — every request, several cars at once', () => {
+  const NOW = new Date('2026-12-05T10:00:00Z');
+  const none = new Set<string>();
+  it('a plate in the words names the car', () => {
+    expect(namesCar('DXB Q 12345 поменять колодки', none)).toBe(true);
+    expect(namesCar('Sharjah 3 45678 AC service', none)).toBe(true);
+    expect(namesCar('Дубай K 54321', none)).toBe(true);
+    expect(namesCar('ok, 5 minutes', none)).toBe(false);
+    expect(namesCar('Dubai mall at 5', none)).toBe(false);
+  });
+
+  it('the boss naming a car is worth asking, however it is said; a customer’s chat — still its words of asking', () => {
+    expect(worthAsking(['Nissan Patrol кондиционер не холодит'], none, { work: true, forwarded: false, picture: false })).toBe(true);
+    expect(worthAsking(['Nissan Patrol кондиционер не холодит'], none, { work: false, forwarded: false, picture: false })).toBe(false);
+    expect(worthAsking(['thanks'], none, { work: true, forwarded: false, picture: false })).toBe(false);
+  });
+
+  it('the chat cut where it was quiet — each piece by itself, oldest first', () => {
+    const at = (m: number) => ({ t: m * 60_000 });
+    expect(runsOf([at(5), at(0), at(2), at(40), at(41), at(100)], 20 * 60_000).map((r) => r.map((x) => x.t / 60_000))).toEqual([[0, 2, 5], [40, 41], [100]]);
+    expect(runsOf([], 1000)).toEqual([]);
+  });
+
+  it('a job for each car the AI names — its cards, its English complaint, its owner’s phone; a complaint alone is a job too', () => {
+    const plans = requestPlans(
+      {
+        isRequest: true,
+        confidence: 0.9,
+        cars: [
+          { make: 'Toyota', model: 'Camry', plate: { emirate: 'DXB', code: 'K', number: '11111' }, cards: [1, 1, 9, 0], items: [{ name: 'brake pads', kind: 'part' }], complaint: '- Brakes squeak.\n2. Replace pads.', phone: '050 111 2233' },
+          { make: 'Nissan', model: 'Patrol', plate: { emirate: 'Sharjah', code: '3', number: '22222' }, items: [], complaint: 'A/C not cooling.' },
+          { make: 'Kia', model: 'Rio', plate: { emirate: 'DXB', code: 'A', number: '1' }, items: [], complaint: '' },
+        ],
+      },
+      NOW,
+    );
+    expect(plans).toHaveLength(2);
+    expect([plans[0].cards, plans[0].registration, plans[0].complaint, plans[0].phone]).toEqual([[1], true, 'Brakes squeak.\nReplace pads.', '+971501112233']);
+    expect([plans[1].plate?.emirate, plans[1].lines, plans[1].registration, plans[1].complaint]).toEqual(['SHJ', [], false, 'A/C not cooling.']);
+    // The answer of before v1.54 (one car): read as it was.
+    const one = requestPlans({ isRequest: true, confidence: 0.9, car: { make: 'Toyota', plate: { emirate: 'DXB', code: 'K', number: '1' } }, items: [{ name: 'oil', kind: 'part' }], picture: 'registration' }, NOW);
+    expect([one.length, one[0].registration, one[0].cards]).toEqual([1, true, []]);
+    expect(complaintOf('  • Noise \n\n 1) Leak ')).toBe('Noise\nLeak');
   });
 });

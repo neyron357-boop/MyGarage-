@@ -2,6 +2,7 @@ import { daysBetween, dubaiAt, dubaiDate, dubaiTime, shiftDay } from './dates';
 import { matchPartName } from './partsVocab';
 import { CAR_MAKES } from './partMatch';
 import { normalizePlate } from './plates';
+import { normalizePhone } from './phone';
 import type { Emirate, Plate } from './types';
 import { checkDigitOk, makeMatches, vinsInText } from './vin';
 
@@ -23,9 +24,16 @@ const ASK_WORDS =
 /** Arabic names of the makes and models the garage sees (audit 27/11), as the chats write them. */
 const CARS_AR = /تويوتا|نيسان|لكزس|هوندا|ميتسوبيشي|متسوبيشي|هيونداي|هونداي|كيا|مرسيدس|بي ام|شفروليه|شيفروليه|فورد|جيب|مازدا|سوزوكي|لاندكروزر|لاند كروزر|باترول|كامري|برادو|يارس|كورولا|هايلكس|اكورد|سيفيك|التيما|صني|رنج روفر/;
 
-/** The words of a chat that name a car: a maker, a model the garage has had, or a VIN. */
+/**
+ * v1.54: a plate written in the words — an emirate, then its code and number («DXB Q 12345», «Sharjah 3 45678», «Дубай K 54321»):
+ * the boss often names the car by its plate alone.
+ */
+const PLATE_IN_TEXT =
+  /(^|[^\p{L}])(dxb|dubai|auh|abu ?dhabi|shj|sharjah|ajm|ajman|rak|ras ?al ?khaimah|uaq|umm ?al ?quwain|fuj|fujairah|дубай|дубаи|шарджа|абу-?даби|аджман|دبي|الشارقة|ابوظبي|أبوظبي|عجمان)[\s:.-]*([\p{L}]{1,2}[\s.-]*|\d{1,2}[\s.-]+)?\d{2,5}(?!\d)/iu;
+
+/** The words of a chat that name a car: a maker, a model the garage has had, a VIN or (v1.54) a plate. */
 export function namesCar(text: string, models: Set<string>): boolean {
-  if (vinsInText(text.toUpperCase()).length || CARS_AR.test(text)) return true;
+  if (vinsInText(text.toUpperCase()).length || CARS_AR.test(text) || PLATE_IN_TEXT.test(text)) return true;
   const words = text.toLowerCase().split(/[^a-z0-9а-яё-]+/i).filter(Boolean);
   return words.some((w) => CAR_MAKES.has(w) || (w.length >= 3 && models.has(w)));
 }
@@ -45,6 +53,8 @@ export function looksLikeRequest(texts: string[], models: Set<string>): boolean 
  */
 export function worthAsking(texts: string[], models: Set<string>, burst: { work: boolean; forwarded: boolean; picture: boolean }): boolean {
   if (burst.work && (burst.forwarded || burst.picture)) return true;
+  // v1.54: the boss names a car — a request, however it is said («Patrol — кондиционер не холодит» has no word of asking).
+  if (burst.work && namesCar(texts.join('\n'), models)) return true;
   return looksLikeRequest(texts, models);
 }
 
@@ -59,6 +69,21 @@ export function goesOn(texts: string[], models: Set<string>): boolean {
   if (!all.trim() || namesCar(all, models)) return false;
   // (v1.30: «tomorrow at 10» after the request — the day the car comes, said in a piece of its own)
   return ASK_WORDS.test(all) || texts.some(namesPart) || saysWhen(texts);
+}
+
+/**
+ * v1.54 (the owner: «каждый день часто босс… отправляет мульку и тексты с запросами… часто я пропускаю это, забываю прописать»):
+ * the boss's chat since the last look, cut where it was quiet longer than `gap` — each piece a request of its own, oldest first
+ * (before, only the last half hour was looked at: the morning's requests were lost when the app opened in the evening).
+ */
+export function runsOf<T extends { t: number }>(msgs: T[], gap: number): T[][] {
+  const out: T[][] = [];
+  for (const m of [...msgs].sort((a, b) => a.t - b.t)) {
+    const cur = out.at(-1);
+    if (cur && m.t - cur[cur.length - 1].t <= gap) cur.push(m);
+    else out.push([m]);
+  }
+  return out;
 }
 
 /*
@@ -115,9 +140,30 @@ function namesPart(text: string): boolean {
   return false;
 }
 
+/**
+ * v1.54: one car the messages ask about — the boss sends several cards and requests in a row; each its own job. `cards` — the
+ * numbers of the attached pictures that are its registration card (front first); `complaint` — what is wrong or asked, in
+ * English, as the job card says it; `phone` — the owner's number if written.
+ */
+export interface AiCar {
+  make?: string;
+  model?: string;
+  year?: number;
+  plate?: { emirate?: string; code?: string; number?: string };
+  vin?: string;
+  cards?: number[];
+  owner?: string;
+  phone?: string;
+  items?: { name: string; kind: 'part' | 'work'; both?: boolean }[];
+  complaint?: string;
+  when?: { date?: string; time?: string };
+}
+
 /** What the AI said of the messages (server/src/ai.mjs `request`). */
 export interface AiRequest {
   isRequest: boolean;
+  /** v1.54: each car asked about (the server since v1.54; the fields below — the first car, as before). */
+  cars?: AiCar[];
   /** v0.98: what the picture with them is — the car's registration card goes onto the car. */
   picture?: string;
   car?: { make?: string; model?: string; year?: number; plate?: { emirate?: string; code?: string; number?: string }; vin?: string };
@@ -143,6 +189,12 @@ export interface RequestPlan {
   registration: boolean;
   /** v1.30: a booking — the moment the car comes (`bookingOf`); its job is in «Запись». */
   bookedFor?: string;
+  /** v1.54: the attached pictures (1-based) that are this car's registration card, front first. */
+  cards: number[];
+  /** v1.54: the complaint in English, a point a line ("" — the AI said none). */
+  complaint: string;
+  /** v1.54: the owner's phone, E.164 ("" — not written). */
+  phone: string;
 }
 
 const EMIRATES: Emirate[] = ['DXB', 'AUH', 'SHJ', 'AJM', 'RAK', 'UAQ', 'FUJ'];
@@ -169,22 +221,44 @@ export function plateOf(p: { emirate?: string; code?: string; number?: string } 
 const caps = (s: string) => s.replace(/\s+/g, ' ').trim().toUpperCase();
 const PLAIN_SIDE = /\b(ORIGINAL|GENUINE|OEM|DUPLICATE|AFTERMARKET|COPY)\b/g;
 
+/** The AI's complaint as the job card takes it: a point a line, no bullets, at most 600 characters. */
+export function complaintOf(text: string | undefined): string {
+  return String(text ?? '')
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^\s*(?:[-*•·]|\d+[.)])\s*/, '').trim())
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, 600);
+}
+
 /**
- * What of the AI's answer is taken (none — not a request, or not sure enough). `now` — when the last message was sent;
- * `texts` — the words the AI was given: its day of a booking is taken only when they speak of one (v1.30), and a booking
- * needs no lines («Camry comes tomorrow at 10»).
+ * What of the AI's answer is taken: a job for each car it names (none — not a request, or not sure enough). `now` — when the
+ * last message was sent; `texts` — the words the AI was given: its day of a booking is taken only when they speak of one
+ * (v1.30), and a booking needs no lines («Camry comes tomorrow at 10»); v1.54 — nor a complaint said without its parts.
  */
+export function requestPlans(ai: AiRequest, now = new Date(), texts?: string[]): RequestPlan[] {
+  if (!ai?.isRequest || !(ai.confidence >= 0.6)) return [];
+  const many = Array.isArray(ai.cars) && ai.cars.length > 0;
+  const cars: AiCar[] = many ? ai.cars!.slice(0, 6) : [{ ...(ai.car ?? {}), items: ai.items, owner: ai.owner, when: ai.when }];
+  return cars.map((c) => planOf(c, now, texts, many ? undefined : ai.picture === 'registration')).filter((p): p is RequestPlan => !!p);
+}
+
+/** The first car's job — as before v1.54 (one car a request). */
 export function requestPlan(ai: AiRequest, now = new Date(), texts?: string[]): RequestPlan | undefined {
-  if (!ai?.isRequest || !(ai.confidence >= 0.6)) return undefined;
-  const items = (ai.items ?? []).filter((i) => i && typeof i.name === 'string' && caps(i.name));
-  const bookedFor = texts && saysWhen(texts) ? bookingOf(ai.when, now) : undefined;
-  if (!items.length && !bookedFor) return undefined;
-  const make = String(ai.car?.make ?? '').trim();
-  const model = String(ai.car?.model ?? '').trim();
+  return requestPlans(ai, now, texts)[0];
+}
+
+function planOf(c: AiCar, now: Date, texts: string[] | undefined, legacyCard: boolean | undefined): RequestPlan | undefined {
+  const items = (Array.isArray(c?.items) ? c.items : []).filter((i) => i && typeof i.name === 'string' && caps(i.name));
+  const bookedFor = texts && saysWhen(texts) ? bookingOf(c.when, now) : undefined;
+  const complaint = complaintOf(c.complaint);
+  if (!items.length && !bookedFor && !complaint) return undefined;
+  const make = String(c.make ?? '').trim();
+  const model = String(c.model ?? '').trim();
   const known = CAR_MAKES.has(make.toLowerCase().split(/\s+/)[0] ?? '');
-  const y = Number(ai.car?.year);
+  const y = Number(c.year);
   const year = Number.isInteger(y) && y >= 1980 && y <= now.getFullYear() + 1 ? y : undefined;
-  const v = String(ai.car?.vin ?? '').toUpperCase().replace(/\s/g, '');
+  const v = String(c.vin ?? '').toUpperCase().replace(/\s/g, '');
   const vin = checkDigitOk(v) && makeMatches(v, make) !== false ? v : undefined;
   const lines: RequestPlan['lines'] = [];
   let options = false;
@@ -197,5 +271,20 @@ export function requestPlan(ai: AiRequest, now = new Date(), texts?: string[]): 
       options = true;
     } else lines.push({ titleEn: name, kind });
   }
-  return { make: known ? make : '', model: known ? model : '', year, plate: plateOf(ai.car?.plate), vin, lines, options, owner: String(ai.owner ?? '').trim().slice(0, 60), registration: ai.picture === 'registration', ...(bookedFor ? { bookedFor } : {}) };
+  const cards = [...new Set((Array.isArray(c.cards) ? c.cards : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 8))].slice(0, 2);
+  return {
+    make: known ? make : '',
+    model: known ? model : '',
+    year,
+    plate: plateOf(c.plate),
+    vin,
+    lines,
+    options,
+    owner: String(c.owner ?? '').trim().slice(0, 60),
+    registration: legacyCard ?? cards.length > 0,
+    ...(bookedFor ? { bookedFor } : {}),
+    cards,
+    complaint,
+    phone: normalizePhone(String(c.phone ?? '')) ?? '',
+  };
 }

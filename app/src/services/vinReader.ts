@@ -7,6 +7,8 @@ import { FONT_SAMPLES } from '../domain/vinGlyphBook';
 import { keep, opened, piecesOf, readPieces, spacedOut, unkeep, unlike, type KeptSample, type Pieces, type Sample } from '../domain/vinGlyphs';
 import { vinRows } from '../domain/vinRows';
 import { checkDigitOk, fixByCheckDigit, isVin, mulkiyaYear, pickVin, plainReads, readingsNear, shapesDisagree, solveVin, VIN_CHARS, vinChars, vinsInText, vinsRead, voteVin, type VinPick, type VinRead } from '../domain/vin';
+import { aiVinOfMedia, aiVinOfPhoto } from './vinAi';
+import { aiTrust } from './aiTrust';
 import { mulkiyaOf, vinPhotoOf } from './cover';
 import { mediaBlob } from './media';
 
@@ -1650,19 +1652,29 @@ export async function readCarVin(vehicleId: string): Promise<CarVinRead> {
     // The Mulkiya's front only when its back (read before it) gave nothing.
     const back = mulkiya.mulkiya_back;
     if (id === mulkiya.mulkiya && back && (reads.some((r) => r.source.startsWith(back)) || years.length)) break;
-    const r = await readOnce(id, id === plate ? 'plate' : 'card');
-    if (!r) continue;
-    reads.push(...r.reads);
-    years.push(...r.years);
-    for (const [vin, crop] of Object.entries(r.crops)) crops[vin] ??= crop;
+    const kind = id === plate ? 'plate' : 'card';
+    // v1.54: the garage's AI reads the photo beside the phone (services/vinAi.ts) — a reader that errs otherwise.
+    const [r, a] = await Promise.all([readOnce(id, kind), aiVinOfMedia(id, kind)]);
+    if (!r && !a) continue;
+    if (r) {
+      reads.push(...r.reads);
+      years.push(...r.years);
+      for (const [vin, crop] of Object.entries(r.crops)) crops[vin] ??= crop;
+    }
+    if (a) {
+      reads.push(...a.reads);
+      years.push(...a.years);
+    }
     photos++;
-    // A VIN that adds up and its own year: the rest of the photos would only confirm it.
+    // A VIN that proved itself on this photo (its check digit, or the phone and the AI the same) and its year: the rest of the
+    // photos would only confirm it.
     const p = pickVin(reads, years, vehicle);
-    if (p.sure && p.why === 'check' && p.yearSure) break;
+    if (p.sure && p.why !== 'photos' && p.yearSure) break;
   }
   const pick = pickVin(reads, years, vehicle);
-  // A VIN that proved itself teaches the reader its plate's characters (in the background: nothing waits on it).
-  if (pick.sure && pick.vin) void learnOff(queue, pick.vin);
+  // A VIN that proved itself teaches the reader its plate's characters (in the background: nothing waits on it) — v1.54: only one
+  // the phone itself read so (not the AI's alone: the phone's pieces of another reading are not those characters).
+  if (pick.sure && pick.vin && pick.why !== 'ai') void learnOff(queue, pick.vin);
   const before = { vin: vehicle.vin, year: vehicle.year };
   const patch: Partial<Vehicle> = {};
   const differs: CarVinRead['differs'] = {};
@@ -1677,7 +1689,22 @@ export async function readCarVin(vehicleId: string): Promise<CarVinRead> {
   if (Object.keys(patch).length) await db.vehicles.update(vehicleId, patch);
   // A VIN read off the photo and written: the garage's AI reads what car it is (v0.48), not waited for.
   if (patch.vin) aiReadVinLater(vehicleId);
-  return { ...pick, photos, filled: Object.keys(patch) as ('vin' | 'year')[], before, differs, crop: pick.vin ? crops[pick.vin] : undefined };
+  // v1.48 (audit У1): a VIN the AI took part in, written by itself — counted (its «Отменить» and a hand's change after — VinRead.tsx)
+  if (patch.vin && pick.ai) aiTrust('vinPhoto', 'taken');
+  return { ...pick, photos, filled: Object.keys(patch) as ('vin' | 'year')[], before, differs, crop: pick.vin ? cropOf(crops, pick.vin) : undefined };
+}
+
+/**
+ * The picture of the line a VIN was read off — v1.54: the AI's VIN the phone read a character or two otherwise is on the same line
+ * (the nearest of the phone's readings of it).
+ */
+function cropOf(crops: Record<string, string>, vin: string): string | undefined {
+  if (crops[vin]) return crops[vin];
+  const off = (a: string) => [...a].filter((c, i) => c !== vin[i]).length;
+  const near = Object.keys(crops)
+    .filter((v) => v.length === 17 && off(v) <= 4)
+    .sort((a, b) => off(a) - off(b))[0];
+  return near ? crops[near] : undefined;
 }
 
 /**
@@ -1686,17 +1713,22 @@ export async function readCarVin(vehicleId: string): Promise<CarVinRead> {
  * at and corrected in the form; nothing is written here. The pieces read are learned off once a proven VIN is kept.
  */
 export async function readVinShot(blob: Blob): Promise<VinPick & { crop?: string }> {
-  const r = await readPhoto(blob, `shot:${uid()}`, 'plate');
-  let pick = pickVin(r.reads, r.years, {});
-  // A label read as a card too (its year, the «Chassis No.» line) when the plate's way found no VIN.
-  if (!pick.vin) {
-    const card = await readPhoto(blob, `shot:${uid()}`, 'card');
-    pick = pickVin([...r.reads, ...card.reads], [...r.years, ...card.years], {});
+  // v1.54: the garage's AI reads the same photo meanwhile (a plate or the Mulkiya — it says which it is not asked).
+  const source = `shot:${uid()}`;
+  const asking = aiVinOfPhoto(blob, source, 'any');
+  const r = await readPhoto(blob, source, 'plate');
+  const ai = await asking;
+  const withAi = (reads: VinRead[], years: number[]) => pickVin([...reads, ...(ai?.reads ?? [])], [...years, ...(ai?.years ?? [])], {});
+  let pick = withAi(r.reads, r.years);
+  // A label read as a card too (its year, the «Chassis No.» line) when the plate's way found no VIN (v1.54: nor proved the AI's).
+  if (!pick.vin || (ai?.reads.length && !pick.sure)) {
+    const card = await readPhoto(blob, source, 'card');
+    pick = withAi([...r.reads, ...card.reads], [...r.years, ...card.years]);
     Object.assign(r.crops, card.crops);
     r.rows.push(...card.rows);
   }
-  if (pick.sure && pick.vin) void learnVin(r.rows, pick.vin).catch(() => 0);
-  return { ...pick, crop: pick.vin ? r.crops[pick.vin] : undefined };
+  if (pick.sure && pick.vin && pick.why !== 'ai') void learnVin(r.rows, pick.vin).catch(() => 0);
+  return { ...pick, crop: pick.vin ? cropOf(r.crops, pick.vin) : undefined };
 }
 
 /** The characters of a VIN learned off the photos it was read off, where it is on them (the photos read lately). */

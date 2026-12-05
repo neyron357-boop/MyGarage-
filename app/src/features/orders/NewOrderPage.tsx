@@ -24,6 +24,7 @@ import { forgetMulkiyaName, nameOffCard, readMulkiya } from '../../services/mulk
 import i18n from '../../i18n';
 import { carDriver, type DriverDraft } from '../../services/drivers';
 import { DriverFields, PickedDriver } from '../job/Driver';
+import { ComplaintAi } from '../job/ComplaintAi';
 import type { PlateFound } from '../../services/plateReader';
 import { haptic } from '../../ui/haptics';
 import { usePhotoPick } from '../../ui/photoPick';
@@ -395,11 +396,13 @@ const MakeModelBlock = memo(function MakeModelBlock({ make, model, year, onMake,
  * (v0.89, the owner: «убрать готовые подсказки жалоб… я 99 % не использую»): the garage's list (Settings → Lists) stays
  * in the job's «Жалоба» sheet.
  */
-const ComplaintBlock = memo(function ComplaintBlock({ complaint, onChange }: { complaint: string; onChange: (v: string) => void }) {
+const ComplaintBlock = memo(function ComplaintBlock({ complaint, onChange, car }: { complaint: string; onChange: (v: string) => void; car?: string }) {
   const { t } = useTranslation();
   return (
     <Box className="surface" p="md">
       <Textarea aria-label={t('order.complaint')} placeholder={t('order.complaintHint')} autosize minRows={2} value={complaint} onChange={(e) => onChange(e.currentTarget.value)} className="complaint-field" />
+      {/* v1.54: said aloud in Russian — written in English by the garage's AI */}
+      <ComplaintAi value={complaint} onChange={onChange} car={car} />
     </Box>
   );
 });
@@ -1094,7 +1097,7 @@ export function NewOrderPage() {
               <div className="group-title" style={{ marginTop: 22 }}>
                 {t('job.complaint')}
               </div>
-              <ComplaintBlock complaint={complaint} onChange={setComplaint} />
+              <ComplaintBlock complaint={complaint} onChange={setComplaint} car={`${make} ${model}`.trim()} />
 
               <div className="group-title" style={{ marginTop: 22 }}>
                 {t('job.client')}
