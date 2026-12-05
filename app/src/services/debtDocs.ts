@@ -1,12 +1,16 @@
 import { db } from '../db/db';
 import { dubaiDate } from '../domain/dates';
+import { historyKeyOf } from '../domain/debts';
 import { activeInvoice, buyerName } from '../domain/invoice';
+import { formatPhone } from '../domain/phone';
+import type { StatementDetail } from '../domain/statementExcel';
 import { zipStore, type ZipFile } from '../domain/zip';
-import type { StatementPick } from '../domain/account';
-import { statementChoice } from './account';
+import { statementOf, type StatementPick } from '../domain/account';
+import { customerAccount, statementChoice } from './account';
 import { loadDebtors } from './debts';
 import { invoicePdf, type PdfFile } from './documents';
 import { AppError } from './errors';
+import { getSettings } from './settings';
 
 /*
  * The papers of what a customer owes (v0.30 — «Деньги → Долги», the customer's card): one sheet for all of it (a
@@ -41,6 +45,52 @@ export async function statementPdf(customerId: string, period?: { from: string; 
   const { renderStatement } = await import('../pdf/statement');
   const blob = await renderStatement(customerId, from, to, { invoices: true, ...opts });
   return { blob, filename: `Statement - ${name} - ${from === to ? from : `${from} - ${to}`}.pdf` };
+}
+
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/**
+ * The same statement as an Excel workbook (feedback #42, 05/12: «стейтмент не только в пдф… но и в формате excel таблицы»):
+ * the invoices picked, the payments that paid them, the charges, the summary by month (domain/statementExcel.ts) — and, the
+ * invoices attached (`invoices`, so by default, as the PDF), each invoice's lines on a sheet of their own.
+ */
+export async function statementExcel(customerId: string, period?: { from: string; to: string }, opts: StatementOpts = {}): Promise<File> {
+  const name = await debtorName(customerId);
+  const today = dubaiDate();
+  const { from, to } = period ?? (await statementChoice(customerId))?.period ?? { from: `${today.slice(0, 7)}-01`, to: today };
+  const [account, settings] = await Promise.all([customerAccount(customerId, { issued: true }), getSettings()]);
+  if (!account) throw new AppError('err.notFound');
+  const s = statementOf(account.lines, account.payments, from, to, today, opts);
+  // The workbook's writer — only when a workbook is asked for.
+  const { historyDetail, invoiceDetail, statementDays, statementWorkbook } = await import('../domain/statementExcel');
+  let details: Map<string, StatementDetail[]> | undefined;
+  if (opts.invoices !== false) {
+    const ids = s.lines.map((l) => l.invoiceId).filter((id): id is string => !!id);
+    const old = s.lines.map((l) => historyKeyOf(l.key)).filter((id): id is string => !!id);
+    const [invoices, history] = await Promise.all([db.invoices.bulkGet(ids), db.historyInvoices.bulkGet(old)]);
+    const byId = new Map(invoices.filter((i) => !!i).map((i) => [i!.id, i!]));
+    const oldById = new Map(history.filter((h) => !!h).map((h) => [h!.id, h!]));
+    details = new Map();
+    for (const l of s.lines) {
+      const inv = l.invoiceId ? byId.get(l.invoiceId) : undefined;
+      const h = oldById.get(historyKeyOf(l.key) ?? '');
+      if (inv) details.set(l.key, invoiceDetail(inv.lines));
+      else if (h) details.set(l.key, historyDetail(h.lines));
+    }
+  }
+  const c = account.customer;
+  const bytes = statementWorkbook(
+    s,
+    {
+      garage: { name: settings.name, address: settings.address, phone: settings.phone, trn: settings.trn, bank: settings.bankDetails },
+      customer: { name: buyerName(c), ...(c.phone ? { phone: formatPhone(c.phone) } : {}), ...(c.trn ? { trn: c.trn } : {}) },
+      today,
+    },
+    details,
+  );
+  // Named by the days it is of, as its «Invoices of» says («all of it» — from its first invoice to today).
+  const { first, last } = statementDays(s, today);
+  return new File([bytes as BlobPart], `Statement - ${name} - ${first === last ? first : `${first} - ${last}`}.xlsx`, { type: XLSX });
 }
 
 /** Every invoice of the jobs the customer owes for, each its own PDF, in one folder of a .zip. */

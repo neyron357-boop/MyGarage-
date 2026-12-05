@@ -482,6 +482,7 @@ export const ru = {
     paidSum: 'Оплачено',
     due: 'К оплате',
     pdf: 'PDF',
+    excel: 'Excel',
     send: 'Отправить',
     toChat: 'В чат',
     pick: 'Выберите инвойсы',

@@ -473,6 +473,7 @@ export const en: typeof ru = {
     paidSum: 'Paid',
     due: 'Balance due',
     pdf: 'PDF',
+    excel: 'Excel',
     send: 'Send',
     toChat: 'To the chat',
     pick: 'Pick the invoices',

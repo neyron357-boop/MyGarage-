@@ -1,5 +1,5 @@
 import { ActionIcon, Box, Button, Group, Modal, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core';
-import { IconCircle, IconCircleCheckFilled, IconFileTypePdf, IconPlus, IconSend, IconX } from '@tabler/icons-react';
+import { IconCircle, IconCircleCheckFilled, IconFileSpreadsheet, IconFileTypePdf, IconPlus, IconSend, IconX } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cleanExtras, periodRange, type PeriodKind, type StatementLine } from '../../domain/account';
@@ -10,7 +10,7 @@ import { itemAmounts } from '../../domain/items';
 import { invoiceDayFor } from '../../domain/jobDay';
 import { formatAed } from '../../domain/money';
 import { statementChoice } from '../../services/account';
-import { statementPdf, type StatementOpts } from '../../services/debtDocs';
+import { statementExcel, statementPdf, type StatementOpts } from '../../services/debtDocs';
 import { openPdf } from '../../services/documents';
 import { quickInvoice } from '../../services/money';
 import { tidy } from '../../services/messages';
@@ -20,6 +20,7 @@ import { ConfirmModal, FormRow, Money, MoneyInput } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { useAction, useLang, useOrderBundle, useScreenLiveQuery } from '../../ui/hooks';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
+import { shareOrDownload } from '../../ui/share';
 import { InvoiceConfirmBody, invoiceToBe } from '../job/InvoiceConfirm';
 
 /*
@@ -30,7 +31,9 @@ import { InvoiceConfirmBody, invoiceToBe } from '../job/InvoiceConfirm';
  *   — the period: what is owed (when anything is), a month, the year, all of it, any days;
  *   — the invoices of it, each picked (the owed ones, or every one), with what is left of each;
  *   — the invoices' own pages after the statement (so, unless switched off) and the charges beside them («Recovery»);
- *   — «PDF» — one file (pdf/statement.tsx); «Отправить» — it with the words in the customer's language (ui/SendDialog).
+ *   — «PDF» — one file (pdf/statement.tsx); «Excel» (feedback #42, 05/12) — the same statement as a workbook
+ *     (domain/statementExcel.ts: the statement, its invoices, payments and — attached — the invoices' lines); «Отправить» — the
+ *     PDF with the words in the customer's language (ui/SendDialog).
  * The charges are of this statement only: no invoice, no book, no debt is written.
  * v1.40.2 (feedback #35: «в пдф появляется один стейтмент и один инвойс, а у этого клиента 2 инвойса»): a job owed with no
  * invoice in force (a car gone on credit, its invoice cancelled by a credit note and the new one never issued) has no page
@@ -64,6 +67,7 @@ const KINDS: Kind[] = ['due', 'month', 'year', 'all', 'custom'];
 export function StatementSheet({ customerId, opened, onClose, orderId, day, period: preset, chat }: StatementSheetProps) {
   const { t } = useTranslation();
   const { run, busy } = useAction();
+  const book = useAction();
   const today = dubaiDate();
   const data = useScreenLiveQuery(() => (opened ? statementChoice(customerId, day) : undefined), [opened, customerId, day]);
   const [kind, setKind] = useState<Kind>('month');
@@ -82,6 +86,7 @@ export function StatementSheet({ customerId, opened, onClose, orderId, day, peri
     setPicked(null);
     setPages(true);
     setExtras([]);
+    setMade(null);
   }, [opened]);
   useEffect(() => {
     if (!data || ready) return;
@@ -129,6 +134,29 @@ export function StatementSheet({ customerId, opened, onClose, orderId, day, peri
   const opts: StatementOpts = { keys: chosen.map((l) => l.key), invoices: pages, extras: charges };
   const period = { from, to };
   const make = () => statementPdf(customerId, period, opts);
+  // The workbook of what is chosen, made as soon as the choice settles: a phone shares a file only in the tap itself (iOS
+  // refuses it after a wait), so «Excel» hands over one made already; tapped before it is — made then (a PC downloads it).
+  const choice = JSON.stringify([from, to, opts.keys, pages, charges]);
+  const [made, setMade] = useState<{ choice: string; file: File } | null>(null);
+  useEffect(() => {
+    if (!opened || !data || !chosen.length) return;
+    let alive = true;
+    const wait = window.setTimeout(() => {
+      statementExcel(customerId, period, opts)
+        .then((file) => alive && setMade({ choice, file }))
+        .catch(() => undefined);
+    }, 300);
+    return () => {
+      alive = false;
+      window.clearTimeout(wait);
+    };
+    // The choice says all of it; `data` — the invoices or payments changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened, data, choice, customerId]);
+  const excel = () => {
+    if (made?.choice === choice) return shareOrDownload(made.file);
+    void book.run(async () => shareOrDownload(await statementExcel(customerId, period, opts)));
+  };
 
   const nextId = () => Math.max(0, ...extras.map((e) => e.id)) + 1;
   const addExtra = (label: string) => {
@@ -247,15 +275,21 @@ export function StatementSheet({ customerId, opened, onClose, orderId, day, peri
             </FormRow>
           </div>
 
+          {/* The file — PDF or Excel — above; sending it below, under the thumb. */}
           <div className="sheet-footer">
-            <Group grow gap="sm" wrap="nowrap">
-              <Button size="lg" variant="default" leftSection={<IconFileTypePdf size={20} />} disabled={!chosen.length} loading={busy} onClick={() => void run(async () => openPdf(await make()))} data-statement-pdf>
-                {t('statement.pdf')}
-              </Button>
-              <Button size="lg" leftSection={<IconSend size={20} />} disabled={!chosen.length || !customer} onClick={toSend} data-statement-send>
+            <Stack gap="sm">
+              <Group grow gap="sm" wrap="nowrap">
+                <Button size="lg" variant="default" leftSection={<IconFileTypePdf size={20} />} disabled={!chosen.length} loading={busy} onClick={() => void run(async () => openPdf(await make()))} data-statement-pdf>
+                  {t('statement.pdf')}
+                </Button>
+                <Button size="lg" variant="default" leftSection={<IconFileSpreadsheet size={20} />} disabled={!chosen.length} loading={book.busy} onClick={excel} data-statement-excel>
+                  {t('statement.excel')}
+                </Button>
+              </Group>
+              <Button size="lg" fullWidth leftSection={<IconSend size={20} />} disabled={!chosen.length || !customer} onClick={toSend} data-statement-send>
                 {chosen.length ? t(chat ? 'statement.toChat' : 'statement.send') : t('statement.pick')}
               </Button>
-            </Group>
+            </Stack>
           </div>
         </Stack>
       </Modal>
