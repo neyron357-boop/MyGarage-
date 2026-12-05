@@ -16,7 +16,10 @@ async function launchBrowser() {
   const failures = [];
   for (const channel of channels) {
     try {
-      const browser = await chromium.launch({ ...(channel === 'chromium' ? {} : { channel }), args: ['--enable-unsafe-swiftshader'] });
+      // Linux without a UTF-8 locale (a bare container): Chrome names a download whose name has «–» just «download» — the report's
+      // «MONTHLY INVOICE SUMMARY – MAY 2026.pdf» (v0.45) — so the browser is given one.
+      const utf8 = process.platform !== 'linux' || /UTF-?8/i.test(process.env.LC_ALL || process.env.LANG || '') ? {} : { env: { ...process.env, LANG: 'C.UTF-8' } };
+      const browser = await chromium.launch({ ...(channel === 'chromium' ? {} : { channel }), args: ['--enable-unsafe-swiftshader'], ...utf8 });
       console.log(`browser: ${channel} ${browser.version()}`);
       return browser;
     } catch (e) {
