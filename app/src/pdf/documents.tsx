@@ -15,7 +15,8 @@ import { formatAed } from '../domain/money';
 import { formatPhone } from '../domain/phone';
 import { formatPlate, normalizePlate } from '../domain/plates';
 import type { Report } from '../domain/reports';
-import type { Customer, ExpenseCategory, Lang, Order, OrderItem, PayMethod, Settings, Vehicle } from '../domain/types';
+import type { Customer, ExpenseCategory, Lang, Order, OrderItem, PayMethod, Settings, SnapshotItem, Vehicle, WholeQuote } from '../domain/types';
+import { shownQuote } from '../domain/wholeQuote';
 import { tFor } from '../i18n';
 import { mediaDataUrl } from '../services/media';
 import { loadOrderBundle } from '../services/orders';
@@ -360,14 +361,19 @@ function QuotationDocument({ fam, settings, customer, vehicle, number, date, val
 }
 
 /** Quotation of a sent estimate version (detailed path): its frozen lines and prices. */
-export async function renderVersion(versionId: string): Promise<Blob> {
+/**
+ * A quote as it went: the whole job when it went (v1.51 — every line that counts and the total of them all, `shownQuote`), or
+ * `again` (a quote sent before v1.51 going again with the job as the customer has been told it now — services/estimate `quoteAgain`).
+ */
+export async function renderVersion(versionId: string, again?: WholeQuote): Promise<Blob> {
   const v = await db.versions.get(versionId);
   if (!v) throw new Error('not found');
   const b = (await loadOrderBundle(v.orderId))!;
   const t = tFor(v.language);
-  const ranged = (i: (typeof v.items)[number]) => i.minGross !== undefined && i.maxGross !== undefined && i.minGross !== i.maxGross;
+  const q = again ?? shownQuote(v);
+  const ranged = (i: SnapshotItem) => i.minGross !== undefined && i.maxGross !== undefined && i.minGross !== i.maxGross;
   // The discount sits on the lines (Discount column) and once in the totals, as on the garage's invoices.
-  const spread = spreadDiscount(v.items, (i) => !ranged(i));
+  const spread = spreadDiscount(q.items, (i) => !ranged(i));
   const rows: DocRow[] = [
     ...spread.lines.map(({ line: i, discount, vat, gross }) =>
       ranged(i)
@@ -377,9 +383,9 @@ export async function renderVersion(versionId: string): Promise<Blob> {
     ...spread.rest.map((i) => ({ description: lineName(i.title, i.kind), price: Math.round(i.net / (i.qty || 1)), vat: i.vat, qty: i.qty, total: i.gross })),
   ];
   const vat = rows.reduce((a, r) => a + (r.vat ?? 0), 0);
-  const discountLabel = pctLabel(v.items, v.items.filter((i) => i.kind === 'discount').map((i) => i.title));
-  const upTo = v.maxGross !== v.fixedGross;
-  const note = [v.reason, v.items.some((i) => i.block === 'B') ? t('msg.bExplain') : ''].filter(Boolean).join(' ');
+  const discountLabel = pctLabel(q.items, q.items.filter((i) => i.kind === 'discount').map((i) => i.title));
+  const upTo = q.maxGross !== q.fixedGross;
+  const note = [v.reason, q.items.some((i) => i.block === 'B') ? t('msg.bExplain') : ''].filter(Boolean).join(' ');
   return render((fam) => (
     <Document title={`Quotation ${b.order.number}${v.number > 1 ? `-v${v.number}` : ''}`}>
       <QuotationDocument
@@ -391,7 +397,7 @@ export async function renderVersion(versionId: string): Promise<Blob> {
         date={v.sentAt}
         validUntil={v.validUntil}
         rows={rows}
-        totals={{ gross: v.fixedGross, vat, discount: netDiscount(v.items), discountLabel, vatRateBp: oneRate(v.items), text: upTo ? `${aed(v.fixedGross)} – ${formatAed(v.maxGross, 'en', false)}` : undefined }}
+        totals={{ gross: q.fixedGross, vat, discount: netDiscount(q.items), discountLabel, vatRateBp: oneRate(q.items), text: upTo ? `${aed(q.fixedGross)} – ${formatAed(q.maxGross, 'en', false)}` : undefined }}
         note={note || undefined}
       />
     </Document>

@@ -1341,6 +1341,23 @@ export interface EstimateVersion {
   sentAt: string;
   sentVia: SendVia;
   answeredAt?: string;
+  /**
+   * The whole job as this quote showed it (v1.51, the owner 05/12: «отправил смету, а в смете не все позиции и не вся сумма —
+   * независимо от статуса деталей и позиций в смете должны отображаться все»): set when the job had lines beyond the quote's own.
+   * Its PDF, message, reminder and the boss's report print it; `items` stay the lines the customer is asked about now.
+   */
+  whole?: WholeQuote;
+}
+
+/**
+ * Every line of a job that counts when a quote went (v1.51) — the quote's own drafts and the lines agreed, done or waiting from
+ * before, whatever their parts' state — in the job's order, with the totals of them all (`summarize`).
+ */
+export interface WholeQuote {
+  items: SnapshotItem[];
+  fixedGross: number;
+  maxGross: number;
+  recommendedGross: number;
 }
 
 export type DecisionKind = 'approve' | 'decline' | 'call_me' | 'do_if_needed';

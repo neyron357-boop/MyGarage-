@@ -26,7 +26,9 @@ import type {
   SendVia,
   SnapshotItem,
   VersionKind,
+  WholeQuote,
 } from '../domain/types';
+import { toldLines, wholeLines } from '../domain/wholeQuote';
 import type { LinePrice } from '../domain/vat';
 import { syncDiscount } from './discount';
 import { AppError } from './errors';
@@ -270,6 +272,21 @@ function snapshotItem(i: OrderItem, lang: 'ru' | 'en'): SnapshotItem {
   };
 }
 
+/** These lines of a job as a quote shows them (v1.51): each as it is now, in this order, with the totals of them all. */
+export function wholeQuote(lines: OrderItem[], lang: 'ru' | 'en'): WholeQuote {
+  const sum = summarize(lines);
+  return { items: lines.map((i) => snapshotItem(i, lang)), fixedGross: sum.fixedGross, maxGross: sum.maxGross, recommendedGross: sum.recommendedGross };
+}
+
+/**
+ * A quote as it goes again (the reminder, «Смета» from a chat — v1.51): one sent before v1.51 with only its own lines carries the
+ * whole job as the customer has been told it now (`toldLines`); the others — as they are.
+ */
+export function quoteAgain(v: EstimateVersion, items: OrderItem[]): EstimateVersion {
+  const told = toldLines(v, items);
+  return told ? { ...v, whole: wholeQuote(told, v.language) } : v;
+}
+
 export interface SendOptions {
   via: SendVia;
   reason?: string;
@@ -286,8 +303,11 @@ async function buildVersion(orderId: string, opts: SendOptions, lines?: OrderIte
   if (!order) throw new AppError('err.notFound');
   // In the job's order (moved by hand, then as added): the quotation and the message list them as the job screen does.
   // (Not the unconfirmed ones — v0.88: they stay on the job, out of the quote.)
-  const drafts = lines ?? (await db.items.where('orderId').equals(orderId).sortBy('createdAt')).sort(byPosition).filter(isToSend);
+  const all = (await db.items.where('orderId').equals(orderId).sortBy('createdAt')).sort(byPosition);
+  const drafts = lines ?? all.filter(isToSend);
   if (drafts.length === 0) throw new AppError('err.nothingToSend');
+  // v1.51: the whole job in it — the lines agreed, done or waiting from before beside the ones going now, and the total of them all.
+  const whole = wholeLines(all, drafts);
   const prev = await db.versions.where('orderId').equals(orderId).count();
   const lang = order.docLanguage;
   const sum = summarize(drafts);
@@ -308,6 +328,7 @@ async function buildVersion(orderId: string, opts: SendOptions, lines?: OrderIte
     validUntil: addDays(now, settings.estimateValidityDays),
     sentAt: now,
     sentVia: opts.via,
+    ...(whole ? { whole: wholeQuote(whole, lang) } : {}),
   };
   return { version, drafts, order };
 }

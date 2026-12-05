@@ -96,7 +96,7 @@ import { tFor } from '../../i18n';
 import { syncDiscount } from '../../services/discount';
 import { AppError } from '../../services/errors';
 import { debtPdf, invoicePdf, openPdf, quotationPdf, versionPdf } from '../../services/documents';
-import { addItem, ensureLabourLine, updateItem } from '../../services/estimate';
+import { addItem, ensureLabourLine, quoteAgain, updateItem } from '../../services/estimate';
 import { onLabourGone } from '../../services/labourLine';
 import { onAnswerMoved } from '../../services/waAsk';
 import { NotGoneRows } from '../whatsapp/NotGone';
@@ -1203,7 +1203,7 @@ export function JobPage() {
   const remind = () => {
     const v = b.versions.filter((x) => waiting.some((i) => i.lastVersionId === x.id)).pop();
     // v0.99 (audit С7): a short reminder, not the whole quote again; its PDF stays with it.
-    if (v) setSend({ text: quoteReminder(ctx, v), template: 'estimate', lang: v.language, orderId: oid, pdf: () => versionPdf(v.id) });
+    if (v) setSend({ text: quoteReminder(ctx, quoteAgain(v, b.items)), template: 'estimate', lang: v.language, orderId: oid, pdf: () => versionPdf(v.id) });
   };
   // v1.45.1 (the owner: «Да, добавь»): every group to the customer — one message (each group: its number, lines, total; «answer with
   // the number») and one PDF, a page each; nothing frozen or agreed. A line without its price stops it (never «0.00»).
@@ -1663,9 +1663,8 @@ export function JobPage() {
     />
   ) : null;
   const hasAgreed = live.some((i) => i.kind !== 'discount' && i.approvalState === 'approved');
-  // With lines agreed already, «Клиенту» says what goes now — not the whole job (v1.18.5, stress audit В9: «Клиенту · 1 800» for
-  // 300 added).
-  const sendGross = live.filter((i) => i.kind !== 'discount' && isToSend(i)).reduce((s, i) => s + itemAmounts(i).gross, 0);
+  // «Клиенту · …» says the quote's total: every quote is the whole job (v1.51, the owner 05/12 — «в смете… не вся сумма»; the sum
+  // of the new lines alone, v1.18.5 В9, is not what the customer gets any more).
   // The prices of the lines going that the app set itself (Е12): the AI's cost, the history's, a supplier's answer's, the labour guess.
   const byApp = (() => {
     const going = live.filter((i) => i.kind !== 'discount' && isToSend(i) && i.unitPriceFils > 0);
@@ -1907,7 +1906,7 @@ export function JobPage() {
           </Button>
         ) : (
           <Button loading={busy} leftSection={<IconSend size={18} />} onClick={toClient} style={{ flex: 1, minWidth: 0 }} data-to-client>
-            {optionsFirst ? t('qo.toClientN', { n: toChoose.length }) : `${t('job.toClient')} · ${formatAed(hasAgreed ? sendGross : sum.gross)}`}
+            {optionsFirst ? t('qo.toClientN', { n: toChoose.length }) : `${t('job.toClient')} · ${formatAed(sum.gross)}`}
           </Button>
         )}
       </Group>

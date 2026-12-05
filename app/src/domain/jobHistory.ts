@@ -1,4 +1,5 @@
 import { itemAmounts, lineName } from './items';
+import { shownQuote } from './wholeQuote';
 import type { Debt, EstimateVersion, Invoice, ItemDecision, MessageLog, Order, OrderEvent, OrderItem, Payment, ProcurementStatus, Stage } from './types';
 
 /**
@@ -352,7 +353,7 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
   // The quotes sent (a price agreed in person is the answer's, a new price agreed — the journal's `price_changed`).
   for (const v of versions) {
     if (v.kind === 'price_change' || v.sentVia === 'in_person' || v.sentVia === 'limit' || v.sentVia === 'b_preapproved') continue;
-    put({ id: v.id, at: v.sentAt, what: 'quote', ref: String(v.number), fils: v.fixedGross, via: v.sentVia });
+    put({ id: v.id, at: v.sentAt, what: 'quote', ref: String(v.number), fils: shownQuote(v).fixedGross, via: v.sentVia });
   }
   // The customer's answers: one entry for the lines answered so at once.
   const answers = new Map<string, HistoryEntry>();

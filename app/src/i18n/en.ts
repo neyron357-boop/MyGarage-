@@ -3424,6 +3424,7 @@ export const en: typeof ru = {
     documents: '{{name}}, the documents for job no. {{number}} ({{car}}, {{plate}}) are attached.',
     estimateHeader: 'Hello {{name}}! Estimate for your {{car}} ({{plate}}), job no. {{number}}:',
     quoteReminder: '{{name}}, a reminder about the estimate for your {{car}}, job no. {{number}}: {{amount}}. If you agree, reply «Yes». Thank you!',
+    updatedHeader: 'Hello {{name}}! Updated estimate for your {{car}} ({{plate}}), job no. {{number}} — all items:',
     supplementHeader: '{{name}}, while repairing your {{car}} ({{plate}}) we found: {{reason}}. We need your decision (version {{version}}):',
     blockA: 'Definitely needed:',
     blockB: 'May be needed (known after disassembly):',

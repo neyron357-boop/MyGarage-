@@ -1399,8 +1399,9 @@ async function launchBrowser() {
     if (JSON.stringify(kept) !== JSON.stringify({ kinds: ['initial', 'price_change', 'price_change'], first: [12600, 12600], changed: [[12600, 10000], [12600, 10000]] })) throw new Error('the price change must keep what was agreed: ' + JSON.stringify(kept));
     // Waiting for the answer: a new price takes the line back — the job asks to send the price again.
     await addLine('labor', 'Brake fluid flush', { price: '80' });
-    // v1.18.5 (the stress audit of 30/11, В9): lines agreed already — «Клиенту» says what goes now (80 + 5 % VAT), not the job.
-    await page.getByRole('button', { name: 'Клиенту · 84.00 AED' }).waitFor();
+    // v1.51 (the owner 05/12): every quote is the whole job — «Клиенту» says its total (the 200 agreed + 80 + 5 % VAT), not the
+    // added line alone (v1.18.5 В9).
+    await page.getByRole('button', { name: 'Клиенту · 284.00 AED' }).waitFor();
     await page.evaluate(async (orderId) => {
       const { sendVersion } = await import('/src/services/estimate.ts');
       await sendVersion(orderId, { via: 'whatsapp' });
@@ -1412,7 +1413,8 @@ async function launchBrowser() {
     await price.fill('70');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
     await dlg.waitFor({ state: 'hidden' });
-    await page.getByRole('button', { name: 'Клиенту · 70.00 AED' }).waitFor();
+    // (the whole quote, v1.51: the 200 agreed + the new price 70)
+    await page.getByRole('button', { name: 'Клиенту · 270.00 AED' }).waitFor();
     await shot('35c-price-back-to-send', true);
   });
   await step('v0.7: due time, notes, offers, return terms, work outside, mechanic, report', async () => {

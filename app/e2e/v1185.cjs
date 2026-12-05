@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
  * v1.18.5 — the stress audit of 30/11, block В: the customer's answer and «Готово» (a phone 390×844 with touch and a PC 1440×900;
  * every name and number is made up):
  * - В3: a new price of an agreed line asks «Клиент согласен лично» / «Отправить клиенту»; the second — a draft again;
- * - В9: lines agreed and one added — «Клиенту · …» says the added one's sum;
+ * - В9: lines agreed and one added — «Клиенту · …» (v1.51: the whole quote's total — every quote is the whole job);
  * - В7: the round ✓ — the first tap only turns into «Согласен лично · N»;
  * - В4: «Дублировать» opens with nothing picked; the original then says «… — также в копии №…»;
  * - В6: «Выписать инвойс?» lists the lines;
@@ -90,7 +90,7 @@ async function seed(page) {
       // В9 + В3
       await openJob(s.a);
       const go = page.locator('[data-to-client]').last();
-      check(/Клиенту · 105.00/.test(await go.innerText()), `${view} В9: «${(await go.innerText()).replace(/\s+/g, ' ')}» — only the line added`);
+      check(/Клиенту · 315\.00/.test(await go.innerText()), `${view} В9: «${(await go.innerText()).replace(/\s+/g, ' ')}» — the whole quote (v1.51)`);
       await tap(top('.list-row').filter({ hasText: 'AC SERVICE' }).first());
       await sheet().waitFor();
       await tap(sheet().getByRole('button', { name: 'Изменить цену' }));

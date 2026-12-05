@@ -5,7 +5,7 @@ import { formatAed } from '../../domain/money';
 import { qtyShort } from '../../domain/sides';
 import type { EstimateVersion } from '../../domain/types';
 import { invoicePdf, quotationPdf, versionPdf } from '../../services/documents';
-import { previewVersion, sendVersion } from '../../services/estimate';
+import { previewVersion, quoteAgain, sendVersion } from '../../services/estimate';
 import { phaseOf } from '../../services/flow';
 import { invoiceTemplate, simpleMessage, versionMessage } from '../../services/messages';
 import { bundleAmountDue, type OrderBundle } from '../../services/orders';
@@ -36,7 +36,8 @@ export function jobDocs(b: OrderBundle): JobDocs {
   const ctx = { customer: b.customer, vehicle: b.vehicle, order: b.order, garageName: b.settings.name };
   const docLang = b.order.docLanguage;
   const oid = b.order.id;
-  const sent = (v: EstimateVersion, photos: string[]): SendRequest => ({ text: versionMessage(ctx, v), template: 'estimate', lang: v.language, orderId: oid, pdf: () => versionPdf(v.id), photos });
+  // Sent again: a quote from before v1.51 with the whole job as told now (`quoteAgain`), its PDF the same (`versionPdf`).
+  const sent = (v: EstimateVersion, photos: string[]): SendRequest => ({ text: versionMessage(ctx, quoteAgain(v, b.items)), template: 'estimate', lang: v.language, orderId: oid, pdf: () => versionPdf(v.id), photos });
 
   let estimate: JobDocs['estimate'];
   if (!inv && phase === 'price' && lines.length && !unpriced.length)

@@ -3502,6 +3502,7 @@ export const ru = {
     documents: '{{name}}, документы по заказу №{{number}} ({{car}}, {{plate}}) — во вложении.',
     estimateHeader: 'Здравствуйте, {{name}}! Оценка по {{car}} ({{plate}}), заказ №{{number}}:',
     quoteReminder: '{{name}}, напоминаем о смете по {{car}}, заказ №{{number}}: {{amount}}. Согласны — ответьте «Да». Спасибо!',
+    updatedHeader: 'Здравствуйте, {{name}}! Обновлённая смета по {{car}} ({{plate}}), заказ №{{number}} — все позиции:',
     supplementHeader: '{{name}}, при ремонте {{car}} ({{plate}}) обнаружили: {{reason}}. Нужно ваше решение (версия {{version}}):',
     blockA: 'Точно нужно:',
     blockB: 'Может понадобиться (узнаем после разборки):',

@@ -1,0 +1,161 @@
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { db, GarageDB, setDb, uid } from '../db/db';
+import { markRemote } from '../db/syncHooks';
+import { liveLines } from '../domain/flow';
+import { itemAmounts } from '../domain/items';
+import type { OrderItem } from '../domain/types';
+import { shownQuote } from '../domain/wholeQuote';
+import { createCustomer, createVehicle } from './customers';
+import { setDiscount } from './discount';
+import { versionPdf } from './documents';
+import { addItem, quoteAgain, recordDecisions, sendVersion, withdrawItems } from './estimate';
+import { setUnconfirmed } from './flow';
+import { quoteReminder, versionMessage } from './messages';
+import { createOrder, loadOrderBundle } from './orders';
+import { ensureSeed } from './seed';
+
+/*
+ * v1.51 (the owner 05/12: «отправил смету, а в смете не все позиции и не вся сумма»): job 441 played again on made-up data — the
+ * first quote went, some lines were agreed and one taken back to change, a new line and a discount were added, and the second
+ * quote went with the new lines only. Now every quote shows every line that counts and the total of them all.
+ */
+
+// In the app the fonts are bundled files (Vite "?url"); here they are read from disk.
+const fontDir = decodeURIComponent(new URL('../pdf/fonts/', import.meta.url).pathname).replace(/^\/([A-Z]:)/, '$1');
+vi.mock('../pdf/fonts/Tinos-Regular.ttf?url', () => ({ default: fontDir + 'Tinos-Regular.ttf' }));
+vi.mock('../pdf/fonts/Tinos-Bold.ttf?url', () => ({ default: fontDir + 'Tinos-Bold.ttf' }));
+vi.mock('../pdf/fonts/MarkaziText-Regular.ttf?url', () => ({ default: fontDir + 'MarkaziText-Regular.ttf' }));
+vi.mock('../pdf/fonts/MarkaziText-Bold.ttf?url', () => ({ default: fontDir + 'MarkaziText-Bold.ttf' }));
+
+/** The text of a PDF, as one string (pdf.js, its Node build). */
+async function pdfText(blob: Blob): Promise<string> {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const task = pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) });
+  const doc = await task.promise;
+  const parts: string[] = [];
+  for (let p = 1; p <= doc.numPages; p++) for (const it of (await (await doc.getPage(p)).getTextContent()).items) if ('str' in it) parts.push(it.str);
+  await task.destroy();
+  return parts.join(' ');
+}
+
+const TITLES = ['FRONT SHOCK ABSORBER LEFT & RIGHT', 'FRONT DRIVE AXLE LEFT AND RIGHT', 'TYRE', 'LABOUR CHARGE', 'RECOVERY'];
+
+beforeEach(async () => {
+  db.close();
+  setDb(new GarageDB(`whole-${uid()}`));
+  await ensureSeed();
+});
+
+async function job441() {
+  const c = await createCustomer({ name: 'Omar Test', phone: '', preferredChannel: 'whatsapp', docLanguage: 'en', type: 'individual' });
+  const car = await createVehicle(c.id, { plate: { emirate: 'DXB', code: 'K', number: String(10000 + Math.floor(Math.random() * 89999)) }, make: 'Cadillac', model: 'SRX' });
+  const o = await createOrder({ customerId: c.id, vehicleId: car.id, complaint: '', arrivedNow: true });
+  const shock = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'FRONT SHOCK ABSORBER LEFT & RIGHT', qty: 2, unitPriceFils: 75000 });
+  const axle = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'FRONT DRIVE AXLE LEFT AND RIGHT', qty: 2, unitPriceFils: 30000 });
+  const tyre = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'TYRE', qty: 1, unitPriceFils: 40000 });
+  const labour = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'LABOUR CHARGE', qty: 1, unitPriceFils: 75000 });
+  const v1 = await sendVersion(o.id, { via: 'whatsapp' });
+  // The shock absorbers taken back to change their price; the rest agreed by the customer.
+  await withdrawItems([shock.id]);
+  await recordDecisions(v1.id, [axle, tyre, labour].map((i) => ({ itemId: i.id, decision: 'approve' as const })), 'messenger');
+  const recovery = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'RECOVERY', qty: 1, unitPriceFils: 5000 });
+  await setDiscount(o.id, { grossFils: 57500 });
+  return { c, car, o, shock, axle, tyre, labour, recovery, v1 };
+}
+
+const ctx = async (orderId: string) => {
+  const b = (await loadOrderBundle(orderId))!;
+  return { b, ctx: { customer: b.customer, vehicle: b.vehicle, order: b.order, garageName: b.settings.name } };
+};
+
+/** The quote as v1.50 kept it — without the whole job (written the way the server's changes are: past the guards). */
+const asBefore = (id: string) =>
+  db.transaction('rw', db.versions, async (tx) => {
+    markRemote(tx);
+    const v = (await db.versions.get(id))!;
+    delete v.whole;
+    await db.versions.put(v);
+  });
+
+const totalOf = (items: OrderItem[]) => liveLines(items).reduce((s, i) => s + itemAmounts(i).gross, 0);
+
+describe('every quote shows the whole job (v1.51)', () => {
+  it('a second quote: asks about its own lines, prints every line and the total of them all', async () => {
+    const j = await job441();
+    const v2 = await sendVersion(j.o.id, { via: 'whatsapp' });
+    // Asked about: the changed and the new lines and the discount — as before.
+    expect(v2.items.filter((s) => s.kind !== 'discount').map((s) => s.itemId).sort()).toEqual([j.shock.id, j.recovery.id].sort());
+    // Shown: every line, in the job's order, with the whole total.
+    const { b, ctx: c } = await ctx(j.o.id);
+    const q = shownQuote(v2);
+    expect(q.items.filter((s) => s.kind !== 'discount').map((s) => s.itemId)).toEqual([j.shock.id, j.axle.id, j.tyre.id, j.labour.id, j.recovery.id]);
+    expect(q.fixedGross).toBe(totalOf(b.items));
+    expect(q.fixedGross).toBe(157500 + 63000 + 42000 + 78750 + 5250 - 57500);
+    const text = versionMessage(c, v2);
+    for (const title of ['FRONT SHOCK ABSORBER', 'FRONT DRIVE AXLE', 'TYRE', 'LABOUR CHARGE', 'RECOVERY']) expect(text).toContain(title);
+    expect(text).toContain('Updated estimate');
+    expect(text).toContain('Total: 2,890.00 AED');
+    expect(quoteReminder(c, v2)).toContain('2,890.00 AED');
+  });
+
+  it('the first quote of a job is as it was (its lines are all of it)', async () => {
+    const c = await createCustomer({ name: 'Omar Test', phone: '', preferredChannel: 'whatsapp', docLanguage: 'en', type: 'individual' });
+    const car = await createVehicle(c.id, { plate: { emirate: 'DXB', code: 'K', number: '55155' }, make: 'Toyota', model: 'Camry' });
+    const o = await createOrder({ customerId: c.id, vehicleId: car.id, complaint: '', arrivedNow: true });
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'BRAKE PADS', qty: 1, unitPriceFils: 20000 });
+    const v1 = await sendVersion(o.id, { via: 'whatsapp' });
+    expect(v1.whole).toBeUndefined();
+    expect(shownQuote(v1).fixedGross).toBe(21000);
+  });
+
+  it('done lines and parts in any state are in it; an unconfirmed «?» line is not (the manager kept it out)', async () => {
+    const j = await job441();
+    await db.items.update(j.axle.id, { done: true, doneAt: new Date().toISOString(), procurement: { status: 'received' } } as Partial<OrderItem>);
+    const maybe = await addItem(j.o.id, { kind: 'part', block: 'A', titleEn: 'STEERING RACK', qty: 1, unitPriceFils: 90000 });
+    await setUnconfirmed([maybe.id], true);
+    const v2 = await sendVersion(j.o.id, { via: 'whatsapp' });
+    const ids = shownQuote(v2).items.map((s) => s.itemId);
+    expect(ids).toContain(j.axle.id);
+    expect(ids).not.toContain(maybe.id);
+  });
+
+  it('a quote sent before v1.51 with only its own lines goes again with the whole job as told now', async () => {
+    const j = await job441();
+    const v2 = await sendVersion(j.o.id, { via: 'whatsapp' });
+    // As v1.50 kept it: no whole.
+    await asBefore(v2.id);
+    const old = (await db.versions.get(v2.id))!;
+    // A draft added since is not told yet: not in it.
+    const later = await addItem(j.o.id, { kind: 'part', block: 'A', titleEn: 'WIPER BLADES', qty: 1, unitPriceFils: 3000 });
+    const { b, ctx: c } = await ctx(j.o.id);
+    const again = quoteAgain(old, b.items);
+    const ids = shownQuote(again).items.map((s) => s.itemId);
+    expect(ids).toEqual(expect.arrayContaining([j.shock.id, j.axle.id, j.tyre.id, j.labour.id, j.recovery.id]));
+    expect(ids).not.toContain(later.id);
+    expect(shownQuote(again).fixedGross).toBe(289000);
+    expect(versionMessage(c, again)).toContain('Total: 2,890.00 AED');
+    // A new quote is already whole: sent again, it is itself.
+    const v3 = await sendVersion(j.o.id, { via: 'whatsapp' });
+    expect(quoteAgain(v3, (await loadOrderBundle(j.o.id))!.items)).toBe(v3);
+  });
+
+  it('the PDF the customer gets: every line and the whole total — a new quote kept, an old one going again drawn anew', async () => {
+    const j = await job441();
+    const v2 = await sendVersion(j.o.id, { via: 'whatsapp' });
+    const text = await pdfText((await versionPdf(v2.id)).blob);
+    for (const title of TITLES) expect(text).toContain(title);
+    expect(text).toMatch(/2,890\.00/);
+    // Kept: what went.
+    expect(await db.media.where('ownerId').equals(v2.id).count()).toBe(1);
+
+    // A quote kept by v1.50 (only its own lines), going again: the whole job, drawn each time — the one kept stays.
+    const j2 = await job441();
+    const old = await sendVersion(j2.o.id, { via: 'whatsapp' });
+    await asBefore(old.id);
+    const again = await pdfText((await versionPdf(old.id)).blob);
+    for (const title of TITLES) expect(again).toContain(title);
+    expect(again).toMatch(/2,890\.00/);
+    expect(await db.media.where('ownerId').equals(old.id).count()).toBe(0);
+  }, 60_000);
+});

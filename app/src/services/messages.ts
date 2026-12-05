@@ -10,6 +10,7 @@ import { builtIn } from '../domain/vin';
 import { signed } from '../domain/signature';
 import { tFor } from '../i18n';
 import { detailCaps, tidyDetail } from '../domain/lineDetail';
+import { shownQuote } from '../domain/wholeQuote';
 
 export function whatsappUrl(phone: string, text: string): string {
   // A number kept as typed (a supplier added before v0.24: «050 123 4567») opens the same chat as its E.164.
@@ -286,9 +287,14 @@ export function mechanicText(
 /** A short reminder of a quote sent (v0.99, audit С7): the job, its sum, how to answer — the PDF goes with it if left on. */
 export function quoteReminder(ctx: MsgContext, v: EstimateVersion): string {
   const t = tFor(v.language);
-  return tidy(t('msg.quoteReminder', { ...base(ctx, v.language), amount: formatAed(v.fixedGross, v.language) }));
+  // The whole job's total (v1.51), as its PDF.
+  return tidy(t('msg.quoteReminder', { ...base(ctx, v.language), amount: formatAed(shownQuote(v).fixedGross, v.language) }));
 }
 
+/**
+ * A quote's message: every line of the whole job and the total of them all (v1.51, `shownQuote`: «в смете должны отображаться
+ * все»); a later one with lines from before is «the updated estimate», not «we found: …».
+ */
 export function versionMessage(ctx: MsgContext, v: EstimateVersion): string {
   const lang = v.language;
   const t = tFor(lang);
@@ -296,10 +302,12 @@ export function versionMessage(ctx: MsgContext, v: EstimateVersion): string {
   const urg = { red: '🔴', yellow: '🟡', green: '🟢' } as const;
   const lines: string[] = [];
   const b = base(ctx, lang);
+  const q = shownQuote(v);
   if (v.number === 1) lines.push(tidy(t('msg.estimateHeader', { ...b, version: v.number })));
+  else if (v.whole) lines.push(tidy(t('msg.updatedHeader', { ...b, version: v.number })));
   else lines.push(tidy(t('msg.supplementHeader', { ...b, version: v.number, reason: v.reason ?? '' })));
   for (const block of ['A', 'B', 'C'] as const) {
-    const list = v.items.filter((i) => i.block === block && i.kind !== 'discount');
+    const list = q.items.filter((i) => i.block === block && i.kind !== 'discount');
     if (!list.length) continue;
     lines.push('', t(`msg.block${block}`));
     for (const i of list) {
@@ -317,13 +325,13 @@ export function versionMessage(ctx: MsgContext, v: EstimateVersion): string {
   }
   lines.push('');
   // The discount once, right before the total — not among the lines.
-  const off = v.items.filter((i) => i.kind === 'discount');
+  const off = q.items.filter((i) => i.kind === 'discount');
   if (off.length) lines.push(`${off[0].title}: ${money(off.reduce((a, i) => a + i.gross, 0))}`);
-  if (v.maxGross !== v.fixedGross) lines.push(t('msg.totalRange', { fixed: money(v.fixedGross), max: money(v.maxGross) }));
-  else lines.push(t('msg.total', { fixed: money(v.fixedGross) }));
-  if (v.recommendedGross > 0) lines.push(t('msg.recommendedTotal', { sum: money(v.recommendedGross) }));
+  if (q.maxGross !== q.fixedGross) lines.push(t('msg.totalRange', { fixed: money(q.fixedGross), max: money(q.maxGross) }));
+  else lines.push(t('msg.total', { fixed: money(q.fixedGross) }));
+  if (q.recommendedGross > 0) lines.push(t('msg.recommendedTotal', { sum: money(q.recommendedGross) }));
   lines.push(t('msg.validUntil', { date: formatDate(v.validUntil) }));
-  if (v.items.some((i) => i.block === 'B')) lines.push('', t('msg.bExplain'));
+  if (q.items.some((i) => i.block === 'B')) lines.push('', t('msg.bExplain'));
   // (No word of an advance for the parts: v0.80, the owner — «не писать клиентам, что нужен аванс».)
   lines.push('', t('msg.answerHint'));
   return lines.join('\n');

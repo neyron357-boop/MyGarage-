@@ -5,6 +5,7 @@ import { groupsOf } from '../domain/lineGroups';
 import type { Media, MediaOwner, Vehicle } from '../domain/types';
 import { AppError } from './errors';
 import { downloadBlob } from './backup';
+import { quoteAgain } from './estimate';
 import { addMedia, mediaBlob } from './media';
 
 export interface PdfFile {
@@ -77,7 +78,12 @@ export async function versionPdf(versionId: string): Promise<PdfFile> {
   const v = await db.versions.get(versionId);
   if (!v) throw new AppError('err.notFound');
   const order = await db.orders.get(v.orderId);
-  return keep('version', versionId, documentFileName(v.number > 1 ? `Quotation v${v.number}` : 'Quotation', await carOf(order?.id)), async () => (await pdf()).renderVersion(versionId));
+  const filename = documentFileName(v.number > 1 ? `Quotation v${v.number}` : 'Quotation', await carOf(order?.id));
+  // A quote sent before v1.51 held only its own lines: going again, it is the whole job as the customer has been told it now —
+  // drawn each time, not kept (the one kept is what went then).
+  const again = quoteAgain(v, await db.items.where('orderId').equals(v.orderId).toArray());
+  if (again.whole && !v.whole) return { blob: await (await pdf()).renderVersion(versionId, again.whole), filename };
+  return keep('version', versionId, filename, async () => (await pdf()).renderVersion(versionId));
 }
 
 /**

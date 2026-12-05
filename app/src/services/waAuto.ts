@@ -4,6 +4,7 @@ import { mechanicsOf } from '../domain/crew';
 import { dubaiDate, nowIso } from '../domain/dates';
 import { liveLines } from '../domain/flow';
 import { itemTitle } from '../domain/items';
+import { shownQuote } from '../domain/wholeQuote';
 import type { Customer, Expense, Income, Invoice, ItemDecision, Media, Order, OrderItem, Payment, EstimateVersion, Settings } from '../domain/types';
 import { ASK_V, bossText, clientText, isWash, waAutoOf, washText, workText, type BossEvent, type CarFace, type LineFace, type WaAuto, type WaTarget, type WorkTrigger } from '../domain/waAuto';
 import { COVER_SLOTS, coverOf } from './cover';
@@ -221,9 +222,11 @@ async function bossEstimate(v: EstimateVersion) {
   const s = await waAutoSettings();
   if (!s.boss.estimate || v.status !== 'sent') return;
   const { order, customer, car } = await jobFace(v.orderId);
-  const lines = v.items.filter((i) => i.kind !== 'discount').map((i) => ({ title: i.title, gross: i.gross }));
+  // What the customer got (v1.51): the whole job and its total.
+  const q = shownQuote(v);
+  const lines = q.items.filter((i) => i.kind !== 'discount').map((i) => ({ title: i.title, gross: i.gross }));
   const files = s.boss.pdf ? await pdfPart(() => versionPdf(v.id), { kind: 'version', id: v.id }) : [];
-  await toBoss(`boss:estimate:${v.id}`, { kind: 'estimate', number: order.number, car, customer: nameOf(customer), lines, total: v.fixedGross, version: v.number }, files);
+  await toBoss(`boss:estimate:${v.id}`, { kind: 'estimate', number: order.number, car, customer: nameOf(customer), lines, total: q.fixedGross, version: v.number }, files);
 }
 
 async function bossPayment(p: Payment) {

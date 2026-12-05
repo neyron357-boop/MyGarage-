@@ -1,0 +1,43 @@
+import { isToSend, liveLines } from './flow';
+import { byPosition } from './items';
+import type { EstimateVersion, OrderItem, WholeQuote } from './types';
+
+/*
+ * The whole job in every quote (v1.51, the owner 05/12: «я сегодня отправил смету, а в смете не все позиции и не вся сумма,
+ * независимо от статуса деталей и позиций в смете должны отображаться все»). Until then a quote printed only the drafts going with
+ * it: the supplement of job 441 went with 5 new lines and the discount (1,837.50) — the 5 lines agreed before (2,163.00) were not in
+ * it. Now its PDF, message, reminder and the boss's report show every line that counts and the total of them all; the customer is
+ * still asked only about the quote's own lines (`EstimateVersion.items`).
+ */
+
+/** What a quote showed the customer: the whole job when it went, else (quotes before v1.51, or nothing else on the job) its own lines. */
+export function shownQuote(v: Pick<EstimateVersion, 'items' | 'fixedGross' | 'maxGross' | 'recommendedGross' | 'whole'>): WholeQuote {
+  return v.whole ?? { items: v.items, fixedGross: v.fixedGross, maxGross: v.maxGross, recommendedGross: v.recommendedGross };
+}
+
+/**
+ * The lines a new quote prints: every line of the job that counts — its own going now (`going`, as they go: a new price told in
+ * person is a copy) and those agreed, done or waiting from before, whatever their parts' state (to order, ordered, here) — in the
+ * job's order. Not the unconfirmed «?» ones and not another group's (those are out of every total by the manager's own choice).
+ * Undefined when they are the quote's own lines only (its `items` say it all).
+ */
+export function wholeLines(items: OrderItem[], going: OrderItem[]): OrderItem[] | undefined {
+  const mine = new Map(going.map((i) => [i.id, i]));
+  const all = liveLines(items.map((i) => mine.get(i.id) ?? i));
+  for (const g of going) if (!all.some((i) => i.id === g.id)) all.push(g);
+  return all.some((i) => !mine.has(i.id)) ? all.sort(byPosition) : undefined;
+}
+
+/**
+ * A quote sent before v1.51 printed only its own lines. Sent again (the reminder, «Смета» from a chat) it carries the whole job as
+ * the customer has been told it now: every line that counts and went to them — not the drafts not sent yet. Undefined — its own
+ * lines are all of it, or it holds its whole already.
+ */
+export function toldLines(v: Pick<EstimateVersion, 'items' | 'whole'>, items: OrderItem[]): OrderItem[] | undefined {
+  if (v.whole) return undefined;
+  const own = new Set(v.items.map((s) => s.itemId));
+  const told = liveLines(items)
+    .filter((i) => !isToSend(i))
+    .sort(byPosition);
+  return told.some((i) => !own.has(i.id)) ? told : undefined;
+}
