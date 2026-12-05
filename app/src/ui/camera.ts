@@ -1,3 +1,5 @@
+import { encodeJpegs } from '../services/jpegEncode';
+
 /*
  * The camera inside the app (v0.31; the walk-around camera's, v0.4–v0.20, learned on the iPhone). It needs a secure
  * page (https or localhost); over plain http in the local network there is none — the phone's own camera then.
@@ -128,15 +130,27 @@ export function waitForFrames(video: HTMLVideoElement, timeoutMs = 10000): Promi
 }
 
 /** The frame on screen now, whole (the finder shows all of it), as a JPEG photo. */
-export function captureFrame(video: HTMLVideoElement): Promise<File> {
+export async function captureFrame(video: HTMLVideoElement): Promise<File> {
   const w = video.videoWidth;
   const h = video.videoHeight;
-  if (w < MIN_FRAME || h < MIN_FRAME) return Promise.reject(new Error('camera_not_ready'));
+  if (w < MIN_FRAME || h < MIN_FRAME) throw new Error('camera_not_ready');
+  const name = `photo-${Date.now()}.jpg`;
+  // The frame taken as a bitmap and written as JPEG off the page (v1.54.1, the owner's recording of 05/12: the shutter's tap
+  // held the phone 0.3 s — the frame drawn and written on the page in the tap); where that cannot be, on the page as before.
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bmp = await createImageBitmap(video);
+      const [b] = await encodeJpegs(bmp, [{ w, h, q: 0.9 }], () => createImageBitmap(video));
+      if (b?.size) return new File([b], name, { type: 'image/jpeg' });
+    } catch {
+      // the page's way, below
+    }
+  }
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   c.getContext('2d')!.drawImage(video, 0, 0, w, h);
   return new Promise((resolve, reject) =>
-    c.toBlob((b) => (b ? resolve(new File([b], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' })) : reject(new Error('camera_not_ready'))), 'image/jpeg', 0.9),
+    c.toBlob((b) => (b ? resolve(new File([b], name, { type: 'image/jpeg' })) : reject(new Error('camera_not_ready'))), 'image/jpeg', 0.9),
   );
 }

@@ -3,6 +3,7 @@ import { db, uid } from '../db/db';
 import { nowIso } from '../domain/dates';
 import { sha256Bytes, toHex } from '../domain/sha256';
 import type { Media, MediaBlob, MediaOwner } from '../domain/types';
+import { encodeJpegs, fitSide } from './jpegEncode';
 import { CARD_SIDE, shrinkPhoto } from './photoSize';
 import { onMediaArrived, remoteMedia, remoteMediaSrc, sendCard } from './sync/engine';
 
@@ -19,24 +20,11 @@ export async function sha256Hex(blob: Blob): Promise<string> {
 
 /** Resize a photo for storage (long side 1920 px) and make a 400 px thumbnail. Browser only. */
 export async function compressImage(file: Blob, maxSide = 1920, quality = 0.8): Promise<{ blob: Blob; thumb: Blob }> {
-  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' } as ImageBitmapOptions);
-  const draw = (max: number, q: number) => {
-    const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
-    const w = Math.max(1, Math.round(bmp.width * scale));
-    const h = Math.max(1, Math.round(bmp.height * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    canvas.getContext('2d')!.drawImage(bmp, 0, 0, w, h);
-    return new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/jpeg', q),
-    );
-  };
-  try {
-    return { blob: await draw(maxSide, quality), thumb: await draw(400, 0.7) };
-  } finally {
-    bmp.close();
-  }
+  const open = () => createImageBitmap(file, { imageOrientation: 'from-image' } as ImageBitmapOptions);
+  const bmp = await open();
+  // Drawn and written off the page where the browser can (v1.54.1, services/jpegEncode.ts).
+  const [blob, thumb] = await encodeJpegs(bmp, [{ ...fitSide(bmp.width, bmp.height, maxSide), q: quality }, { ...fitSide(bmp.width, bmp.height, 400), q: 0.7 }], open);
+  return { blob, thumb };
 }
 
 /**

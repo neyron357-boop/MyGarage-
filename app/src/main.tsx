@@ -22,6 +22,7 @@ armSound();
 import { installTapGuard } from './ui/tapGuard';
 import { installFieldFocusGuard } from './ui/fieldFocus';
 import { installKeyboardHold } from './ui/keyboard';
+import { installKeyboardLift } from './ui/keyboardLift';
 import { installFadeRows } from './ui/fadeRows';
 import { installVirtualHistory } from './ui/virtualHistory';
 import { startNotifyPlan } from './services/notify';
@@ -77,6 +78,8 @@ async function start() {
   installFieldFocusGuard();
   // The keyboard a tap holds up for a sheet's field: the field takes it a frame later (v1.40.5).
   installKeyboardHold();
+  // A field low on a screen comes up over the keyboard by the screen's own scroll, not by iOS scrolling the page (v1.54.1).
+  installKeyboardLift();
   // A sideways row of chips scrolled from its start fades at its left edge too (К8).
   installFadeRows();
   try {
