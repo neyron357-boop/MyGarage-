@@ -22,7 +22,8 @@ export function mechanicTask(b: OrderBundle, staff: Employee[]): { text: string;
   const who = (id?: string) => staff.find((e) => e.id === id)?.name;
   const todo = liveLines(b.items).filter((i) => (i.kind === 'labor' || i.kind === 'part') && i.approvalState === 'approved' && !i.done);
   const lines = todo.map((i) => {
-    const part = i.kind === 'part' ? ` (${i.customerSupplied ? "customer's part" : i.procurementStatus === 'received' ? 'here' : i.procurementStatus === 'ordered' || i.procurementStatus === 'in_transit' ? 'ordered' : 'to find'})` : '';
+    // (v1.52.1, С4: no «to find / ordered / here» — nobody keeps it; the customer's own part is a fact)
+    const part = i.kind === 'part' && i.customerSupplied ? " (customer's part)" : '';
     return { title: `${itemTitle(i, 'en')}${i.kind === 'part' && i.qty !== 1 ? ` × ${i.qty}` : ''}${part}`, who: who(i.employeeId) };
   });
   const notes = b.notes.filter((n) => n.kind === 'text' && n.text).map((n) => n.text!.replace(/\s+/g, ' '));

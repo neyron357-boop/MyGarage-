@@ -5,7 +5,7 @@ import { activeInvoice } from '../../domain/invoice';
 import { itemAmounts, summarize } from '../../domain/items';
 import { jobSummary } from '../../domain/jobSummary';
 import type { Lang } from '../../domain/types';
-import { partsToFind, statusOf } from '../../services/flow';
+import { statusOf } from '../../services/flow';
 import { bundleAmountDue, type OrderBundle } from '../../services/orders';
 import { metaOf, statusWords } from '../job/phase';
 import type { TFunction } from 'i18next';
@@ -48,9 +48,8 @@ export function jobFacts(b: OrderBundle, phase: Phase, lang: Lang, t: TFunction)
   const amount = jobAmount(b);
   const car = [b.vehicle.make, b.vehicle.model].filter(Boolean).join(' ');
   const working = phase === 'look' || phase === 'price' || phase === 'wait' || phase === 'work';
-  const find = working && phase !== 'look' ? partsToFind(b.items).length : 0;
-  // Parts on their way (ordered, not here yet), work handed outside, the time promised to the customer.
-  const coming = working && !find && b.items.some((i) => i.kind === 'part' && !i.customerSupplied && !i.done && i.approvalState === 'approved' && (i.procurementStatus === 'ordered' || i.procurementStatus === 'in_transit'));
+  // v1.52.1 (the status audit, С4): no «Ждём запчасть» / «Запчасти едут» — the parts come the same day, nobody marks them. Work
+  // handed outside, the time promised to the customer.
   const outside = working && b.items.some((i) => i.outsource?.state === 'out' && i.approvalState !== 'declined' && i.approvalState !== 'cancelled');
   const due = working ? b.order.promisedReadyAt : undefined;
   const dueLate = !!due && due < nowIso();
@@ -68,7 +67,7 @@ export function jobFacts(b: OrderBundle, phase: Phase, lang: Lang, t: TFunction)
   const wa = b.customer.whatsapp || b.customer.phone;
   // Whose it is (v0.81, the user's brief: «на карточке показать автомобиль, госномер и имя клиента, если оно указано»).
   const who = (b.customer.type === 'company' && b.customer.companyName) || b.customer.name.trim();
-  return { st, m, stepName, flags, booked, late, amount, car, working, find, coming, outside, due, dueLate, dueText, tone, name, what, inv, doc, wa, who };
+  return { st, m, stepName, flags, booked, late, amount, car, working, outside, due, dueLate, dueText, tone, name, what, inv, doc, wa, who };
 }
 
 export type JobFacts = ReturnType<typeof jobFacts>;

@@ -3,6 +3,8 @@ import type { WaitingIn } from '../domain/today';
 import { waitingNow } from './customerWaiting';
 import { addDays, dubaiDate, dubaiTime, formatDate, hoursBetween, nowIso } from '../domain/dates';
 import { isAwaitingClient, itemTitle } from '../domain/items';
+import { accountDue, billingOf, payDayOf } from '../domain/debts';
+import { activeInvoice } from '../domain/invoice';
 import { declinedLines, DECLINED_DAYS, DECLINED_UNTIL, FOLLOW_UP_DAYS, SERVICE_DAYS, SERVICE_UNTIL, todayTasks, type OpenJob, type PastJob, type ServiceCarDue, type Task } from '../domain/today';
 import { loadServicePlan, noticeTo, serviceChecks, serviceSaid, untold, type CarService } from './regularService';
 import type { Customer, Lang, Order, Reminder, Vehicle } from '../domain/types';
@@ -21,7 +23,17 @@ export function openJobOf(b: OrderBundle): OpenJob {
     const v = b.versions.find((x) => x.id === i.lastVersionId);
     if (v && (!since || v.sentAt < since)) since = v.sentAt;
   }
-  return { order: b.order, phase: phaseOf(b), items: b.items, debts: b.debts, waitingSince: since, hasPhone: !!(b.customer?.phone || b.customer?.whatsapp) };
+  // v1.53: on account — its debt is its month's (the month of its invoice, as «Долги» counts it), due by the customer's pay day.
+  const month = billingOf(b.customer) === 'month' ? dubaiDate(activeInvoice(b.invoices)?.issuedAt ?? b.order.deliveredAt ?? b.order.closedAt ?? b.order.createdAt).slice(0, 7) : undefined;
+  return {
+    order: b.order,
+    phase: phaseOf(b),
+    items: b.items,
+    debts: b.debts,
+    waitingSince: since,
+    hasPhone: !!(b.customer?.phone || b.customer?.whatsapp),
+    ...(month ? { account: { month, due: accountDue(month, payDayOf(b.customer)) } } : {}),
+  };
 }
 
 /**

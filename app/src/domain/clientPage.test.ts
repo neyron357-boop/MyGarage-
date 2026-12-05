@@ -147,7 +147,8 @@ describe('the customer’s page of their car (v1.46)', () => {
     ] as never[];
     const { page } = buildClientPage(input({ events, versions: [{ sentAt: '2026-12-01T07:00:00Z' }], decisions: [{ decision: 'approve', decidedAt: '2026-12-01T07:20:00Z' }, { decision: 'approve', decidedAt: '2026-12-01T07:21:00Z' }] }));
     const kinds = page.visits[0].events.map((e) => e.kind + (e.n ? `:${e.n}` : '') + (e.name ? `=${e.name}` : ''));
-    expect(kinds).toEqual(['in', 'photos:1', 'marks:1', 'check', 'quote', 'agreed:2', 'media:1', 'circle:1', 'partsOrdered:1', 'partsIn:1', 'work', 'done=FRONT BRAKE PADS', 'ready']);
+    // v1.52.1 (С4): no «запчасти заказаны / получены» — the garage does not keep them.
+    expect(kinds).toEqual(['in', 'photos:1', 'marks:1', 'check', 'quote', 'agreed:2', 'media:1', 'circle:1', 'work', 'done=FRONT BRAKE PADS', 'ready']);
     expect(JSON.stringify(page.visits[0].events)).not.toContain('WIPER');
   });
 

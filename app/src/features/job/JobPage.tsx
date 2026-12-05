@@ -1,4 +1,4 @@
-import { ActionIcon, Box, Button, Group, Kbd, Modal, SegmentedControl, Stack, Text, Textarea, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Box, Button, Group, Kbd, Modal, Stack, Text, Textarea, UnstyledButton } from '@mantine/core';
 import { builtIn } from '../../domain/vin';
 import { AiLineWork, AiMark } from '../ai/Ai';
 import { CarCheckPill } from '../ai/CarCheck';
@@ -169,10 +169,10 @@ import { JobCardChip } from './JobCard';
 import { HANDOVER_CHECKS, HandoverChecks } from './HandoverChecks';
 import { MechanicSheet } from './MechanicSheet';
 import { JobHistory } from './History';
-import { OutsourceActions, ReceivedRow, ReturnTerms } from './LineExtras';
+import { OutsourceActions, ReturnTerms } from './LineExtras';
 import { RequestButton, SupplierChips, WhoChips } from './PartTools';
 import { ObdLine, useObdImport } from './ObdScan';
-import { LineSheet, PART_COLOR, PART_STATES, partStateOf, PriceFromMark, useSuggestions, type LineKind, type PartState, type Suggestion } from './LineSheet';
+import { LineSheet, PriceFromMark, useSuggestions, type LineKind, type Suggestion } from './LineSheet';
 import { isLabourCharge } from '../../domain/linePrices';
 import { binOf } from '../../domain/bin';
 import { BinSheet } from './BinSheet';
@@ -660,19 +660,11 @@ function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: Order
   const invoiced = !!activeInvoice(b.invoices);
   const repriceable = canReprice(i) && !invoiced;
   const part = i.kind === 'part' && !i.customerSupplied;
-  const state = partStateOf(i);
   const act = (fn: () => Promise<unknown>) =>
     run(async () => {
       await fn();
       haptic('light');
       onClose();
-    });
-  const setPart = (s: PartState) =>
-    run(async () => {
-      if (s === 'customer') return;
-      await setProcurement(i.id, { status: s });
-      await syncStage(i.orderId);
-      haptic('selection');
     });
   return (
     <Modal opened={!!item} onClose={onClose} title={itemTitle(i, b.order.docLanguage)}>
@@ -716,19 +708,11 @@ function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: Order
         )}
         {part && !invoiced && (
           <>
-            {/* The same switch as in the line's sheet: to find · ordered · here. */}
-            <SegmentedControl
-              fullWidth
-              aria-label={t('job.partState')}
-              value={state === 'customer' ? 'received' : state}
-              onChange={(v) => void setPart(v as PartState)}
-              color={PART_COLOR[state === 'customer' ? 'received' : state]}
-              data={PART_STATES.filter((s) => s !== 'customer').map((s) => ({ value: s, label: t(`job.part.${s}`) }))}
-            />
+            {/* v1.52.1 (С4): who sells it and at what price — no switch «Ищем · Заказано · Есть» (the parts come the same day). */}
             <SupplierChips value={i.supplierId} make={b.vehicle.make} onChange={(s) => void run(() => setProcurement(i.id, { status: i.procurementStatus ?? 'needed', supplierId: s ?? '' }))} />
-            {state === 'needed' && <RequestButton vehicle={b.vehicle} item={i} supplierId={i.supplierId} photoIds={i.mediaIds ?? []} />}
-            {state === 'ordered' && i.qty > 1 && Number.isInteger(i.qty) && <ReceivedRow item={i} />}
-            {(state === 'ordered' || state === 'received') && !i.done && <ReturnTerms item={i} />}
+            {!i.done && <RequestButton vehicle={b.vehicle} item={i} supplierId={i.supplierId} photoIds={i.mediaIds ?? []} />}
+            {/* (bought or about to be — its return terms, while not fitted) */}
+            {!i.done && <ReturnTerms item={i} />}
           </>
         )}
         {/* v1.24: off the garage's shelf — back onto it (the line wants its part again), with «Отменить» */}
@@ -750,7 +734,7 @@ function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: Order
           </Button>
         )}
         {/* v1.24: a part here that the customer refused (or the line cancelled) — onto the shelf, for the next car that needs it */}
-        {i.kind === 'part' && !i.customerSupplied && !i.fromStock && (i.approvalState === 'declined' || i.approvalState === 'cancelled') && state === 'received' && (
+        {i.kind === 'part' && !i.customerSupplied && !i.fromStock && (i.approvalState === 'declined' || i.approvalState === 'cancelled') && (!!i.supplierId || i.procurementStatus === 'received') && (
           <Button
             variant="light"
             color="green"
@@ -1325,19 +1309,16 @@ export function JobPage() {
         <IconCopy size={size > 40 ? 20 : 18} />
       </ActionIcon>
     );
-  // «Ищем» is the state every new part is in (v1.06.1, the audit of 29/11: an orange «Looking» on every line) — not said; the
-  // others are news (ordered, here, the customer's).
+  // v1.52.1 (the status audit, С4 — the owner: «привозим в тот же день»): a part's buying (to find · ordered · here) is not said —
+  // nobody kept it. Said: off the garage's own shelf (v1.24), the customer's own part.
   const partNote = (i: OrderItem) =>
-    // v1.24: off the garage's own shelf — said so (and how many of how many when the shelf had fewer)
     i.kind === 'part' && i.fromStock && !i.done
       ? i.fromStock.qty < i.qty
         ? t('stock.fromStockN', { n: i.fromStock.qty, of: i.qty })
         : t('stock.fromStock')
-      : i.kind === 'part' && !inv && !i.done && partStateOf(i) !== 'needed'
-      ? partStateOf(i) === 'ordered' && i.receivedQty
-        ? t('parts.nOf', { n: i.receivedQty, of: i.qty })
-        : t(`job.part.${partStateOf(i)}`)
-      : '';
+      : i.kind === 'part' && i.customerSupplied && !inv
+        ? t('job.part.customer')
+        : '';
   // Work outside: where it stands; who does a line — unless it is the one mechanic of the job (with several on
   // it, each line says whose it is).
   const crew = mechanicsOf(b.order);
@@ -1511,9 +1492,8 @@ export function JobPage() {
             {offLabel(i.lineOff, lang)}
           </span>
         ),
-        // Where the part is, in its colour (to find — orange, ordered — blue, here — green), as on the board.
         partNote(i) && (
-          <span key="part" className="part-note" style={{ color: `var(--mantine-color-${PART_COLOR[partStateOf(i)]}-light-color)` }}>
+          <span key="part" className="part-note" style={{ color: `var(--mantine-color-${i.customerSupplied ? 'gray' : 'green'}-light-color)` }}>
             {partNote(i)}
           </span>
         ),

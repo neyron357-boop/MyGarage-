@@ -18,6 +18,34 @@ import type { CreditPayment, Customer, Expense, HistoryInvoice, Income, Invoice,
  * each owes its total until «debt payments» cover it (`Income.historyParts`), the oldest first.
  */
 
+/*
+ * v1.53 (the status audit 05/12, package С5 — the owner: «долг компании — месяцем, срок компании», «до 15-го»): a customer pays at
+ * once (`now` — a person: the day signed in the debt's paper is its term) or on account (`month` — a company: a month's jobs are
+ * due together by its pay day of the next month, 15 unless set). 44 of the 54 debts open on 05/12 were one company's, 35 «overdue»
+ * by the days signed on each car's paper — days nobody agreed to. One rule of «overdue» everywhere: from the day after the term.
+ */
+export type Billing = 'now' | 'month';
+export const DEFAULT_PAY_DAY = 15;
+export const billingOf = (c: Pick<Customer, 'type' | 'billing'> | undefined): Billing => c?.billing ?? (c?.type === 'company' ? 'month' : 'now');
+export const payDayOf = (c: Pick<Customer, 'payDay'> | undefined): number => Math.min(31, Math.max(1, c?.payDay ?? DEFAULT_PAY_DAY));
+
+/** The day a month's account is due (YYYY-MM-DD): the pay day of the next month — its last day when it has fewer. */
+export function accountDue(month: string, payDay: number): string {
+  const [y, m] = month.split('-').map(Number);
+  const ny = m === 12 ? y + 1 : y;
+  const nm = m === 12 ? 1 : m + 1;
+  const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  return `${ny}-${String(nm).padStart(2, '0')}-${String(Math.min(payDay, last)).padStart(2, '0')}`;
+}
+
+/** Overdue — from the day after its term (one rule: «Долги», «Сегодня», the reminders). */
+export const overdue = (due: string | undefined, today: string): boolean => !!due && due < today;
+
+/** When a job's debt is due: a customer on account — its month's term (the month of its invoice); else the day signed. */
+export function debtDueOf(j: Pick<DebtJob, 'since' | 'dueDate'>, c: Pick<Customer, 'type' | 'billing' | 'payDay'> | undefined): string | undefined {
+  return billingOf(c) === 'month' ? accountDue(dubaiDate(j.since).slice(0, 7), payDayOf(c)) : j.dueDate;
+}
+
 /** What a job still owes: its invoice (or, before one, the agreed lines) less what was paid. */
 export function orderDue(order: Pick<Order, 'imported' | 'waived'>, items: OrderItem[], invoices: Invoice[], payments: Payment[]): number {
   // History from Eaglecart: payments were not kept there consistently, so nothing is shown as owed.

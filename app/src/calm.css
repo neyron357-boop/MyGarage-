@@ -1674,3 +1674,8 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
 [data-mantine-color-scheme='dark'] :is(.phase-state-time[data-late], .chip .chip-count[data-late]) {
   color: var(--mantine-color-red-4);
 }
+
+/* v1.53 (С4): «Деталь клиента» — a row of its own, its switch at the row's end (as iOS settings). */
+.ios-row.part-own-row {
+  justify-content: space-between;
+}

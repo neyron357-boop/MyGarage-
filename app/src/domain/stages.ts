@@ -84,10 +84,13 @@ function approvedParts(items: OrderItem[]): OrderItem[] {
   return items.filter((i) => i.kind === 'part' && i.approvalState === 'approved' && !i.customerSupplied);
 }
 
+/**
+ * Nothing holds the work for its parts (v1.52.1, the status audit 05/12, С4 — the owner: «привозим в тот же день»; «Заказано» was
+ * marked 12 times in three weeks): only a part said to be ordered and on its way (by «Заказать», or by hand) holds it — a part
+ * nobody marked is not «missing».
+ */
 export function partsReady(items: OrderItem[]): boolean {
-  return approvedParts(items).every((i) =>
-    ['received', 'installed', 'cancelled', 'returned'].includes(i.procurementStatus ?? 'needed'),
-  );
+  return !approvedParts(items).some((i) => i.procurementStatus === 'ordered' || i.procurementStatus === 'in_transit');
 }
 
 export function checkTransition(from: Stage, to: Stage, ctx: StageContext): TransitionCheck {

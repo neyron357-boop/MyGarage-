@@ -16,7 +16,6 @@ import {
   IconLayoutGrid,
   IconLayoutKanban,
   IconLayoutList,
-  IconPackage,
   IconPin,
   IconPinnedFilled,
   IconRepeat,
@@ -24,7 +23,6 @@ import {
   IconStar,
   IconStarFilled,
   IconTrash,
-  IconTruckDelivery,
   IconUserDollar,
   type Icon,
 } from '@tabler/icons-react';
@@ -98,8 +96,6 @@ type Mark = { key: string; icon: Icon; color: string; label: string };
 function marksOf(f: JobFacts, phase: Phase, t: TFunction): Mark[] {
   return (
     [
-      f.find > 0 && { key: 'find', icon: IconPackage, color: 'orange', label: t('flags.waitingParts') },
-      f.coming && { key: 'coming', icon: IconTruckDelivery, color: 'cobalt', label: t('flags.partsComing') },
       f.outside && { key: 'outside', icon: IconBuildingFactory2, color: 'teal', label: t('flags.outside') },
       f.flags.debt && phase !== 'debt' && { key: 'debt', icon: IconCash, color: 'red', label: t('flags.debt') },
       f.flags.warranty && { key: 'warranty', icon: IconRepeat, color: 'grape', label: t('flags.warranty') },

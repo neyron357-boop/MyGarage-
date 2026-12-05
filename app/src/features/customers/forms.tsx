@@ -128,6 +128,32 @@ function CustomerExtra({ value, onChange }: { value: CustomerInput; onChange: (v
           ]}
         />
       </div>
+      {/* v1.53 (the owner 05/12: «долг компании — месяцем, срок компании», «до 15-го»): how they pay — at once, or on account by
+          a day of the next month (a company on account by the 15th unless set — domain/debts.ts `billingOf`). */}
+      <div data-billing>
+        <Label>{t('status.billing')}</Label>
+        <SegmentedControl
+          fullWidth
+          value={value.billing ?? (value.type === 'company' ? 'month' : 'now')}
+          onChange={(v) => set('billing', v as 'now' | 'month')}
+          data={[
+            { value: 'now', label: t('status.billingNow') },
+            { value: 'month', label: t('status.billingMonth') },
+          ]}
+        />
+        {(value.billing ?? (value.type === 'company' ? 'month' : 'now')) === 'month' && (
+          <div className="chip-row wrap" role="radiogroup" aria-label={t('status.payDay')} style={{ marginTop: 10 }}>
+            {[10, 15, 20, 25, 31].map((n) => {
+              const on = (value.payDay ?? 15) === n;
+              return (
+                <button key={n} type="button" className="chip" role="radio" aria-checked={on} data-active={on} onClick={() => set('payDay', n)} data-pay-day={n}>
+                  {n === 31 ? t('status.payDayLast') : t('status.payDayN', { n })}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
       {value.type === 'company' && (
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <TextInput label={t('customer.companyName')} value={value.companyName ?? ''} onChange={(e) => set('companyName', e.currentTarget.value)} autoCapitalize="words" />

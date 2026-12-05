@@ -66,14 +66,12 @@ describe('Today list', () => {
     expect(run([job({ phase: 'price', stageChangedAt: '2026-11-09T03:00:00.000Z', items: [{ ...draft, createdAt: '2026-11-09T03:00:00.000Z' }] })])).toEqual([]);
   });
 
-  it('parts: agreed and not ordered, ordered and due, a return deadline close', () => {
+  it('parts: no «order» or «pick up» (v1.52.1, С4 — nobody keeps them); a return deadline close', () => {
     const toOrder = item({ procurementStatus: 'needed' });
     const own = item({ customerSupplied: true });
-    expect(run([job({ items: [toOrder, own] })])).toMatchObject([{ kind: 'order', count: 1 }]);
-    // Ordered yesterday with no day said: due today.
+    expect(run([job({ items: [toOrder, own] })])).toEqual([]);
     const ordered = item({ procurementStatus: 'ordered', orderedAt: '2026-11-11T06:00:00.000Z', supplierId: 's1' });
-    expect(run([job({ items: [ordered] })])).toMatchObject([{ kind: 'pickup', count: 1, supplierId: 's1', late: false }]);
-    expect(run([job({ items: [{ ...ordered, expectedAt: '2026-11-14' }] })])).toEqual([]);
+    expect(run([job({ items: [ordered] })])).toEqual([]);
     // Bought, the seller takes it back until the day after tomorrow: shows; fitted — not any more.
     const back = item({ procurementStatus: 'received', returnBy: '2026-11-14' });
     expect(run([job({ items: [back] })])).toMatchObject([{ kind: 'returnBy', late: false }]);
@@ -90,6 +88,15 @@ describe('Today list', () => {
     expect(run([job({ items: [{ ...paint, outsource: { state: 'back' } }] })])).toEqual([]);
     expect(run([job({ phase: 'out', stageChangedAt: '2026-11-10T08:00:00.000Z' })])).toMatchObject([{ kind: 'collect' }]);
     expect(run([job({ phase: 'debt', debts: [{ id: 'd', status: 'open', dueDate: '2026-11-10', amountFils: 30000 }] })])).toMatchObject([{ kind: 'debt', late: true, amountFils: 30000 }]);
+  });
+
+  it('v1.53: a company on account — one task for the month by its term, not one a car by the days signed; the term itself is not late', () => {
+    const debt = (id: string, dueDate: string) => ({ id, status: 'open' as const, dueDate, amountFils: 10000 });
+    const acc = (id: string, due: string) => ({ ...job({ phase: 'debt' }), order: { ...job().order, id }, debts: [debt(`d${id}`, '2026-10-20')], account: { month: '2026-10', due } });
+    expect(run([acc('a', '2026-11-15'), acc('b', '2026-11-15')])).toEqual([]);
+    const today = run([acc('a', '2026-11-12'), acc('b', '2026-11-12')]);
+    expect(today).toMatchObject([{ kind: 'debt', month: '2026-10', count: 2, amountFils: 20000, late: false }]);
+    expect(run([acc('a', '2026-11-10')])).toMatchObject([{ kind: 'debt', month: '2026-10', late: true }]);
   });
 
   it('customers to write to: how is the car, time for an oil service', () => {

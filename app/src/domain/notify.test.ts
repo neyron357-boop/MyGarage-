@@ -88,18 +88,18 @@ describe('the plan left on the server', () => {
     expect(plan(at(9, 50), { open: [price] }).groups).toEqual([]);
   });
 
-  it('a time promised for tomorrow comes by itself: half an hour before it; a part to collect on Thursday — that morning', () => {
+  it('a time promised for tomorrow comes by itself: half an hour before it; a debt due on Thursday — that morning (v1.52.1: no parts to collect)', () => {
     const open = [
       job('a', { phase: 'work' }, { promisedReadyAt: at(15, 0, '2026-11-25') }),
-      job('b', { phase: 'work', items: [line({ approvalState: 'approved', procurementStatus: 'ordered', expectedAt: '2026-11-26', orderedAt: at(9) })] }),
+      job('b', { phase: 'debt', debts: [{ id: 'd', status: 'open', dueDate: '2026-11-26', amountFils: 10000 }] }),
     ];
     const p = plan(at(10), { open });
     expect(group(p, 'promised')!.members).toEqual([{ id: 'promised:a', label: 'car a', url: '#/orders/a', start: at(14, 30, '2026-11-25') }]);
-    expect(group(p, 'pickup')!.members[0].start).toBe(at(8, 0, '2026-11-26'));
+    expect(group(p, 'debt')!.members[0].start).toBe(at(8, 0, '2026-11-26'));
     // On Thursday itself, made at noon: the same morning — said that morning once, not again at noon.
-    expect(group(plan(at(12, 0, '2026-11-26'), { open }), 'pickup')!.members[0].start).toBe(at(8, 0, '2026-11-26'));
-    // Still not collected on Friday: Friday's morning — said again.
-    expect(group(plan(at(7, 0, '2026-11-27'), { open }), 'pickup')!.members[0].start).toBe(at(8, 0, '2026-11-27'));
+    expect(group(plan(at(12, 0, '2026-11-26'), { open }), 'debt')!.members[0].start).toBe(at(8, 0, '2026-11-26'));
+    // Still not paid on Friday: Friday's morning — said again.
+    expect(group(plan(at(7, 0, '2026-11-27'), { open }), 'debt')!.members[0].start).toBe(at(8, 0, '2026-11-27'));
   });
 
   it('a car ready and not collected «for a day»: its own time, and not said before «Сегодня» lists it', () => {
@@ -131,10 +131,10 @@ describe('the plan left on the server', () => {
   });
 
   it('a kind switched off is not in the plan; all off — nothing; the summary off — none; the manager’s own delay and repeat', () => {
-    const open = [job('a', { phase: 'work', items: [line({ approvalState: 'approved', createdAt: at(9) })] }), job('b', { phase: 'wait', waitingSince: at(9) })];
+    const open = [job('a', { phase: 'debt', debts: [{ id: 'd', status: 'open', dueDate: D, amountFils: 10000 }] }), job('b', { phase: 'wait', waitingSince: at(9) })];
     const both = plan(at(10), { open });
-    expect(both.groups.map((g) => g.key)).toEqual(['answer', 'order']);
-    const mine = notifyOf({ v: NOTIFY_V, digest: { on: false, at: 540, again: null }, rules: { answer: { on: true, after: 15, every: 30, when: 'now' }, order: { on: false, after: 60, every: 120 } } as never });
+    expect(both.groups.map((g) => g.key)).toEqual(['answer', 'debt']);
+    const mine = notifyOf({ v: NOTIFY_V, digest: { on: false, at: 540, again: null }, rules: { answer: { on: true, after: 15, every: 30, when: 'now' }, debt: { on: false, after: 0, every: 0 } } as never });
     const p = plan(at(10), { open }, mine);
     // With no plan of the day, a kind «in the plan» is said nowhere but «Сегодня».
     expect(plan(at(10), { open }, notifyOf({ v: NOTIFY_V, digest: { on: false, at: 540, again: null } })).groups).toEqual([]);
@@ -147,11 +147,11 @@ describe('the plan left on the server', () => {
     const open = [
       job('b', { phase: 'wait', waitingSince: at(9, 30) }),
       job('a', { phase: 'wait', waitingSince: at(9) }),
-      job('c', { phase: 'work', items: [line({ approvalState: 'approved', createdAt: at(7) })] }),
+      job('c', { phase: 'debt', debts: [{ id: 'd', status: 'open', dueDate: D, amountFils: 10000 }] }),
     ];
     const p = plan(at(10), { open, reminders: [{ id: 'r', text: 'x', at: at(12) }] });
-    // «order» starts first (07:00 + an hour), yet goes after «answer»: the kinds keep the summary's order.
-    expect(p.groups.map((g) => g.key)).toEqual(['answer', 'order', 'reminder:r']);
+    // «debt» starts first (its day's morning), yet goes after «answer»: the kinds keep the summary's order.
+    expect(p.groups.map((g) => g.key)).toEqual(['answer', 'debt', 'reminder:r']);
     expect(group(p, 'answer')!.members.map((m) => m.id)).toEqual(['answer:a', 'answer:b']);
   });
 

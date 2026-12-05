@@ -406,7 +406,7 @@ async function launchBrowser() {
       await shot('07c-money-expenses');
       await go('#/money?tab=debts', 900);
       await shot('07d-money-debts');
-      await go('#/parts?tab=ordered', 900);
+      await go('#/parts?tab=stock', 900);
       await shot('08-parts');
       await go('#/parts?tab=suppliers', 900);
       await shot('08b-suppliers');

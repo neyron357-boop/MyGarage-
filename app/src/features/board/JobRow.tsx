@@ -1,5 +1,5 @@
 import { Modal, Text } from '@mantine/core';
-import { IconBrandWhatsapp, IconBuildingFactory2, IconCar, IconCash, IconCircle, IconCircleCheckFilled, IconClock, IconExternalLink, IconFileInvoice, IconFileTypePdf, IconPackage, IconRepeat, IconTrash, IconTruckDelivery, type Icon, IconPhone, IconListCheck } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconBuildingFactory2, IconCar, IconCash, IconCircle, IconCircleCheckFilled, IconClock, IconExternalLink, IconFileInvoice, IconFileTypePdf, IconRepeat, IconTrash, type Icon, IconPhone, IconListCheck } from '@tabler/icons-react';
 import { memo, useState, type CSSProperties, type SyntheticEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -100,7 +100,7 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
   // WhatsApp, when there is a number to write to. Only from the card's edge (v0.36): a card is most of what a thumb
   // touches on the board, and a scroll that drifted sideways sent cars to the archive.
   // What the card says, read off the job's facts (jobFacts.ts — the PC's card reads the same).
-  const { st, m, stepName, flags, booked, late, amount, car, find, coming, outside, due, dueLate, dueText, tone, name, what, inv, doc, wa, who } = jobFacts(b, phase, lang, t);
+  const { st, m, stepName, flags, booked, late, amount, car, outside, due, dueLate, dueText, tone, name, what, inv, doc, wa, who } = jobFacts(b, phase, lang, t);
   // The customer's chat in the app while the garage's WhatsApp is linked (v0.80), WhatsApp itself when not.
   const openChat = useOpenChat();
   const openWa = () => openChat(wa);
@@ -131,8 +131,6 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
   const marks = ([
     // Pinned to the top on a phone (v0.73; the PC shows it at the card's top, under the mouse).
     phone && pinned && { key: 'pin', icon: IconPinnedFilled, color: 'cobalt', label: t('deskBoard.pinned') },
-    find > 0 && { key: 'find', icon: IconPackage, color: 'orange', label: t('flags.waitingParts') },
-    coming && { key: 'coming', icon: IconTruckDelivery, color: 'cobalt', label: t('flags.partsComing') },
     outside && { key: 'outside', icon: IconBuildingFactory2, color: 'teal', label: t('flags.outside') },
     flags.debt && phase !== 'debt' && { key: 'debt', icon: IconCash, color: 'red', label: t('flags.debt') },
     flags.warranty && { key: 'warranty', icon: IconRepeat, color: 'grape', label: t('flags.warranty') },

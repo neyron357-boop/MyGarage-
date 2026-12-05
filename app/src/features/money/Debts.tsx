@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
 import { daysBetween, dubaiDate, formatDate, monthLong } from '../../domain/dates';
-import { byMonths, creditMonths, creditSince, spread, type Creditor, type DebtJob, type DebtMonth, type Debtor } from '../../domain/debts';
+import { accountDue, billingOf, byMonths, creditMonths, creditSince, debtDueOf, overdue, payDayOf, spread, type Creditor, type DebtJob, type DebtMonth, type Debtor } from '../../domain/debts';
 import { creditEntry } from '../../domain/ledger';
 import { keepTogether, NBSP } from '../../domain/nbsp';
 import { expenseNoteLine } from '../../domain/paperLines';
@@ -50,11 +50,11 @@ export const customerName = (c: Pick<Customer, 'type' | 'companyName' | 'name'>)
 /**
  * A job a customer still owes on, in its card: the car, its number and day, the signed date; a tap opens the job.
  */
-function DebtJobRow({ j, indent }: { j: DebtJob; indent?: boolean }) {
+function DebtJobRow({ j, indent, account }: { j: DebtJob; indent?: boolean; /** On account (v1.53): its month says the term, not the day signed on its paper. */ account?: boolean }) {
   const { t } = useTranslation();
   const lang = useLang();
   const navigate = useNavigate();
-  const late = !!j.dueDate && j.dueDate < dubaiDate();
+  const late = overdue(j.dueDate, dubaiDate());
   return (
     <ListRow
       chevron
@@ -65,7 +65,7 @@ function DebtJobRow({ j, indent }: { j: DebtJob; indent?: boolean }) {
         <Stack gap={2} align="flex-start">
           {/* Under its month (v0.62) the day is enough — the month and year are above it. */}
           <PlateLine plate={j.vehicle.plate}>{`№${j.order.number} · ${indent ? formatDate(j.since).slice(0, 5) : formatDate(j.since)}`}</PlateLine>
-          {j.dueDate && (
+          {j.dueDate && !account && (
             <Text span inherit c={late ? 'red' : undefined}>
               {t('debt.until', { date: formatDate(j.dueDate) })}
               {late ? ` · ${t('debt.overdue')}` : ''}
@@ -99,10 +99,13 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
   const name = customerName(d.customer) || t('customer.noName');
   const jobs = d.cars.reduce((n, c) => n + c.jobs.length, 0);
   const before = d.history.reduce((n, m) => n + m.dues.length, 0);
-  const late = d.cars.some((c) => c.jobs.some((j) => !!j.dueDate && j.dueDate < today));
-  // How long past the date the customer signed (v0.99, audit Ф37): said, not only a red dot.
+  // How long past its term (v0.99, audit Ф37): said, not only a red dot. v1.53: a customer on account — its months' terms.
   const lateDays = lateBy(d, today);
-  const monthly = byMonths(d.months);
+  const late = lateDays > 0;
+  const account = billingOf(d.customer) === 'month';
+  // On account (v1.53) — always by month, each with its term («до 15/12», red once past).
+  const monthly = account || byMonths(d.months);
+  const termOf = (month: string) => (account ? accountDue(month, payDayOf(d.customer)) : undefined);
   // Every month of its papers, read only once the card is opened (a card folded reads nothing more).
   const papers = useScreenLiveQuery(() => (open ? loadCustomerMonths(d.customer.id) : undefined), [open, d.customer.id]);
   const came = new Map((papers ?? []).map((m) => [m.month, m.totalFils]));
@@ -165,6 +168,8 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
       {monthly
         ? d.months.map((m) => {
             const of = came.get(m.month) ?? 0;
+            const term = termOf(m.month);
+            const behind = overdue(term, today);
             return (
               <Fragment key={m.month}>
                 {/* A month: what is left of it; a tap — its works by day (v0.69, «нажал — открылись все работы по
@@ -182,11 +187,21 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
                       {monthLong(m.month, lang)}
                     </Text>
                   }
-                  subtitle={[m.jobs.length ? t('debt.jobs', { count: m.jobs.length }) : '', m.history.length ? t('history.count', { count: m.history.length }) : '', of > m.dueFils ? t('debt.ofTotal', { sum: formatAed(of) }) : ''].filter(Boolean).join(' · ')}
+                  subtitle={
+                    <>
+                      {term && (
+                        <Text span inherit c={behind ? 'red' : undefined} data-debt-term={behind ? 'late' : 'due'}>
+                          {behind ? t('debt.lateDays', { n: daysBetween(term, today) }) : t('debt.until', { date: formatDate(term).slice(0, 5) })}
+                          {' · '}
+                        </Text>
+                      )}
+                      {[m.jobs.length ? t('debt.jobs', { count: m.jobs.length }) : '', m.history.length ? t('history.count', { count: m.history.length }) : '', of > m.dueFils ? t('debt.ofTotal', { sum: formatAed(of) }) : ''].filter(Boolean).join(' · ')}
+                    </>
+                  }
                   right={<Money fils={m.dueFils} size="sm" c="red" fw={600} roll />}
                 />
                 {m.jobs.map((j) => (
-                  <DebtJobRow key={j.order.id} j={j} indent />
+                  <DebtJobRow key={j.order.id} j={j} indent account={account} />
                 ))}
               </Fragment>
             );
@@ -290,10 +305,14 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
  * opens money in as a debt payment of that customer (spread over their jobs, the oldest first); a month (v0.62) — the
  * same with that month picked and what it owes offered.
  */
-/** Days past the latest promised date among the customer's jobs (0 — none overdue). */
+/** Days past the furthest term among the customer's debts (0 — none overdue): on account — its months', else the days signed. */
 function lateBy(d: Debtor, today: string): number {
   let most = 0;
-  for (const c of d.cars) for (const j of c.jobs) if (j.dueDate && j.dueDate < today) most = Math.max(most, daysBetween(j.dueDate, today));
+  const see = (due: string | undefined) => {
+    if (due && overdue(due, today)) most = Math.max(most, daysBetween(due, today));
+  };
+  if (billingOf(d.customer) === 'month') for (const m of d.months) see(accountDue(m.month, payDayOf(d.customer)));
+  else for (const c of d.cars) for (const j of c.jobs) see(debtDueOf(j, d.customer));
   return most;
 }
 

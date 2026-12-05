@@ -809,12 +809,13 @@ async function launchBrowser() {
     await front('[data-price-missing]').filter({ hasText: 'Цена · 1' }).waitFor();
     if (await page.getByRole('button', { name: /^Клиенту/ }).count()) throw new Error('a line without a price must hold the quote');
     if (await page.getByRole('button', { name: /Спросить запчасти/ }).count()) throw new Error('no ask-for-parts button on the job');
-    // Its name opens its card: two of them, the cost, the price, ordered.
+    // Its name opens its card: two of them, the cost, the price (v1.52.1: no «Ищем · Заказано · Есть» — «Деталь клиента» only).
     await page.locator('.list-row').filter({ hasText: 'CABIN FILTER' }).first().click();
     await dlg.getByLabel('Кол-во').fill('2');
     await dlg.getByLabel('Закупка за шт.').fill('20');
     await dlg.getByLabel('Цена за шт.').fill('30');
-    await dlg.getByText('Заказано', { exact: true }).click();
+    await dlg.locator('[data-customer-part]').waitFor();
+    if (await dlg.getByText('Заказано', { exact: true }).count()) throw new Error('v1.52.1: the buying states are still in the line’s card');
     // A photo on the line (the part): picked in the sheet, saved with it; any photo can be shared or saved.
     await dlg.locator('input[data-photo-input="line"]').setInputFiles({ name: 'part.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
     await dlg.locator('[data-line-media] .line-media-tile[data-kind="own"] img').first().waitFor();
@@ -867,11 +868,12 @@ async function launchBrowser() {
     await page.getByRole('button', { name: 'Клиенту · 320.00 AED' }).click();
     await page.getByText('Открыть чат').waitFor();
     await page.locator('.mantine-Modal-close').first().click();
-    // The customer agrees in person: the work starts, the part is marked as here.
+    // The customer agrees in person: the work starts; its sheet — the supplier, no buying states (v1.52.1).
     await agree();
     await page.locator('.screen[data-role="top"]').getByText('В работе').first().waitFor();
     await page.locator('.list-row').filter({ hasText: 'CABIN FILTER' }).first().click();
-    await dlg.getByText('Есть', { exact: true }).click();
+    await dlg.waitFor();
+    if (await dlg.getByText('Есть', { exact: true }).count()) throw new Error('v1.52.1: the buying states are still in the line’s sheet');
     await shot('31b-line-actions');
     await page.locator('.mantine-Modal-close').first().click();
     await page.getByRole('button', { name: /^Готово/ }).click();
@@ -1597,7 +1599,6 @@ async function launchBrowser() {
     await page.locator('.screen[data-role="top"]').getByText('В работе').first().waitFor();
     // Bought: the seller takes it back within 7 days, the receipt photo kept with the line.
     await page.locator('.list-row', { hasText: 'Headlight LH' }).first().click();
-    await dlg.getByText('Заказано', { exact: true }).click();
     await dlg.getByRole('button', { name: '7 дн.' }).click();
     await dlg.locator('input[data-photo-input="deal"]').setInputFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
     await dlg.locator('.strip-tile img').first().waitFor();
@@ -1884,16 +1885,8 @@ async function launchBrowser() {
     await shot('26-reports', true);
     await page.goto(BASE + '#/parts');
     await shot('27-parts', true);
-    // A part being bought: the iOS form — state, supplier, cost, receipt, return terms.
-    await page.goto(BASE + '#/parts?tab=ordered');
-    await front('.list-row.clickable').first().click();
-    const buy = page.getByRole('dialog');
-    await buy.getByLabel('Закупка за ед. (без VAT)').waitFor();
-    // v0.99 (audit Ч2): the sheet opens where the part is (ordered) — the next step is its own button.
-    await buy.locator('[data-proc-next]').filter({ hasText: 'Получено' }).waitFor();
-    await buy.locator('.group-title', { hasText: /^Возврат/ }).waitFor();
-    await shot('27b-procurement');
-    await page.locator('.mantine-Modal-close').first().click();
+    // v1.52.1 (С4): no lists of parts to order, ordered, to pick up — the shelf, returns, suppliers, prices.
+    if (await front('.scroll-tabs').getByText(/Заказать|Заказано|Забрать/).count()) throw new Error('v1.52.1: the buying tabs are still in «Запчасти»');
     await page.goto(BASE + '#/settings?tab=rules');
     await shot('28-settings', true);
   });
@@ -2926,23 +2919,22 @@ async function launchBrowser() {
     await shot('41a-part-photo');
     await page.keyboard.press('Escape');
     await page.locator('.viewer').waitFor({ state: 'detached' });
-    // Two parts picked (a hold — a right click on a PC), one supplier and «Заказано» for both.
+    // Two parts picked (a hold — a right click on a PC), one supplier for both (v1.52.1: no buying state).
     const names = (await front('.list-row:has(.part-thumb) .title').allInnerTexts()).map((x) => x.trim().split('\n')[0]);
     await page.waitForTimeout(400);
     await front('.list-row').filter({ hasText: names[0] }).first().locator('.body').click({ button: 'right' });
     await page.waitForTimeout(400);
     await front('.list-row').filter({ hasText: names[1] }).first().locator('.body').click();
-    await page.getByRole('button', { name: 'Поставщик и наличие' }).click();
+    await page.getByRole('button', { name: 'Поставщик', exact: true }).click();
     const dlg = page.getByRole('dialog');
     await dlg.getByText('Запчасти · 2').waitFor();
     await dlg.locator('[aria-label="Поставщик"] button.chip-supplier').first().click();
-    await dlg.getByRole('radio', { name: 'Заказано' }).click();
     await shot('41b-parts-batch');
     await dlg.getByRole('button', { name: /^Применить · 2/ }).click();
     await dlg.waitFor({ state: 'detached' });
     const set = await page.evaluate(async (id) => {
       const { db } = await import('/src/db/db.ts');
-      const parts = (await db.items.where('orderId').equals(id).toArray()).filter((i) => i.kind === 'part' && !i.customerSupplied && i.supplierId && i.procurementStatus === 'ordered');
+      const parts = (await db.items.where('orderId').equals(id).toArray()).filter((i) => i.kind === 'part' && !i.customerSupplied && i.supplierId);
       return parts.length;
     }, job);
     if (set < 2) throw new Error('parts set at once: ' + set);
@@ -3663,8 +3655,7 @@ async function launchBrowser() {
       await dlg.getByLabel('Номер', { exact: true }).fill('56992-RNA-A02');
       if (await dlg.locator('[data-vin-found-open], [data-fit-current], .fit-badge').count()) throw new Error('the fitment is still in the sheet');
       await shot('49-vin-catalogs');
-      // Ordered: nothing asked.
-      await dlg.locator('.mantine-SegmentedControl-label').filter({ hasText: 'Заказано' }).click();
+      // Saved: nothing asked.
       await dlg.getByRole('button', { name: 'Сохранить' }).click();
       await dlg.waitFor({ state: 'detached' });
       if (await page.locator('[data-order-risk]').count()) throw new Error('asked for a reason to order');
@@ -3672,7 +3663,7 @@ async function launchBrowser() {
         const i = await (await import('/src/db/db.ts')).db.items.get(id);
         return { status: i.procurementStatus, no: i.partNumber, fitment: i.fitment };
       }, made.item);
-      if (after.status !== 'ordered' || after.no !== '56992-RNA-A02' || after.fitment !== undefined) throw new Error('ordered: ' + JSON.stringify(after));
+      if (after.no !== '56992-RNA-A02' || after.fitment !== undefined) throw new Error('saved: ' + JSON.stringify(after));
     } finally {
       await page.evaluate(async (ids) => {
         const { deleteJob } = await import('/src/services/orders.ts');
@@ -3752,8 +3743,9 @@ async function launchBrowser() {
     await front('[data-rule]').first().waitFor();
     // v0.81 (the user's brief: «убрать автоматические уведомления «Нужно отправить цену»»): no price; v0.93 (the audit) — the
     // declined work offered again and tomorrow's booking: fourteen kinds.
-    // v1.49: and «Клиент ждёт ответа» — sixteen
-    if ((await front('[data-rule]').count()) !== 16) throw new Error('sixteen kinds of «Сегодня» are to be told of: ' + (await front('[data-rule]').count()));
+    // v1.49: and «Клиент ждёт ответа» — sixteen; v1.53 (the status audit, С4): no «Заказать» and «Забрать запчасти» — fourteen.
+    if ((await front('[data-rule]').count()) !== 14) throw new Error('fourteen kinds of «Сегодня» are to be told of: ' + (await front('[data-rule]').count()));
+    if (await front('[data-rule="order"], [data-rule="pickup"]').count()) throw new Error('«Заказать / Забрать запчасти» are still notifications');
     if (await front('[data-rule="price"]').count()) throw new Error('«Назвать цену» is still a notification');
     // v0.97 («99 % не замечаю»): a customer who has not answered — a line of the plan of the day, not a notification of
     // its own; the news (a customer's answer, a supplier's prices, a payment, a request; v1.24.1 — a part in stock) — at once.

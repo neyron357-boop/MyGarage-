@@ -35,6 +35,8 @@ describe('lazy flow', () => {
     expect(await state(o.id)).toEqual({ phase: 'price', stage: 'diagnostics' });
     expect(partsToFind((await loadOrderBundle(o.id))!.items).map((p) => p.id)).toEqual([part.id]);
 
+    // v1.52.1: a part nobody marked holds nothing — the work is on at once; one ordered holds it until it comes.
+    await setProcurement(part.id, { status: 'ordered' });
     await approveAll(o.id); // told in person
     expect(await state(o.id)).toEqual({ phase: 'work', stage: 'awaiting_parts' });
     await setProcurement(part.id, { status: 'received' });
@@ -100,6 +102,7 @@ describe('lazy flow', () => {
     const o = await job();
     await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Pads replacement', unitPriceFils: 12000 });
     const part = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Brake pads', unitPriceFils: 18000 });
+    await setProcurement(part.id, { status: 'ordered' });
     await approveAll(o.id);
     expect(await state(o.id)).toEqual({ phase: 'work', stage: 'awaiting_parts' });
     await lineDone(part.id, true);

@@ -1,4 +1,4 @@
-import { ActionIcon, Autocomplete, Button, Group, Modal, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
+import { ActionIcon, Autocomplete, Button, Group, Modal, SegmentedControl, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { IconBook, IconBox, IconBuildingFactory2, IconCameraPlus, IconCar, IconCheck, IconChevronDown, IconHelpCircle, IconListDetails, IconTrash, IconPlus, IconSend, IconUser, IconX } from '@tabler/icons-react';
 import { QtyStepper } from '../../ui/QtyStepper';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -705,17 +705,14 @@ export function LineSheet({
                   <SupplierChips value={supplierId} onChange={setSupplierId} make={b.vehicle.make} findLabel={t('job.supplier')} />
                 </div>
               )}
-              {/* v1.22.2: the iPhone's own switch — a white segment on its track, the state's word in its colour (to find —
-                  orange, ordered — blue, here — green), not a dark orange fill. */}
-              <div className="ios-row part-state-row">
-                <SegmentedControl
-                  fullWidth
-                  value={part}
-                  onChange={(v) => (haptic('selection'), setPart(v as PartState))}
-                  aria-label={t('job.partState')}
-                  data={PART_STATES.map((s) => ({ value: s, label: t(`job.part.${s}`) }))}
-                  className="part-state"
-                  style={{ flex: 1, '--sc-label-color': `var(--mantine-color-${PART_COLOR[part]}-${part === 'customer' ? 7 : 6})` } as React.CSSProperties}
+              {/* v1.52.1 (the status audit, С4 — «привозим в тот же день»): no «Ищем · Заказано · Есть»; only whether it is the
+                  customer's own part (a fact: no price of ours, no supplier). */}
+              <div className="ios-row part-own-row" data-customer-part>
+                <span className="label">{t('job.customerPart')}</span>
+                <Switch
+                  checked={own}
+                  onChange={(e) => (haptic('selection'), setPart(e.currentTarget.checked ? 'customer' : item && partStateOf(item) !== 'customer' ? partStateOf(item) : 'needed'))}
+                  aria-label={t('job.customerPart')}
                 />
               </div>
             </div>

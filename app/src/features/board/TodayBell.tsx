@@ -29,7 +29,7 @@ import { memo, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
-import { dubaiDate, dubaiTime, formatDate, hoursBetween, shortDuration } from '../../domain/dates';
+import { dubaiDate, dubaiTime, formatDate, hoursBetween, monthLong, shortDuration } from '../../domain/dates';
 import { itemTitle } from '../../domain/items';
 import { formatKm } from '../../domain/odometer';
 import { CUSTOMER_KINDS, type Task, type TaskKind } from '../../domain/today';
@@ -156,7 +156,9 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
       case 'collect':
         return t('today.collect', { time: shortDuration(hoursBetween(task.at), lang) });
       case 'debt':
-        return t('today.debt');
+        // v1.53: a month on account — the month; its term today is not «overdue» yet (one rule: from the day after).
+        if (task.month) return t(task.late ? 'today.debtMonth' : 'today.debtMonthToday', { month: monthLong(task.month, lang) });
+        return t(task.late ? 'today.debt' : 'today.debtToday');
       case 'followUp':
         return t('today.followUp');
       case 'service':
@@ -273,7 +275,8 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
     // v1.16: a company's cars due — its page of «Сервис по графику» (each car, and one message for them all)
     if (task.kind === 'service' && ((task.count ?? 1) > 1 || !task.vehicleId)) navigate(`/service?customer=${task.customerId}`);
     else if (isCustomer(task)) write(task);
-    else if (task.kind === 'pickup') navigate('/parts?tab=pickup');
+    // v1.53: a month on account — its works and payment (the customer's months page)
+    else if (task.kind === 'debt' && task.month) navigate(`/money/months?who=${task.customerId}&month=${task.month}`);
     else if (task.orderId) navigate(`/orders/${task.orderId}`);
   };
 

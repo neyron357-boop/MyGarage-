@@ -116,6 +116,14 @@ export interface Customer {
    * is not asked, a person is (domain/jobStatus.ts `consentOf`). Not asked: priced lines are in work at once, no quote step.
    */
   consent?: 'ask' | 'none';
+  /**
+   * How they pay (v1.53, the owner 05/12: «долг компании — месяцем, срок компании», «до 15-го»): `now` — at once (a debt's term is
+   * the day signed on its paper); `month` — on account: a month's jobs due by `payDay` of the next month. None set — a company
+   * on account, a person at once (domain/debts.ts `billingOf`).
+   */
+  billing?: 'now' | 'month';
+  /** On account: the day of the next month a month is due by (none — 15). */
+  payDay?: number;
   createdAt: string;
   archivedAt?: string;
 }

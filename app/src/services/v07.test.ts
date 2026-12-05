@@ -165,13 +165,13 @@ describe('suppliers from a list', () => {
 });
 
 describe('Today list from the jobs on the board', () => {
-  it('a car promised for today and a part agreed but not ordered', async () => {
+  it('a car promised for today; a part agreed is no task of its own (v1.52.1, С4)', async () => {
     const o = await job();
     await updateOrder(o.id, { promisedReadyAt: dubaiAt(dubaiDate(), 23, 59) });
     await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Brake pads', unitPriceFils: 18000 });
     await approveAll(o.id);
     const b = (await loadOrderBundle(o.id))!;
-    expect(tasksFor([b], undefined, nowIso()).map((t) => t.kind).sort()).toEqual(['order', 'promised']);
+    expect(tasksFor([b], undefined, nowIso()).map((t) => t.kind).sort()).toEqual(['promised']);
   });
 });
 

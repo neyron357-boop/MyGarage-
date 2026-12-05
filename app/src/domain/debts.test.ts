@@ -220,3 +220,35 @@ describe('debts by month (v0.62)', () => {
     ]);
   });
 });
+
+describe('a customer’s term (v1.53, С5 — «долг компании — месяцем, срок компании», «до 15-го»)', () => {
+  it('a company pays on account by the 15th, a person at once — unless set', async () => {
+    const { billingOf, payDayOf } = await import('./debts');
+    expect(billingOf({ type: 'company' })).toBe('month');
+    expect(billingOf({ type: 'individual' })).toBe('now');
+    expect(billingOf({ type: 'company', billing: 'now' })).toBe('now');
+    expect(payDayOf({})).toBe(15);
+    expect(payDayOf({ payDay: 10 })).toBe(10);
+  });
+
+  it('a month is due by the pay day of the next one; December — in January; a short month — its last day', async () => {
+    const { accountDue } = await import('./debts');
+    expect(accountDue('2026-11', 15)).toBe('2026-12-15');
+    expect(accountDue('2026-12', 15)).toBe('2027-01-15');
+    expect(accountDue('2027-01', 31)).toBe('2027-02-28');
+  });
+
+  it('one rule of «overdue»: from the day after the term (on the day itself — not yet)', async () => {
+    const { overdue } = await import('./debts');
+    expect(overdue('2026-12-15', '2026-12-15')).toBe(false);
+    expect(overdue('2026-12-15', '2026-12-16')).toBe(true);
+    expect(overdue(undefined, '2026-12-16')).toBe(false);
+  });
+
+  it('a job on account is due with its month — not by the day signed on its paper', async () => {
+    const { debtDueOf } = await import('./debts');
+    const j = { since: '2026-11-20T09:00:00Z', dueDate: '2026-11-25' };
+    expect(debtDueOf(j, { type: 'company' })).toBe('2026-12-15');
+    expect(debtDueOf(j, { type: 'individual' })).toBe('2026-11-25');
+  });
+});

@@ -176,7 +176,8 @@ describe('estimate and approvals', () => {
     ], 'messenger');
     expect((await db.versions.get(v1.id))!.status).toBe('answered');
 
-    // Parts must be received before work starts.
+    // A part ordered and on its way holds the work (v1.52.1: one nobody marked does not).
+    await setProcurement(pads.id, { status: 'ordered' });
     await expectAppError(changeStage(o.id, 'in_progress'), 'stageErr.partsMissing');
     await setProcurement(pads.id, { status: 'received', costPriceFils: 12000, purchaseVatFils: 600, paidCash: true });
     await changeStage(o.id, 'in_progress');

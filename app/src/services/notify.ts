@@ -1,5 +1,5 @@
 import { db } from '../db/db';
-import { dubaiTime, formatDate, nowIso } from '../domain/dates';
+import { dubaiTime, formatDate, monthLong, nowIso } from '../domain/dates';
 import { formatAed } from '../domain/money';
 import { buildPlan, notifyOf, type NotifySettings, type PlanWords, type PushPlan } from '../domain/notify';
 import { CUSTOMER_KINDS, type Task, type TaskKind } from '../domain/today';
@@ -58,6 +58,8 @@ function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<s
         case 'booked':
           return [name, dubaiTime(task.at)].filter(Boolean).join(' · ');
         case 'debt':
+          // v1.53: a month on account — whose and which month, not the car of its first job
+          if (task.month) return [who(byOrder.get(task.orderId ?? '')?.customer), monthLong(task.month, lang), task.amountFils ? formatAed(task.amountFils, lang) : ''].filter(Boolean).join(' · ');
           return [name, task.amountFils ? formatAed(task.amountFils, lang) : ''].filter(Boolean).join(' · ');
         case 'returnBy':
           return [name, formatDate(task.at.slice(0, 10)).slice(0, 5)].filter(Boolean).join(' · ');
@@ -71,7 +73,7 @@ function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<s
           return name;
       }
     },
-    url: (task) => (task.kind === 'reply' && task.chat ? `#${chatPath(task.chat)}` : task.kind === 'pickup' ? '#/parts?tab=pickup' : CUSTOMER_KINDS.includes(task.kind) || !task.orderId ? TODAY_URL : `#/orders/${task.orderId}`),
+    url: (task) => (task.kind === 'reply' && task.chat ? `#${chatPath(task.chat)}` : task.kind === 'debt' && task.month ? `#/money/months?who=${task.customerId}&month=${task.month}` : CUSTOMER_KINDS.includes(task.kind) || !task.orderId ? TODAY_URL : `#/orders/${task.orderId}`),
     listUrl: TODAY_URL,
     digest: t('notify.pushDigest'),
     again: t('notify.pushAgain'),

@@ -2,36 +2,32 @@ import { Button, Modal, Stack, Text } from '@mantine/core';
 import { IconCheck } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { OrderItem, ProcurementStatus, Vehicle } from '../../domain/types';
+import type { OrderItem, Vehicle } from '../../domain/types';
 import { setPartsBatch } from '../../services/parts';
 import { haptic } from '../../ui/haptics';
 import { useAction } from '../../ui/hooks';
-import { PART_COLOR } from './LineSheet';
 import { SupplierChips } from './PartTools';
 
-const STATES: Extract<ProcurementStatus, 'needed' | 'ordered' | 'received'>[] = ['needed', 'ordered', 'received'];
 
 /**
  * The parts picked on a job, all at once (v0.29): one supplier for them (the chips of the car's make, «＋» — a new one),
- * and where they stand — whichever of the two is chosen goes to every picked part (not the customer's own).
+ * set on every picked part (not the customer's own). v1.52.1: where they stand is not set any more (the parts come the same day).
  */
 export function PartsBatchSheet({ parts, vehicle, opened, onClose, onDone }: { parts: OrderItem[]; vehicle: Vehicle; opened: boolean; onClose: () => void; onDone: () => void }) {
   const { t } = useTranslation();
   const { run, busy } = useAction();
   const [supplierId, setSupplierId] = useState<string>();
-  const [status, setStatus] = useState<(typeof STATES)[number]>();
   useEffect(() => {
     if (!opened) return;
     // The supplier they all share already, if they do.
     const same = new Set(parts.map((p) => p.supplierId ?? ''));
     setSupplierId(same.size === 1 ? [...same][0] || undefined : undefined);
-    setStatus(undefined);
   }, [opened, parts]);
   const save = async () => {
     return run(async () => {
       const n = await setPartsBatch(
         parts.map((p) => p.id),
-        { supplierId: supplierId ?? undefined, status },
+        { supplierId: supplierId ?? undefined },
       );
       haptic('success');
       onDone();
@@ -47,28 +43,8 @@ export function PartsBatchSheet({ parts, vehicle, opened, onClose, onDone }: { p
           </Text>
           <SupplierChips value={supplierId} onChange={setSupplierId} make={vehicle.make} />
         </div>
-        <div>
-          <Text size="sm" fw={600} mb={8}>
-            {t('job.partState')}
-          </Text>
-          <div className="chip-row wrap" role="radiogroup">
-            {STATES.map((s) => (
-              <button
-                key={s}
-                type="button"
-                className="chip"
-                role="radio"
-                aria-checked={status === s}
-                data-active={status === s}
-                style={{ '--chip-on': `var(--mantine-color-${PART_COLOR[s]}-filled)` } as React.CSSProperties}
-                onClick={() => setStatus(status === s ? undefined : s)}
-              >
-                {t(`job.part.${s}`)}
-              </button>
-            ))}
-          </div>
-        </div>
-        <Button size="lg" leftSection={<IconCheck size={20} />} loading={busy} disabled={!supplierId && !status} onClick={() => void save()}>
+        {/* v1.52.1 (С4): no «Ищем · Заказано · Есть» for them — the supplier is what is set. */}
+        <Button size="lg" leftSection={<IconCheck size={20} />} loading={busy} disabled={!supplierId} onClick={() => void save()}>
           {t('job.applyN', { n: parts.length })}
         </Button>
       </Stack>

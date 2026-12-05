@@ -180,8 +180,8 @@ export interface VisitInput {
   /** The job's journal (its steps, parts, lines done). */
   events?: OrderEvent[];
   /** Its quotes sent, and the owner's answers. */
-  versions?: { sentAt?: string }[];
-  decisions?: { decision: string; decidedAt: string }[];
+  versions?: { sentAt?: string; atInvoice?: true }[];
+  decisions?: { decision: string; decidedAt: string; atInvoice?: true }[];
   /** Its mechanics (first names, positions). */
   team?: { name: string; role?: string }[];
 }
@@ -489,18 +489,17 @@ export function timelineOf(v: VisitInput, names: ReadonlyMap<string, string>, ow
   if (acts.length) add({ at: acts[0].createdAt, kind: 'photos', n: acts.length });
   const marks = orderMarks(v.marks).filter((m) => m.at);
   if (v.marks.length) add({ at: marks[0]?.at ?? acts[0]?.createdAt ?? o.arrivedAt ?? o.createdAt, kind: 'marks', n: v.marks.length });
-  for (const q of v.versions ?? []) if (q.sentAt) add({ at: q.sentAt, kind: 'quote' });
-  const yes = (v.decisions ?? []).filter((d) => d.decision === 'approve').sort((a, b) => a.decidedAt.localeCompare(b.decidedAt));
+  // v1.52.1: what «Готово» wrote at the invoice (`atInvoice`) — no quote went to the customer, nobody asked him then.
+  for (const q of v.versions ?? []) if (q.sentAt && !q.atInvoice) add({ at: q.sentAt, kind: 'quote' });
+  const yes = (v.decisions ?? []).filter((d) => d.decision === 'approve' && !d.atInvoice).sort((a, b) => a.decidedAt.localeCompare(b.decidedAt));
   for (const d of yes) add({ at: d.decidedAt, kind: 'agreed', n: 1 });
   for (const e of [...(v.events ?? [])].sort((a, b) => a.at.localeCompare(b.at))) {
     const p = (e.payload ?? {}) as Record<string, unknown>;
     if (e.type === 'stage' && !p.backward) {
       const k = STEP_EVENT[String(p.to)];
       if (k && !(k === 'out' && out.some((x) => x.kind === 'out'))) add({ at: e.at, kind: k });
-    } else if (e.type === 'procurement' && !p.back) {
-      if (p.status === 'ordered') add({ at: e.at, kind: 'partsOrdered', n: 1 });
-      else if (p.status === 'received' || p.status === 'stock') add({ at: e.at, kind: 'partsIn', n: 1 });
     } else if (e.type === 'done') {
+      // (v1.52.1, С4: no «запчасти заказаны / получены» — the garage does not keep them; «получено» was set by «Сделано» itself)
       const name = names.get(String(p.itemId ?? ''));
       if (name) add({ at: e.at, kind: 'done', name });
     }

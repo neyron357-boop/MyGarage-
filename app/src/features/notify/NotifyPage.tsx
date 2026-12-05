@@ -288,7 +288,8 @@ export function NotifyPage() {
           <div className="notify-group" key={when} data-notify-when={when}>
             <div className="group-title">{t(when === 'now' ? 'notify.nowTitle' : 'notify.planTitle')}</div>
             <List>
-              {NOTIFY_KINDS.filter((k) => (s.rules[k].when === 'plan' ? 'plan' : 'now') === when).map((k) => {
+              {/* (v1.52.1, С4: «Заказать запчасти» and «Забрать запчасти» are no tasks any more — not offered) */}
+              {NOTIFY_KINDS.filter((k) => k !== 'order' && k !== 'pickup' && (s.rules[k].when === 'plan' ? 'plan' : 'now') === when).map((k) => {
                 const r = s.rules[k];
                 const m = TASK_META[k];
                 return (

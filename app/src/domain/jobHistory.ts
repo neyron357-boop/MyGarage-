@@ -200,6 +200,13 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
   const out: HistoryEntry[] = [];
   const put = (e: HistoryEntry) => out.push(e);
 
+  // v1.52.1 (the status audit, С4): «Получено» / «Установлено» the app set by itself — with «Сделано» or «Готово», in the same
+  // moment (69 of 86 «Получено» in the garage's base) — is not said: nobody received anything then.
+  const near = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) <= 5000;
+  const doneAt = input.events.filter((e) => e.type === 'done' || e.type === 'invoice');
+  const byItself = (e: OrderEvent, p: Record<string, unknown>) =>
+    (p.status === 'received' || p.status === 'installed') && doneAt.some((d) => near(d.at, e.at) && (d.type === 'invoice' || (d.payload as Record<string, unknown> | undefined)?.itemId === p.itemId));
+
   // The journal.
   let created = false;
   for (const e of input.events) {
@@ -272,6 +279,7 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
         one(e.type === 'lines_moved' ? 'linesMoved' : 'linesCopied', { fils: num(p.n), word: str(p.name) });
         break;
       case 'procurement':
+        if (byItself(e, p)) break;
         if (line) one('parts', { names: [line], word: p.back ? 'back' : p.status === 'stock' ? 'stock' : (str(p.status) as ProcurementStatus | undefined) });
         break;
       case 'outsource':
