@@ -106,6 +106,14 @@ describe('«Чей ход» — one status of a job, read off its facts (v1.52)'
     expect(jobStatus(facts({ order: order({ stage: 'delivered' }), dueFils: 0 })).kind).toBe('closed');
   });
 
+  it('v1.54 (С7): a closed job says how it closed — paid, without payment, paid to the owner; nothing to pay — only «Закрыт»', () => {
+    const closed = (o: Partial<Order>, payments: Payment[] = []) => jobStatus(facts({ order: order({ stage: 'closed', closedAt: NOW, ...o }), payments })).how;
+    expect(closed({}, [{ id: 'p', orderId: 'o1', kind: 'payment', amountFils: 10000, method: 'cash', receivedAt: NOW } as Payment])).toBe('paid');
+    expect(closed({ waived: { at: NOW, fils: 10000 } } as Partial<Order>)).toBe('unpaid');
+    expect(closed({ waived: { at: NOW, fils: 10000, via: 'owner' } } as Partial<Order>)).toBe('owner');
+    expect(closed({})).toBeUndefined();
+  });
+
   it('here and nothing typed — «Осмотр», the mechanics’; everything refused — «Отказ — вернуть машину»', () => {
     expect(jobStatus(facts({})).kind).toBe('inspect');
     expect(jobStatus(facts({ items: [line({ approvalState: 'declined' })] })).kind).toBe('refused');

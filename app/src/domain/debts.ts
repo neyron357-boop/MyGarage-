@@ -1,4 +1,4 @@
-import { dubaiDate } from './dates';
+import { daysBetween, dubaiDate } from './dates';
 import { amountDue } from './invoice';
 import { summarize } from './items';
 import { sellerKey } from './suppliers';
@@ -44,6 +44,20 @@ export const overdue = (due: string | undefined, today: string): boolean => !!du
 /** When a job's debt is due: a customer on account — its month's term (the month of its invoice); else the day signed. */
 export function debtDueOf(j: Pick<DebtJob, 'since' | 'dueDate'>, c: Pick<Customer, 'type' | 'billing' | 'payDay'> | undefined): string | undefined {
   return billingOf(c) === 'month' ? accountDue(dubaiDate(j.since).slice(0, 7), payDayOf(c)) : j.dueDate;
+}
+
+/**
+ * Days past the furthest term among a customer's debts (0 — none overdue): on account — its months' terms, else the days signed
+ * (v1.53). One rule for «Долги» and the customer's line (v1.54).
+ */
+export function debtorLateDays(d: Pick<Debtor, 'customer' | 'months' | 'cars'>, today: string): number {
+  let most = 0;
+  const see = (due: string | undefined) => {
+    if (due && overdue(due, today)) most = Math.max(most, daysBetween(due, today));
+  };
+  if (billingOf(d.customer) === 'month') for (const m of d.months) see(accountDue(m.month, payDayOf(d.customer)));
+  else for (const c of d.cars) for (const j of c.jobs) see(debtDueOf(j, d.customer));
+  return most;
 }
 
 /** What a job still owes: its invoice (or, before one, the agreed lines) less what was paid. */

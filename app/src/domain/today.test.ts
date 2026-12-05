@@ -87,6 +87,9 @@ describe('Today list', () => {
     expect(run([job({ items: [paint] })])).toMatchObject([{ kind: 'outsource', supplierId: 'p1', late: false }]);
     expect(run([job({ items: [{ ...paint, outsource: { state: 'back' } }] })])).toEqual([]);
     expect(run([job({ phase: 'out', stageChangedAt: '2026-11-10T08:00:00.000Z' })])).toMatchObject([{ kind: 'collect' }]);
+    // v1.54 (З8): a car gone — its invoice changed by a credit note, paid — is not «Готова · ждёт».
+    const gone = job({ phase: 'out', stageChangedAt: '2026-11-10T08:00:00.000Z' });
+    expect(run([{ ...gone, order: { ...gone.order, stage: 'delivered' } }])).toEqual([]);
     expect(run([job({ phase: 'debt', debts: [{ id: 'd', status: 'open', dueDate: '2026-11-10', amountFils: 30000 }] })])).toMatchObject([{ kind: 'debt', late: true, amountFils: 30000 }]);
   });
 
