@@ -323,10 +323,10 @@ describe('two readers that disagree (v0.35)', () => {
 });
 
 /*
- * v1.54 (the owner: «каждый третий VIN считается неправильным… комбинировано с ИИ мастерской… чтобы прям на 100 % точно»): the
+ * v1.55 (the owner: «каждый третий VIN считается неправильным… комбинировано с ИИ мастерской… чтобы прям на 100 % точно»): the
  * garage's AI reads the photo beside the phone, two of its models apart. Made-up VINs.
  */
-describe('the VIN read with the garage’s AI (v1.54)', () => {
+describe('the VIN read with the garage’s AI (v1.55)', () => {
   const ai = (vin: string, model: string, unsure: number[] = [], source = 'plate') => aiVinReads({ reads: [{ vin, unsure, model }] }, source, NOW).reads;
 
   it('takes the AI’s answer as readings: a VIN’s characters only, 17 or nothing; the unsure places low', () => {

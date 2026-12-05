@@ -84,7 +84,7 @@ const pictures = [
     file: 'picture-2.jpg',
     html: screen(`<div class="bar">Photo</div><div class="card"><div class="big">GEAR BOX MOUNT</div><div class="dim">Part shown on the shelf, no price written</div></div>`),
   },
-  // v1.54: a made-up registration card (mulkiya) and a VIN label — the VIN read off a photo (vinPhoto) and the boss's request
+  // v1.55: a made-up registration card (mulkiya) and a VIN label — the VIN read off a photo (vinPhoto) and the boss's request
   // with a card (request). Its VIN's check digit adds up; every name and number made up.
   {
     file: 'card-1.jpg',

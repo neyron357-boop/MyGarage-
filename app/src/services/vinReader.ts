@@ -1653,7 +1653,7 @@ export async function readCarVin(vehicleId: string): Promise<CarVinRead> {
     const back = mulkiya.mulkiya_back;
     if (id === mulkiya.mulkiya && back && (reads.some((r) => r.source.startsWith(back)) || years.length)) break;
     const kind = id === plate ? 'plate' : 'card';
-    // v1.54: the garage's AI reads the photo beside the phone (services/vinAi.ts) — a reader that errs otherwise.
+    // v1.55: the garage's AI reads the photo beside the phone (services/vinAi.ts) — a reader that errs otherwise.
     const [r, a] = await Promise.all([readOnce(id, kind), aiVinOfMedia(id, kind)]);
     if (!r && !a) continue;
     if (r) {
@@ -1672,7 +1672,7 @@ export async function readCarVin(vehicleId: string): Promise<CarVinRead> {
     if (p.sure && p.why !== 'photos' && p.yearSure) break;
   }
   const pick = pickVin(reads, years, vehicle);
-  // A VIN that proved itself teaches the reader its plate's characters (in the background: nothing waits on it) — v1.54: only one
+  // A VIN that proved itself teaches the reader its plate's characters (in the background: nothing waits on it) — v1.55: only one
   // the phone itself read so (not the AI's alone: the phone's pieces of another reading are not those characters).
   if (pick.sure && pick.vin && pick.why !== 'ai') void learnOff(queue, pick.vin);
   const before = { vin: vehicle.vin, year: vehicle.year };
@@ -1695,7 +1695,7 @@ export async function readCarVin(vehicleId: string): Promise<CarVinRead> {
 }
 
 /**
- * The picture of the line a VIN was read off — v1.54: the AI's VIN the phone read a character or two otherwise is on the same line
+ * The picture of the line a VIN was read off — v1.55: the AI's VIN the phone read a character or two otherwise is on the same line
  * (the nearest of the phone's readings of it).
  */
 function cropOf(crops: Record<string, string>, vin: string): string | undefined {
@@ -1713,14 +1713,14 @@ function cropOf(crops: Record<string, string>, vin: string): string | undefined 
  * at and corrected in the form; nothing is written here. The pieces read are learned off once a proven VIN is kept.
  */
 export async function readVinShot(blob: Blob): Promise<VinPick & { crop?: string }> {
-  // v1.54: the garage's AI reads the same photo meanwhile (a plate or the Mulkiya — it says which it is not asked).
+  // v1.55: the garage's AI reads the same photo meanwhile (a plate or the Mulkiya — it says which it is not asked).
   const source = `shot:${uid()}`;
   const asking = aiVinOfPhoto(blob, source, 'any');
   const r = await readPhoto(blob, source, 'plate');
   const ai = await asking;
   const withAi = (reads: VinRead[], years: number[]) => pickVin([...reads, ...(ai?.reads ?? [])], [...years, ...(ai?.years ?? [])], {});
   let pick = withAi(r.reads, r.years);
-  // A label read as a card too (its year, the «Chassis No.» line) when the plate's way found no VIN (v1.54: nor proved the AI's).
+  // A label read as a card too (its year, the «Chassis No.» line) when the plate's way found no VIN (v1.55: nor proved the AI's).
   if (!pick.vin || (ai?.reads.length && !pick.sure)) {
     const card = await readPhoto(blob, source, 'card');
     pick = withAi([...r.reads, ...card.reads], [...r.years, ...card.years]);

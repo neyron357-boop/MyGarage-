@@ -25,13 +25,13 @@ const ASK_WORDS =
 const CARS_AR = /تويوتا|نيسان|لكزس|هوندا|ميتسوبيشي|متسوبيشي|هيونداي|هونداي|كيا|مرسيدس|بي ام|شفروليه|شيفروليه|فورد|جيب|مازدا|سوزوكي|لاندكروزر|لاند كروزر|باترول|كامري|برادو|يارس|كورولا|هايلكس|اكورد|سيفيك|التيما|صني|رنج روفر/;
 
 /**
- * v1.54: a plate written in the words — an emirate, then its code and number («DXB Q 12345», «Sharjah 3 45678», «Дубай K 54321»):
+ * v1.55: a plate written in the words — an emirate, then its code and number («DXB Q 12345», «Sharjah 3 45678», «Дубай K 54321»):
  * the boss often names the car by its plate alone.
  */
 const PLATE_IN_TEXT =
   /(^|[^\p{L}])(dxb|dubai|auh|abu ?dhabi|shj|sharjah|ajm|ajman|rak|ras ?al ?khaimah|uaq|umm ?al ?quwain|fuj|fujairah|дубай|дубаи|шарджа|абу-?даби|аджман|دبي|الشارقة|ابوظبي|أبوظبي|عجمان)[\s:.-]*([\p{L}]{1,2}[\s.-]*|\d{1,2}[\s.-]+)?\d{2,5}(?!\d)/iu;
 
-/** The words of a chat that name a car: a maker, a model the garage has had, a VIN or (v1.54) a plate. */
+/** The words of a chat that name a car: a maker, a model the garage has had, a VIN or (v1.55) a plate. */
 export function namesCar(text: string, models: Set<string>): boolean {
   if (vinsInText(text.toUpperCase()).length || CARS_AR.test(text) || PLATE_IN_TEXT.test(text)) return true;
   const words = text.toLowerCase().split(/[^a-z0-9а-яё-]+/i).filter(Boolean);
@@ -53,7 +53,7 @@ export function looksLikeRequest(texts: string[], models: Set<string>): boolean 
  */
 export function worthAsking(texts: string[], models: Set<string>, burst: { work: boolean; forwarded: boolean; picture: boolean }): boolean {
   if (burst.work && (burst.forwarded || burst.picture)) return true;
-  // v1.54: the boss names a car — a request, however it is said («Patrol — кондиционер не холодит» has no word of asking).
+  // v1.55: the boss names a car — a request, however it is said («Patrol — кондиционер не холодит» has no word of asking).
   if (burst.work && namesCar(texts.join('\n'), models)) return true;
   return looksLikeRequest(texts, models);
 }
@@ -72,7 +72,7 @@ export function goesOn(texts: string[], models: Set<string>): boolean {
 }
 
 /**
- * v1.54 (the owner: «каждый день часто босс… отправляет мульку и тексты с запросами… часто я пропускаю это, забываю прописать»):
+ * v1.55 (the owner: «каждый день часто босс… отправляет мульку и тексты с запросами… часто я пропускаю это, забываю прописать»):
  * the boss's chat since the last look, cut where it was quiet longer than `gap` — each piece a request of its own, oldest first
  * (before, only the last half hour was looked at: the morning's requests were lost when the app opened in the evening).
  */
@@ -141,7 +141,7 @@ function namesPart(text: string): boolean {
 }
 
 /**
- * v1.54: one car the messages ask about — the boss sends several cards and requests in a row; each its own job. `cards` — the
+ * v1.55: one car the messages ask about — the boss sends several cards and requests in a row; each its own job. `cards` — the
  * numbers of the attached pictures that are its registration card (front first); `complaint` — what is wrong or asked, in
  * English, as the job card says it; `phone` — the owner's number if written.
  */
@@ -162,7 +162,7 @@ export interface AiCar {
 /** What the AI said of the messages (server/src/ai.mjs `request`). */
 export interface AiRequest {
   isRequest: boolean;
-  /** v1.54: each car asked about (the server since v1.54; the fields below — the first car, as before). */
+  /** v1.55: each car asked about (the server since v1.55; the fields below — the first car, as before). */
   cars?: AiCar[];
   /** v0.98: what the picture with them is — the car's registration card goes onto the car. */
   picture?: string;
@@ -189,11 +189,11 @@ export interface RequestPlan {
   registration: boolean;
   /** v1.30: a booking — the moment the car comes (`bookingOf`); its job is in «Запись». */
   bookedFor?: string;
-  /** v1.54: the attached pictures (1-based) that are this car's registration card, front first. */
+  /** v1.55: the attached pictures (1-based) that are this car's registration card, front first. */
   cards: number[];
-  /** v1.54: the complaint in English, a point a line ("" — the AI said none). */
+  /** v1.55: the complaint in English, a point a line ("" — the AI said none). */
   complaint: string;
-  /** v1.54: the owner's phone, E.164 ("" — not written). */
+  /** v1.55: the owner's phone, E.164 ("" — not written). */
   phone: string;
 }
 
@@ -234,7 +234,7 @@ export function complaintOf(text: string | undefined): string {
 /**
  * What of the AI's answer is taken: a job for each car it names (none — not a request, or not sure enough). `now` — when the
  * last message was sent; `texts` — the words the AI was given: its day of a booking is taken only when they speak of one
- * (v1.30), and a booking needs no lines («Camry comes tomorrow at 10»); v1.54 — nor a complaint said without its parts.
+ * (v1.30), and a booking needs no lines («Camry comes tomorrow at 10»); v1.55 — nor a complaint said without its parts.
  */
 export function requestPlans(ai: AiRequest, now = new Date(), texts?: string[]): RequestPlan[] {
   if (!ai?.isRequest || !(ai.confidence >= 0.6)) return [];
@@ -243,7 +243,7 @@ export function requestPlans(ai: AiRequest, now = new Date(), texts?: string[]):
   return cars.map((c) => planOf(c, now, texts, many ? undefined : ai.picture === 'registration')).filter((p): p is RequestPlan => !!p);
 }
 
-/** The first car's job — as before v1.54 (one car a request). */
+/** The first car's job — as before v1.55 (one car a request). */
 export function requestPlan(ai: AiRequest, now = new Date(), texts?: string[]): RequestPlan | undefined {
   return requestPlans(ai, now, texts)[0];
 }

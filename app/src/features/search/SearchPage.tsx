@@ -16,6 +16,7 @@ import { looksLikePn } from '../../domain/partNumbers';
 import { BoughtSearch } from '../parts/Suppliers';
 import { EmptyState, List, ListRow, PageHeader, PlateLine, SearchField, Section, PersonAvatar } from '../../ui/components';
 import { OrderStatus } from '../job/phase';
+import { CustomerLineOf } from '../customers/CustomerLine';
 import { CarThumb } from '../job/CarCover';
 import { useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 
@@ -70,6 +71,8 @@ export function HitRow({ hit, onClick, right }: { hit: Hit; onClick?: () => void
         <Stack gap={4} align="flex-start">
           <PlateLine plate={hit.vehicle?.plate}>{[hit.vehicle ? name : '', phone].filter(Boolean).join(' · ')}</PlateLine>
           {hit.activeOrder && <OrderStatus orderId={hit.activeOrder.id} stage={hit.activeOrder.stage} />}
+          {/* v1.54 (С6): the customer's line — a car found says only the owner's debt (its own job's status is above). */}
+          <CustomerLineOf customerId={hit.customer.id} debt={!!hit.vehicle} />
         </Stack>
       }
       right={right}

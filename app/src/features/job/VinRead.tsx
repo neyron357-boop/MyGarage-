@@ -85,7 +85,7 @@ export function readVin(vehicleId: string, t: T, opts: { manual?: boolean } = {}
           t('common.undo'),
           () => {
             void setCarVin(vehicleId, r.before);
-            // v1.54: a VIN the garage's AI read with the phone, undone — counted (audit У1)
+            // v1.55: a VIN the garage's AI read with the phone, undone — counted (audit У1)
             if (r.ai && r.filled.includes('vin')) aiTrust('vinPhoto', 'undone');
           },
           later,
@@ -284,7 +284,7 @@ function CheckSheet({ vehicleId, current, opened: open }: { vehicleId: string; c
         <Stack gap="md">
           {r.crop && <img className="vin-crop" src={r.crop} alt="" />}
           <VinBoxes vin={typed} doubt={typed === r.vin ? r.doubt : []} />
-          {/* v1.54: the garage's AI read this VIN off the photo too — the orange places are where it or the phone were unsure */}
+          {/* v1.55: the garage's AI read this VIN off the photo too — the orange places are where it or the phone were unsure */}
           {r.ai && typed === r.vin && (
             <span className="vin-ai" data-vin-ai>
               <AiMark size={18} />
@@ -318,7 +318,7 @@ function CheckSheet({ vehicleId, current, opened: open }: { vehicleId: string; c
               run(async () => {
                 const { setCarVin } = await import('../../services/vinReader');
                 await setCarVin(vehicleId, { vin: ok ? typed : current.vin, year: year ? y : current.year }, { learn: ok });
-                // v1.54: the AI's VIN kept as it was — taken; put otherwise by hand — edited (audit У1)
+                // v1.55: the AI's VIN kept as it was — taken; put otherwise by hand — edited (audit У1)
                 if (r.ai && r.vin && ok) aiTrust('vinPhoto', typed === r.vin ? 'taken' : 'edited');
                 close();
                 haptic('success');

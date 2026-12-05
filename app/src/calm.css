@@ -1680,7 +1680,53 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
   justify-content: space-between;
 }
 
-/* v1.54: the complaint said aloud — «Сказать» and «На английский» under the field, the AI's mark while it writes. */
+/* v1.54 (С6): the customer in one line — the debt (red past its term), then each car here with its status pill. Wraps; never wider
+   than its row. */
+.customer-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--app-label-2);
+}
+.surface > .customer-line,
+.mantine-Modal-body > .customer-line {
+  margin: 12px 0 4px;
+}
+.mantine-Modal-body > .customer-line {
+  margin-top: 0;
+  margin-bottom: 12px;
+}
+.cl-debt {
+  font-weight: 600;
+  color: var(--mantine-color-text);
+}
+.cl-debt[data-late] {
+  color: var(--mantine-color-red-7);
+}
+[data-mantine-color-scheme='dark'] .cl-debt[data-late] {
+  color: var(--mantine-color-red-4);
+}
+.cl-car {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.cl-car-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cl-car [data-late] {
+  color: var(--mantine-color-red-7);
+}
+
+/* v1.55: the complaint said aloud — «Сказать» and «На английский» under the field, the AI's mark while it writes. */
 .complaint-ai {
   display: flex;
   flex-wrap: wrap;
@@ -1699,7 +1745,7 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
   color: var(--mantine-color-dimmed);
 }
 
-/* v1.54: the VIN in «Проверка VIN» read by the garage's AI with the phone — its mark and two words under the boxes. */
+/* v1.55: the VIN in «Проверка VIN» read by the garage's AI with the phone — its mark and two words under the boxes. */
 .vin-ai {
   display: inline-flex;
   align-items: center;

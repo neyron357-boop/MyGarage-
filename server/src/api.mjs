@@ -32,8 +32,8 @@ import { DIRS, httpError } from './store.mjs';
  *        /api/ai/translate {text, to}, /api/ai/voice {id} — a chat message translated, a voice message written down
  *        /api/ai/picture {id}, /api/ai/payment {id} — a supplier's prices in a picture; a customer's payment proof
  *        /api/ai/lines {audio}            — a job's lines dictated: name, number, kind, a price when said
- *        /api/ai/complaint {audio | text, car} — the customer's complaint said in Russian, for the job card in English (v1.54)
- *        /api/ai/vin-photo {image, kind}  — a VIN read off its photo (a plate, a label, the Mulkiya) by two models (v1.54)
+ *        /api/ai/complaint {audio | text, car} — the customer's complaint said in Russian, for the job card in English (v1.55)
+ *        /api/ai/vin-photo {image, kind}  — a VIN read off its photo (a plate, a label, the Mulkiya) by two models (v1.55)
  *        /api/ai/suppliers {car, parts, list, lang} — the suppliers a job's request goes to first (v1.47)
  *        /api/ai/group, /api/ai/client {jobs, lines, earlier, lang, photos, who?} — the work group's talk (v1.12), a
  *                                         customer's chat (v1.14) into the jobs' notes
@@ -327,7 +327,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
         if (!ai?.on()) throw httpError(503, 'ai off');
         if (req.method === 'GET' && parts[2] === 'status') return send(res, 200, ai.status());
         // v1.47.1 (note #41): a stock part's photo — its name, numbers and maker; a picture of ~1600 px, up to 3 MB.
-        // v1.54: a VIN read off its photo (a plate, a label, the Mulkiya) by two models — a picture of ~2400 px, up to 6 MB.
+        // v1.55: a VIN read off its photo (a plate, a label, the Mulkiya) by two models — a picture of ~2400 px, up to 6 MB.
         if (req.method === 'POST' && parts[2] === 'vin-photo') {
           const body = await readJson(req, 6 * 1024 * 1024);
           ai.allow(device.id);
@@ -370,7 +370,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
           if (parts[2] === 'translate') return send(res, 200, await ai.translate(body));
           // Audit 27/11: the job's lines dictated — the recording comes from the device itself.
           if (parts[2] === 'lines') return send(res, 200, await ai.voiceLines(body));
-          // v1.54: the customer's complaint said aloud (or typed in Russian) — written for the job card in English.
+          // v1.55: the customer's complaint said aloud (or typed in Russian) — written for the job card in English.
           if (parts[2] === 'complaint') return send(res, 200, await ai.complaint(body));
           // Audit 27/11: a supplier's prices in a picture; a customer's payment proof — the picture from the bridge too.
           // v1.12: the work group's talk — whose job it is; its photos fetched here (from the bridge), small

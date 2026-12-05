@@ -198,12 +198,12 @@ describe('the AI', () => {
       await assert.rejects(ai.label(bad), /no picture/);
   });
 
-  it('v0.90 (v1.54): a WhatsApp request — the words alone a light model; with a picture (a registration card) the stronger ones; the same once', async () => {
+  it('v0.90 (v1.55): a WhatsApp request — the words alone a light model; with a picture (a registration card) the stronger ones; the same once', async () => {
     const car = { make: 'Nissan', model: 'Altima', year: 2015, plate: { emirate: 'DXB', code: 'V', number: '12345' }, vin: '', cards: [1], owner: '', phone: '', items: [{ name: 'ENGINE MOUNT', kind: 'part', both: true }], complaint: 'Engine mount noise.', when: { date: '', time: '' } };
     const { f, seen } = fake([[/gemini-3\.(8|5)-flash/, () => answer({ isRequest: true, cars: [car], confidence: 0.9 })]]);
     const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });
     const image = { type: 'image/jpeg', data: 'z'.repeat(40_000) };
-    // An app before v1.54: one picture, its «[photo]» — numbered for the question; the first car's fields as before.
+    // An app before v1.55: one picture, its «[photo]» — numbered for the question; the first car's fields as before.
     const texts = ['I want to change the engine mount', 'Nissan Altima 2015', 'Original or duplicate?', '[photo]'];
     const r = await ai.request({ texts, image });
     assert.deepEqual([r.isRequest, r.car.model, r.items[0].both, r.picture, r.cars.length, r.by], [true, 'Altima', true, 'registration', 1, 'gemini-3.8-flash']);
@@ -215,7 +215,7 @@ describe('the AI', () => {
     await ai.request({ texts, image });
     assert.equal(seen.filter((x) => /generateContent/.test(x.url)).length, 1);
     await assert.rejects(ai.request({ texts: [] }), /no messages/);
-    // v1.54: the boss's — up to four pictures, each its own; the boss said in the question.
+    // v1.55: the boss's — up to four pictures, each its own; the boss said in the question.
     const pics = [1, 2, 3, 4, 5].map((n) => ({ type: 'image/jpeg', data: String(n).repeat(5000) }));
     await ai.request({ texts: ['[photo 1]', '[photo 2]', 'two cars: brakes and AC'], images: pics, boss: true });
     const boss = seen.filter((x) => /generateContent/.test(x.url)).at(-1);
@@ -557,7 +557,7 @@ describe('audit 27/11: a message translated, a voice message written down — ne
     await assert.rejects(ai.voiceLines({ audio: { type: 'image/png', data } }), /no voice/);
   });
 
-  it('v1.54: the complaint said in Russian — written for the job card in English, a point a line; typed Russian too; not kept', async () => {
+  it('v1.55: the complaint said in Russian — written for the job card in English, a point a line; typed Russian too; not kept', async () => {
     const { f, seen } = fake([
       [/generateContent/, () => answer({ text: 'стучит спереди справа на кочках, и кондиционер плохо холодит', english: '- Knocking from the front right over bumps.\n\n2. The A/C is not cooling well.', from: 'ru' })],
     ]);
@@ -580,7 +580,7 @@ describe('audit 27/11: a message translated, a voice message written down — ne
     await assert.rejects(ai.complaint({ audio: { type: 'image/png', data } }), /no voice/);
   });
 
-  it('v1.54: a VIN off its photo — two stronger models, each on its own; their characters as a VIN has them; kept only when both read it', async () => {
+  it('v1.55: a VIN off its photo — two stronger models, each on its own; their characters as a VIN has them; kept only when both read it', async () => {
     let down = false;
     const { f, seen } = fake([
       [/gemini-3\.8-flash:/, () => answer({ vin: 'jtmhv05j0o4123456', unsure: [12, 40, 12], year: 2016, confidence: 0.93 })],

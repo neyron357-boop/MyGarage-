@@ -131,6 +131,7 @@ import { SendDialog, type SendRequest } from '../../ui/SendDialog';
 import { useJobQuick, type JobQuick } from '../../ui/jobQuick';
 import { LazySheet, SheetFor } from '../../ui/lazy';
 import { holdKeyboard } from '../../ui/keyboard';
+import { SupplierReturnSheet } from './SupplierReturn';
 import { markJobOpened } from '../../ui/recentJobs';
 import { QuickAddSheet, type QuickKind } from './QuickAdd';
 import { ComplaintAi } from './ComplaintAi';
@@ -506,7 +507,7 @@ function ComplaintSheet({ b, opened, onClose }: { b: OrderBundle; opened: boolea
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened]);
   const add = (p: string) => setText((c) => (c.includes(p) ? c : c ? `${c}, ${p}` : p));
-  // v1.54: said aloud in Russian — the garage's AI writes it in English (`ComplaintAi`); «Сохранить» waits while it writes.
+  // v1.55: said aloud in Russian — the garage's AI writes it in English (`ComplaintAi`); «Сохранить» waits while it writes.
   const [writing, setWriting] = useState(false);
   return (
     <Modal opened={opened} onClose={onClose} title={t('job.complaint')}>
@@ -649,12 +650,14 @@ function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: Order
   // Typing a new price: closed again each time the sheet opens (kept while it slides away).
   const [pricing, setPricing] = useState(false);
   const [editAsk, setEditAsk] = useState(false);
+  const [returning, setReturning] = useState(false);
   const [openFor, setOpenFor] = useState(item);
   if (item !== openFor) {
     setOpenFor(item);
     if (item) {
       setPricing(false);
       setEditAsk(false);
+      setReturning(false);
     }
   }
   const i = last.current;
@@ -671,6 +674,7 @@ function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: Order
       onClose();
     });
   return (
+    <>
     <Modal opened={!!item} onClose={onClose} title={itemTitle(i, b.order.docLanguage)}>
       <Stack gap="md">
         {pricing && repriceable ? (
@@ -735,6 +739,22 @@ function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: Order
             data-line-to-stock
           >
             {t('stock.returnTo')}
+          </Button>
+        )}
+        {/* v1.54 (the status audit, С8 · Д2): a part bought from a seller — sent back to them (wrong, faulty, not needed); then the line and
+            «Запчасти → Возвраты» say it the same way. */}
+        {i.kind === 'part' && !i.customerSupplied && !i.fromStock && !!i.supplierId && i.procurementStatus !== 'returned' && (
+          <Button
+            variant="subtle"
+            color="red"
+            leftSection={<IconArrowBackUp size={18} />}
+            onClick={() => {
+              holdKeyboard();
+              setReturning(true);
+            }}
+            data-line-return
+          >
+            {t('parts.return')}
           </Button>
         )}
         {/* v1.24: a part here that the customer refused (or the line cancelled) — onto the shelf, for the next car that needs it */}
@@ -804,6 +824,16 @@ function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: Order
         )}
       </Stack>
     </Modal>
+    {/* Over the line's sheet (after it: its layer on top). */}
+    <SupplierReturnSheet
+      item={i}
+      opened={!!item && returning}
+      onClose={() => {
+        setReturning(false);
+        onClose();
+      }}
+    />
+    </>
   );
 }
 
@@ -838,10 +868,10 @@ async function answerOne(i: OrderItem, decision: 'approve' | 'decline', t: TFunc
  * A figure the app set itself (v1.18.9, stress audit И5): one mark for all — the quantity read off the name, a supplier's answer's
  * cost, the history's cost or labour price; its words say from where (the title says more). Gone once a person types the figure.
  */
-function AppSet({ from, title, children }: { from: 'name' | 'reply' | 'history'; title: string; children: ReactNode }) {
+function AppSet({ from, title, ai, children }: { from: 'name' | 'reply' | 'history'; title: string; /** Read by the garage's AI (v1.54, С8 · П4): its spark instead of the wand. */ ai?: boolean; children: ReactNode }) {
   return (
-    <span className="app-set" data-app-set={from} title={title}>
-      <IconWand size={13} stroke={2.2} aria-hidden />
+    <span className="app-set" data-app-set={from} data-ai={ai || undefined} title={title}>
+      {ai ? <AiMark size={13} /> : <IconWand size={13} stroke={2.2} aria-hidden />}
       {children}
     </span>
   );
@@ -1184,6 +1214,8 @@ export function JobPage() {
   // A car gone on credit whose invoice is being changed: it stays handed over, "Done" issues the new invoice — paid
   // in full meanwhile too (audit 25/11: it no longer closes without one, so "Done" stays).
   const reissue = !inv && (phase === 'debt' || (b.order.stage === 'delivered' && reissueDue(b.invoices)));
+  // v1.54 (С7 · К4): the invoice a credit note cancelled, while no new one is out — said over the total.
+  const credited = !inv && open && reissueDue(b.invoices) ? b.invoices.filter((x) => x.type !== 'credit_note' && x.status === 'credited').sort((a, c) => a.issuedAt.localeCompare(c.issuedAt)).at(-1) : undefined;
   // Lines back from the bin (v0.68; v0.70 — the refused ones too, a job closed reopened for them): before the invoice.
   const binRestore = !lockedMonth && !reissue && !inv && (editable || canReopen(b.order));
   const ctx = { customer: c, vehicle: b.vehicle, order: b.order, garageName: b.settings.name };
@@ -1316,7 +1348,10 @@ export function JobPage() {
   // v1.52.1 (the status audit, С4 — the owner: «привозим в тот же день»): a part's buying (to find · ordered · here) is not said —
   // nobody kept it. Said: off the garage's own shelf (v1.24), the customer's own part.
   const partNote = (i: OrderItem) =>
-    i.kind === 'part' && i.fromStock && !i.done
+    // v1.54 (С8 · Д2): sent back to its seller — said as «Запчасти → Возвраты» says it.
+    i.kind === 'part' && i.procurementStatus === 'returned'
+      ? t('job.part.returned')
+      : i.kind === 'part' && i.fromStock && !i.done
       ? i.fromStock.qty < i.qty
         ? t('stock.fromStockN', { n: i.fromStock.qty, of: i.qty })
         : t('stock.fromStock')
@@ -1428,8 +1463,9 @@ export function JobPage() {
           {!!i.mediaIds?.length && i.kind !== 'part' && <IconPhoto size={15} stroke={1.9} color="var(--mantine-color-dimmed)" aria-label={t('slot.photo')} style={{ marginLeft: 6, verticalAlign: -2 }} />}
           {/* The garage's AI looking at the line's name (v0.86: every line): its mark twinkles after the name. */}
           {i.kind !== 'discount' && <AiLineWork itemId={i.id} />}
-          {/* Its cost put by the AI from a supplier's answer (v0.86): said by the AI's mark. */}
-          {i.costAi && (
+          {/* Its cost put by the AI from a supplier's answer (v0.86): said by the AI's mark — unless the answer's own mark says it
+              under the name (v1.54, С8 · П4: one fact, one mark). */}
+          {i.costAi && !(i.costBy?.who && i.costPriceFils === i.costBy.fils) && (
             <span style={{ marginLeft: 6, verticalAlign: -2, display: 'inline-flex' }}>
               <AiMark size={15} label={t('ai.costByAi')} />
             </span>
@@ -1476,7 +1512,7 @@ export function JobPage() {
         ),
         // Its cost put by a supplier's answer (v1.18.4, stress audit Б6): whose and when, until it is typed by hand.
         i.costBy?.who && i.costPriceFils === i.costBy.fils && (
-          <AppSet key="by-reply" from="reply" title={t('appSet.reply')}>
+          <AppSet key="by-reply" from="reply" title={i.costAi ? t('ai.costByAi') : t('appSet.reply')} ai={!!i.costAi}>
             <span className="line-by-reply" data-by-reply>
               {t('job.byReply', { who: shortSupplier(i.costBy.who), time: i.costBy.at ? dubaiTime(i.costBy.at) : '' })}
             </span>
@@ -1497,7 +1533,7 @@ export function JobPage() {
           </span>
         ),
         partNote(i) && (
-          <span key="part" className="part-note" style={{ color: `var(--mantine-color-${i.customerSupplied ? 'gray' : 'green'}-light-color)` }}>
+          <span key="part" className="part-note" data-part-note={i.procurementStatus === 'returned' ? 'returned' : undefined} style={{ color: `var(--mantine-color-${i.procurementStatus === 'returned' ? 'red' : i.customerSupplied ? 'gray' : 'green'}-light-color)` }}>
             {partNote(i)}
           </span>
         ),
@@ -2540,6 +2576,13 @@ export function JobPage() {
         {onChosen && live.length > 0 && (
           <Box mt="lg">
             <List>
+              {/* v1.54 (the status audit, С7 · К4): an invoice cancelled by a credit note and no new one — named, not «В работе» in silence. */}
+              {credited && (
+                <ListRow
+                  left={<IconFileInvoice size={20} stroke={1.8} color="var(--mantine-color-orange-6)" aria-hidden />}
+                  title={<Text span c="orange.7" inherit data-invoice-cancelled>{t('job.invoiceCancelled', { number: credited.number })}</Text>}
+                />
+              )}
               {toChoose.length ? (
                 // Options to choose between (В2): each its own sum — the lines are alternatives, their sum is no one's total.
                 <ListRow
@@ -2561,7 +2604,9 @@ export function JobPage() {
                   right={<Text fz={24} lh={1.1}><Money fils={sum.gross} display roll /></Text>}
                 />
               )}
-              {reissue && paid > 0 && <ListRow title={<Text span c="dimmed" inherit>{t('qi.paid')}</Text>} right={<Money fils={paid} c="green.7" />} />}
+              {/* v1.54 (the status audit, С7 · К3): money paid before the invoice is said — and what is left of the total. */}
+              {paid > 0 && <ListRow title={<Text span c="dimmed" inherit data-prepaid>{t('qi.paid')}</Text>} right={<Money fils={paid} c="green.7" />} />}
+              {paid > 0 && !(reissue && debtRow) && <ListRow title={<Text span c="dimmed" inherit data-prepaid-left>{t('qi.due')}</Text>} right={<Money fils={Math.max(0, sum.gross - paid)} />} />}
               {reissue && debtRow}
               {waivedRow}
               {profitRow}

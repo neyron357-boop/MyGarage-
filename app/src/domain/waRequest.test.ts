@@ -119,7 +119,7 @@ describe('a booking said in WhatsApp (v1.30, the owner’s note #34)', () => {
   });
 });
 
-describe('v1.54: the boss’s chat — every request, several cars at once', () => {
+describe('v1.55: the boss’s chat — every request, several cars at once', () => {
   const NOW = new Date('2026-12-05T10:00:00Z');
   const none = new Set<string>();
   it('a plate in the words names the car', () => {
@@ -158,7 +158,7 @@ describe('v1.54: the boss’s chat — every request, several cars at once', () 
     expect(plans).toHaveLength(2);
     expect([plans[0].cards, plans[0].registration, plans[0].complaint, plans[0].phone]).toEqual([[1], true, 'Brakes squeak.\nReplace pads.', '+971501112233']);
     expect([plans[1].plate?.emirate, plans[1].lines, plans[1].registration, plans[1].complaint]).toEqual(['SHJ', [], false, 'A/C not cooling.']);
-    // The answer of before v1.54 (one car): read as it was.
+    // The answer of before v1.55 (one car): read as it was.
     const one = requestPlans({ isRequest: true, confidence: 0.9, car: { make: 'Toyota', plate: { emirate: 'DXB', code: 'K', number: '1' } }, items: [{ name: 'oil', kind: 'part' }], picture: 'registration' }, NOW);
     expect([one.length, one[0].registration, one[0].cards]).toEqual([1, true, []]);
     expect(complaintOf('  • Noise \n\n 1) Leak ')).toBe('Noise\nLeak');

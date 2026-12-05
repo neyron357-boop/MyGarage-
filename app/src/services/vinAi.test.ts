@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setAiTransport } from './ai';
 import { aiVinOfPhoto } from './vinAi';
 
-// v1.54: the photo of a VIN asked of the garage's AI (the server played here) — what goes and what comes back.
-describe('the VIN off a photo by the garage’s AI (v1.54)', () => {
+// v1.55: the photo of a VIN asked of the garage's AI (the server played here) — what goes and what comes back.
+describe('the VIN off a photo by the garage’s AI (v1.55)', () => {
   afterEach(() => setAiTransport(undefined));
   const photo = () => new Blob([new Uint8Array(2000).fill(7)], { type: 'image/jpeg' });
 

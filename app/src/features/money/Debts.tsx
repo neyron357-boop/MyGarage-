@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
 import { daysBetween, dubaiDate, formatDate, monthLong } from '../../domain/dates';
-import { accountDue, billingOf, byMonths, creditMonths, creditSince, debtDueOf, overdue, payDayOf, spread, type Creditor, type DebtJob, type DebtMonth, type Debtor } from '../../domain/debts';
+import { accountDue, billingOf, byMonths, creditMonths, creditSince, debtorLateDays, overdue, payDayOf, spread, type Creditor, type DebtJob, type DebtMonth, type Debtor } from '../../domain/debts';
 import { creditEntry } from '../../domain/ledger';
 import { keepTogether, NBSP } from '../../domain/nbsp';
 import { expenseNoteLine } from '../../domain/paperLines';
@@ -305,16 +305,8 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
  * opens money in as a debt payment of that customer (spread over their jobs, the oldest first); a month (v0.62) — the
  * same with that month picked and what it owes offered.
  */
-/** Days past the furthest term among the customer's debts (0 — none overdue): on account — its months', else the days signed. */
-function lateBy(d: Debtor, today: string): number {
-  let most = 0;
-  const see = (due: string | undefined) => {
-    if (due && overdue(due, today)) most = Math.max(most, daysBetween(due, today));
-  };
-  if (billingOf(d.customer) === 'month') for (const m of d.months) see(accountDue(m.month, payDayOf(d.customer)));
-  else for (const c of d.cars) for (const j of c.jobs) see(debtDueOf(j, d.customer));
-  return most;
-}
+/** Days past the furthest term among the customer's debts — one rule with the customer's line (`debtorLateDays`). */
+const lateBy = debtorLateDays;
 
 export function DebtorList({ debtors }: { debtors: Debtor[] }) {
   const [pay, setPay] = useState<EntryPreset | null>(null);

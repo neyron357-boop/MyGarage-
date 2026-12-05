@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { needsEnglish, withSaid } from './complaint';
 
-describe('the complaint written by the AI (v1.54)', () => {
+describe('the complaint written by the AI (v1.55)', () => {
   it('offers English only while Russian or Arabic letters are in the field', () => {
     expect(needsEnglish('Стук спереди справа на кочках')).toBe(true);
     expect(needsEnglish('صوت في الفرامل')).toBe(true);

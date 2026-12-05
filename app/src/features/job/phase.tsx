@@ -55,6 +55,8 @@ export function factWords(t: TFunction, s: JobStatus): string {
   const word = t(`status.kind.${s.kind}`);
   if ((s.kind === 'needPrice' || s.kind === 'tellPrice') && s.count) return `${word} · ${s.count}`;
   if (s.kind === 'waitPrice' && (s.of ?? 0) > 1) return `${word} · ${t('status.ofN', { n: s.count ?? 0, of: s.of })}`;
+  // v1.54 (С7): a closed job says how — «Закрыт · оплачен / без оплаты / оплата у главного».
+  if (s.kind === 'closed' && s.how) return `${word} · ${t(`status.closedHow.${s.how}`)}`;
   return word;
 }
 

@@ -3,7 +3,7 @@ import { aiOn, askAi } from './ai';
 import { mediaBlob } from './media';
 
 /*
- * v1.54 (the owner: «обучал приложение считывать VIN-коды ещё точнее… каждый третий VIN-код считается неправильным… пару цифр,
+ * v1.55 (the owner: «обучал приложение считывать VIN-коды ещё точнее… каждый третий VIN-код считается неправильным… пару цифр,
  * пару букв ошибочно… комбинировано с ИИ мастерской… из фотографий, из мульки точный номер VIN-кода, чтобы прям на 100 % точно»):
  * the photo of a VIN — the plate, a label, the Mulkiya — goes to the garage's AI beside the phone's own reading; two of its models
  * read it apart (server `vinPhoto`), and the app proves a VIN only when the readers agree (domain/vin.ts `pickVin`: «both», «ai»).

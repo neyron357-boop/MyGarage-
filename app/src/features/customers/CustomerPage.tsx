@@ -16,6 +16,7 @@ import { LinkedMoney } from '../money/MoneyEntry';
 import { OrderStatus } from '../job/phase';
 import { CustomerDrivers } from '../job/Driver';
 import { CustomerHistory } from './HistoryInvoices';
+import { CustomerLineOf } from './CustomerLine';
 import { CustomerModal, VehicleModal } from './forms';
 import { ChatPicker } from '../whatsapp/ChatPicker';
 import { setCustomerGroup } from '../../services/waAuto';
@@ -90,6 +91,8 @@ export function CustomerPage() {
                   )}
                 </Box>
               </Group>
+              {/* v1.54 (the status audit, С6): what they owe and for which month, their cars here and what we wait for. */}
+              <CustomerLineOf customerId={c.id} max={6} />
               <ContactTiles phone={c.phone} whatsapp={c.whatsapp} telegram={c.telegram} />
               {/* Its own WhatsApp group (v0.79): each visit's report goes there with one tap — no prices. */}
               {(waLinked || c.waGroup) && (

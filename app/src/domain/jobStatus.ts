@@ -97,7 +97,7 @@ export function consentOf(c: Pick<Customer, 'type' | 'consent'> | undefined): Co
 }
 
 export interface StatusFacts {
-  order: Pick<Order, 'stage' | 'outcome' | 'arrivedAt' | 'createdAt' | 'stageChangedAt' | 'bookedFor' | 'boardTab' | 'hold' | 'deliveredAt' | 'closedAt' | 'asks'>;
+  order: Pick<Order, 'stage' | 'outcome' | 'arrivedAt' | 'createdAt' | 'stageChangedAt' | 'bookedFor' | 'boardTab' | 'hold' | 'deliveredAt' | 'closedAt' | 'asks' | 'waived'>;
   items: OrderItem[];
   invoices: Invoice[];
   payments: Payment[];
@@ -126,7 +126,11 @@ export interface JobStatus {
   hold?: Hold;
   /** Its tab on the board; none — not on the board (gone, closed). */
   tab?: TurnTab;
+  /** A closed job: how it closed (v1.54, С7) — paid, let go without payment, paid to the owner; none — nothing was to be paid. */
+  how?: ClosedHow;
 }
+
+export type ClosedHow = 'paid' | 'unpaid' | 'owner';
 
 const billable = (i: OrderItem) => i.kind !== 'discount';
 const earliest = (xs: (string | undefined)[]) => xs.filter((x): x is string => !!x).sort()[0];
@@ -139,7 +143,7 @@ function factStatus(f: StatusFacts): Omit<JobStatus, 'late' | 'hold' | 'tab' | '
     o.stage === 'delivered' || o.stage === 'closed' || o.stage === 'cancelled' ? 'gone' : o.stage === 'booked' || o.boardTab === 'request' ? 'away' : 'here';
   const arrived = o.arrivedAt ?? o.createdAt;
   if (o.stage === 'cancelled') return { kind: 'cancelled', where, since: o.stageChangedAt };
-  if (o.stage === 'closed') return { kind: 'closed', where, since: o.closedAt ?? o.stageChangedAt };
+  if (o.stage === 'closed') return { kind: 'closed', where, since: o.closedAt ?? o.stageChangedAt, how: closedHow(f) };
   if (o.stage === 'delivered') return f.dueFils > 0 ? { kind: 'owes', where, since: o.deliveredAt ?? o.stageChangedAt } : { kind: 'closed', where, since: o.deliveredAt ?? o.stageChangedAt };
   const inv = activeInvoice(f.invoices);
   if (inv) {
@@ -177,6 +181,12 @@ function factStatus(f: StatusFacts): Omit<JobStatus, 'late' | 'hold' | 'tab' | '
   // Nothing here yet: a car not come — its booking; one here — the mechanics look.
   if (where === 'away') return { kind: 'coming', where, since: o.bookedFor ?? o.createdAt };
   return { kind: 'inspect', where, since: arrived };
+}
+
+/** How a closed job closed (v1.54, the status audit, С7): paid to the owner, let go without payment, paid; nothing to pay — none. */
+function closedHow(f: StatusFacts): ClosedHow | undefined {
+  if (f.order.waived) return f.order.waived.via === 'owner' ? 'owner' : 'unpaid';
+  return paidNet(f.payments) > 0 ? 'paid' : undefined;
 }
 
 const hoursOf = (since: string, now: string) => Date.parse(now) - Date.parse(since);

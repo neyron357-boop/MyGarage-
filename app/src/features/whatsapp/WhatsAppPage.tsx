@@ -24,7 +24,9 @@ import { copyText } from '../../ui/clipboard';
 import { EmptyState, List, ListRow, PageHeader, ScrollTabs, SearchField, StickyBar } from '../../ui/components';
 import { useDesk } from '../../ui/desk';
 import { setWaSideHidden, useWaSideHidden } from '../../ui/deskSide';
-import { useAction, useErrorText, useScreenLiveQuery } from '../../ui/hooks';
+import { useAction, useErrorText, useLang, useScreenLiveQuery } from '../../ui/hooks';
+import { customerLineText, useCustomerLine } from '../customers/CustomerLine';
+import { lineIsEmpty } from '../../domain/customerLine';
 import { customerOfGroup } from '../../services/chatJobs';
 import { LazySheet } from '../../ui/lazy';
 import { useMoreRows } from '../../ui/moreRows';
@@ -869,6 +871,7 @@ function HeaderButtons({ onNew, ready }: { onNew: () => void; ready: boolean }) 
 
 export function WhatsAppPage() {
   const { t } = useTranslation();
+  const lang = useLang();
   const desk = useDesk();
   const navigate = useNavigate();
   const errorText = useErrorText();
@@ -946,7 +949,11 @@ export function WhatsAppPage() {
     </div>
   ) : null;
   // Under the chat's name: whose it is in the garage and the number (a group — «Группа»).
-  const headLine = face ? (face.c.group ? t('wa.groupLine') : [face.who ? t(`wa.who.${face.who.kind}`) : '', face.c.phone ? formatPhone(`+${face.c.phone}`) : ''].filter(Boolean).join(' · ')) : '';
+  const plainLine = face ? (face.c.group ? t('wa.groupLine') : [face.who ? t(`wa.who.${face.who.kind}`) : '', face.c.phone ? formatPhone(`+${face.c.phone}`) : ''].filter(Boolean).join(' · ')) : '';
+  // v1.54 (the status audit, С6): a customer's chat (their number, or a company's own group) — their line: what they owe and for which
+  // month, their cars here and what we wait for; nothing to say — whose chat and the number, as before.
+  const cline = useCustomerLine(quick?.customerId);
+  const headLine = cline && !lineIsEmpty(cline) ? customerLineText(cline, lang, t) : plainLine;
   const eyebrow = s.status?.me && ready ? formatPhone(`+${s.status.me.phone}`) : undefined;
   const sheets = (
     <>

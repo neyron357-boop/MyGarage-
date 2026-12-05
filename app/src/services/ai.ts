@@ -678,7 +678,7 @@ export async function audioBody(voice: Blob): Promise<{ type: string; data: stri
   return { type: voice.type || 'audio/webm', data: btoa(s) };
 }
 
-/** The customer's complaint as the AI wrote it (v1.54): English for the job card, and what was said. */
+/** The customer's complaint as the AI wrote it (v1.55): English for the job card, and what was said. */
 export interface AiComplaint {
   english: string;
   text: string;
@@ -686,7 +686,7 @@ export interface AiComplaint {
 }
 
 /**
- * v1.54 (the owner: «там, где жалоба клиента, нужно добавить голосовой ввод, чтобы я на русском всё это сказал, а там всё прописано
+ * v1.55 (the owner: «там, где жалоба клиента, нужно добавить голосовой ввод, чтобы я на русском всё это сказал, а там всё прописано
  * было на английском, чётко»): the complaint said aloud — or typed in Russian — written for the job card in clear English, every
  * point on its own line (server: `P.complaint`). Nothing written by itself: the sheet puts it in its field, the manager saves.
  * `car` — the car's make and model, so its parts are named right. No server, no key — undefined.

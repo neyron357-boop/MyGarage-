@@ -62,7 +62,8 @@ export function jobFacts(b: OrderBundle, phase: Phase, lang: Lang, t: TFunction)
   const what = jobSummary(b.items, b.order.complaint, b.order.docLanguage);
   // Its paper, on the card (v0.30): the invoice once issued, else the quote of its lines.
   const inv = activeInvoice(b.invoices);
-  const doc: 'invoice' | 'quote' | null = inv ? 'invoice' : liveLines(b.items).some((i) => i.kind !== 'discount') ? 'quote' : null;
+  // v1.54 (the status audit, С8): «Смета» only when there is one to show — a line with its price (lines without one made a quote of «0.00»).
+  const doc: 'invoice' | 'quote' | null = inv ? 'invoice' : liveLines(b.items).some((i) => i.kind !== 'discount' && itemAmounts(i).gross > 0) ? 'quote' : null;
   // The customer's WhatsApp, when there is a number to write to.
   const wa = b.customer.whatsapp || b.customer.phone;
   // Whose it is (v0.81, the user's brief: «на карточке показать автомобиль, госномер и имя клиента, если оно указано»).

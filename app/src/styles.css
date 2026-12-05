@@ -5155,6 +5155,18 @@ html.kb .screen-bottom > .sticky-bar {
   user-select: none;
   animation: mg-fade-in var(--dur-2) ease both;
 }
+/* One column the screen's width (v1.53.1, the owner's iPhone recording of 05/12): left to size itself, the column took its
+   content's widest — the VIN typed by hand (the input's own 301 px) made the photo's view 415 px on a 390 px phone, «Save»
+   and the top right button 10–13 px past the edge; a note's photo with a long caption made it 850 px, the photo off to the
+   side. The PDF viewer has had it since v0.90; the camera and the video player are built the same way. */
+.viewer,
+.vp,
+.cam {
+  grid-template-columns: minmax(0, 1fr);
+}
+.viewer .cam-title {
+  flex: 1 1 auto;
+}
 .viewer button {
   font: inherit;
   -webkit-tap-highlight-color: transparent;
@@ -5319,6 +5331,8 @@ html.kb .viewer[data-typing] {
 .vin-type-input {
   flex: 1;
   min-width: 0;
+  /* Not the input's own width (about 20 characters — wider than a phone's field with its count): the row's. */
+  width: 100%;
   border: 0;
   outline: none;
   background: none;

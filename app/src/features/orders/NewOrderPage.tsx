@@ -401,7 +401,7 @@ const ComplaintBlock = memo(function ComplaintBlock({ complaint, onChange, car }
   return (
     <Box className="surface" p="md">
       <Textarea aria-label={t('order.complaint')} placeholder={t('order.complaintHint')} autosize minRows={2} value={complaint} onChange={(e) => onChange(e.currentTarget.value)} className="complaint-field" />
-      {/* v1.54: said aloud in Russian — written in English by the garage's AI */}
+      {/* v1.55: said aloud in Russian — written in English by the garage's AI */}
       <ComplaintAi value={complaint} onChange={onChange} car={car} />
     </Box>
   );

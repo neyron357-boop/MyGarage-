@@ -26,6 +26,7 @@ import { useAction, useLang, useScreenLiveQuery } from '../../ui/hooks';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
 import { jobDocs } from '../job/jobDocs';
 import { StatusTag } from '../job/phase';
+import { CustomerLineOf } from '../customers/CustomerLine';
 import { QtyCheckSheet } from '../job/QtyCheck';
 
 /*
@@ -283,6 +284,8 @@ function CustomerQuick({ chatId, quick, desk, at, opened, onClose, onFiles }: { 
   return (
     <>
       <Modal opened={opened} onClose={onClose} title={customer ? customer.name || t('wa.quick.title') : t('wa.quick.title')}>
+        {/* v1.54 (С6): the customer's line — what they owe, their cars here and what we wait for. */}
+        {customer && <CustomerLineOf customerId={customer.id} />}
         <div className="action-tiles" data-wa-quick>
           {tops.map((a) => (
             <button key={a.key} type="button" className="action-tile" onClick={close(a.run)} data-wa-quick-act={a.key}>

@@ -13,7 +13,7 @@ import { canRecord, clock, useRecorder } from '../../ui/recorder';
 import { AiMark } from '../ai/Ai';
 
 /**
- * The complaint said aloud (v1.54, the owner: «там, где жалоба клиента, нужно добавить голосовой ввод, чтобы я на русском всё это
+ * The complaint said aloud (v1.55, the owner: «там, где жалоба клиента, нужно добавить голосовой ввод, чтобы я на русском всё это
  * сказал, а там всё прописано было на английском, чётко»): «Сказать» — tap, tell it in Russian (or any language), «Готово»; the
  * garage's AI writes it for the job card in English, every point on a line of its own, after what the field holds. Typed in
  * Russian — «На английский» puts the field in English (with «Отменить»). Nothing is saved here: the sheet's «Сохранить» does.

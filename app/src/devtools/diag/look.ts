@@ -25,7 +25,9 @@ const WEIGHTS = new Set([400, 500, 600, 700, 800]);
 const ONCE: ReadonlySet<IssueKind> = new Set<IssueKind>(['tinyText', 'offScale', 'offWeight', 'smallTarget', 'spill']);
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'SVG', 'svg', 'CANVAS', 'VIDEO', 'NOSCRIPT', 'IFRAME', 'OPTION']);
 /** Not the app's look: the haptic labels and switch, the keyboard holder, the feedback tool, things hidden on purpose. */
-const SKIP_SEL = 'label[for="mg-haptic"], #mg-haptic, [data-fb-ui], .visually-hidden, .sr-only, [hidden], .mantine-VisuallyHidden-root';
+// v1.53.1: the iPhone's switch laid over a segment on purpose (ui/haptics.ts — the tap's click reaches the segment) is not
+// «something covering it» (five in the recording of 05/12).
+const SKIP_SEL = 'label[for="mg-haptic"], #mg-haptic, input.haptic-switch, [data-fb-ui], .visually-hidden, .sr-only, [hidden], .mantine-VisuallyHidden-root';
 const BUDGET_MS = 14;
 const MAX_LEAVES = 400;
 const MAX_CONTROLS = 200;
@@ -111,9 +113,19 @@ function topSheet(): Element | null {
   return ds[ds.length - 1] ?? null;
 }
 
+/**
+ * What is seen, in the coordinates of `getBoundingClientRect` — the visible area's place on the page less the page's scroll.
+ * Not `offsetTop` (v1.53.1, the owner's recording of 05/12): when an iPhone scrolls the page for a field low on the screen
+ * it says offsetTop 369 and the page's scroll 369 too, while the boxes are measured from the visible area's top (the sheet
+ * at 0) — the field typed in was «under the keyboard» three times though the finger was on it, and the scan left out
+ * everything above 369.
+ */
 function visibleArea(): Rect {
   const vv = window.visualViewport;
-  return vv ? { l: vv.offsetLeft, t: vv.offsetTop, r: vv.offsetLeft + vv.width, b: vv.offsetTop + vv.height } : { l: 0, t: 0, r: window.innerWidth, b: window.innerHeight };
+  if (!vv) return { l: 0, t: 0, r: window.innerWidth, b: window.innerHeight };
+  const l = vv.pageLeft - window.scrollX;
+  const t = vv.pageTop - window.scrollY;
+  return { l, t, r: l + vv.width, b: t + vv.height };
 }
 
 function scan(): void {
@@ -349,6 +361,9 @@ function lookAt(sheet: Element | null, screenEl: Element | null, t0: number): vo
       const x = area(cut(a.box, b.box));
       if (x < 24 || x < 0.25 * Math.min(aa, bb)) continue;
       if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      // v1.53.1: words scrolled under what stays put in the same list (the job's sticky tabs, a sheet's header and its bar of
+      // buttons) — hidden under it, not on top of each other (about 135 of the 151 in the recording of 05/12).
+      if (floating(a.el, b.el) || floating(b.el, a.el)) continue;
       report('overlap', a.el, cut(a.box, b.box), { bCls: classesOf(b.el), bSig: sigOf(b.el) }, sigOf(b.el));
     }
   }

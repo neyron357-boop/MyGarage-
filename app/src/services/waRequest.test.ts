@@ -267,7 +267,7 @@ describe('v1.30 (the owner’s note #34): a booking from the chat, and a request
   });
 });
 
-describe('v1.54 (the owner: «из WhatsApp босса… мульку и тексты с запросами… часто я пропускаю»): the boss’s chat, every request', () => {
+describe('v1.55 (the owner: «из WhatsApp босса… мульку и тексты с запросами… часто я пропускаю»): the boss’s chat, every request', () => {
   const BOSS = '971500000009@c.us';
   // A picture of a registration card, as WhatsApp gives its file (its bytes enough for the AI's look).
   const card = (n: number) => `data:image/jpeg;base64,${btoa(String.fromCharCode(...new Uint8Array(1200).fill(40 + n)))}`;
@@ -280,7 +280,7 @@ describe('v1.54 (the owner: «из WhatsApp босса… мульку и тек
     kept = new Map();
     was = (globalThis as { localStorage?: unknown }).localStorage;
     (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
-    // The boss is in the base as one of the garage's people (before v1.54 his chat was passed over then) — and the boss's chat set.
+    // The boss is in the base as one of the garage's people (before v1.55 his chat was passed over then) — and the boss's chat set.
     await db.employees.add({ id: uid(), name: 'Boss', role: 'manager', monthlySalaryFils: 0, phone: '+971500000009', active: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } as never);
     await saveSettings({ waAuto: { boss: { to: { chat: BOSS, name: 'Boss' } } } } as never);
     setClaimTransport(async () => true);
@@ -445,7 +445,7 @@ describe('v1.54 (the owner: «из WhatsApp босса… мульку и тек
   });
 });
 
-describe('v1.54: the job of a request — the car by its VIN, the owner by phone or by name, done by hand already', () => {
+describe('v1.55: the job of a request — the car by its VIN, the owner by phone or by name, done by hand already', () => {
   const VIN = '1HGCM82633A004352';
   const base = (over: Partial<ReturnType<typeof plan>> = {}) => ({ ...plan('70707'), options: false, lines: [{ titleEn: 'OIL FILTER', kind: 'part' as const }], ...over });
 

@@ -47,7 +47,7 @@ import { ensureChats, fetchChatMessages, loadChatRoles, loadPeople, onWaEvent, w
  * (`CONTEXT_MS`) — so a request said in two pieces is not lost; a lone picture after a job just made goes onto it (the
  * registration card). A request that says when the car comes is a booking: its job is in «Запись» on that day and time
  * (domain/waRequest.ts `bookingOf`); the same car's booked job gets the new time.
- * v1.54 (the owner: «из WhatsApp босса… каждый день часто… отправляет мульку и тексты с запросами… часто я пропускаю это, забываю
+ * v1.55 (the owner: «из WhatsApp босса… каждый день часто… отправляет мульку и тексты с запросами… часто я пропускаю это, забываю
  * прописать. Мне нужно, чтобы агент всё это за меня автоматически мониторил и создавал заказы. Точные заказы. Создавал карточки
  * автомобилей»): the boss's chat (`waAuto.boss`) is a source of requests whoever its number is in the base (an employee, a
  * customer — before, such a chat was passed over, or the boss became the car's customer), a group too; everything since the last
@@ -65,17 +65,17 @@ const BURST_MS = 30 * 60_000;
 /** v1.30: the messages before a piece, which made nothing yet, looked at with it — within this of its first one. */
 const CONTEXT_MS = 10 * 60_000;
 const SEEN_KEY = 'mygarage.waRequest.seen';
-/** v1.54: the boss's chat — everything since the last look, up to this far back. */
+/** v1.55: the boss's chat — everything since the last look, up to this far back. */
 const CATCH_MS = 3 * 86_400_000;
-/** v1.54: a piece of the boss's chat ends where it was quiet this long. */
+/** v1.55: a piece of the boss's chat ends where it was quiet this long. */
 const RUN_GAP_MS = 20 * 60_000;
-/** v1.54: the pictures a piece shows the AI — the boss's (several cars' cards), a customer's (a card's two sides). */
+/** v1.55: the pictures a piece shows the AI — the boss's (several cars' cards), a customer's (a card's two sides). */
 const BOSS_PICS = 4;
 const CHAT_PICS = 2;
-/** v1.54: a piece the AI or the network failed — looked at again, at most this many times. */
+/** v1.55: a piece the AI or the network failed — looked at again, at most this many times. */
 const TRIES = 3;
 const tries = new Map<string, number>();
-/** v1.54: the boss's chat as last read from the settings — its messages wake the look even when it is a group. */
+/** v1.55: the boss's chat as last read from the settings — its messages wake the look even when it is a group. */
 let bossChat: string | undefined;
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -145,7 +145,7 @@ const msgOf = (o: Pick<Order, 'fromChat'>) => o.fromChat?.msg.split('#')[0];
 const isOpen = (o: Order) => o.stage !== 'closed' && o.stage !== 'cancelled' && !o.archivedAt;
 const fold = (x: string) => x.toLowerCase().replace(/\s+/g, ' ').trim();
 
-/** v1.54: the customer a name of the messages is — only when the base has that name (or company) once. */
+/** v1.55: the customer a name of the messages is — only when the base has that name (or company) once. */
 async function customerNamed(name: string): Promise<string | undefined> {
   const n = fold(name);
   if (n.length < 3) return undefined;
@@ -154,35 +154,35 @@ async function customerNamed(name: string): Promise<string | undefined> {
 }
 
 export interface RequestJobOptions {
-  /** v1.54: the words as written (the complaint is the AI's English): a note of the job. */
+  /** v1.55: the words as written (the complaint is the AI's English): a note of the job. */
   said?: string;
-  /** v1.54: when the request was sent — the car's job opened by hand after it means it is done already. */
+  /** v1.55: when the request was sent — the car's job opened by hand after it means it is done already. */
   at?: number;
-  /** v1.54: the boss's chat — a car without a plate (its card or VIN said) is a car «Без номера». */
+  /** v1.55: the boss's chat — a car without a plate (its card or VIN said) is a car «Без номера». */
   plateless?: boolean;
 }
 
 /**
  * The job made of the request: in «Заявки» (a booking — in «Запись», v1.30), its lines, its labour charge and — original and
  * copy — two options. `booked` — a booking's time put on the job (a new one, or the same car's booked job moved). `card` — its
- * registration card (v1.54: its two sides, front first).
+ * registration card (v1.55: its two sides, front first).
  */
 export async function makeRequestJob(plan: RequestPlan, chat: Pick<WaChat, 'id' | 'name' | 'phone'>, forwarded: boolean, complaint: string, lastMsg: string, card?: Blob | Blob[], opts: RequestJobOptions = {}): Promise<{ orderId: string; number: number; merged?: boolean; added: number; booked?: boolean } | undefined> {
   const cards = Array.isArray(card) ? card : card ? [card] : [];
-  // No plate — no job (the board must know the car); v1.54: the boss's — its VIN or its card enough (a car «Без номера»).
+  // No plate — no job (the board must know the car); v1.55: the boss's — its VIN or its card enough (a car «Без номера»).
   if (!plan.plate && !(opts.plateless && (plan.vin || cards.length))) return undefined;
   // Made of these messages already (a device's second look, the same request again): not twice.
   const open = await db.orders.filter((o) => o.fromChat?.chat === chat.id && o.fromChat.msg === lastMsg).count();
   if (open) return undefined;
   const people = await loadPeople();
   const who = chatRole({ id: chat.id, phone: chat.phone, group: false }, people, await loadChatRoles());
-  // v1.54: the car by its VIN first (a plate misread by a digit is another car), then by its plate.
+  // v1.55: the car by its VIN first (a plate misread by a digit is another car), then by its plate.
   const byVin = plan.vin ? (await findVehiclesByVin(plan.vin, 1))[0] : undefined;
   const known = byVin ?? (plan.plate ? await findVehicleByPlate(plan.plate) : undefined);
   const theirs = known ? await db.orders.where('vehicleId').equals(known.vehicle.id).toArray() : [];
   // v0.98: the car has a job open (more parts said later, another forward about it): the lines go onto it — not a second job.
   const current = theirs.filter(isOpen).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-  // v1.54: done by hand already — a job of this car typed after the request was sent (closed since, or its lines typed): not again.
+  // v1.55: done by hand already — a job of this car typed after the request was sent (closed since, or its lines typed): not again.
   if (opts.at) {
     const byHand = (o: Order) => !o.fromChat && Date.parse(o.createdAt) >= opts.at! - 5 * 60_000;
     if (!current && theirs.some(byHand)) return undefined;
@@ -216,7 +216,7 @@ export async function makeRequestJob(plan: RequestPlan, chat: Pick<WaChat, 'id' 
     return { orderId: current.id, number: current.number, merged: true, added, ...(booked ? { booked } : {}) };
   }
   const person = whoOf({ phone: chat.phone, group: false }, people);
-  // A forwarded request: the chat's person passed it on — the car's owner is whom it names: v1.54 — by the phone written (the
+  // A forwarded request: the chat's person passed it on — the car's owner is whom it names: v1.55 — by the phone written (the
   // customer of that number, or a new one with it), else by a name the base has once; otherwise a new customer of that name.
   const customerId = !forwarded && person?.kind === 'customer' ? person.id : forwarded && !known && !plan.phone && plan.owner ? await customerNamed(plan.owner) : undefined;
   const order = await checkIn({
@@ -257,8 +257,8 @@ export async function makeRequestJob(plan: RequestPlan, chat: Pick<WaChat, 'id' 
 }
 
 /**
- * The car's registration card sent with the request (v0.98): its Mulkiya when it has none (v1.54: both sides, front first) — then
- * read on this device for its expiry and owner (services/mulkiya.ts) and its VIN (services/vinReader.ts — v1.54: with the garage's
+ * The car's registration card sent with the request (v0.98): its Mulkiya when it has none (v1.55: both sides, front first) — then
+ * read on this device for its expiry and owner (services/mulkiya.ts) and its VIN (services/vinReader.ts — v1.55: with the garage's
  * AI), in the background.
  */
 async function keepCards(vehicleId: string, cards: Blob[]): Promise<void> {
@@ -300,7 +300,7 @@ async function lookAtChat(chatId: string): Promise<void> {
     if (!chat || chat.self) return;
     const [people, roles, settings] = await Promise.all([loadPeople(), loadChatRoles(), getSettings()]);
     const auto = waAutoOf(settings.waAuto);
-    // v1.54: the boss's chat — requests come through it, whoever its number is in the base, a group too; the work group and the
+    // v1.55: the boss's chat — requests come through it, whoever its number is in the base, a group too; the work group and the
     // wash are never requests (the mechanics' talk goes to the jobs' notes — services/workNotes.ts).
     bossChat = auto.boss.to?.chat;
     const boss = bossChat === chatId;
@@ -314,7 +314,7 @@ async function lookAtChat(chatId: string): Promise<void> {
     const was = seen()[chatId] ?? 0;
     if (!last || last.t <= was) return;
     // The messages in a row (not ours), not looked at yet (v0.98: the time is the message's own, in ms; the voice notes are in
-    // it — the boss says what to do): a customer's chat — the last half hour; v1.54: the boss's — everything since the last look
+    // it — the boss says what to do): a customer's chat — the last half hour; v1.55: the boss's — everything since the last look
     // (up to three days; this device's first look — the last half hour, as before), in pieces, oldest first.
     const back = boss && was ? CATCH_MS : BURST_MS;
     const fresh = all.filter((m) => usable(m) && m.t > was && last.t - m.t <= back);
@@ -387,7 +387,7 @@ async function lookAtRun(chat: WaChat, work: boolean, boss: boolean, all: WaMess
   const before = carry ? await words(earlier, false) : await words(ctx, listen);
   const passed = pool.some((m) => m.fwd) || (carry && earlier.some((m) => m.fwd));
   if (!fresh.length || !worthAsking([...before, ...fresh].map((w) => w.line), models, { work, forwarded: passed, picture: [...(carry ? earlier : ctx), ...run].some((m) => m.type === 'image') })) return 'done';
-  // The pictures shown (v1.54: the boss's — up to four, the cards of several cars; numbered in the words as «[photo N]»).
+  // The pictures shown (v1.55: the boss's — up to four, the cards of several cars; numbered in the words as «[photo N]»).
   const shown: { m: WaMessage; image: { type: string; data: string } }[] = [];
   for (const m of [...(carry ? earlier : ctx), ...run].filter((x) => x.type === 'image').slice(-(boss || work ? BOSS_PICS : CHAT_PICS))) {
     const image = await pictureOf(m, boss ? 1600 : 1280);
@@ -417,10 +417,10 @@ async function lookAtRun(chat: WaChat, work: boolean, boss: boolean, all: WaMess
   let any = false;
   for (const [k, plan] of plans.entries()) {
     // The registration card goes onto the car (its own file, not the AI's small copy): the pictures the AI said are its card —
-    // v1.54; before, the last picture when it said «registration».
+    // v1.55; before, the last picture when it said «registration».
     const cardMsgs = plan.cards.length ? plan.cards.map((c) => shown[c - 1]?.m).filter((m): m is WaMessage => !!m) : plan.registration && shown.length ? [shown[shown.length - 1].m] : [];
     const cards = (await Promise.all(cardMsgs.map((m) => waFileBlob(m).catch(() => undefined)))).filter((b): b is File => !!b);
-    // v1.54: the AI's English complaint of this car — the words as written beside it, a note (one car); several cars — each its own.
+    // v1.55: the AI's English complaint of this car — the words as written beside it, a note (one car); several cars — each its own.
     const complaint = plan.complaint || (plans.length === 1 ? raw : '');
     const made = await makeRequestJob(plan, chat, relay, complaint, k ? `${end.id}#${k + 1}` : end.id, cards, { said: plans.length === 1 ? raw : '', at: run[0].t, plateless: boss });
     if (!made) continue;
@@ -452,7 +452,7 @@ export async function catchUpRequests(now = Date.now()): Promise<number> {
   if (!waReady()) return 0;
   await ensureChats();
   const was = seen();
-  // v1.54: the boss's chat first and whoever wrote last (the manager's «ok» after the boss's card — the card still to be made a
+  // v1.55: the boss's chat first and whoever wrote last (the manager's «ok» after the boss's card — the card still to be made a
   // job), three days back; a group too.
   const boss = (bossChat = waAutoOf((await getSettings()).waAuto).boss.to?.chat);
   const bossRow = boss ? waStore().chats.find((c) => c.id === boss && c.last && now - c.last.t < CATCH_MS && c.last.t > (was[c.id] ?? 0)) : undefined;
@@ -486,7 +486,7 @@ export function startWaRequests() {
     const e = ev as WaEvent;
     // WhatsApp ready (the app opened before it was): what came while nothing was open.
     if (e.t === 'state' && e.state.phase === 'ready') catchUp();
-    // (v1.54: the boss's chat may be a group — the other groups are never requests)
+    // (v1.55: the boss's chat may be a group — the other groups are never requests)
     if (e.t !== 'msg' || e.msg.me || !e.chat || e.chat.self || (e.chat.group && e.chat.id !== bossChat)) return;
     const id = e.chat.id;
     clearTimeout(timers.get(id));

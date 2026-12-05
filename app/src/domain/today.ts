@@ -54,7 +54,7 @@ export interface Task {
 }
 
 export interface OpenJob {
-  order: Pick<Order, 'id' | 'vehicleId' | 'customerId' | 'promisedReadyAt' | 'stageChangedAt' | 'bookedFor'> & Partial<Pick<Order, 'bookingRemindedAt'>>;
+  order: Pick<Order, 'id' | 'vehicleId' | 'customerId' | 'promisedReadyAt' | 'stageChangedAt' | 'bookedFor'> & Partial<Pick<Order, 'bookingRemindedAt' | 'stage'>>;
   phase: Phase;
   /** The customer can be written to (a booking reminded the evening before). */
   hasPhone?: boolean;
@@ -196,8 +196,9 @@ export function todayTasks(input: TodayInput): Task[] {
       if (day > today) continue;
       tasks.push({ ...base, kind: 'outsource', key: `outsource:${i.id}`, at: `${day}T00:00:00.000Z`, late: day < today, itemId: i.id, supplierId: out.supplierId });
     }
-    // Ready and not collected for a day.
-    if ((j.phase === 'out' || j.phase === 'pay') && since(o.stageChangedAt) >= input.alertHours)
+    // Ready and not collected for a day — a car still here (v1.54, the status audit З8: a car gone, its invoice changed by a credit
+    // note and paid, came back as «Готова · ждёт»).
+    if ((j.phase === 'out' || j.phase === 'pay') && o.stage !== 'delivered' && since(o.stageChangedAt) >= input.alertHours)
       tasks.push({ ...base, kind: 'collect', key: `collect:${o.id}`, at: o.stageChangedAt, late: since(o.stageChangedAt) >= input.alertHours * 3 });
     const open = j.debts.filter((d) => d.status === 'open');
     if (j.account && open.length) {

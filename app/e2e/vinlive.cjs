@@ -1,5 +1,5 @@
 /*
- * The VIN read off the garage's own photos (v1.54.1, the owner: «Возьми реальные фото из сервера» — after «каждый третий VIN-код
+ * The VIN read off the garage's own photos (v1.55.1, the owner: «Возьми реальные фото из сервера» — after «каждый третий VIN-код
  * считается неправильным… пару цифр, пару букв»): every photo of a VIN plate or label and of a Mulkiya side kept on this computer's
  * server, read as the app reads it — the phone's reader (`readPhoto`), the garage's AI (`aiVinOfPhoto`, the server's own question
  * with this computer's key), and the two together (`pickVin`) — against the VIN in the car's card. Each car too, as its card's
