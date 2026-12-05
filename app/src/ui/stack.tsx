@@ -249,10 +249,34 @@ export function useScreenTitle() {
 
 /* ---------------- Animation helpers ---------------- */
 
+/*
+ * The stack's own animations, by element (v1.54.1, the owner's iPhone recording of 05/12: «Фото номера» → «Новый заказ»
+ * 0.3–0.4 s before the screen moved). Clearing a screen asked it for its animations (`getAnimations()`) — which brings its
+ * style up to date first: the screen just made, the board under it, all of it, in the middle of starting the move. The
+ * stack cancels only what it started itself, and knows that without asking.
+ */
+const running = new WeakMap<Element, Set<Animation>>();
+function track(el: Element, a: Animation): Animation {
+  let set = running.get(el);
+  if (!set) running.set(el, (set = new Set()));
+  set.add(a);
+  const off = () => set!.delete(a);
+  a.addEventListener('finish', off);
+  a.addEventListener('cancel', off);
+  return a;
+}
+/** What the stack started on this element, stopped (nothing is read from the page). */
+function cancelOwn(el: Element | null | undefined): void {
+  const set = el && running.get(el);
+  if (!set) return;
+  for (const a of [...set]) a.cancel();
+  set.clear();
+}
+
 function slide(el: HTMLElement | null | undefined, from: string, to: string, ms: number, easing = EASE): Promise<void> {
   if (!el) return Promise.resolve();
   el.style.transform = from;
-  const a = el.animate([{ transform: from }, { transform: to }], { duration: ms, easing, fill: 'forwards' });
+  const a = track(el, el.animate([{ transform: from }, { transform: to }], { duration: ms, easing, fill: 'forwards' }));
   return a.finished.then(
     () => {
       el.style.transform = to === 'none' ? '' : to;
@@ -265,7 +289,7 @@ function slide(el: HTMLElement | null | undefined, from: string, to: string, ms:
 function fade(el: Element | null | undefined, from: number, to: number, ms: number, easing = EASE): Promise<void> {
   if (!(el instanceof HTMLElement)) return Promise.resolve();
   el.style.opacity = String(from);
-  const a = el.animate([{ opacity: from }, { opacity: to }], { duration: ms, easing, fill: 'forwards' });
+  const a = track(el, el.animate([{ opacity: from }, { opacity: to }], { duration: ms, easing, fill: 'forwards' }));
   return a.finished.then(
     () => {
       el.style.opacity = to ? String(to) : '';
@@ -463,14 +487,14 @@ export function PhoneStack({ render, onTop }: { render: Render; onTop?: (locatio
     const outLeaves = !!a.outId && !modelRef.current.entries.some((e) => e.id === a.outId);
     let cancelled = false;
     const clear = (s: HTMLElement) => {
-      s.getAnimations().forEach((x) => x.cancel());
+      cancelOwn(s);
       s.style.visibility = '';
       s.style.transform = '';
       s.style.opacity = '';
       s.classList.remove('moving');
       const d = dimOf(s);
       if (d) {
-        d.getAnimations().forEach((x) => x.cancel());
+        cancelOwn(d);
         d.style.opacity = '';
       }
     };
@@ -496,7 +520,8 @@ export function PhoneStack({ render, onTop }: { render: Render; onTop?: (locatio
     }
     // Both screens take part: the one leaving or covered stays visible meanwhile.
     for (const s of [inEl, outEl]) if (s) s.style.visibility = 'visible';
-    const w = rootRef.current?.clientWidth || window.innerWidth;
+    // The phone's stack is the window's width: not measured (`clientWidth` laid out the screen just made, mid-move — v1.54.1).
+    const w = window.innerWidth;
     void (async () => {
       if (a.kind === 'push' || a.kind === 'present') {
         inEl.style.transform = a.kind === 'push' ? 'translate3d(100%,0,0)' : 'translate3d(0,100%,0)';

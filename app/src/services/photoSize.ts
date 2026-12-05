@@ -1,3 +1,5 @@
+import { encodeJpegs } from './jpegEncode';
+
 /**
  * A photo with its long side at `side` px (decoded off the main thread); none when it is that small already, or the
  * browser cannot read it. Used for a card's photo (1080 px — sharp across a phone, a third of the original's bytes):
@@ -12,18 +14,8 @@ export async function shrinkPhoto(blob: Blob, side: number): Promise<Blob | unde
       bmp.close();
       return undefined;
     }
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(bmp.width * scale);
-    canvas.height = Math.round(bmp.height * scale);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return undefined;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-    bmp.close();
-    const out = (await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.82))) ?? undefined;
-    // Safari keeps a canvas's memory until it is emptied.
-    canvas.width = 0;
-    canvas.height = 0;
+    // Drawn and written off the page where the browser can (v1.54.1, services/jpegEncode.ts).
+    const [out] = await encodeJpegs(bmp, [{ w: Math.round(bmp.width * scale), h: Math.round(bmp.height * scale), q: 0.82 }], () => createImageBitmap(blob));
     return out;
   } catch {
     return undefined;
