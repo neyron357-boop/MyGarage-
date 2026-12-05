@@ -9,30 +9,29 @@ describe('the board view on this device', () => {
   });
 
   it('keeps the order the user dragged, «Все» first, every tab once', () => {
-    const dragged = ['archive', 'debts', 'price', 'look', 'wait', 'work', 'pay', 'out', 'booked'];
+    const dragged = ['archive', 'debts', 'mech', 'me', 'client', 'supplier', 'away'];
     const v = normalizeBoardView({ order: [dragged[0], 'all', ...dragged.slice(1), 'debts', 'nope'], size: 'compact' });
-    // v0.70: the manager's tabs, unknown to an order kept before, come right after «Все».
-    expect(v.order).toEqual(['all', 'inwork', 'waiting', 'requests', ...dragged]);
+    expect(v.order).toEqual(['all', ...dragged]);
     expect([...v.order].sort()).toEqual([...BOARD_TABS].sort());
     expect(v.size).toBe('compact');
   });
 
   it('a tab the stored order does not know goes after its neighbour', () => {
-    // An order saved before "out" existed: it comes right after "pay".
-    const v = normalizeBoardView({ order: ['all', 'debts', 'look', 'price', 'wait', 'work', 'pay', 'booked', 'archive'] });
-    expect(v.order.indexOf('out')).toBe(v.order.indexOf('pay') + 1);
+    // An order saved before «Поставщик» existed: it comes right after «Клиент».
+    const v = normalizeBoardView({ order: ['all', 'me', 'client', 'mech', 'away', 'debts', 'archive'] });
+    expect(v.order.indexOf('supplier')).toBe(v.order.indexOf('client') + 1);
   });
 
-  it('«Все» and «Архив» are never hidden (v0.70: «Долги» may be)', () => {
-    expect(normalizeBoardView({ hidden: ['all', 'debts', 'archive', 'booked', 'booked', 'pay'] }).hidden).toEqual(['debts', 'booked', 'pay']);
+  it('«Все» and «Архив» are never hidden («Долги» may be)', () => {
+    expect(normalizeBoardView({ order: [...BOARD_TABS], hidden: ['all', 'debts', 'archive', 'away', 'away', 'mech'] }).hidden).toEqual(['debts', 'away', 'mech']);
   });
 
-  it('v0.70: a board kept before — the few tabs at once; one kept since — as the manager left it', () => {
-    const before = normalizeBoardView({ order: ['all', 'look', 'price', 'wait', 'work', 'pay', 'out', 'booked', 'debts', 'archive'], hidden: [], size: 'large' });
-    expect(before.order.filter((k) => !before.hidden.includes(k))).toEqual(['all', 'inwork', 'waiting', 'requests', 'archive']);
-    const since = normalizeBoardView({ order: before.order, hidden: ['look'], size: 'large' });
-    expect(since.hidden).toEqual(['look']);
-    expect(DEFAULT_VIEW.order.filter((k) => !DEFAULT_VIEW.hidden.includes(k))).toEqual(['all', 'inwork', 'waiting', 'requests', 'archive']);
+  it('v1.52: a board kept before (the manager’s tabs and the steps) — afresh: every tab by whose move it is, «Долги» left out', () => {
+    const before = normalizeBoardView({ order: ['all', 'inwork', 'waiting', 'requests', 'look', 'price', 'debts', 'archive'], hidden: ['look', 'debts'], size: 'large' });
+    expect(before.order.filter((k) => !before.hidden.includes(k))).toEqual(['all', 'me', 'client', 'supplier', 'mech', 'away', 'archive']);
+    const since = normalizeBoardView({ order: before.order, hidden: ['supplier'], size: 'large' });
+    expect(since.hidden).toEqual(['supplier']);
+    expect(DEFAULT_VIEW.order.filter((k) => !DEFAULT_VIEW.hidden.includes(k))).toEqual(['all', 'me', 'client', 'supplier', 'mech', 'away', 'archive']);
   });
 
   it('opens in rows (design/calm): «large» kept before v2 was the old default; chosen since, it stays', () => {

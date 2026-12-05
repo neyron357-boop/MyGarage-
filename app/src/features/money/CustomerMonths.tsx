@@ -15,7 +15,7 @@ import { haptic } from '../../ui/haptics';
 import { useAction, useLang, useScreenLiveQuery } from '../../ui/hooks';
 import { LazySheet, SheetFor } from '../../ui/lazy';
 import { StatementSheet } from './Statement';
-import { PHASE_META, PhaseTag } from '../job/phase';
+import { metaOf, StatusTag } from '../job/phase';
 import { customerName } from './Debts';
 import { EntrySheet, type EntryPreset } from './MoneyEntry';
 
@@ -54,8 +54,8 @@ function WorkRow({ w, view, onHistory }: { w: MonthWork; view: WorkMonthsView; o
   const jobId = w.orderId ?? h?.orderId;
   const route = jobId ? `/orders/${jobId}` : undefined;
   const open = () => (route ? navigate(route) : h && onHistory(h));
-  const phase = w.kind === 'open' ? job?.phase : undefined;
-  const meta = phase ? PHASE_META[phase] : undefined;
+  const status = w.kind === 'open' ? job?.status : undefined;
+  const meta = status ? metaOf(status) : undefined;
   const [Icon, color] = meta ? [meta.icon, meta.color] : w.kind === 'history' ? [IconFileInvoice, 'gray'] : [IconCar, 'cobalt'];
   const numbers = [job ? `№${job.order.number}` : '', w.number && w.number !== `Job #${job?.order.number}` ? w.number : '', w.kind === 'history' ? t('months.before') : ''].filter(Boolean).join(' · ');
   return (
@@ -74,7 +74,7 @@ function WorkRow({ w, view, onHistory }: { w: MonthWork; view: WorkMonthsView; o
       subtitle={
         <Stack gap={2} align="flex-start">
           <PlateLine plate={v?.plate}>{numbers}</PlateLine>
-          {phase && <PhaseTag phase={phase} />}
+          {status && <StatusTag status={status} />}
         </Stack>
       }
       right={

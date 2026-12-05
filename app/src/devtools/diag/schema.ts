@@ -127,7 +127,8 @@ export const SCREEN_TABS = ['main', 'notes', 'chat', 'book', 'cash', 'expenses',
 
 export const SHEETS = ['quickAdd', 'lineSheet', 'priceSheet', 'customerSheet', 'buySheet', 'askSheet', 'confirm', 'sheet'] as const;
 
-export const BOARD_TABS = ['all', 'inwork', 'waiting', 'requests', 'booked', 'pay', 'archive', 'debts'] as const;
+// v1.52: whose move it is (domain/jobStatus.ts) — the names before it kept for the recordings made then.
+export const BOARD_TABS = ['all', 'me', 'client', 'supplier', 'mech', 'away', 'inwork', 'waiting', 'requests', 'booked', 'pay', 'archive', 'debts'] as const;
 export const QA_KINDS = ['auto', 'part', 'labor', 'service'] as const;
 
 /** What a tapped thing is. */

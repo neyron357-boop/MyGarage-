@@ -13,13 +13,15 @@ import { useNavigate } from 'react-router-dom';
 import { db } from '../../db/db';
 import { dayLong, dayShort } from '../../domain/dates';
 import { lastChange, leftBoardAt, type Phase } from '../../domain/flow';
-import { BOARD_STATUSES, boardPlaceOf, boardStatusOf, customersWithMany, PLACE_PHASE, STATUS_PHASE, type BoardPlace, type BoardStatus } from '../../domain/boardStatus';
+import { customersWithMany } from '../../domain/boardStatus';
+import { HOLD_REASONS, TURN_TABS, type HoldReason, type JobStatus, type TurnTab } from '../../domain/jobStatus';
+import { nowIso } from '../../domain/dates';
 import { haptic } from '../../ui/haptics';
 import { notifications } from '@mantine/notifications';
 import { formatPhone } from '../../domain/phone';
 import { coverIndex } from '../../services/cover';
 import { loadDebtors } from '../../services/debts';
-import { archiveJob, phaseOf, setBoardStatus } from '../../services/flow';
+import { archiveJob, phaseOf, setBoardStatus, setHold, statusOf } from '../../services/flow';
 import { bundleAmountDue, loadOrderBundles, loadRowBundles, prefetchBundle, type OrderBundle } from '../../services/orders';
 import { useBoardView, type BoardTab } from '../../ui/boardView';
 import { EmptyState, List, ListRow, MediaImage, Money, PageHeader, PersonAvatar, PageSkeleton, PlateText, SearchField, StickyBar, undoToast, type TabItem } from '../../ui/components';
@@ -32,12 +34,12 @@ import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks
 import { LazySheet } from '../../ui/lazy';
 import { checkForUpdate } from '../../ui/pwa';
 import { usePullRefresh } from '../../ui/pullRefresh';
-import { PHASE_META, PhaseTag, usePhaseGlow } from '../job/phase';
+import { HOLD_META, PHASE_META, StatusTag, TURN_META, useMetaGlow } from '../job/phase';
 import { DebtorList } from '../money/Debts';
 import { InsecureWarning } from './BoardNotices';
 import { BoardViewSheet } from './BoardViewSheet';
 import { DeskBoard } from './DeskBoard';
-import { BOARD_STEPS as STEPS, isBoardStep as isStep, jobAmount, jobTotal } from './jobFacts';
+import { jobAmount, jobTotal } from './jobFacts';
 import { JobRow, type RowSwipe } from './JobRow';
 import { useMoreRows } from '../../ui/moreRows';
 import { TodayBell } from './TodayBell';
@@ -86,38 +88,19 @@ async function loadClosed() {
   return ((await loadRowBundles(orders)).filter(Boolean) as OrderBundle[]).filter((b) => !(bundleAmountDue(b) > 0));
 }
 
-/** v0.70: the tabs the manager puts jobs in — «В работе», «Ожидание», «Заявки» (domain/boardStatus.ts). */
-type StatusTab = 'inwork' | 'waiting' | 'requests';
 /** v1.19: a customer's own tab (`c:<id>`) — the customer with two jobs or more on the board. */
-type Filter = 'all' | 'archive' | 'debts' | StatusTab | Phase | `c:${string}`;
+type Filter = 'all' | 'archive' | 'debts' | TurnTab | `c:${string}`;
 const customerTab = (f: string): string | undefined => (f.startsWith('c:') ? f.slice(2) : undefined);
-const STATUS_OF: Record<StatusTab, BoardStatus> = { inwork: 'work', waiting: 'wait', requests: 'request' };
-const TAB_OF: Record<BoardStatus, StatusTab> = { work: 'inwork', wait: 'waiting', request: 'requests' };
-const isStatusTab = (k: string): k is StatusTab => k in STATUS_OF;
-/**
- * The tabs on top of a phone's board (v1.15, the owner's note of 29/11: «Добавить наверху вкладки: букинг, архивы и оплата»): all
- * the cars, those booked, those to be paid, the archive — one tap; the rest of the lists stay under «Фильтры».
- */
-const QUICK_STEPS: Filter[] = ['booked', 'pay'];
+const isTurnTab = (k: string): k is TurnTab => (TURN_TABS as string[]).includes(k);
 /*
- * v1.19 (the owner: «если заказы ждут оплаты — только во вкладке «Оплата»; можно вообще убрать «Все» — заказы в своих вкладках»;
- * «чтобы можно было менять статусы и каждый отображался в своей вкладке правильно»): on top of a phone's board — «Все» (every
- * car but those awaiting their money), its places «В работе · Ожидание · Заявки · Запись · Оплата» (domain/boardStatus.ts
- * `boardPlaceOf`: each job in exactly one), «Архив» last. «Заявки» is there while it has cars.
- * v1.30 (the owner's note #34, 02/12: «размести вкладки клиентов как-то отдельно, появление как-то по-другому… где вкладка
- * букинг»): «Запись» always (an empty one was gone from the row, and the bookings with it); the customers with two jobs or
- * more — a row of their own under the places, each a person (initials, name, how many), as the mechanics on a job.
+ * v1.52 (the status audit 05/12 — «Чей ход»; the owner: «чего ждём и от кого», «заявка и запись — одно: машины ещё нет»): on
+ * top of a phone's board — «Все» (every car but those awaiting their money — v1.19: «если заказы ждут оплаты — не показывать их
+ * во «Все»»), whose move it is «Мне · Клиент · Поставщик · Механики · Машины нет» (domain/jobStatus.ts: each job in exactly one;
+ * «Поставщик» while it has cars), «Архив» last. v1.30: the customers with two jobs or more — a row of their own under them.
  */
-const QUICK_PLACES: { tab: Filter; place: BoardPlace; always?: true }[] = [
-  { tab: 'inwork', place: 'work', always: true },
-  { tab: 'waiting', place: 'wait', always: true },
-  { tab: 'requests', place: 'request' },
-  { tab: 'booked', place: 'booked', always: true },
-  { tab: 'pay', place: 'pay', always: true },
-];
-const QUICK_TABS: Filter[] = ['all', ...QUICK_PLACES.map((p) => p.tab), 'archive'];
+const QUICK_TABS: Filter[] = ['all', ...TURN_TABS, 'archive'];
 
-type Job = { b: OrderBundle; phase: Phase };
+type Job = { b: OrderBundle; phase: Phase; st: JobStatus };
 
 /**
  * The archive on a PC (v0.41): one table — the day each job left the board, its number, the car, its customer, where
@@ -170,7 +153,7 @@ function DeskArchive({ jobs, byHand, covers, onBack }: { jobs: Job[]; byHand: Se
     },
     { key: 'plate', label: t('desk.col.plate'), cell: (j) => <PlateText plate={j.b.vehicle.plate} size="xs" />, width: 150 },
     { key: 'customer', label: t('desk.col.customer'), cell: (j) => <span className="dt-clip">{who(j)}</span>, sort: who },
-    { key: 'step', label: t('desk.col.step'), cell: (j) => <PhaseTag phase={j.phase} />, sort: (j) => t(`job.phase.${j.phase}`), width: 150 },
+    { key: 'step', label: t('desk.col.step'), cell: (j) => <StatusTag status={j.st} />, sort: (j) => t(`status.kind.${j.st.kind}`), width: 150 },
     { key: 'amount', label: t('desk.col.amount'), cell: (j) => (amount(j) > 0 ? <Money fils={amount(j)} fw={600} /> : null), sort: amount, desc: true, align: 'right', nowrap: true, width: 150 },
     {
       key: 'back',
@@ -311,31 +294,28 @@ export function BoardPage() {
     return seen && seen > changed ? seen : changed;
   };
   const fresh = (x: Job, y: Job) => recency(y).localeCompare(recency(x));
-  const all: Job[] = (data?.bundles ?? []).map((b) => ({ b, phase: phaseOf(b) })).filter((j) => STEPS.includes(j.phase));
+  // v1.52: each job with its one status (domain/jobStatus.ts) — on the board while it has a tab (gone with money, closed — not).
+  const now = nowIso();
+  const all: Job[] = (data?.bundles ?? []).map((b) => ({ b, phase: phaseOf(b), st: statusOf(b, now) })).filter((j) => !!j.st.tab);
   const jobs = all.filter((j) => !j.b.order.archivedAt).sort(fresh);
   // The archive: the jobs taken off by hand, the latest taken off first.
   const archived = all.filter((j) => !!j.b.order.archivedAt).sort((x, y) => leftBoardAt(y.b.order).localeCompare(leftBoardAt(x.b.order)));
-  const count = (p: Phase) => jobs.filter((j) => j.phase === p).length;
-  // A step is a tab while it has cars and is not left out («Вид»); the one picked counts only while it is a tab.
   const hidden = new Set<string>(view.hidden);
-  const stepShown = (p: Phase) => count(p) > 0 && !hidden.has(p);
-  // v1.15: «Запись» and «Оплата» are tabs on top of a phone's board — picked, they stay, with cars or none
-  const phaseFilter = isStep(filter) && (stepShown(filter) || (mobile && QUICK_STEPS.includes(filter))) ? filter : undefined;
-  // v0.70: a tab of the manager's (shown unless left out in «Вид») — its jobs, wherever their step is.
-  const statusFilter = isStatusTab(filter) && !hidden.has(filter) ? STATUS_OF[filter] : undefined;
-  const statusOf = (j: Job) => boardStatusOf(j.b.order, j.phase);
-  const statusCount = (s: BoardStatus) => jobs.filter((j) => statusOf(j) === s).length;
-  // v1.19: where each job is on a phone's board — one place each, awaiting its money only in «Оплата».
-  const placeOf = (j: Job) => boardPlaceOf(j.b.order, j.phase);
-  const placeCount = (p: BoardPlace) => jobs.filter((j) => placeOf(j) === p).length;
-  const placeTab = mobile ? QUICK_PLACES.find((p) => p.tab === filter)?.place : undefined;
+  // Whose move it is (v1.52): a tab each, left out in «Вид» when not wanted; «Поставщик» shows while it has cars.
+  const tabCount = (k: TurnTab) => jobs.filter((j) => j.st.tab === k).length;
+  const lateCount = (k: TurnTab) => jobs.filter((j) => j.st.tab === k && j.st.late).length;
+  const turnShown = (k: TurnTab) => !hidden.has(k) && (k !== 'supplier' || tabCount(k) > 0);
+  const turnTab = isTurnTab(filter) && !hidden.has(filter) ? filter : undefined;
+  // «Все» (v1.19): without the jobs awaiting their money — they are the customer's move, under «Клиент».
+  const inAll = (j: Job) => j.st.kind !== 'waitPay';
   // v1.19: the customers with two jobs or more — a tab each (no name nor phone — not a customer to group by).
   const many = customersWithMany(jobs, (j) => (j.b.customer.name.trim() || j.b.customer.companyName?.trim() || j.b.customer.phone ? j.b.order.customerId : undefined));
   const customerNow = customerTab(filter);
   const customerJobs = customerNow ? many.find((c) => c.customerId === customerNow)?.jobs : undefined;
-  // Picking jobs to put in a tab (v0.70): «Выбрать» in the head, then the tab at the foot.
+  // Picking jobs (v0.70; v1.52 — to say why they stand, or that the car is not here): «Выбрать» in a card's menu, then the foot.
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const [holdOpen, setHoldOpen] = useState(false);
   const pick = useCallback((id: string) => {
     haptic('selection');
     setPicked((p) => {
@@ -358,33 +338,39 @@ export function BoardPage() {
     setPicking(false);
     setPicked(new Set());
   };
-  const putIn = (s: BoardStatus) =>
+  const holdAll = (reason: HoldReason) =>
     void run(async () => {
-      const n = await setBoardStatus([...picked], s);
+      setHoldOpen(false);
+      for (const id of picked) await setHold(id, reason);
       haptic('success');
-      notifications.show({ color: 'green', message: t('board.movedTo', { n, tab: t(`board.statusOne.${s}`) }) });
+      notifications.show({ color: 'green', message: t('status.holdMany', { n: picked.size, why: t(`status.hold.${reason}`) }) });
       endPick();
     });
-  // On a PC every step is in its strip (v0.42): one picked counts while it has cars, whatever «Вид» leaves out on a phone.
-  const deskStep = !mobile && isStep(filter) && count(filter) > 0 ? filter : undefined;
-  // Its last car gone, or the step left out: the board is back on «Все» (and stays there when a car comes).
-  const lost = !!data && ((isStep(filter) && !(mobile ? phaseFilter : deskStep)) || (isStatusTab(filter) && !mobile) || (!!customerNow && !customerJobs));
+  const awayAll = () =>
+    void run(async () => {
+      const n = await setBoardStatus([...picked], 'request');
+      haptic('success');
+      notifications.show({ color: 'green', message: t('board.movedTo', { n, tab: t('status.turn.away') }) });
+      endPick();
+    });
+  // Its tab left out in «Вид», or the customer's last job gone: the board is back on «Все».
+  const lost = !!data && ((isTurnTab(filter) && !turnTab) || (!!customerNow && !customerJobs));
   useEffect(() => {
     if (lost) setFilter(home);
   }, [lost, home]);
-  // A step picked: the screen glows in its colours, as a job on that step does (debts — in red).
+  // A tab picked: the screen glows in its colours (debts — in red).
   const glowRef = useRef<HTMLSpanElement>(null);
-  usePhaseGlow(glowRef, debtsTab ? 'debt' : placeTab ? PLACE_PHASE[placeTab] : statusFilter ? STATUS_PHASE[statusFilter] : phaseFilter);
+  useMetaGlow(glowRef, debtsTab ? PHASE_META.debt : turnTab ? TURN_META[turnTab] : undefined);
   // The tabs are pages (v0.68, the user: «свайпы должны быть между этими вкладками»): a sideways swipe — the next tab, in
   // the strip's order; past the first or the last — the tab bar's place beside the board (as Money's pages). A card's
   // own swipes stay at its edges.
-  const tabOrder = view.order.filter((k) => k === 'all' || k === 'archive' || ((k === 'debts' || isStatusTab(k)) && !hidden.has(k)) || (isStep(k) && stepShown(k)));
-  const tabNow = archive ? 'archive' : debtsTab ? 'debts' : customerJobs ? filter : placeTab ? filter : statusFilter ? TAB_OF[statusFilter] : (phaseFilter ?? 'all');
+  const tabOrder = view.order.filter((k) => k === 'all' || k === 'archive' || (k === 'debts' && !hidden.has(k)) || (isTurnTab(k) && turnShown(k)));
+  const tabNow = archive ? 'archive' : debtsTab ? 'debts' : customerJobs ? filter : (turnTab ?? 'all');
   // v0.81: the filters are a sheet, not a strip — a sideways swipe on the board is the tab bar's (Money beside it).
   const sw = useTabSwipe(mobile ? [tabNow] : tabOrder, tabNow, (v) => setFilter(v as Filter), (dir) => void stepMainTab(navigate, hintNavigation, '/', dir));
   // v1.13 (the garage's board: 69 cars): on a phone the cards in sight first, the next ones as the end comes near — all of
   // them made and laid out before the first frame were most of the app's start.
-  const inTab = customerJobs ? customerJobs.length : placeTab ? placeCount(placeTab) : statusFilter ? statusCount(statusFilter) : phaseFilter ? count(phaseFilter) : jobs.length;
+  const inTab = customerJobs ? customerJobs.length : turnTab ? tabCount(turnTab) : jobs.filter(inAll).length;
   const rows = useMoreRows(inTab, `${tabNow}|${compact}`, compact ? 24 : 10);
   // The tab picked is seen in its row (v1.20.3, design audit 01/12, Д3): «Архив» — the row's last — picked from «Фильтры» sat
   // past the screen's edge, and nothing on the board said where one was. Its row slides to it (sideways only).
@@ -412,7 +398,7 @@ export function BoardPage() {
   if (!data) return <PageSkeleton />;
   const { bundles, covers } = data;
   const closed = live?.closed;
-  const done: Job[] = (closed ?? []).map((b) => ({ b, phase: phaseOf(b) }));
+  const done: Job[] = (closed ?? []).map((b) => ({ b, phase: phaseOf(b), st: statusOf(b, now) }));
 
   // A swipe left: off the board (with Undo), or — in the archive — back on it.
   const toArchive = (b: OrderBundle): RowSwipe => ({
@@ -438,16 +424,15 @@ export function BoardPage() {
   // «Долги», «Архив» — a PC's bar, a phone's «Фильтры» (v0.81: no strip on a phone).
   const tabItem = (k: BoardTab): TabItem | null => {
     // (v1.19: without the jobs awaiting their money — they are under «Оплата»)
-    if (k === 'all') return { value: 'all', label: t('board.all'), count: jobs.filter((j) => j.phase !== 'pay').length };
+    if (k === 'all') return { value: 'all', label: t('board.all'), count: jobs.filter(inAll).length };
     if (k === 'debts') return hidden.has('debts') ? null : { value: 'debts', label: t('board.tabDebts'), count: owing || undefined, color: PHASE_META.debt.color, icon: IconUserDollar };
-    if (isStatusTab(k)) {
-      if (hidden.has(k)) return null;
-      const s = STATUS_OF[k];
-      const m = PHASE_META[STATUS_PHASE[s]];
-      return { value: k, label: t(`board.status.${s}`), count: statusCount(s) || undefined, color: m.color, icon: m.icon };
+    if (isTurnTab(k)) {
+      if (!turnShown(k)) return null;
+      const m = TURN_META[k];
+      return { value: k, label: t(`status.turn.${k}`), count: tabCount(k) || undefined, color: m.color, icon: m.icon };
     }
     if (k === 'archive') return { value: 'archive', label: t('board.archive'), count: archived.length || undefined, icon: IconArchive };
-    return isStep(k) && stepShown(k) ? { value: k, label: t(`job.phase.${k}`), count: count(k), color: PHASE_META[k].color, icon: PHASE_META[k].icon } : null;
+    return null;
   };
   const filterTabs = () => view.order.map(tabItem).filter((x): x is TabItem => !!x);
   // «Вид»: a round glass button in the head (phone), after «Долги» and «Архив» (PC).
@@ -593,7 +578,7 @@ export function BoardPage() {
 
   // v1.19 (п. 11): the jobs awaiting their money are under «Оплата» only — not in «Все» (a PC's) either.
   const shown = pinnedFirst(
-    customerJobs ?? (placeTab ? jobs.filter((j) => placeOf(j) === placeTab) : statusFilter ? jobs.filter((j) => statusOf(j) === statusFilter) : phaseFilter ? jobs.filter((j) => j.phase === phaseFilter) : jobs.filter((j) => j.phase !== 'pay')),
+    customerJobs ?? (turnTab ? jobs.filter((j) => j.st.tab === turnTab) : jobs.filter(inAll)),
     (j) => j.b.order.id,
     mobile ? pins : [],
   );
@@ -623,18 +608,24 @@ export function BoardPage() {
             <div className="chip-row fade-row board-quick" role="tablist" aria-label={t('board.filters')} data-board-quick>
               <button type="button" role="tab" aria-selected={tabNow === 'all'} className="chip" data-active={tabNow === 'all'} data-quick="all" onClick={() => (setFilter('all'), haptic('selection'))}>
                 {t('board.all')}
-                <span className="chip-count">{jobs.filter((j) => j.phase !== 'pay').length}</span>
+                <span className="chip-count">{jobs.filter(inAll).length}</span>
               </button>
-              {QUICK_PLACES.map(({ tab, place, always }) => {
-                const n = placeCount(place);
+              {TURN_TABS.map((tab) => {
+                const n = tabCount(tab);
                 const on = tabNow === tab;
-                if (!always && !n && !on) return null;
-                const m = PHASE_META[PLACE_PHASE[place]];
+                if (!on && !turnShown(tab)) return null;
+                const m = TURN_META[tab];
+                // (v1.52: how many wait longer than a day — said by the count turning red, the one threshold)
+                const late = lateCount(tab) > 0;
                 return (
-                  <button key={tab} type="button" role="tab" aria-selected={on} className="chip" data-active={on} data-quick={tab} data-place={place} onClick={() => (setFilter(tab), haptic('selection'))}>
+                  <button key={tab} type="button" role="tab" aria-selected={on} className="chip" data-active={on} data-quick={tab} onClick={() => (setFilter(on ? home : tab), haptic('selection'))}>
                     <span className="board-quick-dot" style={{ background: `var(--mantine-color-${m.color}-6)` }} aria-hidden />
-                    {t(`board.place.${place}`)}
-                    {n > 0 && <span className="chip-count">{n}</span>}
+                    {t(`status.turn.${tab}`)}
+                    {n > 0 && (
+                      <span className="chip-count" data-late={late || undefined}>
+                        {n}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -666,10 +657,10 @@ export function BoardPage() {
               <span className="board-customer-name">{customerName(customerJobs[0].b)}</span>
               <span className="board-customer-sub">
                 {t('board.customerJobs', { count: customerJobs.length })}
-                {customerJobs.some((j) => j.phase === 'pay') && (
+                {customerJobs.some((j) => j.st.kind === 'waitPay') && (
                   <>
                     {' · '}
-                    {t('board.customerDue')} <Money fils={customerJobs.filter((j) => j.phase === 'pay').reduce((s, j) => s + jobAmount(j.b), 0)} bare />
+                    {t('board.customerDue')} <Money fils={customerJobs.filter((j) => j.st.kind === 'waitPay').reduce((s, j) => s + jobAmount(j.b), 0)} bare />
                   </>
                 )}
               </span>
@@ -694,7 +685,7 @@ export function BoardPage() {
               {found.length > 0 && (
                 <List animate className="mini-list">
                   {found.map((j) => (
-                    <JobRow key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.vehicle.id)} tick={tick} variant="row" status={statusOf(j)} />
+                    <JobRow key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.vehicle.id)} tick={tick} variant="row" holdable />
                   ))}
                 </List>
               )}
@@ -712,7 +703,7 @@ export function BoardPage() {
               <>
                 <List animate className={compact ? 'mini-list' : 'board-cards'}>
                   {(mobile ? shown.slice(0, rows.limit) : shown).map((j) => (
-                    <JobRow key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.vehicle.id)} tick={tick} swipe={picking ? undefined : toArchive(j.b)} variant={compact ? 'row' : 'card'} picking={picking} picked={picked.has(j.b.order.id)} onPick={pick} onStartPick={startPick} status={j.phase === 'pay' ? undefined : statusOf(j)} pinned={pinnedIds.has(j.b.order.id) || undefined} />
+                    <JobRow key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.vehicle.id)} tick={tick} swipe={picking ? undefined : toArchive(j.b)} variant={compact ? 'row' : 'card'} picking={picking} picked={picked.has(j.b.order.id)} onPick={pick} onStartPick={startPick} holdable pinned={pinnedIds.has(j.b.order.id) || undefined} />
                   ))}
                 </List>
                 {mobile && rows.more()}
@@ -723,24 +714,29 @@ export function BoardPage() {
           </div>
           )}
           {picking && (
-            // The jobs picked into a tab (v0.70): its three buttons at the foot (how many — in the head).
+            // The jobs picked (v0.70; v1.52): «Стоит» with a reason for them all, or «Машины нет» (how many — in the head).
             <StickyBar>
               <Group gap={8} grow wrap="nowrap" data-board-put>
-                  {BOARD_STATUSES.map((s) => {
-                    const m = PHASE_META[STATUS_PHASE[s]];
-                    return (
-                      <Button key={s} color={m.color} disabled={!picked.size} leftSection={<m.icon size={18} />} onClick={() => putIn(s)} data-put={s}>
-                        {t(`board.statusOne.${s}`)}
-                      </Button>
-                    );
-                  })}
+                <Button color={HOLD_META.color} disabled={!picked.size} leftSection={<HOLD_META.icon size={18} />} onClick={() => setHoldOpen(true)} data-put="hold">
+                  {t('status.holdTitle')}
+                </Button>
+                <Button color={TURN_META.away.color} disabled={!picked.size} leftSection={<TURN_META.away.icon size={18} />} onClick={awayAll} data-put="away">
+                  {t('status.turn.away')}
+                </Button>
               </Group>
             </StickyBar>
           )}
+          <Modal opened={holdOpen} onClose={() => setHoldOpen(false)} title={t('status.holdTitle')} classNames={{ content: 'sheet-grouped' }}>
+            <List>
+              {HOLD_REASONS.map((r) => (
+                <ListRow key={r} title={t(`status.hold.${r}`)} left={<HOLD_META.icon size={20} stroke={1.8} color={`var(--mantine-color-${HOLD_META.color}-7)`} />} onClick={() => holdAll(r)} data-hold-all={r} />
+              ))}
+            </List>
+          </Modal>
         </>
       ) : (
         // A PC (v0.75, DeskBoard.tsx): one bar — the steps, «Долги», «Архив» — and under it the cars, or one of those lists.
-        <DeskBoard jobs={jobs} covers={covers} archive={toArchive} tick={tick} order={view.order} tab={debtsTab ? 'debts' : archive ? 'archive' : (deskStep ?? 'all')} onTab={setFilter} owing={owing} archived={archived.length}>
+        <DeskBoard jobs={jobs} covers={covers} archive={toArchive} tick={tick} order={view.order} tab={debtsTab ? 'debts' : archive ? 'archive' : (turnTab ?? 'all')} onTab={setFilter} owing={owing} archived={archived.length}>
           {debtsTab ? (
             <Box maw={920}>{debtList}</Box>
           ) : archive ? (

@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { jobPhase } from './flow';
+import { consentOf, jobStatus, type StatusFacts } from './jobStatus';
+import type { EstimateVersion, Invoice, ItemDecision, Order, OrderItem, Payment } from './types';
+
+/*
+ * v1.52 — «Чей ход» (the status audit 05/12). The cases are the 13 cars in the garage on 05/12 as the audit found them (made up
+ * again here: no record of the garage's), with what the app said then and what was true.
+ */
+
+const NOW = '2026-12-05T08:00:00Z';
+const order = (o: Partial<Order> = {}): Order =>
+  ({ id: 'o1', number: 500, customerId: 'c1', vehicleId: 'v1', stage: 'diagnostics', outcome: 'in_progress', complaint: '', docLanguage: 'en', createdAt: '2026-12-02T06:00:00Z', arrivedAt: '2026-12-02T06:00:00Z', stageChangedAt: '2026-12-02T06:00:00Z', updatedAt: '2026-12-02T06:00:00Z', ...o }) as Order;
+let n = 0;
+const line = (i: Partial<OrderItem> = {}): OrderItem =>
+  ({ id: i.id ?? `i${++n}`, orderId: 'o1', kind: 'part', block: 'A', qty: 1, unit: 'pcs', unitPriceFils: 45000, vatRateBp: 500, approvalState: 'draft', createdAt: '2026-12-02T07:00:00Z', ...i }) as OrderItem;
+const facts = (f: Partial<StatusFacts>): StatusFacts => ({ order: order(), items: [], invoices: [], payments: [], versions: [], decisions: [], dueFils: 0, consent: 'ask', now: NOW, ...f });
+const invoice = (i: Partial<Invoice> = {}): Invoice => ({ id: 'inv', orderId: 'o1', number: 'INV-2026-500', type: 'tax_invoice', status: 'issued', issuedAt: '2026-11-29T10:00:00Z', totalFils: 76834, ...i }) as Invoice;
+
+describe('«Чей ход» — one status of a job, read off its facts (v1.52)', () => {
+  it('№367: lines without a price — «Нужна цена · 5», the manager’s move, red after a day since the first of them', () => {
+    const items = [...Array.from({ length: 4 }, () => line()), ...Array.from({ length: 5 }, () => line({ unitPriceFils: 0, createdAt: '2026-11-16T07:00:00Z' }))];
+    const s = jobStatus(facts({ order: order({ stageChangedAt: '2026-11-16T06:00:00Z' }), items }));
+    expect([s.kind, s.turn, s.count, s.tab, s.late, s.since]).toEqual(['needPrice', 'me', 5, 'me', true, '2026-11-16T07:00:00Z']);
+  });
+
+  it('№495: every line priced, nothing told — «Сказать цену · 4», not «Нужна цена»', () => {
+    const s = jobStatus(facts({ items: [line(), line(), line(), line()] }));
+    expect([s.kind, s.turn, s.count]).toEqual(['tellPrice', 'me', 4]);
+  });
+
+  it('a company is not asked (the owner: «компании — без согласия»): priced lines are in work at once — and the step agrees', () => {
+    const items = [line(), line({ kind: 'labor' })];
+    expect(jobStatus(facts({ items, consent: 'none' })).kind).toBe('work');
+    expect(jobPhase({ order: order(), items, invoices: [], dueFils: 0, consent: 'none' })).toBe('work');
+    // A line still without a price waits for the manager there too.
+    expect(jobStatus(facts({ items: [...items, line({ unitPriceFils: 0 })], consent: 'none' })).kind).toBe('needPrice');
+    expect(jobPhase({ order: order(), items: [...items, line({ unitPriceFils: 0 })], invoices: [], dueFils: 0, consent: 'none' })).toBe('price');
+    // A person is asked: as before.
+    expect(jobPhase({ order: order(), items, invoices: [], dueFils: 0 })).toBe('price');
+  });
+
+  it('the rule of the customer: a company not asked, a person asked — unless set by hand', () => {
+    expect(consentOf({ type: 'company' })).toBe('none');
+    expect(consentOf({ type: 'individual' })).toBe('ask');
+    expect(consentOf({ type: 'company', consent: 'ask' })).toBe('ask');
+    expect(consentOf(undefined)).toBe('ask');
+  });
+
+  it('lines without a price asked of suppliers — «Ждём цену · 1 из 3», theirs; a price came back — the manager’s again', () => {
+    const a = line({ id: 'a', unitPriceFils: 0 });
+    const asks = ['s1', 's2', 's3'].map((supplierId, k) => ({ id: `k${k}`, supplierId, phone: '', at: `2026-12-04T0${k + 5}:00:00Z`, items: ['a'], text: '', via: 'server' as const, ...(k === 0 ? { replies: [{ id: 'm', at: NOW, text: 'checking', lines: 0 }] } : {}) }));
+    const s = jobStatus(facts({ order: order({ asks }), items: [a] }));
+    expect([s.kind, s.turn, s.count, s.of, s.since]).toEqual(['waitPrice', 'supplier', 1, 3, '2026-12-04T05:00:00Z']);
+    const priced = { ...a, offers: [{ id: 'x', kind: 'oem' as const, costFils: 30000 }] };
+    expect(jobStatus(facts({ order: order({ asks }), items: [priced] })).kind).toBe('needPrice');
+  });
+
+  it('№468, №497: a quote went four days ago, the car is not here — «Ждём ответ», the customer’s, under «Машины нет»', () => {
+    const v = { id: 'v1', sentAt: '2026-12-01T09:00:00Z' } as EstimateVersion;
+    const items = [line({ approvalState: 'pending', lastVersionId: 'v1' }), line({ approvalState: 'pending', lastVersionId: 'v1' })];
+    const s = jobStatus(facts({ order: order({ boardTab: 'request', stage: 'awaiting_approval' }), items, versions: [v] }));
+    expect([s.kind, s.turn, s.where, s.tab, s.since, s.late]).toEqual(['waitAnswer', 'client', 'away', 'away', '2026-12-01T09:00:00Z', true]);
+  });
+
+  it('№441: five lines wait for the second quote, five agreed — «Ждём ответ»', () => {
+    const items = [...Array.from({ length: 5 }, () => line({ approvalState: 'approved' })), ...Array.from({ length: 5 }, () => line({ approvalState: 'pending', lastVersionId: 'v2' }))];
+    expect(jobStatus(facts({ items, versions: [{ id: 'v2', sentAt: '2026-12-05T07:00:00Z' } as EstimateVersion] })).kind).toBe('waitAnswer');
+  });
+
+  it('№419: agreed, nothing done, «Ожидание» put by hand — the facts say «В работе» (the old tab means nothing); «Стоит» says why', () => {
+    const items = Array.from({ length: 8 }, (_, k) => line({ id: `w${k}`, approvalState: 'approved' }));
+    const decisions = items.map((i) => ({ itemId: i.id, decision: 'approve', decidedAt: '2026-11-25T10:00:00Z' }) as ItemDecision);
+    const o = order({ stage: 'awaiting_parts', boardTab: 'wait' });
+    const s = jobStatus(facts({ order: o, items, decisions }));
+    expect([s.kind, s.turn, s.tab, s.since, s.late, s.hold]).toEqual(['work', 'mech', 'mech', '2026-11-25T10:00:00Z', true, undefined]);
+    // «Стоит · Деталь едет» till the 8th: under «Поставщик», not late before its day.
+    const held = jobStatus(facts({ order: { ...o, hold: { reason: 'part', at: '2026-12-04T10:00:00Z', on: 'work', until: '2026-12-08' } }, items, decisions }));
+    expect([held.kind, held.hold?.reason, held.tab, held.late]).toEqual(['work', 'part', 'supplier', false]);
+  });
+
+  it('«Стоит» is over by itself once the facts move on (the invoice issued, the customer answered)', () => {
+    const items = [line({ approvalState: 'approved' })];
+    const hold = { reason: 'client' as const, at: '2026-12-04T10:00:00Z', on: 'work' as const };
+    const s = jobStatus(facts({ order: order({ hold, stage: 'ready' }), items, invoices: [invoice()], dueFils: 47250 }));
+    expect([s.kind, s.hold, s.tab]).toEqual(['waitPay', undefined, 'client']);
+    // «Другое» — where its facts put it.
+    const other = jobStatus(facts({ order: order({ hold: { ...hold, reason: 'other' } }), items }));
+    expect([other.hold?.reason, other.tab]).toEqual(['other', 'mech']);
+  });
+
+  it('№459: invoiced, money due, the car here — «Ждём оплату», the customer’s, since the invoice', () => {
+    const s = jobStatus(facts({ order: order({ stage: 'ready' }), items: [line({ approvalState: 'approved', done: true })], invoices: [invoice()], dueFils: 76834 }));
+    expect([s.kind, s.turn, s.since]).toEqual(['waitPay', 'client', '2026-11-29T10:00:00Z']);
+  });
+
+  it('«Оплачено» only with money: paid — «Оплачено — забрать»; an invoice of nothing — «Готова — забрать»', () => {
+    const paid = [{ id: 'p', receivedAt: '2026-12-05T07:30:00Z', amountFils: 76834, kind: 'payment' } as Payment];
+    expect(jobStatus(facts({ order: order({ stage: 'ready' }), invoices: [invoice()], payments: paid, dueFils: 0 })).kind).toBe('pickUp');
+    expect(jobStatus(facts({ order: order({ stage: 'ready' }), invoices: [invoice({ totalFils: 0 })], dueFils: 0 })).kind).toBe('ready');
+  });
+
+  it('a car gone with money due is not on the board; one gone owing nothing is closed (it never comes back as «Выдать»)', () => {
+    const owes = jobStatus(facts({ order: order({ stage: 'delivered', deliveredAt: '2026-11-30T10:00:00Z' }), dueFils: 52500 }));
+    expect([owes.kind, owes.where, owes.tab]).toEqual(['owes', 'gone', undefined]);
+    expect(jobStatus(facts({ order: order({ stage: 'delivered' }), dueFils: 0 })).kind).toBe('closed');
+  });
+
+  it('here and nothing typed — «Осмотр», the mechanics’; everything refused — «Отказ — вернуть машину»', () => {
+    expect(jobStatus(facts({})).kind).toBe('inspect');
+    expect(jobStatus(facts({ items: [line({ approvalState: 'declined' })] })).kind).toBe('refused');
+    // Only the garage's own «?» — still nothing to tell: «Осмотр».
+    expect(jobStatus(facts({ items: [line({ unconfirmed: true })] })).kind).toBe('inspect');
+  });
+
+  it('a booking with nothing on it — «Ждём машину» under «Машины нет», late once its time passed', () => {
+    const s = jobStatus(facts({ order: order({ stage: 'booked', bookedFor: '2026-12-05T06:00:00Z' }) }));
+    expect([s.kind, s.where, s.tab, s.late]).toEqual(['coming', 'away', 'away', true]);
+    expect(jobStatus(facts({ order: order({ stage: 'booked', bookedFor: '2026-12-06T06:00:00Z' }) })).late).toBe(false);
+  });
+
+  it('one threshold — a day (the owner: «один порог — 1 день»): 23 hours is not late, 25 is', () => {
+    const at = (h: number) => new Date(Date.parse(NOW) - h * 3600_000).toISOString();
+    expect(jobStatus(facts({ items: [line({ createdAt: at(23) })] })).late).toBe(false);
+    expect(jobStatus(facts({ items: [line({ createdAt: at(25) })] })).late).toBe(true);
+  });
+});

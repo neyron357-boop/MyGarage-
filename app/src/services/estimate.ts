@@ -291,6 +291,8 @@ export interface SendOptions {
   via: SendVia;
   reason?: string;
   kind?: VersionKind;
+  /** v1.52: written by «Готово» for lines never told — no quote went anywhere (`EstimateVersion.atInvoice`). */
+  atInvoice?: true;
 }
 
 /**
@@ -329,6 +331,7 @@ async function buildVersion(orderId: string, opts: SendOptions, lines?: OrderIte
     sentAt: now,
     sentVia: opts.via,
     ...(whole ? { whole: wholeQuote(whole, lang) } : {}),
+    ...(opts.atInvoice ? { atInvoice: true as const } : {}),
   };
   return { version, drafts, order };
 }
@@ -393,7 +396,7 @@ export interface DecisionInput {
 }
 
 /** Record the customer's answer for items of a version. */
-export async function recordDecisions(versionId: string, decisions: DecisionInput[], via: DecisionVia, note?: string): Promise<void> {
+export async function recordDecisions(versionId: string, decisions: DecisionInput[], via: DecisionVia, note?: string, opts: { atInvoice?: true } = {}): Promise<void> {
   const version = await db.versions.get(versionId);
   if (!version) throw new AppError('err.notFound');
   const now = nowIso();
@@ -402,7 +405,7 @@ export async function recordDecisions(versionId: string, decisions: DecisionInpu
       const item = await db.items.get(d.itemId);
       if (!item || item.approvalState !== 'pending') continue;
       await db.items.update(item.id, decisionPatch(item, d.decision));
-      await db.decisions.add({ id: uid(), versionId, itemId: item.id, orderId: version.orderId, decision: d.decision, via, decidedAt: now, note });
+      await db.decisions.add({ id: uid(), versionId, itemId: item.id, orderId: version.orderId, decision: d.decision, via, decidedAt: now, note, ...(opts.atInvoice ? { atInvoice: true as const } : {}) });
     }
     const items = await db.items.bulkGet(version.items.map((s) => s.itemId));
     const open = items.filter((i) => i && i.approvalState === 'pending' && !isAwaitingDisassembly(i));

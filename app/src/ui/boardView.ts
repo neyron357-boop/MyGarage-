@@ -8,9 +8,11 @@ import { useSyncExternalStore } from 'react';
  * the tabs the manager puts jobs in — «В работе», «Ожидание», «Заявки» (domain/boardStatus.ts) — come first, and the
  * steps and «Долги» are left out until switched on in «Вид» (a phone's strip; a PC's columns are the steps, as before).
  * Kept like the accent: on the device only, not in the backup.
+ * v1.52 (the status audit 05/12 — «Чей ход»): the tabs are whose move it is — «Мне · Клиент · Поставщик · Механики · Машины
+ * нет» (domain/jobStatus.ts); the manager's tabs and the steps of before are gone (a view kept with them starts afresh).
  */
 
-export const BOARD_TABS = ['all', 'inwork', 'waiting', 'requests', 'look', 'price', 'wait', 'work', 'pay', 'out', 'booked', 'debts', 'archive'] as const;
+export const BOARD_TABS = ['all', 'me', 'client', 'supplier', 'mech', 'away', 'debts', 'archive'] as const;
 export type BoardTab = (typeof BOARD_TABS)[number];
 export type CardSize = 'large' | 'compact';
 
@@ -27,10 +29,10 @@ export interface BoardView {
 /** Tabs that can be left out of the strip: all but «Все» and «Архив» (v0.70: «Долги» too — it is in «Деньги» as well). */
 export const canHide = (k: BoardTab) => k !== 'all' && k !== 'archive';
 
-/** The tabs the manager puts jobs in (v0.70) — the board's own few. */
-export const STATUS_TABS = ['inwork', 'waiting', 'requests'] as const;
-/** Left out at first (v0.70): the steps and «Долги» — switched on in «Вид» when wanted. */
-const QUIET: BoardTab[] = ['look', 'price', 'wait', 'work', 'pay', 'out', 'booked', 'debts'];
+/** The tabs by whose move it is (v1.52). */
+export const TURN_KEYS = ['me', 'client', 'supplier', 'mech', 'away'] as const;
+/** Left out at first: «Долги» — switched on in «Вид» when wanted (it is in «Деньги» as well). */
+const QUIET: BoardTab[] = ['debts'];
 
 // Rows by default (design/calm, the owner's calibration 01/12/2026: rows with the photo on the left over the big 2 : 1 cards).
 export const DEFAULT_VIEW: BoardView = { order: [...BOARD_TABS], hidden: [...QUIET], size: 'compact', v: 2 };
@@ -56,10 +58,10 @@ export function normalizeBoardView(raw: unknown): BoardView {
     }
     order.splice(at, 0, k);
   });
-  // A view kept before v0.70 (none of the manager's tabs in it): the few at once — the steps and «Долги» left out.
-  const before = Array.isArray(r.order) && !r.order.some((k) => (STATUS_TABS as readonly unknown[]).includes(k));
-  const kept = Array.isArray(r.hidden) ? r.hidden : QUIET;
-  const hidden = [...new Set([...kept, ...(before ? QUIET : [])].filter(known).filter(canHide))];
+  // A view kept before v1.52 (none of the tabs by whose move it is): afresh — only «Долги» left out.
+  const before = Array.isArray(r.order) && !r.order.some((k) => (TURN_KEYS as readonly unknown[]).includes(k));
+  const kept = Array.isArray(r.hidden) && !before ? r.hidden : QUIET;
+  const hidden = [...new Set(kept.filter(known).filter(canHide))];
   // A view kept before v2 (design/calm) had «large» as the old default, not a choice: rows. «Крупно» chosen since — kept.
   const size: CardSize = r.v === 2 && r.size === 'large' ? 'large' : 'compact';
   return { order, hidden, size, v: 2 };

@@ -465,9 +465,10 @@ async function carsOf(writes: LocalWrite[]): Promise<Set<string> | 'all'> {
 
 /**
  * What a page carries, by version: a new one — the pages this device left are made again once, one at a time (v1.46.4: the
- * warranty on the work taken off the page — the pages left before still had it, and the assistant read it from them).
+ * warranty on the work taken off the page — the pages left before still had it, and the assistant read it from them; v1.52 — «ждём
+ * запчасти» only when the manager said a part is on its way).
  */
-const PAGE_V = 2;
+const PAGE_V = 3;
 const PAGE_V_KEY = 'mygarage.pagesV';
 let again = false;
 const pagesV = () => {

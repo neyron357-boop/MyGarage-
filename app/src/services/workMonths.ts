@@ -6,7 +6,8 @@ import { formatPlate } from '../domain/plates';
 import type { Customer, HistoryInvoice, Order, Vehicle } from '../domain/types';
 import { workMonths, type OpenWork, type WorkMonth } from '../domain/workMonths';
 import { customerAccount } from './account';
-import { phaseOf } from './flow';
+import { phaseOf, statusOf } from './flow';
+import type { JobStatus } from '../domain/jobStatus';
 import { loadRowBundles } from './orders';
 
 /*
@@ -19,7 +20,7 @@ export interface WorkMonthsView {
   customer: Customer;
   months: WorkMonth[];
   /** Each job of the customer: the job, its car, and — in the workshop — its step. */
-  jobs: Map<string, { order: Order; vehicle?: Vehicle; phase?: Phase }>;
+  jobs: Map<string, { order: Order; vehicle?: Vehicle; phase?: Phase; status?: JobStatus }>;
   history: Map<string, HistoryInvoice>;
   leftFils: number;
 }
@@ -35,9 +36,11 @@ export async function loadWorkMonths(customerId: string): Promise<WorkMonthsView
   const car = new Map(cars.filter((v): v is Vehicle => !!v).map((v) => [v.id, v]));
   const open = orders.filter(inWorkshop);
   const bundles = (await loadRowBundles(open)).filter((b): b is NonNullable<typeof b> => !!b);
-  const jobs = new Map(orders.map((order) => [order.id, { order, vehicle: car.get(order.vehicleId) } as { order: Order; vehicle?: Vehicle; phase?: Phase }]));
+  const jobs = new Map(orders.map((order) => [order.id, { order, vehicle: car.get(order.vehicleId) } as { order: Order; vehicle?: Vehicle; phase?: Phase; status?: JobStatus }]));
   const works: OpenWork[] = bundles.map((b) => {
     jobs.get(b.order.id)!.phase = phaseOf(b);
+    // v1.52: its one status (domain/jobStatus.ts) — the board's words.
+    jobs.get(b.order.id)!.status = statusOf(b);
     const v = car.get(b.order.vehicleId);
     return {
       orderId: b.order.id,

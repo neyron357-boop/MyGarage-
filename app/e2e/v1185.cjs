@@ -108,7 +108,7 @@ async function seed(page) {
       await tap(page.locator('[data-agreed-in-person]').last());
       await page.waitForTimeout(400);
       const sure = page.locator('[data-agreed-in-person-sure]').last();
-      check((await sure.count()) === 1 && /Согласен лично · 2/.test(await sure.innerText()), `${view} В7: the first tap — «Согласен лично · 2», nothing agreed yet`);
+      check((await sure.count()) === 1 && /Согласен устно · 2/.test(await sure.innerText()), `${view} В7: the first tap — «Согласен лично · 2», nothing agreed yet`);
       const agreedYet = await page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.items.where('orderId').equals(id).toArray()).some((i) => i.approvalState === 'approved'), s.p);
       check(!agreedYet, `${view} В7: nothing agreed by one tap`);
       await shot('02-agree-two-taps');

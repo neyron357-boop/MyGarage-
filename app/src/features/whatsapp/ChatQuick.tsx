@@ -8,7 +8,7 @@ import { formatDate } from '../../domain/dates';
 import { chatJobs, findJobs, type ChatJobs } from '../../services/chatJobs';
 import { invoicePdf, quotationPdf } from '../../services/documents';
 import { activeInvoice } from '../../domain/invoice';
-import { phaseOf, syncStage } from '../../services/flow';
+import { statusOf, syncStage } from '../../services/flow';
 import type { OrderBundle } from '../../services/orders';
 import { sendClientReport } from '../../services/waAuto';
 import { askToSend } from '../../services/waConfirm';
@@ -25,7 +25,7 @@ import { db } from '../../db/db';
 import { useAction, useLang, useScreenLiveQuery } from '../../ui/hooks';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
 import { jobDocs } from '../job/jobDocs';
-import { PhaseTag } from '../job/phase';
+import { StatusTag } from '../job/phase';
 import { QtyCheckSheet } from '../job/QtyCheck';
 
 /*
@@ -135,7 +135,7 @@ function AnyQuick({ chatId, opened, onClose, onFiles }: { chatId: string; opened
                   title={<span data-wa-quick-job={b.order.id}>{[`№${b.order.number}`, carOf(b)].filter(Boolean).join(' · ')}</span>}
                   subtitle={
                     <span className="wa-quick-sub">
-                      <PhaseTag phase={phaseOf(b)} />
+                      <StatusTag status={statusOf(b)} />
                       {plate && <span className="tnum">{plate}</span>}
                       {b.customer.name && <span>{b.customer.name}</span>}
                     </span>
@@ -310,7 +310,7 @@ function CustomerQuick({ chatId, quick, desk, at, opened, onClose, onFiles }: { 
                   title={<span data-wa-quick-job={b.order.id}>{[`№${b.order.number}`, plate(b)].filter(Boolean).join(' · ')}</span>}
                   subtitle={
                     <span className="wa-quick-sub">
-                      <PhaseTag phase={phaseOf(b)} />
+                      <StatusTag status={statusOf(b)} />
                       {carOf(b) && <span>{carOf(b)}</span>}
                     </span>
                   }

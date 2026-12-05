@@ -101,7 +101,7 @@ import { onLabourGone } from '../../services/labourLine';
 import { onAnswerMoved } from '../../services/waAsk';
 import { NotGoneRows } from '../whatsapp/NotGone';
 import { undoLeave } from '../../services/flow';
-import { amendInvoice, answerLines, approveAll, carArrived, dropLine, leaveOnDebt, lineDone, phaseOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack } from '../../services/flow';
+import { amendInvoice, answerLines, approveAll, carArrived, dropLine, leaveOnDebt, lineDone, phaseOf, statusOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack } from '../../services/flow';
 import { invoiceTemplate, optionsMessage, partNamesText, quoteReminder, reportText, simpleMessage, whatsappUrl } from '../../services/messages';
 import { waReady } from '../../services/whatsapp';
 import { useWaSel } from '../../ui/waSel';
@@ -185,8 +185,9 @@ import { qtyShort } from '../../domain/sides';
 import { labourWords, plainLabour } from '../../domain/labourName';
 import { QtyCheckSheet } from './QtyCheck';
 import { InvoiceConfirmBody } from './InvoiceConfirm';
-import { PhaseTrack, usePhaseGlow } from './phase';
-import { JobPlacePill } from '../board/PlaceSheet';
+import { metaOf, PhaseTrack, useMetaGlow } from './phase';
+import { consentOf } from '../../domain/jobStatus';
+import { JobStatusPill } from '../board/PlaceSheet';
 import { DeclinedBefore, PrevVisit } from './PrevVisit';
 import { CustomerAnswerRow } from './CustomerAnswer';
 import { MechanicRow } from './MechanicFound';
@@ -198,33 +199,44 @@ import { ClientView } from './ClientView';
 import { lockForClient, useClientLock } from '../../ui/clientLock';
 import { tidyDetail } from '../../domain/lineDetail';
 
-/** What a line is to the job right now, as one symbol. */
-function LineMark({ item }: { item: OrderItem }) {
+/**
+ * What the customer knows of a line (v1.52, the status audit 05/12 — the owner: «сказана ли цена клиенту; согласие или отказ»):
+ * not told · told, waiting for the answer · agreed · refused; and the garage's own «?». A customer who is not asked (a company,
+ * `consentOf`) — only a refusal and the «?» (nothing was asked of them). «Сделано» is the line's sheet's, not a mark.
+ */
+type LineMarkState = 'none' | 'untold' | 'pending' | 'agreed' | 'declined' | 'unconfirmed';
+function lineMarkOf(item: OrderItem, ask: boolean): LineMarkState {
+  if (isUnconfirmed(item)) return 'unconfirmed';
+  if (item.approvalState === 'declined') return 'declined';
+  if (item.approvalState === 'pending') return 'pending';
+  if (!ask) return 'none';
+  if (item.approvalState === 'approved') return 'agreed';
+  if (item.approvalState === 'draft') return 'untold';
+  return 'none';
+}
+
+/** What a line is to the customer right now, as one symbol. */
+function LineMark({ item, ask }: { item: OrderItem; ask: boolean }) {
   const { t } = useTranslation();
-  // When the line's state changes (agreed, done) its symbol pops; not when the screen opens.
+  // When the line's state changes (told, agreed) its symbol pops; not when the screen opens.
   const shown = useRef(false);
   useEffect(() => {
     shown.current = true;
   }, []);
-  const state = item.approvalState === 'approved' && item.done ? 'done' : isUnconfirmed(item) ? 'unconfirmed' : item.approvalState;
+  const state = lineMarkOf(item, ask);
   const mark =
     state === 'unconfirmed' ? (
       // Not confirmed yet (v0.88): out of the quote and the invoice until it is.
       <IconHelpCircle size={20} stroke={2} color="var(--mantine-color-yellow-7)" aria-label={t('job.unconfirmed')} />
     ) : state === 'pending' ? (
-      // Waiting for the customer: said once, by the state row under the lines (v1.40, design audit 02/12, З5: five hourglasses
-      // in a column, one at every line and one at «Смета отправлена»).
-      <span className="line-mark-none" aria-hidden />
-    ) : state === 'done' ? (
-      <IconChecks size={20} stroke={2.2} color="var(--mantine-color-green-6)" aria-hidden />
-    ) : state === 'approved' ? (
-      // Agreed — a quiet grey tick; done — the green double one (З8: a black ✓ beside a green ✓✓ read as one mark drawn twice).
-      <IconCheck size={20} stroke={2.2} color="var(--app-label-2)" aria-hidden />
+      <IconHourglassHigh size={18} stroke={2.1} color="var(--mantine-color-orange-6)" aria-label={t('item.state.pending')} />
+    ) : state === 'agreed' ? (
+      <IconCheck size={20} stroke={2.4} color="var(--mantine-color-green-6)" aria-label={t('item.state.approved')} />
     ) : state === 'declined' ? (
-      <IconCircleX size={20} stroke={1.9} color="var(--mantine-color-red-6)" aria-hidden />
+      <IconCircleX size={20} stroke={1.9} color="var(--mantine-color-red-6)" aria-label={t('item.state.declined')} />
+    ) : state === 'untold' ? (
+      <IconCircle size={16} stroke={2} color="var(--app-label-3)" aria-label={t('item.state.draft')} />
     ) : (
-      // Not told to the customer yet: nothing to say (v1.06.2, the design audit: a grey dot on every line of a quote not sent
-      // was noise) — its room kept, so every line's words begin in one column.
       <span className="line-mark-none" aria-hidden />
     );
   return (
@@ -1068,7 +1080,8 @@ export function JobPage() {
   // The screen glows in the colour of the job's step.
   const bodyRef = useRef<HTMLDivElement>(null);
   useStuck(tabsMark, tabsBar, !!b);
-  usePhaseGlow(bodyRef, phase);
+  // v1.52: in the colours of its one status.
+  useMetaGlow(bodyRef, b ? metaOf(statusOf(b)) : undefined);
   // Paid in full: «Выдать» takes the place of «Оплата» — a moment before it can be tapped, so the second tap of habit
   // does not hand the car over (v1.18.2, audit Г7).
   const outFresh = useFreshStep(phase ? phase === 'out' : undefined);
@@ -1156,7 +1169,9 @@ export function JobPage() {
   // The marks' column (v1.20.2, design audit 01/12, З2) only when a line has a mark: on a quote not sent yet every line is a
   // plain draft, and the empty 28 pt column pushed the names into three lines. Once one line has a mark, every line keeps
   // its room — the words still begin in one column.
-  const marked = lines.some((i) => (i.approvalState !== 'draft' && i.approvalState !== 'pending') || isUnconfirmed(i));
+  // v1.52: what the customer knows of each line — asked or not (a company is not: `consentOf`).
+  const ask = consentOf(c) === 'ask';
+  const marked = lines.some((i) => lineMarkOf(i, ask) !== 'none');
   /** A state row under the lines: its symbol over the lines' squares, its words where the lines' words begin. */
   const stateLeft = (icon: ReactNode) => (
     <span className="line-state-left" data-marked={marked || undefined}>
@@ -1409,12 +1424,12 @@ export function JobPage() {
         ) : i.kind === 'part' ? (
           // A part: its photo beside its state (v0.29) — a place for one, a tap away.
           <Group gap={8} wrap="nowrap">
-            {marked && <LineMark item={i} />}
+            {marked && <LineMark item={i} ask={ask} />}
             <PartThumb item={i} editable={editable} />
           </Group>
         ) : (
           <Group gap={8} wrap="nowrap">
-            {marked && <LineMark item={i} />}
+            {marked && <LineMark item={i} ask={ask} />}
             {/* v1.06.2: work and services — their sign in a square as wide as a part's photo (the words in one column) */}
             <span className="kind-thumb" data-kind={sheetKind(i)} aria-hidden>
               {sheetKind(i) === 'service' ? <IconBuildingStore size={20} stroke={1.8} /> : <IconTool size={20} stroke={1.8} />}
@@ -1589,7 +1604,7 @@ export function JobPage() {
       left={
         state ? (
           <Group gap={8} wrap="nowrap">
-            {marked && <LineMark item={state} />}
+            {marked && <LineMark item={state} ask={ask} />}
             <span className="kind-thumb" data-kind="discount" aria-hidden>
               <IconDiscount size={20} stroke={1.8} />
             </span>
@@ -2156,9 +2171,9 @@ export function JobPage() {
           {/* Folded, the number in words; opened, the round buttons beside are the number (it was cut to «+971 5…» by them). */}
           {folded && who && c.phone && <span className="job-car-row-phone tnum">{formatPhone(c.phone)}</span>}
         </div>
-        {/* The step's name pops when the job moves on; v1.19: its tab on the board — a tap picks it (features/board/PlaceSheet.tsx). */}
+        {/* v1.52: the job's one status — what we wait for, from whom, since when; a tap — «Стоит» (features/board/PlaceSheet.tsx). */}
         <span key={phase} className="pop-in job-car-row-place">
-          <JobPlacePill order={b.order} phase={phase} />
+          <JobStatusPill b={b} />
         </span>
       </div>
       {!folded && c.phone && (

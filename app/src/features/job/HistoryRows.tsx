@@ -1,4 +1,5 @@
 import {
+  IconPlayerPause,
   IconAlertTriangle,
   IconArchive,
   IconArchiveOff,
@@ -89,6 +90,7 @@ const ICON: Record<HistoryWhat, Icon> = {
   step: IconFlag,
   back: IconArrowBackUp,
   reopened: IconRotate,
+  hold: IconPlayerPause,
   closedUnpaid: IconCircleOff,
   closedOwner: IconCash,
   repairDeclined: IconX,
@@ -185,6 +187,8 @@ export function historyWords(e: HistoryEntry, t: TFunction, lang: Lang, supplier
     case 'linesCopied':
       return { main: t('jobHistory.linesCopied', { n: e.fils ?? 1, name: e.word ?? '' }) };
     case 'agreed':
+      // v1.52: «Готово» agreed at the invoice — said so, not as an answer in person.
+      if (e.via === 'at_invoice') return { main: names ? t('jobHistory.agreedAtInvoice', { names }) : t('jobHistory.agreedAll') };
       return { main: names ? t(e.via === 'in_person' ? 'jobHistory.agreedPerson' : 'jobHistory.agreed', { names }) : t('jobHistory.agreedAll'), more: e.via === 'in_person' ? undefined : via || undefined };
     case 'declined':
       return { main: names ? t('jobHistory.declined', { names }) : t('jobHistory.declinedAll'), more: via || undefined };
@@ -215,7 +219,10 @@ export function historyWords(e: HistoryEntry, t: TFunction, lang: Lang, supplier
     case 'step':
       return { main: t(`jobHistory.step.${e.word ?? 'ready'}`) };
     case 'back':
-      return { main: t('jobHistory.back', { stage: t(`stage.${e.word}`, { defaultValue: '' }) }) };
+      // v1.52: the stage's words are shown nowhere — a step back is the job open again.
+      return { main: t('jobHistory.back') };
+    case 'hold':
+      return { main: e.word && e.word !== 'off' ? t('jobHistory.hold', { why: t(`status.hold.${e.word}`) }) : t('jobHistory.holdOff') };
     case 'reopened':
       return { main: t('jobHistory.reopened') };
     case 'closedUnpaid':

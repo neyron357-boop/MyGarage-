@@ -18,9 +18,16 @@ export interface FlowFacts {
   invoices: Invoice[];
   /** Money still due (invoice or agreed total minus payments). */
   dueFils: number;
+  /**
+   * v1.52: whether the customer is asked before the work (domain/jobStatus.ts `consentOf`) — not asked (a company), priced lines
+   * are work at once: no «Клиенту», «Готово» invoices them. None — asked, as before.
+   */
+  consent?: 'ask' | 'none';
 }
 
 const billable = (i: OrderItem) => i.kind !== 'discount';
+/** A line with no price yet (not the customer's own part). */
+export const unpriced = (i: OrderItem): boolean => !i.customerSupplied && itemAmounts(i).gross === 0;
 
 /**
  * A draft the garage has not confirmed yet (v0.88): shown on the job, out of the quote, the invoice and every total.
@@ -52,8 +59,10 @@ export function jobPhase(f: FlowFacts): Phase {
   if (stage === 'delivered') return f.dueFils > 0 ? 'debt' : 'out';
   if (activeInvoice(f.invoices)) return f.dueFils > 0 ? 'pay' : 'out';
   if (f.items.some(isAwaitingClient)) return 'wait';
-  if (f.items.some((i) => isToSend(i) && billable(i))) return 'price';
-  if (f.items.some((i) => i.approvalState === 'approved' && billable(i))) return 'work';
+  // Not asked (v1.52): only a line without a price waits for the manager — the priced ones are being done.
+  const asked = f.consent !== 'none';
+  if (f.items.some((i) => isToSend(i) && billable(i) && (asked || unpriced(i)))) return 'price';
+  if (f.items.some((i) => (i.approvalState === 'approved' || isToSend(i)) && billable(i))) return 'work';
   // The customer refused the repair: nothing left to do but hand the car back.
   if (f.order.outcome === 'repair_declined') return 'out';
   return 'look';

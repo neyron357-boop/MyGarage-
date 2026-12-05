@@ -101,7 +101,7 @@ async function drawn(page, list, file) {
 
     await visit('board', route('#/'));
     if (phone) {
-      await visit('board-inwork', async () => tap(top('[data-board-quick] [data-quick="inwork"]')));
+      await visit('board-inwork', async () => tap(top('[data-board-quick] [data-quick="mech"]')));
       await visit('job', async () => {
         await tap(top('.job-card-open').first());
         await top('[data-add-line]').first().waitFor({ timeout: 20000 });

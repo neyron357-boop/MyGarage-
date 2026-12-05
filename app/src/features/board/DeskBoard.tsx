@@ -33,8 +33,8 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties,
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { dueShort, shortDuration } from '../../domain/dates';
 import type { Phase } from '../../domain/flow';
+import { TURN_TABS, type JobStatus, type TurnTab } from '../../domain/jobStatus';
 import { formatPhone } from '../../domain/phone';
 import type { Lang, Order } from '../../domain/types';
 import { invoicePdf, openPdf, quotationPdf } from '../../services/documents';
@@ -50,9 +50,9 @@ import { useOpenBeside } from '../../ui/deskTwin';
 import { arrange, CARD, cardHeight, clampWidth, pinnedFirst, placeNew, resizeStep, setDeskBoard, setPlace, toggleImportant, togglePinned, useDeskBoard, type DeskMode, type Place } from '../../ui/deskBoard';
 import { useAction, useLang } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
-import { PHASE_META } from '../job/phase';
+import { statusTime, TURN_META } from '../job/phase';
 import { DeleteJobModal } from '../orders/DeleteJob';
-import { isBoardStep, jobAmount, jobFacts, type JobFacts } from './jobFacts';
+import { jobAmount, jobFacts, type JobFacts } from './jobFacts';
 import type { RowSwipe } from './JobRow';
 
 /*
@@ -73,11 +73,11 @@ import type { RowSwipe } from './JobRow';
  * figures, concentric corners, two-layer shadows) follow shadcn/ui, GitHub's Primer and Vercel's interface guidelines.
  */
 
-export type DeskJob = { b: OrderBundle; phase: Phase };
+export type DeskJob = { b: OrderBundle; phase: Phase; st: JobStatus };
 type At = { x: number; y: number };
 type OnMenu = (j: DeskJob, at: At) => void;
 
-const stepVars = (p: Phase) => ({ '--c': `var(--mantine-color-${PHASE_META[p].color}-6)`, '--c-ink': `var(--mantine-color-${PHASE_META[p].color}-light-color)` }) as CSSProperties;
+const turnVars = (p: TurnTab) => ({ '--c': `var(--mantine-color-${TURN_META[p].color}-6)`, '--c-ink': `var(--mantine-color-${TURN_META[p].color}-light-color)` }) as CSSProperties;
 const toneVars = (tone: string) => ({ '--c': `var(--mantine-color-${tone}-6)`, '--c-ink': `var(--mantine-color-${tone}-light-color)` }) as CSSProperties;
 
 /** Whose car it is: the company, the person, else the number to call. */
@@ -108,12 +108,13 @@ function marksOf(f: JobFacts, phase: Phase, t: TFunction): Mark[] {
 }
 
 /** Where the job stands and since when: a dot of the step's colour, its word, the time — all red once too long. */
-function StepLine({ f, phase, lang, t }: { f: JobFacts; phase: Phase; lang: Lang; t: TFunction }) {
+function StepLine({ f, lang, t }: { f: JobFacts; phase: Phase; lang: Lang; t: TFunction }) {
+  // v1.52: the job's one status (domain/jobStatus.ts) — the phone's words.
   return (
-    <span className="dstep tnum" data-late={f.late || undefined} style={toneVars(f.tone)}>
+    <span className="dstep tnum" data-late={f.late || undefined} style={toneVars(f.tone)} data-status={f.st.kind}>
       <i className="dstep-dot" aria-hidden />
-      <span className="dstep-name">{f.manual ? t(`board.statusOne.${f.manual}`) : t(`job.phase.${phase}`)}</span>
-      <span className="dstep-time">{f.booked ? dueShort(f.booked, lang) : shortDuration(f.hours, lang)}</span>
+      <span className="dstep-name">{f.stepName}</span>
+      <span className="dstep-time">{statusTime(f.st, lang, t, f.booked)}</span>
     </span>
   );
 }
@@ -175,7 +176,7 @@ function DeskCardView({ b, phase, cover, important, pinned, onMenu }: CardProps)
   const lang = useLang();
   const { t } = useTranslation();
   const { run } = useAction();
-  const f = jobFacts(b, phase, lang);
+  const f = jobFacts(b, phase, lang, t);
   const id = b.order.id;
   const who = whoOf(b);
   const docName = f.doc ? t(f.doc === 'invoice' ? 'job.more.invoice' : 'job.more.quote') : '';
@@ -189,7 +190,7 @@ function DeskCardView({ b, phase, cover, important, pinned, onMenu }: CardProps)
       data-doc={f.doc ?? undefined}
       onContextMenu={(e) => {
         e.preventDefault();
-        onMenu({ b, phase }, { x: e.clientX, y: e.clientY });
+        onMenu({ b, phase, st: f.st }, { x: e.clientX, y: e.clientY });
       }}
     >
       <button type="button" className="dcard-open" onPointerDown={() => prefetchBundle(id)} data-route={`/orders/${id}`} onClick={() => navigate(`/orders/${id}`)}>
@@ -251,7 +252,7 @@ function JobMenu({ target, onClose, archive, canvas }: { target: { j: DeskJob; a
   if (j) {
     const b = j.b;
     const id = b.order.id;
-    const f = jobFacts(b, j.phase, lang);
+    const f = jobFacts(b, j.phase, lang, t);
     const important = desk.important.includes(id);
     const pinned = desk.pinned.includes(id);
     const off = archive(b);
@@ -288,14 +289,14 @@ function JobMenu({ target, onClose, archive, canvas }: { target: { j: DeskJob; a
  * «Список»: the cars as a table by step — a line a car, the same facts in columns; for a busy week, when twenty cars
  * are to be read at once. Pinned ones in a group of their own on top.
  */
-function DeskList({ jobs, steps, covers, onMenu }: { jobs: DeskJob[]; steps: Phase[]; covers?: Map<string, string>; onMenu: OnMenu }) {
+function DeskList({ jobs, steps, covers, onMenu }: { jobs: DeskJob[]; steps: TurnTab[]; covers?: Map<string, string>; onMenu: OnMenu }) {
   const { t } = useTranslation();
   const lang = useLang();
   const navigate = useNavigate();
   const desk = useDeskBoard();
   const pinned = new Set(desk.pinned);
   const important = new Set(desk.important);
-  const facts = new Map(jobs.map((j) => [j.b.order.id, jobFacts(j.b, j.phase, lang)]));
+  const facts = new Map(jobs.map((j) => [j.b.order.id, jobFacts(j.b, j.phase, lang, t)]));
   const of = (j: DeskJob) => facts.get(j.b.order.id)!;
   const cols: Column<DeskJob>[] = [
     {
@@ -351,9 +352,9 @@ function DeskList({ jobs, steps, covers, onMenu }: { jobs: DeskJob[]; steps: Pha
   const sections: TableSection<DeskJob>[] = [
     ...(top.length ? [{ key: 'pinned', head: head('pinned', t('deskBoard.pinned'), top, undefined, true), rows: top }] : []),
     ...steps
-      .map((p) => ({ p, rows: jobs.filter((j) => j.phase === p && !pinned.has(j.b.order.id)) }))
+      .map((p) => ({ p, rows: jobs.filter((j) => j.st.tab === p && !pinned.has(j.b.order.id)) }))
       .filter((s) => s.rows.length)
-      .map((s) => ({ key: s.p, head: head(s.p, t(`job.phase.${s.p}`), s.rows, stepVars(s.p)), rows: s.rows })),
+      .map((s) => ({ key: s.p, head: head(s.p, t(`status.turn.${s.p}`), s.rows, turnVars(s.p)), rows: s.rows })),
   ];
   return (
     <div className="dlist">
@@ -523,9 +524,9 @@ export function DeskBoard({
   tick: number;
   /** The tabs' order of «Вид»: the steps follow it, then «Долги» and «Архив» as they come in it. */
   order: BoardTab[];
-  /** What is shown: all the cars, one step's, or — in place of the cars — who owes, the archive (`children`). */
-  tab: 'all' | 'debts' | 'archive' | Phase;
-  onTab: (f: 'all' | 'debts' | 'archive' | Phase) => void;
+  /** What is shown: all the cars, one turn's (v1.52), or — in place of the cars — who owes, the archive (`children`). */
+  tab: 'all' | 'debts' | 'archive' | TurnTab;
+  onTab: (f: 'all' | 'debts' | 'archive' | TurnTab) => void;
   /** How many customers owe; how many jobs were taken off the board by hand. */
   owing: number;
   archived: number;
@@ -537,20 +538,21 @@ export function DeskBoard({
   const [menu, setMenu] = useState<{ j: DeskJob; at: At } | null>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const onMenu: OnMenu = (j, at) => setMenu({ j, at });
-  const steps = (order as string[]).filter(isBoardStep);
-  const step = isBoardStep(tab) ? tab : undefined;
+  // v1.52: whose move it is (domain/jobStatus.ts), in the order of «Вид».
+  const steps = (order as string[]).filter((k): k is TurnTab => (TURN_TABS as string[]).includes(k));
+  const step = (TURN_TABS as string[]).includes(tab) ? (tab as TurnTab) : undefined;
   const cars = tab !== 'debts' && tab !== 'archive';
   const others = order.filter((k): k is 'debts' | 'archive' => k === 'debts' || k === 'archive');
-  const count = (p: Phase) => jobs.filter((j) => j.phase === p).length;
+  const count = (p: TurnTab) => jobs.filter((j) => j.st.tab === p).length;
   // One grid, no sections: the cars in the steps' order, an important one first in its step, a pinned one first of all
   // (within that — the freshest first, as the board gives them).
   const rank = new Map(steps.map((p, i) => [p, i] as const));
   const important = new Set(desk.important);
   const pinned = new Set(desk.pinned);
-  const byStep = [...jobs].sort((x, y) => (rank.get(x.phase) ?? 99) - (rank.get(y.phase) ?? 99) || Number(important.has(y.b.order.id)) - Number(important.has(x.b.order.id)));
+  const byStep = [...jobs].sort((x, y) => (rank.get(x.st.tab!) ?? 99) - (rank.get(y.st.tab!) ?? 99) || Number(important.has(y.b.order.id)) - Number(important.has(x.b.order.id)));
   const sorted = pinnedFirst(byStep, (j) => j.b.order.id, desk.pinned);
-  // v1.19 (п. 11): «Все» without the jobs awaiting their money — they are under «Оплата» only.
-  const shown = step ? sorted.filter((j) => j.phase === step) : sorted.filter((j) => j.phase !== 'pay');
+  // v1.19 (п. 11): «Все» without the jobs awaiting their money — they are the customer's move (v1.52: under «Клиент»).
+  const shown = step ? sorted.filter((j) => j.st.tab === step) : sorted.filter((j) => j.st.kind !== 'waitPay');
   const sum = shown.reduce((s, j) => s + jobAmount(j.b), 0);
   return (
     <>
@@ -558,14 +560,14 @@ export function DeskBoard({
         <div className="dboard-tabs" role="toolbar" aria-label={t('board.title')} data-board-steps>
           <button type="button" className="dboard-tab" data-active={tab === 'all' || undefined} aria-pressed={tab === 'all'} onClick={() => onTab('all')}>
             {t('board.all')}
-            <span className="dboard-n">{jobs.filter((j) => j.phase !== 'pay').length}</span>
+            <span className="dboard-n">{jobs.filter((j) => j.st.kind !== 'waitPay').length}</span>
           </button>
           {steps
             .filter((p) => count(p) > 0)
             .map((p) => (
-              <button key={p} type="button" className="dboard-tab" data-step={p} style={stepVars(p)} data-active={step === p || undefined} aria-pressed={step === p} onClick={() => onTab(step === p ? 'all' : p)}>
+              <button key={p} type="button" className="dboard-tab" data-step={p} style={turnVars(p)} data-active={step === p || undefined} aria-pressed={step === p} onClick={() => onTab(step === p ? 'all' : p)}>
                 <i className="dstep-dot" aria-hidden />
-                {t(`job.phase.${p}`)}
+                {t(`status.turn.${p}`)}
                 <span className="dboard-n">{count(p)}</span>
               </button>
             ))}
@@ -586,7 +588,7 @@ export function DeskBoard({
         </div>
         {cars && sum > 0 && (
           <span className="dboard-sum" data-board-sum>
-            <span>{step ? t(`job.phase.${step}`) : t('board.inShop')}</span>
+            <span>{step ? t(`status.turn.${step}`) : t('board.inShop')}</span>
             <Money fils={sum} fw={600} />
           </span>
         )}

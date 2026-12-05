@@ -114,6 +114,20 @@ function CustomerExtra({ value, onChange }: { value: CustomerInput; onChange: (v
           ]}
         />
       </div>
+      {/* v1.52 (the owner 05/12: «компании — без согласия, частные — устно»): asked before the work or not — a company is not
+          unless set (domain/jobStatus.ts `consentOf`). Not asked: priced lines are in work at once, no quote step. */}
+      <div data-consent>
+        <Label>{t('status.consent')}</Label>
+        <SegmentedControl
+          fullWidth
+          value={value.consent ?? (value.type === 'company' ? 'none' : 'ask')}
+          onChange={(v) => set('consent', v as 'ask' | 'none')}
+          data={[
+            { value: 'ask', label: t('status.consentAsk') },
+            { value: 'none', label: t('status.consentNone') },
+          ]}
+        />
+      </div>
       {value.type === 'company' && (
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <TextInput label={t('customer.companyName')} value={value.companyName ?? ''} onChange={(e) => set('companyName', e.currentTarget.value)} autoCapitalize="words" />

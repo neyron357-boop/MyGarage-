@@ -375,7 +375,8 @@ export function LinkPicker({ value, onChange }: { value: Links; onChange: (v: Li
             {picked.orders.map((o) => (
               <button key={o.id} type="button" className="chip" data-active={value.orderId === o.id} onClick={() => onChange({ ...value, orderId: value.orderId === o.id ? undefined : o.id })}>
                 №{o.number}
-                <span className="chip-note">{OPEN_STAGES.has(o.stage) ? t(`stage.${o.stage}`) : formatDate(o.createdAt)}</span>
+                {/* v1.52: the day the car came — the stage's words are shown nowhere (the status audit 05/12). */}
+                <span className="chip-note">{formatDate(o.arrivedAt ?? o.createdAt)}</span>
               </button>
             ))}
           </div>

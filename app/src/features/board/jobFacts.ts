@@ -1,14 +1,14 @@
-import { boardStatusOf, STATUS_PHASE } from '../../domain/boardStatus';
-import { dueShort, hoursBetween, nowIso } from '../../domain/dates';
+import { dueShort, nowIso } from '../../domain/dates';
 import type { Phase } from '../../domain/flow';
 import { liveLines } from '../../domain/flow';
 import { activeInvoice } from '../../domain/invoice';
 import { itemAmounts, summarize } from '../../domain/items';
 import { jobSummary } from '../../domain/jobSummary';
 import type { Lang } from '../../domain/types';
-import { partsToFind } from '../../services/flow';
+import { partsToFind, statusOf } from '../../services/flow';
 import { bundleAmountDue, type OrderBundle } from '../../services/orders';
-import { PHASE_META } from '../job/phase';
+import { metaOf, statusWords } from '../job/phase';
+import type { TFunction } from 'i18next';
 import { orderFlags } from '../orders/flags';
 
 /**
@@ -35,17 +35,16 @@ export function jobTotal(b: OrderBundle): number {
  * line (`DeskBoard`, v0.75): where it stands and since when, whether that is too long, what it is about, what it is
  * worth, what waits on it (parts to find, parts on their way, work outside, the time promised), its paper.
  */
-export function jobFacts(b: OrderBundle, phase: Phase, lang: Lang) {
-  // Put in a tab by hand (v0.70) other than its step would put it: the card says where — its colour, its word.
-  // (v1.19: awaiting its money it is in «Оплата» whatever tab it was put in — the card says so)
-  const manual = b.order.boardTab && phase !== 'pay' && b.order.boardTab !== boardStatusOf({}, phase) ? b.order.boardTab : undefined;
-  const m = manual ? PHASE_META[STATUS_PHASE[manual]] : PHASE_META[phase];
-  const { flags, waitingHours } = orderFlags(b);
-  const hours = phase === 'wait' && waitingHours !== undefined ? waitingHours : hoursBetween(b.order.stageChangedAt);
-  // No answer, or no price told, for a couple of hours: the time turns red.
-  // An appointment says when the car is due in (red once that time has passed), not how long it was booked.
-  const booked = phase === 'booked' ? b.order.bookedFor : undefined;
-  const late = ((phase === 'wait' || phase === 'price') && hours >= (b.settings.boardWarnHours ?? 2)) || (!!booked && booked < nowIso());
+export function jobFacts(b: OrderBundle, phase: Phase, lang: Lang, t: TFunction) {
+  // v1.52 (the status audit 05/12): the card says the job's one status — what we wait for, from whom, since when
+  // (domain/jobStatus.ts), «Стоит» over it while it holds; red after a day of the same wait (the owner: «один порог — 1 день»).
+  const st = statusOf(b);
+  const m = metaOf(st);
+  const { flags } = orderFlags(b);
+  const stepName = statusWords(t, st);
+  // A car to come says when it is due (red once that time has passed), not how long it was booked.
+  const booked = !st.hold && st.kind === 'coming' ? b.order.bookedFor : undefined;
+  const late = st.late;
   const amount = jobAmount(b);
   const car = [b.vehicle.make, b.vehicle.model].filter(Boolean).join(' ');
   const working = phase === 'look' || phase === 'price' || phase === 'wait' || phase === 'work';
@@ -69,7 +68,7 @@ export function jobFacts(b: OrderBundle, phase: Phase, lang: Lang) {
   const wa = b.customer.whatsapp || b.customer.phone;
   // Whose it is (v0.81, the user's brief: «на карточке показать автомобиль, госномер и имя клиента, если оно указано»).
   const who = (b.customer.type === 'company' && b.customer.companyName) || b.customer.name.trim();
-  return { manual, m, flags, hours, booked, late, amount, car, working, find, coming, outside, due, dueLate, dueText, tone, name, what, inv, doc, wa, who };
+  return { st, m, stepName, flags, booked, late, amount, car, working, find, coming, outside, due, dueLate, dueText, tone, name, what, inv, doc, wa, who };
 }
 
 export type JobFacts = ReturnType<typeof jobFacts>;

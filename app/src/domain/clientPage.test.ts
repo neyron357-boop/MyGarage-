@@ -118,7 +118,9 @@ describe('the customer’s page of their car (v1.46)', () => {
     expect(clientState(order({ stage: 'booked' }), [])).toBe('booked');
     expect(clientState(order({ stage: 'diagnostics' }), [])).toBe('in');
     expect(clientState(order({ stage: 'awaiting_approval' }), [line({ approvalState: 'pending', done: false })])).toBe('wait');
-    expect(clientState(order({ stage: 'awaiting_parts' }), [line({ done: false })])).toBe('parts');
+    // v1.52: the stage «ждём запчасти» alone is not said — only the manager's «Стоит · Деталь едет».
+    expect(clientState(order({ stage: 'awaiting_parts' }), [line({ done: false })])).toBe('work');
+    expect(clientState(order({ stage: 'awaiting_parts', hold: { reason: 'part', at: '2026-12-01T09:00:00Z', on: 'work' } }), [line({ done: false })])).toBe('parts');
     expect(clientState(order({ stage: 'in_progress' }), [line({ done: false })])).toBe('work');
     expect(clientState(order({ stage: 'ready' }), [])).toBe('ready');
     expect(clientState(order({ stage: 'delivered' }), [])).toBe('done');

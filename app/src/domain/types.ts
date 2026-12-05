@@ -111,6 +111,11 @@ export interface Customer {
    * визита»): a job's report goes there with one tap — never a price.
    */
   waGroup?: WaTarget;
+  /**
+   * Asked before the work or not (v1.52, the owner 05/12: «компании — без согласия, частные — устно»): none set — a company
+   * is not asked, a person is (domain/jobStatus.ts `consentOf`). Not asked: priced lines are in work at once, no quote step.
+   */
+  consent?: 'ask' | 'none';
   createdAt: string;
   archivedAt?: string;
 }
@@ -482,6 +487,12 @@ export interface Order {
    * step (domain/boardStatus.ts).
    */
   boardTab?: 'work' | 'wait' | 'request';
+  /**
+   * «Стоит» with its reason (v1.52, the status audit 05/12: «факты + причина руками»): said by hand; holds while the job's
+   * facts give the status they gave then (`on`) — once they move on, it is over by itself (domain/jobStatus.ts). Since v1.52
+   * `boardTab` means only 'request' (no car here); 'work' and 'wait' are read as nothing.
+   */
+  hold?: import('./jobStatus').Hold;
   /**
    * No notifications about this job (v0.74, «…» → «Не напоминать»): a car that stands for weeks waiting for a part is not
    * said again every hour. «Сегодня» still lists it; a reminder set on it by hand still comes.
@@ -1347,6 +1358,11 @@ export interface EstimateVersion {
    * Its PDF, message, reminder and the boss's report print it; `items` stay the lines the customer is asked about now.
    */
   whole?: WholeQuote;
+  /**
+   * Written by «Готово» for lines nobody had told the customer of (v1.52, the status audit: 139 of 154 «quotes sent in
+   * person» were this): no quote went anywhere — the history says the lines were agreed at the invoice, not that a quote went.
+   */
+  atInvoice?: true;
 }
 
 /**
@@ -1372,6 +1388,8 @@ export interface ItemDecision {
   via: DecisionVia;
   decidedAt: string;
   note?: string;
+  /** «Готово» agreed it at the invoice (v1.52): verbally for a customer who is asked, without asking for one who is not. */
+  atInvoice?: true;
 }
 
 export interface Supplier {

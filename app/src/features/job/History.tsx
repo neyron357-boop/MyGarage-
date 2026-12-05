@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { db } from '../../db/db';
 import { buildHistory } from '../../domain/jobHistory';
+import { consentOf } from '../../domain/jobStatus';
 import type { OrderBundle } from '../../services/orders';
 import { shortSupplier } from '../../domain/suppliers';
 import { useScreenLiveQuery } from '../../ui/hooks';
@@ -47,8 +48,9 @@ export function JobHistory({ b, editable }: { b: OrderBundle; editable: boolean 
         messages: b.messages,
         suppliers: names?.suppliers,
         people: names?.people,
+        consent: consentOf(b.customer),
       }),
-    [b.order, b.items, b.events, b.versions, b.decisions, b.invoices, b.payments, b.debts, b.messages, names],
+    [b.order, b.items, b.events, b.versions, b.decisions, b.invoices, b.payments, b.debts, b.messages, names, b.customer],
   );
   return <NotesChat orderId={b.order.id} notes={b.notes} editable={editable} history={history} suppliers={names?.suppliers} />;
 }

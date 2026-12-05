@@ -240,8 +240,11 @@ export function clientState(order: Order, items: OrderItem[]): ClientState {
   if (s === 'delivered' || s === 'closed') return 'done';
   if (s === 'ready') return 'ready';
   if (items.some((i) => i.approvalState === 'pending' && lineState(order, i))) return 'wait';
-  if (s === 'awaiting_parts') return 'parts';
-  if (s === 'in_progress' || s === 'quality_check' || items.some((i) => lineState(order, i) === 'work')) return 'work';
+  // v1.52 (the status audit 05/12): the stage «ждём запчасти» was the app's own guess — parts nobody marked as bought; only the
+  // manager's «Стоит · Деталь едет» says a part is on its way.
+  if (order.hold?.reason === 'part' && items.some((i) => lineState(order, i) === 'work')) return 'parts';
+  // (v1.52: «awaiting_parts» — its lines are being done: a company's, not asked, are drafts until «Готово».)
+  if (s === 'in_progress' || s === 'quality_check' || s === 'awaiting_parts' || items.some((i) => lineState(order, i) === 'work')) return 'work';
   return 'in';
 }
 

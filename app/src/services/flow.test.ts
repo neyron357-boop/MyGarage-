@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { addItem, sendVersion } from './estimate';
-import { answerLines, approveAll, archiveJob, carArrived, closeUnpaid, dropLine, leaveOnDebt, lineDone, partsToFind, phaseOf, refuseAll, noteLineQty, removeLines, reopenJob, restoreFromBin, restoreLines, setBoardStatus, setLineQty, setUnconfirmed, syncStage, takeBack } from './flow';
+import { answerLines, approveAll, archiveJob, carArrived, closeUnpaid, dropLine, leaveOnDebt, lineDone, partsToFind, phaseOf, refuseAll, noteLineQty, removeLines, reopenJob, restoreFromBin, restoreLines, setBoardStatus, setHold, restoreHold, statusOf, setLineQty, setUnconfirmed, syncStage, takeBack } from './flow';
 import { binOf } from '../domain/bin';
 import { liveLines } from '../domain/flow';
 import { addPayment, createDebt, quickInvoice } from './money';
@@ -237,7 +237,37 @@ describe('lazy flow', () => {
     await expect(restoreFromBin(o.id, [copy.id])).rejects.toThrow();
   });
 
-  it('puts jobs in a tab of the board; the car that comes is no more a request; reopened — by its step (v0.70)', async () => {
+  it('«Готово» on lines never told: its quote and answers are marked as at the invoice, not as sent in person (v1.52)', async () => {
+    const o = await job();
+    await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Oil change', unitPriceFils: 10000 });
+    await quickInvoice(o.id);
+    const decisions = await db.decisions.where('orderId').equals(o.id).toArray();
+    expect(decisions.length).toBe(1);
+    expect(decisions.every((d) => d.atInvoice && d.via === 'in_person')).toBe(true);
+    expect((await db.versions.where('orderId').equals(o.id).toArray()).every((v) => v.atInvoice)).toBe(true);
+    // Agreed before, by a tap of the manager («Согласен устно»): an answer of its own, not at the invoice.
+    const p = await job();
+    await addItem(p.id, { kind: 'labor', block: 'A', titleEn: 'Wheel alignment', unitPriceFils: 12000 });
+    await approveAll(p.id);
+    expect((await db.decisions.where('orderId').equals(p.id).toArray()).some((d) => d.atInvoice)).toBe(false);
+  });
+
+  it('«Стоит» holds over the facts while they say the same, and is over by itself once they move on (v1.52)', async () => {
+    const o = await job();
+    await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Oil change', unitPriceFils: 10000 });
+    const before = await setHold(o.id, 'client');
+    expect(before).toBeUndefined();
+    const held = (await loadOrderBundle(o.id))!;
+    expect(statusOf(held).hold?.reason).toBe('client');
+    expect(statusOf(held).tab).toBe('client');
+    await approveAll(o.id);
+    const moved = (await loadOrderBundle(o.id))!;
+    expect(statusOf(moved).hold).toBeUndefined();
+    await restoreHold(o.id, undefined);
+    expect((await db.orders.get(o.id))!.hold).toBeUndefined();
+  });
+
+  it('«Машины нет» by hand (v0.70, v1.52); the car that comes is here; reopened — by its facts', async () => {
     const a = await job();
     const b = await job();
     expect(await setBoardStatus([a.id, b.id], 'request')).toBe(2);
@@ -245,7 +275,6 @@ describe('lazy flow', () => {
     expect((await db.orders.get(b.id))!.boardTab).toBe('request');
     await carArrived(b.id).catch(() => undefined);
     expect((await db.orders.get(b.id))!.boardTab).toBeUndefined();
-    await setBoardStatus([a.id], 'wait');
     await addItem(a.id, { kind: 'labor', block: 'A', titleEn: 'Oil change', unitPriceFils: 10000 });
     await sendVersion(a.id, { via: 'whatsapp' });
     await refuseAll(a.id);

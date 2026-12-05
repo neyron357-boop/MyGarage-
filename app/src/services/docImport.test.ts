@@ -173,7 +173,8 @@ describe('a job from the document, in one go', () => {
     let b = (await loadOrderBundle(first.orderId))!;
     expect(b.items.every((i) => i.approvalState === 'draft')).toBe(true);
     expect(b.items.find((i) => i.kind === 'part')?.procurementStatus).toBe('needed');
-    expect(phaseOf(b)).toBe('price');
+    // v1.52: a company is not asked (the owner: «компании — без согласия») — its priced lines are work at once.
+    expect(phaseOf(b)).toBe('work');
     const again = await importGarageDoc(eaglecartPage({ title: 'Quotation', numberLabel: 'Quotation Number', number: '245' }));
     expect(again).toMatchObject({ orderId: first.orderId, added: 0, skipped: 5, newJob: false });
     b = (await loadOrderBundle(first.orderId))!;

@@ -157,11 +157,15 @@ async function issueQuick(orderId: string, day: string | undefined): Promise<Inv
   invoiceCheck(b, day, b.items.map((i) => (isToSend(i) ? { ...i, approvalState: 'approved' as const } : i)));
   const drafts = b.items.filter(isToSend);
   if (drafts.length) {
-    const v = await sendVersion(orderId, { via: 'in_person' });
+    // v1.52 (the status audit: 139 of 154 «quotes sent in person» and 291 of 313 «agreed in person» were written here, in the
+    // same minute): marked as agreed at the invoice — the history says so, not that a quote went.
+    const v = await sendVersion(orderId, { via: 'in_person', atInvoice: true });
     await recordDecisions(
       v.id,
       drafts.map((i) => ({ itemId: i.id, decision: 'approve' as const })),
       'in_person',
+      undefined,
+      { atInvoice: true },
     );
   }
   const approved = (await db.items.where('orderId').equals(orderId).toArray()).filter((i) => i.approvalState === 'approved');

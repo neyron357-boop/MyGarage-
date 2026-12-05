@@ -1,8 +1,8 @@
 import { db, purge, uid } from '../db/db';
 import { binOf, draftLike, withoutRemoved, withRemoved } from '../domain/bin';
-import type { BoardStatus } from '../domain/boardStatus';
 import { nowIso } from '../domain/dates';
 import { flowStage, isToSend, jobPhase, nothingToBill, stepToward, type Phase } from '../domain/flow';
+import { consentOf, jobStatus, type HoldReason, type JobStatus } from '../domain/jobStatus';
 import { discountBase, discountLines, grossOf } from '../domain/discount';
 import { activeInvoice, canAmendInvoice } from '../domain/invoice';
 import { asideFixes } from '../domain/lineGroups';
@@ -25,7 +25,25 @@ import { bundleAmountDue, changeStage, loadOrderBundle, logEvent, stageContext, 
 
 /** Where the job stands now: the one thing to do with it. */
 export function phaseOf(b: OrderBundle): Phase {
-  return jobPhase({ order: b.order, items: b.items, invoices: b.invoices, dueFils: bundleAmountDue(b) });
+  return jobPhase({ order: b.order, items: b.items, invoices: b.invoices, dueFils: bundleAmountDue(b), consent: consentOf(b.customer) });
+}
+
+/**
+ * The job's one status (v1.52, domain/jobStatus.ts): what we wait for, from whom, since when — the board, the job's head,
+ * the lists, the customer's card all say this.
+ */
+export function statusOf(b: OrderBundle, now = nowIso()): JobStatus {
+  return jobStatus({
+    order: b.order,
+    items: b.items,
+    invoices: b.invoices,
+    payments: b.payments,
+    versions: b.versions,
+    decisions: b.decisions,
+    dueFils: bundleAmountDue(b),
+    consent: consentOf(b.customer),
+    now,
+  });
 }
 
 async function hop(orderId: string, to: Stage): Promise<boolean> {
@@ -536,10 +554,11 @@ export async function archiveJob(orderId: string, archived: boolean): Promise<vo
 }
 
 /**
- * Jobs put in a tab of the board by the manager (v0.70, domain/boardStatus.ts): in work, waiting, a request. Only a place
- * on the board — the job's step, documents and money are not touched.
+ * «Машины нет» by hand (v1.52 — before, v0.70: a tab of the board): the car is not here — only asked about, or gone to come
+ * back. null — it is here. 'work' and 'wait' of before v1.52 are read as nothing (domain/jobStatus.ts); setting one is not
+ * offered any more. Only where the car is — the job's step, documents and money are not touched.
  */
-export async function setBoardStatus(orderIds: string[], status: BoardStatus | null): Promise<number> {
+export async function setBoardStatus(orderIds: string[], status: 'request' | null): Promise<number> {
   // null (v1.19): by its step again — the tab put by hand taken off
   const to = status ?? undefined;
   let n = 0;
@@ -553,6 +572,29 @@ export async function setBoardStatus(orderIds: string[], status: BoardStatus | n
     }
   });
   return n;
+}
+
+/**
+ * «Стоит» with its reason (v1.52, the owner: «факты + причина руками»): said over what the job's facts say now — it holds
+ * while they say the same, then is over by itself; null — taken off. Returns the hold it had before (for «Отменить»).
+ */
+export async function setHold(orderId: string, reason: HoldReason | null, until?: string): Promise<Order['hold']> {
+  const b = await loadOrderBundle(orderId);
+  if (!b) throw new AppError('err.notFound');
+  const before = b.order.hold;
+  const now = nowIso();
+  const st = statusOf({ ...b, order: { ...b.order, hold: undefined } }, now);
+  const hold = reason ? { reason, at: now, on: st.kind, ...(until ? { until } : {}) } : undefined;
+  await db.transaction('rw', db.orders, db.events, async () => {
+    await db.orders.update(orderId, { hold, updatedAt: now });
+    await logEvent(orderId, 'hold', { reason: reason ?? null, until: until ?? null });
+  });
+  return before;
+}
+
+/** «Отменить» of `setHold`: the hold put back as it was. */
+export async function restoreHold(orderId: string, hold: Order['hold']): Promise<void> {
+  await db.orders.update(orderId, { hold, updatedAt: nowIso() });
 }
 
 /** Parts of the job that are not bought yet. */

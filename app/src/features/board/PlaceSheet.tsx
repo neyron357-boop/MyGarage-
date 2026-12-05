@@ -1,41 +1,41 @@
-import { Modal, Text } from '@mantine/core';
-import { IconCheck, IconChevronDown, IconWand } from '@tabler/icons-react';
+import { Modal } from '@mantine/core';
+import { IconCalendarOff, IconCheck, IconChevronDown, IconPlayerPlay } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BOARD_STATUSES, boardPlaceOf, boardStatusOf, PLACE_PHASE, STATUS_PHASE, type BoardStatus } from '../../domain/boardStatus';
-import type { Phase } from '../../domain/flow';
+import { HOLD_REASONS, type HoldReason, type JobStatus } from '../../domain/jobStatus';
 import type { Order } from '../../domain/types';
-import { setBoardStatus } from '../../services/flow';
-import { List, ListRow } from '../../ui/components';
+import { restoreHold, setBoardStatus, setHold, statusOf } from '../../services/flow';
+import type { OrderBundle } from '../../services/orders';
+import { List, ListRow, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
-import { useAction } from '../../ui/hooks';
+import { useAction, useLang } from '../../ui/hooks';
 import { LazySheet } from '../../ui/lazy';
-import { PHASE_META } from '../job/phase';
+import { factWords, HOLD_META, metaOf, statusTime, statusWords } from '../job/phase';
 
 /*
- * v1.19 (the owner: «сейчас менять статусы заказов, например из «Ждёт цены» на «В работе», нельзя… чтобы каждый отображался в
- * своей вкладке правильно»): the job's state in its head is a button — its tab on the board, picked in one tap: в работе,
- * ожидание, заявка, or by its step again. Picked by hand, the state says it (its colour and word), as the board's card does.
- * Awaiting its money a job is in «Оплата» whatever is picked (domain/boardStatus.ts `boardPlaceOf`) — said so, nothing to pick.
+ * v1.52 (the status audit 05/12 — «Чей ход»): the job's one status in its head, read off its facts (domain/jobStatus.ts). A
+ * tap — «Стоит» with its reason (the owner: «факты + причина руками»; his reasons: the customer thinks, a part comes from far,
+ * work outside or a queue) and «Машины нет». No tabs put by hand any more (v0.70–v1.51): they never left, and hid the facts.
  */
 
-/** The tab put by hand, when it is not where the step would put it (and the money does not hold it in «Оплата»). */
-export function manualPlace(order: Pick<Order, 'boardTab'>, phase: Phase): BoardStatus | undefined {
-  return order.boardTab && phase !== 'pay' && order.boardTab !== boardStatusOf({}, phase) ? order.boardTab : undefined;
-}
-
-export function JobPlacePill({ order, phase }: { order: Pick<Order, 'id' | 'boardTab'>; phase: Phase }) {
+/** The job's status in its head: a dot and words, «Стоит» first while it holds (then the facts); a tap — its sheet. */
+export function JobStatusPill({ b }: { b: OrderBundle }) {
   const { t } = useTranslation();
+  const lang = useLang();
   const [open, setOpen] = useState(false);
-  const manual = manualPlace(order, phase);
-  const meta = PHASE_META[manual ? STATUS_PHASE[manual] : phase];
-  const color = meta.color;
-  const onBoard = phase !== 'closed' && phase !== 'cancelled' && phase !== 'debt';
-  const words = manual ? t(`board.statusOne.${manual}`) : t(`job.state.${phase}`);
-  if (!onBoard)
+  const st = statusOf(b);
+  const m = metaOf(st);
+  const time = statusTime(st, lang, t, b.order.bookedFor);
+  // «Стоит»: its reason (the facts — in the sheet's title and for a screen reader: «Клиент думает · Сказать цену · 2 · 1 мин» did
+  // not fit a phone's head).
+  const words = statusWords(t, st);
+  const said = st.hold ? `${words} · ${factWords(t, st)}` : words;
+  const style = { '--phase': `var(--mantine-color-${m.color}-6)` } as React.CSSProperties;
+  // Gone or closed: said, nothing to put by hand.
+  if (!st.tab)
     return (
-      <span className="phase-state" style={{ '--phase': `var(--mantine-color-${color}-6)` } as React.CSSProperties} data-phase={phase}>
-        <meta.icon size={12} stroke={2.4} aria-hidden />
+      <span className="phase-state" style={style} data-status={st.kind}>
+        <m.icon size={12} stroke={2.4} aria-hidden />
         {words}
       </span>
     );
@@ -44,64 +44,91 @@ export function JobPlacePill({ order, phase }: { order: Pick<Order, 'id' | 'boar
       <button
         type="button"
         className="phase-state phase-state-button"
-        style={{ '--phase': `var(--mantine-color-${color}-6)` } as React.CSSProperties}
-        data-phase={phase}
-        data-manual={manual}
-        aria-label={`${words} · ${t('board.tabOf')}`}
+        style={style}
+        data-status={st.kind}
+        data-hold={st.hold?.reason}
+        data-late={st.late || undefined}
+        aria-label={`${said}${time ? ` · ${time}` : ''} · ${t('status.sheet')}`}
         onClick={() => (setOpen(true), haptic('selection'))}
-        data-job-place
+        data-job-status
       >
-        <meta.icon size={12} stroke={2.4} aria-hidden />
+        <m.icon size={12} stroke={2.4} aria-hidden />
         {words}
+        {time && <span className="phase-state-time tnum" data-late={st.late || undefined}>{` · ${time}`}</span>}
         <IconChevronDown size={13} stroke={2.4} aria-hidden />
       </button>
-      <LazySheet opened={open}>{(o) => <PlaceSheet opened={o} onClose={() => setOpen(false)} order={order} phase={phase} />}</LazySheet>
+      <LazySheet opened={open}>{(o) => <StatusSheet opened={o} onClose={() => setOpen(false)} b={b} st={st} />}</LazySheet>
     </>
   );
 }
 
-function PlaceSheet({ opened, onClose, order, phase }: { opened: boolean; onClose: () => void; order: Pick<Order, 'id' | 'boardTab'>; phase: Phase }) {
+function StatusSheet({ opened, onClose, b, st }: { opened: boolean; onClose: () => void; b: OrderBundle; st: JobStatus }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const time = statusTime(st, lang, t, b.order.bookedFor);
+  return (
+    <Modal opened={opened} onClose={onClose} title={`${factWords(t, st)}${time && !st.hold ? ` · ${time}` : ''}`} classNames={{ content: 'sheet-grouped' }} data-status-sheet>
+      <HoldRows order={b.order} st={st} onDone={onClose} />
+    </Modal>
+  );
+}
+
+/**
+ * «Стоит» and «Машины нет» — the job's sheet and its card's long-press menu (one set of rows): a reason picked holds over the
+ * facts with «Отменить»; picked again or «Снова по фактам» — taken off.
+ */
+export function HoldRows({ order, st, onDone }: { order: Pick<Order, 'id' | 'stage' | 'boardTab'>; st: JobStatus; onDone: () => void }) {
   const { t } = useTranslation();
   const { run } = useAction();
-  const place = boardPlaceOf(order, phase);
-  const pick = (s: BoardStatus | null) =>
+  const hold = (reason: HoldReason | null) =>
     void run(async () => {
-      await setBoardStatus([order.id], s);
+      onDone();
+      const before = await setHold(order.id, reason);
       haptic('success');
-      onClose();
+      undoToast(reason ? t('status.holdSet', { why: t(`status.hold.${reason}`) }) : t('status.holdOff'), t('common.undo'), () => void restoreHold(order.id, before));
+    });
+  // «Машины нет» by hand — not for a booking (it is not here by itself; «Приехал» says it came).
+  const awayByHand = order.boardTab === 'request';
+  const canAway = order.stage !== 'booked';
+  const away = () =>
+    void run(async () => {
+      onDone();
+      await setBoardStatus([order.id], awayByHand ? null : 'request');
+      haptic('success');
+      undoToast(t(awayByHand ? 'status.hereNow' : 'status.awayNow'), t('common.undo'), () => void setBoardStatus([order.id], awayByHand ? 'request' : null));
     });
   return (
-    <Modal opened={opened} onClose={onClose} title={t('board.tabOf')}>
-      {place === 'pay' ? (
-        <Text c="dimmed" py="sm" data-place-pay>
-          {t('board.inPay')}
-        </Text>
-      ) : (
-        <List>
-          {BOARD_STATUSES.map((s) => {
-            const m = PHASE_META[STATUS_PHASE[s]];
-            const on = order.boardTab === s;
-            return (
-              <ListRow
-                key={s}
-                title={t(`board.statusOne.${s}`)}
-                left={<m.icon size={20} stroke={1.8} color={`var(--mantine-color-${m.color}-6)`} />}
-                right={on ? <IconCheck size={20} stroke={2.4} color="var(--mantine-color-cobalt-6)" aria-label={t('board.current')} /> : undefined}
-                onClick={() => (on ? onClose() : pick(s))}
-                data-place-pick={s}
-              />
-            );
-          })}
-          <ListRow
-            title={t('board.byStep')}
-            subtitle={t(`board.place.${boardPlaceOf({}, phase)}`)}
-            left={<IconWand size={20} stroke={1.8} color={`var(--mantine-color-${PHASE_META[PLACE_PHASE[boardPlaceOf({}, phase)]].color}-6)`} />}
-            right={!order.boardTab ? <IconCheck size={20} stroke={2.4} color="var(--mantine-color-cobalt-6)" aria-label={t('board.current')} /> : undefined}
-            onClick={() => (!order.boardTab ? onClose() : pick(null))}
-            data-place-pick="step"
-          />
-        </List>
+    <>
+      <div className="group-title">{t('status.holdTitle')}</div>
+      <List>
+        {HOLD_REASONS.map((r) => {
+          const on = st.hold?.reason === r;
+          return (
+            <ListRow
+              key={r}
+              title={t(`status.hold.${r}`)}
+              left={<HOLD_META.icon size={20} stroke={1.8} color={`var(--mantine-color-${HOLD_META.color}-7)`} />}
+              right={on ? <IconCheck size={20} stroke={2.4} color="var(--mantine-color-cobalt-6)" aria-label={t('board.current')} /> : undefined}
+              onClick={() => hold(on ? null : r)}
+              data-hold-pick={r}
+            />
+          );
+        })}
+        {st.hold && <ListRow title={t('status.byFacts')} left={<IconPlayerPlay size={20} stroke={1.8} color="var(--mantine-color-cobalt-6)" />} onClick={() => hold(null)} data-hold-pick="off" />}
+      </List>
+      {canAway && (
+        <div style={{ marginTop: 16 }}>
+          <List>
+            <ListRow
+              title={t('status.turn.away')}
+              left={<IconCalendarOff size={20} stroke={1.8} color="var(--mantine-color-gray-6)" />}
+              right={awayByHand ? <IconCheck size={20} stroke={2.4} color="var(--mantine-color-cobalt-6)" aria-label={t('board.current')} /> : undefined}
+              onClick={away}
+              data-away-pick
+            />
+          </List>
+        </div>
       )}
-    </Modal>
+    </>
   );
 }

@@ -106,7 +106,7 @@ function photoTaken() {
 
   // «Согласен», then «Готово»: the dialog says one line will not be on the invoice; the invoice is without it.
   // v1.06.2: «Согласен лично» — a round ✓ beside the main button (its name for screen readers)
-  await page.locator('button:visible[aria-label="Согласен лично"], button:visible:has-text("Согласен")').last().click();
+  await page.locator('button:visible[aria-label="Согласен устно"], button:visible:has-text("Согласен")').last().click();
   await page.locator('button:visible', { hasText: /^Готово ·/ }).last().waitFor({ timeout: 10000 });
   await page.locator('button:visible', { hasText: /^Готово ·/ }).last().click();
   await page.locator('[data-unconfirmed-out]').waitFor({ timeout: 10000 });

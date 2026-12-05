@@ -1,13 +1,12 @@
 import { Modal, Text } from '@mantine/core';
-import { IconBrandWhatsapp, IconBuildingFactory2, IconCar, IconCash, IconCheck, IconCircle, IconCircleCheckFilled, IconClock, IconExternalLink, IconFileInvoice, IconFileTypePdf, IconPackage, IconRepeat, IconTrash, IconTruckDelivery, type Icon, IconPhone, IconListCheck } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconBuildingFactory2, IconCar, IconCash, IconCircle, IconCircleCheckFilled, IconClock, IconExternalLink, IconFileInvoice, IconFileTypePdf, IconPackage, IconRepeat, IconTrash, IconTruckDelivery, type Icon, IconPhone, IconListCheck } from '@tabler/icons-react';
 import { memo, useState, type CSSProperties, type SyntheticEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { dayShort, dueShort, shortDuration } from '../../domain/dates';
+import { dayShort } from '../../domain/dates';
 import type { Phase } from '../../domain/flow';
 import { leftBoardAt } from '../../domain/flow';
 import { invoicePdf, openPdf, quotationPdf } from '../../services/documents';
-import { setBoardStatus } from '../../services/flow';
 import { haptic } from '../../ui/haptics';
 import { useOpenChat } from '../whatsapp/openChat';
 import { prefetchBundle, type OrderBundle } from '../../services/orders';
@@ -18,8 +17,8 @@ import { useAction, useLang, usePhone } from '../../ui/hooks';
 import { LazySheet } from '../../ui/lazy';
 import { useLongPress } from '../../ui/longPress';
 import { useSwipeRow } from '../../ui/swipe';
-import { PHASE_META } from '../job/phase';
-import { BOARD_STATUSES, STATUS_PHASE, type BoardStatus } from '../../domain/boardStatus';
+import { metaOf, statusTime } from '../job/phase';
+import { HoldRows } from './PlaceSheet';
 import { DeleteJobModal } from '../orders/DeleteJob';
 import { IconPin, IconPinnedFilled, IconPinnedOff } from '@tabler/icons-react';
 import { togglePinned } from '../../ui/deskBoard';
@@ -57,8 +56,8 @@ type RowProps = {
   onPick?: (orderId: string) => void;
   /** «Выбрать несколько» from the card's menu (v0.99, audit Д1): picking starts with this one picked. */
   onStartPick?: (orderId: string) => void;
-  /** The tab of the board it is in (v0.70) — offered in its long-press menu. */
-  status?: BoardStatus;
+  /** «Стоит» and «Машины нет» in its long-press menu (v1.52; v0.70–v1.51 — the board's tab put by hand). */
+  holdable?: boolean;
 };
 
 /**
@@ -83,10 +82,10 @@ export const JobRow = memo(
     a.picking === z.picking &&
     a.picked === z.picked &&
     a.onStartPick === z.onStartPick &&
-    a.status === z.status,
+    a.holdable === z.holdable,
 );
 
-function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, picking, picked, onPick, onStartPick, status }: RowProps) {
+function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, picking, picked, onPick, onStartPick, holdable }: RowProps) {
   const navigate = useNavigate();
   const lang = useLang();
   const { t } = useTranslation();
@@ -101,7 +100,7 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
   // WhatsApp, when there is a number to write to. Only from the card's edge (v0.36): a card is most of what a thumb
   // touches on the board, and a scroll that drifted sideways sent cars to the archive.
   // What the card says, read off the job's facts (jobFacts.ts — the PC's card reads the same).
-  const { manual, m, flags, hours, booked, late, amount, car, find, coming, outside, due, dueLate, dueText, tone, name, what, inv, doc, wa, who } = jobFacts(b, phase, lang);
+  const { st, m, stepName, flags, booked, late, amount, car, find, coming, outside, due, dueLate, dueText, tone, name, what, inv, doc, wa, who } = jobFacts(b, phase, lang, t);
   // The customer's chat in the app while the garage's WhatsApp is linked (v0.80), WhatsApp itself when not.
   const openChat = useOpenChat();
   const openWa = () => openChat(wa);
@@ -117,9 +116,9 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
         onTouchCancel: () => (press.handlers.onTouchCancel(), sw.handlers.onTouchCancel()),
       }
     : press.handlers;
-  const stepName = manual ? t(`board.statusOne.${manual}`) : t(`job.phase.${phase}`);
+  const stepTime = statusTime(st, lang, t, booked);
   const open = () => navigate(`/orders/${b.order.id}`);
-  const stepText = `${stepName} · ${booked ? dueShort(booked, lang) : shortDuration(hours, lang)}`;
+  const stepText = stepTime ? `${stepName} · ${stepTime}` : stepName;
   const openDoc = () => run(async () => openPdf(inv ? await invoicePdf(inv.id) : await quotationPdf(b.order.id)));
   const own =
     <E extends SyntheticEvent>(fn?: (e: E) => void) =>
@@ -163,7 +162,7 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
   const dayText = day ? (day.word ? t(`common.${day.word}`) : day.text) : '';
   const rowAmount = dated && ended ? jobTotal(b) : amount;
   // On the small photo: the step of a job still open (taken off by hand), a cancelled one's cross; a closed one — nothing.
-  const badge = dated && phase !== 'closed' ? PHASE_META[phase] : undefined;
+  const badge = dated && phase !== 'closed' ? metaOf(st) : undefined;
   const face = row ? (
     <>
       <span className="job-mini-pic">
@@ -178,8 +177,8 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
           )}
         </span>
         {badge && (
-          <span className="job-mini-badge" style={{ background: `var(--mantine-color-${badge.color}-filled)` }} title={t(`job.phase.${phase}`)}>
-            <badge.icon size={12} stroke={2.6} aria-label={t(`job.phase.${phase}`)} />
+          <span className="job-mini-badge" style={{ background: `var(--mantine-color-${badge.color}-filled)` }} title={stepName}>
+            <badge.icon size={12} stroke={2.6} aria-label={stepName} />
           </span>
         )}
       </span>
@@ -222,9 +221,9 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
             <span className="job-mini-step tnum" title={stepText}>
               <m.icon size={13} stroke={2.4} aria-hidden />
               {/* In a narrow row (a lane of the PC board, which names its step) only the symbol and the time. */}
-              <span className="job-mini-step-name">{stepName} · </span>
+              <span className="job-mini-step-name">{stepName}{stepTime ? ' · ' : ''}</span>
               <span className="job-mini-time" data-late={late || undefined}>
-                {booked ? dueShort(booked, lang) : shortDuration(hours, lang)}
+                {stepTime}
               </span>
             </span>
             {marks.length > 0 && <span className="job-mini-marks">{marks.map(mark)}</span>}
@@ -448,26 +447,12 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
             />
           )}
         </List>
-        {/* The board's tab it is in (v0.70): one tap puts it in another — a group of its own, not actions (v0.99, audit Д11). */}
-        {status && <div className="group-title" style={{ marginTop: 16 }}>{t('board.tabOf')}</div>}
-        <List>
-          {status &&
-            BOARD_STATUSES.map((st) => {
-              const sm = PHASE_META[STATUS_PHASE[st]];
-              return (
-                <ListRow
-                  key={st}
-                  title={t(`board.statusOne.${st}`)}
-                  left={<sm.icon size={20} stroke={1.8} color={`var(--mantine-color-${sm.color}-6)`} />}
-                  right={st === status ? <IconCheck size={20} stroke={2.4} color="var(--mantine-color-cobalt-6)" aria-label={t('board.current')} /> : undefined}
-                  onClick={() => {
-                    setMenu(false);
-                    if (st !== status) void run(async () => (await setBoardStatus([b.order.id], st), haptic('success')));
-                  }}
-                />
-              );
-            })}
-        </List>
+        {/* «Стоит» and «Машины нет» (v1.52; v0.70–v1.51 — the board's tab put by hand) — a group of its own (v0.99, Д11). */}
+        {holdable && st.tab && (
+          <div style={{ marginTop: 16 }}>
+            <HoldRows order={b.order} st={st} onDone={() => setMenu(false)} />
+          </div>
+        )}
         {/* Away from the thumb, on its own (v0.99, audit Д11). */}
         <div style={{ marginTop: 24 }}>
         <List>

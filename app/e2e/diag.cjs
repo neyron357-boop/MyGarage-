@@ -187,7 +187,7 @@ const dataStrings = (page) =>
       await page.evaluate(() => document.querySelector('.screen[data-role="top"] .screen-scroll')?.scrollTo(0, 0));
       await page.waitForTimeout(300);
       // A car in the workshop (the demo's freshest is a booking — no lines to add on it yet).
-      await top('[data-board-quick] [data-quick="inwork"]').tap();
+      await top('[data-board-quick] [data-quick="mech"]').tap();
       await page.waitForTimeout(400);
       await top('.job-card-open').first().tap();
       await top('[data-add-line]').first().waitFor({ timeout: 20000 });
@@ -552,7 +552,7 @@ const dataStrings = (page) =>
     await page.waitForTimeout(11500);
     const piece = JSON.parse((await kept()) || 'null');
     check(!!piece?.running && piece.running.pieces >= 1 && piece.on, `while recording: ${piece?.running?.pieces ?? 0} piece(s) and the note on the device`);
-    await top('[data-board-quick] [data-quick="inwork"]').tap();
+    await top('[data-board-quick] [data-quick="mech"]').tap();
     await page.waitForTimeout(150);
     await page.evaluate(() => {
       Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });

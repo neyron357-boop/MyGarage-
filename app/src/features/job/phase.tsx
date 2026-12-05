@@ -1,12 +1,72 @@
 import { Badge } from '@mantine/core';
-import { IconArchive, IconCalendarTime, IconCash, IconEye, IconHourglassHigh, IconKey, IconTag, IconTool, IconX, type Icon } from '@tabler/icons-react';
+import { IconArchive, IconArrowBackUp, IconBuildingStore, IconCalendarTime, IconCash, IconEye, IconHandFinger, IconHourglassHigh, IconKey, IconPlayerPause, IconSend, IconTag, IconTool, IconUser, IconX, type Icon } from '@tabler/icons-react';
+import type { TFunction } from 'i18next';
 import { useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { dueShort, hoursBetween, shortDuration } from '../../domain/dates';
 import type { Phase } from '../../domain/flow';
-import type { Stage } from '../../domain/types';
-import { phaseOf } from '../../services/flow';
+import { statusSince, type JobStatus, type StatusKind, type TurnTab } from '../../domain/jobStatus';
+import type { Lang, Stage } from '../../domain/types';
+import { statusOf } from '../../services/flow';
 import { loadOrderBundle } from '../../services/orders';
 import { useScreenLiveQuery } from '../../ui/hooks';
+
+type Meta = { color: string; glow: string; icon: Icon };
+
+/**
+ * «Чей ход» (v1.52, domain/jobStatus.ts): each status in one colour and symbol wherever it is shown — the board's card, the
+ * job's head, the lists, the PC. The manager's move — grape, a supplier's — teal, the customer's — orange (an answer), green
+ * (money), teal (to pick up); the mechanics' — indigo (they look), blue (work).
+ */
+export const STATUS_META: Record<StatusKind, Meta> = {
+  coming: { color: 'gray', glow: 'gray', icon: IconCalendarTime },
+  inspect: { color: 'indigo', glow: 'cyan', icon: IconEye },
+  needPrice: { color: 'grape', glow: 'pink', icon: IconTag },
+  waitPrice: { color: 'teal', glow: 'cyan', icon: IconBuildingStore },
+  tellPrice: { color: 'grape', glow: 'pink', icon: IconSend },
+  waitAnswer: { color: 'orange', glow: 'yellow', icon: IconHourglassHigh },
+  work: { color: 'blue', glow: 'cyan', icon: IconTool },
+  waitPay: { color: 'green', glow: 'teal', icon: IconCash },
+  pickUp: { color: 'teal', glow: 'green', icon: IconKey },
+  ready: { color: 'teal', glow: 'green', icon: IconKey },
+  refused: { color: 'gray', glow: 'gray', icon: IconArrowBackUp },
+  owes: { color: 'red', glow: 'orange', icon: IconCash },
+  closed: { color: 'gray', glow: 'gray', icon: IconArchive },
+  cancelled: { color: 'gray', glow: 'gray', icon: IconX },
+};
+
+/** «Стоит» said by hand — one look whatever the reason (its words say which). */
+export const HOLD_META: Meta = { color: 'yellow', glow: 'orange', icon: IconPlayerPause };
+
+/** The board's tabs by whose move it is (v1.52). */
+export const TURN_META: Record<TurnTab, Meta> = {
+  me: { color: 'grape', glow: 'pink', icon: IconHandFinger },
+  client: { color: 'orange', glow: 'yellow', icon: IconUser },
+  supplier: { color: 'teal', glow: 'cyan', icon: IconBuildingStore },
+  mech: { color: 'blue', glow: 'cyan', icon: IconTool },
+  away: { color: 'gray', glow: 'gray', icon: IconCalendarTime },
+};
+
+/** How a status looks: «Стоит» over the facts while it holds. */
+export const metaOf = (s: JobStatus): Meta => (s.hold ? HOLD_META : STATUS_META[s.kind]);
+
+/** What the facts say, in words (with how many: «Нужна цена · 2», «Ждём цену · 1 из 3»). */
+export function factWords(t: TFunction, s: JobStatus): string {
+  const word = t(`status.kind.${s.kind}`);
+  if ((s.kind === 'needPrice' || s.kind === 'tellPrice') && s.count) return `${word} · ${s.count}`;
+  if (s.kind === 'waitPrice' && (s.of ?? 0) > 1) return `${word} · ${t('status.ofN', { n: s.count ?? 0, of: s.of })}`;
+  return word;
+}
+
+/** The status in words: «Стоит»'s reason while it holds, else the facts. */
+export const statusWords = (t: TFunction, s: JobStatus): string => (s.hold ? t(`status.hold.${s.hold.reason}`) : factWords(t, s));
+
+/** Since when, said short: «3 ч», «2 д»; a car to come — its time («пт 10:00»); a hold with a day — «до 12/12». */
+export function statusTime(s: JobStatus, lang: Lang, t: TFunction, bookedFor?: string): string {
+  if (s.hold?.until) return t('status.until', { day: `${s.hold.until.slice(8, 10)}/${s.hold.until.slice(5, 7)}` });
+  if (!s.hold && s.kind === 'coming') return bookedFor ? dueShort(bookedFor, lang) : '';
+  return shortDuration(hoursBetween(statusSince(s)), lang);
+}
 
 /**
  * How each step of a job looks: one colour of the iOS palette and one symbol — the board's filters and rows,
@@ -90,15 +150,41 @@ export function PhasePill({ phase, size = 'lg', filled }: { phase: Phase; size?:
  * visits): its step, colour and symbol, while it is open; closed or cancelled as such.
  */
 export function OrderStatus({ orderId, stage }: { orderId: string; stage: Stage }) {
-  const ended = stage === 'closed' || stage === 'cancelled';
-  const phase = useScreenLiveQuery(async () => {
-    if (ended) return stage as Phase;
+  // v1.52: the job's one status (domain/jobStatus.ts) — the board's words, its colour and symbol.
+  const status = useScreenLiveQuery(async () => {
     const b = await loadOrderBundle(orderId);
-    return b ? phaseOf(b) : null;
+    return b ? statusOf(b) : null;
   }, [orderId, stage]);
-  // The pill's room is kept while the step is read (no jump of the row).
-  if (!phase) return <span className="phase-pill-space" aria-hidden />;
-  return <PhaseTag phase={phase} />;
+  // The pill's room is kept while the status is read (no jump of the row).
+  if (!status) return <span className="phase-pill-space" aria-hidden />;
+  return <StatusTag status={status} />;
+}
+
+/** A job's status as a board row shows it (v1.52): a small capsule of its colour with its symbol (lists, search, chats). */
+export function StatusTag({ status, children }: { status: JobStatus; /** After the words ("· 3 ч"). */ children?: React.ReactNode }) {
+  const { t } = useTranslation();
+  const m = metaOf(status);
+  return (
+    <span className="row-phase tnum" style={{ '--c': `var(--mantine-color-${m.color}-6)` } as React.CSSProperties} data-status={status.kind} data-hold={status.hold?.reason}>
+      <m.icon size={13} stroke={2.4} aria-hidden />
+      {statusWords(t, status)}
+      {children}
+    </span>
+  );
+}
+
+/** The screen glows in a status's colours (v1.52) — as `usePhaseGlow` does for a step. */
+export function useMetaGlow(ref: React.RefObject<HTMLElement | null>, m: Meta | undefined) {
+  useLayoutEffect(() => {
+    const host = ref.current?.closest<HTMLElement>('.screen-scroll, .page-shell');
+    if (!host || !m) return;
+    host.style.setProperty('--glow', `var(--mantine-color-${m.color}-6)`);
+    host.style.setProperty('--glow-2', `var(--mantine-color-${m.glow}-6)`);
+    return () => {
+      host.style.removeProperty('--glow');
+      host.style.removeProperty('--glow-2');
+    };
+  }, [ref, m?.color, m?.glow]);
 }
 
 /** A job's step as a board row shows it: a small capsule of its colour with its symbol (lists, search). */

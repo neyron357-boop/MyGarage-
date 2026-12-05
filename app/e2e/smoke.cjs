@@ -197,7 +197,7 @@ async function launchBrowser() {
     // One button: the car is accepted and its job opens — findings, prices and answers happen there.
     await page.getByRole('button', { name: 'Принять' }).click();
     await page.getByRole('button', { name: 'Добавить позицию', exact: true }).waitFor();
-    await page.getByText('Смотрим').first().waitFor();
+    await page.getByText('Осмотр').first().waitFor();
     await shot('03b-job-accepted');
   });
   await step('v0.21: «…» without Photos, Mechanic and Discount; the check-in screen gone, its records kept', async () => {
@@ -219,7 +219,7 @@ async function launchBrowser() {
     // The old screen's address shows its job; the address stays (no redirect to flicker through).
     await page.goto(page.url().split('?')[0] + '/intake');
     await page.waitForFunction(() => /^#\/orders\/[^/?]+\/intake$/.test(location.hash));
-    await front(':text("Смотрим")').first().waitFor();
+    await front(':text("Осмотр")').first().waitFor();
     // A check-in act signed before (demo data, with its photos; a damage point put on it as the old screen kept them):
     // its points open in the job card as they were — only to look at — and its photos, report and PDF stay where they
     // are shown (the claim page and "pdfs" below).
@@ -1748,8 +1748,9 @@ async function launchBrowser() {
     // v0.99 (audit З9): a long swipe only uncovers «Сделано» — its tap does it.
     await swipe(line('Oil change'), 1);
     await line('Oil change').locator('.swipe-btn', { hasText: 'Сделано' }).click();
-    // v1.18.4 (Б9): a done line is not pale — its ✓✓ says done.
-    await front('.list-row').filter({ hasText: 'Oil change' }).locator('[data-line-state="done"]').waitFor();
+    // v1.52 (the status audit 05/12): a line's mark says what the customer knows — agreed (✓); «Сделано» is its sheet's.
+    await front('.list-row').filter({ hasText: 'Oil change' }).locator('[data-line-state="agreed"]').waitFor();
+    if (!(await page.evaluate(async () => (await (await import('/src/db/db.ts')).db.items.toArray()).some((i) => /oil change/i.test(i.titleEn ?? '') && i.done)))) throw new Error('«Сделано» did not mark the line done');
     // An agreed line swiped left: nothing (v0.83) — it is taken off from its sheet.
     await swipe(line('Wheel alignment'), -1);
     await page.waitForTimeout(600);
@@ -1979,15 +1980,15 @@ async function launchBrowser() {
     // v0.81: the board's lists are «Фильтры» (a sheet) — the order «Вид» sets is theirs.
     const strip = filterNames;
     const before = await strip();
-    // The first list after «Все» (v0.70: «В работе», the manager's own): left out below.
+    // The first list after «Все» (v1.52: «Мне», whose move it is): left out below.
     const step1 = before[1];
     await (await filters()).getByRole('button', { name: 'Вид' }).click();
     const v = page.getByRole('dialog', { name: 'Вид' });
     await v.waitFor();
     await v.locator('.mantine-SegmentedControl-label', { hasText: 'Компактно' }).click();
     await v.getByRole('radio', { name: 'Компактно', checked: true }).waitFor({ state: 'attached' });
-    // (By its key: «В работе» is a step too, v0.70.)
-    const row1 = v.locator('.list-row').filter({ has: page.locator('[data-sort-id="inwork"]') });
+    // (By its key.)
+    const row1 = v.locator('.list-row').filter({ has: page.locator('[data-sort-id="me"]') });
     await row1.locator('.mantine-Switch-track').click();
     await row1.getByRole('switch', { checked: false }).waitFor({ state: 'attached' });
     // «Архив» moved up to right after «Все» by its grip (its keys; the finger's drag of a grip — motion §16).
@@ -2010,7 +2011,7 @@ async function launchBrowser() {
     await front('.job-mini').first().waitFor();
     await check('after a reload');
     const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('mygarage.board') ?? '{}'));
-    if (kept.size !== 'compact' || kept.order?.[1] !== 'archive' || !kept.hidden?.includes('inwork')) throw new Error('kept on the device: ' + JSON.stringify(kept));
+    if (kept.size !== 'compact' || kept.order?.[1] !== 'archive' || !kept.hidden?.includes('me')) throw new Error('kept on the device: ' + JSON.stringify(kept));
     // Back as it was, for the steps after this one.
     await page.evaluate(() => localStorage.removeItem('mygarage.board'));
     await page.reload();

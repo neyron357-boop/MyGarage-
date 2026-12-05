@@ -1659,3 +1659,18 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
 .ask-row.lg-remove .ask-check {
   color: var(--mantine-color-red-7);
 }
+
+/* ── v1.52 «Чей ход» (the status audit 05/12): one status, red after a day of the same wait — only its time and the count of
+   such cars in a tab turn red (as the board's row, Д2), the pill keeps its colour. ── */
+.phase-state-time {
+  font-weight: 500;
+}
+.phase-state-time[data-late] {
+  color: var(--mantine-color-red-7);
+}
+.chip .chip-count[data-late] {
+  color: var(--mantine-color-red-7);
+}
+[data-mantine-color-scheme='dark'] :is(.phase-state-time[data-late], .chip .chip-count[data-late]) {
+  color: var(--mantine-color-red-4);
+}

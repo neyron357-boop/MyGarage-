@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { formatPlate } from '../../domain/plates';
 import type { JobNote } from '../../domain/types';
 import { findJobs } from '../../services/chatJobs';
-import { phaseOf } from '../../services/flow';
+import { statusOf } from '../../services/flow';
 import type { OrderBundle } from '../../services/orders';
 import { forwardNotes, moveNotes, moveNotesBack, notesForShare, tooBigForWa } from '../../services/snaps';
 import { waCan } from '../../services/whatsapp';
@@ -15,7 +15,7 @@ import { haptic } from '../../ui/haptics';
 import { useAction, useLang } from '../../ui/hooks';
 import { LazySheet } from '../../ui/lazy';
 import { ChatPicker } from '../whatsapp/ChatPicker';
-import { PhaseTag } from './phase';
+import { StatusTag } from './phase';
 
 /*
  * «Переслать» picked notes (v1.19.3, the owner: «быстрая пересылка из заметок заказов в WhatsApp-чаты, выбор нескольких»; the
@@ -129,7 +129,7 @@ export function NotesForwardSheet({ opened, onClose, notes, from, onDone }: { op
                       title={[`№${b.order.number}`, [b.vehicle.make, b.vehicle.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}
                       subtitle={
                         <span className="wa-quick-sub">
-                          <PhaseTag phase={phaseOf(b)} />
+                          <StatusTag status={statusOf(b)} />
                           {plate && <span className="tnum">{plate}</span>}
                           {b.customer.name && <span>{b.customer.name}</span>}
                         </span>

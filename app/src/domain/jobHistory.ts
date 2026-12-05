@@ -118,6 +118,7 @@ export type HistoryWhat =
   | 'unarchived'
   | 'renumbered'
   | 'signed'
+  | 'hold'
   | 'claim';
 
 /** What a message to the customer was about (its template). */
@@ -157,6 +158,11 @@ export interface HistoryInput {
   /** Suppliers and mechanics by id → name (those not known are left out). */
   suppliers?: ReadonlyMap<string, string>;
   people?: ReadonlyMap<string, string>;
+  /**
+   * v1.52: whether the customer is asked (domain/jobStatus.ts `consentOf`). The lines «Готово» agreed at the invoice are
+   * «согласовано устно при выписке» for one who is asked; for one who is not (a company) — nothing: nobody was asked.
+   */
+  consent?: 'ask' | 'none';
 }
 
 /** Entries this close in time read as one (minutes). */
@@ -291,6 +297,10 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
       case 'reopened':
         one('reopened');
         break;
+      // «Стоит» said or taken off by hand (v1.52).
+      case 'hold':
+        one('hold', { word: str(p.reason) ?? 'off' });
+        break;
       case 'closed_unpaid':
       case 'closed_owner':
         one(e.type === 'closed_owner' ? 'closedOwner' : 'closedUnpaid', { fils: num(p.fils) });
@@ -362,14 +372,17 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
   const rank = (id: string) => place.get(id) ?? items.length;
   for (const d of [...decisions].sort((a, b) => a.decidedAt.slice(0, 16).localeCompare(b.decidedAt.slice(0, 16)) || rank(a.itemId) - rank(b.itemId) || a.decidedAt.localeCompare(b.decidedAt))) {
     if (d.decision !== 'approve' && d.decision !== 'decline') continue;
-    const key = `${d.versionId}|${d.decision}|${d.via}|${d.decidedAt.slice(0, 16)}`;
+    // Agreed by «Готово» at the invoice (v1.52): a company's — nobody was asked; a person's — verbally, at the invoice.
+    if (d.atInvoice && input.consent === 'none') continue;
+    const via = d.atInvoice ? 'at_invoice' : d.via;
+    const key = `${d.versionId}|${d.decision}|${via}|${d.decidedAt.slice(0, 16)}`;
     const name = names.get(d.itemId);
     const was = answers.get(key);
     if (was) {
       if (name && !was.names!.includes(name)) was.names!.push(name);
       continue;
     }
-    const e: HistoryEntry = { id: d.id, at: d.decidedAt, what: d.decision === 'approve' ? 'agreed' : 'declined', names: name ? [name] : [], via: d.via };
+    const e: HistoryEntry = { id: d.id, at: d.decidedAt, what: d.decision === 'approve' ? 'agreed' : 'declined', names: name ? [name] : [], via };
     answers.set(key, e);
     put(e);
   }
