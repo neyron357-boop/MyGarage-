@@ -42,6 +42,11 @@ export interface SendRequest {
    * (a company's group, the customer's other number); a number other than the card's is said above the words.
    */
   chat?: string;
+  /**
+   * What the message says, chosen here (v1.56.1 — the invoice: «машина готова» or only the invoice): a chip each over the words;
+   * the chosen one's words and template. The first is the request's own.
+   */
+  variants?: { key: string; text: string; template: string }[];
 }
 
 /** The photos as files, ready before the tap (iOS shares only straight from a tap). */
@@ -82,6 +87,8 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
   const { t } = useTranslation();
   const errorText = useErrorText();
   const [text, setText] = useState('');
+  // v1.56.1: the variant chosen (its template is what the journal keeps)
+  const [variant, setVariant] = useState<string | undefined>(undefined);
   const [channel, setChannel] = useState<Channel>(customer.preferredChannel === 'telegram' ? 'telegram' : 'whatsapp');
   const [opened, setOpened] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -107,6 +114,7 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
   useEffect(() => {
     if (live) {
       setText(live.text);
+      setVariant(live.variants?.[0]?.key);
       setOpened(false);
       setCopied(false);
       setBossDone(false);
@@ -130,7 +138,7 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
       notifications.show({ color: 'red', message: errorText(e) });
       return;
     }
-    await logMessage({ orderId: request.orderId, customerId: customer.id, channel, template: request.template, language: request.lang, text });
+    await logMessage({ orderId: request.orderId, customerId: customer.id, channel, template: request.variants?.find((v) => v.key === variant)?.template ?? request.template, language: request.lang, text });
     haptic('light');
     notifications.show({ color: 'green', message: t(said), icon: <IconCheck size={18} stroke={2.6} /> });
     onSent?.();
@@ -268,6 +276,25 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
         <Text size="sm" c="dimmed">
           {[customer.name || t('customer.noName'), phone ? formatPhone(phone) : ''].filter(Boolean).join(', ')} · {t(`lang.${request.lang}`)}
         </Text>
+        {request.variants && request.variants.length > 1 && (
+          <div className="chip-row" data-send-variants>
+            {request.variants.map((v) => (
+              <button
+                key={v.key}
+                type="button"
+                className="chip"
+                data-active={v.key === variant}
+                data-send-variant={v.key}
+                onClick={() => {
+                  setVariant(v.key);
+                  setText(v.text);
+                }}
+              >
+                {t(`send.variant.${v.key}`)}
+              </button>
+            ))}
+          </div>
+        )}
         <Box p="sm" style={{ background: channel === 'whatsapp' ? 'var(--mantine-color-green-light)' : 'var(--mantine-color-cobalt-light)', borderRadius: '14px 14px 4px 14px' }}>
           <Textarea value={text} onChange={(e) => setText(e.currentTarget.value)} autosize minRows={5} maxRows={14} variant="unstyled" styles={{ input: { fontSize: 14, lineHeight: 1.45 } }} />
         </Box>

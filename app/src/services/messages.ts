@@ -106,6 +106,26 @@ export function invoiceTemplate(stage: Order['stage'], dueFils: number): SimpleT
   return stage === 'delivered' || stage === 'closed' ? 'paymentReminder' : 'carReady';
 }
 
+/**
+ * The invoice's message with its choice (v1.56.1, the owner: «после выпуска инвойса шаблон пишет, что машина готова, но не всегда
+ * после выпуска она на 100 % готова… кнопку при отправке»): the car still here — «готова, к оплате» or only the invoice and the
+ * amount (`invoice`), chosen in the send sheet; otherwise the one message of `invoiceTemplate`.
+ */
+export function invoiceSend(stage: Order['stage'], dueFils: number, ctx: MsgContext, lang: Lang, invoiceNo: string, amount: string): { text: string; template: SimpleTemplate; variants?: { key: string; text: string; template: SimpleTemplate }[] } {
+  const tpl = invoiceTemplate(stage, dueFils);
+  const vars = { amount, invoice: invoiceNo };
+  const text = simpleMessage(tpl, ctx, lang, vars);
+  if (tpl !== 'carReady') return { text, template: tpl };
+  return {
+    text,
+    template: tpl,
+    variants: [
+      { key: 'carReady', text, template: 'carReady' },
+      { key: 'invoice', text: simpleMessage('invoice', ctx, lang, vars), template: 'invoice' },
+    ],
+  };
+}
+
 /** Itemized estimate / supplement text; the customer answers in the chat. */
 /**
  * The job's lines as plain text, copied with one tap to paste anywhere (a supplier, the customer, a note):

@@ -102,7 +102,7 @@ import { onAnswerMoved } from '../../services/waAsk';
 import { NotGoneRows } from '../whatsapp/NotGone';
 import { undoLeave } from '../../services/flow';
 import { amendInvoice, answerLines, approveAll, carArrived, dropLine, leaveOnDebt, lineDone, phaseOf, statusOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack } from '../../services/flow';
-import { invoiceTemplate, optionsMessage, partNamesText, quoteReminder, reportText, simpleMessage, whatsappUrl } from '../../services/messages';
+import { invoiceSend, optionsMessage, partNamesText, quoteReminder, reportText, whatsappUrl } from '../../services/messages';
 import { waReady } from '../../services/whatsapp';
 import { useWaSel } from '../../ui/waSel';
 import { useOpenChat } from '../whatsapp/openChat';
@@ -1279,12 +1279,12 @@ export function JobPage() {
     });
   };
   // When the customer was told of this invoice (the message logged after it was issued), audit 27/11.
-  const toldAt = inv ? b.messages.filter((m) => ['carReady', 'documents', 'paymentReminder'].includes(m.template) && m.createdAt >= inv.issuedAt).map((m) => m.createdAt).sort().pop() : undefined;
+  const toldAt = inv ? b.messages.filter((m) => ['carReady', 'documents', 'paymentReminder', 'invoice'].includes(m.template) && m.createdAt >= inv.issuedAt).map((m) => m.createdAt).sort().pop() : undefined;
   const sendInvoice = () =>
     inv &&
     setSend({
-      text: simpleMessage(invoiceTemplate(b.order.stage, due), ctx, docLang, { amount: formatAed(due, docLang) }),
-      template: invoiceTemplate(b.order.stage, due),
+      // v1.56.1: the car still here — «готова» or only the invoice, chosen in the sheet
+      ...invoiceSend(b.order.stage, due, ctx, docLang, inv.number, formatAed(due, docLang)),
       lang: docLang,
       orderId: oid,
       pdf: () => invoicePdf(inv.id),

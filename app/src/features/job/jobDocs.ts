@@ -7,7 +7,7 @@ import type { EstimateVersion } from '../../domain/types';
 import { invoicePdf, quotationPdf, versionPdf } from '../../services/documents';
 import { previewVersion, quoteAgain, sendVersion } from '../../services/estimate';
 import { phaseOf } from '../../services/flow';
-import { invoiceTemplate, simpleMessage, versionMessage } from '../../services/messages';
+import { invoiceSend, versionMessage } from '../../services/messages';
 import { bundleAmountDue, type OrderBundle } from '../../services/orders';
 import type { SendRequest } from '../../ui/SendDialog';
 
@@ -70,8 +70,7 @@ export function jobDocs(b: OrderBundle): JobDocs {
   const due = Math.max(0, bundleAmountDue(b));
   const invoice = inv
     ? (): SendRequest => ({
-        text: simpleMessage(invoiceTemplate(b.order.stage, due), ctx, docLang, { amount: formatAed(due, docLang) }),
-        template: invoiceTemplate(b.order.stage, due),
+        ...invoiceSend(b.order.stage, due, ctx, docLang, inv.number, formatAed(due, docLang)),
         lang: docLang,
         orderId: oid,
         pdf: () => invoicePdf(inv.id),

@@ -1830,6 +1830,7 @@ export const en: typeof ru = {
     contact: 'Contact',
   },
   send: {
+    variant: { carReady: 'The car is ready', invoice: 'Invoice only' },
     toThisChat: 'Into this chat: {{chat}} — not the number on the card',
     thisGroup: 'a group',
     more: 'More',

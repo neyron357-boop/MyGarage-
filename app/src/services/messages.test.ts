@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Customer, EstimateVersion, Order, OrderItem, SnapshotItem, Vehicle } from '../domain/types';
-import { invoiceTemplate, jobShareText, linesText, partNamesText, quoteReminder, telegramChatUrl, versionMessage, whatsappUrl } from './messages';
+import { invoiceSend, invoiceTemplate, jobShareText, linesText, partNamesText, quoteReminder, telegramChatUrl, versionMessage, whatsappUrl } from './messages';
 
 describe('quotation message', () => {
   it('names the discount once, right before the total', () => {
@@ -95,5 +95,15 @@ describe('the words with the invoice (audit 27/11)', () => {
     expect(invoiceTemplate('delivered', 12500)).toBe('paymentReminder');
     expect(invoiceTemplate('closed', 12500)).toBe('paymentReminder');
     expect(invoiceTemplate('delivered', 0)).toBe('documents');
+  });
+
+  it('v1.56.1: the car here — «ready» or only the invoice, chosen when sending; otherwise one message', () => {
+    const ctx = { customer: { name: 'Musa Khan' } as Customer, vehicle: { make: 'Nissan', model: 'Sunny', plate: { emirate: 'DXB', code: 'A', number: '12345' } } as Vehicle, order: { number: 7 } as Order, garageName: 'G' };
+    const r = invoiceSend('ready', 12500, ctx, 'en', 'INV-2026-7', 'AED 125.00');
+    expect(r.template).toBe('carReady');
+    expect(r.variants?.map((v) => v.template)).toEqual(['carReady', 'invoice']);
+    expect(r.variants?.[1].text).toContain('INV-2026-7');
+    expect(r.variants?.[1].text).not.toMatch(/ready/i);
+    expect(invoiceSend('delivered', 12500, ctx, 'en', 'INV-2026-7', 'AED 125.00').variants).toBeUndefined();
   });
 });
