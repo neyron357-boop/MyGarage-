@@ -18,6 +18,7 @@ import { partRequestText, whatsappUrl } from '../../services/messages';
 import { copyText } from '../../ui/clipboard';
 import { List, ListRow } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
+import { holdKeyboard } from '../../ui/keyboard';
 import { SheetFor } from '../../ui/lazy';
 import { useLongPress } from '../../ui/longPress';
 import { SupplierSheet } from '../parts/Suppliers';
@@ -85,7 +86,11 @@ export function SupplierChips({ value, onChange, make, service, label, findLabel
       <div className="chip-row supplier-chip-row" ref={row} aria-label={label ?? t('job.supplier')}>
         {/* v1.44: in the part's card its search chip names the row (a heading over it took a line) — until one is picked: then
             the picked name says it, the search a sign beside it (a long name pushed the row aside, the chip half in sight) */}
-        <button type="button" className="chip chip-find" data-bare={(findLabel && value) || undefined} onClick={() => setPicker(true)} aria-label={t('suppliers.all')}>
+        <button type="button" className="chip chip-find" data-bare={(findLabel && value) || undefined} onClick={() => {
+            // v1.56.6 (запись 07/12): поле поиска брало фокус без клавиатуры — касание держит её до поля (ui/keyboard.ts).
+            holdKeyboard();
+            setPicker(true);
+          }} aria-label={t('suppliers.all')}>
           <IconSearch size={16} stroke={2.2} aria-hidden />
           {findLabel && value ? null : (findLabel ?? t('suppliers.find'))}
         </button>

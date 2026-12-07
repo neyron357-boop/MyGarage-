@@ -243,6 +243,11 @@ export function insightsOf(events: E[], env: Partial<DiagEnv> = {}): Insights {
     if (endT - c.t < 1000) continue;
     // Nor one just before the app went to the background (v1.42: its answer came after the app was back, or never).
     if (some(of('rec.hidden'), c.t, c.t + 1000, () => true)) continue;
+    // Nor one that opened the iPhone's own camera or photo picker (v1.56.6, запись 07/12: чип Mulkiya — «ничего» 4 раза, а
+    // фото сохранялось через 8–12 с): the page does not change and does not go to the background — the photo saved before
+    // the next tap is its answer.
+    const after = next ? next.t : endT;
+    if (some(of('save.start'), c.t, Math.min(after, c.t + 120_000), (x) => x.table === 'media')) continue;
     add(c.t, 'deadTap', 2, { ctl, id: str(c.id), sig: str(c.sig) });
   }
 

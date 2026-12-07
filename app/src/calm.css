@@ -1155,6 +1155,12 @@ html.desk[data-mantine-color-scheme='dark'] .desk-nav-item[data-active] {
 .mantine-Notification-root .undo-btn:active {
   background: rgba(255, 255, 255, 0.14);
 }
+/* v1.56.6 (запись 07/12: «Отменить» обрезан 116 раз): тело и описание тоста Mantine прячут лишнее (`overflow: hidden`) —
+   44-pt кнопка с отрицательными полями обрезалась до ~20 pt, палец попадал только в полоску слов. У тоста с кнопкой —
+   ничего не прячется; слова переносятся сами. */
+.undo-toast :is(.mantine-Notification-body, .mantine-Notification-description) {
+  overflow: visible;
+}
 /* With a sheet up it stands at the top — centred now, between equal margins (it sat 6 pt from the left, 65 pt from the
    right), clear of the sheet's «×». */
 html:not(.desk) body[data-scroll-locked] .mantine-Notifications-root[data-position^='bottom'] {

@@ -92,6 +92,12 @@ describe('diagnostics reading: taps', () => {
     expect(kinds([...start, E(1000, 'tap.click', { ctl: 'button', id: 'c1', changes: 0, firstChange: null }), E(1300, 'rec.stop', { reason: 'manual' })])).not.toContain('deadTap');
     expect(kinds([...start, E(1000, 'tap.click', { ctl: 'button', id: 'c1', changes: 0 }), E(1200, 'panel.open', { kind: 'sheet', name: 'sheet', id: 'p3' })])).not.toContain('deadTap');
     expect(kinds([...start, E(1000, 'tap.click', { ctl: 'button', id: 'c1', changes: 0 }), E(1100, 'tap.down', { ctl: 'button', id: 'c2' })])).not.toContain('deadTap');
+    // The iPhone's camera opened (the page did not change): the photo saved before the next tap is the answer.
+    const camera = [...start, E(1000, 'tap.click', { ctl: 'chip', id: 'c1', changes: 0 }), E(9000, 'save.start', { op: 'w1', table: 'media' }), E(20000, 'rec.stop', { reason: 'manual' })];
+    expect(kinds(camera)).not.toContain('deadTap');
+    // A photo saved only after another tap is not this one's answer.
+    const other = [...start, E(1000, 'tap.click', { ctl: 'chip', id: 'c1', changes: 0 }), E(5000, 'tap.down', { ctl: 'button', id: 'c2' }), E(9000, 'save.start', { op: 'w1', table: 'media' }), E(20000, 'rec.stop', { reason: 'manual' })];
+    expect(kinds(other)).toContain('deadTap');
   });
 
   it('down and up on a button, still, and no click', () => {

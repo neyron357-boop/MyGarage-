@@ -13,7 +13,12 @@ const nameOf = (x: unknown): string => {
   return typeof n === 'string' && (ERROR_NAMES as readonly string[]).includes(n) ? n : 'other';
 };
 
+/** A part of the app that could not be loaded (as `ErrorBoundary` tells it apart). */
+const CHUNK = /dynamically imported module|Importing a module script failed|error loading dynamically/i;
+
 let restore: (() => void) | null = null;
+/** React and the crash screen both log the same error: told once. */
+let lastErr: Error | null = null;
 
 export function listenErrors(): void {
   listen(
@@ -50,6 +55,14 @@ export function listenErrors(): void {
       if (!(typeof args[0] === 'string' && args[0].startsWith('diag:')) && s) {
         counts[level]++;
         if (!pending) pending = timer(flush, 1000);
+        // v1.56.6 (запись 07/12: экран сбоя в 18:40 — в записи только «2 ошибки консоли»): ошибка, пойманная экраном сбоя
+        // (`ErrorBoundary` пишет её в консоль), — её вид словом; часть приложения, которой нет после обновления, —
+        // ChunkLoadError. Текст ошибки не пишется.
+        const err = level === 'error' ? args.find((a) => a instanceof Error) : undefined;
+        if (err instanceof Error && err !== lastErr) {
+          lastErr = err;
+          push('error.js', { name: CHUNK.test(err.message) ? 'ChunkLoadError' : nameOf(err) });
+        }
       }
       return orig[level].apply(this, args);
     };
