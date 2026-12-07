@@ -665,6 +665,7 @@ describe('a debt is in the month of its invoice, its work day beside it (v1.56.4
     const jobs = await loadDebtJobs(o.customerId);
     expect(jobs.map((j) => [dubaiDate(j.since), j.workedAt && dubaiDate(j.workedAt)])).toEqual([[dubaiDate(), workDay]]);
     expect(jobs.filter(monthMoved).map((j) => j.order.id)).toEqual([o.id]);
+    expect(jobs.map((j) => j.invoicedAt && dubaiDate(j.invoicedAt))).toEqual([dubaiDate()]);
     expect((await customerAccount(o.customerId))!.lines.map((l) => l.date)).toEqual([dubaiDate()]);
   });
 });

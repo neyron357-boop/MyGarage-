@@ -1683,6 +1683,7 @@ export const en: typeof ru = {
   debt: {
     remind: 'Remind',
     workOn: 'work {{date}}',
+    invoicedOn: 'invoice {{date}}',
     lateDays: '{{n}} d overdue',
     clientsN_one: '{{count}} customer',
     clientsN_few: '{{count}} customers',

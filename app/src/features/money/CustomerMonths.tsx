@@ -58,6 +58,10 @@ function WorkRow({ w, view, onHistory }: { w: MonthWork; view: WorkMonthsView; o
   const meta = status ? metaOf(status) : undefined;
   const [Icon, color] = meta ? [meta.icon, meta.color] : w.kind === 'history' ? [IconFileInvoice, 'gray'] : [IconCar, 'cobalt'];
   const numbers = [job ? `№${job.order.number}` : '', w.number && w.number !== `Job #${job?.order.number}` ? w.number : '', w.kind === 'history' ? t('months.before') : ''].filter(Boolean).join(' · ');
+  // v1.56.5 (the owner: «так же как и день работы, день инвойса должен быть виден… в этом окне и в карточке заказа»): a job on
+  // the account — the day of its invoice (its day here) and of its work, when another; another month — orange.
+  const invoiced = w.kind === 'job' && !!w.number && w.number !== `Job #${job?.order.number}`;
+  const workDay = w.kind === 'job' && job ? dubaiDate(job.order.arrivedAt ?? job.order.createdAt) : undefined;
   return (
     <ListRow
       chevron
@@ -74,6 +78,16 @@ function WorkRow({ w, view, onHistory }: { w: MonthWork; view: WorkMonthsView; o
       subtitle={
         <Stack gap={2} align="flex-start">
           <PlateLine plate={v?.plate}>{numbers}</PlateLine>
+          {invoiced && (
+            <Text span inherit data-work-invoiced>
+              {t('debt.invoicedOn', { date: formatDate(w.date) })}
+            </Text>
+          )}
+          {workDay && workDay !== w.date && (
+            <Text span inherit c={workDay.slice(0, 7) !== w.date.slice(0, 7) ? 'orange.7' : undefined} data-work-day>
+              {t('debt.workOn', { date: formatDate(workDay) })}
+            </Text>
+          )}
           {status && <StatusTag status={status} />}
         </Stack>
       }

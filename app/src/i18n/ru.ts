@@ -1720,6 +1720,7 @@ export const ru = {
   debt: {
     remind: 'Напомнить',
     workOn: 'работа {{date}}',
+    invoicedOn: 'инвойс {{date}}',
     lateDays: 'просрочен {{n}} д',
     clientsN_one: '{{count}} клиент',
     clientsN_few: '{{count}} клиента',

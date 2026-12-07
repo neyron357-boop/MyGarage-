@@ -2326,7 +2326,8 @@ export function JobPage() {
           <ListRow
             left={<IconFileInvoice size={22} stroke={1.7} color="var(--mantine-color-green-6)" aria-hidden />}
             title={inv.number}
-            subtitle={billTo?.name || (billTo?.phone ? formatPhone(billTo.phone) : undefined)}
+            // v1.56.5 (the owner: «день инвойса должен быть виден… в карточке заказа»): its day, then whom it is to.
+            subtitle={<Stack gap={2} align='flex-start'><Text span inherit data-invoice-day>{t('debt.invoicedOn', { date: formatDate(inv.issuedAt) })}</Text>{(billTo?.name || billTo?.phone) && <Text span inherit>{billTo?.name || formatPhone(billTo!.phone!)}</Text>}</Stack>}
             right={
               <Group gap={6} wrap="nowrap">
                 {copyButton(36)}
@@ -2652,7 +2653,7 @@ export function JobPage() {
         back="/"
         // The day the car came (v0.88, the owner: «первоначальная дата должна сохраниться… какой день физически машина
         // приезжала»): always in sight — work continued later, the job closed and opened again, it stays the first one.
-        eyebrow={[phase === 'booked' ? `№${b.order.number}` : `№${b.order.number} · ${formatDate(b.order.arrivedAt ?? b.order.createdAt)}`, b.order.copyOf ? t('jobCopy.of', { n: b.order.copyOf.number }) : ''].filter(Boolean).join(' · ')}
+        eyebrow={[phase === 'booked' ? `№${b.order.number}` : activeInvoice(b.invoices) ? `№${b.order.number} · ${t('debt.workOn', { date: formatDate(b.order.arrivedAt ?? b.order.createdAt) })}` : `№${b.order.number} · ${formatDate(b.order.arrivedAt ?? b.order.createdAt)}`, b.order.copyOf ? t('jobCopy.of', { n: b.order.copyOf.number }) : ''].filter(Boolean).join(' · ')}
         // The VIN alone, one tap (v0.70) — small, under the car's name (v0.71, «переместить наверх под названием авто мелко»).
         subtitle={
           vin || b.vehicle.carCheck ? (

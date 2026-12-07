@@ -81,6 +81,8 @@ export interface DebtJob {
   since: string;
   /** The day of its work — the car's day (v1.56.4: said on the job's row when it is of another month than the invoice). */
   workedAt?: string;
+  /** When its invoice in force was issued (v1.56.5: said on the job's row, «инвойс 07/12/2026»); none — no invoice. */
+  invoicedAt?: string;
   /** The date a signed debt is due, when one was signed. */
   dueDate?: string;
   /** What it came to (its invoice, else the agreed lines) — paid or not (v0.62: a month's «из …»). */

@@ -55,6 +55,8 @@ function DebtJobRow({ j, indent, account }: { j: DebtJob; indent?: boolean; /** 
   const lang = useLang();
   const navigate = useNavigate();
   const late = overdue(j.dueDate, dubaiDate());
+  // v1.56.5: the work's day, when another than its invoice's.
+  const worked = !!j.workedAt && dubaiDate(j.workedAt) !== dubaiDate(j.since);
   return (
     <ListRow
       chevron
@@ -63,14 +65,24 @@ function DebtJobRow({ j, indent, account }: { j: DebtJob; indent?: boolean; /** 
       title={[j.vehicle.make, j.vehicle.model].filter(Boolean).join(' ') || formatPlate(j.vehicle.plate, lang)}
       subtitle={
         <Stack gap={2} align="flex-start">
-          {/* Under its month (v0.62) the day is enough — the month and year are above it. */}
-          <PlateLine plate={j.vehicle.plate}>{`№${j.order.number} · ${indent ? formatDate(j.since).slice(0, 5) : formatDate(j.since)}`}</PlateLine>
-          {/* v1.56.4 (the owner: «долги по инвойсу, но чтобы в заказе отображалась дата работы»): the work in another month than
-              its invoice — its day said; the debt stays in the invoice's month. */}
-          {monthMoved(j) && j.workedAt && (
-            <Text span inherit c="orange.7" data-debt-worked>
-              {t('debt.workOn', { date: formatDate(j.workedAt) })}
-            </Text>
+          {/* v1.56.5 (the owner: «так же как и день работы, день инвойса должен быть виден»): with an invoice — its day in words;
+              without — the day as before (under its month, v0.62, the day is enough). */}
+          <PlateLine plate={j.vehicle.plate}>{j.invoicedAt ? `№${j.order.number}` : `№${j.order.number} · ${indent ? formatDate(j.since).slice(0, 5) : formatDate(j.since)}`}</PlateLine>
+          {(j.invoicedAt || worked) && (
+            <>
+              {j.invoicedAt && (
+                <Text span inherit data-debt-invoiced>
+                  {t('debt.invoicedOn', { date: formatDate(j.invoicedAt) })}
+                </Text>
+              )}
+              {/* v1.56.4 (the owner: «долги по инвойсу, но чтобы в заказе отображалась дата работы»): the work in another month than
+                  its invoice — its day said; the debt stays in the invoice's month. */}
+              {worked && j.workedAt && (
+                <Text span inherit c={monthMoved(j) ? 'orange.7' : undefined} data-debt-worked>
+                  {t('debt.workOn', { date: formatDate(j.workedAt) })}
+                </Text>
+              )}
+            </>
           )}
           {j.dueDate && !account && (
             <Text span inherit c={late ? 'red' : undefined}>
