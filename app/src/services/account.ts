@@ -4,7 +4,6 @@ import { appliedBy, momentOf, paymentRows, paymentsFor, statementOf, statementPe
 import { historyKey, historyKeyOf, owedIndex, owedToOf } from '../domain/debts';
 import { activeInvoice } from '../domain/invoice';
 import { summarize } from '../domain/items';
-import { jobDay, workMoment } from '../domain/jobDay';
 import { buildLedger, type LedgerEntry } from '../domain/ledger';
 import { lockedMonthOf } from '../domain/monthLock';
 import { formatPlate } from '../domain/plates';
@@ -71,8 +70,7 @@ export async function customerAccount(customerId: string, opts: { issued?: boole
     const inv = activeInvoice(invoices.get(o.id) ?? []);
     // The car still here: on the statement once its invoice is issued — its lines are not owed yet.
     if (!inv && !counts({ ...o, waived: undefined })) continue;
-    // v1.56.2: on the account on the day of its work, whenever its invoice was issued.
-    const iso = workMoment(o);
+    const iso = inv?.issuedAt ?? o.deliveredAt ?? o.closedAt ?? o.createdAt;
     const totalFils = inv ? inv.totalFils : summarize(items.get(o.id) ?? []).approvedGross;
     if (totalFils <= 0) continue;
     listed.add(o.id);
@@ -283,11 +281,10 @@ async function customersFor(from: string, to: string): Promise<DebtPayments> {
   // Whose invoices are of the period: this app's issued in it (its job's customer) and those from before the app.
   const [history, invoices] = await Promise.all([
     db.historyInvoices.where('date').between(from, to, true, true).toArray(),
-    // v1.56.2: a job is in the period by the day of its work; its invoice is issued on that day or later.
-    db.invoices.where('issuedAt').aboveOrEqual(`${shiftDay(from, -1)}T20:00:00.000Z`).toArray(),
+    db.invoices.where('issuedAt').between(`${shiftDay(from, -1)}T20:00:00.000Z`, `${to}T20:00:00.000Z`, true, true).toArray(),
   ]);
-  const issued = invoices.filter((i) => i.type !== 'credit_note' && i.status === 'issued');
-  const orders = (await db.orders.bulkGet([...new Set(issued.map((i) => i.orderId))])).filter((o): o is Order => !!o && jobDay(o) >= from && jobDay(o) <= to);
+  const issued = invoices.filter((i) => i.type !== 'credit_note' && i.status === 'issued' && dubaiDate(i.issuedAt) >= from && dubaiDate(i.issuedAt) <= to);
+  const orders = (await db.orders.bulkGet([...new Set(issued.map((i) => i.orderId))])).filter((o): o is Order => !!o);
   const who = new Set([...history.map((h) => h.customerId), ...orders.map((o) => o.customerId)]);
   const accounts = (await Promise.all([...who].map((id) => customerAccount(id)))).filter((a): a is CustomerAccount => !!a);
   const rows: PaymentRow[] = [];

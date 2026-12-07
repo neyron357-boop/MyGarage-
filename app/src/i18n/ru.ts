@@ -1719,10 +1719,7 @@ export const ru = {
   },
   debt: {
     remind: 'Напомнить',
-    by: { work: 'По работе', invoice: 'По инвойсу', diff: 'Разница' },
     workOn: 'работа {{date}}',
-    invoicedOn: 'инвойс {{date}}',
-    noDiff: 'Месяц работы и инвойса везде совпадает',
     lateDays: 'просрочен {{n}} д',
     clientsN_one: '{{count}} клиент',
     clientsN_few: '{{count}} клиента',

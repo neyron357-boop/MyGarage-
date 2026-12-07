@@ -77,10 +77,10 @@ export interface DebtJob {
   vehicle: Vehicle;
   customer: Customer;
   dueFils: number;
-  /** When the debt began — the day of its work (v1.56.2: not of its invoice): the oldest is paid off first. */
+  /** When the debt began (the invoice, else the job): the oldest is paid off first; its month — the debt's month. */
   since: string;
-  /** When its invoice in force was issued (v1.56.3: «Долги» seen by the invoice's day beside the work's). */
-  invoicedAt?: string;
+  /** The day of its work — the car's day (v1.56.4: said on the job's row when it is of another month than the invoice). */
+  workedAt?: string;
   /** The date a signed debt is due, when one was signed. */
   dueDate?: string;
   /** What it came to (its invoice, else the agreed lines) — paid or not (v0.62: a month's «из …»). */
@@ -161,23 +161,17 @@ export interface DebtMonth {
 }
 
 /**
- * Which day puts a job in a month (v1.56.3, the owner: «посмотреть долги по датам выпущенного инвойса и по датам работы и
- * увидеть, где разницы»): the day of its work — how the account counts it everywhere — or, only to look, its invoice's.
+ * The work was done in another month than its invoice was issued (v1.56.4, the owner: «долги по инвойсу, но чтобы в заказе
+ * отображалась дата работы»): the debt stays in its invoice's month, its row says the day of the work.
  */
-export type DebtBy = 'work' | 'invoice';
+export const monthMoved = (j: Pick<DebtJob, 'since' | 'workedAt'>): boolean => !!j.workedAt && dubaiDate(j.workedAt).slice(0, 7) !== dubaiDate(j.since).slice(0, 7);
 
-/** The month a job's debt is in, by the day chosen (an invoice not issued — its work's). */
-export const debtMonthOf = (j: Pick<DebtJob, 'since' | 'invoicedAt'>, by: DebtBy = 'work'): string => dubaiDate(by === 'invoice' ? j.invoicedAt ?? j.since : j.since).slice(0, 7);
-
-/** Its invoice was issued in another month than the work was done — the two views put it apart. */
-export const monthMoved = (j: Pick<DebtJob, 'since' | 'invoicedAt'>): boolean => debtMonthOf(j, 'work') !== debtMonthOf(j, 'invoice');
-
-/** A customer's debts by month, the oldest first — by the day of the work (as the account), or by the invoice's to look. */
-export function debtMonths(jobs: DebtJob[], history: HistoryDue[], by: DebtBy = 'work'): DebtMonth[] {
+/** A customer's debts by month, the oldest first. */
+export function debtMonths(jobs: DebtJob[], history: HistoryDue[]): DebtMonth[] {
   const months = new Map<string, DebtMonth>();
   const at = (month: string) => months.get(month) ?? months.set(month, { month, dueFils: 0, jobs: [], history: [] }).get(month)!;
   for (const j of jobs) {
-    const m = at(debtMonthOf(j, by));
+    const m = at(dubaiDate(j.since).slice(0, 7));
     m.jobs.push(j);
     m.dueFils += j.dueFils;
   }

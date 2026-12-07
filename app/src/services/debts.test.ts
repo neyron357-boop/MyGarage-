@@ -7,7 +7,7 @@ import { computeReport } from '../domain/reports';
 import { addDebtPayment, paysWhat, companyDebtOf, debtPaymentHistory, loadCompanyDebts, loadCreditors, loadCustomerMonths, loadDebtJobs, loadDebtors, loadHistoryDebts, payCredit, paySupplier } from './debts';
 import { customerAccount, customerStatement, loadDebtPayments } from './account';
 import { statementOf } from '../domain/account';
-import { debtMonths, monthMoved } from '../domain/debts';
+import { monthMoved } from '../domain/debts';
 import { removeEntry, restoreEntry } from './entries';
 import { voidCreditPayment, voidExpense, voidIncome } from './legacyVoid';
 import { addItem } from './estimate';
@@ -650,36 +650,21 @@ describe('what money in for a car or a customer pays (the audit of 30/11, Д1)',
   });
 });
 
-describe('a debt is in the month of its work, not of its invoice (v1.56.2, the owner: «работа в ноябре, инвойс в декабре — попадает в декабрь»)', () => {
-  it('a car in last month, its invoice issued today: «Долги», «По месяцам», the account and the statement — all last month', async () => {
+describe('a debt is in the month of its invoice, its work day beside it (v1.56.4, the owner: «верни отображение долгов по инвойсу, но чтобы в заказе отображалась дата работы»)', () => {
+  it('a car in last month, its invoice issued today: the debt — this month; the job says the day of its work', async () => {
     await setOpeningBalances(100_000, 0);
     const o = await checkIn({ plate: { emirate: 'DXB', code: 'K', number: '45612' }, make: 'Nissan', model: 'Urvan', name: 'Fleet', phone: '050 111 2233', docLanguage: 'en', complaint: '', arrivedNow: true });
-    // The car came 40 days ago (not typed in later): the work then, the invoice today.
     const workDay = shiftDay(dubaiDate(), -40);
-    const workMonth = workDay.slice(0, 7);
     await db.orders.update(o.id, { arrivedAt: `${workDay}T06:00:00.000Z`, createdAt: `${workDay}T06:00:00.000Z` });
     await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Repair', unitPriceFils: 50_000, vatRateBp: 0 });
     await approveAll(o.id);
     await quickInvoice(o.id);
-    const inv = (await db.invoices.where('orderId').equals(o.id).toArray())[0];
-    expect(dubaiDate(inv.issuedAt)).toBe(dubaiDate());
     await leaveOnDebt(o.id, { amountFils: 50_000, dueDate: shiftDay(dubaiDate(), 10), signature: signature() });
-
     const card = (await loadDebtors()).find((d) => d.customer.id === o.customerId)!;
-    expect(card.months.map((m) => [m.month, m.dueFils])).toEqual([[workMonth, 50_000]]);
-    expect((await loadDebtJobs(o.customerId)).map((j) => dubaiDate(j.since))).toEqual([workDay]);
-    // v1.56.3: «По инвойсу» puts it in this month; «Разница» finds it.
+    expect(card.months.map((m) => [m.month, m.dueFils])).toEqual([[dubaiDate().slice(0, 7), 50_000]]);
     const jobs = await loadDebtJobs(o.customerId);
-    expect(debtMonths(jobs, [], 'invoice').map((m) => m.month)).toEqual([dubaiDate().slice(0, 7)]);
+    expect(jobs.map((j) => [dubaiDate(j.since), j.workedAt && dubaiDate(j.workedAt)])).toEqual([[dubaiDate(), workDay]]);
     expect(jobs.filter(monthMoved).map((j) => j.order.id)).toEqual([o.id]);
-    expect((await loadCustomerMonths(o.customerId)).map((m) => [m.month, m.dueFils])).toEqual([[workMonth, 50_000]]);
-    const account = (await customerAccount(o.customerId))!;
-    expect(account.lines.map((l) => l.date)).toEqual([workDay]);
-    const monthStart = `${workMonth}-01`;
-    const monthEnd = shiftDay(`${shiftDay(monthStart, 32).slice(0, 7)}-01`, -1);
-    const inMonth = (await customerStatement(o.customerId, monthStart, monthEnd))!.statement;
-    const thisMonth = (await customerStatement(o.customerId, `${dubaiDate().slice(0, 8)}01`, dubaiDate()))!.statement;
-    expect(JSON.stringify(inMonth)).toContain(inv.number);
-    expect(JSON.stringify(thisMonth)).not.toContain(inv.number);
+    expect((await customerAccount(o.customerId))!.lines.map((l) => l.date)).toEqual([dubaiDate()]);
   });
 });

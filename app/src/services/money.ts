@@ -189,8 +189,8 @@ function invoiceCheck(b: NonNullable<Awaited<ReturnType<typeof loadOrderBundle>>
   if (day && day > dubaiDate(typed)) throw new AppError('err.futureDate');
   if (day && day < jobDay(b.order)) throw new AppError('err.beforeJobDay');
   const issuedAt = atDay(day, typed);
-  // Not into the customer's closed month (v0.69) — the job is on the account in the month of its work (v1.56.2).
-  assertDayOpen(b.customer, jobDay(b.order));
+  // Not on a day of the customer's closed month (v0.69).
+  assertDayOpen(b.customer, dubaiDate(issuedAt));
   if (activeInvoice(b.invoices)) throw new AppError('err.invoiceExists');
   if (invoiceLines(items, 'en').length === 0) throw new AppError('err.nothingToInvoice');
   return issuedAt;

@@ -5,7 +5,6 @@ import { dubaiDate, formatDate, formatDocDate } from '../domain/dates';
 import { historyKey } from '../domain/debts';
 import { carPlate } from '../domain/historyPlan';
 import { buyerName, invoicePaidAt } from '../domain/invoice';
-import { jobDay } from '../domain/jobDay';
 import type { Customer, HistoryInvoice, Invoice, Payment, Settings, Vehicle, VehicleType } from '../domain/types';
 import { vehicleTypeOf } from '../domain/vehicleType';
 import { customerAccount } from '../services/account';
@@ -107,10 +106,9 @@ export async function reportItems(customerId: string, from: string, to: string):
   const ids = orders.map((o) => o.id);
   const [invoices, payments] = ids.length ? await Promise.all([db.invoices.where('orderId').anyOf(ids).toArray(), db.payments.where('orderId').anyOf(ids).toArray()]) : [[] as Invoice[], [] as Payment[]];
   for (const inv of invoices) {
-    const order = orders.find((o) => o.id === inv.orderId);
-    // v1.56.2: a job's invoice is in the month of its work, whenever it was issued.
-    const day = order ? jobDay(order) : dubaiDate(inv.issuedAt);
+    const day = dubaiDate(inv.issuedAt);
     if (inv.type === 'credit_note' || inv.status !== 'issued' || day < from || day > to) continue;
+    const order = orders.find((o) => o.id === inv.orderId);
     const car = order && (cars.get(order.vehicleId) ?? (await db.vehicles.get(order.vehicleId)));
     const paidAt = order ? invoicePaidAt(inv, invoices.filter((i) => i.orderId === order.id), payments.filter((p) => p.orderId === order.id), order) : undefined;
     items.push({ key: inv.id, number: inv.number, date: day, vehicle: car ? [car.make, car.model].filter(Boolean).join(' ') : '', plate: car ? carPlate(car.plate) : '', ...typeOf(car), totalFils: inv.totalFils, page: await invoicePageView(inv.id, paidAt), ...(paidAt ? { paidAt } : {}) });
