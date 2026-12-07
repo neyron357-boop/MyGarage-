@@ -39,11 +39,12 @@ describe('a customer’s works by month (v0.69)', () => {
 
 describe('closed months (v0.69)', () => {
   const invoice = (issuedAt: string, status: Invoice['status'] = 'issued') => ({ id: issuedAt, type: 'tax_invoice', status, issuedAt, totalFils: 1 }) as Invoice;
-  const job = (stage: Order['stage']) => ({ stage, createdAt: '2026-05-30T08:00:00.000Z', deliveredAt: '2026-06-03T08:00:00.000Z' }) as Order;
-  it('a job’s month is its invoice’s day in Dubai, else the day its car left', () => {
+  const job = (stage: Order['stage']) => ({ stage, arrivedAt: '2026-06-02T08:00:00.000Z', createdAt: '2026-06-02T08:00:00.000Z', deliveredAt: '2026-07-03T08:00:00.000Z' }) as Order;
+  it('a job’s month is the day of its work in Dubai — not its invoice’s, not the day its car left (v1.56.2)', () => {
+    expect(jobMonth(job('closed'), [invoice('2026-07-05T08:00:00.000Z')])).toBe('2026-06');
     // 21:30 UTC on 30 June is 1 July in Dubai.
-    expect(jobMonth(job('closed'), [invoice('2026-06-30T21:30:00.000Z')])).toBe('2026-07');
-    expect(jobMonth(job('closed'), [invoice('2026-06-01T08:00:00.000Z', 'credited')])).toBe('2026-06');
+    expect(jobMonth({ arrivedAt: '2026-06-30T21:30:00.000Z', createdAt: '2026-06-30T21:30:00.000Z' }, [])).toBe('2026-07');
+    expect(jobMonth({ createdAt: '2026-05-31T08:00:00.000Z' } as Order)).toBe('2026-05');
   });
   it('only a job gone, in a closed month of its customer, is held', () => {
     const c = { lockedMonths: ['2026-06'] };

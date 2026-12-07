@@ -14,6 +14,16 @@ export function jobDay(order: Pick<Order, 'arrivedAt' | 'createdAt'>): string {
   return dubaiDate(order.arrivedAt ?? order.createdAt);
 }
 
+/**
+ * The moment a job's work was (v1.56.2, the owner: «если работа была сделана в ноябре, а инвойс выпустил в декабре — она
+ * попадает в декабрь… независимо, когда выпущен инвойс, дата долга — день работы, а не выпуска инвойса»): the car's day.
+ * Every month of an account — «Долги» by month, «По месяцам», the statement, its term, a closed month, the customer's
+ * monthly report — puts a job here, not on its invoice's day.
+ */
+export function workMoment(order: Pick<Order, 'arrivedAt' | 'createdAt'>): string {
+  return order.arrivedAt ?? order.createdAt;
+}
+
 /** A moment on a day: now, or — on an earlier day — that day at the time it is typed. */
 export function atDay(day: string | undefined, now: string = nowIso()): string {
   return day && day !== dubaiDate(now) ? onDubaiDay(now, day) : now;

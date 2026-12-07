@@ -4,6 +4,7 @@ import { creditLeft, creditSince, debtMonths, debtQueue, groupCredits, groupDebt
 import { expenseNoteLine } from '../domain/paperLines';
 import { activeInvoice, amountDue, formatDocNumber } from '../domain/invoice';
 import { summarize } from '../domain/items';
+import { jobDay, workMoment } from '../domain/jobDay';
 import type { CreditPayment, Customer, Expense, Income, Invoice, Order, OrderItem, PayMethod, Payment, Vehicle } from '../domain/types';
 import { AppError } from './errors';
 import { placeInDay } from './cashDays';
@@ -82,7 +83,7 @@ export async function loadDebtJobs(customerId?: string): Promise<DebtJob[]> {
     const signed = (debts.get(order.id) ?? []).filter((d) => d.status === 'open').sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
     const active = activeInvoice(inv);
     const totalFils = active ? active.totalFils : summarize(items.get(order.id) ?? []).approvedGross;
-    return [{ order, dueFils, totalFils, since: active?.issuedAt ?? order.deliveredAt ?? order.closedAt ?? order.createdAt, dueDate: signed?.dueDate }];
+    return [{ order, dueFils, totalFils, since: workMoment(order), dueDate: signed?.dueDate }];
   });
   if (!found.length) return [];
   const [customers, vehicles] = await Promise.all([
@@ -139,7 +140,7 @@ export async function loadCustomerMonths(customerId: string): Promise<MonthTotal
     if (owes.has(o.id) || o.imported?.history || o.waived) continue;
     const inv = invoices.get(o.id) ?? [];
     const active = activeInvoice(inv);
-    if (active) rows.push({ date: dubaiDate(active.issuedAt), totalFils: active.totalFils, dueFils: Math.max(0, amountDue(0, inv, payments.get(o.id) ?? [])) });
+    if (active) rows.push({ date: jobDay(o), totalFils: active.totalFils, dueFils: Math.max(0, amountDue(0, inv, payments.get(o.id) ?? [])) });
   }
   for (const h of historyLeft(history, incomes)) rows.push({ date: h.date, totalFils: h.totalFils, dueFils: h.dueFils });
   return monthTotals(rows);

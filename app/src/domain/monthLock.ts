@@ -1,5 +1,4 @@
-import { dubaiDate } from './dates';
-import { activeInvoice } from './invoice';
+import { jobDay } from './jobDay';
 import type { Customer, Invoice, Order } from './types';
 
 /*
@@ -15,16 +14,16 @@ import type { Customer, Invoice, Order } from './types';
 /** YYYY-MM */
 export type Month = string;
 
-/** The month a job stands on its customer's account: its invoice's day, else the day its car left, else its own. */
-export function jobMonth(order: Pick<Order, 'deliveredAt' | 'closedAt' | 'createdAt'>, invoices: Invoice[]): Month {
-  return dubaiDate(activeInvoice(invoices)?.issuedAt ?? order.deliveredAt ?? order.closedAt ?? order.createdAt).slice(0, 7);
+/** The month a job stands on its customer's account: the day of its work (v1.56.2 — not its invoice's day). */
+export function jobMonth(order: Pick<Order, 'arrivedAt' | 'createdAt'>, _invoices?: Invoice[]): Month {
+  return jobDay(order).slice(0, 7);
 }
 
 /** Is this month of the customer's account closed. */
 export const monthLocked = (customer: Pick<Customer, 'lockedMonths'> | undefined, month: Month): boolean => !!customer?.lockedMonths?.includes(month);
 
 /** A job on the account (its car gone) in a closed month — the month, else nothing. */
-export function lockedMonthOf(order: Pick<Order, 'stage' | 'deliveredAt' | 'closedAt' | 'createdAt'>, invoices: Invoice[], customer: Pick<Customer, 'lockedMonths'> | undefined): Month | undefined {
+export function lockedMonthOf(order: Pick<Order, 'stage' | 'arrivedAt' | 'createdAt'>, invoices: Invoice[], customer: Pick<Customer, 'lockedMonths'> | undefined): Month | undefined {
   if (order.stage !== 'delivered' && order.stage !== 'closed') return undefined;
   const month = jobMonth(order, invoices);
   return monthLocked(customer, month) ? month : undefined;
