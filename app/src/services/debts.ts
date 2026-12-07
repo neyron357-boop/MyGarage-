@@ -82,7 +82,7 @@ export async function loadDebtJobs(customerId?: string): Promise<DebtJob[]> {
     const signed = (debts.get(order.id) ?? []).filter((d) => d.status === 'open').sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
     const active = activeInvoice(inv);
     const totalFils = active ? active.totalFils : summarize(items.get(order.id) ?? []).approvedGross;
-    return [{ order, dueFils, totalFils, since: active?.issuedAt ?? order.deliveredAt ?? order.closedAt ?? order.createdAt, dueDate: signed?.dueDate }];
+    return [{ order, dueFils, totalFils, since: active?.issuedAt ?? order.deliveredAt ?? order.closedAt ?? order.createdAt, dueDate: signed?.dueDate, ...(active ? { number: active.number } : {}) }];
   });
   if (!found.length) return [];
   const [customers, vehicles] = await Promise.all([

@@ -83,6 +83,8 @@ export interface DebtJob {
   dueDate?: string;
   /** What it came to (its invoice, else the agreed lines) — paid or not (v0.62: a month's «из …»). */
   totalFils?: number;
+  /** Its invoice in force — its number (v1.56: the debtor's panel on a PC says which invoice). */
+  number?: string;
 }
 
 /** An invoice from before the app that the customer still owes (v0.47) — in full, or what «debt payments» left of it. */

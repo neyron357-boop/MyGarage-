@@ -138,11 +138,13 @@ const AVATAR_HUES = ['blue', 'indigo', 'grape', 'pink', 'orange', 'green', 'teal
 
 /** Two letters of a name ("Ahmed Al Mansoori" → "AA"). */
 export function initialsOf(name: string) {
+  // The first letter or digit of each word (v1.56, the debts audit: «R(ESHMA)» gave «R(» — a bracket is not an initial).
   return name
     .split(/\s+/)
-    .filter(Boolean)
+    .map((w) => w.match(/[\p{L}\p{N}]/u)?.[0])
+    .filter((c): c is string => !!c)
     .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase())
+    .map((c) => c.toUpperCase())
     .join('');
 }
 

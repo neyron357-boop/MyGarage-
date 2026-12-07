@@ -79,6 +79,7 @@ export function DataTable<T>({
   onRowMenu,
   rowRoute,
   rowDim,
+  rowOn,
   initialSort = null,
   sortId,
   empty,
@@ -98,6 +99,8 @@ export function DataTable<T>({
   rowRoute?: (row: T) => string | undefined;
   /** A row that steps back (done with, cancelled). */
   rowDim?: (row: T) => boolean;
+  /** The row open beside the table (v1.56, «Долги»: its panel) — marked and announced as the one selected. */
+  rowOn?: (row: T) => boolean;
   initialSort?: Sort;
   /** Remembers the sort on this device under this name. */
   sortId?: string;
@@ -124,6 +127,7 @@ export function DataTable<T>({
         data-row={onRow ? '' : undefined}
         data-route={rowRoute?.(r)}
         data-dim={rowDim?.(r) || undefined}
+        aria-selected={rowOn ? rowOn(r) : undefined}
         tabIndex={onRow ? 0 : undefined}
         // (A name or a phone drawn over with the mouse to copy it is not a click on the row.)
         onClick={onRow ? () => !window.getSelection()?.toString() && onRow(r) : undefined}

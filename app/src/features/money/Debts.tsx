@@ -44,8 +44,27 @@ import { StatementSheet } from './Statement';
  * credit, paid off in full or in parts.
  */
 
-const tint = (color: string) => ({ background: `var(--mantine-color-${color}-6)` });
+export const tint = (color: string) => ({ background: `var(--mantine-color-${color}-6)` });
 export const customerName = (c: Pick<Customer, 'type' | 'companyName' | 'name'>) => (c.type === 'company' && c.companyName ? c.companyName : c.name);
+
+/**
+ * A reminder of a debt (v0.99, audit Ф35): in the customer's language, with the statement — to «Проверить и отправить», where it is
+ * seen and sent by a tap (nothing goes by itself, v0.84.4). One for the card and the PC's panel (v1.56).
+ */
+export async function remindDebt(c: Customer, totalFils: number, title: string): Promise<void> {
+  const lng = c.docLanguage ?? 'en';
+  const pdf = await statementPdf(c.id);
+  const text = tFor(lng)('msg.debtReminder', { name: c.name || c.companyName || '', amount: formatAed(totalFils, lng) }).replace(/^, /, '');
+  askToSend([
+    {
+      key: `debt:${c.id}:${Date.now()}`,
+      phone: c.whatsapp || c.phone,
+      title,
+      parts: [{ text }, { data: await blobBase64(pdf.blob), name: pdf.filename, mime: 'application/pdf', remake: { kind: 'statement', id: c.id } }],
+    },
+  ]);
+  haptic('light');
+}
 
 /**
  * A job a customer still owes on, in its card: the car, its number and day, the signed date; a tap opens the job.
@@ -118,21 +137,7 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
   // it is seen and sent by a tap (nothing goes by itself, v0.84.4).
   const waOn = useWaSel(waReady);
   const to = d.customer.whatsapp || d.customer.phone;
-  const remind = () =>
-    run(async () => {
-      const lng = d.customer.docLanguage ?? 'en';
-      const pdf = await statementPdf(d.customer.id);
-      const text = tFor(lng)('msg.debtReminder', { name: d.customer.name || d.customer.companyName || '', amount: formatAed(d.totalFils, lng) }).replace(/^, /, '');
-      askToSend([
-        {
-          key: `debt:${d.customer.id}:${Date.now()}`,
-          phone: to,
-          title: name,
-          parts: [{ text }, { data: await blobBase64(pdf.blob), name: pdf.filename, mime: 'application/pdf', remake: { kind: 'statement', id: d.customer.id } }],
-        },
-      ]);
-      haptic('light');
-    });
+  const remind = () => run(() => remindDebt(d.customer, d.totalFils, name));
   return (
     <List className={open ? "debt-card is-open" : "debt-card"}>
       <ListRow
@@ -325,7 +330,7 @@ export function DebtorList({ debtors }: { debtors: Debtor[] }) {
   );
 }
 
-function useCategoryName(cats?: ExpenseCategory[]) {
+export function useCategoryName(cats?: ExpenseCategory[]) {
   const { t } = useTranslation();
   const lang = useLang();
   return (id: string) => {
@@ -415,7 +420,7 @@ const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onC
                 <ListRow
                   onClick={() => setShownMonths((x) => (x.includes(m.month) ? x.filter((y) => y !== m.month) : [...x, m.month]))}
                   left={
-                    <span className="row-icon" style={tint('red')} aria-hidden>
+                    <span className="row-icon" style={tint('green')} aria-hidden>
                       <IconCalendarDollar size={19} stroke={2} />
                     </span>
                   }
@@ -603,12 +608,12 @@ function SupplierPaySheet({ c, months: start, opened, onClose }: { c: Creditor<C
 }
 
 /** The way on a payment's button (v1.18.3, audit Д4: «Оплатить» said nothing of the cash box). */
-function payBy(t: TFunction, method: PayMethod): string {
+export function payBy(t: TFunction, method: PayMethod): string {
   return method === 'cash' || method === 'card' || method === 'transfer' ? t(`payment.by.${method}`) : wayLabel(t, method, 'out');
 }
 
 /** «Оплачено … · Отменить» after paying what the garage owes: the payments go as an operation of the book does. */
-function undoCredit(t: TFunction, ids: string[], fils: number, method: PayMethod) {
+export function undoCredit(t: TFunction, ids: string[], fils: number, method: PayMethod) {
   undoToast(`${t('debt.paid')} · ${formatAed(fils)} · ${wayLabel(t, method, 'out')}`, t('common.undo'), () =>
     void (async () => {
       for (const id of ids) await removeEntry({ source: 'credit', id });

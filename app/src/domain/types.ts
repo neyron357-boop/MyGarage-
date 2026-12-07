@@ -124,8 +124,21 @@ export interface Customer {
   billing?: 'now' | 'month';
   /** On account: the day of the next month a month is due by (none — 15). */
   payDay?: number;
+  /**
+   * The day it promised to pay its debt (v1.56, the debts audit Д8: «обещал перевести 10/12»): a note of the talk, nothing paid by
+   * it — in «Долги» beside the debtor, in «Сегодня» from that day on while it still owes (services/debtDesk.ts `setDebtPromise`).
+   */
+  debtPromise?: DebtPromise;
   createdAt: string;
   archivedAt?: string;
+}
+
+export interface DebtPromise {
+  /** YYYY-MM-DD */
+  day: string;
+  note?: string;
+  /** When it was written down. */
+  at: string;
 }
 
 export interface Vehicle {

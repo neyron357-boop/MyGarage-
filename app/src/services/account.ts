@@ -301,6 +301,16 @@ async function customersFor(from: string, to: string): Promise<DebtPayments> {
   return { rows: await withCustomerEntries(rows.sort(latest)), owners: rankOwners(owners) };
 }
 
+/**
+ * One customer's debt payments, the latest first, each with the months and invoices it paid, what was owed after it, and its
+ * operation of the money book (v1.56: the «Оплаты» of a debtor's panel on a PC).
+ */
+export async function loadCustomerDebtPays(customerId: string): Promise<DebtPayments['rows']> {
+  const a = await customerAccount(customerId);
+  if (!a) return [];
+  return withCustomerEntries(paymentRows(a.lines, a.payments, '0000-01-01', '9999-12-31', (p) => p.debt).sort(latest));
+}
+
 /** A customer's rows with their operations of the money book, to open from a row. */
 async function withCustomerEntries(rows: PaymentRow[]): Promise<DebtPayments['rows']> {
   const [incomeRecs, paymentRecs] = await Promise.all([db.incomes.bulkGet(rows.filter((r) => r.source === 'income').map((r) => r.id)), db.payments.bulkGet(rows.filter((r) => r.source === 'payment').map((r) => r.id))]);
