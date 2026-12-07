@@ -7,6 +7,7 @@ import { computeReport } from '../domain/reports';
 import { addDebtPayment, paysWhat, companyDebtOf, debtPaymentHistory, loadCompanyDebts, loadCreditors, loadCustomerMonths, loadDebtJobs, loadDebtors, loadHistoryDebts, payCredit, paySupplier } from './debts';
 import { customerAccount, customerStatement, loadDebtPayments } from './account';
 import { statementOf } from '../domain/account';
+import { debtMonths, monthMoved } from '../domain/debts';
 import { removeEntry, restoreEntry } from './entries';
 import { voidCreditPayment, voidExpense, voidIncome } from './legacyVoid';
 import { addItem } from './estimate';
@@ -667,6 +668,10 @@ describe('a debt is in the month of its work, not of its invoice (v1.56.2, the o
     const card = (await loadDebtors()).find((d) => d.customer.id === o.customerId)!;
     expect(card.months.map((m) => [m.month, m.dueFils])).toEqual([[workMonth, 50_000]]);
     expect((await loadDebtJobs(o.customerId)).map((j) => dubaiDate(j.since))).toEqual([workDay]);
+    // v1.56.3: «По инвойсу» puts it in this month; «Разница» finds it.
+    const jobs = await loadDebtJobs(o.customerId);
+    expect(debtMonths(jobs, [], 'invoice').map((m) => m.month)).toEqual([dubaiDate().slice(0, 7)]);
+    expect(jobs.filter(monthMoved).map((j) => j.order.id)).toEqual([o.id]);
     expect((await loadCustomerMonths(o.customerId)).map((m) => [m.month, m.dueFils])).toEqual([[workMonth, 50_000]]);
     const account = (await customerAccount(o.customerId))!;
     expect(account.lines.map((l) => l.date)).toEqual([workDay]);

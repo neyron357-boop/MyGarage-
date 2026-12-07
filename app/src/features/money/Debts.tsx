@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
 import { daysBetween, dubaiDate, formatDate, monthLong } from '../../domain/dates';
-import { accountDue, billingOf, byMonths, creditMonths, creditSince, debtorLateDays, overdue, payDayOf, spread, type Creditor, type DebtJob, type DebtMonth, type Debtor } from '../../domain/debts';
+import { accountDue, billingOf, byMonths, creditMonths, creditSince, debtMonths, debtorLateDays, monthMoved, overdue, payDayOf, spread, type Creditor, type DebtBy, type DebtJob, type DebtMonth, type Debtor } from '../../domain/debts';
 import { creditEntry } from '../../domain/ledger';
 import { keepTogether, NBSP } from '../../domain/nbsp';
 import { expenseNoteLine } from '../../domain/paperLines';
@@ -24,7 +24,7 @@ import { blobBase64 } from '../../services/waOutbox';
 import { waReady } from '../../services/whatsapp';
 import { tFor } from '../../i18n';
 import { useWaSel } from '../../ui/waSel';
-import { EmptyState, List, ListRow, Money, MoneyInput, PageSkeleton, PersonAvatar, PlateLine, undoToast } from '../../ui/components';
+import { EmptyState, List, ListRow, Money, MoneyInput, PageSkeleton, PersonAvatar, PlateLine, ScrollTabs, undoToast } from '../../ui/components';
 import { DayPill } from '../../ui/DateFields';
 import { Fold } from '../../ui/Fold';
 import { useKeepTyped } from '../../ui/keepTyped';
@@ -50,11 +50,14 @@ export const customerName = (c: Pick<Customer, 'type' | 'companyName' | 'name'>)
 /**
  * A job a customer still owes on, in its card: the car, its number and day, the signed date; a tap opens the job.
  */
-function DebtJobRow({ j, indent, account }: { j: DebtJob; indent?: boolean; /** On account (v1.53): its month says the term, not the day signed on its paper. */ account?: boolean }) {
+function DebtJobRow({ j, indent, account, by = 'work', both }: { j: DebtJob; indent?: boolean; /** On account (v1.53): its month says the term, not the day signed on its paper. */ account?: boolean; /** v1.56.3: which day puts it in its month. */ by?: DebtBy; /** «Разница»: both days in full. */ both?: boolean }) {
   const { t } = useTranslation();
   const lang = useLang();
   const navigate = useNavigate();
   const late = overdue(j.dueDate, dubaiDate());
+  const day = by === 'invoice' ? j.invoicedAt ?? j.since : j.since;
+  // v1.56.3 (the owner: «увидеть, где разницы»): its invoice issued in another month than the work — the other day said.
+  const moved = monthMoved(j);
   return (
     <ListRow
       chevron
@@ -64,7 +67,23 @@ function DebtJobRow({ j, indent, account }: { j: DebtJob; indent?: boolean; /** 
       subtitle={
         <Stack gap={2} align="flex-start">
           {/* Under its month (v0.62) the day is enough — the month and year are above it. */}
-          <PlateLine plate={j.vehicle.plate}>{`№${j.order.number} · ${indent ? formatDate(j.since).slice(0, 5) : formatDate(j.since)}`}</PlateLine>
+          <PlateLine plate={j.vehicle.plate}>{both ? `№${j.order.number}` : `№${j.order.number} · ${indent ? formatDate(day).slice(0, 5) : formatDate(day)}`}</PlateLine>
+          {both && j.invoicedAt ? (
+            <Text span inherit data-debt-moved>
+              {t('debt.workOn', { date: formatDate(j.since) })}
+              {' · '}
+              <Text span inherit c="orange.7">
+                {t('debt.invoicedOn', { date: formatDate(j.invoicedAt) })}
+              </Text>
+            </Text>
+          ) : (
+            moved &&
+            j.invoicedAt && (
+              <Text span inherit c="orange.7" data-debt-moved>
+                {by === 'invoice' ? t('debt.workOn', { date: formatDate(j.since) }) : t('debt.invoicedOn', { date: formatDate(j.invoicedAt) })}
+              </Text>
+            )
+          )}
           {j.dueDate && !account && (
             <Text span inherit c={late ? 'red' : undefined}>
               {t('debt.until', { date: formatDate(j.dueDate) })}
@@ -88,7 +107,7 @@ function DebtJobRow({ j, indent, account }: { j: DebtJob; indent?: boolean; /** 
  * to) opens the payment with that month picked and its sum; its jobs under it. The months paid (every invoice of them)
  * are folded under the ones owed. One month of this app's jobs only — the jobs as they were, by car (`byMonths`).
  */
-const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (customerId: string, month?: DebtMonth) => void }) {
+const DebtorCard = memo(function DebtorCard({ d, onPay, by = 'work' }: { d: Debtor; onPay: (customerId: string, month?: DebtMonth) => void; /** v1.56.3: months by the work's day or the invoice's. */ by?: DebtBy }) {
   const { t } = useTranslation();
   const lang = useLang();
   const navigate = useNavigate();
@@ -103,9 +122,12 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
   const lateDays = lateBy(d, today);
   const late = lateDays > 0;
   const account = billingOf(d.customer) === 'month';
+  // v1.56.3: by the invoice's day — only to look: the account, the terms and the months' pages go by the work's.
+  const byWork = by === 'work';
+  const months = byWork ? d.months : debtMonths(d.cars.flatMap((c) => c.jobs), d.history.flatMap((m) => m.dues), 'invoice');
   // On account (v1.53) — always by month, each with its term («до 15/12», red once past).
-  const monthly = account || byMonths(d.months);
-  const termOf = (month: string) => (account ? accountDue(month, payDayOf(d.customer)) : undefined);
+  const monthly = account || byMonths(months);
+  const termOf = (month: string) => (account && byWork ? accountDue(month, payDayOf(d.customer)) : undefined);
   // Every month of its papers, read only once the card is opened (a card folded reads nothing more).
   const papers = useScreenLiveQuery(() => (open ? loadCustomerMonths(d.customer.id) : undefined), [open, d.customer.id]);
   const came = new Map((papers ?? []).map((m) => [m.month, m.totalFils]));
@@ -166,7 +188,7 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
       />
       <Fold open={open}>
       {monthly
-        ? d.months.map((m) => {
+        ? months.map((m) => {
             const of = came.get(m.month) ?? 0;
             const term = termOf(m.month);
             const behind = overdue(term, today);
@@ -175,8 +197,8 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
                 {/* A month: what is left of it; a tap — its works by day (v0.69, «нажал — открылись все работы по
                     датам»), where it is paid, closed, and a job forgotten added. Its invoices from before the app are in it. */}
                 <ListRow
-                  chevron
-                  data-route={`/money/months?who=${d.customer.id}&month=${m.month}`} onClick={() => navigate(`/money/months?who=${d.customer.id}&month=${m.month}`)}
+                  chevron={byWork}
+                  {...(byWork ? { 'data-route': `/money/months?who=${d.customer.id}&month=${m.month}`, onClick: () => navigate(`/money/months?who=${d.customer.id}&month=${m.month}`) } : {})}
                   left={
                     <span className="row-icon" style={tint(d.customer.lockedMonths?.includes(m.month) ? 'gray' : 'green')} aria-hidden>
                       {d.customer.lockedMonths?.includes(m.month) ? <IconLock size={19} stroke={2} /> : <IconCalendarDollar size={19} stroke={2} />}
@@ -201,14 +223,14 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
                   right={<Money fils={m.dueFils} size="sm" c="red" fw={600} roll />}
                 />
                 {m.jobs.map((j) => (
-                  <DebtJobRow key={j.order.id} j={j} indent account={account} />
+                  <DebtJobRow key={j.order.id} j={j} indent account={account} by={by} />
                 ))}
               </Fragment>
             );
           })
-        : d.cars.map((car) => car.jobs.map((j) => <DebtJobRow key={j.order.id} j={j} />))}
+        : d.cars.map((car) => car.jobs.map((j) => <DebtJobRow key={j.order.id} j={j} by={by} />))}
       {/* The months paid (v0.62, «за некоторые месяцы инвойсы оплачены»): folded under the debts, the latest first. */}
-      {paid.length > 0 && (
+      {byWork && paid.length > 0 && (
         <ListRow
           onClick={() => setPast((p) => !p)}
           title={
@@ -220,7 +242,7 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
         />
       )}
       {/* (The card's fold pins no height — ui/Fold.tsx: the months unfolded here push its tiles down, nothing is cut.) */}
-      {past && (
+      {byWork && past && (
         <div className="rise-enter">
           {paid.map((m) => (
             <ListRow
@@ -308,17 +330,89 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
 /** Days past the furthest term among the customer's debts — one rule with the customer's line (`debtorLateDays`). */
 const lateBy = debtorLateDays;
 
+type DebtView = DebtBy | 'diff';
+
+/**
+ * v1.56.3 (the owner: «вкладки в модуле Долги — долги по датам выпущенного инвойса и по датам работы и увидеть, где разницы»):
+ * «По работе» — as the account counts (v1.56.2); «По инвойсу» — the same debts in the months of their invoices, only to look;
+ * «Разница» — the jobs whose invoice was issued in another month than the work, each with both days.
+ */
+function DebtViewTabs({ view, onView, moved }: { view: DebtView; onView: (v: DebtView) => void; moved: number }) {
+  const { t } = useTranslation();
+  return (
+    <div data-debt-view={view}>
+      <ScrollTabs
+        segmented
+        mb="0"
+        value={view}
+        onChange={(v) => onView(v as DebtView)}
+        items={[
+          { value: 'work', label: t('debt.by.work') },
+          { value: 'invoice', label: t('debt.by.invoice') },
+          { value: 'diff', label: moved ? `${t('debt.by.diff')} ${moved}` : t('debt.by.diff') },
+        ]}
+      />
+    </div>
+  );
+}
+
+/** «Разница»: per customer, the jobs whose invoice is of another month than their work. */
+function MovedList({ debtors }: { debtors: Debtor[] }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const groups = debtors.map((d) => ({ d, jobs: d.cars.flatMap((c) => c.jobs).filter(monthMoved).sort((a, b) => a.since.localeCompare(b.since)) })).filter((g) => g.jobs.length);
+  if (!groups.length) return <EmptyState icon={IconCalendarCheck} title={t('debt.noDiff')} />;
+  return (
+    <Stack gap="md" data-debt-moved-list>
+      {groups.map(({ d, jobs }) => (
+        <List key={d.customer.id}>
+          <ListRow
+            left={<PersonAvatar name={customerName(d.customer) || t('customer.noName')} company={d.customer.type === 'company'} />}
+            title={
+              <Text span inherit fw={600} lineClamp={2}>
+                {customerName(d.customer) || t('customer.noName')}
+              </Text>
+            }
+            subtitle={t('debt.jobs', { count: jobs.length })}
+            right={<Money fils={jobs.reduce((s, j) => s + j.dueFils, 0)} size="sm" c="red" fw={600} />}
+          />
+          {jobs.map((j) => (
+            <Fragment key={j.order.id}>
+              <ListRow
+                title={
+                  <Text span inherit c="dimmed" fw={500}>
+                    {`${monthLong(dubaiDate(j.since).slice(0, 7), lang)} → ${monthLong(dubaiDate(j.invoicedAt ?? j.since).slice(0, 7), lang)}`}
+                  </Text>
+                }
+              />
+              <DebtJobRow j={j} indent both account={billingOf(d.customer) === 'month'} />
+            </Fragment>
+          ))}
+        </List>
+      ))}
+    </Stack>
+  );
+}
+
 export function DebtorList({ debtors }: { debtors: Debtor[] }) {
   const [pay, setPay] = useState<EntryPreset | null>(null);
+  const [view, setView] = useState<DebtView>('work');
   // Overdue first, the longest overdue on top (v0.99, audit Ф37); the rest as they come — whoever owes most.
   const today = dubaiDate();
   const ordered = [...debtors].sort((a, b) => lateBy(b, today) - lateBy(a, today));
+  const moved = debtors.reduce((n, d) => n + d.cars.reduce((k, c) => k + c.jobs.filter(monthMoved).length, 0), 0);
+  const invoiced = debtors.some((d) => d.cars.some((c) => c.jobs.some((j) => j.invoicedAt)));
   return (
     <>
       <Stack gap="md" className="debt-cards">
-        {ordered.map((d) => (
-          <DebtorCard key={d.customer.id} d={d} onPay={(customerId, m) => setPay(m ? { debt: { customerId, months: [m.month] }, amountFils: m.dueFils } : { debt: { customerId } })} />
-        ))}
+        {invoiced && <DebtViewTabs view={view} onView={setView} moved={moved} />}
+        {view === 'diff' ? (
+          <MovedList debtors={ordered} />
+        ) : (
+          ordered.map((d) => (
+            <DebtorCard key={d.customer.id} d={d} by={view} onPay={(customerId, m) => setPay(m ? { debt: { customerId, months: [m.month] }, amountFils: m.dueFils } : { debt: { customerId } })} />
+          ))
+        )}
       </Stack>
       <SheetFor value={pay} keyboard>{(p, o) => <EntrySheet opened={o} onClose={() => setPay(null)} preset={p} />}</SheetFor>
     </>
