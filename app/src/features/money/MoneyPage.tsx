@@ -433,7 +433,8 @@ export function MoneyPage() {
     <>
       <PageHeader title={t('nav.money')} right={<MoneySheetActions />} />
       {/* v1.19.6: the whole of the money at a glance on a PC — the cash, the month in and out, the debts both ways */}
-      {!phone && <MoneyOverview tab={tab} side={params.get('side') ?? undefined} onGo={(to, side) => setParams(side ? { tab: to, side } : { tab: to }, { replace: true })} />}
+      {/* «Долги» on a PC have their own four figures (v1.56). */}
+      {!phone && tab !== 'debts' && <MoneyOverview tab={tab} side={params.get('side') ?? undefined} onGo={(to, side) => setParams(side ? { tab: to, side } : { tab: to }, { replace: true })} />}
       <ScrollTabs
         // v1.19.6: on a phone the five tabs as one segmented control — «Долги» was off the screen's edge
         segmented={phone}

@@ -60,11 +60,13 @@ export interface StatementSheetProps {
   period?: { from: string; to: string };
   /** Opened from a chat's «＋»: it goes into that chat. */
   chat?: string;
+  /** These invoices picked at first (v1.56: picked in the debtor's panel on a PC) — their days the period. */
+  keys?: string[];
 }
 
 const KINDS: Kind[] = ['due', 'month', 'year', 'all', 'custom'];
 
-export function StatementSheet({ customerId, opened, onClose, orderId, day, period: preset, chat }: StatementSheetProps) {
+export function StatementSheet({ customerId, opened, onClose, orderId, day, period: preset, chat, keys }: StatementSheetProps) {
   const { t } = useTranslation();
   const { run, busy } = useAction();
   const book = useAction();
@@ -90,7 +92,14 @@ export function StatementSheet({ customerId, opened, onClose, orderId, day, peri
   }, [opened]);
   useEffect(() => {
     if (!data || ready) return;
-    if (preset) {
+    const chosen = keys?.length ? data.lines.filter((l) => keys.includes(l.key)) : [];
+    if (chosen.length) {
+      // The invoices picked: from the first of their days to the last, only they.
+      const days = chosen.map((l) => l.date).sort();
+      setKind('custom');
+      setCustom({ from: days[0], to: days[days.length - 1] });
+      setPicked(new Set(chosen.map((l) => l.key)));
+    } else if (preset) {
       setKind('custom');
       setCustom(preset);
     } else {
@@ -98,6 +107,7 @@ export function StatementSheet({ customerId, opened, onClose, orderId, day, peri
       setMonth(data.period.from.slice(0, 7));
     }
     setReady(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the keys are read once, when it opens
   }, [data, ready, preset]);
 
   const owed = !!data?.period.owed;

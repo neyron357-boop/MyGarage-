@@ -2854,3 +2854,600 @@ html.desk .job-lines > .list-row:has([data-line]) {
 html.desk .job-lines > .list-row:has([data-line]) > .body {
   min-height: 52px;
 }
+
+/* ---------------- «Долги» on a PC (v1.56, the debts audit 05/12, package 1): a table, the one picked in a panel beside it ---------------- */
+html.desk .ddesk {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+html.desk .ddesk-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+html.desk .ddesk-sides {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--app-fill);
+}
+html.desk .ddesk-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  min-width: 150px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--app-label-2);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+html.desk .ddesk-side[data-active] {
+  background: var(--app-card);
+  color: var(--mantine-color-text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+html.desk .ddesk-side-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+html.desk .ddesk-side {
+  font-size: 16px;
+}
+html.desk .ddesk-search {
+  flex: 1;
+  max-width: 420px;
+  margin-left: auto;
+}
+html.desk .ddesk-kbd {
+  padding: 1px 6px;
+  border: 0.5px solid var(--app-hairline);
+  border-radius: 5px;
+  color: var(--app-label-3);
+  font: 600 11px/1.4 var(--mantine-font-family);
+}
+html.desk .ddesk-tools {
+  flex: none;
+}
+/* The four figures. */
+html.desk .ddesk-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+html.desk .ddesk-kpi {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: var(--radius-group);
+  background: var(--app-card);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+html.desk button.ddesk-kpi {
+  cursor: pointer;
+}
+html.desk button.ddesk-kpi:hover {
+  background: color-mix(in srgb, var(--app-press) 40%, var(--app-card));
+}
+html.desk .ddesk-kpi[data-active] {
+  box-shadow: inset 0 0 0 1.5px var(--mantine-color-text);
+}
+/* (A sum takes its parent's size — Money is `fz="inherit"`.) */
+html.desk .ddesk-kpi {
+  font-size: 22px;
+}
+html.desk .ddesk-kpi-hint,
+html.desk .ddesk-kpi .eyebrow,
+html.desk .ddesk-p-sum .eyebrow {
+  color: var(--app-label-2);
+  font-size: 12px;
+}
+/* The debt by how long past its term: one bar, its parts below it as filters. */
+html.desk .ddesk-ages {
+  padding: 12px 16px;
+  border-radius: var(--radius-group);
+  background: var(--app-card);
+}
+html.desk .ddesk-ages-bar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 5px;
+}
+html.desk .ddesk-ages-bar > span,
+html.desk .ddesk-age i {
+  background: var(--app-label-3);
+}
+html.desk .ddesk-ages-bar > span[data-b='0'],
+html.desk .ddesk-age[data-b='0'] i {
+  background: color-mix(in srgb, var(--mantine-color-text) 22%, transparent);
+}
+html.desk .ddesk-ages-bar > span[data-b='1'],
+html.desk .ddesk-age[data-b='1'] i {
+  background: var(--mantine-color-orange-4);
+}
+html.desk .ddesk-ages-bar > span[data-b='2'],
+html.desk .ddesk-age[data-b='2'] i {
+  background: var(--mantine-color-orange-7);
+}
+html.desk .ddesk-ages-bar > span[data-b='3'],
+html.desk .ddesk-age[data-b='3'] i {
+  background: var(--mantine-color-red-7);
+}
+html.desk .ddesk-ages-legend {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+html.desk .ddesk-age {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--app-label-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+html.desk .ddesk-age i {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+html.desk .ddesk-age .money {
+  margin-left: auto;
+  color: var(--mantine-color-text);
+}
+html.desk .ddesk-age:hover:not(:disabled) {
+  background: var(--app-fill);
+}
+html.desk .ddesk-age[data-active] {
+  background: var(--app-fill);
+  color: var(--mantine-color-text);
+  box-shadow: inset 0 0 0 1px var(--mantine-color-text);
+}
+html.desk .ddesk-age:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+html.desk .ddesk-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+html.desk .ddesk-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* The table and the panel. */
+html.desk .ddesk-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  gap: 16px;
+  align-items: start;
+}
+@media (min-width: 1700px) {
+  html.desk .ddesk-split {
+    grid-template-columns: minmax(0, 1fr) 460px;
+  }
+}
+@media (max-width: 1300px) {
+  html.desk .ddesk-split {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+}
+html.desk .ddesk .dt tr[aria-selected='true'] {
+  background: var(--app-press);
+}
+html.desk .ddesk .dt tr[aria-selected='true'] td:first-child {
+  box-shadow: inset 3px 0 0 var(--mantine-color-text);
+}
+html.desk .ddesk-who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+html.desk .ddesk-who-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+html.desk .ddesk-name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: 600;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+html.desk .ddesk-sub {
+  overflow: hidden;
+  color: var(--app-label-2);
+  font-size: 12px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+html.desk .ddesk-who .ddesk-sub,
+html.desk .dt .ddesk-who-text .ddesk-sub {
+  white-space: nowrap;
+}
+html.desk .ddesk-late {
+  color: var(--mantine-color-red-7);
+  font-weight: 600;
+}
+html.desk .ddesk-promise {
+  color: var(--mantine-color-text);
+}
+html.desk .ddesk-promise[data-late] {
+  color: var(--mantine-color-red-7);
+}
+html.desk .ddesk-nil {
+  color: var(--app-label-3);
+}
+html.desk .ddesk-last {
+  font-size: 13px;
+}
+/* The grid «клиент × месяц». */
+html.desk .ddesk-grid td,
+html.desk .ddesk-grid th {
+  white-space: nowrap;
+}
+html.desk .ddesk-grid th:first-child,
+html.desk .ddesk-grid td:first-child {
+  width: 28%;
+}
+html.desk .ddesk-grid tr[data-row] {
+  cursor: pointer;
+}
+html.desk .ddesk-grid tr[data-row]:hover {
+  background: color-mix(in srgb, var(--app-press) 55%, transparent);
+}
+html.desk .ddesk-grid tfoot td {
+  height: 40px;
+  padding: 4px 12px;
+  border-top: 0.5px solid var(--app-hairline);
+  font-weight: 700;
+}
+html.desk .ddesk-grid tfoot td:first-child {
+  padding-left: 16px;
+}
+html.desk .ddesk-grid tfoot td:last-child {
+  padding-right: 16px;
+}
+html.desk .ddesk-cell {
+  padding: 3px 6px;
+  margin: 0 -6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+html.desk .ddesk-cell:hover {
+  background: var(--app-fill);
+}
+html.desk .ddesk-cell[data-late] {
+  color: var(--mantine-color-red-7);
+  font-weight: 600;
+}
+/* The panel: stays in view while the table scrolls; scrolls itself. */
+html.desk .ddesk-panel {
+  position: sticky;
+  top: calc(var(--app-nav-h) + var(--desk-tabs-h, 0px) + 12px);
+  max-height: calc(100vh - var(--app-nav-h) - var(--desk-tabs-h, 0px) - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-group);
+  background: var(--app-card);
+}
+html.desk .ddesk-p {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+html.desk .ddesk-p-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+html.desk .ddesk-p-id {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+html.desk .ddesk-p-name {
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--mantine-color-text);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html.desk button.ddesk-p-name {
+  cursor: pointer;
+}
+html.desk button.ddesk-p-name:hover {
+  text-decoration: underline;
+}
+html.desk .ddesk-p-sum {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+html.desk .ddesk-p-sum {
+  font-size: 28px;
+}
+html.desk .ddesk-p-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding-top: 8px;
+  border-top: 0.5px solid var(--app-hairline);
+}
+html.desk .ddesk-p-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 76px;
+  color: var(--app-label-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+html.desk .ddesk-p-value {
+  flex: 1;
+  font-size: 13px;
+}
+html.desk .ddesk-terms {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0 8px 84px;
+}
+html.desk .ddesk-promise-row[data-promise='late'] .day-pill-input {
+  color: var(--mantine-color-red-7);
+}
+html.desk .ddesk-promise-note {
+  flex: 1;
+  min-width: 120px;
+}
+html.desk .ddesk-p-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+html.desk .ddesk-months {
+  display: flex;
+  flex-direction: column;
+}
+html.desk .ddesk-month + .ddesk-month {
+  margin-top: 4px;
+}
+html.desk .ddesk-month[data-focus] .ddesk-month-head {
+  background: var(--app-fill);
+}
+html.desk .ddesk-month-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--app-soft);
+}
+html.desk .ddesk-month-name {
+  font-weight: 600;
+}
+html.desk .ddesk-term {
+  color: var(--app-label-2);
+  font-size: 12px;
+}
+html.desk .ddesk-term[data-late] {
+  color: var(--mantine-color-red-7);
+  font-weight: 600;
+}
+html.desk .ddesk-month-head .money {
+  margin-left: auto;
+}
+html.desk .ddesk-inv {
+  display: grid;
+  grid-template-columns: 20px 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 8px;
+  border-bottom: 0.5px solid var(--app-hairline);
+}
+html.desk .ddesk-inv[data-on] {
+  background: color-mix(in srgb, var(--app-press) 45%, transparent);
+}
+html.desk .ddesk-inv[data-dim] {
+  opacity: 0.55;
+}
+html.desk .ddesk-check-gap {
+  width: 20px;
+}
+html.desk .ddesk-inv-day {
+  color: var(--app-label-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+html.desk .ddesk-inv-what {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 13px;
+}
+html.desk .ddesk-inv-what .ddesk-sub {
+  white-space: nowrap;
+}
+html.desk .ddesk-inv-sum {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 13px;
+}
+html.desk .ddesk-link {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mantine-color-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+html.desk .ddesk-link:hover {
+  text-decoration: underline;
+}
+html.desk .ddesk-settled {
+  margin-top: 8px;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--app-label-2);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+html.desk .ddesk-settled:hover {
+  background: var(--app-fill);
+}
+/* The panel's foot: what is picked and what to do with it — stays at its bottom. */
+html.desk .ddesk-p-foot {
+  position: sticky;
+  bottom: -16px;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 -16px -16px;
+  padding: 12px 16px;
+  border-top: 0.5px solid var(--app-hairline);
+  background: var(--app-card);
+}
+html.desk .ddesk-picked {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+/* The payment written in the panel. */
+html.desk .ddesk-pay {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--app-hairline);
+}
+html.desk .ddesk-pay-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+html.desk .ddesk-pay-head .group-title {
+  margin: 0;
+}
+html.desk .ddesk-pay-all {
+  align-self: flex-start;
+}
+html.desk .ddesk-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--app-soft);
+  font-size: 13px;
+}
+html.desk .ddesk-plan-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+html.desk .ddesk-closed {
+  color: var(--mantine-color-green-7);
+  font-weight: 700;
+}
+html.desk .ddesk-plan-after {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 0.5px solid var(--app-hairline);
+  font-weight: 600;
+}
+html.desk .ddesk-over {
+  color: var(--mantine-color-orange-8);
+  font-size: 12px;
+}
+/* The customer's payments. */
+html.desk .ddesk-pays {
+  display: flex;
+  flex-direction: column;
+}
+html.desk .ddesk-pay-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 4px 8px;
+  border: 0;
+  border-bottom: 0.5px solid var(--app-hairline);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+html.desk .ddesk-pay-row:hover:not(:disabled) {
+  background: var(--app-fill);
+}
+html.desk .ddesk-pay-row:disabled {
+  cursor: default;
+}

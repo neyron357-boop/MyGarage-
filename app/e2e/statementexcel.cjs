@@ -164,10 +164,18 @@ async function drawBook(browser, book, file) {
 
       // «Долги» → the customer's card → «Выписка».
       await page.goto(`${BASE}#/money?tab=debts`);
-      const card = top('.debt-card').filter({ hasText: 'EXCEL FLEET' }).first();
-      await card.waitFor({ timeout: 15000 });
-      if (!(await card.locator('[data-debtor-statement]').isVisible().catch(() => false))) await tap(card.locator('.list-row').first());
-      await tap(card.locator('[data-debtor-statement]'));
+      // A phone — the customer's card; a PC (v1.56) — its row in the table, «Выписка» in its panel.
+      if (phone) {
+        const card = top('.debt-card').filter({ hasText: 'EXCEL FLEET' }).first();
+        await card.waitFor({ timeout: 15000 });
+        if (!(await card.locator('[data-debtor-statement]').isVisible().catch(() => false))) await tap(card.locator('.list-row').first());
+        await tap(card.locator('[data-debtor-statement]'));
+      } else {
+        const row = page.locator('[data-debts-desk] .dt tbody tr[data-row]').filter({ hasText: 'EXCEL FLEET' }).first();
+        await row.waitFor({ timeout: 15000 });
+        await row.click();
+        await tap(page.locator('[data-debtor-panel] .ddesk-p-actions [data-debtor-statement]'));
+      }
       const sheet = page.locator('[data-statement]');
       await sheet.waitFor();
       await tap(sheet.locator('[data-statement-period="all"]'));

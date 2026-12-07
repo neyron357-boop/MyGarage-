@@ -139,26 +139,26 @@ const count = (page, table) => page.evaluate(async (t) => (await (await import('
       // Д4 — what the garage owes
       await page.goto(BASE + '#/money?tab=debts&side=owe');
       await page.reload();
-      const card = top('.debt-card').filter({ hasText: 'Made Up Spares' });
+      // A phone — the creditor's card and its sheet; a PC (v1.56) — the table, the panel, the form in it.
+      const card = phone ? top('.debt-card').filter({ hasText: 'Made Up Spares' }) : page.locator('[data-debts-desk="owe"] .dt tbody tr[data-row]').filter({ hasText: 'Made Up Spares' });
       await page.waitForTimeout(2500);
-      if (!(await card.count())) await shot('debug-owe');
-      if (!(await card.count())) console.log('creditors:', await page.evaluate(() => [location.hash, ...[...document.querySelectorAll('[data-creditor]')].map((e) => e.getAttribute('data-creditor'))]));
       await card.waitFor({ timeout: 20000 });
-      await tap(card.locator('.list-row').first());
+      await tap(card.locator(phone ? '.list-row' : 'td').first());
       await page.waitForTimeout(500);
-      await tap(card.locator('[data-pay-supplier]'));
-      await sheet().waitFor();
+      const box = phone ? sheet : () => page.locator('[data-credit-pay-form]');
+      await tap((phone ? card : page.locator('[data-creditor-panel]')).locator('[data-pay-supplier]'));
+      await box().waitFor();
       await page.waitForTimeout(500);
-      const pay = sheet().locator('[data-pay-credit]');
-      check(!/\d/.test(await sheet().locator('input').first().inputValue()), `${view} Д4: no sum typed in by itself`);
-      await sheet().locator('input').first().fill('300');
+      const pay = box().locator('[data-pay-credit]');
+      check(!/\d/.test(await box().locator('input').first().inputValue()), `${view} Д4: no sum typed in by itself`);
+      await box().locator('input').first().fill('300');
       await page.waitForTimeout(200);
       check(/^Наличные · 300.00 AED$/.test((await pay.innerText()).trim()), `${view} Д4: «${(await pay.innerText()).trim()}»`);
       await shot('04-owe-pay');
       const paid = await count(page, 'creditPayments');
       await tap(pay);
       await page.waitForTimeout(900);
-      check((await page.locator('.mantine-Modal-content').count()) === 0, `${view} Д4: the sheet closes`);
+      check((await page.locator(phone ? '.mantine-Modal-content' : '[data-credit-pay-form]').count()) === 0, `${view} Д4: the sheet closes`);
       const u = page.locator('.mantine-Notification-root', { hasText: '300.00' });
       check((await u.count()) > 0 && (await count(page, 'creditPayments')) === paid + 1, `${view} Д4: paid, «Отменить» offered`);
       await u.getByRole('button', { name: 'Отменить' }).first().click();

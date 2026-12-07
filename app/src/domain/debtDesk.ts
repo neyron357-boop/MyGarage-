@@ -150,13 +150,13 @@ export function agesOf(views: Pick<DebtorView, 'ages'>[]): [number, number, numb
 }
 
 /** A month picked, partly picked, or not: by its invoices picked. */
-export function monthPick(m: Pick<DebtMonthView, 'items'>, picked: ReadonlySet<string>): 'all' | 'some' | 'none' {
+export function monthPick(m: { items: readonly { key: string }[] }, picked: ReadonlySet<string>): 'all' | 'some' | 'none' {
   const n = m.items.filter((i) => picked.has(i.key)).length;
   return n === 0 ? 'none' : n === m.items.length ? 'all' : 'some';
 }
 
 /** A month's invoices picked or let go together: all picked — all let go; else all picked. */
-export function toggleMonth(m: Pick<DebtMonthView, 'items'>, picked: ReadonlySet<string>): Set<string> {
+export function toggleMonth(m: { items: readonly { key: string }[] }, picked: ReadonlySet<string>): Set<string> {
   const next = new Set(picked);
   const all = monthPick(m, picked) === 'all';
   for (const i of m.items) (all ? next.delete(i.key) : next.add(i.key));

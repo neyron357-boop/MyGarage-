@@ -111,12 +111,24 @@ async function seed(page) {
 
       // С5: the debts.
       await page.goto(`${BASE}#/money?tab=debts`);
-      const fleet = top('.debt-card').filter({ hasText: 'TEST FLEET LLC' });
-      await fleet.waitFor();
-      await tap(fleet.locator('.list-row').first());
-      await fleet.locator('[data-debt-month="2026-10"]').waitFor();
-      const oct = fleet.locator('.list-row').filter({ has: page.locator('[data-debt-month="2026-10"]') });
-      const nov = fleet.locator('.list-row').filter({ has: page.locator('[data-debt-month="2026-11"]') });
+      // A phone — its cards; a PC (v1.56) — the table and the panel of the one picked.
+      let fleet, oct, nov;
+      if (phone) {
+        fleet = top('.debt-card').filter({ hasText: 'TEST FLEET LLC' });
+        await fleet.waitFor();
+        await tap(fleet.locator('.list-row').first());
+        await fleet.locator('[data-debt-month="2026-10"]').waitFor();
+        oct = fleet.locator('.list-row').filter({ has: page.locator('[data-debt-month="2026-10"]') });
+        nov = fleet.locator('.list-row').filter({ has: page.locator('[data-debt-month="2026-11"]') });
+      } else {
+        const row = page.locator('[data-debts-desk] .dt tbody tr[data-row]').filter({ hasText: 'TEST FLEET LLC' });
+        await row.waitFor();
+        await row.click();
+        fleet = page.locator('[data-debtor-panel]');
+        await fleet.locator('[data-panel-month="2026-10"]').waitFor();
+        oct = fleet.locator('[data-panel-month="2026-10"] .ddesk-month-head');
+        nov = fleet.locator('[data-panel-month="2026-11"] .ddesk-month-head');
+      }
       check((await oct.locator('[data-debt-term="late"]').count()) === 1 && /просрочен/.test(await oct.innerText()), `${view}: October on account — past its term, red`);
       check((await nov.locator('[data-debt-term="due"]').count()) === 1 && /до 15\/12/.test(await nov.innerText()), `${view}: November — «до 15/12»`);
       check(!/до 25\/10|до 27\/10|до 25\/11/.test(await fleet.innerText()), `${view}: no days signed on each car's paper`);

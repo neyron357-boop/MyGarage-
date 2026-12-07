@@ -1,4 +1,4 @@
-import { Button, Checkbox, Group, SegmentedControl, Text, TextInput } from '@mantine/core';
+import { Button, Checkbox, Group, SegmentedControl, TextInput } from '@mantine/core';
 import { IconBrandWhatsapp, IconCalendarMonth, IconCash, IconFileInvoice, IconFileZip, IconHandStop, IconLayoutGrid, IconReceipt, IconSearch, IconTable, IconUser, IconX } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -33,7 +33,6 @@ import { LazySheet, SheetFor } from '../../ui/lazy';
 import { shareOrDownload } from '../../ui/share';
 import { useWaSel } from '../../ui/waSel';
 import { CreditSheet, customerName, payBy, remindDebt, undoCredit, useCategoryName } from './Debts';
-import { DebtReportButtons } from './DebtReport';
 import { EntryDetails, useCategoryLabel } from './LedgerTab';
 import { PursePicker, wayLabel } from './MoneyEntry';
 import { LenderSheet } from './OwedTo';
@@ -162,7 +161,6 @@ export function DebtsDesk() {
           <Button variant="default" leftSection={<IconReceipt size={17} />} data-route={`/money/payments?side=${side}`} onClick={() => navigate(`/money/payments?side=${side}`)} data-debt-payments>
             {t('debtPays.title')}
           </Button>
-          <DebtReportButtons />
         </Group>
       </div>
       {side === 'owed' ? (
@@ -215,6 +213,11 @@ function OwedDesk({
   // The one open in the panel: picked, else the first of the table (the longest past its term).
   const ordered = useMemo(() => [...shown].sort((a, b) => b.lateDays - a.lateDays || b.totalFils - a.totalFils), [shown]);
   const picked = ordered.find((v) => v.id === who) ?? views.find((v) => v.id === who) ?? ordered[0];
+  // The first shown is the one picked from then on: a payment that makes another the longest past its term does not move the panel.
+  useEffect(() => {
+    if (picked && picked.id !== who) setWho(picked.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [picked?.id, who]);
   const promised = (v: DebtorView) => promiseOpen(v.customer.debtPromise, last.get(v.id));
   const count = (f: DebtFilter) => found.filter((v) => (f === 'promised' ? promised(v) : passes(v, f))).length;
   const pick = (id: string, month?: string) => {
@@ -222,31 +225,36 @@ function OwedDesk({
     setFocusMonth(month ?? null);
     haptic('selection');
   };
+  // Beside the panel the table has ~700 px: the name with how late and its terms under it, the three overdue ages, the total, the
+  // last payment («В срок» is on the bar above; how many invoices — in the panel).
   const columns: Column<DebtorView>[] = [
     {
       key: 'who',
       label: t('debtDesk.col.who'),
       cell: (v) => (
-        <div className="ddesk-who">
-          <PersonAvatar name={customerName(v.customer) || '—'} company={v.company} size={32} />
-          <div className="ddesk-who-text">
-            <span className="ddesk-name">{customerName(v.customer) || t('customer.noName')}</span>
-            <span className="ddesk-sub">
-              {termsWords(t, v)}
-              {promised(v) && (
-                <span className="ddesk-promise" data-late={v.customer.debtPromise!.day < dubaiDate() || undefined}>
-                  {' · '}
-                  {t('debtDesk.promiseOn', { date: formatDate(v.customer.debtPromise!.day).slice(0, 5) })}
-                </span>
-              )}
-            </span>
-          </div>
+        <div className="ddesk-who-text">
+          <span className="ddesk-name">{customerName(v.customer) || t('customer.noName')}</span>
+          <span className="ddesk-sub">
+            {v.lateDays > 0 && (
+              <span className="ddesk-late">
+                {t('debt.lateDays', { n: v.lateDays })}
+                {' · '}
+              </span>
+            )}
+            {promised(v) ? (
+              <span className="ddesk-promise" data-late={v.customer.debtPromise!.day < dubaiDate() || undefined}>
+                {t('debtDesk.promiseOn', { date: formatDate(v.customer.debtPromise!.day).slice(0, 5) })}
+              </span>
+            ) : (
+              termsWords(t, v)
+            )}
+          </span>
         </div>
       ),
-      sort: (v) => customerName(v.customer),
+      sort: (v) => v.lateDays * 1e12 + v.totalFils,
+      desc: true,
     },
-    { key: 'n', label: t('debtDesk.col.invoices'), cell: (v) => v.count, sort: (v) => v.count, desc: true, align: 'right', width: 70, muted: true },
-    ...AGE_BUCKETS.map(
+    ...([1, 2, 3] as const).map(
       (b): Column<DebtorView> => ({
         key: `age${b}`,
         label: t(`debtDesk.age${b}`),
@@ -254,12 +262,11 @@ function OwedDesk({
         sort: (v) => v.ages[b],
         desc: true,
         align: 'right',
-        width: 120,
+        width: 96,
         nowrap: true,
       }),
     ),
-    { key: 'late', label: t('debtDesk.col.late'), cell: (v) => (v.lateDays ? <Text span c="red" fw={600} size="sm">{lateWords(t, v.lateDays)}</Text> : <span className="ddesk-nil">—</span>), sort: (v) => v.lateDays, desc: true, align: 'right', width: 100, nowrap: true },
-    { key: 'total', label: t('debtDesk.col.total'), cell: (v) => <Money fils={v.totalFils} bare fw={700} c={v.lateFils ? 'red' : undefined} />, sort: (v) => v.totalFils, desc: true, align: 'right', width: 130, nowrap: true },
+    { key: 'total', label: t('debtDesk.col.total'), cell: (v) => <Money fils={v.totalFils} bare fw={700} c={v.lateFils ? 'red' : undefined} />, sort: (v) => v.totalFils, desc: true, align: 'right', width: 112, nowrap: true },
     {
       key: 'last',
       label: t('debtDesk.col.lastPay'),
@@ -276,7 +283,7 @@ function OwedDesk({
       sort: (v) => last.get(v.id)?.date ?? '',
       desc: true,
       align: 'right',
-      width: 140,
+      width: 124,
       muted: true,
       nowrap: true,
     },
@@ -545,6 +552,7 @@ function DebtorPanel({ v, last, focusMonth }: { v: DebtorView; last?: LastPay; f
           </Button>
         )}
       </div>
+      {paying && <PayForm v={v} last={last} picked={[...on]} onDone={() => (setPaying(false), setPicked(new Set()))} onCancel={() => setPaying(false)} />}
       <SegmentedControl
         fullWidth
         size="sm"
@@ -588,9 +596,7 @@ function DebtorPanel({ v, last, focusMonth }: { v: DebtorView; last?: LastPay; f
               );
             })}
           </div>
-          {paying ? (
-            <PayForm v={v} last={last} picked={[...on]} onDone={() => (setPaying(false), setPicked(new Set()))} onCancel={() => setPaying(false)} />
-          ) : (
+          {paying ? null : (
             <div className="ddesk-p-foot" data-picked={on.size || undefined}>
               {on.size ? (
                 <>
@@ -765,7 +771,7 @@ function TermsEditor({ c, company, onDone }: { c: Customer; company: boolean; on
         <div className="chip-row" role="radiogroup" aria-label={t('status.payDay')}>
           {[10, 15, 20, 25, 31].map((d) => (
             <button key={d} type="button" role="radio" aria-checked={payDay === d} className="chip" data-active={payDay === d} onClick={() => save({ billing, payDay: d })} data-pay-day={d}>
-              {d === 31 ? t('status.payDayLast') : t('status.payDayN', { day: d })}
+              {d === 31 ? t('status.payDayLast') : t('status.payDayN', { n: d })}
             </button>
           ))}
         </div>
@@ -861,6 +867,10 @@ function OweDesk({ creditors, loose, cats, q, who, setWho }: { creditors: Credit
   const digits = s.replace(/\D/g, '').replace(/^0+/, '');
   const shown = rows.filter((c) => !s || c.name.toLowerCase().includes(s) || (digits.length >= 3 && !!c.phone && c.phone.replace(/\D/g, '').includes(digits)) || c.credits.some((d) => (d.expense.vendor ?? '').toLowerCase().includes(s)));
   const picked = shown.find((c) => c.key === who) ?? rows.find((c) => c.key === who) ?? shown[0];
+  useEffect(() => {
+    if (picked && picked.key !== who) setWho(picked.key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [picked?.key, who]);
   const columns: Column<Creditor<CompanyDebt>>[] = [
     {
       key: 'who',
@@ -870,7 +880,7 @@ function OweDesk({ creditors, loose, cats, q, who, setWho }: { creditors: Credit
           <PersonAvatar name={c.key === LOOSE ? '' : c.name} company={!c.lender} size={32} />
           <div className="ddesk-who-text">
             <span className="ddesk-name">{c.name || '—'}</span>
-            <span className="ddesk-sub">{c.phone ? formatPhone(c.phone) : c.lender ? t('owed.person') : ''}</span>
+            <span className="ddesk-sub">{c.phone ? formatPhone(c.phone) : c.lender ? t('debtDesk.lender') : ''}</span>
           </div>
         </div>
       ),
@@ -959,6 +969,7 @@ function CreditorPanel({ c, cats }: { c: Creditor<CompanyDebt>; cats?: import('.
           </Button>
         )}
       </div>
+      {paying && <CreditPayForm c={c} picked={c.credits.filter((d) => on.has(d.expense.id)).map((d) => d.expense.id)} pickedSum={pickedSum} onDone={() => (setPaying(false), setPicked(new Set()))} onCancel={() => setPaying(false)} />}
       <div className="ddesk-months">
         {months.map((m) => {
           const state = monthPick(asItems(m.credits), on);
@@ -982,9 +993,7 @@ function CreditorPanel({ c, cats }: { c: Creditor<CompanyDebt>; cats?: import('.
           </>
         )}
       </div>
-      {paying ? (
-        <CreditPayForm c={c} picked={c.credits.filter((d) => on.has(d.expense.id)).map((d) => d.expense.id)} pickedSum={pickedSum} onDone={() => (setPaying(false), setPicked(new Set()))} onCancel={() => setPaying(false)} />
-      ) : on.size ? (
+      {!paying && on.size ? (
         <div className="ddesk-p-foot" data-picked>
           <span className="ddesk-picked">
             {t('debtDesk.picked', { n: on.size, sum: formatAed(pickedSum, lang) })}
