@@ -246,7 +246,7 @@ export async function makeRequestJob(plan: RequestPlan, chat: Pick<WaChat, 'id' 
     // it; what is neither (the labour charge) — in both.
     const items = (await db.items.where('orderId').equals(order.id).toArray()).filter(optionable);
     const side = (i: { id: string }) => ids.find((x) => x.id === i.id)?.side;
-    const g2 = await addLineGroup(order.id);
+    const g2 = await addLineGroup(order.id, 'choice');
     await renameLineGroup(order.id, FIRST_GROUP, 'Original');
     await renameLineGroup(order.id, g2.id, 'Aftermarket');
     await moveToGroup(items.filter((i) => side(i) === 'copy').map((i) => i.id), g2.id);

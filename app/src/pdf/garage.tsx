@@ -1,5 +1,6 @@
 import { Image, Rect, Svg, Text, View } from '@react-pdf/renderer';
 import type { ReactNode } from 'react';
+import { Fragment } from 'react';
 import { detailCaps } from '../domain/lineDetail';
 import { formatAed } from '../domain/money';
 import { formatPhone } from '../domain/phone';
@@ -219,6 +220,8 @@ export interface DocRow {
   total: number;
   /** Shown instead of the total (a price range "AED 300.00 – 500.00"). */
   totalText?: string;
+  /** v1.56: the job's part it is in — two or more in a table: a heading before each and its total after it. */
+  section?: string;
 }
 
 /** Table text size and the cells' side padding. */
@@ -278,6 +281,11 @@ export function ItemsTable({ rows }: { rows: DocRow[] }) {
   const w = Object.fromEntries((Object.keys(HEAD) as Col[]).map((k) => [k, Math.ceil(Math.max(HEAD[k], ...texts.map((t) => textWidth(t[k])))) + 2 * PAD + 1])) as Record<Col, number>;
   // No discount on any line — no Discount column (Б4: an empty column down the whole table).
   const off = rows.some((r) => !!r.discount);
+  // v1.56 (the job's parts): two sections or more — each its heading and its total (with VAT); the numbers run on through them.
+  const sectioned = new Set(rows.map((r) => r.section).filter(Boolean)).size >= 2;
+  const starts = (i: number) => sectioned && !!rows[i].section && rows[i].section !== rows[i - 1]?.section;
+  const ends = (i: number) => sectioned && !!rows[i].section && rows[i].section !== rows[i + 1]?.section;
+  const sectionTotal = (name: string) => rows.filter((r) => r.section === name).reduce((a, r) => a + r.total, 0);
   return (
     <View style={{ marginTop: 14 }}>
       <View style={{ flexDirection: 'row', borderTopWidth: 0.7, borderBottomWidth: 0.7, borderColor: COLOR.rule, paddingVertical: 5 }} fixed>
@@ -290,7 +298,13 @@ export function ItemsTable({ rows }: { rows: DocRow[] }) {
         <HeadCell en="Total" ar={AR_LABEL.total} w={w.total} align="right" />
       </View>
       {rows.map((r, i) => (
-        <View key={i} wrap={false} style={{ flexDirection: 'row', paddingVertical: 5, borderBottomWidth: i < rows.length - 1 ? 0.7 : 0, borderColor: COLOR.rowRule }}>
+        <Fragment key={i}>
+        {starts(i) && (
+          <View wrap={false} style={{ flexDirection: 'row', paddingTop: i ? 9 : 6, paddingBottom: 4, borderBottomWidth: 0.7, borderColor: COLOR.rule }} data-section={r.section}>
+            <Text style={{ fontSize: FS, fontWeight: 'bold', color: COLOR.strong, paddingHorizontal: PAD, letterSpacing: 0.4 }}>{r.section!.toUpperCase()}</Text>
+          </View>
+        )}
+        <View wrap={false} style={{ flexDirection: 'row', paddingVertical: 5, borderBottomWidth: i < rows.length - 1 && !ends(i) ? 0.7 : 0, borderColor: COLOR.rowRule }}>
           <Text style={cell(w.no)}>{texts[i].no}</Text>
           {r.detail ? (
             // v1.19.4: the description under the name — smaller and grey, the row's columns as they were
@@ -308,6 +322,13 @@ export function ItemsTable({ rows }: { rows: DocRow[] }) {
           <Text style={cell(w.qty, 'center')}>{texts[i].qty}</Text>
           <Text style={cell(w.total, 'right')}>{texts[i].total}</Text>
         </View>
+        {ends(i) && (
+          <View wrap={false} style={{ flexDirection: 'row', justifyContent: 'flex-end', paddingVertical: 5, borderTopWidth: 0.7, borderColor: COLOR.rule }}>
+            <Text style={{ fontSize: FS, color: COLOR.label, paddingHorizontal: PAD }}>Total {r.section} (incl. VAT)</Text>
+            <Text style={{ ...cell(w.total, 'right'), fontWeight: 'bold', color: COLOR.strong }}>{aed(sectionTotal(r.section!))}</Text>
+          </View>
+        )}
+        </Fragment>
       ))}
       <View style={{ borderTopWidth: 0.7, borderColor: COLOR.rule, marginTop: 13 }} />
     </View>

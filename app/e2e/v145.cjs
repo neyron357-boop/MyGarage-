@@ -15,6 +15,7 @@ const { chromium } = require('playwright');
  * - a PC 1440×900 and 1920×1014 (the owner's screen): the tabs on top of the lines' column.
  * Screenshots — test-results/v145/.
  *
+ * v1.56: «＋» makes additions now — the check switches the groups to options first («Варианты на выбор» in the group sheet).
  * Usage: start the dev server afresh, then: BASE_URL=http://localhost:5173/ node e2e/v145.cjs
  */
 const BASE = process.env.BASE_URL || 'http://localhost:5173/';
@@ -127,7 +128,7 @@ async function pdfText(page, id, group) {
         return { tab: tab && { top: Math.round(tab.top), bottom: Math.round(tab.bottom), left: Math.round(tab.left) }, add: add && { top: Math.round(add.top), right: Math.round(add.right), w: Math.round(add.width) }, lines: lines && Math.round(lines.top), text: r?.textContent };
       });
       check(!!row.tab && !!row.add && Math.abs(row.tab.top - (row.add.top - (row.tab.bottom - row.tab.top - row.add.w) / 2)) < 8 && row.add.right <= 390 - 12, `${scheme}: «Группа 1» and «＋» in one row (${JSON.stringify(row)})`);
-      check(/Группа 1/.test(row.text ?? ''), `${scheme}: the first tab — «Группа 1»`);
+      check(/Основные работы/.test(row.text ?? ''), `${scheme}: the first tab — «Основные работы» (v1.56)`);
       check(row.lines > row.tab.bottom, `${scheme}: the tabs over the lines`);
       check((await top('.add-row').filter({ hasText: 'Варианты' }).count()) === 0, `${scheme}: no «Варианты» tile`);
       await wide('one group');
@@ -137,6 +138,9 @@ async function pdfText(page, id, group) {
       const before = await groupsNow(page, id);
       await top('[data-group-add]').tap();
       await settle(900);
+      // v1.56: «＋» makes the job's parts (additions); this check is about options — the group's sheet switches them so.
+      await page.evaluate(async (id) => (await import('/src/services/lineGroups.ts')).setGroupsAre(id, 'choice'), id);
+      await settle(600);
       let now = await groupsNow(page, id);
       check(now.groups.length === 2 && now.groups[1].lines.length === 0, `${scheme}: «＋» — a second group, empty`);
       check((await top('[data-group-tab="2"]').count()) === 1 && (await top('[role="tab"][aria-selected="true"] [data-group-tab="2"]').count()) === 1, `${scheme}: group 2 opened`);

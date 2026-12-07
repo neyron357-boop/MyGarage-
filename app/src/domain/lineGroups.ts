@@ -12,6 +12,12 @@ import type { Lang, LineGroup, Order, OrderItem } from './types';
  * the other groups wait aside, each its own quote. A line of a group that is not the job's is always a draft marked
  * `unconfirmed: 'group'` — out of every total exactly as an unconfirmed line (v0.88), the person's own «?» (`true`) kept apart.
  * Choosing another group turns the flags over (services/lineGroups.ts). Pure.
+ *
+ * v1.56 (the owner 07/12: «сделать не варианты, а разделённые работы одного заказа… клиент согласился, потом попросил сделать что-то
+ * ещё как дополнения… номер инвойса один, а дополнительные группы при отправке — в одном файле как дополнения с общей суммой»): the
+ * groups of a job are its parts by default (`Order.groupsAre` 'parts') — every group counts, one invoice and one quote with a section
+ * each and the total of them all (`sectionsOf`); the alternatives above stay for the jobs already made so, a WhatsApp request «original
+ * or copy», and by hand («Варианты на выбор» in a group's sheet).
  */
 
 /** The first group of a job that has none written yet: its lines carry no `group`. */
@@ -23,8 +29,16 @@ export function groupsOf(order: Pick<Order, 'lineGroups'>): LineGroup[] {
   return order.lineGroups?.length ? order.lineGroups : [FIRST];
 }
 
-/** Two groups or more: the job's lines are alternatives, a tab each. */
+/** Two groups or more: the job's lines are in groups, a tab each. */
 export const hasGroups = (order: Pick<Order, 'lineGroups'>): boolean => groupsOf(order).length > 1;
+
+/**
+ * The groups are alternatives for the customer (v1.45): one counts, the others wait aside. Said so (`'choice'`), or a job whose groups
+ * were made before v1.56 (they were alternatives then — never turned into parts behind the manager's back: a line aside would count).
+ */
+export const groupsChoice = (order: Pick<Order, 'lineGroups' | 'groupsAre'>): boolean => !!order.lineGroups?.length && order.groupsAre !== 'parts';
+/** The groups are the job's parts (v1.56): every one counts — additions to the work, one invoice, one total. */
+export const groupsParts = (order: Pick<Order, 'lineGroups' | 'groupsAre'>): boolean => !groupsChoice(order);
 
 /** The group a line is in: its own, else (none, or a group gone) the first. */
 export function groupOf(i: Pick<OrderItem, 'group'>, groups: LineGroup[]): string {
@@ -37,8 +51,24 @@ export function chosenGroup(order: Pick<Order, 'lineGroups' | 'groupOn'>): strin
   return order.groupOn && groups.some((g) => g.id === order.groupOn) ? order.groupOn : groups[0].id;
 }
 
-/** Its name as said: typed, else «Группа 2» / «Group 2». */
-export const groupName = (g: Pick<LineGroup, 'name'>, n: number, lang: Lang): string => g.name.trim() || (lang === 'ru' ? `Группа ${n}` : `Group ${n}`);
+/**
+ * Its name as said: typed, else «Группа 2» / «Group 2»; the job's parts (v1.56) — «Основные работы», «Дополнение», «Дополнение 2» /
+ * «Main works», «Additional works», «Additional works 2».
+ */
+export function groupName(g: Pick<LineGroup, 'name'>, n: number, lang: Lang, parts = false): string {
+  if (g.name.trim()) return g.name.trim();
+  if (!parts) return lang === 'ru' ? `Группа ${n}` : `Group ${n}`;
+  if (n <= 1) return lang === 'ru' ? 'Основные работы' : 'Main works';
+  const more = n > 2 ? ` ${n - 1}` : '';
+  return lang === 'ru' ? `Дополнение${more}` : `Additional works${more}`;
+}
+
+/** The name of the job's group `id` as said (its number, the job's way of grouping). */
+export function groupTitle(order: Pick<Order, 'lineGroups' | 'groupsAre'>, id: string, lang: Lang): string {
+  const groups = groupsOf(order);
+  const k = Math.max(0, groups.findIndex((g) => g.id === id));
+  return groupName(groups[k], k + 1, lang, groupsParts(order));
+}
 
 /** The group's lines as the job lists them (not the discount — that is the job's, of whichever group is chosen). */
 export function groupLines(order: Pick<Order, 'lineGroups'>, items: OrderItem[], id: string): OrderItem[] {
@@ -50,7 +80,16 @@ export function groupLines(order: Pick<Order, 'lineGroups'>, items: OrderItem[],
  * A group's quote: the job's lines that count when it is the job's; another group — its lines as if it were (not the person's own
  * «?»), the job's discount on them (`optionItems`: a percentage of them; an amount as given, never more than they are).
  */
-export function groupQuote(order: Pick<Order, 'lineGroups' | 'groupOn'>, items: OrderItem[], id: string): OrderItem[] {
+export function groupQuote(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groupsAre'>, items: OrderItem[], id: string): OrderItem[] {
+  if (groupsParts(order)) {
+    // The job's parts (v1.56): the group's lines that count, the job's discount on them.
+    if (!hasGroups(order)) return liveLines(items);
+    const live = new Set(liveLines(items).map((i) => i.id));
+    const ids = groupLines(order, items, id)
+      .filter((i) => live.has(i.id))
+      .map((i) => i.id);
+    return ids.length ? optionItems(items, { id, itemIds: ids }) : [];
+  }
   if (id === chosenGroup(order)) return liveLines(items);
   const ids = groupLines(order, items, id)
     .filter((i) => optionable(i) && i.unconfirmed !== true)
@@ -59,18 +98,19 @@ export function groupQuote(order: Pick<Order, 'lineGroups' | 'groupOn'>, items: 
 }
 
 /** What the customer would pay for the group (with VAT). */
-export const groupGross = (order: Pick<Order, 'lineGroups' | 'groupOn'>, items: OrderItem[], id: string): number => groupQuote(order, items, id).reduce((s, i) => s + itemAmounts(i).gross, 0);
+export const groupGross = (order: Pick<Order, 'lineGroups' | 'groupOn' | 'groupsAre'>, items: OrderItem[], id: string): number => groupQuote(order, items, id).reduce((s, i) => s + itemAmounts(i).gross, 0);
 
 /**
  * Where a new line goes: the group asked for (the tab it was added on), else the job's; aside unless that is the job's. None — the
  * job has no groups (nothing to write).
  */
-export function newLinePlace(order: Pick<Order, 'lineGroups' | 'groupOn'>, wanted?: string): Pick<OrderItem, 'group' | 'unconfirmed'> | null {
+export function newLinePlace(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groupsAre'>, wanted?: string): Pick<OrderItem, 'group' | 'unconfirmed'> | null {
   if (!order.lineGroups?.length) return null;
   const groups = groupsOf(order);
   const on = chosenGroup(order);
   const group = wanted && groups.some((g) => g.id === wanted) ? wanted : on;
-  return group === on ? { group } : { group, unconfirmed: 'group' };
+  // The job's parts (v1.56): wherever it goes, it counts.
+  return group === on || groupsParts(order) ? { group } : { group, unconfirmed: 'group' };
 }
 
 /** A line that can go to another group: a draft (a line the customer was told of stays where he saw it — a copy can go). */
@@ -79,20 +119,22 @@ export const movable = (i: OrderItem): boolean => i.kind !== 'discount' && i.app
 export const copyable = (i: OrderItem): boolean => optionable(i);
 
 /** A line moved to a group: aside unless it is the job's; the person's own «?» stays. */
-export function movedTo(order: Pick<Order, 'lineGroups' | 'groupOn'>, i: Pick<OrderItem, 'unconfirmed'>, to: string): Pick<OrderItem, 'group' | 'unconfirmed'> {
-  return { group: to, unconfirmed: i.unconfirmed === true ? true : to === chosenGroup(order) ? undefined : 'group' };
+export function movedTo(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groupsAre'>, i: Pick<OrderItem, 'unconfirmed'>, to: string): Pick<OrderItem, 'group' | 'unconfirmed'> {
+  return { group: to, unconfirmed: i.unconfirmed === true ? true : to === chosenGroup(order) || groupsParts(order) ? undefined : 'group' };
 }
 
 /**
  * The flags that keep the rule after any change: a draft of a group that is not the job's — aside; a line of the job's group (and
  * the discount) — not. Only what differs.
  */
-export function asideFixes(order: Pick<Order, 'lineGroups' | 'groupOn'>, items: OrderItem[]): { id: string; unconfirmed: 'group' | undefined }[] {
+export function asideFixes(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groupsAre'>, items: OrderItem[]): { id: string; unconfirmed: 'group' | undefined }[] {
   const groups = groupsOf(order);
   const on = chosenGroup(order);
+  const parts = groupsParts(order);
   const out: { id: string; unconfirmed: 'group' | undefined }[] = [];
   for (const i of items) {
-    const mine = i.kind === 'discount' || groupOf(i, groups) === on;
+    // The job's parts (v1.56): no group is aside.
+    const mine = parts || i.kind === 'discount' || groupOf(i, groups) === on;
     if (mine && i.unconfirmed === 'group') out.push({ id: i.id, unconfirmed: undefined });
     else if (!mine && i.approvalState === 'draft' && !i.unconfirmed) out.push({ id: i.id, unconfirmed: 'group' });
   }
@@ -116,7 +158,9 @@ export function switchOf(order: Pick<Order, 'lineGroups' | 'groupOn'>, items: Or
  * Every group to the customer at once (v1.45.1): the groups with lines, in their tabs' order — each its name and its quote. Two at
  * least (one alone is no choice).
  */
-export function groupsToSend(order: Pick<Order, 'lineGroups' | 'groupOn'>, items: OrderItem[], lang: Lang): { id: string; name: string; items: OrderItem[] }[] {
+export function groupsToSend(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groupsAre'>, items: OrderItem[], lang: Lang): { id: string; name: string; items: OrderItem[] }[] {
+  // The job's parts (v1.56) are no choice: they go in one quote, a section each.
+  if (groupsParts(order)) return [];
   const out = groupsOf(order)
     .map((g, k) => ({ id: g.id, name: groupName(g, k + 1, lang), items: groupQuote(order, items, g.id) }))
     .filter((g) => g.items.some((i) => i.kind !== 'discount'));
@@ -131,9 +175,9 @@ export const unpricedIn = (groups: { items: OrderItem[] }[]): number =>
  * The groups went to the customer and he has not chosen yet: their ids in the numbers he saw (his «2» — the second; a group deleted
  * since keeps its number, gone). None — two of them no longer here, or he chose.
  */
-export function groupsAwaiting(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groupsSent'>): string[] {
+export function groupsAwaiting(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groupsSent' | 'groupsAre'>): string[] {
   const sent = order.groupsSent;
-  if (!sent || sent.answered) return [];
+  if (!sent || sent.answered || groupsParts(order)) return [];
   const groups = groupsOf(order);
   return sent.ids.filter((id) => groups.some((g) => g.id === id)).length >= 2 ? sent.ids : [];
 }
@@ -151,4 +195,34 @@ export function linesByGroup(order: Pick<Order, 'lineGroups' | 'groupOn'>, items
       .filter((i) => i.kind !== 'discount' && groupOf(i, groups) === g.id)
       .map((i) => (g.id !== on && i.unconfirmed === 'group' ? { ...i, unconfirmed: undefined } : i)),
   );
+}
+
+/**
+ * The sections of the job's documents (v1.56, the job's parts): each line that counts → the name of its group, in English (the
+ * documents' language), the groups in their tabs' order. None — no parts, or the lines that count are in one group only (a document
+ * as always).
+ */
+export function sectionsOf(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groupsAre'>, items: OrderItem[]): { name: (i: Pick<OrderItem, 'id' | 'group' | 'kind'>) => string | undefined; rank: (i: Pick<OrderItem, 'group' | 'kind'>) => number } | null {
+  if (!hasGroups(order) || !groupsParts(order)) return null;
+  const groups = groupsOf(order);
+  const used = new Set(liveLines(items).filter((i) => i.kind !== 'discount').map((i) => groupOf(i, groups)));
+  if (used.size < 2) return null;
+  const names = new Map(groups.map((g, k) => [g.id, groupName(g, k + 1, 'en', true)]));
+  return {
+    name: (i) => (i.kind === 'discount' ? undefined : names.get(groupOf(i, groups))),
+    // The discount after every section.
+    rank: (i) => (i.kind === 'discount' ? groups.length : groups.findIndex((g) => g.id === groupOf(i, groups))),
+  };
+}
+
+/**
+ * Lines with their sections in the documents' order: section by section (the tabs' order), each in the job's order, the discount
+ * last. No sections — as they came.
+ */
+export function bySections<T extends Pick<OrderItem, 'group' | 'kind'>>(lines: T[], sections: ReturnType<typeof sectionsOf>): T[] {
+  if (!sections) return lines;
+  return lines
+    .map((l, k) => ({ l, k }))
+    .sort((a, b) => sections.rank(a.l) - sections.rank(b.l) || a.k - b.k)
+    .map((x) => x.l);
 }

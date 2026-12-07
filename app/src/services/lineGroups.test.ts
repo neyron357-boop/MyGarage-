@@ -36,7 +36,7 @@ describe('v1.45: a job’s groups of lines', () => {
     await ensureLabourLine(o.id);
     const total = groupGross((await db.orders.get(o.id))!, await lines(o.id), chosenGroup((await db.orders.get(o.id))!));
 
-    const g2 = await addLineGroup(o.id);
+    const g2 = await addLineGroup(o.id, 'choice');
     let order = (await db.orders.get(o.id))!;
     expect([hasGroups(order), groupsOf(order).length, chosenGroup(order)]).toEqual([true, 2, groupsOf(order)[0].id]);
     expect(groupLines(order, await lines(o.id), g2.id)).toEqual([]);
@@ -64,7 +64,7 @@ describe('v1.45: a job’s groups of lines', () => {
     const o = await job();
     const a = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'LOWER ARM LEFT', unitPriceFils: 26000 });
     const b = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'AXLE BOOT', unitPriceFils: 2800 });
-    const g2 = await addLineGroup(o.id);
+    const g2 = await addLineGroup(o.id, 'choice');
     const moved = (await moveToGroup([b.id], g2.id))!;
     expect((await db.items.get(b.id))!).toMatchObject({ group: g2.id, unconfirmed: 'group' });
     await putLinesBack(moved);
@@ -87,7 +87,7 @@ describe('v1.45: a job’s groups of lines', () => {
     const a = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'WHEEL BEARING ORIGINAL', unitPriceFils: 40000 });
     await sendVersion(o.id, { via: 'whatsapp' });
     expect((await db.items.get(a.id))!.approvalState).toBe('pending');
-    const g2 = await addLineGroup(o.id);
+    const g2 = await addLineGroup(o.id, 'choice');
     expect(await moveToGroup([a.id], g2.id)).toBeNull();
     const copy = (await copyToGroup([a.id], g2.id))!;
     await db.items.update(copy.ids[0], { titleEn: 'WHEEL BEARING AFTERMARKET', unitPriceFils: 19000 });
@@ -116,7 +116,7 @@ describe('v1.45: a job’s groups of lines', () => {
     const o = await job();
     await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'BRAKE DISC', unitPriceFils: 40000 });
     await setDiscount(o.id, { pctBp: 1000 });
-    const g2 = await addLineGroup(o.id);
+    const g2 = await addLineGroup(o.id, 'choice');
     await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'BRAKE DISC COPY', unitPriceFils: 20000, group: g2.id });
     const first = chosenGroup((await db.orders.get(o.id))!);
     const r = await chooseLineGroup(o.id, g2.id);
@@ -132,7 +132,7 @@ describe('v1.45: a job’s groups of lines', () => {
   it('a group off the job: its drafts into the bin; «Отменить» brings the group and its lines back; the job’s own group stays', async () => {
     const o = await job();
     await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'RADIATOR', unitPriceFils: 50000 });
-    const g2 = await addLineGroup(o.id);
+    const g2 = await addLineGroup(o.id, 'choice');
     const x = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'RADIATOR COPY', unitPriceFils: 25000, group: g2.id });
     const first = chosenGroup((await db.orders.get(o.id))!);
     await expect(removeLineGroup(o.id, first)).rejects.toThrow();
@@ -148,7 +148,7 @@ describe('v1.45: a job’s groups of lines', () => {
   it('v1.45.1: every group to the customer — the groups with lines, unpriced ones stop it; his «2» agrees group 2, asked no more', async () => {
     const o = await job();
     await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'CV JOINT ORIGINAL', unitPriceFils: 60000 });
-    const g2 = await addLineGroup(o.id);
+    const g2 = await addLineGroup(o.id, 'choice');
     let order = (await db.orders.get(o.id))!;
     // One group with lines — nothing to choose between.
     expect(groupsToSend(order, await lines(o.id), 'en')).toEqual([]);
@@ -177,7 +177,7 @@ describe('v1.45: a job’s groups of lines', () => {
   it('v1.45.1: choosing a group by hand after the groups went — he chose (his later «2» is not asked)', async () => {
     const o = await job();
     await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'HEADLIGHT LEFT ORIGINAL', unitPriceFils: 90000 });
-    const g2 = await addLineGroup(o.id);
+    const g2 = await addLineGroup(o.id, 'choice');
     await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'HEADLIGHT LEFT COPY', unitPriceFils: 40000, group: g2.id });
     const order = (await db.orders.get(o.id))!;
     await markGroupsSent(o.id, groupsToSend(order, await lines(o.id), 'en').map((g) => g.id));
@@ -188,7 +188,7 @@ describe('v1.45: a job’s groups of lines', () => {
   it('a line back from the bin after another group was chosen: its flag follows the group chosen now', async () => {
     const o = await job();
     const a = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'SPARK PLUGS', unitPriceFils: 12000 });
-    const g2 = await addLineGroup(o.id);
+    const g2 = await addLineGroup(o.id, 'choice');
     const [removed] = await removeLines([a.id]);
     await chooseLineGroup(o.id, g2.id);
     await restoreLines([removed]);

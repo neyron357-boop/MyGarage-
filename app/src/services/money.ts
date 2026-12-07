@@ -1,4 +1,5 @@
 import { isToSend } from '../domain/flow';
+import { sectionsOf } from '../domain/lineGroups';
 import { db, nextNumber, uid } from '../db/db';
 import { cashTotals } from '../domain/cash';
 import { dubaiDate, monthKey, nowIso, onDubaiDay } from '../domain/dates';
@@ -204,7 +205,8 @@ export async function issueInvoice(orderId: string, type?: Exclude<InvoiceType, 
   const b = await loadOrderBundle(orderId);
   if (!b) throw new AppError('err.notFound');
   const issuedAt = invoiceCheck(b, day);
-  const lines = invoiceLines(b.items, 'en');
+  // v1.56: the job's parts — one invoice, a section each (domain/lineGroups.ts).
+  const lines = invoiceLines(b.items, 'en', sectionsOf(b.order, b.items));
   const s = b.settings;
   const c = b.customer;
   const invType = type ?? chooseInvoiceType(c);

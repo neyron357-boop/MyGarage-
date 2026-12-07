@@ -1,4 +1,5 @@
 import { byPosition, itemAmounts, itemOff, itemTitle } from './items';
+import type { sectionsOf } from './lineGroups';
 import type { Customer, Invoice, InvoiceLine, InvoiceType, Lang, Order, OrderItem, PartySnapshot, Payment, Stage } from './types';
 import { tidyDetail } from './lineDetail';
 
@@ -27,9 +28,15 @@ export function invoiceBuyer(buyer: PartySnapshot, now: Pick<Customer, 'type' | 
 }
 
 /** Lines for an invoice: every approved item (including zero-priced customer-supplied parts), in the job's order. */
-export function invoiceLines(items: OrderItem[], lang: Lang): InvoiceLine[] {
-  return [...items]
-    .sort(byPosition)
+/**
+ * The lines an invoice bills. `sections` (v1.56, the job's parts — domain/lineGroups.ts `sectionsOf`): section by section, each line
+ * with its section's name.
+ */
+export function invoiceLines(items: OrderItem[], lang: Lang, sections: ReturnType<typeof sectionsOf> = null): InvoiceLine[] {
+  // (sorted here, not by lineGroups.ts `bySections`: that file reads flow.ts, which reads this one)
+  const ranked = [...items].sort(byPosition);
+  if (sections) ranked.sort((a, b) => sections.rank(a) - sections.rank(b));
+  return ranked
     .filter((i) => i.approvalState === 'approved')
     .map((i) => {
       const a = itemAmounts(i);
@@ -48,6 +55,7 @@ export function invoiceLines(items: OrderItem[], lang: Lang): InvoiceLine[] {
         ...(itemOff(i) ? { discountFils: itemOff(i) } : {}),
         // v1.19.4: its description, as it was when the invoice was issued
         ...(tidyDetail(i.detail) ? { detail: tidyDetail(i.detail) } : {}),
+        ...(sections?.name(i) ? { section: sections.name(i) } : {}),
       };
     });
 }

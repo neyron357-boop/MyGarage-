@@ -85,6 +85,7 @@ export type HistoryWhat =
   | 'groupAdded'
   | 'groupChosen'
   | 'groupRemoved'
+  | 'groupsAre'
   | 'linesMoved'
   | 'linesCopied'
   | 'agreed'
@@ -270,6 +271,10 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
         break;
       case 'line_group_chosen':
         one('groupChosen', { word: str(p.name) });
+        break;
+      // v1.56: the groups are the job's parts (additions) or alternatives
+      case 'line_groups_are':
+        one('groupsAre', { word: str(p.are) });
         break;
       case 'line_group_removed':
         one('groupRemoved', { word: str(p.name) });

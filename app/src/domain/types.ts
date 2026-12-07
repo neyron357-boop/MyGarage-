@@ -529,6 +529,12 @@ export interface Order {
   /** The group that is the job's (v1.45): its lines count — quote, «Готово», invoice, money; the others wait aside. None — the first. */
   groupOn?: string;
   /**
+   * What the groups are (v1.56, the owner 07/12: «не варианты, а разделённые работы одного заказа… как дополнения»): `'parts'` — every
+   * group counts, one invoice and one quote with a section each; `'choice'` — alternatives, one counts (v1.45). None with groups —
+   * groups made before v1.56: alternatives (domain/lineGroups.ts `groupsChoice`).
+   */
+  groupsAre?: 'parts' | 'choice';
+  /**
    * Every group to the customer in one message and one PDF (v1.45.1, the owner: «Да, добавь»): when, which groups in their
    * numbers then (the customer answers «2» — `ids[1]`), and when he chose (a group chosen since — by his answer or by hand).
    */
@@ -1340,6 +1346,8 @@ export interface SnapshotItem {
   customerSupplied?: boolean;
   /** v1.19.4: the line's description as it was when the version was frozen. */
   detail?: string;
+  /** v1.56: the job's part it belongs to — the quote prints a section each (domain/lineGroups.ts `sectionsOf`). */
+  section?: string;
 }
 
 export interface EstimateVersion {
@@ -1532,6 +1540,8 @@ export interface InvoiceLine {
   discountFils?: number;
   /** v1.19.4: the line's description as it was when the invoice was issued. */
   detail?: string;
+  /** v1.56: the job's part it belongs to («Main works», «Additional works») — the invoice prints a section each. */
+  section?: string;
 }
 
 export interface PartySnapshot {

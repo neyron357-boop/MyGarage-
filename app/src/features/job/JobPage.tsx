@@ -145,8 +145,8 @@ import { ReminderSheet } from '../notify/ReminderSheet';
 import { OwnerCheckSheet } from './OwnerCheck';
 import { QuoteOptionsSheet } from './QuoteOptions';
 import { GroupMoveSheet, GroupSheet, GroupTabs } from './LineGroups';
-import { chosenGroup, groupGross, groupName, groupOf, groupsAwaiting, groupsOf, groupsToSend, switchOf, unpricedIn } from '../../domain/lineGroups';
-import { addLineGroup, chooseLineGroup, markGroupsSent, removeLineGroup, restoreLineGroup } from '../../services/lineGroups';
+import { chosenGroup, groupGross, groupOf, groupsAwaiting, groupsChoice, groupsOf, groupsToSend, groupTitle, switchOf, unpricedIn } from '../../domain/lineGroups';
+import { addLineGroup, chooseLineGroup, markGroupsSent, removeLineGroup, restoreLineGroup, setGroupsAre } from '../../services/lineGroups';
 import { quotationGroupsPdf } from '../../services/documents';
 import { PartThumb } from './PartThumb';
 import { PartsBatchSheet } from './PartsBatch';
@@ -1143,8 +1143,10 @@ export function JobPage() {
   // v1.45 (#40): the job's groups — the open one's lines on the screen; the discount is the job's (on its own group's tab).
   const lgGroups = b ? groupsOf(b.order) : [];
   const lgOn = b ? chosenGroup(b.order) : '';
+  // v1.56: the groups are the job's parts (additions) unless made as options — then every tab is the job's.
+  const lgChoice = !!b && groupsChoice(b.order);
   const openG = askedGroup && lgGroups.some((g) => g.id === askedGroup) ? askedGroup : lgOn;
-  const onChosen = openG === lgOn;
+  const onChosen = !lgChoice || openG === lgOn;
   const inOpen = (i: OrderItem) => lgGroups.length < 2 || (i.kind === 'discount' ? onChosen : groupOf(i, lgGroups) === openG);
   const sortIds = b ? jobLines(b.items).filter((i) => i.kind !== 'discount' && inOpen(i)).map((i) => i.id) : [];
   const sortGrip = useSortable(sortIds, (ids) => {
@@ -1179,10 +1181,7 @@ export function JobPage() {
   // On the screen also the unconfirmed lines (v0.88) — out of every total, the quote and the invoice. v1.45: of the group open.
   const listed = jobLines(b.items).filter(inOpen);
   const multi = lgGroups.length > 1;
-  const groupLabel = (id: string) => {
-    const k = Math.max(0, lgGroups.findIndex((g) => g.id === id));
-    return groupName(lgGroups[k], k + 1, lang);
-  };
+  const groupLabel = (id: string) => groupTitle(b.order, id, lang);
   const lines = listed.filter((i) => i.kind !== 'discount');
   // The marks' column (v1.20.2, design audit 01/12, З2) only when a line has a mark: on a quote not sent yet every line is a
   // plain draft, and the empty 28 pt column pushed the names into three lines. Once one line has a mark, every line keeps
@@ -1768,7 +1767,7 @@ export function JobPage() {
   if (inv && onChosen) tiles.push({ key: 'invoice', icon: IconFileInvoice, onClick: () => void run(async () => openPdf(await invoicePdf(inv.id))) });
   // One file for the customer (v1.36, the owner: «два отдельных заказа и инвойса… один файл»): the statement, then the invoices.
   if (inv && onChosen) tiles.push({ key: 'statement', icon: IconFileDollar, color: 'violet', onClick: () => setStatementOpen(true) });
-  else if (multi ? lines.length : live.length) tiles.push({ key: 'quote', icon: IconFileTypePdf, onClick: () => void run(async () => openPdf(await quotationPdf(oid, multi ? openG : undefined))) });
+  else if (multi ? lines.length : live.length) tiles.push({ key: 'quote', icon: IconFileTypePdf, onClick: () => void run(async () => openPdf(await quotationPdf(oid, multi && lgChoice ? openG : undefined))) });
   if (canSendGroups) tiles.push({ key: 'groups', icon: IconSend, onClick: sendGroups });
   if (inv || hasAgreed) tiles.push({ key: 'report', icon: IconClipboardCheck, color: 'green', onClick: report });
   if (open && !inv && !reissue) tiles.push({ key: 'prepay', icon: IconCash, color: 'green', onClick: () => setPay('prepayment') });
@@ -2042,6 +2041,13 @@ export function JobPage() {
     else void chooseGroup(g);
   };
   const printGroup = (g: string) => run(async () => openPdf(await quotationPdf(oid, g)));
+  // v1.56: what the groups are (the group's sheet) — with «Отменить».
+  const groupsAre = (are: 'parts' | 'choice') =>
+    run(async () => {
+      const was = await setGroupsAre(oid, are);
+      haptic('success');
+      undoToast(t('lg.areToast', { what: t(are === 'choice' ? 'lg.choice' : 'lg.parts') }), t('common.undo'), () => void run(() => setGroupsAre(oid, was)));
+    });
   const dropGroup = (g: string) =>
     run(async () => {
       const name = groupLabel(g);
@@ -2598,11 +2604,19 @@ export function JobPage() {
                   }
                 />
               ) : (
+                <>
+                {/* v1.56: the job's parts — each group's sum (with VAT), then the job's total of them all. */}
+                {multi && !lgChoice &&
+                  lgGroups.map((g) => {
+                    const fils = groupGross(b.order, b.items, g.id);
+                    return fils ? <ListRow key={g.id} title={<Text span c="dimmed" inherit data-group-sum={g.id}>{groupLabel(g.id)}</Text>} right={<Money fils={fils} />} /> : null;
+                  })}
                 <ListRow
-                  title={<Text span fw={700} inherit>{t('job.total')}</Text>}
+                  title={<Text span fw={700} inherit>{t(multi && !lgChoice ? 'lg.jobTotal' : 'job.total')}</Text>}
                   subtitle={sum.vat ? t('job.vatIn', { vat: formatAed(sum.vat, lang) }) : undefined}
                   right={<Text fz={24} lh={1.1}><Money fils={sum.gross} display roll /></Text>}
                 />
+                </>
               )}
               {/* v1.54 (the status audit, С7 · К3): money paid before the invoice is said — and what is left of the total. */}
               {paid > 0 && <ListRow title={<Text span c="dimmed" inherit data-prepaid>{t('qi.paid')}</Text>} right={<Money fils={paid} c="green.7" />} />}
@@ -2805,7 +2819,7 @@ export function JobPage() {
       </LazySheet>
       {/* v1.45 (#40): a group's sheet; picked lines to another group; choosing a group the customer was told of another. */}
       <SheetFor value={groupSheet}>
-        {(g, o) => <GroupSheet b={b} id={g} opened={o} onClose={() => setGroupSheet(null)} editable={editable} onChoose={() => askChoose(g)} onPdf={() => void printGroup(g)} onRemove={() => void dropGroup(g)} onSendAll={canSendGroups ? sendGroups : undefined} sendCount={groupsOut.length} />}
+        {(g, o) => <GroupSheet b={b} id={g} opened={o} onClose={() => setGroupSheet(null)} editable={editable} onChoose={() => askChoose(g)} onPdf={() => void printGroup(g)} onRemove={() => void dropGroup(g)} onSendAll={canSendGroups ? sendGroups : undefined} sendCount={groupsOut.length} onAre={(are) => void groupsAre(are)} />}
       </SheetFor>
       <LazySheet opened={moveOpen}>
         {(o) => (

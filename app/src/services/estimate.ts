@@ -41,7 +41,7 @@ import { typedOwnName } from '../domain/labourName';
 import { nameCount, qtyShort } from '../domain/sides';
 import { tidyDetail } from '../domain/lineDetail';
 import { lineChangeOf } from '../domain/jobHistory';
-import { newLinePlace } from '../domain/lineGroups';
+import { bySections, newLinePlace, sectionsOf } from '../domain/lineGroups';
 import { aiTrust } from './aiTrust';
 
 export type NewItem = Partial<OrderItem> & Pick<OrderItem, 'kind' | 'block'>;
@@ -246,7 +246,7 @@ export async function restoreItem(item: OrderItem): Promise<void> {
   await db.items.add(item);
 }
 
-function snapshotItem(i: OrderItem, lang: 'ru' | 'en'): SnapshotItem {
+function snapshotItem(i: OrderItem, lang: 'ru' | 'en', sections: ReturnType<typeof sectionsOf> = null): SnapshotItem {
   const a = itemAmounts(i);
   const r = itemRangeGross(i);
   return {
@@ -269,13 +269,15 @@ function snapshotItem(i: OrderItem, lang: 'ru' | 'en'): SnapshotItem {
     customerSupplied: i.customerSupplied,
     // v1.19.4: its description, as it was when the version went
     ...(tidyDetail(i.detail) ? { detail: tidyDetail(i.detail) } : {}),
+    // v1.56: the job's part it is in (the quote prints a section each)
+    ...(sections?.name(i) ? { section: sections.name(i) } : {}),
   };
 }
 
 /** These lines of a job as a quote shows them (v1.51): each as it is now, in this order, with the totals of them all. */
-export function wholeQuote(lines: OrderItem[], lang: 'ru' | 'en'): WholeQuote {
+export function wholeQuote(lines: OrderItem[], lang: 'ru' | 'en', sections: ReturnType<typeof sectionsOf> = null): WholeQuote {
   const sum = summarize(lines);
-  return { items: lines.map((i) => snapshotItem(i, lang)), fixedGross: sum.fixedGross, maxGross: sum.maxGross, recommendedGross: sum.recommendedGross };
+  return { items: bySections(lines, sections).map((i) => snapshotItem(i, lang, sections)), fixedGross: sum.fixedGross, maxGross: sum.maxGross, recommendedGross: sum.recommendedGross };
 }
 
 /**
@@ -310,6 +312,8 @@ async function buildVersion(orderId: string, opts: SendOptions, lines?: OrderIte
   if (drafts.length === 0) throw new AppError('err.nothingToSend');
   // v1.51: the whole job in it — the lines agreed, done or waiting from before beside the ones going now, and the total of them all.
   const whole = wholeLines(all, drafts);
+  // v1.56: the job's parts — a section each, in the quote and its whole (domain/lineGroups.ts).
+  const sections = sectionsOf(order, all);
   const prev = await db.versions.where('orderId').equals(orderId).count();
   const lang = order.docLanguage;
   const sum = summarize(drafts);
@@ -321,7 +325,7 @@ async function buildVersion(orderId: string, opts: SendOptions, lines?: OrderIte
     kind: opts.kind ?? (prev === 0 ? 'initial' : 'supplement'),
     reason: opts.reason?.trim() || undefined,
     language: lang,
-    items: drafts.map((i) => snapshotItem(i, lang)),
+    items: bySections(drafts, sections).map((i) => snapshotItem(i, lang, sections)),
     fixedGross: sum.fixedGross,
     maxGross: sum.maxGross,
     recommendedGross: sum.recommendedGross,
@@ -330,7 +334,7 @@ async function buildVersion(orderId: string, opts: SendOptions, lines?: OrderIte
     validUntil: addDays(now, settings.estimateValidityDays),
     sentAt: now,
     sentVia: opts.via,
-    ...(whole ? { whole: wholeQuote(whole, lang) } : {}),
+    ...(whole ? { whole: wholeQuote(whole, lang, sections) } : {}),
     ...(opts.atInvoice ? { atInvoice: true as const } : {}),
   };
   return { version, drafts, order };

@@ -4,7 +4,7 @@ import { nowIso } from '../domain/dates';
 import { activeInvoice } from '../domain/invoice';
 import { byPosition } from '../domain/items';
 import { lineCopy } from '../domain/jobCopy';
-import { chosenGroup, copyable, FIRST_GROUP, groupLines, groupName, groupOf, groupsOf, movable, movedTo, switchOf } from '../domain/lineGroups';
+import { chosenGroup, copyable, FIRST_GROUP, groupLines, groupOf, groupsChoice, groupsOf, groupTitle, movable, movedTo, switchOf } from '../domain/lineGroups';
 import type { LineGroup, Order, OrderItem } from '../domain/types';
 import { syncDiscount } from './discount';
 import { AppError } from './errors';
@@ -34,22 +34,49 @@ async function after(orderId: string): Promise<void> {
   await syncStage(orderId);
 }
 
-const nameOf = (order: Order, id: string) => {
-  const groups = groupsOf(order);
-  const k = groups.findIndex((g) => g.id === id);
-  return groupName(groups[Math.max(0, k)], k + 1, order.docLanguage);
-};
+const nameOf = (order: Order, id: string) => groupTitle(order, id, order.docLanguage);
 
-/** A new group, empty (the owner: «создаёт вторую группу с пустыми позициями») — the last tab; the first written too. */
-export async function addLineGroup(orderId: string): Promise<LineGroup> {
+/**
+ * A new group, empty (the owner: «создаёт вторую группу с пустыми позициями») — the last tab; the first written too. The job's first
+ * groups say what they are (v1.56): `'parts'` — additions to the work, every group counts (by default); `'choice'` — alternatives (a
+ * WhatsApp request «original or copy»). A job whose groups were made before keeps its way.
+ */
+export async function addLineGroup(orderId: string, are: 'parts' | 'choice' = 'parts'): Promise<LineGroup> {
   const { order } = await changeable(orderId);
+  const first = !order.lineGroups?.length;
   const groups = order.lineGroups?.length ? order.lineGroups : [{ id: FIRST_GROUP, name: '', createdAt: order.createdAt }];
   const group: LineGroup = { id: uid(), name: '', createdAt: nowIso() };
   await db.transaction('rw', db.orders, db.events, async () => {
-    await db.orders.update(orderId, { lineGroups: [...groups, group] });
+    await db.orders.update(orderId, { lineGroups: [...groups, group], ...(first ? { groupsAre: order.groupsAre ?? are } : {}) });
     await logEvent(orderId, 'line_group_added', { n: groups.length + 1 });
   });
   return group;
+}
+
+/** Not one group may change its way: alternatives need the lines outside the job's group to be drafts (none agreed or waiting). */
+export function canBeChoice(order: Order, items: OrderItem[]): boolean {
+  const on = chosenGroup(order);
+  const groups = groupsOf(order);
+  return items.every((i) => i.kind === 'discount' || groupOf(i, groups) === on || i.approvalState === 'draft' || i.approvalState === 'declined' || i.approvalState === 'cancelled');
+}
+
+/**
+ * What the job's groups are (v1.56, a group's sheet): `'parts'` — every group counts (lines aside come back as drafts: «Не отправлены
+ * клиенту»); `'choice'` — alternatives, the job's group counts (only while the others are drafts). Before the invoice. Returns the way
+ * it was (for «Отменить»).
+ */
+export async function setGroupsAre(orderId: string, are: 'parts' | 'choice'): Promise<'parts' | 'choice'> {
+  const { order, items } = await changeable(orderId);
+  const was = groupsChoice(order) ? 'choice' : 'parts';
+  if (was === are) return was;
+  if (are === 'choice' && !canBeChoice(order, items)) throw new AppError('err.groupsTold');
+  await db.transaction('rw', db.orders, db.events, async () => {
+    await db.orders.update(orderId, { groupsAre: are });
+    await logEvent(orderId, 'line_groups_are', { are });
+  });
+  await settleGroups(orderId);
+  await after(orderId);
+  return was;
 }
 
 /** Its name, as typed («Оригинал», «Копия»); empty — «Группа N». */
@@ -75,7 +102,12 @@ export async function removeLineGroup(orderId: string, id: string): Promise<Grou
   const { order, items } = await changeable(orderId);
   const groups = groupsOf(order);
   if (!groups.some((g) => g.id === id) || groups.length < 2) throw new AppError('err.notFound');
-  if (chosenGroup(order) === id) throw new AppError('err.groupChosen');
+  if (groupsChoice(order)) {
+    if (chosenGroup(order) === id) throw new AppError('err.groupChosen');
+  } else if (groupLines(order, items, id).some((i) => i.approvalState !== 'draft' && i.approvalState !== 'declined' && i.approvalState !== 'cancelled')) {
+    // The job's parts (v1.56): a group whose lines the customer was told of stays (they are the work).
+    throw new AppError('err.groupsTold');
+  }
   const name = nameOf(order, id);
   const removed: OrderItem[] = [];
   for (const i of groupLines(order, items, id).filter((x) => x.approvalState === 'draft')) {
@@ -176,7 +208,8 @@ export async function chooseLineGroup(orderId: string, to: string): Promise<{ fr
   const { order, items } = await changeable(orderId);
   if (!groupsOf(order).some((g) => g.id === to)) throw new AppError('err.notFound');
   const from = chosenGroup(order);
-  if (from === to) return { from, told: false };
+  // The job's parts (v1.56): nothing to choose — every group counts.
+  if (from === to || !groupsChoice(order)) return { from, told: false };
   const { back, revise } = switchOf(order, items);
   if (back.length) await takeBack(back);
   for (const id of revise) await reviseLine(id);

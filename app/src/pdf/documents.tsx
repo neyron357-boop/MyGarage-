@@ -1,7 +1,7 @@
 import { bodyShapeOf, orderMarks, partLabelKey, partOfMark } from '../domain/carBody';
 import { liveLines } from '../domain/flow';
 import { liveOptions, optionItems, optionName } from '../domain/quoteOptions';
-import { groupName, groupQuote, groupsOf, groupsToSend } from '../domain/lineGroups';
+import { bySections, groupName, groupQuote, groupsOf, groupsParts, groupsToSend, sectionsOf } from '../domain/lineGroups';
 import { Document, Font, Image, Page, pdf, StyleSheet, Text, View } from '@react-pdf/renderer';
 import type { ReactNode } from 'react';
 import { db } from '../db/db';
@@ -378,7 +378,7 @@ export async function renderVersion(versionId: string, again?: WholeQuote): Prom
     ...spread.lines.map(({ line: i, discount, vat, gross }) =>
       ranged(i)
         ? { description: lineName(i.title, i.kind), detail: i.detail, qty: i.qty, total: i.maxGross!, totalText: `${aed(i.minGross!)} – ${formatAed(i.maxGross!, 'en', false)}` }
-        : { description: lineName(i.title, i.kind) + (i.customerSupplied ? ' (customer supplied part)' : ''), detail: i.detail, price: Math.round((i.net + (i.discountFils ?? 0)) / (i.qty || 1)), discount, vat, qty: i.qty, total: gross },
+        : { description: lineName(i.title, i.kind) + (i.customerSupplied ? ' (customer supplied part)' : ''), detail: i.detail, ...(i.section ? { section: i.section } : {}), price: Math.round((i.net + (i.discountFils ?? 0)) / (i.qty || 1)), discount, vat, qty: i.qty, total: gross },
     ),
     ...spread.rest.map((i) => ({ description: lineName(i.title, i.kind), price: Math.round(i.net / (i.qty || 1)), vat: i.vat, qty: i.qty, total: i.gross })),
   ];
@@ -405,11 +405,11 @@ export async function renderVersion(versionId: string, again?: WholeQuote): Prom
 }
 
 /** The rows and totals of a quote of these lines: the job's own, or one of its options (v0.90). */
-function quoteOf(items: OrderItem[]) {
+function quoteOf(items: OrderItem[], sections: ReturnType<typeof sectionsOf> = null) {
   const priced = items.map((i) => ({ ...itemAmounts(i), kind: i.kind, vatRateBp: i.vatRateBp, item: i, ...(itemOff(i) ? { discountFils: itemOff(i) } : {}) }));
   const spread = spreadDiscount(priced);
   const rows: DocRow[] = [
-    ...spread.lines.map(({ line: { item: i }, discount, vat, gross }) => ({ description: itemTitle(i, 'en') + (i.customerSupplied ? ' (customer supplied part)' : ''), detail: tidyDetail(i.detail), price: i.customerSupplied ? 0 : i.unitPriceFils, discount, vat, qty: i.qty, total: gross })),
+    ...spread.lines.map(({ line: { item: i }, discount, vat, gross }) => ({ description: itemTitle(i, 'en') + (i.customerSupplied ? ' (customer supplied part)' : ''), detail: tidyDetail(i.detail), ...(sections?.name(i) ? { section: sections.name(i) } : {}), price: i.customerSupplied ? 0 : i.unitPriceFils, discount, vat, qty: i.qty, total: gross })),
     ...spread.rest.map(({ item: i, vat, gross }) => ({ description: itemTitle(i, 'en'), price: -Math.abs(i.unitPriceFils), vat, qty: i.qty, total: gross })),
   ];
   const gross = rows.reduce((x, r) => x + r.total, 0);
@@ -487,7 +487,9 @@ export async function renderQuotation(orderId: string, group?: string): Promise<
   // printed from: «печатаются позиции именно той группы»), its number «419-2» and its name under it.
   const groups = groupsOf(b.order);
   const k = group && groups.length > 1 ? groups.findIndex((g) => g.id === group) : -1;
-  const { rows, totals } = quoteOf(k >= 0 ? groupQuote(b.order, b.items, group!) : liveLines(b.items));
+  // v1.56: the job's parts on one quote — a section each, the total of them all.
+  const sections = k >= 0 ? null : sectionsOf(b.order, b.items);
+  const { rows, totals } = quoteOf(k >= 0 ? groupQuote(b.order, b.items, group!) : bySections(liveLines(b.items), sections), sections);
   const now = nowIso();
   return render((fam) => (
     <Document title={`Quotation ${b.order.number}${k >= 0 ? `-${k + 1}` : ''}`}>
@@ -497,7 +499,7 @@ export async function renderQuotation(orderId: string, group?: string): Promise<
         customer={b.customer}
         vehicle={b.vehicle}
         number={k >= 0 ? `${b.order.number}-${k + 1}` : String(b.order.number)}
-        option={k >= 0 ? groupName(groups[k], k + 1, 'en') : undefined}
+        option={k >= 0 ? groupName(groups[k], k + 1, 'en', groupsParts(b.order)) : undefined}
         date={now}
         validUntil={addDays(now, b.settings.estimateValidityDays)}
         rows={rows}
@@ -600,6 +602,7 @@ export async function invoicePageView(invoiceId: string, paidAt?: string): Promi
       description: lineName(l.description, l.kind) + (l.customerSupplied ? ' (customer supplied part)' : ''),
       detail: l.detail,
       price: l.unitPriceFils,
+      ...(l.section ? { section: l.section } : {}),
       discount,
       vat,
       qty: l.qty,

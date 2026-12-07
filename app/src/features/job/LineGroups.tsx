@@ -3,7 +3,7 @@ import { IconArrowRight, IconCheck, IconChevronDown, IconCopy, IconFileTypePdf, 
 import { useEffect, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
-import { chosenGroup, copyable, groupGross, groupLines, groupName, groupOf, groupsOf, hasGroups, movable } from '../../domain/lineGroups';
+import { chosenGroup, copyable, groupGross, groupLines, groupName, groupOf, groupsChoice, groupsOf, groupsParts, hasGroups, movable } from '../../domain/lineGroups';
 import { formatAed } from '../../domain/money';
 import type { OrderItem } from '../../domain/types';
 import { addLineGroup, copyToGroup, dropCopies, moveToGroup, putLinesBack, renameLineGroup } from '../../services/lineGroups';
@@ -26,7 +26,10 @@ export function GroupTabs({ b, open, onOpen, onEdit, onAdd, canAdd, onSendAll }:
   const lang = useLang();
   const groups = groupsOf(b.order);
   const on = chosenGroup(b.order);
-  const multi = groups.length > 1;
+  // v1.56: the job's parts (additions) — no group is «the job's», no ✓.
+  const parts = groupsParts(b.order);
+  const multi = groups.length > 1 && !parts;
+  const sums = groups.length > 1;
   // A right click on a tab (a PC): that group's sheet.
   const menu = (e: MouseEvent) => {
     const tab = (e.target as HTMLElement).closest<HTMLElement>('[role="tab"]');
@@ -47,8 +50,8 @@ export function GroupTabs({ b, open, onOpen, onEdit, onAdd, canAdd, onSendAll }:
             label: (
               <span className="lg-tab" data-group-tab={k + 1} data-group-on={(multi && g.id === on) || undefined}>
                 {multi && g.id === on && <IconCheck size={14} stroke={2.6} className="lg-tab-on" aria-label={t('lg.chosen')} />}
-                <span className="lg-tab-name">{groupName(g, k + 1, lang)}</span>
-                {multi && <span className="lg-tab-sum tnum">{formatAed(groupGross(b.order, b.items, g.id), lang, false)}</span>}
+                <span className="lg-tab-name">{groupName(g, k + 1, lang, parts)}</span>
+                {sums && <span className="lg-tab-sum tnum">{formatAed(groupGross(b.order, b.items, g.id), lang, false)}</span>}
                 {g.id === open && <IconChevronDown size={14} stroke={2.2} className="lg-tab-more" aria-hidden />}
               </span>
             ),
@@ -70,7 +73,7 @@ export function GroupTabs({ b, open, onOpen, onEdit, onAdd, canAdd, onSendAll }:
 }
 
 /** A group's name, typed in place (kept when the field is left). */
-function GroupNameField({ orderId, id, name, n }: { orderId: string; id: string; name: string; n: number }) {
+function GroupNameField({ orderId, id, name, n, parts }: { orderId: string; id: string; name: string; n: number; parts: boolean }) {
   const { t } = useTranslation();
   const lang = useLang();
   const [value, setValue] = useState(name);
@@ -79,7 +82,7 @@ function GroupNameField({ orderId, id, name, n }: { orderId: string; id: string;
   return (
     <TextInput
       value={value}
-      placeholder={groupName({ name: '' }, n, lang)}
+      placeholder={groupName({ name: '' }, n, lang, parts)}
       aria-label={t('lg.name')}
       label={t('lg.name')}
       onChange={(e) => setValue(e.currentTarget.value)}
@@ -93,23 +96,44 @@ function GroupNameField({ orderId, id, name, n }: { orderId: string; id: string;
 }
 
 /** One group's sheet: its name, «Выбрать для заказа» (not the job's yet), its quote's PDF, «Удалить группу» (not the job's). */
-export function GroupSheet({ b, id, opened, onClose, onChoose, onPdf, onRemove, editable, onSendAll, sendCount = 0 }: { b: OrderBundle; id: string; opened: boolean; onClose: () => void; onChoose: () => void; onPdf: () => void; onRemove: () => void; editable: boolean; /** v1.45.1 */ onSendAll?: () => void; sendCount?: number }) {
+export function GroupSheet({ b, id, opened, onClose, onChoose, onPdf, onRemove, editable, onSendAll, sendCount = 0, onAre }: { b: OrderBundle; id: string; opened: boolean; onClose: () => void; onChoose: () => void; onPdf: () => void; onRemove: () => void; editable: boolean; /** v1.45.1 */ onSendAll?: () => void; sendCount?: number; /** v1.56: additions or options to choose */ onAre?: (are: 'parts' | 'choice') => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   const groups = groupsOf(b.order);
   const k = Math.max(0, groups.findIndex((g) => g.id === id));
   const g = groups[k];
+  const choice = groupsChoice(b.order);
+  const parts = !choice;
   const on = chosenGroup(b.order) === g.id;
-  const n = groupLines(b.order, b.items, g.id).filter(copyable).length;
+  const lines = groupLines(b.order, b.items, g.id);
+  const n = lines.filter(copyable).length;
+  // v1.56: a group of the job's parts goes while the customer was told of none of its lines; of options — not the job's one.
+  const removable = groups.length > 1 && (choice ? !on : lines.every((i) => ['draft', 'declined', 'cancelled'].includes(i.approvalState)));
+  const are = choice ? 'choice' : 'parts';
   return (
-    <Modal opened={opened} onClose={onClose} title={groupName(g, k + 1, lang)} classNames={{ content: 'sheet-grouped' }}>
+    <Modal opened={opened} onClose={onClose} title={groupName(g, k + 1, lang, parts)} classNames={{ content: 'sheet-grouped' }}>
       <Stack gap="md" data-group-sheet={k + 1}>
-        {editable && <GroupNameField orderId={b.order.id} id={g.id} name={g.name} n={k + 1} />}
+        {editable && <GroupNameField orderId={b.order.id} id={g.id} name={g.name} n={k + 1} parts={parts} />}
         <Text size="sm" c="dimmed" className="tnum">
-          {[hasGroups(b.order) ? t(on ? 'lg.chosen' : 'lg.aside') : '', n ? `${n} · ${formatAed(groupGross(b.order, b.items, g.id), lang)}` : t('lg.empty')].filter(Boolean).join(' · ')}
+          {[hasGroups(b.order) ? t(parts ? 'lg.inTotal' : on ? 'lg.chosen' : 'lg.aside') : '', n ? `${n} · ${formatAed(groupGross(b.order, b.items, g.id), lang)}` : t('lg.empty')].filter(Boolean).join(' · ')}
         </Text>
+        {/* v1.56: what the groups are — additions to the work (every group counts, one invoice) or options for the customer. */}
+        {editable && onAre && hasGroups(b.order) && (
+          <div data-groups-are={are}>
+            <ScrollTabs
+              value={are}
+              mb="0"
+              segmented
+              onChange={(v) => v !== are && (haptic('selection'), onAre(v as 'parts' | 'choice'))}
+              items={[
+                { value: 'parts', label: t('lg.parts') },
+                { value: 'choice', label: t('lg.choice') },
+              ]}
+            />
+          </div>
+        )}
         <div className="ios-group">
-          {!on && editable && (
+          {choice && !on && editable && (
             <button type="button" className="ask-row" onClick={onChoose} data-group-choose>
               <IconCheck size={20} stroke={2.2} className="ask-check" data-on aria-hidden />
               <span className="ask-row-name">{t('lg.choose')}</span>
@@ -127,7 +151,7 @@ export function GroupSheet({ b, id, opened, onClose, onChoose, onPdf, onRemove, 
               <span className="ask-row-name">{t('lg.sendAll', { n: sendCount })}</span>
             </button>
           )}
-          {!on && editable && groups.length > 1 && (
+          {removable && editable && (
             <button type="button" className="ask-row lg-remove" onClick={onRemove} data-group-remove>
               <IconTrash size={20} stroke={1.9} className="ask-check" aria-hidden />
               <span className="ask-row-name">{t('lg.remove')}</span>
@@ -149,6 +173,7 @@ export function GroupMoveSheet({ b, lines, opened, onClose, onDone }: { b: Order
   const lang = useLang();
   const { run, busy } = useAction();
   const groups = groupsOf(b.order);
+  const parts = groupsParts(b.order);
   const from = new Set(lines.map((i) => groupOf(i, groups)));
   const canMove = lines.filter(movable);
   const [mode, setMode] = useState<'move' | 'copy'>('move');
@@ -164,7 +189,7 @@ export function GroupMoveSheet({ b, lines, opened, onClose, onDone }: { b: Order
       // (read again: a new group is in the job only now)
       const now = groupsOf((await db.orders.get(b.order.id)) ?? b.order);
       const k = Math.max(0, now.findIndex((g) => g.id === target));
-      const name = groupName(now[k], k + 1, lang);
+      const name = groupName(now[k], k + 1, lang, parts);
       if (moving) {
         const was = await moveToGroup(canMove.map((i) => i.id), target);
         haptic('success');
@@ -199,7 +224,7 @@ export function GroupMoveSheet({ b, lines, opened, onClose, onDone }: { b: Order
           {others.map(({ g, k }) => (
             <button key={g.id} type="button" className="ask-row" disabled={busy || (moving && !canMove.length)} onClick={() => void go(g.id)} data-group-to={k + 1}>
               {moving ? <IconArrowRight size={20} stroke={2} className="ask-check" aria-hidden /> : <IconCopy size={20} stroke={1.9} className="ask-check" aria-hidden />}
-              <span className="ask-row-name">{groupName(g, k + 1, lang)}</span>
+              <span className="ask-row-name">{groupName(g, k + 1, lang, parts)}</span>
               {groups.length > 1 && <span className="ask-row-note tnum">{formatAed(groupGross(b.order, b.items, g.id), lang, false)}</span>}
             </button>
           ))}
