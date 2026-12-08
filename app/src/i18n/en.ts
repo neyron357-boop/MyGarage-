@@ -3497,9 +3497,9 @@ export const en: typeof ru = {
     noCostN: 'No cost: {{n}}',
     message: 'Message',
     openPdf: 'Open the PDF',
-    msg: { client: 'Customer: {{sum}} + VAT {{vat}}', spent: 'Parts and costs: {{sum}} + VAT {{vat}}', profit: 'Profit excl. VAT: {{sum}}', labour: 'How much should we charge for labour?', check: 'Please check.' },
+    msg: { client: 'Customer: {{sum}} + VAT {{vat}} = {{total}}', spent: 'Parts and costs: {{sum}} + VAT {{vat}} = {{total}}', profit: 'Profit excl. VAT: {{sum}}', labour: 'How much should we charge for labour?', check: 'Please check.' },
     // v0.88: one page — the line, its supplier, the supplier's price, what the garage sells it for (all with VAT).
-    pdf: { title: 'For the owner to check', parts: 'Parts', work: 'Work and services', extra: 'Other costs', item: 'Line', supplier: 'Supplier', buy: 'Cost', sell: 'We sell', margin: 'Difference', exVat: 'excl. VAT', plusVat: '+ VAT {v}', noCost: 'no cost', noPrice: 'no price', own: "customer's part", outside: 'outside', noSupplier: 'not chosen', garageWork: 'own work', off: 'discount', discount: 'Discount', toClient: 'Customer pays', spent: 'Parts and costs', profit: 'Profit excl. VAT', vatLine: 'VAT: from the customer {out} − to the suppliers {in} = to pay {due}', warnUnpriced: 'No price for the customer: {n}', warnNoCost: 'Parts with no cost: {n}', customer: 'Customer', footer: 'Amounts in AED excl. VAT; VAT in small under the amount', file: 'check' },
+    pdf: { title: 'For the owner to check', parts: 'Parts', work: 'Work and services', extra: 'Other costs', item: 'Line', supplier: 'Supplier', buy: 'Cost', sell: 'We sell', margin: 'Difference', exVat: 'excl. VAT', plusVat: '+ VAT {v}', withVat: 'Incl. VAT: {v}', noCost: 'no cost', noPrice: 'no price', own: "customer's part", outside: 'outside', noSupplier: 'not chosen', garageWork: 'own work', off: 'discount', discount: 'Discount', toClient: 'Customer pays', spent: 'Parts and costs', profit: 'Profit excl. VAT', vatLine: 'VAT: from the customer {out} − to the suppliers {in} = to pay {due}', warnUnpriced: 'No price for the customer: {n}', warnNoCost: 'Parts with no cost: {n}', customer: 'Customer', footer: 'Amounts in AED excl. VAT; VAT in small under the amount', file: 'check' },
     title: 'For the owner to check',
     send: 'Send',
     toOwner: 'To the owner on WhatsApp',
@@ -3521,6 +3521,7 @@ export const en: typeof ru = {
     profit: 'Profit',
     profitNet: 'Profit excl. VAT',
     plusVat: '+ VAT {{v}}',
+    withVat: 'Incl. VAT: {{v}}',
     footer: 'All sums in AED with VAT',
   },
   // v1.17: a copy of the job — the same customer, car and visit, the lines picked as drafts.

@@ -9766,6 +9766,10 @@ html.desk .mark-layer-body {
   font-size: 13px;
   color: var(--app-label-2);
 }
+.owner-figure-gross {
+  font-size: 13px;
+  font-weight: 600;
+}
 .owner-figure[data-tone='good'] .owner-figure-value {
   color: var(--mantine-color-green-7);
 }

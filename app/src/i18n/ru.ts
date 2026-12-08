@@ -3583,9 +3583,9 @@ export const ru = {
     message: 'Сообщение',
     openPdf: 'Открыть PDF',
     // v1.56.9 (владелец: «цены закупок владельцу — сумма без налога, налог отдельно, без хаоса»): суммы без VAT, VAT — рядом.
-    msg: { client: 'Клиенту: {{sum}} + VAT {{vat}}', spent: 'Закупка и расходы: {{sum}} + VAT {{vat}}', profit: 'Прибыль без VAT: {{sum}}', labour: 'Сколько ставить за оплату труда?', check: 'Проверьте, пожалуйста.' },
+    msg: { client: 'Клиенту: {{sum}} + VAT {{vat}} = {{total}}', spent: 'Закупка и расходы: {{sum}} + VAT {{vat}} = {{total}}', profit: 'Прибыль без VAT: {{sum}}', labour: 'Сколько ставить за оплату труда?', check: 'Проверьте, пожалуйста.' },
     // v0.88: one page — the line, its supplier, the supplier's price, what the garage sells it for (all with VAT).
-    pdf: { title: 'Проверка владельцу', parts: 'Запчасти', work: 'Работа и услуги', extra: 'Другие расходы', item: 'Позиция', supplier: 'Поставщик', buy: 'Закупка', sell: 'Продаём', margin: 'Разница', exVat: 'без VAT', plusVat: '+ VAT {v}', noCost: 'нет закупки', noPrice: 'нет цены', own: 'запчасть клиента', outside: 'на стороне', noSupplier: 'не выбран', garageWork: 'своя работа', off: 'скидка', discount: 'Скидка', toClient: 'Клиент платит', spent: 'Закупка и расходы', profit: 'Прибыль без VAT', vatLine: 'VAT: с клиента {out} − поставщикам {in} = к уплате {due}', warnUnpriced: 'Без цены клиенту: {n}', warnNoCost: 'Запчасти без закупки: {n}', customer: 'Клиент', footer: 'Суммы в AED без VAT; VAT — мелко под суммой', file: 'проверка' },
+    pdf: { title: 'Проверка владельцу', parts: 'Запчасти', work: 'Работа и услуги', extra: 'Другие расходы', item: 'Позиция', supplier: 'Поставщик', buy: 'Закупка', sell: 'Продаём', margin: 'Разница', exVat: 'без VAT', plusVat: '+ VAT {v}', withVat: 'С VAT: {v}', noCost: 'нет закупки', noPrice: 'нет цены', own: 'запчасть клиента', outside: 'на стороне', noSupplier: 'не выбран', garageWork: 'своя работа', off: 'скидка', discount: 'Скидка', toClient: 'Клиент платит', spent: 'Закупка и расходы', profit: 'Прибыль без VAT', vatLine: 'VAT: с клиента {out} − поставщикам {in} = к уплате {due}', warnUnpriced: 'Без цены клиенту: {n}', warnNoCost: 'Запчасти без закупки: {n}', customer: 'Клиент', footer: 'Суммы в AED без VAT; VAT — мелко под суммой', file: 'проверка' },
     title: 'Владельцу на проверку',
     send: 'Отправить',
     // The garage's WhatsApp linked (v0.80): one tap — the owner's chat.
@@ -3609,6 +3609,7 @@ export const ru = {
     profit: 'Прибыль',
     profitNet: 'Прибыль без VAT',
     plusVat: '+ VAT {{v}}',
+    withVat: 'С VAT: {{v}}',
     footer: 'Все суммы в AED с VAT',
   },
   // v1.17: копия заказа — те же клиент, машина и визит, выбранные строки черновиками.

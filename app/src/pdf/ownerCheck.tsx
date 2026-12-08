@@ -28,6 +28,7 @@ export interface OwnerCheckWords {
   /** v1.56.9: under the money columns' names; and «+ VAT {v}» under each amount. */
   exVat: string;
   plusVat: string;
+  withVat: string;
   noCost: string;
   noPrice: string;
   own: string;
@@ -185,12 +186,13 @@ function Row({ l, v }: { l: OwnerLine; v: OwnerCheckView }) {
   );
 }
 
-function Total({ label, value, color, big, sub }: { label: string; value: string; color?: string; big?: boolean; sub?: string }) {
+function Total({ label, value, color, big, sub, total }: { label: string; value: string; color?: string; big?: boolean; sub?: string; total?: string }) {
   return (
     <View style={{ flex: 1, borderWidth: 0.6, borderColor: COLOR.boxBorder, borderRadius: 6, paddingVertical: 8, paddingHorizontal: 10, marginRight: 8 }}>
       <Text style={{ fontSize: 9, color: DIM }}>{label}</Text>
       <Text style={{ fontSize: big ? 17 : 14, fontWeight: 'bold', color: color ?? COLOR.ink, marginTop: 2 }}>{`AED ${value}`}</Text>
       {sub ? <Text style={{ fontSize: 8.5, color: DIM, marginTop: 1 }}>{sub}</Text> : null}
+      {total ? <Text style={{ fontSize: 10, fontWeight: 'bold', marginTop: 3 }}>{total}</Text> : null}
     </View>
   );
 }
@@ -262,8 +264,8 @@ export async function renderOwnerCheck(v: OwnerCheckView): Promise<Blob> {
 
         {/* What it comes to. */}
         <View wrap={false} style={{ flexDirection: 'row', marginTop: 14, marginRight: -8 }}>
-          <Total label={w.toClient} value={n(c.sale.net)} sub={c.sale.vat ? w.plusVat.replace('{v}', n(c.sale.vat)) : undefined} big />
-          <Total label={w.spent} value={n(c.buy.net)} sub={c.buy.vat ? w.plusVat.replace('{v}', n(c.buy.vat)) : undefined} />
+          <Total label={w.toClient} value={n(c.sale.net)} sub={c.sale.vat ? w.plusVat.replace('{v}', n(c.sale.vat)) : undefined} total={c.sale.vat ? w.withVat.replace('{v}', `AED ${n(c.sale.gross)}`) : undefined} big />
+          <Total label={w.spent} value={n(c.buy.net)} sub={c.buy.vat ? w.plusVat.replace('{v}', n(c.buy.vat)) : undefined} total={c.buy.vat ? w.withVat.replace('{v}', `AED ${n(c.buy.gross)}`) : undefined} />
           <Total label={w.profit} value={n(c.profit.net)} color={c.profit.net >= 0 ? GREEN : RED} big />
         </View>
         <Text style={{ fontSize: 9.5, color: DIM, marginTop: 8 }}>{say(w.vatLine, { out: n(c.vat.out), in: n(c.vat.in), due: n(c.vat.due) })}</Text>

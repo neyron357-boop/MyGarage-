@@ -92,8 +92,8 @@ export function OwnerCheckSheet({
         {c ? (
           <div className="owner-figures" data-owner-check>
             {/* v1.56.9: without VAT, its VAT quietly under it */}
-            <Figure label={t('ownerCheck.toClient')} fils={c.sale.net} vat={c.sale.vat} />
-            <Figure label={t('ownerCheck.spent')} fils={c.buy.net} vat={c.buy.vat} />
+            <Figure label={t('ownerCheck.toClient')} fils={c.sale.net} vat={c.sale.vat} gross={c.sale.gross} />
+            <Figure label={t('ownerCheck.spent')} fils={c.buy.net} vat={c.buy.vat} gross={c.buy.gross} />
             <Figure label={t('ownerCheck.profitNet')} fils={c.profit.net} tone={c.profit.net >= 0 ? 'good' : 'bad'} />
             <Figure label={t('ownerCheck.vatDue')} fils={c.vat.due} />
           </div>
@@ -136,7 +136,7 @@ export function OwnerCheckSheet({
   );
 }
 
-function Figure({ label, fils, tone, vat }: { label: string; fils: number; tone?: 'good' | 'bad'; vat?: number }) {
+function Figure({ label, fils, tone, vat, gross }: { label: string; fils: number; tone?: 'good' | 'bad'; vat?: number; gross?: number }) {
   const { t } = useTranslation();
   const lang = useLang();
   return (
@@ -148,6 +148,11 @@ function Figure({ label, fils, tone, vat }: { label: string; fils: number; tone?
       {vat ? (
         <span className="owner-figure-vat" data-plus-vat>
           {t('ownerCheck.plusVat', { v: formatAed(vat, lang, false) })}
+        </span>
+      ) : null}
+      {vat && gross !== undefined ? (
+        <span className="owner-figure-gross" data-with-vat>
+          {t('ownerCheck.withVat', { v: formatAed(gross, lang, false) })}
         </span>
       ) : null}
     </Box>
