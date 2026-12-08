@@ -5,7 +5,8 @@ import { nowIso } from '../domain/dates';
 import type { Vehicle } from '../domain/types';
 import { aiOn, aiReadVinLater, askAi, notifyAi } from './ai';
 import { coverOf } from './cover';
-import { mediaBlob } from './media';
+import { cardBlob, mediaBlob } from './media';
+import { claimOnce } from './claim';
 import { shrinkPhoto } from './photoSize';
 
 /*
@@ -58,7 +59,7 @@ export async function guessColor(file: Blob): Promise<PaintKey | undefined> {
  * The car's colour off its photo (v1.38, the owner: «в зависимости от цвета автомобиля цвет 3D-модельки должен быть таким же;
  * дай ИИ для определения цвета»): only into an empty colour, with «Отменить»; each photo asked once (`colorAi.photo`).
  */
-export async function colorFromPhoto(vehicleId: string, file: Blob, photoId?: string): Promise<void> {
+export async function colorFromPhoto(vehicleId: string, file: Blob, photoId?: string, { quiet = false }: { quiet?: boolean } = {}): Promise<void> {
   const v = await db.vehicles.get(vehicleId);
   if (!v || v.color?.trim() || (photoId && v.colorAi?.photo === photoId)) return;
   const key = await guessColor(file);
@@ -70,6 +71,7 @@ export async function colorFromPhoto(vehicleId: string, file: Blob, photoId?: st
     return;
   }
   await db.vehicles.update(vehicleId, { color, colorAi: { ...(photoId ? { photo: photoId } : {}), color, at: nowIso() } });
+  if (quiet) return;
   notifyAi({
     kind: 'car',
     vehicleId,
@@ -92,6 +94,48 @@ export function colorFromCoverLater(vehicleId: string) {
     const file = await mediaBlob(cover).catch(() => undefined);
     if (file) await colorFromPhoto(vehicleId, file, cover);
   })();
+}
+
+const SWEPT = 'mygarage.colorSweep';
+/** Cars a device asks the colour of in a day (each ~500 tokens: a 512 px copy, the light model). */
+export const COLORS_A_DAY = 8;
+
+/**
+ * v1.55 (the owner: «доработай распознавание цветов автомобилей, автовставка цвета»; «смотри, чтобы не слишком часто запросы кидал
+ * в API ИИ мастерской, чтобы резкого скачка расхода токенов не было»): the cars whose colour is not known and whose main photo the
+ * AI never saw — a photo set before v1.38 was never asked (05/12: 77 cars with a photo, 39 colours) — a few a day, each photo once
+ * and on one device (`claimOnce`), into the empty colour only, with no card (nothing just done is answered; the job card's colour
+ * capsule shows it as the AI's). Measured on 20 cars whose colour a person wrote: 15 the same, 4 the same family («maroon» for a
+ * dark «red»), 1 wrong. A day with nothing to ask is not looked at again.
+ */
+export async function sweepColors(max = COLORS_A_DAY, now = Date.now()): Promise<number> {
+  if (!aiOn() || typeof localStorage === 'undefined') return 0;
+  const day = new Date(now + 4 * 3600_000).toISOString().slice(0, 10);
+  let was: { day?: string; n?: number; idle?: boolean } = {};
+  try {
+    was = JSON.parse(localStorage.getItem(SWEPT) ?? '{}');
+  } catch {
+    // none kept
+  }
+  const done = was.day === day ? (was.n ?? 0) : 0;
+  if (done >= max || (was.day === day && was.idle)) return 0;
+  let n = 0;
+  let left = false;
+  for (const v of await db.vehicles.filter((x) => !x.archivedAt && !x.color?.trim()).toArray()) {
+    const cover = await coverOf(v.id);
+    if (!cover || v.colorAi?.photo === cover) continue;
+    if (done + n >= max) {
+      left = true;
+      break;
+    }
+    if (!(await claimOnce(`color:${cover}`))) continue;
+    const file = (await cardBlob(cover).catch(() => undefined)) ?? (await mediaBlob(cover).catch(() => undefined));
+    if (!file) continue;
+    await colorFromPhoto(v.id, file, cover, { quiet: true });
+    n++;
+  }
+  localStorage.setItem(SWEPT, JSON.stringify({ day, n: done + n, ...(left ? {} : { idle: true }) }));
+  return n;
 }
 
 /** The colour as the job card draws it: the card's words as a paint (none — the app's grey). */

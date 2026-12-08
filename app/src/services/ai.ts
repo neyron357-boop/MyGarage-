@@ -540,11 +540,15 @@ export async function sweepNames(max = 8): Promise<number> {
 }
 
 let sweeping = false;
-/** Started once at the app's start (main.tsx). */
+/** Started once at the app's start (main.tsx): the lines' names the AI did not look at, and (v1.56.9) the cars' colours. */
 export function startNameSweep() {
   if (sweeping || typeof window === 'undefined') return;
   sweeping = true;
-  const go = () => void sweepNames().catch(() => undefined);
+  const go = () => {
+    void sweepNames().catch(() => undefined);
+    // v1.56.9: the cars' colours off their main photos — a few a day (services/carPhoto.ts `sweepColors`).
+    void import('./carPhoto').then((m) => m.sweepColors()).catch(() => 0);
+  };
   setTimeout(go, 20_000);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && setTimeout(go, 4000));
   window.addEventListener('online', () => setTimeout(go, 4000));

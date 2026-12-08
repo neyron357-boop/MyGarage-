@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { aiAfterLine, aiAfterPart, aiFixDetail, aiFixPartName, aiReadVin, aiWorking, onAiNotice, setAiTransport, sweepNames, type AiNotice } from './ai';
 import { updateVehicle } from './customers';
@@ -335,6 +335,40 @@ describe('v0.89: the car off its photo, then its VIN', () => {
     await colorFromPhoto(o.vehicleId, photo(), 'm2');
     v = (await db.vehicles.get(o.vehicleId))!;
     expect(v.color).toBe('Red');
+  });
+
+  it('v1.55: the colours of cars whose main photo the AI never saw — a few a day, each photo once, quietly; a typed colour never', async () => {
+    const { sweepColors } = await import('./carPhoto');
+    const { setClaimTransport } = await import('./claim');
+    const kept = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+    setClaimTransport(async () => true);
+    try {
+      answers.car = { isCar: true, make: 'Toyota', model: 'Camry', confidence: 0.9, color: 'white' };
+      const cars = [await car('Toyota', 'Camry'), await car('Toyota', 'Camry'), await car('Toyota', 'Camry')];
+      for (const [i, o] of cars.entries()) {
+        const id = `cover-${i}`;
+        await db.media.put({ id, ownerType: 'vehicle', ownerId: o.vehicleId, slot: 'cover', kind: 'photo', mime: 'image/jpeg', size: 3000, sha256: id, locked: false, createdAt: new Date().toISOString() });
+        await db.mediaBlobs.put({ id, blob: photo(), thumb: photo() });
+      }
+      await updateVehicle(cars[2].vehicleId, { color: 'Red' });
+      const now = Date.parse('2026-12-05T08:00:00Z');
+      // Two a day here: the first two; the third has its colour typed — never asked.
+      expect(await sweepColors(1, now)).toBe(1);
+      expect(await sweepColors(1, now)).toBe(0);
+      expect(await sweepColors(1, now + 86_400_000)).toBe(1);
+      const colors = await Promise.all(cars.map(async (o) => (await db.vehicles.get(o.vehicleId))!.color));
+      expect(colors).toEqual(['White', 'White', 'Red']);
+      expect(notices.filter((n) => n.kind === 'car')).toHaveLength(0);
+      // Nothing left: the day is not looked at again, nothing asked.
+      const before = asked.length;
+      expect(await sweepColors(4, now + 2 * 86_400_000)).toBe(0);
+      expect(await sweepColors(4, now + 2 * 86_400_000)).toBe(0);
+      expect(asked.length).toBe(before);
+    } finally {
+      vi.unstubAllGlobals();
+      setClaimTransport(undefined);
+    }
   });
 
   it('a person writing the make or model answers the question', async () => {
