@@ -1,6 +1,6 @@
-import { ActionIcon, Button, Group, Loader, Modal, Stack, Text } from '@mantine/core';
+import { ActionIcon, Button, Group, Kbd, Loader, Menu, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconBrandWhatsapp, IconBriefcase, IconCar, IconHome, IconPinFilled, IconPinnedOff, IconChevronLeft, IconCircle, IconCircleCheckFilled, IconCloudOff, IconListCheck, IconSearch, IconStarFilled, IconTag, IconTool, IconCopy, IconExternalLink, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconMessageCircle, IconMessagePlus, IconPhone, IconPin, IconPlus, IconServer, IconSettings, IconTruck, IconUser, IconUserPlus, IconUsers, IconVolumeOff, type Icon } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconBriefcase, IconCar, IconHome, IconPinFilled, IconPinnedOff, IconChevronLeft, IconCircle, IconCircleCheckFilled, IconCloudOff, IconListCheck, IconSearch, IconStarFilled, IconTag, IconTool, IconCopy, IconDotsVertical, IconExternalLink, IconMessageCircle, IconMessagePlus, IconPhone, IconPin, IconPlus, IconServer, IconSettings, IconTruck, IconUser, IconUserPlus, IconUsers, IconVolumeOff, type Icon } from '@tabler/icons-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -23,7 +23,6 @@ import { useWaStatus } from '../../ui/waSel';
 import { copyText } from '../../ui/clipboard';
 import { EmptyState, List, ListRow, PageHeader, ScrollTabs, SearchField, StickyBar } from '../../ui/components';
 import { useDesk } from '../../ui/desk';
-import { setWaSideHidden, useWaSideHidden } from '../../ui/deskSide';
 import { useAction, useErrorText, useLang, useScreenLiveQuery } from '../../ui/hooks';
 import { customerLineText, useCustomerLine } from '../customers/CustomerLine';
 import { lineIsEmpty } from '../../domain/customerLine';
@@ -36,6 +35,8 @@ import { CustomerModal } from '../customers/forms';
 import { SupplierSheet } from '../parts/Suppliers';
 import { ChatThread } from './ChatThread';
 import type { QuickFor } from './ChatQuick';
+import { useWaDeskKeys, waDeskList } from './waKeys';
+import { readListW, WaListLine } from './WaListLine';
 import { ChatHead, LastLine, replyTime, SupplierProfile, useWaPeople, useWaPictureView, WaAvatar, WhoTag } from './WaParts';
 
 /*
@@ -368,8 +369,9 @@ function ChatKnowBlock({ id, phone, name }: { id: string; phone: string; name: s
 // 02/12/2026 (the owner: «переключатель между чатами гаража и личными»): «Гараж · Личные» — the garage's at each start.
 const view = { side: 'garage' as ChatSide, folder: 'customers' as ChatFolder, query: '', scroll: 0, shown: 0 };
 
-function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<string, Who>; active?: string; onOpen: (c: WaChat) => void }) {
+function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore; people: Map<string, Who>; active?: string; onOpen: (c: WaChat) => void; onNew?: () => void; top?: React.ReactNode }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const when = useWhen();
   const desk = useDesk();
   // A contact's picture on the whole screen (v0.91.7): its picture tapped in the list — on a phone, as WhatsApp does.
@@ -414,6 +416,14 @@ function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<strin
     setSide(v);
   };
   const { limit, more } = useMoreRows(rows.length, `${side}|${folder}|${query}`, undefined, view.shown);
+  // A PC (v1.57): the keys go through the chats as the list shows them (Alt+↑ ↓), the search is theirs (Ctrl+Alt+/).
+  const headRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!desk) return;
+    waDeskList.ids = rows.map((c) => c.id);
+    waDeskList.search = headRef.current?.querySelector<HTMLInputElement>('.search-field input') ?? null;
+    waDeskList.setQuery = (v: string) => setQueryState((view.query = v));
+  });
   view.shown = Math.min(limit, rows.length);
   // A phone (v0.84): the list on the screen's plain colour, as WhatsApp's (no group card, no glow).
   useLayoutEffect(() => {
@@ -567,10 +577,100 @@ function ChatList({ s, people, active, onOpen }: { s: WaStore; people: Map<strin
       )}
     </>
   );
+  // A PC (v1.57, WhatsApp audit Р2, Р5, С2, С7 — «как ватсап веб»): one bar as the chat's own — the title, the AI's count in a
+  // place of its own (the list never jumps), «＋» and «⋮»; the search; one row of chips — the folders, «Личные», then one's own.
+  const pickFolder = (k: ChatFolder | 'personal') => {
+    haptic('selection');
+    if (k === 'personal') setSide('personal');
+    else {
+      setSide('garage');
+      setFolder(k);
+    }
+  };
+  const chipOn = (k: ChatFolder | 'personal') => (k === 'personal' ? side === 'personal' : side === 'garage' && folder === k);
+  const deskHead = (
+    <>
+      <div className="wa-list-bar">
+        {picking ? (
+          <>
+            <span className="wa-list-title" data-wa-picked-n>
+              {t('wa.pickedN', { n: picked.size })}
+            </span>
+            <Button variant="subtle" size="compact-md" ml="auto" onClick={endPick} data-wa-pick>
+              {t('common.cancel')}
+            </Button>
+          </>
+        ) : (
+          <>
+            <span className="wa-list-title">WhatsApp</span>
+            {study.running && study.total > 0 && (
+              <span className="wa-list-study tnum" role="status" data-tip={t(study.kind === 'phone' ? 'wa.study.phone' : 'wa.study.going', { done: study.done, total: study.total })} data-wa-study>
+                <AiMark size={14} />
+                {study.done}/{study.total}
+              </span>
+            )}
+            <span className="wa-list-tools-end">
+              {onNew && (
+                <ActionIcon variant="subtle" color="gray" size={36} radius="xl" aria-label={t('wa.newChat')} data-tip={`${t('wa.newChat')} · Ctrl+Alt+N`} onClick={onNew} data-wa-new-btn>
+                  <IconPlus size={21} stroke={2} />
+                </ActionIcon>
+              )}
+              <Menu position="bottom-end" width={220} shadow="md">
+                <Menu.Target>
+                  <ActionIcon variant="subtle" color="gray" size={36} radius="xl" aria-label={t('nav.more')} data-wa-list-menu>
+                    <IconDotsVertical size={20} stroke={2} />
+                  </ActionIcon>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Item leftSection={<IconListCheck size={18} />} onClick={() => setPicking(true)} data-wa-pick>
+                    {t('wa.tags.pick')}
+                  </Menu.Item>
+                  <Menu.Item leftSection={<IconSettings size={18} />} data-route={'/whatsapp/setup'} onClick={() => navigate('/whatsapp/setup')} data-wa-setup-btn>
+                    {t('wa.setup')}
+                  </Menu.Item>
+                </Menu.Dropdown>
+              </Menu>
+            </span>
+          </>
+        )}
+      </div>
+      <div className="wa-list-search">
+        <SearchField value={query} onChange={setQuery} placeholder={t('wa.search')} />
+      </div>
+      {!searching && (
+        <div className="wa-chips fade-row" data-own-swipe data-wa-chips>
+          {[...CHAT_FOLDERS, 'personal' as const].map((k) => {
+            const n = k === 'personal' ? sides.personal : counts[k];
+            return (
+              <button key={k} type="button" className="chip wa-chip" data-active={chipOn(k) ? 'true' : undefined} aria-pressed={chipOn(k)} onClick={() => pickFolder(k)} data-wa-tab={k}>
+                {k === 'personal' ? t('wa.side.personal') : t(`wa.tab.${k}`)}
+                {n > 0 && <span className="wa-filter-n tnum">{n}</span>}
+              </button>
+            );
+          })}
+          {side === 'garage' && own.length > 0 && <span className="wa-chips-line" aria-hidden />}
+          {side === 'garage' &&
+            own.map((c) => (
+              <button key={c.id} type="button" className="chip wa-own-chip" data-active={c.id === active ? 'true' : undefined} onClick={() => onOpen(c)} data-wa-own-chat={c.id}>
+                <span className="wa-own-name">{c.self ? t('wa.self') : chatTitle(c, whoOf(c, people))}</span>
+                {c.unread > 0 && !c.muted && <span className="wa-own-n tnum">{c.unread}</span>}
+              </button>
+            ))}
+        </div>
+      )}
+    </>
+  );
   return (
     <>
       {/* A PC (v0.87): the search and the chips stay over the chats as they scroll (the phone's own list as it was). */}
-      {desk ? <div className="wa-list-head">{head}</div> : head}
+      {desk ? (
+        <div className="wa-list-head" ref={headRef}>
+          {deskHead}
+          {above}
+        </div>
+      ) : (
+        head
+      )}
       {failed && s.chats.length > 0 && (
         <div className="wa-list-note" role="status" data-wa-list-note>
           <IconCloudOff size={16} stroke={2} aria-hidden />
@@ -847,16 +947,8 @@ function useChatFace(s: WaStore, people: Map<string, Who>, chatId: string | unde
 function HeaderButtons({ onNew, ready }: { onNew: () => void; ready: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const desk = useDesk();
-  const sideHidden = useWaSideHidden();
   return (
     <Group gap="xs" wrap="nowrap">
-      {/* A PC (v0.80): the side menu put away — the chats get the whole window; the same button brings it back. */}
-      {desk && (
-        <ActionIcon variant="default" size={40} radius="xl" aria-label={t(sideHidden ? 'nav.showMenu' : 'nav.hideMenu')} onClick={() => setWaSideHidden(!sideHidden)} data-wa-side-btn>
-          {sideHidden ? <IconLayoutSidebarLeftExpand size={21} stroke={1.9} /> : <IconLayoutSidebarLeftCollapse size={21} stroke={1.9} />}
-        </ActionIcon>
-      )}
       {ready && (
         <ActionIcon variant="default" size={40} radius="xl" aria-label={t('wa.newChat')} onClick={onNew} data-wa-new-btn>
           <IconPlus size={22} stroke={2} />
@@ -900,6 +992,8 @@ export function WhatsAppPage() {
   // On a PC choosing another chat is not a step of history («Назад» leaves WhatsApp, not the last chat).
   // (The same function whichever chat is open — v0.89: the list's rows are not drawn again on every other chat.)
   // React Router's navigate is a new function at every address, so it is read from a ref too.
+  const chatRef = useRef(chatId);
+  chatRef.current = chatId;
   const inChat = useRef(!!chatId);
   inChat.current = !!chatId;
   const go = useRef(navigate);
@@ -955,6 +1049,20 @@ export function WhatsAppPage() {
   const cline = useCustomerLine(quick?.customerId);
   const headLine = cline && !lineIsEmpty(cline) ? customerLineText(cline, lang, t) : plainLine;
   const eyebrow = s.status?.me && ready ? formatPhone(`+${s.status.me.phone}`) : undefined;
+  // A PC (v1.57, WhatsApp audit Р4): the list as wide as the hand made it — the line between it and the chat is pulled.
+  const deskRef = useRef<HTMLDivElement>(null);
+  const [listW, setListW] = useState<number | null>(() => readListW());
+  // WhatsApp Web's keys (v1.57, package 3): only on a PC, only with the chats on the screen.
+  useWaDeskKeys(desk && !gate, {
+    chat: () => chatRef.current,
+    open: (id) => openChat({ id }),
+    close: () => navigate('/whatsapp', { replace: true }),
+    newChat: () => ready && setAdding(true),
+    markUnread: (id) => {
+      setUnreadMark(id, true);
+      navigate('/whatsapp', { replace: true });
+    },
+  });
   const sheets = (
     <>
       <LazySheet opened={adding}>{(o) => <NewChatSheet opened={o} onClose={() => setAdding(false)} people={people} onOpen={openNumber} />}</LazySheet>
@@ -965,14 +1073,16 @@ export function WhatsAppPage() {
   if (desk) {
     return (
       <>
-        <PageHeader title="WhatsApp" eyebrow={eyebrow} right={<HeaderButtons ready={ready} onNew={() => setAdding(true)} />} />
-        {reconnect}
+        {/* v1.57 (WhatsApp audit Р2): the screen's own bar is not shown over the chats — it still names the window and the tab. */}
+        <PageHeader title="WhatsApp" eyebrow={eyebrow} right={gate ? <HeaderButtons ready={ready} onNew={() => setAdding(true)} /> : undefined} />
+        {gate ? reconnect : null}
         {gate ?? (
           // Narrow (an iPad upright, v0.84): the list or the chat, one at a time — «‹» in the chat's head back to the list.
-          <div className="wa-desk" data-open={chatId ? true : undefined}>
+          <div className="wa-desk" data-open={chatId ? true : undefined} ref={deskRef} style={listW ? ({ '--wa-list-w': `${listW}px` } as React.CSSProperties) : undefined}>
             <div className="wa-desk-list">
-              <ChatList s={s} people={people} active={chatId} onOpen={openChat} />
+              <ChatList s={s} people={people} active={chatId} onOpen={openChat} onNew={ready ? () => setAdding(true) : undefined} top={reconnect} />
             </div>
+            <WaListLine box={deskRef} width={listW} onWidth={setListW} />
             <div className="wa-desk-chat">
               {face && chatId ? (
                 <>
@@ -986,11 +1096,23 @@ export function WhatsAppPage() {
                   <ChatThread key={chatId} chatId={chatId} title={face.title} group={face.c.group} people={people} desk quick={quick} who={face.who} phone={face.c.phone} />
                 </>
               ) : (
-                <div className="wa-desk-none">
+                // v1.57 (WhatsApp audit Р6): no chat open — the chat's own wall, and the keys that reach a chat.
+                <div className="wa-desk-none" data-wa-none>
                   <span className="empty-icon" aria-hidden>
                     <IconBrandWhatsapp size={30} stroke={1.8} />
                   </span>
                   <Text c="dimmed">{t('wa.pick')}</Text>
+                  <div className="wa-none-keys">
+                    <span>
+                      <Kbd>Ctrl</Kbd>+<Kbd>Alt</Kbd>+<Kbd>/</Kbd> {t('wa.keys.search')}
+                    </span>
+                    <span>
+                      <Kbd>Alt</Kbd>+<Kbd>↑</Kbd> <Kbd>↓</Kbd> {t('wa.keys.chats')}
+                    </span>
+                    <span>
+                      <Kbd>Ctrl</Kbd>+<Kbd>Alt</Kbd>+<Kbd>N</Kbd> {t('wa.newChat')}
+                    </span>
+                  </div>
                 </div>
               )}
             </div>

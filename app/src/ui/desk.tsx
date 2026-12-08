@@ -43,6 +43,8 @@ let activePane: DeskPaneId = 'main';
 export const setActivePane = (id: DeskPaneId) => {
   activePane = id;
 };
+/** The pane last clicked (a screen's own keys — WhatsApp's, v1.57 — act only there). */
+export const activePaneId = () => activePane;
 
 /** Marks the document as the PC's while the PC shell is on (before the first paint: no frame without its layout). */
 export function useDeskShell() {
@@ -176,12 +178,53 @@ export function DeskKeys() {
     ],
     [<Kbd key="q">?</Kbd>, t('desk.keys')],
   ];
+  // On the chats (v1.57, WhatsApp audit К4): WhatsApp Web's own keys, which these screens keep (features/whatsapp/waKeys.ts).
+  const wa: [ReactNode, string][] = /^\/whatsapp(\/chat\/|\/?$)/.test(pathname)
+    ? [
+        [
+          <>
+            <Kbd>{MOD_KEY}</Kbd>+<Kbd>Alt</Kbd>+<Kbd>/</Kbd> <Kbd>/</Kbd>
+          </>,
+          t('wa.keys.search'),
+        ],
+        [
+          <>
+            <Kbd>Alt</Kbd>+<Kbd>↑</Kbd> <Kbd>↓</Kbd>
+          </>,
+          t('wa.keys.chats'),
+        ],
+        [
+          <>
+            <Kbd>{MOD_KEY}</Kbd>+<Kbd>Alt</Kbd>+<Kbd>N</Kbd>
+          </>,
+          t('wa.newChat'),
+        ],
+        [
+          <>
+            <Kbd>{MOD_KEY}</Kbd>+<Kbd>Shift</Kbd>+<Kbd>U</Kbd>
+          </>,
+          t('wa.keys.unread'),
+        ],
+        [<Kbd key="esc">Esc</Kbd>, t('wa.keys.esc')],
+        [<Kbd key="a">A…</Kbd>, t('wa.keys.type')],
+      ]
+    : [];
   return (
     // (Asked for by a key: it is there at once — what the keyboard opens does not travel.)
     <Modal opened={help} onClose={() => setHelp(false)} title={t('desk.keys')} size="sm" transitionProps={{ duration: 0 }}>
       <div className="desk-keys">
-        {rows.map(([k, label]) => (
+        {/* On the chats N, Backspace and ← → are WhatsApp's (a letter goes into the message) — not listed as the app's. */}
+        {(wa.length ? rows.filter(([, label]) => label !== t('nav.newOrder') && label !== t('common.back') && label !== t('desk.keyTabs')) : rows).map(([k, label]) => (
           <div key={label} className="desk-keys-row">
+            <span className="desk-keys-k">{k}</span>
+            <Text span size="sm">
+              {label}
+            </Text>
+          </div>
+        ))}
+        {wa.length > 0 && <div className="desk-keys-group">WhatsApp</div>}
+        {wa.map(([k, label]) => (
+          <div key={`wa-${label}`} className="desk-keys-row">
             <span className="desk-keys-k">{k}</span>
             <Text span size="sm">
               {label}

@@ -70,7 +70,6 @@ import { PhoneStack, useScreenTitle, useViewportSync } from './ui/stack';
 import { DeskContext, DeskKeys, DeskMenu, DeskPaneContext, MOD_KEY, OWN_ARROWS, deskPage, deskScreenKey, setActivePane, sheetOpen, useDeskShell, useDeskWheel, type DeskPaneInfo } from './ui/desk';
 import { DeskTips } from './ui/deskTips';
 import { bornAt, closeTab, DeskTabContext, deskTabs, focusTab, MAIN_TAB, moveTab, noteTab, openTab, scrollOfTab, useDeskTab, useDeskTabs, type DeskTab } from './ui/deskTabs';
-import { useWaSideHidden } from './ui/deskSide';
 import { clampTwinAt, closeTwin, forgetTwins, halfKey, handTwin, keepTwinPath, openBeside, openTwin, setTwinAt, twinNow, useHalfGo, useTwin, useTwinAt, whereIs } from './ui/deskTwin';
 import { DeskPalette } from './features/search/DeskPalette';
 import { TabBar } from './ui/tabBar';
@@ -934,11 +933,12 @@ function DesktopShell() {
     document.documentElement.toggleAttribute('data-tabs', many);
     return () => document.documentElement.removeAttribute('data-tabs');
   }, [many]);
-  // WhatsApp's screens may put the side menu away (v0.80): the chats get the whole window.
-  const sideHidden = useWaSideHidden() && /^\/whatsapp(\/chat\/[^/]+)?$/.test((front?.path ?? '').split('?')[0]);
+  // WhatsApp's chats (v1.57, WhatsApp audit Р1 — was a button putting the menu away, v0.80): the menu is a strip of its icons,
+  // as WhatsApp Web's own left strip — the mouse over it opens it over the chats, nothing beside it moves.
+  const rail = /^\/whatsapp(\/chat\/[^/]+)?$/.test((front?.path ?? '').split('?')[0]);
   return (
     <DeskContext.Provider value>
-      <div className="desk-shell" data-side-hidden={sideHidden || undefined}>
+      <div className="desk-shell" data-side-rail={rail || undefined}>
         <nav className="app-nav desk-side" aria-label={t('nav.menu')} ref={setSlot} />
         <main className="desk-main">
           {many && <DeskTabStrip onMainTo={(path) => navigate(path)} />}

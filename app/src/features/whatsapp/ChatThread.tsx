@@ -1126,7 +1126,7 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
             <span className="wa-quote-line">{reply.text || t(`wa.kind.${kindOf(reply.type)}`)}</span>
           </span>
           {reply.file?.thumb && <img className="wa-quote-thumb" src={thumbSrc(reply.file.thumb)} alt="" />}
-          <button type="button" className="wa-icon-btn tap" aria-label={t('common.cancel')} onClick={onReplyDone}>
+          <button type="button" className="wa-icon-btn tap" aria-label={t('common.cancel')} onClick={onReplyDone} data-wa-reply-x>
             <IconX size={20} stroke={2} />
           </button>
         </div>
@@ -1446,6 +1446,14 @@ export function ChatThread({
   // v0.99 (audit W6): after two seconds on the screen — a chat opened for a moment keeps its unread (and the customer sees no
   // blue ticks yet). The device's own «Непрочитано» mark goes as the chat is opened.
   useEffect(() => setUnreadMark(chatId, false), [chatId]);
+  // A PC (v1.57, WhatsApp audit К7): a chat opened — the cursor in its message field, as WhatsApp Web; not while the chats'
+  // search is being used (its ↑ ↓ open chat after chat, the hand stays in it).
+  useEffect(() => {
+    if (!desk || !fineMouse()) return;
+    const was = document.activeElement;
+    if (was instanceof HTMLInputElement && was.closest('.wa-list-head')) return;
+    field.current?.focus({ preventScroll: true });
+  }, [chatId, desk]);
   useEffect(() => {
     if (!prefs.seen || !unread || !list) return;
     if (document.visibilityState !== 'visible' || (screen && !screen.front())) return;

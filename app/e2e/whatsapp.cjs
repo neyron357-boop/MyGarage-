@@ -853,6 +853,73 @@ let current = null;
       await p.locator('[data-wa-replying]').waitFor();
       check(true, 'PC: a right click answers a message');
       await p.screenshot({ path: `${OUT}/pc-${scheme}-03-reply.png` });
+      // v1.57 (WhatsApp audit, package 3): WhatsApp Web's keys. Esc by steps — the answer, then the chat.
+      await p.keyboard.press('Escape');
+      await wait(200);
+      check((await p.locator('[data-wa-replying]').count()) === 0 && /\/chat\//.test(p.url()), 'PC v1.57: Esc — the answer goes, the chat stays');
+      await p.keyboard.press('Escape');
+      await p.locator('[data-wa-none]').waitFor();
+      check(!/\/chat\//.test(p.url()), 'PC v1.57: Esc again — the chat closed');
+      // Alt+↓ — the chats one after another, the cursor in the message field.
+      const ids = await p.locator('.wa-desk-list [data-wa-chat]').evaluateAll((els) => els.map((e) => e.getAttribute('data-wa-chat')));
+      await p.keyboard.press('Alt+ArrowDown');
+      await p.waitForURL(/\/chat\//);
+      await wait(400);
+      check(decodeURIComponent(p.url()).includes(ids[0]), 'PC v1.57: Alt+↓ with no chat — the first');
+      check(await p.evaluate(() => document.activeElement?.hasAttribute('data-wa-field')), 'PC v1.57: a chat opened — the cursor in its field');
+      await p.keyboard.press('Alt+ArrowDown');
+      await wait(400);
+      check(decodeURIComponent(p.url()).includes(ids[1]), 'PC v1.57: Alt+↓ — the next chat');
+      await p.keyboard.press('Alt+ArrowUp');
+      await wait(400);
+      check(decodeURIComponent(p.url()).includes(ids[0]), 'PC v1.57: Alt+↑ — back up');
+      // A letter typed with no field — into the message, not the app's «N» (a new job).
+      await p.locator('.wa-list-title').click();
+      await p.keyboard.type('no');
+      await wait(200);
+      check(!p.url().includes('/orders/new') && (await p.locator('[data-wa-field]').inputValue()) === 'no', 'PC v1.57: letters with no field go into the message (N is not a new job)');
+      await p.locator('[data-wa-field]').fill('');
+      // Ctrl+Alt+/ — the chats' search; Esc clears it.
+      await p.keyboard.press('Control+Alt+Slash');
+      check(await p.evaluate(() => !!document.activeElement?.closest('.wa-list-search')), 'PC v1.57: Ctrl+Alt+/ — the chats’ search');
+      await p.keyboard.type('zzz');
+      await p.keyboard.press('Escape');
+      check((await p.locator('.wa-list-search input').inputValue()) === '', 'PC v1.57: Esc in the search clears it');
+      // ← → outside a field do not leave the chats (they went to the tab beside, v1.43).
+      await p.locator('.wa-list-title').click();
+      await p.keyboard.press('ArrowLeft');
+      await wait(200);
+      check(/\/chat\//.test(p.url()), 'PC v1.57: ← outside a field stays in the chat');
+      // The line between the list and the chat — pulled, remembered; a double click — as it was.
+      const listW = async () => (await p.locator('.wa-desk-list').boundingBox()).width;
+      const w0 = await listW();
+      const line = await p.locator('[data-wa-list-line]').boundingBox();
+      await p.mouse.move(line.x + 0.5, line.y + 300);
+      await p.mouse.down();
+      await p.mouse.move(line.x + 60, line.y + 300, { steps: 4 });
+      await p.mouse.move(line.x + 120.5, line.y + 300, { steps: 4 });
+      await p.mouse.up();
+      await wait(200);
+      const w1 = await listW();
+      check(Math.abs(w1 - w0 - 120) < 4 && Number(await p.evaluate(() => localStorage.getItem('mygarage.waList'))) === Math.round(w1), 'PC v1.57: the list’s edge pulled 120 px, kept on this computer');
+      await p.screenshot({ path: `${OUT}/pc-${scheme}-03b-wider.png` });
+      await p.locator('[data-wa-list-line]').dblclick();
+      await wait(200);
+      check(Math.abs((await listW()) - w0) < 2 && (await p.evaluate(() => localStorage.getItem('mygarage.waList'))) === null, 'PC v1.57: a double click — the usual width');
+      // «?» — the keys, WhatsApp's among them.
+      await p.locator('.wa-list-title').click();
+      await p.keyboard.press('Shift+Slash');
+      await p.locator('.desk-keys-group', { hasText: 'WhatsApp' }).waitFor();
+      check(true, 'PC v1.57: «?» lists WhatsApp’s keys');
+      await p.screenshot({ path: `${OUT}/pc-${scheme}-03c-keys.png` });
+      await p.keyboard.press('Escape');
+      await wait(300);
+      // Ctrl+Shift+U — the open chat marked unread, closed.
+      const openNow = decodeURIComponent(p.url().split('/chat/')[1]);
+      await p.locator('[data-wa-field]').click();
+      await p.keyboard.press('Control+Shift+KeyU');
+      await p.locator('[data-wa-none]').waitFor();
+      check(await p.evaluate((id) => JSON.parse(localStorage.getItem('mygarage.wa.unreadMarks') || '[]').includes(id), openNow), 'PC v1.57: Ctrl+Shift+U — marked unread, the chat closed');
       // Another chat: the group, with who wrote — a group the garage does not write to: in the whole list (v0.81, «Только
       // гараж» off).
       await p.locator('.search-field input').first().fill('Garage team');
@@ -873,7 +940,9 @@ let current = null;
       await p.goto(BASE + '#/whatsapp');
       await p.locator('[data-wa-chat]').first().waitFor();
       await p.locator('.search-field input').first().fill('');
-      await p.getByRole('tab', { name: /^Гараж/ }).click();
+      await p.keyboard.press('Escape');
+      await p.mouse.move(900, 450);
+      await p.locator('[data-wa-tab="customers"]').click();
       await wait(300);
       // The customer's chat by its name: an unread new number comes first in «Клиенты» (audit W3).
       const custName = await p.evaluate(async () => {
@@ -882,11 +951,17 @@ let current = null;
         const c = (await db.customers.toArray()).filter((x) => waDigits(x.whatsapp || x.phone) && x.preferredChannel !== 'telegram').sort((a, b) => a.name.localeCompare(b.name));
         return (c[0].type === 'company' && c[0].companyName) || c[0].name;
       });
-      await p.locator('[data-wa-side-btn]').click();
-      await wait(400);
-      check(await p.locator('.desk-side').isHidden(), 'PC v0.80: the side menu is put away on WhatsApp');
-      check(((await p.locator('.wa-desk').boundingBox())?.x ?? 999) < 60, 'PC v0.80: … the chats start at the window’s edge');
-      check(((await p.locator('.wa-desk').boundingBox())?.width ?? 0) > 1300, 'PC v0.80.3: … and reach the other edge — the whole window');
+      // v1.57 (WhatsApp audit Р1–Р3): the menu a strip of icons, no screen bar — the chats are the window.
+      check(((await p.locator('.desk-side').boundingBox())?.width ?? 999) < 70, 'PC v1.57: on WhatsApp the menu is a strip of icons');
+      const frame = await p.locator('.wa-desk').boundingBox();
+      check(!!frame && frame.x < 90 && frame.y < 20 && frame.width > 1300 && frame.y + frame.height > 880, 'PC v1.57: … the chats from the window’s top to its foot, edge to edge');
+      check(!(await p.locator('.desk-bar').isVisible()), 'PC v1.57: no screen bar over the chats');
+      await p.locator('.desk-side').hover();
+      await wait(600);
+      check(((await p.locator('.desk-side').boundingBox())?.width ?? 0) > 200, 'PC v1.57: the mouse over the strip opens the menu');
+      check(Math.abs(((await p.locator('.wa-desk').boundingBox())?.x ?? 0) - frame.x) < 1, 'PC v1.57: … over the chats — they do not move');
+      await p.mouse.move(900, 450);
+      await wait(500);
       await p.locator('.wa-desk-list .wa-row-name', { hasText: custName }).first().click();
       await p.locator('[data-wa-list]').waitFor();
       await wait(700);
@@ -923,10 +998,7 @@ let current = null;
       await p.goto(BASE + '#/');
       await p.locator('.desk-side').waitFor();
       check(await p.locator('.desk-side').isVisible(), 'PC v0.80: other screens keep their side menu');
-      await p.goto(BASE + '#/whatsapp');
-      await p.locator('[data-wa-side-btn]').click();
-      await wait(300);
-      check(await p.locator('.desk-side').isVisible(), 'PC v0.80: the same button brings the menu back');
+      check(((await p.locator('.desk-side').boundingBox())?.width ?? 0) > 200, 'PC v1.57: … its full width there');
 
       // v0.80: a card's «WhatsApp» (right click on the board) opens the chat in the app.
       await p.goto(BASE + '#/');

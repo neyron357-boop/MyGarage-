@@ -2854,3 +2854,215 @@ html.desk .job-lines > .list-row:has([data-line]) {
 html.desk .job-lines > .list-row:has([data-line]) > .body {
   min-height: 52px;
 }
+
+/* ---------- WhatsApp like WhatsApp Web (v1.57, the WhatsApp audit 08/12 — packages 1 and 3) ----------
+   The owner: «столько лет привык к ватсап веб… нужно добиться такого удобства, такого пространства». The chats were a screen of
+   the app with a chat in it (670 × 663 px of a 1440 × 900 window); now they are the window: the menu a strip of icons, no
+   screen bar, one surface from the top of the window to its foot, the list's edge pulled by hand. */
+
+/* Р1: the menu as WhatsApp Web's left strip — its icons; the mouse over it opens it over the chats (nothing beside it moves). */
+html.desk .desk-shell[data-side-rail] {
+  --desk-side-w: 56px;
+}
+html.desk .desk-shell[data-side-rail] .desk-side {
+  padding: 12px 8px 10px;
+  overflow-x: hidden;
+  transition: width var(--dur-2) var(--ease-ios), box-shadow var(--dur-2) ease;
+}
+html.desk .desk-shell[data-side-rail] .desk-side * {
+  white-space: nowrap;
+}
+html.desk .desk-shell[data-side-rail] .desk-side:is(:hover, :has(:focus-visible)) {
+  width: 236px;
+  /* (A pointer passing on its way to the list does not open it.) */
+  transition-delay: 250ms;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06), 0 16px 48px rgba(0, 0, 0, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+}
+html.desk .desk-shell[data-side-rail] .desk-brand {
+  padding: 4px 2px;
+}
+html.desk .desk-shell[data-side-rail] .desk-side > .mantine-Button-root {
+  padding-inline: 11px;
+}
+html.desk .desk-shell[data-side-rail] .desk-side :is(.desk-brand-name, .desk-search-btn > span, .desk-search-btn .mantine-Kbd-root, .nav-group, .desk-nav-item > span:not(.desk-nav-count), .desk-side-btn > span, .desk-side-cash .money, .mantine-Button-label, .mantine-Button-section[data-position='right']) {
+  transition: opacity var(--dur-1) ease;
+}
+html.desk .desk-shell[data-side-rail] .desk-side:not(:hover):not(:has(:focus-visible)) :is(.desk-brand-name, .desk-search-btn > span, .desk-search-btn .mantine-Kbd-root, .nav-group, .desk-nav-item > span:not(.desk-nav-count), .desk-side-btn > span, .desk-side-cash .money, .mantine-Button-label, .mantine-Button-section[data-position='right']) {
+  opacity: 0;
+}
+/* The strip: the chats' unread — a dot of a number at its icon's corner. */
+html.desk .desk-shell[data-side-rail] .desk-nav-item {
+  position: relative;
+}
+html.desk .desk-shell[data-side-rail] .desk-side:not(:hover):not(:has(:focus-visible)) .desk-nav-count {
+  position: absolute;
+  top: 2px;
+  left: 24px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 10px;
+}
+
+/* Р2: no screen bar over the chats (it still names the window); the chats from the window's top to its foot. */
+html.desk .page-shell:has(.wa-desk) {
+  --page-max: 100000px;
+  min-height: 0;
+  padding: var(--desk-side-gap);
+}
+html.desk .page-shell:has(.wa-desk) .desk-bar {
+  display: none;
+}
+
+/* Р3, Р4: one surface — the list and the chat in one frame, a hairline between them that the mouse pulls. */
+html.desk .wa-desk {
+  grid-template-columns: var(--wa-list-w, clamp(320px, 30%, 440px)) 1px minmax(0, 1fr);
+  gap: 0;
+  height: calc(100dvh - 2 * var(--desk-side-gap) - var(--desk-tabs-h, 0px));
+  border-radius: var(--desk-radius);
+  background: var(--app-card);
+  box-shadow: 0 0 0 1px var(--app-hairline);
+  overflow: hidden;
+}
+html.desk .wa-desk-list,
+html.desk .wa-desk-chat {
+  border: 0;
+  border-radius: 0;
+}
+html.desk .wa-list-line {
+  position: relative;
+  z-index: 3;
+  background: var(--app-hairline);
+  cursor: col-resize;
+  touch-action: none;
+  transition: background-color var(--dur-1) ease;
+}
+/* (A hand's width to catch, the line itself a hair.) */
+html.desk .wa-list-line::before {
+  content: '';
+  position: absolute;
+  inset: 0 -4px;
+}
+html.desk .wa-list-line:is(:hover, :focus-visible),
+html[data-wa-resizing] .wa-list-line {
+  outline: none;
+  background: var(--mantine-color-cobalt-5);
+}
+html.desk[data-wa-resizing],
+html.desk[data-wa-resizing] * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+html.desk .desk-twin .wa-desk {
+  grid-template-columns: var(--wa-list-w, minmax(240px, 300px)) 1px minmax(0, 1fr);
+  height: calc(100dvh - var(--twin-outer, 0px) - var(--twin-bar, 0px) - 2 * var(--desk-side-gap));
+}
+@media (max-width: 1100px) {
+  html.desk .wa-desk,
+  html.desk .desk-twin .wa-desk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html.desk .wa-list-line {
+    display: none;
+  }
+}
+
+/* Р5, С2, С7: the list's head as WhatsApp Web's — a bar the height of the chat's own (the title, the AI's count in a place of
+   its own, «＋», «⋮»), the search, one row of chips; 60 px bars on both sides. */
+html.desk .wa-chat-head,
+html.desk .wa-list-bar {
+  height: 60px;
+}
+html.desk .wa-list-head {
+  gap: 0;
+  padding: 0;
+}
+html.desk .wa-list-bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 16px;
+  background: var(--wa-bar);
+  box-shadow: 0 1px 0 var(--wa-bar-line);
+}
+html.desk .wa-list-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+html.desk .wa-list-study {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--app-fill);
+  color: var(--app-label-2);
+  font-size: 12px;
+}
+html.desk .wa-list-tools-end {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+html.desk .wa-list-search {
+  padding: 8px 12px 4px;
+}
+html.desk .wa-list-search .search-bar {
+  margin: 0;
+}
+html.desk .wa-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+html.desk .wa-chips::-webkit-scrollbar {
+  display: none;
+}
+html.desk .wa-chips .chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+html.desk .wa-chips-line {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  background: var(--app-hairline);
+}
+html.desk .wa-list-head .wa-reconnect {
+  margin: 0 12px 8px;
+}
+
+/* Р6: no chat open — the chat's own wall, and the keys that reach one. */
+html.desk .wa-desk-none {
+  background-color: var(--wa-wall-bg);
+  background-image: var(--wa-doodles);
+}
+html.desk .wa-none-keys {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--app-label-2);
+  font-size: 13px;
+}
+/* The list of keys («?»): WhatsApp's own under their heading. */
+html.desk .desk-keys-group {
+  margin: 12px 0 4px;
+  color: var(--app-label-2);
+  font-size: 12px;
+  font-weight: 600;
+}

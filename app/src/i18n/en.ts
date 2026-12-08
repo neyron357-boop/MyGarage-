@@ -2795,6 +2795,9 @@ export const en: typeof ru = {
     noFound: 'Nothing found',
     pick: 'Choose a chat',
     newChat: 'New chat',
+    // v1.57: WhatsApp Web's keys, the list's edge.
+    keys: { search: 'Search chats', chats: 'Chat above · below', unread: 'Mark as unread', esc: 'Cancel the reply · close the chat', type: 'A letter goes into the message' },
+    listWidth: 'Chat list width',
     newNumber: 'Message {{phone}}',
     notOnWa: 'This number is not on WhatsApp',
     message: 'Message',
