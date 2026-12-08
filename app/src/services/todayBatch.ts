@@ -3,7 +3,7 @@ import type { Lang } from '../domain/types';
 import { waDigits } from '../domain/whatsapp';
 import { logMessage } from './messages';
 import { markServiceTold } from './regularService';
-import { markBookingReminded, markDeclinedOffered, markFollowedUp, markMulkiyaReminded } from './today';
+import { markBookingReminded, markDeclinedOffered, markFollowedUp, markMulkiyaReminded, markStatementSent } from './today';
 import { queueWa, type OutItem } from './waOutbox';
 
 /*
@@ -43,6 +43,8 @@ export function markCustomerDone(task: Pick<Task, 'kind' | 'orderId' | 'vehicleI
   // v1.16: the cars' regular services due now — told, not said again until done again
   if (task.kind === 'service') return markServiceTold(task.customerId || undefined, task.vehicleIds ?? (task.vehicleId ? [task.vehicleId] : undefined));
   if (task.kind === 'mulkiya') return markMulkiyaReminded(task.vehicleId, task.expires);
+  // v1.58: Monday's statement of a company — not again this week
+  if (task.kind === 'statement') return markStatementSent(task.customerId);
   if (!task.orderId) return Promise.resolve();
   if (task.kind === 'declined') return markDeclinedOffered(task.orderId);
   if (task.kind === 'bookedTomorrow') return markBookingReminded(task.orderId);

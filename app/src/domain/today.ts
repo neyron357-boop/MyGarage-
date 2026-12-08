@@ -11,9 +11,9 @@ import type { Debt, Order, OrderItem, Reminder, Vehicle } from './types';
  * debt, and the customers to write to (how is the car, time for a service). Nothing is typed in — but the manager's
  * own reminders (v0.74): what he set for himself is due here on its day. v0.74 too: a car booked for today.
  */
-export type TaskKind = 'promised' | 'answer' | 'order' | 'pickup' | 'returnBy' | 'outsource' | 'collect' | 'debt' | 'followUp' | 'service' | 'booked' | 'reminder' | 'declined' | 'bookedTomorrow' | 'mulkiya' | 'reply';
+export type TaskKind = 'promised' | 'answer' | 'order' | 'pickup' | 'returnBy' | 'outsource' | 'collect' | 'debt' | 'followUp' | 'service' | 'booked' | 'reminder' | 'declined' | 'bookedTomorrow' | 'mulkiya' | 'reply' | 'statement';
 /** The kinds that are a message to the customer (a tap opens it, ready; × — not needed). */
-export const CUSTOMER_KINDS: TaskKind[] = ['followUp', 'service', 'declined', 'bookedTomorrow', 'mulkiya'];
+export const CUSTOMER_KINDS: TaskKind[] = ['followUp', 'service', 'declined', 'bookedTomorrow', 'mulkiya', 'statement'];
 
 export interface Task {
   kind: TaskKind;
@@ -108,7 +108,41 @@ export interface TodayInput {
    * chats as they are now, the rules of `needsAnswer`): since its time; late after an hour.
    */
   waiting?: WaitingIn[];
+  /** v1.58: the companies with invoices issued this month (services/today.ts `loadStatementsDue`) — Monday's «Выписка за месяц». */
+  statements?: StatementDue[];
   now?: string;
+}
+
+/** A company's invoices of this month, for its Monday statement (v1.58). */
+export interface StatementDue {
+  customerId: string;
+  /** YYYY-MM — the month of the invoices. */
+  month: string;
+  /** How many invoices in force, and their sum. */
+  count: number;
+  totalFils: number;
+  /** The Monday its statement was last sent or put aside (`Customer.statementSentFor`). */
+  sentFor?: string;
+}
+
+/** The Monday of the week of a day (YYYY-MM-DD). */
+export function mondayOf(day: string): string {
+  return shiftDay(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
+}
+/** Monday's statement shows from 8:00 Dubai. */
+const STATEMENT_AT_UTC = 'T04:00:00.000Z';
+
+/**
+ * v1.58 (the owner 09/12: «для инвойсов компании каждый понедельник… рекомендует отправить в группу компании клиента инвойсы
+ * стейтмент за текущий месяц, но не сразу, а после проверки»): every Monday, each company with invoices issued this month — one
+ * line «Выписка за месяц»; it stays the week until sent (after the manager looked at it in the statement's sheet) or put aside.
+ * Nothing goes by itself.
+ */
+export function statementTasks(list: StatementDue[], today: string): Task[] {
+  const monday = mondayOf(today);
+  return list
+    .filter((s) => s.count > 0 && s.month === today.slice(0, 7) && s.sentFor !== monday)
+    .map((s) => ({ kind: 'statement' as const, key: `statement:${s.customerId}:${monday}`, vehicleId: '', customerId: s.customerId, at: `${monday}${STATEMENT_AT_UTC}`, late: false, month: s.month, count: s.count, amountFils: s.totalFils }));
 }
 
 export interface WaitingIn {
@@ -276,6 +310,8 @@ export function todayTasks(input: TodayInput): Task[] {
     const n = declinedLines(p.items).length;
     if (n) tasks.push({ kind: 'declined', key: `declined:${o.id}`, orderId: o.id, vehicleId, customerId: o.customerId, at: addDays(o.closedAt, DECLINED_DAYS), late: false, count: n });
   }
+
+  if (input.statements) tasks.push(...statementTasks(input.statements, today));
 
   // Late first, then by time; the customers to write to after the cars on the ground.
   const rank = (t: Task) => (t.late ? 0 : CUSTOMER_KINDS.includes(t.kind) ? 2 : 1);

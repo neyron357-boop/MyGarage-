@@ -2316,7 +2316,7 @@ export const en: typeof ru = {
   },
   notify: {
     // v0.82: notification titles — a sign and what to do.
-    push: { answer: '📞 No answer from the customer', order: '📦 Parts to order', pickup: '🚚 Parts to collect', promised: '⏰ Promised to the customer', booked: '🚗 Booked — on the way', collect: '🔑 Ready — not collected', outsource: '🏭 Collect from outside', returnBy: '↩️ Return a part', debt: '💰 Debt overdue', reminder: '🔔 Reminder', followUp: '💬 Ask how the car is', service: '🛢 Invite for a service', declined: '🔁 Offer the declined work again', bookedTomorrow: '📅 Remind of tomorrow’s booking', mulkiya: '🪪 A customer’s Mulkiya expires', reply: '💬 A customer waits for an answer' },
+    push: { answer: '📞 No answer from the customer', order: '📦 Parts to order', pickup: '🚚 Parts to collect', promised: '⏰ Promised to the customer', booked: '🚗 Booked — on the way', collect: '🔑 Ready — not collected', outsource: '🏭 Collect from outside', returnBy: '↩️ Return a part', debt: '💰 Debt overdue', reminder: '🔔 Reminder', followUp: '💬 Ask how the car is', service: '🛢 Invite for a service', declined: '🔁 Offer the declined work again', bookedTomorrow: '📅 Remind of tomorrow’s booking', mulkiya: '🪪 A customer’s Mulkiya expires', reply: '💬 A customer waits for an answer', statement: '🧾 A company’s statement of the month' },
     pushDigest: '📋 Day plan',
     pushAgain: '📋 Still waiting',
     pushAway: '🌙 While you were away',
@@ -2364,6 +2364,7 @@ export const en: typeof ru = {
       bookedTomorrow: 'Remind of a booking',
       mulkiya: 'Mulkiya expires',
       reply: 'A customer waits for an answer',
+      statement: 'A company’s Monday statement',
       service: 'Invite for a service',
     },
     digestTitle: 'Today',
@@ -2509,6 +2510,7 @@ export const en: typeof ru = {
     bookedTomorrow: 'Tomorrow at {{time}} — remind the customer',
     mulkiya: 'Mulkiya until {{date}} — remind the customer',
     reply: '{{who}} waits for an answer · {{time}}',
+    statement: 'Company statement: {{month}} · invoices: {{n}}',
     replyVoice: '🎤 voice message',
     someone: 'A customer',
     writeAll: 'Message all · {{n}}',

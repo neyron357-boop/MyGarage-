@@ -5,7 +5,7 @@ import { addDays, dubaiDate, dubaiTime, formatDate, hoursBetween, nowIso } from 
 import { isAwaitingClient, itemTitle } from '../domain/items';
 import { accountDue, billingOf, payDayOf } from '../domain/debts';
 import { activeInvoice } from '../domain/invoice';
-import { declinedLines, DECLINED_DAYS, DECLINED_UNTIL, FOLLOW_UP_DAYS, SERVICE_DAYS, SERVICE_UNTIL, todayTasks, type OpenJob, type PastJob, type ServiceCarDue, type Task } from '../domain/today';
+import { declinedLines, DECLINED_DAYS, DECLINED_UNTIL, FOLLOW_UP_DAYS, mondayOf, SERVICE_DAYS, SERVICE_UNTIL, todayTasks, type OpenJob, type PastJob, type ServiceCarDue, type StatementDue, type Task } from '../domain/today';
 import { loadServicePlan, noticeTo, serviceChecks, serviceSaid, untold, type CarService } from './regularService';
 import type { Customer, Lang, Order, Reminder, Vehicle } from '../domain/types';
 import { formatKm } from '../domain/odometer';
@@ -41,7 +41,7 @@ export function openJobOf(b: OrderBundle): OpenJob {
  * the car?") and each car's last job (time for the next service). History from Eaglecart counts for
  * the service, not for "how is the car".
  */
-export async function loadPast(now = nowIso()): Promise<{ past: PastJob[]; vehicles: Map<string, Vehicle>; customers: Map<string, Customer>; service: ServiceCarDue[] }> {
+export async function loadPast(now = nowIso()): Promise<{ past: PastJob[]; vehicles: Map<string, Vehicle>; customers: Map<string, Customer>; service: ServiceCarDue[]; statements: StatementDue[] }> {
   const closed = await db.orders.where('stage').equals('closed').toArray();
   const since = addDays(now, -420);
   const recent = closed.filter((o) => (o.closedAt ?? o.updatedAt) >= since);
@@ -71,20 +71,25 @@ export async function loadPast(now = nowIso()): Promise<{ past: PastJob[]; vehic
     const byKm = kmOf.get(o.id);
     return (days >= SERVICE_DAYS - 1 && days <= SERVICE_UNTIL + 1) || (days >= DECLINED_DAYS - 1 && days <= DECLINED_UNTIL + 1) || (!!byKm && byKm.dueAt <= now && days >= SERVICE_MIN_DAYS - 1);
   });
-  const [items, customers, vehicles, plan] = await Promise.all([
+  const [items, customers, vehicles, plan, statements] = await Promise.all([
     wanted.length ? db.items.where('orderId').anyOf(wanted.map((o) => o.id)).toArray() : [],
     db.customers.bulkGet([...new Set(recent.map((o) => o.customerId))]),
     db.vehicles.bulkGet([...new Set(recent.map((o) => o.vehicleId))]),
     // v1.16: the cars' regular services due within the week, not told — the customer reachable, the car not here
     loadServicePlan({ now }).catch(() => [] as CarService[]),
+    // v1.58: the companies' invoices of this month — Monday's statement
+    loadStatementsDue(now).catch(() => [] as StatementDue[]),
   ]);
+  const stated = statements.length ? await db.customers.bulkGet(statements.map((x) => x.customerId)) : [];
   const byOrder = new Map<string, PastJob['items']>();
   for (const i of items) byOrder.set(i.orderId, [...(byOrder.get(i.orderId) ?? []), i]);
   const phone = new Map(customers.filter((c): c is Customer => !!c).map((c) => [c.id, !!(c.phone || c.whatsapp)]));
   return {
+    statements,
     past: recent.map((o) => ({ order: o, items: byOrder.get(o.id) ?? [], hasPhone: phone.get(o.customerId) ?? false, ...(kmOf.has(o.id) ? { km: kmOf.get(o.id) } : {}) })),
     vehicles: new Map(vehicles.filter((v): v is Vehicle => !!v).map((v) => [v.id, v])),
-    customers: new Map(customers.filter((c): c is Customer => !!c).map((c) => [c.id, c])),
+    // (and the companies of Monday's statements — their cars may still be here, no job of theirs closed)
+    customers: new Map([...customers, ...stated].filter((c): c is Customer => !!c).map((c) => [c.id, c])),
     service: untold(plan)
       .filter((c) => !!noticeTo(c.customer))
       .map((c) => ({
@@ -115,6 +120,7 @@ export function tasksFor(bundles: OrderBundle[], past: Awaited<ReturnType<typeof
     alertHours: s?.boardAlertHours ?? 24,
     reminders,
     ...(past?.service ? { service: past.service } : {}),
+    ...(past?.statements ? { statements: past.statements } : {}),
     // v1.49 (AI audit Н11): customers who wait for an answer in WhatsApp
     waiting,
     now,
@@ -148,6 +154,36 @@ export function customerMessage(task: Pick<Task, 'kind' | 'at' | 'kmNow' | 'kmAt
     default:
       return mapsUrl?.trim() ? { tpl: 'reviewRequest', vars: { link: mapsUrl.trim() } } : { tpl: 'followUp', vars: {} };
   }
+}
+
+/**
+ * v1.58: the companies with invoices in force issued this month (Dubai), for Monday's «Выписка за месяц» — how many and their sum,
+ * and the Monday its statement was last sent. A company the garage cannot write to (no group, no number) — none. Only the
+ * invoices of this month are read (by the index of the day issued), never the whole table.
+ */
+export async function loadStatementsDue(now = nowIso()): Promise<StatementDue[]> {
+  const month = dubaiDate(now).slice(0, 7);
+  const start = new Date(Date.parse(`${month}-01T00:00:00+04:00`)).toISOString();
+  const invoices = (await db.invoices.where('issuedAt').aboveOrEqual(start).toArray()).filter((i) => i.type !== 'credit_note' && i.status === 'issued');
+  if (!invoices.length) return [];
+  const orders = await db.orders.bulkGet([...new Set(invoices.map((i) => i.orderId))]);
+  const whose = new Map(orders.filter((o): o is Order => !!o).map((o) => [o.id, o.customerId]));
+  const customers = await db.customers.bulkGet([...new Set(whose.values())]);
+  const companies = new Map(customers.filter((c): c is Customer => !!c && c.type === 'company' && !c.archivedAt && !!(c.waGroup?.chat || c.whatsapp || c.phone)).map((c) => [c.id, c]));
+  const by = new Map<string, StatementDue>();
+  for (const i of invoices) {
+    const c = companies.get(whose.get(i.orderId) ?? '');
+    if (!c) continue;
+    const s = by.get(c.id) ?? by.set(c.id, { customerId: c.id, month, count: 0, totalFils: 0, ...(c.statementSentFor ? { sentFor: c.statementSentFor } : {}) }).get(c.id)!;
+    s.count++;
+    s.totalFils += i.totalFils;
+  }
+  return [...by.values()];
+}
+
+/** Monday's statement sent (or not needed, v1.58): not said again this week. */
+export async function markStatementSent(customerId: string, now = nowIso()): Promise<void> {
+  if (customerId) await db.customers.update(customerId, { statementSentFor: mondayOf(dubaiDate(now)) });
 }
 
 /** "How is the car?" asked (or not needed): the job leaves the Today list. */

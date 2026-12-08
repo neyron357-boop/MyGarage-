@@ -124,6 +124,11 @@ export interface Customer {
   billing?: 'now' | 'month';
   /** On account: the day of the next month a month is due by (none — 15). */
   payDay?: number;
+  /**
+   * v1.58 (the owner 09/12: «каждый понедельник… отправить в группу компании инвойсы стейтмент, но после проверки»): the Monday
+   * (YYYY-MM-DD) whose «Выписка за месяц» in «Сегодня» was sent or not needed — not said again that week.
+   */
+  statementSentFor?: string;
   createdAt: string;
   archivedAt?: string;
 }

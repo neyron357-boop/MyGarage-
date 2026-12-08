@@ -13,6 +13,7 @@ import {
   IconChevronRight,
   IconClock,
   IconDroplet,
+  IconFileInvoice,
   IconHourglassHigh,
   IconKey,
   IconLicense,
@@ -54,6 +55,7 @@ import { useAutoAnimate } from '../../ui/motion';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
 import { useDueLabel } from '../job/Due';
 import { ReminderSheet } from '../notify/ReminderSheet';
+import { StatementSheet } from '../money/Statement';
 
 const NONE: Supplier[] = [];
 const NO_REMINDERS: Reminder[] = [];
@@ -77,6 +79,8 @@ export const TASK_META: Record<TaskKind, { icon: Icon; color: string }> = {
   mulkiya: { icon: IconLicense, color: 'teal' },
   // v1.49 (AI audit Н11): a customer waits for the garage's answer in WhatsApp
   reply: { icon: IconMessageQuestion, color: 'green' },
+  // v1.58: Monday — a company's statement of the month to its group
+  statement: { icon: IconFileInvoice, color: 'indigo' },
 };
 const META = TASK_META;
 
@@ -130,6 +134,8 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
   const counted = tasks.filter((x) => x.late || !CUSTOMER_KINDS.includes(x.kind)).length;
   useEffect(() => setBadge(counted), [counted]);
   const [snoozing, setSnoozing] = useState<Task | null>(null);
+  // v1.58: Monday's statement of a company — its sheet, to look at before it goes to the company's group
+  const [stating, setStating] = useState<{ task: Task; chat?: string } | null>(null);
 
   const byOrder = new Map(bundles.map((b) => [b.order.id, b]));
   const vehicleOf = (task: Task) => byOrder.get(task.orderId ?? '')?.vehicle ?? past?.vehicles.get(task.vehicleId);
@@ -178,6 +184,8 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
         return t('today.mulkiya', { date: formatDate(task.expires) });
       case 'reply':
         return t('today.reply', { who: task.who || t('today.someone'), time: shortDuration(hoursBetween(task.at), lang) });
+      case 'statement':
+        return t('today.statement', { month: monthLong(task.month ?? '', lang), n: task.count ?? 0 });
     }
   };
 
@@ -211,7 +219,7 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
   const fleetLine = (task: Task) => task.kind === 'service' && !task.vehicleId;
   const fleets = waCan() ? tasks.filter((task) => fleetLine(task) && task.customerId && !!customerOf(task) && !!noticeTo(customerOf(task)!)) : [];
   const batch: TodayMessage[] = waCan()
-    ? tasks.filter((task) => CUSTOMER_KINDS.includes(task.kind) && !fleetLine(task)).flatMap((task) => {
+    ? tasks.filter((task) => CUSTOMER_KINDS.includes(task.kind) && !fleetLine(task) && task.kind !== 'statement').flatMap((task) => {
         const ready = prepare(task);
         const phone = ready?.customer.whatsapp || ready?.customer.phone;
         if (!ready || !phone) return [];
@@ -272,6 +280,8 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
     setOpen(false);
     // v1.49: the customer's chat — their words, the answer, «Черновик ответа» above the field
     if (task.kind === 'reply' && task.chat) return navigate(chatPath(task.chat));
+    // v1.58: the statement of the month with its invoices — looked at in its sheet, sent from there into the company's group
+    if (task.kind === 'statement') return setStating({ task, chat: customerOf(task)?.waGroup?.chat });
     // v1.16: a company's cars due — its page of «Сервис по графику» (each car, and one message for them all)
     if (task.kind === 'service' && ((task.count ?? 1) > 1 || !task.vehicleId)) navigate(`/service?customer=${task.customerId}`);
     else if (isCustomer(task)) write(task);
@@ -331,6 +341,11 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
                     {task.kind === 'reply' && (
                       <span className="today-note-sub" data-today-reply>
                         <span className="today-note-who">{task.text ? `«${task.text}»` : t('today.replyVoice')}</span>
+                      </span>
+                    )}
+                    {task.kind === 'statement' && (
+                      <span className="today-note-sub" data-today-statement>
+                        <span className="today-note-who">{[whoOf(task), customerOf(task)?.waGroup?.name].filter((x): x is string => !!x).map(keepTogether).join(` ·${NBSP}`)}</span>
                       </span>
                     )}
                     {v && (
@@ -394,6 +409,18 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
               ))}
             </div>
           </Modal>
+        )}
+      </SheetFor>
+      <SheetFor value={stating}>
+        {(v, o) => (
+          <StatementSheet
+            customerId={v.task.customerId}
+            opened={o}
+            onClose={() => setStating(null)}
+            period={{ from: `${v.task.month ?? dubaiDate().slice(0, 7)}-01`, to: dubaiDate() }}
+            {...(v.chat ? { chat: v.chat } : {})}
+            onSent={() => void markDone(v.task)}
+          />
         )}
       </SheetFor>
       {send && (

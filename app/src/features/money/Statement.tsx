@@ -60,11 +60,13 @@ export interface StatementSheetProps {
   period?: { from: string; to: string };
   /** Opened from a chat's «＋»: it goes into that chat. */
   chat?: string;
+  /** v1.58: sent (Monday's statement in «Сегодня» — it leaves the list). */
+  onSent?: () => void;
 }
 
 const KINDS: Kind[] = ['due', 'month', 'year', 'all', 'custom'];
 
-export function StatementSheet({ customerId, opened, onClose, orderId, day, period: preset, chat }: StatementSheetProps) {
+export function StatementSheet({ customerId, opened, onClose, orderId, day, period: preset, chat, onSent }: StatementSheetProps) {
   const { t } = useTranslation();
   const { run, busy } = useAction();
   const book = useAction();
@@ -301,6 +303,7 @@ export function StatementSheet({ customerId, opened, onClose, orderId, day, peri
           onClose={() => setSend(null)}
           onSent={() => {
             setSend(null);
+            onSent?.();
             onClose();
           }}
         />

@@ -18,7 +18,7 @@ import type { Reminder } from './types';
  */
 
 /** Every kind of «Сегодня» can be notified of. In the order the settings and the summary show them. */
-export const NOTIFY_KINDS: TaskKind[] = ['answer', 'order', 'pickup', 'promised', 'booked', 'collect', 'outsource', 'returnBy', 'debt', 'reminder', 'followUp', 'service', 'declined', 'bookedTomorrow', 'mulkiya', 'reply'];
+export const NOTIFY_KINDS: TaskKind[] = ['answer', 'order', 'pickup', 'promised', 'booked', 'collect', 'outsource', 'returnBy', 'debt', 'reminder', 'followUp', 'service', 'declined', 'bookedTomorrow', 'mulkiya', 'reply', 'statement'];
 
 export interface NotifyRule {
   on: boolean;
@@ -97,6 +97,8 @@ export const KIND_TIME: Record<TaskKind, KindTime> = {
   mulkiya: 'since',
   // v1.49 (AI audit Н11): a customer waits for the garage's answer — since their message
   reply: 'since',
+  // v1.58: Monday's statement of a company's month
+  statement: 'since',
 };
 
 /**
@@ -128,6 +130,8 @@ export const DEFAULT_RULES: Record<TaskKind, NotifyRule> = {
   mulkiya: { on: true, after: 0, every: 0, when: 'plan' },
   // v1.49: said once, when it shows in «Сегодня» (15 minutes after the customer's message): forgotten, not new
   reply: { on: true, after: 0, every: 0, when: 'now' },
+  // v1.58: a line of Monday's plan of the day, not a notification of its own
+  statement: { on: true, after: 0, every: 0, when: 'plan' },
 };
 export const DEFAULT_NEWS: Record<NewsKind, boolean> = { answer: true, prices: true, payment: true, request: true, stock: true };
 
