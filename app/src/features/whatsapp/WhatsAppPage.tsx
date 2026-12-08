@@ -1,17 +1,18 @@
 import { ActionIcon, Button, Group, Kbd, Loader, Menu, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconBrandWhatsapp, IconBriefcase, IconCar, IconHome, IconPinFilled, IconPinnedOff, IconChevronLeft, IconCircle, IconCircleCheckFilled, IconCloudOff, IconListCheck, IconSearch, IconStarFilled, IconTag, IconTool, IconArchive, IconCopy, IconDotsVertical, IconExternalLink, IconLayoutColumns, IconVolume, IconMessageCircle, IconMessagePlus, IconPhone, IconPin, IconPlus, IconServer, IconSettings, IconTruck, IconUser, IconUserPlus, IconUsers, IconVolumeOff, type Icon } from '@tabler/icons-react';
+import { allowWaNotices, setWaAlerts, useWaAlerts } from './waAlerts';
+import { IconBrandWhatsapp, IconBriefcase, IconCar, IconHome, IconPinFilled, IconPinnedOff, IconChevronLeft, IconCircle, IconCircleCheckFilled, IconCloudOff, IconListCheck, IconSearch, IconStarFilled, IconTag, IconTool, IconArchive, IconBell, IconCopy, IconDotsVertical, IconExternalLink, IconLayoutColumns, IconVolume, IconMessageCircle, IconMessagePlus, IconPhone, IconPin, IconPlus, IconServer, IconSettings, IconTruck, IconUser, IconUserPlus, IconUsers, IconVolumeOff, IconX, type Icon } from '@tabler/icons-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
-import { dayShort, dubaiDate, dubaiTime } from '../../domain/dates';
+import { dubaiTime } from '../../domain/dates';
 import { CAR_MAKES, POPULAR_MAKES } from '../../domain/carCatalog';
 import type { KnownMake } from '../../domain/chatStudy';
 import { formatPhone } from '../../domain/phone';
 import { aiRoleOf, orderChats, CHAT_FOLDERS, CHAT_SIDES, chatPath, chatRole, chatTitle, filterChats, folderChats, folderCounts, NO_ROLES, ownChats, personalChats, sideCounts, WA_TAGS, waDigits, whoOf, type ChatFolder, type ChatSide, type WaChat, type WaTag, type Who, type WhoKind } from '../../domain/whatsapp';
 import type { Supplier } from '../../domain/types';
 import { whatsappUrl } from '../../services/messages';
-import { chatOp, loadChatRoles, loadChats, loadPeople, numberOnWa, refreshWa, searchWaMessages, tagChats, waCan, waDrafts, waReady, type WaChatOp, type WaStore } from '../../services/whatsapp';
+import { chatOp, chatPresence, waFileBlob, waFileSrc, type WaPresence, loadChatRoles, loadChats, loadPeople, numberOnWa, refreshWa, searchWaMessages, tagChats, waCan, waDrafts, waReady, type WaChatOp, type WaStore } from '../../services/whatsapp';
 import type { WaMessage } from '../../domain/whatsapp';
 import { useOpenBeside } from '../../ui/deskTwin';
 import { openTab } from '../../ui/deskTabs';
@@ -29,6 +30,9 @@ import { DeskMenu, useDesk, type DeskMenuItem } from '../../ui/desk';
 import { useAction, useErrorText, useLang, useScreenLiveQuery } from '../../ui/hooks';
 import { customerLineText, useCustomerLine } from '../customers/CustomerLine';
 import { lineIsEmpty } from '../../domain/customerLine';
+import { chatJobs } from '../../services/chatJobs';
+import { showPdf } from '../../ui/PdfViewer';
+import { CustomerLineOf } from '../customers/CustomerLine';
 import { customerOfGroup } from '../../services/chatJobs';
 import { LazySheet } from '../../ui/lazy';
 import { useMoreRows } from '../../ui/moreRows';
@@ -40,6 +44,7 @@ import { ChatThread } from './ChatThread';
 import type { QuickFor } from './ChatQuick';
 import { useWaDeskKeys, waDeskList } from './waKeys';
 import { readListW, WaListLine } from './WaListLine';
+import { ChatJobsBlock, ChatMediaBlock, ChatSearch, FoundWords, keepSide, readSide, SidePanel, useWhen, type SideMode } from './ChatSide';
 import { ChatHead, LastLine, replyTime, SupplierProfile, useWaPeople, useWaPictureView, WaAvatar, WhoTag } from './WaParts';
 
 /*
@@ -50,20 +55,6 @@ import { ChatHead, LastLine, replyTime, SupplierProfile, useWaPeople, useWaPictu
  */
 
 /** When a chat last spoke: the time today, «Вчера», the date before that. */
-function useWhen() {
-  const { t } = useTranslation();
-  return useCallback(
-    (ms: number) => {
-      if (!ms) return '';
-      const iso = new Date(ms).toISOString();
-      if (dubaiDate(iso) === dubaiDate()) return dubaiTime(iso);
-      const d = dayShort(iso);
-      return d.word ? t(`common.${d.word}`) : d.text;
-    },
-    [t],
-  );
-}
-
 /* ---------- What stands in the way ---------- */
 
 /** Not ready: what it is, in a line, and its one button — none when WhatsApp is linked and working. */
@@ -230,22 +221,6 @@ const ChatRow = memo(function ChatRow({ c, who, role, byAi, makes, top, when, ac
     />
   );
 });
-
-/** A found message's words around the first place the search's words are, those words marked (v1.57.1, С4). */
-function FoundWords({ text, q }: { text: string; q: string }) {
-  const words = q.trim();
-  const at = words ? text.toLowerCase().indexOf(words.toLowerCase()) : -1;
-  if (at < 0) return <>{text.slice(0, 120)}</>;
-  const from = Math.max(0, at - 30);
-  return (
-    <>
-      {from > 0 ? '…' : ''}
-      {text.slice(from, at)}
-      <mark className="wa-found-hit">{text.slice(at, at + words.length)}</mark>
-      {text.slice(at + words.length, at + words.length + 90)}
-    </>
-  );
-}
 
 /** The statuses a chat can be given by hand, each with its symbol (v0.81). */
 const TAG_ICON: Record<WaTag, Icon> = { customer: IconUser, supplier: IconTruck, service: IconTool, work: IconBriefcase };
@@ -518,6 +493,7 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
     return () => el.removeEventListener('scroll', on);
   }, [desk, screen]);
   // «Выбрать» (v0.81): several picked, one status to all of them.
+  const alertsNow = useWaAlerts();
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [tagging, setTagging] = useState(false);
@@ -726,6 +702,21 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
                   </Menu.Item>
                   <Menu.Item leftSection={<IconSettings size={18} />} data-route={'/whatsapp/setup'} onClick={() => navigate('/whatsapp/setup')} data-wa-setup-btn>
                     {t('wa.setup')}
+                  </Menu.Item>
+                  {/* М2 (v1.58.2): on this computer — a sound, a Windows notification of customers and suppliers while the window is away. */}
+                  <Menu.Divider />
+                  <Menu.Item leftSection={alertsNow.sound ? <IconVolume size={18} /> : <IconVolumeOff size={18} />} onClick={() => setWaAlerts({ sound: !alertsNow.sound })} data-wa-alert-sound>
+                    {alertsNow.sound ? t('wa.alerts.soundOff') : t('wa.alerts.soundOn')}
+                  </Menu.Item>
+                  <Menu.Item
+                    leftSection={<IconBell size={18} />}
+                    onClick={() => {
+                      if (alertsNow.notice) setWaAlerts({ notice: false });
+                      else void allowWaNotices().then((ok) => !ok && notifications.show({ color: 'orange', message: t('wa.alerts.denied') }));
+                    }}
+                    data-wa-alert-notice
+                  >
+                    {alertsNow.notice ? t('wa.alerts.noticeOff') : t('wa.alerts.noticeOn')}
                   </Menu.Item>
                 </Menu.Dropdown>
               </Menu>
@@ -1010,6 +1001,19 @@ function NewChatSheet({ opened, onClose, people, onOpen }: { opened: boolean; on
 
 /** The chat's card: the person, the number, and where they are in the garage — or a way to add them. */
 function ChatInfoSheet({ c, who, title, opened, onClose }: { c: Pick<WaChat, 'id' | 'phone' | 'group' | 'name'>; who?: Who; title: string; opened: boolean; onClose: () => void }) {
+  return (
+    <Modal opened={opened} onClose={onClose} title={title}>
+      <ChatInfoBody c={c} who={who} title={title} onDone={onClose} />
+    </Modal>
+  );
+}
+
+/**
+ * A chat's card: its picture, whose it is, what the garage knows of it, what can be done. On a phone — a sheet; on a PC — the
+ * panel beside the chat (v1.58.1, the WhatsApp audit М1: «писать и смотреть на неё одновременно»), with `more` under it.
+ */
+function ChatInfoBody({ c, who, title, onDone, more }: { c: Pick<WaChat, 'id' | 'phone' | 'group' | 'name'>; who?: Who; title: string; onDone: () => void; more?: React.ReactNode }) {
+  const onClose = onDone;
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { run } = useAction();
@@ -1051,7 +1055,7 @@ function ChatInfoSheet({ c, who, title, opened, onClose }: { c: Pick<WaChat, 'id
     </button>
   );
   return (
-    <Modal opened={opened} onClose={onClose} title={title}>
+    <>
       <Stack gap="md" align="center">
         <button type="button" className="wa-avatar-btn" aria-label={t('wa.picture')} onClick={() => openPicture(c, title)} data-wa-card-pic>
           <WaAvatar id={c.id} name={title} group={c.group} size={84} />
@@ -1085,12 +1089,36 @@ function ChatInfoSheet({ c, who, title, opened, onClose }: { c: Pick<WaChat, 'id
           {phone && tile('app', IconExternalLink, 'teal', t('wa.openApp'), () => window.open(whatsappUrl(phone, ''), '_blank', 'noopener'))}
         </div>
       </Stack>
+      {more}
       <CustomerModal opened={adding === 'customer'} onClose={() => setAdding(null)} initial={{ name: shownName, phone, whatsapp: phone }} onSaved={(saved) => go(`/customers/${saved.id}`)} onPick={(found) => go(`/customers/${found.id}`)} />
       <SupplierSheet opened={adding === 'supplier'} supplier={adding === 'supplier' ? ({ name: shownName, phone } as Partial<Supplier>) : null} onClose={() => setAdding(null)} onSaved={() => setAdding(null)} onExisting={() => setAdding(null)} />
       <LazySheet opened={tagging}>{(o) => <TagSheet opened={o} onClose={() => setTagging(false)} n={1} onTag={tagOne} />}</LazySheet>
       {pictureView}
-    </Modal>
+    </>
   );
+}
+
+/** П7: «печатает…» or «в сети» of the chat on a PC's screen — asked every 3 s while the window is in front, as WhatsApp Web shows it. */
+function usePresence(chatId: string | undefined, on: boolean): WaPresence | null {
+  const [p, setP] = useState<{ chat: string; at: WaPresence } | null>(null);
+  useEffect(() => {
+    if (!on || !chatId) return undefined;
+    let live = true;
+    let timer = 0;
+    const ask = () => {
+      if (document.visibilityState === 'visible')
+        void chatPresence(chatId)
+          .then((at) => live && setP(at ? { chat: chatId, at } : null))
+          .catch(() => live && setP(null));
+      timer = window.setTimeout(ask, 3000);
+    };
+    ask();
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [chatId, on]);
+  return p && p.chat === chatId ? p.at : null;
 }
 
 /** A chat's name and who it is, however it was opened: from the list, or by a number that has no chat yet. */
@@ -1146,6 +1174,19 @@ export function WhatsAppPage() {
   );
   const [adding, setAdding] = useState(false);
   const [info, setInfo] = useState(false);
+  // A PC's panel beside the chat (v1.58.1): the contact's card or the chat's search — it stays as another chat is chosen.
+  const [side, setSideState] = useState<SideMode | null>(() => (desk ? readSide() : null));
+  const setSide = (v: SideMode | null) => {
+    keepSide(v);
+    setSideState(v);
+  };
+  const sideRef = useRef(side);
+  sideRef.current = side;
+  const openInfo = () => (desk ? setSide(sideRef.current === 'info' ? null : 'info') : setInfo(true));
+  const presence = usePresence(chatId, desk && ready && !!chatId && !chatId.endsWith('@broadcast'));
+  // П2: a customer's newest job — «Заказ №…» in the chat's head, one click.
+  const topJob = useScreenLiveQuery(async () => (desk && quick?.customerId ? ((await chatJobs(quick.customerId)).jobs[0]?.order ?? null) : null), [desk, quick?.customerId]);
+  const [muting, setMuting] = useState(false);
 
   // The chats: read when WhatsApp is ready, and again whenever this screen comes back to the front.
   useEffect(() => {
@@ -1211,7 +1252,9 @@ export function WhatsAppPage() {
   // v1.54 (the status audit, С6): a customer's chat (their number, or a company's own group) — their line: what they owe and for which
   // month, their cars here and what we wait for; nothing to say — whose chat and the number, as before.
   const cline = useCustomerLine(quick?.customerId);
-  const headLine = cline && !lineIsEmpty(cline) ? customerLineText(cline, lang, t) : plainLine;
+  const baseLine = cline && !lineIsEmpty(cline) ? customerLineText(cline, lang, t) : plainLine;
+  // П7: «печатает…» over the line while WhatsApp says so; «в сети» before it.
+  const headLine = presence?.typing ? t(`wa.pane.${presence.typing}`) : presence?.online ? [t('wa.pane.online'), baseLine].filter(Boolean).join(' · ') : baseLine;
   const eyebrow = s.status?.me && ready ? formatPhone(`+${s.status.me.phone}`) : undefined;
   // A PC (v1.57, WhatsApp audit Р4): the list as wide as the hand made it — the line between it and the chat is pulled.
   const deskRef = useRef<HTMLDivElement>(null);
@@ -1226,7 +1269,31 @@ export function WhatsAppPage() {
       setUnreadMark(id, true);
       navigate('/whatsapp', { replace: true });
     },
+    searchChat: () => setSide('search'),
+    closeSide: () => {
+      if (!sideRef.current) return false;
+      setSide(null);
+      return true;
+    },
   });
+  const row = face && chatId ? s.chats.find((c) => c.id === chatId) : undefined;
+  const mute = () =>
+    void (async () => {
+      if (!row || muting) return;
+      setMuting(true);
+      const r = await chatOp(row.id, row.muted ? 'unmute' : 'mute').finally(() => setMuting(false));
+      if (!r.ok) notifications.show({ color: 'orange', message: t('wa.menu.failed') });
+    })();
+  // A document of the panel's: a PDF in the app's own viewer, anything else beside the app.
+  const openDoc = (m: WaMessage) => {
+    if (/pdf/i.test(m.file?.mime ?? '') || /\.pdf$/i.test(m.file?.name ?? '')) {
+      showPdf(waFileBlob(m).then((f) => (f ? { blob: f, filename: f.name || 'document.pdf' } : undefined)), m.file?.name?.replace(/\.pdf$/i, ''));
+      return;
+    }
+    const src = waFileSrc(m.id);
+    if (src) window.open(src, '_blank', 'noopener');
+  };
+  const jump = (m: WaMessage) => window.dispatchEvent(new CustomEvent('mg-wa-jump', { detail: { chat: m.chat, id: m.id, t: m.t } }));
   const sheets = (
     <>
       <LazySheet opened={adding}>{(o) => <NewChatSheet opened={o} onClose={() => setAdding(false)} people={people} onOpen={openNumber} />}</LazySheet>
@@ -1242,7 +1309,7 @@ export function WhatsAppPage() {
         {gate ? reconnect : null}
         {gate ?? (
           // Narrow (an iPad upright, v0.84): the list or the chat, one at a time — «‹» in the chat's head back to the list.
-          <div className="wa-desk" data-open={chatId ? true : undefined} ref={deskRef} style={listW ? ({ '--wa-list-w': `${listW}px` } as React.CSSProperties) : undefined}>
+          <div className="wa-desk" data-open={chatId ? true : undefined} data-side={side && chatId ? side : undefined} ref={deskRef} style={listW ? ({ '--wa-list-w': `${listW}px` } as React.CSSProperties) : undefined}>
             <div className="wa-desk-list">
               <ChatList s={s} people={people} active={chatId} onOpen={openChat} onNew={ready ? () => setAdding(true) : undefined} top={reconnect} />
             </div>
@@ -1250,14 +1317,92 @@ export function WhatsAppPage() {
             <div className="wa-desk-chat">
               {face && chatId ? (
                 <>
-                  <div className="wa-chat-head">
-                    <button type="button" className="wa-icon-btn wa-desk-back tap" aria-label={t('common.back')} data-route={'/whatsapp'} onClick={() => navigate('/whatsapp')} data-wa-desk-back>
-                      <IconChevronLeft size={24} stroke={2} />
-                    </button>
-                    {/* Whose it is — in the line under the name, as on the phone (v0.87: not said twice). */}
-                    <ChatHead id={chatId} name={face.title} group={face.c.group} line={headLine} onOpen={() => setInfo(true)} size={40} />
+                  <div className="wa-chat-col">
+                    <div className="wa-chat-head">
+                      <button type="button" className="wa-icon-btn wa-desk-back tap" aria-label={t('common.back')} data-route={'/whatsapp'} onClick={() => navigate('/whatsapp')} data-wa-desk-back>
+                        <IconChevronLeft size={24} stroke={2} />
+                      </button>
+                      {/* Whose it is — in the line under the name, as on the phone (v0.87: not said twice). */}
+                      <ChatHead id={chatId} name={face.title} group={face.c.group} line={headLine} onOpen={openInfo} size={40} />
+                      {/* П2: the head's own actions, as WhatsApp Web's — a customer's job, the chat's search, «⋮». */}
+                      <div className="wa-head-tools" data-wa-head-tools>
+                        {topJob && (
+                          <Button size="compact-sm" variant="default" radius="xl" data-route={`/orders/${topJob.id}`} onClick={() => navigate(`/orders/${topJob.id}`)} data-wa-head-job>
+                            {t('wa.pane.job', { n: topJob.number })}
+                          </Button>
+                        )}
+                        {/* В2 (v1.58.2): the job's actions (estimate, invoice, a new job) — their own button, not «＋»'s files. */}
+                        <button
+                          type="button"
+                          className="wa-icon-btn tap"
+                          aria-label={t('wa.quick.title')}
+                          aria-haspopup="menu"
+                          onClick={(e) => {
+                            const r = e.currentTarget.getBoundingClientRect();
+                            window.dispatchEvent(new CustomEvent('mg-wa-quick', { detail: { chat: chatId, x: Math.round(r.right - 260), y: Math.round(r.bottom + 4) } }));
+                          }}
+                          data-wa-head-quick
+                        >
+                          <IconCar size={21} stroke={1.9} />
+                        </button>
+                        <button type="button" className="wa-icon-btn tap" aria-label={t('wa.pane.search')} data-active={side === 'search' || undefined} onClick={() => setSide(side === 'search' ? null : 'search')} data-wa-head-search>
+                          <IconSearch size={20} stroke={2} />
+                        </button>
+                        <Menu position="bottom-end" width={220} withinPortal>
+                          <Menu.Target>
+                            <button type="button" className="wa-icon-btn tap" aria-label={t('nav.more')} data-wa-head-more>
+                              <IconDotsVertical size={20} stroke={2} />
+                            </button>
+                          </Menu.Target>
+                          <Menu.Dropdown>
+                            <Menu.Item leftSection={<IconUser size={18} />} onClick={() => setSide('info')}>
+                              {t('wa.pane.info')}
+                            </Menu.Item>
+                            <Menu.Item leftSection={<IconSearch size={18} />} onClick={() => setSide('search')}>
+                              {t('wa.pane.search')}
+                            </Menu.Item>
+                            {row && (
+                              <Menu.Item leftSection={row.muted ? <IconVolume size={18} /> : <IconVolumeOff size={18} />} onClick={mute}>
+                                {t(row.muted ? 'wa.menu.unmute' : 'wa.menu.mute')}
+                              </Menu.Item>
+                            )}
+                            <Menu.Divider />
+                            <Menu.Item leftSection={<IconX size={18} />} onClick={() => navigate('/whatsapp', { replace: true })}>
+                              {t('wa.pane.closeChat')}
+                            </Menu.Item>
+                          </Menu.Dropdown>
+                        </Menu>
+                      </div>
+                    </div>
+                    <ChatThread key={chatId} chatId={chatId} title={face.title} group={face.c.group} people={people} desk quick={quick} who={face.who} phone={face.c.phone} />
                   </div>
-                  <ChatThread key={chatId} chatId={chatId} title={face.title} group={face.c.group} people={people} desk quick={quick} who={face.who} phone={face.c.phone} />
+                  {side === 'info' && (
+                    <SidePanel title={t('wa.pane.info')} onClose={() => setSide(null)}>
+                      <ChatInfoBody
+                        key={chatId}
+                        c={face.c}
+                        who={face.who}
+                        title={face.title}
+                        onDone={() => undefined}
+                        more={
+                          <>
+                            {quick?.customerId && (
+                              <section className="wa-side-part" data-wa-side-line>
+                                <CustomerLineOf customerId={quick.customerId} />
+                              </section>
+                            )}
+                            {quick?.customerId && <ChatJobsBlock customerId={quick.customerId} />}
+                            <ChatMediaBlock chatId={chatId} onDoc={openDoc} onVideo={(m) => waFileSrc(m.id) && window.open(waFileSrc(m.id), '_blank', 'noopener')} />
+                          </>
+                        }
+                      />
+                    </SidePanel>
+                  )}
+                  {side === 'search' && (
+                    <SidePanel title={t('wa.pane.search')} onClose={() => setSide(null)}>
+                      <ChatSearch chatId={chatId} onJump={jump} />
+                    </SidePanel>
+                  )}
                 </>
               ) : (
                 // v1.57 (WhatsApp audit Р6): no chat open — the chat's own wall, and the keys that reach a chat.

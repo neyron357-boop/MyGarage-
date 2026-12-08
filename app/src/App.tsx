@@ -84,6 +84,8 @@ import { NewsHere } from './features/notify/NewsHere';
 import { PdfViewerHost } from './ui/PdfViewer';
 import { WaNotices } from './features/whatsapp/WaNotices';
 import { WaConfirm } from './features/whatsapp/WaConfirm';
+import { useWaDeskAlerts } from './features/whatsapp/waAlerts';
+import { setWindowTitle } from './ui/windowTitle';
 import { useClientLockGuard } from './ui/clientLock';
 
 /** Every screen of the app, for a given location (the phone renders two at once while you go back). */
@@ -915,6 +917,7 @@ function DesktopShell() {
   // The computer's own layout (v0.41): every rule of it is under html.desk, which the phone never has.
   useDeskShell();
   useDeskWheel();
+  useWaDeskAlerts(t);
   const front = tabs.tabs.find((tab) => tab.id === tabs.active) ?? tabs.tabs[0];
   // The tab in front: its keys act (its own screen's, split or not), its scroll comes back, the window says its title.
   useLayoutEffect(() => {
@@ -926,7 +929,7 @@ function DesktopShell() {
   useEffect(() => forgetTwins(ids.split(',')), [ids]);
   useTabArrows();
   useEffect(() => {
-    if (front?.title) document.title = window.matchMedia('(display-mode: standalone)').matches ? front.title : `${front.title} — MyGarage`;
+    if (front?.title) setWindowTitle(window.matchMedia('(display-mode: standalone)').matches ? front.title : `${front.title} — MyGarage`);
   }, [front?.title, tabs.active]);
   const many = tabs.tabs.length > 1;
   useEffect(() => {

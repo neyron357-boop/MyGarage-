@@ -45,6 +45,7 @@ import { useDesk, useDeskHotkeys, useDeskPane } from './desk';
 import { deskTabs, noteTab, useDeskTab } from './deskTabs';
 import { onCelebrate, useAutoAnimate, useRolling } from './motion';
 import { createPortal } from 'react-dom';
+import { setWindowTitle } from './windowTitle';
 
 /* ---------------- Toasts ---------------- */
 
@@ -430,7 +431,7 @@ function DeskBar({ title, back, right, subtitle, eyebrow }: HeaderProps) {
     if (deskTabs().active !== tab) return;
     const alone = window.matchMedia('(display-mode: standalone)').matches;
     const next = text ? (alone ? text : `${text} — MyGarage`) : 'MyGarage';
-    if (document.title !== next) document.title = next;
+    setWindowTitle(next);
   });
   useEffect(() => {
     let shown = '';

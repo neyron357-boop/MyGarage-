@@ -158,8 +158,15 @@ async function playServer(page, phase) {
         // v1.57.1: the messages' words searched; a chat's own menu (pin, mute, archive).
         if (path === 'search') {
           const q = String(init.query.q).toLowerCase();
-          return { messages: Object.values(world.messages).flat().filter((m) => (m.text || '').toLowerCase().includes(q)).sort((a, b) => b.t - a.t).slice(0, 30) };
+          const pool = init.query.chat ? (world.messages[init.query.chat] ?? []) : Object.values(world.messages).flat();
+          return { messages: pool.filter((m) => (m.text || '').toLowerCase().includes(q)).sort((a, b) => b.t - a.t).slice(0, 30) };
         }
+        // v1.58.1: a chat's photos, documents and links; whether the other side types.
+        if (path === 'chat-media') {
+          const list = (world.messages[init.query.chat] ?? []).filter((m) => ['image', 'video', 'document'].includes(m.type) || (m.type === 'chat' && /https?:\/\//.test(m.text)));
+          return { messages: [...list].sort((a, b) => b.t - a.t) };
+        }
+        if (path === 'presence') return world.presence?.[init.query.chat] ?? { online: false, typing: null };
         if (path === 'chat-op') {
           const { chat: id, op } = init.body;
           const c = world.chats.find((x) => x.id === id);
@@ -174,6 +181,10 @@ async function playServer(page, phase) {
         }
         if (path === 'outbox') return { ok: true, items: init.method === 'POST' ? init.body.items.map((x) => ({ key: x.key, state: 'sent', at: Date.now(), title: x.title })) : [], queued: 0, failed: 0, sent: 0 };
         if (path === 'delete') return { ok: true, msg: null };
+        // v1.58.2: a reaction, an edit of ours, «удалить у себя»; a group's people.
+        if (path === 'react' || path === 'delete-me') return { ok: true };
+        if (path === 'edit') return { ok: true };
+        if (path === 'participants') return { people: [{ id: '971501112233@c.us', name: 'Rashid' }, { id: '971504445566@c.us', name: 'Omar' }] };
         if (path === 'send' || path === 'file') {
           const chatId = path === 'send' ? init.body.chat : init.query.chat;
           const type = path === 'send' ? 'chat' : init.query.voice ? 'ptt' : init.query.doc ? 'document' : /^image/.test(init.file.type) ? 'image' : 'document';
@@ -518,8 +529,23 @@ let current = null;
     await settle(500);
     check(/прервана/.test(await top().locator('[data-wa-voice-review]').innerText()), 'v0.84: interrupted — «Запись прервана», kept to listen, send or delete');
     check((await page.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'file').length, asked3)) === 0, 'v0.84: … nothing sent by itself');
-    await top().locator('[data-wa-voice-drop]').click();
+    // v1.58.2 (the owner: «вместо голосового — его текст, переписанный качественно»): «Текстом» — the AI's clean words in the
+    // field, the recording gone, nothing sent until «Отправить».
+    await page.evaluate(async () => {
+      const { setAiTransport } = await import('/src/services/ai.ts');
+      setAiTransport(async (p) => {
+        if (p === 'dictate') return { message: 'Добрый день! Машина будет готова завтра к 12:00.', text: 'ну короче машина завтра к двенадцати' };
+        throw new Error('not played');
+      });
+    });
+    await top().locator('[data-wa-voice-text]').click();
     await top().locator('[data-wa-voice-review]').waitFor({ state: 'detached' });
+    check((await top().locator('[data-wa-field]').inputValue()) === 'Добрый день! Машина будет готова завтра к 12:00.', 'v1.58.2: «Текстом» — the recording rewritten clean, in the field');
+    check((await page.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'file' || a.path === 'send').length, asked3)) === 0, 'v1.58.2: … nothing sent by itself');
+    await top().locator('[data-wa-field]').fill('');
+    await page.evaluate(async () => (await import('/src/services/ai.ts')).setAiTransport(undefined));
+    // (the review is gone; the drop below is not needed)
+    await page.evaluate(() => undefined);
   }
 
   // A file: shown before it goes, then sent with its caption.
@@ -971,7 +997,10 @@ let current = null;
       await p.locator('[data-wa-archive="open"] .list-row').click();
       await p.locator('.wa-row-name', { hasText: 'Archived one' }).waitFor();
       check(true, 'PC v1.57.1: «Архив» — WhatsApp’s archived chats');
+      // (A second click on the same spot at once is the app's double tap — dropped: ui/tapGuard.ts.)
+      await wait(700);
       await p.locator('[data-wa-archive="back"] .list-row').click();
+      await p.locator('[data-wa-archive="open"]').waitFor();
       await wait(300);
       // The search — both sides at once (a group of «Личные» found too) and the messages' words under the chats.
       await p.keyboard.press('Control+Alt+Slash');
@@ -986,6 +1015,63 @@ let current = null;
       await wait(400);
       check((await p.locator('.wa-desk-list .wa-row-name', { hasText: 'Garage team' }).count()) === 1, 'PC v1.57.1: a search goes through «Личные» too, no extra click');
       await p.locator('.search-field input').first().fill('');
+      // v1.58.1 (the WhatsApp audit, package 4): the chat's head and the panel beside it.
+      const chatA = await p.evaluate(() => window.__wa.chats[0].id);
+      const chatS = await p.evaluate(() => window.__wa.chats.find((c) => c.name === 'Parts seller').id);
+      await p.locator(`.wa-desk-list [data-wa-chat="${chatA}"]`).click();
+      await p.locator('[data-wa-head-tools] [data-wa-head-search]').waitFor();
+      check((await p.locator('[data-wa-head-tools] [data-wa-head-more]').count()) === 1, 'PC v1.58.1: the chat’s head — search and «⋮» on its right');
+      await p.evaluate((id) => (window.__wa.presence = { [id]: { online: true, typing: 'typing' } }), chatA);
+      await p.waitForFunction(() => /печатает/.test(document.querySelector('.wa-chat-head .wa-head-line')?.textContent ?? ''), null, { timeout: 8000 });
+      check(true, 'PC v1.58.1: «печатает…» under the name while WhatsApp says so');
+      await p.evaluate((id) => (window.__wa.presence = { [id]: { online: true, typing: null } }), chatA);
+      await p.waitForFunction(() => /в сети/.test(document.querySelector('.wa-chat-head .wa-head-line')?.textContent ?? ''), null, { timeout: 8000 });
+      check(true, 'PC v1.58.1: «в сети» before the line, after it');
+      await p.evaluate(() => (window.__wa.presence = {}));
+      // М1: the contact's card — a panel beside the chat, the chat still there and working.
+      await p.locator('.wa-chat-head [data-wa-head]').click();
+      await p.locator('[data-wa-side] [data-wa-side-media] [data-wa-side-tile]').first().waitFor({ timeout: 8000 });
+      const widths = await p.evaluate(() => ({ col: document.querySelector('.wa-chat-col').getBoundingClientRect().width, side: document.querySelector('[data-wa-side]').getBoundingClientRect().width, field: !!document.querySelector('.wa-chat-col [data-wa-field]') }));
+      check(widths.col > 400 && widths.side >= 320 && widths.field, `PC v1.58.1: the card beside the chat (chat ${Math.round(widths.col)} px, panel ${Math.round(widths.side)} px), the field still there`);
+      await p.screenshot({ path: `${OUT}/pc-${scheme}-03f-contact-panel.png` });
+      // М4: a photo of the panel — the viewer; Esc closes it, not the panel.
+      await p.locator('[data-wa-side-media] [data-wa-side-tile]').first().click();
+      await p.locator('.viewer').waitFor();
+      await p.keyboard.press('Escape');
+      await p.locator('.viewer').waitFor({ state: 'detached' });
+      check((await p.locator('[data-wa-side]').count()) === 1, 'PC v1.58.1: a photo of the panel opens in the viewer; Esc closes the viewer, the panel stays');
+      // М3: documents and links of the chat.
+      await p.locator('[data-wa-side-media] [role="radio"], [data-wa-side-media] [role="tab"]').nth(1).click();
+      await p.locator('[data-wa-side-doc]', { hasText: 'QUO-2026-351.pdf' }).waitFor();
+      await p.locator('[data-wa-side-media] [role="radio"], [data-wa-side-media] [role="tab"]').nth(2).click();
+      check((await p.locator('[data-wa-side-media] .wa-side-link', { hasText: 'maps.app.goo.gl' }).count()) === 1, 'PC v1.58.1: the chat’s documents and links in the card');
+      // The panel stays as another chat is chosen (as WhatsApp Web's).
+      await p.locator('[data-wa-tab="suppliers"]').click();
+      await p.locator(`.wa-desk-list [data-wa-chat="${chatS}"]`).click();
+      await p.waitForFunction((id) => decodeURIComponent(location.hash).includes(id), chatS);
+      check((await p.locator('[data-wa-side]').count()) === 1, 'PC v1.58.1: the panel stays open as another chat is chosen');
+      // П1: Ctrl+Shift+F — the chat's own search; a match — the chat goes to it and lights it.
+      await p.locator('[data-wa-field]').click();
+      await p.keyboard.press('Control+Shift+KeyF');
+      await p.locator('[data-wa-side] .search-field input').waitFor();
+      await p.keyboard.type('original');
+      await p.locator('[data-wa-side-hit]').first().waitFor({ timeout: 5000 });
+      check(await p.evaluate((id) => window.__wa.asked.some((a) => a.path === 'search' && a.query.chat === id), chatS), 'PC v1.58.1: Ctrl+Shift+F — the search of this chat only');
+      await p.screenshot({ path: `${OUT}/pc-${scheme}-03g-chat-search.png` });
+      await p.locator('[data-wa-side] .list-row').first().click();
+      await p.locator('.wa-desk-chat [data-flash]').waitFor({ timeout: 5000 });
+      check(true, 'PC v1.58.1: a match — the chat goes to the message and lights it');
+      await p.locator('[data-wa-side] .search-field input').click();
+      await p.keyboard.press('Escape');
+      await p.locator('[data-wa-side]').waitFor({ state: 'detached' });
+      check(/\/chat\//.test(p.url()), 'PC v1.58.1: Esc closes the panel first, the chat stays');
+      await p.locator('[data-wa-head-more]').click();
+      await p.getByRole('menuitem', { name: 'Закрыть чат' }).waitFor();
+      check((await p.getByRole('menuitem', { name: 'Без звука' }).count()) === 1 && (await p.getByRole('menuitem', { name: 'Закрыть чат' }).count()) === 1, 'PC v1.58.1: «⋮» of the head — mute, close the chat…');
+      await p.keyboard.press('Escape');
+      await wait(400);
+      await p.keyboard.press('Escape');
+      await p.locator('[data-wa-none]').waitFor();
       // Another chat: the group, with who wrote — a group the garage does not write to: in the whole list (v0.81, «Только
       // гараж» off).
       await p.locator('.search-field input').first().fill('Garage team');
@@ -1032,8 +1118,14 @@ let current = null;
       await wait(700);
       await p.screenshot({ path: `${OUT}/pc-${scheme}-06-menu-away.png` });
       // «＋» of a customer's chat: a menu where it is — files, the customer's jobs, a new job.
+      // v1.58.2 (В2): «＋» — only what is attached; the job's actions — the car in the chat's head.
       await p.locator('[data-wa-plus]').click();
-      await p.getByRole('menuitem', { name: 'Фото и файлы' }).waitFor();
+      await p.getByRole('menuitem', { name: 'Документ' }).waitFor();
+      check((await p.getByRole('menuitem', { name: 'Фото и видео' }).count()) === 1 && (await p.getByRole('menuitem', { name: 'Новый заказ' }).count()) === 0, 'PC v1.58.2: «＋» — a document, photos and videos only');
+      await p.keyboard.press('Escape');
+      await wait(300);
+      check((await p.locator('[data-wa-camera]').count()) === 0, 'PC v1.58.2: no camera beside the field');
+      await p.locator('[data-wa-head-quick]').click();
       await p.getByRole('menuitem', { name: 'Новый заказ' }).waitFor();
       await wait(300);
       await p.screenshot({ path: `${OUT}/pc-${scheme}-07-quick.png` });
@@ -1060,6 +1152,72 @@ let current = null;
       await p.getByText('Удалено у всех').first().waitFor({ timeout: 10000 });
       const went8 = await p.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'delete'), before8);
       check(went8.length === 1 && !!went8[0].body.id, 'PC v0.83: «Удалить у всех» — confirmed, then the server takes the message back');
+
+      // v1.58.2 (the WhatsApp audit, packages 5–7).
+      check(/^\(\d+\+?\) /.test(await p.title()), `PC v1.58.2: the window's title begins with the unread (${await p.title()})`);
+      const before9 = await p.evaluate(() => window.__wa.asked.length);
+      const theirs9 = p.locator('.note-row[data-in]').last();
+      await theirs9.locator('.wa-bubble').hover();
+      await theirs9.locator('[data-wa-react-btn]').click();
+      await theirs9.locator('[data-wa-react="👍"]').click();
+      await theirs9.locator('[data-wa-reacts]').waitFor();
+      const r9 = await p.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'react'), before9);
+      check(r9.length === 1 && r9[0].body.emoji === '👍', 'PC v1.58.2: the smiley beside a bubble — a reaction by one click, under the bubble');
+      await theirs9.locator('.wa-react-chip').first().click();
+      await theirs9.locator('[data-wa-reacts]').waitFor({ state: 'detached' });
+      check((await p.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'react').pop()?.body.emoji, before9)) === '', 'PC v1.58.2: … clicked again — taken back');
+      // В1: emoji — the panel and «:слово».
+      const fieldPc = p.locator('[data-wa-field]');
+      await p.locator('[data-wa-emoji]').click();
+      await p.locator('[data-wa-emoji-panel]').waitFor();
+      await p.screenshot({ path: `${OUT}/pc-${scheme}-08a-emoji.png` });
+      await p.locator('[data-wa-emoji-q]').fill('машина');
+      await p.locator('[data-wa-emoji-cell="🚗"]').click();
+      await p.keyboard.press('Escape');
+      await wait(200);
+      await fieldPc.click();
+      await fieldPc.press('End');
+      await p.keyboard.type(' :огон');
+      await p.locator('[data-wa-colon]').waitFor();
+      await p.keyboard.press('Tab');
+      check((await fieldPc.inputValue()) === '🚗 🔥', `PC v1.58.2: the emoji panel and «:огон» + Tab (${await fieldPc.inputValue()})`);
+      // В7: Ctrl+B — the words marked bold.
+      await fieldPc.fill('срочно');
+      await fieldPc.press('Control+a');
+      await fieldPc.press('Control+b');
+      check((await fieldPc.inputValue()) === '*срочно*', 'PC v1.58.2: Ctrl+B marks the words bold, as WhatsApp');
+      // В3: our message sent, ↑ in the empty field — edited.
+      await fieldPc.fill('Будет готово в 5');
+      await fieldPc.press('Enter');
+      await wait(600);
+      await fieldPc.press('ArrowUp');
+      await p.locator('[data-wa-editing]').waitFor();
+      await fieldPc.fill('Будет готово в 6');
+      const before10 = await p.evaluate(() => window.__wa.asked.length);
+      await fieldPc.press('Enter');
+      await p.locator('.wa-edited').first().waitFor();
+      const e10 = await p.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'edit'), before10);
+      check(e10.length === 1 && e10[0].body.text === 'Будет готово в 6', 'PC v1.58.2: ↑ in an empty field — our last message edited, «изменено» on it');
+      await p.screenshot({ path: `${OUT}/pc-${scheme}-08-react-edit.png` });
+      // В4: the microphone by a click — recording at once, locked.
+      await p.locator('[data-wa-mic]').click();
+      await p.locator('[data-wa-rec-locked]').waitFor();
+      check(true, 'PC v1.58.2: a click on the microphone records at once — 🗑 · ■ · ➤');
+      await p.locator('[data-wa-rec-drop]').click();
+      await p.locator('[data-wa-rec-locked]').waitFor({ state: 'detached' });
+      // П5: messages picked with ticks — «Удалить» for me, asked first.
+      await p.locator('.note-row[data-in] .wa-bubble').first().click({ button: 'right' });
+      await p.getByRole('menuitem', { name: 'Выбрать', exact: true }).click();
+      await p.locator('[data-wa-select-bar]').waitFor();
+      await p.locator('.note-row[data-in]').nth(1).click();
+      check((await p.locator('.note-row[data-selected]').count()) === 2, 'PC v1.58.2: «Выбрать» — messages picked with ticks');
+      await p.screenshot({ path: `${OUT}/pc-${scheme}-09-select.png` });
+      const before11 = await p.evaluate(() => window.__wa.asked.length);
+      await p.locator('[data-wa-select-del]').click();
+      await p.getByRole('dialog').getByRole('button', { name: 'Удалить у себя' }).click();
+      await p.locator('[data-wa-select-bar]').waitFor({ state: 'detached' });
+      await wait(400);
+      check((await p.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'delete-me').length, before11)) === 2, 'PC v1.58.2: … «Удалить у себя» — asked first, then one by one');
       await p.goto(BASE + '#/');
       await p.locator('.desk-side').waitFor();
       check(await p.locator('.desk-side').isVisible(), 'PC v0.80: other screens keep their side menu');

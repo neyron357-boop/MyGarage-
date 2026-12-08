@@ -10,7 +10,7 @@ import { createEvents } from '../src/events.mjs';
 import { openStore } from '../src/store.mjs';
 import { createWhatsApp } from '../src/whatsapp.mjs';
 import { applyHunks, applyPatches, parseDiff, patchName } from '../whatsapp/patch.mjs';
-import { chatRow, lastRow, liteRow, messageRow, phoneOf, sortChats } from '../whatsapp/rows.mjs';
+import { chatRow, lastRow, liteRow, messageRow, phoneOf, reactsOf, sortChats } from '../whatsapp/rows.mjs';
 
 /* ---------- What the bridge says of chats and messages ---------- */
 
@@ -414,5 +414,24 @@ describe('whatsapp through the server', () => {
     assert.equal(none.status().available, false);
     assert.equal(none.status().phase, 'off');
     none.stop();
+  });
+});
+
+describe('a message row: edited, a link, reactions (v1.58.2)', () => {
+  const base = { id: { _serialized: 'true_971501234567@c.us_ABC123', remote: '971501234567@c.us', fromMe: true }, t: 1700000000, type: 'chat', body: 'see https://example.com/x', ack: 2 };
+  it('says edited and the link card WhatsApp made, never a script address', () => {
+    const r = messageRow({ ...base, latestEditMsgKey: { id: 'x' }, title: 'Example', description: 'A page', canonicalUrl: 'https://example.com/x' });
+    assert.equal(r.edited, true);
+    assert.deepEqual(r.link, { title: 'Example', desc: 'A page', url: 'https://example.com/x', thumb: undefined });
+    const bad = messageRow({ ...base, title: 'X', canonicalUrl: 'javascript:alert(1)' });
+    assert.equal(bad.link.url, undefined);
+    assert.equal(messageRow(base).link, undefined);
+    assert.equal(messageRow(base).edited, undefined);
+  });
+  it('keeps the reactions as an emoji, a count and whether one is ours', () => {
+    const r = messageRow({ ...base, _reacts: [{ e: '👍', n: 2, mine: true }, { e: '<b>', n: 1 }, { e: '', n: 3 }] });
+    assert.deepEqual(r.reacts, [{ e: '👍', n: 2, mine: true }]);
+    assert.equal(reactsOf([]), undefined);
+    assert.equal(reactsOf('x'), undefined);
   });
 });

@@ -374,6 +374,18 @@ function wire(c) {
     }),
   );
   c.on(
+    'message_reaction',
+    mine(async (r) => {
+      const id = r?.msgId?._serialized;
+      if (!id || !MESSAGE_ID.test(id)) return;
+      const m = await within(c.getMessageById(id), 20_000, 'message').catch(() => null);
+      if (!m?._data) return;
+      const reacts = await within(c.pupPage.evaluate(PAGE_REACTS, id), 15_000, 'reacts').catch(() => null);
+      const row = messageRow({ ...m._data, _reacts: reacts ?? [] }, { me: meId });
+      if (row) emit({ t: 'msg', msg: { ...row, reacts: row.reacts ?? [] }, chat: index.get(row.chat) ?? null, was: true });
+    }),
+  );
+  c.on(
     'message_edit',
     mine((m) => {
       const row = messageRow(m?._data, { me: meId });
@@ -714,7 +726,41 @@ const PAGE_MESSAGES = async (chatId, limit) => {
   // (messages of the same second keep the order WhatsApp has them in)
   msgs.sort((a, b) => a.t - b.t);
   if (msgs.length > limit) msgs = msgs.slice(msgs.length - limit);
-  return { more, rows: msgs.map((m) => window.WWebJS.getMessageModel(m)) };
+  // v1.58.2: the reactions under each message that has any (WhatsApp keeps them apart from the message).
+  const R = window.require('WAWebCollections').Reactions;
+  const rows = [];
+  for (const m of msgs) {
+    const d = window.WWebJS.getMessageModel(m);
+    if (m.hasReaction && R) {
+      try {
+        const got = await R.find(m.id);
+        d._reacts = (got?.reactions?.getModelsArray?.() ?? []).map((x) => ({ e: x.aggregateEmoji, n: x.senders?.length ?? 1, mine: !!x.hasReactionByMe }));
+      } catch {
+        // shown without them
+      }
+    }
+    rows.push(d);
+  }
+  return { more, rows };
+};
+
+/** One message's reactions (v1.58.2), after a reaction came. */
+const PAGE_REACTS = async (msgId) => {
+  const R = window.require('WAWebCollections').Reactions;
+  const got = await R?.find(msgId);
+  return (got?.reactions?.getModelsArray?.() ?? []).map((x) => ({ e: x.aggregateEmoji, n: x.senders?.length ?? 1, mine: !!x.hasReactionByMe }));
+};
+
+/** A group's people for «@» (v1.58.2): id, name as the account knows them, number when WhatsApp shows it. */
+const PAGE_PARTICIPANTS = async (chatId) => {
+  const C = window.require('WAWebCollections');
+  const meta = C.GroupMetadata.get(chatId) ?? (await C.GroupMetadata.find(chatId));
+  const list = meta?.participants?.getModelsArray?.() ?? [];
+  return list.map((p) => {
+    const id = p.id?._serialized ?? '';
+    const ct = C.Contact.get(id);
+    return { id, name: ct?.name || ct?.pushname || ct?.verifiedName || '', me: !!ct?.isMe };
+  });
 };
 
 /**
@@ -1082,9 +1128,55 @@ const CHAT_OPS = new Set(['pin', 'unpin', 'archive', 'unarchive', 'mute', 'unmut
  * The words of the messages, searched as WhatsApp Web's own search does (v1.57.1, the WhatsApp audit С4): its own index of
  * what it keeps on this computer — nothing is asked of the phone. The newest first, `limit` at most.
  */
-const PAGE_SEARCH = async (q, limit) => {
-  const got = await window.require('WAWebCollections').Msg.search(q, 1, limit);
+const PAGE_SEARCH = async (q, limit, chatId) => {
+  // One chat's (v1.58.1, the WhatsApp audit П1 — «лупа в шапке чата»): WhatsApp's own search, its `jid` argument.
+  const got = await window.require('WAWebCollections').Msg.search(q, 1, limit, chatId || undefined);
   return (got?.messages ?? []).map((m) => window.WWebJS.getMessageModel(m));
+};
+
+/**
+ * A chat's photos, videos, documents and links (v1.58.1, the WhatsApp audit М3 — «Медиа, ссылки и документы»): what WhatsApp
+ * Web keeps of the chat on this computer, `depth` messages back at most (loaded as the chat's own scrolling loads them — the
+ * phone is not asked); the newest first. Read when the panel asks, kept nowhere.
+ */
+const PAGE_CHAT_MEDIA = async (chatId, depth) => {
+  const chat = await window.WWebJS.getChat(chatId, { getAsModel: false });
+  if (!chat) return null;
+  const ok = (m) => !m.isNotification;
+  let msgs = chat.msgs.getModelsArray().filter(ok);
+  let rounds = 0;
+  while (msgs.length < depth && rounds++ < 40) {
+    const loaded = await window.require('WAWebChatLoadMessages').loadEarlierMsgs({ chat });
+    if (!loaded || !loaded.length) break;
+    msgs = [...loaded.filter(ok), ...msgs];
+  }
+  const link = /https?:\/\/\S+/i;
+  const wanted = (m) => m.type === 'image' || m.type === 'video' || m.type === 'document' || (m.type === 'chat' && link.test(String(m.body || '')));
+  return msgs
+    .filter(wanted)
+    .sort((a, b) => b.t - a.t)
+    .slice(0, 240)
+    .map((m) => window.WWebJS.getMessageModel(m));
+};
+
+/**
+ * Whether the other side is typing or online (v1.58.1, the WhatsApp audit П7 — «печатает…» под именем): WhatsApp Web's own
+ * presence of the chat open in the app, subscribed as WhatsApp Web subscribes when a chat is opened. Nothing is sent to anyone.
+ */
+const PAGE_PRESENCE = async (chatId) => {
+  const C = window.require('WAWebCollections');
+  const p = C.Presence.get(chatId) ?? (await C.Presence.find(chatId));
+  if (!p) return null;
+  try {
+    if (!p.isSubscribed) await p.subscribe();
+  } catch {
+    // said as it is
+  }
+  const group = chatId.endsWith('@g.us');
+  const states = group ? (p.chatstates?.getModelsArray?.() ?? []) : [p.chatstate];
+  const types = states.map((x) => String(x?.type || ''));
+  const typing = types.some((x) => /record/.test(x)) ? 'recording' : types.includes('typing') ? 'typing' : null;
+  return { online: !group && !!p.isOnline, typing };
 };
 
 const quoteOpt = (v) => (v && MESSAGE_ID.test(String(v)) ? { quotedMessageId: String(v) } : {});
@@ -1100,7 +1192,9 @@ async function sendTextNow(body) {
   if (!text.trim()) throw httpError(400, 'nothing to send');
   if (text.length > 20_000) throw httpError(413, 'too long');
   allow();
-  const m = await within(c.sendMessage(chat, text, quoteOpt(body.quote)), 60_000, 'send');
+  // v1.58.2: «@» in a group — the people named, as WhatsApp marks them.
+  const mentions = Array.isArray(body.mentions) ? body.mentions.map(String).filter((x) => /^\d{5,20}@(c\.us|lid)$/.test(x)).slice(0, 50) : [];
+  const m = await within(c.sendMessage(chat, text, { ...quoteOpt(body.quote), ...(mentions.length ? { mentions } : {}) }), 60_000, 'send');
   const row = messageRow(m?._data, { me: meId });
   if (!row) throw httpError(502, 'not sent');
   return { ok: true, msg: row };
@@ -1151,6 +1245,38 @@ async function deleteMessage(body) {
   }
   if (after && after._data?.type !== 'revoked') throw httpError(502, 'not deleted');
   return { ok: true, msg: messageRow((after ?? m)?._data, { me: meId }) };
+}
+
+/**
+ * One message acted on by a person's click (v1.58.2, the WhatsApp audit П3, П4, В3): a reaction (`emoji` '' — taken
+ * back), an edit of our own text (WhatsApp allows 15 minutes — said no to after), «удалить у себя». One at a time.
+ */
+async function oneMessage(what, body) {
+  const c = need();
+  const id = String(body.id ?? '');
+  if (!MESSAGE_ID.test(id)) throw httpError(400, 'bad message');
+  const m = await within(c.getMessageById(id), 20_000, 'message');
+  if (!m) throw httpError(404, 'no message');
+  allow();
+  if (what === 'react') {
+    const emoji = String(body.emoji ?? '').slice(0, 16);
+    if (/[<>\w]/.test(emoji)) throw httpError(400, 'bad emoji');
+    await within(m.react(emoji), 20_000, 'react');
+    log(`react: ${emoji ? 'set' : 'taken back'}`);
+    return { ok: true };
+  }
+  if (what === 'edit') {
+    if (!m.fromMe) throw httpError(403, 'not ours');
+    const text = String(body.text ?? '');
+    if (!text.trim() || text.length > 20_000) throw httpError(400, 'bad text');
+    if (Date.now() - (Number(m.timestamp) || 0) * 1000 > 15 * 60_000) throw httpError(409, 'too late');
+    const after = await within(m.edit(text), 30_000, 'edit');
+    if (!after) throw httpError(409, 'too late');
+    return { ok: true, msg: messageRow(after._data ?? after, { me: meId }) };
+  }
+  // «Удалить у себя»: this account's devices no longer show it — the other side keeps it.
+  await within(m.delete(false), 30_000, 'delete');
+  return { ok: true };
 }
 
 /** A message of a chat forwarded to another (v0.80.3): WhatsApp's own forwarding — its file goes with it, marked so. */
@@ -1317,9 +1443,24 @@ const server = http.createServer(async (req, res) => {
         const q = String(url.searchParams.get('q') || '').trim().slice(0, 100);
         if (q.length < 2) return sendJson(res, 200, { messages: [] });
         const limit = Math.min(60, Math.max(1, Number(url.searchParams.get('limit')) || 30));
-        const got = await within(c.pupPage.evaluate(PAGE_SEARCH, q, limit), 20_000, 'search');
+        const inChat = url.searchParams.get('chat') ? chatParam(url.searchParams.get('chat')) : '';
+        const got = await within(c.pupPage.evaluate(PAGE_SEARCH, q, limit, inChat), 20_000, 'search');
         const messages = (got ?? []).map((d) => messageRow(d, { me: meId })).filter(Boolean);
         return sendJson(res, 200, { messages: messages.map(({ file, ...m }) => (file ? { ...m, file: { mime: file.mime, name: file.name } } : m)) });
+      }
+      if (p === '/chat-media') {
+        const c = need();
+        const chat = chatParam(url.searchParams.get('chat'));
+        const got = await within(c.pupPage.evaluate(PAGE_CHAT_MEDIA, chat, 800), 90_000, 'chat media');
+        // The rows as the chat has them, without a file's preview of a document (only a photo's and a video's are drawn).
+        const messages = (got ?? []).map((d) => messageRow(d, { me: meId })).filter(Boolean);
+        return sendJson(res, 200, { messages });
+      }
+      if (p === '/presence') {
+        const c = need();
+        const chat = chatParam(url.searchParams.get('chat'));
+        const got = await within(c.pupPage.evaluate(PAGE_PRESENCE, chat), 10_000, 'presence');
+        return sendJson(res, 200, got ?? { online: false, typing: null });
       }
       if (p === '/history-state') {
         const c = need();
@@ -1412,6 +1553,14 @@ const server = http.createServer(async (req, res) => {
       if (p === '/send') return sendJson(res, 200, await sendText(await readJson(req)));
       if (p === '/forward') return sendJson(res, 200, await forwardMessage(await readJson(req)));
       if (p === '/delete') return sendJson(res, 200, await deleteMessage(await readJson(req)));
+      if (p === '/react' || p === '/edit' || p === '/delete-me') return sendJson(res, 200, await oneMessage(p.slice(1), await readJson(req)));
+      if (p === '/participants') {
+        const c = need();
+        const chat = chatParam(url.searchParams.get('chat'));
+        if (!chat.endsWith('@g.us')) return sendJson(res, 200, { people: [] });
+        const got = await within(c.pupPage.evaluate(PAGE_PARTICIPANTS, chat), 15_000, 'participants');
+        return sendJson(res, 200, { people: (got ?? []).filter((x) => x.id && !x.me).slice(0, 1100) });
+      }
       if (p === '/file') return sendJson(res, 200, await sendFile(url, await readBody(req, MAX_FILE), req.headers['content-type']));
       if (p === '/chat-op') {
         const c = need();

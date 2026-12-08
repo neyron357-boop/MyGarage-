@@ -52,6 +52,16 @@ const clip = (s, n) => {
 const thumbOf = (s) => (typeof s === 'string' && s.length > 100 && s.length <= 40_000 && s.startsWith('/9j/') ? s : undefined);
 const num = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : undefined);
 
+/** Reactions under a message, as the page read them: an emoji, how many, whether one of them is ours. */
+export function reactsOf(list) {
+  if (!Array.isArray(list)) return undefined;
+  const out = list
+    .map((r) => ({ e: clip(String(r?.e ?? ''), 16), n: Math.max(1, Math.min(9999, Number(r?.n) || 1)), mine: !!r?.mine }))
+    .filter((r) => r.e && !/[<>]/.test(r.e))
+    .slice(0, 12);
+  return out.length ? out : undefined;
+}
+
 /** A contact card's name and number (the first `waid`, else the first TEL). */
 function cardOf(d) {
   const body = typeof d.body === 'string' ? d.body : '';
@@ -126,6 +136,14 @@ export function messageRow(d, { me = '' } = {}) {
   if (type === 'location') row.place = { lat: Number(d.lat), lng: Number(d.lng) };
   if (type === 'vcard' || type === 'multi_vcard') row.card = cardOf(d);
   if (d.isForwarded) row.fwd = true;
+  // v1.58.2: edited; a link's card (what WhatsApp itself made of it); the reactions under it (read on the page, `_reacts`).
+  if (d.latestEditMsgKey || Number(d.latestEditSenderTimestampMs) > 0) row.edited = true;
+  if (type === 'chat' && (d.title || d.description)) {
+    const url = clip(d.canonicalUrl || d.matchedText || '', 400);
+    row.link = { title: clip(d.title, 200) || undefined, desc: clip(d.description, 300) || undefined, url: /^https?:\/\//i.test(url) ? url : undefined, thumb: thumbOf(d.thumbnail) };
+  }
+  const reacts = reactsOf(d._reacts);
+  if (reacts) row.reacts = reacts;
   if (d.star) row.star = true;
   return row;
 }

@@ -22,8 +22,12 @@ import { createOutbox } from './waOutbox.mjs';
  *   GET  /api/wa/chats · /messages?chat= · /number?phone=
  *   GET  /api/wa/history?chat=&limit=&before= — a chat's history, light, as deep as WhatsApp Web has it (v0.91.1)
  *   POST /api/wa/history-sync {chat}         — ask the phone for a chat's older messages (v0.91.1)
- *   GET  /api/wa/search?q= — the messages' words, as WhatsApp Web searches them (v1.57.1)
+ *   GET  /api/wa/search?q=[&chat=] — the messages' words, as WhatsApp Web searches them (v1.57.1; one chat's — v1.58.1)
+ *   GET  /api/wa/presence?chat= — the other side typing or online (v1.58.1)
+ *   GET  /api/wa/chat-media?chat= — a chat's photos, videos, documents and links (v1.58.1)
  *   POST /api/wa/chat-op {chat, op} — pin · unpin · mute · unmute · archive · unarchive, by a person's click (v1.57.1)
+ *   POST /api/wa/react {id, emoji} · /edit {id, text} · /delete-me {id} — one message, by a person's click (v1.58.2)
+ *   GET  /api/wa/participants?chat= — a group's people for «@» (v1.58.2)
  *   GET  /api/wa/history-state · POST /api/wa/history-run — this server fetching the older messages by itself (v0.91.3,
  *        waHistory.mjs): where it stands; a pass now
  *   POST /api/wa/send {chat, text, quote} · /seen {chat} · /forward {id, to} (v0.80.3) · /delete {id} (v0.83: ours, for
@@ -418,7 +422,16 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
       return send(res, 200, got), true;
     }
     // v1.57.1 (the WhatsApp audit С3, С4): the messages' words searched; a chat's own menu.
-    if (get && what === 'search') return send(res, 200, await call(`/search${query(url, ['q', 'limit'])}`, { timeout: 25_000 })), true;
+    if (get && what === 'search') return send(res, 200, await call(`/search${query(url, ['q', 'limit', 'chat'])}`, { timeout: 25_000 })), true;
+    // v1.58.1 (the WhatsApp audit П7, М3): whether the other side types; a chat's photos, documents and links (read, kept nowhere).
+    if (get && what === 'presence') return send(res, 200, await call(`/presence${query(url, ['chat'])}`, { timeout: 12_000 })), true;
+    if (get && what === 'chat-media') return send(res, 200, await call(`/chat-media${query(url, ['chat'])}`, { timeout: 95_000 })), true;
+    // v1.58.2 (the WhatsApp audit П3, П4, В3, В6): a reaction, an edit of our own, «удалить у себя» — one message, one click; a group's people.
+    if (req.method === 'POST' && (what === 'react' || what === 'edit' || what === 'delete-me')) {
+      const body = await readJson(req, 64 * 1024);
+      return send(res, 200, await call(`/${what}`, { method: 'POST', body: { id: body.id, emoji: body.emoji, text: body.text }, timeout: 40_000 })), true;
+    }
+    if (get && what === 'participants') return send(res, 200, await call(`/participants${query(url, ['chat'])}`, { timeout: 20_000 })), true;
     if (req.method === 'POST' && what === 'chat-op') {
       const body = await readJson(req, 4096);
       return send(res, 200, await call('/chat-op', { method: 'POST', body: { chat: body.chat, op: body.op }, timeout: 25_000 })), true;
@@ -436,7 +449,7 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
     if (req.method === 'POST' && what === 'send') {
       const body = await readJson(req, 256 * 1024);
       // `key` (v0.84): the app's own key of this send — sent again under it, it is not sent twice (whatsapp/once.mjs).
-      send(res, 200, await call('/send', { method: 'POST', body: { chat: body.chat, text: body.text, quote: body.quote, key: body.key }, timeout: 70_000 }));
+      send(res, 200, await call('/send', { method: 'POST', body: { chat: body.chat, text: body.text, quote: body.quote, key: body.key, mentions: body.mentions }, timeout: 70_000 }));
       return true;
     }
     if (req.method === 'POST' && what === 'forward') {

@@ -247,6 +247,26 @@ export function armSound(): void {
  * The AI's sound: `found` — a result for one thing (a car filled, a name, a receipt), two rising notes; `done` — a long
  * work finished, three. Quiet, short, not a ring.
  */
+export function waPing(): void {
+  // A new message on a PC (v1.58.2, the WhatsApp audit М2): two short soft notes, down a fourth — not the AI's rising ones.
+  const a = audio();
+  if (!a || a.state !== 'running') return;
+  const t0 = a.currentTime + 0.02;
+  [987.77, 739.99].forEach((f, i) => {
+    const o = a.createOscillator();
+    const g = a.createGain();
+    o.type = 'sine';
+    o.frequency.value = f;
+    const s = t0 + i * 0.09;
+    g.gain.setValueAtTime(0.0001, s);
+    g.gain.exponentialRampToValueAtTime(0.14, s + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, s + 0.26);
+    o.connect(g).connect(a.destination);
+    o.start(s);
+    o.stop(s + 0.3);
+  });
+}
+
 export function chime(kind: 'found' | 'done' = 'found'): void {
   if (!enabled) return;
   const a = audio();

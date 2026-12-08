@@ -29,7 +29,9 @@ import { DIRS, httpError } from './store.mjs';
  *        /api/ai/car {image}              — a car's make and model off a small photo (v0.89)
  *        /api/ai/label {image}            — a stock part off its photo: name, numbers, maker (v1.47.1)
  *        /api/ai/request {texts, image?}  — a customer’s request in WhatsApp: the car and what is asked (v0.90)
- *        /api/ai/translate {text, to}, /api/ai/voice {id} — a chat message translated, a voice message written down
+ *        /api/ai/translate {text, to}, /api/ai/voice {id, to} — a chat message translated, a voice message (or a video's speech,
+ *        v1.58.2) written down — word for word, readable, a long one's point; /api/ai/dictate {audio} — the manager's recording
+ *        as a message to send (v1.58.2)
  *        /api/ai/picture {id}, /api/ai/payment {id} — a supplier's prices in a picture; a customer's payment proof
  *        /api/ai/lines {audio}            — a job's lines dictated: name, number, kind, a price when said
  *        /api/ai/complaint {audio | text, car} — the customer's complaint said in Russian, for the job card in English (v1.55)
@@ -340,7 +342,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
         }
         if (req.method === 'POST') {
           // A receipt comes as a picture (v0.50): up to 8 MB; the other questions are a few lines.
-          const body = await readJson(req, parts[2] === 'receipt' ? 8 * 1024 * 1024 : parts[2] === 'car' ? 2 * 1024 * 1024 : parts[2] === 'request' ? 10 * 1024 * 1024 : parts[2] === 'lines' || parts[2] === 'complaint' ? 6 * 1024 * 1024 : parts[2] === 'group' || parts[2] === 'client' || parts[2] === 'story' ? 256 * 1024 : parts[2] === 'suppliers' ? 64 * 1024 : 16 * 1024);
+          const body = await readJson(req, parts[2] === 'receipt' ? 8 * 1024 * 1024 : parts[2] === 'car' ? 2 * 1024 * 1024 : parts[2] === 'request' ? 10 * 1024 * 1024 : parts[2] === 'lines' || parts[2] === 'complaint' || parts[2] === 'dictate' ? 6 * 1024 * 1024 : parts[2] === 'group' || parts[2] === 'client' || parts[2] === 'story' ? 256 * 1024 : parts[2] === 'suppliers' ? 64 * 1024 : 16 * 1024);
           ai.allow(device.id);
           // v1.48 (audit У1): what a device did with the AI's work — numbers by kind (taken, undone, edited), nothing else.
           if (parts[2] === 'trust') return send(res, 200, ai.trust(body));
@@ -370,6 +372,8 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
           if (parts[2] === 'translate') return send(res, 200, await ai.translate(body));
           // Audit 27/11: the job's lines dictated — the recording comes from the device itself.
           if (parts[2] === 'lines') return send(res, 200, await ai.voiceLines(body));
+          // v1.58.2: the manager's recording as a well-written message for the chat's field.
+          if (parts[2] === 'dictate') return send(res, 200, await ai.dictate(body));
           // v1.55: the customer's complaint said aloud (or typed in Russian) — written for the job card in English.
           if (parts[2] === 'complaint') return send(res, 200, await ai.complaint(body));
           // Audit 27/11: a supplier's prices in a picture; a customer's payment proof — the picture from the bridge too.
@@ -401,7 +405,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
           if (parts[2] === 'voice') {
             if (!wa?.mediaBytes) throw httpError(503, 'whatsapp is off');
             const m = await wa.mediaBytes(String(body.id ?? ''));
-            return send(res, 200, await ai.voice({ audio: { type: m.type, data: m.bytes.toString('base64') } }));
+            return send(res, 200, await ai.voice({ audio: { type: m.type, data: m.bytes.toString('base64') }, to: body.to === 'en' ? 'en' : 'ru' }));
           }
         }
       }

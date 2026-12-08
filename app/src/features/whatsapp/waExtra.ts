@@ -14,6 +14,10 @@ export interface WaExtra {
   text?: string;
   /** A voice message in another language — the same in the manager's. */
   also?: string;
+  /** v1.58.2: the voice's words made easy to read (`text` — word for word). */
+  clean?: string;
+  /** v1.58.2: a long one's point, a few lines in the manager's language. */
+  brief?: string;
 }
 
 const extras = new Map<string, WaExtra>();
@@ -51,9 +55,9 @@ export async function translateMessage(id: string, text: string, to: Lang): Prom
 export async function voiceMessageText(id: string, to: Lang): Promise<void> {
   if (extras.get(id)?.state === 'busy') return;
   set(id, { kind: 'voice', state: 'busy' });
-  const r = await aiVoiceText(id);
-  if (!r || !r.text) return set(id, { kind: 'voice', state: 'failed' });
+  const r = await aiVoiceText(id, to);
+  if (!r || !(r.text || r.clean)) return set(id, { kind: 'voice', state: 'failed' });
   // The words as said; in the manager's language too when it was another (English is read by both).
   const other = r.from && r.from !== to && r.from !== 'en';
-  set(id, { kind: 'voice', state: 'done', text: r.text, also: other && r.english ? r.english : undefined });
+  set(id, { kind: 'voice', state: 'done', text: r.text || r.clean, clean: r.clean?.trim() || undefined, brief: r.brief?.trim() || undefined, also: other && r.english ? r.english : undefined });
 }

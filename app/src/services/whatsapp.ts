@@ -591,11 +591,48 @@ export async function chatOp(chat: string, op: WaChatOp): Promise<{ ok: boolean;
 }
 
 /** The messages' words searched (v1.57.1, the WhatsApp audit С4) — WhatsApp Web's own search of what it keeps; newest first. */
-export async function searchWaMessages(q: string): Promise<WaMessage[]> {
+export async function searchWaMessages(q: string, chat?: string): Promise<WaMessage[]> {
   const words = q.trim();
   if (words.length < 2 || !waReady()) return [];
-  const r = await call<{ messages?: WaMessage[] }>('search', { query: { q: words, limit: '30' }, timeout: 30_000 });
-  return (r?.messages ?? []).filter((m) => m && m.chat && m.id);
+  // One chat's (v1.58.1, П1): WhatsApp's search of that chat only, deeper.
+  const query: Record<string, string> = chat ? { q: words, limit: '60', chat } : { q: words, limit: '30' };
+  const r = await call<{ messages?: WaMessage[] }>('search', { query, timeout: 30_000 });
+  return (r?.messages ?? []).filter((m) => m && m.chat && m.id && (!chat || m.chat === chat));
+}
+
+/** A chat's photos, videos, documents and links, newest first (v1.58.1, the WhatsApp audit М3): asked when shown, kept nowhere. */
+export async function chatMedia(chat: string): Promise<WaMessage[]> {
+  if (!waReady()) return [];
+  const r = await call<{ messages?: WaMessage[] }>('chat-media', { query: { chat }, timeout: 95_000 });
+  return (r?.messages ?? []).filter((m) => m && m.id);
+}
+
+export interface WaPresence {
+  online: boolean;
+  typing: 'typing' | 'recording' | null;
+}
+/** Whether the other side types or is online (v1.58.1, П7) — asked while the chat is on a PC's screen. */
+export async function chatPresence(chat: string): Promise<WaPresence | null> {
+  if (!waReady()) return null;
+  const r = await call<Partial<WaPresence>>('presence', { query: { chat }, timeout: 12_000 });
+  return r ? { online: !!r.online, typing: r.typing === 'typing' || r.typing === 'recording' ? r.typing : null } : null;
+}
+
+/**
+ * A message the chat on the screen should show (v1.58.1, П1: a match of the chat's search): its older messages are read until
+ * it is among them (WhatsApp keeps up to 400 here), then it is scrolled to and lit. `false` — too far back.
+ */
+export async function reachMessage(chat: string, t: number): Promise<boolean> {
+  for (let i = 0; i < 12; i++) {
+    const list = store.messages[chat] ?? [];
+    const first = list.find((m) => !m.pending);
+    if (first && first.t <= t) return true;
+    const meta = metaOf(chat);
+    if (list.length && (!meta.more || meta.limit >= 400)) return false;
+    if (meta.loading) await new Promise((r) => setTimeout(r, 300));
+    else await (list.length ? moreMessages(chat) : loadMessages(chat));
+  }
+  return false;
 }
 
 export async function seenWa(chat: string): Promise<void> {
@@ -664,6 +701,8 @@ interface Outgoing {
   kind: 'text' | 'file' | 'voice';
   text: string;
   quote?: string;
+  /** «@» people of a group (v1.58.2). */
+  mentions?: string[];
   blob?: Blob;
   name?: string;
   doc?: boolean;
@@ -691,7 +730,7 @@ const unknownEnd = (e: unknown): boolean => e instanceof SyncError && (e.status 
 
 /** The texts waiting for the network, kept on this device (only the words one typed, nothing of WhatsApp's). */
 function keepQueue() {
-  const texts = [...outgoing.values()].filter((o) => o.kind === 'text' && o.queue && !o.failed).map((o) => ({ id: o.id, chat: o.chat, t: o.t, text: o.text, quote: o.quote }));
+  const texts = [...outgoing.values()].filter((o) => o.kind === 'text' && o.queue && !o.failed).map((o) => ({ id: o.id, chat: o.chat, t: o.t, text: o.text, quote: o.quote, mentions: o.mentions }));
   try {
     if (texts.length) globalThis.localStorage?.setItem(QUEUE_KEY, JSON.stringify(texts.slice(-60)));
     else globalThis.localStorage?.removeItem(QUEUE_KEY);
@@ -761,7 +800,7 @@ function upload(o: Outgoing, query: Record<string, string>): Promise<{ msg: WaMe
 
 async function attemptOf(o: Outgoing): Promise<WaMessage> {
   if (o.kind === 'text') {
-    const r = await call<{ msg: WaMessage }>('send', { method: 'POST', body: { chat: o.chat, text: o.text, quote: o.quote, key: o.id }, timeout: 80_000 });
+    const r = await call<{ msg: WaMessage }>('send', { method: 'POST', body: { chat: o.chat, text: o.text, quote: o.quote, key: o.id, mentions: o.mentions?.length ? o.mentions : undefined }, timeout: 80_000 });
     return r.msg;
   }
   const query: Record<string, string> = { chat: o.chat, name: o.name || 'file', key: o.id };
@@ -876,11 +915,95 @@ function begin(o: Omit<Outgoing, 'tries' | 't' | 'id'> & { id?: string; t?: numb
  * A text to the chat: shown at once as on its way, then as WhatsApp has it — or as not sent (thrown too). `queue` (the
  * chat's own field): no network — it waits and goes by itself; thrown only when it cannot go at all.
  */
-export async function sendWaText(chat: string, text: string, quote?: WaMessage, opts: { queue?: boolean } = {}): Promise<WaMessage> {
+export async function sendWaText(chat: string, text: string, quote?: WaMessage, opts: { queue?: boolean; mentions?: string[] } = {}): Promise<WaMessage> {
   const words = text.trim();
   if (!words) throw new AppError('wa.err.empty');
   if (!opts.queue && !waReady()) throw new AppError('wa.err.notReady');
-  return begin({ chat, kind: 'text', text: words, queue: !!opts.queue }, quote);
+  return begin({ chat, kind: 'text', text: words, queue: !!opts.queue, mentions: opts.mentions }, quote);
+}
+
+/* ---------- One message, by a click (v1.58.2, the WhatsApp audit П3, П4, В3, В6) ---------- */
+
+/** The six quick reactions, as WhatsApp Web offers them. */
+export const QUICK_REACTS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
+/** Set the same of a message here at once (the server's word comes a moment later and agrees). */
+function patchMessage(m: Pick<WaMessage, 'id' | 'chat'>, patch: (x: WaMessage) => WaMessage | null) {
+  const list = store.messages[m.chat];
+  if (!list) return;
+  const next = list.flatMap((x) => (x.id === m.id ? (patch(x) ?? []) : [x]));
+  set({ messages: { ...store.messages, [m.chat]: next } });
+}
+
+/** A reaction of ours put under a message, another of ours taken back (WhatsApp keeps one per person); '' — taken back. */
+export async function reactWa(m: Pick<WaMessage, 'id' | 'chat' | 'reacts'>, emoji: string): Promise<void> {
+  if (!waReady()) throw new AppError('wa.err.notReady');
+  const was = (m.reacts ?? []).find((r) => r.mine)?.e ?? '';
+  const put = was === emoji ? '' : emoji;
+  patchMessage(m, (x) => {
+    let list = (x.reacts ?? []).map((r) => (r.mine ? { ...r, n: r.n - 1, mine: false } : r)).filter((r) => r.n > 0);
+    if (put) {
+      const same = list.find((r) => r.e === put);
+      list = same ? list.map((r) => (r.e === put ? { ...r, n: r.n + 1, mine: true } : r)) : [...list, { e: put, n: 1, mine: true }];
+    }
+    return { ...x, reacts: list };
+  });
+  try {
+    await call('react', { method: 'POST', body: { id: m.id, emoji: put }, timeout: 40_000 });
+  } catch (e) {
+    patchMessage(m, (x) => ({ ...x, reacts: m.reacts }));
+    throw failure(e);
+  }
+}
+
+/** Can our message still be edited (WhatsApp: 15 minutes, text only)? */
+export const canEditWa = (m: WaMessage, now = Date.now()): boolean => m.me && !m.pending && !m.failed && m.type === 'chat' && now - m.t < 15 * 60_000 - 20_000;
+
+/** Our text changed (WhatsApp's «Изменить»): the new words at once, «изменено» under them. */
+export async function editWa(m: WaMessage, text: string): Promise<void> {
+  const words = text.trim();
+  if (!words) throw new AppError('wa.err.empty');
+  if (!waReady()) throw new AppError('wa.err.notReady');
+  if (!canEditWa(m)) throw new AppError('wa.edit.late');
+  const before = m.text;
+  patchMessage(m, (x) => ({ ...x, text: words, edited: true }));
+  try {
+    await call('edit', { method: 'POST', body: { id: m.id, text: words }, timeout: 40_000 });
+  } catch (e) {
+    patchMessage(m, (x) => ({ ...x, text: before, edited: m.edited }));
+    if (e instanceof SyncError && e.status === 409) throw new AppError('wa.edit.late');
+    throw failure(e);
+  }
+}
+
+/** «Удалить у себя»: gone from this account's chats; the other side keeps it. */
+export async function deleteWaForMe(m: WaMessage): Promise<void> {
+  if (!waReady()) throw new AppError('wa.err.notReady');
+  await call('delete-me', { method: 'POST', body: { id: m.id }, timeout: 40_000 }).catch((e) => {
+    throw failure(e);
+  });
+  patchMessage(m, () => null);
+}
+
+/** A group's people for «@» (v1.58.2, В6), asked once per chat while the app is open. */
+export interface WaPerson {
+  id: string;
+  name: string;
+}
+const groupFolk = new Map<string, Promise<WaPerson[]>>();
+export function groupPeople(chat: string): Promise<WaPerson[]> {
+  if (!chat.endsWith('@g.us') || !waReady()) return Promise.resolve([]);
+  let got = groupFolk.get(chat);
+  if (!got) {
+    got = call<{ people?: WaPerson[] }>('participants', { query: { chat }, timeout: 20_000 })
+      .then((r) => (r?.people ?? []).filter((p) => p && p.id))
+      .catch(() => {
+        groupFolk.delete(chat);
+        return [];
+      });
+    groupFolk.set(chat, got);
+  }
+  return got;
 }
 
 /** A message that did not go, sent again — the same one, under the same key: if it went after all, it is not sent twice. */
@@ -1037,7 +1160,7 @@ export function setWaVoiceDraft(chat: string, v: VoiceDraft | null) {
 
 /** The texts left waiting when the app was closed: back in their chats, on their way again. */
 function restoreQueue() {
-  let texts: { id: string; chat: string; t: number; text: string; quote?: string }[] = [];
+  let texts: { id: string; chat: string; t: number; text: string; quote?: string; mentions?: string[] }[] = [];
   try {
     texts = JSON.parse(globalThis.localStorage?.getItem(QUEUE_KEY) ?? '[]');
   } catch {
@@ -1045,7 +1168,7 @@ function restoreQueue() {
   }
   for (const x of texts) {
     if (!x?.id || !x.chat || !x.text || outgoing.has(x.id)) continue;
-    const o: Outgoing = { id: x.id, chat: x.chat, t: x.t, kind: 'text', text: x.text, quote: x.quote, queue: true, queued: true, unsure: true, tries: 1 };
+    const o: Outgoing = { id: x.id, chat: x.chat, t: x.t, kind: 'text', text: x.text, quote: x.quote, mentions: Array.isArray(x.mentions) ? x.mentions : undefined, queue: true, queued: true, unsure: true, tries: 1 };
     outgoing.set(o.id, o);
     putPending(o.chat, { ...pendingOf(o), queued: true });
   }
@@ -1312,6 +1435,8 @@ function waHeard(value: unknown) {
   if (ev.t === 'history' || ev.t === 'historyState') return;
   if (!store.chatsAt && ev.t === 'chat' && store.status && typeof ev.unread === 'number') set({ status: { ...store.status, unread: ev.unread } });
   const said: WaEvent = ev.t === 'msg' ? { ...ev, msg: withEarlyAck(ev.msg) } : ev;
+  // A new message from the other side (v1.58.2, М2): a PC's sound and notification listen (features/whatsapp/waAlerts.ts).
+  if (said.t === 'msg' && !said.was && !said.msg.me) for (const f of incoming) f(said.msg);
   for (const log of reads) log.push(said);
   const had = store.messages;
   const next = applyEvent({ chats: store.chats, messages: had }, said);
@@ -1321,3 +1446,10 @@ function waHeard(value: unknown) {
   if (ev.t === 'ack' && ev.ack > 0 && next.messages === had) keepEarlyAck(ev.id, ev.ack);
 }
 onServerSaid('wa', waSaid);
+
+const incoming = new Set<(m: WaMessage) => void>();
+/** A new message of the other side, as WhatsApp says it (not a change of one, not ours). */
+export function onWaIncoming(f: (m: WaMessage) => void): () => void {
+  incoming.add(f);
+  return () => incoming.delete(f);
+}

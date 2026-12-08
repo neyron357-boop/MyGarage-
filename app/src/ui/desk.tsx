@@ -205,6 +205,12 @@ export function DeskKeys() {
           </>,
           t('wa.keys.unread'),
         ],
+        [
+          <>
+            <Kbd>{MOD_KEY}</Kbd>+<Kbd>Shift</Kbd>+<Kbd>F</Kbd>
+          </>,
+          t('wa.pane.search'),
+        ],
         [<Kbd key="esc">Esc</Kbd>, t('wa.keys.esc')],
         [<Kbd key="a">A…</Kbd>, t('wa.keys.type')],
       ]

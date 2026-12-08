@@ -82,6 +82,12 @@ export interface WaFile {
   here: boolean;
 }
 
+export interface WaReact {
+  e: string;
+  n: number;
+  mine: boolean;
+}
+
 export interface WaMessage {
   id: string;
   chat: string;
@@ -98,6 +104,10 @@ export interface WaMessage {
   card?: { name: string; phone: string };
   fwd?: boolean;
   star?: boolean;
+  /** v1.58.2: edited on WhatsApp; a link's card (WhatsApp's own); reactions under it (an emoji, how many, one of them ours). */
+  edited?: boolean;
+  link?: { title?: string; desc?: string; url?: string; thumb?: string };
+  reacts?: WaReact[];
   /** Written here and not on WhatsApp yet; `failed` — it did not go (a tap sends it again). */
   pending?: boolean;
   failed?: boolean;
@@ -636,7 +646,8 @@ export function mergeMessages(have: WaMessage[], more: WaMessage[]): WaMessage[]
   for (const m of more) {
     const was = by.get(m.id);
     const ack = was && m.ack >= 0 && was.ack > m.ack ? was.ack : m.ack;
-    by.set(m.id, { ...was, ...m, ack, pending: m.pending, failed: m.failed, local: m.local ?? was?.local });
+    // Reactions (v1.58.2): as the latest read says — none there is none (taken back while nobody listened).
+    by.set(m.id, { ...was, ...m, ack, pending: m.pending, failed: m.failed, local: m.local ?? was?.local, reacts: m.pending ? was?.reacts : m.reacts });
   }
   // (Messages of the same second keep the order they came in: WhatsApp's times are whole seconds.)
   return [...by.values()].sort((a, b) => a.t - b.t);

@@ -31,6 +31,10 @@ export interface WaKeyActions {
   close: () => void;
   newChat: () => void;
   markUnread: (id: string) => void;
+  /** Ctrl+Shift+F — the chat's own search in the panel beside it (v1.58.1, П1). */
+  searchChat?: () => void;
+  /** Esc: the panel beside the chat closed first (v1.58.1) — `true` when there was one. */
+  closeSide?: () => boolean;
 }
 
 /** The step from the open chat: `dir` 1 — the one below, −1 — above; none open — the first (or the last). */
@@ -91,6 +95,11 @@ export function useWaDeskKeys(on: boolean, actions: WaKeyActions) {
         a.newChat();
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyF' && a.searchChat && a.chat()) {
+        take();
+        a.searchChat();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyU') {
         const id = a.chat();
         if (!id) return;
@@ -118,11 +127,20 @@ export function useWaDeskKeys(on: boolean, actions: WaKeyActions) {
         }
       }
       if (e.key === 'Escape' && !mods) {
-        const x = document.querySelector<HTMLButtonElement>('.wa-desk [data-wa-reply-x]');
+        // v1.58.2: what is open over the field goes first — the emoji panel, an edit, picked messages, then an answer.
+        const x =
+          document.querySelector<HTMLButtonElement>('.wa-desk [data-wa-emoji][aria-expanded="true"]') ??
+          document.querySelector<HTMLButtonElement>('.wa-desk [data-wa-edit-x]') ??
+          document.querySelector<HTMLButtonElement>('.wa-desk [data-wa-select-x]') ??
+          document.querySelector<HTMLButtonElement>('.wa-desk [data-wa-reply-x]');
         if (x) {
           take();
           x.click();
           field()?.focus();
+          return;
+        }
+        if (a.closeSide?.()) {
+          take();
           return;
         }
         if (a.chat()) {

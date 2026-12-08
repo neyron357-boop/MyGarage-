@@ -1,4 +1,5 @@
 import { db } from '../db/db';
+import type { Lang } from '../domain/types';
 import { aiKindOf, type AiDetail, type AiName, type AiVin, detailFix, nameFix, vinFill } from '../domain/ai';
 import type { AiAnswer } from '../domain/customerReply';
 import { onlyChips } from '../domain/lineDetail';
@@ -35,7 +36,7 @@ import { namedByParts, partNames, partsKey } from '../domain/labourName';
  * определения VIN.»): not to come back without his word.
  */
 
-export type AiPath = 'vin' | 'part-name' | 'detail' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'draft' | 'complaint' | 'vin-photo';
+export type AiPath = 'vin' | 'part-name' | 'detail' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'draft' | 'complaint' | 'vin-photo' | 'dictate';
 type Transport = (path: AiPath, body: unknown) => Promise<unknown>;
 let transport: Transport | undefined;
 /** The server's part played by a test (and by the browser scenario). */
@@ -610,10 +611,37 @@ export async function aiTranslate(text: string, to: 'ru' | 'en'): Promise<{ text
  * Audit 27/11: a voice message written down — the server takes its sound from WhatsApp on the garage's PC itself (the
  * phone sends only the message's id); kept nowhere.
  */
-export async function aiVoiceText(id: string): Promise<{ text: string; english: string; from: string } | undefined> {
+/** A voice message (or a video's speech, v1.58.2) as the garage's AI heard it. */
+export interface HeardVoice {
+  /** Word for word. */
+  text: string;
+  /** The same made easy to read — sentences, paragraphs, no "um" (v1.58.2). */
+  clean?: string;
+  /** `clean` in English ('' when it is English). */
+  english: string;
+  from: string;
+  /** A long one's point in the manager's language, a few lines ('' — short). */
+  brief?: string;
+}
+
+export async function aiVoiceText(id: string, to: Lang = 'ru'): Promise<HeardVoice | undefined> {
   if (!aiOn() || !id) return undefined;
   try {
-    return await askAi<{ text: string; english: string; from: string }>('voice', { id }, `voice:${id}`, 90_000);
+    return await askAi<HeardVoice>('voice', { id, to }, `voice:${id}`, 150_000);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * v1.58.2 (the owner: «вместо голосового — его текст… переписанный качественно… грамотно»): the manager's recording as a well-written
+ * message — it goes into the chat's field; only his «Отправить» sends it.
+ */
+export async function aiDictate(voice: Blob): Promise<{ message: string; text: string } | undefined> {
+  if (!aiOn()) return undefined;
+  try {
+    const r = await askAi<{ message: string; text: string }>('dictate', { audio: await audioBody(voice) }, 'dictate', 90_000);
+    return r?.message?.trim() ? r : undefined;
   } catch {
     return undefined;
   }

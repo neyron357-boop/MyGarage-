@@ -3116,3 +3116,420 @@ html.desk .wa-found-hit {
 html.desk[data-mantine-color-scheme='dark'] :is(.wa-found-title, .wa-found-hit, .wa-archive-icon) {
   color: var(--mantine-color-green-4);
 }
+
+/* ---------- The chat's head and the panel beside it as WhatsApp Web's (v1.58.1) ----------
+   The WhatsApp audit 08/12, package 4 (П1, П2, П7, М1, М3, М4): the head's own actions on its right (a customer's job, the
+   chat's search, «⋮»); the contact's card and the chat's search in a panel beside the chat — the chat narrower and still
+   working; the chat's photos, documents, links in the card; the photos in a strip under the viewer. */
+html.desk .wa-desk-chat {
+  position: relative;
+  flex-direction: row;
+}
+html.desk .wa-chat-col {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+html.desk .wa-head-tools {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+}
+html.desk .wa-head-tools .wa-icon-btn[data-active] {
+  background: var(--app-fill);
+}
+html.desk .wa-side {
+  display: flex;
+  flex: 0 0 clamp(320px, 34%, 420px);
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--app-card);
+  box-shadow: -1px 0 0 var(--app-hairline);
+}
+html.desk .wa-side-bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12px;
+  height: 60px;
+  padding: 0 12px;
+  background: var(--wa-bar);
+  box-shadow: 0 1px 0 var(--wa-bar-line);
+}
+html.desk .wa-side-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+html.desk .wa-side-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+html.desk .wa-side-part {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+html.desk .wa-side-head {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mantine-color-dimmed);
+}
+html.desk .wa-side-search {
+  position: sticky;
+  top: -16px;
+  z-index: 1;
+  margin: -16px -16px 0;
+  padding: 12px 16px;
+  background: var(--app-card);
+}
+html.desk .wa-side-wait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px 0;
+}
+html.desk .wa-side-hint {
+  padding: 8px 4px;
+  text-align: center;
+}
+html.desk .wa-side-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+html.desk .wa-side-tile {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--app-fill);
+  cursor: pointer;
+}
+html.desk .wa-side-tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+html.desk .wa-side-play {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+}
+html.desk .wa-side-link {
+  overflow-wrap: anywhere;
+}
+/* Narrow (the list or the chat, one at a time): the panel over the chat's right side. */
+@media (max-width: 1100px) {
+  html.desk .wa-side {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 4;
+    width: min(420px, 100%);
+    box-shadow: var(--mantine-shadow-lg);
+  }
+}
+/* М4: the photos in a strip under the view — a row of the viewer's own. */
+html.desk .viewer:has(.viewer-strip) {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+html.desk .viewer:has(.viewer-strip):has(.viewer-bottom) {
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+}
+html.desk .viewer-strip {
+  display: flex;
+  justify-content: safe center;
+  gap: 6px;
+  padding: 8px 16px 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+html.desk .viewer-strip-tile {
+  flex: 0 0 52px;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  opacity: 0.5;
+  cursor: pointer;
+  transition: opacity var(--dur-1) ease;
+}
+html.desk .viewer-strip-tile:hover,
+html.desk .viewer-strip-tile[data-active='true'] {
+  opacity: 1;
+}
+html.desk .viewer-strip-tile[data-active='true'] {
+  box-shadow: 0 0 0 2px #fff;
+}
+html.desk .viewer-strip-tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+html.desk .viewer[data-chrome='false'] .viewer-strip {
+  opacity: 0;
+  pointer-events: none;
+}
+html.desk .wa-side-ico {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--app-fill);
+  color: var(--mantine-color-dimmed);
+}
+html.desk .wa-side-ico[data-link] {
+  color: var(--mantine-color-cobalt-6);
+}
+
+/* ---------- WhatsApp: the field and the messages' actions (v1.58.2, the WhatsApp audit, packages 5–6) ---------- */
+/* П8: the pattern half as strong on a wide screen — it no longer hums behind the bubbles. П9: a line no longer than ~600 px. */
+html.desk .wa-pane-scroll.wa-wall {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--wa-wall-bg) 50%, transparent), color-mix(in srgb, var(--wa-wall-bg) 50%, transparent)),
+    var(--wa-doodles) !important;
+  background-size: auto, 320px 320px !important;
+}
+html.desk .wa-chat .note-swipe {
+  max-width: min(65%, 600px);
+}
+/* В1: the emoji panel over the field — recent, search, groups. */
+html.desk .wa-composer {
+  position: relative;
+}
+html.desk .wa-emoji-panel {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 8px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: 352px;
+  height: 340px;
+  border-radius: 14px;
+  background: var(--mantine-color-body);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.18), 0 0 0 0.5px var(--app-hairline);
+  overflow: hidden;
+}
+html.desk .wa-emoji-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 10px 4px;
+  padding: 0 10px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--wa-field);
+  color: var(--app-label-2);
+}
+html.desk .wa-emoji-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--wa-ink);
+  font: inherit;
+  font-size: 14px;
+}
+html.desk .wa-emoji-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 8px 8px;
+}
+html.desk .wa-emoji-head {
+  padding: 8px 4px 4px;
+  color: var(--app-label-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+html.desk .wa-emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+}
+html.desk .wa-emoji-none {
+  padding: 24px 0;
+  color: var(--app-label-2);
+  font-size: 13px;
+  text-align: center;
+}
+.wa-emoji-cell {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+.wa-emoji-cell:hover {
+  background: var(--app-press);
+}
+/* В6 «@» and В1 «:слово»: what the word could be, over the field. */
+.wa-suggest {
+  display: flex;
+  flex-direction: column;
+  margin: 0 4px 4px;
+  padding: 4px;
+  max-height: 240px;
+  overflow-y: auto;
+  border-radius: 12px;
+  background: var(--mantine-color-body);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.12), 0 0 0 0.5px var(--app-hairline);
+}
+.wa-suggest.wa-suggest-row-emoji {
+  flex-direction: row;
+  max-width: 360px;
+}
+.wa-suggest-row-emoji .wa-emoji-cell {
+  width: 40px;
+}
+.wa-suggest-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--wa-ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.wa-suggest-row:first-child,
+.wa-suggest-row:hover {
+  background: var(--app-press);
+}
+.wa-suggest-name {
+  font-weight: 600;
+}
+.wa-suggest-sub {
+  color: var(--app-label-2);
+  font-size: 12px;
+}
+/* В5: the files over the chat, large. */
+.wa-files-big .mantine-Modal-body {
+  padding-top: 0;
+}
+.wa-files-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.wa-files-view {
+  display: grid;
+  place-items: center;
+  height: min(56vh, 560px);
+  border-radius: 12px;
+  background: var(--wa-wall-bg);
+  overflow: hidden;
+}
+.wa-files-view img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.wa-files-doc {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--app-label-2);
+  text-align: center;
+}
+.wa-files-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px;
+}
+.wa-files-tile {
+  position: relative;
+  flex: none;
+}
+.wa-files-pick,
+.wa-files-more {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--wa-field);
+  color: var(--app-label-2);
+  overflow: hidden;
+  cursor: pointer;
+}
+.wa-files-pick img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.wa-files-tile[data-on] .wa-files-pick {
+  box-shadow: 0 0 0 2px var(--mantine-color-green-6);
+}
+.wa-files-tile[data-big] .wa-files-pick {
+  box-shadow: 0 0 0 2px var(--mantine-color-red-6);
+}
+.wa-files-more {
+  border: 1.5px dashed var(--app-hairline);
+  background: none;
+}
+.wa-files-x {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--app-label-2);
+  color: #fff;
+  cursor: pointer;
+}
+.wa-files-foot {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.wa-files-caption {
+  flex: 1;
+}

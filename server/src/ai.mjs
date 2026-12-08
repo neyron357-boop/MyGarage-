@@ -106,8 +106,14 @@ const P = {
   // Audit 27/11: a WhatsApp message in Arabic, Hindi/Urdu… for the manager; a voice message written down. Never kept.
   translate: (to) =>
     `Translate the WhatsApp message below into ${to === 'ru' ? 'Russian' : 'English'} for the manager of a car garage in the UAE. Keep numbers, prices, part numbers, car and part names as they are. "text": the translation; "from": the message's language (ISO 639-1); "text" is "" when the message is already in that language. ${DATA}`,
-  voice: () =>
-    `A WhatsApp voice message to a car garage in the UAE — a supplier with prices, a customer, a mechanic; English, Arabic, Hindi/Urdu, Russian or a mix. "text": what is said, word for word, numbers as digits; "english": the same in English ("" when it is English); "from": its language (ISO 639-1); "" for what cannot be heard. ${DATA}`,
+  // v1.58.2 (the owner 09/12: «транскрибция голосовых очень помогает… сделать текст более читабельным… из длинного текста — короче, самые
+  // важные моменты и конкретно что хочет клиент»): the words as said, the same made easy to read, and a long one's point.
+  voice: (to, video) =>
+    `A WhatsApp ${video ? 'video (only what is SAID in it counts)' : 'voice message'} to or from a car garage in the UAE — a supplier with prices, a customer, a mechanic, the garage itself; English, Arabic, Hindi/Urdu, Russian or a mix. "text": what is said, word for word, numbers as digits ("" when nothing is said or it cannot be heard). "clean": the same in the same language made easy to read — sentences with punctuation and capitals, a new paragraph for each new subject, "um", "eh", false starts and repeats taken out, numbers, prices, dates, part names and sizes kept exactly; nothing added, nothing left out that carries meaning. "english": "clean" in English ("" when it is English). "from": its language (ISO 639-1). "brief": only when the message is long (more than about four sentences) — its point in ${to === 'ru' ? 'Russian' : 'English'} for a busy manager who will not listen to it: 2–5 short lines, the first one what the person wants or asks; then the facts that matter — car, part, price, quantity, day and time, place, what they agree or refuse; no greetings, no filler; "" for a short message. ${DATA}`,
+  // v1.58.2 (the owner: «вместо голосового — его текст… переписанный качественно в понятном виде… грамотно»): what the manager said,
+  // as a message to send — only after he reads it and taps «Отправить».
+  dictate: () =>
+    `The manager of a car garage in the UAE dictated a WhatsApp message (Russian, English, Arabic or a mix). Write it as he would send it, well written: in the language he spoke (mixed — the main one), correct grammar and punctuation, short clear sentences, a new paragraph for a new subject; "um", false starts, repeats and talk to himself taken out; every fact kept exactly — numbers, prices, dates, times, names, cars, parts; nothing added, no greeting or signature he did not say, no emoji, no markdown. "message": the message; "text": what was said, word for word; "from": the language (ISO 639-1).`,
   // Audit 27/11: the manager dictates a job's lines. No part named as an example — a light model gives an example back.
   lines: () =>
     `A car garage manager in the UAE dictates what a car needs — parts to replace, work, services — in Russian, English, Arabic or Hindi/Urdu, maybe mixed. "lines": each thing said, in the order said: "name" — in English, in capitals, as a UAE garage writes it on an invoice (the part's usual trade name, with front/rear and left/right when said); "qty" — as said ("both", "left and right", "pair", "обе", "пара" → 2; a set of four → 4), else 1; "kind" — "part" (a thing bought and fitted), "labor" (work the garage does), "service" (a car service done outside or by the hour: wash, towing, painting, alignment); "price" — the sale price in AED only when a number is said for that thing, else 0. Only what is said, nothing added; nothing said — "lines": []. "text": what was said, word for word.`,
@@ -1139,15 +1145,31 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
      * Audit 27/11: a voice message written down (and in English) — a supplier's prices said aloud, a customer's request.
      * Gemini hears it (32 tokens a second: half a minute ≈ 1 000). NOT kept, as the chat's words never are.
      */
-    async voice({ audio } = {}) {
+    async voice({ audio, to = 'ru' } = {}) {
       const type = String(audio?.type ?? '').split(';')[0].trim().toLowerCase();
       const data = String(audio?.data ?? '');
-      if (!/^audio\/(ogg|opus|mpeg|mp3|mp4|m4a|aac|wav|webm)$/.test(type) || data.length < 200 || data.length > 8_000_000) throw httpError(400, 'no voice');
+      // v1.58.2: a video's speech too (a WhatsApp video, ≤ 20 MB — Gemini's inline limit); its pictures in low resolution.
+      const video = /^video\/(mp4|3gpp|quicktime|webm)$/.test(type);
+      if ((!video && !/^audio\/(ogg|opus|mpeg|mp3|mp4|m4a|aac|wav|webm)$/.test(type)) || data.length < 200 || data.length > (video ? 27_000_000 : 8_000_000)) throw httpError(400, 'no voice');
       // Gemini knows m4a, not mp4 (an iPhone's recording is AAC in MP4).
       const mime = type === 'audio/mp4' ? 'audio/m4a' : type;
-      return briefly(`voice:${hashOf(mime, data)}`, 'voice', async () => {
-        const { value, model } = await json(P.voice(), { type: 'object', properties: { text: { type: 'string' }, english: { type: 'string' }, from: { type: 'string' } }, required: ['text', 'english', 'from'] }, { kind: 'voice', audio: { type: mime, data }, thinking: 'minimal', timeout: 60_000, maxOut: 4096, hedge: hedgeMs * 2 });
-        return { text: String(value.text ?? ''), english: String(value.english ?? ''), from: String(value.from ?? ''), by: model };
+      const lang = to === 'en' ? 'en' : 'ru';
+      return briefly(`voice:2:${lang}:${hashOf(mime, data)}`, 'voice', async () => {
+        const { value, model } = await json(
+          P.voice(lang, video),
+          { type: 'object', properties: { text: { type: 'string' }, clean: { type: 'string' }, english: { type: 'string' }, from: { type: 'string' }, brief: { type: 'string' } }, required: ['text', 'clean', 'english', 'from', 'brief'] },
+          { kind: 'voice', audio: { type: mime, data }, thinking: 'minimal', ...(video ? { media: 'low' } : {}), timeout: video ? 120_000 : 60_000, maxOut: 8192, hedge: hedgeMs * 2 },
+        );
+        return { text: String(value.text ?? ''), clean: String(value.clean ?? ''), english: String(value.english ?? ''), from: String(value.from ?? ''), brief: String(value.brief ?? '').trim(), by: model };
+      });
+    },
+
+    /** v1.58.2: the manager's recording as a well-written message — put in the chat's field, sent only by his tap. Never kept. */
+    async dictate({ audio } = {}) {
+      const a = audioOf(audio);
+      return briefly(`dictate:${hashOf(a.type, a.data)}`, 'dictate', async () => {
+        const { value, model } = await json(P.dictate(), { type: 'object', properties: { message: { type: 'string' }, text: { type: 'string' }, from: { type: 'string' } }, required: ['message', 'text', 'from'] }, { kind: 'dictate', audio: a, thinking: 'low', timeout: 60_000, maxOut: 4096, hedge: hedgeMs * 2 });
+        return { message: String(value.message ?? '').trim().slice(0, 6000), text: String(value.text ?? '').slice(0, 6000), from: String(value.from ?? ''), by: model };
       });
     },
 

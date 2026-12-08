@@ -15,6 +15,8 @@ export interface ViewerItem {
   caption?: ReactNode;
   /** A photo not stored yet (picked, not saved): shown from this address instead of the media store. */
   src?: string;
+  /** Its small preview (a WhatsApp photo's own): a PC's strip of the photos under the view (v1.58.1, the WhatsApp audit М4). */
+  thumb?: string;
 }
 
 /** The photo as a file, read ahead: sharing must start right in the tap (iOS refuses it after a wait). */
@@ -189,6 +191,7 @@ export function PhotoViewer({
   const { t } = useTranslation();
   const paused = pausedByLayer || typing;
   const item = items[index];
+  const strip = items.length > 1 && items.length <= 300 && items.every((it) => !!it.thumb) && document.documentElement.classList.contains('desk');
   const stored = useFullUrl(item?.src ? undefined : item?.id);
   const moment = usePhotoMoment(item?.id, !item?.src);
   const [turn, setTurn] = useState<Turn | null>(null);
@@ -449,6 +452,16 @@ export function PhotoViewer({
           </button>
         )}
       </div>
+      {/* A PC (v1.58.1, М4): the photos in a strip under the view, as WhatsApp Web's — a click, that photo; ← → as before. */}
+      {strip && (
+        <div className="viewer-strip" data-viewer-strip>
+          {items.map((it, i) => (
+            <button key={it.id} type="button" className="viewer-strip-tile" data-active={i === index} ref={i === index ? (el) => el?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) : undefined} aria-label={String(i + 1)} onClick={() => i !== index && onIndex(i)}>
+              <img src={it.thumb} alt="" />
+            </button>
+          ))}
+        </div>
+      )}
       {(item.caption || actions) && (
         <div className="viewer-bottom">
           {item.caption && <div className="viewer-caption">{item.caption}</div>}

@@ -1,0 +1,300 @@
+/**
+ * A PC's panel beside the chat (v1.58.1, the WhatsApp audit 08/12, package 4 — https://claude.ai/artifact/XDsEjWWHV2WboXoecu61mj;
+ * the owner: «столько лет привык к ватсап веб»): as WhatsApp Web's right panel — the contact's card (М1) with the chat's photos,
+ * documents and links (М3), or the chat's search (П1). The chat stays beside it and works; the panel stays open as another chat is
+ * chosen. What it shows is asked of WhatsApp when shown and kept nowhere (the chat's words are never copied).
+ */
+import { Loader, Text } from '@mantine/core';
+import { IconFile, IconLink, IconPlayerPlayFilled, IconX } from '@tabler/icons-react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { dayShort, dubaiDate, dubaiTime } from '../../domain/dates';
+import { kindOf, type WaMessage } from '../../domain/whatsapp';
+import { chatJobs } from '../../services/chatJobs';
+import { chatMedia, searchWaMessages, waFileSrc } from '../../services/whatsapp';
+import { List, ListRow, ScrollTabs, SearchField } from '../../ui/components';
+import { useScreenLiveQuery } from '../../ui/hooks';
+import { PhotoViewer } from '../../ui/PhotoViewer';
+import { openRoute } from '../../ui/openRoute';
+import { OrderStatus } from '../job/phase';
+
+export type SideMode = 'info' | 'search';
+
+/** A message's moment as a chat's list says it: the time today, «Вчера», the day. */
+export function useWhen() {
+  const { t } = useTranslation();
+  return useCallback(
+    (ms: number) => {
+      if (!ms) return '';
+      const iso = new Date(ms).toISOString();
+      if (dubaiDate(iso) === dubaiDate()) return dubaiTime(iso);
+      const d = dayShort(iso);
+      return d.word ? t(`common.${d.word}`) : d.text;
+    },
+    [t],
+  );
+}
+
+const KEY = 'mygarage.waSide';
+/** The panel open or not, and which — kept on this computer: as WhatsApp Web, it stays as another chat is opened. */
+export function readSide(): SideMode | null {
+  try {
+    const v = localStorage.getItem(KEY);
+    return v === 'info' || v === 'search' ? v : null;
+  } catch {
+    return null;
+  }
+}
+export function keepSide(v: SideMode | null) {
+  try {
+    if (v) localStorage.setItem(KEY, v);
+    else localStorage.removeItem(KEY);
+  } catch {
+    // only this time
+  }
+}
+
+/** A found message's words around the first place the search's words are, those words marked (v1.57.1, С4). */
+export function FoundWords({ text, q }: { text: string; q: string }) {
+  const words = q.trim();
+  const at = words ? text.toLowerCase().indexOf(words.toLowerCase()) : -1;
+  if (at < 0) return <>{text.slice(0, 120)}</>;
+  const from = Math.max(0, at - 30);
+  return (
+    <>
+      {from > 0 ? '…' : ''}
+      {text.slice(from, at)}
+      <mark className="wa-found-hit">{text.slice(at, at + words.length)}</mark>
+      {text.slice(at + words.length, at + words.length + 90)}
+    </>
+  );
+}
+
+/** The panel's frame: its title bar with «×», its body scrolling on its own. */
+export function SidePanel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const { t } = useTranslation();
+  return (
+    <aside className="wa-side" aria-label={title} data-wa-side>
+      <div className="wa-side-bar">
+        <button type="button" className="wa-icon-btn tap" aria-label={t('wa.pane.close')} onClick={onClose} data-wa-side-close>
+          <IconX size={20} stroke={2} />
+        </button>
+        <span className="wa-side-title">{title}</span>
+      </div>
+      <div className="wa-side-body">{children}</div>
+    </aside>
+  );
+}
+
+/** П1: the chat's own search — WhatsApp's search of this chat; a match tapped — the chat goes to it and lights it. */
+export function ChatSearch({ chatId, onJump }: { chatId: string; onJump: (m: WaMessage) => void }) {
+  const { t } = useTranslation();
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState<{ q: string; list: WaMessage[] } | null>(null);
+  const when = useWhen();
+  useEffect(() => {
+    setQ('');
+    setFound(null);
+  }, [chatId]);
+  useEffect(() => {
+    const words = q.trim();
+    if (words.length < 2) {
+      setFound(null);
+      return undefined;
+    }
+    let live = true;
+    const timer = window.setTimeout(() => {
+      void searchWaMessages(words, chatId)
+        .then((list) => live && setFound({ q: words, list }))
+        .catch(() => live && setFound({ q: words, list: [] }));
+    }, 300);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [q, chatId]);
+  const busy = q.trim().length >= 2 && found?.q !== q.trim();
+  return (
+    <>
+      <div className="wa-side-search">
+        <SearchField key={chatId} value={q} onChange={setQ} placeholder={t('wa.pane.search')} autoFocus />
+      </div>
+      {busy ? (
+        <div className="wa-side-wait">
+          <Loader size="sm" />
+        </div>
+      ) : !found ? (
+        <Text c="dimmed" size="sm" className="wa-side-hint">
+          {t('wa.pane.searchHint')}
+        </Text>
+      ) : found.list.length ? (
+        <List className="wa-found-list">
+          {found.list.map((m) => (
+            <ListRow
+              key={m.id}
+              onClick={() => onJump(m)}
+              title={<span className="wa-found-day tnum">{when(m.t)}</span>}
+              subtitle={
+                <span className="wa-found-text" data-wa-side-hit={m.id}>
+                  {m.me ? `${t('wa.you')}: ` : ''}
+                  <FoundWords text={m.text} q={found.q} />
+                </span>
+              }
+            />
+          ))}
+        </List>
+      ) : (
+        <Text c="dimmed" size="sm" className="wa-side-hint" data-wa-side-none>
+          {t('wa.pane.none')}
+        </Text>
+      )}
+    </>
+  );
+}
+
+/** The customer's jobs worth a look (open, or still owed for) — a tap opens one (a right click, a new tab: `data-route`). */
+export function ChatJobsBlock({ customerId }: { customerId: string }) {
+  const { t } = useTranslation();
+  const got = useScreenLiveQuery(() => chatJobs(customerId), [customerId]);
+  if (!got?.jobs.length) return null;
+  return (
+    <section className="wa-side-part" data-wa-side-jobs>
+      <h3 className="wa-side-head">{t('wa.pane.jobs')}</h3>
+      <List>
+        {got.jobs.map((b) => (
+          <ListRow
+            key={b.order.id}
+            data-route={`/orders/${b.order.id}`}
+            onClick={() => openRoute(`/orders/${b.order.id}`)}
+            title={`№${b.order.number} · ${[b.vehicle.make, b.vehicle.model].filter(Boolean).join(' ')}`}
+            right={<OrderStatus orderId={b.order.id} stage={b.order.stage} />}
+          />
+        ))}
+      </List>
+    </section>
+  );
+}
+
+type MediaTab = 'media' | 'docs' | 'links';
+const LINK = /https?:\/\/[^\s<>"')\]]+/gi;
+
+/** М3, М4: the chat's photos and videos (a tap — the viewer over all of them, ← →), documents, links. */
+export function ChatMediaBlock({ chatId, onDoc, onVideo }: { chatId: string; onDoc: (m: WaMessage) => void; onVideo: (m: WaMessage) => void }) {
+  const { t } = useTranslation();
+  const when = useWhen();
+  const [tab, setTab] = useState<MediaTab>('media');
+  const [got, setGot] = useState<{ chat: string; list: WaMessage[] } | null>(null);
+  const [viewing, setViewing] = useState<number | null>(null);
+  useEffect(() => {
+    let live = true;
+    setViewing(null);
+    void chatMedia(chatId)
+      .then((list) => live && setGot({ chat: chatId, list }))
+      .catch(() => live && setGot({ chat: chatId, list: [] }));
+    return () => {
+      live = false;
+    };
+  }, [chatId]);
+  const list = got?.chat === chatId ? got.list : null;
+  const media = useMemo(() => (list ?? []).filter((m) => ['photo', 'video'].includes(kindOf(m.type))), [list]);
+  const photos = useMemo(() => media.filter((m) => kindOf(m.type) === 'photo'), [media]);
+  const docs = useMemo(() => (list ?? []).filter((m) => kindOf(m.type) === 'file'), [list]);
+  const links = useMemo(() => (list ?? []).flatMap((m) => (kindOf(m.type) === 'text' ? [...new Set(m.text.match(LINK) ?? [])].map((href) => ({ m, href })) : [])), [list]);
+  const tabs = [
+    { value: 'media', label: t('wa.pane.media'), count: media.length },
+    { value: 'docs', label: t('wa.pane.docs'), count: docs.length },
+    { value: 'links', label: t('wa.pane.links'), count: links.length },
+  ];
+  return (
+    <section className="wa-side-part" data-wa-side-media>
+      <ScrollTabs value={tab} onChange={(v) => setTab(v as MediaTab)} items={tabs.map((x) => ({ value: x.value, label: list ? `${x.label} · ${x.count}` : x.label }))} segmented />
+      {!list ? (
+        <div className="wa-side-wait">
+          <Loader size="sm" />
+          <Text size="sm" c="dimmed">
+            {t('wa.pane.reading')}
+          </Text>
+        </div>
+      ) : tab === 'media' ? (
+        media.length ? (
+          <div className="wa-side-grid">
+            {media.map((m) => {
+              const video = kindOf(m.type) === 'video';
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  className="wa-side-tile tap"
+                  aria-label={video ? t('wa.kind.video') : t('wa.kind.photo')}
+                  onClick={() => (video ? onVideo(m) : setViewing(photos.findIndex((p) => p.id === m.id)))}
+                  data-wa-side-tile={m.id}
+                >
+                  {m.file?.thumb ? <img src={`data:image/jpeg;base64,${m.file.thumb}`} alt="" /> : null}
+                  {video && (
+                    <span className="wa-side-play" aria-hidden>
+                      <IconPlayerPlayFilled size={16} />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <Text size="sm" c="dimmed" className="wa-side-hint">
+            {t('wa.pane.mediaNone')}
+          </Text>
+        )
+      ) : tab === 'docs' ? (
+        docs.length ? (
+          <List>
+            {docs.map((m) => (
+              <ListRow
+                key={m.id}
+                onClick={() => onDoc(m)}
+                left={
+                  <span className="wa-side-ico">
+                    <IconFile size={18} stroke={1.9} />
+                  </span>
+                }
+                title={<span data-wa-side-doc>{m.file?.name || m.text || t('wa.kind.file')}</span>}
+                subtitle={<span className="tnum">{when(m.t)}</span>}
+              />
+            ))}
+          </List>
+        ) : (
+          <Text size="sm" c="dimmed" className="wa-side-hint">
+            {t('wa.pane.docsNone')}
+          </Text>
+        )
+      ) : links.length ? (
+        <List>
+          {links.map(({ m, href }) => (
+            <ListRow
+              key={`${m.id}:${href}`}
+              onClick={() => window.open(href, '_blank', 'noopener')}
+              left={
+                <span className="wa-side-ico" data-link>
+                  <IconLink size={18} stroke={1.9} />
+                </span>
+              }
+              title={<span className="wa-side-link">{href.replace(/^https?:\/\//, '')}</span>}
+              subtitle={<span className="tnum">{when(m.t)}</span>}
+            />
+          ))}
+        </List>
+      ) : (
+        <Text size="sm" c="dimmed" className="wa-side-hint">
+          {t('wa.pane.linksNone')}
+        </Text>
+      )}
+      {viewing !== null && photos[viewing] && (
+        <PhotoViewer
+          items={photos.map((m) => ({ id: m.id, title: m.text, src: waFileSrc(m.id), thumb: m.file?.thumb ? `data:image/jpeg;base64,${m.file.thumb}` : undefined }))}
+          index={viewing}
+          onIndex={setViewing}
+          onClose={() => setViewing(null)}
+        />
+      )}
+    </section>
+  );
+}
