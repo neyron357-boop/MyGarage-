@@ -707,18 +707,18 @@ export async function renderReport(r: Report, from: string, to: string, lang: La
         <Header settings={settings} title={t('report.title')} ar={AR_TITLE.report} sub={`${formatDate(from)} – ${formatDate(to)}`} />
         {row(t('report.received'), String(r.ordersReceived))}
         {row(t('report.delivered'), String(r.ordersDelivered))}
-        {/* Every sum with VAT, as on the screen (v0.22); the parts of the revenue indented by no-break spaces
-            (a plain space at the start of a block is eaten by the engine). */}
-        {row(t('report.revenueGross'), a(r.revenueGross), true)}
-        {row(`\u00a0\u00a0\u00a0${t('item.kind.labor')}`, a(r.laborGross))}
-        {row(`\u00a0\u00a0\u00a0${t('item.kind.part')}`, a(r.partsGross))}
-        {row(`\u00a0\u00a0\u00a0${t('report.other')}`, a(r.otherGross))}
+        {/* v1.56.8: every sum without VAT, as on the screen; VAT — its own block below. The parts of the revenue indented by
+            no-break spaces (a plain space at the start of a block is eaten by the engine). */}
+        {row(t('report.revenueNet'), a(r.revenueNet), true)}
+        {row(`\u00a0\u00a0\u00a0${t('item.kind.labor')}`, a(r.laborNet))}
+        {row(`\u00a0\u00a0\u00a0${t('item.kind.part')}`, a(r.partsNet))}
+        {row(`\u00a0\u00a0\u00a0${t('report.other')}`, a(r.otherNet))}
         {r.otherIncome > 0 && row(t('report.otherIncome'), a(r.otherIncome))}
-        {r.writtenOffGross > 0 && row(t('report.writtenOff'), a(r.writtenOffGross))}
-        {row(t('report.partsCost'), a(r.partsCostGross))}
-        {row(t('report.expenses'), a(r.expensesGross))}
-        {row(t('report.grossProfit'), a(r.grossProfit), true)}
-        {row(t('report.avgTicket'), a(r.averageTicketGross))}
+        {r.writtenOffNet > 0 && row(t('report.writtenOff'), a(r.writtenOffNet))}
+        {row(t('report.partsCost'), a(r.partsCostNet))}
+        {row(t('report.expenses'), a(r.expensesNet))}
+        {row(t('report.netProfit'), a(r.netProfit), true)}
+        {row(t('report.avgTicket'), a(r.averageTicketNet))}
         {row(t('payment.method.cash'), a(r.payments.cash))}
         {row(t('payment.method.card'), a(r.payments.card))}
         {row(t('payment.method.transfer'), a(r.payments.transfer))}
@@ -727,8 +727,22 @@ export async function renderReport(r: Report, from: string, to: string, lang: La
         <Text style={s.h2}>{t('expense.byCategory')}</Text>
         {r.expensesByCategory.map((c) => {
           const cat = cats.find((x) => x.id === c.categoryId);
-          return <View key={c.categoryId}>{row(cat ? (lang === 'ru' ? cat.nameRu : cat.nameEn) : c.categoryId, a(c.gross))}</View>;
+          const name = cat ? (lang === 'ru' ? cat.nameRu : cat.nameEn) : c.categoryId;
+          // Without VAT; its VAT quietly beside it.
+          return (
+            <View key={c.categoryId} style={[s.between, s.td]}>
+              <Text>{name}</Text>
+              <Text>
+                {c.vat ? <Text style={s.muted}>{`${t('report.plusVat', { v: formatAed(c.vat, lang, false) })}   `}</Text> : null}
+                {a(c.net)}
+              </Text>
+            </View>
+          );
         })}
+        <Text style={s.h2}>{t('report.vatTitle')}</Text>
+        {row(t('report.vatTaken'), a(r.revenueVat))}
+        {row(t('report.vatPaid'), a(r.vatPaid))}
+        {row(t(r.vatDue < 0 ? 'report.vatBack' : 'report.vatDue'), a(Math.abs(r.vatDue)), true)}
         <Text style={[s.muted, { marginTop: 8 }]}>{t('report.note')}</Text>
         <Footer settings={settings} lang={lang} />
       </Page>

@@ -20,10 +20,12 @@ import './circle.css';
  * the middle of the picture): the file is square and small, and the camera turns round (⟲) without stopping the recording.
  */
 
-const SIZE = 480;
+// v1.56.8 (the owner: «при пересылке кружка на ватсап качество ухудшает и видео зависает кадрами»): 640 px and 2 Mbit/s —
+// WhatsApp compresses a forwarded video once more, and 480 px at 0.9 Mbit/s came out blurred; a minute ≈ 15 MB (a circle is
+// mostly 10–20 s).
+const SIZE = 640;
 const MAX_S = 60;
-// v1.46.1 («загружаются долго»): a circle of 480 px needs no more — a minute ≈ 7 MB.
-const VIDEO_BITS = 900_000;
+const VIDEO_BITS = 2_000_000;
 /** A finger held this long and let go sends; a shorter touch leaves it recording. */
 const HOLD_MS = 450;
 
@@ -57,7 +59,7 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
   };
   const done = useRef(onDone);
   done.current = onDone;
-  const r = useRef<{ stream?: MediaStream; video?: HTMLVideoElement; rec?: MediaRecorder; chunks: Blob[]; started: number; raf: number; timer: number; send: boolean; facing: Facing; ring?: SVGCircleElement | null; poster?: Blob }>({
+  const r = useRef<{ stream?: MediaStream; video?: HTMLVideoElement; rec?: MediaRecorder; chunks: Blob[]; started: number; raf: number; vfc?: number; timer: number; send: boolean; facing: Facing; ring?: SVGCircleElement | null; poster?: Blob }>({
     chunks: [],
     started: 0,
     raf: 0,
@@ -77,6 +79,8 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
   const cleanup = () => {
     const x = r.current;
     cancelAnimationFrame(x.raf);
+    if (x.vfc !== undefined) x.video?.cancelVideoFrameCallback?.(x.vfc);
+    x.vfc = undefined;
     window.clearInterval(x.timer);
     x.stream?.getTracks().forEach((tr) => tr.stop());
     if (x.video) {
@@ -89,8 +93,8 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
     setPhase('off');
   };
 
-  /** The middle square of the camera's picture into the circle, each frame (the front camera as in a mirror). */
-  const draw = () => {
+  /** The middle square of the camera's picture into the circle (the front camera as in a mirror). */
+  const paint = () => {
     const x = r.current;
     const v = x.video;
     const ctx = canvas.current?.getContext('2d');
@@ -106,6 +110,24 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
       ctx.drawImage(v, sx, sy, side, side, 0, 0, SIZE, SIZE);
       ctx.restore();
     }
+  };
+  /**
+   * v1.56.8: the canvas changes once per frame of the camera (`requestVideoFrameCallback`), not with the screen's frames — painted
+   * by requestAnimationFrame, the recording got a frame twice, then none (the screen's frames are not the camera's, and the iPhone
+   * skips them while it is busy): the video «froze» in places, most of all once WhatsApp made it a steady rate. Without it — as
+   * before.
+   */
+  const byFrames = () => typeof HTMLVideoElement !== 'undefined' && 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
+  const onFrame = () => {
+    const x = r.current;
+    const v = x.video;
+    if (!v) return;
+    paint();
+    x.vfc = v.requestVideoFrameCallback(onFrame);
+  };
+  const draw = () => {
+    const x = r.current;
+    if (!byFrames()) paint();
     if (x.rec && x.ring) {
       const p = Math.min(1, (performance.now() - x.started) / (MAX_S * 1000));
       x.ring.style.strokeDashoffset = String(1 - p);
@@ -167,6 +189,9 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
     });
     if ((phaseNow.current as Phase) !== 'warming') return;
     cancelAnimationFrame(x.raf);
+    if (x.vfc !== undefined) v.cancelVideoFrameCallback?.(x.vfc);
+    paint();
+    if (byFrames()) x.vfc = v.requestVideoFrameCallback(onFrame);
     draw();
     const out = canvas.current!.captureStream(30);
     for (const a of stream.getAudioTracks()) out.addTrack(a);
@@ -196,7 +221,9 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
     // v1.46.1: its first picture kept as its preview — the circle shows at once, its video comes when it plays.
     x.poster = undefined;
     window.setTimeout(() => canvas.current?.toBlob((b) => void (b && (x.poster = b)), 'image/jpeg', 0.8), 350);
-    rec.start(500);
+    // v1.56.8: one whole file at the stop, not pieces of 0.5 s — Safari writes pieces as a fragmented MP4, which WhatsApp and
+    // players re-encoding it read with stops.
+    rec.start();
     setPhase('rec');
     x.timer = window.setInterval(() => {
       const s = (performance.now() - x.started) / 1000;
@@ -223,6 +250,10 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
       x.video.srcObject = new MediaStream([track]);
       await x.video.play().catch(() => undefined);
       x.facing = next;
+      if (byFrames()) {
+        if (x.vfc !== undefined) x.video.cancelVideoFrameCallback?.(x.vfc);
+        x.vfc = x.video.requestVideoFrameCallback(onFrame);
+      }
     } catch {
       haptic('error');
     }
