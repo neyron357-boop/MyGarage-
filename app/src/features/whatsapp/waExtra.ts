@@ -52,6 +52,21 @@ export async function translateMessage(id: string, text: string, to: Lang): Prom
   set(id, r && r.text ? { kind: 'translate', state: 'done', text: r.text } : { kind: 'translate', state: 'failed' });
 }
 
+/** v1.58.3 («убрать повторяющиеся»): the meaning's lines, each once, without list marks. */
+export function onlyOnce(brief?: string): string | undefined {
+  const seen = new Set<string>();
+  const lines = (brief ?? '')
+    .split('\n')
+    .map((l) => l.replace(/^\s*(?:[-•*]|\d{1,2}[.)])\s+/, '').trim())
+    .filter((l) => {
+      const k = l.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+      if (!k || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  return lines.join('\n') || undefined;
+}
+
 export async function voiceMessageText(id: string, to: Lang): Promise<void> {
   if (extras.get(id)?.state === 'busy') return;
   set(id, { kind: 'voice', state: 'busy' });
@@ -59,5 +74,5 @@ export async function voiceMessageText(id: string, to: Lang): Promise<void> {
   if (!r || !(r.text || r.clean)) return set(id, { kind: 'voice', state: 'failed' });
   // The words as said; in the manager's language too when it was another (English is read by both).
   const other = r.from && r.from !== to && r.from !== 'en';
-  set(id, { kind: 'voice', state: 'done', text: r.text || r.clean, clean: r.clean?.trim() || undefined, brief: r.brief?.trim() || undefined, also: other && r.english ? r.english : undefined });
+  set(id, { kind: 'voice', state: 'done', text: r.text || r.clean, clean: r.clean?.trim() || undefined, brief: onlyOnce(r.brief), also: other && r.english ? r.english : undefined });
 }

@@ -620,7 +620,7 @@ export interface HeardVoice {
   /** `clean` in English ('' when it is English). */
   english: string;
   from: string;
-  /** A long one's point in the manager's language, a few lines ('' — short). */
+  /** What it means, in the manager's language, 1–4 short lines without repeats (v1.58.3; '' — nothing said or one short sentence). */
   brief?: string;
 }
 

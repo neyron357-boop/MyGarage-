@@ -493,7 +493,7 @@ function VoiceWords({ x }: { x: WaExtra }) {
       {x.brief && (
         <span className="wa-voice-brief" data-wa-voice-brief>
           <span className="wa-voice-brief-head">{t('wa.voiceBrief')}</span>
-          {x.brief.split('\n').map((l, i) => l.trim() && <span key={i} className="wa-voice-brief-line">{l.replace(/^[-•*\d.)\s]+/, '')}</span>)}
+          {x.brief.split('\n').map((l, i) => <span key={i} className="wa-voice-brief-line">{l}</span>)}
         </span>
       )}
       {showWords && <span className="wa-voice-text selectable" data-wa-voice-text>{words}</span>}
