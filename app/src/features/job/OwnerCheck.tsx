@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { waAutoOf, type WaTarget } from '../../domain/waAuto';
 import type { Expense, Lang } from '../../domain/types';
 import { openPdf } from '../../services/documents';
+import { formatAed } from '../../domain/money';
 import type { OrderBundle } from '../../services/orders';
 import { ownerCheckFile, type OwnerCheckFile } from '../../services/ownerCheck';
 import { saveWaAuto } from '../../services/waAuto';
@@ -90,9 +91,10 @@ export function OwnerCheckSheet({
       <Stack gap="md">
         {c ? (
           <div className="owner-figures" data-owner-check>
-            <Figure label={t('ownerCheck.toClient')} fils={c.sale.gross} />
-            <Figure label={t('ownerCheck.spent')} fils={c.buy.gross} />
-            <Figure label={t('ownerCheck.profit')} fils={c.profit.gross} tone={c.profit.gross >= 0 ? 'good' : 'bad'} />
+            {/* v1.56.9: without VAT, its VAT quietly under it */}
+            <Figure label={t('ownerCheck.toClient')} fils={c.sale.net} vat={c.sale.vat} />
+            <Figure label={t('ownerCheck.spent')} fils={c.buy.net} vat={c.buy.vat} />
+            <Figure label={t('ownerCheck.profitNet')} fils={c.profit.net} tone={c.profit.net >= 0 ? 'good' : 'bad'} />
             <Figure label={t('ownerCheck.vatDue')} fils={c.vat.due} />
           </div>
         ) : (
@@ -134,13 +136,20 @@ export function OwnerCheckSheet({
   );
 }
 
-function Figure({ label, fils, tone }: { label: string; fils: number; tone?: 'good' | 'bad' }) {
+function Figure({ label, fils, tone, vat }: { label: string; fils: number; tone?: 'good' | 'bad'; vat?: number }) {
+  const { t } = useTranslation();
+  const lang = useLang();
   return (
     <Box className="owner-figure" data-tone={tone}>
       <span className="owner-figure-label">{label}</span>
       <span className="owner-figure-value">
         <Money fils={fils} />
       </span>
+      {vat ? (
+        <span className="owner-figure-vat" data-plus-vat>
+          {t('ownerCheck.plusVat', { v: formatAed(vat, lang, false) })}
+        </span>
+      ) : null}
     </Box>
   );
 }

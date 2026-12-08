@@ -601,18 +601,8 @@ describe('reports', () => {
     // The part as bought (with the seller's VAT), the rent as on its receipt.
     expect(r.partsCostGross).toBe(6000 + 300);
     expect(r.expensesGross).toBe(10500);
-    expect(r.expensesByCategory).toEqual([{ categoryId: 'rent', gross: 10500, net: 10000, vat: 500 }]);
+    expect(r.expensesByCategory).toEqual([{ categoryId: 'rent', gross: 10500 }]);
     expect(r.grossProfit).toBe(31500 - 6300 - 10500);
-    // v1.56.8: the same without VAT, and VAT in one place — taken from customers, paid to sellers, to pay.
-    expect(r.revenueNet).toBe(30000);
-    expect(r.revenueVat).toBe(1500);
-    expect(r.laborNet + r.partsNet + r.otherNet).toBe(r.revenueNet);
-    expect([r.partsCostNet, r.partsCostVat]).toEqual([6000, 300]);
-    expect([r.expensesNet, r.expensesVat]).toEqual([10000, 500]);
-    expect(r.netProfit).toBe(30000 - 6000 - 10000);
-    expect(r.vatPaid).toBe(800);
-    expect(r.vatDue).toBe(1500 - 800);
-    expect(r.averageTicketNet).toBe(30000);
     // The job's parts bought as its «Запчасти» expense (v0.31): that expense is their cost — not counted twice.
     const paid = computeReport({
       from: '2026-11-01',
@@ -628,7 +618,7 @@ describe('reports', () => {
     expect(paid.expensesGross).toBe(5000);
     expect(paid.partsCostGross).toBe(6300 - 5000);
     expect(paid.grossProfit).toBe(31500 - 6300);
-    expect(paid.partsLoose).toEqual({ ids: [], gross: 0, net: 0 });
+    expect(paid.partsLoose).toEqual({ ids: [], gross: 0 });
     // v0.99 (audit Ф26): the same receipt not put on its job — said, so it can be put on it.
     const loose = computeReport({
       from: '2026-11-01',
@@ -645,7 +635,7 @@ describe('reports', () => {
       closings: [],
       partsCategoryId: 'parts',
     });
-    expect(loose.partsLoose).toEqual({ ids: ['p'], gross: 5000, net: 5000 });
+    expect(loose.partsLoose).toEqual({ ids: ['p'], gross: 5000 });
     expect(r.payments.card).toBe(31500);
     expect(r.cashDiffFils).toBe(-500);
     expect(r.averageTicketGross).toBe(31500);

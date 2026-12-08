@@ -9,8 +9,10 @@ import { COLOR } from './garage';
  * The job for the owner to check, as a PDF (v0.82, domain/ownerCheck.ts). v0.88 (the owner: «PDF очень сильно загружен
  * информацией; важно, какой поставщик, какие цены он дал и за сколько гараж продаёт; сохранить лого поставщиков и
  * помещать всё в одной странице»): one page, one table — each line, its supplier with the supplier's WhatsApp picture,
- * the supplier's price, what the garage sells it for and the difference, all with VAT (as the garage's books count);
- * then what the customer pays, what went out and the profit, and the VAT in one line. Words in the owner's language.
+ * the supplier's price, what the garage sells it for and the difference; then what the customer pays, what went out and the
+ * profit, and the VAT in one line. Words in the owner's language.
+ * v1.56.9 (the owner: «цены закупок — сумма без налога, налог отдельно приплюсовать, но чтобы хаоса не было»): every amount
+ * without VAT, its VAT small and grey under it; the difference and the profit — without VAT.
  */
 
 export interface OwnerCheckWords {
@@ -23,6 +25,9 @@ export interface OwnerCheckWords {
   buy: string;
   sell: string;
   margin: string;
+  /** v1.56.9: under the money columns' names; and «+ VAT {v}» under each amount. */
+  exVat: string;
+  plusVat: string;
   noCost: string;
   noPrice: string;
   own: string;
@@ -87,24 +92,38 @@ function Face({ name, picture, size = 17 }: { name: string; picture?: string; si
   );
 }
 
+/** A money column's name and «without VAT» under it. */
+function MoneyHead({ w, label, ex }: { w: number; label: string; ex: string }) {
+  return (
+    <View style={{ width: w, paddingHorizontal: 3 }}>
+      <Text style={{ fontSize: 9, fontWeight: 'bold', textAlign: 'right' }}>{label}</Text>
+      <Text style={{ fontSize: 7.5, color: DIM, textAlign: 'right' }}>{ex}</Text>
+    </View>
+  );
+}
+
 function Head({ w }: { w: OwnerCheckWords }) {
   return (
-    <View style={{ flexDirection: 'row', backgroundColor: COLOR.bar, paddingVertical: 5, marginTop: 12 }} fixed>
+    <View style={{ flexDirection: 'row', backgroundColor: COLOR.bar, paddingVertical: 5, marginTop: 12, alignItems: 'center' }} fixed>
       <Cell bold size={9}>
         {w.item}
       </Cell>
       <Cell w={W.supplier} bold size={9}>
         {w.supplier}
       </Cell>
-      <Cell w={W.buy} right bold size={9}>
-        {w.buy}
-      </Cell>
-      <Cell w={W.sell} right bold size={9}>
-        {w.sell}
-      </Cell>
-      <Cell w={W.margin} right bold size={9}>
-        {w.margin}
-      </Cell>
+      <MoneyHead w={W.buy} label={w.buy} ex={w.exVat} />
+      <MoneyHead w={W.sell} label={w.sell} ex={w.exVat} />
+      <MoneyHead w={W.margin} label={w.margin} ex={w.exVat} />
+    </View>
+  );
+}
+
+/** An amount without VAT and, when there is VAT in it, «+ VAT 15.00» small and grey under it. */
+function Amount({ w, value, vat, words, bold, color }: { w: number; value: string; vat?: number; words: OwnerCheckWords; bold?: boolean; color?: string }) {
+  return (
+    <View style={{ width: w, paddingHorizontal: 3 }}>
+      <Text style={{ fontSize: 10, textAlign: 'right', fontWeight: bold ? 'bold' : 'normal', color: color ?? COLOR.ink }}>{value}</Text>
+      {vat ? <Text style={{ fontSize: 7.5, textAlign: 'right', color: DIM, marginTop: 1 }}>{words.plusVat.replace('{v}', n(vat))}</Text> : null}
     </View>
   );
 }
@@ -121,7 +140,7 @@ function Group({ title }: { title: string }) {
 function Row({ l, v }: { l: OwnerLine; v: OwnerCheckView }) {
   const w = v.words;
   const seller = l.supplierId ? v.sellers.get(l.supplierId) : undefined;
-  const margin = l.buy && l.sale.gross ? l.sale.gross - l.buy.gross : undefined;
+  const margin = l.buy && l.sale.gross ? l.sale.net - l.buy.net : undefined;
   const note = [l.qty !== 1 ? `× ${l.qty}` : '', l.off ? `${w.off} ${n(l.off)}` : ''].filter(Boolean).join(' · ');
   // Whose it is: the supplier (or the one who does it outside), the customer's own part, the garage's own work.
   const who = l.own ? (
@@ -145,12 +164,20 @@ function Row({ l, v }: { l: OwnerLine; v: OwnerCheckView }) {
         {note ? <Text style={{ fontSize: 8.5, color: DIM, marginTop: 1 }}>{note}</Text> : null}
       </View>
       {who}
-      <Cell w={W.buy} right color={l.own ? DIM : l.buy ? undefined : l.kind === 'part' || l.outside ? ORANGE : DIM}>
-        {l.own ? '—' : l.buy ? n(l.buy.gross) : l.kind === 'part' || l.outside ? w.noCost : '—'}
-      </Cell>
-      <Cell w={W.sell} right bold color={l.sale.gross || l.own ? undefined : ORANGE}>
-        {l.sale.gross ? n(l.sale.gross) : l.own ? '0.00' : w.noPrice}
-      </Cell>
+      {l.buy && !l.own ? (
+        <Amount w={W.buy} value={n(l.buy.net)} vat={l.buy.vat} words={w} />
+      ) : (
+        <Cell w={W.buy} right color={l.own ? DIM : l.kind === 'part' || l.outside ? ORANGE : DIM}>
+          {l.own ? '—' : l.kind === 'part' || l.outside ? w.noCost : '—'}
+        </Cell>
+      )}
+      {l.sale.gross ? (
+        <Amount w={W.sell} value={n(l.sale.net)} vat={l.sale.vat} words={w} bold />
+      ) : (
+        <Cell w={W.sell} right bold color={l.own ? undefined : ORANGE}>
+          {l.own ? '0.00' : w.noPrice}
+        </Cell>
+      )}
       <Cell w={W.margin} right bold color={margin === undefined ? DIM : margin >= 0 ? GREEN : RED}>
         {margin === undefined ? '' : `${margin >= 0 ? '+' : '−'}${n(Math.abs(margin))}`}
       </Cell>
@@ -158,11 +185,12 @@ function Row({ l, v }: { l: OwnerLine; v: OwnerCheckView }) {
   );
 }
 
-function Total({ label, value, color, big }: { label: string; value: string; color?: string; big?: boolean }) {
+function Total({ label, value, color, big, sub }: { label: string; value: string; color?: string; big?: boolean; sub?: string }) {
   return (
     <View style={{ flex: 1, borderWidth: 0.6, borderColor: COLOR.boxBorder, borderRadius: 6, paddingVertical: 8, paddingHorizontal: 10, marginRight: 8 }}>
       <Text style={{ fontSize: 9, color: DIM }}>{label}</Text>
       <Text style={{ fontSize: big ? 17 : 14, fontWeight: 'bold', color: color ?? COLOR.ink, marginTop: 2 }}>{`AED ${value}`}</Text>
+      {sub ? <Text style={{ fontSize: 8.5, color: DIM, marginTop: 1 }}>{sub}</Text> : null}
     </View>
   );
 }
@@ -211,12 +239,10 @@ export async function renderOwnerCheck(v: OwnerCheckView): Promise<Blob> {
           <View key={`x${k}`} wrap={false} style={{ flexDirection: 'row', paddingVertical: 3, borderBottomWidth: 0.4, borderColor: COLOR.rowRule }}>
             <Cell>{x.name}</Cell>
             <Cell w={W.supplier}> </Cell>
-            <Cell w={W.buy} right>
-              {n(x.buy.gross)}
-            </Cell>
+            <Amount w={W.buy} value={n(x.buy.net)} vat={x.buy.vat} words={w} />
             <Cell w={W.sell}> </Cell>
             <Cell w={W.margin} right bold color={RED}>
-              {`−${n(x.buy.gross)}`}
+              {`−${n(x.buy.net)}`}
             </Cell>
           </View>
         ))}
@@ -228,7 +254,7 @@ export async function renderOwnerCheck(v: OwnerCheckView): Promise<Blob> {
             <Cell w={W.supplier}> </Cell>
             <Cell w={W.buy}> </Cell>
             <Cell w={W.sell} right bold color={GREEN}>
-              {`−${n(Math.abs(c.discount.gross))}`}
+              {`−${n(Math.abs(c.discount.net))}`}
             </Cell>
             <Cell w={W.margin}> </Cell>
           </View>
@@ -236,9 +262,9 @@ export async function renderOwnerCheck(v: OwnerCheckView): Promise<Blob> {
 
         {/* What it comes to. */}
         <View wrap={false} style={{ flexDirection: 'row', marginTop: 14, marginRight: -8 }}>
-          <Total label={w.toClient} value={n(c.sale.gross)} big />
-          <Total label={w.spent} value={n(c.buy.gross)} />
-          <Total label={w.profit} value={n(c.profit.gross)} color={c.profit.gross >= 0 ? GREEN : RED} big />
+          <Total label={w.toClient} value={n(c.sale.net)} sub={c.sale.vat ? w.plusVat.replace('{v}', n(c.sale.vat)) : undefined} big />
+          <Total label={w.spent} value={n(c.buy.net)} sub={c.buy.vat ? w.plusVat.replace('{v}', n(c.buy.vat)) : undefined} />
+          <Total label={w.profit} value={n(c.profit.net)} color={c.profit.net >= 0 ? GREEN : RED} big />
         </View>
         <Text style={{ fontSize: 9.5, color: DIM, marginTop: 8 }}>{say(w.vatLine, { out: n(c.vat.out), in: n(c.vat.in), due: n(c.vat.due) })}</Text>
         {(c.unpriced > 0 || c.noCost > 0) && (

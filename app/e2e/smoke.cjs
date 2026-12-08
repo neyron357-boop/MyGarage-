@@ -1884,7 +1884,7 @@ async function launchBrowser() {
     await closeModal();
     await front('.list-row').filter({ hasText: 'Proof sale' }).first().getByLabel('Фото', { exact: true }).waitFor();
     await page.goto(BASE + '#/reports');
-    await page.getByText('Чистая прибыль').first().waitFor();
+    await page.getByText('Валовая прибыль').first().waitFor();
     await shot('26-reports', true);
     await page.goto(BASE + '#/parts');
     await shot('27-parts', true);
@@ -1893,15 +1893,15 @@ async function launchBrowser() {
     await page.goto(BASE + '#/settings?tab=rules');
     await shot('28-settings', true);
   });
-  await step('v1.56.8: the report without VAT — the profit from the sums without VAT, VAT in one block', async () => {
+  await step('v0.22: the report counts every sum with VAT — no VAT section, the profit from the totals', async () => {
     await page.goto(BASE + '#/reports');
-    await page.getByText('Чистая прибыль').first().waitFor();
-    if (!(await front('.list').filter({ hasText: 'VAT с клиентов' }).count())) throw new Error('no VAT block in the report');
+    await page.getByText('Валовая прибыль').first().waitFor();
+    if (await page.getByText(/VAT с продаж|VAT в покупках|VAT к уплате|без VAT/).count()) throw new Error('the report still takes VAT apart');
     // «1,234.50» in both languages (design/calm): the commas are thousands.
     const fils = (s) => Math.round(Number(s.replace(/[^\d.−-]/g, '').replace('−', '-')) * 100);
-    const kpi = fils(await front('.kpi').filter({ hasText: 'Выручка без VAT' }).locator('.money').first().textContent());
+    const kpi = fils(await front('.kpi').filter({ hasText: 'Выручка с VAT' }).locator('.money').first().textContent());
     const rows = await front('.list')
-      .filter({ hasText: 'Чистая прибыль' })
+      .filter({ hasText: 'Валовая прибыль' })
       .locator('.list-row')
       .evaluateAll((els) => els.map((e) => [e.querySelector('.title')?.textContent ?? '', e.querySelector('.money')?.textContent ?? '']));
     const val = (name) => {
@@ -1909,15 +1909,15 @@ async function launchBrowser() {
       return r ? fils(r[1]) : 0;
     };
     // v0.84.1: a job closed «Без оплаты» in the month — what its invoice will not bring — is off the profit.
-    const [rev, other, waived, parts, spent, profit] = ['Выручка без VAT', 'Прочие приходы', 'Закрыто без оплаты', 'Себестоимость запчастей', 'Расходы', 'Чистая прибыль'].map(val);
+    const [rev, other, waived, parts, spent, profit] = ['Выручка с VAT', 'Прочие приходы', 'Закрыто без оплаты', 'Себестоимость запчастей', 'Расходы', 'Валовая прибыль'].map(val);
     if (rev !== kpi || profit !== rev + other - waived - parts - spent) throw new Error('report rows: ' + JSON.stringify(rows));
-    // The month's invoices without VAT, credit notes less — counted here on their own.
+    // The month's invoices with VAT, credit notes less — counted here on their own.
     const want = await page.evaluate(async () => {
       const { db } = await import('/src/db/db.ts');
       const { dubaiDate } = await import('/src/domain/dates.ts');
       const today = dubaiDate(new Date().toISOString());
       const from = today.slice(0, 8) + '01';
-      return (await db.invoices.toArray()).filter((i) => dubaiDate(i.issuedAt) >= from && dubaiDate(i.issuedAt) <= today).reduce((s, i) => s + (i.type === 'credit_note' ? -1 : 1) * i.subtotalFils, 0);
+      return (await db.invoices.toArray()).filter((i) => dubaiDate(i.issuedAt) >= from && dubaiDate(i.issuedAt) <= today).reduce((s, i) => s + (i.type === 'credit_note' ? -1 : 1) * i.totalFils, 0);
     });
     if (kpi !== want) throw new Error(`revenue ${kpi}, the month's invoices ${want}`);
   });

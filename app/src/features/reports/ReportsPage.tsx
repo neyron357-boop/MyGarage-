@@ -76,7 +76,7 @@ function SegmentedBar({ parts }: { parts: { key: string; label: string; value: n
 }
 
 /** Single-series horizontal bars, sorted: the name and amount on one line, the bar under it (nothing is cut off). */
-function HBars({ rows }: { rows: { key: string; label: string; value: number; hint?: string; sub?: string }[] }) {
+function HBars({ rows }: { rows: { key: string; label: string; value: number; hint?: string }[] }) {
   const lang = useLang();
   const max = Math.max(1, ...rows.map((r) => r.value));
   return (
@@ -88,14 +88,7 @@ function HBars({ rows }: { rows: { key: string; label: string; value: number; hi
               <Text size="sm" style={{ minWidth: 0 }}>
                 {r.label}
               </Text>
-              <Group gap={8} wrap="nowrap">
-                {r.sub && (
-                  <Text size="xs" c="dimmed" className="tnum" style={{ whiteSpace: 'nowrap' }} data-plus-vat>
-                    {r.sub}
-                  </Text>
-                )}
-                <Money fils={r.value} size="sm" />
-              </Group>
+              <Money fils={r.value} size="sm" />
             </Group>
             <Box style={{ height: 8, borderRadius: 4, background: 'var(--app-soft)', overflow: 'hidden' }}>
               <Box className="bar-grow" style={{ height: '100%', width: `${Math.max(1.5, (r.value / max) * 100)}%`, background: 'var(--viz-1)', borderRadius: 4 }} />
@@ -214,11 +207,10 @@ export function ReportsPage() {
       ) : (
         <>
           {/* One size for the row's sums (Ф7: «0.00» large beside «−1,655.00» small). */}
-          <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm" className="kpi-row" style={{ '--row-chars': Math.max(...[r.revenueNet, r.netProfit, r.averageTicketNet].map((f) => formatAed(f, lang, false).length)) } as React.CSSProperties}>
-            {/* v1.56.8: the owner's figures without VAT; VAT — its own block below */}
-            <Kpi label={t('report.revenueNet')} value={<Money fils={r.revenueNet} display />} hint={t('report.invoicesInPeriod')} />
-            <Kpi label={t('report.netProfit')} value={<Money fils={r.netProfit} display />} color={r.netProfit >= 0 ? 'green' : 'red'} hint={t('report.profitHint')} />
-            <Kpi label={t('report.avgTicket')} value={<Money fils={r.averageTicketNet} display />} />
+          <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm" className="kpi-row" style={{ '--row-chars': Math.max(...[r.revenueGross, r.grossProfit, r.averageTicketGross].map((f) => formatAed(f, lang, false).length)) } as React.CSSProperties}>
+            <Kpi label={t('report.revenueGross')} value={<Money fils={r.revenueGross} display />} hint={t('report.invoicesInPeriod')} />
+            <Kpi label={t('report.grossProfit')} value={<Money fils={r.grossProfit} display />} color={r.grossProfit >= 0 ? 'green' : 'red'} hint={t('report.profitHint')} />
+            <Kpi label={t('report.avgTicket')} value={<Money fils={r.averageTicketGross} display />} />
             <Kpi label={t('report.carsLabel')} value={`${r.ordersReceived} / ${r.ordersDelivered}`} hint={t('report.carsHint')} />
           </SimpleGrid>
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md" mt="xl">
@@ -226,20 +218,20 @@ export function ReportsPage() {
               <Box className="surface" p="md">
                 <SegmentedBar
                   parts={[
-                    { key: 'labor', label: t('item.kind.labor'), value: r.laborNet, color: 'var(--viz-1)' },
-                    { key: 'parts', label: t('nav.parts'), value: r.partsNet, color: 'var(--viz-2)' },
-                    { key: 'other', label: t('report.other'), value: r.otherNet, color: 'var(--viz-3)' },
+                    { key: 'labor', label: t('item.kind.labor'), value: r.laborGross, color: 'var(--viz-1)' },
+                    { key: 'parts', label: t('nav.parts'), value: r.partsGross, color: 'var(--viz-2)' },
+                    { key: 'other', label: t('report.other'), value: r.otherGross, color: 'var(--viz-3)' },
                   ]}
                 />
               </Box>
             </Section>
             <Section title={t('report.pnl')} description={t('report.pnlHint')} mt={0}>
               <List>
-                <ListRow title={t('report.revenueNet')} right={<Money fils={r.revenueNet} size="sm" />} />
+                <ListRow title={t('report.revenueGross')} right={<Money fils={r.revenueGross} size="sm" />} />
                 {r.otherIncome > 0 && <ListRow title={`+ ${t('report.otherIncome')}`} right={<Money fils={r.otherIncome} size="sm" />} />}
-                {r.writtenOffNet > 0 && <ListRow title={`− ${t('report.writtenOff')}`} right={<Money fils={r.writtenOffNet} size="sm" />} />}
-                <ListRow title={`− ${t('report.partsCost')}`} right={<Money fils={r.partsCostNet} size="sm" />} />
-                <ListRow title={`− ${t('report.expenses')}`} right={<Money fils={r.expensesNet} size="sm" />} />
+                {r.writtenOffGross > 0 && <ListRow title={`− ${t('report.writtenOff')}`} right={<Money fils={r.writtenOffGross} size="sm" />} />}
+                <ListRow title={`− ${t('report.partsCost')}`} right={<Money fils={r.partsCostGross} size="sm" />} />
+                <ListRow title={`− ${t('report.expenses')}`} right={<Money fils={r.expensesGross} size="sm" />} />
                 {r.partsLoose.ids.length > 0 && (
                   <ListRow
                     chevron
@@ -250,22 +242,22 @@ export function ReportsPage() {
                         {t('report.partsLoose', { n: r.partsLoose.ids.length })}
                       </Text>
                     }
-                    right={<Money fils={r.partsLoose.net} size="sm" c="orange.7" />}
+                    right={<Money fils={r.partsLoose.gross} size="sm" c="orange.7" />}
                   />
                 )}
-                <ListRow title={<Text fw={700} size="sm">{t('report.netProfit')}</Text>} right={<Money fils={r.netProfit} size="sm" fw={700} c={r.netProfit >= 0 ? 'green' : 'red'} />} />
+                <ListRow title={<Text fw={700} size="sm">{t('report.grossProfit')}</Text>} right={<Money fils={r.grossProfit} size="sm" fw={700} c={r.grossProfit >= 0 ? 'green' : 'red'} />} />
               </List>
             </Section>
           </SimpleGrid>
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md" mt="xl">
-            <Section title={t('expense.byCategory')} description={t('report.expensesHintNet')} mt={0}>
+            <Section title={t('expense.byCategory')} description={t('report.expensesHint')} mt={0}>
               <Box className="surface" p="md">
                 {r.expensesByCategory.length === 0 ? (
                   <Text size="sm" c="dimmed">
                     {t('report.noExpenses')}
                   </Text>
                 ) : (
-                  <HBars rows={r.expensesByCategory.map((c) => ({ key: c.categoryId, label: catName(c.categoryId), value: c.net, sub: c.vat ? t('report.plusVat', { v: formatAed(c.vat, lang, false) }) : undefined }))} />
+                  <HBars rows={r.expensesByCategory.map((c) => ({ key: c.categoryId, label: catName(c.categoryId), value: c.gross }))} />
                 )}
               </Box>
             </Section>
@@ -276,16 +268,6 @@ export function ReportsPage() {
                 <ListRow title={t('payment.method.transfer')} right={<Money fils={r.payments.transfer} size="sm" />} />
                 {r.payments.outside !== 0 && <ListRow title={t('payment.method.outside')} right={<Money fils={r.payments.outside} size="sm" />} />}
                 <ListRow title={t('report.cashDiff')} right={<Money fils={r.cashDiffFils} size="sm" c={r.cashDiffFils ? 'red' : undefined} />} />
-              </List>
-            </Section>
-          </SimpleGrid>
-          {/* v1.56.8: VAT in one place — what customers paid, what sellers were paid, the difference */}
-          <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md" mt="xl">
-            <Section title={t('report.vatTitle')} description={t('report.vatHint')} mt={0}>
-              <List>
-                <ListRow title={t('report.vatTaken')} right={<Money fils={r.revenueVat} size="sm" />} />
-                <ListRow title={`− ${t('report.vatPaid')}`} right={<Money fils={r.vatPaid} size="sm" />} />
-                <ListRow title={<Text fw={700} size="sm">{t(r.vatDue < 0 ? 'report.vatBack' : 'report.vatDue')}</Text>} right={<Money fils={Math.abs(r.vatDue)} size="sm" fw={700} />} />
               </List>
             </Section>
           </SimpleGrid>

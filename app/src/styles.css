@@ -9761,6 +9761,11 @@ html.desk .mark-layer-body {
   font-size: 20px;
   font-weight: 700;
 }
+/* v1.56.9: the VAT of a figure, quiet under it */
+.owner-figure-vat {
+  font-size: 13px;
+  color: var(--app-label-2);
+}
 .owner-figure[data-tone='good'] .owner-figure-value {
   color: var(--mantine-color-green-7);
 }
