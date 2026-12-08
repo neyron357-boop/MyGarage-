@@ -3,7 +3,7 @@ import { IconArrowRight, IconCheck, IconChevronDown, IconCopy, IconFileTypePdf, 
 import { useEffect, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
-import { chosenGroup, copyable, groupGross, groupLines, groupName, groupOf, groupsChoice, groupsOf, groupsParts, hasGroups, movable } from '../../domain/lineGroups';
+import { canBeChoice, chosenGroup, copyable, groupGross, groupLines, groupName, groupOf, groupsChoice, groupsOf, groupsParts, hasGroups, movable } from '../../domain/lineGroups';
 import { formatAed } from '../../domain/money';
 import type { OrderItem } from '../../domain/types';
 import { addLineGroup, copyToGroup, dropCopies, moveToGroup, putLinesBack, renameLineGroup } from '../../services/lineGroups';
@@ -118,7 +118,8 @@ export function GroupSheet({ b, id, opened, onClose, onChoose, onPdf, onRemove, 
           {[hasGroups(b.order) ? t(parts ? 'lg.inTotal' : on ? 'lg.chosen' : 'lg.aside') : '', n ? `${n} · ${formatAed(groupGross(b.order, b.items, g.id), lang)}` : t('lg.empty')].filter(Boolean).join(' · ')}
         </Text>
         {/* v1.56: what the groups are — additions to the work (every group counts, one invoice) or options for the customer. */}
-        {editable && onAre && hasGroups(b.order) && (
+        {/* Запись 08/12: «Варианты» при сказанных клиенту строках трижды давали ошибку под листом — не предлагаются. */}
+        {editable && onAre && hasGroups(b.order) && (choice || canBeChoice(b.order, b.items)) && (
           <div data-groups-are={are}>
             <ScrollTabs
               value={are}

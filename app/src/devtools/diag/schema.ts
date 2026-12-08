@@ -290,6 +290,12 @@ export const ERROR_NAMES = [
   'ConstraintError',
   'OpenFailedError',
   'ChunkLoadError',
+  // Запись 08/12: две ошибки «other» сразу после возврата из фона — имена ошибок базы, чтобы следующая запись их назвала.
+  'UnknownError',
+  'TransactionInactiveError',
+  'PrematureCommitError',
+  'VersionError',
+  'InvalidAccessError',
   'other',
 ] as const;
 export const LOAD_TAGS = ['img', 'video', 'audio', 'script', 'link', 'source', 'iframe', 'other'] as const;

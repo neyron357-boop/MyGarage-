@@ -4,7 +4,7 @@ import { nowIso } from '../domain/dates';
 import { activeInvoice } from '../domain/invoice';
 import { byPosition } from '../domain/items';
 import { lineCopy } from '../domain/jobCopy';
-import { chosenGroup, copyable, FIRST_GROUP, groupLines, groupOf, groupsChoice, groupsOf, groupTitle, movable, movedTo, switchOf } from '../domain/lineGroups';
+import { canBeChoice, chosenGroup, copyable, FIRST_GROUP, groupLines, groupOf, groupsChoice, groupsOf, groupTitle, movable, movedTo, switchOf } from '../domain/lineGroups';
 import type { LineGroup, Order, OrderItem } from '../domain/types';
 import { syncDiscount } from './discount';
 import { AppError } from './errors';
@@ -51,13 +51,6 @@ export async function addLineGroup(orderId: string, are: 'parts' | 'choice' = 'p
     await logEvent(orderId, 'line_group_added', { n: groups.length + 1 });
   });
   return group;
-}
-
-/** Not one group may change its way: alternatives need the lines outside the job's group to be drafts (none agreed or waiting). */
-export function canBeChoice(order: Order, items: OrderItem[]): boolean {
-  const on = chosenGroup(order);
-  const groups = groupsOf(order);
-  return items.every((i) => i.kind === 'discount' || groupOf(i, groups) === on || i.approvalState === 'draft' || i.approvalState === 'declined' || i.approvalState === 'cancelled');
 }
 
 /**

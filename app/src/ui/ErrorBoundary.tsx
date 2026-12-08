@@ -4,6 +4,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dubaiDate } from '../domain/dates';
 import { saveBackupFile } from '../services/backup';
+import { isDbLost, reopenForDb } from './dbLost';
 import { openRoute } from './openRoute';
 
 function Fallback({ error, onReset }: { error: Error; onReset: () => void }) {
@@ -55,8 +56,8 @@ function Fallback({ error, onReset }: { error: Error; onReset: () => void }) {
 }
 
 /** Keeps one broken screen from blanking the whole app; the data on the device is untouched. */
-export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: string }, { error: Error | null }> {
-  state: { error: Error | null } = { error: null };
+export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: string }, { error: Error | null; reopening?: boolean }> {
+  state: { error: Error | null; reopening?: boolean } = { error: null };
 
   static getDerivedStateFromError(error: Error) {
     return { error };
@@ -64,6 +65,8 @@ export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: s
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('Screen crashed', error, info.componentStack);
+    // The database lost under the page (iPhone after the background, запись 08/12): the page opens again by itself.
+    if (isDbLost(error) && reopenForDb()) this.setState({ reopening: true });
   }
 
   componentDidUpdate(prev: { resetKey?: string }) {
@@ -71,6 +74,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: s
   }
 
   render() {
+    if (this.state.error && this.state.reopening) return null;
     if (this.state.error) return <Fallback error={this.state.error} onReset={() => this.setState({ error: null })} />;
     return this.props.children;
   }

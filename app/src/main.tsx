@@ -33,6 +33,7 @@ import { startWaAsk, startWaAutomation } from './services/waStart';
 import { startPaperReader } from './services/papers';
 import { startNameSweep } from './services/ai';
 import { resumeDiag } from './devtools/diag/resume';
+import { watchDbOnReturn } from './ui/dbLost';
 
 /** The Mini App owns vertical swipes inside its webview. Telegram's header still handles dismissal. */
 function prepareTelegramGestures() {
@@ -107,6 +108,8 @@ async function start() {
   // «Диагностика iPhone» (v1.42, «Смена»): a recording that ran when the iPhone closed the app goes on. Without one — one
   // localStorage read; the recorder is not loaded.
   if (__DIAG__) resumeDiag();
+  // Запись 08/12: the iPhone drops the database in the background — back in the app, it is asked first.
+  watchDbOnReturn();
   // Paired with the garage's server (v0.40): syncing runs by itself from now on.
   startSync();
   // The garage's WhatsApp by itself (v0.79): reports, the outbox kept here, the suppliers' answers read.

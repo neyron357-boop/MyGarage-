@@ -24,6 +24,16 @@ function usePhotoFile(item?: ViewerItem) {
     let alive = true;
     setFile(undefined);
     if (!item) return;
+    // Запись 08/12: «Поделиться» у фото машины было серым, пока оригинал шёл с сервера (3–4 с через туннель) — 10 касаний в
+    // пустую кнопку. Карточка (1080), что уже на телефоне, — файл сразу; оригинал заменит её, когда придёт.
+    if (!item.src)
+      void db.mediaBlobs
+        .get(item.id)
+        .then((rec) => {
+          if (!alive || !rec?.card || rec.blob) return;
+          setFile((f) => f ?? new File([rec.card!], `MyGarage-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}-${item.id.slice(0, 4)}.jpg`, { type: rec.card!.type || 'image/jpeg' }));
+        })
+        .catch(() => undefined);
     // After the photo itself (v0.42.3): the copy to share does not take its bandwidth — and by then it is mostly in the
     // browser's cache already.
     const wait = new Promise((r) => window.setTimeout(r, 1200));

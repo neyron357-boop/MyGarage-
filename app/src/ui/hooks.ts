@@ -10,6 +10,7 @@ import type { Lang } from '../domain/types';
 import { AppError } from '../services/errors';
 import { loadOrderBundle, seenBundle } from '../services/orders';
 import { getSettings } from '../services/settings';
+import { isDbLost, reopenForDb } from './dbLost';
 import { haptic } from './haptics';
 import { actionStart, tapSettled } from './tapGuard';
 import { useScreen } from './stack';
@@ -116,6 +117,8 @@ export function useAction({ exclusive = false }: { exclusive?: boolean } = {}) {
         return r;
       } catch (e) {
         console.error(e);
+        // The database lost under the page (iPhone after the background, запись 08/12): open it again, no red words.
+        if (isDbLost(e) && reopenForDb()) return undefined;
         notifications.show({ color: 'red', title: t('common.error'), message: errorText(e), autoClose: 7000, icon: createElement(IconAlertTriangle, { size: 18 }) });
         haptic('error');
         return undefined;

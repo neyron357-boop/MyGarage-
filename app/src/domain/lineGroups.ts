@@ -226,3 +226,10 @@ export function bySections<T extends Pick<OrderItem, 'group' | 'kind'>>(lines: T
     .sort((a, b) => sections.rank(a.l) - sections.rank(b.l) || a.k - b.k)
     .map((x) => x.l);
 }
+
+/** Not one group may change its way: alternatives need the lines outside the job's group to be drafts (none agreed or waiting). */
+export function canBeChoice(order: Order, items: OrderItem[]): boolean {
+  const on = chosenGroup(order);
+  const groups = groupsOf(order);
+  return items.every((i) => i.kind === 'discount' || groupOf(i, groups) === on || i.approvalState === 'draft' || i.approvalState === 'declined' || i.approvalState === 'cancelled');
+}
