@@ -9,7 +9,6 @@ import { readWaiting, replyNeededAgain, replyNotNeeded, WAIT_MS } from './custom
 import { addItem } from './estimate';
 import { dismissMechanicOffer, mechanicOffersOf, takeMechanicOffer, undoMechanicOffer } from './mechanicFound';
 import { checkIn } from './orders';
-import { draftReply } from './replyDraft';
 import { ensureSeed } from './seed';
 import { setTrustTransport } from './aiTrust';
 import { saveWaAuto } from './waAuto';
@@ -145,27 +144,5 @@ describe('a customer who waits for an answer (Н11)', () => {
     await refreshWa();
     await loadChats(true);
     expect(await readWaiting()).toEqual([]);
-  });
-});
-
-describe('a reply drafted for the customer (Н11)', () => {
-  it('from the job’s facts and the talk, never money; a draft that names an amount is dropped', async () => {
-    const { o } = await job();
-    await db.orders.update(o.id, { promisedReadyAt: new Date(Date.now() + 3 * 3600_000).toISOString() });
-    theirs = [
-      { id: 'true_c_1', chat: C, t: at(60), me: true, type: 'chat', text: 'Your Hiace is with us', ack: 3 },
-      { id: 'false_c_2', chat: C, t: at(20), me: false, type: 'chat', text: 'when will my car be ready? how much?', ack: 0 },
-    ];
-    ai.draft = () => ({ text: 'Hello Omar, your Hiace will be ready today; the details will be sent.', lang: 'en' });
-    expect(await draftReply(C)).toBe('Hello Omar, your Hiace will be ready today; the details will be sent.');
-    const q = asked.find((a) => a.path === 'draft')!.body as { facts: string[]; talk: string[]; name: string };
-    expect(q.talk).toEqual(['G: Your Hiace is with us', 'C: when will my car be ready? how much?']);
-    expect(q.facts.join('\n')).toMatch(/Job №\d+: Toyota Hiace/);
-    expect(q.facts.join('\n')).toMatch(/Promised ready:/);
-    expect(q.facts.join('\n')).toMatch(/FRONT BRAKE PADS \(agreed\)/);
-    // the job's money never goes to the draft
-    expect(q.facts.join('\n')).not.toMatch(/180|AED/);
-    ai.draft = () => ({ text: 'Hello Omar, it is 180 AED.', lang: 'en' });
-    expect(await draftReply(C)).toBeUndefined();
   });
 });

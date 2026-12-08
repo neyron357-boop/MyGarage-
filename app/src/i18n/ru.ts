@@ -2675,10 +2675,6 @@ export const ru = {
   },
   // WhatsApp мастерской в приложении (v0.78): сервер мастерской — связанное устройство аккаунта.
   wa: {
-    // v1.49 (ИИ-аудит Н11): черновик ответа клиенту — в поле, отправляет менеджер
-    draft: 'Черновик ответа',
-    drafting: 'Пишу черновик…',
-    draftNone: 'Черновик не получился — напишите сами',
     // Audit 27/11: a message in the manager's language; a voice message in words.
     translate: 'Перевести',
     voiceText: 'Текст',

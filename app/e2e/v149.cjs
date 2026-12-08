@@ -162,17 +162,12 @@ async function launch() {
         await shot('3-today-reply');
         await row.click();
         await page.waitForURL(/#\/whatsapp\/chat\//, { timeout: 10000 });
-        const chip = page.locator('[data-wa-draft]').first();
-        await chip.waitFor({ timeout: 15000 });
-        await settle(600);
-        await shot('4-chat-draft-chip');
-        await chip.click();
-        const field = page.locator('[data-wa-composer] textarea').first();
-        await page.waitForFunction((d) => [...document.querySelectorAll('[data-wa-composer] textarea')].some((x) => x.value === d), DRAFT, { timeout: 10000 });
-        check((await field.inputValue()) === DRAFT, `${tag}: the draft in the field, not sent`);
-        check(await page.evaluate(() => window.__asked.includes('draft')), `${tag}: the AI asked for the draft`);
-        await settle(400);
-        await shot('5-chat-drafted');
+        // v1.56.7: no AI draft chip in the customer's chat (the owner wiped every draft — «Убрать черновик»)
+        await page.locator('[data-wa-composer] textarea').first().waitFor({ timeout: 15000 });
+        await settle(1500);
+        check((await page.locator('[data-wa-draft]').count()) === 0, `${tag}: no AI draft chip`);
+        check(!(await page.evaluate(() => window.__asked.includes('draft'))), `${tag}: the AI is not asked for a draft`);
+        await shot('4-chat-no-draft');
       }
       await ctx.close();
     }

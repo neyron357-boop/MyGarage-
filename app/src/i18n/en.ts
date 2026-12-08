@@ -2618,9 +2618,6 @@ export const en: typeof ru = {
   },
   // The garage's WhatsApp in the app (v0.78): the garage's server is a linked device of the account.
   wa: {
-    draft: 'Draft a reply',
-    drafting: 'Drafting…',
-    draftNone: 'No draft — write it yourself',
     // Audit 27/11: a message in the manager's language; a voice message in words.
     translate: 'Translate',
     voiceText: 'Text',
