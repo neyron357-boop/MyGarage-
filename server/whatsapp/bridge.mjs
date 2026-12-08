@@ -1056,6 +1056,37 @@ const chatParam = (v) => {
   if (!CHAT_ID.test(id)) throw httpError(400, 'bad chat');
   return id;
 };
+/**
+ * A chat's own state, as WhatsApp Web's chat menu changes it (v1.57.1, the WhatsApp audit С3 — «правая кнопка по чату: архив,
+ * без звука, закрепить»): only by a person's click in the app, one chat at a time; WhatsApp tells the phone itself. Pinned —
+ * no more than WhatsApp's three (`pins`: none changed).
+ */
+const PAGE_CHAT_OP = async (chatId, op) => {
+  const C = window.require('WAWebCollections');
+  const chat = C.Chat.get(chatId) ?? (await C.Chat.find(chatId));
+  if (!chat) return { ok: false, why: 'chat' };
+  const Cmd = window.require('WAWebCmd').Cmd;
+  if (op === 'pin' && !chat.pin) {
+    if (C.Chat.getModelsArray().filter((x) => x.pin).length >= 3) return { ok: false, why: 'pins' };
+    await Cmd.pinChat(chat, true);
+  } else if (op === 'unpin' && chat.pin) await Cmd.pinChat(chat, false);
+  else if (op === 'archive') await Cmd.archiveChat(chat, true);
+  else if (op === 'unarchive') await Cmd.archiveChat(chat, false);
+  else if (op === 'mute') await chat.mute.mute({ expiration: -1, sendDevice: true });
+  else if (op === 'unmute') await chat.mute.unmute({ sendDevice: true });
+  return { ok: true, pinned: !!chat.pin, archived: !!chat.archive, muted: chat.mute.expiration !== 0 };
+};
+const CHAT_OPS = new Set(['pin', 'unpin', 'archive', 'unarchive', 'mute', 'unmute']);
+
+/**
+ * The words of the messages, searched as WhatsApp Web's own search does (v1.57.1, the WhatsApp audit С4): its own index of
+ * what it keeps on this computer — nothing is asked of the phone. The newest first, `limit` at most.
+ */
+const PAGE_SEARCH = async (q, limit) => {
+  const got = await window.require('WAWebCollections').Msg.search(q, 1, limit);
+  return (got?.messages ?? []).map((m) => window.WWebJS.getMessageModel(m));
+};
+
 const quoteOpt = (v) => (v && MESSAGE_ID.test(String(v)) ? { quotedMessageId: String(v) } : {});
 
 /** The app's key of a send (v0.84): the same key again — the same message (once.mjs). */
@@ -1281,6 +1312,15 @@ const server = http.createServer(async (req, res) => {
         const messages = got.rows.map((d) => messageRow(d, { me: meId })).filter(Boolean);
         return sendJson(res, 200, { messages, more: got.more });
       }
+      if (p === '/search') {
+        const c = need();
+        const q = String(url.searchParams.get('q') || '').trim().slice(0, 100);
+        if (q.length < 2) return sendJson(res, 200, { messages: [] });
+        const limit = Math.min(60, Math.max(1, Number(url.searchParams.get('limit')) || 30));
+        const got = await within(c.pupPage.evaluate(PAGE_SEARCH, q, limit), 20_000, 'search');
+        const messages = (got ?? []).map((d) => messageRow(d, { me: meId })).filter(Boolean);
+        return sendJson(res, 200, { messages: messages.map(({ file, ...m }) => (file ? { ...m, file: { mime: file.mime, name: file.name } } : m)) });
+      }
       if (p === '/history-state') {
         const c = need();
         const chats = await within(c.pupPage.evaluate(PAGE_HISTORY_STATE), 30_000, 'history state');
@@ -1373,6 +1413,23 @@ const server = http.createServer(async (req, res) => {
       if (p === '/forward') return sendJson(res, 200, await forwardMessage(await readJson(req)));
       if (p === '/delete') return sendJson(res, 200, await deleteMessage(await readJson(req)));
       if (p === '/file') return sendJson(res, 200, await sendFile(url, await readBody(req, MAX_FILE), req.headers['content-type']));
+      if (p === '/chat-op') {
+        const c = need();
+        const body = await readJson(req);
+        const chat = chatParam(body.chat);
+        const op = String(body.op || '');
+        if (!CHAT_OPS.has(op)) throw httpError(400, 'bad op');
+        const got = await within(c.pupPage.evaluate(PAGE_CHAT_OP, chat, op), 20_000, 'chat op');
+        const row = index.get(chat);
+        if (got?.ok && row) {
+          row.pinned = got.pinned;
+          row.archived = got.archived;
+          row.muted = got.muted;
+          emit({ t: 'chat', chat: row, unread: state.unread });
+        }
+        log(`chat op: ${op} ${got?.ok ? 'ok' : got?.why || 'failed'}`);
+        return sendJson(res, 200, got ?? { ok: false });
+      }
       if (p === '/seen') {
         const c = need();
         const chat = chatParam((await readJson(req)).chat);

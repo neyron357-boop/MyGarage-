@@ -22,6 +22,8 @@ import { createOutbox } from './waOutbox.mjs';
  *   GET  /api/wa/chats · /messages?chat= · /number?phone=
  *   GET  /api/wa/history?chat=&limit=&before= — a chat's history, light, as deep as WhatsApp Web has it (v0.91.1)
  *   POST /api/wa/history-sync {chat}         — ask the phone for a chat's older messages (v0.91.1)
+ *   GET  /api/wa/search?q= — the messages' words, as WhatsApp Web searches them (v1.57.1)
+ *   POST /api/wa/chat-op {chat, op} — pin · unpin · mute · unmute · archive · unarchive, by a person's click (v1.57.1)
  *   GET  /api/wa/history-state · POST /api/wa/history-run — this server fetching the older messages by itself (v0.91.3,
  *        waHistory.mjs): where it stands; a pass now
  *   POST /api/wa/send {chat, text, quote} · /seen {chat} · /forward {id, to} (v0.80.3) · /delete {id} (v0.83: ours, for
@@ -414,6 +416,12 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
       // `lite` (v0.91): only who, when, the kind and the words — a chat studied by the app (services/chatStudy.ts).
       if (url.searchParams.get('lite') === '1' && Array.isArray(got?.messages)) got.messages = got.messages.map(liteRow).filter(Boolean);
       return send(res, 200, got), true;
+    }
+    // v1.57.1 (the WhatsApp audit С3, С4): the messages' words searched; a chat's own menu.
+    if (get && what === 'search') return send(res, 200, await call(`/search${query(url, ['q', 'limit'])}`, { timeout: 25_000 })), true;
+    if (req.method === 'POST' && what === 'chat-op') {
+      const body = await readJson(req, 4096);
+      return send(res, 200, await call('/chat-op', { method: 'POST', body: { chat: body.chat, op: body.op }, timeout: 25_000 })), true;
     }
     if (get && what === 'number') return send(res, 200, await call(`/number${query(url, ['phone'])}`, { timeout: 40_000 })), true;
     // v0.91.1 (the owner: «чтобы ИИ посмотрел абсолютно все истории»): a chat read deep, and its older messages asked of the phone.

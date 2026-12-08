@@ -582,6 +582,22 @@ export function catchUpWa(ms = 300) {
 onStreamBack(() => catchUpWa());
 
 /** The chat is read (its unread number goes on every device, and on the phone). */
+/** A chat's own menu (v1.57.1, the WhatsApp audit С3): what WhatsApp Web's does — by a person's click only. */
+export type WaChatOp = 'pin' | 'unpin' | 'mute' | 'unmute' | 'archive' | 'unarchive';
+export async function chatOp(chat: string, op: WaChatOp): Promise<{ ok: boolean; why?: string }> {
+  const r = await call<{ ok?: boolean; why?: string; pinned?: boolean; archived?: boolean; muted?: boolean }>('chat-op', { method: 'POST', body: { chat, op }, timeout: 30_000 });
+  if (r?.ok) set({ chats: store.chats.map((c) => (c.id === chat ? { ...c, pinned: !!r.pinned, archived: !!r.archived, muted: !!r.muted } : c)) });
+  return { ok: !!r?.ok, why: r?.why };
+}
+
+/** The messages' words searched (v1.57.1, the WhatsApp audit С4) — WhatsApp Web's own search of what it keeps; newest first. */
+export async function searchWaMessages(q: string): Promise<WaMessage[]> {
+  const words = q.trim();
+  if (words.length < 2 || !waReady()) return [];
+  const r = await call<{ messages?: WaMessage[] }>('search', { query: { q: words, limit: '30' }, timeout: 30_000 });
+  return (r?.messages ?? []).filter((m) => m && m.chat && m.id);
+}
+
 export async function seenWa(chat: string): Promise<void> {
   const row = store.chats.find((c) => c.id === chat);
   if (!waReady() || !row?.unread) return;
@@ -974,6 +990,8 @@ function draftsAll(): Record<string, string> {
 }
 let draftsSave: ReturnType<typeof setTimeout> | undefined;
 export const waDraft = (chat: string): string => draftsAll()[chat] ?? '';
+/** Every chat's draft (a PC's list, v1.57.1 — «Черновик: …» in the chat's row). */
+export const waDrafts = (): Readonly<Record<string, string>> => draftsAll();
 export function setWaDraft(chat: string, text: string) {
   const all = draftsAll();
   if ((all[chat] ?? '') === text) return;

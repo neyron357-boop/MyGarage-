@@ -2798,6 +2798,12 @@ export const en: typeof ru = {
     // v1.57: WhatsApp Web's keys, the list's edge.
     keys: { search: 'Search chats', chats: 'Chat above · below', unread: 'Mark as unread', esc: 'Cancel the reply · close the chat', type: 'A letter goes into the message' },
     listWidth: 'Chat list width',
+    // v1.57.1: the chat list as WhatsApp Web's.
+    unreadChip: 'Unread',
+    archive: 'Archived',
+    draft: 'Draft:',
+    found: 'Messages',
+    menu: { pin: 'Pin chat', unpin: 'Unpin chat', mute: 'Mute', unmute: 'Unmute', archive: 'Archive', unarchive: 'Unarchive', pins: 'WhatsApp lets you pin no more than three chats', failed: 'Did not work — WhatsApp did not answer' },
     newNumber: 'Message {{phone}}',
     notOnWa: 'This number is not on WhatsApp',
     message: 'Message',

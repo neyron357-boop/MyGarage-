@@ -3066,3 +3066,53 @@ html.desk .desk-keys-group {
   font-size: 12px;
   font-weight: 600;
 }
+
+/* ---------- The chat list as WhatsApp Web's (v1.57.1, the WhatsApp audit 08/12 — package 2) ---------- */
+/* С6: typed and not sent — said in the chat's row instead of its last message. */
+.wa-row-draft {
+  display: block;
+  overflow: hidden;
+  color: var(--app-label-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-row-draft > b {
+  color: var(--mantine-color-green-7);
+  font-weight: 600;
+}
+html[data-mantine-color-scheme='dark'] .wa-row-draft > b {
+  color: var(--mantine-color-green-4);
+}
+/* С9: WhatsApp's archive — a quiet row over the chats. */
+html.desk .wa-archive-row .list-row {
+  min-height: 48px;
+}
+html.desk .wa-archive-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  color: var(--mantine-color-green-7);
+}
+/* С4: the messages found, under the chats. */
+html.desk .wa-found-title {
+  padding: 12px 16px 4px;
+  color: var(--mantine-color-green-7);
+  font-size: 13px;
+  font-weight: 600;
+}
+html.desk .wa-found-text {
+  display: block;
+  overflow: hidden;
+  color: var(--app-label-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html.desk .wa-found-hit {
+  padding: 0;
+  background: none;
+  color: var(--mantine-color-green-7);
+  font-weight: 600;
+}
+html.desk[data-mantine-color-scheme='dark'] :is(.wa-found-title, .wa-found-hit, .wa-archive-icon) {
+  color: var(--mantine-color-green-4);
+}

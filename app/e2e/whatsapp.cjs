@@ -155,6 +155,23 @@ async function playServer(page, phase) {
           return { ok: init.query.phone !== '971500009999', chat: known?.id ?? `${init.query.phone}@c.us` };
         }
         if (path === 'forward') return { ok: true };
+        // v1.57.1: the messages' words searched; a chat's own menu (pin, mute, archive).
+        if (path === 'search') {
+          const q = String(init.query.q).toLowerCase();
+          return { messages: Object.values(world.messages).flat().filter((m) => (m.text || '').toLowerCase().includes(q)).sort((a, b) => b.t - a.t).slice(0, 30) };
+        }
+        if (path === 'chat-op') {
+          const { chat: id, op } = init.body;
+          const c = world.chats.find((x) => x.id === id);
+          if (!c) return { ok: false, why: 'chat' };
+          if (op === 'pin') c.pinned = true;
+          if (op === 'unpin') c.pinned = false;
+          if (op === 'mute') c.muted = true;
+          if (op === 'unmute') c.muted = false;
+          if (op === 'archive') c.archived = true;
+          if (op === 'unarchive') c.archived = false;
+          return { ok: true, pinned: c.pinned, archived: c.archived, muted: c.muted };
+        }
         if (path === 'outbox') return { ok: true, items: init.method === 'POST' ? init.body.items.map((x) => ({ key: x.key, state: 'sent', at: Date.now(), title: x.title })) : [], queued: 0, failed: 0, sent: 0 };
         if (path === 'delete') return { ok: true, msg: null };
         if (path === 'send' || path === 'file') {
@@ -920,11 +937,59 @@ let current = null;
       await p.keyboard.press('Control+Shift+KeyU');
       await p.locator('[data-wa-none]').waitFor();
       check(await p.evaluate((id) => JSON.parse(localStorage.getItem('mygarage.wa.unreadMarks') || '[]').includes(id), openNow), 'PC v1.57: Ctrl+Shift+U — marked unread, the chat closed');
+      // v1.57.1 (the WhatsApp audit, package 2). «Непрочитанные» — every unread chat, whatever folder.
+      await p.locator('[data-wa-tab="unread"]').click();
+      await wait(300);
+      const unreadRows = await p.locator('.wa-desk-list .wa-chats [data-wa-chat]').evaluateAll((els) => els.map((e) => e.getAttribute('data-wa-chat')));
+      check(unreadRows.includes(openNow) && unreadRows.length >= 2, 'PC v1.57.1: «Непрочитанные» — every unread chat (the one just marked among them)');
+      await p.locator('[data-wa-tab="customers"]').click();
+      await wait(300);
+      // A draft: typed and not sent — said in the chat's row when another is open.
+      const firstId = await p.locator('.wa-desk-list .wa-chats [data-wa-chat]').first().getAttribute('data-wa-chat');
+      await p.locator(`.wa-desk-list [data-wa-chat="${firstId}"]`).click();
+      await p.locator('[data-wa-field]').fill('Will call you back');
+      await wait(500);
+      await p.keyboard.press('Escape');
+      await p.locator('[data-wa-none]').waitFor();
+      await wait(300);
+      check((await p.locator(`.wa-desk-list .list-row:has([data-wa-chat="${firstId}"]) [data-wa-draft]`).innerText()).includes('Will call you back'), 'PC v1.57.1: a draft is said in the chat’s row');
+      await p.locator(`.wa-desk-list [data-wa-chat="${firstId}"]`).click();
+      await p.locator('[data-wa-field]').fill('');
+      await wait(400);
+      await p.keyboard.press('Escape');
+      // A right click on a chat — its own menu (WhatsApp Web's), not the tabs' one.
+      await p.locator(`.wa-desk-list [data-wa-chat="${firstId}"]`).click({ button: 'right' });
+      await p.getByRole('menuitem', { name: 'Без звука' }).waitFor();
+      check((await p.getByRole('menuitem', { name: 'Открыть в новой вкладке' }).count()) === 1 && (await p.getByRole('menuitem', { name: 'В архив' }).count()) === 1, 'PC v1.57.1: a right click on a chat — its menu: mute, archive… and a new tab');
+      await p.screenshot({ path: `${OUT}/pc-${scheme}-03d-chat-menu.png` });
+      await p.getByRole('menuitem', { name: 'Без звука' }).click();
+      await p.waitForFunction((id) => window.__wa.asked.some((a) => a.path === 'chat-op' && a.body.chat === id && a.body.op === 'mute'), firstId);
+      check(true, 'PC v1.57.1: «Без звука» asks WhatsApp');
+      await p.locator(`.wa-desk-list [data-wa-chat="${firstId}"]`).click({ button: 'right' });
+      await p.getByRole('menuitem', { name: 'Со звуком' }).click();
+      // The archive: a row while something is in it; in it, WhatsApp's archived chats.
+      await p.locator('[data-wa-archive="open"] .list-row').click();
+      await p.locator('.wa-row-name', { hasText: 'Archived one' }).waitFor();
+      check(true, 'PC v1.57.1: «Архив» — WhatsApp’s archived chats');
+      await p.locator('[data-wa-archive="back"] .list-row').click();
+      await wait(300);
+      // The search — both sides at once (a group of «Личные» found too) and the messages' words under the chats.
+      await p.keyboard.press('Control+Alt+Slash');
+      await p.keyboard.type('brake');
+      await p.locator('[data-wa-found] .list-row').first().waitFor({ timeout: 5000 });
+      check((await p.locator('[data-wa-found] .wa-found-hit').first().innerText()).toLowerCase() === 'brake', 'PC v1.57.1: the search finds the messages’ words, the words marked');
+      await p.screenshot({ path: `${OUT}/pc-${scheme}-03e-found.png` });
+      await p.locator('[data-wa-found] .list-row').first().click();
+      await p.waitForURL(/\/chat\//);
+      check(true, 'PC v1.57.1: a found message — its chat');
+      await p.locator('.search-field input').first().fill('Garage team');
+      await wait(400);
+      check((await p.locator('.wa-desk-list .wa-row-name', { hasText: 'Garage team' }).count()) === 1, 'PC v1.57.1: a search goes through «Личные» too, no extra click');
+      await p.locator('.search-field input').first().fill('');
       // Another chat: the group, with who wrote — a group the garage does not write to: in the whole list (v0.81, «Только
       // гараж» off).
       await p.locator('.search-field input').first().fill('Garage team');
-      // 02/12: a group the garage does not write to is in «Личные» — the search says so in a tap.
-      await p.locator('[data-wa-elsewhere]').click();
+      // v1.57.1: on a PC the search goes through «Личные» too (it was «Ещё в личных · N» first, 02/12).
       await p.locator('.wa-row-name', { hasText: 'Garage team' }).click();
       await p.locator('.wa-author').first().waitFor();
       check((await p.locator('.wa-author').first().innerText()) === 'Rashid', 'PC: in a group a run of messages says who wrote it');

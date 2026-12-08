@@ -2870,6 +2870,12 @@ export const ru = {
     // v1.57: клавиши как в WhatsApp Web, граница списка.
     keys: { search: 'Поиск чатов', chats: 'Чат выше · ниже', unread: 'Отметить непрочитанным', esc: 'Отменить ответ · закрыть чат', type: 'Буква — сразу в сообщение' },
     listWidth: 'Ширина списка чатов',
+    // v1.57.1: список чатов как в WhatsApp Web.
+    unreadChip: 'Непрочитанные',
+    archive: 'Архив',
+    draft: 'Черновик:',
+    found: 'Сообщения',
+    menu: { pin: 'Закрепить', unpin: 'Открепить', mute: 'Без звука', unmute: 'Со звуком', archive: 'В архив', unarchive: 'Из архива', pins: 'В WhatsApp закрепить можно не больше трёх чатов', failed: 'Не вышло — WhatsApp не ответил' },
     newNumber: 'Написать на {{phone}}',
     notOnWa: 'У номера нет WhatsApp',
     message: 'Сообщение',
