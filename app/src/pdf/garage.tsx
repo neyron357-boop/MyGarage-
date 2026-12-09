@@ -87,6 +87,9 @@ export const AR_LABEL = {
   signStamp: 'التوقيع والختم',
   signDate: 'التوقيع والتاريخ',
   reference: 'المرجع',
+  advancePaid: 'الدفعة المقدمة',
+  paid: 'المدفوع',
+  balanceDue: 'المبلغ المستحق',
 };
 
 /** "AED 571.43", as the garage's documents write amounts. */
@@ -341,7 +344,7 @@ export function ItemsTable({ rows }: { rows: DocRow[] }) {
  * (Before v0.45 the Subtotal was printed with VAT, then "VAT (Incl.)" — Eaglecart's layout.) `discount` — net,
  * negative; `vatRateBp` — the lines' one rate ("VAT 5%"), none when they differ ("VAT").
  */
-export function Totals({ qty, notes, discount, discountLabel, vat, vatRateBp, total, totalText }: { qty: number; notes?: ReactNode; discount?: number; discountLabel?: string; vat: number; vatRateBp?: number; total: number; totalText?: string }) {
+export function Totals({ qty, notes, discount, discountLabel, vat, vatRateBp, total, totalText, paid, advance }: { qty: number; notes?: ReactNode; discount?: number; discountLabel?: string; vat: number; vatRateBp?: number; total: number; totalText?: string; /** Paid on the job so far (fils, > 0): «Advance paid» / «Paid» and «Balance due» under the total. */ paid?: number; /** Before the invoice — «Advance paid». */ advance?: boolean }) {
   const subtotal = total - vat - (discount ?? 0);
   const row = (en: string, ar: string, value: string, big?: boolean, after?: string) => (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: big ? 0 : 8 }}>
@@ -368,6 +371,13 @@ export function Totals({ qty, notes, discount, discountLabel, vat, vatRateBp, to
         {row(vatRateBp !== undefined ? `VAT ${vatRateBp / 100}%` : 'VAT', AR_LABEL.vat, aed(vat))}
         <View style={{ borderTopWidth: 0.7, borderColor: COLOR.boxRule, marginTop: 4, marginBottom: 10 }} />
         {row('Total', AR_LABEL.total, totalText ?? aed(total), true)}
+        {paid && paid > 0 ? (
+          <>
+            <View style={{ borderTopWidth: 0.7, borderColor: COLOR.boxRule, marginTop: 10, marginBottom: 10 }} />
+            {row(advance ? 'Advance paid' : 'Paid', advance ? AR_LABEL.advancePaid : AR_LABEL.paid, aed(-paid))}
+            {row('Balance due', AR_LABEL.balanceDue, aed(Math.max(0, total - paid)), true)}
+          </>
+        ) : null}
       </View>
     </View>
   );

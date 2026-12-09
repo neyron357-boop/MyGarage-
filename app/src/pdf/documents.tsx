@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { db } from '../db/db';
 import { addDays, formatDate, formatDateTime, formatDocDate, nowIso } from '../domain/dates';
 import { discountPctLabel, spreadDiscount } from '../domain/discount';
-import { buyerName, invoiceBuyer } from '../domain/invoice';
+import { activeInvoice, buyerName, invoiceBuyer, paidNet, paidOnInvoice } from '../domain/invoice';
 import { REQUIRED_SLOTS } from '../domain/inspection';
 import { checkLabel, lightLabel } from '../domain/quickLists';
 import { itemAmounts, itemOff, itemTitle, lineName } from '../domain/items';
@@ -15,7 +15,7 @@ import { formatAed } from '../domain/money';
 import { formatPhone } from '../domain/phone';
 import { formatPlate, normalizePlate } from '../domain/plates';
 import type { Report } from '../domain/reports';
-import type { Customer, ExpenseCategory, Lang, Order, OrderItem, PayMethod, Settings, SnapshotItem, Vehicle, WholeQuote } from '../domain/types';
+import type { Customer, ExpenseCategory, Invoice, Lang, Order, OrderItem, Payment, PayMethod, Settings, SnapshotItem, Vehicle, WholeQuote } from '../domain/types';
 import { shownQuote } from '../domain/wholeQuote';
 import { tFor } from '../i18n';
 import { mediaDataUrl } from '../services/media';
@@ -308,7 +308,7 @@ function oneRate(lines: { kind: string; vatRateBp?: number }[]): number | undefi
   return rates.size === 1 ? [...rates][0] : undefined;
 }
 
-function QuotationDocument({ fam, settings, customer, vehicle, number, date, validUntil, rows, totals, note, option }: {
+function QuotationDocument({ fam, settings, customer, vehicle, number, date, validUntil, rows, totals, note, option, paid }: {
   fam: string;
   settings: Settings;
   customer: Customer;
@@ -322,6 +322,8 @@ function QuotationDocument({ fam, settings, customer, vehicle, number, date, val
   note?: string;
   /** One option of the quote (v0.90): its name under the number. */
   option?: string;
+  /** Paid on the job before the invoice (v1.58.4): «Advance paid» and «Balance due» under the total. */
+  paid?: number;
 }) {
   const party = partyOf(customer);
   return (
@@ -352,6 +354,8 @@ function QuotationDocument({ fam, settings, customer, vehicle, number, date, val
         vatRateBp={totals.vatRateBp}
         total={totals.gross}
         totalText={totals.text}
+        paid={paid}
+        advance
         notes={note ? <Text style={{ fontSize: 8, color: COLOR.head, marginTop: 2 }}>{note}</Text> : undefined}
       />
       <Signatures company={settings.name} customer={party.name || '—'} />
@@ -399,10 +403,14 @@ export async function renderVersion(versionId: string, again?: WholeQuote): Prom
         rows={rows}
         totals={{ gross: q.fixedGross, vat, discount: netDiscount(q.items), discountLabel, vatRateBp: oneRate(q.items), text: upTo ? `${aed(q.fixedGross)} – ${formatAed(q.maxGross, 'en', false)}` : undefined }}
         note={note || undefined}
+        paid={upTo ? undefined : prepaidOf(b)}
       />
     </Document>
   ));
 }
+
+/** Paid on the job before its invoice (v1.58.4: «предоплата не отображается в смете»): the quote shows it under the total. */
+const prepaidOf = (b: { payments: Payment[]; invoices: Invoice[] }) => (activeInvoice(b.invoices) ? undefined : Math.max(0, paidNet(b.payments)) || undefined);
 
 /** The rows and totals of a quote of these lines: the job's own, or one of its options (v0.90). */
 function quoteOf(items: OrderItem[], sections: ReturnType<typeof sectionsOf> = null) {
@@ -504,6 +512,7 @@ export async function renderQuotation(orderId: string, group?: string): Promise<
         validUntil={addDays(now, b.settings.estimateValidityDays)}
         rows={rows}
         totals={totals}
+        paid={k >= 0 ? undefined : prepaidOf(b)}
       />
     </Document>
   ));
@@ -539,6 +548,8 @@ export interface InvoicePageView {
   vat: number;
   vatRateBp?: number;
   total: number;
+  /** Paid of it so far (v1.58.4): «Paid» and «Balance due» under the total. */
+  paidFils?: number;
   paidAt?: string;
   paymentMethod?: string;
   bankDetails?: string;
@@ -571,6 +582,7 @@ export function InvoicePage({ fam, v }: { fam: string; v: InvoicePageView }) {
         vat={v.vat}
         vatRateBp={v.vatRateBp}
         total={v.total}
+        paid={v.paidFils}
         notes={
           <>
             {v.paidAt ? <PaidStamp on={formatDate(v.paidAt)} /> : null}
@@ -632,6 +644,7 @@ export async function invoicePageView(invoiceId: string, paidAt?: string): Promi
     vat: inv.vatFils,
     vatRateBp: oneRate(inv.lines),
     total: inv.totalFils,
+    ...(paidOnInvoice(inv, b.invoices, b.payments) ? { paidFils: paidOnInvoice(inv, b.invoices, b.payments) } : {}),
     ...(paidAt ? { paidAt } : {}),
     ...(methods ? { paymentMethod: methods } : {}),
     ...(b.settings.bankDetails ? { bankDetails: b.settings.bankDetails } : {}),

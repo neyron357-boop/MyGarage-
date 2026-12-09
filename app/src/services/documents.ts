@@ -1,5 +1,5 @@
 import { db } from '../db/db';
-import { invoiceBuyer, invoicePaidAt } from '../domain/invoice';
+import { activeInvoice, invoiceBuyer, invoicePaidAt, paidNet, paidOnInvoice } from '../domain/invoice';
 import { formatPlate } from '../domain/plates';
 import { groupsOf } from '../domain/lineGroups';
 import type { Media, MediaOwner, Vehicle } from '../domain/types';
@@ -83,6 +83,9 @@ export async function versionPdf(versionId: string): Promise<PdfFile> {
   // drawn each time, not kept (the one kept is what went then).
   const again = quoteAgain(v, await db.items.where('orderId').equals(v.orderId).toArray());
   if (again.whole && !v.whole) return { blob: await (await pdf()).renderVersion(versionId, again.whole), filename };
+  // Paid before the invoice (v1.58.4): the quote shows the advance and what is left — drawn as it is now, not the one kept.
+  const [payments, invoices] = await Promise.all([db.payments.where('orderId').equals(v.orderId).toArray(), db.invoices.where('orderId').equals(v.orderId).toArray()]);
+  if (!activeInvoice(invoices) && paidNet(payments) > 0) return { blob: await (await pdf()).renderVersion(versionId), filename };
   return keep('version', versionId, filename, async () => (await pdf()).renderVersion(versionId));
 }
 
@@ -148,6 +151,11 @@ export async function invoicePdf(invoiceId: string): Promise<PdfFile> {
     }
   }
   if (invoiceBuyer(inv.buyer, customer) !== inv.buyer) return { blob: await make(), filename };
+  // Part paid (v1.58.4): «Paid» and «Balance due» under the total — drawn as the payments are now, not the PDF kept at its issue.
+  if (order) {
+    const [invoices, payments] = await Promise.all([db.invoices.where('orderId').equals(order.id).toArray(), db.payments.where('orderId').equals(order.id).toArray()]);
+    if (paidOnInvoice(inv, invoices, payments) > 0) return { blob: await make(), filename };
+  }
   // Kept under its number: an invoice numbered again (v0.42.3 — as its job, as in Eaglecart) is drawn and kept anew.
   return keep('invoice', invoiceId, filename, make, (m) => !m.name || m.name.startsWith(`${inv.number} `) || m.name === `${inv.number}.pdf`);
 }

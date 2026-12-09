@@ -861,7 +861,11 @@ async function launchBrowser() {
     if (await front('.list-row').filter({ hasText: 'LABOUR CHARGES' }).count()) throw new Error('v0.90: a labour charge came by itself');
     // A discount before the invoice: one tap rounds the total down.
     await page.getByRole('button', { name: 'Скидка на всё' }).click();
-    await dlg.getByRole('button', { name: 'К оплате 320.00 AED' }).click();
+    // v1.58.4: the total after the discount typed — the discount is worked out (320.50 → 320.00, 0.50 off).
+    await dlg.getByText('Итог', { exact: true }).click();
+    await dlg.getByLabel('Итого со скидкой, AED').fill('320');
+    await dlg.getByText('0.50').first().waitFor();
+    await shot('31-discount-total');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
     await page.getByRole('button', { name: 'Клиенту · 320.00 AED' }).waitFor();
     // Split over the lines with VAT and without, the discount still shows once.

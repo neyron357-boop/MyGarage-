@@ -87,6 +87,17 @@ export function paidNet(payments: Payment[]): number {
  * garage's owner (closed «Оплата у главного»): the moment the last payment came (or the job was closed so). Never a
  * credit note, an invoice another replaced (its payments count for the new one), a job closed without payment.
  */
+/**
+ * What the job's payments cover of this invoice, as its PDF shows under the total («Paid», «Balance due» — v1.58.4, the owner:
+ * «предоплата не отображается в смете и в инвойсе»): only the invoice in force (not a credit note, not one cancelled by it), no more
+ * than its total. «Оплата у главного» — nothing here: the PAID stamp says it.
+ */
+export function paidOnInvoice(inv: Invoice, invoices: Invoice[], payments: Payment[]): number {
+  if (inv.type === 'credit_note' || inv.status !== 'issued' || inv.totalFils <= 0) return 0;
+  if (activeInvoice(invoices)?.id !== inv.id) return 0;
+  return Math.min(inv.totalFils, Math.max(0, paidNet(payments)));
+}
+
 export function invoicePaidAt(inv: Invoice, invoices: Invoice[], payments: Payment[], order: Pick<Order, 'waived'>): string | undefined {
   if (inv.type === 'credit_note' || inv.status !== 'issued' || inv.totalFils <= 0) return undefined;
   if (activeInvoice(invoices)?.id !== inv.id) return undefined;

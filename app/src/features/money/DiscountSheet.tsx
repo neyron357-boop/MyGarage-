@@ -10,9 +10,10 @@ import { discountIssuedInvoice } from '../../services/money';
 import type { OrderBundle } from '../../services/orders';
 import { ConfirmModal, Money, MoneyInput } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
+import { holdKeyboard } from '../../ui/keyboard';
 import { useAction, useLang } from '../../ui/hooks';
 
-type Mode = 'aed' | 'pct';
+type Mode = 'aed' | 'pct' | 'total';
 const PERCENTS = [5, 10, 15, 20];
 
 const sameSpec = (a: DiscountSpec | null, b: DiscountSpec | null) =>
@@ -31,6 +32,8 @@ export function DiscountSheet({ b, opened, onClose }: { b: OrderBundle; opened: 
   const now = currentDiscount(b.items);
   const [mode, setMode] = useState<Mode>('aed');
   const [amount, setAmount] = useState<number | undefined>();
+  /** The total after the discount (v1.58.4, the owner: «2000 → 1500 с таксом внутри, скидка 500 сама»). */
+  const [total, setTotal] = useState<number | undefined>();
   const [pct, setPct] = useState<number | string>('');
   const [confirm, setConfirm] = useState<DiscountSpec | null | false>(false);
   useEffect(() => {
@@ -39,15 +42,27 @@ export function DiscountSheet({ b, opened, onClose }: { b: OrderBundle; opened: 
     setMode(pctNow ? 'pct' : 'aed');
     setPct(pctNow ?? '');
     setAmount(now && 'grossFils' in now ? now.grossFils : undefined);
+    setTotal(undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened]);
 
   const before = grossOf(discountBase(b.items));
-  const spec: DiscountSpec | null = mode === 'pct' ? (Number(pct) > 0 ? { pctBp: Math.round(Number(pct) * 100) } : null) : amount && amount > 0 ? { grossFils: amount } : null;
+  const spec: DiscountSpec | null =
+    mode === 'pct'
+      ? Number(pct) > 0
+        ? { pctBp: Math.round(Number(pct) * 100) }
+        : null
+      : mode === 'total'
+        ? total !== undefined && total >= 0 && total < before
+          ? { grossFils: before - total }
+          : null
+        : amount && amount > 0
+          ? { grossFils: amount }
+          : null;
   const off = spec ? discountGross(spec, before) : 0;
   const after = before - off;
   const paid = paidNet(b.payments);
-  const error = off > before ? t('err.discountTooBig') : inv && after < paid ? t('err.discountOverPaid') : undefined;
+  const error = off > before || (mode === 'total' && total !== undefined && total > before) ? t('err.discountTooBig') : inv && after < paid ? t('err.discountOverPaid') : undefined;
   const changed = !sameSpec(spec, now);
 
   /** Before the invoice: the lines change at once. */
@@ -75,14 +90,20 @@ export function DiscountSheet({ b, opened, onClose }: { b: OrderBundle; opened: 
           <SegmentedControl
             fullWidth
             value={mode}
-            onChange={(m) => setMode(m as Mode)}
+            onChange={(m) => {
+              if (m === 'total') holdKeyboard();
+              setMode(m as Mode);
+            }}
             aria-label={t('discount.modeLabel')}
             data={[
               { value: 'aed', label: 'AED' },
               { value: 'pct', label: '%' },
+              { value: 'total', label: t('discount.total') },
             ]}
           />
-          {mode === 'aed' ? (
+          {mode === 'total' ? (
+            <MoneyInput label={t('discount.totalAmount')} description={t('discount.totalHint')} value={total} onChange={setTotal} autoFocus />
+          ) : mode === 'aed' ? (
             <>
               {roundTotals(before).length > 0 && (
                 <div className="chip-row">
