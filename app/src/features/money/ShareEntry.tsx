@@ -11,7 +11,8 @@ import { formatAed } from '../../domain/money';
 import { paperListText } from '../../domain/paperLines';
 import { formatPlate } from '../../domain/plates';
 import { invoicePdf } from '../../services/documents';
-import { cardBlob } from '../../services/media';
+import { cardBlob, mediaBlob } from '../../services/media';
+import { paidSignatureOf } from '../../services/paidSign';
 import { proofsOf } from '../../services/proofs';
 import { copyText } from '../../ui/clipboard';
 import { haptic } from '../../ui/haptics';
@@ -34,16 +35,18 @@ export function ShareEntryButton({ entry, label }: { entry: LedgerEntry; label: 
     const order = entry.orderId ? await db.orders.get(entry.orderId) : undefined;
     const vehicleId = order?.vehicleId ?? entry.vehicleId;
     const customerId = order?.customerId ?? entry.customerId;
-    const [proofs, vehicle, customer, invoices] = await Promise.all([
+    const [proofs, vehicle, customer, invoices, sig] = await Promise.all([
       proofsOf(entry.id),
       vehicleId ? db.vehicles.get(vehicleId) : undefined,
       customerId ? db.customers.get(customerId) : undefined,
       order && entry.kind === 'in' ? db.invoices.where('orderId').equals(order.id).toArray() : [],
+      // The receiver's signature under a debt given back (v1.61): with the photos.
+      entry.kind === 'out' ? paidSignatureOf(entry.id) : undefined,
     ]);
-    return { proofIds: proofs.map((m) => m.id), order, vehicle, customer, invoiceId: activeInvoice(invoices)?.id };
+    return { proofIds: proofs.map((m) => m.id), order, vehicle, customer, invoiceId: activeInvoice(invoices)?.id, signatureId: sig?.id };
   }, [entry.id, entry.orderId, entry.vehicleId, entry.customerId, entry.kind]);
   const [files, setFiles] = useState<File[]>();
-  const want = about ? [about.invoiceId ?? '', ...about.proofIds].join('|') : undefined;
+  const want = about ? [about.invoiceId ?? '', about.signatureId ?? '', ...about.proofIds].join('|') : undefined;
   useEffect(() => {
     if (!about) return;
     let alive = true;
@@ -57,6 +60,10 @@ export function ShareEntryButton({ entry, label }: { entry: LedgerEntry; label: 
       for (const [n, id] of about.proofIds.entries()) {
         const blob = await cardBlob(id).catch(() => undefined);
         if (blob) out.push(new File([blob], `${entry.date}-${n + 1}.jpg`, { type: blob.type || 'image/jpeg' }));
+      }
+      if (about.signatureId) {
+        const blob = await mediaBlob(about.signatureId).catch(() => undefined);
+        if (blob) out.push(new File([blob], `${entry.date}-signature.png`, { type: blob.type || 'image/png' }));
       }
       if (alive) setFiles(out);
     }, 500);
@@ -79,7 +86,8 @@ export function ShareEntryButton({ entry, label }: { entry: LedgerEntry; label: 
       `${sign}${formatAed(entry.amountFils, lang)}`,
       [wayLabel(t, entry.method ?? (entry.purse === 'credit' ? 'credit' : 'cash'), entry.source === 'payment' ? 'in' : entry.kind), formatDate(entry.date)].join(' · '),
       [about?.order ? `№${about.order.number}` : '', car, who].filter(Boolean).join(' · '),
-      entry.owedTo ? t('ledger.shareOwed', { name: entry.owedTo }) : '',
+      // Owed to him (on credit), or paid to him (a debt given back — v1.61, a payment of a credit too).
+      entry.owedTo ? t(entry.purse === 'credit' ? 'ledger.shareOwed' : 'ledger.sharePaidTo', { name: entry.owedTo }) : '',
       (entry.source === 'expense' ? entry.expenseNote : entry.note) ?? '',
     ].filter(Boolean);
     // The receipt's positions (v0.77, the owner: «в WhatsApp — по списку, в правильном формате»): after a blank line, a

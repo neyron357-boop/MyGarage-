@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { nameKey } from '../../domain/drivers';
 import { isPerson, pickKey, pickOf, type OwedPick } from '../../domain/lenders';
 import { formatPhone } from '../../domain/phone';
+import { formatAed } from '../../domain/money';
 import { owedChoices, owedOf, searchOwed, setOwedTo, updateLender } from '../../services/lenders';
 import { FormRow, PersonAvatar, RowGroup } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
@@ -33,8 +34,23 @@ export function OwedName({ name }: { name: string }) {
 /**
  * «Кому должны» and its chips: «Найти» first (in the accent, as a supplier's chips), the seller (when the expense has
  * one), whom the garage owed lately; the picked one is lit. Nothing picked — the label is orange: it is to be said.
+ * v1.61 — «Кому отдаём» of a debt given back (`title`): whom the garage owes now first, each with the sum (`owing`).
  */
-export function OwedToField({ value, onChange, seller, missing }: { value?: OwedPick; onChange: (p: OwedPick) => void; seller?: OwedPick; missing?: boolean }) {
+export function OwedToField({
+  value,
+  onChange,
+  seller,
+  missing,
+  title,
+  owing,
+}: {
+  value?: OwedPick;
+  onChange: (p: OwedPick) => void;
+  seller?: OwedPick;
+  missing?: boolean;
+  title?: string;
+  owing?: { pick: OwedPick; leftFils: number }[];
+}) {
   const { t } = useTranslation();
   const [finding, setFinding] = useState(false);
   const recent = useLiveQuery(() => owedChoices(8), []) ?? [];
@@ -42,7 +58,8 @@ export function OwedToField({ value, onChange, seller, missing }: { value?: Owed
   // order stays as it is while chips are tapped (the picked one is lit, not moved).
   const [leadKey] = useState(() => (value ? pickKey(value) : ''));
   const seen = new Set<string>();
-  const base = [seller, ...recent].filter((p): p is OwedPick => !!p && !seen.has(pickKey(p)) && !!seen.add(pickKey(p)));
+  const sums = new Map((owing ?? []).map((o) => [pickKey(o.pick), o.leftFils]));
+  const base = [seller, ...(owing ?? []).map((o) => o.pick), ...recent].filter((p): p is OwedPick => !!p && !seen.has(pickKey(p)) && !!seen.add(pickKey(p)));
   const lead = leadKey ? base.findIndex((p) => pickKey(p) === leadKey) : -1;
   const ordered = lead > 0 ? [base[lead], ...base.slice(0, lead), ...base.slice(lead + 1)] : base;
   const chips = value && !seen.has(pickKey(value)) ? [value, ...ordered] : ordered;
@@ -52,10 +69,10 @@ export function OwedToField({ value, onChange, seller, missing }: { value?: Owed
       <Group gap={6} mb={6} wrap="nowrap">
         <IconUserDollar size={16} color={missing ? 'var(--mantine-color-orange-6)' : undefined} />
         <Text size="sm" fw={missing ? 600 : 500} c={missing ? 'orange.7' : undefined}>
-          {t('owed.title')}
+          {title ?? t('owed.title')}
         </Text>
       </Group>
-      <div className="chip-row fade-row" aria-label={t('owed.title')}>
+      <div className="chip-row fade-row" aria-label={title ?? t('owed.title')}>
         <button type="button" className="chip chip-find" onClick={() => setFinding(true)} data-owed-find>
           <IconSearch size={16} stroke={2.2} aria-hidden />
           {t('owed.find')}
@@ -68,11 +85,12 @@ export function OwedToField({ value, onChange, seller, missing }: { value?: Owed
               <I size={15} stroke={2} aria-hidden />
               <span className="chip-name">{p.name}</span>
               {seller && k === pickKey(seller) && <span className="chip-note">{t('owed.seller')}</span>}
+              {sums.has(k) && <span className="chip-note tnum">{formatAed(sums.get(k)!)}</span>}
             </button>
           );
         })}
       </div>
-      <SheetFor value={finding}>{(_, o) => <OwedFindSheet opened={o} onClose={() => setFinding(false)} onPick={(p) => (onChange(p), setFinding(false))} />}</SheetFor>
+      <SheetFor value={finding}>{(_, o) => <OwedFindSheet opened={o} title={title} onClose={() => setFinding(false)} onPick={(p) => (onChange(p), setFinding(false))} />}</SheetFor>
     </div>
   );
 }
@@ -81,7 +99,7 @@ export function OwedToField({ value, onChange, seller, missing }: { value?: Owed
  * Whom the garage owes, found by typing: the people who paid for it before, then the suppliers of the base (a part of a
  * name, or of a phone as it is said); a new person — his name (and phone, if known) and «Добавить».
  */
-function OwedFindSheet({ opened, onClose, onPick }: { opened: boolean; onClose: () => void; onPick: (p: OwedPick) => void }) {
+function OwedFindSheet({ opened, title, onClose, onPick }: { opened: boolean; title?: string; onClose: () => void; onPick: (p: OwedPick) => void }) {
   const { t } = useTranslation();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -89,14 +107,14 @@ function OwedFindSheet({ opened, onClose, onPick }: { opened: boolean; onClose: 
   // A person of the list by exactly this name: picked, not added twice.
   const same = found.find((p) => p.kind === 'lender' && nameKey(p.name) === nameKey(name));
   return (
-    <Modal opened={opened} onClose={onClose} title={t('owed.title')}>
+    <Modal opened={opened} onClose={onClose} title={title ?? t('owed.title')}>
       <Stack gap="md">
         <RowGroup mt={0}>
           <FormRow label={t('owed.name')}>
-            <TextInput aria-label={`${t('owed.title')}: ${t('owed.name')}`} placeholder={t('owed.search')} value={name} onChange={(e) => setName(e.currentTarget.value)} autoComplete="off" autoCapitalize="words" data-autofocus w="100%" />
+            <TextInput aria-label={`${title ?? t('owed.title')}: ${t('owed.name')}`} placeholder={t('owed.search')} value={name} onChange={(e) => setName(e.currentTarget.value)} autoComplete="off" autoCapitalize="words" data-autofocus w="100%" />
           </FormRow>
           <FormRow label={t('owed.phone')}>
-            <TextInput aria-label={`${t('owed.title')}: ${t('owed.phone')}`} type="tel" inputMode="tel" placeholder="050 123 4567" value={phone} onChange={(e) => setPhone(e.currentTarget.value)} autoComplete="off" w="100%" />
+            <TextInput aria-label={`${title ?? t('owed.title')}: ${t('owed.phone')}`} type="tel" inputMode="tel" placeholder="050 123 4567" value={phone} onChange={(e) => setPhone(e.currentTarget.value)} autoComplete="off" w="100%" />
           </FormRow>
         </RowGroup>
         {found.length > 0 && (
@@ -131,8 +149,11 @@ function OwedFindSheet({ opened, onClose, onPick }: { opened: boolean; onClose: 
   );
 }
 
-/** «Кому должны» of an expense already made (its sheet, a credit's sheet): a tap on a chip — owed to that one from now on. */
-export function ExpenseOwedTo({ expenseId }: { expenseId: string }) {
+/**
+ * «Кому должны» of an expense already made (its sheet, a credit's sheet): a tap on a chip — owed to that one from now on.
+ * v1.61 — «Кому отдали» of a debt given back (`title`): paid to that one.
+ */
+export function ExpenseOwedTo({ expenseId, title }: { expenseId: string; title?: string }) {
   const { run } = useAction();
   const data = useLiveQuery(async () => (await owedOf(expenseId)) ?? null, [expenseId]);
   if (!data) return null;
@@ -140,6 +161,7 @@ export function ExpenseOwedTo({ expenseId }: { expenseId: string }) {
   return (
     <OwedToField
       value={value}
+      title={title}
       seller={data.seller ? pickOf(data.seller) : undefined}
       missing={!value}
       onChange={(p) =>

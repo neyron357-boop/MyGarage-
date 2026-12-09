@@ -21,21 +21,23 @@ import {
 } from '@tabler/icons-react';
 import type { TFunction } from 'i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { notifications } from '@mantine/notifications';
 import { db } from '../../db/db';
 import { dubaiDate, formatDate, monthLong } from '../../domain/dates';
+import { DEBTS_CODE } from '../../domain/debtPay';
 import { byMonths, debtQueue, historyKey, monthKeys, spread, type DebtJob, type DebtMonth, type HistoryDue } from '../../domain/debts';
 import { PART_WAYS, partRows, partsOf, partsRest, VAT_IN_CATEGORIES, vatInside } from '../../domain/expenseParts';
 import { incomeCategoryName, KEPT_INCOME, renamedIn } from '../../domain/incomeCategories';
-import type { OwedPick } from '../../domain/lenders';
+import { pickKey, type OwedPick } from '../../domain/lenders';
 import { formatAed } from '../../domain/money';
 import { formatPhone } from '../../domain/phone';
 import type { ExpenseMethod, IncomeCategory, Order, PaperLine, PayMethod } from '../../domain/types';
 import { netFromGross, vatOf } from '../../domain/vat';
 import { expenseNoteLine } from '../../domain/paperLines';
 import { search, type SearchHit } from '../../services/customers';
+import { openCreditors, owedToPick, payDebtTo, undoDebtPaid } from '../../services/debtPay';
 import { loadDebtors, paysWhat, type PaysWhat } from '../../services/debts';
 import { addIncomeCategory, loadIncomeCategories, removeIncomeCategory, restoreIncomeCategory, saveIncomeCategory } from '../../services/incomeCategories';
 import { addIncome, moneyOf, type Links } from '../../services/ledger';
@@ -52,6 +54,7 @@ import { SheetFor } from '../../ui/lazy';
 import { useKeyboardOnOpen } from '../../ui/keyboard';
 import { useLongPress } from '../../ui/longPress';
 import { OwedToField } from './OwedTo';
+import { SignField, type SignFieldHandle } from './PaidSign';
 import { PaperLines } from './PaperLines';
 
 /** The garage's income categories, in their order — taken out ones too (their entries show their names). */
@@ -746,7 +749,7 @@ export function LinkedMoney({ link, by }: { link: Links; by: 'orderId' | 'vehicl
 }
 
 /** The expense categories in one fixed order (v0.99, audit Ф11): the usual ones first, the garage's own after them. */
-const CAT_ORDER = ['parts', 'consumables', 'tools', 'salaries', 'rent', 'utilities', 'marketing', 'incidents', 'other'];
+const CAT_ORDER = ['parts', 'consumables', 'tools', 'salaries', 'rent', 'utilities', 'marketing', 'incidents', 'debts', 'other'];
 export function expenseCatOrder(a: { code: string; nameRu: string }, b: { code: string; nameRu: string }): number {
   const rank = (code: string) => (CAT_ORDER.indexOf(code) < 0 ? 50 : CAT_ORDER.indexOf(code));
   return rank(a.code) - rank(b.code) || a.nameRu.localeCompare(b.nameRu);
@@ -802,6 +805,11 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const [spent, setSpent] = useState(0);
   // On credit (v0.61): whom the garage owes — to be said each time.
   const [owed, setOwed] = useState<OwedPick>();
+  // A debt given back (v1.61, «Долги»): whom it is paid to, and his signature if the manager takes it (a new pad each time).
+  const [paidTo, setPaidTo] = useState<OwedPick>();
+  const sign = useRef<SignFieldHandle>(null);
+  const [signed, setSigned] = useState(false);
+  const [signKey, setSignKey] = useState(0);
   // A tap on «Записать» with something missing: what (v0.99, audit Ф12). A debt payment over the debt: the second tap.
   const [tried, setTried] = useState(false);
   const [overOk, setOverOk] = useState(false);
@@ -840,6 +848,9 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
     setReceipt(preset?.receipt);
     setOver('');
     setOwed(undefined);
+    setPaidTo(undefined);
+    setSigned(false);
+    setSignKey((k) => k + 1);
     setMore(!!preset?.expense?.vendor || !!preset?.expense?.vatFils);
     setTried(false);
     setOverOk(false);
@@ -886,6 +897,11 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   }, [kind, expenseCat, date]);
 
   const cat = cats?.find((c) => c.id === expenseCat);
+  // «Долги» (v1.61): paid at once to someone — whom, what the app keeps owed to him (paid first), his signature.
+  const debtOut = kind === 'out' && cat?.code === DEBTS_CODE;
+  const owing = useLiveQuery(() => (opened && debtOut ? openCreditors(8) : undefined), [opened, debtOut]);
+  const paidKey = paidTo ? pickKey(paidTo) : '';
+  const known = useLiveQuery(async () => (debtOut && paidTo ? (await owedToPick(paidTo)) ?? null : null), [debtOut, paidKey]);
   // The VAT inside the sum (v1.18.3, audit Д6): typed — as typed; a supplier's category — 5 % of the sum by itself, off by a tap.
   const vatAutoOk = kind === 'out' && !!cat && VAT_IN_CATEGORIES.includes(cat.code ?? '') && vat === undefined;
   const vatShown = vat !== undefined ? vat : vatAutoOk && vatAuto ? vatInside(amount ?? 0) : 0;
@@ -895,10 +911,10 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const job = kind === 'in' && !debtIn && asJob && pays?.kind === 'job' ? pays : undefined;
   const split = kind === 'out' && parts ? partsOf(amount, parts, typed) : undefined;
   // Something of it taken on credit: whom it is owed to is said before it is saved (v0.61).
-  const onCredit = kind === 'out' && (parts ? parts.includes('credit') : method === 'credit');
+  const onCredit = kind === 'out' && !debtOut && (parts ? parts.includes('credit') : method === 'credit');
   // What stops the button, said (v0.99, audit Ф12): a grey «Записать» did nothing and did not say why. A debt payment with
   // nobody picked (the audit of 30/11, Д2): it went in as plain income — the debt stayed, and it could not be set right later.
-  const missing = !amount ? 'amount' : debtIn && !debt.customerId ? 'customer' : kind === 'out' && !expenseCat ? 'category' : kind === 'out' && !!parts && !split ? 'parts' : onCredit && !owed ? 'owed' : overLimit && !over.trim() ? 'over' : null;
+  const missing = !amount ? 'amount' : debtIn && !debt.customerId ? 'customer' : kind === 'out' && !expenseCat ? 'category' : debtOut && !paidTo ? 'paidTo' : kind === 'out' && !!parts && !split ? 'parts' : onCredit && !owed ? 'owed' : overLimit && !over.trim() ? 'over' : null;
   // A debt payment more than all the customer owes (v0.99, audit Ф16): a typo 2500 for 250 is asked once more. A job's payment
   // over what it owes — the same.
   const owedAll = debtIn && debt.customerId ? debtors?.find((d) => d.customer.id === debt.customerId)?.totalFils : undefined;
@@ -929,6 +945,22 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           ? await addIncome({ date, category: 'debt', amountFils: amount ?? 0, method: way, note, customerId: debt.customerId, orderId: debt.orderId, months: debt.months, keys: debt.keys })
           : await addIncome({ date, category: incomeCat, amountFils: amount ?? 0, method: way, note, ...link });
         undo = () => removeEntry({ source: 'income', id: inc.id });
+      } else if (debtOut) {
+        // A debt given back (v1.61): what the app keeps owed to him is paid first, what is over it — an expense of «Долги».
+        const to = paidTo!;
+        const paid = await payDebtTo({
+          to,
+          amountFils: amount ?? 0,
+          method: method === 'credit' ? 'cash' : method,
+          date,
+          note,
+          signature: sign.current?.blob(),
+          receipt,
+        });
+        haptic('success');
+        onClose();
+        undoToast(`${t('debtPay.done', { sum: formatAed(amount ?? 0) })} · ${to.name}`, t('common.undo'), () => void undoDebtPaid(paid));
+        return;
       } else {
         const ex = await addExpense({
           date,
@@ -958,7 +990,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   };
 
   // Typed and not saved — not lost to a stray tap (v1.18.3, audit Д11).
-  const typedSomething = (amount ?? 0) !== (preset?.amountFils ?? preset?.expense?.amountFils ?? 0) || note !== (preset?.expense?.note ?? '') || vendor !== (preset?.expense?.vendor ?? '');
+  const typedSomething = (amount ?? 0) !== (preset?.amountFils ?? preset?.expense?.amountFils ?? 0) || note !== (preset?.expense?.note ?? '') || vendor !== (preset?.expense?.vendor ?? '') || signed;
   const keep = useKeepTyped(opened && typedSomething, onClose);
   return (
     <Modal opened={opened} onClose={keep.close} closeOnClickOutside={keep.outside} title={t('ledger.entry')}>
@@ -982,7 +1014,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           ]}
         />
         <MoneyInput label={t('common.amount')} value={amount} onChange={(v) => (setOverOk(false), setAmount(v))} autoFocus big error={tried && missing === 'amount' ? t('ledger.missing.amount') : undefined} />
-        {kind === 'out' && (
+        {kind === 'out' && !debtOut && (
           <Group justify="center" gap="xs" mt={-8} data-expense-vat>
             <Text size="sm" c="dimmed">
               {t('expense.totalVat')}
@@ -1012,8 +1044,15 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
             {t(job ? 'ledger.overDue' : 'ledger.overDebt', { sum: formatAed(overDebt) })}
           </Text>
         )}
-        <PursePicker value={method} onChange={setMethod} kind={kind} credit={kind === 'out'} parts={kind === 'out' ? parts : undefined} onParts={kind === 'out' ? setParts : undefined} />
-        {kind === 'out' && parts && <SplitRows amountFils={amount} ways={parts} typed={typed} onTyped={setTyped} />}
+        <PursePicker
+          value={method}
+          onChange={setMethod}
+          kind={kind}
+          credit={kind === 'out' && !debtOut}
+          parts={kind === 'out' && !debtOut ? parts : undefined}
+          onParts={kind === 'out' && !debtOut ? setParts : undefined}
+        />
+        {kind === 'out' && !debtOut && parts && <SplitRows amountFils={amount} ways={parts} typed={typed} onTyped={setTyped} />}
         {onCredit && <OwedToField value={owed} onChange={setOwed} seller={vendor.trim() ? { kind: 'seller', name: vendor.trim() } : undefined} missing={!owed} />}
         {/* The job's own payment (Д1): no category — it is the job's money. */}
         <div hidden={!!job}>
@@ -1033,14 +1072,53 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           ) : (
             <div className="chip-row wrap">
               {(cats ?? []).map((c) => (
-                <button key={c.id} type="button" className="chip" data-active={expenseCat === c.id} onClick={() => setExpenseCat(c.id)}>
+                <button
+                  key={c.id}
+                  type="button"
+                  className="chip"
+                  data-active={expenseCat === c.id}
+                  data-cat={c.code}
+                  onClick={() => {
+                    setExpenseCat(c.id);
+                    // A debt is given back by a way money moves, whole (v1.61): not on credit, not in parts.
+                    if (c.code === DEBTS_CODE) {
+                      setMethod((m) => (m === 'credit' ? 'cash' : m));
+                      setParts(undefined);
+                    }
+                  }}
+                >
                   {lang === 'ru' ? c.nameRu : c.nameEn}
                 </button>
               ))}
             </div>
           )}
         </div>
-        {debtIn ? (
+        {debtOut ? (
+          <Stack gap="sm" data-debt-out>
+            <OwedToField value={paidTo} onChange={setPaidTo} title={t('debtPay.to')} owing={owing} missing={!paidTo} />
+            {known && (
+              <Group gap="xs" wrap="wrap" mt={-4} data-debt-known={known.leftFils}>
+                <Text size="sm" fw={600}>
+                  {t('debtPay.owed', { sum: formatAed(known.leftFils) })}
+                </Text>
+                {amount ? (
+                  <Text size="sm" fw={amount > known.leftFils ? 600 : undefined} c={amount > known.leftFils ? 'orange.7' : 'dimmed'} data-debt-after>
+                    {amount < known.leftFils
+                      ? t('debtPay.left', { sum: formatAed(known.leftFils - amount) })
+                      : amount === known.leftFils
+                        ? t('debtPay.closes')
+                        : t('debtPay.over', { sum: formatAed(amount - known.leftFils) })}
+                  </Text>
+                ) : (
+                  <Button size="compact-sm" variant="light" radius="xl" onClick={() => setAmount(known.leftFils)} data-debt-all>
+                    {t('payment.fullDue')}
+                  </Button>
+                )}
+              </Group>
+            )}
+            <SignField key={signKey} ref={sign} name={paidTo?.name} onChange={setSigned} />
+          </Stack>
+        ) : debtIn ? (
           <div>
             <Group gap={6} mb={6}>
               <IconUser size={16} />
@@ -1071,7 +1149,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
         )}
         {kind === 'out' && preset?.expense?.lines && <PaperLines lines={preset.expense.lines} />}
         <TextInput label={t('ledger.note')} value={note} onChange={(e) => setNote(e.currentTarget.value)} />
-        {kind === 'out' && (
+        {kind === 'out' && !debtOut && (
           <UnstyledButton onClick={() => setMore((m) => !m)}>
             <Group gap={4} c="cobalt.6">
               <Text size="sm" fw={600} c="cobalt.6">
@@ -1081,7 +1159,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
             </Group>
           </UnstyledButton>
         )}
-        <Fold open={more && kind === 'out'}>
+        <Fold open={more && kind === 'out' && !debtOut}>
           <Stack gap="sm">
             {kind === 'out' && (
               <>
@@ -1128,7 +1206,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
             onClick={() => void save()}
             data-entry-save
           >
-            {job ? t('ledger.saveJob', { n: job.number }) : t(kind === 'in' ? 'ledger.saveIn' : 'ledger.saveOut')}
+            {job ? t('ledger.saveJob', { n: job.number }) : debtOut ? t('debtPay.save') : t(kind === 'in' ? 'ledger.saveIn' : 'ledger.saveOut')}
             {amount ? ' · ' + formatAed(amount) : ''}
           </Button>
         </div>

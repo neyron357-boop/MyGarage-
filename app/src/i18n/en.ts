@@ -1846,6 +1846,24 @@ export const en: typeof ru = {
     settled_other: 'Paid off · {{count}}',
     contact: 'Contact',
   },
+  debtPay: {
+    to: 'Paid to',
+    owed: 'We owe · {{sum}}',
+    left: '{{sum}} left',
+    closes: 'the debt is closed',
+    over: '{{sum}} over the debt',
+    save: 'Pay the debt',
+    done: 'Debt paid · {{sum}}',
+  },
+  paidSign: {
+    field: 'Receiver’s signature',
+    of: 'Signature · {{name}}',
+    drop: 'No signature',
+    none: 'Not signed',
+    signNow: 'Sign',
+    signed: 'Signed',
+    needed: 'A signature is needed',
+  },
   send: {
     variant: { carReady: 'The car is ready', invoice: 'Invoice only' },
     toThisChat: 'Into this chat: {{chat}} — not the number on the card',
@@ -1907,6 +1925,7 @@ export const en: typeof ru = {
   ledger: {
     // v0.68: an operation to the owner — the text, the photos (a receipt) and the job's invoice in one «Share».
     shareOwed: 'Owed to: {{name}}',
+    sharePaidTo: 'Paid to: {{name}}',
     cashBalance: 'Cash',
     start: 'start',
     opening: 'Opening balances',
@@ -1942,7 +1961,7 @@ export const en: typeof ru = {
     paysJobSwitch: 'Job payment',
     saveJob: 'Pay job #{{n}}',
     savedJob: 'Payment for #{{n}} recorded',
-    missing: { amount: 'Type the sum', customer: 'Pick who pays the debt', category: 'Pick a category', parts: 'The parts do not add up', owed: 'Say whom it is owed to', over: 'Over the limit — write why' },
+    missing: { amount: 'Type the sum', customer: 'Pick who pays the debt', category: 'Pick a category', parts: 'The parts do not add up', owed: 'Say whom it is owed to', paidTo: 'Say whom it is paid to', over: 'Over the limit — write why' },
     saveIn: 'Record income',
     saveOut: 'Record expense',
     forWhat: 'For which car / customer',

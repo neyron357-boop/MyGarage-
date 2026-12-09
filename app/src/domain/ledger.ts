@@ -270,7 +270,8 @@ export function buildLedger(input: LedgerInput): LedgerResult {
   for (const e of input.expenses) {
     if (e.voidedAt) continue;
     // On credit (v0.58): a line of its own purse — no money moved; its payments are lines of the money that did.
-    const left = e.method === 'credit' ? { leftFils: Math.max(0, e.amountFils - (paid.get(e.id) ?? 0)), owedTo: owedTo(e) } : {};
+    // A debt given back to a person (v1.61, «Долги»): the line names him, as it names whom a credit is owed to.
+    const left = e.method === 'credit' ? { leftFils: Math.max(0, e.amountFils - (paid.get(e.id) ?? 0)), owedTo: owedTo(e) } : e.lenderId ? { owedTo: owedTo(e) } : {};
     // A salary (v1.25): the line says whose and for which month; the note written before («advance 2026-11») is not the manager's.
     const sp = salaries.get(e.id);
     const shown = sp && e.note === machineNote(sp) ? { ...e, note: undefined } : e;

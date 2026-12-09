@@ -9,6 +9,7 @@ import { AppError } from './errors';
 import { placeInDay } from './cashDays';
 import { settleIfPaid } from './money';
 import { logEvent } from './orders';
+import { signPaid } from './paidSign';
 import { oneAtATime } from './serial';
 
 /*
@@ -316,16 +317,27 @@ export async function loadCreditors(): Promise<{ creditors: Creditor<CompanyDebt
   return groupCredits(credits, suppliers, lenders);
 }
 
+/** What is given towards credits: the sum, the way, the day; v1.61 — a note, and the signature of the one who got it. */
+export interface CreditPayInput {
+  amountFils: number;
+  method: PayMethod;
+  date?: string;
+  note?: string;
+  /** The receiver's signature (v1.61, not required): a copy under each payment it makes. */
+  signature?: Blob;
+}
+
 /**
  * A seller paid at once (v0.50.2): the sum goes to its credits the oldest first, each part a payment of its own (as
  * `payCredit`: the money moves by the way it is paid). More than is owed — refused. v0.62: the credits of the months
  * picked (`first`) go first, the oldest of them first.
  */
-export function paySupplier(expenseIds: string[], input: { amountFils: number; method: PayMethod; date?: string; first?: string[] }): Promise<CreditPayment[]> {
-  return oneAtATime('credit', () => payOldestFirst(expenseIds, input));
+export function paySupplier(expenseIds: string[], input: CreditPayInput & { first?: string[] }): Promise<CreditPayment[]> {
+  return oneAtATime('credit', () => payCreditsNow(expenseIds, input));
 }
 
-async function payOldestFirst(expenseIds: string[], input: { amountFils: number; method: PayMethod; date?: string; first?: string[] }): Promise<CreditPayment[]> {
+/** `paySupplier` itself — for a service already inside `oneAtATime('credit')` (services/debtPay.ts). */
+export async function payCreditsNow(expenseIds: string[], input: CreditPayInput & { first?: string[] }): Promise<CreditPayment[]> {
   if (!(input.amountFils > 0)) throw new AppError('err.amountRequired');
   if (input.date && input.date > dubaiDate()) throw new AppError('err.futureDate');
   const debts = (await Promise.all(expenseIds.map((id) => companyDebtOf(id)))).filter((d): d is CompanyDebt => !!d && d.leftFils > 0);
@@ -337,7 +349,8 @@ async function payOldestFirst(expenseIds: string[], input: { amountFils: number;
   if (restFils > 0) throw new AppError('err.creditOver');
   const done: CreditPayment[] = [];
   // Checked as a whole above, the credits not changed meanwhile (one credit payment at a time): no part is refused.
-  for (const p of parts) done.push(await payOne(p.key, { amountFils: p.amountFils, method: input.method, date: input.date }));
+  for (const p of parts) done.push(await payOne(p.key, { amountFils: p.amountFils, method: input.method, date: input.date, note: input.note }));
+  if (input.signature && done.length) await signPaid('credit', done.map((p) => p.id), input.signature);
   return done;
 }
 
@@ -345,8 +358,12 @@ async function payOldestFirst(expenseIds: string[], input: { amountFils: number;
  * Pay towards an expense on credit — all of it or a part. The money moves now and by the way it is paid (cash:
  * out of the cash box); the expense itself is not counted again.
  */
-export function payCredit(expenseId: string, input: { amountFils: number; method: PayMethod; date?: string; note?: string }): Promise<CreditPayment> {
-  return oneAtATime('credit', () => payOne(expenseId, input));
+export function payCredit(expenseId: string, input: CreditPayInput): Promise<CreditPayment> {
+  return oneAtATime('credit', async () => {
+    const p = await payOne(expenseId, input);
+    if (input.signature) await signPaid('credit', [p.id], input.signature);
+    return p;
+  });
 }
 
 async function payOne(expenseId: string, input: { amountFils: number; method: PayMethod; date?: string; note?: string }): Promise<CreditPayment> {

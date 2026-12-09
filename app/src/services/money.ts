@@ -437,6 +437,11 @@ export interface ExpenseInput {
    * or the seller by its name (services/lenders.ts). Not read when nothing is on credit; a person goes on the credit part only.
    */
   owedTo?: OwedPick;
+  /**
+   * Whom it is paid to (v1.61: a debt given back — «Долги»): a person — his `lenderId` on every part; a supplier or a seller —
+   * the seller of every part. Not read when it is on credit (`owedTo` says whom).
+   */
+  paidTo?: OwedPick;
 }
 
 export async function categoryMonthSpent(categoryId: string, month: string = monthKey()): Promise<number> {
@@ -464,6 +469,7 @@ export async function addExpense(input: ExpenseInput): Promise<Expense> {
   const vats = split ? shareVat(input.vatFils, parts) : [input.vatFils];
   const createdAt = nowIso();
   const owe = input.owedTo && parts.some((p) => p.method === 'credit') ? input.owedTo : undefined;
+  const to = owe ?? input.paidTo;
   const list: Expense[] = [];
   for (const [i, p] of parts.entries()) {
     // The receipt with each part: a part is an operation of its own (deleted with its photos).
@@ -492,12 +498,13 @@ export async function addExpense(input: ExpenseInput): Promise<Expense> {
   const cash = list.filter((e) => e.method === 'cash').map((e) => ({ e, movementId: uid() }));
   await db.transaction('rw', db.expenses, db.cashMovements, db.lenders, async () => {
     // Whom it is owed to (v0.61): a person — on the credit part; a supplier or a seller — the seller of every part.
-    if (owe) {
-      const f = await owedFields(owe, { vendor: list[0].vendor, supplierId: list[0].supplierId });
+    // Whom it is paid to (v1.61): a person — on every part.
+    if (to) {
+      const f = await owedFields(to, { vendor: list[0].vendor, supplierId: list[0].supplierId });
       for (const e of list) {
         e.vendor = f.vendor || undefined;
         e.supplierId = f.supplierId || undefined;
-        if (e.method === 'credit' && f.lenderId) e.lenderId = f.lenderId;
+        if (f.lenderId && (!owe || e.method === 'credit')) e.lenderId = f.lenderId;
       }
     }
     await db.expenses.bulkAdd(list);

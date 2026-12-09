@@ -36,6 +36,7 @@ import { useTabSwipe } from '../../ui/tabSwipe';
 import { EntryDetails } from './LedgerTab';
 import { EntrySheet, PursePicker, wayLabel, type EntryPreset } from './MoneyEntry';
 import { ExpenseOwedTo, LenderSheet } from './OwedTo';
+import { SignField, type SignFieldHandle } from './PaidSign';
 import { StatementSheet } from './Statement';
 
 /*
@@ -546,7 +547,10 @@ function SupplierPaySheet({ c, months: start, opened, onClose }: { c: Creditor<C
     if (!amount || amount === (picked.length ? owes(picked) : undefined)) setAmount(next.length ? owes(next) : undefined);
     setPicked(next);
   };
-  const keep = useKeepTyped(opened && (amount ?? 0) !== (start.length ? owes(start) : 0), onClose);
+  // The receiver's signature (v1.61): not asked — taken when wanted.
+  const sign = useRef<SignFieldHandle>(null);
+  const [signed, setSigned] = useState(false);
+  const keep = useKeepTyped(opened && ((amount ?? 0) !== (start.length ? owes(start) : 0) || signed), onClose);
   return (
     <Modal opened={opened} onClose={keep.close} closeOnClickOutside={keep.outside} title={c.name}>
       {keep.ask}
@@ -594,6 +598,7 @@ function SupplierPaySheet({ c, months: start, opened, onClose }: { c: Creditor<C
           <DayPill value={date} onChange={setDate} />
         </Group>
         <PursePicker value={method} onChange={(m) => setMethod(m === 'credit' ? 'cash' : m)} kind="out" />
+        <SignField ref={sign} name={c.name} onChange={setSigned} />
         <Button
           size="lg"
           color="red"
@@ -604,7 +609,7 @@ function SupplierPaySheet({ c, months: start, opened, onClose }: { c: Creditor<C
             run(async () => {
               const paid = await paySupplier(
                 c.credits.map((d) => d.expense.id),
-                { amountFils: amount ?? 0, method, date, first },
+                { amountFils: amount ?? 0, method, date, first, signature: sign.current?.blob() },
               );
               haptic('success');
               onClose();
@@ -689,7 +694,9 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
       haptic('light');
       undoToast(t('debt.removed'), t('common.undo'), () => void restoreEntry(removed));
     });
-  const keep = useKeepTyped(opened && left !== undefined && (amount ?? 0) !== Math.max(0, left), onClose);
+  const sign = useRef<SignFieldHandle>(null);
+  const [signed, setSigned] = useState(false);
+  const keep = useKeepTyped(opened && left !== undefined && ((amount ?? 0) !== Math.max(0, left) || signed), onClose);
   return (
     <Modal opened={opened} onClose={keep.close} closeOnClickOutside={keep.outside} title={title}>
       {keep.ask}
@@ -738,6 +745,7 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
                 <DayPill value={date} onChange={setDate} />
               </Group>
               <PursePicker value={method} onChange={(m) => setMethod(m === 'credit' ? 'cash' : m)} kind="out" />
+              <SignField ref={sign} onChange={setSigned} />
               <Button
                 size="lg"
                 color="red"
@@ -746,7 +754,7 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
                 disabled={!amount || amount > d.leftFils}
                 onClick={() =>
                   run(async () => {
-                    const p = await payCredit(expenseId, { amountFils: amount ?? 0, method, date });
+                    const p = await payCredit(expenseId, { amountFils: amount ?? 0, method, date, signature: sign.current?.blob() });
                     haptic('success');
                     onClose();
                     undoCredit(t, [p.id], amount ?? 0, method);

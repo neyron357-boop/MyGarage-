@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
 import { dayHeading, dubaiDate, formatDate, monthKey, monthLong, monthRange } from '../../domain/dates';
+import { DEBTS_CODE } from '../../domain/debtPay';
 import { moved, noteBesides, periodTotals, type LedgerEntry, type Purse } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
 import type { ExpenseCategory } from '../../domain/types';
@@ -24,6 +25,7 @@ import { ShareEntryButton } from './ShareEntry';
 import { PaperLines } from './PaperLines';
 import { EntrySheet, expenseCatOrder, IncomeChips, LinkPicker, PURSE_ICON, PursePicker, SplitParts, useIncomeCategories, useIncomeLabel, wayLabel, type EntryPreset } from './MoneyEntry';
 import { ExpenseOwedTo, OwedName } from './OwedTo';
+import { PaidSignLine } from './PaidSign';
 import { ExpenseSeller } from './ExpenseSeller';
 import { Proofs } from './Proofs';
 import { SalaryEntryBlock, salaryLabel } from './Salaries';
@@ -237,6 +239,9 @@ export function EntryDetails({
   // A salary (v1.25) is for an employee, not a job or a category: whose and for which month — its own block.
   const salary = useLiveQuery(async () => (entry.source === 'expense' ? !!(await db.salaryPayments.filter((s) => s.expenseId === entry.id).count()) : false), [entry.source, entry.id]) ?? !!entry.salary;
   const relinkable = live && !salary && ((entry.source === 'income' && !debt) || entry.source === 'expense');
+  // A debt given back (v1.61): an expense of «Долги» paid at once — whom it was paid to and his signature.
+  const debtGiven =
+    useLiveQuery(async () => (entry.source === 'expense' && entry.method !== 'credit' && entry.category ? (await db.expenseCategories.get(entry.category))?.code === DEBTS_CODE : false), [entry.source, entry.method, entry.category]) ?? false;
   const amountable = live && !debt;
   const wayable = live && entry.source !== 'movement';
   const noteable = live && entry.source !== 'credit';
@@ -316,12 +321,15 @@ export function EntryDetails({
         {/* The receipt and the proofs on top (v0.77, the owner: «фотографии чеков — сверху»), what the paper lists under them. */}
         <Proofs entry={entry} />
         {entry.lines && <PaperLines lines={entry.lines} />}
+        {/* The receiver's signature (v1.61): a debt paid — taken with the money, or here later. */}
+        {live && (entry.source === 'credit' || debtGiven) && <PaidSignLine owner={entry.source === 'credit' ? 'credit' : 'expense'} id={entry.id} name={entry.owedTo} />}
         {wayable && (
           // A job's refund leaves the card account (no "it does not reduce the card" note under it): passed as money in.
-          <PursePicker value={entry.method ?? 'cash'} onChange={(method) => method !== entry.method && change({ method })} kind={entry.source === 'payment' ? 'in' : entry.kind} credit={entry.source === 'expense' && !salary} />
+          <PursePicker value={entry.method ?? 'cash'} onChange={(method) => method !== entry.method && change({ method })} kind={entry.source === 'payment' ? 'in' : entry.kind} credit={entry.source === 'expense' && !salary && !debtGiven} />
         )}
         {entry.source === 'expense' && entry.splitId && <SplitParts splitId={entry.splitId} current={entry.id} />}
         {entry.source === 'expense' && entry.method === 'credit' && live && <ExpenseOwedTo expenseId={entry.id} />}
+        {debtGiven && live && <ExpenseOwedTo expenseId={entry.id} title={t('debtPay.to')} />}
         {entry.source === 'expense' && entry.method === 'credit' && <CreditLeft expenseId={entry.id} />}
         {debt && <DebtParts entry={entry} />}
         {entry.closing && (

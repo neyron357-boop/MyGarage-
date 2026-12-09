@@ -1,5 +1,6 @@
 import { db, uid } from '../db/db';
 import type { ExpenseCategory, IncomeCategory, JobTemplate, RelatedRule, TemplateItem } from '../domain/types';
+import { DEBTS_CATEGORY_ID, DEBTS_CODE } from '../domain/debtPay';
 import { DEFAULT_SETTINGS, withGarageIdentity } from './settings';
 
 const aed = (n: number) => Math.round(n * 100);
@@ -97,7 +98,11 @@ const RELATED: Omit<RelatedRule, 'id'>[] = [
   { triggerTemplateCode: 'coolant_flush', titleRu: 'Патрубки системы охлаждения', titleEn: 'Coolant hoses', priceMinFils: aed(80), priceMaxFils: aed(250) },
 ];
 
-const CATEGORIES: Omit<ExpenseCategory, 'id' | 'active'>[] = [
+/**
+ * The app's expense categories. One with its own `id` (v1.61 «Долги») is the same record on every device: two devices seeding
+ * it write one category, not two (the older ones were given a random id on each — kept as they are).
+ */
+const CATEGORIES: (Omit<ExpenseCategory, 'id' | 'active'> & { id?: string })[] = [
   { code: 'parts', nameRu: 'Запчасти', nameEn: 'Parts', monthlyLimitFils: 0 },
   { code: 'consumables', nameRu: 'Расходники', nameEn: 'Consumables', monthlyLimitFils: aed(2000) },
   { code: 'rent', nameRu: 'Аренда', nameEn: 'Rent', monthlyLimitFils: 0 },
@@ -107,6 +112,8 @@ const CATEGORIES: Omit<ExpenseCategory, 'id' | 'active'>[] = [
   { code: 'marketing', nameRu: 'Реклама', nameEn: 'Marketing', monthlyLimitFils: aed(500) },
   { code: 'incidents', nameRu: 'Инциденты', nameEn: 'Incidents', monthlyLimitFils: 0 },
   { code: 'subcontract', nameRu: 'Подрядчики', nameEn: 'Subcontractors', monthlyLimitFils: 0 },
+  // A debt given back (v1.61): whom it is paid to, his signature — services/debtPay.ts.
+  { id: DEBTS_CATEGORY_ID, code: DEBTS_CODE, nameRu: 'Долги', nameEn: 'Debts', monthlyLimitFils: 0 },
   { code: 'other', nameRu: 'Прочее', nameEn: 'Other', monthlyLimitFils: aed(500) },
 ];
 
@@ -137,7 +144,7 @@ export async function ensureSeed(lang: 'ru' | 'en' = 'ru'): Promise<void> {
       await db.relatedRules.bulkAdd(RELATED.map((r) => ({ ...r, id: uid() })));
     }
     if ((await db.expenseCategories.count()) === 0) {
-      await db.expenseCategories.bulkAdd(CATEGORIES.map((c) => ({ ...c, id: uid(), active: true })));
+      await db.expenseCategories.bulkAdd(CATEGORIES.map((c) => ({ ...c, id: c.id ?? uid(), active: true })));
     } else {
       // Parts bought for a job are now expenses linked to it: the old name "(not for orders)" no longer fits.
       const parts = await db.expenseCategories.where('code').equals('parts').first();
@@ -145,7 +152,8 @@ export async function ensureSeed(lang: 'ru' | 'en' = 'ru'): Promise<void> {
       // Categories added later (contractors) come to older installs too.
       const codes = new Set((await db.expenseCategories.toArray()).map((c) => c.code));
       const missing = CATEGORIES.filter((c) => !codes.has(c.code));
-      if (missing.length) await db.expenseCategories.bulkAdd(missing.map((c) => ({ ...c, id: uid(), active: true })));
+      // (One with its own id may already be here from another device, before its code was read: put, not added twice.)
+      if (missing.length) await db.expenseCategories.bulkPut(missing.map((c) => ({ ...c, id: c.id ?? uid(), active: true })));
     }
     // The app's income categories, to new installs and older ones alike (one taken out stays out: it is still there).
     const incomeCodes = new Set((await db.incomeCategories.toArray()).map((c) => c.code));

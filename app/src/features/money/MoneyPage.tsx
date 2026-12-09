@@ -300,7 +300,9 @@ function ExpensesTab({ addOpen }: { addOpen: boolean }) {
   const phone = usePhone();
   if (!data) return <PageSkeleton />;
   const expense = opened && opened.id === shown && !opened.voidedAt ? opened : undefined;
-  const entry = expense ? { ...expenseEntry(expense), cashAfter: 0, cardAfter: 0 } : undefined;
+  // Whom it is owed or paid to (a person — v0.61, v1.61): named in its sheet, as the book names him.
+  const to = expense?.lenderId ? data.lenders.get(expense.lenderId) : undefined;
+  const entry = expense ? { ...expenseEntry(expense), ...(to ? { owedTo: to } : {}), cashAfter: 0, cardAfter: 0 } : undefined;
   const byCat = (id: string) => data.list.filter((e) => e.categoryId === id).reduce((s, e) => s + e.amountFils, 0);
   const total = data.list.reduce((s, e) => s + e.amountFils, 0);
   const cats = data.cats.filter((c) => c.active && (byCat(c.id) > 0 || c.monthlyLimitFils > 0)).sort((a, b) => byCat(b.id) - byCat(a.id));
@@ -378,7 +380,8 @@ function ExpensesTab({ addOpen }: { addOpen: boolean }) {
                 title={`${c ? (lang === 'ru' ? c.nameRu : c.nameEn) : ''}${e.vendor ? ` · ${e.vendor}` : ''}`}
                 subtitle={
                   <Group gap={6} wrap="nowrap" mt={2}>
-                    {e.method === 'credit' && e.lenderId && data.lenders.get(e.lenderId) && (
+                    {/* On credit — whom it is owed to; a debt given back (v1.61) — whom it was paid to. */}
+                    {e.lenderId && data.lenders.get(e.lenderId) && (
                       <Text span size="xs" style={{ display: 'flex', minWidth: 0, flexShrink: 1 }}>
                         <OwedName name={data.lenders.get(e.lenderId)!} />
                       </Text>
