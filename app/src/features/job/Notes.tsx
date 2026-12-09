@@ -20,7 +20,8 @@ import {
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dayHeading, dubaiDate, dubaiTime } from '../../domain/dates';
-import type { JobNote } from '../../domain/types';
+import { circleTitle, titleLines } from '../../domain/circleTitle';
+import type { JobNote, Lang, OrderItem } from '../../domain/types';
 import { AiMark } from '../ai/Ai';
 import { flatPeaks } from '../../domain/waveform';
 import { cachedMediaSrc, mediaBlob, mediaSrc } from '../../services/media';
@@ -41,6 +42,8 @@ import { useScreen } from '../../ui/stack';
 import { useSwipeReply } from '../../ui/swipeReply';
 import { LazySheet } from '../../ui/lazy';
 import { NotesForwardSheet } from './NotesForward';
+import { CircleTitleSheet } from './CircleTitle';
+import { holdKeyboard } from '../../ui/keyboard';
 import { canCircle, CircleButton, NoteCircle } from './CircleNote';
 import type { HistoryEntry } from '../../domain/jobHistory';
 import { HistoryRun } from './HistoryRows';
@@ -450,6 +453,10 @@ interface BubbleProps {
   /** A swipe to the right: the answer to it is written next. */
   onReply: (n: JobNote) => void;
   onQuote: (id: string) => void;
+  /** v1.59: a round video's title as it reads now (a job's notes). */
+  circleTitle?: string;
+  /** v1.59: its title set or changed (a job's notes, editable): the sheet. */
+  onTitle?: (n: JobNote) => void;
 }
 
 /** What a note is, in a few words: its text, or what it holds (a photo, a video, a voice note and its length). */
@@ -520,7 +527,7 @@ function NoteFromSupplier({ said }: { said: NonNullable<JobNote['said']> }) {
   );
 }
 
-const Bubble = memo(function Bubble({ n, tail, gap, voice, rate, quote, picking, picked, onPlay, onSeek, onRate, onPhoto, onVideo, onHold, onPick, onReply, onQuote }: BubbleProps) {
+const Bubble = memo(function Bubble({ n, tail, gap, voice, rate, quote, picking, picked, onPlay, onSeek, onRate, onPhoto, onVideo, onHold, onPick, onReply, onQuote, circleTitle: title, onTitle }: BubbleProps) {
   const { t } = useTranslation();
   const press = useLongPress(() => onHold(n));
   const swipe = useSwipeReply(() => onReply(n), !picking);
@@ -562,7 +569,36 @@ const Bubble = memo(function Bubble({ n, tail, gap, voice, rate, quote, picking,
             {q}
             <div className="note-circle-wrap" data-kind="round">
               <NoteCircle id={n.mediaId!} seconds={n.seconds} consumeClick={press.consumeClick} />
-              {time}
+              {/* v1.59: its title (the work it shows) under it — recorded first, titled later */}
+              <div className="note-circle-foot">
+                {onTitle ? (
+                  <button
+                    type="button"
+                    className="note-circle-title"
+                    data-empty={!title || undefined}
+                    onClick={() => {
+                      if (!press.consumeClick()) onTitle(n);
+                    }}
+                    data-circle-title
+                  >
+                    {title ? (
+                      <span className="note-circle-words">{title}</span>
+                    ) : (
+                      <>
+                        <IconPlus size={14} stroke={2.4} aria-hidden />
+                        {t('circleTitle.add')}
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  title && (
+                    <span className="note-circle-title">
+                      <span className="note-circle-words">{title}</span>
+                    </span>
+                  )
+                )}
+                {time}
+              </div>
             </div>
           </>
         ) : media ? (
@@ -862,6 +898,8 @@ export function NotesChat({
   composer,
   history,
   suppliers,
+  lines,
+  docLang = 'en',
 }: {
   orderId: string;
   notes: JobNote[];
@@ -871,6 +909,10 @@ export function NotesChat({
   /** v1.35: a job's «История» — what happened on it, in time between the notes (features/job/History.tsx). */
   history?: HistoryEntry[];
   suppliers?: ReadonlyMap<string, string>;
+  /** v1.59: a job's lines — its round videos get their titles (the work they show) from them, or words typed. */
+  lines?: OrderItem[];
+  /** The job's documents' language (the lines' names as the customer's page says them). */
+  docLang?: Lang;
 }) {
   const { t } = useTranslation();
   const lang = useLang();
@@ -897,6 +939,18 @@ export function NotesChat({
     return new File([b], `video-${dubaiDate(film!.n.createdAt)}.${ext}`, { type: b.type || 'video/mp4' });
   }, [film]);
   const toEnd = useChatScroll(fill, sorted.length + (history?.length ?? 0));
+  // v1.59: a round video's title — set later, in its sheet (one after another while some have none).
+  const [titling, setTitling] = useState<string | null>(null);
+  const titlesOn = !!lines && editable;
+  const typeOnly = !titleLines(lines ?? []).length;
+  const onTitle = useCallback(
+    (n: JobNote) => {
+      // No lines to pick: the field takes the keyboard as the sheet opens (in this tap — an iPhone opens it only so).
+      if (typeOnly) holdKeyboard();
+      setTitling(n.id);
+    },
+    [typeOnly],
+  );
   const animate = useAutoAnimate<HTMLDivElement>();
   const picking = !!picked;
 
@@ -1015,6 +1069,8 @@ export function NotesChat({
                     onPick={onPick}
                     onReply={onReply}
                     onQuote={onQuote}
+                    circleTitle={n.round && lines ? circleTitle(n, lines, docLang) : undefined}
+                    onTitle={n.round && titlesOn ? onTitle : undefined}
                   />
                   );
                 }),
@@ -1081,6 +1137,11 @@ export function NotesChat({
             />
           </StickyBar>
         )
+      )}
+      {lines && (
+        <LazySheet opened={!!titling} keyboard={typeOnly}>
+          {(o) => <CircleTitleSheet opened={o} id={titling} notes={sorted} lines={lines} lang={docLang} onId={setTitling} onClose={() => setTitling(null)} />}
+        </LazySheet>
       )}
       <LazySheet opened={!!forward}>{(o) => <NotesForwardSheet opened={o} onClose={() => setForward(null)} notes={forward ?? []} from={orderId} onDone={() => setPicked(null)} />}</LazySheet>
       {film && <VideoPlayer video={film.el} file={filmFile} onClose={() => setFilm(null)} />}

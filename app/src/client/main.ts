@@ -3,14 +3,14 @@ import './client.css';
 import type { ClientPage, ClientState, PageLine, PageMedia, PageVisit } from '../domain/clientPage';
 import { readRelay, RELAY } from '../services/sync/relay';
 import { assistant } from './chat';
-import { circlesRow, playCircles } from './circles';
+import { circleList, playCircles, type CircleGroup } from './circles';
 import { h, icon, ICONS } from './dom';
 import { picture, still, tile, type MediaCtx } from './media';
 import { guessLang, setWords, w, type WordKey } from './strings';
 import { agoWords, liveMark, steps, team, timeline } from './live';
 import { agoTicker, counters, reveal } from './motion';
 import { checks, mileage, nextService, rating } from './trust';
-import { car3dSection } from './view3d';
+import { DAMAGE_COLORS } from '../ui/car3d/colors';
 import { openViewer } from './viewer';
 
 /*
@@ -23,10 +23,11 @@ import { openViewer } from './viewer';
  * kept on the phone: it shows at once, and when the garage's computer is off; it looks again every minute and a half while it is
  * open, and when the phone comes back to it — what changed shows by itself.
  *
- * What it shows (domain/clientPage.ts — never a price, a cost or a supplier): the car's photos (swiped), its facts; the round
- * videos in a row as a messenger's; the visit now and its steps; every photo and video (all · photos · videos); the car in 3D
- * with the check-in's points; the history, a visit a card that opens — its lines' words on the left, their photos on the right;
- * the garage's assistant; WhatsApp, a call and a question always at the bottom.
+ * What it shows (domain/clientPage.ts — never a price, a cost or a supplier): the car's photos (swiped), its facts; the visit now
+ * and its steps; the round videos of the repair — a list, the circle on the left and the work it shows on the right (v1.59); the
+ * history, a visit a card that opens — its lines' words on the left, their photos on the right, the check-in's points as a list;
+ * the garage's assistant; WhatsApp, a call and a question always at the bottom. v1.59 (the owner: «из веб стоит убрать галерею и
+ * 3D-модель»): no gallery of every photo, no car in 3D.
  */
 
 const root = document.getElementById('app')!;
@@ -67,6 +68,14 @@ let lang: 'ru' | 'en' = guessLang();
 const fmtDay = (iso: string, time = false) =>
   new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', ...(time ? { hour: '2-digit', minute: '2-digit' } : {}), timeZone: 'Asia/Dubai' }).format(new Date(iso));
 const fmtTime = (iso: string) => new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : 'en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' }).format(new Date(iso));
+const dubaiDay = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(d);
+/** When, short: today — the time; this year — the day and time; before — the day. */
+const fmtWhen = (iso: string) => {
+  const d = new Date(iso);
+  if (dubaiDay(d) === dubaiDay(new Date())) return fmtTime(iso);
+  const thisYear = dubaiDay(d).slice(0, 4) === dubaiDay(new Date()).slice(0, 4);
+  return new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : 'en-GB', { day: 'numeric', month: 'short', ...(thisYear ? { hour: '2-digit', minute: '2-digit' } : { year: 'numeric' }), timeZone: 'Asia/Dubai' }).format(d);
+};
 const fmtKm = (n: number) => w('km', { n: new Intl.NumberFormat('en-US').format(Math.round(n)) });
 
 /* ---------- Plain notes (no page) ---------- */
@@ -97,8 +106,8 @@ function contacts(phone: string) {
 
 /* ---------- The page ---------- */
 
-/** What stays as it was when the page is drawn again (a newer page came): the visits opened, the gallery's choice. */
-const kept = { open: new Set<string>(), filter: 'all' as 'all' | 'photo' | 'video', shown: 12 };
+/** What stays as it was when the page is drawn again (a newer page came): the visits opened, the circles' groups opened or folded. */
+const kept = { open: new Set<string>(), folds: new Map<string, boolean>() };
 
 let ticker = 0;
 /** Which drawing of the page is the latest (a newer page drawn meanwhile — the older one's rest is not added). */
@@ -113,6 +122,7 @@ function render(page: ClientPage, base: string, stale: boolean) {
   const ctx: MediaCtx = {
     byId,
     src,
+    when: fmtWhen,
     open: (list, start) => {
       const target = byId.get(list[start]);
       if (target?.round) {
@@ -137,7 +147,6 @@ function render(page: ClientPage, base: string, stale: boolean) {
   const c = page.car;
   const live = page.visits.find((v) => v.state !== 'done');
   const past = page.visits.filter((v) => v !== live);
-  const rounds = page.media.filter((m) => m.round).map((m) => m.id);
 
   /* ----- The head: the car's photos swiped, its name, plate, facts. ----- */
   // The car's photo first, then the visit's now, then the newest others — eight at most.
@@ -207,10 +216,21 @@ function render(page: ClientPage, base: string, stale: boolean) {
     mileage(page, fmt),
   );
 
-  /* ----- The round videos, as a messenger's: newest first. ----- */
-  // Shown once: the visit now has its own row — this one only when there are round videos of other visits too.
-  const liveRounds = live ? [...live.media, ...live.lines.flatMap((l) => l.media)].filter((x) => byId.get(x)?.round) : [];
-  const circles = rounds.length > liveRounds.length ? h('section', { class: 'cp-section cp-section-tight', id: 'circles' }, h('h2', null, w('circles'), h('span', { class: 'cp-count' }, String(rounds.length))), circlesRow(ctx, rounds)) : null;
+  /* ----- The round videos of the repair (v1.59): the circle on the left, the work it shows on the right; a visit a group. ----- */
+  // A visit's circles in the order they were recorded (the repair as it went); the visit now first, then the newest.
+  const groups: CircleGroup[] = [...(live ? [live] : []), ...past]
+    .map((v) => ({ v, ids: page.media.filter((m) => m.round && m.visit === v.id).sort((a, b) => a.at.localeCompare(b.at)).map((m) => m.id) }))
+    .filter((x) => x.ids.length)
+    .map(({ v, ids }, i, all) => ({
+      id: v.id,
+      ids,
+      ...(all.length > 1 ? { head: v === live ? `${w('now')} · №${v.number}` : `${fmtDay(v.at)} · №${v.number}` } : {}),
+      open: kept.folds.get(v.id) ?? i === 0,
+    }));
+  const roundsN = groups.reduce((n, g) => n + g.ids.length, 0);
+  const circles = roundsN
+    ? h('section', { class: 'cp-section', id: 'circles' }, h('h2', null, w('circles'), h('span', { class: 'cp-count' }, String(roundsN))), circleList(ctx, groups, (gid, open) => kept.folds.set(gid, open)))
+    : null;
 
   /* ----- A visit: when, state, what was asked, in short; each line — its words left, its photos right. ----- */
   const line = (l: PageLine) => {
@@ -230,9 +250,30 @@ function render(page: ClientPage, base: string, stale: boolean) {
       media.length ? h('div', { class: 'cp-line-media', 'data-n': Math.min(media.length, 2) }, ...media.slice(0, 2).map((x) => tile(ctx, x, media)), media.length > 2 ? h('button', { type: 'button', class: 'cp-th-more', onclick: () => ctx.open(media, 2) }, w('more', { n: media.length - 2 })) : null) : null,
     );
   };
+  /** The damage noted at check-in (v1.59 — a list; the car in 3D is gone): a point's number in its colour, the part, the kind, its photos. */
+  const marks = (v: PageVisit) =>
+    v.marks.length
+      ? h(
+          'div',
+          { class: 'cp-marks-block' },
+          h('div', { class: 'cp-sub' }, w('marksOf')),
+          h(
+            'div',
+            { class: 'cp-marks' },
+            ...v.marks.map((m) =>
+              h(
+                m.media.length ? 'button' : 'div',
+                { ...(m.media.length ? { type: 'button', onclick: () => ctx.open(m.media, 0) } : {}), class: 'cp-mark' },
+                h('span', { class: 'cp-mark-n', style: `background:${DAMAGE_COLORS[m.type]}` }, String(m.n)),
+                h('span', { class: 'cp-mark-text' }, h('b', null, m.partWords), h('span', null, m.typeWords)),
+                m.media.length ? h('span', { class: 'cp-mark-photos' }, ...m.media.slice(0, 2).map((x) => still(ctx, x))) : null,
+              ),
+            ),
+          ),
+        )
+      : null;
   const visitBody = (v: PageVisit, now: boolean) => {
     const loose = v.media.filter((x) => !byId.get(x)?.round);
-    const visitRounds = [...v.media, ...v.lines.flatMap((l) => l.media)].filter((x) => byId.get(x)?.round);
     return [
       now && v.state !== 'booked' ? steps(v.state) : null,
       team(v),
@@ -245,11 +286,11 @@ function render(page: ClientPage, base: string, stale: boolean) {
             h('a', { class: 'cp-chip', href: wa('waAsk', { n: v.number }), target: '_blank', rel: 'noopener' }, icon(ICONS.whatsapp, 15), w('askMaster')),
           )
         : null,
-      visitRounds.length ? circlesRow(ctx, visitRounds) : null,
       v.complaint ? h('p', { class: 'cp-asked' }, h('span', null, w('asked')), `«${v.complaint}»`) : null,
       v.summary ? h('p', { class: 'cp-summary' }, h('span', { class: 'cp-ai cp-ai-s' }, icon(ICONS.sparkle, 12)), h('span', null, v.summary)) : null,
       v.lines.length ? h('ul', { class: 'cp-lines' }, ...v.lines.map(line)) : null,
       loose.length ? h('div', { class: 'cp-strip' }, ...loose.map((x) => tile(ctx, x, loose))) : null,
+      marks(v),
       checks(v, fmt),
       now ? null : timeline(v, false, fmt),
     ];
@@ -271,39 +312,8 @@ function render(page: ClientPage, base: string, stale: boolean) {
       )
     : null;
 
-  /** The parts below the first screen: made a frame after it (the car's name and its visit now are on the screen first). */
+  /** The parts below the first screen: made a frame after it (the car's name, its visit now and its videos are on the screen first). */
   const later = () => {
-    /* ----- Every photo and video: all · photos · videos; twelve, then all. ----- */
-    const all = page.media.map((m) => m.id);
-    const photos = page.media.filter((m) => m.kind === 'photo').map((m) => m.id);
-    const videos = page.media.filter((m) => m.kind === 'video').map((m) => m.id);
-    const grid = h('div', { class: 'cp-grid' });
-    const more = h('button', { type: 'button', class: 'cp-btn cp-more' });
-    const filters = h('div', { class: 'cp-chips cp-filter' });
-    const pickList = () => (kept.filter === 'photo' ? photos : kept.filter === 'video' ? videos : all);
-    const drawGrid = () => {
-      const list = pickList();
-      grid.replaceChildren(...list.slice(0, kept.shown).map((x) => tile(ctx, x, list)));
-      more.hidden = list.length <= kept.shown;
-      more.textContent = w('showAll', { n: list.length });
-      filters.querySelectorAll('button').forEach((b) => b.toggleAttribute('data-on', b.dataset.f === kept.filter));
-    };
-    more.addEventListener('click', () => {
-      kept.shown = 10_000;
-      drawGrid();
-    });
-    if (photos.length && videos.length)
-      for (const [f, k, n] of [
-        ['all', 'all', all.length],
-        ['photo', 'photosOnly', photos.length],
-        ['video', 'videosOnly', videos.length],
-      ] as const)
-        filters.append(h('button', { type: 'button', class: 'cp-chip', 'data-f': f, onclick: () => ((kept.filter = f), (kept.shown = 12), drawGrid()) }, w(k), h('span', { class: 'cp-chip-n' }, String(n))));
-    drawGrid();
-    const gallery = all.length ? h('section', { class: 'cp-section', id: 'photos' }, h('h2', null, w('photos'), h('span', { class: 'cp-count' }, String(all.length))), filters.childElementCount ? filters : null, grid, more) : null;
-
-    const car3d = car3dSection(page, (ids, start) => ctx.open(ids, start), (x) => still(ctx, x), (iso) => fmtDay(iso));
-
     /* ----- The history: a visit a card — opened by a tap (the newest open). ----- */
     if (!kept.open.size && past[0]) kept.open.add(past[0].id);
     const pastCard = (v: PageVisit) => {
@@ -347,7 +357,7 @@ function render(page: ClientPage, base: string, stale: boolean) {
       past.length ? h('div', { class: 'cp-timeline' }, ...past.map(pastCard)) : h('p', { class: 'cp-muted' }, w('historyNone')),
     );
 
-    return { gallery, car3d, historySection };
+    return { historySection };
   };
 
   const helper = assistant(page, async (q, talk) => {
@@ -360,8 +370,6 @@ function render(page: ClientPage, base: string, stale: boolean) {
     [
       [!!nowSection, 'now', 'nav.now'],
       [!!circles, 'circles', 'nav.circles'],
-      [page.media.length > 0, 'photos', 'nav.photos'],
-      [true, 'car3d', 'nav.car3d'],
       [true, 'history', 'nav.history'],
       [true, 'ask', 'nav.ask'],
     ] as [boolean, string, WordKey][]
@@ -424,14 +432,14 @@ function render(page: ClientPage, base: string, stale: boolean) {
   counters(main);
   window.clearInterval(ticker);
   ticker = agoTicker(main, agoWords);
-  // The rest a frame later — the first screen is not kept waiting for the gallery, the car in 3D, the history.
+  // The rest a frame later — the first screen is not kept waiting for the history.
   const drawn = ++drawing;
   requestAnimationFrame(() =>
     setTimeout(() => {
       if (drawn !== drawing) return;
       const rest = later();
-      for (const el of [rest.gallery, rest.car3d, rest.historySection, helper.card]) el?.setAttribute('data-reveal', '');
-      main.append(...[rest.gallery, rest.car3d, next, rest.historySection, helper.card, footer].filter((x): x is HTMLElement => !!x));
+      for (const el of [rest.historySection, helper.card]) el?.setAttribute('data-reveal', '');
+      main.append(...[next, rest.historySection, helper.card, footer].filter((x): x is HTMLElement => !!x));
       for (const [, to] of sections) {
         const el = document.getElementById(to);
         if (el) spy.observe(el);

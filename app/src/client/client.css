@@ -318,20 +318,6 @@ a {
 }
 
 /* Photos and videos: small squares; a round video stays round. */
-.cp-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 3px;
-  margin: 0 -16px;
-}
-@media (min-width: 560px) {
-  .cp-grid {
-    grid-template-columns: repeat(4, 1fr);
-    margin: 0;
-    border-radius: 12px;
-    overflow: hidden;
-  }
-}
 .cp-th {
   position: relative;
   display: block;
@@ -401,10 +387,6 @@ a {
 .cp-btn-ink {
   background: var(--ink);
   color: var(--on-ink);
-}
-.cp-more {
-  width: 100%;
-  margin-top: 12px;
 }
 
 /* A visit: when and its number; what was asked; in short; each line — its words on the left, its photos on the right. */
@@ -648,72 +630,6 @@ a {
   font-weight: 600;
 }
 
-/* The car in 3D (the app's job card's): a soft light behind it; its points as pins; their list under it. */
-.car3d {
-  position: relative;
-  height: clamp(260px, 52vw, 420px);
-  margin: 0 -16px;
-  overflow: hidden;
-  background: radial-gradient(120% 90% at 50% 30%, var(--card) 0%, var(--canvas-2) 72%);
-}
-@media (min-width: 560px) {
-  .car3d {
-    margin: 0;
-    border-radius: 16px;
-  }
-}
-.car3d[data-loading] {
-  animation: cp-wait 1.4s ease-in-out infinite alternate;
-}
-@keyframes cp-wait {
-  to {
-    opacity: 0.55;
-  }
-}
-.car3d-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  touch-action: none;
-  cursor: grab;
-}
-.car3d-canvas:active {
-  cursor: grabbing;
-}
-.car3d-pins {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-.jc-pin {
-  position: absolute;
-  top: 0;
-  left: 0;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 2px solid #fff;
-  border-radius: 50%;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-  cursor: pointer;
-  pointer-events: auto;
-  transition: opacity 120ms ease;
-  will-change: transform;
-}
-.jc-pin::after {
-  content: '';
-  position: absolute;
-  inset: -9px;
-}
-.jc-pin[data-picked] {
-  box-shadow: 0 0 0 3px var(--ink), 0 3px 10px rgba(0, 0, 0, 0.4);
-}
 .cp-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1034,7 +950,6 @@ a {
 }
 @media (prefers-reduced-motion: reduce) {
   .cv,
-  .car3d[data-loading],
   .cp-dots i {
     animation: none;
   }
@@ -1132,9 +1047,6 @@ a {
   background: var(--ink);
   color: var(--on-ink);
 }
-.cp-section-tight {
-  padding-bottom: 14px;
-}
 .cp-updated {
   margin-left: auto;
   font-size: 13px;
@@ -1142,32 +1054,7 @@ a {
   color: var(--label-2);
 }
 
-/* The round videos in a row: a circle each, a ring while not yet watched, the length under it. */
-.cp-circles {
-  display: flex;
-  gap: 14px;
-  margin: 0 -16px;
-  padding: 2px 16px 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.cp-circles::-webkit-scrollbar {
-  display: none;
-}
-.cp-visit .cp-circles {
-  margin: 0;
-  padding: 2px 0 4px;
-}
-.cp-circle {
-  flex: none;
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-}
+/* A round video's face: a circle; a ring while not yet watched (the list of v1.59 — .cp-reel). */
 .cp-circle-face {
   position: relative;
   display: block;
@@ -1178,12 +1065,6 @@ a {
   box-shadow: inset 0 0 0 2.5px var(--ink);
   transition: transform 160ms ease;
 }
-.cp-circle[data-seen] .cp-circle-face {
-  box-shadow: inset 0 0 0 1.5px var(--label-3);
-}
-.cp-circle:active .cp-circle-face {
-  transform: scale(0.94);
-}
 .cp-circle-face img,
 .cp-circle-face video {
   display: block;
@@ -1192,15 +1073,6 @@ a {
   border-radius: 50%;
   object-fit: cover;
   background: var(--fill);
-}
-.cp-circle-len {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--label-2);
-  font-variant-numeric: tabular-nums;
 }
 
 /* The player of round videos: the circle large, the minute round it; a tap pauses; swiped. */
@@ -1358,16 +1230,6 @@ a {
   border-radius: 50%;
 }
 
-/* The gallery's choice: all · photos · videos. */
-.cp-filter {
-  margin-bottom: 12px;
-}
-.cp-chip-n {
-  margin-left: 6px;
-  font-variant-numeric: tabular-nums;
-  opacity: 0.6;
-}
-
 /* A line done — a quiet tick. */
 .cp-line-done {
   font-size: 12px;
@@ -1502,88 +1364,6 @@ a {
   .rp-stage {
     transition: none;
   }
-}
-
-/* The car in 3D: its sides under it, the whole screen in its corner. */
-.cp-3d {
-  position: relative;
-}
-.cp-views {
-  display: flex;
-  gap: 6px;
-  margin-top: 10px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.cp-views::-webkit-scrollbar {
-  display: none;
-}
-.cp-view {
-  flex: none;
-  padding: 7px 13px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--fill);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.cp-view[data-on] {
-  background: var(--ink);
-  color: var(--on-ink);
-}
-.cp-3d-full,
-.cp-3d-shut {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--card);
-  color: var(--label);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
-  cursor: pointer;
-}
-.cp-3d-shut {
-  display: none;
-}
-.cp-3d[data-full] {
-  position: fixed;
-  inset: 0;
-  z-index: 55;
-  display: grid;
-  grid-template-rows: 1fr auto;
-  padding: 0 0 calc(env(safe-area-inset-bottom, 0px) + 12px);
-  background: var(--canvas-2);
-}
-.cp-3d[data-full] .car3d {
-  height: auto;
-  margin: 0;
-  border-radius: 0;
-}
-.cp-3d[data-full] .cp-views {
-  justify-content: center;
-  padding: 0 12px;
-}
-.cp-3d[data-full] .cp-3d-full {
-  display: none;
-}
-.cp-3d[data-full] .cp-3d-shut {
-  display: grid;
-  top: calc(env(safe-area-inset-top, 0px) + 10px);
-}
-@media (min-width: 560px) {
-  .cp-3d-full {
-    top: 10px;
-  }
-}
-.cp-none {
-  margin: 8px 0 0;
 }
 
 /* The assistant's card on the page: questions to tap, the field that opens the talk. */
@@ -1872,8 +1652,7 @@ body {
 }
 .rp,
 .cv,
-.cs,
-.cp-3d[data-full] {
+.cs {
   overflow: hidden;
 }
 /* A visit's card is the column's width — its one line of words is cut with «…», never widens the page. */
@@ -2510,4 +2289,138 @@ body {
 /* A layer of its own for what moves for long (the breathing dot) — the page around it is not painted again. */
 .cp-live-dot::after {
   will-change: transform, opacity;
+}
+
+/* ===== v1.59 — the round videos of the repair as a list (the owner: «слева видео кружочки, а справа заголовок работы»): the
+   circle on the left, the work it shows on the right, when and how long under it; a tap — the player. A visit a group. ===== */
+.cp-reels {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cp-reel {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+/* The line between two rows starts where the words do (as iOS lists). */
+.cp-reels li + li .cp-reel::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 90px;
+  right: 0;
+  border-top: 0.5px solid var(--sep);
+}
+.cp-reel[data-seen] .cp-circle-face {
+  box-shadow: inset 0 0 0 1.5px var(--label-3);
+}
+.cp-reel:active .cp-circle-face {
+  transform: scale(0.94);
+}
+.cp-reel-text {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.cp-reel-text b {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.cp-reel-text b[data-none] {
+  font-weight: 500;
+  color: var(--label-2);
+}
+.cp-reel-meta {
+  font-size: 13px;
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+}
+.cp-reel-meta:empty {
+  display: none;
+}
+.cp-reel-play {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--label);
+}
+.cp-reel-groups {
+  display: grid;
+}
+.cp-reel-group + .cp-reel-group {
+  border-top: 0.5px solid var(--sep);
+}
+.cp-reel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cp-reel-head b {
+  font-size: 15px;
+  font-weight: 600;
+}
+.cp-reel-head .cp-chevron {
+  margin-left: auto;
+}
+.cp-reel-group[data-open] .cp-chevron {
+  transform: rotate(180deg);
+}
+.cp-reel-group[data-open] .cp-fold {
+  grid-template-rows: 1fr;
+}
+.cp-reel-group .cp-fold-in {
+  padding: 0;
+}
+/* The player: the work under the circle, when and how long under it. */
+.rp-caption {
+  display: grid;
+  gap: 4px;
+}
+.rp-caption b {
+  font-size: 17px;
+  font-weight: 600;
+  color: #fff;
+}
+.rp-caption span {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+/* The damage noted at check-in, in its visit (the car in 3D is gone). */
+.cp-marks-block .cp-marks {
+  margin-top: 0;
+}
+div.cp-mark {
+  cursor: default;
 }

@@ -4,9 +4,15 @@ import { w } from './strings';
 
 /*
  * The round videos («кружочки», v1.46.1 — the owner: «видео кружочки адаптированы плохо для просмотра, также загружаются
- * долго»). In a row, as messengers show them: each a small circle with its first frame (the video is not loaded), a ring while
- * not yet watched. A tap — the player: the circle large in the middle, it plays with sound at once, the minute runs round it;
- * a tap pauses, one ends — the next starts; a swipe sideways — the next or the one before, down (or ×, «Back») — closed.
+ * долго»). Each a small circle with its first frame (the video is not loaded), a ring while not yet watched. A tap — the
+ * player: the circle large in the middle, it plays with sound at once, the minute runs round it; a tap pauses, one ends — the
+ * next starts; a swipe sideways — the next or the one before, down (or ×, «Back») — closed.
+ *
+ * v1.59 (the owner: «нужно придумать качественно способ просмотра клиентам… слева видео кружочки, а справа заголовок работы,
+ * относящийся к этому кружочку»): a list — each circle on the left, on the right the work it shows (its title: the job's line
+ * or the manager's words, domain/circleTitle.ts; else the AI's words of it) and when, its length; a tap — the player from it,
+ * the title under the circle. A visit's circles in the order they were recorded (the repair as it went); several visits — a
+ * group each, the newest open.
  */
 
 const SEEN = 'mg.car.seen';
@@ -27,24 +33,75 @@ const markSeen = (id: string) => {
   }
 };
 
-/** A row of round videos. */
-export function circlesRow(ctx: MediaCtx, ids: string[]): HTMLElement {
+/** A visit's round videos in the list: its heading (none — the only visit with them), open or folded. */
+export interface CircleGroup {
+  id: string;
+  head?: string;
+  ids: string[];
+  open: boolean;
+}
+
+/** A circle's words in the list and the player: its title, else the AI's words of it. */
+const titleOf = (ctx: MediaCtx, id: string) => {
+  const m = ctx.byId.get(id);
+  return m?.title || m?.caption || '';
+};
+
+/** The round videos as a list — the circle on the left, the work it shows on the right (v1.59). */
+export function circleList(ctx: MediaCtx, groups: CircleGroup[], onFold: (id: string, open: boolean) => void): HTMLElement {
   const known = seen();
-  const row = h(
-    'div',
-    { class: 'cp-circles', role: 'list' },
-    ...ids.map((id, i) => {
-      const m = ctx.byId.get(id);
-      const b = h(
+  const watched = (x: string) => document.querySelectorAll(`.cp-reel[data-id="${x}"]`).forEach((e) => e.setAttribute('data-seen', ''));
+  const row = (id: string, list: string[], i: number) => {
+    const m = ctx.byId.get(id);
+    const title = titleOf(ctx, id);
+    return h(
+      'li',
+      null,
+      h(
         'button',
-        { type: 'button', class: 'cp-circle', role: 'listitem', 'data-id': id, 'data-seen': known.has(id) ? '' : undefined, 'aria-label': m?.caption || w('circle'), onclick: () => playCircles(ctx, ids, i, (x) => document.querySelectorAll(`.cp-circle[data-id="${x}"]`).forEach((e) => e.setAttribute('data-seen', ''))) },
+        { type: 'button', class: 'cp-reel', 'data-id': id, 'data-seen': known.has(id) ? '' : undefined, onclick: () => playCircles(ctx, list, i, watched) },
         h('span', { class: 'cp-circle-face' }, m && (m.poster ? picture(ctx.src(id, 'thumb')) : h('video', { src: `${ctx.src(id, 'blob')}#t=0.001`, muted: true, playsinline: true, preload: 'metadata', 'aria-hidden': 'true' }))),
-        h('span', { class: 'cp-circle-len' }, m?.secs ? clock(m.secs) : icon(ICONS.play, 10, true)),
+        h(
+          'span',
+          { class: 'cp-reel-text' },
+          h('b', { 'data-none': title ? undefined : '' }, title || w('circleUntitled')),
+          h('span', { class: 'cp-reel-meta' }, [m && ctx.when ? ctx.when(m.at) : '', m?.secs ? clock(m.secs) : ''].filter(Boolean).join(' · ')),
+        ),
+        h('span', { class: 'cp-reel-play', 'aria-hidden': 'true' }, icon(ICONS.play, 13, true)),
+      ),
+    );
+  };
+  const list = (g: CircleGroup) => h('ol', { class: 'cp-reels' }, ...g.ids.map((id, i) => row(id, g.ids, i)));
+  if (groups.length === 1 && !groups[0].head) return list(groups[0]);
+  return h(
+    'div',
+    { class: 'cp-reel-groups' },
+    ...groups.map((g) => {
+      const box = h(
+        'div',
+        { class: 'cp-reel-group', 'data-open': g.open ? '' : undefined },
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'cp-reel-head',
+            'aria-expanded': String(g.open),
+            onclick: (e: Event) => {
+              const now = !box.hasAttribute('data-open');
+              box.toggleAttribute('data-open', now);
+              (e.currentTarget as HTMLElement).setAttribute('aria-expanded', String(now));
+              onFold(g.id, now);
+            },
+          },
+          h('b', null, g.head ?? ''),
+          h('span', { class: 'cp-muted' }, String(g.ids.length)),
+          h('span', { class: 'cp-chevron', 'aria-hidden': 'true' }, icon(ICONS.chevron, 18)),
+        ),
+        h('div', { class: 'cp-fold' }, h('div', { class: 'cp-fold-in' }, list(g))),
       );
-      return b;
+      return box;
     }),
   );
-  return row;
 }
 
 /** The player of round videos, from `start`. */
@@ -78,8 +135,9 @@ export function playCircles(ctx: MediaCtx, ids: string[], start: number, onSeen?
     run.style.strokeDashoffset = '1';
     video.poster = m.poster ? ctx.src(m.id, 'thumb') : '';
     video.src = ctx.src(m.id, 'blob');
-    caption.textContent = m.caption ?? '';
-    caption.hidden = !m.caption;
+    const words = titleOf(ctx, m.id);
+    caption.replaceChildren(...(words ? [h('b', null, words)] : []), ...(ctx.when ? [h('span', null, [ctx.when(m.at), m.secs ? clock(m.secs) : ''].filter(Boolean).join(' · '))] : []));
+    caption.hidden = !caption.childElementCount;
     [...dots.children].forEach((d, k) => d.toggleAttribute('data-on', k === i));
     void video.play().catch(() => layer.setAttribute('data-state', 'paused'));
     markSeen(m.id);

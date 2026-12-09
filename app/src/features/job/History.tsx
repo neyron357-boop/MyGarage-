@@ -52,5 +52,6 @@ export function JobHistory({ b, editable }: { b: OrderBundle; editable: boolean 
       }),
     [b.order, b.items, b.events, b.versions, b.decisions, b.invoices, b.payments, b.debts, b.messages, names, b.customer],
   );
-  return <NotesChat orderId={b.order.id} notes={b.notes} editable={editable} history={history} suppliers={names?.suppliers} />;
+  // v1.59: its round videos titled with its lines (as the customer's page names them — the documents' language).
+  return <NotesChat orderId={b.order.id} notes={b.notes} editable={editable} history={history} suppliers={names?.suppliers} lines={b.items} docLang={b.order.docLanguage ?? 'en'} />;
 }

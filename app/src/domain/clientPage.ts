@@ -3,6 +3,7 @@ import { paintOf, type PaintKey } from './carColor';
 import { formatDate } from './dates';
 import { byPosition, itemTitle } from './items';
 import { EXTRA_SLOTS, REQUIRED_SLOTS } from './inspection';
+import { circleTitle, fitsPage, TITLE_MAX } from './circleTitle';
 import { tidyDetail } from './lineDetail';
 import { isLabourCharge } from './linePrices';
 import { formatPlate, hasPlate } from './plates';
@@ -19,7 +20,7 @@ import type { Customer, DamageMark, DamageType, DamageView, JobNote, Lang, Media
  * fee or the labour charge), the job card's points; the photos and videos of the car, its lines, its points, its check-in and
  * the manager's own notes. Never on it: an amount of money of any kind (price, cost, total, payment), a supplier, a part's
  * brand or number, the manager's words (they reach the page only through the garage's AI, `StoryAnswer`, and its words pass
- * `clientSafe`), a voice note, a supplier's words or the AI's notes of a chat, the VIN plate's and the Mulkiya's photos, a
+ * `clientSafe`; v1.59 — but a round video's title, written for the customer: `clientSafe` too), a voice note, a supplier's words or the AI's notes of a chat, the VIN plate's and the Mulkiya's photos, a
  * receipt, a signature, a document. The manager hides any photo or video (`hidden`).
  */
 
@@ -40,6 +41,11 @@ export interface PageMedia {
   at: string;
   /** A few words of what it shows (the garage's AI, from the manager's notes). */
   caption?: string;
+  /**
+   * v1.59: a round video's title — the work it shows (domain/circleTitle.ts): its line's name on the page, or the manager's words
+   * for it when they are in the page's language (otherwise the AI's `caption` of them says it).
+   */
+  title?: string;
   /** The visit it is of (none — the car's own photo). */
   visit?: string;
 }
@@ -269,7 +275,8 @@ export function storyInput(v: VisitInput, lang: Lang): StoryInput | undefined {
   const notes = [...v.notes]
     .filter(ownNote)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-    .map((n, k) => ({ n: k + 1, kind: n.kind as 'text' | 'photo' | 'video', text: (n.text ?? '').slice(0, 400) }))
+    // v1.59: a round video — its title (the work it shows): the AI captions it in the page's language.
+    .map((n, k) => ({ n: k + 1, kind: n.kind as 'text' | 'photo' | 'video', text: ((n.round ? circleTitle(n, v.items, lang) : undefined) ?? n.text ?? '').slice(0, 400) }))
     .filter((n) => n.kind !== 'text' || n.text.trim());
   const complaint = (v.order.complaint ?? '').trim().slice(0, 400);
   if (!lines.length && !notes.some((n) => n.text.trim()) && !complaint) return undefined;
@@ -329,9 +336,13 @@ export function buildClientPage(input: PageInput): { page: ClientPage; media: st
     for (const { n, k } of own) {
       if ((n.kind !== 'photo' && n.kind !== 'video') || !n.mediaId) continue;
       const said = story?.media.find((x) => x.n === k);
-      const id = take(n.mediaId, o.id, { ...(n.round ? { round: true as const } : {}), ...(n.round && n.seconds ? { secs: n.seconds } : {}), ...(clientSafe(said?.caption, 120) ? { caption: clientSafe(said?.caption, 120) } : {}) });
+      // v1.59: a circle's title — its line picked (named as the page names it), else the manager's words in the page's language.
+      const titled = n.round && n.titleLine ? shown.findIndex(({ i }) => i.id === n.titleLine) : -1;
+      const typed = n.round && titled < 0 && n.title ? clientSafe(n.title, TITLE_MAX) : undefined;
+      const title = titled >= 0 ? lines[titled].name : typed && fitsPage(typed, lang) ? typed : undefined;
+      const id = take(n.mediaId, o.id, { ...(n.round ? { round: true as const } : {}), ...(n.round && n.seconds ? { secs: n.seconds } : {}), ...(title ? { title } : {}), ...(clientSafe(said?.caption, 120) ? { caption: clientSafe(said?.caption, 120) } : {}) });
       if (!id) continue;
-      const line = said?.line ? lines.find((l) => l.n === said.line) : undefined;
+      const line = titled >= 0 ? lines[titled] : said?.line ? lines.find((l) => l.n === said.line) : undefined;
       if (line && !line.media.includes(id)) line.media.push(id);
       else if (!line) loose.push(id);
     }

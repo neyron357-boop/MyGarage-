@@ -114,6 +114,40 @@
   user-select: none;
   touch-action: none;
 }
+/* v1.59.1 — the zoom: its number at the circle's bottom (a tap — the next of 1× · 2× · 3×); not in the recording, it is not
+   drawn into the canvas. */
+.circle-zoom {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  z-index: 2;
+  min-width: 44px;
+  height: 30px;
+  padding: 0 10px;
+  transform: translateX(-50%);
+  border: 0;
+  border-radius: 15px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 30px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.circle-zoom::after {
+  content: '';
+  position: absolute;
+  inset: -7px -4px;
+}
+.circle-zoom:active {
+  transform: translateX(-50%) scale(0.95);
+}
+.circle-zoom:disabled {
+  opacity: 0;
+  pointer-events: none;
+}
 
 /* In the notes: a circle without a bubble, its length under it, the play ring round it while it plays. */
 .note-circle {
@@ -195,4 +229,71 @@
   font-size: 11px;
   color: var(--app-label-2);
   font-variant-numeric: tabular-nums;
+}
+
+/* v1.59: under a circle in a job's notes — its title (the work it shows) and its time; no title yet — «＋ Заголовок», quiet. */
+.note-circle-foot {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: min(220px, 60vw);
+  margin-top: 6px;
+  margin-left: auto;
+}
+.note-circle-foot .note-time {
+  flex: none;
+  margin-top: 0;
+  line-height: 20px;
+}
+.note-circle-title {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mantine-color-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: right;
+}
+.note-circle-words {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+button.note-circle-title {
+  position: relative;
+  cursor: pointer;
+}
+/* A touch of about 44 pt round it (its look as it is). */
+@media (pointer: coarse) {
+  button.note-circle-title::after {
+    content: '';
+    position: absolute;
+    inset: -12px -6px;
+  }
+}
+.note-circle-title[data-empty] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--app-fill);
+  color: var(--app-label-2);
+  font-weight: 500;
+}
+
+/* The title sheet: the circle small on top — it plays, to recall what it shows. */
+.circle-title-face {
+  display: grid;
+  justify-items: center;
+}
+.circle-title-face .note-circle {
+  width: 148px;
 }

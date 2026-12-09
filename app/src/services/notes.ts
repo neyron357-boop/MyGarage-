@@ -1,4 +1,5 @@
 import { db, uid } from '../db/db';
+import { cleanTitle } from '../domain/circleTitle';
 import { nowIso } from '../domain/dates';
 import type { JobNote, Media, MediaBlob } from '../domain/types';
 import { keptWords } from '../domain/supplierNote';
@@ -79,6 +80,17 @@ export async function setNotePeaks(id: string, peaks: number[]): Promise<void> {
   const n = await db.notes.get(id);
   if (!n || n.kind !== 'voice' || !peaks.length) return;
   await db.notes.update(id, { peaks: peaks.map((p) => Math.round(Math.max(0, Math.min(1, p)) * 100) / 100) });
+}
+
+/**
+ * v1.59: a round video's title (domain/circleTitle.ts) — a line of the job picked (`line`, its name as it is now in `title`), or
+ * words typed; `null` — taken off. Only a circle; the job's place on the board is not moved by it.
+ */
+export async function setCircleTitle(id: string, to: { title: string; line?: string } | null): Promise<void> {
+  const n = await db.notes.get(id);
+  if (!n?.round) return;
+  const title = cleanTitle(to?.title);
+  await db.notes.update(id, { title: title || undefined, titleLine: title && to?.line ? to.line : undefined });
 }
 
 /** Everything a removed note took with it, to put it back ("Undo"). */

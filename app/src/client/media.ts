@@ -12,6 +12,8 @@ export interface MediaCtx {
   src(id: string, variant: 'thumb' | 'card' | 'blob'): string;
   /** Full size from `start` (a round one — its player with the round ones of `list`). */
   open(list: string[], start: number): void;
+  /** When a photo or video was taken, short (v1.59: under a circle's title). */
+  when?: (iso: string) => string;
 }
 
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;

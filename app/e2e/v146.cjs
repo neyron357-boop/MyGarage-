@@ -23,6 +23,10 @@ const { chromium } = require('playwright');
  * garage written already; the visit before — checked before handover (v1.46.4: no warranty — even a page left before it
  * still carrying one shows none); the mileage by visit;
  * the services coming; the rating of the last visit (sent — «thank you», Google offered).
+ * v1.59 (the owner: «слева видео кружочки, а справа заголовок работы… быстро снимал, а заголовки потом добавлял… из веб убрать
+ * галерею и 3D-модель»): under each circle in the notes «＋ Заголовок»; its sheet — a line of the job tapped, then the next circle
+ * without a title at once, words typed, Enter — done; on the page the circles are a list (the circle left, its title right, a
+ * visit a group, the newest open), the player says the title; no gallery, no car in 3D — the check-in's points a list in the visit.
  * Screenshots — test-results/v146/.
  *
  * Usage: a fresh dev server, then: BASE_URL=http://127.0.0.1:5296/ node e2e/v146.cjs
@@ -116,7 +120,14 @@ const watch = (page, tag) => {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     await page.locator('.circle-layer[data-phase="rec"]').waitFor({ timeout: 15000 });
-    await settle(2500);
+    await settle(1200);
+    // v1.59.1: held and slid up — closer, to the closest (the camera here has no zoom of its own: the picture's middle, 3×).
+    const zoomAt = async () => Number(await page.locator('.circle-layer').getAttribute('data-zoom'));
+    check((await page.locator('[data-circle-zoom]').innerText()).trim() === '1×', 'the circle opens at «1×»');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 20 - 0.4 * 844 - 30, { steps: 10 });
+    await settle(400);
+    check((await zoomAt()) === 3 && (await page.locator('[data-circle-zoom]').innerText()).trim() === '3×', `held, slid up — the closest (${await zoomAt()})`);
+    await settle(900);
     await page.screenshot({ path: `${OUT}/app-01-circle-recording.png` });
     await page.mouse.up();
     await page.locator('.circle-layer').waitFor({ state: 'detached', timeout: 15000 });
@@ -126,16 +137,87 @@ const watch = (page, tag) => {
     // A short touch — it records on; ➤ sends.
     await btn.click();
     await page.locator('.circle-layer[data-phase="rec"]').waitFor({ timeout: 15000 });
-    await settle(1800);
+    await settle(600);
+    // The zoom: «1×» tapped — 2×, 3×, 1× again; a finger slid on the circle; two fingers; the wheel.
+    check((await zoomAt()) === 1, 'a new circle — 1× again');
+    const near = async (want, what) => {
+      await settle(450);
+      const z = await zoomAt();
+      check(Math.abs(z - want) < 0.06, `${what} (${z})`);
+    };
+    await page.locator('[data-circle-zoom]').click();
+    await near(2, '«1×» tapped — 2×');
+    await page.locator('[data-circle-zoom]').click();
+    await near(3, 'again — 3×');
+    await page.locator('[data-circle-zoom]').click();
+    await near(1, 'again — 1×');
+    const fb = await page.locator('.circle-frame').boundingBox();
+    const cx = fb.x + fb.width / 2;
+    const cy = fb.y + fb.height / 2;
+    await page.mouse.move(cx, cy + 60);
+    await page.mouse.down();
+    await page.mouse.move(cx, cy - 100, { steps: 8 });
+    await page.mouse.up();
+    await near(2, 'a finger slid up on the circle 160 px — twice as close');
+    await page.mouse.move(cx, cy - 60);
+    await page.mouse.down();
+    await page.mouse.move(cx, cy + 100, { steps: 8 });
+    await page.mouse.up();
+    await near(1, 'slid down — back');
+    const cdp = await ctx.newCDPSession(page);
+    const pinch = (type, d) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: cx - d, y: cy, id: 1 }, { x: cx + d, y: cy, id: 2 }] });
+    await pinch('touchStart', 40);
+    for (const d of [48, 56, 64, 72, 80]) await pinch('touchMove', d);
+    await pinch('touchEnd', 0);
+    await near(2, 'two fingers apart twice — twice as close');
+    await page.screenshot({ path: `${OUT}/app-01b-circle-zoomed.png` });
+    await page.mouse.move(cx, cy);
+    await page.mouse.wheel(0, 900);
+    await near(1, 'the wheel back — 1×');
+    await settle(400);
     await page.locator('[data-circle-send]').click();
     await page.locator('.circle-layer').waitFor({ state: 'detached', timeout: 15000 });
     await settle(1200);
     check((await circles()) === 2, 'a short touch records on, ➤ sends it');
 
-    // × — nothing kept.
+    // × — nothing kept. And a camera with a zoom of its own (the iPhone's — played here): asked of the camera, not the picture's middle.
+    await page.evaluate(() => {
+      const P = MediaStreamTrack.prototype;
+      window.__zooms = [];
+      window.__was = [P.getCapabilities, P.getSettings, P.applyConstraints];
+      const [caps, sets, apply] = window.__was;
+      P.getCapabilities = function () {
+        const c = caps.call(this);
+        return this.kind === 'video' ? { ...c, zoom: { min: 1, max: 10, step: 0.1 } } : c;
+      };
+      P.getSettings = function () {
+        const s = sets.call(this);
+        return this.kind === 'video' ? { ...s, zoom: window.__hw ?? 1 } : s;
+      };
+      P.applyConstraints = function (c) {
+        const z = c && c.advanced && c.advanced[0] && c.advanced[0].zoom;
+        if (this.kind === 'video' && z) {
+          window.__zooms.push(z);
+          window.__hw = z;
+          return new Promise((ok) => setTimeout(ok, 30));
+        }
+        return apply.call(this, c);
+      };
+    });
     await btn.click();
     await page.locator('.circle-layer[data-phase="rec"]').waitFor({ timeout: 15000 });
-    await settle(1200);
+    await settle(600);
+    await page.locator('[data-circle-zoom]').click();
+    await near(2, 'a camera with its own zoom — 2×');
+    const zoomsAsked = await page.evaluate(() => window.__zooms);
+    check(zoomsAsked.length > 0 && Math.abs(zoomsAsked[zoomsAsked.length - 1] - 2) < 0.01, `its own zoom asked of the camera, the last 2 (${zoomsAsked.length} asks)`);
+    await page.mouse.move(cx, cy);
+    await page.mouse.wheel(0, -2400);
+    await near(8, 'the wheel on — to its 8×');
+    await page.evaluate(() => {
+      const P = MediaStreamTrack.prototype;
+      [P.getCapabilities, P.getSettings, P.applyConstraints] = window.__was;
+    });
     await page.locator('.circle-layer button[aria-label="Отмена"]').click();
     await page.locator('.circle-layer').waitFor({ state: 'detached', timeout: 15000 });
     await settle(800);
@@ -144,6 +226,25 @@ const watch = (page, tag) => {
     const shape = await top('.note-circle').first().evaluate((e) => ({ w: e.offsetWidth, h: e.offsetHeight, r: getComputedStyle(e).borderRadius }));
     check(shape.w === shape.h && shape.r === '50%', `the notes show it round (${JSON.stringify(shape)})`);
     await page.screenshot({ path: `${OUT}/app-02-notes-circles.png` });
+    // v1.59: titled later — «＋ Заголовок» under each; a line tapped, the next one at once; words typed, Enter — done.
+    check((await top('[data-circle-title][data-empty]').count()) === 2, 'under each new circle — «＋ Заголовок»');
+    await top('[data-circle-title][data-empty]').first().click();
+    const sheet = page.locator('[data-circle-title-sheet]');
+    await sheet.waitFor({ timeout: 15000 });
+    await settle(700);
+    const firstId = await sheet.getAttribute('data-circle-title-sheet');
+    await page.screenshot({ path: `${OUT}/app-02b-circle-title.png` });
+    await page.locator('[data-title-line]', { hasText: 'FRONT BRAKE PADS' }).first().click();
+    await page.waitForFunction((f) => { const e = document.querySelector('[data-circle-title-sheet]'); return e && e.getAttribute('data-circle-title-sheet') !== f; }, firstId, { timeout: 10000 }).catch(() => undefined);
+    check((await sheet.getAttribute('data-circle-title-sheet')) !== firstId, 'a line tapped — the next circle without a title at once');
+    await page.locator('[data-circle-title-input]').fill('Old pads, worn to the metal');
+    await page.locator('[data-circle-title-input]').press('Enter');
+    await sheet.waitFor({ state: 'detached', timeout: 10000 }).catch(() => undefined);
+    await settle(900);
+    const titled = await page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.notes.where('orderId').equals(id).toArray()).filter((n) => n.round).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((n) => [n.title, n.titleLine ?? '']), job.id);
+    check(titled.length === 2 && titled[0][0] === 'FRONT BRAKE PADS' && !!titled[0][1] && titled[1][0] === 'Old pads, worn to the metal' && !titled[1][1], `each titled — a line, words (${JSON.stringify(titled)})`);
+    check((await top('[data-circle-title][data-empty]').count()) === 0 && /FRONT BRAKE PADS/.test(await top('.note-circle-title').first().innerText()), 'the notes say the titles under the circles');
+    await page.screenshot({ path: `${OUT}/app-02c-notes-titled.png` });
     const vid = await page.evaluate(async (id) => {
       const { db } = await import('/src/db/db.ts');
       const n = (await db.notes.where('orderId').equals(id).toArray()).find((x) => x.round);
@@ -178,6 +279,8 @@ const watch = (page, tag) => {
     for (const secret of ['30001', 'SECRET PARTS', '04465', '+971501112233', '300 AED', 'Pads worn']) check(!json.includes(secret), `the page holds no «${secret}»`);
     check(first.pg.visits[0].lines.map((l) => l.name).join(',') === 'FRONT BRAKE PADS', `the agreed line only (${first.pg.visits[0].lines.map((l) => l.name)})`);
     check(first.pg.media.filter((m) => m.round).length === 2 && first.media.length === first.pg.media.length, `both circles on the page, files listed (${first.media.length})`);
+    const pageTitles = first.pg.media.filter((m) => m.round).map((m) => m.title).sort();
+    check(JSON.stringify(pageTitles) === JSON.stringify(['FRONT BRAKE PADS', 'Old pads, worn to the metal']), `the circles’ titles on the page (${JSON.stringify(pageTitles)})`);
     // The AI's words come a moment later, the page again with them.
     await page.waitForFunction(() => window.__pages.some((p) => p.pg.visits[0]?.summary), null, { timeout: 20000 }).catch(() => undefined);
     leftPage = await page.evaluate(() => [...window.__pages].reverse().find((p) => p.pg.visits[0]?.summary) ?? window.__pages[window.__pages.length - 1]);
@@ -231,6 +334,9 @@ const watch = (page, tag) => {
     };
     for (const [id, data] of [['p-oil-1', photo], ['p-oil-2', photo2], ['p-oil-3', photo], ['p-front', photo2], ['p-mark', photo]]) media.set(id, { type: 'image/jpeg', data });
     const extra = ['p-oil-1', 'p-oil-2', 'p-oil-3', 'p-front', 'p-mark'].map((id, k) => ({ id, kind: 'photo', at: `2026-09-14T0${k}:00:00Z`, visit: 'old', ...(id === 'p-mark' ? { caption: 'A scratch on the bumper' } : {}) }));
+    // v1.59: a circle of the visit before (its own group, folded).
+    extra.push({ id: 'c-old', kind: 'video', round: true, poster: true, secs: 9, at: '2026-09-14T08:00:00Z', visit: 'old', title: 'ENGINE OIL 5W-30' });
+    media.set('c-old', { type: circleBytes.mime, data: circleBytes.data, thumb: circleBytes.thumb });
     const soon = (d) => new Date(Date.now() + d * 86_400_000).toISOString();
     oldVisit.events = [
       { at: '2026-09-14T06:00:00Z', kind: 'in' },
@@ -296,7 +402,7 @@ const watch = (page, tag) => {
       await p.locator('.cp-head h1').waitFor({ timeout: 30000 });
       await p.waitForTimeout(1500);
       await p.screenshot({ path: `${OUT}/page-${scheme}-01-top.png` });
-      const width = await p.evaluate(() => ({ iw: innerWidth, wide: [...document.querySelectorAll('body *')].filter((x) => x.getBoundingClientRect().right > 391 && !x.closest('.cp-hero-track, .cp-nav, .cp-circles, .cp-views, .cp-strip, .cp-chips')).slice(0, 5).map((x) => x.className + ':' + Math.round(x.getBoundingClientRect().right)) }));
+      const width = await p.evaluate(() => ({ iw: innerWidth, wide: [...document.querySelectorAll('body *')].filter((x) => x.getBoundingClientRect().right > 391 && !x.closest('.cp-hero-track, .cp-nav, .cp-strip, .cp-chips')).slice(0, 5).map((x) => x.className + ':' + Math.round(x.getBoundingClientRect().right)) }));
       check(width.iw === 390 && !width.wide.length, `nothing wider than the phone (${JSON.stringify(width)})`);
       if (scheme === 'light') {
         const body = await p.locator('body').innerText();
@@ -316,14 +422,27 @@ const watch = (page, tag) => {
         check((await p.locator('.cp-km-chart circle').count()) === 2, 'the mileage by visit');
         check((await p.locator('#next .cp-next li').count()) === 2 && (await p.locator('#next a[href*="wa.me"]').count()) === 1, 'the services coming, and booking one');
         check((await p.locator('.cp-bar a[href^="https://wa.me/"]').count()) === 1 && (await p.locator('.cp-bar a[href^="tel:"]').count()) === 1 && (await p.locator('.cp-bar-ask').count()) === 1, 'always at the bottom: WhatsApp, a call, a question');
-        // The round videos: a row, their pictures (not their files); the player.
-        check((await p.locator('#now .cp-circle').count()) === 2 && (await p.locator('#circles').count()) === 0 && (await p.locator('#now .cp-line-media [data-round]').count()) === 0, 'the round videos in a row, once (the visit now has them)');
-        await p.waitForTimeout(800);
-        check(thumbsAsked.size === 2, `their first frames, not their files (${thumbsAsked.size})`);
-        await p.locator('#now .cp-circle').first().click();
+        // v1.59: the round videos — a list: the circle on the left, its title on the right; a visit a group, the newest open.
+        check((await p.locator('#now .cp-circle, #now .cp-reel').count()) === 0 && (await p.locator('#circles .cp-reel-group').count()) === 2 && (await p.locator('#circles .cp-reel-group[data-open]').count()) === 1, 'the round videos — their own list, a visit a group, the newest open');
+        const reels = p.locator('#circles .cp-reel-group[data-open] .cp-reel');
+        check((await reels.count()) === 2, 'the visit now — its two circles');
+        const words = await p.locator('#circles .cp-reel-group[data-open] .cp-reel-text b').allInnerTexts();
+        check(words.includes('FRONT BRAKE PADS') && words.includes('Old pads, worn to the metal'), `each with its title on the right (${JSON.stringify(words)})`);
+        const row = await reels.first().evaluate((e) => { const c = e.querySelector('.cp-circle-face').getBoundingClientRect(); const t = e.querySelector('.cp-reel-text').getBoundingClientRect(); return { left: c.right <= t.left, w: Math.round(c.width) }; });
+        check(row.left && row.w >= 70, `the circle on the left of its words (${JSON.stringify(row)})`);
+        await p.locator('#circles').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+        await p.waitForTimeout(900);
+        check(thumbsAsked.size >= 2, `their first frames, not their files (${thumbsAsked.size})`);
+        await p.screenshot({ path: `${OUT}/page-light-02a-circles.png` });
+        await tap(p.locator('#circles .cp-reel-head').nth(1));
+        await p.waitForTimeout(500);
+        check((await p.locator('#circles .cp-reel-group[data-open]').count()) === 2 && /ENGINE OIL/.test(await p.locator('#circles .cp-reel-group').nth(1).innerText()), 'the visit before — opened by a tap');
+        await p.locator('#circles').screenshot({ path: `${OUT}/page-light-02b-circles-groups.png` });
+        await reels.first().click();
         await p.locator('.rp').waitFor();
         await p.waitForFunction(() => document.querySelector('.rp')?.getAttribute('data-state') === 'playing', null, { timeout: 15000 }).catch(() => undefined);
         check((await p.locator('.rp').getAttribute('data-state')) === 'playing', 'the player plays at once');
+        check(/FRONT BRAKE PADS|Old pads/.test(await p.locator('.rp-caption').innerText()), 'the player says the title under the circle');
         await p.waitForTimeout(900);
         await p.screenshot({ path: `${OUT}/page-light-02-circle-player.png` });
         const box = await p.locator('.rp-stage').boundingBox();
@@ -336,15 +455,13 @@ const watch = (page, tag) => {
         await p.locator('.rp').click({ position: { x: 20, y: 400 } }).catch(() => undefined);
         await p.goBack();
         await p.locator('.rp').waitFor({ state: 'detached' });
-        check((await p.locator('#now .cp-circle[data-seen]').count()) === 2, 'watched — the rings quiet');
-        // The gallery: all · photos · videos.
-        const n = thePage.media.length;
-        check((await p.locator('#photos .cp-grid .cp-th').count()) === Math.min(12, n), `the gallery (${n})`);
-        await tap(p.locator('#photos .cp-filter button[data-f="video"]'));
-        check((await p.locator('#photos .cp-grid .cp-th').count()) === 2, 'videos only — the two');
-        await tap(p.locator('#photos .cp-filter button[data-f="all"]'));
-        // A photo full size; a double tap — closer; «Back» closes.
-        await tap(p.locator('#photos .cp-th[data-kind="photo"]').first());
+        check((await p.locator('#circles .cp-reel-group[data-open] .cp-reel[data-seen]').count()) >= 2, 'watched — the rings quiet');
+        // v1.59: no gallery, no car in 3D.
+        check((await p.locator('#photos, #car3d, .cp-grid, .car3d').count()) === 0 && (await p.locator('.cp-nav a[data-to="photos"], .cp-nav a[data-to="car3d"]').count()) === 0, 'no gallery, no car in 3D — and no links to them');
+        // A photo full size (the car's, on top); a double tap — closer; «Back» closes.
+        await p.evaluate(() => window.scrollTo(0, 0));
+        await p.waitForTimeout(300);
+        await p.locator('.cp-hero-slide').first().click();
         await p.locator('.cv').waitFor();
         await p.waitForTimeout(500);
         await p.locator('.cv-slide img').first().dblclick();
@@ -353,22 +470,8 @@ const watch = (page, tag) => {
         await p.screenshot({ path: `${OUT}/page-light-03-viewer.png` });
         await p.goBack();
         await p.locator('.cv').waitFor({ state: 'detached' });
-        // The car in 3D: its points, its sides, the whole screen.
-        await p.locator('#car3d').scrollIntoViewIfNeeded();
-        await p.locator('#car3d .car3d:not([data-loading])').waitFor({ timeout: 40000 });
-        await p.waitForTimeout(2500);
-        check((await p.locator('#car3d .jc-pin').count()) === 2, 'the check-in’s points on the car');
-        check((await p.locator('#car3d .cp-view').count()) === 6, 'its sides to choose');
-        await tap(p.locator('#car3d .cp-view[data-view="front"]'));
-        await p.waitForTimeout(1200);
-        await p.locator('#car3d').screenshot({ path: `${OUT}/page-light-04-3d.png` });
-        await tap(p.locator('#car3d .cp-3d-full'));
-        await p.waitForTimeout(1200);
-        check((await p.locator('.cp-3d[data-full]').count()) === 1, 'the whole screen');
-        await p.screenshot({ path: `${OUT}/page-light-05-3d-full.png` });
-        await p.goBack();
-        await p.waitForTimeout(500);
-        check((await p.locator('.cp-3d[data-full]').count()) === 0, '«Back» — the page again');
+        // The check-in's points — a list in their visit (the car in 3D is gone).
+        check((await p.locator('#history .cp-marks-block .cp-mark').count()) === 2, 'the check-in’s points — a list in their visit');
         await tap(p.locator('.cp-mark').first());
         await p.locator('.cv').waitFor({ timeout: 10000 });
         check(/scratch on the bumper/i.test(await p.locator('.cv-caption').innerText()), 'a point — its photo full size, with its words');

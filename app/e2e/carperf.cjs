@@ -11,10 +11,10 @@ const { chromium } = require('playwright');
  * there and back, 2 MB/s): a car with 6 visits, 40 photos, 4 round videos, damage points.
  *   first ms  — the page drawn (its car's name on the screen), from the tap on the link;
  *   hero ms   — the car's photo there (sharp);
- *   grid ms   — the first nine photos of the gallery there, from the moment it is scrolled to;
+ *   circles ms — the round videos' pictures there (v1.59: the list of them; no gallery, no 3D car), from the moment they are scrolled to;
  *   load long — long tasks (> 50 ms) while it opens: how many, how long in all;
  *   scroll    — the whole page scrolled by a finger, top to bottom: frames drawn, late (> 25 ms apart), main-thread ms, paint,
- *               raster; long tasks while scrolling (the 3D car made — its own line).
+ *               raster; long tasks while scrolling.
  *   node e2e/carperf.cjs [dist-site] [other dist-site]   (CPU=×n, NET=0 — no tunnel)
  */
 const DIRS = [process.argv[2] || 'dist-site', process.argv[3]].filter(Boolean);
@@ -38,7 +38,7 @@ function serveSite(dir) {
 function bigPage() {
   const cars = fs.readdirSync(path.join(__dirname, '..', 'public', 'cars')).filter((f) => f.endsWith('.jpg')).slice(0, 40);
   const media = cars.map((f, i) => ({ id: `p${i}`, kind: 'photo', at: new Date(Date.UTC(2026, 11, 3) - i * 86_400_000 * 9).toISOString(), visit: `v${i % 6}`, file: f }));
-  for (let i = 0; i < 4; i++) media.unshift({ id: `c${i}`, kind: 'video', round: true, poster: true, secs: 8 + i, at: new Date(Date.UTC(2026, 11, 4, 8, i)).toISOString(), visit: 'v0', file: cars[i] });
+  for (let i = 0; i < 4; i++) media.unshift({ id: `c${i}`, kind: 'video', round: true, poster: true, secs: 8 + i, at: new Date(Date.UTC(2026, 11, 4, 8, i)).toISOString(), visit: i < 3 ? 'v0' : 'v2', ...(i % 2 ? { title: 'FRONT BRAKE PADS' } : {}), file: cars[i] });
   const visits = Array.from({ length: 6 }, (_, k) => ({
     id: `v${k}`,
     number: 400 - k,
@@ -182,14 +182,14 @@ async function run(dir) {
     for (const l of lays) console.log('LAYOUT', Math.round(l.dur / 1000), 'ms objects', l.args?.beginData?.dirtyObjects, '/', l.args?.beginData?.totalObjects, 'forced by', (l.args?.beginData?.stackTrace ?? []).slice(0, 3).map((f) => f.functionName + ':' + f.lineNumber).join(' < '));
     console.log([...by.entries()].sort((a, b) => b[1] - a[1]).slice(0, 18).map(([k, v]) => `${Math.round(v)} ms  ${k}`).join(String.fromCharCode(10)));
   }
-  // The gallery: scrolled to, its first nine photos there.
-  await page.evaluate(() => document.getElementById('photos')?.scrollIntoView({ block: 'start' }));
+  // The round videos: scrolled to, the open group's pictures there.
+  await page.evaluate(() => document.getElementById('circles')?.scrollIntoView({ block: 'start' }));
   const tg = Date.now();
-  await page.waitForFunction(() => [...document.querySelectorAll('#photos .cp-grid .cp-th img')].slice(0, 9).filter((i) => i.hasAttribute('data-in')).length >= 9, null, { timeout: 60000, polling: 50 });
+  await page.waitForFunction(() => { const imgs = [...document.querySelectorAll('#circles .cp-reel-group[data-open] .cp-reel img, #circles > .cp-reels .cp-reel img')]; return imgs.length > 0 && imgs.every((i) => i.hasAttribute('data-in')); }, null, { timeout: 60000, polling: 50 });
   const grid = Date.now() - tg;
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(1200);
-  // The whole page scrolled by a finger, top to bottom (the 3D car is made on the way).
+  // The whole page scrolled by a finger, top to bottom.
   await page.evaluate(() => {
     window.__long = [];
     // Frames as the page sees them: each animation frame's moment while it scrolls.
@@ -218,7 +218,7 @@ async function run(dir) {
   return {
     'first ms': first,
     'hero ms': hero,
-    'grid ms': grid,
+    'circles ms': grid,
     'load long': `${loadLong.length} · ${total(loadLong)} ms`,
     fps: fr.fps,
     'late frames': `${fr.late}/${fr.n}`,

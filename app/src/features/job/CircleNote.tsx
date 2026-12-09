@@ -18,6 +18,11 @@ import './circle.css';
  * and the microphone asked in one go, no tap between). Held — it goes when the finger lets go; tapped — it records on until
  * ➤ (or a minute). × — nothing is kept; the app going away — nothing is sent. The circle is drawn into a square canvas (480 px,
  * the middle of the picture): the file is square and small, and the camera turns round (⟲) without stopping the recording.
+ *
+ * The zoom (v1.59.1 — the owner: «при съёмке видео кружочек не могу приблизить или отдалить зум»): two fingers anywhere, a finger
+ * slid up or down on the circle, the button held and the finger slid up (as in Telegram), the wheel on a computer; «1×» on the
+ * circle — 1× · 2× · 3× by a tap. The camera's own zoom where it gives one (a lens, the sensor — sharp; asked one at a time),
+ * otherwise the middle of the picture taken closer (to 3×); what the circle shows is what is recorded. The other camera — 1× again.
  */
 
 // v1.56.8 (the owner: «при пересылке кружка на ватсап качество ухудшает и видео зависает кадрами»): 640 px and 2 Mbit/s —
@@ -28,6 +33,20 @@ const MAX_S = 60;
 const VIDEO_BITS = 2_000_000;
 /** A finger held this long and let go sends; a shorter touch leaves it recording. */
 const HOLD_MS = 450;
+/** The closest: the camera's own zoom, the middle of the picture taken closer (more — too few of the camera's dots). */
+const ZOOM_OWN_MAX = 8;
+const ZOOM_CROP_MAX = 3;
+/** A finger slid this far on the circle — twice as close (or as far). */
+const DRAG_TWICE_PX = 160;
+/** The button held: the finger slid up past this — closer; the screen's height × this — the closest. */
+const SLIDE_DEAD_PX = 20;
+const SLIDE_SPAN = 0.4;
+
+/** «1×», «2.4×», «0.5×» — as the iPhone's camera says it. */
+function zoomWords(z: number, lang: string): string {
+  const n = z >= 1 && Math.abs(z - Math.round(z)) < 0.05 ? Math.round(z) : Math.round(z * 10) / 10;
+  return `${new Intl.NumberFormat(lang.startsWith('ru') ? 'ru-RU' : 'en-US', { maximumFractionDigits: 1 }).format(n)}×`;
+}
 
 function pickMime(): string | undefined {
   const MR = typeof MediaRecorder !== 'undefined' ? MediaRecorder : undefined;
@@ -59,13 +78,42 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
   };
   const done = useRef(onDone);
   done.current = onDone;
-  const r = useRef<{ stream?: MediaStream; video?: HTMLVideoElement; rec?: MediaRecorder; chunks: Blob[]; started: number; raf: number; vfc?: number; timer: number; send: boolean; facing: Facing; ring?: SVGCircleElement | null; poster?: Blob }>({
+  const [zoom, setZoomShown] = useState(1);
+  const r = useRef<{
+    stream?: MediaStream;
+    video?: HTMLVideoElement;
+    rec?: MediaRecorder;
+    chunks: Blob[];
+    started: number;
+    raf: number;
+    vfc?: number;
+    timer: number;
+    send: boolean;
+    facing: Facing;
+    ring?: SVGCircleElement | null;
+    poster?: Blob;
+    /** The zoom: now (1 — as the camera opened), its range, the camera's own (`z0` — its zoom at 1×) or the picture's middle. */
+    zoom: number;
+    z0: number;
+    zMin: number;
+    zMax: number;
+    own: boolean;
+    zBusy: boolean;
+    zRamp: number;
+  }>({
     chunks: [],
     started: 0,
     raf: 0,
     timer: 0,
     send: false,
     facing: 'environment',
+    zoom: 1,
+    z0: 1,
+    zMin: 1,
+    zMax: ZOOM_CROP_MAX,
+    own: false,
+    zBusy: false,
+    zRamp: 0,
   });
   const canvas = useRef<HTMLCanvasElement | null>(null);
   if (!canvas.current && typeof document !== 'undefined') {
@@ -79,6 +127,7 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
   const cleanup = () => {
     const x = r.current;
     cancelAnimationFrame(x.raf);
+    cancelAnimationFrame(x.zRamp);
     if (x.vfc !== undefined) x.video?.cancelVideoFrameCallback?.(x.vfc);
     x.vfc = undefined;
     window.clearInterval(x.timer);
@@ -93,13 +142,13 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
     setPhase('off');
   };
 
-  /** The middle square of the camera's picture into the circle (the front camera as in a mirror). */
+  /** The middle square of the camera's picture into the circle (the front camera as in a mirror) — closer by the zoom, when it is not the camera's own. */
   const paint = () => {
     const x = r.current;
     const v = x.video;
     const ctx = canvas.current?.getContext('2d');
     if (v && ctx && v.videoWidth) {
-      const side = Math.min(v.videoWidth, v.videoHeight);
+      const side = Math.min(v.videoWidth, v.videoHeight) / (x.own ? 1 : x.zoom);
       const sx = (v.videoWidth - side) / 2;
       const sy = (v.videoHeight - side) / 2;
       ctx.save();
@@ -134,6 +183,93 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
     }
     x.raf = requestAnimationFrame(draw);
   };
+
+  /** What this camera can do: its own zoom (a lens, the sensor — sharp), else the middle of the picture taken closer. Back to 1×. */
+  const readZoom = (track?: MediaStreamTrack) => {
+    const x = r.current;
+    cancelAnimationFrame(x.zRamp);
+    let range: { min?: number; max?: number } | undefined;
+    let at: number | undefined;
+    try {
+      range = (track?.getCapabilities?.() as { zoom?: { min?: number; max?: number } } | undefined)?.zoom;
+      at = (track?.getSettings?.() as { zoom?: number } | undefined)?.zoom;
+    } catch {
+      range = undefined;
+    }
+    const { min, max } = range ?? {};
+    if (typeof min === 'number' && typeof max === 'number' && typeof at === 'number' && at > 0 && max / at > 1.1) {
+      x.own = true;
+      x.z0 = at;
+      x.zMin = Math.min(1, Math.max(min / at, 0.5));
+      x.zMax = Math.min(max / at, ZOOM_OWN_MAX);
+    } else {
+      x.own = false;
+      x.z0 = 1;
+      x.zMin = 1;
+      x.zMax = ZOOM_CROP_MAX;
+    }
+    x.zBusy = false;
+    x.zoom = 1;
+    setZoomShown(1);
+  };
+  /** The camera's own zoom — one ask at a time, the newest asked again when it answers; refused — the picture's middle from now on. */
+  const applyOwn = () => {
+    const x = r.current;
+    const track = x.stream?.getVideoTracks()[0];
+    if (!x.own || !track || x.zBusy) return;
+    const want = x.zoom * x.z0;
+    x.zBusy = true;
+    track
+      .applyConstraints({ advanced: [{ zoom: want } as MediaTrackConstraintSet] })
+      .catch(() => {
+        if (x.stream?.getVideoTracks()[0] !== track) return;
+        x.own = false;
+        x.z0 = 1;
+        x.zMin = 1;
+        x.zMax = ZOOM_CROP_MAX;
+        x.zoom = Math.min(Math.max(x.zoom, 1), ZOOM_CROP_MAX);
+        setZoomShown(Math.round(x.zoom * 10) / 10);
+      })
+      .finally(() => {
+        if (x.stream?.getVideoTracks()[0] !== track) return;
+        x.zBusy = false;
+        if (x.own && Math.abs(x.zoom * x.z0 - want) > 0.01) applyOwn();
+      });
+  };
+  const putZoom = (z: number) => {
+    const x = r.current;
+    const before = x.zoom;
+    if (Math.abs(z - before) < 0.002) return;
+    x.zoom = z;
+    // A tick at each whole step passed (1×, 2×…) — Android; the iPhone gives code none.
+    if (Math.floor(before + 0.001) !== Math.floor(z + 0.001)) haptic('selection');
+    setZoomShown(Math.round(z * 10) / 10);
+    if (x.own) applyOwn();
+  };
+  /** The circle closer or further — a pinch, a finger slid, the wheel; `glide` — a tap on «1×» (a quarter of a second there). */
+  const zoomTo = (z: number, glide = false) => {
+    const x = r.current;
+    if (!x.video || phaseNow.current === 'off') return;
+    cancelAnimationFrame(x.zRamp);
+    const to = Math.min(x.zMax, Math.max(x.zMin, z));
+    if (!glide || matchMedia('(prefers-reduced-motion: reduce)').matches) return putZoom(to);
+    const from = x.zoom;
+    const t0 = performance.now();
+    const step = () => {
+      const p = Math.min(1, (performance.now() - t0) / 240);
+      putZoom(from * (to / from) ** (1 - (1 - p) ** 3));
+      if (p < 1) x.zRamp = requestAnimationFrame(step);
+    };
+    x.zRamp = requestAnimationFrame(step);
+  };
+  /** «1×» tapped: the next of (0.5× ·) 1× · 2× · 3×, after the last — the first. */
+  const zoomStep = () => {
+    const x = r.current;
+    const steps = [...(x.zMin < 0.95 ? [x.zMin] : []), 1, 2, 3].filter((s) => s <= x.zMax + 0.01);
+    zoomTo(steps.find((s) => s > x.zoom + 0.05) ?? steps[0], true);
+  };
+  const zoomNow = () => r.current.zoom;
+  const zoomMax = () => r.current.zMax;
 
   const stop = useCallback((send: boolean) => {
     const x = r.current;
@@ -190,6 +326,7 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
     if ((phaseNow.current as Phase) !== 'warming') return;
     cancelAnimationFrame(x.raf);
     if (x.vfc !== undefined) v.cancelVideoFrameCallback?.(x.vfc);
+    readZoom(stream.getVideoTracks()[0]);
     paint();
     if (byFrames()) x.vfc = v.requestVideoFrameCallback(onFrame);
     draw();
@@ -250,6 +387,7 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
       x.video.srcObject = new MediaStream([track]);
       await x.video.play().catch(() => undefined);
       x.facing = next;
+      readZoom(track);
       if (byFrames()) {
         if (x.vfc !== undefined) x.video.cancelVideoFrameCallback?.(x.vfc);
         x.vfc = x.video.requestVideoFrameCallback(onFrame);
@@ -269,33 +407,92 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
     };
   }, [stop]);
 
-  return { phase, phaseNow, seconds, start, stop, flip, canvas, ring: (el: SVGCircleElement | null) => void (r.current.ring = el) };
+  return { phase, phaseNow, seconds, start, stop, flip, canvas, ring: (el: SVGCircleElement | null) => void (r.current.ring = el), zoom, zoomTo, zoomStep, zoomNow, zoomMax };
 }
 
 /** The circle over the screen while it records: the picture, the minute running round it, × · ⟲ · ➤. */
 function CircleLayer({ rec }: { rec: ReturnType<typeof useCircleRecorder> }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const frame = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
   const { stop, canvas } = rec;
+  const recNow = useRef(rec);
+  recNow.current = rec;
   // «Назад» of the phone (its own step of history) and Escape: nothing kept.
   const close = useHistoryLayer('mgCircle', () => stop(false));
   useEffect(() => {
     const c = canvas.current;
     if (c && frame.current && c.parentElement !== frame.current) frame.current.prepend(c);
     const key = (e: KeyboardEvent) => e.key === 'Escape' && stop(false);
+    // The wheel on a computer — closer, further (the page under it not scrolled).
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const x = recNow.current;
+      x.zoomTo(x.zoomNow() * 2 ** (-e.deltaY / 300));
+    };
+    const el = layer.current;
     window.addEventListener('keydown', key);
+    el?.addEventListener('wheel', wheel, { passive: false });
     return () => {
       window.removeEventListener('keydown', key);
+      el?.removeEventListener('wheel', wheel);
       close();
     };
   }, [stop, canvas, close]);
+
+  /* Two fingers — the pinch; one finger on the circle — slid up, closer, down, further. Buttons keep their touches. */
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef<{ kind: 'none' | 'drag' | 'pinch'; base: number; span: number; y: number }>({ kind: 'none', base: 1, span: 1, y: 0 });
+  const span = () => {
+    const [a, b] = [...fingers.current.values()];
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+  };
+  const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as Element).closest('button') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const n = fingers.current.size;
+    if (n === 2) gesture.current = { kind: 'pinch', base: rec.zoomNow(), span: span() || 1, y: 0 };
+    else if (n === 1) gesture.current = (e.target as Element).closest('.circle-frame') ? { kind: 'drag', base: rec.zoomNow(), span: 1, y: e.clientY } : { kind: 'none', base: 1, span: 1, y: 0 };
+  };
+  const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const at = fingers.current.get(e.pointerId);
+    if (!at) return;
+    at.x = e.clientX;
+    at.y = e.clientY;
+    const g = gesture.current;
+    if (g.kind === 'pinch' && fingers.current.size >= 2) rec.zoomTo((g.base * span()) / g.span);
+    else if (g.kind === 'drag') rec.zoomTo(g.base * 2 ** ((g.y - e.clientY) / DRAG_TWICE_PX));
+  };
+  const onUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!fingers.current.delete(e.pointerId)) return;
+    // A pinch let go by one finger: the other does not take the zoom on by itself.
+    if (gesture.current.kind === 'pinch' || !fingers.current.size) gesture.current = { kind: 'none', base: 1, span: 1, y: 0 };
+  };
+
   return createPortal(
-    <div className="circle-layer" role="dialog" aria-modal aria-label={t('notes.circleRec')} data-phase={rec.phase} data-hold-page>
+    <div
+      ref={layer}
+      className="circle-layer"
+      role="dialog"
+      aria-modal
+      aria-label={t('notes.circleRec')}
+      data-phase={rec.phase}
+      data-zoom={rec.zoom}
+      data-hold-page
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+    >
       <div className="circle-frame" ref={frame}>
         <svg className="circle-ring" viewBox="0 0 100 100" aria-hidden>
           <circle className="circle-ring-track" cx="50" cy="50" r="49" pathLength={1} />
           <circle ref={rec.ring} className="circle-ring-run" cx="50" cy="50" r="49" pathLength={1} />
         </svg>
+        <button type="button" className="circle-zoom" aria-label={t('notes.circleZoom')} onClick={rec.zoomStep} disabled={rec.phase !== 'rec'} data-circle-zoom>
+          {zoomWords(rec.zoom, i18n.language)}
+        </button>
       </div>
       <div className="circle-time" aria-live="off">
         <span className="rec-dot" aria-hidden />
@@ -325,6 +522,7 @@ export function CircleButton({ onRecorded }: { onRecorded: (r: Recorded) => void
   const { t } = useTranslation();
   const rec = useCircleRecorder(onRecorded);
   const down = useRef(0);
+  const fromY = useRef(0);
   return (
     <>
       <ActionIcon
@@ -338,7 +536,14 @@ export function CircleButton({ onRecorded }: { onRecorded: (r: Recorded) => void
           if (e.button !== 0) return;
           e.currentTarget.setPointerCapture?.(e.pointerId);
           down.current = performance.now();
+          fromY.current = e.clientY;
           void rec.start();
+        }}
+        onPointerMove={(e) => {
+          // Held and slid up — closer, as in Telegram (back down — 1× again); the circle is not under the finger.
+          if (!down.current) return;
+          const up = fromY.current - e.clientY - SLIDE_DEAD_PX;
+          if (up > 0 || rec.zoomNow() > 1) rec.zoomTo(1 + (Math.max(0, up) / Math.max(160, window.innerHeight * SLIDE_SPAN)) * (rec.zoomMax() - 1));
         }}
         onPointerUp={() => {
           if (!down.current) return;

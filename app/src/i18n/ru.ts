@@ -3249,11 +3249,21 @@ export const ru = {
     claim: { claim: 'Претензия клиента', incident: 'Происшествие', warranty_order: 'Гарантийный заказ' },
     more: 'и ещё {{n}}',
   },
+  // v1.59: заголовок кружочка — работа, которую он показывает (страница авто клиента)
+  circleTitle: {
+    title: 'Заголовок',
+    add: 'Заголовок',
+    lines: 'Работы заказа',
+    own: 'Свой заголовок',
+    remove: 'Убрать',
+    skip: 'Дальше · {{n}}',
+  },
   notes: {
     // v1.46: кружочек, как в Telegram
     circle: 'Кружочек',
     circleRec: 'Запись кружочка',
     circleFlip: 'Другая камера',
+    circleZoom: 'Зум',
     circleSend: 'Отправить',
     circleNoCam: 'Нет доступа к камере',
     circleShort: 'Слишком коротко',
