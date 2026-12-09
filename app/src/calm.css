@@ -1782,3 +1782,128 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
   border-radius: 50%;
   background: currentColor;
 }
+
+/* v1.64: «Дела» — the day's things from WhatsApp's messages (features/todo). Under «Сегодня» — a reminder and all the things,
+   two buttons side by side; the page — a field to add, sections with a count, a round tick at the left of each row, its time
+   at the right (red when late), a small dot on a new one; «Позже» and «Сделано» fold. */
+.today-adds {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.today-adds > .today-add {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-top: 0;
+  padding-inline: 8px;
+}
+.todo-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-bottom: 24px;
+}
+.todo-section {
+  display: flex;
+  align-items: center;
+}
+.todo-section[data-todo-section='late'] {
+  color: var(--mantine-color-red-7);
+}
+[data-mantine-color-scheme='dark'] .todo-section[data-todo-section='late'] {
+  color: var(--mantine-color-red-4);
+}
+.todo-fold-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  margin: -12px 0 -4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.todo-fold-head > .todo-section {
+  margin-bottom: 0;
+}
+.todo-chev {
+  flex-shrink: 0;
+  color: var(--app-label-3);
+  transition: transform var(--dur-2) var(--ease-ios);
+}
+.todo-fold-head[aria-expanded='false'] .todo-chev {
+  transform: rotate(-90deg);
+}
+.todo-fold-head + * .list,
+.todo-fold-head + * > .mantine-Stack-root {
+  margin-top: 8px;
+}
+.todo-tick {
+  margin: -4px 0 -4px -4px;
+}
+.todo-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.todo-new {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mantine-color-cobalt-filled);
+}
+.todo-due {
+  font-size: 15px;
+  color: var(--app-label-2);
+  white-space: nowrap;
+}
+.todo-due[data-late] {
+  font-weight: 600;
+  color: var(--mantine-color-red-6);
+}
+.todo-from {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--app-fill);
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.todo-from:disabled {
+  cursor: default;
+}
+.todo-from-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.todo-from-who {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.todo-from-sub {
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--app-label-2);
+}
+/* A folded section's title (in its button) stands where the open sections' titles stand — over its card's words (С9). */
+html:not(.desk) .todo-fold-head > .group-title {
+  margin-inline: 16px;
+}

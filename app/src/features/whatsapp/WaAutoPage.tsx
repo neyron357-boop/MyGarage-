@@ -116,6 +116,13 @@ export function WaAutoPage() {
           <On label={t('wa.auto.chatsNotes')} value={s.chats.notes} onChange={(v) => save('chats', { notes: v })} mark="chats-notes" />
         </RowGroup>
 
+        {/* v1.64: the day's things to do — what any chat asks of the manager, and what they promised */}
+        <RowGroup title={t('wa.auto.todo')} note={t('wa.auto.todoNote')}>
+          <On label={t('wa.auto.todoOn')} value={s.todo.on} onChange={(v) => save('todo', { on: v })} mark="todo-on" />
+          <On label={t('wa.auto.todoPersonal')} value={s.todo.personal} onChange={(v) => save('todo', { personal: v })} mark="todo-personal" />
+          <On label={t('wa.auto.todoGroups')} value={s.todo.groups} onChange={(v) => save('todo', { groups: v })} mark="todo-groups" />
+        </RowGroup>
+
         {/* A company's own group */}
         <RowGroup title={t('wa.auto.client')} note={t('wa.auto.clientNote')}>
           <On label={t('wa.auto.clientOn')} value={s.client.on} onChange={(v) => save('client', { on: v })} mark="client-on" />

@@ -617,6 +617,8 @@ export interface ChatFact {
   through?: number;
   /** v1.12: the work group — its talk put into the notes up to this message's time (ms). */
   notesThrough?: number;
+  /** v1.64: its messages read for the day's things to do up to this one's time (ms). */
+  todoThrough?: number;
   /** v1.49 (AI audit Н11): the customer's message «Сегодня» no longer says waits for an answer (not needed, or answered elsewhere). */
   replySeen?: string;
   studiedAt?: string;
@@ -669,6 +671,43 @@ export interface Reminder {
   doneAt?: string;
   createdAt: string;
   updatedAt?: string;
+}
+
+/**
+ * v1.64 — a thing to do of the day (the owner: «умный to do list дня из сообщений ватсапа, не важно это рабочий или личный —
+ * любое сообщение, которое говорит делать что-то, независимо от языка»): the garage's AI found it in a WhatsApp message — asked of
+ * the manager, promised by him, written in his chat with himself — or he typed it. Its words are the AI's short line in his
+ * language, never the message itself (the chat stays in WhatsApp: `from` points to the message). Rules — domain/todos.ts,
+ * written only through services/todos.ts.
+ */
+export interface Todo {
+  id: string;
+  /** What to do, one short line beginning with the verb («Отправить Ахмеду инвойс за Camry»). */
+  text: string;
+  /** Its day (YYYY-MM-DD, Dubai) when one is said; none — today's, until done. */
+  day?: string;
+  /** Its time (ISO) when one is said — the phone is told then. */
+  at?: string;
+  /**
+   * Where it came from: the chat, its name then, the message (its id and time), who wrote it, the message the manager's own.
+   * None — typed by hand.
+   */
+  from?: { chat: string; name: string; msg: string; t: number; who?: string; mine?: boolean; group?: boolean };
+  /** asked of him · he promised · his note to himself · typed by hand. */
+  kind: 'ask' | 'promise' | 'self' | 'hand';
+  /** The AI's word on it (0..1). */
+  sure?: number;
+  doneAt?: string;
+  /** Done by the AI (a later message said it was done — the manager can take it back) or by hand. */
+  doneBy?: 'ai' | 'hand';
+  /** Taken off (not needed — by hand, or a later message called it off): kept, so the AI never writes it again. */
+  goneAt?: string;
+  goneBy?: 'ai' | 'hand';
+  /** Seen on the list — a new one is marked until then. */
+  seenAt?: string;
+  createdAt: string;
+  updatedAt?: string;
+  _t?: number;
 }
 
 export interface Lender {

@@ -160,6 +160,10 @@ const TAPPABLE = [
   'button.mantine-UnstyledButton-root.choice-card',
   'button.chip',
   'button.price-tap',
+  // v1.64: «Дела» — a section's fold, the message a thing came from, «Сегодня»'s two buttons under the day
+  'button.todo-fold-head',
+  'button.todo-from',
+  'button.today-add',
   // v1.19: a job's state (its tab on the board) and a customer's tab head on the board
   'button.phase-state-button',
   'button.board-customer-head',

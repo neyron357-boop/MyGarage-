@@ -2,6 +2,7 @@ import { db } from '../db/db';
 import type { Lang } from '../domain/types';
 import { aiKindOf, type AiDetail, type AiName, type AiVin, detailFix, nameFix, vinFill } from '../domain/ai';
 import type { AiAnswer } from '../domain/customerReply';
+import type { AiTodoChat } from '../domain/todos';
 import { onlyChips } from '../domain/lineDetail';
 import { dubaiDate, nowIso } from '../domain/dates';
 import { itemTitle, lineName } from '../domain/items';
@@ -36,7 +37,7 @@ import { namedByParts, partNames, partsKey } from '../domain/labourName';
  * определения VIN.»): not to come back without his word.
  */
 
-export type AiPath = 'vin' | 'part-name' | 'detail' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'draft' | 'complaint' | 'vin-photo' | 'dictate' | 'my-reply';
+export type AiPath = 'vin' | 'part-name' | 'detail' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'draft' | 'complaint' | 'vin-photo' | 'dictate' | 'my-reply' | 'todo';
 type Transport = (path: AiPath, body: unknown) => Promise<unknown>;
 let transport: Transport | undefined;
 /** The server's part played by a test (and by the browser scenario). */
@@ -775,6 +776,32 @@ export async function aiClientNotes(q: { jobs: { n: string; car: string; plate: 
   if (!aiOn() || !q.lines.length || !q.jobs.length) return undefined;
   try {
     return (await askAi<{ topics: { job: string; note: string; photos: string[]; messages: string[] }[] }>('client', q, `client:${q.lines.at(-1)?.slice(0, 30)}`, 120_000)).topics ?? [];
+  } catch {
+    return undefined;
+  }
+}
+
+/** v1.64: a chat as the AI is asked about the day's things to do in it (services/todoWatch.ts). */
+export interface TodoChatAsk {
+  name: string;
+  kind: 'person' | 'group' | 'self';
+  /** Who it is to the garage, when known («customer», «supplier», «mechanic», «the boss», «the garage's work group»). */
+  role: string;
+  lines: string[];
+  earlier: string[];
+  /** Its things on the list (t1… in this order). */
+  open: { text: string; day: string; time: string }[];
+}
+/**
+ * v1.64 (the owner: «умный to do list дня из сообщений ватсапа… любое сообщение, которое говорит делать что-то»): what the manager
+ * has to do because of a few chats' new messages — the answers in the order the chats were given. Not answered (no server, no key, a
+ * server before v1.64) — `undefined`: the chats are read again later, from where they were.
+ */
+export async function aiTodos(chats: TodoChatAsk[], lang: Lang): Promise<AiTodoChat[] | undefined> {
+  if (!aiOn() || !chats.some((c) => c.lines.length)) return undefined;
+  try {
+    const r = await askAi<{ chats: AiTodoChat[] }>('todo', { chats, lang }, `todo:${chats.map((c) => c.lines.at(-1)?.slice(0, 20)).join('|')}`, 120_000);
+    return Array.isArray(r?.chats) ? r.chats : undefined;
   } catch {
     return undefined;
   }

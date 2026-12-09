@@ -2,7 +2,8 @@ import { SOON_DAYS, type ServiceKey } from './regularService';
 import { SERVICE_MIN_DAYS, type ServiceForecast } from './serviceDue';
 import { addDays, dubaiDate, hoursBetween, nowIso, shiftDay } from './dates';
 import type { Phase } from './flow';
-import type { Debt, Order, OrderItem, Reminder, Vehicle } from './types';
+import { isLate, isOpen, todoMoment } from './todos';
+import type { Debt, Order, OrderItem, Reminder, Todo, Vehicle } from './types';
 
 /**
  * The day's to-do list across all the cars: what needs the manager now, read from the jobs' facts —
@@ -11,7 +12,7 @@ import type { Debt, Order, OrderItem, Reminder, Vehicle } from './types';
  * debt, and the customers to write to (how is the car, time for a service). Nothing is typed in — but the manager's
  * own reminders (v0.74): what he set for himself is due here on its day. v0.74 too: a car booked for today.
  */
-export type TaskKind = 'promised' | 'answer' | 'order' | 'pickup' | 'returnBy' | 'outsource' | 'collect' | 'debt' | 'followUp' | 'service' | 'booked' | 'reminder' | 'declined' | 'bookedTomorrow' | 'mulkiya' | 'reply' | 'statement';
+export type TaskKind = 'promised' | 'answer' | 'order' | 'pickup' | 'returnBy' | 'outsource' | 'collect' | 'debt' | 'followUp' | 'service' | 'booked' | 'reminder' | 'declined' | 'bookedTomorrow' | 'mulkiya' | 'reply' | 'statement' | 'todo';
 /** The kinds that are a message to the customer (a tap opens it, ready; × — not needed). */
 export const CUSTOMER_KINDS: TaskKind[] = ['followUp', 'service', 'declined', 'bookedTomorrow', 'mulkiya', 'statement'];
 
@@ -51,6 +52,9 @@ export interface Task {
   dues?: { vehicleId: string; key: ServiceKey; dueAt: string; lastAt?: string; lastKm?: number }[];
   /** v1.19: when the car was last serviced here (the message says it). */
   lastAt?: string;
+  /** v1.64: a thing to do of the day — its record; it has its own time (the phone is told then, alone). */
+  todoId?: string;
+  timed?: boolean;
 }
 
 export interface OpenJob {
@@ -110,6 +114,8 @@ export interface TodayInput {
   waiting?: WaitingIn[];
   /** v1.58: the companies with invoices issued this month (services/today.ts `loadStatementsDue`) — Monday's «Выписка за месяц». */
   statements?: StatementDue[];
+  /** v1.64: the day's things to do (from WhatsApp, or typed) — those due today or without a day, and the late ones. */
+  todos?: Todo[];
   now?: string;
 }
 
@@ -257,6 +263,11 @@ export function todayTasks(input: TodayInput): Task[] {
   for (const r of input.reminders ?? []) {
     if (r.doneAt || dubaiDate(r.at) > today) continue;
     tasks.push({ kind: 'reminder', key: `reminder:${r.id}`, orderId: r.orderId, vehicleId: '', customerId: '', at: r.at, late: r.at <= now, reminderId: r.id, text: r.text });
+  }
+  // v1.64: the day's things to do — from their day on (none — at once), until done or taken off; their time gone — late.
+  for (const x of input.todos ?? []) {
+    if (!isOpen(x) || (x.day && x.day > today)) continue;
+    tasks.push({ kind: 'todo', key: `todo:${x.id}`, vehicleId: '', customerId: '', at: todoMoment(x), late: isLate(x, now), todoId: x.id, text: x.text, ...(x.at ? { timed: true } : {}), ...(x.from ? { chat: x.from.chat, who: x.from.who || x.from.name } : {}) });
   }
 
   // "How is the car?" a few days after it left (the app's own jobs, repaired, with a phone to write to).

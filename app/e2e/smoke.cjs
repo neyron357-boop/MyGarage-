@@ -3750,8 +3750,8 @@ async function launchBrowser() {
     await front('[data-rule]').first().waitFor();
     // v0.81 (the user's brief: «убрать автоматические уведомления «Нужно отправить цену»»): no price; v0.93 (the audit) — the
     // declined work offered again and tomorrow's booking: fifteen kinds (v1.58: the company's Monday statement).
-    // v1.49: and «Клиент ждёт ответа» — sixteen; v1.53 (the status audit, С4): no «Заказать» and «Забрать запчасти» — fourteen.
-    if ((await front('[data-rule]').count()) !== 15) throw new Error('fifteen kinds of «Сегодня» are to be told of: ' + (await front('[data-rule]').count()));
+    // v1.49: and «Клиент ждёт ответа» — sixteen; v1.53 (the status audit, С4): no «Заказать» and «Забрать запчасти» — fourteen; v1.64: the day's things to do (from WhatsApp) — sixteen.
+    if ((await front('[data-rule]').count()) !== 16) throw new Error('sixteen kinds of «Сегодня» are to be told of: ' + (await front('[data-rule]').count()));
     if (await front('[data-rule="order"], [data-rule="pickup"]').count()) throw new Error('«Заказать / Забрать запчасти» are still notifications');
     if (await front('[data-rule="price"]').count()) throw new Error('«Назвать цену» is still a notification');
     // v0.97 («99 % не замечаю»): a customer who has not answered — a line of the plan of the day, not a notification of

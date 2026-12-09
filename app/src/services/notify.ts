@@ -7,6 +7,7 @@ import type { Customer, Lang, Vehicle } from '../domain/types';
 import i18n, { tFor } from '../i18n';
 import { loadRowBundles, type OrderBundle } from './orders';
 import { openReminders } from './reminders';
+import { openTodos } from './todos';
 import { getSettings, saveSettings } from './settings';
 import { callJson, SyncError } from './sync/api';
 import { syncConfig } from './sync/config';
@@ -33,12 +34,12 @@ export async function makePlan(now = nowIso(), lang: Lang = i18n.language === 'e
   const s = notifyOf(settings.notify);
   if (!s.on) return buildPlan({ settings: s, now, tasksAt: () => [], words: wordsFor(lang, new Map(), new Map()) });
   const orders = await db.orders.where('stage').noneOf(['closed', 'cancelled']).toArray();
-  const [rows, past, reminders] = await Promise.all([loadRowBundles(orders), loadPast(now), openReminders()]);
+  const [rows, past, reminders, todos] = await Promise.all([loadRowBundles(orders), loadPast(now), openReminders(), openTodos()]);
   const bundles = rows.filter((b): b is OrderBundle => !!b);
   // A job told to keep quiet («…» → «Не напоминать»): none of its own things are said; a reminder set on it still is.
   const loud = bundles.filter((b) => !b.order.notifyOff);
   const byOrder = new Map(bundles.map((b) => [b.order.id, b]));
-  return buildPlan({ settings: s, now, tasksAt: (at) => tasksFor(loud, past, at, reminders, 0), words: wordsFor(lang, byOrder, past.vehicles) });
+  return buildPlan({ settings: s, now, tasksAt: (at) => tasksFor(loud, past, at, reminders, 0, undefined, todos), words: wordsFor(lang, byOrder, past.vehicles) });
 }
 
 function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<string, Vehicle>): PlanWords {
@@ -47,13 +48,17 @@ function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<s
   return {
     // v0.82: bright — the kind's sign first, then what to do («📞 Клиент не ответил»).
     title: (kind: TaskKind) => t(`notify.push.${kind}`),
-    soloTitle: (task) => (task.text?.trim() ? `🔔 ${task.text.trim()}` : ''),
+    // v1.64: a thing to do at its time — «⏰ Позвонить Ахмеду»
+    soloTitle: (task) => (task.text?.trim() ? `${task.kind === 'todo' ? '⏰' : '🔔'} ${task.text.trim()}` : ''),
     label: (task) => {
       const name = [car(vehicleOf(task)), who(byOrder.get(task.orderId ?? '')?.customer)].filter(Boolean).join(' · ');
       switch (task.kind) {
         case 'reminder':
           // (Its words are the title.)
           return name;
+        case 'todo':
+          // v1.64: alone — who it is for («WhatsApp · Ahmed»); a line of the plan — its words
+          return task.timed ? [task.who ? `WhatsApp · ${task.who}` : '', dubaiTime(task.at)].filter(Boolean).join(' · ') : task.text ?? '';
         case 'promised':
         case 'booked':
           return [name, dubaiTime(task.at)].filter(Boolean).join(' · ');
@@ -73,7 +78,7 @@ function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<s
           return name;
       }
     },
-    url: (task) => (task.kind === 'reply' && task.chat ? `#${chatPath(task.chat)}` : task.kind === 'debt' && task.month ? `#/money/months?who=${task.customerId}&month=${task.month}` : CUSTOMER_KINDS.includes(task.kind) || !task.orderId ? TODAY_URL : `#/orders/${task.orderId}`),
+    url: (task) => (task.kind === 'todo' ? TODO_URL : task.kind === 'reply' && task.chat ? `#${chatPath(task.chat)}` : task.kind === 'debt' && task.month ? `#/money/months?who=${task.customerId}&month=${task.month}` : CUSTOMER_KINDS.includes(task.kind) || !task.orderId ? TODAY_URL : `#/orders/${task.orderId}`),
     listUrl: TODAY_URL,
     digest: t('notify.pushDigest'),
     again: t('notify.pushAgain'),
@@ -84,6 +89,8 @@ function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<s
 
 /** The board with «Сегодня» open (features/board/TodayBell.tsx reads it). */
 export const TODAY_URL = '#/?today=1';
+/** v1.64: the day's things to do (features/todo/TodoPage.tsx). */
+export const TODO_URL = '#/todo';
 
 /* ---------- Left on the server ---------- */
 

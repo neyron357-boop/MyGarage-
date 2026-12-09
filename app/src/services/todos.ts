@@ -1,0 +1,151 @@
+import { db, uid } from '../db/db';
+import { dubaiDate, nowIso } from '../domain/dates';
+import { cleanTodoText, isOpen, type TakenTodos } from '../domain/todos';
+import type { Todo } from '../domain/types';
+import { aiTrust } from './aiTrust';
+import { AppError } from './errors';
+
+/*
+ * v1.64 — the day's things to do (domain/todos.ts): written only here. The AI's from WhatsApp come through `keepFound`
+ * (services/todoWatch.ts); the manager's own by hand — `addTodo`. Done, taken off, changed — each with what it was, for
+ * «Отменить». A thing taken off stays (`goneAt`) so the same message never brings it back.
+ */
+
+/** Every thing kept (a few hundred at most — the done and the taken off of the last weeks). */
+export async function allTodos(): Promise<Todo[]> {
+  return db.todos.toArray();
+}
+
+/** Those still to do. */
+export async function openTodos(): Promise<Todo[]> {
+  return (await db.todos.toArray()).filter(isOpen);
+}
+
+/** A chat's own things (open, done, taken off) — the AI is given the open ones; none is written twice. */
+export async function chatTodos(chat: string): Promise<Todo[]> {
+  return db.todos.where('from.chat').equals(chat).toArray();
+}
+
+export interface TodoDue {
+  day?: string;
+  at?: string;
+}
+
+/** A thing typed by hand (its day and time — when picked). */
+export async function addTodo(text: string, due: TodoDue = {}): Promise<Todo> {
+  const words = cleanTodoText(text);
+  if (!words) throw new AppError('err.titleRequired');
+  const now = nowIso();
+  const t: Todo = { id: uid(), text: words, ...dueOnly(due), kind: 'hand', seenAt: now, createdAt: now };
+  await db.todos.add(t);
+  return t;
+}
+
+const dueOnly = (d: TodoDue): TodoDue => (d.at ? { day: d.day ?? dubaiDate(d.at), at: new Date(d.at).toISOString() } : d.day ? { day: d.day } : {});
+
+/** Its words and its day and time (none — today's). The AI's words changed by hand — counted (v1.48). Returns what it was. */
+export async function updateTodo(id: string, patch: { text?: string } & { due?: TodoDue }): Promise<Todo> {
+  const cur = await db.todos.get(id);
+  if (!cur) throw new AppError('err.notFound');
+  const text = patch.text === undefined ? cur.text : cleanTodoText(patch.text);
+  if (!text) throw new AppError('err.titleRequired');
+  const next: Todo = { ...cur, text, updatedAt: nowIso() };
+  if (patch.due) {
+    delete next.day;
+    delete next.at;
+    Object.assign(next, dueOnly(patch.due));
+  }
+  await db.todos.put(next);
+  if (cur.kind !== 'hand' && text !== cur.text) aiTrust('todo', 'edited');
+  return cur;
+}
+
+/** Done (by hand). Returns what it was, for «Отменить». */
+export async function doneTodo(id: string): Promise<Todo> {
+  const cur = await db.todos.get(id);
+  if (!cur) throw new AppError('err.notFound');
+  const now = nowIso();
+  await db.todos.put({ ...cur, doneAt: now, doneBy: 'hand', seenAt: cur.seenAt ?? now, updatedAt: now });
+  return cur;
+}
+
+/** Not done after all (one the AI marked done too — a later message misread). */
+export async function undoneTodo(id: string): Promise<Todo> {
+  const cur = await db.todos.get(id);
+  if (!cur) throw new AppError('err.notFound');
+  const next: Todo = { ...cur, updatedAt: nowIso() };
+  delete next.doneAt;
+  delete next.doneBy;
+  await db.todos.put(next);
+  if (cur.doneBy === 'ai') aiTrust('todo', 'undone');
+  return cur;
+}
+
+/** Taken off — not needed. One the AI found — counted as turned down (v1.48). Returns what it was, for «Отменить». */
+export async function dropTodo(id: string): Promise<Todo> {
+  const cur = await db.todos.get(id);
+  if (!cur) throw new AppError('err.notFound');
+  const now = nowIso();
+  await db.todos.put({ ...cur, goneAt: now, goneBy: 'hand', updatedAt: now });
+  if (cur.kind !== 'hand') aiTrust('todo', 'undone');
+  return cur;
+}
+
+/** «Отменить»: the thing as it was. */
+export async function restoreTodo(was: Todo): Promise<void> {
+  await db.todos.put({ ...was, updatedAt: nowIso() });
+}
+
+/** Looked at on the list: the new ones are no longer marked. */
+export async function seeTodos(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const now = nowIso();
+  await db.transaction('rw', db.todos, async () => {
+    for (const t of await db.todos.bulkGet(ids)) if (t && !t.seenAt) await db.todos.put({ ...t, seenAt: now });
+  });
+}
+
+/**
+ * What the AI found in a chat's new messages (domain/todos.ts `takeTodos`), at once: the new things (one already here — the same
+ * message read on another device — left as it is), the list's things a later message says are done, called off or moved.
+ */
+export async function keepFound(found: TakenTodos): Promise<number> {
+  const now = nowIso();
+  let n = 0;
+  await db.transaction('rw', db.todos, async () => {
+    for (const t of found.add) {
+      if (await db.todos.get(t.id)) continue;
+      await db.todos.add(t);
+      n++;
+    }
+    for (const id of found.done) {
+      const t = await db.todos.get(id);
+      if (t && isOpen(t)) await db.todos.put({ ...t, doneAt: now, doneBy: 'ai', updatedAt: now });
+    }
+    for (const id of found.gone) {
+      const t = await db.todos.get(id);
+      if (t && isOpen(t)) await db.todos.put({ ...t, goneAt: now, goneBy: 'ai', updatedAt: now });
+    }
+    for (const m of found.moved) {
+      const t = await db.todos.get(m.id);
+      if (!t || !isOpen(t)) continue;
+      const next: Todo = { ...t, updatedAt: now };
+      delete next.day;
+      delete next.at;
+      await db.todos.put({ ...next, ...(m.day ? { day: m.day } : {}), ...(m.at ? { at: m.at } : {}) });
+    }
+  });
+  if (n) aiTrust('todo', 'taken', n);
+  return n;
+}
+
+/** Done or taken off more than this long ago — gone from the base (the messages they came from are long read). */
+const KEEP_DAYS = 45;
+
+/** The old done and taken off things let go (now and then). */
+export async function tidyTodos(now = nowIso()): Promise<number> {
+  const before = new Date(Date.parse(now) - KEEP_DAYS * 86_400_000).toISOString();
+  const old = (await db.todos.toArray()).filter((t) => (t.doneAt && t.doneAt < before) || (t.goneAt && t.goneAt < before)).map((t) => t.id);
+  if (old.length) await db.todos.bulkDelete(old);
+  return old.length;
+}

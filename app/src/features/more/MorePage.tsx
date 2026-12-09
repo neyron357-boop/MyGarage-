@@ -1,15 +1,18 @@
 import { Box, Image, Text } from '@mantine/core';
-import { IconBell, IconBrandWhatsapp, IconCalendarCheck, IconCash, IconChartBar, IconChevronRight, IconCloudDownload, IconDevices, IconNotes, IconPackage, IconPhotoVideo, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
+import { IconBell, IconBrandWhatsapp, IconCalendarCheck, IconChecklist, IconCash, IconChartBar, IconChevronRight, IconCloudDownload, IconDevices, IconNotes, IconPackage, IconPhotoVideo, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { formatDate, formatDateTime } from '../../domain/dates';
+import { formatDate, formatDateTime, nowIso } from '../../domain/dates';
 import { AppearanceRows } from '../../ui/Appearance';
 import { List, ListRow, PageHeader } from '../../ui/components';
 import { useScreenLiveQuery } from '../../ui/hooks';
 import { getSettings } from '../../services/settings';
 import { garageNoteCount } from '../../services/notes';
 import { snapCount } from '../../services/snaps';
+import { openTodos } from '../../services/todos';
+import { todoCounts } from '../../domain/todos';
+
 import { WaCount } from '../../ui/WaCount';
 import { useBackupAge } from '../../ui/device';
 import { SetupChecklist } from '../board/BoardNotices';
@@ -17,6 +20,8 @@ import { TransferSheet } from './Transfer';
 
 /** Row icons on squircles of the iOS palette (iOS Settings). */
 const LINKS: { to: string; icon: Icon; label: string; hint: string; color: string }[] = [
+  // v1.64: the day's things to do — what WhatsApp's messages ask, and one's own
+  { to: '/todo', icon: IconChecklist, label: 'todo.title', hint: 'more.notesHint', color: 'teal' },
   // The workshop's own notes (v0.22), yellow as the iPhone's Notes; a job's notes stay on the job.
   { to: '/notes', icon: IconNotes, label: 'notes.title', hint: 'more.notesHint', color: 'yellow' },
   // v1.19.3: the shots of «＋» → «Камера», to pass on
@@ -65,6 +70,7 @@ export function MorePage() {
   const [transfer, setTransfer] = useState(false);
   const noteCount = useScreenLiveQuery(garageNoteCount, []);
   const shots = useScreenLiveQuery(snapCount, []);
+  const todo = useScreenLiveQuery(async () => todoCounts(await openTodos(), nowIso()).due, []);
   return (
     <>
       <PageHeader title={t('nav.more')} />
@@ -81,9 +87,9 @@ export function MorePage() {
             }
             title={t(l.label)}
             right={
-              (l.to === '/notes' && noteCount) || (l.to === '/snaps' && shots) ? (
+              (l.to === '/notes' && noteCount) || (l.to === '/snaps' && shots) || (l.to === '/todo' && todo) ? (
                 <Text c="dimmed" className="tnum" aria-hidden>
-                  {l.to === '/snaps' ? shots : noteCount}
+                  {l.to === '/snaps' ? shots : l.to === '/todo' ? todo : noteCount}
                 </Text>
               ) : l.to === '/whatsapp' ? (
                 // WhatsApp messages waiting to be read (v0.78) — drawn by itself (v0.80.2).

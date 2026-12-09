@@ -108,6 +108,7 @@ import { EMOJI, findEmoji, noteEmoji, recentEmoji, tokenBefore, wrapMark } from 
 import { ChatPicker } from './ChatPicker';
 import { forwardNote } from './forwardNote';
 import { KIND_ICON, Marked, Ticks } from './WaParts';
+import { takeJump } from '../../ui/waJump';
 
 /*
  * A chat of the garage's WhatsApp (v0.78; v0.84 — the brief «полировка встроенного WhatsApp», the owner: «интерфейс на 99 %
@@ -2419,7 +2420,10 @@ export function ChatThread({
       });
     };
     window.addEventListener('mg-wa-jump', on);
-    return () => window.removeEventListener('mg-wa-jump', on);
+    // v1.64: opened from a thing to do — at the message it came from (ui/waJump.ts), once the chat has its first messages
+    const left = takeJump(chatId);
+    const timer = left ? window.setTimeout(() => on(new CustomEvent('mg-wa-jump', { detail: left })), 600) : undefined;
+    return () => (window.removeEventListener('mg-wa-jump', on), window.clearTimeout(timer));
   }, [chatId, onQuote, t]);
   const onAgain = useCallback(
     (m: WaMessage) => {

@@ -1,0 +1,222 @@
+import { ActionIcon, Group, TextInput } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
+import { IconArrowBackUp, IconCheck, IconChecklist, IconChevronDown, IconCircle, IconCircleCheckFilled, IconPlus, IconRefresh, IconSettings, IconTrash } from '@tabler/icons-react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
+import { dayLong, dubaiDate, dubaiTime, dueShort, formatDate, nowIso, shiftDay } from '../../domain/dates';
+import { isLate, todoSections, type TodoSection } from '../../domain/todos';
+import type { Lang, Todo } from '../../domain/types';
+import { aiOn } from '../../services/ai';
+import { addTodo, allTodos, doneTodo, dropTodo, restoreTodo, seeTodos, undoneTodo } from '../../services/todos';
+import { sweepTodos } from '../../services/todoWatch';
+import { waCan } from '../../services/whatsapp';
+import { EmptyState, List, ListRow, PageHeader, undoToast } from '../../ui/components';
+import { Fold } from '../../ui/Fold';
+import { haptic } from '../../ui/haptics';
+import { useAction, useLang, useScreenLiveQuery } from '../../ui/hooks';
+import { SheetFor } from '../../ui/lazy';
+import { fromLine, TodoSheet } from './TodoSheet';
+
+const NONE: Todo[] = [];
+
+/** A thing's day and time as its row says it: its time today, «Завтра», a date; late — red. */
+function dueWord(x: Todo, lang: Lang, now: string, t: (k: string) => string): string {
+  const today = dubaiDate(now);
+  if (x.at) return dubaiDate(x.at) === today ? dubaiTime(x.at) : dueShort(x.at, lang, now);
+  if (!x.day) return '';
+  if (x.day === today) return '';
+  if (x.day === shiftDay(today, 1)) return t('todo.tomorrow');
+  return formatDate(x.day).slice(0, 5);
+}
+
+/** One thing: a round tick (done in a tap, with «Отменить»), its words, where it came from, its time; a swipe — done or off. */
+const TodoRow = memo(function TodoRow({ x, now, onOpen, onTick, onDrop }: { x: Todo; now: string; onOpen: (x: Todo) => void; onTick: (x: Todo) => void; onDrop: (x: Todo) => void }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const late = !x.doneAt && isLate(x, now);
+  const due = dueWord(x, lang, now, t);
+  const kind = x.kind === 'promise' || x.kind === 'self' ? t(`todo.kind.${x.kind}`) : '';
+  const sub = [kind, fromLine(x, lang, now)].filter(Boolean).join(' · ');
+  const fresh = !x.seenAt && x.kind !== 'hand' && !x.doneAt;
+  return (
+    <ListRow
+      left={
+        <ActionIcon variant="subtle" color={x.doneAt ? 'green' : 'gray'} size={34} radius="xl" className="todo-tick" aria-label={x.doneAt ? t('todo.undone') : t('todo.done')} aria-pressed={!!x.doneAt} onClick={(e) => (e.stopPropagation(), onTick(x))} data-todo-tick>
+          {x.doneAt ? <IconCircleCheckFilled size={26} /> : <IconCircle size={26} stroke={1.6} />}
+        </ActionIcon>
+      }
+      title={x.text}
+      subtitle={sub || undefined}
+      right={
+        due || fresh ? (
+          <span className="todo-end">
+            {fresh && <span className="todo-new" aria-label={t('todo.fresh')} />}
+            {due && (
+              <span className="todo-due tnum" data-late={late || undefined}>
+                {due}
+              </span>
+            )}
+          </span>
+        ) : undefined
+      }
+      dim={!!x.doneAt}
+      onClick={() => onOpen(x)}
+      leading={x.doneAt ? { label: t('todo.undone'), icon: IconArrowBackUp, color: 'gray', onCommit: () => onTick(x) } : { label: t('todo.done'), icon: IconCheck, color: 'green', onCommit: () => onTick(x) }}
+      trailing={{ label: t('todo.remove'), icon: IconTrash, color: 'red', onCommit: () => onDrop(x) }}
+    />
+  );
+});
+
+/**
+ * v1.64 — «Дела»: the day's things to do (the owner: «умный to do list дня из сообщений ватсапа… очень качественным»). What the
+ * garage's AI found in WhatsApp's messages — asked of the manager, promised by them, written to themselves — and their own typed
+ * ones: overdue, today (by its time, then the newest), later, done today. A tick — done; a swipe — done or taken off (each with
+ * «Отменить»); a tap — its sheet (words, day and time, the message it came from).
+ */
+export function TodoPage() {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const navigate = useNavigate();
+  const { run, busy } = useAction();
+  const todos = useScreenLiveQuery(() => allTodos(), []) ?? NONE;
+  // the time goes on: a thing's time passing makes it late without a write
+  const [now, setNow] = useState(nowIso);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(nowIso()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const sections = useMemo(() => todoSections(todos, now), [todos, now]);
+  const [open, setOpen] = useState<{ x?: Todo } | null>(null);
+  const [showLater, setShowLater] = useState(true);
+  const [showDone, setShowDone] = useState(false);
+  const [text, setText] = useState('');
+  const field = useRef<HTMLInputElement>(null);
+
+  // the new ones are marked a moment, then they are «seen» (on every device)
+  const fresh = todos.filter((x) => !x.seenAt && x.kind !== 'hand' && !x.doneAt && !x.goneAt).map((x) => x.id);
+  const freshKey = fresh.join('|');
+  useEffect(() => {
+    if (!freshKey) return;
+    const timer = window.setTimeout(() => void seeTodos(freshKey.split('|')), 2500);
+    return () => window.clearTimeout(timer);
+  }, [freshKey]);
+
+  const add = () =>
+    text.trim() &&
+    run(async () => {
+      await addTodo(text);
+      setText('');
+      haptic('success');
+      field.current?.focus();
+    });
+  const tick = (x: Todo) =>
+    void run(async () => {
+      if (x.doneAt) {
+        await undoneTodo(x.id);
+        haptic('light');
+        return;
+      }
+      const before = await doneTodo(x.id);
+      haptic('success');
+      undoToast(t('todo.doneToast'), t('common.undo'), () => void restoreTodo(before));
+    });
+  const drop = (x: Todo) =>
+    void run(async () => {
+      const before = await dropTodo(x.id);
+      haptic('light');
+      undoToast(t('todo.removed'), t('common.undo'), () => void restoreTodo(before));
+    });
+  const check = () =>
+    run(async () => {
+      const n = await sweepTodos({ now: true });
+      notifications.show({ message: n ? t('todo.checked', { count: n }) : t('todo.checkedNone') });
+    });
+
+  const title = (k: TodoSection, n: number) => (
+    <span className="group-title todo-section" data-todo-section={k}>
+      {t(`todo.section.${k}`)} <span className="count">{n}</span>
+    </span>
+  );
+  const rows = (list: Todo[]) => (
+    <List animate>
+      {list.map((x) => (
+        <TodoRow key={x.id} x={x} now={now} onOpen={(y) => setOpen({ x: y })} onTick={tick} onDrop={drop} />
+      ))}
+    </List>
+  );
+  const can = waCan() && aiOn();
+  return (
+    <>
+      <PageHeader
+        title={t('todo.title')}
+        eyebrow={dayLong(now, lang)}
+        right={
+          <Group gap="xs" wrap="nowrap">
+            {can && (
+              <ActionIcon variant="default" size={40} radius="xl" aria-label={t('todo.check')} loading={busy} onClick={() => void check()} data-todo-check>
+                <IconRefresh size={21} stroke={1.9} />
+              </ActionIcon>
+            )}
+            <ActionIcon variant="default" size={40} radius="xl" aria-label={t('todo.settings')} data-route="/whatsapp/auto" onClick={() => navigate('/whatsapp/auto')} data-todo-settings>
+              <IconSettings size={21} stroke={1.9} />
+            </ActionIcon>
+          </Group>
+        }
+      />
+      <div className="todo-page" data-todo-page>
+        <TextInput
+          ref={field}
+          className="todo-add"
+          aria-label={t('todo.addLabel')}
+          placeholder={t('todo.add')}
+          value={text}
+          onChange={(e) => setText(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void add();
+            }
+          }}
+          leftSection={<IconPlus size={20} stroke={2.2} />}
+          rightSection={
+            text.trim() ? (
+              <ActionIcon variant="filled" size={30} radius="xl" aria-label={t('todo.addLabel')} onClick={() => void add()} data-todo-add>
+                <IconCheck size={18} stroke={2.6} />
+              </ActionIcon>
+            ) : undefined
+          }
+          enterKeyHint="done"
+          autoComplete="off"
+          maxLength={200}
+          data-todo-field
+        />
+        {sections.length ? (
+          sections.map(({ key, list }) =>
+            key === 'later' || key === 'done' ? (
+              <div key={key}>
+                <button type="button" className="todo-fold-head" onClick={() => (key === 'later' ? setShowLater((v) => !v) : setShowDone((v) => !v))} aria-expanded={key === 'later' ? showLater : showDone} data-todo-fold={key}>
+                  {title(key, list.length)}
+                  <IconChevronDown className="todo-chev" size={18} stroke={2.2} aria-hidden />
+                </button>
+                <Fold open={key === 'later' ? showLater : showDone}>{rows(list)}</Fold>
+              </div>
+            ) : (
+              <div key={key}>
+                {title(key, list.length)}
+                {rows(list)}
+              </div>
+            ),
+          )
+        ) : (
+          <EmptyState icon={IconChecklist} title={t('todo.none')}>
+            {can ? t('todo.noneNote') : waCan() ? t('todo.noAi') : undefined}
+          </EmptyState>
+        )}
+      </div>
+      <SheetFor value={open} keyboard={(v) => !v.x}>
+        {(v, o) => <TodoSheet opened={o} onClose={() => setOpen(null)} todo={v.x ? (todos.find((y) => y.id === v.x!.id) ?? v.x) : undefined} />}
+      </SheetFor>
+    </>
+  );
+}

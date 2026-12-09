@@ -229,6 +229,30 @@ ${earlier.length ? `Said before (already noted — for the context only):\n${ear
 ${lines.map((l) => `  ${l}`).join('\n')}
 Keep only what matters for a job and is worth remembering: what the customer reports or asks (symptoms, noises, lights, what to do or not do), what they agree to or refuse, prices, discounts and payment said, when they bring or collect the car or pay, what the garage promised (when it is ready, what it costs), places and times, complaints. Not greetings, thanks, "ok", stickers; not the garage's own estimate, invoice or reminder texts (the job has them) — only the customer's answer to them.
 For each such subject: job — the number of the job it is about (one job — what is about their car is that job; several — only when the car, the plate, the parts or the talk tie it to one); "none" — nothing worth keeping, or it cannot be tied to one job. note — in ${lang === 'en' ? 'English' : 'Russian'}, one to four short lines: who said what, what was decided or promised, the numbers and prices said. photos — the ids of the photos that belong to it (the car, a damage, a dashboard, a document). messages — the ids of the new messages it covers. Never guess a job; nothing worth keeping — no subjects. ${DATA}`,
+  // v1.64 (the owner: «умный to do list дня из сообщений ватсапа, не важно это рабочий или личный — любое сообщение, которое
+  // говорит делать что-то (независимо от языка), ИИ должен его обработать и добавить в to do list… очень качественным»): the
+  // manager's things to do read off the new messages of their chats — asked of them, promised by them, noted to themselves;
+  // what is done, called off or moved of the things already on the list.
+  todo: (chats, lang, today, weekday, time) =>
+    `You keep the to-do list of a busy person — the manager of a car repair garage in Dubai — read off their WhatsApp. "Me" is the manager. Their chats are work ones (customers, suppliers, mechanics, the boss, the garage's groups) and personal ones (family, friends); people write in any language — Russian, Tajik, Uzbek, English, Arabic, Hindi/Urdu — often mixed, with slang and typos; a voice message is written down as (voice) …. Now: ${weekday} ${today}, ${time} (Dubai).
+${chats
+  .map(
+    (c) => `
+CHAT ${c.key}: ${c.kind === 'self' ? "the manager's chat with themselves (notes to self)" : `${c.kind === 'group' ? 'group' : 'chat with'} «${c.name}»`}${c.role ? ` — ${c.role}` : ''}
+${c.earlier.length ? `Before (already read — for the context only):\n${c.earlier.map((l) => `  ${l}`).join('\n')}\n` : ''}NEW messages (oldest first, each with its id in brackets):
+${c.lines.map((l) => `  ${l}`).join('\n')}
+${c.open.length ? `Already on the list from this chat:\n${c.open.map((o) => `  ${o.t}: ${o.text}${o.day ? ` (${o.day}${o.time ? ` ${o.time}` : ''})` : ''}`).join('\n')}` : 'Already on the list from this chat: nothing.'}`,
+  )
+  .join('\n')}
+
+Answer every chat by its key ("chat": "c1", "c2"… — as after CHAT above, not its name). For each chat find every thing the MANAGER has to do because of its NEW messages:
+- someone asks or tells the manager to do something — send, call, buy, bring, pick up, pay, transfer, check, book, prepare, find out, reply with something, come, remind, fix (kind "ask");
+- the manager promised, agreed or said they will do something («I'll send it tomorrow», «ок, позвоню», «сделаю», «завтра скину», «I will check and tell you») (kind "promise");
+- in the chat with themselves — every thing written there to do, buy or remember (kind "self").
+Not the manager's to-do: a thing asked of somebody else (in a group — only what is asked of the manager by name, in a reply to the manager's message, or of everybody when it clearly falls to the manager; «Ali, wash the car» is Ali's); what someone else will do for the manager (they only wait for it); a question already answered in the talk; a thing already done in these messages («sent ✅», «оплатил»); news, jokes, greetings, thanks, "ok", stickers, ads, forwarded promotions and chain messages; the garage's own automatic texts (an estimate, an invoice, a reminder the garage's app sent).
+Each thing: text — in ${lang === 'en' ? 'English' : 'Russian'}, one short line that starts with the verb and says all the manager needs without opening the chat: what, to whom or for whom, the thing itself (the car, the part, the sum, the place, the document) — ${lang === 'en' ? '"Send Ahmed the invoice for the Camry", "Call mum", "Buy 2 cans of 5W-30 oil", "Transfer 500 AED to Rustam"' : '«Отправить Ахмеду инвойс за Camry», «Позвонить маме», «Купить 2 канистры масла 5W-30», «Перевести Рустаму 500 AED»'}; never just "reply to the message" when the message says what is wanted — say what. kind — "ask", "promise" or "self". from — the id of the NEW message it comes from. who — the person it is for or from, by their name in the chat ("" in the chat with themselves). day — the day it is due when the words say or clearly mean one («today», «tomorrow», «on Friday», «by the evening» — that day, «next week» — its Monday), as YYYY-MM-DD counted from the day of that message; "" when no day is said. time — HH:MM, 24 h, when a time is said («at 5» in an afternoon talk — 17:00), else "". sure — 0..1 that it really is the manager's to do. One thing once (asked three times — one thing); different things in one message — each its own.
+For the things already on the list from that chat: never write them again; done — their ids (t1…) the new messages say are done, by the manager or by them («sent», «got it, thanks», «оплатил», «получил»); gone — those called off or no longer needed («не надо», «cancel», «I found it myself»); moved — those whose day or time the new messages change ({t, day, time}).
+A chat with nothing for the manager to do — no things. ${DATA}`,
   // v1.10.2 (the owner: «один поставщик сказал not have, но приложение не пошло дальше… должно понимать контекст… искусственный
   // интеллект должен всё это анализировать и по очерёдности идти дальше по поставщикам»): where a supplier's words since a
   // request leave each of its parts — the queue of suppliers asked in turn goes on by it.
@@ -1402,6 +1426,68 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
      * job (what they report, agree, refuse, promise; prices and times said); never «garage». Kept by its words.
      */
     client: (q) => talkNotes(q, 'client'),
+    /**
+     * v1.64: the manager's things to do off the new messages of a few chats (work and personal) — asked of them, promised by
+     * them, noted to themselves — and the things already on the list a later word says are done, called off or moved. The
+     * answer in the order the chats came. The chats' words (personal ones too) are never kept on disk: the same question within
+     * a few hours (another device) — from this server's memory only (`briefly`).
+     */
+    async todo({ chats = [], lang = 'ru' } = {}) {
+      const str = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+      const cs = (Array.isArray(chats) ? chats : []).slice(0, 8).map((c, k) => ({
+        key: `c${k + 1}`,
+        name: str(c?.name, 80),
+        kind: c?.kind === 'group' || c?.kind === 'self' ? c.kind : 'person',
+        role: str(c?.role, 100),
+        lines: (Array.isArray(c?.lines) ? c.lines : []).slice(-60).map((l) => str(l, 800)).filter(Boolean),
+        earlier: (Array.isArray(c?.earlier) ? c.earlier : []).slice(-8).map((l) => str(l, 300)).filter(Boolean),
+        open: (Array.isArray(c?.open) ? c.open : []).slice(0, 15).map((o, j) => ({ t: `t${j + 1}`, text: str(o?.text, 160), day: /^\d{4}-\d{2}-\d{2}$/.test(String(o?.day ?? '')) ? o.day : '', time: /^\d{1,2}:\d{2}$/.test(String(o?.time ?? '')) ? o.time : '' })),
+      }));
+      if (!cs.some((c) => c.lines.length)) throw httpError(400, 'nothing to read');
+      const lng = lang === 'en' ? 'en' : 'ru';
+      const dubai = new Date(now() + 4 * 3600_000);
+      const today = dubai.toISOString().slice(0, 10);
+      const time = dubai.toISOString().slice(11, 16);
+      const weekday = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][dubai.getUTCDay()];
+      return briefly(`todo:2:${hashOf(JSON.stringify([cs, lng, today]))}`, 'todo', async () => {
+        const item = { type: 'object', properties: { text: { type: 'string' }, kind: { type: 'string', enum: ['ask', 'promise', 'self'] }, from: { type: 'string' }, who: { type: 'string' }, day: { type: 'string' }, time: { type: 'string' }, sure: { type: 'number' } }, required: ['text', 'kind', 'from', 'who', 'day', 'time', 'sure'] };
+        const one = {
+          type: 'object',
+          properties: {
+            chat: { type: 'string' },
+            todos: { type: 'array', items: item },
+            done: { type: 'array', items: { type: 'string' } },
+            gone: { type: 'array', items: { type: 'string' } },
+            moved: { type: 'array', items: { type: 'object', properties: { t: { type: 'string' }, day: { type: 'string' }, time: { type: 'string' } }, required: ['t', 'day', 'time'] } },
+          },
+          required: ['chat', 'todos', 'done', 'gone', 'moved'],
+        };
+        const { value } = await json(P.todo(cs.filter((c) => c.lines.length), lng, today, weekday, time), { type: 'object', properties: { chats: { type: 'array', items: one } }, required: ['chats'] }, { kind: 'todo', thinking: 'low', timeout: 90_000, maxOut: 4096 });
+        // each answer to its chat: by its key; a model that named the chat instead — by its name; one chat asked — the one answer
+        const said = Array.isArray(value.chats) ? value.chats : [];
+        const asked = cs.filter((c) => c.lines.length);
+        const answerOf = (c) =>
+          said.find((a) => str(a?.chat, 12).toLowerCase().replace(/^chats*/, '') === c.key) ??
+          said.find((a) => c.name && str(a?.chat, 80).toLowerCase() === c.name.toLowerCase()) ??
+          (asked.length === 1 && said.length === 1 && asked[0] === c ? said[0] : undefined);
+        const list = (v) => (Array.isArray(v) ? v : []);
+        return {
+          chats: cs.map((c) => {
+            const a = answerOf(c) ?? {};
+            return {
+              chat: c.key,
+              todos: list(a.todos)
+                .slice(0, 12)
+                .map((x) => ({ text: str(x?.text, 200), kind: ['ask', 'promise', 'self'].includes(x?.kind) ? x.kind : 'ask', from: str(x?.from, 8), who: str(x?.who, 60), day: str(x?.day, 10), time: str(x?.time, 5), sure: Math.max(0, Math.min(1, Number(x?.sure) || 0)) }))
+                .filter((x) => x.text && x.from),
+              done: list(a.done).map((t) => str(t, 4)).filter((t) => /^t\d+$/.test(t)),
+              gone: list(a.gone).map((t) => str(t, 4)).filter((t) => /^t\d+$/.test(t)),
+              moved: list(a.moved).map((m) => ({ t: str(m?.t, 4), day: str(m?.day, 10), time: str(m?.time, 5) })).filter((m) => /^t\d+$/.test(m.t)),
+            };
+          }),
+        };
+      });
+    },
 
     /**
      * v1.10.2: where a supplier's words since a request leave each of its parts — has · no · checking · question · none

@@ -7,7 +7,7 @@ import { accountDue, billingOf, payDayOf } from '../domain/debts';
 import { activeInvoice } from '../domain/invoice';
 import { declinedLines, DECLINED_DAYS, DECLINED_UNTIL, FOLLOW_UP_DAYS, mondayOf, SERVICE_DAYS, SERVICE_UNTIL, todayTasks, type OpenJob, type PastJob, type ServiceCarDue, type StatementDue, type Task } from '../domain/today';
 import { loadServicePlan, noticeTo, serviceChecks, serviceSaid, untold, type CarService } from './regularService';
-import type { Customer, Lang, Order, Reminder, Vehicle } from '../domain/types';
+import type { Customer, Lang, Order, Reminder, Todo, Vehicle } from '../domain/types';
 import { formatKm } from '../domain/odometer';
 import { serviceForecast, SERVICE_MIN_DAYS, type KmPoint, type ServiceForecast } from '../domain/serviceDue';
 import type { SimpleTemplate } from './messages';
@@ -110,7 +110,7 @@ export async function loadPast(now = nowIso()): Promise<{ past: PastJob[]; vehic
  * by the notifications' plan (services/notify.ts): 0, a thing is listed as soon as it is so (how long to wait before
  * saying it is the notification's own rule).
  */
-export function tasksFor(bundles: OrderBundle[], past: Awaited<ReturnType<typeof loadPast>> | undefined, now = nowIso(), reminders: Reminder[] = [], warnHours?: number, waiting: WaitingIn[] = waitingNow()): Task[] {
+export function tasksFor(bundles: OrderBundle[], past: Awaited<ReturnType<typeof loadPast>> | undefined, now = nowIso(), reminders: Reminder[] = [], warnHours?: number, waiting: WaitingIn[] = waitingNow(), todos: Todo[] = []): Task[] {
   const s = bundles[0]?.settings;
   return todayTasks({
     open: bundles.filter((b) => !b.order.archivedAt).map(openJobOf),
@@ -123,6 +123,8 @@ export function tasksFor(bundles: OrderBundle[], past: Awaited<ReturnType<typeof
     ...(past?.statements ? { statements: past.statements } : {}),
     // v1.49 (AI audit Н11): customers who wait for an answer in WhatsApp
     waiting,
+    // v1.64: the day's things to do (from WhatsApp, or typed)
+    todos,
     now,
   });
 }

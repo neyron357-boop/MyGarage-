@@ -40,6 +40,12 @@ function onlyAcks(p: string): boolean {
   return true;
 }
 
+/** Words that say nothing by themselves (v1.64): empty, a thank-you, «ok», a greeting — nothing else in them. */
+export function justAcks(text: string): boolean {
+  const p = plain(text ?? '');
+  return !p || onlyAcks(p);
+}
+
 /** A customer's message that says something: a voice, a photo, a video, a file, a place — or words beyond a thank-you. */
 export function saysSomething(m: Pick<WaMessage, 'type' | 'text'>): boolean {
   const kind = kindOf(m.type);

@@ -38,6 +38,7 @@ import { createMyReply } from './myReply.mjs';
  *        /api/ai/complaint {audio | text, car} — the customer's complaint said in Russian, for the job card in English (v1.55)
  *        /api/ai/vin-photo {image, kind}  — a VIN read off its photo (a plate, a label, the Mulkiya) by two models (v1.55)
  *        /api/ai/suppliers {car, parts, list, lang} — the suppliers a job's request goes to first (v1.47)
+ *        /api/ai/todo {chats, lang}       — the manager's things to do off a few chats' new messages (v1.64)
  *        /api/ai/group, /api/ai/client {jobs, lines, earlier, lang, photos, who?} — the work group's talk (v1.12), a
  *                                         customer's chat (v1.14) into the jobs' notes
  *                                         (audit 27/11; neither kept — the chat's words are never stored)
@@ -345,7 +346,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
         }
         if (req.method === 'POST') {
           // A receipt comes as a picture (v0.50): up to 8 MB; the other questions are a few lines.
-          const body = await readJson(req, parts[2] === 'receipt' ? 8 * 1024 * 1024 : parts[2] === 'car' ? 2 * 1024 * 1024 : parts[2] === 'request' ? 10 * 1024 * 1024 : parts[2] === 'lines' || parts[2] === 'complaint' || parts[2] === 'dictate' ? 6 * 1024 * 1024 : parts[2] === 'group' || parts[2] === 'client' || parts[2] === 'story' ? 256 * 1024 : parts[2] === 'suppliers' || parts[2] === 'my-reply' ? 64 * 1024 : 16 * 1024);
+          const body = await readJson(req, parts[2] === 'receipt' ? 8 * 1024 * 1024 : parts[2] === 'car' ? 2 * 1024 * 1024 : parts[2] === 'request' ? 10 * 1024 * 1024 : parts[2] === 'lines' || parts[2] === 'complaint' || parts[2] === 'dictate' ? 6 * 1024 * 1024 : parts[2] === 'group' || parts[2] === 'client' || parts[2] === 'story' || parts[2] === 'todo' ? 256 * 1024 : parts[2] === 'suppliers' || parts[2] === 'my-reply' ? 64 * 1024 : 16 * 1024);
           ai.allow(device.id);
           // v1.48 (audit У1): what a device did with the AI's work — numbers by kind (taken, undone, edited), nothing else.
           if (parts[2] === 'trust') return send(res, 200, ai.trust(body));
@@ -371,6 +372,8 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
             return send(res, 200, await myReply.write(body));
           }
           if (parts[2] === 'roles') return send(res, 200, await ai.roles(body));
+          // v1.64: the manager's things to do off the new messages of a few chats (work and personal).
+          if (parts[2] === 'todo') return send(res, 200, await ai.todo(body));
           // v1.47: the suppliers a job's request goes to first — the rules' list weighed by the AI.
           if (parts[2] === 'suppliers') return send(res, 200, await ai.suppliers(body));
           // v0.90: a customer's request in WhatsApp — the car and what is asked.

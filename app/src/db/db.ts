@@ -32,6 +32,7 @@ import type {
   JobTemplate,
   Lender,
   Reminder,
+  Todo,
   Media,
   MediaBlob,
   MessageLog,
@@ -217,6 +218,10 @@ export const SCHEMA_STEPS: readonly Record<string, string>[] = [
   {
     clientLinks: 'id, vehicleId, customerId, _t',
   },
+  // v18 (v1.64): the day's things to do from WhatsApp's messages (and typed) — a new table only (a chat's own by `from.chat`).
+  {
+    todos: 'id, from.chat, _t',
+  },
 ];
 /** The schema now: every table with its indexes as the last step that named it left them. */
 export const SCHEMA_NOW: Record<string, string> = Object.assign({}, ...SCHEMA_STEPS);
@@ -275,6 +280,8 @@ export class GarageDB extends Dexie {
   /** v1.25: the staff positions of the garage's own, and the app's renamed or taken out (services/payroll.ts). */
   positions!: Table<StaffPosition, string>;
   clientLinks!: Table<ClientLink, string>;
+  /** v1.64: the day's things to do — the AI's from WhatsApp's messages and the manager's own (services/todos.ts). */
+  todos!: Table<Todo, string>;
   /** Invoices given before this app, read off their PDFs (v0.45): the customer's reports read them, money here does not. */
   historyInvoices!: Table<HistoryInvoice, string>;
   /** The rows of the monthly summaries that came with them (v0.45): the garage's own check. */

@@ -5,6 +5,7 @@ import {
   IconCash,
   IconChartBar,
   IconChevronRight,
+  IconChecklist,
   IconNote,
   IconPhotoVideo,
   IconPackage,
@@ -94,6 +95,8 @@ export function DeskPalette({ opened, onClose }: { opened: boolean; onClose: () 
     action('customers', IconUsers, 'cyan', t('nav.customers'), go('/customers')),
     action('parts', IconPackage, 'orange', t('nav.parts'), go('/parts')),
     action('suppliers', IconTruck, 'grape', t('nav.suppliers'), go('/parts?tab=suppliers')),
+    // v1.64: the day's things to do
+    action('todo', IconChecklist, 'teal', t('todo.title'), go('/todo')),
     action('note', IconNote, 'yellow', t('notes.title'), go('/notes')),
     action('snaps', IconPhotoVideo, 'grape', t('snaps.title'), go('/snaps')),
     action('settings', IconSettings, 'gray', t('nav.settings'), go('/settings')),

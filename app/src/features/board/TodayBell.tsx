@@ -10,6 +10,7 @@ import {
   IconCalendarEvent,
   IconCash,
   IconCheck,
+  IconChecklist,
   IconChevronRight,
   IconClock,
   IconDroplet,
@@ -34,11 +35,13 @@ import { dubaiDate, dubaiTime, formatDate, hoursBetween, monthLong, shortDuratio
 import { itemTitle } from '../../domain/items';
 import { formatKm } from '../../domain/odometer';
 import { CUSTOMER_KINDS, type Task, type TaskKind } from '../../domain/today';
-import type { Customer, Reminder, Supplier } from '../../domain/types';
+import type { Customer, Reminder, Supplier, Todo } from '../../domain/types';
 import { simpleMessage } from '../../services/messages';
 import type { OrderBundle } from '../../services/orders';
 import { setBadge } from '../../services/push';
 import { doneReminder, openReminders, restoreReminder } from '../../services/reminders';
+import { doneTodo, openTodos, restoreTodo } from '../../services/todos';
+import { fromLine, TodoSheet } from '../todo/TodoSheet';
 import { customerMessage, loadPast, tasksFor } from '../../services/today';
 import { askServiceNotice, noticeTo } from '../../services/regularService';
 import { markCustomerDone, writeAllToday, type TodayMessage } from '../../services/todayBatch';
@@ -59,6 +62,7 @@ import { StatementSheet } from '../money/Statement';
 
 const NONE: Supplier[] = [];
 const NO_REMINDERS: Reminder[] = [];
+const NO_TODOS: Todo[] = [];
 
 /** Each kind of «Сегодня» as its symbol and colour (the notifications' settings show the same — features/notify). */
 export const TASK_META: Record<TaskKind, { icon: Icon; color: string }> = {
@@ -81,6 +85,8 @@ export const TASK_META: Record<TaskKind, { icon: Icon; color: string }> = {
   reply: { icon: IconMessageQuestion, color: 'green' },
   // v1.58: Monday — a company's statement of the month to its group
   statement: { icon: IconFileInvoice, color: 'indigo' },
+  // v1.64: a thing to do of the day — from a WhatsApp message (AI), or typed
+  todo: { icon: IconChecklist, color: 'teal' },
 };
 const META = TASK_META;
 
@@ -112,6 +118,9 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
   // The manager's own reminders (v0.74): due here from their day, until done.
   const reminders = useScreenLiveQuery(() => openReminders(), [], 600, 600) ?? NO_REMINDERS;
   const [reminder, setReminder] = useState<{ r?: Reminder } | null>(null);
+  // v1.64: the day's things to do (from WhatsApp, or typed) — those due today, without a day, and the late ones
+  const todos = useScreenLiveQuery(() => openTodos(), [], 600, 600) ?? NO_TODOS;
+  const [todo, setTodo] = useState<Todo | null>(null);
   // A notification tapped (v0.74) opens the app at «Сегодня»: `#/?today=1` — the list, the address clean again.
   const [params, setParams] = useSearchParams();
   useEffect(() => {
@@ -126,7 +135,7 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
   const [leaving, setLeaving] = useState<Set<string>>(() => new Set());
   // v1.49: the customers who wait for an answer, as WhatsApp's chats say it now (services/customerWaiting.ts)
   const waiting = useSyncExternalStore(subscribeWaiting, waitingNow, waitingNow);
-  const all = useMemo(() => tasksFor(bundles, past, undefined, reminders, undefined, waiting), [bundles, past, reminders, waiting]);
+  const all = useMemo(() => tasksFor(bundles, past, undefined, reminders, undefined, waiting, todos), [bundles, past, reminders, waiting, todos]);
   const tasks = useMemo(() => all.filter((x) => !snoozed[x.key] && !leaving.has(x.key)), [all, snoozed, leaving]);
   const late = tasks.some((x) => x.late);
   // The number on the bell and the app's icon (v0.99, audit Д26): what is late and the cars' own things — not the calls to
@@ -186,6 +195,8 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
         return t('today.reply', { who: task.who || t('today.someone'), time: shortDuration(hoursBetween(task.at), lang) });
       case 'statement':
         return t('today.statement', { month: monthLong(task.month ?? '', lang), n: task.count ?? 0 });
+      case 'todo':
+        return task.text ?? '';
     }
   };
 
@@ -270,6 +281,13 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
   /** A reminder done from the list (a repeating one moves on to its next time), with «Отменить». */
   const done = (task: Task) =>
     run(async () => {
+      // v1.64: a thing to do — done, with «Отменить»
+      if (task.todoId) {
+        const was = await doneTodo(task.todoId);
+        haptic('success');
+        undoToast(t('todo.doneToast'), t('common.undo'), () => void restoreTodo(was));
+        return;
+      }
       if (!task.reminderId) return;
       const before = await doneReminder(task.reminderId);
       haptic('success');
@@ -277,6 +295,8 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
     });
   const go = (task: Task) => {
     if (task.kind === 'reminder') return setReminder({ r: reminders.find((r) => r.id === task.reminderId) });
+    // v1.64: a thing to do — its sheet (its words, its day, the message it came from)
+    if (task.kind === 'todo') return setTodo(todos.find((x) => x.id === task.todoId) ?? null);
     setOpen(false);
     // v1.49: the customer's chat — their words, the answer, «Черновик ответа» above the field
     if (task.kind === 'reply' && task.chat) return navigate(chatPath(task.chat));
@@ -343,6 +363,17 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
                         <span className="today-note-who">{task.text ? `«${task.text}»` : t('today.replyVoice')}</span>
                       </span>
                     )}
+                    {/* v1.64: a thing to do — where it came from («Ahmed · 14:20»), its time */}
+                    {task.kind === 'todo' && (() => {
+                      const x = todos.find((y) => y.id === task.todoId);
+                      const kind = x && (x.kind === 'promise' || x.kind === 'self') ? t(`todo.kind.${x.kind}`) : '';
+                      const sub = [kind, x ? fromLine(x, lang) : '', task.timed ? dubaiTime(task.at) : ''].filter(Boolean).join(` ·${NBSP}`);
+                      return sub ? (
+                        <span className="today-note-sub" data-today-todo>
+                          <span className="today-note-who">{sub}</span>
+                        </span>
+                      ) : null;
+                    })()}
                     {task.kind === 'statement' && (
                       <span className="today-note-sub" data-today-statement>
                         <span className="today-note-who">{[whoOf(task), customerOf(task)?.waGroup?.name].filter((x): x is string => !!x).map(keepTogether).join(` ·${NBSP}`)}</span>
@@ -356,7 +387,7 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
                       </span>
                     )}
                   </span>
-                  {task.kind !== 'reminder' && !isCustomer(task) && (
+                  {task.kind !== 'reminder' && task.kind !== 'todo' && !isCustomer(task) && (
                     <ActionIcon variant="subtle" color="gray" size={34} radius="xl" aria-label={t('today.snooze')} onClick={(e) => (e.stopPropagation(), setSnoozing(task))} data-today-snooze>
                       <IconClockPause size={18} />
                     </ActionIcon>
@@ -367,8 +398,8 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
                       <Money fils={task.amountFils} c="red.7" fw={600} />
                       <IconChevronRight size={18} color="var(--app-label-3)" aria-hidden />
                     </span>
-                  ) : task.kind === 'reminder' ? (
-                    <ActionIcon variant="light" color="green" size={34} radius="xl" aria-label={t('reminder.done')} onClick={(e) => (e.stopPropagation(), void done(task))} data-reminder-tick>
+                  ) : task.kind === 'reminder' || task.kind === 'todo' ? (
+                    <ActionIcon variant="light" color="green" size={34} radius="xl" aria-label={t('reminder.done')} onClick={(e) => (e.stopPropagation(), void done(task))} {...(task.kind === 'todo' ? { 'data-todo-tick': '' } : { 'data-reminder-tick': '' })}>
                       <IconCheck size={18} stroke={2.6} />
                     </ActionIcon>
                   ) : task.kind === 'reply' ? (
@@ -391,13 +422,20 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
           <EmptyState icon={IconBell} title={t('today.none')} />
         )}
 
-        {/* A reminder of the manager's own, set where the day's things are seen (v0.74). */}
-        <button type="button" className="today-add" onClick={() => setReminder({})} data-today-remind>
-          <IconPlus size={18} stroke={2.4} aria-hidden />
-          {t('reminder.add')}
-        </button>
+        {/* A reminder of the manager's own, set where the day's things are seen (v0.74); v1.64 — the day's things to do, all of them. */}
+        <div className="today-adds">
+          <button type="button" className="today-add" onClick={() => setReminder({})} data-today-remind>
+            <IconPlus size={18} stroke={2.4} aria-hidden />
+            {t('reminder.add')}
+          </button>
+          <button type="button" className="today-add" data-route="/todo" onClick={() => (setOpen(false), navigate('/todo'))} data-today-todos>
+            <IconChecklist size={18} stroke={2.2} aria-hidden />
+            {t('todo.all')}
+          </button>
+        </div>
       </Modal>
       <SheetFor value={reminder} keyboard>{(v, o) => <ReminderSheet opened={o} onClose={() => setReminder(null)} reminder={v.r} />}</SheetFor>
+      <SheetFor value={todo}>{(x, o) => <TodoSheet opened={o} onClose={() => setTodo(null)} todo={x} />}</SheetFor>
       <SheetFor value={snoozing}>
         {(task, o) => (
           <Modal opened={o} onClose={() => setSnoozing(null)} title={t('today.snooze')}>

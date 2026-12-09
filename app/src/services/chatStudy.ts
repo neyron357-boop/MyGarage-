@@ -142,6 +142,17 @@ export async function keepNotesThrough(chat: string, t: number): Promise<void> {
   if (t > was) await keep(chat, { notesThrough: t });
 }
 
+/** v1.64: where its messages were read for the day's things to do (ms; none — never). */
+export async function todoThroughOf(chat: string): Promise<number | undefined> {
+  return (await db.chatFacts.get(chat))?.todoThrough;
+}
+
+/** v1.64: its messages read for the day's things to do up to this one's time (never back). */
+export async function keepTodoThrough(chat: string, t: number, phone = ''): Promise<void> {
+  const fact = await db.chatFacts.get(chat);
+  if (t > (fact?.todoThrough ?? 0)) await keep(chat, { todoThrough: t, ...(!fact && phone ? { phone } : {}) });
+}
+
 /* ---------- One chat ---------- */
 
 /** Its kept record, changed by `patch` (read and written at once — another device's makes by hand are not lost). */

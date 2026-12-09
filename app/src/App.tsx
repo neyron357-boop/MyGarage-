@@ -7,6 +7,7 @@ import {
   IconBell,
   IconBrandWhatsapp, IconCalendarCheck,
   IconCash,
+  IconChecklist,
   IconChartBar,
   IconExternalLink,
   IconInfoCircle,
@@ -43,6 +44,7 @@ import { StaffPage } from './features/money/StaffPage';
 import { JobPage } from './features/job/JobPage';
 import { MorePage } from './features/more/MorePage';
 import { GarageNotesPage } from './features/more/GarageNotes';
+import { TodoPage } from './features/todo/TodoPage';
 import { SnapsPage } from './features/more/Snaps';
 import { NotifyPage } from './features/notify/NotifyPage';
 import { NewOrderPage } from './features/orders/NewOrderPage';
@@ -122,6 +124,8 @@ function AppRoutes({ location }: { location: Location }) {
       <Route path="/notes" element={<GarageNotesPage />} />
       {/* v1.19.3: the shots of «＋» → «Камера» */}
       <Route path="/snaps" element={<SnapsPage />} />
+      {/* v1.64: the day's things to do — from WhatsApp's messages (AI) and typed */}
+      <Route path="/todo" element={<TodoPage />} />
       <Route path="/notify" element={<NotifyPage />} />
       {/* v0.78: the garage's WhatsApp — its chats, a chat, its setup (the server is a linked device of the account). */}
       <Route path="/whatsapp" element={<WhatsAppPage />} />
@@ -163,6 +167,8 @@ const NAV_GROUPS = [
     key: 'nav.groupWork',
     items: [
       { to: '/', icon: IconLayoutKanban, key: 'nav.board', end: true },
+      // v1.64: the day's things to do
+      { to: '/todo', icon: IconChecklist, key: 'todo.title' },
       { to: '/customers', icon: IconUsers, key: 'nav.customers' },
       // v1.16: the cars' regular services due
       { to: '/service', icon: IconCalendarCheck, key: 'service.title' },

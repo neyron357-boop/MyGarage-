@@ -20,7 +20,8 @@ function shapeOf(idb: IDBDatabase): Record<string, string> {
 
 describe('v1.13: the schema given to Dexie once, as the sum of its steps', () => {
   it('the sum is the last word of every step on each table', () => {
-    expect(SCHEMA_VERSION).toBe(17);
+    expect(SCHEMA_VERSION).toBe(18);
+    expect(SCHEMA_NOW.todos).toBe('id, from.chat, _t');
     expect(SCHEMA_NOW.positions).toBe('id, code, _t');
     expect(SCHEMA_NOW.clientLinks).toBe('id, vehicleId, customerId, _t');
     expect(SCHEMA_NOW.stock).toBe('id, name, make, _t');

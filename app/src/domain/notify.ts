@@ -18,7 +18,7 @@ import type { Reminder } from './types';
  */
 
 /** Every kind of «Сегодня» can be notified of. In the order the settings and the summary show them. */
-export const NOTIFY_KINDS: TaskKind[] = ['answer', 'order', 'pickup', 'promised', 'booked', 'collect', 'outsource', 'returnBy', 'debt', 'reminder', 'followUp', 'service', 'declined', 'bookedTomorrow', 'mulkiya', 'reply', 'statement'];
+export const NOTIFY_KINDS: TaskKind[] = ['answer', 'order', 'pickup', 'promised', 'booked', 'collect', 'outsource', 'returnBy', 'debt', 'reminder', 'followUp', 'service', 'declined', 'bookedTomorrow', 'mulkiya', 'reply', 'statement', 'todo'];
 
 export interface NotifyRule {
   on: boolean;
@@ -99,6 +99,8 @@ export const KIND_TIME: Record<TaskKind, KindTime> = {
   reply: 'since',
   // v1.58: Monday's statement of a company's month
   statement: 'since',
+  // v1.64: a thing to do of the day — its time (one with a time is told alone, then; the rest — lines of the plan of the day)
+  todo: 'moment',
 };
 
 /**
@@ -132,6 +134,8 @@ export const DEFAULT_RULES: Record<TaskKind, NotifyRule> = {
   reply: { on: true, after: 0, every: 0, when: 'now' },
   // v1.58: a line of Monday's plan of the day, not a notification of its own
   statement: { on: true, after: 0, every: 0, when: 'plan' },
+  // v1.64: a thing to do with a time — told alone, at its time (as a reminder); the rest — lines of the plan of the day
+  todo: { on: true, after: 0, every: 0, when: 'plan' },
 };
 export const DEFAULT_NEWS: Record<NewsKind, boolean> = { answer: true, prices: true, payment: true, request: true, stock: true };
 
@@ -301,15 +305,20 @@ export function buildPlan(input: { settings: NotifySettings; now: string; tasksA
       ...(notBefore && notBefore > start ? { notBefore } : {}),
       ...(KIND_TIME[kind] === 'since' ? { since: task.at } : {}),
     });
-    if (kind === 'reminder')
-      for (const m of list) {
-        const own = words.soloTitle?.(m.task) || title;
-        plan.groups.push({ key: m.task.key, title: own, many: own, every: rule.every, url: words.url(m.task), solo: true, members: [member(m)] });
-      }
+    // A reminder — and (v1.64) a thing to do with its own time — is told alone, its words the title.
+    const alone = kind === 'reminder' ? list : kind === 'todo' ? list.filter((m) => m.task.timed) : [];
+    for (const m of alone) {
+      const own = words.soloTitle?.(m.task) || title;
+      plan.groups.push({ key: m.task.key, title: own, many: own, every: rule.every, url: words.url(m.task), solo: true, members: [member(m)] });
+    }
+    const rest = alone.length ? list.filter((m) => !alone.includes(m)) : list;
+    if (!rest.length) continue;
+    // (the day's things to do open their own list, not «Сегодня»)
+    const url = kind === 'todo' ? words.url(rest[0].task) : words.listUrl;
     // v0.97: «in the plan» — a line of the plan of the day only (with no plan of the day — said nowhere but «Сегодня»).
-    else if (rule.when === 'plan') {
-      if (plan.digest) plan.groups.push({ key: kind, title, many: `${title} · {n}`, every: 0, url: words.listUrl, plan: true, members: list.map(member) });
-    } else plan.groups.push({ key: kind, title, many: `${title} · {n}`, every: rule.every, url: words.listUrl, members: list.map(member) });
+    if (rule.when === 'plan') {
+      if (plan.digest) plan.groups.push({ key: kind, title, many: `${title} · {n}`, every: 0, url, plan: true, members: rest.map(member) });
+    } else plan.groups.push({ key: kind, title, many: `${title} · {n}`, every: rule.every, url, members: rest.map(member) });
   }
   return plan;
 }
