@@ -2,6 +2,7 @@ import { db } from '../db/db';
 import i18n from '../i18n';
 import { jobsToNote, worthNoting } from '../domain/clientNotes';
 import { dubaiTime } from '../domain/dates';
+import { voiceWords } from '../domain/foreignText';
 import { formatPlate } from '../domain/plates';
 import type { Customer, JobNote, Order, Vehicle } from '../domain/types';
 import { waAutoOf } from '../domain/waAuto';
@@ -133,7 +134,8 @@ async function readNow(chatId: string, opts: { now?: boolean }): Promise<number>
   for (const m of fresh) {
     if (kindOf(m.type) !== 'voice' || (m.file?.sec ?? 0) > 180) continue;
     const v = await aiVoiceText(m.id);
-    if (v?.text) voice.set(m.id, v.text.replace(/\s+/g, ' ').trim());
+    // v1.59.2: a customer's Tajik — as the AI put it into Russian (voiceWords)
+    if (v?.text) voice.set(m.id, voiceWords(v).replace(/\s+/g, ' ').trim());
   }
   const short = new Map(fresh.map((m, k) => [m.id, `m${k + 1}`]));
   const byShort = new Map(fresh.map((m, k) => [`m${k + 1}`, m]));

@@ -619,6 +619,8 @@ export interface HeardVoice {
   clean?: string;
   /** `clean` in English ('' when it is English). */
   english: string;
+  /** v1.59.2: all of it in the manager's language ('' when it already is; a server before v1.59.2 — absent). */
+  translated?: string;
   from: string;
   /** What it means, in the manager's language, 1–4 short lines without repeats (v1.58.3; '' — nothing said or one short sentence). */
   brief?: string;

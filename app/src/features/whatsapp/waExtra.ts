@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { inLanguage, worthTranslating } from '../../domain/foreignText';
 import type { Lang } from '../../domain/types';
 import { aiTranslate, aiVoiceText } from '../../services/ai';
 
@@ -42,8 +43,8 @@ export function useWaExtra(id: string): WaExtra | undefined {
   return extras.get(id);
 }
 
-/** Arabic, Urdu, Hindi letters — a message worth translating for the manager. */
-export const foreignScript = (text: string): boolean => /[؀-ۿݐ-ݿऀ-ॿ]/.test(text);
+/** A message worth translating for the manager: Arabic, Urdu, Hindi letters; v1.59.2 — Tajik (typed without its letters too), Uzbek. */
+export const foreignScript = (text: string): boolean => worthTranslating(text);
 
 export async function translateMessage(id: string, text: string, to: Lang): Promise<void> {
   if (extras.get(id)?.state === 'busy') return;
@@ -72,7 +73,12 @@ export async function voiceMessageText(id: string, to: Lang): Promise<void> {
   set(id, { kind: 'voice', state: 'busy' });
   const r = await aiVoiceText(id, to);
   if (!r || !(r.text || r.clean)) return set(id, { kind: 'voice', state: 'failed' });
-  // The words as said; in the manager's language too when it was another (English is read by both).
+  // The words as said; in the manager's language too when it was another — v1.59.2: the AI's own translation into it (Tajik with
+  // its dialects and Russian words, Arabic…); a server before v1.59.2 — the English one, as before (English is read by both).
+  const said = (r.clean || r.text).trim();
+  const mine = inLanguage(r.translated, to) && r.translated!.trim() !== said ? r.translated!.trim() : undefined;
   const other = r.from && r.from !== to && r.from !== 'en';
-  set(id, { kind: 'voice', state: 'done', text: r.text || r.clean, clean: r.clean?.trim() || undefined, brief: onlyOnce(r.brief), also: other && r.english ? r.english : undefined });
+  // The meaning in another language (a light model once wrote an Arabic voice's in Arabic) — not shown as the manager's.
+  const brief = inLanguage(r.brief, to) ? onlyOnce(r.brief) : undefined;
+  set(id, { kind: 'voice', state: 'done', text: r.text || r.clean, clean: r.clean?.trim() || undefined, brief, also: mine ?? (other && r.english ? r.english : undefined) });
 }

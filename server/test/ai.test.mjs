@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { builtWhere, createAi, dubaiMoment, parseJson, pictureLines } from '../src/ai.mjs';
+import { builtWhere, createAi, dubaiMoment, heardOf, parseJson, pictureLines, tajikHeard } from '../src/ai.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-ai-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -530,6 +530,64 @@ describe('audit 27/11: a message translated, a voice message written down — ne
     await ai.voice({ audio: { type: 'audio/mp4', data } });
     assert.equal(seen[1].body.contents[0].parts.at(-1).inline_data.mime_type, 'audio/m4a');
     await assert.rejects(ai.voice({ audio: { type: 'image/jpeg', data } }), /no voice/);
+  });
+
+  it('v1.59.2: a Tajik voice — heard again by the stronger model and its words taken; in Russian for the manager', async () => {
+    const lite = { text: 'Брат, машина мантажёр шуд ё не?', clean: 'Брат, машина мантажёр шуд ё не?', english: 'Brother, is the car fixed?', russian: 'Брат, машину починили?', from: 'tg', brief: 'Готова ли машина' };
+    const strong = { text: 'Брат, мошинаи ман тайёр шуд ё не?', clean: 'Брат, мошинаи ман тайёр шуд ё не?', english: 'Brother, is my car ready or not?', russian: 'Брат, моя машина готова или нет?', from: 'tg', brief: 'Спрашивает, готова ли машина' };
+    const { f, seen } = fake([
+      [/gemini-3\.5-flash-lite/, () => answer(lite)],
+      [/gemini-3\.8-flash:/, () => answer(strong)],
+    ]);
+    const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });
+    const data = Buffer.alloc(600, 9).toString('base64');
+    const r = await ai.voice({ audio: { type: 'audio/ogg', data }, to: 'ru' });
+    assert.deepEqual([r.text, r.translated, r.from, r.by], [strong.text, strong.russian, 'tg', 'gemini-3.8-flash']);
+    const asked = seen.filter((s) => s.url.includes('generateContent'));
+    assert.deepEqual(asked.map((s) => /models\/([^:]+)/.exec(s.url)[1]), ['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
+    // the same voice, the same question: Tajik's letters, the Russian words as said, «russian» by its name
+    const q = asked[0].body;
+    assert.match(q.contents[0].parts[0].text, /Tajik Cyrillic with its letters ғ ӣ қ ӯ ҳ ҷ/);
+    assert.match(q.contents[0].parts[0].text, /Arabic in Arabic letters/);
+    assert.ok(q.generationConfig.responseJsonSchema.required.includes('russian'));
+    assert.equal(asked[1].body.generationConfig.thinkingConfig.thinkingLevel, 'low');
+    // asked again within hours — from memory
+    await ai.voice({ audio: { type: 'audio/ogg', data }, to: 'ru' });
+    assert.equal(seen.filter((s) => s.url.includes('generateContent')).length, 2);
+  });
+
+  it('v1.59.2: the stronger model silent — the light one’s words stay; Russian and English heard once', async () => {
+    const { f, seen } = fake([
+      [/gemini-3\.5-flash-lite/, (_u, init) => answer(/Russian manager|"russian"/.test(init.body) ? { text: 'Колодки пришли, ставим?', clean: 'Колодки пришли, ставим?', english: 'The pads came, do we fit them?', russian: '', from: 'ru', brief: '' } : { text: 'Pads came', clean: 'Pads came', english: '', from: 'en', brief: '' })],
+      [/gemini-3\.(8|6)-flash:/, () => json({ error: { message: 'high demand' } }, 503)],
+    ]);
+    const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });
+    const r = await ai.voice({ audio: { type: 'audio/ogg', data: Buffer.alloc(600, 3).toString('base64') }, to: 'ru' });
+    assert.deepEqual([r.from, r.translated, r.by], ['ru', '', 'gemini-3.5-flash-lite']);
+    assert.equal(seen.length, 1);
+    // an English manager: no «russian» asked
+    const en = await ai.voice({ audio: { type: 'audio/ogg', data: Buffer.alloc(600, 4).toString('base64') }, to: 'en' });
+    assert.equal(en.translated, '');
+    assert.ok(!seen[1].body.generationConfig.responseJsonSchema.required.includes('russian'));
+    // Tajik, and the stronger models do not answer: the light one's words
+    const tg = fake([
+      [/gemini-3\.5-flash-lite/, () => answer({ text: 'Мошинаи ман тайёр шуд?', clean: 'Мошинаи ман тайёр шуд?', english: 'Is my car ready?', russian: 'Моя машина готова?', from: 'tg', brief: '' })],
+      [/gemini-3\.(8|6)-flash:/, () => json({ error: { message: 'high demand' } }, 503)],
+    ]);
+    const ai2 = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: tg.f, hedgeMs: 5 });
+    const t = await ai2.voice({ audio: { type: 'audio/ogg', data: Buffer.alloc(600, 5).toString('base64') } });
+    assert.deepEqual([t.text, t.translated, t.by], ['Мошинаи ман тайёр шуд?', 'Моя машина готова?', 'gemini-3.5-flash-lite']);
+    assert.ok(tg.seen.some((s) => /gemini-3\.8-flash:/.test(s.url)));
+  });
+
+  it('v1.59.2: Tajik is told by what was said or by the letters only Tajik has', () => {
+    assert.equal(tajikHeard({ from: 'tg', text: 'Брат, машина готова?' }), true);
+    assert.equal(tajikHeard({ from: 'fa', text: 'Мошинаи ман тайёр шуд ё не? Хабар деҳ, рӯз' }), true);
+    // Uzbek Cyrillic shares ғ қ ҳ — not Tajik by them alone; Russian — never
+    assert.equal(tajikHeard({ from: 'uz', text: 'Машина қачон тайёр бўлади? Ҳа, керак' }), false);
+    assert.equal(tajikHeard({ from: 'ru', text: 'Колодки пришли, ставим сегодня?' }), false);
+    assert.deepEqual(heardOf({ text: 'x', english: 'Is it ready?', from: 'TG' }, 'm', 'en'), { text: 'x', clean: '', translated: 'Is it ready?', english: 'Is it ready?', from: 'tg', brief: '', by: 'm' });
+    assert.equal(heardOf({ text: 'x', english: 'x', from: 'en' }, 'm', 'en').translated, '');
   });
 
   it('a job’s lines dictated: names, numbers, kinds — cleaned; nothing said, nothing added', async () => {

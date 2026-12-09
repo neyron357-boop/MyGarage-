@@ -1,5 +1,6 @@
 import { db } from '../db/db';
 import { aiAnswerOf, readCustomerAnswer, type CustomerAnswer, type ReplyLine } from '../domain/customerReply';
+import { voiceWords } from '../domain/foreignText';
 import { kindOf, type WaMessage } from '../domain/whatsapp';
 import { aiCustomerAnswer, aiOn, aiVoiceText } from './ai';
 import { aiTrust } from './aiTrust';
@@ -54,7 +55,8 @@ function wordsOf(m: WaMessage): Promise<string> {
   if ((m.file?.sec ?? 0) > 120) return Promise.resolve('');
   let p = heard.get(m.id);
   if (!p) {
-    p = aiVoiceText(m.id).then((v) => (v?.text ?? '').trim(), () => '');
+    // v1.59.2: a Tajik one — as the AI put it into Russian (voiceWords)
+    p = aiVoiceText(m.id).then((v) => voiceWords(v), () => '');
     heard.set(m.id, p);
   }
   return p;
