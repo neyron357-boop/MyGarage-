@@ -3,7 +3,7 @@ import { liveLines } from '../domain/flow';
 import { liveOptions, optionItems, optionName } from '../domain/quoteOptions';
 import { bySections, groupName, groupQuote, groupsOf, groupsParts, groupsToSend, sectionsOf } from '../domain/lineGroups';
 import { Document, Font, Image, Page, pdf, StyleSheet, Text, View } from '@react-pdf/renderer';
-import type { ReactNode } from 'react';
+import { Children, cloneElement, isValidElement, type ReactNode } from 'react';
 import { db } from '../db/db';
 import { addDays, formatDate, formatDateTime, formatDocDate, nowIso } from '../domain/dates';
 import { discountPctLabel, spreadDiscount } from '../domain/discount';
@@ -25,7 +25,7 @@ import tinosBold from './fonts/Tinos-Bold.ttf?url';
 import tinosRegular from './fonts/Tinos-Regular.ttf?url';
 import arabicBold from './fonts/MarkaziText-Bold.ttf?url';
 import arabicRegular from './fonts/MarkaziText-Regular.ttf?url';
-import { aed, AR_LABEL, BiLine, BlockLabel, Codes, COLOR, GarageFooter, GarageHeader, ItemsTable, PaidStamp, Signatures, TitleBar, Totals, type DocRow } from './garage';
+import { aed, AR_LABEL, BiLine, BlockLabel, Codes, COLOR, GarageFooter, GarageHeader, ItemsTable, PaidStamp, Sheet, SheetRunContext, Signatures, TitleBar, Totals, useAir, type DocRow, type Fit, type SheetRun } from './garage';
 import { tidyDetail } from '../domain/lineDetail';
 
 Font.registerHyphenationCallback((w) => [w]);
@@ -113,15 +113,80 @@ let fontSeq = 0;
  * documents makes react-pdf drop glyphs that an earlier document already used ("AED" became "ED").
  * Rendering is serialized so documents never share a font object.
  */
+function draw(build: (fontFamily: string) => ReactNode, sheets: SheetRun): Promise<Blob> {
+  fontSeq += 1;
+  // Times-like text (Tinos) with Arabic (Markazi Text) as the fallback for Arabic letters.
+  const latin = `Tinos${fontSeq}`;
+  const arabic = `Arabic${fontSeq}`;
+  Font.register({ family: latin, fonts: [{ src: tinosRegular }, { src: tinosBold, fontWeight: 'bold' }] });
+  Font.register({ family: arabic, fonts: [{ src: arabicRegular }, { src: arabicBold, fontWeight: 'bold' }] });
+  return pdf((<SheetRunContext.Provider value={sheets}>{build([latin, arabic] as unknown as string)}</SheetRunContext.Provider>) as React.ReactElement).toBlob();
+}
+
+/** The one-sheet pages of a quotation and of a tax invoice (credit note), as `render` tells them apart. */
+const quoteSheet = (number: string) => `q:${number}`;
+const invoiceSheet = (v: Pick<InvoicePageView, 'number' | 'dateText'>) => `i:${v.number}:${v.dateText}`;
+
+/**
+ * Lines a sheet holds, measured with the full letterhead and a company's every detail (short lines · with a description under each):
+ * as designed 8 · 8, at fit 1 14 · 12, at fit 2 21 · 17. More than `FIT1_MOST` — fit 1 is not tried; more than `NEVER_ONE_SHEET` —
+ * not tried at all (a shorter head leaves room for a few more).
+ */
+const FIT1_MOST = 16;
+const NEVER_ONE_SHEET = 26;
+
+/** The one-sheet page (garage.tsx `Sheet` id) an element of a document is, if it is one. */
+function sheetOf(el: ReactNode): string | undefined {
+  if (!isValidElement(el)) return undefined;
+  if (el.type === QuotationDocument) return quoteSheet((el.props as { number: string }).number);
+  if (el.type === InvoicePage) return invoiceSheet((el.props as { v: InvoicePageView }).v);
+  return undefined;
+}
+
+/** The document with only its page `id` (a statement's other invoices and its summary are not drawn); `whole` — it has no other. */
+function pageOnly(doc: ReactNode, id: string): { doc: ReactNode; whole: boolean } | undefined {
+  if (!isValidElement(doc)) return undefined;
+  const pages = Children.toArray((doc.props as { children?: ReactNode }).children);
+  const page = pages.find((p) => sheetOf(p) === id);
+  return page ? { doc: cloneElement(doc, undefined, page), whole: pages.length === 1 } : undefined;
+}
+
+/**
+ * v1.58.5 (garage.tsx `Sheet`): the document is drawn as designed — most are one sheet a page, and that is all. A one-sheet page
+ * that took two is drawn alone with less air (fit 1, then 2; a long one — 2 at once) until it is one sheet, then the document once
+ * more with it so (a document of that page alone — the page as drawn alone); one that
+ * is not one sheet even at fit 2, took three sheets or has more lines than ever fit stays as designed (its sheets, broken well).
+ */
 function render(build: (fontFamily: string) => ReactNode): Promise<Blob> {
-  const run = queue.then(() => {
-    fontSeq += 1;
-    // Times-like text (Tinos) with Arabic (Markazi Text) as the fallback for Arabic letters.
-    const latin = `Tinos${fontSeq}`;
-    const arabic = `Arabic${fontSeq}`;
-    Font.register({ family: latin, fonts: [{ src: tinosRegular }, { src: tinosBold, fontWeight: 'bold' }] });
-    Font.register({ family: arabic, fonts: [{ src: arabicRegular }, { src: arabicBold, fontWeight: 'bold' }] });
-    return pdf(build([latin, arabic] as unknown as string) as React.ReactElement).toBlob();
+  const run = queue.then(async () => {
+    const took = new Map<string, { sheets: number; lines: number }>();
+    const first = await draw(build, { fit: () => 0, took: (id, sheets, lines) => took.set(id, { sheets, lines }) });
+    const fits = new Map<string, Fit>();
+    let last: { blob: Blob; whole: boolean } | undefined;
+    for (const [id, { sheets, lines }] of took) {
+      if (sheets !== 2 || lines > NEVER_ONE_SHEET) continue;
+      for (const fit of lines > FIT1_MOST ? ([2] as const) : ([1, 2] as const)) {
+        let whole = false;
+        let n = 0;
+        const blob = await draw(
+          (fam) => {
+            const only = pageOnly(build(fam), id);
+            whole = !only || only.whole;
+            return only ? only.doc : build(fam);
+          },
+          { fit: (k) => (k === id ? fit : 0), took: (k, s) => k === id && (n = s) },
+        );
+        if (n === 1) {
+          fits.set(id, fit);
+          last = { blob, whole };
+          break;
+        }
+      }
+    }
+    if (!fits.size) return first;
+    // A document of that one page only is the page as just drawn.
+    if (fits.size === 1 && last?.whole) return last.blob;
+    return draw(build, { fit: (id) => fits.get(id) ?? 0, took: () => undefined });
   });
   queue = run.catch(() => undefined);
   return run;
@@ -258,10 +323,11 @@ const plateText = (v: Vehicle) => {
 };
 
 function SellerBlock({ s, lines }: { s: { name: string; phone?: string; email?: string; trn?: string }; lines: ReactNode }) {
+  const air = useAir();
   return (
     <View style={{ width: 290, paddingLeft: 3.7 }}>
       <BlockLabel en="SELLER" ar={AR_LABEL.seller} />
-      <Text style={{ fontSize: 12, marginBottom: 5 }}>{s.name}</Text>
+      <Text style={{ fontSize: 12, marginBottom: air.name }}>{s.name}</Text>
       {s.phone ? <BiLine en="Telephone" ar={AR_LABEL.telephone} value={formatPhone(s.phone)} /> : null}
       {s.email ? <BiLine en="Email" ar={AR_LABEL.email} value={s.email} /> : null}
       <BiLine en="Tax ID" ar={AR_LABEL.taxId} value={`(TRN): ${s.trn || '—'}`} colon={false} />
@@ -278,19 +344,25 @@ function CustomerBlock({ en, ar, party, vehicle, shown }: { en: string; ar: stri
   const as = shown ?? (vehicle ? carShown(vehicle) : { name: '', plate: '' });
   const car = as.name;
   const plate = as.plate;
+  const gap = useAir().line - 0.3;
   return (
     <View style={{ width: 236, alignItems: 'flex-end', paddingRight: 3.7 }}>
       <BlockLabel en={en} ar={ar} right />
-      <Text style={{ fontSize: 12, textAlign: 'right', marginBottom: 3 }}>{party.name || '—'}</Text>
-      {party.phone ? <Text style={{ fontSize: 9.8, marginBottom: 3 }}>{formatPhone(party.phone)}</Text> : null}
-      {party.email ? <Text style={{ fontSize: 9.8, marginBottom: 3 }}>{party.email}</Text> : null}
+      <Text style={{ fontSize: 12, textAlign: 'right', marginBottom: gap }}>{party.name || '—'}</Text>
+      {party.phone ? <Text style={{ fontSize: 9.8, marginBottom: gap }}>{formatPhone(party.phone)}</Text> : null}
+      {party.email ? <Text style={{ fontSize: 9.8, marginBottom: gap }}>{party.email}</Text> : null}
       {party.trn ? <BiLine right en="Tax ID" ar={AR_LABEL.taxId} value={`(TRN): ${party.trn}`} colon={false} /> : null}
-      {party.address ? <Text style={{ fontSize: 9, textAlign: 'right', marginBottom: 3 }}>{party.address}</Text> : null}
-      {car ? <Text style={{ fontSize: 9, marginTop: 3, marginBottom: 3 }}>{car}</Text> : null}
+      {party.address ? <Text style={{ fontSize: 9, textAlign: 'right', marginBottom: gap }}>{party.address}</Text> : null}
+      {car ? <Text style={{ fontSize: 9, marginTop: gap, marginBottom: gap }}>{car}</Text> : null}
       {plate ? <BiLine right en="PLATE" ar={AR_LABEL.plate} value={plate} /> : null}
       {as.vin ? <BiLine right en="VIN / Chassis Num  (VIN)" ar={AR_LABEL.vin} value={as.vin} /> : null}
     </View>
   );
+}
+
+/** The seller's and the customer's blocks side by side under the title bar. */
+function PartyBlocks({ children }: { children: ReactNode }) {
+  return <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: useAir().blocks }}>{children}</View>;
 }
 
 /** Customer of a quotation (the invoice keeps its own snapshot of the buyer — `invoiceBuyer`). */
@@ -327,11 +399,11 @@ function QuotationDocument({ fam, settings, customer, vehicle, number, date, val
 }) {
   const party = partyOf(customer);
   return (
-    <Page size="A4" style={[s.page, { fontFamily: fam }]}>
+    <Sheet id={quoteSheet(number)} fam={fam} label={`Quotation ${number}`} lines={rows.length}>
       <GarageHeader s={settings} />
       {/* As the invoice's: capitals, spaced (Б3: «Quotation» in small letters, «TAX INVOICE» in capitals). */}
       <TitleBar en="QUOTATION" ar={AR_LABEL.quotation} />
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 }}>
+      <PartyBlocks>
         <SellerBlock
           s={settings}
           lines={
@@ -344,23 +416,25 @@ function QuotationDocument({ fam, settings, customer, vehicle, number, date, val
           }
         />
         <CustomerBlock en="QUOTATION TO" ar={AR_LABEL.quotationTo} party={party} vehicle={vehicle} />
-      </View>
-      <ItemsTable rows={rows} />
-      <Totals
-        qty={rows.reduce((a, r) => a + (r.total < 0 ? 0 : r.qty), 0)}
-        discount={totals.discount}
-        discountLabel={totals.discountLabel}
-        vat={totals.vat}
-        vatRateBp={totals.vatRateBp}
-        total={totals.gross}
-        totalText={totals.text}
-        paid={paid}
-        advance
-        notes={note ? <Text style={{ fontSize: 8, color: COLOR.head, marginTop: 2 }}>{note}</Text> : undefined}
-      />
-      <Signatures company={settings.name} customer={party.name || '—'} />
-      <GarageFooter s={settings} />
-    </Page>
+      </PartyBlocks>
+      {/* v1.58.5: the totals, the signatures and the footer stay with the last lines — never alone on a sheet. */}
+      <ItemsTable rows={rows}>
+        <Totals
+          qty={rows.reduce((a, r) => a + (r.total < 0 ? 0 : r.qty), 0)}
+          discount={totals.discount}
+          discountLabel={totals.discountLabel}
+          vat={totals.vat}
+          vatRateBp={totals.vatRateBp}
+          total={totals.gross}
+          totalText={totals.text}
+          paid={paid}
+          advance
+          notes={note ? <Text style={{ fontSize: 8, color: COLOR.head, marginTop: 2 }}>{note}</Text> : undefined}
+        />
+        <Signatures company={settings.name} customer={party.name || '—'} />
+        <GarageFooter s={settings} />
+      </ItemsTable>
+    </Sheet>
   );
 }
 
@@ -558,10 +632,10 @@ export interface InvoicePageView {
 
 export function InvoicePage({ fam, v }: { fam: string; v: InvoicePageView }) {
   return (
-    <Page size="A4" style={[s.page, { fontFamily: fam }]}>
+    <Sheet id={invoiceSheet(v)} fam={fam} label={`${v.credit ? 'Credit note' : 'Invoice'} ${v.number}`} lines={v.rows.length}>
       <GarageHeader s={v.head} />
       <TitleBar en={v.credit ? 'TAX CREDIT NOTE' : 'TAX INVOICE'} ar={v.credit ? AR_LABEL.creditNote : AR_LABEL.taxInvoice} />
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 }}>
+      <PartyBlocks>
         <SellerBlock
           s={v.seller}
           lines={
@@ -573,28 +647,30 @@ export function InvoicePage({ fam, v }: { fam: string; v: InvoicePageView }) {
           }
         />
         <CustomerBlock en="BILL TO" ar={AR_LABEL.billTo} party={v.buyer} shown={v.car} />
-      </View>
-      <ItemsTable rows={v.rows} />
-      <Totals
-        qty={v.qty}
-        discount={v.discount}
-        discountLabel={v.discountLabel}
-        vat={v.vat}
-        vatRateBp={v.vatRateBp}
-        total={v.total}
-        paid={v.paidFils}
-        notes={
-          <>
-            {v.paidAt ? <PaidStamp on={formatDate(v.paidAt)} /> : null}
-            {v.paymentMethod ? <BiLine en="Payment method" ar={AR_LABEL.paymentMethod} value={v.paymentMethod} color={COLOR.head} /> : null}
-            {v.bankDetails ? <Text style={{ fontSize: 8, color: COLOR.head, marginTop: 2 }}>{v.bankDetails}</Text> : null}
-          </>
-        }
-      />
-      {/* Only the invoice's own number (v0.42.3, the user: «только инвойс номер в инвойсе, убери job номер»). */}
-      {v.codes ? <Codes invoiceNo={v.codes.invoiceNo} qrText={v.codes.qrText} /> : null}
-      <GarageFooter s={v.head} />
-    </Page>
+      </PartyBlocks>
+      {/* v1.58.5: the totals, the codes and the footer stay with the last lines — never alone on a sheet. */}
+      <ItemsTable rows={v.rows}>
+        <Totals
+          qty={v.qty}
+          discount={v.discount}
+          discountLabel={v.discountLabel}
+          vat={v.vat}
+          vatRateBp={v.vatRateBp}
+          total={v.total}
+          paid={v.paidFils}
+          notes={
+            <>
+              {v.paidAt ? <PaidStamp on={formatDate(v.paidAt)} /> : null}
+              {v.paymentMethod ? <BiLine en="Payment method" ar={AR_LABEL.paymentMethod} value={v.paymentMethod} color={COLOR.head} /> : null}
+              {v.bankDetails ? <Text style={{ fontSize: 8, color: COLOR.head, marginTop: 2 }}>{v.bankDetails}</Text> : null}
+            </>
+          }
+        />
+        {/* Only the invoice's own number (v0.42.3, the user: «только инвойс номер в инвойсе, убери job номер»). */}
+        {v.codes ? <Codes invoiceNo={v.codes.invoiceNo} qrText={v.codes.qrText} /> : null}
+        <GarageFooter s={v.head} />
+      </ItemsTable>
+    </Sheet>
   );
 }
 
