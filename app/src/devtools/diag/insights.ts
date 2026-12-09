@@ -207,7 +207,21 @@ export function insightsOf(events: E[], env: Partial<DiagEnv> = {}): Insights {
     return !!u && num(u.changes) !== null && num(u.changes)! > 0;
   };
 
-  // Rage: three taps or more within 1.2 s on one spot, some of them unanswered.
+  // Rage: three taps or more within 1.2 s on one spot, some of them unanswered. Not taps in a field that has the cursor
+  // already (v1.61.1, the owner's shift of 09/12: three «rage» taps in the message field of WhatsApp were the iPhone's own
+  // double and triple tap — a word, the whole text selected, then cut): they select its text.
+  const focusEvents = of('field.focus');
+  const blurEvents = of('field.blur');
+  const hasCursor = (id: string, t: number): boolean => {
+    let focusedAt = -Infinity;
+    for (const f of focusEvents) if (f.t < t && str(f.id) === id) focusedAt = f.t;
+    if (focusedAt === -Infinity) return false;
+    return !blurEvents.some((b) => b.t > focusedAt && b.t < t && str(b.id) === id);
+  };
+  const selecting = (group: E[]): boolean => {
+    const id = str(group[0].id);
+    return !!id && group.every((d) => d.ctl === 'field' && str(d.id) === id) && hasCursor(id, group[0].t);
+  };
   for (let i = 0; i < downs.length; i++) {
     const a = downs[i];
     const ax = num(a.x);
@@ -224,6 +238,10 @@ export function insightsOf(events: E[], env: Partial<DiagEnv> = {}): Insights {
       }
     }
     if (group.length < 3) continue;
+    if (selecting(group)) {
+      i = lastJ;
+      continue;
+    }
     const unanswered = group.filter((d) => !answered(d)).length;
     if (unanswered === 0) continue;
     add(a.t, 'rageTap', group.length >= 4 || unanswered * 2 >= group.length ? 3 : 2, { ctl: str(a.ctl), id: str(a.id), sig: str(a.sig), n: group.length });

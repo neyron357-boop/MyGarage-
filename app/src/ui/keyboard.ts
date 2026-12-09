@@ -19,6 +19,15 @@ import { TYPING } from './fieldFocus';
  * drawn, a field's `focus()` is kept and done right after it: the holder's focus has reached the keyboard by then, and the
  * move to the field is a change of focus — the keyboard stays.
  *
+ * One frame was not enough (v1.61.1, the owner's shift recording of 09/12, iOS 18.7): of 11 holds the keyboard came 4 times —
+ * each time the field took over 148–169 ms after the holder (and once at 62); it never came the 7 times it took over 26–103 ms
+ * after («Добавить позицию» twice, «+ Цена», «Аванс», «Расход», the line's «Сумма» twice) — each then tapped by hand, and that
+ * tap froze the phone 0.35–0.54 s as the keyboard came. The holder's focus reaches the keyboard later than the end of the
+ * first frame. So the field takes over when the keyboard is seen coming for the holder (the visible area shrinks —
+ * `keyboardRose`), or, when it does not, after `NO_KEYBOARD_MS`; with the keyboard up already (field to field) — after the
+ * first frame, as before. Meanwhile the holder takes the field's keyboard kind (`inputMode`, `enterKeyHint`), so the
+ * keyboard that comes is the field's: digits for an amount, not letters turning into digits.
+ *
  * Who holds: a tap that opens such a sheet — `holdKeyboard()` in its handler, or, where a sheet opens from a value or a
  * state, `useKeyboardOnOpen(open)` (`SheetFor`/`LazySheet` `keyboard`): it holds only inside a tap (`inTap`), so a sheet
  * opened by code later never brings the keyboard up by itself. Phones and tablets only (a computer has no keyboard to
@@ -27,9 +36,25 @@ import { TYPING } from './fieldFocus';
 
 let proxy: HTMLInputElement | null = null;
 let timer: number | undefined;
-/** The hold's first frame is not drawn yet: a field's `focus()` waits for it. */
+/** The keyboard for the hold is not seen yet (v1.40.5: its first frame not drawn): a field's `focus()` waits for it. */
 let waiting = false;
 let later: { el: HTMLElement; options?: FocusOptions } | null = null;
+/** The hold now (a newer one ends the wait of an older). */
+let hold = 0;
+let stopWaiting: (() => void) | null = null;
+
+/** Less than this between the visible area and the window — no keyboard (a bar, a rounding). */
+const KEYBOARD_PX = 100;
+/** No keyboard for the holder by then — it is not coming (a hardware keyboard, a refused focus): the field takes over anyway. */
+export const NO_KEYBOARD_MS = 600;
+
+/**
+ * The visible area shrank by a keyboard since `base` (no base — whether it is a keyboard short of the window now). An iPhone
+ * shrinks `innerHeight` with it at times (797 → 401 both in the recording): the base is what tells.
+ */
+export function keyboardRose(base: number | undefined, now: number, windowHeight: number): boolean {
+  return (base !== undefined && base - now > KEYBOARD_PX) || windowHeight - now > KEYBOARD_PX;
+}
 /** Inside the dispatch of a tap's click — the only time the hold can bring the keyboard (an action on a touchend holds it itself). */
 let inTap = false;
 
@@ -53,8 +78,36 @@ export function holdKeyboard(): void {
   if (document.activeElement !== proxy) {
     later = null;
     waiting = true;
+    stopWaiting?.();
+    const me = ++hold;
+    const vv = window.visualViewport;
+    const base = vv?.height ?? window.innerHeight;
+    // Up already (from another field): the move is a change of focus — the keyboard stays; the first frame is enough.
+    const was = document.activeElement;
+    const up = (!!was && was !== proxy && !!was.matches?.(TYPING)) || (!!vv && keyboardRose(undefined, vv.height, window.innerHeight));
+    proxy.inputMode = '';
+    proxy.removeAttribute('enterkeyhint');
     proxy.focus({ preventScroll: true });
-    requestAnimationFrame(() => window.setTimeout(release, 0));
+    requestAnimationFrame(() =>
+      window.setTimeout(() => {
+        if (me !== hold) return;
+        if (up || !vv || keyboardRose(base, vv.height, window.innerHeight)) return release();
+        const seen = () => {
+          if (keyboardRose(base, vv.height, window.innerHeight)) done();
+        };
+        const done = () => {
+          stopWaiting?.();
+          if (me === hold) window.setTimeout(release, 0);
+        };
+        const cap = window.setTimeout(done, NO_KEYBOARD_MS);
+        vv.addEventListener('resize', seen);
+        stopWaiting = () => {
+          window.clearTimeout(cap);
+          vv.removeEventListener('resize', seen);
+          stopWaiting = null;
+        };
+      }, 0),
+    );
   }
   window.clearTimeout(timer);
   timer = window.setTimeout(() => {
@@ -62,8 +115,9 @@ export function holdKeyboard(): void {
   }, 1200);
 }
 
-/** The hold's first frame is drawn: the field that asked for the focus meanwhile takes it. */
+/** The keyboard is coming for the holder (or will not): the field that asked for the focus meanwhile takes it. */
 function release() {
+  stopWaiting?.();
   waiting = false;
   const next = later;
   later = null;
@@ -91,7 +145,7 @@ export function useKeyboardOnOpen(open: boolean): void {
 
 let installed = false;
 
-/** Once at start: fields' `focus()` waits for a hold's first frame; taps are known while they are dispatched. */
+/** Once at start: fields' `focus()` waits for the hold's keyboard; taps are known while they are dispatched. */
 export function installKeyboardHold(): void {
   if (installed || typeof document === 'undefined' || typeof HTMLElement === 'undefined') return;
   installed = true;
@@ -99,6 +153,13 @@ export function installKeyboardHold(): void {
   HTMLElement.prototype.focus = function focus(this: HTMLElement, options?: FocusOptions) {
     if (waitsForHold(this, proxy, waiting)) {
       later = { el: this, options };
+      // The keyboard that comes for the holder — the field's own kind.
+      if (proxy && document.activeElement === proxy) {
+        proxy.inputMode = this.inputMode || (this instanceof HTMLInputElement && ['tel', 'email', 'url', 'number'].includes(this.type) ? (this.type === 'number' ? 'decimal' : this.type) : '');
+        const hint = this.getAttribute('enterkeyhint');
+        if (hint) proxy.setAttribute('enterkeyhint', hint);
+        else proxy.removeAttribute('enterkeyhint');
+      }
       return;
     }
     own.call(this, options);

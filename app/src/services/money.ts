@@ -16,11 +16,10 @@ import { setDiscount } from './discount';
 import { AppError } from './errors';
 import { addSignature } from './payroll';
 import { assertDayOpen, assertJobOpen } from './monthLock';
-import { recordDecisions, sendVersion, setDone } from './estimate';
+import { recordDecisions, sendVersion, setDone, setDoneMany } from './estimate';
 import { owedFields } from './lenders';
 import { addMedia } from './media';
 import { bundleAmountDue, loadOrderBundle, logEvent, tryStage } from './orders';
-import { setProcurement } from './parts';
 import { oneAtATime } from './serial';
 import { syncNow } from './sync/engine';
 import { jobsSure, jobUnsure, takeKeptNumber } from './sync/numbers';
@@ -170,12 +169,8 @@ async function issueQuick(orderId: string, day: string | undefined): Promise<Inv
     );
   }
   const approved = (await db.items.where('orderId').equals(orderId).toArray()).filter((i) => i.approvalState === 'approved');
-  for (const i of approved) {
-    if (i.kind === 'part' && !i.customerSupplied && !i.receivedAt && ['needed', 'ordered'].includes(i.procurementStatus ?? 'needed')) {
-      await setProcurement(i.id, { status: 'received' });
-    }
-    if (!i.done) await setDone(i.id, true);
-  }
+  // One write for all of them (v1.61.1: line by line, 16 lines took 2 s of the invoice's 4 on the iPhone).
+  await setDoneMany(approved.map((i) => i.id), { receive: true });
   const inv = await issueInvoice(orderId, undefined, { day });
   await tryStage(orderId, 'ready');
   // Issued again for a car gone on credit (v0.34): paid already in full — the debt is settled, the job closes.

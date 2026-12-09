@@ -497,3 +497,35 @@ export async function setDone(itemId: string, done: boolean): Promise<void> {
     await logEvent(item.orderId, done ? 'done' : 'undone', { itemId, title: item.titleRu || item.titleEn });
   });
 }
+
+/**
+ * Lines marked done together — one write (v1.61.1, the owner's shift of 09/12: «Выписать инвойс» of a job of 16 lines wrote
+ * each line on its own, one after another, ~0.1 s each on the iPhone — the invoice took 4 s). The same as `setDone(id, true)`
+ * for each, in their order: those done already are left; one not agreed — nothing is written. `receive` — as the quick
+ * invoice did before (`setProcurement(id, { status: 'received' })` first): a bought part not yet here — received too.
+ */
+export async function setDoneMany(itemIds: string[], { receive = false }: { receive?: boolean } = {}): Promise<void> {
+  if (!itemIds.length) return;
+  await db.transaction('rw', db.items, db.events, async () => {
+    const items = await db.items.bulkGet(itemIds);
+    if (items.some((i) => !i)) throw new AppError('err.notFound');
+    const all = items as OrderItem[];
+    const todo = all.filter((i) => !i.done);
+    if (todo.some((i) => !canMarkDone(i))) throw new AppError('err.notApproved');
+    const at = nowIso();
+    for (const item of all) {
+      const patch: Partial<OrderItem> = {};
+      if (receive && item.kind === 'part' && !item.customerSupplied && !item.receivedAt && ['needed', 'ordered'].includes(item.procurementStatus ?? 'needed')) {
+        patch.procurementStatus = 'received';
+        patch.receivedAt = at;
+        await db.items.update(item.id, patch);
+        await logEvent(item.orderId, 'procurement', { itemId: item.id, status: 'received' });
+      }
+      if (item.done) continue;
+      const done: Partial<OrderItem> = { done: true, doneAt: at };
+      if (item.kind === 'part' && !item.customerSupplied) done.procurementStatus = 'installed';
+      await db.items.update(item.id, done);
+      await logEvent(item.orderId, 'done', { itemId: item.id, title: item.titleRu || item.titleEn });
+    }
+  });
+}

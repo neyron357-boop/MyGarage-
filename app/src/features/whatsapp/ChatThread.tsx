@@ -1437,6 +1437,9 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
     if (q) onReplyDone();
     return q;
   };
+  // Whether the field had the keyboard when «Отправить» was pressed (v1.61.1, the owner's shift of 09/12: sent with the keyboard
+  // down, it came up for a second and went — WhatsApp leaves it as it was).
+  const sendKeeps = useRef(false);
   const send = () => {
     const words = text.trim();
     if (!words) return;
@@ -1460,7 +1463,8 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
     void sendWaText(chatId, words, answered, { queue: true, mentions }).catch(say);
     named.current = new Map();
     onSent();
-    field.current?.focus();
+    if (desk || sendKeeps.current || document.activeElement === field.current) field.current?.focus();
+    sendKeeps.current = false;
   };
   /** «Ответ как я»: written (another one — «Ещё»: the next variant, then new ones, never the same again). */
   const askMine = (more = false) => {
@@ -1872,7 +1876,14 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
             </div>
           )}
           {typed || editing ? (
-            <button type="button" className="wa-send-btn tap" aria-label={editing ? t('wa.edit.save') : t('wa.send')} onClick={send} data-wa-send>
+            <button
+              type="button"
+              className="wa-send-btn tap"
+              aria-label={editing ? t('wa.edit.save') : t('wa.send')}
+              onPointerDown={() => (sendKeeps.current = document.activeElement === field.current)}
+              onClick={send}
+              data-wa-send
+            >
               {editing ? <IconCheck size={22} stroke={2.4} /> : <IconSend size={20} stroke={2.2} />}
             </button>
           ) : (

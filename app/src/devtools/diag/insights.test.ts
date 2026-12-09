@@ -85,6 +85,14 @@ describe('diagnostics reading: taps', () => {
     expect(kinds(stepper)).not.toContain('rageTap');
   });
 
+  it('taps in a field with the cursor — text selected (double, triple tap), not rage; the same field without the cursor is (09/12)', () => {
+    const taps = [0, 150, 300].map((d) => E(2000 + d, 'tap.down', { ctl: 'field', id: 'f9', x: 120, y: 360 }));
+    expect(kinds([...start, E(1000, 'field.focus', { id: 'f9', type: 'textarea' }), ...taps])).not.toContain('rageTap');
+    // The cursor gone before them: they are taps again.
+    expect(kinds([...start, E(1000, 'field.focus', { id: 'f9', type: 'textarea' }), E(1500, 'field.blur', { id: 'f9', to: 'none' }), ...taps])).toContain('rageTap');
+    expect(kinds([...start, ...taps])).toContain('rageTap');
+  });
+
   it('a control tapped and nothing at all happened — not when the next tap came at once, nor when a sheet opened', () => {
     const later = E(4000, 'rec.stop', { reason: 'manual' });
     expect(kinds([...start, E(1000, 'tap.click', { ctl: 'button', id: 'c1', changes: 0, firstChange: null }), later])).toContain('deadTap');

@@ -1,4 +1,5 @@
-import { db, purge, purgeJournal, uid } from '../db/db';
+import { db, purge, purgeJournal, uid, whereAnyOf } from '../db/db';
+import type { Table } from 'dexie';
 import { setJobDriver, type DriverDraft } from './drivers';
 import { mechanicsOf, toggled } from '../domain/crew';
 import { dubaiDate, hoursBetween, nowIso, onDubaiDay } from '../domain/dates';
@@ -339,22 +340,26 @@ export async function loadOrderBundle(orderId: string): Promise<OrderBundle | un
 export async function loadOrderBundles(orders: Order[]): Promise<(OrderBundle | undefined)[]> {
   if (!orders.length) return [];
   const ids = orders.map((o) => o.id);
+  // A job's lines, journal, messages and notes — many records each: a request a job (v1.61.1, the owner's shift of 09/12: the
+  // board waited 1.3–2.8 s at every start on the iPhone, 69 open jobs; one cursor walks such a table record by record — v0.37,
+  // `whereAnyOf`). A record or two a job (versions, invoices, payments…) — one cursor, as before. The same order either way.
+  const many = <T extends { orderId?: string }>(table: Table<T, string>) => whereAnyOf(table, 'orderId', ids).then(byOrder);
   const [settings, customers, vehicles, items, versions, decisions, inspections, payments, invoices, debts, events, messages, incidents, claims, notes, mechanics] = await Promise.all([
     getSettings(),
     db.customers.bulkGet([...new Set(orders.map((o) => o.customerId))]),
     db.vehicles.bulkGet([...new Set(orders.map((o) => o.vehicleId))]),
-    db.items.where('orderId').anyOf(ids).toArray().then(byOrder),
+    many(db.items),
     db.versions.where('orderId').anyOf(ids).toArray().then(byOrder),
     db.decisions.where('orderId').anyOf(ids).toArray().then(byOrder),
     db.inspections.where('orderId').anyOf(ids).toArray().then(byOrder),
     db.payments.where('orderId').anyOf(ids).toArray().then(byOrder),
     db.invoices.where('orderId').anyOf(ids).toArray().then(byOrder),
     db.debts.where('orderId').anyOf(ids).toArray().then(byOrder),
-    db.events.where('orderId').anyOf(ids).toArray().then(byOrder),
-    db.messages.where('orderId').anyOf(ids).toArray().then(byOrder),
+    many(db.events),
+    many(db.messages),
     db.incidents.where('orderId').anyOf(ids).toArray().then(byOrder),
     db.claims.where('orderId').anyOf(ids).toArray().then(byOrder),
-    db.notes.where('orderId').anyOf(ids).toArray().then(byOrder),
+    many(db.notes),
     (async () => {
       const want = [...new Set(orders.map((o) => o.mechanicId).filter((m): m is string => !!m))];
       const got = want.length ? await db.employees.bulkGet(want) : [];
