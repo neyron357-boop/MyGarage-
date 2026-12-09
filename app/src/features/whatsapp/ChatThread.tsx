@@ -81,6 +81,8 @@ import {
 } from '../../services/whatsapp';
 import { setUnreadMark } from '../../services/waMarks';
 import { aiDictate, aiOn } from '../../services/ai';
+import { replyOutcome, writeMyReply, type MyReplies } from '../../services/myReply';
+import { AiMark } from '../ai/Ai';
 import { canRecord, useRecorder } from '../../ui/recorder';
 import { peaksOfBlob, rateLabel, savedVoiceRate, saveVoiceRate, VOICE_RATES, type VoiceRate } from '../../ui/voice';
 import { WAVE_BARS } from '../../domain/waveform';
@@ -1367,9 +1369,20 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
   }, [desk, chatId]);
   const gallery = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
+  // v1.60 «Ответ как я»: the reply he would send, shown as his bubbles over the field (services/myReply.ts); `fromMine` — the words
+  // a variant put in the field («Изменить»): sent as they were — taken, changed — edited, cleared — undone (services/aiTrust.ts).
+  const [mine, setMine] = useState<{ busy: boolean; got?: MyReplies; at: number; shown: string[][] } | null>(null);
+  const fromMine = useRef<string | null>(null);
+  const chatNow = useRef(chatId);
+  chatNow.current = chatId;
+  useEffect(() => setMine(null), [chatId]);
   const setText = (v: string) => {
     setTextState(v);
     if (!editing) setWaDraft(chatId, v);
+    if (fromMine.current !== null && !v.trim()) {
+      replyOutcome('closed');
+      fromMine.current = null;
+    }
   };
   /** Put words where the cursor is (an emoji, a person's «@»), replacing `from`…cursor. */
   const putAt = (words: string, from?: number) => {
@@ -1433,6 +1446,10 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
       if (words !== m.text.trim()) void editWa(m, words).catch(say);
       return;
     }
+    if (fromMine.current !== null) {
+      replyOutcome(words === fromMine.current.trim() ? 'sent' : 'edited');
+      fromMine.current = null;
+    }
     // «@» (В6): the people named by their number in the words.
     const mentions = [...named.current.entries()].filter(([user]) => words.includes(`@${user}`)).map(([, id]) => id);
     // Gone from the field at once: the message is in the chat, on its way (waiting for the network if there is none).
@@ -1443,6 +1460,59 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
     named.current = new Map();
     onSent();
     field.current?.focus();
+  };
+  /** «Ответ как я»: written (another one — «Ещё»: the next variant, then new ones, never the same again). */
+  const askMine = (more = false) => {
+    if (mine?.busy) return;
+    haptic('light');
+    if (more && mine?.got && mine.at + 1 < mine.got.variants.length) return setMine({ ...mine, at: mine.at + 1 });
+    const shown = [...(mine?.shown ?? []), ...(more && mine?.got ? mine.got.variants.map((v) => v.messages) : [])];
+    if (mine?.got && !more) replyOutcome('closed');
+    setMine({ busy: true, at: 0, shown });
+    const asked = chatId;
+    void writeMyReply(asked, shown).then((got) => {
+      if (chatNow.current !== asked) return;
+      if (!got) {
+        haptic('error');
+        notifications.show({ color: 'orange', message: t('wa.mine.none') });
+        return setMine(null);
+      }
+      haptic('success');
+      setMine({ busy: false, got, at: 0, shown });
+    });
+  };
+  const mineNow = mine?.got?.variants[mine.at];
+  /** Sent as his separate messages, in order — by his tap only (v0.84.4). */
+  const sendMine = () => {
+    if (!mineNow) return;
+    setMine(null);
+    replyOutcome('sent');
+    const answered = takeReply();
+    haptic('light');
+    let going: Promise<unknown> = Promise.resolve();
+    mineNow.messages.forEach((m, i) => {
+      going = going.then(() => sendWaText(chatId, m, i === 0 ? answered : undefined, { queue: true }));
+    });
+    going.catch(say);
+    onSent();
+  };
+  /** «Изменить»: the reply in the field, one message a line — he changes it and sends it himself. */
+  const editMine = () => {
+    if (!mineNow) return;
+    const words = mineNow.messages.join('\n');
+    setMine(null);
+    setText(words);
+    fromMine.current = words;
+    window.setTimeout(() => {
+      const el = field.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }, 30);
+  };
+  const closeMine = () => {
+    if (mine?.got) replyOutcome('closed');
+    setMine(null);
   };
   const mic = useMic(chatId, takeReply, onSent, say, desk);
   // «Текстом»: what was said, rewritten clean by the garage's AI, put in the field — never sent by itself.
@@ -1597,6 +1667,50 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
           </button>
         </div>
       )}
+      {mine && (
+        <div className="wa-mine" role="group" aria-label={t('wa.mine.title')} aria-busy={mine.busy} data-wa-mine={mine.busy ? 'busy' : 'ready'}>
+          <div className="wa-mine-head">
+            <AiMark size={18} busy={mine.busy} />
+            <span className="wa-mine-title">{mine.busy ? t('wa.mine.writing') : t('wa.mine.title')}</span>
+            {!!mine.got && mine.got.variants.length > 1 && (
+              <span className="wa-mine-count tnum">
+                {mine.at + 1}/{mine.got.variants.length}
+              </span>
+            )}
+            <button type="button" className="wa-icon-btn tap" aria-label={t('common.close')} onClick={closeMine} data-wa-mine-x>
+              <IconX size={20} stroke={2} />
+            </button>
+          </div>
+          {mineNow ? (
+            <>
+              <div className="wa-mine-bubbles" data-wa-mine-bubbles>
+                {mineNow.messages.map((m, i) => (
+                  <div key={i} className="wa-mine-bubble" dir="auto">
+                    {m}
+                  </div>
+                ))}
+              </div>
+              <div className="wa-mine-actions">
+                <button type="button" className="wa-mine-act tap" onClick={() => askMine(true)} data-wa-mine-more>
+                  {t('wa.mine.more')}
+                </button>
+                <button type="button" className="wa-mine-act tap" onClick={editMine} data-wa-mine-edit>
+                  {t('wa.mine.edit')}
+                </button>
+                <button type="button" className="wa-mine-send tap" onClick={sendMine} data-wa-mine-send>
+                  <IconSend size={18} stroke={2.2} aria-hidden />
+                  <span>{mineNow.messages.length > 1 ? t('wa.mine.sendN', { n: mineNow.messages.length }) : t('wa.send')}</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="wa-mine-wait" aria-hidden>
+              <span />
+              <span />
+            </div>
+          )}
+        </div>
+      )}
       {keptN > 0 && !picked && (
         <div className="wa-kept-files">
           <button type="button" className="wa-kept-open tap" onClick={() => setPicked(pickedDrafts.get(chatId)?.files ?? null)} data-wa-kept>
@@ -1687,7 +1801,12 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
               </span>
             </div>
           ) : (
-            <div className="wa-input">
+            <div className="wa-input" data-mine-btn={(!typed && !editing && !mine && aiOn()) || undefined}>
+              {!typed && !editing && !mine && aiOn() && (
+                <button type="button" className="wa-mine-btn tap" aria-label={t('wa.mine.button')} onClick={() => askMine()} data-wa-mine-btn>
+                  <AiMark size={20} />
+                </button>
+              )}
               <Textarea
                 ref={field}
                 aria-label={t('wa.message')}

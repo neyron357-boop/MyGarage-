@@ -205,6 +205,10 @@ const TAPPABLE = [
   // v0.99: the settings' sections on a phone; the WhatsApp «Перевести» / «Текст».
   'button.settings-tab',
   'button.wa-extra-ask',
+  // v1.60: «Ответ как я» — its button in the field and the reply's own buttons
+  'button.wa-mine-btn',
+  'button.wa-mine-act',
+  'button.wa-mine-send',
   'button.suggest',
   'button.swipe-btn',
   'button.search-cancel',

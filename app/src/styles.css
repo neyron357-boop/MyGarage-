@@ -5501,7 +5501,7 @@ html:not(.desk) body[data-scroll-locked] .mantine-Notifications-root[data-positi
   align-items: center;
   gap: 6px;
   min-height: 40px;
-  padding: 0 14px;
+  padding: 0 12px;
   border: 0;
   border-radius: 999px;
   font: inherit;
@@ -14064,4 +14064,166 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
 }
 .wa-select-act[data-red] {
   color: var(--mantine-color-red-6);
+}
+
+/* ---------- v1.60 «Ответ как я»: the reply he would send — his bubbles over the field, sent only by his tap ---------- */
+.wa-input {
+  position: relative;
+}
+.wa-input[data-mine-btn] .mantine-Textarea-input {
+  padding-right: 44px !important;
+}
+.wa-mine-btn {
+  position: absolute;
+  z-index: 2;
+  right: 8px;
+  bottom: 4px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.wa-mine-btn:disabled {
+  cursor: default;
+}
+.wa-mine-btn .ai-mark {
+  box-shadow: none;
+}
+.wa-mine {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 4px;
+  padding: 8px 8px 10px 12px;
+  border-radius: 12px;
+  background: var(--wa-field);
+  animation: mg-rise-in var(--dur-2) var(--ease-out) both;
+}
+.wa-mine-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+.wa-mine-head .ai-mark {
+  box-shadow: none;
+}
+.wa-mine-title {
+  flex: 1;
+  min-width: 0;
+  color: var(--wa-meta);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.wa-mine-count {
+  color: var(--wa-meta);
+  font-size: 13px;
+}
+.wa-mine-head .wa-icon-btn {
+  width: 32px;
+  height: 32px;
+}
+.wa-mine-bubbles {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  max-height: 38vh;
+  overflow-y: auto;
+}
+.wa-mine-bubble {
+  max-width: 88%;
+  padding: 6px 10px 7px;
+  border-radius: 8px;
+  background: var(--wa-out);
+  box-shadow: 0 1px 0.5px var(--wa-shadow);
+  color: var(--wa-ink);
+  font-size: 16px;
+  line-height: 21px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+html.desk .wa-mine-bubble {
+  font-size: 14px;
+  line-height: 19px;
+}
+/* Three in a row on the narrowest phone: the quiet two by their words, «Отправить» takes the rest. */
+.wa-mine-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.wa-mine-act,
+.wa-mine-send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 20px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wa-mine-act {
+  flex: none;
+  background: color-mix(in srgb, var(--wa-ink) 7%, transparent);
+  color: var(--wa-ink);
+}
+.wa-mine-send {
+  flex: 1 1 auto;
+  min-width: 0;
+  background: var(--wa-send);
+  color: #fff;
+  font-weight: 600;
+}
+/* PC: as wide as its words, at the right — the bar's main button (desk.css). */
+html.desk .wa-mine-send {
+  flex: none;
+  margin-left: auto;
+}
+.wa-mine-send > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Writing: two quiet lines where the bubbles come. */
+.wa-mine-wait {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.wa-mine-wait span {
+  width: 62%;
+  height: 32px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--wa-out) 70%, transparent);
+  animation: wa-mine-breathe 1.2s var(--ease-ios) infinite alternate;
+}
+.wa-mine-wait span + span {
+  width: 38%;
+  animation-delay: 0.2s;
+}
+@keyframes wa-mine-breathe {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wa-mine-wait span {
+    animation: none;
+  }
 }

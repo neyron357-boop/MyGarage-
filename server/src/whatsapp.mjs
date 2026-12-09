@@ -513,6 +513,16 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
 
   return {
     mediaBytes,
+    /** v1.60 («Ответ как я», myReply.mjs): a chat's last messages, as the app gets them — read, kept nowhere. */
+    async messagesOf(chat, limit = 40) {
+      const got = await call(`/messages?${new URLSearchParams({ chat, limit: String(limit) })}`, { timeout: 60_000 });
+      return Array.isArray(got?.messages) ? got.messages : [];
+    },
+    /** v1.60: a chat's history, light (who, when, the kind, the words) — his earlier answers in it; read, kept nowhere. */
+    async historyOf(chat, limit = 300) {
+      const got = await call(`/history?${new URLSearchParams({ chat, limit: String(limit) })}`, { timeout: 60_000 });
+      return Array.isArray(got?.messages) ? got.messages : [];
+    },
     /** With the server: back, if it was on. */
     start() {
       if (turnedOn() && available()) run();

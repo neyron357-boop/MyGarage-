@@ -2623,6 +2623,16 @@ export const en: typeof ru = {
   },
   // The garage's WhatsApp in the app (v0.78): the garage's server is a linked device of the account.
   wa: {
+    // v1.60 «Reply as me»: the reply the manager himself would send (his manner, his own answers, the job's facts) — sent only by a tap
+    mine: {
+      button: 'Reply as me',
+      title: 'Your reply',
+      writing: 'Writing like you…',
+      more: 'Another',
+      edit: 'Edit',
+      sendN: 'Send · {{n}}',
+      none: 'No reply came — write it yourself',
+    },
     // Audit 27/11: a message in the manager's language; a voice message in words.
     translate: 'Translate',
     voiceText: 'Text',

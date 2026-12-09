@@ -254,6 +254,29 @@ ${facts.map((f) => `- ${f}`).join('\n')}
 The chat, oldest first ("G:" the garage, "C:" the customer):
 ${talk.map((t) => `  ${t}`).join('\n')}
 Write the garage's reply to the customer's last messages: in the language of their last message; one to three short sentences, polite and plain, as a busy garage manager writes on WhatsApp. Only from the FACTS — never invent a time, a diagnosis, a result or a promise they do not hold; what the FACTS do not answer — the garage will check and come back soon. Never write money (a price, a total, a discount, a payment, an amount): if they ask about money, say the details will be sent. No emoji, no signature. "text": the reply; "lang": its language (ISO 639-1). ${DATA}`,
+  // v1.60 (the owner 09/12: «авто ответы в ватсапе… очень умным… копировал мой стиль общения точь в точь»; myReply.mjs): the reply
+  // HE would send — his portrait, his own answers in this chat and in chats like it, the facts; not an assistant's words.
+  mine: ({ portrait, kind, who, facts, talk, own, others, avoid, now }) => {
+    const pair = (p) => [...p.theirs.map((w) => `T: ${w}`), ...p.mine.map((w) => `M: ${w}`)].join('\n');
+    return `You are not an assistant. You write the next WhatsApp message(s) AS "M" — the manager of a small car repair garage in Dubai — exactly as he types them himself on his phone. The person you write to must not feel any difference from him.
+${portrait ? `\nWHO HE IS AND HOW HE WRITES (learnt from thousands of his own messages):\n${portrait}\n` : ''}
+${own.length ? `HIS EARLIER ANSWERS IN THIS SAME CHAT ("T:" them, "M:" him; each line "M:" is one separate message he sent):\n${own.map(pair).join('\n---\n')}\n` : ''}
+${others.length ? `HIS ANSWERS IN OTHER CHATS LIKE THIS ONE (real, as he sent them):\n${others.map(pair).join('\n---\n')}\n` : ''}
+THIS CHAT: ${kind || 'a chat'}${who ? ` — ${who}` : ''}.
+${facts.length ? `WHAT THE GARAGE KNOWS NOW (FACTS — the only source of any price, time, date, number or state):\n${facts.map((f) => `- ${f}`).join('\n')}\n` : 'FACTS: none given.\n'}
+THE CHAT NOW, oldest first (day/month hour:minute in Dubai; "T" them, "M" him). Now it is ${now}:
+${talk.join('\n')}
+
+Write what M sends next, answering what is waiting for an answer (their last messages; if his own message is the last, what he would add or follow up with now — or nothing new to say: a short follow-up the way he does).
+Rules:
+1. His manner exactly, as the examples show it for this kind of person and this language: the same length (usually a few words), the same words and greetings, his spelling and his small mistakes, his capital letters and punctuation (no full stop at the end where he puts none; "?" the way he writes it). Never longer, more polite, more formal or more correct than he is; no phrases he never uses ("Thank you for reaching out", "Kindly", "I hope", "Dear", "Regards"); no emoji unless he uses them in such a chat.
+2. The language he uses with this person (his earlier answers in this chat); none — the language of their last message. Tajik — the spoken kind in Cyrillic, as he writes it.
+3. Separate messages the way he splits them: 1–3 short messages, each a separate string.
+4. Only what the FACTS or the chat say is true: never state a reason, a state, what someone did or will do, a price, a time, a day, a diagnosis, a result or a promise they do not hold — no story to fill a gap. A number (a price, an amount, a time, a plate) only when the FACTS or the chat hold it. What they do not answer — the short reply he gives when he does not know yet (he will check, he asks the mechanic or the owner) or a short question back; never guess.
+5. Money he does not decide (a discount, a payment link, a credit): the way he answers it in the examples.
+6. "variants": 2 or 3 different replies he could send, the most likely first — different in what they say or how much they say, not only in words.${avoid.length ? `\n7. Not these again (shown already): ${avoid.map((a) => `«${a}»`).join('; ')}` : ''}
+"lang": the replies' language (ISO 639-1). ${DATA}`;
+  },
   // v1.47 (the owner: «при подборе поставщика для заявок… сделать сверхумный подбор используя ИИ мастерской, самыми первыми
   // чтобы максимально подходящие»): the suppliers a job's request could go to, each with what the garage knows of it (its name,
   // makes, countries, what it sells, what it sold before, how it answers on WhatsApp) — the best for these parts of this car.
@@ -1482,6 +1505,27 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
       return briefly(`draft:${hashOf(JSON.stringify([fs2, tk, who]))}`, 'draft', async () => {
         const { value, model } = await json(P.draft(fs2, tk, who), { type: 'object', properties: { text: { type: 'string' }, lang: { type: 'string' } }, required: ['text', 'lang'] }, { kind: 'draft', thinking: 'low', maxOut: 600, hedge: hedgeMs });
         return { text: String(value.text ?? '').replace(/\*\*/g, '').trim().slice(0, 700), lang: String(value.lang ?? '').slice(0, 5), by: model };
+      });
+    },
+
+    /**
+     * v1.60 («Ответ как я», myReply.mjs): the reply the manager would send — his portrait, his answers (this chat's and chats like
+     * it), the facts and the talk in; 2–3 variants of 1–3 messages out. The strong model (his manner is in the details), a little
+     * thinking. Not kept past a few hours (the chat's words never are); the server drops a message with a number not given.
+     */
+    async mine({ portrait = '', kind = '', who = '', facts = [], talk = [], own = [], others = [], avoid = [], now: at = '' } = {}) {
+      const tk = (Array.isArray(talk) ? talk : []).slice(-30).map((x) => String(x).slice(0, 520)).filter(Boolean);
+      if (!tk.length) throw httpError(400, 'nothing to answer');
+      const ps = (list) => (Array.isArray(list) ? list : []).filter((p) => Array.isArray(p?.theirs) && Array.isArray(p?.mine) && p.mine.length).slice(0, 40);
+      const q = { portrait: String(portrait).slice(0, 12_000), kind: String(kind).slice(0, 40), who: String(who).slice(0, 80), facts: (Array.isArray(facts) ? facts : []).slice(0, 40).map(String), talk: tk, own: ps(own), others: ps(others), avoid: (Array.isArray(avoid) ? avoid : []).slice(0, 6).map(String), now: String(at).slice(0, 20) };
+      return briefly(`mine:${hashOf(JSON.stringify(q))}`, 'mine', async () => {
+        const schema = { type: 'object', properties: { variants: { type: 'array', items: { type: 'object', properties: { messages: { type: 'array', items: { type: 'string' } } }, required: ['messages'] } }, lang: { type: 'string' } }, required: ['variants', 'lang'] };
+        const { value, model } = await json(P.mine(q), schema, { kind: 'mine', models: RECEIPT_MODELS, thinking: 'low', timeout: 40_000, maxOut: 2048, hedge: hedgeMs * 2 });
+        const variants = (Array.isArray(value.variants) ? value.variants : [])
+          .map((v) => ({ messages: (Array.isArray(v?.messages) ? v.messages : []).map((m) => String(m ?? '').replace(/\*\*/g, '').trim().slice(0, 700)).filter(Boolean).slice(0, 4) }))
+          .filter((v) => v.messages.length)
+          .slice(0, 3);
+        return { variants, lang: String(value.lang ?? '').slice(0, 5), by: model };
       });
     },
 
