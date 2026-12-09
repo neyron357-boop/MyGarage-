@@ -95,6 +95,7 @@ import { useErrorText, useLang } from '../../ui/hooks';
 import { foreignScript, translateMessage, useWaExtra, voiceMessageText, type WaExtra } from './waExtra';
 import { SheetFor } from '../../ui/lazy';
 import { useLongPress } from '../../ui/longPress';
+import { PhotoDraw } from '../../ui/PhotoDraw';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { showPdf } from '../../ui/PdfViewer';
 import { downloadFile, shareOrDownload } from '../../ui/share';
@@ -2103,6 +2104,8 @@ export function ChatThread({
   // «Выбрать текст»: the message's words where the phone's own selection works (a long press there picks words, not the menu).
   const [picking, setPicking] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
+  // A photo being drawn on, to go back to this chat (v1.60.1, feedback #46).
+  const [drawing, setDrawing] = useState<WaMessage | null>(null);
   const [film, setFilm] = useState<{ el: HTMLVideoElement; m: WaMessage } | null>(null);
   const [down, setDown] = useState(false);
   // The newest message when the end went out of sight (v0.84): what came after it is counted on the way down.
@@ -2336,6 +2339,19 @@ export function ChatThread({
     setMenu({ m, at, el, sel: picked && picked !== m.text.trim() ? picked : undefined });
   }, []);
   const onPhoto = useCallback((m: WaMessage) => setViewing(m.id), []);
+  const drawLoad = useCallback(() => (drawing ? waFileBlob(drawing) : Promise.resolve(undefined)), [drawing]);
+  /** The view of the photos closed once the editor over it has gone (its own step of history first — then the view's). */
+  const leaveViewer = useCallback(() => {
+    let done = false;
+    const go = () => {
+      if (done) return;
+      done = true;
+      window.removeEventListener('popstate', go);
+      window.setTimeout(() => setViewing(null), 0);
+    };
+    window.addEventListener('popstate', go);
+    window.setTimeout(go, 700);
+  }, []);
   const onVideo = useCallback((m: WaMessage, url: string) => setFilm({ el: startVideo(url), m }), []);
   const fileOf = useCallback(
     async (m: WaMessage) => {
@@ -2746,6 +2762,30 @@ export function ChatThread({
           index={Math.max(0, photos.findIndex((m) => m.id === viewing))}
           onIndex={(i) => setViewing(photos[i]?.id ?? null)}
           onClose={() => setViewing(null)}
+          paused={!!drawing}
+          // «Нарисовать» (v1.60.1, feedback #46, the owner: «нарисовать, вставить отметку и отправить в текущем чате»): the photo
+          // with the marks goes to this chat — only by «Отправить» in the editor.
+          actions={(it) => {
+            const m = photos.find((x) => x.id === it.id);
+            return m && !m.pending ? (
+              <Button radius="xl" size="md" variant="default" className="viewer-pill" leftSection={<IconPencil size={18} />} onClick={() => setDrawing(m)} data-photo-draw-open>
+                {t('photos.draw')}
+              </Button>
+            ) : null;
+          }}
+        />
+      )}
+      {drawing && (
+        <PhotoDraw
+          load={drawLoad}
+          title={title}
+          onClose={() => setDrawing(null)}
+          onSend={async (file, words) => {
+            // It goes as the chat's own files go (in the chat at once, its progress there); the editor closes, then the view —
+            // the chat in front again, as WhatsApp after its editor's «Отправить».
+            void sendWaFile(chatId, file, { name: file.name, caption: words, queue: true }).catch((e) => notifications.show({ color: 'red', message: errorText(e) }));
+            leaveViewer();
+          }}
         />
       )}
     </>

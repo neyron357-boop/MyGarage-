@@ -339,10 +339,19 @@ export function sideCounts(chats: WaChat[], people: Map<string, Who>, roles: Cha
   return n;
 }
 
-/** A folder's chats: suppliers — the main ones first (v0.91.6); customers — the unread first (audit W3), then as WhatsApp. */
-export function folderChats(chats: WaChat[], opts: { folder: ChatFolder; people: Map<string, Who>; roles?: ChatRoles; top?: Map<string, number>; marked?: Set<string> }): WaChat[] {
+/**
+ * A PC's tabs (v1.60.1, feedback #44, the owner: «оставить вкладки клиент, поставщик и личные, работа. Во вкладку «Работа»
+ * перенести все чаты со статусом «Работа»»): the two folders, «Личные» and «Работа» — the own chats (the work group, the boss,
+ * the wash, the garage's people, chats given «Работа», oneself) as a folder of their own, not chips over the list.
+ */
+export type DeskFolder = ChatFolder | 'personal' | 'work';
+export const DESK_FOLDERS: DeskFolder[] = ['customers', 'suppliers', 'personal', 'work'];
+
+/** A folder's chats: suppliers — the main ones first (v0.91.6); customers and the own ones — the unread first (audit W3), then as WhatsApp. */
+export function folderChats(chats: WaChat[], opts: { folder: ChatFolder | 'work'; people: Map<string, Who>; roles?: ChatRoles; top?: Map<string, number>; marked?: Set<string> }): WaChat[] {
   const roles = opts.roles ?? NO_ROLES;
-  const out = chats.filter((c) => folderOf(c, opts.people, roles) === opts.folder);
+  const want = opts.folder === 'work' ? 'own' : opts.folder;
+  const out = chats.filter((c) => folderOf(c, opts.people, roles) === want);
   if (opts.folder === 'suppliers') return orderChats(out, opts.top);
   const waiting = (c: WaChat) => (c.unread > 0 || !!opts.marked?.has(c.id)) && !c.muted;
   const ordered = orderChats(out);
@@ -357,13 +366,14 @@ export function ownChats(chats: WaChat[], people: Map<string, Who>, roles: ChatR
   return [...first, ...orderChats(mine.filter((c) => !own.includes(c.id)))];
 }
 
-/** How many chats of each folder wait to be read. */
-export function folderCounts(chats: WaChat[], people: Map<string, Who>, roles: ChatRoles = NO_ROLES): Record<ChatFolder, number> {
-  const n: Record<ChatFolder, number> = { customers: 0, suppliers: 0 };
+/** How many chats of each folder wait to be read (the own ones — «work»). */
+export function folderCounts(chats: WaChat[], people: Map<string, Who>, roles: ChatRoles = NO_ROLES): Record<ChatFolder | 'work', number> {
+  const n: Record<ChatFolder | 'work', number> = { customers: 0, suppliers: 0, work: 0 };
   for (const c of chats) {
     if (!c.unread || c.muted) continue;
     const f = folderOf(c, people, roles);
     if (f === 'customers' || f === 'suppliers') n[f]++;
+    else if (f === 'own') n.work++;
   }
   return n;
 }

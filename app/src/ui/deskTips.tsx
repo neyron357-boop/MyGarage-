@@ -27,12 +27,32 @@ const SMALL = 72;
 
 const CONTROL = 'button, a[href], [role="button"], [data-tip]';
 const CLIPPED = '.dt-clip, .desk-title, [data-clip]';
+/**
+ * The menu as a strip of icons over WhatsApp's chats (v1.57; v1.60.1, feedback #43 — it no longer opens under the mouse): its
+ * words are there, unseen — each icon's name is said beside it, to the right, as WhatsApp Web's own strip says it.
+ */
+const RAIL = '.desk-shell[data-side-rail] .desk-side';
+
+/** An icon of the strip: its name (its label, else its own words — the cash with its sum). */
+function railName(el: HTMLElement): string {
+  const own = el.dataset.tip || el.getAttribute('aria-label');
+  if (own?.trim()) return own.trim();
+  const words = el.querySelector(':scope > span:not(.desk-nav-count), .mantine-Button-label')?.textContent?.trim() ?? '';
+  // (The sum's currency is a part of its own: «0.00AED» as text — a space between.)
+  const sum = el.querySelector('.money')?.textContent?.trim().replace(/(\d)(\p{L})/u, '$1 $2');
+  return [words, sum].filter(Boolean).join(' · ');
+}
 
 /** What to say about what is under the mouse, and about which element; nothing — null. */
-function tipOf(from: EventTarget | null): { el: HTMLElement; text: string } | null {
+function tipOf(from: EventTarget | null): { el: HTMLElement; text: string; side?: 'right' } | null {
   const start = from instanceof Element ? from : null;
   if (!start) return null;
   const el = start.closest<HTMLElement>(CONTROL);
+  if (el && el.closest(RAIL)) {
+    if (el.matches(':disabled, [aria-expanded="true"]')) return null;
+    const text = railName(el);
+    return text ? { el, text, side: 'right' } : null;
+  }
   if (el && !el.closest('.desk-tip')) {
     const own = el.dataset.tip;
     if (own) return { el, text: own };
@@ -67,22 +87,28 @@ export function DeskTips() {
     let shown = false;
     let wentAt = 0;
 
-    const place = (el: HTMLElement) => {
+    const place = (el: HTMLElement, side?: 'right') => {
       const r = el.getBoundingClientRect();
       const w = tip.offsetWidth;
       const h = tip.offsetHeight;
+      if (side === 'right') {
+        const top = Math.max(EDGE, Math.min(window.innerHeight - EDGE - h, r.top + r.height / 2 - h / 2));
+        tip.style.transform = `translate(${Math.round(r.right + GAP + 4)}px, ${Math.round(top)}px)`;
+        tip.dataset.side = 'right';
+        return;
+      }
       const below = r.bottom + GAP + h <= window.innerHeight - EDGE;
       const left = Math.max(EDGE, Math.min(window.innerWidth - EDGE - w, r.left + r.width / 2 - w / 2));
       const top = below ? r.bottom + GAP : Math.max(EDGE, r.top - GAP - h);
       tip.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
       tip.dataset.side = below ? 'bottom' : 'top';
     };
-    const show = (el: HTMLElement, text: string, instant: boolean) => {
+    const show = (el: HTMLElement, text: string, instant: boolean, side?: 'right') => {
       if (!el.isConnected) return;
       tip.textContent = text;
       if (instant) tip.dataset.instant = '';
       else delete tip.dataset.instant;
-      place(el);
+      place(el, side);
       tip.dataset.on = '';
       shown = true;
     };
@@ -101,11 +127,11 @@ export function DeskTips() {
       window.clearTimeout(timer);
       // (The one before stays up while the mouse goes to its neighbour: the label moves, it does not blink.)
       on = found.el;
-      if (warm || now) show(found.el, found.text, warm);
+      if (warm || now) show(found.el, found.text, warm, found.side);
       else {
         delete tip.dataset.on;
         shown = false;
-        timer = window.setTimeout(() => on === found.el && show(found.el, found.text, false), WAIT);
+        timer = window.setTimeout(() => on === found.el && show(found.el, found.text, false, found.side), WAIT);
       }
     };
 

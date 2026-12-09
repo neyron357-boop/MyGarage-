@@ -27,6 +27,7 @@ import {
   folderChats,
   ownChats,
   folderCounts,
+  DESK_FOLDERS,
   personalChats,
   sideCounts,
   sideOf,
@@ -420,7 +421,17 @@ describe('two folders and the own chats pinned over them (design/calm, series 5�
     expect(folderChats(all, { folder: 'customers', people, roles }).map((c) => c.id)).toEqual([stranger.id, company.id, ali.id]);
     expect(folderChats(all, { folder: 'suppliers', people, roles }).map((c) => c.id)).toEqual([noor.id]);
     expect(ownChats(all, people, roles).map((c) => c.id)).toEqual([work.id, boss.id, me.id, rashid.id]);
-    expect(folderCounts(all, people, roles)).toEqual({ customers: 2, suppliers: 0 });
+    expect(folderCounts(all, people, roles)).toEqual({ customers: 2, suppliers: 0, work: 0 });
+  });
+
+  it('a PC’s «Работа» tab (v1.60.1, feedback #44): the own chats as a folder — the unread first, then as WhatsApp', () => {
+    expect(DESK_FOLDERS).toEqual(['customers', 'suppliers', 'personal', 'work']);
+    expect(folderChats(all, { folder: 'work', people, roles }).map((c) => c.id)).toEqual([boss.id, work.id, me.id, rashid.id]);
+    const busy = all.map((c) => (c.id === rashid.id ? { ...c, unread: 3 } : c));
+    expect(folderChats(busy, { folder: 'work', people, roles }).map((c) => c.id)).toEqual([rashid.id, boss.id, work.id, me.id]);
+    expect(folderCounts(busy, people, roles).work).toBe(1);
+    // A chat given «Работа» by hand — in it, whoever its number is.
+    expect(folderChats(all, { folder: 'work', people, roles: { ...roles, tags: { [ali.id]: 'work' } } }).map((c) => c.id)).toContain(ali.id);
   });
 
   it('a status by hand decides; «Работа» by hand is the garage’s own; archived is nowhere', () => {

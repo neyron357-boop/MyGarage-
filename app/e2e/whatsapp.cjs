@@ -963,11 +963,8 @@ let current = null;
       await p.keyboard.press('Control+Shift+KeyU');
       await p.locator('[data-wa-none]').waitFor();
       check(await p.evaluate((id) => JSON.parse(localStorage.getItem('mygarage.wa.unreadMarks') || '[]').includes(id), openNow), 'PC v1.57: Ctrl+Shift+U — marked unread, the chat closed');
-      // v1.57.1 (the WhatsApp audit, package 2). «Непрочитанные» — every unread chat, whatever folder.
-      await p.locator('[data-wa-tab="unread"]').click();
-      await wait(300);
-      const unreadRows = await p.locator('.wa-desk-list .wa-chats [data-wa-chat]').evaluateAll((els) => els.map((e) => e.getAttribute('data-wa-chat')));
-      check(unreadRows.includes(openNow) && unreadRows.length >= 2, 'PC v1.57.1: «Непрочитанные» — every unread chat (the one just marked among them)');
+      // v1.60.1 (feedback #44): the tabs are «Клиенты · Поставщики · Личные · Работа» — no «Непрочитанные» (e2e/v1601.cjs).
+      check((await p.locator('[data-wa-chips] [data-wa-tab]').evaluateAll((els) => els.map((e) => e.getAttribute('data-wa-tab')))).join() === 'customers,suppliers,personal,work', 'PC v1.60.1: four tabs, «Работа» last');
       await p.locator('[data-wa-tab="customers"]').click();
       await wait(300);
       // A draft: typed and not sent — said in the chat's row when another is open.
@@ -1107,10 +1104,13 @@ let current = null;
       const frame = await p.locator('.wa-desk').boundingBox();
       check(!!frame && frame.x < 90 && frame.y < 20 && frame.width > 1300 && frame.y + frame.height > 880, 'PC v1.57: … the chats from the window’s top to its foot, edge to edge');
       check(!(await p.locator('.desk-bar').isVisible()), 'PC v1.57: no screen bar over the chats');
-      await p.locator('.desk-side').hover();
-      await wait(600);
-      check(((await p.locator('.desk-side').boundingBox())?.width ?? 0) > 200, 'PC v1.57: the mouse over the strip opens the menu');
-      check(Math.abs(((await p.locator('.wa-desk').boundingBox())?.x ?? 0) - frame.x) < 1, 'PC v1.57: … over the chats — they do not move');
+      // v1.60.1 (feedback #43): the mouse over the strip does not open it over the chats — the icon's name is said beside it.
+      await p.locator('.desk-side .desk-nav-item').first().hover();
+      await wait(900);
+      check(((await p.locator('.desk-side').boundingBox())?.width ?? 999) < 70, 'PC v1.60.1: the mouse over the strip leaves it a strip');
+      const railTip = await p.evaluate(() => { const t = document.querySelector('.desk-tip[data-on]'); return t ? { side: t.getAttribute('data-side'), text: t.textContent } : null; });
+      check(!!railTip && railTip.side === 'right' && !!railTip.text, 'PC v1.60.1: … its name beside the icon');
+      check(Math.abs(((await p.locator('.wa-desk').boundingBox())?.x ?? 0) - frame.x) < 1, 'PC v1.57: … the chats do not move');
       await p.mouse.move(900, 450);
       await wait(500);
       await p.locator('.wa-desk-list .wa-row-name', { hasText: custName }).first().click();

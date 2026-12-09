@@ -937,7 +937,7 @@ function DesktopShell() {
     return () => document.documentElement.removeAttribute('data-tabs');
   }, [many]);
   // WhatsApp's chats (v1.57, WhatsApp audit Р1 — was a button putting the menu away, v0.80): the menu is a strip of its icons,
-  // as WhatsApp Web's own left strip — the mouse over it opens it over the chats, nothing beside it moves.
+  // as WhatsApp Web's own left strip; v1.60.1 (feedback #43) — it never opens over the chats, an icon's name is said beside it.
   const rail = /^\/whatsapp(\/chat\/[^/]+)?$/.test((front?.path ?? '').split('?')[0]);
   return (
     <DeskContext.Provider value>

@@ -1010,6 +1010,19 @@ export const ru = {
     removed: 'Фото удалено',
     add: 'Фото',
     addAria: 'Добавить фото',
+    draw: 'Нарисовать',
+  },
+  // Рисунок на фото перед отправкой в чат (v1.60.1, замечание №46).
+  draw: {
+    title: 'Нарисовать',
+    pen: 'Ручка',
+    arrow: 'Стрелка',
+    oval: 'Круг',
+    undo: 'Отменить',
+    caption: 'Подпись',
+    send: 'Отправить',
+    loadFailed: 'Фото не загрузилось',
+    colors: { red: 'Красный', yellow: 'Жёлтый', green: 'Зелёный', white: 'Белый', black: 'Чёрный' },
   },
   ec: {
     title: 'Перенос из Eaglecart',
@@ -2894,7 +2907,7 @@ export const ru = {
     sentToBoss: 'Отправлено боссу',
     pickBoss: 'Чат босса',
     search: 'Имя или номер',
-    tab: { all: 'Все', unread: 'Новые', customers: 'Клиенты', suppliers: 'Поставщики', groups: 'Группы' },
+    tab: { all: 'Все', unread: 'Новые', customers: 'Клиенты', suppliers: 'Поставщики', groups: 'Группы', work: 'Работа' },
     // 02/12/2026 (владелец: «переключатель между чатами гаража и личными»).
     side: { garage: 'Гараж', personal: 'Личные', also: { garage: 'Ещё в гараже · {{n}}', personal: 'Ещё в личных · {{n}}' } },
     who: { customer: 'Клиент', supplier: 'Поставщик', employee: 'Сотрудник', driver: 'Водитель', service: 'Услуги', work: 'Работа' },
@@ -2916,7 +2929,6 @@ export const ru = {
     keys: { search: 'Поиск чатов', chats: 'Чат выше · ниже', unread: 'Отметить непрочитанным', esc: 'Отменить ответ · закрыть панель · закрыть чат', type: 'Буква — сразу в сообщение' },
     listWidth: 'Ширина списка чатов',
     // v1.57.1: список чатов как в WhatsApp Web.
-    unreadChip: 'Непрочитанные',
     archive: 'Архив',
     draft: 'Черновик:',
     found: 'Сообщения',

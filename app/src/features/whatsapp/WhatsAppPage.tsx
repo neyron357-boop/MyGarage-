@@ -9,7 +9,7 @@ import { dubaiTime } from '../../domain/dates';
 import { CAR_MAKES, POPULAR_MAKES } from '../../domain/carCatalog';
 import type { KnownMake } from '../../domain/chatStudy';
 import { formatPhone } from '../../domain/phone';
-import { aiRoleOf, orderChats, CHAT_FOLDERS, CHAT_SIDES, chatPath, chatRole, chatTitle, filterChats, folderChats, folderCounts, NO_ROLES, ownChats, personalChats, sideCounts, WA_TAGS, waDigits, whoOf, type ChatFolder, type ChatSide, type WaChat, type WaTag, type Who, type WhoKind } from '../../domain/whatsapp';
+import { aiRoleOf, orderChats, CHAT_FOLDERS, CHAT_SIDES, chatPath, chatRole, chatTitle, DESK_FOLDERS, filterChats, folderChats, folderCounts, NO_ROLES, ownChats, personalChats, sideCounts, WA_TAGS, waDigits, whoOf, type ChatFolder, type ChatSide, type DeskFolder, type WaChat, type WaTag, type Who, type WhoKind } from '../../domain/whatsapp';
 import type { Supplier } from '../../domain/types';
 import { whatsappUrl } from '../../services/messages';
 import { chatOp, chatPresence, waFileBlob, waFileSrc, type WaPresence, loadChatRoles, loadChats, loadPeople, numberOnWa, refreshWa, searchWaMessages, tagChats, waCan, waDrafts, waReady, type WaChatOp, type WaStore } from '../../services/whatsapp';
@@ -376,9 +376,9 @@ function ChatKnowBlock({ id, phone, name }: { id: string; phone: string; name: s
  */
 // design/calm (the owner's series 5–6): two folders, «Клиенты» first; «Только гараж» is gone — the folders are the garage's.
 // 02/12/2026 (the owner: «переключатель между чатами гаража и личными»): «Гараж · Личные» — the garage's at each start.
-const view = { side: 'garage' as ChatSide, folder: 'customers' as ChatFolder, query: '', scroll: 0, shown: 0, deskList: 'folders' as DeskList };
-/** A PC's list (v1.57.1): the folders, every unread chat, the archive. */
-type DeskList = 'folders' | 'unread' | 'archive';
+const view = { side: 'garage' as ChatSide, folder: 'customers' as ChatFolder, query: '', scroll: 0, shown: 0, deskList: 'folders' as DeskList, deskFolder: 'customers' as DeskFolder };
+/** A PC's list (v1.57.1): its tabs, the archive. v1.60.1 (feedback #44): «Непрочитанные» is gone — the owner kept four tabs. */
+type DeskList = 'folders' | 'archive';
 
 function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore; people: Map<string, Who>; active?: string; onOpen: (c: WaChat) => void; onNew?: () => void; top?: React.ReactNode }) {
   const { t } = useTranslation();
@@ -397,6 +397,9 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
   const setQuery = (v: string) => setQueryState((view.query = v));
   const [deskList, setDeskListState] = useState<DeskList>(view.deskList);
   const setDeskList = (v: DeskList) => setDeskListState((view.deskList = v));
+  // A PC's tab (v1.60.1, feedback #44): «Клиенты · Поставщики · Личные · Работа».
+  const [deskFolder, setDeskFolderState] = useState<DeskFolder>(view.deskFolder);
+  const setDeskFolder = (v: DeskFolder) => setDeskFolderState((view.deskFolder = v));
   // Who the chats are, what their requests came to (studied by services/chatStudy.ts as the app runs, v0.91), the garage's
   // main suppliers (v0.91.6) — one read, kept calm (v0.91.7: three reads on each chat studied made the list stutter).
   const index = useCalmQuery(CHAT_INDEX_TABLES, loadChatIndex, []);
@@ -409,20 +412,19 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
   // whatever folder (audit W7: a name that is there is found); the other side's — one tap away («Ещё в личных · N»).
   const searching = !!query.trim();
   const rows = useMemo(() => {
-    // A PC (v1.57.1, the WhatsApp audit С5, С9, С10): a search goes through both sides — the garage's first; «Непрочитанные» —
-    // every unread chat; the archive — WhatsApp's archived chats.
+    // A PC (v1.57.1, the WhatsApp audit С5, С9, С10): a search goes through both sides — the garage's first; the archive —
+    // WhatsApp's archived chats. v1.60.1 (feedback #44): its four tabs — the folders, «Личные», «Работа» (the own chats).
     if (desk) {
       if (searching) return [...filterChats(s.chats, { tab: 'all', query, people, roles, top: top.chats, marked: marks, side: 'garage' }), ...filterChats(s.chats, { tab: 'all', query, people, roles, top: top.chats, marked: marks, side: 'personal' })];
-      if (deskList === 'unread') return filterChats(s.chats, { tab: 'unread', people, roles, top: top.chats, marked: marks });
       if (deskList === 'archive') return orderChats(s.chats.filter((c) => c.archived));
+      return deskFolder === 'personal' ? personalChats(s.chats, people, roles) : folderChats(s.chats, { folder: deskFolder, people, roles, top: top.chats, marked: marks });
     }
     return searching
       ? filterChats(s.chats, { tab: 'all', query, people, roles, top: top.chats, marked: marks, side })
       : side === 'personal'
         ? personalChats(s.chats, people, roles)
         : folderChats(s.chats, { folder, people, roles, top: top.chats, marked: marks });
-  }, [s.chats, side, folder, query, searching, people, roles, top, marks, desk, deskList]);
-  const unreadN = useMemo(() => (desk ? filterChats(s.chats, { tab: 'unread', people, roles, marked: marks }).filter((c) => !c.muted).length : 0), [desk, s.chats, people, roles, marks]);
+  }, [s.chats, side, folder, query, searching, people, roles, top, marks, desk, deskList, deskFolder]);
   const archivedN = useMemo(() => (desk ? s.chats.filter((c) => c.archived).length : 0), [desk, s.chats]);
   // What is typed and not sent in each chat (С6) — read again as another chat is opened (not at each letter typed).
   const drafts = useMemo(() => (desk ? { ...waDrafts() } : {}), [desk, active, s.chats]);
@@ -458,7 +460,7 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
     haptic('selection');
     setSide(v);
   };
-  const { limit, more } = useMoreRows(rows.length, `${side}|${folder}|${query}|${deskList}`, undefined, view.shown);
+  const { limit, more } = useMoreRows(rows.length, `${side}|${folder}|${query}|${deskList}|${deskFolder}`, undefined, view.shown);
   // A PC (v1.57): the keys go through the chats as the list shows them (Alt+↑ ↓), the search is theirs (Ctrl+Alt+/).
   const headRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -622,17 +624,15 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
     </>
   );
   // A PC (v1.57, WhatsApp audit Р2, Р5, С2, С7 — «как ватсап веб»): one bar as the chat's own — the title, the AI's count in a
-  // place of its own (the list never jumps), «＋» and «⋮»; the search; one row of chips — the folders, «Личные», then one's own.
-  const pickFolder = (k: ChatFolder | 'personal') => {
+  // place of its own (the list never jumps), «＋» and «⋮»; the search; one row of chips. v1.60.1 (feedback #44, the owner:
+  // «оставить вкладки клиент, поставщик и личные, работа. Во вкладку «Работа» перенести все чаты со статусом «Работа»»): four
+  // tabs — «Клиенты · Поставщики · Личные · Работа»; the own chats are the «Работа» tab's, no chips of them, no «Непрочитанные».
+  const pickFolder = (k: DeskFolder) => {
     haptic('selection');
     setDeskList('folders');
-    if (k === 'personal') setSide('personal');
-    else {
-      setSide('garage');
-      setFolder(k);
-    }
+    setDeskFolder(k);
   };
-  const chipOn = (k: ChatFolder | 'personal') => deskList === 'folders' && (k === 'personal' ? side === 'personal' : side === 'garage' && folder === k);
+  const chipOn = (k: DeskFolder) => deskList === 'folders' && deskFolder === k;
   // The chat's own menu (С3): WhatsApp Web's — pin, mute, unread, archive; the garage's status; then where to open it.
   const [rowMenu, setRowMenu] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
   const [tagOne, setTagOne] = useState<string | null>(null);
@@ -729,7 +729,7 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
       </div>
       {!searching && (
         <div className="wa-chips fade-row" data-own-swipe data-wa-chips>
-          {[...CHAT_FOLDERS, 'personal' as const].map((k) => {
+          {DESK_FOLDERS.map((k) => {
             const n = k === 'personal' ? sides.personal : counts[k];
             return (
               <button key={k} type="button" className="chip wa-chip" data-active={chipOn(k) ? 'true' : undefined} aria-pressed={chipOn(k)} onClick={() => pickFolder(k)} data-wa-tab={k}>
@@ -738,29 +738,6 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
               </button>
             );
           })}
-          <button
-            type="button"
-            className="chip wa-chip"
-            data-active={deskList === 'unread' ? 'true' : undefined}
-            aria-pressed={deskList === 'unread'}
-            onClick={() => {
-              haptic('selection');
-              setDeskList(deskList === 'unread' ? 'folders' : 'unread');
-            }}
-            data-wa-tab="unread"
-          >
-            {t('wa.unreadChip')}
-            {unreadN > 0 && <span className="wa-filter-n tnum">{unreadN}</span>}
-          </button>
-          {side === 'garage' && deskList === 'folders' && own.length > 0 && <span className="wa-chips-line" aria-hidden />}
-          {side === 'garage' &&
-            deskList === 'folders' &&
-            own.map((c) => (
-              <button key={c.id} type="button" className="chip wa-own-chip" data-active={c.id === active ? 'true' : undefined} onClick={() => onOpen(c)} data-wa-own-chat={c.id}>
-                <span className="wa-own-name">{c.self ? t('wa.self') : chatTitle(c, whoOf(c, people))}</span>
-                {c.unread > 0 && !c.muted && <span className="wa-own-n tnum">{c.unread}</span>}
-              </button>
-            ))}
         </div>
       )}
     </>

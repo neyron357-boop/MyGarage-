@@ -74,65 +74,8 @@ async function playServer(page) {
     p.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text()) && errors.push(`${who} console: ${m.text().slice(0, 200)}`));
   };
   try {
-    // 1. A PC as the owner's: 1920×1014, English.
-    const desk = await browser.newContext({ viewport: { width: 1920, height: 1014 }, locale: 'en-GB' });
-    await desk.addInitScript(() => {
-      localStorage.setItem('mygarage.feedback', '0');
-      localStorage.setItem('mygarage.lang', 'en');
-    });
-    const pc = await desk.newPage();
-    watch(pc, 'pc');
-    await pc.goto(BASE + '#/');
-    await pc.waitForTimeout(1200);
-    await playServer(pc);
-    await pc.goto(BASE + '#/settings');
-    await pc.goto(BASE + '#/whatsapp');
-    const row = pc.locator('[data-wa-own]');
-    await row.waitFor({ timeout: 20000 });
-    await pc.waitForTimeout(800);
-    const m0 = await row.evaluate((el) => ({ w: el.scrollWidth, c: el.clientWidth, x: el.scrollLeft, chips: el.querySelectorAll('[data-wa-own-chat]').length }));
-    check(m0.chips === 7 && m0.w > m0.c + 200, `more own chats than the pane holds: ${m0.chips} chips, ${m0.w} of ${m0.c} px`);
-    const mask = await row.evaluate((el) => getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage);
-    check(/gradient/.test(mask), 'its edge fades where more chats go on');
-    await pc.screenshot({ path: `${OUT}/01-pc-row.png` });
-
-    // The wheel over the row: sideways, the list under it stays where it is.
-    const list = pc.locator('.wa-desk-list');
-    const listTop = await list.evaluate((el) => el.scrollTop);
-    const box = await row.boundingBox();
-    await pc.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await pc.mouse.wheel(0, 240);
-    await pc.waitForTimeout(400);
-    const m1 = await row.evaluate((el) => ({ x: el.scrollLeft, scrolled: el.hasAttribute('data-scrolled') }));
-    check(m1.x > 100, `the wheel scrolls the row sideways: ${m1.x} px`);
-    check(m1.scrolled, 'scrolled from its start — its left edge fades too');
-    check((await list.evaluate((el) => el.scrollTop)) === listTop, 'the list under it does not move meanwhile');
-    await pc.screenshot({ path: `${OUT}/02-pc-row-scrolled.png` });
-
-    // To the row's end: the last chat reached and opened.
-    await pc.mouse.wheel(0, 4000);
-    await pc.waitForTimeout(400);
-    const m2 = await row.evaluate((el) => ({ x: el.scrollLeft, max: el.scrollWidth - el.clientWidth }));
-    check(m2.x >= m2.max - 1, `the wheel takes it to its end: ${m2.x} of ${m2.max}`);
-    const last = row.locator('[data-wa-own-chat]').last();
-    const lb = await last.boundingBox();
-    check(!!lb && lb.x + lb.width <= box.x + box.width + 1, 'the last chat is in sight');
-    await pc.screenshot({ path: `${OUT}/03-pc-row-end.png` });
-
-    // At the end the wheel scrolls the list again.
-    await pc.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await pc.mouse.wheel(0, 300);
-    await pc.waitForTimeout(500);
-    check((await list.evaluate((el) => el.scrollTop)) > listTop, 'at the row’s end the wheel scrolls the list');
-    await list.evaluate((el) => (el.scrollTop = 0));
-    await pc.waitForTimeout(300);
-    const lastId = await last.getAttribute('data-wa-own-chat');
-    await last.click();
-    await pc.waitForURL(/#\/whatsapp\/chat\//, { timeout: 10000 });
-    check(decodeURIComponent(pc.url()).includes(lastId), `the chat past the old edge opens: ${decodeURIComponent(pc.url()).split('#')[1]}`);
-    await pc.screenshot({ path: `${OUT}/04-pc-chat.png` });
-
-    await desk.close();
+    // 1. A PC: no row of own chats any more — since v1.57 they were chips in the list's one row, since v1.60.1 (feedback #44) the
+    // «Работа» tab's (checked by e2e/v1601.cjs). The phone's row is as it was:
 
     // 2. A phone: the row as it was (the PC's rules are under html.desk).
     const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'ru-RU' });

@@ -1972,6 +1972,12 @@ html.desk .list-row:focus-within > .row-hover {
     pointer-events: auto;
   }
 }
+/* v1.60.1 (feedback #47, the owner: «навожу курсор на эту кнопку и делаю скролл вниз — кнопка идёт вверх без исчезновения, выходит
+   за границы интерфейса, как глюк»): a row with buttons under the mouse is a layer of its own — its strip (z-index 2) went over the
+   sticky head above the list (the WhatsApp list's search and tabs, z-index 2, earlier in the page) as the row scrolled under it. */
+html.desk .list-row:has(> .row-hover) {
+  isolation: isolate;
+}
 html.desk .row-hover-btn {
   display: inline-flex;
   align-items: center;
@@ -2860,23 +2866,18 @@ html.desk .job-lines > .list-row:has([data-line]) > .body {
    the app with a chat in it (670 × 663 px of a 1440 × 900 window); now they are the window: the menu a strip of icons, no
    screen bar, one surface from the top of the window to its foot, the list's edge pulled by hand. */
 
-/* Р1: the menu as WhatsApp Web's left strip — its icons; the mouse over it opens it over the chats (nothing beside it moves). */
+/* Р1: the menu as WhatsApp Web's left strip — its icons. v1.60.1 (feedback #43, the owner: «когда навожу курсор на эту боковую
+   панель, она раскрывается очень неграмотно, поверх ватсапа, и это очень раздражает каждый раз»): it never opens over the chats —
+   the mouse resting on an icon gets its name beside it (ui/deskTips.tsx, as WhatsApp Web's own strip). Not back to opening. */
 html.desk .desk-shell[data-side-rail] {
   --desk-side-w: 56px;
 }
 html.desk .desk-shell[data-side-rail] .desk-side {
   padding: 12px 8px 10px;
   overflow-x: hidden;
-  transition: width var(--dur-2) var(--ease-ios), box-shadow var(--dur-2) ease;
 }
 html.desk .desk-shell[data-side-rail] .desk-side * {
   white-space: nowrap;
-}
-html.desk .desk-shell[data-side-rail] .desk-side:is(:hover, :has(:focus-visible)) {
-  width: 236px;
-  /* (A pointer passing on its way to the list does not open it.) */
-  transition-delay: 250ms;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06), 0 16px 48px rgba(0, 0, 0, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
 }
 html.desk .desk-shell[data-side-rail] .desk-brand {
   padding: 4px 2px;
@@ -2885,16 +2886,13 @@ html.desk .desk-shell[data-side-rail] .desk-side > .mantine-Button-root {
   padding-inline: 11px;
 }
 html.desk .desk-shell[data-side-rail] .desk-side :is(.desk-brand-name, .desk-search-btn > span, .desk-search-btn .mantine-Kbd-root, .nav-group, .desk-nav-item > span:not(.desk-nav-count), .desk-side-btn > span, .desk-side-cash .money, .mantine-Button-label, .mantine-Button-section[data-position='right']) {
-  transition: opacity var(--dur-1) ease;
-}
-html.desk .desk-shell[data-side-rail] .desk-side:not(:hover):not(:has(:focus-visible)) :is(.desk-brand-name, .desk-search-btn > span, .desk-search-btn .mantine-Kbd-root, .nav-group, .desk-nav-item > span:not(.desk-nav-count), .desk-side-btn > span, .desk-side-cash .money, .mantine-Button-label, .mantine-Button-section[data-position='right']) {
   opacity: 0;
 }
 /* The strip: the chats' unread — a dot of a number at its icon's corner. */
 html.desk .desk-shell[data-side-rail] .desk-nav-item {
   position: relative;
 }
-html.desk .desk-shell[data-side-rail] .desk-side:not(:hover):not(:has(:focus-visible)) .desk-nav-count {
+html.desk .desk-shell[data-side-rail] .desk-nav-count {
   position: absolute;
   top: 2px;
   left: 24px;
@@ -3034,12 +3032,6 @@ html.desk .wa-chips .chip {
   height: 30px;
   padding: 0 12px;
   font-size: 13px;
-}
-html.desk .wa-chips-line {
-  flex: none;
-  width: 1px;
-  height: 18px;
-  background: var(--app-hairline);
 }
 html.desk .wa-list-head .wa-reconnect {
   margin: 0 12px 8px;
