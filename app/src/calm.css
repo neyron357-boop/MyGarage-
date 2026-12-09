@@ -1759,3 +1759,26 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
   font-size: 13px;
   color: var(--mantine-color-dimmed);
 }
+
+/* v1.62: «Добавить позицию» records the talk around — a red dot and its time by the title (no animation: it is only there). */
+.qa-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.qa-rec {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--mantine-color-red-6);
+}
+.qa-rec::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}

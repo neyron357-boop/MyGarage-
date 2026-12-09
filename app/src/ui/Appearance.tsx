@@ -6,6 +6,8 @@ import { FormRow, RowGroup } from './components';
 import { FeedbackSwitchRow } from '../devtools/feedback';
 import { useSyncExternalStore } from 'react';
 import { hapticsAvailable, iosVersion, isApple, useHaptics } from './haptics';
+import { linesRecOn, setLinesRecOn, subscribeLinesRec } from './linesRecording';
+import { canRecord } from './recorder';
 import { setSoundEnabled, setUiSoundEnabled, soundEnabled, subscribeSound, uiSoundEnabled } from './sound';
 import { useLang } from './hooks';
 import { ACCENTS, ACCENT_COLOR, setAccent, useAccent } from './accent';
@@ -76,6 +78,7 @@ export function AppearanceRows() {
   const [haptics, setHaptics] = useHaptics();
   const sound = useSyncExternalStore(subscribeSound, soundEnabled);
   const uiSound = useSyncExternalStore(subscribeSound, uiSoundEnabled);
+  const linesRec = useSyncExternalStore(subscribeLinesRec, linesRecOn);
   const ios = iosVersion();
   // An iPhone older than iOS 18 has no haptics for web apps at all: say so instead of a dead switch.
   // No explaining what a switch does; only why it is missing on an old iPhone.
@@ -101,6 +104,12 @@ export function AppearanceRows() {
       <FormRow label={t('app.aiSound')}>
         <Switch checked={sound} onChange={(e) => setSoundEnabled(e.currentTarget.checked)} aria-label={t('app.aiSound')} data-ai-sound />
       </FormRow>
+      {/* v1.62: the talk recorded while lines are added (a voice note of the job, for a dispute) — this device. */}
+      {canRecord() && (
+        <FormRow label={t('app.linesRec')}>
+          <Switch checked={linesRec} onChange={(e) => setLinesRecOn(e.currentTarget.checked)} aria-label={t('app.linesRec')} data-lines-rec />
+        </FormRow>
+      )}
       <FeedbackSwitchRow />
     </RowGroup>
   );

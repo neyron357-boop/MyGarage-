@@ -12,6 +12,8 @@ export const ru = {
     aiSound: 'Звук ИИ',
     // v1.19.7
     uiSound: 'Звуки интерфейса',
+    // v1.62: the talk recorded while «Добавить позицию» is open — this device.
+    linesRec: 'Запись при добавлении позиций',
     hapticsHint: 'Лёгкие отклики на нажатия, как в системных приложениях iPhone. «Авто» — тема как в системе.',
     hapticsNeedsIos: 'Отклик на нажатия в веб-приложениях iPhone работает с iOS 18 (у вас iOS {{version}}). «Авто» — тема как в системе.',
   },
@@ -638,7 +640,7 @@ export const ru = {
   },
   payShot: { transfer: 'Перевод', card: 'Карта', record: 'Записать', onShot: 'на скрине {{sum}}', saved: 'Оплата записана' },
   buy: { title: 'Заказать', supplier: 'Поставщик', none: 'Нет деталей с ценами поставщиков', when: 'Когда', go: 'Заказать · {{n}}', whens: { soon: 'Заберём сейчас', evening: 'Сегодня 17:00', morning: 'Завтра 9:00', deliver: 'Привезите' }, kind: { oem: 'оригинал', aftermarket: 'копия', used: 'б/у' } },
-  qa: { title: 'Добавить', addedN: 'Добавлено · {{n}}', undo: 'Убрать {{name}}', addTyped: 'Добавить «{{name}}»', add: 'Добавить', labor: 'Работа', kind: 'Что добавить', auto: 'Авто', autoPlaceholder: 'Запчасть, работа или услуга', fixed: 'исправлено', templates: 'Шаблоны', together: 'Часто вместе', voice: 'Надиктовать', stop: 'Готово', listening: 'Говорите… {{time}}', hearing: 'ИИ слушает…', voiceNone: 'Не расслышал — скажите ещё раз', have: '✓ уже есть', bought: 'брали у {{who}} · {{price}}', pricesGross: 'Цены — за шт. с VAT' },
+  qa: { title: 'Добавить', addedN: 'Добавлено · {{n}}', undo: 'Убрать {{name}}', addTyped: 'Добавить «{{name}}»', add: 'Добавить', labor: 'Работа', kind: 'Что добавить', auto: 'Авто', autoPlaceholder: 'Запчасть, работа или услуга', fixed: 'исправлено', templates: 'Шаблоны', together: 'Часто вместе', voice: 'Надиктовать', stop: 'Готово', listening: 'Говорите… {{time}}', hearing: 'ИИ слушает…', voiceNone: 'Не расслышал — скажите ещё раз', have: '✓ уже есть', bought: 'брали у {{who}} · {{price}}', pricesGross: 'Цены — за шт. с VAT', recording: 'Идёт запись разговора' },
   price: { add: 'Добавить цену', word: 'Цена', cost: 'Закупка', sell: 'Цена клиенту', withVat: 'с VAT', noCarN: 'Без машины · {{n}}', grossEach: 'за шт. · с VAT', isGross: '= {{sum}} с VAT за шт.', markupChip: '+{{n}} %', round: 'Округлить' },
   // v0.82: скидка строки; лист «Поставщики» заказа.
   lineOff: { title: 'Скидка', amount: 'Сумма', amountLabel: 'Скидка, AED', none: 'нет' },
@@ -3327,6 +3329,8 @@ export const ru = {
     // v1.28: ответ поставщика, скопированный в заметки как написан
     fromSupplier: 'Поставщик · {{who}}',
     heard: { voice: 'голосовое', photo: 'фото', file: 'PDF' },
+    // v1.62: the talk recorded by itself while lines were added (for a dispute).
+    heardLines: 'Запись при добавлении позиций',
     title: 'Заметки',
     add: 'Заметка',
     voice: 'Голосовое',
@@ -3701,9 +3705,9 @@ export const ru = {
     message: 'Сообщение',
     openPdf: 'Открыть PDF',
     // v1.56.9 (владелец: «цены закупок владельцу — сумма без налога, налог отдельно, без хаоса»): суммы без VAT, VAT — рядом.
-    msg: { client: 'Клиенту: {{sum}} + VAT {{vat}} = {{total}}', spent: 'Закупка и расходы: {{sum}} + VAT {{vat}} = {{total}}', profit: 'Прибыль без VAT: {{sum}}', labour: 'Сколько ставить за оплату труда?', check: 'Проверьте, пожалуйста.' },
+    msg: { client: 'Клиенту: {{sum}} + VAT {{vat}} = {{total}}', spent: 'Закупка и расходы: {{sum}} + VAT {{vat}} = {{total}}', profit: 'Прибыль без VAT: {{sum}}', profitVat: 'Прибыль: {{sum}} + VAT {{vat}} = {{total}}', labour: 'Сколько ставить за оплату труда?', check: 'Проверьте, пожалуйста.' },
     // v0.88: one page — the line, its supplier, the supplier's price, what the garage sells it for (all with VAT).
-    pdf: { title: 'Проверка владельцу', parts: 'Запчасти', work: 'Работа и услуги', extra: 'Другие расходы', item: 'Позиция', supplier: 'Поставщик', buy: 'Закупка', sell: 'Продаём', margin: 'Разница', exVat: 'без VAT', plusVat: '+ VAT {v}', withVat: 'С VAT: {v}', noCost: 'нет закупки', noPrice: 'нет цены', own: 'запчасть клиента', outside: 'на стороне', noSupplier: 'не выбран', garageWork: 'своя работа', off: 'скидка', discount: 'Скидка', toClient: 'Клиент платит', spent: 'Закупка и расходы', profit: 'Прибыль без VAT', vatLine: 'VAT: с клиента {out} − поставщикам {in} = к уплате {due}', warnUnpriced: 'Без цены клиенту: {n}', warnNoCost: 'Запчасти без закупки: {n}', customer: 'Клиент', footer: 'Суммы в AED без VAT; VAT — мелко под суммой', file: 'проверка' },
+    pdf: { title: 'Проверка владельцу', parts: 'Запчасти', work: 'Работа и услуги', extra: 'Другие расходы', item: 'Позиция', supplier: 'Поставщик', buy: 'Закупка', sell: 'Продаём', margin: 'Разница', exVat: 'без VAT', pcs: '{n} шт', plusVat: '+ VAT {v}', withVat: 'С VAT: {v}', noCost: 'нет закупки', noPrice: 'нет цены', own: 'запчасть клиента', outside: 'на стороне', noSupplier: 'не выбран', garageWork: 'своя работа', off: 'скидка', discount: 'Скидка', toClient: 'Клиент платит', spent: 'Закупка и расходы', profit: 'Прибыль без VAT', vatLine: 'VAT: с клиента {out} − поставщикам {in} = к уплате {due}', warnUnpriced: 'Без цены клиенту: {n}', warnNoCost: 'Запчасти без закупки: {n}', customer: 'Клиент', footer: 'Суммы в AED без VAT; под суммой — VAT и сумма с VAT', file: 'проверка' },
     title: 'Владельцу на проверку',
     send: 'Отправить',
     // The garage's WhatsApp linked (v0.80): one tap — the owner's chat.

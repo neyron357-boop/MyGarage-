@@ -125,6 +125,7 @@ export async function ownerCheckFile(orderId: string, appLang: Lang): Promise<Ow
       sell: w('sell'),
       margin: w('margin'),
       exVat: w('exVat'),
+      pcs: w('pcs'),
       plusVat: w('plusVat'),
       withVat: w('withVat'),
       noCost: w('noCost'),
@@ -161,7 +162,8 @@ export function ownerText(c: OwnerCheck, job: { number: number; car: string; pla
     // v1.56.9: without VAT, its VAT beside it; the profit without VAT.
     t('ownerCheck.msg.client', { sum: money(c.sale.net), vat: money(c.sale.vat), total: money(c.sale.gross) }),
     c.buy.gross ? t('ownerCheck.msg.spent', { sum: money(c.buy.net), vat: money(c.buy.vat), total: money(c.buy.gross) }) : '',
-    c.buy.gross ? t('ownerCheck.msg.profit', { sum: money(c.profit.net) }) : '',
+    // v1.62: the profit with its VAT too.
+    c.buy.gross ? (c.vat.due ? t('ownerCheck.msg.profitVat', { sum: money(c.profit.net), vat: money(c.vat.due), total: money(c.profit.net + c.vat.due) }) : t('ownerCheck.msg.profit', { sum: money(c.profit.net) })) : '',
     c.askLabour ? `\n${t('ownerCheck.msg.labour')}` : `\n${t('ownerCheck.msg.check')}`,
   ]
     .filter(Boolean)

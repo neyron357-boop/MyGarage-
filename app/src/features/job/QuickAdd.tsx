@@ -1,6 +1,6 @@
 import { ActionIcon, Modal, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconArrowUp, IconBuildingStore, IconCar, IconMicrophone, IconPackage, IconPlayerStopFilled, IconPlus, IconSearch, IconSparkles, IconTool, IconX, type Icon } from '@tabler/icons-react';
+import { IconArrowUp, IconBuildingStore, IconMicrophone, IconPackage, IconPlayerStopFilled, IconPlus, IconSearch, IconSparkles, IconTool, IconX, type Icon } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,21 +8,20 @@ import { db } from '../../db/db';
 import { lineName } from '../../domain/items';
 import { hintsFor } from '../../domain/together';
 import type { JobTemplate } from '../../domain/types';
-import { takesPrice, type Suggestion, type SuggestionSet } from '../../domain/linePrices';
+import type { SuggestionSet } from '../../domain/linePrices';
 import { formatAed } from '../../domain/money';
 import { autoMatches, exactTitle, guessKind, quickMatches, sideOf, typedPrice, type AutoKind } from '../../domain/quickAdd';
 import { matchPartName } from '../../domain/partsVocab';
 import { fromNet, priceFromEntered, rateFor, vatModeOf } from '../../domain/vat';
 import { aiAfterLine, aiOn, aiVoiceLines, type SaidLine } from '../../services/ai';
 import { addItem, addTemplate, ensureLabourLine } from '../../services/estimate';
-import { takeHistoryPrice } from '../../services/priceBook';
 import { removeLines, syncStage } from '../../services/flow';
 import type { OrderBundle } from '../../services/orders';
-import { Money } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { useAction, useErrorText, useLang } from '../../ui/hooks';
+import { useLinesRecording } from '../../ui/linesRecording';
 import { canRecord, clock, useRecorder } from '../../ui/recorder';
-import { forgetSuggestions, PriceFromMark, type LineKind } from './LineSheet';
+import { forgetSuggestions, type LineKind } from './LineSheet';
 
 /*
  * The quick «＋» sheet of a job (v0.81, the user's brief: «механик диктует — я быстро заполняю список»; «по кнопке
@@ -30,8 +29,11 @@ import { forgetSuggestions, PriceFromMark, type LineKind } from './LineSheet';
  * «Услуга»… касание подсказки сразу добавляет позицию… после добавления очистить строку и оставить фокус… дать сразу
  * отменить; цену на этом шаге вводить необязательно»). One field, the keyboard up all along:
  *  - what was typed before comes up as it is typed (domain/quickAdd.ts — both languages, the dictionary; a part's left and
- *    right side as two lines), each at the price this car, this customer, this model had (domain/linePrices.ts);
- *  - a tap on one adds it at once (with that price); «＋ «…»» or the keyboard's key adds what was typed, without a price;
+ *    right side as two lines);
+ *  - a tap on one adds it at once — without a price (v1.62, the owner: «из шаблона сразу добавляется ещё и цена, а я ещё актуальную
+ *    цену не разузнал»): the price is put by «+ Цена», where the history's prices are; «＋ «…»» or the keyboard's key adds what was
+ *    typed; a price said («GEAR OIL -- 450», or aloud) is the one price a line takes here;
+ *  - while the sheet is open the talk around is recorded — a voice note of the job when it closes (ui/linesRecording.ts);
  *  - the kind is switched with one tap above the keyboard; the field is cleared and keeps the keyboard for the next;
  *  - what was added stays in sight with × — taken off at once (to the job's bin, as any draft line).
  * The rest of a line (the price, the number, the supplier, photos) — on its row: «+ Цена», its name — its card.
@@ -79,6 +81,8 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
   // What the job has already (v0.99, audit З22): its suggestion is marked «уже есть».
   const have = new Set(b.items.filter((i) => i.approvalState !== 'declined' && i.kind !== 'discount').flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x).map((x) => x.trim().toUpperCase())));
   const field = useRef<HTMLInputElement>(null);
+  // v1.62: the talk while lines are added — kept as the job's voice note when the sheet closes.
+  const heardTalk = useLinesRecording(b.order.id, opened);
   useEffect(() => {
     if (!opened) return;
     setMode(kind);
@@ -114,11 +118,6 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
   /** A title's suggestion, from the set it is in. */
   const sugOf = (title: string) => (auto ? (kindOfMatch.get(title) === 'part' ? suggestions?.part : suggestions?.work)?.list.get(title) ?? suggestions?.part.list.get(title) ?? suggestions?.work.list.get(title) : set?.list.get(title));
   const incl = b.settings.pricesIncludeVat;
-  /**
-   * A suggestion's price as the job's line will show it: per piece, with VAT (v1.18.4, stress audit Б2: the suggestions were
-   * without VAT — 180 here, 189 on the line), whatever way it was typed.
-   */
-  const shown = (s: Suggestion) => s.gross ?? fromNet(s.price, s.rate ?? b.settings.vatRateBp).gross;
   /** A price typed after «--», with VAT as the line will show it. */
   const typedGross = (fils: number) => (incl ? fils : fromNet(fils, b.settings.vatRateBp).gross);
 
@@ -139,20 +138,15 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
       // A name of the history keeps both its languages; a typed one goes where its letters belong.
       const titles = s ? { titleRu: s.titleRu || name, titleEn: s.titleEn || name } : /[а-яё]/i.test(name) ? { titleRu: name } : { titleEn: name };
       // A price typed after «--» — the sale price, as «+ Цена» takes it (with VAT or without, as the line's prices are typed).
+      // The history's price is not taken (v1.62): the line comes without a price until it is put by «+ Цена».
       const own = heard ? heard.priceFils : said.priceFils;
       const vat = vatModeOf(s ? { vatRateBp: s.rate, unitGrossFils: s.gross } : undefined, incl);
-      const price = own
-        ? { ...priceFromEntered(own, b.settings.vatRateBp, vat), vatRateBp: rateFor(vat, b.settings.vatRateBp) }
-        : s && s.price > 0 && takesPrice(lineKind, s.from)
-          ? { unitPriceFils: s.price, unitGrossFils: s.gross, ...(s.rate !== undefined ? { vatRateBp: s.rate } : {}) }
-          : {};
+      const price = own ? { ...priceFromEntered(own, b.settings.vatRateBp, vat), vatRateBp: rateFor(vat, b.settings.vatRateBp) } : {};
       const item = await addItem(b.order.id, { kind: lineKind, block: 'A', qty: heard?.qty && heard.qty > 1 ? heard.qty : 1, ...titles, ...price, ...(guess && !guess.sure ? { autoKind: true as const } : {}), ...(group ? { group } : {}) });
       // In sight as soon as it is on the job (v1.40.3, the iPhone recording of 03/12: the line showed 0.13 s after Enter,
       // its chip here 0.43 s — it waited for the labour charge's price, read from the whole history).
       haptic('light');
       setAdded((a) => [...a, { id: item.id, title: name, kind: kindNow }]);
-      // v1.06: bought for this car before (an invoice) — its cost and supplier on the line, as a tap on its price would put them.
-      if (s?.bought && lineKind === 'part') await takeHistoryPrice(item.id, s.bought.point);
       // A job's first part brings its labour charge (v0.90, #70): last of the lines, named and priced by itself.
       await ensureLabourLine(b.order.id, group);
       await syncStage(b.order.id);
@@ -187,7 +181,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
     const stop = window.setTimeout(() => rec.stop(), 60_000);
     let r: { blob: Blob; seconds: number } | null = null;
     try {
-      r = await rec.start();
+      r = await rec.start(heardTalk.stream());
     } catch (e) {
       notifications.show({ color: 'red', message: errorText(e) });
     } finally {
@@ -221,16 +215,11 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
   // The job templates (audit 27/11: seeded, never on the job before) — while nothing is typed, one tap adds the lot.
   const templates = useLiveQuery(() => (opened ? db.jobTemplates.filter((x) => x.active).toArray() : Promise.resolve([] as JobTemplate[])), [opened]);
   const docLang = b.order.docLanguage ?? 'en';
-  /** A template line's price from the garage's own history (this car, customer, model…); the template's figure otherwise. */
-  const historyPrice = (ti: JobTemplate['items'][number]) => {
-    const title = lineName((docLang === 'ru' ? ti.titleRu || ti.titleEn : ti.titleEn || ti.titleRu).trim());
-    const s = (ti.kind === 'part' ? suggestions?.part : suggestions?.work)?.list.get(title);
-    return s && s.price > 0 && s.from !== 'list' && takesPrice(ti.kind, s.from) ? { unitPriceFils: s.price, unitGrossFils: s.gross, ...(s.rate !== undefined ? { vatRateBp: s.rate } : {}) } : { unitPriceFils: 0 };
-  };
   const addTpl = (tpl: JobTemplate) => {
     focus();
     return run(async () => {
-      const lines = await addTemplate(b.order.id, tpl.id, 'A', tpl.items.map(historyPrice), group);
+      // Without prices (v1.62): neither the history's nor the template's figure — each is put by «+ Цена».
+      const lines = await addTemplate(b.order.id, tpl.id, 'A', 'none', group);
       await syncStage(b.order.id);
       forgetSuggestions();
       haptic('light');
@@ -244,7 +233,17 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
 
   const placeholder = t(mode === 'auto' ? 'qa.autoPlaceholder' : mode === 'part' ? 'qi.partPlaceholder' : mode === 'labor' ? 'qi.workPlaceholder' : 'qi.servicePlaceholder');
   return (
-    <Modal opened={opened} onClose={onClose} title={added.length ? t('qa.addedN', { n: added.length }) : t('qa.title')} classNames={{ content: 'sheet-grouped qa-sheet' }}>
+    <Modal
+      opened={opened}
+      onClose={onClose}
+      title={
+        <span className="qa-title">
+          {added.length ? t('qa.addedN', { n: added.length }) : t('qa.title')}
+          {heardTalk.since && <RecDot since={heardTalk.since} />}
+        </span>
+      }
+      classNames={{ content: 'sheet-grouped qa-sheet' }}
+    >
       <div className="qa-body">
         {added.length > 0 && (
           // What this sheet added: each a tap away from coming off again.
@@ -290,12 +289,6 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
         )}
         {(matches.length > 0 || typed) && (
           <div className="qa-list ios-group" role="listbox" aria-label={t('qi.frequent')}>
-            {/* What the figures are, once (v1.18.4, stress audit Б2). */}
-            {matches.some((m) => (sugOf(m)?.price ?? 0) > 0) && (
-              <div className="qa-caption" data-qa-caption>
-                {t('qa.pricesGross')}
-              </div>
-            )}
             {typed && !exact && (
               <button type="button" role="option" aria-selected={false} className="qa-row qa-new" onMouseDown={keep} onClick={() => add(typed)}>
                 <IconPlus size={18} stroke={2.4} aria-hidden />
@@ -317,33 +310,19 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
               const side = sideOf(title);
               const k = auto ? kindOfMatch.get(title) : undefined;
               return (
-                <button key={title} type="button" role="option" aria-selected={cursor >= 0 ? matches[cursor] === title : title === exact} data-cursor={matches[cursor] === title || undefined} className="qa-row" data-side={side} data-bought={s.bought ? true : undefined} onMouseDown={keep} onClick={() => add(title)}>
+                // Names only (v1.62): no price here — the history's prices are in «+ Цена».
+                <button key={title} type="button" role="option" aria-selected={cursor >= 0 ? matches[cursor] === title : title === exact} data-cursor={matches[cursor] === title || undefined} className="qa-row" data-side={side} onMouseDown={keep} onClick={() => add(title)}>
                   <span className="qa-name">{title}</span>
-                  {/* v1.06: bought for this car (its model — the car in teal, its make — grey): from whom, for how much — a line of its own under the row */}
-                  {s.bought && (
-                    <span className="qa-bought" data-qa-bought={s.bought.near}>
-                      <IconCar size={14} stroke={2.2} aria-hidden />
-                      <span className="qa-bought-text">{t('qa.bought', { who: s.bought.who || t('priceBook.someone'), price: formatAed(s.bought.fils, uiLang, false) })}</span>
-                    </span>
-                  )}
                   {have.has(title.trim().toUpperCase()) && (
                     <span className="qa-have" data-qa-have>
                       {t('qa.have')}
                     </span>
                   )}
                   {k && <KindMark kind={k} />}
-                  {said.priceFils ? (
+                  {!!said.priceFils && (
                     <Text span className="qa-price tnum" data-typed-price>
                       {formatAed(said.priceFils, uiLang, false)}
                     </Text>
-                  ) : (
-                    s.price > 0 && (
-                      // Through Money, in a column of their own (Л9: plain grey figures, shifting with the marks before them).
-                      <Text span className="qa-price tnum">
-                        <Money fils={shown(s)} />
-                        <PriceFromMark from={s.from} />
-                      </Text>
-                    )
                   )}
                 </button>
               );
@@ -431,5 +410,20 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
         </div>
       </div>
     </Modal>
+  );
+}
+
+/** v1.62: the talk being recorded while lines are added — a red dot and its time by the sheet's title (nothing to tap). */
+function RecDot({ since }: { since: number }) {
+  const { t } = useTranslation();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  return (
+    <span className="qa-rec tnum" data-qa-rec role="img" aria-label={t('qa.recording')}>
+      {clock((now - since) / 1000)}
+    </span>
   );
 }

@@ -121,7 +121,7 @@ import { useSortable } from '../../ui/sortable';
 import { useAction, useLang, useOrderBundle, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { useCalmQuery } from '../../ui/calmQuery';
 import { shortSupplier } from '../../domain/suppliers';
-import { historyOffersFor, priceFromHistory, takeHistoryPrice, undoHistoryPrices, type HistoryOffer } from '../../services/priceBook';
+import { historyOffersFor, priceFromHistory, undoHistoryPrices, type HistoryOffer } from '../../services/priceBook';
 import { putOnStock, removeStockPart, retakeStock, returnToStock, stockForJob, takeFromStock, undoTakeFromStock } from '../../services/stock';
 import { stockCar, type StockFit } from '../../domain/stock';
 import { useDesk, useDeskHotkeys } from '../../ui/desk';
@@ -280,74 +280,6 @@ const TILE_COLOR: Record<string, string> = {
  * Under the job's lines: work, a part, a service as tiles — the symbol on its colour, the word under it, as the
  * "…" tiles — then the extras (the discount, the copy, a change after the invoice) as narrow tiles beside them.
  */
-/**
- * The history's prices of a part (v1.06; v1.22.2 — the owner's design pass of 01/12 on the job's lines: «Golden World 23.00»
- * chips of every width, the price stuck to the name, all three kept under the line for good): one quiet panel under the line's
- * words — a row each, the supplier on the left, the price in a column on the right (one piece, without VAT — as a cost is typed),
- * for which car and when under the name. Nothing taken — all of them, a tap takes one; taken — only it, folded, «+2 ⌄» — a tap
- * opens the others again. A tap does not open the line.
- */
-function HistoryPanel({ item, offers, make, onTake }: { item: OrderItem; offers: HistoryOffer[]; make?: string; onTake: (o: HistoryOffer) => void }) {
-  const { t } = useTranslation();
-  const lang = useLang();
-  const taken = offers.find((o) => item.costFrom?.point === o.id);
-  const [open, setOpen] = useState(false);
-  const folded = !!taken && !open && offers.length > 1;
-  const shown = folded ? [taken] : offers;
-  return (
-    <div className="hist-panel" data-hist-offers={item.id} data-folded={folded || undefined} onClick={(e) => e.stopPropagation()}>
-      {!folded && (
-        <div className="hist-head" aria-hidden>
-          <IconHistory size={14} stroke={2.2} />
-          {item.qty > 1 ? `${t('job.hist.head')} · ${t('job.hist.each')}` : t('job.hist.head')}
-        </div>
-      )}
-      {shown.map((o) => {
-        const on = taken?.id === o.id;
-        // For which car (or by its number), when (or «ответ» — told, not bought), the original — under the name, one line. The
-        // job's own make is not said again («L200», not «Mitsubishi L200» on a Mitsubishi's job).
-        const own = make && o.car?.toLowerCase().startsWith(`${make.toLowerCase()} `) ? o.car.slice(make.length + 1) : o.car;
-        const sub = [o.byNumber ? `№ ${o.pn}` : own, o.bought ? `${o.at.slice(5, 7)}/${o.at.slice(2, 4)}` : t('job.hist.told'), o.kind === 'oem' ? t('priceBook.oem') : ''].filter(Boolean).join(' · ');
-        return (
-          <button
-            key={o.id}
-            type="button"
-            className="hist-offer"
-            data-active={on || undefined}
-            data-near={o.near}
-            data-hist-offer={o.id}
-            aria-pressed={on}
-            aria-expanded={on && offers.length > 1 ? !folded : undefined}
-            onClick={(e) => {
-              e.stopPropagation();
-              // The one taken: its tap opens (or folds) the others — taking it again would change nothing.
-              if (on) return offers.length > 1 && (haptic('selection'), setOpen((x) => !x));
-              setOpen(false);
-              onTake(o);
-            }}
-          >
-            <span className="hist-tick" aria-hidden>
-              {on ? <IconCircleCheckFilled size={20} /> : <IconCircle size={20} stroke={1.6} />}
-            </span>
-            <span className="hist-main">
-              <span className="hist-who">{shortSupplier(o.supplier) || t('priceBook.someone')}</span>
-              <span className="hist-sub">{sub}</span>
-            </span>
-            <span className="hist-price tnum">{formatAed(o.fils, lang, false)}</span>
-            {!!taken && offers.length > 1 && (
-              // On the taken one «+2 ⌄»; on the others its room, unseen — the prices stay one column when they are open.
-              <span className="hist-more" data-ghost={!on || undefined} aria-hidden>
-                {folded && <span className="tnum">+{offers.length - 1}</span>}
-                <IconChevronDown size={16} stroke={2.2} aria-hidden />
-              </span>
-            )}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 /**
  * The garage's own stock has this part (v1.24, the owner: «чтобы система показывала, если подходящий заказ будет и ему нужны такие
  * же детали, которые у нас уже есть, чтобы не заказывать»): under the line, before the history's prices — the part on the shelf, for
@@ -1053,14 +985,6 @@ export function JobPage() {
   // «Цены из истории · N»: the parts without a cost that have a price bought for this very car.
   const fromHistory = [...(history?.entries() ?? [])].filter(([itemId, o]) => !!o.best && b?.items.find((i) => i.id === itemId)?.costPriceFils === undefined).length;
 
-  const takeFromHistory = (i: OrderItem, o: HistoryOffer) =>
-    void run(async () => {
-      haptic('selection');
-      const had = await takeHistoryPrice(i.id, o.id);
-      if (!had) return;
-      await syncStage(i.orderId);
-      undoToast(t('job.hist.one', { who: shortSupplier(o.supplier) || t('priceBook.someone'), price: formatAed(o.fils, lang, false) }), t('common.undo'), () => void run(async () => (await updateItem(i.id, had), await syncStage(i.orderId))));
-    });
   const fillFromHistory = () =>
     void run(async () => {
       if (!id) return;
@@ -1401,8 +1325,6 @@ export function JobPage() {
   };
   /** The shelf's parts for a part to find (v1.24) — while the job is open; not while lines are being picked. */
   const stockOf = (i: OrderItem): StockFit[] | undefined => (!picking && open ? inStock?.get(i.id) : undefined);
-  /** The history's prices under a part (v1.06) — while its lines can be changed. */
-  const histOf = (i: OrderItem): HistoryOffer[] | undefined => (!picking && editable ? history?.get(i.id)?.offers : undefined);
   /**
    * Under a line's name (v1.22.2): the labour charge's words after «:» and its description, each a line of its own (they may be
    * long); then its short facts in one run (`LineMeta`).
@@ -1502,9 +1424,8 @@ export function JobPage() {
             </span>
           </AppSet>
         ),
-        // A cost the history put (v1.06) — the same mark as every figure the app set (v1.18.9, И5); not while the history's panel
-        // is under the line (v1.22.2: its ticked row says it — the mark said it a second time).
-        i.costFrom && i.costPriceFils === i.costFrom.fils && !i.costBy && !histOf(i) && (
+        // A cost the history put (v1.06) — the same mark as every figure the app set (v1.18.9, И5).
+        i.costFrom && i.costPriceFils === i.costFrom.fils && !i.costBy && (
           <AppSet key="cost-history" from="history" title={t('appSet.history')}>
             {t('appSet.costHistory')}
           </AppSet>
@@ -1540,17 +1461,9 @@ export function JobPage() {
         whoNote(i),
         i.vatRateBp === 0 && !i.customerSupplied ? t('item.noVat') : '',
       ])}
-      // v1.06: the history's prices of this part for this car — a tap, its cost (and the customer's price by the markup); a block
-      // of its own under the line's words, not one more «·» (the audit of 29/11: a lone dot was left on a line of its own).
-      // v1.24: the shelf has it — first (not to order what is here), then the history's prices.
-      below={
-        stockOf(i) || histOf(i) ? (
-          <>
-            {stockOf(i) && <StockPanel fits={stockOf(i)!} make={b.vehicle.make} onTake={(f) => takeStock(i, f)} />}
-            {histOf(i) && <HistoryPanel item={i} offers={histOf(i)!} make={b.vehicle.make} onTake={(o) => takeFromHistory(i, o)} />}
-          </>
-        ) : undefined
-      }
+      // v1.24: the shelf has it — under the line (not to order what is here). The history's prices are not here (v1.62, the owner:
+      // «цены из истории мешают взору… лучше там, где добавление цены; в экране заказа — чисто заголовок и цена»): «+ Цена» has them.
+      below={stockOf(i) ? <StockPanel fits={stockOf(i)!} make={b.vehicle.make} onTake={(f) => takeStock(i, f)} /> : undefined}
       // Its whole name (v1.06.1): «FRONT DEFERNTIAL RIGHT SEAL…» hid the word that says which seal.
       titleClamp={0}
       right={

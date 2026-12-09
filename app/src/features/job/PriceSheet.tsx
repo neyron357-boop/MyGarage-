@@ -13,6 +13,7 @@ import { updateItem } from '../../services/estimate';
 import { syncStage } from '../../services/flow';
 import type { OrderBundle } from '../../services/orders';
 import { FormRow, Money, MoneyInput } from '../../ui/components';
+import { historyPick } from '../../domain/priceBook';
 import { priceHintsFor } from '../../services/priceBook';
 import { useScreenLiveQuery } from '../../ui/hooks';
 import { haptic } from '../../ui/haptics';
@@ -45,6 +46,8 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
   // for a line priced without VAT keeps that round sum with VAT (stored as typed with VAT, so it does not drift by a fils).
   const [markupBp, setMarkupBp] = useState(b.settings.defaultMarkupBp);
   const [roundedIncl, setRoundedIncl] = useState(false);
+  // v1.62: the history's price taken here — its supplier goes on the line with its cost (as the panel under the line did).
+  const [picked, setPicked] = useState<PricePoint>();
   const i = item;
   const incl = b.settings.pricesIncludeVat;
   const taxRate = i?.vatRateBp ? i.vatRateBp : b.settings.vatRateBp;
@@ -61,6 +64,7 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
     setNoCarOpen(false);
     setMarkupBp(b.settings.defaultMarkupBp);
     setRoundedIncl(false);
+    setPicked(undefined);
     const p = enteredPrice(i, taxRate, mode);
     setPrice(p > 0 ? p : undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -72,6 +76,7 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
     haptic('selection');
     if (!price || price === fromCost(cost)) setPrice(fromCost(p.costFils));
     setCost(p.costFils);
+    setPicked(p);
   };
   const priced = { ...priceFromEntered(price ?? 0, taxRate, mode), vatRateBp: rateFor(mode, taxRate) };
   const total = price ? itemAmounts({ ...i, ...priced, lineOff: cleanOff(off) }) : undefined;
@@ -79,7 +84,10 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
   const save = () =>
     run(async () => {
       const patch: Partial<OrderItem> = { ...priced, lineOff: cleanOff(off) };
-      if (part) patch.costPriceFils = cost;
+      if (part) {
+        patch.costPriceFils = cost;
+        if (picked && cost === picked.costFils) Object.assign(patch, historyPick(i, picked));
+      }
       else if (service && cost !== undefined && cost > 0) {
         // What we pay them makes it work done outside (as in its card): its cost is theirs.
         patch.outsource = i.outsource ?? { state: 'todo' };

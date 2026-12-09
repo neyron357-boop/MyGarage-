@@ -6,7 +6,7 @@ import { Document, Font, Image, Page, pdf, StyleSheet, Text, View } from '@react
 import { Children, cloneElement, isValidElement, type ReactNode } from 'react';
 import { db } from '../db/db';
 import { addDays, formatDate, formatDateTime, formatDocDate, nowIso } from '../domain/dates';
-import { discountPctLabel, spreadDiscount } from '../domain/discount';
+import { discountInTotals, discountPctLabel } from '../domain/discount';
 import { activeInvoice, buyerName, invoiceBuyer, paidNet, paidOnInvoice } from '../domain/invoice';
 import { REQUIRED_SLOTS } from '../domain/inspection';
 import { checkLabel, lightLabel } from '../domain/quickLists';
@@ -450,17 +450,14 @@ export async function renderVersion(versionId: string, again?: WholeQuote): Prom
   const t = tFor(v.language);
   const q = again ?? shownQuote(v);
   const ranged = (i: SnapshotItem) => i.minGross !== undefined && i.maxGross !== undefined && i.minGross !== i.maxGross;
-  // The discount sits on the lines (Discount column) and once in the totals, as on the garage's invoices.
-  const spread = spreadDiscount(q.items, (i) => !ranged(i));
-  const rows: DocRow[] = [
-    ...spread.lines.map(({ line: i, discount, vat, gross }) =>
-      ranged(i)
-        ? { description: lineName(i.title, i.kind), detail: i.detail, qty: i.qty, total: i.maxGross!, totalText: `${aed(i.minGross!)} – ${formatAed(i.maxGross!, 'en', false)}` }
-        : { description: lineName(i.title, i.kind) + (i.customerSupplied ? ' (customer supplied part)' : ''), detail: i.detail, ...(i.section ? { section: i.section } : {}), price: Math.round((i.net + (i.discountFils ?? 0)) / (i.qty || 1)), discount, vat, qty: i.qty, total: gross },
-    ),
-    ...spread.rest.map((i) => ({ description: lineName(i.title, i.kind), price: Math.round(i.net / (i.qty || 1)), vat: i.vat, qty: i.qty, total: i.gross })),
-  ];
-  const vat = rows.reduce((a, r) => a + (r.vat ?? 0), 0);
+  // The lines at their own prices; the job's discount once, in the totals (v1.62 — not shared over the lines).
+  const spread = discountInTotals(q.items);
+  const rows: DocRow[] = spread.lines.map(({ line: i, discount, vat, gross }) =>
+    ranged(i)
+      ? { description: lineName(i.title, i.kind), detail: i.detail, qty: i.qty, total: i.maxGross!, totalText: `${aed(i.minGross!)} – ${formatAed(i.maxGross!, 'en', false)}` }
+      : { description: lineName(i.title, i.kind) + (i.customerSupplied ? ' (customer supplied part)' : ''), detail: i.detail, ...(i.section ? { section: i.section } : {}), price: Math.round((i.net + (i.discountFils ?? 0)) / (i.qty || 1)), discount, vat, qty: i.qty, total: gross },
+  );
+  const vat = rows.reduce((a, r) => a + (r.vat ?? 0), 0) + spread.vat;
   const discountLabel = pctLabel(q.items, q.items.filter((i) => i.kind === 'discount').map((i) => i.title));
   const upTo = q.maxGross !== q.fixedGross;
   const note = [v.reason, q.items.some((i) => i.block === 'B') ? t('msg.bExplain') : ''].filter(Boolean).join(' ');
@@ -489,13 +486,11 @@ const prepaidOf = (b: { payments: Payment[]; invoices: Invoice[] }) => (activeIn
 /** The rows and totals of a quote of these lines: the job's own, or one of its options (v0.90). */
 function quoteOf(items: OrderItem[], sections: ReturnType<typeof sectionsOf> = null) {
   const priced = items.map((i) => ({ ...itemAmounts(i), kind: i.kind, vatRateBp: i.vatRateBp, item: i, ...(itemOff(i) ? { discountFils: itemOff(i) } : {}) }));
-  const spread = spreadDiscount(priced);
-  const rows: DocRow[] = [
-    ...spread.lines.map(({ line: { item: i }, discount, vat, gross }) => ({ description: itemTitle(i, 'en') + (i.customerSupplied ? ' (customer supplied part)' : ''), detail: tidyDetail(i.detail), ...(sections?.name(i) ? { section: sections.name(i) } : {}), price: i.customerSupplied ? 0 : i.unitPriceFils, discount, vat, qty: i.qty, total: gross })),
-    ...spread.rest.map(({ item: i, vat, gross }) => ({ description: itemTitle(i, 'en'), price: -Math.abs(i.unitPriceFils), vat, qty: i.qty, total: gross })),
-  ];
-  const gross = rows.reduce((x, r) => x + r.total, 0);
-  const vat = rows.reduce((x, r) => x + (r.vat ?? 0), 0);
+  const spread = discountInTotals(priced);
+  const rows: DocRow[] = spread.lines.map(({ line: { item: i }, discount, vat, gross }) => ({ description: itemTitle(i, 'en') + (i.customerSupplied ? ' (customer supplied part)' : ''), detail: tidyDetail(i.detail), ...(sections?.name(i) ? { section: sections.name(i) } : {}), price: i.customerSupplied ? 0 : i.unitPriceFils, discount, vat, qty: i.qty, total: gross }));
+  // The job's discount — in the totals only (v1.62).
+  const gross = rows.reduce((x, r) => x + r.total, 0) + spread.discount;
+  const vat = rows.reduce((x, r) => x + (r.vat ?? 0), 0) + spread.vat;
   const discountLabel = pctLabel(priced, items.filter((i) => i.kind === 'discount').map((i) => itemTitle(i, 'en')));
   return { rows, totals: { gross, vat, discount: netDiscount(priced), discountLabel, vatRateBp: oneRate(priced) } };
 }
@@ -684,7 +679,8 @@ export async function invoicePageView(invoiceId: string, paidAt?: string): Promi
   // The seller as it was when the invoice was issued; Arabic name/address from settings for older invoices.
   const seller = { ...inv.seller, nameAr: inv.seller.nameAr ?? b.settings.nameAr, addressAr: inv.seller.addressAr ?? b.settings.addressAr };
   const head: Settings = { ...b.settings, name: seller.name, address: seller.address ?? '', phone: seller.phone ?? '', nameAr: seller.nameAr, addressAr: seller.addressAr };
-  const spread = spreadDiscount(inv.lines);
+  // The lines at their own prices; the job's discount once, in the totals (v1.62).
+  const spread = discountInTotals(inv.lines);
   const rows: DocRow[] = [
     ...spread.lines.map(({ line: l, discount, vat, gross }) => ({
       description: lineName(l.description, l.kind) + (l.customerSupplied ? ' (customer supplied part)' : ''),
@@ -696,7 +692,6 @@ export async function invoicePageView(invoiceId: string, paidAt?: string): Promi
       qty: l.qty,
       total: gross,
     })),
-    ...spread.rest.map((l) => ({ description: lineName(l.description, l.kind), price: l.unitPriceFils, vat: l.vat, qty: l.qty, total: l.gross })),
   ];
   const discountLabel = pctLabel(inv.lines, inv.lines.filter((l) => l.kind === 'discount').map((l) => l.description));
   const qty = inv.lines.filter((l) => l.kind !== 'discount').reduce((a, l) => a + l.qty, 0);

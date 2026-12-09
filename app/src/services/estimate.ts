@@ -110,12 +110,20 @@ export async function ensureLabourLine(orderId: string, group?: string): Promise
  * `prices[k]` — the k-th line's price from the garage's history (this car, customer, model…), when it had one: the
  * template's own price is a starting figure, not the garage's. The job's labour charge stays last (`ensureLabourLine`).
  */
-export async function addTemplate(orderId: string, templateId: string, block: Block = 'A', prices: (Pick<OrderItem, 'unitPriceFils'> & Partial<Pick<OrderItem, 'unitGrossFils' | 'vatRateBp'>>)[] = [], group?: string): Promise<OrderItem[]> {
+export async function addTemplate(
+  orderId: string,
+  templateId: string,
+  block: Block = 'A',
+  prices: (Pick<OrderItem, 'unitPriceFils'> & Partial<Pick<OrderItem, 'unitGrossFils' | 'vatRateBp'>>)[] | 'none' = [],
+  group?: string,
+): Promise<OrderItem[]> {
   const t = await db.jobTemplates.get(templateId);
   if (!t) throw new AppError('err.notFound');
   const out: OrderItem[] = [];
   for (const [k, ti] of t.items.entries()) {
-    out.push(await addItem(orderId, { ...ti, ...(prices[k]?.unitPriceFils ? prices[k] : {}), block: block === 'A' ? ti.block : block, templateId, ...(group ? { group } : {}) }));
+    // 'none' (v1.62, «Добавить позицию»: the price is not known yet) — neither the history's nor the template's figure.
+    const price = prices === 'none' ? { unitPriceFils: 0, unitGrossFils: undefined } : prices[k]?.unitPriceFils ? prices[k] : {};
+    out.push(await addItem(orderId, { ...ti, ...price, block: block === 'A' ? ti.block : block, templateId, ...(group ? { group } : {}) }));
   }
   await ensureLabourLine(orderId, group);
   return out;

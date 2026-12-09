@@ -13,6 +13,9 @@ import { COLOR } from './garage';
  * profit, and the VAT in one line. Words in the owner's language.
  * v1.56.9 (the owner: «цены закупок — сумма без налога, налог отдельно приплюсовать, но чтобы хаоса не было»): every amount
  * without VAT, its VAT small and grey under it; the difference and the profit — without VAT.
+ * v1.62 (the owner: «нет общей суммы вместе с налогом… просто значок равно и общая сумма вместе с налогом»; «подшипники левый и
+ * правый — сначала одна штука, потом 2 штуки»; «где доход без учёта налога — также с учётом налога»): under each amount «+ VAT 15.00»
+ * and «= 315.00»; a line of more than one piece — «140.00 × 2» over its sum; the profit — «+ VAT» and with VAT too.
  */
 
 export interface OwnerCheckWords {
@@ -27,6 +30,8 @@ export interface OwnerCheckWords {
   margin: string;
   /** v1.56.9: under the money columns' names; and «+ VAT {v}» under each amount. */
   exVat: string;
+  /** v1.62: «2 шт» under a line's name. */
+  pcs: string;
   plusVat: string;
   withVat: string;
   noCost: string;
@@ -119,12 +124,22 @@ function Head({ w }: { w: OwnerCheckWords }) {
   );
 }
 
-/** An amount without VAT and, when there is VAT in it, «+ VAT 15.00» small and grey under it. */
-function Amount({ w, value, vat, words, bold, color }: { w: number; value: string; vat?: number; words: OwnerCheckWords; bold?: boolean; color?: string }) {
+/**
+ * An amount without VAT and, when there is VAT in it, «+ VAT 15.00» and «= 315.00» small under it (v1.62: the sum with VAT, no words —
+ * just «=»). `each` — one piece, a line of more than one: «140.00 × 2» small over the sum.
+ */
+function Amount({ w, net, vat, words, bold, color, each, qty, minus }: { w: number; net: number; vat?: number; words: OwnerCheckWords; bold?: boolean; color?: string; each?: number; qty?: number; /** The job's discount: «−47.62 · − VAT 2.38 · = −50.00». */ minus?: boolean }) {
+  const m = minus ? '−' : '';
   return (
     <View style={{ width: w, paddingHorizontal: 3 }}>
-      <Text style={{ fontSize: 10, textAlign: 'right', fontWeight: bold ? 'bold' : 'normal', color: color ?? COLOR.ink }}>{value}</Text>
-      {vat ? <Text style={{ fontSize: 7.5, textAlign: 'right', color: DIM, marginTop: 1 }}>{words.plusVat.replace('{v}', n(vat))}</Text> : null}
+      {each !== undefined && qty !== undefined ? <Text style={{ fontSize: 7.5, textAlign: 'right', color: DIM, marginBottom: 1 }}>{`${n(each)} × ${qty}`}</Text> : null}
+      <Text style={{ fontSize: 10, textAlign: 'right', fontWeight: bold ? 'bold' : 'normal', color: color ?? COLOR.ink }}>{m + n(net)}</Text>
+      {vat ? (
+        <>
+          <Text style={{ fontSize: 7.5, textAlign: 'right', color: DIM, marginTop: 1 }}>{minus ? `− ${words.plusVat.replace('+ ', '').replace('{v}', n(vat))}` : words.plusVat.replace('{v}', n(vat))}</Text>
+          <Text style={{ fontSize: 7.5, textAlign: 'right', color: color ?? COLOR.ink, marginTop: 1 }}>{`= ${m}${n(net + vat)}`}</Text>
+        </>
+      ) : null}
     </View>
   );
 }
@@ -142,7 +157,7 @@ function Row({ l, v }: { l: OwnerLine; v: OwnerCheckView }) {
   const w = v.words;
   const seller = l.supplierId ? v.sellers.get(l.supplierId) : undefined;
   const margin = l.buy && l.sale.gross ? l.sale.net - l.buy.net : undefined;
-  const note = [l.qty !== 1 ? `× ${l.qty}` : '', l.off ? `${w.off} ${n(l.off)}` : ''].filter(Boolean).join(' · ');
+  const note = [l.qty !== 1 ? w.pcs.replace('{n}', String(l.qty)) : '', l.off ? `${w.off} ${n(l.off)}` : ''].filter(Boolean).join(' · ');
   // Whose it is: the supplier (or the one who does it outside), the customer's own part, the garage's own work.
   const who = l.own ? (
     <Cell w={W.supplier} color={DIM}>
@@ -166,14 +181,14 @@ function Row({ l, v }: { l: OwnerLine; v: OwnerCheckView }) {
       </View>
       {who}
       {l.buy && !l.own ? (
-        <Amount w={W.buy} value={n(l.buy.net)} vat={l.buy.vat} words={w} />
+        <Amount w={W.buy} net={l.buy.net} vat={l.buy.vat} words={w} each={l.each?.buy} qty={l.qty} />
       ) : (
         <Cell w={W.buy} right color={l.own ? DIM : l.kind === 'part' || l.outside ? ORANGE : DIM}>
           {l.own ? '—' : l.kind === 'part' || l.outside ? w.noCost : '—'}
         </Cell>
       )}
       {l.sale.gross ? (
-        <Amount w={W.sell} value={n(l.sale.net)} vat={l.sale.vat} words={w} bold />
+        <Amount w={W.sell} net={l.sale.net} vat={l.sale.vat} words={w} bold each={l.each?.sale} qty={l.qty} />
       ) : (
         <Cell w={W.sell} right bold color={l.own ? undefined : ORANGE}>
           {l.own ? '0.00' : w.noPrice}
@@ -241,7 +256,7 @@ export async function renderOwnerCheck(v: OwnerCheckView): Promise<Blob> {
           <View key={`x${k}`} wrap={false} style={{ flexDirection: 'row', paddingVertical: 3, borderBottomWidth: 0.4, borderColor: COLOR.rowRule }}>
             <Cell>{x.name}</Cell>
             <Cell w={W.supplier}> </Cell>
-            <Amount w={W.buy} value={n(x.buy.net)} vat={x.buy.vat} words={w} />
+            <Amount w={W.buy} net={x.buy.net} vat={x.buy.vat} words={w} />
             <Cell w={W.sell}> </Cell>
             <Cell w={W.margin} right bold color={RED}>
               {`−${n(x.buy.net)}`}
@@ -255,9 +270,7 @@ export async function renderOwnerCheck(v: OwnerCheckView): Promise<Blob> {
             </Cell>
             <Cell w={W.supplier}> </Cell>
             <Cell w={W.buy}> </Cell>
-            <Cell w={W.sell} right bold color={GREEN}>
-              {`−${n(Math.abs(c.discount.net))}`}
-            </Cell>
+            <Amount w={W.sell} net={Math.abs(c.discount.net)} vat={Math.abs(c.discount.vat)} words={w} bold color={GREEN} minus />
             <Cell w={W.margin}> </Cell>
           </View>
         )}
@@ -266,7 +279,8 @@ export async function renderOwnerCheck(v: OwnerCheckView): Promise<Blob> {
         <View wrap={false} style={{ flexDirection: 'row', marginTop: 14, marginRight: -8 }}>
           <Total label={w.toClient} value={n(c.sale.net)} sub={c.sale.vat ? w.plusVat.replace('{v}', n(c.sale.vat)) : undefined} total={c.sale.vat ? w.withVat.replace('{v}', `AED ${n(c.sale.gross)}`) : undefined} big />
           <Total label={w.spent} value={n(c.buy.net)} sub={c.buy.vat ? w.plusVat.replace('{v}', n(c.buy.vat)) : undefined} total={c.buy.vat ? w.withVat.replace('{v}', `AED ${n(c.buy.gross)}`) : undefined} />
-          <Total label={w.profit} value={n(c.profit.net)} color={c.profit.net >= 0 ? GREEN : RED} big />
+          {/* v1.62: the profit with its VAT too (what is left to pay the tax office, VAT in − out) and the sum with it. */}
+          <Total label={w.profit} value={n(c.profit.net)} color={c.profit.net >= 0 ? GREEN : RED} big sub={c.vat.due ? w.plusVat.replace('{v}', n(c.vat.due)) : undefined} total={c.vat.due ? w.withVat.replace('{v}', `AED ${n(c.profit.net + c.vat.due)}`) : undefined} />
         </View>
         <Text style={{ fontSize: 9.5, color: DIM, marginTop: 8 }}>{say(w.vatLine, { out: n(c.vat.out), in: n(c.vat.in), due: n(c.vat.due) })}</Text>
         {(c.unpriced > 0 || c.noCost > 0) && (

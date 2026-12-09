@@ -187,6 +187,22 @@ export function spreadDiscount<T extends PricedLine>(lines: T[], spreadable: (l:
   return { lines: out, rest, subtotal: base.reduce((a, l) => a + l.gross, 0), discount: discounts.reduce((a, d) => a + d.gross, 0) };
 }
 
+/**
+ * The discount as the documents print it (v1.62, the owner: «когда добавляю общую скидку, в инвойсе или в смете она распределяется по
+ * всем позициям — этого не нужно; все цены позиций такими же, какими были до скидки, просто итог суммы уменьшается»): each line at its
+ * own amounts — its own discount (v0.82) in its Discount column, its VAT and total as they are; the job's discount lines only once, in
+ * the totals (`discount` — together, with VAT, negative; `vat` — their VAT, negative). The lines' totals and the discount add up to
+ * the document's total. `spreadDiscount` (v0.42–v1.61: a share on every line) is not used by the documents any more.
+ */
+export function discountInTotals<T extends PricedLine>(lines: T[]): { lines: SpreadLine<T>[]; discount: number; vat: number } {
+  const discounts = lines.filter((l) => l.kind === 'discount');
+  return {
+    lines: lines.filter((l) => l.kind !== 'discount').map((line) => ({ line, discount: line.discountFils ?? 0, vat: line.vat, gross: line.gross })),
+    discount: discounts.reduce((a, d) => a + d.gross, 0),
+    vat: discounts.reduce((a, d) => a + d.vat, 0),
+  };
+}
+
 /** "10%" when the discount lines were given as a percentage ("Discount 10%", "Скидка 10 %"). */
 export function discountPctLabel(titles: string[]): string | undefined {
   const m = titles.map((s) => /(\d+(?:[.,]\d+)?)\s?%/.exec(s)).find(Boolean);

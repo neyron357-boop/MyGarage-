@@ -39,6 +39,16 @@ const job = async () => {
 };
 
 describe('job templates on the job', () => {
+  it('v1.62: «Добавить позицию» adds a template without prices — neither the history’s nor the template’s figure', async () => {
+    const { o } = await job();
+    const tpl = (await db.jobTemplates.toArray()).find((t) => t.code === 'oil_service')!;
+    expect(tpl.items.some((i) => i.unitPriceFils > 0)).toBe(true);
+    await addTemplate(o.id, tpl.id, 'A', 'none');
+    const items = await db.items.where('orderId').equals(o.id).toArray();
+    expect(items).toHaveLength(tpl.items.length);
+    expect(items.map((i) => [i.unitPriceFils, i.unitGrossFils ?? null])).toEqual(items.map(() => [0, null]));
+  });
+
   it('a template adds its lines; a price from the history wins over the template’s figure; no second labour charge', async () => {
     const { o } = await job();
     const tpl = (await db.jobTemplates.toArray()).find((t) => t.code === 'oil_service')!;

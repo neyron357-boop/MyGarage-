@@ -723,6 +723,11 @@ export interface JobNote {
   /** v1.46: a round video («кружочек», as in Telegram) — recorded with one button, shown in a circle here and on the customer's page. */
   round?: true;
   /**
+   * v1.62: the talk recorded by itself while «Добавить позицию» was open (ui/linesRecording.ts; the owner: «для спора, когда механик
+   * говорит, что я этого говорил во время диагностики») — a voice note for the garage only, nothing reads it.
+   */
+  heard?: true;
+  /**
    * v1.59: a round video's title — the work it shows (the owner: «слева видео кружочки, а справа заголовок работы… быстро снимал,
    * а заголовки потом добавлял»): set later in the notes (domain/circleTitle.ts). A line of the job picked — `titleLine` its id
    * (the notes and the customer's page name it as the line is named now; `title` — its name when it was picked); else words typed.

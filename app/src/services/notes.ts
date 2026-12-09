@@ -25,13 +25,14 @@ export const garageNotes = () => db.notes.where('orderId').equals(GARAGE_NOTES).
 /** How many workshop notes there are (the «Заметки» row in «Ещё»). */
 export const garageNoteCount = () => db.notes.where('orderId').equals(GARAGE_NOTES).count();
 
-export async function addNote(orderId: string, input: { text?: string; photo?: Blob; video?: Blob; voice?: Blob; seconds?: number; peaks?: number[]; replyTo?: string; ai?: JobNote['ai']; /** v1.46: a round video («кружочек»). */ round?: boolean; /** v1.46.1: its first frame, as its preview. */ poster?: Blob }): Promise<JobNote> {
+export async function addNote(orderId: string, input: { text?: string; photo?: Blob; video?: Blob; voice?: Blob; seconds?: number; peaks?: number[]; replyTo?: string; ai?: JobNote['ai']; /** v1.46: a round video («кружочек»). */ round?: boolean; /** v1.46.1: its first frame, as its preview. */ poster?: Blob; /** v1.62: the talk recorded by itself while lines were added. */ heard?: boolean }): Promise<JobNote> {
   const text = input.text?.trim();
   if (!text && !input.photo && !input.video && !input.voice) throw new AppError('err.emptyNote');
   const id = uid();
   const kind: JobNote['kind'] = input.voice ? 'voice' : input.video ? 'video' : input.photo ? 'photo' : 'text';
   const note: JobNote = { id, orderId, kind, text: text || undefined, createdAt: nowIso() };
   if (input.replyTo) note.replyTo = input.replyTo;
+  if (input.heard && input.voice) note.heard = true;
   // v1.12: written by the AI out of the work group's talk
   if (input.ai) {
     note.ai = input.ai;

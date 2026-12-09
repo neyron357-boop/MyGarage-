@@ -1,6 +1,6 @@
 import type { LineStatus, Statement } from './account';
 import { formatDate } from './dates';
-import { spreadDiscount } from './discount';
+import { discountInTotals } from './discount';
 import { lineName } from './items';
 import { tidyDetail } from './lineDetail';
 import type { ExpenseMethod, HistoryLine, InvoiceLine } from './types';
@@ -63,9 +63,12 @@ export interface StatementDetail {
   grossFils: number;
 }
 
-/** This app's invoice's lines, as its Tax Invoice draws them (`invoicePageView`): the discount spread over the lines. */
+/**
+ * This app's invoice's lines, as its Tax Invoice draws them (`invoicePageView`): each at its own amounts; the job's discount (v1.62 — not
+ * shared over the lines) a row of its own, so the sheet's lines add up to the invoice.
+ */
 export function invoiceDetail(lines: InvoiceLine[]): StatementDetail[] {
-  const spread = spreadDiscount(lines);
+  const spread = { ...discountInTotals(lines), rest: lines.filter((l) => l.kind === 'discount') };
   return [
     ...spread.lines.map(({ line: l, discount, vat, gross }) => {
       const detail = tidyDetail(l.detail);

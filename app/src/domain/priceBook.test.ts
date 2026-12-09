@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookMakes, groupPrices, pointsOf, priceHints } from './priceBook';
+import { bookMakes, groupPrices, historyPick, pointsOf, priceHints } from './priceBook';
 import type { OrderItem, PricePoint } from './types';
 
 const NOW = '2026-11-27T08:00:00.000Z';
@@ -64,5 +64,14 @@ describe('the price book (v0.91.7)', () => {
       ['c', 2],
     ]);
     expect(priceHints(list, { part: 'FRONT BRAKE PADS' }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('v1.62: a price of the history taken in «+ Цена»', () => {
+  it('the supplier and where the cost came from go on the line; the part’s number only where there is none; no supplier said — the line’s stays', () => {
+    const point = { id: 'paper:p1:2', costFils: 17500, supplierId: 's9', at: '2026-11-20T10:00:00.000Z', partNumber: '04465-0K090' };
+    expect(historyPick({ supplierId: 's1' }, point)).toEqual({ supplierId: 's9', costFrom: { point: 'paper:p1:2', fils: 17500, at: point.at }, costAi: undefined, costBy: undefined, partNumber: '04465-0K090' });
+    expect(historyPick({ partNumber: 'X1' }, point).partNumber).toBeUndefined();
+    expect('supplierId' in historyPick({ supplierId: 's1' }, { ...point, supplierId: undefined })).toBe(false);
   });
 });

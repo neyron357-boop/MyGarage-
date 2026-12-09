@@ -93,7 +93,7 @@ describe('the statement as Excel (feedback #42)', () => {
     expect(f.get('xl/sharedStrings.xml')).toContain('No payments for these invoices yet.');
   });
 
-  it('an invoice’s lines as its Tax Invoice draws them: the job’s discount spread into the lines', () => {
+  it('an invoice’s lines as its Tax Invoice draws them: the lines at their own prices, the job’s discount a row of its own (v1.62)', () => {
     const line = (description: string, net: number, kind: InvoiceLine['kind'] = 'part'): InvoiceLine => ({
       description,
       kind,
@@ -106,9 +106,13 @@ describe('the statement as Excel (feedback #42)', () => {
       gross: net + Math.round(net * 0.05),
     });
     const rows = invoiceDetail([line('brake pads', 20_000), line('labour charge', 10_000, 'labor'), line('Discount', -3_000, 'discount')]);
-    expect(rows.map((r) => r.description)).toEqual(['BRAKE PADS', 'LABOUR CHARGE']);
+    // v1.62: the lines at their own prices (nothing of the job's discount in them), the discount a row of its own
+    expect(rows.slice(0, 2).map((r) => [r.description, r.grossFils, r.discountFils])).toEqual([
+      ['BRAKE PADS', 21_000, 0],
+      ['LABOUR CHARGE', 10_500, 0],
+    ]);
+    expect(rows[2]).toMatchObject({ netFils: -3_000, vatFils: -150, grossFils: -3_150, discountFils: 0 });
     expect(rows.reduce((a, r) => a + r.grossFils, 0)).toBe(31_500 - 3_150);
-    expect(rows.reduce((a, r) => a + r.discountFils, 0)).toBe(3_000);
     for (const r of rows) expect(r.netFils + r.vatFils).toBe(r.grossFils);
   });
 });

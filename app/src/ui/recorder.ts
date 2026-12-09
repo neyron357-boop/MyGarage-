@@ -75,14 +75,19 @@ export function useRecorder({ keep = false }: { keep?: boolean } = {}) {
     [],
   );
 
-  /** Starts recording; the promise ends with the recording when it is stopped. */
-  const start = async (): Promise<{ blob: Blob; seconds: number } | null> => {
+  /**
+   * Starts recording; the promise ends with the recording when it is stopped. `from` (v1.62): a microphone already held (the talk
+   * recorded while lines are added — ui/linesRecording.ts) — recorded from a copy of it, not asked for again.
+   */
+  const start = async (from?: MediaStream): Promise<{ blob: Blob; seconds: number } | null> => {
     // A browser that cannot give that voice gives its own (never no recording for a setting); a "no" to the
     // microphone stays a no — it is not asked twice.
     letMicIn();
-    const s = await navigator.mediaDevices
-      .getUserMedia({ audio: VOICE })
-      .catch((e: unknown) => ((e as Error)?.name === 'OverconstrainedError' || (e as Error)?.name === 'TypeError' ? navigator.mediaDevices.getUserMedia({ audio: true }) : Promise.reject(e)));
+    const s = from?.active
+      ? from.clone()
+      : await navigator.mediaDevices
+          .getUserMedia({ audio: VOICE })
+          .catch((e: unknown) => ((e as Error)?.name === 'OverconstrainedError' || (e as Error)?.name === 'TypeError' ? navigator.mediaDevices.getUserMedia({ audio: true }) : Promise.reject(e)));
     stream.current = s;
     const mime = pickMime();
     let r: MediaRecorder;

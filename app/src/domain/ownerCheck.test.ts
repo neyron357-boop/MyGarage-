@@ -24,6 +24,20 @@ describe('the job for the owner to check (v0.82)', () => {
     expect([c.unpriced, c.noCost, c.askLabour]).toEqual([0, 0, false]);
   });
 
+  it('v1.62: a line of more than one piece — one piece bought and sold for (without VAT); one piece — none', () => {
+    const c = make([
+      // the owner's example: bearings left and right, 140 each
+      line({ titleEn: 'Wheel bearing left & right', qty: 2, unitPriceFils: 18200, costPriceFils: 14000, supplierId: 's1' }),
+      line({ titleEn: 'Oil filter', unitPriceFils: 3000, costPriceFils: 1000 }),
+      line({ titleEn: 'Customer part', qty: 2, customerSupplied: true }),
+    ]);
+    expect(c.parts[0].each).toEqual({ buy: 14000, sale: 18200 });
+    expect(c.parts[0].buy?.net).toBe(28000);
+    expect(c.parts[0].sale.net).toBe(36400);
+    expect(c.parts[1].each).toBeUndefined();
+    expect(c.parts[2].each).toBeUndefined();
+  });
+
   it('the sellers each with their lines and what they are paid; a part with no cost or no price — counted, said', () => {
     const c = make([
       line({ titleEn: 'Pads', unitPriceFils: 10000, costPriceFils: 6000, supplierId: 's1' }),

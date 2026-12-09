@@ -95,12 +95,29 @@ async function launch() {
 
     await page.goto(BASE + '#/settings?tab=data');
     await page.getByRole('button', { name: 'Загрузить демо-данные' }).click();
-    await page.waitForTimeout(1500);
+    // All of it (v1.62): a job half made — its invoice not yet issued — was taken for one without an invoice.
+    await page.getByText('Демо-данные загружены').first().waitFor({ timeout: 60000 });
+    await page.waitForTimeout(500);
     await page.goto(BASE + '#/');
     await top('[data-board-quick]').first().waitFor({ timeout: 30000 });
     await top('[data-board-quick] [data-quick="all"]').tap();
     await page.waitForTimeout(400);
-    await top('.job-card-open').first().tap();
+    // The first card may be a job with an issued invoice — its «Добавить позицию» asks «Изменить инвойс?» first (the board's order
+    // of the demo's jobs made in one moment is by chance): a job without an invoice, by its plate (v1.62).
+    const plain = await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      const out = [];
+      for (const o of await db.orders.toArray()) {
+        if (!['intake', 'diagnostics', 'awaiting_approval', 'awaiting_parts', 'in_progress'].includes(o.stage)) continue;
+        if (await db.invoices.where('orderId').equals(o.id).count()) continue;
+        const v = await db.vehicles.get(o.vehicleId);
+        if (v?.plate?.number) out.push(v.plate.number);
+      }
+      return out;
+    });
+    const cards = await top('.job-card-open').allInnerTexts();
+    const at = cards.findIndex((x) => plain.some((n) => x.includes(n)));
+    await top('.job-card-open').nth(Math.max(0, at)).tap();
     await top('[data-add-line]').first().waitFor({ timeout: 20000 });
     await page.waitForTimeout(900);
 

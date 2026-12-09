@@ -94,7 +94,7 @@ export function OwnerCheckSheet({
             {/* v1.56.9: without VAT, its VAT quietly under it */}
             <Figure label={t('ownerCheck.toClient')} fils={c.sale.net} vat={c.sale.vat} gross={c.sale.gross} />
             <Figure label={t('ownerCheck.spent')} fils={c.buy.net} vat={c.buy.vat} gross={c.buy.gross} />
-            <Figure label={t('ownerCheck.profitNet')} fils={c.profit.net} tone={c.profit.net >= 0 ? 'good' : 'bad'} />
+            <Figure label={t('ownerCheck.profitNet')} fils={c.profit.net} tone={c.profit.net >= 0 ? 'good' : 'bad'} vat={c.vat.due || undefined} gross={c.vat.due ? c.profit.net + c.vat.due : undefined} />
             <Figure label={t('ownerCheck.vatDue')} fils={c.vat.due} />
           </div>
         ) : (

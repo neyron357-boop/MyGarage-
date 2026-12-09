@@ -252,6 +252,21 @@ export function historyPatch(item: Pick<OrderItem, 'approvalState' | 'unitPriceF
   return patch;
 }
 
+/**
+ * A price of the history taken in «+ Цена» (v1.62: the history's panel under the job's line is gone — its prices are in the sheet):
+ * what the panel's tap wrote besides the cost — the supplier it came from, where the cost came from, the part's number on a line
+ * without one. The customer's price is the sheet's own (typed, or the markup's there).
+ */
+export function historyPick(item: Pick<OrderItem, 'partNumber' | 'supplierId'>, point: Pick<PricePoint, 'id' | 'costFils' | 'supplierId' | 'at'> & { partNumber?: string }): Partial<OrderItem> {
+  return {
+    ...(point.supplierId ? { supplierId: point.supplierId } : {}),
+    costFrom: { point: point.id, fils: point.costFils ?? 0, at: point.at },
+    costAi: undefined,
+    costBy: undefined,
+    ...(!item.partNumber?.trim() && point.partNumber ? { partNumber: point.partNumber } : {}),
+  };
+}
+
 /** What a line had of what `historyPatch` writes — put back by «Отменить». */
 export const historyBefore = (i: OrderItem): Partial<OrderItem> => ({
   partNumber: i.partNumber,

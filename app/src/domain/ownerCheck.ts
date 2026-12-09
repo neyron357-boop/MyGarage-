@@ -1,5 +1,5 @@
 import { liveLines } from './flow';
-import { itemAmounts, itemOff, itemTitle } from './items';
+import { amountsBeforeOff, itemAmounts, itemOff, itemTitle } from './items';
 import { isLabourCharge } from './linePrices';
 import { roundFils } from './money';
 import type { Expense, Lang, OrderItem } from './types';
@@ -27,6 +27,12 @@ export interface OwnerLine {
   own?: boolean;
   /** Work handed outside (what we pay them is its «buy»). */
   outside?: boolean;
+  /**
+   * v1.62 (the owner: «подшипники левый и правый — 2 штуки, каждый по 140: сначала одна штука сколько стоит, в позиции 2 штуки — 2
+   * штуки вот это будет стоить»): one piece without VAT — what it is bought for and sold for (before the line's own discount); only
+   * when the line is not one piece.
+   */
+  each?: { buy?: number; sale?: number };
 }
 
 export interface OwnerExtra {
@@ -94,9 +100,11 @@ export function ownerCheckOf(input: {
     // Work outside already paid: what the expense that paid it says.
     const paid = outside ? expenseOf(i.outsource?.expenseId) : undefined;
     const buy = i.customerSupplied ? undefined : paid ? { net: paid.amountFils - paid.vatFils, vat: paid.vatFils, gross: paid.amountFils } : i.kind === 'part' || outside ? buyOf(i) : undefined;
+    const each = i.qty !== 1 && !i.customerSupplied ? { ...(buy && i.costPriceFils !== undefined && !paid ? { buy: i.costPriceFils } : {}), ...(amountsBeforeOff(i).gross ? { sale: amountsBeforeOff({ ...i, qty: 1 }).net } : {}) } : undefined;
     return {
       name: itemTitle(i, input.docLang) || '—',
       qty: i.qty,
+      ...(each && (each.buy !== undefined || each.sale !== undefined) ? { each } : {}),
       kind: i.kind,
       sale: itemAmounts(i),
       off: itemOff(i),

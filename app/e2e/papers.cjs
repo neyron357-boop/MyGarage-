@@ -253,11 +253,10 @@ const READS = {
     return r ? r.why.map((w) => w.kind) : [];
   }, jobId);
   check(why.includes('sold') && why.includes('boughtFor'), '«Поставщики» of the job: it sold this part for Toyota — ' + JSON.stringify(why));
-  // v1.06: under the job's line — the history's prices for this car (a tap — its cost); «Цены из истории · N» above the lines.
-  const chip = top('[data-hist-offers] .hist-offer').first();
-  await chip.waitFor({ timeout: 8000 });
-  const chipText = await chip.innerText();
-  check(/Al Noor/.test(chipText) && /175/.test(chipText) && /Hiace/.test(chipText), `under the line, the history's price: «${chipText.replace(/\s+/g, ' ')}»`);
+  // v1.06: «Цены из истории · N» above the lines. v1.62 (the owner: «в экране заказа — чисто заголовок и цена»): no panel of the
+  // history's prices under the line any more — they are in «+ Цена» (above).
+  await top('[data-hist-fill]').first().waitFor({ timeout: 8000 });
+  check((await top('[data-hist-offers]').count()) === 0, 'no history’s prices under the line (v1.62)');
   await shot('phone-09-history-prices');
   check((await top('[data-hist-fill]').count()) === 1, '«Цены из истории · 1» above the lines');
   await top('[data-hist-put]').click();
@@ -268,7 +267,6 @@ const READS = {
     return { cost: i?.costPriceFils, price: i?.unitPriceFils, from: !!i?.costFrom };
   }, jobId);
   check(priced.cost === 17500 && priced.price > 17500 && priced.from, '«Поставить»: the cost 175 and the customer’s price by the markup — ' + JSON.stringify(priced));
-  check((await top('[data-hist-offers] .hist-offer[data-active]').count()) === 1, 'the price taken marked under the line');
   await shot('phone-09b-history-set');
   await page.locator('.mantine-Notification-root button', { hasText: 'Отменить' }).first().click();
   await settle(900);
@@ -290,14 +288,12 @@ const READS = {
   await shot('phone-12b-part-card-bottom');
   await page.keyboard.press('Escape');
   await settle(600);
-  // v1.06: the suggestions — the part bought for this car, said with a car
+  // v1.62: the suggestions — names only (a tap adds the line without a price; the history's prices are in «+ Цена»)
   await top('[data-add-line]').click();
   await settle(600);
   await page.keyboard.type('brake');
-  const bought = page.locator('.qa-row .qa-bought').first();
-  await bought.waitFor({ timeout: 8000 });
-  const boughtText = await bought.innerText();
-  check(/Al Noor/.test(boughtText) && /175/.test(boughtText) && (await bought.getAttribute('data-qa-bought')) === '2', `the suggestion bought for this car: «${boughtText}»`);
+  await page.locator('.qa-row:not(.qa-new)').first().waitFor({ timeout: 8000 });
+  check((await page.locator('.qa-row .qa-bought, .qa-row .qa-price').count()) === 0, 'the suggestions: names only, no prices (v1.62)');
   await shot('phone-09c-suggestion-bought');
   await page.keyboard.press('Escape');
   await settle(500);
@@ -366,10 +362,10 @@ const READS = {
     return o.id;
   });
   await desk.goto(BASE + '#/orders/' + deskJob);
-  await desk.locator('[data-hist-offers]').first().waitFor({ timeout: 15000 });
+  await desk.locator('.price-add:visible').first().waitFor({ timeout: 15000 });
   await desk.waitForTimeout(800);
   await desk.screenshot({ path: path.join(OUT, "desk-03-job-history.png") });
-  check((await desk.locator('[data-hist-offers] .hist-offer').count()) >= 1, 'PC: the history’s prices under the part');
+  check((await desk.locator('[data-hist-offers]').count()) === 0, 'PC: no history’s prices under the part (v1.62) — they are in «+ Цена»');
   await desk.locator('.price-add:visible').first().click();
   await desk.locator('[data-price-hints]').waitFor({ timeout: 8000 });
   await desk.waitForTimeout(600);

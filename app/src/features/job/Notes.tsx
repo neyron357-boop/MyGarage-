@@ -633,6 +633,13 @@ const Bubble = memo(function Bubble({ n, tail, gap, voice, rate, quote, picking,
             {n.ai && <NoteFromAi from={n.ai.from} span={n.ai.span} />}
             {/* v1.28: a supplier's answer as written */}
             {!n.ai && n.said && <NoteFromSupplier said={n.said} />}
+            {/* v1.62: the talk recorded while lines were added — the garage's own, for a dispute */}
+            {n.heard && (
+              <span className="note-ai" data-note-heard>
+                <IconMicrophone size={14} stroke={1.8} aria-hidden />
+                {t('notes.heardLines')}
+              </span>
+            )}
             {/* v1.46.2: the customer's rating, said on the page of their car */}
             {n.rating && (
               <span className="note-ai" data-note-rating>
