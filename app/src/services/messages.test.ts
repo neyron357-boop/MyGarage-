@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Customer, EstimateVersion, Order, OrderItem, SnapshotItem, Vehicle } from '../domain/types';
-import { invoiceSend, invoiceTemplate, jobShareText, linesText, partNamesText, quoteReminder, telegramChatUrl, versionMessage, whatsappUrl } from './messages';
+import { fullName, invoiceSend, invoiceTemplate, jobShareText, linesText, partNamesText, quoteReminder, telegramChatUrl, versionMessage, whatsappUrl } from './messages';
 
 describe('quotation message', () => {
   it('names the discount once, right before the total', () => {
@@ -21,7 +21,17 @@ describe('quotation message', () => {
   it('a reminder is short: the job, its sum, how to answer (v0.99, audit С7)', () => {
     const v = { number: 1, language: 'en', items: [], fixedGross: 24070, maxGross: 24070, recommendedGross: 0, validUntil: '2026-11-17T08:00:00.000Z' } as unknown as EstimateVersion;
     const ctx = { customer: { name: 'Musa Khan' } as Customer, vehicle: { make: 'Nissan', model: 'Sunny', plate: { emirate: 'DXB', code: 'A', number: '12345' } } as Vehicle, order: { number: 7 } as Order, garageName: 'G' };
-    expect(quoteReminder(ctx, v)).toBe('Musa, a reminder about the estimate for your Nissan Sunny, job no. 7: 240.70 AED. If you agree, reply «Yes». Thank you!');
+    expect(quoteReminder(ctx, v)).toBe('Musa Khan, a reminder about the estimate for your Nissan Sunny, job no. 7: 240.70 AED. If you agree, reply «Yes». Thank you!');
+  });
+});
+
+describe('the customer’s name (v1.63)', () => {
+  it('is said whole — never cut at the first space («Mr Ahmed», not «Mr»)', () => {
+    const v = { number: 1, language: 'en', items: [], fixedGross: 10500, maxGross: 10500, recommendedGross: 0, validUntil: '2026-11-17T08:00:00.000Z' } as unknown as EstimateVersion;
+    const ctx = { customer: { name: ' Mr   Ahmed  Ali ' } as Customer, vehicle: { make: 'Nissan', model: 'Sunny', plate: { emirate: 'DXB', code: 'A', number: '12345' } } as Vehicle, order: { number: 7 } as Order, garageName: 'G' };
+    expect(quoteReminder(ctx, v)).toMatch(/^Mr Ahmed Ali, a reminder/);
+    expect(fullName('Mr  Ahmed')).toBe('Mr Ahmed');
+    expect(fullName(undefined)).toBe('');
   });
 });
 

@@ -92,6 +92,8 @@ async function state(page, id) {
 
       // ---- «＋»: «Дополнение», opened, counting
       await top('[data-group-add]').tap();
+      // v1.63: «＋» asks «Дополнение · Рекомендации».
+      await page.locator('[data-group-add-kind]:not([data-group-add-kind="advice"])').first().click();
       await settle(900);
       let s = await state(page, id);
       check(s.are === 'parts' && s.groups.length === 2, `${scheme}: «＋» — the job's parts (${JSON.stringify(s)})`);

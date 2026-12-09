@@ -83,6 +83,7 @@ export type HistoryWhat =
   | 'options'
   | 'optionChosen'
   | 'groupAdded'
+  | 'adviceAdded'
   | 'groupChosen'
   | 'groupRemoved'
   | 'groupsAre'
@@ -268,6 +269,10 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
       // v1.45 (#40): the job's groups of lines
       case 'line_group_added':
         one('groupAdded', { ref: String(num(p.n) ?? '') });
+        break;
+      // v1.63: the job's recommendations made
+      case 'advice_added':
+        one('adviceAdded');
         break;
       case 'line_group_chosen':
         one('groupChosen', { word: str(p.name) });

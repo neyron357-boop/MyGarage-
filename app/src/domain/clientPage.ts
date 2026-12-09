@@ -6,6 +6,7 @@ import { EXTRA_SLOTS, REQUIRED_SLOTS } from './inspection';
 import { circleTitle, fitsPage, TITLE_MAX } from './circleTitle';
 import { tidyDetail } from './lineDetail';
 import { isLabourCharge } from './linePrices';
+import { pageAdvice, pageQuotes, quoteMoney, type PageAdvice, type PageQuote, type QuoteInput } from './clientQuotes';
 import { formatPlate, hasPlate } from './plates';
 import type { Customer, DamageMark, DamageType, DamageView, JobNote, Lang, Media, Order, OrderEvent, OrderItem, Plate, Vehicle } from './types';
 
@@ -22,9 +23,16 @@ import type { Customer, DamageMark, DamageType, DamageView, JobNote, Lang, Media
  * brand or number, the manager's words (they reach the page only through the garage's AI, `StoryAnswer`, and its words pass
  * `clientSafe`; v1.59 — but a round video's title, written for the customer: `clientSafe` too), a voice note, a supplier's words or the AI's notes of a chat, the VIN plate's and the Mulkiya's photos, a
  * receipt, a signature, a document. The manager hides any photo or video (`hidden`).
+ *
+ * v1.63 (the owner 09/12): the quotes the customer agreed to — the customer's own prices, the discount, what was paid and what is
+ * left, their PDFs (domain/clientQuotes.ts: only after the manager marked the agreement; he takes any off the page, `hidden`) — and
+ * the job's recommendations, priced only when the manager put a price. Still never a cost, a supplier, a part's brand or number.
+ * The photos of the manager's own notes — marked (`note`): the page lists them all.
  */
 
-export const CLIENT_PAGE_V = 1;
+export type { PageAdvice, PageQuote, PageQuoteLine } from './clientQuotes';
+
+export const CLIENT_PAGE_V = 2;
 
 export type ClientState = 'booked' | 'in' | 'wait' | 'parts' | 'work' | 'ready' | 'done';
 
@@ -48,6 +56,8 @@ export interface PageMedia {
   title?: string;
   /** The visit it is of (none — the car's own photo). */
   visit?: string;
+  /** v1.63: from the manager's own notes of the visit (the page's «Фото» lists them). */
+  note?: true;
 }
 
 export interface PageLine {
@@ -128,6 +138,13 @@ export interface PageVisit {
   team?: { name: string; role?: string }[];
   /** The owner's own rating of the visit, said on the page (1–5). */
   rating?: number;
+  /** v1.63: the quotes the customer agreed to, in their order. */
+  quotes?: PageQuote[];
+  /** v1.63, with the quotes: paid (an advance, or more) and what is left to pay. */
+  paid?: number;
+  left?: number;
+  /** v1.63: the garage's recommendations for the car. */
+  advice?: PageAdvice[];
 }
 
 export interface ClientPage {
@@ -190,6 +207,8 @@ export interface VisitInput {
   decisions?: { decision: string; decidedAt: string; atInvoice?: true }[];
   /** Its mechanics (first names, positions). */
   team?: { name: string; role?: string }[];
+  /** v1.63: its quotes, their answers, its money and the quotes' PDFs. */
+  money?: QuoteInput;
 }
 
 export interface PageInput {
@@ -303,6 +322,7 @@ export function buildClientPage(input: PageInput): { page: ClientPage; media: st
     const had = all.get(id);
     if (had) {
       if (extra.caption && !had.caption) had.caption = extra.caption;
+      if (extra.note) had.note = true;
       return id;
     }
     all.set(id, { id, kind: m.kind, at: momentOf(m), ...(m.kind === 'video' && m.poster ? { poster: true as const } : {}), ...(visit ? { visit } : {}), ...extra });
@@ -310,6 +330,8 @@ export function buildClientPage(input: PageInput): { page: ClientPage; media: st
   };
 
   const visits: PageVisit[] = [];
+  /** The quotes' PDFs the page gives (v1.63): the server gives only the files a page names. */
+  const files = new Set<string>();
   const ordered = [...input.visits].sort((a, b) => (b.order.arrivedAt ?? b.order.createdAt).localeCompare(a.order.arrivedAt ?? a.order.createdAt));
   for (const v of ordered) {
     const o = v.order;
@@ -340,7 +362,7 @@ export function buildClientPage(input: PageInput): { page: ClientPage; media: st
       const titled = n.round && n.titleLine ? shown.findIndex(({ i }) => i.id === n.titleLine) : -1;
       const typed = n.round && titled < 0 && n.title ? clientSafe(n.title, TITLE_MAX) : undefined;
       const title = titled >= 0 ? lines[titled].name : typed && fitsPage(typed, lang) ? typed : undefined;
-      const id = take(n.mediaId, o.id, { ...(n.round ? { round: true as const } : {}), ...(n.round && n.seconds ? { secs: n.seconds } : {}), ...(title ? { title } : {}), ...(clientSafe(said?.caption, 120) ? { caption: clientSafe(said?.caption, 120) } : {}) });
+      const id = take(n.mediaId, o.id, { note: true, ...(n.round ? { round: true as const } : {}), ...(n.round && n.seconds ? { secs: n.seconds } : {}), ...(title ? { title } : {}), ...(clientSafe(said?.caption, 120) ? { caption: clientSafe(said?.caption, 120) } : {}) });
       if (!id) continue;
       const line = titled >= 0 ? lines[titled] : said?.line ? lines.find((l) => l.n === said.line) : undefined;
       if (line && !line.media.includes(id)) line.media.push(id);
@@ -366,11 +388,16 @@ export function buildClientPage(input: PageInput): { page: ClientPage; media: st
         media: [m.mediaId, ...(m.more ?? [])].map((id) => take(id, o.id)).filter((x): x is string => !!x),
       };
     });
+    // v1.63: the quotes agreed (their money under them), the recommendations.
+    const quotes = v.money ? pageQuotes(v.money, hidden) : [];
+    const money = quotes.length && v.money ? quoteMoney(o, v.items, v.money) : undefined;
+    const advice = pageAdvice(o, v.items, lang);
+    for (const q of quotes) if (q.file) files.add(q.file);
     const complaint = (o.complaint ?? '').trim();
     const state = clientState(o, v.items);
     // A visit with nothing on it is left out — unless it is the car's visit now (the customer sees it is in).
     const live = state !== 'done';
-    if (!lines.length && !loose.length && !marks.length && !complaint && !live) continue;
+    if (!lines.length && !loose.length && !marks.length && !complaint && !live && !quotes.length && !advice.length) continue;
     const driven = o.testDriveEndKm && o.testDriveStartKm && o.testDriveEndKm > o.testDriveStartKm ? o.testDriveEndKm - o.testDriveStartKm : undefined;
     const checks = Object.entries(o.qcChecks ?? {})
       .filter(([, on]) => on)
@@ -396,6 +423,9 @@ export function buildClientPage(input: PageInput): { page: ClientPage; media: st
       ...(testKm ? { testKm } : {}),
       ...(v.team?.length ? { team: v.team } : {}),
       ...(rated ? { rating: rated } : {}),
+      ...(quotes.length ? { quotes } : {}),
+      ...(money ? money : {}),
+      ...(advice.length ? { advice } : {}),
     });
   }
 
@@ -443,7 +473,7 @@ export function buildClientPage(input: PageInput): { page: ClientPage; media: st
     brief: '',
   };
   page.brief = briefOf(page);
-  return { page, media: media.map((m) => m.id) };
+  return { page, media: [...media.map((m) => m.id), ...files] };
 }
 
 const STATE_EN: Record<ClientState, string> = {
@@ -479,6 +509,9 @@ export function briefOf(page: ClientPage): string {
     if (v.team?.length) out.push(`  Worked on it: ${v.team.map((m) => [m.name, m.role].filter(Boolean).join(', ')).join('; ')}.`);
     const n = v.media.length + v.lines.reduce((s, l) => s + l.media.length, 0);
     if (n) out.push(`  Photos and videos of this visit: ${n}.`);
+    // v1.63: the agreed quotes are on the page with their prices — the assistant names them, never their money.
+    if (v.quotes?.length) out.push(`  Agreed estimates on the page: ${v.quotes.length} (their prices and PDFs are on the page).`);
+    if (v.advice?.length) out.push(`  The garage recommends: ${v.advice.map((a) => a.name).join('; ')}.`);
   }
   if (page.next?.length) out.push('', `Regular services coming (roughly, by this garage's history of the car): ${page.next.map((x) => `${x.name} — around ${formatDate(x.at)}`).join('; ')}.`);
   return out.join('\n').slice(0, 14_000);

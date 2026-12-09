@@ -90,6 +90,20 @@ export async function versionPdf(versionId: string): Promise<PdfFile> {
 }
 
 /**
+ * A quote's PDF kept for the customer's page of their car (v1.63, the owner: «клиент может скачать этот файл»): the one kept when it
+ * went, else drawn now as it went and kept — the page gives the customer that very file. Its media id (none — not made).
+ */
+export async function keptVersionPdf(versionId: string): Promise<string | undefined> {
+  const had = await stored(versionId);
+  if (had) return had.id;
+  const v = await db.versions.get(versionId);
+  if (!v) return undefined;
+  const filename = documentFileName(v.number > 1 ? `Quotation v${v.number}` : 'Quotation', await carOf(v.orderId));
+  await keep('version', versionId, filename, async () => (await pdf()).renderVersion(versionId));
+  return (await stored(versionId))?.id;
+}
+
+/**
  * The job card for the customer (v1.31, pdf/jobCard.tsx): the car from its sides with its damage points, each part and its
  * damage, their photos. Not stored: it changes with the points.
  */

@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
 import { formatDate } from '../../domain/dates';
-import type { ClientPage, PageMedia } from '../../domain/clientPage';
+import type { ClientPage, PageMedia, PageQuote } from '../../domain/clientPage';
+import { formatAed } from '../../domain/money';
 import type { ClientLink, Lang } from '../../domain/types';
 import { tFor } from '../../i18n';
 import { ensureLink, linkCode, markLinkSent, pageAddress, pageForSheet, pagesOn, setLinkOff, setPageHidden, setPageLang } from '../../services/clientPage';
@@ -21,12 +22,16 @@ import './carPage.css';
  * «Страница авто» (v1.46): the customer's page of their car, from the job — its link (made the first time), «Отправить
  * клиенту» (the message with the link, through the usual sheet — nothing goes by itself), «Копировать», «Открыть»; every photo
  * and video the page shows, a tap takes one off it (or puts it back); the page's language; «Отключить ссылку» with «Отменить».
+ * v1.63 (the owner: «я должен видеть, что отображается клиенту, особенно цены»): the quotes the page shows — each agreed version
+ * with its lines, prices, discount and total, as the customer sees them, a tap hides one; what is paid and left; the
+ * recommendations with their prices (or none).
  */
 
 /** The words that go with the link, in the page's language. */
 export function linkMessage(page: Pick<ClientPage, 'customer' | 'car'>, url: string, lang: Lang): string {
   const t = tFor(lang);
-  const name = page.customer.name.split(/\s+/)[0] ?? '';
+  // v1.63: the whole name (not its first word — «Hello Mr» was all a «Mr Ahmed» got).
+  const name = page.customer.name.replace(/\s+/g, ' ').trim();
   return t(name ? 'carPage.message' : 'carPage.messageNoName', { name, car: page.car.title, url });
 }
 
@@ -62,7 +67,7 @@ function Body({ vehicleId, onSend }: { vehicleId: string; onSend: (text: string,
   const { run, busy } = useAction();
   const [link, setLink] = useState<ClientLink>();
   const [url, setUrl] = useState('');
-  const [made, setMade] = useState<{ page: ClientPage; all: PageMedia[] }>();
+  const [made, setMade] = useState<{ page: ClientPage; all: PageMedia[]; full: ClientPage }>();
   const [failed, setFailed] = useState(false);
   const reload = async (id: string) => {
     setLink(await db.clientLinks.get(id));
@@ -110,12 +115,17 @@ function Body({ vehicleId, onSend }: { vehicleId: string; onSend: (text: string,
   const lang = page.lang;
   const visits = page.visits.length;
   const off = !!link.offAt;
-  const toggle = (m: PageMedia) =>
+  const toggle = (m: { id: string }) =>
     void run(async () => {
       haptic('light');
       await setPageHidden(link.id, m.id, !hidden.has(m.id));
       await reload(link.id);
     });
+  // The quotes as the customer's page numbers them (the hidden ones out of the count).
+  const shownN = new Map(page.visits.flatMap((v) => (v.quotes ?? []).map((q) => [q.id, q.n] as const)));
+  const quoted = made.full.visits.filter((v) => v.quotes?.length);
+  const advised = page.visits.filter((v) => v.advice?.length);
+  const aed = (fils: number) => formatAed(fils, lang);
   const send = () => onSend(linkMessage(page, url, lang), lang, () => markLinkSent(link.id));
   const turnOff = () =>
     void run(async () => {
@@ -220,12 +230,151 @@ function Body({ vehicleId, onSend }: { vehicleId: string; onSend: (text: string,
         )}
       </div>
 
+      <div className="cp-section" data-cp-quotes>
+        <div className="cp-section-head">
+          <Text fw={700} fz={17}>
+            {t('carPage.quotes')}
+          </Text>
+          <Text fz={13} c="dimmed">
+            {quoted.length ? t('carPage.quotesHint') : t('carPage.noQuotes')}
+          </Text>
+        </div>
+        {quoted.map((v) => {
+          const shown = page.visits.find((x) => x.id === v.id);
+          return (
+            <div key={v.id} className="cp-q-visit">
+              {quoted.length > 1 && (
+                <Text fz={13} fw={600} c="dimmed">
+                  №{v.number} · {formatDate(v.at)}
+                </Text>
+              )}
+              {(v.quotes ?? []).map((q) => (
+                <QuoteCard key={q.id} q={q} n={shownN.get(q.id)} many={(v.quotes ?? []).length > 1} hidden={hidden.has(q.id)} aed={aed} onTap={() => toggle(q)} />
+              ))}
+              {shown && (shown.paid || shown.left) ? (
+                <div className="cp-q-money">
+                  {shown.paid ? (
+                    <div>
+                      <span>{t('carPage.paid')}</span>
+                      <b>{aed(shown.paid)}</b>
+                    </div>
+                  ) : null}
+                  {shown.left ? (
+                    <div data-left>
+                      <span>{t('carPage.left')}</span>
+                      <b>{aed(shown.left)}</b>
+                    </div>
+                  ) : (
+                    <div data-done>
+                      <span>{t('carPage.paidAll')}</span>
+                      <b>✓</b>
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+
+      {advised.length > 0 && (
+        <div className="cp-section" data-cp-advice>
+          <div className="cp-section-head">
+            <Text fw={700} fz={17}>
+              {t('carPage.advice')}
+            </Text>
+          </div>
+          <ul className="cp-q-lines">
+            {advised.flatMap((v) =>
+              (v.advice ?? []).map((a, i) => (
+                <li key={`${v.id}:${i}`}>
+                  <span className="cp-q-name">
+                    <b>
+                      {a.name}
+                      {a.qty ? ` ×${a.qty}` : ''}
+                    </b>
+                    {a.detail && <small>{a.detail}</small>}
+                  </span>
+                  <span className="cp-q-sum" data-none={a.gross ? undefined : ''}>
+                    {a.gross ? aed(a.gross) : t('carPage.noPrice')}
+                  </span>
+                </li>
+              )),
+            )}
+          </ul>
+        </div>
+      )}
+
       {!off && (
         <Button variant="subtle" color="red" radius="xl" fullWidth leftSection={<IconLinkOff size={18} />} onClick={turnOff} data-cp-off>
           {t('carPage.off')}
         </Button>
       )}
     </div>
+  );
+}
+
+/** An agreed quote as the customer's page shows it — its lines and prices, discount, total; a tap hides it (or shows it again). */
+function QuoteCard({ q, n, many, hidden, aed, onTap }: { q: PageQuote; n?: number; many: boolean; hidden: boolean; aed: (fils: number) => string; onTap: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <button type="button" className="cp-quote" data-hidden={hidden || undefined} aria-pressed={!hidden} onClick={onTap} data-cp-quote={q.id}>
+      <span className="cp-quote-head">
+        <span className="cp-quote-name">
+          <b>{many || (n ?? q.n) > 1 ? t('carPage.quoteN', { n: n ?? q.n }) : t('carPage.quoteOne')}</b>
+          <small>{hidden ? t('carPage.quoteHidden') : t('carPage.quoteAgreed', { when: formatDate(q.at) })}</small>
+        </span>
+        <span className="cp-quote-total">{aed(q.total)}</span>
+        {hidden && <IconEyeOff size={18} aria-hidden />}
+      </span>
+      {!hidden && (
+        <>
+          {(q.added?.length || q.removed?.length || q.repriced?.length) && (
+            <span className="cp-q-changes">
+              {(q.added ?? []).map((x) => (
+                <span key={'a' + x} data-sign="add">
+                  + {x}
+                </span>
+              ))}
+              {(q.removed ?? []).map((x) => (
+                <span key={'r' + x} data-sign="off">
+                  − {x}
+                </span>
+              ))}
+              {(q.repriced ?? []).map((x) => (
+                <span key={'p' + x} data-sign="price">
+                  ≈ {x}
+                </span>
+              ))}
+            </span>
+          )}
+          <span className="cp-q-lines">
+            {q.lines.map((l, i) => (
+              <span key={i} className="cp-q-line">
+                <span className="cp-q-name">
+                  <b>
+                    {l.name}
+                    {l.qty > 1 ? ` ×${l.qty}` : ''}
+                  </b>
+                  {l.detail && <small>{l.detail}</small>}
+                </span>
+                <span className="cp-q-sum">{aed(l.gross)}</span>
+              </span>
+            ))}
+          </span>
+          {q.discount ? (
+            <span className="cp-q-line" data-off>
+              <span>{t('carPage.discount')}</span>
+              <span className="cp-q-sum">−{aed(q.discount)}</span>
+            </span>
+          ) : null}
+          <span className="cp-q-line" data-total>
+            <span>{t('carPage.total')}</span>
+            <span className="cp-q-sum">{aed(q.total)}</span>
+          </span>
+        </>
+      )}
+    </button>
   );
 }
 

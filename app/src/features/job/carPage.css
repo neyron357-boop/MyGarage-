@@ -100,3 +100,130 @@
   place-items: center;
   color: var(--mantine-color-text);
 }
+
+/* v1.63: the quotes the customer's page shows (each agreed version, its lines and prices as the customer sees them), a tap hides
+   one; what is paid and left; the recommendations with their prices. */
+.cp-sheet .cp-q-visit {
+  display: grid;
+  gap: 8px;
+}
+.cp-sheet .cp-quote {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--app-soft);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cp-sheet .cp-quote[data-hidden] {
+  opacity: 0.55;
+}
+.cp-sheet .cp-quote-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cp-sheet .cp-quote-name {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.cp-sheet .cp-quote-name b {
+  font-size: 17px;
+  font-weight: 600;
+}
+.cp-sheet .cp-quote-name small,
+.cp-sheet .cp-q-name small {
+  font-size: 13px;
+  color: var(--mantine-color-dimmed);
+}
+.cp-sheet .cp-quote-total {
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cp-sheet .cp-q-changes {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.cp-sheet .cp-q-changes [data-sign='add'] {
+  color: var(--mantine-color-green-filled);
+}
+.cp-sheet .cp-q-changes [data-sign='off'] {
+  color: var(--mantine-color-red-filled);
+}
+.cp-sheet .cp-q-changes [data-sign='price'] {
+  color: var(--mantine-color-orange-filled);
+}
+.cp-sheet .cp-q-lines {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cp-sheet .cp-q-line,
+.cp-sheet .cp-q-lines > li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  font-size: 15px;
+}
+.cp-sheet .cp-q-lines > * + * {
+  border-top: 0.5px solid var(--app-hairline);
+}
+.cp-sheet .cp-q-name {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.cp-sheet .cp-q-name b {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.cp-sheet .cp-q-sum {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cp-sheet .cp-q-sum[data-none] {
+  color: var(--mantine-color-dimmed);
+}
+.cp-sheet .cp-q-line[data-off] {
+  color: var(--mantine-color-green-filled);
+}
+.cp-sheet .cp-q-line[data-total] {
+  border-top: 0.5px solid var(--app-hairline);
+  font-weight: 700;
+}
+.cp-sheet .cp-q-money {
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--app-soft);
+}
+.cp-sheet .cp-q-money > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15px;
+}
+.cp-sheet .cp-q-money b {
+  font-variant-numeric: tabular-nums;
+}
+.cp-sheet .cp-q-money [data-left] {
+  font-weight: 700;
+}
+.cp-sheet .cp-q-money [data-done] {
+  color: var(--mantine-color-green-filled);
+}

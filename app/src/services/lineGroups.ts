@@ -4,7 +4,7 @@ import { nowIso } from '../domain/dates';
 import { activeInvoice } from '../domain/invoice';
 import { byPosition } from '../domain/items';
 import { lineCopy } from '../domain/jobCopy';
-import { canBeChoice, chosenGroup, copyable, FIRST_GROUP, groupLines, groupOf, groupsChoice, groupsOf, groupTitle, movable, movedTo, switchOf } from '../domain/lineGroups';
+import { adviceGroup, canBeChoice, chosenGroup, copyable, FIRST_GROUP, groupLines, groupOf, groupsChoice, groupsOf, groupTitle, isAdvice, movable, movedTo, switchOf } from '../domain/lineGroups';
 import type { LineGroup, Order, OrderItem } from '../domain/types';
 import { syncDiscount } from './discount';
 import { AppError } from './errors';
@@ -39,16 +39,21 @@ const nameOf = (order: Order, id: string) => groupTitle(order, id, order.docLang
 /**
  * A new group, empty (the owner: «создаёт вторую группу с пустыми позициями») — the last tab; the first written too. The job's first
  * groups say what they are (v1.56): `'parts'` — additions to the work, every group counts (by default); `'choice'` — alternatives (a
- * WhatsApp request «original or copy»). A job whose groups were made before keeps its way.
+ * WhatsApp request «original or copy»). A job whose groups were made before keeps its way. v1.63 — `'advice'`: the job's
+ * recommendations (one a job — the one there is, if made already), always the last tab; a group made after it goes before it.
  */
-export async function addLineGroup(orderId: string, are: 'parts' | 'choice' = 'parts'): Promise<LineGroup> {
+export async function addLineGroup(orderId: string, are: 'parts' | 'choice' | 'advice' = 'parts'): Promise<LineGroup> {
   const { order } = await changeable(orderId);
+  const had = adviceGroup(order);
+  if (are === 'advice' && had) return had;
   const first = !order.lineGroups?.length;
   const groups = order.lineGroups?.length ? order.lineGroups : [{ id: FIRST_GROUP, name: '', createdAt: order.createdAt }];
-  const group: LineGroup = { id: uid(), name: '', createdAt: nowIso() };
+  const group: LineGroup = { id: uid(), name: '', createdAt: nowIso(), ...(are === 'advice' ? { advice: true as const } : {}) };
+  // The recommendations stay the last tab (an addition's number counts the additions only).
+  const next = are !== 'advice' && had ? [...groups.filter((g) => !g.advice), group, had] : [...groups, group];
   await db.transaction('rw', db.orders, db.events, async () => {
-    await db.orders.update(orderId, { lineGroups: [...groups, group], ...(first ? { groupsAre: order.groupsAre ?? are } : {}) });
-    await logEvent(orderId, 'line_group_added', { n: groups.length + 1 });
+    await db.orders.update(orderId, { lineGroups: next, ...(first ? { groupsAre: order.groupsAre ?? (are === 'choice' ? 'choice' : 'parts') } : {}) });
+    await logEvent(orderId, are === 'advice' ? 'advice_added' : 'line_group_added', { n: groups.length + 1 });
   });
   return group;
 }
@@ -95,6 +100,8 @@ export async function removeLineGroup(orderId: string, id: string): Promise<Grou
   const { order, items } = await changeable(orderId);
   const groups = groupsOf(order);
   if (!groups.some((g) => g.id === id) || groups.length < 2) throw new AppError('err.notFound');
+  // The job's work is never only its recommendations (v1.63): the last group of the work stays.
+  if (!groups.some((g) => g.id !== id && !g.advice)) throw new AppError('err.notFound');
   if (groupsChoice(order)) {
     if (chosenGroup(order) === id) throw new AppError('err.groupChosen');
   } else if (groupLines(order, items, id).some((i) => i.approvalState !== 'draft' && i.approvalState !== 'declined' && i.approvalState !== 'cancelled')) {
@@ -201,8 +208,8 @@ export async function chooseLineGroup(orderId: string, to: string): Promise<{ fr
   const { order, items } = await changeable(orderId);
   if (!groupsOf(order).some((g) => g.id === to)) throw new AppError('err.notFound');
   const from = chosenGroup(order);
-  // The job's parts (v1.56): nothing to choose — every group counts.
-  if (from === to || !groupsChoice(order)) return { from, told: false };
+  // The job's parts (v1.56): nothing to choose — every group counts; the recommendations (v1.63) are never the job's.
+  if (from === to || !groupsChoice(order) || isAdvice(order, to)) return { from, told: false };
   const { back, revise } = switchOf(order, items);
   if (back.length) await takeBack(back);
   for (const id of revise) await reviseLine(id);

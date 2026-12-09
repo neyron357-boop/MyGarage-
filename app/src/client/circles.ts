@@ -13,6 +13,9 @@ import { w } from './strings';
  * or the manager's words, domain/circleTitle.ts; else the AI's words of it) and when, its length; a tap — the player from it,
  * the title under the circle. A visit's circles in the order they were recorded (the repair as it went); several visits — a
  * group each, the newest open.
+ *
+ * v1.63 (the owner 09/12: «кружочки в правой стороне, а описание, заголовки — в левой… клиент нажимал на кружочки, и кружочек
+ * открывался»): the work's words on the left, the circle on the right — larger, its ▶ on it; the whole row still opens it.
  */
 
 const SEEN = 'mg.car.seen';
@@ -47,7 +50,7 @@ const titleOf = (ctx: MediaCtx, id: string) => {
   return m?.title || m?.caption || '';
 };
 
-/** The round videos as a list — the circle on the left, the work it shows on the right (v1.59). */
+/** The round videos as a list — the work it shows on the left, the circle on the right (v1.63; v1.59 — the other way round). */
 export function circleList(ctx: MediaCtx, groups: CircleGroup[], onFold: (id: string, open: boolean) => void): HTMLElement {
   const known = seen();
   const watched = (x: string) => document.querySelectorAll(`.cp-reel[data-id="${x}"]`).forEach((e) => e.setAttribute('data-seen', ''));
@@ -60,14 +63,18 @@ export function circleList(ctx: MediaCtx, groups: CircleGroup[], onFold: (id: st
       h(
         'button',
         { type: 'button', class: 'cp-reel', 'data-id': id, 'data-seen': known.has(id) ? '' : undefined, onclick: () => playCircles(ctx, list, i, watched) },
-        h('span', { class: 'cp-circle-face' }, m && (m.poster ? picture(ctx.src(id, 'thumb')) : h('video', { src: `${ctx.src(id, 'blob')}#t=0.001`, muted: true, playsinline: true, preload: 'metadata', 'aria-hidden': 'true' }))),
         h(
           'span',
           { class: 'cp-reel-text' },
           h('b', { 'data-none': title ? undefined : '' }, title || w('circleUntitled')),
           h('span', { class: 'cp-reel-meta' }, [m && ctx.when ? ctx.when(m.at) : '', m?.secs ? clock(m.secs) : ''].filter(Boolean).join(' · ')),
         ),
-        h('span', { class: 'cp-reel-play', 'aria-hidden': 'true' }, icon(ICONS.play, 13, true)),
+        h(
+          'span',
+          { class: 'cp-circle-face' },
+          m && (m.poster ? picture(ctx.src(id, 'thumb')) : h('video', { src: `${ctx.src(id, 'blob')}#t=0.001`, muted: true, playsinline: true, preload: 'metadata', 'aria-hidden': 'true' })),
+          h('span', { class: 'cp-reel-play', 'aria-hidden': 'true' }, icon(ICONS.play, 13, true)),
+        ),
       ),
     );
   };

@@ -2264,8 +2264,6 @@ body {
   position: relative;
 }
 /* The parts far below are not drawn until they come near (their place kept). */
-#photos,
-#history,
 #next,
 #ask,
 .cp-foot {
@@ -2423,4 +2421,327 @@ body {
 }
 div.cp-mark {
   cursor: default;
+}
+
+/* ===== v1.63 — the owner's walk through the page (09/12): his number both ways, the circles' words on the left and the circle
+   on the right, the notes' photos, the quotes the customer agreed to (each version, what changed, its money, its PDF), the
+   garage's recommendations; «Service history» gone, the rating at the very bottom. ===== */
+:root {
+  --ok: #248a3d;
+  --bad: #d70015;
+  --warn: #c93400;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ok: #30d158;
+    --bad: #ff453a;
+    --warn: #ff9f0a;
+  }
+}
+
+/* The garage's number in the head: WhatsApp and a call, side by side, the number under each. */
+.cp-reach {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 0 16px 16px;
+}
+.cp-reach-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--fill);
+  color: var(--label);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 160ms ease;
+}
+.cp-reach-btn:active {
+  transform: scale(0.97);
+}
+.cp-reach-btn svg {
+  flex: none;
+}
+.cp-reach-btn[data-kind='wa'] svg {
+  color: #25d366;
+}
+.cp-reach-btn > span {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.cp-reach-btn b {
+  font-size: 15px;
+  font-weight: 600;
+}
+.cp-reach-btn small {
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The circles: the work on the left, the circle on the right (the play mark on its edge). */
+.cp-reel {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  padding: 12px 0;
+}
+.cp-reels li + li .cp-reel::before {
+  left: 0;
+  right: 0;
+}
+.cp-reel .cp-circle-face {
+  width: 84px;
+  height: 84px;
+}
+.cp-reel .cp-reel-play {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 30px;
+  height: 30px;
+  background: var(--ink);
+  color: var(--on-ink);
+  box-shadow: 0 0 0 2.5px var(--card);
+}
+
+/* The notes' photos: a square grid, a visit a group. */
+.cp-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  overflow: hidden;
+  border-radius: 14px;
+}
+.cp-shots + .cp-shots {
+  margin-top: 16px;
+}
+
+/* The quotes: a card a version — its number and day, its total; open — what changed, its lines, its money, its PDF. */
+#quotes,
+#advice {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 600px;
+}
+.cp-q-visit {
+  display: grid;
+  gap: 10px;
+}
+.cp-q-visit + .cp-q-visit {
+  margin-top: 18px;
+}
+.cp-quote {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--canvas-2);
+}
+.cp-quote-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 14px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.cp-quote-name {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.cp-quote-name b {
+  font-size: 17px;
+  font-weight: 600;
+}
+.cp-quote-name small {
+  font-size: 13px;
+  color: var(--label-2);
+}
+.cp-quote-total {
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cp-quote[data-open] .cp-fold {
+  grid-template-rows: 1fr;
+}
+.cp-quote[data-open] .cp-chevron {
+  transform: rotate(180deg);
+}
+.cp-quote[data-open] .cp-fold-in {
+  padding-bottom: 14px;
+}
+.cp-q-changes .cp-sub {
+  margin-bottom: 6px;
+}
+.cp-q-changes ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cp-q-changes li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.cp-q-sign {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+}
+li[data-sign='add'] .cp-q-sign {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 16%, transparent);
+}
+li[data-sign='off'] .cp-q-sign {
+  color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 14%, transparent);
+}
+li[data-sign='price'] .cp-q-sign {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+}
+.cp-q-lines {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cp-q-lines li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 0.5px solid var(--sep);
+}
+.cp-q-lines li:first-child {
+  border-top: 0;
+}
+.cp-q-name {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.cp-q-name b {
+  font-size: 15px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.cp-q-name small {
+  font-size: 12px;
+  color: var(--label-2);
+  overflow-wrap: anywhere;
+}
+.cp-q-sum {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cp-q-totals,
+.cp-q-money {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+.cp-q-totals div,
+.cp-q-money div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15px;
+}
+.cp-q-totals dt,
+.cp-q-totals dd,
+.cp-q-money dt,
+.cp-q-money dd {
+  margin: 0;
+}
+.cp-q-totals dd,
+.cp-q-money dd {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cp-q-totals {
+  padding-top: 10px;
+  border-top: 0.5px solid var(--sep);
+}
+.cp-q-totals [data-off] dd {
+  color: var(--ok);
+}
+.cp-q-totals [data-total] {
+  font-size: 17px;
+  font-weight: 700;
+}
+.cp-q-totals [data-vat] {
+  font-size: 13px;
+  color: var(--label-2);
+}
+.cp-q-pdf {
+  justify-self: start;
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 15px;
+  color: var(--label);
+}
+.cp-q-money {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--canvas-2);
+}
+.cp-q-money [data-left] {
+  font-size: 17px;
+  font-weight: 700;
+}
+.cp-q-money [data-done] dd,
+.cp-q-money [data-done] dt {
+  color: var(--ok);
+  font-weight: 600;
+}
+.cp-advice li b {
+  font-weight: 500;
+}
+#advice .cp-chips {
+  margin-top: 12px;
+}
+#advice .cp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--label);
+  text-decoration: none;
+}
+@media (prefers-color-scheme: dark) {
+  .cp-quote,
+  .cp-q-money {
+    background: #1c1c1e;
+  }
 }

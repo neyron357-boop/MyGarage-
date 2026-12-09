@@ -144,8 +144,8 @@ import { setJobQuiet } from '../../services/notify';
 import { ReminderSheet } from '../notify/ReminderSheet';
 import { OwnerCheckSheet } from './OwnerCheck';
 import { QuoteOptionsSheet } from './QuoteOptions';
-import { GroupMoveSheet, GroupSheet, GroupTabs } from './LineGroups';
-import { chosenGroup, groupGross, groupOf, groupsAwaiting, groupsChoice, groupsOf, groupsToSend, groupTitle, switchOf, unpricedIn } from '../../domain/lineGroups';
+import { GroupAddSheet, GroupMoveSheet, GroupSheet, GroupTabs } from './LineGroups';
+import { chosenGroup, groupGross, groupOf, groupsAwaiting, groupsChoice, groupsOf, groupsToSend, groupTitle, isAdvice, switchOf, unpricedIn } from '../../domain/lineGroups';
 import { addLineGroup, chooseLineGroup, markGroupsSent, removeLineGroup, restoreLineGroup, setGroupsAre } from '../../services/lineGroups';
 import { quotationGroupsPdf } from '../../services/documents';
 import { PartThumb } from './PartThumb';
@@ -926,6 +926,8 @@ export function JobPage() {
   const shownSheet = sheet ?? lastSheet.current;
   // v1.45 (#40): a group's sheet (its tab tapped again), picked lines to another group, the question before choosing a group.
   const [groupSheet, setGroupSheet] = useState<string | null>(null);
+  // v1.63: «＋» over the lines — an addition or the recommendations.
+  const [groupAdd, setGroupAdd] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [chooseAsk, setChooseAsk] = useState<string | null>(null);
   const [act, setAct] = useState<OrderItem | null>(null);
@@ -1070,7 +1072,9 @@ export function JobPage() {
   // v1.56: the groups are the job's parts (additions) unless made as options — then every tab is the job's.
   const lgChoice = !!b && groupsChoice(b.order);
   const openG = askedGroup && lgGroups.some((g) => g.id === askedGroup) ? askedGroup : lgOn;
-  const onChosen = !lgChoice || openG === lgOn;
+  // v1.63: the recommendations' tab — the job's own steps stay (its lines are out of every total, as an option's are).
+  const onAdvice = !!b && isAdvice(b.order, openG);
+  const onChosen = !lgChoice || openG === lgOn || onAdvice;
   const inOpen = (i: OrderItem) => lgGroups.length < 2 || (i.kind === 'discount' ? onChosen : groupOf(i, lgGroups) === openG);
   const sortIds = b ? jobLines(b.items).filter((i) => i.kind !== 'discount' && inOpen(i)).map((i) => i.id) : [];
   const sortGrip = useSortable(sortIds, (ids) => {
@@ -1105,6 +1109,8 @@ export function JobPage() {
   // On the screen also the unconfirmed lines (v0.88) — out of every total, the quote and the invoice. v1.45: of the group open.
   const listed = jobLines(b.items).filter(inOpen);
   const multi = lgGroups.length > 1;
+  // The job's work in groups (v1.56 sums by group) — the recommendations are none of them (v1.63).
+  const multiWork = lgGroups.filter((g) => !g.advice).length > 1;
   const groupLabel = (id: string) => groupTitle(b.order, id, lang);
   const lines = listed.filter((i) => i.kind !== 'discount');
   // The marks' column (v1.20.2, design audit 01/12, З2) only when a line has a mark: on a quote not sent yet every line is a
@@ -2199,14 +2205,24 @@ export function JobPage() {
       canAdd={editable}
       onSendAll={canSendGroups ? sendGroups : undefined}
       onAdd={() =>
-        void run(async () => {
-          const g = await addLineGroup(oid);
-          haptic('light');
-          pickGroup(g.id);
-        })
+        // v1.63: no recommendations yet — «＋» asks: an addition or the recommendations; with them — a group at once.
+        b.order.lineGroups?.some((g) => g.advice)
+          ? void run(async () => {
+              const g = await addLineGroup(oid);
+              haptic('light');
+              pickGroup(g.id);
+            })
+          : (haptic('selection'), setGroupAdd(true))
       }
     />
   ) : null;
+  const addGroupOf = (are: 'parts' | 'choice' | 'advice') =>
+    run(async () => {
+      const g = await addLineGroup(oid, are);
+      setGroupAdd(false);
+      haptic('light');
+      pickGroup(g.id);
+    });
 
   // The tabs and what they show: the job (its lines, money, next step) or its history — what happened, and the notes (v1.35).
   const panel = (
@@ -2440,12 +2456,12 @@ export function JobPage() {
         {editable && phase !== 'booked' && (
           // Under the lines: work, a part, a service (done by others, the garage pays) — then the discount and the copy.
           <AddBar onAdd={openQuick} flush={!lines.length}>
-            {onChosen && lines.length > 0 && <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />}
+            {onChosen && !onAdvice && lines.length > 0 && <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />}
             {/* v0.82 (#22, in «Копия»'s place — the copy is in its sheet): the parts to the suppliers that fit, by WhatsApp. */}
             {onChosen && parts.length > 0 && <AddExtra icon={IconTruck} label={t('ask.title')} word={t('ask.title')} onClick={() => setAskOpen(true)} />}
             {/* Audit 27/11: the parts the suppliers offered — ordered in one tap («Заказать»). */}
-            {onChosen && parts.some(buyable) && <AddExtra icon={IconShoppingCart} label={t('buy.title')} word={t('buy.title')} onClick={() => setBuyOpen(true)} />}
-            {onChosen && parts.length > 0 && <AddExtra icon={IconUserCheck} label={t('job.more.owner')} word={t('job.more.owner')} onClick={() => setOwnerOpen(true)} />}
+            {onChosen && !onAdvice && parts.some(buyable) && <AddExtra icon={IconShoppingCart} label={t('buy.title')} word={t('buy.title')} onClick={() => setBuyOpen(true)} />}
+            {onChosen && !onAdvice && parts.length > 0 && <AddExtra icon={IconUserCheck} label={t('job.more.owner')} word={t('job.more.owner')} onClick={() => setOwnerOpen(true)} />}
             {/* v0.90 (#72) «Варианты» — the job's groups of lines since v1.45 (#40: «убрать кнопку «Варианты», вместо этого это группы»). */}
           </AddBar>
         )}
@@ -2493,7 +2509,19 @@ export function JobPage() {
             </List>
           </Box>
         )}
-        {onChosen && live.length > 0 && (
+        {onAdvice && (
+          // v1.63: the recommendations — said to be out of the total; what is priced of them, for the manager's eye.
+          <Box mt="lg" data-advice-total>
+            <List>
+              <ListRow
+                title={<Text span fw={700} inherit>{t('lg.advice')}</Text>}
+                subtitle={t('lg.adviceAside')}
+                right={lines.some((i) => i.unitPriceFils > 0) ? <Money fils={lines.reduce((x, i) => x + itemAmounts(i).gross, 0)} /> : <Text span c="dimmed" size="sm">{lines.length ? t('lg.adviceN', { n: lines.length }) : t('lg.adviceEmpty')}</Text>}
+              />
+            </List>
+          </Box>
+        )}
+        {onChosen && !onAdvice && live.length > 0 && (
           <Box mt="lg">
             <List>
               {/* v1.54 (the status audit, С7 · К4): an invoice cancelled by a credit note and no new one — named, not «В работе» in silence. */}
@@ -2520,13 +2548,13 @@ export function JobPage() {
               ) : (
                 <>
                 {/* v1.56: the job's parts — each group's sum (with VAT), then the job's total of them all. */}
-                {multi && !lgChoice &&
+                {multiWork && !lgChoice &&
                   lgGroups.map((g) => {
                     const fils = groupGross(b.order, b.items, g.id);
                     return fils ? <ListRow key={g.id} title={<Text span c="dimmed" inherit data-group-sum={g.id}>{groupLabel(g.id)}</Text>} right={<Money fils={fils} />} /> : null;
                   })}
                 <ListRow
-                  title={<Text span fw={700} inherit>{t(multi && !lgChoice ? 'lg.jobTotal' : 'job.total')}</Text>}
+                  title={<Text span fw={700} inherit>{t(multiWork && !lgChoice ? 'lg.jobTotal' : 'job.total')}</Text>}
                   subtitle={sum.vat ? t('job.vatIn', { vat: formatAed(sum.vat, lang) }) : undefined}
                   right={<Text fz={24} lh={1.1}><Money fils={sum.gross} display roll /></Text>}
                 />
@@ -2732,6 +2760,7 @@ export function JobPage() {
         )}
       </LazySheet>
       {/* v1.45 (#40): a group's sheet; picked lines to another group; choosing a group the customer was told of another. */}
+      <LazySheet opened={groupAdd}>{(o) => <GroupAddSheet opened={o} onClose={() => setGroupAdd(false)} choice={lgChoice} onAdd={(are) => void addGroupOf(are)} />}</LazySheet>
       <SheetFor value={groupSheet}>
         {(g, o) => <GroupSheet b={b} id={g} opened={o} onClose={() => setGroupSheet(null)} editable={editable} onChoose={() => askChoose(g)} onPdf={() => void printGroup(g)} onRemove={() => void dropGroup(g)} onSendAll={canSendGroups ? sendGroups : undefined} sendCount={groupsOut.length} onAre={(are) => void groupsAre(are)} />}
       </SheetFor>

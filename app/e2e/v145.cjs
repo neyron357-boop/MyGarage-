@@ -137,6 +137,8 @@ async function pdfText(page, id, group) {
       // ---- «＋»: group 2, opened, empty
       const before = await groupsNow(page, id);
       await top('[data-group-add]').tap();
+      // v1.63: «＋» asks «Дополнение · Рекомендации».
+      await page.locator('[data-group-add-kind]:not([data-group-add-kind="advice"])').first().click();
       await settle(900);
       // v1.56: «＋» makes the job's parts (additions); this check is about options — the group's sheet switches them so.
       await page.evaluate(async (id) => (await import('/src/services/lineGroups.ts')).setGroupsAre(id, 'choice'), id);

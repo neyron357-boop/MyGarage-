@@ -408,6 +408,12 @@ export interface LineGroup {
   /** As typed («Оригинал», «Копия»); empty — «Группа 1», «Group 1». */
   name: string;
   createdAt: string;
+  /**
+   * v1.63 (the owner 09/12: «по этой же кнопке создавал рекомендации… все позиции без цен, пока я сам не добавлю… в смете и в
+   * инвойсе второй страницей и на сайте клиента под сметами»): the job's recommendations — what the garage advises, out of every
+   * total (its lines always drafts aside), never chosen, no labour of its own; printed on a page of their own.
+   */
+  advice?: true;
 }
 
 /** One option of a job's quote (v0.90, #72): its name and which of the job's lines it has. */

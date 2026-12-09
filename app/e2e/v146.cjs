@@ -27,6 +27,10 @@ const { chromium } = require('playwright');
  * галерею и 3D-модель»): under each circle in the notes «＋ Заголовок»; its sheet — a line of the job tapped, then the next circle
  * without a title at once, words typed, Enter — done; on the page the circles are a list (the circle left, its title right, a
  * visit a group, the newest open), the player says the title; no gallery, no car in 3D — the check-in's points a list in the visit.
+ * v1.63 (the owner 09/12): «Hello» with the whole name; the garage's WhatsApp and a call in the head; the circles' words on the left,
+ * the circle on the right; the notes' photos under them; the agreed quotes (versions, what changed, the discount, paid and left,
+ * the PDF); the recommendations; no «Service history»; the rating at the very bottom. In the app: the recommendations' group and
+ * the sheet showing the quotes and the recommendations as the customer sees them.
  * Screenshots — test-results/v146/.
  *
  * Usage: a fresh dev server, then: BASE_URL=http://127.0.0.1:5296/ node e2e/v146.cjs
@@ -96,6 +100,10 @@ const watch = (page, tag) => {
       await db.items.update(pads.id, { approvalState: 'approved' });
       await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'WHEEL ALIGNMENT', unitPriceFils: 10000 });
       await addNote(o.id, { text: 'Pads worn to 2 mm, supplier gave 300 AED' });
+      // v1.63: a recommendation (no price yet).
+      const { addLineGroup } = await import('/src/services/lineGroups.ts');
+      const adv = await addLineGroup(o.id, 'advice');
+      await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'TIMING BELT', group: adv.id });
       return { id: o.id, vehicleId: o.vehicleId };
     });
     // AI and the pages' server, played.
@@ -278,6 +286,9 @@ const watch = (page, tag) => {
     const json = JSON.stringify(first.pg);
     for (const secret of ['30001', 'SECRET PARTS', '04465', '+971501112233', '300 AED', 'Pads worn']) check(!json.includes(secret), `the page holds no «${secret}»`);
     check(first.pg.visits[0].lines.map((l) => l.name).join(',') === 'FRONT BRAKE PADS', `the agreed line only (${first.pg.visits[0].lines.map((l) => l.name)})`);
+    check(JSON.stringify(first.pg.visits[0].advice) === JSON.stringify([{ name: 'TIMING BELT' }]), `the recommendation on the page, no price (${JSON.stringify(first.pg.visits[0].advice)})`);
+    check(!(first.pg.visits[0].quotes ?? []).length, 'no quote on the page before the customer agreed to one');
+    check(/TIMING BELT/.test(await page.locator('[data-cp-advice]').innerText()) && /без цены/.test(await page.locator('[data-cp-advice]').innerText()), 'the sheet shows the recommendation as the customer sees it');
     check(first.pg.media.filter((m) => m.round).length === 2 && first.media.length === first.pg.media.length, `both circles on the page, files listed (${first.media.length})`);
     const pageTitles = first.pg.media.filter((m) => m.round).map((m) => m.title).sort();
     check(JSON.stringify(pageTitles) === JSON.stringify(['FRONT BRAKE PADS', 'Old pads, worn to the metal']), `the circles’ titles on the page (${JSON.stringify(pageTitles)})`);
@@ -293,6 +304,39 @@ const watch = (page, tag) => {
     const after = (await page.evaluate(() => window.__pages[window.__pages.length - 1])).media.length;
     check(after === before - 1, `a tap takes one off the page (${before} → ${after})`);
     await page.locator('.cp-grid .cp-thumb[data-hidden]').first().click();
+    await settle(800);
+    // v1.63: a quote sent and agreed — the sheet shows it as the customer sees it (lines, prices, total); its PDF on the page; a tap
+    // hides it.
+    await page.evaluate(async (id) => {
+      const { sendVersion } = await import('/src/services/estimate.ts');
+      const { approveAll } = await import('/src/services/flow.ts');
+      await sendVersion(id, { via: 'whatsapp' });
+      await approveAll(id);
+    }, job.id);
+    await page.keyboard.press('Escape');
+    await page.locator('.cp-sheet').waitFor({ state: 'detached', timeout: 10000 }).catch(() => undefined);
+    await settle(800);
+    await top('button[aria-label="Ещё"]').first().click();
+    await page.getByRole('dialog').locator('.action-tile', { hasText: 'Страница авто' }).first().click();
+    await page.locator('[data-cp-quotes] .cp-quote').first().waitFor({ timeout: 20000 });
+    await settle(800);
+    const sheetQuote = await page.locator('[data-cp-quotes]').innerText();
+    // (the pads were agreed before, without a quote: the quote holds what the customer agreed to in it)
+    check(/Смета/.test(sheetQuote) && /WHEEL ALIGNMENT/.test(sheetQuote) && /105\.00/.test(sheetQuote) && !/300\.01|SECRET/.test(sheetQuote), `the sheet — the agreed quote, its lines and prices as the customer sees them (${sheetQuote.replace(/\n/g, ' | ').slice(0, 200)})`);
+    check(/Осталось/.test(sheetQuote) && /577.50/.test(await page.locator('[data-cp-quotes] .cp-q-money').innerText()), 'the sheet — what is left to pay');
+    await page.locator('[data-cp-quotes]').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+    await settle(400);
+    await page.screenshot({ path: `${OUT}/app-03b-sheet-quotes.png` });
+    await page.waitForFunction(() => (window.__pages[window.__pages.length - 1]?.pg.visits[0]?.quotes ?? []).some((q) => q.file), null, { timeout: 60000 }).catch(() => undefined);
+    const withQuote = await page.evaluate(() => window.__pages[window.__pages.length - 1]);
+    const pq = withQuote.pg.visits[0].quotes?.[0];
+    check(!!pq && pq.total === 10500 && !!pq.file && withQuote.media.includes(pq.file), `the page — the quote, its total, its PDF a file it may give (${JSON.stringify(pq && { total: pq.total, file: !!pq.file })})`);
+    check(!JSON.stringify(withQuote.pg).includes('30001'), 'the page — still no cost');
+    await page.locator('[data-cp-quotes] .cp-quote').first().click();
+    await page.locator('[data-cp-quotes] .cp-quote[data-hidden]').first().waitFor({ timeout: 10000 });
+    await settle(600);
+    check(!(await page.evaluate(() => window.__pages[window.__pages.length - 1].pg.visits[0].quotes ?? [])).length, 'a tap — the quote off the page');
+    await page.locator('[data-cp-quotes] .cp-quote[data-hidden]').first().click();
     await settle(800);
     // «Отправить клиенту»: the message with the link.
     await page.locator('[data-cp-send]').click();
@@ -351,6 +395,23 @@ const watch = (page, tag) => {
     oldVisit.warranty = { until: soon(120), km: 81250 };
     oldVisit.team = [{ name: 'Rashid', role: 'Mechanic' }];
     page0.visits[0].team = [{ name: 'Ali', role: 'Auto electrician' }]; page0.visits[0].km = page0.visits[0].km ?? 84500;
+    // v1.63: the check-in's points of the visit now; two agreed quotes (the second added a line and changed a price), the money,
+    // the recommendations; the notes' photos.
+    page0.visits[0].marks = oldVisit.marks;
+    page0.visits[0].quotes = [
+      { id: 'q1', n: 1, at: '2026-12-01T09:00:00Z', lines: [{ name: 'FRONT BRAKE PADS', detail: 'ORIGINAL', qty: 1, gross: 47250 }], vat: 2250, total: 47250, file: 'q1-pdf' },
+      { id: 'q2', n: 2, at: '2026-12-02T09:00:00Z', lines: [{ name: 'FRONT BRAKE PADS', detail: 'ORIGINAL', qty: 1, gross: 42000 }, { name: 'BRAKE FLUID', qty: 1, gross: 8400 }], added: ['BRAKE FLUID'], repriced: ['FRONT BRAKE PADS'], before: 50400, discount: 5040, vat: 2160, total: 45360, file: 'q2-pdf' },
+    ];
+    page0.visits[0].paid = 20000;
+    page0.visits[0].left = 25360;
+    page0.visits[0].advice = [{ name: 'TIMING BELT' }, { name: 'COOLANT FLUSH', gross: 21000 }];
+    page0.garage = { ...page0.garage, phone: '+971501234567' };
+    page0.customer = { ...page0.customer, name: 'Mr Made Up Owner' };
+    for (const [id, data] of [['q1-pdf', Buffer.from('%PDF-1.4 q1')], ['q2-pdf', Buffer.from('%PDF-1.4 q2')]]) media.set(id, { type: 'application/pdf', data });
+    for (const [k, id] of ['n-1', 'n-2', 'n-3', 'n-4'].entries()) {
+      media.set(id, { type: 'image/jpeg', data: k % 2 ? photo2 : photo });
+      extra.push({ id, kind: 'photo', note: true, at: `2026-12-02T1${k}:00:00Z`, visit: page0.visits[0].id });
+    }
     const thePage = { ...page0, garage: { ...page0.garage, nameAr: 'كراج الاختبار', maps: 'https://maps.google.com/?q=made+up+garage' }, next: [{ name: 'Engine oil & filter', at: soon(70), state: 'ok', lastAt: '2026-09-14T06:00:00Z' }, { name: 'Brake fluid', at: soon(4), state: 'soon' }], car: { ...page0.car, km: page0.car.km ?? 84500, cover: page0.car.cover ?? 'p-front' }, media: [...page0.media, ...extra], visits: [...page0.visits, oldVisit] };
     const asked = [];
     const rates = [];
@@ -406,7 +467,11 @@ const watch = (page, tag) => {
       check(width.iw === 390 && !width.wide.length, `nothing wider than the phone (${JSON.stringify(width)})`);
       if (scheme === 'light') {
         const body = await p.locator('body').innerText();
-        check(!/AED|SECRET|30001|04465/.test(body), 'the page says no money and no supplier');
+        check(!/SECRET|30001|04465/.test(body), 'the page says no supplier, no cost, no part number');
+        const outside = await p.evaluate(() => { const c = document.querySelector('main').cloneNode(true); c.querySelectorAll('#quotes, #advice').forEach((e) => e.remove()); return c.innerText; });
+        check(!/AED/.test(outside), 'money only in the agreed quotes and the recommendations');
+        check(/Mr Made Up Owner/.test(await p.locator('.cp-hello').innerText()), 'hello — the whole name');
+        check((await p.locator('.cp-head .cp-reach a[href="https://wa.me/971501234567"]').count()) === 1 && (await p.locator('.cp-head .cp-reach a[href="tel:+971501234567"]').count()) === 1 && /\+971 50 123 4567/.test(await p.locator('.cp-reach').innerText()), 'the head — the garage’s WhatsApp and a call, its number');
         check(/Toyota Camry/.test(await p.locator('.cp-head h1').innerText()), 'the car’s name on top');
         check((await p.locator('.cp-hero-slide').count()) >= 2 && (await p.locator('.cp-hero-dots i').count()) >= 2, 'the head — the car’s photos swiped, dots under');
         check((await p.locator('.cp-steps li').count()) === 5, 'the visit now — its five steps');
@@ -428,8 +493,8 @@ const watch = (page, tag) => {
         check((await reels.count()) === 2, 'the visit now — its two circles');
         const words = await p.locator('#circles .cp-reel-group[data-open] .cp-reel-text b').allInnerTexts();
         check(words.includes('FRONT BRAKE PADS') && words.includes('Old pads, worn to the metal'), `each with its title on the right (${JSON.stringify(words)})`);
-        const row = await reels.first().evaluate((e) => { const c = e.querySelector('.cp-circle-face').getBoundingClientRect(); const t = e.querySelector('.cp-reel-text').getBoundingClientRect(); return { left: c.right <= t.left, w: Math.round(c.width) }; });
-        check(row.left && row.w >= 70, `the circle on the left of its words (${JSON.stringify(row)})`);
+        const row = await reels.first().evaluate((e) => { const c = e.querySelector('.cp-circle-face').getBoundingClientRect(); const t = e.querySelector('.cp-reel-text').getBoundingClientRect(); return { right: t.right <= c.left, w: Math.round(c.width) }; });
+        check(row.right && row.w >= 80, `the words on the left, the circle on the right (${JSON.stringify(row)})`);
         await p.locator('#circles').evaluate((e) => e.scrollIntoView({ block: 'start' }));
         await p.waitForTimeout(900);
         check(thumbsAsked.size >= 2, `their first frames, not their files (${thumbsAsked.size})`);
@@ -457,7 +522,29 @@ const watch = (page, tag) => {
         await p.locator('.rp').waitFor({ state: 'detached' });
         check((await p.locator('#circles .cp-reel-group[data-open] .cp-reel[data-seen]').count()) >= 2, 'watched — the rings quiet');
         // v1.59: no gallery, no car in 3D.
-        check((await p.locator('#photos, #car3d, .cp-grid, .car3d').count()) === 0 && (await p.locator('.cp-nav a[data-to="photos"], .cp-nav a[data-to="car3d"]').count()) === 0, 'no gallery, no car in 3D — and no links to them');
+        check((await p.locator('#car3d, .car3d, #history').count()) === 0 && (await p.locator('.cp-nav a[data-to="car3d"], .cp-nav a[data-to="history"]').count()) === 0, 'no car in 3D, no «Service history» — and no links to them');
+        // v1.63: the notes' photos under the circles.
+        check((await p.locator('#photos .cp-grid .cp-th').count()) === 4 && (await p.evaluate(() => { const c = document.getElementById('circles'); const ph = document.getElementById('photos'); return !!c && !!ph && !!(c.compareDocumentPosition(ph) & Node.DOCUMENT_POSITION_FOLLOWING); })), 'the notes’ photos — under the circles');
+        await p.locator('#photos').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+        await p.waitForTimeout(700);
+        await p.locator('#photos').screenshot({ path: `${OUT}/page-light-02c-photos.png` });
+        // v1.63: the agreed quotes — the newest open; what changed; the discount; paid and left; the PDF.
+        await p.locator('#quotes').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+        await p.waitForTimeout(900);
+        check((await p.locator('#quotes .cp-quote').count()) === 2 && (await p.locator('#quotes .cp-quote[data-open]').count()) === 1 && (await p.locator('#quotes .cp-quote').nth(1).getAttribute('data-open')) === '', 'two quotes — the newest open');
+        const q2 = await p.locator('#quotes .cp-quote').nth(1).innerText();
+        check(/BRAKE FLUID/.test(q2) && /new price/.test(q2) && /50\.40|50,40|504\.00|504/.test(q2) && /453\.60/.test(q2) && /−50\.40|-50\.40/.test(q2), `quote 2 — what changed, before the discount, the discount, the total (${q2.replace(/\n/g, ' | ').slice(0, 300)})`);
+        check((await p.locator('#quotes .cp-quote').nth(1).locator(`a[href$="/f/q2-pdf/blob"]`).count()) === 1, 'quote 2 — its PDF to download');
+        check(/Paid/.test(await p.locator('#quotes .cp-q-money').innerText()) && /253\.60/.test(await p.locator('#quotes .cp-q-money').innerText()), 'paid, and what is left to pay');
+        await p.locator('#quotes').screenshot({ path: `${OUT}/page-light-04-quotes.png` });
+        await tap(p.locator('#quotes .cp-quote-head').first());
+        await p.waitForTimeout(400);
+        check((await p.locator('#quotes .cp-quote[data-open]').count()) === 2, 'the first quote — opened by a tap');
+        // v1.63: the recommendations — a price only when the garage put one.
+        const adv = await p.locator('#advice').innerText();
+        check(/TIMING BELT/.test(adv) && /COOLANT FLUSH/.test(adv) && /210\.00/.test(adv) && (await p.locator('#advice .cp-q-lines li').count()) === 2, 'the recommendations under the quotes');
+        check(await p.evaluate(() => !!(document.getElementById('quotes').compareDocumentPosition(document.getElementById('advice')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'the recommendations below the quotes');
+        await p.locator('#advice').screenshot({ path: `${OUT}/page-light-05-advice.png` });
         // A photo full size (the car's, on top); a double tap — closer; «Back» closes.
         await p.evaluate(() => window.scrollTo(0, 0));
         await p.waitForTimeout(300);
@@ -471,26 +558,13 @@ const watch = (page, tag) => {
         await p.goBack();
         await p.locator('.cv').waitFor({ state: 'detached' });
         // The check-in's points — a list in their visit (the car in 3D is gone).
-        check((await p.locator('#history .cp-marks-block .cp-mark').count()) === 2, 'the check-in’s points — a list in their visit');
+        check((await p.locator('#now .cp-marks-block .cp-mark').count()) === 2, 'the check-in’s points — a list in their visit');
         await tap(p.locator('.cp-mark').first());
         await p.locator('.cv').waitFor({ timeout: 10000 });
         check(/scratch on the bumper/i.test(await p.locator('.cv-caption').innerText()), 'a point — its photo full size, with its words');
         await p.goBack();
         await p.waitForTimeout(600);
-        // The history: the newest card open; a tap closes it.
-        await p.locator('#history .cp-visit').first().scrollIntoViewIfNeeded();
-        await p.waitForTimeout(600);
-        check((await p.locator('#history .cp-visit[data-open]').count()) === 1 && (await p.locator('#history .cp-line-media .cp-th').count()) >= 2, 'the history — the newest visit open, its lines’ photos on the right');
-        await p.locator('#history .cp-checks').evaluate((e) => e.scrollIntoView({ block: 'center' }));
-        await p.waitForTimeout(1500);
-        check((await p.locator('#history .cp-checks li').count()) === 3 && /5 km/.test(await p.locator('#history .cp-checks').innerText()), 'checked before handover — the test drive with its km, once');
         check((await p.locator('.cp-warranty').count()) === 0 && !/warrant|гаранти/i.test(await p.locator('body').innerText()), 'no warranty on the work — not even from a page left before (v1.46.4)');
-        await p.screenshot({ path: `${OUT}/page-light-06b-report.png` });
-        await p.locator('#history').screenshot({ path: `${OUT}/page-light-06-history.png` });
-        await tap(p.locator('#history .cp-visit-toggle').first());
-        await p.waitForTimeout(400);
-        check((await p.locator('#history .cp-visit[data-open]').count()) === 0, 'a tap — closed');
-        await tap(p.locator('#history .cp-visit-toggle').first());
         // The assistant: from the bar, in its sheet.
         await p.locator('.cp-bar-ask').click();
         await p.locator('.cs-panel').waitFor();
@@ -521,6 +595,12 @@ const watch = (page, tag) => {
         check(/not complete/i.test(await p.locator('.cp-note h1').innerText()), 'a link cut short — «not complete», nothing else');
       } else {
         await p.screenshot({ path: `${OUT}/page-dark-06-full.png`, fullPage: true });
+        // v1.63: the quotes and the recommendations in the dark.
+        for (const id of ['quotes', 'advice']) {
+          await p.locator(`#${id}`).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+          await p.waitForTimeout(900);
+          await p.locator(`#${id}`).screenshot({ path: `${OUT}/page-dark-07-${id}.png` });
+        }
       }
       await c2.close();
     }
@@ -545,6 +625,7 @@ const watch = (page, tag) => {
     await p3.locator('#rate .cp-stars[data-done]').waitFor({ timeout: 10000 });
     check(rates.length === 1 && rates[0].stars === 5 && rates[0].visit === 'old' && /Fast/.test(rates[0].text), 'the rating goes to the garage');
     check((await p3.locator('#rate a[href^="https://maps.google.com"]').count()) === 1, 'rated — thanked, Google offered');
+    check(await p3.evaluate(() => { const r = document.getElementById('rate'); const s = r?.closest('section, .cp-section, article') ?? r; let n = s?.nextElementSibling; return !!n && n.tagName === 'FOOTER'; }), 'the rating — at the very bottom, before the footer');
     await p3.screenshot({ path: `${OUT}/page-pc-04-rated.png` });
     if (process.env.V146_DEBUG) console.log('circles', JSON.stringify(await p3.evaluate(() => [...document.querySelectorAll('.cp-circle-face')].map((f) => { const i = f.querySelector('img,video'); return { tag: i && i.tagName, src: i && (i.getAttribute('src') || '').slice(-40), inn: i && i.hasAttribute('data-in'), broken: i && i.hasAttribute('data-broken'), nw: i && i.naturalWidth, op: i && getComputedStyle(i).opacity }; }))));
     // A link turned off: only that, and the garage.

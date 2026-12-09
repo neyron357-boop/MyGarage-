@@ -27,6 +27,7 @@ import arabicBold from './fonts/MarkaziText-Bold.ttf?url';
 import arabicRegular from './fonts/MarkaziText-Regular.ttf?url';
 import { aed, AR_LABEL, BiLine, BlockLabel, Codes, COLOR, GarageFooter, GarageHeader, ItemsTable, PaidStamp, Sheet, SheetRunContext, Signatures, TitleBar, Totals, useAir, type DocRow, type Fit, type SheetRun } from './garage';
 import { tidyDetail } from '../domain/lineDetail';
+import { AdvicePage, adviceRows } from './advice';
 
 Font.registerHyphenationCallback((w) => [w]);
 
@@ -461,6 +462,7 @@ export async function renderVersion(versionId: string, again?: WholeQuote): Prom
   const discountLabel = pctLabel(q.items, q.items.filter((i) => i.kind === 'discount').map((i) => i.title));
   const upTo = q.maxGross !== q.fixedGross;
   const note = [v.reason, q.items.some((i) => i.block === 'B') ? t('msg.bExplain') : ''].filter(Boolean).join(' ');
+  const advice = adviceRows(b.order, b.items);
   return render((fam) => (
     <Document title={`Quotation ${b.order.number}${v.number > 1 ? `-v${v.number}` : ''}`}>
       <QuotationDocument
@@ -476,6 +478,8 @@ export async function renderVersion(versionId: string, again?: WholeQuote): Prom
         note={note || undefined}
         paid={upTo ? undefined : prepaidOf(b)}
       />
+      {/* v1.63: the job's recommendations — a page of their own. */}
+      {advice.length ? <AdvicePage fam={fam} settings={b.settings} vehicle={b.vehicle} number={b.order.number} rows={advice} /> : null}
     </Document>
   ));
 }
@@ -567,6 +571,7 @@ export async function renderQuotation(orderId: string, group?: string): Promise<
   // v1.56: the job's parts on one quote — a section each, the total of them all.
   const sections = k >= 0 ? null : sectionsOf(b.order, b.items);
   const { rows, totals } = quoteOf(k >= 0 ? groupQuote(b.order, b.items, group!) : bySections(liveLines(b.items), sections), sections);
+  const advice = adviceRows(b.order, b.items);
   const now = nowIso();
   return render((fam) => (
     <Document title={`Quotation ${b.order.number}${k >= 0 ? `-${k + 1}` : ''}`}>
@@ -583,6 +588,8 @@ export async function renderQuotation(orderId: string, group?: string): Promise<
         totals={totals}
         paid={k >= 0 ? undefined : prepaidOf(b)}
       />
+      {/* v1.63: the job's recommendations — a page of their own (the job's quote, not a group's). */}
+      {k < 0 && advice.length ? <AdvicePage fam={fam} settings={b.settings} vehicle={b.vehicle} number={b.order.number} rows={advice} /> : null}
     </Document>
   ));
 }
@@ -726,9 +733,14 @@ export async function invoicePageView(invoiceId: string, paidAt?: string): Promi
 /** `paidAt` — paid in full then (v0.38): the PAID stamp beside the totals. */
 export async function renderInvoice(invoiceId: string, paidAt?: string): Promise<Blob> {
   const v = await invoicePageView(invoiceId, paidAt);
+  // v1.63: the job's recommendations — a page of their own after a tax invoice (not a credit note).
+  const inv = await db.invoices.get(invoiceId);
+  const b = inv && inv.type !== 'credit_note' ? await loadOrderBundle(inv.orderId) : undefined;
+  const advice = b ? adviceRows(b.order, b.items) : [];
   return render((fam) => (
     <Document title={v.number}>
       <InvoicePage fam={fam} v={v} />
+      {b && advice.length ? <AdvicePage fam={fam} settings={b.settings} vehicle={b.vehicle} number={b.order.number} rows={advice} /> : null}
     </Document>
   ));
 }

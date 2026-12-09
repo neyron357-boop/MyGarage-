@@ -1,6 +1,6 @@
 import '@fontsource/oswald/latin-600.css';
 import './client.css';
-import type { ClientPage, ClientState, PageLine, PageMedia, PageVisit } from '../domain/clientPage';
+import type { ClientPage, ClientState, PageAdvice, PageLine, PageMedia, PageQuote, PageVisit } from '../domain/clientPage';
 import { readRelay, RELAY } from '../services/sync/relay';
 import { assistant } from './chat';
 import { circleList, playCircles, type CircleGroup } from './circles';
@@ -28,6 +28,11 @@ import { openViewer } from './viewer';
  * history, a visit a card that opens — its lines' words on the left, their photos on the right, the check-in's points as a list;
  * the garage's assistant; WhatsApp, a call and a question always at the bottom. v1.59 (the owner: «из веб стоит убрать галерею и
  * 3D-модель»): no gallery of every photo, no car in 3D.
+ *
+ * v1.63 (the owner 09/12, his walk through the page): the whole name in «Здравствуйте»; the garage's WhatsApp number and a call in
+ * the head (the number of the garage's WhatsApp — the app puts it); the circles — the work on the left, the circle on the right;
+ * under them every photo of the job's notes, then the quotes the customer agreed to (each version, what changed, the discount, paid
+ * and left, its PDF), then the garage's recommendations; «Service history» — gone; the rating — at the very bottom.
  */
 
 const root = document.getElementById('app')!;
@@ -77,6 +82,10 @@ const fmtWhen = (iso: string) => {
   return new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : 'en-GB', { day: 'numeric', month: 'short', ...(thisYear ? { hour: '2-digit', minute: '2-digit' } : { year: 'numeric' }), timeZone: 'Asia/Dubai' }).format(d);
 };
 const fmtKm = (n: number) => w('km', { n: new Intl.NumberFormat('en-US').format(Math.round(n)) });
+/** An amount (fils) as the garage writes it in both languages: «1,240.00 AED». */
+const fmtAed = (fils: number) => `${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(fils / 100)} AED`;
+/** A phone number to read: the UAE's «+971 50 123 4567», else «+digits». */
+const fmtPhone = (digits: string) => (digits.startsWith('971') && digits.length === 12 ? `+971 ${digits.slice(3, 5)} ${digits.slice(5, 8)} ${digits.slice(8)}` : `+${digits}`);
 
 /* ---------- Plain notes (no page) ---------- */
 
@@ -210,13 +219,22 @@ function render(page: ClientPage, base: string, stale: boolean) {
       { class: 'cp-head-text' },
       h('h1', null, c.title || w('title')),
       h('div', { class: 'cp-head-row' }, c.plate ? plateChip(c.plate) : null, live ? pill(live.state, live) : null),
-      h('p', { class: 'cp-hello' }, page.customer.name ? w('hello', { name: page.customer.name.split(/\s+/)[0] }) : w('helloNone')),
+      h('p', { class: 'cp-hello' }, page.customer.name ? w('hello', { name: page.customer.name.replace(/\s+/g, ' ').trim() }) : w('helloNone')),
     ),
     h('dl', { class: 'cp-facts' }, ...facts.map(([k, v, copy]) => h('div', { class: 'cp-fact', 'data-wide': copy ? '' : undefined }, h('dt', null, w(k)), h('dd', null, copy ? copyBtn(v) : k === 'visits' ? h('span', { 'data-count': v }, v) : v)))),
+    // v1.63 (the owner: «WhatsApp номер и прямой звонок, мой номер, тот же номер, который у меня в WhatsApp»): the number, both ways.
+    digits
+      ? h(
+          'div',
+          { class: 'cp-reach' },
+          h('a', { class: 'cp-reach-btn', 'data-kind': 'wa', href: `https://wa.me/${digits}`, target: '_blank', rel: 'noopener' }, icon(ICONS.whatsapp, 22), h('span', null, h('b', null, w('whatsapp')), h('small', null, fmtPhone(digits)))),
+          h('a', { class: 'cp-reach-btn', 'data-kind': 'call', href: `tel:+${digits}` }, icon(ICONS.phone, 22), h('span', null, h('b', null, w('call')), h('small', null, fmtPhone(digits)))),
+        )
+      : null,
     mileage(page, fmt),
   );
 
-  /* ----- The round videos of the repair (v1.59): the circle on the left, the work it shows on the right; a visit a group. ----- */
+  /* ----- The round videos of the repair (v1.59; v1.63 — the work it shows on the left, the circle on the right); a visit a group. ----- */
   // A visit's circles in the order they were recorded (the repair as it went); the visit now first, then the newest.
   const groups: CircleGroup[] = [...(live ? [live] : []), ...past]
     .map((v) => ({ v, ids: page.media.filter((m) => m.round && m.visit === v.id).sort((a, b) => a.at.localeCompare(b.at)).map((m) => m.id) }))
@@ -230,6 +248,27 @@ function render(page: ClientPage, base: string, stale: boolean) {
   const roundsN = groups.reduce((n, g) => n + g.ids.length, 0);
   const circles = roundsN
     ? h('section', { class: 'cp-section', id: 'circles' }, h('h2', null, w('circles'), h('span', { class: 'cp-count' }, String(roundsN))), circleList(ctx, groups, (gid, open) => kept.folds.set(gid, open)))
+    : null;
+
+  /* ----- v1.63 (the owner: «под кружочками все фотографии из заметки этого заказа»): every photo and video of the notes, a visit a group. ----- */
+  const shots = [...(live ? [live] : []), ...past]
+    .map((v) => ({ v, ids: page.media.filter((m) => m.note && !m.round && m.visit === v.id).sort((a, b) => a.at.localeCompare(b.at)).map((m) => m.id) }))
+    .filter((x) => x.ids.length);
+  const shotsN = shots.reduce((n, x) => n + x.ids.length, 0);
+  const photos = shotsN
+    ? h(
+        'section',
+        { class: 'cp-section', id: 'photos' },
+        h('h2', null, w('photos'), h('span', { class: 'cp-count' }, String(shotsN))),
+        ...shots.map(({ v, ids }) =>
+          h(
+            'div',
+            { class: 'cp-shots' },
+            shots.length > 1 ? h('div', { class: 'cp-sub' }, v === live ? `${w('now')} · №${v.number}` : `${fmtDay(v.at)} · №${v.number}`) : null,
+            h('div', { class: 'cp-grid' }, ...ids.map((x) => tile(ctx, x, ids))),
+          ),
+        ),
+      )
     : null;
 
   /* ----- A visit: when, state, what was asked, in short; each line — its words left, its photos right. ----- */
@@ -273,7 +312,8 @@ function render(page: ClientPage, base: string, stale: boolean) {
         )
       : null;
   const visitBody = (v: PageVisit, now: boolean) => {
-    const loose = v.media.filter((x) => !byId.get(x)?.round);
+    // v1.63: the notes' photos have their own section below — not twice.
+    const loose = v.media.filter((x) => !byId.get(x)?.round && !byId.get(x)?.note);
     return [
       now && v.state !== 'booked' ? steps(v.state) : null,
       team(v),
@@ -312,52 +352,100 @@ function render(page: ClientPage, base: string, stale: boolean) {
       )
     : null;
 
-  /** The parts below the first screen: made a frame after it (the car's name, its visit now and its videos are on the screen first). */
+  /** The parts below the first screen: made a frame after it (the car, its visit now, its videos and photos are on the screen first). */
   const later = () => {
-    /* ----- The history: a visit a card — opened by a tap (the newest open). ----- */
-    if (!kept.open.size && past[0]) kept.open.add(past[0].id);
-    const pastCard = (v: PageVisit) => {
-      const open = kept.open.has(v.id);
-      const body = h('div', { class: 'cp-fold-in' }, ...visitBody(v, false));
-      const peek = [...v.media, ...v.lines.flatMap((l) => l.media)].filter((x, i, a) => a.indexOf(x) === i).slice(0, 4);
+    // v1.63: «Service history» is gone (the owner: «непонятно… полностью убрать этот блок»).
+    const visitsBy = [...(live ? [live] : []), ...past];
+    const vHead = (v: PageVisit, many: boolean) => (many ? h('div', { class: 'cp-sub' }, v === live ? `${w('now')} · №${v.number}` : `${fmtDay(v.at)} · №${v.number}`) : null);
+
+    /* ----- v1.63: the quotes the customer agreed to — each version, what changed since the one before, its money, its PDF. ----- */
+    const quoted = visitsBy.filter((v) => v.quotes?.length);
+    const quoteCard = (v: PageVisit, q: PageQuote, last: boolean) => {
+      const key = `q:${q.id}`;
+      const open = kept.folds.get(key) ?? last;
+      const changes: [string, string][] = [...(q.added ?? []).map((x): [string, string] => ['add', x]), ...(q.removed ?? []).map((x): [string, string] => ['off', x]), ...(q.repriced ?? []).map((x): [string, string] => ['price', x])];
+      const body = h(
+        'div',
+        { class: 'cp-fold-in' },
+        changes.length
+          ? h(
+              'div',
+              { class: 'cp-q-changes' },
+              h('div', { class: 'cp-sub' }, w('quoteChanged')),
+              h('ul', null, ...changes.map(([kind, name]) => h('li', { 'data-sign': kind }, h('span', { class: 'cp-q-sign', 'aria-hidden': 'true' }, kind === 'add' ? '+' : kind === 'off' ? '−' : '≈'), h('span', null, kind === 'price' ? w('quotePrice', { name }) : kind === 'off' ? w('quoteOff', { name }) : name)))),
+            )
+          : null,
+        h(
+          'ul',
+          { class: 'cp-q-lines' },
+          ...q.lines.map((l) => h('li', null, h('span', { class: 'cp-q-name' }, h('b', null, l.name, l.qty > 1 ? h('span', { class: 'cp-qty' }, ` ×${l.qty}`) : null), l.detail ? h('small', null, l.detail) : null), h('span', { class: 'cp-q-sum' }, fmtAed(l.gross)))),
+        ),
+        h(
+          'dl',
+          { class: 'cp-q-totals' },
+          q.discount ? [h('div', null, h('dt', null, w('quoteBefore')), h('dd', null, fmtAed(q.before ?? q.total + q.discount))), h('div', { 'data-off': '' }, h('dt', null, w('quoteDiscount')), h('dd', null, `−${fmtAed(q.discount)}`))] : [],
+          h('div', { 'data-total': '' }, h('dt', null, w('quoteTotal')), h('dd', null, fmtAed(q.total))),
+          q.vat ? h('div', { 'data-vat': '' }, h('dt', null, w('quoteVat')), h('dd', null, fmtAed(q.vat))) : null,
+        ),
+        q.file ? h('a', { class: 'cp-btn cp-q-pdf', href: src(q.file, 'blob'), target: '_blank', rel: 'noopener' }, icon(ICONS.doc, 18), w('quotePdf')) : null,
+      );
       const card = h(
         'article',
-        { class: 'cp-visit', 'data-open': open ? '' : undefined },
+        { class: 'cp-quote', 'data-open': open ? '' : undefined, 'data-quote': q.n },
         h(
           'button',
           {
             type: 'button',
-            class: 'cp-visit-toggle',
+            class: 'cp-quote-head',
             'aria-expanded': String(open),
             onclick: (e: Event) => {
               const now = !card.hasAttribute('data-open');
               card.toggleAttribute('data-open', now);
               (e.currentTarget as HTMLElement).setAttribute('aria-expanded', String(now));
-              if (now) kept.open.add(v.id);
-              else kept.open.delete(v.id);
+              kept.folds.set(key, now);
             },
           },
-          visitHead(v),
-          h(
-            'div',
-            { class: 'cp-visit-peek' },
-            h('span', { class: 'cp-muted' }, [v.lines.length ? w('worksN', { n: v.lines.length }) : '', v.summary ?? v.complaint ?? ''].filter(Boolean).join(' · ')),
-            peek.length ? h('span', { class: 'cp-peek-media' }, ...peek.map((x) => still(ctx, x))) : null,
-            h('span', { class: 'cp-chevron', 'aria-hidden': 'true' }, icon(ICONS.chevron, 18)),
-          ),
+          h('span', { class: 'cp-quote-name' }, h('b', null, (v.quotes?.length ?? 0) > 1 ? w('quoteN', { n: q.n }) : w('quoteOne')), h('small', null, w('quoteAgreed', { when: fmtDay(q.at, true) }))),
+          h('span', { class: 'cp-quote-total' }, fmtAed(q.total)),
+          h('span', { class: 'cp-chevron', 'aria-hidden': 'true' }, icon(ICONS.chevron, 18)),
         ),
         h('div', { class: 'cp-fold' }, body),
       );
       return card;
     };
-    const historySection = h(
-      'section',
-      { class: 'cp-section', id: 'history' },
-      h('h2', null, w('history'), past.length ? h('span', { class: 'cp-count' }, String(past.length)) : null),
-      past.length ? h('div', { class: 'cp-timeline' }, ...past.map(pastCard)) : h('p', { class: 'cp-muted' }, w('historyNone')),
-    );
+    /** Under a visit's quotes: what was paid (an advance, or more) and what is left to pay. */
+    const moneyOf = (v: PageVisit) =>
+      v.paid || v.left
+        ? h(
+            'dl',
+            { class: 'cp-q-money' },
+            v.paid ? h('div', null, h('dt', null, w('paid')), h('dd', null, fmtAed(v.paid))) : null,
+            v.left ? h('div', { 'data-left': '' }, h('dt', null, w('leftToPay')), h('dd', null, fmtAed(v.left))) : h('div', { 'data-done': '' }, h('dt', null, w('paidAll')), h('dd', null, '✓')),
+          )
+        : null;
+    const quotesSection = quoted.length
+      ? h(
+          'section',
+          { class: 'cp-section', id: 'quotes' },
+          h('h2', null, w('quotes')),
+          ...quoted.map((v) => h('div', { class: 'cp-q-visit' }, vHead(v, quoted.length > 1), ...(v.quotes ?? []).map((q, k, all) => quoteCard(v, q, k === all.length - 1)), moneyOf(v))),
+        )
+      : null;
 
-    return { historySection };
+    /* ----- v1.63: the garage's recommendations — what it advises for the car (a price only when the garage put one). ----- */
+    const advised = visitsBy.filter((v) => v.advice?.length);
+    const adviceRow = (a: PageAdvice) => h('li', null, h('span', { class: 'cp-q-name' }, h('b', null, a.name, a.qty ? h('span', { class: 'cp-qty' }, ` ×${a.qty}`) : null), a.detail ? h('small', null, a.detail) : null), a.gross ? h('span', { class: 'cp-q-sum' }, fmtAed(a.gross)) : null);
+    const adviceSection = advised.length
+      ? h(
+          'section',
+          { class: 'cp-section', id: 'advice' },
+          h('h2', null, w('advice'), h('span', { class: 'cp-count' }, String(advised.reduce((n, v) => n + (v.advice?.length ?? 0), 0)))),
+          h('p', { class: 'cp-hint' }, w('adviceHint')),
+          ...advised.map((v) => h('div', { class: 'cp-q-visit' }, vHead(v, advised.length > 1), h('ul', { class: 'cp-q-lines cp-advice' }, ...(v.advice ?? []).map(adviceRow)))),
+          digits ? h('div', { class: 'cp-chips' }, h('a', { class: 'cp-chip', href: wa('waAdvice'), target: '_blank', rel: 'noopener' }, icon(ICONS.whatsapp, 15), w('adviceAsk'))) : null,
+        )
+      : null;
+    return { quotesSection, adviceSection };
   };
 
   const helper = assistant(page, async (q, talk) => {
@@ -370,7 +458,9 @@ function render(page: ClientPage, base: string, stale: boolean) {
     [
       [!!nowSection, 'now', 'nav.now'],
       [!!circles, 'circles', 'nav.circles'],
-      [true, 'history', 'nav.history'],
+      [!!photos, 'photos', 'nav.photos'],
+      [page.visits.some((v) => v.quotes?.length), 'quotes', 'nav.quotes'],
+      [page.visits.some((v) => v.advice?.length), 'advice', 'nav.advice'],
       [true, 'ask', 'nav.ask'],
     ] as [boolean, string, WordKey][]
   ).filter(([on]) => on);
@@ -424,22 +514,23 @@ function render(page: ClientPage, base: string, stale: boolean) {
   );
 
   const y = window.scrollY;
-  const main = h('main', { class: 'cp' }, brand, stale ? h('div', { class: 'cp-stale' }, w('saved')) : null, head, nav, rateCard, nowSection, circles);
-  for (const el of [rateCard, nowSection, circles]) el?.setAttribute('data-reveal', '');
+  // v1.63: the rating at the very bottom (the owner: «этот опрос… перенести на самый вниз»).
+  const main = h('main', { class: 'cp' }, brand, stale ? h('div', { class: 'cp-stale' }, w('saved')) : null, head, nav, nowSection, circles, photos);
+  for (const el of [nowSection, circles, photos]) el?.setAttribute('data-reveal', '');
   root.replaceChildren(main, bar);
   // Alive: parts come up into place, numbers count, «updated N min ago» stays true.
   reveal(main);
   counters(main);
   window.clearInterval(ticker);
   ticker = agoTicker(main, agoWords);
-  // The rest a frame later — the first screen is not kept waiting for the history.
+  // The rest a frame later — the first screen is not kept waiting for the quotes.
   const drawn = ++drawing;
   requestAnimationFrame(() =>
     setTimeout(() => {
       if (drawn !== drawing) return;
       const rest = later();
-      for (const el of [rest.historySection, helper.card]) el?.setAttribute('data-reveal', '');
-      main.append(...[next, rest.historySection, helper.card, footer].filter((x): x is HTMLElement => !!x));
+      for (const el of [rest.quotesSection, rest.adviceSection, helper.card, rateCard]) el?.setAttribute('data-reveal', '');
+      main.append(...[rest.quotesSection, rest.adviceSection, next, helper.card, rateCard, footer].filter((x): x is HTMLElement => !!x));
       for (const [, to] of sections) {
         const el = document.getElementById(to);
         if (el) spy.observe(el);

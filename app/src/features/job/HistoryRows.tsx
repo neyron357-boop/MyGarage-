@@ -68,6 +68,7 @@ const ICON: Record<HistoryWhat, Icon> = {
   options: IconFiles,
   optionChosen: IconCheck,
   groupAdded: IconPlus,
+  adviceAdded: IconPlus,
   groupChosen: IconCheck,
   groupRemoved: IconMinus,
   groupsAre: IconFiles,
@@ -179,6 +180,8 @@ export function historyWords(e: HistoryEntry, t: TFunction, lang: Lang, supplier
       return { main: t('jobHistory.optionChosen') };
     case 'groupAdded':
       return { main: t('jobHistory.groupAdded', { n: e.ref }) };
+    case 'adviceAdded':
+      return { main: t('jobHistory.adviceAdded') };
     case 'groupsAre':
       return { main: t('jobHistory.groupsAre', { what: t(e.word === 'choice' ? 'lg.choice' : 'lg.parts') }) };
     case 'groupChosen':

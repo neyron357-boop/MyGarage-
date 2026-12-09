@@ -44,6 +44,9 @@ export function telegramChatUrl(phone: string, telegram?: string): string {
   return `https://t.me/+${phoneDigits(tgPhone ?? phone)}`;
 }
 
+/** A person's name as said to them: the whole of it, spaces tidied (« Mr  Ahmed Ali » → «Mr Ahmed Ali»). */
+export const fullName = (name: string | undefined): string => (name ?? '').replace(/\s+/g, ' ').trim();
+
 export interface MsgContext {
   customer: Customer;
   vehicle: Vehicle;
@@ -65,7 +68,9 @@ export function tidy(text: string): string {
 
 function base(ctx: MsgContext, lang: Lang) {
   return {
-    name: ctx.customer.name.split(' ')[0],
+    // The whole name as typed (v1.63, the owner: «даже если напишу в имени „мистер“, пробел и имя — в сообщениях только „Hello
+    // мистер“… полностью полноценное имя»): never cut at the first space.
+    name: fullName(ctx.customer.name),
     car: `${ctx.vehicle.make} ${ctx.vehicle.model}`.trim(),
     plate: formatPlate(ctx.vehicle.plate, lang),
     garage: ctx.garageName,

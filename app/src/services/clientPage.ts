@@ -5,7 +5,7 @@ import { nowIso } from '../domain/dates';
 import { sha256Bytes, toHex } from '../domain/sha256';
 import { mechanicsOf } from '../domain/crew';
 import { positionName, positionsOf } from '../domain/payroll';
-import type { ClientLink, DamageMark, Employee, EstimateVersion, Inspection, ItemDecision, JobNote, Lang, Media, Order, OrderEvent, OrderItem } from '../domain/types';
+import type { ClientLink, DamageMark, Employee, EstimateVersion, Inspection, Invoice, ItemDecision, JobNote, Lang, Media, Order, OrderEvent, OrderItem, Payment } from '../domain/types';
 import { loadServicePlan } from './regularService';
 import { tFor } from '../i18n';
 import { askAi } from './ai';
@@ -15,6 +15,8 @@ import { mileageOfJob } from './mileage';
 import { getSettings } from './settings';
 import { callJson, SyncError } from './sync/api';
 import { syncConfig } from './sync/config';
+import { refreshWa, waStore } from './whatsapp';
+import { keptVersionPdf } from './documents';
 
 /*
  * The customer's page of their car (v1.46; what it holds — domain/clientPage.ts). One link a car (`clientLinks`); the page is
@@ -182,6 +184,25 @@ function keepStory(hash: string, a: StoryAnswer | null) {
 const hashOf = (x: unknown) => toHex(sha256Bytes(new TextEncoder().encode(JSON.stringify(x)))).slice(0, 32);
 let aiAway = 0;
 
+/**
+ * The number the page's WhatsApp and call go to (v1.63, the owner: «WhatsApp номер и прямой звонок, мой номер, тот же номер, который
+ * у меня в WhatsApp»): the garage's WhatsApp itself (the account the server is linked to) — kept here once known, so a page made while
+ * WhatsApp is away says the same; never known — the number of the settings.
+ */
+const WA_ME_KEY = 'mygarage.waMe';
+async function garageWaPhone(): Promise<string | undefined> {
+  let me = waStore().status?.me?.phone;
+  if (!me) me = (await refreshWa().catch(() => undefined))?.status?.me?.phone;
+  const digits = (me ?? '').replace(/\D/g, '');
+  try {
+    if (digits.length >= 8) localStorage.setItem(WA_ME_KEY, digits);
+    const kept = localStorage.getItem(WA_ME_KEY);
+    return kept ? `+${kept}` : undefined;
+  } catch {
+    return digits.length >= 8 ? `+${digits}` : undefined;
+  }
+}
+
 /** The garage's logo small (a page carries it in itself): 160 px, a PNG — made once a logo. */
 let logoKept: { from: string; to?: string } | undefined;
 async function smallLogo(dataUrl: string | undefined): Promise<string | undefined> {
@@ -224,13 +245,19 @@ export async function pageInput(link: ClientLink): Promise<Parameters<typeof bui
   const actMedia: Media[] = acts.length ? await db.media.where('ownerId').anyOf(acts.map((a) => a.id)).toArray() : [];
   const carMedia = await db.media.where('ownerId').equals(vehicle.id).toArray();
   // v1.46.2: what happened on each visit, the quotes sent and the owner's answers; who works on the car.
-  const [journal, versions, decisions, staff, saved] = await Promise.all([
+  const [journal, versions, decisions, staff, saved, payments, invoices] = await Promise.all([
     ids.length ? db.events.where('orderId').anyOf(ids).toArray() : Promise.resolve([] as OrderEvent[]),
     ids.length ? db.versions.where('orderId').anyOf(ids).toArray() : Promise.resolve([] as EstimateVersion[]),
     ids.length ? db.decisions.where('orderId').anyOf(ids).toArray() : Promise.resolve([] as ItemDecision[]),
     db.employees.toArray(),
     db.positions.toArray(),
+    // v1.63: the quotes' money — what was paid, the invoice in force.
+    ids.length ? db.payments.where('orderId').anyOf(ids).toArray() : Promise.resolve([] as Payment[]),
+    ids.length ? db.invoices.where('orderId').anyOf(ids).toArray() : Promise.resolve([] as Invoice[]),
   ]);
+  // v1.63: each quote's kept PDF (the file the customer downloads).
+  const versionPdfs = versions.length ? await db.media.where('ownerId').anyOf(versions.map((v) => v.id)).filter((m) => m.kind === 'pdf' && m.slot === 'document_pdf').toArray() : [];
+  const pdfs = new Map(versionPdfs.map((m) => [m.ownerId, m.id]));
   const positions = positionsOf(saved);
   const teamOf = (o: Order) =>
     mechanicsOf(o)
@@ -261,6 +288,13 @@ export async function pageInput(link: ClientLink): Promise<Parameters<typeof bui
       versions: versions.filter((x) => x.orderId === order.id),
       decisions: decisions.filter((x) => x.orderId === order.id),
       team: teamOf(order),
+      money: {
+        versions: versions.filter((x) => x.orderId === order.id),
+        decisions: decisions.filter((x) => x.orderId === order.id),
+        payments: payments.filter((x) => x.orderId === order.id),
+        invoices: invoices.filter((x) => x.orderId === order.id),
+        pdfs,
+      },
     };
   });
   const kept = stories();
@@ -283,7 +317,7 @@ export async function pageInput(link: ClientLink): Promise<Parameters<typeof bui
   return {
     lang,
     made: nowIso(),
-    garage: { name: settings.name, phone: settings.phone, address: settings.address, nameAr: settings.nameAr, maps: settings.googleMapsUrl || undefined, logo: await smallLogo(settings.logoDataUrl) },
+    garage: { name: settings.name, phone: (await garageWaPhone()) ?? settings.phone, address: settings.address, nameAr: settings.nameAr, maps: settings.googleMapsUrl || undefined, logo: await smallLogo(settings.logoDataUrl) },
     next,
     customer,
     vehicle,
@@ -306,12 +340,14 @@ export async function makePage(linkId: string): Promise<{ page: ClientPage; medi
 }
 
 /** The page as it is, and every photo and video it could show — those hidden too (the manager's sheet). */
-export async function pageForSheet(linkId: string): Promise<{ page: ClientPage; all: PageMedia[] } | undefined> {
+export async function pageForSheet(linkId: string): Promise<{ page: ClientPage; all: PageMedia[]; full: ClientPage } | undefined> {
   const link = await db.clientLinks.get(linkId);
   if (!link) return undefined;
   const input = await pageInput(link);
   if (!input) return undefined;
-  return { page: buildClientPage(input).page, all: buildClientPage({ ...input, hidden: new Set() }).page.media };
+  // v1.63: `full` — the page with nothing hidden (the sheet lists every photo and every agreed quote, a tap hides one).
+  const full = buildClientPage({ ...input, hidden: new Set() }).page;
+  return { page: buildClientPage(input).page, all: full.media, full };
 }
 
 /**
@@ -390,8 +426,17 @@ export async function publishPage(linkId: string, { force = false }: { force?: b
   const s = server();
   const link = await db.clientLinks.get(linkId);
   if (!s || !link || link.offAt) return false;
-  const made = await makePage(linkId);
+  let made = await makePage(linkId);
   if (!made) return false;
+  // v1.63: an agreed quote with no PDF kept yet — drawn and kept (one at a time, the app free between), then the page again.
+  const noFile = made.page.visits.flatMap((v) => v.quotes ?? []).filter((q) => !q.file);
+  if (noFile.length) {
+    for (const q of noFile) {
+      await breath();
+      await keptVersionPdf(q.id).catch(() => undefined);
+    }
+    made = (await makePage(linkId)) ?? made;
+  }
   const { made: _at, ...same } = made.page;
   const h = hashOf([same, made.media]);
   if (!force && sent.get(linkId) === h) return false;
@@ -466,9 +511,10 @@ async function carsOf(writes: LocalWrite[]): Promise<Set<string> | 'all'> {
 /**
  * What a page carries, by version: a new one — the pages this device left are made again once, one at a time (v1.46.4: the
  * warranty on the work taken off the page — the pages left before still had it, and the assistant read it from them; v1.52 — «ждём
- * запчасти» only when the manager said a part is on its way; v1.52.1 — no parts ordered / received, nothing «Готово» wrote).
+ * запчасти» only when the manager said a part is on its way; v1.52.1 — no parts ordered / received, nothing «Готово» wrote; v1.63 —
+ * the agreed quotes and the recommendations, the garage's WhatsApp number).
  */
-const PAGE_V = 4;
+const PAGE_V = 5;
 const PAGE_V_KEY = 'mygarage.pagesV';
 let again = false;
 const pagesV = () => {

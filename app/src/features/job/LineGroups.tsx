@@ -1,9 +1,9 @@
 import { ActionIcon, Modal, Stack, Text, TextInput } from '@mantine/core';
-import { IconArrowRight, IconCheck, IconChevronDown, IconCopy, IconFileTypePdf, IconPlus, IconSend, IconTrash } from '@tabler/icons-react';
+import { IconArrowRight, IconBulb, IconCheck, IconChevronDown, IconCopy, IconFileTypePdf, IconPlus, IconSend, IconSquarePlus, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
-import { canBeChoice, chosenGroup, copyable, groupGross, groupLines, groupName, groupOf, groupsChoice, groupsOf, groupsParts, hasGroups, movable } from '../../domain/lineGroups';
+import { adviceLines, canBeChoice, chosenGroup, copyable, groupGross, groupLines, groupName, groupOf, groupsChoice, groupsOf, groupsParts, hasGroups, movable } from '../../domain/lineGroups';
 import { formatAed } from '../../domain/money';
 import type { OrderItem } from '../../domain/types';
 import { addLineGroup, copyToGroup, dropCopies, moveToGroup, putLinesBack, renameLineGroup } from '../../services/lineGroups';
@@ -29,7 +29,8 @@ export function GroupTabs({ b, open, onOpen, onEdit, onAdd, canAdd, onSendAll }:
   // v1.56: the job's parts (additions) — no group is «the job's», no ✓.
   const parts = groupsParts(b.order);
   const multi = groups.length > 1 && !parts;
-  const sums = groups.length > 1;
+  const sums = groups.filter((g) => !g.advice).length > 1;
+  const adviceN = adviceLines(b.order, b.items).length;
   // A right click on a tab (a PC): that group's sheet.
   const menu = (e: MouseEvent) => {
     const tab = (e.target as HTMLElement).closest<HTMLElement>('[role="tab"]');
@@ -50,8 +51,11 @@ export function GroupTabs({ b, open, onOpen, onEdit, onAdd, canAdd, onSendAll }:
             label: (
               <span className="lg-tab" data-group-tab={k + 1} data-group-on={(multi && g.id === on) || undefined}>
                 {multi && g.id === on && <IconCheck size={14} stroke={2.6} className="lg-tab-on" aria-label={t('lg.chosen')} />}
+                {g.advice && <IconBulb size={14} stroke={2.2} className="lg-tab-on" aria-hidden />}
                 <span className="lg-tab-name">{groupName(g, k + 1, lang, parts)}</span>
-                {sums && <span className="lg-tab-sum tnum">{formatAed(groupGross(b.order, b.items, g.id), lang, false)}</span>}
+                {sums && !g.advice && <span className="lg-tab-sum tnum">{formatAed(groupGross(b.order, b.items, g.id), lang, false)}</span>}
+                {/* v1.63: the recommendations — how many, never a sum (out of the total). */}
+                {g.advice && adviceN > 0 && <span className="lg-tab-sum tnum">{adviceN}</span>}
                 {g.id === open && <IconChevronDown size={14} stroke={2.2} className="lg-tab-more" aria-hidden />}
               </span>
             ),
@@ -73,7 +77,7 @@ export function GroupTabs({ b, open, onOpen, onEdit, onAdd, canAdd, onSendAll }:
 }
 
 /** A group's name, typed in place (kept when the field is left). */
-function GroupNameField({ orderId, id, name, n, parts }: { orderId: string; id: string; name: string; n: number; parts: boolean }) {
+function GroupNameField({ orderId, id, name, n, parts, advice }: { orderId: string; id: string; name: string; n: number; parts: boolean; advice?: true }) {
   const { t } = useTranslation();
   const lang = useLang();
   const [value, setValue] = useState(name);
@@ -82,7 +86,7 @@ function GroupNameField({ orderId, id, name, n, parts }: { orderId: string; id: 
   return (
     <TextInput
       value={value}
-      placeholder={groupName({ name: '' }, n, lang, parts)}
+      placeholder={groupName({ name: '', advice }, n, lang, parts)}
       aria-label={t('lg.name')}
       label={t('lg.name')}
       onChange={(e) => setValue(e.currentTarget.value)}
@@ -108,18 +112,22 @@ export function GroupSheet({ b, id, opened, onClose, onChoose, onPdf, onRemove, 
   const lines = groupLines(b.order, b.items, g.id);
   const n = lines.filter(copyable).length;
   // v1.56: a group of the job's parts goes while the customer was told of none of its lines; of options — not the job's one.
-  const removable = groups.length > 1 && (choice ? !on : lines.every((i) => ['draft', 'declined', 'cancelled'].includes(i.approvalState)));
+  // v1.63: the recommendations — out of the total, never chosen, no PDF of their own (the quote and the invoice print them).
+  const advice = !!g.advice;
+  const removable = groups.length > 1 && groups.some((x) => x.id !== g.id && !x.advice) && (advice || (choice ? !on : lines.every((i) => ['draft', 'declined', 'cancelled'].includes(i.approvalState))));
   const are = choice ? 'choice' : 'parts';
   return (
     <Modal opened={opened} onClose={onClose} title={groupName(g, k + 1, lang, parts)} classNames={{ content: 'sheet-grouped' }}>
       <Stack gap="md" data-group-sheet={k + 1}>
-        {editable && <GroupNameField orderId={b.order.id} id={g.id} name={g.name} n={k + 1} parts={parts} />}
+        {editable && <GroupNameField orderId={b.order.id} id={g.id} name={g.name} n={k + 1} parts={parts} advice={g.advice} />}
         <Text size="sm" c="dimmed" className="tnum">
-          {[hasGroups(b.order) ? t(parts ? 'lg.inTotal' : on ? 'lg.chosen' : 'lg.aside') : '', n ? `${n} · ${formatAed(groupGross(b.order, b.items, g.id), lang)}` : t('lg.empty')].filter(Boolean).join(' · ')}
+          {advice
+            ? [t('lg.adviceAside'), lines.length ? t('lg.adviceN', { n: lines.length }) : t('lg.adviceEmpty')].join(' · ')
+            : [hasGroups(b.order) ? t(parts ? 'lg.inTotal' : on ? 'lg.chosen' : 'lg.aside') : '', n ? `${n} · ${formatAed(groupGross(b.order, b.items, g.id), lang)}` : t('lg.empty')].filter(Boolean).join(' · ')}
         </Text>
         {/* v1.56: what the groups are — additions to the work (every group counts, one invoice) or options for the customer. */}
         {/* Запись 08/12: «Варианты» при сказанных клиенту строках трижды давали ошибку под листом — не предлагаются. */}
-        {editable && onAre && hasGroups(b.order) && (choice || canBeChoice(b.order, b.items)) && (
+        {editable && onAre && !advice && hasGroups(b.order) && (choice || canBeChoice(b.order, b.items)) && (
           <div data-groups-are={are}>
             <ScrollTabs
               value={are}
@@ -134,19 +142,19 @@ export function GroupSheet({ b, id, opened, onClose, onChoose, onPdf, onRemove, 
           </div>
         )}
         <div className="ios-group">
-          {choice && !on && editable && (
+          {choice && !on && !advice && editable && (
             <button type="button" className="ask-row" onClick={onChoose} data-group-choose>
               <IconCheck size={20} stroke={2.2} className="ask-check" data-on aria-hidden />
               <span className="ask-row-name">{t('lg.choose')}</span>
             </button>
           )}
-          {n > 0 && (
+          {n > 0 && !advice && (
             <button type="button" className="ask-row" onClick={onPdf} data-group-pdf>
               <IconFileTypePdf size={20} stroke={1.9} className="ask-check" aria-hidden />
               <span className="ask-row-name">{t('lg.pdf')}</span>
             </button>
           )}
-          {onSendAll && sendCount >= 2 && (
+          {onSendAll && sendCount >= 2 && !advice && (
             <button type="button" className="ask-row" onClick={onSendAll} data-group-send-all>
               <IconSend size={20} stroke={1.9} className="ask-check" aria-hidden />
               <span className="ask-row-name">{t('lg.sendAll', { n: sendCount })}</span>
@@ -226,7 +234,7 @@ export function GroupMoveSheet({ b, lines, opened, onClose, onDone }: { b: Order
             <button key={g.id} type="button" className="ask-row" disabled={busy || (moving && !canMove.length)} onClick={() => void go(g.id)} data-group-to={k + 1}>
               {moving ? <IconArrowRight size={20} stroke={2} className="ask-check" aria-hidden /> : <IconCopy size={20} stroke={1.9} className="ask-check" aria-hidden />}
               <span className="ask-row-name">{groupName(g, k + 1, lang, parts)}</span>
-              {groups.length > 1 && <span className="ask-row-note tnum">{formatAed(groupGross(b.order, b.items, g.id), lang, false)}</span>}
+              {groups.length > 1 && <span className="ask-row-note tnum">{g.advice ? t('lg.adviceN', { n: adviceLines(b.order, b.items).length }) : formatAed(groupGross(b.order, b.items, g.id), lang, false)}</span>}
             </button>
           ))}
           <button type="button" className="ask-row" disabled={busy || (moving && !canMove.length)} onClick={() => void go('new')} data-group-to="new">
@@ -235,6 +243,40 @@ export function GroupMoveSheet({ b, lines, opened, onClose, onDone }: { b: Order
           </button>
         </div>
       </Stack>
+    </Modal>
+  );
+}
+
+/**
+ * «＋» over the lines (v1.63, the owner 09/12: «по этой же кнопке, которую я группы создавал, создавал рекомендации»): an addition to
+ * the work (an option, when the groups are options) or the job's recommendations — out of the total, without prices until the
+ * manager puts one, a page of their own in the quote and the invoice and on the customer's page. Shown while the job has no
+ * recommendations (with them «＋» adds a group at once, as before).
+ */
+export function GroupAddSheet({ opened, onClose, choice, onAdd }: { opened: boolean; onClose: () => void; choice: boolean; onAdd: (are: 'parts' | 'choice' | 'advice') => void }) {
+  const { t } = useTranslation();
+  return (
+    <Modal opened={opened} onClose={onClose} title={t('lg.addWhat')} classNames={{ content: 'sheet-grouped' }}>
+      <div className="ios-group" data-group-add-sheet>
+        <button type="button" className="ask-row" onClick={() => onAdd(choice ? 'choice' : 'parts')} data-group-add-kind={choice ? 'choice' : 'parts'}>
+          <IconSquarePlus size={20} stroke={1.9} className="ask-check" aria-hidden />
+          <span className="ask-row-name">
+            {t(choice ? 'lg.addChoice' : 'lg.addParts')}
+            <Text span display="block" size="sm" c="dimmed">
+              {t(choice ? 'lg.addChoiceHint' : 'lg.addPartsHint')}
+            </Text>
+          </span>
+        </button>
+        <button type="button" className="ask-row" onClick={() => onAdd('advice')} data-group-add-kind="advice">
+          <IconBulb size={20} stroke={1.9} className="ask-check" aria-hidden />
+          <span className="ask-row-name">
+            {t('lg.addAdvice')}
+            <Text span display="block" size="sm" c="dimmed">
+              {t('lg.addAdviceHint')}
+            </Text>
+          </span>
+        </button>
+      </div>
     </Modal>
   );
 }
