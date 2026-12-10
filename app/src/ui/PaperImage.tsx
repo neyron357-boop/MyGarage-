@@ -1,10 +1,25 @@
 import { Button } from '@mantine/core';
-import { IconPhoto, IconPrinter, IconScan } from '@tabler/icons-react';
+import { IconCrop, IconPhoto, IconPrinter, IconScan } from '@tabler/icons-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { scansPdf, viewPdf } from '../services/documents';
-import { cachedPaperLook, cachedPaperPage, onScanChoice, paperLook, paperPage, scanChoice, setScanChoice, type PaperKind, type PaperLook } from '../services/paperScan';
+import {
+  cachedPaperLook,
+  cachedPaperPage,
+  findScanAgain,
+  keepScan,
+  onScanChoice,
+  paperLook,
+  paperPage,
+  scanChoice,
+  scansOf,
+  setScanChoice,
+  type PaperKind,
+  type PaperLook,
+} from '../services/paperScan';
 import { MediaImage } from './components';
+import { useScreenLiveQuery } from './hooks';
+import { PaperCorners } from './PaperCorners';
 import { PhotoViewer, type ViewerItem } from './PhotoViewer';
 
 /*
@@ -25,16 +40,24 @@ function useChoiceTick(): number {
   return n;
 }
 
-/** What each photo is (a paper and its small scan, or not): known — at once; else found (in the background) and kept. */
+/**
+ * What each photo is (a paper and its small scan, or not): its kept PDF (v1.67.1 — read live: made here or on another device, it
+ * shows at once); else known — at once; else found (in the background) and kept on this device.
+ */
 export function usePaperLooks(photos: PaperPhoto[]): Record<string, PaperLook | undefined> {
   const tick = useChoiceTick();
-  const key = photos.map((p) => `${p.id}:${p.kind ?? ''}`).join('|');
+  const ids = photos.map((p) => p.id).join('|');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const recs = useScreenLiveQuery(() => scansOf(photos.map((p) => p.id)), [ids]);
+  const made = recs ? photos.map((p) => recs.get(p.id)?.id ?? '').join(',') : '?';
+  const key = `${photos.map((p) => `${p.id}:${p.kind ?? ''}`).join('|')}#${made}`;
   const [found, setFound] = useState<Record<string, PaperLook>>({});
   useEffect(() => {
     let alive = true;
+    if (!recs) return;
     for (const p of photos) {
-      if (cachedPaperLook(p.id, p.kind)) continue;
-      void paperLook(p.id, p.kind).then((look) => alive && setFound((f) => ({ ...f, [`${p.id}:${tick}`]: look })));
+      const rec = recs.get(p.id) ?? null;
+      void paperLook(p.id, p.kind, rec).then((look) => alive && setFound((f) => ({ ...f, [`${p.id}:${tick}:${rec?.id ?? ''}`]: look })));
     }
     return () => {
       alive = false;
@@ -42,7 +65,7 @@ export function usePaperLooks(photos: PaperPhoto[]): Record<string, PaperLook | 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, tick]);
   const out: Record<string, PaperLook | undefined> = {};
-  for (const p of photos) out[p.id] = cachedPaperLook(p.id, p.kind) ?? found[`${p.id}:${tick}`];
+  for (const p of photos) out[p.id] = (recs ? found[`${p.id}:${tick}:${recs.get(p.id)?.id ?? ''}`] : undefined) ?? cachedPaperLook(p.id, p.kind);
   return out;
 }
 
@@ -60,7 +83,7 @@ export function PaperImage({ id, kind, card, h = 90, w, radius = 'md', onClick }
     return () => {
       alive = false;
     };
-  }, [card, look?.paper, id, kind]);
+  }, [card, look?.paper, look?.scan, id, kind]);
   if (!look?.paper || !look.tile) return <MediaImage id={id} card={card} h={h} w={w} radius={radius} onClick={onClick} />;
   return (
     <span
@@ -103,10 +126,12 @@ export function PaperViewer({
   const atPaper = !!at && !!looks[at.id]?.paper;
   const atId = at?.id;
   const atKind = at?.kind;
+  const atScan = at ? (looks[at.id]?.scan ?? '') : '';
+  const [cornersOf, setCornersOf] = useState<string>();
   useEffect(() => {
     let alive = true;
     if (!atId || !atPaper) return;
-    const k = `${atId}:${tick}`;
+    const k = `${atId}:${tick}:${atScan}`;
     const put = (key: string, u: string) => setPages((p) => (p[key] === u ? p : { ...p, [key]: u }));
     // The screen's size, then the page — only ever sharper.
     void paperPage(atId, atKind, 'card').then((u) => alive && u && put(`${k}:card`, u));
@@ -114,18 +139,20 @@ export function PaperViewer({
     return () => {
       alive = false;
     };
-  }, [atId, atKind, atPaper, tick]);
+  }, [atId, atKind, atPaper, atScan, tick]);
   const items: ViewerItem[] = photos.map((p) => {
     const look = looks[p.id];
     const head = p.title ? { title: p.title } : {};
     if (!look?.paper) return { id: p.id, ...head, ...(p.src ? { src: p.src } : {}) };
-    const k = `${p.id}:${tick}`;
+    const k = `${p.id}:${tick}:${look.scan ?? ''}`;
     const src = pages[`${k}:full`] ?? cachedPaperPage(p.id, p.kind, 'full') ?? pages[`${k}:card`] ?? cachedPaperPage(p.id, p.kind, 'card') ?? look.tile;
     // Shown from its address: the view's file to share is the scan.
     return { id: p.id, ...head, ...(src ? { src } : {}) };
   });
   const print = (ids: PaperPhoto[]) => viewPdf(scansPdf(ids, title), title);
+  const editing = cornersOf ? looks[cornersOf] : undefined;
   return (
+    <>
     <PhotoViewer
       items={items}
       index={Math.min(index, photos.length - 1)}
@@ -151,6 +178,11 @@ export function PaperViewer({
               </Button>
             )}
             {p && scan && (
+              <Button radius="xl" size="md" variant="default" className="viewer-pill" data-scan-corners leftSection={<IconCrop size={18} />} onClick={() => setCornersOf(it.id)}>
+                {t('photos.corners')}
+              </Button>
+            )}
+            {p && scan && (
               <Button radius="xl" size="md" variant="default" className="viewer-pill" data-scan-print leftSection={<IconPrinter size={18} />} onClick={() => print([p])}>
                 {t('photos.print')}
               </Button>
@@ -160,8 +192,24 @@ export function PaperViewer({
         );
       }}
     />
+    {cornersOf && (
+      <PaperCorners
+        photoId={cornersOf}
+        quad={editing?.quad}
+        onClose={() => setCornersOf(undefined)}
+        onDone={(q) => made(keepScan(cornersOf, { quad: q }))}
+        onAgain={editing?.hand ? () => made(findScanAgain(cornersOf)) : undefined}
+      />
+    )}
+    </>
   );
 }
+
+/** A scan made again (by the corners set, or found again): kept — true. */
+const made = async (job: ReturnType<typeof keepScan>): Promise<boolean> => {
+  const r = await job.catch(() => undefined);
+  return !!r && r !== 'not';
+};
 
 /** «Печать» of all the scans of a row (a tile beside them): one PDF, a page each. */
 export function PrintScansTile({ photos, title }: { photos: PaperPhoto[]; title: string }) {

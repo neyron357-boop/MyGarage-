@@ -117,6 +117,8 @@ async function start() {
   startWaAsk();
   // v1.05: the suppliers' paper invoices taken in are read on by themselves (the multi-scanner).
   startPaperReader();
+  // v1.67.1: the photos of paper taken before get their scans kept as PDFs, a few at a time.
+  void import('./services/paperScan').then((m) => m.startScanSweep()).catch(() => undefined);
   // v1.19: a line whose name the AI could not look at when it was added — looked at again later.
   startNameSweep();
   // Notifications (v0.74): the plan of what to remind of follows the data; a notification tapped opens its job.

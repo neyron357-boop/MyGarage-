@@ -335,6 +335,14 @@ async function pushMedia(server: SyncConfig): Promise<boolean> {
           released = true;
           void syncRecords();
         }
+      } else if (media.slot === 'scan' && row.card) {
+        // A paper's scan (v1.67.1): its page for the screen first — it shows on the other devices while its PDF goes.
+        await putFile(cfg, id, 'card', row.card);
+        await db.mediaBlobs.update(id, { ready: 1 });
+        if (syncState().held?.includes(id)) {
+          released = true;
+          void syncRecords();
+        }
       }
       if (row.blob) await putFile(cfg, id, 'blob', row.blob);
     }

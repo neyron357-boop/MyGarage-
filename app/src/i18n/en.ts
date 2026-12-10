@@ -995,6 +995,11 @@ export const en: typeof ru = {
     scan: 'Scan',
     asPhoto: 'Photo',
     print: 'Print',
+    corners: 'Edges',
+    cornersTitle: 'Sheet corners',
+    cornersAgain: 'Find again',
+    cornersWhole: 'Whole photo',
+    cornersFailed: 'No scan — the photo is not here',
   },
   draw: {
     title: 'Draw',

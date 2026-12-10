@@ -1017,6 +1017,12 @@ export const ru = {
     scan: 'Скан',
     asPhoto: 'Фото',
     print: 'Печать',
+    // Края листа руками (v1.67.1).
+    corners: 'Края',
+    cornersTitle: 'Углы листа',
+    cornersAgain: 'Найти сами',
+    cornersWhole: 'Весь кадр',
+    cornersFailed: 'Скан не сделан — нет фото',
   },
   // Рисунок на фото перед отправкой в чат (v1.60.1, замечание №46).
   draw: {

@@ -933,7 +933,9 @@ export type MediaOwner =
   /** Money given to an employee (v1.25): his signature that he got it. */
   | 'salary'
   /** A part on the garage's own stock (v1.47.1): its photos — the part, its box, its label. */
-  | 'stock';
+  | 'stock'
+  /** A photo's own files (v1.67.1): a photographed paper's scan, kept as a PDF. */
+  | 'media';
 
 export interface Media {
   id: string;
@@ -958,6 +960,22 @@ export interface Media {
    * phone): shown at once as a picture, the video itself only when it plays (the customer's page and the notes).
    */
   poster?: true;
+  /**
+   * A photographed paper's scan kept as a PDF (v1.67.1, the owner: «чтобы они хранились как PDF в хорошем качестве»): this record is
+   * the PDF (kind 'pdf', slot 'scan', the photo's owner); `of` — the photo; how it was made — the sheet's corners (shares of the
+   * photo's sides: top-left, top-right, bottom-right, bottom-left), the page's width ÷ height, the print's slant (degrees);
+   * `hand` — the corners set by a person (never found again); `v` — the scan's version (an older found one is made again).
+   */
+  scan?: PaperScanMeta;
+}
+
+export interface PaperScanMeta {
+  of: string;
+  quad: [number, number][];
+  ratio: number;
+  turn?: number;
+  hand?: true;
+  v: number;
 }
 
 export interface MediaBlob {

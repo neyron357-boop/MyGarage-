@@ -13,7 +13,7 @@ import { formatPlate } from '../../domain/plates';
 import { invoicePdf } from '../../services/documents';
 import { cardBlob, mediaBlob } from '../../services/media';
 import { paidSignatureOf } from '../../services/paidSign';
-import { onScanChoice, paperKindOf, paperPageBlob, scanChoice, type PaperKind } from '../../services/paperScan';
+import { onScanChoice, paperKindOf, paperShareFile, scanChoice, type PaperKind } from '../../services/paperScan';
 import { proofsOf } from '../../services/proofs';
 import { copyText } from '../../ui/clipboard';
 import { haptic } from '../../ui/haptics';
@@ -62,11 +62,15 @@ export function ShareEntryButton({ entry, label }: { entry: LedgerEntry; label: 
         if (pdf) out.push(new File([pdf.blob], pdf.filename, { type: 'application/pdf' }));
       }
       for (const [n, id] of about.proofIds.entries()) {
-        // A paper — its scan (v1.67, note №51), as the sheet shows it; else the photo — both at a card's size (here, not brought).
+        // A paper — its scan (v1.67, note №51; v1.67.1 — its kept PDF), as the sheet shows it; else the photo at a card's size.
         const kind = about.proofKinds[n];
-        const scan = kind || scanChoice(id) ? await paperPageBlob(id, kind, 'card').catch(() => undefined) : undefined;
-        const blob = scan ?? (await cardBlob(id).catch(() => undefined));
-        if (blob) out.push(new File([blob], `${entry.date}-${n + 1}${scan ? '-scan' : ''}.jpg`, { type: blob.type || 'image/jpeg' }));
+        const scan = kind || scanChoice(id) ? await paperShareFile(id, kind).catch(() => undefined) : undefined;
+        if (scan) {
+          out.push(new File([scan.blob], `${entry.date}-${n + 1}-scan.${scan.ext}`, { type: scan.ext === 'pdf' ? 'application/pdf' : 'image/jpeg' }));
+          continue;
+        }
+        const blob = await cardBlob(id).catch(() => undefined);
+        if (blob) out.push(new File([blob], `${entry.date}-${n + 1}.jpg`, { type: blob.type || 'image/jpeg' }));
       }
       if (about.signatureId) {
         const blob = await mediaBlob(about.signatureId).catch(() => undefined);

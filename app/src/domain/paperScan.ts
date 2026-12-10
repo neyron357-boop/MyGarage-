@@ -123,7 +123,7 @@ export function hull(points: Pt[]): Pt[] {
 }
 
 /** A convex polygon with its least telling corners dropped (Visvalingam) until `max` are left. */
-function simplify(poly: Pt[], max: number): Pt[] {
+export function simplify(poly: Pt[], max: number): Pt[] {
   const p = [...poly];
   while (p.length > max) {
     let least = Infinity;
@@ -889,3 +889,39 @@ export function turnPage(img: Pixels, deg: number): Pixels {
     }
   return { data: out, width: w, height: h };
 }
+
+/**
+ * The print as a printer lays it (v1.67.1, «после печати не отличишь»): its edges a little crisper (an unsharp mask of one pixel) and
+ * its grey a little deeper (a tone curve that keeps the white paper white and black black). In place.
+ */
+export function crispPaper(img: Pixels, amount = CRISP, gamma = DEEPEN): void {
+  const { data, width: w, height: h } = img;
+  if (w < 3 || h < 3) return;
+  const lut = new Uint8ClampedArray(256);
+  for (let v = 0; v < 256; v++) lut[v] = Math.round(255 * Math.pow(v / 255, gamma));
+  const src = new Uint8ClampedArray(data);
+  // A 3×3 mean, by rows then columns, each channel.
+  const row = new Float32Array(w * h * 3);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const l = Math.max(0, x - 1);
+      const r = Math.min(w - 1, x + 1);
+      for (let c = 0; c < 3; c++) row[(y * w + x) * 3 + c] = (src[(y * w + l) * 4 + c] + src[(y * w + x) * 4 + c] + src[(y * w + r) * 4 + c]) / 3;
+    }
+  for (let y = 0; y < h; y++) {
+    const u = Math.max(0, y - 1);
+    const d = Math.min(h - 1, y + 1);
+    for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        const mean = (row[(u * w + x) * 3 + c] + row[(y * w + x) * 3 + c] + row[(d * w + x) * 3 + c]) / 3;
+        const v = src[o + c];
+        data[o + c] = lut[Math.max(0, Math.min(255, Math.round(v + (v - mean) * amount)))];
+      }
+    }
+  }
+}
+
+/** How much crisper the print's edges (an unsharp mask's amount) and deeper its grey (the tone curve's power). */
+const CRISP = 0.55;
+const DEEPEN = 1.3;

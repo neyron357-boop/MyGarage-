@@ -93,6 +93,10 @@ export interface AddMediaInput {
   takenAt?: string;
   /** A photo kept sharper than the usual 1920 px (v1.31: a damage's close-up — its scratch must read in the PDF). */
   sharp?: boolean;
+  /** A paper's scan as a PDF: the photo it is of and how (v1.67.1). */
+  scan?: Media['scan'];
+  /** Its copy at a card's size made already (a scan's page for the screen). */
+  card?: Blob;
 }
 
 /** A photo's own moment (its Exif) — none when it does not say or cannot be read. */
@@ -178,11 +182,17 @@ export async function addMedia(input: AddMediaInput): Promise<Media> {
     createdAt: nowIso(),
     ...(takenAt ? { takenAt } : {}),
     ...(kind === 'video' && thumb ? { poster: true as const } : {}),
+    ...(input.scan ? { scan: input.scan } : {}),
   };
   await db.transaction('rw', db.media, db.mediaBlobs, async () => {
     await db.media.add(media);
-    await db.mediaBlobs.add({ id: media.id, blob, thumb });
+    await db.mediaBlobs.add({ id: media.id, blob, thumb, ...(input.card ? { card: input.card } : {}) });
   });
+  // v1.67.1: a photo of paper — its scan (a PDF of its own) made from the camera's file, sharper than the photo kept.
+  if (kind === 'photo' && (input.slot === 'receipt' || input.slot === 'proof') && typeof window !== 'undefined' && typeof createImageBitmap === 'function') {
+    const raw = input.file;
+    void import('./paperScan').then((s) => s.scanSoon(media.id, raw)).catch(() => undefined);
+  }
   return media;
 }
 

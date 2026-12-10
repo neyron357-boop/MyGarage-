@@ -34,6 +34,8 @@ const DOC_FOLDERS = {
   inspection: 'Акты',
   payment: 'Чеки',
   debt: 'Долги',
+  // v1.67.1: a photographed paper's scan (a receipt, a supplier's invoice, a slip) — kept as a PDF.
+  media: 'Сканы',
 };
 
 const EXT = {

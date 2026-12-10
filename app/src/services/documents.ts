@@ -6,9 +6,9 @@ import type { Media, MediaOwner, Vehicle } from '../domain/types';
 import { AppError } from './errors';
 import { downloadBlob } from './backup';
 import { quoteAgain } from './estimate';
-import { addMedia, blobToDataUrl, mediaBlob } from './media';
-import { paperPageBlob, type PaperKind } from './paperScan';
-import type { ScanPage } from '../pdf/scans';
+import { addMedia, mediaBlob } from './media';
+import { paperPdfPages, type PaperKind } from './paperScan';
+import { scanPdf, type ScanPage } from '../domain/scanPdf';
 
 export interface PdfFile {
   blob: Blob;
@@ -191,17 +191,11 @@ export async function receiptPdf(paymentId: string): Promise<PdfFile> {
  * services/paperScan.ts), a page each. A photo with no scan here — left out.
  */
 export async function scansPdf(photos: { id: string; kind?: PaperKind }[], title: string): Promise<PdfFile> {
+  // v1.67.1: each scan's kept PDF page as it is (its JPEG — not compressed again), on A4 as kept (domain/scanPdf.ts).
   const pages: ScanPage[] = [];
-  for (const p of photos) {
-    const blob = await paperPageBlob(p.id, p.kind, 'full');
-    if (!blob) continue;
-    const bmp = await createImageBitmap(blob).catch(() => undefined);
-    if (!bmp) continue;
-    pages.push({ src: await blobToDataUrl(blob), w: bmp.width, h: bmp.height });
-    bmp.close();
-  }
+  for (const p of photos) pages.push(...(await paperPdfPages(p.id, p.kind).catch(() => [])));
   if (!pages.length) throw new AppError('err.notFound');
-  return { blob: await (await import('../pdf/scans')).renderScans(pages, title), filename: documentFileName(title) };
+  return { blob: new Blob([scanPdf(pages, title) as Uint8Array<ArrayBuffer>], { type: 'application/pdf' }), filename: documentFileName(title) };
 }
 
 export async function debtPdf(debtId: string): Promise<PdfFile> {
