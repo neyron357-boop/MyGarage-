@@ -6,16 +6,17 @@ import { withRemoved } from '../domain/bin';
 import { nowIso } from '../domain/dates';
 import { labourWords, workOfParts } from '../domain/labourName';
 import { labourGuess, type LabourJob } from '../domain/labourPrice';
+import { labourClassOf, labourWork, listGuess, listPrice, type LabourRates, type PartLine } from '../domain/labourRates';
 import { isLabourCharge } from '../domain/linePrices';
 import type { Order, OrderItem } from '../domain/types';
 import { chosenGroup, groupsOf, hasGroups, linesByGroup } from '../domain/lineGroups';
-import { getSettings } from './settings';
+import { getSettings, saveSettings } from './settings';
 
 /*
  * The labour charge kept by the app (v0.90, the owner's note #70: «всегда внизу должна быть оплата труда — закрепить внизу…
  * чтоб я сам каждый раз не добавлял… в каждом инвойсе есть, если я принудительно это сам не убираю»; «сам заполнял названия
- * и выставлял цены автоматически»): last of the job's lines, priced by the garage's history (domain/labourPrice.ts) while
- * nobody typed its price; named by the parts as before (domain/labourName.ts). Added by itself with a job's first part —
+ * и выставлял цены автоматически»): last of the job's lines, priced by the garage's labour price list (v1.66,
+ * domain/labourRates.ts — the parts it does not know by the history, domain/labourPrice.ts) while nobody typed its price; named by the parts as before (domain/labourName.ts). Added by itself with a job's first part —
  * `ensureLabourLine` (services/estimate.ts); taken off by hand — not again on that job (`Order.labourOff`).
  */
 
@@ -34,6 +35,17 @@ const partsOf = (items: OrderItem[]) =>
     .sort(byPosition)
     .map((i) => lineName((i.titleEn || i.titleRu || '').trim()))
     .filter(Boolean);
+
+/** The parts with their quantities (v1.66: the price list counts pieces — «2 × FRONT WHEEL BEARING», «… LEFT & RIGHT»). */
+const partLinesOf = (items: OrderItem[]): PartLine[] =>
+  liveLines(items)
+    .filter((i) => i.kind === 'part' && !i.autoKind)
+    .sort(byPosition)
+    .map((i) => ({ title: lineName((i.titleEn || i.titleRu || '').trim()), qty: i.qty || 1 }))
+    .filter((p) => p.title);
+
+/** Every part is fitted with no labour of its own (a battery, tyres, fluids — v1.66; the owner's price may say otherwise): no labour charge. */
+const freeOnly = (items: OrderItem[], own: LabourRates | undefined) => listPrice(partLinesOf(items), 'car', own).free;
 
 let history: { key: string; at: number; jobs: LabourJob[]; words?: string } | undefined;
 
@@ -120,7 +132,7 @@ export async function wantsLabour(orderId: string, group?: string): Promise<bool
   const [order, all, invoices] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray(), db.invoices.where('orderId').equals(orderId).toArray()]);
   if (!order || order.labourOff || order.imported || order.stage === 'closed' || order.stage === 'cancelled' || activeInvoice(invoices)) return false;
   const items = linesOfGroup(order, all, group);
-  return partsOf(items).length > 0 && !items.some(isCharge) && !anyOwnWork(items);
+  return partsOf(items).length > 0 && !items.some(isCharge) && !anyOwnWork(items) && !freeOnly(items, (await getSettings()).labourRates);
 }
 
 /** The lines of a group as if it were the job's (v1.45); a job with no groups — all its lines. */
@@ -172,9 +184,10 @@ async function settleIn(order: Order, items: OrderItem[]): Promise<boolean> {
   if (!charges.length) return false;
   const parts = partsOf(items);
 
-  // Its own line, nobody's work in it, the parts gone or the job's own work come: off again (as it came).
+  // Its own line, nobody's work in it, the parts gone, the job's own work come, or only parts fitted free (v1.66: a battery, tyres
+  // — the garage charges no labour for them): off again (as it came).
   const lone = charges.length === 1 ? charges[0] : undefined;
-  if (lone?.autoLabour && (!parts.length || ownWork(items)) && lone.approvalState === 'draft' && !lone.ownName && byHistory(lone) && !lone.mediaIds?.length) {
+  if (lone?.autoLabour && (!parts.length || ownWork(items) || freeOnly(items, (await getSettings()).labourRates)) && lone.approvalState === 'draft' && !lone.ownName && byHistory(lone) && !lone.mediaIds?.length) {
     // Into the job's bin, not gone for good (v1.18.4, Б4): back with «Отменить» as a line of the job's own.
     await db.transaction('rw', db.items, db.orders, async () => {
       await db.items.delete(lone.id);
@@ -186,13 +199,31 @@ async function settleIn(order: Order, items: OrderItem[]): Promise<boolean> {
     return true;
   }
 
-  // Its price from the history, while it is the history's.
+  // Its price from the price list (v1.66) and the history, while it is the app's.
   if (!lone || lone.approvalState !== 'draft' || (lone.qty || 1) !== 1 || lone.lineOff || !byHistory(lone) || !parts.length) return false;
   const settings = await getSettings();
   const rate = lone.vatRateBp ?? settings.vatRateBp;
   const vehicle = await db.vehicles.get(order.vehicleId);
-  const guess = labourGuess(parts, await labourHistory(orderId), { orderId, vehicleId: order.vehicleId, customerId: order.customerId, make: vehicle?.make, model: vehicle?.model }, rate, settings.pricesIncludeVat);
-  if (!guess || (guess.fils === lone.unitPriceFils && guess.gross === lone.unitGrossFils)) return false;
+  const cls = labourClassOf(vehicle);
+  const list = listPrice(partLinesOf(items), cls, settings.labourRates);
+  // The parts the list does not know — by the history, those alone (all of them: the history prices the job, as before v1.66).
+  const ctx = { orderId, vehicleId: order.vehicleId, customerId: order.customerId, make: vehicle?.make, model: vehicle?.model };
+  const rest = list.unknown.length ? labourGuess(list.unknown, await labourHistory(orderId), ctx, rate, settings.pricesIncludeVat) : undefined;
+  const guess = listGuess(list, cls, rest, rate, settings.pricesIncludeVat) ?? rest;
+  if (!guess || (guess.fils === lone.unitPriceFils && guess.gross === lone.unitGrossFils && JSON.stringify(guess) === JSON.stringify(lone.labourGuess))) return false;
   await db.items.update(lone.id, { unitPriceFils: guess.fils, unitGrossFils: guess.gross, labourGuess: guess });
   return true;
+}
+
+/**
+ * The owner's labour prices over the list's (v1.66, «Настройки → Оплата труда»): kept (a work's own price — the three kinds of car;
+ * none — the list's), and the app's own labour charges the app still prices (drafts of open jobs nobody typed a price on) priced
+ * again by them. A price typed by hand stays.
+ */
+export async function saveLabourRates(own: LabourRates): Promise<void> {
+  const kept: LabourRates = {};
+  for (const [id, r] of Object.entries(own)) if (labourWork(id) && r.length === 3 && r.every((n) => Number.isFinite(n) && n >= 0)) kept[id] = [Math.round(r[0]), Math.round(r[1]), Math.round(r[2])];
+  await saveSettings({ labourRates: Object.keys(kept).length ? kept : undefined });
+  const lines = await db.items.filter((i) => !!i.autoLabour && i.approvalState === 'draft' && byHistory(i)).toArray();
+  for (const id of new Set(lines.map((i) => i.orderId))) await settleLabour(id);
 }

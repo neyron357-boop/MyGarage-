@@ -1907,3 +1907,72 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
 html:not(.desk) .todo-fold-head > .group-title {
   margin-inline: 16px;
 }
+
+/* ---------- Labour price list (v1.66, «Настройки → Оплата труда») ---------- */
+/* Three prices in columns — a sedan · an SUV, pickup or van · a heavy car; the section head says which, over the same columns. */
+.lr-cols {
+  display: grid;
+  grid-template-columns: repeat(3, 48px);
+  column-gap: 4px;
+  flex: none;
+  text-align: right;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lr-cols[data-own] {
+  font-weight: 700;
+}
+.section-head .lr-cols {
+  align-self: flex-end;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-label-2);
+}
+html.desk .section-head .lr-cols {
+  padding-right: 12px;
+}
+/* How the app's labour charge was priced (in its «+ Цена»): a white group, a work a row, its sum at the right. */
+.labour-how {
+  gap: 0;
+}
+.labour-how .price-hints-title {
+  padding: 0 16px 6px;
+}
+.labour-how-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--app-card);
+  font-size: 15px;
+  line-height: 1.3;
+}
+.labour-how-row:first-of-type {
+  border-radius: 12px 12px 0 0;
+}
+.labour-how-row:last-child {
+  border-radius: 0 0 12px 12px;
+}
+.labour-how-row:first-of-type:last-child {
+  border-radius: 12px;
+}
+.labour-how-row + .labour-how-row {
+  box-shadow: inset 0 0.5px 0 var(--app-hairline);
+}
+.labour-how-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.labour-how-note {
+  color: var(--app-label-2);
+  font-size: 13px;
+}
+.labour-how-sum {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+[data-mantine-color-scheme='dark'] .sheet-grouped .labour-how-row {
+  background: var(--app-soft);
+}

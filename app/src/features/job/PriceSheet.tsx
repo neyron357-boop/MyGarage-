@@ -20,6 +20,7 @@ import { haptic } from '../../ui/haptics';
 import { useAction, useLang } from '../../ui/hooks';
 import { forgetSuggestions } from './LineSheet';
 import { cleanOff, LineOffRow, type LineOff } from './LineOff';
+import { LabourHow } from './LabourHow';
 
 /*
  * «+ Цена» on a line (v0.81, the user's brief: «у позиции без цены справа «+ Цена»… «Закупка» и «Продажа», курсор сразу в
@@ -181,6 +182,8 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
           )}
           <LineOffRow value={off} onChange={setOff} />
         </div>
+        {/* The app's labour charge priced by the list (v1.66): what it is made of. */}
+        {i.labourGuess && i.unitPriceFils === i.labourGuess.fils && <LabourHow g={i.labourGuess} />}
         {!!hints?.hints.length && (
           <div className="price-hints" data-price-hints>
             <span className="price-hints-title">{t('priceBook.hint')}</span>

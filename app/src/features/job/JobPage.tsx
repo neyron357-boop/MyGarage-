@@ -119,6 +119,7 @@ import { celebrate } from '../../ui/motion';
 import { useLongPress } from '../../ui/longPress';
 import { useSortable } from '../../ui/sortable';
 import { useAction, useLang, useOrderBundle, usePhone, useScreenLiveQuery } from '../../ui/hooks';
+import { labourHowText } from './LabourHow';
 import { useCalmQuery } from '../../ui/calmQuery';
 import { shortSupplier } from '../../domain/suppliers';
 import { historyOffersFor, priceFromHistory, undoHistoryPrices, type HistoryOffer } from '../../services/priceBook';
@@ -983,11 +984,11 @@ const JobLine = memo(function JobLine({
         </span>
       </AppSet>
     ),
-    // The labour charge priced by the garage's history (v0.90, #70) — said, until a price is typed by hand.
+    // The labour charge priced by the garage's history (v0.90, #70), by its price list (v1.66) — said, until a price is typed by hand.
     i.labourGuess && i.unitPriceFils > 0 && i.unitPriceFils === i.labourGuess.fils && (
-      <AppSet key="guess" from="history" title={t('job.byHistoryN', { n: i.labourGuess.jobs })}>
+      <AppSet key="guess" from="history" title={i.labourGuess.basis === 'list' ? labourHowText(i.labourGuess, t, lang) : t('job.byHistoryN', { n: i.labourGuess.jobs })}>
         <span className="labour-guess" data-labour-guess={i.labourGuess.basis}>
-          {t('job.byHistory')}
+          {i.labourGuess.basis === 'list' ? t('labourList.byList') : t('job.byHistory')}
         </span>
       </AppSet>
     ),
@@ -1734,9 +1735,11 @@ export function JobPage() {
   const byApp = (() => {
     const going = live.filter((i) => i.kind !== 'discount' && isToSend(i) && i.unitPriceFils > 0);
     const ai = going.filter((i) => i.costAi);
-    const history = going.filter((i) => !i.costAi && ((i.costFrom && i.costPriceFils === i.costFrom.fils) || (i.labourGuess && i.unitPriceFils === i.labourGuess.fils)));
-    const reply = going.filter((i) => !i.costAi && !history.includes(i) && i.costBy && i.costPriceFils === i.costBy.fils);
-    return { ai: ai.length, history: history.length, reply: reply.length, ids: [...ai, ...history, ...reply].map((i) => i.id) };
+    // The labour charge priced by the price list (v1.66) — said so, not «by history».
+    const list = going.filter((i) => !i.costAi && i.labourGuess?.basis === 'list' && i.unitPriceFils === i.labourGuess.fils);
+    const history = going.filter((i) => !i.costAi && !list.includes(i) && ((i.costFrom && i.costPriceFils === i.costFrom.fils) || (i.labourGuess && i.unitPriceFils === i.labourGuess.fils)));
+    const reply = going.filter((i) => !i.costAi && !history.includes(i) && !list.includes(i) && i.costBy && i.costPriceFils === i.costBy.fils);
+    return { ai: ai.length, history: history.length, list: list.length, reply: reply.length, ids: [...ai, ...history, ...list, ...reply].map((i) => i.id) };
   })();
   /** The lines in question shown (v1.22.2): the first in the middle of the screen, each lit for a moment (`.line-lit`). */
   const showLines = (ids: string[]) => {
@@ -2483,7 +2486,7 @@ export function JobPage() {
             )}
             {/* Prices nobody typed, about to go to the customer (v1.18.7, stress audit Е12: the autopilot's quote went with the AI's and
                 the history's figures): how many, a tap — the first of them. */}
-            {onChosen && phase === 'price' && editable && byApp.ai + byApp.history + byApp.reply > 0 && (
+            {onChosen && phase === 'price' && editable && byApp.ai + byApp.history + byApp.list + byApp.reply > 0 && (
               // v1.22.2: the wand of every figure the app set (not an alarm triangle — nothing is wrong), how many in the title, from
               // where under it; a tap — the lines, each lit for a moment where it stands (the first in the middle of the screen).
               <ListRow
@@ -2491,10 +2494,10 @@ export function JobPage() {
                 left={stateLeft(<IconWand size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />)}
                 title={
                   <Text span inherit c="orange.7" fw={600} data-check-prices>
-                    {t('job.checkPricesN', { count: byApp.ai + byApp.history + byApp.reply })}
+                    {t('job.checkPricesN', { count: byApp.ai + byApp.history + byApp.list + byApp.reply })}
                   </Text>
                 }
-                subtitle={[byApp.ai ? t('job.byAiN', { n: byApp.ai }) : '', byApp.history ? t('job.byHistoryN2', { n: byApp.history }) : '', byApp.reply ? t('job.byReplyN', { n: byApp.reply }) : ''].filter(Boolean).join(' · ')}
+                subtitle={[byApp.ai ? t('job.byAiN', { n: byApp.ai }) : '', byApp.history ? t('job.byHistoryN2', { n: byApp.history }) : '', byApp.list ? t('job.byListN', { n: byApp.list }) : '', byApp.reply ? t('job.byReplyN', { n: byApp.reply }) : ''].filter(Boolean).join(' · ')}
                 chevron
               />
             )}

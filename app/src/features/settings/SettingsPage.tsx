@@ -47,6 +47,7 @@ import {
   IconTrash,
   IconUpload,
   IconUsers,
+  IconHammer,
   type Icon,
 } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -75,6 +76,7 @@ import { hasUnsaved, useMarkUnsaved } from '../../ui/unsaved';
 import { LazySheet, SheetFor } from '../../ui/lazy';
 import { ListsTab } from './ListsTab';
 import { ServicesTab } from './ServicesTab';
+import { LabourTab } from './LabourTab';
 import { EaglecartImportCard, EaglecartUndoRow } from './EaglecartImport';
 
 function Card({ title, description, children }: { title: ReactNode; description?: ReactNode; children: ReactNode }) {
@@ -682,6 +684,7 @@ const TABS: { key: string; icon: Icon; color: string }[] = [
   { key: 'texts', icon: IconFileText, color: 'teal' },
   { key: 'staff', icon: IconUsers, color: 'orange' },
   { key: 'prices', icon: IconList, color: 'green' },
+  { key: 'labour', icon: IconHammer, color: 'violet' },
   { key: 'lists', icon: IconListCheck, color: 'grape' },
   { key: 'services', icon: IconTool, color: 'cyan' },
   { key: 'categories', icon: IconCategory, color: 'pink' },
@@ -741,6 +744,7 @@ export function SettingsPage() {
       {tab === 'texts' && <TextsTab s={s} />}
       {tab === 'staff' && <StaffTab />}
       {tab === 'prices' && <PricesTab />}
+      {tab === 'labour' && <LabourTab s={s} />}
       {tab === 'lists' && <ListsTab s={s} onOpenPrices={() => openTab('prices')} />}
       {tab === 'services' && <ServicesTab />}
       {tab === 'categories' && <CategoriesTab />}

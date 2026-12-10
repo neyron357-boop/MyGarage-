@@ -42,6 +42,11 @@ export interface Settings {
   pricesIncludeVat: boolean;
   defaultMarkupBp: number;
   laborRateFils: number;
+  /**
+   * The owner's labour prices over the price list's (v1.66, domain/labourRates.ts): work id → net fils for a car · an SUV,
+   * pickup or van · a truck, bus or premium car. A work not here — the list's.
+   */
+  labourRates?: Record<string, [number, number, number]>;
   defaultNoCallLimitFils: number;
   prepaymentThresholdFils: number;
   estimateValidityDays: number;
@@ -1057,7 +1062,18 @@ export interface OrderItem {
    * VAT, `jobs` how many earlier jobs said it, `basis` — the same work before, or the parts' labour one by one. While the
    * line's price is this one, it follows the parts; a price typed by hand stays.
    */
-  labourGuess?: { fils: number; gross?: number; jobs: number; basis: 'same' | 'parts' };
+  // v1.66: `list` — by the labour price list (domain/labourRates.ts): `cls` the kind of car, `works` what it is made of, `other`
+  // the history's labour for the parts the list does not know, `bulk` what a big job's share took off.
+  labourGuess?: {
+    fils: number;
+    gross?: number;
+    jobs: number;
+    basis: 'same' | 'parts' | 'list';
+    cls?: 'car' | 'suv' | 'big';
+    works?: { id: string; n: number; fils: number; shared?: boolean }[];
+    other?: number;
+    bulk?: number;
+  };
   /** The cost was put by the AI from a supplier's WhatsApp answer (v0.86): shown with the AI's mark. */
   costAi?: true;
   /**

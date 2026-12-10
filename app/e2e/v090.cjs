@@ -95,9 +95,10 @@ async function launch() {
   }, jobId);
   check(lines.length === 3 && lines[0].t === 'ENGINE MOUNT ORIGINAL' && lines[1].t === 'ENGINE MOUNT AFTERMARKET', '#73: both lines named as typed before «--»: ' + JSON.stringify(lines));
   check(lines[0].g === 50_400 && lines[0].p === 48_000, '#73: … the original at 504 with VAT (as the garage types its prices)');
-  // #70: the labour charge by itself — last, named by the part (one part: original and copy), the history's price.
+  // #70: the labour charge by itself — last, named by the part (one part: original and copy); v1.66 — the labour price list's
+  // price (an engine mount on a saloon: 100 + VAT), not the history's 300.
   check(lines[2].auto && lines[2].t === 'LABOUR CHARGES: ENGINE MOUNT', '#70: the labour charge came by itself, last, named by the part: ' + lines[2].t);
-  check(lines[2].p === 30_000 && lines[2].g === 31_500 && lines[2].guess === 'same', '#70: … priced as the same work before (300 + VAT)');
+  check(lines[2].p === 10_000 && lines[2].g === 10_500 && lines[2].guess === 'list', '#70/v1.66: … priced by the labour price list (100 + VAT): ' + JSON.stringify(lines[2]));
   await top('[data-labour-guess]').first().waitFor();
   await shot('phone-02-labour-by-history');
 
@@ -124,7 +125,7 @@ async function launch() {
   await qo.locator('.qo-card[data-qo="2"] .qo-name input').press('Enter');
   await settle(700);
   const totals = await qo.locator('.qo-head').allInnerTexts();
-  check(totals.length === 2 && /819/.test(totals[0]) && /615/.test(totals[1]), '#72: each option its total — 504 + 315, 300 + 315: ' + totals.join(' | '));
+  check(totals.length === 2 && /609/.test(totals[0]) && /405/.test(totals[1]), '#72: each option its total — 504 + 105, 300 + 105 (v1.66: the labour by the price list): ' + totals.join(' | '));
   await shot('phone-04-options');
 
   // Its PDF in the app's own viewer.
@@ -144,7 +145,7 @@ async function launch() {
   await send.waitFor({ timeout: 15000 });
   const text = await send.locator('textarea').first().inputValue();
   // (The customer's documents are in English: the message too.)
-  check(/\*1\. Оригинал\*/.test(text) && /\*2\. Копия\*/.test(text) && /number of the option/.test(text) && /819/.test(text) && /615/.test(text), '#72: one message — each option, its lines and total: ' + text);
+  check(/\*1\. Оригинал\*/.test(text) && /\*2\. Копия\*/.test(text) && /number of the option/.test(text) && /609/.test(text) && /405/.test(text), '#72: one message — each option, its lines and total: ' + text);
   await settle(400);
   await shot('phone-06-options-send');
   await page.keyboard.press('Escape');
