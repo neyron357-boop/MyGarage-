@@ -13,6 +13,7 @@ import {
   IconChevronLeft,
   IconChevronUp,
   IconCopy,
+  IconCrop,
   IconCursorText,
   IconMoodSmile,
   IconPhoto,
@@ -816,86 +817,117 @@ const pickedDrafts = new Map<string, { files: Picked[]; caption: string }>();
  * What was picked, before it goes (v0.84): the pictures as they are, a document by its name and size — to whom, on which
  * job, a caption — and one button. Closed without sending: kept with the chat («📎 N» over the field opens it again).
  */
-function FilesSheet({ files, to, job, opened, caption, onCaption, onClose, onSend, onDrop, desk, onMore, onRemove }: { files: Picked[]; to: string; job?: string; opened: boolean; caption: string; onCaption: (s: string) => void; onClose: () => void; onSend: () => void; onDrop: () => void; desk?: boolean; onMore?: () => void; onRemove?: (i: number) => void }) {
+function FilesSheet({ files, to, job, opened, caption, onCaption, onClose, onSend, onDrop, desk, onMore, onRemove, onReplace }: { files: Picked[]; to: string; job?: string; opened: boolean; caption: string; onCaption: (s: string) => void; onClose: () => void; onSend: () => void; onDrop: () => void; desk?: boolean; onMore?: () => void; onRemove?: (i: number) => void; onReplace?: (i: number, file: File) => void }) {
   const { t } = useTranslation();
   const tooBig = files.some((f) => f.file.size > MAX_FILE_BYTES);
   const [at, setAt] = useState(0);
   const cur = files[Math.min(at, files.length - 1)];
+  const [editing, setEditing] = useState<{ i: number; file: File; start: 'crop' | 'draw' } | null>(null);
+  const editLoad = useCallback(() => Promise.resolve<Blob | undefined>(editing?.file), [editing]);
   if (desk)
     // A PC (v1.58.2, the WhatsApp audit В5): over the chat, large — the picked one big, all of them in a strip under it,
     // «＋» for more, the caption, one button.
+    // v1.66.2 (feedback #48, «добавить тут обрезки и возможность рисовать марки и метки и тд»): a photo — «Обрезать» and
+    // «Нарисовать» above it (ui/PhotoDraw: cut and turned; a pen, an arrow, a circle, a box, words); «Готово» there — the changed
+    // copy takes the picked one's place here, nothing goes until «Отправить».
     return (
-      <Modal opened={opened} onClose={onClose} title={t('wa.toWho', { name: to })} size="min(1040px, 92vw)" classNames={{ content: 'wa-files-big' }}>
-        <div className="wa-files-stage" data-wa-files>
-          {job && <Text size="sm" c="dimmed">{job}</Text>}
-          <div className="wa-files-view">
-            {cur?.url ? (
-              <img src={cur.url} alt="" />
-            ) : cur && cur.file.type.startsWith('video/') ? (
-              <span className="wa-files-doc">
-                <IconPlayerPlayFilled size={48} aria-hidden />
-                <span className="wa-doc-name">{cur.file.name}</span>
-              </span>
-            ) : cur ? (
-              <span className="wa-files-doc">
-                <IconFile size={56} stroke={1.4} aria-hidden />
-                <span className="wa-doc-name">{cur.file.name}</span>
-                <span className="wa-doc-meta">{(() => { const s = fileSize(cur.file.size); return s ? `${s.n} ${t(`wa.unit.${s.unit}`)}` : ''; })()}</span>
-              </span>
-            ) : null}
-          </div>
-          <div className="wa-files-strip" role="listbox" aria-label={t('wa.addFile.title')}>
-            {files.map((f, i) => (
-              <span key={i} className="wa-files-tile" data-on={i === Math.min(at, files.length - 1) || undefined} data-big={f.file.size > MAX_FILE_BYTES || undefined}>
-                <button type="button" className="wa-files-pick" onClick={() => setAt(i)} aria-label={f.file.name}>
-                  {f.url ? <img src={f.url} alt="" /> : <IconFile size={22} stroke={1.6} aria-hidden />}
-                </button>
-                {onRemove && files.length > 1 && (
-                  <button type="button" className="wa-files-x" aria-label={t('common.delete')} onClick={() => { onRemove(i); setAt((x) => Math.max(0, Math.min(x, files.length - 2))); }}>
-                    <IconX size={12} stroke={2.6} />
-                  </button>
-                )}
-              </span>
-            ))}
-            {onMore && (
-              <button type="button" className="wa-files-more" aria-label={t('wa.moreFiles')} onClick={onMore} data-wa-files-more>
-                <IconPlus size={22} stroke={1.8} />
-              </button>
+      <>
+        <Modal opened={opened} onClose={onClose} title={t('wa.toWho', { name: to })} size="min(1040px, 92vw)" classNames={{ content: 'wa-files-big' }}>
+          <div className="wa-files-stage" data-wa-files>
+            {job && <Text size="sm" c="dimmed">{job}</Text>}
+            {cur?.url && onReplace && (
+              <div className="wa-files-tools">
+                <Button radius="xl" size="sm" variant="default" leftSection={<IconCrop size={17} stroke={2} />} onClick={() => setEditing({ i: files.indexOf(cur), file: cur.file, start: 'crop' })} data-wa-files-crop>
+                  {t('draw.crop')}
+                </Button>
+                <Button radius="xl" size="sm" variant="default" leftSection={<IconPencil size={17} stroke={2} />} onClick={() => setEditing({ i: files.indexOf(cur), file: cur.file, start: 'draw' })} data-wa-files-draw>
+                  {t('photos.draw')}
+                </Button>
+              </div>
             )}
+            <div className="wa-files-view">
+              {cur?.url ? (
+                <img src={cur.url} alt="" />
+              ) : cur && cur.file.type.startsWith('video/') ? (
+                <span className="wa-files-doc">
+                  <IconPlayerPlayFilled size={48} aria-hidden />
+                  <span className="wa-doc-name">{cur.file.name}</span>
+                </span>
+              ) : cur ? (
+                <span className="wa-files-doc">
+                  <IconFile size={56} stroke={1.4} aria-hidden />
+                  <span className="wa-doc-name">{cur.file.name}</span>
+                  <span className="wa-doc-meta">{(() => { const s = fileSize(cur.file.size); return s ? `${s.n} ${t(`wa.unit.${s.unit}`)}` : ''; })()}</span>
+                </span>
+              ) : null}
+            </div>
+            <div className="wa-files-strip" role="listbox" aria-label={t('wa.addFile.title')}>
+              {files.map((f, i) => (
+                <span key={i} className="wa-files-tile" data-on={i === Math.min(at, files.length - 1) || undefined} data-big={f.file.size > MAX_FILE_BYTES || undefined}>
+                  <button type="button" className="wa-files-pick" onClick={() => setAt(i)} aria-label={f.file.name}>
+                    {f.url ? <img src={f.url} alt="" /> : <IconFile size={22} stroke={1.6} aria-hidden />}
+                  </button>
+                  {onRemove && files.length > 1 && (
+                    <button type="button" className="wa-files-x" aria-label={t('common.delete')} onClick={() => { onRemove(i); setAt((x) => Math.max(0, Math.min(x, files.length - 2))); }}>
+                      <IconX size={12} stroke={2.6} />
+                    </button>
+                  )}
+                </span>
+              ))}
+              {onMore && (
+                <button type="button" className="wa-files-more" aria-label={t('wa.moreFiles')} onClick={onMore} data-wa-files-more>
+                  <IconPlus size={22} stroke={1.8} />
+                </button>
+              )}
+            </div>
+            {tooBig && (
+              <Text size="sm" c="red.6">
+                {t('wa.err.tooBig')}
+              </Text>
+            )}
+            <div className="wa-files-foot">
+              <Textarea
+                className="wa-files-caption"
+                value={caption}
+                onChange={(e) => onCaption(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && !tooBig) {
+                    e.preventDefault();
+                    onSend();
+                  }
+                }}
+                placeholder={t('wa.caption')}
+                aria-label={t('wa.caption')}
+                autosize
+                minRows={1}
+                maxRows={4}
+                data-autofocus
+                autoFocus
+              />
+              <Button variant="subtle" color="red" onClick={onDrop} data-wa-files-drop>
+                {t('wa.dropFiles')}
+              </Button>
+              <Button color="green" disabled={tooBig} leftSection={<IconSend size={18} stroke={2.2} />} onClick={onSend} data-wa-files-send>
+                {t('wa.sendN', { count: files.length })}
+              </Button>
+            </div>
           </div>
-          {tooBig && (
-            <Text size="sm" c="red.6">
-              {t('wa.err.tooBig')}
-            </Text>
-          )}
-          <div className="wa-files-foot">
-            <Textarea
-              className="wa-files-caption"
-              value={caption}
-              onChange={(e) => onCaption(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !tooBig) {
-                  e.preventDefault();
-                  onSend();
-                }
-              }}
-              placeholder={t('wa.caption')}
-              aria-label={t('wa.caption')}
-              autosize
-              minRows={1}
-              maxRows={4}
-              data-autofocus
-              autoFocus
-            />
-            <Button variant="subtle" color="red" onClick={onDrop} data-wa-files-drop>
-              {t('wa.dropFiles')}
-            </Button>
-            <Button color="green" disabled={tooBig} leftSection={<IconSend size={18} stroke={2.2} />} onClick={onSend} data-wa-files-send>
-              {t('wa.sendN', { count: files.length })}
-            </Button>
-          </div>
-        </div>
-      </Modal>
+        </Modal>
+        {editing && onReplace && (
+          <PhotoDraw
+            load={editLoad}
+            title={to}
+            name={editing.file.name}
+            start={editing.start}
+            onClose={() => setEditing(null)}
+            onDone={(file) => {
+              // (The picked file still where it was: a strip changed meanwhile — by its own file, not its old place.)
+              const i = files[editing.i]?.file === editing.file ? editing.i : files.findIndex((f) => f.file === editing.file);
+              if (i >= 0) onReplace(i, file);
+            }}
+          />
+        )}
+      </>
     );
   return (
     <Modal opened={opened} onClose={onClose} title={t('wa.toWho', { name: to })}>
@@ -1954,6 +1986,15 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
               const files = all.filter((_, k) => k !== i);
               pickedDrafts.set(chatId, { files, caption });
               setKeptN(files.length);
+              setPicked(files);
+            }}
+            onReplace={(i, file) => {
+              const all = picked ?? [];
+              const was = all[i];
+              if (!was) return;
+              if (was.url) URL.revokeObjectURL(was.url);
+              const files = all.map((p, k) => (k === i ? { file, url: URL.createObjectURL(file) } : p));
+              pickedDrafts.set(chatId, { files, caption });
               setPicked(files);
             }}
           />

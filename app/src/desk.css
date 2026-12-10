@@ -3211,11 +3211,35 @@ html.desk .wa-side-tile {
   background: var(--app-fill);
   cursor: pointer;
 }
-html.desk .wa-side-tile img {
+html.desk .wa-side-tile img,
+html.desk .wa-side-tile video {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  pointer-events: none;
+}
+/* v1.66.2 (feedback #49, «превью фото и видео нормально не отображается»): WhatsApp's small preview blurred at once (when there is
+   one), the file itself over it as it comes; a file WhatsApp no longer has — its mark. */
+html.desk .wa-side-tile .wa-side-thumb {
+  filter: blur(6px);
+  transform: scale(1.1);
+}
+html.desk .wa-side-tile [data-full] {
+  opacity: 0;
+  transition: opacity var(--dur-2) ease;
+}
+html.desk .wa-side-tile [data-full][data-shown] {
+  opacity: 1;
+}
+html.desk .wa-side-gone {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--app-label-3);
 }
 html.desk .wa-side-play {
   position: absolute;
@@ -3441,6 +3465,12 @@ html.desk .wa-emoji-none {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+/* v1.66.2 (feedback #48): «Обрезать» · «Нарисовать» over a photo picked — ui/PhotoDraw. */
+.wa-files-tools {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
 }
 .wa-files-view {
   display: grid;

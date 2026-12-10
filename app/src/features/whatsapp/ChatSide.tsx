@@ -5,8 +5,8 @@
  * chosen. What it shows is asked of WhatsApp when shown and kept nowhere (the chat's words are never copied).
  */
 import { Loader, Text } from '@mantine/core';
-import { IconFile, IconLink, IconPlayerPlayFilled, IconX } from '@tabler/icons-react';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { IconFile, IconLink, IconPhotoOff, IconPlayerPlayFilled, IconVideoOff, IconX } from '@tabler/icons-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dayShort, dubaiDate, dubaiTime } from '../../domain/dates';
 import { kindOf, type WaMessage } from '../../domain/whatsapp';
@@ -176,6 +176,97 @@ export function ChatJobsBlock({ customerId }: { customerId: string }) {
 }
 
 type MediaTab = 'media' | 'docs' | 'links';
+
+/** Videos' first frames are the files themselves from the garage's server: a few at a time, the rest wait their turn. */
+const FRAMES_AT_ONCE = 3;
+let framesBusy = 0;
+const framesWaiting: (() => void)[] = [];
+function frameSlot(): Promise<() => void> {
+  return new Promise((resolve) => {
+    const go = () => {
+      framesBusy++;
+      let freed = false;
+      resolve(() => {
+        if (freed) return;
+        freed = true;
+        framesBusy--;
+        framesWaiting.shift()?.();
+      });
+    };
+    if (framesBusy < FRAMES_AT_ONCE) go();
+    else framesWaiting.push(go);
+  });
+}
+
+/**
+ * One photo or video of the chat (v1.66.2, feedback #49, «превью фото и видео нормально не отображается»): WhatsApp Web keeps a small
+ * preview of only some files (10/12 on the garage's account: 37 % of the photos, 55 % of the videos in its memory; the rest it fetches
+ * when it draws them) — that preview, blurred, at once; the file itself over it once the tile is near the panel's sight, as a chat's
+ * bubble does (a photo — the picture, a video — its first frame). A file WhatsApp no longer has — its mark, not an empty square.
+ */
+function MediaTile({ m, onOpen }: { m: WaMessage; onOpen: (m: WaMessage) => void }) {
+  const { t } = useTranslation();
+  const video = kindOf(m.type) === 'video';
+  const src = waFileSrc(m.id);
+  const thumb = m.file?.thumb ? `data:image/jpeg;base64,${m.file.thumb}` : undefined;
+  const el = useRef<HTMLButtonElement>(null);
+  const free = useRef<(() => void) | undefined>(undefined);
+  const [near, setNear] = useState(false);
+  const [slot, setSlot] = useState(false);
+  const [shown, setShown] = useState(false);
+  const [gone, setGone] = useState(false);
+  // Near the panel's sight (its own scroll, a screen ahead): only then is the file asked for.
+  useEffect(() => {
+    const me = el.current;
+    if (!me || near) return undefined;
+    if (typeof IntersectionObserver === 'undefined') {
+      setNear(true);
+      return undefined;
+    }
+    const io = new IntersectionObserver((seen) => seen.some((x) => x.isIntersecting) && setNear(true), { root: me.closest('.wa-side-body'), rootMargin: '400px 0px' });
+    io.observe(me);
+    return () => io.disconnect();
+  }, [near]);
+  useEffect(() => {
+    if (!video || !near || !src || gone) return undefined;
+    let alive = true;
+    void frameSlot().then((f) => {
+      if (!alive) return f();
+      free.current = f;
+      setSlot(true);
+    });
+    return () => {
+      alive = false;
+      free.current?.();
+      free.current = undefined;
+    };
+  }, [video, near, src, gone]);
+  const loaded = () => {
+    setShown(true);
+    free.current?.();
+  };
+  const fail = () => {
+    setGone(true);
+    free.current?.();
+  };
+  return (
+    <button ref={el} type="button" className="wa-side-tile tap" aria-label={video ? t('wa.kind.video') : t('wa.kind.photo')} onClick={() => onOpen(m)} data-wa-side-tile={m.id}>
+      {thumb && <img className="wa-side-thumb" src={thumb} alt="" aria-hidden />}
+      {src && near && !gone && !video && <img src={src} alt="" decoding="async" onLoad={loaded} onError={fail} data-full data-shown={shown || undefined} />}
+      {src && slot && !gone && video && <video src={`${src}#t=0.1`} muted playsInline preload="metadata" onLoadedData={loaded} onError={fail} data-full data-shown={shown || undefined} />}
+      {(gone || !src) && !thumb && (
+        <span className="wa-side-gone" aria-hidden data-wa-side-gone>
+          {video ? <IconVideoOff size={22} stroke={1.6} /> : <IconPhotoOff size={22} stroke={1.6} />}
+        </span>
+      )}
+      {video && (
+        <span className="wa-side-play" aria-hidden>
+          <IconPlayerPlayFilled size={16} />
+        </span>
+      )}
+    </button>
+  );
+}
 const LINK = /https?:\/\/[^\s<>"')\]]+/gi;
 
 /** М3, М4: the chat's photos and videos (a tap — the viewer over all of them, ← →), documents, links. */
@@ -218,26 +309,9 @@ export function ChatMediaBlock({ chatId, onDoc, onVideo }: { chatId: string; onD
       ) : tab === 'media' ? (
         media.length ? (
           <div className="wa-side-grid">
-            {media.map((m) => {
-              const video = kindOf(m.type) === 'video';
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  className="wa-side-tile tap"
-                  aria-label={video ? t('wa.kind.video') : t('wa.kind.photo')}
-                  onClick={() => (video ? onVideo(m) : setViewing(photos.findIndex((p) => p.id === m.id)))}
-                  data-wa-side-tile={m.id}
-                >
-                  {m.file?.thumb ? <img src={`data:image/jpeg;base64,${m.file.thumb}`} alt="" /> : null}
-                  {video && (
-                    <span className="wa-side-play" aria-hidden>
-                      <IconPlayerPlayFilled size={16} />
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+            {media.map((m) => (
+              <MediaTile key={m.id} m={m} onOpen={(x) => (kindOf(x.type) === 'video' ? onVideo(x) : setViewing(photos.findIndex((p) => p.id === x.id)))} />
+            ))}
           </div>
         ) : (
           <Text size="sm" c="dimmed" className="wa-side-hint">
