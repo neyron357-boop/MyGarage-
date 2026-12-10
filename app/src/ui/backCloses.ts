@@ -37,6 +37,8 @@ export function useBackClosesSheets(enabled: boolean) {
       // together (a sheet and the list it was opened from) in one step: two history.back() in a row may be taken as one.
       // A layer over them (a viewer, the camera): its own entry is on top — theirs go when it has (or Back would close it).
       pending += drop;
+      // v1.65: what the scroll lock's attribute said on phones (ui/theme.ts `PHONE_LOCK`) — the banners stand at the top over a sheet.
+      document.body.toggleAttribute('data-sheet-up', tracked.size > 0);
       if (pending && layers.open > 0) return;
       if (pending && history.state?.mgSheet) {
         ignorePops++;

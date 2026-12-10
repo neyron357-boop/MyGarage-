@@ -501,10 +501,11 @@ async function carsOf(writes: LocalWrite[]): Promise<Set<string> | 'all'> {
         break;
     }
   }
-  for (const i of await db.items.bulkGet([...items])) if (i) orders.add(i.orderId);
-  for (const n of await db.notes.bulkGet([...notes])) if (n) orders.add(n.orderId);
-  for (const a of await db.inspections.bulkGet([...acts])) if (a) orders.add(a.orderId);
-  for (const o of await db.orders.bulkGet([...orders])) if (o) cars.add(o.vehicleId);
+  // v1.65: only what there is to look up — four reads after every write of a line, three of them of nothing
+  if (items.size) for (const i of await db.items.bulkGet([...items])) if (i) orders.add(i.orderId);
+  if (notes.size) for (const n of await db.notes.bulkGet([...notes])) if (n) orders.add(n.orderId);
+  if (acts.size) for (const a of await db.inspections.bulkGet([...acts])) if (a) orders.add(a.orderId);
+  if (orders.size) for (const o of await db.orders.bulkGet([...orders])) if (o) cars.add(o.vehicleId);
   return cars;
 }
 

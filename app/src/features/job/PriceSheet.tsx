@@ -81,24 +81,27 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
   const priced = { ...priceFromEntered(price ?? 0, taxRate, mode), vatRateBp: rateFor(mode, taxRate) };
   const total = price ? itemAmounts({ ...i, ...priced, lineOff: cleanOff(off) }) : undefined;
   const paid = costs && cost !== undefined ? (part ? itemCostPaid({ kind: 'part', costPriceFils: cost, qty, vatRateBp: priced.vatRateBp, purchaseVatFils: cost === i.costPriceFils ? i.purchaseVatFils : undefined }) : roundFils(cost * qty)) : undefined;
-  const save = () =>
-    run(async () => {
-      const patch: Partial<OrderItem> = { ...priced, lineOff: cleanOff(off) };
-      if (part) {
-        patch.costPriceFils = cost;
-        if (picked && cost === picked.costFils) Object.assign(patch, historyPick(i, picked));
-      }
-      else if (service && cost !== undefined && cost > 0) {
-        // What we pay them makes it work done outside (as in its card): its cost is theirs.
-        patch.outsource = i.outsource ?? { state: 'todo' };
-        patch.costPriceFils = cost;
-      } else if (service && i.outsource) patch.costPriceFils = cost;
+  const save = () => {
+    const patch: Partial<OrderItem> = { ...priced, lineOff: cleanOff(off) };
+    if (part) {
+      patch.costPriceFils = cost;
+      if (picked && cost === picked.costFils) Object.assign(patch, historyPick(i, picked));
+    }
+    else if (service && cost !== undefined && cost > 0) {
+      // What we pay them makes it work done outside (as in its card): its cost is theirs.
+      patch.outsource = i.outsource ?? { state: 'todo' };
+      patch.costPriceFils = cost;
+    } else if (service && i.outsource) patch.costPriceFils = cost;
+    // v1.65: the sheet goes at once, the price comes on the line a moment later — the write and what follows it (the journal, the
+    // labour line, the job's step) kept the sheet over the job, its button spinning, ~1.1 s at CPU ×4. An error says itself.
+    onClose();
+    return run(async () => {
       await updateItem(i.id, patch);
-      await syncStage(i.orderId);
       forgetSuggestions();
       haptic('light');
-      onClose();
+      await syncStage(i.orderId);
     });
+  };
   const cells: { key: string; label: string; fils: number; note?: string; tone?: 'good' | 'bad' }[] = [];
   if (total && total.gross) {
     cells.push({ key: 'total', label: t('qi.sumClient'), fils: total.gross, note: mode === 'none' ? t('qi.sumNoVat') : t('qi.sumVat', { vat: formatAed(total.vat, uiLang, false) }) });

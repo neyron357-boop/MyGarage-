@@ -1,6 +1,6 @@
 import { Textarea } from '@mantine/core';
 import { IconAlignLeft, IconArrowDown, IconChevronDown, IconShieldCheck } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DETAIL_CHIPS, detailChips, detailInName, withChip, type DetailGroup } from '../../domain/lineDetail';
 import { haptic } from '../../ui/haptics';
@@ -13,12 +13,61 @@ import { Fold } from '../../ui/Fold';
  * quote and the invoice (pdf/garage.tsx `ItemsTable`).
  */
 /**
+ * The field as tall as its words, `max` lines at most (v1.65): measured a frame after the sheet mounts, not in its opening frame —
+ * Mantine's `autosize` (react-textarea-autosize) measured a hidden copy in a layout effect while the sheet's transition mounted it:
+ * ~180 ms of forced layout at CPU ×4 on every opening of a line's card. One line needs nothing measured: `rows={1}` is its height.
+ */
+function useGrow(value: string, max: number) {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+  const box = useRef<{ line: number; pad: number; border: number } | null>(null);
+  const first = useRef(true);
+  const fit = () => {
+    const el = ref.current;
+    if (!el) return;
+    if (!box.current) {
+      const s = getComputedStyle(el);
+      box.current = {
+        line: parseFloat(s.lineHeight) || 22,
+        pad: parseFloat(s.paddingTop) + parseFloat(s.paddingBottom),
+        border: parseFloat(s.borderTopWidth) + parseFloat(s.borderBottomWidth),
+      };
+    }
+    const { line, pad, border } = box.current;
+    el.style.height = 'auto';
+    const want = el.scrollHeight + border;
+    const most = line * max + pad + border;
+    el.style.height = `${Math.min(want, most)}px`;
+    el.style.overflowY = want > most ? 'auto' : 'hidden';
+  };
+  useLayoutEffect(() => {
+    if (!first.current) return fit();
+    first.current = false;
+    // Empty — one line, nothing to measure.
+    if (!value) return;
+    const id = requestAnimationFrame(fit);
+    return () => cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  useEffect(() => {
+    const again = () => {
+      box.current = null;
+      if (ref.current?.value) fit();
+    };
+    addEventListener('resize', again);
+    return () => removeEventListener('resize', again);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return ref;
+}
+
+/**
  * The description's own row, in the group with the name (v1.44: the whole width for its words — a «Описание» label beside it cut
  * «ORIGINAL · WARRANTY 6 MONTHS» at «6»; its sign and its hint say what the row is; the chips under it, what goes in it). One line, and as many as its
  * words take (three at most) — never cut; it is one line of words still: Enter is «done», a line break pasted is a space.
  */
 export function DetailField({ detail, onDetail }: { detail: string; onDetail: (d: string) => void }) {
   const { t } = useTranslation();
+  const field = useGrow(detail, 3);
   return (
     <label className="ios-row left field-row detail-row">
       <IconAlignLeft size={18} stroke={1.9} className="detail-sign" aria-hidden />
@@ -35,9 +84,8 @@ export function DetailField({ detail, onDetail }: { detail: string; onDetail: (d
             e.preventDefault();
             e.currentTarget.blur();
           }}
-          autosize
-          minRows={1}
-          maxRows={3}
+          ref={field}
+          rows={1}
           autoComplete="off"
           autoCapitalize="characters"
           enterKeyHint="done"
@@ -56,7 +104,7 @@ export function DetailField({ detail, onDetail }: { detail: string; onDetail: (d
 export function DetailRow({ detail, onDetail, name, onName }: { detail: string; onDetail: (d: string) => void; name: string; onName: (n: string) => void }) {
   const { t } = useTranslation();
   const chips = detailChips(detail);
-  const inName = detailInName(name);
+  const inName = useMemo(() => detailInName(name), [name]);
   const [warranty, setWarranty] = useState(false);
   const toggle = (g: DetailGroup, key: string) => {
     haptic('selection');

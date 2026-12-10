@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useKeyboardOnOpen } from './keyboard';
 
 /**
@@ -29,8 +29,14 @@ export function LazySheet({ opened, warm, keyboard, children }: { opened: boolea
     const r = requestAnimationFrame(() => setReady(true));
     return () => cancelAnimationFrame(r);
   }, [mounted, ready]);
+  // v1.65: closed, it is not drawn again with the screen under it — the same element as when it closed, so React passes it by (a
+  // job's warm sheets, a line's card and «Добавить позицию», were drawn again with every change of the job, closed). Open — drawn
+  // with the screen as before; closing — once more, closed (it slides out by itself). Opened again — with what the screen has then.
+  const kept = useRef<{ open: boolean; node: ReactNode } | null>(null);
   if (!mounted) return null;
-  return <>{children(ready && opened)}</>;
+  const open = ready && opened;
+  if (!kept.current || open || kept.current.open) kept.current = { open, node: children(open) };
+  return <>{kept.current.node}</>;
 }
 
 /** How long a sheet takes to leave (the phone theme's exit is 280 ms), with room to spare. */

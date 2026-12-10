@@ -253,12 +253,20 @@ export const theme = createTheme({
  * On phones dialogs open as bottom sheets (closer to the thumb): they rise from the bottom edge on
  * UIKit's curve. The sheet geometry itself is in styles.css (`.mg-sheet`).
  */
+// v1.65: a sheet's scroll lock without its stylesheet. The phone's page never scrolls (each screen scrolls itself), yet the lock
+// put a <style> into the page on every sheet's opening and took it out on its closing — a new stylesheet restyles the whole
+// document: ~1500 elements (the job under the sheet, the board under it), ~40 ms of the card's opening frame at CPU ×4, and the
+// same again as it closed. Touches outside the sheet are still held. «A sheet is up» for the CSS — `body[data-sheet-up]`
+// (ui/backCloses.ts), not `data-scroll-locked`.
+const PHONE_LOCK = { removeScrollBar: false };
+
 const phoneOverrides = createTheme({
   components: {
     Modal: Modal.extend({
       // v1.19: a closed sheet does not give the focus back — on a phone that brought the keyboard back up (ui/keyboardHarmony.ts)
-      defaultProps: { returnFocus: false, transitionProps: { transition: SHEET_OUT, duration: 440, exitDuration: 280, timingFunction: EASE_IOS } },
+      defaultProps: { returnFocus: false, removeScrollProps: PHONE_LOCK, transitionProps: { transition: SHEET_OUT, duration: 440, exitDuration: 280, timingFunction: EASE_IOS } },
     }),
+    Drawer: Drawer.extend({ defaultProps: { removeScrollProps: PHONE_LOCK } }),
   },
 });
 

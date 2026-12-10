@@ -67,7 +67,7 @@ import { IconHelpCircle,
   IconWorldShare,
   type Icon,
 } from '@tabler/icons-react';
-import { Children, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
@@ -91,7 +91,7 @@ import { jobProfit } from '../../domain/profit';
 import { keepNumbers, NBSP } from '../../domain/nbsp';
 import { canReopen } from '../../domain/stages';
 import { fromNet, sumAmounts } from '../../domain/vat';
-import type { OrderItem, Payment } from '../../domain/types';
+import type { Lang, OrderItem, Payment } from '../../domain/types';
 import { tFor } from '../../i18n';
 import { syncDiscount } from '../../services/discount';
 import { AppError } from '../../services/errors';
@@ -809,6 +809,335 @@ function AppSet({ from, title, ai, children }: { from: 'name' | 'reply' | 'histo
   );
 }
 
+/** A part as a part; the labour charge as work; anything else done to the car — a service (v0.68), outside or here. */
+const lineKindOf = (i: OrderItem): LineKind => (i.kind === 'part' ? 'part' : i.outsource || !isLabourCharge(itemTitle(i, i.titleEn ? 'en' : 'ru')) ? 'service' : 'labor');
+
+/**
+ * A line's title as the job shows it (v1.06.2, the design audit): a labour charge «LABOR CHARGE: …» — its head, the words after
+ * the colon under it; a part whose name begins with its quantity («2 AXLE SEAL», 2 pcs) — without it (the «2 ×» is under it).
+ * The documents print the name as it is.
+ */
+function lineTitleOf(i: OrderItem, docLang: Lang): { head: string; detail?: string } {
+  const full = itemTitle(i, docLang) || '—';
+  if (i.kind === 'labor') {
+    const k = full.indexOf(':');
+    if (k > 0 && k < full.length - 1) return { head: full.slice(0, k).trim(), detail: full.slice(k + 1).trim() };
+  }
+  if (i.kind === 'part' && i.qty > 1) {
+    const m = /^(\d+)\s+(?:(?:X|PCS?)\s+)?(?=\S)/i.exec(full);
+    if (m && Number(m[1]) === i.qty) return { head: full.slice(m[0].length).trim() };
+  }
+  return { head: full };
+}
+
+/** What a line's row asks of its job's screen when it is tapped (v1.65): read at the tap, never compared — the latest screen's. */
+interface LineApi {
+  run: ReturnType<typeof useAction>['run'];
+  oid: string;
+  /** Its card (a draft) or its actions (a line the customer heard of). */
+  open: (i: OrderItem) => void;
+  price: (i: OrderItem) => void;
+  qty: (i: OrderItem) => void;
+  /** Picked or not, while lines are picked. */
+  pick: (id: string) => void;
+  /** A hold: picking begins with it. */
+  hold: (id: string) => void;
+  bin: () => void;
+  discount: () => void;
+  stock: (i: OrderItem, f: StockFit) => void;
+  grip: ReturnType<typeof useSortable>;
+}
+
+/**
+ * A line of the job (v1.65, the owner 09/12: «глубокая оптимизация… управления карточкой заказа»): its own row, drawn again only
+ * when the line or what its row says of the job changed — not with every change of the job (adding a line drew every line again,
+ * a dozen times: each write read the job again; a tap while picking drew all of them). Everything it says is in its props (the
+ * line itself kept the same object while it does not change — domain/keepSame.ts); what a tap does is asked of the screen then
+ * (`api`).
+ */
+const JobLine = memo(function JobLine({
+  item: i,
+  picking,
+  selected,
+  marked,
+  ask,
+  editable,
+  binRestore,
+  invoiced,
+  gripOn,
+  who,
+  stock,
+  make,
+  docLang,
+  lang,
+  phone,
+  api,
+}: {
+  item: OrderItem;
+  picking: boolean;
+  selected: boolean;
+  marked: boolean;
+  ask: boolean;
+  editable: boolean;
+  binRestore: boolean;
+  /** An invoice is out (the customer's own part is not said then). */
+  invoiced: boolean;
+  /** More than one line: the grip to move it. */
+  gripOn: boolean;
+  /** Whose line it is, when the job has more than its one mechanic. */
+  who: string;
+  /** The shelf's parts for it (v1.24). */
+  stock?: StockFit[];
+  make?: string;
+  docLang: Lang;
+  lang: Lang;
+  phone: boolean;
+  api: { current: LineApi };
+}) {
+  const { t } = useTranslation();
+  // Picking: the lines that can come off (not the discount, not refused ones, not after the invoice).
+  const canPick = editable && i.kind !== 'discount' && ['draft', 'pending', 'approved'].includes(i.approvalState);
+  // A line with no price yet: «+ Цена» on it; one that goes with the quote stops it (an unconfirmed one does not).
+  const noPrice = i.approvalState === 'draft' && !i.customerSupplied && itemAmounts(i).gross === 0;
+  const unpriced = isToSend(i) && noPrice;
+  const kind = lineKindOf(i);
+  const title = lineTitleOf(i, docLang);
+  const run = (f: () => Promise<unknown>) => void api.current.run(f);
+  // Swipes on a line, as in the iPhone's lists. Left — off the job: the swipe only uncovers the button, a tap on it does
+  // it — a draft is deleted (with Undo; v0.63.2, the owner: «при свайпе влево слишком быстро удаляется без предложения —
+  // можно случайно удалить»: a long swipe deleted it at once), a line the customer has heard of is dropped (it stays in
+  // the history as cancelled). Right — the next good thing: "agreed" on a line that waits, "done" on agreed work.
+  const swipe: SwipeSpec | undefined =
+    // A refused line back (v0.70, «восстановить отменённые»): a draft like it, the job reopened if it was closed.
+    !picking && i.approvalState === 'declined' && binRestore
+      ? { label: t('job.bin.restore'), icon: IconArrowBackUp, color: 'green', onCommit: () => run(async () => (await restoreFromBin(api.current.oid, [i.id]), haptic('success'))) }
+      : picking || !canPick
+      ? undefined
+      : isAwaitingClient(i)
+        ? { label: t('job.agreed'), icon: IconCheck, color: 'green', full: false, onCommit: () => run(async () => (await answerOne(i, 'approve', t), haptic('success'))) }
+        : i.approvalState === 'approved'
+          ? { label: i.done ? t('job.lineUndone') : t('job.lineDone'), icon: i.done ? IconArrowBackUp : IconChecks, color: i.done ? 'gray' : 'green', full: false, onCommit: () => run(async () => (await lineDone(i.id, !i.done), haptic(i.done ? 'light' : 'success'))) }
+          : i.approvalState === 'draft' && i.kind !== 'discount' && !isAside(i)
+            ? // A draft (v0.88): not confirmed yet — out of the quote and the invoice; again — confirmed. (Not a line of a group aside.)
+              isUnconfirmed(i)
+              ? { label: t('job.confirm'), icon: IconCheck, color: 'green', full: false, onCommit: () => run(async () => (await setUnconfirmed([i.id], false), haptic('success'))) }
+              : { label: t('job.unconfirm'), icon: IconHelpCircle, color: 'yellow', full: false, onCommit: () => run(async () => (await setUnconfirmed([i.id], true), haptic('light'))) }
+            : undefined;
+  // v1.52.1 (the status audit, С4 — the owner: «привозим в тот же день»): a part's buying (to find · ordered · here) is not said —
+  // nobody kept it. Said: off the garage's own shelf (v1.24), the customer's own part.
+  const partNote =
+    // v1.54 (С8 · Д2): sent back to its seller — said as «Запчасти → Возвраты» says it.
+    i.kind === 'part' && i.procurementStatus === 'returned'
+      ? t('job.part.returned')
+      : i.kind === 'part' && i.fromStock && !i.done
+      ? i.fromStock.qty < i.qty
+        ? t('stock.fromStockN', { n: i.fromStock.qty, of: i.qty })
+        : t('stock.fromStock')
+      : i.kind === 'part' && i.customerSupplied && !invoiced
+        ? t('job.part.customer')
+        : '';
+  // Work outside: where it stands.
+  const outNote = i.outsource && !i.done ? t(`outsource.states.${i.outsource.state}`) : '';
+  const facts: ReactNode[] = [
+    // Not confirmed yet (v0.88): said in its own colour — out of the quote and the invoice.
+    isUnconfirmed(i) && (
+      <span key="unconfirmed" className="line-unconfirmed">
+        {t('job.unconfirmed')}
+      </span>
+    ),
+    // Its name asks for more than its quantity (v0.70): «×2?» in orange — a tap asks.
+    !picking && qtyShort(i) && (
+      <button
+        key="qty"
+        type="button"
+        className="qty-short"
+        onClick={(e) => {
+          e.stopPropagation();
+          api.current.qty(i);
+        }}
+      >
+        {t('qty.short', { n: qtyShort(i) })}
+      </button>
+    ),
+    // How many, and one at what price — no «4 × 0,00» before it has a price (v1.22.2): «× 4».
+    i.kind === 'part' && i.qty !== 1 ? (unitGross(i) ? `${i.qty} × ${formatAed(unitGross(i), lang, false)}` : `× ${i.qty}`) : '',
+    // The quantity the app read off the name (v1.18.4, Б1): said, until it is typed by hand.
+    i.qtyByName && i.qtyByName === i.qty && (
+      <AppSet key="qty-name" from="name" title={t('appSet.name')}>
+        <span className="qty-by-name" data-qty-by-name={i.qty}>
+          {t('qty.byName', { n: i.qty })}
+        </span>
+      </AppSet>
+    ),
+    // A cost the history put (v1.06) — the same mark as every figure the app set (v1.18.9, И5).
+    i.costFrom && i.costPriceFils === i.costFrom.fils && !i.costBy && (
+      <AppSet key="cost-history" from="history" title={t('appSet.history')}>
+        {t('appSet.costHistory')}
+      </AppSet>
+    ),
+    // Its cost put by a supplier's answer (v1.18.4, stress audit Б6): whose and when, until it is typed by hand.
+    i.costBy?.who && i.costPriceFils === i.costBy.fils && (
+      <AppSet key="by-reply" from="reply" title={i.costAi ? t('ai.costByAi') : t('appSet.reply')} ai={!!i.costAi}>
+        <span className="line-by-reply" data-by-reply>
+          {t('job.byReply', { who: shortSupplier(i.costBy.who), time: i.costBy.at ? dubaiTime(i.costBy.at) : '' })}
+        </span>
+      </AppSet>
+    ),
+    // The labour charge priced by the garage's history (v0.90, #70) — said, until a price is typed by hand.
+    i.labourGuess && i.unitPriceFils > 0 && i.unitPriceFils === i.labourGuess.fils && (
+      <AppSet key="guess" from="history" title={t('job.byHistoryN', { n: i.labourGuess.jobs })}>
+        <span className="labour-guess" data-labour-guess={i.labourGuess.basis}>
+          {t('job.byHistory')}
+        </span>
+      </AppSet>
+    ),
+    // Its own discount (v0.82), in green.
+    i.lineOff && (
+      <span key="off" className="line-off-note">
+        {offLabel(i.lineOff, lang)}
+      </span>
+    ),
+    partNote && (
+      <span key="part" className="part-note" data-part-note={i.procurementStatus === 'returned' ? 'returned' : undefined} style={{ color: `var(--mantine-color-${i.procurementStatus === 'returned' ? 'red' : i.customerSupplied ? 'gray' : 'green'}-light-color)` }}>
+        {partNote}
+      </span>
+    ),
+    outNote,
+    who,
+    i.vatRateBp === 0 && !i.customerSupplied ? t('item.noVat') : '',
+  ];
+  /**
+   * Under a line's name (v1.22.2): the labour charge's words after «:» and its description, each a line of its own (they may be
+   * long); then its short facts in one run (`LineMeta`).
+   */
+  const sub = (() => {
+    const desc = tidyDetail(i.detail);
+    const meta = facts.filter(Boolean);
+    if (!title.detail && !desc && !meta.length) return undefined;
+    return (
+      <>
+        {/* A labour charge's words after «:» (v1.06.2): under its name, quieter — not four lines of capitals. */}
+        {title.detail && <span className="labour-detail">{title.detail}</span>}
+        {/* Its description (v1.19.4): used, a copy, its warranty — as the documents print it under the name. */}
+        {desc && <span className="line-detail-text">{desc}</span>}
+        <LineMeta parts={meta} />
+      </>
+    );
+  })();
+  return (
+    <PickRow
+      selected={picking && selected}
+      onLong={!picking && canPick ? () => api.current.hold(i.id) : undefined}
+      // No swipe that takes a line away (v0.83, the owner: «убрать свайп для удаления»): a line goes from its sheet or
+      // by «Выбрать» (a hold on it).
+      leading={swipe}
+      // Done lines go into the invoice: their words stay black, the green ✓✓ says done (v1.18.4, stress audit Б9); pale — only
+      // the unconfirmed ones (out of the totals).
+      dim={isUnconfirmed(i) && !picking}
+      left={
+        picking && canPick ? (
+          selected ? (
+            <IconCircleCheckFilled size={22} color="var(--mantine-color-cobalt-6)" aria-hidden />
+          ) : (
+            <IconCircle size={22} stroke={1.6} color="var(--app-label-3)" aria-hidden />
+          )
+        ) : i.kind === 'part' ? (
+          // A part: its photo beside its state (v0.29) — a place for one, a tap away.
+          <Group gap={8} wrap="nowrap">
+            {marked && <LineMark item={i} ask={ask} />}
+            <PartThumb item={i} editable={editable} />
+          </Group>
+        ) : (
+          <Group gap={8} wrap="nowrap">
+            {marked && <LineMark item={i} ask={ask} />}
+            {/* v1.06.2: work and services — their sign in a square as wide as a part's photo (the words in one column) */}
+            <span className="kind-thumb" data-kind={kind} aria-hidden>
+              {kind === 'service' ? <IconBuildingStore size={20} stroke={1.8} /> : <IconTool size={20} stroke={1.8} />}
+            </span>
+          </Group>
+        )
+      }
+      title={
+        <Text span inherit td={i.approvalState === 'declined' ? 'line-through' : undefined} c={i.approvalState === 'declined' ? 'dimmed' : undefined} data-line={i.id}>
+          {title.head}
+          {!!i.mediaIds?.length && i.kind !== 'part' && <IconPhoto size={15} stroke={1.9} color="var(--mantine-color-dimmed)" aria-label={t('slot.photo')} style={{ marginLeft: 6, verticalAlign: -2 }} />}
+          {/* The garage's AI looking at the line's name (v0.86: every line): its mark twinkles after the name. */}
+          {i.kind !== 'discount' && <AiLineWork itemId={i.id} />}
+          {/* Its cost put by the AI from a supplier's answer (v0.86): said by the AI's mark — unless the answer's own mark says it
+              under the name (v1.54, С8 · П4: one fact, one mark). */}
+          {i.costAi && !(i.costBy?.who && i.costPriceFils === i.costBy.fils) && (
+            <span style={{ marginLeft: 6, verticalAlign: -2, display: 'inline-flex' }}>
+              <AiMark size={15} label={t('ai.costByAi')} />
+            </span>
+          )}
+        </Text>
+      }
+      subtitle={sub}
+      // v1.24: the shelf has it — under the line (not to order what is here). The history's prices are not here (v1.62, the owner:
+      // «цены из истории мешают взору… лучше там, где добавление цены; в экране заказа — чисто заголовок и цена»): «+ Цена» has them.
+      below={stock ? <StockPanel fits={stock} make={make} onTake={(f) => api.current.stock(i, f)} /> : undefined}
+      // Its whole name (v1.06.1): «FRONT DEFERNTIAL RIGHT SEAL…» hid the word that says which seal.
+      titleClamp={0}
+      right={
+        editable && !picking && i.approvalState === 'draft' && !i.customerSupplied ? (
+          // A draft's price (v0.81): «+ Цена» while it has none — a tap, the cost and the price; then the price itself,
+          // a tap to change it (the row's name opens its card).
+          <button
+            type="button"
+            className={noPrice ? 'price-add' : 'price-tap-row tnum'}
+            // Not confirmed (v0.88): its sum is out of the total — grey.
+            data-off={isUnconfirmed(i) || undefined}
+            aria-label={noPrice ? t('price.add') : t('job.changePrice')}
+            onClick={(e) => {
+              e.stopPropagation();
+              api.current.price(i);
+            }}
+          >
+            {noPrice ? (
+              <>
+                <IconPlus size={15} stroke={2.6} aria-hidden />
+                {t('price.word')}
+              </>
+            ) : (
+              <Money fils={itemAmounts(i).gross} bare={phone} />
+            )}
+          </button>
+        ) : unpriced ? (
+          // No price yet (a part still to find): it cannot go to the customer like this.
+          <Text fw={700} c="orange.7" aria-label={t('qi.price')}>
+            ?
+          </Text>
+        ) : (
+          <Money fils={itemAmounts(i).gross} bare={phone} c={i.kind === 'discount' ? 'green.7' : i.approvalState === 'declined' ? 'dimmed' : undefined} />
+        )
+      }
+      // The grip is always there (the user's call, v0.17.2): a line is moved up or down without edit mode.
+      grip={
+        canPick && gripOn ? (
+          <span className="sort-grip" aria-label={t('job.move')} {...api.current.grip(i.id)}>
+            <IconMenu2 size={18} stroke={1.8} aria-hidden />
+          </span>
+        ) : undefined
+      }
+      onClick={
+        picking
+          ? canPick
+            ? () => api.current.pick(i.id)
+            : undefined
+          : i.approvalState === 'declined'
+          ? binRestore
+            ? () => api.current.bin()
+            : undefined
+          : !editable
+          ? undefined
+          : i.kind === 'discount'
+            ? () => api.current.discount()
+            : () => api.current.open(i)
+      }
+    />
+  );
+});
+
 /** True for a moment after `on` turns true while the screen is open (not when it opens so; undefined — not read yet). */
 function useFreshStep(on: boolean | undefined, ms = 1200): boolean {
   const [fresh, setFresh] = useState(false);
@@ -898,8 +1227,9 @@ export function JobPage() {
   const crewIds = b ? mechanicsOf(b.order).join(',') : '';
   const mechanics = useScreenLiveQuery(() => jobCrew(crewIds ? crewIds.split(',') : []), [crewIds]) ?? [];
   const [sheet, setSheet] = useState<{ kind: LineKind; item?: OrderItem } | null>(null);
-  // A part as a part; the labour charge as work; anything else done to the car — a service (v0.68), outside or here.
-  const sheetKind = (i: OrderItem): LineKind => (i.kind === 'part' ? 'part' : i.outsource || !isLabourCharge(itemTitle(i, i.titleEn ? 'en' : 'ru')) ? 'service' : 'labor');
+  const sheetKind = lineKindOf;
+  // What a line's row asks of the screen at a tap (v1.65, `JobLine`).
+  const lineApi = useRef<LineApi>(null as unknown as LineApi);
   // While the sheet slides away it keeps showing what it showed (not "Add labour" for a part).
   const lastSheet = useRef(sheet);
   if (sheet) lastSheet.current = sheet;
@@ -1274,262 +1604,44 @@ export function JobPage() {
         <IconCopy size={size > 40 ? 20 : 18} />
       </ActionIcon>
     );
-  // v1.52.1 (the status audit, С4 — the owner: «привозим в тот же день»): a part's buying (to find · ordered · here) is not said —
-  // nobody kept it. Said: off the garage's own shelf (v1.24), the customer's own part.
-  const partNote = (i: OrderItem) =>
-    // v1.54 (С8 · Д2): sent back to its seller — said as «Запчасти → Возвраты» says it.
-    i.kind === 'part' && i.procurementStatus === 'returned'
-      ? t('job.part.returned')
-      : i.kind === 'part' && i.fromStock && !i.done
-      ? i.fromStock.qty < i.qty
-        ? t('stock.fromStockN', { n: i.fromStock.qty, of: i.qty })
-        : t('stock.fromStock')
-      : i.kind === 'part' && i.customerSupplied && !inv
-        ? t('job.part.customer')
-        : '';
-  // Work outside: where it stands; who does a line — unless it is the one mechanic of the job (with several on
-  // it, each line says whose it is).
+  // Who does a line — unless it is the one mechanic of the job (with several on it, each line says whose it is).
   const crew = mechanicsOf(b.order);
-  const outNote = (i: OrderItem) => (i.outsource && !i.done ? t(`outsource.states.${i.outsource.state}`) : '');
   const whoNote = (i: OrderItem) => (i.employeeId && !(crew.length === 1 && crew[0] === i.employeeId) ? mechanics.find((m) => m.id === i.employeeId)?.name ?? '' : '');
-  // Swipes on a line, as in the iPhone's lists. Left — off the job: the swipe only uncovers the button, a tap on it does
-  // it — a draft is deleted (with Undo; v0.63.2, the owner: «при свайпе влево слишком быстро удаляется без предложения —
-  // можно случайно удалить»: a long swipe deleted it at once), a line the customer has heard of is dropped (it stays in
-  // the history as cancelled). Right — the next good thing: "agreed" on a line that waits, "done" on agreed work.
-  const swipeOn = (i: OrderItem): SwipeSpec | undefined =>
-    // A refused line back (v0.70, «восстановить отменённые»): a draft like it, the job reopened if it was closed.
-    !picking && i.approvalState === 'declined' && binRestore
-      ? { label: t('job.bin.restore'), icon: IconArrowBackUp, color: 'green', onCommit: () => void run(async () => (await restoreFromBin(oid, [i.id]), haptic('success'))) }
-      : picking || !canPick(i)
-      ? undefined
-      : isAwaitingClient(i)
-        ? { label: t('job.agreed'), icon: IconCheck, color: 'green', full: false, onCommit: () => void run(async () => (await answerOne(i, 'approve', t), haptic('success'))) }
-        : i.approvalState === 'approved'
-          ? { label: i.done ? t('job.lineUndone') : t('job.lineDone'), icon: i.done ? IconArrowBackUp : IconChecks, color: i.done ? 'gray' : 'green', full: false, onCommit: () => void run(async () => (await lineDone(i.id, !i.done), haptic(i.done ? 'light' : 'success'))) }
-          : i.approvalState === 'draft' && i.kind !== 'discount' && !isAside(i)
-            ? // A draft (v0.88): not confirmed yet — out of the quote and the invoice; again — confirmed. (Not a line of a group aside.)
-              isUnconfirmed(i)
-              ? { label: t('job.confirm'), icon: IconCheck, color: 'green', full: false, onCommit: () => void run(async () => (await setUnconfirmed([i.id], false), haptic('success'))) }
-              : { label: t('job.unconfirm'), icon: IconHelpCircle, color: 'yellow', full: false, onCommit: () => void run(async () => (await setUnconfirmed([i.id], true), haptic('light'))) }
-            : undefined;
-  /**
-   * A line's title as the job shows it (v1.06.2, the design audit): a labour charge «LABOR CHARGE: …» — its head, the words after
-   * the colon under it; a part whose name begins with its quantity («2 AXLE SEAL», 2 pcs) — without it (the «2 ×» is under it).
-   * The documents print the name as it is.
-   */
-  const titleOf = (i: OrderItem): { head: string; detail?: string } => {
-    const full = itemTitle(i, docLang) || '—';
-    if (i.kind === 'labor') {
-      const k = full.indexOf(':');
-      if (k > 0 && k < full.length - 1) return { head: full.slice(0, k).trim(), detail: full.slice(k + 1).trim() };
-    }
-    if (i.kind === 'part' && i.qty > 1) {
-      const m = /^(\d+)\s+(?:(?:X|PCS?)\s+)?(?=\S)/i.exec(full);
-      if (m && Number(m[1]) === i.qty) return { head: full.slice(m[0].length).trim() };
-    }
-    return { head: full };
-  };
   /** The shelf's parts for a part to find (v1.24) — while the job is open; not while lines are being picked. */
   const stockOf = (i: OrderItem): StockFit[] | undefined => (!picking && open ? inStock?.get(i.id) : undefined);
-  /**
-   * Under a line's name (v1.22.2): the labour charge's words after «:» and its description, each a line of its own (they may be
-   * long); then its short facts in one run (`LineMeta`).
-   */
-  const lineSub = (i: OrderItem, facts: ReactNode[]): ReactNode => {
-    const detail = titleOf(i).detail;
-    const desc = tidyDetail(i.detail);
-    const meta = facts.filter(Boolean);
-    if (!detail && !desc && !meta.length) return undefined;
-    return (
-      <>
-        {/* A labour charge's words after «:» (v1.06.2): under its name, quieter — not four lines of capitals. */}
-        {detail && <span className="labour-detail">{detail}</span>}
-        {/* Its description (v1.19.4): used, a copy, its warranty — as the documents print it under the name. */}
-        {desc && <span className="line-detail-text">{desc}</span>}
-        <LineMeta parts={meta} />
-      </>
-    );
+  // What a line's row asks of the screen at a tap (v1.65, `JobLine`): the latest of these, never compared.
+  lineApi.current = {
+    run,
+    oid,
+    open: (i) => (i.approvalState === 'draft' ? setSheet({ kind: sheetKind(i), item: i }) : setAct(i)),
+    price: openPrice,
+    qty: setQtyLine,
+    pick: togglePick,
+    hold: (id) => setPicked(new Set([id])),
+    bin: () => setBinOpen(true),
+    discount: () => setDiscountOpen(true),
+    stock: takeStock,
+    grip: sortGrip,
   };
   const row = (i: OrderItem) => (
-    <PickRow
+    <JobLine
       key={i.id}
+      item={i}
+      picking={picking}
       selected={picking && picked.has(i.id)}
-      onLong={!picking && canPick(i) ? () => setPicked(new Set([i.id])) : undefined}
-      // No swipe that takes a line away (v0.83, the owner: «убрать свайп для удаления»): a line goes from its sheet or
-      // by «Выбрать» (a hold on it).
-      leading={swipeOn(i)}
-      // Done lines go into the invoice: their words stay black, the green ✓✓ says done (v1.18.4, stress audit Б9); pale — only
-      // the unconfirmed ones (out of the totals).
-      dim={isUnconfirmed(i) && !picking}
-      left={
-        picking && canPick(i) ? (
-          picked.has(i.id) ? (
-            <IconCircleCheckFilled size={22} color="var(--mantine-color-cobalt-6)" aria-hidden />
-          ) : (
-            <IconCircle size={22} stroke={1.6} color="var(--app-label-3)" aria-hidden />
-          )
-        ) : i.kind === 'part' ? (
-          // A part: its photo beside its state (v0.29) — a place for one, a tap away.
-          <Group gap={8} wrap="nowrap">
-            {marked && <LineMark item={i} ask={ask} />}
-            <PartThumb item={i} editable={editable} />
-          </Group>
-        ) : (
-          <Group gap={8} wrap="nowrap">
-            {marked && <LineMark item={i} ask={ask} />}
-            {/* v1.06.2: work and services — their sign in a square as wide as a part's photo (the words in one column) */}
-            <span className="kind-thumb" data-kind={sheetKind(i)} aria-hidden>
-              {sheetKind(i) === 'service' ? <IconBuildingStore size={20} stroke={1.8} /> : <IconTool size={20} stroke={1.8} />}
-            </span>
-          </Group>
-        )
-      }
-      title={
-        <Text span inherit td={i.approvalState === 'declined' ? 'line-through' : undefined} c={i.approvalState === 'declined' ? 'dimmed' : undefined} data-line={i.id}>
-          {titleOf(i).head}
-          {!!i.mediaIds?.length && i.kind !== 'part' && <IconPhoto size={15} stroke={1.9} color="var(--mantine-color-dimmed)" aria-label={t('slot.photo')} style={{ marginLeft: 6, verticalAlign: -2 }} />}
-          {/* The garage's AI looking at the line's name (v0.86: every line): its mark twinkles after the name. */}
-          {i.kind !== 'discount' && <AiLineWork itemId={i.id} />}
-          {/* Its cost put by the AI from a supplier's answer (v0.86): said by the AI's mark — unless the answer's own mark says it
-              under the name (v1.54, С8 · П4: one fact, one mark). */}
-          {i.costAi && !(i.costBy?.who && i.costPriceFils === i.costBy.fils) && (
-            <span style={{ marginLeft: 6, verticalAlign: -2, display: 'inline-flex' }}>
-              <AiMark size={15} label={t('ai.costByAi')} />
-            </span>
-          )}
-        </Text>
-      }
-      subtitle={lineSub(i, [
-        // Not confirmed yet (v0.88): said in its own colour — out of the quote and the invoice.
-        isUnconfirmed(i) && (
-          <span key="unconfirmed" className="line-unconfirmed">
-            {t('job.unconfirmed')}
-          </span>
-        ),
-        // Its name asks for more than its quantity (v0.70): «×2?» in orange — a tap asks.
-        !picking && qtyShort(i) && (
-          <button
-            key="qty"
-            type="button"
-            className="qty-short"
-            onClick={(e) => {
-              e.stopPropagation();
-              setQtyLine(i);
-            }}
-          >
-            {t('qty.short', { n: qtyShort(i) })}
-          </button>
-        ),
-        // How many, and one at what price — no «4 × 0,00» before it has a price (v1.22.2): «× 4».
-        i.kind === 'part' && i.qty !== 1 ? (unitGross(i) ? `${i.qty} × ${formatAed(unitGross(i), lang, false)}` : `× ${i.qty}`) : '',
-        // The quantity the app read off the name (v1.18.4, Б1): said, until it is typed by hand.
-        i.qtyByName && i.qtyByName === i.qty && (
-          <AppSet key="qty-name" from="name" title={t('appSet.name')}>
-            <span className="qty-by-name" data-qty-by-name={i.qty}>
-              {t('qty.byName', { n: i.qty })}
-            </span>
-          </AppSet>
-        ),
-        // A cost the history put (v1.06) — the same mark as every figure the app set (v1.18.9, И5).
-        i.costFrom && i.costPriceFils === i.costFrom.fils && !i.costBy && (
-          <AppSet key="cost-history" from="history" title={t('appSet.history')}>
-            {t('appSet.costHistory')}
-          </AppSet>
-        ),
-        // Its cost put by a supplier's answer (v1.18.4, stress audit Б6): whose and when, until it is typed by hand.
-        i.costBy?.who && i.costPriceFils === i.costBy.fils && (
-          <AppSet key="by-reply" from="reply" title={i.costAi ? t('ai.costByAi') : t('appSet.reply')} ai={!!i.costAi}>
-            <span className="line-by-reply" data-by-reply>
-              {t('job.byReply', { who: shortSupplier(i.costBy.who), time: i.costBy.at ? dubaiTime(i.costBy.at) : '' })}
-            </span>
-          </AppSet>
-        ),
-        // The labour charge priced by the garage's history (v0.90, #70) — said, until a price is typed by hand.
-        i.labourGuess && i.unitPriceFils > 0 && i.unitPriceFils === i.labourGuess.fils && (
-          <AppSet key="guess" from="history" title={t('job.byHistoryN', { n: i.labourGuess.jobs })}>
-            <span className="labour-guess" data-labour-guess={i.labourGuess.basis}>
-              {t('job.byHistory')}
-            </span>
-          </AppSet>
-        ),
-        // Its own discount (v0.82), in green.
-        i.lineOff && (
-          <span key="off" className="line-off-note">
-            {offLabel(i.lineOff, lang)}
-          </span>
-        ),
-        partNote(i) && (
-          <span key="part" className="part-note" data-part-note={i.procurementStatus === 'returned' ? 'returned' : undefined} style={{ color: `var(--mantine-color-${i.procurementStatus === 'returned' ? 'red' : i.customerSupplied ? 'gray' : 'green'}-light-color)` }}>
-            {partNote(i)}
-          </span>
-        ),
-        outNote(i),
-        whoNote(i),
-        i.vatRateBp === 0 && !i.customerSupplied ? t('item.noVat') : '',
-      ])}
-      // v1.24: the shelf has it — under the line (not to order what is here). The history's prices are not here (v1.62, the owner:
-      // «цены из истории мешают взору… лучше там, где добавление цены; в экране заказа — чисто заголовок и цена»): «+ Цена» has them.
-      below={stockOf(i) ? <StockPanel fits={stockOf(i)!} make={b.vehicle.make} onTake={(f) => takeStock(i, f)} /> : undefined}
-      // Its whole name (v1.06.1): «FRONT DEFERNTIAL RIGHT SEAL…» hid the word that says which seal.
-      titleClamp={0}
-      right={
-        editable && !picking && i.approvalState === 'draft' && !i.customerSupplied ? (
-          // A draft's price (v0.81): «+ Цена» while it has none — a tap, the cost and the price; then the price itself,
-          // a tap to change it (the row's name opens its card).
-          <button
-            type="button"
-            className={noPrice(i) ? 'price-add' : 'price-tap-row tnum'}
-            // Not confirmed (v0.88): its sum is out of the total — grey.
-            data-off={isUnconfirmed(i) || undefined}
-            aria-label={noPrice(i) ? t('price.add') : t('job.changePrice')}
-            onClick={(e) => {
-              e.stopPropagation();
-              openPrice(i);
-            }}
-          >
-            {noPrice(i) ? (
-              <>
-                <IconPlus size={15} stroke={2.6} aria-hidden />
-                {t('price.word')}
-              </>
-            ) : (
-              <Money fils={itemAmounts(i).gross} bare={phone} />
-            )}
-          </button>
-        ) : unpriced.includes(i) ? (
-          // No price yet (a part still to find): it cannot go to the customer like this.
-          <Text fw={700} c="orange.7" aria-label={t('qi.price')}>
-            ?
-          </Text>
-        ) : (
-          <Money fils={itemAmounts(i).gross} bare={phone} c={i.kind === 'discount' ? 'green.7' : i.approvalState === 'declined' ? 'dimmed' : undefined} />
-        )
-      }
-      // The grip is always there (the user's call, v0.17.2): a line is moved up or down without edit mode.
-      grip={
-        canPick(i) && lines.length > 1 ? (
-          <span className="sort-grip" aria-label={t('job.move')} {...sortGrip(i.id)}>
-            <IconMenu2 size={18} stroke={1.8} aria-hidden />
-          </span>
-        ) : undefined
-      }
-      onClick={
-        picking
-          ? canPick(i)
-            ? () => togglePick(i.id)
-            : undefined
-          : i.approvalState === 'declined'
-          ? binRestore
-            ? () => setBinOpen(true)
-            : undefined
-          : !editable
-          ? undefined
-          : i.kind === 'discount'
-            ? () => setDiscountOpen(true)
-            : i.approvalState === 'draft'
-              ? () => setSheet({ kind: sheetKind(i), item: i })
-              : () => setAct(i)
-      }
+      marked={marked}
+      ask={ask}
+      editable={editable}
+      binRestore={binRestore}
+      invoiced={!!inv}
+      gripOn={lines.length > 1}
+      who={whoNote(i)}
+      stock={stockOf(i)}
+      make={b.vehicle.make}
+      docLang={docLang}
+      lang={lang}
+      phone={phone}
+      api={lineApi}
     />
   );
 

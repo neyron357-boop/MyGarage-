@@ -202,6 +202,34 @@ export const notifyAi = notify;
 
 /** One question at a time about one car or one line. */
 const asking = new Set<string>();
+
+/**
+ * Names looked at before: what was typed → the line that holds the answer (step 2 of `aiFixPartName`). v1.65: it walked every
+ * line of the garage with a filter for each line added — a cursor over thousands of records on the phone, the lines' table held
+ * while the next line waited to be written. Now one read of the lines, once, and what this device puts right after it.
+ */
+type Looked = Pick<OrderItem, 'id' | 'aiName' | 'titleEn' | 'titleRu'>;
+let looked: { db: string; names: Promise<Map<string, Looked>> } | undefined;
+function lookedAt(): Promise<Map<string, Looked>> {
+  if (looked?.db === db.name) return looked.names;
+  const names = db.items.toArray().then((all) => {
+    const m = new Map<string, Looked>();
+    for (const i of all) if (i.kind !== 'discount' && i.aiName?.from && !m.has(i.aiName.from)) m.set(i.aiName.from, { id: i.id, aiName: i.aiName, titleEn: i.titleEn, titleRu: i.titleRu });
+    return m;
+  });
+  const here = { db: db.name, names };
+  looked = here;
+  names.catch(() => {
+    if (looked === here) looked = undefined;
+  });
+  return names;
+}
+/** A name this device put right (or kept as typed): the next line typed so takes it without reading every line. */
+function lookedNow(i: Looked): void {
+  const from = i.aiName?.from;
+  if (!from || looked?.db !== db.name) return;
+  void looked.names.then((m) => void m.set(from, i)).catch(() => undefined);
+}
 async function once<T>(key: string, fn: () => Promise<T>): Promise<T | undefined> {
   if (asking.has(key)) return undefined;
   asking.add(key);
@@ -355,7 +383,8 @@ export function aiFixPartName(itemId: string, { quiet = false }: { quiet?: boole
     }
     // 2. A line typed exactly the same before, already looked at: its answer again.
     if (!fix) {
-      const memo = await db.items.filter((i) => i.id !== itemId && i.kind !== 'discount' && i.aiName?.from === typed).first();
+      const seen = (await lookedAt()).get(typed);
+      const memo = seen && seen.id !== itemId ? seen : undefined;
       if (memo?.aiName) {
         fix = {};
         if (memo.aiName.to && memo.aiName.to !== was) fix.title = memo.aiName.to;
@@ -395,6 +424,7 @@ export function aiFixPartName(itemId: string, { quiet = false }: { quiet?: boole
     if (fix.title) patch[russian ? 'titleRu' : 'titleEn'] = fix.title;
     if (fix.english) patch.titleEn = fix.english;
     await db.items.update(itemId, patch);
+    lookedNow({ id: itemId, aiName: patch.aiName, titleEn: patch.titleEn ?? now.titleEn, titleRu: patch.titleRu ?? now.titleRu });
     // The part's name put right — the labour charge says it so (v0.80). A part that is work after all (v0.91.7) — the
     // labour line follows the parts (it comes with the first part, a line of its own without any goes).
     if (patch.kind === 'part') await ensureLabourLine(now.orderId);
@@ -412,7 +442,9 @@ export function aiFixPartName(itemId: string, { quiet = false }: { quiet?: boole
           const cur = await db.items.get(itemId);
           if (!cur || cur.approvalState !== 'draft') return;
           // The name as typed comes back — and is not asked about again.
-          await db.items.update(itemId, { titleRu: before.titleRu, titleEn: before.titleEn, aiName: { from: typed, to: typed, at: nowIso() } });
+          const aiName = { from: typed, to: typed, at: nowIso() };
+          await db.items.update(itemId, { titleRu: before.titleRu, titleEn: before.titleEn, aiName });
+          lookedNow({ id: itemId, aiName, titleEn: before.titleEn, titleRu: before.titleRu });
           await syncLabourNames(cur.orderId);
         },
       });

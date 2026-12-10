@@ -280,6 +280,9 @@ export function LineSheet({
   const priced = { ...priceFromEntered(own ? 0 : price ?? 0, taxRate, mode), vatRateBp: rateFor(mode, taxRate) };
   const lineTotal = price && !own ? itemAmounts({ kind: lineKind, qty: lineQty, ...priced, lineOff: cleanOff(off) } as OrderItem) : undefined;
   const save = async (next = false) => {
+    // v1.65: saved — the card goes at once, the line follows a moment later (the writes and what comes after them — the labour
+    // line, its name, the job's step — kept the card over the job, its button spinning, ~1 s at CPU ×4). An error says itself.
+    if (!next) onClose();
     return run(async () => {
       const typed = lineName(title.trim());
       // A typed name goes where its letters belong (Cyrillic → Russian title), whatever the documents' language.
@@ -318,7 +321,9 @@ export function LineSheet({
       // A part saved: the garage's AI looks at its name (v0.48) — in the background.
       // Every line's name looked at, and the labour charge said by the parts (v0.86).
       if (itemId) aiAfterLine(itemId);
-      if (!next || !itemId) return onClose();
+      // (closed already — a second close now would shut a sheet opened since)
+      if (!next) return;
+      if (!itemId) return onClose();
       // The next one: the sheet empty again, the keyboard still up in the name.
       setAdded((a) => [...a, { id: itemId!, title: typed }]);
       fill();
@@ -396,6 +401,10 @@ export function LineSheet({
     setCats(false);
   }, [opened, item]);
   const toggleOpt = (o: 'vat' | 'off') => (haptic('selection'), setOpt((x) => (x === o ? null : o)));
+  // v1.65: its three ways made once the VAT pill is first opened — a segmented control measures itself as it is made, and made
+  // folded with the card it laid the page out again inside the card's opening frame.
+  const vatSeen = useRef(false);
+  if (opt === 'vat') vatSeen.current = true;
   // Several: the figures typed are per one — said under the columns' names.
   const many = counts && (qty ?? 1) > 1;
   const cell = (key: string) => sum?.cells.find((c) => c.key === key);
@@ -497,6 +506,8 @@ export function LineSheet({
               <Autocomplete
                 // v1.06.2: the name is the card's title — set as one
                 classNames={{ input: 'line-name-input' }}
+                // v1.65: its list made when it opens — kept mounted (Mantine's default) it measured where to stand in the card's opening frame
+                comboboxProps={{ shadow: 'lg', radius: 'lg', keepMounted: false }}
                 aria-label={nameLabel}
                 placeholder={service ? t('qi.servicePlaceholder') : kind === 'labor' ? t('qi.workPlaceholder') : t('qi.partPlaceholder')}
                 data={names}
@@ -674,6 +685,7 @@ export function LineSheet({
             </div>
             <Fold open={opt === 'vat'}>
               <div className="ios-row line-opt-row">
+                {vatSeen.current && (
                 <SegmentedControl
                   fullWidth
                   value={mode}
@@ -682,6 +694,7 @@ export function LineSheet({
                   data={(['add', 'incl', 'none'] as const).map((m) => ({ value: m, label: t(`item.vatShort.${m}`, { rate }) }))}
                   style={{ flex: 1 }}
                 />
+                )}
               </div>
             </Fold>
             <Fold open={opt === 'off'}>

@@ -11,6 +11,7 @@ import { signed } from '../domain/signature';
 import { queueWa } from './waOutbox';
 import { resolveSupplierWa } from './supplierWa';
 import { getSettings } from './settings';
+import { wholeTable } from './tableCache';
 
 /*
  * The price book (v0.91.7, the owner: «автосбор цен и автоформирование прайс-листов исходя из ответов поставщиков… записывать
@@ -70,7 +71,8 @@ export interface PriceBook {
 
 /** The book as the screen shows it: by part, the makes it has, the suppliers by id. */
 export async function loadPriceBook(opts: { query?: string; make?: string } = {}): Promise<PriceBook> {
-  const [points, sups] = await Promise.all([db.priceBook.toArray(), db.suppliers.toArray()]);
+  // v1.65: kept in memory until they change (services/tableCache.ts) — read whole after every part added, thousands of records
+  const [points, sups] = await Promise.all([wholeTable(db.priceBook), wholeTable(db.suppliers)]);
   return { groups: groupPrices(points, opts), makes: bookMakes(points), suppliers: new Map(sups.map((s) => [s.id, s])), total: points.length };
 }
 

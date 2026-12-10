@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { ImmutableError } from '../db/db';
 import type { Lang } from '../domain/types';
 import { AppError } from '../services/errors';
-import { loadOrderBundle, seenBundle } from '../services/orders';
+import { loadOrderBundle, seenBundle, watchSeen } from '../services/orders';
 import { getSettings } from '../services/settings';
 import { isDbLost, reopenForDb } from './dbLost';
 import { haptic } from './haptics';
@@ -66,11 +66,20 @@ export function useScreenLiveQuery<T>(query: () => Promise<T> | T, deps: unknown
 }
 const ALWAYS_FRONT = { front: () => true, wakes: () => 0, watch: () => () => {} };
 
+/**
+ * The job whole, as its screen shows it: what was read a moment ago (by the board, by the last visit) at once, the live read after.
+ *
+ * v1.65 (the deep pass over adding a line): Dexie's live query drops a read that a write came in the middle of and starts again —
+ * a line added writes four or five times in a row (the line, the labour line, its place, its name, the AI's name), and the new
+ * line stood off the screen until a read after the last of them finished. Now the live read only hears the job's changes and
+ * reads it; every read of the job that finished — its own, a dropped one, a service's — is kept (services/orders.ts `seen`, the
+ * one started last wins) and shown from there, while the screen is in front.
+ */
 export function useOrderBundle(orderId: string | undefined) {
-  const live = useScreenLiveQuery(() => (orderId ? loadOrderBundle(orderId) : undefined), [orderId]);
-  // What was read a moment ago (by the board, by the last visit) shows at once; the live read follows.
-  if (live && live.order.id === orderId) return live;
-  return orderId ? seenBundle(orderId) : undefined;
+  const screen = useScreen() ?? ALWAYS_FRONT;
+  useScreenLiveQuery(async () => (orderId ? ((await loadOrderBundle(orderId)) ? 1 : 0) : 0), [orderId]);
+  const watch = useCallback((changed: () => void) => (orderId ? watchSeen(orderId, () => void (screen.front() && changed())) : () => {}), [orderId, screen]);
+  return useSyncExternalStore(watch, () => (orderId ? seenBundle(orderId) : undefined));
 }
 
 /** Translate any thrown error into a user message. */

@@ -8,6 +8,7 @@ import { whatJobHolds, whyJobStays, type DeleteBlock } from '../domain/deletion'
 import { orderDue } from '../domain/debts';
 import { activeInvoice, reissueDue } from '../domain/invoice';
 import { byPosition } from '../domain/items';
+import { keepParts } from '../domain/keepSame';
 import { lockedMonthOf } from '../domain/monthLock';
 import { checkTransition, isBackward, type StageContext } from '../domain/stages';
 import type {
@@ -259,20 +260,54 @@ export interface OrderBundle {
  * (no empty frame while the database answers); the live read follows and replaces it.
  */
 const seen = new Map<string, OrderBundle>();
+/**
+ * v1.65: reads are numbered as they start, and a job keeps the newest read that finished — one started earlier and finished
+ * later is not kept over it. The job's screen shows what is kept (ui/hooks.ts `useOrderBundle`), told by `watchSeen`.
+ */
+let reads = 0;
+const seenFrom = new Map<string, number>();
+const watchers = new Map<string, Set<() => void>>();
 export function seenBundle(orderId: string): OrderBundle | undefined {
   return seen.get(orderId);
 }
-function remember(b: OrderBundle): OrderBundle {
-  seen.delete(b.order.id);
-  seen.set(b.order.id, b);
-  if (seen.size > 80) seen.delete(seen.keys().next().value as string);
+/** Told when a newer read of the job is kept (or the job is gone). Returns the way to stop. */
+export function watchSeen(orderId: string, f: () => void): () => void {
+  let set = watchers.get(orderId);
+  if (!set) watchers.set(orderId, (set = new Set()));
+  set.add(f);
+  return () => {
+    set.delete(f);
+    if (!set.size) watchers.delete(orderId);
+  };
+}
+const tell = (orderId: string) => watchers.get(orderId)?.forEach((f) => f());
+function remember(read: OrderBundle, from: number): OrderBundle {
+  const id = read.order.id;
+  const was = seen.get(id);
+  // v1.65: what did not change since the last read — the same objects (domain/keepSame.ts): the job's screen draws again only
+  // the lines that changed, and nothing when nothing did.
+  const b = keepParts(was, read);
+  if ((seenFrom.get(id) ?? 0) > from) return b;
+  seen.delete(id);
+  seen.set(id, b);
+  seenFrom.set(id, from);
+  if (seen.size > 80) {
+    const old = seen.keys().next().value as string;
+    seen.delete(old);
+    seenFrom.delete(old);
+  }
+  if (b !== was) tell(id);
   return b;
 }
 
 export async function loadOrderBundle(orderId: string): Promise<OrderBundle | undefined> {
+  const from = ++reads;
   const order = await db.orders.get(orderId);
   if (!order) {
-    seen.delete(orderId);
+    if ((seenFrom.get(orderId) ?? 0) < from) {
+      seenFrom.set(orderId, from);
+      if (seen.delete(orderId)) tell(orderId);
+    }
     return undefined;
   }
   const [customer, vehicle, items, versions, decisions, inspections, payments, invoices, debts, events, messages, incidents, claims, settings, notes] =
@@ -303,7 +338,10 @@ export async function loadOrderBundle(orderId: string): Promise<OrderBundle | un
   const ownerIds = [orderId, ...inspIds, ...items.map((i) => i.id), ...versions.map((v) => v.id), ...debts.map((d) => d.id)];
   const [marks, media, mechanic] = await Promise.all([
     inspIds.length ? db.damageMarks.where('inspectionId').anyOf(inspIds).toArray() : Promise.resolve([] as DamageMark[]),
-    db.media.where('ownerId').anyOf(ownerIds).sortBy('createdAt'),
+    // v1.65: a request an owner, all at once — `anyOf` walked one cursor owner by owner (the job, each of its lines, versions):
+    // each step waited for the page's thread, and with the screen drawing a line just added it took 0.5–0.7 s at CPU ×4, the
+    // new line kept off the screen until it ended. The same records in the same order.
+    whereAnyOf(db.media, 'ownerId', ownerIds).then((list) => sortedBy(list, 'createdAt')),
     order.mechanicId ? db.employees.get(order.mechanicId) : Promise.resolve(undefined),
   ]);
   return remember({
@@ -327,7 +365,7 @@ export async function loadOrderBundle(orderId: string): Promise<OrderBundle | un
     claims,
     notes,
     settings,
-  });
+  }, from);
 }
 
 /**
@@ -339,6 +377,7 @@ export async function loadOrderBundle(orderId: string): Promise<OrderBundle | un
  */
 export async function loadOrderBundles(orders: Order[]): Promise<(OrderBundle | undefined)[]> {
   if (!orders.length) return [];
+  const from = ++reads;
   const ids = orders.map((o) => o.id);
   // A job's lines, journal, messages and notes — many records each: a request a job (v1.61.1, the owner's shift of 09/12: the
   // board waited 1.3–2.8 s at every start on the iPhone, 69 open jobs; one cursor walks such a table record by record — v0.37,
@@ -423,7 +462,7 @@ export async function loadOrderBundles(orders: Order[]): Promise<(OrderBundle | 
       claims: claims.get(id) ?? [],
       notes: sortedBy(notes.get(id) ?? [], 'createdAt'),
       settings,
-    });
+    }, from);
   });
 }
 
@@ -500,7 +539,7 @@ export function prefetchBundle(orderId: string): void {
 }
 
 /** What the job still owes — the one sum everywhere (the job, the board's "Debts", "Money → Debts"): `orderDue`. */
-export function bundleAmountDue(b: OrderBundle): number {
+export function bundleAmountDue(b: Pick<OrderBundle, 'order' | 'items' | 'invoices' | 'payments'>): number {
   return orderDue(b.order, b.items, b.invoices, b.payments);
 }
 

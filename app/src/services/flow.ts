@@ -24,7 +24,7 @@ import { bundleAmountDue, changeStage, loadOrderBundle, logEvent, stageContext, 
  */
 
 /** Where the job stands now: the one thing to do with it. */
-export function phaseOf(b: OrderBundle): Phase {
+export function phaseOf(b: StepFacts): Phase {
   return jobPhase({ order: b.order, items: b.items, invoices: b.invoices, dueFils: bundleAmountDue(b), consent: consentOf(b.customer) });
 }
 
@@ -44,6 +44,28 @@ export function statusOf(b: OrderBundle, now = nowIso()): JobStatus {
     consent: consentOf(b.customer),
     now,
   });
+}
+
+/** What the job's step is read from: the job, its lines, invoices, payments and its customer. */
+type StepFacts = Pick<OrderBundle, 'order' | 'customer' | 'items' | 'invoices' | 'payments'>;
+
+/**
+ * Only what the step is read from (v1.65, the deep pass over adding a line): `syncStage` read the whole job — seventeen tables,
+ * `loadOrderBundle` — after every line added, priced, agreed or done, beside the job's screen reading it whole again. The same
+ * records in the same order; a job without its customer or its car is not moved, as before.
+ */
+async function stepFacts(orderId: string): Promise<StepFacts | undefined> {
+  const order = await db.orders.get(orderId);
+  if (!order) return undefined;
+  const [customer, vehicle, items, invoices, payments] = await Promise.all([
+    db.customers.get(order.customerId),
+    db.vehicles.get(order.vehicleId),
+    db.items.where('orderId').equals(orderId).sortBy('createdAt').then((list) => list.sort(byPosition)),
+    db.invoices.where('orderId').equals(orderId).sortBy('issuedAt'),
+    db.payments.where('orderId').equals(orderId).sortBy('receivedAt'),
+  ]);
+  if (!customer || !vehicle) return undefined;
+  return { order, customer, items, invoices, payments };
 }
 
 async function hop(orderId: string, to: Stage): Promise<boolean> {
@@ -74,7 +96,7 @@ export async function settleGroups(orderId: string): Promise<void> {
 export async function syncStage(orderId: string): Promise<void> {
   await settleGroups(orderId);
   for (let n = 0; n < 5; n++) {
-    const b = await loadOrderBundle(orderId);
+    const b = await stepFacts(orderId);
     if (!b) return;
     const want = flowStage(b.order.stage, phaseOf(b), partsReady(b.items));
     if (!want) return;

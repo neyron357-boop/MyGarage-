@@ -9,8 +9,9 @@ import { settleLabour } from './labourLine';
  * the lines and priced by the garage's history while nobody typed its price (services/labourLine.ts).
  */
 export async function syncLabourNames(orderId: string): Promise<void> {
-  await settleLabour(orderId);
-  const [order, items] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray()]);
+  // v1.65: as `settleLabour` read them, when it changed nothing — not read again
+  const read = await settleLabour(orderId);
+  const [order, items] = read ? [read.order, read.items] : await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray()]);
   // v1.45 (#40): each group's labour charge named by its own parts.
   for (const lines of order ? linesByGroup(order, items) : [items]) for (const r of labourRenames(lines)) await db.items.update(r.id, r.patch);
 }

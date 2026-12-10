@@ -10,6 +10,7 @@ import { updateItem } from './estimate';
 import { syncStage } from './flow';
 import { logEvent } from './orders';
 import { getSettings } from './settings';
+import { wholeTable } from './tableCache';
 
 /*
  * The garage's own stock (v1.24, domain/stock.ts): the only writer of `stock` and of a line's `fromStock`. A part comes onto the
@@ -142,7 +143,7 @@ export async function stockLefts(parts: StockPart[]): Promise<Map<string, number
 
 /** A job's lines that want a part the shelf has: the stock parts that fit each (the surest first). Nothing for a closed job. */
 export async function stockForJob(orderId: string): Promise<Map<string, StockFit[]>> {
-  const stock = (await db.stock.toArray()).filter((p) => !p.goneAt);
+  const stock = (await wholeTable(db.stock)).filter((p) => !p.goneAt);
   if (!stock.length) return new Map();
   const order = await db.orders.get(orderId);
   if (!order || order.stage === 'closed' || order.stage === 'cancelled') return new Map();

@@ -5587,7 +5587,7 @@ html.desk .mantine-Notifications-root[data-position^='bottom'] {
   bottom: 24px !important;
 }
 /* A sheet is up (its main button is at the bottom): the banner goes to the top — at the bottom it lay over «Выписать инвойс». */
-html:not(.desk) body[data-scroll-locked] .mantine-Notifications-root[data-position^='bottom'] {
+html:not(.desk) body[data-sheet-up] .mantine-Notifications-root[data-position^='bottom'] {
   bottom: auto !important;
   top: calc(env(safe-area-inset-top, 0px) + 8px) !important;
   /* … clear of the sheet's «×» on the right (audit З31). */

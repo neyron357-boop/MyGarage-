@@ -37,10 +37,19 @@ const partsOf = (items: OrderItem[]) =>
 
 let history: { key: string; at: number; jobs: LabourJob[]; words?: string } | undefined;
 
-/** The garage's earlier jobs with a labour charge and parts (read again when the lines or jobs changed, else a minute). */
-async function labourHistory(): Promise<LabourJob[]> {
-  const key = `${db.name}|${await db.items.count()}|${await db.orders.count()}`;
-  if (history && history.key === key && Date.now() - history.at < 60_000) return history.jobs;
+/** How long the garage's history is kept when nothing was added to or taken from it (a price changed elsewhere). */
+const HISTORY_MS = 5 * 60_000;
+
+/**
+ * The garage's earlier jobs with a labour charge and parts (read again when the lines or jobs changed, else in five minutes).
+ * v1.65: for a job, its own lines are not counted in what "changed" — they are not its history (`labourGuess` leaves its job
+ * out), and each part added to a job with the app's labour line read every line, job and car of the garage again (thousands
+ * of records on the phone's main thread, at every line).
+ */
+async function labourHistory(orderId = ''): Promise<LabourJob[]> {
+  const [allLines, allJobs, own] = await Promise.all([db.items.count(), db.orders.count(), orderId ? db.items.where('orderId').equals(orderId).count() : 0]);
+  const key = `${db.name}|${orderId}|${allLines - own}|${allJobs}`;
+  if (history && history.key === key && Date.now() - history.at < HISTORY_MS) return history.jobs;
   const [items, orders, vehicles] = await Promise.all([db.items.toArray(), db.orders.toArray(), db.vehicles.toArray()]);
   const cars = new Map(vehicles.map((v) => [v.id, v]));
   const byJob = new Map<string, OrderItem[]>();
@@ -141,17 +150,26 @@ export async function placeLabourLast(orderId: string): Promise<void> {
  * app's own, untouched, goes when the parts it was for have all gone, or work of the job's own came (that carries the
  * labour). Not on a closed job or after the invoice.
  */
-export async function settleLabour(orderId: string): Promise<void> {
+export async function settleLabour(orderId: string): Promise<LabourRead | undefined> {
   const [order, all, invoices] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray(), db.invoices.where('orderId').equals(orderId).toArray()]);
-  if (!order || order.stage === 'closed' || order.stage === 'cancelled' || activeInvoice(invoices)) return;
+  if (!order || order.stage === 'closed' || order.stage === 'cancelled' || activeInvoice(invoices)) return { order, items: all };
   // Each group its own labour charge (v1.45, #40): the rules below on its lines, as if it were the job's.
-  for (const items of linesByGroup(order, all)) await settleIn(order, items);
+  let wrote = false;
+  for (const items of linesByGroup(order, all)) if (await settleIn(order, items)) wrote = true;
+  return wrote ? undefined : { order, items: all };
 }
 
-async function settleIn(order: Order, items: OrderItem[]): Promise<void> {
+/** The job and its lines as `settleLabour` read them, when it changed nothing (v1.65: `syncLabourNames` read them again). */
+export interface LabourRead {
+  order?: Order;
+  items: OrderItem[];
+}
+
+/** True — it changed the lines. */
+async function settleIn(order: Order, items: OrderItem[]): Promise<boolean> {
   const orderId = order.id;
   const charges = items.filter(isCharge);
-  if (!charges.length) return;
+  if (!charges.length) return false;
   const parts = partsOf(items);
 
   // Its own line, nobody's work in it, the parts gone or the job's own work come: off again (as it came).
@@ -165,15 +183,16 @@ async function settleIn(order: Order, items: OrderItem[]): Promise<void> {
       await db.orders.update(orderId, { removedLines: withRemoved((await db.orders.get(orderId)) ?? order, [kept as OrderItem], nowIso()) });
     });
     goneListeners.forEach((f) => f(orderId, lone.id));
-    return;
+    return true;
   }
 
   // Its price from the history, while it is the history's.
-  if (!lone || lone.approvalState !== 'draft' || (lone.qty || 1) !== 1 || lone.lineOff || !byHistory(lone) || !parts.length) return;
+  if (!lone || lone.approvalState !== 'draft' || (lone.qty || 1) !== 1 || lone.lineOff || !byHistory(lone) || !parts.length) return false;
   const settings = await getSettings();
   const rate = lone.vatRateBp ?? settings.vatRateBp;
   const vehicle = await db.vehicles.get(order.vehicleId);
-  const guess = labourGuess(parts, await labourHistory(), { orderId, vehicleId: order.vehicleId, customerId: order.customerId, make: vehicle?.make, model: vehicle?.model }, rate, settings.pricesIncludeVat);
-  if (!guess || (guess.fils === lone.unitPriceFils && guess.gross === lone.unitGrossFils)) return;
+  const guess = labourGuess(parts, await labourHistory(orderId), { orderId, vehicleId: order.vehicleId, customerId: order.customerId, make: vehicle?.make, model: vehicle?.model }, rate, settings.pricesIncludeVat);
+  if (!guess || (guess.fils === lone.unitPriceFils && guess.gross === lone.unitGrossFils)) return false;
   await db.items.update(lone.id, { unitPriceFils: guess.fils, unitGrossFils: guess.gross, labourGuess: guess });
+  return true;
 }

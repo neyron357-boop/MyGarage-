@@ -1163,7 +1163,7 @@ html.desk[data-mantine-color-scheme='dark'] .desk-nav-item[data-active] {
 }
 /* With a sheet up it stands at the top — centred now, between equal margins (it sat 6 pt from the left, 65 pt from the
    right), clear of the sheet's «×». */
-html:not(.desk) body[data-scroll-locked] .mantine-Notifications-root[data-position^='bottom'] {
+html:not(.desk) body[data-sheet-up] .mantine-Notifications-root[data-position^='bottom'] {
   left: 60px !important;
   right: 60px !important;
 }
