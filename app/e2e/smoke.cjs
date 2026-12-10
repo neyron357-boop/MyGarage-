@@ -115,8 +115,13 @@ async function launchBrowser() {
   }
   const front = (sel) => page.locator(`.screen[data-role="top"] ${sel}, .page-shell ${sel}`);
   // Screens slide in (View Transitions): wait for that and any other animation before the picture.
-  // (Only animations that run in time: one tied to a scroll — the glow under the title — never finishes.)
-  const settled = () => page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.timeline === document.timeline).map((a) => a.finished.catch(() => undefined)))).catch(() => undefined);
+  // (Only animations that run in time: one tied to a scroll — the glow under the title — never finishes; nor does one that repeats
+  // for good — a skeleton's shimmer, a recording's pulse: waited for, the picture never came — v1.66.1, the run hung, then the page
+  // crashed.)
+  const settled = () =>
+    page
+      .evaluate(() => Promise.all(document.getAnimations().filter((a) => a.timeline === document.timeline && a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => undefined))))
+      .catch(() => undefined);
   let unpaidJob = '';
   const shot = async (n, full = false) => {
     await settled();
@@ -3632,6 +3637,10 @@ async function launchBrowser() {
       const { deleteJob } = await import('/src/services/orders.ts');
       for (const o of await db.orders.where('vehicleId').equals(v).toArray()) await deleteJob(o.id, { withRecords: true });
     }, made.vehicleId);
+    // v1.66.1: the open screen of the job just deleted says so — not the loading skeleton for good (v1.65: its shimmer never ended,
+    // the next step's picture waited for it and the page crashed).
+    await front('.empty-state').filter({ hasText: 'Не найдено' }).waitFor();
+    if (await front('.skeleton-page').count()) throw new Error('the deleted job’s screen is still loading');
   });
   await step('v0.66: the catalogues by the car’s VIN — a Honda built in Japan: EMEX DWC first, then catcar; EMEX and EXIST open on its VIN (links only — v0.85: no «Найден по VIN», no fitment)', async () => {
     const dlg = page.getByRole('dialog');

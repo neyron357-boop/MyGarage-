@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { ImmutableError } from '../db/db';
 import type { Lang } from '../domain/types';
 import { AppError } from '../services/errors';
-import { loadOrderBundle, seenBundle, watchSeen } from '../services/orders';
+import { loadOrderBundle, seenBundle, watchSeen, type OrderBundle } from '../services/orders';
 import { getSettings } from '../services/settings';
 import { isDbLost, reopenForDb } from './dbLost';
 import { haptic } from './haptics';
@@ -74,12 +74,18 @@ const ALWAYS_FRONT = { front: () => true, wakes: () => 0, watch: () => () => {} 
  * line stood off the screen until a read after the last of them finished. Now the live read only hears the job's changes and
  * reads it; every read of the job that finished — its own, a dropped one, a service's — is kept (services/orders.ts `seen`, the
  * one started last wins) and shown from there, while the screen is in front.
+ *
+ * `undefined` — not read yet (the screen's skeleton); `null` — read, and there is no such job (v1.66.1: deleted on this
+ * device or another while its screen was open, a link to a job that is no more). v1.65 gave `undefined` for good then: the
+ * deleted job's screen, kept in the stack under the next one, shimmered its skeleton forever (an animation that never ends —
+ * the e2e smoke waited for it and hung, then the page crashed).
  */
-export function useOrderBundle(orderId: string | undefined) {
+export function useOrderBundle(orderId: string | undefined): OrderBundle | null | undefined {
   const screen = useScreen() ?? ALWAYS_FRONT;
-  useScreenLiveQuery(async () => (orderId ? ((await loadOrderBundle(orderId)) ? 1 : 0) : 0), [orderId]);
+  const there = useScreenLiveQuery(async () => (orderId ? ((await loadOrderBundle(orderId)) ? 1 : 0) : 0), [orderId]);
   const watch = useCallback((changed: () => void) => (orderId ? watchSeen(orderId, () => void (screen.front() && changed())) : () => {}), [orderId, screen]);
-  return useSyncExternalStore(watch, () => (orderId ? seenBundle(orderId) : undefined));
+  const b = useSyncExternalStore(watch, () => (orderId ? seenBundle(orderId) : undefined));
+  return b ?? (orderId && there === 0 ? null : undefined);
 }
 
 /** Translate any thrown error into a user message. */

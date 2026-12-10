@@ -1223,7 +1223,7 @@ export function JobPage() {
     { lang: b?.order.docLanguage ?? 'en', orderId: b?.order.id, vehicleId: b?.vehicle.id, customerId: b?.order.customerId, make: b?.vehicle.make, model: b?.vehicle.model, complaint: b?.order.complaint },
     !!b && !['closed', 'cancelled'].includes(b.order.stage) && !activeInvoice(b.invoices),
   );
-  const sv = useSendVersion(b);
+  const sv = useSendVersion(b ?? undefined);
   // v1.25: the staff who work on the cars (a washer, a manager are staff, not a job's mechanics) — and whoever is on it.
   const crewIds = b ? mechanicsOf(b.order).join(',') : '';
   const mechanics = useScreenLiveQuery(() => jobCrew(crewIds ? crewIds.split(',') : []), [crewIds]) ?? [];
