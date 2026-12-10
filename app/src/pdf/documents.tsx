@@ -28,6 +28,7 @@ import arabicRegular from './fonts/MarkaziText-Regular.ttf?url';
 import { aed, AR_LABEL, BiLine, BlockLabel, Codes, COLOR, GarageFooter, GarageHeader, ItemsTable, PaidStamp, Sheet, SheetRunContext, Signatures, TitleBar, Totals, useAir, type DocRow, type Fit, type SheetRun } from './garage';
 import { tidyDetail } from '../domain/lineDetail';
 import { AdvicePage, adviceRows } from './advice';
+import { aedWords, receiptFigures } from '../domain/payReceipt';
 
 Font.registerHyphenationCallback((w) => [w]);
 
@@ -51,6 +52,7 @@ const AR_TITLE = {
   intake: 'تقرير استلام المركبة',
   handover: 'تقرير تسليم المركبة',
   receipt: 'إيصال استلام دفعة',
+  refund: 'إيصال استرداد',
   debt: 'إقرار بالمديونية',
   report: 'تقرير',
 };
@@ -745,22 +747,88 @@ export async function renderInvoice(invoiceId: string, paidAt?: string): Promise
   ));
 }
 
+/** A line of the receipt's sums: the words on the left, the sum on the right. */
+function SumRow({ en, ar, value, bold }: { en: string; ar: string; value: string; bold?: boolean }) {
+  return (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingVertical: 2.5, borderBottomWidth: 0.5, borderColor: COLOR.rowRule }}>
+      <BiLine en={en} ar={ar} bold={bold} mb={0} />
+      <Text style={{ fontSize: bold ? 10 : 9, fontWeight: bold ? 'bold' : 'normal' }}>{value}</Text>
+    </View>
+  );
+}
+
+/**
+ * A job payment's receipt (v1.67, the owner's note №50: «добавить кнопку скачивания квитанции платежа (receipt)»), as the garage's
+ * own documents (the tax invoice's header, title bar, English with Arabic): its number and day, whom it came from and the car, the
+ * sum in figures and in words, how and what for, where the invoice stood once it came (paid so far, left — PAID when nothing is),
+ * the signatures. Half a sheet (A5).
+ */
 export async function renderReceipt(paymentId: string): Promise<Blob> {
   const p = await db.payments.get(paymentId);
   if (!p) throw new Error('not found');
   const b = (await loadOrderBundle(p.orderId))!;
-  const lang = b.order.docLanguage;
-  const t = tFor(lang);
+  const refund = p.kind === 'refund';
+  const fig = receiptFigures(p, b.payments, b.invoices);
+  const head = b.settings;
+  const who = partyOf(b.customer);
+  const car = carShown(b.vehicle);
+  const forWhat = p.kind === 'prepayment' ? `Advance payment, job ${b.order.number}` : `${refund ? 'Refund, ' : ''}${fig.invoiceNumber ? `Tax Invoice ${fig.invoiceNumber}` : `job ${b.order.number}`}`;
+  const sign = (en: string, ar: string, capEn: string, capAr: string) => ({ en, ar, capEn, capAr });
   return render((fam) => (
     <Document title={p.receiptNumber}>
-      <Page size="A5" style={[s.page, { fontFamily: fam }]}>
-        <Header settings={b.settings} compact title={t('pdf.receiptTitle')} ar={AR_TITLE.receipt} sub={`${p.receiptNumber} · ${formatDateTime(p.receivedAt)}`} />
-        <Parties customer={b.customer} vehicle={b.vehicle} order={b.order} lang={lang} />
-        <View style={[s.box, { marginTop: 10 }]}>
-          <View style={s.between}><Text>{t(`payment.kind.${p.kind}`)} · {t(`payment.method.${p.method}`)}</Text><Text style={[s.bold, { fontSize: 13 }]}>{formatAed(p.amountFils, lang)}</Text></View>
-          {p.reference ? <Text>{t('payment.reference')}: {p.reference}</Text> : null}
+      <Page size="A5" style={{ fontFamily: fam, fontSize: 9, color: '#000', paddingTop: 26, paddingHorizontal: 26, paddingBottom: 26 }}>
+        <GarageHeader s={head} compact />
+        <TitleBar en={refund ? 'REFUND RECEIPT' : 'PAYMENT RECEIPT'} ar={refund ? AR_TITLE.refund : AR_TITLE.receipt} />
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 }}>
+          <View style={{ width: 178 }}>
+            <BiLine en="Receipt No." ar={AR_LABEL.receiptNumber} value={p.receiptNumber} bold />
+            <BiLine en="Date" ar={AR_LABEL.date} value={formatDocDate(p.receivedAt)} />
+            <BiLine en="Job No." ar={AR_LABEL.order} value={String(b.order.number)} />
+            {fig.invoiceNumber ? <BiLine en="Invoice No." ar={AR_LABEL.invoiceNumber} value={fig.invoiceNumber} /> : null}
+            {head.trn ? <BiLine en="TRN" ar={AR_LABEL.taxId} value={head.trn} /> : null}
+          </View>
+          <View style={{ width: 172, alignItems: 'flex-end' }}>
+            <BlockLabel en={refund ? 'PAID TO' : 'RECEIVED FROM'} ar={refund ? AR_LABEL.paidTo : AR_LABEL.receivedFrom} right />
+            <Text style={{ fontSize: 11, textAlign: 'right', marginBottom: 2 }}>{who.name || '—'}</Text>
+            {who.phone ? <Text style={{ fontSize: 9, marginBottom: 2 }}>{formatPhone(who.phone)}</Text> : null}
+            {who.trn ? <Text style={{ fontSize: 8.5, marginBottom: 2 }}>TRN: {who.trn}</Text> : null}
+            {car.name ? <Text style={{ fontSize: 9, marginTop: 2, marginBottom: 2, textAlign: 'right' }}>{car.name}</Text> : null}
+            {car.plate ? <BiLine right en="PLATE" ar={AR_LABEL.plate} value={car.plate} /> : null}
+          </View>
         </View>
-        <Footer settings={b.settings} lang={lang} />
+        {/* The sum, in figures and in words. */}
+        <View style={{ marginTop: 12, borderWidth: 0.8, borderColor: COLOR.boxRule, borderRadius: 4, paddingVertical: 8, paddingHorizontal: 10 }} wrap={false}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <BiLine en={refund ? 'Amount refunded' : 'Amount received'} ar={refund ? AR_LABEL.amountRefunded : AR_LABEL.amountReceived} bold mb={0} />
+            <Text style={{ fontSize: 16, fontWeight: 'bold' }}>{aed(p.amountFils)}</Text>
+          </View>
+          <View style={{ marginTop: 5 }}>
+            <BiLine en="The sum of" ar={AR_LABEL.sumOf} value={aedWords(p.amountFils)} mb={0} />
+          </View>
+        </View>
+        <View style={{ marginTop: 8 }}>
+          <BiLine en="Payment method" ar={AR_LABEL.paymentMethod} value={METHOD_EN[p.method]} />
+          {p.reference ? <BiLine en="Reference" ar={AR_LABEL.reference} value={p.reference} /> : null}
+          <BiLine en="For" ar={AR_LABEL.forWhat} value={forWhat} />
+        </View>
+        {/* Where the invoice stood once it came. */}
+        {fig.totalFils !== undefined && (
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginTop: 4 }} wrap={false}>
+            <View>{!refund && fig.dueFils === 0 ? <PaidStamp on={formatDate(p.receivedAt)} /> : null}</View>
+            <View style={{ width: 196 }}>
+              <SumRow en="Invoice total" ar={AR_LABEL.invoiceTotal} value={aed(fig.totalFils)} />
+              <SumRow en="Paid to date" ar={AR_LABEL.paidToDate} value={aed(fig.paidFils ?? 0)} />
+              <SumRow en="Balance due" ar={AR_LABEL.balanceDue} value={aed(fig.dueFils ?? 0)} bold />
+            </View>
+          </View>
+        )}
+        <Signatures
+          company={head.name}
+          customer={who.name}
+          left={sign('RECEIVED BY', AR_LABEL.receivedBy, 'Signature & Stamp', AR_LABEL.signStamp)}
+          right={sign(refund ? 'RECEIVED BY' : 'CUSTOMER', refund ? AR_LABEL.receivedBy : AR_LABEL.customer, 'Signature', AR_LABEL.signature)}
+        />
+        <GarageFooter s={head} />
       </Page>
     </Document>
   ));

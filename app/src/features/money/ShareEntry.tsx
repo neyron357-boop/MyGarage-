@@ -13,6 +13,7 @@ import { formatPlate } from '../../domain/plates';
 import { invoicePdf } from '../../services/documents';
 import { cardBlob, mediaBlob } from '../../services/media';
 import { paidSignatureOf } from '../../services/paidSign';
+import { onScanChoice, paperKindOf, paperPageBlob, scanChoice, type PaperKind } from '../../services/paperScan';
 import { proofsOf } from '../../services/proofs';
 import { copyText } from '../../ui/clipboard';
 import { haptic } from '../../ui/haptics';
@@ -43,10 +44,13 @@ export function ShareEntryButton({ entry, label }: { entry: LedgerEntry; label: 
       // The receiver's signature under a debt given back (v1.61): with the photos.
       entry.kind === 'out' ? paidSignatureOf(entry.id) : undefined,
     ]);
-    return { proofIds: proofs.map((m) => m.id), order, vehicle, customer, invoiceId: activeInvoice(invoices)?.id, signatureId: sig?.id };
+    return { proofIds: proofs.map((m) => m.id), proofKinds: proofs.map((m) => paperKindOf(m)) as (PaperKind | undefined)[], order, vehicle, customer, invoiceId: activeInvoice(invoices)?.id, signatureId: sig?.id };
   }, [entry.id, entry.orderId, entry.vehicleId, entry.customerId, entry.kind]);
   const [files, setFiles] = useState<File[]>();
-  const want = about ? [about.invoiceId ?? '', about.signatureId ?? '', ...about.proofIds].join('|') : undefined;
+  // «Скан» / «Фото» picked for a photo (v1.67) — its file follows.
+  const [picked, setPicked] = useState(0);
+  useEffect(() => onScanChoice(() => setPicked((n) => n + 1)), []);
+  const want = about ? [about.invoiceId ?? '', about.signatureId ?? '', ...about.proofIds.map((id) => `${id}:${scanChoice(id) ?? ''}`), picked].join('|') : undefined;
   useEffect(() => {
     if (!about) return;
     let alive = true;
@@ -58,8 +62,11 @@ export function ShareEntryButton({ entry, label }: { entry: LedgerEntry; label: 
         if (pdf) out.push(new File([pdf.blob], pdf.filename, { type: 'application/pdf' }));
       }
       for (const [n, id] of about.proofIds.entries()) {
-        const blob = await cardBlob(id).catch(() => undefined);
-        if (blob) out.push(new File([blob], `${entry.date}-${n + 1}.jpg`, { type: blob.type || 'image/jpeg' }));
+        // A paper — its scan (v1.67, note №51), as the sheet shows it; else the photo — both at a card's size (here, not brought).
+        const kind = about.proofKinds[n];
+        const scan = kind || scanChoice(id) ? await paperPageBlob(id, kind, 'card').catch(() => undefined) : undefined;
+        const blob = scan ?? (await cardBlob(id).catch(() => undefined));
+        if (blob) out.push(new File([blob], `${entry.date}-${n + 1}${scan ? '-scan' : ''}.jpg`, { type: blob.type || 'image/jpeg' }));
       }
       if (about.signatureId) {
         const blob = await mediaBlob(about.signatureId).catch(() => undefined);

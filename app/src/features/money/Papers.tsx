@@ -19,7 +19,7 @@ import { haptic } from '../../ui/haptics';
 import { useAction, useScreenLiveQuery } from '../../ui/hooks';
 import { LiveCamera } from '../../ui/LiveCamera';
 import { useMoreRows } from '../../ui/moreRows';
-import { PhotoViewer } from '../../ui/PhotoViewer';
+import { PaperImage, PaperViewer } from '../../ui/PaperImage';
 import { SupplierSheet } from '../parts/Suppliers';
 
 /*
@@ -258,7 +258,8 @@ function PaperSheet({ id, onClose }: { id: string | null; onClose: () => void })
                 PDF
               </span>
             ) : (
-              <MediaImage id={p.mediaId} card h={220} radius="md" />
+              // As a scan (v1.67, note №51): the paper flat and white.
+              <PaperImage id={p.mediaId} kind="sure" card h={220} radius="md" />
             )}
           </button>
           {doubts.length > 0 && p.state === 'look' && (
@@ -352,7 +353,15 @@ function PaperSheet({ id, onClose }: { id: string | null; onClose: () => void })
           </Stack>
         </Stack>
       )}
-      {view && p && <PhotoViewer items={[{ id: p.mediaId, title: d?.supplier?.name ?? p.vendor }]} index={0} onIndex={() => undefined} onClose={() => setView(false)} />}
+      {view && p && (
+        <PaperViewer
+          photos={[{ id: p.mediaId, kind: 'sure', title: d?.supplier?.name ?? p.vendor }]}
+          index={0}
+          onIndex={() => undefined}
+          onClose={() => setView(false)}
+          title={['Scan', d?.supplier?.name ?? p.vendor, p.date].filter(Boolean).join(' - ')}
+        />
+      )}
       <SupplierPick
         opened={picking}
         vendor={p?.vendor}

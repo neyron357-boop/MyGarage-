@@ -14571,3 +14571,33 @@ html.desk .wa-mine-send {
     animation: none;
   }
 }
+
+/* A paper shown as its scan (v1.67, the owner's note №51 — ui/PaperImage.tsx): white like paper, a hairline round it; a tile shows
+   the page from its top (where the seller and the number are), a card the whole page at its own shape. */
+.paper-scan {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+}
+.paper-scan > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+.paper-scan[data-card] {
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+.paper-scan[data-card] > img {
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+}
+.strip-tile > .paper-scan {
+  position: absolute;
+  inset: 0;
+}

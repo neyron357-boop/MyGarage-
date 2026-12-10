@@ -1,7 +1,7 @@
 import { ActionIcon, Box, Button, Group, Modal, Stack, Text, TextInput, ThemeIcon, UnstyledButton } from '@mantine/core';
 import { BossSend } from './BossSend';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { IconArrowDownLeft, IconArrowUpRight, IconBook2, IconCash, IconCheck, IconCreditCard, IconLock, IconPaperclip, IconPencil, IconTrash, IconUserDollar } from '@tabler/icons-react';
+import { IconArrowDownLeft, IconArrowUpRight, IconBook2, IconCash, IconCheck, IconCreditCard, IconLock, IconPaperclip, IconPencil, IconReceipt, IconTrash, IconUserDollar } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -12,6 +12,7 @@ import { moved, noteBesides, periodTotals, type LedgerEntry, type Purse } from '
 import { formatAed } from '../../domain/money';
 import type { ExpenseCategory } from '../../domain/types';
 import { companyDebtOf, debtPaymentHistory, debtPaymentParts } from '../../services/debts';
+import { receiptPdf, viewPdf } from '../../services/documents';
 import { removeEntry, restoreEntry, updateEntry, type EntryPatch } from '../../services/entries';
 import { loadLedger, setOpeningBalances, updateExpense, updateIncome, type Links } from '../../services/ledger';
 import { proofIndex } from '../../services/proofs';
@@ -394,7 +395,18 @@ export function EntryDetails({
         {/* To the boss's WhatsApp by hand (v0.81): an expense on a job — a scanned one only so. */}
         {live && entry.source === 'expense' && <BossSend expenseId={entry.id} />}
         {/* To the owner (v0.68): what it was, its photos and — money for a job — the job's invoice. */}
-        {entry.source !== 'closing' && <ShareEntryButton entry={entry} label={label} />}
+        {/* A job's payment — its receipt beside it (v1.67, note №50: «добавить кнопку скачивания квитанции платежа (receipt)»): the
+            PDF in the app's viewer — share, save, print. */}
+        {entry.source === 'payment' ? (
+          <Group grow gap="sm" wrap="nowrap">
+            <Button variant="light" leftSection={<IconReceipt size={18} />} data-payment-receipt onClick={() => viewPdf(receiptPdf(entry.id))}>
+              {t('ledger.receipt')}
+            </Button>
+            <ShareEntryButton entry={entry} label={label} />
+          </Group>
+        ) : (
+          entry.source !== 'closing' && <ShareEntryButton entry={entry} label={label} />
+        )}
         {/* Alone, «Удалить» stands in the middle under the buttons above (Л18: pushed to the right edge). */}
         <Group justify={entry.orderId ? 'space-between' : 'center'}>
           {entry.orderId && (

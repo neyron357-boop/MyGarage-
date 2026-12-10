@@ -6,7 +6,9 @@ import type { Media, MediaOwner, Vehicle } from '../domain/types';
 import { AppError } from './errors';
 import { downloadBlob } from './backup';
 import { quoteAgain } from './estimate';
-import { addMedia, mediaBlob } from './media';
+import { addMedia, blobToDataUrl, mediaBlob } from './media';
+import { paperPageBlob, type PaperKind } from './paperScan';
+import type { ScanPage } from '../pdf/scans';
 
 export interface PdfFile {
   blob: Blob;
@@ -174,10 +176,32 @@ export async function invoicePdf(invoiceId: string): Promise<PdfFile> {
   return keep('invoice', invoiceId, filename, make, (m) => !m.name || m.name.startsWith(`${inv.number} `) || m.name === `${inv.number}.pdf`);
 }
 
+/**
+ * A job payment's receipt (v1.67, the owner's note №50: «добавить кнопку скачивания квитанции платежа»): drawn each time, as the
+ * payment is now — its sum, day and way can be changed (v0.23), so no copy is kept.
+ */
 export async function receiptPdf(paymentId: string): Promise<PdfFile> {
   const p = await db.payments.get(paymentId);
   if (!p) throw new AppError('err.notFound');
-  return keep('payment', paymentId, documentFileName(p.receiptNumber ?? 'Receipt', await carOf(p.orderId)), async () => (await pdf()).renderReceipt(paymentId));
+  return { blob: await (await pdf()).renderReceipt(paymentId), filename: documentFileName(p.receiptNumber || 'Receipt', await carOf(p.orderId)) };
+}
+
+/**
+ * Scans of photographed papers to print (v1.67, note №51): each photo's scan from its original (as this device shows it —
+ * services/paperScan.ts), a page each. A photo with no scan here — left out.
+ */
+export async function scansPdf(photos: { id: string; kind?: PaperKind }[], title: string): Promise<PdfFile> {
+  const pages: ScanPage[] = [];
+  for (const p of photos) {
+    const blob = await paperPageBlob(p.id, p.kind, 'full');
+    if (!blob) continue;
+    const bmp = await createImageBitmap(blob).catch(() => undefined);
+    if (!bmp) continue;
+    pages.push({ src: await blobToDataUrl(blob), w: bmp.width, h: bmp.height });
+    bmp.close();
+  }
+  if (!pages.length) throw new AppError('err.notFound');
+  return { blob: await (await import('../pdf/scans')).renderScans(pages, title), filename: documentFileName(title) };
 }
 
 export async function debtPdf(debtId: string): Promise<PdfFile> {

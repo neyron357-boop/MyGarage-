@@ -90,6 +90,19 @@ export const AR_LABEL = {
   advancePaid: 'الدفعة المقدمة',
   paid: 'المدفوع',
   balanceDue: 'المبلغ المستحق',
+  // A payment's receipt (v1.67, note №50).
+  receiptNumber: 'رقم الإيصال',
+  receivedFrom: 'استلمنا من',
+  paidTo: 'دفعنا إلى',
+  amountReceived: 'المبلغ المستلم',
+  amountRefunded: 'المبلغ المسترد',
+  sumOf: 'مبلغ وقدره',
+  forWhat: 'وذلك عن',
+  invoiceTotal: 'إجمالي الفاتورة',
+  paidToDate: 'المدفوع حتى تاريخه',
+  receivedBy: 'المستلم',
+  customer: 'العميل',
+  signature: 'التوقيع',
 };
 
 /** "AED 571.43", as the garage's documents write amounts. */
@@ -511,8 +524,19 @@ export function Codes({ jobNo, invoiceNo, qrText }: { jobNo?: string; invoiceNo:
   );
 }
 
-/** Quotation: "Authorized by — garage" and "Customer approval — customer" with signature lines. */
-export function Signatures({ company, customer }: { company: string; customer: string }) {
+/** A signature column's words: its heading and the caption under the line. */
+export interface SignWords {
+  en: string;
+  ar: string;
+  capEn: string;
+  capAr: string;
+}
+
+/**
+ * Quotation: "Authorized by — garage" and "Customer approval — customer" with signature lines. Other documents name the columns
+ * their own way (`left`, `right` — a receipt: "Received by", "Customer").
+ */
+export function Signatures({ company, customer, left, right }: { company: string; customer: string; left?: SignWords; right?: SignWords }) {
   const air = useAir();
   const col = (en: string, ar: string, who: string, capEn: string, capAr: string) => (
     <View style={{ flex: 1, paddingHorizontal: 2 }}>
@@ -539,8 +563,8 @@ export function Signatures({ company, customer }: { company: string; customer: s
   );
   return (
     <View style={{ borderTopWidth: 0.7, borderColor: COLOR.boxRule, marginTop: air.sign, paddingTop: 5, flexDirection: 'row', gap: 28 }} wrap={false}>
-      {col('AUTHORIZED BY', AR_LABEL.authorizedBy, company.toUpperCase(), 'Signature & Stamp', AR_LABEL.signStamp)}
-      {col('CUSTOMER APPROVAL', AR_LABEL.customerApproval, customer.toUpperCase(), 'Signature & Date', AR_LABEL.signDate)}
+      {col(left?.en ?? 'AUTHORIZED BY', left?.ar ?? AR_LABEL.authorizedBy, company.toUpperCase(), left?.capEn ?? 'Signature & Stamp', left?.capAr ?? AR_LABEL.signStamp)}
+      {col(right?.en ?? 'CUSTOMER APPROVAL', right?.ar ?? AR_LABEL.customerApproval, customer.toUpperCase(), right?.capEn ?? 'Signature & Date', right?.capAr ?? AR_LABEL.signDate)}
     </View>
   );
 }

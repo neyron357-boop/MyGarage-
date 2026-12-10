@@ -224,6 +224,9 @@ async function fileOf(id: string, thumb: boolean): Promise<Blob | undefined> {
   return (await remoteMedia(id, 'blob')) ?? rec?.thumb;
 }
 
+/** A photo's small preview as a file (here, else the server's) — what a scan's sheet is looked for on (v1.67). */
+export const thumbBlob = (id: string): Promise<Blob | undefined> => fileOf(id, true);
+
 export async function mediaUrl(id: string, thumb = false): Promise<string | undefined> {
   const key = `${id}:${thumb ? 't' : 'f'}`;
   const cached = urlCache.get(key);

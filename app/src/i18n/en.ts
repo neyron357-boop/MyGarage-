@@ -992,6 +992,9 @@ export const en: typeof ru = {
     add: 'Photo',
     addAria: 'Add photo',
     draw: 'Draw',
+    scan: 'Scan',
+    asPhoto: 'Photo',
+    print: 'Print',
   },
   draw: {
     title: 'Draw',
@@ -2010,6 +2013,7 @@ export const en: typeof ru = {
     unlinked: 'Unlinked',
     unlink: 'Unlink',
     addProof: 'Add proof',
+    receipt: 'Receipt',
     closingText: 'Counted {{actual}}, difference {{diff}}',
     linkedTitle: 'Expenses and income',
     cat: { order: 'Job payment', closing: 'Day closing — difference' },
