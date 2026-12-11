@@ -269,12 +269,14 @@ describe('changing an operation: day, sum, way, note', () => {
   });
 
   it('a movement of the cash box of its own: day, sum, a note it needs', async () => {
+    // Every reason needs a comment — said as such (v1.69, PC audit Ф1: «Укажите причину» with a reason chosen).
+    await expect(addCashMovement({ direction: 'in', amountFils: 500, reason: 'other', note: ' ' })).rejects.toMatchObject({ code: 'err.commentRequired' });
     await addCashMovement({ direction: 'out', amountFils: 3_000, reason: 'collection', note: 'owner' });
     const m = (await db.cashMovements.toArray())[0];
     await updateEntry({ source: 'movement', id: m.id }, { amountFils: 4_000, date: '2026-11-10' });
     expect(dubaiDate((await db.cashMovements.get(m.id))!.at)).toBe('2026-11-10');
     expect(await cash()).toBe(96_000);
-    await expect(updateEntry({ source: 'movement', id: m.id }, { note: ' ' })).rejects.toMatchObject({ code: 'err.reasonRequired' });
+    await expect(updateEntry({ source: 'movement', id: m.id }, { note: ' ' })).rejects.toMatchObject({ code: 'err.commentRequired' });
     const removed = await removeEntry({ source: 'movement', id: m.id });
     expect(await cash()).toBe(100_000);
     await restoreEntry(removed);

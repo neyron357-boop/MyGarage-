@@ -90,7 +90,7 @@ import { quickList } from '../../domain/quickLists';
 import { jobProfit } from '../../domain/profit';
 import { keepNumbers, NBSP } from '../../domain/nbsp';
 import { canReopen } from '../../domain/stages';
-import { fromNet, sumAmounts } from '../../domain/vat';
+import { sumAmounts } from '../../domain/vat';
 import type { Lang, OrderItem, Payment } from '../../domain/types';
 import { tFor } from '../../i18n';
 import { syncDiscount } from '../../services/discount';
@@ -175,7 +175,7 @@ import { JobHistory } from './History';
 import { OutsourceActions, ReturnTerms } from './LineExtras';
 import { RequestButton, SupplierChips, WhoChips } from './PartTools';
 import { ObdLine, useObdImport } from './ObdScan';
-import { LineSheet, PriceFromMark, useSuggestions, type LineKind, type Suggestion } from './LineSheet';
+import { LineSheet, useSuggestions, type LineKind, type Suggestion } from './LineSheet';
 import { isLabourCharge } from '../../domain/linePrices';
 import { binOf } from '../../domain/bin';
 import { BinSheet } from './BinSheet';
@@ -1526,12 +1526,15 @@ export function JobPage() {
   /** What was done, for the customer (or a company's group chat): the lines, the checks, mileage, warranty, photos. */
   const report = () => {
     const tt = tFor(docLang);
-    const done = inv ? inv.lines.filter((l) => l.kind !== 'discount').map((l) => lineName(l.description, l.kind)) : live.filter((i) => i.kind !== 'discount' && i.approvalState === 'approved').map((i) => itemTitle(i, docLang));
+    // Before «Готово» (v1.69, PC audit З3): «в работе» — what is done, and what is still to do.
+    const agreed = live.filter((i) => i.kind !== 'discount' && i.approvalState === 'approved');
+    const done = inv ? inv.lines.filter((l) => l.kind !== 'discount').map((l) => lineName(l.description, l.kind)) : agreed.filter((i) => i.done).map((i) => itemTitle(i, docLang));
+    const left = inv ? [] : agreed.filter((i) => !i.done).map((i) => itemTitle(i, docLang));
     const checks = HANDOVER_CHECKS.filter((c) => b.order.qcChecks?.[c]).map((c) => tt(`qc.${c}`));
     const scan = b.order.obdScans?.[b.order.obdScans.length - 1]?.odometer;
     const mileageKm = b.order.mileageKm ?? b.handover?.mileageKm ?? b.intake?.mileageKm ?? (scan?.unit === 'km' ? scan.value : undefined);
     setSend({
-      text: reportText(ctx, docLang, { done, checks, mileageKm, warrantyMonths: b.settings.warrantyLaborMonths, warrantyKm: b.settings.warrantyLaborKm }),
+      text: reportText(ctx, docLang, { ready: !!inv, done, left, checks, mileageKm, warrantyMonths: b.settings.warrantyLaborMonths, warrantyKm: b.settings.warrantyLaborKm }),
       template: 'report',
       lang: docLang,
       orderId: oid,
@@ -1558,11 +1561,13 @@ export function JobPage() {
     .filter((name) => !onJob.has(name))
     .slice(0, 8)
     .map((name) => [name, suggestions!.work.list.get(name)!] as const);
-  // A tap adds a line with its price — said, with «Отменить» (v1.18.4, stress audit Б8: nothing said, nothing to take it back).
+  // A tap adds a line — said, with «Отменить» (v1.18.4, stress audit Б8: nothing said, nothing to take it back). Without a price
+  // (v1.69, PC audit З2: the chip put the history's or the price list's price, «а я ещё актуальную цену не разузнал» — v1.62):
+  // as «Добавить позицию», the price is put by «+ Цена», where the history's prices are.
   const quickAdd = (s: Suggestion) =>
     run(async () => {
       // v1.45 (#40): into the group open on the screen.
-      const added = await addItem(oid, { kind: 'labor', block: 'A', titleRu: s.titleRu || undefined, titleEn: s.titleEn || undefined, qty: 1, unitPriceFils: s.price, unitGrossFils: s.gross, ...(s.rate !== undefined ? { vatRateBp: s.rate } : {}), ...(multi ? { group: openG } : {}) });
+      const added = await addItem(oid, { kind: 'labor', block: 'A', titleRu: s.titleRu || undefined, titleEn: s.titleEn || undefined, qty: 1, ...(multi ? { group: openG } : {}) });
       // The labour charge stays last of the lines (v0.90, #70).
       await ensureLabourLine(oid, multi ? openG : undefined);
       await syncStage(oid);
@@ -2588,16 +2593,12 @@ export function JobPage() {
           </div>
         )}
         {(phase === 'look' || phase === 'price') && editable && quick.length > 0 && (
-          // Building the quote: the usual jobs for such a complaint, one tap each (name, last price) — under
-          // the lines, where the work is added.
+          // Building the quote: the usual jobs for such a complaint, one tap each — under the lines, where the work is added.
+          // Their names only (v1.69, PC audit З2): the line comes without a price.
           <div className="chip-row fade-row" style={{ marginTop: 12 }} aria-label={t('qi.frequent')}>
             {quick.map(([name, s]) => (
               <button key={name} type="button" className="chip quick-chip" title={name} onClick={() => quickAdd(s)}>
                 <span className="quick-chip-name">{name}</span>
-                <span className="chip-note">
-                  {formatAed(s.gross ?? fromNet(s.price, s.rate ?? b.settings.vatRateBp).gross, lang, false)}
-                  <PriceFromMark from={s.from} />
-                </span>
               </button>
             ))}
           </div>

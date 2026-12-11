@@ -41,6 +41,7 @@ export interface Settings {
   vatRateBp: number;
   pricesIncludeVat: boolean;
   defaultMarkupBp: number;
+  /** «Нормо-час» — kept in old data, read by nothing (its field gone in v1.69, PC audit Р1). */
   laborRateFils: number;
   /**
    * The owner's labour prices over the price list's (v1.66, domain/labourRates.ts): work id → net fils for a car · an SUV,
@@ -61,7 +62,7 @@ export interface Settings {
   warrantyText: Localized;
   docFooter: Localized;
   setupDone: boolean;
-  /** The manager has gone through the starter price list (setup checklist). */
+  /** The manager went through the starter price list (setup checklist, until v1.69 — templates have no prices since): not read. */
   pricesReviewed?: boolean;
   /** Opening balances of the money book ("Cash Start" / "Card Start" of the garage's money sheet). */
   cashStartFils?: number;

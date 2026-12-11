@@ -726,12 +726,33 @@ export function NewOrderPage() {
     };
   }, [carId, ownerId, ownerCompany]);
 
-  const submit = (target: 'job' | 'book') =>
+  /**
+   * `newCar` — «Новая машина» (a car of the base has this number: a new one only by that button); `second` — «Второй заказ».
+   */
+  const submit = (target: 'job' | 'book', how: { newCar?: boolean; second?: boolean } = {}) =>
     run(async () => {
       // Typed fast and tapped at once: the lookup may not have caught up with the plate — it is looked up here too.
       const plate = plateNow.current;
       const fresh = lookup === plate ? known : await findVehicleForCheckIn(plate);
       const car = picked ?? fresh;
+      if (target === 'job') {
+        // Enter (or a tap) right after the number, before the page showed what the base has (v1.69, PC audit Н1: Enter 0.25 s
+        // after «12345» made job №358 and a second car «12345» beside «A 12345» with its job №355 open): what the main button
+        // shows once the lookup is in. The car in work — its job; the number of a car of the base typed without its code (or
+        // its VIN) — that car is taken, «Принять» again makes the job.
+        if (car?.activeOrder && !how.second) {
+          navigate(`/orders/${car.activeOrder.id}`);
+          return;
+        }
+        if (!car && !how.newCar) {
+          const same = plate.number ? await findVehiclesByNumber(plate) : isVin(vin) ? await findVehiclesByVin(vin) : [];
+          if (same.length) {
+            haptic('selection');
+            setPicked(same[0]);
+            return;
+          }
+        }
+      }
       const company = (car?.owner ?? pickedCustomer)?.type === 'company';
       // Tapped before the driver came in by himself: the car's last one — unless he was taken off.
       const typedDriver = driver.id || driver.name.trim() || driver.phone.trim() || !company || !car || driverOff.current ? driver : ((await carDriver(car.vehicle.id, car.owner?.id)) ?? driver);
@@ -802,7 +823,8 @@ export function NewOrderPage() {
     setKm(d.km);
     haptic('selection');
   };
-  // Enter in the number, Ctrl+Enter anywhere (a PC, v0.99, audit П37): what the main button would do.
+  // Enter in the number, Ctrl+Enter anywhere (a PC, v0.99, audit П37): what the main button would do — `submit` looks the
+  // plate up as typed this moment (v1.69, PC audit Н1), not as the page last drew it.
   const enter = () => {
     if (later || busy) return;
     if (activeJob) navigate(`/orders/${activeJob.id}`);
@@ -1223,7 +1245,7 @@ export function NewOrderPage() {
           // The number is a car of the base typed without its code (v1.18.6, stress audit А1: the main «Принять» made a new car
           // with no code and no customer): the main button takes that car, a new car is the second.
           <Group gap={10} wrap="nowrap">
-            <Button variant="default" onClick={() => submit('job')} loading={busy} style={{ flex: '0 0 auto' }} data-new-car>
+            <Button variant="default" onClick={() => submit('job', { newCar: true })} loading={busy} style={{ flex: '0 0 auto' }} data-new-car>
               {t('newOrder.newCar')}
             </Button>
             <Button style={{ flex: 1, minWidth: 0 }} leftSection={<IconCar size={20} />} onClick={() => setPicked(offered[0])} data-take-known>
@@ -1234,7 +1256,7 @@ export function NewOrderPage() {
           // The car is already in work (v0.99, audit П1): opening that job is the main button — the big «Принять» made a
           // second job by habit. A second job stays possible (v0.53), as the second button.
           <Group gap={10} wrap="nowrap">
-            <Button variant="default" onClick={() => submit('job')} loading={busy} style={{ flex: '0 0 auto' }} data-second-job>
+            <Button variant="default" onClick={() => submit('job', { second: true })} loading={busy} style={{ flex: '0 0 auto' }} data-second-job>
               {t('newOrder.secondJob')}
             </Button>
             <Button style={{ flex: 1 }} leftSection={<IconCar size={20} />} data-route={`/orders/${activeJob.id}`} onClick={() => navigate(`/orders/${activeJob.id}`)} data-open-active>

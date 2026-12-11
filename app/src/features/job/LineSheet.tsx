@@ -1,5 +1,5 @@
 import { ActionIcon, Autocomplete, Button, Group, Modal, SegmentedControl, Stack, Switch, Text, TextInput } from '@mantine/core';
-import { IconBook, IconBox, IconBuildingFactory2, IconCameraPlus, IconCar, IconCheck, IconChevronDown, IconHelpCircle, IconListDetails, IconTrash, IconPlus, IconSend, IconUser, IconX } from '@tabler/icons-react';
+import { IconBook, IconBox, IconBuildingFactory2, IconCameraPlus, IconCheck, IconChevronDown, IconHelpCircle, IconListDetails, IconTrash, IconPlus, IconSend, IconX } from '@tabler/icons-react';
 import { QtyStepper } from '../../ui/QtyStepper';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -127,14 +127,6 @@ async function loadSuggestions(ctx: PriceContext): Promise<SuggestionSet> {
   return { ...set, part: withBought(set.part, bought, ctx, settings.defaultMarkupBp, new Map(sups.map((s) => [s.id, s.name]))), together: buildTogether(items, ctx.lang, rules, templates) };
 }
 
-/** Where a suggestion's price is from, as a mark beside it: this car, this customer (nothing for the rest). */
-export function PriceFromMark({ from }: { from: Suggestion['from'] }) {
-  const { t } = useTranslation();
-  if (from !== 'car' && from !== 'customer') return null;
-  const I = from === 'car' ? IconCar : IconUser;
-  return <I size={14} stroke={2.2} className="price-from" data-from={from} aria-label={t(`qi.from.${from}`)} />;
-}
-
 /** Add or edit one line: what was done (or which part), quantity and price; for a part — where it stands. */
 export function LineSheet({
   b,
@@ -252,22 +244,14 @@ export function LineSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened, item, lang, incl, service]);
   const names = useMemo(() => [...(suggestions?.list.keys() ?? [])], [suggestions]);
-  /** A suggestion's price as it is typed: with VAT if it was typed with VAT last time. */
-  const suggested = (s: Suggestion) => {
-    const m = vatModeOf({ vatRateBp: s.rate, unitGrossFils: s.gross }, incl);
-    return { mode: m, price: enteredPrice({ unitPriceFils: s.price, unitGrossFils: s.gross }, s.rate || b.settings.vatRateBp, m) };
-  };
-  const takeSuggestion = (s: Suggestion) => {
-    const x = suggested(s);
-    setMode(x.mode);
-    setPrice(x.price);
-  };
-  /** One tap on a frequent line: its name, its last price and VAT as last time. */
+  /**
+   * One tap on a frequent line: its name — without a price (v1.69, PC audit З2: a suggestion put the history's or the price
+   * list's price into a line with none, as the owner had said no to in v1.62 — «а я ещё актуальную цену не разузнал»). The
+   * history's prices are in «+ Цена».
+   */
   const pick = (name: string) => {
-    const s = suggestions?.list.get(name);
     setTitle(name);
-    setPicked(s);
-    if (s?.price) takeSuggestion(s);
+    setPicked(suggestions?.list.get(name));
     haptic('selection');
   };
   /** The customer's price from the purchase cost and the garage's markup, as prices are typed now. */
@@ -447,18 +431,11 @@ export function LineSheet({
         {!item && !typing && (suggestions?.top.length ?? 0) > 0 && (
           // The usual ones, one tap each: two columns of tiles (name, last price) — all in sight, none off the side.
           <div className="line-quick" aria-label={t('qi.frequent')}>
-            {suggestions!.top.slice(0, 6).map((name) => {
-              const s = suggestions!.list.get(name)!;
-              return (
-                <button key={name} type="button" className="chip" data-active={lineName(title.trim()) === name} onClick={() => pick(name)}>
-                  <span className="quick-name">{name}</span>
-                  <span className="chip-note">
-                    {formatAed(suggested(s).price, uiLang, false)}
-                    <PriceFromMark from={s.from} />
-                  </span>
-                </button>
-              );
-            })}
+            {suggestions!.top.slice(0, 6).map((name) => (
+              <button key={name} type="button" className="chip" data-active={lineName(title.trim()) === name} onClick={() => pick(name)}>
+                <span className="quick-name">{name}</span>
+              </button>
+            ))}
           </div>
         )}
 
@@ -515,30 +492,16 @@ export function LineSheet({
                 limit={8}
                 value={title}
                 w="100%"
-                renderOption={({ option }) => {
-                  const s = suggestions?.list.get(option.value);
-                  const p = s?.price ? suggested(s).price : undefined;
-                  return (
-                    <Group justify="space-between" wrap="nowrap" w="100%" gap="sm">
-                      <Text size="sm" lineClamp={2}>
-                        {option.value}
-                      </Text>
-                      {!!p && (
-                        <Text size="sm" c="dimmed" className="tnum" style={{ flexShrink: 0 }}>
-                          {formatAed(p)}
-                          <PriceFromMark from={s!.from} />
-                        </Text>
-                      )}
-                    </Group>
-                  );
-                }}
+                // Names only (v1.69, PC audit З2): no price beside them, none put into the line — «+ Цена» has the history's.
+                renderOption={({ option }) => (
+                  <Text size="sm" lineClamp={2}>
+                    {option.value}
+                  </Text>
+                )}
                 onChange={(v) => {
                   setTitle(v);
                   const s = suggestions?.list.get(lineName(v.trim()));
-                  if (s) {
-                    setPicked(s);
-                    if ((price === undefined || price === 0) && s.price) takeSuggestion(s);
-                  }
+                  if (s) setPicked(s);
                 }}
                 autoComplete="off"
                 // Names are in capitals: the keyboard types them so, and the field shows them so whatever is typed.

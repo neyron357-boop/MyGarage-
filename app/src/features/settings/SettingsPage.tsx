@@ -68,7 +68,7 @@ import { blobToDataUrl } from '../../services/media';
 import { saveCategory, saveSettings, saveTemplate } from '../../services/settings';
 import { positionName } from '../../domain/payroll';
 import { EmployeeSheet, newEmployee, usePositions } from '../money/Employee';
-import { ConfirmModal, List, ListRow, Money, MoneyInput, PageHeader, PageSkeleton, StickyBar, Tip, PersonAvatar } from '../../ui/components';
+import { ConfirmModal, List, ListRow, MoneyInput, PageHeader, PageSkeleton, StickyBar, PersonAvatar } from '../../ui/components';
 import { formatBytes, insecureContext, requestPersistence, useBackupAge, useStorageInfo } from '../../ui/device';
 import { useAction, useLang, usePhone, useSettings } from '../../ui/hooks';
 import { useInstall } from '../../ui/pwa';
@@ -182,8 +182,8 @@ function RulesTab({ s }: { s: Settings }) {
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <NumberInput label={t('settings.vatRate')} suffix=" %" decimalScale={2} value={v.vatRateBp / 100} onChange={(x) => set({ vatRateBp: Math.round(Number(x) * 100) })} />
           <NumberInput label={t('settings.markup')} suffix=" %" value={v.defaultMarkupBp / 100} onChange={(x) => set({ defaultMarkupBp: Math.round(Number(x) * 100) })} />
-          <MoneyInput label={t('settings.laborRate')} value={v.laborRateFils} onChange={(x) => set({ laborRateFils: x ?? 0 })} />
-          {/* The switch at the right, as everywhere in the app (Р5: it stood left of its words). */}
+          {/* No «Нормо-час» (v1.69, PC audit Р1): nothing counted with it — labour is priced by «Оплата труда». The switch at
+              the right, as everywhere in the app (Р5: it stood left of its words). */}
           <Switch mt={{ sm: 'xl' }} labelPosition="left" className="switch-row" label={t('settings.pricesIncludeVat')} checked={v.pricesIncludeVat} onChange={(e) => set({ pricesIncludeVat: e.currentTarget.checked })} />
         </SimpleGrid>
       </Card>
@@ -280,7 +280,7 @@ function TemplateEditor({ tpl, onClose }: { tpl: JobTemplate | null; onClose: ()
   useEffect(() => setV(tpl), [tpl]);
   if (!v) return null;
   const setItem = (i: number, p: Partial<TemplateItem>) => setV({ ...v, items: v.items.map((x, j) => (j === i ? { ...x, ...p } : x)) });
-  const total = v.items.reduce((s, i) => s + Math.round(i.qty * i.unitPriceFils), 0);
+  // No prices (v1.69, PC audit Р2): a template's lines come without them since v1.62, and nothing else puts them now (З2).
   return (
     <Modal opened onClose={onClose} title={t('settings.template')} size="xl">
       <Stack>
@@ -298,24 +298,18 @@ function TemplateEditor({ tpl, onClose }: { tpl: JobTemplate | null; onClose: ()
                 <IconTrash size={16} />
               </ActionIcon>
             </Group>
-            <SimpleGrid cols={{ base: 2, sm: 5 }} spacing="xs">
+            <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="xs">
               <Select label={t('item.kind.label')} value={it.kind} onChange={(k) => k && setItem(i, { kind: k as TemplateItem['kind'] })} data={(['labor', 'part', 'fee'] as const).map((k) => ({ value: k, label: t(`item.kind.${k}`) }))} allowDeselect={false} />
               <TextInput label="RU" value={it.titleRu} onChange={(e) => setItem(i, { titleRu: e.currentTarget.value })} />
               <TextInput label="EN" value={it.titleEn} onChange={(e) => setItem(i, { titleEn: e.currentTarget.value })} />
               <NumberInput label={t('common.qty')} value={it.qty} decimalScale={2} onChange={(x) => setItem(i, { qty: Number(x) || 0 })} />
-              <MoneyInput label={t('item.unitPrice')} value={it.unitPriceFils} onChange={(x) => setItem(i, { unitPriceFils: x ?? 0 })} />
             </SimpleGrid>
           </Box>
         ))}
         <Button variant="light" leftSection={<IconPlus size={16} />} onClick={() => setV({ ...v, items: [...v.items, { kind: 'labor', block: 'A', titleRu: '', titleEn: '', qty: 1, unit: 'pcs', unitPriceFils: 0 }] })}>
           {t('settings.addLine')}
         </Button>
-        <Group justify="space-between">
-          <Switch label={t('settings.active')} checked={v.active} onChange={(e) => setV({ ...v, active: e.currentTarget.checked })} />
-          <Text size="sm" c="dimmed">
-            {t('common.total')}: {formatAed(total)} · {t('common.withoutVat')}
-          </Text>
-        </Group>
+        <Switch label={t('settings.active')} checked={v.active} onChange={(e) => setV({ ...v, active: e.currentTarget.checked })} />
         <Button loading={busy} onClick={() => run(async () => { await saveTemplate(v); onClose(); }, 'common.saved')}>
           {t('common.save')}
         </Button>
@@ -324,29 +318,18 @@ function TemplateEditor({ tpl, onClose }: { tpl: JobTemplate | null; onClose: ()
   );
 }
 
+/**
+ * The job templates (the tab once «Прайс»): names and quantities of lines that go together. Without prices since v1.69 (PC
+ * audit Р2) — «Шаблоны» in «Добавить позицию» bring lines without them (v1.62), and the chips and name suggestions no longer put
+ * them (З2); so no «Стартовый прайс — примерный…» and no «Прайс проверен» to tick.
+ */
 function PricesTab() {
   const { t } = useTranslation();
   const lang = useLang();
-  const { run } = useAction();
-  const s = useSettings();
   const list = useLiveQuery(() => db.jobTemplates.toArray(), []);
   const [edit, setEdit] = useState<JobTemplate | null>(null);
   return (
     <Stack gap="md">
-      <Tip
-        icon={s?.pricesReviewed ? IconCheck : IconAlertTriangle}
-        color={s?.pricesReviewed ? 'green' : 'yellow'}
-        title={s?.pricesReviewed ? t('settings.pricesDone') : t('settings.pricesHint')}
-        actions={
-          !s?.pricesReviewed && (
-            <Button variant="subtle" leftSection={<IconCheck size={18} />} onClick={() => run(() => saveSettings({ pricesReviewed: true }), 'common.saved')}>
-              {t('settings.pricesDone')}
-            </Button>
-          )
-        }
-      >
-        {t('settings.pricesNet')} {s?.pricesReviewed ? '' : t('settings.pricesDoneHint')}
-      </Tip>
       <Button w="fit-content" leftSection={<IconPlus size={18} />} onClick={() => setEdit({ id: uid(), code: `custom_${Date.now()}`, titleRu: '', titleEn: '', items: [], active: true })}>
         {t('settings.newTemplate')}
       </Button>
@@ -363,12 +346,6 @@ function PricesTab() {
             }
             title={lang === 'ru' ? tpl.titleRu : tpl.titleEn}
             subtitle={`${t('settings.lines', { n: tpl.items.length })}${tpl.active ? '' : ` · ${t('settings.inactive')}`}`}
-            right={
-              // v1.39 (design audit 02/12, С5): a sum as the app writes sums — the fils and «AED» a step quieter.
-              <Text span fz={15} className="tnum">
-                <Money fils={tpl.items.reduce((s, i) => s + Math.round(i.qty * i.unitPriceFils), 0)} />
-              </Text>
-            }
           />
         ))}
       </List>

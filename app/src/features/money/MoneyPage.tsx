@@ -37,6 +37,7 @@ import { useTabSwipe } from '../../ui/tabSwipe';
 import { useTabScroll } from '../../ui/tabScroll';
 import { DebtsOverview } from './Debts';
 import { EntryDetails, LedgerTab, useCategoryLabel } from './LedgerTab';
+import { haptic } from '../../ui/haptics';
 import { EntrySheet, PURSE_ICON, wayLabel } from './MoneyEntry';
 import { MoneySheetActions } from './MoneySheetActions';
 import { MoneyOverview } from './MoneyOverview';
@@ -93,17 +94,21 @@ function CashTab() {
   // The sheet follows its entry as it changes; when the day is closed, the line is gone and the sheet with it.
   const open = opened ? data.lines.find((l) => l.m.id === opened)?.entry : undefined;
   const diff = actual !== undefined ? actual - st.expected : 0;
-  const moveLabel = !dir ? t('cash.pickDir') : `${t(dir === 'in' ? 'cash.putIn' : 'cash.takeOut')}${amount ? ` · ${formatAed(amount)}` : ''}`;
-  const saveMove = () =>
-    run(async () => {
-      if (!dir) throw new Error(t('cash.pickDir'));
-      if (!reason) throw new Error(t('cash.pickReason'));
+  // The button says what is still missing, as the expense sheet's does (v1.69, PC audit Ф1: every reason needs a comment, and
+  // without one the sheet answered «Укажите причину» with a reason chosen).
+  const moveMissing = !dir ? t('cash.pickDir') : !reason ? t('cash.pickReason') : !amount ? t('ledger.missing.amount') : !note.trim() ? t('cash.needComment') : undefined;
+  const moveLabel = moveMissing ?? `${t(dir === 'in' ? 'cash.putIn' : 'cash.takeOut')} · ${formatAed(amount ?? 0)}`;
+  const saveMove = () => {
+    // The button already says what is missing: a tap on it only buzzes.
+    if (moveMissing || !dir || !reason) return haptic('error');
+    return run(async () => {
       const id = await addCashMovement({ direction: dir, amountFils: amount ?? 0, reason, note });
       setMoveOpen(false);
       setAmount(undefined);
       setNote('');
       undoToast(moveLabel, t('common.undo'), () => void removeEntry({ source: 'movement', id }));
     });
+  };
   // The day's close says what it records (v1.18.3, audit Д15) and can be taken back.
   const closeLabel = actual === undefined ? t('cash.close') : `${t('cash.close')} · ${formatAed(actual)}${diff ? ` (${t('cash.diffShort', { sum: `${diff > 0 ? '+' : '−'}${formatAed(Math.abs(diff))}` })})` : ''}`;
   const saveClose = () =>

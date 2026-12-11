@@ -244,7 +244,7 @@ export function partsRequestText(
 export function offerWhen(days: number | undefined, lang: Lang): string {
   if (days === undefined) return '';
   const t = tFor(lang);
-  return days <= 0 ? t('offer.today') : days === 1 ? t('offer.tomorrow') : t('offer.inDays', { n: days });
+  return days <= 0 ? t('offer.today') : days === 1 ? t('offer.tomorrow') : t('offer.inDays', { count: days });
 }
 
 /** A part's offers for the customer to choose from (original, aftermarket, used): the price to them and how soon. */
@@ -260,22 +260,30 @@ export function optionsText(ctx: MsgContext, lang: Lang, title: string, options:
 }
 
 /**
- * What was done, for the customer (or a company's group chat) when the car leaves: the car, the lines
- * done, the checks before handover, the mileage and the warranty — in the customer's language.
+ * What was done, for the customer (or a company's group chat): the car, the lines done, the checks before handover, the mileage
+ * and the warranty — in the customer's language. Before «Готово» (`ready: false`, no invoice yet — v1.69, PC audit З3: the tile
+ * is there from the first agreed line, and the message said «готово ✅» of a car still in work): «в работе», what is done and
+ * what is still to do; no warranty — it starts at handover.
  */
 export function reportText(
   ctx: MsgContext,
   lang: Lang,
-  r: { done: string[]; checks: string[]; mileageKm?: number; warrantyMonths?: number; warrantyKm?: number },
+  r: { ready?: boolean; done: string[]; left?: string[]; checks: string[]; mileageKm?: number; warrantyMonths?: number; warrantyKm?: number },
 ): string {
   const t = tFor(lang);
   const b = base(ctx, lang);
+  const ready = r.ready !== false;
   const car = [ctx.vehicle.make, ctx.vehicle.model, ctx.vehicle.year].filter(Boolean).join(' ');
-  const out = [`${car} · ${b.plate}`, t('msg.reportHeader', b), ''];
+  const out = [`${car} · ${b.plate}`, t(ready ? 'msg.reportHeader' : 'msg.reportWorking', b), ''];
   r.done.forEach((d) => out.push(`✓ ${d}`));
+  if (!ready && r.left?.length) {
+    if (r.done.length) out.push('');
+    out.push(`${t('msg.reportLeft')}:`);
+    r.left.forEach((d) => out.push(`• ${d}`));
+  }
   if (r.checks.length) out.push('', `${t('msg.reportChecked')}: ${r.checks.join(', ')}`);
   if (r.mileageKm) out.push(`${t('msg.reportMileage')}: ${r.mileageKm.toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-US')} ${t('unit.km')}`);
-  if (r.warrantyMonths || r.warrantyKm) {
+  if (ready && (r.warrantyMonths || r.warrantyKm)) {
     const plural = new Intl.PluralRules(lang === 'ru' ? 'ru' : 'en').select(r.warrantyMonths ?? 0);
     const w = [r.warrantyMonths ? t(`msg.months_${plural}`, { count: r.warrantyMonths }) : '', r.warrantyKm ? `${r.warrantyKm.toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-US')} ${t('unit.km')}` : ''].filter(Boolean).join(' / ');
     out.push(`${t('msg.reportWarranty')}: ${w}`);

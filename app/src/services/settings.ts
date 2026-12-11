@@ -102,13 +102,10 @@ export async function saveSettings(patch: Partial<Settings>): Promise<void> {
   await db.settings.put({ ...current, ...patch, id: 'main' });
 }
 
-/** Save a job template; editing the price list ticks "prices reviewed" in the setup checklist. */
+/** Save a job template (its lines' names and quantities: no prices to review since v1.69, PC audit Р2). */
 export async function saveTemplate(t: JobTemplate): Promise<void> {
   if (!t.titleRu.trim() && !t.titleEn.trim()) throw new AppError('err.titleRequired');
-  await db.transaction('rw', db.jobTemplates, db.settings, async () => {
-    await db.jobTemplates.put({ ...t, titleRu: t.titleRu.trim(), titleEn: t.titleEn.trim() });
-    await saveSettings({ pricesReviewed: true });
-  });
+  await db.jobTemplates.put({ ...t, titleRu: t.titleRu.trim(), titleEn: t.titleEn.trim() });
 }
 
 export async function saveCategory(c: ExpenseCategory): Promise<void> {

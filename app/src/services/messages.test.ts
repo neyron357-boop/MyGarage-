@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Customer, EstimateVersion, Order, OrderItem, SnapshotItem, Vehicle } from '../domain/types';
-import { fullName, invoiceSend, invoiceTemplate, jobShareText, linesText, partNamesText, quoteReminder, telegramChatUrl, versionMessage, whatsappUrl } from './messages';
+import { fullName, invoiceSend, invoiceTemplate, jobShareText, linesText, offerWhen, optionsText, partNamesText, quoteReminder, reportText, telegramChatUrl, versionMessage, whatsappUrl } from './messages';
 
 describe('quotation message', () => {
   it('names the discount once, right before the total', () => {
@@ -21,7 +21,7 @@ describe('quotation message', () => {
   it('a reminder is short: the job, its sum, how to answer (v0.99, audit С7)', () => {
     const v = { number: 1, language: 'en', items: [], fixedGross: 24070, maxGross: 24070, recommendedGross: 0, validUntil: '2026-11-17T08:00:00.000Z' } as unknown as EstimateVersion;
     const ctx = { customer: { name: 'Musa Khan' } as Customer, vehicle: { make: 'Nissan', model: 'Sunny', plate: { emirate: 'DXB', code: 'A', number: '12345' } } as Vehicle, order: { number: 7 } as Order, garageName: 'G' };
-    expect(quoteReminder(ctx, v)).toBe('Musa Khan, a reminder about the estimate for your Nissan Sunny, job no. 7: 240.70 AED. If you agree, reply «Yes». Thank you!');
+    expect(quoteReminder(ctx, v)).toBe('Musa Khan, a reminder about the quotation for your Nissan Sunny, job no. 7: 240.70 AED. If you agree, reply “Yes”. Thank you!');
   });
 });
 
@@ -115,5 +115,31 @@ describe('the words with the invoice (audit 27/11)', () => {
     expect(r.variants?.[1].text).toContain('INV-2026-7');
     expect(r.variants?.[1].text).not.toMatch(/ready/i);
     expect(invoiceSend('delivered', 12500, ctx, 'en', 'INV-2026-7', 'AED 125.00').variants).toBeUndefined();
+  });
+});
+
+describe('the PC audit of 11/12 (v1.69): what the customer reads', () => {
+  const ctx = { customer: { name: 'Musa Khan' } as Customer, vehicle: { make: 'Nissan', model: 'Sunny', plate: { emirate: 'DXB', code: 'A', number: '12345' } } as Vehicle, order: { number: 353 } as Order, garageName: 'G' };
+  it('«Отчёт» before «Готово» says the car is in work — what is done, what is left, no warranty (З3)', () => {
+    const working = reportText(ctx, 'ru', { ready: false, done: ['Замена масла'], left: ['Замена колодок'], checks: [], warrantyMonths: 3 });
+    expect(working).toContain('Заказ №353 в работе');
+    expect(working).not.toMatch(/готов/);
+    expect(working).toContain('✓ Замена масла');
+    expect(working).toContain('Ещё делаем:\n• Замена колодок');
+    expect(working).not.toContain('Гарантия');
+    const ready = reportText(ctx, 'ru', { ready: true, done: ['Замена масла'], checks: [], warrantyMonths: 3 });
+    expect(ready).toContain('Заказ №353 готов ✅');
+    expect(ready).toContain('Гарантия на работу: 3 месяца');
+    expect(reportText(ctx, 'en', { ready: false, done: [], left: ['Brake pads'], checks: [] })).toContain('Job no. 353 — in progress');
+  });
+  it('days of an offer in the words a person says them (C13)', () => {
+    expect(offerWhen(2, 'ru')).toBe('через 2 дня');
+    expect(offerWhen(5, 'ru')).toBe('через 5 дней');
+    expect(offerWhen(21, 'ru')).toBe('через 21 день');
+    expect(offerWhen(2, 'en')).toBe('in 2 days');
+  });
+  it('options name the part once, after the car (C6)', () => {
+    expect(optionsText(ctx, 'ru', 'FRONT BUMPER', [{ kind: 'oem', gross: 100000 }])).toContain('Для Nissan Sunny (Дубай A 12345) есть варианты детали FRONT BUMPER:');
+    expect(optionsText(ctx, 'en', 'FRONT BUMPER', [{ kind: 'oem', gross: 100000 }])).toContain('We have a few options for the FRONT BUMPER on your Nissan Sunny');
   });
 });

@@ -608,7 +608,7 @@ export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<voi
         if (!m || linked(m) || (patch.method && patch.method !== 'cash')) throw gone();
         const amountFils = patch.amountFils ?? m.amountFils;
         const note = patch.note !== undefined ? clean(patch.note) : m.note;
-        if (!note && (m.reason === 'other' || m.reason === 'adjustment' || m.reason === 'collection')) throw new AppError('err.reasonRequired');
+        if (!note && (m.reason === 'other' || m.reason === 'adjustment' || m.reason === 'collection')) throw new AppError('err.commentRequired');
         // Moved: the same time of day (today — not later than now); counted by that day's count.
         const now = nowIso();
         const moved = patch.date && patch.date !== dubaiDate(m.at) ? onDubaiDay(m.at, patch.date) : m.at;

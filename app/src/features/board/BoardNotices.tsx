@@ -1,5 +1,5 @@
 import { ActionIcon, Box, Group, Progress, SimpleGrid, Text, ThemeIcon, UnstyledButton } from '@mantine/core';
-import { IconBuildingStore, IconCheck, IconChevronDown, IconDeviceMobile, IconListCheck, IconListDetails, IconLockOpen, IconUsers, IconX, type Icon } from '@tabler/icons-react';
+import { IconBuildingStore, IconCheck, IconChevronDown, IconDeviceMobile, IconListCheck, IconLockOpen, IconUsers, IconX, type Icon } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -38,7 +38,6 @@ export function SetupChecklist({ compact }: { compact?: boolean }) {
   const items: { key: string; icon: Icon; done: boolean; to?: string; action?: () => void }[] = [
     { key: 'garage', icon: IconBuildingStore, done: s.name.trim() !== 'MyGarage' && !!s.phone.trim() && !!s.address.trim(), to: '/settings?tab=business' },
     { key: 'staff', icon: IconUsers, done: !staffDefault, to: '/settings?tab=staff' },
-    { key: 'prices', icon: IconListDetails, done: !!s.pricesReviewed, to: '/settings?tab=prices' },
     { key: 'install', icon: IconDeviceMobile, done: install.standalone, to: '/settings?tab=data' },
   ];
   const done = items.filter((i) => i.done).length;

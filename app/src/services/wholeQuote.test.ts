@@ -94,7 +94,7 @@ describe('every quote shows the whole job (v1.51)', () => {
     expect(q.fixedGross).toBe(157500 + 63000 + 42000 + 78750 + 5250 - 57500);
     const text = versionMessage(c, v2);
     for (const title of ['FRONT SHOCK ABSORBER', 'FRONT DRIVE AXLE', 'TYRE', 'LABOUR CHARGE', 'RECOVERY']) expect(text).toContain(title);
-    expect(text).toContain('Updated estimate');
+    expect(text).toContain('Updated quotation');
     expect(text).toContain('Total: 2,890.00 AED');
     expect(quoteReminder(c, v2)).toContain('2,890.00 AED');
   });
