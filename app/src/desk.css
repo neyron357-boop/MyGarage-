@@ -2965,6 +2965,18 @@ html.desk .desk-twin .wa-desk {
     display: none;
   }
 }
+/* The right half of a split window (v1.70.1, the owner's note #52: «у правого экрана не должно быть бокового списка чатов»): the
+   list or the chat, one at a time, the whole half — the chat with «‹» to the list there (as a narrow window, v0.84). */
+html.desk .desk-twin .wa-desk[data-half] {
+  grid-template-columns: minmax(0, 1fr);
+}
+html.desk .wa-desk[data-half]:not([data-open]) > .wa-desk-chat {
+  display: none;
+}
+html.desk .wa-desk[data-half] .wa-desk-back {
+  display: grid;
+  margin-left: -6px;
+}
 
 /* Р5, С2, С7: the list's head as WhatsApp Web's — a bar the height of the chat's own (the title, the AI's count in a place of
    its own, «＋», «⋮»), the search, one row of chips; 60 px bars on both sides. */

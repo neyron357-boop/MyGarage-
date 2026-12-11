@@ -17,8 +17,26 @@ import { DeskTabContext, deskTabs } from '../../ui/deskTabs';
  * the tabs' arrows listen on the document). Only in the tab in front and the half last clicked, never under a sheet.
  */
 
-/** What the screen shows now — the list's rows in order, the search field — kept by the list as it draws. */
-export const waDeskList = { ids: [] as string[], search: null as HTMLInputElement | null, setQuery: (_: string) => {} };
+/** What a list shows now — its rows in order, its search field — kept by the list as it draws. */
+export interface WaDeskList {
+  ids: string[];
+  search: HTMLInputElement | null;
+  setQuery: (q: string) => void;
+}
+/*
+ * Each half's own (v1.70.1, the owner's note #52: «при разделении экрана двух чатов в ватсапе, у правого экрана не должно быть
+ * бокового списка чатов»): a window split in two may hold two lists, or one — the right half with a chat open has none. The keys
+ * of a half go through its own list; a half without one goes through the other's order (the same chats), never its search.
+ */
+const lists = new Map<string, WaDeskList>();
+export const keepDeskList = (pane: string, list: WaDeskList) => void lists.set(pane, list);
+export const dropDeskList = (pane: string) => void lists.delete(pane);
+export function deskListFor(pane: string): WaDeskList | undefined {
+  const own = lists.get(pane);
+  if (own) return own;
+  const other = [...lists.values()].pop();
+  return other && { ids: other.ids, search: null, setQuery: () => {} };
+}
 
 const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 /** What ← → move themselves: the line between the list and the chat, a menu, a slider. */
@@ -35,6 +53,8 @@ export interface WaKeyActions {
   searchChat?: () => void;
   /** Esc: the panel beside the chat closed first (v1.58.1) — `true` when there was one. */
   closeSide?: () => boolean;
+  /** The half's own chats (`.wa-desk`): its message field and what is open over it — not the other half's (v1.70.1). */
+  root?: () => HTMLElement | null;
 }
 
 /** The step from the open chat: `dir` 1 — the one below, −1 — above; none open — the first (or the last). */
@@ -45,7 +65,8 @@ export function stepChat(ids: string[], open: string | undefined, dir: 1 | -1): 
   return ids[Math.min(ids.length - 1, Math.max(0, at + dir))];
 }
 
-const field = () => document.querySelector<HTMLTextAreaElement>('.wa-desk [data-wa-field]');
+/** In the half's own chats (none given — the first on the page, as before the halves). */
+const within = <T extends Element>(root: HTMLElement | null | undefined, what: string) => (root ? root.querySelector<T>(what) : document.querySelector<T>(`.wa-desk ${what}`));
 
 export function useWaDeskKeys(on: boolean, actions: WaKeyActions) {
   const pane = useContext(DeskPaneContext)?.id;
@@ -60,15 +81,20 @@ export function useWaDeskKeys(on: boolean, actions: WaKeyActions) {
       if (pane && pane !== activePaneId()) return;
       if (sheetOpen() || document.documentElement.hasAttribute('data-client-lock')) return;
       const a = act.current;
+      const root = a.root?.();
+      const field = () => within<HTMLTextAreaElement>(root, '[data-wa-field]');
+      const list = deskListFor(pane ?? 'main');
+      const ids = list?.ids ?? [];
+      const search = list?.search?.isConnected ? list.search : null;
       const target = e.target instanceof HTMLElement ? e.target : null;
       const inField = !!target?.closest(FIELD);
-      const inSearch = !!target && target === waDeskList.search;
+      const inSearch = !!target && target === search;
       const take = () => {
         e.preventDefault();
         e.stopImmediatePropagation();
       };
       const go = (dir: 1 | -1) => {
-        const next = stepChat(waDeskList.ids, a.chat(), dir);
+        const next = stepChat(ids, a.chat(), dir);
         if (next && next !== a.chat()) a.open(next);
       };
       const mods = e.ctrlKey || e.metaKey || e.altKey;
@@ -86,8 +112,8 @@ export function useWaDeskKeys(on: boolean, actions: WaKeyActions) {
       // The search: Ctrl+Alt+/ anywhere, / outside a field.
       if ((e.ctrlKey && e.altKey && e.code === 'Slash') || (!mods && !inField && e.code === 'Slash' && !e.shiftKey)) {
         take();
-        waDeskList.search?.focus();
-        waDeskList.search?.select();
+        search?.focus();
+        search?.select();
         return;
       }
       if (e.ctrlKey && e.altKey && !e.shiftKey && e.code === 'KeyN') {
@@ -115,24 +141,24 @@ export function useWaDeskKeys(on: boolean, actions: WaKeyActions) {
         }
         if (e.key === 'Enter') {
           take();
-          if (!a.chat() && waDeskList.ids[0]) a.open(waDeskList.ids[0]);
+          if (!a.chat() && ids[0]) a.open(ids[0]);
           else field()?.focus();
           return;
         }
         if (e.key === 'Escape') {
           take();
-          if (waDeskList.search?.value) waDeskList.setQuery('');
-          else waDeskList.search?.blur();
+          if (search?.value) list?.setQuery('');
+          else search?.blur();
           return;
         }
       }
       if (e.key === 'Escape' && !mods) {
         // v1.58.2: what is open over the field goes first — the emoji panel, an edit, picked messages, then an answer.
         const x =
-          document.querySelector<HTMLButtonElement>('.wa-desk [data-wa-emoji][aria-expanded="true"]') ??
-          document.querySelector<HTMLButtonElement>('.wa-desk [data-wa-edit-x]') ??
-          document.querySelector<HTMLButtonElement>('.wa-desk [data-wa-select-x]') ??
-          document.querySelector<HTMLButtonElement>('.wa-desk [data-wa-reply-x]');
+          within<HTMLButtonElement>(root, '[data-wa-emoji][aria-expanded="true"]') ??
+          within<HTMLButtonElement>(root, '[data-wa-edit-x]') ??
+          within<HTMLButtonElement>(root, '[data-wa-select-x]') ??
+          within<HTMLButtonElement>(root, '[data-wa-reply-x]');
         if (x) {
           take();
           x.click();
@@ -162,7 +188,7 @@ export function useWaDeskKeys(on: boolean, actions: WaKeyActions) {
       // A letter typed with no field — where WhatsApp Web puts it: the message field (none open — the search). The key is not
       // stopped from typing: the field takes the focus now, and the letter lands in it.
       if (e.key.length === 1 && e.key !== ' ' && !target?.closest(OWN_KEYS)) {
-        const to = (a.chat() && field()) || waDeskList.search;
+        const to = (a.chat() && field()) || search;
         if (!to) return;
         e.stopImmediatePropagation();
         to.focus();

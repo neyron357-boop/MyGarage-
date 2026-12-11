@@ -26,7 +26,7 @@ import { haptic } from '../../ui/haptics';
 import { useWaStatus } from '../../ui/waSel';
 import { copyText } from '../../ui/clipboard';
 import { EmptyState, List, ListRow, PageHeader, ScrollTabs, SearchField, StickyBar } from '../../ui/components';
-import { DeskMenu, useDesk, type DeskMenuItem } from '../../ui/desk';
+import { DeskMenu, useDesk, useDeskPane, type DeskMenuItem } from '../../ui/desk';
 import { useAction, useErrorText, useLang, useScreenLiveQuery } from '../../ui/hooks';
 import { customerLineText, useCustomerLine } from '../customers/CustomerLine';
 import { lineIsEmpty } from '../../domain/customerLine';
@@ -42,7 +42,7 @@ import { CustomerModal } from '../customers/forms';
 import { SupplierSheet } from '../parts/Suppliers';
 import { ChatThread } from './ChatThread';
 import type { QuickFor } from './ChatQuick';
-import { useWaDeskKeys, waDeskList } from './waKeys';
+import { dropDeskList, keepDeskList, useWaDeskKeys } from './waKeys';
 import { readListW, WaListLine } from './WaListLine';
 import { ChatJobsBlock, ChatMediaBlock, ChatSearch, FoundWords, keepSide, readSide, SidePanel, useWhen, type SideMode } from './ChatSide';
 import { ChatHead, LastLine, replyTime, SupplierProfile, useWaPeople, useWaPictureView, WaAvatar, WhoTag } from './WaParts';
@@ -463,12 +463,17 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
   const { limit, more } = useMoreRows(rows.length, `${side}|${folder}|${query}|${deskList}|${deskFolder}`, undefined, view.shown);
   // A PC (v1.57): the keys go through the chats as the list shows them (Alt+↑ ↓), the search is theirs (Ctrl+Alt+/).
   const headRef = useRef<HTMLDivElement>(null);
+  // (Each half of a split window its own list — v1.70.1.)
+  const pane = useDeskPane()?.id ?? 'main';
   useEffect(() => {
     if (!desk) return;
-    waDeskList.ids = rows.map((c) => c.id);
-    waDeskList.search = headRef.current?.querySelector<HTMLInputElement>('.search-field input') ?? null;
-    waDeskList.setQuery = (v: string) => setQueryState((view.query = v));
+    keepDeskList(pane, {
+      ids: rows.map((c) => c.id),
+      search: headRef.current?.querySelector<HTMLInputElement>('.search-field input') ?? null,
+      setQuery: (v: string) => setQueryState((view.query = v)),
+    });
   });
+  useEffect(() => () => dropDeskList(pane), [pane]);
   view.shown = Math.min(limit, rows.length);
   // A phone (v0.84): the list on the screen's plain colour, as WhatsApp's (no group card, no glow).
   useLayoutEffect(() => {
@@ -1134,6 +1139,10 @@ export function WhatsAppPage() {
   const { t } = useTranslation();
   const lang = useLang();
   const desk = useDesk();
+  // The right half of a split window (v1.70.1, the owner's note #52: «при разделении экрана двух чатов в ватсапе, у правого экрана
+  // не должно быть бокового списка чатов»): the list or the chat, one at a time — a chat there is the whole half, the list stays
+  // the left half's; «‹» in the chat's head — the list there again.
+  const half = !!useDeskPane()?.side;
   const navigate = useNavigate();
   const errorText = useErrorText();
   const screen = useScreen();
@@ -1252,6 +1261,7 @@ export function WhatsAppPage() {
       setSide(null);
       return true;
     },
+    root: () => deskRef.current,
   });
   const row = face && chatId ? s.chats.find((c) => c.id === chatId) : undefined;
   const mute = () =>
@@ -1286,11 +1296,20 @@ export function WhatsAppPage() {
         {gate ? reconnect : null}
         {gate ?? (
           // Narrow (an iPad upright, v0.84): the list or the chat, one at a time — «‹» in the chat's head back to the list.
-          <div className="wa-desk" data-open={chatId ? true : undefined} data-side={side && chatId ? side : undefined} ref={deskRef} style={listW ? ({ '--wa-list-w': `${listW}px` } as React.CSSProperties) : undefined}>
-            <div className="wa-desk-list">
-              <ChatList s={s} people={people} active={chatId} onOpen={openChat} onNew={ready ? () => setAdding(true) : undefined} top={reconnect} />
-            </div>
-            <WaListLine box={deskRef} width={listW} onWidth={setListW} />
+          <div
+            className="wa-desk"
+            data-open={chatId ? true : undefined}
+            data-side={side && chatId ? side : undefined}
+            data-half={half || undefined}
+            ref={deskRef}
+            style={listW && !half ? ({ '--wa-list-w': `${listW}px` } as React.CSSProperties) : undefined}
+          >
+            {!(half && chatId) && (
+              <div className="wa-desk-list">
+                <ChatList s={s} people={people} active={chatId} onOpen={openChat} onNew={ready ? () => setAdding(true) : undefined} top={reconnect} />
+              </div>
+            )}
+            {!half && <WaListLine box={deskRef} width={listW} onWidth={setListW} />}
             <div className="wa-desk-chat">
               {face && chatId ? (
                 <>
