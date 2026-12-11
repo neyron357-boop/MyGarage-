@@ -1,7 +1,7 @@
 import { db, uid } from '../db/db';
 import { dubaiDate, nowIso, onDubaiDay } from '../domain/dates';
 import { isCustomerDebt, orderDue } from '../domain/debts';
-import { amountDue } from '../domain/invoice';
+import { amountDue, paidNet } from '../domain/invoice';
 import { summarize } from '../domain/items';
 import type { LedgerSource } from '../domain/ledger';
 import { cleanPaperLines, expenseNoteLine } from '../domain/paperLines';
@@ -244,7 +244,9 @@ async function resettle(orderIds: Iterable<string>) {
     ]);
     if (order.waived) {
       const unpaid = Math.max(0, amountDue(summarize(items).approvedGross, invoices, payments));
-      if (unpaid !== order.waived.fils) await db.orders.update(id, { waived: { ...order.waived, fils: unpaid } });
+      // The rest let go as paid (v1.69) with nothing paid now (its payments taken back): let go without payment — not «paid».
+      const rest = order.waived.via === 'rest' && paidNet(payments) <= 0;
+      if (unpaid !== order.waived.fils || rest) await db.orders.update(id, { waived: rest ? { at: order.waived.at, fils: unpaid } : { ...order.waived, fils: unpaid } });
       continue;
     }
     if (!isCustomerDebt(order, orderDue(order, items, invoices, payments))) continue;

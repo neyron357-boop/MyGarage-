@@ -9,8 +9,8 @@ import { describe, expect, it } from 'vitest';
  * (`ConfirmModal` / `onConfirm`). A new place without either fails here; a place that rightly has neither is listed below with why.
  */
 
-const WRITES = ['addPayment', 'closeUnpaid', 'leaveOnDebt', 'addExpense', 'addIncome', 'payCredit', 'paySupplier', 'addCashMovement', 'closeCashDay', 'answerLines', 'approveAll', 'refuseAll', 'repriceLine', 'updateEntry', 'setDiscount', 'amendInvoice', 'quickInvoice', 'duplicateJob', 'takeFromStock', 'returnToStock', 'paySalary', 'addDeduction', 'chooseLineGroup', 'moveToGroup', 'copyToGroup', 'removeLineGroup', 'payDebtTo'];
-const SAFE = /undoToast|undoGone|undoCredit|undoable|ConfirmModal|onConfirm|setConfirm|setFinish|setAmend|setRefuse/;
+const WRITES = ['addPayment', 'closeUnpaid', 'leaveOnDebt', 'addExpense', 'addIncome', 'payCredit', 'paySupplier', 'addCashMovement', 'closeCashDay', 'answerLines', 'approveAll', 'refuseAll', 'repriceLine', 'updateEntry', 'setDiscount', 'amendInvoice', 'quickInvoice', 'duplicateJob', 'takeFromStock', 'returnToStock', 'paySalary', 'addDeduction', 'chooseLineGroup', 'moveToGroup', 'copyToGroup', 'removeLineGroup', 'payDebtTo', 'writeOffRest'];
+const SAFE = /undoToast|undoGone|undoRest|undoCredit|undoable|ConfirmModal|onConfirm|setConfirm|setFinish|setAmend|setRefuse/;
 /** Places with neither, and why. */
 const ALLOWED: Record<string, string> = {
   // the line's sheet: the new price is asked first (В3), then «Отменить» in PriceField itself

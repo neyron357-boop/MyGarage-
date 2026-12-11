@@ -58,6 +58,7 @@ import { IconHelpCircle,
   IconEye,
   IconUser,
   IconUserDollar,
+  IconRosetteDiscountCheck,
   IconUserPlus,
   IconTruck,
   IconShoppingCart,
@@ -1671,7 +1672,14 @@ export function JobPage() {
   const paid = paidNet(b.payments);
   // Closed without the manager taking the money, under the total: paid to the owner (neutral), or let go (orange).
   const waivedRow = b.order.waived ? (
-    b.order.waived.via === 'owner' ? (
+    b.order.waived.via === 'rest' ? (
+      // v1.69: part paid, the rest let go — the invoice is paid; what was let go, neutral.
+      <ListRow
+        left={<IconRosetteDiscountCheck size={20} stroke={1.8} color="var(--mantine-color-gray-6)" aria-hidden />}
+        title={<Text span c="dimmed" inherit data-rest-off>{t('job.restOff')}</Text>}
+        right={<Money fils={b.order.waived.fils} c="dimmed" />}
+      />
+    ) : b.order.waived.via === 'owner' ? (
       <ListRow
         left={<IconUserDollar size={20} stroke={1.8} color="var(--mantine-color-cobalt-6)" aria-hidden />}
         title={<Text span c="dimmed" inherit>{t('job.paidOwner')}</Text>}
@@ -1780,7 +1788,8 @@ export function JobPage() {
   const toClientGroup = () => void run(() => sendClientReport(oid));
   if (waLinked && waGroups?.work) tiles.push({ key: 'toWork', icon: IconUsersGroup, onClick: toWork });
   if (waLinked && b.customer.waGroup) tiles.push({ key: 'toClient', icon: IconBuildingCommunity, onClick: toClientGroup });
-  tiles.push({ key: 'car', icon: IconCar, onClick: () => navigate(`/vehicles/${b.vehicle.id}`) });
+  // v1.69: the car's card knows the job — another car's plate typed there puts the job on that car.
+  tiles.push({ key: 'car', icon: IconCar, onClick: () => navigate(`/vehicles/${b.vehicle.id}?job=${oid}`) });
   // Who brought the car: a company's job has it on its card too; a private customer's — here only.
   tiles.push({ key: 'driver', icon: IconSteeringWheel, onClick: () => setDriverOpen(true) });
   if (open) tiles.push({ key: 'scanner', icon: IconEngine, onClick: obd.pick });
@@ -2221,8 +2230,11 @@ export function JobPage() {
           </UnstyledButton>
         ) : null}
         <div className="job-car-row-sub">
+          {/* v1.69: a tap on the plate — the car of the job, to put right or to change for another (`VehicleModal` with the job). */}
           {hasPlate(b.vehicle.plate) ? (
-            <PlateText plate={b.vehicle.plate} size="xs" />
+            <UnstyledButton onClick={() => setPlateEdit(true)} aria-label={t('vehicle.edit')} data-edit-car>
+              <PlateText plate={b.vehicle.plate} size="xs" />
+            </UnstyledButton>
           ) : (
             <UnstyledButton onClick={() => setPlateEdit(true)} aria-label={t('vehicle.addPlate')} data-add-plate>
               <PlateText plate={b.vehicle.plate} size="xs" />
@@ -2794,7 +2806,7 @@ export function JobPage() {
         </div>
       )}
 
-      <LazySheet opened={plateEdit}>{(o) => <VehicleModal opened={o} onClose={() => setPlateEdit(false)} vehicle={b.vehicle} />}</LazySheet>
+      <LazySheet opened={plateEdit}>{(o) => <VehicleModal opened={o} onClose={() => setPlateEdit(false)} vehicle={b.vehicle} orderId={oid} />}</LazySheet>
       <LazySheet opened={!!sheet} warm={editable}>
         {(o) => (
           <LineSheet

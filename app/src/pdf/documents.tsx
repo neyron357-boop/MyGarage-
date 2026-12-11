@@ -725,7 +725,8 @@ export async function invoicePageView(invoiceId: string, paidAt?: string): Promi
     vat: inv.vatFils,
     vatRateBp: oneRate(inv.lines),
     total: inv.totalFils,
-    ...(paidOnInvoice(inv, b.invoices, b.payments) ? { paidFils: paidOnInvoice(inv, b.invoices, b.payments) } : {}),
+    // Paid with the rest let go (v1.69) or settled with the owner: the PAID stamp says it — not «Balance due» beside it.
+    ...(paidOnInvoice(inv, b.invoices, b.payments) && !(paidAt && paidOnInvoice(inv, b.invoices, b.payments) < inv.totalFils) ? { paidFils: paidOnInvoice(inv, b.invoices, b.payments) } : {}),
     ...(paidAt ? { paidAt } : {}),
     ...(methods ? { paymentMethod: methods } : {}),
     ...(b.settings.bankDetails ? { bankDetails: b.settings.bankDetails } : {}),

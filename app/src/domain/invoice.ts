@@ -102,6 +102,8 @@ export function invoicePaidAt(inv: Invoice, invoices: Invoice[], payments: Payme
   if (inv.type === 'credit_note' || inv.status !== 'issued' || inv.totalFils <= 0) return undefined;
   if (activeInvoice(invoices)?.id !== inv.id) return undefined;
   if (order.waived?.via === 'owner') return order.waived.at;
+  // The rest let go (v1.69): paid when it was let go, or by a payment after it.
+  if (order.waived?.via === 'rest') return [order.waived.at, ...payments.filter((p) => p.kind !== 'refund').map((p) => p.receivedAt)].sort().at(-1);
   if (amountDue(0, invoices, payments) > 0) return undefined;
   return payments.filter((p) => p.kind !== 'refund').map((p) => p.receivedAt).sort().at(-1) ?? inv.issuedAt;
 }

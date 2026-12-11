@@ -482,6 +482,8 @@ async function carsOf(writes: LocalWrite[]): Promise<Set<string> | 'all'> {
       case 'clientLinks':
       case 'orders':
         if (typeof o.vehicleId === 'string') cars.add(o.vehicleId);
+        // The job put on another car (v1.69): the page of the car it was on loses the visit.
+        if (typeof w.was?.vehicleId === 'string' && w.was.vehicleId !== o.vehicleId) cars.add(w.was.vehicleId);
         break;
       case 'items':
       case 'notes':

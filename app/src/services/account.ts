@@ -19,15 +19,18 @@ import { loadCredits, loadDebtors } from './debts';
  * the app, and «Платежи» — the payments of debts of a period (features/money/DebtPayments.tsx).
  */
 
-/** A job that counts on the account: its car has left, not carried over from the old system, not closed unpaid. */
-const counts = (o: Order) => (o.stage === 'delivered' || o.stage === 'closed') && !o.imported?.history && !o.waived;
+/**
+ * A job that counts on the account: its car has left, not carried over from the old system, not closed unpaid — one whose rest
+ * was let go as paid (v1.69) counts, settled by it.
+ */
+const counts = (o: Order) => (o.stage === 'delivered' || o.stage === 'closed') && !o.imported?.history && (!o.waived || o.waived.via === 'rest');
 
 /**
  * A job on the customer's statement (v1.36, the owner: «не обязательно, чтобы было в долг… выпустить стейтмент сразу после
  * выпуска инвойсов»): as on the account — and a job whose car is still here once its invoice is issued (`issued` below), and
  * one settled with the owner (paid — not let go).
  */
-const onStatement = (o: Order) => o.stage !== 'cancelled' && !o.imported?.history && (!o.waived || o.waived.via === 'owner');
+const onStatement = (o: Order) => o.stage !== 'cancelled' && !o.imported?.history && (!o.waived || o.waived.via === 'owner' || o.waived.via === 'rest');
 
 function groupBy<T extends { orderId: string }>(list: T[]): Map<string, T[]> {
   const m = new Map<string, T[]>();
@@ -135,6 +138,12 @@ export async function customerAccount(customerId: string, opts: { issued?: boole
     if (o.waived?.via === 'owner' && o.waived.fils > 0 && listed.has(o.id)) {
       const date = dubaiDate(o.waived.at);
       payments.push({ id: `owner:${o.id}`, source: 'payment', owner: customerId, date, at: momentOf(date, o.waived.at), amountFils: o.waived.fils, method: 'outside', parts: [{ key: o.id, amountFils: o.waived.fils }], debt: false });
+    }
+  // The rest let go as paid (v1.69): it settles the invoice on its day — written off, not money.
+  for (const o of jobs)
+    if (o.waived?.via === 'rest' && o.waived.fils > 0 && listed.has(o.id)) {
+      const date = dubaiDate(o.waived.at);
+      payments.push({ id: `off:${o.id}`, source: 'payment', owner: customerId, date, at: momentOf(date, o.waived.at), amountFils: o.waived.fils, method: 'cash', parts: [{ key: o.id, amountFils: o.waived.fils }], debt: false, off: true });
     }
   return { customer, lines, payments };
 }
@@ -290,7 +299,8 @@ async function customersFor(from: string, to: string): Promise<DebtPayments> {
   const rows: PaymentRow[] = [];
   const owners = new Map<string, PayOwner>();
   for (const a of accounts) {
-    const paid = paymentsFor(a.lines, a.payments, from, to);
+    // The rest let go (v1.69) is not a payment: it settles the account, it is not listed.
+    const paid = paymentsFor(a.lines, a.payments, from, to).filter((p) => !p.off);
     const left = periodLeft(a.lines, a.payments, from, to);
     // A debt: something of it still owed, paid after the car left, or an invoice from before the app — not a job paid
     // at the hand-over.

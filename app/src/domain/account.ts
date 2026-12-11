@@ -49,6 +49,8 @@ export interface AccountPayment {
   parts: { key: string; amountFils: number }[];
   /** A payment of a debt: «Оплата долга», a job paid after its car left, a credit paid. */
   debt: boolean;
+  /** Not money: the rest of an invoice let go as paid (v1.69, `writeOffRest`) — «Written off» on the statement. */
+  off?: boolean;
 }
 
 const dubaiClock = (iso: string) => new Date(new Date(iso).getTime() + 4 * 3600_000).toISOString().slice(11, 23);

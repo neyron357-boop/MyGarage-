@@ -2,7 +2,7 @@ import { ActionIcon, Alert, Box, Button, Group, Select, SimpleGrid, Stack, Text,
 import { IconAlertTriangle, IconGauge, IconPencil, IconPlus, IconUser } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
 import { formatDate } from '../../domain/dates';
 import { itemAmounts, itemTitle } from '../../domain/items';
@@ -13,6 +13,7 @@ import { mileageHistory } from '../../services/mileage';
 import { EmptyState, Field, Kpi, List, ListRow, Money, PageHeader, PageSkeleton, PlateText, Section } from '../../ui/components';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { DeskSplit } from '../../ui/desk';
+import { useStackBack } from '../../ui/stack';
 import { VehicleModal } from './forms';
 import { OrderStatus } from '../job/phase';
 import { CarServiceBlock } from '../service/ServiceBlocks';
@@ -27,6 +28,10 @@ export function VehiclePage() {
   const [edit, setEdit] = useState(false);
   const [ownerPick, setOwnerPick] = useState<string | null>(null);
   const phone = usePhone();
+  // Opened from a job (v1.69, its «…» → «Машина»): the card's pencil knows the job — another car's plate puts the job there.
+  const [params] = useSearchParams();
+  const job = params.get('job') ?? undefined;
+  const back = useStackBack();
   const data = useScreenLiveQuery(async () => {
     const v = await db.vehicles.get(id!);
     if (!v) return null;
@@ -198,7 +203,14 @@ export function VehiclePage() {
           </>
         }
       />
-      <VehicleModal opened={edit} onClose={() => setEdit(false)} vehicle={v} />
+      <VehicleModal
+        opened={edit}
+        onClose={() => setEdit(false)}
+        vehicle={v}
+        orderId={job && orders.some((o) => o.id === job) ? job : undefined}
+        // The job is on another car now: back to it.
+        onMoved={() => (back ? back(`/orders/${job}`) : navigate(`/orders/${job}`))}
+      />
     </>
   );
 }

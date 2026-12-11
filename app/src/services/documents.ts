@@ -162,7 +162,7 @@ export async function invoicePdf(invoiceId: string): Promise<PdfFile> {
     const [invoices, payments] = await Promise.all([db.invoices.where('orderId').equals(order.id).toArray(), db.payments.where('orderId').equals(order.id).toArray()]);
     const paidAt = invoicePaidAt(inv, invoices, payments, order);
     if (paidAt) {
-      const key = [invoiceId, paidAt, customer ? JSON.stringify([customer.name, customer.companyName, customer.phone, customer.trn, customer.address]) : ''].join('|');
+      const key = [invoiceId, paidAt, order.vehicleId, order.carSetAt ?? '', customer ? JSON.stringify([customer.name, customer.companyName, customer.phone, customer.trn, customer.address]) : ''].join('|');
       if (!stampedNow.has(key)) stampedNow.set(key, (async () => (await pdf()).renderInvoice(invoiceId, paidAt))().catch((e) => (stampedNow.delete(key), Promise.reject(e))));
       return { blob: await stampedNow.get(key)!, filename };
     }
@@ -174,7 +174,8 @@ export async function invoicePdf(invoiceId: string): Promise<PdfFile> {
     if (paidOnInvoice(inv, invoices, payments) > 0) return { blob: await make(), filename };
   }
   // Kept under its number: an invoice numbered again (v0.42.3 — as its job, as in Eaglecart) is drawn and kept anew.
-  return keep('invoice', invoiceId, filename, make, (m) => !m.name || m.name.startsWith(`${inv.number} `) || m.name === `${inv.number}.pdf`);
+  // A PDF kept before the job was put on another car (v1.69) shows the car it had: drawn and kept anew.
+  return keep('invoice', invoiceId, filename, make, (m) => (!order?.carSetAt || m.createdAt > order.carSetAt) && (!m.name || m.name.startsWith(`${inv.number} `) || m.name === `${inv.number}.pdf`));
 }
 
 /**

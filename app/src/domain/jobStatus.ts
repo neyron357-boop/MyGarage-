@@ -185,7 +185,8 @@ function factStatus(f: StatusFacts): Omit<JobStatus, 'late' | 'hold' | 'tab' | '
 
 /** How a closed job closed (v1.54, the status audit, С7): paid to the owner, let go without payment, paid; nothing to pay — none. */
 function closedHow(f: StatusFacts): ClosedHow | undefined {
-  if (f.order.waived) return f.order.waived.via === 'owner' ? 'owner' : 'unpaid';
+  // The rest let go (v1.69): paid — the invoice is.
+  if (f.order.waived) return f.order.waived.via === 'owner' ? 'owner' : f.order.waived.via === 'rest' ? 'paid' : 'unpaid';
   return paidNet(f.payments) > 0 ? 'paid' : undefined;
 }
 

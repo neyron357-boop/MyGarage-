@@ -108,6 +108,11 @@ export async function changeVehicleOwner(vehicleId: string, customerId: string):
   });
 }
 
+/** The customer's jobs besides this one (v1.69: a name typed over theirs on a job — another person, or a fix of theirs). */
+export function otherJobsCount(customerId: string, orderId: string): Promise<number> {
+  return db.orders.where('customerId').equals(customerId).filter((o) => o.id !== orderId && o.stage !== 'cancelled').count();
+}
+
 /** An existing customer with this phone (to avoid creating the same person twice). */
 export async function findCustomerByPhone(phone: string): Promise<Customer | undefined> {
   const p = normalizePhone(phone);

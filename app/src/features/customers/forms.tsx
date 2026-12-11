@@ -1,13 +1,17 @@
 import { Box, Button, Group, Modal, SegmentedControl, Select, SimpleGrid, Stack, Text, Textarea, TextInput, UnstyledButton } from '@mantine/core';
 import { IconChevronDown } from '@tabler/icons-react';
 import { formatPhone, phoneNear } from '../../domain/phone';
+import { nameNear } from '../../domain/sameName';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Customer, Plate, Vehicle, VehicleType } from '../../domain/types';
 import { VEHICLE_TYPES, vehicleTypeOf } from '../../domain/vehicleType';
-import { createCustomer, createVehicle, suggestCustomers, updateCustomer, updateVehicle, type CustomerInput, type VehicleInput } from '../../services/customers';
+import { createCustomer, createVehicle, findVehicleByPlate, otherJobsCount, suggestCustomers, updateCustomer, updateVehicle, type CustomerInput, type VehicleInput } from '../../services/customers';
 import { setJobCustomer } from '../../services/orders';
-import { FormRow, PersonAvatar } from '../../ui/components';
+import { FormRow, PersonAvatar, PlateText, undoToast } from '../../ui/components';
+import { formatPlate, hasPlate, normalizePlate, plateSearchKey } from '../../domain/plates';
+import { jobCarFacts, setJobNewVehicle, setJobVehicle, undoJobVehicle, type CarUndo } from '../../services/jobCar';
+import { useNavigate } from 'react-router-dom';
 import { Fold } from '../../ui/Fold';
 import { haptic } from '../../ui/haptics';
 import { PlateInput } from '../../ui/PlateInput';
@@ -175,7 +179,7 @@ function CustomerExtra({ value, onChange }: { value: CustomerInput; onChange: (v
   );
 }
 
-export function VehicleFields({ value, onChange, compact }: { value: VehicleInput; onChange: (v: VehicleInput) => void; compact?: boolean }) {
+export function VehicleFields({ value, onChange, compact, plateOnly }: { value: VehicleInput; onChange: (v: VehicleInput) => void; compact?: boolean; plateOnly?: boolean }) {
   const { t } = useTranslation();
   const set = <K extends keyof VehicleInput>(k: K, v: VehicleInput[K]) => onChange({ ...value, [k]: v });
   const extra = (
@@ -204,14 +208,30 @@ export function VehicleFields({ value, onChange, compact }: { value: VehicleInpu
   return (
     <Stack gap="md">
       <PlateInput value={value.plate} onChange={(p: Plate) => set('plate', p)} />
-      <SimpleGrid cols={2}>
-        <TextInput label={t('vehicle.make')} required placeholder="Toyota" value={value.make} onChange={(e) => set('make', e.currentTarget.value)} />
-        <TextInput label={t('vehicle.model')} required placeholder="Camry" value={value.model} onChange={(e) => set('model', e.currentTarget.value)} />
-      </SimpleGrid>
-      {compact ? <More label={t('vehicle.moreFields')}>{extra}</More> : extra}
+      {/* v1.69: the plate is another car's — what it is and what to do with the job right under it, not under the fields. */}
+      {!plateOnly && (
+        <>
+          <SimpleGrid cols={2}>
+            <TextInput label={t('vehicle.make')} required placeholder="Toyota" value={value.make} onChange={(e) => set('make', e.currentTarget.value)} />
+            <TextInput label={t('vehicle.model')} required placeholder="Camry" value={value.model} onChange={(e) => set('model', e.currentTarget.value)} />
+          </SimpleGrid>
+          {compact ? <More label={t('vehicle.moreFields')}>{extra}</More> : extra}
+        </>
+      )}
     </Stack>
   );
 }
+
+/** What of «Ещё» was changed in the card (v1.69): the company, TRN, the language… — a new customer for the job takes them. */
+function moreOf(v: CustomerInput, was: Customer): Partial<CustomerInput> {
+  const out: Partial<CustomerInput> = {};
+  for (const k of Object.keys(v) as (keyof CustomerInput)[]) {
+    if (k === 'name' || k === 'phone') continue;
+    if (JSON.stringify(v[k] ?? '') !== JSON.stringify(was[k] ?? '')) (out as Record<string, unknown>)[k] = v[k];
+  }
+  return out;
+}
+const moreChanged = (v: CustomerInput, was: Customer) => Object.keys(moreOf(v, was)).length > 0;
 
 /**
  * A customer's card to fill in or change. The name or phone typed may be someone already in the base:
@@ -297,10 +317,20 @@ export function CustomerModal({
   const another = !!orderId && !!customer && !samePhone && !!customer.phone && !!typedPhone;
   // A digit or two put right, or a company's number (v1.18.6, stress audit А5): «Исправить номер» first, a new customer second.
   const fixFirst = another && (phoneNear(customer!.phone, typedPhone) || customer!.type === 'company');
+  // v1.69 (the owner: «изменения данных клиентов… не существующие данные, а просто изменить на новые данные, а тот клиент
+  // оставался в системе как было»): on a job, whatever is typed differently may be another person — «Новый клиент для заказа» is
+  // always there, and it takes what was typed here (the name, a number typed, the company, TRN…); the customer it had stays as
+  // they were, and so does their car when it has visits of theirs (`keepOwner`).
+  const others = useScreenLiveQuery(() => (orderId && customer && opened ? otherJobsCount(customer.id, orderId) : 0), [orderId, customer?.id, opened]) ?? 0;
+  // (A blank one made at check-in is simply filled in.)
+  const known = !!customer && (!!customer.name.trim() || !!customer.phone || !!customer.companyName);
+  const changed = !!orderId && known && !samePhone && (!!typedName.trim() || !!typedPhone.trim() || moreChanged(v, customer!));
+  // A name typed over one of a customer with other jobs, not a fix of it: another person first.
+  const newFirst = changed && !another && !!typedName.trim() && !nameNear(customer!.name, typedName) && others > 0;
   const saveAsNew = () =>
     run(async () => {
-      const c = await createCustomer({ ...EMPTY_CUSTOMER, name: v.name, phone: v.phone });
-      await setJobCustomer(orderId!, c.id);
+      const c = await createCustomer({ ...EMPTY_CUSTOMER, ...(customer ? moreOf(v, customer) : {}), name: v.name, phone: !customer || typedPhone ? v.phone : '' });
+      await setJobCustomer(orderId!, c.id, { keepOwner: true });
       haptic('success');
       onSaved?.(c);
       onClose();
@@ -339,7 +369,7 @@ export function CustomerModal({
               autoCapitalize="words"
               autoComplete="off"
               enterKeyHint="done"
-              onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && (e.preventDefault(), void (samePhone ? pick(samePhone) : another && !fixFirst ? saveAsNew() : save()))}
+              onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && (e.preventDefault(), void (samePhone ? pick(samePhone) : (another && !fixFirst) || newFirst ? saveAsNew() : save()))}
               w="100%"
             />
           </FormRow>
@@ -365,13 +395,22 @@ export function CustomerModal({
                   {t('customer.newForJob')}
                 </Button>
               </>
-            ) : another ? (
+            ) : another || newFirst ? (
               <>
                 <Button size="lg" fullWidth onClick={() => void saveAsNew()} loading={busy} data-new-for-job>
                   {t('customer.newForJob')}
                 </Button>
-                <Button variant="subtle" fullWidth onClick={save} loading={busy}>
+                <Button variant="subtle" fullWidth onClick={save} loading={busy} data-fix-customer>
                   {t('customer.fixThis')}
+                </Button>
+              </>
+            ) : changed ? (
+              <>
+                <Button size="lg" fullWidth onClick={save} loading={busy} data-fix-customer>
+                  {t('customer.fixThis')}
+                </Button>
+                <Button variant="subtle" fullWidth onClick={() => void saveAsNew()} loading={busy} data-new-for-job>
+                  {t('customer.newForJob')}
                 </Button>
               </>
             ) : (
@@ -389,13 +428,52 @@ export function CustomerModal({
   );
 }
 
-export function VehicleModal({ opened, onClose, vehicle, customerId, onSaved }: { opened: boolean; onClose: () => void; vehicle?: Vehicle; customerId?: string; onSaved?: (v: Vehicle) => void }) {
+/**
+ * A car's card to fill in or change. On a job (`orderId`, v1.69 — the owner: «перепутал… номер автомобиля и данные совсем
+ * относятся к другому автомобилю… такой же номер существовал, система не позволяла изменить»): a plate typed that is another
+ * car's — the job goes to that car (its customer — the car's owner, or kept); a plate nobody has over a car with other visits —
+ * a new car for the job first. The car the job was on stays as it was. Away from a job, another car's plate opens that car.
+ */
+export function VehicleModal({ opened, onClose, vehicle, customerId, onSaved, orderId, onMoved }: { opened: boolean; onClose: () => void; vehicle?: Vehicle; customerId?: string; onSaved?: (v: Vehicle) => void; orderId?: string; onMoved?: () => void }) {
   const { t } = useTranslation();
   const { run, busy } = useAction();
+  const navigate = useNavigate();
   const [v, setV] = useState<VehicleInput>(EMPTY_VEHICLE);
+  // The job's customer follows the car's owner, and the car's photos of this visit go with the job — unless taken off.
+  const [follow, setFollow] = useState(true);
+  const [photos, setPhotos] = useState(true);
   useEffect(() => {
-    if (opened) setV(vehicle ? { ...vehicle } : EMPTY_VEHICLE);
+    if (!opened) return;
+    setV(vehicle ? { ...vehicle } : EMPTY_VEHICLE);
+    setFollow(true);
+    setPhotos(true);
   }, [opened, vehicle]);
+  const typedKey = hasPlate(v.plate) ? `${v.plate.emirate}|${plateSearchKey(normalizePlate(v.plate))}` : '';
+  const ownKey = vehicle && hasPlate(vehicle.plate) ? `${vehicle.plate.emirate}|${plateSearchKey(normalizePlate(vehicle.plate))}` : '';
+  const plateChanged = !!vehicle && !!typedKey && typedKey !== ownKey;
+  const found = useScreenLiveQuery(async () => (opened && plateChanged ? ((await findVehicleByPlate(v.plate)) ?? null) : null), [opened, plateChanged, typedKey]);
+  const other = found && found.vehicle.id !== vehicle?.id ? found : null;
+  const job = useScreenLiveQuery(() => (opened && orderId ? jobCarFacts(orderId) : undefined), [opened, orderId]);
+  const otherOwner = !!other && !!job && other.vehicle.customerId !== job.customerId;
+  const ownerName = other?.owner ? (other.owner.type === 'company' && other.owner.companyName) || other.owner.name || formatPhone(other.owner.phone) : '';
+  const moved = (u: CarUndo, car: Pick<Vehicle, 'make' | 'model' | 'plate'>) => {
+    haptic('success');
+    onClose();
+    onMoved?.();
+    undoToast(t('vehicle.jobMoved', { n: job?.number ?? '', car: [[car.make, car.model].filter(Boolean).join(' '), formatPlate(car.plate)].filter(Boolean).join(' · ') }), t('common.undo'), () => void undoJobVehicle(u));
+  };
+  const toOther = () =>
+    run(async () => {
+      if (!other || !orderId) return;
+      const u = await setJobVehicle(orderId, other.vehicle.id, { customer: otherOwner && follow, photos });
+      moved(u, other.vehicle);
+    });
+  const toNew = () =>
+    run(async () => {
+      if (!orderId) return;
+      const u = await setJobNewVehicle(orderId, v, { photos });
+      moved(u, v);
+    });
   const save = () =>
     run(async () => {
       if (vehicle) {
@@ -404,17 +482,94 @@ export function VehicleModal({ opened, onClose, vehicle, customerId, onSaved }: 
       } else if (customerId) onSaved?.(await createVehicle(customerId, v));
       onClose();
     }, 'common.saved');
+  // On a job, a new plate over a car with other visits is most likely another car: a new one for the job first.
+  const onJob = !!orderId && !!job && plateChanged && !other;
+  const newFirst = onJob && job.visits > 0;
+  const photoChip = !!orderId && !!job && job.photos > 0 && (!!other || onJob) && (
+    <button type="button" className="chip" data-active={photos} onClick={() => (haptic('selection'), setPhotos((x) => !x))} data-car-photos>
+      {t('vehicle.visitPhotos', { n: job.photos })}
+    </button>
+  );
   return (
     <Modal opened={opened} onClose={onClose} title={vehicle ? t('vehicle.edit') : t('vehicle.new')} size="lg">
-      <VehicleFields value={v} onChange={setV} />
-      <Group justify="flex-end" mt="lg">
-        <Button variant="default" onClick={onClose}>
-          {t('common.cancel')}
-        </Button>
-        <Button onClick={save} loading={busy}>
-          {t('common.save')}
-        </Button>
-      </Group>
+      <VehicleFields value={v} onChange={setV} plateOnly={!!other} />
+      {other ? (
+        <Stack gap="sm" mt="lg">
+          <div className="suggest rise-enter" data-plate-taken>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <Text size="xs" c="dimmed">
+                {t('vehicle.plateTaken')}
+              </Text>
+              <Text size="sm" fw={600} lineClamp={1}>
+                {[[other.vehicle.make, other.vehicle.model].filter(Boolean).join(' '), ownerName].filter(Boolean).join(' · ')}
+              </Text>
+            </span>
+            <PlateText plate={other.vehicle.plate} size="xs" />
+          </div>
+          {orderId && job ? (
+            <>
+              {otherOwner && (
+                <div>
+                  <Text size="sm" fw={500} mb={6}>
+                    {t('vehicle.jobCustomer')}
+                  </Text>
+                  <div className="chip-row wrap">
+                    <button type="button" className="chip" data-active={follow} onClick={() => setFollow(true)} data-car-owner>
+                      {t('vehicle.ownerChip', { name: ownerName || t('customer.noName') })}
+                    </button>
+                    <button type="button" className="chip" data-active={!follow} onClick={() => setFollow(false)} data-car-keep>
+                      {t('vehicle.keepChip', { name: job.customerName || t('customer.noName') })}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {photoChip && <div className="chip-row wrap">{photoChip}</div>}
+              <Button size="lg" fullWidth onClick={() => void toOther()} loading={busy} data-its-car>
+                {t('vehicle.jobToCar')}
+              </Button>
+            </>
+          ) : (
+            <Button size="lg" fullWidth onClick={() => (onClose(), navigate(`/vehicles/${other.vehicle.id}`))} data-open-car>
+              {t('vehicle.openCar')}
+            </Button>
+          )}
+          <Button variant="subtle" fullWidth onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+        </Stack>
+      ) : onJob ? (
+        <Stack gap="sm" mt="lg">
+          {photoChip && <div className="chip-row wrap">{photoChip}</div>}
+          {newFirst ? (
+            <>
+              <Button size="lg" fullWidth onClick={() => void toNew()} loading={busy} data-new-car>
+                {t('vehicle.newCarForJob')}
+              </Button>
+              <Button variant="subtle" fullWidth onClick={save} loading={busy} data-fix-car>
+                {t('vehicle.fixCar')}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button size="lg" fullWidth onClick={save} loading={busy} data-fix-car>
+                {t('vehicle.fixCar')}
+              </Button>
+              <Button variant="subtle" fullWidth onClick={() => void toNew()} loading={busy} data-new-car>
+                {t('vehicle.newCarForJob')}
+              </Button>
+            </>
+          )}
+        </Stack>
+      ) : (
+        <Group justify="flex-end" mt="lg">
+          <Button variant="default" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button onClick={save} loading={busy}>
+            {t('common.save')}
+          </Button>
+        </Group>
+      )}
     </Modal>
   );
 }

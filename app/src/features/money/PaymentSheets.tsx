@@ -1,5 +1,5 @@
 import { Button, Group, Modal, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
-import { IconBuildingBank, IconCash, IconCashOff, IconCreditCard, IconSignature, IconUserDollar, type Icon } from '@tabler/icons-react';
+import { IconBuildingBank, IconCash, IconCashOff, IconCreditCard, IconRosetteDiscountCheck, IconSignature, IconUserDollar, type Icon } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { addDays, dubaiDate, formatDate, nowIso } from '../../domain/dates';
@@ -12,7 +12,7 @@ import { canCloseUnpaid } from '../../domain/stages';
 import type { PayMethod, Payment } from '../../domain/types';
 import { removeEntry } from '../../services/entries';
 import { closingFor } from '../../services/cashDays';
-import { canLeaveOnDebt, closeUnpaid, leaveOnDebt, undoLeave, type LeaveUndo } from '../../services/flow';
+import { canLeaveOnDebt, canWriteOffRest, closeUnpaid, leaveOnDebt, undoLeave, undoRestOff, writeOffRest, type LeaveUndo, type RestUndo } from '../../services/flow';
 import { addPayment, lastPayMethod } from '../../services/money';
 import { bundleAmountDue, type OrderBundle } from '../../services/orders';
 import { haptic } from '../../ui/haptics';
@@ -29,8 +29,8 @@ import { SignatureBox, type SignatureHandle } from '../../ui/SignatureBox';
  * credit — the car goes, the customer signs for the sum and the date (`leaveOnDebt`; the job then waits under "Debts" in
  * Money), a part paid now and the rest on credit in the same sheet — or closed with no money at all (`closeUnpaid`).
  */
-type Way = PayMethod | 'owner' | 'debt' | 'unpaid';
-const WAY_ICON: Record<Way, Icon> = { cash: IconCash, card: IconCreditCard, transfer: IconBuildingBank, outside: IconUserDollar, owner: IconUserDollar, debt: IconSignature, unpaid: IconCashOff };
+type Way = PayMethod | 'owner' | 'debt' | 'unpaid' | 'rest';
+const WAY_ICON: Record<Way, Icon> = { cash: IconCash, card: IconCreditCard, transfer: IconBuildingBank, outside: IconUserDollar, owner: IconUserDollar, debt: IconSignature, unpaid: IconCashOff, rest: IconRosetteDiscountCheck };
 const PAY_METHODS: PayMethod[] = ['cash', 'card', 'transfer'];
 
 function WayCard({ way, active, onClick }: { way: Way; active: boolean; onClick: () => void }) {
@@ -125,16 +125,24 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
   // Beside the payment: the owner, the car on credit, no money — only where the job allows them.
   const unpaidOk = kind === 'payment' && canCloseUnpaid(b.order.stage, due);
   const debtOk = kind === 'payment' && canLeaveOnDebt(b);
+  // v1.69 (the owner: «5000 + такс 250, клиент заплатил 5000… 250 считать оплаченными, но в кассу не внести… закрыть инвойс как
+  // полная оплата, чтобы в долг не шло»): part of the invoice paid — the rest let go, the invoice paid (`writeOffRest`).
+  const restOk = kind === 'payment' && canWriteOffRest(b);
   const methods: Way[] = [...PAY_METHODS, ...(unpaidOk ? (['owner'] as const) : [])];
-  const others: Way[] = [...(debtOk ? (['debt'] as const) : []), ...(unpaidOk ? (['unpaid'] as const) : [])];
+  const others: Way[] = [...(debtOk ? (['debt'] as const) : []), ...(restOk ? (['rest'] as const) : []), ...(unpaidOk ? (['unpaid'] as const) : [])];
   const settle: Way = [...methods, ...others].includes(way) ? way : 'cash';
   const method = PAY_METHODS.includes(settle as PayMethod) ? (settle as PayMethod) : null;
   // Cash over the sum due: change, the sum due recorded. Another way over it: a second tap.
   const change = kind === 'payment' && method === 'cash' && due > 0 && (amount ?? 0) > due ? (amount ?? 0) - due : 0;
   const overBy = kind === 'payment' && method && method !== 'cash' && due > 0 && (amount ?? 0) > due ? (amount ?? 0) - due : 0;
   const recorded = change ? due : amount ?? 0;
+  // Part of it paid now and the rest let go in the same tap (v1.69): «Остаток … — списать» under the sum.
+  const [restOn, setRestOn] = useState(false);
+  const restNow = kind === 'payment' && !!method && recorded > 0 && recorded < due && canWriteOffRest(b, recorded);
+  const restAfter = restNow ? due - recorded : 0;
+  const offNow = restNow && restOn;
   // Paid in full: the moment gets its mark (instead of a banner); a part payment — the usual banner.
-  const full = kind !== 'refund' && due > 0 && recorded >= due;
+  const full = kind !== 'refund' && due > 0 && (recorded >= due || offNow);
   const rest = Math.max(0, due - (now ?? 0));
   const undoPayment = (p: Payment) =>
     undoToast(t('payment.recorded', { sum: formatAed(p.amountFils), way: t(`payment.method.${p.method}`) }), t('common.undo'), () => void removeEntry({ source: 'payment', id: p.id }));
@@ -143,6 +151,14 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
     undoToast(text, t('common.undo'), () =>
       void (async () => {
         if (!(await undoLeave(u))) return;
+        if (paymentId) await removeEntry({ source: 'payment', id: paymentId });
+      })(),
+    );
+  // «Отменить» after the rest was let go: owed again, and the payment of the same tap gone too.
+  const undoRest = (text: string, u: RestUndo, paymentId?: string) =>
+    undoToast(text, t('common.undo'), () =>
+      void (async () => {
+        if (!(await undoRestOff(u))) return;
         if (paymentId) await removeEntry({ source: 'payment', id: paymentId });
       })(),
     );
@@ -164,6 +180,14 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
         onClose();
         undoGone(`${t('debt.saved')} · ${formatAed(rest)}`, u, p?.id);
       });
+    if (settle === 'rest')
+      return run(async () => {
+        const u = await writeOffRest(b.order.id);
+        haptic('success');
+        celebrate(t('payment.paidFull'));
+        onClose();
+        undoRest(t('payment.restDone', { sum: formatAed(due) }), u);
+      });
     if (settle === 'owner' || settle === 'unpaid')
       return run(async () => {
         const u = await closeUnpaid(b.order.id, settle === 'owner' ? 'owner' : undefined);
@@ -176,6 +200,22 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
       haptic('warning');
       return;
     }
+    if (offNow)
+      return run(async () => {
+        const p = await addPayment(b.order.id, { kind, method: method ?? 'cash', amountFils: recorded, reference, date });
+        let u: RestUndo;
+        try {
+          u = await writeOffRest(b.order.id);
+        } catch (e) {
+          // One step: the payment does not stay without the rest let go.
+          await removeEntry({ source: 'payment', id: p.id });
+          throw e;
+        }
+        haptic('success');
+        celebrate(t('payment.paidFull'));
+        onClose();
+        undoRest(`${t('payment.recorded', { sum: formatAed(p.amountFils), way: t(`payment.method.${p.method}`) })} · ${t('payment.restDone', { sum: formatAed(restAfter) })}`, u, p.id);
+      });
     return run(async () => {
       const p = await addPayment(b.order.id, { kind, method: method ?? 'cash', amountFils: recorded, reference, date });
       if (full) {
@@ -186,7 +226,7 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
       undoPayment(p);
     });
   };
-  const amountShown = settle === 'owner' || settle === 'unpaid' ? due : settle === 'debt' ? rest : amount;
+  const amountShown = settle === 'owner' || settle === 'unpaid' || settle === 'rest' ? due : settle === 'debt' ? rest : amount;
   const dayChips = [
     { key: 'd7', day: dubaiDate(addDays(nowIso(), 7)) },
     { key: 'd14', day: dubaiDate(addDays(nowIso(), 14)) },
@@ -202,7 +242,9 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
         ? t('payment.closeOwner')
         : settle === 'unpaid'
           ? t('payment.closeNoMoney')
-          : kind === 'payment' && method
+          : settle === 'rest'
+            ? t('payment.closeRest', { sum: formatAed(due) })
+            : kind === 'payment' && method
             ? `${t(`payment.by.${method}`)}${recorded ? ` · ${formatAed(recorded)}` : ''}${closedDay && method === 'cash' ? ` · ${t('payment.closedDay')}` : ''}`
             : kind === 'refund' && method
               ? `${t(`payment.refundBy.${method}`)}${recorded ? ` · ${formatAed(recorded)}` : ''}`
@@ -233,7 +275,7 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
           autoFocus={!amount}
           required
           big
-          readOnly={settle === 'owner' || settle === 'unpaid' || settle === 'debt'}
+          readOnly={settle === 'owner' || settle === 'unpaid' || settle === 'debt' || settle === 'rest'}
         />
         {due > 0 && kind !== 'refund' && method && amount !== due && (
           <Group justify="center" mt={-8}>
@@ -248,6 +290,14 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
           <Text ta="center" fw={700} c="green" mt={-6} data-pay-change>
             {t('payment.change', { sum: formatAed(change) })}
           </Text>
+        )}
+        {/* v1.69: less than due — the rest let go in the same tap, the invoice paid (off unless tapped). */}
+        {restNow && (
+          <Group justify="center" mt={-6}>
+            <button type="button" className="chip" data-active={restOn} onClick={() => (haptic('selection'), setRestOn((x) => !x))} data-pay-rest>
+              {t('payment.restChip', { sum: formatAed(restAfter) })}
+            </button>
+          </Group>
         )}
         {overBy > 0 && (
           <Text ta="center" fw={600} c="orange" size="sm" mt={-6} data-pay-over>
@@ -265,8 +315,13 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
             <WayCard way="debt" active={settle === 'debt'} onClick={() => pick('debt')} />
           </SimpleGrid>
         )}
+        {restOk && (
+          <SimpleGrid cols={1} spacing="xs" className="pay-others" data-pay-rest-way>
+            <WayCard way="rest" active={settle === 'rest'} onClick={() => pick('rest')} />
+          </SimpleGrid>
+        )}
         {unpaidOk && (
-          <SimpleGrid cols={1} spacing="xs" className="pay-others pay-unpaid" mt={debtOk ? 'md' : undefined}>
+          <SimpleGrid cols={1} spacing="xs" className="pay-others pay-unpaid" mt={debtOk || restOk ? 'md' : undefined}>
             <WayCard way="unpaid" active={settle === 'unpaid'} onClick={() => pick('unpaid')} />
           </SimpleGrid>
         )}
@@ -321,7 +376,7 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
           onClick={() => void save()}
           loading={busy}
           disabled={settle === 'debt' ? rest <= 0 : method ? !amount : false}
-          color={kind === 'refund' ? 'red' : over ? 'orange' : method ? 'green' : settle === 'unpaid' ? 'gray' : settle === 'owner' ? 'violet' : 'orange'}
+          color={kind === 'refund' ? 'red' : over ? 'orange' : method ? 'green' : settle === 'unpaid' ? 'gray' : settle === 'owner' ? 'violet' : settle === 'rest' ? 'green' : 'orange'}
           leftSection={<I size={20} />}
           data-pay-save
         >

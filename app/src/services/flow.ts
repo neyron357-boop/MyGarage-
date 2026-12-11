@@ -4,7 +4,7 @@ import { nowIso } from '../domain/dates';
 import { flowStage, isToSend, jobPhase, nothingToBill, stepToward, type Phase } from '../domain/flow';
 import { consentOf, jobStatus, type HoldReason, type JobStatus } from '../domain/jobStatus';
 import { discountBase, discountLines, grossOf } from '../domain/discount';
-import { activeInvoice, canAmendInvoice } from '../domain/invoice';
+import { activeInvoice, canAmendInvoice, paidNet } from '../domain/invoice';
 import { asideFixes } from '../domain/lineGroups';
 import { byPosition, canReprice, isAwaitingClient, itemAmounts, unitGrossPrice } from '../domain/items';
 import { canCloseUnpaid, canReopen, checkTransition, partsReady, reopenStage } from '../domain/stages';
@@ -275,6 +275,73 @@ export async function closeUnpaid(orderId: string, via?: 'owner'): Promise<Leave
 }
 
 /**
+ * The rest of an invoice can be let go as paid (v1.69): an invoice in force, part of it paid, the rest due, the job not closed.
+ */
+export function canWriteOffRest(b: Pick<OrderBundle, 'order' | 'items' | 'invoices' | 'payments'>, paying = 0): boolean {
+  const due = bundleAmountDue(b) - paying;
+  return !!activeInvoice(b.invoices) && due > 0 && paidNet(b.payments) + paying > 0 && canCloseUnpaid(b.order.stage, due) && !b.order.waived;
+}
+
+/** What «Отменить» needs after the rest was let go (`writeOffRest`). */
+export interface RestUndo {
+  orderId: string;
+  before: Order;
+  /** The waiver's moment — «Отменить» only while it is the job's. */
+  at: string;
+  /** The job's `stageChangedAt` right after — «Отменить» only while nothing moved it since. */
+  stageAt: string;
+  /** It closed the job (a car gone on credit). */
+  closed: boolean;
+  writtenOff: string[];
+}
+
+/**
+ * The rest of the invoice let go, the invoice paid (v1.69, the owner: «сумма инвойса 5000 + такс 250, клиент заплатил 5000
+ * наличными… 250 по факту не заплатил ни одним способом… считать как оплаченными, но в кассу не внести… даже если остаток
+ * остался, закрыть инвойс как полная оплата, чтобы в долг не шло»). No payment, no cash, no debt: the job owes nothing
+ * (`waived` with `via: 'rest'`), its invoice is PAID, a signed debt is written off. The sum let go counts as written off in the
+ * report and the profit — the money did not come. The car still here waits to be given out, as after a payment in full; one
+ * gone on credit is closed.
+ */
+export async function writeOffRest(orderId: string): Promise<RestUndo> {
+  await assertJobOpen(orderId);
+  const b = await loadOrderBundle(orderId);
+  if (!b) throw new AppError('err.notFound');
+  if (!canWriteOffRest(b)) throw new AppError('stageErr.notAllowed');
+  const due = bundleAmountDue(b);
+  const now = nowIso();
+  const open = b.debts.filter((d) => d.status === 'open').map((d) => d.id);
+  await db.transaction('rw', db.orders, db.debts, db.events, async () => {
+    await db.orders.update(orderId, { waived: { at: now, fils: due, via: 'rest' }, updatedAt: now });
+    for (const id of open) await db.debts.update(id, { status: 'written_off' });
+    await logEvent(orderId, 'rest_written_off', { fils: due });
+  });
+  const closed = b.order.stage === 'delivered';
+  if (closed) await changeStage(orderId, 'closed');
+  else await syncStage(orderId);
+  return { orderId, before: b.order, at: now, stageAt: (await db.orders.get(orderId))?.stageChangedAt ?? '', closed, writtenOff: open };
+}
+
+/** «Отменить» right after the rest was let go: owed again, as it was. False — the job moved since. */
+export async function undoRestOff(u: RestUndo): Promise<boolean> {
+  const order = await db.orders.get(u.orderId);
+  if (!order || order.waived?.at !== u.at || order.waived.via !== 'rest' || order.stageChangedAt !== u.stageAt) return false;
+  await db.transaction('rw', db.orders, db.debts, db.events, async () => {
+    const now = nowIso();
+    await db.orders.update(u.orderId, {
+      waived: undefined,
+      updatedAt: now,
+      // Closed by it (a car gone on credit): back to «Выдана».
+      ...(u.closed ? { stage: u.before.stage, stageChangedAt: u.before.stageChangedAt, closedAt: u.before.closedAt } : {}),
+    });
+    for (const id of u.writtenOff) await db.debts.update(id, { status: 'open' });
+    await logEvent(u.orderId, 'rest_back', { fils: order.waived?.fils ?? 0 });
+  });
+  await syncStage(u.orderId);
+  return true;
+}
+
+/**
  * A new price for a line the customer has seen: per unit, with VAT — as the job shows it (kept to the
  * fils, "VAT in the price"). Waiting for the answer: the quote that went out no longer holds, so the line
  * is taken back — a draft at the new price, to send again. Agreed: the customer was told in person, and
@@ -499,8 +566,9 @@ export async function reopenJob(orderId: string): Promise<void> {
       archivedAt: undefined,
       // Back on the board by its step (v0.70), not in the tab it was put in before it closed.
       boardTab: undefined,
-      // Closed without payment by mistake: what it owes counts again.
-      waived: undefined,
+      // Closed without payment by mistake: what it owes counts again. The rest of its invoice let go as paid (v1.69) stays —
+      // the invoice is paid all the same (a new one, after a credit note, is owed as it stands — `issueCreditNote`).
+      waived: order.waived?.via === 'rest' ? order.waived : undefined,
       closedAt: undefined,
       deliveredAt: undefined,
       cancelReason: undefined,

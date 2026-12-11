@@ -109,9 +109,12 @@ export type HistoryWhat =
   | 'reopened'
   | 'closedUnpaid'
   | 'closedOwner'
+  | 'restOff'
+  | 'restBack'
   | 'repairDeclined'
   | 'mechanic'
   | 'customer'
+  | 'car'
   | 'field'
   | 'copied'
   | 'imported'
@@ -333,6 +336,15 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
       }
       case 'customer_changed':
         one('customer');
+        break;
+      // v1.69: the job put on another car (`setJobVehicle`) — the car it is on now, in words of then
+      case 'car_changed':
+        one('car', { ref: str(p.car) });
+        break;
+      // v1.69: the rest of the invoice let go as paid, and «Отменить» of it
+      case 'rest_written_off':
+      case 'rest_back':
+        one(e.type === 'rest_back' ? 'restBack' : 'restOff', { fils: num(p.fils) });
         break;
       case 'updated': {
         const fields = Array.isArray(p.fields) ? (p.fields as unknown[]).map(String) : [];

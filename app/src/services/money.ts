@@ -242,7 +242,9 @@ export async function issueCreditNote(invoiceId: string, reason: string): Promis
   if (orig.status !== 'issued') throw new AppError('err.alreadyCredited');
   if (!reason.trim()) throw new AppError('err.reasonRequired');
   const order = await db.orders.get(orig.orderId);
-  return db.transaction('rw', [db.invoices, db.counters, db.events], async () => {
+  return db.transaction('rw', [db.invoices, db.counters, db.events, db.orders], async () => {
+    // The rest of the invoice let go as paid (v1.69) was of this invoice: the new one is owed as it stands.
+    if (order?.waived?.via === 'rest') await db.orders.update(order.id, { waived: undefined });
     // The job's own number too (v0.42.3): «CN-2026-319», a second one — «-2».
     const before = await db.invoices.where('orderId').equals(orig.orderId).filter((i) => i.type === 'credit_note').count();
     const cn: Invoice = {

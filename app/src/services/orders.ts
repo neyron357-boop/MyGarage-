@@ -190,7 +190,7 @@ export async function checkIn(input: CheckInInput): Promise<Order> {
  * nothing else is theirs. Payments and debts keep whom they were taken from (they never change); an
  * invoice already issued keeps its buyer — what that left blank shows the job's customer now (`invoiceBuyer`).
  */
-export async function setJobCustomer(orderId: string, customerId: string): Promise<void> {
+export async function setJobCustomer(orderId: string, customerId: string, opts: { keepOwner?: boolean } = {}): Promise<void> {
   // Neither out of a closed month nor into one (audit 25/11; v0.69): the month's statement and debt payments stand.
   await assertJobOpen(orderId);
   const [job, to, invoices] = await Promise.all([db.orders.get(orderId), db.customers.get(customerId), db.invoices.where('orderId').equals(orderId).toArray()]);
@@ -203,7 +203,10 @@ export async function setJobCustomer(orderId: string, customerId: string): Promi
     const now = nowIso();
     await db.orders.update(orderId, { customerId, docLanguage: next.docLanguage, updatedAt: now });
     const vehicle = await db.vehicles.get(order.vehicleId);
-    if (vehicle && vehicle.customerId === prevId) {
+    // A new person for the job (v1.69, the owner: «тот клиент оставался в системе как было»): a car that has other visits of
+    // the customer it had stays theirs — only this job goes; a car of this job alone (made with the wrong customer) goes too.
+    const theirs = opts.keepOwner && vehicle ? (await db.orders.where('vehicleId').equals(vehicle.id).filter((o) => o.id !== orderId && o.customerId === prevId).count()) > 0 : false;
+    if (vehicle && vehicle.customerId === prevId && !theirs) {
       for (const o of await db.ownerships.where('vehicleId').equals(vehicle.id).filter((o) => !o.to).toArray()) await db.ownerships.update(o.id, { to: now });
       await db.ownerships.add({ id: uid(), vehicleId: vehicle.id, customerId, from: now });
       await db.vehicles.update(vehicle.id, { customerId });

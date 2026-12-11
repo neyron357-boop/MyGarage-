@@ -303,7 +303,7 @@ export async function renderStatement(customerId: string, from: string, to: stri
               <View key={p.id} wrap={false} style={{ flexDirection: 'row', paddingVertical: 3, paddingHorizontal: 3, borderBottomWidth: 0.4, borderColor: COLOR.rowRule }}>
                 <Cell w={54}>{formatDate(p.date)}</Cell>
                 <Cell w={70}>{p.ref ?? '—'}</Cell>
-                <Cell w={62}>{METHOD[p.method]}</Cell>
+                <Cell w={62}>{p.off ? 'Written off' : METHOD[p.method]}</Cell>
                 <View style={{ flex: 1, paddingHorizontal: 2 }}>
                   {appliedTo(p.parts).map((t) => (
                     <Text key={t} style={{ fontSize: 7.6 }}>

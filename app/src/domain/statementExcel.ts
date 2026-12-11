@@ -278,7 +278,7 @@ export function statementWorkbook(s: Statement, meta: StatementBookMeta, details
       ...pays.map((p, i) => [
         { date: p.date, s: z(i, { fmt: DAY, align: 'left' }) },
         { v: p.ref ?? '—', s: z(i) },
-        { v: METHOD[p.method], s: z(i) },
+        { v: p.off ? 'Written off' : METHOD[p.method], s: z(i) },
         { v: appliedTo(p.parts), s: z(i, { wrap: true }) },
         { v: aed(p.amountFils), s: z(i, { fmt: MONEY, bold: true }) },
         { v: aed(p.leftFils), s: z(i, { fmt: MONEY }) },

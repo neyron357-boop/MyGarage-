@@ -487,9 +487,18 @@ export interface Order {
      * 'owner' — the customer settled with the garage's owner directly (the manager does not know how):
      * the job is closed and owes nothing, and nothing goes into the manager's cash or money book. The
      * revenue stays the garage's (the profit is not cut). Without it — the money will not come at all.
+     * 'rest' (v1.69, the owner: «сумма инвойса 5000 + такс 250, клиент заплатил 5000… 250 по факту не заплатил… считать
+     * оплаченными, но в кассу не внести… закрыть инвойс как полная оплата, чтобы в долг не шло»): part was paid and the rest
+     * is let go — the invoice is paid (PAID), the job owes nothing and is not a debt, nothing goes into the cash; the sum let go
+     * is written off in the report and the profit, as the money did not come (services/flow.ts `writeOffRest`).
      */
-    via?: 'owner';
+    via?: 'owner' | 'rest';
   };
+  /**
+   * When the job's car was last changed for another (v1.69, `setJobVehicle`): a PDF of its invoice kept before it shows the
+   * car it had — drawn anew.
+   */
+  carSetAt?: string;
   /** "How is the car?" asked a few days after the car left (or the reminder dismissed): it leaves the Today list. */
   followedUpAt?: string;
   /** Audit 27/11: the lines declined on this visit offered to the customer again (or not needed) — out of «Сегодня». */

@@ -21,6 +21,7 @@ import {
   IconPencil,
   IconPercentage,
   IconPlus,
+  IconReceiptOff,
   IconReceiptRefund,
   IconRotate,
   IconSend,
@@ -95,9 +96,12 @@ const ICON: Record<HistoryWhat, Icon> = {
   hold: IconPlayerPause,
   closedUnpaid: IconCircleOff,
   closedOwner: IconCash,
+  restOff: IconReceiptOff,
+  restBack: IconArrowBackUp,
   repairDeclined: IconX,
   mechanic: IconTool,
   customer: IconUser,
+  car: IconCar,
   field: IconPencil,
   copied: IconCopy,
   imported: IconFileImport,
@@ -241,6 +245,12 @@ export function historyWords(e: HistoryEntry, t: TFunction, lang: Lang, supplier
       return { main: names ? t('jobHistory.mechanic', { names }) : t('jobHistory.mechanicNone') };
     case 'customer':
       return { main: t('jobHistory.customer') };
+    case 'car':
+      return { main: t('jobHistory.car'), more: e.ref };
+    case 'restOff':
+      return { main: t('jobHistory.restOff'), more: e.fils ? aed(e.fils) : undefined };
+    case 'restBack':
+      return { main: t('jobHistory.restBack'), more: e.fils ? aed(e.fils) : undefined };
     case 'field':
       return { main: t(`jobHistory.field.${e.word ?? 'complaint'}`, { day: e.ref ? formatDate(e.ref) : '' }) };
     case 'copied':
