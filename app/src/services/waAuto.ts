@@ -8,7 +8,7 @@ import { shownQuote } from '../domain/wholeQuote';
 import type { Customer, Expense, Income, Invoice, ItemDecision, Media, Order, OrderItem, Payment, EstimateVersion, Settings } from '../domain/types';
 import { ASK_V, bossText, clientText, isWash, waAutoOf, washText, workText, type BossEvent, type CarFace, type LineFace, type WaAuto, type WaTarget, type WorkTrigger } from '../domain/waAuto';
 import { COVER_SLOTS, coverOf } from './cover';
-import { invoicePdf, versionPdf } from './documents';
+import { expenseFilePdf, invoicePdf, versionPdf } from './documents';
 import { AppError } from './errors';
 import { bundleAmountDue, loadOrderBundle } from './orders';
 import { getSettings, saveSettings } from './settings';
@@ -258,6 +258,7 @@ async function bossExpense(list: Expense[]) {
   const vehicle = order ? await db.vehicles.get(order.vehicleId) : e.vehicleId ? await db.vehicles.get(e.vehicleId) : undefined;
   const total = parts.reduce((n, x) => n + x.amountFils, 0);
   const photo = s.boss.photo ? parts.map((x) => x.receiptMediaId).find(Boolean) : undefined;
+  const files = photo ? await expenseFiles(e.id, photo) : [];
   await toBoss(
     `boss:expense:${e.splitId ?? e.id}`,
     {
@@ -271,8 +272,19 @@ async function bossExpense(list: Expense[]) {
       jobNumber: order?.number,
       parts: parts.length > 1 ? parts.map((x) => ({ method: x.method, amount: x.amountFils })) : undefined,
     },
-    photo ? [{ media: photo }] : [],
+    files,
   );
+}
+
+/**
+ * What goes with an expense to the boss (v1.68, the owner: «при отправке расходов владельцу… скан и инвойс работы были в одном
+ * файле, но инвойс работы на последней странице»): one PDF — the paper's scans, then the invoice of the job it is on (made again
+ * when it goes, if its bytes were not kept); the photo as it is only when it did not go in as a scan (no paper, «Фото» picked).
+ */
+async function expenseFiles(expenseId: string, photo: string | undefined): Promise<OutPart[]> {
+  const file = await expenseFilePdf(expenseId).catch(() => undefined);
+  const pdf: OutPart[] = file ? [{ data: await blobBase64(file.blob), name: file.filename, mime: 'application/pdf', doc: true, remake: { kind: 'expense', id: expenseId } }] : [];
+  return [...pdf, ...(photo && !file?.scans.includes(photo) ? [{ media: photo }] : [])];
 }
 
 /**
@@ -309,7 +321,7 @@ export async function sendExpenseToBoss(expenseId: string, to?: WaTarget): Promi
     lines: e.lines?.map((l) => ({ name: l.name, qty: l.qty })),
   };
   // `toBoss` once it went (v1.18.7, Е10) — the review shows it first.
-  await queueWa([{ key: `boss:expense:${e.splitId ?? e.id}:${e.orderId}`, chat: chat.chat, parts: [{ text: bossText(event, s.boss.lang) }, ...(photo ? [{ media: photo }] : [])], title: chat.name, boss: { expenseId: e.id, orderId: e.orderId } }]);
+  await queueWa([{ key: `boss:expense:${e.splitId ?? e.id}:${e.orderId}`, chat: chat.chat, parts: [{ text: bossText(event, s.boss.lang) }, ...(await expenseFiles(e.id, photo))], title: chat.name, boss: { expenseId: e.id, orderId: e.orderId } }]);
 }
 
 /* ---------- Heard as it is kept ---------- */

@@ -10,10 +10,10 @@ import type { LedgerEntry } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
 import { paperListText } from '../../domain/paperLines';
 import { formatPlate } from '../../domain/plates';
-import { invoicePdf } from '../../services/documents';
+import { papersWithInvoicePdf } from '../../services/documents';
 import { cardBlob, mediaBlob } from '../../services/media';
 import { paidSignatureOf } from '../../services/paidSign';
-import { onScanChoice, paperKindOf, paperShareFile, scanChoice, type PaperKind } from '../../services/paperScan';
+import { onScanChoice, paperKindOf, scanChoice, type PaperKind } from '../../services/paperScan';
 import { proofsOf } from '../../services/proofs';
 import { copyText } from '../../ui/clipboard';
 import { haptic } from '../../ui/haptics';
@@ -40,7 +40,8 @@ export function ShareEntryButton({ entry, label }: { entry: LedgerEntry; label: 
       proofsOf(entry.id),
       vehicleId ? db.vehicles.get(vehicleId) : undefined,
       customerId ? db.customers.get(customerId) : undefined,
-      order && entry.kind === 'in' ? db.invoices.where('orderId').equals(order.id).toArray() : [],
+      // v1.68: an expense on a job too — its papers and the job's invoice go as one file.
+      order ? db.invoices.where('orderId').equals(order.id).toArray() : [],
       // The receiver's signature under a debt given back (v1.61): with the photos.
       entry.kind === 'out' ? paidSignatureOf(entry.id) : undefined,
     ]);
@@ -57,18 +58,14 @@ export function ShareEntryButton({ entry, label }: { entry: LedgerEntry; label: 
     setFiles(undefined);
     const timer = window.setTimeout(async () => {
       const out: File[] = [];
-      if (about.invoiceId) {
-        const pdf = await invoicePdf(about.invoiceId).catch(() => undefined);
-        if (pdf) out.push(new File([pdf.blob], pdf.filename, { type: 'application/pdf' }));
-      }
+      // The papers as scans and the job's invoice — one PDF, the invoice its last page (v1.68, the owner: «скан и инвойс работы были
+      // в одном файле, но инвойс работы на последней странице»); a photo that is no paper — the photo at a card's size.
+      const papers = about.proofIds.map((id, n) => ({ id, kind: about.proofKinds[n] })).filter((x) => x.kind || scanChoice(x.id) === 'scan');
+      const what = [entry.kind === 'in' ? 'Payment' : 'Expense', entry.date, entry.vendor?.trim()].filter(Boolean).join(' ');
+      const file = await papersWithInvoicePdf(papers, about.invoiceId, what, about.vehicle).catch(() => undefined);
+      if (file) out.push(new File([file.blob], file.filename, { type: 'application/pdf' }));
       for (const [n, id] of about.proofIds.entries()) {
-        // A paper — its scan (v1.67, note №51; v1.67.1 — its kept PDF), as the sheet shows it; else the photo at a card's size.
-        const kind = about.proofKinds[n];
-        const scan = kind || scanChoice(id) ? await paperShareFile(id, kind).catch(() => undefined) : undefined;
-        if (scan) {
-          out.push(new File([scan.blob], `${entry.date}-${n + 1}-scan.${scan.ext}`, { type: scan.ext === 'pdf' ? 'application/pdf' : 'image/jpeg' }));
-          continue;
-        }
+        if (file?.scans.includes(id)) continue;
         const blob = await cardBlob(id).catch(() => undefined);
         if (blob) out.push(new File([blob], `${entry.date}-${n + 1}.jpg`, { type: blob.type || 'image/jpeg' }));
       }

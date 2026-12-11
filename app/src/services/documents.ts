@@ -2,12 +2,13 @@ import { db } from '../db/db';
 import { activeInvoice, invoiceBuyer, invoicePaidAt, paidNet, paidOnInvoice } from '../domain/invoice';
 import { formatPlate } from '../domain/plates';
 import { groupsOf } from '../domain/lineGroups';
-import type { Media, MediaOwner, Vehicle } from '../domain/types';
+import type { Invoice, Media, MediaOwner, Vehicle } from '../domain/types';
 import { AppError } from './errors';
 import { downloadBlob } from './backup';
 import { quoteAgain } from './estimate';
 import { addMedia, mediaBlob } from './media';
-import { paperPdfPages, type PaperKind } from './paperScan';
+import { paperKindOf, paperPdfPages, scanChoice, type PaperKind } from './paperScan';
+import { proofsOf } from './proofs';
 import { scanPdf, type ScanPage } from '../domain/scanPdf';
 
 export interface PdfFile {
@@ -196,6 +197,66 @@ export async function scansPdf(photos: { id: string; kind?: PaperKind }[], title
   for (const p of photos) pages.push(...(await paperPdfPages(p.id, p.kind).catch(() => [])));
   if (!pages.length) throw new AppError('err.notFound');
   return { blob: new Blob([scanPdf(pages, title) as Uint8Array<ArrayBuffer>], { type: 'application/pdf' }), filename: documentFileName(title) };
+}
+
+/** An invoice's PAID day, when it is paid in full now (v0.38) — what its PDF is stamped with. */
+async function paidDayOf(inv: Invoice): Promise<string | undefined> {
+  const order = await db.orders.get(inv.orderId);
+  if (!order) return undefined;
+  const [invoices, payments] = await Promise.all([db.invoices.where('orderId').equals(order.id).toArray(), db.payments.where('orderId').equals(order.id).toArray()]);
+  return invoicePaidAt(inv, invoices, payments, order);
+}
+
+const bytesBase64 = (bytes: Uint8Array) => {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+
+/** A file of papers and an invoice — and which of the photos went into it as scans. */
+export type PapersFile = PdfFile & { scans: string[] };
+
+/**
+ * Papers' scans and a job's invoice as one PDF (v1.68, the owner: «скан и инвойс работы были в одном файле, но инвойс работы на
+ * последней странице»): the scans first, each page as kept (services/paperScan.ts — not compressed again), the invoice its last
+ * page(s), stamped PAID when it is paid. Only scans — their PDF; only the invoice — its PDF; neither — nothing. `scans` — the
+ * photos that went in (a photo that is no paper, or «Фото» picked for it, goes as a photo).
+ */
+export async function papersWithInvoicePdf(photos: { id: string; kind?: PaperKind }[], invoiceId: string | undefined, what: string, car?: Vehicle): Promise<PapersFile | undefined> {
+  const pages: ScanPage[] = [];
+  const scans: string[] = [];
+  for (const p of photos) {
+    const got = await paperPdfPages(p.id, p.kind).catch(() => []);
+    if (!got.length) continue;
+    pages.push(...got);
+    scans.push(p.id);
+  }
+  const inv = invoiceId ? await db.invoices.get(invoiceId) : undefined;
+  const filename = documentFileName(inv && pages.length ? `${what} - ${inv.number}` : what, car);
+  if (!inv) return pages.length ? { blob: new Blob([scanPdf(pages, what) as Uint8Array<ArrayBuffer>], { type: 'application/pdf' }), filename, scans } : undefined;
+  if (!pages.length) return { ...(await invoicePdf(inv.id)), scans };
+  const src = pages.map((p) => ({ src: `data:image/jpeg;base64,${bytesBase64(p.jpeg)}`, w: p.w, h: p.h }));
+  return { blob: await (await pdf()).renderScansAndInvoice(src, inv.id, `${what} - ${inv.number}`, await paidDayOf(inv)), filename, scans };
+}
+
+/**
+ * An expense as one file (v1.68): its papers' scans (a split's parts carry copies of one paper — the first part's), then the
+ * invoice of the job it is on. What goes to the boss with it, and what its «Поделиться» gives.
+ */
+export async function expenseFilePdf(expenseId: string): Promise<PapersFile | undefined> {
+  const e = await db.expenses.get(expenseId);
+  if (!e) return undefined;
+  const parts = e.splitId ? (await db.expenses.where('splitId').equals(e.splitId).toArray()).filter((x) => !x.voidedAt) : [e];
+  let papers: Media[] = [];
+  for (const x of [e, ...parts.filter((y) => y.id !== e.id)]) {
+    papers = (await proofsOf(x.id)).filter((m) => paperKindOf(m) || scanChoice(m.id) === 'scan');
+    if (papers.length) break;
+  }
+  const order = e.orderId ? await db.orders.get(e.orderId) : undefined;
+  const inv = order ? activeInvoice(await db.invoices.where('orderId').equals(order.id).toArray()) : undefined;
+  const car = order ? await db.vehicles.get(order.vehicleId) : undefined;
+  const what = ['Expense', e.date, e.vendor?.trim()].filter(Boolean).join(' ');
+  return papersWithInvoicePdf(papers.map((m) => ({ id: m.id, kind: paperKindOf(m) })), inv?.id, what, car);
 }
 
 export async function debtPdf(debtId: string): Promise<PdfFile> {

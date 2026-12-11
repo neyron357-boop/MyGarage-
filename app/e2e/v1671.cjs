@@ -230,7 +230,9 @@ async function keptScan(page, photoId, want = () => true, ms = 30000) {
   return null;
 }
 
-(async () => {
+// Its seed is used by e2e/v168.cjs too: run only when called itself.
+module.exports = { seed, launch };
+if (require.main === module) (async () => {
   const browser = await launch();
   const errors = [];
   const check = (ok, what) => {

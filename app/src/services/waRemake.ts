@@ -1,5 +1,5 @@
 import { statementPdf } from './debtDocs';
-import { invoicePdf, quotationPdf, versionPdf } from './documents';
+import { expenseFilePdf, invoicePdf, quotationPdf, versionPdf } from './documents';
 import { blobBase64, type OutPart } from './waOutbox';
 
 /*
@@ -16,7 +16,17 @@ export async function remakeParts(parts: OutPart[]): Promise<OutPart[]> {
       if (p.data || !p.remake) return p;
       try {
         const r = p.remake;
-        const f = r.kind === 'invoice' ? await invoicePdf(r.id) : r.kind === 'version' ? await versionPdf(r.id) : r.kind === 'quote' ? await quotationPdf(r.id) : await statementPdf(r.id);
+        const f =
+          r.kind === 'invoice'
+            ? await invoicePdf(r.id)
+            : r.kind === 'version'
+              ? await versionPdf(r.id)
+              : r.kind === 'quote'
+                ? await quotationPdf(r.id)
+                : r.kind === 'expense'
+                  ? await expenseFilePdf(r.id)
+                  : await statementPdf(r.id);
+        if (!f) throw new Error('no file');
         return { ...p, data: await blobBase64(f.blob), name: p.name ?? f.filename };
       } catch {
         return { ...p, lost: true };

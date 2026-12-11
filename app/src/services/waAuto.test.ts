@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { muteLocalWrites } from '../db/syncHooks';
 import type { Order } from '../domain/types';
@@ -27,6 +27,13 @@ import { notifyOf } from '../domain/notify';
  * What the garage's WhatsApp says by itself (v0.79), with the server's part played here: what is handed over to its
  * outbox — to whom, under which key, with which words and files. Nothing reaches WhatsApp.
  */
+
+// In the app the fonts are bundled files (Vite "?url"); here they are read from disk (the expense's file, v1.68).
+const fontDir = decodeURIComponent(new URL('../pdf/fonts/', import.meta.url).pathname).replace(/^\/([A-Z]:)/, '$1');
+vi.mock('../pdf/fonts/Tinos-Regular.ttf?url', () => ({ default: fontDir + 'Tinos-Regular.ttf' }));
+vi.mock('../pdf/fonts/Tinos-Bold.ttf?url', () => ({ default: fontDir + 'Tinos-Bold.ttf' }));
+vi.mock('../pdf/fonts/MarkaziText-Regular.ttf?url', () => ({ default: fontDir + 'MarkaziText-Regular.ttf' }));
+vi.mock('../pdf/fonts/MarkaziText-Bold.ttf?url', () => ({ default: fontDir + 'MarkaziText-Bold.ttf' }));
 
 const WORK = { chat: '120363000000000001@g.us', name: 'Garage team' };
 const BOSS = { chat: '971500000009@c.us', name: 'Boss' };
@@ -131,6 +138,26 @@ describe('the boss', () => {
     expect(text).toContain('2. WHEEL BEARING');
     expect(sent[0].parts.some((p) => !!p.media)).toBe(true);
     expect((await db.expenses.get(e.id))!.toBoss?.orderId).toBe(o.id);
+  });
+
+  it('v1.68: an expense on a job goes with one PDF — the paper, then the job’s invoice its last page — made again if it waits', async () => {
+    const { o } = await job();
+    await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Brake pads', unitPriceFils: 40000 });
+    await approveAll(o.id);
+    const inv = await quickInvoice(o.id);
+    const cat = (await db.expenseCategories.toArray()).find((x) => x.code === 'parts')!;
+    const receipt = new Blob([new Uint8Array(3000)], { type: 'image/jpeg' });
+    const e = await addExpense({ date: '2026-11-24', categoryId: cat.id, amountFils: 36750, vatFils: 1750, vendor: 'Gulf Star Auto Parts', method: 'cash', receipt, scanned: true, overLimitComment: 'receipt' });
+    await updateExpense(e.id, { orderId: o.id, vehicleId: o.vehicleId, customerId: o.customerId });
+    await sendExpenseToBoss(e.id);
+    await tap();
+    const [sent] = keyed('boss:expense:');
+    const pdf = sent.parts.find((x) => x.mime === 'application/pdf')!;
+    expect(pdf.remake).toEqual({ kind: 'expense', id: e.id });
+    expect(pdf.name).toContain(inv.number);
+    expect(pdf.data!.length).toBeGreaterThan(1000);
+    // No scan made here (no pictures in tests): the photo goes as it is beside the file.
+    expect(sent.parts.some((x) => !!x.media)).toBe(true);
   });
 
   it('said off: not that one; no boss — nothing', async () => {

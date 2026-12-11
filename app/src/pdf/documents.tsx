@@ -29,6 +29,7 @@ import { aed, AR_LABEL, BiLine, BlockLabel, Codes, COLOR, GarageFooter, GarageHe
 import { tidyDetail } from '../domain/lineDetail';
 import { AdvicePage, adviceRows } from './advice';
 import { aedWords, receiptFigures } from '../domain/payReceipt';
+import { onA4 } from '../domain/paperPage';
 
 Font.registerHyphenationCallback((w) => [w]);
 
@@ -743,6 +744,28 @@ export async function renderInvoice(invoiceId: string, paidAt?: string): Promise
     <Document title={v.number}>
       <InvoicePage fam={fam} v={v} />
       {b && advice.length ? <AdvicePage fam={fam} settings={b.settings} vehicle={b.vehicle} number={b.order.number} rows={advice} /> : null}
+    </Document>
+  ));
+}
+
+/**
+ * Papers' scans and a job's invoice in one file (v1.68, the owner: «при отправке расходов владельцу… скан и инвойс работы были в
+ * одном файле, но инвойс работы на последней странице»): each scan a page as it is kept (A4 — `onA4`: an A-series sheet edge to
+ * edge, a till receipt at a roll's width at the top), the JPEG as it is; then the invoice's own pages, as its PDF draws them.
+ */
+export async function renderScansAndInvoice(pages: { src: string; w: number; h: number }[], invoiceId: string, title: string, paidAt?: string): Promise<Blob> {
+  const v = await invoicePageView(invoiceId, paidAt);
+  return render((fam) => (
+    <Document title={title}>
+      {pages.map((p, i) => {
+        const at = onA4(p.w, p.h);
+        return (
+          <Page key={`scan-${i}`} size="A4" orientation={at.landscape ? 'landscape' : 'portrait'} style={{ position: 'relative' }}>
+            <Image src={p.src} style={{ position: 'absolute', left: at.x, top: at.y, width: at.w, height: at.h }} />
+          </Page>
+        );
+      })}
+      <InvoicePage fam={fam} v={v} />
     </Document>
   ));
 }
