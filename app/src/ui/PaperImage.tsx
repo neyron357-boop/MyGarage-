@@ -93,7 +93,7 @@ export function PaperImage({ id, kind, card, h = 90, w, radius = 'md', onClick }
       onClick={onClick}
       style={{ height: h, width: w ?? (card ? 'auto' : h), maxWidth: card ? '100%' : undefined, borderRadius: radius === '0' ? 0 : `var(--mantine-radius-${radius})`, cursor: onClick ? 'zoom-in' : undefined }}
     >
-      <img src={(card && page) || look.tile} alt="" draggable={false} />
+      <img src={(card && page) || look.tile} alt="" draggable={false} decoding="async" />
     </span>
   );
 }
@@ -132,12 +132,22 @@ export function PaperViewer({
     let alive = true;
     if (!atId || !atPaper) return;
     const k = `${atId}:${tick}:${atScan}`;
-    const put = (key: string, u: string) => setPages((p) => (p[key] === u ? p : { ...p, [key]: u }));
-    // The screen's size, then the page — only ever sharper.
-    void paperPage(atId, atKind, 'card').then((u) => alive && u && put(`${k}:card`, u));
-    void paperPage(atId, atKind, 'full').then((u) => alive && u && put(`${k}:full`, u));
+    // A picture is put in only once decoded (v1.67.2, «при открытии файла скана приложение сильно зависает»: a page of a few
+    // million pixels put in as it came was decoded by the iPhone on the page, at the next frame).
+    const put = (key: string, u: string) =>
+      decoded(u).then((ok) => alive && ok && setPages((p) => (p[key] === u ? p : { ...p, [key]: u })));
+    // The screen's size, then — a moment after it shows — the page: only ever sharper, never both at once.
+    let later: number | undefined;
+    const sharp = () => {
+      if (alive) void paperPage(atId, atKind, 'full').then((u) => void (u && put(`${k}:full`, u)));
+    };
+    void paperPage(atId, atKind, 'card').then(async (u) => {
+      if (u) await put(`${k}:card`, u);
+      if (alive) later = window.setTimeout(sharp, u ? SHARP_AFTER_MS : 0);
+    });
     return () => {
       alive = false;
+      window.clearTimeout(later);
     };
   }, [atId, atKind, atPaper, atScan, tick]);
   const items: ViewerItem[] = photos.map((p) => {
@@ -202,6 +212,20 @@ export function PaperViewer({
       />
     )}
     </>
+  );
+}
+
+/** The page from the original comes this long after the screen's one shows (the view opens first). */
+const SHARP_AFTER_MS = 400;
+
+/** A picture decoded off the page (`decode()`), ready to be shown without a pause: false — it did not come. */
+function decoded(src: string): Promise<boolean> {
+  const im = new Image();
+  im.decoding = 'async';
+  im.src = src;
+  return im.decode().then(
+    () => true,
+    () => im.naturalWidth > 0,
   );
 }
 

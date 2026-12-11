@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { scanPdf, scanPdfPages } from './scanPdf';
+import { SCAN_PDF_HEAD, scanPdf, scanPdfImage, scanPdfPages } from './scanPdf';
 
 /* v1.67.1: a scan kept as a PDF written by hand — a reader finds every object where the table says, the pictures come back whole. */
 
@@ -48,6 +48,20 @@ describe('a scan as a PDF', () => {
     expect(back[1].h).toBe(1600);
     expect([...back[0].jpeg]).toEqual([...pages[0].jpeg]);
     expect([...back[1].jpeg]).toEqual([...pages[1].jpeg]);
+  });
+
+  it('v1.67.2: the first page found from the file’s head alone — the picture a slice of the file, as it went in', () => {
+    const at = scanPdfImage(pdf.subarray(0, SCAN_PDF_HEAD), pdf.length);
+    expect(at).toBeDefined();
+    expect([at!.w, at!.h, at!.length]).toEqual([1414, 2000, 5000]);
+    expect([...pdf.subarray(at!.start, at!.start + at!.length)]).toEqual([...pages[0].jpeg]);
+    // A long title does not push it out of the head.
+    const named = scanPdf(pages, 'R'.repeat(400));
+    const at2 = scanPdfImage(named.subarray(0, SCAN_PDF_HEAD), named.length);
+    expect(at2 && [...named.subarray(at2.start, at2.start + at2.length)]).toEqual([...pages[0].jpeg]);
+    // Cut short (a file that did not all come) — nothing, not a broken picture.
+    expect(scanPdfImage(pdf.subarray(0, SCAN_PDF_HEAD), 1000)).toBeUndefined();
+    expect(scanPdfImage(new TextEncoder().encode('%PDF-1.4 nothing here'), 100)).toBeUndefined();
   });
 
   it('a receipt sits at the top of its page at a roll’s width', () => {

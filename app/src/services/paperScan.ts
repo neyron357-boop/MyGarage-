@@ -1,6 +1,6 @@
 import { db } from '../db/db';
 import type { Quad } from '../domain/paperScan';
-import { scanPdf, scanPdfPages, type ScanPage } from '../domain/scanPdf';
+import { SCAN_PDF_HEAD, scanPdf, scanPdfImage, scanPdfPages, type ScanPage } from '../domain/scanPdf';
 import type { Media } from '../domain/types';
 import { claimOnce } from './claim';
 import { addMedia, cardBlob, deleteMedia, mediaBlob, thumbBlob } from './media';
@@ -97,8 +97,18 @@ function modeOf(id: string, kind: PaperKind | undefined): 's' | 'm' | undefined 
 
 let worker: Worker | null | undefined;
 let seq = 0;
-const waiting = new Map<number, (out: ScanOut | null) => void>();
+/** What the worker said: the scan made, nothing (failed), or that it cannot decode a file (`'decode'`). */
+type Said = ScanOut | null | 'decode';
+const waiting = new Map<number, (out: Said) => void>();
 const WAIT_MS = 45_000;
+/** The worker decodes the photo's file itself (v1.67.2) — until it says it cannot. */
+let decodesThere = true;
+/**
+ * Made on the page only this small (v1.67.2, «при открытии файла скана приложение сильно зависает»): with no worker — or the
+ * worker failing — a page of a few million pixels straightened on the page held the iPhone for seconds. Bigger: the photo is
+ * shown, asked again next time.
+ */
+const ON_PAGE_MAX = 480;
 
 function theWorker(): Worker | null {
   if (worker !== undefined) return worker;
@@ -107,10 +117,11 @@ function theWorker(): Worker | null {
     const off = (globalThis as { OffscreenCanvas?: { prototype: { convertToBlob?: unknown } } }).OffscreenCanvas;
     if (typeof Worker === 'undefined' || !off || typeof off.prototype.convertToBlob !== 'function') return worker;
     const w = new Worker(new URL('./paperScan.worker.ts', import.meta.url), { type: 'module' });
-    w.onmessage = (e: MessageEvent<{ id: number; out?: ScanOut; failed?: boolean }>) => {
+    w.onmessage = (e: MessageEvent<{ id: number; out?: ScanOut; failed?: boolean; decode?: false }>) => {
       const done = waiting.get(e.data.id);
       waiting.delete(e.data.id);
-      done?.(e.data.out ?? null);
+      if (e.data.decode === false) decodesThere = false;
+      done?.(e.data.decode === false ? 'decode' : (e.data.out ?? null));
     };
     w.onerror = () => broken();
     worker = w;
@@ -127,7 +138,7 @@ function broken() {
   waiting.clear();
 }
 
-function inWorker(bmp: ImageBitmap, ask: ScanAsk): Promise<ScanOut | null> {
+function inWorker(what: { file: Blob } | { bmp: ImageBitmap }, ask: ScanAsk): Promise<Said> {
   const w = theWorker();
   if (!w) return Promise.resolve(null);
   const id = ++seq;
@@ -142,7 +153,8 @@ function inWorker(bmp: ImageBitmap, ask: ScanAsk): Promise<ScanOut | null> {
       resolve(out);
     });
     try {
-      w.postMessage({ id, bmp, ask }, [bmp]);
+      if ('bmp' in what) w.postMessage({ id, bmp: what.bmp, ask }, [what.bmp]);
+      else w.postMessage({ id, file: what.file, ask });
     } catch {
       waiting.delete(id);
       clearTimeout(timer);
@@ -177,13 +189,25 @@ async function turn<T>(job: () => Promise<T>): Promise<T> {
 
 function make(file: Blob, ask: ScanAsk): Promise<ScanOut | null> {
   return turn(async () => {
+    // The file to the worker as it is: decoded there, never on the page.
+    if (decodesThere && theWorker()) {
+      const said = await inWorker({ file }, ask);
+      if (said !== 'decode') return said;
+    }
     if (typeof createImageBitmap !== 'function') return null;
+    const small = ask.max <= ON_PAGE_MAX;
+    if (!theWorker() && (!small || typeof document === 'undefined')) return null;
     const bmp = await createImageBitmap(file).catch(() => undefined);
     if (!bmp) return null;
-    const off = await inWorker(bmp, ask);
-    if (off) return off;
-    if (typeof document === 'undefined') return null;
-    // Not handed over (no worker) — still ours; handed over and failed — decoded anew.
+    if (theWorker()) {
+      const said = await inWorker({ bmp }, ask);
+      if (said && said !== 'decode') return said;
+    }
+    if (!small || typeof document === 'undefined') {
+      bmp.close();
+      return null;
+    }
+    // A small one on the page (no worker here): handed over and failed — decoded anew.
     const usable = bmp.width > 0 ? bmp : await createImageBitmap(file).catch(() => undefined);
     if (!usable) return null;
     try {
@@ -365,10 +389,11 @@ const SETTLE_MS = 5 * 60_000;
  * is here (no downloads on its data); the computer — all.
  */
 export async function sweepScans(limit = 6, now = Date.now()): Promise<number> {
-  const list = await db.media.filter((m) => (m.kind === 'photo' && !!paperKindOf(m)) || m.slot === SCAN_SLOT).toArray();
+  // All the media at once (the browser's own read), then picked — not a cursor stepping through thousands of them on the page.
+  const list = (await db.media.toArray()).filter((m) => (m.kind === 'photo' && !!paperKindOf(m)) || m.slot === SCAN_SLOT);
   const has = new Set(list.filter((m) => isScan(m) && current(m)).map((m) => m.ownerId));
   const skip = notHere();
-  const phone = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  const phone = isPhone();
   const todo = list
     .filter((m) => m.kind === 'photo' && !has.has(m.id) && !skip.has(m.id) && now - Date.parse(m.createdAt) > SETTLE_MS)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -385,10 +410,16 @@ export async function sweepScans(limit = 6, now = Date.now()): Promise<number> {
   return made;
 }
 
+const isPhone = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
 let sweeping = false;
-/** The sweep a minute after the app opens, then every ten (only while it is in front). */
+/**
+ * The sweep a minute after the app opens, then every ten (only while it is in front) — on a computer (v1.67.2): a phone makes
+ * its photo's scan from the camera's file as it takes it, and its photos leave for the server a moment later; reading all its
+ * media every ten minutes for the few left only held it.
+ */
 export function startScanSweep(): void {
-  if (typeof window === 'undefined' || typeof indexedDB === 'undefined') return;
+  if (typeof window === 'undefined' || typeof indexedDB === 'undefined' || isPhone()) return;
   const run = () => {
     if (sweeping || document.hidden) return;
     sweeping = true;
@@ -498,7 +529,10 @@ export function paperLook(id: string, kind: PaperKind | undefined, rec?: Media |
         }
         const file = (await cardBlob(id).catch(() => undefined)) ?? (await thumbBlob(id).catch(() => undefined));
         if (!file) return NOT;
-        const out = await make(file, { sure: mode === 's', max: 480, small: TILE });
+        // The tile and the screen's page in one go (v1.67.2: they were two — the photo decoded, its sheet found and straightened
+        // twice); where only the page can make it (no worker) — the tile's size.
+        const sure = mode === 's';
+        const out = (await make(file, { sure, max: CARD, small: TILE })) ?? (await make(file, { sure, max: ON_PAGE_MAX, small: TILE }));
         // Could not be made here (no canvas) — the photo, this time; asked again next time.
         if (!out) return NOT;
         keep(
@@ -508,6 +542,11 @@ export function paperLook(id: string, kind: PaperKind | undefined, rec?: Media |
         );
         if (!out.paper || !out.small) return { paper: false };
         keep(keyOf(id, mode, 'tile'), out.small, 'image/jpeg');
+        if (out.page && out.w && out.h && Math.max(out.w, out.h) >= CARD * 0.9) {
+          keep(keyOf(id, mode, 'card'), out.page, 'image/jpeg');
+          const page = out.page;
+          pageJobs.set(`${k}/card`, Promise.resolve(page));
+        }
         return { paper: true, quad: out.quad, ratio: out.ratio, ...(out.turn ? { turn: out.turn } : {}), tile: URL.createObjectURL(out.small) };
       })()
         .catch(() => NOT)
@@ -522,12 +561,15 @@ export function paperLook(id: string, kind: PaperKind | undefined, rec?: Media |
   })();
 }
 
-/** A kept PDF's page picture (the JPEG inside it). */
+/**
+ * A kept PDF's page picture (the JPEG inside it): a slice of the file (v1.67.2) — found by its head, never read whole; the picture
+ * element decodes it as any photo.
+ */
 async function pdfPage(recId: string): Promise<Blob | undefined> {
   const pdf = await mediaBlob(recId).catch(() => undefined);
   if (!pdf) return undefined;
-  const page = scanPdfPages(new Uint8Array(await pdf.arrayBuffer()))[0];
-  return page ? new Blob([page.jpeg as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }) : undefined;
+  const at = scanPdfImage(new Uint8Array(await pdf.slice(0, SCAN_PDF_HEAD).arrayBuffer()), pdf.size);
+  return at ? pdf.slice(at.start, at.start + at.length, 'image/jpeg') : undefined;
 }
 
 /** The scan at the screen's size (`card`) or the page's (`full`), as a file; none — not a paper here. */

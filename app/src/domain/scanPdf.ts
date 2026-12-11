@@ -70,6 +70,32 @@ export function scanPdf(pages: ScanPage[], title = 'Scan'): Uint8Array {
   return out;
 }
 
+/** Where a PDF written by `scanPdf` keeps its first page's JPEG (bytes from its start) — read from its head only. */
+export interface ScanPdfImage {
+  start: number;
+  length: number;
+  w: number;
+  h: number;
+}
+
+/** How much of the file's head holds its first image's dictionary (the catalog, the pages, the info and the first page before it). */
+export const SCAN_PDF_HEAD = 8192;
+
+/**
+ * The first page's JPEG of a PDF written by `scanPdf`, found in its head (v1.67.2, «при открытии файла скана приложение сильно
+ * зависает»: the whole file read and turned into text to show one page — a megabyte in memory, the iPhone paused to collect it).
+ * `total` — the file's size (the image must fit in it).
+ */
+export function scanPdfImage(head: Uint8Array, total: number): ScanPdfImage | undefined {
+  const text = new TextDecoder('latin1').decode(head);
+  const m = /\/Subtype \/Image \/Width (\d+) \/Height (\d+) [^>]*\/Filter \/DCTDecode \/Length (\d+) >>\nstream\n/.exec(text);
+  if (!m) return undefined;
+  const start = m.index + m[0].length;
+  const length = Number(m[3]);
+  if (start + length > total) return undefined;
+  return { start, length, w: Number(m[1]), h: Number(m[2]) };
+}
+
 /** The pages of a PDF written by `scanPdf` (its JPEGs and sizes) — several scans printed as one file without making them again. */
 export function scanPdfPages(pdf: Uint8Array): ScanPage[] {
   const text = new TextDecoder('latin1').decode(pdf);
