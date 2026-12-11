@@ -9,7 +9,7 @@ import type { Order } from '../../domain/types';
 import { odometerPhotoOf, previousMileage, readJobOdometer, setJobMileage, setOdometerPhoto } from '../../services/mileage';
 import { MediaImage, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
-import { useAction, useScreenLiveQuery } from '../../ui/hooks';
+import { useAction, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { LazySheet } from '../../ui/lazy';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { usePhotoPick } from '../../ui/photoPick';
@@ -73,6 +73,8 @@ function readIt(orderId: string, t: T) {
  */
 export function OdometerChip({ order, open }: { order: JobFor; open: boolean }) {
   const { t } = useTranslation();
+  // v1.70 (PC audit Г7): «Добавить» on a PC, «Снять» on a phone.
+  const phone = usePhone();
   const { run } = useAction();
   const photo = useScreenLiveQuery(async () => ({ id: await odometerPhotoOf(order.id) }), [order.id]);
   const busy = useReading(order.id);
@@ -118,7 +120,7 @@ export function OdometerChip({ order, open }: { order: JobFor; open: boolean }) 
             )
           }
           label={t('odo.title')}
-          value={km !== undefined || offered?.length ? label : t('job.paperTake')}
+          value={km !== undefined || offered?.length ? label : t(phone ? 'job.paperTake' : 'job.paperAdd')}
         />
       </button>
       {pick.inputs}

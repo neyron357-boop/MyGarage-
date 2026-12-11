@@ -13,7 +13,7 @@ import { AheadPill } from '../../ui/DateFields';
 import { dubaiDate, formatDate } from '../../domain/dates';
 import { expiryState } from '../../domain/mulkiya';
 import { forgetMulkiyaName, readMulkiya, setMulkiyaExpiry } from '../../services/mulkiya';
-import { useAction, useScreenLiveQuery } from '../../ui/hooks';
+import { useAction, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { usePhotoPick } from '../../ui/photoPick';
 import { readVin, TypeVinButton, useVinState, VinButton, VinCheckSheet, VinTypeIn } from './VinRead';
@@ -227,6 +227,8 @@ function VinCaption({ vehicleId, onLook, onType }: { vehicleId: string; onLook: 
  */
 export function VinTile({ vehicleId, vin, year, hideEmpty }: { vehicleId: string; vin?: string; year?: number; hideEmpty?: boolean }) {
   const { t } = useTranslation();
+  // v1.70 (PC audit Г7): a PC adds a photo from a file — «Добавить», not «Снять».
+  const phone = usePhone();
   const { run } = useAction();
   const photo = useScreenLiveQuery(async () => ({ id: await vinPhotoOf(vehicleId) }), [vehicleId]);
   const [viewing, setViewing] = useState(false);
@@ -259,7 +261,7 @@ export function VinTile({ vehicleId, vin, year, hideEmpty }: { vehicleId: string
         data-reading={vinState.reading || undefined}
         data-check={(vinState.check && !vinState.reading && !!photo?.id) || undefined}
         aria-busy={vinState.reading || undefined}
-        aria-label={photo?.id ? t('job.vinPhoto') : t('job.vinTake')}
+        aria-label={photo?.id ? t('job.vinPhoto') : t(phone ? 'job.vinTake' : 'job.vinAdd')}
         {...pick.handlers}
         onClick={() => {
           if (pick.consumeClick()) return;
@@ -281,7 +283,7 @@ export function VinTile({ vehicleId, vin, year, hideEmpty }: { vehicleId: string
           }
           label="VIN"
           // The whole VIN is under the car's name already (with its copy button): here only what a tap does while there is none.
-          value={!vin && !photo?.id ? t('job.paperTake') : undefined}
+          value={!vin && !photo?.id ? t(phone ? 'job.paperTake' : 'job.paperAdd') : undefined}
         />
       </button>
       {pick.inputs}
@@ -383,6 +385,7 @@ function AddSide({ side, onFiles }: { side: MulkiyaSide; onFiles: (files: File[]
  */
 export function MulkiyaTile({ vehicleId, hideEmpty }: { vehicleId: string; hideEmpty?: boolean }) {
   const { t } = useTranslation();
+  const phone = usePhone();
   const { run } = useAction();
   const found = useScreenLiveQuery(async () => {
     const sides = await mulkiyaOf(vehicleId);
@@ -406,7 +409,7 @@ export function MulkiyaTile({ vehicleId, hideEmpty }: { vehicleId: string; hideE
       if (!ok) return;
       // v0.99 (audit П27): the front alone — its back offered right away (it took a chip, the view and a side to find it).
       if (files.length === 1 && order[0] === MULKIYA_SIDES[0] && !photos?.[MULKIYA_SIDES[1]])
-        undoToast(t('job.mulkiyaFrontTaken'), t('job.mulkiyaBack'), () => ((shown.current = MULKIYA_SIDES[1]), sidePick.camera()), { undo: false });
+        undoToast(t('job.mulkiyaFrontTaken'), t(phone ? 'job.mulkiyaBack' : 'job.mulkiyaBackAdd'), () => ((shown.current = MULKIYA_SIDES[1]), sidePick.camera()), { undo: false });
       readVin(vehicleId, t);
       // Audit 27/11: the front's expiry, read on the phone after the VIN (one reader at a time) — each photo once. v1.22: and the
       // owner's name for a customer with none — said, with «Отменить».
@@ -445,7 +448,7 @@ export function MulkiyaTile({ vehicleId, hideEmpty }: { vehicleId: string; hideE
         data-reading={(vinState.reading && present.length > 0) || undefined}
         data-check={(vinState.check && !vinState.reading && present.length > 0 && found && !found.vin) || undefined}
         aria-busy={vinState.reading || undefined}
-        aria-label={present.length ? t('intake.mulkiya') : t('job.mulkiyaTake')}
+        aria-label={present.length ? t('intake.mulkiya') : t(phone ? 'job.mulkiyaTake' : 'job.mulkiyaAdd')}
         {...pick.handlers}
         onClick={() => {
           if (pick.consumeClick()) return;
@@ -474,7 +477,7 @@ export function MulkiyaTile({ vehicleId, hideEmpty }: { vehicleId: string; hideE
           // Audit 27/11: the registration runs out within a month (orange) or has (red); one side of two — «1/2».
           value={
             !present.length ? (
-              t('job.paperTake')
+              t(phone ? 'job.paperTake' : 'job.paperAdd')
             ) : found?.expires && (due === 'soon' || due === 'past') ? (
               <span data-mulkiya-due>{formatDate(found.expires)}</span>
             ) : present.length === 1 ? (

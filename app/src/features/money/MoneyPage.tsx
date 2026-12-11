@@ -129,7 +129,8 @@ function CashTab() {
         {/* How the figure is made up: rows of "label — amount", as on an iPhone receipt. */}
         <div className="kv-rows">
           <div className="kv-row">
-            <span>{t('cash.opening')}</span>
+            {/* «После закрытия» read as what comes after the close (v1.69, PC audit Ф5): the balance the last close left. */}
+            <span>{st.lastClosing ? t('cash.openingAt', { date: formatDate(st.lastClosing.closedAt).slice(0, 5) }) : t('cash.opening')}</span>
             <Money fils={st.opening} />
           </div>
           <div className="kv-row">

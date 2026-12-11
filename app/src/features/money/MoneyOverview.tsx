@@ -1,6 +1,6 @@
 import { IconArrowDownLeft, IconArrowUpRight, IconCash, IconClockDollar, IconUserDollar, type Icon } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
-import { monthKey, monthRange } from '../../domain/dates';
+import { monthKey, monthRange, monthWord } from '../../domain/dates';
 import { periodTotals } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
 import { keepTogether } from '../../domain/nbsp';
@@ -66,7 +66,7 @@ export function MoneyOverview({ tab, side, onGo }: { tab: string; side?: string;
     { key: 'in', icon: IconArrowDownLeft, color: 'green', label: t('glance.in'), fils: g?.inFils, sub: g ? ways(g.inWays) : '', on: false, go: () => onGo('book') },
     { key: 'out', icon: IconArrowUpRight, color: 'red', label: t('glance.out'), fils: g?.outFils, sub: g ? [ways(g.outWays), g.credit ? keepTogether(`${t('glance.credit')} ${formatAed(g.credit, lang, false)}`) : ''].filter(Boolean).join(' · ') : '', on: tab === 'expenses', go: () => onGo('book') },
     { key: 'owed', icon: IconUserDollar, color: 'red', label: t('debt.owed'), fils: g?.owed, sub: g?.owedWho ? t('debt.clientsN', { count: g.owedWho }) : t('glance.nobody'), on: tab === 'debts' && side !== 'owe', go: () => onGo('debts', 'owed'), tone: g?.owed ? 'red' : undefined },
-    { key: 'owe', icon: IconClockDollar, color: 'orange', label: t('debt.weOwe'), fils: g?.owe, sub: g?.oweWho ? t('debt.toWhomN', { count: g.oweWho }) : t('glance.nobody'), on: tab === 'debts' && side === 'owe', go: () => onGo('debts', 'owe'), tone: g?.owe ? 'orange' : undefined },
+    { key: 'owe', icon: IconClockDollar, color: 'orange', label: t('debt.weOwe'), fils: g?.owe, sub: g?.oweWho ? t('debt.toWhomN', { count: g.oweWho }) : t('glance.nobodyTo'), on: tab === 'debts' && side === 'owe', go: () => onGo('debts', 'owe'), tone: g?.owe ? 'orange' : undefined },
   ];
   return (
     <div className="money-glance" role="navigation" aria-label={t('glance.title')} data-money-glance>
@@ -85,10 +85,12 @@ export function MoneyOverview({ tab, side, onGo }: { tab: string; side?: string;
               <x.icon size={15} stroke={2.3} />
             </span>
             {x.label}
-            {(x.key === 'in' || x.key === 'out') && <span className="money-glance-month">{t('glance.month')}</span>}
+            {/* «Пришло за декабрь» (v1.69, PC audit Ф2: «Пришло · месяц» did not say which) */}
+            {(x.key === 'in' || x.key === 'out') && <span className="money-glance-month">{t('glance.forMonth', { month: monthWord(monthKey(), lang) })}</span>}
           </span>
           <span className="money-glance-value" style={x.tone ? { color: `var(--mantine-color-${x.tone}-text, var(--mantine-color-${x.tone}-6))` } : undefined}>
-            {x.fils === undefined ? '…' : <Money fils={x.key === 'out' ? 0 - x.fils : x.fils} roll />}
+            {/* «Ушло» says it went: no minus before the sum (Ф2). */}
+            {x.fils === undefined ? '…' : <Money fils={x.fils} roll />}
           </span>
           <span className="money-glance-sub">{x.sub || ' '}</span>
         </button>

@@ -5,6 +5,7 @@ import {
   IconFileOff,
   IconMinus,
   IconPlus,
+  IconPrinter,
   IconShare2,
   IconX,
 } from "@tabler/icons-react";
@@ -490,6 +491,30 @@ export function PdfViewer({
     window.setTimeout(() => URL.revokeObjectURL(url), 5 * 60_000);
   };
 
+  // v1.70 (PC audit Л2): print at the counter — the PDF itself in a frame of the page, its print dialog (no «Открыть в браузере»
+  // first). The frame and its address go after a while (the dialog may stay open).
+  const printIt = () => {
+    if (!file) return;
+    const url = URL.createObjectURL(file.blob);
+    const frame = document.createElement("iframe");
+    frame.setAttribute("aria-hidden", "true");
+    frame.style.cssText = "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none";
+    frame.onload = () => {
+      try {
+        frame.contentWindow?.focus();
+        frame.contentWindow?.print();
+      } catch {
+        inBrowser();
+      }
+    };
+    frame.src = url;
+    document.body.appendChild(frame);
+    window.setTimeout(() => {
+      frame.remove();
+      URL.revokeObjectURL(url);
+    }, 10 * 60_000);
+  };
+
   const name = title || nameOf(file?.filename);
   const pages = sizes.length;
   return createPortal(
@@ -531,6 +556,18 @@ export function PdfViewer({
               aria-label={t("pdfView.inBrowser")}
             >
               <IconExternalLink size={20} />
+            </button>
+          )}
+          {!phone && (
+            <button
+              type="button"
+              className="cam-icon"
+              disabled={!file}
+              onClick={printIt}
+              aria-label={t("photos.print")}
+              data-pdf-print
+            >
+              <IconPrinter size={20} />
             </button>
           )}
           <button

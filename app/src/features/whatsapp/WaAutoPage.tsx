@@ -200,7 +200,7 @@ export function WaAutoPage() {
           </Stack>
           {/* v1.19.9: a supplier's «нет в наличии» about a part for a make — remembered so many days: not picked by itself, low */}
           <Stack label={t('wa.auto.noDays')}>
-            <Chips value={s.ask.noDays} options={[0, 3, 7, 14].map((n) => ({ v: n, label: n ? `${n} ${t('wa.auto.dayShort')}` : t('wa.auto.noDaysOff') }))} onChange={(v) => save('ask', { noDays: v })} mark="ask-no-days" />
+            <Chips value={s.ask.noDays} options={[0, 3, 7, 14].map((n) => ({ v: n, label: n ? t('wa.auto.daysN', { count: n }) : t('wa.auto.noDaysOff') }))} onChange={(v) => save('ask', { noDays: v })} mark="ask-no-days" />
           </Stack>
           <Stack label={t('wa.auto.max')}>
             <Chips value={s.ask.max} options={[5, 10, 15, 20].map((n) => ({ v: n, label: String(n) }))} onChange={(v) => save('ask', { max: v })} mark="ask-max" />

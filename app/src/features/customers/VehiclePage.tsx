@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 import { db } from '../../db/db';
+import { paintOf } from '../../domain/carColor';
 import { formatDate } from '../../domain/dates';
 import { itemAmounts, itemTitle } from '../../domain/items';
 import { formatKm } from '../../domain/odometer';
@@ -82,7 +83,8 @@ export function VehiclePage() {
                   </Text>
                 </Field>
                 <Field label={t('vehicle.engine')}>{v.engine || '—'}</Field>
-                <Field label={t('vehicle.color')}>{v.color || '—'}</Field>
+                {/* In the interface's words (v1.69, PC audit К3: «White» in the Russian card) — the word typed when no paint is known. */}
+                <Field label={t('vehicle.color')}>{paintOf(v.color) ? t(`carColor.${paintOf(v.color)}`) : v.color || '—'}</Field>
                 <Field label={t('vehicle.owner')}>
                   {owner ? (
                     <Text span size="sm" fw={600} c="cobalt.6" style={{ cursor: 'pointer' }} data-route={`/customers/${owner.id}`} onClick={() => navigate(`/customers/${owner.id}`)}>

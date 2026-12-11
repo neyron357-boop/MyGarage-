@@ -71,7 +71,7 @@ async function launch() {
     await chooser.setFiles({ name: 'snap.jpg', mimeType: 'image/jpeg', buffer: JPG });
     await page.waitForFunction(() => document.querySelector('[data-cam-done]')?.getAttribute('data-cam-done') === '1', null, { timeout: 10000 });
     await page.locator('.cam-done').click();
-    await page.getByText('Снимок сохранён').first().waitFor({ timeout: 10000 });
+    await page.getByText('Сохранён 1 снимок').first().waitFor({ timeout: 10000 });
     await page.locator('.mantine-Notification-root').getByRole('button', { name: 'Открыть' }).first().click();
     await page.waitForURL(/#\/snaps/);
     await top('[data-note-id]').first().waitFor({ timeout: 10000 });

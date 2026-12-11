@@ -130,7 +130,7 @@ async function makeJob(page) {
       check((await vat.innerText()).trim() === 'VAT +5 %', `${scheme}: the VAT pill says how («${(await vat.innerText()).trim()}»)`);
       await vat.tap();
       await settle(350);
-      await sheet().getByText('Без', { exact: true }).tap();
+      await sheet().getByText('Без VAT', { exact: true }).tap();
       await settle(300);
       check((await vat.innerText()).trim() === 'Без VAT', `${scheme}: «Без» — the pill says it`);
       // (the total rolls to its new figure)

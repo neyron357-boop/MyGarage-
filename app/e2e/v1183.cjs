@@ -153,7 +153,7 @@ const count = (page, table) => page.evaluate(async (t) => (await (await import('
       check(!/\d/.test(await sheet().locator('input').first().inputValue()), `${view} Д4: no sum typed in by itself`);
       await sheet().locator('input').first().fill('300');
       await page.waitForTimeout(200);
-      check(/^Наличные · 300.00 AED$/.test((await pay.innerText()).trim()), `${view} Д4: «${(await pay.innerText()).trim()}»`);
+      check(/^Наличными · 300.00 AED$/.test((await pay.innerText()).trim()), `${view} Д4: «${(await pay.innerText()).trim()}»`);
       await shot('04-owe-pay');
       const paid = await count(page, 'creditPayments');
       await tap(pay);

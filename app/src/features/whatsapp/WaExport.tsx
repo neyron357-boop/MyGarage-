@@ -10,7 +10,7 @@ import { waStore } from '../../services/whatsapp';
 import { db } from '../../db/db';
 import { FormRow, RowGroup } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
-import { useAction, useScreenLiveQuery } from '../../ui/hooks';
+import { useAction, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { LazySheet } from '../../ui/lazy';
 import { ChatPicker } from './ChatPicker';
 
@@ -26,6 +26,8 @@ const ready = (x: ExportItem) => !!x.chat && !!x.garage && !x.group && !x.empty;
 
 export function WaExportGroup() {
   const { t } = useTranslation();
+  // v1.70 (PC audit W3): on a PC the exported file still has to come over from the phone — the steps say so.
+  const phone = usePhone();
   const input = useRef<HTMLInputElement>(null);
   const { run, busy } = useAction({ exclusive: true });
   const [items, setItems] = useState<ExportItem[] | null>(null);
@@ -37,7 +39,7 @@ export function WaExportGroup() {
     void run(async () => setItems(await readExports(list)));
   };
   return (
-    <RowGroup title={t('wa.export.title')} note={t('wa.export.how')}>
+    <RowGroup title={t('wa.export.title')} note={t(phone ? 'wa.export.how' : 'wa.export.howDesk')}>
       {!!known && (
         <FormRow label={t('wa.export.known')}>
           <Text className="tnum" data-wa-export-known>

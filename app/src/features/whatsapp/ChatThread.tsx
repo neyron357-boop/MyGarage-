@@ -1648,7 +1648,7 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
   const typed = !!text.trim();
   const holding = mic.phase === 'hold';
   const locked = mic.phase === 'locked';
-  const noteText = mic.note === 'hint' ? t('wa.voice.hold') : mic.note === 'denied' ? t('wa.voice.denied') : mic.note === 'interrupted' ? t('wa.voice.interrupted') : mic.note === 'allowed' ? t('wa.voice.allowed') : '';
+  const noteText = mic.note === 'hint' ? t('wa.voice.hold') : mic.note === 'denied' ? t(desk ? 'wa.voice.deniedDesk' : 'wa.voice.denied') : mic.note === 'interrupted' ? t('wa.voice.interrupted') : mic.note === 'allowed' ? t(desk ? 'wa.voice.allowedDesk' : 'wa.voice.allowed') : '';
 
   return (
     <div className="wa-composer" data-wa-composer-box>

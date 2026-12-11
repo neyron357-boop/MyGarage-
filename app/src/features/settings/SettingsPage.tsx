@@ -682,7 +682,9 @@ export function SettingsPage() {
   const listOnly = mobile && !params.get('tab');
   // An old or mistyped link opens the first tab, not an empty screen.
   const asked = params.get('tab') ?? 'business';
-  const tab = TABS.some((x) => x.key === asked) ? asked : 'business';
+  // v1.70 (PC audit Р6): «Диагностика iPhone» is the iPhone's own section — not on a PC.
+  const tabs = phone ? TABS : TABS.filter((x) => x.key !== 'diag');
+  const tab = tabs.some((x) => x.key === asked) ? asked : 'business';
   const [pendingTab, setPendingTab] = useState<string | null>(null);
   const openTab = (v: string) => {
     if (v === tab) return;
@@ -696,7 +698,7 @@ export function SettingsPage() {
       <>
         <PageHeader back={phone ? '/more' : undefined} title={t('nav.settings')} />
         <List>
-          {TABS.map((x) => (
+          {tabs.map((x) => (
             <ListRow
               key={x.key}
               left={
@@ -757,7 +759,7 @@ export function SettingsPage() {
           <Grid.Col span={3}>
             {/* Sticks where it stands (П8: its offset, 10 px under its place, moved it on the pages long enough to scroll). */}
             <Box className="surface settings-menu" p={6} style={{ position: 'sticky', top: 'calc(var(--app-nav-h) + env(safe-area-inset-top, 0px) + 6px)' }}>
-              {TABS.map((x) => (
+              {tabs.map((x) => (
                 <NavLink key={x.key} component="button" active={tab === x.key} label={tabLabel(x.key)} leftSection={<x.icon size={18} />} onClick={() => openTab(x.key)} style={{ borderRadius: 10 }} />
               ))}
             </Box>

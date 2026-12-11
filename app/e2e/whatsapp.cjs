@@ -589,7 +589,7 @@ let current = null;
   await top().locator('[data-wa-field]').fill('one more');
   await top().locator('[data-wa-send]').click();
   await top().locator('.note-row[data-failed]').waitFor();
-  check(await top().locator('.wa-failed', { hasText: 'Устройство отключено от сервера' }).isVisible(), 'why it did not go is said, in the chat');
+  check(await top().locator('.wa-failed', { hasText: 'Устройство отключено на сервере' }).isVisible(), 'why it did not go is said, in the chat');
   await shot('phone-09b-failed');
   await page.evaluate(() => (window.__wa.fail = null));
   await top().locator('[data-wa-retry]').click();
@@ -604,6 +604,8 @@ let current = null;
   await page.locator('[data-wa-info="customer"]').waitFor();
   await settle(400);
   await shot('phone-10-chat-card');
+  // v1.70 (PC audit W4): the tile that copies the number says so.
+  check((await page.locator('[data-wa-info="copy"]').innerText()).trim() === 'Копировать номер', 'W4: «Копировать номер»');
   await page.locator('[data-wa-info="customer"]').click();
   await settle(900);
   check(page.url().includes(`/customers/${demo.customerId}`), 'the card opens the customer');
@@ -793,7 +795,7 @@ let current = null;
   await shot('phone-18-boss-first');
   const before6 = await page.evaluate(() => window.__wa.asked.length);
   await page.locator('[data-send-boss]').click();
-  await page.locator('[data-send-boss]', { hasText: 'Отправлено боссу' }).waitFor({ timeout: 20000 });
+  await page.locator('[data-send-boss]', { hasText: 'Отправлено владельцу' }).waitFor({ timeout: 20000 });
   const went6 = await page.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'send' || a.path === 'file'), before6);
   check(went6.length === 2 && went6[0].body.chat === boss.to.chat && /^For customer/.test(went6[0].body.text) && /Brake pads front/i.test(went6[0].body.text) && went6[1].query.chat === boss.to.chat, 'v0.80.3: «Сначала боссу» — the words, whose they are, and the PDF to the boss');
   check(await page.locator('[data-send-direct]').isVisible(), 'v0.80.3: … only those two went; the sheet stays, the customer’s send still to come');
@@ -954,6 +956,10 @@ let current = null;
       await p.keyboard.press('Shift+Slash');
       await p.locator('.desk-keys-group', { hasText: 'WhatsApp' }).waitFor();
       check(true, 'PC v1.57: «?» lists WhatsApp’s keys');
+      // v1.70 (PC audit М2): the search's two keys are «Ctrl + Alt + / или /», not «/ /».
+      // (`.desk-keys-group` is only the «WhatsApp» heading: the rows are the window's.)
+      const waKeysText = (await p.locator('.desk-keys').innerText()).replace(/\s+/g, ' ');
+      check(/\/\s*или\s*\//.test(waKeysText), `PC М2: «Ctrl + Alt + / или /» («${waKeysText.slice(0, 240)}»)`);
       await p.screenshot({ path: `${OUT}/pc-${scheme}-03c-keys.png` });
       await p.keyboard.press('Escape');
       await wait(300);
@@ -1083,6 +1089,17 @@ let current = null;
       await wait(400);
       await p.screenshot({ path: `${OUT}/pc-${scheme}-05-setup.png` });
       check((await p.locator('.desk-nav-item', { hasText: 'WhatsApp' }).count()) === 1, 'PC: WhatsApp is in the side menu');
+      // v1.70 (PC audit W3): the state card as wide as the groups under it; the export's steps say the file comes over to the PC.
+      const setupWidths = await p.evaluate(() => [document.querySelector('.wa-state'), document.querySelector('.ios-group, .row-group, [data-row-group]')].map((el) => (el ? Math.round(el.getBoundingClientRect().width) : 0)));
+      check(setupWidths[0] > 0 && Math.abs(setupWidths[0] - setupWidths[1]) <= 2, `PC W3: «Связан» as wide as the groups (${setupWidths.join(' · ')})`);
+      if (scheme === 'light') {
+        check(await p.getByText(/затем перешлите файл на компьютер/).first().isVisible(), 'PC W3: the export says to send the file over to the PC');
+        // W1: «Помнить „нет в наличии“» — whole words of days.
+        await p.goto(BASE + '#/whatsapp/auto');
+        await p.locator('[data-wa-auto="ask-no-days:3"]').waitFor();
+        const noDays = [await p.locator('[data-wa-auto="ask-no-days:3"]').innerText(), await p.locator('[data-wa-auto="ask-no-days:14"]').innerText()];
+        check(noDays[0] === '3 дня' && noDays[1] === '14 дней', `PC W1: «3 дня · 7 дней · 14 дней» (${noDays.join(' · ')})`);
+      }
 
       // v0.80: on WhatsApp the side menu is put away by a button — the chats get the whole window — and brought back.
       await p.goto(BASE + '#/whatsapp');

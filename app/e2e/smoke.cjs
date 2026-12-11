@@ -162,7 +162,7 @@ async function launchBrowser() {
   // ONLY=<words>[|<words>…]: the demo and the steps whose name has any of them (debugging one step; the rest is skipped).
   const step = async (name, fn) => { if (process.env.ONLY && !['board empty', 'load demo'].includes(name) && !process.env.ONLY.split('|').some((w) => name.includes(w))) return; try { await fn(); console.log('OK  ', name); } catch (e) { console.log('FAIL', name, e.message.split('\n').filter((l) => l.trim() && !/^=+/.test(l.trim())).slice(0, 4).join(' | ')); await shot('fail-' + name.replace(/\W+/g, '_').slice(0, 60)); throw e; } };
 
-  await step('board empty', async () => { await page.goto(BASE); await page.getByText('Мастерская', { exact: true }).first().waitFor(); await shot('01-board-empty'); });
+  await step('board empty', async () => { await page.goto(BASE); await page.getByText('Доска', { exact: true }).first().waitFor(); await shot('01-board-empty'); });
   await step('load demo', async () => {
     await page.goto(BASE + '#/settings?tab=data');
     await page.getByRole('button', { name: 'Загрузить демо-данные' }).click();
@@ -255,7 +255,7 @@ async function launchBrowser() {
     // The next steps look for a job's buttons on the whole page: one job screen kept, not two.
     await page.goto(BASE);
     await page.reload();
-    await page.getByText('Мастерская', { exact: true }).first().waitFor();
+    await page.getByText('Доска', { exact: true }).first().waitFor();
   });
   await step('pdfs', async () => {
     const out = await page.evaluate(async () => {
@@ -295,7 +295,15 @@ async function launchBrowser() {
   const agree = async () => {
     await page.getByRole('button', { name: 'Согласен' }).first().click();
     const sure = page.locator('[data-agreed-in-person-sure]');
-    if (await sure.waitFor({ timeout: 1500 }).then(() => true, () => false)) await sure.click();
+    if (await sure.waitFor({ timeout: 1500 }).then(() => true, () => false)) {
+      await sure.click();
+      // ui/tapGuard.ts starts its window again when the action ends (`tapSettled`), not at the tap. On a busy machine the
+      // agreement was still being written when the pause below was over: «Готово» stood loading, Playwright clicked it the
+      // moment it was free — inside the new window, at the spot of «Согласен устно · 1» — and the tap was dropped. A person
+      // taps after the screen settles: wait for the step to change (the round ✓ leaves) and for the action to end.
+      await page.getByRole('button', { name: 'Согласен устно', exact: true }).waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+      await page.waitForFunction(() => !document.querySelector('.screen[data-role="top"] [data-loading="true"]'), null, { timeout: 6000 }).catch(() => {});
+    }
     // A person's next tap, not a double tap: «Готово» comes where «Согласен» was, and ui/tapGuard.ts drops a tap there within 350 ms.
     await page.waitForTimeout(450);
   };
@@ -858,7 +866,7 @@ async function launchBrowser() {
     await dlg.locator('.line-sum [data-sum="total"]').filter({ hasText: '105.00' }).filter({ hasText: 'VAT 5.00' }).waitFor();
     // v1.44: how VAT is counted — its pill, the three ways under it
     await dlg.locator('[data-line-vat]').click();
-    await dlg.getByText('Без', { exact: true }).click();
+    await dlg.getByText('Без VAT', { exact: true }).click();
     await dlg.locator('.line-sum [data-sum="total"]').filter({ hasText: '100.00' }).filter({ hasText: 'без VAT' }).waitFor();
     await shot('31a-line-no-vat');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
@@ -947,8 +955,8 @@ async function launchBrowser() {
     await page.locator('.list-row').filter({ hasText: 'Wash' }).first().click();
     await page.locator('.list-row').filter({ hasText: 'Polish' }).first().click();
     await shot('30d-pick-lines');
-    await page.getByRole('button', { name: 'Удалить · 2' }).click();
-    await page.getByText('Удалено строк: 2').waitFor();
+    await page.getByRole('button', { name: 'Убрать · 2' }).click();
+    await page.getByText('Убрано строк: 2').waitFor();
     if (await page.locator('.list-row').filter({ hasText: 'Polish' }).count()) throw new Error('the picked lines are still there');
     await page.getByRole('button', { name: 'Отменить' }).last().click();
     await page.locator('.list-row').filter({ hasText: 'Polish' }).first().waitFor();
@@ -989,7 +997,7 @@ async function launchBrowser() {
     await page.locator('.screen[data-role="top"] .nav-bar .mantine-ActionIcon-root').last().click();
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('dialog').getByRole('button', { name: 'Сканер' }).click()]);
     await chooser.setFiles({ name: 'report.pdf', mimeType: 'application/pdf', buffer: pdf });
-    await page.getByText('Отчёт сканера: ошибок 3').first().waitFor({ timeout: 30000 });
+    await page.getByText('Отчёт сканера · ошибок: 3').first().waitFor({ timeout: 30000 });
     await page.getByRole('button', { name: 'Сканер' }).first().click();
     await page.getByRole('dialog').getByText('Catalyst System Low Efficiency Bank 2').waitFor();
     await page.getByRole('dialog').getByText('Passed And Failed · Engine Control Module (ECM)').waitFor();
@@ -1809,7 +1817,7 @@ async function launchBrowser() {
   await step('money, reports, parts, settings', async () => {
     await page.goto(BASE + '#/money?tab=cash');
     await page.getByRole('button', { name: 'Закрыть день' }).first().click();
-    await page.getByRole('dialog').getByLabel('Пересчитал фактически').fill('0');
+    await page.getByRole('dialog').getByLabel('Фактически в кассе').fill('0');
     const comment = page.getByRole('dialog').getByLabel('Комментарий');
     if (await comment.count()) await comment.fill('тест');
     await page.getByRole('dialog').getByRole('button', { name: 'Закрыть день' }).click();
@@ -1893,7 +1901,7 @@ async function launchBrowser() {
     await closeModal();
     await front('.list-row').filter({ hasText: 'Proof sale' }).first().getByLabel('Фото', { exact: true }).waitFor();
     await page.goto(BASE + '#/reports');
-    await page.getByText('Валовая прибыль').first().waitFor();
+    await page.getByText('Прибыль', { exact: true }).first().waitFor();
     await shot('26-reports', true);
     await page.goto(BASE + '#/parts');
     await shot('27-parts', true);
@@ -1904,13 +1912,13 @@ async function launchBrowser() {
   });
   await step('v0.22: the report counts every sum with VAT — no VAT section, the profit from the totals', async () => {
     await page.goto(BASE + '#/reports');
-    await page.getByText('Валовая прибыль').first().waitFor();
+    await page.getByText('Прибыль', { exact: true }).first().waitFor();
     if (await page.getByText(/VAT с продаж|VAT в покупках|VAT к уплате|без VAT/).count()) throw new Error('the report still takes VAT apart');
     // «1,234.50» in both languages (design/calm): the commas are thousands.
     const fils = (s) => Math.round(Number(s.replace(/[^\d.−-]/g, '').replace('−', '-')) * 100);
     const kpi = fils(await front('.kpi').filter({ hasText: 'Выручка с VAT' }).locator('.money').first().textContent());
     const rows = await front('.list')
-      .filter({ hasText: 'Валовая прибыль' })
+      .filter({ hasText: 'Прибыль' })
       .locator('.list-row')
       .evaluateAll((els) => els.map((e) => [e.querySelector('.title')?.textContent ?? '', e.querySelector('.money')?.textContent ?? '']));
     const val = (name) => {
@@ -1918,7 +1926,7 @@ async function launchBrowser() {
       return r ? fils(r[1]) : 0;
     };
     // v0.84.1: a job closed «Без оплаты» in the month — what its invoice will not bring — is off the profit.
-    const [rev, other, waived, parts, spent, profit] = ['Выручка с VAT', 'Прочие приходы', 'Закрыто без оплаты', 'Себестоимость запчастей', 'Расходы', 'Валовая прибыль'].map(val);
+    const [rev, other, waived, parts, spent, profit] = ['Выручка с VAT', 'Прочие приходы', 'Закрыто без оплаты', 'Себестоимость запчастей', 'Расходы', 'Прибыль'].map(val);
     if (rev !== kpi || profit !== rev + other - waived - parts - spent) throw new Error('report rows: ' + JSON.stringify(rows));
     // The month's invoices with VAT, credit notes less — counted here on their own.
     const want = await page.evaluate(async () => {
@@ -2679,7 +2687,7 @@ async function launchBrowser() {
     await snapFile.setFiles({ name: 'snap.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(photo, 'base64') });
     await page.waitForFunction(() => document.querySelector('[data-cam-done]')?.getAttribute('data-cam-done') === '1');
     await page.locator('.cam-done').click();
-    await page.getByText('Снимок сохранён').first().waitFor();
+    await page.getByText('Сохранён 1 снимок').first().waitFor();
     await page.goto(BASE + '#/snaps');
     await page.locator('.note-bubble, .note-photo, [data-note-id]').first().waitFor();
   });
@@ -3273,7 +3281,7 @@ async function launchBrowser() {
     await row.waitFor();
     const text = await row.innerText();
     // v1.39: a number and its word are joined by a no-break space in list rows (domain/nbsp.ts) — any space.
-    if (!/2\sработы/.test(text) || !/2\sмашины/.test(text)) throw new Error('the driver’s row: ' + text);
+    if (!/2\sзаказа/.test(text) || !/2\sмашины/.test(text)) throw new Error('the driver’s row: ' + text);
     await row.click();
     await dlg.locator('.list-row').first().waitFor();
     if ((await dlg.locator('.list-row').count()) !== 2) throw new Error('his jobs: ' + (await dlg.locator('.list-row').count()));
@@ -3430,7 +3438,7 @@ async function launchBrowser() {
     // «Импортировать» stands where «Выбрать PDF» was tapped: a tap there right after the reading is a double tap's
     // second (ui/tapGuard.ts drops it) — a person looks at the table first.
     await page.waitForTimeout(500);
-    await dlg.getByRole('button', { name: 'Импортировать: 1' }).click();
+    await dlg.getByRole('button', { name: 'Импортировать · 1' }).click();
     await dlg.getByText('Импортировано: 1').waitFor();
     await dlg.getByRole('button', { name: 'Закрыть' }).click();
     await page.getByText('1 инвойс').first().waitFor();
@@ -3913,7 +3921,7 @@ async function launchBrowser() {
     // The language is in «Оформление» at the sidebar's foot (v0.42).
     await page.locator('.app-nav').getByRole('button', { name: 'Оформление' }).click();
     await page.locator('.desk-appearance').getByText('English', { exact: true }).click();
-    await page.getByText('Workshop', { exact: true }).first().waitFor();
+    await page.getByText('Board', { exact: true }).first().waitFor();
     await shot('17-board-desktop-en');
   });
   await step('dark theme', async () => {

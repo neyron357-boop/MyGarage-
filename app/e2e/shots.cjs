@@ -146,7 +146,7 @@ async function launchBrowser() {
     await page.reload();
     await settle(900);
     // A job with lines (not an appointment): its screen, its sheets.
-    await page.locator('.screen[data-role="top"] .job-row').filter({ hasText: /Цена|Ждём|В работе|Price|Waiting|In work/ }).first().click();
+    await page.locator('.screen[data-role="top"] .job-row').filter({ hasText: /Цена|Ждём|В работе|Price|Waiting|Awaiting|In work|In progress/ }).first().click();
     await settle(900);
     const order = await page.evaluate(() => location.hash);
     await shot(`${prefix}-02-job`);
@@ -184,7 +184,7 @@ async function launchBrowser() {
       await closeSheet();
     }
     // Jobs on the other steps: waiting for the customer's answer, in work.
-    for (const [k, step] of [[1, /Ждём|Waiting/], [2, /В работе|In work/]]) {
+    for (const [k, step] of [[1, /Ждём|Waiting|Awaiting/], [2, /В работе|In work|In progress/]]) {
       await go('#/');
       await page.locator('.screen[data-role="top"] .job-row').filter({ hasText: step }).first().click();
       await settle(900);

@@ -12,7 +12,7 @@ import { forwardNotes, moveNotes, moveNotesBack, notesForShare, tooBigForWa } fr
 import { waCan } from '../../services/whatsapp';
 import { List, ListRow, SearchField, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
-import { useAction, useLang } from '../../ui/hooks';
+import { useAction, useLang, usePhone } from '../../ui/hooks';
 import { LazySheet } from '../../ui/lazy';
 import { ChatPicker } from '../whatsapp/ChatPicker';
 import { StatusTag } from './phase';
@@ -26,6 +26,7 @@ import { StatusTag } from './phase';
 export function NotesForwardSheet({ opened, onClose, notes, from, onDone }: { opened: boolean; onClose: () => void; notes: JobNote[]; from: string; onDone: () => void }) {
   const { t } = useTranslation();
   const lang = useLang();
+  const phone = usePhone();
   const { run, busy } = useAction({ exclusive: true });
   const [chat, setChat] = useState(false);
   const [jobsOpen, setJobsOpen] = useState(false);
@@ -82,7 +83,7 @@ export function NotesForwardSheet({ opened, onClose, notes, from, onDone }: { op
     if (!share) return;
     const data: ShareData = { ...(share.text ? { text: share.text } : {}), ...(share.files.length ? { files: share.files } : {}) };
     if (!navigator.share || (share.files.length && navigator.canShare && !navigator.canShare(data))) {
-      notifications.show({ color: 'orange', message: t('notes.shareNo') });
+      notifications.show({ color: 'orange', message: t(phone ? 'notes.shareNo' : 'notes.shareNoDesk') });
       return;
     }
     void navigator.share(data).then(

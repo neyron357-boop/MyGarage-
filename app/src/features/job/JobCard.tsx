@@ -414,7 +414,8 @@ function JobCardScreen({ orderId, card, onClose }: { orderId: string; card: Card
           ) : (
             !locked && (
               <Text c="dimmed" ta="center" fz={15} className="jc-hint">
-                {marks.length ? t('jobCard.tapCar') : t('jobCard.hint')}
+                {/* v1.70 (PC audit Г7): a PC clicks, drags and scrolls — its own words. */}
+                {marks.length ? t(phone ? 'jobCard.tapCar' : 'jobCard.tapCarDesk') : t(phone ? 'jobCard.hint' : 'jobCard.hintDesk')}
               </Text>
             )
           )}

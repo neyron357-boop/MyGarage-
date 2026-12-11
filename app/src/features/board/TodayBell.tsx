@@ -31,7 +31,7 @@ import { memo, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
-import { dubaiDate, dubaiTime, formatDate, hoursBetween, monthLong, shortDuration } from '../../domain/dates';
+import { dubaiDate, dubaiTime, formatDate, hoursBetween, monthWord, shortDuration } from '../../domain/dates';
 import { itemTitle } from '../../domain/items';
 import { formatKm } from '../../domain/odometer';
 import { CUSTOMER_KINDS, type Task, type TaskKind } from '../../domain/today';
@@ -172,7 +172,7 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
         return t('today.collect', { time: shortDuration(hoursBetween(task.at), lang) });
       case 'debt':
         // v1.53: a month on account — the month; its term today is not «overdue» yet (one rule: from the day after).
-        if (task.month) return t(task.late ? 'today.debtMonth' : 'today.debtMonthToday', { month: monthLong(task.month, lang) });
+        if (task.month) return t(task.late ? 'today.debtMonth' : 'today.debtMonthToday', { month: monthWord(task.month, lang) });
         return t(task.late ? 'today.debt' : 'today.debtToday');
       case 'followUp':
         return t('today.followUp');
@@ -194,7 +194,8 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
       case 'reply':
         return t('today.reply', { who: task.who || t('today.someone'), time: shortDuration(hoursBetween(task.at), lang) });
       case 'statement':
-        return t('today.statement', { month: monthLong(task.month ?? '', lang), n: task.count ?? 0 });
+        // «за декабрь», not «: Декабрь 2026» (v1.69, PC audit Д4).
+        return t('today.statement', { month: monthWord(task.month ?? '', lang), n: task.count ?? 0 });
       case 'todo':
         return task.text ?? '';
     }

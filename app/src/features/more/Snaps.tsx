@@ -59,7 +59,7 @@ export function SnapsPage() {
               <input ref={camera} type="file" accept="image/*,video/*" capture="environment" hidden onChange={(e) => void keep(e)} data-snaps-camera />
               <input ref={gallery} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => void keep(e)} data-snaps-gallery />
               <Button size="md" radius="xl" variant="default" className="glass" leftSection={<IconPhoto size={20} />} onClick={() => gallery.current?.click()} disabled={busy}>
-                {t('snaps.gallery')}
+                {t(phone ? 'snaps.gallery' : 'snaps.galleryDesk')}
               </Button>
               <Button size="md" radius="xl" leftSection={<IconCamera size={20} />} onClick={shoot} loading={busy} data-snaps-shoot>
                 {t('snaps.shoot')}

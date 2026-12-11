@@ -233,7 +233,7 @@ async function launchBrowser() {
       await p.getByRole('button', { name: /^Архив/ }).click();
       await settle(500);
       // A job with lines, waiting for the customer; one in work.
-      for (const [k, step] of [['a', /Цена|Price/], ['b', /В работе|In work/]]) {
+      for (const [k, step] of [['a', /Цена|Price/], ['b', /В работе|In work|In progress/]]) {
         await go('#/', 900);
         await p.locator('.dcard').filter({ hasText: step }).first().locator('.dcard-open').click();
         await settle(1100);

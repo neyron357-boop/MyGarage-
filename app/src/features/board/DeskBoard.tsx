@@ -109,7 +109,9 @@ function StepLine({ f, lang, t }: { f: JobFacts; phase: Phase; lang: Lang; t: TF
   return (
     <span className="dstep tnum" data-late={f.late || undefined} style={toneVars(f.tone)} data-status={f.st.kind}>
       <i className="dstep-dot" aria-hidden />
-      <span className="dstep-name">{f.stepName}</span>
+      <span className="dstep-name" data-clip>
+        {f.stepName}
+      </span>
       <span className="dstep-time">{statusTime(f.st, lang, t, f.booked)}</span>
     </span>
   );
@@ -285,6 +287,9 @@ function JobMenu({ target, onClose, archive, canvas }: { target: { j: DeskJob; a
  * «Список»: the cars as a table by step — a line a car, the same facts in columns; for a busy week, when twenty cars
  * are to be read at once. Pinned ones in a group of their own on top.
  */
+/** The board list's columns when it is narrow (v1.70): the status wider, the plate and the sum just as wide as they need. */
+const NARROW_W: Record<string, number> = { plate: 104, step: 200, amount: 104 };
+
 function DeskList({ jobs, steps, covers, onMenu }: { jobs: DeskJob[]; steps: TurnTab[]; covers?: Map<string, string>; onMenu: OnMenu }) {
   const { t } = useTranslation();
   const lang = useLang();
@@ -294,6 +299,20 @@ function DeskList({ jobs, steps, covers, onMenu }: { jobs: DeskJob[]; steps: Tur
   const important = new Set(desk.important);
   const facts = new Map(jobs.map((j) => [j.b.order.id, jobFacts(j.b, j.phase, lang, t)]));
   const of = (j: DeskJob) => facts.get(j.b.order.id)!;
+  // v1.70 (met with the PC audit's О3): the list in half a window. The car's column has no width of its own, the others
+  // have — at ~540 px they took all of it (the photo over «№», the sum cut). Narrower than 900 px the table is not given
+  // «№», the marks and the tools (they are in the row's right click), narrower than 700 — the customer; the plate stays.
+  // (Hidden by CSS instead, a column kept its share of the room in Chrome's fixed layout.)
+  const box = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(0);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    setWide(Math.round(el.getBoundingClientRect().width));
+    const ro = new ResizeObserver(([e]) => setWide(Math.round(e.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const cols: Column<DeskJob>[] = [
     {
       key: 'car',
@@ -329,6 +348,10 @@ function DeskList({ jobs, steps, covers, onMenu }: { jobs: DeskJob[]; steps: Tur
     { key: 'amount', label: t('desk.col.amount'), cell: (j) => (of(j).amount > 0 ? <Money fils={of(j).amount} fw={600} /> : null), align: 'right', nowrap: true, width: 132 },
     { key: 'tools', label: '', cell: (j) => <Tools b={j.b} f={of(j)} important={important.has(j.b.order.id)} pinned={pinned.has(j.b.order.id)} className="dlist-tools" />, align: 'right', width: 112 },
   ];
+  const narrow = wide > 0 && wide < 900;
+  const narrowOut = (key: string) => (narrow && (key === 'number' || key === 'marks' || key === 'tools')) || (wide > 0 && wide < 760 && key === 'customer');
+  // (Narrow: the status gets the room the marks had — a long one ends in « … », whole under the mouse.)
+  const shown = cols.filter((c) => !narrowOut(c.key)).map((c) => (narrow && NARROW_W[c.key] ? { ...c, width: NARROW_W[c.key] } : c));
   const head = (key: string, name: string, list: DeskJob[], vars?: CSSProperties, pin?: boolean) => {
     const sum = list.reduce((s, j) => s + of(j).amount, 0);
     return (
@@ -353,10 +376,10 @@ function DeskList({ jobs, steps, covers, onMenu }: { jobs: DeskJob[]; steps: Tur
       .map((s) => ({ key: s.p, head: head(s.p, t(`status.turn.${s.p}`), s.rows, turnVars(s.p)), rows: s.rows })),
   ];
   return (
-    <div className="dlist">
+    <div className="dlist" ref={box} data-cols={narrow ? 'narrow' : undefined} data-narrow={(wide > 0 && wide < 580) || undefined}>
       <DataTable
         sections={sections}
-        columns={cols}
+        columns={shown}
         rowKey={(j) => j.b.order.id}
         onRow={(j) => {
           prefetchBundle(j.b.order.id);
@@ -553,7 +576,7 @@ export function DeskBoard({
   return (
     <>
       <div className="dboard-bar">
-        <div className="dboard-tabs" role="toolbar" aria-label={t('board.title')} data-board-steps>
+        <div className="dboard-tabs fade-row" role="toolbar" aria-label={t('board.title')} data-board-steps>
           <button type="button" className="dboard-tab" data-active={tab === 'all' || undefined} aria-pressed={tab === 'all'} onClick={() => onTab('all')}>
             {t('board.all')}
             <span className="dboard-n">{jobs.filter((j) => j.st.kind !== 'waitPay').length}</span>

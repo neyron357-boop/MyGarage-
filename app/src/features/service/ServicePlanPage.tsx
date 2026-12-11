@@ -40,13 +40,14 @@ export function useDueWords() {
               t('service.on', { date: d.dueAt.slice(0, 4) === dubaiDate().slice(0, 4) ? formatDate(d.dueAt.slice(0, 10)).slice(0, 5) : formatDate(d.dueAt.slice(0, 10)) });
 }
 
-/** How often, and by what: «раз в 3 мес. · по истории машины», «раз в год · обычно». */
+/** How often, and by what: «раз в 3 мес. · по истории машины», «обычный срок — раз в год». */
 export function useEveryWords() {
   const { t } = useTranslation();
   return (d: ServiceDue) => {
     const months = Math.round(d.every / 30.4);
-    const often = d.every < 60 ? t('service.everyDays', { count: d.every }) : months % 12 === 0 ? t('service.everyYears', { count: months / 12 }) : t('service.everyMonths', { count: months });
-    return [often, t(`service.by.${d.by}`)].join(' · ');
+    const often = d.every < 60 ? t('service.everyDays', { count: d.every }) : months % 12 === 0 ? t('service.everyYears', { count: months / 12 }) : months === 1 ? t('service.everyMonth') : t('service.everyMonths', { count: months });
+    // «раз в год · обычно» did not say what is usual (v1.69, PC audit К4).
+    return d.by === 'usual' ? t('service.usualEvery', { often }) : [often, t(`service.by.${d.by}`)].join(' · ');
   };
 }
 

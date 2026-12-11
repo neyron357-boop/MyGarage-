@@ -33,9 +33,33 @@ function onFocusIn(e: FocusEvent) {
   if (takenFromField(from, e.target as Element | null, performance.now() - touched)) from!.focus({ preventScroll: true });
 }
 
+/*
+ * A window opened on a PC (v1.70, PC audit Л1): Mantine's focus trap puts the focus on its first control — the «×» — when
+ * nothing in it asks for it (`data-autofocus`); Enter or Space right after it opened closed it. The «×» reached that way
+ * (not by Tab, not by the mouse) gives the focus to the window's first field, else to the window itself.
+ */
+let tabbed = -Infinity;
+const tabKey = (e: KeyboardEvent) => {
+  if (e.key === 'Tab') tabbed = performance.now();
+};
+
+function onDeskClose(e: FocusEvent) {
+  const close = e.target as HTMLElement | null;
+  if (!close?.matches?.('.mantine-Modal-close') || !document.documentElement.classList.contains('desk')) return;
+  if (performance.now() - tabbed < OWN_MS || close.matches(':hover')) return;
+  const sheet = close.closest<HTMLElement>(SHEET);
+  if (!sheet) return;
+  const field = sheet.querySelector<HTMLElement>(`.mantine-Modal-body :is(${TYPING}):not([disabled]):not([readonly])`);
+  if (field) return void field.focus({ preventScroll: true });
+  if (!sheet.hasAttribute('tabindex')) sheet.setAttribute('tabindex', '-1');
+  sheet.focus({ preventScroll: true });
+}
+
 export function installFieldFocusGuard(): void {
   if (typeof document === 'undefined') return;
   document.addEventListener('pointerdown', touch, { capture: true, passive: true });
   document.addEventListener('keydown', touch, { capture: true, passive: true });
+  document.addEventListener('keydown', tabKey, { capture: true, passive: true });
   document.addEventListener('focusin', onFocusIn, true);
+  document.addEventListener('focusin', onDeskClose, true);
 }

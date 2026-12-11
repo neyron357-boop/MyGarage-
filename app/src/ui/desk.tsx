@@ -157,7 +157,7 @@ export function DeskKeys() {
     [<Kbd key="n">N</Kbd>, t('nav.newOrder')],
     [
       <>
-        <Kbd>/</Kbd> <Kbd>{MOD_KEY}</Kbd>+<Kbd>K</Kbd>
+        <Kbd>/</Kbd> {t('desk.keyOr')} <Kbd>{MOD_KEY}</Kbd>+<Kbd>K</Kbd>
       </>,
       t('nav.search'),
     ],
@@ -176,6 +176,19 @@ export function DeskKeys() {
       </>,
       t('desk.keyTabs'),
     ],
+    // v1.70 (PC audit М1): two keys that work and were not in the list.
+    [
+      <>
+        <Kbd>{MOD_KEY}</Kbd>+<Kbd>Shift</Kbd>+<Kbd>←</Kbd> <Kbd>→</Kbd>
+      </>,
+      t('desk.keyMoveTab'),
+    ],
+    [
+      <>
+        <Kbd>{MOD_KEY}</Kbd>+<Kbd>Z</Kbd>
+      </>,
+      t('desk.keyUndo'),
+    ],
     [<Kbd key="q">?</Kbd>, t('desk.keys')],
   ];
   // On the chats (v1.57, WhatsApp audit К4): WhatsApp Web's own keys, which these screens keep (features/whatsapp/waKeys.ts).
@@ -183,7 +196,7 @@ export function DeskKeys() {
     ? [
         [
           <>
-            <Kbd>{MOD_KEY}</Kbd>+<Kbd>Alt</Kbd>+<Kbd>/</Kbd> <Kbd>/</Kbd>
+            <Kbd>{MOD_KEY}</Kbd>+<Kbd>Alt</Kbd>+<Kbd>/</Kbd> {t('desk.keyOr')} <Kbd>/</Kbd>
           </>,
           t('wa.keys.search'),
         ],

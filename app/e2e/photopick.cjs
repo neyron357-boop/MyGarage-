@@ -95,7 +95,7 @@ async function launch() {
   };
 
   await page.goto(BASE);
-  await page.getByText('Мастерская', { exact: true }).first().waitFor();
+  await page.getByText('Доска', { exact: true }).first().waitFor();
   const ids = await page.evaluate(async () => {
     const { db, uid } = await import('/src/db/db.ts');
     const { checkIn } = await import('/src/services/orders.ts');
@@ -295,8 +295,9 @@ async function launch() {
     await tap(row);
     const sheet = page.getByRole('dialog').first();
     const chips = sheet.locator('[aria-label="Поставщик"] button.chip');
-    const chip = chips.filter({ hasText: 'Finger Spares' });
-    const on = () => chips.and(page.locator('[data-active="true"]')).filter({ hasText: 'Finger Spares' }).count();
+    // (v1.06.1: a chip shows the supplier's short name — `shortSupplier`: «Finger», not «Finger Spares».)
+    const chip = chips.filter({ hasText: 'Finger' });
+    const on = () => chips.and(page.locator('[data-active="true"]')).filter({ hasText: 'Finger' }).count();
     await chip.waitFor();
     await page.waitForTimeout(600);
     // The sheet has grown (the AI's rows, its pictures on top): the suppliers lie under its sticky «Сохранить» — a finger
@@ -304,7 +305,7 @@ async function launch() {
     await chip.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await page.waitForTimeout(300);
     await tap(chip);
-    await chips.and(page.locator('[data-active="true"]')).filter({ hasText: 'Finger Spares' }).waitFor();
+    await chips.and(page.locator('[data-active="true"]')).filter({ hasText: 'Finger' }).waitFor();
     await hold(chip);
     await page.locator('.contact-tiles').waitFor({ timeout: 5000 });
     if ((await on()) !== 1) throw new Error('the hold changed the chip');

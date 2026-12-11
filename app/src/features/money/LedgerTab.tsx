@@ -500,7 +500,7 @@ export function LedgerTab() {
   const markColor = (e: LedgerEntry) => (e.kind === 'in' ? 'green' : e.purse === 'credit' ? 'orange' : 'red');
   const dayHead = (day: string, list: LedgerEntry[]) => {
     const net = netOf(list);
-    const head = dayHeading(day, lang);
+    const head = dayHeading(day, lang, undefined, { weekday: true });
     return { net, text: head.word ? t(`common.${head.word}`) : head.text };
   };
   const whoOf = (e: LedgerEntry) => {
@@ -567,27 +567,30 @@ export function LedgerTab() {
       // As a bank shows it: money in green with a plus, money out with a minus.
       cell: (e) => <Money fils={e.kind === 'in' ? e.amountFils : -e.amountFils} c={e.kind === 'in' ? 'green.7' : undefined} fw={600} signed />,
     },
+    // Two columns, one meaning each (v1.69, PC audit Ф3: «Касса» held the cash left on one line and «Карта» on the next).
+    {
+      key: 'way',
+      label: t('desk.col.way'),
+      nowrap: true,
+      muted: true,
+      width: 120,
+      // How it went; an expense on credit — and what is still owed (v0.58).
+      cell: (e) => (
+        <span className="dt-clip">
+          {e.method ? wayLabel(t, e.method, e.kind) : e.purse === 'outside' ? wayLabel(t, 'outside', e.kind) : t(`payment.method.${e.purse === 'credit' ? 'credit' : e.purse === 'cash' ? 'cash' : 'card'}`)}
+          {e.purse === 'credit' && <span style={{ color: e.leftFils ? 'var(--mantine-color-orange-7)' : undefined }}>{` · ${after(e)}`}</span>}
+        </span>
+      ),
+    },
     {
       key: 'cash',
       label: t('desk.col.cash'),
       align: 'right',
       nowrap: true,
       muted: true,
-      // Wide enough for «осталось 1 234,00 AED» under an expense on credit (v0.58).
-      width: 168,
-      // The cash after it, as the money sheet's «Cash Balance»; past the cash box — how it went (card, transfer, owner).
-      cell: (e) =>
-        e.purse === 'cash' ? (
-          formatAed(e.cashAfter).replace(/^-/, '−')
-        ) : e.purse === 'credit' ? (
-          <span style={{ color: e.leftFils ? 'var(--mantine-color-orange-7)' : undefined }}>{after(e)}</span>
-        ) : e.method ? (
-          wayLabel(t, e.method, e.kind)
-        ) : e.purse === 'outside' ? (
-          t('ledger.outsideShort')
-        ) : (
-          t('ledger.cardShort')
-        ),
+      width: 124,
+      // The cash after it, as the money sheet's «Cash Balance»; nothing past the cash box.
+      cell: (e) => (e.purse === 'cash' ? formatAed(e.cashAfter).replace(/^-/, '−') : null),
     },
   ];
   const deskBook = (
@@ -725,7 +728,7 @@ export function LedgerTab() {
         <Stack gap="lg" key={view} className={view === firstView.current ? undefined : 'fade-enter'}>
         {[...days.entries()].map(([day, list]) => {
           const net = netOf(list);
-          const head = dayHeading(day, lang);
+          const head = dayHeading(day, lang, undefined, { weekday: true });
           return (
             <Box key={day}>
               <Group justify="space-between" px={4} mb={6} wrap="nowrap">

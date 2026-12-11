@@ -125,7 +125,8 @@ import { shortSupplier } from '../../domain/suppliers';
 import { historyOffersFor, priceFromHistory, undoHistoryPrices, type HistoryOffer } from '../../services/priceBook';
 import { putOnStock, removeStockPart, retakeStock, returnToStock, stockForJob, takeFromStock, undoTakeFromStock } from '../../services/stock';
 import { stockCar, type StockFit } from '../../domain/stock';
-import { useDesk, useDeskHotkeys } from '../../ui/desk';
+import { DeskMenu, useDesk, useDeskHotkeys, type DeskMenuItem } from '../../ui/desk';
+import { Fold } from '../../ui/Fold';
 import { openTwin, useTwin } from '../../ui/deskTwin';
 import { useDeskTab } from '../../ui/deskTabs';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
@@ -419,6 +420,34 @@ function ActionTiles({ tiles, onPick }: { tiles: Tile[]; onPick?: () => void }) 
   );
 }
 
+/**
+ * The job's actions beside it on a PC (v1.70, PC audit З9: 14 tiles open, the red «Удалить» among the everyday ones): the
+ * everyday ones open; the rare ones — «Дублировать», «День», «Выбрать», «Удалить» — under «Ещё», «Удалить» last.
+ */
+const RARE_TILES = ['copy', 'day', 'select', 'remove'];
+function DeskTiles({ tiles }: { tiles: Tile[] }) {
+  const { t } = useTranslation();
+  const [more, setMore] = useState(false);
+  const daily = tiles.filter((x) => !RARE_TILES.includes(x.key));
+  const rare = RARE_TILES.map((k) => tiles.find((x) => x.key === k)).filter((x): x is Tile => !!x);
+  return (
+    <>
+      <ActionTiles tiles={daily} />
+      {rare.length > 0 && (
+        <>
+          <button type="button" className="desk-tiles-more" aria-expanded={more} onClick={() => setMore((m) => !m)} data-tiles-more>
+            <span>{`${t('common.more')} · ${rare.length}`}</span>
+            <IconChevronDown size={15} stroke={2.2} aria-hidden />
+          </button>
+          <Fold open={more}>
+            <ActionTiles tiles={rare} />
+          </Fold>
+        </>
+      )}
+    </>
+  );
+}
+
 /** Everything else that can happen to a job, as a grid of tiles: one tap, one word each. */
 function MoreSheet({ opened, onClose, tiles }: { opened: boolean; onClose: () => void; tiles: Tile[] }) {
   const { t } = useTranslation();
@@ -488,9 +517,10 @@ function MechanicChip({ name, on, onToggle, onTask }: { name: string; on: boolea
   );
 }
 
-function PickRow({ onLong, onClick, ...row }: Parameters<typeof ListRow>[0] & { onLong?: () => void }) {
+function PickRow({ onLong, onMenu, onClick, ...row }: Parameters<typeof ListRow>[0] & { onLong?: () => void; /** A PC's right click (v1.70, PC audit З5): the line's menu where the mouse is — not «Выбрать» at once. */ onMenu?: (at: { x: number; y: number }) => void }) {
   const press = useLongPress(() => onLong?.());
-  return <ListRow {...row} handlers={onLong ? press.handlers : undefined} onClick={onClick && (() => !press.consumeClick() && onClick())} />;
+  const handlers = onLong && onMenu ? { ...press.handlers, onContextMenu: (e: React.MouseEvent) => (e.preventDefault(), onMenu({ x: e.clientX, y: e.clientY })) } : onLong ? press.handlers : undefined;
+  return <ListRow {...row} handlers={handlers} onClick={onClick && (() => !press.consumeClick() && onClick())} />;
 }
 
 /**
@@ -843,6 +873,8 @@ interface LineApi {
   pick: (id: string) => void;
   /** A hold: picking begins with it. */
   hold: (id: string) => void;
+  /** A draft into the bin, with «Отменить» (a PC's right-click menu, v1.70). */
+  remove: (i: OrderItem) => void;
   bin: () => void;
   discount: () => void;
   stock: (i: OrderItem, f: StockFit) => void;
@@ -904,6 +936,8 @@ const JobLine = memo(function JobLine({
   const kind = lineKindOf(i);
   const title = lineTitleOf(i, docLang);
   const run = (f: () => Promise<unknown>) => void api.current.run(f);
+  // A PC's right click (v1.70, PC audit З5): the line's own menu where the mouse is.
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   // Swipes on a line, as in the iPhone's lists. Left — off the job: the swipe only uncovers the button, a tap on it does
   // it — a draft is deleted (with Undo; v0.63.2, the owner: «при свайпе влево слишком быстро удаляется без предложения —
   // можно случайно удалить»: a long swipe deleted it at once), a line the customer has heard of is dropped (it stays in
@@ -1025,10 +1059,23 @@ const JobLine = memo(function JobLine({
       </>
     );
   })();
+  // Its right-click menu on a PC (v1.70, PC audit З5): what a tap, «+ Цена», its swipe and «Выбрать» do — and «В корзину», apart.
+  const menu: DeskMenuItem[] = menuAt
+    ? [
+        { key: 'open', label: t('common.open'), icon: IconPencil, onClick: () => api.current.open(i) },
+        ...(editable && i.approvalState === 'draft' && !i.customerSupplied ? [{ key: 'price', label: noPrice ? t('price.add') : t('job.changePrice'), icon: IconTag, onClick: () => api.current.price(i) }] : []),
+        // (A menu has room for the whole word: «Не подтверждена», not the swipe button's «Не подтв.».)
+        ...(swipe ? [{ key: 'swipe', label: swipe.label === t('job.unconfirm') ? t('job.unconfirmChip') : swipe.label, icon: swipe.icon, onClick: () => swipe.onCommit() }] : []),
+        { key: 'select', label: t('job.more.select'), icon: IconListCheck, onClick: () => api.current.hold(i.id) },
+        ...(editable && i.approvalState === 'draft' ? [{ key: 'bin', label: t('job.toBin'), icon: IconTrash, color: 'red', divided: true, onClick: () => api.current.remove(i) }] : []),
+      ]
+    : [];
   return (
+    <>
     <PickRow
       selected={picking && selected}
       onLong={!picking && canPick ? () => api.current.hold(i.id) : undefined}
+      onMenu={!phone && !picking && canPick ? setMenuAt : undefined}
       // No swipe that takes a line away (v0.83, the owner: «убрать свайп для удаления»): a line goes from its sheet or
       // by «Выбрать» (a hold on it).
       leading={swipe}
@@ -1136,6 +1183,8 @@ const JobLine = memo(function JobLine({
             : () => api.current.open(i)
       }
     />
+    {menuAt && <DeskMenu at={menuAt} items={menu} onClose={() => setMenuAt(null)} />}
+    </>
   );
 });
 
@@ -1382,7 +1431,7 @@ export function JobPage() {
   useEffect(
     () =>
       onAnswerMoved((jobId, _itemId, who) => {
-        if (jobId === orderId) notifications.show({ color: 'orange', autoClose: 4000, message: t('job.priceMovedBy', { who: who ?? '' }) });
+        if (jobId === orderId) notifications.show({ color: 'orange', autoClose: 4000, message: who ? t('job.priceMovedBy', { who }) : t('job.priceMovedByAny') });
       }),
     [orderId, t],
   );
@@ -1624,6 +1673,7 @@ export function JobPage() {
     qty: setQtyLine,
     pick: togglePick,
     hold: (id) => setPicked(new Set([id])),
+    remove: (i) => removeLine(i),
     bin: () => setBinOpen(true),
     discount: () => setDiscountOpen(true),
     stock: takeStock,
@@ -2237,9 +2287,12 @@ export function JobPage() {
           {folded && who && c.phone && <span className="job-car-row-phone tnum">{formatPhone(c.phone)}</span>}
         </div>
         {/* v1.52: the job's one status — what we wait for, from whom, since when; a tap — «Стоит» (features/board/PlaceSheet.tsx). */}
-        <span key={phase} className="pop-in job-car-row-place">
-          <JobStatusPill b={b} />
-        </span>
+        {/* v1.70 (PC audit З1): on a PC — a line of its own under the row (beside the name it was cut: «Сказать цену ·»). */}
+        {phone && (
+          <span key={phase} className="pop-in job-car-row-place">
+            <JobStatusPill b={b} />
+          </span>
+        )}
       </div>
       {!folded && c.phone && (
         <Group gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
@@ -2264,6 +2317,11 @@ export function JobPage() {
   ) : (
     <Box className="surface job-car-card" px="md" pt={0} pb="md" mb="lg">
       {carRow(false)}
+      {!phone && (
+        <div key={phase} className="pop-in job-car-status" data-job-car-status>
+          <JobStatusPill b={b} />
+        </div>
+      )}
       {!phone && <PhaseTrack phase={phase} />}
       <DriverLine driver={b.order.driver} company={c.type === 'company'} open={open} onOpen={() => setDriverOpen(true)} />
       {(open || !!b.order.complaint) && (
@@ -2431,7 +2489,12 @@ export function JobPage() {
         )}
         <Box mt="lg">
           <List>
-            <ListRow title={<Text span fw={700} inherit>{t('job.total')}</Text>} right={<Text fz={24} lh={1.1}><Money fils={inv.totalFils} display roll /></Text>} />
+            <ListRow
+              title={<Text span fw={700} inherit>{t('job.total')}</Text>}
+              // v1.70 (PC audit З7): the VAT in it after the invoice as before it (a PC).
+              subtitle={!phone && inv.vatFils ? t('job.vatIn', { vat: formatAed(inv.vatFils, lang) }) : undefined}
+              right={<Text fz={24} lh={1.1}><Money fils={inv.totalFils} display roll /></Text>}
+            />
             {paid > 0 && <ListRow title={<Text span c="dimmed" inherit>{t('qi.paid')}</Text>} right={<Money fils={paid} c="green.7" />} />}
             {due > 0 && paid > 0 && !openDebt && <ListRow title={<Text span c="dimmed" inherit>{t('qi.due')}</Text>} right={<Money fils={due} c="red.7" />} />}
             {lockRow}
@@ -2704,13 +2767,25 @@ export function JobPage() {
     </>
   );
 
+  // v1.70 (PC audit З6): «Тихо» (no reminders of this car) said on the job itself — a crossed bell by its number (a PC).
+  const quietMark = (words: string) =>
+    !phone && b.order.notifyOff ? (
+      <span className="job-quiet" data-job-quiet>
+        {words}
+        <span className="job-quiet-bell" role="img" aria-label={t('notify.jobQuiet')} data-tip={t('notify.jobQuiet')}>
+          <IconBellOff size={14} stroke={2} aria-hidden />
+        </span>
+      </span>
+    ) : (
+      words
+    );
   return (
     <>
       <PageHeader
         back="/"
         // The day the car came (v0.88, the owner: «первоначальная дата должна сохраниться… какой день физически машина
         // приезжала»): always in sight — work continued later, the job closed and opened again, it stays the first one.
-        eyebrow={[phase === 'booked' ? `№${b.order.number}` : activeInvoice(b.invoices) ? `№${b.order.number} · ${t('debt.workOn', { date: formatDate(b.order.arrivedAt ?? b.order.createdAt) })}` : `№${b.order.number} · ${formatDate(b.order.arrivedAt ?? b.order.createdAt)}`, b.order.copyOf ? t('jobCopy.of', { n: b.order.copyOf.number }) : ''].filter(Boolean).join(' · ')}
+        eyebrow={quietMark([phase === 'booked' ? `№${b.order.number}` : activeInvoice(b.invoices) ? `№${b.order.number} · ${t('debt.workOn', { date: formatDate(b.order.arrivedAt ?? b.order.createdAt) })}` : `№${b.order.number} · ${formatDate(b.order.arrivedAt ?? b.order.createdAt)}`, b.order.copyOf ? t('jobCopy.of', { n: b.order.copyOf.number }) : ''].filter(Boolean).join(' · '))}
         // The VIN alone, one tap (v0.70) — small, under the car's name (v0.71, «переместить наверх под названием авто мелко»).
         subtitle={
           vin || b.vehicle.carCheck ? (
@@ -2788,7 +2863,7 @@ export function JobPage() {
           <aside className="job-desk-aside">
             {carCard}
             <section className="job-desk-actions" aria-label={t('desk.actions')}>
-              <ActionTiles tiles={tiles} />
+              <DeskTiles tiles={tiles} />
             </section>
           </aside>
           <div className="job-desk-main">{panel}</div>

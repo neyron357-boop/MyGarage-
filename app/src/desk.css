@@ -191,7 +191,8 @@ html.desk .desk-search-btn {
   padding: 0 6px 0 10px;
   border-radius: 10px;
   background: var(--app-fill);
-  color: var(--app-label-3);
+  /* (v1.70, PC audit О2: «Поиск» was the tertiary grey, 1.7 : 1.) */
+  color: var(--app-label-2);
   font-size: 14px;
   transition: background-color var(--dur-1) ease;
 }
@@ -755,9 +756,7 @@ html.desk .dboard-n {
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-html.desk .dboard-tab:not([data-active]) .dboard-n {
-  opacity: 0.75;
-}
+/* (v1.70, PC audit М4: the count of a tab not chosen is no longer dimmed further — 3.3 : 1 on the strip's grey.) */
 /* What the cars shown come to. */
 html.desk .dboard-sum {
   display: inline-flex;
@@ -2437,9 +2436,10 @@ html.desk .desk-nav-count {
   font-size: 12px;
   font-weight: 600;
 }
-html.desk .wa-link,
-html.desk .wa-state {
-  max-width: 560px;
+/* WhatsApp → Настройка on a PC (v1.70, PC audit W3): one readable column, as «WhatsApp сам» (760) — the state card and the QR
+   as wide as the groups under them (the card was 560, the groups the page's 1600). */
+html.desk .page-shell:has(.wa-state) {
+  --page-max: 760px;
 }
 
 /* WhatsApp → Automation on a PC (v0.79): a readable column. */
@@ -2795,7 +2795,8 @@ html.desk .money-glance-icon {
 }
 html.desk .money-glance-month {
   font-weight: 500;
-  color: var(--app-label-3);
+  /* (v1.70, PC audit М4: «за декабрь» says which month — the secondary grey, not the tertiary 1.9 : 1.) */
+  color: var(--app-label-2);
 }
 html.desk .money-glance-value {
   font-family: var(--font-rounded);
@@ -3554,4 +3555,196 @@ html.desk .wa-emoji-none {
 }
 .wa-files-caption {
   flex: 1;
+}
+
+/* ================= The PC audit of 11/12 (v1.70): the job on a PC (package 3) =================
+   https://claude.ai/artifact/GdwYRRdqVwWiWRLHosMJHu — the owner: «Все пакеты». The phone has none of these (html.desk). */
+
+/* З1 — the car's column wider between 1280 and 1600: in 320 px the status was cut («Сказать цену ·») and the name broke. */
+@media (min-width: 75em) {
+  html.desk .job-body.job-desk {
+    grid-template-columns: minmax(0, 1fr) clamp(360px, 30%, 400px);
+  }
+}
+/* З1 — the job's status on a line of its own under the car's row, as wide as the card (beside the name it was cut). */
+html.desk .job-car-status {
+  display: flex;
+  min-width: 0;
+}
+html.desk .job-car-status > * {
+  max-width: 100%;
+  min-width: 0;
+}
+html.desk .job-car-status .phase-state {
+  overflow: hidden;
+}
+
+/* З4 — a line's buttons under the mouse end before its sum: on a line the customer has heard of, the price is words, not a
+   button, and «Согласен» lay over it («✓ Agreed» over 189.00). */
+html.desk .job-lines .list-row:has(> .money) > .row-hover {
+  right: 136px;
+  padding-right: 4px;
+}
+html.desk .job-lines .list-row:has(> .sort-grip):has(> .money) > .row-hover {
+  right: 182px;
+}
+
+/* Т2 — at 1920 a line runs 1190 px from its name to its price: the line under the mouse tinted fully, so the eye keeps it. */
+@media (hover: hover) and (pointer: fine) {
+  html.desk .job-lines .list-row.clickable:hover {
+    background: var(--app-press);
+  }
+  html.desk .job-lines .list-row.clickable > .row-hover {
+    background-image: linear-gradient(var(--app-press), var(--app-press));
+  }
+}
+
+/* З6 — «Тихо» said on the job: a crossed bell by its number. */
+html.desk .job-quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+html.desk .job-quiet-bell {
+  display: inline-flex;
+  color: var(--mantine-color-orange-7);
+}
+
+/* З8 — the job's steps: each named under the mouse (a taller place to point at than its 4 px), the one now said under them. */
+html.desk .phase-track > span {
+  position: relative;
+}
+html.desk .phase-track > span::after {
+  content: '';
+  position: absolute;
+  inset: -8px 0;
+}
+html.desk .phase-track-now {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--app-label-2);
+}
+
+/* З9 — the rare actions under «Ещё · N» (the red «Удалить» was among the everyday ones). */
+html.desk .desk-tiles-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--app-label-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+html.desk .desk-tiles-more:hover {
+  background: var(--app-fill);
+  color: var(--mantine-color-text);
+}
+html.desk .desk-tiles-more svg {
+  transition: transform var(--dur-2) var(--ease-out);
+}
+html.desk .desk-tiles-more[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+html.desk .job-desk-actions .fold .action-tiles {
+  margin-top: 8px;
+}
+
+/* ================= The PC audit of 11/12 (v1.70): windows, keys, contrast (package 7) ================= */
+
+/* М4 — one colour of secondary text, darker on a PC (light): iOS's 60 % grey is 3.4 : 1 on white and 3.1 : 1 on the grey
+   canvas (the norm — 4.5 : 1; 315 places on 55 screens: the board's tabs, the customer on a card, column heads, tiles'
+   words, the complaint). 78 % — 5.6 : 1 on white, 5.3 : 1 on the canvas, 4.9 : 1 on a segmented strip's grey. The dark
+   theme was 5.9–6.4 : 1 already. О2, Д3 follow from it. The phone keeps iOS's own grey. */
+html.desk[data-mantine-color-scheme='light'] {
+  --app-label-2: rgba(60, 60, 67, 0.78);
+}
+
+/* О3 — the board's steps in half a window (or a narrow one) did not fit: «Архив» was cut. The strip scrolls sideways (the
+   wheel too — ui/desk.tsx useDeskWheel takes `.fade-row`) and fades only at the edge that has more; a strip that fits does
+   not fade (its scroll timeline is inactive then). */
+@property --dbf-l {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --dbf-r {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes dboard-fade {
+  from {
+    --dbf-l: 0px;
+    --dbf-r: 28px;
+  }
+  to {
+    --dbf-l: 24px;
+    --dbf-r: 0px;
+  }
+}
+html.desk .dboard-tabs[data-board-steps] {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+html.desk .dboard-tabs[data-board-steps]::-webkit-scrollbar {
+  display: none;
+}
+html.desk .dboard-tabs[data-board-steps] > * {
+  flex-shrink: 0;
+}
+@supports (animation-timeline: scroll()) {
+  html.desk .dboard-tabs[data-board-steps] {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--dbf-l), #000 calc(100% - var(--dbf-r)), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--dbf-l), #000 calc(100% - var(--dbf-r)), transparent);
+    animation: dboard-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+
+/* О4 — a right click's menu (and every menu) on a PC is solid, with a shadow: the glass let a card's words show through. */
+html.desk .mantine-Menu-dropdown {
+  background: var(--app-card);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.16), 0 2px 6px rgb(0 0 0 / 0.08), 0 0 0 0.5px var(--app-hairline);
+}
+html.desk[data-mantine-color-scheme='dark'] .mantine-Menu-dropdown {
+  background: var(--app-soft);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5), 0 0 0 0.5px rgb(255 255 255 / 0.12);
+}
+
+/* Л2 — the zoom capsule at the PDF's foot no longer covers the last page's words: room under it. */
+html.desk .pdfv-pages {
+  padding-bottom: calc(84px + env(safe-area-inset-bottom));
+}
+
+/* The board's list in half a window (v1.70, met with О3): the car's column has no width of its own, the others have — at
+   ~540 px they took it all, the photo lay over «№» and the sum was cut. DeskList gives the table fewer columns when it is
+   narrow (a column hidden by CSS kept its share of the room in Chrome's fixed layout); narrower than 580 px the car's photo
+   goes too — the plate stays, it is how the garage knows a car. */
+html.desk .dlist[data-narrow] .dt-who > .dt-thumb {
+  display: none;
+}
+
+/* (Narrow, the status has a column of its own and no empty one after it: a long one ends in « … » — the time stays.) */
+html.desk .dlist[data-cols='narrow'] .dstep {
+  max-width: 100%;
+}
+html.desk .dlist[data-cols='narrow'] .dstep-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html.desk .dlist[data-cols='narrow'] .dstep-time {
+  flex: none;
 }

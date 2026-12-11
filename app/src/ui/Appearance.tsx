@@ -9,7 +9,7 @@ import { hapticsAvailable, iosVersion, isApple, useHaptics } from './haptics';
 import { linesRecOn, setLinesRecOn, subscribeLinesRec } from './linesRecording';
 import { canRecord } from './recorder';
 import { setSoundEnabled, setUiSoundEnabled, soundEnabled, subscribeSound, uiSoundEnabled } from './sound';
-import { useLang } from './hooks';
+import { useLang, usePhone } from './hooks';
 import { ACCENTS, ACCENT_COLOR, setAccent, useAccent } from './accent';
 import { setSchemePref, useSchemePref } from './scheme';
 
@@ -76,6 +76,8 @@ export function AppearanceRows() {
   const { t } = useTranslation();
   const a = useAppearance();
   const [haptics, setHaptics] = useHaptics();
+  // v1.70 (PC audit О5): a PC has no haptics (Chrome there says it can vibrate and does nothing) — no switch.
+  const phone = usePhone();
   const sound = useSyncExternalStore(subscribeSound, soundEnabled);
   const uiSound = useSyncExternalStore(subscribeSound, uiSoundEnabled);
   const linesRec = useSyncExternalStore(subscribeLinesRec, linesRecOn);
@@ -91,7 +93,7 @@ export function AppearanceRows() {
       <FormRow label={t('app.theme')}>
         <SegmentedControl value={a.scheme} onChange={a.setScheme} aria-label={t('app.theme')} data={a.schemeData} />
       </FormRow>
-      {hapticsAvailable() && (
+      {phone && hapticsAvailable() && (
         <FormRow label={t('app.haptics')}>
           <Switch checked={haptics} onChange={(e) => setHaptics(e.currentTarget.checked)} aria-label={t('app.haptics')} />
         </FormRow>

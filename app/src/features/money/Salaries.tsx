@@ -5,7 +5,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { dubaiDate, formatDate, formatDateTime, monthKey } from '../../domain/dates';
+import { dubaiDate, formatDate, formatDateTime, monthKey, monthWord } from '../../domain/dates';
 import type { LedgerEntry } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
 import { needsSignature, positionName, roleFor, toPay, type PayRow, type PayrollRow } from '../../domain/payroll';
@@ -48,14 +48,8 @@ export const KIND_COLOR: Record<SalaryPayment['kind'], string> = {
   deduction: 'red',
 };
 
-/** «ноябрь», «November» — and the year, when it is not this one. */
-export function monthWord(month: string, lang: Lang): string {
-  const name = new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : 'en-GB', {
-    month: 'long',
-    timeZone: 'UTC',
-  }).format(new Date(`${month}-15T12:00:00Z`));
-  return month.slice(0, 4) === monthKey().slice(0, 4) ? name : `${name} ${month.slice(0, 4)}`;
-}
+/** «ноябрь», «November» — and the year, when it is not this one (one rule with the rest of the app: `domain/dates.ts`). */
+export { monthWord };
 
 /** What a salary's line of the book is called: «Аванс», «Зарплата за ноябрь» — the month when it is not the day's. */
 export function salaryLabel(t: TFunction, lang: Lang, s: NonNullable<LedgerEntry['salary']>, day: string): string {

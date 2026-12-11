@@ -45,7 +45,7 @@ describe('the notifications’ plan from the garage’s data', () => {
     expect(g.members.map((m) => [m.id, m.label, m.url])).toEqual([[`answer:${o.id}`, 'Renault Kwid · R 67445', `#/orders/${o.id}`]]);
     expect(g.members[0].start).toBe(new Date(Date.parse(v.sentAt) + 2 * 3600_000).toISOString());
     expect(g.members[0].since).toBe(v.sentAt);
-    expect([p.tz, p.from, p.to, p.units, p.digest, p.away]).toEqual(['Asia/Dubai', 480, 1260, { m: 'мин', h: 'ч', d: 'д' }, { at: 540, title: '📋 План дня', again: 900, againTitle: '📋 Ещё ждут' }, '🌙 Пока вас не было']);
+    expect([p.tz, p.from, p.to, p.units, p.digest, p.away]).toEqual(['Asia/Dubai', 480, 1260, { m: 'мин', h: 'ч', d: 'дн.' }, { at: 540, title: '📋 План дня', again: 900, againTitle: '📋 Ещё ждут' }, '🌙 Пока вас не было']);
     // In English on a device set so.
     expect(group(await makePlan(now, 'en'), 'answer')!.title).toBe('📞 No answer from the customer');
   });

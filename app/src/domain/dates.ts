@@ -163,12 +163,14 @@ export function dayLong(iso: string | Date, lang: Lang): string {
  * A day as a list heads it (money book): today and yesterday by word ('' — the screen says them in its
  * language), the days of this week by name, older days by date — "понедельник, 9 ноября".
  */
-export function dayHeading(day: string, lang: Lang, now: string = nowIso()): { word?: 'today' | 'yesterday'; text: string } {
+export function dayHeading(day: string, lang: Lang, now: string = nowIso(), opts: { weekday?: boolean } = {}): { word?: 'today' | 'yesterday'; text: string } {
   const diff = daysBetween(day, dubaiDate(now));
   if (diff === 0) return { word: 'today', text: '' };
   if (diff === 1) return { word: 'yesterday', text: '' };
   const at = new Date(`${day}T12:00:00+04:00`);
-  if (diff > 1 && diff < 7) return { text: fmt(lang, 'wdl', { weekday: 'long', day: 'numeric', month: 'long' }).format(at) };
+  // `weekday` — every day of this year by its name too (v1.69, PC audit Ф4: in «Учёт» «воскресенье, 6 декабря» stood beside «2 декабря»).
+  const thisYear = day.slice(0, 4) === dubaiDate(now).slice(0, 4);
+  if ((diff > 1 && diff < 7) || (opts.weekday && thisYear)) return { text: fmt(lang, 'wdl', { weekday: 'long', day: 'numeric', month: 'long' }).format(at) };
   if (day.slice(0, 4) === dubaiDate(now).slice(0, 4)) return { text: fmt(lang, 'dm', { day: 'numeric', month: 'long' }).format(at) };
   return { text: formatDate(day) };
 }
@@ -205,6 +207,12 @@ export function monthRange(month: string): [string, string] {
   const [y, m] = month.split('-').map(Number);
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
   return [`${month}-01`, `${month}-${String(last).padStart(2, '0')}`];
+}
+
+/** A month inside a sentence: «декабрь» / «December» this year, «декабрь 2025» another (v1.69: «Выписка компании за декабрь»). */
+export function monthWord(month: string, lang: Lang, now: string = nowIso()): string {
+  const name = fmt(lang, 'mon', { month: 'long' }).format(new Date(`${month}-15T12:00:00.000Z`));
+  return month.slice(0, 4) === dubaiDate(now).slice(0, 4) ? name : `${name} ${month.slice(0, 4)}`;
 }
 
 /** "Май 2026", "May 2026" — a month "YYYY-MM" in words. */

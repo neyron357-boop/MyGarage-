@@ -177,6 +177,10 @@ describe('dates (Dubai time)', () => {
     expect(dayHeading('2026-11-09', 'en', now).text).toBe('Monday 9 November');
     expect(dayHeading('2026-10-02', 'ru', now).text).toBe('2 октября');
     expect(dayHeading('2025-12-30', 'ru', now).text).toBe('30/12/2025');
+    // «Учёт» (v1.69, PC audit Ф4): every day of this year by its name, not only the last week's.
+    expect(dayHeading('2026-10-02', 'ru', now, { weekday: true }).text).toBe('пятница, 2 октября');
+    expect(dayHeading('2026-10-02', 'en', now, { weekday: true }).text).toBe('Friday 2 October');
+    expect(dayHeading('2025-12-30', 'ru', now, { weekday: true }).text).toBe('30/12/2025');
   });
   it('a day on a row (the archive): words for today and yesterday, the year only when it is another', () => {
     const now = '2026-11-14T08:00:00.000Z';

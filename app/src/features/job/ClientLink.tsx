@@ -14,7 +14,7 @@ import { mediaSrc } from '../../services/media';
 import { copyText } from '../../ui/clipboard';
 import { MediaImage, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
-import { useAction } from '../../ui/hooks';
+import { useAction, usePhone } from '../../ui/hooks';
 import { LazySheet } from '../../ui/lazy';
 import './carPage.css';
 
@@ -64,6 +64,8 @@ function Thumb({ m, hidden, onTap }: { m: PageMedia; hidden: boolean; onTap: () 
 
 function Body({ vehicleId, onSend }: { vehicleId: string; onSend: (text: string, lang: Lang, onConfirm: () => Promise<unknown>) => void }) {
   const { t } = useTranslation();
+  // v1.70 (PC audit Г7): a PC clicks — «Нажмите», not «Касание».
+  const phone = usePhone();
   const { run, busy } = useAction();
   const [link, setLink] = useState<ClientLink>();
   const [url, setUrl] = useState('');
@@ -220,7 +222,7 @@ function Body({ vehicleId, onSend }: { vehicleId: string; onSend: (text: string,
               ))}
             </div>
             <Text fz={13} c="dimmed" mt={8}>
-              {t('carPage.hideHint')}
+              {t(phone ? 'carPage.hideHint' : 'carPage.hideHintDesk')}
             </Text>
           </>
         ) : (
@@ -236,7 +238,7 @@ function Body({ vehicleId, onSend }: { vehicleId: string; onSend: (text: string,
             {t('carPage.quotes')}
           </Text>
           <Text fz={13} c="dimmed">
-            {quoted.length ? t('carPage.quotesHint') : t('carPage.noQuotes')}
+            {quoted.length ? t(phone ? 'carPage.quotesHint' : 'carPage.quotesHintDesk') : t('carPage.noQuotes')}
           </Text>
         </div>
         {quoted.map((v) => {

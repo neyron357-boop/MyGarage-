@@ -31,6 +31,8 @@ function range(p: Period, from: string, to: string): [string, string] {
 }
 
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
+/** «47 %» in Russian, as everywhere in the app (VAT «5 %»), «47%» in English (v1.69, PC audit Г10). */
+const pctWord = (n: number, lang: string) => `${String(n).replace('-', '−')}${lang === 'ru' ? ' %' : '%'}`;
 
 /** One whole split into parts (revenue by kind): segments with a 2px gap, details on hover and in the rows below. */
 function SegmentedBar({ parts }: { parts: { key: string; label: string; value: number; color: string }[] }) {
@@ -39,9 +41,9 @@ function SegmentedBar({ parts }: { parts: { key: string; label: string; value: n
   const visible = parts.filter((p) => p.value > 0);
   return (
     <Box>
-      <Box style={{ display: 'flex', gap: 2, height: 18 }} role="img" aria-label={visible.map((p) => `${p.label} ${formatAed(p.value, lang)} (${pct(p.value, total)}%)`).join(', ')}>
+      <Box style={{ display: 'flex', gap: 2, height: 18 }} role="img" aria-label={visible.map((p) => `${p.label} ${formatAed(p.value, lang)} (${pctWord(pct(p.value, total), lang)})`).join(', ')}>
         {visible.map((p, i) => (
-          <Tooltip key={p.key} label={`${p.label}: ${formatAed(p.value, lang)} · ${pct(p.value, total)}%`}>
+          <Tooltip key={p.key} label={`${p.label}: ${formatAed(p.value, lang)} · ${pctWord(pct(p.value, total), lang)}`}>
             <Box
               tabIndex={0}
               style={{
@@ -64,7 +66,7 @@ function SegmentedBar({ parts }: { parts: { key: string; label: string; value: n
             </Group>
             <Group gap="md" wrap="nowrap">
               <Text size="xs" c="dimmed" className="tnum" w={40} ta="right">
-                {String(pct(p.value, total)).replace('-', '−')}%
+                {pctWord(pct(p.value, total), lang)}
               </Text>
               <Money fils={p.value} size="sm" />
             </Group>
@@ -275,7 +277,7 @@ export function ReportsPage() {
       )}
       <Modal opened={looseOpen} onClose={() => setLooseOpen(false)} title={t('report.partsLooseTitle')}>
         <Text size="sm" c="dimmed" mb="sm">
-          {t('report.partsLooseHint')}
+          {t(phone ? 'report.partsLooseHint' : 'report.partsLooseHintDesk')}
         </Text>
         <List>
           {data.expenses

@@ -58,6 +58,8 @@ export function SupplierSheet({
   onExisting?: (s: Supplier) => void;
 }) {
   const { t } = useTranslation();
+  // v1.70 (PC audit Г7): a PC adds the card's photo from a file — «Добавить визитку».
+  const onPhone = usePhone();
   const { run, busy } = useAction();
   const [v, setV] = useState<Partial<Supplier>>({});
   const [make, setMake] = useState('');
@@ -142,7 +144,7 @@ export function SupplierSheet({
         {v.id && (v.phone || chat) && <ContactTiles phone={v.phone ? typed ?? v.phone : ''} whatsappHref={chat} />}
         {!v.id && !kept.length && !fresh.length && (
           <Button size="lg" variant="light" leftSection={<IconCamera size={20} />} {...cardPick.handlers} onClick={() => !cardPick.consumeClick() && cardPick.camera()} data-card-shot>
-            {t('suppliers.cardShot')}
+            {t(onPhone ? 'suppliers.cardShot' : 'suppliers.cardShotDesk')}
           </Button>
         )}
         {cardPick.inputs}

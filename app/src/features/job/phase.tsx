@@ -50,10 +50,11 @@ export const TURN_META: Record<TurnTab, Meta> = {
 /** How a status looks: «Стоит» over the facts while it holds. */
 export const metaOf = (s: JobStatus): Meta => (s.hold ? HOLD_META : STATUS_META[s.kind]);
 
-/** What the facts say, in words (with how many: «Нужна цена · 2», «Ждём цену · 1 из 3»). */
+/** What the facts say, in words (with how many: «Нужна цена · 2 строки», «Ждём цену · 1 из 3»). */
 export function factWords(t: TFunction, s: JobStatus): string {
   const word = t(`status.kind.${s.kind}`);
-  if ((s.kind === 'needPrice' || s.kind === 'tellPrice') && s.count) return `${word} · ${s.count}`;
+  // «· 2» did not say two of what (v1.69, PC audit Д1): the lines whose price is missing, or not told to the customer.
+  if ((s.kind === 'needPrice' || s.kind === 'tellPrice') && s.count) return `${word} · ${t('status.linesN', { count: s.count })}`;
   if (s.kind === 'waitPrice' && (s.of ?? 0) > 1) return `${word} · ${t('status.ofN', { n: s.count ?? 0, of: s.of })}`;
   // v1.54 (С7): a closed job says how — «Закрыт · оплачен / без оплаты / оплата у главного».
   if (s.kind === 'closed' && s.how) return `${word} · ${t(`status.closedHow.${s.how}`)}`;
@@ -119,11 +120,18 @@ export function PhaseTrack({ phase }: { phase: Phase }) {
   const { t } = useTranslation();
   const at = BOARD_PHASES.indexOf(phase === 'debt' ? 'out' : phase);
   if (at < 0) return null;
+  // v1.70 (PC audit З8): each step named under the mouse (ui/deskTips.tsx), the one now — and the next — said under it.
+  const next = phase === 'debt' ? undefined : BOARD_PHASES[at + 1];
   return (
+    <div className="phase-track-wrap">
     <div className="phase-track" role="img" aria-label={`${t(`job.phase.${phase}`)} · ${at + 1}/${BOARD_PHASES.length}`} style={{ '--phase': `var(--mantine-color-${PHASE_META[phase].color}-6)` } as React.CSSProperties}>
       {BOARD_PHASES.map((p, i) => (
-        <span key={p} data-on={i <= at || undefined} data-now={i === at || undefined} style={{ transitionDelay: `${i * 40}ms` }} />
+        <span key={p} data-on={i <= at || undefined} data-now={i === at || undefined} data-tip={t(`job.phase.${p}`)} style={{ transitionDelay: `${i * 40}ms` }} />
       ))}
+    </div>
+    <div className="phase-track-now" data-phase-now>
+      {next ? t('job.phaseNext', { now: t(`job.phase.${phase}`), next: t(`job.phase.${next}`) }) : t(`job.phase.${phase}`)}
+    </div>
     </div>
   );
 }

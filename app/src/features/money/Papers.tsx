@@ -16,7 +16,7 @@ import { liveCameraAvailable } from '../../ui/camera';
 import { EmptyState, List, ListRow, MediaImage, Money, PageHeader, PageSkeleton, PersonAvatar, SearchField, undoToast } from '../../ui/components';
 import { DateField } from '../../ui/DateFields';
 import { haptic } from '../../ui/haptics';
-import { useAction, useScreenLiveQuery } from '../../ui/hooks';
+import { useAction, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { LiveCamera } from '../../ui/LiveCamera';
 import { useMoreRows } from '../../ui/moreRows';
 import { PaperImage, PaperViewer } from '../../ui/PaperImage';
@@ -35,6 +35,8 @@ type Filter = 'all' | 'look' | 'twin' | 'failed';
 
 export function PapersPage() {
   const { t } = useTranslation();
+  // v1.70 (PC audit Г7): a PC adds the invoices from files — «Добавьте…», not «Снимите…».
+  const phone = usePhone();
   const [params, setParams] = useSearchParams();
   const supplierId = params.get('supplier') || undefined;
   const view = useCalmQuery(['papers', 'suppliers', 'priceBook'], () => loadPapers(supplierId), [supplierId], 1500);
@@ -144,7 +146,7 @@ export function PapersPage() {
           </Button>
         )}
         {!c.all ? (
-          <EmptyState icon={IconFileText} title={t('papers.empty')} />
+          <EmptyState icon={IconFileText} title={t(phone ? 'papers.empty' : 'papers.emptyDesk')} />
         ) : (
           <List>
             {shown.slice(0, limit).map((p) => (

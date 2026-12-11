@@ -107,7 +107,8 @@ async function seed(page) {
     await page.waitForTimeout(400);
     // the message is the sheet's own field (it can be corrected before it goes)
     const said = await sheet.evaluate((el) => [el.innerText, ...[...el.querySelectorAll('textarea')].map((x) => x.value)].join('\n'));
-    check(/Dear Sand Dune Transport LLC/.test(said) && /Brake pads \(overdue\)/.test(said), 'the message: to the company, in its language, what each van is due for');
+    // (v1.19: when it was last done with us and «It may be due», not «(overdue)» — the garage does not know what was done elsewhere.)
+    check(/Dear Sand Dune Transport LLC/.test(said) && /Brake pads — last done with us \d{2}\/\d{2}\/\d{4}/.test(said) && /It may be due/.test(said), `the message: to the company, in its language, what each van is due for («${said.replace(/\s+/g, ' ').slice(0, 500)}»)`);
     await page.waitForTimeout(500);
     await shot('phone-03-service-message');
     await page.keyboard.press('Escape');
@@ -119,7 +120,7 @@ async function seed(page) {
     await top().locator('[data-service-row="oil"]').waitFor({ timeout: 15000 });
     const rowOf = async (key) => (await top().locator('.list-row', { has: page.locator(`[data-service-row="${key}"]`) }).innerText()).replace(/\s+/g, ' ');
     const brakes = await rowOf('brakes');
-    check(/раз в год · обычно/.test(brakes) && /просрочено на \d+ д/.test(brakes), `the car: the brake pads — once a year, the usual; overdue («${brakes}»)`);
+    check(/обычный срок — раз в год/.test(brakes) && /просрочено на \d+ д/.test(brakes), `the car: the brake pads — once a year, the usual; overdue («${brakes}»)`);
     const oil = await rowOf('oil');
     check(/раз в 3 мес\. · как у машин компании/.test(oil) && /(завтра|через \d+ дн)/.test(oil), `the car: the oil — every three months as the company's vans; soon («${oil}»)`);
     await top().locator('[data-service-row="oil"]').scrollIntoViewIfNeeded();
@@ -130,7 +131,13 @@ async function seed(page) {
     await page.goto(BASE + `#/customers/${g.fleet}`);
     const line = top().locator(`[data-route="/service?customer=${g.fleet}"]`);
     await line.waitFor({ timeout: 15000 });
-    check(/2 машины/.test(await line.innerText()), 'the customer: «Сервис по графику · 2 машины»');
+    // (The plan is read after the card: the line may show before both vans are counted.)
+    let lineText = '';
+    for (let k = 0; k < 20 && !/2 машины/.test(lineText); k++) {
+      if (k) await page.waitForTimeout(250);
+      lineText = (await line.innerText()).replace(/\s+/g, ' ');
+    }
+    check(/2 машины/.test(lineText), `the customer: «Сервис по графику · 2 машины» («${lineText}»)`);
     await line.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
     await shot('phone-05-customer');

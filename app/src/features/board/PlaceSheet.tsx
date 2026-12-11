@@ -51,6 +51,8 @@ export function JobStatusPill({ b }: { b: OrderBundle }) {
         aria-label={`${said}${time ? ` · ${time}` : ''} · ${t('status.sheet')}`}
         onClick={() => (setOpen(true), haptic('selection'))}
         data-job-status
+        // v1.70 (PC audit М3): cut short — its whole words under the mouse (ui/deskTips.tsx).
+        data-clip
       >
         <m.icon size={12} stroke={2.4} aria-hidden />
         {words}

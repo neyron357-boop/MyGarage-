@@ -132,7 +132,7 @@ const check = (name, ok, detail) => {
     leaving: document.querySelectorAll('.stack > .screen[data-role="out"]').length,
   }));
   // The same place to the pixel (no scroll anchoring on screens: an iPhone list keeps its offset).
-  check('back: board again, scroll position kept', back.hash === '#/' && back.title === 'Мастерская' && back.leaving === 0 && boardScroll > 50 && Math.abs(back.scroll - boardScroll) <= 2, { ...back, boardScroll });
+  check('back: board again, scroll position kept', back.hash === '#/' && back.title === 'Доска' && back.leaving === 0 && boardScroll > 50 && Math.abs(back.scroll - boardScroll) <= 2, { ...back, boardScroll });
   // Opening a job is only a look: its stage, its journal and its place on the board stay as they were.
   const rowsAfter = (await rows()).map((r) => r.plate);
   const journalAfter = await journal();
@@ -268,7 +268,7 @@ const check = (name, ok, detail) => {
       }),
   );
   check('swipe: previous screen shows under the finger', swipe.during.prev && swipe.during.prev.vis === 'visible' && swipe.during.prev.left < 0 && swipe.during.top > 100, swipe.during);
-  check('swipe: lands on the board', swipe.hash === '#/' && swipe.title === 'Мастерская' && swipe.leaving === 0, swipe);
+  check('swipe: lands on the board', swipe.hash === '#/' && swipe.title === 'Доска' && swipe.leaving === 0, swipe);
 
   // 4. A short swipe springs back.
   await page.locator('.screen[data-role="top"] .job-row').first().click();

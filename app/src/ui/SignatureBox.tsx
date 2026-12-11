@@ -3,6 +3,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import { useTranslation } from 'react-i18next';
 import SignaturePad from 'signature_pad';
 import { dataUrlToBlob } from '../services/media';
+import { usePhone } from './hooks';
 
 export interface SignatureHandle {
   isEmpty(): boolean;
@@ -13,6 +14,8 @@ export interface SignatureHandle {
 /** `onChange` — empty or not (v1.25: the salary sheet's button says «Нужна подпись» until there is one). */
 export const SignatureBox = forwardRef<SignatureHandle, { height?: number; onChange?: (empty: boolean) => void }>(function SignatureBox({ height = 200, onChange }, ref) {
   const { t } = useTranslation();
+  // v1.70 (PC audit Г7): a PC signs with the mouse — «Подпишите здесь», not «Подпись пальцем».
+  const phone = usePhone();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const padRef = useRef<SignaturePad>();
   const [empty, setEmptyState] = useState(true);
@@ -52,7 +55,7 @@ export const SignatureBox = forwardRef<SignatureHandle, { height?: number; onCha
         <div className="sig-guide" aria-hidden>
           <span className="sig-x">×</span>
           <span className="sig-line" />
-          <span className="sig-hint">{t('sign.hint')}</span>
+          <span className="sig-hint">{t(phone ? 'sign.hint' : 'sign.hintDesk')}</span>
         </div>
       </Paper>
       <Group justify="flex-end" mt={4}>
