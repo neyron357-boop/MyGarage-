@@ -1675,12 +1675,13 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   color: rgba(255, 255, 255, 0.78);
 }
 /* The month: a tile per purse, its name over money in and money out. */
+/* v1.72.1: side by side while a tile holds its longest figure at ≥ 11.4 px (16 px the arrow, 20 the padding, 0.56 em a character
+   — see the figures below); narrower (a PC's column, a six-figure month) — two to a row. */
 .money-card-month {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
+  grid-template-columns: repeat(auto-fit, minmax(max(84px, calc(36px + var(--row-chars, 9) * 6.4px)), 1fr));
   gap: 8px;
 }
 .money-card-purse {
@@ -1688,7 +1689,9 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  padding: 10px 12px;
+  /* v1.72.1: a size container — its figures fit its width (below) */
+  container-type: inline-size;
+  padding: 10px;
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.14);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
@@ -1708,13 +1711,23 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
 .money-card-purse-name > svg {
   flex-shrink: 0;
 }
+/* v1.72.1: the «…» needs the words in a box of their own — a flex row cut «Outside the till» mid-letter */
+.money-card-purse-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* v1.72.1 (the owner's note №54: «Длинный числа/текст выходит за блоками»): 15 px while the row's longest figure fits its
+   tile, just small enough when it does not — all the figures of the row in one size (`--row-chars`: its characters, the
+   «+» / «−» counted, set by LedgerTab). A figure is ≈ 0.53 em a character in SF Pro (digits 0.62, «,» «.» 0.26, the fils
+   0.86 em); 0.56 leaves room. 16 px — the arrow and its gap. «−10,731.19» in a third of the phone’s card: ≈ 12 px. */
 .money-card-in,
 .money-card-out {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
-  font-size: 15px;
+  font-size: min(15px, calc((100cqi - 16px) / (var(--row-chars, 9) * 0.56)));
   line-height: 1.3;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -1725,7 +1738,6 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   opacity: 0.75;
 }
 .money-card-out {
-  font-size: 15px;
   opacity: 0.8;
 }
 .money-card-purse .money .cur {

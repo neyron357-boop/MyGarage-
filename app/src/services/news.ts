@@ -27,6 +27,11 @@ let transport: Transport | undefined;
 export function setNewsTransport(t: Transport | undefined) {
   transport = t;
   told.clear();
+  try {
+    localStorage.removeItem(TOLD_KEY);
+  } catch {
+    // no storage
+  }
 }
 
 const here = new Set<(item: NewsItem) => void>();
@@ -36,18 +41,47 @@ export function onNewsHere(fn: (item: NewsItem) => void): () => void {
   return () => void here.delete(fn);
 }
 
-/** Told already from this device (the same message looked at again). */
-const told = new Set<string>();
+/**
+ * Told already from this device (the same message looked at again). v1.72.1 (the owner's note №55: «такие всплывающие
+ * оповещения… я их уже посмотрел, после перезагрузки приложения снова приходят»): kept on the device for two weeks — a
+ * reading after the app is opened again (a supplier's answers are read at every start) says nothing twice.
+ */
+const TOLD_KEY = 'mygarage.news.told';
+const TOLD_DAYS = 14;
+const told = new Map<string, number>();
+let toldRead = false;
+function toldHere(): Map<string, number> {
+  if (toldRead) return told;
+  toldRead = true;
+  try {
+    const since = Date.now() - TOLD_DAYS * 86_400_000;
+    for (const [k, t] of Object.entries(JSON.parse(localStorage.getItem(TOLD_KEY) ?? '{}') as Record<string, number>)) if (t > since && !told.has(k)) told.set(k, t);
+  } catch {
+    // no storage (tests): this run only
+  }
+  return told;
+}
+function keepTold(key: string) {
+  const memo = toldHere();
+  memo.set(key, Date.now());
+  const since = Date.now() - TOLD_DAYS * 86_400_000;
+  for (const [k, t] of memo) if (t < since) memo.delete(k);
+  try {
+    localStorage.setItem(TOLD_KEY, JSON.stringify(Object.fromEntries([...memo].slice(-600))));
+  } catch {
+    // no storage
+  }
+}
 
 /**
  * One piece of news: said if the manager wants this kind said; true — shown here or gone to the server. `here: false` — not shown
  * on this device's screen even when it is on (v1.24: the job it is about is open there — it says it already); not pushed to it either.
  */
 export async function tellNews(kind: NewsKind, item: NewsItem, { here: show = true }: { here?: boolean } = {}): Promise<boolean> {
-  if (told.has(item.key)) return false;
+  if (toldHere().has(item.key)) return false;
   const s = notifyOf((await getSettings()).notify);
   if (!s.on || !s.news[kind]) return false;
-  told.add(item.key);
+  keepTold(item.key);
   const visible = typeof document !== 'undefined' && document.visibilityState === 'visible';
   if (visible && show) here.forEach((f) => f(item));
   const body = { ...item, url: item.url ?? '#/', except: visible };

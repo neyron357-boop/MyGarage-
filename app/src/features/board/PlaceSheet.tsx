@@ -55,8 +55,13 @@ export function JobStatusPill({ b }: { b: OrderBundle }) {
         data-clip
       >
         <m.icon size={12} stroke={2.4} aria-hidden />
-        {words}
-        {time && <span className="phase-state-time tnum" data-late={st.late || undefined}>{` · ${time}`}</span>}
+        {/* v1.72.1 (the owner's note №54): the words and the time one line, «…» when there is no room, the arrow after it —
+            the pill cut them mid-letter and hid its arrow («Car expected · today 01:29» beside a long name); on a PC the
+            whole words under the mouse (ui/deskTips.tsx). */}
+        <span className="phase-state-says" data-clip>
+          {words}
+          {time && <span className="phase-state-time tnum" data-late={st.late || undefined}>{` · ${time}`}</span>}
+        </span>
         <IconChevronDown size={13} stroke={2.4} aria-hidden />
       </button>
       <LazySheet opened={open}>{(o) => <StatusSheet opened={o} onClose={() => setOpen(false)} b={b} st={st} />}</LazySheet>

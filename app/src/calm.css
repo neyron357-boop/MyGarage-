@@ -1674,6 +1674,15 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
 .phase-state-time[data-late] {
   color: var(--mantine-color-red-7);
 }
+/* v1.72.1 (the owner's note №54: «Длинный числа/текст выходит за блоками»): the status pill's words and its time are one line
+   that ends in «…» when there is no room, the arrow after it stays — it cut them mid-letter and lost its arrow («Car expected ·
+   today 01:29» beside a company's long name). */
+.phase-state-says {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .chip .chip-count[data-late] {
   color: var(--mantine-color-red-7);
 }

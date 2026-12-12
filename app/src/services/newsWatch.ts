@@ -105,12 +105,18 @@ export async function pricesNews(x: { order: Order; ask: PartAsk }, msgId: strin
     .map(({ i, o }) => `${itemTitle(i, l)} ${o.na ? '—' : o.costFils ? formatAed(o.costFils, l, false) : '?'}`)
     .join(' · ');
   const n = new Set(priced.map((p) => p.i.id)).size;
-  return tellNews('prices', {
-    key: `prices:${msgId}`,
-    title: t('notify.news.prices', { who: short(supplier?.name) || t('notify.news.kind.prices'), n, car: carLine(v) }),
-    body: lines + (priced.length > 4 ? ` +${priced.length - 4}` : ''),
-    url: `#/orders/${x.order.id}`,
-  });
+  // v1.72.1: the job open on this screen shows the prices on its lines — no toast over it (told to the other devices still).
+  const onScreen = typeof location !== 'undefined' && location.hash.startsWith(`#/orders/${x.order.id}`);
+  return tellNews(
+    'prices',
+    {
+      key: `prices:${msgId}`,
+      title: t('notify.news.prices', { who: short(supplier?.name) || t('notify.news.kind.prices'), n, car: carLine(v) }),
+      body: lines + (priced.length > 4 ? ` +${priced.length - 4}` : ''),
+      url: `#/orders/${x.order.id}`,
+    },
+    { here: !onScreen },
+  );
 }
 
 /** A request's job priced whole (v0.98, its autopilot): «📋 Смета готова · Camry · 1 250 AED» — the quote to send. */

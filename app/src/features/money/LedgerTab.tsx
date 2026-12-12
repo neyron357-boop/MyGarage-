@@ -10,7 +10,7 @@ import { dayHeading, dubaiDate, formatDate, monthKey, monthLong, monthRange } fr
 import { DEBTS_CODE } from '../../domain/debtPay';
 import { moved, noteBesides, periodTotals, type LedgerEntry, type Purse } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
-import type { ExpenseCategory } from '../../domain/types';
+import type { ExpenseCategory, Lang } from '../../domain/types';
 import { companyDebtOf, debtPaymentHistory, debtPaymentParts } from '../../services/debts';
 import { receiptPdf, viewPdf } from '../../services/documents';
 import { removeEntry, restoreEntry, updateEntry, type EntryPatch } from '../../services/entries';
@@ -429,6 +429,11 @@ export function EntryDetails({
  * The money book, as the garage kept it in its money sheet: the cash balance with its opening amount, in/out
  * of the month, and every entry — a cash one with the cash after it; card money is only operations (no balance).
  */
+/** How many characters the longest figure of the cash card's tiles has, its «+» or «−» counted (v1.72.1, styles.css `--row-chars`). */
+function purseChars(totals: ReturnType<typeof periodTotals>, purses: readonly ('cash' | 'card' | 'outside')[], lang: Lang): number {
+  return Math.max(4, ...purses.flatMap((p) => [formatAed(totals[p].inFils, lang, false).length + (totals[p].inFils > 0 ? 1 : 0), formatAed(0 - totals[p].outFils, lang, false).length]));
+}
+
 export function LedgerTab() {
   const { t } = useTranslation();
   const lang = useLang();
@@ -480,6 +485,8 @@ export function LedgerTab() {
   // The sheet follows the entry as it changes (category, links); a cancelled one is gone.
   const open = opened ? book.entries.find((e) => e.id === opened.id && e.source === opened.source) : undefined;
   const totals = periodTotals(book.entries, from, to);
+  // The month's tiles: cash, card, and past the cash box when the month has it (v0.27).
+  const purses = (['cash', 'card', 'outside'] as const).filter((p) => p !== 'outside' || totals.outside.inFils || totals.outside.outFils);
   // v0.99 (audit Ф1): the card's figure is the cash at the end of the month shown (now, for this month) and the pill its
   // start — it was today's cash over any month, and «начало» the start of the whole book.
   const today = dubaiDate();
@@ -648,9 +655,11 @@ export function LedgerTab() {
             {!thisMonth && <span className="money-card-at">{t('ledger.atDay', { day: formatDate(to).slice(0, 5) })}</span>}
             {endCash < 0 && <span className="money-card-at" data-cash-minus>{t('ledger.cashMinus')}</span>}
           </UnstyledButton>
-          <div className="money-card-month">
+          {/* v1.72.1 (the owner's note №54: «Длинный числа/текст выходит за блоками»): the figures of the row in one size, the
+              longest one fitted to its tile (`--row-chars`, styles.css) — «−10,731.19» ran past a third of the card. */}
+          <div className="money-card-month" style={{ '--row-chars': purseChars(totals, purses, lang) } as React.CSSProperties}>
             {/* Money past the cash box (v0.27: paid with the owner's own, taken by the owner) — a tile of its own, when the month has it. */}
-            {(['cash', 'card', 'outside'] as const).filter((p) => p !== 'outside' || totals.outside.inFils || totals.outside.outFils).map((p) => (
+            {purses.map((p) => (
               <div
                 key={p}
                 className="money-card-purse"
@@ -662,7 +671,7 @@ export function LedgerTab() {
               >
                 <span className="money-card-purse-name">
                   {p === 'cash' ? <IconCash size={14} stroke={2.2} aria-hidden /> : p === 'outside' ? <IconUserDollar size={14} stroke={2.2} aria-hidden /> : <IconCreditCard size={14} stroke={2.2} aria-hidden />}
-                  {p === 'outside' ? t('ledger.outside') : t(`payment.method.${p}`)}
+                  <span className="money-card-purse-label">{p === 'outside' ? t('ledger.outside') : t(`payment.method.${p}`)}</span>
                 </span>
                 {/* v1.19.6: in and out said by their arrows — two bare figures read as nothing */}
                 <span className="money-card-in" data-zero={totals[p].inFils === 0 || undefined}>

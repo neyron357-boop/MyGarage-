@@ -689,6 +689,44 @@ describe('a supplier’s chat read as a conversation (v1.04)', () => {
     const notes = await db.notes.where('orderId').equals(one.id).toArray();
     expect(notes.map((x) => [x.text, x.said?.who])).toEqual([[words, 'Noor Parts']]);
   });
+
+  it('v1.72.1: a supplier who wrote more than twelve times — his oldest answers are not read again: no old price back, nothing told twice', async () => {
+    const told: NewsItem[] = [];
+    setNewsTransport(async (x) => void told.push(x));
+    const one = await car(VIN1, '1009', 'Toyota', 'Corolla');
+    const pads = await addItem(one.id, { kind: 'part', block: 'A', titleEn: 'Front brake pads', unitPriceFils: 0 });
+    const sup = await supplier();
+    const req = `*Toyota Corolla*\nVIN: ${VIN1}\n\n1. FRONT BRAKE PADS`;
+    await recordLinkAsk(one.id, sup, [pads], req);
+    const at = Date.now() + 5000;
+    // fourteen answers, the price going up: 200, 210 … 330 — the last one is his price
+    chatMsgs[CHAT] = Array.from({ length: 14 }, (_, k) => msg(false, at + k * 1000, String(200 + k * 10)));
+    await loadChats(true);
+    expect(await readReplies()).toBe(14);
+    const kept = (await db.orders.get(one.id))!.asks![0].replies!;
+    expect(kept.map((r) => r.id)).toEqual(chatMsgs[CHAT].slice(-12).map((m) => m.id));
+    const p = (await db.items.get(pads.id))!;
+    expect([p.costPriceFils, p.offers?.map((x) => x.costFils)]).toEqual([33000, [33000]]);
+    expect(told).toHaveLength(14);
+    // read again (the app opened again, the way back, every 5 min): the two answers that fell out of the list stay read
+    for (let k = 0; k < 3; k++) expect(await readReplies()).toBe(0);
+    const q = (await db.items.get(pads.id))!;
+    expect([q.costPriceFils, q.offers?.map((x) => x.costFils)]).toEqual([33000, [33000]]);
+    expect(told).toHaveLength(14);
+    // a list kept before v1.72.1 (one old answer read again put at its end, two dropped): read once more at most — his old
+    // price does not come back, nothing is told, and the list settles to his newest twelve
+    const all = chatMsgs[CHAT];
+    const rotated = [...all.slice(3), all[0]].map((m) => ({ id: m.id, at: new Date(m.t).toISOString(), text: m.text, lines: 1 }));
+    const o = (await db.orders.get(one.id))!;
+    await db.orders.update(one.id, { asks: o.asks!.map((a) => ({ ...a, replies: rotated })) });
+    for (let k = 0; k < 3; k++) await readReplies();
+    const r = (await db.items.get(pads.id))!;
+    expect([r.costPriceFils, r.offers?.map((x) => x.costFils)]).toEqual([33000, [33000]]);
+    expect((await db.orders.get(one.id))!.asks![0].replies!.map((x) => x.id)).toEqual(all.slice(-12).map((m) => m.id));
+    expect(await readReplies()).toBe(0);
+    expect(told).toHaveLength(14);
+    setNewsTransport(undefined);
+  });
 });
 
 describe('nothing goes by itself (v0.85)', () => {

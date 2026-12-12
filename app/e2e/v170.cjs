@@ -184,7 +184,7 @@ async function launch() {
     const menu = page.locator('.mantine-Menu-dropdown');
     await menu.waitFor();
     const items = (await menu.locator('.mantine-Menu-item').allInnerTexts()).map((x) => x.trim());
-    check(['Открыть', 'Добавить цену', 'Не подтверждена', 'Выбрать', 'В корзину'].every((w) => items.includes(w)) && items[items.length - 1] === 'В корзину', `З5: the line's menu — ${items.join(' · ')}`);
+    check(['Открыть', 'Добавить цену', 'В архив', 'Выбрать', 'В корзину'].every((w) => items.includes(w)) && items[items.length - 1] === 'В корзину', `З5: the line's menu — ${items.join(' · ')}`);
     const look = await menu.evaluate((e) => ({ bg: getComputedStyle(e).backgroundColor, blur: getComputedStyle(e).backdropFilter }));
     check(look.bg === 'rgb(255, 255, 255)' && (!look.blur || look.blur === 'none'), `О4: the menu is solid (${look.bg}, ${look.blur})`);
     await shot('10-line-menu');

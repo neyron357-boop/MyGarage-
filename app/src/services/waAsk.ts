@@ -336,18 +336,22 @@ export function resetWaReplies() {
   }
 }
 
-/** The lines a reply priced, by job — for the notice («Цены от … — 2 позиции»). */
-export interface RepliesRead {
-  orderId: string;
-  number: number;
-  supplier: string;
-  lines: number;
+/**
+ * A request's answers kept with it (`PartAsk.replies`): the newest `KEEP_REPLIES` by their time. v1.72.1 (the owner's note №55:
+ * «такие всплывающие оповещения приходят… я их уже посмотрел, после перезагрузки снова приходят»): a request whose supplier
+ * wrote more than twelve times lost its oldest answers from the list — and read them again at every reading (the start, the
+ * way back to the app, every 5 min): their old prices back on the lines, «💲 цены» told again. The chat is read in time order,
+ * so a message older than all of a full list was read when they were.
+ */
+export const KEEP_REPLIES = 12;
+export function readAlready(ask: Pick<PartAsk, 'replies'>, msg: { id: string; t: number }): boolean {
+  const kept = ask.replies ?? [];
+  if (kept.some((r) => r.id === msg.id)) return true;
+  return kept.length >= KEEP_REPLIES && msg.t < Math.min(...kept.map((r) => Date.parse(r.at)));
 }
-type ReadListener = (r: RepliesRead) => void;
-const readListeners = new Set<ReadListener>();
-export function onRepliesRead(fn: ReadListener): () => void {
-  readListeners.add(fn);
-  return () => void readListeners.delete(fn);
+/** A request's answers with one more: in their time order, the newest `KEEP_REPLIES`. */
+export function withReply(replies: PartAsk['replies'], r: NonNullable<PartAsk['replies']>[number]): NonNullable<PartAsk['replies']> {
+  return [...(replies ?? []).filter((x) => x.id !== r.id), r].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(-KEEP_REPLIES);
 }
 
 /** The offer kept for a part, from a parsed one. */
@@ -510,6 +514,8 @@ async function readChat(phone: string, ctx: ReadCtx): Promise<number> {
     const x = th?.ask ? asks.find((a) => a.ask.id === th.ask) : th?.chat ? byHand(th.chat, orders, phone, supplierId) : undefined;
     // About no request of ours (another car, parts asked by hand of no open job, nothing said before it): put nowhere.
     if (!x || raw.t < Date.parse(x.ask.at) - 60_000) continue;
+    // Read already for its request (v1.72.1: older than all of a full list of its answers too).
+    if (readAlready(x.ask, raw)) continue;
     // Audit 27/11: an answer said aloud (a voice message up to 3 minutes) or shown (a photo of the price list, a
     // screenshot of their system, a PDF quotation) — written down by the garage's AI, then read as words by the rules.
     const heard = await heardOf(raw);
@@ -594,7 +600,7 @@ async function answer(
   const order = await db.orders.get(x.order.id);
   if (!order) return undefined;
   const stored = order.asks?.find((a) => a.id === x.ask.id);
-  if (stored?.replies?.some((r) => r.id === m.id)) return 0;
+  if (stored && readAlready(stored, m)) return 0;
   const { lines, car } = await linesOf({ order, ask: x.ask });
   const v = await db.vehicles.get(order.vehicleId);
   const focus = focusIndexes(th, x.ask.items);
@@ -707,7 +713,7 @@ type Said = { id: string; t: number; text: string; how?: 'voice' | 'photo' | 'fi
 async function applyReply(orderId: string, askId: string, m: Said, parsed: ParsedReply & { ai?: true }, settings: Awaited<ReturnType<typeof getSettings>>, s: ReturnType<typeof waAutoOf>): Promise<number> {
   const order = await db.orders.get(orderId);
   const ask = order?.asks?.find((a) => a.id === askId);
-  if (!order || !ask || ask.replies?.some((r) => r.id === m.id)) return 0;
+  if (!order || !ask || readAlready(ask, m)) return 0;
   const items = (await db.items.bulkGet(ask.items)).filter((i): i is OrderItem => !!i);
   const ai = !!parsed.ai;
   const kind = parsed.lines.length ? undefined : kindOnly(m.text);
@@ -728,11 +734,14 @@ async function applyReply(orderId: string, askId: string, m: Said, parsed: Parse
     const line = parsed.lines.find((l) => l.index === n);
     // «na» to the whole request: only for the parts this supplier has not answered.
     if (line && !(parsed.naAll && offers.some(mine))) {
-      const fresh = line.offers.map((o, k) => offerOf(o, { msg: m.id, supplierId: ask.supplierId, n: `wa:${short}:${n}:${k}`, vat: s.ask.vat, vatBp: item.vatRateBp || settings.vatRateBp, ai }));
+      // v1.72.1: what his newer answer said of a kind stays — an older message read late does not bring his old price back.
+      const newer = (kind: PartOffer['kind']) => offers.some((o) => o.supplierId === ask.supplierId && !!o.msg && o.msg !== m.id && (said.get(o.msg) ?? 0) > m.t && o.kind === kind);
+      const keep = line.offers.filter((o) => !newer(o.kind));
+      const fresh = keep.map((o) => offerOf(o, { msg: m.id, supplierId: ask.supplierId, n: `wa:${short}:${n}:${line.offers.indexOf(o)}`, vat: s.ask.vat, vatBp: item.vatRateBp || settings.vatRateBp, ai }));
       const older = (o: PartOffer) => o.supplierId === ask.supplierId && !!o.msg && o.msg !== m.id && (said.get(o.msg) ?? 0) <= m.t && fresh.some((f) => f.kind === o.kind);
       offers = offers.filter((o) => o.msg !== m.id && !older(o));
       offers.push(...fresh);
-      if (line.offers.some((o) => !o.na && !o.pending)) priced++;
+      if (keep.some((o) => !o.na && !o.pending)) priced++;
     }
     if (JSON.stringify(offers) === before) continue;
     placed++;
@@ -776,7 +785,7 @@ async function applyReply(orderId: string, askId: string, m: Said, parsed: Parse
   }
   // The message kept with the request (read once; its words shown on the job's suppliers screen).
   const now = await db.orders.get(orderId);
-  const asks = (now?.asks ?? []).map((a) => (a.id === askId ? { ...a, replies: [...(a.replies ?? []), { id: m.id, at: new Date(m.t).toISOString(), text: m.text.slice(0, 400), lines: priced }].slice(-12) } : a));
+  const asks = (now?.asks ?? []).map((a) => (a.id === askId ? { ...a, replies: withReply(a.replies, { id: m.id, at: new Date(m.t).toISOString(), text: m.text.slice(0, 400), lines: priced }) } : a));
   await db.orders.update(orderId, { asks });
   const sup = await db.suppliers.get(ask.supplierId);
   // v1.28 (the owner: «скопировать весь текст из чата поставщика и вставить в заметках заказа с отметкой названия поставщика»):
@@ -786,7 +795,6 @@ async function applyReply(orderId: string, askId: string, m: Said, parsed: Parse
     const who = sup?.name?.trim() || chatOfPhone(ask.phone)?.name?.trim() || `+${ask.phone}`;
     await keepSupplierWords(orderId, m.t, m.text, { by: 'supplier', who, supplierId: ask.supplierId, msg: m.id, ...(m.how ? { how: m.how } : {}) }).catch(() => undefined);
   }
-  if (priced) for (const fn of readListeners) fn({ orderId, number: order.number, supplier: sup?.name ?? '', lines: priced });
   return priced;
 }
 

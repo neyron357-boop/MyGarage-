@@ -84,7 +84,6 @@ import { FeedbackTool } from './devtools/feedback';
 import { AiNotices } from './features/ai/AiNotices';
 import { NewsHere } from './features/notify/NewsHere';
 import { PdfViewerHost } from './ui/PdfViewer';
-import { WaNotices } from './features/whatsapp/WaNotices';
 import { WaConfirm } from './features/whatsapp/WaConfirm';
 import { useWaDeskAlerts } from './features/whatsapp/waAlerts';
 import { setWindowTitle } from './ui/windowTitle';
@@ -1091,7 +1090,6 @@ function Providers({ children }: { children: React.ReactNode }) {
       <AiNotices />
       <NewsHere />
       <PdfViewerHost />
-      <WaNotices />
       <WaConfirm />
       {children}
     </DatesProvider>

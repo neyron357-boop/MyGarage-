@@ -188,6 +188,8 @@ async function playServer(page) {
 
     // 3. A line «CAR WASH»: the wash told.
     await page.evaluate(async (id) => (await import('/src/services/estimate.ts')).addItem(id, { kind: 'labor', block: 'A', titleEn: 'Car wash', unitPriceFils: 3000 }), job.id);
+    // v1.18.7: what came on its own waits in the capsule — «Проверить и отправить» by a tap.
+    await page.locator('[data-wa-pending]').first().click({ timeout: 10000 });
     const wash = (await waitOut('wash:'))[0];
     check(wash.chat === '120363000000000002@g.us' && /CAR WASH/.test(JSON.stringify(wash.parts)), 'a line «CAR WASH»: the wash group told');
 

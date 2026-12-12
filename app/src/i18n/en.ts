@@ -2763,8 +2763,6 @@ export const en: typeof ru = {
       priced: 'prices: {{n}}',
       na: 'not available',
       replies: 'Suppliers’ answers',
-      notice: '{{supplier}}: prices · items: {{n}} · job #{{number}}',
-      open: 'Open',
     },
     err: {
       fileLost: 'The message’s file was not saved — remove the message and attach the file again',
