@@ -1,5 +1,5 @@
 import { ActionIcon, Autocomplete, Button, Group, Modal, SegmentedControl, Stack, Switch, Text, TextInput } from '@mantine/core';
-import { IconBook, IconBox, IconBuildingFactory2, IconCameraPlus, IconCheck, IconChevronDown, IconHelpCircle, IconListDetails, IconTrash, IconPlus, IconSend, IconX } from '@tabler/icons-react';
+import { IconArchive, IconBook, IconBox, IconBuildingFactory2, IconCameraPlus, IconCheck, IconChevronDown, IconListDetails, IconTrash, IconPlus, IconSend, IconX } from '@tabler/icons-react';
 import { QtyStepper } from '../../ui/QtyStepper';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -716,19 +716,19 @@ export function LineSheet({
           if (kind === 'part') tools.push(<ToolTile key="cats" icon={IconBook} label={t('vinCats.short')} aria={t('vinCats.title')} on={cats} onClick={() => (haptic('selection'), setCats((o) => !o))} data-line-tool="catalogs" />);
           // Work handed outside (paint, machining, alignment, a mobile electrician): who, what they charge, back when.
           if (kind === 'labor') tools.push(<ToolTile key="out" icon={IconBuildingFactory2} label={t('outsource.title')} on={out} onClick={() => (haptic('selection'), setOutsource(out ? undefined : { state: 'todo' }))} data-line-tool="outside" />);
-          if (draftLine)
-            // Not confirmed yet (v0.88, the owner: «отмечать позиции как неподтверждённые, чтобы они не попадали в смету или инвойс
-            // пока»): a tap, at once — out of the quote and the invoice; again — confirmed.
+          if (draftLine && live?.unconfirmed !== 'group')
+            // Set aside (v0.88 «не подтверждена»; v1.72, the owner's note #53: «заменить кнопку на не подтвержденные на архивировать»):
+            // a tap, at once — into its group's archive, out of the quote and the invoice; again — back among the lines. (Not a line
+            // of a group aside: its group keeps it out.)
             tools.push(
               <ToolTile
-                key="unconfirmed"
-                icon={IconHelpCircle}
-                label={t('job.unconfirmTile')}
-                aria={`${t('job.unconfirmChip')} — ${t('job.unconfirmNote')}`}
-                on={!!live?.unconfirmed}
-                tone="warn"
+                key="archive"
+                icon={IconArchive}
+                label={live?.unconfirmed ? t('job.archive.inIt') : t('job.archive.put')}
+                aria={live?.unconfirmed ? t('job.archive.backFull') : `${t('job.archive.put')} — ${t('job.archive.note')}`}
+                on={live?.unconfirmed === true}
                 onClick={() => void run(async () => (await setUnconfirmed([item!.id], !live?.unconfirmed), haptic('selection')))}
-                data-line-unconfirmed
+                data-line-tool="archive"
               />,
             );
           return tools.length ? (

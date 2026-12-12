@@ -9900,10 +9900,24 @@ html.desk .mark-layer-body {
   color: var(--mantine-color-green-7);
   font-weight: 600;
 }
-/* Not confirmed yet (v0.88): its word in its own colour — out of the quote and the invoice. */
-.line-unconfirmed {
-  color: var(--mantine-color-yellow-8);
+/* v1.72 (the owner's note #53): the group's archive under its tabs — a quiet «Архив · N» at the lines' start, its lines folded
+   under it (pale: out of every total). Set aside before v1.72 «не подтверждена» (v0.88) — now here, out of sight. */
+.line-archive {
+  margin: -4px 0 12px;
+}
+.line-archive-head {
+  padding-inline: 8px;
+  color: var(--app-label-2);
   font-weight: 600;
+}
+.line-archive-chev {
+  transition: transform var(--dur-2) var(--ease-out);
+}
+.line-archive-head[data-open] .line-archive-chev {
+  transform: rotate(180deg);
+}
+.line-archive .fold-in > .list {
+  margin-top: 8px;
 }
 /* v0.90 (#72): «Варианты сметы» — an option a card: its number, its name typed in place, its total; the job's lines a tap
    each in or out of it (in — a filled circle; out — pale). */

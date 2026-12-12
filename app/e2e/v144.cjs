@@ -169,10 +169,10 @@ async function makeJob(page) {
       await shot('03-part-catalogues');
       await sheet().locator('[data-line-tool="catalogs"]').tap();
       await settle(300);
-      // not confirmed: a tile
-      await sheet().locator('[data-line-unconfirmed]').tap();
+      // into the archive: a tile (v1.72 — was «Не подтв.»)
+      await sheet().locator('[data-line-tool="archive"]').tap();
       await settle(300);
-      check((await sheet().locator('[data-line-unconfirmed]').getAttribute('data-on')) === 'true', `${scheme}: «Не подтв.» — on`);
+      check((await sheet().locator('[data-line-tool="archive"]').getAttribute('data-on')) === 'true', `${scheme}: «В архив» — on`);
       await shot('04-part-changed');
       await sheet().getByRole('button', { name: 'Сохранить' }).last().tap();
       await sheet().waitFor({ state: 'detached', timeout: 10000 }).catch(() => undefined);

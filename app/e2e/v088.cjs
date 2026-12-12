@@ -4,8 +4,9 @@ const { chromium } = require('playwright');
 
 /*
  * v0.88 on the job screen, as the owner sees it (phone 390×844 and a PC 1440×900):
- * - a draft marked «не подтверждена» (its sheet's chip): pale, «?» and its word; out of «Клиенту · сумма»; «Согласен» and
- *   «Готово» leave it — the dialog says it will not be on the invoice; the invoice is without it, the line stays;
+ * - a draft put into the archive (its sheet's tile; v1.72 — was «не подтверждена»): gone from the lines into «Архив · 1»; out of
+ *   «Клиенту · сумма»; «Согласен» and «Готово» leave it — the dialog says it will not be on the invoice; the invoice is without it,
+ *   the line stays;
  * - over the car's name: the job's number and the day the car came;
  * - the car's photo keeps the moment it was taken (its own Exif), shown in its viewer.
  * Screenshots — test-results/v088/.
@@ -86,31 +87,35 @@ function photoTaken() {
   const before = await page.locator('button:visible').allInnerTexts();
   check(before.some((x) => /Клиенту ·[\s\S]*441[.,]00/.test(x)), `before: the quote counts every line (${before.filter((x) => /·/.test(x)).join(' | ')})`);
 
-  // The bearing: its sheet, «Не подтверждена».
+  // The bearing: its sheet, «В архив» (v1.72).
   // (Its own row: the nearest row around its name.)
   const bearing = () => top('.list-row').filter({ has: page.getByText('FRONT WHEEL BEARING', { exact: true }) }).last();
   await page.getByText('FRONT WHEEL BEARING', { exact: true }).first().click();
-  await page.locator('[data-line-unconfirmed]').waitFor({ timeout: 10000 });
+  await page.locator('[data-line-tool="archive"]').waitFor({ timeout: 10000 });
   await settle(700);
-  await page.locator('[data-line-unconfirmed]').scrollIntoViewIfNeeded();
-  await page.locator('[data-line-unconfirmed]').click();
-  await page.waitForFunction(() => document.querySelector('[data-line-unconfirmed]')?.getAttribute('data-on') === 'true');
+  await page.locator('[data-line-tool="archive"]').scrollIntoViewIfNeeded();
+  await page.locator('[data-line-tool="archive"]').click();
+  await page.waitForFunction(() => document.querySelector('[data-line-tool="archive"]')?.getAttribute('data-on') === 'true');
   await settle(300);
   await page.screenshot({ path: path.join(OUT, 'phone-01-line-sheet.png') });
   await page.keyboard.press('Escape');
   await settle(700);
-  check((await bearing().locator('.line-unconfirmed').count()) === 1 && (await top('.line-unconfirmed').count()) === 1, 'the line says it is not confirmed (it alone)');
-  await page.screenshot({ path: path.join(OUT, 'phone-02-unconfirmed.png') });
+  check((await top('.line-archive[data-line-archive="1"]').count()) === 1 && (await top('.job-lines:not(.job-lines-archive) .list-row').filter({ has: page.getByText('FRONT WHEEL BEARING', { exact: true }) }).count()) === 0, 'the line went into the archive (it alone), out of the lines');
+  await page.screenshot({ path: path.join(OUT, 'phone-02-archived.png') });
   const after = (await page.locator('button:visible').allInnerTexts()).filter((x) => /·/.test(x));
   check(after.some((x) => /Клиенту ·[\s\S]*178[.,]50/.test(x)), `its sum is out of «Клиенту · сумма» (441.00 − 262.50 = 178.50: ${after.join(' | ')})`);
 
   // «Согласен», then «Готово»: the dialog says one line will not be on the invoice; the invoice is without it.
   // v1.06.2: «Согласен лично» — a round ✓ beside the main button (its name for screen readers)
-  await page.locator('button:visible[aria-label="Согласен устно"], button:visible:has-text("Согласен")').last().click();
+  // v1.18.5 (stress audit В7): «Согласен лично» in two taps — the round ✓ arms it, «Согласен устно · N» agrees.
+  await page.locator('[data-agreed-in-person]').last().click();
+  await page.locator('[data-agreed-in-person-sure]').last().waitFor({ timeout: 10000 });
+  await settle(600);
+  await page.locator('[data-agreed-in-person-sure]').last().click();
   await page.locator('button:visible', { hasText: /^Готово ·/ }).last().waitFor({ timeout: 10000 });
   await page.locator('button:visible', { hasText: /^Готово ·/ }).last().click();
-  await page.locator('[data-unconfirmed-out]').waitFor({ timeout: 10000 });
-  check(/1 строка не подтверждена/.test(await page.locator('[data-unconfirmed-out]').innerText()), '«Готово» says the line will not be on the invoice');
+  await page.locator('[data-archived-out]').waitFor({ timeout: 10000 });
+  check(/1 строка в архиве/.test(await page.locator('[data-archived-out]').innerText()), '«Готово» says the line will not be on the invoice');
   await settle(800);
   await page.screenshot({ path: path.join(OUT, 'phone-03-done-dialog.png') });
   await page.getByRole('button', { name: 'Выписать инвойс' }).click();
@@ -174,10 +179,10 @@ function photoTaken() {
     return o.id;
   });
   await desk.goto(BASE + `#/orders/${deskJob}`);
-  await desk.locator('.line-unconfirmed').first().waitFor({ timeout: 30000 });
+  await desk.locator('.line-archive[data-line-archive="1"]').first().waitFor({ timeout: 30000 });
   await desk.waitForTimeout(800);
-  await desk.screenshot({ path: path.join(OUT, 'desk-01-unconfirmed.png') });
-  check(true, 'PC: the unconfirmed line on the job');
+  await desk.screenshot({ path: path.join(OUT, 'desk-01-archived.png') });
+  check(true, 'PC: the archived line in the archive of the job');
 
   check(errors.length === 0, `no errors in the browser (${errors.join(' | ')})`);
   console.log('V088 E2E OK');

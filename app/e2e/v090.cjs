@@ -163,7 +163,8 @@ async function launch() {
     return (await db.items.where('orderId').equals(id).toArray()).sort(byPosition).map((i) => [i.titleEn, !!i.unconfirmed]);
   }, jobId);
   check(after[0][1] === true && after[1][1] === false && after[2][1] === false, '#72: «Выбрать» — the copy and the labour on the job, the original not confirmed: ' + JSON.stringify(after));
-  await top('.line-unconfirmed').first().waitFor();
+  // (v1.72: the option not chosen — in the archive under the tabs.)
+  await top('.line-archive[data-line-archive]').first().waitFor();
   await shot('phone-07-chosen');
 
   // The quote's PDF from «…»: pages in the viewer, two fingers' zoom is the phone's (a double tap here).

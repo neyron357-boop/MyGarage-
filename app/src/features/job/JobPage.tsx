@@ -2,7 +2,7 @@ import { ActionIcon, Box, Button, Group, Kbd, Modal, Stack, Text, Textarea, Unst
 import { builtIn } from '../../domain/vin';
 import { AiLineWork, AiMark } from '../ai/Ai';
 import { CarCheckPill } from '../ai/CarCheck';
-import { IconHelpCircle,
+import { IconArchive,
   IconStack2,
   IconX,
   IconHistory,
@@ -205,12 +205,12 @@ import { tidyDetail } from '../../domain/lineDetail';
 
 /**
  * What the customer knows of a line (v1.52, the status audit 05/12 — the owner: «сказана ли цена клиенту; согласие или отказ»):
- * not told · told, waiting for the answer · agreed · refused; and the garage's own «?». A customer who is not asked (a company,
- * `consentOf`) — only a refusal and the «?» (nothing was asked of them). «Сделано» is the line's sheet's, not a mark.
+ * not told · told, waiting for the answer · agreed · refused. A customer who is not asked (a company, `consentOf`) — only a
+ * refusal (nothing was asked of them). «Сделано» is the line's sheet's, not a mark. The garage's own «?» (v0.88) is no mark since
+ * v1.72 (note #53): such a line is in its group's archive, not among the lines.
  */
-type LineMarkState = 'none' | 'untold' | 'pending' | 'agreed' | 'declined' | 'unconfirmed';
+type LineMarkState = 'none' | 'untold' | 'pending' | 'agreed' | 'declined';
 function lineMarkOf(item: OrderItem, ask: boolean): LineMarkState {
-  if (isUnconfirmed(item)) return 'unconfirmed';
   if (item.approvalState === 'declined') return 'declined';
   if (item.approvalState === 'pending') return 'pending';
   if (!ask) return 'none';
@@ -229,10 +229,7 @@ function LineMark({ item, ask }: { item: OrderItem; ask: boolean }) {
   }, []);
   const state = lineMarkOf(item, ask);
   const mark =
-    state === 'unconfirmed' ? (
-      // Not confirmed yet (v0.88): out of the quote and the invoice until it is.
-      <IconHelpCircle size={20} stroke={2} color="var(--mantine-color-yellow-7)" aria-label={t('job.unconfirmed')} />
-    ) : state === 'pending' ? (
+    state === 'pending' ? (
       <IconHourglassHigh size={18} stroke={2.1} color="var(--mantine-color-orange-6)" aria-label={t('item.state.pending')} />
     ) : state === 'agreed' ? (
       <IconCheck size={20} stroke={2.4} color="var(--mantine-color-green-6)" aria-label={t('item.state.approved')} />
@@ -879,6 +876,8 @@ interface LineApi {
   discount: () => void;
   stock: (i: OrderItem, f: StockFit) => void;
   grip: ReturnType<typeof useSortable>;
+  /** Drafts into their group's archive (with «Отменить») or back out of it (v1.72, note #53). */
+  archive: (ids: string[], on: boolean) => void;
 }
 
 /**
@@ -953,10 +952,12 @@ const JobLine = memo(function JobLine({
         : i.approvalState === 'approved'
           ? { label: i.done ? t('job.lineUndone') : t('job.lineDone'), icon: i.done ? IconArrowBackUp : IconChecks, color: i.done ? 'gray' : 'green', full: false, onCommit: () => run(async () => (await lineDone(i.id, !i.done), haptic(i.done ? 'light' : 'success'))) }
           : i.approvalState === 'draft' && i.kind !== 'discount' && !isAside(i)
-            ? // A draft (v0.88): not confirmed yet — out of the quote and the invoice; again — confirmed. (Not a line of a group aside.)
+            ? // A draft set aside (v0.88 «не подтверждена»; v1.72, the owner's note #53: «заменить кнопку на не подтвержденные на
+              // архивировать, чтобы переместились в архив и в глаза не попадали») — into its group's archive, out of the quote and the
+              // invoice; in the archive — back, a draft as any. (Not a line of a group aside.)
               isUnconfirmed(i)
-              ? { label: t('job.confirm'), icon: IconCheck, color: 'green', full: false, onCommit: () => run(async () => (await setUnconfirmed([i.id], false), haptic('success'))) }
-              : { label: t('job.unconfirm'), icon: IconHelpCircle, color: 'yellow', full: false, onCommit: () => run(async () => (await setUnconfirmed([i.id], true), haptic('light'))) }
+              ? { label: t('job.archive.back'), icon: IconArrowBackUp, color: 'green', full: false, onCommit: () => api.current.archive([i.id], false) }
+              : { label: t('job.archive.put'), icon: IconArchive, color: 'gray', full: false, onCommit: () => api.current.archive([i.id], true) }
             : undefined;
   // v1.52.1 (the status audit, С4 — the owner: «привозим в тот же день»): a part's buying (to find · ordered · here) is not said —
   // nobody kept it. Said: off the garage's own shelf (v1.24), the customer's own part.
@@ -974,12 +975,6 @@ const JobLine = memo(function JobLine({
   // Work outside: where it stands.
   const outNote = i.outsource && !i.done ? t(`outsource.states.${i.outsource.state}`) : '';
   const facts: ReactNode[] = [
-    // Not confirmed yet (v0.88): said in its own colour — out of the quote and the invoice.
-    isUnconfirmed(i) && (
-      <span key="unconfirmed" className="line-unconfirmed">
-        {t('job.unconfirmed')}
-      </span>
-    ),
     // Its name asks for more than its quantity (v0.70): «×2?» in orange — a tap asks.
     !picking && qtyShort(i) && (
       <button
@@ -1064,8 +1059,8 @@ const JobLine = memo(function JobLine({
     ? [
         { key: 'open', label: t('common.open'), icon: IconPencil, onClick: () => api.current.open(i) },
         ...(editable && i.approvalState === 'draft' && !i.customerSupplied ? [{ key: 'price', label: noPrice ? t('price.add') : t('job.changePrice'), icon: IconTag, onClick: () => api.current.price(i) }] : []),
-        // (A menu has room for the whole word: «Не подтверждена», not the swipe button's «Не подтв.».)
-        ...(swipe ? [{ key: 'swipe', label: swipe.label === t('job.unconfirm') ? t('job.unconfirmChip') : swipe.label, icon: swipe.icon, onClick: () => swipe.onCommit() }] : []),
+        // (A menu has room for the whole words: «Вернуть из архива», not the swipe button's «Вернуть».)
+        ...(swipe ? [{ key: 'swipe', label: isUnconfirmed(i) && i.approvalState === 'draft' ? t('job.archive.backFull') : swipe.label, icon: swipe.icon, onClick: () => swipe.onCommit() }] : []),
         { key: 'select', label: t('job.more.select'), icon: IconListCheck, onClick: () => api.current.hold(i.id) },
         ...(editable && i.approvalState === 'draft' ? [{ key: 'bin', label: t('job.toBin'), icon: IconTrash, color: 'red', divided: true, onClick: () => api.current.remove(i) }] : []),
       ]
@@ -1080,7 +1075,7 @@ const JobLine = memo(function JobLine({
       // by «Выбрать» (a hold on it).
       leading={swipe}
       // Done lines go into the invoice: their words stay black, the green ✓✓ says done (v1.18.4, stress audit Б9); pale — only
-      // the unconfirmed ones (out of the totals).
+      // the archived ones, in their archive (out of the totals).
       dim={isUnconfirmed(i) && !picking}
       left={
         picking && canPick ? (
@@ -1133,7 +1128,7 @@ const JobLine = memo(function JobLine({
           <button
             type="button"
             className={noPrice ? 'price-add' : 'price-tap-row tnum'}
-            // Not confirmed (v0.88): its sum is out of the total — grey.
+            // In the archive (v0.88, v1.72): its sum is out of the total — grey.
             data-off={isUnconfirmed(i) || undefined}
             aria-label={noPrice ? t('price.add') : t('job.changePrice')}
             onClick={(e) => {
@@ -1411,6 +1406,8 @@ export function JobPage() {
   const outFresh = useFreshStep(phase ? phase === 'out' : undefined);
   // The car's card opened by a tap on its folded row (И1) — for this job, while the screen is open.
   const [carOpen, setCarOpen] = useState(false);
+  // The group whose archive is unfolded under the tabs (v1.72, note #53) — one at a time, folded again on another tab.
+  const [archiveAt, setArchiveAt] = useState<string | null>(null);
   // A car without a plate (v1.22): its «Без номера» — a tap, the car's card to put the plate in once it has one.
   const [plateEdit, setPlateEdit] = useState(false);
   // «Согласен лично» in two taps (v1.18.5, stress audit В7: the round ✓ sat by «Клиенту» under the thumb, and «Готово» took its
@@ -1456,7 +1453,8 @@ export function JobPage() {
   const onAdvice = !!b && isAdvice(b.order, openG);
   const onChosen = !lgChoice || openG === lgOn || onAdvice;
   const inOpen = (i: OrderItem) => lgGroups.length < 2 || (i.kind === 'discount' ? onChosen : groupOf(i, lgGroups) === openG);
-  const sortIds = b ? jobLines(b.items).filter((i) => i.kind !== 'discount' && inOpen(i)).map((i) => i.id) : [];
+  // (Not the archived lines (v1.72): they are in their archive, not moved among the lines.)
+  const sortIds = b ? jobLines(b.items).filter((i) => i.kind !== 'discount' && !isUnconfirmed(i) && inOpen(i)).map((i) => i.id) : [];
   const sortGrip = useSortable(sortIds, (ids) => {
     if (orderId) void run(async () => (await reorderLines(orderId, ids), haptic('light')));
   });
@@ -1486,13 +1484,17 @@ export function JobPage() {
   const billTo = inv && invoiceBuyer(inv.buyer, c);
   const due = Math.max(0, bundleAmountDue(b));
   const live = liveLines(b.items);
-  // On the screen also the unconfirmed lines (v0.88) — out of every total, the quote and the invoice. v1.45: of the group open.
+  // The lines of the group open (v1.45) — and those set aside (v0.88), out of every total, the quote and the invoice.
   const listed = jobLines(b.items).filter(inOpen);
   const multi = lgGroups.length > 1;
   // The job's work in groups (v1.56 sums by group) — the recommendations are none of them (v1.63).
   const multiWork = lgGroups.filter((g) => !g.advice).length > 1;
   const groupLabel = (id: string) => groupTitle(b.order, id, lang);
-  const lines = listed.filter((i) => i.kind !== 'discount');
+  // v1.72 (the owner's note #53: «под вкладками групп архивы для каждой группы отдельно… чтобы переместились в архив и в глаза не
+  // попадали»): the lines set aside are not among the lines — in the group's archive under its tabs, folded.
+  const lines = listed.filter((i) => i.kind !== 'discount' && !isUnconfirmed(i));
+  const archived = listed.filter((i) => i.kind !== 'discount' && isUnconfirmed(i));
+  const archiveOpen = archiveAt === openG && archived.length > 0;
   // The marks' column (v1.20.2, design audit 01/12, З2) only when a line has a mark: on a quote not sent yet every line is a
   // plain draft, and the empty 28 pt column pushed the names into three lines. Once one line has a mark, every line keeps
   // its room — the words still begin in one column.
@@ -1678,21 +1680,33 @@ export function JobPage() {
     discount: () => setDiscountOpen(true),
     stock: takeStock,
     grip: sortGrip,
+    // v1.72 (note #53): into the archive — out of sight, so said with «Отменить»; out of it — it is back among the lines, seen.
+    archive: (ids, on) =>
+      void run(async () => {
+        const first = b.items.find((i) => i.id === ids[0]);
+        await setUnconfirmed(ids, on);
+        haptic(on ? 'light' : 'success');
+        if (on)
+          undoToast(ids.length === 1 && first ? t('job.archive.done', { name: itemTitle(first, lang) }) : t('job.archive.doneN', { n: ids.length }), t('common.undo'), () =>
+            void run(() => setUnconfirmed(ids, false)),
+          );
+      }),
   };
-  const row = (i: OrderItem) => (
+  /** A line's row — among the lines, or in the group's archive (no marks' column there, never moved by its grip). */
+  const lineRow = (i: OrderItem, aside: boolean) => (
     <JobLine
       key={i.id}
       item={i}
       picking={picking}
       selected={picking && picked.has(i.id)}
-      marked={marked}
+      marked={!aside && marked}
       ask={ask}
       editable={editable}
       binRestore={binRestore}
       invoiced={!!inv}
-      gripOn={lines.length > 1}
+      gripOn={!aside && lines.length > 1}
       who={whoNote(i)}
-      stock={stockOf(i)}
+      stock={aside ? undefined : stockOf(i)}
       make={b.vehicle.make}
       docLang={docLang}
       lang={lang}
@@ -1700,6 +1714,7 @@ export function JobPage() {
       api={lineApi}
     />
   );
+  const row = (i: OrderItem) => lineRow(i, false);
 
   // The discount once, as on the documents — however many VAT rates it is split over underneath.
   // Among the lines (v1.22.2): its sign in a square as the lines' squares, the marks' column as theirs — its words begin where
@@ -2165,15 +2180,12 @@ export function JobPage() {
   const allPicked = pickedLines.length > 0 && pickedLines.length === lines.filter(canPick).length;
   // The picked parts (v0.29): one supplier for them, where they stand — all at once.
   const pickedParts = pickedLines.filter((i) => i.kind === 'part' && !i.customerSupplied);
-  // The picked drafts (v0.88): not confirmed yet — or, all of them so, confirmed.
-  const pickedDrafts = pickedLines.filter((i) => i.approvalState === 'draft');
-  const allUnconfirmed = pickedDrafts.length > 0 && pickedDrafts.every(isUnconfirmed);
-  const markPicked = () =>
-    run(async () => {
-      await setUnconfirmed(pickedDrafts.map((i) => i.id), !allUnconfirmed);
-      setPicked(null);
-      haptic(allUnconfirmed ? 'success' : 'light');
-    });
+  // The picked drafts (v0.88; v1.72 — note #53): into the group's archive, with «Отменить».
+  const pickedDrafts = pickedLines.filter((i) => i.approvalState === 'draft' && !isAside(i));
+  const archivePicked = () => {
+    setPicked(null);
+    lineApi.current.archive(pickedDrafts.map((i) => i.id), true);
+  };
   const removePicked = () =>
     run(async () => {
       const removed = await removeLines(pickedLines.map((i) => i.id));
@@ -2211,16 +2223,8 @@ export function JobPage() {
           </ActionIcon>
         )}
         {pickedDrafts.length > 0 && onChosen && (
-          <ActionIcon
-            size={44}
-            radius="xl"
-            variant="default"
-            aria-label={allUnconfirmed ? t('job.confirm') : t('job.unconfirm')}
-            onClick={() => void markPicked()}
-            style={{ flex: '0 0 auto' }}
-            data-pick-unconfirm={allUnconfirmed ? 'confirm' : 'unconfirm'}
-          >
-            {allUnconfirmed ? <IconCheck size={21} stroke={2} color="var(--mantine-color-green-7)" /> : <IconHelpCircle size={21} stroke={1.9} color="var(--mantine-color-yellow-7)" />}
+          <ActionIcon size={44} radius="xl" variant="default" aria-label={t('job.archive.put')} title={t('job.archive.put')} onClick={archivePicked} style={{ flex: '0 0 auto' }} data-pick-archive>
+            <IconArchive size={21} stroke={1.9} />
           </ActionIcon>
         )}
         <Button
@@ -2373,7 +2377,33 @@ export function JobPage() {
   );
 
   // v1.45 (#40): the groups' tabs over the lines — once the job has lines to group (or two groups); not beside the options of before.
-  const groupsShown = !toChoose.length && !sentOptions.length && (multi || (editable && lines.length > 0));
+  const groupsShown = !toChoose.length && !sentOptions.length && (multi || (editable && lines.length + archived.length > 0));
+  // v1.72 (the owner's note #53): the group's archive under its tabs — «Архив · N», folded; unfolded, its lines (a tap — the line's
+  // card, a swipe or the mouse — «Вернуть»). Not while lines are picked (they are the lines', not the archive's).
+  const archiveRow =
+    archived.length > 0 && !picking ? (
+      <div className="line-archive" data-line-archive={archived.length}>
+        <Button
+          variant="subtle"
+          color="gray"
+          size="compact-md"
+          className="line-archive-head"
+          leftSection={<IconArchive size={17} stroke={1.8} aria-hidden />}
+          rightSection={<IconChevronDown size={15} stroke={2.2} className="line-archive-chev" aria-hidden />}
+          aria-expanded={archiveOpen}
+          data-open={archiveOpen || undefined}
+          onClick={() => (haptic('selection'), setArchiveAt(archiveOpen ? null : openG))}
+          data-line-archive-toggle
+        >
+          {t('job.archive.titleN', { n: archived.length })}
+        </Button>
+        <Fold open={archiveOpen}>
+          <List animate className="job-lines job-lines-archive">
+            {archived.map((i) => lineRow(i, true))}
+          </List>
+        </Fold>
+      </div>
+    ) : null;
   const groupsRow = groupsShown ? (
     <GroupTabs
       b={b}
@@ -2426,6 +2456,7 @@ export function JobPage() {
     {phone && carCard}
 
     {groupsRow}
+    {archiveRow}
 
     {inv && onChosen ? (
       <>

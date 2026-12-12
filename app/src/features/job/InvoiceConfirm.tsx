@@ -58,14 +58,14 @@ export function InvoiceConfirmBody({ b, day, onDay, agreeing, onAddTrn }: {
     <>
       {/* The parts short of their names (v0.70): the last look before the invoice. */}
       <QtyCheckList items={live} lang={docLang} />
-      {/* Not confirmed (v0.88): they stay on the job, not on the invoice. */}
+      {/* In the archive (v0.88; v1.72, note #53): they stay on the job, not on the invoice — or back, with it. */}
       {unconfirmed.length > 0 && (
         <Group gap="sm" wrap="nowrap" justify="space-between" mb="xs">
-          <Text size="sm" c="yellow.8" fw={600} data-unconfirmed-out>
-            {t('job.unconfirmedOut', { count: unconfirmed.length })}
+          <Text size="sm" c="dimmed" fw={600} data-archived-out>
+            {t('job.archive.out', { count: unconfirmed.length })}
           </Text>
-          <Button size="compact-md" variant="light" color="yellow" loading={busy} onClick={() => run(async () => (await setUnconfirmed(unconfirmed.map((i) => i.id), false), haptic('success')))} style={{ flexShrink: 0 }} data-include-unconfirmed>
-            {t('job.includeN', { n: unconfirmed.length })}
+          <Button size="compact-md" variant="light" color="gray" loading={busy} onClick={() => run(async () => (await setUnconfirmed(unconfirmed.map((i) => i.id), false), haptic('success')))} style={{ flexShrink: 0 }} data-archive-back>
+            {t('job.archive.backN', { n: unconfirmed.length })}
           </Button>
         </Group>
       )}
