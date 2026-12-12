@@ -21,8 +21,8 @@ import { getSettings } from './settings';
  * out, so a sheet exported from here or imported twice adds nothing.
  */
 
-/** The way of a book entry: its purse, a card purse by its method — the card or a bank transfer. */
-const wayOf = (e: LedgerEntry): MoneyWay => (e.purse === 'credit' ? 'credit' : e.purse === 'outside' ? 'owner' : e.purse === 'cash' ? 'cash' : e.method === 'transfer' ? 'transfer' : 'card');
+/** The way of a book entry: its purse, a card purse by its method — the card, a bank transfer or a cheque (v1.71). */
+const wayOf = (e: LedgerEntry): MoneyWay => (e.purse === 'credit' ? 'credit' : e.purse === 'outside' ? 'owner' : e.purse === 'cash' ? 'cash' : e.method === 'transfer' ? 'transfer' : e.method === 'cheque' ? 'cheque' : 'card');
 
 /** The sheet's category of a book entry. */
 function sheetCategory(e: LedgerEntry, cats: Map<string, ExpenseCategory>, incomeCats: Map<string, IncomeCategory>): string {

@@ -34,7 +34,7 @@ const STATUS: Record<LineStatus, { text: string; color: string }> = {
   part: { text: 'PART PAID', color: 'B26A00' },
   unpaid: { text: 'UNPAID', color: 'C62828' },
 };
-const METHOD: Record<ExpenseMethod, string> = { cash: 'Cash', card: 'Card', transfer: 'Bank transfer', outside: 'Paid to the owner', credit: 'Credit' };
+const METHOD: Record<ExpenseMethod, string> = { cash: 'Cash', card: 'Card', transfer: 'Bank transfer', cheque: 'Cheque', outside: 'Paid to the owner', credit: 'Credit' };
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const monthShort = (m: string) => `${MONTHS[+m.slice(5, 7) - 1].slice(0, 3)} ${m.slice(0, 4)}`;
 

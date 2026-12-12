@@ -534,6 +534,8 @@ describe('cash', () => {
         { id: '1', orderId: '', customerId: '', kind: 'payment', method: 'card', amountFils: 300, receiptNumber: '', receivedAt: '' },
         { id: '2', orderId: '', customerId: '', kind: 'refund', method: 'card', amountFils: 100, receiptNumber: '', receivedAt: '' },
         { id: '3', orderId: '', customerId: '', kind: 'payment', method: 'cash', amountFils: 999, receiptNumber: '', receivedAt: '' },
+        // A company's cheque (v1.71) is not money the terminal or the bank shows that day.
+        { id: '4', orderId: '', customerId: '', kind: 'payment', method: 'cheque', amountFils: 5000, receiptNumber: '', receivedAt: '' },
       ]),
     ).toEqual({ card: 200, transfer: 0 });
   });

@@ -41,7 +41,7 @@ export async function dayFacts(day = dubaiDate()): Promise<DayFacts> {
     carsOut: r.ordersDelivered,
     onBoard: orders.filter((o) => !o.archivedAt && !['closed', 'cancelled', 'booked', 'delivered'].includes(o.stage)).length,
     revenueFils: r.revenueGross,
-    paid: { cash: r.payments.cash, card: r.payments.card, transfer: r.payments.transfer },
+    paid: { cash: r.payments.cash, card: r.payments.card, transfer: r.payments.transfer, cheque: r.payments.cheque },
     expensesFils: r.expensesGross,
     cash: closing ? { expected: closing.expectedFils, counted: closing.actualFils } : undefined,
     discountsFils: discounts,

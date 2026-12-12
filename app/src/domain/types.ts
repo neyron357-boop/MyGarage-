@@ -11,8 +11,10 @@ export type Channel = 'whatsapp' | 'telegram' | 'call';
  * How money moved: cash (the cash box), card, bank transfer — or past the garage's cash box and card (`outside`, v0.27): an
  * expense paid with other money (the owner's own…) — not a debt; money in the owner took himself. It counts as income or an
  * expense all the same; no cash moves, no card total.
+ * A cheque (`cheque`, v1.71, the owner: «добавь для компаний новый метод оплаты чеком»): money in from a company — bank money
+ * as a transfer (the card's purse in the book, no cash moves), offered only where a company pays; not in a day's card total.
  */
-export type PayMethod = 'cash' | 'card' | 'transfer' | 'outside';
+export type PayMethod = 'cash' | 'card' | 'transfer' | 'cheque' | 'outside';
 /** How an expense is paid: at once (cash, card, transfer) — or on credit: owed by the garage, paid later in parts. */
 export type ExpenseMethod = PayMethod | 'credit';
 export type Localized = { ru?: string; en?: string };

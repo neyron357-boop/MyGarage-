@@ -281,7 +281,7 @@ const typeOf = (c: Cell): MoneyType | undefined => {
   return /^(income|приход|доход)/.test(s) ? 'Income' : /^(expense|расход)/.test(s) ? 'Expense' : undefined;
 };
 const paymentOf = (c: Cell): MoneyPayment =>
-  /^(card|bank|transfer|карта|перевод)/i.test(text(c)) ? 'Card' : /^(owner|outside|владел|мимо)/i.test(text(c)) ? 'Owner' : /^(credit|on credit|кредит|в кредит|в долг|долг)/i.test(text(c)) ? 'Credit' : 'Cash';
+  /^(card|bank|transfer|cheque|check|карта|перевод|чек)/i.test(text(c)) ? 'Card' : /^(owner|outside|владел|мимо)/i.test(text(c)) ? 'Owner' : /^(credit|on credit|кредит|в кредит|в долг|долг)/i.test(text(c)) ? 'Credit' : 'Cash';
 
 /** Whom a «Credit» row is owed to, as the app writes it in its Notes («Owed to Ahmed — …»); the rest of the notes. */
 export function owedInNotes(notes: string): { name?: string; rest: string } {

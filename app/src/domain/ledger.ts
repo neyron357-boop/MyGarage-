@@ -6,7 +6,7 @@ import type { CashClosing, CashMovement, CreditPayment, Expense, ExpenseMethod, 
 
 /*
  * The money book, kept the way the garage keeps its money sheet:
- * - two purses: cash and card (a bank transfer goes with the card); money that went past both (`outside`, v0.27: paid
+ * - two purses: cash and card (a bank transfer and a cheque — v1.71 — go with the card); money that went past both (`outside`, v0.27: paid
  *   with the owner's own money, taken by the owner himself) is a line of its own purse — in no balance;
  * - cash balance = cash start + cash in − cash out (+ the difference found at a day closing);
  * - card balance = card start + card in; money spent by card is tracked ("Card Out") but does NOT

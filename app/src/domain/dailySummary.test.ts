@@ -20,4 +20,9 @@ describe('the owner’s summary of the day (audit 27/11)', () => {
     const quiet = dailyText({ garage: '', date: '27/11/2026', carsIn: 0, carsOut: 0, onBoard: 4, revenueFils: 0, paid: { cash: 0, card: 0, transfer: 0 }, expensesFils: 0, discountsFils: 0, creditNotes: 0, owedFils: 0 }, 'ru');
     expect(quiet.split('\n')).toHaveLength(3);
   });
+
+  it('a company’s cheque (v1.71) is said beside the other ways', () => {
+    const text = dailyText({ garage: '', date: '08/12/2026', carsIn: 0, carsOut: 0, onBoard: 4, revenueFils: 0, paid: { cash: 5000, card: 0, transfer: 0, cheque: 3932250 }, expensesFils: 0, discountsFils: 0, creditNotes: 0, owedFils: 0 }, 'ru');
+    expect(text).toContain('💵 Оплачено: наличные 50.00 AED · чек 39,322.50 AED');
+  });
 });

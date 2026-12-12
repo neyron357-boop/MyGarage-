@@ -42,7 +42,7 @@ export async function lastPayMethod(customerId: string, orderId?: string): Promi
         x.customerId === customerId &&
         x.kind !== 'refund' &&
         !x.incomeId &&
-        (x.method === 'cash' || x.method === 'card' || x.method === 'transfer') &&
+        (x.method === 'cash' || x.method === 'card' || x.method === 'transfer' || x.method === 'cheque') &&
         !(orderId && x.orderId === orderId && dubaiDate(x.typedAt ?? x.receivedAt) === today),
     )
     .first();

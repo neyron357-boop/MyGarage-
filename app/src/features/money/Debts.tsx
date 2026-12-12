@@ -628,7 +628,7 @@ function SupplierPaySheet({ c, months: start, opened, onClose }: { c: Creditor<C
 
 /** The way on a payment's button (v1.18.3, audit Д4: «Оплатить» said nothing of the cash box). */
 function payBy(t: TFunction, method: PayMethod): string {
-  return method === 'cash' || method === 'card' || method === 'transfer' ? t(`payment.by.${method}`) : wayLabel(t, method, 'out');
+  return method === 'cash' || method === 'card' || method === 'transfer' || method === 'cheque' ? t(`payment.by.${method}`) : wayLabel(t, method, 'out');
 }
 
 /** «Оплачено … · Отменить» after paying what the garage owes: the payments go as an operation of the book does. */

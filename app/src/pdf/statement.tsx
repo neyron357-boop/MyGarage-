@@ -47,7 +47,7 @@ const AR = {
   balanceDue: 'الرصيد المستحق',
 };
 
-const METHOD: Record<ExpenseMethod, string> = { cash: 'Cash', card: 'Card', transfer: 'Bank transfer', outside: 'Paid to the owner', credit: 'Credit' };
+const METHOD: Record<ExpenseMethod, string> = { cash: 'Cash', card: 'Card', transfer: 'Bank transfer', cheque: 'Cheque', outside: 'Paid to the owner', credit: 'Credit' };
 const STATUS: Record<LineStatus, { text: string; color: string }> = {
   paid: { text: 'PAID', color: '#2e7d32' },
   part: { text: 'PART PAID', color: '#b26a00' },

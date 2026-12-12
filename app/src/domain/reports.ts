@@ -53,7 +53,7 @@ export interface Report {
    */
   writtenOffGross: number;
   grossProfit: number;
-  payments: { cash: number; card: number; transfer: number; outside: number };
+  payments: { cash: number; card: number; transfer: number; cheque: number; outside: number };
   cashDiffFils: number;
   averageTicketGross: number;
 }
@@ -78,7 +78,7 @@ export function computeReport(input: ReportInput): Report {
     otherIncome: 0,
     writtenOffGross: 0,
     grossProfit: 0,
-    payments: { cash: 0, card: 0, transfer: 0, outside: 0 },
+    payments: { cash: 0, card: 0, transfer: 0, cheque: 0, outside: 0 },
     cashDiffFils: 0,
     averageTicketGross: 0,
   };

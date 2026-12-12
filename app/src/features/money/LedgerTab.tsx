@@ -24,7 +24,7 @@ import { DataTable, type Column } from '../../ui/DataTable';
 import { CreditSheet } from './Debts';
 import { ShareEntryButton } from './ShareEntry';
 import { PaperLines } from './PaperLines';
-import { EntrySheet, expenseCatOrder, IncomeChips, LinkPicker, PURSE_ICON, PursePicker, SplitParts, useIncomeCategories, useIncomeLabel, wayLabel, type EntryPreset } from './MoneyEntry';
+import { EntrySheet, expenseCatOrder, IncomeChips, LinkPicker, PURSE_ICON, PursePicker, SplitParts, useCompany, useIncomeCategories, useIncomeLabel, wayLabel, type EntryPreset } from './MoneyEntry';
 import { ExpenseOwedTo, OwedName } from './OwedTo';
 import { PaidSignLine } from './PaidSign';
 import { ExpenseSeller } from './ExpenseSeller';
@@ -245,6 +245,8 @@ export function EntryDetails({
     useLiveQuery(async () => (entry.source === 'expense' && entry.method !== 'credit' && entry.category ? (await db.expenseCategories.get(entry.category))?.code === DEBTS_CODE : false), [entry.source, entry.method, entry.category]) ?? false;
   const amountable = live && !debt;
   const wayable = live && entry.source !== 'movement';
+  // Money in from a company may be a cheque (v1.71).
+  const chequeOk = useCompany(entry.kind === 'in' ? entry.customerId : undefined);
   const noteable = live && entry.source !== 'credit';
   // An expense shows its vendor with the note; only the note itself is edited here.
   const typed = (entry.source === 'expense' ? entry.expenseNote : entry.note) ?? '';
@@ -326,7 +328,7 @@ export function EntryDetails({
         {live && (entry.source === 'credit' || debtGiven) && <PaidSignLine owner={entry.source === 'credit' ? 'credit' : 'expense'} id={entry.id} name={entry.owedTo} />}
         {wayable && (
           // A job's refund leaves the card account (no "it does not reduce the card" note under it): passed as money in.
-          <PursePicker value={entry.method ?? 'cash'} onChange={(method) => method !== entry.method && change({ method })} kind={entry.source === 'payment' ? 'in' : entry.kind} credit={entry.source === 'expense' && !salary && !debtGiven} />
+          <PursePicker value={entry.method ?? 'cash'} onChange={(method) => method !== entry.method && change({ method })} kind={entry.source === 'payment' ? 'in' : entry.kind} credit={entry.source === 'expense' && !salary && !debtGiven} cheque={chequeOk} />
         )}
         {entry.source === 'expense' && entry.splitId && <SplitParts splitId={entry.splitId} current={entry.id} />}
         {entry.source === 'expense' && entry.method === 'credit' && live && <ExpenseOwedTo expenseId={entry.id} />}

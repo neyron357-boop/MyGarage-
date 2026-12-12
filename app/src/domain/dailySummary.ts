@@ -16,7 +16,7 @@ export interface DayFacts {
   carsOut: number;
   onBoard: number;
   revenueFils: number;
-  paid: { cash: number; card: number; transfer: number };
+  paid: { cash: number; card: number; transfer: number; cheque?: number };
   expensesFils: number;
   /** The day closed: what the cash should have and what was counted. */
   cash?: { expected: number; counted: number };
@@ -26,15 +26,15 @@ export interface DayFacts {
 }
 
 const W = {
-  ru: { title: 'Итоги дня', cars: 'Машины', in: 'принято', out: 'выдано', board: 'на доске', revenue: 'Выручка (инвойсы)', paid: 'Оплачено', cash: 'наличные', card: 'карта', transfer: 'перевод', expenses: 'Расходы', box: 'Касса', should: 'должно', counted: 'факт', off: 'Скидки', cn: 'кредит-ноты', owed: 'Долги клиентов' },
-  en: { title: 'The day', cars: 'Cars', in: 'in', out: 'out', board: 'on the board', revenue: 'Revenue (invoices)', paid: 'Paid', cash: 'cash', card: 'card', transfer: 'transfer', expenses: 'Expenses', box: 'Cash box', should: 'should be', counted: 'counted', off: 'Discounts', cn: 'credit notes', owed: 'Customers owe' },
+  ru: { title: 'Итоги дня', cars: 'Машины', in: 'принято', out: 'выдано', board: 'на доске', revenue: 'Выручка (инвойсы)', paid: 'Оплачено', cash: 'наличные', card: 'карта', transfer: 'перевод', cheque: 'чек', expenses: 'Расходы', box: 'Касса', should: 'должно', counted: 'факт', off: 'Скидки', cn: 'кредит-ноты', owed: 'Долги клиентов' },
+  en: { title: 'The day', cars: 'Cars', in: 'in', out: 'out', board: 'on the board', revenue: 'Revenue (invoices)', paid: 'Paid', cash: 'cash', card: 'card', transfer: 'transfer', cheque: 'cheque', expenses: 'Expenses', box: 'Cash box', should: 'should be', counted: 'counted', off: 'Discounts', cn: 'credit notes', owed: 'Customers owe' },
 };
 
 export function dailyText(f: DayFacts, lang: Lang): string {
   const w = W[lang] ?? W.en;
   const m = (fils: number) => formatAed(fils, lang);
   const lines = [`📊 *${f.garage ? `${f.garage} · ` : ''}${w.title} ${f.date}*`, `🚗 ${w.cars}: ${w.in} ${f.carsIn} · ${w.out} ${f.carsOut} · ${w.board} ${f.onBoard}`, `💰 ${w.revenue}: ${m(f.revenueFils)}`];
-  const paid = [f.paid.cash ? `${w.cash} ${m(f.paid.cash)}` : '', f.paid.card ? `${w.card} ${m(f.paid.card)}` : '', f.paid.transfer ? `${w.transfer} ${m(f.paid.transfer)}` : ''].filter(Boolean);
+  const paid = [f.paid.cash ? `${w.cash} ${m(f.paid.cash)}` : '', f.paid.card ? `${w.card} ${m(f.paid.card)}` : '', f.paid.transfer ? `${w.transfer} ${m(f.paid.transfer)}` : '', f.paid.cheque ? `${w.cheque} ${m(f.paid.cheque)}` : ''].filter(Boolean);
   if (paid.length) lines.push(`💵 ${w.paid}: ${paid.join(' · ')}`);
   if (f.expensesFils) lines.push(`🧾 ${w.expenses}: ${m(f.expensesFils)}`);
   if (f.cash) {

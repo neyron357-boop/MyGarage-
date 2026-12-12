@@ -7,8 +7,8 @@ import { buildWorkbook, colName, daySerial, sheetRef, type XCell, type XChart, t
  * расхода»):
  * - Transactions — every operation, oldest first; the first sheet, and the one `readMoneyWorkbook` reads back: "Cash Start"
  *   with its value right under it, the head row Date · Type · Amount (AED) · Payment · Category · Cash Balance · Notes,
- *   Payment Cash / Card / Transfer / Owner / Credit; no row under the table (it would be read as a row).
- * - a sheet per way that has rows — Cash (its balance after each row), Card, Transfer (operations only: no balance, as in
+ *   Payment Cash / Card / Transfer / Cheque (v1.71) / Owner / Credit; no row under the table (it would be read as a row).
+ * - a sheet per way that has rows — Cash (its balance after each row), Card, Transfer, Cheque (operations only: no balance, as in
  *   the app), Owner (past the cash box), Credit (taken on credit — no money moved; whom it is owed to, paid back, left);
  *   money In and Out in columns of their own, the Total row under the table counts what a filter leaves.
  * - By month — each way in and out, what was taken on credit, Total In / Out (every way but credit) and Net; a chart.
@@ -16,9 +16,9 @@ import { buildWorkbook, colName, daySerial, sheetRef, type XCell, type XChart, t
  * filter; income green, expense red, credit orange, the owner grey. Money is fils until a cell is written. Pure.
  */
 
-export type MoneyWay = 'cash' | 'card' | 'transfer' | 'owner' | 'credit';
+export type MoneyWay = 'cash' | 'card' | 'transfer' | 'cheque' | 'owner' | 'credit';
 /** The ways in the order of their sheets. */
-export const MONEY_WAYS: readonly MoneyWay[] = ['cash', 'card', 'transfer', 'owner', 'credit'];
+export const MONEY_WAYS: readonly MoneyWay[] = ['cash', 'card', 'transfer', 'cheque', 'owner', 'credit'];
 
 export interface MoneyBookRow {
   date: string; // YYYY-MM-DD
@@ -122,6 +122,7 @@ const WAY: Record<MoneyWay, { sheet: string; payment: string; title: string; col
   cash: { sheet: 'Cash', payment: 'Cash', title: 'Cash', color: '1F6F8B', fill: 'E4F1F6', tab: '1F6F8B' },
   card: { sheet: 'Card', payment: 'Card', title: 'Card', color: '3949AB', fill: 'E8EAF6', tab: '3949AB', note: 'Card operations only: the card has no balance here.' },
   transfer: { sheet: 'Transfer', payment: 'Transfer', title: 'Bank transfer', color: '7B3FA0', fill: 'F1E8F7', tab: '7B3FA0', note: 'Bank transfers only: no balance here.' },
+  cheque: { sheet: 'Cheque', payment: 'Cheque', title: 'Cheque', color: '00796B', fill: 'E0F2EF', tab: '00796B', note: 'Cheques from companies only: no balance here.' },
   owner: { sheet: 'Owner', payment: 'Owner', title: 'Owner — past the cash box', color: '5F6B7A', fill: 'EDEFF2', tab: '8A94A3', note: 'Paid by the owner from his own money, or taken by the owner: in no cash balance.' },
   credit: {
     sheet: 'Credit',
@@ -262,7 +263,7 @@ function transactions(book: MoneyBook, tot: MoneyBookTotals, sub: string): XShee
     NAVY,
     `All operations · ${sub}`,
     tiles,
-    'Total In / Out — cash, card, transfer and the owner’s. On Credit — no money moved: in no balance or total.',
+    'Total In / Out — cash, card, transfer, cheque and the owner’s. On Credit — no money moved: in no balance or total.',
     cols,
   );
   const heights = { ...b.heights };

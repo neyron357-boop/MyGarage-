@@ -7,6 +7,7 @@ import {
   IconCalendarDollar,
   IconCar,
   IconCash,
+  IconCashBanknoteEdit,
   IconChevronDown,
   IconClockDollar,
   IconCreditCard,
@@ -171,7 +172,12 @@ const OPEN_STAGES = new Set(['booked', 'intake', 'diagnostics', 'awaiting_approv
  * money past the cash box (`outside`): an expense paid with other money — «Не из кассы» (the owner's own; not a debt),
  * money in the owner took — «Владельцу».
  */
-export const PURSE_ICON: Record<ExpenseMethod, typeof IconCash> = { cash: IconCash, card: IconCreditCard, transfer: IconBuildingBank, credit: IconClockDollar, outside: IconUserDollar };
+export const PURSE_ICON: Record<ExpenseMethod, typeof IconCash> = { cash: IconCash, card: IconCreditCard, transfer: IconBuildingBank, cheque: IconCashBanknoteEdit, credit: IconClockDollar, outside: IconUserDollar };
+
+/** Whether a customer is a company (v1.71: a company may pay by cheque); none — no. */
+export function useCompany(customerId?: string): boolean {
+  return !!useLiveQuery(async () => (customerId ? (await db.customers.get(customerId))?.type === 'company' : false), [customerId]);
+}
 
 /** How a way is said: money out past the cash box is «Не из кассы», money in — «Владельцу». */
 export function wayLabel(t: TFunction, m: ExpenseMethod, kind: 'in' | 'out'): string {
@@ -188,6 +194,7 @@ export function PursePicker({
   onChange,
   kind,
   credit,
+  cheque,
   parts,
   onParts,
 }: {
@@ -196,13 +203,15 @@ export function PursePicker({
   kind: 'in' | 'out';
   /** "On credit" offered too (a new expense). */
   credit?: boolean;
+  /** «Чек» offered too (v1.71): money in from a company. */
+  cheque?: boolean;
   /** Paid in parts: the ways picked; undefined — one way. */
   parts?: ExpenseMethod[];
   /** «Частями» offered (a new expense): the ways it starts with, or undefined — one way again. */
   onParts?: (ways: ExpenseMethod[] | undefined) => void;
 }) {
   const { t } = useTranslation();
-  const ways: ExpenseMethod[] = credit ? [...PART_WAYS] : ['cash', 'card', 'transfer', 'outside'];
+  const ways: ExpenseMethod[] = credit ? [...PART_WAYS] : ['cash', 'card', 'transfer', ...(cheque || value === 'cheque' ? (['cheque'] as const) : []), 'outside'];
   const tap = (m: ExpenseMethod) => {
     if (!parts || !onParts) return onChange(m);
     if (!parts.includes(m)) return onParts([...parts, m]);
@@ -909,6 +918,16 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const debtIn = kind === 'in' && incomeCat === 'debt';
   // The job's own payment (Д1): money in for a job in the garage with something due.
   const job = kind === 'in' && !debtIn && asJob && pays?.kind === 'job' ? pays : undefined;
+  // A company pays by cheque too (v1.71): the customer the money comes from — of the debt, else the one picked (a job's — its own).
+  const payer = useLiveQuery(
+    async () => (kind !== 'in' ? undefined : debtIn ? debt.customerId : link.customerId ?? (link.orderId ? (await db.orders.get(link.orderId))?.customerId : undefined)),
+    [kind, debtIn, debt.customerId, link.customerId, link.orderId],
+  );
+  const chequeOk = useCompany(payer ?? undefined);
+  // The cheque is a way of a company only: another payer picked — cash again.
+  useEffect(() => {
+    if (!chequeOk) setMethod((m) => (m === 'cheque' ? 'cash' : m));
+  }, [chequeOk]);
   const split = kind === 'out' && parts ? partsOf(amount, parts, typed) : undefined;
   // Something of it taken on credit: whom it is owed to is said before it is saved (v0.61).
   const onCredit = kind === 'out' && !debtOut && (parts ? parts.includes('credit') : method === 'credit');
@@ -1049,6 +1068,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           onChange={setMethod}
           kind={kind}
           credit={kind === 'out' && !debtOut}
+          cheque={kind === 'in' && chequeOk}
           parts={kind === 'out' && !debtOut ? parts : undefined}
           onParts={kind === 'out' && !debtOut ? setParts : undefined}
         />

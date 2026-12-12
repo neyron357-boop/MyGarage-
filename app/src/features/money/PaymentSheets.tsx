@@ -1,5 +1,5 @@
 import { Button, Group, Modal, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
-import { IconBuildingBank, IconCash, IconCashOff, IconCreditCard, IconSignature, IconUserDollar, type Icon } from '@tabler/icons-react';
+import { IconBuildingBank, IconCash, IconCashBanknoteEdit, IconCashOff, IconCreditCard, IconSignature, IconUserDollar, type Icon } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { addDays, dubaiDate, formatDate, nowIso } from '../../domain/dates';
@@ -30,8 +30,10 @@ import { SignatureBox, type SignatureHandle } from '../../ui/SignatureBox';
  * Money), a part paid now and the rest on credit in the same sheet — or closed with no money at all (`closeUnpaid`).
  */
 type Way = PayMethod | 'owner' | 'debt' | 'unpaid';
-const WAY_ICON: Record<Way, Icon> = { cash: IconCash, card: IconCreditCard, transfer: IconBuildingBank, outside: IconUserDollar, owner: IconUserDollar, debt: IconSignature, unpaid: IconCashOff };
+const WAY_ICON: Record<Way, Icon> = { cash: IconCash, card: IconCreditCard, transfer: IconBuildingBank, cheque: IconCashBanknoteEdit, outside: IconUserDollar, owner: IconUserDollar, debt: IconSignature, unpaid: IconCashOff };
 const PAY_METHODS: PayMethod[] = ['cash', 'card', 'transfer'];
+/** The ways a job's customer pays by: a company — by cheque too (v1.71, the owner: «для компаний новый метод оплаты чеком»). */
+const payMethodsFor = (b: OrderBundle): PayMethod[] => (b.customer?.type === 'company' ? [...PAY_METHODS, 'cheque'] : PAY_METHODS);
 
 function WayCard({ way, active, onClick }: { way: Way; active: boolean; onClick: () => void }) {
   const { t } = useTranslation();
@@ -68,6 +70,7 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
   const { run, busy } = useAction({ exclusive: true });
   const due = bundleAmountDue(b);
   const kind: Payment['kind'] = initialKind ?? 'payment';
+  const payMethods = payMethodsFor(b);
   const [way, setWay] = useState<Way>('cash');
   const picked = useRef(false);
   const pick = (w: Way) => {
@@ -92,8 +95,8 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
   useEffect(() => {
     if (!opened || kind !== 'refund' || picked.current) return;
     const last = [...b.payments].filter((p) => p.kind !== 'refund').sort((x, y) => y.receivedAt.localeCompare(x.receivedAt))[0];
-    if (last && PAY_METHODS.includes(last.method)) setWay(last.method);
-  }, [opened, kind, b.payments]);
+    if (last && payMethods.includes(last.method)) setWay(last.method);
+  }, [opened, kind, b.payments]); // eslint-disable-line react-hooks/exhaustive-deps
   // An advance is usually for the parts: their price is suggested (the customer pays it before they are ordered).
   const partsGross = liveLines(b.items).filter((i) => i.kind === 'part' && !i.customerSupplied).reduce((s, i) => s + itemAmounts(i).gross, 0);
   const [amount, setAmount] = useState<number | undefined>(kind === 'payment' ? (due > 0 ? due : undefined) : kind === 'prepayment' && partsGross > 0 && !b.payments.length ? partsGross : undefined);
@@ -125,10 +128,10 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
   // Beside the payment: the owner, the car on credit, no money — only where the job allows them.
   const unpaidOk = kind === 'payment' && canCloseUnpaid(b.order.stage, due);
   const debtOk = kind === 'payment' && canLeaveOnDebt(b);
-  const methods: Way[] = [...PAY_METHODS, ...(unpaidOk ? (['owner'] as const) : [])];
+  const methods: Way[] = [...payMethods, ...(unpaidOk ? (['owner'] as const) : [])];
   const others: Way[] = [...(debtOk ? (['debt'] as const) : []), ...(unpaidOk ? (['unpaid'] as const) : [])];
   const settle: Way = [...methods, ...others].includes(way) ? way : 'cash';
-  const method = PAY_METHODS.includes(settle as PayMethod) ? (settle as PayMethod) : null;
+  const method = payMethods.includes(settle as PayMethod) ? (settle as PayMethod) : null;
   // Cash over the sum due: change, the sum due recorded. Another way over it: a second tap.
   const change = kind === 'payment' && method === 'cash' && due > 0 && (amount ?? 0) > due ? (amount ?? 0) - due : 0;
   const overBy = kind === 'payment' && method && method !== 'cash' && due > 0 && (amount ?? 0) > due ? (amount ?? 0) - due : 0;
@@ -254,7 +257,8 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
             {t('payment.over', { sum: formatAed(overBy) })}
           </Text>
         )}
-        <SimpleGrid cols={methods.length} spacing="xs">
+        {/* A company's five ways (with the cheque) in two rows: five in one do not fit a phone. */}
+        <SimpleGrid cols={methods.length > 4 ? 3 : methods.length} spacing="xs">
           {methods.map((m) => (
             <WayCard key={m} way={m} active={settle === m} onClick={() => pick(m)} />
           ))}
@@ -280,7 +284,9 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
             )}
           </Group>
         )}
-        {(settle === 'card' || settle === 'transfer') && <TextInput label={t('payment.reference')} value={reference} onChange={(e) => setReference(e.currentTarget.value)} />}
+        {(settle === 'card' || settle === 'transfer' || settle === 'cheque') && (
+          <TextInput label={t(settle === 'cheque' ? 'payment.chequeNo' : 'payment.reference')} value={reference} onChange={(e) => setReference(e.currentTarget.value)} data-pay-reference={settle} />
+        )}
         {settle === 'debt' && (
           <>
             {/* A part now (card, cash, transfer), the rest on credit — one sheet, one signature. */}
@@ -288,7 +294,7 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
               <MoneyInput label={t('payment.now')} value={now} onChange={(v) => (setTouched(true), setNow(v))} />
               {!!now && (
                 <div className="chip-row wrap" style={{ marginTop: 8 }}>
-                  {PAY_METHODS.map((m) => (
+                  {payMethods.map((m) => (
                     <button key={m} type="button" className="chip" data-active={nowWay === m} onClick={() => setNowWay(m)}>
                       {t(`payment.method.${m}`)}
                     </button>

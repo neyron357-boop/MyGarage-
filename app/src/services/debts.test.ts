@@ -109,6 +109,25 @@ describe("customers' debts", () => {
     expect(await loadDebtors()).toEqual([]);
   });
 
+  it('a company pays its debts by cheque (v1.71): the jobs paid, no cash moves, the book says «cheque» in the card purse', async () => {
+    const { a, b, customerId } = await twoDebts();
+    await db.customers.update(customerId, { type: 'company', companyName: 'ACME Fleet LLC' });
+    const before = await cash();
+    const { income, parts, restFils } = await addDebtPayment({ customerId, amountFils: 100_000, method: 'cheque', date: dubaiDate(), note: 'Cheque 901290' });
+    expect({ restFils, parts }).toEqual({ restFils: 0, parts: [{ orderId: a.id, amountFils: 60_000 }, { orderId: b.id, amountFils: 40_000 }] });
+    expect(await loadDebtors()).toEqual([]);
+    // A cheque is no cash: neither the book's cash nor the box moves.
+    expect(await cash()).toEqual(before);
+    expect(await db.cashMovements.filter((m) => m.incomeId === income.id).count()).toBe(0);
+    // Each job's payment says the cheque.
+    expect((await loadOrderBundle(a.id))!.payments.find((p) => p.incomeId)).toMatchObject({ method: 'cheque', amountFils: 60_000 });
+    const line = (await loadLedger()).entries.find((e) => e.id === income.id)!;
+    expect({ purse: line.purse, method: line.method, kind: line.kind }).toEqual({ purse: 'card', method: 'cheque', kind: 'in' });
+    // In the money sheet's Transactions it is bank money (read back as the card's purse); its own sheet — domain/moneyBook.test.ts.
+    const sheet = await moneySheetOfBook();
+    expect(sheet.rows.filter((r) => r.amountFils === 100_000 && r.type === 'Income').map((r) => r.payment)).toEqual(['Card']);
+  });
+
   it('without a customer, or more than is owed: the rest is money in with no debt to it', async () => {
     const { a, b, customerId } = await twoDebts();
     const before = await cash();

@@ -19,7 +19,7 @@ const ROWS: MoneyBookRow[] = [
 ];
 const BOOK: MoneyBook = { garage: 'Test Garage', today: '2026-11-22', cashStartFils: 10_000, rows: ROWS };
 
-const PAYMENT = { cash: 'Cash', card: 'Card', transfer: 'Card', owner: 'Owner', credit: 'Credit' } as const;
+const PAYMENT = { cash: 'Cash', card: 'Card', transfer: 'Card', cheque: 'Card', owner: 'Owner', credit: 'Credit' } as const;
 
 async function files(bytes: Uint8Array): Promise<Map<string, string>> {
   const raw = await unzip(bytes);
@@ -121,6 +121,20 @@ describe('the money book workbook (Transactions, a sheet per way, By month)', ()
     expect(chart).toContain("<c:f>'By month'!$K$6:$K$7</c:f>");
     expect(chart).toContain("<c:f>'By month'!$L$6:$L$7</c:f>");
     expect(chart).toContain('<c:legend>');
+  });
+
+  it('a company’s cheque (v1.71): its own sheet after Transfer, in Total In, read back as bank money (Card)', async () => {
+    const cheque: MoneyBookRow = { date: '2026-12-08', type: 'Income', amountFils: 3_932_250, way: 'cheque', category: 'Repair Labor', notes: 'Cheque 901290 · ACME fleet' };
+    const book = { ...BOOK, rows: [...ROWS, cheque] };
+    const f = await files(buildMoneyBook(book));
+    expect(sheetNames(f.get('xl/workbook.xml')!)).toEqual(['Transactions', 'Cash', 'Card', 'Transfer', 'Cheque', 'Owner', 'Credit', 'By month']);
+    const t = moneyBookTotals(book);
+    expect(t.ways.cheque).toEqual({ inFils: 3_932_250, outFils: 0, count: 1 });
+    expect(t.inFils).toBe(moneyBookTotals(BOOK).inFils + 3_932_250);
+    // The cash is not touched by it.
+    expect(t.cashEndFils).toBe(moneyBookTotals(BOOK).cashEndFils);
+    const back = await readMoneyWorkbook(buildMoneyBook(book));
+    expect(back.rows.at(-1)).toEqual({ date: '2026-12-08', type: 'Income', amountFils: 3_932_250, payment: 'Card', category: 'Repair Labor', notes: 'Cheque 901290 · ACME fleet' });
   });
 
   it('only the ways that have rows get a sheet; an empty book is a sheet to fill', async () => {

@@ -43,6 +43,7 @@ const METHOD: Record<PayMethod, string> = {
   cash: 'Cash',
   card: 'Card',
   transfer: 'Bank transfer',
+  cheque: 'Cheque',
   outside: 'Paid by the owner',
 };
 const monthText = (month: string) =>
