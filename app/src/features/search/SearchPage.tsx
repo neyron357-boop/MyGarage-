@@ -133,8 +133,8 @@ function JobRow({ m, onClick, 'data-route': route }: { m: JobMatch<JobHitData>; 
               {more > 0 && <Text span inherit c="dimmed">{` +${more}`}</Text>}
             </Text>
           )}
-          <Group gap={6} wrap="nowrap" style={{ maxWidth: '100%' }}>
-            <Text span inherit lineClamp={1} style={{ minWidth: 0 }}>
+          <Group gap={6} className="search-job-meta" style={{ maxWidth: '100%' }}>
+            <Text span inherit>
               {[`№${o.number}`, formatDate(o.createdAt)].join(' · ')}
             </Text>
             <OrderStatus orderId={o.id} stage={o.stage} />

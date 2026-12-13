@@ -1787,13 +1787,13 @@ export function JobPage() {
   const debtRow = openDebt ? (
     <ListRow
       left={<IconSignature size={20} stroke={1.8} color="var(--mantine-color-red-6)" aria-hidden />}
-      title={<Text span c="red.7" inherit>{t('debt.open', { date: formatDate(openDebt.dueDate) })}</Text>}
+      title={<Text span c="var(--cash-danger)" inherit>{t('debt.open', { date: formatDate(openDebt.dueDate) })}</Text>}
       onClick={() => void run(async () => openPdf(await debtPdf(openDebt.id)))}
       right={
         <Group gap={8} wrap="nowrap">
           {/* What is owed now (the invoice changed since, payments made; while it is changed — by its lines); the
               paper keeps the sum signed. */}
-          <Money fils={reissue ? Math.max(0, sum.gross - paid) : due} c="red.7" />
+          <Money fils={reissue ? Math.max(0, sum.gross - paid) : due} c="var(--cash-danger)" />
           <IconFileTypePdf size={18} color="var(--mantine-color-dimmed)" aria-label={t('debt.document')} />
         </Group>
       }
@@ -2312,13 +2312,6 @@ export function JobPage() {
           {/* Folded, the number in words; opened, the round buttons beside are the number (it was cut to «+971 5…» by them). */}
           {folded && who && c.phone && <span className="job-car-row-phone tnum">{formatPhone(c.phone)}</span>}
         </div>
-        {/* v1.52: the job's one status — what we wait for, from whom, since when; a tap — «Стоит» (features/board/PlaceSheet.tsx). */}
-        {/* v1.70 (PC audit З1): on a PC — a line of its own under the row (beside the name it was cut: «Сказать цену ·»). */}
-        {phone && (
-          <span key={phase} className="pop-in job-car-row-place">
-            <JobStatusPill b={b} />
-          </span>
-        )}
       </div>
       {!folded && c.phone && (
         <Group gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
@@ -2333,6 +2326,13 @@ export function JobPage() {
             <IconPhone size={20} />
           </ActionIcon>
         </Group>
+      )}
+      {/* v1.52: the job's one status — what we wait for, from whom, since when; a tap — «Стоит» (features/board/PlaceSheet.tsx). */}
+      {/* v1.70 (PC audit З1): on a PC — a line of its own under the row (beside the name it was cut: «Сказать цену ·»). */}
+      {phone && (
+        <span key={phase} className="pop-in job-car-row-place">
+          <JobStatusPill b={b} />
+        </span>
       )}
     </div>
   );

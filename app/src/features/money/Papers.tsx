@@ -120,7 +120,7 @@ export function PapersPage() {
           )}
         </div>
         )}
-        <SimpleGrid cols={2} spacing="sm">
+        <SimpleGrid cols={2} spacing="sm" className="papers-actions">
           <Button size="lg" leftSection={<IconCamera size={20} />} onClick={() => (liveCameraAvailable() ? (setShot(0), setCam(true)) : system.current?.click())} data-papers-camera>
             {t('papers.shoot')}
           </Button>

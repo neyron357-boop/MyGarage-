@@ -219,104 +219,108 @@ export function NotifyPage() {
         <DeviceCard />
       </div>
 
-      <RowGroup title={t('notify.whenTitle')}>
-        <FormRow label={t('notify.all')}>
-          <Switch checked={s.on} onChange={(e) => save({ on: e.currentTarget.checked })} aria-label={t('notify.all')} data-notify-on />
-        </FormRow>
-        {s.on && (
-          <>
-            {/* A row each (a time field is as wide as the phone's own format makes it — «08:00 AM» does not fit two to a row). */}
-            <FormRow label={t('notify.from')}>
-              <input type="time" className="time-input" value={clock(s.from)} onChange={(e) => setTime('from', e.currentTarget.value)} aria-label={t('notify.from')} data-notify-from />
-            </FormRow>
-            <FormRow label={t('notify.to')}>
-              <input type="time" className="time-input" value={clock(s.to % 1440)} onChange={(e) => setTime('to', e.currentTarget.value)} aria-label={t('notify.to')} data-notify-to />
-            </FormRow>
-            <div className="ios-row notify-days" role="group" aria-label={t('notify.days')}>
-              {WEEK.map((d) => (
-                <button key={d} type="button" className="chip" data-active={s.days.includes(d)} aria-pressed={s.days.includes(d)} onClick={() => toggleDay(d)} data-day={d}>
-                  {t(`notify.day.${d}`)}
-                </button>
-              ))}
-            </div>
-            <FormRow label={t('notify.digest')}>
-              <span className="notify-hours">
-                {s.digest.on && <input type="time" className="time-input" value={clock(s.digest.at)} onChange={(e) => minutesOf(e.currentTarget.value) !== undefined && save({ digest: { ...s.digest, on: true, at: minutesOf(e.currentTarget.value)! } })} aria-label={t('notify.digest')} data-notify-digest-at />}
-                <Switch checked={s.digest.on} onChange={(e) => save({ digest: { ...s.digest, on: e.currentTarget.checked } })} aria-label={t('notify.digest')} data-notify-digest />
-              </span>
-            </FormRow>
-            {s.digest.on && (
-              <FormRow label={t('notify.again')}>
+      <div className="notify-layout">
+        <RowGroup title={t('notify.whenTitle')}>
+          <FormRow label={t('notify.all')}>
+            <Switch checked={s.on} onChange={(e) => save({ on: e.currentTarget.checked })} aria-label={t('notify.all')} data-notify-on />
+          </FormRow>
+          {s.on && (
+            <>
+              {/* A row each (a time field is as wide as the phone's own format makes it — «08:00 AM» does not fit two to a row). */}
+              <FormRow label={t('notify.from')}>
+                <input type="time" className="time-input" value={clock(s.from)} onChange={(e) => setTime('from', e.currentTarget.value)} aria-label={t('notify.from')} data-notify-from />
+              </FormRow>
+              <FormRow label={t('notify.to')}>
+                <input type="time" className="time-input" value={clock(s.to % 1440)} onChange={(e) => setTime('to', e.currentTarget.value)} aria-label={t('notify.to')} data-notify-to />
+              </FormRow>
+              <div className="ios-row notify-days" role="group" aria-label={t('notify.days')}>
+                {WEEK.map((d) => (
+                  <button key={d} type="button" className="chip" data-active={s.days.includes(d)} aria-pressed={s.days.includes(d)} onClick={() => toggleDay(d)} data-day={d}>
+                    {t(`notify.day.${d}`)}
+                  </button>
+                ))}
+              </div>
+              <FormRow label={t('notify.digest')}>
                 <span className="notify-hours">
-                  {s.digest.again !== null && <input type="time" className="time-input" value={clock(s.digest.again)} onChange={(e) => minutesOf(e.currentTarget.value) !== undefined && save({ digest: { ...s.digest, again: minutesOf(e.currentTarget.value)! } })} aria-label={t('notify.again')} data-notify-again-at />}
-                  <Switch checked={s.digest.again !== null} onChange={(e) => save({ digest: { ...s.digest, again: e.currentTarget.checked ? 15 * 60 : null } })} aria-label={t('notify.again')} data-notify-again />
+                  {s.digest.on && <input type="time" className="time-input" value={clock(s.digest.at)} onChange={(e) => minutesOf(e.currentTarget.value) !== undefined && save({ digest: { ...s.digest, on: true, at: minutesOf(e.currentTarget.value)! } })} aria-label={t('notify.digest')} data-notify-digest-at />}
+                  <Switch checked={s.digest.on} onChange={(e) => save({ digest: { ...s.digest, on: e.currentTarget.checked } })} aria-label={t('notify.digest')} data-notify-digest />
                 </span>
               </FormRow>
-            )}
-          </>
-        )}
-      </RowGroup>
+              {s.digest.on && (
+                <FormRow label={t('notify.again')}>
+                  <span className="notify-hours">
+                    {s.digest.again !== null && <input type="time" className="time-input" value={clock(s.digest.again)} onChange={(e) => minutesOf(e.currentTarget.value) !== undefined && save({ digest: { ...s.digest, again: minutesOf(e.currentTarget.value)! } })} aria-label={t('notify.again')} data-notify-again-at />}
+                    <Switch checked={s.digest.again !== null} onChange={(e) => save({ digest: { ...s.digest, again: e.currentTarget.checked ? 15 * 60 : null } })} aria-label={t('notify.again')} data-notify-again />
+                  </span>
+                </FormRow>
+              )}
+            </>
+          )}
+        </RowGroup>
 
-      {s.on && (
-        // v0.97: what happened — at once, with what happened in it.
-        <div className="notify-group">
-          <div className="group-title">{t('notify.news.title')}</div>
-          <List>
-            {NEWS_KINDS.map((k) => {
-              const m = NEWS_META[k];
-              const on = s.news[k];
-              return (
-                <ListRow
-                  key={k}
-                  dim={!on}
-                  left={
-                    <span className="row-icon" style={{ background: `var(--mantine-color-${on ? m.color : 'gray'}-6)` }} aria-hidden>
-                      <m.icon size={18} stroke={2.2} />
-                    </span>
-                  }
-                  title={<span data-news={k}>{t(`notify.news.kind.${k}`)}</span>}
-                  right={<Switch checked={on} onChange={(e) => save({ news: { ...s.news, [k]: e.currentTarget.checked } })} aria-label={t(`notify.news.kind.${k}`)} data-news-on={k} />}
-                />
-              );
-            })}
-          </List>
+        <div className="notify-events">
+          {s.on && (
+            // v0.97: what happened — at once, with what happened in it.
+            <div className="notify-group">
+              <div className="group-title">{t('notify.news.title')}</div>
+              <List>
+                {NEWS_KINDS.map((k) => {
+                  const m = NEWS_META[k];
+                  const on = s.news[k];
+                  return (
+                    <ListRow
+                      key={k}
+                      dim={!on}
+                      left={
+                        <span className="row-icon" style={{ background: `var(--mantine-color-${on ? m.color : 'gray'}-6)` }} aria-hidden>
+                          <m.icon size={18} stroke={2.2} />
+                        </span>
+                      }
+                      title={<span data-news={k}>{t(`notify.news.kind.${k}`)}</span>}
+                      right={<Switch checked={on} onChange={(e) => save({ news: { ...s.news, [k]: e.currentTarget.checked } })} aria-label={t(`notify.news.kind.${k}`)} data-news-on={k} />}
+                    />
+                  );
+                })}
+              </List>
+            </div>
+          )}
+
+          {s.on &&
+            (['now', 'plan'] as const).map((when) => (
+              <div className="notify-group" key={when} data-notify-when={when}>
+                <div className="group-title">{t(when === 'now' ? 'notify.nowTitle' : 'notify.planTitle')}</div>
+                <List>
+                  {/* (v1.52.1, С4: «Заказать запчасти» and «Забрать запчасти» are no tasks any more — not offered) */}
+                  {NOTIFY_KINDS.filter((k) => k !== 'order' && k !== 'pickup' && (s.rules[k].when === 'plan' ? 'plan' : 'now') === when).map((k) => {
+                    const r = s.rules[k];
+                    const m = TASK_META[k];
+                    return (
+                      <ListRow
+                        key={k}
+                        onClick={() => setRule(k)}
+                        dim={!r.on}
+                        left={
+                          <span className="row-icon" style={{ background: `var(--mantine-color-${r.on ? m.color : 'gray'}-6)` }} aria-hidden>
+                            <m.icon size={18} stroke={2.2} />
+                          </span>
+                        }
+                        title={<span data-rule={k}>{t(`notify.kind.${k}`)}</span>}
+                        // (In the plan — the group's title says it; the plan of the day off — said, it is said nowhere then.)
+                        subtitle={r.on ? (r.when === 'plan' ? (s.digest.on ? undefined : t('notify.planOff')) : ruleLine(k, r)) : undefined}
+                        right={
+                          <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                            <Switch checked={r.on} onChange={(e) => save({ rules: { ...s.rules, [k]: { ...r, on: e.currentTarget.checked } } })} aria-label={t(`notify.kind.${k}`)} data-rule-on={k} />
+                          </span>
+                        }
+                      />
+                    );
+                  })}
+                </List>
+              </div>
+            ))}
+
         </div>
-      )}
-
-      {s.on &&
-        (['now', 'plan'] as const).map((when) => (
-          <div className="notify-group" key={when} data-notify-when={when}>
-            <div className="group-title">{t(when === 'now' ? 'notify.nowTitle' : 'notify.planTitle')}</div>
-            <List>
-              {/* (v1.52.1, С4: «Заказать запчасти» and «Забрать запчасти» are no tasks any more — not offered) */}
-              {NOTIFY_KINDS.filter((k) => k !== 'order' && k !== 'pickup' && (s.rules[k].when === 'plan' ? 'plan' : 'now') === when).map((k) => {
-                const r = s.rules[k];
-                const m = TASK_META[k];
-                return (
-                  <ListRow
-                    key={k}
-                    onClick={() => setRule(k)}
-                    dim={!r.on}
-                    left={
-                      <span className="row-icon" style={{ background: `var(--mantine-color-${r.on ? m.color : 'gray'}-6)` }} aria-hidden>
-                        <m.icon size={18} stroke={2.2} />
-                      </span>
-                    }
-                    title={<span data-rule={k}>{t(`notify.kind.${k}`)}</span>}
-                    // (In the plan — the group's title says it; the plan of the day off — said, it is said nowhere then.)
-                    subtitle={r.on ? (r.when === 'plan' ? (s.digest.on ? undefined : t('notify.planOff')) : ruleLine(k, r)) : undefined}
-                    right={
-                      <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-                        <Switch checked={r.on} onChange={(e) => save({ rules: { ...s.rules, [k]: { ...r, on: e.currentTarget.checked } } })} aria-label={t(`notify.kind.${k}`)} data-rule-on={k} />
-                      </span>
-                    }
-                  />
-                );
-              })}
-            </List>
-          </div>
-        ))}
-
+      </div>
       <div className="notify-group">
         <div className="group-title">{t('reminder.list')}</div>
         <List animate>

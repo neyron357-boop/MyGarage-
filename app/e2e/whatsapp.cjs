@@ -574,6 +574,8 @@ let current = null;
   await top().locator('[data-wa-send]').click();
   await top().locator('.wa-state-line', { hasText: 'В очереди' }).waitFor();
   await settle(300);
+  // v1.73.1: the previous voice draft's hint must no longer cover the delivery state.
+  await page.getByText('Текст из голосового — проверьте и отправьте', { exact: true }).waitFor({ state: 'hidden', timeout: 800 });
   await shot('phone-09a-queued');
   check((await top().locator('.note-row', { hasText: 'on my way' }).count()) === 1, 'v0.84: without the network the message waits in the chat — «В очереди»');
   await page.evaluate(() => {

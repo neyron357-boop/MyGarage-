@@ -318,11 +318,11 @@ const deskOverrides = createTheme({
 export const deskTheme = mergeThemeOverrides(theme, deskOverrides);
 
 /**
- * The PC's theme in a language (v1.70, PC audit Л1): every window's «×» has its name — «Закрыть», said under the mouse
+ * The theme in a language (v1.70, PC audit Л1): every window's «×» has its name — «Закрыть», said under the mouse
  * (ui/deskTips.tsx) and to a screen reader; it had none.
  */
-export function deskThemeFor(close: string) {
-  return mergeThemeOverrides(deskTheme, createTheme({ components: { Modal: Modal.extend({ defaultProps: { closeButtonProps: { 'aria-label': close } } }) } }));
+export function themeFor(close: string, mobile: boolean) {
+  return mergeThemeOverrides(mobile ? phoneTheme : deskTheme, createTheme({ components: { Modal: Modal.extend({ defaultProps: { closeButtonProps: { 'aria-label': close } } }) } }));
 }
 
 /** App-level CSS variables: the iOS system colours in both appearances. */

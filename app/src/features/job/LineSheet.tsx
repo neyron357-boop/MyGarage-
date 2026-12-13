@@ -482,57 +482,60 @@ export function LineSheet({
               </button>
             )}
             <div className="line-name-col">
-              <Autocomplete
-                // v1.06.2: the name is the card's title — set as one
-                classNames={{ input: 'line-name-input' }}
-                // v1.65: its list made when it opens — kept mounted (Mantine's default) it measured where to stand in the card's opening frame
-                comboboxProps={{ shadow: 'lg', radius: 'lg', keepMounted: false }}
-                aria-label={nameLabel}
-                placeholder={service ? t('qi.servicePlaceholder') : kind === 'labor' ? t('qi.workPlaceholder') : t('qi.partPlaceholder')}
-                data={names}
-                filter={typedOnly}
-                limit={8}
-                value={title}
-                w="100%"
-                // Names only (v1.69, PC audit З2): no price beside them, none put into the line — «+ Цена» has the history's.
-                renderOption={({ option }) => (
-                  <Text size="sm" lineClamp={2}>
-                    {option.value}
-                  </Text>
-                )}
-                onChange={(v) => {
-                  setTitle(v);
-                  const s = suggestions?.list.get(lineName(v.trim()));
-                  if (s) setPicked(s);
-                }}
-                autoComplete="off"
-                // Names are in capitals: the keyboard types them so, and the field shows them so whatever is typed.
-                autoCapitalize="characters"
-                // The keyboard waits for a tap when the chips are on screen (it would cover them) and when a line is
-                // edited (it is the price or the state that changes, not the name).
-                data-autofocus={!item && !suggestions?.top.length ? true : undefined}
-                ref={nameRef}
-                // A new line: the keyboard's «next» saves this one and the field waits for the next (v0.68). After the
-                // list's own handling (an option picked with the keys is the name then).
-                enterKeyHint={item ? 'done' : 'next'}
-                onFocus={() => {
-                  if (item || !phone) return;
-                  window.clearTimeout(blurTimer.current);
-                  setTyping(true);
-                  inSight();
-                }}
-                onBlur={() => {
-                  // A moment later: «＋ Ещё» takes the keyboard straight back (no tiles flashing in between).
-                  blurTimer.current = window.setTimeout(() => setTyping(false), 220);
-                }}
-                onKeyDown={(e) => {
-                  if (item || e.key !== 'Enter' || e.nativeEvent.isComposing) return;
-                  e.preventDefault();
-                  window.setTimeout(() => {
-                    if (titleRef.current.trim()) void saveRef.current(true);
-                  }, 0);
-                }}
-              />
+              <div className="line-title-field">
+                {title && <span aria-hidden className="line-title-read">{title}</span>}
+                <Autocomplete
+                  // v1.06.2: the name is the card's title — set as one
+                  classNames={{ input: 'line-name-input' }}
+                  // v1.65: its list made when it opens — kept mounted (Mantine's default) it measured where to stand in the card's opening frame
+                  comboboxProps={{ shadow: 'lg', radius: 'lg', keepMounted: false }}
+                  aria-label={nameLabel}
+                  placeholder={service ? t('qi.servicePlaceholder') : kind === 'labor' ? t('qi.workPlaceholder') : t('qi.partPlaceholder')}
+                  data={names}
+                  filter={typedOnly}
+                  limit={8}
+                  value={title}
+                  w="100%"
+                  // Names only (v1.69, PC audit З2): no price beside them, none put into the line — «+ Цена» has the history's.
+                  renderOption={({ option }) => (
+                    <Text size="sm" lineClamp={2}>
+                      {option.value}
+                    </Text>
+                  )}
+                  onChange={(v) => {
+                    setTitle(v);
+                    const s = suggestions?.list.get(lineName(v.trim()));
+                    if (s) setPicked(s);
+                  }}
+                  autoComplete="off"
+                  // Names are in capitals: the keyboard types them so, and the field shows them so whatever is typed.
+                  autoCapitalize="characters"
+                  // The keyboard waits for a tap when the chips are on screen (it would cover them) and when a line is
+                  // edited (it is the price or the state that changes, not the name).
+                  data-autofocus={!item && !suggestions?.top.length ? true : undefined}
+                  ref={nameRef}
+                  // A new line: the keyboard's «next» saves this one and the field waits for the next (v0.68). After the
+                  // list's own handling (an option picked with the keys is the name then).
+                  enterKeyHint={item ? 'done' : 'next'}
+                  onFocus={() => {
+                    if (item || !phone) return;
+                    window.clearTimeout(blurTimer.current);
+                    setTyping(true);
+                    inSight();
+                  }}
+                  onBlur={() => {
+                    // A moment later: «＋ Ещё» takes the keyboard straight back (no tiles flashing in between).
+                    blurTimer.current = window.setTimeout(() => setTyping(false), 220);
+                  }}
+                  onKeyDown={(e) => {
+                    if (item || e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                    e.preventDefault();
+                    window.setTimeout(() => {
+                      if (titleRef.current.trim()) void saveRef.current(true);
+                    }, 0);
+                  }}
+                />
+              </div>
               {kind === 'part' && (
                 // The catalogue number, for the request and for finding the part again (optional) — under the name (v1.44: its
                 // own row of the group before), looked up on Yandex by the globe once there is one (v0.48.1).
@@ -559,7 +562,7 @@ export function LineSheet({
           </div>
           {/* v1.19.4: its description — what it is, its warranty — printed small under its name on the quote and the invoice */}
           <DetailField detail={detail} onDetail={setDetail} />
-          <DetailRow detail={detail} onDetail={setDetail} name={title} onName={setTitle} />
+          <DetailRow part={kind === 'part'} detail={detail} onDetail={setDetail} name={title} onName={setTitle} />
         </div>
 
         {/* A part whose name asks for more than its quantity (v0.70): asked here, as it is typed. */}

@@ -1491,7 +1491,12 @@ html:not(.desk) .section-head:not(:has(+ :is(.ios-group, .list, .surface, .manti
 }
 /* Л8 — the new entry: the sum's figures end at its «AED» (the number stood in the middle, «AED» 70 pt off at the edge); the
    day and the receipt one size of capsule, one grey. */
+.money-big .mantine-Input-wrapper {
+  container-type: inline-size;
+}
 .money-big .mantine-Input-input {
+  /* Leave space for the 76px of padding (including AED) and the border. */
+  font-size: clamp(16px, calc((100cqi - 82px) / (var(--amount-chars, 10) * .62)), 40px) !important;
   text-align: right;
   padding-inline: 16px 60px !important;
 }
@@ -1984,4 +1989,123 @@ html.desk .section-head .lr-cols {
 }
 [data-mantine-color-scheme='dark'] .sheet-grouped .labour-how-row {
   background: var(--app-soft);
+}
+
+/* v1.73.1 — give the appointment its own width. Keep the 22 pt tag inside a 44 pt target. */
+html:not(.desk) .job-car-row {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) auto;
+  row-gap: 0;
+  padding: 6px 0;
+}
+html:not(.desk) .job-car-row-body {
+  grid-column: 2;
+  gap: 0;
+}
+html:not(.desk) .job-car-row-name {
+  min-height: 44px;
+  width: 100%;
+  text-align: left;
+}
+html:not(.desk) .job-car-row-place {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  min-height: 32px;
+}
+html:not(.desk) .job-car-row-place:has(button) {
+  min-height: 44px;
+}
+html:not(.desk) .job-car-row-place .phase-state-button {
+  overflow: visible;
+}
+html:not(.desk) .job-car-row-place .phase-state-button::after {
+  inset: -11px 0;
+}
+html:not(.desk) .search-job-meta {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+/* The input stays mounted for keyboard navigation, focus and autocomplete. */
+.line-title-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+}
+.line-title-field > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.line-title-read {
+  font-size: 17px;
+  line-height: 1.3;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+.line-title-field:focus-within .line-title-read {
+  visibility: hidden;
+}
+.line-title-field:not(:focus-within) .line-title-read + * {
+  opacity: 0;
+  height: 100%;
+}
+.line-title-field:not(:focus-within) .line-title-read + * :is(.mantine-Input-wrapper, .line-name-input) {
+  height: 100%;
+}
+
+:root { --cash-danger: var(--mantine-color-red-7); }
+:root[data-mantine-color-scheme='dark'] { --cash-danger: var(--mantine-color-red-4); }
+.money-card-purse .money[data-zero] { opacity: 1; }
+.money-card-purse :is(.money-card-in, .money-card-out)[data-zero] { opacity: .72; }
+@container (max-width: 100px) {
+  .money-card-purse-name { min-height: 30px; }
+  .money-card-purse-name > svg { display: none; }
+  .money-card-purse-label { white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
+}
+html:not(.desk) .payment-controls {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+html:not(.desk) .payment-controls > * { margin-bottom: 0 !important; min-width: 0; }
+html:not(.desk) .payment-controls:has(.month-field) .scroll-tabs:nth-child(3) { order: 1; }
+html:not(.desk) .payment-controls .scroll-tabs[data-segmented] > button {
+  padding-inline: 4px;
+  font-size: 14px;
+}
+
+/* Leave the existing track and pill visible while extending the press area. */
+html:not(.desk) .scroll-tabs > button { min-height: 40px; }
+html:not(.desk) .scroll-tabs > button::before {
+  content: '';
+  position: absolute;
+  inset: -2px 0;
+}
+/* The enclosing label already covers 44px. Leave the edges free for swipes between screens. */
+html:not(.desk) .search-clear::after { inset: -11px; }
+html:not(.desk) .search-cancel { min-height: 44px; }
+.supplier-name .supplier-name-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content; }
+@media (max-width: 374px) {
+  html:not(.desk) .suppliers-actions > button:nth-of-type(2) { flex: 0 0 auto !important; padding-inline: 10px; }
+  html:not(.desk) .suppliers-actions > button:first-child { padding-inline: 6px; }
+  html:not(.desk) .report-actions { grid-template-columns: minmax(0, 1fr); }
+  html:not(.desk) .last-km { font-size: 20px; }
+  .screen[data-path^='/orders/'] .sticky-bar .mantine-Button-root { padding-inline: 6px; }
+  .screen[data-path^='/orders/'] .sticky-bar .mantine-Button-label {
+    white-space: normal;
+    line-height: 1.15;
+    text-align: center;
+    text-wrap: balance;
+    font-size: 15px;
+  }
 }

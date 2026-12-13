@@ -3760,3 +3760,31 @@ html.desk .dlist[data-cols='narrow'] .dstep-name {
 html.desk .dlist[data-cols='narrow'] .dstep-time {
   flex: none;
 }
+
+/* v1.73.1 — keep related desktop controls within a single working area, including split panes. */
+html.desk .desk-search:has(> div:empty) { max-width: 780px; }
+html.desk .payment-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+html.desk .payment-controls > * { margin: 0 !important; max-width: 100%; }
+html.desk .payment-controls > :has(> .month-field) { width: 254px; }
+html.desk .papers-actions { max-width: 420px; }
+html.desk .notify-layout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 410px), 1fr));
+  column-gap: 24px;
+  align-items: start;
+}
+html.desk .notify-events:empty { display: none; }
+html.desk .debts-col-head {
+  padding: 8px 12px;
+  margin-inline: 0;
+  border-radius: 10px;
+}
+html.desk .debts-col-head[data-current] { background: var(--app-fill); }
+html.desk .debts-col-head:focus-visible { outline: 2px solid var(--mantine-color-text); }
+html.desk .dt .supplier-name-text.dt-main { white-space: normal; }

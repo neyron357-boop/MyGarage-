@@ -76,7 +76,7 @@ import { clampTwinAt, closeTwin, forgetTwins, halfKey, handTwin, keepTwinPath, o
 import { DeskPalette } from './features/search/DeskPalette';
 import { TabBar } from './ui/tabBar';
 import { UnsavedGuard } from './ui/unsaved';
-import { cssResolver, deskThemeFor, phoneTheme } from './ui/theme';
+import { cssResolver, themeFor } from './ui/theme';
 import { useRestoreReport } from './features/settings/RestoreModal';
 import { QuickNewButton, QuickPlus } from './features/quick/QuickActions';
 // The developer's feedback tool (temporary): removed with src/devtools/feedback and this line and the one below.
@@ -1100,11 +1100,11 @@ export function App() {
   const mobile = usePhone();
   const { t, i18n } = useTranslation();
   // v1.70 (PC audit Л1): the windows' «×» named in the app's language.
-  const desk = useMemo(() => deskThemeFor(t('common.close')), [t, i18n.language]);
+  const activeTheme = useMemo(() => themeFor(t('common.close'), mobile), [t, i18n.language, mobile]);
   // Light, dark, or by the sun in Dubai ("Auto") — the app decides, not the phone's dark mode.
   const scheme = useResolvedScheme();
   return (
-    <MantineProvider theme={mobile ? phoneTheme : desk} cssVariablesResolver={cssResolver} defaultColorScheme="light" forceColorScheme={scheme}>
+    <MantineProvider theme={activeTheme} cssVariablesResolver={cssResolver} defaultColorScheme="light" forceColorScheme={scheme}>
       <Providers>
         <HashRouter>
           <Shell />

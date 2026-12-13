@@ -77,37 +77,39 @@ export function DebtPaymentsPage() {
     <>
       {/* «‹» (v1.20.3, design audit 01/12, Р2): opened from «Долги» or a debtor's card. */}
       <PageHeader back title={t('debtPays.title')} subtitle={kind === 'all' ? t('debtPays.period.all') : `${formatDate(from)} – ${formatDate(to)}`} />
-      <ScrollTabs
-        segmented
-        value={side}
-        onChange={(v) => set({ side: v, who: '' })}
-        items={[
-          { value: 'owed', label: t('debt.owed') },
-          { value: 'owe', label: t('debt.weOwe') },
-        ]}
-      />
-      {/* One kind of switch on the screen (Ф8: segments, black chips, segments again). */}
-      <ScrollTabs segmented value={kind} onChange={(v) => setKind(v as PeriodKind)} items={PERIODS.map((p) => ({ value: p, label: t(`debtPays.period.${p}`) }))} />
-      <ScrollTabs
-        segmented
-        value={by}
-        onChange={(v) => setBy(v as PaidBy)}
-        items={[
-          { value: 'invoice', label: t('debtPays.by.invoice') },
-          { value: 'payment', label: t('debtPays.by.payment') },
-        ]}
-      />
-      {kind === 'month' && (
-        <Box mb="md">
-          <MonthField value={month} onChange={setMonth} />
-        </Box>
-      )}
-      {kind === 'custom' && (
-        <SimpleGrid cols={2} mb="md">
-          <DateField label={t('common.from')} value={custom.from} onChange={(d) => setCustom((c) => ({ ...c, from: d }))} maxDate={today} />
-          <DateField label={t('common.to')} value={custom.to} onChange={(d) => setCustom((c) => ({ ...c, to: d }))} maxDate={today} />
-        </SimpleGrid>
-      )}
+      <div className="payment-controls">
+        <ScrollTabs
+          segmented
+          value={side}
+          onChange={(v) => set({ side: v, who: '' })}
+          items={[
+            { value: 'owed', label: t('debt.owed') },
+            { value: 'owe', label: t('debt.weOwe') },
+          ]}
+        />
+        {/* One kind of switch on the screen (Ф8: segments, black chips, segments again). */}
+        <ScrollTabs segmented value={kind} onChange={(v) => setKind(v as PeriodKind)} items={PERIODS.map((p) => ({ value: p, label: t(`debtPays.period.${p}`) }))} />
+        <ScrollTabs
+          segmented
+          value={by}
+          onChange={(v) => setBy(v as PaidBy)}
+          items={[
+            { value: 'invoice', label: t('debtPays.by.invoice') },
+            { value: 'payment', label: t('debtPays.by.payment') },
+          ]}
+        />
+        {kind === 'month' && (
+          <Box mb="md">
+            <MonthField value={month} onChange={setMonth} />
+          </Box>
+        )}
+        {kind === 'custom' && (
+          <SimpleGrid cols={2} mb="md">
+            <DateField label={t('common.from')} value={custom.from} onChange={(d) => setCustom((c) => ({ ...c, from: d }))} maxDate={today} />
+            <DateField label={t('common.to')} value={custom.to} onChange={(d) => setCustom((c) => ({ ...c, to: d }))} maxDate={today} />
+          </SimpleGrid>
+        )}
+      </div>
     </>
   );
   if (!data) {
@@ -174,7 +176,7 @@ export function DebtPaymentsPage() {
                   onClick={() => set({ who: o.key })}
                   left={<PersonAvatar name={o.name || '—'} company={side === 'owed' ? o.company : !o.person} size={36} />}
                   title={
-                    <Text span inherit fw={600} lineClamp={1} data-pays-owner={o.key}>
+                    <Text span inherit fw={600} lineClamp={2} data-pays-owner={o.key}>
                       {o.name || t(side === 'owed' ? 'customer.noName' : 'debtPays.nobody')}
                     </Text>
                   }

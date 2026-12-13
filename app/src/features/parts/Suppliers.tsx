@@ -641,7 +641,7 @@ export function SuppliersTab() {
       sort: (s) => s.name.toLowerCase(),
       cell: (s) => (
         <span className="supplier-name">
-          <span className="supplier-name-text dt-main">{s.name}</span>
+          <span className="supplier-name-text dt-main" title={s.name}>{s.name}</span>
           {ranked?.top.suppliers.has(s.id) && <IconPinFilled size={14} className="wa-row-top" aria-label={t('wa.top.label')} data-supplier-top />}
           <StarsPill s={s} know={ranked?.know.get(s.id)} />
         </span>
@@ -670,7 +670,7 @@ export function SuppliersTab() {
     <Stack gap="md">
       {phone ? (
         <>
-          <Group gap={8} wrap="nowrap">
+          <Group gap={8} wrap="nowrap" className="suppliers-actions">
             <Button leftSection={<IconPlus size={18} />} onClick={() => setEdit({})} style={{ flex: 1 }} aria-label={t('parts.addSupplier')}>
               {t('suppliers.new')}
             </Button>

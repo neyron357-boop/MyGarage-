@@ -1,7 +1,7 @@
 import { ActionIcon, Box, Button, Group, Modal, Stack, Text, TextInput, ThemeIcon, UnstyledButton } from '@mantine/core';
 import { BossSend } from './BossSend';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { IconArrowDownLeft, IconArrowUpRight, IconBook2, IconCash, IconCheck, IconCreditCard, IconLock, IconPaperclip, IconPencil, IconReceipt, IconTrash, IconUserDollar } from '@tabler/icons-react';
+import { IconArrowDownLeft, IconArrowUpRight, IconBook2, IconCash, IconCheck, IconCreditCard, IconLock, IconPaperclip, IconPencil, IconPlus, IconReceipt, IconTrash, IconUserDollar } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -689,10 +689,10 @@ export function LedgerTab() {
         </div>
 
         <Group gap="sm" grow>
-          <Button size="md" color="gray" variant="light" leftSection={<IconArrowDownLeft size={20} color="var(--mantine-color-green-7)" />} onClick={() => setSheet({ kind: 'in' })}>
+          <Button size="md" color="gray" variant="light" leftSection={phone ? <IconPlus size={18} /> : <IconArrowDownLeft size={20} color="var(--mantine-color-green-7)" />} onClick={() => setSheet({ kind: 'in' })}>
             {t('ledger.in')}
           </Button>
-          <Button size="md" color="gray" variant="light" leftSection={<IconArrowUpRight size={20} color="var(--mantine-color-red-7)" />} onClick={() => setSheet({ kind: 'out' })}>
+          <Button size="md" color="gray" variant="light" leftSection={phone ? <IconPlus size={18} /> : <IconArrowUpRight size={20} color="var(--mantine-color-red-7)" />} onClick={() => setSheet({ kind: 'out' })}>
             {t('ledger.out')}
           </Button>
         </Group>
@@ -700,6 +700,7 @@ export function LedgerTab() {
 
       {/* One row of filters — income or expenses, cash or card (a second tap takes one off) — and the search. */}
       <Stack gap="xs" maw={560}>
+        <SearchField placeholder={t('ledger.search')} value={q} onChange={setQ} />
         <div className="chip-row bleed ledger-filters">
           {(['in', 'out'] as const).map((k) => (
             <button key={k} type="button" className="chip" data-active={kind === k} aria-pressed={kind === k} onClick={() => setKind(kind === k ? 'all' : k)} style={{ '--chip-on': `var(--mantine-color-${k === 'in' ? 'green' : 'red'}-filled)`, '--chip-ink': `var(--mantine-color-${k === 'in' ? 'green' : 'red'}-6)` } as React.CSSProperties}>
@@ -717,7 +718,6 @@ export function LedgerTab() {
             );
           })}
         </div>
-        <SearchField placeholder={t('ledger.search')} value={q} onChange={setQ} />
         {filtered && rows.length > 0 && (
           <Text size="sm" fw={600} c="dimmed" className="tnum" data-ledger-found>
             {t('ledger.found', { n: rows.length })} · <Money fils={foundSum} signed />

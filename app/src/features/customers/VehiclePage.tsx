@@ -100,7 +100,7 @@ export function VehiclePage() {
               <Kpi label={t('customer.visitsTitle')} value={orders.length} />
               <Kpi label={t('vehicle.lastMileage')} value={
                   lastKm !== undefined ? (
-                    <span style={{ whiteSpace: 'nowrap' }}>
+                    <span className="last-km" style={{ whiteSpace: 'nowrap' }}>
                       {formatKm(lastKm)}
                       <Text span inherit fz="0.5em" c="dimmed">
                         {' '}

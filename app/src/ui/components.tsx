@@ -143,7 +143,7 @@ export function initialsOf(name: string) {
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase())
+    .map((w) => w.match(/[\p{L}\p{N}]\p{M}*/u)?.[0]?.toUpperCase())
     .join('');
 }
 
@@ -1054,6 +1054,8 @@ export function ScrollTabs({
   const pill = useRef<HTMLSpanElement>(null);
   const ready = useRef(false);
   const hold = useLongPress(() => onHold?.());
+  const desktop = !usePhone();
+  const hasSelection = desktop && items.some((tab) => tab.value === value);
   // Tabs in another order (the board's «Вид»): the pill goes to where its tab is now.
   const order = items.map((it) => it.value).join('|');
   useEffect(() => {
@@ -1101,6 +1103,21 @@ export function ScrollTabs({
           data-active={it.value === value}
           data-tint={it.color}
           aria-selected={it.value === value}
+          tabIndex={hasSelection && it.value !== value ? -1 : undefined}
+          onKeyDown={(e) => {
+            if (!desktop || e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+            const buttons = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>(':scope > button') ?? []);
+            const i = buttons.indexOf(e.currentTarget);
+            if (i < 0) return;
+            const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1
+              : e.key === 'ArrowRight' ? (i + 1) % buttons.length
+              : e.key === 'ArrowLeft' ? (i + buttons.length - 1) % buttons.length : -1;
+            if (next < 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            buttons[next].focus();
+            if (next !== i) onChange(items[next].value);
+          }}
           onClick={() => {
             if (onHold && hold.consumeClick()) return;
             onChange(it.value);
@@ -1231,7 +1248,7 @@ export function MoneyInput({
   const asText = (fils: number | undefined) => {
     // none — the grey «0» of an empty field (not a black «0,00»)
     if (fils === undefined || fils === 0) return '';
-    return (fils / 100).toFixed(2);
+    return formatAed(fils, undefined, false);
   };
   const [text, setText] = useState(() => asText(value));
   useEffect(() => {
@@ -1244,6 +1261,7 @@ export function MoneyInput({
       label={big ? undefined : label}
       aria-label={big && typeof label === 'string' ? label : ariaLabel}
       className={big ? 'money-big' : undefined}
+      style={big ? ({ '--amount-chars': Math.max(1, text.length) } as React.CSSProperties) : undefined}
       description={description}
       required={required}
       inputMode="decimal"

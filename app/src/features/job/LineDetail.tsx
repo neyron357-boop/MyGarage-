@@ -101,7 +101,7 @@ export function DetailField({ detail, onDetail }: { detail: string; onDetail: (d
  * (v1.44, the part's card on one screen: the five warranties folded behind their chip, which says the one picked — «6 мес»; a
  * warranty is set once, what the part is — every time).
  */
-export function DetailRow({ detail, onDetail, name, onName }: { detail: string; onDetail: (d: string) => void; name: string; onName: (n: string) => void }) {
+export function DetailRow({ part, detail, onDetail, name, onName }: { part: boolean; detail: string; onDetail: (d: string) => void; name: string; onName: (n: string) => void }) {
   const { t } = useTranslation();
   const chips = detailChips(detail);
   const inName = useMemo(() => detailInName(name), [name]);
@@ -138,9 +138,9 @@ export function DetailRow({ detail, onDetail, name, onName }: { detail: string; 
         </div>
       )}
       <div className="ios-row detail-pick detail-line" data-line-detail>
-        <div className="detail-grid" data-group="kind" role="group" aria-label={t('detail.group.kind')}>
+        {part && <div className="detail-grid" data-group="kind" role="group" aria-label={t('detail.group.kind')}>
           {DETAIL_CHIPS.kind.map((c) => chip('kind', c))}
-        </div>
+        </div>}
         {/* the warranty: its chip says the one picked; a tap — the five */}
         <button
           type="button"

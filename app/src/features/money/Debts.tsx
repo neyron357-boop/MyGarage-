@@ -812,6 +812,11 @@ export function DebtsOverview({ onEdge }: { onEdge?: (dir: 1 | -1) => void }) {
   }, []);
   const [credit, setCredit] = useState<string | null>(null);
   const desk = !usePhone();
+  const activeHead = useRef<HTMLDivElement>(null);
+  const pickedSide = params.get('side');
+  useEffect(() => {
+    if (desk && pickedSide && data) activeHead.current?.focus({ preventScroll: true });
+  }, [desk, pickedSide, !!data]);
   if (!data) return <PageSkeleton />;
   const owed = data.debtors.reduce((s, d) => s + d.totalFils, 0);
   const owe = data.owe.creditors.reduce((s, c) => s + c.leftFils, 0) + data.owe.loose.reduce((s, d) => s + d.leftFils, 0);
@@ -841,7 +846,7 @@ export function DebtsOverview({ onEdge }: { onEdge?: (dir: 1 | -1) => void }) {
         </List>
         <div className="debts-two" data-debts-two>
           <section className="debts-col" data-side="owed">
-            <div className="debts-col-head">
+            <div className="debts-col-head" tabIndex={-1} data-current={side === 'owed' || undefined} ref={side === 'owed' ? activeHead : undefined}>
               <span className="group-title">
                 {t('debt.owed')} {data.debtors.length > 0 && <span className="count">{data.debtors.length}</span>}
               </span>
@@ -850,7 +855,7 @@ export function DebtsOverview({ onEdge }: { onEdge?: (dir: 1 | -1) => void }) {
             {data.debtors.length ? <DebtorList debtors={data.debtors} /> : <EmptyState icon={IconUserDollar} title={t('debt.none')} />}
           </section>
           <section className="debts-col" data-side="owe">
-            <div className="debts-col-head">
+            <div className="debts-col-head" tabIndex={-1} data-current={side === 'owe' || undefined} ref={side === 'owe' ? activeHead : undefined}>
               <span className="group-title">
                 {t('debt.weOwe')} {owing > 0 && <span className="count">{owing}</span>}
               </span>

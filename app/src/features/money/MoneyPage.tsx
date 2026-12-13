@@ -139,7 +139,7 @@ function CashTab() {
           </div>
           <div className="kv-row">
             <span>{t('cash.out')}</span>
-            <Money fils={st.outFils} c="red.7" />
+            <Money fils={st.outFils} c="var(--cash-danger)" />
           </div>
         </div>
         <Stack mt="lg" gap="xs">

@@ -3440,7 +3440,7 @@ async function launchBrowser() {
     await page.waitForTimeout(500);
     await dlg.getByRole('button', { name: 'Импортировать · 1' }).click();
     await dlg.getByText('Импортировано: 1').waitFor();
-    await dlg.getByRole('button', { name: 'Закрыть' }).click();
+    await dlg.getByRole('button', { name: 'Закрыть', exact: true }).filter({ hasText: 'Закрыть' }).click();
     await page.getByText('1 инвойс').first().waitFor();
     const written = await page.evaluate(async (customerId) => {
       const { db } = await import('/src/db/db.ts');

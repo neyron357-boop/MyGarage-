@@ -1359,6 +1359,12 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
   const { t } = useTranslation();
   const errorText = useErrorText();
   const [text, setTextState] = useState(() => waDraft(chatId));
+  const voiceHint = useRef<string | null>(null);
+  const clearVoiceHint = () => {
+    if (voiceHint.current) notifications.hide(voiceHint.current);
+    voiceHint.current = null;
+  };
+  useEffect(() => clearVoiceHint, [chatId]);
   // v1.58.2 (В1, В6): the emoji panel; «@» and «:» — what the word before the cursor could be.
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [caret, setCaret] = useState(0);
@@ -1474,6 +1480,7 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
   // down, it came up for a second and went — WhatsApp leaves it as it was).
   const sendKeeps = useRef(false);
   const send = () => {
+    clearVoiceHint();
     const words = text.trim();
     if (!words) return;
     if (editing) {
@@ -1522,6 +1529,7 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
   const mineNow = mine?.got?.variants[mine.at];
   /** Sent as his separate messages, in order — by his tap only (v0.84.4). */
   const sendMine = () => {
+    clearVoiceHint();
     if (!mineNow) return;
     setMine(null);
     replyOutcome('sent');
@@ -1571,7 +1579,8 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
         const was = waDraft(chatId).trim();
         setText(was ? `${was}\n${words}` : words);
         haptic('success');
-        notifications.show({ message: t('wa.asTextHint') });
+        clearVoiceHint();
+        voiceHint.current = notifications.show({ message: t('wa.asTextHint') });
         window.setTimeout(() => field.current?.focus(), 60);
       })
       .catch(() => notifications.show({ color: 'orange', message: t('wa.asTextFailed') }))
@@ -1586,6 +1595,7 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [voice]);
   const sendDraftVoice = () => {
+    clearVoiceHint();
     if (!voice) return;
     const v = voice;
     setWaVoiceDraft(chatId, null);
@@ -1614,6 +1624,7 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
     setPicked(null);
   };
   const sendFiles = () => {
+    clearVoiceHint();
     const list = picked ?? [];
     const words = caption;
     const answered = takeReply();
