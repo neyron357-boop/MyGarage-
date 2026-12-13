@@ -12948,6 +12948,18 @@ button.supplier-papers .supplier-stats {
 .app-set .labour-guess {
   color: inherit;
 }
+/* v1.73: a service's price the history put — which car's and when. The wand never gives way to the words; a narrow row wraps the
+   words inside their fact (the facts of a line keep one line each, this one may take two) — not clipped as «как у Camry · (». */
+.app-set > svg {
+  flex: none;
+}
+.line-meta-item:has(> .app-set > .svc-history) {
+  white-space: normal;
+}
+.app-set > .svc-history {
+  color: inherit;
+  min-width: 0;
+}
 
 /* v1.18.9 (stress audit 30/11, И6): the touch of 44 pt where an iPhone 12 found less — the job card's «Жалоба» and «Водитель»
    rows (20 pt), the job's «Основная / Заметки» (32 pt), a board card's «Смета» (21 pt), the chips (36–38 pt). */

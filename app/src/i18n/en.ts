@@ -1463,7 +1463,13 @@ export const en: typeof ru = {
     monthInvoices: 'Invoices of the month',
   },
   // v0.70: a part's name asks for more than its quantity («LEFT & RIGHT» × 1).
-  appSet: { name: 'The quantity — from the name', reply: 'The cost — from a supplier answer', history: 'From the garage history', costHistory: 'cost by history' },
+  appSet: { name: 'The quantity — from the name', reply: 'The cost — from a supplier answer', history: 'From the garage history', costHistory: 'cost by history',
+    // v1.73: a service price put by the history — which car’s and when.
+    svcTitle: 'The service price by the history: this car, the customer’s cars of the same model, the same model, cars of the same kind. Type your own — the mark goes',
+    svcCar: 'as before · {{day}}',
+    svcCustomer: 'as their {{car}} · {{day}}',
+    svcOther: 'as a {{car}} · {{day}}',
+  },
   qty: {
     byName: '×{{n}} · from the name',
     says: 'The name says {{n}}',

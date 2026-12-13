@@ -114,15 +114,18 @@ export async function addTemplate(
   orderId: string,
   templateId: string,
   block: Block = 'A',
-  prices: (Pick<OrderItem, 'unitPriceFils'> & Partial<Pick<OrderItem, 'unitGrossFils' | 'vatRateBp'>>)[] | 'none' = [],
+  prices: ((Pick<OrderItem, 'unitPriceFils'> & Partial<Pick<OrderItem, 'unitGrossFils' | 'vatRateBp' | 'histPrice'>>) | null)[] | 'none' = [],
   group?: string,
 ): Promise<OrderItem[]> {
   const t = await db.jobTemplates.get(templateId);
   if (!t) throw new AppError('err.notFound');
   const out: OrderItem[] = [];
+  const none = { unitPriceFils: 0, unitGrossFils: undefined };
   for (const [k, ti] of t.items.entries()) {
-    // 'none' (v1.62, «Добавить позицию»: the price is not known yet) — neither the history's nor the template's figure.
-    const price = prices === 'none' ? { unitPriceFils: 0, unitGrossFils: undefined } : prices[k]?.unitPriceFils ? prices[k] : {};
+    // 'none' (v1.62, «Добавить позицию»: the price is not known yet) — neither the history's nor the template's figure; `null` —
+    // that line so (v1.73: a template's service takes its own price by the nearest car, its parts none).
+    const p = prices === 'none' ? null : prices[k];
+    const price = p === null ? none : p?.unitPriceFils ? p : {};
     out.push(await addItem(orderId, { ...ti, ...price, block: block === 'A' ? ti.block : block, templateId, ...(group ? { group } : {}) }));
   }
   await ensureLabourLine(orderId, group);

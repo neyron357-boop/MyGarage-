@@ -74,7 +74,7 @@ import { db } from '../../db/db';
 import type { TFunction } from 'i18next';
 import { mechanicsOf } from '../../domain/crew';
 import { jobCrew } from '../../services/payroll';
-import { addDays, dubaiDate, dubaiTime, dueShort, formatDate, hoursBetween, monthLong, nowIso, shortDuration } from '../../domain/dates';
+import { addDays, dayShort, dubaiDate, dubaiTime, dueShort, formatDate, hoursBetween, monthLong, nowIso, shortDuration } from '../../domain/dates';
 import { notifications } from '@mantine/notifications';
 import { lockedMonthOf } from '../../domain/monthLock';
 import { discountBase } from '../../domain/discount';
@@ -178,6 +178,7 @@ import { RequestButton, SupplierChips, WhoChips } from './PartTools';
 import { ObdLine, useObdImport } from './ObdScan';
 import { LineSheet, useSuggestions, type LineKind, type Suggestion } from './LineSheet';
 import { isLabourCharge } from '../../domain/linePrices';
+import { isService, servicePatch, servicePriceFor } from '../../domain/servicePrice';
 import { binOf } from '../../domain/bin';
 import { BinSheet } from './BinSheet';
 import { DuplicateSheet } from './Duplicate';
@@ -837,6 +838,17 @@ function AppSet({ from, title, ai, children }: { from: 'name' | 'reply' | 'histo
   );
 }
 
+/**
+ * Where a service's price the history put is from (v1.73, domain/servicePrice.ts): «как раньше · 05/12» — this car; «как у его Camry ·
+ * 05/12» — the customer's other car; «как у Camry · 05/12» — anyone's car of that model or kind.
+ */
+function svcFromWords(h: NonNullable<OrderItem['histPrice']>, t: TFunction): string {
+  const d = dayShort(`${h.at}T12:00:00+04:00`, `${dubaiDate()}T12:00:00+04:00`);
+  const day = d.word ? t(`common.${d.word}`).toLocaleLowerCase() : d.text;
+  if (h.from === 'car' || !h.car) return t('appSet.svcCar', { day });
+  return t(h.from === 'fleet' || h.from === 'customer' ? 'appSet.svcCustomer' : 'appSet.svcOther', { car: h.car, day });
+}
+
 /** A part as a part; the labour charge as work; anything else done to the car — a service (v0.68), outside or here. */
 const lineKindOf = (i: OrderItem): LineKind => (i.kind === 'part' ? 'part' : i.outsource || !isLabourCharge(itemTitle(i, i.titleEn ? 'en' : 'ru')) ? 'service' : 'labor');
 
@@ -1003,6 +1015,14 @@ const JobLine = memo(function JobLine({
     i.costFrom && i.costPriceFils === i.costFrom.fils && !i.costBy && (
       <AppSet key="cost-history" from="history" title={t('appSet.history')}>
         {t('appSet.costHistory')}
+      </AppSet>
+    ),
+    // A service's price the history put (v1.73): which car's and when — until a price is typed by hand.
+    i.histPrice && i.unitPriceFils > 0 && i.unitPriceFils === i.histPrice.fils && (
+      <AppSet key="svc-history" from="history" title={t('appSet.svcTitle')}>
+        <span className="svc-history" data-svc-history={i.histPrice.from}>
+          {svcFromWords(i.histPrice, t)}
+        </span>
       </AppSet>
     ),
     // Its cost put by a supplier's answer (v1.18.4, stress audit Б6): whose and when, until it is typed by hand.
@@ -1264,7 +1284,7 @@ export function JobPage() {
   // Read a moment after the job slid in, and only while lines can still be added.
   // Each at the price this car, this customer, this model had (v0.68).
   const suggestions = useSuggestions(
-    { lang: b?.order.docLanguage ?? 'en', orderId: b?.order.id, vehicleId: b?.vehicle.id, customerId: b?.order.customerId, make: b?.vehicle.make, model: b?.vehicle.model, complaint: b?.order.complaint },
+    { lang: b?.order.docLanguage ?? 'en', orderId: b?.order.id, vehicleId: b?.vehicle.id, customerId: b?.order.customerId, make: b?.vehicle.make, model: b?.vehicle.model, type: b?.vehicle.type, complaint: b?.order.complaint },
     !!b && !['closed', 'cancelled'].includes(b.order.stage) && !activeInvoice(b.invoices),
   );
   const sv = useSendVersion(b ?? undefined);
@@ -1614,11 +1634,13 @@ export function JobPage() {
     .map((name) => [name, suggestions!.work.list.get(name)!] as const);
   // A tap adds a line — said, with «Отменить» (v1.18.4, stress audit Б8: nothing said, nothing to take it back). Without a price
   // (v1.69, PC audit З2: the chip put the history's or the price list's price, «а я ещё актуальную цену не разузнал» — v1.62):
-  // as «Добавить позицию», the price is put by «+ Цена», where the history's prices are.
+  // as «Добавить позицию», the price is put by «+ Цена», where the history's prices are — but a service: its own price by the
+  // nearest car (v1.73, domain/servicePrice.ts), as «Добавить позицию» puts it.
   const quickAdd = (s: Suggestion) =>
     run(async () => {
+      const svc = isService('labor', s.titleEn, s.titleRu) ? servicePriceFor(suggestions?.svc, s.titleEn, s.titleRu) : undefined;
       // v1.45 (#40): into the group open on the screen.
-      const added = await addItem(oid, { kind: 'labor', block: 'A', titleRu: s.titleRu || undefined, titleEn: s.titleEn || undefined, qty: 1, ...(multi ? { group: openG } : {}) });
+      const added = await addItem(oid, { kind: 'labor', block: 'A', titleRu: s.titleRu || undefined, titleEn: s.titleEn || undefined, qty: 1, ...(svc ? servicePatch(svc) : {}), ...(multi ? { group: openG } : {}) });
       // The labour charge stays last of the lines (v0.90, #70).
       await ensureLabourLine(oid, multi ? openG : undefined);
       await syncStage(oid);

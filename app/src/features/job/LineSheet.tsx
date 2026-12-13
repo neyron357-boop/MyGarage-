@@ -10,6 +10,7 @@ import { daysBetween, dubaiDate, shiftDay } from '../../domain/dates';
 import { itemAmounts, itemCostPaid, itemTitle, lineName } from '../../domain/items';
 import { formatAed, roundFils, withMarkup } from '../../domain/money';
 import { enteredPrice, priceFromEntered, rateFor, vatModeOf, type VatMode } from '../../domain/vat';
+import { servicePrices } from '../../domain/servicePrice';
 import { buildSuggestions, withBought, type HistJob, type PriceContext, type PriceListLine, type Suggestion, type Suggestions, type SuggestionSet } from '../../domain/linePrices';
 import type { JobTemplate, OrderItem, Outsource, PartOffer, RelatedRule } from '../../domain/types';
 import { buildTogether } from '../../domain/together';
@@ -59,7 +60,7 @@ export const partStateOf = (i: Pick<OrderItem, 'customerSupplied' | 'procurement
 export function useSuggestions(ctx: PriceContext, enabled = true) {
   // Read once (not a live query over every line of every job), once the screen has slid in (its slide
   // is not shared with reading every line of every job), and kept for a minute: the next job has them at once.
-  const key = [ctx.lang, ctx.orderId, ctx.vehicleId, ctx.customerId, ctx.make, ctx.model, ctx.complaint].join('|');
+  const key = [ctx.lang, ctx.orderId, ctx.vehicleId, ctx.customerId, ctx.make, ctx.model, ctx.type, ctx.complaint].join('|');
   const [value, setValue] = useState(() => cachedSuggestions(key));
   const latest = useRef(ctx);
   latest.current = ctx;
@@ -111,7 +112,7 @@ async function suggestionSources(): Promise<Sources> {
   const jobs = new Map<string, HistJob>(
     orders.map((o) => {
       const v = cars.get(o.vehicleId);
-      return [o.id, { vehicleId: o.vehicleId, customerId: o.customerId, make: v?.make, model: v?.model, complaint: o.complaint }];
+      return [o.id, { vehicleId: o.vehicleId, customerId: o.customerId, make: v?.make, model: v?.model, type: v?.type, complaint: o.complaint }];
     }),
   );
   sources = { at: Date.now(), priceList: templates.flatMap((t) => t.items), items, jobs, templates, rules };
@@ -124,7 +125,8 @@ async function loadSuggestions(ctx: PriceContext): Promise<SuggestionSet> {
   const [bought, sups, settings] = await Promise.all([db.priceBook.where('id').startsWith('paper:').toArray(), db.suppliers.toArray(), getSettings()]);
   const set = buildSuggestions(items, jobs, priceList, ctx);
   // What usually goes together (audit 27/11): the garage's own jobs, then the starter rules.
-  return { ...set, part: withBought(set.part, bought, ctx, settings.defaultMarkupBp, new Map(sups.map((s) => [s.id, s.name]))), together: buildTogether(items, ctx.lang, rules, templates) };
+  // v1.73: a service's own price by the nearest car — the one price a line added from the history takes by itself.
+  return { ...set, part: withBought(set.part, bought, ctx, settings.defaultMarkupBp, new Map(sups.map((s) => [s.id, s.name]))), together: buildTogether(items, ctx.lang, rules, templates), svc: servicePrices(items, jobs, ctx) };
 }
 
 /** Add or edit one line: what was done (or which part), quantity and price; for a part — where it stands. */

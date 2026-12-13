@@ -12,11 +12,13 @@ import type { SuggestionSet } from '../../domain/linePrices';
 import { formatAed } from '../../domain/money';
 import { autoMatches, exactTitle, guessKind, quickMatches, sideOf, typedPrice, type AutoKind } from '../../domain/quickAdd';
 import { matchPartName } from '../../domain/partsVocab';
+import { isService, servicePatch, servicePriceFor, type ServicePrice } from '../../domain/servicePrice';
 import { fromNet, priceFromEntered, rateFor, vatModeOf } from '../../domain/vat';
 import { aiAfterLine, aiOn, aiVoiceLines, type SaidLine } from '../../services/ai';
 import { addItem, addTemplate, ensureLabourLine } from '../../services/estimate';
 import { removeLines, syncStage } from '../../services/flow';
 import type { OrderBundle } from '../../services/orders';
+import { Money } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { useAction, useErrorText, useLang } from '../../ui/hooks';
 import { useLinesRecording } from '../../ui/linesRecording';
@@ -30,9 +32,12 @@ import { forgetSuggestions, type LineKind } from './LineSheet';
  * отменить; цену на этом шаге вводить необязательно»). One field, the keyboard up all along:
  *  - what was typed before comes up as it is typed (domain/quickAdd.ts — both languages, the dictionary; a part's left and
  *    right side as two lines);
- *  - a tap on one adds it at once — without a price (v1.62, the owner: «из шаблона сразу добавляется ещё и цена, а я ещё актуальную
- *    цену не разузнал»): the price is put by «+ Цена», where the history's prices are; «＋ «…»» or the keyboard's key adds what was
- *    typed; a price said («GEAR OIL -- 450», or aloud) is the one price a line takes here;
+ *  - a tap on one adds it at once — a part and the labour charge without a price (v1.62, the owner: «из шаблона сразу добавляется
+ *    ещё и цена, а я ещё актуальную цену не разузнал»): the price is put by «+ Цена», where the history's prices are; a service — at
+ *    its own price by the nearest car (v1.73, «Верни автовставку цены только для сервисов… исходя из типа автомобиля и клиента»:
+ *    domain/servicePrice.ts — this car, the customer's same model, the same model, the customer's and anyone's same kind of car),
+ *    said in its row before the tap and on the job's line after it; «＋ «…»» or the keyboard's key adds what was typed (a service
+ *    the same way); a price said («GEAR OIL -- 450», or aloud) wins over all;
  *  - while the sheet is open the talk around is recorded — a voice note of the job when it closes (ui/linesRecording.ts);
  *  - the kind is switched with one tap above the keyboard; the field is cleared and keeps the keyboard for the next;
  *  - what was added stays in sight with × — taken off at once (to the job's bin, as any draft line).
@@ -120,6 +125,13 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
   const incl = b.settings.pricesIncludeVat;
   /** A price typed after «--», with VAT as the line will show it. */
   const typedGross = (fils: number) => (incl ? fils : fromNet(fils, b.settings.vatRateBp).gross);
+  /**
+   * v1.73: a service's own price by the nearest car — none for a part or the labour charge. `asPart` — the row above the keyboard
+   * or the name says it is a part.
+   */
+  const svcPrice = (titleEn?: string, titleRu?: string, asPart = false): ServicePrice | undefined => (asPart || !isService('labor', titleEn, titleRu) ? undefined : servicePriceFor(suggestions?.svc, titleEn, titleRu));
+  /** As the job's line will show it: per piece, with VAT. */
+  const svcGross = (p: ServicePrice) => p.gross ?? fromNet(p.fils, p.rate ?? b.settings.vatRateBp).gross;
 
   /** `heard` (audit 27/11): a line said aloud — its number and the price said for it. */
   const add = (title: string, forced?: AutoKind, heard?: { qty?: number; priceFils?: number }) => {
@@ -138,10 +150,12 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
       // A name of the history keeps both its languages; a typed one goes where its letters belong.
       const titles = s ? { titleRu: s.titleRu || name, titleEn: s.titleEn || name } : /[а-яё]/i.test(name) ? { titleRu: name } : { titleEn: name };
       // A price typed after «--» — the sale price, as «+ Цена» takes it (with VAT or without, as the line's prices are typed).
-      // The history's price is not taken (v1.62): the line comes without a price until it is put by «+ Цена».
+      // A part's and the labour charge's history price is not taken (v1.62): such a line comes without one until «+ Цена»; a
+      // service — its own price by the nearest car (v1.73).
       const own = heard ? heard.priceFils : said.priceFils;
       const vat = vatModeOf(s ? { vatRateBp: s.rate, unitGrossFils: s.gross } : undefined, incl);
-      const price = own ? { ...priceFromEntered(own, b.settings.vatRateBp, vat), vatRateBp: rateFor(vat, b.settings.vatRateBp) } : {};
+      const svc = own ? undefined : svcPrice(titles.titleEn, titles.titleRu, lineKind === 'part');
+      const price = own ? { ...priceFromEntered(own, b.settings.vatRateBp, vat), vatRateBp: rateFor(vat, b.settings.vatRateBp) } : svc ? servicePatch(svc) : {};
       const item = await addItem(b.order.id, { kind: lineKind, block: 'A', qty: heard?.qty && heard.qty > 1 ? heard.qty : 1, ...titles, ...price, ...(guess && !guess.sure ? { autoKind: true as const } : {}), ...(group ? { group } : {}) });
       // In sight as soon as it is on the job (v1.40.3, the iPhone recording of 03/12: the line showed 0.13 s after Enter,
       // its chip here 0.43 s — it waited for the labour charge's price, read from the whole history).
@@ -218,8 +232,13 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
   const addTpl = (tpl: JobTemplate) => {
     focus();
     return run(async () => {
-      // Without prices (v1.62): neither the history's nor the template's figure — each is put by «+ Цена».
-      const lines = await addTemplate(b.order.id, tpl.id, 'A', 'none', group);
+      // Without prices (v1.62): neither the history's nor the template's figure — each is put by «+ Цена»; a service of it — its
+      // own price by the nearest car (v1.73), else none either.
+      const prices = tpl.items.map((ti) => {
+        const p = ti.kind === 'labor' ? svcPrice(lineName(ti.titleEn ?? ''), lineName(ti.titleRu ?? '')) : undefined;
+        return p ? servicePatch(p) : null;
+      });
+      const lines = await addTemplate(b.order.id, tpl.id, 'A', prices, group);
       await syncStage(b.order.id);
       forgetSuggestions();
       haptic('light');
@@ -296,11 +315,13 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
                 {/* v0.91.7: put right by the dictionary as it was typed; and its kind as the name says it. */}
                 {fixedName && <span className="qa-fixed" data-qa-fixed>{t('qa.fixed')}</span>}
                 {typedGuess && <KindMark kind={typedGuess.kind} unsure={!typedGuess.sure} />}
-                {said.priceFils && (
+                {said.priceFils ? (
                   <Text span className="qa-price tnum" data-typed-price>
                     {formatAed(said.priceFils, uiLang, false)}
                     {!incl && <span className="qa-price-gross">{` = ${formatAed(typedGross(said.priceFils), uiLang, false)}`}</span>}
                   </Text>
+                ) : (
+                  <SvcPriceCell p={svcPrice(typed, undefined, mode === 'part' || (auto && typedGuess?.kind === 'part'))} gross={svcGross} />
                 )}
               </button>
             )}
@@ -310,7 +331,8 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
               const side = sideOf(title);
               const k = auto ? kindOfMatch.get(title) : undefined;
               return (
-                // Names only (v1.62): no price here — the history's prices are in «+ Цена».
+                // Names only (v1.62): no price of a part or the labour charge here — the history's prices are in «+ Цена»; a service's
+                // own price by the nearest car (v1.73) — the one it comes with.
                 <button key={title} type="button" role="option" aria-selected={cursor >= 0 ? matches[cursor] === title : title === exact} data-cursor={matches[cursor] === title || undefined} className="qa-row" data-side={side} onMouseDown={keep} onClick={() => add(title)}>
                   <span className="qa-name">{title}</span>
                   {have.has(title.trim().toUpperCase()) && (
@@ -319,10 +341,12 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
                     </span>
                   )}
                   {k && <KindMark kind={k} />}
-                  {!!said.priceFils && (
+                  {said.priceFils ? (
                     <Text span className="qa-price tnum" data-typed-price>
                       {formatAed(said.priceFils, uiLang, false)}
                     </Text>
+                  ) : (
+                    <SvcPriceCell p={svcPrice(s.titleEn || title, s.titleRu, auto ? k === 'part' : mode === 'part')} gross={svcGross} />
                   )}
                 </button>
               );
@@ -410,6 +434,16 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
         </div>
       </div>
     </Modal>
+  );
+}
+
+/** v1.73: a service's own price in its row (with VAT, as the line will show it) — what a tap puts; where from, on the line after it. */
+function SvcPriceCell({ p, gross }: { p?: ServicePrice; gross: (p: ServicePrice) => number }) {
+  if (!p) return null;
+  return (
+    <Text span className="qa-price tnum" data-svc-price={p.from}>
+      <Money fils={gross(p)} />
+    </Text>
   );
 }
 

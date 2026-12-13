@@ -1108,6 +1108,12 @@ export interface OrderItem {
    */
   costFrom?: { point: string; fils: number; price?: number; at?: string };
   /**
+   * v1.73: a service's price put by itself from the garage's history (domain/servicePrice.ts): the net it put, which car's it is —
+   * this car, the customer's same model (`fleet`), the same model, the customer's same kind of car, the same kind — that car's
+   * model («Camry»), the day and job. Said on the line while its price is this one; typed by hand — gone.
+   */
+  histPrice?: { fils: number; from: 'car' | 'fleet' | 'model' | 'customer' | 'kind'; at: string; car?: string; orderId?: string };
+  /**
    * v1.18: put on the job by the import of a contractor's invoices (domain/contractorImport.ts): which paper (`key` — the
    * contractor and its number: the same paper is not put on twice), its number and day as printed.
    */

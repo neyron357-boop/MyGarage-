@@ -49,6 +49,20 @@ describe('job templates on the job', () => {
     expect(items.map((i) => [i.unitPriceFils, i.unitGrossFils ?? null])).toEqual(items.map(() => [0, null]));
   });
 
+  it('v1.73: a template’s service at its own price by the nearest car, its parts without one (`null`) — not the template’s figure', async () => {
+    const { o } = await job();
+    const tpl = (await db.jobTemplates.toArray()).find((t) => t.code === 'oil_service')!;
+    const histPrice = { fils: 17143, from: 'model' as const, at: '2026-12-06', car: 'Camry', orderId: 'x' };
+    await addTemplate(o.id, tpl.id, 'A', [{ unitPriceFils: 17143, unitGrossFils: 18000, vatRateBp: 500, histPrice }, null, null]);
+    const items = (await db.items.where('orderId').equals(o.id).toArray()).sort(byPosition);
+    const work = items.find((i) => i.kind === 'labor')!;
+    expect([work.unitPriceFils, work.unitGrossFils, work.histPrice]).toEqual([17143, 18000, histPrice]);
+    expect(items.filter((i) => i.kind === 'part').map((i) => [i.unitPriceFils, i.unitGrossFils ?? null, i.histPrice ?? null])).toEqual([
+      [0, null, null],
+      [0, null, null],
+    ]);
+  });
+
   it('a template adds its lines; a price from the history wins over the template’s figure; no second labour charge', async () => {
     const { o } = await job();
     const tpl = (await db.jobTemplates.toArray()).find((t) => t.code === 'oil_service')!;

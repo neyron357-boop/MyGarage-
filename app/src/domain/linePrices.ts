@@ -1,7 +1,8 @@
 import { lineName } from './items';
 import { labourWords, plainLabour } from './labourName';
 import type { TogetherHint } from './together';
-import type { ApprovalState, Lang, PricePoint } from './types';
+import type { ServicePrices } from './servicePrice';
+import type { ApprovalState, Lang, PricePoint, VehicleType } from './types';
 import { withMarkup } from './money';
 
 /*
@@ -48,6 +49,8 @@ export type SuggestionSet = {
   work: Suggestions;
   /** What usually goes with each title (audit 27/11, domain/together.ts) — the history, then the starter rules. */
   together?: Map<string, TogetherHint[]>;
+  /** v1.73: a service's own price by the nearest car (domain/servicePrice.ts) — the one price a line added from here takes. */
+  svc?: ServicePrices;
 };
 
 /** A line of the history, as it is read. */
@@ -62,12 +65,13 @@ export interface HistLine {
   approvalState: ApprovalState;
   createdAt?: string;
 }
-/** Its job: the car, the customer, the car's make and model, the complaint. */
+/** Its job: the car, the customer, the car's make and model (its body — v1.73), the complaint. */
 export interface HistJob {
   vehicleId: string;
   customerId: string;
   make?: string;
   model?: string;
+  type?: VehicleType;
   complaint?: string;
 }
 /** The job the lines are for. */
@@ -78,6 +82,8 @@ export interface PriceContext {
   customerId?: string;
   make?: string;
   model?: string;
+  /** v1.73: the car's body as its card says it (the kind of car of a service's price). */
+  type?: VehicleType;
   complaint?: string;
 }
 export interface PriceListLine {
