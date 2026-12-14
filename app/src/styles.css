@@ -12960,7 +12960,7 @@ button.supplier-papers .supplier-stats {
   color: inherit;
   min-width: 0;
 }
-/* v1.74: a service the parts brought — «2 диска · после FRONT BRAKE PADS»: the same, wrapped inside its fact, never clipped. */
+/* v1.76: a service the parts brought — «2 диска · после FRONT BRAKE PADS»: the same, wrapped inside its fact, never clipped. */
 .line-meta-item:has(> .app-set > .line-follow) {
   white-space: normal;
 }

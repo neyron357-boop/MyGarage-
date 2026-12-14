@@ -60,7 +60,7 @@ export function AiNotices() {
             </button>
           );
         } else if (n.kind === 'follow') {
-          // v1.74: the services the AI said the job's lines need (an alignment, a skimming, the AC's gas) — each and what brought it.
+          // v1.76: the services the AI said the job's lines need (an alignment, a skimming, the AC's gas) — each and what brought it.
           title = t('follow.aiTitle');
           body = (
             <>

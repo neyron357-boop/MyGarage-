@@ -12,7 +12,7 @@ import { settleFollowUps } from './followUps';
 export async function syncLabourNames(orderId: string): Promise<void> {
   // v1.65: as `settleLabour` read them, when it changed nothing — not read again
   let read = await settleLabour(orderId);
-  // v1.74: the services the parts brought follow them (more pads — more discs; the parts gone — they go).
+  // v1.76: the services the parts brought follow them (more pads — more discs; the parts gone — they go).
   if (await settleFollowUps(orderId, read)) read = undefined;
   const [order, items] = read ? [read.order, read.items] : await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray()]);
   // v1.45 (#40): each group's labour charge named by its own parts.

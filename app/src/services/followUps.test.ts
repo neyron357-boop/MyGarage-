@@ -11,7 +11,7 @@ import { saveSettings } from './settings';
 import { aiFollowUps, onAiNotice, setAiTransport, type AiNotice } from './ai';
 
 /*
- * v1.74 — the owner 14/12: «если в заказе… добавляю… позиции, которые связаны с рулевым управлением… alignment… сумма фиксированная,
+ * v1.76 — the owner 14/12: «если в заказе… добавляю… позиции, которые связаны с рулевым управлением… alignment… сумма фиксированная,
  * 100 дирхамов… приложение из позиции сразу определяло… и сразу добавляло»; «если я указываю колодки… диск скимминг… на каждый диск…
  * передние колодки — 2 диска по 30 дирхамов, 60». Every name made up.
  */
@@ -35,7 +35,7 @@ beforeEach(async () => {
   setAiTransport(undefined);
 });
 
-describe('a tie rod end — the wheel alignment comes by itself, 100 AED (v1.74)', () => {
+describe('a tie rod end — the wheel alignment comes by itself, 100 AED (v1.76)', () => {
   it('once, before the labour charge, marked with what brought it; the labour charge still comes', async () => {
     const o = await job();
     await add(o.id, 'TIE ROD END LH');
@@ -120,7 +120,7 @@ describe('a tie rod end — the wheel alignment comes by itself, 100 AED (v1.74)
   });
 });
 
-describe('brake pads — the discs skimmed, 30 AED each (v1.74)', () => {
+describe('brake pads — the discs skimmed, 30 AED each (v1.76)', () => {
   it('front pads — two discs, 60; rear pads too — four; new front discs — the rear two only', async () => {
     const o = await job();
     await add(o.id, 'FRONT BRAKE PADS');
@@ -171,7 +171,7 @@ describe('brake pads — the discs skimmed, 30 AED each (v1.74)', () => {
   });
 });
 
-describe('the AC’s circuit opened — its gas, priced by the history (v1.74)', () => {
+describe('the AC’s circuit opened — its gas, priced by the history (v1.76)', () => {
   it('the nearest car’s price; none — no price', async () => {
     const h = await job('Toyota', 'Camry');
     await addItem(h.id, { kind: 'labor', block: 'A', titleEn: 'AC GAS REFILL', unitPriceFils: 18_000 });
@@ -185,7 +185,7 @@ describe('the AC’s circuit opened — its gas, priced by the history (v1.74)',
   });
 });
 
-describe('the garage’s AI — only a line the rules do not know (v1.74)', () => {
+describe('the garage’s AI — only a line the rules do not know (v1.76)', () => {
   it('asked once for the name; its word adds the service with its mark and a card; «Отменить» takes it off for good', async () => {
     const asked: unknown[] = [];
     setAiTransport(async (path, body) => {

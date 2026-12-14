@@ -181,7 +181,7 @@ describe('lazy flow', () => {
     expect(await restoreFromBin(o.id, bin.map((l) => l.id))).toBe(1);
     const b = (await loadOrderBundle(o.id))!;
     expect(b.order.stage).not.toBe('closed');
-    // v1.74: the pads back bring their discs' skimming (they are on the job again)
+    // v1.76: the pads back bring their discs' skimming (they are on the job again)
     expect(liveLines(b.items).map((i) => i.titleEn)).toEqual(['BRAKE PADS', 'DISC SKIMMING']);
   });
 
@@ -299,7 +299,7 @@ describe('lazy flow', () => {
     const items = await db.items.where('orderId').equals(o.id).toArray();
     expect(items.find((i) => i.id === a.id)).toMatchObject({ approvalState: 'declined' });
     expect(items.find((i) => i.id !== a.id && !i.follow)).toMatchObject({ approvalState: 'draft', titleEn: 'AC COMPRESSOR', unitPriceFils: 68250 });
-    // v1.74: the compressor back on the job — its AC gas with it
+    // v1.76: the compressor back on the job — its AC gas with it
     expect(items.find((i) => i.follow)).toMatchObject({ approvalState: 'draft', titleEn: 'AC GAS REFILL', follow: { id: 'acGas', for: ['AC COMPRESSOR'] } });
   });
 

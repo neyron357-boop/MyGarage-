@@ -297,7 +297,7 @@ describe('the AI through the API', () => {
   });
 });
 
-describe('v1.74: the services a job’s lines need after them — only the lines the app did not know', () => {
+describe('v1.76: the services a job’s lines need after them — only the lines the app did not know', () => {
   it('asks the light model with minimal thinking, names each line’s needs, drops what is not one of them; the same names — not asked again', async () => {
     let asked = '';
     const { f, seen } = fake([

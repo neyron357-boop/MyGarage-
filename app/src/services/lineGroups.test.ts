@@ -50,7 +50,7 @@ describe('v1.45: a job’s groups of lines', () => {
     expect(groupGross(order, all, chosenGroup(order))).toBe(total);
     // The group aside: its quote — its part and its own labour charge, named by its part (no «AFTERMARKET» in it: v0.80).
     const q2 = groupQuote(order, all, g2.id);
-    // v1.74: an option is a job of its own — its pads bring its own discs' skimming
+    // v1.76: an option is a job of its own — its pads bring its own discs' skimming
     expect(q2.map((i) => i.titleEn)).toEqual(['FRONT BRAKE PADS AFTERMARKET', 'DISC SKIMMING', 'LABOUR CHARGES: FRONT BRAKE PADS']);
     expect(groupLines(order, all, chosenGroup(order)).map((i) => i.id)).toContain(pads.id);
     // Its «?» cannot make a line aside count.

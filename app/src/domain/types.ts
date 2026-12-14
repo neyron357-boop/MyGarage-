@@ -51,7 +51,7 @@ export interface Settings {
    */
   labourRates?: Record<string, [number, number, number]>;
   /**
-   * The services a part brings by itself (v1.74, domain/followUps.ts): each off, or the owner's price (fils, as prices are typed) —
+   * The services a part brings by itself (v1.76, domain/followUps.ts): each off, or the owner's price (fils, as prices are typed) —
    * the alignment, the discs' skimming (each disc), the AC's gas. Not here — on, at the rule's price (the gas — the history's).
    */
   followUps?: Partial<Record<'align' | 'skim' | 'acGas', { off?: true; fils?: number }>>;
@@ -540,7 +540,7 @@ export interface Order {
    */
   labourOff?: true;
   /**
-   * The services the app adds by itself taken off this job by hand (v1.74, domain/followUps.ts): not again on it — the alignment,
+   * The services the app adds by itself taken off this job by hand (v1.76, domain/followUps.ts): not again on it — the alignment,
    * the discs' skimming, the AC's gas.
    */
   followOff?: ('align' | 'skim' | 'acGas')[];
@@ -1124,14 +1124,14 @@ export interface OrderItem {
    */
   histPrice?: { fils: number; from: 'car' | 'fleet' | 'model' | 'customer' | 'kind'; at: string; car?: string; orderId?: string };
   /**
-   * v1.74: a service the app added by itself for the job's parts (domain/followUps.ts — the owner: «приложение из позиции сразу
+   * v1.76: a service the app added by itself for the job's parts (domain/followUps.ts — the owner: «приложение из позиции сразу
    * определяло балансировку и сразу добавляло»): which (`id`), the lines that brought it (`for`), the count and the net it put; `ai` —
    * the garage's AI said a line needs it. While its count and price are these, it follows the parts (more pads — more discs; the
    * parts gone — it goes); touched by hand — the person's.
    */
   follow?: { id: 'align' | 'skim' | 'acGas'; for: string[]; qty: number; fils: number; ai?: true };
   /**
-   * v1.74: what the garage's AI said this line needs after it (`needs`), for its name as it was asked (`name`): read with the words'
+   * v1.76: what the garage's AI said this line needs after it (`needs`), for its name as it was asked (`name`): read with the words'
    * own rules (domain/followUps.ts `lineNeeds`); the name changed — asked again.
    */
   followAi?: { name: string; needs: ('align' | 'skimFront' | 'skimRear' | 'acGas')[] };

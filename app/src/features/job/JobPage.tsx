@@ -1026,7 +1026,7 @@ const JobLine = memo(function JobLine({
         </span>
       </AppSet>
     ),
-    // A service the job's parts brought by themselves (v1.74, domain/followUps.ts): after which lines — and, the discs, how many; until
+    // A service the job's parts brought by themselves (v1.76, domain/followUps.ts): after which lines — and, the discs, how many; until
     // a person changes its count or price.
     i.follow && untouchedFollow(i) && (
       <AppSet key="follow" from="history" title={t('follow.title')} ai={!!i.follow.ai}>

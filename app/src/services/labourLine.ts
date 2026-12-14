@@ -112,7 +112,7 @@ export async function usualLabourWords(): Promise<string> {
 // Only work about the job's parts carries their labour (v1.18.4, stress audit Б4: any work typed — a wash, a diagnosis —
 // took the labour charge away, silently): `workOfParts` (domain/labourName.ts).
 /** Any work of the job's own (it was there first: the app adds no labour charge beside it — v0.90). */
-// (Not a service the parts brought by themselves — an alignment, a skimming, v1.74: they are not the labour of the parts.)
+// (Not a service the parts brought by themselves — an alignment, a skimming, v1.76: they are not the labour of the parts.)
 const anyOwnWork = (items: OrderItem[]) => items.some((i) => i.kind === 'labor' && !i.autoKind && !i.outsource && !i.follow && !isCharge(i) && ['draft', 'pending', 'approved'].includes(i.approvalState));
 /** Work about the parts — it takes the app's labour charge off once it is there (v1.18.4, Б4). */
 const ownWork = (items: OrderItem[]) =>
@@ -149,7 +149,7 @@ function linesOfGroup(order: Order, items: OrderItem[], group?: string): OrderIt
  */
 export async function placeLabourLast(orderId: string): Promise<void> {
   const [items, invoices] = await Promise.all([db.items.where('orderId').equals(orderId).toArray(), db.invoices.where('orderId').equals(orderId).toArray()]);
-  // v1.74: the services the parts brought by themselves (an alignment, a skimming) — after the lines, before the labour charge.
+  // v1.76: the services the parts brought by themselves (an alignment, a skimming) — after the lines, before the labour charge.
   if (activeInvoice(invoices) || !items.some((i) => isCharge(i) || !!i.follow)) return;
   const sorted = [...items].sort(byPosition);
   const follows = (i: OrderItem) => !!i.follow && !isCharge(i);

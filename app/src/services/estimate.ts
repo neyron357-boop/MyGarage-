@@ -102,14 +102,14 @@ export async function addItem(orderId: string, input: NewItem): Promise<OrderIte
 export async function ensureLabourLine(orderId: string, group?: string): Promise<OrderItem | undefined> {
   // v1.45 (#40): of the group the lines were added to (each alternative its own labour); none — the job's.
   const added = (await wantsLabour(orderId, group)) ? await addItem(orderId, { kind: 'labor', block: 'A', qty: 1, titleEn: await usualLabourWords(), autoLabour: true, ...(group ? { group } : {}) }) : undefined;
-  // v1.74: the services the parts bring (an alignment, the discs' skimming, the AC's gas) — where a line is added by hand, as the labour.
+  // v1.76: the services the parts bring (an alignment, the discs' skimming, the AC's gas) — where a line is added by hand, as the labour.
   await ensureFollowUps(orderId);
   await placeLabourLast(orderId);
   return added;
 }
 
 /**
- * The services a job's parts bring by themselves (v1.74, domain/followUps.ts — the owner: «если… позиции, которые связаны с рулевым
+ * The services a job's parts bring by themselves (v1.76, domain/followUps.ts — the owner: «если… позиции, которые связаны с рулевым
  * управлением… alignment… сумма фиксированная, 100 дирхамов… приложение из позиции сразу определяло и сразу добавляло»; «колодки… диск
  * скимминг… на каждый диск… 30»): each missing one added (the garage's own name, the owner's price or the history's), the app's own
  * ones put right by the parts. Called where a line is added by hand (with the labour charge), a line renamed, the AI's word heard;

@@ -27,7 +27,7 @@ import { createMyReply } from './myReply.mjs';
  *        /api/ai/trust {day, kinds}       — how the AI's work was taken: taken · undone · edited by kind (v1.48)
  *        /api/ai/answer {lines, texts}, /api/ai/draft {facts, talk, name} — a customer's answer read; a reply drafted (v1.49)
  *        /api/ai/labour {parts, work}, /api/ai/reply {text, quote, asks}, /api/ai/roles {chats} — v0.86, light models
- *        /api/ai/follow {names} — v1.74: which lines need an alignment, a disc skimming, the AC's gas after them
+ *        /api/ai/follow {names} — v1.76: which lines need an alignment, a disc skimming, the AC's gas after them
  *        /api/ai/car {image}              — a car's make and model off a small photo (v0.89)
  *        /api/ai/label {image}            — a stock part off its photo: name, numbers, maker (v1.47.1)
  *        /api/ai/request {texts, image?}  — a customer’s request in WhatsApp: the car and what is asked (v0.90)
@@ -362,7 +362,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
           if (parts[2] === 'story') return send(res, 200, await ai.story(body));
           // v0.86: the labour line said by the parts; a supplier's answer; who chats are.
           if (parts[2] === 'labour') return send(res, 200, await ai.labour(body));
-          // v1.74: the services a job's lines need after them (an alignment, a skimming, the AC's gas) — for lines the app's rules did not know.
+          // v1.76: the services a job's lines need after them (an alignment, a skimming, the AC's gas) — for lines the app's rules did not know.
           if (parts[2] === 'follow') return send(res, 200, await ai.follow(body));
           if (parts[2] === 'reply') return send(res, 200, await ai.reply(body));
           // v1.10.2: where a supplier's words leave each part of a request — the queue of suppliers asked in turn.

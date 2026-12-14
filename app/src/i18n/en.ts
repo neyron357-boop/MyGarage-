@@ -3469,7 +3469,7 @@ export const en: typeof ru = {
     silentSince: 'Silent since {{time}}',
   },
   // v1.66: the labour price list (domain/labourRates.ts, «Настройки → Оплата труда»).
-  // v1.74: the services the parts bring by themselves (an alignment after the steering, the discs skimmed after pads, the AC's gas).
+  // v1.76: the services the parts bring by themselves (an alignment after the steering, the discs skimmed after pads, the AC's gas).
   follow: {
     section: 'Services the parts bring',
     name: { align: 'Wheel alignment', skim: 'Disc skimming', acGas: 'AC gas refill' },

@@ -397,7 +397,7 @@ export async function removeLines(itemIds: string[]): Promise<OrderItem[]> {
     const order = await db.orders.get(orderId);
     if (order) await db.orders.update(orderId, { ...(removed.length ? { removedLines: withRemoved(order, removed, nowIso()) } : {}), ...(labourOff ? { labourOff: true as const } : {}) });
   }
-  // v1.74: a service the parts bring (an alignment, a skimming, the AC's gas) taken off by hand — not added again to this job.
+  // v1.76: a service the parts bring (an alignment, a skimming, the AC's gas) taken off by hand — not added again to this job.
   await noteFollowOff(orderId, items);
   const waiting = items.filter((x) => x.approvalState === 'pending').map((x) => x.id);
   if (waiting.length) await withdrawItems(waiting, { cancel: true });
@@ -434,7 +434,7 @@ export async function restoreLines(items: OrderItem[]): Promise<void> {
   if (!items.length) return;
   for (const i of items) await restoreItem(i);
   const order = await db.orders.get(items[0].orderId);
-  // v1.74: a service taken off with them — wanted again («Отменить» puts the job back as it was); the parts back bring theirs.
+  // v1.76: a service taken off with them — wanted again («Отменить» puts the job back as it was); the parts back bring theirs.
   const back = new Set(items.map((i) => followOfLine(i)).filter(Boolean));
   const followOff = order?.followOff?.filter((id) => !back.has(id));
   if (order && (order.removedLines || followOff?.length !== order.followOff?.length))
@@ -470,7 +470,7 @@ export async function restoreFromBin(orderId: string, ids: string[]): Promise<nu
         await db.items.update(l.id, { restoredAt: now });
       }
     const deleted = back.filter((l) => l.how === 'deleted').map((l) => l.id);
-    // v1.74: a service the parts bring, brought back by hand — wanted on this job after all.
+    // v1.76: a service the parts bring, brought back by hand — wanted on this job after all.
     const wanted = new Set(back.map((l) => followOfLine(l.item)).filter(Boolean));
     const followOff = job.followOff?.filter((id) => !wanted.has(id));
     const offChanged = (followOff?.length ?? 0) !== (job.followOff?.length ?? 0);

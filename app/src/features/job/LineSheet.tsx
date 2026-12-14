@@ -294,7 +294,7 @@ export function LineSheet({
       if (item) {
         await updateItem(item.id, patch);
         if (status && status !== partStateOf(item)) await setProcurement(item.id, { status });
-        // v1.74: renamed — the services its new name brings (an alignment, a skimming, the AC's gas)
+        // v1.76: renamed — the services its new name brings (an alignment, a skimming, the AC's gas)
         await ensureFollowUps(b.order.id);
       } else {
         itemId = (await addItem(b.order.id, { kind: lineKind, block: 'A', ...patch, procurementStatus: status, ...(group ? { group } : {}) })).id;

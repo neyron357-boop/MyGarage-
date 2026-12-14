@@ -1371,7 +1371,7 @@ async function launchBrowser() {
     if (await page.locator('.screen[data-role="top"]').getByText('24680').count()) throw new Error('paid to the owner is not a debt');
   });
   await step('a new price: tapped on the line — agreed in person, or a waiting line back to the price', async () => {
-    // v1.74: brake pads bring a disc skimming by themselves (its own scenario — e2e/v174.cjs); here only the prices of the lines typed.
+    // v1.76: brake pads bring a disc skimming by themselves (its own scenario — e2e/v176.cjs); here only the prices of the lines typed.
     const skimming = (off) => page.evaluate(async (off) => {
       const { saveFollowUps } = await import('/src/services/followUps.ts');
       await saveFollowUps(off ? { skim: { off: true } } : {});

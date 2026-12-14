@@ -44,7 +44,7 @@ export function LabourTab({ s }: { s: Settings }) {
       <Tip icon={IconTool} color="gray" title={t('labourList.tipTitle')}>
         {t('labourList.tip')}
       </Tip>
-      {/* v1.74: the services the parts bring by themselves — an alignment, the discs' skimming, the AC's gas. */}
+      {/* v1.76: the services the parts bring by themselves — an alignment, the discs' skimming, the AC's gas. */}
       <FollowUpsSection s={s} />
       {LABOUR_GROUPS.map((g) => {
         const works = LABOUR_WORKS.filter((w) => w.group === g && !w.hidden);

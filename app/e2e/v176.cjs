@@ -3,7 +3,7 @@ const path = require('path');
 const { chromium } = require('playwright');
 
 /*
- * v1.74 — the owner: «если в позициях присутствует [рулевое управление] — автоматически, чтобы добавляло балансировку, alignment…
+ * v1.76 — the owner: «если в позициях присутствует [рулевое управление] — автоматически, чтобы добавляло балансировку, alignment…
  * сумма фиксированная, 100 дирхамов»; «если я указываю колодки — автоматически диск скимминг… на каждый диск… передние колодки —
  * 2 диска по 30 дирхамов, 60». Every name made up. An iPhone 12 (390×844, touch) and a PC 1440×900:
  * - «Добавить позицию» → «TIE ROD END» — WHEEL ALIGNMENT 100.00 on the job by itself, marked «после TIE ROD END»;
@@ -12,12 +12,12 @@ const { chromium } = require('playwright');
  * - the alignment taken off by hand — not back when another steering part comes;
  * - «Настройки → Оплата труда» — the section «Услуги к деталям» with the three rules; skimming off — the job's line goes;
  * - a PC: the same lines and the marks.
- * Screenshots — test-results/v174/.
+ * Screenshots — test-results/v176/.
  *
- * Usage: start the dev server afresh, then: BASE_URL=http://localhost:5173/ node e2e/v174.cjs
+ * Usage: start the dev server afresh, then: BASE_URL=http://localhost:5173/ node e2e/v176.cjs
  */
 const BASE = process.env.BASE_URL || process.argv[2] || 'http://localhost:5173/';
-const OUT = path.join(__dirname, '..', 'test-results', 'v174');
+const OUT = path.join(__dirname, '..', 'test-results', 'v176');
 fs.mkdirSync(OUT, { recursive: true });
 
 async function launch() {

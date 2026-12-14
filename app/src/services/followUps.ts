@@ -22,7 +22,7 @@ import { netFromGross } from '../domain/vat';
 import { getSettings, saveSettings } from './settings';
 
 /*
- * The services a job's parts bring by themselves (v1.74, domain/followUps.ts — the owner: «позиции, которые связаны с рулевым
+ * The services a job's parts bring by themselves (v1.76, domain/followUps.ts — the owner: «позиции, которые связаны с рулевым
  * управлением… alignment… часто его забываю… приложение из позиции сразу определяло… и сразу добавляло»; «колодки… диск скимминг… на
  * каждый диск»). Added where a line is added by hand (`ensureFollowUps` in services/estimate.ts — with the labour charge); the app's own
  * line follows its parts whenever the lines change (`settleFollowUps` — from `syncLabourNames`): more pads — more discs, the parts gone

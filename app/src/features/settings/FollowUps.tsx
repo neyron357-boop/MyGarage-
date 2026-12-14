@@ -10,7 +10,7 @@ import { useAction, useLang } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
 
 /*
- * «Настройки → Оплата труда» — the services the parts bring by themselves (v1.74, domain/followUps.ts; the owner: «alignment… сумма
+ * «Настройки → Оплата труда» — the services the parts bring by themselves (v1.76, domain/followUps.ts; the owner: «alignment… сумма
  * фиксированная, 100 дирхамов»; «диск скимминг… на каждый диск… 30»): each on or off, its price as prices are typed (the gas — the
  * history's unless the owner says one). A tap — its sheet; saved with «Отменить».
  */
