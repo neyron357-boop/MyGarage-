@@ -1,8 +1,8 @@
-import { Box, Text } from '@mantine/core';
+import { Box, Group, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PaperLine } from '../../domain/types';
-import { List, ListRow } from '../../ui/components';
+import { List, ListRow, Money } from '../../ui/components';
 
 /** Shown whole up to this many; longer — the first five and «Ещё N». */
 const FOLD_AFTER = 6;
@@ -31,10 +31,16 @@ export function PaperLines({ lines }: { lines: readonly PaperLine[] }) {
               </Text>
             }
             right={
-              l.qty !== 1 ? (
-                <Text span size="sm" c="dimmed" className="tnum">
-                  ×{l.qty}
-                </Text>
+              l.qty !== 1 || l.unitFils ? (
+                <Group gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
+                  {l.qty !== 1 && (
+                    <Text span size="sm" c="dimmed" className="tnum">
+                      ×{l.qty}
+                    </Text>
+                  )}
+                  {/* v1.77: the price per piece the receipt printed (kept since — an older receipt's is on its photo) */}
+                  {!!l.unitFils && <Money fils={l.unitFils} bare />}
+                </Group>
               ) : undefined
             }
           />

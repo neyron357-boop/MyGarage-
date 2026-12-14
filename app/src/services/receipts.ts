@@ -275,7 +275,8 @@ export async function scanReceipt(file: File): Promise<ReceiptScan> {
     method: fields.method,
     note: fields.note,
     // What the paper lists — a list of its own in the sheet, not one line of the note (v0.77).
-    lines: fields.items.map((i) => ({ name: i.name, qty: i.qty })),
+    // v1.77: with its price per piece when the paper printed one (the invoices' search says it beside the line).
+    lines: fields.items.map((i) => ({ name: i.name, qty: i.qty, ...(i.unitNetFils ? { unitFils: i.unitNetFils } : {}) })),
     receipt: file,
     // No job (v0.81): the manager picks it in the sheet — and only then may it go to the boss, by hand.
     scanned: true,

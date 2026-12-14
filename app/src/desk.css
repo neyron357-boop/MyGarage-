@@ -3788,3 +3788,10 @@ html.desk .debts-col-head {
 html.desk .debts-col-head[data-current] { background: var(--app-fill); }
 html.desk .debts-col-head:focus-visible { outline: 2px solid var(--mantine-color-text); }
 html.desk .dt .supplier-name-text.dt-main { white-space: normal; }
+
+/* v1.77: the invoice's photo at a found line's start — a row of the PC's size (44), not the phone's square. */
+html.desk .invoice-hit-thumb {
+  width: 40px;
+  height: 40px;
+  margin-block: 4px;
+}

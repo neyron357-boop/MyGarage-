@@ -14745,3 +14745,20 @@ html.desk .wa-mine-send {
   font-size: 15px;
   color: var(--mantine-color-red-4);
 }
+
+/* The invoice a part was bought on, found by its line (v1.77 — features/money/InvoiceSearch.tsx): the paper's photo a square
+   at the row's start (a tap opens it whole), the line as printed with the words found marked. */
+.invoice-hit-thumb {
+  width: 52px;
+  height: 52px;
+  border-radius: 8px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  background: var(--app-press);
+  color: var(--mantine-color-dimmed);
+}
+.invoice-hit-name {
+  overflow-wrap: anywhere;
+}

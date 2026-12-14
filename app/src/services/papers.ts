@@ -496,7 +496,7 @@ export async function paperToExpense(id: string): Promise<{ expenseId: string; u
     supplierId: p.supplierId,
     method: p.method ?? 'cash',
     note: p.invoiceNo ? `#${p.invoiceNo}` : '',
-    lines: (p.lines ?? []).map((l) => ({ name: l.name, qty: l.qty })),
+    lines: (p.lines ?? []).map((l) => ({ name: l.name, qty: l.qty, ...(l.unitFils ? { unitFils: l.unitFils } : {}) })),
     ...(blob ? { receipt: new File([blob], 'supplier-invoice.jpg', { type: blob.type || 'image/jpeg' }) } : {}),
     scanned: true,
     overLimitComment: 'receipt',

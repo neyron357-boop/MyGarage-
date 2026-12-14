@@ -104,7 +104,8 @@ describe('v1.78: a supplier\'s paper and a receipt — their oils and filters', 
       { n: 2, name: 'OIL FILTER SF-7741', role: 'oilFilter', count: 10, partNumber: 'SF-7741', costFils: 2500 },
     ]);
   });
-  it('a receipt\'s lines — names and counts only', () => {
+  it('a receipt\'s lines — names, counts, the price when kept', () => {
     expect(receiptSeen([{ name: 'ATF 1L', qty: 4 }, { name: 'WIPER BLADE', qty: 2 }])).toEqual([{ n: 0, name: 'ATF 1L', role: 'gearOil', count: 4, packL: 1 }]);
+    expect(receiptSeen([{ name: 'COOLANT 5L', qty: 2, unitFils: 3500 }])).toEqual([{ n: 0, name: 'COOLANT 5L', role: 'coolant', count: 2, packL: 5, costFils: 3500 }]);
   });
 });

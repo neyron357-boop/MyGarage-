@@ -1,7 +1,7 @@
 import { ActionIcon, Button, Group, Loader, Modal, SegmentedControl, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
 import { IconBrandWhatsapp, IconCamera, IconHistory, IconMapPin, IconPhone, IconPinFilled, IconPlus, IconStar, IconStarFilled, IconTruck } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db, uid } from '../../db/db';
@@ -14,7 +14,8 @@ import { dayShort, formatDate } from '../../domain/dates';
 import { formatAed } from '../../domain/money';
 import { supplierPaperStats } from '../../services/papers';
 import { suppliersRanked } from '../../services/supplierRank';
-import { askAgain, askAgainText, searchBoughtParts } from '../../services/priceBook';
+import { askAgain, askAgainText, paperIdOf, searchBoughtParts } from '../../services/priceBook';
+import { InvoiceHits, useInvoicePhoto, useInvoiceSearch } from '../money/InvoiceSearch';
 import { waCan } from '../../services/whatsapp';
 import { replyTime, SupplierProfile } from '../whatsapp/WaParts';
 import { StarsPill } from '../job/SupplierAsk';
@@ -22,7 +23,7 @@ import type { Supplier } from '../../domain/types';
 import { supplierChatLink } from '../../domain/supplierBook';
 import { whatsappUrl } from '../../services/messages';
 import { archiveSupplier, saveSupplier, setSupplierCard } from '../../services/parts';
-import { ContactTiles, EmptyState, FormRow, List, ListRow, Money, SearchField, undoToast } from '../../ui/components';
+import { ContactTiles, EmptyState, FormRow, List, ListRow, MediaImage, Money, SearchField, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { typedOnly, useAction, useLang, usePhone, useScreenLiveQuery, useSettings } from '../../ui/hooks';
 import { DataTable, type Column } from '../../ui/DataTable';
@@ -502,13 +503,16 @@ const SupplierRow = memo(function SupplierRow({ s, area, jobs, papers, know, top
  * The parts bought, searched (v1.06, the owner: «в поиске поставщиков любую запчасть из истории инвойсов… передний бампер
  * Toyota Land Cruiser… у этого поставщика уже куплена была… заново могу запрос дать ему для точности»): a part and a car typed —
  * the invoices' lines that fit, this car first: the line as printed, who, for how much (one piece, without VAT), when; a tap —
- * the supplier's card; «Спросить» — the question to it in «Проверить и отправить» (sent only by the manager's tap).
+ * the invoice's photo (v1.77, the owner: «вбиваю позицию… а там карточка поставщика открывается, а не сам конкретный инвойс. Мне
+ * нужна эта фотография»; a price said in WhatsApp, with no paper — the supplier's card, as before); «Спросить» — the question to
+ * it in «Проверить и отправить» (sent only by the manager's tap).
  */
 export function BoughtSearch({ found, onOpen }: { found?: Awaited<ReturnType<typeof searchBoughtParts>>; onOpen: (s: Supplier) => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   const { run } = useAction();
   const settings = useSettings();
+  const photo = useInvoicePhoto();
   if (!found?.hits.length) return null;
   const hits = found.hits.slice(0, 12);
   return (
@@ -521,12 +525,25 @@ export function BoughtSearch({ found, onOpen }: { found?: Awaited<ReturnType<typ
       <List>
         {hits.map(({ point: p, near }) => {
           const sup = found.suppliers.get(p.supplierId ?? '');
+          const paper = found.papers?.get(paperIdOf(p) ?? '');
           return (
             <ListRow
               key={p.id}
-              onClick={sup ? () => onOpen(sup) : undefined}
-              left={<IconHistory size={20} stroke={1.9} color={near >= 2 ? 'var(--mantine-color-teal-6)' : 'var(--app-label-2)'} aria-hidden />}
-              title={<span className="bought-hit-name">{p.name || p.part}</span>}
+              onClick={paper ? () => void photo.open({ source: 'paper', id: paper.id, mediaId: paper.mediaId, seller: sup?.name, date: paper.date }) : sup ? () => onOpen(sup) : undefined}
+              left={
+                paper ? (
+                  <span className="invoice-hit-thumb">
+                    <MediaImage id={paper.mediaId} h="100%" w="100%" radius="sm" />
+                  </span>
+                ) : (
+                  <IconHistory size={20} stroke={1.9} color={near >= 2 ? 'var(--mantine-color-teal-6)' : 'var(--app-label-2)'} aria-hidden />
+                )
+              }
+              title={
+                <span className="bought-hit-name" data-bought-paper={paper?.id}>
+                  {p.name || p.part}
+                </span>
+              }
               subtitle={[p.partNumber ? `№ ${p.partNumber}` : '', sup ? shortSupplier(sup.name) : t('priceBook.someone'), [p.make, p.model].filter(Boolean).join(' ') || t('suppliers.bought.noCar'), `${p.via === 'paper' ? '' : `${t('job.hist.told')} `}${p.at.slice(5, 7)}/${p.at.slice(0, 4)}`, p.kind === 'oem' ? t('priceBook.oem') : ''].filter(Boolean).join(' · ')}
               right={
                 <Group gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
@@ -562,6 +579,7 @@ export function BoughtSearch({ found, onOpen }: { found?: Awaited<ReturnType<typ
           {t('suppliers.bought.more', { n: found.hits.length - hits.length, lang })}
         </Text>
       )}
+      {photo.node}
     </div>
   );
 }
@@ -586,6 +604,13 @@ export function SuppliersTab() {
   const filter = useSupplierFilter(all, seen);
   // v1.06: the parts bought, searched with the same words (a part, a car)
   const bought = useScreenLiveQuery(() => (q.trim().length >= 3 ? searchBoughtParts(q) : Promise.resolve(undefined)), [q]);
+  // v1.77: the other invoices with the part — the expenses' receipts, the papers with no price or no supplier (those above not again)
+  const invoices = useInvoiceSearch(q.trim().length >= 3 ? q : '');
+  const moreInvoices = useMemo(() => {
+    if (!invoices) return undefined;
+    const matches = invoices.matches.filter((m) => !(m.doc.source === 'paper' && bought?.papers.has(m.doc.id)));
+    return { matches, total: invoices.total - (invoices.matches.length - matches.length) };
+  }, [invoices, bought]);
   // Found by its name, makes, what it sells — or its number as said here (050…); by region, make and kind (v0.60).
   const list = (all ?? []).filter((s) => filter.pass(s) && supplierMatches(s, q, s.service ? t('suppliers.contractor') : ''));
   const regionOfS = (s: Supplier) => filter.facts.regions.get(s.id);
@@ -697,6 +722,7 @@ export function SuppliersTab() {
       )}
       {/* v1.06: a part (and a car) searched — who sold it to the garage, for how much, when; asked again in one tap */}
       <BoughtSearch found={bought} onOpen={setEdit} />
+      <InvoiceHits found={moreInvoices} q={q} mt={0} title={bought?.hits.length ? t('invoiceFind.more') : undefined} />
       {all.length > 6 && <SupplierFilters all={all} api={filter} />}
       {all.length === 0 ? (
         <EmptyState icon={IconTruck} title={t('parts.noSuppliers')} />

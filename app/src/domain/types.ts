@@ -1952,6 +1952,11 @@ export interface ExpenseCategory {
 export interface PaperLine {
   name: string;
   qty: number;
+  /**
+   * One piece's price without VAT, as the paper printed it (v1.77: kept from the receipt's reading — the search of the invoices
+   * says it beside the line; a receipt recorded before has none, its photo has it).
+   */
+  unitFils?: number;
 }
 
 export interface Expense {

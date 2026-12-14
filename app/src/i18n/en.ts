@@ -611,6 +611,17 @@ export const en: typeof ru = {
   lineOff: { title: 'Discount', amount: 'Amount', amountLabel: 'Discount, AED', none: 'none' },
   ask: { title: 'Suppliers', parts: 'Parts', who: 'To', search: 'Find a supplier', noParts: 'No parts', noSuppliers: 'Nobody found', send: 'Send · {{n}}', noWa: 'WhatsApp is not linked', sent: 'Sent to suppliers: {{n}}', queuedReview: 'Check and send · {{n}}', best: 'Best · {{n}}', textTitle: 'The request', noNumber: 'No number: {{names}}', noWaFor: 'Not sent — no WhatsApp: {{names}}. Enter a working number on the supplier’s card.', used: 'used', answersFor: '{{make}} · answered {{n}}', replies: 'answers in ~{{time}}', top: 'Main', soldFor: 'Bought {{part}} for {{model}}', sold: 'Bought: {{part}}', asked: 'Already asked', askedAt: 'asked {{when}}', answered: 'answered', noAnswer: 'no answer yet', inReview: 'waiting in “Check and send”', goesAt: 'goes {{when}}', newOf: '{{n}} new', onlyNew: 'Only the new ones go · {{n}}', again: 'Will be sent again', sendAgain: 'Send again · {{n}}', already: 'Already asked — not sent again: {{names}}', partAsked: 'asked {{n}}', saidNo: 'Out of stock · {{part}} · {{when}}', aiPicking: 'AI is picking', aiPicked: 'Picked by AI', aiWhy: 'AI: {{why}}' },
   // v1.05: the multi-scanner of the suppliers' old invoices.
+  // v1.77: the invoice a part was bought on, found by its line — its photo at once
+  invoiceFind: {
+    title: 'On invoices',
+    more: 'More on invoices and receipts',
+    receipt: 'expense receipt',
+    paper: 'Invoice',
+    expense: 'Expense',
+    all: 'All {{n}}',
+    search: 'A part on the invoices…',
+    none: 'No invoice with this item',
+  },
   papers: {
     short: 'Invoices',
     title: 'Supplier invoices',

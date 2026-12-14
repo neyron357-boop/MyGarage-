@@ -627,6 +627,17 @@ export const ru = {
   ask: { title: 'Поставщики', parts: 'Детали', who: 'Кому', search: 'Найти поставщика', noParts: 'Нет деталей', noSuppliers: 'Никого не нашлось', send: 'Отправить · {{n}}', noWa: 'WhatsApp не подключён', sent: 'Отправлено поставщикам: {{n}}', queuedReview: 'Проверьте и отправьте · {{n}}', best: 'Лучшие · {{n}}', textTitle: 'Текст заявки', noNumber: 'Без номера: {{names}}', noWaFor: 'Не отправлено — нет WhatsApp: {{names}}. Впишите рабочий номер в карточке поставщика.', used: 'б/у', answersFor: '{{make}} · ответил {{n}}', replies: 'отвечает за ~{{time}}', top: 'Главный', soldFor: 'Брали {{part}} для {{model}}', sold: 'Брали: {{part}}', asked: 'Уже спрошены', askedAt: 'спрошен {{when}}', answered: 'ответил', noAnswer: 'ждём ответа', inReview: 'ждёт в «Проверить и отправить»', goesAt: 'уйдёт {{when}}', newOf: 'новых {{n}}', onlyNew: 'Уйдут только новые · {{n}}', again: 'Отправим ещё раз', sendAgain: 'Отправить ещё раз · {{n}}', already: 'Уже спрошены — повторно не отправлено: {{names}}', partAsked: 'спрошено у {{n}}', saidNo: 'Нет в наличии · {{part}} · {{when}}', aiPicking: 'ИИ подбирает', aiPicked: 'Выбрал ИИ', aiWhy: 'ИИ: {{why}}' },
   // v0.91.7: прайс-лист — цены из ответов поставщиков.
   // v1.05: мультисканер старых инвойсов поставщиков.
+  // v1.77: the invoice a part was bought on, found by its line — its photo at once
+  invoiceFind: {
+    title: 'В инвойсах',
+    more: 'Ещё в инвойсах и чеках',
+    receipt: 'чек расхода',
+    paper: 'Инвойс',
+    expense: 'Расход',
+    all: 'Все {{n}}',
+    search: 'Деталь в инвойсах…',
+    none: 'Нет инвойсов с такой позицией',
+  },
   papers: {
     short: 'Инвойсы',
     title: 'Инвойсы поставщиков',

@@ -193,7 +193,7 @@ export function paperSeen(lines: PaperItem[] | undefined): (ShelfSeen & { n: num
   return out;
 }
 
-/** A receipt's lines (an expense's: names and counts) that are oils, fluids or filters. */
+/** A receipt's lines (an expense's: names, counts, the price when kept) that are oils, fluids or filters. */
 export function receiptSeen(lines: PaperLine[] | undefined): (ShelfSeen & { n: number })[] {
   const out: (ShelfSeen & { n: number })[] = [];
   (lines ?? []).forEach((l, n) => {
@@ -202,7 +202,8 @@ export function receiptSeen(lines: PaperLine[] | undefined): (ShelfSeen & { n: n
     const name = lineName(l.name);
     const packL = inLitres(role) ? packOf(l.name) : undefined;
     const grade = inLitres(role) ? gradeOf(l.name) : undefined;
-    out.push({ n, name, role, count: l.qty > 0 ? l.qty : 1, ...(grade ? { grade } : {}), ...(packL ? { packL } : {}) });
+    // its price as printed (v1.77 keeps it): the can's or the piece's cost, without VAT
+    out.push({ n, name, role, count: l.qty > 0 ? l.qty : 1, ...(grade ? { grade } : {}), ...(packL ? { packL } : {}), ...(l.unitFils ? { costFils: l.unitFils } : {}) });
   });
   return out;
 }

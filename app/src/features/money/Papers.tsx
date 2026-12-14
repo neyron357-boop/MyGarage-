@@ -20,6 +20,7 @@ import { useAction, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { LiveCamera } from '../../ui/LiveCamera';
 import { useMoreRows } from '../../ui/moreRows';
 import { PaperImage, PaperViewer } from '../../ui/PaperImage';
+import { InvoiceHits, useInvoiceSearch } from './InvoiceSearch';
 import { SupplierSheet } from '../parts/Suppliers';
 import { ShelfIntake } from '../parts/ShelfIntake';
 import { paperSeen } from '../../domain/shelfRead';
@@ -43,6 +44,16 @@ export function PapersPage() {
   const supplierId = params.get('supplier') || undefined;
   const view = useCalmQuery(['papers', 'suppliers', 'priceBook'], () => loadPapers(supplierId), [supplierId], 1500);
   const [filter, setFilter] = useState<Filter>('all');
+  // v1.77 (the owner: «по позициям я нашел этот инвойс, сразу открыл фотографию»): a part typed — the invoices with it (the
+  // expenses' receipts too), a tap — the photo; a supplier's papers — only its.
+  const [q, setQ] = useState('');
+  const searched = useInvoiceSearch(q);
+  const found = useMemo(() => {
+    if (!searched || !supplierId) return searched;
+    const matches = searched.matches.filter((m) => m.doc.supplierId === supplierId);
+    return { matches, total: matches.length };
+  }, [searched, supplierId]);
+  const searching = q.trim().length >= 2;
   const [cam, setCam] = useState(false);
   const [shot, setShot] = useState(0);
   const pick = useRef<HTMLInputElement>(null);
@@ -130,7 +141,14 @@ export function PapersPage() {
             {t('papers.photos')}
           </Button>
         </SimpleGrid>
-        {c.all > 0 && (
+        <SearchField value={q} onChange={setQ} placeholder={t('invoiceFind.search')} />
+        {searching && (
+          <>
+            <InvoiceHits found={found} q={q} max={30} mt={0} />
+            {found && !found.total && <EmptyState icon={IconFileText} title={t('invoiceFind.none')} />}
+          </>
+        )}
+        {!searching && c.all > 0 && (
           <div className="chip-row" role="radiogroup" aria-label={t('papers.title')}>
             {(['all', 'look', 'twin', 'failed'] as const)
               .filter((f) => f === 'all' || c[f] > 0)
@@ -142,12 +160,12 @@ export function PapersPage() {
               ))}
           </div>
         )}
-        {filter === 'failed' && c.failed > 0 && (
+        {!searching && filter === 'failed' && c.failed > 0 && (
           <Button variant="light" leftSection={<IconRefresh size={18} />} onClick={() => void rereadFailed()} data-papers-reread>
             {t('papers.readAgainAll', { n: c.failed })}
           </Button>
         )}
-        {!c.all ? (
+        {searching ? null : !c.all ? (
           <EmptyState icon={IconFileText} title={t(phone ? 'papers.empty' : 'papers.emptyDesk')} />
         ) : (
           <List>
