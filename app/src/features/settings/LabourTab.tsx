@@ -8,6 +8,7 @@ import { saveLabourRates } from '../../services/labourLine';
 import { List, ListRow, MoneyInput, Section, Tip, undoToast } from '../../ui/components';
 import { useAction } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
+import { FollowUpsSection } from './FollowUps';
 
 /*
  * Settings → Labour (v1.66, the owner 10/12: «разработать прайс лист оплаты труда за что сколько… и умную вставку цен в оплаты
@@ -43,6 +44,8 @@ export function LabourTab({ s }: { s: Settings }) {
       <Tip icon={IconTool} color="gray" title={t('labourList.tipTitle')}>
         {t('labourList.tip')}
       </Tip>
+      {/* v1.74: the services the parts bring by themselves — an alignment, the discs' skimming, the AC's gas. */}
+      <FollowUpsSection s={s} />
       {LABOUR_GROUPS.map((g) => {
         const works = LABOUR_WORKS.filter((w) => w.group === g && !w.hidden);
         if (!works.length) return null;

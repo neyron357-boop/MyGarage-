@@ -18,7 +18,8 @@ async function job(make = 'Nissan', model = 'Altima') {
   return checkIn({ plate: { emirate: 'DXB', code: 'V', number: String(Math.floor(Math.random() * 90000) + 10000) }, make, model, name: '', phone: '', docLanguage: 'en', complaint: '', arrivedNow: true });
 }
 const lines = async (orderId: string) => (await db.items.where('orderId').equals(orderId).toArray()).sort(byPosition);
-const charge = async (orderId: string) => (await lines(orderId)).find((i) => i.kind === 'labor');
+// (not a service the parts bring by themselves — v1.74: a skimming, an alignment)
+const charge = async (orderId: string) => (await lines(orderId)).find((i) => i.kind === 'labor' && !i.follow);
 
 beforeEach(async () => {
   db.close();

@@ -59,6 +59,15 @@ export function AiNotices() {
               {[`№${n.number}`, n.car, when && `${when.day || t('common.today')} ${when.time}`].filter(Boolean).join(' · ')}
             </button>
           );
+        } else if (n.kind === 'follow') {
+          // v1.74: the services the AI said the job's lines need (an alignment, a skimming, the AC's gas) — each and what brought it.
+          title = t('follow.aiTitle');
+          body = (
+            <>
+              <span className="ai-toast-main">{n.lines.map((l) => (l.qty > 1 ? `${l.title} × ${l.qty}` : l.title)).join(' · ')}</span>
+              <span className="ai-toast-sub">{t('follow.for', { what: [...new Set(n.lines.flatMap((l) => l.for))].join(', ') })}</span>
+            </>
+          );
         } else if (n.kind === 'name' || n.kind === 'detail') {
           title = n.kind === 'detail' ? t('ai.detailTitle') : t('ai.nameTitle');
           body = (

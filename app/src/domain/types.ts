@@ -50,6 +50,11 @@ export interface Settings {
    * pickup or van · a truck, bus or premium car. A work not here — the list's.
    */
   labourRates?: Record<string, [number, number, number]>;
+  /**
+   * The services a part brings by itself (v1.74, domain/followUps.ts): each off, or the owner's price (fils, as prices are typed) —
+   * the alignment, the discs' skimming (each disc), the AC's gas. Not here — on, at the rule's price (the gas — the history's).
+   */
+  followUps?: Partial<Record<'align' | 'skim' | 'acGas', { off?: true; fils?: number }>>;
   defaultNoCallLimitFils: number;
   prepaymentThresholdFils: number;
   estimateValidityDays: number;
@@ -534,6 +539,11 @@ export interface Order {
    * Its labour charge taken off by hand (v0.90, #70): the app does not add one again to this job by itself.
    */
   labourOff?: true;
+  /**
+   * The services the app adds by itself taken off this job by hand (v1.74, domain/followUps.ts): not again on it — the alignment,
+   * the discs' skimming, the AC's gas.
+   */
+  followOff?: ('align' | 'skim' | 'acGas')[];
   /**
    * The quote's options kept on the job (v0.90, the owner's note #72: «подготовить разные версии сметы и отправлять клиенту
    * и сохранять эти версии… с этой деталью и без неё… копии деталей и оригиналы»): which of its lines each one has — the
@@ -1113,6 +1123,18 @@ export interface OrderItem {
    * model («Camry»), the day and job. Said on the line while its price is this one; typed by hand — gone.
    */
   histPrice?: { fils: number; from: 'car' | 'fleet' | 'model' | 'customer' | 'kind'; at: string; car?: string; orderId?: string };
+  /**
+   * v1.74: a service the app added by itself for the job's parts (domain/followUps.ts — the owner: «приложение из позиции сразу
+   * определяло балансировку и сразу добавляло»): which (`id`), the lines that brought it (`for`), the count and the net it put; `ai` —
+   * the garage's AI said a line needs it. While its count and price are these, it follows the parts (more pads — more discs; the
+   * parts gone — it goes); touched by hand — the person's.
+   */
+  follow?: { id: 'align' | 'skim' | 'acGas'; for: string[]; qty: number; fils: number; ai?: true };
+  /**
+   * v1.74: what the garage's AI said this line needs after it (`needs`), for its name as it was asked (`name`): read with the words'
+   * own rules (domain/followUps.ts `lineNeeds`); the name changed — asked again.
+   */
+  followAi?: { name: string; needs: ('align' | 'skimFront' | 'skimRear' | 'acGas')[] };
   /**
    * v1.18: put on the job by the import of a contractor's invoices (domain/contractorImport.ts): which paper (`key` — the
    * contractor and its number: the same paper is not put on twice), its number and day as printed.

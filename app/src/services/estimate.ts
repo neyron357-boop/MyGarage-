@@ -43,6 +43,7 @@ import { tidyDetail } from '../domain/lineDetail';
 import { lineChangeOf } from '../domain/jobHistory';
 import { bySections, newLinePlace, sectionsOf } from '../domain/lineGroups';
 import { aiTrust } from './aiTrust';
+import { followLine, followStepsOf, settleFollowUps } from './followUps';
 
 export type NewItem = Partial<OrderItem> & Pick<OrderItem, 'kind' | 'block'>;
 
@@ -101,7 +102,39 @@ export async function addItem(orderId: string, input: NewItem): Promise<OrderIte
 export async function ensureLabourLine(orderId: string, group?: string): Promise<OrderItem | undefined> {
   // v1.45 (#40): of the group the lines were added to (each alternative its own labour); none — the job's.
   const added = (await wantsLabour(orderId, group)) ? await addItem(orderId, { kind: 'labor', block: 'A', qty: 1, titleEn: await usualLabourWords(), autoLabour: true, ...(group ? { group } : {}) }) : undefined;
+  // v1.74: the services the parts bring (an alignment, the discs' skimming, the AC's gas) — where a line is added by hand, as the labour.
+  await ensureFollowUps(orderId);
   await placeLabourLast(orderId);
+  return added;
+}
+
+/**
+ * The services a job's parts bring by themselves (v1.74, domain/followUps.ts — the owner: «если… позиции, которые связаны с рулевым
+ * управлением… alignment… сумма фиксированная, 100 дирхамов… приложение из позиции сразу определяло и сразу добавляло»; «колодки… диск
+ * скимминг… на каждый диск… 30»): each missing one added (the garage's own name, the owner's price or the history's), the app's own
+ * ones put right by the parts. Called where a line is added by hand (with the labour charge), a line renamed, the AI's word heard;
+ * the documents carried over, the demo and the services' own work do not. Returns the lines added.
+ */
+export async function ensureFollowUps(orderId: string): Promise<OrderItem[]> {
+  const now = await followStepsOf(orderId);
+  if (!now) return [];
+  const added: OrderItem[] = [];
+  for (const s of now.steps) {
+    if (s.do !== 'add') continue;
+    // The app's own taken into the bin when its parts went (not by hand): the same line back, counted as the parts are now.
+    const order = (await db.orders.get(orderId)) ?? now.order;
+    const binned = order.removedLines?.find((r) => r.item.follow?.id === s.want.id && r.item.approvalState === 'draft' && (r.item.group ?? '') === (s.want.group ?? ''));
+    if (binned?.item.follow) {
+      const item: OrderItem = { ...binned.item, qty: s.want.qty, follow: { ...binned.item.follow, qty: s.want.qty, for: s.want.causes } };
+      await db.transaction('rw', db.items, db.orders, async () => {
+        if (!(await db.items.get(item.id))) await db.items.add(item);
+        await db.orders.update(orderId, { removedLines: (order.removedLines ?? []).filter((r) => r.item.id !== item.id) });
+      });
+      added.push(item);
+    } else added.push(await addItem(orderId, await followLine(order, s.want)));
+  }
+  // (each add settles the rest; what is left — the counts of the app's own)
+  if (!added.length) await settleFollowUps(orderId);
   return added;
 }
 

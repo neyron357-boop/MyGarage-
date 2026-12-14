@@ -3469,6 +3469,32 @@ export const en: typeof ru = {
     silentSince: 'Silent since {{time}}',
   },
   // v1.66: the labour price list (domain/labourRates.ts, «Настройки → Оплата труда»).
+  // v1.74: the services the parts bring by themselves (an alignment after the steering, the discs skimmed after pads, the AC's gas).
+  follow: {
+    section: 'Services the parts bring',
+    name: { align: 'Wheel alignment', skim: 'Disc skimming', acGas: 'AC gas refill' },
+    when: {
+      align: 'Tie rods, rack ends, rack, arms, ball joints, struts',
+      skim: 'Brake pads · each disc',
+      acGas: 'Compressor, condenser, evaporator, AC pipes',
+    },
+    perDisc: '{{price}} · disc',
+    byHistory: 'by history',
+    off: 'Off',
+    auto: 'Add by itself',
+    price: 'Price',
+    priceDisc: 'Price per disc',
+    saved: '{{name}}: saved',
+    turnedOff: '{{name}}: off',
+    title: 'Added by itself — these parts need the service. Take it off — it does not come back on this job',
+    after: 'after {{what}}',
+    discs_one: '{{count}} disc',
+    discs_few: '{{count}} discs',
+    discs_many: '{{count}} discs',
+    discs_other: '{{count}} discs',
+    aiTitle: 'The AI added a service',
+    for: 'after: {{what}}',
+  },
   labourList: {
     cls: { car: 'Sedan, hatchback', suv: 'SUV, pickup, van', big: 'Truck, bus, premium' },
     short: { car: 'Sedan', suv: 'SUV', big: 'Heavy' },

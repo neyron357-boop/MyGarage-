@@ -98,6 +98,7 @@ import { AppError } from '../../services/errors';
 import { debtPdf, invoicePdf, openPdf, quotationPdf, versionPdf } from '../../services/documents';
 import { addItem, ensureLabourLine, quoteAgain, updateItem } from '../../services/estimate';
 import { onLabourGone } from '../../services/labourLine';
+import { untouched as untouchedFollow } from '../../domain/followUps';
 import { onAnswerMoved } from '../../services/waAsk';
 import { NotGoneRows } from '../whatsapp/NotGone';
 import { undoLeave } from '../../services/flow';
@@ -1022,6 +1023,15 @@ const JobLine = memo(function JobLine({
       <AppSet key="svc-history" from="history" title={t('appSet.svcTitle')}>
         <span className="svc-history" data-svc-history={i.histPrice.from}>
           {svcFromWords(i.histPrice, t)}
+        </span>
+      </AppSet>
+    ),
+    // A service the job's parts brought by themselves (v1.74, domain/followUps.ts): after which lines — and, the discs, how many; until
+    // a person changes its count or price.
+    i.follow && untouchedFollow(i) && (
+      <AppSet key="follow" from="history" title={t('follow.title')} ai={!!i.follow.ai}>
+        <span className="line-follow" data-follow={i.follow.id}>
+          {[i.follow.id === 'skim' ? t('follow.discs', { count: i.qty }) : '', t('follow.after', { what: i.follow.for.join(', ') })].filter(Boolean).join(' · ')}
         </span>
       </AppSet>
     ),

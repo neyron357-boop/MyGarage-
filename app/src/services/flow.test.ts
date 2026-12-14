@@ -181,7 +181,8 @@ describe('lazy flow', () => {
     expect(await restoreFromBin(o.id, bin.map((l) => l.id))).toBe(1);
     const b = (await loadOrderBundle(o.id))!;
     expect(b.order.stage).not.toBe('closed');
-    expect(liveLines(b.items).map((i) => i.titleEn)).toEqual(['BRAKE PADS']);
+    // v1.74: the pads back bring their discs' skimming (they are on the job again)
+    expect(liveLines(b.items).map((i) => i.titleEn)).toEqual(['BRAKE PADS', 'DISC SKIMMING']);
   });
 
   it('"refused" the rest: what was agreed before is still to be invoiced', async () => {
@@ -297,7 +298,9 @@ describe('lazy flow', () => {
     expect((await db.orders.get(o.id))!.stage).not.toBe('closed');
     const items = await db.items.where('orderId').equals(o.id).toArray();
     expect(items.find((i) => i.id === a.id)).toMatchObject({ approvalState: 'declined' });
-    expect(items.find((i) => i.id !== a.id)).toMatchObject({ approvalState: 'draft', titleEn: 'AC COMPRESSOR', unitPriceFils: 68250 });
+    expect(items.find((i) => i.id !== a.id && !i.follow)).toMatchObject({ approvalState: 'draft', titleEn: 'AC COMPRESSOR', unitPriceFils: 68250 });
+    // v1.74: the compressor back on the job — its AC gas with it
+    expect(items.find((i) => i.follow)).toMatchObject({ approvalState: 'draft', titleEn: 'AC GAS REFILL', follow: { id: 'acGas', for: ['AC COMPRESSOR'] } });
   });
 
   it('puts a line’s quantity right in any state before the invoice; its price said for both stops the asking (v0.70)', async () => {

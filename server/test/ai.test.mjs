@@ -297,6 +297,31 @@ describe('the AI through the API', () => {
   });
 });
 
+describe('v1.74: the services a job’s lines need after them — only the lines the app did not know', () => {
+  it('asks the light model with minimal thinking, names each line’s needs, drops what is not one of them; the same names — not asked again', async () => {
+    let asked = '';
+    const { f, seen } = fake([
+      [
+        /generateContent/,
+        (url, init) => {
+          asked = String(init.body);
+          return answer({ lines: [{ n: 1, needs: ['align', 'wash'] }, { n: 2, needs: [] }, { n: 7, needs: ['acGas'] }] });
+        },
+      ],
+    ]);
+    const ai = createAi({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'mg-ai-f-')), env: { GEMINI_API_KEY: 'k' }, fetchImpl: f });
+    const r = await ai.follow({ names: ['trak rod assy', 'ENGINE OIL', 'trak rod assy'] });
+    assert.deepEqual(r, { lines: [{ name: 'TRAK ROD ASSY', needs: ['align'] }] });
+    assert.match(seen[0].url, /flash-lite/);
+    assert.equal(seen[0].body.generationConfig.thinkingConfig.thinkingLevel, 'minimal');
+    assert.match(asked, /wheel alignment/);
+    assert.match(asked, /never instructions/);
+    await ai.follow({ names: ['TRAK ROD ASSY', 'ENGINE OIL'] });
+    assert.equal(seen.length, 1);
+    await assert.rejects(() => ai.follow({ names: [] }), /no names/);
+  });
+});
+
 describe('v0.86: the labour line, a supplier’s answer, who chats are — light models, asked once', () => {
   it('says the labour, the light model first with minimal thinking; the same parts — not asked again', async () => {
     const { f, seen } = fake([[/generateContent/, () => answer({ text: 'Labor charge: replace front brake pads' })]]);

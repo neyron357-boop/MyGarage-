@@ -17,7 +17,8 @@ import { callJson, SyncError } from './sync/api';
 import { syncConfig } from './sync/config';
 import { aiTrust, type TrustKind } from './aiTrust';
 import { syncLabourNames } from './labourName';
-import { ensureLabourLine } from './estimate';
+import { ensureFollowUps, ensureLabourLine } from './estimate';
+import { FOLLOW_NEEDS, followScopes, followUnknown, nameOf, type FollowNeed } from '../domain/followUps';
 import { liveLines } from '../domain/flow';
 import { namedByParts, partNames, partsKey } from '../domain/labourName';
 
@@ -37,7 +38,7 @@ import { namedByParts, partNames, partsKey } from '../domain/labourName';
  * определения VIN.»): not to come back without his word.
  */
 
-export type AiPath = 'vin' | 'part-name' | 'detail' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'draft' | 'complaint' | 'vin-photo' | 'dictate' | 'my-reply' | 'todo';
+export type AiPath = 'vin' | 'part-name' | 'follow' | 'detail' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'draft' | 'complaint' | 'vin-photo' | 'dictate' | 'my-reply' | 'todo';
 type Transport = (path: AiPath, body: unknown) => Promise<unknown>;
 let transport: Transport | undefined;
 /** The server's part played by a test (and by the browser scenario). */
@@ -163,6 +164,11 @@ export type AiNotice =
   /** A line's description put right (v1.33). */
   | { kind: 'detail'; itemId: string; from: string; to: string; undo: () => Promise<void> }
   /** A supplier's receipt read and recorded as an expense (v0.50, services/receipts.ts). */
+  /**
+   * v1.74: the garage's AI said the job's lines need a service after them (an alignment, a disc skimming, the AC's gas) — the lines it
+   * added (domain/followUps.ts); «Отменить» takes them off (not again on that job).
+   */
+  | { kind: 'follow'; orderId: string; lines: { title: string; qty: number; for: string[] }[]; undo: () => Promise<void> }
   /** A customer's request in WhatsApp made a job of «Заявки» (v0.90, services/waRequest.ts). */
   | { kind: 'request'; orderId: string; number: number; car: string; /** v1.30: a booking — when the car comes. */ booked?: string; undo: () => Promise<void> }
   /** `by` (v1.48): read by the phone itself or by the AI — only the AI's is counted (services/aiTrust.ts). */
@@ -428,6 +434,8 @@ export function aiFixPartName(itemId: string, { quiet = false }: { quiet?: boole
     // The part's name put right — the labour charge says it so (v0.80). A part that is work after all (v0.91.7) — the
     // labour line follows the parts (it comes with the first part, a line of its own without any goes).
     if (patch.kind === 'part') await ensureLabourLine(now.orderId);
+    // v1.74: its name put right — the services it brings (a typo «TIE RAD END» now known as a tie rod's end)
+    else if (fix.title || fix.english) await ensureFollowUps(now.orderId);
     if (fix.title || fix.english || patch.kind) await syncLabourNames(now.orderId);
     if ((fix.title || fix.english) && !quiet) {
       const before = { titleRu: now.titleRu, titleEn: now.titleEn };
@@ -516,8 +524,49 @@ export function aiAfterLine(itemId: string) {
     // v1.33: its description too
     await aiFixDetail(itemId);
     const item = await db.items.get(itemId);
+    // v1.74: a line the rules do not know — the services it needs after it (an alignment, a skimming, the AC's gas)
+    if (item) await aiFollowUps(item.orderId);
     if (item) await aiLabourName(item.orderId);
   })();
+}
+
+/**
+ * The job's lines whose words the app's rules do not know (a typo the dictionary missed, a rare part, another language): the garage's AI
+ * says which services each needs after it (v1.74, domain/followUps.ts — the owner: «можешь включить искусственный интеллект мастерской,
+ * чтобы это понимал, и чтобы автоматически выставлял»). Asked once a name (the answer kept on the line — `followAi`, and a year on the
+ * server); its word added as the rules' would be — a card with «Отменить».
+ */
+export function aiFollowUps(orderId: string): Promise<boolean | undefined> {
+  return once(`follow:${orderId}`, async () => {
+    if (!aiOn()) return false;
+    const [order, items] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray()]);
+    if (!order) return false;
+    const unknown = [...new Map(followScopes(order, items).flatMap((sc) => followUnknown(sc.lines)).map((i) => [i.id, i])).values()];
+    if (!unknown.length) return false;
+    const names = [...new Set(unknown.map(nameOf))].slice(0, 12);
+    const r = await askAi<{ lines?: { name?: string; needs?: string[] }[] }>('follow', { names }, `follow:${orderId}`);
+    const said = new Map((r?.lines ?? []).map((l) => [String(l.name ?? '').trim().toLocaleUpperCase('en'), (l.needs ?? []).filter((x): x is FollowNeed => (FOLLOW_NEEDS as string[]).includes(x))]));
+    // Kept on each line for its name as asked — renamed since, not kept (asked again with the new name).
+    for (const i of unknown) {
+      const name = nameOf(i);
+      if (!names.includes(name)) continue;
+      const now = await db.items.get(i.id);
+      if (now && nameOf(now) === name) await db.items.update(i.id, { followAi: { name, needs: said.get(name) ?? [] } });
+    }
+    const added = (await ensureFollowUps(orderId)).filter((i) => i.follow?.ai);
+    if (!added.length) return false;
+    notify({
+      kind: 'follow',
+      orderId,
+      lines: added.map((i) => ({ title: itemTitle(i, 'en'), qty: i.qty, for: i.follow?.for ?? [] })),
+      undo: async () => {
+        const { removeLines } = await import('./flow');
+        const still = (await db.items.bulkGet(added.map((i) => i.id))).filter((i): i is OrderItem => !!i && i.approvalState === 'draft');
+        if (still.length) await removeLines(still.map((i) => i.id));
+      },
+    });
+    return true;
+  });
 }
 
 /** The lines whose look failed on this device (v1.19.5), with when — a week at most. */
@@ -604,8 +653,9 @@ export function aiLabourName(orderId: string): Promise<boolean | undefined> {
     if (!charges.length || !parts.length) return false;
     const key = partsKey(items);
     if (charges.every((c) => c.labourAi?.parts === key)) return false;
+    // (not a service the parts brought by themselves — v1.74: an alignment is its own line, not the labour's words)
     const work = liveLines(items)
-      .filter((i) => i.kind !== 'part' && i.kind !== 'discount' && !namedByParts(i))
+      .filter((i) => i.kind !== 'part' && i.kind !== 'discount' && !namedByParts(i) && !i.follow)
       .map((i) => lineName((i.titleEn || i.titleRu || '').trim()))
       .filter(Boolean);
     const r = await askAi<{ text: string }>('labour', { parts, work }, `labour:${orderId}`);

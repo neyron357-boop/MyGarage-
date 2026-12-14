@@ -1371,6 +1371,12 @@ async function launchBrowser() {
     if (await page.locator('.screen[data-role="top"]').getByText('24680').count()) throw new Error('paid to the owner is not a debt');
   });
   await step('a new price: tapped on the line — agreed in person, or a waiting line back to the price', async () => {
+    // v1.74: brake pads bring a disc skimming by themselves (its own scenario — e2e/v174.cjs); here only the prices of the lines typed.
+    const skimming = (off) => page.evaluate(async (off) => {
+      const { saveFollowUps } = await import('/src/services/followUps.ts');
+      await saveFollowUps(off ? { skim: { off: true } } : {});
+    }, off);
+    await skimming(true);
     await page.goto(BASE + '#/orders/new');
     await page.getByLabel('Номер').fill('14142');
     await page.getByRole('button', { name: 'Принять', exact: true }).click();
@@ -1438,6 +1444,7 @@ async function launchBrowser() {
     // (the whole quote, v1.51: the 200 agreed + the new price 70)
     await page.getByRole('button', { name: 'Клиенту · 270.00 AED' }).waitFor();
     await shot('35c-price-back-to-send', true);
+    await skimming(false);
   });
   await step('v0.7: due time, notes, offers, return terms, work outside, mechanic, report', async () => {
     await page.goto(BASE + '#/orders/new');

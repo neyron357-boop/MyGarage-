@@ -6,6 +6,7 @@ import { consentOf, jobStatus, type HoldReason, type JobStatus } from '../domain
 import { discountBase, discountLines, grossOf } from '../domain/discount';
 import { activeInvoice, canAmendInvoice } from '../domain/invoice';
 import { asideFixes } from '../domain/lineGroups';
+import { followOfLine } from '../domain/followUps';
 import { byPosition, canReprice, isAwaitingClient, itemAmounts, unitGrossPrice } from '../domain/items';
 import { canCloseUnpaid, canReopen, checkTransition, partsReady, reopenStage } from '../domain/stages';
 import type { DecisionVia, Order, OrderItem, SendVia, Stage } from '../domain/types';
@@ -14,7 +15,8 @@ import { syncLabourNames } from './labourName';
 import { isCharge } from './labourLine';
 import { AppError } from './errors';
 import { assertJobOpen } from './monthLock';
-import { agreeNewPrice, recordDecisions, removeItem, restoreItem, sendVersion, setDone, updateItem, withdrawItems } from './estimate';
+import { agreeNewPrice, ensureFollowUps, recordDecisions, removeItem, restoreItem, sendVersion, setDone, updateItem, withdrawItems } from './estimate';
+import { noteFollowOff } from './followUps';
 import { createDebt, issueCreditNote } from './money';
 import { bundleAmountDue, changeStage, loadOrderBundle, logEvent, stageContext, type OrderBundle } from './orders';
 
@@ -395,6 +397,8 @@ export async function removeLines(itemIds: string[]): Promise<OrderItem[]> {
     const order = await db.orders.get(orderId);
     if (order) await db.orders.update(orderId, { ...(removed.length ? { removedLines: withRemoved(order, removed, nowIso()) } : {}), ...(labourOff ? { labourOff: true as const } : {}) });
   }
+  // v1.74: a service the parts bring (an alignment, a skimming, the AC's gas) taken off by hand — not added again to this job.
+  await noteFollowOff(orderId, items);
   const waiting = items.filter((x) => x.approvalState === 'pending').map((x) => x.id);
   if (waiting.length) await withdrawItems(waiting, { cancel: true });
   for (const i of items.filter((x) => x.approvalState === 'approved')) await dropLine(i.id);
@@ -430,9 +434,14 @@ export async function restoreLines(items: OrderItem[]): Promise<void> {
   if (!items.length) return;
   for (const i of items) await restoreItem(i);
   const order = await db.orders.get(items[0].orderId);
-  if (order?.removedLines) await db.orders.update(order.id, { removedLines: withoutRemoved(order, items.map((i) => i.id)) });
+  // v1.74: a service taken off with them — wanted again («Отменить» puts the job back as it was); the parts back bring theirs.
+  const back = new Set(items.map((i) => followOfLine(i)).filter(Boolean));
+  const followOff = order?.followOff?.filter((id) => !back.has(id));
+  if (order && (order.removedLines || followOff?.length !== order.followOff?.length))
+    await db.orders.update(order.id, { ...(order.removedLines ? { removedLines: withoutRemoved(order, items.map((i) => i.id)) } : {}), ...(followOff?.length !== order.followOff?.length ? { followOff: followOff?.length ? followOff : undefined } : {}) });
   await syncDiscount(items[0].orderId);
   await syncLabourNames(items[0].orderId);
+  await ensureFollowUps(items[0].orderId);
   await syncStage(items[0].orderId);
 }
 
@@ -461,10 +470,15 @@ export async function restoreFromBin(orderId: string, ids: string[]): Promise<nu
         await db.items.update(l.id, { restoredAt: now });
       }
     const deleted = back.filter((l) => l.how === 'deleted').map((l) => l.id);
-    if (deleted.length) await db.orders.update(orderId, { removedLines: withoutRemoved(job, deleted) });
+    // v1.74: a service the parts bring, brought back by hand — wanted on this job after all.
+    const wanted = new Set(back.map((l) => followOfLine(l.item)).filter(Boolean));
+    const followOff = job.followOff?.filter((id) => !wanted.has(id));
+    const offChanged = (followOff?.length ?? 0) !== (job.followOff?.length ?? 0);
+    if (deleted.length || offChanged) await db.orders.update(orderId, { ...(deleted.length ? { removedLines: withoutRemoved(job, deleted) } : {}), ...(offChanged ? { followOff: followOff?.length ? followOff : undefined } : {}) });
   });
   await syncDiscount(orderId);
   await syncLabourNames(orderId);
+  await ensureFollowUps(orderId);
   await syncStage(orderId);
   return back.length;
 }

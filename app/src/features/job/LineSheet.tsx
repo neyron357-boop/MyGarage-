@@ -18,7 +18,7 @@ import { aiAfterLine } from '../../services/ai';
 import { AiMark, YandexButton } from '../ai/Ai';
 import { LineMedia } from './LineMedia';
 import { VinCatalogsRow } from './VinCatalogs';
-import { addItem, ensureLabourLine, setLinePhotos, updateItem } from '../../services/estimate';
+import { addItem, ensureFollowUps, ensureLabourLine, setLinePhotos, updateItem } from '../../services/estimate';
 import { setUnconfirmed, syncStage } from '../../services/flow';
 import { offerWhen, optionsText } from '../../services/messages';
 import type { OrderBundle } from '../../services/orders';
@@ -294,6 +294,8 @@ export function LineSheet({
       if (item) {
         await updateItem(item.id, patch);
         if (status && status !== partStateOf(item)) await setProcurement(item.id, { status });
+        // v1.74: renamed — the services its new name brings (an alignment, a skimming, the AC's gas)
+        await ensureFollowUps(b.order.id);
       } else {
         itemId = (await addItem(b.order.id, { kind: lineKind, block: 'A', ...patch, procurementStatus: status, ...(group ? { group } : {}) })).id;
         // A job's first part brings its labour charge (v0.90, #70); it stays last of the lines.
