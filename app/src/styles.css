@@ -1147,6 +1147,11 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   color: var(--mantine-color-text);
   margin: 0 4px 8px;
 }
+/* v1.74: the AI's mark beside a heading (a supplier's makes read off its card) — apart from its word. */
+.group-title > .ai-mark {
+  margin-left: 6px;
+  vertical-align: -2px;
+}
 /* A count beside a heading ("Today 4"): a small capsule. */
 .group-title .count {
   display: inline-grid;
@@ -4970,6 +4975,13 @@ html.kb .screen-bottom > .sticky-bar {
   background: rgba(255, 255, 255, 0.18);
   cursor: pointer;
 }
+/* v1.74: a longer word («Без оборота») on a narrow phone wraps inside its column, never under the shutter */
+.cam-done {
+  max-width: 100%;
+  line-height: 1.15;
+  text-align: center;
+  text-wrap: balance;
+}
 .cam-done:active {
   transform: scale(0.95);
 }
@@ -5152,6 +5164,45 @@ html.kb .screen-bottom > .sticky-bar {
   50% {
     opacity: 1;
   }
+}
+
+/* A business card's frame while the camera is aimed (v1.74): a card-shaped frame, the world around it dimmed; above it — which
+   side now («1 / 2 · Лицевая сторона», then the back). Nothing glows, nothing moves under the finger. */
+.card-cam {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.card-cam-frame {
+  width: min(84%, 520px);
+  aspect-ratio: 1.586;
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  border-radius: 14px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.32);
+}
+.card-cam-step {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 1;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  color: #fff;
+  background: rgba(28, 28, 30, 0.82);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  animation: mg-fade-in var(--dur-2) ease both;
+}
+.card-cam-n {
+  opacity: 0.72;
 }
 
 /* ---------- Photo viewer ---------- */
@@ -13997,10 +14048,26 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
 .stock-name > .ai-mark {
   flex-shrink: 0;
 }
-.stock-ai-label {
+.stock-ai-label,
+.supplier-ai-label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+/* v1.74: the AI reading a supplier's business card — one quiet line at the top of its sheet until the fields fill. */
+.card-reading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: var(--radius-group);
+  background: var(--app-card);
+  color: var(--app-label-2);
+  font-size: 15px;
+}
+.suppliers-card-row > .mantine-Button-root {
+  width: 100%;
 }
 [data-stock-kinds] .chip .ai-mark {
   margin-left: 6px;

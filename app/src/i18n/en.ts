@@ -3127,6 +3127,14 @@ export const en: typeof ru = {
     offList: '{{name}} — off the list',
     cardShot: 'Photograph a business card',
     cardShotDesk: 'Add a business card',
+    cardCam: { title: 'Business card', front: 'Front side', back: 'Back side', noBack: 'No back side' },
+    cardReading: 'The AI is reading the card',
+    cardFilled: 'Filled from the card',
+    cardAdded: '{{name}} — added from the card',
+    cardNotRead: 'Could not read the card — shoot it closer',
+    byAi: 'Read by the AI',
+    numbers: 'Numbers',
+    address: 'Address',
     // v0.68: the list and the diagrams without the part numbers — the shop finds the right one.
     // v0.71: new and used apart; suppliers marked right from the list.
     rating: 'Rating',

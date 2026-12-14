@@ -343,6 +343,20 @@ Numbers as numbers; never invent a value the paper does not show. ${DATA}`,
   label: () =>
     `A photo a car garage in the UAE took of a spare part it keeps in stock: the part itself, its box, or the label or sticker on it. Read what is printed; say only what is plainly seen.
 isPart: a car part, its box or its label is the main thing in the photo. name: the part's usual English invoice name in capitals, in full words, with front/rear and left/right when printed or plainly seen — from the label's words, else from what the part plainly is; "" if you cannot tell. partNumbers: every part number printed on it — the maker's own first, then OEM or cross-reference numbers — each exactly as printed; never a barcode's digits, a date, a size, a quantity, a batch or lot number, a price or a phone number; [] if none. brand: the part's maker as printed or on its logo; "" if none. kind: "oem" — the car maker's own part (genuine, original, the car maker's name and logo on the box), "aftermarket" — another maker's part, "" when the photo does not show which. make and model: the car the part is for, only when printed on it; "" otherwise. confidence 0..1 that the name and the numbers are read right.`,
+  // v1.74 (the owner: «камеру с искусственным интеллектом, которая по фото визитки добавляет поставщика… снял переднюю часть
+  // визитки и заднюю часть, и ИИ автоматически создал карточку поставщика»): a supplier's business card, both sides at once.
+  // No business, person or make named as an example (a model gives an example back, v0.88).
+  card: () =>
+    `Photos of one business card a car garage in the UAE was given by a supplier: Picture 1 is its front, Picture 2 (when there is one) its back. Read both sides together, exactly as printed; say only what is plainly printed or shown.
+isCard: a business card (or a shop's sticker or leaflet with its contacts) is the main thing in the photos.
+name: the business's own name — the company or shop, not the person — in English as printed; when it is printed only in Arabic, its usual English (Latin letters) form; "" if none. nameAr: the business's name in Arabic letters as printed, "" if none.
+person: the contact person's name as printed, "" if none; role: their title as printed ("" if none).
+phones: every phone number printed, each {number — exactly as printed, with its country or area code when printed; label — "whatsapp" (a WhatsApp sign or word beside it), "mobile", "tel" (a landline), "fax" or "other"}; [] if none. Never a TRN, a licence, a PO box or a part number as a phone.
+email, website ("" if none). address: where the shop is, in a few English words as printed — shop or building number, street, area, city ("" if none). emirate: "Dubai", "Sharjah", "Abu Dhabi", "Ajman", "Umm Al Quwain", "Ras Al Khaimah" or "Fujairah" when printed or plain from the address, "" otherwise.
+makes: the car makes the card names or shows logos of (the maker's name as usually written in English); [] if none. parts: what it sells or does, in a few plain English words as the card says them, lower case, comma-separated ("" if not said). condition: "used" when it sells used, second-hand or scrap parts; "new" when it says new or genuine parts only; "both" when it says both; "" when the card does not say.
+service: true when it is a workshop or contractor that does work on cars (painting, body work, machining, towing, AC, electrics, upholstery, tyre fitting, recovery) rather than a shop that sells parts.
+trn: the UAE TRN (15 digits) when printed, "" otherwise.
+confidence 0..1 that the name and the phone numbers are read right. Never invent what is not printed. ${DATA}`,
 };
 
 /** The JSON a model wrote (in a ```json fence or around words, when it could not be held to a schema). */
@@ -1146,6 +1160,49 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
             required: ['isPart', 'name', 'partNumbers', 'brand', 'kind', 'confidence'],
           },
           { kind: 'label', images: [{ type, data }], thinking: 'minimal', timeout: 45_000 },
+        );
+        return { ...value, by: model };
+      });
+    },
+
+    /**
+     * A supplier's business card (v1.74): both sides in one question (Picture 1 — the front, Picture 2 — the back). The app sends
+     * each ~1800 px (the small print of numbers stays legible); every digit of a number counts — the stronger models first, a
+     * little thinking, a person waits at the sheet (the next model beside a silent one). The same two photos never twice. The app
+     * takes only what it can check (app/src/domain/supplierCard.ts): numbers that are numbers, a make the catalogue knows, and
+     * only into what is empty.
+     */
+    async card({ images } = {}) {
+      const pics = (Array.isArray(images) ? images : []).slice(0, 2).map((p) => picOf(p));
+      if (!pics.length) throw httpError(400, 'no picture');
+      const hash = createHash('sha256');
+      for (const p of pics) hash.update(p.data).update('|');
+      return cached(`card:1:${hash.digest('hex')}`, 'card', async () => {
+        const { value, model } = await json(
+          P.card(),
+          {
+            type: 'object',
+            properties: {
+              isCard: { type: 'boolean' },
+              name: { type: 'string' },
+              nameAr: { type: 'string' },
+              person: { type: 'string' },
+              role: { type: 'string' },
+              phones: { type: 'array', items: { type: 'object', properties: { number: { type: 'string' }, label: { type: 'string', enum: ['whatsapp', 'mobile', 'tel', 'fax', 'other'] } }, required: ['number', 'label'] } },
+              email: { type: 'string' },
+              website: { type: 'string' },
+              address: { type: 'string' },
+              emirate: { type: 'string' },
+              makes: { type: 'array', items: { type: 'string' } },
+              parts: { type: 'string' },
+              condition: { type: 'string', enum: ['new', 'used', 'both', ''] },
+              service: { type: 'boolean' },
+              trn: { type: 'string' },
+              confidence: { type: 'number' },
+            },
+            required: ['isCard', 'name', 'phones', 'confidence'],
+          },
+          { kind: 'card', images: pics, models: RECEIPT_MODELS, thinking: 'low', timeout: 60_000, maxOut: 2048, hedge: hedgeMs * 2 },
         );
         return { ...value, by: model };
       });

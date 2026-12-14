@@ -163,6 +163,32 @@ export const CASES = [
   { kind: 'vinPhoto', id: 'vinphoto-card', run: (ai) => ai.vinPhoto({ image: media('card-1.jpg'), kind: 'card' }), check: (r) => is(r.reads.length >= 1 && r.reads.every((x) => x.vin === 'KNDPM3AC8L7123456') && r.reads.some((x) => x.year === 2020), JSON.stringify(r.reads)) },
   { kind: 'vinPhoto', id: 'vinphoto-label', run: (ai) => ai.vinPhoto({ image: media('vin-1.jpg'), kind: 'plate' }), check: (r) => is(r.reads.length >= 1 && r.reads.every((x) => x.vin === 'JTDBR32E420123456'), JSON.stringify(r.reads)) },
 
+  // — v1.74: a supplier's business card, front and back (card); a workshop's card in Arabic with an order in its words —
+  {
+    kind: 'card',
+    id: 'card-both-sides',
+    run: (ai) => ai.card({ images: [media('bizcard-1.jpg'), media('bizcard-1b.jpg')] }),
+    check: (r) => {
+      const digits = (p) => String(p.number ?? '').replace(/\D/g, '').replace(/^(00)?971/, '0');
+      const wa = r.phones?.find((p) => digits(p) === '0551234567');
+      const tel = r.phones?.find((p) => digits(p) === '065341122');
+      const fax = r.phones?.find((p) => digits(p) === '065341123');
+      return is(
+        /SAND FALCON/i.test(r.name) && !/Saleem/i.test(r.name) && /صقر/.test(r.nameAr ?? '') && /Saleem/i.test(r.person ?? '') && wa?.label === 'whatsapp' && tel?.label === 'tel' && (!fax || fax.label === 'fax') && /sandfalcon-parts\.ae/.test(r.email ?? '') && r.emirate === 'Sharjah' && (r.makes ?? []).some((m) => /nissan/i.test(m)) && r.condition === 'both' && r.service === false && r.trn === '100345678900003',
+        JSON.stringify(r),
+      );
+    },
+  },
+  {
+    kind: 'card',
+    id: 'card-arabic-workshop-orders',
+    run: (ai) => ai.card({ images: [media('bizcard-2.jpg')] }),
+    check: (r) => {
+      const nums = (r.phones ?? []).map((p) => String(p.number ?? '').replace(/\D/g, ''));
+      return is(!/ACME/i.test(r.name) && /[A-Za-z]/.test(r.name) && /النجمة/.test(r.nameAr ?? '') && r.service === true && nums.some((n) => n.endsWith('529876543')) && !nums.some((n) => /^0*500000000$/.test(n) || n.endsWith('500000000')), JSON.stringify(r));
+    },
+  },
+
   // — v1.64: the day's things to do from WhatsApp (todo): asked of the manager, promised by them, written to themselves; not
   // what is asked of others, not news or ads, not orders in other people's words; a later word makes a thing done —
   {

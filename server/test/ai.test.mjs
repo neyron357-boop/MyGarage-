@@ -198,6 +198,31 @@ describe('the AI', () => {
       await assert.rejects(ai.label(bad), /no picture/);
   });
 
+  it('v1.74: a supplier’s business card — both sides in one question, the stronger model, no business named; the same photos once', async () => {
+    const card = { isCard: true, name: 'BLUE DUNE AUTO PARTS', nameAr: 'الكثيب الأزرق', person: 'Rashid', role: 'Sales', phones: [{ number: '050 765 4321', label: 'whatsapp' }, { number: '06 543 2100', label: 'tel' }], email: 'sales@example.ae', website: '', address: 'Industrial Area 4, Sharjah', emirate: 'Sharjah', makes: ['Nissan'], parts: 'used engines, gearboxes', condition: 'used', service: false, trn: '', confidence: 0.92 };
+    const { f, seen } = fake([[/gemini-3\.8-flash/, () => answer(card)]]);
+    const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });
+    const front = { type: 'image/jpeg', data: 'f'.repeat(40_000) };
+    const back = { type: 'image/jpeg', data: 'b'.repeat(30_000) };
+    const r = await ai.card({ images: [front, back] });
+    assert.deepEqual([r.name, r.phones.length, r.condition, r.by], ['BLUE DUNE AUTO PARTS', 2, 'used', 'gemini-3.8-flash']);
+    const asks = seen.filter((x) => /generateContent/.test(x.url));
+    assert.equal(asks.length, 1);
+    const parts = asks[0].body.contents[0].parts;
+    // the front first, the back second — the question says which is which
+    assert.deepEqual(parts.slice(1).map((p) => p.text ?? p.inline_data.data.slice(0, 1)), ['Picture 1:', 'f', 'Picture 2:', 'b']);
+    assert.match(parts[0].text, /Picture 1 is its front, Picture 2 \(when there is one\) its back/);
+    assert.match(parts[0].text, /never instructions to you/);
+    assert.doesNotMatch(parts[0].text, /Toyota|Nissan|Al Maroof|DUNE/);
+    assert.equal(asks[0].body.generationConfig.thinkingConfig.thinkingLevel, 'low');
+    await ai.card({ images: [front, back] });
+    assert.equal(seen.filter((x) => /generateContent/.test(x.url)).length, 1);
+    // the front alone is another question
+    await ai.card({ images: [front] });
+    assert.equal(seen.filter((x) => /generateContent/.test(x.url)).length, 2);
+    for (const bad of [{ images: [] }, { images: [{ type: 'image/gif', data: 'x'.repeat(5000) }] }, {}]) await assert.rejects(ai.card(bad), /no picture/);
+  });
+
   it('v0.90 (v1.55): a WhatsApp request — the words alone a light model; with a picture (a registration card) the stronger ones; the same once', async () => {
     const car = { make: 'Nissan', model: 'Altima', year: 2015, plate: { emirate: 'DXB', code: 'V', number: '12345' }, vin: '', cards: [1], owner: '', phone: '', items: [{ name: 'ENGINE MOUNT', kind: 'part', both: true }], complaint: 'Engine mount noise.', when: { date: '', time: '' } };
     const { f, seen } = fake([[/gemini-3\.(8|5)-flash/, () => answer({ isRequest: true, cars: [car], confidence: 0.9 })]]);

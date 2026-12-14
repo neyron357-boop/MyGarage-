@@ -344,6 +344,12 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
           ai.allow(device.id);
           return send(res, 200, await ai.label(body));
         }
+        // v1.74: a supplier's business card — its front and back, two pictures of ~1800 px, up to 12 MB.
+        if (req.method === 'POST' && parts[2] === 'card') {
+          const body = await readJson(req, 12 * 1024 * 1024);
+          ai.allow(device.id);
+          return send(res, 200, await ai.card(body));
+        }
         if (req.method === 'POST') {
           // A receipt comes as a picture (v0.50): up to 8 MB; the other questions are a few lines.
           const body = await readJson(req, parts[2] === 'receipt' ? 8 * 1024 * 1024 : parts[2] === 'car' ? 2 * 1024 * 1024 : parts[2] === 'request' ? 10 * 1024 * 1024 : parts[2] === 'lines' || parts[2] === 'complaint' || parts[2] === 'dictate' ? 6 * 1024 * 1024 : parts[2] === 'group' || parts[2] === 'client' || parts[2] === 'story' || parts[2] === 'todo' ? 256 * 1024 : parts[2] === 'suppliers' || parts[2] === 'my-reply' ? 64 * 1024 : 16 * 1024);

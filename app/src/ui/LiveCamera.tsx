@@ -33,7 +33,13 @@ export function LiveCamera({
    * One after another (v1.05, the suppliers' paper invoices): each shot goes to `onShot` and the camera stays; the phone's
    * photos — many at once; «Готово» (with how many so far) closes it.
    */
-  burst?: { count: number };
+  burst?: {
+    count: number;
+    /** v1.74 (a business card — its front, its back): this many taken — the camera closes by itself. */
+    max?: number;
+    /** What «Готово» says (v1.74: «Без оборота» once the front is taken). */
+    doneLabel?: string;
+  };
   /**
    * «Фото · Видео» (v1.22, the owner: «быстрые снимки… мультиснимок, а также видео»): the shutter records a video with its sound
    * (the microphone asked when the first one starts; refused — a video without sound), a tap again stops it; each video goes to
@@ -148,6 +154,13 @@ export function LiveCamera({
     [onClose, stop, release],
   );
   finishRef.current = finish;
+  // v1.74: as many as asked for — gone by itself, the last flash seen first.
+  const full = !!burst?.max && burst.count >= burst.max;
+  useEffect(() => {
+    if (!full) return;
+    const id = window.setTimeout(() => finishRef.current(), 260);
+    return () => window.clearTimeout(id);
+  }, [full]);
 
   /**
    * Gone with a photo: the camera's step in the history first (Back from what comes next is the screen under it, not
@@ -358,10 +371,11 @@ export function LiveCamera({
           </button>
         )}
         <div className="cam-side cam-side-end">
-          {burst && (
+          {/* v1.74: a set number to take (a card's two sides) — nothing taken yet, only × closes */}
+          {burst && !(burst.max && !burst.count) && (
             <button type="button" className="cam-done" onClick={() => finish()} data-cam-done={burst.count}>
-              {t('camera.done')}
-              {burst.count > 0 && <span className="cam-done-n tnum">{burst.count}</span>}
+              {burst.doneLabel ?? t('camera.done')}
+              {burst.count > 0 && !burst.doneLabel && <span className="cam-done-n tnum">{burst.count}</span>}
             </button>
           )}
         </div>

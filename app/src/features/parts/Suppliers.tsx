@@ -1,4 +1,5 @@
 import { ActionIcon, Button, Group, Loader, Modal, SegmentedControl, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
 import { IconBrandWhatsapp, IconCamera, IconHistory, IconMapPin, IconPhone, IconPinFilled, IconPlus, IconStar, IconStarFilled, IconTruck } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
@@ -8,7 +9,8 @@ import { db, uid } from '../../db/db';
 import { CAR_MAKES, canonicalMake, POPULAR_MAKES } from '../../domain/carCatalog';
 import { ORIGINS, originsOf, type Origin } from '../../domain/carOrigin';
 import { formatPhone, normalizePhone } from '../../domain/phone';
-import { alreadyInBase, cardName, phonesInText, shortSupplier, supplierMatches } from '../../domain/suppliers';
+import { alreadyInBase, shortSupplier, supplierMatches } from '../../domain/suppliers';
+import { cardFill, cardTwin, type CardField, type CardRead } from '../../domain/supplierCard';
 import { starsOf, useOf, type SupplierKnow } from '../../domain/supplierRank';
 import { dayShort, formatDate } from '../../domain/dates';
 import { formatAed } from '../../domain/money';
@@ -22,6 +24,11 @@ import type { Supplier } from '../../domain/types';
 import { supplierChatLink } from '../../domain/supplierBook';
 import { whatsappUrl } from '../../services/messages';
 import { archiveSupplier, saveSupplier, setSupplierCard } from '../../services/parts';
+import { aiOn } from '../../services/ai';
+import { aiTrust } from '../../services/aiTrust';
+import { addCardSupplier, forgetCardSupplier, readSupplierCard, type CardBy } from '../../services/supplierCard';
+import { AiMark } from '../ai/Ai';
+import { CardCamera } from './SupplierCard';
 import { ContactTiles, EmptyState, FormRow, List, ListRow, Money, SearchField, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { typedOnly, useAction, useLang, usePhone, useScreenLiveQuery, useSettings } from '../../ui/hooks';
@@ -41,6 +48,14 @@ import { Autocomplete } from '@mantine/core';
  * notes. Adding one (v0.24): the card photographed reads its number (and its name) by itself — several numbers are
  * offered as chips; one already in the base (the same number, the same name) is offered instead of a second one;
  * the number is kept as E.164. An existing one has its WhatsApp, Telegram and call on top.
+ *
+ * v1.74 (the owner: «камеру с ИИ, которая по фото визитки добавляет поставщика… снял переднюю часть визитки и заднюю часть, и ИИ
+ * автоматически создал карточку поставщика»): the card — its front and back, the app's camera on the phone — is read by the
+ * garage's AI (services/supplierCard.ts): the name (and in Arabic), every number (its WhatsApp first; the rest — chips to pick
+ * the main one), the address, the makes, what it sells, new or used, a contractor, the person, the TRN and the e-mail — into
+ * the empty fields only, its mark by each, «Отменить». Opened by the Suppliers tab's own camera (`autoSave`), a new one sure
+ * and not in the base is saved at once — the sheet stays on it to put right, «Отменить» takes it back. No AI — the phone reads
+ * the numbers and the name, as before; nothing saved by itself.
  */
 export function SupplierSheet({
   supplier,
@@ -48,6 +63,8 @@ export function SupplierSheet({
   opened = true,
   onSaved,
   onExisting,
+  cardSides,
+  autoSave,
 }: {
   supplier: Partial<Supplier> | null;
   onClose: () => void;
@@ -56,6 +73,10 @@ export function SupplierSheet({
   onSaved?: (s: Supplier) => void;
   /** The one already in the base tapped instead (else it opens here). */
   onExisting?: (s: Supplier) => void;
+  /** v1.74: the card's sides just taken (front first) — read as the sheet opens. */
+  cardSides?: File[];
+  /** v1.74: a new one read off its card by the AI, sure and not in the base — saved at once (the Suppliers tab's camera). */
+  autoSave?: boolean;
 }) {
   const { t } = useTranslation();
   // v1.70 (PC audit Г7): a PC adds the card's photo from a file — «Добавить визитку».
@@ -66,8 +87,23 @@ export function SupplierSheet({
   const [kept, setKept] = useState<string[]>([]);
   const [fresh, setFresh] = useState<{ id: string; file: File; src: string }[]>([]);
   const [reading, setReading] = useState(false);
-  const [found, setFound] = useState<string[]>([]);
+  /** v1.74: the fields the card filled by the AI (its mark beside them, until typed over). */
+  const [byAi, setByAi] = useState<CardField[]>([]);
+  /** v1.74: the card's camera (front, back) on the phone. */
+  const [cam, setCam] = useState(false);
   const all = useLiveQuery(() => db.suppliers.toArray(), []);
+  // What the sheet holds now — a card's read lands on what is there when it comes, not on what was there when it was taken.
+  const now = useRef(v);
+  now.current = v;
+  const freshNow = useRef(fresh);
+  freshNow.current = fresh;
+  /** Which opening of the sheet a read belongs to: one that comes back after the sheet closed or turned to another — dropped. */
+  const opening = useRef(0);
+  /** The card read last (a twin opened instead is filled by it too); an AI field typed over (counted once, at «Сохранить»). */
+  const lastRead = useRef<{ read: CardRead; by: CardBy } | undefined>(undefined);
+  const editedAi = useRef(false);
+  const allNow = useRef(all);
+  allNow.current = all;
   // What was bought from it (v0.38): its jobs, parts, returns, the last time — on its card.
   const ranked = useLiveQuery(() => (supplier?.id ? suppliersRanked() : undefined), [supplier?.id]);
   const use = supplier?.id && ranked ? useOf(ranked.use, supplier.id) : undefined;
@@ -76,16 +112,42 @@ export function SupplierSheet({
   const addCard = useRef<(files: File[]) => void>(() => undefined);
   const cardPick = usePhotoPick((files) => addCard.current(files));
   useEffect(() => {
+    opening.current++;
     // Its number as it is read out: «+971 50 765 4321» (kept as E.164).
-    setV(supplier?.phone ? { ...supplier, phone: formatPhone(normalizePhone(supplier.phone) ?? supplier.phone) } : supplier ?? {});
+    const start = supplier?.phone ? { ...supplier, phone: formatPhone(normalizePhone(supplier.phone) ?? supplier.phone) } : supplier ?? {};
+    setV(start);
+    // (a card's read may land before the next drawing: it lands on this one)
+    now.current = start;
     setMake('');
     setKept(supplier?.cardMediaIds ?? []);
     setFresh([]);
-    setFound([]);
+    setByAi([]);
+    setReading(false);
+    lastRead.current = undefined;
+    editedAi.current = false;
+    freshNow.current = [];
+    // v1.74: the card's sides taken before the sheet opened (the Suppliers tab's camera) — read at once.
+    if (supplier && cardSides?.length) addCard.current(cardSides);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [supplier]);
+  // Closed (or gone) while a card is read: its read lands nowhere — nothing filled, nothing saved.
+  const wasOpen = useRef(opened);
+  useEffect(() => {
+    // (a sheet slides in closed for a frame — only a sheet that was open and closes drops the read)
+    if (wasOpen.current && !opened) opening.current++;
+    wasOpen.current = opened;
+  }, [opened]);
+  // The local addresses of the photos taken now go with the sheet.
+  useEffect(
+    () => () => {
+      opening.current++;
+      freshNow.current.forEach((p) => URL.revokeObjectURL(p.src));
+    },
+    [],
+  );
   if (!supplier) return null;
   const makes = v.makes ?? [];
-  const toggleMake = (m: string) => setV({ ...v, makes: makes.includes(m) ? makes.filter((x) => x !== m) : [...makes, m] });
+  const toggleMake = (m: string) => typed({ makes: makes.includes(m) ? makes.filter((x) => x !== m) : [...makes, m] }, 'makes');
   const chips = [...new Set([...makes, ...POPULAR_MAKES])];
   // v1.15: the countries of its parts — read from its name and makes (on the card, in its chat, bought from it), or set here
   const derived = originsOf({ ...v, origins: undefined, name: v.name ?? '' }, [...(know?.makes.map((m) => m.make) ?? []), ...Object.keys(use?.makeJobs ?? {})]);
@@ -97,57 +159,155 @@ export function SupplierSheet({
     setV({ ...v, origins: asRead || !next.length ? undefined : next });
   };
   // The one already in the base this new one would be (its number, its name).
-  const twin = !v.id && all ? alreadyInBase(all, v) : undefined;
+  const twin = !v.id && all ? alreadyInBase(all, v) ?? (v.phones?.length ? cardTwin(all, { phones: v.phones }) : undefined) : undefined;
   const openTwin = (s: Supplier) => {
     if (onExisting) return onExisting(s);
-    setV(s.phone ? { ...s, phone: formatPhone(normalizePhone(s.phone) ?? s.phone) } : s);
-    setKept(s.cardMediaIds ?? []);
-    setFound([]);
-  };
-  /** The card photographed: its number and name, where they are not typed yet (several numbers — chips to pick). */
-  const readCard = async (file: File) => {
-    if (v.phone?.trim() && v.name?.trim()) return;
-    setReading(true);
-    try {
-      const { readCardLines } = await import('../../services/vinReader');
-      const lines = await readCardLines(file);
-      const phones = phonesInText(lines.map((l) => l.text).join('\n'));
-      const name = cardName(lines);
-      setV((cur) => ({ ...cur, phone: cur.phone?.trim() || !phones[0] ? cur.phone : formatPhone(phones[0]), name: cur.name?.trim() || !name ? cur.name : name }));
-      setFound(phones.length > 1 ? phones : []);
-      if (phones.length || name) haptic('success');
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setReading(false);
+    const shown = s.phone ? { ...s, phone: formatPhone(normalizePhone(s.phone) ?? s.phone) } : s;
+    // v1.74: the card just read fills what the one in the base lacks (its other numbers, the address…) — kept at «Сохранить»,
+    // with the card's photos.
+    const read = lastRead.current;
+    if (read) {
+      const { next, filled } = cardFill<Partial<Supplier>>(shown, read.read);
+      setV(next);
+      setByAi(read.by === 'ai' ? filled : []);
+    } else {
+      setV(shown);
+      setByAi([]);
     }
+    setKept(s.cardMediaIds ?? []);
+  };
+  /** A field typed over is the manager's: the AI's mark goes. */
+  const typed = (patch: Partial<Supplier>, ...fields: CardField[]) => {
+    setV({ ...v, ...patch });
+    const gone = byAi.filter((k) => fields.includes(k));
+    if (!gone.length) return;
+    editedAi.current = true;
+    setByAi(byAi.filter((k) => !fields.includes(k)));
+  };
+  const aiMark = (k: CardField, size = 16) => (byAi.includes(k) ? <AiMark size={size} label={t('suppliers.byAi')} /> : null);
+
+  /**
+   * The card's read put into the empty fields (the AI's mark by each, «Отменить»); from the Suppliers tab's camera, a new one the
+   * AI read surely and not in the base — saved at once with its photos.
+   */
+  const fillFrom = (read: CardRead, by: CardBy, sides: File[]) => {
+    const cur = now.current;
+    const { next, filled } = cardFill<Partial<Supplier>>(cur, read);
+    if (!filled.length) return;
+    const shown: Partial<Supplier> = next.phone && next.phone !== cur.phone ? { ...next, phone: formatPhone(next.phone) } : next;
+    setV(shown);
+    now.current = shown;
+    if (by === 'ai') setByAi((was) => [...new Set([...was, ...filled])]);
+    haptic('success');
+    const base = allNow.current;
+    const name = shown.name?.trim();
+    if (autoSave && by === 'ai' && !cur.id && name && base && !alreadyInBase(base, shown) && !cardTwin(base, read)) return void made(shown, name, sides);
+    if (by !== 'ai') return;
+    aiTrust('card', 'taken');
+    undoToast(
+      t('suppliers.cardFilled'),
+      t('common.undo'),
+      () => {
+        aiTrust('card', 'undone');
+        const back: Partial<Supplier> = { ...now.current };
+        for (const k of filled) if (JSON.stringify(back[k]) === JSON.stringify(shown[k])) (back as Record<string, unknown>)[k] = cur[k];
+        setV(back);
+        setByAi((was) => was.filter((k) => !filled.includes(k)));
+      },
+      { replace: false },
+    );
+  };
+  /** Saved at once (v1.74): the sheet stays on it; «Отменить» — it and its card's photos gone, the sheet closed. */
+  const made = (shown: Partial<Supplier>, name: string, sides: File[]) => {
+    const n = opening.current;
+    void run(async () => {
+      const s = await addCardSupplier({ ...shown, name }, sides, 'ai');
+      if (n === opening.current) {
+        const taken = new Set(sides);
+        setFresh((f) => {
+          f.filter((x) => taken.has(x.file)).forEach((x) => URL.revokeObjectURL(x.src));
+          return f.filter((x) => !taken.has(x.file));
+        });
+        setKept(s.cardMediaIds ?? []);
+        setV((cur) => ({ ...cur, id: s.id, createdAt: s.createdAt, cardMediaIds: s.cardMediaIds }));
+      }
+      undoToast(t('suppliers.cardAdded', { name: shortSupplier(s.name) }), t('common.undo'), () => {
+        void forgetCardSupplier(s.id, 'ai');
+        if (n === opening.current) onClose();
+      });
+    });
+  };
+  /** The card's sides (the first two photos taken in this sheet) read: the AI, else the phone. */
+  const readSides = (sides: File[]) => {
+    if (!sides.length) return;
+    const n = opening.current;
+    setReading(true);
+    void readSupplierCard(sides).then(({ read, by }) => {
+      if (n !== opening.current) return;
+      setReading(false);
+      if (!read) {
+        notifications.show({ message: t('suppliers.cardNotRead'), autoClose: 3000 });
+        return;
+      }
+      lastRead.current = { read, by };
+      fillFrom(read, by, sides);
+    });
   };
   addCard.current = (files) => {
-    setFresh((f) => [...f, ...files.map((file) => ({ id: uid(), file, src: URL.createObjectURL(file) }))]);
-    if (files[0]) void readCard(files[0]);
+    const added = files.map((file) => ({ id: uid(), file, src: URL.createObjectURL(file) }));
+    const sides = [...freshNow.current, ...added].map((x) => x.file).filter((f) => f.type.startsWith('image/')).slice(0, 2);
+    setFresh((f) => [...f, ...added]);
+    freshNow.current = [...freshNow.current, ...added];
+    readSides(sides);
   };
   const save = () =>
     run(async () => {
       const phone = v.phone?.trim() ? normalizePhone(v.phone) ?? v.phone.trim() : undefined;
-      const s = await saveSupplier({ ...v, name: v.name ?? '', phone, makes: makes.length ? makes : undefined, parts: v.parts?.trim() || undefined, locationUrl: v.locationUrl?.trim() || undefined, notes: v.notes?.trim() || undefined });
+      // v1.74: the other numbers — never the main one again
+      const phones = (v.phones ?? []).filter((p) => p !== phone);
+      const s = await saveSupplier({ ...v, name: v.name ?? '', phone, phones: phones.length ? phones : undefined, makes: makes.length ? makes : undefined, parts: v.parts?.trim() || undefined, address: v.address?.trim() || undefined, locationUrl: v.locationUrl?.trim() || undefined, notes: v.notes?.trim() || undefined });
+      if (editedAi.current) {
+        aiTrust('card', 'edited');
+        editedAi.current = false;
+      }
       if (fresh.length || kept.length !== (v.cardMediaIds ?? []).length) await setSupplierCard(s.id, kept, fresh.map((f) => f.file));
       haptic('light');
       setV((cur) => ({ ...cur, id: s.id }));
       onSaved?.(s);
       onClose();
     }, 'common.saved');
-  const typed = v.phone?.trim() ? normalizePhone(v.phone) : null;
+  const main = v.phone?.trim() ? normalizePhone(v.phone) : null;
+  // v1.74: every number it has (the card's) — a chip makes one the main number, the others stay its numbers
+  const numbers = [...new Set([...(main ? [main] : []), ...(v.phones ?? [])])];
+  const pickNumber = (p: string) => typed({ phone: formatPhone(p), phones: numbers.filter((x) => x !== p) }, 'phone', 'phones');
   const chat = v.id ? supplierChatLink(v) : undefined;
+  const shoot = () => (onPhone ? setCam(true) : cardPick.gallery());
   return (
     <Modal opened={opened} onClose={onClose} title={v.id ? t('parts.editSupplier') : t('parts.addSupplier')} classNames={{ content: 'sheet-grouped' }}>
       <Stack gap="lg">
-        {v.id && (v.phone || chat) && <ContactTiles phone={v.phone ? typed ?? v.phone : ''} whatsappHref={chat} />}
+        {v.id && (v.phone || chat) && <ContactTiles phone={v.phone ? main ?? v.phone : ''} whatsappHref={chat} />}
         {!v.id && !kept.length && !fresh.length && (
-          <Button size="lg" variant="light" leftSection={<IconCamera size={20} />} {...cardPick.handlers} onClick={() => !cardPick.consumeClick() && cardPick.camera()} data-card-shot>
+          <Button size="lg" variant="light" leftSection={<IconCamera size={20} />} rightSection={aiOn() ? <AiMark size={18} /> : undefined} {...cardPick.handlers} onClick={() => !cardPick.consumeClick() && shoot()} data-card-shot>
             {t(onPhone ? 'suppliers.cardShot' : 'suppliers.cardShotDesk')}
           </Button>
         )}
         {cardPick.inputs}
+        {cam && (
+          <CardCamera
+            onDone={(sides) => {
+              setCam(false);
+              addCard.current(sides);
+            }}
+            onClose={() => setCam(false)}
+          />
+        )}
+        {/* v1.74: the AI reading the card — the fields fill in a few seconds */}
+        {reading && aiOn() && (
+          <div className="card-reading" role="status" data-card-reading>
+            <AiMark size={20} busy />
+            <span>{t('suppliers.cardReading')}</span>
+          </div>
+        )}
         {use && use.jobs > 0 && (
           <div className="supplier-stats" data-supplier-stats>
             <span>
@@ -202,7 +362,7 @@ export function SupplierSheet({
         {know && <SupplierProfile seen={know.seen} />}
         <div className="ios-group">
           <div className="ios-row left line-name">
-            <TextInput aria-label={t('suppliers.name')} placeholder={t('suppliers.name')} value={v.name ?? ''} onChange={(e) => setV({ ...v, name: e.currentTarget.value })} w="100%" />
+            <TextInput aria-label={t('suppliers.name')} placeholder={t('suppliers.name')} value={v.name ?? ''} onChange={(e) => typed({ name: e.currentTarget.value }, 'name')} w="100%" rightSection={aiMark('name', 18)} data-supplier-name />
           </div>
           {/* The name as it came, in Arabic (v0.60: put in English by the app). */}
           {v.nameAr && (
@@ -216,17 +376,18 @@ export function SupplierSheet({
               type="tel"
               placeholder="05X XXX XXXX"
               value={v.phone ?? ''}
-              onChange={(e) => setV({ ...v, phone: e.currentTarget.value })}
-              rightSection={reading ? <Loader size={16} /> : undefined}
+              onChange={(e) => typed({ phone: e.currentTarget.value }, 'phone')}
+              rightSection={reading ? aiOn() ? <AiMark size={18} busy /> : <Loader size={16} /> : aiMark('phone', 18)}
+              data-supplier-phone
             />
           </FormRow>
           {/* v1.08: its WhatsApp — the number its messages go to, checked */}
           {supplier.id && <SupplierWaRow id={supplier.id} />}
-          {found.length > 1 && (
+          {numbers.length > 1 && (
             <div className="ios-row">
-              <div className="chip-row wrap" aria-label={t('suppliers.card')} data-card-phones>
-                {found.map((p) => (
-                  <button key={p} type="button" className="chip" data-active={typed === p} onClick={() => setV({ ...v, phone: formatPhone(p) })}>
+              <div className="chip-row wrap" aria-label={t('suppliers.numbers')} data-card-phones>
+                {numbers.map((p) => (
+                  <button key={p} type="button" className="chip" data-active={main === p} onClick={() => pickNumber(p)}>
                     {formatPhone(p)}
                   </button>
                 ))}
@@ -239,12 +400,19 @@ export function SupplierSheet({
               style={{ flex: 1 }}
               aria-label={t('suppliers.condition')}
               value={v.condition ?? partsType({ ...supplier, name: supplier.name ?? '' }) ?? 'both'}
-              onChange={(c) => setV({ ...v, condition: c as Supplier['condition'] })}
+              onChange={(c) => typed({ condition: c as Supplier['condition'] }, 'condition')}
               data={(['new', 'used', 'both'] as const).map((c) => ({ value: c, label: t(`suppliers.cond.${c}`) }))}
             />
           </div>
-          <FormRow label={t('suppliers.contractor')}>
-            <Switch aria-label={t('suppliers.contractor')} checked={!!v.service} onChange={(e) => setV({ ...v, service: e.currentTarget.checked || undefined })} />
+          <FormRow
+            label={
+              <span className="supplier-ai-label">
+                {t('suppliers.contractor')}
+                {aiMark('service')}
+              </span>
+            }
+          >
+            <Switch aria-label={t('suppliers.contractor')} checked={!!v.service} onChange={(e) => typed({ service: e.currentTarget.checked || undefined }, 'service')} />
           </FormRow>
           {/* The manager's stars (v0.38): a tap — that many, the same star again — none. */}
           <FormRow label={t('suppliers.rating')}>
@@ -284,10 +452,7 @@ export function SupplierSheet({
             name="card"
             addLabel={t('suppliers.cardAdd')}
             photos={[...kept.map((id) => ({ id, removable: true })), ...fresh.map((p) => ({ id: p.id, src: p.src, removable: true }))]}
-            onAdd={(files) => {
-              setFresh((f) => [...f, ...files.map((file) => ({ id: uid(), file, src: URL.createObjectURL(file) }))]);
-              if (files[0]) void readCard(files[0]);
-            }}
+            onAdd={(files) => addCard.current(files)}
             onRemove={(p) => (p.src ? setFresh((f) => f.filter((x) => x.id !== p.id)) : setKept((k) => k.filter((x) => x !== p.id)))}
           />
         </div>
@@ -310,6 +475,7 @@ export function SupplierSheet({
           <div className="group-title">
             {t('suppliers.makes')}
             {supplier.guessed?.includes('makes') && JSON.stringify(makes) === JSON.stringify(supplier.makes ?? []) && <span className="guess-mark">{t('suppliers.guessed')}</span>}
+            {aiMark('makes')}
           </div>
           <div className="chip-row wrap" aria-label={t('suppliers.makes')}>
             {chips.map((m) => (
@@ -342,17 +508,21 @@ export function SupplierSheet({
               autosize
               minRows={1}
               value={v.parts ?? ''}
-              onChange={(e) => setV({ ...v, parts: e.currentTarget.value })}
+              onChange={(e) => typed({ parts: e.currentTarget.value }, 'parts')}
               w="100%"
               rightSectionWidth={96}
-              rightSection={supplier.guessed?.includes('parts') && v.parts === supplier.parts ? <span className="guess-mark" data-guessed="parts">{t('suppliers.guessed')}</span> : undefined}
+              rightSection={supplier.guessed?.includes('parts') && v.parts === supplier.parts ? <span className="guess-mark" data-guessed="parts">{t('suppliers.guessed')}</span> : aiMark('parts')}
             />
+          </div>
+          {/* v1.74: where the shop is — its card says it */}
+          <div className="ios-row left">
+            <TextInput aria-label={t('suppliers.address')} placeholder={t('suppliers.address')} value={v.address ?? ''} onChange={(e) => typed({ address: e.currentTarget.value }, 'address')} w="100%" rightSection={aiMark('address')} data-supplier-address />
           </div>
           <div className="ios-row left">
             <TextInput aria-label={t('parts.location')} placeholder={t('suppliers.mapHint')} value={v.locationUrl ?? ''} onChange={(e) => setV({ ...v, locationUrl: e.currentTarget.value })} w="100%" />
           </div>
           <div className="ios-row left">
-            <Textarea aria-label={t('common.notes')} placeholder={t('common.notes')} autosize minRows={1} value={v.notes ?? ''} onChange={(e) => setV({ ...v, notes: e.currentTarget.value })} w="100%" />
+            <Textarea aria-label={t('common.notes')} placeholder={t('common.notes')} autosize minRows={1} value={v.notes ?? ''} onChange={(e) => typed({ notes: e.currentTarget.value }, 'notes')} w="100%" rightSection={aiMark('notes')} data-supplier-notes />
           </div>
         </div>
 
@@ -566,6 +736,18 @@ export function BoughtSearch({ found, onOpen }: { found?: Awaited<ReturnType<typ
   );
 }
 
+/** What comes after a full-screen layer that just closed itself: once its step in the history is popped (a moment; at most 400 ms). */
+function afterLayer(fn: () => void) {
+  let timer = 0;
+  const go = () => {
+    window.removeEventListener('popstate', go);
+    window.clearTimeout(timer);
+    fn();
+  };
+  window.addEventListener('popstate', go);
+  timer = window.setTimeout(go, 400);
+}
+
 /**
  * The supplier list: a search over names, makes and what they sell; a tap opens the card, the phone
  * and WhatsApp are one tap from the row; one's own list comes in from Excel or CSV. The most used and best rated first
@@ -581,6 +763,29 @@ export function SuppliersTab() {
   const [edit, setEdit] = useState<Partial<Supplier> | null>(null);
   const phone = usePhone();
   const lang = useLang();
+  // v1.74: a supplier off its business card — the camera (front, back), then its card filled and saved by the AI
+  const [sides, setSides] = useState<File[]>();
+  const [cam, setCam] = useState(false);
+  const fromCard = (files: File[]) => {
+    const pics = files.filter((f) => f.type.startsWith('image/')).slice(0, 2);
+    if (!pics.length) return;
+    setSides(pics);
+    setEdit({});
+  };
+  const cardPick = usePhotoPick(fromCard, { multiple: true });
+  const shootCard = () => (phone ? setCam(true) : cardPick.gallery());
+  const cardButton = (main: boolean) => (
+    <Button
+      variant={main ? 'filled' : 'default'}
+      leftSection={<IconCamera size={18} />}
+      rightSection={aiOn() ? <AiMark size={16} /> : undefined}
+      {...cardPick.handlers}
+      onClick={() => !cardPick.consumeClick() && shootCard()}
+      data-card-scan
+    >
+      {t(phone ? 'suppliers.cardShot' : 'suppliers.cardShotDesk')}
+    </Button>
+  );
   // v1.15: the makes it is known for besides its card (its chat's, those bought from it) — its countries are read from them too
   const seen = useCallback((x: Supplier) => (ranked ? [...(ranked.know.get(x.id)?.makes.map((m) => m.make) ?? []), ...Object.keys(useOf(ranked.use, x.id).makeJobs)] : []), [ranked]);
   const filter = useSupplierFilter(all, seen);
@@ -668,10 +873,13 @@ export function SuppliersTab() {
   ];
   return (
     <Stack gap="md">
+      {cardPick.inputs}
       {phone ? (
         <>
+          {/* v1.74: the card first — the way new suppliers come (the camera, front and back; a hold — the phone's photos) */}
+          <div className="suppliers-card-row">{cardButton(true)}</div>
           <Group gap={8} wrap="nowrap" className="suppliers-actions">
-            <Button leftSection={<IconPlus size={18} />} onClick={() => setEdit({})} style={{ flex: 1 }} aria-label={t('parts.addSupplier')}>
+            <Button variant="default" leftSection={<IconPlus size={18} />} onClick={() => setEdit({})} style={{ flex: 1 }} aria-label={t('parts.addSupplier')}>
               {t('suppliers.new')}
             </Button>
             <SupplierBookActions />
@@ -689,6 +897,7 @@ export function SuppliersTab() {
           )}
           <div className="desk-toolrow-end">
             <SupplierBookActions />
+            {cardButton(false)}
             <Button leftSection={<IconPlus size={18} />} onClick={() => setEdit({})} aria-label={t('parts.addSupplier')}>
               {t('suppliers.new')}
             </Button>
@@ -723,7 +932,31 @@ export function SuppliersTab() {
           {t('suppliers.notFound')}
         </Text>
       )}
-      <SheetFor value={edit}>{(s, o) => <SupplierSheet opened={o} supplier={s} onClose={() => setEdit(null)} onExisting={setEdit} />}</SheetFor>
+      <SheetFor value={edit}>
+        {(s, o) => (
+          <SupplierSheet
+            opened={o}
+            supplier={s}
+            cardSides={sides}
+            autoSave
+            onClose={() => {
+              setEdit(null);
+              setSides(undefined);
+            }}
+            onExisting={setEdit}
+          />
+        )}
+      </SheetFor>
+      {cam && (
+        <CardCamera
+          onDone={(files) => {
+            setCam(false);
+            // the camera's own step in the history gone first — then the sheet takes one of its own
+            afterLayer(() => fromCard(files));
+          }}
+          onClose={() => setCam(false)}
+        />
+      )}
     </Stack>
   );
 }
