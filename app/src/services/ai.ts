@@ -821,8 +821,8 @@ export interface TodoChatAsk {
   role: string;
   lines: string[];
   earlier: string[];
-  /** Its things on the list (t1… in this order). */
-  open: { text: string; day: string; time: string }[];
+  /** Its things on the list (t1… in this order): the open ones, then (v1.74) those done or taken off lately — said so. */
+  open: { text: string; day: string; time: string; state?: 'done' | 'gone' }[];
 }
 /**
  * v1.64 (the owner: «умный to do list дня из сообщений ватсапа… любое сообщение, которое говорит делать что-то»): what the manager

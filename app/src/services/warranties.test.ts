@@ -27,7 +27,7 @@ import {
 import { warrantyMatches, warrantyState } from '../domain/batteryWarranty';
 import { dubaiDate, shiftDay } from '../domain/dates';
 
-/* v1.74: the batteries' warranty cards at work. Every customer, car, battery and code is made up. */
+/* v1.75: the batteries' warranty cards at work. Every customer, car, battery and code is made up. */
 
 beforeEach(async () => {
   db.close();
@@ -41,7 +41,7 @@ async function job(plate = '12345', name = 'Omar Test') {
 }
 const jpeg = (n: number) => new File([new Uint8Array(3000).fill(n)], `c${n}.jpg`, { type: 'image/jpeg' });
 
-describe('v1.74: a battery’s card on its job', () => {
+describe('v1.75: a battery’s card on its job', () => {
   it('a sold battery with no card is asked about; the card kept — the car, the customer, the day by the line; one card a line', async () => {
     const o = await job();
     const bat = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'BATTERY 75AH', unitPriceFils: 35000 });
@@ -102,7 +102,7 @@ describe('v1.74: a battery’s card on its job', () => {
   });
 });
 
-describe('v1.74: the card read off its photo by the garage’s AI', () => {
+describe('v1.75: the card read off its photo by the garage’s AI', () => {
   it('into the empty fields only, with its mark; «Отменить» — only what is still as it put it; typed over — the mark goes', async () => {
     const o = await job();
     const bat = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'BATTERY', unitPriceFils: 30000 });

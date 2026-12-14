@@ -1,13 +1,13 @@
 import { Button, Group, Modal, Stack, Text, Textarea } from '@mantine/core';
-import { IconArrowBackUp, IconBrandWhatsapp, IconCheck, IconTrash } from '@tabler/icons-react';
+import { IconArrowBackUp, IconBrandWhatsapp, IconCheck, IconFlagFilled, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { dayShort, dubaiDate, dubaiTime, formatDate, nowIso, shiftDay } from '../../domain/dates';
-import { cleanTodoText } from '../../domain/todos';
+import { cleanTodoText, prioOf, saidOf, timesSaid, type TodoPrio } from '../../domain/todos';
 import type { Todo } from '../../domain/types';
 import { chatPath } from '../../domain/whatsapp';
-import { addTodo, doneTodo, dropTodo, restoreTodo, undoneTodo, updateTodo, type TodoDue } from '../../services/todos';
+import { addTodo, doneTodo, dropTodo, restoreTodo, setTodoPrio, undoneTodo, updateTodo, type TodoDue } from '../../services/todos';
 import { waCan } from '../../services/whatsapp';
 import { undoToast } from '../../ui/components';
 import { DateTimeField } from '../../ui/DateFields';
@@ -41,6 +41,9 @@ export function fromLine(x: Todo, lang: 'ru' | 'en', now = nowIso()): string {
  *
  * v1.64 — one thing to do, new or opened: its words, its day and time (none · today · tomorrow · any day and time), where it
  * came from (a tap — WhatsApp at that message); done or taken off, each with «Отменить».
+ *
+ * v1.74: how much it matters — «Важно · Обычно · Не срочно» (the manager's word; the AI's is not taken then; to «Не срочно» — with
+ * «Отменить», it folds out of sight); said several times — «3 раза», and the tap opens the chat at its latest word.
  */
 export function TodoSheet({ opened, onClose, todo }: { opened: boolean; onClose: () => void; todo?: Todo }) {
   const { t } = useTranslation();
@@ -50,6 +53,7 @@ export function TodoSheet({ opened, onClose, todo }: { opened: boolean; onClose:
   const [text, setText] = useState('');
   const [due, setDue] = useState<TodoDue>({});
   const [picking, setPicking] = useState(false);
+  const [prio, setPrio] = useState<TodoPrio>('normal');
   // Each opening starts afresh (a sheet is kept between openings)
   const [was, setWas] = useState(false);
   if (opened !== was) {
@@ -58,22 +62,32 @@ export function TodoSheet({ opened, onClose, todo }: { opened: boolean; onClose:
       setText(todo?.text ?? '');
       setDue(todo ? { ...(todo.day ? { day: todo.day } : {}), ...(todo.at ? { at: todo.at } : {}) } : {});
       setPicking(false);
+      setPrio(todo ? prioOf(todo) : 'normal');
     }
   }
   const now = nowIso();
   const today = dubaiDate(now);
   const when = whenOf(due, now);
-  const changed = !todo || cleanTodoText(text) !== todo.text || (due.day ?? '') !== (todo.day ?? '') || (due.at ?? '') !== (todo.at ?? '');
+  const wordsChanged = !todo || cleanTodoText(text) !== todo.text || (due.day ?? '') !== (todo.day ?? '') || (due.at ?? '') !== (todo.at ?? '');
+  const prioChanged = !!todo && prio !== prioOf(todo);
+  const changed = wordsChanged || prioChanged;
   const ok = !!cleanTodoText(text);
+  // (an opened one set to «Не срочно» folds out of sight on the list — with «Отменить»)
+  const toLow = prioChanged && prio === 'low';
   const save = () =>
     ok &&
-    run(async () => {
-      if (todo) {
-        if (changed) await updateTodo(todo.id, { text, due });
-      } else await addTodo(text, due);
-      haptic('success');
-      onClose();
-    }, todo ? 'common.saved' : 'todo.added');
+    run(
+      async () => {
+        if (todo) {
+          if (wordsChanged) await updateTodo(todo.id, { text, due });
+          if (prioChanged) await setTodoPrio(todo.id, prio);
+        } else await addTodo(text, due, prio);
+        haptic('success');
+        onClose();
+        if (todo && toLow) undoToast(t('todo.prio.low'), t('common.undo'), () => void restoreTodo(todo));
+      },
+      toLow ? undefined : todo ? 'common.saved' : 'todo.added',
+    );
   const done = () =>
     todo &&
     run(async () => {
@@ -90,11 +104,13 @@ export function TodoSheet({ opened, onClose, todo }: { opened: boolean; onClose:
       onClose();
       undoToast(t('todo.removed'), t('common.undo'), () => void restoreTodo(before));
     });
+  // (said several times — the chat at its latest word)
   const openChat = () => {
-    if (!todo?.from) return;
-    jumpWhenOpen({ chat: todo.from.chat, id: todo.from.msg, t: todo.from.t });
+    const last = todo && saidOf(todo).at(-1);
+    if (!last) return;
+    jumpWhenOpen({ chat: last.chat, id: last.msg, t: last.t });
     onClose();
-    navigate(chatPath(todo.from.chat));
+    navigate(chatPath(last.chat));
   };
   const pickWhen = (w: When) => {
     setPicking(w === 'pick');
@@ -103,6 +119,7 @@ export function TodoSheet({ opened, onClose, todo }: { opened: boolean; onClose:
     else if (w === 'tomorrow') setDue({ day: shiftDay(today, 1) });
   };
   const kindWord = todo && todo.kind !== 'hand' && todo.kind !== 'ask' ? t(`todo.kind.${todo.kind}`) : '';
+  const times = todo ? timesSaid(todo) : 1;
   return (
     <Modal opened={opened} onClose={onClose} title={todo ? t('todo.sheet') : t('todo.add')}>
       <Stack gap="md" data-todo-sheet>
@@ -113,7 +130,7 @@ export function TodoSheet({ opened, onClose, todo }: { opened: boolean; onClose:
             </span>
             <span className="todo-from-body">
               <span className="todo-from-who">{fromLine(todo, lang, now)}</span>
-              <span className="todo-from-sub">{[kindWord, todo.doneBy === 'ai' ? t('todo.doneByAi') : '', waCan() ? t('todo.openChat') : ''].filter(Boolean).join(' · ')}</span>
+              <span className="todo-from-sub">{[kindWord, times > 1 ? t('todo.times', { count: times }) : '', todo.doneBy === 'ai' ? t('todo.doneByAi') : '', waCan() ? t('todo.openChat') : ''].filter(Boolean).join(' · ')}</span>
             </span>
           </button>
         )}
@@ -147,6 +164,15 @@ export function TodoSheet({ opened, onClose, todo }: { opened: boolean; onClose:
           {(picking || when === 'pick') && (
             <DateTimeField label={undefined} value={due.at ?? (due.day ? `${due.day}T05:00:00.000Z` : undefined)} onChange={(v) => setDue(v ? { day: dubaiDate(v), at: v } : {})} />
           )}
+        </div>
+        {/* v1.74: how much it matters */}
+        <div className="chip-row" role="radiogroup" aria-label={t('todo.prioLabel')}>
+          {(['high', 'normal', 'low'] as const).map((p) => (
+            <button key={p} type="button" role="radio" aria-checked={prio === p} className="chip" data-active={prio === p} data-prio={p} onClick={() => setPrio(p)} data-todo-prio={p}>
+              {p === 'high' && <IconFlagFilled className="todo-flag" size={14} aria-hidden />}
+              {t(`todo.prio.${p}`)}
+            </button>
+          ))}
         </div>
         <Button fullWidth size="md" disabled={!ok || !changed} loading={busy} onClick={() => void save()} data-todo-save>
           {todo ? t('common.save') : t('todo.addLabel')}

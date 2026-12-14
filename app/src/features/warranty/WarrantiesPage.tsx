@@ -19,7 +19,7 @@ import { usePhotoPick } from '../../ui/photoPick';
 import { WarrantySheet, useWarrantyWords, type CardTarget } from './WarrantySheet';
 
 /*
- * «Гарантии» (v1.74, the owner: «гарантийный талон на аккумуляторы… чтобы не терять эти карточки и быстро находить, когда придет
+ * «Гарантии» (v1.75, the owner: «гарантийный талон на аккумуляторы… чтобы не терять эти карточки и быстро находить, когда придет
  * время»): every battery's warranty card — found by the plate (as typed, or as written on the card), the code, the customer, a
  * phone, the battery, the seller. «Без карточки» — the batteries sold with no card kept (a tap — shoot it); «Действуют» — with the
  * seller first, then ending soonest; «Кончились» — folded. «Карточки с полки» (the camera at the top) — the cards lying on the shelf

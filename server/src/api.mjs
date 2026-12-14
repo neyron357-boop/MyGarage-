@@ -29,7 +29,7 @@ import { createMyReply } from './myReply.mjs';
  *        /api/ai/labour {parts, work}, /api/ai/reply {text, quote, asks}, /api/ai/roles {chats} — v0.86, light models
  *        /api/ai/car {image}              — a car's make and model off a small photo (v0.89)
  *        /api/ai/label {image}            — a stock part off its photo: name, numbers, maker (v1.47.1)
- *        /api/ai/warranty {image}         — a battery's warranty card off its photo: code, battery, months, plate (v1.74)
+ *        /api/ai/warranty {image}         — a battery's warranty card off its photo: code, battery, months, plate (v1.75)
  *        /api/ai/request {texts, image?}  — a customer’s request in WhatsApp: the car and what is asked (v0.90)
  *        /api/ai/translate {text, to}, /api/ai/voice {id, to} — a chat message translated, a voice message (or a video's speech,
  *        v1.58.2) written down — word for word, readable, a long one's point; /api/ai/dictate {audio} — the manager's recording
@@ -345,7 +345,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
           ai.allow(device.id);
           return send(res, 200, await ai.label(body));
         }
-        // v1.74: a car battery's warranty card off its photo — the same picture as a stock part's label (~1600 px).
+        // v1.75: a car battery's warranty card off its photo — the same picture as a stock part's label (~1600 px).
         if (req.method === 'POST' && parts[2] === 'warranty') {
           const body = await readJson(req, 3 * 1024 * 1024);
           ai.allow(device.id);

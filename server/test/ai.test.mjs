@@ -198,7 +198,7 @@ describe('the AI', () => {
       await assert.rejects(ai.label(bad), /no picture/);
   });
 
-  it('v1.74: a battery warranty card off its photo — a light model, no thinking, no battery named; the same photo once', async () => {
+  it('v1.75: a battery warranty card off its photo — a light model, no thinking, no battery named; the same photo once', async () => {
     const { f, seen } = fake([[/gemini-3\.5-flash-lite/, () => answer({ isCard: true, code: 'WX-2291-77', serial: '', brand: 'MADEUP', size: 'D75', months: 12, date: '14/12/2026', plate: 'Q 12345', confidence: 0.9 })]]);
     const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });
     const image = { type: 'image/jpeg', data: 'w'.repeat(40_000) };

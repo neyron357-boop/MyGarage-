@@ -22,7 +22,7 @@ const line = (titleEn: string, extra: Partial<OrderItem> = {}): OrderItem =>
 
 const card = (extra: Partial<BatteryWarranty> = {}): BatteryWarranty => ({ id: 'w1', from: '2026-12-14', createdAt: '2026-12-14T10:00:00Z', ...extra });
 
-describe('v1.74: which line is a battery', () => {
+describe('v1.75: which line is a battery', () => {
   it('a battery — as a part or a service, in English and in Russian', () => {
     expect(isBatteryLine(line('BATTERY 75AH'))).toBe(true);
     expect(isBatteryLine(line('CAR BATTERY VARTA DIN75'))).toBe(true);
@@ -41,7 +41,7 @@ describe('v1.74: which line is a battery', () => {
   });
 });
 
-describe('v1.74: the warranty term', () => {
+describe('v1.75: the warranty term', () => {
   it('months later — the last day of a short month', () => {
     expect(addMonths('2026-12-14', 12)).toBe('2027-12-14');
     expect(addMonths('2027-01-31', 1)).toBe('2027-02-28');
@@ -74,7 +74,7 @@ describe('v1.74: the warranty term', () => {
   });
 });
 
-describe('v1.74: batteries sold with no card', () => {
+describe('v1.75: batteries sold with no card', () => {
   it('a sold battery with no card is asked about; one with a card, said to have none, or older than a year — not', () => {
     const sold = [
       { item: line('BATTERY', { id: 'a' }), day: '2026-12-10' },
@@ -87,7 +87,7 @@ describe('v1.74: batteries sold with no card', () => {
   });
 });
 
-describe('v1.74: finding a card', () => {
+describe('v1.75: finding a card', () => {
   const who = { plateKey: 'Q12345', car: 'Toyota Camry', name: 'Ahmed Saleh', phones: ['+971501234567'], supplier: 'Battery World' };
   const w = card({ code: 'VW-2291-77', serial: 'SN 88123', brand: 'VARTA', size: 'DIN75' });
   it('by the plate as typed, the code without dashes, the serial, the battery, the car, the name, the phone, the seller', () => {
@@ -106,7 +106,7 @@ describe('v1.74: finding a card', () => {
   });
 });
 
-describe('v1.74: the card read off its photo by the garage’s AI', () => {
+describe('v1.75: the card read off its photo by the garage’s AI', () => {
   const today = '2026-12-14';
   it('takes a sure read: the code as printed, the battery in capitals, the months, the day, the plate', () => {
     expect(cardRead({ isCard: true, code: 'Warranty code: vw-2291-77', serial: 'SN88123', brand: 'Varta', size: 'din75', months: 18, date: '10/12/2026', plate: 'q 12345', confidence: 0.9 }, today)).toEqual({

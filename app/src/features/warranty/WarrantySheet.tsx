@@ -22,7 +22,7 @@ import { PhotoStrip, type StripPhoto } from '../../ui/PhotoStrip';
 import { AiMark } from '../ai/Ai';
 
 /*
- * A battery's warranty card (v1.74, the owner: «гарантийный талон на аккумуляторы… Один образец мы себе оставляем… чтобы не
+ * A battery's warranty card (v1.75, the owner: «гарантийный талон на аккумуляторы… Один образец мы себе оставляем… чтобы не
  * терять эти карточки и быстро находить»): its photo first (a tap — the camera, a hold — the phone's photos; kept as a scan, a copy
  * to print), the garage's AI reads the code, the battery, the term off it into the empty fields only (its mark beside them, with
  * «Отменить»); the car, the customer and the seller are the line's. «Карточки нет» — a battery sold without one. A card kept —

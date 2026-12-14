@@ -5,7 +5,7 @@ import { platesInLine } from './uaePlate';
 import type { BatteryWarranty, OrderItem, WarrantyField } from './types';
 
 /*
- * A car battery's warranty card (v1.74, the owner: «часто мы закупаемся аккумуляторы для клиентов, и у них есть код гарантии…
+ * A car battery's warranty card (v1.75, the owner: «часто мы закупаемся аккумуляторы для клиентов, и у них есть код гарантии…
  * Один образец мы себе оставляем… прописываем номер автомобиля, но хочется, чтобы хранение, нахождение в системе было продумано,
  * чтобы не терять эти карточки и быстро находить, когда придет время»; his answers: the cards lie on a shelf, the code is not given
  * through the app, batteries only).

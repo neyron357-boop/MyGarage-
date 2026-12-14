@@ -22,7 +22,7 @@ import { addMedia, putBackMedia, takeMedia, type RemovedMedia } from './media';
 import { picture } from './receipts';
 
 /*
- * The batteries' warranty cards (v1.74, the owner: «гарантийный талон на аккумуляторы… Один образец мы себе оставляем… прописываем
+ * The batteries' warranty cards (v1.75, the owner: «гарантийный талон на аккумуляторы… Один образец мы себе оставляем… прописываем
  * номер автомобиля, но хочется, чтобы хранение, нахождение в системе было продумано, чтобы не терять эти карточки и быстро
  * находить, когда придет время»; his answers: the cards lie on a shelf, the code is not given through the app, batteries only).
  *

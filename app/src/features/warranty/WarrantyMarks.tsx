@@ -9,7 +9,7 @@ import { useScreenLiveQuery } from '../../ui/hooks';
 import { useWarrantyWords } from './WarrantySheet';
 
 /*
- * The warranty cards where the work is (v1.74): on a job's battery line — «Гарантия?» in orange while no card is kept, then until
+ * The warranty cards where the work is (v1.75): on a job's battery line — «Гарантия?» in orange while no card is kept, then until
  * when (a tap — the card); on the job of a car that is back — its battery under warranty from an earlier visit, found at once.
  */
 

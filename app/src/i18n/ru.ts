@@ -672,7 +672,7 @@ export const ru = {
     paperWord: 'инвойс',
   },
   // v1.24: the garage's own stock of parts
-  // v1.74: the batteries' warranty cards
+  // v1.75: the batteries' warranty cards
   warranty: {
     title: 'Гарантии',
     sheet: 'Гарантия аккумулятора',
@@ -2217,7 +2217,15 @@ export const ru = {
     add: 'Новое дело',
     addLabel: 'Добавить дело',
     added: 'Дело добавлено',
-    section: { late: 'Просрочено', today: 'Сегодня', later: 'Позже', done: 'Сделано сегодня' },
+    section: { late: 'Просрочено', top: 'Важно', today: 'Сегодня', low: 'Не срочно', later: 'Позже', done: 'Сделано сегодня' },
+    // v1.74: важное отдельно от неважного, одно дело — один раз
+    prio: { high: 'Важно', normal: 'Обычно', low: 'Не срочно' },
+    prioLabel: 'Важность',
+    important: 'Важное',
+    times_one: '{{count}} раз',
+    times_few: '{{count}} раза',
+    times_many: '{{count}} раз',
+    times_other: '{{count}} раза',
     none: 'Дел нет',
     noneNote: 'Что просят сделать в WhatsApp — появится здесь само',
     noAi: 'ИИ мастерской не подключён',

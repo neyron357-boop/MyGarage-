@@ -890,7 +890,7 @@ interface LineApi {
   bin: () => void;
   discount: () => void;
   stock: (i: OrderItem, f: StockFit) => void;
-  /** A battery's warranty card (v1.74). */
+  /** A battery's warranty card (v1.75). */
   card: (i: OrderItem) => void;
   grip: ReturnType<typeof useSortable>;
   /** Drafts into their group's archive (with «Отменить») or back out of it (v1.72, note #53). */
@@ -938,7 +938,7 @@ const JobLine = memo(function JobLine({
   who: string;
   /** The shelf's parts for it (v1.24). */
   stock?: StockFit[];
-  /** A battery's warranty card (v1.74): undefined — not a battery; null — no card kept yet. */
+  /** A battery's warranty card (v1.75): undefined — not a battery; null — no card kept yet. */
   card?: BatteryWarranty | null;
   make?: string;
   docLang: Lang;
@@ -1063,7 +1063,7 @@ const JobLine = memo(function JobLine({
     outNote,
     who,
     i.vatRateBp === 0 && !i.customerSupplied ? t('item.noVat') : '',
-    // v1.74: a battery — its warranty card: «Гарантия?» while none is kept, then until when (a tap — the card).
+    // v1.75: a battery — its warranty card: «Гарантия?» while none is kept, then until when (a tap — the card).
     card !== undefined && !picking && <LineWarranty key="warranty" card={card} onOpen={() => api.current.card(i)} />,
   ];
   /**
@@ -1407,7 +1407,7 @@ export function JobPage() {
     .filter((i) => i.kind === 'part' && !i.fromStock && (i.procurementStatus ?? 'needed') === 'needed')
     .map((i) => `${i.id}:${i.titleEn ?? i.titleRu ?? ''}:${i.partNumber ?? ''}:${i.approvalState}`)
     .join('|');
-  // v1.74: the batteries' warranty cards of this job, by line; the card open in its sheet
+  // v1.75: the batteries' warranty cards of this job, by line; the card open in its sheet
   const cards = useScreenLiveQuery(() => (id ? jobWarranties(id) : new Map<string, BatteryWarranty>()), [id]);
   const [cardOf, setCardOf] = useState<CardTarget | null>(null);
   const inStock = useCalmQuery(['stock', 'items'], () => (id && wantKey ? stockForJob(id) : Promise.resolve(new Map<string, StockFit[]>())), [id, wantKey, b?.vehicle.make, b?.vehicle.model]);
@@ -2374,7 +2374,7 @@ export function JobPage() {
         </UnstyledButton>
       )}
       <PrevVisit order={b.order} settings={b.settings} lang={docLang} />
-      {/* v1.74: the car's battery under warranty from an earlier visit — found at once when the car is back */}
+      {/* v1.75: the car's battery under warranty from an earlier visit — found at once when the car is back */}
       <CarWarrantyRow vehicleId={b.vehicle.id} orderId={b.order.id} onOpen={(cid) => setCardOf({ id: cid })} />
       {/* Audit 27/11: what the customer said no to on an earlier visit — a tap puts it on this job. */}
       {addable && <DeclinedBefore orderId={b.order.id} order={b.order} onJob={b.items.flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x))} lang={docLang} />}

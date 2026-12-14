@@ -656,7 +656,7 @@ export const en: typeof ru = {
     paperWord: 'invoice',
   },
   // v1.24: the garage's own stock of parts
-  // v1.74: the batteries' warranty cards
+  // v1.75: the batteries' warranty cards
   warranty: {
     title: 'Warranties',
     sheet: 'Battery warranty',
@@ -2158,7 +2158,15 @@ export const en: typeof ru = {
     add: 'New thing to do',
     addLabel: 'Add a thing to do',
     added: 'Added',
-    section: { late: 'Overdue', today: 'Today', later: 'Later', done: 'Done today' },
+    section: { late: 'Overdue', top: 'Important', today: 'Today', low: 'Not urgent', later: 'Later', done: 'Done today' },
+    // v1.74: the important apart, one thing once
+    prio: { high: 'Important', normal: 'Normal', low: 'Not urgent' },
+    prioLabel: 'Priority',
+    important: 'Important',
+    times_one: '{{count}} time',
+    times_few: '{{count}} times',
+    times_many: '{{count}} times',
+    times_other: '{{count}} times',
     none: 'Nothing to do',
     noneNote: 'Things people ask you to do on WhatsApp will appear here automatically',
     noAi: 'The garage’s AI is not connected',

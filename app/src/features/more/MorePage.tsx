@@ -31,7 +31,7 @@ const LINKS: { to: string; icon: Icon; label: string; hint: string; color: strin
   { to: '/customers', icon: IconUsers, label: 'nav.customers', hint: 'more.customersHint', color: 'blue' },
   // v1.16: the cars' regular services due — the companies told before it is time
   { to: '/service', icon: IconCalendarCheck, label: 'service.title', hint: 'more.serviceHint', color: 'teal' },
-  // v1.74: the batteries' warranty cards — found by the plate, the code, the customer
+  // v1.75: the batteries' warranty cards — found by the plate, the code, the customer
   { to: '/warranties', icon: IconBattery2, label: 'warranty.title', hint: 'more.warrantyHint', color: 'lime' },
   { to: '/parts', icon: IconPackage, label: 'nav.parts', hint: 'more.partsHint', color: 'orange' },
   { to: '/parts?tab=suppliers', icon: IconTruck, label: 'nav.suppliers', hint: 'more.suppliersHint', color: 'cyan' },

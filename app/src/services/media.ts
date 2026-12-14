@@ -188,7 +188,7 @@ export async function addMedia(input: AddMediaInput): Promise<Media> {
     await db.media.add(media);
     await db.mediaBlobs.add({ id: media.id, blob, thumb, ...(input.card ? { card: input.card } : {}) });
   });
-  // v1.67.1: a photo of paper — its scan (a PDF of its own) made from the camera's file, sharper than the photo kept (v1.74: a
+  // v1.67.1: a photo of paper — its scan (a PDF of its own) made from the camera's file, sharper than the photo kept (v1.75: a
   // battery's warranty card too — a copy to print when the one on the shelf is lost).
   if (kind === 'photo' && (input.slot === 'receipt' || input.slot === 'proof' || input.slot === 'warrantyCard') && typeof window !== 'undefined' && typeof createImageBitmap === 'function') {
     const raw = input.file;

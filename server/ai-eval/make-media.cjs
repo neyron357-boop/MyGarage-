@@ -102,7 +102,7 @@ const pictures = [
     html: paper(`<div class="dim">MFD. BY: TOYOTA MOTOR CORPORATION · 03/2002</div><div style="margin:10px 0;font:600 26px/1 'Courier New',monospace;letter-spacing:3px">JTDBR32E420123456</div>
       <div class="dim">GVWR 1520 kg · FRONT GAWR 820 kg · REAR GAWR 760 kg · THIS VEHICLE CONFORMS TO ALL APPLICABLE STANDARDS</div>`, 520),
   },
-  // v1.74: a made-up battery warranty card — its code printed, the plate and the day written on it by hand (warranty).
+  // v1.75: a made-up battery warranty card — its code printed, the plate and the day written on it by hand (warranty).
   {
     file: 'warranty-1.jpg',
     html: paper(`<div class="row"><b>SAMPLE BATTERY TRADING LLC</b><span class="dim">Deira, Dubai · 04 5550199</span></div><h1 style="margin-top:8px">BATTERY WARRANTY CARD</h1>

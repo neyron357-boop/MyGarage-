@@ -49,7 +49,8 @@ function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<s
     // v0.82: bright — the kind's sign first, then what to do («📞 Клиент не ответил»).
     title: (kind: TaskKind) => t(`notify.push.${kind}`),
     // v1.64: a thing to do at its time — «⏰ Позвонить Ахмеду»
-    soloTitle: (task) => (task.text?.trim() ? `${task.kind === 'todo' ? '⏰' : '🔔'} ${task.text.trim()}` : ''),
+    // v1.74: an important one — «❗»
+    soloTitle: (task) => (task.text?.trim() ? `${task.kind === 'todo' ? (task.important ? '❗' : '⏰') : '🔔'} ${task.text.trim()}` : ''),
     label: (task) => {
       const name = [car(vehicleOf(task)), who(byOrder.get(task.orderId ?? '')?.customer)].filter(Boolean).join(' · ');
       switch (task.kind) {
@@ -58,7 +59,7 @@ function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<s
           return name;
         case 'todo':
           // v1.64: alone — who it is for («WhatsApp · Ahmed»); a line of the plan — its words
-          return task.timed ? [task.who ? `WhatsApp · ${task.who}` : '', dubaiTime(task.at)].filter(Boolean).join(' · ') : task.text ?? '';
+          return task.timed ? [task.who ? `WhatsApp · ${task.who}` : '', dubaiTime(task.at)].filter(Boolean).join(' · ') : `${task.important ? '❗ ' : ''}${task.text ?? ''}`;
         case 'promised':
         case 'booked':
           return [name, dubaiTime(task.at)].filter(Boolean).join(' · ');

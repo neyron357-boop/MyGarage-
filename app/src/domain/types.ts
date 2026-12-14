@@ -705,6 +705,20 @@ export interface Todo {
   kind: 'ask' | 'promise' | 'self' | 'hand';
   /** The AI's word on it (0..1). */
   sure?: number;
+  /**
+   * v1.74: how much it matters — «high» (money, the boss or a customer waits, a deadline, «срочно»), «low» (can wait); none —
+   * ordinary. The AI's word, or the manager's own (`prioBy: 'hand'` — the AI never changes it then). What the list shows —
+   * domain/todos.ts `prioOf` (said again by someone else — a step higher).
+   */
+  prio?: 'high' | 'low';
+  prioBy?: 'hand';
+  /**
+   * v1.74: the same thing said again — in this chat or another («скинь счёт», «счёт скинул?», «брат, счёт!»): each other message
+   * that said it (one thing on the list, not three); the last of them is the freshest word.
+   */
+  more?: TodoSaid[];
+  /** v1.74: merged into this one (the same thing written twice before v1.74, or by two chats) — kept taken off, never shown. */
+  twinOf?: string;
   doneAt?: string;
   /** Done by the AI (a later message said it was done — the manager can take it back) or by hand. */
   doneBy?: 'ai' | 'hand';
@@ -716,6 +730,15 @@ export interface Todo {
   createdAt: string;
   updatedAt?: string;
   _t?: number;
+}
+
+/** v1.74: a message that said a thing on the list again: its chat, its id and time, who wrote it (the manager — `mine`). */
+export interface TodoSaid {
+  chat: string;
+  msg: string;
+  t: number;
+  who?: string;
+  mine?: boolean;
 }
 
 export interface Lender {
@@ -937,7 +960,7 @@ export type MediaOwner =
   | 'salary'
   /** A part on the garage's own stock (v1.47.1): its photos — the part, its box, its label. */
   | 'stock'
-  /** A car battery's warranty card (v1.74): its photos (`slot` 'card'). */
+  /** A car battery's warranty card (v1.75): its photos (`slot` 'warrantyCard', a paper). */
   | 'warranty'
   /** A photo's own files (v1.67.1): a photographed paper's scan, kept as a PDF. */
   | 'media';
@@ -1314,7 +1337,7 @@ export interface StockPart {
 }
 
 /**
- * A car battery's warranty card (v1.74, the owner: «гарантийный талон на аккумуляторы… мы даем клиенту код гарантии. Один образец
+ * A car battery's warranty card (v1.75, the owner: «гарантийный талон на аккумуляторы… мы даем клиенту код гарантии. Один образец
  * мы себе оставляем… прописываем номер автомобиля… хранение, нахождение в системе продумано, чтобы не терять эти карточки и быстро
  * находить, когда придет время»; his answers: the cards lie on a shelf, the code is not given through the app, batteries only).
  * One record a battery fitted: its job's line, the car, the customer and the seller are known by the line; the card's photo

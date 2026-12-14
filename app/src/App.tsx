@@ -113,7 +113,7 @@ function AppRoutes({ location }: { location: Location }) {
       <Route path="/vehicles/:id" element={<VehiclePage />} />
       {/* v1.16: the cars' regular services due — by customer, one message for a company's cars */}
       <Route path="/service" element={<ServicePlanPage />} />
-      {/* v1.74: the batteries' warranty cards */}
+      {/* v1.75: the batteries' warranty cards */}
       <Route path="/warranties" element={<WarrantiesPage />} />
       <Route path="/parts" element={<PartsPage />} />
       <Route path="/money" element={<MoneyPage />} />
@@ -175,7 +175,7 @@ const NAV_GROUPS = [
       { to: '/customers', icon: IconUsers, key: 'nav.customers' },
       // v1.16: the cars' regular services due
       { to: '/service', icon: IconCalendarCheck, key: 'service.title' },
-      // v1.74: the batteries' warranty cards
+      // v1.75: the batteries' warranty cards
       { to: '/warranties', icon: IconBattery2, key: 'warranty.title' },
       { to: '/parts', icon: IconPackage, key: 'nav.parts' },
       { to: '/parts?tab=suppliers', icon: IconTruck, key: 'nav.suppliers' },
