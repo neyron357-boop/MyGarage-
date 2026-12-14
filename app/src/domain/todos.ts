@@ -1,6 +1,6 @@
 import { justAcks } from './clientNotes';
 import { dubaiAt, dubaiDate, dubaiTime, formatDate, shiftDay } from './dates';
-import type { Todo } from './types';
+import type { Todo, TodoSaid } from './types';
 import { kindOf, type WaMessage } from './whatsapp';
 
 /*
@@ -77,6 +77,10 @@ export interface AiTodo {
   day: string;
   time: string;
   sure: number;
+  /** v1.74: «high» · «normal» · «low» (none — an older server: ordinary). */
+  prio?: string;
+  /** v1.74: the thing on the list (`t2`) this one says again — '' when it is new. */
+  same?: string;
 }
 export interface AiTodoChat {
   chat: string;
@@ -94,6 +98,167 @@ export const sameWords = (s: string) =>
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
+
+/*
+ * v1.74 — one thing once (the owner: «иногда в чате несколько раз пишем про одну вещь — в to do list сохраняется несколько раз»).
+ * The AI is told which things are on the list and says when a message only says one of them again (`same`); and, as it does not
+ * always, the app itself knows two lines of one thing — without AI: the words that say which thing it is (the person, the part,
+ * the document — their stems: «Ахмеду» and «Ахмеда» are one), what is done to it (send — «отправить», «скинуть», «прислать»,
+ * «send»: one verb), and its numbers (500 AED and 300 AED are two transfers; «2 канистры 5W-30» is «масло 5W-30» told more).
+ * When the thing is due (today, at 5) does not tell one thing from another: its day is its own field.
+ */
+
+/** Words that do not say which thing it is: little words, days and times said, «please», «срочно». */
+const STOP = new Set(
+  (
+    'в во на за с со у к ко по для и или а но о об от до из при про над под без через это этот эта эту эти тот та ту то же ли бы не ни ' +
+    'его ему ей её ее их им ими мне меня мой моя мою моё мое мои свой свою своё свои твой твою наш нашу ваш вашу тебе тебя вам вас нам нас ' +
+    'ещё еще уже тоже также все всё весь всю там тут здесь как что чтобы когда где пока надо нужно можно пожалуйста срочно сегодня завтра ' +
+    'послезавтра вечером утром днём днем ночью сейчас потом позже сразу скорее быстро обязательно насчёт насчет aed дирхам дирхамов дх ' +
+    'the a an to for of on in at by with from and or but my me his her him their them your you it its this that these those our us we ' +
+    'please pls plz asap urgent urgently today tomorrow tonight morning evening now later again also too about aed dhs dh'
+  ).split(' '),
+);
+
+/** What is done to the thing: the words of one deed — one word (their beginnings). */
+const DEEDS: [string, string[]][] = [
+  ['send', ['отправ', 'скин', 'присл', 'пришл', 'присыл', 'пересл', 'перешл', 'кинь', 'кину', 'send', 'sent', 'forward', 'share']],
+  ['call', ['позвон', 'звон', 'перезвон', 'набер', 'набра', 'call', 'ring', 'phone']],
+  ['buy', ['купи', 'купл', 'покуп', 'закуп', 'заказ', 'buy', 'bought', 'purchas', 'order']],
+  ['pay', ['оплат', 'заплат', 'уплат', 'платеж', 'платёж', 'перевед', 'перевест', 'перевод', 'перечисл', 'pay', 'paid', 'transfer']],
+  ['check', ['провер', 'посмотр', 'глян', 'check', 'look', 'inspect']],
+  ['bring', ['привез', 'привёз', 'привоз', 'принес', 'принёс', 'принос', 'достав', 'bring', 'brought', 'deliver']],
+  ['pick', ['забер', 'забра', 'забир', 'pick', 'collect']],
+  ['remind', ['напомн', 'remind']],
+  ['book', ['запиш', 'записа', 'заброн', 'бронир', 'book', 'reserv']],
+  ['tell', ['ответ', 'напиш', 'написа', 'сообщ', 'сказа', 'скаж', 'reply', 'answer', 'write', 'tell', 'inform']],
+];
+
+const ENDINGS = ['иями', 'ями', 'ами', 'ого', 'его', 'ому', 'ему', 'ыми', 'ими', 'ией', 'ием', 'иях', 'ться', 'тся', 'ях', 'ах', 'ов', 'ев', 'ей', 'ой', 'ий', 'ый', 'ая', 'яя', 'ое', 'ее', 'ые', 'ие', 'ую', 'юю', 'ом', 'ем', 'ам', 'ям', 'ть', 'ти', 'ешь', 'ишь', 'ет', 'ит', 'ут', 'ют', 'ат', 'ят', 'ся', 'сь', 'а', 'я', 'о', 'е', 'ы', 'и', 'у', 'ю', 'ь', 'й'];
+
+/** A word without its ending (Russian cases and verb forms, English plurals and tenses) — never shorter than 3 letters. */
+function stem(w: string): string {
+  if (/\d/.test(w)) return w;
+  if (/^[a-z]+$/.test(w)) return w.length > 4 ? w.replace(/(ies|es|ed|ing|s)$/, '') : w;
+  for (const e of ENDINGS) if (w.endsWith(e) && w.length - e.length >= 3) return w.slice(0, -e.length);
+  return w;
+}
+
+interface TodoWords {
+  /** What is done (`DEEDS`). */
+  deeds: Set<string>;
+  /** Which thing it is: the stems of the other words. */
+  words: string[];
+  /** Its numbers (a sum, a count, «5w30»). */
+  nums: Set<string>;
+}
+
+/** A thing's line taken apart: its deeds, its words, its numbers (a time and a date said are not the thing). */
+export function todoWords(text: string): TodoWords {
+  const s = String(text ?? '')
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    // a time, a date — when, not what
+    .replace(/\b\d{1,2}[:.]\d{2}\b/g, ' ')
+    .replace(/\b\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?\b/g, ' ')
+    // «5W-30», «1,250», «A-123» — one token
+    .replace(/(?<=[\p{L}\p{N}])[-,/](?=\p{N})/gu, '');
+  const out: TodoWords = { deeds: new Set(), words: [], nums: new Set() };
+  for (const w of s.split(/[^\p{L}\p{N}]+/u)) {
+    if (!w || STOP.has(w)) continue;
+    if (/\d/.test(w)) {
+      out.nums.add(w);
+      continue;
+    }
+    const deed = DEEDS.find(([, starts]) => starts.some((x) => w.startsWith(x)))?.[0];
+    if (deed) out.deeds.add(deed);
+    else if (w.length >= 2) out.words.push(stem(w));
+  }
+  return out;
+}
+
+/** Two stems of one word: the same, or one begins the other (at least four letters — «отправ» / «отправи»). */
+const oneWord = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)));
+
+/**
+ * Two lines of one thing. The words of the smaller found in the larger (four of five at least — and half of the larger: «Позвонить
+ * маме» is not «позвонить маме, Лейле и в банк»); the same deed when both say one; the numbers of one among the other's. `far` —
+ * two chats, or a typed one and a found one: «Отправить фото» to two customers is two things — two words or numbers in common at
+ * least.
+ */
+export function sameTodo(a: string, b: string, far = false): boolean {
+  if (sameWords(a) === sameWords(b) && !far) return true;
+  const x = todoWords(a);
+  const y = todoWords(b);
+  const within = (p: Set<string>, q: Set<string>) => [...p].every((n) => q.has(n));
+  if (!within(x.nums, y.nums) && !within(y.nums, x.nums)) return false;
+  if (x.deeds.size && y.deeds.size && ![...x.deeds].some((d) => y.deeds.has(d))) return false;
+  const [small, large] = x.words.length <= y.words.length ? [x.words, y.words] : [y.words, x.words];
+  if (!small.length) return false;
+  const shared = small.filter((w) => large.some((v) => oneWord(w, v))).length;
+  const nums = Math.min(x.nums.size, y.nums.size);
+  if (shared < 0.8 * small.length || shared < 0.5 * large.length) return false;
+  // a line with no deed — its words say it all: two at least
+  if ((!x.deeds.size || !y.deeds.size) && shared + nums < 2) return false;
+  return !far || shared + nums >= 2;
+}
+
+/** A thing done or taken off this long after a message saying it again — that message is a new ask, not the old one. */
+export const TWIN_AFTER_MS = 12 * 3600_000;
+/** The other messages that said a thing — at most this many kept. */
+export const MORE_MAX = 10;
+
+/** The messages that said a thing: the first, then each again — the last one is the freshest word. */
+export function saidOf(t: Pick<Todo, 'from' | 'more'>): TodoSaid[] {
+  const first: TodoSaid[] = t.from ? [{ chat: t.from.chat, msg: t.from.msg, t: t.from.t, ...(t.from.who ? { who: t.from.who } : {}), ...(t.from.mine ? { mine: true } : {}) }] : [];
+  return [...first, ...(t.more ?? [])].sort((p, q) => p.t - q.t);
+}
+
+/** How many times it was said (1 — once). */
+export const timesSaid = (t: Pick<Todo, 'from' | 'more'>) => Math.max(1, saidOf(t).length);
+
+/** A message added to the ones that said a thing (once; the newest `MORE_MAX` kept). */
+export function withSaid(more: TodoSaid[] | undefined, said: TodoSaid, from?: Todo['from']): TodoSaid[] {
+  const list = more ?? [];
+  if (from?.msg === said.msg || list.some((m) => m.msg === said.msg)) return list;
+  return [...list, said].sort((p, q) => p.t - q.t).slice(-MORE_MAX);
+}
+
+/*
+ * v1.74 — the important apart from the rest (the owner: «выделять самые важные от неважных»). The AI says how much each thing
+ * matters (`prio`: money, the boss or a customer waiting, a deadline, «срочно» — high; «как будет время», small errands — low); the
+ * manager can say it himself (then the AI's word is not taken); someone who had to remind of it — said again `REMIND_AFTER_MS` or
+ * more after it was first said — shows it matters to them: a step higher (the same talk going on, the manager reminding himself —
+ * not: «we write about one thing several times» is a talk, not a reminder).
+ */
+
+/** Said again this long after it was first said — a reminder. */
+export const REMIND_AFTER_MS = 2 * 3600_000;
+export type TodoPrio = 'high' | 'normal' | 'low';
+const PRIO_STEP: Record<TodoPrio, number> = { low: 0, normal: 1, high: 2 };
+const PRIO_OF = ['low', 'normal', 'high'] as const;
+
+/** The AI's word on how much a thing matters, as kept: «high» · «low» · nothing (ordinary). */
+export function prioSaid(p: unknown): Todo['prio'] {
+  const w = String(p ?? '').trim().toLowerCase();
+  return w === 'high' ? 'high' : w === 'low' ? 'low' : undefined;
+}
+
+/** How much a thing matters on the list: the manager's word; else the AI's, a step higher when someone else had to remind of it. */
+export function prioOf(t: Pick<Todo, 'prio' | 'prioBy' | 'more' | 'from'> & { createdAt?: string }): TodoPrio {
+  const said: TodoPrio = t.prio ?? 'normal';
+  if (t.prioBy === 'hand') return said;
+  const first = t.from?.t ?? Date.parse(t.createdAt ?? '');
+  const reminded = (t.more ?? []).some((m) => !m.mine && m.t - first >= REMIND_AFTER_MS);
+  return reminded ? PRIO_OF[Math.min(2, PRIO_STEP[said] + 1)] : said;
+}
+
+/** The higher of two words on how much it matters (kept: «high» · «low» · nothing). */
+function higher(a: Todo['prio'], b: Todo['prio']): Todo['prio'] {
+  const s = Math.max(PRIO_STEP[a ?? 'normal'], PRIO_STEP[b ?? 'normal']);
+  return s === 2 ? 'high' : s === 0 ? 'low' : undefined;
+}
 
 /** A thing's words as kept: one line, no quotes around it, the first letter big, not too long. */
 export function cleanTodoText(s: string): string {
@@ -138,73 +303,189 @@ export interface TodoChatMeta {
   kind: TodoChatKind;
 }
 
+/** v1.74: a thing on the list a new message only says again. */
+export interface TodoAgain {
+  id: string;
+  said: TodoSaid;
+  /** The day or time the new word gives it (the latest word wins). */
+  due?: { day?: string; at?: string };
+  /** The AI's word on how much it matters now. */
+  prio?: Todo['prio'];
+}
+
 export interface TakenTodos {
   add: Todo[];
+  /** v1.74: things on the list the new messages only say again — one thing, said once more (not a second one). */
+  again: TodoAgain[];
   done: string[];
   gone: string[];
   moved: { id: string; day?: string; at?: string }[];
 }
 
 /**
- * What of the AI's answer for a chat is taken: each thing tied to one of the new messages (`byShort`), sure enough, with words,
- * not on the list already (open, done or taken off — the same words from this chat); the list's own things (`open`: `t1`… in
- * the order they were given) the new messages say are done, called off or moved. Never more than `TODO_MAX` new.
+ * What of the AI's answer for a chat is taken: each thing tied to one of the new messages (`byShort`), sure enough, with words —
+ * new, or (v1.74) one already on the list said again: the AI's `same` (t2), or the app sees it is (`sameTodo`: this chat's things,
+ * a thing of this same talk, the other chats' and the typed ones — `far`); then it is that thing said once more (`again`: who and
+ * when, its new day or time, how much it matters), not a second one. Done or taken off before that message or within
+ * `TWIN_AFTER_MS` after it — not again («ты отправил?»). The list's own things (`open`: `t1`… in the order they were given — the open
+ * ones, then those done or taken off lately) the new messages say are done, called off or moved — only open ones. Never more than
+ * `TODO_MAX` new.
  */
 export function takeTodos(input: {
   chat: TodoChatMeta;
   answer: AiTodoChat | undefined;
   byShort: Map<string, WaMessage>;
-  /** This chat's things on the list (open — they were given to the AI as t1…; all — not written twice). */
+  /** This chat's things given to the AI as t1… (open, then lately done or taken off). */
   open: Todo[];
+  /** This chat's things (open, done, taken off) — none written twice. */
   all: Todo[];
+  /** v1.74: the other chats' things and the typed ones — the same thing from there is that one. */
+  others?: Todo[];
   now: string;
 }): TakenTodos {
-  const out: TakenTodos = { add: [], done: [], gone: [], moved: [] };
+  const out: TakenTodos = { add: [], again: [], done: [], gone: [], moved: [] };
   const a = input.answer;
   if (!a) return out;
-  const seen = new Set(input.all.map((t) => sameWords(t.text)));
   const ids = new Set(input.all.map((t) => t.id));
+  const byT = (t: unknown) => {
+    const k = /^t(\d+)$/.exec(String(t ?? '').trim());
+    return k ? input.open[Number(k[1]) - 1] : undefined;
+  };
+  const mine = input.all.filter((t) => !t.twinOf);
+  const mineOpen = mine.filter(isOpen);
+  const theirs = (input.others ?? []).filter((t) => isOpen(t) && !t.twinOf && t.from?.chat !== input.chat.id);
+  /** Done or taken off when this message came, or soon after: its saying it again is the old thing («ты отправил?»). */
+  const holds = (t: Todo, msgT: number) => {
+    const end = t.doneAt ?? t.goneAt;
+    return !!end && Date.parse(end) > msgT - TWIN_AFTER_MS;
+  };
   for (const [n, x] of (a.todos ?? []).entries()) {
-    if (out.add.length >= TODO_MAX) break;
     const m = input.byShort.get(String(x?.from ?? '').trim());
     const text = cleanTodoText(x?.text);
     const sure = Number(x?.sure);
     if (!m || text.length < 3 || !(sure >= TODO_SURE)) continue;
-    const key = sameWords(text);
-    if (!key || seen.has(key)) continue;
+    const who = String(x?.who ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const said: TodoSaid = { chat: input.chat.id, msg: m.id, t: m.t, ...(who && !m.me && who.toLowerCase() !== 'me' ? { who } : {}), ...(m.me ? { mine: true } : {}) };
+    const due = dueOf(x.day, x.time, m.t, input.now);
+    const prio = prioSaid(x.prio);
+    // said again: the AI's word, else the app's own eye — this chat's open things, this talk's new ones, this chat's done just
+    // then, the other chats' and the typed ones
+    const named = byT(x?.same);
+    const twin =
+      (named && (isOpen(named) || holds(named, m.t)) ? named : undefined) ??
+      mineOpen.find((t) => sameTodo(t.text, text)) ??
+      out.add.find((t) => sameTodo(t.text, text)) ??
+      mine.find((t) => !isOpen(t) && holds(t, m.t) && sameTodo(t.text, text)) ??
+      theirs.find((t) => sameTodo(t.text, text, true));
+    if (twin) {
+      if (!isOpen(twin)) continue;
+      const fresh = out.add.find((t) => t === twin);
+      if (fresh) {
+        // one thing said twice in this talk: one new thing, both its messages; the later word's day; the higher word
+        const last = Math.max(...saidOf(fresh).map((s) => s.t));
+        fresh.more = withSaid(fresh.more, said, fresh.from);
+        if (!fresh.more.length) delete fresh.more;
+        if (due.day && m.t >= last) {
+          delete fresh.day;
+          delete fresh.at;
+          Object.assign(fresh, due);
+        }
+        const p = higher(fresh.prio, prio);
+        if (p) fresh.prio = p;
+        continue;
+      }
+      out.again.push({ id: twin.id, said, ...(due.day ? { due } : {}), ...(prio ? { prio } : {}) });
+      continue;
+    }
+    if (out.add.length >= TODO_MAX) continue;
     const id = todoIdOf(input.chat.id, m.id, n);
     if (ids.has(id)) continue;
-    seen.add(key);
     const kind: Todo['kind'] = input.chat.kind === 'self' ? 'self' : x.kind === 'promise' ? 'promise' : x.kind === 'self' ? 'self' : 'ask';
-    const who = String(x?.who ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
     out.add.push({
       id,
       text,
-      ...dueOf(x.day, x.time, m.t, input.now),
+      ...due,
       from: { chat: input.chat.id, name: input.chat.name.slice(0, 80), msg: m.id, t: m.t, ...(who && who.toLowerCase() !== 'me' ? { who } : {}), ...(m.me ? { mine: true } : {}), ...(input.chat.kind === 'group' ? { group: true } : {}) },
       kind,
       sure: Math.round(Math.min(1, sure) * 100) / 100,
+      ...(prio ? { prio } : {}),
       createdAt: input.now,
     });
   }
-  const byT = (t: string) => {
-    const k = /^t(\d+)$/.exec(String(t ?? '').trim());
-    return k ? input.open[Number(k[1]) - 1] : undefined;
-  };
   const done = new Set<string>();
   for (const t of a.done ?? []) {
     const x = byT(t);
-    if (x && !x.doneAt && !x.goneAt) done.add(x.id);
+    if (x && isOpen(x)) done.add(x.id);
   }
   out.done = [...done];
-  out.gone = [...new Set((a.gone ?? []).map(byT).filter((x): x is Todo => !!x && !x.doneAt && !x.goneAt && !done.has(x.id)).map((x) => x.id))];
+  out.gone = [...new Set((a.gone ?? []).map(byT).filter((x): x is Todo => !!x && isOpen(x) && !done.has(x.id)).map((x) => x.id))];
   for (const mv of a.moved ?? []) {
     const x = byT(mv?.t);
-    if (!x || done.has(x.id) || out.gone.includes(x.id)) continue;
+    if (!x || !isOpen(x) || done.has(x.id) || out.gone.includes(x.id)) continue;
     const due = dueOf(mv.day, mv.time, Date.parse(input.now), input.now);
     if (due.day && (due.day !== x.day || due.at !== x.at)) out.moved.push({ id: x.id, ...due });
   }
   return out;
+}
+
+/**
+ * v1.74: the same thing on the list twice (written before v1.74, or by two chats): which stays — a typed one first (the manager's
+ * own words), then the oldest — and its twins. Only open things; two typed ones are the manager's choice — never twins.
+ */
+export function twinsOf(todos: Todo[]): { keep: Todo; twins: Todo[] }[] {
+  const open = todos
+    .filter((t) => isOpen(t) && !t.twinOf)
+    .sort((a, b) => (a.kind === 'hand' ? 0 : 1) - (b.kind === 'hand' ? 0 : 1) || a.createdAt.localeCompare(b.createdAt) || (a.from?.t ?? 0) - (b.from?.t ?? 0) || a.id.localeCompare(b.id));
+  const groups: { keep: Todo; twins: Todo[] }[] = [];
+  for (const t of open) {
+    const g = groups.find((x) => !(x.keep.kind === 'hand' && t.kind === 'hand') && sameTodo(x.keep.text, t.text, !(x.keep.from && t.from && x.keep.from.chat === t.from.chat)));
+    if (g) g.twins.push(t);
+    else groups.push({ keep: t, twins: [] });
+  }
+  return groups.filter((g) => g.twins.length);
+}
+
+/** The thing that stays, with its twins: each message that said them, the sooner day and time, the higher word on how much it matters. */
+export function mergedTwin(keep: Todo, twins: Todo[], now: string): Todo {
+  let more = keep.more;
+  for (const t of twins) for (const s of saidOf(t)) more = withSaid(more, s, keep.from);
+  const next: Todo = { ...keep, updatedAt: now };
+  if (more?.length) next.more = more;
+  for (const t of twins) {
+    if (!t.day || (next.day && todoMoment(t) >= todoMoment(next))) continue;
+    next.day = t.day;
+    if (t.at) next.at = t.at;
+    else delete next.at;
+  }
+  if (keep.prioBy !== 'hand') {
+    const p = twins.reduce<Todo['prio']>((p, t) => higher(p, t.prio), keep.prio);
+    if (p) next.prio = p;
+    else delete next.prio;
+  }
+  return next;
+}
+
+/**
+ * v1.74: a thing said again, on the list: the message among those that said it; the new day or time when it is the latest word;
+ * the higher word on how much it matters (unless the manager set it). Nothing new — the same thing back.
+ */
+export function saidAgain(t: Todo, g: TodoAgain, now: string): Todo {
+  const last = Math.max(...saidOf(t).map((s) => s.t), 0);
+  const more = withSaid(t.more, g.said, t.from);
+  const next: Todo = { ...t };
+  if (more.length) next.more = more;
+  if (g.due?.day && g.said.t >= last && (g.due.day !== t.day || g.due.at !== t.at)) {
+    delete next.day;
+    delete next.at;
+    Object.assign(next, g.due);
+  }
+  if (t.prioBy !== 'hand') {
+    const p = higher(t.prio, g.prio);
+    if (p) next.prio = p;
+    else delete next.prio;
+  }
+  const same = JSON.stringify(next) === JSON.stringify(t);
+  return same ? t : { ...next, updatedAt: now };
 }
 
 /** Still to do: not done, not taken off. */
@@ -219,44 +500,61 @@ export function isLate(t: Pick<Todo, 'day' | 'at'>, now: string): boolean {
 /** The moment a thing is about, for the order of «Сегодня» and the phone's notification: its time, its day, or when it came. */
 export const todoMoment = (t: Pick<Todo, 'day' | 'at' | 'createdAt' | 'from'>): string => t.at ?? (t.day ? `${t.day}T00:00:00.000Z` : t.from ? new Date(t.from.t).toISOString() : t.createdAt);
 
-export type TodoSection = 'late' | 'today' | 'later' | 'done';
+export type TodoSection = 'late' | 'top' | 'today' | 'low' | 'later' | 'done';
+
+/** When a thing was last said (its freshest message), else when it was written — «the newest first». */
+const lastSaidAt = (t: Todo) => {
+  const s = saidOf(t);
+  return s.length ? new Date(s[s.length - 1].t).toISOString() : t.createdAt;
+};
 
 /**
- * The list as the screen shows it: «Просрочено» (its time or day gone), «Сегодня» (due today — by its time; then those without a
- * day, the newest first), «Позже» (a day ahead — the soonest first), «Сделано» (done today, the last first). Taken off — nowhere.
+ * The list as the screen shows it: «Просрочено» (its time or day gone — the important first, then the oldest), and of the rest to
+ * do now, v1.74 — «Важно» (`prioOf` high), «Сегодня» (ordinary), «Не срочно» (low): each by its time, then a day, then those without
+ * one, the last said first; «Позже» (a day ahead — the soonest first, the important first in a day), «Сделано» (done today, the last
+ * first). Taken off — nowhere.
  */
 export function todoSections(todos: Todo[], now: string): { key: TodoSection; list: Todo[] }[] {
   const today = dubaiDate(now);
-  const by: Record<TodoSection, Todo[]> = { late: [], today: [], later: [], done: [] };
+  const by: Record<TodoSection, Todo[]> = { late: [], top: [], today: [], low: [], later: [], done: [] };
+  const prio = new Map<Todo, TodoPrio>();
   for (const t of todos) {
     if (t.goneAt) continue;
     if (t.doneAt) {
       if (dubaiDate(t.doneAt) === today) by.done.push(t);
       continue;
     }
+    const p = prioOf(t);
+    prio.set(t, p);
     if (isLate(t, now)) by.late.push(t);
     else if (t.day && t.day > today) by.later.push(t);
-    else by.today.push(t);
+    else by[p === 'high' ? 'top' : p === 'low' ? 'low' : 'today'].push(t);
   }
   const moment = (t: Todo) => todoMoment(t);
-  by.late.sort((a, b) => moment(a).localeCompare(moment(b)));
-  by.later.sort((a, b) => moment(a).localeCompare(moment(b)));
-  // today: a time first (by it), then a day without a time, then the rest — the newest first
+  const hi = (t: Todo) => (prio.get(t) === 'high' ? 0 : 1);
+  by.late.sort((a, b) => hi(a) - hi(b) || moment(a).localeCompare(moment(b)));
+  by.later.sort((a, b) => (a.day ?? '').localeCompare(b.day ?? '') || hi(a) - hi(b) || moment(a).localeCompare(moment(b)));
+  // now: a time first (by it), then a day without a time, then the rest — the last said first
   const rank = (t: Todo) => (t.at ? 0 : t.day ? 1 : 2);
-  by.today.sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? moment(b).localeCompare(moment(a)) : moment(a).localeCompare(moment(b))));
+  const nowOrder = (a: Todo, b: Todo) => rank(a) - rank(b) || (rank(a) === 2 ? lastSaidAt(b).localeCompare(lastSaidAt(a)) : moment(a).localeCompare(moment(b)));
+  for (const k of ['top', 'today', 'low'] as const) by[k].sort(nowOrder);
   by.done.sort((a, b) => (b.doneAt ?? '').localeCompare(a.doneAt ?? ''));
-  return (['late', 'today', 'later', 'done'] as const).filter((k) => by[k].length).map((key) => ({ key, list: by[key] }));
+  return (['late', 'top', 'today', 'low', 'later', 'done'] as const).filter((k) => by[k].length).map((key) => ({ key, list: by[key] }));
 }
 
-/** How many are to do today (late and today's), and how many came and are not looked at yet. */
-export function todoCounts(todos: Todo[], now: string): { due: number; fresh: number } {
+/** How many are to do today (late and today's), how many of them matter most (late or important), how many came and are not looked at yet. */
+export function todoCounts(todos: Todo[], now: string): { due: number; top: number; fresh: number } {
   const today = dubaiDate(now);
   let due = 0;
+  let top = 0;
   let fresh = 0;
   for (const t of todos) {
     if (!isOpen(t)) continue;
-    if (!t.day || t.day <= today) due++;
+    if (!t.day || t.day <= today) {
+      due++;
+      if (isLate(t, now) || prioOf(t) === 'high') top++;
+    }
     if (!t.seenAt && t.kind !== 'hand') fresh++;
   }
-  return { due, fresh };
+  return { due, top, fresh };
 }

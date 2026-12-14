@@ -1,11 +1,11 @@
 import { ActionIcon, Group, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconArrowBackUp, IconCheck, IconChecklist, IconChevronDown, IconCircle, IconCircleCheckFilled, IconPlus, IconRefresh, IconSettings, IconTrash } from '@tabler/icons-react';
+import { IconArrowBackUp, IconCheck, IconChecklist, IconChevronDown, IconCircle, IconCircleCheckFilled, IconFlagFilled, IconPlus, IconRefresh, IconSettings, IconTrash } from '@tabler/icons-react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { dayLong, dubaiDate, dubaiTime, dueShort, formatDate, nowIso, shiftDay } from '../../domain/dates';
-import { isLate, todoSections, type TodoSection } from '../../domain/todos';
+import { isLate, prioOf, timesSaid, todoSections, type TodoSection } from '../../domain/todos';
 import type { Lang, Todo } from '../../domain/types';
 import { aiOn } from '../../services/ai';
 import { addTodo, allTodos, doneTodo, dropTodo, restoreTodo, seeTodos, undoneTodo } from '../../services/todos';
@@ -30,14 +30,18 @@ function dueWord(x: Todo, lang: Lang, now: string, t: (k: string) => string): st
   return formatDate(x.day).slice(0, 5);
 }
 
-/** One thing: a round tick (done in a tap, with «Отменить»), its words, where it came from, its time; a swipe — done or off. */
-const TodoRow = memo(function TodoRow({ x, now, onOpen, onTick, onDrop }: { x: Todo; now: string; onOpen: (x: Todo) => void; onTick: (x: Todo) => void; onDrop: (x: Todo) => void }) {
+/**
+ * One thing: a round tick (done in a tap, with «Отменить»), its words, where it came from (v1.74 — how many times it was said), its
+ * time; an important one outside «Важно» — a flag; a swipe — done or off.
+ */
+const TodoRow = memo(function TodoRow({ x, now, flag, onOpen, onTick, onDrop }: { x: Todo; now: string; flag: boolean; onOpen: (x: Todo) => void; onTick: (x: Todo) => void; onDrop: (x: Todo) => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   const late = !x.doneAt && isLate(x, now);
   const due = dueWord(x, lang, now, t);
   const kind = x.kind === 'promise' || x.kind === 'self' ? t(`todo.kind.${x.kind}`) : '';
-  const sub = [kind, fromLine(x, lang, now)].filter(Boolean).join(' · ');
+  const times = timesSaid(x);
+  const sub = [kind, fromLine(x, lang, now), times > 1 ? t('todo.times', { count: times }) : ''].filter(Boolean).join(' · ');
   const fresh = !x.seenAt && x.kind !== 'hand' && !x.doneAt;
   return (
     <ListRow
@@ -49,9 +53,10 @@ const TodoRow = memo(function TodoRow({ x, now, onOpen, onTick, onDrop }: { x: T
       title={x.text}
       subtitle={sub || undefined}
       right={
-        due || fresh ? (
+        due || fresh || flag ? (
           <span className="todo-end">
             {fresh && <span className="todo-new" aria-label={t('todo.fresh')} />}
+            {flag && <IconFlagFilled className="todo-flag" size={16} aria-label={t('todo.important')} data-todo-flag />}
             {due && (
               <span className="todo-due tnum" data-late={late || undefined}>
                 {due}
@@ -73,6 +78,9 @@ const TodoRow = memo(function TodoRow({ x, now, onOpen, onTick, onDrop }: { x: T
  * garage's AI found in WhatsApp's messages — asked of the manager, promised by them, written to themselves — and their own typed
  * ones: overdue, today (by its time, then the newest), later, done today. A tick — done; a swipe — done or taken off (each with
  * «Отменить»); a tap — its sheet (words, day and time, the message it came from).
+ *
+ * v1.74 (the owner: «выделять самые важные от неважных… убирать дубликаты»): of what is to do now — «Важно» first, then «Сегодня»,
+ * then «Не срочно» folded; an important thing among others — a flag; a thing said several times — one row, «3 раза».
  */
 export function TodoPage() {
   const { t } = useTranslation();
@@ -90,6 +98,8 @@ export function TodoPage() {
   const [open, setOpen] = useState<{ x?: Todo } | null>(null);
   const [showLater, setShowLater] = useState(true);
   const [showDone, setShowDone] = useState(false);
+  // v1.74: «Не срочно» — folded: what can wait is out of the way
+  const [showLow, setShowLow] = useState(false);
   const [text, setText] = useState('');
   const field = useRef<HTMLInputElement>(null);
 
@@ -138,13 +148,15 @@ export function TodoPage() {
       {t(`todo.section.${k}`)} <span className="count">{n}</span>
     </span>
   );
-  const rows = (list: Todo[]) => (
+  // (an important thing has its flag where it stands among others — not under «Важно», where every one is)
+  const rows = (list: Todo[], key: TodoSection) => (
     <List animate>
       {list.map((x) => (
-        <TodoRow key={x.id} x={x} now={now} onOpen={(y) => setOpen({ x: y })} onTick={tick} onDrop={drop} />
+        <TodoRow key={x.id} x={x} now={now} flag={key !== 'top' && key !== 'done' && prioOf(x) === 'high'} onOpen={(y) => setOpen({ x: y })} onTick={tick} onDrop={drop} />
       ))}
     </List>
   );
+  const folds: Partial<Record<TodoSection, [boolean, (f: (v: boolean) => boolean) => void]>> = { low: [showLow, setShowLow], later: [showLater, setShowLater], done: [showDone, setShowDone] };
   const can = waCan() && aiOn();
   return (
     <>
@@ -192,22 +204,23 @@ export function TodoPage() {
           data-todo-field
         />
         {sections.length ? (
-          sections.map(({ key, list }) =>
-            key === 'later' || key === 'done' ? (
+          sections.map(({ key, list }) => {
+            const fold = folds[key];
+            return fold ? (
               <div key={key}>
-                <button type="button" className="todo-fold-head" onClick={() => (key === 'later' ? setShowLater((v) => !v) : setShowDone((v) => !v))} aria-expanded={key === 'later' ? showLater : showDone} data-todo-fold={key}>
+                <button type="button" className="todo-fold-head" onClick={() => fold[1]((v) => !v)} aria-expanded={fold[0]} data-todo-fold={key}>
                   {title(key, list.length)}
                   <IconChevronDown className="todo-chev" size={18} stroke={2.2} aria-hidden />
                 </button>
-                <Fold open={key === 'later' ? showLater : showDone}>{rows(list)}</Fold>
+                <Fold open={fold[0]}>{rows(list, key)}</Fold>
               </div>
             ) : (
               <div key={key}>
                 {title(key, list.length)}
-                {rows(list)}
+                {rows(list, key)}
               </div>
-            ),
-          )
+            );
+          })
         ) : (
           <EmptyState icon={IconChecklist} title={t('todo.none')}>
             {can ? t('todo.noneNote') : waCan() ? t('todo.noAi') : undefined}

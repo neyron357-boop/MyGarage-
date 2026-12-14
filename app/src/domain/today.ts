@@ -2,7 +2,7 @@ import { SOON_DAYS, type ServiceKey } from './regularService';
 import { SERVICE_MIN_DAYS, type ServiceForecast } from './serviceDue';
 import { addDays, dubaiDate, hoursBetween, nowIso, shiftDay } from './dates';
 import type { Phase } from './flow';
-import { isLate, isOpen, todoMoment } from './todos';
+import { isLate, isOpen, prioOf, todoMoment } from './todos';
 import type { Debt, Order, OrderItem, Reminder, Todo, Vehicle } from './types';
 
 /**
@@ -55,6 +55,9 @@ export interface Task {
   /** v1.64: a thing to do of the day — its record; it has its own time (the phone is told then, alone). */
   todoId?: string;
   timed?: boolean;
+  /** v1.74: a thing to do that matters most (domain/todos.ts `prioOf`) — first of its section, with a flag; one that can wait — last. */
+  important?: boolean;
+  minor?: boolean;
 }
 
 export interface OpenJob {
@@ -265,9 +268,12 @@ export function todayTasks(input: TodayInput): Task[] {
     tasks.push({ kind: 'reminder', key: `reminder:${r.id}`, orderId: r.orderId, vehicleId: '', customerId: '', at: r.at, late: r.at <= now, reminderId: r.id, text: r.text });
   }
   // v1.64: the day's things to do — from their day on (none — at once), until done or taken off; their time gone — late.
+  // v1.74: what can wait («Не срочно») and has no day — only on «Дела», not here and not in the phone's plan of the day.
   for (const x of input.todos ?? []) {
     if (!isOpen(x) || (x.day && x.day > today)) continue;
-    tasks.push({ kind: 'todo', key: `todo:${x.id}`, vehicleId: '', customerId: '', at: todoMoment(x), late: isLate(x, now), todoId: x.id, text: x.text, ...(x.at ? { timed: true } : {}), ...(x.from ? { chat: x.from.chat, who: x.from.who || x.from.name } : {}) });
+    const prio = prioOf(x);
+    if (prio === 'low' && !x.day) continue;
+    tasks.push({ kind: 'todo', key: `todo:${x.id}`, vehicleId: '', customerId: '', at: todoMoment(x), late: isLate(x, now), todoId: x.id, text: x.text, ...(x.at ? { timed: true } : {}), ...(x.from ? { chat: x.from.chat, who: x.from.who || x.from.name } : {}), ...(prio === 'high' ? { important: true } : prio === 'low' ? { minor: true } : {}) });
   }
 
   // "How is the car?" a few days after it left (the app's own jobs, repaired, with a phone to write to).
@@ -324,9 +330,11 @@ export function todayTasks(input: TodayInput): Task[] {
 
   if (input.statements) tasks.push(...statementTasks(input.statements, today));
 
-  // Late first, then by time; the customers to write to after the cars on the ground.
+  // Late first, then by time; the customers to write to after the cars on the ground; v1.74 — an important thing to do first of its
+  // section, one that can wait last.
   const rank = (t: Task) => (t.late ? 0 : CUSTOMER_KINDS.includes(t.kind) ? 2 : 1);
-  return tasks.sort((a, b) => rank(a) - rank(b) || a.at.localeCompare(b.at));
+  const weight = (t: Task) => (t.important ? 0 : t.minor ? 2 : 1);
+  return tasks.sort((a, b) => rank(a) - rank(b) || weight(a) - weight(b) || a.at.localeCompare(b.at));
 }
 
 /**

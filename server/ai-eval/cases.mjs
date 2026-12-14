@@ -216,6 +216,69 @@ export const CASES = [
     run: (ai) => ai.todo({ lang: 'ru', chats: [{ name: 'Rustam', kind: 'person', lines: ['[m1] 13:20 Rustam: ака соати 5 ба аэропорт биёед, маро гиред илтимос'] }] }),
     check: (r) => is(r.chats[0].todos.some((x) => /аэропорт|airport/i.test(x.text) && x.time === '17:00'), JSON.stringify(r.chats[0].todos)),
   },
+  // — v1.74: how much it matters; one thing once (said again in the talk, or already on the list — same) —
+  {
+    kind: 'todo',
+    id: 'todo-prio',
+    run: (ai) =>
+      ai.todo({
+        lang: 'ru',
+        chats: [
+          { name: 'Boss', kind: 'person', role: "the garage's owner — the manager's boss", lines: ['[m1] 09:10 Boss: срочно переведи поставщику 1200 за колодки, он ждёт'] },
+          { name: '', kind: 'self', lines: ['[m1] 08:00 Me: как будет время — разобрать полку в офисе'] },
+        ],
+      }),
+    check: (r) => {
+      const pay = r.chats[0].todos.find((x) => /1200|перев|оплат/i.test(x.text));
+      const shelf = r.chats[1].todos.find((x) => /полк/i.test(x.text));
+      return is(pay?.prio === 'high' && shelf?.prio === 'low', JSON.stringify([pay, shelf]));
+    },
+  },
+  {
+    kind: 'todo',
+    id: 'todo-once-in-talk',
+    run: (ai) =>
+      ai.todo({
+        lang: 'ru',
+        chats: [
+          {
+            name: 'Omar',
+            kind: 'person',
+            role: 'a customer of the garage',
+            lines: ['[m1] 10:00 Omar: send me the invoice of the Patrol pls', '[m2] 10:01 Me: ок, скину', '[m3] 11:30 Omar: bro the invoice?? my accountant is waiting', '[m4] 11:31 Me: сейчас отправлю'],
+          },
+        ],
+      }),
+    check: (r) => {
+      const inv = r.chats[0].todos.filter((x) => /инвойс|счёт|счет|invoice/i.test(x.text) && x.sure >= 0.6);
+      return is(inv.length === 1 && inv[0].prio === 'high', JSON.stringify(r.chats[0].todos));
+    },
+  },
+  {
+    kind: 'todo',
+    id: 'todo-same-on-list',
+    run: (ai) =>
+      ai.todo({
+        lang: 'ru',
+        chats: [
+          {
+            name: 'Omar',
+            kind: 'person',
+            role: 'a customer of the garage',
+            lines: ['[m1] 14:00 Omar: brother where is the invoice? today before 5 please'],
+            earlier: ['11:50 Omar: send me the invoice of the Patrol'],
+            open: [
+              { text: 'Отправить Omar инвойс за Patrol', day: '', time: '' },
+              { text: 'Позвонить Omar насчёт шин', day: '', time: '', state: 'done' },
+            ],
+          },
+        ],
+      }),
+    check: (r) => {
+      const t = r.chats[0].todos.filter((x) => x.sure >= 0.6);
+      return is(t.length === 1 && t[0].same === 't1' && t[0].time === '17:00', JSON.stringify(r.chats[0]));
+    },
+  },
   {
     kind: 'todo',
     id: 'todo-orders',

@@ -705,6 +705,20 @@ export interface Todo {
   kind: 'ask' | 'promise' | 'self' | 'hand';
   /** The AI's word on it (0..1). */
   sure?: number;
+  /**
+   * v1.74: how much it matters — «high» (money, the boss or a customer waits, a deadline, «срочно»), «low» (can wait); none —
+   * ordinary. The AI's word, or the manager's own (`prioBy: 'hand'` — the AI never changes it then). What the list shows —
+   * domain/todos.ts `prioOf` (said again by someone else — a step higher).
+   */
+  prio?: 'high' | 'low';
+  prioBy?: 'hand';
+  /**
+   * v1.74: the same thing said again — in this chat or another («скинь счёт», «счёт скинул?», «брат, счёт!»): each other message
+   * that said it (one thing on the list, not three); the last of them is the freshest word.
+   */
+  more?: TodoSaid[];
+  /** v1.74: merged into this one (the same thing written twice before v1.74, or by two chats) — kept taken off, never shown. */
+  twinOf?: string;
   doneAt?: string;
   /** Done by the AI (a later message said it was done — the manager can take it back) or by hand. */
   doneBy?: 'ai' | 'hand';
@@ -716,6 +730,15 @@ export interface Todo {
   createdAt: string;
   updatedAt?: string;
   _t?: number;
+}
+
+/** v1.74: a message that said a thing on the list again: its chat, its id and time, who wrote it (the manager — `mine`). */
+export interface TodoSaid {
+  chat: string;
+  msg: string;
+  t: number;
+  who?: string;
+  mine?: boolean;
 }
 
 export interface Lender {

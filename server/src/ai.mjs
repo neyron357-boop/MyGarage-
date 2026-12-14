@@ -233,6 +233,9 @@ For each such subject: job — the number of the job it is about (one job — wh
   // говорит делать что-то (независимо от языка), ИИ должен его обработать и добавить в to do list… очень качественным»): the
   // manager's things to do read off the new messages of their chats — asked of them, promised by them, noted to themselves;
   // what is done, called off or moved of the things already on the list.
+  // v1.74 (the owner: «выделять самые важные от неважных… убирать дубликаты, иногда в чате несколько раз пишем про одну вещь — в to do
+  // list сохраняется несколько раз»): how much each thing matters (prio), a thing already on the list said again (same — not a
+  // second one; the lately done ones are shown so «did you send it?» is no new thing).
   todo: (chats, lang, today, weekday, time) =>
     `You keep the to-do list of a busy person — the manager of a car repair garage in Dubai — read off their WhatsApp. "Me" is the manager. Their chats are work ones (customers, suppliers, mechanics, the boss, the garage's groups) and personal ones (family, friends); people write in any language — Russian, Tajik, Uzbek, English, Arabic, Hindi/Urdu — often mixed, with slang and typos; a voice message is written down as (voice) …. Now: ${weekday} ${today}, ${time} (Dubai).
 ${chats
@@ -241,7 +244,7 @@ ${chats
 CHAT ${c.key}: ${c.kind === 'self' ? "the manager's chat with themselves (notes to self)" : `${c.kind === 'group' ? 'group' : 'chat with'} «${c.name}»`}${c.role ? ` — ${c.role}` : ''}
 ${c.earlier.length ? `Before (already read — for the context only):\n${c.earlier.map((l) => `  ${l}`).join('\n')}\n` : ''}NEW messages (oldest first, each with its id in brackets):
 ${c.lines.map((l) => `  ${l}`).join('\n')}
-${c.open.length ? `Already on the list from this chat:\n${c.open.map((o) => `  ${o.t}: ${o.text}${o.day ? ` (${o.day}${o.time ? ` ${o.time}` : ''})` : ''}`).join('\n')}` : 'Already on the list from this chat: nothing.'}`,
+${c.open.length ? `Already on the list from this chat (those marked done or taken off — lately):\n${c.open.map((o) => `  ${o.t}: ${o.text}${o.day ? ` (${o.day}${o.time ? ` ${o.time}` : ''})` : ''}${o.state === 'done' ? ' — done' : o.state === 'gone' ? ' — taken off' : ''}`).join('\n')}` : 'Already on the list from this chat: nothing.'}`,
   )
   .join('\n')}
 
@@ -250,8 +253,9 @@ Answer every chat by its key ("chat": "c1", "c2"… — as after CHAT above, not
 - the manager promised, agreed or said they will do something («I'll send it tomorrow», «ок, позвоню», «сделаю», «завтра скину», «I will check and tell you») (kind "promise");
 - in the chat with themselves — every thing written there to do, buy or remember (kind "self").
 Not the manager's to-do: a thing asked of somebody else (in a group — only what is asked of the manager by name, in a reply to the manager's message, or of everybody when it clearly falls to the manager; «Ali, wash the car» is Ali's); what someone else will do for the manager (they only wait for it); a question already answered in the talk; a thing already done in these messages («sent ✅», «оплатил»); news, jokes, greetings, thanks, "ok", stickers, ads, forwarded promotions and chain messages; the garage's own automatic texts (an estimate, an invoice, a reminder the garage's app sent).
-Each thing: text — in ${lang === 'en' ? 'English' : 'Russian'}, one short line that starts with the verb and says all the manager needs without opening the chat: what, to whom or for whom, the thing itself (the car, the part, the sum, the place, the document) — ${lang === 'en' ? '"Send Ahmed the invoice for the Camry", "Call mum", "Buy 2 cans of 5W-30 oil", "Transfer 500 AED to Rustam"' : '«Отправить Ахмеду инвойс за Camry», «Позвонить маме», «Купить 2 канистры масла 5W-30», «Перевести Рустаму 500 AED»'}; never just "reply to the message" when the message says what is wanted — say what. kind — "ask", "promise" or "self". from — the id of the NEW message it comes from. who — the person it is for or from, by their name in the chat ("" in the chat with themselves). day — the day it is due when the words say or clearly mean one («today», «tomorrow», «on Friday», «by the evening» — that day, «next week» — its Monday), as YYYY-MM-DD counted from the day of that message; "" when no day is said. time — HH:MM, 24 h, when a time is said («at 5» in an afternoon talk — 17:00), else "". sure — 0..1 that it really is the manager's to do. One thing once (asked three times — one thing); different things in one message — each its own.
-For the things already on the list from that chat: never write them again; done — their ids (t1…) the new messages say are done, by the manager or by them («sent», «got it, thanks», «оплатил», «получил»); gone — those called off or no longer needed («не надо», «cancel», «I found it myself»); moved — those whose day or time the new messages change ({t, day, time}).
+Each thing: text — in ${lang === 'en' ? 'English' : 'Russian'}, one short line that starts with the verb and says all the manager needs without opening the chat: what, to whom or for whom, the thing itself (the car, the part, the sum, the place, the document) — ${lang === 'en' ? '"Send Ahmed the invoice for the Camry", "Call mum", "Buy 2 cans of 5W-30 oil", "Transfer 500 AED to Rustam"' : '«Отправить Ахмеду инвойс за Camry», «Позвонить маме», «Купить 2 канистры масла 5W-30», «Перевести Рустаму 500 AED»'}; never just "reply to the message" when the message says what is wanted — say what. kind — "ask", "promise" or "self". from — the id of the NEW message it comes from. who — the person it is for or from, by their name in the chat ("" in the chat with themselves). day — the day it is due when the words say or clearly mean one («today», «tomorrow», «on Friday», «by the evening» — that day, «next week» — its Monday), as YYYY-MM-DD counted from the day of that message; "" when no day is said. time — HH:MM, 24 h, when a time is said («at 5» in an afternoon talk — 17:00), else "". sure — 0..1 that it really is the manager's to do. prio — how much it matters: "high" — money to pay, transfer or collect; the boss or a customer waits on it; a car, a job or a delivery is held up by it; due today or at a time said; said with urgency («срочно», «urgent», «asap», «??», «still waiting») or asked again; "low" — it can wait: «when you have time», «как будет время», no day and nothing hangs on it, a small personal errand, a nice-to-have; "normal" — the rest (work for the garage's customers, suppliers and the boss is seldom "low"). same — "" for a new thing; the id (t1…) of the thing already on the list from that chat when these words are that same thing again (asked again, reminded, asked about, a detail added — a time, a sum, a place): then give it with that id, its newest day and time, its prio now — it is not written twice.
+One thing once: the same thing said several times in the new messages, in other words or by both sides («send the invoice» — «ok, I'll send it» — «bro, the invoice?») — ONE thing (from — its first message; the latest day or time said); different things in one message — each its own.
+For the things already on the list from that chat: never a second time — a new word about one of them is that one (same); those marked done or taken off are only so you know them — a question about one («did you send it?», «оплатил?») is no new thing; done — the ids (t1…) of the open ones the new messages say are done, by the manager or by them («sent», «got it, thanks», «оплатил», «получил»); gone — those called off or no longer needed («не надо», «cancel», «I found it myself»); moved — those whose day or time the new messages change ({t, day, time}).
 A chat with nothing for the manager to do — no things. ${DATA}`,
   // v1.10.2 (the owner: «один поставщик сказал not have, но приложение не пошло дальше… должно понимать контекст… искусственный
   // интеллект должен всё это анализировать и по очерёдности идти дальше по поставщикам»): where a supplier's words since a
@@ -1441,7 +1445,8 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
         role: str(c?.role, 100),
         lines: (Array.isArray(c?.lines) ? c.lines : []).slice(-60).map((l) => str(l, 800)).filter(Boolean),
         earlier: (Array.isArray(c?.earlier) ? c.earlier : []).slice(-8).map((l) => str(l, 300)).filter(Boolean),
-        open: (Array.isArray(c?.open) ? c.open : []).slice(0, 15).map((o, j) => ({ t: `t${j + 1}`, text: str(o?.text, 160), day: /^\d{4}-\d{2}-\d{2}$/.test(String(o?.day ?? '')) ? o.day : '', time: /^\d{1,2}:\d{2}$/.test(String(o?.time ?? '')) ? o.time : '' })),
+        // (v1.74: the open ones, then those done or taken off lately — said so)
+        open: (Array.isArray(c?.open) ? c.open : []).slice(0, 21).map((o, j) => ({ t: `t${j + 1}`, text: str(o?.text, 160), day: /^\d{4}-\d{2}-\d{2}$/.test(String(o?.day ?? '')) ? o.day : '', time: /^\d{1,2}:\d{2}$/.test(String(o?.time ?? '')) ? o.time : '', state: o?.state === 'done' || o?.state === 'gone' ? o.state : '' })),
       }));
       if (!cs.some((c) => c.lines.length)) throw httpError(400, 'nothing to read');
       const lng = lang === 'en' ? 'en' : 'ru';
@@ -1449,8 +1454,12 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
       const today = dubai.toISOString().slice(0, 10);
       const time = dubai.toISOString().slice(11, 16);
       const weekday = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][dubai.getUTCDay()];
-      return briefly(`todo:2:${hashOf(JSON.stringify([cs, lng, today]))}`, 'todo', async () => {
-        const item = { type: 'object', properties: { text: { type: 'string' }, kind: { type: 'string', enum: ['ask', 'promise', 'self'] }, from: { type: 'string' }, who: { type: 'string' }, day: { type: 'string' }, time: { type: 'string' }, sure: { type: 'number' } }, required: ['text', 'kind', 'from', 'who', 'day', 'time', 'sure'] };
+      return briefly(`todo:3:${hashOf(JSON.stringify([cs, lng, today]))}`, 'todo', async () => {
+        const item = {
+          type: 'object',
+          properties: { text: { type: 'string' }, kind: { type: 'string', enum: ['ask', 'promise', 'self'] }, from: { type: 'string' }, who: { type: 'string' }, day: { type: 'string' }, time: { type: 'string' }, sure: { type: 'number' }, prio: { type: 'string', enum: ['high', 'normal', 'low'] }, same: { type: 'string' } },
+          required: ['text', 'kind', 'from', 'who', 'day', 'time', 'sure', 'prio', 'same'],
+        };
         const one = {
           type: 'object',
           properties: {
@@ -1478,7 +1487,18 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
               chat: c.key,
               todos: list(a.todos)
                 .slice(0, 12)
-                .map((x) => ({ text: str(x?.text, 200), kind: ['ask', 'promise', 'self'].includes(x?.kind) ? x.kind : 'ask', from: str(x?.from, 8), who: str(x?.who, 60), day: str(x?.day, 10), time: str(x?.time, 5), sure: Math.max(0, Math.min(1, Number(x?.sure) || 0)) }))
+                .map((x) => ({
+                  text: str(x?.text, 200),
+                  kind: ['ask', 'promise', 'self'].includes(x?.kind) ? x.kind : 'ask',
+                  from: str(x?.from, 8),
+                  who: str(x?.who, 60),
+                  day: str(x?.day, 10),
+                  time: str(x?.time, 5),
+                  sure: Math.max(0, Math.min(1, Number(x?.sure) || 0)),
+                  // v1.74: how much it matters; the thing on the list it says again
+                  prio: ['high', 'normal', 'low'].includes(x?.prio) ? x.prio : 'normal',
+                  same: /^t\d+$/.test(str(x?.same, 4)) ? str(x?.same, 4) : '',
+                }))
                 .filter((x) => x.text && x.from),
               done: list(a.done).map((t) => str(t, 4)).filter((t) => /^t\d+$/.test(t)),
               gone: list(a.gone).map((t) => str(t, 4)).filter((t) => /^t\d+$/.test(t)),

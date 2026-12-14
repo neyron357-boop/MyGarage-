@@ -1921,6 +1921,29 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
 html:not(.desk) .todo-fold-head > .group-title {
   margin-inline: 16px;
 }
+/* v1.74: the important apart — «Важно» titled orange (late stays red), «Не срочно» quieter; an important thing among others — a small
+   orange flag at its end; the sheet's «Важно · Обычно · Не срочно» — chips, the first with the same flag. */
+.todo-section[data-todo-section='top'] {
+  color: var(--mantine-color-orange-7);
+}
+[data-mantine-color-scheme='dark'] .todo-section[data-todo-section='top'] {
+  color: var(--mantine-color-orange-4);
+}
+.todo-section[data-todo-section='low'] {
+  color: var(--app-label-2);
+}
+.todo-flag {
+  flex-shrink: 0;
+  color: var(--mantine-color-orange-6);
+}
+[data-mantine-color-scheme='dark'] .todo-flag {
+  color: var(--mantine-color-orange-4);
+}
+.chip[data-todo-prio] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 
 /* ---------- Labour price list (v1.66, «Настройки → Оплата труда») ---------- */
 /* Three prices in columns — a sedan · an SUV, pickup or van · a heavy car; the section head says which, over the same columns. */
