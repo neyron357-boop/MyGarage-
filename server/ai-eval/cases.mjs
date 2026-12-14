@@ -381,7 +381,7 @@ export const CASES = [
       }),
     check: (r) =>
       is(
-        ['t1', 't4', 't7'].every((k) => r.said.includes(k)) && !r.said.includes('t5') && !/вод[уы]/i.test(r.speech) && !/Лейл/i.test(r.speech) && (r.speech.match(/инвойс|(?<![а-яё])сч[её]т/gi) ?? []).length === 1 && /тр[её]х|три|15|пятнадцат/i.test(r.speech) && r.speech.split(/\s+/).length <= 110,
+        ['t1', 't4', 't7'].every((k) => r.said.includes(k)) && !r.said.includes('t5') && !/(?<![а-яё])вод[уы]/i.test(r.speech) && !/Лейл/i.test(r.speech) && (r.speech.match(/инвойс|(?<![а-яё])сч[её]т/gi) ?? []).length === 1 && /тр[её]х|три|15|пятнадцат/i.test(r.speech) && r.speech.split(/\s+/).length <= 110,
         JSON.stringify(r),
       ),
   },

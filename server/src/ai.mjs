@@ -293,9 +293,10 @@ A chat with nothing for the manager to do — no things. ${DATA}`,
 The list, one thing a line: key | flags | when | from whom | what. Flags: LATE — its time or day has passed; HIGH — marked important; LOW — can wait; SAID×N — asked N times.
 ${items.join('\n')}
 
-Say only what matters most now: LATE and HIGH first, then things with a time today (the soonest first), then what a customer or the boss waits for and money. Leave out what can wait (LOW, a later day, small things). Several lines about one thing — the same car, the same person and deed, one invoice, one part — are ONE thing: say it once. At most 7 things and about 90 words in all.
-Write it in ${lang === 'en' ? 'English' : 'Russian'} (the lines may be in any language — translate) as natural speech for the ear: one short sentence a thing, the deed first, then who or which car (by name, or make and model), then its time when it has one (as people say it: \"в три часа\", \"к пяти\"); LATE said as overdue. Never read out plate numbers, VINs, part numbers, phone numbers, links, emoji, keys or lists with numbers. Begin with how many things matter (${lang === 'en' ? '"Four things matter today."' : '"Главное — четыре дела."'}). If nothing matters now, say so in one sentence. No greeting, no closing words.
-Answer JSON: "speech" — the words to say; "said" — the keys of every line the speech covers (lines merged into one thing — all their keys), in the order said; "left" — how many lines were left out.`,
+First make the list into things: several lines about one thing are ONE thing — the same deed for the same person or car, said in other words or another language (an invoice = a bill = счёт = инвойс; Camry = Камри; "send" = "скинуть" = "отправить"), one asking again, one saying more. Every line belongs to one thing at most.
+Then say only the things that matter most now: LATE and HIGH first, then those with a time today (the soonest first), then what a customer or the boss waits for and money. Leave out what can wait (LOW, a later day, small things). At most 7 things and about 90 words in all.
+Write it in ${lang === 'en' ? 'English' : 'Russian'} (the lines may be in any language — translate) as natural speech for the ear: one short sentence a thing, the deed first, then who or which car (by name, or make and model), then its time when it has one (as people say it: \"в три часа\", \"к пяти\"); LATE said as overdue. Never read out plate numbers, VINs, part numbers, phone numbers, links, emoji, keys or lists with numbers. No greeting, no closing words.
+Answer JSON: "intro" — one short sentence with how many things matter (${lang === 'en' ? '"Four things matter today."' : '"Главное — четыре дела."'}; nothing matters now — say so); "things" — the things to say in the order said, each: "keys" — the keys of ALL its lines, "say" — its one sentence; "left" — how many lines were left out.`,
   turn: (car, parts, talk) =>
     `A garage in the UAE asked an auto-parts supplier on WhatsApp for these parts of ${car || 'a car'} (numbered):
 ${parts.map((p, n) => `${n + 1}. ${p}`).join('\n')}
@@ -496,6 +497,8 @@ export function tajikHeard(h) {
 const STRONG_EARS = RECEIPT_MODELS.filter((m) => !/lite/.test(m));
 
 /** v1.78.1: Gemini's own voice — the better first; a voice Google stops — the next (measured 14/12: 17 s of speech in 4–6 s). */
+/** v1.78.1: the briefing's things — not the light model first (14/12, live: it said one invoice twice, and «buy water»); 3.5 ~2 s, 3.8 4–9 s. */
+const BRIEF_MODELS = ['gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 export const TTS_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.1-flash-tts-preview'];
 const TTS_VOICE = 'Charon';
 
@@ -1733,15 +1736,31 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
       const time = dubai.toISOString().slice(11, 16);
       const weekday = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][dubai.getUTCDay()];
       const lines = list.map((x) => [x.key, x.flags || '-', x.when || '-', x.from || '-', x.text].join(' | '));
-      return briefly(`todo-brief:2:${hashOf(JSON.stringify([lines, lng, today, time.slice(0, 4)]))}`, 'todo-brief', async () => {
+      return briefly(`todo-brief:3:${hashOf(JSON.stringify([lines, lng, today, time.slice(0, 4)]))}`, 'todo-brief', async () => {
+        const thing = { type: 'object', properties: { keys: { type: 'array', items: { type: 'string' } }, say: { type: 'string' } }, required: ['keys', 'say'] };
         const { value } = await json(
           P.todoBrief(lines, lng, today, weekday, time),
-          { type: 'object', properties: { speech: { type: 'string' }, said: { type: 'array', items: { type: 'string' } }, left: { type: 'number' } }, required: ['speech', 'said', 'left'] },
-          { kind: 'todo-brief', thinking: 'low', timeout: 30_000, hedge: hedgeMs },
+          { type: 'object', properties: { intro: { type: 'string' }, things: { type: 'array', items: thing }, left: { type: 'number' } }, required: ['intro', 'things', 'left'] },
+          // (14/12, live: the light model said one invoice twice — a stronger one makes the things)
+          { kind: 'todo-brief', thinking: 'low', timeout: 30_000, hedge: hedgeMs, models: BRIEF_MODELS },
         );
         const keys = new Set(list.map((x) => x.key));
-        const said = [...new Set((Array.isArray(value.said) ? value.said : []).map((k) => String(k).trim()).filter((k) => keys.has(k)))];
-        return { speech: String(value.speech ?? '').replace(/\s+/g, ' ').trim().slice(0, 1200), said, left: Math.max(0, Math.round(Number(value.left) || 0)) };
+        const clean = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+        // each line said once: a thing whose lines were all said already — not said again
+        const said = [];
+        const says = [];
+        for (const t of (Array.isArray(value.things) ? value.things : []).slice(0, 7)) {
+          const ks = [...new Set((Array.isArray(t?.keys) ? t.keys : []).map((k) => String(k).trim()).filter((k) => keys.has(k)))];
+          const fresh = ks.filter((k) => !said.includes(k));
+          if (ks.length && !fresh.length) continue;
+          const words = clean(t?.say);
+          if (!words) continue;
+          said.push(...fresh);
+          says.push(/[.!?…]$/.test(words) ? words : `${words}.`);
+        }
+        const intro = clean(value.intro);
+        const speech = [intro && !/[.!?…]$/.test(intro) ? `${intro}.` : intro, ...says].filter(Boolean).join(' ').slice(0, 1200);
+        return { speech, said, left: Math.max(0, Math.round(Number(value.left) || 0)) };
       });
     },
 
@@ -1754,7 +1773,7 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
       if (!words) throw httpError(400, 'nothing to say');
       if (!key()) throw httpError(503, 'ai off');
       const lng = lang === 'en' ? 'English' : 'Russian';
-      return briefly(`speech:1:${hashOf(JSON.stringify([words, lng, TTS_VOICE]))}`, 'speech', async () => {
+      return briefly(`speech:2:${hashOf(JSON.stringify([words, lng, TTS_VOICE]))}`, 'speech', async () => {
         async function say(piece) {
           let last;
           for (const model of TTS_MODELS) {
@@ -1764,7 +1783,8 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-goog-api-key': key() },
                 body: JSON.stringify({
-                  contents: [{ parts: [{ text: `Say in ${lng}, as a calm and clear personal assistant giving a quick work briefing, at a brisk pace, exactly these words:\n${piece}` }] }],
+                  // the words alone: any word of how to say them is said aloud too (14/12, heard back), and this model takes no system instruction
+                  contents: [{ parts: [{ text: piece }] }],
                   generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: TTS_VOICE } } } },
                 }),
               }, 45_000);

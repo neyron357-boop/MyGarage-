@@ -47,11 +47,21 @@ describe('v1.78.1: the voice’s pieces', () => {
 });
 
 describe('v1.78.1: the briefing and its voice', () => {
-  it('the list with its flags; keys only of the list; asked again — from memory', async () => {
+  it('the list with its flags; keys only of the list; a thing said once; asked again — from memory', async () => {
     const bodies = [];
     const f = async (_url, init) => {
       bodies.push(JSON.parse(init.body));
-      return answer({ speech: 'Главное — два дела. Просрочено: инвойс Ахмеду. В три — позвонить Самиру.', said: ['t1', 't3', 't2', 't9', 't1'], left: 1 });
+      return answer({
+        intro: 'Главное — два дела',
+        things: [
+          { keys: ['t1', 't3', 't9'], say: 'Просрочено: инвойс Ахмеду' },
+          { keys: ['t2'], say: 'В три — позвонить Самиру.' },
+          // the same invoice once more — its lines said already: not said again
+          { keys: ['t3'], say: 'Скинуть счёт за Камри.' },
+          { keys: [], say: ' ' },
+        ],
+        left: 1,
+      });
     };
     const ai = createAi({ dataDir: dir, env: KEY, fetchImpl: f });
     const items = [
@@ -63,6 +73,9 @@ describe('v1.78.1: the briefing and its voice', () => {
     const r = await ai.todoBrief({ items, lang: 'ru' });
     assert.equal(r.speech, 'Главное — два дела. Просрочено: инвойс Ахмеду. В три — позвонить Самиру.');
     assert.deepEqual(r.said, ['t1', 't3', 't2']);
+    assert.doesNotMatch(r.speech, /Скинуть/);
+    assert.match(bodies[0].contents[0].parts[0].text, /ONE thing/);
+    assert.match(bodies.length && String(bodies[0].generationConfig.thinkingConfig.thinkingLevel), /low/);
     assert.equal(r.left, 1);
     const q = bodies[0].contents[0].parts[0].text;
     assert.match(q, /t1 \| LATE HIGH SAID×3 \| вчера \| Ahmed \| Отправить Ахмеду инвойс за Camry/);
@@ -91,7 +104,8 @@ describe('v1.78.1: the briefing and its voice', () => {
     const n = speechPieces(text).length;
     assert.ok(n >= 2);
     assert.equal(p.pcm.length, n * 480 + (n - 1) * Math.round(24_000 * 0.22) * 2);
-    assert.ok(asked.every((a) => /Russian/.test(a.text)));
+    // the words alone — a word of how to say them would be said aloud too
+    assert.deepEqual(asked.filter((a) => a.model === TTS_MODELS[1]).map((a) => a.text), speechPieces(text));
     assert.equal(asked.filter((a) => a.model === TTS_MODELS[1]).length, n);
     const before = asked.length;
     await ai.speech({ text, lang: 'ru' });
