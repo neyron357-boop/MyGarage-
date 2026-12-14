@@ -6,7 +6,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db, whereAnyOf } from '../../db/db';
 import { formatDate } from '../../domain/dates';
 import { formatPhone } from '../../domain/phone';
-import { matchJobs, splitWords, wordMatches, type JobMatch, type Term } from '../../domain/search';
+import { matchJobs, type JobMatch } from '../../domain/search';
+import { Marked } from './Marked';
 import type { Customer, Order, Stage } from '../../domain/types';
 import { search, type SearchHit } from '../../services/customers';
 import { whatsappUrl } from '../../services/messages';
@@ -14,6 +15,7 @@ import { loadJobIndex, type JobHitData } from '../../services/search';
 import { searchBoughtParts } from '../../services/priceBook';
 import { looksLikePn } from '../../domain/partNumbers';
 import { BoughtSearch } from '../parts/Suppliers';
+import { InvoiceHits, useInvoiceSearch } from '../money/InvoiceSearch';
 import { EmptyState, List, ListRow, PageHeader, PlateLine, SearchField, Section, PersonAvatar } from '../../ui/components';
 import { OrderStatus } from '../job/phase';
 import { CustomerLineOf } from '../customers/CustomerLine';
@@ -77,23 +79,6 @@ export function HitRow({ hit, onClick, right }: { hit: Hit; onClick?: () => void
       }
       right={right}
     />
-  );
-}
-
-/** The text with the words the query found highlighted. */
-function Marked({ text, terms }: { text: string; terms: Term[] }) {
-  return (
-    <>
-      {splitWords(text).map((part, i) =>
-        i % 2 === 1 && wordMatches(part, terms) ? (
-          <mark key={i} className="search-mark">
-            {part}
-          </mark>
-        ) : (
-          part
-        ),
-      )}
-    </>
   );
 }
 
@@ -191,6 +176,10 @@ export function SearchResults({ q, exclude, quiet }: { q: string; exclude?: Set<
       <BoughtSearch found={byNumber} onOpen={(s) => navigate(`/parts?tab=suppliers&q=${encodeURIComponent(s.name)}`)} />
     </div>
   );
+  // v1.77 (the owner: «по позициям я нашел этот инвойс, сразу открыл фотографию этого инвойса с ценами»): the invoices whose lines
+  // have the words — the supplier papers and the expenses' receipts; a tap — the paper's photo. Not for a part number: it has its own.
+  const invoices = useInvoiceSearch(looksLikePn(dq) ? '' : dq);
+  const invSec = q && !!invoices?.total && <InvoiceHits found={invoices} q={dq} mt={hits?.length || byNumber?.hits.length ? 'xl' : 0} />;
   // What was found: the cars and customers, the jobs, the suppliers.
   const carsSec = q && !!hits?.length && (
     <Section title={t('search.cars')} mt={0}>
@@ -248,7 +237,7 @@ export function SearchResults({ q, exclude, quiet }: { q: string; exclude?: Set<
     <Section
       title={t('search.jobs')}
       description={jobs.total > jobs.matches.length ? t('search.jobsMore', { n: jobs.matches.length, total: jobs.total }) : undefined}
-      mt={hits?.length ? 'xl' : 0}
+      mt={hits?.length || (phone && invoices?.total) ? 'xl' : 0}
     >
       <List key="jobs">
         {jobs.matches.map((m) => (
@@ -258,7 +247,7 @@ export function SearchResults({ q, exclude, quiet }: { q: string; exclude?: Set<
     </Section>
   );
   const supSec = q && suppliers.length > 0 && (
-    <Section title={t('nav.suppliers')} mt={hits?.length || jobs?.total ? 'xl' : 0}>
+    <Section title={t('nav.suppliers')} mt={hits?.length || jobs?.total || invoices?.total ? 'xl' : 0}>
       <List key="suppliers">
         {suppliers.map((s) => (
           <ListRow
@@ -285,7 +274,7 @@ export function SearchResults({ q, exclude, quiet }: { q: string; exclude?: Set<
   );
   return (
     <>
-      {q && !quiet && hits?.length === 0 && jobs?.total === 0 && !suppliers.length && !byNumber?.hits.length && (
+      {q && !quiet && hits?.length === 0 && jobs?.total === 0 && !suppliers.length && !byNumber?.hits.length && !invoices?.total && (
         <EmptyState
           icon={IconUserSearch}
           title={t('search.noResults')}
@@ -302,6 +291,7 @@ export function SearchResults({ q, exclude, quiet }: { q: string; exclude?: Set<
         <>
           {numSec}
           {carsSec}
+          {invSec}
           {jobsSec}
           {supSec}
         </>
@@ -311,6 +301,7 @@ export function SearchResults({ q, exclude, quiet }: { q: string; exclude?: Set<
           <div>
             {numSec}
             {carsSec}
+            {invSec}
             {supSec}
           </div>
           <div>{jobsSec}</div>

@@ -14,10 +14,17 @@ const MAX_LINES = 60;
 /** «NAME ×2» — a position in one line (as the receipt's note wrote it before v0.77). */
 export const paperLineText = (l: PaperLine): string => (l.qty !== 1 ? `${l.name} ×${l.qty}` : l.name);
 
-/** Positions to keep: a name (at most 80 letters), how many (above 0, else 1); at most 60 of them. */
+/** Positions to keep: a name (at most 80 letters), how many (above 0, else 1), its price per piece (whole fils above 0); at most 60. */
 export function cleanPaperLines(lines?: readonly PaperLine[]): PaperLine[] | undefined {
   const out = (lines ?? [])
-    .map((l) => ({ name: String(l?.name ?? '').trim().slice(0, 80), qty: Number(l?.qty) > 0 ? Math.round(Number(l.qty) * 1000) / 1000 : 1 }))
+    .map((l): PaperLine => {
+      const unit = Number(l?.unitFils);
+      return {
+        name: String(l?.name ?? '').trim().slice(0, 80),
+        qty: Number(l?.qty) > 0 ? Math.round(Number(l.qty) * 1000) / 1000 : 1,
+        ...(Number.isFinite(unit) && unit > 0 ? { unitFils: Math.round(unit) } : {}),
+      };
+    })
     .filter((l) => l.name)
     .slice(0, MAX_LINES);
   return out.length ? out : undefined;

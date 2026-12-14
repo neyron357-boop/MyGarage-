@@ -218,24 +218,41 @@ export async function undoHistoryPrices(before: Map<string, Partial<OrderItem>>)
  * была вот эта деталь для такого-то автомобиля… и заново могу запрос дать ему»): the car read off the words (domain/papers.ts
  * `carsOfLine`), the rest — the part, in either language; the invoices' lines that fit (domain/priceBook.ts `searchBought`).
  */
-export async function searchBoughtParts(query: string): Promise<{ hits: BoughtHit[]; suppliers: Map<string, Supplier>; car?: { make?: string; model?: string }; byNumber?: boolean }> {
+export async function searchBoughtParts(query: string): Promise<{ hits: BoughtHit[]; suppliers: Map<string, Supplier>; papers: Map<string, BoughtPaper>; car?: { make?: string; model?: string }; byNumber?: boolean }> {
   const q = query.trim();
-  if (q.length < 3) return { hits: [], suppliers: new Map() };
+  if (q.length < 3) return { hits: [], suppliers: new Map(), papers: new Map() };
   // v1.07: a part number (copied from a catalogue) — every price kept with it, the invoices' first
   if (looksLikePn(q)) {
     const all = await db.priceBook.filter((p) => !!p.partNumber).toArray();
     const hits = searchByNumber(all, q);
-    const sups = hits.length ? await db.suppliers.bulkGet([...new Set(hits.map((h) => h.point.supplierId!))]) : [];
-    return { hits, suppliers: new Map(sups.filter((s): s is Supplier => !!s).map((s) => [s.id, s])), byNumber: true };
+    const [sups, papers] = await Promise.all([hits.length ? db.suppliers.bulkGet([...new Set(hits.map((h) => h.point.supplierId!))]) : ([] as (Supplier | undefined)[]), papersOf(hits)]);
+    return { hits, suppliers: new Map(sups.filter((s): s is Supplier => !!s).map((s) => [s.id, s])), papers, byNumber: true };
   }
   const car = carsOfLine(q);
   const carWords = new Set(q.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).filter((_, k) => car.words.includes(k)));
   const tokens = tokenize(q).filter((tk) => !carWords.has(tk) && !/^\d{4}$/.test(tk));
   const points = await db.priceBook.where('id').startsWith('paper:').toArray();
   const hits = searchBought(points, { tokens, car: car.make ? { make: car.make, model: car.model } : undefined });
-  if (!hits.length) return { hits, suppliers: new Map() };
-  const sups = await db.suppliers.bulkGet([...new Set(hits.map((h) => h.point.supplierId!))]);
-  return { hits, suppliers: new Map(sups.filter((s): s is Supplier => !!s).map((s) => [s.id, s])), ...(car.make ? { car: { make: car.make, model: car.model } } : {}) };
+  if (!hits.length) return { hits, suppliers: new Map(), papers: new Map() };
+  const [sups, papers] = await Promise.all([db.suppliers.bulkGet([...new Set(hits.map((h) => h.point.supplierId!))]), papersOf(hits)]);
+  return { hits, suppliers: new Map(sups.filter((s): s is Supplier => !!s).map((s) => [s.id, s])), papers, ...(car.make ? { car: { make: car.make, model: car.model } } : {}) };
+}
+
+/** The paper invoice a price was read off (v1.77: its photo — a tap on the line found opens it). */
+export interface BoughtPaper {
+  id: string;
+  mediaId: string;
+  date?: string;
+}
+
+/** The paper of a price of the book (`paper:<id>:<n>`, its `paper`). */
+export const paperIdOf = (p: Pick<PricePoint, 'id' | 'via' | 'paper'>): string | undefined => (p.via === 'paper' ? (p.paper ?? (p.id.startsWith('paper:') ? p.id.split(':')[1] : undefined)) : undefined);
+
+/** The papers the hits were read off, by id — those still kept with their photo. */
+async function papersOf(hits: BoughtHit[]): Promise<Map<string, BoughtPaper>> {
+  const ids = [...new Set(hits.map((h) => paperIdOf(h.point)).filter((x): x is string => !!x))];
+  const papers = ids.length ? await db.papers.bulkGet(ids) : [];
+  return new Map(papers.filter((p) => !!p?.mediaId).map((p) => [p!.id, { id: p!.id, mediaId: p!.mediaId, ...(p!.date ? { date: p!.date } : {}) }]));
 }
 
 /** The question to a supplier about a part bought from it before — its words as on the invoice, its number, the car. */

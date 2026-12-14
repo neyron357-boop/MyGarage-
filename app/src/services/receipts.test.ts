@@ -1,5 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { matchInvoices } from '../domain/invoiceSearch';
+import { loadInvoiceIndex } from './invoiceSearch';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { dubaiDate } from '../domain/dates';
 import { onAiNotice, setAiTransport, type AiNotice } from './ai';
@@ -96,10 +98,11 @@ describe('a receipt scanned', () => {
     expect(await db.suppliers.count()).toBe(1);
     expect((await db.suppliers.get(known.id))!.address).toBe('Al Quoz Ind. 3');
     // v0.77: the note is the paper's number, the positions a list of their own; the book's row reads them after it, as before.
+    // v1.77: each with its price per piece without VAT as the paper printed it (the invoices' search says it beside the line).
     expect(e.note).toBe('#A-1042');
     expect(e.lines).toEqual([
-      { name: 'OIL FILTER 90915-YZZE1', qty: 1 },
-      { name: 'AIR FILTER ELEMENT', qty: 1 },
+      { name: 'OIL FILTER 90915-YZZE1', qty: 1, unitFils: 3500 },
+      { name: 'AIR FILTER ELEMENT', qty: 1, unitFils: 8500 },
     ]);
     expect(expenseEntry(e).note).toBe('Al Quoz Auto Parts · #A-1042 · OIL FILTER 90915-YZZE1 · AIR FILTER ELEMENT');
     expect([expenseEntry(e).expenseNote, expenseEntry(e).lines]).toEqual(['#A-1042', e.lines]);
@@ -109,6 +112,9 @@ describe('a receipt scanned', () => {
     // The photo is the expense's receipt; the cash moved.
     const media = await db.media.where('ownerId').equals(e.id).toArray();
     expect(media.map((m) => m.slot)).toEqual(['receipt']);
+    // v1.77: the receipt found by its line — its photo, its price per piece
+    const hit = matchInvoices(await loadInvoiceIndex(), 'воздушный фильтр').matches;
+    expect(hit.map((m) => [m.doc.key, m.doc.mediaId, m.doc.lines[m.lines[0]].unitFils])).toEqual([[`expense:${e.id}`, media[0].id, 8500]]);
     expect(await db.cashMovements.filter((m) => m.expenseId === e.id).count()).toBe(1);
     // The job's lines: no purchase price, VAT, number or supplier off the paper — as they were.
     expect(await linesOf(lc.lines)).toEqual(before);

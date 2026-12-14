@@ -8,7 +8,9 @@ import { addItem } from './estimate';
 import { addExpense } from './money';
 import { checkIn } from './orders';
 import { addPapers, loadPapers, notePaperPrices, paperToExpense, readPapers, removePaper, rereadFailed, resetPaperReader, setPaperDate, supplierPaperStats, tidyPapers } from './papers';
-import { askAgainText, historyOffersFor, priceFromHistory, priceHintsFor, searchBoughtParts, undoHistoryPrices } from './priceBook';
+import { askAgainText, historyOffersFor, paperIdOf, priceFromHistory, priceHintsFor, searchBoughtParts, undoHistoryPrices } from './priceBook';
+import { loadInvoiceIndex } from './invoiceSearch';
+import { matchInvoices } from '../domain/invoiceSearch';
 import { getSettings } from './settings';
 import { updateItem } from './estimate';
 import { withMarkup } from '../domain/money';
@@ -215,6 +217,12 @@ describe('the suppliers’ paper invoices read in bulk (v1.05)', () => {
     // one per supplier, part and car — its newest
     expect(found.hits.map((h) => [h.point.costFils, h.near])).toEqual([[17500, 2]]);
     expect(askAgainText(found.hits[0].point, found.car)).toContain('*FRONT BRAKE PADS* for Toyota Hiace');
+    // v1.77: the line found opens its invoice's photo — the paper it was read off, with its photo
+    const paperId = paperIdOf(found.hits[0].point)!;
+    expect(found.papers.get(paperId)?.mediaId).toBe((await db.papers.get(paperId))!.mediaId);
+    // and the invoices' search finds that paper by the line, in Russian too
+    const index = await loadInvoiceIndex();
+    expect(matchInvoices(index, 'передние колодки').matches.map((m) => m.doc.key)).toContain(`paper:${paperId}`);
   });
 
   it('v1.07: a part number on an invoice — kept (not a placeholder), searched by it however it is typed, and a job line with it gets its price first', async () => {

@@ -263,7 +263,7 @@ function numberKeys(n: string): string[] {
 const SOFT = ['замен', 'установ', 'снят', 'ремонт', 'работ', 'нов', 'change', 'replace', 'repair', 'labour', 'labor', 'charge', 'new'];
 const SOFT_WORDS = new Set(['на', 'для', 'по', 'от', 'до', 'за', 'из', 'со', 'the', 'and', 'for', 'with', 'of']);
 
-function isSoft(token: string) {
+export function isSoft(token: string) {
   return SOFT_WORDS.has(token) || SOFT.some((s) => token.startsWith(s));
 }
 

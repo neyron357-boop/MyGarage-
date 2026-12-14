@@ -41,4 +41,12 @@ describe("a supplier's paper by its positions (v0.77)", () => {
     expect(cleanPaperLines([])).toBeUndefined();
     expect(cleanPaperLines(Array.from({ length: 80 }, (_, i) => ({ name: `P${i}`, qty: 1 })))).toHaveLength(60);
   });
+
+  it('v1.77: keeps the price per piece the paper printed (whole fils above 0), none — none', () => {
+    expect(cleanPaperLines([{ name: 'ENGINE GASKET', qty: 1, unitFils: 4500 }, { name: 'BOLT', qty: 4, unitFils: 0 }, { name: 'SEAL', qty: 1, unitFils: 1250.4 }])).toEqual([
+      { name: 'ENGINE GASKET', qty: 1, unitFils: 4500 },
+      { name: 'BOLT', qty: 4 },
+      { name: 'SEAL', qty: 1, unitFils: 1250 },
+    ]);
+  });
 });
