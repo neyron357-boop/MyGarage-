@@ -10,7 +10,7 @@ import { aiOn, aiTodos, aiVoiceText, type TodoChatAsk } from './ai';
 import { keepTodoThrough, todoThroughOf } from './chatStudy';
 import { claimOnce } from './claim';
 import { getSettings } from './settings';
-import { chatTodos, keepFound, tidyTodos } from './todos';
+import { allTodos, keepFound, mergeTodoTwins, tidyTodos } from './todos';
 import { ensureChats, fetchChatMessages, loadPeople, onWaEvent, waReady, waStore } from './whatsapp';
 
 /*
@@ -120,9 +120,28 @@ interface Ready {
   earlier: WaMessage[];
   /** Up to where it is read once answered (its last new message's time). */
   last: number;
-  /** Its things: on the list now (given as t1…), and all of them (none written twice). */
-  open: Todo[];
-  all: Todo[];
+}
+
+/** Done or taken off lately — given to the AI too (v1.74: «did you send it?» is that thing, not a new one): this long, this many. */
+const RECENT_MS = 2 * 24 * 3600_000;
+const RECENT = 6;
+/** Open things given to the AI, at most. */
+const LISTED = 15;
+
+/**
+ * A chat's things as the AI is told of them (t1… in this order): the open ones in the order they came (those of one reading — by
+ * their messages), then the lately done or taken off (not twins — v1.74).
+ */
+function listOf(chat: string, every: Todo[], nowMs: number): Todo[] {
+  const all = every.filter((t) => t.from?.chat === chat);
+  const order = (a: Todo, b: Todo) => a.createdAt.localeCompare(b.createdAt) || (a.from?.t ?? 0) - (b.from?.t ?? 0) || a.id.localeCompare(b.id);
+  const open = all.filter(isOpen).sort(order).slice(0, LISTED);
+  const ended = (t: Todo) => Date.parse(t.doneAt ?? t.goneAt ?? '') || 0;
+  const recent = all
+    .filter((t) => !isOpen(t) && !t.twinOf && nowMs - ended(t) < RECENT_MS)
+    .sort((a, b) => ended(b) - ended(a))
+    .slice(0, RECENT);
+  return [...open, ...recent];
 }
 
 /** A short stable hash (a claim's key stays short however long the ids). */
@@ -154,24 +173,11 @@ async function prepare(id: string, s: TodoSet, wa: WaAuto, now: boolean): Promis
   }
   // one device reads this talk (a claim by its first and last message: a talk gone on — another may take it)
   if (!(await claimOnce(`todo:${hash(`${id}|${all[0].id}|${lastMsg.id}`)}`))) return undefined;
-  const mine = await chatTodos(id);
-  return {
-    chat,
-    side,
-    fresh: all.slice(-LINES),
-    earlier: msgs.filter((m) => m.t <= through).slice(-6),
-    last: lastMsg.t,
-    // (in the order they came: those of one reading — by their messages)
-    open: mine
-      .filter(isOpen)
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || (a.from?.t ?? 0) - (b.from?.t ?? 0) || a.id.localeCompare(b.id))
-      .slice(0, 15),
-    all: mine,
-  };
+  return { chat, side, fresh: all.slice(-LINES), earlier: msgs.filter((m) => m.t <= through).slice(-6), last: lastMsg.t };
 }
 
 /** The question about one chat: its lines (a voice message as written down), the talk before, its things on the list. */
-async function askOf(r: Ready, today: string): Promise<{ ask: TodoChatAsk; byShort: Map<string, WaMessage> }> {
+async function askOf(r: Ready, listed: Todo[], today: string): Promise<{ ask: TodoChatAsk; byShort: Map<string, WaMessage> }> {
   const voice = new Map<string, string>();
   const voices = r.fresh.filter((m) => (kindOf(m.type) === 'voice' || kindOf(m.type) === 'audio') && (m.file?.sec ?? 0) <= 180).slice(-VOICES);
   for (const m of voices) {
@@ -189,7 +195,7 @@ async function askOf(r: Ready, today: string): Promise<{ ask: TodoChatAsk; bySho
       role: r.side.role,
       lines: r.fresh.map((m, k) => todoLine(m, `m${k + 1}`, voice, them, today)),
       earlier: r.earlier.map((m) => todoLine(m, undefined, voice, them, today)),
-      open: r.open.map((t) => ({ text: t.text, day: t.day ?? '', time: t.at ? new Date(Date.parse(t.at) + 4 * 3600_000).toISOString().slice(11, 16) : '' })),
+      open: listed.map((t) => ({ text: t.text, day: t.day ?? '', time: t.at ? new Date(Date.parse(t.at) + 4 * 3600_000).toISOString().slice(11, 16) : '', ...(t.doneAt ? { state: 'done' as const } : t.goneAt ? { state: 'gone' as const } : {}) })),
     },
   };
 }
@@ -252,21 +258,34 @@ async function readNow(ids: string[], now: boolean): Promise<number> {
   const lang = i18n.language === 'en' ? 'en' : 'ru';
   let written = 0;
   for (const batch of inAsks(ready)) {
+    const every = await allTodos();
+    const lists = batch.map((r) => listOf(r.chat.id, every, Date.now()));
     const asks = [];
-    for (const r of batch) asks.push(await askOf(r, today));
+    for (const [k, r] of batch.entries()) asks.push(await askOf(r, lists[k], today));
     const answers = await aiTodos(
       asks.map((a) => a.ask),
       lang,
     );
     // the AI did not answer: read again later, from the same place
     if (!answers) continue;
-    const at = nowIso();
     for (const [k, r] of batch.entries()) {
-      const taken = takeTodos({ chat: { id: r.chat.id, name: r.chat.self ? '' : r.chat.name || r.chat.phone, kind: r.side.kind }, answer: answers[k], byShort: asks[k].byShort, open: r.open, all: r.all, now: at });
+      // (read again: a chat of this question that went before may have just written the same thing — v1.74)
+      const current = await allTodos();
+      const taken = takeTodos({
+        chat: { id: r.chat.id, name: r.chat.self ? '' : r.chat.name || r.chat.phone, kind: r.side.kind },
+        answer: answers[k],
+        byShort: asks[k].byShort,
+        open: lists[k],
+        all: current.filter((t) => t.from?.chat === r.chat.id),
+        others: current.filter((t) => t.from?.chat !== r.chat.id),
+        now: nowIso(),
+      });
       written += await keepFound(taken);
       await keepTodoThrough(r.chat.id, r.last, r.chat.phone);
     }
   }
+  // two devices, two readings at once: the same thing twice — one (v1.74)
+  await mergeTodoTwins().catch(() => 0);
   return written;
 }
 
@@ -295,7 +314,10 @@ let sweepSoon: ReturnType<typeof setTimeout> | undefined;
 export function startTodoWatch() {
   if (started || typeof window === 'undefined') return;
   started = true;
-  void tidyTodos().catch(() => 0);
+  // the old done ones let go; the same thing written twice (before v1.74, or by two devices) — one
+  void tidyTodos()
+    .then(() => mergeTodoTwins())
+    .catch(() => 0);
   onWaEvent((ev) => {
     if (ev.t === 'msg' && !notAChat(ev.msg.chat)) {
       const chat = ev.msg.chat;

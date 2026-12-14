@@ -1,6 +1,6 @@
 import { db, uid } from '../db/db';
 import { dubaiDate, nowIso } from '../domain/dates';
-import { cleanTodoText, isOpen, type TakenTodos } from '../domain/todos';
+import { cleanTodoText, isOpen, mergedTwin, saidAgain, twinsOf, type TakenTodos, type TodoPrio } from '../domain/todos';
 import type { Todo } from '../domain/types';
 import { aiTrust } from './aiTrust';
 import { AppError } from './errors';
@@ -31,12 +31,12 @@ export interface TodoDue {
   at?: string;
 }
 
-/** A thing typed by hand (its day and time — when picked). */
-export async function addTodo(text: string, due: TodoDue = {}): Promise<Todo> {
+/** A thing typed by hand (its day and time — when picked; v1.74 — how much it matters, when said). */
+export async function addTodo(text: string, due: TodoDue = {}, prio: TodoPrio = 'normal'): Promise<Todo> {
   const words = cleanTodoText(text);
   if (!words) throw new AppError('err.titleRequired');
   const now = nowIso();
-  const t: Todo = { id: uid(), text: words, ...dueOnly(due), kind: 'hand', seenAt: now, createdAt: now };
+  const t: Todo = { id: uid(), text: words, ...dueOnly(due), kind: 'hand', ...(prio !== 'normal' ? { prio, prioBy: 'hand' as const } : {}), seenAt: now, createdAt: now };
   await db.todos.add(t);
   return t;
 }
@@ -91,6 +91,20 @@ export async function dropTodo(id: string): Promise<Todo> {
   return cur;
 }
 
+/**
+ * v1.74: how much it matters, by the manager (the AI's word is not taken any more): «Важно» · «Обычно» · «Не срочно». Returns what
+ * it was, for «Отменить».
+ */
+export async function setTodoPrio(id: string, prio: TodoPrio): Promise<Todo> {
+  const cur = await db.todos.get(id);
+  if (!cur) throw new AppError('err.notFound');
+  const next: Todo = { ...cur, prioBy: 'hand', updatedAt: nowIso() };
+  if (prio === 'normal') delete next.prio;
+  else next.prio = prio;
+  await db.todos.put(next);
+  return cur;
+}
+
 /** «Отменить»: the thing as it was. */
 export async function restoreTodo(was: Todo): Promise<void> {
   await db.todos.put({ ...was, updatedAt: nowIso() });
@@ -107,7 +121,8 @@ export async function seeTodos(ids: string[]): Promise<void> {
 
 /**
  * What the AI found in a chat's new messages (domain/todos.ts `takeTodos`), at once: the new things (one already here — the same
- * message read on another device — left as it is), the list's things a later message says are done, called off or moved.
+ * message read on another device — left as it is), v1.74 — the list's things said again (one thing, its messages, its newest day,
+ * how much it matters), those a later message says are done, called off or moved.
  */
 export async function keepFound(found: TakenTodos): Promise<number> {
   const now = nowIso();
@@ -117,6 +132,12 @@ export async function keepFound(found: TakenTodos): Promise<number> {
       if (await db.todos.get(t.id)) continue;
       await db.todos.add(t);
       n++;
+    }
+    for (const g of found.again ?? []) {
+      const t = await db.todos.get(g.id);
+      if (!t || !isOpen(t)) continue;
+      const next = saidAgain(t, g, now);
+      if (next !== t) await db.todos.put(next);
     }
     for (const id of found.done) {
       const t = await db.todos.get(id);
@@ -136,6 +157,23 @@ export async function keepFound(found: TakenTodos): Promise<number> {
     }
   });
   if (n) aiTrust('todo', 'taken', n);
+  return n;
+}
+
+/**
+ * v1.74: the same thing on the list twice — written before v1.74 (the owner: «в to do list сохраняется несколько раз»), or by two
+ * chats, or by two devices at once — made one (domain/todos.ts `twinsOf`): the one that stays gets its twins' messages, the sooner
+ * day, the higher word; a twin is taken off (`twinOf` — kept, so its message never brings it back). How many twins.
+ */
+export async function mergeTodoTwins(now = nowIso()): Promise<number> {
+  let n = 0;
+  await db.transaction('rw', db.todos, async () => {
+    for (const { keep, twins } of twinsOf(await db.todos.toArray())) {
+      await db.todos.put(mergedTwin(keep, twins, now));
+      for (const t of twins) await db.todos.put({ ...t, goneAt: now, goneBy: 'ai', twinOf: keep.id, updatedAt: now });
+      n += twins.length;
+    }
+  });
   return n;
 }
 

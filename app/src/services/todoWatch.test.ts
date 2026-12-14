@@ -6,7 +6,7 @@ import { setAiTransport } from './ai';
 import { todoThroughOf } from './chatStudy';
 import { setClaimTransport } from './claim';
 import { ensureSeed } from './seed';
-import { addTodo, allTodos, doneTodo, dropTodo, restoreTodo, tidyTodos, updateTodo } from './todos';
+import { addTodo, allTodos, doneTodo, dropTodo, mergeTodoTwins, restoreTodo, setTodoPrio, tidyTodos, updateTodo } from './todos';
 import { readTodoChats, sweepTodos } from './todoWatch';
 import { saveWaAuto } from './waAuto';
 import { loadChats, refreshWa, setWaTransport, type WaCallInit } from './whatsapp';
@@ -235,5 +235,72 @@ describe('v1.64: the list by hand', () => {
     await db.todos.put({ id: 'old', text: 'Старое', kind: 'hand', createdAt: '2026-09-01T08:00:00.000Z', doneAt: '2026-09-02T08:00:00.000Z' });
     expect(await tidyTodos('2026-12-10T08:00:00.000Z')).toBe(1);
     expect(await db.todos.get('old')).toBeUndefined();
+  });
+});
+
+describe('v1.74: one thing once, the important apart', () => {
+  it('said again in the chat — not a second thing: the same one, said once more, more important, with its new time; the AI is shown the lately done', async () => {
+    omarTalk();
+    omarSays();
+    await readTodoChats([P]);
+    const keys = (await allTodos()).find((x) => x.from?.msg === 'false_p_1')!;
+    await doneTodo((await allTodos()).find((x) => x.from?.msg === 'true_p_2')!.id);
+    msgs[P].push({ id: 'false_p_6', chat: P, t: at(2), me: false, type: 'chat', text: 'брат, ключи!! до 16 успеешь?', ack: 0 });
+    await loadChats(true);
+    // the AI writes it as a new thing — with `same`; and once more in other words without it
+    wrap(() => [
+      {
+        chat: 'c1',
+        todos: [
+          { text: 'Забрать ключи у охраны до 16:00', kind: 'ask', from: 'm1', who: 'Omar', day: '', time: '16:00', sure: 0.9, prio: 'high', same: 't1' },
+          { text: 'Забрать у охраны ключи', kind: 'ask', from: 'm1', who: 'Omar', day: '', time: '', sure: 0.9, prio: 'normal', same: '' },
+        ],
+        done: [],
+        gone: [],
+        moved: [],
+      },
+    ]);
+    expect(await readTodoChats([P], { now: true })).toBe(0);
+    // the open ones, then the one done lately — said so
+    expect(asked[1][0].open.map((o) => [o.text, (o as { state?: string }).state ?? ''])).toEqual([
+      ['Забрать ключи у охраны', ''],
+      ['Купить масло', ''],
+      ['Скинуть Omar фото', 'done'],
+    ]);
+    const list = (await allTodos()).filter((x) => !x.goneAt && !x.doneAt);
+    expect(list).toHaveLength(2);
+    const now = (await db.todos.get(keys.id))!;
+    expect([now.more?.map((m) => m.msg), now.prio, now.at ? new Date(Date.parse(now.at) + 4 * 3600_000).toISOString().slice(11, 16) : '']).toEqual([['false_p_6'], 'high', '16:00']);
+  });
+
+  it('two chats in one question say the same thing — one on the list, both messages; the twins already there — made one at the start', async () => {
+    msgs[P] = [{ id: 'false_p_1', chat: P, t: at(10), me: false, type: 'chat', text: 'купи масло 5W-30 для Patrol', ack: 0 }];
+    msgs[G] = [{ id: 'false_g_1', chat: G, t: at(9), me: false, type: 'chat', text: 'масло 5w30 не забудь купить', ack: 0, from: { id: 'x', name: 'Mum' } }];
+    wrap((c) => c.map((x, k) => ({ chat: `c${k + 1}`, todos: [{ text: x.kind === 'group' ? 'Купить масло 5W-30' : 'Купить масло 5W-30 для Patrol', kind: 'ask', from: 'm1', who: '', day: '', time: '', sure: 0.9 }], done: [], gone: [], moved: [] })));
+    expect(await readTodoChats([P, G], { now: true })).toBe(1);
+    const open = (await allTodos()).filter((x) => !x.goneAt);
+    expect(open).toHaveLength(1);
+    expect(open[0].more?.map((m) => m.chat)).toEqual([G]);
+
+    // written twice before v1.74 (or by two devices at once): made one, the twin kept taken off
+    const now = new Date().toISOString();
+    await db.todos.bulkAdd([
+      { id: 'w1', text: 'Отправить Ахмеду инвойс за Camry', kind: 'ask', from: { chat: P, name: 'Omar', msg: 'a', t: at(50) }, createdAt: now },
+      { id: 'w2', text: 'Скинуть инвойс Ахмеду', kind: 'ask', prio: 'high', from: { chat: P, name: 'Omar', msg: 'b', t: at(40) }, createdAt: now },
+    ]);
+    expect(await mergeTodoTwins()).toBe(1);
+    const w1 = (await db.todos.get('w1'))!;
+    expect([w1.prio, w1.more?.map((m) => m.msg), (await db.todos.get('w2'))!.twinOf]).toEqual(['high', ['b'], 'w1']);
+    expect(await mergeTodoTwins()).toBe(0);
+  });
+
+  it('how much it matters — by the manager, with «Отменить»; the AI’s word then not taken', async () => {
+    const a = await addTodo('Разобрать полку');
+    const was = await setTodoPrio(a.id, 'low');
+    expect((await db.todos.get(a.id))!).toMatchObject({ prio: 'low', prioBy: 'hand' });
+    await setTodoPrio(a.id, 'normal');
+    expect((await db.todos.get(a.id))!.prio).toBeUndefined();
+    await restoreTodo(was);
+    expect((await db.todos.get(a.id))!.prioBy).toBeUndefined();
   });
 });

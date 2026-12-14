@@ -102,6 +102,17 @@ const pictures = [
     html: paper(`<div class="dim">MFD. BY: TOYOTA MOTOR CORPORATION · 03/2002</div><div style="margin:10px 0;font:600 26px/1 'Courier New',monospace;letter-spacing:3px">JTDBR32E420123456</div>
       <div class="dim">GVWR 1520 kg · FRONT GAWR 820 kg · REAR GAWR 760 kg · THIS VEHICLE CONFORMS TO ALL APPLICABLE STANDARDS</div>`, 520),
   },
+  // v1.75: a made-up battery warranty card — its code printed, the plate and the day written on it by hand (warranty).
+  {
+    file: 'warranty-1.jpg',
+    html: paper(`<div class="row"><b>SAMPLE BATTERY TRADING LLC</b><span class="dim">Deira, Dubai · 04 5550199</span></div><h1 style="margin-top:8px">BATTERY WARRANTY CARD</h1>
+      <table><tr><td class="dim">Warranty Code</td><td style="font:600 20px/1 'Courier New',monospace;letter-spacing:2px">WX-4471-209</td></tr>
+      <tr><td class="dim">Battery</td><td><b>SAMPLECELL</b> · Model D75L · 75 Ah</td></tr>
+      <tr><td class="dim">Warranty Period</td><td>18 Months</td></tr>
+      <tr><td class="dim">Date of Sale</td><td style="font:22px/1 'Segoe Script','Comic Sans MS',cursive;color:#1d3fa0">12/12/2026</td></tr>
+      <tr><td class="dim">Vehicle No.</td><td style="font:24px/1 'Segoe Script','Comic Sans MS',cursive;color:#1d3fa0">Q 54321 Dubai</td></tr></table>
+      <div class="dim">Keep this card. Warranty is valid only with this card and the battery's label intact.</div>`, 560),
+  },
 ];
 
 const voices = [

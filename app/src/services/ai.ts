@@ -38,7 +38,7 @@ import { namedByParts, partNames, partsKey } from '../domain/labourName';
  * определения VIN.»): not to come back without his word.
  */
 
-export type AiPath = 'vin' | 'part-name' | 'follow' | 'detail' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'draft' | 'complaint' | 'vin-photo' | 'dictate' | 'my-reply' | 'todo';
+export type AiPath = 'vin' | 'part-name' | 'follow' | 'detail' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'draft' | 'complaint' | 'vin-photo' | 'dictate' | 'my-reply' | 'todo' | 'warranty';
 type Transport = (path: AiPath, body: unknown) => Promise<unknown>;
 let transport: Transport | undefined;
 /** The server's part played by a test (and by the browser scenario). */
@@ -871,8 +871,8 @@ export interface TodoChatAsk {
   role: string;
   lines: string[];
   earlier: string[];
-  /** Its things on the list (t1… in this order). */
-  open: { text: string; day: string; time: string }[];
+  /** Its things on the list (t1… in this order): the open ones, then (v1.74) those done or taken off lately — said so. */
+  open: { text: string; day: string; time: string; state?: 'done' | 'gone' }[];
 }
 /**
  * v1.64 (the owner: «умный to do list дня из сообщений ватсапа… любое сообщение, которое говорит делать что-то»): what the manager

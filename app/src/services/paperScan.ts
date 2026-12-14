@@ -39,6 +39,8 @@ const TILE = 240;
 export function paperKindOf(m: Pick<Media, 'kind' | 'slot'>): PaperKind | undefined {
   if (m.kind !== 'photo') return undefined;
   if (m.slot === 'receipt') return 'sure';
+  // v1.75: a battery's warranty card — a paper always
+  if (m.slot === 'warrantyCard') return 'sure';
   if (m.slot === 'proof') return 'maybe';
   return undefined;
 }

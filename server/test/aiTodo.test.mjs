@@ -61,7 +61,7 @@ describe('v1.64: the to-do question', () => {
       r.chats.map((c) => c.chat),
       ['c1', 'c2', 'c3'],
     );
-    assert.deepEqual(r.chats[0], { chat: 'c1', todos: [{ text: 'Отправить Omar инвойс за Patrol', kind: 'ask', from: 'm1', who: 'Omar', day: '2026-12-10', time: '', sure: 0.95 }], done: ['t1'], gone: [], moved: [{ t: 't1', day: '2026-12-11', time: '10:00' }] });
+    assert.deepEqual(r.chats[0], { chat: 'c1', todos: [{ text: 'Отправить Omar инвойс за Patrol', kind: 'ask', from: 'm1', who: 'Omar', day: '2026-12-10', time: '', sure: 0.95, prio: 'normal', same: '' }], done: ['t1'], gone: [], moved: [{ t: 't1', day: '2026-12-11', time: '10:00' }] });
     assert.deepEqual(r.chats[1], { chat: 'c2', todos: [], done: [], gone: [], moved: [] });
     assert.deepEqual(
       r.chats[2].todos.map((x) => [x.text, x.kind, x.sure]),
@@ -76,6 +76,53 @@ describe('v1.64: the to-do question', () => {
     const cache = path.join(dir, 'Служебное', 'ai-cache');
     const onDisk = fs.existsSync(cache) ? fs.readdirSync(cache).join(' ') : '';
     assert.doesNotMatch(onDisk, /todo/);
+  });
+
+  it('v1.74: how much it matters and a thing said again — asked, kept only when it can be so; the lately done shown as done', async () => {
+    const prompts = [];
+    const f = async (_url, init) => {
+      const body = JSON.parse(init.body);
+      prompts.push(body.contents[0].parts.map((p) => p.text ?? '').join('\n'));
+      return answer({
+        chats: [
+          {
+            chat: 'c1',
+            todos: [
+              { text: 'Отправить Omar инвойс', kind: 'ask', from: 'm1', who: 'Omar', day: '', time: '17:00', sure: 0.9, prio: 'high', same: 't1' },
+              { text: 'Купить воду', kind: 'ask', from: 'm2', who: 'Omar', day: '', time: '', sure: 0.7, prio: 'whenever', same: 'the invoice' },
+            ],
+            done: [],
+            gone: [],
+            moved: [],
+          },
+        ],
+      });
+    };
+    const ai = createAi({ dataDir: dir, env: KEY, fetchImpl: f, now });
+    const chat = {
+      name: 'Omar',
+      kind: 'person',
+      role: 'a customer of the garage',
+      lines: ['[m1] 12:10 Omar: bro the invoice?? need it today by 5', '[m2] 12:11 Omar: and water if you can'],
+      open: [
+        { text: 'Отправить Omar инвойс за Patrol', day: '', time: '' },
+        { text: 'Позвонить Omar', day: '', time: '', state: 'done' },
+        { text: 'Скинуть фото', day: '', time: '', state: 'gone' },
+      ],
+    };
+    const r = await ai.todo({ chats: [chat], lang: 'ru' });
+    const p = prompts[0];
+    assert.match(p, /t1: Отправить Omar инвойс за Patrol\n {2}t2: Позвонить Omar — done\n {2}t3: Скинуть фото — taken off/);
+    assert.match(p, /prio — how much it matters/);
+    assert.match(p, /same — "" for a new thing/);
+    assert.match(p, /ONE thing/);
+    assert.deepEqual(
+      r.chats[0].todos.map((x) => [x.text, x.prio, x.same]),
+      [
+        ['Отправить Omar инвойс', 'high', 't1'],
+        ['Купить воду', 'normal', ''],
+      ],
+    );
   });
 
   it('a model that named the chat instead of its key — the answer still finds it (by its name; the only chat asked)', async () => {

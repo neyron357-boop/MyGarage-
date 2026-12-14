@@ -15,6 +15,7 @@ import {
   IconClock,
   IconDroplet,
   IconFileInvoice,
+  IconFlag,
   IconHourglassHigh,
   IconKey,
   IconLicense,
@@ -89,6 +90,7 @@ export const TASK_META: Record<TaskKind, { icon: Icon; color: string }> = {
   todo: { icon: IconChecklist, color: 'teal' },
 };
 const META = TASK_META;
+const IMPORTANT = { icon: IconFlag, color: 'orange' };
 
 /**
  * "Today" as a bell (v0.30, the user's call — the strip over the board is gone): a round button in the board's head with
@@ -338,7 +340,8 @@ export const TodayBell = memo(function TodayBell({ bundles }: { bundles: OrderBu
                   ]
                 : []),
               ...list.map((task) => {
-              const m = META[task.kind];
+              // v1.74: a thing to do that matters most — a flag on orange
+              const m = task.important ? IMPORTANT : META[task.kind];
               const v = vehicleOf(task);
               const color = task.late ? 'red' : m.color;
               return (

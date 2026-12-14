@@ -124,7 +124,7 @@ describe('what of the AI’s answer is taken', () => {
   it('at most TODO_MAX new from one talk; no answer — nothing', () => {
     const many = takeTodos({ chat: person, answer: answer({ todos: Array.from({ length: 12 }, (_, k) => ai({ text: `Дело номер ${k + 1}` })) }), byShort, open: [], all: [], now: NOW });
     expect(many.add).toHaveLength(TODO_MAX);
-    expect(takeTodos({ chat: person, answer: undefined, byShort, open: [], all: [], now: NOW })).toEqual({ add: [], done: [], gone: [], moved: [] });
+    expect(takeTodos({ chat: person, answer: undefined, byShort, open: [], all: [], now: NOW })).toEqual({ add: [], again: [], done: [], gone: [], moved: [] });
   });
 
   it('the list’s things (t1…) a later word made done, called off, moved — only open ones, each once, done first', () => {
@@ -180,8 +180,8 @@ describe('the list', () => {
 
   it('how many to do today and how many new; late — its time or its day gone', () => {
     const counts = todoCounts([...list, todo('fresh', { kind: 'ask' }), todo('seen', { seenAt: at(9) }), todo('mine', { kind: 'hand' })], NOW);
-    // due: lateTime, lateDay, timed, timedSoon, dayOnly, older, newer, fresh, seen, mine; fresh: those open, not «hand», not seen
-    expect(counts).toEqual({ due: 10, fresh: 10 });
+    // due: lateTime, lateDay, timed, timedSoon, dayOnly, older, newer, fresh, seen, mine; top: the two late; fresh: open, not «hand», not seen
+    expect(counts).toEqual({ due: 10, top: 2, fresh: 10 });
     expect([isLate({ at: at(11) }, NOW), isLate({ at: at(13) }, NOW), isLate({ day: '2026-12-09' }, NOW), isLate({ day: D }, NOW), isLate({}, NOW)]).toEqual([true, false, true, false, false]);
   });
 });

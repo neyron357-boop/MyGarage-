@@ -91,7 +91,7 @@ import { jobProfit } from '../../domain/profit';
 import { keepNumbers, NBSP } from '../../domain/nbsp';
 import { canReopen } from '../../domain/stages';
 import { sumAmounts } from '../../domain/vat';
-import type { Lang, OrderItem, Payment } from '../../domain/types';
+import type { BatteryWarranty, Lang, OrderItem, Payment } from '../../domain/types';
 import { tFor } from '../../i18n';
 import { syncDiscount } from '../../services/discount';
 import { AppError } from '../../services/errors';
@@ -135,6 +135,9 @@ import { useJobQuick, type JobQuick } from '../../ui/jobQuick';
 import { LazySheet, SheetFor } from '../../ui/lazy';
 import { holdKeyboard } from '../../ui/keyboard';
 import { SupplierReturnSheet } from './SupplierReturn';
+import { CarWarrantyRow, LineWarranty } from '../warranty/WarrantyMarks';
+import { WarrantySheet, type CardTarget } from '../warranty/WarrantySheet';
+import { jobWarranties, wantsCard } from '../../services/warranties';
 import { markJobOpened } from '../../ui/recentJobs';
 import { QuickAddSheet, type QuickKind } from './QuickAdd';
 import { ComplaintAi } from './ComplaintAi';
@@ -888,6 +891,8 @@ interface LineApi {
   bin: () => void;
   discount: () => void;
   stock: (i: OrderItem, f: StockFit) => void;
+  /** A battery's warranty card (v1.75). */
+  card: (i: OrderItem) => void;
   grip: ReturnType<typeof useSortable>;
   /** Drafts into their group's archive (with «Отменить») or back out of it (v1.72, note #53). */
   archive: (ids: string[], on: boolean) => void;
@@ -912,6 +917,7 @@ const JobLine = memo(function JobLine({
   gripOn,
   who,
   stock,
+  card,
   make,
   docLang,
   lang,
@@ -933,6 +939,8 @@ const JobLine = memo(function JobLine({
   who: string;
   /** The shelf's parts for it (v1.24). */
   stock?: StockFit[];
+  /** A battery's warranty card (v1.75): undefined — not a battery; null — no card kept yet. */
+  card?: BatteryWarranty | null;
   make?: string;
   docLang: Lang;
   lang: Lang;
@@ -1065,6 +1073,8 @@ const JobLine = memo(function JobLine({
     outNote,
     who,
     i.vatRateBp === 0 && !i.customerSupplied ? t('item.noVat') : '',
+    // v1.75: a battery — its warranty card: «Гарантия?» while none is kept, then until when (a tap — the card).
+    card !== undefined && !picking && <LineWarranty key="warranty" card={card} onOpen={() => api.current.card(i)} />,
   ];
   /**
    * Under a line's name (v1.22.2): the labour charge's words after «:» and its description, each a line of its own (they may be
@@ -1407,6 +1417,9 @@ export function JobPage() {
     .filter((i) => i.kind === 'part' && !i.fromStock && (i.procurementStatus ?? 'needed') === 'needed')
     .map((i) => `${i.id}:${i.titleEn ?? i.titleRu ?? ''}:${i.partNumber ?? ''}:${i.approvalState}`)
     .join('|');
+  // v1.75: the batteries' warranty cards of this job, by line; the card open in its sheet
+  const cards = useScreenLiveQuery(() => (id ? jobWarranties(id) : new Map<string, BatteryWarranty>()), [id]);
+  const [cardOf, setCardOf] = useState<CardTarget | null>(null);
   const inStock = useCalmQuery(['stock', 'items'], () => (id && wantKey ? stockForJob(id) : Promise.resolve(new Map<string, StockFit[]>())), [id, wantKey, b?.vehicle.make, b?.vehicle.model]);
   const takeStock = (i: OrderItem, f: StockFit) =>
     void run(async () => {
@@ -1711,6 +1724,7 @@ export function JobPage() {
     bin: () => setBinOpen(true),
     discount: () => setDiscountOpen(true),
     stock: takeStock,
+    card: (i) => setCardOf({ itemId: i.id }),
     grip: sortGrip,
     // v1.72 (note #53): into the archive — out of sight, so said with «Отменить»; out of it — it is back among the lines, seen.
     archive: (ids, on) =>
@@ -1739,6 +1753,7 @@ export function JobPage() {
       gripOn={!aside && lines.length > 1}
       who={whoNote(i)}
       stock={aside ? undefined : stockOf(i)}
+      card={aside || !wantsCard(i) ? undefined : (cards?.get(i.id) ?? null)}
       make={b.vehicle.make}
       docLang={docLang}
       lang={lang}
@@ -2369,6 +2384,8 @@ export function JobPage() {
         </UnstyledButton>
       )}
       <PrevVisit order={b.order} settings={b.settings} lang={docLang} />
+      {/* v1.75: the car's battery under warranty from an earlier visit — found at once when the car is back */}
+      <CarWarrantyRow vehicleId={b.vehicle.id} orderId={b.order.id} onOpen={(cid) => setCardOf({ id: cid })} />
       {/* Audit 27/11: what the customer said no to on an earlier visit — a tap puts it on this job. */}
       {addable && <DeclinedBefore orderId={b.order.id} order={b.order} onJob={b.items.flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x))} lang={docLang} />}
       <ObdLine orderId={b.order.id} scans={b.order.obdScans ?? []} open={open} />
@@ -2962,6 +2979,7 @@ export function JobPage() {
           <MoreSheet opened={o} onClose={() => setMore(false)} tiles={tiles} />
         )}
       </LazySheet>
+      <WarrantySheet target={cardOf} onClose={() => setCardOf(null)} />
       <LazySheet opened={binOpen}>{(o) => <BinSheet b={b} opened={o} onClose={() => setBinOpen(false)} canRestore={binRestore} />}</LazySheet>
       <LazySheet opened={statementOpen}>
         {(o) => <StatementSheet customerId={b.customer.id} orderId={oid} day={inv ? dubaiDate(inv.issuedAt) : undefined} opened={o} onClose={() => setStatementOpen(false)} />}
