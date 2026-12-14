@@ -1,6 +1,6 @@
-import { Autocomplete, Button, Modal, Stack, TextInput, ThemeIcon } from '@mantine/core';
+import { Autocomplete, Button, Modal, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconArrowBackUp, IconBox, IconCameraPlus, IconCheck, IconPackageImport, IconPlus, IconTrash } from '@tabler/icons-react';
+import { IconArrowBackUp, IconBox, IconCameraPlus, IconCheck, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -29,7 +29,7 @@ import {
   type StockJobLine,
   type StockRow,
 } from '../../services/stock';
-import { EmptyState, FormRow, List, ListRow, MediaImage, Money, MoneyInput, PageSkeleton, PlateText, undoToast } from '../../ui/components';
+import { FormRow, List, ListRow, MediaImage, Money, MoneyInput, PageSkeleton, PlateText, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { typedOnly, useAction, useLang } from '../../ui/hooks';
 import { useCalmQuery } from '../../ui/calmQuery';
@@ -38,6 +38,7 @@ import { usePhotoPick } from '../../ui/photoPick';
 import { PhotoStrip, type StripPhoto } from '../../ui/PhotoStrip';
 import { QtyStepper } from '../../ui/QtyStepper';
 import { AiMark } from '../ai/Ai';
+import { ShelfSection } from './Shelf';
 
 /*
  * «Запчасти → Склад» (v1.24, the owner: «у нас в наличии есть несколько готовых автозапчастей и их нужно продавать… система должна
@@ -158,13 +159,17 @@ export function StockTab() {
 
   return (
     <Stack gap="md" data-stock>
+      {/* v1.78: the standing stock — oils, fluids, filters: what is left, how long it lasts, the stocktaking, what came */}
+      <ShelfSection />
+      <div className="group-title">{t('stock.parts')}</div>
       <Button variant="light" leftSection={<IconPlus size={18} />} onClick={() => setOpen('new')} style={{ alignSelf: 'flex-start' }} data-stock-add>
         {t('stock.add')}
       </Button>
+      {/* v1.78: under the shelf's oils and filters — a quiet line, not «Склад пуст» */}
       {!rows.length && (
-        <EmptyState icon={IconPackageImport} title={t('stock.empty')}>
+        <Text size="sm" c="dimmed" px={4} data-stock-empty>
           {t('stock.emptyHint')}
-        </EmptyState>
+        </Text>
       )}
       {!!here.length && <List animate>{here.map(row)}</List>}
       {!!gone.length && (

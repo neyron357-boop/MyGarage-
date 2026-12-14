@@ -17,7 +17,7 @@ import { waCan } from './whatsapp';
  */
 
 export async function dayFacts(day = dubaiDate()): Promise<DayFacts> {
-  const [settings, orders, invoices, items, allExpenses, payments, closings, cats, incomes, debtors] = await Promise.all([
+  const [settings, orders, invoices, items, allExpenses, payments, closings, cats, incomes, debtors, moves] = await Promise.all([
     getSettings(),
     db.orders.toArray(),
     db.invoices.toArray(),
@@ -28,9 +28,11 @@ export async function dayFacts(day = dubaiDate()): Promise<DayFacts> {
     db.expenseCategories.toArray(),
     db.incomes.toArray(),
     loadDebtors(),
+    db.stockMoves.toArray(),
   ]);
   const expenses = allExpenses.filter((e) => !e.voidedAt);
-  const r = computeReport({ from: day, to: day, orders, invoices, items, expenses, payments, closings, incomes, partsCategoryId: cats.find((c) => c.code === 'parts')?.id });
+  const stockExpenseIds = moves.flatMap((m) => (m.expenseId ? [m.expenseId] : []));
+  const r = computeReport({ from: day, to: day, orders, invoices, items, expenses, payments, closings, incomes, partsCategoryId: cats.find((c) => c.code === 'parts')?.id, stockExpenseIds });
   const today = invoices.filter((i) => dubaiDate(i.issuedAt) === day);
   const discounts = today.filter((i) => i.type !== 'credit_note').reduce((a, i) => a + i.lines.reduce((b, l) => b + (l.kind === 'discount' ? Math.abs(l.gross) : (l.discountFils ?? 0)), 0), 0);
   const closing = closings.filter((c) => c.date === day).pop();

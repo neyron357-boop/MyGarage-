@@ -166,6 +166,12 @@ const TAPPABLE = [
   // v1.75: a battery line's warranty, the card's camera
   'button.line-warranty',
   'button.warranty-shoot',
+  // v1.78: the shelf — a job's use of it, «Готово»'s rows, a product picked, the camera of a stocktaking
+  'button.shelf-chip',
+  'button.shelf-out-row',
+  'button.shelf-pick',
+  'button.shelf-start',
+  'button.shelf-shoot',
   'button.today-add',
   // v1.19: a job's state (its tab on the board) and a customer's tab head on the board
   'button.phase-state-button',

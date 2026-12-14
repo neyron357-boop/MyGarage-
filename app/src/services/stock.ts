@@ -143,7 +143,7 @@ export async function stockLefts(parts: StockPart[]): Promise<Map<string, number
 
 /** A job's lines that want a part the shelf has: the stock parts that fit each (the surest first). Nothing for a closed job. */
 export async function stockForJob(orderId: string): Promise<Map<string, StockFit[]>> {
-  const stock = (await wholeTable(db.stock)).filter((p) => !p.goneAt);
+  const stock = (await wholeTable(db.stock)).filter((p) => !p.goneAt && !p.role);
   if (!stock.length) return new Map();
   const order = await db.orders.get(orderId);
   if (!order || order.stage === 'closed' || order.stage === 'cancelled') return new Map();
@@ -175,7 +175,8 @@ export interface StockRow {
 
 /** The shelf: each part with its pieces left, the jobs that took it and the open jobs that want it — those wanted first. */
 export async function loadStock(): Promise<StockRow[]> {
-  const stock = (await db.stock.toArray()).filter((p) => !p.goneAt);
+  // v1.78: the one-off parts only — the standing stock (oils, fluids, filters) is services/shelf.ts `loadShelf`
+  const stock = (await db.stock.toArray()).filter((p) => !p.goneAt && !p.role);
   if (!stock.length) return [];
   const taking = await takers(stock.map((p) => p.id));
   const lefts = new Map(stock.map((p) => [p.id, stockLeft(p, taking)]));

@@ -2316,3 +2316,366 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
 }
+
+/* ================= 22. The standing stock: oils, fluids and filters (v1.78) ================= */
+/* Under a job's oil change: what it takes off the shelf — a quiet pill per use (the product, how much); orange while nothing is
+   picked for it, grey once the invoice took it. A tap — its sheet. */
+.shelf-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.shelf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 3px 10px 3px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--app-fill, rgba(120, 120, 128, 0.12));
+  color: var(--app-label-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+.shelf-chip > svg {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+}
+.shelf-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shelf-chip[data-pick='none'] {
+  background: var(--mantine-color-orange-light);
+  color: var(--mantine-color-orange-light-color);
+}
+.shelf-chip[data-out='true'] {
+  color: var(--app-label-3);
+}
+@media (pointer: coarse) {
+  .shelf-chip {
+    position: relative;
+  }
+  .shelf-chip::after {
+    content: '';
+    position: absolute;
+    inset: -8px -3px;
+  }
+}
+.job-lines .list-row.clickable:has(.shelf-chip:active) {
+  background: transparent;
+}
+
+/* «Готово»: «Уйдёт с полки» — a row per use: its product, what is left after, how much it takes. */
+.shelf-out {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: var(--radius-group, 24px);
+  background: var(--app-card);
+}
+.shelf-out-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 0;
+  border: 0;
+  border-top: 0.5px solid var(--app-hairline);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.shelf-out-row:first-of-type {
+  border-top: 0;
+}
+.shelf-out-icon {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--app-fill, rgba(120, 120, 128, 0.12));
+  color: var(--app-label-2);
+}
+.shelf-out-row[data-pick='none'] .shelf-out-icon {
+  background: var(--mantine-color-orange-light);
+  color: var(--mantine-color-orange-light-color);
+}
+.shelf-out-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.shelf-out-name {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.shelf-out-row[data-pick='none'] .shelf-out-name {
+  color: var(--mantine-color-orange-light-color);
+}
+.shelf-out-sub {
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+.shelf-out-sub[data-short] {
+  color: var(--cash-danger, var(--mantine-color-red-6));
+}
+.shelf-ask {
+  color: var(--mantine-color-orange-light-color);
+}
+.shelf-out-qty {
+  flex-shrink: 0;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* A use's sheet: the products of its role — the one picked lightly tinted with ✓-like weight; the litres left on the right. */
+.shelf-pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 16px;
+  border: 0;
+  border-top: 0.5px solid var(--app-hairline);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.shelf-pick:first-child {
+  border-top: 0;
+}
+.shelf-pick[data-active='true'] {
+  background: var(--mantine-color-cobalt-light, var(--app-press));
+}
+.shelf-pick-name {
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.shelf-pick[data-active='true'] .shelf-pick-name::before {
+  content: '✓ ';
+}
+.shelf-pick-left {
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--app-label-2);
+  white-space: nowrap;
+}
+
+/* «Склад»: the shelf's buttons, the first-time card, a product's amount (litres, then cans and the open one). */
+.shelf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.shelf-actions > .mantine-Button-root {
+  flex: 1 1 auto;
+}
+.shelf-start,
+.shelf-shoot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 76px;
+  padding: 14px 16px;
+  border: 1.5px dashed var(--app-label-3);
+  border-radius: var(--radius-group, 24px);
+  background: var(--app-card);
+  color: var(--mantine-color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.shelf-start > svg,
+.shelf-shoot > svg {
+  flex-shrink: 0;
+  color: var(--app-label-2);
+}
+.shelf-start > span,
+.shelf-shoot > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.shelf-start b,
+.shelf-shoot b {
+  font-size: 17px;
+  font-weight: 600;
+}
+.shelf-start b + span,
+.shelf-shoot b + span {
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+.shelf-shoot:disabled {
+  cursor: default;
+}
+.shelf-right {
+  align-items: flex-end;
+}
+.shelf-right[data-low] .stock-qty {
+  color: var(--mantine-color-orange-light-color);
+}
+.shelf-cans {
+  font-size: 12px;
+  color: var(--app-label-2);
+  white-space: nowrap;
+}
+.shelf-low-title {
+  color: var(--mantine-color-orange-light-color);
+}
+.shelf-now {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+.shelf-now-n {
+  font-family: var(--font-rounded, inherit);
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+.shelf-now .shelf-cans {
+  font-size: 15px;
+}
+.shelf-now-sub {
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+.shelf-op {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.shelf-amount {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.shelf-hist-qty {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.shelf-hist-qty[data-sign='in'] {
+  color: var(--mantine-color-green-light-color);
+}
+
+/* «Инвентаризация» and «Приход»: the photo just taken, each thing on it with its count under the thumb; what is unsure — orange. */
+.shelf-shot {
+  overflow: hidden;
+  border-radius: var(--radius-group, 24px);
+  background: var(--app-card);
+}
+.shelf-shot img {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  object-fit: contain;
+}
+.shelf-places {
+  padding: 0 12px 10px;
+}
+.shelf-ai-mark {
+  display: inline-flex;
+  margin-left: 6px;
+  vertical-align: -2px;
+}
+.shelf-warn {
+  color: var(--mantine-color-orange-light-color);
+  font-weight: 600;
+}
+.shelf-row-qty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.shelf-row-unit {
+  font-size: 12px;
+  color: var(--app-label-2);
+  white-space: nowrap;
+}
+.shelf-group-head {
+  margin-bottom: 0;
+}
+.shelf-group-head .group-title {
+  margin-bottom: 0;
+}
+.shelf-radio {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--app-label-3);
+  border-radius: 50%;
+}
+.shelf-radio.square {
+  border-radius: 7px;
+}
+.shelf-radio[data-on] {
+  border-color: var(--mantine-color-cobalt-filled, currentColor);
+  background: var(--mantine-color-cobalt-filled, currentColor) center / 14px no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5L20 7'/%3E%3C/svg%3E");
+}
+.shelf-intake-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.shelf-intake-name > svg {
+  flex-shrink: 0;
+  color: var(--app-label-2);
+}
+.shelf-intake-packs {
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.shelf-open-row {
+  align-items: center;
+  padding: 0 16px 12px;
+}
+.shelf-head {
+  gap: 8px;
+}
+.shelf-head .group-title {
+  margin-bottom: 0;
+}
+.shelf-row-qty {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}

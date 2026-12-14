@@ -1,0 +1,182 @@
+import { describe, expect, it } from 'vitest';
+import {
+  cansOf,
+  gradeOf,
+  intervalOf,
+  needsOf,
+  packOf,
+  planJob,
+  roleOf,
+  shelfLeft,
+  shelfName,
+  shelfPace,
+  shelfShort,
+  usesAtInvoice,
+  type ShelfPast,
+} from './shelf';
+import type { OrderItem, StockMove, StockPart } from './types';
+
+// Made-up products, lines and cars (no shelf or job of the garage's).
+const line = (titleEn: string, extra: Partial<OrderItem> = {}): OrderItem =>
+  ({ id: titleEn, orderId: 'o1', kind: 'labor', block: 'A', titleEn, qty: 1, unit: 'pcs', unitPriceFils: 30000, vatRateBp: 500, approvalState: 'approved', done: false, ...extra }) as OrderItem;
+const part = (id: string, extra: Partial<StockPart> = {}): StockPart => ({ id, name: id, qty: 0, createdAt: '2026-11-01T08:00:00Z', ...extra });
+const ultra = part('ULTRA', { name: 'SAMPLELUBE ULTRA 5W-30 4L', role: 'engineOil', brand: 'SAMPLELUBE', grade: '5W-30', packL: 4 });
+const classic = part('CLASSIC', { name: 'SAMPLELUBE CLASSIC 10W-40 4L', role: 'engineOil', brand: 'SAMPLELUBE', grade: '10W-40', packL: 4 });
+const filterA = part('SF-7741', { name: 'OIL FILTER SF-7741', role: 'oilFilter', brand: 'SAMPLEFILT', partNumber: 'SF-7741', make: 'Toyota', model: 'Corolla' });
+const filterB = part('SF-1000', { name: 'OIL FILTER SF-1000', role: 'oilFilter', brand: 'SAMPLEFILT', partNumber: 'SF-1000', make: 'Nissan', model: 'Patrol' });
+const past = (id: string, extra: Partial<ShelfPast>): ShelfPast => ({ role: 'engineOil', id, qty: 4, at: '2026-11-20T10:00:00Z', words: 'ENGINE OIL CHANGE + FILTER (10K)', ...extra });
+
+describe('v1.78: what a product is, by its name', () => {
+  it('a role — filters first («OIL FILTER» is not an oil)', () => {
+    expect(roleOf('SAMPLELUBE ULTRA 5W-30 4L')).toBe('engineOil');
+    expect(roleOf('OIL FILTER SF-7741')).toBe('oilFilter');
+    expect(roleOf('AC FILTER')).toBe('cabinFilter');
+    expect(roleOf('AIR FILTER ELEMENT')).toBe('airFilter');
+    expect(roleOf('FUEL FILTER')).toBe('fuelFilter');
+    expect(roleOf('ATF D-III 1L')).toBe('gearOil');
+    expect(roleOf('GEAR OIL 75W-90')).toBe('gearOil');
+    expect(roleOf('COOLANT GREEN 4L')).toBe('coolant');
+    expect(roleOf('BRAKE FLUID DOT 4')).toBe('brakeFluid');
+    expect(roleOf('Моторное масло 5W-40')).toBe('engineOil');
+    expect(roleOf('FRONT BUMPER')).toBeUndefined();
+    expect(roleOf('ENGINE FLUSH ADDITIVE')).toBeUndefined();
+  });
+  it('a grade, a can, an interval — as printed', () => {
+    expect(gradeOf('5w30')).toBe('5W-30');
+    expect(gradeOf('SAE 10W-40')).toBe('10W-40');
+    expect(gradeOf('75W90')).toBe('75W-90');
+    expect(gradeOf('OIL FILTER')).toBeUndefined();
+    expect(packOf('5W-30 4L')).toBe(4);
+    expect(packOf('ATF 1 LITRE')).toBe(1);
+    expect(packOf('COOLANT 5 LTR')).toBe(5);
+    expect(packOf('4 x 4 Litres')).toBe(4);
+    expect(packOf('OIL FILTER 90915')).toBeUndefined();
+    expect(intervalOf('ENGINE OIL CHANGE + FILTER (10K)')).toBe('10k');
+    expect(intervalOf('OIL SERVICE 5000 KM')).toBe('5k');
+    expect(intervalOf('ENGINE OIL CHANGE')).toBeUndefined();
+  });
+  it('a name as the shelf shows it, and in a few words', () => {
+    expect(shelfName({ name: 'ULTRA 5W-30 4L', brand: 'SAMPLELUBE' })).toBe('SAMPLELUBE ULTRA 5W-30 4L');
+    expect(shelfName({ name: 'SAMPLELUBE ULTRA 5W-30 4L', brand: 'SAMPLELUBE' })).toBe('SAMPLELUBE ULTRA 5W-30 4L');
+    expect(shelfShort(ultra)).toBe('SAMPLELUBE 5W-30');
+    expect(shelfShort(filterA)).toBe('SAMPLEFILT SF-7741');
+  });
+});
+
+describe('v1.78: what a job line takes off the shelf', () => {
+  it('the garage\'s oil change — the engine oil and its filter', () => {
+    const l = line('ENGINE OIL CHANGE + FILTER (10K)');
+    expect(needsOf(l, [l]).map((n) => n.role)).toEqual(['engineOil', 'oilFilter']);
+  });
+  it('without the filter — when the line says so, or when the job has it as a line of its own', () => {
+    const noFilter = line('ENGINE OIL CHANGE WITHOUT FILTER');
+    expect(needsOf(noFilter, [noFilter]).map((n) => n.role)).toEqual(['engineOil']);
+    const change = line('ENGINE OIL CHANGE');
+    const filter = line('OIL FILTER', { kind: 'part', qty: 1 });
+    expect(needsOf(change, [change, filter]).map((n) => n.role)).toEqual(['engineOil']);
+    expect(needsOf(filter, [change, filter])).toEqual([{ role: 'oilFilter', qty: 1 }]);
+  });
+  it('not an oil change: an oil cooler, a seal, a leak, the gearbox', () => {
+    for (const t of ['OIL COOLER REPLACE', 'ENGINE OIL LEAK CHECK', 'OIL PAN GASKET', 'OIL FILTER HOUSING'])
+      expect(needsOf(line(t), [line(t)]).filter((n) => n.role === 'engineOil')).toEqual([]);
+    const atf = line('ATF CHANGE');
+    expect(needsOf(atf, [atf]).map((n) => n.role)).toEqual(['gearOil']);
+  });
+  it('the labour charge, the customer\'s own part, a part bought for the job, a follow-up — nothing', () => {
+    const labour = line('LABOR CHARGE: ENGINE OIL');
+    expect(needsOf(labour, [labour])).toEqual([]);
+    const own = line('ENGINE OIL 5W-30', { kind: 'part', customerSupplied: true });
+    expect(needsOf(own, [own])).toEqual([]);
+    const bought = line('OIL FILTER', { kind: 'part', supplierId: 's1' });
+    expect(needsOf(bought, [bought])).toEqual([]);
+  });
+  it('litres a line says itself — its own', () => {
+    const l = line('ENGINE OIL 5W-30', { kind: 'part', unit: 'l', qty: 4.5 });
+    expect(needsOf(l, [l])).toEqual([{ role: 'engineOil', qty: 4.5 }]);
+  });
+});
+
+describe('v1.78: which product and how much (planJob)', () => {
+  const change = line('ENGINE OIL CHANGE + FILTER (10K)');
+  const corolla = { vehicleId: 'v1', make: 'Toyota', model: 'Corolla' };
+  it('this car\'s last oil and litres first', () => {
+    const plan = planJob([change], corolla, [ultra, classic, filterA, filterB], [past('CLASSIC', { vehicleId: 'v1', qty: 4.2 }), past('ULTRA', { vehicleId: 'v9', make: 'Toyota', model: 'Corolla', at: '2026-12-01T10:00:00Z' })]);
+    const oil = plan.find((u) => u.role === 'engineOil')!;
+    expect(oil).toMatchObject({ id: 'CLASSIC', from: 'car', qty: 4.2, litres: 'car' });
+  });
+  it('the model\'s, when this car is new to the garage — its litres remembered by the model', () => {
+    const plan = planJob([change], { vehicleId: 'v2', make: 'Toyota', model: 'Corolla' }, [ultra, classic], [past('ULTRA', { vehicleId: 'v9', make: 'Toyota', model: 'Corolla', qty: 3.8 })]);
+    expect(plan.find((u) => u.role === 'engineOil')).toMatchObject({ id: 'ULTRA', from: 'model', qty: 3.8, litres: 'model' });
+  });
+  it('the oil that goes with the same interval, else the only one; litres unknown — one can, asked', () => {
+    const plan = planJob([change], { vehicleId: 'v3', make: 'Kia', model: 'Rio' }, [ultra, classic], [past('ULTRA', { words: 'OIL CHANGE 10K' }), past('CLASSIC', { words: 'OIL CHANGE 5K' })]);
+    expect(plan.find((u) => u.role === 'engineOil')).toMatchObject({ id: 'ULTRA', from: 'usual', qty: 4, litres: 'pack' });
+    const only = planJob([change], { vehicleId: 'v3' }, [classic], []);
+    expect(only.find((u) => u.role === 'engineOil')).toMatchObject({ id: 'CLASSIC', from: 'only' });
+  });
+  it('two oils and nothing known — none: the manager picks at «Готово»', () => {
+    const plan = planJob([change], { vehicleId: 'v3' }, [ultra, classic], []);
+    expect(plan.find((u) => u.role === 'engineOil')).toMatchObject({ from: 'none' });
+    expect(plan.find((u) => u.role === 'engineOil')!.id).toBeUndefined();
+  });
+  it('a filter — the one made for this car (its make and model)', () => {
+    const plan = planJob([change], corolla, [ultra, filterA, filterB], []);
+    expect(plan.find((u) => u.role === 'oilFilter')).toMatchObject({ id: 'SF-7741', from: 'fit', qty: 1 });
+  });
+  it('a role the garage does not keep — nothing planned for it', () => {
+    const plan = planJob([change], corolla, [filterA], []);
+    expect(plan.map((u) => u.role)).toEqual(['oilFilter']);
+  });
+  it('the manager\'s word stays: a product by hand, «не с полки»', () => {
+    const byHand = line('ENGINE OIL CHANGE + FILTER (10K)', { shelf: [{ role: 'engineOil', id: 'ULTRA', qty: 5, by: 'hand' }, { role: 'oilFilter', qty: 0, by: 'hand' }] });
+    const plan = planJob([byHand], corolla, [ultra, classic, filterA], [past('CLASSIC', { vehicleId: 'v1' })]);
+    expect(plan.find((u) => u.role === 'engineOil')).toMatchObject({ id: 'ULTRA', qty: 5, from: 'hand' });
+    expect(plan.find((u) => u.role === 'oilFilter')).toMatchObject({ off: true, from: 'hand' });
+  });
+  it('refused or cancelled lines plan nothing', () => {
+    const refused = line('ENGINE OIL CHANGE', { approvalState: 'declined' });
+    expect(planJob([refused], corolla, [ultra], [])).toEqual([]);
+  });
+  it('at the invoice: each planned use with a product goes out at that moment; «не с полки» kept without a product', () => {
+    const plan = planJob([change], corolla, [ultra, filterA], []);
+    const uses = usesAtInvoice(plan, change.id, '2026-12-14T09:00:00Z');
+    expect(uses).toEqual([
+      { role: 'engineOil', id: 'ULTRA', qty: 4, by: 'app', out: '2026-12-14T09:00:00Z' },
+      { role: 'oilFilter', id: 'SF-7741', qty: 1, by: 'app', out: '2026-12-14T09:00:00Z' },
+    ]);
+  });
+});
+
+describe('v1.78: what is left and how fast it goes', () => {
+  const moves = (list: [string, number][]): StockMove[] => list.map(([stockId, qty], k) => ({ id: `m${k}`, stockId, qty, why: 'in', at: '2026-12-01T10:00:00Z', createdAt: '2026-12-01T10:00:00Z' }));
+  it('what came less what the invoices took; a refused line gives it back; never below nothing', () => {
+    const took = (qty: number, approvalState: OrderItem['approvalState'] = 'approved') => ({ approvalState, shelf: [{ role: 'engineOil' as const, id: 'ULTRA', qty, by: 'app' as const, out: '2026-12-02T10:00:00Z' }] });
+    expect(shelfLeft(ultra, [took(4), took(4.5)], moves([['ULTRA', 20]]))).toBe(11.5);
+    expect(shelfLeft(ultra, [took(4), took(4.5, 'declined')], moves([['ULTRA', 20]]))).toBe(16);
+    // a use not yet out (no invoice) is not taken
+    expect(shelfLeft(ultra, [{ approvalState: 'approved', shelf: [{ role: 'engineOil', id: 'ULTRA', qty: 4, by: 'app' }] }], moves([['ULTRA', 8]]))).toBe(8);
+    expect(shelfLeft(ultra, [took(30)], moves([['ULTRA', 8]]))).toBe(0);
+    // a count: the difference to what the app said, as a move
+    expect(shelfLeft(ultra, [took(4)], moves([['ULTRA', 20], ['ULTRA', -1.5]]))).toBe(14.5);
+  });
+  it('whole cans and the open one', () => {
+    expect(cansOf(14.5, 4)).toEqual({ cans: 3, rest: 2.5 });
+    expect(cansOf(8, 4)).toEqual({ cans: 2, rest: 0 });
+    expect(cansOf(3, undefined)).toBeUndefined();
+  });
+  it('the pace — the last four weeks; the least — a week of use, or set by hand; low under it', () => {
+    const now = '2026-12-14T12:00:00Z';
+    const uses = [4, 4, 4, 4, 4, 4, 4].map((qty, k) => ({ qty, at: `2026-12-${String(1 + k * 2).padStart(2, '0')}T10:00:00Z` }));
+    const p = shelfPace(ultra, 40, uses, now);
+    expect(p.perDay).toBeCloseTo(1, 1);
+    expect(p.least).toBe(7);
+    expect(p.low).toBe(false);
+    expect(shelfPace(ultra, 6, uses, now).low).toBe(true);
+    expect(shelfPace({ ...ultra, minQty: 20 }, 16, uses, now)).toMatchObject({ least: 20, byHand: true, low: true });
+    // not used — no automatic least, low only when empty
+    expect(shelfPace(ultra, 3, [], now)).toMatchObject({ perDay: 0, byHand: false, low: false });
+    expect(shelfPace(ultra, 0, [], now).low).toBe(true);
+    // filters: a week of use in whole pieces
+    expect(shelfPace(filterA, 10, [{ qty: 1, at: '2026-12-10T10:00:00Z' }, { qty: 1, at: '2026-12-12T10:00:00Z' }], now).least).toBe(1);
+  });
+});

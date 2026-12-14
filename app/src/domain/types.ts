@@ -1249,7 +1249,55 @@ export interface OrderItem {
    * for this job. A line refused, cancelled or deleted gives them back by itself (the stock's «left» is counted from these).
    */
   fromStock?: { id: string; qty: number; at: string };
+  /**
+   * v1.78: what the line used off the garage's standing stock (oils, fluids, filters — `StockPart.role`): the engine oil and the
+   * filter of «ENGINE OIL CHANGE + FILTER (10K)», the litres of «ATF»… Written only by services/shelf.ts: a choice by hand
+   * (`by: 'hand'` — a product, or none: «не с полки»), and each use when the invoice goes out at «Готово» (`out` — then it is
+   * off the shelf; a line refused or cancelled gives it back by itself). Planned uses are not kept: domain/shelf.ts says them.
+   */
+  shelf?: ShelfUse[];
+  /** v1.78: the products of `shelf` (an index — a product's uses found by it). */
+  shelfIds?: string[];
   createdAt: string;
+}
+
+/** v1.78: what a line of a job uses off the standing stock (domain/shelf.ts). */
+export type ShelfRole = 'engineOil' | 'gearOil' | 'coolant' | 'brakeFluid' | 'oilFilter' | 'airFilter' | 'cabinFilter' | 'fuelFilter';
+
+/** v1.78: one thing a line used (or will use) off the shelf: its product, how much (litres or pieces), who said it, when it went. */
+export interface ShelfUse {
+  role: ShelfRole;
+  /** The product (`StockPart.id`); none — not off the shelf (the manager said so). */
+  id?: string;
+  /** Litres for oils and fluids, pieces for filters. */
+  qty: number;
+  by: 'app' | 'hand';
+  /** Off the shelf since (the invoice's moment at «Готово»). */
+  out?: string;
+}
+
+/**
+ * v1.78: a change of a standing stock product's amount that is not a job's use: counted at the stocktaking (`count` — the
+ * difference to what the app said, `counted` — what was counted), came in (`in` — a supplier's invoice, a receipt, a photo of
+ * the boxes, by hand; `key` — what it came off, so the same line twice is one arrival). Written only by services/shelf.ts.
+ */
+export interface StockMove {
+  id: string;
+  stockId: string;
+  /** Litres or pieces, + or −. */
+  qty: number;
+  why: 'count' | 'in';
+  /** At the stocktaking: what was counted (the move is the difference). */
+  counted?: number;
+  /** What it came off: «paper:<id>:<n>», «expense:<id>:<n>». */
+  key?: string;
+  /** The expense it was bought by (a receipt put on the shelf): the report does not take it for a job's parts. */
+  expenseId?: string;
+  /** Cost of one litre or piece then, without VAT. */
+  costFils?: number;
+  at: string;
+  createdAt: string;
+  _t?: number;
 }
 
 /** One offer for a part: what kind, from whom, at what cost (net, per unit), how soon. */
@@ -1354,6 +1402,18 @@ export interface StockPart {
   fromItem?: string;
   /** Taken off the list by hand (sold elsewhere, thrown away): not offered any more. */
   goneAt?: string;
+  /**
+   * v1.78 — standing stock (the owner: «мониторинг остатков масла, то, что у нас на полке должны всегда лежать… автоматически
+   * остаток вычитывался… при инвойсе»): what it is for the jobs' lines (an engine oil, a filter…). Set — a product kept always,
+   * counted in litres (oils, fluids) or pieces (filters), taken by the lines' uses at «Готово» (domain/shelf.ts), not by «Взять».
+   */
+  role?: ShelfRole;
+  /** Litres in one can (oils, fluids): 4, 5, 1, 208. */
+  packL?: number;
+  /** An oil's grade as printed («5W-30»). */
+  grade?: string;
+  /** The least to keep, set by hand (litres or pieces); none — the app's own by how fast it goes. */
+  minQty?: number;
   createdAt: string;
   updatedAt?: string;
 }

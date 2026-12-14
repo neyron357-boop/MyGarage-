@@ -24,6 +24,8 @@ export interface ReportInput {
   incomes?: Income[];
   /** The money book's «Запчасти» (`code: 'parts'`): a job's expenses there are what its parts were bought for. */
   partsCategoryId?: string;
+  /** v1.78: the expenses that bought the garage's own stock (put on the shelf off their receipts) — not a job's parts to look for. */
+  stockExpenseIds?: string[];
 }
 
 export interface Report {
@@ -108,7 +110,8 @@ export function computeReport(input: ReportInput): Report {
   const linesCost = new Map<string, number>();
   for (const it of input.items) {
     if (!activeOrders.has(it.orderId)) continue;
-    if (it.kind !== 'part' || it.approvalState !== 'approved' || it.customerSupplied) continue;
+    // v1.78: a part off the garage's own stock was paid for when it was bought (an expense then, or before the app) — not again
+    if (it.kind !== 'part' || it.approvalState !== 'approved' || it.customerSupplied || it.fromStock) continue;
     linesCost.set(it.orderId, (linesCost.get(it.orderId) ?? 0) + itemCostPaid(it));
   }
   // The job's «Запчасти» expenses (whenever dated — they count in their own period) bought the same parts.
@@ -117,12 +120,13 @@ export function computeReport(input: ReportInput): Report {
     r.partsCostGross += Math.max(0, cost - paid);
   }
 
+  const stockBought = new Set(input.stockExpenseIds ?? []);
   const byCat = new Map<string, number>();
   for (const e of input.expenses) {
     if (e.voidedAt || !inRange(e.date, from, to)) continue;
     r.expensesGross += e.amountFils;
     byCat.set(e.categoryId, (byCat.get(e.categoryId) ?? 0) + e.amountFils);
-    if (input.partsCategoryId && e.categoryId === input.partsCategoryId && !e.orderId) {
+    if (input.partsCategoryId && e.categoryId === input.partsCategoryId && !e.orderId && !stockBought.has(e.id)) {
       r.partsLoose.ids.push(e.id);
       r.partsLoose.gross += e.amountFils;
     }

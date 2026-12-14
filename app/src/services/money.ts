@@ -1,3 +1,4 @@
+import { outShelf } from './shelf';
 import { isToSend } from '../domain/flow';
 import { sectionsOf } from '../domain/lineGroups';
 import { db, nextNumber, uid } from '../db/db';
@@ -122,8 +123,8 @@ export async function settleIfPaid(orderId: string) {
  * (a version and decisions are still recorded), marked done — bought parts as received — and the
  * invoice is issued. The job moves to "ready": it waits only for payment and pickup.
  */
-export function quickInvoice(orderId: string, { day }: { day?: string } = {}): Promise<Invoice> {
-  return oneAtATime(`invoice:${orderId}`, () => issueQuick(orderId, day));
+export function quickInvoice(orderId: string, { day, shelf }: { day?: string; shelf?: boolean } = {}): Promise<Invoice> {
+  return oneAtATime(`invoice:${orderId}`, () => issueQuick(orderId, day, shelf));
 }
 
 /**
@@ -147,7 +148,7 @@ async function sureJobNumber(orderId: string): Promise<void> {
   jobsSure([orderId]);
 }
 
-async function issueQuick(orderId: string, day: string | undefined): Promise<Invoice> {
+async function issueQuick(orderId: string, day: string | undefined, shelf?: boolean): Promise<Invoice> {
   await sureJobNumber(orderId);
   // Everything that would stop the invoice — said before anything is written (audit 25/11: a day of a closed month
   // refused only after the version and the customer's answers were recorded for good).
@@ -172,6 +173,9 @@ async function issueQuick(orderId: string, day: string | undefined): Promise<Inv
   // One write for all of them (v1.61.1: line by line, 16 lines took 2 s of the invoice's 4 on the iPhone).
   await setDoneMany(approved.map((i) => i.id), { receive: true });
   const inv = await issueInvoice(orderId, undefined, { day });
+  // v1.78: «Готово» takes the lines' oil and filters off the standing stock — what its window showed (services/shelf.ts). Only
+  // here: a document carried over from before (a contractor's invoices, a PDF) takes nothing off today's shelf.
+  if (shelf) await outShelf(orderId, inv.issuedAt);
   await tryStage(orderId, 'ready');
   // Issued again for a car gone on credit (v0.34): paid already in full — the debt is settled, the job closes.
   await settleIfPaid(orderId);

@@ -28,7 +28,7 @@ const isTabRoot = (pathname: string) => mainTabs().includes(pathname);
  * Work at the car gets the whole screen: no tab bar under its buttons. A WhatsApp chat too (v0.78): its composer sits
  * at the bottom edge, as in a messenger.
  */
-const FOCUS_RE = /^\/(orders\/(new|[^/]+\/invoice)|whatsapp\/chat\/[^/]+)$/;
+const FOCUS_RE = /^\/(orders\/(new|[^/]+\/invoice)|whatsapp\/chat\/[^/]+|parts\/count)$/;
 /**
  * A job (v0.80, «карточка заказа должна открываться на полный экран… нижнее меню должно скрываться… кроме кнопки плюса»):
  * the tab capsule goes, «＋» stays. Its notes — the whole screen: their composer is at the bottom edge (its WhatsApp tab is

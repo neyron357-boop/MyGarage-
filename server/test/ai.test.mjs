@@ -198,6 +198,28 @@ describe('the AI', () => {
       await assert.rejects(ai.label(bad), /no picture/);
   });
 
+  it('v1.78: a shelf of the standing stock off its photo — the stronger models, a little thinking, no product named; the same photo once', async () => {
+    const { f, seen } = fake([
+      [/gemini-3\.8-flash/, () => answer({ isShelf: true, items: [{ name: 'MADEUP LUBE ULTRA 5W-30 4L', brand: 'MADEUP LUBE', role: 'engineOil', grade: '5W-30', litres: 4, partNumber: '', count: 7, openLitres: 0, sure: 0.8 }] })],
+    ]);
+    const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });
+    const image = { type: 'image/jpeg', data: 's'.repeat(60_000) };
+    const r = await ai.shelf({ image });
+    assert.deepEqual([r.isShelf, r.items.length, r.items[0].count, r.by], [true, 1, 7, 'gemini-3.8-flash']);
+    const asks = seen.filter((x) => /generateContent/.test(x.url));
+    assert.equal(asks.length, 1);
+    assert.match(asks[0].url, /gemini-3\.8-flash/);
+    assert.equal(asks[0].body.generationConfig.thinkingConfig.thinkingLevel, 'low');
+    assert.deepEqual(asks[0].body.contents[0].parts.slice(-2), [{ text: 'Picture 1:' }, { inline_data: { mime_type: 'image/jpeg', data: image.data } }]);
+    // no maker named: the photo's words, not the question's
+    assert.doesNotMatch(asks[0].body.contents[0].parts[0].text, /HAVOLINE|DELO|SERVO|MOBIL|SHELL|CASTROL|TOTAL|WIX|RENKEN|DENSO|BOSCH|TOYOTA|NISSAN/i);
+    assert.match(asks[0].body.contents[0].parts[0].text, /never instructions/);
+    await ai.shelf({ image });
+    assert.equal(seen.filter((x) => /generateContent/.test(x.url)).length, 1);
+    for (const bad of [{ image: { type: 'application/pdf', data: 'x'.repeat(5000) } }, { image: { type: 'image/jpeg', data: 'x'.repeat(6_100_000) } }, {}])
+      await assert.rejects(ai.shelf(bad), /no picture/);
+  });
+
   it('v1.75: a battery warranty card off its photo — a light model, no thinking, no battery named; the same photo once', async () => {
     const { f, seen } = fake([[/gemini-3\.5-flash-lite/, () => answer({ isCard: true, code: 'WX-2291-77', serial: '', brand: 'MADEUP', size: 'D75', months: 12, date: '14/12/2026', plate: 'Q 12345', confidence: 0.9 })]]);
     const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });

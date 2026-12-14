@@ -122,7 +122,7 @@ export function ReportsPage() {
   const [looseOpen, setLooseOpen] = useState(false);
   const [loose, setLoose] = useState<{ e: Expense; suggest: JobOption[] } | null>(null);
   const data = useScreenLiveQuery(async () => {
-    const [orders, invoices, items, allExpenses, payments, closings, cats, incomes] = await Promise.all([
+    const [orders, invoices, items, allExpenses, payments, closings, cats, incomes, moves] = await Promise.all([
       db.orders.toArray(),
       db.invoices.toArray(),
       db.items.toArray(),
@@ -131,9 +131,11 @@ export function ReportsPage() {
       db.cashClosings.toArray(),
       db.expenseCategories.toArray(),
       db.incomes.toArray(),
+      db.stockMoves.toArray(),
     ]);
     const expenses = allExpenses.filter((e) => !e.voidedAt);
-    return { report: computeReport({ from: f, to: tt, orders, invoices, items, expenses, payments, closings, incomes, partsCategoryId: cats.find((c) => c.code === 'parts')?.id }), invoices, payments, expenses, cats, orders };
+    const stockExpenseIds = moves.flatMap((m) => (m.expenseId ? [m.expenseId] : []));
+    return { report: computeReport({ from: f, to: tt, orders, invoices, items, expenses, payments, closings, incomes, partsCategoryId: cats.find((c) => c.code === 'parts')?.id, stockExpenseIds }), invoices, payments, expenses, cats, orders };
   }, [f, tt]);
   if (!data) return <PageSkeleton />;
   const r = data.report;

@@ -338,7 +338,7 @@ function IssueSheet({ orderId, onClose }: { orderId: string | null; onClose: () 
       onConfirm={() =>
         run(async () => {
           if (!id) return false;
-          await quickInvoice(id, { day: day || undefined });
+          await quickInvoice(id, { day: day || undefined, shelf: true });
           haptic('success');
           return true;
         })

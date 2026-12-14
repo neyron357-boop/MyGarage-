@@ -172,6 +172,20 @@ export const CASES = [
     run: (ai) => ai.warranty({ image: media('warranty-1.jpg') }),
     check: (r) => is(r.isCard && /WX-?4471-?209/i.test(r.code) && /54321/.test(r.plate) && r.months === 18 && /12[/.-]12[/.-](20)?26/.test(r.date), `${r.code} · ${r.plate} · ${r.months} · ${r.date}`),
   },
+  // — v1.78: a shelf of the standing stock (shelf): 5 + a case of 4 cans of one oil, 3 of another, 4 filter boxes; an additive left out —
+  {
+    kind: 'shelf',
+    id: 'shelf-cans-filters',
+    run: (ai) => ai.shelf({ image: media('shelf-1.jpg') }),
+    check: (r) => {
+      const items = r.items ?? [];
+      const ultra = items.filter((i) => i.role === 'engineOil' && /5W-?30/i.test(`${i.grade} ${i.name}`)).reduce((n, i) => n + i.count, 0);
+      const classic = items.filter((i) => i.role === 'engineOil' && /10W-?40/i.test(`${i.grade} ${i.name}`)).reduce((n, i) => n + i.count, 0);
+      const filters = items.filter((i) => i.role === 'oilFilter').reduce((n, i) => n + i.count, 0);
+      const flush = items.some((i) => /FLUSH|ADDITIVE/i.test(i.name));
+      return is(r.isShelf && ultra === 9 && classic === 3 && filters === 4 && !flush, JSON.stringify(items.map((i) => [i.name, i.role, i.count])));
+    },
+  },
   // — v1.55: a VIN read off a photo by two models (vinPhoto): a registration card, a VIN label —
   { kind: 'vinPhoto', id: 'vinphoto-card', run: (ai) => ai.vinPhoto({ image: media('card-1.jpg'), kind: 'card' }), check: (r) => is(r.reads.length >= 1 && r.reads.every((x) => x.vin === 'KNDPM3AC8L7123456') && r.reads.some((x) => x.year === 2020), JSON.stringify(r.reads)) },
   { kind: 'vinPhoto', id: 'vinphoto-label', run: (ai) => ai.vinPhoto({ image: media('vin-1.jpg'), kind: 'plate' }), check: (r) => is(r.reads.length >= 1 && r.reads.every((x) => x.vin === 'JTDBR32E420123456'), JSON.stringify(r.reads)) },

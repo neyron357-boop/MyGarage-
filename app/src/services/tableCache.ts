@@ -13,15 +13,36 @@ import Dexie, { type Table } from 'dexie';
 const kept = new Map<string, Promise<unknown[]>>();
 let hooked = false;
 
+/** v1.78: reads kept until one of their tables changes (`keptRead`), by the tables they read. */
+const keptBy = new Map<string, { tables: Set<string>; read: Promise<unknown> }>();
+
 function hook() {
   if (hooked) return;
   hooked = true;
   Dexie.on('storagemutated', (parts: Record<string, unknown>) => {
+    const changed = new Set<string>();
     for (const key of Object.keys(parts)) {
       const m = /^idb:\/\/([^/]+)\/([^/]+)\//.exec(key);
-      if (m) kept.delete(`${m[1]}/${m[2]}`);
+      if (m) (kept.delete(`${m[1]}/${m[2]}`), changed.add(m[2]));
     }
+    for (const [k, v] of keptBy) if ([...changed].some((t) => v.tables.has(t))) keptBy.delete(k);
   });
+}
+
+/**
+ * v1.78: what `read` gave, kept until one of `tables` changes (the standing stock's history: every line that ever used the shelf,
+ * read once — not on every look at a job). Only outside a live query, as `wholeTable`.
+ */
+export function keptRead<T>(key: string, tables: string[], read: () => Promise<T>): Promise<T> {
+  hook();
+  const was = keptBy.get(key);
+  if (was) return was.read as Promise<T>;
+  const p = read();
+  keptBy.set(key, { tables: new Set(tables), read: p });
+  p.catch(() => {
+    if (keptBy.get(key)?.read === p) keptBy.delete(key);
+  });
+  return p;
 }
 
 /** Every record of `table` — read now, or as read since it last changed. */

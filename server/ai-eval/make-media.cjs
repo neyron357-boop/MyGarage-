@@ -113,6 +113,25 @@ const pictures = [
       <tr><td class="dim">Vehicle No.</td><td style="font:24px/1 'Segoe Script','Comic Sans MS',cursive;color:#1d3fa0">Q 54321 Dubai</td></tr></table>
       <div class="dim">Keep this card. Warranty is valid only with this card and the battery's label intact.</div>`, 560),
   },
+  // v1.78: a made-up shelf of the standing stock — two oils in cans, a case of four, filter boxes, an additive to be left out (shelf).
+  {
+    file: 'shelf-1.jpg',
+    width: 820,
+    html: `<!doctype html><html><head><meta charset="utf-8"><style>
+      body { margin:0; background:#d9d4cb; font: 12px/1.15 Arial, Helvetica, sans-serif; }
+      .shelf { width:760px; margin:20px auto; background:#c8c1b4; padding:14px 14px 0; border:6px solid #e0781e; }
+      .row { display:flex; gap:10px; align-items:flex-end; padding-bottom:10px; border-bottom:10px solid #e0781e; margin-bottom:14px; flex-wrap:wrap; }
+      .can { width:82px; height:104px; font-size:10px; border-radius:8px 8px 4px 4px; padding:6px 4px; box-sizing:border-box; text-align:center; font-weight:700; }
+      .gold { background:linear-gradient(#e5c35a,#b88f22); color:#2a1d00; } .blue { background:linear-gradient(#3b74d6,#1d3f8a); color:#fff; }
+      .box { width:76px; height:66px; font-size:10px; background:#f6d417; color:#111; border:2px solid #222; padding:4px; box-sizing:border-box; font-weight:700; text-align:center; }
+      .case { width:170px; height:110px; background:#b48a5a; color:#221; border:2px solid #6b4b2a; padding:8px; box-sizing:border-box; font-weight:700; text-align:center; }
+      .spray { width:46px; height:110px; background:#ddd; border-radius:10px; font-size:9px; text-align:center; padding-top:8px; box-sizing:border-box; }
+      small { display:block; font-weight:400; margin-top:4px; }
+    </style></head><body><div class="shelf">
+      <div class="row">${'<div class="can gold">SAMPLELUBE<small>ULTRA</small>5W-30<small>4L</small></div>'.repeat(5)}${'<div class="can blue">SAMPLELUBE<small>CLASSIC</small>10W-40<small>4L</small></div>'.repeat(3)}</div>
+      <div class="row">${'<div class="box">SAMPLEFILT<small>OIL FILTER</small>SF-7741</div>'.repeat(4)}<div class="case">SAMPLELUBE ULTRA 5W-30<small>4 x 4 Litres</small><small>SEALED CASE</small></div>${'<div class="spray">ENGINE FLUSH ADDITIVE</div>'.repeat(3)}</div>
+    </div></body></html>`,
+  },
 ];
 
 const voices = [
@@ -127,7 +146,7 @@ const voices = [
   const only = (process.env.ONLY ?? '').split(',').filter(Boolean);
   for (const p of pictures.filter((x) => !only.length || only.includes(x.file))) {
     // the paper or the phone's screen alone, not a wide empty page around it
-    await page.setViewportSize({ width: /class="p"/.test(p.html) ? 800 : 390, height: 300 });
+    await page.setViewportSize({ width: p.width ?? (/class="p"/.test(p.html) ? 800 : 390), height: 300 });
     await page.setContent(p.html);
     const shot = path.join(out, p.file);
     await page.screenshot({ path: shot, fullPage: true, ...(p.png ? {} : { type: 'jpeg', quality: 80 }) });

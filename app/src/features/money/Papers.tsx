@@ -21,6 +21,8 @@ import { LiveCamera } from '../../ui/LiveCamera';
 import { useMoreRows } from '../../ui/moreRows';
 import { PaperImage, PaperViewer } from '../../ui/PaperImage';
 import { SupplierSheet } from '../parts/Suppliers';
+import { ShelfIntake } from '../parts/ShelfIntake';
+import { paperSeen } from '../../domain/shelfRead';
 
 /*
  * «Инвойсы поставщиков» — the multi-scanner (v1.05, the owner: «сотни инвойсов от разных поставщиков… мультисканер, который
@@ -325,6 +327,8 @@ function PaperSheet({ id, onClose }: { id: string | null; onClose: () => void })
               </List>
             </div>
           )}
+          {/* v1.78: its oils, fluids and filters — onto the shelf by a tap (an arrival keyed by the line: never twice) */}
+          {p.kind !== 'service' && (p.state === 'done' || p.state === 'look') && <ShelfIntake seen={paperSeen(p.lines)} keyOf={(n) => `paper:${p.id}:${n}`} expenseId={p.expenseId} />}
           <Stack gap="xs">
             {p.state === 'look' && (
               <Button size="md" leftSection={<IconCheck size={18} />} loading={busy} onClick={() => void run(() => settlePaper(p.id))} data-paper-settle>

@@ -67,7 +67,7 @@ import { IconArchive,
   IconWorldShare,
   type Icon,
 } from '@tabler/icons-react';
-import { Children, memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
@@ -194,6 +194,9 @@ import { qtyShort } from '../../domain/sides';
 import { labourWords, plainLabour } from '../../domain/labourName';
 import { QtyCheckSheet } from './QtyCheck';
 import { InvoiceConfirmBody } from './InvoiceConfirm';
+import { ShelfLineNote, ShelfUseSheetFor, useJobShelf } from './ShelfUse';
+import type { PlannedUse } from '../../domain/shelf';
+import type { JobShelf } from '../../services/shelf';
 import { metaOf, PhaseTrack, useMetaGlow } from './phase';
 import { consentOf } from '../../domain/jobStatus';
 import { JobStatusPill } from '../board/PlaceSheet';
@@ -891,6 +894,8 @@ interface LineApi {
   bin: () => void;
   discount: () => void;
   stock: (i: OrderItem, f: StockFit) => void;
+  /** What a line uses off the standing stock — its sheet (v1.78). */
+  shelf: (u: PlannedUse) => void;
   /** A battery's warranty card (v1.75). */
   card: (i: OrderItem) => void;
   grip: ReturnType<typeof useSortable>;
@@ -917,6 +922,8 @@ const JobLine = memo(function JobLine({
   gripOn,
   who,
   stock,
+  shelf,
+  shelfJs,
   card,
   make,
   docLang,
@@ -939,6 +946,9 @@ const JobLine = memo(function JobLine({
   who: string;
   /** The shelf's parts for it (v1.24). */
   stock?: StockFit[];
+  /** What it uses off the standing stock (v1.78), and the plan they are of. */
+  shelf?: PlannedUse[];
+  shelfJs?: JobShelf;
   /** A battery's warranty card (v1.75): undefined — not a battery; null — no card kept yet. */
   card?: BatteryWarranty | null;
   make?: string;
@@ -1158,7 +1168,14 @@ const JobLine = memo(function JobLine({
       subtitle={sub}
       // v1.24: the shelf has it — under the line (not to order what is here). The history's prices are not here (v1.62, the owner:
       // «цены из истории мешают взору… лучше там, где добавление цены; в экране заказа — чисто заголовок и цена»): «+ Цена» has them.
-      below={stock ? <StockPanel fits={stock} make={make} onTake={(f) => api.current.stock(i, f)} /> : undefined}
+      below={
+        stock || (shelf && shelfJs) ? (
+          <>
+            {stock && <StockPanel fits={stock} make={make} onTake={(f) => api.current.stock(i, f)} />}
+            {shelf && shelfJs && <ShelfLineNote uses={shelf} js={shelfJs} onOpen={(u) => api.current.shelf(u)} />}
+          </>
+        ) : undefined
+      }
       // Its whole name (v1.06.1): «FRONT DEFERNTIAL RIGHT SEAL…» hid the word that says which seal.
       titleClamp={0}
       right={
@@ -1421,6 +1438,14 @@ export function JobPage() {
   const cards = useScreenLiveQuery(() => (id ? jobWarranties(id) : new Map<string, BatteryWarranty>()), [id]);
   const [cardOf, setCardOf] = useState<CardTarget | null>(null);
   const inStock = useCalmQuery(['stock', 'items'], () => (id && wantKey ? stockForJob(id) : Promise.resolve(new Map<string, StockFit[]>())), [id, wantKey, b?.vehicle.make, b?.vehicle.model]);
+  // v1.78: the standing stock — what each line uses off the shelf (the oil change's oil and filter), its sheet open
+  const shelfJs = useJobShelf(id, b?.items);
+  const shelfByLine = useMemo(() => {
+    const m = new Map<string, PlannedUse[]>();
+    for (const u of shelfJs?.plan ?? []) m.set(u.lineId, [...(m.get(u.lineId) ?? []), u]);
+    return m;
+  }, [shelfJs]);
+  const [shelfUse, setShelfUse] = useState<PlannedUse | null>(null);
   const takeStock = (i: OrderItem, f: StockFit) =>
     void run(async () => {
       const { before, took } = await takeFromStock(i.id, f.part.id);
@@ -1724,6 +1749,7 @@ export function JobPage() {
     bin: () => setBinOpen(true),
     discount: () => setDiscountOpen(true),
     stock: takeStock,
+    shelf: (u) => setShelfUse(u),
     card: (i) => setCardOf({ itemId: i.id }),
     grip: sortGrip,
     // v1.72 (note #53): into the archive — out of sight, so said with «Отменить»; out of it — it is back among the lines, seen.
@@ -1753,6 +1779,8 @@ export function JobPage() {
       gripOn={!aside && lines.length > 1}
       who={whoNote(i)}
       stock={aside ? undefined : stockOf(i)}
+      shelf={aside || picking ? undefined : shelfByLine.get(i.id)}
+      shelfJs={shelfJs}
       card={aside || !wantsCard(i) ? undefined : (cards?.get(i.id) ?? null)}
       make={b.vehicle.make}
       docLang={docLang}
@@ -2980,6 +3008,7 @@ export function JobPage() {
         )}
       </LazySheet>
       <WarrantySheet target={cardOf} onClose={() => setCardOf(null)} />
+      <ShelfUseSheetFor use={shelfUse} js={shelfJs} onClose={() => setShelfUse(null)} />
       <LazySheet opened={binOpen}>{(o) => <BinSheet b={b} opened={o} onClose={() => setBinOpen(false)} canRestore={binRestore} />}</LazySheet>
       <LazySheet opened={statementOpen}>
         {(o) => <StatementSheet customerId={b.customer.id} orderId={oid} day={inv ? dubaiDate(inv.issuedAt) : undefined} opened={o} onClose={() => setStatementOpen(false)} />}
@@ -3077,7 +3106,7 @@ export function JobPage() {
         confirmLabel={t('invoice.issue')}
         onConfirm={() =>
           run(async () => {
-            await quickInvoice(oid, { day: invDay || undefined });
+            await quickInvoice(oid, { day: invDay || undefined, shelf: true });
             haptic('success');
             scrollToTop();
             // (Audit 27/11: no sheet pops up here — the customer is often at the counter to pay; «Клиенту не сказано ·

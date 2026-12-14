@@ -14,6 +14,7 @@ import { Money } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { useAction, useLang } from '../../ui/hooks';
 import { QtyCheckList } from './QtyCheck';
+import { ShelfOutBlock } from './ShelfUse';
 
 /*
  * What «Выписать инвойс?» says before the invoice (`quickInvoice`): the parts short of their names, the unconfirmed lines
@@ -119,6 +120,8 @@ export function InvoiceConfirmBody({ b, day, onDay, agreeing, onAddTrn }: {
         {/* Its day (v0.53): today, or an earlier one — not before the job's own. */}
         {day && <DayPill value={day} min={jobDay(b.order)} onChange={onDay} label={t('invoice.day')} />}
       </Group>
+      {/* v1.78: what the invoice takes off the standing stock — the oil and the filters, how much is left after; a tap — another */}
+      <ShelfOutBlock orderId={b.order.id} items={b.items} lineIds={new Set(invoiceLinesShown.map((i) => i.id))} />
     </>
   );
 }

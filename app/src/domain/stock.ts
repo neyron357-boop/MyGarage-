@@ -118,7 +118,8 @@ export function stockFit(p: Pick<StockPart, 'name' | 'make' | 'model' | 'partNum
  */
 export function stockFits(lines: (OrderItem & { car?: { make?: string; model?: string } })[], stock: StockPart[], lefts: Map<string, number>): Map<string, StockFit[]> {
   const out = new Map<string, StockFit[]>();
-  const shelf = stock.filter((p) => !p.goneAt && (lefts.get(p.id) ?? 0) > 0);
+  // v1.78: not the standing stock (oils, fluids, filters — domain/shelf.ts): a line uses those at «Готово», never by «Взять»
+  const shelf = stock.filter((p) => !p.goneAt && !p.role && (lefts.get(p.id) ?? 0) > 0);
   if (!shelf.length) return out;
   for (const i of lines) {
     if (!wantsPart(i)) continue;

@@ -360,6 +360,11 @@ Numbers as numbers; never invent a value the paper does not show. ${DATA}`,
   warranty: () =>
     `A photo a car garage in the UAE took of a car battery's warranty card (a warranty certificate or coupon from the battery's seller), or of the battery's own label. Read what is printed or written on it by hand; say only what is plainly seen. ${DATA}
 isCard: a battery's warranty card, certificate or coupon, or a battery's label, is the main thing in the photo. code: the warranty code or warranty number given to the customer, exactly as printed or written ("" if none). serial: the battery's own serial number when printed apart from the code ("" if none or the same). brand: the battery's maker as printed or on its logo; "" if none. size: the battery's model, size or capacity code as printed; "" if none. months: the warranty's length in months when printed or written (a year — 12, two years — 24); 0 if not said. date: the day of sale or fitting as printed or written, exactly as written ("" if none). plate: the car's plate number written on the card, exactly as written, with its letter code and emirate when written ("" if none). confidence 0..1 that the code and the plate are read right.`,
+  // v1.78 (the owner: «инвентаризацию… чтобы вначале весь остаток внести в приложение» — «фото полки + ИИ»): a shelf of the garage's
+  // standing stock (or the boxes just delivered) — each kind of oil, fluid and filter on it, and how many.
+  shelf: () =>
+    `A photo a car garage in the UAE took of a shelf of its own stock (or of boxes just delivered) to count it: engine oils, gear oils and ATF, coolants and brake fluids in cans and bottles, and oil, air, cabin and fuel filters in their boxes. List each kind of such product you can see and count it; say only what is plainly seen. ${DATA}
+isShelf: the photo shows such products — on a shelf, on the floor or in their cases. items: one per kind of product (the same product in several places of the photo is one item, its counts added): name — as printed on its can or box, in capitals, with its maker, line, grade and size as printed; a filter — its maker and number as printed; brand — the maker as printed; role — "engineOil", "gearOil" (gear oil, ATF, CVT fluid), "coolant", "brakeFluid", "oilFilter", "airFilter", "cabinFilter" or "fuelFilter"; leave out everything else (additives, sprays, cleaners, wipers, batteries, water, tools, car parts); grade — the oil's viscosity as printed ("5W-30"), "" if none; litres — one can's or bottle's size in litres as printed (4, 5, 1, 0.5), 0 if not seen; partNumber — a filter's number as printed, "" if none; count — the full cans, bottles or filter boxes you can count; a closed case counts as the cans printed on it ("4 x 4 Litres" — 4 cans); openLitres — the litres left in a plainly opened can, else 0; sure 0..1 — how sure the name and the count are (rows hidden behind the front, a stack whose end you cannot see — below 0.6).`,
   label: () =>
     `A photo a car garage in the UAE took of a spare part it keeps in stock: the part itself, its box, or the label or sticker on it. Read what is printed; say only what is plainly seen.
 isPart: a car part, its box or its label is the main thing in the photo. name: the part's usual English invoice name in capitals, in full words, with front/rear and left/right when printed or plainly seen — from the label's words, else from what the part plainly is; "" if you cannot tell. partNumbers: every part number printed on it — the maker's own first, then OEM or cross-reference numbers — each exactly as printed; never a barcode's digits, a date, a size, a quantity, a batch or lot number, a price or a phone number; [] if none. brand: the part's maker as printed or on its logo; "" if none. kind: "oem" — the car maker's own part (genuine, original, the car maker's name and logo on the box), "aftermarket" — another maker's part, "" when the photo does not show which. make and model: the car the part is for, only when printed on it; "" otherwise. confidence 0..1 that the name and the numbers are read right.`,
@@ -1166,6 +1171,51 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
             required: ['isPart', 'name', 'partNumbers', 'brand', 'kind', 'confidence'],
           },
           { kind: 'label', images: [{ type, data }], thinking: 'minimal', timeout: 45_000 },
+        );
+        return { ...value, by: model };
+      });
+    },
+
+    /**
+     * A shelf of the standing stock off its photo (v1.78): each kind of oil, fluid and filter on it and how many — the app's
+     * stocktaking and the boxes that came. Counting cans on a shelf is hard: the stronger models first, a little thinking; the app
+     * sends ~2400 px; the same picture never twice. The app takes only oils, fluids and filters, a count that is a count, and asks
+     * the manager's count where the AI is not sure (domain/shelfRead.ts).
+     */
+    async shelf({ image } = {}) {
+      const type = String(image?.type ?? '');
+      const data = String(image?.data ?? '');
+      if (!/^image\/(jpeg|png|webp)$/.test(type) || data.length < 1000 || data.length > 6_000_000) throw httpError(400, 'no picture');
+      const hash = createHash('sha256').update(data).digest('hex');
+      return cached(`shelf:1:${hash}`, 'shelf', async () => {
+        const { value, model } = await json(
+          P.shelf(),
+          {
+            type: 'object',
+            properties: {
+              isShelf: { type: 'boolean' },
+              items: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    name: { type: 'string' },
+                    brand: { type: 'string' },
+                    role: { type: 'string', enum: ['engineOil', 'gearOil', 'coolant', 'brakeFluid', 'oilFilter', 'airFilter', 'cabinFilter', 'fuelFilter'] },
+                    grade: { type: 'string' },
+                    litres: { type: 'number' },
+                    partNumber: { type: 'string' },
+                    count: { type: 'number' },
+                    openLitres: { type: 'number' },
+                    sure: { type: 'number' },
+                  },
+                  required: ['name', 'role', 'count', 'sure'],
+                },
+              },
+            },
+            required: ['isShelf', 'items'],
+          },
+          { kind: 'shelf', images: [{ type, data }], models: STRONG_EARS, thinking: 'low', timeout: 90_000, maxOut: 4096 },
         );
         return { ...value, by: model };
       });

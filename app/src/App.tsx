@@ -38,6 +38,7 @@ import { CustomersPage } from './features/customers/CustomersPage';
 import { VehiclePage } from './features/customers/VehiclePage';
 import { ServicePlanPage } from './features/service/ServicePlanPage';
 import { WarrantiesPage } from './features/warranty/WarrantiesPage';
+import { InventoryPage } from './features/parts/Inventory';
 import { MoneyPage } from './features/money/MoneyPage';
 import { DebtPaymentsPage } from './features/money/DebtPayments';
 import { PapersPage } from './features/money/Papers';
@@ -116,6 +117,7 @@ function AppRoutes({ location }: { location: Location }) {
       {/* v1.75: the batteries' warranty cards */}
       <Route path="/warranties" element={<WarrantiesPage />} />
       <Route path="/parts" element={<PartsPage />} />
+      <Route path="/parts/count" element={<InventoryPage />} />
       <Route path="/money" element={<MoneyPage />} />
       <Route path="/money/payments" element={<DebtPaymentsPage />} />
       <Route path="/money/papers" element={<PapersPage />} />

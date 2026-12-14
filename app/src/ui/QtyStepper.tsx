@@ -7,16 +7,17 @@ import { haptic } from './haptics';
  * A quantity with − and + (and typed when it is not a whole number) — v1.22.2: one control, as the iPhone's stepper: a grey pill,
  * − | the figure | +, each half a full touch (two loose grey circles before). v1.24: shared — the part's sheet and the stock's.
  */
-export function QtyStepper({ value, onChange, label }: { value: number; onChange: (n: number) => void; label: string }) {
+/** `min` (v1.78): the least it goes down to — 1 by default; 0 for a count (the stocktaking: none on the shelf). */
+export function QtyStepper({ value, onChange, label, min = 1 }: { value: number; onChange: (n: number) => void; label: string; min?: number }) {
   const [text, setText] = useState(String(value));
   useEffect(() => setText(String(value)), [value]);
   const step = (d: number) => {
     haptic('selection');
-    onChange(Math.max(1, Math.round((value + d) * 100) / 100));
+    onChange(Math.max(min, Math.round((value + d) * 100) / 100));
   };
   return (
     <div className="qty-stepper">
-      <button type="button" className="qty-step" aria-label="−" disabled={value <= 1} onClick={() => step(-1)}>
+      <button type="button" className="qty-step" aria-label="−" disabled={value <= min} onClick={() => step(-1)}>
         <IconMinus size={18} stroke={2.2} />
       </button>
       <TextInput
@@ -28,7 +29,7 @@ export function QtyStepper({ value, onChange, label }: { value: number; onChange
         onChange={(e) => {
           setText(e.currentTarget.value);
           const n = Number(e.currentTarget.value.replace(',', '.'));
-          if (n > 0) onChange(n);
+          if (n > 0 || (min === 0 && n === 0 && e.currentTarget.value.trim() !== '')) onChange(n);
         }}
         onBlur={() => setText(String(value))}
         styles={{ input: { textAlign: 'center', fontVariantNumeric: 'tabular-nums' } }}
