@@ -7,7 +7,7 @@ import { haptic } from './haptics';
  * A quantity with − and + (and typed when it is not a whole number) — v1.22.2: one control, as the iPhone's stepper: a grey pill,
  * − | the figure | +, each half a full touch (two loose grey circles before). v1.24: shared — the part's sheet and the stock's.
  */
-/** `min` (v1.78): the least it goes down to — 1 by default; 0 for a count (the stocktaking: none on the shelf). */
+/** `min` (v1.79): the least it goes down to — 1 by default; 0 for a count (the stocktaking: none on the shelf). */
 export function QtyStepper({ value, onChange, label, min = 1 }: { value: number; onChange: (n: number) => void; label: string; min?: number }) {
   const [text, setText] = useState(String(value));
   useEffect(() => setText(String(value)), [value]);

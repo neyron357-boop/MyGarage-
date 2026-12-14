@@ -3,7 +3,7 @@ const path = require('path');
 const { chromium } = require('playwright');
 
 /*
- * v1.78 — the standing stock: oils, fluids and filters. The owner 14/12 (a photo of the garage's shelves): «нету мониторинга
+ * v1.79 — the standing stock: oils, fluids and filters. The owner 14/12 (a photo of the garage's shelves): «нету мониторинга
  * остатков масла… автоматически, чтобы остаток вычитывался, если в позиции карточки заказа добавляю и выпускаю инвойс… придумай,
  * как облегчить, автоматизировать вот эту инвентаризацию». Every product, car and customer made up; the garage's AI is played in the
  * page with the made-up shelf of server/ai-eval/media.
@@ -16,12 +16,12 @@ const { chromium } = require('playwright');
  * - «Приход»: the boxes' photo — onto the shelf;
  * - a supplier's paper with an oil — «На полку» (once);
  * - a PC: «Склад» and the stocktaking.
- * Screenshots — test-results/v178/.
+ * Screenshots — test-results/v179/.
  *
- * Usage: start the dev server afresh, then: BASE_URL=http://localhost:5173/ node e2e/v178.cjs
+ * Usage: start the dev server afresh, then: BASE_URL=http://localhost:5173/ node e2e/v179.cjs
  */
 const BASE = process.env.BASE_URL || process.argv[2] || 'http://localhost:5173/';
-const OUT = path.join(__dirname, '..', 'test-results', 'v178');
+const OUT = path.join(__dirname, '..', 'test-results', 'v179');
 fs.mkdirSync(OUT, { recursive: true });
 const SHELF = path.join(__dirname, '..', '..', 'server', 'ai-eval', 'media', 'shelf-1.jpg');
 

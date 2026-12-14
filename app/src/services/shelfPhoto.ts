@@ -3,7 +3,7 @@ import { aiOn, askAi } from './ai';
 import { picture } from './receipts';
 
 /*
- * A shelf off its photo (v1.78, the owner: «инвентаризацию… вначале весь остаток внести в приложение» — «фото полки + ИИ»; «фото
+ * A shelf off its photo (v1.79, the owner: «инвентаризацию… вначале весь остаток внести в приложение» — «фото полки + ИИ»; «фото
  * коробок при приёмке»): the photo goes to the garage's server, its AI counts the oils, fluids and filters on it
  * (server/src/ai.mjs `shelf`); what the app takes of it — domain/shelfRead.ts. Asked only by the manager's own photo; each photo
  * once on this device (and once ever on the server: its answer is cached by the picture). No server, no key, no network —

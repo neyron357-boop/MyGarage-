@@ -175,7 +175,7 @@ export interface StockRow {
 
 /** The shelf: each part with its pieces left, the jobs that took it and the open jobs that want it — those wanted first. */
 export async function loadStock(): Promise<StockRow[]> {
-  // v1.78: the one-off parts only — the standing stock (oils, fluids, filters) is services/shelf.ts `loadShelf`
+  // v1.79: the one-off parts only — the standing stock (oils, fluids, filters) is services/shelf.ts `loadShelf`
   const stock = (await db.stock.toArray()).filter((p) => !p.goneAt && !p.role);
   if (!stock.length) return [];
   const taking = await takers(stock.map((p) => p.id));

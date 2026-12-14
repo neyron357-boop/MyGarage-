@@ -4,7 +4,7 @@ import { gradeOf, inLitres, packOf, roleOf, roundQty, SHELF_ROLES } from './shel
 import type { PaperItem, PaperLine, ShelfRole, StockPart } from './types';
 
 /*
- * What a photo of a shelf (or of the boxes that came) holds, and which product of the standing stock each thing is (v1.78, the
+ * What a photo of a shelf (or of the boxes that came) holds, and which product of the standing stock each thing is (v1.79, the
  * owner: «придумай, как облегчить, автоматизировать вот эту инвентаризацию, чтобы вначале весь остаток внести в приложение» —
  * «фото полки + ИИ»; «приход — из скана инвойса или чека, фото коробок при приёмке, руками»). The garage's AI reads the photo
  * (server/src/ai.mjs `shelf`); what of it the app takes — here: only oils, fluids and filters (the owner: «масла и жидкости,

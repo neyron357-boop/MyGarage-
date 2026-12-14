@@ -2317,7 +2317,7 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
   letter-spacing: 0.02em;
 }
 
-/* ================= 22. The standing stock: oils, fluids and filters (v1.78) ================= */
+/* ================= 22. The standing stock: oils, fluids and filters (v1.79) ================= */
 /* Under a job's oil change: what it takes off the shelf — a quiet pill per use (the product, how much); orange while nothing is
    picked for it, grey once the invoice took it. A tap — its sheet. */
 .shelf-note {

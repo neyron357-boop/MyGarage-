@@ -173,7 +173,7 @@ async function issueQuick(orderId: string, day: string | undefined, shelf?: bool
   // One write for all of them (v1.61.1: line by line, 16 lines took 2 s of the invoice's 4 on the iPhone).
   await setDoneMany(approved.map((i) => i.id), { receive: true });
   const inv = await issueInvoice(orderId, undefined, { day });
-  // v1.78: «Готово» takes the lines' oil and filters off the standing stock — what its window showed (services/shelf.ts). Only
+  // v1.79: «Готово» takes the lines' oil and filters off the standing stock — what its window showed (services/shelf.ts). Only
   // here: a document carried over from before (a contractor's invoices, a PDF) takes nothing off today's shelf.
   if (shelf) await outShelf(orderId, inv.issuedAt);
   await tryStage(orderId, 'ready');

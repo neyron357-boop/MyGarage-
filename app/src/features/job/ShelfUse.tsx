@@ -13,7 +13,7 @@ import { SheetFor } from '../../ui/lazy';
 import { QtyStepper } from '../../ui/QtyStepper';
 
 /*
- * The standing stock on a job (v1.78, domain/shelf.ts): what each line uses off the shelf — under the line («HAVOLINE 5W-30 ·
+ * The standing stock on a job (v1.79, domain/shelf.ts): what each line uses off the shelf — under the line («HAVOLINE 5W-30 ·
  * 4.5 л · WIX WL7200»), and at «Готово» («С полки уйдёт»: what the invoice takes off, how much is left after). A tap — the
  * product's sheet: another product of its role, the litres, «не с полки» — kept on the line (by hand), with «Отменить».
  */

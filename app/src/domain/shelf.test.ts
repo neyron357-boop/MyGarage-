@@ -26,7 +26,7 @@ const filterA = part('SF-7741', { name: 'OIL FILTER SF-7741', role: 'oilFilter',
 const filterB = part('SF-1000', { name: 'OIL FILTER SF-1000', role: 'oilFilter', brand: 'SAMPLEFILT', partNumber: 'SF-1000', make: 'Nissan', model: 'Patrol' });
 const past = (id: string, extra: Partial<ShelfPast>): ShelfPast => ({ role: 'engineOil', id, qty: 4, at: '2026-11-20T10:00:00Z', words: 'ENGINE OIL CHANGE + FILTER (10K)', ...extra });
 
-describe('v1.78: what a product is, by its name', () => {
+describe('v1.79: what a product is, by its name', () => {
   it('a role — filters first («OIL FILTER» is not an oil)', () => {
     expect(roleOf('SAMPLELUBE ULTRA 5W-30 4L')).toBe('engineOil');
     expect(roleOf('OIL FILTER SF-7741')).toBe('oilFilter');
@@ -63,7 +63,7 @@ describe('v1.78: what a product is, by its name', () => {
   });
 });
 
-describe('v1.78: what a job line takes off the shelf', () => {
+describe('v1.79: what a job line takes off the shelf', () => {
   it('the garage\'s oil change — the engine oil and its filter', () => {
     const l = line('ENGINE OIL CHANGE + FILTER (10K)');
     expect(needsOf(l, [l]).map((n) => n.role)).toEqual(['engineOil', 'oilFilter']);
@@ -96,7 +96,7 @@ describe('v1.78: what a job line takes off the shelf', () => {
   });
 });
 
-describe('v1.78: which product and how much (planJob)', () => {
+describe('v1.79: which product and how much (planJob)', () => {
   const change = line('ENGINE OIL CHANGE + FILTER (10K)');
   const corolla = { vehicleId: 'v1', make: 'Toyota', model: 'Corolla' };
   it('this car\'s last oil and litres first', () => {
@@ -147,7 +147,7 @@ describe('v1.78: which product and how much (planJob)', () => {
   });
 });
 
-describe('v1.78: what is left and how fast it goes', () => {
+describe('v1.79: what is left and how fast it goes', () => {
   const moves = (list: [string, number][]): StockMove[] => list.map(([stockId, qty], k) => ({ id: `m${k}`, stockId, qty, why: 'in', at: '2026-12-01T10:00:00Z', createdAt: '2026-12-01T10:00:00Z' }));
   it('what came less what the invoices took; a refused line gives it back; never below nothing', () => {
     const took = (qty: number, approvalState: OrderItem['approvalState'] = 'approved') => ({ approvalState, shelf: [{ role: 'engineOil' as const, id: 'ULTRA', qty, by: 'app' as const, out: '2026-12-02T10:00:00Z' }] });

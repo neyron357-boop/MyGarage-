@@ -198,7 +198,7 @@ describe('the AI', () => {
       await assert.rejects(ai.label(bad), /no picture/);
   });
 
-  it('v1.78: a shelf of the standing stock off its photo — the stronger models, a little thinking, no product named; the same photo once', async () => {
+  it('v1.79: a shelf of the standing stock off its photo — the stronger models, a little thinking, no product named; the same photo once', async () => {
     const { f, seen } = fake([
       [/gemini-3\.8-flash/, () => answer({ isShelf: true, items: [{ name: 'MADEUP LUBE ULTRA 5W-30 4L', brand: 'MADEUP LUBE', role: 'engineOil', grade: '5W-30', litres: 4, partNumber: '', count: 7, openLitres: 0, sure: 0.8 }] })],
     ]);

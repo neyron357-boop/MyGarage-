@@ -6,7 +6,7 @@ import { stockCar, stockTaken } from './stock';
 import type { OrderItem, ShelfRole, ShelfUse, StockMove, StockPart } from './types';
 
 /*
- * The standing stock (v1.78, the owner 14/12 with a photo of the garage's shelves: «нету мониторинга остатков масла, то, что у
+ * The standing stock (v1.79, the owner 14/12 with a photo of the garage's shelves: «нету мониторинга остатков масла, то, что у
  * нас на полке должны всегда лежать… автоматически, чтобы остаток вычитывался, если в позиции карточки заказа добавляю и
  * выпускаю инвойс»; his answers: the oil is not a line of its own — «Engine oil change + filter (10k or 5k)»; the app picks the
  * oil and the filter «по машине, я подтверждаю»; the litres — «запоминает по модели»; the least to keep — «считается сам»;

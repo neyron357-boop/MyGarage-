@@ -24,7 +24,7 @@ export interface ReportInput {
   incomes?: Income[];
   /** The money book's «Запчасти» (`code: 'parts'`): a job's expenses there are what its parts were bought for. */
   partsCategoryId?: string;
-  /** v1.78: the expenses that bought the garage's own stock (put on the shelf off their receipts) — not a job's parts to look for. */
+  /** v1.79: the expenses that bought the garage's own stock (put on the shelf off their receipts) — not a job's parts to look for. */
   stockExpenseIds?: string[];
 }
 
@@ -110,7 +110,7 @@ export function computeReport(input: ReportInput): Report {
   const linesCost = new Map<string, number>();
   for (const it of input.items) {
     if (!activeOrders.has(it.orderId)) continue;
-    // v1.78: a part off the garage's own stock was paid for when it was bought (an expense then, or before the app) — not again
+    // v1.79: a part off the garage's own stock was paid for when it was bought (an expense then, or before the app) — not again
     if (it.kind !== 'part' || it.approvalState !== 'approved' || it.customerSupplied || it.fromStock) continue;
     linesCost.set(it.orderId, (linesCost.get(it.orderId) ?? 0) + itemCostPaid(it));
   }

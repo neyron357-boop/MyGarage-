@@ -326,7 +326,7 @@ export function EntryDetails({
         {/* The receipt and the proofs on top (v0.77, the owner: «фотографии чеков — сверху»), what the paper lists under them. */}
         <Proofs entry={entry} />
         {entry.lines && <PaperLines lines={entry.lines} />}
-        {/* v1.78: a receipt's oils and filters — onto the shelf by a tap */}
+        {/* v1.79: a receipt's oils and filters — onto the shelf by a tap */}
         {live && entry.source === 'expense' && entry.lines && <ShelfIntake seen={receiptSeen(entry.lines)} keyOf={(n) => `expense:${entry.id}:${n}`} expenseId={entry.id} />}
         {/* The receiver's signature (v1.61): a debt paid — taken with the money, or here later. */}
         {live && (entry.source === 'credit' || debtGiven) && <PaidSignLine owner={entry.source === 'credit' ? 'credit' : 'expense'} id={entry.id} name={entry.owedTo} />}

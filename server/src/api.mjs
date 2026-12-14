@@ -31,7 +31,7 @@ import { createMyReply } from './myReply.mjs';
  *        /api/ai/car {image}              — a car's make and model off a small photo (v0.89)
  *        /api/ai/label {image}            — a stock part off its photo: name, numbers, maker (v1.47.1)
  *        /api/ai/warranty {image}         — a battery's warranty card off its photo: code, battery, months, plate (v1.75)
- *        /api/ai/shelf {image}            — a shelf of the standing stock off its photo: each oil, fluid, filter and how many (v1.78)
+ *        /api/ai/shelf {image}            — a shelf of the standing stock off its photo: each oil, fluid, filter and how many (v1.79)
  *        /api/ai/request {texts, image?}  — a customer’s request in WhatsApp: the car and what is asked (v0.90)
  *        /api/ai/translate {text, to}, /api/ai/voice {id, to} — a chat message translated, a voice message (or a video's speech,
  *        v1.58.2) written down — word for word, readable, a long one's point; /api/ai/dictate {audio} — the manager's recording
@@ -347,7 +347,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
           ai.allow(device.id);
           return send(res, 200, await ai.label(body));
         }
-        // v1.78: a shelf of the standing stock off its photo (~2400 px) — the stocktaking, the boxes that came.
+        // v1.79: a shelf of the standing stock off its photo (~2400 px) — the stocktaking, the boxes that came.
         if (req.method === 'POST' && parts[2] === 'shelf') {
           const body = await readJson(req, 6 * 1024 * 1024);
           ai.allow(device.id);

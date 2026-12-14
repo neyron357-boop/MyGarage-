@@ -24,7 +24,7 @@ import { AppError } from './errors';
 import { keptRead, wholeTable } from './tableCache';
 
 /*
- * The standing stock at work (v1.78, domain/shelf.ts): the only writer of a line's `shelf` and of `stockMoves`, and of the products
+ * The standing stock at work (v1.79, domain/shelf.ts): the only writer of a line's `shelf` and of `stockMoves`, and of the products
  * of the standing stock (`StockPart.role`). A job's line plans its oil and filter by itself (nothing written — read when looked at);
  * the manager's choice is kept on the line (`setLineShelf`, with «Отменить»); at «Готово» the invoice takes them off the shelf
  * (`outShelf`, from `quickInvoice` only — a document carried over from before the app takes nothing). The shelf is counted

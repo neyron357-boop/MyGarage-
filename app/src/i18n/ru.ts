@@ -744,7 +744,7 @@ export const ru = {
     onCarNoTerm: 'Аккумулятор с гарантийной карточкой',
     sold: 'Продан {{date}}',
   },
-  // v1.78: the standing stock — oils, fluids and filters (domain/shelf.ts, features/parts/Shelf.tsx, Inventory.tsx)
+  // v1.79: the standing stock — oils, fluids and filters (domain/shelf.ts, features/parts/Shelf.tsx, Inventory.tsx)
   shelf: {
     title: 'Масла и фильтры',
     count: 'Инвентаризация',

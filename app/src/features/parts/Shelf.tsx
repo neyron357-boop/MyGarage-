@@ -29,7 +29,7 @@ import { QtyStepper } from '../../ui/QtyStepper';
 import { useQtyWords } from '../job/ShelfUse';
 
 /*
- * «Запчасти → Склад → Масла и фильтры» (v1.78, the owner 14/12: «нету мониторинга остатков масла, то, что у нас на полке должны
+ * «Запчасти → Склад → Масла и фильтры» (v1.79, the owner 14/12: «нету мониторинга остатков масла, то, что у нас на полке должны
  * всегда лежать»): the standing stock — each oil, fluid and filter with what is left (litres — and whole cans with the open one;
  * pieces), how long it lasts at its pace, «заканчивается» first (the least to keep — the app's own by its pace, or set by hand).
  * «Инвентаризация» and «Приход» — the shelf photographed (features/parts/Inventory.tsx); a tap — the product's sheet: count it,

@@ -22,7 +22,7 @@ import { AiMark, useAiWorking } from '../ai/Ai';
 import { useAmountWords, RoleIcon } from './Shelf';
 
 /*
- * «Инвентаризация» and «Приход» (v1.78, the owner: «придумай, как облегчить, автоматизировать вот эту инвентаризацию, чтобы
+ * «Инвентаризация» and «Приход» (v1.79, the owner: «придумай, как облегчить, автоматизировать вот эту инвентаризацию, чтобы
  * вначале весь остаток внести в приложение» — «фото полки + ИИ»; «фото коробок при приёмке»): shelf by shelf — a photo, the
  * garage's AI counts the cans and boxes on it (services/shelfPhoto.ts), each thing found among the products (or a new one); the
  * manager puts the counts right with a finger and taps «Полка готова»: each product's count is written — summed with what the same

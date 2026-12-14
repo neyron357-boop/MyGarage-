@@ -12,7 +12,7 @@ import { useAction } from '../../ui/hooks';
 import { RoleIcon } from './Shelf';
 
 /*
- * «На полку» under a supplier's paper or a receipt's lines (v1.78, the owner: «приход — из скана инвойса или чека»): the lines
+ * «На полку» under a supplier's paper or a receipt's lines (v1.79, the owner: «приход — из скана инвойса или чека»): the lines
  * that are oils, fluids or filters (domain/shelfRead.ts `paperSeen` / `receiptSeen`), each with the product it is (or «новый»),
  * picked by a tap; «На полку · N» — an arrival of each, keyed by the paper's line (the same line never twice — on any device).
  * Nothing goes onto the shelf by itself: a paper is knowledge, a tap puts it (as with «Записать расходом»).

@@ -159,13 +159,13 @@ export function StockTab() {
 
   return (
     <Stack gap="md" data-stock>
-      {/* v1.78: the standing stock — oils, fluids, filters: what is left, how long it lasts, the stocktaking, what came */}
+      {/* v1.79: the standing stock — oils, fluids, filters: what is left, how long it lasts, the stocktaking, what came */}
       <ShelfSection />
       <div className="group-title">{t('stock.parts')}</div>
       <Button variant="light" leftSection={<IconPlus size={18} />} onClick={() => setOpen('new')} style={{ alignSelf: 'flex-start' }} data-stock-add>
         {t('stock.add')}
       </Button>
-      {/* v1.78: under the shelf's oils and filters — a quiet line, not «Склад пуст» */}
+      {/* v1.79: under the shelf's oils and filters — a quiet line, not «Склад пуст» */}
       {!rows.length && (
         <Text size="sm" c="dimmed" px={4} data-stock-empty>
           {t('stock.emptyHint')}

@@ -228,7 +228,7 @@ export const SCHEMA_STEPS: readonly Record<string, string>[] = [
   {
     warranties: 'id, orderId, itemId, vehicleId, _t',
   },
-  // v20 (v1.78): the standing stock's arrivals and counts — a new table (a product's by `stockId`, an arrival found by what it came
+  // v20 (v1.79): the standing stock's arrivals and counts — a new table (a product's by `stockId`, an arrival found by what it came
   // off — `key`); a job's line found by the products it used (`shelfIds`, many). Nothing to move: no line used one before.
   {
     stockMoves: 'id, stockId, key, _t',
@@ -289,7 +289,7 @@ export class GarageDB extends Dexie {
   papers!: Table<SupplierPaper, string>;
   /** v1.24: the parts on the garage's own shelf (services/stock.ts) — what is left, the jobs' lines say. */
   stock!: Table<StockPart, string>;
-  /** v1.78: the standing stock's arrivals and counts (services/shelf.ts) — the lines' uses say the rest. */
+  /** v1.79: the standing stock's arrivals and counts (services/shelf.ts) — the lines' uses say the rest. */
   stockMoves!: Table<StockMove, string>;
   /** v1.25: the staff positions of the garage's own, and the app's renamed or taken out (services/payroll.ts). */
   positions!: Table<StaffPosition, string>;

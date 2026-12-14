@@ -113,7 +113,7 @@ const pictures = [
       <tr><td class="dim">Vehicle No.</td><td style="font:24px/1 'Segoe Script','Comic Sans MS',cursive;color:#1d3fa0">Q 54321 Dubai</td></tr></table>
       <div class="dim">Keep this card. Warranty is valid only with this card and the battery's label intact.</div>`, 560),
   },
-  // v1.78: a made-up shelf of the standing stock — two oils in cans, a case of four, filter boxes, an additive to be left out (shelf).
+  // v1.79: a made-up shelf of the standing stock — two oils in cans, a case of four, filter boxes, an additive to be left out (shelf).
   {
     file: 'shelf-1.jpg',
     width: 820,

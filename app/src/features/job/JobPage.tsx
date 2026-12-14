@@ -894,7 +894,7 @@ interface LineApi {
   bin: () => void;
   discount: () => void;
   stock: (i: OrderItem, f: StockFit) => void;
-  /** What a line uses off the standing stock — its sheet (v1.78). */
+  /** What a line uses off the standing stock — its sheet (v1.79). */
   shelf: (u: PlannedUse) => void;
   /** A battery's warranty card (v1.75). */
   card: (i: OrderItem) => void;
@@ -946,7 +946,7 @@ const JobLine = memo(function JobLine({
   who: string;
   /** The shelf's parts for it (v1.24). */
   stock?: StockFit[];
-  /** What it uses off the standing stock (v1.78), and the plan they are of. */
+  /** What it uses off the standing stock (v1.79), and the plan they are of. */
   shelf?: PlannedUse[];
   shelfJs?: JobShelf;
   /** A battery's warranty card (v1.75): undefined — not a battery; null — no card kept yet. */
@@ -1438,7 +1438,7 @@ export function JobPage() {
   const cards = useScreenLiveQuery(() => (id ? jobWarranties(id) : new Map<string, BatteryWarranty>()), [id]);
   const [cardOf, setCardOf] = useState<CardTarget | null>(null);
   const inStock = useCalmQuery(['stock', 'items'], () => (id && wantKey ? stockForJob(id) : Promise.resolve(new Map<string, StockFit[]>())), [id, wantKey, b?.vehicle.make, b?.vehicle.model]);
-  // v1.78: the standing stock — what each line uses off the shelf (the oil change's oil and filter), its sheet open
+  // v1.79: the standing stock — what each line uses off the shelf (the oil change's oil and filter), its sheet open
   const shelfJs = useJobShelf(id, b?.items);
   const shelfByLine = useMemo(() => {
     const m = new Map<string, PlannedUse[]>();

@@ -728,7 +728,7 @@ export const en: typeof ru = {
     onCarNoTerm: 'Battery with a warranty card',
     sold: 'Sold {{date}}',
   },
-  // v1.78: the standing stock — oils, fluids and filters (domain/shelf.ts, features/parts/Shelf.tsx, Inventory.tsx)
+  // v1.79: the standing stock — oils, fluids and filters (domain/shelf.ts, features/parts/Shelf.tsx, Inventory.tsx)
   shelf: {
     title: 'Oils and filters',
     count: 'Stocktaking',

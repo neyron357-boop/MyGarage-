@@ -502,7 +502,7 @@ export async function paperToExpense(id: string): Promise<{ expenseId: string; u
     overLimitComment: 'receipt',
   });
   await db.papers.update(id, { expenseId: expense.id, updatedAt: nowIso() });
-  // v1.78: its oils and filters put onto the shelf before — bought by this expense (the report counts them once: as stock)
+  // v1.79: its oils and filters put onto the shelf before — bought by this expense (the report counts them once: as stock)
   const onShelf = await paperMoves(id);
   for (const m of onShelf) await db.stockMoves.update(m.id, { expenseId: expense.id });
   return {
@@ -516,7 +516,7 @@ export async function paperToExpense(id: string): Promise<{ expenseId: string; u
   };
 }
 
-/** The shelf's arrivals off a paper's lines (v1.78, `paper:<id>:<n>` — features/parts/ShelfIntake.tsx). */
+/** The shelf's arrivals off a paper's lines (v1.79, `paper:<id>:<n>` — features/parts/ShelfIntake.tsx). */
 async function paperMoves(id: string) {
   return db.stockMoves.where('key').startsWith(`paper:${id}:`).toArray();
 }

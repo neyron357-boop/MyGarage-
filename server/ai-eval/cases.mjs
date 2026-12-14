@@ -172,7 +172,7 @@ export const CASES = [
     run: (ai) => ai.warranty({ image: media('warranty-1.jpg') }),
     check: (r) => is(r.isCard && /WX-?4471-?209/i.test(r.code) && /54321/.test(r.plate) && r.months === 18 && /12[/.-]12[/.-](20)?26/.test(r.date), `${r.code} · ${r.plate} · ${r.months} · ${r.date}`),
   },
-  // — v1.78: a shelf of the standing stock (shelf): 5 + a case of 4 cans of one oil, 3 of another, 4 filter boxes; an additive left out —
+  // — v1.79: a shelf of the standing stock (shelf): 5 + a case of 4 cans of one oil, 3 of another, 4 filter boxes; an additive left out —
   {
     kind: 'shelf',
     id: 'shelf-cans-filters',

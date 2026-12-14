@@ -25,7 +25,7 @@ import { addExpense, quickInvoice } from './money';
 import { computeReport } from '../domain/reports';
 import { dubaiDate } from '../domain/dates';
 
-/* v1.78: the standing stock at work — oils and filters onto the shelf, off it at the invoice. Every product, car and customer is made up. */
+/* v1.79: the standing stock at work — oils and filters onto the shelf, off it at the invoice. Every product, car and customer is made up. */
 
 beforeEach(async () => {
   db.close();
@@ -46,7 +46,7 @@ async function shelf() {
 }
 const left = async (id: string) => (await shelfLefts(await shelfProducts())).get(id);
 
-describe('v1.78: a product of the shelf', () => {
+describe('v1.79: a product of the shelf', () => {
   it('its grade and can from its name; a count — the difference as a move; an arrival — keyed once', async () => {
     const { oil } = await shelf();
     expect(oil).toMatchObject({ role: 'engineOil', grade: '5W-30', packL: 4, qty: 0 });
@@ -71,7 +71,7 @@ describe('v1.78: a product of the shelf', () => {
   });
 });
 
-describe('v1.78: an oil change takes its oil and filter off the shelf at the invoice', () => {
+describe('v1.79: an oil change takes its oil and filter off the shelf at the invoice', () => {
   it('planned by the car before; out at «Готово»; refused after — given back; the next time this car — its own', async () => {
     const { oil, filter } = await shelf();
     const o = await job();
@@ -128,7 +128,7 @@ describe('v1.78: an oil change takes its oil and filter off the shelf at the inv
   });
 });
 
-describe('v1.78: the stocktaking and the arrivals', () => {
+describe('v1.79: the stocktaking and the arrivals', () => {
   it('a product on two shelves is counted once, whole; a new one is made of what was read', async () => {
     const { oil } = await shelf();
     const seen = { name: 'SAMPLELUBE ULTRA 5W-30 4L', brand: 'SAMPLELUBE', role: 'engineOil' as const, grade: '5W-30', packL: 4, count: 3 };
@@ -169,7 +169,7 @@ describe('v1.78: the stocktaking and the arrivals', () => {
   });
 });
 
-describe('v1.78: the report — the shelf\'s purchase is not a job\'s part to look for', () => {
+describe('v1.79: the report — the shelf\'s purchase is not a job\'s part to look for', () => {
   it('a «Запчасти» expense put onto the shelf is not «без заказа»; another one is', async () => {
     const { oil } = await shelf();
     const parts = (await db.expenseCategories.toArray()).find((c) => c.code === 'parts')!;

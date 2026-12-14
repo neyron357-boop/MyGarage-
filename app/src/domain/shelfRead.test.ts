@@ -9,7 +9,7 @@ const ultra5 = part('u5', { name: 'SAMPLELUBE ULTRA 5W-30 5L', role: 'engineOil'
 const classic = part('c', { name: 'SAMPLELUBE CLASSIC 10W-40 4L', role: 'engineOil', brand: 'SAMPLELUBE', grade: '10W-40', packL: 4 });
 const filter = part('f', { name: 'OIL FILTER SF-7741', role: 'oilFilter', brand: 'SAMPLEFILT', partNumber: 'SF-7741' });
 
-describe('v1.78: what the app takes of the AI\'s count of a shelf', () => {
+describe('v1.79: what the app takes of the AI\'s count of a shelf', () => {
   it('oils, fluids and filters — counted, named in capitals, the can and grade kept; the rest left out', () => {
     const seen = shelfRead({
       isShelf: true,
@@ -61,7 +61,7 @@ describe('v1.78: what the app takes of the AI\'s count of a shelf', () => {
   });
 });
 
-describe('v1.78: which product a thing is', () => {
+describe('v1.79: which product a thing is', () => {
   const seen = (s: Partial<ShelfSeen>): ShelfSeen => ({ name: '', role: 'engineOil', count: 1, ...s });
   it('by its number; another can size or grade — another product', () => {
     expect(sameThing(seen({ name: 'SF-7741 FILTER', role: 'oilFilter', partNumber: 'SF 7741' }), filter)).toBe(3);
@@ -91,7 +91,7 @@ describe('v1.78: which product a thing is', () => {
   });
 });
 
-describe('v1.78: a supplier\'s paper and a receipt — their oils and filters', () => {
+describe('v1.79: a supplier\'s paper and a receipt — their oils and filters', () => {
   it('the paper\'s lines: roles by name, the can, the cost of one; work and other parts left out', () => {
     const lines = [
       { name: 'SAMPLELUBE ULTRA 5W-30 4L', qty: 6, unitFils: 9000, brand: 'SAMPLELUBE' },

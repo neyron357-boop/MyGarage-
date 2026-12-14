@@ -345,7 +345,7 @@ function PaperSheet({ id, onClose }: { id: string | null; onClose: () => void })
               </List>
             </div>
           )}
-          {/* v1.78: its oils, fluids and filters — onto the shelf by a tap (an arrival keyed by the line: never twice) */}
+          {/* v1.79: its oils, fluids and filters — onto the shelf by a tap (an arrival keyed by the line: never twice) */}
           {p.kind !== 'service' && (p.state === 'done' || p.state === 'look') && <ShelfIntake seen={paperSeen(p.lines)} keyOf={(n) => `paper:${p.id}:${n}`} expenseId={p.expenseId} />}
           <Stack gap="xs">
             {p.state === 'look' && (

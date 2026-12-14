@@ -13,7 +13,7 @@ import Dexie, { type Table } from 'dexie';
 const kept = new Map<string, Promise<unknown[]>>();
 let hooked = false;
 
-/** v1.78: reads kept until one of their tables changes (`keptRead`), by the tables they read. */
+/** v1.79: reads kept until one of their tables changes (`keptRead`), by the tables they read. */
 const keptBy = new Map<string, { tables: Set<string>; read: Promise<unknown> }>();
 
 function hook() {
@@ -30,7 +30,7 @@ function hook() {
 }
 
 /**
- * v1.78: what `read` gave, kept until one of `tables` changes (the standing stock's history: every line that ever used the shelf,
+ * v1.79: what `read` gave, kept until one of `tables` changes (the standing stock's history: every line that ever used the shelf,
  * read once — not on every look at a job). Only outside a live query, as `wholeTable`.
  */
 export function keptRead<T>(key: string, tables: string[], read: () => Promise<T>): Promise<T> {

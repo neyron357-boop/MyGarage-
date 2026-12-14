@@ -1250,21 +1250,21 @@ export interface OrderItem {
    */
   fromStock?: { id: string; qty: number; at: string };
   /**
-   * v1.78: what the line used off the garage's standing stock (oils, fluids, filters — `StockPart.role`): the engine oil and the
+   * v1.79: what the line used off the garage's standing stock (oils, fluids, filters — `StockPart.role`): the engine oil and the
    * filter of «ENGINE OIL CHANGE + FILTER (10K)», the litres of «ATF»… Written only by services/shelf.ts: a choice by hand
    * (`by: 'hand'` — a product, or none: «не с полки»), and each use when the invoice goes out at «Готово» (`out` — then it is
    * off the shelf; a line refused or cancelled gives it back by itself). Planned uses are not kept: domain/shelf.ts says them.
    */
   shelf?: ShelfUse[];
-  /** v1.78: the products of `shelf` (an index — a product's uses found by it). */
+  /** v1.79: the products of `shelf` (an index — a product's uses found by it). */
   shelfIds?: string[];
   createdAt: string;
 }
 
-/** v1.78: what a line of a job uses off the standing stock (domain/shelf.ts). */
+/** v1.79: what a line of a job uses off the standing stock (domain/shelf.ts). */
 export type ShelfRole = 'engineOil' | 'gearOil' | 'coolant' | 'brakeFluid' | 'oilFilter' | 'airFilter' | 'cabinFilter' | 'fuelFilter';
 
-/** v1.78: one thing a line used (or will use) off the shelf: its product, how much (litres or pieces), who said it, when it went. */
+/** v1.79: one thing a line used (or will use) off the shelf: its product, how much (litres or pieces), who said it, when it went. */
 export interface ShelfUse {
   role: ShelfRole;
   /** The product (`StockPart.id`); none — not off the shelf (the manager said so). */
@@ -1277,7 +1277,7 @@ export interface ShelfUse {
 }
 
 /**
- * v1.78: a change of a standing stock product's amount that is not a job's use: counted at the stocktaking (`count` — the
+ * v1.79: a change of a standing stock product's amount that is not a job's use: counted at the stocktaking (`count` — the
  * difference to what the app said, `counted` — what was counted), came in (`in` — a supplier's invoice, a receipt, a photo of
  * the boxes, by hand; `key` — what it came off, so the same line twice is one arrival). Written only by services/shelf.ts.
  */
@@ -1403,7 +1403,7 @@ export interface StockPart {
   /** Taken off the list by hand (sold elsewhere, thrown away): not offered any more. */
   goneAt?: string;
   /**
-   * v1.78 — standing stock (the owner: «мониторинг остатков масла, то, что у нас на полке должны всегда лежать… автоматически
+   * v1.79 — standing stock (the owner: «мониторинг остатков масла, то, что у нас на полке должны всегда лежать… автоматически
    * остаток вычитывался… при инвойсе»): what it is for the jobs' lines (an engine oil, a filter…). Set — a product kept always,
    * counted in litres (oils, fluids) or pieces (filters), taken by the lines' uses at «Готово» (domain/shelf.ts), not by «Взять».
    */

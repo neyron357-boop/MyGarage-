@@ -360,7 +360,7 @@ Numbers as numbers; never invent a value the paper does not show. ${DATA}`,
   warranty: () =>
     `A photo a car garage in the UAE took of a car battery's warranty card (a warranty certificate or coupon from the battery's seller), or of the battery's own label. Read what is printed or written on it by hand; say only what is plainly seen. ${DATA}
 isCard: a battery's warranty card, certificate or coupon, or a battery's label, is the main thing in the photo. code: the warranty code or warranty number given to the customer, exactly as printed or written ("" if none). serial: the battery's own serial number when printed apart from the code ("" if none or the same). brand: the battery's maker as printed or on its logo; "" if none. size: the battery's model, size or capacity code as printed; "" if none. months: the warranty's length in months when printed or written (a year — 12, two years — 24); 0 if not said. date: the day of sale or fitting as printed or written, exactly as written ("" if none). plate: the car's plate number written on the card, exactly as written, with its letter code and emirate when written ("" if none). confidence 0..1 that the code and the plate are read right.`,
-  // v1.78 (the owner: «инвентаризацию… чтобы вначале весь остаток внести в приложение» — «фото полки + ИИ»): a shelf of the garage's
+  // v1.79 (the owner: «инвентаризацию… чтобы вначале весь остаток внести в приложение» — «фото полки + ИИ»): a shelf of the garage's
   // standing stock (or the boxes just delivered) — each kind of oil, fluid and filter on it, and how many.
   shelf: () =>
     `A photo a car garage in the UAE took of a shelf of its own stock (or of boxes just delivered) to count it: engine oils, gear oils and ATF, coolants and brake fluids in cans and bottles, and oil, air, cabin and fuel filters in their boxes. List each kind of such product you can see and count it; say only what is plainly seen. ${DATA}
@@ -1177,7 +1177,7 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
     },
 
     /**
-     * A shelf of the standing stock off its photo (v1.78): each kind of oil, fluid and filter on it and how many — the app's
+     * A shelf of the standing stock off its photo (v1.79): each kind of oil, fluid and filter on it and how many — the app's
      * stocktaking and the boxes that came. Counting cans on a shelf is hard: the stronger models first, a little thinking; the app
      * sends ~2400 px; the same picture never twice. The app takes only oils, fluids and filters, a count that is a count, and asks
      * the manager's count where the AI is not sure (domain/shelfRead.ts).
