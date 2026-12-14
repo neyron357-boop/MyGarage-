@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import type {
   Addendum,
+  BatteryWarranty,
   ChatFact,
   PricePoint,
   StockPart,
@@ -222,6 +223,10 @@ export const SCHEMA_STEPS: readonly Record<string, string>[] = [
   {
     todos: 'id, from.chat, _t',
   },
+  // v19 (v1.74): the batteries' warranty cards — a new table only (a job's by `orderId`, a line's by `itemId`, a car's by `vehicleId`).
+  {
+    warranties: 'id, orderId, itemId, vehicleId, _t',
+  },
 ];
 /** The schema now: every table with its indexes as the last step that named it left them. */
 export const SCHEMA_NOW: Record<string, string> = Object.assign({}, ...SCHEMA_STEPS);
@@ -282,6 +287,8 @@ export class GarageDB extends Dexie {
   clientLinks!: Table<ClientLink, string>;
   /** v1.64: the day's things to do — the AI's from WhatsApp's messages and the manager's own (services/todos.ts). */
   todos!: Table<Todo, string>;
+  /** v1.74: the batteries' warranty cards (services/warranties.ts). */
+  warranties!: Table<BatteryWarranty, string>;
   /** Invoices given before this app, read off their PDFs (v0.45): the customer's reports read them, money here does not. */
   historyInvoices!: Table<HistoryInvoice, string>;
   /** The rows of the monthly summaries that came with them (v0.45): the garage's own check. */

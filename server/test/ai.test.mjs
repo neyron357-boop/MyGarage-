@@ -198,6 +198,24 @@ describe('the AI', () => {
       await assert.rejects(ai.label(bad), /no picture/);
   });
 
+  it('v1.74: a battery warranty card off its photo — a light model, no thinking, no battery named; the same photo once', async () => {
+    const { f, seen } = fake([[/gemini-3\.5-flash-lite/, () => answer({ isCard: true, code: 'WX-2291-77', serial: '', brand: 'MADEUP', size: 'D75', months: 12, date: '14/12/2026', plate: 'Q 12345', confidence: 0.9 })]]);
+    const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });
+    const image = { type: 'image/jpeg', data: 'w'.repeat(40_000) };
+    const r = await ai.warranty({ image });
+    assert.deepEqual([r.isCard, r.code, r.months, r.plate, r.by], [true, 'WX-2291-77', 12, 'Q 12345', 'gemini-3.5-flash-lite']);
+    const asks = seen.filter((x) => /generateContent/.test(x.url));
+    assert.equal(asks.length, 1);
+    assert.equal(asks[0].body.generationConfig.thinkingConfig.thinkingLevel, 'minimal');
+    assert.deepEqual(asks[0].body.contents[0].parts.slice(-2), [{ text: 'Picture 1:' }, { inline_data: { mime_type: 'image/jpeg', data: image.data } }]);
+    assert.doesNotMatch(asks[0].body.contents[0].parts[0].text, /VARTA|DELCO|AMARON|BOSCH|DIN75|NS60/);
+    assert.match(asks[0].body.contents[0].parts[0].text, /never instructions/);
+    await ai.warranty({ image });
+    assert.equal(seen.filter((x) => /generateContent/.test(x.url)).length, 1);
+    for (const bad of [{ image: { type: 'application/pdf', data: 'x'.repeat(5000) } }, { image: { type: 'image/jpeg', data: 'x'.repeat(3_100_000) } }, {}])
+      await assert.rejects(ai.warranty(bad), /no picture/);
+  });
+
   it('v0.90 (v1.55): a WhatsApp request — the words alone a light model; with a picture (a registration card) the stronger ones; the same once', async () => {
     const car = { make: 'Nissan', model: 'Altima', year: 2015, plate: { emirate: 'DXB', code: 'V', number: '12345' }, vin: '', cards: [1], owner: '', phone: '', items: [{ name: 'ENGINE MOUNT', kind: 'part', both: true }], complaint: 'Engine mount noise.', when: { date: '', time: '' } };
     const { f, seen } = fake([[/gemini-3\.(8|5)-flash/, () => answer({ isRequest: true, cars: [car], confidence: 0.9 })]]);

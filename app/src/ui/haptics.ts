@@ -163,6 +163,9 @@ const TAPPABLE = [
   // v1.64: «Дела» — a section's fold, the message a thing came from, «Сегодня»'s two buttons under the day
   'button.todo-fold-head',
   'button.todo-from',
+  // v1.74: a battery line's warranty, the card's camera
+  'button.line-warranty',
+  'button.warranty-shoot',
   'button.today-add',
   // v1.19: a job's state (its tab on the board) and a customer's tab head on the board
   'button.phase-state-button',

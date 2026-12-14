@@ -5,7 +5,7 @@ import {
   IconCash,
   IconChartBar,
   IconChevronRight,
-  IconChecklist,
+  IconBattery2, IconChecklist,
   IconNote,
   IconPhotoVideo,
   IconPackage,
@@ -97,6 +97,8 @@ export function DeskPalette({ opened, onClose }: { opened: boolean; onClose: () 
     action('suppliers', IconTruck, 'grape', t('nav.suppliers'), go('/parts?tab=suppliers')),
     // v1.64: the day's things to do
     action('todo', IconChecklist, 'teal', t('todo.title'), go('/todo')),
+    // v1.74: the batteries' warranty cards
+    action('warranties', IconBattery2, 'lime', t('warranty.title'), go('/warranties')),
     action('note', IconNote, 'yellow', t('notes.title'), go('/notes')),
     action('snaps', IconPhotoVideo, 'grape', t('snaps.title'), go('/snaps')),
     action('settings', IconSettings, 'gray', t('nav.settings'), go('/settings')),
