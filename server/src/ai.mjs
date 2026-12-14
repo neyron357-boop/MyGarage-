@@ -344,6 +344,11 @@ Numbers as numbers; never invent a value the paper does not show. ${DATA}`,
   // v1.47.1 (the owner's note #41: «сфоткать товар с названием товара и номерами деталей и бренд… чтобы автовставились поля,
   // также с фото; использовать ИИ мастерской»): a part photographed for the garage's own stock — its box, its label, the part.
   // No part or number named as an example (a light model gives an example back, v0.88).
+  // v1.75, the owner: «гарантийный талон на аккумуляторы… у них есть код гарантии… прописываем номер автомобиля»: a car battery's
+  // warranty card the garage keeps — its code, the battery, its length, its day, the plate written on it by hand.
+  warranty: () =>
+    `A photo a car garage in the UAE took of a car battery's warranty card (a warranty certificate or coupon from the battery's seller), or of the battery's own label. Read what is printed or written on it by hand; say only what is plainly seen. ${DATA}
+isCard: a battery's warranty card, certificate or coupon, or a battery's label, is the main thing in the photo. code: the warranty code or warranty number given to the customer, exactly as printed or written ("" if none). serial: the battery's own serial number when printed apart from the code ("" if none or the same). brand: the battery's maker as printed or on its logo; "" if none. size: the battery's model, size or capacity code as printed; "" if none. months: the warranty's length in months when printed or written (a year — 12, two years — 24); 0 if not said. date: the day of sale or fitting as printed or written, exactly as written ("" if none). plate: the car's plate number written on the card, exactly as written, with its letter code and emirate when written ("" if none). confidence 0..1 that the code and the plate are read right.`,
   label: () =>
     `A photo a car garage in the UAE took of a spare part it keeps in stock: the part itself, its box, or the label or sticker on it. Read what is printed; say only what is plainly seen.
 isPart: a car part, its box or its label is the main thing in the photo. name: the part's usual English invoice name in capitals, in full words, with front/rear and left/right when printed or plainly seen — from the label's words, else from what the part plainly is; "" if you cannot tell. partNumbers: every part number printed on it — the maker's own first, then OEM or cross-reference numbers — each exactly as printed; never a barcode's digits, a date, a size, a quantity, a batch or lot number, a price or a phone number; [] if none. brand: the part's maker as printed or on its logo; "" if none. kind: "oem" — the car maker's own part (genuine, original, the car maker's name and logo on the box), "aftermarket" — another maker's part, "" when the photo does not show which. make and model: the car the part is for, only when printed on it; "" otherwise. confidence 0..1 that the name and the numbers are read right.`,
@@ -1150,6 +1155,40 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
             required: ['isPart', 'name', 'partNumbers', 'brand', 'kind', 'confidence'],
           },
           { kind: 'label', images: [{ type, data }], thinking: 'minimal', timeout: 45_000 },
+        );
+        return { ...value, by: model };
+      });
+    },
+
+    /**
+     * A car battery's warranty card off its photo (v1.75): its code, the battery, its length, its day, the plate written on it. The
+     * app sends ~1600 px (a handwritten plate and a small printed code stay legible) — a light model, no thinking, the same picture
+     * never twice. The app takes only what it can check, and only into empty fields (domain/batteryWarranty.ts).
+     */
+    async warranty({ image } = {}) {
+      const type = String(image?.type ?? '');
+      const data = String(image?.data ?? '');
+      if (!/^image\/(jpeg|png|webp)$/.test(type) || data.length < 1000 || data.length > 3_000_000) throw httpError(400, 'no picture');
+      const hash = createHash('sha256').update(data).digest('hex');
+      return cached(`warranty:1:${hash}`, 'warranty', async () => {
+        const { value, model } = await json(
+          P.warranty(),
+          {
+            type: 'object',
+            properties: {
+              isCard: { type: 'boolean' },
+              code: { type: 'string' },
+              serial: { type: 'string' },
+              brand: { type: 'string' },
+              size: { type: 'string' },
+              months: { type: 'number' },
+              date: { type: 'string' },
+              plate: { type: 'string' },
+              confidence: { type: 'number' },
+            },
+            required: ['isCard', 'code', 'brand', 'months', 'date', 'plate', 'confidence'],
+          },
+          { kind: 'warranty', images: [{ type, data }], thinking: 'minimal', timeout: 45_000 },
         );
         return { ...value, by: model };
       });

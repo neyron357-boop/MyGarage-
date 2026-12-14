@@ -1,5 +1,5 @@
 import { Box, Image, Text } from '@mantine/core';
-import { IconBell, IconBrandWhatsapp, IconCalendarCheck, IconChecklist, IconCash, IconChartBar, IconChevronRight, IconCloudDownload, IconDevices, IconNotes, IconPackage, IconPhotoVideo, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
+import { IconBattery2, IconBell, IconBrandWhatsapp, IconCalendarCheck, IconChecklist, IconCash, IconChartBar, IconChevronRight, IconCloudDownload, IconDevices, IconNotes, IconPackage, IconPhotoVideo, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -31,6 +31,8 @@ const LINKS: { to: string; icon: Icon; label: string; hint: string; color: strin
   { to: '/customers', icon: IconUsers, label: 'nav.customers', hint: 'more.customersHint', color: 'blue' },
   // v1.16: the cars' regular services due — the companies told before it is time
   { to: '/service', icon: IconCalendarCheck, label: 'service.title', hint: 'more.serviceHint', color: 'teal' },
+  // v1.75: the batteries' warranty cards — found by the plate, the code, the customer
+  { to: '/warranties', icon: IconBattery2, label: 'warranty.title', hint: 'more.warrantyHint', color: 'lime' },
   { to: '/parts', icon: IconPackage, label: 'nav.parts', hint: 'more.partsHint', color: 'orange' },
   { to: '/parts?tab=suppliers', icon: IconTruck, label: 'nav.suppliers', hint: 'more.suppliersHint', color: 'cyan' },
   { to: '/money', icon: IconCash, label: 'nav.money', hint: 'more.moneyHint', color: 'green' },

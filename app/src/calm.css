@@ -2132,3 +2132,187 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
     font-size: 15px;
   }
 }
+
+/* ================= 21. Battery warranty cards (v1.75) ================= */
+/* On a job's battery line, among its facts: «Гарантия?» in orange while no card is kept; then until when — quiet (green while it
+   covers, orange near its end or with the seller, grey when ended). A tap — the card. */
+.line-warranty {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px 1px 6px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--app-fill, rgba(120, 120, 128, 0.12));
+  color: var(--app-label-2);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.line-warranty[data-state='ask'],
+.line-warranty[data-state='soon'],
+.line-warranty[data-state='seller'],
+.line-warranty[data-state='noTerm'] {
+  background: var(--mantine-color-orange-light);
+  color: var(--mantine-color-orange-light-color);
+}
+.line-warranty[data-state='active'] {
+  background: var(--mantine-color-green-light);
+  color: var(--mantine-color-green-light-color);
+}
+@media (pointer: coarse) {
+  .line-warranty {
+    position: relative;
+  }
+  .line-warranty::after {
+    content: '';
+    position: absolute;
+    inset: -11px -4px;
+  }
+}
+.job-lines .list-row.clickable:has(.line-warranty:active) {
+  background: transparent;
+}
+
+/* The state in words: on the card's sheet and on its row in «Гарантии». */
+.warranty-state {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mantine-color-green-light-color);
+  white-space: nowrap;
+}
+.warranty-state:is([data-state='soon'], [data-state='seller'], [data-state='noTerm']) {
+  color: var(--mantine-color-orange-light-color);
+}
+.warranty-state:is([data-state='over'], [data-state='none']) {
+  color: var(--app-label-3);
+}
+.warranty-status-row {
+  justify-content: flex-end;
+}
+
+/* The card's sheet: what it is about, then the card's photo — one large tile while there is none. */
+.warranty-about {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 0 4px;
+}
+.warranty-about-icon {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--app-fill, rgba(120, 120, 128, 0.12));
+  color: var(--app-label-2);
+}
+.warranty-about-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.warranty-about-line {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.warranty-about-car {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 13px;
+}
+.warranty-about-car .dim,
+.warranty-row-sub .dim {
+  color: var(--app-label-2);
+}
+.warranty-shoot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 132px;
+  padding: 16px;
+  border: 1.5px dashed var(--app-label-3);
+  border-radius: var(--radius-group, 24px);
+  background: var(--app-card);
+  color: var(--mantine-color-text);
+  font: inherit;
+  cursor: pointer;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.warranty-shoot > svg {
+  color: var(--app-label-2);
+}
+.warranty-shoot-title {
+  font-size: 17px;
+  font-weight: 600;
+}
+.warranty-shoot-sub {
+  font-size: 13px;
+  color: var(--app-label-2);
+  text-align: center;
+}
+.warranty-code input {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.warranty-months-row {
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 10px;
+}
+.warranty-months-row > .label {
+  flex: 0 0 auto;
+}
+.warranty-months-row > .chip-row {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  gap: 6px;
+}
+/* «Гарантии»: a row — the card's photo, the battery and its code, the car, the state. */
+.warranty-row-sub {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.warranty-plate-text {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.warranty-pic {
+  display: inline-flex;
+  flex-shrink: 0;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.warranty-day {
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--app-label-2);
+}
+/* On the job of a car that is back: its battery under warranty — the word in green while it covers, orange near its end. */
+.car-warranty .car-warranty-text {
+  font-weight: 600;
+  color: var(--mantine-color-green-light-color);
+}
+.car-warranty:is([data-state='soon'], [data-state='seller'], [data-state='noTerm']) .car-warranty-text {
+  color: var(--mantine-color-orange-light-color);
+}
+.car-warranty[data-state='over'] .car-warranty-text {
+  color: var(--app-label-2);
+}
+.warranty-row-code {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
