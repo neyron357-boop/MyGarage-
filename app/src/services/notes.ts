@@ -94,6 +94,11 @@ export async function setCircleTitle(id: string, to: { title: string; line?: str
   await db.notes.update(id, { title: title || undefined, titleLine: title && to?.line ? to.line : undefined });
 }
 
+/** v1.78: the talk recorded while lines were added (`heard`), as the garage's AI wrote it down (services/heardNotes.ts). */
+export async function setHeardText(id: string, said: NonNullable<JobNote['heardText']>): Promise<void> {
+  await db.notes.update(id, { heardText: said });
+}
+
 /** Everything a removed note took with it, to put it back ("Undo"). */
 export interface RemovedNote {
   note: JobNote;

@@ -8,7 +8,7 @@ import { getSettings } from './settings';
 import { lineName } from '../domain/items';
 import { aiVoiceText, askAi, notifyAi } from './ai';
 import { claimOnce } from './claim';
-import { mulkiyaOf, setMulkiya } from './cover';
+import { mulkiyaOf, setMulkiya, setVinPhoto, vinPhotoOf } from './cover';
 import { readMulkiyaExpiry } from './mulkiya';
 import { addNote } from './notes';
 import { requestNews } from './newsWatch';
@@ -160,6 +160,8 @@ export interface RequestJobOptions {
   at?: number;
   /** v1.55: the boss's chat — a car without a plate (its card or VIN said) is a car «Без номера». */
   plateless?: boolean;
+  /** v1.78: its VIN plate's photo (a job made of a picked photo, note #54) — the car's VIN photo when it has none. */
+  vinPics?: Blob[];
 }
 
 /**
@@ -170,7 +172,8 @@ export interface RequestJobOptions {
 export async function makeRequestJob(plan: RequestPlan, chat: Pick<WaChat, 'id' | 'name' | 'phone'>, forwarded: boolean, complaint: string, lastMsg: string, card?: Blob | Blob[], opts: RequestJobOptions = {}): Promise<{ orderId: string; number: number; merged?: boolean; added: number; booked?: boolean } | undefined> {
   const cards = Array.isArray(card) ? card : card ? [card] : [];
   // No plate — no job (the board must know the car); v1.55: the boss's — its VIN or its card enough (a car «Без номера»).
-  if (!plan.plate && !(opts.plateless && (plan.vin || cards.length))) return undefined;
+  const vinPics = opts.vinPics ?? [];
+  if (!plan.plate && !(opts.plateless && (plan.vin || cards.length || vinPics.length))) return undefined;
   // Made of these messages already (a device's second look, the same request again): not twice.
   const open = await db.orders.filter((o) => o.fromChat?.chat === chat.id && o.fromChat.msg === lastMsg).count();
   if (open) return undefined;
@@ -206,6 +209,7 @@ export async function makeRequestJob(plan: RequestPlan, chat: Pick<WaChat, 'id' 
     if (said) await addNote(current.id, { text: `WhatsApp: ${said}` });
     await db.orders.update(current.id, { fromChat: { chat: chat.id, msg: lastMsg } });
     await keepCards(current.vehicleId, cards);
+    await keepVinPhoto(current.vehicleId, vinPics);
     // v1.30: a booking said for a car not here yet — its job is booked for that time (a request becomes a booking).
     let booked = false;
     if (plan.bookedFor && current.stage === 'booked' && !current.arrivedAt && current.bookedFor !== plan.bookedFor) {
@@ -253,6 +257,7 @@ export async function makeRequestJob(plan: RequestPlan, chat: Pick<WaChat, 'id' 
     await copyToGroup(items.filter((i) => !side(i)).map((i) => i.id), g2.id);
   }
   await keepCards(order.vehicleId, cards);
+  await keepVinPhoto(order.vehicleId, vinPics);
   return { orderId: order.id, number: order.number, added: plan.lines.length, ...(plan.bookedFor ? { booked: true } : {}) };
 }
 
@@ -270,6 +275,13 @@ async function keepCards(vehicleId: string, cards: Blob[]): Promise<void> {
     const { readCarVin } = await import('./vinReader');
     await readCarVin(vehicleId);
   })().catch(() => undefined);
+}
+
+/** v1.78: the car's VIN plate's photo (note #54) — its VIN photo when it has none, then read there for its VIN (with the garage's AI). */
+async function keepVinPhoto(vehicleId: string, pics: Blob[]): Promise<void> {
+  if (!pics.length || (await vinPhotoOf(vehicleId))) return;
+  await setVinPhoto(vehicleId, pics[0]);
+  void import('./vinReader').then((m) => m.readCarVin(vehicleId)).catch(() => undefined);
 }
 
 /** The chats to look at, one after another (v1.03: a queue — before, a second chat waited fifteen seconds and tried again). */
@@ -442,6 +454,92 @@ async function lookAtRun(chat: WaChat, work: boolean, boss: boolean, all: WaMess
   // (the conversation up to here made a job: its messages are not looked at again as pieces of the next request)
   if (any) markMade(chatId, end.t);
   return 'done';
+}
+
+/** v1.78: what came of a photo the manager asked to make a job of. */
+export type PhotoJob = { orderId: string; number: number; merged?: boolean; had?: boolean } | { none: 'car' | 'ai' };
+
+/**
+ * v1.78 (the owner's note #54: «прямо в ватсапе люди часто кидают фото мулкии и вин, нужно чтобы было возможность сразу из такого
+ * состояния создать заказ со всеми данными… кнопки, которая ИИ сразу анализирует и создаёт»): «Создать заказ» on a photo of a chat
+ * (its viewer). The photo and the talk around it (the same conversation: no quiet longer than `RUN_GAP_MS` — their words, voice notes
+ * heard, the pictures nearest it, up to four, the picked one first) asked of the garage's AI as a request the manager picked
+ * (`manual`: a car is enough — its registration card front and back, its VIN plate, its plate), and the job made as a request's is
+ * (`makeRequestJob`: the car by its VIN, then its plate, or a car «Без номера» with its card; the Mulkiya and the VIN photo onto the
+ * car, read there for the expiry, the owner, the VIN; the lines and the complaint said; the same car's open job — that one). Made of
+ * this photo before — that job (not twice). No car in it — `none: 'car'`; the AI or the network failed — `none: 'ai'`.
+ */
+export async function jobFromPhoto(chatId: string, msgId: string): Promise<PhotoJob> {
+  const chat: WaChat = waStore().chats.find((c) => c.id === chatId) ?? { id: chatId, name: '', group: chatId.endsWith('@g.us'), phone: /^(\d{8,})@c\.us$/.exec(chatId)?.[1] ?? '', unread: 0, t: 0, archived: false, pinned: false, muted: false, self: false, last: null };
+  const key = `${msgId}#photo`;
+  const before = await db.orders.filter((o) => o.fromChat?.chat === chatId && o.fromChat.msg.startsWith(key)).first();
+  if (before) return { orderId: before.id, number: before.number, had: true };
+  const all = (await fetchChatMessages(chatId, 80)).sort((a, b) => a.t - b.t);
+  const at = all.findIndex((m) => m.id === msgId);
+  if (at < 0) return { none: 'car' };
+  // The conversation around the photo: back and on while nobody was quiet longer than RUN_GAP_MS (at most 30 messages).
+  let from = at;
+  let to = at;
+  while (from > 0 && all[from].t - all[from - 1].t <= RUN_GAP_MS && at - from < 20) from--;
+  while (to < all.length - 1 && all[to + 1].t - all[to].t <= RUN_GAP_MS && to - at < 10) to++;
+  const piece = all.slice(from, to + 1).filter((m) => m.id === msgId || m.type === 'image' || usable(m));
+  const picked = all[at];
+  // The pictures shown: the picked one first, then the nearest others of the piece (a card's other side, the VIN plate).
+  const pics = piece
+    .filter((m) => m.type === 'image')
+    .sort((a, b) => (a.id === msgId ? -1 : b.id === msgId ? 1 : Math.abs(a.t - picked.t) - Math.abs(b.t - picked.t)))
+    .slice(0, BOSS_PICS);
+  const shown: { m: WaMessage; image: { type: string; data: string } }[] = [];
+  for (const m of pics) {
+    const image = await pictureOf(m, 1600);
+    if (image) shown.push({ m, image });
+  }
+  if (!shown.length || shown[0].m.id !== msgId) return { none: 'ai' };
+  const n = (id: string) => shown.findIndex((x) => x.m.id === id) + 1;
+  const texts: string[] = [];
+  for (const m of piece) {
+    const tag = m.fwd ? '[fwd] ' : '';
+    if (m.type === 'image') texts.push(`${tag}${n(m.id) ? `[photo ${n(m.id)}]` : '[photo]'}${!m.me && m.text.trim() ? ` ${m.text.trim()}` : ''}`);
+    else if (voice(m)) {
+      const heard = await aiVoiceText(m.id).catch(() => undefined);
+      if (heard?.text.trim()) texts.push(`${tag}[voice] ${(heard.english || heard.text).trim()}`);
+    } else texts.push(`${tag}${m.text.trim()}`);
+  }
+  const end = piece[piece.length - 1] ?? picked;
+  let said: AiRequest;
+  try {
+    said = await askAi<AiRequest>('request', { texts: texts.slice(-16), sent: end.t, images: shown.map((x) => x.image), manual: true }, `request:${chatId}`, 120_000);
+  } catch {
+    return { none: 'ai' };
+  }
+  const plans = requestPlans(said, new Date(end.t), texts, { manual: true });
+  if (!plans.length) return { none: 'car' };
+  const [people, roles, settings] = await Promise.all([loadPeople(), loadChatRoles(), getSettings()]);
+  const auto = waAutoOf(settings.waAuto);
+  const role = chatId === auto.boss.to?.chat ? 'work' : chatRole(chat, people, roles);
+  // Passed on (forwarded, the boss, a mechanic, a supplier, a group): the chat's person is not the car's owner.
+  const relay = piece.some((m) => m.fwd) || chat.group || role === 'work' || role === 'employee' || role === 'supplier' || role === 'service';
+  const words = piece
+    .filter((m) => !m.me && m.type !== 'image' && !voice(m) && m.text.trim())
+    .map((m) => m.text.trim())
+    .join(' · ')
+    .slice(0, 300);
+  let first: PhotoJob | undefined;
+  for (const [k, plan] of plans.entries()) {
+    const at2 = (i: number) => shown[i - 1]?.m;
+    const cardMsgs = plan.cards.map(at2).filter((m): m is WaMessage => !!m);
+    const cards = (await Promise.all(cardMsgs.map((m) => waFileBlob(m).catch(() => undefined)))).filter((b): b is File => !!b);
+    const vinMsgs = plan.vinPics.map(at2).filter((m): m is WaMessage => !!m);
+    const vinPics = (await Promise.all(vinMsgs.map((m) => waFileBlob(m).catch(() => undefined)))).filter((b): b is File => !!b);
+    const complaint = plan.complaint || (plans.length === 1 ? words : '');
+    const made = await makeRequestJob(plan, chat, relay, complaint, k ? `${key}#${k + 1}` : key, cards, { said: plans.length === 1 ? words : '', plateless: true, vinPics });
+    if (!made) continue;
+    const car = [plan.make, plan.model, plan.year].filter(Boolean).join(' ');
+    // (a new job — the AI's card with «Отменить»; the car's open job taken — it opens, nothing to undo)
+    if (!made.merged) notifyAi({ kind: 'request', manual: true, orderId: made.orderId, number: made.number, car, undo: async () => void (await deleteJob(made.orderId, { withRecords: true })) });
+    first ??= { orderId: made.orderId, number: made.number, ...(made.merged ? { merged: true } : {}) };
+  }
+  return first ?? { none: 'car' };
 }
 
 /**

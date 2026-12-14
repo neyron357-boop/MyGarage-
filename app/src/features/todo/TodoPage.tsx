@@ -1,7 +1,7 @@
 import { ActionIcon, Group, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconArrowBackUp, IconCheck, IconChecklist, IconChevronDown, IconCircle, IconCircleCheckFilled, IconFlagFilled, IconPlus, IconRefresh, IconSettings, IconTrash } from '@tabler/icons-react';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { IconArrowBackUp, IconCheck, IconChecklist, IconChevronDown, IconCircle, IconCircleCheckFilled, IconFlagFilled, IconPlayerStopFilled, IconPlus, IconRefresh, IconSettings, IconTrash, IconVolume } from '@tabler/icons-react';
+import { memo, useEffect, useMemo, useRef, useState, type HTMLAttributes } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { dayLong, dubaiDate, dubaiTime, dueShort, formatDate, nowIso, shiftDay } from '../../domain/dates';
@@ -15,6 +15,8 @@ import { EmptyState, List, ListRow, PageHeader, undoToast } from '../../ui/compo
 import { Fold } from '../../ui/Fold';
 import { haptic } from '../../ui/haptics';
 import { useAction, useLang, useScreenLiveQuery } from '../../ui/hooks';
+import { canSpeak, speakParts, type SpeakPart } from '../../ui/speak';
+import { useScreen } from '../../ui/stack';
 import { SheetFor } from '../../ui/lazy';
 import { fromLine, TodoSheet } from './TodoSheet';
 
@@ -30,11 +32,21 @@ function dueWord(x: Todo, lang: Lang, now: string, t: (k: string) => string): st
   return formatDate(x.day).slice(0, 5);
 }
 
+/** v1.78: a thing's day and time as said aloud — «в 15:00», «завтра», «понедельник, 15 декабря»; today without a time — nothing. */
+function dueSaid(x: Todo, lang: Lang, now: string, t: (k: string, o?: Record<string, unknown>) => string): string {
+  const today = dubaiDate(now);
+  const day = x.at ? dubaiDate(x.at) : x.day;
+  if (!day) return '';
+  const time = x.at ? t('todo.speakAt', { time: dubaiTime(x.at) }) : '';
+  const when = day === today ? '' : day === shiftDay(today, 1) ? t('todo.tomorrow').toLowerCase() : dayLong(`${day}T12:00:00+04:00`, lang);
+  return [when, time].filter(Boolean).join(' ');
+}
+
 /**
  * One thing: a round tick (done in a tap, with «Отменить»), its words, where it came from (v1.74 — how many times it was said), its
  * time; an important one outside «Важно» — a flag; a swipe — done or off.
  */
-const TodoRow = memo(function TodoRow({ x, now, flag, onOpen, onTick, onDrop }: { x: Todo; now: string; flag: boolean; onOpen: (x: Todo) => void; onTick: (x: Todo) => void; onDrop: (x: Todo) => void }) {
+const TodoRow = memo(function TodoRow({ x, now, flag, speaking, onOpen, onTick, onDrop }: { x: Todo; now: string; flag: boolean; speaking?: boolean; onOpen: (x: Todo) => void; onTick: (x: Todo) => void; onDrop: (x: Todo) => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   const late = !x.doneAt && isLate(x, now);
@@ -43,8 +55,11 @@ const TodoRow = memo(function TodoRow({ x, now, flag, onOpen, onTick, onDrop }: 
   const times = timesSaid(x);
   const sub = [kind, fromLine(x, lang, now), times > 1 ? t('todo.times', { count: times }) : ''].filter(Boolean).join(' · ');
   const fresh = !x.seenAt && x.kind !== 'hand' && !x.doneAt;
+  // v1.78: the row being read aloud — marked, and found by the screen to bring it into sight
+  const mark = useMemo(() => ({ 'data-todo-row': x.id, 'data-speaking': speaking || undefined }) as HTMLAttributes<HTMLDivElement>, [x.id, speaking]);
   return (
     <ListRow
+      handlers={mark}
       left={
         <ActionIcon variant="subtle" color={x.doneAt ? 'green' : 'gray'} size={34} radius="xl" className="todo-tick" aria-label={x.doneAt ? t('todo.undone') : t('todo.done')} aria-pressed={!!x.doneAt} onClick={(e) => (e.stopPropagation(), onTick(x))} data-todo-tick>
           {x.doneAt ? <IconCircleCheckFilled size={26} /> : <IconCircle size={26} stroke={1.6} />}
@@ -102,6 +117,30 @@ export function TodoPage() {
   const [showLow, setShowLow] = useState(false);
   const [text, setText] = useState('');
   const field = useRef<HTMLInputElement>(null);
+  // v1.78 (the owner's note #56: «озвучки всех задач по порядку, чтобы не тратить время читая их»): what is to do read aloud in
+  // the screen's order, the device's own voices (`ui/speak.ts`); the thing being said — marked and brought into sight; `null` — silent.
+  const [saying, setSaying] = useState<string | null>(null);
+  const hush = useRef<(() => void) | null>(null);
+  const screen = useScreen();
+  const quiet = () => {
+    hush.current?.();
+    hush.current = null;
+    setSaying(null);
+  };
+  useEffect(() => () => hush.current?.(), []);
+  // the screen stepped under another one (phone) — silent
+  const talking = saying !== null;
+  useEffect(() => {
+    if (!talking || !screen) return;
+    const timer = window.setInterval(() => {
+      if (!screen.front()) {
+        hush.current?.();
+        hush.current = null;
+        setSaying(null);
+      }
+    }, 800);
+    return () => window.clearInterval(timer);
+  }, [talking, screen]);
 
   // the new ones are marked a moment, then they are «seen» (on every device)
   const fresh = todos.filter((x) => !x.seenAt && x.kind !== 'hand' && !x.doneAt && !x.goneAt).map((x) => x.id);
@@ -143,6 +182,43 @@ export function TodoPage() {
       notifications.show({ message: n ? t('todo.checked', { count: n }) : t('todo.checkedNone') });
     });
 
+  const toSay = sections.filter((s) => s.key !== 'done');
+  /** Everything to do, said: each section's name and count, then its things with their day and time. In the tap — iPhone speaks only so. */
+  const sayAll = () => {
+    if (talking) return quiet();
+    const parts: SpeakPart[] = [];
+    const where = new Map<string, TodoSection>();
+    for (const { key, list } of toSay) {
+      parts.push({ text: t('todo.speakSection', { name: t(`todo.section.${key}`), count: list.length }) });
+      for (const x of list) {
+        where.set(x.id, key);
+        const due = dueSaid(x, lang, now, t);
+        parts.push({ id: x.id, text: x.text });
+        // its day and time — a part of its own, in the app's language (an English thing's «в 15:00» not by the English voice)
+        if (due) parts.push({ id: x.id, text: due });
+      }
+    }
+    if (!parts.length) return;
+    haptic('light');
+    setSaying('');
+    hush.current = speakParts(parts, {
+      fallback: lang,
+      onPart: (id) => {
+        setSaying(id ?? '');
+        if (!id) return;
+        const k = where.get(id);
+        const folded = (k === 'low' && !showLow) || (k === 'later' && !showLater);
+        if (k === 'low') setShowLow(true);
+        if (k === 'later') setShowLater(true);
+        window.setTimeout(() => document.querySelector(`[data-todo-row="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), folded ? 320 : 0);
+      },
+      onEnd: () => {
+        hush.current = null;
+        setSaying(null);
+      },
+    });
+  };
+
   const title = (k: TodoSection, n: number) => (
     <span className="group-title todo-section" data-todo-section={k}>
       {t(`todo.section.${k}`)} <span className="count">{n}</span>
@@ -152,7 +228,7 @@ export function TodoPage() {
   const rows = (list: Todo[], key: TodoSection) => (
     <List animate>
       {list.map((x) => (
-        <TodoRow key={x.id} x={x} now={now} flag={key !== 'top' && key !== 'done' && prioOf(x) === 'high'} onOpen={(y) => setOpen({ x: y })} onTick={tick} onDrop={drop} />
+        <TodoRow key={x.id} x={x} now={now} flag={key !== 'top' && key !== 'done' && prioOf(x) === 'high'} speaking={saying === x.id} onOpen={(y) => setOpen({ x: y })} onTick={tick} onDrop={drop} />
       ))}
     </List>
   );
@@ -165,6 +241,11 @@ export function TodoPage() {
         eyebrow={dayLong(now, lang)}
         right={
           <Group gap="xs" wrap="nowrap">
+            {canSpeak() && (toSay.length > 0 || talking) && (
+              <ActionIcon variant="default" size={40} radius="xl" aria-label={talking ? t('todo.speakStop') : t('todo.speak')} aria-pressed={talking} onClick={sayAll} data-todo-speak>
+                {talking ? <IconPlayerStopFilled size={17} /> : <IconVolume size={21} stroke={1.9} />}
+              </ActionIcon>
+            )}
             {can && (
               <ActionIcon variant="default" size={40} radius="xl" aria-label={t('todo.check')} loading={busy} onClick={() => void check()} data-todo-check>
                 <IconRefresh size={21} stroke={1.9} />

@@ -1,5 +1,6 @@
 import { justAcks } from './clientNotes';
 import { dubaiAt, dubaiDate, dubaiTime, formatDate, shiftDay } from './dates';
+import { isSignatureLine } from './signature';
 import type { Todo, TodoSaid } from './types';
 import { kindOf, type WaMessage } from './whatsapp';
 
@@ -40,6 +41,20 @@ export function worthTodo(msgs: Pick<WaMessage, 'type' | 'text'>[]): boolean {
     if (kind !== 'text' && kind !== 'photo' && kind !== 'video' && kind !== 'file') return false;
     return !justAcks(m.text ?? '');
   });
+}
+
+/**
+ * v1.78 (the owner's note #56: «проверь тут задачи дублируются часто» — one parts request sent to eight suppliers gave eight «find the
+ * price and availability of …»): the app's own message to a supplier — its parts request, its order, «спросить снова» — signed with
+ * the garage's name (`domain/signature.ts`). The app follows it itself: no thing of the manager's comes of it.
+ */
+export function appSigned(text: string | undefined): boolean {
+  return (text ?? '').split('\n').some((l) => isSignatureLine(l.trim()));
+}
+
+/** v1.78: a parts price asked ("find the price and availability of …") — what the app's requests do, not a thing to do. */
+export function asksPartsPrice(text: string): boolean {
+  return /\bprices?\b[^.]*\bavailab|\bavailab[^.]*\bprices?\b|цен[аыуе]?\s[^.]*наличи|наличи[^.]*\sцен/i.test(text);
 }
 
 /** What is not talk: a message WhatsApp itself put there, one deleted. */
@@ -364,6 +379,8 @@ export function takeTodos(input: {
     const text = cleanTodoText(x?.text);
     const sure = Number(x?.sure);
     if (!m || text.length < 3 || !(sure >= TODO_SURE)) continue;
+    // v1.78: the app's own signed request is no thing of the manager's (it is followed by the app)
+    if (m.me && appSigned(m.text)) continue;
     const who = String(x?.who ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
     const said: TodoSaid = { chat: input.chat.id, msg: m.id, t: m.t, ...(who && !m.me && who.toLowerCase() !== 'me' ? { who } : {}), ...(m.me ? { mine: true } : {}) };
     const due = dueOf(x.day, x.time, m.t, input.now);

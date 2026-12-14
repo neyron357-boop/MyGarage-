@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { hearSoon } from '../services/heardNotes';
 import { addNote } from '../services/notes';
 import { canRecord, letMicIn } from './recorder';
 
@@ -7,8 +8,9 @@ import { canRecord, letMicIn } from './recorder';
  * должна включиться запись голоса… для оспаривания, когда механик говорит, что я этого говорил во время диагностики, а ты не
  * заказал эту деталь… просто записывать, не обрабатывать, не транскрибировать… хранился в заметке этого заказа, только для
  * гаража»). While «Добавить позицию» is open the microphone records; the sheet closed — the recording is a voice note of the
- * job («Запись при добавлении позиций», `JobNote.heard`). Nothing else: no AI hears it, it is not on the customer's page (no
- * voice note is), adding lines does not wait for it. A recording shorter than `MIN_SECONDS` is dropped; the app going to the
+ * job («Запись при добавлении позиций», `JobNote.heard`). It is not on the customer's page (no voice note is), adding lines does
+ * not wait for it. v1.78 (the owner's note #55): the garage's AI writes it down once it is on the server (services/heardNotes.ts);
+ * one with no words to make out is taken off. A recording shorter than `MIN_SECONDS` is dropped; the app going to the
  * background, a call taking the microphone, `MAX_SECONDS` — what was recorded is kept (and, the sheet still open, a new one
  * begins). A «no» to the microphone (or none on this device) is not asked again until the app starts anew. Off on this device —
  * «Ещё → Оформление → Запись при добавлении позиций».
@@ -77,7 +79,10 @@ function finish(take: Take): void {
     const seconds = (Date.now() - take.started) / 1000;
     const blob = new Blob(take.chunks, { type: r?.mimeType || pickMime() || 'audio/webm' });
     if (seconds < MIN_SECONDS || !blob.size) return;
-    addNote(take.orderId, { voice: blob, seconds, heard: true }).catch((e) => console.error('lines recording', e));
+    // v1.78: written down by the garage's AI as soon as its file is on the server (none to make out — taken off)
+    addNote(take.orderId, { voice: blob, seconds, heard: true })
+      .then((n) => hearSoon(n.id))
+      .catch((e) => console.error('lines recording', e));
   };
   if (r && r.state !== 'inactive') {
     r.onstop = keep;

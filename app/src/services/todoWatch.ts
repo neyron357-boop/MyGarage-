@@ -10,7 +10,7 @@ import { aiOn, aiTodos, aiVoiceText, type TodoChatAsk } from './ai';
 import { keepTodoThrough, todoThroughOf } from './chatStudy';
 import { claimOnce } from './claim';
 import { getSettings } from './settings';
-import { allTodos, keepFound, mergeTodoTwins, tidyTodos } from './todos';
+import { allTodos, dropAskedPrices, keepFound, mergeTodoTwins, tidyTodos } from './todos';
 import { ensureChats, fetchChatMessages, loadPeople, onWaEvent, waReady, waStore } from './whatsapp';
 
 /*
@@ -317,6 +317,7 @@ export function startTodoWatch() {
   // the old done ones let go; the same thing written twice (before v1.74, or by two devices) — one
   void tidyTodos()
     .then(() => mergeTodoTwins())
+    .then(() => dropAskedPrices())
     .catch(() => 0);
   onWaEvent((ev) => {
     if (ev.t === 'msg' && !notAChat(ev.msg.chat)) {

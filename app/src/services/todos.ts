@@ -1,6 +1,6 @@
 import { db, uid } from '../db/db';
 import { dubaiDate, nowIso } from '../domain/dates';
-import { cleanTodoText, isOpen, mergedTwin, saidAgain, twinsOf, type TakenTodos, type TodoPrio } from '../domain/todos';
+import { asksPartsPrice, cleanTodoText, isOpen, mergedTwin, saidAgain, twinsOf, type TakenTodos, type TodoPrio } from '../domain/todos';
 import type { Todo } from '../domain/types';
 import { aiTrust } from './aiTrust';
 import { AppError } from './errors';
@@ -175,6 +175,20 @@ export async function mergeTodoTwins(now = nowIso()): Promise<number> {
     }
   });
   return n;
+}
+
+/** v1.78 — before it the AI made a thing of the app's own parts requests: one request to eight suppliers, eight of them. */
+const ASKED_BEFORE = '2026-12-15T00:00:00.000Z';
+
+/**
+ * v1.78 (the owner's note #56: «задачи дублируются часто»): the things made before v1.78 of the manager's own parts price asks to
+ * suppliers ("find the price and availability of …") — taken off as the AI's (`goneBy: 'ai'`: the same message does not bring them
+ * back; a swipe of the list would do the same). Typed ones, said by others, in groups, made since — left.
+ */
+export async function dropAskedPrices(now = nowIso()): Promise<number> {
+  const off = (await db.todos.toArray()).filter((t) => isOpen(t) && !t.twinOf && t.kind !== 'hand' && t.from?.mine && !t.from.group && t.createdAt < ASKED_BEFORE && asksPartsPrice(t.text));
+  for (const t of off) await db.todos.update(t.id, { goneAt: now, goneBy: 'ai', updatedAt: now });
+  return off.length;
 }
 
 /** Done or taken off more than this long ago — gone from the base (the messages they came from are long read). */

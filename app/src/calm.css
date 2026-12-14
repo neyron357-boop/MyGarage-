@@ -2316,3 +2316,81 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
 }
+
+/* v1.78 (the owner's note #55): the talk recorded while lines were added — under its bars, as the garage's AI wrote it down: the gist
+   in a few lines, the whole text by «Весь текст», the words as said or translated. Inside the manager's own bubble — its colour. */
+.note-heard,
+.note-heard-wait {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.note-heard-wait {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  opacity: 0.78;
+}
+.note-heard-brief {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.note-heard-brief > span {
+  position: relative;
+  padding-left: 12px;
+  overflow-wrap: anywhere;
+}
+.note-heard-brief > span::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.62em;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.7;
+}
+.note-heard-words {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.note-heard-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.note-heard-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.82;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* v1.78 (note #56): the thing being read aloud — tinted as a picked row, in sight. */
+.list-row[data-speaking] {
+  background: color-mix(in srgb, var(--mantine-color-cobalt-6) 11%, transparent);
+}
+/* the transcript's links: a touch of about 44 pt around their small words (as styles.css «Touch targets») */
+@media (pointer: coarse) {
+  .note-heard-link {
+    position: relative;
+  }
+  .note-heard-link::after {
+    content: '';
+    position: absolute;
+    inset: -13px -6px;
+  }
+}

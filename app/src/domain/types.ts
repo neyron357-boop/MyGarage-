@@ -814,6 +814,13 @@ export interface JobNote {
    */
   heard?: true;
   /**
+   * v1.78 (the owner's note #55: «на таких записей добавить автотранскрибцию с помощью ИИ, также если в записе нет ни одного слова или
+   * не понятно, запись можно сразу удалить»): that talk written down by the garage's AI (services/heardNotes.ts) — word for word, its
+   * point for the job (`brief`), all of it in the manager's language when it was said in another (`translated`); `long` — longer
+   * than the AI takes at once (not written down). A recording with no words in it is not kept (the note is taken off, «Отменить»).
+   */
+  heardText?: { text?: string; brief?: string; translated?: string; from?: string; long?: true; at: string };
+  /**
    * v1.59: a round video's title — the work it shows (the owner: «слева видео кружочки, а справа заголовок работы… быстро снимал,
    * а заголовки потом добавлял»): set later in the notes (domain/circleTitle.ts). A line of the job picked — `titleLine` its id
    * (the notes and the customer's page name it as the line is named now; `title` — its name when it was picked); else words typed.

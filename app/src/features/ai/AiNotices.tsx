@@ -49,10 +49,18 @@ export function AiNotices() {
               ))}
             </span>
           );
+        } else if (n.kind === 'heard') {
+          // v1.78 (note #55): the talk recorded while lines were added held no words — taken off; «Отменить» brings it back.
+          title = n.why === 'unclear' ? t('ai.heardUnclear') : t('ai.heardNone');
+          body = n.number ? (
+            <button type="button" className="ai-toast-main ai-toast-link" data-ai-heard={n.orderId} onClick={() => (openRoute(`/orders/${n.orderId}?tab=notes`), notifications.hide(id))}>
+              {`№${n.number}`}
+            </button>
+          ) : null;
         } else if (n.kind === 'request') {
           // A customer's request in WhatsApp made a job of «Заявки» (v0.90, #69): a tap — the job. v1.30: a booking — «Запись»,
-          // and when the car comes.
-          title = n.booked ? t('ai.bookingTitle') : t('ai.requestTitle');
+          // and when the car comes. v1.78: made of a photo the manager picked (note #54).
+          title = n.manual ? t('ai.photoJobTitle') : n.booked ? t('ai.bookingTitle') : t('ai.requestTitle');
           const when = n.booked ? whenParts(n.booked, lang) : undefined;
           body = (
             <button type="button" className="ai-toast-main ai-toast-link" data-ai-request={n.orderId} onClick={() => (openRoute(`/orders/${n.orderId}`), notifications.hide(id))}>
