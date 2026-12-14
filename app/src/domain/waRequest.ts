@@ -152,6 +152,8 @@ export interface AiCar {
   plate?: { emirate?: string; code?: string; number?: string };
   vin?: string;
   cards?: number[];
+  /** v1.78: the pictures (1-based) of its VIN plate or sticker (not its card). */
+  vins?: number[];
   owner?: string;
   phone?: string;
   items?: { name: string; kind: 'part' | 'work'; both?: boolean }[];
@@ -195,6 +197,8 @@ export interface RequestPlan {
   complaint: string;
   /** v1.55: the owner's phone, E.164 ("" — not written). */
   phone: string;
+  /** v1.78: the attached pictures (1-based) of its VIN plate or sticker — kept as the car's VIN photo. */
+  vinPics: number[];
 }
 
 const EMIRATES: Emirate[] = ['DXB', 'AUH', 'SHJ', 'AJM', 'RAK', 'UAQ', 'FUJ'];
@@ -236,11 +240,14 @@ export function complaintOf(text: string | undefined): string {
  * last message was sent; `texts` — the words the AI was given: its day of a booking is taken only when they speak of one
  * (v1.30), and a booking needs no lines («Camry comes tomorrow at 10»); v1.55 — nor a complaint said without its parts.
  */
-export function requestPlans(ai: AiRequest, now = new Date(), texts?: string[]): RequestPlan[] {
-  if (!ai?.isRequest || !(ai.confidence >= 0.6)) return [];
+export function requestPlans(ai: AiRequest, now = new Date(), texts?: string[], opts: { manual?: boolean } = {}): RequestPlan[] {
+  // v1.78 (the owner's note #54): the manager picked the photo himself — a request whatever the AI thinks of the words; a car known
+  // by its plate, its VIN or its registration card is a job even with nothing said of its work («сразу из такого состояния создать
+  // заказ со всеми данными»).
+  if (!ai || (!opts.manual && (!ai.isRequest || !(ai.confidence >= 0.6)))) return [];
   const many = Array.isArray(ai.cars) && ai.cars.length > 0;
   const cars: AiCar[] = many ? ai.cars!.slice(0, 6) : [{ ...(ai.car ?? {}), items: ai.items, owner: ai.owner, when: ai.when }];
-  return cars.map((c) => planOf(c, now, texts, many ? undefined : ai.picture === 'registration')).filter((p): p is RequestPlan => !!p);
+  return cars.map((c) => planOf(c, now, texts, many ? undefined : ai.picture === 'registration', opts.manual)).filter((p): p is RequestPlan => !!p);
 }
 
 /** The first car's job — as before v1.55 (one car a request). */
@@ -248,11 +255,18 @@ export function requestPlan(ai: AiRequest, now = new Date(), texts?: string[]): 
   return requestPlans(ai, now, texts)[0];
 }
 
-function planOf(c: AiCar, now: Date, texts: string[] | undefined, legacyCard: boolean | undefined): RequestPlan | undefined {
+/** The picture numbers the AI named: whole, 1–8, each once, at most two. */
+const picsOf = (list: unknown): number[] => [...new Set((Array.isArray(list) ? list : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 8))].slice(0, 2);
+
+function planOf(c: AiCar, now: Date, texts: string[] | undefined, legacyCard: boolean | undefined, manual = false): RequestPlan | undefined {
   const items = (Array.isArray(c?.items) ? c.items : []).filter((i) => i && typeof i.name === 'string' && caps(i.name));
   const bookedFor = texts && saysWhen(texts) ? bookingOf(c.when, now) : undefined;
   const complaint = complaintOf(c.complaint);
-  if (!items.length && !bookedFor && !complaint) return undefined;
+  const cards = picsOf(c?.cards);
+  const vinPics = picsOf(c?.vins).filter((n) => !cards.includes(n));
+  // (v1.78: picked by hand — the car itself is enough: its plate, its VIN, its registration card)
+  const carKnown = !!plateOf(c?.plate) || !!String(c?.vin ?? '').trim() || cards.length > 0;
+  if (!items.length && !bookedFor && !complaint && !(manual && carKnown)) return undefined;
   const make = String(c.make ?? '').trim();
   const model = String(c.model ?? '').trim();
   const known = CAR_MAKES.has(make.toLowerCase().split(/\s+/)[0] ?? '');
@@ -271,7 +285,6 @@ function planOf(c: AiCar, now: Date, texts: string[] | undefined, legacyCard: bo
       options = true;
     } else lines.push({ titleEn: name, kind });
   }
-  const cards = [...new Set((Array.isArray(c.cards) ? c.cards : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 8))].slice(0, 2);
   return {
     make: known ? make : '',
     model: known ? model : '',
@@ -286,5 +299,6 @@ function planOf(c: AiCar, now: Date, texts: string[] | undefined, legacyCard: bo
     cards,
     complaint,
     phone: normalizePhone(String(c.phone ?? '')) ?? '',
+    vinPics,
   };
 }

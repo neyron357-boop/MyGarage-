@@ -39,6 +39,7 @@ import { createMyReply } from './myReply.mjs';
  *        /api/ai/picture {id}, /api/ai/payment {id} — a supplier's prices in a picture; a customer's payment proof
  *        /api/ai/lines {audio}            — a job's lines dictated: name, number, kind, a price when said
  *        /api/ai/complaint {audio | text, car} — the customer's complaint said in Russian, for the job card in English (v1.55)
+ *        /api/ai/heard {id, to}           — a job's talk recorded while its lines were added, written down off its file here (v1.78)
  *        /api/ai/vin-photo {image, kind}  — a VIN read off its photo (a plate, a label, the Mulkiya) by two models (v1.55)
  *        /api/ai/suppliers {car, parts, list, lang} — the suppliers a job's request goes to first (v1.47)
  *        /api/ai/todo {chats, lang}       — the manager's things to do off a few chats' new messages (v1.64)
@@ -68,6 +69,8 @@ import { createMyReply } from './myReply.mjs';
  */
 
 const VARIANTS = new Set(['blob', 'thumb', 'card']);
+/** v1.78: a recording longer than this (~13 MB — about twenty minutes of an iPhone's) is not written down: Gemini takes 20 MB a question. */
+const HEARD_MAX = 13 * 1024 * 1024;
 /**
  * The app's sync rules this server needs (v0.41.2): an older app (no `X-Sync: 2`) sends everything it has at
  * connecting, before the choice, and over newer records — it may not send or connect; it is told to update.
@@ -346,6 +349,36 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
           const body = await readJson(req, 3 * 1024 * 1024);
           ai.allow(device.id);
           return send(res, 200, await ai.label(body));
+        }
+        // v1.78 (the owner's note #55): a job's talk recorded while its lines were added (a voice note, v1.62) written down — its file
+        // read off this server by the media's id (an iPhone's recording is ~170 kbit/s: half an hour would not pass as a request's
+        // body); not here yet (the device has not sent it) — 404, asked again later; longer than Gemini takes at once — `long`.
+        if (req.method === 'POST' && parts[2] === 'heard') {
+          const body = await readJson(req, 4096);
+          ai.allow(device.id);
+          const id = String(body.id ?? '');
+          const f = /^[\w-]{6,80}$/.test(id) ? store.file(id, 'blob') : undefined;
+          if (!f) throw httpError(404, 'not here yet');
+          if (!/^audio\//.test(String(f.type ?? ''))) throw httpError(400, 'no voice');
+          if (f.size > HEARD_MAX) return send(res, 200, { long: true });
+          const data = fs.readFileSync(f.abs).toString('base64');
+          return send(res, 200, await ai.heard({ audio: { type: f.type, data }, to: body.to === 'en' ? 'en' : 'ru', key: `${id}:${f.sha256 ?? f.size}` }));
+        }
+        // v1.78.1 (the owner: «озвучка… на основе ИИ, короткую версию, только важные, без дублей»): the to-do list as a short
+        // briefing, said by Gemini's own voice; the voice not given — the words alone (the device says them with its own voice).
+        if (req.method === 'POST' && parts[2] === 'todo-voice') {
+          const body = await readJson(req, 64 * 1024);
+          ai.allow(device.id);
+          const brief = await ai.todoBrief(body);
+          let audio;
+          if (body.voice !== false && brief.speech) {
+            try {
+              audio = await ai.speech({ text: brief.speech, lang: body.lang });
+            } catch (e) {
+              log(`ai: the briefing's voice: ${e.message}`);
+            }
+          }
+          return send(res, 200, { ...brief, ...(audio ? { audio } : {}) });
         }
         // v1.79: a shelf of the standing stock off its photo (~2400 px) — the stocktaking, the boxes that came.
         if (req.method === 'POST' && parts[2] === 'shelf') {

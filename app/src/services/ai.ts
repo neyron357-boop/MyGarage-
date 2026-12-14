@@ -38,7 +38,7 @@ import { namedByParts, partNames, partsKey } from '../domain/labourName';
  * определения VIN.»): not to come back without his word.
  */
 
-export type AiPath = 'vin' | 'part-name' | 'follow' | 'detail' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'draft' | 'complaint' | 'vin-photo' | 'dictate' | 'my-reply' | 'todo' | 'warranty' | 'shelf';
+export type AiPath = 'vin' | 'part-name' | 'follow' | 'detail' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'draft' | 'complaint' | 'vin-photo' | 'dictate' | 'my-reply' | 'todo' | 'warranty' | 'heard' | 'todo-voice' | 'shelf';
 type Transport = (path: AiPath, body: unknown) => Promise<unknown>;
 let transport: Transport | undefined;
 /** The server's part played by a test (and by the browser scenario). */
@@ -170,7 +170,9 @@ export type AiNotice =
    */
   | { kind: 'follow'; orderId: string; lines: { title: string; qty: number; for: string[] }[]; undo: () => Promise<void> }
   /** A customer's request in WhatsApp made a job of «Заявки» (v0.90, services/waRequest.ts). */
-  | { kind: 'request'; orderId: string; number: number; car: string; /** v1.30: a booking — when the car comes. */ booked?: string; undo: () => Promise<void> }
+  | { kind: 'request'; orderId: string; number: number; car: string; /** v1.30: a booking — when the car comes. */ booked?: string; /** v1.78: made of a photo the manager picked (note #54). */ manual?: boolean; undo: () => Promise<void> }
+  /** v1.78: a talk recorded while lines were added held no words (none, or none to make out) — the note taken off (services/heardNotes.ts). */
+  | { kind: 'heard'; orderId: string; number?: number; why: 'none' | 'unclear'; undo: () => Promise<void> }
   /** `by` (v1.48): read by the phone itself or by the AI — only the AI's is counted (services/aiTrust.ts). */
   | { kind: 'expense'; by?: 'phone' | 'ai'; expenseId: string; amountFils: number; vendor?: string; date: string; dateSure: boolean; method?: string; methodSure?: boolean; job?: { number: number; car: string }; supplier?: { name: string; added: boolean }; items: number; close: boolean; undo: () => Promise<void> };
 
@@ -729,6 +731,33 @@ export async function aiDictate(voice: Blob): Promise<{ message: string; text: s
     return r?.message?.trim() ? r : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** v1.78: the talk recorded while a job's lines were added, as the garage's AI heard it (server/src/ai.mjs `heard`). */
+export interface HeardTalk {
+  /** «words» — something can be made out; «unclear» — voices, no word to make out; «none» — no speech. */
+  speech: 'words' | 'unclear' | 'none';
+  text: string;
+  brief: string;
+  translated: string;
+  from: string;
+}
+
+/**
+ * v1.78 (the owner's note #55): a job's talk recorded while its lines were added (a voice note, v1.62) written down — by the media's
+ * id: the server reads the file it holds (a long recording would not pass as a request's body). 'later' — the file is not on the
+ * server yet (the device that recorded it has not sent it); 'long' — longer than the AI takes at once; nothing — the AI did not answer.
+ */
+export async function aiHeard(mediaId: string, to: Lang = 'ru'): Promise<HeardTalk | 'later' | 'long' | undefined> {
+  if (!aiOn() || !mediaId) return undefined;
+  try {
+    const r = await askAi<Partial<HeardTalk> & { long?: boolean }>('heard', { id: mediaId, to }, `heard:${mediaId}`, 240_000);
+    if (r?.long) return 'long';
+    if (r?.speech !== 'words' && r?.speech !== 'unclear' && r?.speech !== 'none') return undefined;
+    return { speech: r.speech, text: String(r.text ?? '').trim(), brief: String(r.brief ?? '').trim(), translated: String(r.translated ?? '').trim(), from: String(r.from ?? '') };
+  } catch (e) {
+    return (e as { status?: number })?.status === 404 ? 'later' : undefined;
   }
 }
 

@@ -6,10 +6,10 @@ import { byPosition } from '../domain/items';
 import { chosenGroup, groupQuote, groupsOf } from '../domain/lineGroups';
 import { requestPlan } from '../domain/waRequest';
 import { ensureSeed } from './seed';
-import { considerChat, makeRequestJob } from './waRequest';
+import { considerChat, jobFromPhoto, makeRequestJob } from './waRequest';
 import { setAiTransport } from './ai';
 import { setClaimTransport } from './claim';
-import { mulkiyaOf } from './cover';
+import { mulkiyaOf, vinPhotoOf } from './cover';
 import { saveSettings } from './settings';
 import { refreshWa, setWaTransport, type WaCallInit } from './whatsapp';
 import type { WaMessage } from '../domain/whatsapp';
@@ -487,5 +487,87 @@ describe('v1.55: the job of a request — the car by its VIN, the owner by phone
     expect(await makeRequestJob(base({ plate: { emirate: 'DXB', code: 'V', number: '90909' } }), chat, true, '', 'false_h_1', [], { at: sent })).toBeUndefined();
     // Sent after that job: a new request of the car — made.
     expect(await makeRequestJob(base({ plate: { emirate: 'DXB', code: 'V', number: '90909' } }), chat, true, '', 'false_h_2', [], { at: Date.now() + 3600_000 })).toBeTruthy();
+  });
+});
+
+describe('v1.78 (note #54: «фото мулкии и вин… сразу из такого состояния создать заказ»): «Создать заказ» on a chat\'s photo', () => {
+  const CUST = '971500000066@c.us';
+  const image = (n: number) => `data:image/jpeg;base64,${btoa(String.fromCharCode(...new Uint8Array(1200).fill(60 + n)))}`;
+  const pic = (id: string, t: number, n: number): WaMessage => ({ id, chat: CUST, t, me: false, type: 'image', text: '', ack: 0, local: image(n) }) as WaMessage;
+  const say = (id: string, t: number, text: string): WaMessage => ({ id, chat: CUST, t, me: false, type: 'chat', text, ack: 0 }) as WaMessage;
+  // made up — its check digit right, a Mitsubishi's maker code
+  const VIN = 'JA4AR3AU7MU012345';
+  let asked: { texts: string[]; images: number; manual?: boolean }[];
+  let says: () => unknown;
+  beforeEach(async () => {
+    asked = [];
+    const now = Date.now();
+    const msgs = [
+      say('false_q_0', now - 5 * 3600_000, 'Hello, how much for a wash?'),
+      pic('false_q_1', now - 120_000, 1),
+      pic('false_q_2', now - 110_000, 2),
+      say('false_q_3', now - 100_000, 'need service and check the brakes'),
+    ];
+    setWaTransport(async (path: string, init: WaCallInit) => {
+      if (path === 'status') return { available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: 1, unread: 0 };
+      if (path === 'chats') return { chats: [{ id: CUST, name: 'Rashid', group: false, phone: '971500000066', unread: 0, t: now, archived: false, pinned: false, muted: false, self: false, last: null }], total: 1, unread: 0 };
+      if (path === 'messages') return { messages: init.query?.chat === CUST ? msgs : [], more: false };
+      throw new Error('not played: ' + path);
+    });
+    setClaimTransport(async () => true);
+    setAiTransport(async (path, body) => {
+      if (path !== 'request') throw new Error('not played: ' + path);
+      const b = body as { texts: string[]; images?: unknown[]; manual?: boolean };
+      asked.push({ texts: b.texts, images: b.images?.length ?? 0, manual: b.manual });
+      return says();
+    });
+    await refreshWa();
+    const { loadChats } = await import('./whatsapp');
+    await loadChats(true);
+  });
+  const done = () => {
+    setAiTransport(undefined);
+    setClaimTransport(undefined);
+    setWaTransport(undefined);
+  };
+
+  it('the card and the VIN plate read as the manager asked: a car «Без номера» by its VIN, its card and VIN photo on it, the talk its complaint; again — that job', async () => {
+    try {
+      // (the AI does not take it for a request — the manager asked: a car is enough)
+      says = () => ({ isRequest: false, confidence: 0.2, cars: [{ make: 'Mitsubishi', model: 'ASX', year: 2021, vin: VIN, cards: [1], vins: [2], items: [], complaint: '', owner: '', phone: '' }] });
+      const r = await jobFromPhoto(CUST, 'false_q_2');
+      expect(asked).toHaveLength(1);
+      // the picked photo first, the one beside it second; the old talk (five hours before) not in it
+      expect(asked[0]).toMatchObject({ manual: true, images: 2, texts: ['[photo 2]', '[photo 1]', 'need service and check the brakes'] });
+      expect('orderId' in r && !r.had).toBe(true);
+      const job = (await db.orders.get((r as { orderId: string }).orderId))!;
+      const car = (await db.vehicles.get(job.vehicleId))!;
+      expect([car.make, car.model, car.vin, car.plate.number]).toEqual(['Mitsubishi', 'ASX', VIN, '']);
+      expect(job.complaint).toBe('need service and check the brakes');
+      expect((await mulkiyaOf(car.id)).mulkiya).toBeTruthy();
+      expect(await vinPhotoOf(car.id)).toBeTruthy();
+      // the customer — the chat's person (by number)
+      expect((await db.customers.get(job.customerId))!.phone).toBe('+971500000066');
+      // the same photo again — that job, nothing asked
+      const again = await jobFromPhoto(CUST, 'false_q_2');
+      expect(again).toMatchObject({ orderId: job.id, had: true });
+      expect(asked).toHaveLength(1);
+    } finally {
+      done();
+    }
+  });
+
+  it('no car in the photo — said so; the AI away — said so; no job either way', async () => {
+    try {
+      says = () => ({ isRequest: false, confidence: 0.1, cars: [] });
+      expect(await jobFromPhoto(CUST, 'false_q_1')).toEqual({ none: 'car' });
+      says = () => {
+        throw new Error('ai down');
+      };
+      expect(await jobFromPhoto(CUST, 'false_q_1')).toEqual({ none: 'ai' });
+      expect(await db.orders.count()).toBe(0);
+    } finally {
+      done();
+    }
   });
 });

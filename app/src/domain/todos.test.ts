@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { dubaiAt } from './dates';
 import { buildPlan, DEFAULT_NOTIFY, type PlanWords } from './notify';
 import { todayTasks } from './today';
-import { cleanTodoText, dueOf, isLate, takeTodos, TODO_MAX, TODO_TEXT_MAX, todoCounts, todoIdOf, todoLine, todoSections, worthTodo, type AiTodo, type AiTodoChat } from './todos';
+import { signed } from './signature';
+import { appSigned, asksPartsPrice, cleanTodoText, dueOf, isLate, takeTodos, TODO_MAX, TODO_TEXT_MAX, todoCounts, todoIdOf, todoLine, todoSections, worthTodo, type AiTodo, type AiTodoChat } from './todos';
 import type { Todo } from './types';
 import type { WaMessage } from './whatsapp';
 
@@ -222,5 +223,44 @@ describe('«Сегодня» and the phone', () => {
     const rest = p.groups.find((g) => g.key === 'todo')!;
     // (the plan looks a week ahead: tomorrow's thing is tomorrow's line)
     expect([rest.plan, rest.url, rest.members.map((m) => m.id)]).toEqual([true, '#/todo', ['todo:t2', 'todo:t3']]);
+  });
+});
+
+describe('v1.78 — the app\'s own parts requests are no things to do (note #56: «задачи дублируются часто»)', () => {
+  const request = signed('*Toyota Camry 2018*\nVIN JTNB11HK0J3000000\n1. FRONT SHOCK ABSORBER LEFT\n2. FRONT SHOCK ABSORBER RIGHT', 'Made Up Garage LLC');
+
+  it('a message signed with the garage\'s name is the app\'s; the manager\'s own words are not', () => {
+    expect(appSigned(request)).toBe(true);
+    expect(appSigned('Привет, есть амортизаторы на Camry 2018?')).toBe(false);
+    expect(appSigned('')).toBe(false);
+    expect(appSigned(undefined)).toBe(false);
+  });
+
+  it('«find the price and availability» — a parts price asked; other things — not', () => {
+    expect(asksPartsPrice('Find price and availability for front shock absorbers for Toyota Camry 2018')).toBe(true);
+    expect(asksPartsPrice('Check price and availability for brake pads')).toBe(true);
+    expect(asksPartsPrice('Check the availability and the price of the axle boots')).toBe(true);
+    expect(asksPartsPrice('Узнать цену и наличие колодок')).toBe(true);
+    expect(asksPartsPrice('Send 100 AED advance to the parts shop')).toBe(false);
+    expect(asksPartsPrice('Check misfiring on the car')).toBe(false);
+    expect(asksPartsPrice('Negotiate the price for the repair')).toBe(false);
+  });
+
+  it('a thing the AI tied to the app\'s signed request — not taken; tied to the supplier\'s word about money — taken', () => {
+    const mine = msg('true_r', { me: true, text: request });
+    const theirs = msg('false_s', { text: 'send 100 advance first please' });
+    const byShort = new Map([
+      ['m1', mine],
+      ['m2', theirs],
+    ]);
+    const r = takeTodos({
+      chat: { id: CHAT, name: 'Made Up Parts', kind: 'person' },
+      answer: answer({ todos: [ai({ text: 'Find price and availability for front shock absorbers', kind: 'promise', from: 'm1', who: 'Me' }), ai({ text: 'Send 100 AED advance to Made Up Parts', from: 'm2' })] }),
+      byShort,
+      open: [],
+      all: [],
+      now: NOW,
+    });
+    expect(r.add.map((x) => x.text)).toEqual(['Send 100 AED advance to Made Up Parts']);
   });
 });

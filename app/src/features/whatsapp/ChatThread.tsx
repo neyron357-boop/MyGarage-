@@ -1,4 +1,5 @@
 import { Button, Loader, Modal, Stack, Text, Textarea } from '@mantine/core';
+import { useNavigate } from 'react-router-dom';
 import { notifications } from '@mantine/notifications';
 import {
   IconAlertCircle,
@@ -82,6 +83,7 @@ import {
 } from '../../services/whatsapp';
 import { setUnreadMark } from '../../services/waMarks';
 import { aiDictate, aiOn } from '../../services/ai';
+import { jobFromPhoto } from '../../services/waRequest';
 import { replyOutcome, writeMyReply, type MyReplies } from '../../services/myReply';
 import { AiMark } from '../ai/Ai';
 import { canRecord, useRecorder } from '../../ui/recorder';
@@ -2139,6 +2141,7 @@ export function ChatThread({
   /** Over the messages, in the pane (a PC's chat head). */ top?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const lang = useLang();
   const errorText = useErrorText();
   // Only this chat's part of the store (v0.80.2): a message in another chat does not draw this one again.
@@ -2170,6 +2173,8 @@ export function ChatThread({
   const [viewing, setViewing] = useState<string | null>(null);
   // A photo being drawn on, to go back to this chat (v1.60.1, feedback #46).
   const [drawing, setDrawing] = useState<WaMessage | null>(null);
+  // «Создать заказ» on a photo (v1.78, note #54): the photo being asked of the garage's AI.
+  const [photoJob, setPhotoJob] = useState<string | null>(null);
   const [film, setFilm] = useState<{ el: HTMLVideoElement; m: WaMessage } | null>(null);
   const [down, setDown] = useState(false);
   // The newest message when the end went out of sight (v0.84): what came after it is counted on the way down.
@@ -2416,6 +2421,34 @@ export function ChatThread({
     window.addEventListener('popstate', go);
     window.setTimeout(go, 700);
   }, []);
+  /** «Создать заказ» (v1.78, note #54): the garage's AI reads the photo and the talk around it, the job is made — and opened, the view gone first. */
+  const makePhotoJob = useCallback(
+    (m: WaMessage) => {
+      if (photoJob) return;
+      setPhotoJob(m.id);
+      jobFromPhoto(chatId, m.id)
+        .then((r) => {
+          if ('none' in r) {
+            notifications.show({ color: 'orange', message: t(r.none === 'car' ? 'wa.photoJobNone' : 'wa.photoJobFail') });
+            return;
+          }
+          haptic('success');
+          setViewing(null);
+          let done = false;
+          const go = () => {
+            if (done) return;
+            done = true;
+            window.removeEventListener('popstate', go);
+            window.setTimeout(() => navigate(`/orders/${r.orderId}`), 0);
+          };
+          window.addEventListener('popstate', go);
+          window.setTimeout(go, 500);
+        })
+        .catch(() => notifications.show({ color: 'orange', message: t('wa.photoJobFail') }))
+        .finally(() => setPhotoJob(null));
+    },
+    [chatId, navigate, photoJob, t],
+  );
   const onVideo = useCallback((m: WaMessage, url: string) => setFilm({ el: startVideo(url), m }), []);
   const fileOf = useCallback(
     async (m: WaMessage) => {
@@ -2835,9 +2868,17 @@ export function ChatThread({
           actions={(it) => {
             const m = photos.find((x) => x.id === it.id);
             return m && !m.pending ? (
-              <Button radius="xl" size="md" variant="default" className="viewer-pill" leftSection={<IconPencil size={18} />} onClick={() => setDrawing(m)} data-photo-draw-open>
-                {t('photos.draw')}
-              </Button>
+              <>
+                {/* «Создать заказ» (v1.78, note #54): a Mulkiya, a VIN plate, the car — the garage's AI reads it and the job is made. */}
+                {aiOn() && (
+                  <Button radius="xl" size="md" variant="default" className="viewer-pill" leftSection={<AiMark size={18} busy={photoJob === m.id} />} loading={photoJob === m.id} loaderProps={{ type: 'dots' }} onClick={() => makePhotoJob(m)} data-photo-job>
+                    {t('wa.photoJob')}
+                  </Button>
+                )}
+                <Button radius="xl" size="md" variant="default" className="viewer-pill" leftSection={<IconPencil size={18} />} onClick={() => setDrawing(m)} data-photo-draw-open>
+                  {t('photos.draw')}
+                </Button>
+              </>
             ) : null;
           }}
         />

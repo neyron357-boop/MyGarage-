@@ -23,6 +23,9 @@ import { dayHeading, dubaiDate, dubaiTime } from '../../domain/dates';
 import { circleTitle, titleLines } from '../../domain/circleTitle';
 import type { JobNote, Lang, OrderItem } from '../../domain/types';
 import { AiMark } from '../ai/Ai';
+import { inLanguage } from '../../domain/foreignText';
+import { aiOn } from '../../services/ai';
+import { toHear } from '../../services/heardNotes';
 import { flatPeaks } from '../../domain/waveform';
 import { cachedMediaSrc, mediaBlob, mediaSrc } from '../../services/media';
 import { addNote, removeNote, restoreNote, setNotePeaks, type RemovedNote } from '../../services/notes';
@@ -255,6 +258,64 @@ function usePlayer(list: JobNote[]) {
   const cycleRate = useCallback(() => api.current.cycleRate(), []);
   const drop = useCallback((id: string) => api.current.drop(id), []);
   return { cur, pos, rate, toggle, seek, cycleRate, drop };
+}
+
+/**
+ * v1.78 (the owner's note #55): the talk recorded while lines were added, as the garage's AI wrote it down — its point for the job
+ * first, the words under «Весь текст» (in the manager's language when it was said in another; «Как сказано» — the words as said).
+ * Not written yet — a quiet «ИИ слушает…» while it may still come; too long — said so.
+ */
+function HeardWords({ n, consumeClick }: { n: JobNote; consumeClick: () => boolean }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const [full, setFull] = useState(false);
+  const [asSaid, setAsSaid] = useState(false);
+  const h = n.heardText;
+  if (!h) {
+    return toHear(n) && aiOn() ? (
+      <span className="note-heard-wait" data-note-heard-wait>
+        <AiMark size={14} />
+        {t('notes.heardWait')}
+      </span>
+    ) : null;
+  }
+  if (h.long) {
+    return (
+      <span className="note-heard-wait" data-note-heard-long>
+        {t('notes.heardLong')}
+      </span>
+    );
+  }
+  const foreign = !!h.translated && !!h.text && !inLanguage(h.text, lang);
+  const words = foreign && !asSaid ? h.translated : h.text;
+  const showWords = !!words && (!h.brief || full);
+  const tap = (f: () => void) => () => {
+    if (!consumeClick()) f();
+  };
+  return (
+    <span className="note-heard" data-note-heard-text>
+      {h.brief && (
+        <span className="note-heard-brief" data-note-heard-brief>
+          {h.brief.split('\n').map((l, i) => l.trim() && <span key={i}>{l.trim()}</span>)}
+        </span>
+      )}
+      {showWords && <span className="note-heard-words">{words}</span>}
+      {(h.brief && h.text) || (showWords && foreign) ? (
+        <span className="note-heard-tools">
+          {h.brief && h.text && (
+            <button type="button" className="note-heard-link" onClick={tap(() => setFull(!full))} data-note-heard-full>
+              {t(full ? 'notes.heardShort' : 'notes.heardFull')}
+            </button>
+          )}
+          {showWords && foreign && (
+            <button type="button" className="note-heard-link" onClick={tap(() => setAsSaid(!asSaid))} data-note-heard-said>
+              {t(asSaid ? 'notes.heardTranslated' : 'notes.heardAsSaid')}
+            </button>
+          )}
+        </span>
+      ) : null}
+    </span>
+  );
 }
 
 /**
@@ -648,7 +709,11 @@ const Bubble = memo(function Bubble({ n, tail, gap, voice, rate, quote, picking,
             )}
             {q}
             {n.kind === 'voice' ? (
-              <VoiceNote n={n} voice={voice} rate={rate} onPlay={onPlay} onSeek={onSeek} onRate={onRate} consumeClick={press.consumeClick} held={press.held} time={time} />
+              <>
+                <VoiceNote n={n} voice={voice} rate={rate} onPlay={onPlay} onSeek={onSeek} onRate={onRate} consumeClick={press.consumeClick} held={press.held} time={time} />
+                {/* v1.78: the talk recorded while lines were added — as the garage's AI wrote it down */}
+                {n.heard && <HeardWords n={n} consumeClick={press.consumeClick} />}
+              </>
             ) : (
               <>
                 <span className="note-text">{n.text}</span>
@@ -990,7 +1055,8 @@ export function NotesChat({
 
   const chosen = sorted.filter((n) => picked?.has(n.id));
   const words = chosen
-    .map((n) => n.text?.trim())
+    // v1.78: a recording's words as the AI wrote them down
+    .map((n) => n.text?.trim() || n.heardText?.text?.trim())
     .filter(Boolean)
     .join('\n');
   const remove = (list: JobNote[]) =>

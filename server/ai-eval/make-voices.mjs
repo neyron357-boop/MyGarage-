@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createAi, joinWav, pcmOf } from '../src/ai.mjs';
 import { loadConfig } from '../src/config.mjs';
 
 /*
@@ -9,11 +10,15 @@ import { loadConfig } from '../src/config.mjs';
  * this computer — made once, kept in media/ beside the Windows ones (make-media.cjs). Every word, name, car and price is made up:
  * never a real chat.
  *
- *   node server/ai-eval/make-voices.mjs            (ONLY=voice-tg-1.wav — just this one)
+ *   node server/ai-eval/make-voices.mjs            (ONLY=voice-tg-1.wav — just this one; OUT=<folder> — made there, not in media/)
+ *
+ * v1.78.1: the speech model may say the words of how to speak aloud too (14/12: «Say in Russian, as a calm… exactly these words:»
+ * was heard back word for word; the files of 09/12 are clean). Each file made is heard back by the garage's AI at once: the
+ * direction heard in it — made again (three tries), else not kept: a test voice that begins with English is no test.
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const out = path.join(here, 'media');
+const out = process.env.OUT ? path.resolve(process.env.OUT) : path.join(here, 'media');
 const TTS = 'gemini-3.8-flash-tts';
 
 /** Tajik as it is spoken in the garages of the UAE: dialects, street words, Russian in the middle of a sentence. */
@@ -67,48 +72,54 @@ if (!key) {
   process.exit(1);
 }
 
-/** Gemini speaks 16-bit PCM, mono, 24 kHz: a WAV around it. */
-function wav(pcm, rate = 24_000) {
-  const h = Buffer.alloc(44);
-  h.write('RIFF', 0);
-  h.writeUInt32LE(36 + pcm.length, 4);
-  h.write('WAVE', 8);
-  h.write('fmt ', 12);
-  h.writeUInt32LE(16, 16);
-  h.writeUInt16LE(1, 20);
-  h.writeUInt16LE(1, 22);
-  h.writeUInt32LE(rate, 24);
-  h.writeUInt32LE(rate * 2, 28);
-  h.writeUInt16LE(2, 32);
-  h.writeUInt16LE(16, 34);
-  h.write('data', 36);
-  h.writeUInt32LE(pcm.length, 40);
-  return Buffer.concat([h, pcm]);
-}
+/** What the speech model gave: a WAV (14/12 — the model sends one) or bare PCM — written as one WAV, never a WAV inside a WAV. */
+const wavOf = (data, mime) => {
+  const p = pcmOf(Buffer.from(data, 'base64'), mime);
+  return p ? joinWav([p]) : undefined;
+};
+
+/** The words of a direction heard in a voice made: the file is no test. */
+const SPOKEN_DIRECTION = /\b(say|exactly|these words|naturally|whatsapp|seller|mechanic|casual|informal|annoyed)\b/i;
+const ears = createAi({ dataDir, env: { GEMINI_API_KEY: key } });
 
 const only = (process.env.ONLY ?? '').split(',').filter(Boolean);
 fs.mkdirSync(out, { recursive: true });
 for (const v of VOICES.filter((x) => !only.length || only.includes(x.file))) {
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TTS}:generateContent`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-goog-api-key': key },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: `${v.how}. Say in ${v.lang ?? 'Tajik'}, exactly these words, naturally:\n${v.say}` }] }],
-      generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: v.voice } } } },
-    }),
-  });
-  if (!res.ok) {
-    console.error(v.file, res.status, (await res.text()).slice(0, 300));
+  let made;
+  for (let tryNo = 1; tryNo <= 3 && !made; tryNo++) {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TTS}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-goog-api-key': key },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: `${v.how}. Say in ${v.lang ?? 'Tajik'}, exactly these words, naturally:\n${v.say}` }] }],
+        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: v.voice } } } },
+      }),
+    });
+    if (!res.ok) {
+      console.error(v.file, res.status, (await res.text()).slice(0, 300));
+      break;
+    }
+    const j = await res.json();
+    const part = (j.candidates?.[0]?.content?.parts ?? []).find((p) => p.inlineData?.data);
+    const file = part && wavOf(part.inlineData.data, part.inlineData.mimeType);
+    if (!file) {
+      console.error(v.file, 'no audio');
+      break;
+    }
+    // heard back: only the words, nothing of how to say them
+    const heard = await ears.heard({ audio: { type: 'audio/wav', data: file.toString('base64') }, to: 'ru', key: `make-voices:${v.file}:${tryNo}:${Date.now()}` });
+    const said = String(heard.text ?? '');
+    if (heard.speech !== 'words' || SPOKEN_DIRECTION.test(said)) {
+      console.error(v.file, `try ${tryNo}: the direction was said too (or nothing was) — made again`, said.replace(/\s+/g, ' ').slice(0, 160));
+      continue;
+    }
+    made = file;
+  }
+  if (!made) {
+    console.error(v.file, 'not kept');
     continue;
   }
-  const j = await res.json();
-  const part = (j.candidates?.[0]?.content?.parts ?? []).find((p) => p.inlineData?.data);
-  if (!part) {
-    console.error(v.file, 'no audio');
-    continue;
-  }
-  const rate = Number(/rate=(\d+)/.exec(part.inlineData.mimeType ?? '')?.[1]) || 24_000;
   const file = path.join(out, v.file);
-  fs.writeFileSync(file, wav(Buffer.from(part.inlineData.data, 'base64'), rate));
+  fs.writeFileSync(file, made);
   console.log(v.file, fs.statSync(file).size);
 }

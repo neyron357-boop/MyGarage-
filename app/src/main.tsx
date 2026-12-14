@@ -32,6 +32,7 @@ import { startSync } from './services/sync/engine';
 import { startWaAsk, startWaAutomation } from './services/waStart';
 import { startPaperReader } from './services/papers';
 import { startNameSweep } from './services/ai';
+import { startHeardNotes } from './services/heardNotes';
 import { resumeDiag } from './devtools/diag/resume';
 import { watchDbOnReturn } from './ui/dbLost';
 
@@ -121,6 +122,8 @@ async function start() {
   void import('./services/paperScan').then((m) => m.startScanSweep()).catch(() => undefined);
   // v1.19: a line whose name the AI could not look at when it was added — looked at again later.
   startNameSweep();
+  // v1.78: the talk recorded while a job's lines were added — written down by the garage's AI (none to make out — taken off).
+  startHeardNotes();
   // Notifications (v0.74): the plan of what to remind of follows the data; a notification tapped opens its job.
   startNotifyPlan();
   startPush();
