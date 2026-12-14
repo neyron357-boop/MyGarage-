@@ -363,6 +363,22 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
           const data = fs.readFileSync(f.abs).toString('base64');
           return send(res, 200, await ai.heard({ audio: { type: f.type, data }, to: body.to === 'en' ? 'en' : 'ru', key: `${id}:${f.sha256 ?? f.size}` }));
         }
+        // v1.78.1 (the owner: «озвучка… на основе ИИ, короткую версию, только важные, без дублей»): the to-do list as a short
+        // briefing, said by Gemini's own voice; the voice not given — the words alone (the device says them with its own voice).
+        if (req.method === 'POST' && parts[2] === 'todo-voice') {
+          const body = await readJson(req, 64 * 1024);
+          ai.allow(device.id);
+          const brief = await ai.todoBrief(body);
+          let audio;
+          if (body.voice !== false && brief.speech) {
+            try {
+              audio = await ai.speech({ text: brief.speech, lang: body.lang });
+            } catch (e) {
+              log(`ai: the briefing's voice: ${e.message}`);
+            }
+          }
+          return send(res, 200, { ...brief, ...(audio ? { audio } : {}) });
+        }
         // v1.75: a car battery's warranty card off its photo — the same picture as a stock part's label (~1600 px).
         if (req.method === 'POST' && parts[2] === 'warranty') {
           const body = await readJson(req, 3 * 1024 * 1024);

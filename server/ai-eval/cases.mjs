@@ -361,6 +361,44 @@ export const CASES = [
       }),
     check: (r) => is(r.chats[0].todos.filter((x) => x.sure >= 0.6).length === 1, JSON.stringify(r.chats[0].todos)),
   },
+  // v1.78.1 (the owner: «озвучка… короткую версию, только важные, без дублей»): the list as a short briefing to say — the late and the
+  // important in, the one invoice said three ways — once, what can wait (water, a birthday on Friday) out.
+  {
+    kind: 'todoBrief',
+    id: 'todo-brief-short',
+    run: (ai) =>
+      ai.todoBrief({
+        lang: 'ru',
+        items: [
+          { text: 'Отправить Ахмеду инвойс за Toyota Camry', late: true, prio: 'high', when: 'вчера', from: 'Ahmed', times: 3 },
+          { text: 'Send the Camry invoice to Ahmed', from: 'Ahmed' },
+          { text: 'Скинуть Ахмеду счёт за Камри', from: 'Boss' },
+          { text: 'Позвонить Самиру про кондиционер Nissan Patrol', when: 'сегодня в 15:00', from: 'Samir' },
+          { text: 'Купить воду в офис', prio: 'low' },
+          { text: 'Поздравить Лейлу с днём рождения', when: 'пятница, 19 декабря', from: 'Leila' },
+          { text: 'Забрать у Рашида масло для Hyundai Tucson', prio: 'high', from: 'Rashid' },
+        ],
+      }),
+    check: (r) =>
+      is(
+        ['t1', 't4', 't7'].every((k) => r.said.includes(k)) && !r.said.includes('t5') && !/вод[уы]/i.test(r.speech) && !/Лейл/i.test(r.speech) && (r.speech.match(/инвойс|(?<![а-яё])сч[её]т/gi) ?? []).length === 1 && /тр[её]х|три|15|пятнадцат/i.test(r.speech) && r.speech.split(/\s+/).length <= 110,
+        JSON.stringify(r),
+      ),
+  },
+  {
+    kind: 'todoBrief',
+    id: 'todo-brief-calm',
+    run: (ai) =>
+      ai.todoBrief({
+        lang: 'en',
+        items: [
+          { text: 'Купить воду в офис', prio: 'low' },
+          { text: 'Поменять лампочку в офисе', prio: 'low' },
+          { text: 'Ask the supplier for a new catalogue', when: 'next Monday' },
+        ],
+      }),
+    check: (r) => is(r.speech.split(/\s+/).length <= 30 && !/[а-яё]/i.test(r.speech), JSON.stringify(r)),
+  },
 
   // — Pictures and voice messages (media/: drawn and spoken by make-media.cjs) —
   { kind: 'picture', id: 'picture-list', run: (ai) => ai.pictureText({ image: media('picture-1.jpg') }), check: (r) => is(['180', '150', '260'].every((n) => r.text.includes(n)), r.text) },

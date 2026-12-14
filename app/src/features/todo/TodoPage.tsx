@@ -5,9 +5,11 @@ import { memo, useEffect, useMemo, useRef, useState, type HTMLAttributes } from 
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { dayLong, dubaiDate, dubaiTime, dueShort, formatDate, nowIso, shiftDay } from '../../domain/dates';
+import { briefPicks, localBrief, type BriefPick } from '../../domain/todoBrief';
 import { isLate, prioOf, timesSaid, todoSections, type TodoSection } from '../../domain/todos';
 import type { Lang, Todo } from '../../domain/types';
 import { aiOn } from '../../services/ai';
+import { todoBrief } from '../../services/todoBrief';
 import { addTodo, allTodos, doneTodo, dropTodo, restoreTodo, seeTodos, undoneTodo } from '../../services/todos';
 import { sweepTodos } from '../../services/todoWatch';
 import { waCan } from '../../services/whatsapp';
@@ -15,9 +17,10 @@ import { EmptyState, List, ListRow, PageHeader, undoToast } from '../../ui/compo
 import { Fold } from '../../ui/Fold';
 import { haptic } from '../../ui/haptics';
 import { useAction, useLang, useScreenLiveQuery } from '../../ui/hooks';
-import { canSpeak, speakParts, type SpeakPart } from '../../ui/speak';
+import { canSpeak, playAudio, speakParts, wakeAudio, wakeSpeech, type SpeakPart } from '../../ui/speak';
 import { useScreen } from '../../ui/stack';
 import { SheetFor } from '../../ui/lazy';
+import { AiMark } from '../ai/Ai';
 import { fromLine, TodoSheet } from './TodoSheet';
 
 const NONE: Todo[] = [];
@@ -117,27 +120,35 @@ export function TodoPage() {
   const [showLow, setShowLow] = useState(false);
   const [text, setText] = useState('');
   const field = useRef<HTMLInputElement>(null);
-  // v1.78 (the owner's note #56: «озвучки всех задач по порядку, чтобы не тратить время читая их»): what is to do read aloud in
-  // the screen's order, the device's own voices (`ui/speak.ts`); the thing being said — marked and brought into sight; `null` — silent.
-  const [saying, setSaying] = useState<string | null>(null);
+  // v1.78 (the owner's note #56: «озвучки всех задач по порядку, чтобы не тратить время читая их»); v1.78.1 (the owner: «должно
+  // работать на основе ИИ, ИИ должен озвучить не полностью, а короткую версию, только важные, без дублей»): the garage's AI picks
+  // what matters now, says each thing once, in Gemini's own voice (`services/todoBrief.ts`); without the AI or its voice — the
+  // device's voice (`ui/speak.ts`). The things being said — lit; `null` — silent; `preparing` — the AI is making the briefing.
+  const [lit, setLit] = useState<string[] | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const hush = useRef<(() => void) | null>(null);
+  const asking = useRef(0);
   const screen = useScreen();
   const quiet = () => {
+    asking.current++;
     hush.current?.();
     hush.current = null;
-    setSaying(null);
+    setLit(null);
+    setPreparing(false);
   };
-  useEffect(() => () => hush.current?.(), []);
+  useEffect(
+    () => () => {
+      asking.current++;
+      hush.current?.();
+    },
+    [],
+  );
   // the screen stepped under another one (phone) — silent
-  const talking = saying !== null;
+  const talking = lit !== null || preparing;
   useEffect(() => {
     if (!talking || !screen) return;
     const timer = window.setInterval(() => {
-      if (!screen.front()) {
-        hush.current?.();
-        hush.current = null;
-        setSaying(null);
-      }
+      if (!screen.front()) quiet();
     }, 800);
     return () => window.clearInterval(timer);
   }, [talking, screen]);
@@ -183,40 +194,67 @@ export function TodoPage() {
     });
 
   const toSay = sections.filter((s) => s.key !== 'done');
-  /** Everything to do, said: each section's name and count, then its things with their day and time. In the tap — iPhone speaks only so. */
-  const sayAll = () => {
-    if (talking) return quiet();
-    const parts: SpeakPart[] = [];
-    const where = new Map<string, TodoSection>();
-    for (const { key, list } of toSay) {
-      parts.push({ text: t('todo.speakSection', { name: t(`todo.section.${key}`), count: list.length }) });
-      for (const x of list) {
-        where.set(x.id, key);
-        const due = dueSaid(x, lang, now, t);
-        parts.push({ id: x.id, text: x.text });
-        // its day and time — a part of its own, in the app's language (an English thing's «в 15:00» not by the English voice)
-        if (due) parts.push({ id: x.id, text: due });
-      }
+  /** The things lit and brought into sight (one in a folded «Позже» — the fold opened). */
+  const light = (ids: string[]) => {
+    setLit(ids);
+    const first = ids.find((id) => document.querySelector(`[data-todo-row="${CSS.escape(id)}"]`)) ?? ids[0];
+    const folded = !!first && !showLater && sections.some((x) => x.key === 'later' && x.list.some((y) => y.id === first));
+    if (folded) setShowLater(true);
+    if (first) window.setTimeout(() => document.querySelector(`[data-todo-row="${CSS.escape(first)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), folded ? 320 : 0);
+  };
+  const said = () => {
+    hush.current = null;
+    setLit(null);
+  };
+  /** Without the AI: the short one in the device's voice — how many matter, the late and the important first, five at most. */
+  const sayShort = (picks: BriefPick[]) => {
+    const { said: list, left } = localBrief(picks, now);
+    const parts: SpeakPart[] = [{ text: picks.length ? t('todo.briefCount', { count: picks.length }) : t('todo.briefNone') }];
+    for (const { todo: x, ids } of list) {
+      parts.push({ id: ids[0], text: x.text });
+      const due = dueSaid(x, lang, now, t);
+      if (due) parts.push({ id: ids[0], text: due });
     }
-    if (!parts.length) return;
-    haptic('light');
-    setSaying('');
+    if (left) parts.push({ text: t('todo.briefMore', { count: left }) });
+    setLit([]);
     hush.current = speakParts(parts, {
       fallback: lang,
-      onPart: (id) => {
-        setSaying(id ?? '');
-        if (!id) return;
-        const k = where.get(id);
-        const folded = (k === 'low' && !showLow) || (k === 'later' && !showLater);
-        if (k === 'low') setShowLow(true);
-        if (k === 'later') setShowLater(true);
-        window.setTimeout(() => document.querySelector(`[data-todo-row="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), folded ? 320 : 0);
-      },
-      onEnd: () => {
-        hush.current = null;
-        setSaying(null);
-      },
+      onPart: (id) => id && light(list.find((p) => p.ids[0] === id)?.ids ?? [id]),
+      onEnd: said,
     });
+  };
+  /** The words the AI said, in the device's voice (no voice came, or it would not play). */
+  const sayWords = (speech: string, ids: string[]) => {
+    light(ids);
+    hush.current = speakParts([{ text: speech }], { fallback: lang, onEnd: said });
+  };
+  /** In the tap — iPhone plays a sound only one a tap started: the player and the speech woken now, the voice plays when it comes. */
+  const sayAll = () => {
+    if (talking) return quiet();
+    const picks = briefPicks(todos, now);
+    haptic('light');
+    if (!picks.length || !aiOn()) {
+      if (canSpeak()) sayShort(picks);
+      return;
+    }
+    const player = wakeAudio();
+    wakeSpeech();
+    const mine = ++asking.current;
+    setPreparing(true);
+    void todoBrief(picks, now, lang).then(
+      (b) => {
+        if (mine !== asking.current) return;
+        setPreparing(false);
+        if (!b.audio) return sayWords(b.speech, b.ids);
+        light(b.ids);
+        hush.current = playAudio(player, b.audio, { onEnd: said, onFail: () => sayWords(b.speech, b.ids) });
+      },
+      () => {
+        if (mine !== asking.current) return;
+        setPreparing(false);
+        if (canSpeak()) sayShort(picks);
+      },
+    );
   };
 
   const title = (k: TodoSection, n: number) => (
@@ -228,7 +266,7 @@ export function TodoPage() {
   const rows = (list: Todo[], key: TodoSection) => (
     <List animate>
       {list.map((x) => (
-        <TodoRow key={x.id} x={x} now={now} flag={key !== 'top' && key !== 'done' && prioOf(x) === 'high'} speaking={saying === x.id} onOpen={(y) => setOpen({ x: y })} onTick={tick} onDrop={drop} />
+        <TodoRow key={x.id} x={x} now={now} flag={key !== 'top' && key !== 'done' && prioOf(x) === 'high'} speaking={!!lit?.includes(x.id)} onOpen={(y) => setOpen({ x: y })} onTick={tick} onDrop={drop} />
       ))}
     </List>
   );
@@ -241,9 +279,9 @@ export function TodoPage() {
         eyebrow={dayLong(now, lang)}
         right={
           <Group gap="xs" wrap="nowrap">
-            {canSpeak() && (toSay.length > 0 || talking) && (
-              <ActionIcon variant="default" size={40} radius="xl" aria-label={talking ? t('todo.speakStop') : t('todo.speak')} aria-pressed={talking} onClick={sayAll} data-todo-speak>
-                {talking ? <IconPlayerStopFilled size={17} /> : <IconVolume size={21} stroke={1.9} />}
+            {(canSpeak() || aiOn()) && (toSay.length > 0 || talking) && (
+              <ActionIcon variant="default" size={40} radius="xl" aria-label={t('todo.speak')} aria-pressed={talking} aria-busy={preparing || undefined} data-tip={preparing ? t('todo.speakBusy') : talking ? t('todo.speakStop') : undefined} onClick={sayAll} data-todo-speak data-repeat data-preparing={preparing || undefined}>
+                {preparing ? <AiMark size={22} busy /> : talking ? <IconPlayerStopFilled size={17} /> : <IconVolume size={21} stroke={1.9} />}
               </ActionIcon>
             )}
             {can && (

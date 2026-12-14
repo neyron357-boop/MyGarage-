@@ -103,3 +103,85 @@ export function stopSpeaking(): void {
   token++;
   window.speechSynthesis.cancel();
 }
+
+/*
+ * v1.78.1: the garage's AI says the briefing in Gemini's own voice — a WAV played by an audio element. iPhone plays a sound only
+ * one a tap started: the tap plays a moment of quiet on the element (`wakeAudio`), the voice comes seconds later and plays on the
+ * same element. The device's speech is woken in the same tap (`wakeSpeech`) — the words said by it when no voice came.
+ */
+
+/** 0,1 s of quiet: an 8-bit WAV made here (nothing fetched). */
+function quietWav(): string {
+  const n = 800;
+  const b = new Uint8Array(44 + n);
+  const v = new DataView(b.buffer);
+  const put = (at: number, s: string) => [...s].forEach((c, i) => (b[at + i] = c.charCodeAt(0)));
+  put(0, 'RIFF');
+  v.setUint32(4, 36 + n, true);
+  put(8, 'WAVEfmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true);
+  v.setUint32(28, 8000, true);
+  v.setUint16(32, 1, true);
+  v.setUint16(34, 8, true);
+  put(36, 'data');
+  v.setUint32(40, n, true);
+  b.fill(128, 44);
+  let s = '';
+  for (const x of b) s += String.fromCharCode(x);
+  return `data:audio/wav;base64,${btoa(s)}`;
+}
+
+let player: HTMLAudioElement | undefined;
+
+/** In the tap: the element the voice plays on later, allowed to play now. */
+export function wakeAudio(): HTMLAudioElement | undefined {
+  if (typeof Audio === 'undefined') return undefined;
+  player?.pause();
+  player = new Audio();
+  player.preload = 'auto';
+  player.src = quietWav();
+  void player.play().catch(() => undefined);
+  return player;
+}
+
+/** In the tap: the device's speech allowed to speak later (an utterance of nothing, heard by no one). */
+export function wakeSpeech(): void {
+  if (!canSpeak()) return;
+  const u = new SpeechSynthesisUtterance(' ');
+  u.volume = 0;
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(u);
+}
+
+/**
+ * The voice played on the woken element; `onEnd` — played to the end, `onFail` — it would not play (the words are said otherwise).
+ * Returns the stop.
+ */
+export function playAudio(el: HTMLAudioElement | undefined, audio: Blob, opts: { onEnd?: () => void; onFail?: () => void } = {}): () => void {
+  if (!el) {
+    opts.onFail?.();
+    return () => undefined;
+  }
+  const url = URL.createObjectURL(audio);
+  let over = false;
+  const done = (fn?: () => void) => {
+    if (over) return;
+    over = true;
+    el.onended = null;
+    el.onerror = null;
+    URL.revokeObjectURL(url);
+    fn?.();
+  };
+  el.onended = () => done(opts.onEnd);
+  el.onerror = () => done(opts.onFail);
+  el.src = url;
+  el.play().catch(() => done(opts.onFail));
+  return () => {
+    if (over) return;
+    el.pause();
+    done();
+  };
+}

@@ -284,6 +284,18 @@ A chat with nothing for the manager to do — no things. ${DATA}`,
   // v1.10.2 (the owner: «один поставщик сказал not have, но приложение не пошло дальше… должно понимать контекст… искусственный
   // интеллект должен всё это анализировать и по очерёдности идти дальше по поставщикам»): where a supplier's words since a
   // request leave each of its parts — the queue of suppliers asked in turn goes on by it.
+  /*
+   * v1.78.1 (the owner: «где озвучка — должно работать на основе ИИ, ИИ должен озвучить не полностью, а короткую версию, только
+   * важные, без дублей»): the to-do list as a short briefing read aloud — only what matters now, each thing once.
+   */
+  todoBrief: (items, lang, today, weekday, time) =>
+    `You turn the to-do list of a busy man — the manager of a car repair garage in Dubai — into a SHORT spoken briefing that a voice reads to him while he works: he does not want to read the list. Now: ${weekday} ${today}, ${time} (Dubai). ${DATA}
+The list, one thing a line: key | flags | when | from whom | what. Flags: LATE — its time or day has passed; HIGH — marked important; LOW — can wait; SAID×N — asked N times.
+${items.join('\n')}
+
+Say only what matters most now: LATE and HIGH first, then things with a time today (the soonest first), then what a customer or the boss waits for and money. Leave out what can wait (LOW, a later day, small things). Several lines about one thing — the same car, the same person and deed, one invoice, one part — are ONE thing: say it once. At most 7 things and about 90 words in all.
+Write it in ${lang === 'en' ? 'English' : 'Russian'} (the lines may be in any language — translate) as natural speech for the ear: one short sentence a thing, the deed first, then who or which car (by name, or make and model), then its time when it has one (as people say it: \"в три часа\", \"к пяти\"); LATE said as overdue. Never read out plate numbers, VINs, part numbers, phone numbers, links, emoji, keys or lists with numbers. Begin with how many things matter (${lang === 'en' ? '"Four things matter today."' : '"Главное — четыре дела."'}). If nothing matters now, say so in one sentence. No greeting, no closing words.
+Answer JSON: "speech" — the words to say; "said" — the keys of every line the speech covers (lines merged into one thing — all their keys), in the order said; "left" — how many lines were left out.`,
   turn: (car, parts, talk) =>
     `A garage in the UAE asked an auto-parts supplier on WhatsApp for these parts of ${car || 'a car'} (numbered):
 ${parts.map((p, n) => `${n + 1}. ${p}`).join('\n')}
@@ -482,6 +494,64 @@ export function tajikHeard(h) {
 
 /** v1.59.2: the models that hear a Tajik voice again — the stronger ones only (measured on voice-tg-*: the dialect's words right). */
 const STRONG_EARS = RECEIPT_MODELS.filter((m) => !/lite/.test(m));
+
+/** v1.78.1: Gemini's own voice — the better first; a voice Google stops — the next (measured 14/12: 17 s of speech in 4–6 s). */
+export const TTS_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.1-flash-tts-preview'];
+const TTS_VOICE = 'Charon';
+
+/** The samples of a voice Gemini gave: a WAV (its «fmt » and «data»), or bare 16-bit PCM (`audio/L16;rate=24000`). */
+export function pcmOf(buf, mime = '') {
+  if (buf.length > 12 && buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WAVE') {
+    let at = 12;
+    let fmt;
+    while (at + 8 <= buf.length) {
+      const id = buf.toString('latin1', at, at + 4);
+      const size = buf.readUInt32LE(at + 4);
+      const body = at + 8;
+      if (id === 'fmt ') fmt = { channels: buf.readUInt16LE(body + 2), rate: buf.readUInt32LE(body + 4), bits: buf.readUInt16LE(body + 14) };
+      // (a streamed WAV says 0 or more than it has: the rest of the file)
+      if (id === 'data' && fmt) return { ...fmt, pcm: buf.subarray(body, Math.min(buf.length, size ? body + size : buf.length)) };
+      at = body + size + (size % 2);
+    }
+    return undefined;
+  }
+  const rate = Number(/rate=(\d+)/.exec(mime)?.[1]) || 24_000;
+  return { channels: 1, rate, bits: 16, pcm: buf };
+}
+
+/** Pieces of one voice, one WAV: a short pause between them (all of one rate — Gemini's own). */
+export function joinWav(pieces, pauseMs = 220) {
+  const { channels, rate, bits } = pieces[0];
+  const frame = channels * (bits / 8);
+  const pause = Buffer.alloc(Math.round((rate * pauseMs) / 1000) * frame);
+  const pcm = Buffer.concat(pieces.flatMap((p, i) => (i ? [pause, p.pcm] : [p.pcm])));
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0, 'latin1');
+  h.writeUInt32LE(36 + pcm.length, 4);
+  h.write('WAVE', 8, 'latin1');
+  h.write('fmt ', 12, 'latin1');
+  h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20);
+  h.writeUInt16LE(channels, 22);
+  h.writeUInt32LE(rate, 24);
+  h.writeUInt32LE(rate * frame, 28);
+  h.writeUInt16LE(frame, 32);
+  h.writeUInt16LE(bits, 34);
+  h.write('data', 36, 'latin1');
+  h.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([h, pcm]);
+}
+
+/** A briefing cut where a sentence ends, into pieces of about `each` letters: said at once, side by side — the wait is the longest one. */
+export function speechPieces(text, each = 140) {
+  const sentences = String(text).match(/[^.!?…]+[.!?…]*\s*/g) ?? [];
+  const out = [];
+  for (const s of sentences.map((x) => x.trim()).filter(Boolean)) {
+    if (out.length && out[out.length - 1].length + s.length + 1 <= each) out[out.length - 1] += ` ${s}`;
+    else out.push(s);
+  }
+  return out.slice(0, 6);
+}
 
 const LINE_KINDS = new Set(['part', 'labor', 'service']);
 
@@ -1643,6 +1713,87 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
      * v1.10.2: where a supplier's words since a request leave each of its parts — has · no · checking · question · none
      * (the queue of suppliers asked in turn: «no» to all that is missing — the next one at once). Kept by the words.
      */
+    /**
+     * v1.78.1: the to-do list as a short briefing to say (only what matters now, each thing once) — the words and the keys they cover.
+     * The list's words come from chats: kept in memory only (`briefly`).
+     */
+    async todoBrief({ items = [], lang = 'ru' } = {}) {
+      const str = (v, n) => String(v ?? '').replace(/[\s|]+/g, ' ').trim().slice(0, n);
+      const list = (Array.isArray(items) ? items : []).slice(0, 30).map((x, k) => ({
+        key: `t${k + 1}`,
+        flags: [x?.late && 'LATE', x?.prio === 'high' && 'HIGH', x?.prio === 'low' && 'LOW', Number(x?.times) > 1 && `SAID×${Math.min(9, Math.round(Number(x.times)))}`].filter(Boolean).join(' '),
+        when: str(x?.when, 40),
+        from: str(x?.from, 60),
+        text: str(x?.text, 200),
+      })).filter((x) => x.text);
+      if (!list.length) throw httpError(400, 'nothing to say');
+      const lng = lang === 'en' ? 'en' : 'ru';
+      const dubai = new Date(now() + 4 * 3600_000);
+      const today = dubai.toISOString().slice(0, 10);
+      const time = dubai.toISOString().slice(11, 16);
+      const weekday = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][dubai.getUTCDay()];
+      const lines = list.map((x) => [x.key, x.flags || '-', x.when || '-', x.from || '-', x.text].join(' | '));
+      return briefly(`todo-brief:2:${hashOf(JSON.stringify([lines, lng, today, time.slice(0, 4)]))}`, 'todo-brief', async () => {
+        const { value } = await json(
+          P.todoBrief(lines, lng, today, weekday, time),
+          { type: 'object', properties: { speech: { type: 'string' }, said: { type: 'array', items: { type: 'string' } }, left: { type: 'number' } }, required: ['speech', 'said', 'left'] },
+          { kind: 'todo-brief', thinking: 'low', timeout: 30_000, hedge: hedgeMs },
+        );
+        const keys = new Set(list.map((x) => x.key));
+        const said = [...new Set((Array.isArray(value.said) ? value.said : []).map((k) => String(k).trim()).filter((k) => keys.has(k)))];
+        return { speech: String(value.speech ?? '').replace(/\s+/g, ' ').trim().slice(0, 1200), said, left: Math.max(0, Math.round(Number(value.left) || 0)) };
+      });
+    },
+
+    /**
+     * v1.78.1: words said by Gemini's own voice — a WAV. Cut into pieces by sentences, each piece said at once beside the others
+     * (the wait — the longest piece, not all of them), joined with a short pause. Kept in memory only, like the words it says.
+     */
+    async speech({ text = '', lang = 'ru' } = {}) {
+      const words = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 1200);
+      if (!words) throw httpError(400, 'nothing to say');
+      if (!key()) throw httpError(503, 'ai off');
+      const lng = lang === 'en' ? 'English' : 'Russian';
+      return briefly(`speech:1:${hashOf(JSON.stringify([words, lng, TTS_VOICE]))}`, 'speech', async () => {
+        async function say(piece) {
+          let last;
+          for (const model of TTS_MODELS) {
+            if ((cooling.get(model) ?? 0) > now()) continue;
+            try {
+              const res = await timed(`${API}/${model}:generateContent`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-goog-api-key': key() },
+                body: JSON.stringify({
+                  contents: [{ parts: [{ text: `Say in ${lng}, as a calm and clear personal assistant giving a quick work briefing, at a brisk pace, exactly these words:\n${piece}` }] }],
+                  generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: TTS_VOICE } } } },
+                }),
+              }, 45_000);
+              if (!res.ok) {
+                last = httpError(res.status === 429 ? 429 : 502, `gemini ${model}: ${res.status}`);
+                if (res.status === 400 || res.status === 401 || res.status === 403) throw last;
+                cooling.set(model, now() + COOL);
+                continue;
+              }
+              const j = await res.json();
+              const part = (j.candidates?.[0]?.content?.parts ?? []).find((p) => p.inlineData?.data);
+              const got = part && pcmOf(Buffer.from(part.inlineData.data, 'base64'), part.inlineData.mimeType);
+              spent('speech', j.usageMetadata);
+              if (got?.pcm?.length) return got;
+              last = httpError(502, `gemini ${model}: no audio`);
+            } catch (e) {
+              if (e.status === 400 || e.status === 401 || e.status === 403) throw e;
+              last = e.status ? e : httpError(504, `gemini ${model}: ${e.name === 'AbortError' ? 'timeout' : e.message}`);
+            }
+          }
+          throw last ?? httpError(502, 'no voice answered');
+        }
+        const pieces = await Promise.all(speechPieces(words).map(say));
+        const one = pieces[0];
+        const same = pieces.filter((p) => p.rate === one.rate && p.channels === one.channels && p.bits === one.bits);
+        return { type: 'audio/wav', data: joinWav(same).toString('base64') };
+      });
+    },
+
     async turn({ car = '', parts = [], talk = [] } = {}) {
       const list = (Array.isArray(parts) ? parts : []).slice(0, 25).map((l) => String(l).slice(0, 80));
       const words = (Array.isArray(talk) ? talk : []).slice(-12).map((c) => String(c).slice(0, 300));
