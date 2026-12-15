@@ -14,6 +14,7 @@ export const en: typeof ru = {
     aiSound: 'AI sound',
     uiSound: 'Interface sounds',
     linesRec: 'Record while adding lines',
+    zamAlive: 'Zam’s expressions',
     hapticsNeedsIos: 'Tap feedback in iPhone web apps needs iOS 18 (this iPhone runs iOS {{version}}).',
   },
   lang: { ru: 'Русский', en: 'English' },

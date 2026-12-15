@@ -2670,12 +2670,17 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
 }
 
 /* ---------- «Зам» (v1.82, features/zam) ---------- */
-/* The assistant: a hex nut of flat steel with a dark face in its hole (no glow, no gradient — DESIGN.md); only its eyes say
-   something — white, amber when a thing is late. Its moves are short transitions set by hand (ZamFace.tsx). */
+/* The assistant: a hex nut of flat steel with a dark face in its hole (no glow, no gradient — DESIGN.md); its eyes, lids, mouth and
+   head say something — white, amber when a thing is late. Its moves are short transitions set by hand (ZamFace.tsx, zamMimic.ts —
+   v1.84, «живым… с постоянными мимиками»): no endless animation here. */
 .zam-face {
   display: block;
   flex: none;
   overflow: visible;
+  color: #ffffff;
+}
+.zam-face[data-mood='alert'] {
+  color: #ffb340;
 }
 .zam-nut {
   fill: #a3a9b1;
@@ -2695,31 +2700,142 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
 .zam-hole {
   fill: #1c1c1e;
 }
-.zam-eyes {
-  fill: #ffffff;
+/* Each part's transition is its `--zt` (not inherited): the system's «less motion» does not stop the face, its own switch does
+   (`data-alive`, «Оформление → Мимика Зама» — the owner's word; the garage's PC has Windows' animations off and the face stood dead). */
+@property --zt {
+  syntax: '*';
+  inherits: false;
+}
+.zam-face * {
+  transition: var(--zt, none);
+}
+.zam-face:not([data-alive]) * {
+  --zt: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .zam-face[data-alive] * {
+    transition: var(--zt, none) !important;
+  }
+}
+/* The whole of it breathes (a big face), the head tilts and hops a little past its place, the eyes dart. */
+.zf-float {
+  --zt: transform 1.7s cubic-bezier(0.45, 0, 0.55, 1);
+}
+.zam-face[data-mood='sleep'] .zf-float {
+  --zt: transform 2.5s cubic-bezier(0.45, 0, 0.55, 1);
+}
+.zf-head {
+  transform-origin: 32px 32px;
+  --zt: transform 420ms cubic-bezier(0.34, 1.32, 0.64, 1);
+}
+.zf-gaze {
+  --zt: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.zf-eyes {
+  --zt: transform 240ms var(--ease-out), opacity 120ms linear;
+}
+.zam-face[data-talking] .zf-eyes {
+  transform: translateY(-2.4px);
+}
+.zam-face[data-shut] .zf-eyes {
+  opacity: 0;
+}
+/* An eye: grows and squeezes about its middle; the blink inside it; its lids — of the screen's dark, cut to the eye. */
+.zf-eye {
+  --zt: transform 300ms cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+.zf-eye-l,
+.zf-blink-l {
+  transform-origin: 24.7px 31.3px;
+}
+.zf-eye-r,
+.zf-blink-r {
+  transform-origin: 39.3px 31.3px;
+}
+.zf-blink {
+  --zt: transform 80ms ease-out;
+}
+.zf-ball {
+  fill: currentColor;
+}
+.zf-lid,
+.zf-low {
+  fill: #1c1c1e;
+  --zt: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.zf-lid {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+/* Eyes shut: asleep — two lines down; laughing — two arcs up. */
+.zf-shut {
+  opacity: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  --zt: opacity 120ms linear;
+}
+.zam-face[data-shut='sleep'] .zf-shut-sleep,
+.zam-face[data-shut='laugh'] .zf-shut-laugh {
+  opacity: 1;
+}
+/* The mouth: a smile, a laugh, an «o», a line — one at a time, it springs out of its middle. */
+.zf-m {
+  opacity: 0;
+  transform: scale(0.3);
   transform-box: fill-box;
   transform-origin: center;
-  transition: transform 90ms ease-out;
+  --zt: opacity 140ms linear, transform 260ms cubic-bezier(0.34, 1.4, 0.64, 1);
 }
-.zam-face[data-mood='alert'] .zam-eyes {
-  fill: #ffb340;
-}
-.zam-gaze {
-  transition: transform 260ms var(--ease-ios);
-}
-.zam-arcs path,
-.zam-smile {
+.zf-m-smile,
+.zf-m-flat {
   fill: none;
-  stroke: #ffffff;
+  stroke: currentColor;
   stroke-width: 3.4;
   stroke-linecap: round;
 }
+.zf-m-flat {
+  stroke-width: 3;
+}
+.zf-m-grin,
+.zf-m-o {
+  fill: currentColor;
+}
+.zam-face[data-mouth='smile'] .zf-m-smile,
+.zam-face[data-mouth='grin'] .zf-m-grin,
+.zam-face[data-mouth='o'] .zf-m-o,
+.zam-face[data-mouth='flat'] .zf-m-flat {
+  opacity: 1;
+  transform: none;
+}
+.zam-face[data-talking] .zf-m {
+  opacity: 0;
+  transform: scale(0.3);
+}
 .zam-mouth {
-  fill: #ffffff;
+  fill: currentColor;
   transform: scaleY(0.25);
   transform-box: fill-box;
   transform-origin: center;
-  transition: transform 100ms ease-out;
+  --zt: transform 100ms ease-out;
+}
+/* Asleep, a big face lets a «z» go now and then (a short animation of its own, ZamFace.tsx). */
+.zf-z {
+  fill: none;
+  stroke: var(--app-label-2);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+/* A big face can be touched: it laughs. */
+.zam-face[data-stage] {
+  cursor: default;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 /* In the corner of the tab bar's screens: before the title, with how many it has not said yet. */
 .zam-corner {
@@ -3236,10 +3352,7 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
 }
 @media (prefers-reduced-motion: reduce) {
   .zam-says,
-  .zam-page,
-  .zam-eyes,
-  .zam-gaze,
-  .zam-mouth {
+  .zam-page {
     animation: none;
     transition: none;
   }

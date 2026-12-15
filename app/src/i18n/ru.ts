@@ -14,6 +14,8 @@ export const ru = {
     uiSound: 'Звуки интерфейса',
     // v1.62: the talk recorded while «Добавить позицию» is open — this device.
     linesRec: 'Запись при добавлении позиций',
+    // v1.84: «Зам»'s face alive — this device.
+    zamAlive: 'Мимика Зама',
     hapticsNeedsIos: 'Отклик на нажатия в веб-приложениях iPhone работает с iOS 18 (у вас iOS {{version}}).',
   },
   lang: { ru: 'Русский', en: 'English' },

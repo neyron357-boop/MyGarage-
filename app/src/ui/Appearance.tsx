@@ -12,6 +12,7 @@ import { setSoundEnabled, setUiSoundEnabled, soundEnabled, subscribeSound, uiSou
 import { useLang, usePhone } from './hooks';
 import { ACCENTS, ACCENT_COLOR, setAccent, useAccent } from './accent';
 import { setSchemePref, useSchemePref } from './scheme';
+import { setZamAlive, subscribeZamAlive, zamAlive } from './zamAlive';
 
 function useAppearance() {
   const { t } = useTranslation();
@@ -81,6 +82,7 @@ export function AppearanceRows() {
   const sound = useSyncExternalStore(subscribeSound, soundEnabled);
   const uiSound = useSyncExternalStore(subscribeSound, uiSoundEnabled);
   const linesRec = useSyncExternalStore(subscribeLinesRec, linesRecOn);
+  const alive = useSyncExternalStore(subscribeZamAlive, zamAlive);
   const ios = iosVersion();
   // An iPhone older than iOS 18 has no haptics for web apps at all: say so instead of a dead switch.
   // No explaining what a switch does; only why it is missing on an old iPhone.
@@ -105,6 +107,10 @@ export function AppearanceRows() {
       {/* The AI's sound when it has finished with a result (v0.52) — this device. */}
       <FormRow label={t('app.aiSound')}>
         <Switch checked={sound} onChange={(e) => setSoundEnabled(e.currentTarget.checked)} aria-label={t('app.aiSound')} data-ai-sound />
+      </FormRow>
+      {/* v1.84: «Зам»'s face alive (the owner's note №63) — it does not ask the system's «less motion»; this stops it. This device. */}
+      <FormRow label={t('app.zamAlive')}>
+        <Switch checked={alive} onChange={(e) => setZamAlive(e.currentTarget.checked)} aria-label={t('app.zamAlive')} data-zam-alive />
       </FormRow>
       {/* v1.62: the talk recorded while lines are added (a voice note of the job, for a dispute) — this device. */}
       {canRecord() && (
