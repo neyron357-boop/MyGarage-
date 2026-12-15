@@ -1168,6 +1168,13 @@ export interface OrderItem {
    */
   followAi?: { name: string; needs: ('align' | 'skimFront' | 'skimRear' | 'acGas')[] };
   /**
+   * v1.80 (the owner's notes #57, #58): put by the garage's AI off a photo of a group (services/groupPhotos.ts) — `oil`: the work
+   * group's photo of the new oil at the car (the line, its description — the oil's litres and grade); `wash`: the wash's photo of the
+   * washed car and its price (the price and the cost it put, `fils`). Which chat and message; the description it wrote. While the
+   * line's description and price are these, a newer photo of the same may put them right; changed by hand — the person's.
+   */
+  fromPhoto?: { kind: 'oil' | 'wash'; chat: string; msg: string; at: string; detail?: string; fils?: number };
+  /**
    * v1.18: put on the job by the import of a contractor's invoices (domain/contractorImport.ts): which paper (`key` — the
    * contractor and its number: the same paper is not put on twice), its number and day as printed.
    */

@@ -74,6 +74,7 @@ import { useSheetSwipe } from './ui/sheetSwipe';
 import { PhoneStack, useScreenTitle, useViewportSync } from './ui/stack';
 import { DeskContext, DeskKeys, DeskMenu, DeskPaneContext, MOD_KEY, OWN_ARROWS, deskPage, deskScreenKey, setActivePane, sheetOpen, useDeskShell, useDeskWheel, type DeskPaneInfo } from './ui/desk';
 import { DeskTips } from './ui/deskTips';
+import { SelectionTranslate } from './ui/SelectionTranslate';
 import { bornAt, closeTab, DeskTabContext, deskTabs, focusTab, MAIN_TAB, moveTab, noteTab, openTab, scrollOfTab, useDeskTab, useDeskTabs, type DeskTab } from './ui/deskTabs';
 import { clampTwinAt, closeTwin, forgetTwins, halfKey, handTwin, keepTwinPath, openBeside, openTwin, setTwinAt, twinNow, useHalfGo, useTwin, useTwinAt, whereIs } from './ui/deskTwin';
 import { DeskPalette } from './features/search/DeskPalette';
@@ -970,6 +971,8 @@ function DesktopShell() {
         </main>
         <DeskTips />
         <DeskRouteMenu />
+        {/* v1.80 (note #59): text selected anywhere, right-clicked — copied or put into Russian */}
+        <SelectionTranslate />
         <PwaUpdater />
         <UnsavedGuard />
       </div>

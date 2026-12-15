@@ -114,6 +114,13 @@ describe('v1.79: which product and how much (planJob)', () => {
     const only = planJob([change], { vehicleId: 'v3' }, [classic], []);
     expect(only.find((u) => u.role === 'engineOil')).toMatchObject({ id: 'CLASSIC', from: 'only' });
   });
+  it('v1.80: the description off the oil\'s photo («4LTR 5W30») — its grade picks the oil, its litres are the line\'s', () => {
+    const photo = line('CHANGE OIL & FILTER (10K KILOMETERS)', { detail: '4LTR 5W30' });
+    const plan = planJob([photo], { vehicleId: 'v3' }, [ultra, classic, filterA], []);
+    expect(plan.find((u) => u.role === 'engineOil')).toMatchObject({ id: 'ULTRA', qty: 4, litres: 'line' });
+    // the filter is still the car's (none made for a car not known)
+    expect(plan.find((u) => u.role === 'oilFilter')).toMatchObject({ from: 'none' });
+  });
   it('two oils and nothing known — none: the manager picks at «Готово»', () => {
     const plan = planJob([change], { vehicleId: 'v3' }, [ultra, classic], []);
     expect(plan.find((u) => u.role === 'engineOil')).toMatchObject({ from: 'none' });

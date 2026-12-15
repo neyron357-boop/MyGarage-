@@ -108,6 +108,8 @@ export function WaAutoPage() {
           <On label={t('wa.auto.mechanics')} value={s.work.mechanics} onChange={(v) => save('work', { mechanics: v })} mark="work-mechanics" />
           {/* v1.12: the group's talk read by the AI into the jobs' notes */}
           <On label={t('wa.auto.workNotes')} value={s.work.notes} onChange={(v) => save('work', { notes: v })} mark="work-notes" />
+          {/* v1.80 (note #57): the mechanics' photos of the new oil — the oil change on the car's job */}
+          <On label={t('wa.auto.workPhotos')} value={s.work.photos} onChange={(v) => save('work', { photos: v })} mark="work-photos" />
           {langChips('work', s.work.lang)}
         </RowGroup>
 
@@ -187,6 +189,8 @@ export function WaAutoPage() {
             <TextInput variant="unstyled" defaultValue={s.wash.caption} onBlur={(e) => save('wash', { caption: e.currentTarget.value.trim() || 'CAR WASH' })} aria-label={t('wa.auto.caption')} styles={{ input: { textAlign: 'right' } }} data-wa-auto="wash-caption" />
           </FormRow>
           <On label={t('wa.auto.plate')} value={s.wash.plate} onChange={(v) => save('wash', { plate: v })} mark="wash-plate" />
+          {/* v1.80 (note #58): the wash's photos and prices — the wash on the car's job at its price */}
+          <On label={t('wa.auto.washRead')} value={s.wash.read} onChange={(v) => save('wash', { read: v })} mark="wash-read" />
         </RowGroup>
 
         {/* Suppliers */}

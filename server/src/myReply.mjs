@@ -158,6 +158,27 @@ export function talkOf(rows, { heard = {}, group = false } = {}) {
 const HALF_HOUR = 30 * 60_000;
 
 /**
+ * v1.80 (note #60): who spoke last and how long ago, said plainly — the AI weighs a follow-up by it («his last message 09:41, 3 h ago;
+ * nothing from them since»).
+ */
+export function lastWord(rows, at = Date.now()) {
+  const ms = (Array.isArray(rows) ? rows : []).filter(usable).sort((a, b) => a.t - b.t);
+  if (!ms.length) return '';
+  const ago = (t) => {
+    const min = Math.max(0, Math.round((at - t) / 60_000));
+    return min < 60 ? `${min} min ago` : min < 48 * 60 ? `${Math.round(min / 60)} h ago` : `${Math.round(min / 1440)} days ago`;
+  };
+  const end = ms.at(-1);
+  if (end.me) {
+    const theirs = ms.filter((m) => !m.me).at(-1);
+    return `his last message ${dubai(end.t)}, ${ago(end.t)}; nothing from them since${theirs ? ` (their last: ${dubai(theirs.t)}, ${ago(theirs.t)})` : ''}`;
+  }
+  const mine = ms.filter((m) => m.me).at(-1);
+  const after = ms.filter((m) => !m.me && (!mine || m.t > mine.t)).length;
+  return `they wrote last: ${dubai(end.t)}, ${ago(end.t)} — ${after} message(s) of theirs since ${mine ? `his last (${dubai(mine.t)})` : 'the start'}`;
+}
+
+/**
  * The server's part: read the chat and the chats like it from WhatsApp Web, hear their last voice message, ask the AI, check its
  * numbers. `wa` — the bridge (`messagesOf`, `historyOf`, `mediaBytes`), `ai` — the garage's AI (`mine`, `voice`).
  */
@@ -219,11 +240,12 @@ export function createMyReply({ wa, ai, dataDir, now = () => Date.now(), log = (
      * The reply he would send in `chat` now: `{ variants: [{ messages }], lang }`. `like` — chats of the same kind (the app picks
      * them), `facts` — what the garage knows, `kind`/`who` — what the chat is, `avoid` — replies shown already («Ещё»).
      */
-    async write({ chat, like = [], facts = [], kind = '', who = '', avoid = [] } = {}) {
+    async write({ chat, like = [], facts = [], kind = '', who = '', avoid = [], force = false, ui = 'ru' } = {}) {
       if (!wa?.historyOf || !wa?.messagesOf) throw httpError(503, 'whatsapp is off');
       const id = String(chat ?? '');
       if (!/^[\w.-]+@(c\.us|g\.us|lid)$/.test(id)) throw httpError(400, 'no chat');
-      const recent = (await wa.messagesOf(id, 40)).filter(usable);
+      // v1.80 (note #60): more of the chat read — what was asked and promised a while ago too
+      const recent = (await wa.messagesOf(id, 60)).filter(usable);
       if (!recent.length) throw httpError(400, 'nothing to answer');
       const group = id.endsWith('@g.us');
       // Their last voice messages since his last word (two at most, three minutes each at most): heard, in their own words.
@@ -241,16 +263,16 @@ export function createMyReply({ wa, ai, dataDir, now = () => Date.now(), log = (
           }
         }),
       );
-      const talk = talkOf(recent.slice(-30), { heard, group });
+      const talk = talkOf(recent.slice(-50), { heard, group });
       const said = recent.filter((m) => !m.me && m.t > lastMine).map((m) => wordsOf(m, heard[m.id])).join(' ') || recent.filter((m) => !m.me).slice(-2).map((m) => wordsOf(m, heard[m.id])).join(' ');
       const others = [...new Set((Array.isArray(like) ? like : []).map(String).filter((c) => c && c !== id))].slice(0, 24);
       const [same, like2] = await Promise.all([pairsFor(id, 400).catch(() => []), likePairs(others, bank.size ? 4000 : 7000)]);
-      // The talk now is not an example of itself: his answers in the last 30 messages are in the talk already.
-      const since = recent.slice(-30)[0]?.t ?? 0;
+      // The talk now is not an example of itself: his answers in the last 50 messages are in the talk already.
+      const since = recent.slice(-50)[0]?.t ?? 0;
       const ex = pickExamples({ same: same.filter((p) => p.t < since), like: like2, now: said });
-      const fs2 = (Array.isArray(facts) ? facts : []).slice(0, 40).map((x) => String(x).replace(/\s+/g, ' ').trim().slice(0, 300)).filter(Boolean);
       const shown = (Array.isArray(avoid) ? avoid : []).slice(0, 6).map((v) => (Array.isArray(v) ? v : [v]).map(String).join(' / ').slice(0, 300));
-      const r = await ai.mine({ portrait: portrait(), kind: String(kind).slice(0, 40), who: String(who).slice(0, 80), facts: fs2, talk, own: ex.own, others: ex.others, avoid: shown, now: dubai(now()) });
+      const fs2 = (Array.isArray(facts) ? facts : []).slice(0, 60).map((x) => String(x).replace(/\s+/g, ' ').trim().slice(0, 600)).filter(Boolean);
+      const r = await ai.mine({ portrait: portrait(), kind: String(kind).slice(0, 40), who: String(who).slice(0, 80), facts: fs2, talk, own: ex.own, others: ex.others, avoid: shown, now: dubai(now()), last: lastWord(recent, now()), force: !!force, ui: ui === 'en' ? 'en' : 'ru' });
       // Numbers it may write: the facts' and the chat's own words (not the talk's times — «14:05» is not a time to promise).
       const allowed = allowedNumbers(fs2, recent.map((m) => wordsOf(m, heard[m.id])), String(who));
       let dropped = 0;
@@ -262,7 +284,7 @@ export function createMyReply({ wa, ai, dataDir, now = () => Date.now(), log = (
         })
         .filter((v) => v.messages.length);
       if (dropped) log(`my reply: ${dropped} message(s) with a number not in the facts dropped`);
-      return { variants, lang: r.lang, examples: ex.own.length + ex.others.length, by: r.by };
+      return { variants, lang: r.lang, need: r.need, why: r.why, examples: ex.own.length + ex.others.length, by: r.by };
     },
   };
 }

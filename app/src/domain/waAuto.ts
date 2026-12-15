@@ -32,6 +32,8 @@ export interface WaAuto {
     mechanics: boolean;
     /** v1.12: the group's talk read by the AI into the jobs' notes (and the garage's). */
     notes: boolean;
+    /** v1.80 (the owner's note #57): the mechanics' photos of the new oil at a car — the oil change on the car's job (services/groupPhotos.ts). */
+    photos: boolean;
   };
   /** A company's own group (the group is the customer's: `Customer.waGroup`): a report of the visit, one tap — no prices. */
   client: {
@@ -88,6 +90,8 @@ export interface WaAuto {
     words: string[];
     caption: string;
     plate: boolean;
+    /** v1.80 (the owner's note #58): the wash's photos and prices read — the wash on the car's job at its price (services/groupPhotos.ts). */
+    read: boolean;
   };
   /** Requests to suppliers and their answers. */
   ask: {
@@ -121,12 +125,12 @@ export const WASH_WORDS = ['CAR WASH', 'WASH', 'WASHING', 'МОЙКА'];
 export const ASK_V = 2;
 
 export const WA_AUTO: WaAuto = {
-  work: { on: true, lang: 'en', checkin: false, agreed: true, done: false, complaint: true, lines: true, mechanics: true, notes: true },
+  work: { on: true, lang: 'en', checkin: false, agreed: true, done: false, complaint: true, lines: true, mechanics: true, notes: true, photos: true },
   client: { on: true, lang: 'en', driver: true, mileage: true, lines: true, complaint: false, photos: 1, done: false },
   chats: { notes: true },
   todo: { on: true, personal: true, groups: true },
   boss: { on: true, lang: 'en', estimate: true, invoice: true, payment: true, income: true, expense: true, pdf: true, photo: true, daily: true },
-  wash: { on: true, words: WASH_WORDS, caption: 'CAR WASH', plate: false },
+  wash: { on: true, words: WASH_WORDS, caption: 'CAR WASH', plate: false, read: true },
   ask: { gapSec: 8, max: 15, read: true, prices: 'cost', vat: 'net', prefer: 'oem', turnMin: 20, noDays: 7, v: ASK_V },
 };
 

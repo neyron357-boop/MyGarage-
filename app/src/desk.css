@@ -3735,6 +3735,51 @@ html.desk[data-mantine-color-scheme='dark'] .mantine-Menu-dropdown {
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.5), 0 0 0 0.5px rgb(255 255 255 / 0.12);
 }
 
+/* v1.80 (note #59): text selected, right-clicked — its Russian in a card at the pointer (ui/SelectionTranslate.tsx); as a menu: solid,
+   a shadow, no glass. */
+html.desk .sel-tr {
+  position: fixed;
+  z-index: 410;
+  max-height: 50vh;
+  overflow: auto;
+  border-radius: 12px;
+  background: var(--app-card);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.16), 0 2px 6px rgb(0 0 0 / 0.08), 0 0 0 0.5px var(--app-hairline);
+  padding: 8px 12px 12px;
+}
+html.desk[data-mantine-color-scheme='dark'] .sel-tr {
+  background: var(--app-soft);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5), 0 0 0 0.5px rgb(255 255 255 / 0.12);
+}
+html.desk .sel-tr-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--app-label-2);
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+html.desk .sel-tr-title {
+  flex: 1;
+}
+html.desk .sel-tr-body {
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+html.desk .sel-tr-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--app-label-2);
+}
+html.desk .sel-tr-failed {
+  color: var(--app-label-2);
+}
+
 /* Л2 — the zoom capsule at the PDF's foot no longer covers the last page's words: room under it. */
 html.desk .pdfv-pages {
   padding-bottom: calc(84px + env(safe-area-inset-bottom));

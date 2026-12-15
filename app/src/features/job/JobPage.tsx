@@ -836,7 +836,7 @@ async function answerOne(i: OrderItem, decision: 'approve' | 'decline', t: TFunc
  * A figure the app set itself (v1.18.9, stress audit И5): one mark for all — the quantity read off the name, a supplier's answer's
  * cost, the history's cost or labour price; its words say from where (the title says more). Gone once a person types the figure.
  */
-function AppSet({ from, title, ai, children }: { from: 'name' | 'reply' | 'history'; title: string; /** Read by the garage's AI (v1.54, С8 · П4): its spark instead of the wand. */ ai?: boolean; children: ReactNode }) {
+function AppSet({ from, title, ai, children }: { from: 'name' | 'reply' | 'history' | 'photo'; title: string; /** Read by the garage's AI (v1.54, С8 · П4): its spark instead of the wand. */ ai?: boolean; children: ReactNode }) {
   return (
     <span className="app-set" data-app-set={from} data-ai={ai || undefined} title={title}>
       {ai ? <AiMark size={13} /> : <IconWand size={13} stroke={2.2} aria-hidden />}
@@ -1041,6 +1041,14 @@ const JobLine = memo(function JobLine({
       <AppSet key="svc-history" from="history" title={t('appSet.svcTitle')}>
         <span className="svc-history" data-svc-history={i.histPrice.from}>
           {svcFromWords(i.histPrice, t)}
+        </span>
+      </AppSet>
+    ),
+    // v1.80 (notes #57, #58): put off a group's photo by the garage's AI — the oil's description, the wash's price; while they are its own.
+    i.fromPhoto && (i.fromPhoto.kind === 'oil' ? !!i.fromPhoto.detail && i.detail === i.fromPhoto.detail : i.fromPhoto.fils === i.unitPriceFils || i.fromPhoto.fils === i.costPriceFils) && (
+      <AppSet key="photo" from="photo" title={t(i.fromPhoto.kind === 'oil' ? 'appSet.photoOil' : 'appSet.photoWash')} ai>
+        <span className="line-photo" data-from-photo={i.fromPhoto.kind}>
+          {t('appSet.photo', { time: dubaiTime(i.fromPhoto.at) })}
         </span>
       </AppSet>
     ),

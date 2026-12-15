@@ -1,6 +1,7 @@
 import { startWaReplies } from './waAsk';
 import { startAskTurns } from './askTurns';
 import { startWorkNotes } from './workNotes';
+import { startGroupPhotos } from './groupPhotos';
 import { startClientNotes } from './clientNotes';
 import { startTodoWatch } from './todoWatch';
 import { startCustomerWaiting } from './customerWaiting';
@@ -39,6 +40,8 @@ export function startWaAsk() {
   startAskTurns();
   // v1.12: the work group's talk into the jobs' notes (the garage's own too)
   startWorkNotes();
+  // v1.80 (notes #57, #58): the work group's oil photos and the wash's prices — onto the cars' jobs
+  startGroupPhotos();
   // v1.14: the customers' chats — what matters in them into their jobs' notes
   startClientNotes();
   // v1.49 (AI audit Н11): a customer's question nobody answered — a thing of «Сегодня»

@@ -1669,12 +1669,18 @@ export const en: typeof ru = {
     monthInvoices: 'Invoices of the month',
   },
   // v0.70: a part's name asks for more than its quantity («LEFT & RIGHT» × 1).
+  // v1.80 (note #59): text selected on a PC, right-clicked — into Russian.
+  selTr: { menu: 'Selected text', title: 'In Russian', failed: 'Could not translate — try again' },
   appSet: { name: 'The quantity — from the name', reply: 'The cost — from a supplier answer', history: 'From the garage history', costHistory: 'cost by history',
     // v1.73: a service price put by the history — which car’s and when.
     svcTitle: 'The service price by the history: this car, the customer’s cars of the same model, the same model, cars of the same kind. Type your own — the mark goes',
     svcCar: 'as before · {{day}}',
     svcCustomer: 'as their {{car}} · {{day}}',
     svcOther: 'as a {{car}} · {{day}}',
+    // v1.80: a line off a group's photo — the mechanics' oil, the wash's price.
+    photo: 'from the group’s photo · {{time}}',
+    photoOil: 'The garage’s AI read the oil’s photo in the work group: the line and its description. Change it — the mark goes',
+    photoWash: 'The garage’s AI read the wash’s photo and price in its group. Change the price — the mark goes',
   },
   qty: {
     byName: '×{{n}} · from the name',
@@ -2554,9 +2560,15 @@ export const en: typeof ru = {
       edit: 'Edit',
       sendN: 'Send · {{n}}',
       none: 'Couldn’t draft a reply — please write it yourself',
+      // v1.80 (note #60): the AI read the chat — no reply is needed now: why; one anyway.
+      notNeeded: 'No reply needed now',
+      anyway: 'Suggest one anyway',
     },
     // Audit 27/11: a message in the manager's language; a voice message in words.
     translate: 'Translate',
+    // v1.80 (note #59): any message (ours too), the part selected — into Russian.
+    translateRu: 'Translate to Russian',
+    translateRuPart: 'Selected — to Russian',
     voiceText: 'Text',
     translating: 'Translating…',
     voiceTextBusy: 'Listening…',
@@ -2945,6 +2957,9 @@ export const en: typeof ru = {
       suppliersNote: 'The request goes to each chosen supplier in turn. Replies are read automatically — prices are added to the lines as offers.',
       gap: 'Pause',
       workNotes: 'The group’s talk — into the jobs’ notes (AI)',
+      // v1.80 (notes #57, #58)
+      workPhotos: 'Oil photos — onto the car’s job (AI)',
+      washRead: 'The wash’s photos and prices — onto the car’s job (AI)',
       turnMin: 'In turn — wait for an answer',
       noDays: 'Remember “out of stock”',
       noDaysOff: 'No',
@@ -3673,6 +3688,11 @@ export const en: typeof ru = {
     // v1.78: the talk recorded while lines were added held no words — taken off.
     heardNone: 'A recording with no words removed',
     heardUnclear: 'An unclear recording removed',
+    // v1.80 (notes #57, #58): a group's photo made into a job's line — the work group's oil, the wash's price.
+    oilTitle: 'Oil from the group’s photo',
+    oilMade: 'A job from the oil photo',
+    washTitle: 'A wash from the group’s photo',
+    photoLate: 'The invoice is out — not added',
     checkTitle: 'Photo or VIN?',
     checkPill: 'Photo ≠ VIN',
     byPhotoShort: 'Photo',

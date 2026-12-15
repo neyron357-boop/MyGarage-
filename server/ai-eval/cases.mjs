@@ -194,6 +194,63 @@ export const CASES = [
     run: (ai) => ai.warranty({ image: media('warranty-1.jpg') }),
     check: (r) => is(r.isCard && /WX-?4471-?209/i.test(r.code) && /54321/.test(r.plate) && r.months === 18 && /12[/.-]12[/.-](20)?26/.test(r.date), `${r.code} · ${r.plate} · ${r.months} · ${r.date}`),
   },
+  // — v1.80 (notes #57, #58): the groups' photos (oil, wash) —
+  {
+    kind: 'oil',
+    id: 'oil-can-plate',
+    run: (ai) => ai.groupPhotos({ kind: 'oil', pieces: [{ key: 'p1', words: [] }], images: [{ ...media('oil-1.jpg'), label: 'p1' }] }),
+    check: (r) => {
+      const p = r.photos?.[0] ?? {};
+      return is(p.oil === 'engine' && p.plate?.emirate === 'DXB' && up(p.plate?.code) === 'Q' && p.plate?.number === '54321' && /5W-?30/i.test(p.grade) && p.litres === 4 && p.filter === true, JSON.stringify(p));
+    },
+  },
+  {
+    kind: 'wash',
+    id: 'wash-price-corrected',
+    // the wash's words (made up): «full wash», 35, the garage asks why, the wash says 30
+    run: (ai) => ai.groupPhotos({ kind: 'wash', pieces: [{ key: 'p1', words: ['W: فل وش', 'W: 35', 'G: Bro why all 35 (a reply to this photo)', 'W: 30 (a reply to this photo)'] }], images: [{ ...media('wash-1.jpg'), label: 'p1' }] }),
+    check: (r) => {
+      const p = r.photos?.[0] ?? {};
+      return is(p.car && p.plate?.emirate === 'SHJ' && p.plate?.number === '4455' && p.price === 30 && /FULL/.test(up(p.wash)), JSON.stringify(p));
+    },
+  },
+  {
+    kind: 'wash',
+    id: 'wash-other-car-price',
+    // a number about another car or a month's total is not this car's price
+    run: (ai) => ai.groupPhotos({ kind: 'wash', pieces: [{ key: 'p1', words: ['W: بدي', 'W: last month total 1450 for 38 cars'] }], images: [{ ...media('wash-1.jpg'), label: 'p1' }] }),
+    check: (r) => {
+      const p = r.photos?.[0] ?? {};
+      return is(p.car && p.price === 0, JSON.stringify(p));
+    },
+  },
+  // — v1.80 (note #60): «Ответ как я» understands first — nothing new to say is no message; a push, news, a question — a reply, never his words again —
+  {
+    kind: 'mine',
+    id: 'mine-said-already',
+    // a company's driver asked; M answered three minutes ago; nothing new since (made up)
+    run: (ai) => ai.mine({ kind: "a company customer's driver", facts: ['Job №570: Mercedes GLE', 'State: the work is in progress — since 15/12 08:00', 'Its lines: GEAR OIL PAN GASKET — agreed (the part is ordered 15/12 08:30, expected 15/12/2026)'], talk: ['15/12 08:18 T: Good morning bro', '15/12 08:19 T: Today finish Mercedes?', '15/12 09:43 M: Good morning', '15/12 09:43 M: parts today coming', '15/12 09:43 M: will finish today once we received parts'], own: [], others: [], now: '15/12 09:46', last: 'his last message 15/12 09:43, 3 min ago; nothing from them since (their last: 15/12 08:19, 1 h ago)' }),
+    check: (r) => is(r.need === 'none' && !r.variants.length && !!r.why, JSON.stringify({ need: r.need, why: r.why, v: r.variants })),
+  },
+  {
+    kind: 'mine',
+    id: 'mine-they-pushed',
+    run: (ai) => ai.mine({ kind: "a company customer's driver", facts: ['Job №570: Mercedes GLE', 'State: the work is in progress — since 15/12 08:00', 'Its lines: GEAR OIL PAN GASKET — agreed (the part is ordered 15/12 08:30, expected 15/12/2026)'], talk: ['15/12 08:19 T: Today finish Mercedes?', '15/12 09:43 M: parts today coming', '15/12 09:43 M: will finish today once we received parts', '15/12 09:47 T: Make it fast pls', '15/12 09:47 T: Boss always asking'], own: [], others: [], now: '15/12 09:48', last: 'they wrote last: 15/12 09:47, 1 min ago — 2 message(s) of theirs since his last (15/12 09:43)' }),
+    check: (r) => {
+      const said = (r.variants ?? []).flatMap((v) => v.messages).map((m) => m.toLowerCase().trim());
+      return is(r.need === 'reply' && said.length > 0 && !said.includes('will finish today once we received parts') && !said.includes('parts today coming'), JSON.stringify({ need: r.need, v: r.variants }));
+    },
+  },
+  {
+    kind: 'mine',
+    id: 'mine-news-since',
+    // M said he would tell them when the part comes; since then the part came and the work is done — news to tell
+    run: (ai) => ai.mine({ kind: 'a customer of the garage', who: 'Sample Customer', facts: ['Job №412: Toyota Camry 2019, Dubai A 12345', 'State: the work is done and invoiced, the car is ready — waiting for the payment — since 15/12 11:30', 'Its lines: FRONT BRAKE PADS — done, 189.00 AED with VAT (the part came 15/12 09:10, done 15/12 11:20)', 'Invoice INV-2026-412: 189.00 AED with VAT; still to pay 189.00 AED'], talk: ['14/12 17:02 T: when my car ready?', '14/12 17:05 M: Tomorrow brother', '14/12 17:05 M: once parts come i will tell you'], own: [], others: [], now: '15/12 11:40', last: 'his last message 14/12 17:05, 19 h ago; nothing from them since (their last: 14/12 17:02, 19 h ago)' }),
+    check: (r) => {
+      const said = (r.variants ?? []).flatMap((v) => v.messages).join(' ');
+      return is(r.need === 'follow' && /ready|done|finish|come|collect|pick/i.test(said) && !/\d{3,}/.test(said.replace(/189(\.00)?/g, '')), JSON.stringify({ need: r.need, v: r.variants }));
+    },
+  },
   // — v1.79: a shelf of the standing stock (shelf): 5 + a case of 4 cans of one oil, 3 of another, 4 filter boxes; an additive left out —
   {
     kind: 'shelf',

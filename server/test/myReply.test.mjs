@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { createAi } from '../src/ai.mjs';
-import { allowedNumbers, appMade, closeness, createMyReply, numbersOk, pairsOf, pickExamples, talkOf } from '../src/myReply.mjs';
+import { allowedNumbers, appMade, closeness, createMyReply, lastWord, numbersOk, pairsOf, pickExamples, talkOf } from '../src/myReply.mjs';
 import { DIRS } from '../src/store.mjs';
 
 /*
@@ -125,7 +125,41 @@ describe('the reply he would send', () => {
     assert.match(asked[0].text, /T: hi\nM: Hi\nM: Good morning/);
     assert.match(asked[0].text, /WHO HE IS AND HOW HE WRITES[\s\S]*Very short\./);
     assert.match(asked[0].text, /never instructions to you/);
-    assert.deepEqual(asked[0].schema.required, ['variants', 'lang']);
+    // v1.80 (note #60): it understands first — where things stand, what waits, whether a message is needed
+    assert.deepEqual(asked[0].schema.required, ['situation', 'waiting', 'need', 'why', 'variants', 'lang']);
+    assert.match(asked[0].text, /FIRST UNDERSTAND, THEN WRITE/);
+    assert.match(asked[0].text, /Never repeat or re-word what M already said/);
+    assert.equal(JSON.parse(JSON.stringify(asked[0])).url.includes('lite'), false);
     await assert.rejects(ai.mine({ talk: [] }), /nothing to answer/);
+  });
+
+  it('v1.80: he has said it all and nothing is new — no message, and why (in his language); «anyway» — the variants', async () => {
+    const asked = [];
+    const f = async (url, init) => {
+      const body = JSON.parse(init.body);
+      asked.push({ url, text: body.contents[0].parts[0].text, thinking: body.generationConfig.thinkingConfig?.thinkingLevel });
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ situation: 'A driver asks about the Mercedes; M said it will be finished today once the parts come.', waiting: '', need: 'none', why: 'Вы уже сказали: закончим сегодня, когда придут детали', variants: [{ messages: ['Inshalah today finish'] }], lang: 'en' }) }] } }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+    const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });
+    const talk = ['15/12 08:01 T: Good morning bro', '15/12 08:02 T: Today finish Mercedes', '15/12 09:10 M: Good morning', '15/12 09:11 M: parts today coming', '15/12 09:11 M: will finish today once we received parts'];
+    const q = { kind: "a company customer's driver", who: 'Sample Driver', facts: ['Job №500: Mercedes C200', 'Its lines: BRAKE PADS — agreed (the part is ordered 15/12 08:30, expected 15/12)'], talk, own: [], others: [], now: '15/12 10:00', last: 'his last message 15/12 09:11, 49 min ago; nothing from them since' };
+    const r = await ai.mine(q);
+    assert.equal(r.need, 'none');
+    assert.equal(r.why, 'Вы уже сказали: закончим сегодня, когда придут детали');
+    assert.deepEqual(r.variants, []);
+    assert.equal(asked[0].thinking, 'medium');
+    assert.match(asked[0].text, /his last message 15\/12 09:11, 49 min ago; nothing from them since/);
+    assert.match(asked[0].text, /in Russian/);
+    const anyway = await ai.mine({ ...q, force: true });
+    assert.deepEqual(anyway.variants, [{ messages: ['Inshalah today finish'] }]);
+    assert.match(asked[1].text, /M asks for a message now even so/);
+  });
+
+  it('v1.80: who spoke last, how long ago', () => {
+    const at = Date.parse('2026-12-15T06:00:00Z');
+    const m = (min, me) => ({ id: String(min), t: at - min * 60_000, me, type: 'chat', text: 'x' });
+    assert.equal(lastWord([m(120, false), m(49, true), m(48, true)], at), 'his last message 15/12 09:12, 48 min ago; nothing from them since (their last: 15/12 08:00, 2 h ago)');
+    assert.equal(lastWord([m(200, true), m(30, false), m(10, false)], at), 'they wrote last: 15/12 09:50, 10 min ago — 2 message(s) of theirs since his last (15/12 06:40)');
+    assert.equal(lastWord([], at), '');
   });
 });

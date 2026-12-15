@@ -32,6 +32,7 @@ import { createMyReply } from './myReply.mjs';
  *        /api/ai/label {image}            — a stock part off its photo: name, numbers, maker (v1.47.1)
  *        /api/ai/warranty {image}         — a battery's warranty card off its photo: code, battery, months, plate (v1.75)
  *        /api/ai/shelf {image}            — a shelf of the standing stock off its photo: each oil, fluid, filter and how many (v1.79)
+ *        /api/ai/group-photos {kind, pieces} — the work group's oil photos, the wash's photos and prices (v1.80; photos from the bridge)
  *        /api/ai/request {texts, image?}  — a customer’s request in WhatsApp: the car and what is asked (v0.90)
  *        /api/ai/translate {text, to}, /api/ai/voice {id, to} — a chat message translated, a voice message (or a video's speech,
  *        v1.58.2) written down — word for word, readable, a long one's point; /api/ai/dictate {audio} — the manager's recording
@@ -394,7 +395,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
         }
         if (req.method === 'POST') {
           // A receipt comes as a picture (v0.50): up to 8 MB; the other questions are a few lines.
-          const body = await readJson(req, parts[2] === 'receipt' ? 8 * 1024 * 1024 : parts[2] === 'car' ? 2 * 1024 * 1024 : parts[2] === 'request' ? 10 * 1024 * 1024 : parts[2] === 'lines' || parts[2] === 'complaint' || parts[2] === 'dictate' ? 6 * 1024 * 1024 : parts[2] === 'group' || parts[2] === 'client' || parts[2] === 'story' || parts[2] === 'todo' ? 256 * 1024 : parts[2] === 'suppliers' || parts[2] === 'my-reply' ? 64 * 1024 : 16 * 1024);
+          const body = await readJson(req, parts[2] === 'receipt' ? 8 * 1024 * 1024 : parts[2] === 'car' ? 2 * 1024 * 1024 : parts[2] === 'request' ? 10 * 1024 * 1024 : parts[2] === 'lines' || parts[2] === 'complaint' || parts[2] === 'dictate' ? 6 * 1024 * 1024 : parts[2] === 'group' || parts[2] === 'client' || parts[2] === 'story' || parts[2] === 'todo' || parts[2] === 'group-photos' ? 256 * 1024 : parts[2] === 'suppliers' || parts[2] === 'my-reply' ? 64 * 1024 : 16 * 1024);
           ai.allow(device.id);
           // v1.48 (audit У1): what a device did with the AI's work — numbers by kind (taken, undone, edited), nothing else.
           if (parts[2] === 'trust') return send(res, 200, ai.trust(body));
@@ -455,6 +456,23 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
               }
             }
             return send(res, 200, await (parts[2] === 'client' ? ai.client({ ...body, images }) : ai.group({ ...body, images })));
+          }
+          // v1.80 (notes #57, #58): the work group's oil photos, the wash's photos with their price — the photos from the bridge.
+          if (parts[2] === 'group-photos') {
+            if (!wa?.mediaBytes) throw httpError(503, 'whatsapp is off');
+            const pieces = (Array.isArray(body.pieces) ? body.pieces : []).slice(0, 6);
+            const images = [];
+            for (const p of pieces) {
+              const id = String(p?.photo ?? '');
+              if (!id) continue;
+              try {
+                const m = await wa.mediaBytes(id);
+                if (m && /^image\/(jpeg|png|webp)$/.test(m.type)) images.push({ type: m.type, data: m.bytes.toString('base64'), label: String(p?.key ?? '').slice(0, 6) });
+              } catch {
+                // a photo no longer on WhatsApp's servers: not asked about
+              }
+            }
+            return send(res, 200, await ai.groupPhotos({ kind: body.kind === 'wash' ? 'wash' : 'oil', pieces, images }));
           }
           if (parts[2] === 'picture' || parts[2] === 'payment') {
             if (!wa?.mediaBytes) throw httpError(503, 'whatsapp is off');

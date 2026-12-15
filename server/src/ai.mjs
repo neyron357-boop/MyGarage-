@@ -31,6 +31,24 @@ import { DIRS, httpError } from './store.mjs';
 
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 /** The light models, for the small questions (a VIN, a name): seconds, a few hundred tokens. */
+/** A plate's emirate as the AI said it («DXB», «DUBAI», «Duba», «أبوظبي») — its code, else "" (v1.80). */
+export function emirateCode(said) {
+  const w = String(said ?? '').trim().toUpperCase().replace(/[^A-Z\u0600-\u06FF ]/g, '');
+  if (!w) return '';
+  const codes = ['DXB', 'AUH', 'SHJ', 'AJM', 'UAQ', 'RAK', 'FUJ'];
+  if (codes.includes(w)) return w;
+  const by = [
+    ['DXB', /^DUB|^DXB|دبي/],
+    ['AUH', /^ABU|^AD$|^AUH|ظبي/],
+    ['SHJ', /^SHA|^SHJ|الشارقة|شارقة/],
+    ['AJM', /^AJ|عجمان/],
+    ['UAQ', /^UM|^UAQ|القيوين/],
+    ['RAK', /^RAS|^RAK|^RK$|الخيمة/],
+    ['FUJ', /^FUJ|الفجيرة|فجيرة/],
+  ];
+  return by.find(([, re]) => re.test(w))?.[0] ?? '';
+}
+
 export const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'];
 const COOL = 10 * 60_000;
 /** A receipt: every digit counts (the date under a stamp, a total) — the stronger model reads it, the light ones if it does not answer. */
@@ -321,25 +339,36 @@ ${talk.map((t) => `  ${t}`).join('\n')}
 Write the garage's reply to the customer's last messages: in the language of their last message; one to three short sentences, polite and plain, as a busy garage manager writes on WhatsApp. Only from the FACTS — never invent a time, a diagnosis, a result or a promise they do not hold; what the FACTS do not answer — the garage will check and come back soon. Never write money (a price, a total, a discount, a payment, an amount): if they ask about money, say the details will be sent. No emoji, no signature. "text": the reply; "lang": its language (ISO 639-1). ${DATA}`,
   // v1.60 (the owner 09/12: «авто ответы в ватсапе… очень умным… копировал мой стиль общения точь в точь»; myReply.mjs): the reply
   // HE would send — his portrait, his own answers in this chat and in chats like it, the facts; not an assistant's words.
-  mine: ({ portrait, kind, who, facts, talk, own, others, avoid, now }) => {
+  // v1.80 (the owner's note #60: «генерирует ответы нормально 1 из 10… чтобы мог каждый его ответ отправлять клиенту… анализировал все
+  // перед генерацией ответа… понимать, что происходит вокруг этого клиента»; his example: a company's driver «Today finish Mercedes» —
+  // M had answered «will finish today once we received parts», the AI wrote «Inshalah today finish» — his own words again): it reads
+  // the chat and the facts first (where things stand, what waits for him, what he said already, what is new since) and says whether a
+  // message is needed at all; then writes only what adds something.
+  mine: ({ portrait, kind, who, facts, talk, own, others, avoid, now, last = '', force = false, ui = 'ru' }) => {
     const pair = (p) => [...p.theirs.map((w) => `T: ${w}`), ...p.mine.map((w) => `M: ${w}`)].join('\n');
-    return `You are not an assistant. You write the next WhatsApp message(s) AS "M" — the manager of a small car repair garage in Dubai — exactly as he types them himself on his phone. The person you write to must not feel any difference from him.
+    return `You are not an assistant. You are "M" — the manager of a small car repair garage in Dubai: you decide what he sends next in this WhatsApp chat, and write it exactly as he types it himself on his phone. The person you write to must not feel any difference from him.
 ${portrait ? `\nWHO HE IS AND HOW HE WRITES (learnt from thousands of his own messages):\n${portrait}\n` : ''}
 ${own.length ? `HIS EARLIER ANSWERS IN THIS SAME CHAT ("T:" them, "M:" him; each line "M:" is one separate message he sent):\n${own.map(pair).join('\n---\n')}\n` : ''}
 ${others.length ? `HIS ANSWERS IN OTHER CHATS LIKE THIS ONE (real, as he sent them):\n${others.map(pair).join('\n---\n')}\n` : ''}
 THIS CHAT: ${kind || 'a chat'}${who ? ` — ${who}` : ''}.
-${facts.length ? `WHAT THE GARAGE KNOWS NOW (FACTS — the only source of any price, time, date, number or state):\n${facts.map((f) => `- ${f}`).join('\n')}\n` : 'FACTS: none given.\n'}
+${facts.length ? `WHAT THE GARAGE KNOWS NOW (FACTS, with their times — the only source of any price, time, date, number or state; a fact marked "inside the garage" is for your understanding only: never tell it, quote it or say who said it):\n${facts.map((f) => `- ${f}`).join('\n')}\n` : 'FACTS: none given.\n'}
 THE CHAT NOW, oldest first (day/month hour:minute in Dubai; "T" them, "M" him). Now it is ${now}:
 ${talk.join('\n')}
-
-Write what M sends next, answering what is waiting for an answer (their last messages; if his own message is the last, what he would add or follow up with now — or nothing new to say: a short follow-up the way he does).
-Rules:
+${last ? `(${last})\n` : ''}
+FIRST UNDERSTAND, THEN WRITE. Read the whole chat and the FACTS before anything:
+- situation: in one or two sentences — who they are to the garage, what they want, where things really stand (their car's job, its state, what happened and when).
+- waiting: what of theirs still waits for M — a question, a request, news to answer ("" when M has already answered all of it).
+- need: "reply" — something of theirs waits for M; "follow" — M has answered, but there is something NEW to tell them now: a FACT newer than his last message (a part came, the work is done, the car is ready, the invoice is out, money is due) or a time he promised has come; "none" — M already said what there is to say and nothing new happened since: any message now would only repeat him.
+- why: when need is "none" — 4 to 12 words for M in ${ui === 'en' ? 'English' : 'Russian'}: what he already said, what is awaited now; otherwise "".
+- variants: ${force ? 'M asks for a message now even so: the best short one he could send (a follow-up with what is new, or a short question) — never a repeat of what he said' : 'when need is "reply" or "follow"'}: 2 or 3 different replies he could send, the most likely first${force ? '' : '; when need is "none" — []'}.
+Rules for the replies:
+0. Never repeat or re-word what M already said in this chat — above all his last messages: every reply adds something (an answer, a new fact, a question). Answer what waits from the FACTS: the car's real state and what happened when — not a guess.
 1. His manner exactly, as the examples show it for this kind of person and this language: the same length (usually a few words), the same words and greetings, his spelling and his small mistakes, his capital letters and punctuation (no full stop at the end where he puts none; "?" the way he writes it). Never longer, more polite, more formal or more correct than he is; no phrases he never uses ("Thank you for reaching out", "Kindly", "I hope", "Dear", "Regards"); no emoji unless he uses them in such a chat.
 2. The language he uses with this person (his earlier answers in this chat); none — the language of their last message. Tajik — the spoken kind in Cyrillic, as he writes it.
 3. Separate messages the way he splits them: 1–3 short messages, each a separate string.
 4. Only what the FACTS or the chat say is true: never state a reason, a state, what someone did or will do, a price, a time, a day, a diagnosis, a result or a promise they do not hold — no story to fill a gap. A number (a price, an amount, a time, a plate) only when the FACTS or the chat hold it. What they do not answer — the short reply he gives when he does not know yet (he will check, he asks the mechanic or the owner) or a short question back; never guess.
 5. Money he does not decide (a discount, a payment link, a credit): the way he answers it in the examples.
-6. "variants": 2 or 3 different replies he could send, the most likely first — different in what they say or how much they say, not only in words.${avoid.length ? `\n7. Not these again (shown already): ${avoid.map((a) => `«${a}»`).join('; ')}` : ''}
+6. The variants differ in what they say or how much they say, not only in words.${avoid.length ? `\n7. Not these again (shown already): ${avoid.map((a) => `«${a}»`).join('; ')}` : ''}
 "lang": the replies' language (ISO 639-1). ${DATA}`;
   },
   // v1.47 (the owner: «при подборе поставщика для заявок… сделать сверхумный подбор используя ИИ мастерской, самыми первыми
@@ -386,6 +415,43 @@ Numbers as numbers; never invent a value the paper does not show. ${DATA}`,
   warranty: () =>
     `A photo a car garage in the UAE took of a car battery's warranty card (a warranty certificate or coupon from the battery's seller), or of the battery's own label. Read what is printed or written on it by hand; say only what is plainly seen. ${DATA}
 isCard: a battery's warranty card, certificate or coupon, or a battery's label, is the main thing in the photo. code: the warranty code or warranty number given to the customer, exactly as printed or written ("" if none). serial: the battery's own serial number when printed apart from the code ("" if none or the same). brand: the battery's maker as printed or on its logo; "" if none. size: the battery's model, size or capacity code as printed; "" if none. months: the warranty's length in months when printed or written (a year — 12, two years — 24); 0 if not said. date: the day of sale or fitting as printed or written, exactly as written ("" if none). plate: the car's plate number written on the card, exactly as written, with its letter code and emirate when written ("" if none). confidence 0..1 that the code and the plate are read right.`,
+  // v1.80 (the owner's note #57: «в рабочей группе механики отправляют перед заливкой масла фото масло и фильтр, на фото видно какое это
+  // масло… сразу анализировал по фото и создал заказ с готовыми позициями и в описании позиции тип масла»; read on the garage's own
+  // group, 15/12: the can and the filter put on the car's front, the plate in sight, no caption — 20 such photos in 30 days, a few of
+  // them transmission fluid): each photo — new oil set out at a car? its plate, the oil's grade, the litres. No brand or grade named
+  // as an example of the answer (a light model gives an example back, v0.88).
+  oilPhoto: (pieces) =>
+    `A car repair garage in Dubai. Its mechanics post photos in their WhatsApp work group. Before an oil change they set the new oil out at the car — its can(s) or bottle(s) on the engine, the bumper or the floor in front of it, often the new oil filter (a box or the filter itself) beside it — with the car's number plate in sight, and send the photo. ${DATA}
+For each photo below (under its key: «Photo p1:»; the group's words said with it or just after it, if any, are given with its key):
+${pieces.map((p) => `${p.key}: ${p.words.length ? p.words.map((w) => `«${w}»`).join(' ') : '(no words)'}`).join('\n')}
+Answer each photo by its key:
+oil — "engine": new engine (motor) oil set out at a car for its oil change (its label gives a viscosity grade: a number, "W", a number); "gear": new transmission fluid or gear oil set out at a car (ATF, CVT fluid, DCT fluid, a gear oil); "none": anything else — no new oil at a car, only coolant, brake fluid, AdBlue / diesel exhaust fluid, a cleaner, an additive, washer fluid, an old part, a tool, a screen, a paper.
+plate — the car's number plate as on it: emirate (DXB, AUH, SHJ, AJM, UAQ, RAK, FUJ — from the plate's words, its Arabic or its look), code (the letter(s), or for Abu Dhabi and Sharjah the number, beside the digits; "" if none), number (the plate's main digits); all three "" when the plate is not readable for sure — never guess a digit.
+make, model — the car's, by its badge and its shape; "" when not sure.
+grade — the oil's grade exactly as printed: for engine oil its viscosity, for a transmission fluid its kind as printed; "" when it is not readable.
+litres — all the new oil set out for this car added up (each can's or bottle's size as printed, times how many); 0 when the sizes are not readable.
+cans — how many cans or bottles of it are in the photo.
+base — "full" when the label says fully synthetic, full synthetic or 100% synthetic; "semi" for a synthetic blend or semi-synthetic; "mineral" for mineral; "" when not printed or not readable.
+filter — true when a new oil filter (its box or the filter) is in the photo beside the oil.
+brand — the oil's brand as printed ("" if not readable).
+sure — 0..1 that the oil kind, the plate and the grade are read right.
+Only what is plainly seen in the photo and said in its words.`,
+  // v1.80 (the owner's note #58: «в группе мойки… мойка отправляет фото авто с ценой, в заказе этого авто если есть автоматически добавить
+  // позицию CARWASH с такой ценой»; read on the garage's own wash group, 15/12: a photo of the car's plate, then «فل وش» and the price
+  // in its own message — a minute or an hour later, «35 plus teist», a correction «why all 35?» — «30», the garage's «Price ?» quoting
+  // the photo). The same photo and the same words — never asked twice.
+  washPhoto: (pieces) =>
+    `A car repair garage in Dubai sends its customers' cars to a car wash. In their WhatsApp group the wash posts a photo of each car it washed (its number plate in sight) and, with it or soon after, what wash it was and its price — often in Arabic: «فل وش» (full wash), «غسيل بدي» or «بدي» (body — outside only), «ستيم» (steam), «ديزل» (diesel), «قريز» (grease), «داخلي» (inside); the garage sometimes asks «Price ?» about a photo. ${DATA}
+For each photo below (under its key: «Photo p1:»), the group's messages from it until the next car's photo, oldest first ("W:" the wash, "G:" the garage):
+${pieces.map((p) => `${p.key}:\n${p.words.length ? p.words.map((w) => `  ${w}`).join('\n') : '  (no words)'}`).join('\n')}
+Answer each photo by its key:
+car — true when the photo shows a car the wash did (its plate, or the car itself); false — anything else (an underbody, a paper, a list, a bill, a screen).
+plate — the car's number plate as on it: emirate (DXB, AUH, SHJ, AJM, UAQ, RAK, FUJ — from the plate's words, its Arabic or its look), code (the letter(s), or for Abu Dhabi and Sharjah the number, beside the digits; "" if none), number (the plate's main digits); all three "" when it is not readable for sure — never guess a digit.
+wash — what wash it was, in English capitals, as their words say (a full wash — "FULL WASH", a body wash — "BODY WASH", steam — "STEAM WASH", with diesel and grease — "FULL WASH, DIESEL & GREASE"); "" when not said.
+price — the price of THIS car's wash in AED as they say it — the last one when they correct it; 0 when no price is said for it. A number about another car, a month's total or a list, a time, a phone or an account is not its price.
+tax — "plus" when they say plus tax or plus VAT with it, else "".
+sure — 0..1 that the plate and the price are right.
+Only what the photo shows and their words say.`,
   // v1.79 (the owner: «инвентаризацию… чтобы вначале весь остаток внести в приложение» — «фото полки + ИИ»): a shelf of the garage's
   // standing stock (or the boxes just delivered) — each kind of oil, fluid and filter on it, and how many.
   shelf: () =>
@@ -1342,6 +1408,49 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
     },
 
     /**
+     * v1.80 (the owner's notes #57, #58): the photos of the work group (new oil set out at a car before its oil change) and of the
+     * wash's group (a washed car and its price) — `pieces` `{ key, words }`, `images` their photos under the same keys (the server
+     * takes them from the bridge, as they came). One question for a few photos; the same photos and words — once (kept a year:
+     * what it holds is a plate, a grade, a price — never the chat's words). The app checks what it takes (domain/groupPhotos.ts).
+     */
+    async groupPhotos({ kind = 'oil', pieces = [], images = [] } = {}) {
+      const wash = kind === 'wash';
+      const ps = (Array.isArray(pieces) ? pieces : [])
+        .slice(0, 6)
+        .map((p) => ({ key: String(p?.key ?? '').slice(0, 6), words: (Array.isArray(p?.words) ? p.words : []).map((w) => String(w).replace(/\s+/g, ' ').trim().slice(0, 300)).filter(Boolean).slice(0, 12) }))
+        .filter((p) => /^p\d{1,2}$/.test(p.key));
+      const pics = (Array.isArray(images) ? images : []).map((i) => ({ ...picOf(i), label: String(i?.label ?? '').slice(0, 6) })).filter((i) => ps.some((p) => p.key === i.label));
+      if (!pics.length) throw httpError(400, 'no picture');
+      const shown = ps.filter((p) => pics.some((i) => i.label === p.key));
+      const plate = { type: 'object', properties: { emirate: { type: 'string' }, code: { type: 'string' }, number: { type: 'string' } }, required: ['emirate', 'code', 'number'] };
+      const item = wash
+        ? { key: { type: 'string' }, car: { type: 'boolean' }, plate, wash: { type: 'string' }, price: { type: 'number' }, tax: { type: 'string' }, sure: { type: 'number' } }
+        : { key: { type: 'string' }, oil: { type: 'string', enum: ['engine', 'gear', 'none'] }, plate, make: { type: 'string' }, model: { type: 'string' }, grade: { type: 'string' }, litres: { type: 'number' }, cans: { type: 'number' }, base: { type: 'string' }, filter: { type: 'boolean' }, brand: { type: 'string' }, sure: { type: 'number' } };
+      const k = createHash('sha256').update(JSON.stringify([kind, shown, pics.map((p) => [p.label, createHash('sha256').update(p.data).digest('hex')])])).digest('hex');
+      return cached(`${wash ? 'wash' : 'oil'}:1:${k}`, wash ? 'wash' : 'oil', async () => {
+        const { value, model } = await json(
+          wash ? P.washPhoto(shown) : P.oilPhoto(shown),
+          { type: 'object', properties: { photos: { type: 'array', items: { type: 'object', properties: item, required: Object.keys(item) } } }, required: ['photos'] },
+          // The oil: a plate's digits and a can's small print — the strong model first (on the garage's photos, 15/12, the light one
+          // read «DUBA», lost a plate's letter and counted a CVT's 6 litres as 8). The wash: a plate in sight and a price said in words —
+          // the light one answered the same 23 photos the same, in half the time.
+          { kind: wash ? 'wash' : 'oil', images: pics, models: wash ? MODELS : RECEIPT_MODELS, thinking: 'low', timeout: 60_000, maxOut: 2048 },
+        );
+        const keys = new Set(shown.map((p) => p.key));
+        const photos = (Array.isArray(value.photos) ? value.photos : [])
+          .filter((x) => keys.has(String(x?.key ?? '')))
+          .map((x) => {
+            const pl = { emirate: emirateCode(x.plate?.emirate), code: String(x.plate?.code ?? '').trim().toUpperCase().slice(0, 3), number: String(x.plate?.number ?? '').replace(/\D/g, '').slice(0, 6) };
+            const sure = Math.max(0, Math.min(1, Number(x.sure) || 0));
+            return wash
+              ? { key: String(x.key), car: !!x.car, plate: pl, wash: String(x.wash ?? '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 60), price: Math.max(0, Number(x.price) || 0), tax: x.tax === 'plus' ? 'plus' : '', sure }
+              : { key: String(x.key), oil: ['engine', 'gear'].includes(x.oil) ? x.oil : 'none', plate: pl, make: String(x.make ?? '').trim().slice(0, 30), model: String(x.model ?? '').trim().slice(0, 40), grade: String(x.grade ?? '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 24), litres: Math.max(0, Math.min(40, Number(x.litres) || 0)), cans: Math.max(0, Math.min(20, Math.round(Number(x.cans) || 0))), base: ['full', 'semi', 'mineral'].includes(x.base) ? x.base : '', filter: !!x.filter, brand: String(x.brand ?? '').trim().slice(0, 30), sure };
+          });
+        return { photos, by: model };
+      });
+    },
+
+    /**
      * A customer's request in WhatsApp (v0.90, #69): is it one, the car (its plate and VIN as written or as on the
      * registration card in the picture), the parts and work asked. A light model, no thinking, the picture at medium
      * resolution; the same messages and picture never twice. The app checks what it takes (domain/waRequest.ts).
@@ -1970,19 +2079,40 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
      * it), the facts and the talk in; 2–3 variants of 1–3 messages out. The strong model (his manner is in the details), a little
      * thinking. Not kept past a few hours (the chat's words never are); the server drops a message with a number not given.
      */
-    async mine({ portrait = '', kind = '', who = '', facts = [], talk = [], own = [], others = [], avoid = [], now: at = '' } = {}) {
-      const tk = (Array.isArray(talk) ? talk : []).slice(-30).map((x) => String(x).slice(0, 520)).filter(Boolean);
+    async mine({ portrait = '', kind = '', who = '', facts = [], talk = [], own = [], others = [], avoid = [], now: at = '', last = '', force = false, ui = 'ru' } = {}) {
+      const tk = (Array.isArray(talk) ? talk : []).slice(-50).map((x) => String(x).slice(0, 520)).filter(Boolean);
       if (!tk.length) throw httpError(400, 'nothing to answer');
       const ps = (list) => (Array.isArray(list) ? list : []).filter((p) => Array.isArray(p?.theirs) && Array.isArray(p?.mine) && p.mine.length).slice(0, 40);
-      const q = { portrait: String(portrait).slice(0, 12_000), kind: String(kind).slice(0, 40), who: String(who).slice(0, 80), facts: (Array.isArray(facts) ? facts : []).slice(0, 40).map(String), talk: tk, own: ps(own), others: ps(others), avoid: (Array.isArray(avoid) ? avoid : []).slice(0, 6).map(String), now: String(at).slice(0, 20) };
-      return briefly(`mine:${hashOf(JSON.stringify(q))}`, 'mine', async () => {
-        const schema = { type: 'object', properties: { variants: { type: 'array', items: { type: 'object', properties: { messages: { type: 'array', items: { type: 'string' } } }, required: ['messages'] } }, lang: { type: 'string' } }, required: ['variants', 'lang'] };
-        const { value, model } = await json(P.mine(q), schema, { kind: 'mine', models: RECEIPT_MODELS, thinking: 'low', timeout: 40_000, maxOut: 2048, hedge: hedgeMs * 2 });
+      const q = { portrait: String(portrait).slice(0, 12_000), kind: String(kind).slice(0, 40), who: String(who).slice(0, 80), facts: (Array.isArray(facts) ? facts : []).slice(0, 60).map(String), talk: tk, own: ps(own), others: ps(others), avoid: (Array.isArray(avoid) ? avoid : []).slice(0, 6).map(String), now: String(at).slice(0, 20), last: String(last).slice(0, 160), force: !!force, ui: ui === 'en' ? 'en' : 'ru' };
+      return briefly(`mine:2:${hashOf(JSON.stringify(q))}`, 'mine', async () => {
+        const schema = {
+          type: 'object',
+          properties: {
+            situation: { type: 'string' },
+            waiting: { type: 'string' },
+            need: { type: 'string', enum: ['reply', 'follow', 'none'] },
+            why: { type: 'string' },
+            variants: { type: 'array', items: { type: 'object', properties: { messages: { type: 'array', items: { type: 'string' } } }, required: ['messages'] } },
+            lang: { type: 'string' },
+          },
+          required: ['situation', 'waiting', 'need', 'why', 'variants', 'lang'],
+        };
+        // v1.80 (note #60: «максимально умным»): the strong models only, thinking more (both take «medium», 15/12); the second one
+        // asked beside only when the first is slow.
+        const { value, model } = await json(P.mine(q), schema, { kind: 'mine', models: STRONG_EARS, thinking: 'medium', timeout: 60_000, maxOut: 4096, hedge: hedgeMs * 3 });
+        const need = ['reply', 'follow', 'none'].includes(value.need) ? value.need : 'reply';
         const variants = (Array.isArray(value.variants) ? value.variants : [])
           .map((v) => ({ messages: (Array.isArray(v?.messages) ? v.messages : []).map((m) => String(m ?? '').replace(/\*\*/g, '').trim().slice(0, 700)).filter(Boolean).slice(0, 4) }))
           .filter((v) => v.messages.length)
           .slice(0, 3);
-        return { variants, lang: String(value.lang ?? '').slice(0, 5), by: model };
+        return {
+          variants: need === 'none' && !q.force ? [] : variants,
+          lang: String(value.lang ?? '').slice(0, 5),
+          need,
+          why: need === 'none' ? String(value.why ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) : '',
+          situation: String(value.situation ?? '').slice(0, 400),
+          by: model,
+        };
       });
     },
 

@@ -132,6 +132,40 @@ const pictures = [
       <div class="row">${'<div class="box">SAMPLEFILT<small>OIL FILTER</small>SF-7741</div>'.repeat(4)}<div class="case">SAMPLELUBE ULTRA 5W-30<small>4 x 4 Litres</small><small>SEALED CASE</small></div>${'<div class="spray">ENGINE FLUSH ADDITIVE</div>'.repeat(3)}</div>
     </div></body></html>`,
   },
+  // v1.80 (note #57): a made-up work group's photo — a can of new engine oil and its filter box on a car's bumper, its Dubai plate in sight.
+  {
+    file: 'oil-1.jpg',
+    width: 720,
+    html: `<!doctype html><html><head><meta charset="utf-8"><style>
+      body { margin:0; background:#5d6066; font: 12px/1.15 Arial, Helvetica, sans-serif; }
+      .car { width:680px; margin:20px auto 0; height:340px; background:linear-gradient(#e9ebee,#b8bcc3); border-radius:40px 40px 10px 10px; position:relative; }
+      .grill { position:absolute; left:180px; top:60px; width:320px; height:70px; background:#222; border-radius:14px; }
+      .badge { position:absolute; left:318px; top:80px; width:44px; height:30px; background:#c9ccd1; border-radius:50%; font-weight:700; font-size:16px; text-align:center; line-height:30px; color:#333; }
+      .plate { position:absolute; left:200px; top:230px; width:280px; height:62px; background:#fff; border:3px solid #111; border-radius:6px; display:flex; align-items:center; gap:14px; padding:0 14px; box-sizing:border-box; }
+      .plate b { font:700 40px/1 Arial; } .plate i { font:700 11px/1 Arial; font-style:normal; writing-mode:vertical-rl; transform:rotate(180deg); }
+      .can { position:absolute; left:40px; top:120px; width:110px; height:150px; background:linear-gradient(#e5c35a,#b88f22); border-radius:10px 10px 4px 4px; text-align:center; font-weight:700; padding:10px 4px; box-sizing:border-box; font-size:13px; color:#2a1d00; }
+      .box { position:absolute; left:540px; top:170px; width:90px; height:80px; background:#f6d417; border:2px solid #222; text-align:center; font-weight:700; font-size:12px; padding:6px; box-sizing:border-box; }
+      small { display:block; font-weight:400; margin-top:4px; }
+    </style></head><body><div class="car"><div class="grill"></div><div class="badge">H</div>
+      <div class="can">SAMPLELUBE<small>ULTRA</small>5W-30<small>FULLY SYNTHETIC</small><small>4 LITRES</small></div>
+      <div class="box">SAMPLEFILT<small>OIL FILTER</small>SF-7741</div>
+      <div class="plate"><i>DUBAI</i><b>Q</b><b>54321</b></div></div></body></html>`,
+  },
+  // v1.80 (note #58): a made-up wash's photo — a washed car's back, its Sharjah plate (2 · 4455).
+  {
+    file: 'wash-1.jpg',
+    width: 640,
+    html: `<!doctype html><html><head><meta charset="utf-8"><style>
+      body { margin:0; background:#7a8088; font: 12px/1.15 Arial, Helvetica, sans-serif; }
+      .car { width:600px; margin:20px auto; height:300px; background:linear-gradient(#2c4f86,#16294a); border-radius:30px 30px 12px 12px; position:relative; }
+      .glass { position:absolute; left:110px; top:24px; width:380px; height:90px; background:#9fb4cc; border-radius:18px; opacity:.85; }
+      .light { position:absolute; top:150px; width:90px; height:34px; background:#c8222a; border-radius:8px; } .l { left:30px; } .r { right:30px; }
+      .plate { position:absolute; left:170px; top:200px; width:260px; height:58px; background:#fff; border:3px solid #111; border-radius:6px; display:flex; align-items:center; justify-content:center; gap:18px; }
+      .plate b { font:700 38px/1 Arial; } .plate i { font:700 12px/1.1 Arial; font-style:normal; text-align:center; color:#b01c1c; }
+      .drops { position:absolute; inset:0; background:radial-gradient(circle at 20% 30%, rgba(255,255,255,.5) 2px, transparent 3px) 0 0/40px 40px; border-radius:30px 30px 12px 12px; }
+    </style></head><body><div class="car"><div class="glass"></div><div class="light l"></div><div class="light r"></div><div class="drops"></div>
+      <div class="plate"><b>2</b><i>SHARJAH<br>الشارقة</i><b>4455</b></div></div></body></html>`,
+  },
 ];
 
 const voices = [

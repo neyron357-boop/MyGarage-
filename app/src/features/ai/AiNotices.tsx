@@ -67,6 +67,18 @@ export function AiNotices() {
               {[`№${n.number}`, n.car, when && `${when.day || t('common.today')} ${when.time}`].filter(Boolean).join(' · ')}
             </button>
           );
+        } else if (n.kind === 'oil' || n.kind === 'wash') {
+          // v1.80 (notes #57, #58): a group's photo on a job — the line and its description, the price; a tap — the job. Its invoice is
+          // out — said only.
+          title = n.late ? t('ai.photoLate') : n.kind === 'wash' ? t('ai.washTitle') : n.made ? t('ai.oilMade') : t('ai.oilTitle');
+          body = (
+            <>
+              <button type="button" className="ai-toast-main ai-toast-link" data-ai-photo={n.orderId} onClick={() => (openRoute(`/orders/${n.orderId}`), notifications.hide(id))}>
+                {[`№${n.number}`, n.car].filter(Boolean).join(' · ')}
+              </button>
+              <span className="ai-toast-sub">{[n.late && n.kind === 'wash' ? '' : n.line, n.detail, n.fils ? formatAed(n.fils, lang) : ''].filter(Boolean).join(' · ')}</span>
+            </>
+          );
         } else if (n.kind === 'follow') {
           // v1.76: the services the AI said the job's lines need (an alignment, a skimming, the AC's gas) — each and what brought it.
           title = t('follow.aiTitle');

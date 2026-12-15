@@ -4,6 +4,7 @@ import { db, GarageDB, setDb, uid } from '../db/db';
 import { setAiTransport } from './ai';
 import { setTrustTransport } from './aiTrust';
 import { createCustomer } from './customers';
+import { setJobDriver } from './drivers';
 import { addItem } from './estimate';
 import { writeMyReply } from './myReply';
 import { checkIn } from './orders';
@@ -25,6 +26,7 @@ const S2 = '971501112234@c.us';
 const P = '992900000001@c.us';
 const P2 = '992900000002@c.us';
 const BOSS = '971509999999@c.us';
+const D = '971505550001@c.us';
 const chat = (id: string, name: string, t: number) => ({ id, name, group: id.endsWith('@g.us'), phone: id.split('@')[0], unread: 0, t, archived: false, pinned: false, muted: false, self: false, last: null });
 let asked: { path: string; body: Record<string, unknown> }[];
 let answer: unknown;
@@ -37,7 +39,7 @@ beforeEach(async () => {
   asked = [];
   trust = [];
   answer = { variants: [{ messages: ['Ok', 'In process'] }, { messages: ['Not yet. Tomorrow'] }], lang: 'en' };
-  const chats = [chat(C, 'Omar', 9), chat(C2, 'Ali', 8), chat(S, 'Parts One', 7), chat(S2, 'Parts Two', 6), chat(P, 'Brother', 5), chat(P2, 'Friend', 4), chat(BOSS, 'Emil', 3)];
+  const chats = [chat(C, 'Omar', 9), chat(C2, 'Ali', 8), chat(S, 'Parts One', 7), chat(S2, 'Parts Two', 6), chat(P, 'Brother', 5), chat(P2, 'Friend', 4), chat(BOSS, 'Emil', 3), chat(D, 'Driver', 2)];
   setWaTransport(
     async (path: string) => {
       if (path === 'status') return { available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: chats.length, unread: 0 };
@@ -122,6 +124,30 @@ describe('the owner and his own people', () => {
     expect(asked[1].body.like).toContain(P2);
     expect(asked[1].body.like).not.toContain(C2);
     expect(asked[1].body.like).not.toContain(BOSS);
+  });
+  it('v1.80 (note #60): a company’s driver — the cars he brought, the company’s other cars here now; a part ordered, when it is due', async () => {
+    const firm = await createCustomer({ name: 'Sample Fleet', companyName: 'Sample Fleet LLC', phone: '050 111 0000', preferredChannel: 'whatsapp', docLanguage: 'en', type: 'company' });
+    const his = await checkIn({ customerId: firm.id, plate: { emirate: 'DXB', code: 'K', number: '11111' }, make: 'Mercedes', model: 'GLE', name: firm.name, phone: firm.phone, docLanguage: 'en', complaint: '', arrivedNow: true });
+    await setJobDriver(his.id, { name: 'Sample Driver', phone: '+971505550001' });
+    const hose = await addItem(his.id, { kind: 'part', block: 'A', titleEn: 'HEATER WATER HOSE', qty: 1, unitPriceFils: 9000 });
+    await db.items.update(hose.id, { approvalState: 'approved', procurementStatus: 'ordered', orderedAt: '2026-12-15T04:30:00.000Z', expectedAt: '2026-12-15' });
+    await checkIn({ customerId: firm.id, plate: { emirate: 'DXB', code: 'K', number: '22222' }, make: 'Nissan', model: 'Pathfinder', name: firm.name, phone: firm.phone, docLanguage: 'en', complaint: '', arrivedNow: true });
+    await writeMyReply(D);
+    expect(asked[0].body.kind).toMatch(/driver/);
+    const facts = (asked[0].body.facts as string[]).join('\n');
+    expect(facts).toMatch(/The driver: Sample Driver — brings the cars of Sample Fleet LLC/);
+    expect(facts).toMatch(/Job №\d+: Mercedes GLE/);
+    expect(facts).toMatch(/HEATER WATER HOSE — agreed, 94\.50 AED with VAT \(the part is ordered 15\/12\/2026 08:30, expected 15\/12\/2026\)/);
+    expect(facts).toMatch(/Another car of the company: Job №\d+: Nissan Pathfinder/);
+    expect(facts).not.toMatch(/supplier|cost/i);
+  });
+  it('v1.80: nothing new to say — no message, and why; «anyway» asks for one', async () => {
+    answer = { variants: [], lang: 'en', need: 'none', why: 'Уже ответили: закончим сегодня' };
+    expect(await writeMyReply(P)).toEqual({ variants: [], lang: 'en', need: 'none', why: 'Уже ответили: закончим сегодня' });
+    expect(asked[0].body.force).toBe(false);
+    answer = { variants: [{ messages: ['Parts came, now fixing'] }], lang: 'en', need: 'none' };
+    expect(await writeMyReply(P, [], { force: true })).toEqual({ variants: [{ messages: ['Parts came, now fixing'] }], lang: 'en', need: 'none' });
+    expect(asked[1].body.force).toBe(true);
   });
   it('«Ещё» says what was shown; nothing written — nothing', async () => {
     await writeMyReply(P, [['Хо'], ['Ок']]);

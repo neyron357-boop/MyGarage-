@@ -1155,6 +1155,17 @@ html.desk[data-mantine-color-scheme='dark'] .desk-nav-item[data-active] {
 .mantine-Notification-root .undo-btn:active {
   background: rgba(255, 255, 255, 0.14);
 }
+/* v1.80: the AI's cards on the same ink — their «Отменить» and the link to the job (№ · car) kept the accent colour, graphite since
+   v1.39: dark on dark, the link unseen. White, the link underlined. */
+.mantine-Notification-root .ai-undo {
+  color: #ffffff;
+}
+.mantine-Notification-root .ai-toast-link {
+  color: #ffffff;
+  text-decoration: underline;
+  text-decoration-color: rgba(255, 255, 255, 0.4);
+  text-underline-offset: 3px;
+}
 /* v1.56.6 (запись 07/12: «Отменить» обрезан 116 раз): тело и описание тоста Mantine прячут лишнее (`overflow: hidden`) —
    44-pt кнопка с отрицательными полями обрезалась до ~20 pt, палец попадал только в полоску слов. У тоста с кнопкой —
    ничего не прячется; слова переносятся сами. */

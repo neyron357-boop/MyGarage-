@@ -38,7 +38,7 @@ import { namedByParts, partNames, partsKey } from '../domain/labourName';
  * определения VIN.»): not to come back without his word.
  */
 
-export type AiPath = 'vin' | 'part-name' | 'follow' | 'detail' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'draft' | 'complaint' | 'vin-photo' | 'dictate' | 'my-reply' | 'todo' | 'warranty' | 'heard' | 'todo-voice' | 'shelf';
+export type AiPath = 'vin' | 'part-name' | 'follow' | 'detail' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'draft' | 'complaint' | 'vin-photo' | 'dictate' | 'my-reply' | 'todo' | 'warranty' | 'heard' | 'todo-voice' | 'shelf' | 'group-photos';
 type Transport = (path: AiPath, body: unknown) => Promise<unknown>;
 let transport: Transport | undefined;
 /** The server's part played by a test (and by the browser scenario). */
@@ -157,6 +157,19 @@ function heard(e?: unknown) {
 export const yandexUrl = (number: string): string => `https://yandex.ru/search/?text=${encodeURIComponent(number.trim())}`;
 
 export type CarFill = Partial<Pick<Vehicle, 'make' | 'model' | 'year' | 'engine' | 'type' | 'color'>>;
+/** v1.80: what a group's photo put on a job (services/groupPhotos.ts). */
+export interface GroupPhotoNotice {
+  orderId: string;
+  number: number;
+  car: string;
+  line: string;
+  detail?: string;
+  fils?: number;
+  made?: boolean;
+  late?: boolean;
+  undo?: () => Promise<void>;
+}
+
 export type AiNotice =
   /** `from: 'garage'` (v0.88): said by the garage's own car of the same VIN, not by the AI; `'photo'` (v0.89): seen on its photo by the AI. */
   | { kind: 'car'; vehicleId: string; filled: CarFill; from?: 'garage' | 'photo'; undo: () => Promise<void> }
@@ -173,6 +186,13 @@ export type AiNotice =
   | { kind: 'request'; orderId: string; number: number; car: string; /** v1.30: a booking — when the car comes. */ booked?: string; /** v1.78: made of a photo the manager picked (note #54). */ manual?: boolean; undo: () => Promise<void> }
   /** v1.78: a talk recorded while lines were added held no words (none, or none to make out) — the note taken off (services/heardNotes.ts). */
   | { kind: 'heard'; orderId: string; number?: number; why: 'none' | 'unclear'; undo: () => Promise<void> }
+  /**
+   * v1.80 (the owner's notes #57, #58): a group's photo made into a job's line (services/groupPhotos.ts) — `oil`: the work group's new
+   * oil at the car (the line and its description; `made` — the job made for it); `wash`: the wash's price on the wash line. `late` —
+   * the job's invoice is out: nothing put, said only (no undo).
+   */
+  | ({ kind: 'oil' } & GroupPhotoNotice)
+  | ({ kind: 'wash' } & GroupPhotoNotice)
   /** `by` (v1.48): read by the phone itself or by the AI — only the AI's is counted (services/aiTrust.ts). */
   | { kind: 'expense'; by?: 'phone' | 'ai'; expenseId: string; amountFils: number; vendor?: string; date: string; dateSure: boolean; method?: string; methodSure?: boolean; job?: { number: number; car: string }; supplier?: { name: string; added: boolean }; items: number; close: boolean; undo: () => Promise<void> };
 
@@ -188,16 +208,19 @@ export function onAiNotice(fn: (n: AiNotice) => void): () => void {
  */
 const notify = (n: AiNotice) => {
   const kind = trustOf(n);
-  if (kind) aiTrust(kind, 'taken');
-  const shown: AiNotice = kind
-    ? {
-        ...n,
-        undo: async () => {
-          aiTrust(kind, 'undone');
-          await n.undo();
-        },
-      }
-    : n;
+  // v1.80: said only (a group's photo after the job's invoice) — nothing taken, nothing to undo
+  if (kind && n.undo) aiTrust(kind, 'taken');
+  const undo = n.undo;
+  const shown: AiNotice =
+    kind && undo
+      ? ({
+          ...n,
+          undo: async () => {
+            aiTrust(kind, 'undone');
+            await undo();
+          },
+        } as AiNotice)
+      : n;
   listeners.forEach((f) => f(shown));
 };
 function trustOf(n: AiNotice): TrustKind | undefined {
@@ -883,6 +906,20 @@ export async function aiGroupNotes(q: { jobs: { n: string; car: string; plate: s
  * v1.14: a customer's chat — the same, with the customer's own jobs and name (`who`): what matters in the talk, each subject's
  * job of theirs (never «garage»). Not answered — `undefined` (read again later); a server before v1.14 — the same (404).
  */
+/**
+ * v1.80 (the owner's notes #57, #58): the photos of the work group (new oil at a car) or of the wash's group (a washed car and its
+ * price) — each under its key with the words said about it; the server takes the photos from WhatsApp itself. Not answered —
+ * `undefined` (asked again later).
+ */
+export async function aiGroupPhotos(kind: 'oil' | 'wash', pieces: { key: string; photo: string; words: string[] }[]): Promise<unknown[] | undefined> {
+  if (!aiOn() || !pieces.length) return undefined;
+  try {
+    return (await askAi<{ photos: unknown[] }>('group-photos', { kind, pieces }, `group-photos:${kind}:${pieces[0].photo.slice(-12)}`, 90_000)).photos ?? [];
+  } catch {
+    return undefined;
+  }
+}
+
 export async function aiClientNotes(q: { jobs: { n: string; car: string; plate: string; who: string; what: string }[]; lines: string[]; earlier: string[]; lang: 'ru' | 'en'; photos: { id: string; label: string }[]; who: string }): Promise<{ job: string; note: string; photos: string[]; messages: string[] }[] | undefined> {
   if (!aiOn() || !q.lines.length || !q.jobs.length) return undefined;
   try {

@@ -1358,7 +1358,7 @@ function EmojiPanel({ onPick, onClose }: { onPick: (e: string) => void; onClose:
 }
 
 function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, field, quick, desk, editing, onEdit, group, lastMine }: ComposerProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const errorText = useErrorText();
   const [text, setTextState] = useState(() => waDraft(chatId));
   const voiceHint = useRef<string | null>(null);
@@ -1509,15 +1509,16 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
     sendKeeps.current = false;
   };
   /** «Ответ как я»: written (another one — «Ещё»: the next variant, then new ones, never the same again). */
-  const askMine = (more = false) => {
+  const askMine = (more = false, force = false) => {
     if (mine?.busy) return;
     haptic('light');
     if (more && mine?.got && mine.at + 1 < mine.got.variants.length) return setMine({ ...mine, at: mine.at + 1 });
     const shown = [...(mine?.shown ?? []), ...(more && mine?.got ? mine.got.variants.map((v) => v.messages) : [])];
-    if (mine?.got && !more) replyOutcome('closed');
+    if (mine?.got?.variants.length && !more) replyOutcome('closed');
     setMine({ busy: true, at: 0, shown });
     const asked = chatId;
-    void writeMyReply(asked, shown).then((got) => {
+    // v1.80 (note #60): «Ещё» and «Всё равно предложить» — a message even when the AI found none is needed
+    void writeMyReply(asked, shown, { force: force || more, ui: i18n.language === 'en' ? 'en' : 'ru' }).then((got) => {
       if (chatNow.current !== asked) return;
       if (!got) {
         haptic('error');
@@ -1732,7 +1733,24 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
               <IconX size={20} stroke={2} />
             </button>
           </div>
-          {mineNow ? (
+          {!mineNow && mine.got?.need === 'none' ? (
+            // v1.80 (note #60): he already said everything and nothing new happened — said why; one anyway at a tap
+            <>
+              <div className="wa-mine-none" data-wa-mine-none>
+                <span className="wa-mine-none-title">{t('wa.mine.notNeeded')}</span>
+                {mine.got.why && (
+                  <span className="wa-mine-why" dir="auto">
+                    {mine.got.why}
+                  </span>
+                )}
+              </div>
+              <div className="wa-mine-actions">
+                <button type="button" className="wa-mine-act tap" onClick={() => askMine(false, true)} data-wa-mine-anyway>
+                  {t('wa.mine.anyway')}
+                </button>
+              </div>
+            </>
+          ) : mineNow ? (
             <>
               <div className="wa-mine-bubbles" data-wa-mine-bubbles>
                 {mineNow.messages.map((m, i) => (
@@ -2556,8 +2574,10 @@ export function ChatThread({
     return [
       ...(sel ? [{ key: 'copyPart', label: t('wa.copyPart'), icon: IconCopy, onClick: () => copied(sel) }] : []),
       ...(!m.pending && !m.failed ? [{ key: 'reply', label: t('wa.reply'), icon: IconArrowBackUp, onClick: () => onReply(m) }] : []),
-      // Audit 27/11: in the manager's language; a voice message in words.
-      ...(!m.me && m.text?.trim() ? [{ key: 'translate', label: t('wa.translate'), icon: IconLanguage, onClick: () => void translateMessage(m.id, m.text, lang) }] : []),
+      // v1.80 (note #59: «автоперевод текста на русский язык, любого сообщения и текста»): any message, the garage's own too — into
+      // Russian; the part selected, when there is one. Audit 27/11: in the manager's language, when that is not Russian.
+      ...(m.text?.trim() ? [{ key: 'translateRu', label: t(sel ? 'wa.translateRuPart' : 'wa.translateRu'), icon: IconLanguage, onClick: () => void translateMessage(m.id, sel || m.text, 'ru') }] : []),
+      ...(lang !== 'ru' && !m.me && m.text?.trim() ? [{ key: 'translate', label: t('wa.translate'), icon: IconLanguage, onClick: () => void translateMessage(m.id, m.text, lang) }] : []),
       ...(['voice', 'audio', 'video'].includes(kindOf(m.type)) && !m.pending ? [{ key: 'voiceText', label: t('wa.voiceText'), icon: IconTextCaption, onClick: () => void voiceMessageText(m.id, lang) }] : []),
       ...(m.text ? [{ key: 'copy', label: t('wa.copy'), icon: IconCopy, onClick: () => copied(m.text) }] : []),
       ...(m.text && m.text.trim().length > 3 ? [{ key: 'pickText', label: t('wa.pickText'), icon: IconCursorText, onClick: () => setPicking(m.text) }] : []),

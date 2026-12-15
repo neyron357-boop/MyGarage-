@@ -12968,6 +12968,14 @@ button.supplier-papers .supplier-stats {
   color: inherit;
   min-width: 0;
 }
+/* v1.80: put off a group's photo — «с фото группы · 10:52»: the same, wrapped inside its fact, never clipped («10:5» on a phone). */
+.line-meta-item:has(> .app-set > .line-photo) {
+  white-space: normal;
+}
+.app-set > .line-photo {
+  color: inherit;
+  min-width: 0;
+}
 
 /* v1.18.9 (stress audit 30/11, И6): the touch of 44 pt where an iPhone 12 found less — the job card's «Жалоба» and «Водитель»
    rows (20 pt), the job's «Основная / Заметки» (32 pt), a board card's «Смета» (21 pt), the chips (36–38 pt). */
@@ -14761,4 +14769,28 @@ html.desk .wa-mine-send {
 }
 .invoice-hit-name {
   overflow-wrap: anywhere;
+}
+
+/* v1.80 (note #60): «Ответ как я» read the chat — no reply is needed now: said so and why, in the card's own quiet words. */
+.wa-mine-none {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 2px 6px;
+}
+.wa-mine-none-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--wa-ink);
+}
+.wa-mine-why {
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--app-label-2);
+  overflow-wrap: anywhere;
+}
+html.desk .wa-mine-none-title,
+html.desk .wa-mine-why {
+  font-size: 13px;
+  line-height: 18px;
 }

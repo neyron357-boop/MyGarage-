@@ -110,11 +110,21 @@ function couldUse(i: OrderItem): boolean {
   return !!w.trim() && !isLabourCharge(i.titleEn ?? '') && !isLabourCharge(i.titleRu ?? '');
 }
 
+/**
+ * The litres a line's description says («4LTR 5W30», v1.80: the oil photo's words — domain/groupPhotos.ts): the line's own litres
+ * when it is not counted in litres.
+ */
+function detailLitres(i: Pick<OrderItem, 'detail'>): number | undefined {
+  const m = /(?:^|[^\d.,])(\d{1,2}(?:[.,]\d{1,2})?)\s*(?:l|lt|ltr|ltrs|litre|litres|liter|liters)(?![a-z])/i.exec(i.detail ?? '');
+  const n = m ? Number(m[1].replace(',', '.')) : 0;
+  return n > 0 && n <= 40 ? n : undefined;
+}
+
 /** The roles a line's own words say (no other lines looked at). */
 function rolesOfLine(i: OrderItem): ShelfNeed[] {
   const w = ` ${wordsOf(i)} `;
   const out: ShelfNeed[] = [];
-  const litres = i.unit === 'l' && i.qty > 0 ? i.qty : undefined;
+  const litres = i.unit === 'l' && i.qty > 0 ? i.qty : detailLitres(i);
   const pieces = i.kind === 'part' && i.qty > 0 ? i.qty : 1;
   const filter = (re: RegExp) => re.test(w) && !NOT_FILTER.test(w);
   if (filter(OIL_FILTER) && !(i.kind === 'labor' && OIL_CHANGE.test(w.replace(OIL_FILTER, '')))) out.push({ role: 'oilFilter', qty: pieces });
@@ -130,6 +140,11 @@ function rolesOfLine(i: OrderItem): ShelfNeed[] {
   else if (filter(AIR_FILTER)) out.push({ role: 'airFilter', qty: pieces });
   if (filter(FUEL_FILTER)) out.push({ role: 'fuelFilter', qty: pieces });
   return out;
+}
+
+/** What a line is to the shelf by its own words (v1.80, domain/groupPhotos.ts: the job's oil change, its gear oil). */
+export function lineRoles(i: OrderItem): ShelfRole[] {
+  return rolesOfLine(i).map((n) => n.role);
 }
 
 /**
@@ -224,8 +239,8 @@ export function pickProduct(
 ): { id?: string; from: ShelfFrom } {
   let list = products.filter((p) => p.role === role && !p.goneAt);
   if (!list.length) return { from: 'none' };
-  // The line names the grade («ENGINE OIL 5W-30»): only those, when there are.
-  const grade = gradeOf(wordsOf(line));
+  // The line names the grade («ENGINE OIL 5W-30»), or its description does (v1.80: «4LTR 5W30» off the oil's photo): only those.
+  const grade = gradeOf(wordsOf(line)) ?? gradeOf(line.detail);
   if (grade && inLitres(role)) {
     const g = list.filter((p) => gradeOf(p.grade ?? p.name) === grade);
     if (g.length) list = g;

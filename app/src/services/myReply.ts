@@ -36,6 +36,14 @@ export interface MyReply {
 export interface MyReplies {
   variants: MyReply[];
   lang: string;
+  /**
+   * v1.80 (the owner's note #60: «генерирует ответы нормально 1 из 10… анализировал все перед генерацией ответа… понимать, что
+   * происходит вокруг этого клиента»): what the AI made of the chat before writing — `reply` (something of theirs waits), `follow`
+   * (he answered, but there is news since), `none` (he said everything, nothing new: any message would repeat him — `why`, in his
+   * language). A server before v1.80 says none of it.
+   */
+  need?: 'reply' | 'follow' | 'none';
+  why?: string;
 }
 
 /** What a chat is to the garage, as the AI is told (and which chats are «like» it). */
@@ -83,20 +91,41 @@ const carOf = (b: Pick<OrderBundle, 'vehicle'>) => [[b.vehicle?.make, b.vehicle?
 const open = (o: Order) => !['closed', 'cancelled'].includes(o.stage) && !o.archivedAt;
 const newest = (a: Order, b: Order) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt);
 
-/** A line as the customer knows it: its state, and its price once it was said (a quote, or agreed). */
+const day = (x: string) => formatDate(/^\d{4}-\d{2}-\d{2}$/.test(x) ? x : dubaiDate(x));
+
+/**
+ * v1.80 (note #60): where a line stands now, with when — a part ordered (expected when), come, the customer's own; done when. No
+ * supplier, no purchase price.
+ */
+function lineNow(i: OrderItem): string {
+  const bits: string[] = [];
+  if (i.kind === 'part') {
+    if (i.customerSupplied) bits.push('the customer’s own part');
+    else if (i.procurementStatus === 'received' && i.receivedAt) bits.push(`the part came ${when(i.receivedAt)}`);
+    else if (i.procurementStatus === 'ordered' || i.procurementStatus === 'in_transit') bits.push(`the part is ordered${i.orderedAt ? ` ${when(i.orderedAt)}` : ''}${i.expectedAt ? `, expected ${day(i.expectedAt)}` : ''}`);
+  }
+  if (i.done && i.doneAt) bits.push(`done ${when(i.doneAt)}`);
+  return bits.join(', ');
+}
+
+/** A line as the customer knows it: its state, and its price once it was said (a quote, or agreed); v1.80 — where it stands, when. */
 function lineFact(i: OrderItem): string {
   const told = !!i.done || isAwaitingClient(i) || i.approvalState === 'approved';
   const state = i.done ? 'done' : isAwaitingClient(i) ? 'waiting for the customer’s answer' : i.approvalState === 'approved' ? 'agreed' : i.approvalState === 'declined' ? 'refused' : 'not told to the customer yet';
   const gross = itemAmounts(i).gross;
-  return `${itemTitle(i, 'en')}${i.qty > 1 ? ` × ${i.qty}` : ''} — ${state}${told && gross > 0 ? `, ${aed(gross)} with VAT` : ''}`;
+  const now = lineNow(i);
+  return `${itemTitle(i, 'en')}${i.qty > 1 ? ` × ${i.qty}` : ''} — ${state}${told && gross > 0 ? `, ${aed(gross)} with VAT` : ''}${now && !(i.done && now.startsWith('done')) ? ` (${now})` : i.done && i.doneAt ? ` (${when(i.doneAt)})` : ''}`;
 }
+
+/** How far back the garage's own words about a job are given (its notes, what was sent to the customer). */
+const RECENT_MS = 3 * 86400_000;
 
 /** One job, as the customer may hear of it — no purchase price, no supplier. */
 export function jobFacts(b: OrderBundle, staff: Map<string, string>, past = false): string[] {
   const o = b.order;
   const s = statusOf(b);
   const out = [`Job №${o.number}: ${carOf(b)}${b.vehicle?.vin ? `, VIN ${b.vehicle.vin}` : ''}${past ? ` — closed ${formatDate(dubaiDate(o.closedAt ?? o.updatedAt ?? o.createdAt))}` : ''}`];
-  out.push(`State: ${STATE[s.kind] ?? s.kind}${s.hold ? ` (${HOLD[s.hold.reason] ?? 'stands'})` : ''}`);
+  out.push(`State: ${STATE[s.kind] ?? s.kind}${s.hold ? ` (${HOLD[s.hold.reason] ?? 'stands'})` : ''}${s.since && !past ? ` — since ${when(s.since)}` : ''}`);
   if (o.complaint?.trim()) out.push(`The customer's complaint: ${o.complaint.trim().replace(/\s+/g, ' ').slice(0, 200)}`);
   const lines = liveLines(b.items).filter((i) => i.kind !== 'discount');
   if (lines.length) out.push(`Its lines: ${lines.slice(0, 14).map(lineFact).join('; ')}`);
@@ -115,6 +144,14 @@ export function jobFacts(b: OrderBundle, staff: Map<string, string>, past = fals
   if (mech.length) out.push(`Mechanic: ${mech.join(', ')}`);
   if (o.promisedReadyAt) out.push(`Promised ready: ${when(o.promisedReadyAt)}`);
   if (o.bookedFor) out.push(`Booked to come: ${when(o.bookedFor)}`);
+  if (past) return out;
+  // v1.80 (note #60): what the app sent them lately, and what the garage said of the car inside (the work group, the manager's notes) —
+  // to understand where things stand; the AI is told never to say or quote the inside.
+  const since = Date.now() - RECENT_MS;
+  const told = b.messages.filter((m) => Date.parse(m.createdAt) > since).slice(-4);
+  if (told.length) out.push(`Sent to the customer by the app: ${told.map((m) => `${when(m.createdAt)} ${m.template}`).join('; ')}`);
+  const inside = b.notes.filter((n) => n.kind === 'text' && n.text?.trim() && !n.said && !n.rating && Date.parse(n.createdAt) > since).slice(-6);
+  if (inside.length) out.push(`Inside the garage (never tell or quote): ${inside.map((n) => `${when(n.createdAt)} ${n.ai?.from === 'work' ? 'the work group' : n.ai?.from === 'client' ? 'from this chat' : 'his note'}: ${n.text!.replace(/\s+/g, ' ').trim().slice(0, 220)}`).join(' | ')}`);
   return out;
 }
 
@@ -132,6 +169,36 @@ async function customerFacts(c: Customer): Promise<string[]> {
     const b = await loadOrderBundle(o.id);
     if (b) out.push(...jobFacts(b, staff, !live.length));
   }
+  return out;
+}
+
+const digits = (p?: string) => (p ?? '').replace(/\D/g, '');
+
+/**
+ * v1.80 (note #60 — a company's driver asked «Today finish Mercedes» and the AI knew nothing of the car): a driver's cars — the jobs he
+ * brought (the open ones, else the last), and the other cars of the company at the garage now.
+ */
+async function driverFacts(phone: string, who?: Who): Promise<string[]> {
+  const drivers = await db.drivers.toArray();
+  const d = (who?.kind === 'driver' && drivers.find((x) => x.id === who.id)) || (phone ? drivers.find((x) => digits(x.phone) === phone) : undefined);
+  if (!d && !phone) return [];
+  const all = await db.orders.toArray();
+  const his = all.filter((o) => o.driver && ((d && o.driver.id === d.id) || (!!phone && digits(o.driver.phone) === phone))).sort(newest);
+  if (!his.length) return [];
+  const live = his.filter(open).slice(0, 3);
+  const staff = await staffNames();
+  const firms = await db.customers.bulkGet([...new Set(his.map((o) => o.customerId).filter(Boolean))]);
+  const firm = firms.filter((c): c is Customer => !!c).map((c) => (c.type === 'company' && c.companyName) || c.name).filter(Boolean);
+  const out = [`The driver: ${d?.name || his[0].driver!.name || 'no name'}${firm.length ? ` — brings the cars of ${firm.join(', ')}` : ''}`];
+  for (const o of live.length ? live : his.slice(0, 1)) {
+    const b = await loadOrderBundle(o.id);
+    if (b) out.push(...jobFacts(b, staff, !live.length));
+  }
+  // the company's other cars at the garage now — one line each
+  const mine = new Set(his.map((o) => o.id));
+  const firmIds = new Set(his.map((o) => o.customerId));
+  const others = all.filter((o) => open(o) && firmIds.has(o.customerId) && !mine.has(o.id)).sort(newest).slice(0, 5);
+  for (const b of (await loadOrderBundles(others)).filter((x): x is OrderBundle => !!x)) out.push(`Another car of the company: Job №${b.order.number}: ${carOf(b)} — ${STATE[statusOf(b).kind] ?? statusOf(b).kind}`);
   return out;
 }
 
@@ -213,9 +280,15 @@ export async function replyQuestion(chatId: string): Promise<{ chat: string; kin
   const kind = replyKindOf(base, people, roles, own);
   const who = people.get(phone);
   const facts: string[] = [];
-  if (kind === 'customer' || kind === 'company' || kind === 'driver') {
+  if (kind === 'driver') facts.push(...(await driverFacts(phone, who)));
+  else if (kind === 'customer' || kind === 'company') {
     const c = await clientOfChat(chatId);
     if (c) facts.push(...(await customerFacts(c)));
+    // (a number the base does not know as a customer, but a driver's)
+    else facts.push(...(await driverFacts(phone)));
+  } else if (kind === 'new' && phone) {
+    // v1.80: a new number may be a company's driver already on a job
+    facts.push(...(await driverFacts(phone)));
   } else if (kind === 'supplier' || kind === 'service') {
     facts.push(...(await supplierFacts(who?.kind === 'supplier' ? await db.suppliers.get(who.id) : undefined, phone)));
   } else if (kind === 'boss' || kind === 'work' || kind === 'staff') {
@@ -235,15 +308,17 @@ export async function replyQuestion(chatId: string): Promise<{ chat: string; kin
  * The reply he would send in a chat now: 2–3 variants, each 1–3 messages; `avoid` — the variants shown already («Ещё»). Not
  * answered (no server, no AI, nothing to answer) — undefined.
  */
-export async function writeMyReply(chatId: string, avoid: string[][] = []): Promise<MyReplies | undefined> {
+export async function writeMyReply(chatId: string, avoid: string[][] = [], { force = false, ui = 'ru' }: { force?: boolean; ui?: 'ru' | 'en' } = {}): Promise<MyReplies | undefined> {
   if (!aiOn()) return undefined;
   // Anything failing — the base, the network, the AI: no reply (the card says so), never a card left writing.
   try {
     const q = await replyQuestion(chatId);
     if (!q) return undefined;
-    const r = await askAi<MyReplies>('my-reply', { chat: q.chat, kind: q.kind, who: q.who, facts: q.facts, like: q.like, avoid }, `mine:${chatId}`, 70_000);
+    const r = await askAi<MyReplies>('my-reply', { chat: q.chat, kind: q.kind, who: q.who, facts: q.facts, like: q.like, avoid, force, ui }, `mine:${chatId}`, 90_000);
     const variants = (r?.variants ?? []).map((v) => ({ messages: (v.messages ?? []).map((m) => String(m).trim()).filter(Boolean) })).filter((v) => v.messages.length);
-    return variants.length ? { variants, lang: r.lang ?? '' } : undefined;
+    if (variants.length) return { variants, lang: r.lang ?? '', ...(r.need ? { need: r.need } : {}) };
+    // v1.80: nothing to send now — said why (he may still ask for one: `force`)
+    return r?.need === 'none' && !force ? { variants: [], lang: r.lang ?? '', need: 'none', why: String(r.why ?? '').trim() } : undefined;
   } catch {
     return undefined;
   }

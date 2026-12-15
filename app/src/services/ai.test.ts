@@ -326,7 +326,7 @@ describe('v0.89: the car off its photo, then its VIN', () => {
     expect(asked.filter((a) => a.path === 'car').length - before).toBe(1);
     const said = notices.filter((n) => n.kind === 'car' && n.filled.color === 'Silver');
     expect(said).toHaveLength(1);
-    await said[0].undo();
+    await said[0].undo!();
     expect((await db.vehicles.get(o.vehicleId))!.color).toBeUndefined();
     // The same photo is not asked again; a colour typed is never written over.
     await colorFromPhoto(o.vehicleId, file, 'm1');
