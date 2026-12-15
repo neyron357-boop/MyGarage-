@@ -107,7 +107,7 @@ async function launch() {
         ];
         window.__asked = [];
         window.__notices = [];
-        ai.onAiNotice((n) => window.__notices.push({ kind: n.kind, orderId: n.orderId, line: n.line, detail: n.detail, fils: n.fils }));
+        ai.onAiNotice((n) => window.__notices.push({ kind: n.kind, orderId: n.orderId, line: n.line, detail: n.detail, fils: n.fils, cost: n.cost }));
         wa.setWaTransport(
           async (path, init) => {
             if (path === 'status') return { ok: true, available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: chats.length, unread: 1 };
@@ -150,7 +150,7 @@ async function launch() {
       // the cards come one after another (AiNotices): the first now, both said
       await page.locator('[data-ai-photo]').first().waitFor({ timeout: 10000 });
       const notes = await page.evaluate(() => window.__notices);
-      check(notes.length === 2 && notes.some((n) => n.kind === 'oil' && n.detail === '4LTR 5W30') && notes.some((n) => n.kind === 'wash' && n.fils === 3500), `${tag}: two cards of the garage's AI — the oil with its description, the wash with its price`);
+      check(notes.length === 2 && notes.some((n) => n.kind === 'oil' && n.detail === '4LTR 5W30') && notes.some((n) => n.kind === 'wash' && n.cost === 3500 && n.fils === 4500), `${tag}: two cards of the garage's AI — the oil with its description, the wash 35 → 45 (+10 AED)`);
       await settle(500);
       await shot('1-cards');
       const lines = await page.evaluate(async (s) => {
@@ -159,7 +159,7 @@ async function launch() {
         return { oil: await of(s.cars[0].orderId), wash: await of(s.cars[1].orderId) };
       }, seed);
       check(lines.oil.length === 1 && /OIL/.test(lines.oil[0].titleEn) && lines.oil[0].detail === '4LTR 5W30', `${tag}: the job's oil line gets «4LTR 5W30» (an oil line there already — no second one) (${lines.oil[0]?.titleEn} · ${lines.oil[0]?.detail})`);
-      check(lines.wash.length === 1 && lines.wash[0].costPriceFils === 3500 && lines.wash[0].fromPhoto.kind === 'wash', `${tag}: the wash line with its price on the other job`);
+      check(lines.wash.length === 1 && lines.wash[0].costPriceFils === 3500 && lines.wash[0].unitPriceFils === 4500 && lines.wash[0].fromPhoto.kind === 'wash', `${tag}: the wash line on the other job — purchase 35, the customer 45 before VAT`);
 
       // The sign on the job's line: «по фото».
       await page.locator('[data-ai-photo]').first().click();
@@ -256,6 +256,8 @@ async function launch() {
       await page.goto(BASE + '#/whatsapp/auto');
       await settle(1200);
       check((await page.locator('[data-wa-auto="work-photos"]').count()) === 1 && (await page.locator('[data-wa-auto="wash-read"]').count()) === 1, `${tag}: «WhatsApp сам» — the oil photos and the wash switches`);
+      check((await page.locator('[data-wa-auto="wash-markup:10"][aria-pressed="true"]').count()) === 1, `${tag}: «Наценка на мойку» — +10 AED chosen by default`);
+      await page.locator('[data-wa-auto="wash-markup:10"]').scrollIntoViewIfNeeded();
       await shot('9-auto');
       await ctx.close();
     }

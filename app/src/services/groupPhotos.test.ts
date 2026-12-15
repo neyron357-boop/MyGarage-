@@ -7,7 +7,7 @@ import { onAiNotice, setAiTransport, type AiNotice } from './ai';
 import { setClaimTransport } from './claim';
 import { createCustomer } from './customers';
 import { addItem, updateItem } from './estimate';
-import { readGroupPhotos } from './groupPhotos';
+import { forgetGroupPhotos, readGroupPhotos, settleOldWashes } from './groupPhotos';
 import { quickInvoice } from './money';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
@@ -42,6 +42,7 @@ beforeEach(async () => {
   notices = [];
   heard = 0;
   claims = new Set();
+  forgetGroupPhotos();
   setWaTransport(
     async (path: string, init: WaCallInit) => {
       if (path === 'status') return { available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: 0, unread: 0 };
@@ -179,7 +180,10 @@ describe('v1.80: the wash’s photos and prices', () => {
     heard = 0;
     expect(await readGroupPhotos()).toBe(1);
     const [line] = await linesOf(o.id);
-    expect(line).toMatchObject({ titleEn: 'CAR WASH', detail: 'FULL WASH', unitPriceFils: 3500, costPriceFils: 3500, fromPhoto: { kind: 'wash', fils: 3500 } });
+    // the wash's 35 — the purchase; the customer's — +10 AED before VAT (the owner, 15/12)
+    expect(line).toMatchObject({ titleEn: 'CAR WASH', detail: 'FULL WASH', unitPriceFils: 4500, costPriceFils: 3500, fromPhoto: { kind: 'wash', fils: 4500, cost: 3500 } });
+    expect(line.unitGrossFils).toBeUndefined();
+    expect(notices[0]).toMatchObject({ kind: 'wash', fils: 4500, cost: 3500 });
     expect(heard).toBe(0);
     expect(asked[0].pieces[0].words).toEqual(['W: فل وش 35']);
     // «why all 35?» — «30»: asked again, put right
@@ -190,7 +194,30 @@ describe('v1.80: the wash’s photos and prices', () => {
     reads.false_x_1 = wash({ price: 30 });
     expect(await readGroupPhotos()).toBe(1);
     expect(await linesOf(o.id)).toHaveLength(1);
-    expect((await linesOf(o.id))[0]).toMatchObject({ unitPriceFils: 3000, costPriceFils: 3000 });
+    expect((await linesOf(o.id))[0]).toMatchObject({ unitPriceFils: 4000, costPriceFils: 3000 });
+  });
+
+  it('a line the first v1.80 build put at the wash’s own price — the markup once; «Отменить» puts it back', async () => {
+    const o = await civic();
+    const old = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'CAR WASH', unitPriceFils: 2500, costPriceFils: 2500, fromPhoto: { kind: 'wash', chat: WASH, msg: 'false_x_0', at: new Date(ago(60)).toISOString(), fils: 2500 } });
+    expect(await settleOldWashes()).toBe(1);
+    expect(await db.items.get(old.id)).toMatchObject({ unitPriceFils: 3500, costPriceFils: 2500, fromPhoto: { fils: 3500, cost: 2500 } });
+    expect(notices.at(-1)).toMatchObject({ kind: 'wash', fils: 3500, cost: 2500 });
+    expect(await settleOldWashes()).toBe(0);
+    await notices.at(-1)!.undo!();
+    expect(await db.items.get(old.id)).toMatchObject({ unitPriceFils: 2500, costPriceFils: 2500 });
+  });
+
+  it('the markup set in «WhatsApp сам → Мойка» (+5) — the customer’s price with it', async () => {
+    const o = await civic();
+    await saveWaAuto('wash', { markup: 5 });
+    chats[WASH] = [
+      { id: 'false_x_9', chat: WASH, t: ago(30), me: false, type: 'image', text: '', ack: 0, from: { id: 'w@c.us' } },
+      { id: 'false_x_10', chat: WASH, t: ago(29), me: false, type: 'chat', text: '40', ack: 0, from: { id: 'w@c.us' } },
+    ];
+    reads.false_x_9 = wash({ price: 40 });
+    expect(await readGroupPhotos()).toBe(1);
+    expect((await linesOf(o.id))[0]).toMatchObject({ unitPriceFils: 4500, costPriceFils: 4000 });
   });
 
   it('a wash line priced by hand keeps its price — the wash’s price is its cost; the car not in the base — nothing', async () => {

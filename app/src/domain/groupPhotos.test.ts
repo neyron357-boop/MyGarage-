@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { carsForPlate, gradeWords, oilDetail, oilInterval, oilCharged, oilLineOf, oilPieces, oilWorthLine, oilTitle, plateOfRead, washDetail, washLineOf, washPieces, washPrice, type NameLine } from './groupPhotos';
+import { carsForPlate, gradeWords, oilDetail, oilInterval, oilCharged, oilLineOf, oilPieces, oilWorthLine, oilTitle, oldWashFix, plateOfRead, washDetail, washLineOf, washPieces, washPrice, type NameLine } from './groupPhotos';
 import type { OrderItem, Vehicle } from './types';
 import type { WaMessage } from './whatsapp';
 
@@ -135,10 +135,21 @@ describe('v1.80: the wash’s price off the photo', () => {
     expect(w2.priced).toBe(false);
   });
 
-  it('the price as the garage types its prices; «plus tax» — the net', () => {
-    expect(washPrice({ price: 35, tax: 'plus' }, true, 500)).toEqual({ unitPriceFils: 3500 });
-    expect(washPrice({ price: 35, tax: '' }, false, 500)).toEqual({ unitPriceFils: 3500 });
-    expect(washPrice({ price: 42, tax: '' }, true, 500)).toEqual({ unitPriceFils: 4000, unitGrossFils: 4200 });
+  it('the wash’s price — the purchase; the customer’s — +10 AED before VAT (the owner, 15/12), or the markup set', () => {
+    expect(washPrice({ price: 35 })).toEqual({ costFils: 3500, unitPriceFils: 4500 });
+    expect(washPrice({ price: 30 }, 5)).toEqual({ costFils: 3000, unitPriceFils: 3500 });
+    expect(washPrice({ price: 35 }, 0)).toEqual({ costFils: 3500, unitPriceFils: 3500 });
+    expect(washPrice({ price: 160.5 }, -3)).toEqual({ costFils: 16050, unitPriceFils: 16050 });
+  });
+
+  it('a wash line of the first v1.80 build (no markup) — the markup now; changed by hand, said to the customer — not', () => {
+    const fromPhoto = { kind: 'wash' as const, chat: 'w@g.us', msg: 'm1', at: '2026-12-15T06:24:04.000Z', fils: 2500 };
+    const line = { approvalState: 'draft', unitPriceFils: 2500, costPriceFils: 2500, fromPhoto } as OrderItem;
+    expect(oldWashFix(line, 10)).toEqual({ unitPriceFils: 3500, unitGrossFils: undefined, fromPhoto: { ...fromPhoto, fils: 3500, cost: 2500 } });
+    expect(oldWashFix({ ...line, unitPriceFils: 3000 }, 10)).toBeUndefined();
+    expect(oldWashFix({ ...line, approvalState: 'approved' }, 10)).toBeUndefined();
+    expect(oldWashFix({ ...line, fromPhoto: { ...fromPhoto, fils: 3500, cost: 2500 } }, 10)).toBeUndefined();
+    expect(oldWashFix(line, 0)).toBeUndefined();
   });
 
   it('the description — what wash; «CAR WASH» says nothing more; the job’s wash line by the settings’ words', () => {

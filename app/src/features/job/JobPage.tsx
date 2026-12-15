@@ -1045,7 +1045,7 @@ const JobLine = memo(function JobLine({
       </AppSet>
     ),
     // v1.80 (notes #57, #58): put off a group's photo by the garage's AI — the oil's description, the wash's price; while they are its own.
-    i.fromPhoto && (i.fromPhoto.kind === 'oil' ? !!i.fromPhoto.detail && i.detail === i.fromPhoto.detail : i.fromPhoto.fils === i.unitPriceFils || i.fromPhoto.fils === i.costPriceFils) && (
+    i.fromPhoto && (i.fromPhoto.kind === 'oil' ? !!i.fromPhoto.detail && i.detail === i.fromPhoto.detail : i.fromPhoto.fils === i.unitPriceFils || (i.fromPhoto.cost ?? i.fromPhoto.fils) === i.costPriceFils) && (
       <AppSet key="photo" from="photo" title={t(i.fromPhoto.kind === 'oil' ? 'appSet.photoOil' : 'appSet.photoWash')} ai>
         <span className="line-photo" data-from-photo={i.fromPhoto.kind}>
           {t('appSet.photo', { time: dubaiTime(i.fromPhoto.at) })}

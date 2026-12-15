@@ -1680,7 +1680,7 @@ export const en: typeof ru = {
     // v1.80: a line off a group's photo — the mechanics' oil, the wash's price.
     photo: 'from the group’s photo · {{time}}',
     photoOil: 'The garage’s AI read the oil’s photo in the work group: the line and its description. Change it — the mark goes',
-    photoWash: 'The garage’s AI read the wash’s photo and price in its group. Change the price — the mark goes',
+    photoWash: 'The garage’s AI read the wash’s photo and price in its group: the purchase is the wash’s price, the customer’s has the markup. Change the price — the mark goes',
   },
   qty: {
     byName: '×{{n}} · from the name',
@@ -2960,6 +2960,8 @@ export const en: typeof ru = {
       // v1.80 (notes #57, #58)
       workPhotos: 'Oil photos — onto the car’s job (AI)',
       washRead: 'The wash’s photos and prices — onto the car’s job (AI)',
+      washMarkup: 'Markup on the wash for the customer, before VAT',
+      washMarkupOff: 'No markup',
       turnMin: 'In turn — wait for an answer',
       noDays: 'Remember “out of stock”',
       noDaysOff: 'No',
@@ -3692,6 +3694,7 @@ export const en: typeof ru = {
     oilTitle: 'Oil from the group’s photo',
     oilMade: 'A job from the oil photo',
     washTitle: 'A wash from the group’s photo',
+    washPrice: 'wash {{cost}} → customer {{price}} before VAT',
     photoLate: 'The invoice is out — not added',
     checkTitle: 'Photo or VIN?',
     checkPill: 'Photo ≠ VIN',

@@ -10,6 +10,7 @@ import {
   oilLineOf,
   oilPieces,
   oilWorthLine,
+  oldWashFix,
   oilTitle,
   plateOfRead,
   WASH_SURE,
@@ -135,7 +136,40 @@ export function readGroupPhotos(): Promise<number> {
   return running;
 }
 
+/** Once on a device: the markup is on the wash lines the first v1.80 build put without it. */
+const MARKUP_KEY = 'mygarage.groupPhotos.markup';
+let markedUp = false;
+export async function settleOldWashes(): Promise<number> {
+  if (markedUp || (typeof localStorage !== 'undefined' && localStorage.getItem(MARKUP_KEY))) return 0;
+  const wash = waAutoOf((await getSettings()).waAuto).wash;
+  const fixes = (await db.items.filter((i) => i.fromPhoto?.kind === 'wash' && i.fromPhoto.cost === undefined).toArray())
+    .map((i) => ({ i, patch: oldWashFix(i, wash.markup) }))
+    .filter((x): x is { i: OrderItem; patch: Partial<OrderItem> } => !!x.patch);
+  for (const { i, patch } of fixes) {
+    const [job, was] = [await db.orders.get(i.orderId), { unitPriceFils: i.unitPriceFils, unitGrossFils: i.unitGrossFils, fromPhoto: i.fromPhoto }];
+    if (!job) continue;
+    await muteLocalWrites(() => updateItem(i.id, patch));
+    notifyAi({ kind: 'wash', orderId: job.id, number: job.number, car: carName(await db.vehicles.get(job.vehicleId)), line: (i.titleEn || i.titleRu || '').trim(), fils: patch.unitPriceFils, cost: patch.fromPhoto?.cost, undo: () => updateItem(i.id, was) });
+  }
+  markedUp = true;
+  if (typeof localStorage !== 'undefined')
+    try {
+      localStorage.setItem(MARKUP_KEY, '1');
+    } catch {
+      /* full — asked again next start; a line fixed once is not fixed again (its purchase is said now) */
+    }
+  return fixes.length;
+}
+
+/** Tests: this device as new — nothing read, the markup not settled. */
+export function forgetGroupPhotos() {
+  kept = {};
+  markedUp = false;
+  tries.clear();
+}
+
 async function readNow(): Promise<number> {
+  if (!markedUp) await settleOldWashes().catch(() => 0);
   if (!waReady() || !aiOn()) return 0;
   let put = 0;
   for (const g of await groupsNow()) {
@@ -304,21 +338,23 @@ async function putWash(r: WashRead, p: PhotoPiece, chat: string): Promise<number
   if (!job) return 0;
   const [settings, { lines, invoiced }] = await Promise.all([getSettings(), linesOf(job.id)]);
   const words = waAutoOf(settings.waAuto).wash;
-  const price = washPrice(r, settings.pricesIncludeVat, settings.vatRateBp);
+  // the wash's own price — the purchase; the customer's — with the markup (v1.80: +10 AED unless set otherwise)
+  const { costFils, unitPriceFils } = washPrice(r, words.markup);
   const detail = washDetail(r);
-  const said = { orderId: job.id, number: job.number, car: carName(car), fils: price.unitGrossFils ?? price.unitPriceFils };
-  const mark: NonNullable<OrderItem['fromPhoto']> = { kind: 'wash', chat, msg: p.msg.id, at: new Date(t).toISOString(), fils: price.unitPriceFils, ...(detail ? { detail } : {}) };
+  const said = { orderId: job.id, number: job.number, car: carName(car), fils: unitPriceFils, cost: costFils };
+  const mark: NonNullable<OrderItem['fromPhoto']> = { kind: 'wash', chat, msg: p.msg.id, at: new Date(t).toISOString(), fils: unitPriceFils, cost: costFils, ...(detail ? { detail } : {}) };
   const have = washLineOf(lines, words.words);
   if (invoiced) {
     // the invoice is out: the wash's price said only, when no line of the job has it
-    if (!have || (have.costPriceFils ?? 0) !== price.unitPriceFils) notifyAi({ kind: 'wash', ...said, line: (have?.titleEn || words.caption).trim(), detail, late: true });
+    if (!have || (have.costPriceFils ?? 0) !== costFils) notifyAi({ kind: 'wash', ...said, line: (have?.titleEn || words.caption).trim(), detail, late: true });
     return 0;
   }
   if (have) {
     const patch: Partial<OrderItem> = {};
     const appPrice = !have.unitPriceFils || have.unitPriceFils === have.fromPhoto?.fils || (have.histPrice && have.histPrice.fils === have.unitPriceFils);
-    if (have.approvalState === 'draft' && appPrice && have.unitPriceFils !== price.unitPriceFils) Object.assign(patch, { unitPriceFils: price.unitPriceFils, unitGrossFils: price.unitGrossFils, histPrice: undefined });
-    if ((!have.costPriceFils || have.costPriceFils === have.fromPhoto?.fils) && have.costPriceFils !== price.unitPriceFils) patch.costPriceFils = price.unitPriceFils;
+    if (have.approvalState === 'draft' && appPrice && have.unitPriceFils !== unitPriceFils) Object.assign(patch, { unitPriceFils, unitGrossFils: undefined, histPrice: undefined });
+    const appCost = !have.costPriceFils || have.costPriceFils === (have.fromPhoto?.cost ?? have.fromPhoto?.fils);
+    if (appCost && have.costPriceFils !== costFils) patch.costPriceFils = costFils;
     if (!have.detail && detail) patch.detail = detail;
     if (!Object.keys(patch).length) return 0;
     const was: Partial<OrderItem> = { fromPhoto: have.fromPhoto };
@@ -328,7 +364,7 @@ async function putWash(r: WashRead, p: PhotoPiece, chat: string): Promise<number
     return 1;
   }
   const item = await muteLocalWrites(() =>
-    addItem(job.id, { kind: 'labor', block: 'A', qty: 1, titleEn: words.caption.trim() || 'CAR WASH', ...price, costPriceFils: price.unitPriceFils, ...(detail ? { detail } : {}), fromPhoto: mark }),
+    addItem(job.id, { kind: 'labor', block: 'A', qty: 1, titleEn: words.caption.trim() || 'CAR WASH', unitPriceFils, costPriceFils: costFils, ...(detail ? { detail } : {}), fromPhoto: mark }),
   );
   notifyAi({ kind: 'wash', ...said, line: item.titleEn ?? '', detail, undo: async () => void (await removeLines([item.id])) });
   return 1;

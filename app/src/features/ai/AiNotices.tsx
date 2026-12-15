@@ -76,7 +76,16 @@ export function AiNotices() {
               <button type="button" className="ai-toast-main ai-toast-link" data-ai-photo={n.orderId} onClick={() => (openRoute(`/orders/${n.orderId}`), notifications.hide(id))}>
                 {[`№${n.number}`, n.car].filter(Boolean).join(' · ')}
               </button>
-              <span className="ai-toast-sub">{[n.late && n.kind === 'wash' ? '' : n.line, n.detail, n.fils ? formatAed(n.fils, lang) : ''].filter(Boolean).join(' · ')}</span>
+              <span className="ai-toast-sub">
+                {[
+                  n.late && n.kind === 'wash' ? '' : n.line,
+                  n.detail,
+                  // a wash: its own price and the customer's (with the markup, before VAT)
+                  n.kind === 'wash' && n.cost !== undefined && n.fils ? t('ai.washPrice', { cost: formatAed(n.cost, lang), price: formatAed(n.fils, lang) }) : n.fils ? formatAed(n.fils, lang) : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
             </>
           );
         } else if (n.kind === 'follow') {

@@ -3,7 +3,6 @@ import { normalizePlate, plateSearchKey } from './plates';
 import { gradeOf, intervalOf, lineRoles } from './shelf';
 import { isWash } from './waAuto';
 import { kindOf, type WaMessage } from './whatsapp';
-import { netFromGross } from './vat';
 import type { Emirate, OrderItem, Plate, Vehicle } from './types';
 
 /*
@@ -201,14 +200,29 @@ export function washDetail(r: Pick<WashRead, 'wash'>): string {
   return /^(CAR )?WASH(ING)?$/.test(w) ? '' : w;
 }
 
+/** The customer's price of a wash over the wash's own, AED before VAT (`waAuto.wash.markup` — «WhatsApp сам → Мойка»). */
+export const WASH_MARKUP_AED = 10;
+
 /**
- * The wash's price as the line takes it (the owner: «с такой ценой»): «plus tax» — the net; otherwise as the garage types its prices
- * (`pricesIncludeVat`: the gross, its VAT taken out of it — as a price typed with VAT is kept).
+ * v1.80 (the owner, 15/12: «цена за мойку нужно, чтобы вставилось с наценкой +5, 10 дирхамов… по умолчанию +10 на всех»): what the
+ * wash said is what the garage pays it — the line's purchase (`costFils`), as the garage typed it on its own wash lines (35 → 45, 30 → 40,
+ * 15/12); the customer's price — that and the markup, before VAT (VAT on top, as on every line: 45 → 47.25). «Plus tax» changes neither.
  */
-export function washPrice(r: Pick<WashRead, 'price' | 'tax'>, pricesIncludeVat: boolean, rateBp: number): { unitPriceFils: number; unitGrossFils?: number } {
-  const fils = Math.round(r.price * 100);
-  if (r.tax === 'plus' || !pricesIncludeVat || !rateBp) return { unitPriceFils: fils };
-  return { unitPriceFils: netFromGross(fils, rateBp), unitGrossFils: fils };
+export function washPrice(r: Pick<WashRead, 'price'>, markupAed: number = WASH_MARKUP_AED): { costFils: number; unitPriceFils: number } {
+  const costFils = Math.round(r.price * 100);
+  return { costFils, unitPriceFils: costFils + Math.round(Math.max(0, markupAed) * 100) };
+}
+
+/**
+ * A wash line put by the first v1.80 build (15/12, before the owner's markup): its price was the wash's own and so was its purchase. Still
+ * as the app put it (a draft, both prices the wash's) — the customer's price with the markup now; anything changed by hand — none.
+ */
+export function oldWashFix(i: OrderItem, markupAed: number): Partial<OrderItem> | undefined {
+  const m = i.fromPhoto;
+  if (m?.kind !== 'wash' || m.cost !== undefined || !m.fils || !(markupAed > 0)) return undefined;
+  if (i.approvalState !== 'draft' || !liveLine(i) || i.unitPriceFils !== m.fils || i.costPriceFils !== m.fils) return undefined;
+  const { costFils, unitPriceFils } = washPrice({ price: m.fils / 100 }, markupAed);
+  return { unitPriceFils, unitGrossFils: undefined, fromPhoto: { ...m, fils: unitPriceFils, cost: costFils } };
 }
 
 /** The job's wash line (its name says the wash, the settings' words). */

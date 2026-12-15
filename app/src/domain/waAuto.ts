@@ -92,6 +92,8 @@ export interface WaAuto {
     plate: boolean;
     /** v1.80 (the owner's note #58): the wash's photos and prices read — the wash on the car's job at its price (services/groupPhotos.ts). */
     read: boolean;
+    /** v1.80: the customer's price over the wash's own, AED before VAT (the owner: «по умолчанию +10 на всех»). */
+    markup: number;
   };
   /** Requests to suppliers and their answers. */
   ask: {
@@ -130,7 +132,7 @@ export const WA_AUTO: WaAuto = {
   chats: { notes: true },
   todo: { on: true, personal: true, groups: true },
   boss: { on: true, lang: 'en', estimate: true, invoice: true, payment: true, income: true, expense: true, pdf: true, photo: true, daily: true },
-  wash: { on: true, words: WASH_WORDS, caption: 'CAR WASH', plate: false, read: true },
+  wash: { on: true, words: WASH_WORDS, caption: 'CAR WASH', plate: false, read: true, markup: 10 },
   ask: { gapSec: 8, max: 15, read: true, prices: 'cost', vat: 'net', prefer: 'oem', turnMin: 20, noDays: 7, v: ASK_V },
 };
 
@@ -150,6 +152,7 @@ export function waAutoOf(kept?: Deep<WaAuto> | null): WaAuto {
   } as WaAuto;
   out.wash.words = (out.wash.words ?? []).map((w) => w.trim()).filter(Boolean);
   if (!out.wash.words.length) out.wash.words = WASH_WORDS;
+  out.wash.markup = Number.isFinite(Number(out.wash.markup)) ? Math.min(500, Math.max(0, Math.round(Number(out.wash.markup)))) : WA_AUTO.wash.markup;
   out.client.photos = Math.min(4, Math.max(0, Math.round(out.client.photos)));
   out.ask.gapSec = Math.min(60, Math.max(3, Math.round(out.ask.gapSec)));
   out.ask.max = Math.min(30, Math.max(1, Math.round(out.ask.max)));

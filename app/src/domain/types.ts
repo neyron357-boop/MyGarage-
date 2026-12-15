@@ -1173,7 +1173,8 @@ export interface OrderItem {
    * washed car and its price (the price and the cost it put, `fils`). Which chat and message; the description it wrote. While the
    * line's description and price are these, a newer photo of the same may put them right; changed by hand — the person's.
    */
-  fromPhoto?: { kind: 'oil' | 'wash'; chat: string; msg: string; at: string; detail?: string; fils?: number };
+  /** v1.80: `fils` — the price it set (a wash: the customer's, with the markup); `cost` — a wash's own price, the line's purchase. */
+  fromPhoto?: { kind: 'oil' | 'wash'; chat: string; msg: string; at: string; detail?: string; fils?: number; cost?: number };
   /**
    * v1.18: put on the job by the import of a contractor's invoices (domain/contractorImport.ts): which paper (`key` — the
    * contractor and its number: the same paper is not put on twice), its number and day as printed.

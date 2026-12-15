@@ -165,6 +165,8 @@ export interface GroupPhotoNotice {
   line: string;
   detail?: string;
   fils?: number;
+  /** A wash: its own price (the line's purchase); `fils` — the customer's, with the markup. */
+  cost?: number;
   made?: boolean;
   late?: boolean;
   undo?: () => Promise<void>;

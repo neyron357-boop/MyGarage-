@@ -191,6 +191,12 @@ export function WaAutoPage() {
           <On label={t('wa.auto.plate')} value={s.wash.plate} onChange={(v) => save('wash', { plate: v })} mark="wash-plate" />
           {/* v1.80 (note #58): the wash's photos and prices — the wash on the car's job at its price */}
           <On label={t('wa.auto.washRead')} value={s.wash.read} onChange={(v) => save('wash', { read: v })} mark="wash-read" />
+          {/* v1.80 (the owner, 15/12: «по умолчанию +10 на всех»): the customer's price over the wash's own, before VAT */}
+          {s.wash.read && (
+            <Stack label={t('wa.auto.washMarkup')}>
+              <Chips value={s.wash.markup} options={[0, 5, 10, 15, 20].map((n) => ({ v: n, label: n ? `+${n} AED` : t('wa.auto.washMarkupOff') }))} onChange={(v) => save('wash', { markup: v })} mark="wash-markup" />
+            </Stack>
+          )}
         </RowGroup>
 
         {/* Suppliers */}
