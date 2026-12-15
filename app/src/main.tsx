@@ -26,6 +26,7 @@ import { installKeyboardLift } from './ui/keyboardLift';
 import { installFadeRows } from './ui/fadeRows';
 import { installVirtualHistory } from './ui/virtualHistory';
 import { startNotifyPlan } from './services/notify';
+import { startZam } from './services/zam';
 import { startClientPages } from './services/clientPage';
 import { startPush } from './services/push';
 import { startSync } from './services/sync/engine';
@@ -124,6 +125,8 @@ async function start() {
   startNameSweep();
   // v1.78: the talk recorded while a job's lines were added — written down by the garage's AI (none to make out — taken off).
   startHeardNotes();
+  // v1.82: «Зам» — the day and the news made into a few stories, its corner, its bubble.
+  startZam();
   // Notifications (v0.74): the plan of what to remind of follows the data; a notification tapped opens its job.
   startNotifyPlan();
   startPush();

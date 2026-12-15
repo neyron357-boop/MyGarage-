@@ -1,4 +1,7 @@
+import { db } from '../db/db';
+import { addDays, nowIso } from '../domain/dates';
 import { notifyOf, type NewsKind } from '../domain/notify';
+import type { NewsRow } from '../domain/types';
 import { getSettings } from './settings';
 import { callJson } from './sync/api';
 import { syncConfig } from './sync/config';
@@ -10,6 +13,9 @@ import { syncConfig } from './sync/config';
  * AED»). The device that saw it tells the garage's server (server/src/push.mjs `news`), which says it to the other
  * devices — the same key once, however many devices saw it; outside the hours it waits for the morning. On this device,
  * when its screen is on, it is shown inside the app instead (`onNewsHere`).
+ *
+ * v1.82 (the owner: «объединить с ним и оповещения… пропущенные»): each piece is kept (`db.news`) until it is looked at — its job
+ * opened, or «Понятно» — so «Зам» says what was missed. A customer's own words are never kept (`kept` instead of the body).
  */
 
 export interface NewsItem {
@@ -19,6 +25,49 @@ export interface NewsItem {
   body?: string;
   /** The app's own place (`#/orders/…`). */
   url?: string;
+  /** v1.82: what is kept of the body until it is seen (the body quotes a customer — their words are not); none — the body. */
+  kept?: string;
+  /** v1.82: what it is, when the kind says less (a request already priced, a booking made of a chat). */
+  about?: 'quote' | 'booking';
+}
+
+/** A piece of news not looked at is let go after this many days (the job itself says where it stands). */
+const KEEP_DAYS = 3;
+const JOB_URL = /^#\/orders\/([^/?]+)/;
+
+/** Kept until seen (two devices that saw the same thing write the same record once). */
+async function keepNews(kind: NewsKind, item: NewsItem, seen: boolean): Promise<void> {
+  if (await db.news.get(item.key)) return;
+  const now = nowIso();
+  const orderId = JOB_URL.exec(item.url ?? '')?.[1];
+  const body = item.kept ?? item.body;
+  await db.news.put({ id: item.key, kind: item.about ?? kind, title: item.title, ...(body ? { body } : {}), ...(orderId ? { orderId } : {}), at: now, ...(seen ? { seenAt: now } : {}) });
+}
+
+/** What has not been looked at yet, the newest first. */
+export async function unseenNews(now = nowIso()): Promise<NewsRow[]> {
+  const since = addDays(now, -KEEP_DAYS);
+  return (await db.news.where('at').above(since).toArray()).filter((n) => !n.seenAt).sort((a, b) => b.at.localeCompare(a.at));
+}
+
+/** Looked at; returns those that were not yet — for «Отменить». */
+export async function seeNews(ids: string[]): Promise<string[]> {
+  const fresh = (await db.news.bulkGet(ids)).filter((n): n is NewsRow => !!n && !n.seenAt);
+  const now = nowIso();
+  for (const n of fresh) await db.news.update(n.id, { seenAt: now });
+  return fresh.map((n) => n.id);
+}
+export async function unseeNews(ids: string[]): Promise<void> {
+  for (const id of ids) await db.news.update(id, { seenAt: undefined });
+}
+/** A job opened: the news about it is known now. */
+export async function seeNewsOf(orderId: string): Promise<void> {
+  await seeNews((await db.news.where('orderId').equals(orderId).toArray()).map((n) => n.id));
+}
+/** Once a start: the old news let go. */
+export async function tidyNews(now = nowIso()): Promise<void> {
+  const old = await db.news.where('at').below(addDays(now, -KEEP_DAYS)).primaryKeys();
+  if (old.length) await db.news.bulkDelete(old as string[]);
 }
 
 type Transport = (item: NewsItem & { except: boolean }) => Promise<void>;
@@ -83,8 +132,10 @@ export async function tellNews(kind: NewsKind, item: NewsItem, { here: show = tr
   if (!s.on || !s.news[kind]) return false;
   keepTold(item.key);
   const visible = typeof document !== 'undefined' && document.visibilityState === 'visible';
+  // (`here: false` — its job is on this screen: seen as it comes)
+  await keepNews(kind, item, visible && !show).catch(() => undefined);
   if (visible && show) here.forEach((f) => f(item));
-  const body = { ...item, url: item.url ?? '#/', except: visible };
+  const body = { key: item.key, title: item.title, ...(item.body ? { body: item.body } : {}), url: item.url ?? '#/', except: visible };
   try {
     if (transport) await transport(body);
     else {

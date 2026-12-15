@@ -119,7 +119,7 @@ export interface DiagEvent {
   [field: string]: Value;
 }
 
-export const SCREENS = ['board', 'job', 'newOrder', 'search', 'settings', 'more', 'customers', 'customer', 'vehicle', 'parts', 'money', 'whatsapp', 'notes', 'service', 'notify', 'other'] as const;
+export const SCREENS = ['board', 'job', 'newOrder', 'search', 'settings', 'more', 'customers', 'customer', 'vehicle', 'parts', 'money', 'whatsapp', 'notes', 'service', 'notify', 'todo', 'other'] as const;
 export type ScreenName = (typeof SCREENS)[number];
 
 /** A screen's own tabs (its address's `tab`, v1.40.3): the job's «История», Money's pages, Settings' sections… */

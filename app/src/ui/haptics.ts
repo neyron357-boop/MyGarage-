@@ -173,6 +173,13 @@ const TAPPABLE = [
   'button.shelf-start',
   'button.shelf-shoot',
   'button.today-add',
+  // v1.82: «Зам» — its corner, its bubble, a story's things
+  'button.zam-corner',
+  'button.zam-says-body',
+  'button.zam-tell',
+  'button.zam-about',
+  'button.zam-more',
+  'button.zam-after-row',
   // v1.19: a job's state (its tab on the board) and a customer's tab head on the board
   'button.phase-state-button',
   'button.board-customer-head',

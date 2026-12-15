@@ -28,15 +28,15 @@ const isTabRoot = (pathname: string) => mainTabs().includes(pathname);
  * Work at the car gets the whole screen: no tab bar under its buttons. A WhatsApp chat too (v0.78): its composer sits
  * at the bottom edge, as in a messenger.
  */
-const FOCUS_RE = /^\/(orders\/(new|[^/]+\/invoice)|whatsapp\/chat\/[^/]+|parts\/count)$/;
+const FOCUS_RE = /^\/(orders\/(new|[^/]+\/invoice)|whatsapp\/chat\/[^/]+|parts\/count|todo)$/;
 /**
  * A job (v0.80, «карточка заказа должна открываться на полный экран… нижнее меню должно скрываться… кроме кнопки плюса»):
  * the tab capsule goes, «＋» stays. Its notes — the whole screen: their composer is at the bottom edge (its WhatsApp tab is
  * gone, v0.90: the customer's chat is «WhatsApp»'s own screen).
  */
 const JOB_RE = /^\/orders\/(?!new$)[^/]+(\/intake)?$/;
-/** Presented from the bottom (and dismissed down), like composing a new message. */
-const MODAL_RE = /^\/orders\/new$/;
+/** Presented from the bottom (and dismissed down), like composing a new message; v1.82 — «Зам», who rises from its corner. */
+const MODAL_RE = /^\/(orders\/new|todo)$/;
 
 /** What stays at the bottom under a screen: the tab bar with «＋» ('true'), «＋» alone ('plus'), nothing ('false'). */
 export function barOf(loc: Pick<Location, 'pathname' | 'search'>): 'true' | 'plus' | 'false' {
@@ -231,6 +231,8 @@ export function useScreenTitle() {
         [/^\/money\/payments$/, t('debtPays.title')],
         [/^\/more$/, t('nav.more')],
         [/^\/notes$/, t('notes.title')],
+        [/^\/todo$/, t('zam.title')],
+        [/^\/todo\/all$/, t('todo.all')],
         [/^\/notify$/, t('notify.title')],
         [/^\/whatsapp$/, 'WhatsApp'],
         [/^\/customers$/, t('nav.customers')],

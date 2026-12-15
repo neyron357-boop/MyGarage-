@@ -7596,92 +7596,6 @@ button.kpi-tab .eyebrow {
   opacity: 0.55;
 }
 
-/* «Сегодня» as a bell in the board's head (v0.30): how many, red when one is late; a tap — the list as notifications. */
-.today-bell {
-  position: relative;
-  overflow: visible;
-}
-.today-bell-n {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  min-width: 19px;
-  height: 19px;
-  padding: 0 4px;
-  border-radius: 10px;
-  background: var(--mantine-color-cobalt-6);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 19px;
-  text-align: center;
-  box-shadow: 0 0 0 2px var(--app-canvas);
-  pointer-events: none;
-}
-.today-bell[data-late] .today-bell-n {
-  background: var(--mantine-color-red-6);
-}
-.today-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.today-note {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 60px;
-  padding: 10px 12px;
-  border-radius: 18px;
-  /* White, the colour only on its symbol (v1.20.5, design audit 01/12, Д8: five tinted cards in a row — pink, blue,
-     beige, grey, green — read as a rainbow, not as what to do). */
-  background: var(--app-card);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition: transform var(--dur-2) var(--spring);
-}
-.today-note:active {
-  transform: scale(0.98);
-}
-.today-note[data-late] .today-note-text {
-  color: var(--mantine-color-red-7);
-}
-.today-note-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-}
-.today-note-text {
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.25;
-}
-/* The car under the thing to do (v1.20.5, design audit 01/12, Д2): the plate and the words were two spans with nothing
-   between them — «9876Toyota» on every row; a gap, and the car and whose in the secondary colour. */
-.today-note-sub {
-  display: block;
-  min-width: 0;
-  font-size: 15px;
-  line-height: 1.3;
-  color: var(--app-label-2);
-}
-.sheet-grouped .today-add {
-  background: var(--app-card);
-}
-[data-mantine-color-scheme='dark'] .sheet-grouped .today-add {
-  background: var(--app-soft);
-}
-[data-mantine-color-scheme='dark'] .sheet-grouped .today-note {
-  background: var(--app-soft);
-}
-.today-note-sub > :first-child {
-  margin-right: 6px;
-  vertical-align: 1px;
-}
-
 /* A board card (v0.30): what the job is about in a line under the car, its paper (quote or invoice) on top. */
 .job-card-what {
   display: block;
@@ -12075,11 +11989,6 @@ html.desk .wa-pane-foot {
   flex-direction: column;
   flex: 1;
   min-width: 0;
-}
-
-/* v0.97: news seen on this device while it is on screen — a tap opens the job. */
-.news-here {
-  cursor: pointer;
 }
 
 /* The options sent (v0.99, audit С1): a button each — its name over its sum. */

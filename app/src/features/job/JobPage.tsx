@@ -147,6 +147,7 @@ import { BuySheet } from './BuySheet';
 import { buyable } from '../../domain/supplierOrder';
 import { PriceSheet } from './PriceSheet';
 import { setJobQuiet } from '../../services/notify';
+import { onNewsHere, seeNewsOf } from '../../services/news';
 import { ReminderSheet } from '../notify/ReminderSheet';
 import { OwnerCheckSheet } from './OwnerCheck';
 import { QuoteOptionsSheet } from './QuoteOptions';
@@ -156,7 +157,7 @@ import { addLineGroup, chooseLineGroup, markGroupsSent, removeLineGroup, restore
 import { quotationGroupsPdf } from '../../services/documents';
 import { PartThumb } from './PartThumb';
 import { PartsBatchSheet } from './PartsBatch';
-import { scrollToTop, useStackBack } from '../../ui/stack';
+import { scrollToTop, useScreen, useStackBack } from '../../ui/stack';
 import { useStuck } from '../../ui/sticky';
 import { useTabSwipe } from '../../ui/tabSwipe';
 import { useSwipeHint, type SwipeSpec } from '../../ui/swipe';
@@ -1272,10 +1273,16 @@ export function JobPage() {
   // «＋» on this screen is this job's own actions (v0.85, ui/jobQuick.ts): set below, read when «＋» is touched.
   const quickActs = useRef<() => JobQuick[]>(() => []);
   useJobQuick(quickActs);
+  const screen = useScreen();
   // Opened (v0.81): the board puts it on top — remembered on this device only, nothing of the job is written.
+  // v1.82: the news about it is known now («Зам» does not say it again) — of the job itself nothing is written.
   useEffect(() => {
-    if (id) markJobOpened(id);
-  }, [id]);
+    if (!id) return;
+    markJobOpened(id);
+    void seeNewsOf(id).catch(() => undefined);
+    // (and what comes about it while it is in front)
+    return onNewsHere((n) => n.url === `#/orders/${id}` && screen?.front() !== false && void seeNewsOf(id).catch(() => undefined));
+  }, [id, screen]);
   // The garage's WhatsApp is linked (v0.78): the customer's chat — «＋» → «Чат» (a PC: the «…» tile), opened in «WhatsApp».
   const waLinked = useWaSel(waReady);
   const tabs = JOB_TABS;

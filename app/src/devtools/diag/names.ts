@@ -23,6 +23,7 @@ export function screenName(path: string): ScreenName {
   if (p === '/notes' || p === '/snaps') return 'notes';
   if (p === '/service') return 'service';
   if (p === '/notify') return 'notify';
+  if (p === '/todo' || p === '/todo/all') return 'todo';
   return 'other';
 }
 

@@ -9,7 +9,7 @@ import { hintNavigation } from '../../ui/stack';
 import { useTabSwipe } from '../../ui/tabSwipe';
 import { pinnedFirst, useDeskBoard } from '../../ui/deskBoard';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
 import { dayLong, dayShort } from '../../domain/dates';
 import { lastChange, leftBoardAt, type Phase } from '../../domain/flow';
@@ -42,7 +42,7 @@ import { DeskBoard } from './DeskBoard';
 import { jobAmount, jobTotal } from './jobFacts';
 import { JobRow, type RowSwipe } from './JobRow';
 import { useMoreRows } from '../../ui/moreRows';
-import { TodayBell } from './TodayBell';
+import { ZamCorner } from '../zam/ZamCorner';
 
 /** The board as it was read last: coming back to it shows the cars at once, the live read follows. */
 let lastBoard: { bundles: OrderBundle[]; covers: Map<string, string> } | undefined;
@@ -258,6 +258,13 @@ export function BoardPage() {
   const navigate = useNavigate();
   const { run } = useAction();
   const mobile = usePhone();
+  // v1.82: a notification of before («#/?today=1») — «Зам», with the board under it.
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    if (params.get('today') !== '1') return;
+    setParams((p) => (p.delete('today'), p), { replace: true });
+    navigate('/todo');
+  }, [params, setParams, navigate]);
   // «Все» — every car but those awaiting their money (v1.19).
   const home: Filter = 'all';
   const [filter, setFilter] = useState<Filter>(home);
@@ -396,7 +403,7 @@ export function BoardPage() {
     return () => cancelAnimationFrame(frame);
   }, [tabNow, mobile, hasData]);
   if (!data) return <PageSkeleton />;
-  const { bundles, covers } = data;
+  const { covers } = data;
   const closed = live?.closed;
   const done: Job[] = (closed ?? []).map((b) => ({ b, phase: phaseOf(b), st: statusOf(b, now) }));
 
@@ -449,6 +456,7 @@ export function BoardPage() {
         // date: the owner chose the bar alone over the large title with the day over it.
         eyebrow={picking ? (picked.size ? t('board.picked', { n: picked.size }) : t('board.pickHint')) : mobile ? undefined : dateLabel}
         title={t('board.title')}
+        corner={<ZamCorner />}
         right={
           mobile ? (
             <Group gap="xs" wrap="nowrap">
@@ -458,7 +466,6 @@ export function BoardPage() {
                   <IconX size={22} stroke={2} />
                 </ActionIcon>
               )}
-              <TodayBell bundles={bundles} />
               {/* «Фильтры» (v0.81): «Все» unless one is picked — then it is lit. */}
               <ActionIcon variant={!QUICK_TABS.includes(filter) && !customerNow ? 'filled' : 'default'} size={40} radius="xl" aria-label={t('board.filters')} onClick={() => setFiltersOpen(true)} data-board-filters>
                 {!QUICK_TABS.includes(filter) && !customerNow ? <IconFilterFilled size={20} /> : <IconFilter size={22} stroke={2} />}
@@ -466,10 +473,7 @@ export function BoardPage() {
             </Group>
           ) : (
             // (v0.75: «Долги» and «Архив» are tabs of the board's own bar on a PC.)
-            <Group gap="xs" wrap="nowrap">
-              <TodayBell bundles={bundles} />
-              {viewButton}
-            </Group>
+            viewButton
           )
         }
       />

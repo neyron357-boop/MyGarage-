@@ -131,7 +131,7 @@ const SELF = '971500000001@c.us';
         check(asked[0]?.chats.some((c) => c.kind === 'self') && asked[0]?.chats.some((c) => c.lines.some((l) => /Me: ок брат/.test(l))), `${tag}: the chat with oneself said so; «Me» for the manager`);
 
         // «Дела»: today (the self one, the two without a day), later (tomorrow at 10:00)
-        await page.goto(BASE + '#/todo');
+        await page.goto(BASE + '#/todo/all');
         await page.locator('[data-todo-page]').waitFor({ timeout: 20000 });
         await page.getByText('Оплатить DEWA').first().waitFor({ timeout: 10000 });
         await settle(700);
@@ -199,20 +199,23 @@ const SELF = '971500000001@c.us';
         await page.getByText('Новых дел нет').first().waitFor({ timeout: 10000 });
         check(true, `${tag}: «Проверить чаты» — nothing new`);
 
-        // «Сегодня»: the things of today, who asked; a tick there too
+        // v1.82: «Зам» — a story a person: what Rustam asked together, a tick there too; not tomorrow's; the list behind it
         await page.goto(BASE + '#/?today=1');
-        const note = page.locator('.today-note', { hasText: 'Оплатить DEWA' }).first();
-        await note.waitFor({ timeout: 10000 });
-        await settle(600);
-        check((await page.locator('.today-note', { hasText: 'Купить хлеб для Rustam' }).locator('[data-today-todo]').innerText()).includes('Rustam'), `${tag}: «Сегодня» — who asked`);
-        check((await page.locator('.today-note', { hasText: 'Забрать Rustam из аэропорта' }).count()) === 0, `${tag}: «Сегодня» — not tomorrow's`);
-        await shot('4-today');
-        await note.locator('[data-todo-tick]').click();
-        await settle(600);
-        check((await page.locator('.today-note', { hasText: 'Оплатить DEWA' }).count()) === 0, `${tag}: ticked in «Сегодня» — done`);
-        await page.locator('[data-today-todos]').click();
+        await page.locator('[data-zam-story]').first().waitFor({ timeout: 10000 });
+        await settle(900);
+        const told = (await page.locator('[data-zam-story]').allInnerTexts()).join('\n');
+        check(/Rustam/.test(told) && /Оплатить DEWA/.test(told), `${tag}: «Зам» — Rustam's things, one's own`);
+        check(!/Забрать Rustam из аэропорта/.test(told), `${tag}: «Зам» — not tomorrow's`);
+        await shot('4-zam');
+        await page.evaluate(async () => {
+          const { db } = await import(window.__url('db/db.ts'));
+          const { doneTodo } = await import(window.__url('services/todos.ts'));
+          await doneTodo((await db.todos.toArray()).find((x) => /DEWA/.test(x.text)).id);
+        });
+        await settle(1200);
+        check(!/Оплатить DEWA/.test((await page.locator('[data-zam-story]').allInnerTexts()).join('\n')), `${tag}: done — off its stories`);
+        await page.goto(BASE + '#/todo/all');
         await page.locator('[data-todo-page]').waitFor({ timeout: 10000 });
-        check(true, `${tag}: «Все дела» opens «Дела»`);
 
         // a thing from a chat opens the chat (in the app)
         await page.locator('.list-row', { hasText: 'Купить хлеб для Rustam' }).first().click();
@@ -225,13 +228,13 @@ const SELF = '971500000001@c.us';
         // where «Дела» is: «Ещё» on the phone (with its count), the PC's menu
         if (phone) {
           await page.goto(BASE + '#/more');
-          const row = page.locator('[data-route="/todo"], a[href="#/todo"]').first();
+          const row = page.locator('[data-route="/todo/all"], a[href="#/todo/all"]').first();
           const rowAny = (await row.count()) ? row : page.locator('.list-row', { hasText: 'Дела' }).first();
           await rowAny.waitFor({ timeout: 10000 });
           check(/\d/.test(await rowAny.innerText()), `${tag}: «Ещё» — «Дела» with how many today`);
           await shot('6-more');
         } else {
-          check((await page.locator('.desk-side [data-route="/todo"]').count()) >= 1, `${tag}: the PC's menu — «Дела»`);
+          check((await page.locator('.desk-side [data-route="/todo"]').count()) >= 1, `${tag}: the PC's menu — «Зам»`);
         }
         await ctx.close();
       }

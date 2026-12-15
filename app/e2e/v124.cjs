@@ -104,7 +104,7 @@ async function launch() {
     check(heard.got.some((x) => x.url === urlOf(jobs.a.id)) && heard.got.some((x) => x.url === urlOf(jobs.b.id)) && !heard.got.some((x) => x.url === urlOf(jobs.c.id)), `news: both Camry jobs, not the Corolla (${heard.got.map((x) => x.title).join(' | ')})`);
     check(/📦/.test(heard.got[0]?.title ?? '') && /FRONT BUMPER/.test(heard.got[0]?.body ?? ''), 'news: its words');
     await page.waitForTimeout(400);
-    const toasts = await page.locator('.news-here').allInnerTexts();
+    const toasts = await page.locator('[data-zam-says="news"]').allInnerTexts();
     check(!toasts.some((x) => x.includes(`№${nos[0]} `)) && toasts.some((x) => x.includes(`№${nos[1]} `)), `news here: not of the job on the screen, of the other one (${toasts.join(' | ').replace(/\s+/g, ' ')})`);
     await shot('02b-news');
 

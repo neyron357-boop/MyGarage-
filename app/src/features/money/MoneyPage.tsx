@@ -12,6 +12,7 @@ import {
 } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ZamCorner } from '../zam/ZamCorner';
 import type { TFunction } from 'i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
@@ -440,7 +441,7 @@ export function MoneyPage() {
   useTabScroll(tab, phone);
   return (
     <>
-      <PageHeader title={t('nav.money')} right={<MoneySheetActions />} />
+      <PageHeader title={t('nav.money')} corner={<ZamCorner />} right={<MoneySheetActions />} />
       {/* v1.19.6: the whole of the money at a glance on a PC — the cash, the month in and out, the debts both ways */}
       {!phone && <MoneyOverview tab={tab} side={params.get('side') ?? undefined} onGo={(to, side) => setParams(side ? { tab: to, side } : { tab: to }, { replace: true })} />}
       <ScrollTabs

@@ -22,7 +22,7 @@ const LANG = process.env.UI_LANG === 'ru' ? 'ru' : 'en';
 const SIZES = (process.env.SIZES || '390,1440').split(',').map(Number);
 const OUT = path.join(__dirname, '..', 'test-results', 'spill');
 fs.mkdirSync(OUT, { recursive: true });
-const ROUTES = ['#/', '#/money?tab=book', '#/money?tab=cash', '#/money?tab=expenses', '#/money?tab=salaries', '#/money?tab=debts', '#/money?tab=debts&side=owe', '#/money/payments', '#/money/papers', '#/customers', '#/parts', '#/parts?tab=suppliers', '#/parts?tab=prices', '#/parts?tab=returns', '#/reports', '#/service', '#/more', '#/notes', '#/settings', '#/notify', '#/todo'];
+const ROUTES = ['#/', '#/money?tab=book', '#/money?tab=cash', '#/money?tab=expenses', '#/money?tab=salaries', '#/money?tab=debts', '#/money?tab=debts&side=owe', '#/money/payments', '#/money/papers', '#/customers', '#/parts', '#/parts?tab=suppliers', '#/parts?tab=prices', '#/parts?tab=returns', '#/reports', '#/service', '#/more', '#/notes', '#/settings', '#/notify', '#/todo', '#/todo/all'];
 /** An iPhone's figures are wider than Chrome's on Windows: the sums made as wide. */
 const IPHONE_FIGURES = '.money { letter-spacing: 0.05em !important; }';
 

@@ -151,12 +151,25 @@ export function cleanPlan(raw) {
     days: days.length ? days : [0, 1, 2, 3, 4, 5, 6],
     units: { m: text(units.m, 8) || 'min', h: text(units.h, 8) || 'h', d: text(units.d, 8) || 'd' },
     ...(digestAt !== undefined
-      ? { digest: { at: digestAt, title: text(r.digest.title, 80) || 'MyGarage', ...(againAt !== undefined && againAt > digestAt ? { again: againAt, againTitle: text(r.digest.againTitle, 80) || text(r.digest.title, 80) || 'MyGarage' } : {}) } }
+      ? { digest: { ...(saysOf(r.digest.says) ? { says: saysOf(r.digest.says) } : {}), at: digestAt, title: text(r.digest.title, 80) || 'MyGarage', ...(againAt !== undefined && againAt > digestAt ? { again: againAt, againTitle: text(r.digest.againTitle, 80) || text(r.digest.title, 80) || 'MyGarage' } : {}) } }
       : {}),
     away: text(r.away, 80) || 'MyGarage',
     groups,
     madeAt: new Date().toISOString(),
   };
+}
+
+/**
+ * v1.82 («Зам»): what the plan of the day says at its coming times, made by the app — the few things that matter, in the
+ * assistant's words (`2026-12-16 540` → its lines and how many there are). Not made for a time — the lines by kind, as before.
+ */
+function saysOf(raw) {
+  const out = {};
+  for (const [k, v] of Object.entries(raw && typeof raw === 'object' ? raw : {}).slice(0, 12)) {
+    const body = text(v?.body, 400).trim();
+    if (/^\d{4}-\d{2}-\d{2} \d{1,4}$/.test(k) && body) out[k] = { body, n: whole(v.n, 0, 99, 0) };
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** How long ago, short: «25 мин», «3 ч», «2 д» (the units are the plan's own words). */
@@ -210,19 +223,25 @@ export function dueNow(plan, state, nowMs) {
   }
   // The plan of the day (v0.97): a line a kind, its cars by name — the morning's, and once more after noon what still waits.
   const planBody = (rows) => rows.map(({ g, on }) => `${g.title}: ${on.slice(0, 3).map(line).join(', ')}${on.length > 3 ? ` +${on.length - 3}` : ''}`).slice(0, 8).join('\n');
+  /** In the assistant's words when the app made them for this time (v1.82) — the few that matter; else a line a kind. */
+  const digestOf = (at, title, rows, mark) => {
+    const say = plan.digest.says?.[`${t.date} ${at}`];
+    const n = say?.n ?? rows.reduce((k, x) => k + x.on.length, 0);
+    return { tag: 'digest', title: say ? title : `${title} · ${n}`, body: say?.body ?? planBody(rows), url: '#/todo', badge: say ? n : badge, mark };
+  };
   if (plan.digest && was.digest !== t.date && t.minutes >= plan.digest.at) {
     const rows = active.filter((x) => !x.g.solo);
     if (rows.length) {
       const mark = { digest: t.date, groups: {} };
       for (const { g, on } of rows) mark.groups[g.key] = seenNow[g.key] = said(on);
-      sends.push({ key: 'digest', tag: 'digest', title: `${plan.digest.title} · ${rows.reduce((n, x) => n + x.on.length, 0)}`, body: planBody(rows), url: '#/?today=1', badge, mark });
+      sends.push({ key: 'digest', ...digestOf(plan.digest.at, plan.digest.title, rows, mark) });
     } else next.digest = t.date; // nothing to sum up today: the day is done with
   } else if (plan.digest?.again !== undefined && was.digest === t.date && was.again !== t.date && t.minutes >= plan.digest.again) {
     const rows = active.filter((x) => !x.g.solo && x.g.plan);
     if (rows.length) {
       const mark = { again: t.date, groups: {} };
       for (const { g, on } of rows) mark.groups[g.key] = seenNow[g.key] = said(on);
-      sends.push({ key: 'again', tag: 'digest', title: `${plan.digest.againTitle} · ${rows.reduce((n, x) => n + x.on.length, 0)}`, body: planBody(rows), url: '#/?today=1', badge, mark });
+      sends.push({ key: 'again', ...digestOf(plan.digest.again, plan.digest.againTitle, rows, mark) });
     } else next.again = t.date;
   }
   for (const { g, on } of active) {

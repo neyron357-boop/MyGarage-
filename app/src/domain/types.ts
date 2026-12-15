@@ -742,6 +742,24 @@ export interface Todo {
   _t?: number;
 }
 
+/**
+ * v1.82 — a piece of news (services/news.ts: the customer answered the quote, a supplier gave prices, a payment, a request) kept
+ * until it is seen: «Зам» (domain/zam.ts) says what was missed while nobody looked. The app's own words — never a chat's: a
+ * customer's quoted message goes into the notification only. Let go after a few days (`tidyNews`).
+ */
+export interface NewsRow {
+  /** What it is about, once (`answer:<msg>`, `prices:<msg>`…) — two devices that saw it write the same record. */
+  id: string;
+  kind: 'answer' | 'prices' | 'payment' | 'request' | 'stock' | 'quote' | 'booking';
+  title: string;
+  body?: string;
+  orderId?: string;
+  at: string;
+  /** Looked at: its job opened, or «Понятно». */
+  seenAt?: string;
+  _t?: number;
+}
+
 /** v1.74: a message that said a thing on the list again: its chat, its id and time, who wrote it (the manager — `mine`). */
 export interface TodoSaid {
   chat: string;

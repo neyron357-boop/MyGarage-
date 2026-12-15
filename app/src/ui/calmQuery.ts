@@ -1,5 +1,5 @@
-import Dexie from 'dexie';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { onTables } from '../db/onTables';
 import { useScreen } from './stack';
 
 /*
@@ -9,36 +9,10 @@ import { useScreen } from './stack';
  * to what it read; this one runs at once the first time and on a change after a quiet while, then at most once in `calmMs`
  * (the last change is always read), and only while its screen is in front (behind another — once it comes back).
  *
- * What changed is told by Dexie itself (`storagemutated` — the page's own writes and the sync's), by table name only.
+ * What changed is told by Dexie itself, by table name only (db/onTables.ts).
  */
 
-type Listener = (tables: Set<string>) => void;
-const listeners = new Set<Listener>();
-let hooked = false;
-
-function hook() {
-  if (hooked) return;
-  hooked = true;
-  Dexie.on('storagemutated', (parts: Record<string, unknown>) => {
-    const tables = new Set<string>();
-    for (const key of Object.keys(parts)) {
-      const m = /^idb:\/\/[^/]+\/([^/]+)\//.exec(key);
-      if (m) tables.add(m[1]);
-    }
-    if (tables.size) listeners.forEach((f) => f(tables));
-  });
-}
-
-/** Told when any of these tables changed (outside React too). Returns the way to stop. */
-export function onTables(tables: string[], f: () => void): () => void {
-  hook();
-  const want = new Set(tables);
-  const l: Listener = (changed) => {
-    for (const t of changed) if (want.has(t)) return f();
-  };
-  listeners.add(l);
-  return () => listeners.delete(l);
-}
+export { onTables };
 
 const ALWAYS_FRONT = { front: () => true, wakes: () => 0, watch: () => () => {} };
 

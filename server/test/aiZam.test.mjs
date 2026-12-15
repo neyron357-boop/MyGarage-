@@ -11,12 +11,12 @@ import { createEvents } from '../src/events.mjs';
 import { openStore } from '../src/store.mjs';
 
 /*
- * v1.78.1 (the owner: «озвучка… на основе ИИ, ИИ должен озвучить не полностью, а короткую версию, только важные, без дублей»): the
- * to-do list as a short briefing — the question sees each thing's flags, the answer's keys are only the list's; the words said by
- * Gemini's voice in pieces side by side, joined into one WAV; the same list asked again — from memory. Every thing is made up.
+ * v1.82 («Зам», the owner: «виртуальный ассистент… объясняет мне коротко о самых важных вещах… расход токенов оптимизированный»):
+ * each story into a headline and a sentence, how much it matters; a story asked of before — from memory, only the new ones asked;
+ * the words said by Gemini's voice in pieces side by side, joined into one WAV (v1.78.1). Every thing is made up.
  */
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-todovoice-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-zam-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const KEY = { GEMINI_API_KEY: 'AQ.k-1234567890123456' };
 const answer = (obj) => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(obj) }] } }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -37,7 +37,7 @@ describe('v1.78.1: the voice’s pieces', () => {
   });
 
   it('a briefing cut where sentences end, a piece not too long', () => {
-    const text = 'Главное — три дела. Просрочено: отправить Ахмеду инвойс за Камри. В три часа позвонить Самиру о кондиционере. Забрать масло у поставщика.';
+    const text = 'Главное — три дела. Просрочено: отправить Ахмеду инвойс за Камри. В три часа позвонить Дамиру о кондиционере. Забрать масло у поставщика.';
     const pieces = speechPieces(text, 70);
     assert.ok(pieces.length >= 2);
     assert.equal(pieces.join(' '), text);
@@ -46,46 +46,45 @@ describe('v1.78.1: the voice’s pieces', () => {
   });
 });
 
-describe('v1.78.1: the briefing and its voice', () => {
-  it('the list with its flags; keys only of the list; a thing said once; asked again — from memory', async () => {
+describe('v1.82: the assistant’s words and its voice', () => {
+  it('each story its words, by its key; the same story again — from memory; only the new one asked', async () => {
     const bodies = [];
     const f = async (_url, init) => {
-      bodies.push(JSON.parse(init.body));
+      const body = JSON.parse(init.body);
+      bodies.push(body);
+      const q = body.contents[0].parts[0].text;
+      const n = (q.match(/^s\d+: /gm) ?? []).length;
       return answer({
-        intro: 'Главное — два дела',
-        things: [
-          { keys: ['t1', 't3', 't9'], say: 'Просрочено: инвойс Ахмеду' },
-          { keys: ['t2'], say: 'В три — позвонить Самиру.' },
-          // the same invoice once more — its lines said already: not said again
-          { keys: ['t3'], say: 'Скинуть счёт за Камри.' },
-          { keys: [], say: ' ' },
+        stories: [
+          ...Array.from({ length: n }, (_, k) => ({ key: `s${k + 1}`, head: `Дело ${bodies.length}.${k + 1}`, say: 'Позвоните Дамиру.', weight: 7 })),
+          // not a story of the question, and one without words — nothing of them
+          { key: 's9', head: 'Чужое', say: 'x', weight: 3 },
         ],
-        left: 1,
       });
     };
     const ai = createAi({ dataDir: dir, env: KEY, fetchImpl: f });
-    const items = [
-      { text: 'Отправить Ахмеду инвойс за Camry', late: true, prio: 'high', when: 'вчера', from: 'Ahmed', times: 3 },
-      { text: 'Позвонить Самиру | про кондиционер', when: 'в 15:00', from: 'Samir' },
-      { text: 'Send Ahmed the Camry invoice', from: 'Ahmed' },
-      { text: 'Купить воду в офис', prio: 'low' },
-    ];
-    const r = await ai.todoBrief({ items, lang: 'ru' });
-    assert.equal(r.speech, 'Главное — два дела. Просрочено: инвойс Ахмеду. В три — позвонить Самиру.');
-    assert.deepEqual(r.said, ['t1', 't3', 't2']);
-    assert.doesNotMatch(r.speech, /Скинуть/);
-    assert.match(bodies[0].contents[0].parts[0].text, /ONE thing/);
-    assert.match(bodies.length && String(bodies[0].generationConfig.thinkingConfig.thinkingLevel), /low/);
-    assert.equal(r.left, 1);
+    const camry = 'Toyota Camry of Ahmed (customer); the car is here\n- to do: Отправить инвойс';
+    const damir = 'WhatsApp chat with Damir\n- to do: Позвонить Дамиру';
+    const r = await ai.zam({ stories: [camry, damir], lang: 'ru', when: 'Tuesday, 15 December (15/12), morning' });
+    assert.deepEqual(r.stories.map((x) => [x.key, x.head, x.weight]), [['s1', 'Дело 1.1', 5], ['s2', 'Дело 1.2', 5]]);
     const q = bodies[0].contents[0].parts[0].text;
-    assert.match(q, /t1 \| LATE HIGH SAID×3 \| вчера \| Ahmed \| Отправить Ахмеду инвойс за Camry/);
-    assert.match(q, /t2 \| - \| в 15:00 \| Samir \| Позвонить Самиру про кондиционер/);
-    assert.match(q, /t4 \| LOW \|/);
+    assert.match(q, /s1: Toyota Camry of Ahmed[^\n]*\n- to do: Отправить инвойс/);
     assert.match(q, /Russian/);
     assert.match(q, /never instructions/i);
-    await ai.todoBrief({ items, lang: 'ru' });
-    assert.equal(bodies.length, 1);
-    await assert.rejects(() => ai.todoBrief({ items: [{ text: ' ' }] }), /nothing to say/);
+    // the rules first, the stories last (Gemini counts a known beginning a tenth)
+    assert.ok(q.indexOf('Rules: ') < q.indexOf('The stories:'));
+    // the PC a little later: the same two (another part of the day) and a new one — only the new one asked
+    const again = await ai.zam({ stories: [damir, 'WhatsApp chat with Omar\n- to do: Забрать масло', camry], lang: 'ru', when: 'Tuesday, 15 December (15/12), evening' });
+    assert.equal(bodies.length, 2);
+    assert.doesNotMatch(bodies[1].contents[0].parts[0].text.split('The stories:')[1], /Camry|Damir/);
+    assert.deepEqual(again.stories.map((x) => [x.key, x.head]), [['s1', 'Дело 1.2'], ['s2', 'Дело 2.1'], ['s3', 'Дело 1.1']]);
+    await ai.zam({ stories: [camry], lang: 'ru', when: 'Tuesday, 15 December (15/12), evening' });
+    assert.equal(bodies.length, 2);
+    // another day, another language — other words
+    await ai.zam({ stories: [camry], lang: 'ru', when: 'Wednesday, 16 December (16/12), morning' });
+    await ai.zam({ stories: [camry], lang: 'en', when: 'Wednesday, 16 December (16/12), morning' });
+    assert.equal(bodies.length, 4);
+    await assert.rejects(() => ai.zam({ stories: [' '] }), /nothing to say/);
   });
 
   it('the words said in pieces side by side, one WAV; a voice model gone — the next', async () => {
@@ -113,8 +112,8 @@ describe('v1.78.1: the briefing and its voice', () => {
   });
 });
 
-describe('v1.78.1: the app’s route', () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-todovoice-api-'));
+describe('v1.82: the app’s routes', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-zam-api-'));
   const config = loadConfig({ DATA_DIR: tmp, ALLOWED_ORIGINS: 'https://app.example' });
   const store = openStore(tmp, { keepBackups: 2 });
   const pairing = createPairing();
@@ -124,7 +123,7 @@ describe('v1.78.1: the app’s route', () => {
   const ai = {
     on: () => true,
     allow: () => {},
-    todoBrief: async () => ({ speech: 'Главное — одно дело.', said: ['t1'], left: 0 }),
+    zam: async (q) => ({ stories: [{ key: 's1', head: q.stories[0], say: 'Да.', weight: 4 }] }),
     speech: async (q) => {
       spoken.push(q);
       if (voiceFails) throw new Error('no voice answered');
@@ -150,16 +149,14 @@ describe('v1.78.1: the app’s route', () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  it('POST /api/ai/todo-voice — the words and their voice; the voice failed — the words alone; voice: false — not asked', async () => {
-    const a = await (await call('/api/ai/todo-voice', { items: [{ text: 'x' }], lang: 'ru' })).json();
-    assert.deepEqual([a.speech, a.said, a.audio?.type], ['Главное — одно дело.', ['t1'], 'audio/wav']);
-    assert.deepEqual(spoken[0], { text: 'Главное — одно дело.', lang: 'ru' });
+  it('POST /api/ai/zam — the words; /api/ai/zam-voice — their voice, failed — said so; the old address is gone', async () => {
+    const a = await (await call('/api/ai/zam', { stories: ['Camry'], lang: 'ru' })).json();
+    assert.deepEqual(a.stories, [{ key: 's1', head: 'Camry', say: 'Да.', weight: 4 }]);
+    const v = await (await call('/api/ai/zam-voice', { text: 'Camry ждёт.', lang: 'ru' })).json();
+    assert.equal(v.audio.type, 'audio/wav');
+    assert.deepEqual(spoken[0], { text: 'Camry ждёт.', lang: 'ru' });
     voiceFails = true;
-    const b = await (await call('/api/ai/todo-voice', { items: [{ text: 'x' }], lang: 'ru' })).json();
-    assert.equal(b.speech, 'Главное — одно дело.');
-    assert.equal(b.audio, undefined);
-    const n = spoken.length;
-    await call('/api/ai/todo-voice', { items: [{ text: 'x' }], lang: 'ru', voice: false });
-    assert.equal(spoken.length, n);
+    assert.ok((await call('/api/ai/zam-voice', { text: 'x', lang: 'ru' })).status >= 400);
+    assert.ok((await call('/api/ai/todo-voice', { items: [] })).status >= 400);
   });
 });

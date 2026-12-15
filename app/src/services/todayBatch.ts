@@ -5,6 +5,7 @@ import { logMessage } from './messages';
 import { markServiceTold } from './regularService';
 import { markBookingReminded, markDeclinedOffered, markFollowedUp, markMulkiyaReminded, markStatementSent } from './today';
 import { queueWa, type OutItem } from './waOutbox';
+import { snooze } from '../ui/todaySnooze';
 
 /*
  * The morning's customer messages in one go (audit 27/11: «клиентам пишется по одному через SendDialog»): «Сегодня» →
@@ -26,6 +27,8 @@ export interface TodaySend {
   expires?: string;
   /** v1.16: the cars a service message is about (a company's, several). */
   vehicleIds?: string[];
+  /** v1.82: a debt's reminder — the day's things it is about, put off till the morning once it went (the debt itself stays). */
+  later?: string[];
 }
 
 export interface TodayMessage {
@@ -75,6 +78,7 @@ export async function writeAllToday(list: TodayMessage[], day: string): Promise<
 export async function keepSentToday(items: OutItem[]): Promise<void> {
   for (const it of items) {
     if (!it.today) continue;
+    if (it.today.later?.length) snooze(it.today.later, 'tomorrow');
     await markCustomerDone(it.today);
     const text = it.parts.map((p) => p.text ?? p.caption ?? '').filter(Boolean).join('\n');
     await logMessage({ orderId: it.today.orderId, customerId: it.today.customerId, channel: 'whatsapp', template: it.today.template, language: it.today.lang, text });

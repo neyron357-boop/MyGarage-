@@ -17,12 +17,10 @@ import { formatPlate } from '../../domain/plates';
 import type { Customer, ExpenseCategory, PayMethod } from '../../domain/types';
 import { companyDebtOf, loadCreditors, loadCustomerMonths, loadDebtors, payCredit, paySupplier, type CompanyDebt } from '../../services/debts';
 import { openWhatsApp } from '../../services/messages';
-import { debtInvoicesZip, statementPdf } from '../../services/debtDocs';
+import { debtInvoicesZip } from '../../services/debtDocs';
 import { removeEntry, restoreEntry } from '../../services/entries';
-import { askToSend } from '../../services/waConfirm';
-import { blobBase64 } from '../../services/waOutbox';
+import { remindDebtors } from '../../services/debtRemind';
 import { waReady } from '../../services/whatsapp';
-import { tFor } from '../../i18n';
 import { useWaSel } from '../../ui/waSel';
 import { EmptyState, List, ListRow, Money, MoneyInput, PageSkeleton, PersonAvatar, PlateLine, undoToast } from '../../ui/components';
 import { DayPill } from '../../ui/DateFields';
@@ -140,17 +138,7 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
   const to = d.customer.whatsapp || d.customer.phone;
   const remind = () =>
     run(async () => {
-      const lng = d.customer.docLanguage ?? 'en';
-      const pdf = await statementPdf(d.customer.id);
-      const text = tFor(lng)('msg.debtReminder', { name: d.customer.name || d.customer.companyName || '', amount: formatAed(d.totalFils, lng) }).replace(/^, /, '');
-      askToSend([
-        {
-          key: `debt:${d.customer.id}:${Date.now()}`,
-          phone: to,
-          title: name,
-          parts: [{ text }, { data: await blobBase64(pdf.blob), name: pdf.filename, mime: 'application/pdf', remake: { kind: 'statement', id: d.customer.id } }],
-        },
-      ]);
+      await remindDebtors([d.customer.id]);
       haptic('light');
     });
   return (

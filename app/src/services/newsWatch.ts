@@ -76,7 +76,7 @@ export async function lookAt(phone: string, msg: Pick<WaMessage, 'type'>): Promi
                 ? t('notify.news.answerOption', { who: name, car, n: p.answer.option })
                 : t('notify.news.answerSome', { who: name, car, agree: p.agree.length, refuse: p.refuse.length });
         const body = [`«${p.text.slice(0, 120)}»`, sum > 0 ? formatAed(sum, lang()) : ''].filter(Boolean).join(' · ');
-        if (await tellNews('answer', { key: `answer:${p.msgId}`, title, body, url: `#/orders/${o.id}` })) said++;
+        if (await tellNews('answer', { key: `answer:${p.msgId}`, title, body, kept: sum > 0 ? formatAed(sum, lang()) : '', url: `#/orders/${o.id}` })) said++;
       }
     }
     if (picture) {
@@ -130,7 +130,7 @@ export async function quoteNews(orderId: string): Promise<boolean> {
   const car = carLine(await db.vehicles.get(order.vehicleId));
   // Once for each priced state of the job (more lines later, priced again — said again).
   const lines = (await db.items.where('orderId').equals(orderId).count()).toString();
-  return tellNews('prices', { key: `quote:${orderId}:${lines}`, title: t('autopilot.newsQuote', { car, sum: formatAed(v.totalFils, l) }), body: t('autopilot.newsQuoteBody'), url: `#/orders/${orderId}` });
+  return tellNews('prices', { key: `quote:${orderId}:${lines}`, title: t('autopilot.newsQuote', { car, sum: formatAed(v.totalFils, l) }), body: t('autopilot.newsQuoteBody'), about: 'quote', url: `#/orders/${orderId}` });
 }
 
 /** A request in WhatsApp made a job of «Заявки» (services/waRequest.ts). */
@@ -139,7 +139,7 @@ export async function requestNews(orderId: string, who: string, car: string, lin
   // v1.30: a booking made of the chat — «📅 Запись: Toyota Camry» · «Omar · завтра 10:00» (its own key: a request's job booked later is news too).
   if (booked) {
     const w = whenParts(booked, lang());
-    return tellNews('request', { key: `booking:${orderId}:${booked}`, title: t('notify.news.booking', { car }), body: t('notify.news.bookingBody', { who: short(who), when: [w.day, w.time].filter(Boolean).join(' ') }), url: `#/orders/${orderId}` });
+    return tellNews('request', { key: `booking:${orderId}:${booked}`, title: t('notify.news.booking', { car }), body: t('notify.news.bookingBody', { who: short(who), when: [w.day, w.time].filter(Boolean).join(' ') }), about: 'booking', url: `#/orders/${orderId}` });
   }
   return tellNews('request', { key: `request:${orderId}`, title: t('notify.news.request', { car }), body: t('notify.news.requestBody', { who: short(who), n: lines }), url: `#/orders/${orderId}` });
 }

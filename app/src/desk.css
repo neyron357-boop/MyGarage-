@@ -366,7 +366,7 @@ html.desk .page-shell:is([data-page='job'], [data-page='customers'], [data-page=
   --page-max: 1600px;
 }
 /* The notes, a single screen of a job: a readable column. A new job is a form. */
-html.desk .page-shell:is([data-page='notes'], [data-page='notify'], [data-page='claim'], [data-page='suppliers'], [data-page='more'], [data-page='new']) {
+html.desk .page-shell:is([data-page='notes'], [data-page='todo-one'], [data-page='notify'], [data-page='claim'], [data-page='suppliers'], [data-page='more'], [data-page='new']) {
   --page-max: 1080px;
 }
 /* A job shown to its customer has no side menu: its column is in the middle of the window by itself. */
@@ -3839,4 +3839,191 @@ html.desk .invoice-hit-thumb {
   width: 40px;
   height: 40px;
   margin-block: 4px;
+}
+
+/* ---------- «Зам» on a PC (v1.82, features/zam) ---------- */
+/* The assistant at the left — its face, what it has to say, its voice, what can wait; its stories beside one another at the right. */
+html.desk .page-shell[data-page='todo'] {
+  --page-max: 1320px;
+}
+html.desk .zam-desk {
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr);
+  gap: 40px;
+  align-items: start;
+  padding-top: 12px;
+}
+html.desk .zam-desk-side {
+  position: sticky;
+  top: calc(var(--desk-tabs-h, 0px) + var(--app-nav-h) + 12px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+html.desk .zam-desk-side .zam-hello {
+  margin-top: 14px;
+  font-size: 14px;
+}
+html.desk .zam-desk-side .zam-count {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+html.desk .zam-tell {
+  height: 34px;
+  margin-top: 14px;
+  padding: 0 14px 0 10px;
+  font-size: 14px;
+}
+html.desk .zam-tell:hover {
+  background: var(--app-press);
+}
+html.desk .zam-tell[aria-pressed='true']:hover {
+  background: var(--mantine-color-cobalt-filled);
+}
+html.desk .zam-after {
+  width: 100%;
+  margin-top: 24px;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 0.5px var(--app-hairline);
+}
+html.desk .zam-after-row {
+  min-height: 44px;
+  padding: 6px 14px;
+  font-size: 14px;
+}
+html.desk .zam-after-row:hover {
+  background: var(--app-press);
+}
+html.desk .zam-grid {
+  display: flex;
+  gap: 16px;
+  min-width: 0;
+}
+html.desk .zam-grid[data-one] {
+  max-width: 560px;
+}
+html.desk .zam-col {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+html.desk .zam-col > .zam-page {
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  background: var(--app-card);
+  box-shadow: inset 0 0 0 0.5px var(--app-hairline);
+}
+html.desk .zam-col > .zam-page[data-speaking] {
+  box-shadow: 0 0 0 2px var(--mantine-color-cobalt-filled);
+}
+html.desk .zam-say {
+  flex: 1 1 auto;
+  padding: 18px 20px 4px;
+  background: none;
+}
+html.desk .zam-head {
+  font-size: 22px;
+}
+html.desk .zam-text {
+  margin-top: 8px;
+  font-size: 14px;
+}
+html.desk .zam-desk-side .zam-text {
+  padding-bottom: 0;
+}
+html.desk .zam-about {
+  min-height: 56px;
+}
+html.desk .zam-about:hover .zam-about-name,
+html.desk .zam-row:hover .zam-row-text {
+  text-decoration: underline;
+  text-decoration-color: var(--app-label-3);
+  text-underline-offset: 3px;
+}
+html.desk .zam-about-name {
+  font-size: 14px;
+}
+html.desk .zam-row {
+  min-height: 40px;
+  padding: 4px 0;
+}
+html.desk .zam-row-text {
+  font-size: 14px;
+}
+html.desk .zam-tick {
+  width: 32px;
+  height: 32px;
+  margin: 0 -2px;
+}
+html.desk .zam-tick:hover > .zam-tick-in {
+  opacity: 1;
+  transform: none;
+}
+html.desk .zam-row-x {
+  width: 30px;
+  height: 30px;
+  margin: 0 -6px 0 0;
+  border-radius: 50%;
+}
+html.desk .zam-row-x:hover {
+  background: var(--app-fill);
+}
+html.desk .zam-more {
+  min-height: 36px;
+  font-size: 14px;
+}
+html.desk .zam-grid .zam-acts {
+  padding: 8px 20px 18px;
+}
+/* At the foot of the menu; on WhatsApp's rail — its face alone, the number on it. */
+html.desk .zam-side {
+  position: relative;
+  min-height: 40px;
+}
+html.desk .desk-side-btn.zam-side > svg {
+  margin: 0 -5px 0 -6px;
+}
+html.desk .zam-side[data-active] {
+  background: var(--app-press);
+}
+html.desk .zam-side > .zam-n {
+  position: static;
+  margin-left: auto;
+  box-shadow: none;
+}
+html.desk .desk-shell[data-side-rail] .desk-side .zam-side > .zam-n {
+  position: absolute;
+  display: block;
+  top: 0;
+  right: 0;
+  margin: 0;
+}
+/* It speaks beside the menu, next to its face. */
+html.desk .zam-says {
+  top: auto;
+  right: auto;
+  bottom: 88px;
+  left: calc(236px + 3 * 10px);
+  width: 360px;
+  transform-origin: 0 80%;
+}
+html.desk .zam-says[data-tail]::before {
+  top: auto;
+  bottom: 22px;
+  left: -5px;
+  border-radius: 0 0 0 4px;
+}
+html.desk .zam-says-title {
+  font-size: 14px;
+}
+html.desk .zam-says-text {
+  font-size: 13px;
+}
+html.desk .zam-says-x:hover {
+  color: #ffffff;
 }

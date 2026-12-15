@@ -16,7 +16,7 @@ import { FormRow, List, ListRow, PageHeader, PageSkeleton, RowGroup } from '../.
 import { haptic } from '../../ui/haptics';
 import { useAction, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
-import { TASK_META } from '../board/TodayBell';
+import { TASK_META } from '../zam/taskMeta';
 import { ReminderSheet } from './ReminderSheet';
 
 /** v0.97: the news said at once, each its sign and colour. */

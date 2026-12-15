@@ -1,20 +1,20 @@
 import { db } from '../db/db';
-import { dubaiTime, formatDate, monthLong, nowIso } from '../domain/dates';
+import { dubaiDate, dubaiTime, formatDate, monthLong, nowIso, shiftDay } from '../domain/dates';
 import { formatAed } from '../domain/money';
 import { buildPlan, notifyOf, type NotifySettings, type PlanWords, type PushPlan } from '../domain/notify';
 import { CUSTOMER_KINDS, type Task, type TaskKind } from '../domain/today';
 import type { Customer, Lang, Vehicle } from '../domain/types';
 import i18n, { tFor } from '../i18n';
-import { loadRowBundles, type OrderBundle } from './orders';
-import { openReminders } from './reminders';
-import { openTodos } from './todos';
+import { loadDay, type Day } from './day';
+import type { OrderBundle } from './orders';
 import { getSettings, saveSettings } from './settings';
 import { callJson, SyncError } from './sync/api';
 import { syncConfig } from './sync/config';
 import { onDataChanged } from './sync/engine';
 import { subscribeWaiting } from './customerWaiting';
 import { chatPath } from '../domain/whatsapp';
-import { loadPast, tasksFor } from './today';
+import { tasksFor } from './today';
+import { digestOf, peopleOf } from './zam';
 
 /*
  * The notifications' plan, made from the garage's data and left on its server (v0.74; the rules — domain/notify.ts,
@@ -29,17 +29,37 @@ const car = (v?: Pick<Vehicle, 'make' | 'model' | 'plate'>) => (v ? [[v.make, v.
 const who = (c?: Pick<Customer, 'name' | 'companyName' | 'type'>) => ((c?.type === 'company' && c.companyName) || c?.name || '').trim().split(/\s+/).slice(0, 2).join(' ');
 
 /** The plan as it is now, in this device's language. */
-export async function makePlan(now = nowIso(), lang: Lang = i18n.language === 'en' ? 'en' : 'ru'): Promise<PushPlan> {
+export async function makePlan(at?: string, lang: Lang = i18n.language === 'en' ? 'en' : 'ru'): Promise<PushPlan> {
   const settings = await getSettings();
   const s = notifyOf(settings.notify);
-  if (!s.on) return buildPlan({ settings: s, now, tasksAt: () => [], words: wordsFor(lang, new Map(), new Map()) });
-  const orders = await db.orders.where('stage').noneOf(['closed', 'cancelled']).toArray();
-  const [rows, past, reminders, todos] = await Promise.all([loadRowBundles(orders), loadPast(now), openReminders(), openTodos()]);
-  const bundles = rows.filter((b): b is OrderBundle => !!b);
+  if (!s.on) return buildPlan({ settings: s, now: at ?? nowIso(), tasksAt: () => [], words: wordsFor(lang, new Map(), new Map()) });
+  // v1.82: the same reading of the day as «Зам»'s — once for them both (`now` given — for that moment).
+  const day = await (at ? loadDay(at) : loadDay());
+  const now = at ?? nowIso();
+  const { bundles, byOrder, past, reminders, todos } = day;
   // A job told to keep quiet («…» → «Не напоминать»): none of its own things are said; a reminder set on it still is.
   const loud = bundles.filter((b) => !b.order.notifyOff);
-  const byOrder = new Map(bundles.map((b) => [b.order.id, b]));
-  return buildPlan({ settings: s, now, tasksAt: (at) => tasksFor(loud, past, at, reminders, 0, undefined, todos), words: wordsFor(lang, byOrder, past.vehicles) });
+  const plan = buildPlan({ settings: s, now, tasksAt: (when) => tasksFor(loud, past, when, reminders, 0, undefined, todos), words: wordsFor(lang, byOrder, past.vehicles) });
+  if (plan.digest) {
+    const says = await digestSays({ ...day, bundles: loud }, s, now, lang);
+    if (Object.keys(says).length) plan.digest.says = says;
+  }
+  return plan;
+}
+
+/** v1.82: what «Зам» will say in the morning and after noon, for three days ahead — the few things that matter, not a line a kind. */
+async function digestSays(day: Day, s: NotifySettings, now: string, lang: Lang): Promise<Record<string, { body: string; n: number }>> {
+  const people = await peopleOf(day);
+  const out: Record<string, { body: string; n: number }> = {};
+  for (let d = 0; d < 3; d++) {
+    const date = shiftDay(dubaiDate(now), d);
+    for (const min of [s.digest.at, ...(s.digest.again !== null && s.digest.again > s.digest.at ? [s.digest.again] : [])]) {
+      const at = new Date(Date.parse(`${date}T00:00:00+04:00`) + min * 60_000).toISOString();
+      const said = at > now ? digestOf(day, people, at, lang) : undefined;
+      if (said) out[`${date} ${min}`] = said;
+    }
+  }
+  return out;
 }
 
 function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<string, Vehicle>): PlanWords {
@@ -79,19 +99,17 @@ function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<s
           return name;
       }
     },
-    url: (task) => (task.kind === 'todo' ? TODO_URL : task.kind === 'reply' && task.chat ? `#${chatPath(task.chat)}` : task.kind === 'debt' && task.month ? `#/money/months?who=${task.customerId}&month=${task.month}` : CUSTOMER_KINDS.includes(task.kind) || !task.orderId ? TODAY_URL : `#/orders/${task.orderId}`),
-    listUrl: TODAY_URL,
-    digest: t('notify.pushDigest'),
-    again: t('notify.pushAgain'),
+    url: (task) => (task.kind === 'reply' && task.chat ? `#${chatPath(task.chat)}` : task.kind === 'debt' && task.month ? `#/money/months?who=${task.customerId}&month=${task.month}` : CUSTOMER_KINDS.includes(task.kind) || !task.orderId ? ZAM_URL : `#/orders/${task.orderId}`),
+    listUrl: ZAM_URL,
+    digest: t('zam.pushDay'),
+    again: t('zam.pushAgain'),
     away: t('notify.pushAway'),
     units: { m: t('notify.unit.m'), h: t('notify.unit.h'), d: t('notify.unit.d') },
   };
 }
 
-/** The board with «Сегодня» open (features/board/TodayBell.tsx reads it). */
-export const TODAY_URL = '#/?today=1';
-/** v1.64: the day's things to do (features/todo/TodoPage.tsx). */
-export const TODO_URL = '#/todo';
+/** v1.82: «Зам» (features/zam/ZamPage.tsx) — where every notification with no job of its own leads. */
+export const ZAM_URL = '#/todo';
 
 /* ---------- Left on the server ---------- */
 

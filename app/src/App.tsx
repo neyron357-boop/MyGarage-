@@ -8,7 +8,6 @@ import {
   IconBattery2,
   IconBrandWhatsapp, IconCalendarCheck,
   IconCash,
-  IconChecklist,
   IconChartBar,
   IconExternalLink,
   IconInfoCircle,
@@ -48,6 +47,7 @@ import { JobPage } from './features/job/JobPage';
 import { MorePage } from './features/more/MorePage';
 import { GarageNotesPage } from './features/more/GarageNotes';
 import { TodoPage } from './features/todo/TodoPage';
+import { ZamPage } from './features/zam/ZamPage';
 import { SnapsPage } from './features/more/Snaps';
 import { NotifyPage } from './features/notify/NotifyPage';
 import { NewOrderPage } from './features/orders/NewOrderPage';
@@ -86,7 +86,8 @@ import { QuickNewButton, QuickPlus } from './features/quick/QuickActions';
 // The developer's feedback tool (temporary): removed with src/devtools/feedback and this line and the one below.
 import { FeedbackTool } from './devtools/feedback';
 import { AiNotices } from './features/ai/AiNotices';
-import { NewsHere } from './features/notify/NewsHere';
+import { ZamSays } from './features/zam/ZamSays';
+import { ZamSide } from './features/zam/ZamCorner';
 import { PdfViewerHost } from './ui/PdfViewer';
 import { WaConfirm } from './features/whatsapp/WaConfirm';
 import { useWaDeskAlerts } from './features/whatsapp/waAlerts';
@@ -131,7 +132,8 @@ function AppRoutes({ location }: { location: Location }) {
       {/* v1.19.3: the shots of «＋» → «Камера» */}
       <Route path="/snaps" element={<SnapsPage />} />
       {/* v1.64: the day's things to do — from WhatsApp's messages (AI) and typed */}
-      <Route path="/todo" element={<TodoPage />} />
+      <Route path="/todo" element={<ZamPage />} />
+      <Route path="/todo/all" element={<TodoPage />} />
       <Route path="/notify" element={<NotifyPage />} />
       {/* v0.78: the garage's WhatsApp — its chats, a chat, its setup (the server is a linked device of the account). */}
       <Route path="/whatsapp" element={<WhatsAppPage />} />
@@ -173,8 +175,6 @@ const NAV_GROUPS = [
     key: 'nav.groupWork',
     items: [
       { to: '/', icon: IconLayoutKanban, key: 'nav.board', end: true },
-      // v1.64: the day's things to do
-      { to: '/todo', icon: IconChecklist, key: 'todo.title' },
       { to: '/customers', icon: IconUsers, key: 'nav.customers' },
       // v1.16: the cars' regular services due
       { to: '/service', icon: IconCalendarCheck, key: 'service.title' },
@@ -280,6 +280,8 @@ function SideNav() {
         ))}
       </div>
       <div className="desk-side-foot">
+        {/* v1.82: the garage's assistant — its stories, the day's things behind them */}
+        <ZamSide active={location.pathname.startsWith('/todo')} />
         {/* v1.39 (design audit 02/12): the row is there from the first frame — the sum comes when it is read, the foot
             of the menu does not jump 36 px down when it does. */}
         <UnstyledButton className="desk-side-btn desk-side-cash" data-route={'/money?tab=cash'} onClick={() => navigate('/money?tab=cash')}>
@@ -1099,7 +1101,7 @@ function Providers({ children }: { children: React.ReactNode }) {
       <Celebration />
       <FeedbackTool />
       <AiNotices />
-      <NewsHere />
+      <ZamSays />
       <PdfViewerHost />
       <WaConfirm />
       {children}

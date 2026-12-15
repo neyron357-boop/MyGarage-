@@ -4,6 +4,7 @@ import { allowWaNotices, setWaAlerts, useWaAlerts } from './waAlerts';
 import { IconBrandWhatsapp, IconBriefcase, IconCar, IconHome, IconPinFilled, IconPinnedOff, IconChevronLeft, IconCircle, IconCircleCheckFilled, IconCloudOff, IconListCheck, IconSearch, IconStarFilled, IconTag, IconTool, IconArchive, IconBell, IconCopy, IconDotsVertical, IconExternalLink, IconLayoutColumns, IconVolume, IconMessageCircle, IconMessagePlus, IconPhone, IconPin, IconPlus, IconServer, IconSettings, IconTruck, IconUser, IconUserPlus, IconUsers, IconVolumeOff, IconX, type Icon } from '@tabler/icons-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ZamCorner } from '../zam/ZamCorner';
 import { useNavigate, useParams } from 'react-router-dom';
 import { dubaiTime } from '../../domain/dates';
 import { CAR_MAKES, POPULAR_MAKES } from '../../domain/carCatalog';
@@ -1459,7 +1460,7 @@ export function WhatsAppPage() {
   return (
     <>
       {/* A tab of its own on the phone (v0.80) — a root, no «Назад»; without the server it is reached from «Ещё». */}
-      <PageHeader title="WhatsApp" eyebrow={eyebrow} back={waTab() ? undefined : '/more'} right={<HeaderButtons ready={ready} onNew={() => setAdding(true)} />} />
+      <PageHeader title="WhatsApp" eyebrow={eyebrow} back={waTab() ? undefined : '/more'} corner={<ZamCorner />} right={<HeaderButtons ready={ready} onNew={() => setAdding(true)} />} />
       {gate ?? <ChatList s={s} people={people} onOpen={openChat} />}
       {sheets}
     </>

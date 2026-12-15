@@ -15,8 +15,14 @@ import { kindOf, type WaMessage } from './whatsapp';
  * the writing — services/todos.ts.
  */
 
-/** A chat is read when it has been quiet this long after its last message (a talk comes in bursts, answers come). */
-export const TODO_QUIET_MS = 40_000;
+/**
+ * A chat is read when it has been quiet this long after its last message (a talk comes in bursts, answers come). v1.82 (the owner:
+ * «чтобы расход токенов был оптимизированным»): 3 minutes, not 40 seconds — half of all the AI's input went on this question (160–367
+ * a day, ~1 600 tokens of rules in each): a talk of ten minutes was read in five bites.
+ */
+export const TODO_QUIET_MS = 3 * 60_000;
+/** Read along with a chat whose time came, when quiet this long: one question for them both. */
+export const TODO_ALONG_MS = 50_000;
 /** The AI's word taken from this sure on. */
 export const TODO_SURE = 0.6;
 /** At most this many new things from one chat's talk (a wall of words is no list of twenty jobs). */

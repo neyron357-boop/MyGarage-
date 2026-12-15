@@ -216,7 +216,7 @@ export interface PushPlan {
   to: number;
   days: number[];
   units: { m: string; h: string; d: string };
-  digest?: { at: number; title: string; again?: number; againTitle?: string };
+  digest?: { at: number; title: string; again?: number; againTitle?: string; /** v1.82: what is said at those times, in «Зам»'s words (`2026-12-16 540`), made by services/notify.ts. */ says?: Record<string, { body: string; n: number }> };
   /** v0.97: the title of the news that came in the night, said together when the hours begin. */
   away?: string;
   groups: PlanGroup[];

@@ -143,12 +143,10 @@ async function seed(page) {
     await shot('phone-05-customer');
 
     // 5. «Сегодня»: the company as one line, opening its plan
-    await page.goto(BASE + '#/');
-    await top().locator('.today-bell').waitFor({ timeout: 15000 });
-    await top().locator('.today-bell').click();
-    const note = page.locator('.today-note', { hasText: 'Sand Dune Transport' });
-    await note.waitFor({ timeout: 10000 });
-    check(/2 машин/.test(await note.innerText()), `«Сегодня»: one line for the company's vans («${(await note.innerText()).replace(/\s+/g, ' ')}»)`);
+    await page.goto(BASE + '#/todo/all');
+    const note = page.locator('.list-row:has([data-day-kind])', { hasText: 'Sand Dune Transport' });
+    await note.waitFor({ timeout: 15000 });
+    check(/2\sмашин/.test(await note.innerText()), `«Сегодня»: one line for the company's vans («${(await note.innerText()).replace(/\s+/g, ' ')}»)`);
     await note.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
     await shot('phone-06-today');

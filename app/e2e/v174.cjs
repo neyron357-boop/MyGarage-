@@ -153,7 +153,7 @@ const SELF = '971500000001@c.us';
         const asked = await page.evaluate(() => window.__asked);
         check(asked.length === 1 && asked[0].chats.length === 4, `${tag}: the four chats in one question`);
 
-        await page.goto(BASE + '#/todo');
+        await page.goto(BASE + '#/todo/all');
         await page.locator('[data-todo-page]').waitFor({ timeout: 20000 });
         await page.getByText('Перевести Рустаму 500 AED').first().waitFor({ timeout: 10000 });
         await settle(700);
@@ -161,8 +161,8 @@ const SELF = '971500000001@c.us';
         check(JSON.stringify(sections) === JSON.stringify(['top', 'today', 'low', 'later']), `${tag}: sections — important, today, not urgent, later (${sections})`);
         const top = await page.locator('[data-todo-section="top"]').locator('xpath=../..').first().innerText();
         check(/Перевести Рустаму/.test(top) && /инвойс/i.test(top), `${tag}: «Важно» — the boss's transfer, the invoice asked twice`);
-        check((await page.locator('.list-row', { hasText: 'инвойс' }).count()) === 1, `${tag}: the invoice — one row`);
-        check(/2\sраза/.test(await page.locator('.list-row', { hasText: 'инвойс' }).first().innerText()), `${tag}: the invoice — «2 раза»`);
+        check((await page.locator('.list-row:has([data-todo-tick])', { hasText: 'инвойс' }).count()) === 1, `${tag}: the invoice — one row`);
+        check(/2\sраза/.test(await page.locator('.list-row:has([data-todo-tick])', { hasText: 'инвойс' }).first().innerText()), `${tag}: the invoice — «2 раза»`);
         check((await page.locator('.list-row', { hasText: 'Купить масло 5W-30' }).count()) === 1, `${tag}: the oil from two chats — one row`);
         check((await page.locator('.list-row', { hasText: 'Карим' }).count()) === 1, `${tag}: the twins written before — one row`);
         check((await page.locator('[data-todo-fold="low"]').getAttribute('aria-expanded')) === 'false', `${tag}: «Не срочно» — folded`);
@@ -179,7 +179,7 @@ const SELF = '971500000001@c.us';
         await shot('2-low');
 
         // the sheet: said twice; how much it matters — to «Не срочно» with «Отменить»
-        await page.locator('.list-row', { hasText: 'инвойс' }).first().click();
+        await page.locator('.list-row:has([data-todo-tick])', { hasText: 'инвойс' }).first().click();
         const sheet = page.locator('[data-todo-sheet]');
         await sheet.waitFor({ timeout: 5000 });
         await settle(500);
@@ -197,17 +197,14 @@ const SELF = '971500000001@c.us';
         const topAgain = await page.locator('[data-todo-section="top"]').locator('xpath=../..').first().innerText();
         check(/инвойс/i.test(topAgain), `${tag}: «Отменить» — back under «Важно»`);
 
-        // «Сегодня»: the important ones first among the things to do, a flag on orange
-        await page.goto(BASE + '#/?today=1');
-        const note = page.locator('.today-note', { hasText: 'Перевести Рустаму' }).first();
-        await note.waitFor({ timeout: 10000 });
-        await settle(600);
-        check(/orange/.test((await note.locator('.row-icon').getAttribute('style')) ?? ''), `${tag}: «Сегодня» — the important one on orange`);
-        const order = await page.locator('.today-note').evaluateAll((els) => els.map((e) => e.innerText.split('\n')[0]));
-        const iTop = order.findIndex((x) => /Перевести Рустаму/.test(x));
-        const iOil = order.findIndex((x) => /Купить масло/.test(x));
-        check(iTop >= 0 && iOil >= 0 && iTop < iOil, `${tag}: «Сегодня» — the important first`);
-        await shot('4-today');
+        // v1.82: «Зам» — the important first among its stories; what can wait is not said
+        await page.goto(BASE + '#/todo');
+        await page.locator('[data-zam-story]').first().waitFor({ timeout: 10000 });
+        await settle(900);
+        const order = await page.locator('[data-zam-story]').allInnerTexts();
+        check(/инвойс|Перевести Рустаму/.test(order[0]) && order.some((x) => /Перевести Рустаму/.test(x)), `${tag}: «Зам» — an important one first, both said`);
+        check(order.length <= 5 && !order.some((x) => /Разобрать полку/.test(x)), `${tag}: «Зам» — five at most, not what can wait (${order.length})`);
+        await shot('4-zam');
         await ctx.close();
       }
     }

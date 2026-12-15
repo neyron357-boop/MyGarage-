@@ -2,6 +2,7 @@ import { Box, Image, Text } from '@mantine/core';
 import { IconBattery2, IconBell, IconBrandWhatsapp, IconCalendarCheck, IconChecklist, IconCash, IconChartBar, IconChevronRight, IconCloudDownload, IconDevices, IconNotes, IconPackage, IconPhotoVideo, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ZamCorner } from '../zam/ZamCorner';
 import { useNavigate } from 'react-router-dom';
 import { formatDate, formatDateTime, nowIso } from '../../domain/dates';
 import { AppearanceRows } from '../../ui/Appearance';
@@ -21,7 +22,7 @@ import { TransferSheet } from './Transfer';
 /** Row icons on squircles of the iOS palette (iOS Settings). */
 const LINKS: { to: string; icon: Icon; label: string; hint: string; color: string }[] = [
   // v1.64: the day's things to do — what WhatsApp's messages ask, and one's own
-  { to: '/todo', icon: IconChecklist, label: 'todo.title', hint: 'more.notesHint', color: 'teal' },
+  { to: '/todo/all', icon: IconChecklist, label: 'todo.all', hint: 'more.notesHint', color: 'teal' },
   // The workshop's own notes (v0.22), yellow as the iPhone's Notes; a job's notes stay on the job.
   { to: '/notes', icon: IconNotes, label: 'notes.title', hint: 'more.notesHint', color: 'yellow' },
   // v1.19.3: the shots of «＋» → «Камера», to pass on
@@ -75,7 +76,7 @@ export function MorePage() {
   const todo = useScreenLiveQuery(async () => todoCounts(await openTodos(), nowIso()).due, []);
   return (
     <>
-      <PageHeader title={t('nav.more')} />
+      <PageHeader title={t('nav.more')} corner={<ZamCorner />} />
       <GarageCard />
       <SetupChecklist compact />
       <List>
@@ -89,9 +90,9 @@ export function MorePage() {
             }
             title={t(l.label)}
             right={
-              (l.to === '/notes' && noteCount) || (l.to === '/snaps' && shots) || (l.to === '/todo' && todo) ? (
+              (l.to === '/notes' && noteCount) || (l.to === '/snaps' && shots) || (l.to === '/todo/all' && todo) ? (
                 <Text c="dimmed" className="tnum" aria-hidden>
-                  {l.to === '/snaps' ? shots : l.to === '/todo' ? todo : noteCount}
+                  {l.to === '/snaps' ? shots : l.to === '/todo/all' ? todo : noteCount}
                 </Text>
               ) : l.to === '/whatsapp' ? (
                 // WhatsApp messages waiting to be read (v0.78) — drawn by itself (v0.80.2).

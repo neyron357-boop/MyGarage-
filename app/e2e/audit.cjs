@@ -154,7 +154,7 @@ async function launch() {
       await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'BRAKE SERVICE', qty: 1, unitPriceFils: 15000 });
       await sendVersion(o.id, { via: 'whatsapp' });
       const chat = '971501239876@c.us';
-      setWaTransport(async (p) => {
+      setWaTransport(async (p, init) => {
         if (p === 'status') return { ok: true, available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: 1, unread: 1 };
         if (p === 'chats') return { chats: [{ id: chat, name: 'Rashid Test', group: false, phone: '971501239876', unread: 1, t: Date.now(), archived: false, pinned: false, muted: false, self: false, last: null }], total: 1, unread: 1 };
         if (p === 'number') return { ok: true, chat };
@@ -167,7 +167,8 @@ async function launch() {
             ],
             more: false,
           };
-        if (p === 'outbox') return { ok: true, items: [], queued: 0, failed: 0, sent: 0 };
+        // (v1.18.7: what a message means is written once the server says «sent»)
+        if (p === 'outbox') return { ok: true, items: (init?.body?.items ?? []).map((x) => ({ key: x.key, state: 'sent' })), queued: 0, failed: 0, sent: 0 };
         throw new SyncError(404, 'not found');
       });
       await refreshWa();
@@ -191,13 +192,13 @@ async function launch() {
       const { lookAt } = await import('/src/services/newsWatch.ts');
       return lookAt('971501239876', { type: 'chat' });
     });
-    const banner = page.locator('.news-here').first();
+    const banner = page.locator('[data-zam-says="news"]').first();
     await banner.waitFor({ timeout: 8000 });
     const bannerText = await banner.innerText();
     check(newsSaid === 1 && /согласен/.test(bannerText) && /ok go ahead/.test(bannerText), 'the news in the app: ' + bannerText.replace(/\s+/g, ' '));
     await settle(300);
     await shot('phone-06b-news');
-    await banner.locator('.mantine-Notification-closeButton').click().catch(() => undefined);
+    await banner.locator('.zam-says-x').click().catch(() => undefined);
     await settle(400);
     await answer.getByRole('button', { name: 'Согласовать' }).click();
     await answer.waitFor({ state: 'detached', timeout: 8000 });
@@ -287,12 +288,12 @@ async function launch() {
       const picture = cv.toDataURL('image/jpeg');
       const chat = '971501239876@c.us';
       setWaTransport(
-        async (q) => {
+        async (q, init) => {
           if (q === 'status') return { ok: true, available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: 1, unread: 1 };
           if (q === 'chats') return { chats: [{ id: chat, name: 'Rashid Test', group: false, phone: '971501239876', unread: 1, t: Date.now(), archived: false, pinned: false, muted: false, self: false, last: null }], total: 1, unread: 1 };
           if (q === 'number') return { ok: true, chat };
           if (q === 'messages') return { messages: [{ id: 'e2e-pay-1', chat, t: Date.now() + 2000, me: false, type: 'image', text: '', ack: 0, file: { mime: 'image/jpeg', w: 80, h: 80 } }], more: false };
-          if (q === 'outbox') return { ok: true, items: [], queued: 0, failed: 0, sent: 0 };
+          if (q === 'outbox') return { ok: true, items: (init?.body?.items ?? []).map((x) => ({ key: x.key, state: 'sent' })), queued: 0, failed: 0, sent: 0 };
           throw new SyncError(404, 'not found');
         },
         () => picture,
@@ -386,7 +387,7 @@ async function launch() {
     await page.goto(BASE + `#/orders/${ids.jobId}`);
     const due = top('[data-mulkiya-due]');
     await due.waitFor({ timeout: 15000 });
-    check((await due.getAttribute('data-due')) === 'soon', 'the Mulkiya chip: its day in orange — ' + (await due.innerText()));
+    check((await top('.paper-value[data-due="soon"]').count()) === 1, 'the Mulkiya chip: its day in orange — ' + (await due.innerText()));
     await settle(500);
     await top('.vin-chip').filter({ has: page.locator('[data-mulkiya-due]') }).click();
     const pill = page.locator('.day-pill').filter({ hasText: 'До' }).first();
@@ -444,16 +445,15 @@ async function launch() {
     await settle(600);
 
     // 5. «Сегодня»: tomorrow's booking and the work declined a month ago — each a ready message.
-    await page.goto(BASE + '#/');
-    await top('.today-bell').click();
-    // (The jobs that left are read a moment after the board — TodayBell's `loadPast`.)
-    await page.locator('.today-note').filter({ hasText: 'В прошлый раз отказался' }).waitFor({ timeout: 10000 });
-    const notes = await page.locator('.today-note').allInnerTexts();
-    check(notes.some((x) => x.includes('Завтра в 10:00')), '«Сегодня»: tomorrow at 10:00 — remind the customer');
+    // (v1.82: in «Все дела» — «Зам» says them in one story)
+    await page.goto(BASE + '#/todo/all');
+    await page.locator('.list-row:has([data-day-kind])').filter({ hasText: 'В прошлый раз отказался' }).waitFor({ timeout: 15000 });
+    const notes = await page.locator('.list-row:has([data-day-kind])').allInnerTexts();
+    check(notes.some((x) => /Завтра\sв\s10:00/.test(x)), '«Сегодня»: tomorrow at 10:00 — remind the customer');
     check(notes.some((x) => x.includes('В прошлый раз отказался')), '«Сегодня»: declined last time — offer again');
     check(notes.some((x) => x.includes('Mulkiya до')), '«Сегодня»: the Corolla’s Mulkiya runs out — remind the customer');
     await shot('phone-07-today');
-    await page.locator('.today-note').filter({ hasText: 'В прошлый раз отказался' }).click();
+    await page.locator('.list-row:has([data-day-kind])').filter({ hasText: 'В прошлый раз отказался' }).click();
     const offer = page.locator('.mantine-Modal-content').filter({ hasText: 'WIPER BLADES' });
     await offer.waitFor({ timeout: 8000 });
     check(true, 'the offer names the declined work: WIPER BLADES');
@@ -463,7 +463,6 @@ async function launch() {
 
     // 5b. «Написать всем · N»: the day's customer messages in «Проверить и отправить» together; what went leaves «Сегодня».
     await settle(500);
-    await top('.today-bell').click();
     const all = page.locator('[data-today-batch]');
     await all.waitFor({ timeout: 10000 });
     check(/Написать всем · \d/.test(await all.innerText()), '«Сегодня»: ' + (await all.innerText()));
@@ -489,10 +488,10 @@ async function launch() {
     }
     check(marks.every(Boolean), 'sent — the declined offer, the booking and the Mulkiya reminders left «Сегодня»: ' + JSON.stringify(marks));
 
-    // v0.97: «Уведомления» — what happened at once (four kinds), at its time (three), the rest in the plan of the day.
+    // v0.97: «Уведомления» — what happened at once (five kinds), at its time (four), the rest in the plan of the day.
     await page.goto(BASE + '#/notify');
     await top('[data-news]').first().waitFor({ timeout: 10000 });
-    check((await top('[data-news]').count()) === 4 && (await top('[data-notify-when="now"] [data-rule]').count()) === 3 && (await top('[data-notify-when="plan"] [data-rule]').count()) === 12, '«Уведомления»: 4 news at once, 3 on their time, 12 in the plan of the day');
+    check((await top('[data-news]').count()) === 5 && (await top('[data-notify-when="now"] [data-rule]').count()) === 4 && (await top('[data-notify-when="plan"] [data-rule]').count()) === 12, '«Уведомления»: 4 news at once, 3 on their time, 12 in the plan of the day');
     await settle(500);
     await shot('phone-17-notify');
     await top('[data-notify-when="plan"]').scrollIntoViewIfNeeded();

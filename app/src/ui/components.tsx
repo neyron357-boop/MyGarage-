@@ -394,6 +394,8 @@ export function BackButton({ to, label }: { to?: string; label?: ReactNode }) {
 type HeaderProps = {
   title: ReactNode;
   back?: string | boolean;
+  /** What the phone's back (or ×) is called when the screen it leads to says it wrong («Закрыть» of «Зам», not «Отмена»). */
+  backLabel?: string;
   right?: ReactNode;
   subtitle?: ReactNode;
   eyebrow?: ReactNode;
@@ -404,6 +406,8 @@ type HeaderProps = {
    * under it, as a messenger's bar — instead of the small title in the middle.
    */
   lead?: ReactNode;
+  /** A phone (v1.82): what stands in the bar's left corner before the title — «Зам» on the tab bar's screens. */
+  corner?: ReactNode;
 };
 
 /**
@@ -505,7 +509,7 @@ function DeskBack({ to }: { to?: string }) {
  * outside the screen's scroll view, so it never moves when the content bounces; once content scrolls under it, its
  * canvas shows. `inline` (WhatsApp's chat head) and `lead` keep their own bar, the title in it as before.
  */
-function PhoneHeader({ title, back, right, subtitle, eyebrow, inline, lead }: HeaderProps) {
+function PhoneHeader({ title, back, backLabel, right, subtitle, eyebrow, inline, lead, corner }: HeaderProps) {
   const screen = useScreen();
   const barRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -540,7 +544,8 @@ function PhoneHeader({ title, back, right, subtitle, eyebrow, inline, lead }: He
   const bar = (
     <div className="nav-bar" data-compact={!!inline} data-calm={calm || undefined} data-inline={inline || undefined} data-lead={lead ? true : undefined} ref={barRef}>
       <div className="nav-left" style={{ minWidth: 0 }}>
-        {back && <BackButton to={typeof back === 'string' ? back : undefined} />}
+        {back && <BackButton to={typeof back === 'string' ? back : undefined} label={backLabel} />}
+        {!back && corner}
         {lead}
       </div>
       {calm ? (

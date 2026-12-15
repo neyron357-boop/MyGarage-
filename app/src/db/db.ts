@@ -33,6 +33,7 @@ import type {
   JobNote,
   JobTemplate,
   Lender,
+  NewsRow,
   Reminder,
   Todo,
   Media,
@@ -234,6 +235,10 @@ export const SCHEMA_STEPS: readonly Record<string, string>[] = [
     stockMoves: 'id, stockId, key, _t',
     items: 'id, orderId, supplierId, procurementStatus, _t, fromStock.id, *shelfIds',
   },
+  // v21 (v1.82): the news kept until seen («Зам» says what was missed) — a new table only (a job's by `orderId`).
+  {
+    news: 'id, orderId, at, _t',
+  },
 ];
 /** The schema now: every table with its indexes as the last step that named it left them. */
 export const SCHEMA_NOW: Record<string, string> = Object.assign({}, ...SCHEMA_STEPS);
@@ -296,6 +301,8 @@ export class GarageDB extends Dexie {
   clientLinks!: Table<ClientLink, string>;
   /** v1.64: the day's things to do — the AI's from WhatsApp's messages and the manager's own (services/todos.ts). */
   todos!: Table<Todo, string>;
+  /** v1.82: what happened and has not been looked at yet (services/news.ts). */
+  news!: Table<NewsRow, string>;
   /** v1.75: the batteries' warranty cards (services/warranties.ts). */
   warranties!: Table<BatteryWarranty, string>;
   /** Invoices given before this app, read off their PDFs (v0.45): the customer's reports read them, money here does not. */

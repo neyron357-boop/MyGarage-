@@ -171,13 +171,13 @@ const VIN = 'JA4AR3AU7MU012345';
             if (window.__heardSay === 'words') return { speech: 'words', text: '— Колодки передние и диски.\n— Масло тоже поменяем.', brief: 'Передние колодки и диски\nЗаменить масло', translated: '', from: 'ru' };
             throw new SyncError(404, 'not here yet');
           }
-          // v1.78.1: the to-do list's briefing — words, the lines they cover and the voice (or not)
-          if (path === 'todo-voice') {
+          // v1.82: «Зам» says its stories (in place of «Главное вслух», v1.78.1) — each in the AI's voice, or none
+          if (path === 'zam') return { stories: [] };
+          if (path === 'zam-voice') {
             window.__briefAsked.push(body);
             await new Promise((r) => setTimeout(r, window.__briefMs ?? 700));
             if (window.__brief === 'fail') throw new Error('ai down');
-            const speech = 'Главное — два дела. Просрочено: позвонить Омару насчёт шин. И перевести Рустаму пятьсот дирхамов за запчасти.';
-            return { speech, said: ['t1', 't2'], left: 1, ...(window.__brief === 'words' ? {} : { audio: { type: 'audio/wav', data: window.__wav64() } }) };
+            return window.__brief === 'words' ? {} : { audio: { type: 'audio/wav', data: window.__wav64() } };
           }
           if (path === 'request') {
             window.__requests.push({ manual: body.manual, images: body.images?.length ?? 0, texts: body.texts });
@@ -261,60 +261,48 @@ const VIN = 'JA4AR3AU7MU012345';
         return todos.dropAskedPrices();
       });
       check(dropped === 1, `${tag} #56: the price ask made of the app's request — taken off (${dropped})`);
-      await page.goto(BASE + '#/todo');
+      await page.goto(BASE + '#/todo/all');
       await page.locator('[data-todo-page]').waitFor({ timeout: 20000 });
       await page.getByText('Перевести Рустаму').first().waitFor({ timeout: 10000 });
       await settle(600);
       check((await page.locator('.list-row', { hasText: 'Find price and availability' }).count()) === 0, `${tag} #56: the price ask — not on the list`);
-      const speak = page.locator('[data-todo-speak]');
-      check(await speak.isVisible(), `${tag} #56: «Главное вслух» in the head`);
-      // v1.78.1 (the owner: «на основе ИИ… короткую версию, только важные, без дублей»): the AI's briefing in its voice
-      await page.evaluate(() => ((window.__playMs = 1500), (window.__brief = 'voice')));
+      // v1.82: said by «Зам» — story after story, in the AI's voice, only on a tap
+      await page.goto(BASE + '#/todo');
+      await page.locator('[data-zam-story]').first().waitFor({ timeout: 20000 });
+      await settle(900);
+      check((await page.evaluate(() => window.__briefAsked.length)) === 0, `${tag}: no voice is asked for before a tap`);
+      const speak = page.locator('[data-zam-tell]');
+      const quiet = () => page.waitForFunction(() => document.querySelector('[data-zam-tell]')?.getAttribute('aria-pressed') === 'false', null, { timeout: 60000 });
+      await page.evaluate(() => ((window.__playMs = 1200), (window.__brief = 'voice')));
       await speak.click();
-      await page.locator('[data-todo-speak][data-preparing]').waitFor({ timeout: 3000 });
-      check((await speak.getAttribute('aria-busy')) === 'true' && (await speak.getAttribute('data-tip')) === 'ИИ готовит главное' && (await speak.getAttribute('aria-label')) === 'Главное вслух', `${tag} v1.78.1: while the AI makes it — «ИИ готовит главное», the button’s name the same`);
+      await page.locator('[data-zam-tell][aria-busy="true"]').waitFor({ timeout: 3000 });
       await page.waitForFunction(() => window.__played.length === 1, null, { timeout: 8000 });
       await settle(150);
-      const asked = await page.evaluate(() => window.__briefAsked[0]);
-      const sent = (asked?.items ?? []).map((x) => x.text);
-      check(JSON.stringify(sent) === JSON.stringify(['Позвонить Омару насчёт шин', 'Перевести Рустаму 500 AED за запчасти', 'Send the Patrol invoice to Omar']), `${tag} v1.78.1: sent to the AI — the late, the important, today's; not «Не срочно», not later, not done (${JSON.stringify(sent)})`);
-      check(asked?.items?.[0]?.late === true && asked?.items?.[1]?.prio === 'high' && /^today \d\d:\d\d$/.test(asked?.items?.[2]?.when ?? '') && !JSON.stringify(asked).includes('@c.us'), `${tag} v1.78.1: flags and time with each line, no chats`);
-      check((await speak.getAttribute('aria-pressed')) === 'true' && !(await speak.getAttribute('data-preparing')), `${tag} v1.78.1: the voice plays — the button is «Стоп»`);
-      const litNow = await page.locator('.list-row[data-speaking]').allInnerTexts();
-      check(litNow.length === 2 && litNow.some((x) => /Омару/.test(x)) && litNow.some((x) => /Рустаму/.test(x)), `${tag} v1.78.1: the things the AI says — lit (${litNow.length})`);
-      check((await page.evaluate(() => window.__said.filter((x) => x.text.trim()).length)) === 0, `${tag} v1.78.1: the device's voice silent while the AI's plays`);
-      await shot('3-todo-ai-voice');
-      await page.waitForFunction(() => document.querySelector('[data-todo-speak]')?.getAttribute('aria-pressed') === 'false', null, { timeout: 8000 });
-      check((await page.locator('[data-speaking]').count()) === 0, `${tag} v1.78.1: said — nothing lit`);
-      // no voice came — the AI's words in the device's voice
-      await page.evaluate(() => ((window.__said = []), (window.__brief = 'words'), (window.__sayMs = 400)));
-      await speak.click();
-      await page.waitForFunction(() => window.__said.some((x) => /Главное — два дела/.test(x.text)), null, { timeout: 8000 });
-      check((await page.evaluate(() => window.__played.length)) === 1, `${tag} v1.78.1: no voice — the words said by the device`);
-      await page.waitForFunction(() => document.querySelector('[data-todo-speak]')?.getAttribute('aria-pressed') === 'false', null, { timeout: 8000 });
-      // the AI not there — the short one, in the device's voice
-      await page.evaluate(() => ((window.__said = []), (window.__brief = 'fail'), (window.__sayMs = 250)));
-      await speak.click();
-      await page.waitForFunction(() => document.querySelector('[data-todo-speak]')?.getAttribute('aria-pressed') === 'false' && window.__said.length > 0, null, { timeout: 15000 });
-      const texts = (await page.evaluate(() => window.__said)).map((x) => x.text).filter((x) => x.trim());
-      check(texts[0] === 'Главное — 3 дела.' && texts.includes('Позвонить Омару насчёт шин') && texts.includes('Перевести Рустаму 500 AED за запчасти') && texts.some((x) => /^в \d\d:\d\d$/.test(x)) && !texts.some((x) => /полку|страховку|5W-30/.test(x)), `${tag} v1.78.1: without the AI — the short one, only what matters (${JSON.stringify(texts)})`);
-      await shot('4-todo-short');
+      const first = await page.evaluate(() => window.__briefAsked[0].text);
+      check(/^(Доброе|Добрый)/.test(first) && /Перевести Рустаму 500 AED/.test(first) && first.length < 400, `${tag}: the first said — the hello and the most important (${first})`);
+      check((await speak.getAttribute('aria-pressed')) === 'true', `${tag}: it plays — the button is «Стоп»`);
+      check((await page.evaluate(() => window.__said.filter((x) => x.text.trim()).length)) === 0, `${tag}: the device's voice silent while the AI's plays`);
+      await page.waitForFunction(() => window.__played.length >= 2, null, { timeout: 10000 });
+      check((await page.evaluate(() => window.__briefAsked.some((x) => /полку|страховку|5W-30/.test(x.text)))) === false, `${tag}: not what can wait, not later, not done`);
+      await shot('3-zam-voice');
       // stopped while it plays
-      await page.evaluate(() => ((window.__brief = 'voice'), (window.__playMs = 6000)));
-      const played = await page.evaluate(() => window.__played.length);
-      await speak.click();
-      await page.waitForFunction((n) => window.__played.length > n, played, { timeout: 8000 });
       const paused = await page.evaluate(() => window.__paused);
       await speak.click();
       await settle(300);
-      check((await speak.getAttribute('aria-pressed')) === 'false' && (await page.evaluate(() => window.__paused)) > paused && (await page.locator('[data-speaking]').count()) === 0, `${tag} v1.78.1: «Стоп» — silent at once`);
-      // stopped while the AI makes it — nothing plays after
+      const n1 = await page.evaluate(() => window.__played.length);
+      await settle(1800);
+      check((await speak.getAttribute('aria-pressed')) === 'false' && (await page.evaluate(() => window.__paused)) > paused && (await page.evaluate(() => window.__played.length)) === n1, `${tag}: «Стоп» — silent at once`);
+      // the same words again — from the memory of the app, no new question
+      const asks = await page.evaluate(() => window.__briefAsked.length);
+      await page.evaluate(() => ((window.__said = []), (window.__brief = 'fail'), (window.__sayMs = 150), (window.__playMs = 200)));
+      if (phone) await page.evaluate(() => document.querySelector('[data-zam-pager]').scrollTo({ left: 0, behavior: 'instant' }));
+      await settle(400);
       await speak.click();
-      await page.locator('[data-todo-speak][data-preparing]').waitFor({ timeout: 3000 });
-      const n2 = await page.evaluate(() => window.__played.length);
-      await speak.click();
-      await settle(1200);
-      check((await page.evaluate(() => window.__played.length)) === n2 && (await speak.getAttribute('aria-pressed')) === 'false', `${tag} v1.78.1: stopped while the AI made it — nothing plays later`);
+      await page.waitForFunction((n) => window.__played.length > n, n1, { timeout: 8000 });
+      await quiet();
+      const texts = (await page.evaluate(() => window.__said)).map((x) => x.text).filter((x) => x.trim());
+      check(texts.at(-1) === 'Это всё главное.', `${tag}: no voice of the AI — the device's own says the rest to the end (${texts.length}: ${texts.at(-1)})`);
+      check((await page.evaluate(() => window.__briefAsked.length)) >= asks, `${tag}: what was said is not asked for again`);
 
       // — #54: a chat's photo of a registration card → «Создать заказ» —
       await page.evaluate(

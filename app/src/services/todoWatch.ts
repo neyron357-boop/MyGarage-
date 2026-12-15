@@ -2,7 +2,7 @@ import { db } from '../db/db';
 import i18n from '../i18n';
 import { dubaiDate, nowIso } from '../domain/dates';
 import { voiceWords } from '../domain/foreignText';
-import { isOpen, notTalk, takeTodos, TODO_QUIET_MS, todoLine, worthTodo, type TodoChatKind } from '../domain/todos';
+import { isOpen, notTalk, takeTodos, TODO_ALONG_MS, TODO_QUIET_MS, todoLine, worthTodo, type TodoChatKind } from '../domain/todos';
 import type { Settings, Todo } from '../domain/types';
 import { waAutoOf, type WaAuto } from '../domain/waAuto';
 import { kindOf, type WaChat, type WaMessage, type Who } from '../domain/whatsapp';
@@ -155,7 +155,7 @@ function hash(s: string): string {
  * A chat's new messages since it was read — or nothing to ask: none new; still talking (`TODO_QUIET_MS`, unless `now`); nothing
  * said (read up to there, no question); another device reads them (the server's claim).
  */
-async function prepare(id: string, s: TodoSet, wa: WaAuto, now: boolean): Promise<Ready | undefined> {
+async function prepare(id: string, s: TodoSet, wa: WaAuto, now: boolean, along: boolean): Promise<Ready | undefined> {
   const chat = await chatOf(id);
   const side = await sideOfChat(chat, wa);
   if (!readable(chat, side, s)) return undefined;
@@ -166,7 +166,7 @@ async function prepare(id: string, s: TodoSet, wa: WaAuto, now: boolean): Promis
   if (!all.length) return undefined;
   const lastMsg = all.at(-1)!;
   // (the timer after a message waits TODO_QUIET_MS + 3 s; a phone's clock a little behind WhatsApp's does not hold it back)
-  if (!now && Date.now() - lastMsg.t < TODO_QUIET_MS - 10_000 && all.length < MANY) return undefined;
+  if (!now && Date.now() - lastMsg.t < (along ? TODO_ALONG_MS : TODO_QUIET_MS) - 10_000 && all.length < MANY) return undefined;
   if (!worthTodo(all)) {
     await keepTodoThrough(id, lastMsg.t, chat.phone);
     return undefined;
@@ -250,10 +250,19 @@ async function readNow(ids: string[], now: boolean): Promise<number> {
   if (!wa.todo.on || !waReady() || !aiOn()) return 0;
   const ready: Ready[] = [];
   for (const id of ids) {
-    const r = await prepare(id, wa.todo, wa, now).catch(() => undefined);
+    const r = await prepare(id, wa.todo, wa, now, false).catch(() => undefined);
     if (r) ready.push(r);
   }
   if (!ready.length) return 0;
+  // v1.82: the chats whose timers still run, quiet already — in the same question (its rules are paid for once)
+  for (const id of [...later.keys()].slice(0, PER_ASK)) {
+    if (ids.includes(id) || ready.length >= PER_ASK) continue;
+    const r = await prepare(id, wa.todo, wa, false, true).catch(() => undefined);
+    if (!r) continue;
+    clearTimeout(later.get(id));
+    later.delete(id);
+    ready.push(r);
+  }
   const today = dubaiDate();
   const lang = i18n.language === 'en' ? 'en' : 'ru';
   let written = 0;

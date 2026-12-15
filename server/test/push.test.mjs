@@ -235,6 +235,24 @@ describe('what is due now', () => {
     assert.equal(state.again, '2026-11-24');
   });
 
+  it('v1.82: the plan of the day in the assistant’s words when the app made them for this time — the few that matter; another time — the lines', () => {
+    const p = cleanPlan({
+      from: 480,
+      to: 1260,
+      digest: { at: 9 * 60, title: 'Зам · главное', again: 15 * 60, againTitle: 'Зам · ещё ждут', says: { '2026-11-24 540': { body: 'Дамир ждёт звонка\nПросрочено 4,200 AED', n: 2 }, 'bad key': { body: 'x', n: 1 }, '2026-11-25 540': { body: ' ' } } },
+      groups: [{ key: 'debt', plan: true, title: 'Долг', every: 0, members: [1, 2, 3].map((n) => ({ id: `debt:${n}`, label: `Клиент ${n}`, start: new Date(at('08:00')).toISOString() })) }],
+    });
+    assert.deepEqual(Object.keys(p.digest.says), ['2026-11-24 540']);
+    const { out } = run(p, [at('09:00'), at('15:00')]);
+    assert.deepEqual(
+      out.map((x) => [x.t, x.title, x.body, x.url, x.badge]),
+      [
+        ['09:00', 'Зам · главное', 'Дамир ждёт звонка\nПросрочено 4,200 AED', '#/todo', 2],
+        ['15:00', 'Зам · ещё ждут · 3', 'Долг: Клиент 1, Клиент 2, Клиент 3', '#/todo', 3],
+      ],
+    );
+  });
+
   it('v0.97: news held in the night are said when the hours begin — one alone, several together', () => {
     const p = cleanPlan({ from: 480, to: 1260, away: 'Пока вас не было', groups: [] });
     const one = run(p, [at('07:00'), at('08:00'), at('08:01')], { held: [{ key: 'answer:m1', title: 'Ahmed согласен', body: '«ok»', url: '#/orders/o1' }] });

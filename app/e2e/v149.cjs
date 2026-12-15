@@ -141,21 +141,12 @@ async function launch() {
       await shot('2-mechanic-taken');
 
       // Н11: «Сегодня» — the customer waits for an answer (fifteen minutes on)
-      await page.goto(BASE + '#/');
-      await page.getByText('Camry').first().waitFor({ timeout: 20000 });
-      await page.waitForFunction(() => !!document.querySelector('.today-bell'), null, { timeout: 10000 });
-      let found = false;
-      for (let k = 0; k < 20 && !found; k++) {
-        await page.locator('.today-bell').first().click();
-        found = await page.locator('[data-today-reply]').first().waitFor({ timeout: 2500 }).then(() => true, () => false);
-        if (!found) {
-          await page.keyboard.press('Escape');
-          await settle(1500);
-        }
-      }
+      // (v1.82: a row of «Все дела»; «Зам» says it among the first — e2e/v182.cjs)
+      await page.goto(BASE + '#/todo/all');
+      const found = await page.locator('[data-day-kind="reply"]').first().waitFor({ timeout: 60000 }).then(() => true, () => false);
       check(found, `${tag}: «Ждёт ответа» in «Сегодня»`);
       if (found) {
-        const row = page.locator('.today-note:has([data-today-reply])').first();
+        const row = page.locator('.list-row:has([data-day-kind="reply"])').first();
         // the sheet up and still
         await settle(900);
         check((await row.innerText()).includes('ждёт ответа') && (await row.innerText()).includes('when will my car be ready?'), `${tag}: who waits and their words`);

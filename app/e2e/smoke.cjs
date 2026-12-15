@@ -1685,8 +1685,8 @@ async function launchBrowser() {
     const row = page.locator('.job-row', { hasText: '61803' }).first();
     await row.locator('.job-card-due').waitFor();
     await row.locator('svg[aria-label="На стороне"]').waitFor();
-    // «Сегодня» — a bell in the head with how many (v0.30).
-    await front('.today-bell .today-bell-n').waitFor();
+    // v1.82: «Зам» in the corner of the head (in place of the bell of «Сегодня»).
+    await front('[data-zam-corner]').waitFor();
     await shot('34i-board-today');
   });
   await step('v0.7: suppliers from a list, their card; moving to another device', async () => {
@@ -3032,12 +3032,14 @@ async function launchBrowser() {
     await front('.job-card-what').first().waitFor();
     await front('.job-card-doc').first().waitFor();
     if (await front('.today-strip').count()) throw new Error('«Сегодня» is still a strip');
-    // «Сегодня» — a bell with how many; a tap — the list.
-    await front('.today-bell').click();
-    await page.locator('.today-note').first().waitFor();
-    await shot('42a-today-bell');
-    await closeModal();
-    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    // v1.82: «Зам» in the corner; a tap — its stories of the day; «×» — the board again.
+    await front('[data-zam-corner]').click();
+    await front('[data-zam-story]').first().waitFor();
+    await page.waitForTimeout(700);
+    await shot('42a-zam');
+    await front('.nav-close').click();
+    await front('.job-card').first().waitFor();
+    await page.waitForTimeout(700);
     // A card swiped right: the customer's WhatsApp.
     await page.evaluate(() => {
       window.__opened = [];
@@ -3712,15 +3714,15 @@ async function launchBrowser() {
     // v0.40.1: opening the mode takes nothing from the page — no screenshot until one is asked for.
     await page.locator('.fb-layer[data-shot="none"]').waitFor();
     await page.waitForTimeout(450);
-    // The bell «Сегодня» in the board's head: picked, its sheet not opened.
-    const bell = front('.today-bell').first();
+    // «Зам» in the board's head: picked, its screen not opened.
+    const bell = front('[data-zam-corner]').first();
     const box = await bell.boundingBox();
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     const sheet = page.locator('.fb-sheet[data-open]');
     await sheet.waitFor();
     await page.waitForTimeout(300);
-    if ((await page.locator('.mantine-Modal-content').count()) || !/#\/$/.test(page.url())) throw new Error('the picked bell acted: ' + page.url());
-    if (!/Сегодня/.test(await sheet.locator('.fb-title').innerText())) throw new Error('picked: ' + (await sheet.locator('.fb-title').innerText()));
+    if ((await page.locator('.mantine-Modal-content').count()) || !/#\/$/.test(page.url())) throw new Error('the picked corner acted: ' + page.url());
+    if (!/Зам/.test(await sheet.locator('.fb-title').innerText())) throw new Error('picked: ' + (await sheet.locator('.fb-title').innerText()));
     await sheet.locator('textarea').fill('Не тот цвет');
     // The screenshot, asked for: the frame round the bell goes on it.
     await page.waitForTimeout(400);
@@ -3799,19 +3801,25 @@ async function launchBrowser() {
     await page.waitForTimeout(400);
     const kept = await notify();
     if (kept?.from !== 450 || kept.days.includes(5)) throw new Error('the hours and the days were not kept: ' + JSON.stringify(kept));
-    // A reminder due a minute ago: «Сегодня» lists it; the address a notification opens shows the list.
+    // A reminder due a minute ago: the address a notification opened before v1.82 brings «Зам», who says it; done there.
     await page.evaluate(async () => {
       const { addReminder } = await import('/src/services/reminders.ts');
       await addReminder({ text: 'Позвонить Ахмеду', at: new Date(Date.now() - 60000).toISOString() });
     });
     await page.goto(BASE + '#/?today=1');
-    const note = page.locator('.today-note').filter({ hasText: 'Позвонить Ахмеду' });
+    const note = front('[data-zam-story]').filter({ hasText: 'Позвонить Ахмеду' });
     await note.waitFor();
-    if ((await page.evaluate(() => location.hash)) !== '#/') throw new Error('«Сегодня» opened by a notification must leave the address clean');
-    await shot('74-today-reminder');
-    await note.locator('[data-reminder-tick]').click();
+    if ((await page.evaluate(() => location.hash)) !== '#/todo') throw new Error('a notification of before must open «Зам»: ' + (await page.evaluate(() => location.hash)));
+    const said = await note.getAttribute('data-zam-story');
+    await page.evaluate((k) => {
+      const el = document.querySelector('[data-zam-pager]');
+      const i = [...el.children].findIndex((x) => x.querySelector(`[data-zam-story="${k}"]`));
+      el.scrollTo({ left: i * el.clientWidth, behavior: 'instant' });
+    }, said);
+    await page.waitForTimeout(500);
+    await shot('74-zam-reminder');
+    await front(`[data-zam-acts="${said}"] [data-zam-main]`).click();
     await note.waitFor({ state: 'detached' });
-    await page.keyboard.press('Escape');
     // The plan, as the server will keep it: the hours, the manager's timing, nothing of a job kept quiet.
     const plan = await page.evaluate(async () => {
       const { db } = await import('/src/db/db.ts');

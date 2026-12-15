@@ -82,6 +82,9 @@ export function setDefaultMoneyLang(lang: Lang) {
   defaultLang = lang;
 }
 
+/** A sum said in words, not in a column: «1,250», «98.50» — no «.00» (v1.82, «Зам»). */
+export const shortAed = (fils: number): string => formatAed(fils, 'en', false).replace(/\.00$/, '');
+
 /** "1,234.50 AED" — in both languages. */
 export function formatAed(fils: number, lang: Lang = defaultLang, withCurrency = true): string {
   const s = nf(lang).format(fils / 100).replace(/ /g, ' ');

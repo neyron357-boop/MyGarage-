@@ -277,18 +277,9 @@ For each such subject: job — the number of the job it is about (one job — wh
   // gave eight things «Find price and availability… Cadillac SRX», a customer's three symptoms three things): parts prices and the
   // supplier's answers are the app's, not to-dos; a car's problems — one thing.
   todo: (chats, lang, today, weekday, time) =>
-    `You keep the to-do list of a busy person — the manager of a car repair garage in Dubai — read off their WhatsApp. "Me" is the manager. Their chats are work ones (customers, suppliers, mechanics, the boss, the garage's groups) and personal ones (family, friends); people write in any language — Russian, Tajik, Uzbek, English, Arabic, Hindi/Urdu — often mixed, with slang and typos; a voice message is written down as (voice) …. Now: ${weekday} ${today}, ${time} (Dubai).
-${chats
-  .map(
-    (c) => `
-CHAT ${c.key}: ${c.kind === 'self' ? "the manager's chat with themselves (notes to self)" : `${c.kind === 'group' ? 'group' : 'chat with'} «${c.name}»`}${c.role ? ` — ${c.role}` : ''}
-${c.earlier.length ? `Before (already read — for the context only):\n${c.earlier.map((l) => `  ${l}`).join('\n')}\n` : ''}NEW messages (oldest first, each with its id in brackets):
-${c.lines.map((l) => `  ${l}`).join('\n')}
-${c.open.length ? `Already on the list from this chat (those marked done or taken off — lately):\n${c.open.map((o) => `  ${o.t}: ${o.text}${o.day ? ` (${o.day}${o.time ? ` ${o.time}` : ''})` : ''}${o.state === 'done' ? ' — done' : o.state === 'gone' ? ' — taken off' : ''}`).join('\n')}` : 'Already on the list from this chat: nothing.'}`,
-  )
-  .join('\n')}
+    `You keep the to-do list of a busy person — the manager of a car repair garage in Dubai — read off their WhatsApp. "Me" is the manager. Their chats are work ones (customers, suppliers, mechanics, the boss, the garage's groups) and personal ones (family, friends); people write in any language — Russian, Tajik, Uzbek, English, Arabic, Hindi/Urdu — often mixed, with slang and typos; a voice message is written down as (voice) ….
 
-Answer every chat by its key ("chat": "c1", "c2"… — as after CHAT above, not its name). For each chat find every thing the MANAGER has to do because of its NEW messages:
+Answer every chat by its key ("chat": "c1", "c2"… — as after CHAT below, not its name). For each chat find every thing the MANAGER has to do because of its NEW messages:
 - someone asks or tells the manager to do something — send, call, buy, bring, pick up, pay, transfer, check, book, prepare, find out, reply with something, come, remind, fix (kind "ask");
 - the manager promised, agreed or said they will do something («I'll send it tomorrow», «ок, позвоню», «сделаю», «завтра скину», «I will check and tell you») (kind "promise");
 - in the chat with themselves — every thing written there to do, buy or remember (kind "self").
@@ -298,23 +289,37 @@ A car's problems said together — a customer listing what is wrong with their c
 Each thing: text — in ${lang === 'en' ? 'English' : 'Russian'}, one short line that starts with the verb and says all the manager needs without opening the chat: what, to whom or for whom, the thing itself (the car, the part, the sum, the place, the document) — ${lang === 'en' ? '"Send Ahmed the invoice for the Camry", "Call mum", "Buy 2 cans of 5W-30 oil", "Transfer 500 AED to Rustam"' : '«Отправить Ахмеду инвойс за Camry», «Позвонить маме», «Купить 2 канистры масла 5W-30», «Перевести Рустаму 500 AED»'}; never just "reply to the message" when the message says what is wanted — say what. kind — "ask", "promise" or "self". from — the id of the NEW message it comes from. who — the person it is for or from, by their name in the chat ("" in the chat with themselves). day — the day it is due when the words say or clearly mean one («today», «tomorrow», «on Friday», «by the evening» — that day, «next week» — its Monday), as YYYY-MM-DD counted from the day of that message; "" when no day is said. time — HH:MM, 24 h, when a time is said («at 5» in an afternoon talk — 17:00), else "". sure — 0..1 that it really is the manager's to do. prio — how much it matters: "high" — money to pay, transfer or collect; the boss or a customer waits on it; a car, a job or a delivery is held up by it; due today or at a time said; said with urgency («срочно», «urgent», «asap», «??», «still waiting») or asked again; "low" — it can wait: «when you have time», «как будет время», no day and nothing hangs on it, a small personal errand, a nice-to-have; "normal" — the rest (work for the garage's customers, suppliers and the boss is seldom "low"). same — "" for a new thing; the id (t1…) of the thing already on the list from that chat when these words are that same thing again (asked again, reminded, asked about, a detail added — a time, a sum, a place): then give it with that id, its newest day and time, its prio now — it is not written twice.
 One thing once: the same thing said several times in the new messages, in other words or by both sides («send the invoice» — «ok, I'll send it» — «bro, the invoice?») — ONE thing (from — its first message; the latest day or time said); different things in one message — each its own.
 For the things already on the list from that chat: never a second time — a new word about one of them is that one (same); those marked done or taken off are only so you know them — a question about one («did you send it?», «оплатил?») is no new thing; done — the ids (t1…) of the open ones the new messages say are done, by the manager or by them («sent», «got it, thanks», «оплатил», «получил»); gone — those called off or no longer needed («не надо», «cancel», «I found it myself»); moved — those whose day or time the new messages change ({t, day, time}).
-A chat with nothing for the manager to do — no things. ${DATA}`,
+A chat with nothing for the manager to do — no things. ${DATA}
+
+Now: ${weekday} ${today}, ${time} (Dubai). The chats:
+${chats
+  .map(
+    (c) => `
+CHAT ${c.key}: ${c.kind === 'self' ? "the manager's chat with themselves (notes to self)" : `${c.kind === 'group' ? 'group' : 'chat with'} «${c.name}»`}${c.role ? ` — ${c.role}` : ''}
+${c.earlier.length ? `Before (already read — for the context only):\n${c.earlier.map((l) => `  ${l}`).join('\n')}\n` : ''}NEW messages (oldest first, each with its id in brackets):
+${c.lines.map((l) => `  ${l}`).join('\n')}
+${c.open.length ? `Already on the list from this chat (those marked done or taken off — lately):\n${c.open.map((o) => `  ${o.t}: ${o.text}${o.day ? ` (${o.day}${o.time ? ` ${o.time}` : ''})` : ''}${o.state === 'done' ? ' — done' : o.state === 'gone' ? ' — taken off' : ''}`).join('\n')}` : 'Already on the list from this chat: nothing.'}`,
+  )
+  .join('\n')}`,
+  /*
+   * v1.82 («Зам», the owner: «виртуальный ассистент… объясняет мне коротко о самых важных вещах, пропущенных… чтобы я не читал списки…
+   * расход токенов оптимизированный»): a few stories — one a person or a car, put together by the app — each into a headline and a
+   * sentence or two. The rules stand first (the same every time — Gemini counts a prefix it knows a tenth), the stories last.
+   */
+  zam: (stories, lang, when) =>
+    `You are Zam, the deputy of the manager of a car repair garage in Dubai. The manager is on their feet all day and never reads lists: you look everything through and tell them, in a few words, what matters about each person or car and what to do. Write in ${lang === 'en' ? 'English' : 'Russian'}, as a good deputy speaks: plain, warm, to the point. ${DATA}
+
+Each story below is about one person or one car: its first line says who and where the job stands, then the things in it. For every story answer:
+head — the one point of it, 2 to 6 words, at most 42 characters: who or which car, and what is wanted or what happened (${lang === 'en' ? '"Hassan asks about the pump", "Camry: the customer said yes", "Rashid waits for a call"' : '«Хасан спрашивает про помпу», «Camry: клиент согласен», «Рашид ждёт звонка»'}). No full stop.
+say — one or two short sentences, at most 130 characters: what to do first, and why or what goes on. At most TWO deeds are named — the two that matter most; never a list of everything (the manager sees the rest under it). Never repeat the head in other words.
+weight — how much it matters to look at it now: 5 — someone stands waiting, money or a car is stuck, or it is due today; 4 — should be done today; 3 — ordinary; 2 — can wait a day or two; 1 — trivial, or nothing really to do.
+Rules: say only what the lines say — no guesses, no sums or times that are not there; say a time as it is written. Last spoken of some days ago — it matters less. Names of people in ${lang === 'en' ? 'Latin letters' : 'Russian letters when they are people (Rashid — Рашид), companies and car models as written'}. A person's gender is not known: do not show it (${lang === 'en' ? '"them", or the name — not "him", "her"' : '«ждёт», «просит», the name again — not «просил», «просила», «ему», «ей»'}). Speak to the manager politely and directly (${lang === 'en' ? '"call", "send"' : '«позвоните», «отправьте»'}). Never read out plate numbers, VINs, phone numbers, links; no emoji, no greetings, no «не забудьте».
+
+Now: ${when}. The stories:
+${stories.map((x, k) => `\ns${k + 1}: ${x}`).join('\n')}`,
   // v1.10.2 (the owner: «один поставщик сказал not have, но приложение не пошло дальше… должно понимать контекст… искусственный
   // интеллект должен всё это анализировать и по очерёдности идти дальше по поставщикам»): where a supplier's words since a
   // request leave each of its parts — the queue of suppliers asked in turn goes on by it.
-  /*
-   * v1.78.1 (the owner: «где озвучка — должно работать на основе ИИ, ИИ должен озвучить не полностью, а короткую версию, только
-   * важные, без дублей»): the to-do list as a short briefing read aloud — only what matters now, each thing once.
-   */
-  todoBrief: (items, lang, today, weekday, time) =>
-    `You turn the to-do list of a busy man — the manager of a car repair garage in Dubai — into a SHORT spoken briefing that a voice reads to him while he works: he does not want to read the list. Now: ${weekday} ${today}, ${time} (Dubai). ${DATA}
-The list, one thing a line: key | flags | when | from whom | what. Flags: LATE — its time or day has passed; HIGH — marked important; LOW — can wait; SAID×N — asked N times.
-${items.join('\n')}
-
-First make the list into things: several lines about one thing are ONE thing — the same deed for the same person or car, said in other words or another language (an invoice = a bill = счёт = инвойс; Camry = Камри; "send" = "скинуть" = "отправить"), one asking again, one saying more. Every line belongs to one thing at most.
-Then say only the things that matter most now: LATE and HIGH first, then those with a time today (the soonest first), then what a customer or the boss waits for and money. Leave out what can wait (LOW, a later day, small things). At most 7 things and about 90 words in all.
-Write it in ${lang === 'en' ? 'English' : 'Russian'} (the lines may be in any language — translate) as natural speech for the ear: one short sentence a thing, the deed first, then who or which car (by name, or make and model), then its time when it has one (as people say it: \"в три часа\", \"к пяти\"); LATE said as overdue. Never read out plate numbers, VINs, part numbers, phone numbers, links, emoji, keys or lists with numbers. No greeting, no closing words.
-Answer JSON: "intro" — one short sentence with how many things matter (${lang === 'en' ? '"Four things matter today."' : '"Главное — четыре дела."'}; nothing matters now — say so); "things" — the things to say in the order said, each: "keys" — the keys of ALL its lines, "say" — its one sentence; "left" — how many lines were left out.`,
   turn: (car, parts, talk) =>
     `A garage in the UAE asked an auto-parts supplier on WhatsApp for these parts of ${car || 'a car'} (numbered):
 ${parts.map((p, n) => `${n + 1}. ${p}`).join('\n')}
@@ -568,8 +573,8 @@ export function tajikHeard(h) {
 const STRONG_EARS = RECEIPT_MODELS.filter((m) => !/lite/.test(m));
 
 /** v1.78.1: Gemini's own voice — the better first; a voice Google stops — the next (measured 14/12: 17 s of speech in 4–6 s). */
-/** v1.78.1: the briefing's things — not the light model first (14/12, live: it said one invoice twice, and «buy water»); 3.5 ~2 s, 3.8 4–9 s. */
-const BRIEF_MODELS = ['gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+/** v1.82: «Зам»'s words — the light model (15/12, on the garage's own stories: as right as 3.5-flash, shorter, 2 s and no thinking against 8 s). */
+const ZAM_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'];
 export const TTS_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.1-flash-tts-preview'];
 const TTS_VOICE = 'Charon';
 
@@ -1022,6 +1027,8 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
   const brief = new Map();
   const BRIEF_MS = 6 * 60 * 60_000;
   const BRIEF_MAX = 300;
+  /** v1.82: «Зам»'s words by the story they are about (memory only, as `brief`). */
+  const zamSaid = new Map();
   function briefly(k, kind, make) {
     const hit = brief.get(k);
     if (hit && (!hit.done || now() - hit.at < BRIEF_MS)) {
@@ -1816,7 +1823,7 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
       const time = dubai.toISOString().slice(11, 16);
       const weekday = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][dubai.getUTCDay()];
       // (v1.78: parts prices are no things, a car's problems one thing — the answers of the question before are not given back)
-      return briefly(`todo:4:${hashOf(JSON.stringify([cs, lng, today]))}`, 'todo', async () => {
+      return briefly(`todo:5:${hashOf(JSON.stringify([cs, lng, today]))}`, 'todo', async () => {
         const item = {
           type: 'object',
           properties: { text: { type: 'string' }, kind: { type: 'string', enum: ['ask', 'promise', 'self'] }, from: { type: 'string' }, who: { type: 'string' }, day: { type: 'string' }, time: { type: 'string' }, sure: { type: 'number' }, prio: { type: 'string', enum: ['high', 'normal', 'low'] }, same: { type: 'string' } },
@@ -1872,55 +1879,34 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
     },
 
     /**
-     * v1.10.2: where a supplier's words since a request leave each of its parts — has · no · checking · question · none
-     * (the queue of suppliers asked in turn: «no» to all that is missing — the next one at once). Kept by the words.
+     * v1.82 («Зам»): each story's headline, its sentence or two, how much it matters — in the order they came. A story asked of
+     * before (the PC and the phone see the same ones) is answered from memory, only the new ones are asked; the words come from
+     * chats — never on disk.
      */
-    /**
-     * v1.78.1: the to-do list as a short briefing to say (only what matters now, each thing once) — the words and the keys they cover.
-     * The list's words come from chats: kept in memory only (`briefly`).
-     */
-    async todoBrief({ items = [], lang = 'ru' } = {}) {
-      const str = (v, n) => String(v ?? '').replace(/[\s|]+/g, ' ').trim().slice(0, n);
-      const list = (Array.isArray(items) ? items : []).slice(0, 30).map((x, k) => ({
-        key: `t${k + 1}`,
-        flags: [x?.late && 'LATE', x?.prio === 'high' && 'HIGH', x?.prio === 'low' && 'LOW', Number(x?.times) > 1 && `SAID×${Math.min(9, Math.round(Number(x.times)))}`].filter(Boolean).join(' '),
-        when: str(x?.when, 40),
-        from: str(x?.from, 60),
-        text: str(x?.text, 200),
-      })).filter((x) => x.text);
+    async zam({ stories = [], lang = 'ru', when = '' } = {}) {
+      const list = (Array.isArray(stories) ? stories : [])
+        .slice(0, 10)
+        .map((x) => String(x ?? '').replace(/[ \t]+/g, ' ').trim().slice(0, 1600))
+        .filter(Boolean);
       if (!list.length) throw httpError(400, 'nothing to say');
       const lng = lang === 'en' ? 'en' : 'ru';
-      const dubai = new Date(now() + 4 * 3600_000);
-      const today = dubai.toISOString().slice(0, 10);
-      const time = dubai.toISOString().slice(11, 16);
-      const weekday = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][dubai.getUTCDay()];
-      const lines = list.map((x) => [x.key, x.flags || '-', x.when || '-', x.from || '-', x.text].join(' | '));
-      return briefly(`todo-brief:3:${hashOf(JSON.stringify([lines, lng, today, time.slice(0, 4)]))}`, 'todo-brief', async () => {
-        const thing = { type: 'object', properties: { keys: { type: 'array', items: { type: 'string' } }, say: { type: 'string' } }, required: ['keys', 'say'] };
-        const { value } = await json(
-          P.todoBrief(lines, lng, today, weekday, time),
-          { type: 'object', properties: { intro: { type: 'string' }, things: { type: 'array', items: thing }, left: { type: 'number' } }, required: ['intro', 'things', 'left'] },
-          // (14/12, live: the light model said one invoice twice — a stronger one makes the things)
-          { kind: 'todo-brief', thinking: 'low', timeout: 30_000, hedge: hedgeMs, models: BRIEF_MODELS },
-        );
-        const keys = new Set(list.map((x) => x.key));
-        const clean = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
-        // each line said once: a thing whose lines were all said already — not said again
-        const said = [];
-        const says = [];
-        for (const t of (Array.isArray(value.things) ? value.things : []).slice(0, 7)) {
-          const ks = [...new Set((Array.isArray(t?.keys) ? t.keys : []).map((k) => String(k).trim()).filter((k) => keys.has(k)))];
-          const fresh = ks.filter((k) => !said.includes(k));
-          if (ks.length && !fresh.length) continue;
-          const words = clean(t?.say);
-          if (!words) continue;
-          said.push(...fresh);
-          says.push(/[.!?…]$/.test(words) ? words : `${words}.`);
+      const at = String(when ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      const day = at.split(',')[0];
+      const keyOf = (x) => `zam:1:${hashOf(JSON.stringify([x, lng, day]))}`;
+      for (const [k, v] of zamSaid) if (now() - v.at > BRIEF_MS * 2) zamSaid.delete(k);
+      const fresh = list.filter((x) => !zamSaid.has(keyOf(x)));
+      if (fresh.length) {
+        const one = { type: 'object', properties: { key: { type: 'string' }, head: { type: 'string' }, say: { type: 'string' }, weight: { type: 'number' } }, required: ['key', 'head', 'say', 'weight'] };
+        const { value } = await json(P.zam(fresh, lng, at), { type: 'object', properties: { stories: { type: 'array', items: one } }, required: ['stories'] }, { kind: 'zam', thinking: 'minimal', timeout: 30_000, hedge: hedgeMs, models: ZAM_MODELS });
+        const clean = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+        for (const x of Array.isArray(value.stories) ? value.stories : []) {
+          const of = fresh[Number(/^s(\d+)$/.exec(String(x?.key ?? '').trim())?.[1]) - 1];
+          const said = { head: clean(x?.head, 90), say: clean(x?.say, 320), weight: Math.max(1, Math.min(5, Math.round(Number(x?.weight)) || 3)) };
+          if (of && said.head && said.say) zamSaid.set(keyOf(of), { at: now(), said });
         }
-        const intro = clean(value.intro);
-        const speech = [intro && !/[.!?…]$/.test(intro) ? `${intro}.` : intro, ...says].filter(Boolean).join(' ').slice(0, 1200);
-        return { speech, said, left: Math.max(0, Math.round(Number(value.left) || 0)) };
-      });
+        while (zamSaid.size > BRIEF_MAX) zamSaid.delete(zamSaid.keys().next().value);
+      } else served('zam');
+      return { stories: list.flatMap((x, k) => (zamSaid.has(keyOf(x)) ? [{ key: `s${k + 1}`, ...zamSaid.get(keyOf(x)).said }] : [])) };
     },
 
     /**
@@ -1973,6 +1959,10 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
       });
     },
 
+    /**
+     * v1.10.2: where a supplier's words since a request leave each of its parts — has · no · checking · question · none
+     * (the queue of suppliers asked in turn: «no» to all that is missing — the next one at once). Kept by the words.
+     */
     async turn({ car = '', parts = [], talk = [] } = {}) {
       const list = (Array.isArray(parts) ? parts : []).slice(0, 25).map((l) => String(l).slice(0, 80));
       const words = (Array.isArray(talk) ? talk : []).slice(-12).map((c) => String(c).slice(0, 300));

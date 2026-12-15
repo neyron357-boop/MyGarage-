@@ -159,6 +159,8 @@ export function forgetKeptWa() {
   try {
     local()?.removeItem(LIST_KEY);
     local()?.removeItem(NOPIC_KEY);
+    // v1.82: what «Зам» put into words of the chats (services/zam.ts `WORDS`)
+    local()?.removeItem('mygarage.zam.words');
   } catch {
     // nothing kept
   }

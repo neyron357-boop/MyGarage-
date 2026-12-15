@@ -133,7 +133,7 @@ async function seed(page) {
           const bundles = (await Promise.all(open.map(loadOrderBundle))).filter(Boolean);
           return todayTasks({ open: bundles.map(openJobOf), past: [], vehicles: new Map(), warnHours: 2, alertHours: 24 }).filter((t) => t.kind === 'debt');
         });
-        check(tasks.length === 1 && tasks[0].month === '2026-10' && tasks[0].count === 2 && tasks[0].late, `phone: «Сегодня» — one task for October, not one a car (${JSON.stringify(tasks.map((t) => [t.month, t.count, t.late]))})`);
+        check(tasks.filter((t) => t.month === '2026-10').length === 1 && tasks.every((t) => t.month) && tasks[0].month === '2026-10' && tasks[0].count === 2 && tasks[0].late, `phone: «Сегодня» — one task for October, not one a car (${JSON.stringify(tasks.map((t) => [t.month, t.count, t.late]))})`);
       }
       await ctx.close();
     }

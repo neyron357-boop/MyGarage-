@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
-import { addDays, nowIso } from '../domain/dates';
+import { addDays, dubaiDate, nowIso, shiftDay } from '../domain/dates';
 import { notifyOf } from '../domain/notify';
 import { addItem, sendVersion } from './estimate';
 import { makePlan, saveNotify, setJobQuiet } from './notify';
@@ -41,11 +41,14 @@ describe('the notifications’ plan from the garage’s data', () => {
     const g = group(p, 'answer')!;
     // v0.82: bright — its sign first; the line — the car, its plate (code and number) and whose it is.
     // v0.97: a line of the plan of the day — not a notification of its own.
-    expect([g.title, g.many, g.every, g.url, g.plan]).toEqual(['📞 Клиент не ответил', '📞 Клиент не ответил · {n}', 0, '#/?today=1', true]);
+    expect([g.title, g.many, g.every, g.url, g.plan]).toEqual(['📞 Клиент не ответил', '📞 Клиент не ответил · {n}', 0, '#/todo', true]);
     expect(g.members.map((m) => [m.id, m.label, m.url])).toEqual([[`answer:${o.id}`, 'Renault Kwid · R 67445', `#/orders/${o.id}`]]);
     expect(g.members[0].start).toBe(new Date(Date.parse(v.sentAt) + 2 * 3600_000).toISOString());
     expect(g.members[0].since).toBe(v.sentAt);
-    expect([p.tz, p.from, p.to, p.units, p.digest, p.away]).toEqual(['Asia/Dubai', 480, 1260, { m: 'мин', h: 'ч', d: 'дн.' }, { at: 540, title: '📋 План дня', again: 900, againTitle: '📋 Ещё ждут' }, '🌙 Пока вас не было']);
+    // v1.82: the morning and after noon — in «Зам»'s words, made ahead for the days to come
+    const { says, ...digest } = p.digest!;
+    expect([p.tz, p.from, p.to, p.units, digest, p.away]).toEqual(['Asia/Dubai', 480, 1260, { m: 'мин', h: 'ч', d: 'дн.' }, { at: 540, title: 'Зам · главное на сегодня', again: 900, againTitle: 'Зам · ещё ждёт' }, '🌙 Пока вас не было']);
+    expect(says![`${shiftDay(dubaiDate(now), 1)} 540`]).toEqual({ body: '• Renault Kwid: клиент молчит по смете', n: 1 });
     // In English on a device set so.
     expect(group(await makePlan(now, 'en'), 'answer')!.title).toBe('📞 No answer from the customer');
   });
