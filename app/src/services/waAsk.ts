@@ -22,6 +22,7 @@ import { copiesToNotes } from '../domain/supplierNote';
 import { updateItem } from './estimate';
 import { partsRequestText } from './messages';
 import { saveSupplier } from './parts';
+import { oneAtATime } from './serial';
 import { getSettings } from './settings';
 import { blobBase64, outboxStatus, queueWa, type OutItem } from './waOutbox';
 import { waAsks } from './waConfirm';
@@ -405,6 +406,8 @@ let lastWhole = 0;
 export function readReplies(phones?: string[]): Promise<number> {
   if (phones) for (const p of phones) urgent.add(p);
   else wholePass = true;
+  // (a reading going on: its lanes waiting for work take this)
+  wakeLanes();
   return (reading ??= drain().finally(() => {
     reading = undefined;
     // v1.10: what was read moves the queues of suppliers asked in turn
@@ -436,38 +439,90 @@ async function readCtx(): Promise<ReadCtx | undefined> {
   return { settings, s, orders, byPhone, hand, jobs };
 }
 
+/**
+ * v1.81 (the owner: «ускорить догон… ответов поставщиков — по 2–3 чата одновременно»): up to `REPLY_LANES` suppliers' chats read at
+ * once — the slow part is the chat brought from WhatsApp and, now and then, the AI (a voice message, a picture, a message the rules
+ * could not read); never one chat twice at once; what is written onto the jobs — one at a time (`answer`).
+ */
+export const REPLY_LANES = 3;
+/** Lanes waiting for work: woken when a chat is asked for or a lane is done with one. */
+const idle = new Set<() => void>();
+function wakeLanes() {
+  for (const go of idle) go();
+  idle.clear();
+}
+
 /** The queue read through: the urgent chats first, each against what is on the jobs now; then the rest of a whole reading. */
 async function drain(): Promise<number> {
   let priced = 0;
+  let stop = false;
   let pass: { ctx: ReadCtx; phones: string[]; at: number } | undefined;
+  /** A whole reading's jobs being read (the lanes wait for it). */
+  let making: Promise<void> | undefined;
+  /** When each chat's last reading began. */
   const readAt = new Map<string, number>();
-  for (;;) {
-    const first = urgent.values().next();
-    if (!first.done) {
-      urgent.delete(first.value);
-      const ctx = await readCtx();
-      if (!ctx) {
+  const busy = new Set<string>();
+  /** One chat read; `ctx` — the whole reading's, or none: read against what is on the jobs now. */
+  const read = async (phone: string, ctx?: ReadCtx) => {
+    busy.add(phone);
+    readAt.set(phone, Date.now());
+    try {
+      const now = ctx ?? (await readCtx());
+      if (!now) {
         urgent.clear();
-        break;
+        stop = true;
+        return;
       }
-      priced += await readChat(first.value, ctx);
-      readAt.set(first.value, Date.now());
-      continue;
+      // (counted after the reading: `priced += await …` would add to the count as it was before it)
+      const got = await readChat(phone, now);
+      priced += got;
+    } catch {
+      // this chat another time (the next message, the next reading) — the others go on
+    } finally {
+      busy.delete(phone);
+      wakeLanes();
     }
-    if (wholePass) {
-      wholePass = false;
-      lastWhole = Date.now();
-      const ctx = await readCtx();
-      if (!ctx) break;
-      pass = { ctx, phones: [...new Set([...ctx.byPhone.keys(), ...handSpoke(ctx)])], at: Date.now() };
-      continue;
+  };
+  const lane = async (): Promise<void> => {
+    for (;;) {
+      if (stop) return;
+      // A chat a message has just come from — not one being read right now (read again once that reading is done).
+      const hot = [...urgent].find((p) => !busy.has(p));
+      if (hot !== undefined) {
+        urgent.delete(hot);
+        await read(hot);
+        continue;
+      }
+      if (wholePass) {
+        wholePass = false;
+        lastWhole = Date.now();
+        making = (async () => {
+          const ctx = await readCtx().catch(() => undefined);
+          if (!ctx) stop = true;
+          else pass = { ctx, phones: [...new Set([...ctx.byPhone.keys(), ...handSpoke(ctx)])], at: Date.now() };
+        })();
+      }
+      if (making) {
+        const was = making;
+        await was;
+        if (making === was) making = undefined;
+        wakeLanes();
+        continue;
+      }
+      const at = pass?.phones.findIndex((p) => !busy.has(p)) ?? -1;
+      if (pass && at >= 0) {
+        const [next] = pass.phones.splice(at, 1);
+        // read since this reading began (a message came from it meanwhile): not again
+        if ((readAt.get(next) ?? 0) >= pass.at) continue;
+        await read(next, pass.ctx);
+        continue;
+      }
+      // Nothing to take: done when no lane is reading; else wait — a lane done may leave its chat asked again.
+      if (!busy.size) return;
+      await new Promise<void>((go) => idle.add(go));
     }
-    const next = pass?.phones.shift();
-    if (next === undefined) break;
-    // read a moment ago (a message came from it during this reading): not again
-    if ((readAt.get(next) ?? 0) >= pass!.at) continue;
-    priced += await readChat(next, pass!.ctx);
-  }
+  };
+  await Promise.all(Array.from({ length: REPLY_LANES }, lane));
   keepRead();
   return priced;
 }
@@ -614,12 +669,14 @@ async function answer(
   }
   // The app's own rules placed nothing and there are digits in it (v0.86): the AI reads it — with the talk before it.
   if (!parsed.lines.length && !o.heard && /\d/.test(m.text)) parsed = (await aiRead(m, lines, car, focus, o.context)) ?? parsed;
-  if (!stored) {
-    // Asked by hand: kept on the job only for an answer that gives something.
-    if (!parsed.lines.length) return undefined;
-    await keepAsks(order.id, [x.ask]);
-  }
-  return applyReply(order.id, x.ask.id, m, parsed, settings, s);
+  // Asked by hand: kept on the job only for an answer that gives something.
+  if (!stored && !parsed.lines.length) return undefined;
+  // v1.81: the chats are read a few at once — what goes onto the jobs, one at a time (two suppliers answering the same job at the
+  // same moment: neither writes its answer over the other's).
+  return oneAtATime('wa-replies', async () => {
+    if (!stored && !(await db.orders.get(order.id))?.asks?.some((a) => a.id === x.ask.id)) await keepAsks(order.id, [x.ask]);
+    return applyReply(order.id, x.ask.id, m, parsed, settings, s);
+  });
 }
 
 /** A request's lines, as the request lists them (the line's own order). */

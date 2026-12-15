@@ -571,3 +571,59 @@ describe('v1.78 (note #54: «фото мулкии и вин… сразу из 
     }
   });
 });
+
+describe('v1.81: the chats looked at a few at once', () => {
+  const CHATS = ['971500000101@c.us', '971500000102@c.us', '971500000103@c.us', '971500000104@c.us'];
+  const words: Record<string, string> = {
+    [CHATS[0]]: 'Toyota Camry DXB K 88888 change front brake pads please',
+    [CHATS[1]]: 'Toyota Camry DXB K 88888 also need oil change',
+    [CHATS[2]]: 'Nissan Patrol DXB A 11111 AC not cooling, please check',
+    [CHATS[3]]: 'Kia Sportage DXB B 22222 change battery',
+  };
+  const plateOf = (t: string) => /DXB ([A-Z]) (\d{5})/.exec(t)!;
+
+  it('up to three asked of the AI together; two chats about the same car at the same moment — one job with both', async () => {
+    const now = Date.now();
+    setWaTransport(async (path: string, init: WaCallInit) => {
+      if (path === 'status') return { available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: 4, unread: 4 };
+      if (path === 'chats') return { chats: CHATS.map((id, k) => ({ id, name: `Customer ${k + 1}`, group: false, phone: id.split('@')[0], unread: 1, t: now, archived: false, pinned: false, muted: false, self: false, last: { id: `false_l_${k}`, t: now - 10_000, me: false, type: 'chat', text: words[id] } })), total: 4, unread: 4 };
+      if (path === 'messages') {
+        const id = init.query?.chat as string;
+        return { messages: words[id] ? [{ id: `false_l_${CHATS.indexOf(id)}`, chat: id, t: now - 10_000, me: false, type: 'chat', text: words[id], ack: 0 }] : [], more: false };
+      }
+      throw new Error('not played: ' + path);
+    });
+    await refreshWa();
+    const { loadChats } = await import('./whatsapp');
+    await loadChats(true);
+    let asking = 0;
+    let most = 0;
+    setAiTransport(async (path, body) => {
+      if (path !== 'request') throw new Error('not played: ' + path);
+      const text = (body as { texts: string[] }).texts.join(' ');
+      most = Math.max(most, ++asking);
+      await new Promise((r) => setTimeout(r, 40));
+      asking--;
+      const [, code, number] = plateOf(text);
+      const make = text.split(' ')[0];
+      const item = /brake/.test(text) ? 'Front brake pads' : /oil/.test(text) ? 'Engine oil' : /AC/.test(text) ? 'AC check' : 'Battery';
+      return { isRequest: true, car: { make, model: text.split(' ')[1], plate: { emirate: 'DXB', code, number } }, items: [{ name: item, kind: 'part' }], owner: '', picture: '', confidence: 0.9 };
+    });
+    setClaimTransport(async () => true);
+    try {
+      const { catchUpRequests } = await import('./waRequest');
+      expect(await catchUpRequests()).toBe(4);
+      expect(most).toBe(3);
+      const orders = (await db.orders.toArray()).filter((o) => o.fromChat);
+      // Three cars — three jobs: the Camry's two chats made one, its lines from both.
+      expect(orders).toHaveLength(3);
+      const camry = orders.find((o) => CHATS.slice(0, 2).includes(o.fromChat!.chat))!;
+      const titles = (await db.items.where('orderId').equals(camry.id).toArray()).map((i) => i.titleEn);
+      expect(titles).toEqual(expect.arrayContaining(['FRONT BRAKE PADS', 'ENGINE OIL']));
+    } finally {
+      setAiTransport(undefined);
+      setClaimTransport(undefined);
+      setWaTransport(undefined);
+    }
+  });
+});

@@ -8,6 +8,8 @@ import { getSettings } from './settings';
 import { lineName } from '../domain/items';
 import { aiVoiceText, askAi, notifyAi } from './ai';
 import { claimOnce } from './claim';
+import { keyedLanes } from './lanes';
+import { oneAtATime } from './serial';
 import { mulkiyaOf, setMulkiya, setVinPhoto, vinPhotoOf } from './cover';
 import { readMulkiyaExpiry } from './mulkiya';
 import { addNote } from './notes';
@@ -169,7 +171,15 @@ export interface RequestJobOptions {
  * copy — two options. `booked` — a booking's time put on the job (a new one, or the same car's booked job moved). `card` — its
  * registration card (v1.55: its two sides, front first).
  */
-export async function makeRequestJob(plan: RequestPlan, chat: Pick<WaChat, 'id' | 'name' | 'phone'>, forwarded: boolean, complaint: string, lastMsg: string, card?: Blob | Blob[], opts: RequestJobOptions = {}): Promise<{ orderId: string; number: number; merged?: boolean; added: number; booked?: boolean } | undefined> {
+export function makeRequestJob(plan: RequestPlan, chat: Pick<WaChat, 'id' | 'name' | 'phone'>, forwarded: boolean, complaint: string, lastMsg: string, card?: Blob | Blob[], opts: RequestJobOptions = {}): Promise<RequestJob | undefined> {
+  // v1.81: the chats are looked at a few at once, the jobs are made one at a time — two chats about the same car (the boss's
+  // forward and the customer himself) at the same moment: the second finds the first's job and adds to it, never a second job.
+  return oneAtATime('wa-request', () => makeJob(plan, chat, forwarded, complaint, lastMsg, card, opts));
+}
+
+type RequestJob = { orderId: string; number: number; merged?: boolean; added: number; booked?: boolean };
+
+async function makeJob(plan: RequestPlan, chat: Pick<WaChat, 'id' | 'name' | 'phone'>, forwarded: boolean, complaint: string, lastMsg: string, card: Blob | Blob[] | undefined, opts: RequestJobOptions): Promise<RequestJob | undefined> {
   const cards = Array.isArray(card) ? card : card ? [card] : [];
   // No plate — no job (the board must know the car); v1.55: the boss's — its VIN or its card enough (a car «Без номера»).
   const vinPics = opts.vinPics ?? [];
@@ -284,22 +294,18 @@ async function keepVinPhoto(vehicleId: string, pics: Blob[]): Promise<void> {
   void import('./vinReader').then((m) => m.readCarVin(vehicleId)).catch(() => undefined);
 }
 
-/** The chats to look at, one after another (v1.03: a queue — before, a second chat waited fifteen seconds and tried again). */
-let line: Promise<void> = Promise.resolve();
-const queued = new Map<string, Promise<void>>();
+/**
+ * The chats to look at: a queue (v1.03 — before, a second chat waited fifteen seconds and tried again). v1.81 (the owner: «ускорить
+ * догон заявок… по 2–3 чата одновременно»): up to `CHAT_LANES` chats at once — the slow part is the AI's answer and the pictures and
+ * voice notes brought from WhatsApp, each chat its own; one chat — one look at a time (its pieces stay in order: a piece that goes on
+ * with the job the piece before made must see that job); the job itself — one at a time (`makeRequestJob`).
+ */
+export const CHAT_LANES = 3;
+const lanes = keyedLanes(CHAT_LANES, (chatId) => lookAtChat(chatId));
 
-/** The chat's last messages in a row, looked at: a request — a job. */
+/** The chat's last messages in a row, looked at: a request — a job. Waiting already: that look reads the newest messages too. */
 export function considerChat(chatId: string): Promise<void> {
-  // Waiting already: that look reads the newest messages too.
-  const waiting = queued.get(chatId);
-  if (waiting) return waiting;
-  const p = line.then(async () => {
-    queued.delete(chatId);
-    await lookAtChat(chatId);
-  });
-  queued.set(chatId, p);
-  line = p.catch(() => undefined);
-  return p;
+  return lanes(chatId);
 }
 
 const voice = (m: WaMessage) => kindOf(m.type) === 'voice' || kindOf(m.type) === 'audio';
@@ -559,7 +565,8 @@ export async function catchUpRequests(now = Date.now()): Promise<number> {
     .sort((a, b) => (b.last?.t ?? 0) - (a.last?.t ?? 0))
     .slice(0, 12);
   const list = [...(bossRow ? [bossRow] : []), ...due];
-  for (const c of list) await considerChat(c.id);
+  // (v1.81: all of them given to the queue at once — it takes three at a time, the boss's first)
+  await Promise.all(list.map((c) => considerChat(c.id)));
   return list.length;
 }
 

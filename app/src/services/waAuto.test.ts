@@ -635,6 +635,43 @@ describe('a supplier’s chat read as a conversation (v1.04)', () => {
     expect((await db.orders.get(one.id))!.asks).toMatchObject([{ via: 'chat', supplierId: sup, items: [pads.id], replies: [{ lines: 1 }] }]);
   });
 
+  it('v1.81: three suppliers’ chats read at once; their answers to the same job all on its lines — none written over another', async () => {
+    const { o } = await job();
+    const pads = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Brake pads front', unitPriceFils: 0 });
+    const filter = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Oil filter', unitPriceFils: 0 });
+    const req = '*Toyota Hiace*\n\n1. BRAKE PADS FRONT\n2. OIL FILTER';
+    const sups = ['01', '02', '03'].map((n) => ({ n, phone: `9715077766${n}`, chat: `9715077766${n}@c.us` }));
+    let reading = 0;
+    let most = 0;
+    setWaTransport(async (path: string, init: WaCallInit) => {
+      if (path === 'status') return { available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: 3, unread: 0 };
+      if (path === 'chats') return { chats: sups.map((s) => ({ id: s.chat, name: `Parts ${s.n}`, group: false, phone: s.phone, unread: 0, t: 1, archived: false, pinned: false, muted: false, self: false, last: null })), total: 3, unread: 0 };
+      if (path === 'messages') {
+        most = Math.max(most, ++reading);
+        await new Promise((r) => setTimeout(r, 30));
+        reading--;
+        return { messages: chatMsgs[init.query!.chat] ?? [], more: false };
+      }
+      throw new Error(`not played: ${path}`);
+    });
+    await refreshWa();
+    const at = Date.now() + 5000;
+    for (const [k, s] of sups.entries()) {
+      const id = (await db.suppliers.add({ id: uid(), name: `Parts ${s.n}`, phone: `+${s.phone}` } as never)) as string;
+      await recordLinkAsk(o.id, id, [pads, filter], req);
+      chatMsgs[s.chat] = [{ id: `false_${s.chat}_A`, chat: s.chat, t: at, me: false, type: 'chat', text: `1. BRAKE PADS FRONT  org ${180 + k * 10}\n2. OIL FILTER  org ${25 + k}`, ack: 0 }];
+    }
+    await loadChats(true);
+    await readReplies();
+    expect(most).toBe(3);
+    // each supplier's two prices on the lines, each request its answer kept
+    expect((await db.items.get(pads.id))!.offers?.map((x) => x.costFils).sort()).toEqual([18000, 19000, 20000]);
+    expect((await db.items.get(filter.id))!.offers?.map((x) => x.costFils).sort()).toEqual([2500, 2600, 2700]);
+    expect((await db.orders.get(o.id))!.asks!.map((a) => a.replies?.length)).toEqual([1, 1, 1]);
+    // read once
+    expect(await readReplies()).toBe(0);
+  });
+
   it('v1.28: asked by hand in the chat of a supplier never asked through the app — its answer is read the moment it is asked for', async () => {
     const one = await car(VIN1, '1006', 'Toyota', 'Corolla');
     const pads = await addItem(one.id, { kind: 'part', block: 'A', titleEn: 'Front brake pads', unitPriceFils: 0 });
