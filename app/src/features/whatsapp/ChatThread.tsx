@@ -1,4 +1,4 @@
-import { Button, Loader, Modal, Stack, Text, Textarea } from '@mantine/core';
+import { Button, Loader, Modal, Text, Textarea } from '@mantine/core';
 import { useNavigate } from 'react-router-dom';
 import { notifications } from '@mantine/notifications';
 import {
@@ -14,7 +14,6 @@ import {
   IconChevronLeft,
   IconChevronUp,
   IconCopy,
-  IconCrop,
   IconCursorText,
   IconMoodSmile,
   IconPhoto,
@@ -25,27 +24,21 @@ import {
   IconDownload,
   IconFile,
   IconLock,
-  IconMapPin,
   IconMessage2,
   IconMicrophone,
   IconPaperclip,
-  IconPhone,
-  IconPlayerPauseFilled,
-  IconPlayerPlayFilled,
   IconPlayerStopFilled,
   IconPlus,
   IconRefresh,
-  IconSend,
   IconShare2,
   IconTrash,
-  IconUser,
   IconX,
 } from '@tabler/icons-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { dayHeading, dubaiTime } from '../../domain/dates';
-import { clock, fileSize, firstUnread, groupDays, kindOf, MAX_FILE_BYTES, sendKind, type WaMessage, type Who } from '../../domain/whatsapp';
+import { albumRows, clock, emojiOnly, firstUnread, groupDays, kindOf, msgKey, plainWords, sendKind, type WaMessage, type Who } from '../../domain/whatsapp';
 import {
   canRetryWa,
   canEditWa,
@@ -71,7 +64,6 @@ import {
   setWaReply,
   setWaVoiceDraft,
   showingChat,
-  stopWaUpload,
   useWaPrefs,
   waDraft,
   waFileBlob,
@@ -87,8 +79,6 @@ import { jobFromPhoto } from '../../services/waRequest';
 import { replyOutcome, writeMyReply, type MyReplies } from '../../services/myReply';
 import { AiMark } from '../ai/Ai';
 import { canRecord, useRecorder } from '../../ui/recorder';
-import { peaksOfBlob, rateLabel, savedVoiceRate, saveVoiceRate, VOICE_RATES, type VoiceRate } from '../../ui/voice';
-import { WAVE_BARS } from '../../domain/waveform';
 import { copyText } from '../../ui/clipboard';
 import { ConfirmModal, StickyBar } from '../../ui/components';
 import { DeskMenu, type DeskMenuItem } from '../../ui/desk';
@@ -110,7 +100,12 @@ import { ChatQuick, type QuickFor } from './ChatQuick';
 import { EMOJI, findEmoji, noteEmoji, recentEmoji, tokenBefore, wrapMark } from './emoji';
 import { ChatPicker } from './ChatPicker';
 import { forwardNote } from './forwardNote';
-import { KIND_ICON, Marked, Ticks } from './WaParts';
+import { Album } from './Album';
+import { FilesSheet, pickedDrafts, type Picked } from './Files';
+import { SendPlane } from './icons';
+import { Call, Doc, DocMeta, Film, goingUp, LinkCard, PersonCard, Picture, Place, Progress, QuoteBody, Quoted } from './MessageParts';
+import { Sound } from './Voice';
+import { Marked, Ticks, WaAvatar } from './WaParts';
 import { takeJump } from '../../ui/waJump';
 
 /*
@@ -131,18 +126,6 @@ const RUN_MS = 5 * 60_000;
 /** Drawn with the chat at once (the rest a frame later): more than a phone's screen holds above the field. */
 const FIRST_ROWS = 14;
 const fineMouse = () => typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches;
-const thumbSrc = (thumb: string | undefined) => (thumb ? `data:image/jpeg;base64,${thumb}` : undefined);
-
-/**
- * A photo's or a video's frame: its own shape, kept within what a bubble may take — nothing moves as it loads. With words
- * under it (v0.87) a tall one is cut a little (its middle shown, as WhatsApp does): its words are read in a column as wide
- * as the picture, not a narrow strip.
- */
-function frameOf(w: number | undefined, h: number | undefined, words = false): React.CSSProperties {
-  const ratio = w && h ? Math.min(1.9, Math.max(words ? 0.8 : 0.62, w / h)) : 1;
-  return { aspectRatio: String(ratio), width: `min(${ratio >= 1 ? 280 : Math.round(300 * ratio)}px, 66vw)` };
-}
-
 /** A group's writer's own colour (as WhatsApp gives each one) — the same person, the same colour. */
 const AUTHOR_HUES = ['#1f7aec', '#d0571c', '#0f9d58', '#a43ad8', '#c88a04', '#0a93b0', '#d43a3a', '#5b5bd6', '#13976f', '#cf3a8a'];
 function authorColor(id: string | undefined): string {
@@ -151,314 +134,33 @@ function authorColor(id: string | undefined): string {
   return AUTHOR_HUES[Math.abs(h) % AUTHOR_HUES.length];
 }
 
-/* ---------- What a message carries ---------- */
-
-/**
- * A voice message or a sound, as WhatsApp shows one (v0.83): ▶ · the recording's own bars with the dot at the place (a tap
- * or a drag moves it there) · the speed once it has been played (1× → 1.5× → 2×, kept on this device) or the microphone ·
- * how long (how far it went) under the bars. The bars are read from the recording itself, one recording at a time, a
- * moment after the chat shows (`waveOf`); until then they lie flat. One plays at a time.
- */
-let playing: HTMLAudioElement | null = null;
-const waves = new Map<string, number[]>();
-let waveQueue: Promise<unknown> = Promise.resolve();
-function waveOf(m: WaMessage): Promise<number[] | undefined> {
-  const known = waves.get(m.id);
-  if (known) return Promise.resolve(known);
-  const p = waveQueue.then(async () => {
-    const blob = await waFileBlob(m).catch(() => undefined);
-    const bars = blob ? await peaksOfBlob(blob) : undefined;
-    if (bars) waves.set(m.id, bars);
-    return bars;
-  });
-  waveQueue = p.catch(() => undefined);
-  return p;
-}
-const FLAT = Array.from({ length: WAVE_BARS }, () => 0.12);
-
-function Sound({ m, busy }: { m: WaMessage; /** Going up (v0.84): the ring stands in the play button's place. */ busy?: ReactNode }) {
-  const { t } = useTranslation();
-  const lang = useLang();
-  const audio = useRef<HTMLAudioElement | null>(null);
-  const [on, setOn] = useState(false);
-  const [pos, setPos] = useState(0);
-  const [started, setStarted] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [rate, setRate] = useState<VoiceRate>(savedVoiceRate);
-  const [bars, setBars] = useState<number[] | undefined>(() => waves.get(m.id));
-  const [dur, setDur] = useState(0);
-  const [drag, setDrag] = useState<number | null>(null);
-  const press = useRef<{ x: number; at: number } | null>(null);
-  const wave = useRef<HTMLDivElement>(null);
-  const length = m.file?.sec || dur || 0;
-  useEffect(
-    () => () => {
-      audio.current?.pause();
-      if (playing === audio.current) playing = null;
-    },
-    [],
-  );
-  useEffect(() => {
-    if (bars || !(m.local || waFileSrc(m.id))) return undefined;
-    let alive = true;
-    const later = window.setTimeout(() => void waveOf(m).then((p) => alive && p && setBars(p)), 500);
-    return () => {
-      alive = false;
-      window.clearTimeout(later);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [m.id]);
-  const player = (): HTMLAudioElement | null => {
-    if (audio.current) return audio.current;
-    const src = m.local ?? waFileSrc(m.id);
-    if (!src) return null;
-    const a = new Audio(src);
-    a.preload = 'auto';
-    a.playbackRate = rate;
-    a.addEventListener('timeupdate', () => setPos(a.currentTime));
-    a.addEventListener('loadedmetadata', () => Number.isFinite(a.duration) && setDur(a.duration));
-    a.addEventListener('ended', () => {
-      setOn(false);
-      setPos(0);
-    });
-    a.addEventListener('pause', () => setOn(false));
-    a.addEventListener('play', () => setOn(true));
-    a.addEventListener('error', () => setFailed(true));
-    audio.current = a;
-    return a;
-  };
-  const toggle = () => {
-    const a = player();
-    if (!a) return;
-    setStarted(true);
-    if (a.paused) {
-      if (playing && playing !== a) playing.pause();
-      playing = a;
-      a.playbackRate = rate;
-      void a.play().catch(() => setFailed(true));
-    } else a.pause();
-  };
-  const seek = (frac: number) => {
-    const a = player();
-    const whole = length || a?.duration || 0;
-    if (!a || !whole || !Number.isFinite(whole)) return;
-    a.currentTime = Math.min(whole, Math.max(0, frac * whole));
-    setPos(a.currentTime);
-    setStarted(true);
-  };
-  const cycle = () => {
-    const next = VOICE_RATES[(VOICE_RATES.indexOf(rate) + 1) % VOICE_RATES.length];
-    setRate(next);
-    saveVoiceRate(next);
-    if (audio.current) audio.current.playbackRate = next;
-    haptic('selection');
-  };
-  const fracAt = (x: number) => {
-    const r = wave.current?.getBoundingClientRect();
-    return r && r.width ? Math.max(0, Math.min(1, (x - r.left) / r.width)) : 0;
-  };
-  const shown = drag ?? (length ? Math.min(1, pos / length) : 0);
-  const seconds = drag !== null ? drag * length : on || pos ? pos : length;
-  const drawn = useMemo(() => (bars ?? FLAT).map((h, k) => <i key={k} style={{ '--h': h } as React.CSSProperties} />), [bars]);
-  return (
-    <span className="note-voice wa-voice" data-active={started || undefined} data-failed={failed || undefined}>
-      {busy ?? (
-        <button type="button" className="wa-sound-play note-play tap" aria-label={t(on ? 'wa.pause' : 'wa.play')} onClick={toggle} data-repeat>
-          {on ? <IconPlayerPauseFilled size={20} /> : <IconPlayerPlayFilled size={20} />}
-        </button>
-      )}
-      <div
-        ref={wave}
-        className="voice-wave"
-        role="slider"
-        tabIndex={0}
-        aria-label={t('wa.kind.voice')}
-        aria-valuemin={0}
-        aria-valuemax={Math.round(length)}
-        aria-valuenow={Math.round(seconds)}
-        aria-valuetext={clock(seconds)}
-        data-drag={drag !== null || undefined}
-        data-playing={(on && drag === null) || undefined}
-        style={{ '--p': shown } as React.CSSProperties}
-        onPointerDown={(e) => {
-          if (e.pointerType === 'mouse' && e.button !== 0) return;
-          e.currentTarget.setPointerCapture?.(e.pointerId);
-          press.current = { x: e.clientX, at: e.timeStamp };
-          setDrag(fracAt(e.clientX));
-        }}
-        onPointerMove={(e) => {
-          if (drag !== null) setDrag(fracAt(e.clientX));
-        }}
-        onPointerUp={(e) => {
-          if (drag === null) return;
-          setDrag(null);
-          const p = press.current;
-          press.current = null;
-          // A long press without a move opened the message's menu: lifting the finger does not move the place.
-          if (p && e.timeStamp - p.at > 450 && Math.abs(e.clientX - p.x) < 8) return;
-          seek(fracAt(e.clientX));
-        }}
-        onPointerCancel={() => setDrag(null)}
-        onKeyDown={(e) => {
-          if (!length || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
-          e.preventDefault();
-          seek(Math.max(0, Math.min(1, (pos + (e.key === 'ArrowRight' ? 5 : -5)) / length)));
-        }}
-      >
-        <span className="voice-bars" aria-hidden>
-          {drawn}
-        </span>
-        <span className="voice-bars voice-played" aria-hidden>
-          {drawn}
-        </span>
-        <span className="voice-dot-rail" aria-hidden>
-          <span className="voice-dot" />
-        </span>
-      </div>
-      {started && !failed ? (
-        // Its words change with each tap, yet it is the same control: taps in a row all count (ui/tapGuard).
-        <button type="button" className="voice-rate" data-repeat aria-label={t('notes.speed')} onClick={cycle}>
-          {rateLabel(rate, lang)}
-        </button>
-      ) : (
-        <span className="voice-mic" aria-hidden>
-          <IconMicrophone size={18} stroke={2} />
-        </span>
-      )}
-      <span className="tnum voice-len">{failed ? t('wa.fileGone') : clock(seconds)}</span>
-    </span>
-  );
-}
-
-/**
- * A file going up (v0.84): a ring of how much of it went, «×» in it stops it (the message stays, not sent — «Повторить»).
- * Before the first part goes — a ring that turns.
- */
-function Progress({ id, p, size = 44 }: { id: string; p: number | undefined; size?: number }) {
-  const { t } = useTranslation();
-  const r = size / 2 - 3;
-  const len = 2 * Math.PI * r;
-  return (
-    <button
-      type="button"
-      className="wa-progress"
-      style={{ width: size, height: size }}
-      aria-label={t('wa.stop')}
-      data-spin={!p || undefined}
-      onClick={(e) => {
-        e.stopPropagation();
-        stopWaUpload(id);
-      }}
-    >
-      <svg viewBox={`0 0 ${size} ${size}`} aria-hidden>
-        <circle cx={size / 2} cy={size / 2} r={r} className="wa-progress-track" />
-        <circle cx={size / 2} cy={size / 2} r={r} className="wa-progress-bar" strokeDasharray={len} strokeDashoffset={len * (1 - Math.max(0.06, p ?? 0.25))} />
-      </svg>
-      <IconX size={size * 0.4} stroke={2.4} aria-hidden />
-    </button>
-  );
-}
-
-/** A document: its symbol, its name, how large — a tap shares it (a phone) or saves it (a PC). */
-function Doc({ m, onOpen }: { m: WaMessage; onOpen: (m: WaMessage) => void }) {
-  const { t } = useTranslation();
-  const size = fileSize(m.file?.size);
-  const ext = (m.file?.name?.split('.').pop() ?? m.file?.mime?.split('/').pop() ?? '').slice(0, 5).toUpperCase();
-  const going = m.pending && !m.failed && !m.queued && m.progress !== undefined;
-  return (
-    <div className="wa-doc">
-      {going ? (
-        <Progress id={m.id} p={m.progress} size={40} />
-      ) : (
-        <span className="wa-doc-icon" data-ext={ext.toLowerCase()} aria-hidden>
-          <IconFile size={22} stroke={1.8} />
-          {ext && <span className="wa-doc-ext">{ext}</span>}
-        </span>
-      )}
-      <button type="button" className="wa-doc-body tap" onClick={() => onOpen(m)} aria-label={m.file?.name || t('wa.kind.file')}>
-        <span className="wa-doc-name">{m.file?.name || t('wa.kind.file')}</span>
-        <span className="wa-doc-meta">{[size ? `${size.n} ${t(`wa.unit.${size.unit}`)}` : '', ext].filter(Boolean).join(' · ')}</span>
-      </button>
-      {!m.pending && <IconDownload size={18} stroke={2} aria-hidden className="wa-doc-get" />}
-    </div>
-  );
-}
-
-/** A photo: its small blurred preview at once (it came with the message), the photo itself over it when it is in. */
-function Picture({ m, onOpen }: { m: WaMessage; onOpen: (m: WaMessage) => void }) {
-  const { t } = useTranslation();
-  const src = m.local ?? waFileSrc(m.id);
-  const [shown, setShown] = useState(false);
-  const [gone, setGone] = useState(false);
-  const thumb = thumbSrc(m.file?.thumb);
-  const going = m.pending && !m.failed && !m.queued && m.progress !== undefined;
-  return (
-    <span className="wa-pic" style={frameOf(m.file?.w, m.file?.h, !!m.text)} data-gone={gone || undefined}>
-      <button type="button" className="wa-pic-open" aria-label={t('wa.kind.photo')} onClick={() => !gone && onOpen(m)} />
-      {thumb && <img className="wa-pic-thumb" src={thumb} alt="" aria-hidden />}
-      {src && !gone && <img className="wa-pic-full" src={src} alt="" loading="lazy" decoding="async" data-shown={shown || undefined} onLoad={() => setShown(true)} onError={() => setGone(true)} />}
-      {gone && <span className="wa-pic-gone">{t('wa.fileGone')}</span>}
-      {going && (
-        <span className="wa-pic-progress">
-          <Progress id={m.id} p={m.progress} size={48} />
-        </span>
-      )}
-    </span>
-  );
-}
-
-function Film({ m, onOpen }: { m: WaMessage; onOpen: (m: WaMessage, url: string) => void }) {
-  const { t } = useTranslation();
-  const src = m.local ?? waFileSrc(m.id);
-  const thumb = thumbSrc(m.file?.thumb);
-  const going = m.pending && !m.failed && !m.queued && m.progress !== undefined;
-  return (
-    <span className="wa-pic wa-film" style={frameOf(m.file?.w, m.file?.h, !!m.text)}>
-      <button type="button" className="wa-pic-open" aria-label={t('wa.kind.video')} onClick={() => src && onOpen(m, src)} />
-      {thumb && <img className="wa-pic-thumb" src={thumb} alt="" aria-hidden />}
-      {going ? (
-        <span className="wa-pic-progress">
-          <Progress id={m.id} p={m.progress} size={48} />
-        </span>
-      ) : (
-        <span className="note-video-play" aria-hidden>
-          <IconPlayerPlayFilled size={26} />
-        </span>
-      )}
-      {!!m.file?.sec && (
-        <span className="note-video-len" aria-hidden>
-          {clock(m.file.sec)}
-        </span>
-      )}
-    </span>
-  );
-}
-
-/** The message answered, on top of the answer: a bar of its writer's colour, who, a line of it, its picture. */
-function Quoted({ q, onGo, name, color }: { q: NonNullable<WaMessage['quote']>; onGo: (id: string) => void; name: string; color: string }) {
-  const { t } = useTranslation();
-  const kind = kindOf(q.type);
-  const I = KIND_ICON[kind];
-  const thumb = thumbSrc(q.thumb);
-  return (
-    <button type="button" className="wa-quote" style={{ '--qc': color } as React.CSSProperties} onClick={() => q.id && onGo(q.id)}>
-      <span className="wa-quote-text">
-        <span className="wa-quote-who">{name}</span>
-        <span className="wa-quote-line">
-          {I && <I size={14} stroke={2} aria-hidden />} {q.text || (kind === 'text' ? '' : t(`wa.kind.${kind}`))}
-        </span>
-      </span>
-      {thumb && <img className="wa-quote-thumb" src={thumb} alt="" />}
-    </button>
-  );
-}
-
 /* ---------- A message's translation, a voice message's words (audit 27/11) ---------- */
 
-/** Under an incoming bubble: the translation or the words once asked; for Arabic, Urdu, Hindi — «Перевести» at hand. */
-function ExtraLine({ m, kind }: { m: WaMessage; kind: string }) {
+/** A voice of any kind (v1.58.2, the owner: «свои голосовые тоже… транскрибция аудио из видео»). */
+const speaks = (kind: string) => kind === 'voice' || kind === 'audio' || kind === 'video';
+
+/**
+ * «Текст» (a voice message, a video's speech), «Перевести» (Arabic, Urdu, Hindi, Tajik…) — asked by a tap; gone once it is asked (its
+ * words stand under the message). v1.83: in the voice's own line, over the video's corner — not a row of its own.
+ */
+function AskWords({ m, kind }: { m: WaMessage; kind: string }) {
   const { t } = useTranslation();
   const lang = useLang();
+  const x = useWaExtra(m.id);
+  if (x && x.state !== 'failed') return null;
+  const voice = speaks(kind);
+  if (m.me && !voice) return null;
+  if (m.pending || (!voice && !(m.text && foreignScript(m.text)))) return null;
+  return (
+    <button type="button" className="wa-extra-ask" onClick={(e) => (e.stopPropagation(), void (voice ? voiceMessageText(m.id, lang) : translateMessage(m.id, m.text, lang)))} data-wa-extra-ask>
+      {t(voice ? 'wa.voiceText' : 'wa.translate')}
+    </button>
+  );
+}
+
+/** Under a message: the translation or the voice's words once asked (kept in memory only). */
+function ExtraLine({ m }: { m: WaMessage }) {
+  const { t } = useTranslation();
   const x = useWaExtra(m.id);
   if (x?.state === 'busy')
     return (
@@ -467,20 +169,14 @@ function ExtraLine({ m, kind }: { m: WaMessage; kind: string }) {
       </span>
     );
   if (x?.state === 'failed') return <span className="wa-extra" data-wa-extra="failed">{t('wa.extraFailed')}</span>;
-  if (x?.state === 'done') return x.kind === 'voice' ? <VoiceWords x={x} /> : (
-      <span className="wa-extra" data-wa-extra="done">
-        {x.text}
-        {x.also && <span className="wa-extra-also">{x.also}</span>}
-      </span>
-    );
-  // v1.58.2 (the owner: «свои голосовые тоже… транскрибция аудио из видео»): a voice of ours, a video's speech too.
-  const voice = kind === 'voice' || kind === 'audio' || kind === 'video';
-  if (m.me && !voice) return null;
-  if (!voice && !(m.text && foreignScript(m.text))) return null;
-  return (
-    <button type="button" className="wa-extra-ask" onClick={(e) => (e.stopPropagation(), void (voice ? voiceMessageText(m.id, lang) : translateMessage(m.id, m.text, lang)))} data-wa-extra-ask>
-      {t(voice ? 'wa.voiceText' : 'wa.translate')}
-    </button>
+  if (x?.state !== 'done') return null;
+  return x.kind === 'voice' ? (
+    <VoiceWords x={x} />
+  ) : (
+    <span className="wa-extra" data-wa-extra="done">
+      {x.text}
+      {x.also && <span className="wa-extra-also">{x.also}</span>}
+    </span>
   );
 }
 
@@ -529,8 +225,11 @@ interface BubbleProps {
   gap: boolean;
   /** In a group: who wrote it, over the first of a run — the garage's name for the person, when it knows one. */
   author?: string;
-  /** Whose the quoted message was, as the chat names them. */
+  /** Whose the quoted message was, as the chat names them, and (a group) their colour. */
   quoteName: string;
+  quoteColor?: string;
+  /** In a group: the writer's picture beside the last of their run (v1.83); null — its place kept; undefined — not a group's. */
+  face?: { id: string; name: string } | null;
   desk: boolean;
   onPhoto: (m: WaMessage) => void;
   onVideo: (m: WaMessage, url: string) => void;
@@ -548,35 +247,6 @@ interface BubbleProps {
   onPick: (m: WaMessage) => void;
 }
 
-/** A link's card over its words (v1.58.2, П6): what WhatsApp itself made of the link. */
-function LinkCard({ link }: { link: NonNullable<WaMessage['link']> }) {
-  let host = '';
-  try {
-    host = link.url ? new URL(link.url).hostname.replace(/^www\./, '') : '';
-  } catch {
-    host = '';
-  }
-  const body = (
-    <>
-      {link.thumb && <img className="wa-link-pic" src={thumbSrc(link.thumb)} alt="" />}
-      <span className="wa-link-words">
-        {link.title && <span className="wa-link-title">{link.title}</span>}
-        {link.desc && <span className="wa-link-desc">{link.desc}</span>}
-        {host && <span className="wa-link-host">{host}</span>}
-      </span>
-    </>
-  );
-  return link.url ? (
-    <a className="wa-link-card" href={link.url} target="_blank" rel="noopener noreferrer" data-wa-link-card>
-      {body}
-    </a>
-  ) : (
-    <span className="wa-link-card" data-wa-link-card>
-      {body}
-    </span>
-  );
-}
-
 /** The six reactions in a row (a PC's smiley beside a bubble, the phone's lifted message). */
 function ReactBar({ mine, onPick }: { mine?: string; onPick: (e: string) => void }) {
   const { t } = useTranslation();
@@ -591,10 +261,13 @@ function ReactBar({ mine, onPick }: { mine?: string; onPick: (e: string) => void
   );
 }
 
-const Bubble = memo(function Bubble({ m, tail, gap, author, quoteName, desk, onPhoto, onVideo, onDoc, onReply, onMenu, onQuote, onAgain, onDrop, onCard, onReact, selecting, selected, onPick }: BubbleProps) {
+const Bubble = memo(function Bubble({ m, tail, gap, author, quoteName, quoteColor, face, desk, onPhoto, onVideo, onDoc, onReply, onMenu, onQuote, onAgain, onDrop, onCard, onReact, selecting, selected, onPick }: BubbleProps) {
   const [reacting, setReacting] = useState(false);
   const { t } = useTranslation();
   const kind = kindOf(m.type);
+  // Just said (v1.83): a message that comes while the chat is open rises into its place; one's own — as it leaves the field, not again
+  // when the server gives it its name.
+  const [born] = useState(() => Date.now() - m.t < 5000 && (!m.me || !!m.pending));
   const row = useRef<HTMLDivElement>(null);
   const press = useLongPress(() => onMenu(m, undefined, row.current ?? undefined));
   const swipe = useSwipeReply(() => onReply(m), !m.pending && !m.failed);
@@ -631,7 +304,7 @@ const Bubble = memo(function Bubble({ m, tail, gap, author, quoteName, desk, onP
       {m.me && <Ticks m={m} size={16} />}
     </span>
   );
-  const quote = m.quote ? <Quoted q={m.quote} onGo={onQuote} name={m.quote.me ? t('wa.you') : quoteName} color={m.quote.me ? 'var(--wa-quote-me)' : 'var(--wa-quote-other)'} /> : null;
+  const quote = m.quote ? <Quoted q={m.quote} onGo={onQuote} name={m.quote.me ? t('wa.you') : quoteName} color={m.quote.me ? 'var(--wa-quote-me)' : (quoteColor ?? 'var(--wa-quote-other)')} /> : null;
   const who = author ? (
     <span className="wa-author" style={{ '--ac': authorColor(m.from?.id) } as React.CSSProperties}>
       {author}
@@ -648,31 +321,29 @@ const Bubble = memo(function Bubble({ m, tail, gap, author, quoteName, desk, onP
     </span>
   ) : null;
   const picture = kind === 'photo' || kind === 'video' || kind === 'sticker';
-  const going = m.pending && !m.failed && !m.queued && m.progress !== undefined;
+  const sound = kind === 'voice' || kind === 'audio';
+  // One to three emoji and nothing else: large, without a bubble.
+  const emoji = kind === 'text' && !m.quote && !m.link && !m.fwd ? emojiOnly(m.text) : 0;
 
   let inner: ReactNode;
-  if (picture) inner = kind === 'video' ? <Film m={m} onOpen={onVideo} /> : <Picture m={m} onOpen={onPhoto} />;
-  else if (kind === 'voice' || kind === 'audio') inner = <Sound m={m} busy={going ? <Progress id={m.id} p={m.progress} size={40} /> : undefined} />;
+  if (picture) inner = kind === 'video' ? <Film m={m} onOpen={onVideo} ask={<AskWords m={m} kind={kind} />} /> : <Picture m={m} onOpen={onPhoto} />;
+  else if (sound)
+    inner = (
+      <Sound
+        m={m}
+        busy={goingUp(m) ? <Progress id={m.id} p={m.progress} size={40} /> : undefined}
+        line={
+          <>
+            <AskWords m={m} kind={kind} />
+            {foot}
+          </>
+        }
+      />
+    );
   else if (kind === 'file') inner = <Doc m={m} onOpen={onDoc} />;
-  else if (kind === 'place')
-    inner = (
-      <a className="wa-line" href={`https://maps.google.com/?q=${m.place?.lat},${m.place?.lng}`} target="_blank" rel="noopener noreferrer">
-        <IconMapPin size={18} stroke={2} aria-hidden /> {m.text || t('wa.kind.place')}
-      </a>
-    );
-  else if (kind === 'card')
-    inner = (
-      <button type="button" className="wa-line wa-card tap" disabled={!m.card?.phone} onClick={() => m.card?.phone && onCard(m.card.phone)}>
-        <IconUser size={18} stroke={2} aria-hidden /> {m.card?.name || t('wa.kind.card')}
-        {m.card?.phone ? <span className="wa-card-phone">+{m.card.phone}</span> : null}
-      </button>
-    );
-  else if (kind === 'call')
-    inner = (
-      <span className="wa-line">
-        <IconPhone size={18} stroke={2} aria-hidden /> {t('wa.kind.call')}
-      </span>
-    );
+  else if (kind === 'place') inner = <Place m={m} />;
+  else if (kind === 'card') inner = <PersonCard m={m} onCard={onCard} />;
+  else if (kind === 'call') inner = <Call m={m} />;
   else if (kind === 'gone')
     inner = (
       <span className="wa-line wa-dim">
@@ -699,8 +370,11 @@ const Bubble = memo(function Bubble({ m, tail, gap, author, quoteName, desk, onP
       data-wa-id={m.id}
       data-failed={m.failed || undefined}
       data-pending={m.pending || undefined}
+      data-reacted={!!m.reacts?.length || undefined}
       data-selecting={selecting || undefined}
       data-selected={selected || undefined}
+      data-face={face !== undefined || undefined}
+      data-born={born || undefined}
       onClickCapture={
         selecting
           ? (e) => {
@@ -716,11 +390,16 @@ const Bubble = memo(function Bubble({ m, tail, gap, author, quoteName, desk, onP
           {selected && <IconCheck size={14} stroke={3} />}
         </span>
       )}
+      {face && (
+        <button type="button" className="wa-face" aria-label={face.name} onClick={() => m.from?.phone && onCard(m.from.phone)}>
+          <WaAvatar id={face.id} name={face.name} size={28} />
+        </button>
+      )}
       <div className="note-swipe" {...(selecting ? {} : handlers)}>
         <span className="note-reply-icon" aria-hidden>
           <IconArrowBackUp size={18} stroke={2.2} />
         </span>
-        <div className="wa-bubble" data-tail={tail || undefined} data-kind={kind} data-media={picture || undefined} data-bare={bare || undefined} data-sticker={kind === 'sticker' || undefined}>
+        <div className="wa-bubble" data-tail={tail || undefined} data-kind={kind} data-media={picture || undefined} data-bare={bare || undefined} data-sticker={kind === 'sticker' || undefined} data-emoji={emoji || undefined} data-words={m.text ? true : undefined}>
           {who}
           {fwd}
           {quote}
@@ -728,8 +407,10 @@ const Bubble = memo(function Bubble({ m, tail, gap, author, quoteName, desk, onP
           {m.link && <LinkCard link={m.link} />}
           {kind === 'place' ? null : words}
           {/* Audit 27/11: its translation or a voice message's words (asked by a tap, kept in memory only). */}
-          <ExtraLine m={m} kind={kind} />
-          {foot}
+          <ExtraLine m={m} />
+          {!sound && !(picture && kind === 'video') && <AskWords m={m} kind={kind} />}
+          {kind === 'file' && !m.text && <DocMeta m={m} />}
+          {!sound && foot}
           {/* A PC (v0.87, as WhatsApp's own window): ⌄ in the corner while the pointer is over it — the message's menu. */}
           {desk && (
             <button
@@ -805,168 +486,6 @@ const Bubble = memo(function Bubble({ m, tail, gap, author, quoteName, desk, onP
     </div>
   );
 });
-
-/* ---------- Files about to be sent ---------- */
-
-interface Picked {
-  file: File;
-  url?: string;
-}
-/** Files picked and not sent (v0.84, «возврат сохраняет выбранный файл и подпись в черновике текущего чата»), by chat. */
-const pickedDrafts = new Map<string, { files: Picked[]; caption: string }>();
-
-/**
- * What was picked, before it goes (v0.84): the pictures as they are, a document by its name and size — to whom, on which
- * job, a caption — and one button. Closed without sending: kept with the chat («📎 N» over the field opens it again).
- */
-function FilesSheet({ files, to, job, opened, caption, onCaption, onClose, onSend, onDrop, desk, onMore, onRemove, onReplace }: { files: Picked[]; to: string; job?: string; opened: boolean; caption: string; onCaption: (s: string) => void; onClose: () => void; onSend: () => void; onDrop: () => void; desk?: boolean; onMore?: () => void; onRemove?: (i: number) => void; onReplace?: (i: number, file: File) => void }) {
-  const { t } = useTranslation();
-  const tooBig = files.some((f) => f.file.size > MAX_FILE_BYTES);
-  const [at, setAt] = useState(0);
-  const cur = files[Math.min(at, files.length - 1)];
-  const [editing, setEditing] = useState<{ i: number; file: File; start: 'crop' | 'draw' } | null>(null);
-  const editLoad = useCallback(() => Promise.resolve<Blob | undefined>(editing?.file), [editing]);
-  if (desk)
-    // A PC (v1.58.2, the WhatsApp audit В5): over the chat, large — the picked one big, all of them in a strip under it,
-    // «＋» for more, the caption, one button.
-    // v1.66.2 (feedback #48, «добавить тут обрезки и возможность рисовать марки и метки и тд»): a photo — «Обрезать» and
-    // «Нарисовать» above it (ui/PhotoDraw: cut and turned; a pen, an arrow, a circle, a box, words); «Готово» there — the changed
-    // copy takes the picked one's place here, nothing goes until «Отправить».
-    return (
-      <>
-        <Modal opened={opened} onClose={onClose} title={t('wa.toWho', { name: to })} size="min(1040px, 92vw)" classNames={{ content: 'wa-files-big' }}>
-          <div className="wa-files-stage" data-wa-files>
-            {job && <Text size="sm" c="dimmed">{job}</Text>}
-            {cur?.url && onReplace && (
-              <div className="wa-files-tools">
-                <Button radius="xl" size="sm" variant="default" leftSection={<IconCrop size={17} stroke={2} />} onClick={() => setEditing({ i: files.indexOf(cur), file: cur.file, start: 'crop' })} data-wa-files-crop>
-                  {t('draw.crop')}
-                </Button>
-                <Button radius="xl" size="sm" variant="default" leftSection={<IconPencil size={17} stroke={2} />} onClick={() => setEditing({ i: files.indexOf(cur), file: cur.file, start: 'draw' })} data-wa-files-draw>
-                  {t('photos.draw')}
-                </Button>
-              </div>
-            )}
-            <div className="wa-files-view">
-              {cur?.url ? (
-                <img src={cur.url} alt="" />
-              ) : cur && cur.file.type.startsWith('video/') ? (
-                <span className="wa-files-doc">
-                  <IconPlayerPlayFilled size={48} aria-hidden />
-                  <span className="wa-doc-name">{cur.file.name}</span>
-                </span>
-              ) : cur ? (
-                <span className="wa-files-doc">
-                  <IconFile size={56} stroke={1.4} aria-hidden />
-                  <span className="wa-doc-name">{cur.file.name}</span>
-                  <span className="wa-doc-meta">{(() => { const s = fileSize(cur.file.size); return s ? `${s.n} ${t(`wa.unit.${s.unit}`)}` : ''; })()}</span>
-                </span>
-              ) : null}
-            </div>
-            <div className="wa-files-strip" role="listbox" aria-label={t('wa.addFile.title')}>
-              {files.map((f, i) => (
-                <span key={i} className="wa-files-tile" data-on={i === Math.min(at, files.length - 1) || undefined} data-big={f.file.size > MAX_FILE_BYTES || undefined}>
-                  <button type="button" className="wa-files-pick" onClick={() => setAt(i)} aria-label={f.file.name}>
-                    {f.url ? <img src={f.url} alt="" /> : <IconFile size={22} stroke={1.6} aria-hidden />}
-                  </button>
-                  {onRemove && files.length > 1 && (
-                    <button type="button" className="wa-files-x" aria-label={t('common.delete')} onClick={() => { onRemove(i); setAt((x) => Math.max(0, Math.min(x, files.length - 2))); }}>
-                      <IconX size={12} stroke={2.6} />
-                    </button>
-                  )}
-                </span>
-              ))}
-              {onMore && (
-                <button type="button" className="wa-files-more" aria-label={t('wa.moreFiles')} onClick={onMore} data-wa-files-more>
-                  <IconPlus size={22} stroke={1.8} />
-                </button>
-              )}
-            </div>
-            {tooBig && (
-              <Text size="sm" c="red.6">
-                {t('wa.err.tooBig')}
-              </Text>
-            )}
-            <div className="wa-files-foot">
-              <Textarea
-                className="wa-files-caption"
-                value={caption}
-                onChange={(e) => onCaption(e.currentTarget.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey && !tooBig) {
-                    e.preventDefault();
-                    onSend();
-                  }
-                }}
-                placeholder={t('wa.caption')}
-                aria-label={t('wa.caption')}
-                autosize
-                minRows={1}
-                maxRows={4}
-                data-autofocus
-                autoFocus
-              />
-              <Button variant="subtle" color="red" onClick={onDrop} data-wa-files-drop>
-                {t('wa.dropFiles')}
-              </Button>
-              <Button color="green" disabled={tooBig} leftSection={<IconSend size={18} stroke={2.2} />} onClick={onSend} data-wa-files-send>
-                {t('wa.sendN', { count: files.length })}
-              </Button>
-            </div>
-          </div>
-        </Modal>
-        {editing && onReplace && (
-          <PhotoDraw
-            load={editLoad}
-            title={to}
-            name={editing.file.name}
-            start={editing.start}
-            onClose={() => setEditing(null)}
-            onDone={(file) => {
-              // (The picked file still where it was: a strip changed meanwhile — by its own file, not its old place.)
-              const i = files[editing.i]?.file === editing.file ? editing.i : files.findIndex((f) => f.file === editing.file);
-              if (i >= 0) onReplace(i, file);
-            }}
-          />
-        )}
-      </>
-    );
-  return (
-    <Modal opened={opened} onClose={onClose} title={t('wa.toWho', { name: to })}>
-      <Stack gap="md" data-wa-files>
-        {job && <Text size="sm" c="dimmed">{job}</Text>}
-        <div className="wa-picked">
-          {files.map((f, i) => {
-            const size = fileSize(f.file.size);
-            return f.url ? (
-              <span key={i} className="wa-picked-pic" data-one={files.length === 1 || undefined}>
-                <img src={f.url} alt="" />
-              </span>
-            ) : (
-              <span key={i} className="wa-picked-doc" data-big={f.file.size > MAX_FILE_BYTES || undefined}>
-                <IconFile size={20} stroke={1.8} aria-hidden />
-                <span className="wa-doc-name">{f.file.name}</span>
-                <span className="wa-doc-meta">{size ? `${size.n} ${t(`wa.unit.${size.unit}`)}` : ''}</span>
-              </span>
-            );
-          })}
-        </div>
-        {tooBig && (
-          <Text size="sm" c="red.6">
-            {t('wa.err.tooBig')}
-          </Text>
-        )}
-        <Textarea value={caption} onChange={(e) => onCaption(e.currentTarget.value)} placeholder={t('wa.caption')} aria-label={t('wa.caption')} autosize minRows={1} maxRows={5} />
-        <Button fullWidth size="md" color="green" disabled={tooBig} leftSection={<IconSend size={20} stroke={2.2} />} onClick={onSend} data-wa-files-send>
-          {t('wa.sendN', { count: files.length })}
-        </Button>
-        <Button fullWidth variant="subtle" color="red" onClick={onDrop} data-wa-files-drop>
-          {t('wa.dropFiles')}
-        </Button>
-      </Stack>
-    </Modal>
-  );
-}
 
 /* ---------- The microphone (v0.81, v0.84) ---------- */
 
@@ -1261,7 +780,7 @@ function VoiceReview({ chatId, v, onSend, onText, writing }: { chatId: string; v
           </button>
         )}
         <button type="button" className="wa-send-btn tap" aria-label={t('wa.send')} onClick={onSend} disabled={writing} data-wa-voice-send>
-          <IconSend size={20} stroke={2.2} />
+          <SendPlane size={20} />
         </button>
       </div>
     </div>
@@ -1276,6 +795,8 @@ interface ComposerProps {
   job?: string;
   reply: WaMessage | null;
   replyName: string;
+  /** A group: the colour of the one answered. */
+  replyColor?: string;
   onReplyDone: () => void;
   onSent: () => void;
   field: React.RefObject<HTMLTextAreaElement>;
@@ -1357,7 +878,7 @@ function EmojiPanel({ onPick, onClose }: { onPick: (e: string) => void; onClose:
   );
 }
 
-function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, field, quick, desk, editing, onEdit, group, lastMine }: ComposerProps) {
+function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDone, onSent, field, quick, desk, editing, onEdit, group, lastMine }: ComposerProps) {
   const { t, i18n } = useTranslation();
   const errorText = useErrorText();
   const [text, setTextState] = useState(() => waDraft(chatId));
@@ -1609,7 +1130,7 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
   const pick = (list: File[]) => {
     if (!list.length) return;
     const was = pickedDrafts.get(chatId)?.files ?? [];
-    const files = [...was, ...list.map((file) => ({ file, url: sendKind(file) === 'photo' ? URL.createObjectURL(file) : undefined }))];
+    const files = [...was, ...list.map((file) => ({ file, url: ['photo', 'video'].includes(sendKind(file)) ? URL.createObjectURL(file) : undefined }))];
     pickedDrafts.set(chatId, { files, caption });
     setKeptN(files.length);
     setPicked(files);
@@ -1664,21 +1185,35 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
   const locked = mic.phase === 'locked';
   const noteText = mic.note === 'hint' ? t('wa.voice.hold') : mic.note === 'denied' ? t(desk ? 'wa.voice.deniedDesk' : 'wa.voice.denied') : mic.note === 'interrupted' ? t('wa.voice.interrupted') : mic.note === 'allowed' ? t(desk ? 'wa.voice.allowedDesk' : 'wa.voice.allowed') : '';
 
+  // What is being answered or changed: the top of the field's own capsule (v1.83); over the recording — by itself.
+  const above = editing ? (
+    <div className="wa-replying" role="group" aria-label={t('wa.edit.title')} data-wa-editing>
+      <span className="wa-replying-body" style={{ '--qc': 'var(--wa-quote-me)' } as React.CSSProperties}>
+        <span className="wa-quote-text">
+          <span className="wa-quote-who">
+            <IconPencil size={14} stroke={2} aria-hidden /> {t('wa.edit.title')}
+          </span>
+          <span className="wa-quote-line">{plainWords(editing.text)}</span>
+        </span>
+      </span>
+      <button type="button" className="wa-icon-btn tap" aria-label={t('common.cancel')} onClick={() => onEdit(null)} data-wa-edit-x>
+        <IconX size={18} stroke={2.2} />
+      </button>
+    </div>
+  ) : reply ? (
+    <div className="wa-replying" role="group" aria-label={t('wa.reply')} data-wa-replying>
+      <span className="wa-replying-body" style={{ '--qc': reply.me ? 'var(--wa-quote-me)' : (replyColor ?? 'var(--wa-quote-other)') } as React.CSSProperties}>
+        <QuoteBody type={reply.type} text={reply.text} name={reply.me ? t('wa.you') : replyName} thumb={reply.file?.thumb} />
+      </span>
+      <button type="button" className="wa-icon-btn tap" aria-label={t('common.cancel')} onClick={onReplyDone} data-wa-reply-x>
+        <IconX size={18} stroke={2.2} />
+      </button>
+    </div>
+  ) : null;
+  const reviewing = !!voice && !locked && !holding;
+
   return (
     <div className="wa-composer" data-wa-composer-box>
-      {editing && (
-        <div className="wa-replying" role="group" aria-label={t('wa.edit.title')} data-wa-editing>
-          <span className="wa-replying-body" style={{ '--qc': 'var(--wa-quote-me)' } as React.CSSProperties}>
-            <span className="wa-quote-who">
-              <IconPencil size={14} stroke={2} aria-hidden /> {t('wa.edit.title')}
-            </span>
-            <span className="wa-quote-line">{editing.text}</span>
-          </span>
-          <button type="button" className="wa-icon-btn tap" aria-label={t('common.cancel')} onClick={() => onEdit(null)} data-wa-edit-x>
-            <IconX size={20} stroke={2} />
-          </button>
-        </div>
-      )}
       {mentionList.length > 0 && (
         <div className="wa-suggest" role="listbox" aria-label={t('wa.mention')} data-wa-mentions>
           {mentionList.map((p) => (
@@ -1706,18 +1241,6 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
             putAt(e);
           }}
         />
-      )}
-      {reply && (
-        <div className="wa-replying" role="group" aria-label={t('wa.reply')} data-wa-replying>
-          <span className="wa-replying-body" style={{ '--qc': reply.me ? 'var(--wa-quote-me)' : 'var(--wa-quote-other)' } as React.CSSProperties}>
-            <span className="wa-quote-who">{reply.me ? t('wa.you') : replyName}</span>
-            <span className="wa-quote-line">{reply.text || t(`wa.kind.${kindOf(reply.type)}`)}</span>
-          </span>
-          {reply.file?.thumb && <img className="wa-quote-thumb" src={thumbSrc(reply.file.thumb)} alt="" />}
-          <button type="button" className="wa-icon-btn tap" aria-label={t('common.cancel')} onClick={onReplyDone} data-wa-reply-x>
-            <IconX size={20} stroke={2} />
-          </button>
-        </div>
       )}
       {mine && (
         <div className="wa-mine" role="group" aria-label={t('wa.mine.title')} aria-busy={mine.busy} data-wa-mine={mine.busy ? 'busy' : 'ready'}>
@@ -1767,7 +1290,7 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
                   {t('wa.mine.edit')}
                 </button>
                 <button type="button" className="wa-mine-send tap" onClick={sendMine} data-wa-mine-send>
-                  <IconSend size={18} stroke={2.2} aria-hidden />
+                  <SendPlane size={18} />
                   <span>{mineNow.messages.length > 1 ? t('wa.mine.sendN', { n: mineNow.messages.length }) : t('wa.send')}</span>
                 </button>
               </div>
@@ -1800,7 +1323,8 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
           )}
         </div>
       )}
-      {voice && !locked && !holding ? (
+      {(reviewing || locked || holding) && above}
+      {reviewing && voice ? (
         <VoiceReview chatId={chatId} v={voice} onSend={sendDraftVoice} onText={() => asText(voice)} writing={writing} />
       ) : locked ? (
         // Locked (v0.84): it records on without the finger — the seconds and the signal; 🗑 · ■ (to listen first) · ➤.
@@ -1833,7 +1357,7 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
               <span>{t('wa.asText')}</span>
             </button>}
             <button type="button" className="wa-send-btn tap" aria-label={t('wa.send')} onClick={() => mic.send()} disabled={!mic.recording} data-wa-rec-send>
-              <IconSend size={20} stroke={2.2} />
+              <SendPlane size={20} />
             </button>
           </div>
         </div>
@@ -1870,7 +1394,8 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
               </span>
             </div>
           ) : (
-            <div className="wa-input" data-mine-btn={(!typed && !editing && !mine && aiOn()) || undefined}>
+            <div className="wa-input" data-mine-btn={(!typed && !editing && !mine && aiOn()) || undefined} data-above={above ? true : undefined}>
+              {above}
               {!typed && !editing && !mine && aiOn() && (
                 <button type="button" className="wa-mine-btn tap" aria-label={t('wa.mine.button')} onClick={() => askMine()} data-wa-mine-btn>
                   <AiMark size={20} />
@@ -1882,7 +1407,7 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
                 placeholder={t('wa.message')}
                 autosize
                 minRows={1}
-                maxRows={4}
+                maxRows={6}
                 value={text}
                 onChange={(e) => {
                   setText(e.currentTarget.value);
@@ -1948,7 +1473,7 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
               onClick={send}
               data-wa-send
             >
-              {editing ? <IconCheck size={22} stroke={2.4} /> : <IconSend size={20} stroke={2.2} />}
+              {editing ? <IconCheck size={22} stroke={2.4} /> : <SendPlane size={20} />}
             </button>
           ) : (
             <>
@@ -2044,7 +1569,12 @@ function Composer({ chatId, title, job, reply, replyName, onReplyDone, onSent, f
  * it was (moved only as far as needed to fit its menu on the screen) and its menu stands under it — «Ответить»,
  * «Скопировать», «Переслать»… as the iPhone's menus are: the words on the left, the symbol on the right. A tap outside,
  * «Назад» or Escape put it down.
+ * v1.83: the six reactions stand over the message, what is done every day — a row of signs with a word under each — at the top of its
+ * menu, the rest under them: nine lines in a column were half a screen, and «Переслать» was the sixth of them.
  */
+const QUICK_ACTS = ['reply', 'forward', 'copy', 'file', 'select'];
+/** The bar of reactions over the message, with the room under it. */
+const REACT_H = 58;
 function MessageFocus({ el, me, items, onClose, react }: { el: HTMLElement; me: boolean; items: DeskMenuItem[]; onClose: () => void; react?: { mine?: string; onPick: (e: string) => void } }) {
   const release = useHistoryLayer('mgWaMenu', onClose);
   const close = useCallback(() => {
@@ -2053,6 +1583,8 @@ function MessageFocus({ el, me, items, onClose, react }: { el: HTMLElement; me: 
   }, [release, onClose]);
   const msg = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const quick = QUICK_ACTS.map((k) => items.find((a) => a.key === k)).filter((a): a is DeskMenuItem => !!a).slice(0, 4);
+  const rest = items.filter((a) => !quick.includes(a));
   const [place, setPlace] = useState<{ top: number; left: number; width: number; shift: number; menuTop: number; max?: number } | null>(null);
   useLayoutEffect(() => {
     const box = msg.current;
@@ -2061,15 +1593,16 @@ function MessageFocus({ el, me, items, onClose, react }: { el: HTMLElement; me: 
     const r = el.getBoundingClientRect();
     const copy = el.cloneNode(true) as HTMLElement;
     copy.removeAttribute('data-wa-id');
+    copy.removeAttribute('data-born');
     copy.removeAttribute('data-flash');
     copy.querySelectorAll('[style*="transform"]').forEach((x) => ((x as HTMLElement).style.transform = ''));
     box.replaceChildren(copy);
     const vh = window.visualViewport?.height ?? window.innerHeight;
-    const topSafe = 56;
+    const topSafe = react ? 56 + REACT_H : 56;
     // Its own height, not as drawn now: it comes in from 0.6 of its size (wa-menu-in) — measured so, a message low on the
     // screen was lifted too little and its menu went off the bottom (#61, 25/11).
     const menuH = m.offsetHeight;
-    const max = Math.max(120, vh * 0.5);
+    const max = Math.max(120, Math.min(vh * 0.5, vh - topSafe - menuH - 34));
     const h = Math.min(r.height, max);
     let top = r.top;
     if (top + h + 10 + menuH > vh - 24) top = vh - 24 - menuH - 10 - h;
@@ -2082,20 +1615,16 @@ function MessageFocus({ el, me, items, onClose, react }: { el: HTMLElement; me: 
     window.addEventListener('keydown', on);
     return () => window.removeEventListener('keydown', on);
   }, [close]);
+  const run = (a: DeskMenuItem) => {
+    close();
+    a.onClick();
+  };
+  const side = place && (me ? { right: Math.max(12, window.innerWidth - place.left - place.width + 4) } : { left: Math.max(12, place.left + 4) });
   return createPortal(
     <div className="wa-focus" onClick={close} data-wa-focus>
       <div className="wa-focus-shade" aria-hidden />
-      <div className="wa-chat wa-focus-msg" ref={msg} aria-hidden style={place ? ({ top: place.top, left: place.left, width: place.width, maxHeight: place.max, '--shift': `${place.shift}px` } as React.CSSProperties) : { visibility: 'hidden' }} />
-      <div
-        className="wa-focus-menu"
-        ref={menu}
-        role="menu"
-        data-me={me || undefined}
-        data-wa-menu
-        style={place ? (me ? { top: place.menuTop, right: Math.max(12, window.innerWidth - place.left - place.width + 4) } : { top: place.menuTop, left: Math.max(12, place.left + 4) }) : { visibility: 'hidden', top: 0, left: 0 }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {react && (
+      {react && place && (
+        <div className="wa-focus-react" data-me={me || undefined} style={{ top: place.top - REACT_H, ...side }} onClick={(e) => e.stopPropagation()}>
           <ReactBar
             mine={react.mine}
             onPick={(e) => {
@@ -2103,22 +1632,32 @@ function MessageFocus({ el, me, items, onClose, react }: { el: HTMLElement; me: 
               react.onPick(e);
             }}
           />
+        </div>
+      )}
+      <div className="wa-chat wa-focus-msg" ref={msg} aria-hidden style={place ? ({ top: place.top, left: place.left, width: place.width, maxHeight: place.max, '--shift': `${place.shift}px` } as React.CSSProperties) : { visibility: 'hidden' }} />
+      <div
+        className="wa-focus-menu"
+        ref={menu}
+        role="menu"
+        data-me={me || undefined}
+        data-wa-menu
+        style={place && side ? { top: place.menuTop, ...side } : { visibility: 'hidden', top: 0, left: 0 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {quick.length > 1 && (
+          <span className="wa-focus-quick" style={{ gridTemplateColumns: `repeat(${quick.length}, minmax(0, 1fr))` }}>
+            {quick.map((a) => (
+              <button key={a.key} type="button" role="menuitem" className="wa-focus-act" data-wa-menu-item={a.key} onClick={() => run(a)}>
+                {a.icon && <a.icon size={22} stroke={1.8} aria-hidden />}
+                <span>{a.label}</span>
+              </button>
+            ))}
+          </span>
         )}
-        {items.map((a) => (
-          <button
-            key={a.key}
-            type="button"
-            role="menuitem"
-            className="wa-focus-item"
-            data-red={a.color === 'red' || undefined}
-            data-wa-menu-item={a.key}
-            onClick={() => {
-              close();
-              a.onClick();
-            }}
-          >
+        {(quick.length > 1 ? rest : items).map((a) => (
+          <button key={a.key} type="button" role="menuitem" className="wa-focus-item" data-red={a.color === 'red' || undefined} data-wa-menu-item={a.key} onClick={() => run(a)}>
             <span>{a.label}</span>
-            {a.icon && <a.icon size={21} stroke={1.8} aria-hidden />}
+            {a.icon && <a.icon size={20} stroke={1.8} aria-hidden />}
           </button>
         ))}
       </div>
@@ -2273,8 +1812,9 @@ export function ChatThread({
     },
     [scroller],
   );
-  // The day of what is at the top, floating over the chat while it scrolls (v0.84, as WhatsApp): gone a moment after.
-  const [float, setFloat] = useState<{ day: string; on: boolean }>({ day: '', on: false });
+  // The day of what is at the top, floating over the chat while it scrolls (v0.84, as WhatsApp): gone a moment after. Written to its
+  // own element (v1.83): as the chat's state it drew every message again at each day's edge.
+  const floatDay = useRef<HTMLDivElement>(null);
   const floatTimer = useRef<number>();
   useEffect(() => {
     const el = scroller();
@@ -2292,15 +1832,23 @@ export function ChatThread({
       if (days?.length) {
         const edge = el.getBoundingClientRect().top + (screen ? screen.nav.getBoundingClientRect().height : 0) + 8;
         let day = '';
+        // (A day's own pill in sight just under the edge — it begins its section: no floating one over it, any day's.)
+        let own = false;
         for (const d of days) {
-          if (d.getBoundingClientRect().top > edge) break;
+          const at = d.getBoundingClientRect().top;
+          if (at > edge - 46 && at < edge + 22) own = true;
+          if (at > edge) break;
           day = d.dataset.day ?? '';
         }
-        // The day's own pill still in sight just under the edge: no floating one over it.
-        const first = days[0].getBoundingClientRect().top > edge;
-        setFloat((f) => (f.day === day && f.on === !first && !!day ? f : { day, on: !first && !!day }));
-        window.clearTimeout(floatTimer.current);
-        floatTimer.current = window.setTimeout(() => setFloat((f) => (f.on ? { ...f, on: false } : f)), 1200);
+        const box = floatDay.current;
+        // (Its text node is written to, not replaced: a node added makes the browser look at the whole screen's style again.)
+        const words = box?.firstElementChild?.firstChild;
+        if (box && words) {
+          if (day && words.nodeValue !== day) words.nodeValue = day;
+          box.toggleAttribute('data-on', !!day && !own);
+          window.clearTimeout(floatTimer.current);
+          floatTimer.current = window.setTimeout(() => box.removeAttribute('data-on'), 1200);
+        }
       }
     };
     const schedule = () => {
@@ -2329,6 +1877,16 @@ export function ChatThread({
       sc.style.removeProperty('--wa-foot');
     };
   }, [screen, desk, toEnd, ready]);
+  // (A PC: the pane gets shorter as the field grows — a reply, long words, a recording; at the end it stays at the end, v1.83.)
+  useLayoutEffect(() => {
+    const el = pane.current;
+    if (!desk || !el) return undefined;
+    const ro = new ResizeObserver(() => {
+      if (atEnd.current) toEnd(false);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [desk, toEnd, ready]);
   // On a phone the chat reaches down to the composer: a few messages sit just above it (as in a messenger).
   useLayoutEffect(() => {
     const el = fill.current;
@@ -2494,7 +2052,7 @@ export function ChatThread({
     [desk, fileOf],
   );
   const onQuote = useCallback((id: string) => {
-    const row = [...(fill.current?.querySelectorAll<HTMLElement>('[data-wa-id]') ?? [])].find((el) => el.dataset.waId?.endsWith(`_${id}`) || el.dataset.waId === id);
+    const row = [...(fill.current?.querySelectorAll<HTMLElement>('[data-wa-id]') ?? [])].find((el) => el.dataset.waId?.endsWith(`_${id}`) || el.dataset.waId === id) ?? [...(fill.current?.querySelectorAll<HTMLElement>('[data-wa-ids]') ?? [])].find((el) => el.dataset.waIds?.split(' ').some((x) => x === id || x.endsWith(`_${id}`)));
     if (!row) return;
     row.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     row.removeAttribute('data-flash');
@@ -2515,7 +2073,7 @@ export function ChatThread({
         // (Drawn a frame or two later: the chat's second step.)
         let tries = 0;
         const find = () => {
-          const here = fill.current?.querySelector(`[data-wa-id="${CSS.escape(d.id)}"]`);
+          const here = fill.current?.querySelector(`[data-wa-id="${CSS.escape(d.id)}"], [data-wa-ids~="${CSS.escape(d.id)}"]`);
           if (here || tries++ > 8) onQuote(d.id);
           else window.setTimeout(find, 120);
         };
@@ -2557,7 +2115,6 @@ export function ChatThread({
   const onCard = useCallback((ph: string) => window.dispatchEvent(new CustomEvent('mg-wa-open', { detail: ph })), []);
 
   const photos = useMemo(() => (list ?? []).filter((m) => kindOf(m.type) === 'photo' && (m.local || waFileSrc(m.id))), [list]);
-  const days = useMemo(() => groupDays(shown ?? []), [shown]);
   // Where the unread begin, as they were when the chat was opened.
   const unreadFrom = useMemo(() => {
     if (!list || !unreadAtOpen) return undefined;
@@ -2566,7 +2123,21 @@ export function ChatThread({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!list, unreadAtOpen]);
   const nameOf = useCallback((m: WaMessage) => (m.from ? (m.from.phone && people.get(m.from.phone)?.name) || m.from.name || (m.from.phone ? `+${m.from.phone}` : '') : ''), [people]);
-  const otherName = group ? '' : title;
+  // The messages by day, photos in a row as one album (not over «N непрочитанных»).
+  const days = useMemo(() => groupDays(shown ?? []).map(([day, msgs]) => [day, albumRows(msgs, unreadFrom)] as const), [shown, unreadFrom]);
+  // A group: a quoted message's own writer (the quote itself says only that it was not us), each writer's picture.
+  const byKey = useMemo(() => new Map(group ? (list ?? []).map((m) => [msgKey(m.id), m]) : []), [group, list]);
+  const faces = useRef(new Map<string, { id: string; name: string }>());
+  const faceOf = (m: WaMessage): { id: string; name: string } | null => {
+    const id = m.from?.id;
+    if (!id) return null;
+    const name = nameOf(m);
+    const was = faces.current.get(id);
+    if (was && was.name === name) return was;
+    const now = { id, name };
+    faces.current.set(id, now);
+    return now;
+  };
 
   const copied = (text: string) => void copyText(text).then((ok) => ok && notifications.show({ color: 'green', message: t('common.copied') }));
   const actions = (m: WaMessage, sel?: string): DeskMenuItem[] => {
@@ -2608,7 +2179,7 @@ export function ChatThread({
       <div ref={top} className="wa-top">
         {meta?.loading && list.length > 0 && <Loader size="xs" />}
       </div>
-      {days.map(([day, msgs]) => {
+      {days.map(([day, rows]) => {
         const head = dayHeading(day, lang);
         return (
           // A day: its date floats at the top while the day is in sight (v0.84).
@@ -2616,20 +2187,50 @@ export function ChatThread({
             <div className="note-day wa-day-pill">
               <span>{head.word ? t(`common.${head.word}`) : head.text}</span>
             </div>
-            {msgs.map((m, i) => {
-              const prev = msgs[i - 1];
-              const next = msgs[i + 1];
+            {rows.map((r, i) => {
+              // An album is drawn as one; what stands before and after it is its first and its last.
+              const m = Array.isArray(r) ? r[0] : r;
+              const end = Array.isArray(r) ? r[r.length - 1] : r;
+              const before = rows[i - 1];
+              const after = rows[i + 1];
+              const prev = Array.isArray(before) ? before[before.length - 1] : before;
+              const next = Array.isArray(after) ? after[0] : after;
               const sameAsPrev = !!prev && prev.me === m.me && prev.from?.id === m.from?.id && m.t - prev.t <= RUN_MS;
-              const sameAsNext = !!next && next.me === m.me && next.from?.id === m.from?.id && next.t - m.t <= RUN_MS;
-              const bubble = (
+              const sameAsNext = !!next && next.me === m.me && next.from?.id === m.from?.id && next.t - end.t <= RUN_MS;
+              const gap = !!prev && (!sameAsPrev || m.id === unreadFrom);
+              const tail = !sameAsNext || next?.id === unreadFrom;
+              const author = group && !m.me && (!sameAsPrev || m.id === unreadFrom) ? nameOf(m) : undefined;
+              const face = group && !m.me ? (tail ? faceOf(m) : null) : undefined;
+              const asked = m.quote?.id && group && !m.quote.me ? byKey.get(m.quote.id) : undefined;
+              const bubble = Array.isArray(r) ? (
+                <Album
+                  key={`a-${m.id}`}
+                  ms={r}
+                  desk={desk}
+                  gap={gap}
+                  tail={tail}
+                  author={author}
+                  authorColor={authorColor(m.from?.id)}
+                  face={face}
+                  onPhoto={onPhoto}
+                  onVideo={onVideo}
+                  onReply={onReply}
+                  onMenu={onMenu}
+                  selecting={selecting}
+                  picked={picked}
+                  onPick={onPick}
+                />
+              ) : (
                 <Bubble
                   key={m.id}
                   m={m}
                   desk={desk}
-                  gap={!!prev && (!sameAsPrev || m.id === unreadFrom)}
-                  tail={!sameAsNext || next?.id === unreadFrom}
-                  author={group && !m.me && !sameAsPrev ? nameOf(m) : undefined}
-                  quoteName={otherName}
+                  gap={gap}
+                  tail={tail}
+                  author={author}
+                  face={face}
+                  quoteName={group ? (asked ? nameOf(asked) : '') : title}
+                  quoteColor={asked ? authorColor(asked.from?.id) : undefined}
                   onPhoto={onPhoto}
                   onVideo={onVideo}
                   onDoc={onDoc}
@@ -2661,11 +2262,12 @@ export function ChatThread({
   );
 
   const replyName = reply ? (group ? nameOf(reply) : title) : '';
-  const floating = float.day ? (
-    <div className="wa-float-day" data-on={float.on || undefined} aria-hidden>
-      <span>{float.day}</span>
+  const replyColor = reply && group ? authorColor(reply.from?.id) : undefined;
+  const floating = (
+    <div ref={floatDay} className="wa-float-day" aria-hidden>
+      <span>{'\u00a0'}</span>
     </div>
-  ) : null;
+  );
   const pickedList = (list ?? []).filter((m) => picked.has(m.id));
   const copyPicked = () => {
     const lines = pickedList.map((m) => `[${dubaiTime(new Date(m.t).toISOString())}] ${m.me ? t('wa.you') : group ? nameOf(m) : title}: ${m.text || t(`wa.kind.${kindOf(m.type)}`)}`);
@@ -2703,6 +2305,7 @@ export function ChatThread({
       job={job}
       reply={reply}
       replyName={replyName}
+      replyColor={replyColor}
       onReplyDone={() => setReply(null)}
       onSent={() => window.setTimeout(() => toEnd(true), 30)}
       field={field}

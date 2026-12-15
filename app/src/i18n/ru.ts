@@ -2913,6 +2913,10 @@ export const ru = {
     loadFailed: 'Не удалось загрузить чаты',
     staleAt: 'Нет связи · обновлено в {{time}}',
     groupLine: 'Группа',
+    groupN_one: '{{count}} участник',
+    groupN_few: '{{count}} участника',
+    groupN_many: '{{count}} участников',
+    groupN_other: '{{count}} участника',
     pickChat: 'Выбрать чат',
     otherNumber: 'Другой номер',
     wholeChat: 'Весь чат',
@@ -2955,9 +2959,9 @@ export const ru = {
     sentToBoss: 'Отправлено владельцу',
     pickBoss: 'Чат владельца',
     search: 'Имя или номер',
-    tab: { all: 'Все', unread: 'Новые', customers: 'Клиенты', suppliers: 'Поставщики', groups: 'Группы', work: 'Работа' },
-    // 02/12/2026 (владелец: «переключатель между чатами гаража и личными»).
-    side: { garage: 'Гараж', personal: 'Личные', also: { garage: 'Ещё в гараже · {{n}}', personal: 'Ещё в личных · {{n}}' } },
+    tab: { customers: 'Клиенты', suppliers: 'Поставщики', personal: 'Личные', work: 'Работа', groups: 'Группы' },
+    callIn: 'Звонок вам',
+    callOut: 'Вы звонили',
     who: { customer: 'Клиент', supplier: 'Поставщик', employee: 'Сотрудник', driver: 'Водитель', service: 'Услуги', work: 'Работа' },
     kind: { photo: 'Фото', video: 'Видео', voice: 'Голосовое', audio: 'Аудио', file: 'Файл', sticker: 'Стикер', place: 'Место', card: 'Контакт', call: 'Звонок', gone: 'Сообщение удалено', poll: 'Опрос', other: 'Откройте в WhatsApp', text: 'Сообщение' },
     ticks: { failed: 'Ошибка отправки', queued: 'В очереди', checking: 'Проверяем отправку', wait: 'Отправляется', sent: 'Отправлено', got: 'Доставлено', read: 'Прочитано' },
@@ -2980,7 +2984,7 @@ export const ru = {
     archive: 'Архив',
     draft: 'Черновик:',
     found: 'Сообщения',
-    menu: { pin: 'Закрепить', unpin: 'Открепить', mute: 'Без звука', unmute: 'Со звуком', archive: 'В архив', unarchive: 'Из архива', pins: 'В WhatsApp закрепить можно не больше трёх чатов', failed: 'Не вышло — WhatsApp не ответил' },
+    menu: { pin: 'Закрепить', unpin: 'Открепить', mute: 'Без звука', unmute: 'Со звуком', archive: 'В архив', unarchive: 'Из архива', archived: 'В архиве', unarchived: 'Вернули из архива', pins: 'В WhatsApp закрепить можно не больше трёх чатов', failed: 'Не вышло — WhatsApp не ответил' },
     // v1.58.1 (аудит WhatsApp на ПК, пакет 4): шапка чата и панель справа.
     pane: {
       search: 'Поиск в чате',

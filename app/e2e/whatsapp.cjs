@@ -282,8 +282,8 @@ let current = null;
   check(await top().locator('[data-wa-unlink]').isVisible(), 'linked: the setup shows the device and how to unlink it');
   await shot('phone-05-setup-ready');
 
-  // 3. The chats. design/calm (the owner's series 5–6): two folders «Клиенты · Поставщики», the garage's own chats as chips
-  // over them; a stranger, a group the garage does not write to, an old muted chat — in no folder, found by a search.
+  // 3. The chats. v1.83: four tabs on a phone as on a PC — «Клиенты · Поставщики · Личные · Работа»; the garage's own chats are in
+  // «Работа»; a stranger, a group the garage does not write to, an old muted chat — in «Личные»; a search goes through all of them.
   await go('#/whatsapp');
   await top().locator('[data-wa-chat]').first().waitFor();
   const demo = await page.evaluate(async () => {
@@ -296,20 +296,18 @@ let current = null;
   const names = await top().locator('.wa-row-name').allInnerTexts();
   // v0.99 (audit W1): a new number that wrote and is unread is in «Клиенты» — not a muted old one.
   check(names.includes(demo.customer) && names.includes('+971 52 444 0000') && !names.includes(demo.supplier) && !names.includes('Old muted chat') && !names.includes('Garage team') && !names.includes('Вы (себе)'), `«Клиенты» — the customers and the new number only (${names.join(' | ')})`);
-  check((await top().locator('[data-wa-own]').innerText()).includes('Вы (себе)'), 'the account’s own chat is a chip over the folders, named so');
-  check((await top().locator('.wa-list-tools .mantine-Switch-track').count()) === 0, '«Только гараж» is gone — the folders are the garage’s');
-  // 02/12/2026 (the owner: «переключатель между чатами гаража и личными»): «Гараж · Личные», the garage's at the start.
-  check((await top().locator('[data-wa-sides="garage"]').count()) === 1, '«Гараж · Личные»: the garage’s chats at the start');
-  await shot('phone-06a-garage-only');
+  check((await top().locator('.scroll-tabs[data-segmented] [role="tab"]').allInnerTexts()).map((x) => x.replace(/[\s\d]+$/, '')).join('|') === 'Клиенты|Поставщики|Личные|Работа', 'v1.83: the phone’s tabs are the PC’s — «Клиенты · Поставщики · Личные · Работа»');
+  check((await top().locator('[data-wa-sides], .wa-folders, [data-wa-own]').count()) === 0, 'v1.83: no second row of «Гараж · Личные» and no chips over the list');
   await top().getByRole('tab', { name: /^Личные/ }).click();
   await settle(400);
   const personal = await top().locator('.wa-row-name').allInnerTexts();
   check(personal.join('|') === 'Garage team|Old muted chat', `«Личные» — the chats that are nothing to the garage, newest first (${personal.join(' | ')})`);
-  check((await top().locator('[data-wa-own]').count()) === 0 && (await top().locator('.wa-folders').count()) === 0, '«Личные» — no garage chips, no folders');
   await shot('phone-06d-personal');
-  await top().getByRole('tab', { name: /^Гараж/ }).click();
+  await top().getByRole('tab', { name: /^Работа/ }).click();
   await settle(400);
-  check((await top().locator('.wa-folders').count()) === 1 && (await top().locator('.wa-row-name').allInnerTexts()).includes(demo.customer), '«Гараж» again — the folders and the customers');
+  check((await top().locator('.wa-row-name').allInnerTexts()).join('|') === 'Вы (себе)', '«Работа» — the garage’s own chats, the account’s own among them, named so');
+  await top().getByRole('tab', { name: /^Клиенты/ }).click();
+  await settle(400);
   check(names[0] === demo.customer, `the pinned chat is first, under the garage's own name for the customer («${names[0]}»)`);
   check(!(await top().locator('.list-row').first().locator('.wa-who').isVisible()), 'in «Клиенты» a customer’s chat does not repeat «Клиент» (the folder says it)');
   check((await top().locator('.list-row').first().locator('.wa-badge').innerText()) === '2', 'what waits to be read is counted on the chat');
@@ -324,13 +322,10 @@ let current = null;
   check((await top().locator('.wa-row-name').allInnerTexts()).join('|') === demo.supplier, '«Поставщики» — the supplier’s chat only, under the name the garage keeps');
   await top().getByRole('tab', { name: /^Клиенты/ }).click();
   await settle(300);
-  // A chat in no folder given a status: a search keeps to the side — the personal chat is one tap away («Ещё в личных · 1»),
-  // picked, «Работа» — now one of the garage's own chips.
-  await top().locator('[data-wa-pick]').click();
+  // A personal chat given a status: found by the search (it goes through every chat), picked, «Работа» — now in «Работа».
+  await top().locator('[data-wa-list-menu]').click();
+  await page.locator('[data-wa-pick]').click();
   await top().locator('.search-field input').fill('old muted');
-  await settle(400);
-  check((await top().locator('.wa-row-name').count()) === 0 && (await top().locator('[data-wa-elsewhere]').innerText()) === 'Ещё в личных · 1', '02/12: a search in «Гараж» keeps to the garage — «Ещё в личных · 1»');
-  await top().locator('[data-wa-elsewhere]').click();
   await settle(400);
   await top().locator('.list-row').filter({ hasText: 'Old muted chat' }).click();
   check((await top().locator('[data-wa-picked]').count()) === 1, 'v0.81: a chat picked from a search');
@@ -339,22 +334,22 @@ let current = null;
   await page.getByRole('dialog').locator('.list-row').filter({ hasText: /^Работа$/ }).click();
   await page.locator('[data-wa-tag-picked]').waitFor({ state: 'detached' });
   await top().locator('.search-field input').fill('');
+  await settle(300);
+  await top().getByRole('tab', { name: /^Работа/ }).click();
   // The list reads the statuses calmly (useCalmQuery: at most every 3 s) — waited for, not a fixed pause.
-  await top().locator('.wa-row-name', { hasText: 'Old muted chat' }).waitFor({ state: 'detached', timeout: 8000 }).catch(() => undefined);
-  check((await top().locator('.wa-row-name').allInnerTexts()).join('|') === 'Garage team', '02/12: the chat given «Работа» has left «Личные»');
-  await top().getByRole('tab', { name: /^Гараж/ }).click();
-  await top().locator('[data-wa-own]', { hasText: 'Old muted chat' }).waitFor({ timeout: 8000 }).catch(() => undefined);
-  check((await top().locator('[data-wa-own]').innerText()).includes('Old muted chat'), 'v0.81: the chat given «Работа» is one of the garage’s own now (a chip over the folders)');
+  await top().locator('.wa-row-name', { hasText: 'Old muted chat' }).waitFor({ timeout: 8000 }).catch(() => undefined);
+  check((await top().locator('.wa-row-name').allInnerTexts()).includes('Old muted chat'), 'v0.81: the chat given «Работа» is one of the garage’s own now');
+  await top().getByRole('tab', { name: /^Личные/ }).click();
+  await settle(300);
+  check((await top().locator('.wa-row-name').allInnerTexts()).join('|') === 'Garage team', '02/12: … and has left «Личные»');
+  await top().getByRole('tab', { name: /^Клиенты/ }).click();
+  await settle(300);
   await top().locator('.search-field input').fill('archived');
   await settle(400);
-  // v0.99 (audit W7): a search goes through every chat of the side, archived too; the other side's — one tap away.
-  await top().locator('[data-wa-elsewhere]').click();
-  await settle(400);
-  check((await top().locator('.wa-row-name').allInnerTexts()).join('|') === 'Archived one', 'v0.99: a search finds an archived chat at once (in «Личные», one tap from «Гараж»)');
-  check((await top().locator('.wa-folders').count()) === 0, 'while searching, the folders step aside');
+  // v0.99 (audit W7): a search goes through every chat, archived too.
+  check((await top().locator('.wa-row-name').allInnerTexts()).join('|') === 'Archived one', 'v0.99: a search finds an archived chat at once');
+  check((await top().locator('.scroll-tabs[data-segmented]').count()) === 0, 'while searching, the tabs step aside');
   await shot('phone-06c-search-garage');
-  await top().getByRole('tab', { name: /^Гараж/ }).click();
-  await settle(300);
   await top().locator('.search-field input').fill('052 444');
   await settle(400);
   check((await top().locator('.wa-row-name').count()) === 1, 'a search by the number as it is said');
@@ -619,7 +614,7 @@ let current = null;
   await top().locator('[data-wa-chat]').first().waitFor();
   await top().locator('.wa-row-name', { hasText: '+971 52 444 0000' }).click();
   await top().locator('[data-wa-list]').waitFor();
-  check((await top().locator('.wa-card').innerText()).includes('Gearbox shop'), 'a contact card shows its name');
+  check((await top().locator('.wa-person').innerText()).includes('Gearbox shop'), 'a contact card shows its name');
   await top().locator('[data-wa-info-btn]').click();
   await page.locator('[data-wa-info="addCustomer"]').click();
   await settle(700);
@@ -1211,6 +1206,7 @@ let current = null;
       await wait(600);
       await fieldPc.press('ArrowUp');
       await p.locator('[data-wa-editing]').waitFor();
+      await wait(150); // (the field takes the message's words a moment after)
       await fieldPc.fill('Будет готово в 6');
       const before10 = await p.evaluate(() => window.__wa.asked.length);
       await fieldPc.press('Enter');

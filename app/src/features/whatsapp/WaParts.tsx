@@ -95,13 +95,13 @@ export const WaAvatar = memo(function WaAvatar({ id, name, group, size = 48 }: {
  * A chat's head (v0.84, the brief: «в переписке главным ориентиром служит получатель»): its picture, its name and a line
  * under it — whose it is, the number — in WhatsApp's bar on a phone and over the chat on a PC; a tap opens its card.
  */
-export function ChatHead({ id, name, group, line, onOpen, size = 36 }: { id: string; name: string; group?: boolean; line?: string; onOpen?: () => void; size?: number }) {
+export function ChatHead({ id, name, group, line, onOpen, size = 36, live }: { id: string; name: string; group?: boolean; line?: string; onOpen?: () => void; size?: number; /** «печатает…» — green. */ live?: boolean }) {
   return (
     <button type="button" className="wa-head tap" onClick={onOpen} aria-label={name} data-wa-head data-wa-info-btn>
       <WaAvatar id={id} name={name} group={group} size={size} />
       <span className="wa-head-text">
         <span className="wa-head-name">{name}</span>
-        {line && <span className="wa-head-line tnum">{line}</span>}
+        {line && <span className="wa-head-line tnum" data-live={live || undefined}>{line}</span>}
       </span>
     </button>
   );

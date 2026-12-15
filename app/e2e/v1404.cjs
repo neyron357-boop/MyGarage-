@@ -75,7 +75,7 @@ async function playServer(page) {
   };
   try {
     // 1. A PC: no row of own chats any more — since v1.57 they were chips in the list's one row, since v1.60.1 (feedback #44) the
-    // «Работа» tab's (checked by e2e/v1601.cjs). The phone's row is as it was:
+    // «Работа» tab's (checked by e2e/v1601.cjs). The phone’s went too (v1.83):
 
     // 2. A phone: the row as it was (the PC's rules are under html.desk).
     const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'ru-RU' });
@@ -86,14 +86,9 @@ async function playServer(page) {
     await ph.waitForTimeout(1200);
     await playServer(ph);
     await ph.goto(BASE + '#/whatsapp');
-    const prow = ph.locator('.screen[data-role="top"] [data-wa-own]');
-    await prow.waitFor({ timeout: 20000 });
+    await ph.locator('.screen[data-role="top"] [data-wa-chat]').first().waitFor({ timeout: 20000 });
     await ph.waitForTimeout(800);
-    const pst = await prow.evaluate((el) => {
-      const s = getComputedStyle(el);
-      return { pad: [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].join(' '), margin: s.marginLeft, mask: s.maskImage || s.webkitMaskImage };
-    });
-    check(pst.pad === '8px 16px 4px 16px' && pst.margin === '-16px' && !/gradient/.test(pst.mask), `the phone's row as it was: padding ${pst.pad}, margin ${pst.margin}, mask ${pst.mask}`);
+    check((await ph.locator('.screen[data-role="top"] [data-wa-own]').count()) === 0, 'v1.83: no row of own chats on a phone — they are in «Работа», as on a PC');
     await ph.screenshot({ path: `${OUT}/05-phone.png` });
     await phone.close();
   } catch (e) {

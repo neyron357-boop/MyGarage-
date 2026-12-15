@@ -2351,19 +2351,6 @@ html.desk .wa-chat-head {
   text-align: left;
   cursor: pointer;
 }
-html.desk .wa-chat-head-name {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 16px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-html.desk .wa-chat-head-phone {
-  margin-left: auto;
-  color: var(--app-label-2);
-  font-size: 13px;
-}
 html.desk .wa-pane {
   position: relative;
   display: flex;
@@ -2395,9 +2382,6 @@ html.desk .wa-desk-none {
   justify-content: center;
   gap: 8px;
 }
-html.desk .wa-chat .note-swipe {
-  max-width: min(72%, 620px);
-}
 /* A job's «WhatsApp» tab (v0.80): the customer's chat as a pane of the job's column — its messages scroll in it, the
    composer at its foot; the window does not grow with the chat. */
 html.desk .job-chat {
@@ -2410,16 +2394,6 @@ html.desk .job-chat {
   border: 1px solid var(--app-hairline);
   border-radius: 16px;
   overflow: hidden;
-}
-/* A mouse selects a message's words (a phone holds a message for its menu). */
-html.desk .wa-chat .note-bubble,
-html.desk .wa-caption {
-  -webkit-user-select: text;
-  user-select: text;
-  font-size: 15px;
-}
-html.desk .wa-jump {
-  right: 16px;
 }
 /* How many messages wait, beside «WhatsApp» in the side menu. */
 html.desk .desk-nav-count {
@@ -2497,33 +2471,6 @@ html.desk .wa-list-head {
   padding: 10px 12px 0;
   background: var(--app-card);
   box-shadow: 0 1px 0 var(--app-hairline);
-}
-/* The own chats over the folders (v1.40.4, feedback #36: «в пк я не могу скролить рабочие чаты»): a row to the pane's
-   edges that the wheel scrolls (useDeskWheel), its edge fading where more chats go on — a chip cut sharp read as the end. */
-html.desk .wa-list-head .wa-own {
-  margin: 0 -12px;
-  padding: 8px 28px 4px 12px;
-  overscroll-behavior-x: contain;
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-}
-html.desk .wa-list-head .wa-own[data-scrolled] {
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 28px), transparent);
-  mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 28px), transparent);
-}
-/* All the chips in sight — a pane is too narrow for them in one line: the last ones go under, never cut. */
-html.desk .wa-list-head .wa-filters {
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  padding: 2px 0 10px;
-  overflow: visible;
-}
-html.desk .wa-list-head .wa-filter {
-  gap: 4px;
-  height: 28px;
-  padding: 0 10px;
-  font-size: 13px;
 }
 html.desk .wa-desk-list .wa-chats {
   margin: 0;
@@ -3073,21 +3020,6 @@ html.desk .desk-keys-group {
 }
 
 /* ---------- The chat list as WhatsApp Web's (v1.57.1, the WhatsApp audit 08/12 — package 2) ---------- */
-/* С6: typed and not sent — said in the chat's row instead of its last message. */
-.wa-row-draft {
-  display: block;
-  overflow: hidden;
-  color: var(--app-label-2);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.wa-row-draft > b {
-  color: var(--mantine-color-green-7);
-  font-weight: 600;
-}
-html[data-mantine-color-scheme='dark'] .wa-row-draft > b {
-  color: var(--mantine-color-green-4);
-}
 /* С9: WhatsApp's archive — a quiet row over the chats. */
 html.desk .wa-archive-row .list-row {
   min-height: 48px;
@@ -3098,27 +3030,10 @@ html.desk .wa-archive-icon {
   width: 48px;
   color: var(--mantine-color-green-7);
 }
-/* С4: the messages found, under the chats. */
 html.desk .wa-found-title {
-  padding: 12px 16px 4px;
-  color: var(--mantine-color-green-7);
-  font-size: 13px;
-  font-weight: 600;
+  padding: 0 14px;
 }
-html.desk .wa-found-text {
-  display: block;
-  overflow: hidden;
-  color: var(--app-label-2);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-html.desk .wa-found-hit {
-  padding: 0;
-  background: none;
-  color: var(--mantine-color-green-7);
-  font-weight: 600;
-}
-html.desk[data-mantine-color-scheme='dark'] :is(.wa-found-title, .wa-found-hit, .wa-archive-icon) {
+html.desk[data-mantine-color-scheme='dark'] .wa-archive-icon {
   color: var(--mantine-color-green-4);
 }
 
@@ -3179,96 +3094,6 @@ html.desk .wa-side-body {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-html.desk .wa-side-part {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-html.desk .wa-side-head {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--mantine-color-dimmed);
-}
-html.desk .wa-side-search {
-  position: sticky;
-  top: -16px;
-  z-index: 1;
-  margin: -16px -16px 0;
-  padding: 12px 16px;
-  background: var(--app-card);
-}
-html.desk .wa-side-wait {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 24px 0;
-}
-html.desk .wa-side-hint {
-  padding: 8px 4px;
-  text-align: center;
-}
-html.desk .wa-side-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-}
-html.desk .wa-side-tile {
-  position: relative;
-  aspect-ratio: 1;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--app-fill);
-  cursor: pointer;
-}
-html.desk .wa-side-tile img,
-html.desk .wa-side-tile video {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  pointer-events: none;
-}
-/* v1.66.2 (feedback #49, «превью фото и видео нормально не отображается»): WhatsApp's small preview blurred at once (when there is
-   one), the file itself over it as it comes; a file WhatsApp no longer has — its mark. */
-html.desk .wa-side-tile .wa-side-thumb {
-  filter: blur(6px);
-  transform: scale(1.1);
-}
-html.desk .wa-side-tile [data-full] {
-  opacity: 0;
-  transition: opacity var(--dur-2) ease;
-}
-html.desk .wa-side-tile [data-full][data-shown] {
-  opacity: 1;
-}
-html.desk .wa-side-gone {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  color: var(--app-label-3);
-}
-html.desk .wa-side-play {
-  position: absolute;
-  bottom: 6px;
-  left: 6px;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
-}
-html.desk .wa-side-link {
-  overflow-wrap: anywhere;
-}
 /* Narrow (the list or the chat, one at a time): the panel over the chat's right side. */
 @media (max-width: 1100px) {
   html.desk .wa-side {
@@ -3325,31 +3150,7 @@ html.desk .viewer[data-chrome='false'] .viewer-strip {
   opacity: 0;
   pointer-events: none;
 }
-html.desk .wa-side-ico {
-  display: grid;
-  flex-shrink: 0;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  background: var(--app-fill);
-  color: var(--mantine-color-dimmed);
-}
-html.desk .wa-side-ico[data-link] {
-  color: var(--mantine-color-cobalt-6);
-}
-
 /* ---------- WhatsApp: the field and the messages' actions (v1.58.2, the WhatsApp audit, packages 5–6) ---------- */
-/* П8: the pattern half as strong on a wide screen — it no longer hums behind the bubbles. П9: a line no longer than ~600 px. */
-html.desk .wa-pane-scroll.wa-wall {
-  background-image:
-    linear-gradient(color-mix(in srgb, var(--wa-wall-bg) 50%, transparent), color-mix(in srgb, var(--wa-wall-bg) 50%, transparent)),
-    var(--wa-doodles) !important;
-  background-size: auto, 320px 320px !important;
-}
-html.desk .wa-chat .note-swipe {
-  max-width: min(65%, 600px);
-}
 /* В1: the emoji panel over the field — recent, search, groups. */
 html.desk .wa-composer {
   position: relative;

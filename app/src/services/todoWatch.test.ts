@@ -110,9 +110,10 @@ describe('v1.64: the day’s things to do read off WhatsApp', () => {
     // what the AI saw: the chat as a person, not of the garage; each message its line — the voice written down, «Me» for the manager
     expect(asked[0]).toHaveLength(1);
     expect(asked[0][0]).toMatchObject({ name: 'Omar', kind: 'person', role: '', earlier: [], open: [] });
-    expect(asked[0][0].lines[0]).toMatch(/^\[m1\] \d\d:\d\d Omar: Брат, забери сегодня ключи/);
-    expect(asked[0][0].lines[1]).toMatch(/^\[m2\] \d\d:\d\d Me: ок, заберу/);
-    expect(asked[0][0].lines[2]).toMatch(/^\[m3\] \d\d:\d\d Omar: \(voice\) и масло возьми/);
+    // (Just after midnight what was said before it carries its day: «15/12 23:45».)
+    expect(asked[0][0].lines[0]).toMatch(/^\[m1\] (\d\d\/\d\d )?\d\d:\d\d Omar: Брат, забери сегодня ключи/);
+    expect(asked[0][0].lines[1]).toMatch(/^\[m2\] (\d\d\/\d\d )?\d\d:\d\d Me: ок, заберу/);
+    expect(asked[0][0].lines[2]).toMatch(/^\[m3\] (\d\d\/\d\d )?\d\d:\d\d Omar: \(voice\) и масло возьми/);
     expect(asked[0][0].lines[3]).toMatch(/\[m4\] .*\[sticker\]$/);
     const list = (await allTodos()).sort((a, b) => a.id.localeCompare(b.id));
     expect(list.map((x) => [x.id, x.text, x.kind, !!x.at, x.from?.msg, x.from?.mine ?? false])).toEqual([

@@ -9,14 +9,16 @@ import { IconFile, IconLink, IconPhotoOff, IconPlayerPlayFilled, IconVideoOff, I
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dayShort, dubaiDate, dubaiTime } from '../../domain/dates';
-import { kindOf, type WaMessage } from '../../domain/whatsapp';
+import { kindOf, plainWords, type WaMessage } from '../../domain/whatsapp';
 import { chatJobs } from '../../services/chatJobs';
+import { statusOf } from '../../services/flow';
+import type { OrderBundle } from '../../services/orders';
 import { chatMedia, searchWaMessages, waFileSrc } from '../../services/whatsapp';
 import { List, ListRow, ScrollTabs, SearchField } from '../../ui/components';
-import { useScreenLiveQuery } from '../../ui/hooks';
+import { useLang, useScreenLiveQuery } from '../../ui/hooks';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { openRoute } from '../../ui/openRoute';
-import { OrderStatus } from '../job/phase';
+import { StatusTag, statusTime } from '../job/phase';
 
 export type SideMode = 'info' | 'search';
 
@@ -55,7 +57,8 @@ export function keepSide(v: SideMode | null) {
 }
 
 /** A found message's words around the first place the search's words are, those words marked (v1.57.1, С4). */
-export function FoundWords({ text, q }: { text: string; q: string }) {
+export function FoundWords({ text: raw, q }: { text: string; q: string }) {
+  const text = plainWords(raw);
   const words = q.trim();
   const at = words ? text.toLowerCase().indexOf(words.toLowerCase()) : -1;
   if (at < 0) return <>{text.slice(0, 120)}</>;
@@ -152,8 +155,17 @@ export function ChatSearch({ chatId, onJump }: { chatId: string; onJump: (m: WaM
   );
 }
 
+/** A job's one status with how long (red once late) — the bundle is read already. */
+function JobTag({ b }: { b: OrderBundle }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const status = statusOf(b);
+  const time = statusTime(status, lang, t, b.order.bookedFor);
+  return <StatusTag status={status}>{time ? <span data-late={status.late || undefined}> · {time}</span> : null}</StatusTag>;
+}
+
 /** The customer's jobs worth a look (open, or still owed for) — a tap opens one (a right click, a new tab: `data-route`). */
-export function ChatJobsBlock({ customerId }: { customerId: string }) {
+export function ChatJobsBlock({ customerId, onOpen }: { customerId: string; /** A phone's sheet goes as the job opens. */ onOpen?: () => void }) {
   const { t } = useTranslation();
   const got = useScreenLiveQuery(() => chatJobs(customerId), [customerId]);
   if (!got?.jobs.length) return null;
@@ -165,9 +177,12 @@ export function ChatJobsBlock({ customerId }: { customerId: string }) {
           <ListRow
             key={b.order.id}
             data-route={`/orders/${b.order.id}`}
-            onClick={() => openRoute(`/orders/${b.order.id}`)}
+            onClick={() => {
+              onOpen?.();
+              openRoute(`/orders/${b.order.id}`);
+            }}
             title={`№${b.order.number} · ${[b.vehicle.make, b.vehicle.model].filter(Boolean).join(' ')}`}
-            right={<OrderStatus orderId={b.order.id} stage={b.order.stage} />}
+            right={<JobTag b={b} />}
           />
         ))}
       </List>
@@ -298,7 +313,7 @@ export function ChatMediaBlock({ chatId, onDoc, onVideo }: { chatId: string; onD
   ];
   return (
     <section className="wa-side-part" data-wa-side-media>
-      <ScrollTabs value={tab} onChange={(v) => setTab(v as MediaTab)} items={tabs.map((x) => ({ value: x.value, label: list ? `${x.label} · ${x.count}` : x.label }))} segmented />
+      <ScrollTabs value={tab} onChange={(v) => setTab(v as MediaTab)} items={tabs.map((x) => ({ value: x.value, label: x.count ? `${x.label} · ${x.count}` : x.label }))} segmented />
       {!list ? (
         <div className="wa-side-wait">
           <Loader size="sm" />

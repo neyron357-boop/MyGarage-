@@ -9,6 +9,8 @@ import './styles.css';
 import './desk.css';
 // The owner's calibrated look (docs/design/DESIGN.md, 01/12/2026): one graphite accent, nothing glowing — over both.
 import './calm.css';
+// WhatsApp's own look (v1.83) — the last word on the chats.
+import './whatsapp.css';
 import i18n from './i18n';
 import React from 'react';
 import ReactDOM from 'react-dom/client';

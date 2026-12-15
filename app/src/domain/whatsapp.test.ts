@@ -16,6 +16,9 @@ import {
   msgKey,
   orderChats,
   peopleIndex,
+  albumRows,
+  emojiOnly,
+  plainWords,
   previewOf,
   sendKind,
   tabCounts,
@@ -25,7 +28,6 @@ import {
   whoOf,
   folderOf,
   folderChats,
-  ownChats,
   folderCounts,
   DESK_FOLDERS,
   personalChats,
@@ -420,7 +422,6 @@ describe('two folders and the own chats pinned over them (design/calm, series 5�
     expect(all.map((c) => folderOf(c, people, roles))).toEqual(['customers', 'suppliers', 'customers', undefined, 'own', 'own', 'customers', undefined, 'own', 'own']);
     expect(folderChats(all, { folder: 'customers', people, roles }).map((c) => c.id)).toEqual([stranger.id, company.id, ali.id]);
     expect(folderChats(all, { folder: 'suppliers', people, roles }).map((c) => c.id)).toEqual([noor.id]);
-    expect(ownChats(all, people, roles).map((c) => c.id)).toEqual([work.id, boss.id, me.id, rashid.id]);
     expect(folderCounts(all, people, roles)).toEqual({ customers: 2, suppliers: 0, work: 0 });
   });
 
@@ -467,5 +468,39 @@ describe('two folders and the own chats pinned over them (design/calm, series 5�
     expect(find('050 123', 'garage')).toEqual([ali.id]);
     expect(find('050 123', 'personal')).toEqual([]);
     expect(filterChats([{ ...quiet, archived: true }], { tab: 'all', query: '55111', people, roles, side: 'personal' }).map((c) => c.id)).toEqual([quiet.id]);
+  });
+});
+
+describe('v1.83: the chat’s look', () => {
+  const m = (id: string, over: Partial<WaMessage> = {}): WaMessage => ({ id, chat: 'c', t: 1_000_000, me: false, type: 'image', text: '', ack: 0, ...over }) as WaMessage;
+
+  it('words without WhatsApp’s marks: a quoted message, a line of the list', () => {
+    expect(plainWords('*Estimate 351 · Toyota Camry 2019*\n1. PADS')).toBe('Estimate 351 · Toyota Camry 2019\n1. PADS');
+    expect(plainWords('2 * 3 = 6')).toBe('2 * 3 = 6');
+    expect(previewOf({ type: 'chat', text: '*Total* 120' }).words).toBe('Total 120');
+  });
+
+  it('only emoji, one to three — large; words, digits, a long row of them — not', () => {
+    expect(emojiOnly('👍')).toBe(1);
+    expect(emojiOnly('👍🏽 🙏')).toBe(2);
+    expect(emojiOnly('👨‍👩‍👧❤️🇦🇪')).toBe(3);
+    expect(emojiOnly('😀😀😀😀')).toBe(0);
+    expect(emojiOnly('ok 👍')).toBe(0);
+    expect(emojiOnly('12')).toBe(0);
+    expect(emojiOnly('')).toBe(0);
+  });
+
+  it('photos in a row are one album: one writer, close together, no words', () => {
+    const ids = (rows: ReturnType<typeof albumRows>) => rows.map((r) => (Array.isArray(r) ? r.map((x) => x.id).join('+') : r.id));
+    const t = 1_000_000;
+    expect(ids(albumRows([m('a', { t }), m('b', { t: t + 2000 }), m('v', { t: t + 4000, type: 'video' }), m('w', { t: t + 5000, type: 'chat', text: 'This scratch' })]))).toEqual(['a+b+v', 'w']);
+    // A photo alone, one with words, one a while later, the other side's: each itself.
+    expect(ids(albumRows([m('a', { t }), m('b', { t: t + 1000, text: 'left side' }), m('c', { t: t + 2000 })]))).toEqual(['a', 'b', 'c']);
+    expect(ids(albumRows([m('a', { t }), m('b', { t: t + 61_000 })]))).toEqual(['a', 'b']);
+    expect(ids(albumRows([m('a', { t }), m('b', { t: t + 1000, me: true })]))).toEqual(['a', 'b']);
+    // «N непрочитанных» stands before the third: two albums, not one over the line.
+    expect(ids(albumRows([m('a', { t }), m('b', { t: t + 1 }), m('c', { t: t + 2 }), m('d', { t: t + 3 })], 'c'))).toEqual(['a+b', 'c+d']);
+    // One that did not go stands alone, with its «Повторить».
+    expect(ids(albumRows([m('a', { t, me: true }), m('b', { t: t + 1, me: true, failed: true }), m('c', { t: t + 2, me: true })]))).toEqual(['a', 'b', 'c']);
   });
 });

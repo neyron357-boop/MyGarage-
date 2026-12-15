@@ -175,16 +175,18 @@ async function playServer(page) {
   const world = await page.evaluate(() => ({ read: window.__wa.read, ai: window.__wa.ai }));
   check(swept.studied === 3 && world.read.length === 3 && !world.read.includes('971501110004@c.us'), 'the suppliers and the unknown chat read deep (light), not the customer nor the group: ' + JSON.stringify(world.read));
   check(world.ai.includes('971501110003@c.us'), 'the chat nobody knows shown to the AI');
-  await page.locator('[data-wa-tab="suppliers"]').click();
+  // (v1.83: the phone's tabs; «Выбрать» is under «⋯».)
+  await page.getByRole('tab', { name: /^Поставщики/ }).click();
   await top('[data-wa-chat="971501110003@c.us"]').waitFor();
-  const fastMakes = await top('.list-row:has([data-wa-chat="971501110001@c.us"]) [data-wa-makes]').innerText();
+  const fastMakes = await top('.list-row:has([data-wa-chat="971501110001@c.us"]) [data-wa-note="makes"]').innerText();
   check(fastMakes.includes('Toyota'), 'a supplier of the base: Toyota — what it answered for, read off its chat');
-  check(await top('.list-row:has([data-wa-chat="971501110003@c.us"]) [data-wa-makes]').isVisible(), 'the chat only in WhatsApp: «supplier» and Lexus, said by the AI');
+  check(await top('.list-row:has([data-wa-chat="971501110003@c.us"]) [data-wa-note="makes"]').isVisible(), 'the chat only in WhatsApp: «supplier» and Lexus, said by the AI');
   await settle(400);
   await shot('phone-02-suppliers-makes');
 
   // 2. «Выбрать» → «Марка»: Toyota to Silent Spares (of the base) and Desert (only a chat).
-  await top('[data-wa-pick]').click();
+  await top('[data-wa-list-menu]').click();
+  await page.locator('[data-wa-pick]').click();
   await settle(300);
   await top('.list-row:has([data-wa-chat="971501110002@c.us"])').click();
   await settle(450);
@@ -208,7 +210,8 @@ async function playServer(page) {
   await top('[data-wa-chat]').first().waitFor();
   const firstRow = await top('.list-row').first().innerText();
   check(firstRow.includes('Fast Toyota Parts') && (await top('.list-row').first().locator('[data-wa-top]').count()) === 1, 'v0.91.6: the main supplier first, pinned by the app: ' + firstRow.split('\n')[0]);
-  await top('[data-wa-pick]').click();
+  await top('[data-wa-list-menu]').click();
+  await page.locator('[data-wa-pick]').click();
   await settle(300);
   await top('.list-row:has([data-wa-chat="971501110003@c.us"])').click();
   await settle(300);

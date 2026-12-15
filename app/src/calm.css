@@ -837,87 +837,6 @@ html.desk .dstep-time::before {
 }
 
 /* ================= 17. WhatsApp: two folders, the own chats on top (UX package 4, series 5–6) ================= */
-.wa-own {
-  display: flex;
-  gap: 8px;
-  margin: 0 calc(-1 * var(--page-pad));
-  padding: 8px var(--page-pad) 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.wa-own::-webkit-scrollbar {
-  display: none;
-}
-.chip.wa-own-chip {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  max-width: 220px;
-}
-.wa-own-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.wa-own-n {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: 10px;
-  background: var(--mantine-color-green-6);
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 700;
-}
-.wa-folders {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 3px;
-  margin: 8px 0 6px;
-  padding: 3px;
-  border-radius: 12px;
-  background: var(--app-fill);
-}
-.wa-folder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 36px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--app-label-2);
-  font: inherit;
-  font-size: 15px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.wa-folder[data-on] {
-  background: var(--app-card);
-  color: var(--mantine-color-text);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
-}
-/* «Гараж · Личные» (02/12/2026, the owner): the shared segmented control at the right of «Выбрать» — its size only. */
-.wa-sides {
-  flex: 0 1 236px;
-  min-width: 0;
-}
-.wa-sides .scroll-tabs {
-  margin: 0;
-}
-html.desk .wa-sides .scroll-tabs {
-  width: 100%;
-}
-html.desk .wa-sides .scroll-tabs button {
-  flex: 1 1 0;
-  justify-content: center;
-}
 /* In a folder its role is the folder's name: «Клиент» on every row of «Клиенты» said nothing (a search keeps the tags). */
 .wa-chats.wa-in-folder .wa-who {
   display: none;
@@ -1746,7 +1665,7 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.cl-car [data-late] {
+:is(.cl-car, .wa-side-part) [data-late] {
   color: var(--mantine-color-red-7);
 }
 

@@ -924,6 +924,14 @@ function useTabArrows() {
   }, []);
 }
 
+/** A new message said on a PC — apart from the shell (v1.83): its count changed with every message, and the whole window (the menu, the
+ *  board and its cards) was drawn again each time. */
+function WaDeskAlerts() {
+  const { t } = useTranslation();
+  useWaDeskAlerts(t);
+  return null;
+}
+
 function DesktopShell() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -933,7 +941,6 @@ function DesktopShell() {
   // The computer's own layout (v0.41): every rule of it is under html.desk, which the phone never has.
   useDeskShell();
   useDeskWheel();
-  useWaDeskAlerts(t);
   const front = tabs.tabs.find((tab) => tab.id === tabs.active) ?? tabs.tabs[0];
   // The tab in front: its keys act (its own screen's, split or not), its scroll comes back, the window says its title.
   useLayoutEffect(() => {
@@ -957,6 +964,7 @@ function DesktopShell() {
   const rail = /^\/whatsapp(\/chat\/[^/]+)?$/.test((front?.path ?? '').split('?')[0]);
   return (
     <DeskContext.Provider value>
+      <WaDeskAlerts />
       <div className="desk-shell" data-side-rail={rail || undefined}>
         <nav className="app-nav desk-side" aria-label={t('nav.menu')} ref={setSlot} />
         <main className="desk-main">

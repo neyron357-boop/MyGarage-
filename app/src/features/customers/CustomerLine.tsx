@@ -30,8 +30,10 @@ function debtWords(l: CustomerLine, lang: Lang, t: TFunction): string {
 }
 
 /** The whole line as text (the head of a chat, one line). */
-export function customerLineText(l: CustomerLine, lang: Lang, t: TFunction): string {
+/** (`short` — a phone's chat head, v1.83: «Kia Sportage · В работе»: «у нас» and the hours cut the status off there.) */
+export function customerLineText(l: CustomerLine, lang: Lang, t: TFunction, short = false): string {
   const cars = l.cars.map((c) => {
+    if (short) return `${c.name} · ${statusWords(t, c.status)}`;
     const time = statusTime(c.status, lang, t, c.bookedFor);
     return `${c.name}${c.status.where === 'here' ? ` ${t('cline.here')}` : ''} — ${statusWords(t, c.status)}${time ? ` · ${time}` : ''}`;
   });

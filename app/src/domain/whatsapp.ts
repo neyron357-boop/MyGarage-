@@ -297,7 +297,6 @@ const newNumber = (c: WaChat) => c.unread > 0 && !c.group && !c.self && !c.archi
    people — mechanics, drivers, chats given «Работа») pinned over the folders; a company's group is in «Клиенты». Everything
    else is out of sight — a search goes through every chat. */
 export type ChatFolder = 'customers' | 'suppliers';
-export const CHAT_FOLDERS: ChatFolder[] = ['customers', 'suppliers'];
 
 /** Where a chat lives in the list: a folder, the pinned own ones, or nowhere (found by a search). */
 export function folderOf(chat: WaChat, people: Map<string, Who>, roles: ChatRoles): ChatFolder | 'own' | undefined {
@@ -319,7 +318,6 @@ export function folderOf(chat: WaChat, people: Map<string, Who>, roles: ChatRole
    переключил на личный — только личные чаты, не касающиеся гаража». The garage's — every chat a folder or the own chips
    hold; personal — the rest (family, friends, a number that is nobody to the garage, «Личный» given by hand). */
 export type ChatSide = 'garage' | 'personal';
-export const CHAT_SIDES: ChatSide[] = ['garage', 'personal'];
 
 /** Whose a chat is: the garage's (oneself, its own groups, a status of any kind, a new number not read) or the person's. */
 export function sideOf(chat: WaChat, people: Map<string, Who>, roles: ChatRoles = NO_ROLES): ChatSide {
@@ -340,7 +338,7 @@ export function sideCounts(chats: WaChat[], people: Map<string, Who>, roles: Cha
 }
 
 /**
- * A PC's tabs (v1.60.1, feedback #44, the owner: «оставить вкладки клиент, поставщик и личные, работа. Во вкладку «Работа»
+ * The tabs of the list — a PC's since v1.60.1, a phone's too since v1.83 (feedback #44, the owner: «оставить вкладки клиент, поставщик и личные, работа. Во вкладку «Работа»
  * перенести все чаты со статусом «Работа»»): the two folders, «Личные» and «Работа» — the own chats (the work group, the boss,
  * the wash, the garage's people, chats given «Работа», oneself) as a folder of their own, not chips over the list.
  */
@@ -356,14 +354,6 @@ export function folderChats(chats: WaChat[], opts: { folder: ChatFolder | 'work'
   const waiting = (c: WaChat) => (c.unread > 0 || !!opts.marked?.has(c.id)) && !c.muted;
   const ordered = orderChats(out);
   return [...ordered.filter(waiting), ...ordered.filter((c) => !waiting(c))];
-}
-
-/** The pinned own chats: the work group, the boss, the wash first (as set), then the garage's people, the newest first. */
-export function ownChats(chats: WaChat[], people: Map<string, Who>, roles: ChatRoles = NO_ROLES): WaChat[] {
-  const own = roles.own ?? [];
-  const mine = chats.filter((c) => folderOf(c, people, roles) === 'own');
-  const first = own.map((id) => mine.find((c) => c.id === id)).filter((c): c is WaChat => !!c);
-  return [...first, ...orderChats(mine.filter((c) => !own.includes(c.id)))];
 }
 
 /** How many chats of each folder wait to be read (the own ones — «work»). */
@@ -448,7 +438,7 @@ export function clock(sec: number | undefined): string {
 /** A message in a line of the list: what kind (the screen draws its symbol and names it) and its own words, if any. */
 export function previewOf(last: Pick<WaLast, 'type' | 'text' | 'name' | 'sec'>): { kind: WaKind; words: string } {
   const kind = kindOf(last.type);
-  const text = last.text.replace(/\s+/g, ' ').trim();
+  const text = plainWords(last.text).replace(/\s+/g, ' ').trim();
   if (kind === 'text') return { kind, words: text };
   if (kind === 'voice' || kind === 'audio') return { kind, words: last.sec ? clock(last.sec) : text };
   if (kind === 'file') return { kind, words: text || last.name || '' };
@@ -563,6 +553,55 @@ export function marks(text: string): Mark[] {
     LINK.lastIndex = at;
   }
   if (at < text.length) out.push(...styled(text.slice(at)));
+  return out;
+}
+
+/** The words without WhatsApp's marks (v1.83): a line of the list, a quoted message — «*Estimate 351*» reads «Estimate 351» there. */
+export const plainWords = (text: string): string =>
+  marks(text)
+    .map((m) => m.t)
+    .join('');
+
+const EMOJI = /\p{RI}\p{RI}|[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{EMod})?(?:[\u{E0020}-\u{E007F}]+)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{EMod})?)*/gu;
+/** A message that is one to three emoji and nothing else (v1.83): how many — drawn large, without a bubble; 0 — words. */
+export function emojiOnly(text: string): number {
+  const s = text.replace(/\s+/g, '');
+  if (!s || s.length > 60) return 0;
+  const n = s.match(EMOJI)?.length ?? 0;
+  return n >= 1 && n <= 3 && !s.replace(EMOJI, '') ? n : 0;
+}
+
+/* ---------- Photos sent in a row ---------- */
+
+/** Closer than this to the one before — sent together. */
+const ALBUM_MS = 60_000;
+const inAlbum = (m: WaMessage): boolean => ['photo', 'video'].includes(kindOf(m.type)) && !m.text && !m.quote && !m.fwd && !m.link && !m.failed;
+
+/**
+ * A day's messages as the chat draws them (v1.83): photos and videos sent one after another — two and more, one writer, no words of
+ * their own — are one album, as WhatsApp shows them (five photos of a car were five screens); all else stays itself. `apart` — a message
+ * something stands before («N непрочитанных»): an album does not go over it.
+ */
+export function albumRows(msgs: WaMessage[], apart?: string): (WaMessage | WaMessage[])[] {
+  const out: (WaMessage | WaMessage[])[] = [];
+  let run: WaMessage[] = [];
+  const end = () => {
+    if (run.length > 1) out.push(run);
+    else if (run.length) out.push(run[0]);
+    run = [];
+  };
+  for (const m of msgs) {
+    const was = run[run.length - 1];
+    const same = !!was && was.me === m.me && was.from?.id === m.from?.id && m.t - was.t <= ALBUM_MS && m.id !== apart;
+    if (!inAlbum(m)) {
+      end();
+      out.push(m);
+      continue;
+    }
+    if (!same) end();
+    run.push(m);
+  }
+  end();
   return out;
 }
 

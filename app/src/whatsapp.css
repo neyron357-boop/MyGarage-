@@ -1,0 +1,2624 @@
+/* ---------- WhatsApp (v1.83) ----------
+   The owner, 15/12/2026: «я сейчас постоянно пользуюсь ватсапом внутри приложения — тщательная полировка, в некоторых местах
+   пересборка; дизайн максимального качества, чтобы превзошёл настоящий ватсап». The parts rebuilt then: the list on the phone, the
+   rows, the conversation, the field, the message's menu, the files before they go. Loaded last (after calm.css): what is here is the
+   last word on how the chats look; the older blocks in styles.css and desk.css hold what did not change. */
+
+/* ================= 0. The colours ================= */
+
+/* The chat's own paper and bubbles. By day — WhatsApp's warm paper, a shade lighter; by night — the app's own greys (it was
+   WhatsApp's old blue-green beside the app's grey list: two nights in one window), one's own words in a deep green. */
+:root {
+  --wa-wall-bg: #f2ede5;
+  --wa-wall-veil: 45%;
+  --wa-out: #dbfcd5;
+  --wa-in: #ffffff;
+  --wa-ink: #111b21;
+  --wa-meta: #66747c;
+  --wa-meta-out: #53735b;
+  --wa-read: #007bfc;
+  --wa-badge: #1daa61;
+  --wa-badge-ink: #ffffff;
+  --wa-accent: #1daa61;
+  --wa-accent-ink: #15803d;
+  --wa-send: #1daa61;
+  --wa-voice: #1daa61;
+  --wa-bar: #f8f7f5;
+  --wa-bar-line: rgba(0, 0, 0, 0.12);
+  --wa-quote-bg-in: #f4f4f3;
+  --wa-quote-bg-out: #cbf2c5;
+  --wa-quote-me: #15803d;
+  --wa-day-bg: #ffffff;
+  --wa-day-ink: #54656f;
+  --wa-doc-bg: rgba(11, 20, 26, 0.05);
+  --wa-link: #0a6ebd;
+}
+[data-mantine-color-scheme='dark'] {
+  --wa-wall-bg: #0f1011;
+  --wa-wall-veil: 25%;
+  --wa-out: #17513b;
+  --wa-in: #26272a;
+  --wa-ink: #eceded;
+  --wa-meta: #9a9da2;
+  --wa-meta-out: rgba(236, 240, 238, 0.66);
+  --wa-read: #5cc8ff;
+  --wa-badge: #25c468;
+  --wa-badge-ink: #08130c;
+  --wa-accent: #25c468;
+  --wa-accent-ink: #3ad07b;
+  --wa-send: #25c468;
+  --wa-voice: #4ade93;
+  --wa-bar: #1c1c1e;
+  --wa-bar-line: rgba(255, 255, 255, 0.1);
+  --wa-field: #2c2c2f;
+  --wa-icon: #c3c5c9;
+  --wa-quote-bg-in: #313236;
+  --wa-quote-bg-out: #11402e;
+  --wa-quote-me: #4ade93;
+  --wa-quote-other: #b3a4ff;
+  --wa-day-bg: #26272a;
+  --wa-day-ink: #b4b7bc;
+  --wa-menu-bg: #2a2b2e;
+  --wa-doc-bg: rgba(0, 0, 0, 0.2);
+  --wa-link: #6cc6ff;
+}
+
+/* ================= 1. The chats ================= */
+
+/* The phone's head: the bar, the search, one row of the four folders — the first chat in the upper fifth of the screen. */
+.wa-search {
+  margin: 0 0 6px;
+}
+.wa-search .search-bar {
+  margin: 0;
+}
+html:not(.desk) .wa-tabs {
+  position: sticky;
+  top: calc(env(safe-area-inset-top, 0px) + var(--app-nav-h));
+  z-index: 5;
+  margin: 0 calc(-1 * var(--page-pad));
+  padding: 4px var(--page-pad) 8px;
+  background: var(--app-card);
+}
+html:not(.desk) .wa-tabs .scroll-tabs[data-segmented] button,
+html:not(.desk) .wa-tabs .scroll-tabs[data-segmented] button[data-active='true'] {
+  flex: 1 1 auto;
+  gap: 5px;
+  min-height: 36px;
+  padding-inline: 6px;
+  font-size: 15px;
+  letter-spacing: -0.015em;
+}
+/* How many chats of a folder wait: WhatsApp's green number, no box around it. */
+html:not(.desk) .wa-tabs .scroll-tabs[data-segmented] .count,
+html:not(.desk) .wa-tabs .scroll-tabs[data-segmented] button[data-active='true'] .count {
+  min-width: 0;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  background: none;
+  color: var(--wa-accent-ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+.wa-menu-n {
+  color: var(--app-label-2);
+  font-size: 13px;
+}
+
+/* A row: the name and when, the last words, the garage's own line. 76 pt whatever it says. */
+.wa-chats .list-row {
+  min-height: 76px;
+  align-items: stretch;
+  gap: 12px;
+}
+.wa-chats .list-row > .body {
+  justify-content: center;
+  padding: 8px 0;
+}
+.wa-row-left {
+  align-self: center;
+}
+.wa-chats .list-row .title {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+  letter-spacing: -0.02em;
+}
+.wa-chats .list-row .subtitle {
+  margin: 0;
+  color: var(--app-label-2);
+  font-size: 15px;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+}
+.wa-row-title {
+  gap: 6px;
+}
+.wa-row-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.wa-last {
+  align-items: flex-start;
+}
+.wa-last > .wa-ticks,
+.wa-last-icon {
+  align-items: center;
+  height: 20px;
+}
+/* Nothing of the garage's to add — the last words on two lines, as the real one. */
+.wa-row-body:not([data-note]) .wa-last-words {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.wa-row-draft {
+  display: inline;
+  color: var(--mantine-color-red-6);
+  font-weight: 600;
+}
+html[data-mantine-color-scheme='dark'] .wa-row-draft {
+  color: var(--mantine-color-red-4);
+}
+.wa-row-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--app-label-2);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  letter-spacing: -0.005em;
+}
+.wa-row-note > i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.wa-row-note > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-row-note > em,
+.wa-row-note > small {
+  flex: none;
+  font: inherit;
+}
+.wa-row-note > em {
+  color: var(--mantine-color-red-6);
+}
+html[data-mantine-color-scheme='dark'] .wa-row-note > em {
+  color: var(--mantine-color-red-4);
+}
+.wa-row-note[data-ai] {
+  color: var(--app-label-3);
+}
+.wa-row-side {
+  gap: 2px;
+  padding: 8px 0;
+  align-self: stretch;
+}
+.wa-row-when {
+  font-size: 13px;
+  line-height: 22px;
+}
+.wa-row-marks {
+  gap: 5px;
+  min-height: 20px;
+}
+.wa-row-marks .wa-badge:not(.wa-badge-dot) {
+  min-width: 20px;
+  height: 20px;
+  font-size: 12px;
+}
+.wa-chats .wa-badge {
+  background: var(--wa-badge);
+  color: var(--wa-badge-ink);
+}
+.wa-row-top {
+  color: var(--app-label-3);
+}
+
+/* The messages found, under the chats. */
+.wa-found-title {
+  margin: 12px 0 4px;
+  color: var(--app-label-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.wa-found-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.wa-found-hit {
+  padding: 0;
+  background: none;
+  color: var(--mantine-color-text);
+  font-weight: 600;
+}
+.wa-found .list-row > .wa-row-when {
+  padding-top: 8px;
+}
+
+/* A PC: the same row, a window's size. */
+html.desk .wa-chats .list-row {
+  min-height: 68px;
+  padding: 0 14px;
+}
+html.desk .wa-chats .list-row .title {
+  font-size: 14px;
+  line-height: 19px;
+  letter-spacing: -0.01em;
+}
+html.desk .wa-chats .list-row .subtitle {
+  font-size: 13px;
+  line-height: 18px;
+}
+html.desk .wa-last > .wa-ticks,
+html.desk .wa-last-icon {
+  height: 18px;
+}
+html.desk .wa-row-note {
+  font-size: 12px;
+  line-height: 16px;
+}
+html.desk .wa-row-when {
+  font-size: 12px;
+  line-height: 19px;
+}
+html.desk .wa-desk-list .wa-chats .list-row.selected {
+  background: var(--app-fill);
+}
+html.desk .wa-archive-row .list-row {
+  align-items: center;
+}
+
+/* ================= 2. The conversation ================= */
+
+/* The paper: the pattern half hidden under a veil of the paper's own colour — felt, not read. It stays while the messages scroll. */
+.screen[data-wa-wall] > .screen-scroll,
+.wa-wall {
+  background-color: var(--wa-wall-bg) !important;
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--wa-wall-bg) var(--wa-wall-veil), transparent), color-mix(in srgb, var(--wa-wall-bg) var(--wa-wall-veil), transparent)),
+    var(--wa-doodles) !important;
+  background-size: auto, 320px 320px !important;
+}
+.wa-chat {
+  --wa-round: 18px;
+  color: var(--wa-ink);
+}
+html:not(.desk) .wa-chat:not(.wa-focus-msg) {
+  margin-inline: calc(8px - var(--page-pad));
+}
+html.desk .wa-chat {
+  --wa-round: 12px;
+}
+/* A wide pane: the conversation keeps to a column in the middle — the other side's words and one's own are read together. */
+html.desk .wa-pane-scroll {
+  padding: 12px max(24px, calc((100% - 1040px) / 2));
+}
+.wa-list {
+  gap: 0;
+}
+.wa-top {
+  display: flex;
+  justify-content: center;
+  min-height: 4px;
+  padding: 4px 0;
+}
+.wa-day {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* The day, the line of the unread, the day floating while it scrolls: one quiet pill. */
+.wa-chat .note-day.wa-day-pill,
+.wa-unread-line > span,
+.wa-float-day > span {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--wa-day-bg);
+  box-shadow: var(--wa-shadow);
+  color: var(--wa-day-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0;
+}
+.wa-chat .note-day.wa-day-pill {
+  position: relative;
+  align-self: center;
+  margin: 12px 0 8px;
+}
+.wa-float-day {
+  position: sticky;
+  top: calc(env(safe-area-inset-top, 0px) + var(--app-nav-h) + 8px);
+  z-index: 4;
+  display: flex;
+  justify-content: center;
+  height: 0;
+  pointer-events: none;
+}
+html.desk .wa-pane > .wa-float-day {
+  position: absolute;
+  top: 8px;
+  left: 0;
+  right: 0;
+}
+.wa-float-day > span {
+  flex-shrink: 0;
+  height: max-content;
+  opacity: 0;
+  transition: opacity var(--dur-3) ease;
+}
+.wa-float-day[data-on] > span {
+  opacity: 1;
+  transition-duration: var(--dur-1);
+}
+.wa-unread-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 14px 0 10px;
+}
+.wa-unread-line::before,
+.wa-unread-line::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: color-mix(in srgb, var(--wa-ink) 12%, transparent);
+}
+.wa-unread-line > span {
+  color: var(--wa-accent-ink);
+}
+
+/* A row: one's own on the right, theirs on the left; a group's people have their picture beside the last they said. */
+.wa-chat .note-row {
+  position: relative;
+  border-radius: 0;
+}
+.wa-chat .note-row[data-in] {
+  justify-content: flex-start;
+}
+.wa-chat .note-row[data-gap] {
+  margin-top: 8px;
+}
+.wa-chat .note-swipe {
+  position: relative;
+  max-width: 88%;
+}
+.wa-chat .note-row[data-in] .note-swipe {
+  align-items: flex-start;
+}
+html.desk .wa-chat .note-swipe {
+  max-width: min(68%, 600px);
+}
+.wa-chat .note-row[data-face] {
+  padding-left: 36px;
+}
+/* (Beside the bubble itself, not the reactions under it.) */
+.note-row[data-reacted] > .wa-face {
+  bottom: 20px;
+}
+.wa-face {
+  position: absolute;
+  left: 2px;
+  bottom: 0;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  line-height: 0;
+  cursor: pointer;
+}
+
+/* The bubble. Its time and ticks stand in its corner, on the last line when there is room. */
+.wa-bubble {
+  position: relative;
+  display: flow-root;
+  min-width: 68px;
+  max-width: 100%;
+  padding: 6px 10px 7px 11px;
+  border-radius: var(--wa-round);
+  background: var(--wa-out);
+  color: var(--wa-ink);
+  box-shadow: var(--wa-shadow);
+  font-size: 16px;
+  line-height: 21px;
+  letter-spacing: -0.012em;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.note-row[data-in] .wa-bubble {
+  background: var(--wa-in);
+}
+html.desk .wa-bubble {
+  padding: 5px 9px 6px;
+  font-size: 14px;
+  line-height: 19px;
+  letter-spacing: -0.005em;
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* The tail: on the last of a run, out of the lower corner by its own edge. */
+.wa-bubble[data-tail] {
+  border-bottom-right-radius: 5px;
+}
+.note-row[data-in] .wa-bubble[data-tail] {
+  border-bottom-right-radius: var(--wa-round);
+  border-bottom-left-radius: 5px;
+}
+.wa-bubble[data-tail]::after {
+  content: '';
+  position: absolute;
+  right: -5px;
+  bottom: 0;
+  width: 11px;
+  height: 14px;
+  background: inherit;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 15'%3E%3Cpath d='M0 0h6c0 7 1.6 11 5.4 14.2.4.3.2.8-.3.8H0z'/%3E%3C/svg%3E") no-repeat 0 0 / 100% 100%;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 15'%3E%3Cpath d='M0 0h6c0 7 1.6 11 5.4 14.2.4.3.2.8-.3.8H0z'/%3E%3C/svg%3E") no-repeat 0 0 / 100% 100%;
+}
+.note-row[data-in] .wa-bubble[data-tail]::after {
+  right: auto;
+  left: -5px;
+  transform: scaleX(-1);
+}
+/* Just said: it rises into its place (one's own — from where it was typed). */
+.note-row[data-born] .wa-bubble {
+  animation: wa-born var(--dur-3) var(--ease-ios) backwards;
+  transform-origin: 0 100%;
+}
+.note-row[data-born]:not([data-in]) .wa-bubble {
+  transform-origin: 100% 100%;
+}
+@keyframes wa-born {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.94);
+  }
+}
+
+/* The words. */
+.wa-bubble .note-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wa-bubble .note-text a {
+  color: var(--wa-link);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.wa-bubble code {
+  font-family: ui-monospace, 'SF Mono', Consolas, monospace;
+  font-size: 0.92em;
+}
+.wa-chat .wa-foot {
+  position: relative;
+  float: right;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 7px -3px -4px 10px;
+  color: var(--wa-meta);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  white-space: nowrap;
+  opacity: 1;
+}
+html.desk .wa-chat .wa-foot {
+  margin-top: 5px;
+}
+.wa-chat .note-row:not([data-in]) .wa-foot {
+  color: var(--wa-meta-out);
+}
+.wa-chat .wa-foot .wa-ticks {
+  color: inherit;
+}
+.wa-ticks[data-state='read'],
+.wa-chat .wa-foot .wa-ticks[data-state='read'] {
+  color: var(--wa-read);
+}
+.wa-chat .wa-foot .wa-ticks[data-state='failed'] {
+  color: var(--mantine-color-red-6);
+}
+.wa-star {
+  font-size: 10px;
+}
+.wa-edited {
+  margin-right: 2px;
+}
+/* One to three emoji and nothing else: as large as a word said aloud, no bubble round them. */
+.note-row .wa-bubble[data-emoji] {
+  padding: 0 2px;
+  background: none;
+  box-shadow: none;
+}
+.wa-bubble[data-emoji]::after {
+  display: none;
+}
+.wa-bubble[data-emoji] .note-text {
+  display: block;
+  font-size: 40px;
+  line-height: 48px;
+  letter-spacing: 0.02em;
+}
+.wa-bubble[data-emoji='1'] .note-text {
+  font-size: 52px;
+  line-height: 60px;
+}
+.wa-chat .wa-bubble:is([data-emoji], [data-sticker]) > .wa-foot {
+  margin: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--wa-day-bg);
+  box-shadow: var(--wa-shadow);
+  color: var(--wa-day-ink);
+}
+
+/* In a group: who wrote it, in their own colour. Forwarded. */
+.wa-chat .wa-author {
+  display: block;
+  margin: 0 0 1px;
+  overflow: hidden;
+  color: var(--ac);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-mantine-color-scheme='dark'] .wa-chat .wa-author {
+  color: color-mix(in srgb, var(--ac) 58%, white);
+}
+.wa-fwd {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 2px;
+  color: var(--wa-meta);
+  font-size: 12px;
+  line-height: 16px;
+}
+.note-row:not([data-in]) .wa-fwd {
+  color: var(--wa-meta-out);
+}
+
+/* The message answered (in a bubble, and over the field): a bar of its writer's colour, who, a line or two of it, its picture. */
+.wa-quote,
+.wa-replying-body {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 10px;
+  background: var(--wa-quote-bg-out);
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+}
+.wa-quote {
+  width: calc(100% + 7px);
+  min-width: min(180px, 52vw);
+  margin: 0 -3px 5px -4px;
+  cursor: pointer;
+}
+.note-row[data-in] .wa-quote,
+.wa-replying-body {
+  background: var(--wa-quote-bg-in);
+}
+.wa-quote::before,
+.wa-replying-body::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--qc);
+}
+.wa-quote-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 6px 10px 7px 14px;
+}
+.wa-quote-who {
+  display: block;
+  overflow: hidden;
+  color: var(--qc);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-mantine-color-scheme='dark'] .wa-quote-who {
+  color: color-mix(in srgb, var(--qc) 62%, white);
+}
+.wa-quote-line {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--wa-meta);
+  font-size: 13px;
+  line-height: 17px;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.note-row:not([data-in]) .wa-quote-line {
+  color: var(--wa-meta-out);
+}
+.wa-quote :is(.wa-quote-who, .wa-quote-line) svg,
+.wa-replying-body svg {
+  vertical-align: -2px;
+}
+.wa-quote-thumb {
+  flex: none;
+  align-self: stretch;
+  width: 50px;
+  min-height: 46px;
+  object-fit: cover;
+}
+
+/* A photo, a video: the picture fills the bubble (a thin edge of it around); without words the time is over its corner. Its
+   words wrap under it — the bubble is the picture's width. */
+.wa-bubble[data-media] {
+  display: block;
+  width: min-content;
+  padding: 3px;
+}
+.wa-bubble[data-media] > .wa-author,
+.wa-bubble[data-media] > .wa-fwd {
+  margin: 0;
+  padding: 3px 8px 2px;
+}
+.wa-bubble[data-media] > .wa-quote {
+  width: 100%;
+  margin: 0 0 3px;
+  border-radius: calc(var(--wa-round) - 3px);
+}
+.wa-bubble[data-media][data-words] {
+  display: flow-root;
+  padding: 3px 10px 7px 11px;
+}
+.wa-bubble[data-media][data-words] > :is(.wa-pic, .wa-quote) {
+  max-width: calc(100% + 15px);
+  margin: 0 -7px 6px -8px;
+}
+.wa-bubble[data-media][data-words] > .wa-quote {
+  width: calc(100% + 15px);
+  margin-bottom: 3px;
+}
+.wa-bubble[data-media][data-words] > :is(.wa-author, .wa-fwd) {
+  padding-inline: 0;
+}
+.wa-pic {
+  position: relative;
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: calc(var(--wa-round) - 3px);
+  background: var(--wa-doc-bg);
+  cursor: zoom-in;
+  -webkit-touch-callout: none;
+}
+.wa-pic img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.wa-pic-thumb {
+  filter: blur(10px);
+  transform: scale(1.1);
+}
+/* (WhatsApp sent no small picture of it: a photo’s sign while it comes, not an empty block.) */
+.wa-pic-mark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  margin: -17px 0 0 -17px;
+  color: var(--wa-meta);
+  opacity: 0.6;
+}
+.wa-pic-full {
+  opacity: 0;
+  transition: opacity var(--dur-2) ease;
+}
+.wa-pic-full[data-shown] {
+  opacity: 1;
+}
+.wa-pic-gone {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 6px 10px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 13px;
+  line-height: 17px;
+  text-align: left;
+}
+.wa-pic-open {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: inherit;
+  -webkit-touch-callout: none;
+}
+.wa-film {
+  cursor: pointer;
+}
+/* (A shade under the time and the length, only where they stand.) */
+.wa-bubble[data-bare]:not([data-sticker]) > .wa-pic::after,
+.wa-album-grid::after,
+.wa-film::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 44px;
+  background: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.42));
+  pointer-events: none;
+}
+.wa-chat .wa-bubble[data-bare]:not([data-sticker]) > .wa-foot {
+  position: absolute;
+  right: 12px;
+  bottom: 9px;
+  z-index: 2;
+  float: none;
+  margin: 0;
+  color: #fff;
+  pointer-events: none;
+}
+.wa-chat .wa-bubble[data-bare]:not([data-sticker]) > .wa-foot .wa-ticks[data-state='read'] {
+  color: #7cd4ff;
+}
+.wa-bubble[data-sticker],
+.wa-bubble[data-sticker] > .wa-pic {
+  background: none !important;
+  box-shadow: none;
+}
+.wa-bubble[data-sticker]::after {
+  display: none;
+}
+.wa-bubble[data-sticker] > .wa-pic {
+  width: 148px !important;
+  border-radius: 0;
+}
+.wa-bubble[data-sticker] > .wa-pic img {
+  object-fit: contain;
+}
+.wa-pic-progress {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+}
+.wa-chat .wa-film .note-video-play {
+  z-index: 1;
+  pointer-events: none;
+}
+/* The video's own line over its corner: how long, «Текст». */
+.wa-film-line {
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #fff;
+  font-size: 12px;
+  line-height: 16px;
+  pointer-events: none;
+}
+.wa-film-line > .wa-extra-ask {
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  pointer-events: auto;
+}
+
+/* Photos in a row: one block. */
+.wa-bubble.wa-album {
+  width: auto;
+}
+.wa-album-grid {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  width: min(304px, 76vw);
+  overflow: hidden;
+  border-radius: calc(var(--wa-round) - 3px);
+}
+.wa-album-grid[data-n='2'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  aspect-ratio: 1.5;
+}
+.wa-album-grid[data-n='3'] {
+  grid-template: repeat(2, minmax(0, 1fr)) / minmax(0, 1.9fr) minmax(0, 1fr);
+  aspect-ratio: 1.3;
+}
+.wa-album-grid[data-n='3'] > :first-child {
+  grid-row: 1 / 3;
+}
+.wa-album-grid[data-n='4'] {
+  grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+  aspect-ratio: 1;
+}
+.wa-cell {
+  height: 100%;
+  border-radius: 3px;
+}
+.wa-cell[data-flash] {
+  outline: 3px solid var(--wa-accent);
+  outline-offset: -3px;
+}
+.wa-cell-film {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 8px 1px 5px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 12px;
+  line-height: 18px;
+  pointer-events: none;
+}
+.wa-cell-film svg {
+  width: 13px;
+  height: 13px;
+}
+.wa-cell-more {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  pointer-events: none;
+}
+.wa-cell-react {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--wa-in);
+  font-size: 13px;
+  line-height: 18px;
+  pointer-events: none;
+}
+.wa-cell > .wa-check {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  border-color: #fff;
+  background: rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+}
+.wa-cell[data-selected] > .wa-check {
+  border-color: var(--wa-accent);
+  background: var(--wa-accent);
+}
+
+/* A file going up: a ring of how much went, «×» in it. */
+.wa-progress {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(11, 20, 26, 0.55);
+  color: #fff;
+  cursor: pointer;
+}
+.wa-progress svg:first-of-type {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.wa-progress-track,
+.wa-progress-bar {
+  fill: none;
+  stroke-width: 3;
+}
+.wa-progress-track {
+  stroke: rgba(255, 255, 255, 0.25);
+}
+.wa-progress-bar {
+  stroke: #fff;
+  stroke-linecap: round;
+  transition: stroke-dashoffset var(--dur-2) linear;
+}
+.wa-progress[data-spin] svg:first-of-type {
+  animation: wa-spin 1s linear infinite;
+}
+@keyframes wa-spin {
+  to {
+    transform: rotate(270deg);
+  }
+}
+.wa-doc .wa-progress,
+.wa-voice .wa-progress {
+  background: none;
+  color: var(--wa-meta);
+}
+.wa-doc .wa-progress-track,
+.wa-voice .wa-progress-track {
+  stroke: color-mix(in srgb, var(--wa-ink) 14%, transparent);
+}
+.wa-doc .wa-progress-bar,
+.wa-voice .wa-progress-bar {
+  stroke: var(--wa-voice);
+}
+
+/* A document: its first page (when WhatsApp sent it), its sign, its name; its size in the time's line. */
+.wa-doc {
+  position: relative;
+  width: min(274px, 70vw);
+  margin: 0 -4px 5px -5px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--wa-doc-bg);
+}
+.wa-doc-page {
+  display: block;
+  height: 112px;
+  overflow: hidden;
+  background: #fff;
+}
+.wa-doc-page img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+.wa-doc-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 7px 12px 7px 10px;
+}
+.wa-doc-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 38px;
+  border-radius: 7px;
+  background: #7b8791;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.wa-doc-icon[data-ext='pdf'] {
+  background: #e2483d;
+}
+.wa-doc-icon:is([data-ext='doc'], [data-ext='docx']) {
+  background: #2f6fd0;
+}
+.wa-doc-icon:is([data-ext='xls'], [data-ext='xlsx'], [data-ext='csv']) {
+  background: #218a52;
+}
+.wa-doc-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.wa-doc-name {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 19px;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+html.desk .wa-doc-name {
+  font-size: 14px;
+  line-height: 18px;
+}
+.wa-doc-get {
+  flex: none;
+  color: var(--wa-meta);
+}
+.wa-doc-meta {
+  color: var(--wa-meta);
+  font-size: 12px;
+  line-height: 16px;
+}
+.note-row:not([data-in]) .wa-doc-meta {
+  color: var(--wa-meta-out);
+}
+.wa-bubble > .wa-doc-meta {
+  float: left;
+  margin-top: 1px;
+}
+.wa-chat .wa-bubble[data-kind='file']:not([data-words]) > .wa-foot {
+  margin-top: 2px;
+}
+.wa-doc-body {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+/* A voice message: ▶ in a circle, the recording's bars with the place on them, the speed or the microphone; under the bars — how
+   long, «Текст», the time and the ticks, all on one line. */
+.note-voice.wa-voice {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 34px;
+  grid-template-areas:
+    'play wave side'
+    'play line line';
+  column-gap: 10px;
+  align-items: center;
+  width: min(264px, 68vw);
+  margin: 1px 0 -2px;
+  padding: 0;
+}
+.wa-voice > .wa-sound-play,
+.wa-voice > .wa-progress {
+  grid-area: play;
+  align-self: center;
+}
+.wa-sound-play {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--wa-voice);
+  color: #fff;
+  cursor: pointer;
+}
+.wa-sound-play::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.note-voice.wa-voice .note-play {
+  color: #fff;
+}
+[data-mantine-color-scheme='dark'] .note-voice.wa-voice .note-play {
+  color: #08130c;
+}
+.wa-voice .voice-wave {
+  height: 30px;
+}
+.wa-voice .voice-bars {
+  inset: 0;
+}
+.wa-voice .voice-bars > i {
+  width: 2.5px;
+  height: calc(3px + var(--h, 0.12) * 21px);
+  background: color-mix(in srgb, var(--wa-ink) 24%, transparent);
+}
+.wa-voice .voice-played > i,
+.wa-voice .voice-dot {
+  background: var(--wa-voice);
+}
+.wa-voice .voice-dot-rail {
+  inset: 0;
+}
+.wa-voice .voice-dot {
+  left: -6px;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  box-shadow: none;
+}
+.wa-voice[data-failed] .voice-wave {
+  opacity: 0.4;
+}
+.wa-voice .voice-mic {
+  width: 34px;
+  height: 30px;
+  background: none;
+  color: var(--wa-meta);
+}
+.note-row:not([data-in]) .wa-voice .voice-mic {
+  color: var(--wa-meta-out);
+}
+.wa-voice .voice-rate {
+  min-width: 34px;
+  height: 24px;
+  padding: 0 5px;
+  background: color-mix(in srgb, var(--wa-ink) 9%, transparent);
+  color: var(--wa-ink);
+  font-size: 12px;
+}
+.wa-voice-line {
+  grid-area: line;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 20px;
+}
+.wa-voice .voice-len {
+  color: var(--wa-meta);
+  font-size: 12px;
+  line-height: 16px;
+  opacity: 1;
+}
+.note-row:not([data-in]) .wa-voice .voice-len {
+  color: var(--wa-meta-out);
+}
+.wa-chat .wa-voice-line > .wa-foot {
+  float: none;
+  margin: 0 -3px 0 auto;
+}
+
+/* «Текст», «Перевести»: a quiet word to press, in the line it is about. */
+.wa-extra-ask {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--wa-ink) 7%, transparent);
+  color: var(--wa-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  line-height: 16px;
+  cursor: pointer;
+}
+.wa-extra-ask::before {
+  content: '';
+  position: absolute;
+  inset: -12px -8px;
+}
+.wa-bubble > .wa-extra-ask {
+  display: flex;
+  width: max-content;
+  height: 24px;
+  margin: 5px 0 2px -2px;
+  padding: 0 10px;
+}
+.wa-extra {
+  display: block;
+  clear: both;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--wa-ink) 10%, transparent);
+  color: var(--wa-ink);
+  font-size: 15px;
+  line-height: 20px;
+  white-space: pre-wrap;
+}
+html.desk .wa-extra {
+  font-size: 14px;
+  line-height: 19px;
+}
+.wa-extra[data-wa-extra='busy'],
+.wa-extra[data-wa-extra='failed'] {
+  color: var(--wa-meta);
+  font-size: 13px;
+}
+.wa-extra-also {
+  display: block;
+  margin-top: 4px;
+  color: var(--wa-meta);
+}
+html.desk .wa-bubble:is([data-kind='voice'], [data-kind='audio']) > .wa-extra {
+  max-width: 420px;
+}
+
+/* A place: a small drawn map, the pin, its name. */
+.wa-place {
+  display: block;
+  width: min(276px, 71vw);
+  margin: -2px -6px 4px -7px;
+  color: inherit;
+  text-decoration: none;
+}
+.wa-place-map {
+  position: relative;
+  display: block;
+  height: 116px;
+  overflow: hidden;
+  border-radius: calc(var(--wa-round) - 4px);
+  background: #e9e6df;
+}
+.wa-place-map > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.wa-map-park {
+  fill: #cfe3c4;
+}
+.wa-map-water {
+  fill: #b9dcf0;
+}
+.wa-map-road {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 7;
+}
+.wa-map-way {
+  fill: none;
+  stroke: #f5d98a;
+  stroke-width: 5;
+}
+[data-mantine-color-scheme='dark'] .wa-place-map {
+  background: #34363a;
+}
+[data-mantine-color-scheme='dark'] .wa-map-park {
+  fill: #2f4434;
+}
+[data-mantine-color-scheme='dark'] .wa-map-water {
+  fill: #27404f;
+}
+[data-mantine-color-scheme='dark'] .wa-map-road {
+  stroke: #4a4d52;
+}
+[data-mantine-color-scheme='dark'] .wa-map-way {
+  stroke: #7a6a3c;
+}
+.wa-place-pin {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  margin: -32px 0 0 -17px;
+  color: #e2483d;
+  line-height: 0;
+}
+.wa-place-name {
+  display: block;
+  padding: 7px 7px 0;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+}
+
+/* (A place's name, a call, a person: the time beside them, not on a line of its own.) */
+.wa-place-name,
+.wa-call,
+.wa-person {
+  padding-right: 64px !important;
+}
+.wa-chat .wa-bubble:is([data-kind='place'], [data-kind='call'], [data-kind='card']) > .wa-foot {
+  margin-top: -16px;
+}
+/* A call, a person's card. */
+.wa-call,
+.wa-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: min(200px, 54vw);
+  padding: 3px 6px 2px 0;
+}
+.wa-call-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--wa-ink) 8%, transparent);
+  color: var(--wa-ink);
+}
+.wa-call-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 500;
+}
+.wa-call-text svg {
+  color: var(--wa-accent-ink);
+}
+.wa-person {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.wa-person-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.wa-person-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-card-phone {
+  color: var(--wa-meta);
+  font-size: 13px;
+  line-height: 17px;
+}
+.wa-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wa-line svg {
+  flex: none;
+}
+.wa-dim {
+  color: var(--wa-meta);
+  font-size: 15px;
+}
+
+/* A link's card. */
+.wa-link-card {
+  display: flex;
+  margin: 0 -4px 6px -5px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--wa-doc-bg);
+  color: inherit;
+  text-decoration: none;
+}
+.wa-link-pic {
+  flex: none;
+  width: 76px;
+  min-height: 76px;
+  object-fit: cover;
+}
+.wa-link-words {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  padding: 8px 12px;
+}
+.wa-link-title,
+.wa-link-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.wa-link-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.wa-link-desc,
+.wa-link-host {
+  color: var(--wa-meta);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* Reactions: small pills on the bubble's lower edge; one's own — a shade greener. */
+.wa-reacts {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin: -7px 10px 3px;
+}
+.note-row:not([data-in]) .wa-reacts {
+  justify-content: flex-end;
+}
+.wa-react-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 26px;
+  padding: 0 7px;
+  border: 2px solid var(--wa-wall-bg);
+  border-radius: 999px;
+  background: var(--wa-in);
+  color: var(--wa-ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.wa-react-chip[data-mine] {
+  background: color-mix(in srgb, var(--wa-accent) 22%, var(--wa-in));
+}
+.wa-react-n {
+  color: var(--wa-meta);
+  font-size: 12px;
+  font-weight: 600;
+}
+/* The six to choose from: over a lifted message on a phone, beside the bubble under a PC's pointer. */
+.wa-react-bar {
+  display: inline-flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--wa-menu-bg);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.2), 0 0 0 0.5px var(--wa-menu-line);
+}
+.wa-react-pick {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform var(--dur-1) var(--spring);
+}
+.wa-react-pick:active {
+  transform: scale(0.88);
+}
+@media (hover: hover) {
+  .wa-react-pick:hover {
+    transform: scale(1.18);
+  }
+}
+.wa-react-pick[data-on] {
+  background: color-mix(in srgb, var(--wa-accent) 24%, transparent);
+}
+.wa-react-at {
+  position: absolute;
+  top: 50%;
+  right: -40px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  transform: translateY(-50%);
+}
+.note-row:not([data-in]) .wa-react-at {
+  right: auto;
+  left: -40px;
+  flex-direction: row-reverse;
+}
+.wa-react-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--wa-in);
+  box-shadow: var(--wa-shadow);
+  color: var(--wa-meta);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+@media (hover: hover) {
+  .note-row:hover .wa-react-btn {
+    opacity: 1;
+  }
+}
+.wa-react-at[data-open] .wa-react-btn,
+.wa-react-btn:focus-visible {
+  opacity: 1;
+}
+.wa-react-at .wa-react-bar {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  white-space: nowrap;
+}
+.note-row[data-in] .wa-react-at .wa-react-bar {
+  left: 0;
+}
+.note-row:not([data-in]) .wa-react-at .wa-react-bar {
+  right: 0;
+}
+
+/* Messages picked: a tick on each; what is picked — a band of the accent over the row. */
+.wa-chat .note-row[data-selecting] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 1px 0 1px 10px;
+  cursor: pointer;
+}
+.wa-chat .note-row[data-selecting] > .wa-face {
+  display: none;
+}
+.wa-chat .note-row[data-selecting] > .note-swipe {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.wa-chat .note-row[data-selecting]:not([data-in]) > .note-swipe {
+  margin-left: auto;
+}
+.wa-chat .note-row[data-selected] {
+  background: color-mix(in srgb, var(--wa-accent) 14%, transparent);
+}
+.wa-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--wa-meta);
+  border-radius: 50%;
+  color: #fff;
+}
+.note-row[data-selected] > .wa-check {
+  border-color: var(--wa-accent);
+  background: var(--wa-accent);
+}
+
+/* Not on WhatsApp yet: «В очереди» / «Проверяем отправку»; not sent — why, «Повторить», «Удалить». */
+.wa-state-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 4px 2px 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--wa-day-bg);
+  box-shadow: var(--wa-shadow);
+  color: var(--wa-day-ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+.wa-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 7px 6px 2px 12px;
+  border-radius: 14px;
+  background: var(--wa-day-bg);
+  box-shadow: var(--wa-shadow);
+  color: var(--mantine-color-red-7);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 17px;
+}
+[data-mantine-color-scheme='dark'] .wa-failed {
+  color: var(--mantine-color-red-4);
+}
+.wa-failed-why {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  padding-right: 6px;
+}
+.wa-failed-why svg {
+  flex: none;
+  margin-top: 1px;
+}
+.wa-failed-acts {
+  display: flex;
+  gap: 2px;
+}
+.wa-failed-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--wa-accent-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wa-failed-btn[data-red] {
+  color: var(--mantine-color-red-6);
+}
+.wa-empty-chat {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--wa-day-bg);
+  box-shadow: var(--wa-shadow);
+  color: var(--wa-day-ink);
+  font-size: 15px;
+}
+
+/* ================= 3. The chat's bar and the field ================= */
+
+/* How many other chats wait: WhatsApp's green number on the way back to them. */
+.wa-back-n {
+  align-self: flex-start;
+  min-width: 18px;
+  height: 18px;
+  margin: -1px -2px 0 -18px;
+  padding: 0 5px;
+  border: 1.5px solid var(--wa-bar);
+  border-radius: 999px;
+  background: var(--wa-badge);
+  color: var(--wa-badge-ink);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+  pointer-events: none;
+}
+.wa-head-line[data-live] {
+  color: var(--wa-accent-ink);
+  font-weight: 500;
+}
+.wa-bottom {
+  position: relative;
+}
+.wa-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wa-input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+.wa-icon-btn {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--wa-icon);
+  cursor: pointer;
+}
+.wa-icon-btn[data-red] {
+  color: var(--mantine-color-red-6);
+}
+.wa-icon-btn[hidden] {
+  display: none;
+}
+/* The field: one capsule — what is being answered at its top, the words under it, «Ответ как я» in its corner while it is empty. */
+.wa-input {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  margin: 2px 4px;
+  border: 0.5px solid var(--wa-field-line);
+  border-radius: 19px;
+  background: var(--wa-field);
+}
+.wa-input .mantine-Input-wrapper {
+  --input-bg: transparent !important;
+  --input-bd: transparent !important;
+  --input-bd-focus: transparent !important;
+}
+.wa-input .mantine-Textarea-input {
+  min-height: 35px;
+  padding: 7px 14px !important;
+  border: 0 !important;
+  border-radius: 18px !important;
+  background: none !important;
+  color: var(--wa-ink);
+  font-size: 17px;
+  line-height: 21px;
+  letter-spacing: -0.015em;
+  scrollbar-width: none;
+}
+html.desk .wa-input .mantine-Textarea-input {
+  font-size: 15px;
+  letter-spacing: -0.005em;
+}
+.wa-input[data-mine-btn] .mantine-Textarea-input {
+  padding-right: 44px !important;
+}
+.wa-input > .wa-mine-btn {
+  right: 2px;
+  bottom: -1px;
+}
+.wa-replying {
+  display: flex;
+  align-items: center;
+  animation: mg-rise-in var(--dur-2) var(--ease-out) both;
+}
+.wa-input > .wa-replying {
+  padding: 5px 0 1px 5px;
+}
+.wa-composer > .wa-replying {
+  margin: 0 4px;
+  padding: 5px 0 5px 5px;
+  border-radius: 16px;
+  background: var(--wa-field);
+}
+.wa-replying-body {
+  flex: 1;
+  border-radius: 14px;
+}
+.wa-replying-body .wa-quote-text {
+  padding: 5px 10px 6px 14px;
+}
+.wa-replying-body .wa-quote-line {
+  -webkit-line-clamp: 1;
+}
+.wa-replying-body .wa-quote-thumb {
+  width: 44px;
+  min-height: 44px;
+  max-height: 46px;
+}
+.wa-replying > .wa-icon-btn {
+  color: var(--wa-meta);
+}
+.wa-send-btn {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin: 2px 3px 2px 1px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--wa-send);
+  color: #fff;
+  cursor: pointer;
+  animation: mg-pop var(--dur-2) var(--ease-out) both;
+}
+[data-mantine-color-scheme='dark'] .wa-send-btn {
+  color: #08130c;
+}
+.wa-send-btn::after {
+  content: '';
+  position: absolute;
+  inset: -5px -4px;
+}
+.wa-send-btn:disabled {
+  opacity: 0.45;
+}
+.wa-send-btn > svg {
+  margin-left: 1px;
+}
+.wa-mic-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.wa-bottom .wa-mic {
+  width: 40px;
+  height: 40px;
+  background: none;
+  box-shadow: none;
+  color: var(--wa-icon);
+}
+/* Held: it grows from where the finger is — up and in, never over the screen's edge. */
+.wa-bottom .wa-mic[data-rec] {
+  background: var(--wa-send) !important;
+  box-shadow: none;
+  color: #fff;
+  transform: translate3d(-8px, -10px, 0) scale(1.6);
+}
+.wa-lock {
+  position: absolute;
+  bottom: calc(100% + 38px);
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 40px;
+  height: 70px;
+  margin-left: -28px;
+  border-radius: 20px;
+  background: var(--wa-in);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
+  color: var(--wa-meta);
+  animation: mg-rise-in var(--dur-2) var(--ease-out) both;
+}
+.wa-bottom .wa-rec {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 40px;
+  margin-right: 26px;
+  padding: 0 4px 0 12px;
+  overflow: hidden;
+  color: var(--wa-ink);
+}
+.wa-bottom .wa-rec-time {
+  font-size: 17px;
+  font-weight: 400;
+}
+.wa-bottom .wa-rec-cancel {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 auto;
+  color: var(--wa-meta);
+  font-size: 15px;
+  white-space: nowrap;
+}
+/* Locked: the seconds and the signal over 🗑 · ■ · «Текстом» · ➤. */
+.wa-rec-locked {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 2px 0;
+}
+.wa-rec-locked-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 0 10px;
+  color: var(--wa-ink);
+}
+.wa-rec-locked-top .wa-rec-time {
+  min-width: 44px;
+}
+.wa-live {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  height: 28px;
+  min-width: 0;
+}
+.wa-live > i {
+  display: block;
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--wa-voice);
+  transform: scaleY(0.06);
+  transition: transform 90ms linear;
+}
+.wa-rec-locked-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+.wa-rec-stop {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 2px solid var(--mantine-color-red-6);
+  border-radius: 50%;
+  background: none;
+  color: var(--mantine-color-red-6);
+  cursor: pointer;
+}
+.wa-rec-stop:disabled {
+  opacity: 0.4;
+}
+.wa-as-text {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--wa-field);
+  color: var(--wa-ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wa-as-text:disabled {
+  opacity: 0.55;
+}
+/* A recording stopped before it went: listened to, sent, written as words, thrown away. */
+.wa-voice-review {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wa-voice-review-note {
+  padding: 0 12px;
+  color: var(--mantine-color-orange-7);
+  font-size: 13px;
+}
+.wa-voice-review-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.wa-voice-review-player {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  min-width: 0;
+  padding: 5px 10px 5px 6px;
+  border-radius: 24px;
+  background: var(--wa-field);
+  color: var(--wa-ink);
+}
+.wa-voice-review-player .note-voice.wa-voice {
+  width: 100%;
+  margin: 0;
+}
+.wa-voice-review-player .wa-voice .voice-wave {
+  height: 26px;
+}
+.wa-voice-review-player .wa-voice-line {
+  min-height: 14px;
+}
+/* A word over the field: how to record, the microphone not given, a recording interrupted; files kept, not sent. */
+.wa-mic-note,
+.wa-kept-files {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 4px;
+}
+.wa-mic-note {
+  padding: 8px 8px 8px 14px;
+  border-radius: 16px;
+  background: var(--wa-field);
+  color: var(--wa-ink);
+  font-size: 13px;
+  line-height: 17px;
+  animation: mg-rise-in var(--dur-2) var(--ease-out) both;
+}
+.wa-mic-note-btn {
+  flex: none;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--wa-accent-ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wa-kept-open {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--wa-field);
+  color: var(--wa-ink);
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+/* «Ответ как я»: his bubbles as they would stand in the chat. */
+.wa-mine {
+  border-radius: 19px;
+}
+.wa-mine-bubble {
+  padding: 6px 11px 7px;
+  border-radius: 16px;
+  box-shadow: none;
+}
+[data-mantine-color-scheme='dark'] .wa-mine-send {
+  color: #08130c;
+}
+/* The way down: a round button with how many came meanwhile. */
+.wa-jump {
+  position: absolute;
+  right: 6px;
+  bottom: calc(100% + 14px);
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--wa-in);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 4px 14px rgba(0, 0, 0, 0.14);
+  color: var(--wa-icon);
+  cursor: pointer;
+  animation: mg-pop var(--dur-2) var(--ease-out) both;
+}
+html.desk .wa-jump {
+  right: 16px;
+  bottom: calc(100% + 18px);
+}
+.wa-jump > .wa-badge {
+  position: absolute;
+  top: -6px;
+  right: -3px;
+  min-width: 20px;
+  height: 20px;
+  background: var(--wa-badge);
+  color: var(--wa-badge-ink);
+  font-size: 12px;
+}
+/* Messages picked: what can be done with them, in the field's place. */
+.wa-select-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 52px;
+  padding: 0 2px;
+}
+.wa-select-n {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-select-act {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 62px;
+  min-height: 48px;
+  padding: 4px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--wa-ink);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.wa-select-act[data-red] {
+  color: var(--mantine-color-red-6);
+}
+
+/* ================= 4. A message lifted with its menu (a phone's long press) ================= */
+
+.wa-focus {
+  position: fixed;
+  inset: 0;
+  z-index: 410; /* (over the notes at the bottom — 400: one of them lay on the menu's last lines) */
+  -webkit-user-select: none;
+  user-select: none;
+}
+.wa-focus-shade {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 16, 17, 0.42);
+  animation: mg-fade-in var(--dur-2) ease both;
+}
+[data-mantine-color-scheme='dark'] .wa-focus-shade {
+  background: rgba(0, 0, 0, 0.62);
+}
+.wa-chat.wa-focus-msg[style*='max-height'] {
+  overflow: hidden;
+}
+.wa-chat.wa-focus-msg {
+  position: absolute;
+  pointer-events: none;
+  animation: wa-lift var(--dur-3) var(--ease-ios) both;
+}
+.wa-chat.wa-focus-msg .note-row {
+  margin: 0;
+}
+@keyframes wa-lift {
+  from {
+    transform: translateY(calc(-1 * var(--shift, 0px)));
+  }
+  to {
+    transform: none;
+  }
+}
+.wa-focus-react {
+  position: absolute;
+  transform-origin: 0 100%;
+  animation: wa-menu-in var(--dur-3) var(--spring) both;
+}
+.wa-focus-react[data-me] {
+  transform-origin: 100% 100%;
+}
+.wa-focus-menu {
+  position: absolute;
+  width: min(292px, calc(100vw - 24px));
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--wa-menu-bg);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.24);
+  transform-origin: top left;
+  animation: wa-menu-in var(--dur-3) var(--spring) both;
+}
+.wa-focus-menu[data-me] {
+  transform-origin: top right;
+}
+@keyframes wa-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+/* What is done every day: a sign with its word, side by side. */
+.wa-focus-quick {
+  display: grid;
+  padding: 6px;
+  border-bottom: 0.5px solid var(--wa-menu-line);
+}
+.wa-focus-act {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 58px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--mantine-color-text);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+}
+.wa-focus-act > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-focus-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: var(--mantine-color-text);
+  font: inherit;
+  font-size: 16px;
+  letter-spacing: -0.015em;
+  text-align: left;
+  cursor: pointer;
+}
+.wa-focus-item + .wa-focus-item {
+  box-shadow: inset 0 0.5px 0 var(--wa-menu-line);
+}
+.wa-focus-item:active,
+.wa-focus-act:active {
+  background: var(--app-press);
+}
+.wa-focus-item[data-red] {
+  color: var(--mantine-color-red-6);
+}
+
+/* ================= 5. Files before they go — a phone's whole screen ================= */
+
+.wa-send {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--vv-top, 0px);
+  z-index: 410;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  height: var(--vv-h, 100%);
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  background: #000;
+  color: #fff;
+  -webkit-user-select: none;
+  user-select: none;
+  animation: wa-send-in var(--dur-3) var(--ease-ios) both;
+}
+html.kb .wa-send {
+  padding-bottom: 0;
+}
+@keyframes wa-send-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 24px, 0);
+  }
+}
+.wa-send-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 60px;
+  padding: 8px 12px;
+}
+.wa-send-tools {
+  display: flex;
+  gap: 8px;
+}
+.wa-send-pager {
+  display: flex;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.wa-send-pager::-webkit-scrollbar {
+  display: none;
+}
+.wa-send-page {
+  display: grid;
+  flex: 0 0 100%;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  min-width: 0;
+  scroll-snap-align: center;
+}
+.wa-send-page > :is(img, video) {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.wa-send-doc {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 80%;
+  color: rgba(255, 255, 255, 0.72);
+  text-align: center;
+}
+.wa-send-doc .wa-doc-name {
+  color: #fff;
+  font-size: 17px;
+  line-height: 22px;
+}
+.wa-send-doc .wa-doc-meta {
+  color: inherit;
+  font-size: 13px;
+}
+.wa-send-doc[data-big] {
+  color: #ff6b61;
+}
+.wa-send-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+}
+.wa-send-big {
+  color: #ff6b61;
+  font-size: 15px;
+  text-align: center;
+}
+.wa-send-strip {
+  display: flex;
+  justify-content: safe center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.wa-send-tile {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  opacity: 0.6;
+  cursor: pointer;
+  transition: opacity var(--dur-1) ease;
+}
+.wa-send-tile[data-on],
+.wa-send-tile[data-more] {
+  opacity: 1;
+}
+.wa-send-tile[data-on]::after,
+.wa-send-tile[data-big]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid #fff;
+  border-radius: 10px;
+}
+.wa-send-tile[data-big]::after {
+  border-color: #ff6b61;
+}
+.wa-send-tile > :is(img, video),
+.wa-files-pick > video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.wa-send-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.wa-send-caption {
+  flex: 1;
+  min-width: 0;
+}
+.wa-send-caption .mantine-Textarea-input {
+  min-height: 44px;
+  padding: 11px 16px !important;
+  border: 0 !important;
+  border-radius: 22px !important;
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: #fff;
+  font-size: 17px;
+  line-height: 22px;
+}
+.wa-send-caption .mantine-Textarea-input::placeholder {
+  color: rgba(255, 255, 255, 0.6);
+}
+.wa-send-row .wa-send-btn {
+  width: 48px;
+  height: 48px;
+  margin: -2px 0;
+}
+.wa-send-n {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #fff;
+  color: #111;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+.wa-send-to {
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.66);
+  font-size: 13px;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html.kb .wa-send :is(.wa-send-to, .wa-send-strip) {
+  display: none;
+}
+.wa-files-view > video {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+/* ================= 6. The chat's card: what it holds (a phone's sheet, a PC's panel) ================= */
+
+.wa-side-part {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* (No debt: nothing said, no empty line of it.) */
+.wa-side-part:empty {
+  display: none;
+}
+html:not(.desk) .wa-side-part {
+  margin-top: 20px;
+}
+.wa-side-head {
+  margin: 0;
+  color: var(--app-label-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.wa-side-search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0 0 12px;
+}
+html.desk .wa-side-search {
+  top: -16px;
+  margin: -16px -16px 0;
+  padding: 12px 16px;
+  background: var(--app-card);
+}
+.wa-side-wait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px 0;
+}
+.wa-side-hint {
+  padding: 8px 4px;
+  text-align: center;
+}
+.wa-side-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+html:not(.desk) .wa-side-part .scroll-tabs[data-segmented] button {
+  padding-inline: 6px;
+  font-size: 14px;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.wa-side-tile {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 10px;
+  background: var(--app-fill);
+  cursor: pointer;
+}
+.wa-side-tile :is(img, video) {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+/* v1.66.2 (feedback #49, «превью фото и видео нормально не отображается»): WhatsApp's small preview blurred at once (when there is
+   one), the file itself over it as it comes; a file WhatsApp no longer has — its mark. */
+.wa-side-tile .wa-side-thumb {
+  filter: blur(6px);
+  transform: scale(1.1);
+}
+.wa-side-tile [data-full] {
+  opacity: 0;
+  transition: opacity var(--dur-2) ease;
+}
+.wa-side-tile [data-full][data-shown] {
+  opacity: 1;
+}
+.wa-side-gone {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--app-label-3);
+}
+.wa-side-play {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+}
+.wa-side-link {
+  overflow-wrap: anywhere;
+}
+.wa-side-ico {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--app-fill);
+  color: var(--app-label-2);
+}
+
+/* ================= 7. Less motion, more contrast ================= */
+
+@media (prefers-reduced-motion: reduce) {
+  .wa-focus-msg,
+  .wa-focus-menu,
+  .wa-focus-react,
+  .wa-send,
+  .wa-send-btn,
+  .wa-jump,
+  .wa-lock,
+  .wa-mic-note,
+  .wa-replying,
+  .note-row[data-born] .wa-bubble,
+  .wa-progress[data-spin] svg {
+    animation: none;
+  }
+  .wa-live > i,
+  .wa-progress-bar {
+    transition: none;
+  }
+}
+@media (prefers-contrast: more) {
+  .wa-bubble {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--wa-ink) 35%, transparent);
+  }
+  .wa-chat .wa-foot,
+  .wa-quote-line,
+  .wa-doc-meta {
+    color: color-mix(in srgb, var(--wa-ink) 80%, transparent);
+  }
+}
