@@ -1857,18 +1857,19 @@ html:not(.desk) .todo-fold-head > .group-title {
 }
 
 /* ---------- Labour price list (v1.66, «Настройки → Оплата труда») ---------- */
-/* Three prices in columns — a sedan · an SUV, pickup or van · a heavy car; the section head says which, over the same columns. */
+/* Four prices in columns — a sedan · an SUV, pickup or van · a truck or bus · a premium car (v1.85); the section head says which, over the same columns. */
 .lr-cols {
   display: grid;
-  grid-template-columns: repeat(3, 48px);
-  column-gap: 4px;
+  grid-template-columns: repeat(4, 46px);
+  column-gap: 2px;
   flex: none;
   text-align: right;
   font-size: 15px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.lr-cols[data-own] {
+.lr-cols[data-own],
+.lr-cols [data-learnt] {
   font-weight: 700;
 }
 .section-head .lr-cols {

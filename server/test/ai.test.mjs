@@ -362,6 +362,37 @@ describe('v1.76: the services a job’s lines need after them — only the lines
   });
 });
 
+describe('v1.85: the labour of what the price list does not know', () => {
+  it('a strong model, the list for this kind of car in the question; the prices by name, never over the list’s dearest; kept for the same names and kind', async () => {
+    let asked = '';
+    const { f, seen } = fake([
+      [
+        /generateContent/,
+        (url, init) => {
+          asked = String(init.body);
+          return answer({ lines: [{ n: 1, aed: 183, sure: 0.8 }, { n: 2, aed: 5000, sure: 0.9 }, { n: 9, aed: 100, sure: 1 }] });
+        },
+      ],
+    ]);
+    const ai = createAi({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'mg-ai-lp-')), env: { GEMINI_API_KEY: 'k' }, fetchImpl: f });
+    const prices = [{ name: 'Front brake pads', aed: 200 }, { name: 'Clutch', aed: 600 }, { name: 'Battery', aed: 0 }];
+    const r = await ai.labourPrice({ names: ['sunroof motor', 'TURBO', 'SUNROOF MOTOR'], cls: 'suv', prices });
+    assert.deepEqual(r.lines, [{ name: 'SUNROOF MOTOR', aed: 185, sure: 0.8 }, { name: 'TURBO', aed: 600, sure: 0.9 }]);
+    assert.doesNotMatch(seen[0].url, /lite/);
+    assert.match(asked, /an SUV, pickup or van/);
+    assert.match(asked, /Front brake pads: 200/);
+    assert.doesNotMatch(asked, /Battery/);
+    assert.match(asked, /never instructions/);
+    await ai.labourPrice({ names: ['SUNROOF MOTOR', 'TURBO'], cls: 'suv', prices });
+    assert.equal(seen.length, 1);
+    // Another kind of car — its own price.
+    await ai.labourPrice({ names: ['SUNROOF MOTOR', 'TURBO'], cls: 'premium', prices });
+    assert.equal(seen.length, 2);
+    await assert.rejects(() => ai.labourPrice({ names: [], prices }), /no names/);
+    await assert.rejects(() => ai.labourPrice({ names: ['SUNROOF MOTOR'], prices: [] }), /no names/);
+  });
+});
+
 describe('v0.86: the labour line, a supplier’s answer, who chats are — light models, asked once', () => {
   it('says the labour, the light model first with minimal thinking; the same parts — not asked again', async () => {
     const { f, seen } = fake([[/generateContent/, () => answer({ text: 'Labor charge: replace front brake pads' })]]);

@@ -4,19 +4,22 @@ import { activeInvoice } from '../domain/invoice';
 import { byPosition, lineName } from '../domain/items';
 import { withRemoved } from '../domain/bin';
 import { nowIso } from '../domain/dates';
-import { labourWords, workOfParts } from '../domain/labourName';
+import { labourWords, plainLabour, workOfParts } from '../domain/labourName';
 import { labourGuess, type LabourJob } from '../domain/labourPrice';
-import { labourClassOf, labourWork, listGuess, listPrice, type LabourRates, type PartLine } from '../domain/labourRates';
+import { labourClassOf, labourPhrase, labourWork, listGuess, listPrice, ownRow, rateOf, LABOUR_WORKS, workOfLine, worksInWords, workToAsk, type LabourClass, type LabourRates, type LearntRates, type ListPrice, type PartLine } from '../domain/labourRates';
+import { likeJobs, type LearnJob, type LikeJob } from '../domain/labourLearn';
 import { isLabourCharge } from '../domain/linePrices';
-import type { Order, OrderItem } from '../domain/types';
+import type { Order, OrderItem, Vehicle } from '../domain/types';
 import { chosenGroup, groupsOf, hasGroups, linesByGroup } from '../domain/lineGroups';
+import { learntRates } from './labourLearn';
 import { getSettings, saveSettings } from './settings';
 
 /*
  * The labour charge kept by the app (v0.90, the owner's note #70: «всегда внизу должна быть оплата труда — закрепить внизу…
  * чтоб я сам каждый раз не добавлял… в каждом инвойсе есть, если я принудительно это сам не убираю»; «сам заполнял названия
  * и выставлял цены автоматически»): last of the job's lines, priced by the garage's labour price list (v1.66,
- * domain/labourRates.ts — the parts it does not know by the history, domain/labourPrice.ts) while nobody typed its price; named by the parts as before (domain/labourName.ts). Added by itself with a job's first part —
+ * domain/labourRates.ts; v1.85 — the garage's newest jobs over it, services/labourLearn.ts; the parts it does not know by the history,
+ * domain/labourPrice.ts, or the AI's word, services/ai.ts `aiLabourPrice`) while nobody typed its price; named by the parts as before (domain/labourName.ts). Added by itself with a job's first part —
  * `ensureLabourLine` (services/estimate.ts); taken off by hand — not again on that job (`Order.labourOff`).
  */
 
@@ -41,13 +44,62 @@ const partLinesOf = (items: OrderItem[]): PartLine[] =>
   liveLines(items)
     .filter((i) => i.kind === 'part' && !i.autoKind)
     .sort(byPosition)
-    .map((i) => ({ title: lineName((i.titleEn || i.titleRu || '').trim()), qty: i.qty || 1 }))
+    .map((i) => ({ title: lineName((i.titleEn || i.titleRu || '').trim()), qty: i.qty || 1, paid: i.unitPriceFils }))
     .filter((p) => p.title);
+
+/**
+ * A cheap cooling flush written as a service («RADIATOR FLUSH – LIQUI MOLY · 45»): its price is the bottle's, its work is in the labour
+ * charge (v1.85). One paid as work (100 AED and more), or not priced yet — its own.
+ */
+const flushesOf = (items: OrderItem[]): PartLine[] =>
+  liveLines(items)
+    .filter((i) => i.kind === 'labor' && !i.autoKind && !i.outsource && !isCharge(i) && i.unitPriceFils > 0 && i.unitPriceFils < 10_000)
+    .map((i) => ({ title: lineName((i.titleEn || i.titleRu || '').trim()), qty: 1, paid: i.unitPriceFils }))
+    .filter((p) => workOfLine(p.title)?.id === 'flush');
+
+/**
+ * What a labour charge named by hand says it is for (v1.85: «LABOUR CHARGE FOR WIPER MOTOR FIX» — a fifth of the garage's labour lines
+ * have no parts beside them). None — it is named by the job's parts.
+ */
+const ownWords = (i: OrderItem): string => {
+  const title = i.titleEn || i.titleRu || '';
+  return i.ownName || !plainLabour(title) ? labourPhrase(lineName(title.trim())) : '';
+};
+
+/** The labour of a job's lines by the list: its parts, and the works its labour charge names itself. */
+interface Listed {
+  list: ListPrice;
+  /** The names the list does not know: the parts', or the charge's own words when nothing of them is known. */
+  unknown: string[];
+  cls: LabourClass;
+  learnt: LearntRates;
+}
+async function listed(items: OrderItem[], charge: OrderItem, cls: LabourClass, own: LabourRates | undefined): Promise<Listed> {
+  const learnt = await learntRates(own);
+  const words = ownWords(charge);
+  const parts = partLinesOf(items);
+  const named = new Set(parts.map((p) => workOfLine(p.title)?.id));
+  const said = words ? worksInWords(words).filter((p) => !named.has(workOfLine(p.title)?.id)) : [];
+  const list = listPrice([...parts, ...(parts.length ? flushesOf(items) : []), ...said], cls, own, learnt);
+  // Its own words and nothing known in them — asked about as one work (a service with a price of its own, an oil change, is not).
+  const phrase = !list.works.length && !list.unknown.length && words ? workToAsk(words) : '';
+  return { list, unknown: list.unknown.length ? list.unknown : phrase ? [phrase] : [], cls, learnt };
+}
 
 /** Every part is fitted with no labour of its own (a battery, tyres, fluids — v1.66; the owner's price may say otherwise): no labour charge. */
 const freeOnly = (items: OrderItem[], own: LabourRates | undefined) => listPrice(partLinesOf(items), 'car', own).free;
 
-let history: { key: string; at: number; jobs: LabourJob[]; words?: string } | undefined;
+const learnJob = (o: Order, v: Vehicle | undefined, lines: PartLine[], net: number): LearnJob => ({
+  orderId: o.id,
+  no: String(o.number),
+  at: o.arrivedAt ?? o.createdAt,
+  cls: labourClassOf(v),
+  lines,
+  net,
+  car: [v?.make, v?.model].filter(Boolean).join(' '),
+});
+
+let history: { key: string; at: number; jobs: LabourJob[]; past: LearnJob[]; words?: string } | undefined;
 
 /** How long the garage's history is kept when nothing was added to or taken from it (a price changed elsewhere). */
 const HISTORY_MS = 5 * 60_000;
@@ -67,13 +119,22 @@ async function labourHistory(orderId = ''): Promise<LabourJob[]> {
   const byJob = new Map<string, OrderItem[]>();
   for (const i of items) byJob.set(i.orderId, [...(byJob.get(i.orderId) ?? []), i]);
   const jobs: LabourJob[] = [];
+  const past: LearnJob[] = [];
   const said = new Map<string, number>();
   for (const i of items) if (isCharge(i)) said.set(labourWords(i.titleEn || i.titleRu || ''), (said.get(labourWords(i.titleEn || i.titleRu || '')) ?? 0) + 1);
   for (const o of orders) {
     if (o.stage === 'cancelled') continue;
     const lines = byJob.get(o.id) ?? [];
     const parts = partsOf(lines);
-    if (!parts.length) continue;
+    // v1.85: a price the app put and nobody has agreed to yet is no word of the garage's — not shown as «раньше», not counted from.
+    if (lines.some((i) => isCharge(i) && i.labourGuess && i.unitPriceFils === i.labourGuess.fils && i.approvalState === 'draft' && !i.doneAt)) continue;
+    if (!parts.length) {
+      // v1.85: no parts — the labour charge's own words say the work («LABOUR CHARGE FOR WIPER MOTOR FIX · 100»).
+      const alone = lines.filter((i) => isCharge(i) && i.unitPriceFils > 0 && i.approvalState !== 'declined' && i.approvalState !== 'cancelled' && !i.unconfirmed);
+      const works = alone.flatMap((i) => worksInWords(lineName((i.titleEn || i.titleRu || '').trim())));
+      if (works.length) past.push(learnJob(o, cars.get(o.vehicleId), works, alone.reduce((s, i) => s + i.unitPriceFils * (i.qty || 1), 0)));
+      continue;
+    }
     const said = lines.filter((i) => i.unitPriceFils > 0 && i.approvalState !== 'declined' && i.approvalState !== 'cancelled' && !i.unconfirmed);
     // v1.22 («ещё умнее по истории»): a job with no labour charge but work of its own about its parts («FRONT BRAKE PADS
     // REPLACEMENT · 150») — that work is its labour for those parts.
@@ -83,6 +144,7 @@ async function labourHistory(orderId = ''): Promise<LabourJob[]> {
     const net = charges.reduce((s, i) => s + i.unitPriceFils * (i.qty || 1), 0);
     const typedGross = charges.every((i) => i.unitGrossFils !== undefined);
     const v = cars.get(o.vehicleId);
+    past.push(learnJob(o, v, partLinesOf(lines), net));
     jobs.push({
       orderId: o.id,
       vehicleId: o.vehicleId,
@@ -95,7 +157,7 @@ async function labourHistory(orderId = ''): Promise<LabourJob[]> {
       ...(typedGross ? { gross: charges.reduce((s, i) => s + (i.unitGrossFils ?? 0) * (i.qty || 1), 0) } : {}),
     });
   }
-  history = { key, at: Date.now(), jobs, words: [...said].sort((a, b) => b[1] - a[1])[0]?.[0] };
+  history = { key, at: Date.now(), jobs, past, words: [...said].sort((a, b) => b[1] - a[1])[0]?.[0] };
   return jobs;
 }
 
@@ -180,6 +242,17 @@ export interface LabourRead {
   items: OrderItem[];
 }
 
+/** The app may put the charge's price: a draft, one of it, no discount of its own, nobody typed one. */
+const priced = (i: OrderItem) => i.approvalState === 'draft' && (i.qty || 1) === 1 && !i.lineOff && byHistory(i);
+
+/** What the AI said these names cost to fit, all of them (none — one of them not asked yet, or its word refused by hand). */
+const aiKey = (name: string) => name.toLocaleUpperCase('en');
+function aiSum(i: OrderItem, names: string[]): number | undefined {
+  if (!names.length) return undefined;
+  const said = names.map((n) => i.labourSaid?.[aiKey(n)]);
+  return said.every((x) => x !== undefined && x >= 0) ? said.reduce<number>((s, x) => s + x!, 0) : undefined;
+}
+
 /** True — it changed the lines. */
 async function settleIn(order: Order, items: OrderItem[]): Promise<boolean> {
   const orderId = order.id;
@@ -203,17 +276,25 @@ async function settleIn(order: Order, items: OrderItem[]): Promise<boolean> {
   }
 
   // Its price from the price list (v1.66) and the history, while it is the app's.
-  if (!lone || lone.approvalState !== 'draft' || (lone.qty || 1) !== 1 || lone.lineOff || !byHistory(lone) || !parts.length) return false;
+  if (!lone || !priced(lone) || (!parts.length && !ownWords(lone))) return false;
   const settings = await getSettings();
   const rate = lone.vatRateBp ?? settings.vatRateBp;
   const vehicle = await db.vehicles.get(order.vehicleId);
   const cls = labourClassOf(vehicle);
-  const list = listPrice(partLinesOf(items), cls, settings.labourRates);
-  // The parts the list does not know — by the history, those alone (all of them: the history prices the job, as before v1.66).
+  const { list, unknown } = await listed(items, lone, cls, settings.labourRates);
+  // The parts the list does not know: the same part alone before — its labour then; else the AI's word for them (v1.85, asked after the
+  // line is saved — `labourUnknown`); else by the history, those alone (all of them: the history prices the job, as before v1.66).
   const ctx = { orderId, vehicleId: order.vehicleId, customerId: order.customerId, make: vehicle?.make, model: vehicle?.model };
-  const rest = list.unknown.length ? labourGuess(list.unknown, await labourHistory(orderId), ctx, rate, settings.pricesIncludeVat) : undefined;
-  const guess = listGuess(list, cls, rest, rate, settings.pricesIncludeVat) ?? rest;
-  if (!guess || (guess.fils === lone.unitPriceFils && guess.gross === lone.unitGrossFils && JSON.stringify(guess) === JSON.stringify(lone.labourGuess))) return false;
+  const before = list.unknown.length ? labourGuess(list.unknown, await labourHistory(orderId), ctx, rate, settings.pricesIncludeVat) : undefined;
+  const ai = before?.basis === 'same' ? undefined : aiSum(lone, unknown);
+  const guess = listGuess(list, cls, ai === undefined ? before : { fils: ai, jobs: 0, ai: true }, rate, settings.pricesIncludeVat) ?? (ai === undefined ? before : undefined);
+  if (!guess) {
+    // What it was priced for is gone and nothing says the new work's labour (v1.85): no price of the other work left on it — «+ Цена».
+    if (!lone.labourGuess || !lone.unitPriceFils) return false;
+    await db.items.update(lone.id, { unitPriceFils: 0, unitGrossFils: undefined, labourGuess: undefined });
+    return true;
+  }
+  if ((guess.fils === lone.unitPriceFils && guess.gross === lone.unitGrossFils && JSON.stringify(guess) === JSON.stringify(lone.labourGuess))) return false;
   await db.items.update(lone.id, { unitPriceFils: guess.fils, unitGrossFils: guess.gross, labourGuess: guess });
   return true;
 }
@@ -225,8 +306,71 @@ async function settleIn(order: Order, items: OrderItem[]): Promise<boolean> {
  */
 export async function saveLabourRates(own: LabourRates): Promise<void> {
   const kept: LabourRates = {};
-  for (const [id, r] of Object.entries(own)) if (labourWork(id) && r.length === 3 && r.every((n) => Number.isFinite(n) && n >= 0)) kept[id] = [Math.round(r[0]), Math.round(r[1]), Math.round(r[2])];
+  for (const [id, r] of Object.entries(own)) {
+    const row = labourWork(id) && r.every((n) => Number.isFinite(n) && n >= 0) ? ownRow(r) : undefined;
+    if (row) kept[id] = row.map(Math.round);
+  }
   await saveSettings({ labourRates: Object.keys(kept).length ? kept : undefined });
   const lines = await db.items.filter((i) => !!i.autoLabour && i.approvalState === 'draft' && byHistory(i)).toArray();
   for (const id of new Set(lines.map((i) => i.orderId))) await settleLabour(id);
 }
+
+/** What the AI is asked about a job's labour (v1.85): the names neither the list nor the garage's history knows, with the list's own prices beside. */
+export interface LabourUnknown {
+  itemId: string;
+  cls: LabourClass;
+  names: string[];
+  /** The list's prices for this kind of car (net fils), the owner's and the newest jobs' in them. */
+  prices: { id: string; fils: number }[];
+}
+
+/** The labour charges of a job whose price waits for the AI's word (services/ai.ts `aiLabourPrice`). */
+export async function labourUnknown(orderId: string): Promise<LabourUnknown[]> {
+  const [order, all, invoices] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray(), db.invoices.where('orderId').equals(orderId).toArray()]);
+  if (!order || order.stage === 'closed' || order.stage === 'cancelled' || activeInvoice(invoices)) return [];
+  const out: LabourUnknown[] = [];
+  for (const items of linesByGroup(order, all)) {
+    const charges = items.filter(isCharge);
+    const lone = charges.length === 1 ? charges[0] : undefined;
+    if (!lone || !priced(lone)) continue;
+    const settings = await getSettings();
+    const vehicle = await db.vehicles.get(order.vehicleId);
+    const cls = labourClassOf(vehicle);
+    const { list, unknown, learnt } = await listed(items, lone, cls, settings.labourRates);
+    const names = unknown.filter((n) => lone.labourSaid?.[aiKey(n)] === undefined);
+    if (!names.length) continue;
+    if (list.unknown.length) {
+      const ctx = { orderId, vehicleId: order.vehicleId, customerId: order.customerId, make: vehicle?.make, model: vehicle?.model };
+      if (labourGuess(list.unknown, await labourHistory(orderId), ctx, 0, false)?.basis === 'same') continue;
+    }
+    const prices = LABOUR_WORKS.filter((w) => !w.free && !w.hidden).map((w) => ({ id: w.id, fils: rateOf(w, cls, settings.labourRates, learnt) }));
+    out.push({ itemId: lone.id, cls, names, prices });
+  }
+  return out;
+}
+
+/** The AI's words kept on the labour charge (net fils a name; −1 — refused by hand, not asked again), and its price put by them. */
+export async function keepLabourSaid(itemId: string, said: Record<string, number>): Promise<OrderItem | undefined> {
+  const item = await db.items.get(itemId);
+  if (!item) return undefined;
+  await db.items.update(itemId, { labourSaid: { ...item.labourSaid, ...Object.fromEntries(Object.entries(said).map(([n, f]) => [aiKey(n), f])) } });
+  await settleLabour(item.orderId);
+  return db.items.get(itemId);
+}
+
+/** What the garage charged for this work before, on this kind of car (v1.85): beside the labour charge's price in «+ Цена». */
+export async function labourBefore(itemId: string): Promise<LikeJob[]> {
+  const item = await db.items.get(itemId);
+  const order = item && (await db.orders.get(item.orderId));
+  if (!item || !order || !isCharge(item)) return [];
+  const all = await db.items.where('orderId').equals(order.id).toArray();
+  const items = linesByGroup(order, all).find((g) => g.some((i) => i.id === itemId)) ?? all;
+  const own = (await getSettings()).labourRates;
+  const parts = partLinesOf(items);
+  const words = worksInWords(ownWords(item));
+  await labourHistory(order.id);
+  return likeJobs({ orderId: order.id, cls: labourClassOf(await db.vehicles.get(order.vehicleId)), lines: parts.length ? [...parts, ...flushesOf(items)] : words }, history?.past ?? [], own);
+}
+
+/** The prices the newest jobs say (the price list's screen), by the work and the kind of car. */
+export const learntNow = async (): Promise<LearntRates> => learntRates((await getSettings()).labourRates);

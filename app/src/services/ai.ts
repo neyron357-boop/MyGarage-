@@ -21,6 +21,8 @@ import { ensureFollowUps, ensureLabourLine } from './estimate';
 import { FOLLOW_NEEDS, followScopes, followUnknown, nameOf, type FollowNeed } from '../domain/followUps';
 import { liveLines } from '../domain/flow';
 import { namedByParts, partNames, partsKey } from '../domain/labourName';
+import { keepLabourSaid, labourUnknown } from './labourLine';
+import { tFor } from '../i18n';
 
 /*
  * The garage's AI on this device (v0.48): questions go to the garage's server (server/src/ai.mjs — Gemini with the key
@@ -38,7 +40,7 @@ import { namedByParts, partNames, partsKey } from '../domain/labourName';
  * определения VIN.»): not to come back without his word.
  */
 
-export type AiPath = 'vin' | 'part-name' | 'follow' | 'detail' | 'receipt' | 'labour' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'draft' | 'complaint' | 'vin-photo' | 'dictate' | 'my-reply' | 'todo' | 'warranty' | 'heard' | 'zam' | 'zam-voice' | 'shelf' | 'group-photos';
+export type AiPath = 'vin' | 'part-name' | 'follow' | 'detail' | 'receipt' | 'labour' | 'labour-price' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'draft' | 'complaint' | 'vin-photo' | 'dictate' | 'my-reply' | 'todo' | 'warranty' | 'heard' | 'zam' | 'zam-voice' | 'shelf' | 'group-photos';
 type Transport = (path: AiPath, body: unknown) => Promise<unknown>;
 let transport: Transport | undefined;
 /** The server's part played by a test (and by the browser scenario). */
@@ -184,6 +186,8 @@ export type AiNotice =
    * added (domain/followUps.ts); «Отменить» takes them off (not again on that job).
    */
   | { kind: 'follow'; orderId: string; lines: { title: string; qty: number; for: string[] }[]; undo: () => Promise<void> }
+  /** v1.85: the labour of what the garage's price list does not know, said by the AI (`what` — the parts or the work) and put on the labour charge. */
+  | { kind: 'labourPrice'; orderId: string; itemId: string; what: string[]; fils: number; undo: () => Promise<void> }
   /** A customer's request in WhatsApp made a job of «Заявки» (v0.90, services/waRequest.ts). */
   | { kind: 'request'; orderId: string; number: number; car: string; /** v1.30: a booking — when the car comes. */ booked?: string; /** v1.78: made of a photo the manager picked (note #54). */ manual?: boolean; undo: () => Promise<void> }
   /** v1.78: a talk recorded while lines were added held no words (none, or none to make out) — the note taken off (services/heardNotes.ts). */
@@ -554,7 +558,62 @@ export function aiAfterLine(itemId: string) {
     // v1.76: a line the rules do not know — the services it needs after it (an alignment, a skimming, the AC's gas)
     if (item) await aiFollowUps(item.orderId);
     if (item) await aiLabourName(item.orderId);
+    // v1.85: the labour of what the garage's price list does not know
+    if (item) await aiLabourPrice(item.orderId);
   })();
+}
+
+/** How sure the AI must be of a work's labour to put it. */
+const LABOUR_SURE = 0.5;
+
+/**
+ * The labour of the parts and works the garage's price list does not know (v1.85, the owner: «чтобы приложение и ИИ сами вставляли умные
+ * цены»): by the list's own measure — its prices for this kind of car go with the question. The list itself is never overruled: on the
+ * garage's own jobs the AI, shown the list and the like jobs, made it worse more often than better (15 changed: 6 better, 9 worse).
+ * Asked once a name (kept on the labour charge, a year on the server); a card with «Отменить» — the price as it was, not asked again.
+ */
+export function aiLabourPrice(orderId: string): Promise<boolean | undefined> {
+  return once(`labourPrice:${orderId}`, async () => {
+    if (!aiOn()) return false;
+    const t = tFor('en');
+    let put = false;
+    // (again for the parts added while it was asked — each name once, `labourSaid`)
+    for (let pass = 0; pass < 3; pass++) {
+      const asked = await labourUnknown(orderId);
+      if (!asked.length) break;
+      for (const q of asked) {
+        const before = await db.items.get(q.itemId);
+        if (!before) continue;
+        const r = await askAi<{ lines?: { name?: string; aed?: number; sure?: number }[] }>(
+          'labour-price',
+          { names: q.names, cls: q.cls, prices: q.prices.filter((p) => p.fils > 0).map((p) => ({ name: t(`labourList.work.${p.id}`), aed: Math.round(p.fils / 100) })) },
+          `labour-price:${orderId}`,
+        );
+        const said: Record<string, number> = {};
+        for (const l of r?.lines ?? []) {
+          const name = q.names.find((n) => n.toLocaleUpperCase('en') === String(l.name ?? '').toLocaleUpperCase('en'));
+          const aed = Number(l.aed);
+          if (name && Number.isFinite(aed) && aed >= 0 && Number(l.sure) >= LABOUR_SURE) said[name] = Math.round(aed * 100);
+        }
+        // (not sure of one — its labour by the garage's history, as before; not asked about it again on this job)
+        for (const n of q.names) said[n] ??= -1;
+        const now = await keepLabourSaid(q.itemId, said);
+        if (!now?.labourGuess?.ai || now.unitPriceFils !== now.labourGuess.fils) continue;
+        put = true;
+        notify({
+          kind: 'labourPrice',
+          orderId,
+          itemId: q.itemId,
+          what: q.names.filter((n) => said[n] > 0),
+          fils: now.unitPriceFils,
+          undo: async () => {
+            await keepLabourSaid(q.itemId, Object.fromEntries(q.names.map((n) => [n, -1])));
+          },
+        });
+      }
+    }
+    return put;
+  });
 }
 
 /**

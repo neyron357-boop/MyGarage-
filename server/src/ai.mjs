@@ -233,6 +233,16 @@ For each line, which of these the car must get after it, as a careful garage doe
 - "skimFront" / "skimRear": the brake discs of that axle skimmed — new brake pads put on the old discs (the front pads unless the line says rear; not when the same line has new discs; not brake shoes of drums);
 - "acGas": the AC gas filled again — the AC's refrigerant circuit is opened (compressor, condenser, evaporator, expansion valve, drier, an AC pipe or hose, a leak). Not its fan, blower, filter or compressor clutch.
 A line that only checks, cleans or tops up needs nothing. lines: [{n, needs}] — only the lines that need one; none — []. Only what the line's words say. ${DATA}`,
+  // v1.85 (the owner: «создай умную систему выставления цен оплаты труда… чтобы приложение и ИИ сами вставляли умные цены»): the parts and
+  // works the garage's labour price list does not know — by the same measure as the list itself (its prices for this kind of car are in
+  // the question). Checked on the list's own works, each hidden in turn (16/12/2026): the middle right on, 72 % within 50 AED.
+  labourPrice: (names, car, prices) =>
+    `You know what work on a car takes. A small independent garage in Dubai charges labour (the work only, the part is paid apart) in AED before VAT. Its price list for ${car}, one price a work:
+${prices.map((p) => `${p.name}: ${p.aed}`).join('\n')}
+
+What it has no price for, numbered (a part to fit, or a work in the manager's own words):
+${names.map((x, k) => `${k + 1}. "${x}"`).join('\n')}
+For each: what this garage would charge for that work alone, by the same measure — find the works on the list that take about as long and as much taking apart, and answer near them. aed: 0 for a part that clips on, is poured in or is fitted in a minute; an adjustment, a cleaning, a small wiring fix — about 100; never above the list's dearest comparable work. sure: 0 to 1, how sure you are; words that name no work on a car — sure 0. ${DATA}`,
   // v0.86: the labour line said by the job's parts and work, as a garage writes it on an invoice.
   labour: (parts, work) =>
     `Garage invoice, UAE. Parts on the job: ${parts.join('; ')}.${work.length ? ` Other work on it: ${work.join('; ')}.` : ''}
@@ -1729,6 +1739,35 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
           .map((l) => ({ name: list[(Number(l?.n) || 0) - 1], needs: [...new Set((Array.isArray(l?.needs) ? l.needs : []).filter((x) => NEEDS.includes(x)))] }))
           .filter((l) => l.name && l.needs.length);
         return { lines };
+      });
+    },
+
+    /**
+     * v1.85: the labour of the parts and works the garage's price list does not know, by the list's own measure (`prices` — the list for
+     * this kind of car). Asked rarely — the list knows ninety works — and kept a year for the same names and kind of car; a strong model
+     * (a light one was 50 AED off twice as often).
+     */
+    async labourPrice({ names = [], cls = 'car', prices = [] } = {}) {
+      const list = [...new Set((Array.isArray(names) ? names : []).map((x) => String(x).replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 120)).filter(Boolean))].slice(0, 8);
+      const CARS = { car: 'a sedan or small car', suv: 'an SUV, pickup or van', big: 'a truck or bus', premium: 'a premium car (Mercedes, BMW, Lexus…)' };
+      const rates = (Array.isArray(prices) ? prices : []).map((p) => ({ name: String(p?.name ?? '').slice(0, 60), aed: Math.round(Number(p?.aed) || 0) })).filter((p) => p.name && p.aed > 0).slice(0, 120);
+      if (!list.length || !rates.length) throw httpError(400, 'no names');
+      const kind = CARS[cls] ? cls : 'car';
+      const most = Math.max(...rates.map((p) => p.aed));
+      return cached(`labour-price:1:${kind}:${list.join('|').toLowerCase()}`, 'labourPrice', async () => {
+        const { value, model } = await json(
+          P.labourPrice(list, CARS[kind], rates),
+          {
+            type: 'object',
+            properties: { lines: { type: 'array', items: { type: 'object', properties: { n: { type: 'integer' }, aed: { type: 'number' }, sure: { type: 'number' } }, required: ['n', 'aed', 'sure'] } } },
+            required: ['lines'],
+          },
+          { kind: 'labourPrice', models: STRONG_EARS, thinking: 'low', timeout: 40_000, hedge: hedgeMs },
+        );
+        const lines = (Array.isArray(value.lines) ? value.lines : [])
+          .map((l) => ({ name: list[(Number(l?.n) || 0) - 1], aed: Math.min(most, Math.max(0, Math.round((Number(l?.aed) || 0) / 5) * 5)), sure: Math.max(0, Math.min(1, Number(l?.sure) || 0)) }))
+          .filter((l) => l.name);
+        return { lines, by: model };
       });
     },
 

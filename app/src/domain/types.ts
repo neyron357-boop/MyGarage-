@@ -47,9 +47,9 @@ export interface Settings {
   laborRateFils: number;
   /**
    * The owner's labour prices over the price list's (v1.66, domain/labourRates.ts): work id → net fils for a car · an SUV,
-   * pickup or van · a truck, bus or premium car. A work not here — the list's.
+   * pickup or van · a truck or bus · a premium car (v1.85; three of them, kept before — the last for both). A work not here — the list's.
    */
-  labourRates?: Record<string, [number, number, number]>;
+  labourRates?: Record<string, number[]>;
   /**
    * The services a part brings by itself (v1.76, domain/followUps.ts): each off, or the owner's price (fils, as prices are typed) —
    * the alignment, the discs' skimming (each disc), the AC's gas. Not here — on, at the rule's price (the gas — the history's).
@@ -1150,11 +1150,19 @@ export interface OrderItem {
     gross?: number;
     jobs: number;
     basis: 'same' | 'parts' | 'list';
-    cls?: 'car' | 'suv' | 'big';
-    works?: { id: string; n: number; fils: number; shared?: boolean }[];
+    // v1.85: `premium` (it was `big`'s); `taken` — already taken apart for another work of the job, `apart` — another place of the car;
+    // `ai` — `other` is the garage's AI's word.
+    cls?: 'car' | 'suv' | 'big' | 'premium';
+    works?: { id: string; n: number; fils: number; shared?: boolean; taken?: boolean; apart?: boolean }[];
     other?: number;
     bulk?: number;
+    ai?: true;
   };
+  /**
+   * v1.85: what the garage's AI said it costs to fit the parts the labour price list does not know (net fils a name, in capitals; −1 —
+   * refused by hand: not asked again) — kept on the labour charge, its price counts it (services/labourLine.ts).
+   */
+  labourSaid?: Record<string, number>;
   /** The cost was put by the AI from a supplier's WhatsApp answer (v0.86): shown with the AI's mark. */
   costAi?: true;
   /**

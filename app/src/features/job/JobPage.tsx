@@ -120,7 +120,7 @@ import { celebrate } from '../../ui/motion';
 import { useLongPress } from '../../ui/longPress';
 import { useSortable } from '../../ui/sortable';
 import { useAction, useLang, useOrderBundle, usePhone, useScreenLiveQuery } from '../../ui/hooks';
-import { labourHowText } from './LabourHow';
+import { labourByWords, labourHowText } from './LabourHow';
 import { useCalmQuery } from '../../ui/calmQuery';
 import { shortSupplier } from '../../domain/suppliers';
 import { historyOffersFor, priceFromHistory, undoHistoryPrices, type HistoryOffer } from '../../services/priceBook';
@@ -1072,9 +1072,9 @@ const JobLine = memo(function JobLine({
     ),
     // The labour charge priced by the garage's history (v0.90, #70), by its price list (v1.66) — said, until a price is typed by hand.
     i.labourGuess && i.unitPriceFils > 0 && i.unitPriceFils === i.labourGuess.fils && (
-      <AppSet key="guess" from="history" title={i.labourGuess.basis === 'list' ? labourHowText(i.labourGuess, t, lang) : t('job.byHistoryN', { n: i.labourGuess.jobs })}>
+      <AppSet key="guess" from="history" ai={!!i.labourGuess.ai} title={i.labourGuess.basis === 'list' ? labourHowText(i.labourGuess, t, lang) : t('job.byHistoryN', { n: i.labourGuess.jobs })}>
         <span className="labour-guess" data-labour-guess={i.labourGuess.basis}>
-          {i.labourGuess.basis === 'list' ? t('labourList.byList') : t('job.byHistory')}
+          {labourByWords(i.labourGuess, t)}
         </span>
       </AppSet>
     ),

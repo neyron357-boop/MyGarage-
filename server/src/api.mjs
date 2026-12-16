@@ -28,6 +28,7 @@ import { createMyReply } from './myReply.mjs';
  *        /api/ai/answer {lines, texts}, /api/ai/draft {facts, talk, name} — a customer's answer read; a reply drafted (v1.49)
  *        /api/ai/labour {parts, work}, /api/ai/reply {text, quote, asks}, /api/ai/roles {chats} — v0.86, light models
  *        /api/ai/follow {names} — v1.76: which lines need an alignment, a disc skimming, the AC's gas after them
+ *        /api/ai/labour-price {names, cls, prices} — v1.85: the labour of the works the garage's price list does not know, by its measure
  *        /api/ai/car {image}              — a car's make and model off a small photo (v0.89)
  *        /api/ai/label {image}            — a stock part off its photo: name, numbers, maker (v1.47.1)
  *        /api/ai/warranty {image}         — a battery's warranty card off its photo: code, battery, months, plate (v1.75)
@@ -405,6 +406,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
           if (parts[2] === 'labour') return send(res, 200, await ai.labour(body));
           // v1.76: the services a job's lines need after them (an alignment, a skimming, the AC's gas) — for lines the app's rules did not know.
           if (parts[2] === 'follow') return send(res, 200, await ai.follow(body));
+          if (parts[2] === 'labour-price') return send(res, 200, await ai.labourPrice(body));
           if (parts[2] === 'reply') return send(res, 200, await ai.reply(body));
           // v1.10.2: where a supplier's words leave each part of a request — the queue of suppliers asked in turn.
           if (parts[2] === 'turn') return send(res, 200, await ai.turn(body));

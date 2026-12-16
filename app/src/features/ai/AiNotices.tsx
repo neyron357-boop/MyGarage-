@@ -88,6 +88,17 @@ export function AiNotices() {
               </span>
             </>
           );
+        } else if (n.kind === 'labourPrice') {
+          // v1.85: the labour of what the price list does not know — what for, and the labour charge now; a tap — the job.
+          title = t('labourList.aiTitle');
+          body = (
+            <>
+              <button type="button" className="ai-toast-main ai-toast-link" data-ai-labour={n.orderId} onClick={() => (openRoute(`/orders/${n.orderId}`), notifications.hide(id))}>
+                {formatAed(n.fils, lang)}
+              </button>
+              <span className="ai-toast-sub">{t('labourList.aiFor', { what: n.what.join(', ') })}</span>
+            </>
+          );
         } else if (n.kind === 'follow') {
           // v1.76: the services the AI said the job's lines need (an alignment, a skimming, the AC's gas) — each and what brought it.
           title = t('follow.aiTitle');

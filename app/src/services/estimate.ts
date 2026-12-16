@@ -232,6 +232,8 @@ export async function updateItem(id: string, patch: Partial<OrderItem>, opts: { 
   if (titled && item.aiName && item.aiName.to !== item.aiName.from && title(item) === item.aiName.to) aiTrust('name', 'edited');
   if (next.detail !== undefined && next.detail !== item.detail && item.aiDetail && item.aiDetail.to !== item.aiDetail.from && item.detail === item.aiDetail.to) aiTrust('detail', 'edited');
   if (titled && item.kind === 'labor' && item.labourAi?.text && title(item).includes(item.labourAi.text) && next.ownName) aiTrust('labour', 'edited');
+  // v1.85: the labour of a work the price list does not know, put by the AI, changed by hand.
+  if (item.labourGuess?.ai && item.unitPriceFils === item.labourGuess.fils && 'unitPriceFils' in patch && patch.unitPriceFils !== item.unitPriceFils) aiTrust('labourPrice', 'edited');
   // …and no longer a supplier's answer's to move (v1.04).
   if ('costPriceFils' in patch && !('costBy' in patch) && item.costBy && patch.costPriceFils !== item.costPriceFils) next.costBy = undefined;
   // …and no longer the history's (v1.06).

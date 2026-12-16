@@ -6,7 +6,8 @@ import { addItem, ensureLabourLine, updateItem } from './estimate';
 import { removeLines, setUnconfirmed } from './flow';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
-import { saveLabourRates } from './labourLine';
+import { aiLabourPrice, onAiNotice, setAiTransport, type AiNotice } from './ai';
+import { labourBefore, saveLabourRates } from './labourLine';
 import { getSettings } from './settings';
 
 /*
@@ -102,20 +103,20 @@ describe('the labour charge by itself (v0.90, #70)', () => {
     await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Front wheel bearing', qty: 2 });
     await ensureLabourLine(o.id);
     let c = (await charge(o.id))!;
-    // 150 + 150 × 0.75 = 262.50 → as the garage writes it: 250.
-    expect([c.unitPriceFils, c.labourGuess?.basis, c.labourGuess?.cls]).toEqual([25_000, 'list', 'car']);
-    expect(c.labourGuess?.works).toEqual([{ id: 'wheelBearing', n: 2, fils: 26_250 }]);
+    // 125 + 125 × 0.75 = 218.75 → as the garage writes it: 200.
+    expect([c.unitPriceFils, c.labourGuess?.basis, c.labourGuess?.cls]).toEqual([20_000, 'list', 'car']);
+    expect(c.labourGuess?.works).toEqual([{ id: 'wheelBearing', n: 2, fils: 21_875 }]);
     const s = await job('Toyota', 'Land Cruiser');
     await addItem(s.id, { kind: 'part', block: 'A', titleEn: 'FRONT WHEEL BEARING LEFT & RIGHT' });
     await ensureLabourLine(s.id);
-    expect((await charge(s.id))!.unitPriceFils).toBe(35_000);
-    // The history knows a side step (100): the list's 262.50 and it — 350.
+    expect((await charge(s.id))!.unitPriceFils).toBe(30_000);
+    // The history knows a side step (100): the list's 218.75 and 80 % of it — 300.
     const a = await job('Toyota', 'Corolla');
     await addItem(a.id, { kind: 'part', block: 'A', titleEn: 'SIDE STEP', unitPriceFils: 18_000 });
     await addItem(a.id, { kind: 'labor', block: 'A', titleEn: 'LABOUR CHARGES', unitPriceFils: 10_000 });
     await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Side step' });
     c = (await charge(o.id))!;
-    expect([c.unitPriceFils, c.labourGuess?.other]).toEqual([35_000, 10_000]);
+    expect([c.unitPriceFils, c.labourGuess?.other]).toEqual([30_000, 8_000]);
   });
 
   it('the owner’s price (Настройки → Оплата труда) — the app’s labour charges follow it; a price typed by hand stays', async () => {
@@ -128,7 +129,8 @@ describe('the labour charge by itself (v0.90, #70)', () => {
     await ensureLabourLine(p.id);
     await updateItem((await charge(p.id))!.id, { unitPriceFils: 12_000, unitGrossFils: undefined });
     await saveLabourRates({ padsFront: [18_000, 22_000, 30_000] });
-    expect((await getSettings()).labourRates).toEqual({ padsFront: [18_000, 22_000, 30_000] });
+    // (three kinds of car, as before v1.85 — the heavy car's is the premium one's too)
+    expect((await getSettings()).labourRates).toEqual({ padsFront: [18_000, 22_000, 30_000, 30_000] });
     expect((await charge(o.id))!.unitPriceFils).toBe(18_000);
     expect((await charge(p.id))!.unitPriceFils).toBe(12_000);
     // Back to the list's.
@@ -177,6 +179,92 @@ describe('the labour charge by itself (v0.90, #70)', () => {
     await addItem(p.id, { kind: 'labor', block: 'A', titleEn: 'Front brake pads replacement', unitPriceFils: 12_000 });
     expect(await charge(p.id)).toMatchObject({ titleEn: 'FRONT BRAKE PADS REPLACEMENT' });
     expect((await lines(p.id)).some((i) => i.autoLabour)).toBe(false);
+  });
+
+  it('a labour charge that says the work itself, no parts on the job (v1.85): the list’s price of it; renamed to what nobody knows — no price left', async () => {
+    const o = await job();
+    const c = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Labour charge for wiper motor fix' });
+    expect(await db.items.get(c.id)).toMatchObject({ unitPriceFils: 10_000, labourGuess: { basis: 'list', works: [{ id: 'wiperMotor', n: 1, fils: 10_000 }] } });
+    await updateItem(c.id, { titleEn: 'Labour charge for sunroof motor' });
+    expect((await db.items.get(c.id))?.unitPriceFils).toBe(0);
+    // Beside a part of the job: both works.
+    await updateItem(c.id, { titleEn: 'Labour charge for wiper motor and alternator' });
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Alternator' });
+    expect((await db.items.get(c.id))?.labourGuess?.works?.map((w) => w.id)).toEqual(['alternator', 'wiperMotor']);
+    // Plain words and no parts — nothing to price.
+    const p = await job();
+    const bare = await addItem(p.id, { kind: 'labor', block: 'A', titleEn: 'Labour charges' });
+    expect((await db.items.get(bare.id))?.unitPriceFils).toBe(0);
+  });
+
+  it('the AI’s word for a part the list does not know (v1.85): asked once with the list beside, put in whole figures, refused — not asked again', async () => {
+    const asked: { path: string; body: { names: string[]; cls: string; prices: { name: string; aed: number }[] } }[] = [];
+    setAiTransport(async (path, body) => {
+      if (path !== 'labour-price') return {};
+      asked.push({ path, body: body as never });
+      return { lines: (body as { names: string[] }).names.map((name) => ({ name, aed: 180, sure: 0.9 })) };
+    });
+    const said: AiNotice[] = [];
+    const off = onAiNotice((n) => said.push(n));
+    const o = await job('Nissan', 'Patrol');
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Sunroof motor' });
+    await ensureLabourLine(o.id);
+    expect((await charge(o.id))!.unitPriceFils).toBe(0);
+    await aiLabourPrice(o.id);
+    expect(asked).toHaveLength(1);
+    expect(asked[0].body).toMatchObject({ names: ['SUNROOF MOTOR'], cls: 'suv' });
+    expect(asked[0].body.prices).toContainEqual({ name: 'Front brake pads', aed: 200 });
+    expect((await charge(o.id))!).toMatchObject({ unitPriceFils: 20_000, labourGuess: { ai: true, other: 18_000 } });
+    // Beside a work of the list: 80 % of it, as a work of another place; not asked again.
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Front brake pads' });
+    await aiLabourPrice(o.id);
+    expect(asked).toHaveLength(1);
+    // 200 + 180 × 0.8 = 344
+    expect((await charge(o.id))!.unitPriceFils).toBe(35_000);
+    // «Отменить»: the list's alone, the AI's word refused for good on this job.
+    const n = said.find((x) => x.kind === 'labourPrice');
+    await n?.undo?.();
+    expect((await charge(o.id))!.unitPriceFils).toBe(20_000);
+    await aiLabourPrice(o.id);
+    expect(asked).toHaveLength(1);
+    off();
+    setAiTransport(undefined);
+  });
+
+  it('a part of the same name done before — the garage’s own price, the AI not asked', async () => {
+    let asked = 0;
+    setAiTransport(async (path) => (path === 'labour-price' && asked++, {}));
+    const a = await job('Toyota', 'Corolla');
+    await addItem(a.id, { kind: 'part', block: 'A', titleEn: 'Sunroof motor' });
+    await addItem(a.id, { kind: 'labor', block: 'A', titleEn: 'Labour charges', unitPriceFils: 25_000 });
+    const o = await job('Toyota', 'Corolla');
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Sunroof motor' });
+    await ensureLabourLine(o.id);
+    expect((await charge(o.id))!.unitPriceFils).toBe(25_000);
+    await aiLabourPrice(o.id);
+    expect(asked).toBe(0);
+    setAiTransport(undefined);
+  });
+
+  it('what was charged before for this work (v1.85): beside the price, this kind of car, the newest first', async () => {
+    const before = async (model: string, net: number) => {
+      const j = await job('Toyota', model);
+      await addItem(j.id, { kind: 'part', block: 'A', titleEn: 'Front brake pads' });
+      await addItem(j.id, { kind: 'labor', block: 'A', titleEn: 'Labour charges', unitPriceFils: net });
+      return j;
+    };
+    await before('Hilux', 20_000);
+    await before('Corolla', 15_000);
+    const last = await before('Prado', 25_000);
+    const o = await job('Nissan', 'Patrol');
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Front brake pads original' });
+    await ensureLabourLine(o.id);
+    const like = await labourBefore((await charge(o.id))!.id);
+    expect(like.map((j) => [j.car, j.net, j.same])).toEqual([
+      ['Toyota Prado', 25_000, true],
+      ['Toyota Hilux', 20_000, true],
+    ]);
+    expect(like[0].no).toBe(String(last.number));
   });
 
   it('a labour charge put first by hand goes last as lines are added', async () => {
