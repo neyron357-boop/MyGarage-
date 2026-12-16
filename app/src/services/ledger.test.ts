@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
-import { expenseEntry, periodTotals } from '../domain/ledger';
+import { expenseEntry, incomeEntry, periodTotals } from '../domain/ledger';
 import { computeReport } from '../domain/reports';
 import { createCustomer, createVehicle } from './customers';
 import { addIncome, loadLedger, moneyOf, setOpeningBalances, updateExpense } from './ledger';
@@ -141,5 +141,15 @@ describe('an expense in the book', () => {
     expect([line.note, line.vendor, line.expenseNote]).toEqual(['Ace Hardware · Bearing puller', 'Ace Hardware', 'Bearing puller']);
     await updateExpense(e.id, { note: 'Bearing puller set' });
     expect((await loadLedger()).entries.find((x) => x.id === e.id)!.note).toBe('Ace Hardware · Bearing puller set');
+  });
+});
+
+describe('an income in the book', () => {
+  it('is the same line when opened from a car or a customer (v1.85.1, замечание №64) as in the book', async () => {
+    const c = await createCustomer({ name: 'Car owner', phone: '050 333 4444', preferredChannel: 'whatsapp', docLanguage: 'en', type: 'individual' });
+    const car = await createVehicle(c.id, { plate: { emirate: 'DXB', code: 'C', number: '11223' }, make: 'Cadillac', model: 'SRX' });
+    const i = await addIncome({ date: '2026-12-15', category: 'other', amountFils: 5000, method: 'card', note: 'Recovery', vehicleId: car.id, customerId: c.id });
+    const { cashAfter: _c, cardAfter: _d, ...line } = (await loadLedger()).entries.find((x) => x.id === i.id)!;
+    expect(incomeEntry(i)).toEqual(line);
   });
 });

@@ -17,7 +17,7 @@ import { DeskSplit } from '../../ui/desk';
 import { VehicleModal } from './forms';
 import { OrderStatus } from '../job/phase';
 import { CarServiceBlock } from '../service/ServiceBlocks';
-import { LinkedMoney } from '../money/MoneyEntry';
+import { LinkedMoney } from '../money/LinkedMoney';
 
 export function VehiclePage() {
   const { id } = useParams();

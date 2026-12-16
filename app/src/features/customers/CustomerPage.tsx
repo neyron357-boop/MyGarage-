@@ -12,7 +12,7 @@ import { formatPhone } from '../../domain/phone';
 import { loadHistoryDebts } from '../../services/debts';
 import { bundleAmountDue, loadRowBundles } from '../../services/orders';
 import { ContactTiles, EmptyState, Field, Kpi, List, ListRow, Money, PageHeader, PageSkeleton, PlateText, Section, PersonAvatar } from '../../ui/components';
-import { LinkedMoney } from '../money/MoneyEntry';
+import { LinkedMoney } from '../money/LinkedMoney';
 import { OrderStatus } from '../job/phase';
 import { CustomerDrivers } from '../job/Driver';
 import { CustomerHistory } from './HistoryInvoices';

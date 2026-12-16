@@ -36,12 +36,11 @@ import { formatAed } from '../../domain/money';
 import { formatPhone } from '../../domain/phone';
 import type { ExpenseMethod, IncomeCategory, Order, PaperLine, PayMethod } from '../../domain/types';
 import { netFromGross, vatOf } from '../../domain/vat';
-import { expenseNoteLine } from '../../domain/paperLines';
 import { search, type SearchHit } from '../../services/customers';
 import { openCreditors, owedToPick, payDebtTo, undoDebtPaid } from '../../services/debtPay';
 import { loadDebtors, paysWhat, type PaysWhat } from '../../services/debts';
 import { addIncomeCategory, loadIncomeCategories, removeIncomeCategory, restoreIncomeCategory, saveIncomeCategory } from '../../services/incomeCategories';
-import { addIncome, moneyOf, type Links } from '../../services/ledger';
+import { addIncome, type Links } from '../../services/ledger';
 import { addExpense, addPayment, categoryMonthSpent } from '../../services/money';
 import { removeEntry, removeSplit } from '../../services/entries';
 import { CaptureButton } from '../../ui/CaptureButton';
@@ -683,77 +682,6 @@ function DebtorField({ value, onChange, amountFils, onAmount }: { value: DebtPic
         </Stack>
       )}
     </Stack>
-  );
-}
-
-/**
- * Money of one job, car or customer outside its invoice: expenses (parts bought, sublet work…) and
- * other income, with a button to add one already linked to it.
- */
-export function LinkedMoney({ link, by }: { link: Links; by: 'orderId' | 'vehicleId' | 'customerId' }) {
-  const { t } = useTranslation();
-  const lang = useLang();
-  const [sheet, setSheet] = useState<EntryPreset | null>(null);
-  const incomeLabel = useIncomeLabel(useIncomeCategories());
-  const data = useLiveQuery(async () => {
-    const value = link[by];
-    if (!value) return undefined;
-    const [m, cats, orders] = await Promise.all([moneyOf({ [by]: value }), db.expenseCategories.toArray(), db.orders.toArray()]);
-    return { ...m, cats, orders: new Map(orders.map((o) => [o.id, o])) };
-  }, [link[by], by]);
-  if (!data) return null;
-  const rows = [
-    ...data.incomes.map((i) => ({ id: i.id, date: i.date, at: i.createdAt, in: true, amount: i.amountFils, title: incomeLabel(i.category), note: i.note, method: i.method as ExpenseMethod, orderId: i.orderId })),
-    ...data.expenses.map((e) => {
-      const c = data.cats.find((x) => x.id === e.categoryId);
-      return { id: e.id, date: e.date, at: e.createdAt, in: false, amount: e.amountFils, title: c ? (lang === 'ru' ? c.nameRu : c.nameEn) : '', note: [e.vendor, expenseNoteLine(e)].filter(Boolean).join(' · '), method: e.method, orderId: e.orderId };
-    }),
-  ].sort((a, b) => `${b.date}${b.at}`.localeCompare(`${a.date}${a.at}`));
-  const spent = data.expenses.reduce((s, e) => s + e.amountFils, 0);
-  const got = data.incomes.reduce((s, i) => s + i.amountFils, 0);
-  return (
-    <Box>
-      <Group justify="space-between" align="baseline" mb={8} wrap="nowrap" className="section-head">
-        <div className="group-title" style={{ margin: 0 }}>
-          {t('ledger.linkedTitle')}
-        </div>
-        <Text size="xs" c="dimmed" className="tnum">
-          {spent > 0 && `${t('ledger.outs')} ${formatAed(spent)}`}
-          {spent > 0 && got > 0 && ' · '}
-          {got > 0 && `${t('ledger.ins')} ${formatAed(got)}`}
-        </Text>
-      </Group>
-      {rows.length > 0 && (
-        <Stack gap={0} className="surface" mb="xs" style={{ overflow: 'hidden' }}>
-          {rows.map((r) => (
-            <Group key={r.id} justify="space-between" wrap="nowrap" px="md" py={10} style={{ borderBottom: '0.5px solid var(--app-hairline)' }}>
-              <Box style={{ minWidth: 0 }}>
-                <Text size="sm" fw={600} lineClamp={1}>
-                  {r.note ? `${r.title} · ${r.note}` : r.title}
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {formatDate(r.date)} · {wayLabel(t, r.method, r.in ? 'in' : 'out')}
-                  {by !== 'orderId' && r.orderId && data.orders.get(r.orderId) ? ` · №${data.orders.get(r.orderId)!.number}` : ''}
-                </Text>
-              </Box>
-              <Text size="sm" fw={600} c={r.in ? 'green.7' : 'red.7'} className="tnum" style={{ whiteSpace: 'nowrap' }}>
-                {r.in ? '+' : '−'}
-                {formatAed(r.amount)}
-              </Text>
-            </Group>
-          ))}
-        </Stack>
-      )}
-      <Group gap="xs">
-        <Button size="compact-md" variant="light" color="gray" leftSection={<IconArrowUpRight size={16} color="var(--mantine-color-red-7)" />} onClick={() => setSheet({ kind: 'out', link })}>
-          {t('ledger.out')}
-        </Button>
-        <Button size="compact-md" variant="light" color="gray" leftSection={<IconArrowDownLeft size={16} color="var(--mantine-color-green-7)" />} onClick={() => setSheet({ kind: 'in', link })}>
-          {t('ledger.in')}
-        </Button>
-      </Group>
-      <EntrySheet opened={!!sheet} onClose={() => setSheet(null)} preset={sheet ?? undefined} />
-    </Box>
   );
 }
 

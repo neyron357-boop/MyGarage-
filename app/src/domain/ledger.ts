@@ -143,6 +143,25 @@ export function expenseEntry(e: Expense): Omit<LedgerEntry, 'cashAfter' | 'cardA
   };
 }
 
+/** An income as a line of the book (without the balances after it). */
+export function incomeEntry(i: Income): Omit<LedgerEntry, 'cashAfter' | 'cardAfter'> {
+  return {
+    id: i.id,
+    source: 'income',
+    at: sortKey(i.date, i.createdAt),
+    date: i.date,
+    kind: 'in',
+    purse: purseOf(i.method),
+    method: i.method,
+    amountFils: i.amountFils,
+    category: i.category,
+    note: i.note,
+    orderId: i.orderId,
+    vehicleId: i.vehicleId,
+    customerId: i.customerId,
+  };
+}
+
 /**
  * A line's note beside whom it is owed to (v0.61): the seller owed is named once — «Al Noor · pads» owed to Al Noor is
  * «pads» under the name.
@@ -247,19 +266,7 @@ export function buildLedger(input: LedgerInput): LedgerResult {
   }
   for (const i of input.incomes) {
     if (i.voidedAt) continue;
-    raw.push({
-      id: i.id,
-      source: 'income',
-      at: sortKey(i.date, i.createdAt),
-      date: i.date,
-      kind: 'in',
-      purse: purseOf(i.method),
-      method: i.method,
-      amountFils: i.amountFils,
-      category: i.category,
-      note: i.note,
-      ...linkOf(i.orderId, i.vehicleId, i.customerId),
-    });
+    raw.push({ ...incomeEntry(i), ...linkOf(i.orderId, i.vehicleId, i.customerId) });
   }
   const expenses = new Map(input.expenses.map((e) => [e.id, e]));
   // What is paid towards each expense taken on credit (its line says what is left).
