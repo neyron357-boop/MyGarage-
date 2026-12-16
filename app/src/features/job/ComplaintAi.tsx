@@ -9,7 +9,7 @@ import { aiTrust } from '../../services/aiTrust';
 import { undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { useErrorText } from '../../ui/hooks';
-import { canRecord, clock, useRecorder } from '../../ui/recorder';
+import { canRecord, clock, FOR_AI_BITS, useRecorder } from '../../ui/recorder';
 import { AiMark } from '../ai/Ai';
 
 /**
@@ -22,7 +22,8 @@ import { AiMark } from '../ai/Ai';
 export function ComplaintAi({ value, onChange, car, onBusy }: { value: string; onChange: (next: string) => void; car?: string; onBusy?: (busy: boolean) => void }) {
   const { t } = useTranslation();
   const errorText = useErrorText();
-  const rec = useRecorder();
+  // (v1.86, the AI audit С6: heard by the AI only — a light recording)
+  const rec = useRecorder({ bits: FOR_AI_BITS });
   const [writing, setWriting] = useState(false);
   // What the field holds the moment the AI answers (typed meanwhile — kept, the English after it).
   const latest = useRef(value);

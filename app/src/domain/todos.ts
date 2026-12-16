@@ -23,6 +23,43 @@ import { kindOf, type WaMessage } from './whatsapp';
 export const TODO_QUIET_MS = 3 * 60_000;
 /** Read along with a chat whose time came, when quiet this long: one question for them both. */
 export const TODO_ALONG_MS = 50_000;
+/**
+ * v1.86 (the AI audit Т3): the chats read in passes, a pass at most once in this — every chat gone quiet since the last one in one
+ * question (until v1.86 a chat's own timer and most often a question of its own: 1 276 in eight days, the same rules in each).
+ */
+export const TODO_PASS_MS = TODO_QUIET_MS;
+
+/*
+ * v1.86 (the AI audit К1): a chat whose things the manager takes off one by one — all, or nearly — is read less often: its talk waits
+ * for `NOISY_EVERY_MS` (or a full screen of new messages) and is read in one question. Only his word on each counts: done by him, or
+ * taken off by him alone (`stale` — «Убрать старые», and four or more taken off in one minute — the list cleaned — are no word on
+ * them). Replayed on the garage's 430 things of 16/12: no chat is so (taken off one by one — 27, done by him — 145, the AI closed
+ * 169); a softer rule (four, 75 %) would have slowed a chat with a thing he did — not taken.
+ */
+export const NOISY_DAYS = 21;
+export const NOISY_JUDGED = 5;
+export const NOISY_SHARE = 0.8;
+export const NOISY_EVERY_MS = 60 * 60_000;
+
+/** The chats read less often now (the things of the AI written in the last `NOISY_DAYS`). */
+export function noisyChats(todos: Todo[], nowMs: number): Set<string> {
+  const ai = todos.filter((t) => t.kind !== 'hand' && t.from?.chat && !t.twinOf && nowMs - Date.parse(t.createdAt) < NOISY_DAYS * 86_400_000);
+  // a list cleaned: four or more taken off by hand in one minute
+  const minute = (s?: string) => (s ?? '').slice(0, 16);
+  const perMinute = new Map<string, number>();
+  for (const t of todos) if (t.goneBy === 'hand' && t.goneAt) perMinute.set(minute(t.goneAt), (perMinute.get(minute(t.goneAt)) ?? 0) + 1);
+  const by = new Map<string, { judged: number; off: number }>();
+  for (const t of ai) {
+    const done = t.doneBy === 'hand';
+    const off = t.goneBy === 'hand' && !t.stale && (perMinute.get(minute(t.goneAt)) ?? 0) < 4;
+    if (!done && !off) continue;
+    const c = by.get(t.from!.chat) ?? { judged: 0, off: 0 };
+    c.judged++;
+    if (off) c.off++;
+    by.set(t.from!.chat, c);
+  }
+  return new Set([...by].filter(([, c]) => c.judged >= NOISY_JUDGED && c.off / c.judged >= NOISY_SHARE).map(([chat]) => chat));
+}
 /** The AI's word taken from this sure on. */
 export const TODO_SURE = 0.6;
 /** At most this many new things from one chat's talk (a wall of words is no list of twenty jobs). */

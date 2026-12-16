@@ -741,7 +741,7 @@ async function heardOf(raw: WaMessage): Promise<string | null | undefined> {
   const kind = kindOf(raw.type);
   const own = (raw.text ?? '').trim();
   if (!own && (kind === 'voice' || kind === 'audio') && (raw.file?.sec ?? 0) <= 180) {
-    const h = await aiVoiceText(raw.id);
+    const h = await aiVoiceText(raw.id, 'ru', 'english');
     return h ? (h.english || h.text).trim() || null : undefined;
   }
   const pdf = kind === 'file' && /pdf/i.test(raw.file?.mime ?? '') && (raw.file?.size ?? 0) <= 4_000_000;

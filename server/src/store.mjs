@@ -96,6 +96,8 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
     CREATE TABLE IF NOT EXISTS ai_cache (k TEXT PRIMARY KEY, kind TEXT NOT NULL, at INTEGER NOT NULL, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS reserved (number INTEGER PRIMARY KEY, device TEXT NOT NULL, at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS client_pages (id TEXT PRIMARY KEY, data TEXT NOT NULL, hash TEXT, media TEXT NOT NULL, at TEXT NOT NULL, off INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS claims (k TEXT PRIMARY KEY, device TEXT, at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0);
+    CREATE INDEX IF NOT EXISTS claims_at ON claims (at);
   `);
   // v0.41.2: the app's own install number on each device (the same app connected again is the same device).
   if (!db.prepare('PRAGMA table_info(devices)').all().some((c) => c.name === 'install')) db.exec('ALTER TABLE devices ADD COLUMN install TEXT');
@@ -533,8 +535,85 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
   const aiCachePut = (k, kind, at, value) => db.prepare('INSERT INTO ai_cache (k, kind, at, value) VALUES (?, ?, ?, ?) ON CONFLICT (k) DO UPDATE SET kind = excluded.kind, at = excluded.at, value = excluded.value').run(k, String(kind), Number(at), JSON.stringify(value));
   const aiCachePrune = (olderThan) => db.prepare('DELETE FROM ai_cache WHERE at < ?').run(Number(olderThan)).changes;
   const aiCacheCount = () => Number(db.prepare('SELECT COUNT(*) AS n FROM ai_cache').get().n);
+  /**
+   * v1.86 (the AI audit Т5): the answers under keys no question asks any more (`live` — the prefixes ai.mjs keys its answers by, its
+   * `CACHE_KEYS`) let go: how many and how big. Freed a megabyte or more — the base written anew to its size (VACUUM), so its daily
+   * copies shrink too.
+   */
+  function aiCacheDropDead(live) {
+    const keep = (Array.isArray(live) ? live : []).map(String).filter(Boolean);
+    if (!keep.length) return { rows: 0, bytes: 0 };
+    const where = keep.map(() => 'k NOT LIKE ? ESCAPE \'\\\'').join(' AND ');
+    const args = keep.map((p) => `${p.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    const { n, bytes } = db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(length(value) + length(k)), 0) AS bytes FROM ai_cache WHERE ${where}`).get(...args);
+    if (!Number(n)) return { rows: 0, bytes: 0 };
+    db.prepare(`DELETE FROM ai_cache WHERE ${where}`).run(...args);
+    if (Number(bytes) >= 1_000_000) db.exec('VACUUM');
+    return { rows: Number(n), bytes: Number(bytes) };
+  }
 
-  return { dataDir, push, pull, replace, reserveNumbers, renumber, mainDevice, photosWithoutCard, mediaKey, mediaDevice, counts, lastRev: () => rev, record, addDevice, deviceOf, devices, relayDevices, revoke, keepFile, file, backup, snapshot, metaGet, metaSet, pageGet, pagePut, pageOff, aiCacheGet, aiCachePut, aiCachePrune, aiCacheCount, close: () => db.close() };
+  /*
+   * One piece of work for one device (v0.98, api.mjs `/api/claim`) — v1.86 (the AI audit Н6, Н7): its own table (until v1.86 one
+   * JSON string in `meta`, read and written whole at every claim; 3 000 at most cut the promised 30 days short). A claim is held by
+   * the device that took it; let go (`claimRelease`: its AI did not answer) it is free for any device on its next pass, counted as a
+   * try; past `max` tries it is given to nobody (`spent`). `lease` — held longer than this by a device that went quiet (closed in the
+   * middle of it), it is taken by another, counted as a try.
+   */
+  const CLAIM_DAYS = 30;
+  const claimRow = db.prepare('SELECT device, at, tries FROM claims WHERE k = ?');
+  const claimPut = db.prepare('INSERT INTO claims (k, device, at, tries) VALUES (?, ?, ?, ?) ON CONFLICT (k) DO UPDATE SET device = excluded.device, at = excluded.at, tries = excluded.tries');
+  let claimsPruned = 0;
+  // the claims kept in `meta` before v1.86 — moved here once (their devices and days as they were)
+  try {
+    const old = db.prepare("SELECT value FROM meta WHERE key = 'claims'").get()?.value;
+    if (old) {
+      const all = JSON.parse(old);
+      db.exec('BEGIN');
+      for (const [k, v] of Object.entries(all && typeof all === 'object' ? all : {})) if (k && v?.device) db.prepare('INSERT OR IGNORE INTO claims (k, device, at, tries) VALUES (?, ?, ?, 0)').run(String(k).slice(0, 160), String(v.device), Number(v.at) || Date.now());
+      db.prepare("DELETE FROM meta WHERE key = 'claims'").run();
+      db.exec('COMMIT');
+    }
+  } catch (e) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // nothing begun
+    }
+    log(`claims: the old list not moved — ${e.message}`);
+  }
+  /** `mine` — this device holds it now; `spent` — let go `max` times already, nobody takes it again. */
+  function claim(key, device, { max = 0, lease = 0, at = Date.now() } = {}) {
+    if (at - claimsPruned > 3_600_000) {
+      claimsPruned = at;
+      db.prepare('DELETE FROM claims WHERE at < ?').run(at - CLAIM_DAYS * 86_400_000);
+    }
+    const row = claimRow.get(key);
+    if (!row) {
+      claimPut.run(key, device, at, 0);
+      return { mine: true };
+    }
+    // its own again — a new try of it (the lease from now)
+    if (row.device === device) {
+      if (lease > 0) claimPut.run(key, device, at, row.tries);
+      return { mine: true };
+    }
+    const stale = !!row.device && lease > 0 && at - row.at > lease;
+    if (row.device && !stale) return { mine: false };
+    const tries = row.tries + (stale ? 1 : 0);
+    if (max > 0 && tries >= max) return { mine: false, spent: true };
+    claimPut.run(key, device, at, tries);
+    return { mine: true };
+  }
+  /** Let go by the device that holds it (`tried` — a try that failed, counted; else the work was not there yet). */
+  function claimRelease(key, device, { tried = true, at = Date.now() } = {}) {
+    const row = claimRow.get(key);
+    if (!row || row.device !== device) return false;
+    claimPut.run(key, null, at, row.tries + (tried ? 1 : 0));
+    return true;
+  }
+  const claimCount = () => Number(db.prepare('SELECT COUNT(*) AS n FROM claims').get().n);
+
+  return { dataDir, push, pull, replace, reserveNumbers, renumber, mainDevice, photosWithoutCard, mediaKey, mediaDevice, counts, lastRev: () => rev, record, addDevice, deviceOf, devices, relayDevices, revoke, keepFile, file, backup, snapshot, metaGet, metaSet, pageGet, pagePut, pageOff, aiCacheGet, aiCachePut, aiCachePrune, aiCacheCount, aiCacheDropDead, claim, claimRelease, claimCount, close: () => db.close() };
 }
 
 export function httpError(status, message) {

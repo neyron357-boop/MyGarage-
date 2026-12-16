@@ -20,6 +20,12 @@ const VOICE: MediaTrackConstraints = {
   autoGainControl: true,
 };
 const VOICE_BITS = 128_000;
+/**
+ * v1.86 (the AI audit С6): a recording only the garage's AI hears (a complaint, lines said aloud) — 32 kbit/s: the AI counts its
+ * seconds, not its bytes, and a quarter of the bytes goes through the tunnel four times sooner. A voice message or a job's voice note
+ * (played, sent to WhatsApp) stays at `VOICE_BITS`.
+ */
+export const FOR_AI_BITS = 32_000;
 
 export function canRecord(): boolean {
   return typeof MediaRecorder !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
@@ -47,7 +53,7 @@ export function letMicIn(): void {
  * («Прослушать · Отправить · Удалить»), nothing is sent by itself. `stream()` — the microphone while it records (the
  * signal's bars, and a call taking the microphone away).
  */
-export function useRecorder({ keep = false }: { keep?: boolean } = {}) {
+export function useRecorder({ keep = false, bits = VOICE_BITS }: { keep?: boolean; bits?: number } = {}) {
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const rec = useRef<MediaRecorder | null>(null);
@@ -92,7 +98,7 @@ export function useRecorder({ keep = false }: { keep?: boolean } = {}) {
     const mime = pickMime();
     let r: MediaRecorder;
     try {
-      r = new MediaRecorder(s, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: VOICE_BITS });
+      r = new MediaRecorder(s, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: bits });
     } catch {
       r = new MediaRecorder(s, mime ? { mimeType: mime } : undefined);
     }

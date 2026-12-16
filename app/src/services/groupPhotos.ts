@@ -1,4 +1,4 @@
-import { db } from '../db/db';
+import { db, whereAnyOf } from '../db/db';
 import { muteLocalWrites } from '../db/syncHooks';
 import { dubaiDate } from '../domain/dates';
 import {
@@ -32,7 +32,7 @@ import type { Order, OrderItem, Plate, Vehicle } from '../domain/types';
 import { waAutoOf } from '../domain/waAuto';
 import type { WaMessage } from '../domain/whatsapp';
 import { aiGroupPhotos, aiOn, notifyAi } from './ai';
-import { claimOnce } from './claim';
+import { claimWork, LEASE_MS, releaseClaim } from './claim';
 import { addItem, updateItem } from './estimate';
 import { removeLines } from './flow';
 import { checkIn, deleteJob } from './orders';
@@ -62,8 +62,11 @@ export const WASH_WAIT = 60_000;
 const LOOK_BACK = 24 * 3600_000;
 /** A wash photo with no price this long — not waited for any more. */
 const GIVE_UP = 12 * 3600_000;
-/** A photo the AI did not answer about — asked again, at most this many times. */
-const TRIES = 3;
+/**
+ * A photo the AI did not answer about — asked again, at most this many times. v1.86 (the AI audit Н6): by any device (the server counts
+ * the tries of all of them); this device's own count stays for a server before v1.86.
+ */
+const TRIES = 5;
 const KEY = 'mygarage.groupPhotos';
 const KEEP_MS = 3 * 24 * 3600_000;
 
@@ -186,9 +189,11 @@ async function readNow(): Promise<number> {
 async function askAbout(kind: PhotoKind, chat: string, pieces: PhotoPiece[]): Promise<number> {
   const mine: PhotoPiece[] = [];
   for (const p of pieces) {
-    // one device takes a photo (and a wash's price anew when its words change)
-    if (await claimOnce(`gphoto:${keyOf(kind, p)}`)) mine.push(p);
-    else markDone([keyOf(kind, p)]);
+    // one device takes a photo (and a wash's price anew when its words change); v1.86 (the AI audit Н6): one whose AI was silent —
+    // let go by it (below), taken by the next look of any device, `TRIES` in all
+    const took = await claimWork(`gphoto:${keyOf(kind, p)}`, { max: TRIES, lease: LEASE_MS });
+    if (took === 'mine') mine.push(p);
+    else if (took !== 'off') markDone([keyOf(kind, p)]);
   }
   if (!mine.length) return 0;
   const keys = new Map(mine.map((p, k) => [`p${k + 1}`, p]));
@@ -197,7 +202,8 @@ async function askAbout(kind: PhotoKind, chat: string, pieces: PhotoPiece[]): Pr
     [...keys].map(([key, p]) => ({ key, photo: p.msg.id, words: p.words })),
   );
   if (!answer) {
-    // not answered: again later — a few times
+    // not answered: again later — a few times, by any device
+    for (const p of mine) await releaseClaim(`gphoto:${keyOf(kind, p)}`);
     const gone = mine.filter((p) => {
       const n = (tries.get(keyOf(kind, p)) ?? 0) + 1;
       tries.set(keyOf(kind, p), n);
@@ -218,6 +224,40 @@ async function askAbout(kind: PhotoKind, chat: string, pieces: PhotoPiece[]): Pr
     markDone([keyOf(kind, p)]);
   }
   return put;
+}
+
+/*
+ * v1.86 (the AI audit Т7): the photos read here as an oil change — the work group's notes (services/workNotes.ts) do not show the AI
+ * their picture again (until v1.86 each was paid for twice). On this device; on another — by the line the photo put on a job.
+ */
+const OIL_KEY = 'mygarage.groupPhotos.oil';
+function oilSeen(): Done {
+  try {
+    return JSON.parse(globalThis.localStorage?.getItem(OIL_KEY) ?? '{}') as Done;
+  } catch {
+    return {};
+  }
+}
+function keepOilPhoto(id: string) {
+  const d = oilSeen();
+  const now = Date.now();
+  d[id] = now;
+  for (const [k, at] of Object.entries(d)) if (now - at > KEEP_MS) delete d[k];
+  globalThis.localStorage?.setItem(OIL_KEY, JSON.stringify(d));
+}
+/**
+ * Of these photos' messages, those read as an oil change (here, or a line one put on a job in the garage — the jobs not closed: the
+ * photo is minutes old, and the whole table of lines is not read for it).
+ */
+export async function oilPhotosOf(ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const want = new Set(ids);
+  const seen = oilSeen();
+  const out = new Set(ids.filter((id) => seen[id]));
+  if (out.size === want.size) return out;
+  const open = await db.orders.where('stage').noneOf(['closed', 'cancelled']).primaryKeys();
+  for (const i of await whereAnyOf(db.items, 'orderId', open as string[])) if (i.fromPhoto?.kind === 'oil' && want.has(i.fromPhoto.msg)) out.add(i.fromPhoto.msg);
+  return out;
 }
 
 /** The garage's car of the plate (an id), from the cars of that number. */
@@ -258,6 +298,7 @@ async function history(): Promise<{ items: OrderItem[]; jobs: Map<string, HistJo
 /** The work group's oil photo: its line on the car's job (or a job made for it). Lines put — 1, else 0. */
 async function putOil(r: OilRead, p: PhotoPiece, chat: string): Promise<number> {
   if (r.oil === 'none' || !(r.sure >= OIL_SURE)) return 0;
+  keepOilPhoto(p.msg.id);
   const plate = plateOfRead(r.plate);
   if (!plate) return 0;
   const car = await carOf(plate);

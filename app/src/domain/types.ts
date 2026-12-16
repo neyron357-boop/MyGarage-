@@ -735,6 +735,8 @@ export interface Todo {
   /** Taken off (not needed — by hand, or a later message called it off): kept, so the AI never writes it again. */
   goneAt?: string;
   goneBy?: 'ai' | 'hand';
+  /** v1.86: taken off as old with the rest («Убрать старые» of «Зам») — not the manager's word on it (the AI's trust, the quiet chats). */
+  stale?: true;
   /** Seen on the list — a new one is marked until then. */
   seenAt?: string;
   createdAt: string;

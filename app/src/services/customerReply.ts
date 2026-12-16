@@ -56,7 +56,7 @@ function wordsOf(m: WaMessage): Promise<string> {
   let p = heard.get(m.id);
   if (!p) {
     // v1.59.2: a Tajik one — as the AI put it into Russian (voiceWords)
-    p = aiVoiceText(m.id).then((v) => voiceWords(v), () => '');
+    p = aiVoiceText(m.id, 'ru', 'said').then((v) => voiceWords(v), () => '');
     heard.set(m.id, p);
   }
   return p;

@@ -9,9 +9,10 @@ import { byPosition, itemTitle } from '../domain/items';
 import { waAutoOf } from '../domain/waAuto';
 import { kindOf, type WaMessage } from '../domain/whatsapp';
 import { groupWorthNoting } from '../domain/workTalk';
-import { aiGroupNotes, aiOn, aiVoiceText } from './ai';
+import { aiGroupNotes, aiOn, hearVoices } from './ai';
 import { keepNotesThrough, notesThroughOf } from './chatStudy';
-import { claimOnce } from './claim';
+import { claimWork, LEASE_MS, releaseClaim } from './claim';
+import { oilPhotosOf } from './groupPhotos';
 import { addNote, GARAGE_NOTES } from './notes';
 import { getSettings } from './settings';
 import { fetchChatMessages, onWaEvent, waFileBlob, waReady } from './whatsapp';
@@ -39,6 +40,8 @@ export const QUIET_MS = 3 * 60_000;
 const MANY = 30;
 /** The first time: the last day only. */
 const FIRST_MS = 24 * 3600_000;
+/** v1.86 (the AI audit Н6): tries of one talk, every device's together. */
+const NOTE_TRIES = 3;
 
 /** The work group to read, when the setting is on. */
 async function workGroup(): Promise<{ chat: string; lang: 'ru' | 'en' } | undefined> {
@@ -128,25 +131,35 @@ async function readNow(opts: { now?: boolean }): Promise<number> {
     await keepNotesThrough(g.chat, last.t);
     return 0;
   }
-  // one device reads it (the same first message — the same claim on every device)
-  if (!(await claimOnce(`worknote:${g.chat}:${fresh[0].id}`))) return 0;
-  // voice messages written down (three minutes at most)
+  // one device reads it (the same first message — the same claim on every device); v1.86 (the AI audit Н6): its AI silent — let go for
+  // any device's next look, three tries; tried enough — that talk is let go
+  const claim = `worknote:${g.chat}:${fresh[0].id}`;
+  const took = await claimWork(claim, { max: NOTE_TRIES, lease: LEASE_MS });
+  if (took === 'spent') await keepNotesThrough(g.chat, last.t);
+  if (took !== 'mine') return 0;
+  // voice messages written down (three minutes at most; v1.86 — three at a time, their words only)
   const voice = new Map<string, string>();
-  for (const m of fresh) {
-    if (kindOf(m.type) !== 'voice' || (m.file?.sec ?? 0) > 180) continue;
-    const v = await aiVoiceText(m.id);
-    // v1.59.2: a mechanic's Tajik — as the AI put it into Russian (voiceWords)
-    if (v?.text) voice.set(m.id, voiceWords(v).replace(/\s+/g, ' ').trim());
-  }
+  const heard = await hearVoices(fresh.filter((m) => kindOf(m.type) === 'voice' && (m.file?.sec ?? 0) <= 180).map((m) => m.id));
+  // v1.59.2: a mechanic's Tajik — as the AI put it into Russian (voiceWords)
+  for (const [id, v] of heard) if (v.text) voice.set(id, voiceWords(v).replace(/\s+/g, ' ').trim());
   const short = new Map(fresh.map((m, k) => [m.id, `m${k + 1}`]));
   const byShort = new Map(fresh.map((m, k) => [`m${k + 1}`, m]));
   const lines = fresh.map((m) => lineOf(m, short.get(m.id), voice));
   const earlier = all.filter((m) => m.t <= through).slice(-6).map((m) => lineOf(m, undefined, voice));
-  const photos = fresh.filter((m) => kindOf(m.type) === 'photo').slice(-8).map((m) => ({ id: m.id, label: short.get(m.id)! }));
+  // v1.86 (the AI audit Т7): a photo read as an oil change already (services/groupPhotos.ts) — in the talk as «[photo]», its picture
+  // not paid for a second time
+  const oil = await oilPhotosOf(fresh.filter((m) => kindOf(m.type) === 'photo').map((m) => m.id));
+  const photos = fresh
+    .filter((m) => kindOf(m.type) === 'photo' && !oil.has(m.id))
+    .slice(-8)
+    .map((m) => ({ id: m.id, label: short.get(m.id)! }));
   const jobs = await jobsNow();
   const topics = await aiGroupNotes({ jobs: jobs.map((j) => j.line), lines, earlier, lang: g.lang, photos });
-  // the AI did not answer: read again later, from the same place
-  if (!topics) return 0;
+  // the AI did not answer: read again later, from the same place — by any device
+  if (!topics) {
+    await releaseClaim(claim);
+    return 0;
+  }
   let written = 0;
   const span = `${dubaiTime(new Date(fresh[0].t).toISOString())}–${dubaiTime(new Date(last.t).toISOString())}`;
   for (const t of topics) {

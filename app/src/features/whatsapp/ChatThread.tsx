@@ -1036,6 +1036,8 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
     if (more && mine?.got && mine.at + 1 < mine.got.variants.length) return setMine({ ...mine, at: mine.at + 1 });
     const shown = [...(mine?.shown ?? []), ...(more && mine?.got ? mine.got.variants.map((v) => v.messages) : [])];
     if (mine?.got?.variants.length && !more) replyOutcome('closed');
+    // v1.86 (the AI audit К2): «Ответ сейчас не нужен» — and he wants one anyway: the AI was wrong
+    else if (force && mine?.got?.need === 'none' && !mine.got.variants.length) replyOutcome('closed');
     setMine({ busy: true, at: 0, shown });
     const asked = chatId;
     // v1.80 (note #60): «Ещё» and «Всё равно предложить» — a message even when the AI found none is needed
@@ -1081,7 +1083,8 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
     }, 30);
   };
   const closeMine = () => {
-    if (mine?.got) replyOutcome('closed');
+    // v1.86 (the AI audit К2): «Ответ сейчас не нужен» closed — he agrees, the AI was right (until v1.86 counted as undone)
+    if (mine?.got) replyOutcome(mine.got.need === 'none' && !mine.got.variants.length ? 'agreed' : 'closed');
     setMine(null);
   };
   const mic = useMic(chatId, takeReply, onSent, say, desk);

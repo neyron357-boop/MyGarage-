@@ -40,7 +40,7 @@ import { tFor } from '../i18n';
  * определения VIN.»): not to come back without his word.
  */
 
-export type AiPath = 'vin' | 'part-name' | 'follow' | 'detail' | 'receipt' | 'labour' | 'labour-price' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'draft' | 'complaint' | 'vin-photo' | 'dictate' | 'my-reply' | 'todo' | 'warranty' | 'heard' | 'zam' | 'zam-voice' | 'shelf' | 'group-photos';
+export type AiPath = 'vin' | 'part-name' | 'follow' | 'detail' | 'receipt' | 'labour' | 'labour-price' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'complaint' | 'vin-photo' | 'dictate' | 'my-reply' | 'todo' | 'warranty' | 'heard' | 'zam' | 'zam-voice' | 'shelf' | 'group-photos';
 type Transport = (path: AiPath, body: unknown) => Promise<unknown>;
 let transport: Transport | undefined;
 /** The server's part played by a test (and by the browser scenario). */
@@ -74,7 +74,8 @@ export async function askAi<T>(path: AiPath, body: unknown, key: string, timeout
     if (transport) return (await transport(path, body)) as T;
     const cfg = syncConfig();
     if (!cfg) throw new Error('no server');
-    const r = await callJson<T>(cfg, `/api/ai/${path}`, { method: 'POST', body, timeout });
+    // v1.86 (the AI audit С8): how long this device waits — the server answers before it or stops the question (never paid for after)
+    const r = await callJson<T>(cfg, `/api/ai/${path}?wait=${timeout}`, { method: 'POST', body, timeout });
     heard();
     return r;
   } catch (e) {
@@ -795,14 +796,40 @@ export interface HeardVoice {
   brief?: string;
 }
 
-export async function aiVoiceText(id: string, to: Lang = 'ru'): Promise<HeardVoice | undefined> {
+/**
+ * v1.86 (the AI audit Т1): what a reader needs of a voice message — `full`: the six texts (a tap on «Текст»); `said`: its words and,
+ * for a Tajik one, their Russian (the to-dos, the jobs' notes, a customer's answer — `voiceWords`); `english`: its words and their
+ * English (a request, a supplier's prices). A server before v1.86 answers the six whatever is asked.
+ */
+export type VoiceNeed = 'full' | 'said' | 'english';
+
+export async function aiVoiceText(id: string, to: Lang = 'ru', need: VoiceNeed = 'full'): Promise<HeardVoice | undefined> {
   if (!aiOn() || !id) return undefined;
   try {
-    return await askAi<HeardVoice>('voice', { id, to }, `voice:${id}`, 150_000);
+    return await askAi<HeardVoice>('voice', { id, to, ...(need === 'full' ? {} : { need }) }, `voice:${id}`, 150_000);
   } catch {
     return undefined;
   }
 }
+
+/**
+ * v1.86 (the AI audit С9, Т1): the voice messages of a talk written down for the app's own readers — three at a time (until v1.86
+ * one after another: up to 36 before one question of the to-dos), only what they need. Those not heard — not in the answer.
+ */
+export async function hearVoices(ids: string[], need: VoiceNeed = 'said', to: Lang = 'ru'): Promise<Map<string, HeardVoice>> {
+  const out = new Map<string, HeardVoice>();
+  let next = 0;
+  const lane = async () => {
+    while (next < ids.length) {
+      const id = ids[next++];
+      const v = await aiVoiceText(id, to, need);
+      if (v) out.set(id, v);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(VOICE_LANES, ids.length) }, lane));
+  return out;
+}
+const VOICE_LANES = 3;
 
 /**
  * v1.58.2 (the owner: «вместо голосового — его текст… переписанный качественно… грамотно»): the manager's recording as a well-written
@@ -1067,19 +1094,3 @@ export async function aiCustomerAnswer(lines: string[], texts: string[]): Promis
   }
 }
 
-/**
- * v1.49 (AI audit Н11): a reply drafted for a customer who waits — the job's facts (never money) and the chat's last words. The
- * draft goes into the chat's field: the manager reads it, changes it, sends it himself. Not answered, or an amount in it — nothing.
- */
-export async function aiDraftReply(facts: string[], talk: string[], name: string, key: string): Promise<string | undefined> {
-  if (!aiOn() || !talk.length) return undefined;
-  try {
-    const r = await askAi<{ text: string; lang: string }>('draft', { facts, talk, name }, key, 40_000);
-    const text = String(r?.text ?? '').trim();
-    return text && !saysMoney(text) ? text : undefined;
-  } catch {
-    return undefined;
-  }
-}
-/** An amount of money in words (a draft never names one — the garage's documents do). */
-export const saysMoney = (s: string): boolean => /\d[\d,.\s]*\s*(aed|dhs?|dirhams?|درهم|дирх\p{L}*|fils)(?![\p{L}])|(?<![\p{L}])(aed|dhs)\s*\d/iu.test(s);

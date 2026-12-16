@@ -22,7 +22,7 @@ import { Money } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { useAction, useErrorText, useLang } from '../../ui/hooks';
 import { useLinesRecording } from '../../ui/linesRecording';
-import { canRecord, clock, useRecorder } from '../../ui/recorder';
+import { canRecord, clock, FOR_AI_BITS, useRecorder } from '../../ui/recorder';
 import { forgetSuggestions, type LineKind } from './LineSheet';
 
 /*
@@ -176,7 +176,8 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
    * dictionary puts its name right, the history gives its price, its kind as its name says (the AI's word when the name
    * does not say it) — and each is in sight with ×. Up to a minute.
    */
-  const rec = useRecorder();
+  // (v1.86, the AI audit С6: heard by the AI only — a light recording)
+  const rec = useRecorder({ bits: FOR_AI_BITS });
   const errorText = useErrorText();
   const [hearing, setHearing] = useState(false);
   const canDictate = opened && canRecord() && aiOn();

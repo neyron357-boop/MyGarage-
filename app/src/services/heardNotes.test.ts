@@ -67,7 +67,7 @@ describe('v1.78 — the lines recording written down', () => {
     expect(after?.heardText).toMatchObject({ text: '— Колодки передние и диски. — Масло тоже.', brief: 'Передние колодки и диски\nЗаменить масло', from: 'ru' });
     expect(after?.heardText?.translated).toBeUndefined();
     expect(asked).toEqual([{ id: n.mediaId, to: 'ru' }]);
-    expect([...claimed][0]).toMatch(new RegExp(`^heard:${n.id}:`));
+    expect([...claimed]).toEqual([`heard:${n.id}`]);
     // written down — not asked again
     expect(await hearNote(n.id)).toBe('skip');
     expect(asked).toHaveLength(1);
@@ -101,6 +101,26 @@ describe('v1.78 — the lines recording written down', () => {
     said = { long: true };
     expect(await hearNote(n.id)).toBe('kept');
     expect((await db.notes.get(n.id))?.heardText).toMatchObject({ long: true });
+  });
+
+  it('v1.86 (the AI audit Н5): three tries a recording — the AI silent: let go, a try; its file not there yet: let go, no try', async () => {
+    const n = note();
+    await db.notes.put(n);
+    const released: [string, boolean][] = [];
+    setClaimTransport(async () => true, (key, tried) => void released.push([key, tried]));
+    said = new SyncError(404, 'not here yet');
+    expect(await hearNote(n.id)).toBe('later');
+    said = new Error('down');
+    for (let k = 0; k < 3; k++) expect(await hearNote(n.id)).toBe('later');
+    expect(await hearNote(n.id)).toBe('skip');
+    expect(asked).toHaveLength(4);
+    expect(released).toEqual([[`heard:${n.id}`, false], [`heard:${n.id}`, true], [`heard:${n.id}`, true], [`heard:${n.id}`, true]]);
+    // tried enough by the other devices — not asked here
+    const m = note();
+    await db.notes.put(m);
+    setClaimTransport(async () => ({ mine: false, spent: true }));
+    expect(await hearNote(m.id)).toBe('skip');
+    expect(asked).toHaveLength(4);
   });
 
   it('only the lines recording, a voice one, not too old; another device at it — not here', async () => {

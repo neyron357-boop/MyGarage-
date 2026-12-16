@@ -167,7 +167,7 @@ function aiHtml(a) {
       '<div class="row"><span>Этот месяц</span><span class="dim">' + spent(a.usage && a.usage.month) + '</span></div>' +
       (a.why ? '<div class="row"><span>Сейчас</span><span class="bad">не отвечает с ' + esc(when(a.whyAt)) + ' · ' + esc(aiWhy[a.why] || a.why) + '</span></div>' : '') +
       (a.lastError ? '<div class="row"><span>Ошибка</span><span class="bad mono">' + esc(a.lastError) + '</span></div>' : '') +
-      trustHtml(a.usage && a.usage.month, a.eval) : '') +
+      trustHtml(a.usage && a.usage.month, a.eval) + modelsHtml(a.usage && a.usage.month, a.cool) : '') +
     '<p class="dim" style="margin:8px 0 12px">VIN — марка, модель, год и двигатель сами; название запчасти — без ошибок; чек поставщика. Ключ хранится только на этом компьютере.</p>' +
     // v1.48 (audit У7): what goes through the key — customers' and suppliers' chats, receipts; on Gemini's free tier Google may use them.
     (a.on ? '<p class="dim" style="margin:0 0 12px">Через ИИ проходят переписка клиентов и поставщиков, чеки и фото. Ключ должен быть платного тарифа Gemini API (в Google AI Studio у проекта включена оплата): запросы бесплатного тарифа Google может использовать для улучшения своих продуктов.</p>' : '') +
@@ -194,6 +194,28 @@ function trustHtml(m, ev) {
   }
   h += '</table>';
   if (ev && ev.at) h += '<p class="dim" style="margin:4px 0 8px">Проверка ' + esc(when(ev.at)) + (ev.set ? ' · из базы мастерской: ' + ev.set.live + ', придуманных: ' + ev.set.made : '') + ' · npm run ai:eval в папке сервера</p>';
+  return h;
+}
+// v1.86 (the AI audit Н9): each model this month — how often asked and answered, its usual and its slowest answer, why it failed,
+// how often it was passed over (and until when it is now), its tokens (in / out with thinking) and their price.
+const failWords = { timeout: 'не успела', net: 'сеть', busy: 'занята', quota: 'лимит', gone: 'нет модели', refused: 'отказ', cut: 'ответ обрезан', empty: 'пусто' };
+function modelsHtml(m, cool) {
+  const ms = (m && m.models) || {};
+  const names = Object.keys(ms);
+  if (!names.length) return '';
+  names.sort((a, b) => (ms[b].usd || 0) - (ms[a].usd || 0) || ms[b].n - ms[a].n);
+  const k = (n) => (n >= 1000 ? (n / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + ' тыс.' : String(n || 0));
+  const sec = (x) => (x ? (x / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + ' с' : '—');
+  let usd = 0;
+  let h = '<table class="trust"><tr><th>Месяц, по моделям</th><th>Вопр.</th><th>Ответила</th><th>Обычно</th><th>Дольше всех</th><th>Сбои</th><th>Пропущена</th><th>Токены</th><th>$</th></tr>';
+  for (const n of names) {
+    const r = ms[n];
+    usd += r.usd || 0;
+    const fails = Object.keys(r.fail || {}).map((w) => (failWords[w] || w) + ' ' + r.fail[w]).join(', ');
+    const now = cool && cool[n] ? ' <span class="bad">· пропускается до ' + esc(when(cool[n])) + '</span>' : '';
+    h += '<tr><td>' + esc(n.replace('gemini-', '')) + now + '</td><td>' + r.n + '</td><td>' + r.ok + '</td><td>' + (r.usual ? (r.usual > 60 ? '> 60 с' : '≤ ' + r.usual + ' с') : '—') + '</td><td>' + sec(r.max) + '</td><td>' + (fails ? '<span class="bad">' + esc(fails) + '</span>' : '—') + '</td><td>' + (r.cool || '—') + '</td><td>' + k(r.in) + ' / ' + k((r.out || 0) + (r.think || 0)) + '</td><td>' + (r.usd || 0).toFixed(2) + '</td></tr>';
+  }
+  h += '</table><p class="dim" style="margin:4px 0 8px">Всего за месяц по ценам Google: ' + usd.toFixed(2) + ' $ · «не успела», «сеть», «занята» — модель пропускается минуту, «лимит» и «нет модели» — 10 минут</p>';
   return h;
 }
 async function saveKey() {

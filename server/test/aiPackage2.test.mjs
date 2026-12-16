@@ -7,7 +7,7 @@ import { createAi } from '../src/ai.mjs';
 
 /*
  * v1.49 (the AI audit, package 2 «WhatsApp без потерь»): the work group's answer says what the mechanics found and finished (Н9,
- * Н10); a customer's answer to the estimate the rules could not read (Н6); a reply drafted for a customer who waits (Н11).
+ * Н10); a customer's answer to the estimate the rules could not read (Н6). (The reply drafted for a customer — gone, v1.56.7.)
  */
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-ai2-'));
@@ -64,17 +64,5 @@ describe('a customer’s answer the rules could not read (Н6)', () => {
     await ai.answer(q);
     assert.equal(asked.length, 1);
     await assert.rejects(ai.answer({ lines: [], texts: ['ok'] }), /nothing to read/);
-  });
-});
-
-describe('a reply drafted for a customer who waits (Н11)', () => {
-  it('needs the customer’s words; the facts and the talk go in; never kept for long', async () => {
-    const { f, asked } = server({ text: '**Hello Ahmed**, your Camry will be ready today at 5 pm.', lang: 'en' });
-    const ai = createAi({ dataDir: dir, env: KEY, fetchImpl: f });
-    await assert.rejects(ai.draft({ facts: ['Car: Camry'], talk: ['G: hello'] }), /nothing to answer/);
-    const r = await ai.draft({ facts: ['Car: Toyota Camry 2019', 'Promised ready: today 17:00'], talk: ['G: your estimate', 'C: when ready?'], name: 'Ahmed' });
-    assert.equal(r.text, 'Hello Ahmed, your Camry will be ready today at 5 pm.');
-    assert.match(asked[0].text, /Promised ready: today 17:00/);
-    assert.match(asked[0].text, /Never write money/);
   });
 });

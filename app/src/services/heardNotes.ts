@@ -4,7 +4,7 @@ import { nowIso } from '../domain/dates';
 import type { JobNote } from '../domain/types';
 import { aiHeard, aiOn, notifyAi } from './ai';
 import { aiTrust } from './aiTrust';
-import { claimOnce } from './claim';
+import { claimWork, LEASE_MS, releaseClaim } from './claim';
 import { removeNote, restoreNote, setHeardText } from './notes';
 
 /*
@@ -19,15 +19,22 @@ import { removeNote, restoreNote, setHeardText } from './notes';
  * the AI's card (its file stays on the server: «Отменить» brings it back whole).
  *
  * Who does it: the device that recorded it, soon after (`hearSoon` — the file may still be on its way); and any open device now and
- * then for what is left (`sweepHeard` — the app closed before the file went), one device a note at a time (the server's `claimOnce`,
- * a fresh claim every ten minutes: a try that found no file yet is tried again). A note older than `BACK_MS` is let go. Nothing is
- * written down without the server and its AI; nothing leaves the garage: the words are the garage's (never on the customer's page).
+ * then for what is left (`sweepHeard` — the app closed before the file went), one device a note at a time (the server's claim). A note
+ * older than `BACK_MS` is let go. Nothing is written down without the server and its AI; nothing leaves the garage: the words are
+ * the garage's (never on the customer's page).
+ *
+ * v1.86 (the AI audit Н5): three tries a recording, whichever device makes them (until v1.86 a fresh claim every ten minutes — a
+ * recording too long for the answer was asked again every quarter of an hour for two weeks, every time by two models): a try whose
+ * AI did not answer lets the claim go counted, one whose file is not on the server yet — not counted; a device closed in the middle —
+ * another takes it after `LEASE_MS`.
  */
 
 /** A recording older than this is not written down any more (its file never came). */
 export const BACK_MS = 14 * 86_400_000;
-/** One device a note in each of these (a try that found no file — another, in the next one). */
-const SLOT_MS = 10 * 60_000;
+/** Tries of a recording, every device's together (v1.86). */
+const HEAR_TRIES = 3;
+/** This device's own count — a server before v1.86 counts nothing. */
+const tried = new Map<string, number>();
 
 const lang = () => (i18n.language === 'en' ? 'en' : 'ru');
 
@@ -43,8 +50,19 @@ export async function hearNote(id: string): Promise<'kept' | 'removed' | 'later'
   const n = await db.notes.get(id);
   if (!n || !toHear(n)) return 'skip';
   if (!aiOn()) return 'later';
-  if (!(await claimOnce(`heard:${id}:${Math.floor(Date.now() / SLOT_MS)}`))) return 'skip';
+  if ((tried.get(id) ?? 0) >= HEAR_TRIES) return 'skip';
+  const claim = `heard:${id}`;
+  const took = await claimWork(claim, { max: HEAR_TRIES, lease: LEASE_MS });
+  if (took === 'spent') tried.set(id, HEAR_TRIES);
+  if (took === 'off') return 'later';
+  if (took !== 'mine') return 'skip';
   const r = await aiHeard(n.mediaId!, lang());
+  // its file not on the server yet — no try; the AI silent — a try, the recording free for any device's next pass
+  if (r === 'later') await releaseClaim(claim, false);
+  if (!r) {
+    tried.set(id, (tried.get(id) ?? 0) + 1);
+    await releaseClaim(claim, true);
+  }
   if (!r || r === 'later') return 'later';
   // (written down meanwhile by another device, or taken off: not twice)
   const now = await db.notes.get(id);

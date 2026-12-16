@@ -66,6 +66,8 @@ export async function doneTodo(id: string): Promise<Todo> {
   if (!cur) throw new AppError('err.notFound');
   const now = nowIso();
   await db.todos.put({ ...cur, doneAt: now, doneBy: 'hand', seenAt: cur.seenAt ?? now, updatedAt: now });
+  // v1.86 (the AI audit К2): the AI's thing done by the manager — it was right (counted by what the person did, not when it was written)
+  if (cur.kind !== 'hand' && !cur.doneAt) aiTrust('todo', 'taken');
   return cur;
 }
 
@@ -81,13 +83,16 @@ export async function undoneTodo(id: string): Promise<Todo> {
   return cur;
 }
 
-/** Taken off — not needed. One the AI found — counted as turned down (v1.48). Returns what it was, for «Отменить». */
-export async function dropTodo(id: string): Promise<Todo> {
+/**
+ * Taken off — not needed. One the AI found — counted as turned down (v1.48). Returns what it was, for «Отменить». v1.86 (the AI audit
+ * К2): `stale` — taken off as old with the rest («Убрать старые» of «Зам»): no word on the AI, not counted, marked so.
+ */
+export async function dropTodo(id: string, { stale = false }: { stale?: boolean } = {}): Promise<Todo> {
   const cur = await db.todos.get(id);
   if (!cur) throw new AppError('err.notFound');
   const now = nowIso();
-  await db.todos.put({ ...cur, goneAt: now, goneBy: 'hand', updatedAt: now });
-  if (cur.kind !== 'hand') aiTrust('todo', 'undone');
+  await db.todos.put({ ...cur, goneAt: now, goneBy: 'hand', ...(stale ? { stale: true as const } : {}), updatedAt: now });
+  if (cur.kind !== 'hand' && !stale) aiTrust('todo', 'undone');
   return cur;
 }
 
@@ -156,7 +161,6 @@ export async function keepFound(found: TakenTodos): Promise<number> {
       await db.todos.put({ ...next, ...(m.day ? { day: m.day } : {}), ...(m.at ? { at: m.at } : {}) });
     }
   });
-  if (n) aiTrust('todo', 'taken', n);
   return n;
 }
 

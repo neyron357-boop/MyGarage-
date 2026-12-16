@@ -255,8 +255,13 @@ export function createMyReply({ wa, ai, dataDir, now = () => Date.now(), log = (
       await Promise.all(
         voices.map(async (m) => {
           try {
-            const f = await wa.mediaBytes(m.id);
-            const h = await ai.voice({ audio: { type: f.type, data: f.bytes.toString('base64') }, to: 'en' });
+            // v1.86 (the AI audit Т2): only the words said, by the message's id — the hearing the to-dos and the notes paid for
+            // already serves here (until v1.86 asked again in English: two hearings of one voice message)
+            const load = async () => {
+              const f = await wa.mediaBytes(m.id);
+              return { type: f.type, data: f.bytes.toString('base64') };
+            };
+            const h = await ai.voice({ id: m.id, load, need: 'said', to: 'ru' });
             heard[m.id] = String(h?.text || h?.clean || '').replace(/\s+/g, ' ').trim().slice(0, 600);
           } catch {
             // gone from WhatsApp's servers, the AI away: «[voice]»

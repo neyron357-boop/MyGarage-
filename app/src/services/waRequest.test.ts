@@ -424,7 +424,7 @@ describe('v1.55 (the owner: «из WhatsApp босса… мульку и тек
     }
   });
 
-  it('the AI down three times — let go (not asked for ever)', async () => {
+  it('the AI down five times (v1.86: five, by any device — the server counts) — let go (not asked for ever); each failure lets the claim go', async () => {
     try {
       const now = Date.now();
       const msgs = [say('false_q_1', now - 60_000, 'Toyota Yaris DXB C 66666 change battery')];
@@ -437,8 +437,13 @@ describe('v1.55 (the owner: «из WhatsApp босса… мульку и тек
         n++;
         throw new Error('ai down');
       });
-      for (let i = 0; i < 5; i++) await considerChat(BOSS);
-      expect(n).toBe(3);
+      const released: string[] = [];
+      setClaimTransport(async () => true, (key) => void released.push(key));
+      for (let i = 0; i < 7; i++) await considerChat(BOSS);
+      expect(n).toBe(5);
+      expect(released).toHaveLength(5);
+      expect(new Set(released).size).toBe(1);
+      expect(released[0]).toMatch(/^request:/);
     } finally {
       done();
     }

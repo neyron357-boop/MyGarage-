@@ -342,7 +342,8 @@ export function useDayActions(day: Day | undefined): DayActions {
 /** The old things taken off together, with one «Отменить» for them all. */
 export async function dropOld(list: Todo[]): Promise<() => void> {
   const was: Todo[] = [];
-  for (const x of list) was.push(await dropTodo(x.id));
+  // (v1.86, the AI audit К2: old ones let go together — not the manager's word on each, not counted against the AI)
+  for (const x of list) was.push(await dropTodo(x.id, { stale: true }));
   return () => was.forEach((x) => void restoreTodo(x));
 }
 

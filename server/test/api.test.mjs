@@ -112,6 +112,18 @@ describe('MyGarage server', () => {
     assert.deepEqual(await claim(b, 'request:chat-1:msg-2'), { ok: true, mine: true });
     assert.equal((await call('/api/claim', { token: a, method: 'POST', body: {} })).status, 400);
     assert.equal((await call('/api/claim', { method: 'POST', body: { key: 'x' } })).status, 401);
+    // v1.86 (the AI audit Н6): its AI did not answer — let go by its holder only; the other device's next pass takes it; past its tries — nobody
+    const take = async (token, key, max) => (await call('/api/claim', { token, method: 'POST', body: { key, max } })).json();
+    const release = async (token, key, tried) => (await call('/api/claim/release', { token, method: 'POST', body: { key, tried } })).json();
+    assert.deepEqual(await release(b, 'request:chat-1:msg-1'), { ok: true, released: false });
+    assert.deepEqual(await release(a, 'request:chat-1:msg-1'), { ok: true, released: true });
+    assert.deepEqual(await take(b, 'request:chat-1:msg-1', 2), { ok: true, mine: true });
+    assert.deepEqual(await release(b, 'request:chat-1:msg-1'), { ok: true, released: true });
+    assert.deepEqual(await take(a, 'request:chat-1:msg-1', 2), { ok: true, mine: false, spent: true });
+    // the work not there yet (a recording not sent) — let go without a try
+    assert.deepEqual(await take(a, 'heard:note-1', 1), { ok: true, mine: true });
+    assert.deepEqual(await release(a, 'heard:note-1', false), { ok: true, released: true });
+    assert.deepEqual(await take(b, 'heard:note-1', 1), { ok: true, mine: true });
   });
 
   it('a job’s number only goes up — a device behind gets the higher one', async () => {

@@ -7,10 +7,10 @@ import { formatPlate } from '../domain/plates';
 import type { Customer, JobNote, Order, Vehicle } from '../domain/types';
 import { waAutoOf } from '../domain/waAuto';
 import { kindOf, type WaMessage, type Who } from '../domain/whatsapp';
-import { aiClientNotes, aiOn, aiVoiceText } from './ai';
+import { aiClientNotes, aiOn, hearVoices } from './ai';
 import { customerOfGroup } from './chatJobs';
 import { keepNotesThrough, notesThroughOf } from './chatStudy';
-import { claimOnce } from './claim';
+import { claimWork, LEASE_MS, releaseClaim } from './claim';
 import { addNote } from './notes';
 import { getSettings } from './settings';
 import { ensureChats, fetchChatMessages, loadPeople, onWaEvent, waFileBlob, waReady, waStore } from './whatsapp';
@@ -46,6 +46,8 @@ export const CLIENT_QUIET_MS = 45_000;
 const MANY = 30;
 /** The first time a chat is read: the last day only. */
 const FIRST_MS = 24 * 3600_000;
+/** v1.86 (the AI audit Н6): tries of one talk, every device's together. */
+const NOTE_TRIES = 3;
 /** Chats looked through now and then: those that spoke in the last two days, at most this many. */
 const SWEEP_DAYS = 2;
 const SWEEP_MAX = 25;
@@ -126,17 +128,18 @@ async function readNow(chatId: string, opts: { now?: boolean }): Promise<number>
     await keepNotesThrough(chatId, last.t);
     return 0;
   }
-  // one device reads it (the same first message — the same claim on every device)
-  if (!(await claimOnce(`clientnote:${chatId}:${fresh[0].id}`))) return 0;
+  // one device reads it (the same first message — the same claim on every device); v1.86 (the AI audit Н6): its AI silent — let go for
+  // any device's next look, three tries; tried enough — that talk is let go
+  const claim = `clientnote:${chatId}:${fresh[0].id}`;
+  const took = await claimWork(claim, { max: NOTE_TRIES, lease: LEASE_MS });
+  if (took === 'spent') await keepNotesThrough(chatId, last.t);
+  if (took !== 'mine') return 0;
   const name = ((customer.type === 'company' && customer.companyName) || customer.name || '').trim();
-  // voice messages written down (three minutes at most)
+  // voice messages written down (three minutes at most; v1.86 — three at a time, their words only)
   const voice = new Map<string, string>();
-  for (const m of fresh) {
-    if (kindOf(m.type) !== 'voice' || (m.file?.sec ?? 0) > 180) continue;
-    const v = await aiVoiceText(m.id);
-    // v1.59.2: a customer's Tajik — as the AI put it into Russian (voiceWords)
-    if (v?.text) voice.set(m.id, voiceWords(v).replace(/\s+/g, ' ').trim());
-  }
+  const heard = await hearVoices(fresh.filter((m) => kindOf(m.type) === 'voice' && (m.file?.sec ?? 0) <= 180).map((m) => m.id));
+  // v1.59.2: a customer's Tajik — as the AI put it into Russian (voiceWords)
+  for (const [id, v] of heard) if (v.text) voice.set(id, voiceWords(v).replace(/\s+/g, ' ').trim());
   const short = new Map(fresh.map((m, k) => [m.id, `m${k + 1}`]));
   const byShort = new Map(fresh.map((m, k) => [`m${k + 1}`, m]));
   const lines = fresh.map((m) => lineOf(m, short.get(m.id), voice, name || undefined));
@@ -144,8 +147,11 @@ async function readNow(chatId: string, opts: { now?: boolean }): Promise<number>
   const photos = fresh.filter((m) => kindOf(m.type) === 'photo').slice(-8).map((m) => ({ id: m.id, label: short.get(m.id)! }));
   const jobs = await jobLines(orders);
   const topics = await aiClientNotes({ jobs: jobs.map((j) => j.line), lines, earlier, lang: i18n.language === 'en' ? 'en' : 'ru', photos, who: name });
-  // the AI did not answer: read again later, from the same place
-  if (!topics) return 0;
+  // the AI did not answer: read again later, from the same place — by any device
+  if (!topics) {
+    await releaseClaim(claim);
+    return 0;
+  }
   let written = 0;
   const span = `${dubaiTime(new Date(fresh[0].t).toISOString())}–${dubaiTime(new Date(last.t).toISOString())}`;
   for (const t of topics) {

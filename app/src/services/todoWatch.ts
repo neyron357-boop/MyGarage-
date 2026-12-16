@@ -2,13 +2,13 @@ import { db } from '../db/db';
 import i18n from '../i18n';
 import { dubaiDate, nowIso } from '../domain/dates';
 import { voiceWords } from '../domain/foreignText';
-import { isOpen, notTalk, takeTodos, TODO_ALONG_MS, TODO_QUIET_MS, todoLine, worthTodo, type TodoChatKind } from '../domain/todos';
+import { isOpen, NOISY_EVERY_MS, noisyChats, notTalk, takeTodos, TODO_ALONG_MS, TODO_PASS_MS, TODO_QUIET_MS, todoLine, worthTodo, type TodoChatKind } from '../domain/todos';
 import type { Settings, Todo } from '../domain/types';
 import { waAutoOf, type WaAuto } from '../domain/waAuto';
 import { kindOf, type WaChat, type WaMessage, type Who } from '../domain/whatsapp';
-import { aiOn, aiTodos, aiVoiceText, type TodoChatAsk } from './ai';
+import { aiOn, aiTodos, hearVoices, type TodoChatAsk } from './ai';
 import { keepTodoThrough, todoThroughOf } from './chatStudy';
-import { claimOnce } from './claim';
+import { claimWork, LEASE_MS, releaseClaim } from './claim';
 import { getSettings } from './settings';
 import { allTodos, dropAskedPrices, keepFound, mergeTodoTwins, tidyTodos } from './todos';
 import { ensureChats, fetchChatMessages, loadPeople, onWaEvent, waReady, waStore } from './whatsapp';
@@ -32,6 +32,11 @@ import { ensureChats, fetchChatMessages, loadPeople, onWaEvent, waReady, waStore
  *
  * The chats stay in WhatsApp: only the AI's short line of each thing is kept, with the message it points to (a tap opens the chat
  * there) — an exception to «the chats are never copied» by the owner's word, as the notes of v1.12 and v1.14.
+ *
+ * v1.86 (the AI audit Т3, К1, Н6, С9): the chats are read in passes — at most one in `TODO_PASS_MS`, every chat gone quiet since the
+ * last one in one question (until v1.86 each chat had its own timer and most often a question of its own); a chat whose things the
+ * manager takes off one by one waits an hour (`noisyChats`); a question the AI did not answer lets its chats go for any device's
+ * next pass (four tries a talk); voice messages heard three at a time, only their words.
  */
 
 /** The first time a chat is read: its last day only. */
@@ -46,6 +51,8 @@ const PER_ASK = 6;
 const LINES_PER_ASK = 120;
 /** Voice messages written down in a chat's talk, at most (each three minutes at most). */
 const VOICES = 6;
+/** v1.86 (the AI audit Н6): tries of one talk, every device's together. */
+const TODO_TRIES = 4;
 /** The chats looked through now and then: those that spoke in the last two days, at most this many. */
 const SWEEP_DAYS = 2;
 const SWEEP_MAX = 40;
@@ -120,6 +127,8 @@ interface Ready {
   earlier: WaMessage[];
   /** Up to where it is read once answered (its last new message's time). */
   last: number;
+  /** Its claim on the server (let go when the AI does not answer). */
+  claim: string;
 }
 
 /** Done or taken off lately — given to the AI too (v1.74: «did you send it?» is that thing, not a new one): this long, this many. */
@@ -155,7 +164,7 @@ function hash(s: string): string {
  * A chat's new messages since it was read — or nothing to ask: none new; still talking (`TODO_QUIET_MS`, unless `now`); nothing
  * said (read up to there, no question); another device reads them (the server's claim).
  */
-async function prepare(id: string, s: TodoSet, wa: WaAuto, now: boolean, along: boolean): Promise<Ready | undefined> {
+async function prepare(id: string, s: TodoSet, wa: WaAuto, now: boolean, along: boolean, noisy: Set<string>): Promise<Ready | undefined> {
   const chat = await chatOf(id);
   const side = await sideOfChat(chat, wa);
   if (!readable(chat, side, s)) return undefined;
@@ -165,26 +174,31 @@ async function prepare(id: string, s: TodoSet, wa: WaAuto, now: boolean, along: 
   const all = msgs.filter((m) => m.t > through);
   if (!all.length) return undefined;
   const lastMsg = all.at(-1)!;
-  // (the timer after a message waits TODO_QUIET_MS + 3 s; a phone's clock a little behind WhatsApp's does not hold it back)
+  // v1.86 (the AI audit К1): a chat whose things he takes off one by one — its talk waits an hour (or a screenful) and is read at once
+  if (!now && noisy.has(id) && Date.now() - through < NOISY_EVERY_MS && all.length < MANY) return undefined;
+  // (the pass after a message waits TODO_QUIET_MS + 3 s; a phone's clock a little behind WhatsApp's does not hold it back)
   if (!now && Date.now() - lastMsg.t < (along ? TODO_ALONG_MS : TODO_QUIET_MS) - 10_000 && all.length < MANY) return undefined;
   if (!worthTodo(all)) {
     await keepTodoThrough(id, lastMsg.t, chat.phone);
     return undefined;
   }
-  // one device reads this talk (a claim by its first and last message: a talk gone on — another may take it)
-  if (!(await claimOnce(`todo:${hash(`${id}|${all[0].id}|${lastMsg.id}`)}`))) return undefined;
-  return { chat, side, fresh: all.slice(-LINES), earlier: msgs.filter((m) => m.t <= through).slice(-6), last: lastMsg.t };
+  // one device reads this talk (a claim by its first and last message: a talk gone on — another may take it); tried enough by all of
+  // them — that talk is let go
+  const claim = `todo:${hash(`${id}|${all[0].id}|${lastMsg.id}`)}`;
+  const took = await claimWork(claim, { max: TODO_TRIES, lease: LEASE_MS });
+  if (took === 'spent') await keepTodoThrough(id, lastMsg.t, chat.phone);
+  if (took !== 'mine') return undefined;
+  return { chat, side, fresh: all.slice(-LINES), earlier: msgs.filter((m) => m.t <= through).slice(-6), last: lastMsg.t, claim };
 }
 
 /** The question about one chat: its lines (a voice message as written down), the talk before, its things on the list. */
 async function askOf(r: Ready, listed: Todo[], today: string): Promise<{ ask: TodoChatAsk; byShort: Map<string, WaMessage> }> {
   const voice = new Map<string, string>();
   const voices = r.fresh.filter((m) => (kindOf(m.type) === 'voice' || kindOf(m.type) === 'audio') && (m.file?.sec ?? 0) <= 180).slice(-VOICES);
-  for (const m of voices) {
-    const v = await aiVoiceText(m.id);
-    // v1.59.2: a Tajik voice message — as the AI put it into Russian (voiceWords)
-    if (v?.text) voice.set(m.id, voiceWords(v).replace(/\s+/g, ' ').trim());
-  }
+  // (v1.86, the AI audit С9, Т1: three at a time, only their words)
+  const heard = await hearVoices(voices.map((m) => m.id));
+  // v1.59.2: a Tajik voice message — as the AI put it into Russian (voiceWords)
+  for (const [id, v] of heard) if (v.text) voice.set(id, voiceWords(v).replace(/\s+/g, ' ').trim());
   const them = r.chat.group ? '' : r.chat.name || r.chat.phone;
   const byShort = new Map(r.fresh.map((m, k) => [`m${k + 1}`, m]));
   return {
@@ -220,47 +234,53 @@ function inAsks(list: Ready[]): Ready[][] {
 
 let running: Promise<number> | undefined;
 const waiting = new Set<string>();
+const waitingAlong = new Set<string>();
 let waitingNow = false;
 
 /**
  * The chats' new talk read for things to do: how many new things were written. One reading at a time — chats that come meanwhile
- * are read right after it (`now` — not waiting for the talk to be quiet: «Проверить сейчас»).
+ * are read right after it (`now` — not waiting for the talk to be quiet: «Проверить сейчас»; `along` — chats quiet a little only,
+ * read in the same question when there is room).
  */
-export function readTodoChats(ids: string[], opts: { now?: boolean } = {}): Promise<number> {
+export function readTodoChats(ids: string[], opts: { now?: boolean; along?: string[] } = {}): Promise<number> {
   for (const id of ids) waiting.add(id);
+  for (const id of opts.along ?? []) waitingAlong.add(id);
   if (opts.now) waitingNow = true;
-  if (running) return running.then(() => readTodoChats([], opts));
+  if (running) return running.then(() => readTodoChats([], opts.now ? { now: true } : {}));
   running = (async () => {
     let n = 0;
     while (waiting.size) {
       const list = [...waiting];
+      const along = [...waitingAlong].filter((id) => !waiting.has(id));
       const now = waitingNow;
       waiting.clear();
+      waitingAlong.clear();
       waitingNow = false;
-      n += await readNow(list, now);
+      n += await readNow(list, now, along);
     }
+    waitingAlong.clear();
     return n;
   })().finally(() => (running = undefined));
   return running;
 }
 
-async function readNow(ids: string[], now: boolean): Promise<number> {
+async function readNow(ids: string[], now: boolean, along: string[] = []): Promise<number> {
   const settings = await getSettings();
   const wa = settingsOf(settings);
   if (!wa.todo.on || !waReady() || !aiOn()) return 0;
+  const noisy = noisyChats(await allTodos(), Date.now());
   const ready: Ready[] = [];
   for (const id of ids) {
-    const r = await prepare(id, wa.todo, wa, now, false).catch(() => undefined);
+    const r = await prepare(id, wa.todo, wa, now, false, noisy).catch(() => undefined);
     if (r) ready.push(r);
   }
   if (!ready.length) return 0;
-  // v1.82: the chats whose timers still run, quiet already — in the same question (its rules are paid for once)
-  for (const id of [...later.keys()].slice(0, PER_ASK)) {
+  // v1.82: the chats quiet a little already — in the same question (its rules are paid for once); v1.86 — the pass's
+  for (const id of along) {
     if (ids.includes(id) || ready.length >= PER_ASK) continue;
-    const r = await prepare(id, wa.todo, wa, false, true).catch(() => undefined);
+    const r = await prepare(id, wa.todo, wa, false, true, noisy).catch(() => undefined);
     if (!r) continue;
-    clearTimeout(later.get(id));
-    later.delete(id);
+    pending.delete(id);
     ready.push(r);
   }
   const today = dubaiDate();
@@ -275,8 +295,11 @@ async function readNow(ids: string[], now: boolean): Promise<number> {
       asks.map((a) => a.ask),
       lang,
     );
-    // the AI did not answer: read again later, from the same place
-    if (!answers) continue;
+    // the AI did not answer: read again later, from the same place — by any device (v1.86)
+    if (!answers) {
+      for (const r of batch) await releaseClaim(r.claim);
+      continue;
+    }
     for (const [k, r] of batch.entries()) {
       // (read again: a chat of this question that went before may have just written the same thing — v1.74)
       const current = await allTodos();
@@ -316,8 +339,31 @@ export async function sweepTodos(opts: { now?: boolean } = {}): Promise<number> 
   return due.length ? readTodoChats(due, opts) : 0;
 }
 
+/*
+ * v1.86 (the AI audit Т3): the chats that spoke since they were read — when this device heard them last — read together in a pass:
+ * when the first of them has been quiet `TODO_QUIET_MS`, at most once in `TODO_PASS_MS`; those quiet `TODO_ALONG_MS` go along.
+ */
+const pending = new Map<string, number>();
+let passAt = 0;
+let passTimer: ReturnType<typeof setTimeout> | undefined;
+function planPass() {
+  clearTimeout(passTimer);
+  if (!pending.size) return;
+  const first = Math.min(...pending.values()) + TODO_QUIET_MS + 3_000;
+  passTimer = setTimeout(() => void runPass(), Math.max(1_000, Math.max(first, passAt + TODO_PASS_MS) - Date.now()));
+}
+async function runPass() {
+  const at = Date.now();
+  const ready = [...pending].filter(([, t]) => at - t >= TODO_QUIET_MS).map(([id]) => id);
+  if (!ready.length) return planPass();
+  passAt = at;
+  for (const id of ready) pending.delete(id);
+  const along = [...pending].filter(([, t]) => at - t >= TODO_ALONG_MS).map(([id]) => id);
+  await readTodoChats(ready, { along }).catch(() => 0);
+  planPass();
+}
+
 let started = false;
-const later = new Map<string, ReturnType<typeof setTimeout>>();
 let sweepSoon: ReturnType<typeof setTimeout> | undefined;
 /** Once, at the app's start: a chat read when it has been quiet a little after a message; the recent ones when WhatsApp is ready and now and then. */
 export function startTodoWatch() {
@@ -330,16 +376,11 @@ export function startTodoWatch() {
     .catch(() => 0);
   onWaEvent((ev) => {
     if (ev.t === 'msg' && !notAChat(ev.msg.chat)) {
-      const chat = ev.msg.chat;
-      clearTimeout(later.get(chat));
-      if (later.size > 150) for (const [k, t] of later) (clearTimeout(t), later.delete(k));
-      later.set(
-        chat,
-        setTimeout(() => {
-          later.delete(chat);
-          void readTodoChats([chat]).catch(() => 0);
-        }, TODO_QUIET_MS + 3_000),
-      );
+      // (more than a few hundred at once — let go: the sweep reads them)
+      if (pending.size > 150) pending.clear();
+      pending.delete(ev.msg.chat);
+      pending.set(ev.msg.chat, Date.now());
+      planPass();
     }
     if (ev.t === 'state' && ev.state.phase === 'ready') {
       clearTimeout(sweepSoon);

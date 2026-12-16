@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { todoIdOf } from '../domain/todos';
 import { setAiTransport } from './ai';
+import { pendingAiTrust } from './aiTrust';
 import { todoThroughOf } from './chatStudy';
 import { setClaimTransport } from './claim';
 import { ensureSeed } from './seed';
 import { addTodo, allTodos, doneTodo, dropTodo, mergeTodoTwins, restoreTodo, setTodoPrio, tidyTodos, updateTodo } from './todos';
 import { readTodoChats, sweepTodos } from './todoWatch';
+import type { Todo } from '../domain/types';
 import { saveWaAuto } from './waAuto';
 import { loadChats, refreshWa, setWaTransport, type WaCallInit } from './whatsapp';
 
@@ -28,6 +30,7 @@ let says: ((chats: Ask[]) => unknown) | undefined;
 let asked: Ask[][];
 let claims: Set<string>;
 let others: Set<string>;
+let voiceAsks: unknown[];
 const at = (minAgo: number) => Date.now() - minAgo * 60_000;
 
 beforeEach(async () => {
@@ -39,6 +42,7 @@ beforeEach(async () => {
   says = undefined;
   claims = new Set();
   others = new Set();
+  voiceAsks = [];
   setWaTransport(
     async (path: string, init: WaCallInit) => {
       if (path === 'status') return { available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: SELF, phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: 0, unread: 0 };
@@ -61,7 +65,10 @@ beforeEach(async () => {
     () => '',
   );
   setAiTransport(async (path, body) => {
-    if (path === 'voice') return { text: 'и масло возьми на обратном пути', english: '', from: 'ru' };
+    if (path === 'voice') {
+      voiceAsks.push(body);
+      return { text: 'и масло возьми на обратном пути', english: '', from: 'ru' };
+    }
     if (path === 'todo' && says) {
       const chats = (body as { chats: Ask[] }).chats;
       asked.push(chats);
@@ -303,5 +310,79 @@ describe('v1.74: one thing once, the important apart', () => {
     expect((await db.todos.get(a.id))!.prio).toBeUndefined();
     await restoreTodo(was);
     expect((await db.todos.get(a.id))!.prioBy).toBeUndefined();
+  });
+});
+
+describe('v1.86 (the AI audit Т3, К1, Н6, Т1): fewer questions, nothing lost', () => {
+  const each = (c: Ask[]) => c.map((x) => ({ chat: 'c', todos: [{ text: `Дело ${x.name}`, kind: 'ask', from: 'm1', who: '', day: '', time: '', sure: 0.9 }], done: [], gone: [], moved: [] }));
+
+  it('the chats gone quiet in a pass — one question; a chat quiet a minute only — along, not alone; a voice — its words only', async () => {
+    omarTalk();
+    msgs[G] = [{ id: 'false_g_1', chat: G, t: at(1), me: false, type: 'chat', text: 'купи торт на субботу', ack: 0, from: { id: 'x', name: 'Mum' } }];
+    wrap(each);
+    // alone, a minute is no quiet: the talk may go on
+    expect(await readTodoChats([G])).toBe(0);
+    expect(asked).toHaveLength(0);
+    expect(await readTodoChats([P], { along: [G] })).toBe(2);
+    expect(asked).toHaveLength(1);
+    expect(asked[0].map((c) => c.name)).toEqual(['Omar', 'Family']);
+    // the voice message asked for its words (until v1.86 all six texts, Tajik re-heard)
+    expect(voiceAsks).toEqual([{ id: 'false_p_3', to: 'ru', need: 'said' }]);
+  });
+
+  it('the AI away — the talk let go for any device (a try counted); tried enough by all of them — let go, read through', async () => {
+    const released: [string, boolean][] = [];
+    const spent = new Set<string>();
+    setClaimTransport(
+      async (key) => (spent.has(key) ? { mine: false, spent: true } : (claims.add(key), true)),
+      (key, tried) => void released.push([key, tried]),
+    );
+    omarTalk();
+    expect(await readTodoChats([P])).toBe(0);
+    expect(released).toEqual([[[...claims][0], true]]);
+    expect(await todoThroughOf(P)).toBeUndefined();
+    // every device tried it: nobody asks again
+    for (const k of claims) spent.add(k);
+    omarSays();
+    expect(await readTodoChats([P])).toBe(0);
+    expect(asked).toHaveLength(0);
+    expect(await todoThroughOf(P)).toBe(msgs[P][3].t);
+  });
+
+  it('a chat whose things he takes off one by one — its talk waits an hour; «Проверить сейчас» reads it at once', async () => {
+    omarTalk();
+    omarSays();
+    expect(await readTodoChats([P])).toBe(3);
+    // five of the AI's things of this chat before: four taken off by him, each alone, one done
+    const iso = (min: number) => new Date(at(min)).toISOString();
+    const old = (k: number, over: Partial<Todo>): Todo => ({ id: `old${k}`, text: `Старое ${k}`, kind: 'ask', from: { chat: P, name: 'Omar', msg: `false_old_${k}`, t: at(60 * 30) }, createdAt: iso(60 * 30), ...over });
+    await db.todos.bulkPut([
+      ...[1, 2, 3, 4].map((k) => old(k, { goneAt: iso(60 * 20 - k * 30), goneBy: 'hand' })),
+      old(5, { doneAt: iso(60 * 10), doneBy: 'hand' }),
+    ]);
+    msgs[P].push({ id: 'false_p_5', chat: P, t: at(5), me: false, type: 'chat', text: 'и позвони вечером', ack: 0 });
+    await loadChats(true);
+    wrap(() => [{ chat: 'c1', todos: [{ text: 'Позвонить Omar вечером', kind: 'ask', from: 'm1', who: 'Omar', day: '', time: '', sure: 0.9 }], done: [], gone: [], moved: [] }]);
+    expect(await readTodoChats([P])).toBe(0);
+    expect(asked).toHaveLength(1);
+    expect(await readTodoChats([P], { now: true })).toBe(1);
+    expect(asked).toHaveLength(2);
+  });
+
+  it('his word on the AI: a thing written — no word yet; done by him — right; «Убрать старые» — no word; taken off alone — wrong', async () => {
+    const todo = () => Object.values(pendingAiTrust()).reduce((n, d) => ({ taken: n.taken + (d.todo?.taken ?? 0), undone: n.undone + (d.todo?.undone ?? 0) }), { taken: 0, undone: 0 });
+    const before = todo();
+    omarTalk();
+    omarSays();
+    expect(await readTodoChats([P])).toBe(3);
+    // written by the AI — not yet «taken» (until v1.86 counted then: the list was right by the AI's own word)
+    expect(todo()).toEqual(before);
+    const [a, b, c] = (await allTodos()).sort((x, y) => x.from!.msg.localeCompare(y.from!.msg));
+    await doneTodo(a.id);
+    await dropTodo(b.id, { stale: true });
+    await dropTodo(c.id);
+    expect(todo()).toEqual({ taken: before.taken + 1, undone: before.undone + 1 });
+    expect((await db.todos.get(b.id))!.stale).toBe(true);
+    expect((await db.todos.get(c.id))!.stale).toBeUndefined();
   });
 });

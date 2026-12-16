@@ -7,7 +7,7 @@ import type { Order } from '../domain/types';
 import { getSettings } from './settings';
 import { lineName } from '../domain/items';
 import { aiVoiceText, askAi, notifyAi } from './ai';
-import { claimOnce } from './claim';
+import { claimWork, LEASE_MS, releaseClaim } from './claim';
 import { keyedLanes } from './lanes';
 import { oneAtATime } from './serial';
 import { mulkiyaOf, setMulkiya, setVinPhoto, vinPhotoOf } from './cover';
@@ -74,8 +74,12 @@ const RUN_GAP_MS = 20 * 60_000;
 /** v1.55: the pictures a piece shows the AI — the boss's (several cars' cards), a customer's (a card's two sides). */
 const BOSS_PICS = 4;
 const CHAT_PICS = 2;
-/** v1.55: a piece the AI or the network failed — looked at again, at most this many times. */
-const TRIES = 3;
+/**
+ * v1.55: a piece the AI or the network failed — looked at again, at most this many times. v1.86 (the AI audit Н6): by any device —
+ * the one that failed lets it go (`releaseClaim`), the server counts the tries of all of them; this device's own count stays for a
+ * server before v1.86.
+ */
+const TRIES = 5;
 const tries = new Map<string, number>();
 /** v1.55: the boss's chat as last read from the settings — its messages wake the look even when it is a group. */
 let bossChat: string | undefined;
@@ -382,7 +386,12 @@ async function lookAtRun(chat: WaChat, work: boolean, boss: boolean, all: WaMess
   // Worth a look at all (the words alone, before a voice note is heard): a customer's chat — its words; the boss's — more.
   if (!worthAsking(poolPlain, models, { work, forwarded: pool.some((m) => m.fwd), picture: pool.some((m) => m.type === 'image') }) && !hear && !(job && (goesOn(plain, models) || onlyPictures))) return 'done';
   // v0.98: whichever device of the garage saw it first does it — once (the PC at the desk, the phone when it is open).
-  if (!(await claimOnce(`request:${chatId}:${end.id}`))) return 'done';
+  // v1.86 (the AI audit Н6): its AI silent — let go (below): the next look of any device takes it, `TRIES` in all; the server out of
+  // reach — looked at again
+  const claim = `request:${chatId}:${end.id}`;
+  const took = await claimWork(claim, { max: TRIES, lease: LEASE_MS });
+  if (took === 'off') return 'again';
+  if (took !== 'mine') return 'done';
   /** Each message as the AI reads it — a picture «[photo]» (numbered once the pictures to show are chosen). */
   const words = async (list: WaMessage[], heard: boolean): Promise<{ id: string; line: string }[]> => {
     const out: { id: string; line: string }[] = [];
@@ -391,7 +400,7 @@ async function lookAtRun(chat: WaChat, work: boolean, boss: boolean, all: WaMess
       if (m.type === 'image') out.push({ id: m.id, line: `${tag}[photo]${m.text.trim() ? ` ${m.text.trim()}` : ''}` });
       else if (voice(m)) {
         // (the messages before: their voice notes were heard then — not again)
-        const text = heard ? await aiVoiceText(m.id) : undefined;
+        const text = heard ? await aiVoiceText(m.id, 'ru', 'english') : undefined;
         if (text?.text.trim()) out.push({ id: m.id, line: `${tag}[voice] ${(text.english || text.text).trim()}` });
       } else out.push({ id: m.id, line: `${tag}${m.text.trim()}` });
     }
@@ -419,6 +428,7 @@ async function lookAtRun(chat: WaChat, work: boolean, boss: boolean, all: WaMess
     // (v1.30: when the last message was sent — «tomorrow» is the day after it)
     said = await askAi<AiRequest>('request', { texts, sent: end.t, ...(shown.length ? { images: shown.map((x) => x.image) } : {}), ...(boss ? { boss: true } : {}) }, `request:${chatId}`, 90_000);
   } catch {
+    await releaseClaim(claim);
     return 'again';
   }
   const plans = requestPlans(said, new Date(end.t), texts);
@@ -507,7 +517,7 @@ export async function jobFromPhoto(chatId: string, msgId: string): Promise<Photo
     const tag = m.fwd ? '[fwd] ' : '';
     if (m.type === 'image') texts.push(`${tag}${n(m.id) ? `[photo ${n(m.id)}]` : '[photo]'}${!m.me && m.text.trim() ? ` ${m.text.trim()}` : ''}`);
     else if (voice(m)) {
-      const heard = await aiVoiceText(m.id).catch(() => undefined);
+      const heard = await aiVoiceText(m.id, 'ru', 'english').catch(() => undefined);
       if (heard?.text.trim()) texts.push(`${tag}[voice] ${(heard.english || heard.text).trim()}`);
     } else texts.push(`${tag}${m.text.trim()}`);
   }

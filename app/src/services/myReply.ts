@@ -324,7 +324,10 @@ export async function writeMyReply(chatId: string, avoid: string[][] = [], { for
   }
 }
 
-/** How it went (services/aiTrust.ts): sent as it was — taken; changed in the field first — edited; closed — undone. */
-export function replyOutcome(how: 'sent' | 'edited' | 'closed'): void {
-  aiTrust('mine', how === 'sent' ? 'taken' : how === 'edited' ? 'edited' : 'undone');
+/**
+ * How it went (services/aiTrust.ts): sent as it was — taken; changed in the field first — edited; closed — undone; v1.86 (the AI audit
+ * К2): «Ответ сейчас не нужен» closed — agreed, taken (asked for one anyway — undone).
+ */
+export function replyOutcome(how: 'sent' | 'edited' | 'closed' | 'agreed'): void {
+  aiTrust('mine', how === 'sent' || how === 'agreed' ? 'taken' : how === 'edited' ? 'edited' : 'undone');
 }

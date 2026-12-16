@@ -147,3 +147,34 @@ describe('v1.12: the work group’s talk in the notes', () => {
     expect(of(here)?.items).toContain('FRONT BRAKE PADS');
   });
 });
+
+describe('v1.86 (the AI audit Т7, Н6): nothing paid for twice, nothing lost', () => {
+  it('a photo read as an oil change (its line on a job) — in the talk, its picture not shown to the AI again', async () => {
+    const o = await job();
+    talk();
+    const line = await addItem(o.id, { kind: 'service', block: 'A', titleRu: 'OIL CHANGE & FILTER (10K)', qty: 1, unitPriceFils: 0 });
+    await db.items.update(line.id, { fromPhoto: { kind: 'oil', chat: G, msg: 'false_g_2', at: new Date(at(19)).toISOString() } });
+    says = (q) => ({ topics: [{ job: q.jobs[0].n, note: 'Суппорт.', photos: [], messages: ['m1'] }] });
+    expect(await readWorkGroup({ now: true })).toBe(1);
+    expect(asked[0].photos).toEqual([]);
+    expect(asked[0].lines[1]).toMatch(/^\[m2\] /);
+  });
+
+  it('the AI away — the talk let go for any device, a try counted', async () => {
+    await job();
+    talk();
+    const released: [string, boolean][] = [];
+    setClaimTransport(
+      async (key) => (claims.has(key) ? false : (claims.add(key), true)),
+      (key, tried) => {
+        released.push([key, tried]);
+        claims.delete(key);
+      },
+    );
+    expect(await readWorkGroup({ now: true })).toBe(0);
+    expect(released).toEqual([[`worknote:${G}:false_g_1`, true]]);
+    // the next look — of this device or another — takes it
+    says = (q) => ({ topics: [{ job: q.jobs[0].n, note: 'Суппорт.', photos: [], messages: ['m1'] }] });
+    expect(await readWorkGroup({ now: true })).toBe(1);
+  });
+});

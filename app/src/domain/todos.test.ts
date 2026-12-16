@@ -3,7 +3,7 @@ import { dubaiAt } from './dates';
 import { buildPlan, DEFAULT_NOTIFY, type PlanWords } from './notify';
 import { todayTasks } from './today';
 import { signed } from './signature';
-import { appSigned, asksPartsPrice, cleanTodoText, dueOf, isLate, takeTodos, TODO_MAX, TODO_TEXT_MAX, todoCounts, todoIdOf, todoLine, todoSections, worthTodo, type AiTodo, type AiTodoChat } from './todos';
+import { appSigned, asksPartsPrice, cleanTodoText, dueOf, isLate, NOISY_DAYS, noisyChats, takeTodos, TODO_MAX, TODO_TEXT_MAX, todoCounts, todoIdOf, todoLine, todoSections, worthTodo, type AiTodo, type AiTodoChat } from './todos';
 import type { Todo } from './types';
 import type { WaMessage } from './whatsapp';
 
@@ -262,5 +262,29 @@ describe('v1.78 — the app\'s own parts requests are no things to do (note #56:
       now: NOW,
     });
     expect(r.add.map((x) => x.text)).toEqual(['Send 100 AED advance to Made Up Parts']);
+  });
+});
+
+describe('v1.86 (the AI audit К1): a chat whose things he takes off one by one — read less often', () => {
+  const now = Date.parse(NOW);
+  const from = (chat: string, t = 1) => ({ chat, name: 'X', msg: `m${t}`, t: now - 3600_000 });
+  const ago = (min: number) => new Date(now - min * 60_000).toISOString();
+  const off = (id: string, chat: string, min: number, over: Partial<Todo> = {}) => todo(id, { from: from(chat), createdAt: ago(min + 60), goneAt: ago(min), goneBy: 'hand', ...over });
+  const did = (id: string, chat: string, min: number) => todo(id, { from: from(chat), createdAt: ago(min + 60), doneAt: ago(min), doneBy: 'hand' });
+
+  it('five of his words on it, four in five taken off one by one — that chat; done by him, the AI’s own closing — not against it', () => {
+    const noisy = [off('a1', 'A', 10), off('a2', 'A', 30), off('a3', 'A', 50), off('a4', 'A', 70), did('a5', 'A', 90)];
+    const kept = [off('b1', 'B', 10), off('b2', 'B', 30), did('b3', 'B', 50), did('b4', 'B', 70), did('b5', 'B', 90)];
+    const few = [off('c1', 'C', 10), off('c2', 'C', 30), off('c3', 'C', 50), off('c4', 'C', 70)];
+    const aiClosed = [1, 2, 3, 4, 5, 6].map((k) => todo(`d${k}`, { from: from('D'), createdAt: ago(k * 20 + 60), goneAt: ago(k * 20), goneBy: 'ai' }));
+    expect([...noisyChats([...noisy, ...kept, ...few, ...aiClosed], now)]).toEqual(['A']);
+  });
+
+  it('a list cleaned — «Убрать старые», four in one minute — is no word on them; typed by hand and older ones do not count', () => {
+    const cleaned = [1, 2, 3, 4, 5].map((k) => off(`e${k}`, 'E', 15, { goneAt: new Date(now - 15 * 60_000 + k * 1000).toISOString() }));
+    const stale = [1, 2, 3, 4, 5].map((k) => off(`f${k}`, 'F', k * 20, { stale: true }));
+    const hand = [1, 2, 3, 4, 5].map((k) => off(`g${k}`, 'G', k * 20, { kind: 'hand' }));
+    const old = [1, 2, 3, 4, 5].map((k) => off(`h${k}`, 'H', k * 20, { createdAt: new Date(now - (NOISY_DAYS + 1) * 86_400_000).toISOString() }));
+    expect(noisyChats([...cleaned, ...stale, ...hand, ...old], now).size).toBe(0);
   });
 });

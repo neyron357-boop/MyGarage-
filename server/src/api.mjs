@@ -5,6 +5,7 @@ import { pipeline } from 'node:stream/promises';
 import zlib from 'node:zlib';
 import { VERSION } from './config.mjs';
 import { DIRS, httpError } from './store.mjs';
+import { withAsker } from './ai.mjs';
 import { createMyReply } from './myReply.mjs';
 
 /*
@@ -21,11 +22,12 @@ import { createMyReply } from './myReply.mjs';
  *   POST /api/sync/replace {keys, counters} — the main device's data becomes the garage's (what it lacks is deleted)
  *   POST /api/sync/numbers               — job numbers kept for this device, for jobs made without the server (v0.84.2)
  *   POST /api/forget                     — this device leaves (its key no longer works)
- *   POST /api/claim {key}                — the first device to ask takes a piece of work (v0.98: a request made a job once)
+ *   POST /api/claim {key, max?, lease?} — the first device to ask takes a piece of work (v0.98: a request made a job once)
+ *   POST /api/claim/release {key, tried?} — its AI did not answer: the work let go for any device's next pass (v1.86)
  *   GET  /api/ai/status, POST /api/ai/vin {vin}, /api/ai/part-name {name, make, model, year}, /api/ai/detail {detail, part, make, model, year},
  *        /api/ai/receipt {image, light?}  — the garage's AI (v0.48, ai.mjs; the part-number search — gone, v0.85)
  *        /api/ai/trust {day, kinds}       — how the AI's work was taken: taken · undone · edited by kind (v1.48)
- *        /api/ai/answer {lines, texts}, /api/ai/draft {facts, talk, name} — a customer's answer read; a reply drafted (v1.49)
+ *        /api/ai/answer {lines, texts}   — a customer's answer read (v1.49; the reply drafted for them — gone, v1.56.7; its route, v1.86)
  *        /api/ai/labour {parts, work}, /api/ai/reply {text, quote, asks}, /api/ai/roles {chats} — v0.86, light models
  *        /api/ai/follow {names} — v1.76: which lines need an alignment, a disc skimming, the AC's gas after them
  *        /api/ai/labour-price {names, cls, prices} — v1.85: the labour of the works the garage's price list does not know, by its measure
@@ -257,6 +259,160 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
     }
   }
 
+  /**
+   * The garage's AI questions of a paired device (v0.48, ai.mjs) — v1.86: run under the signal of its request (`withAsker`): the device
+   * gone, its question is stopped. Sends its answer, or nothing (not an AI path — the next routes).
+   */
+  async function aiRoute(req, res, url, parts, device) {
+    if (!ai?.on()) throw httpError(503, 'ai off');
+    if (req.method === 'GET' && parts[2] === 'status') return send(res, 200, ai.status());
+    // v1.47.1 (note #41): a stock part's photo — its name, numbers and maker; a picture of ~1600 px, up to 3 MB.
+    // v1.55: a VIN read off its photo (a plate, a label, the Mulkiya) by two models — a picture of ~2400 px, up to 6 MB.
+    if (req.method === 'POST' && parts[2] === 'vin-photo') {
+      const body = await readJson(req, 6 * 1024 * 1024);
+      ai.allow(device.id);
+      return send(res, 200, await ai.vinPhoto(body));
+    }
+    if (req.method === 'POST' && parts[2] === 'label') {
+      const body = await readJson(req, 3 * 1024 * 1024);
+      ai.allow(device.id);
+      return send(res, 200, await ai.label(body));
+    }
+    // v1.78 (the owner's note #55): a job's talk recorded while its lines were added (a voice note, v1.62) written down — its file
+    // read off this server by the media's id (an iPhone's recording is ~170 kbit/s: half an hour would not pass as a request's
+    // body); not here yet (the device has not sent it) — 404, asked again later; longer than Gemini takes at once — `long`.
+    if (req.method === 'POST' && parts[2] === 'heard') {
+      const body = await readJson(req, 4096);
+      ai.allow(device.id);
+      const id = String(body.id ?? '');
+      const f = /^[\w-]{6,80}$/.test(id) ? store.file(id, 'blob') : undefined;
+      if (!f) throw httpError(404, 'not here yet');
+      if (!/^audio\//.test(String(f.type ?? ''))) throw httpError(400, 'no voice');
+      if (f.size > HEARD_MAX) return send(res, 200, { long: true });
+      const data = fs.readFileSync(f.abs).toString('base64');
+      return send(res, 200, await ai.heard({ audio: { type: f.type, data }, to: body.to === 'en' ? 'en' : 'ru', key: `${id}:${f.sha256 ?? f.size}` }));
+    }
+    // v1.82 («Зам»): what a story of the assistant says, in Gemini's own voice — only on the manager's tap; the voice not
+    // given — nothing (the device says the words with its own voice).
+    if (req.method === 'POST' && parts[2] === 'zam-voice') {
+      const body = await readJson(req, 8 * 1024);
+      ai.allow(device.id);
+      return send(res, 200, { audio: await ai.speech({ text: body.text, lang: body.lang }) });
+    }
+    // v1.79: a shelf of the standing stock off its photo (~2400 px) — the stocktaking, the boxes that came.
+    if (req.method === 'POST' && parts[2] === 'shelf') {
+      const body = await readJson(req, 6 * 1024 * 1024);
+      ai.allow(device.id);
+      return send(res, 200, await ai.shelf(body));
+    }
+    // v1.75: a car battery's warranty card off its photo — the same picture as a stock part's label (~1600 px).
+    if (req.method === 'POST' && parts[2] === 'warranty') {
+      const body = await readJson(req, 3 * 1024 * 1024);
+      ai.allow(device.id);
+      return send(res, 200, await ai.warranty(body));
+    }
+    if (req.method === 'POST') {
+      // A receipt comes as a picture (v0.50): up to 8 MB; the other questions are a few lines.
+      const body = await readJson(req, parts[2] === 'receipt' ? 8 * 1024 * 1024 : parts[2] === 'car' ? 2 * 1024 * 1024 : parts[2] === 'request' ? 10 * 1024 * 1024 : parts[2] === 'lines' || parts[2] === 'complaint' || parts[2] === 'dictate' ? 6 * 1024 * 1024 : parts[2] === 'group' || parts[2] === 'client' || parts[2] === 'story' || parts[2] === 'todo' || parts[2] === 'group-photos' ? 256 * 1024 : parts[2] === 'suppliers' || parts[2] === 'my-reply' || parts[2] === 'zam' ? 64 * 1024 : 16 * 1024);
+      ai.allow(device.id);
+      // v1.48 (audit У1): what a device did with the AI's work — numbers by kind (taken, undone, edited), nothing else.
+      if (parts[2] === 'trust') return send(res, 200, ai.trust(body));
+      if (parts[2] === 'vin') return send(res, 200, await ai.vin(body.vin));
+      if (parts[2] === 'receipt') return send(res, 200, await ai.receipt(body));
+      // v0.89: the car's make and model off a small photo.
+      if (parts[2] === 'car') return send(res, 200, await ai.car(body));
+      if (parts[2] === 'part-name') return send(res, 200, await ai.partName(body));
+      // v1.33: a line's description, its spelling put right.
+      if (parts[2] === 'detail') return send(res, 200, await ai.detail(body));
+      // v1.46: a visit's work in the customer's words, for the page of their car (client.mjs).
+      if (parts[2] === 'story') return send(res, 200, await ai.story(body));
+      // v0.86: the labour line said by the parts; a supplier's answer; who chats are.
+      if (parts[2] === 'labour') return send(res, 200, await ai.labour(body));
+      // v1.76: the services a job's lines need after them (an alignment, a skimming, the AC's gas) — for lines the app's rules did not know.
+      if (parts[2] === 'follow') return send(res, 200, await ai.follow(body));
+      if (parts[2] === 'labour-price') return send(res, 200, await ai.labourPrice(body));
+      if (parts[2] === 'reply') return send(res, 200, await ai.reply(body));
+      // v1.10.2: where a supplier's words leave each part of a request — the queue of suppliers asked in turn.
+      if (parts[2] === 'turn') return send(res, 200, await ai.turn(body));
+      // v1.49 (AI audit, package 2): a customer's answer to the estimate the rules could not read.
+      if (parts[2] === 'answer') return send(res, 200, await ai.answer(body));
+      if (parts[2] === 'my-reply') {
+        if (!myReply) throw httpError(503, 'whatsapp is off');
+        return send(res, 200, await myReply.write(body));
+      }
+      if (parts[2] === 'roles') return send(res, 200, await ai.roles(body));
+      // v1.64: the manager's things to do off the new messages of a few chats (work and personal).
+      if (parts[2] === 'todo') return send(res, 200, await ai.todo(body));
+      if (parts[2] === 'zam') return send(res, 200, await ai.zam(body));
+      // v1.47: the suppliers a job's request goes to first — the rules' list weighed by the AI.
+      if (parts[2] === 'suppliers') return send(res, 200, await ai.suppliers(body));
+      // v0.90: a customer's request in WhatsApp — the car and what is asked.
+      if (parts[2] === 'request') return send(res, 200, await ai.request(body));
+      // Audit 27/11: a message translated; a voice message (its bytes from the bridge on this computer) written down.
+      if (parts[2] === 'translate') return send(res, 200, await ai.translate(body));
+      // Audit 27/11: the job's lines dictated — the recording comes from the device itself.
+      if (parts[2] === 'lines') return send(res, 200, await ai.voiceLines(body));
+      // v1.58.2: the manager's recording as a well-written message for the chat's field.
+      if (parts[2] === 'dictate') return send(res, 200, await ai.dictate(body));
+      // v1.55: the customer's complaint said aloud (or typed in Russian) — written for the job card in English.
+      if (parts[2] === 'complaint') return send(res, 200, await ai.complaint(body));
+      // Audit 27/11: a supplier's prices in a picture; a customer's payment proof — the picture from the bridge too.
+      // v1.12: the work group's talk — whose job it is; its photos fetched here (from the bridge), small
+      // v1.14: a customer's chat — the same, with its customer's jobs only
+      if (parts[2] === 'group' || parts[2] === 'client') {
+        const images = [];
+        // v1.14: each photo as the app gives it — `{ id, label }` (its message, its short id in the lines; until v1.14 the
+        // object was taken for an id, and no photo ever reached the AI) or a bare id
+        for (const p of (Array.isArray(body.photos) ? body.photos : []).slice(0, 8)) {
+          const id = typeof p === 'string' ? p : String(p?.id ?? '');
+          const label = typeof p === 'string' ? '' : String(p?.label ?? '').slice(0, 12);
+          if (!id) continue;
+          try {
+            const m = await wa?.mediaBytes?.(id);
+            if (m && /^image\/(jpeg|png|webp)$/.test(m.type)) images.push({ type: m.type, data: m.bytes.toString('base64'), label });
+          } catch {
+            // a photo no longer on WhatsApp's servers: its caption speaks for it
+          }
+        }
+        return send(res, 200, await (parts[2] === 'client' ? ai.client({ ...body, images }) : ai.group({ ...body, images })));
+      }
+      // v1.80 (notes #57, #58): the work group's oil photos, the wash's photos with their price — the photos from the bridge.
+      if (parts[2] === 'group-photos') {
+        if (!wa?.mediaBytes) throw httpError(503, 'whatsapp is off');
+        const pieces = (Array.isArray(body.pieces) ? body.pieces : []).slice(0, 6);
+        const images = [];
+        for (const p of pieces) {
+          const id = String(p?.photo ?? '');
+          if (!id) continue;
+          try {
+            const m = await wa.mediaBytes(id);
+            if (m && /^image\/(jpeg|png|webp)$/.test(m.type)) images.push({ type: m.type, data: m.bytes.toString('base64'), label: String(p?.key ?? '').slice(0, 6) });
+          } catch {
+            // a photo no longer on WhatsApp's servers: not asked about
+          }
+        }
+        return send(res, 200, await ai.groupPhotos({ kind: body.kind === 'wash' ? 'wash' : 'oil', pieces, images }));
+      }
+      if (parts[2] === 'picture' || parts[2] === 'payment') {
+        if (!wa?.mediaBytes) throw httpError(503, 'whatsapp is off');
+        const m = await wa.mediaBytes(String(body.id ?? ''));
+        const image = { type: m.type, data: m.bytes.toString('base64') };
+        return send(res, 200, parts[2] === 'picture' ? await ai.pictureText({ image }) : await ai.payment({ image }));
+      }
+      if (parts[2] === 'voice') {
+        if (!wa?.mediaBytes) throw httpError(503, 'whatsapp is off');
+        const id = String(body.id ?? '');
+        // v1.86 (the AI audit Т1, Т2): only what the reader needs (`need`), and the memory by the message's id — its sound fetched from
+        // WhatsApp only when it is not heard yet
+        const load = async () => {
+          const m = await wa.mediaBytes(id);
+          return { type: m.type, data: m.bytes.toString('base64') };
+        };
+        return send(res, 200, await ai.voice({ id, load, need: body.need, to: body.to === 'en' ? 'en' : 'ru' }));
+      }
+    }
+  }
+
   return async function api(req, res) {
     const origin = req.headers.origin;
     const allowed = origin && config.origins.includes(origin);
@@ -339,151 +495,20 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       }
 
       // The garage's AI (v0.48, ai.mjs): this computer asks Gemini with its own key — the device never has the key.
+      // v1.86 (the AI audit С8): the device gone before its answer (it gave up waiting, the app closed) — the question is stopped
+      // (ai.mjs `withAsker`: its models are aborted, nothing more is paid for it).
       if (parts[0] === 'api' && parts[1] === 'ai' && parts.length === 3) {
-        if (!ai?.on()) throw httpError(503, 'ai off');
-        if (req.method === 'GET' && parts[2] === 'status') return send(res, 200, ai.status());
-        // v1.47.1 (note #41): a stock part's photo — its name, numbers and maker; a picture of ~1600 px, up to 3 MB.
-        // v1.55: a VIN read off its photo (a plate, a label, the Mulkiya) by two models — a picture of ~2400 px, up to 6 MB.
-        if (req.method === 'POST' && parts[2] === 'vin-photo') {
-          const body = await readJson(req, 6 * 1024 * 1024);
-          ai.allow(device.id);
-          return send(res, 200, await ai.vinPhoto(body));
-        }
-        if (req.method === 'POST' && parts[2] === 'label') {
-          const body = await readJson(req, 3 * 1024 * 1024);
-          ai.allow(device.id);
-          return send(res, 200, await ai.label(body));
-        }
-        // v1.78 (the owner's note #55): a job's talk recorded while its lines were added (a voice note, v1.62) written down — its file
-        // read off this server by the media's id (an iPhone's recording is ~170 kbit/s: half an hour would not pass as a request's
-        // body); not here yet (the device has not sent it) — 404, asked again later; longer than Gemini takes at once — `long`.
-        if (req.method === 'POST' && parts[2] === 'heard') {
-          const body = await readJson(req, 4096);
-          ai.allow(device.id);
-          const id = String(body.id ?? '');
-          const f = /^[\w-]{6,80}$/.test(id) ? store.file(id, 'blob') : undefined;
-          if (!f) throw httpError(404, 'not here yet');
-          if (!/^audio\//.test(String(f.type ?? ''))) throw httpError(400, 'no voice');
-          if (f.size > HEARD_MAX) return send(res, 200, { long: true });
-          const data = fs.readFileSync(f.abs).toString('base64');
-          return send(res, 200, await ai.heard({ audio: { type: f.type, data }, to: body.to === 'en' ? 'en' : 'ru', key: `${id}:${f.sha256 ?? f.size}` }));
-        }
-        // v1.82 («Зам»): what a story of the assistant says, in Gemini's own voice — only on the manager's tap; the voice not
-        // given — nothing (the device says the words with its own voice).
-        if (req.method === 'POST' && parts[2] === 'zam-voice') {
-          const body = await readJson(req, 8 * 1024);
-          ai.allow(device.id);
-          return send(res, 200, { audio: await ai.speech({ text: body.text, lang: body.lang }) });
-        }
-        // v1.79: a shelf of the standing stock off its photo (~2400 px) — the stocktaking, the boxes that came.
-        if (req.method === 'POST' && parts[2] === 'shelf') {
-          const body = await readJson(req, 6 * 1024 * 1024);
-          ai.allow(device.id);
-          return send(res, 200, await ai.shelf(body));
-        }
-        // v1.75: a car battery's warranty card off its photo — the same picture as a stock part's label (~1600 px).
-        if (req.method === 'POST' && parts[2] === 'warranty') {
-          const body = await readJson(req, 3 * 1024 * 1024);
-          ai.allow(device.id);
-          return send(res, 200, await ai.warranty(body));
-        }
-        if (req.method === 'POST') {
-          // A receipt comes as a picture (v0.50): up to 8 MB; the other questions are a few lines.
-          const body = await readJson(req, parts[2] === 'receipt' ? 8 * 1024 * 1024 : parts[2] === 'car' ? 2 * 1024 * 1024 : parts[2] === 'request' ? 10 * 1024 * 1024 : parts[2] === 'lines' || parts[2] === 'complaint' || parts[2] === 'dictate' ? 6 * 1024 * 1024 : parts[2] === 'group' || parts[2] === 'client' || parts[2] === 'story' || parts[2] === 'todo' || parts[2] === 'group-photos' ? 256 * 1024 : parts[2] === 'suppliers' || parts[2] === 'my-reply' || parts[2] === 'zam' ? 64 * 1024 : 16 * 1024);
-          ai.allow(device.id);
-          // v1.48 (audit У1): what a device did with the AI's work — numbers by kind (taken, undone, edited), nothing else.
-          if (parts[2] === 'trust') return send(res, 200, ai.trust(body));
-          if (parts[2] === 'vin') return send(res, 200, await ai.vin(body.vin));
-          if (parts[2] === 'receipt') return send(res, 200, await ai.receipt(body));
-          // v0.89: the car's make and model off a small photo.
-          if (parts[2] === 'car') return send(res, 200, await ai.car(body));
-          if (parts[2] === 'part-name') return send(res, 200, await ai.partName(body));
-          // v1.33: a line's description, its spelling put right.
-          if (parts[2] === 'detail') return send(res, 200, await ai.detail(body));
-          // v1.46: a visit's work in the customer's words, for the page of their car (client.mjs).
-          if (parts[2] === 'story') return send(res, 200, await ai.story(body));
-          // v0.86: the labour line said by the parts; a supplier's answer; who chats are.
-          if (parts[2] === 'labour') return send(res, 200, await ai.labour(body));
-          // v1.76: the services a job's lines need after them (an alignment, a skimming, the AC's gas) — for lines the app's rules did not know.
-          if (parts[2] === 'follow') return send(res, 200, await ai.follow(body));
-          if (parts[2] === 'labour-price') return send(res, 200, await ai.labourPrice(body));
-          if (parts[2] === 'reply') return send(res, 200, await ai.reply(body));
-          // v1.10.2: where a supplier's words leave each part of a request — the queue of suppliers asked in turn.
-          if (parts[2] === 'turn') return send(res, 200, await ai.turn(body));
-          // v1.49 (AI audit, package 2): a customer's answer to the estimate the rules could not read; a reply drafted for the manager.
-          if (parts[2] === 'answer') return send(res, 200, await ai.answer(body));
-          if (parts[2] === 'draft') return send(res, 200, await ai.draft(body));
-          if (parts[2] === 'my-reply') {
-            if (!myReply) throw httpError(503, 'whatsapp is off');
-            return send(res, 200, await myReply.write(body));
-          }
-          if (parts[2] === 'roles') return send(res, 200, await ai.roles(body));
-          // v1.64: the manager's things to do off the new messages of a few chats (work and personal).
-          if (parts[2] === 'todo') return send(res, 200, await ai.todo(body));
-          if (parts[2] === 'zam') return send(res, 200, await ai.zam(body));
-          // v1.47: the suppliers a job's request goes to first — the rules' list weighed by the AI.
-          if (parts[2] === 'suppliers') return send(res, 200, await ai.suppliers(body));
-          // v0.90: a customer's request in WhatsApp — the car and what is asked.
-          if (parts[2] === 'request') return send(res, 200, await ai.request(body));
-          // Audit 27/11: a message translated; a voice message (its bytes from the bridge on this computer) written down.
-          if (parts[2] === 'translate') return send(res, 200, await ai.translate(body));
-          // Audit 27/11: the job's lines dictated — the recording comes from the device itself.
-          if (parts[2] === 'lines') return send(res, 200, await ai.voiceLines(body));
-          // v1.58.2: the manager's recording as a well-written message for the chat's field.
-          if (parts[2] === 'dictate') return send(res, 200, await ai.dictate(body));
-          // v1.55: the customer's complaint said aloud (or typed in Russian) — written for the job card in English.
-          if (parts[2] === 'complaint') return send(res, 200, await ai.complaint(body));
-          // Audit 27/11: a supplier's prices in a picture; a customer's payment proof — the picture from the bridge too.
-          // v1.12: the work group's talk — whose job it is; its photos fetched here (from the bridge), small
-          // v1.14: a customer's chat — the same, with its customer's jobs only
-          if (parts[2] === 'group' || parts[2] === 'client') {
-            const images = [];
-            // v1.14: each photo as the app gives it — `{ id, label }` (its message, its short id in the lines; until v1.14 the
-            // object was taken for an id, and no photo ever reached the AI) or a bare id
-            for (const p of (Array.isArray(body.photos) ? body.photos : []).slice(0, 8)) {
-              const id = typeof p === 'string' ? p : String(p?.id ?? '');
-              const label = typeof p === 'string' ? '' : String(p?.label ?? '').slice(0, 12);
-              if (!id) continue;
-              try {
-                const m = await wa?.mediaBytes?.(id);
-                if (m && /^image\/(jpeg|png|webp)$/.test(m.type)) images.push({ type: m.type, data: m.bytes.toString('base64'), label });
-              } catch {
-                // a photo no longer on WhatsApp's servers: its caption speaks for it
-              }
-            }
-            return send(res, 200, await (parts[2] === 'client' ? ai.client({ ...body, images }) : ai.group({ ...body, images })));
-          }
-          // v1.80 (notes #57, #58): the work group's oil photos, the wash's photos with their price — the photos from the bridge.
-          if (parts[2] === 'group-photos') {
-            if (!wa?.mediaBytes) throw httpError(503, 'whatsapp is off');
-            const pieces = (Array.isArray(body.pieces) ? body.pieces : []).slice(0, 6);
-            const images = [];
-            for (const p of pieces) {
-              const id = String(p?.photo ?? '');
-              if (!id) continue;
-              try {
-                const m = await wa.mediaBytes(id);
-                if (m && /^image\/(jpeg|png|webp)$/.test(m.type)) images.push({ type: m.type, data: m.bytes.toString('base64'), label: String(p?.key ?? '').slice(0, 6) });
-              } catch {
-                // a photo no longer on WhatsApp's servers: not asked about
-              }
-            }
-            return send(res, 200, await ai.groupPhotos({ kind: body.kind === 'wash' ? 'wash' : 'oil', pieces, images }));
-          }
-          if (parts[2] === 'picture' || parts[2] === 'payment') {
-            if (!wa?.mediaBytes) throw httpError(503, 'whatsapp is off');
-            const m = await wa.mediaBytes(String(body.id ?? ''));
-            const image = { type: m.type, data: m.bytes.toString('base64') };
-            return send(res, 200, parts[2] === 'picture' ? await ai.pictureText({ image }) : await ai.payment({ image }));
-          }
-          if (parts[2] === 'voice') {
-            if (!wa?.mediaBytes) throw httpError(503, 'whatsapp is off');
-            const m = await wa.mediaBytes(String(body.id ?? ''));
-            return send(res, 200, await ai.voice({ audio: { type: m.type, data: m.bytes.toString('base64') }, to: body.to === 'en' ? 'en' : 'ru' }));
-          }
-        }
+        const left = new AbortController();
+        res.on('close', () => {
+          if (!res.writableEnded) left.abort();
+        });
+        // how long the device waits (`?wait=` ms, an app since v1.86): the answer comes before it gives up, or the question is stopped —
+        // never paid for after nobody waits (its sending and the tunnel — the rest)
+        const wait = Number(url.searchParams.get('wait')) || 0;
+        const signal = wait >= 10_000 ? AbortSignal.any([left.signal, AbortSignal.timeout(Math.round(wait * 0.9 - 3000))]) : left.signal;
+        await withAsker(signal, () => aiRoute(req, res, url, parts, device));
+        if (res.headersSent || res.writableEnded) return;
       }
-
       // A customer's page of their car (v1.46, client.mjs): the link secret, a page left or turned off.
       if (clientPages && parts[0] === 'api' && parts[1] === 'client' && parts.length === 3) {
         if (req.method === 'GET' && parts[2] === 'info') return send(res, 200, { ok: true, g: clientPages.secret(), c: clientPages.code() });
@@ -515,24 +540,18 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       if (wa && parts[0] === 'api' && parts[1] === 'wa' && (await wa.api(req, res, { url, parts, send, readJson, device }))) return;
 
       // v0.98: one piece of work for one device (a request in WhatsApp made a job by whichever device saw it first).
-      if (req.method === 'POST' && url.pathname === '/api/claim') {
+      // v1.86 (the AI audit Н6, Н7): its own table; a device whose AI did not answer lets it go (`/api/claim/release`) — the next pass
+      // of any device takes it (`max` — how many tries a piece of work is worth; past them nobody takes it: `spent`).
+      if (req.method === 'POST' && (url.pathname === '/api/claim' || url.pathname === '/api/claim/release')) {
         const body = await readJson(req, 4096);
         const key = String(body.key ?? '').slice(0, 160);
         if (!key) throw httpError(400, 'no key');
-        let all = {};
-        try {
-          all = JSON.parse(store.metaGet('claims') ?? '{}');
-        } catch {
-          all = {};
-        }
-        const now = Date.now();
-        if (all[key]) return send(res, 200, { ok: true, mine: all[key].device === device.id });
-        for (const [k, v] of Object.entries(all)) if (now - (v.at ?? 0) > 30 * 86_400_000) delete all[k];
-        const keys = Object.keys(all);
-        if (keys.length > 3000) for (const k of keys.slice(0, keys.length - 3000)) delete all[k];
-        all[key] = { device: device.id, at: now };
-        store.metaSet('claims', JSON.stringify(all));
-        return send(res, 200, { ok: true, mine: true });
+        if (url.pathname === '/api/claim/release') return send(res, 200, { ok: true, released: store.claimRelease(key, device.id, { tried: body.tried !== false }) });
+        const max = Math.max(0, Math.min(20, Math.round(Number(body.max) || 0)));
+        const lease = Math.max(0, Math.min(86_400_000, Math.round(Number(body.lease) || 0)));
+        const r = store.claim(key, device.id, { max, lease });
+        if (r.spent) log(`claim: ${key.split(':')[0]} given up after ${max} tries`);
+        return send(res, 200, { ok: true, ...r });
       }
       if (req.method === 'POST' && url.pathname === '/api/forget') {
         push?.unsubscribe(device.id);

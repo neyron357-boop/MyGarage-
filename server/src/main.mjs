@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { createAdmin } from './admin.mjs';
-import { createAi } from './ai.mjs';
+import { CACHE_KEYS, createAi } from './ai.mjs';
 import { createClientPages } from './client.mjs';
 import { createApi, createPairing } from './api.mjs';
 import { createCards } from './cards.mjs';
@@ -52,6 +52,9 @@ clientPages = createClientPages({ store, ai, log, relay, events, news: (body) =>
 try {
   const gone = store.aiCachePrune(Date.now() - 366 * 24 * 60 * 60_000);
   if (gone) log(`ai: ${gone} old answers forgotten`);
+  // v1.86 (the AI audit Т5): the answers of questions asked no more (a new version of a question, the part search gone since v0.85)
+  const dead = store.aiCacheDropDead(CACHE_KEYS);
+  if (dead.rows) log(`ai: ${dead.rows} answers of questions asked no more let go (${(dead.bytes / 1e6).toFixed(1)} MB)`);
 } catch (e) {
   log(`ai cache: ${e.message}`);
 }
