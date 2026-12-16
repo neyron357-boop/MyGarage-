@@ -11,6 +11,7 @@ import {
   isAwaitingDisassembly,
   itemAmounts,
   itemCostPaid,
+  keptBuyVat,
   noCallLimitRemaining,
   resolveBlockB,
   summarize,
@@ -200,8 +201,19 @@ describe('items and approvals', () => {
     // A part: typed without VAT, the seller's 5 % on top; bought without VAT — 0 entered.
     expect(itemCostPaid({ kind: 'part', costPriceFils: 11000, qty: 6, vatRateBp: 500 })).toBe(69300);
     expect(itemCostPaid({ kind: 'part', costPriceFils: 11000, qty: 6, vatRateBp: 500, purchaseVatFils: 0 })).toBe(66000);
-    // Work outside: what they charge, as typed.
+    // Work done here: no cost of its own to add VAT to.
     expect(itemCostPaid({ kind: 'labor', costPriceFils: 30000, qty: 1, vatRateBp: 500 })).toBe(30000);
+    // v1.87 (note #65): work outside — what they charge typed without VAT, their 5 % on top (2 × 450 → 945); «без VAT» — 0.
+    expect(itemCostPaid({ kind: 'labor', outsource: { state: 'todo' }, costPriceFils: 45000, qty: 2, vatRateBp: 500 })).toBe(94500);
+    expect(itemCostPaid({ kind: 'labor', outsource: { state: 'todo' }, costPriceFils: 45000, qty: 2, vatRateBp: 500, purchaseVatFils: 0 })).toBe(90000);
+  });
+
+  it('v1.87: the seller’s VAT a line keeps when its cost is typed again — «без VAT» always, an amount only for the same cost', () => {
+    expect(keptBuyVat({ costPriceFils: 45000, qty: 2, purchaseVatFils: 0 }, 50000, 3)).toBe(0);
+    expect(keptBuyVat({ costPriceFils: 45000, qty: 2, purchaseVatFils: 4000 }, 45000, 2)).toBe(4000);
+    expect(keptBuyVat({ costPriceFils: 45000, qty: 2, purchaseVatFils: 4000 }, 50000, 2)).toBeUndefined();
+    expect(keptBuyVat({ costPriceFils: 45000, qty: 2 }, 45000, 2)).toBeUndefined();
+    expect(keptBuyVat(undefined, 45000, 2)).toBeUndefined();
   });
 
   it('summarizes blocks A/B/C into fixed / max / recommended', () => {

@@ -143,8 +143,10 @@ describe('profit of a job', () => {
     const p = jobProfit({ order: {}, items, invoices: [], expenses: [{ id: 'e1', amountFils: 15000 }, { id: 'e2', amountFils: 2100 }] });
     // The part's cost is typed without VAT: it counts with the seller's 5 % at once (v0.31).
     expect(p).toEqual({ revenue: 73500, parts: 12600, outside: 15000, expenses: 2100, spent: 29700, profit: 43800, known: true });
-    // Bought without VAT (0 entered): the cost as typed.
-    const noVat = items.map((i) => (i.kind === 'part' && !i.customerSupplied ? { ...i, purchaseVatFils: 0 } : i));
+    // Work outside not paid yet: what they charge, typed without VAT — their 5 % on top (v1.87, note #65).
+    expect(jobProfit({ order: {}, items, invoices: [], expenses: [] })).toMatchObject({ outside: 15750 });
+    // Bought without VAT (0 entered): the cost as typed — a part's and the contractor's.
+    const noVat = items.map((i) => ((i.kind === 'part' && !i.customerSupplied) || i.outsource ? { ...i, purchaseVatFils: 0 } : i));
     expect(jobProfit({ order: {}, items: noVat, invoices: [], expenses: [] })).toMatchObject({ parts: 12000, profit: 73500 - 12000 - 15000 });
     // With the invoice its total counts; what was let go comes off.
     const q = jobProfit({ order: { waived: { at: NOW, fils: 10500 } }, items, invoices: [inv(70000, 73500)], expenses: [] });

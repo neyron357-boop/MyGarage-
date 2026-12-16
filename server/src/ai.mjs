@@ -177,7 +177,7 @@ const TTL = 365 * DAY;
  * other). The store lets go of every other answer at the server's start: a question asked anew (`name:1:` → `name:2:`) or gone (the
  * part search's `find:` and `catalog:` held 19 of the 20 MB, gone since v0.85) — kept no longer in the base and its daily copies.
  */
-export const CACHE_KEYS = ['vin:2:', 'receipt:9:', 'car:2:', 'vinphoto:1:', 'label:1:', 'shelf:1:', 'warranty:1:', 'oil:1:', 'wash:1:', 'request:5:', 'follow:1:', 'labour-price:1:', 'labour:', 'reply:2:', 'group:2:', 'client:1:', 'turn:1:', 'suppliers:2:', 'answer:2:', 'roles:3:', 'name:2:', 'story:1:', 'detail:1:'];
+export const CACHE_KEYS = ['vin:2:', 'receipt:9:', 'car:2:', 'vinphoto:1:', 'label:1:', 'shelf:1:', 'warranty:1:', 'oil:1:', 'wash:1:', 'request:5:', 'follow:1:', 'labour-price:1:', 'labour:2:', 'reply:2:', 'group:2:', 'client:1:', 'turn:1:', 'suppliers:2:', 'answer:2:', 'roles:3:', 'name:2:', 'story:1:', 'detail:1:'];
 
 /*
  * The questions, ready-made («заготовки»): short, every word earning its tokens, the facts the app already knows put
@@ -320,9 +320,11 @@ What it has no price for, numbered (a part to fit, or a work in the manager's ow
 ${names.map((x, k) => `${k + 1}. "${x}"`).join('\n')}
 For each: what this garage would charge for that work alone, by the same measure — find the works on the list that take about as long and as much taking apart, and answer near them. aed: 0 for a part that clips on, is poured in or is fitted in a minute; an adjustment, a cleaning, a small wiring fix — about 100; never above the list's dearest comparable work. sure: 0 to 1, how sure you are; words that name no work on a car — sure 0. ${DATA}`,
   // v0.86: the labour line said by the job's parts and work, as a garage writes it on an invoice.
+  // v1.87 (the owner's note #66: «вставляет тупо все позиции и детали… исходя из позиций описать работу коротко — ENGINE GASKET KIT
+  // значит снять мотор и заменить прокладки»): the work the parts mean, in a few words — not the parts listed again.
   labour: (parts, work) =>
-    `Garage invoice, UAE. Parts on the job: ${parts.join('; ')}.${work.length ? ` Other work on it: ${work.join('; ')}.` : ''}
-Write what the labour charge is for, as on a garage invoice: a verb and the parts, e.g. "REPLACE FRONT BRAKE PADS & DISCS", "OVERHAUL GEARBOX, REPLACE ATF FILTER". English capitals, at most 70 characters, no prices, no "LABOR CHARGE".`,
+    `Garage invoice, UAE. Parts fitted on this job: ${parts.join('; ')}.${work.length ? ` Other work on it: ${work.join('; ')}.` : ''}
+Write what the mechanics do for this labour charge — the job these parts mean, as a mechanic tells it in a few words, not the parts listed again. Think what each part takes to fit: a complete engine gasket kit — the engine taken out and opened, every gasket renewed; a clutch kit — the gearbox taken off; a timing belt kit — the front of the engine opened. Say the main work and what it takes; what is fitted with it or in a minute (a cap, a clip, a bulb, a filter, oil, coolant) goes unnamed with it; the parts of one system are one work. At most two works. Begin with the work's verb — REPLACE, OVERHAUL, REMOVE, REPAIR, FLUSH — never an -ING word. One part alone: REPLACE and the part as it is named (and what fitting it takes, if that is real work). English capitals, at most 60 characters; no part numbers, brands, prices or "LABOR CHARGE"; front, rear, left, right only when they matter. ${DATA}`,
   // v0.86: a supplier's WhatsApp answer read when the app's own rules found no prices in it.
   // v1.04 (the owner: «ИИ не понимает контекста ответов поставщиков… ошибочно понимает, где цена, а где количество»): the
   // chat's talk before the message (the app tells which request it is from the chat itself) and what that talk was about;
@@ -2019,20 +2021,24 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
       });
     },
 
-    /** v0.86: what the labour charge is for, by the job's parts and work (a light model; kept for the same parts). */
+    /**
+     * v0.86: what the labour charge is for, by the job's parts and work (kept for the same parts). v1.87 (note #66): the work in a few
+     * words — a strong model, thinking a little (what a part takes to fit); answered with the question's version `v` (the app asks a
+     * draft again whose words an older one said).
+     */
     async labour({ parts = [], work = [] } = {}) {
       const p = (Array.isArray(parts) ? parts : []).map((x) => String(x).trim().slice(0, 80)).filter(Boolean).slice(0, 20);
       const w = (Array.isArray(work) ? work : []).map((x) => String(x).trim().slice(0, 80)).filter(Boolean).slice(0, 10);
       if (!p.length) throw httpError(400, 'no parts');
-      return cached(`labour:${p.join('|').toLowerCase()}#${w.join('|').toLowerCase()}`, 'labour', async () => {
-        const { value } = await json(P.labour(p, w), { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }, { kind: 'labour', thinking: 'minimal' });
+      return cached(`labour:2:${p.join('|').toLowerCase()}#${w.join('|').toLowerCase()}`, 'labour', async () => {
+        const { value } = await json(P.labour(p, w), { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }, { kind: 'labour', models: STRONG_EARS, thinking: 'low' });
         const text = String(value.text ?? '')
           .toUpperCase()
           .replace(/^\s*LABOU?R(?: CHARGES?)?\s*[:\-–]\s*/, '')
           .replace(/\s+/g, ' ')
           .trim()
           .slice(0, 80);
-        return { text };
+        return { text, v: 2 };
       });
     },
 

@@ -11923,6 +11923,40 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
   font-weight: 500;
   color: var(--app-label-2);
 }
+/* v1.87 (note #65): the seller's VAT on the cost — added: a tick and its sum on a light fill; none: «+ VAT 5 %», outlined. A tap —
+   the other. The touch spills round it (the iPhone's 44 pt) — no `overflow` clipping it. */
+.line-money .line-buy-vat {
+  position: relative;
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 3px;
+  min-height: 22px;
+  margin-top: 3px;
+  padding: 0 8px;
+  border: 0.5px solid var(--app-hairline);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--app-label-2);
+  background: none;
+  cursor: pointer;
+}
+.line-money .line-buy-vat[data-active] {
+  border-color: transparent;
+  color: var(--mantine-color-text);
+  background: var(--app-fill);
+}
+@media (pointer: coarse) {
+  .line-money .line-buy-vat::after {
+    content: '';
+    position: absolute;
+    inset: -11px -6px;
+  }
+}
 /* How many, and how the price is counted (VAT, the discount) — pills whose choices fold open under them. */
 .line-sheet .ios-row.line-opts {
   flex-wrap: wrap;

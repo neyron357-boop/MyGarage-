@@ -1417,6 +1417,9 @@ export const ru = {
     sumNoVat: 'без VAT',
     // v1.44: под суммой в узкой колонке карточки запчасти
     sumVatShort: 'VAT {{vat}}',
+    // v1.87 (замечание №65): VAT продавца на закупку — запчасти и работы на стороне; касание — «без VAT» и обратно
+    buyVatAdd: '+ VAT {{rate}} %',
+    buyVatAria: 'VAT на закупку',
     sumCost: 'Закупка',
     sumMargin: 'Прибыль',
     sumLeft: 'Остаётся',

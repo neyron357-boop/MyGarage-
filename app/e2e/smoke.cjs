@@ -1102,7 +1102,8 @@ async function launchBrowser() {
       const cats = await db.expenseCategories.toArray();
       return list.map((x) => [x.amountFils, cats.find((c) => c.id === x.categoryId)?.code].join(':'));
     }, id);
-    if (e.join() !== '2500:subcontract') throw new Error('service expense: ' + JSON.stringify(e));
+    // v1.87 (note #65): what they charge is typed without VAT — paid with theirs (25.00 + 1.25)
+    if (e.join() !== '2625:subcontract') throw new Error('service expense: ' + JSON.stringify(e));
     await page.keyboard.press('Escape');
   });
   await step('v0.18: the VIN and year read off the photos — a proven one goes in by itself, the rest is looked at', async () => {
@@ -1641,9 +1642,9 @@ async function launchBrowser() {
     await shot('34e-outside-paid');
     await page.locator('.mantine-Modal-close').first().click();
     // The profit (blurred until tapped), with VAT since v0.22: 934.50 (409.50 + 525.00) − 315 (the part, 300 with the
-    // seller's 5 % — v0.31) − 300.
+    // seller's 5 % — v0.31) − 315 (the paint shop's 300 with their 5 % — v1.87, note #65).
     await page.locator('.list-row', { hasText: 'Прибыль' }).click();
-    await page.locator('.profit-amount[data-shown="true"]').getByText('319.50').waitFor();
+    await page.locator('.profit-amount[data-shown="true"]').getByText('304.50').waitFor();
     // Two mechanics on the job (v0.17.2): each chip on by itself; the task goes to both.
     const crewChips = front('.job-foot button.mechanic-chip');
     // The name only: the chip shows the mechanic's initials beside it (v0.57).

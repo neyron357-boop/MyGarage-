@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
 import { daysBetween, dubaiDate, formatDate, shiftDay } from '../../domain/dates';
+import { itemCostPaid } from '../../domain/items';
 import { formatAed } from '../../domain/money';
 import type { OrderItem, PayMethod } from '../../domain/types';
 import { updateItem } from '../../services/estimate';
@@ -114,7 +115,8 @@ export function OutsourceActions({ item, make }: { item: OrderItem; make?: strin
         {t('outsource.title')}
       </button>
     );
-  const amount = Math.round((item.costPriceFils ?? 0) * (item.qty || 1));
+  // With their VAT (v1.87, note #65: typed without it, as a part's cost; «без VAT» on the line — none).
+  const amount = itemCostPaid({ ...item, qty: item.qty || 1 });
   return (
     <div>
       <div className="group-title">{t('outsource.title')}</div>
@@ -132,7 +134,14 @@ export function OutsourceActions({ item, make }: { item: OrderItem; make?: strin
         <div className="ios-row">
           <SupplierChips service make={make} value={o.supplierId} onChange={(s) => void run(() => setOutsource(item.id, { ...o, supplierId: s }))} label={t('outsource.who')} />
         </div>
-        <FormRow label={t('outsource.cost')}>
+        <FormRow
+          label={
+            <span className="price-label">
+              {t('outsource.cost')}
+              <span className="price-label-note">{t('qi.sumNoVat')}</span>
+            </span>
+          }
+        >
           <MoneyInput label={undefined} ariaLabel={t('outsource.cost')} value={cost} onChange={setCost} readOnly={!!o.expenseId} />
         </FormRow>
         {o.state !== 'back' && (

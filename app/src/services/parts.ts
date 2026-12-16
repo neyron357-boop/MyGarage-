@@ -177,11 +177,14 @@ export async function payOutsource(itemId: string, method: PayMethod): Promise<v
   const item = await db.items.get(itemId);
   if (!item?.outsource) throw new AppError('err.notFound');
   if (item.outsource.expenseId) return;
-  const amount = Math.round((item.costPriceFils ?? 0) * (item.qty || 1));
+  // What they charge and their VAT on it (v1.87: typed without VAT, as a part's cost; «без VAT» on the line — none).
+  const qty = item.qty || 1;
+  const amount = itemCostPaid({ ...item, qty });
   if (!(amount > 0)) throw new AppError('err.amountRequired');
+  const vatFils = amount - Math.round((item.costPriceFils ?? 0) * qty);
   const cat = await subcontractCategory();
   const who = item.outsource.supplierId ? (await db.suppliers.get(item.outsource.supplierId))?.name : undefined;
-  const e = await addExpense({ date: dubaiDate(), categoryId: cat, amountFils: amount, vatFils: 0, vendor: who, method, orderId: item.orderId, note: item.titleEn || item.titleRu });
+  const e = await addExpense({ date: dubaiDate(), categoryId: cat, amountFils: amount, vatFils, vendor: who, method, orderId: item.orderId, note: item.titleEn || item.titleRu });
   await db.items.update(itemId, { outsource: { ...item.outsource, expenseId: e.id } });
 }
 

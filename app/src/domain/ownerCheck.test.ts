@@ -64,7 +64,8 @@ describe('the job for the owner to check (v0.82)', () => {
     );
     expect(c.askLabour).toBe(true);
     expect(c.work[1].outside).toBe(true);
-    expect(c.work[1].buy).toEqual({ net: 30000, vat: 0, gross: 30000 });
+    // v1.87 (note #65): what the contractor charges is typed without VAT — their 5 % on top
+    expect(c.work[1].buy).toEqual({ net: 30000, vat: 1500, gross: 31500 });
     expect(c.discount.gross).toBe(-1050);
     expect(c.extra.map((x) => [x.name, x.buy.gross, x.buy.vat])).toEqual([
       ['Parts — by expenses', 2100, 100],

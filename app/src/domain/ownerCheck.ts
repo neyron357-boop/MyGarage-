@@ -1,5 +1,5 @@
 import { liveLines } from './flow';
-import { amountsBeforeOff, itemAmounts, itemOff, itemTitle } from './items';
+import { amountsBeforeOff, buyTakesVat, itemAmounts, itemOff, itemTitle } from './items';
 import { isLabourCharge } from './linePrices';
 import { roundFils } from './money';
 import type { Expense, Lang, OrderItem } from './types';
@@ -74,7 +74,8 @@ const ZERO: Amounts = { net: 0, vat: 0, gross: 0 };
 function buyOf(i: OrderItem): Amounts | undefined {
   if (i.costPriceFils === undefined) return undefined;
   const net = roundFils(i.costPriceFils * i.qty);
-  const vat = i.purchaseVatFils ?? (i.kind === 'part' ? vatOf(net, i.vatRateBp) : 0);
+  // (work outside too since v1.87 — what the contractor charges is typed without VAT)
+  const vat = i.purchaseVatFils ?? (buyTakesVat(i) ? vatOf(net, i.vatRateBp) : 0);
   return { net, vat, gross: net + vat };
 }
 

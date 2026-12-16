@@ -58,13 +58,29 @@ export function unitGross(item: OrderItem): number {
 }
 
 /**
+ * A cost the seller adds VAT to: a part's, and — v1.87 (the owner's note #65: «в цене закупки услуг такс не добавляется. А оно не
+ * всегда без такса, нужно обязательно добавить») — work done outside, what the contractor charges: typed without VAT, as a part's.
+ */
+export const buyTakesVat = (i: Partial<Pick<OrderItem, 'kind' | 'outsource'>>): boolean => i.kind === 'part' || !!i.outsource;
+
+/**
  * What a line cost the garage, as paid, with VAT. A part's purchase price is typed without VAT (the customer's
  * price is made from it), and the seller adds VAT: the one entered (0 — bought without it), else at the line's
- * rate — the cost counts with VAT at once (v0.31, the user's decision). Work outside: what they charge, as typed.
+ * rate — the cost counts with VAT at once (v0.31, the user's decision). Work outside — the same since v1.87 (until then: what
+ * they charge, as typed, no VAT on it).
  */
-export function itemCostPaid(item: Pick<OrderItem, 'costPriceFils' | 'purchaseVatFils' | 'qty'> & Partial<Pick<OrderItem, 'kind' | 'vatRateBp'>>): number {
+export function itemCostPaid(item: Pick<OrderItem, 'costPriceFils' | 'purchaseVatFils' | 'qty'> & Partial<Pick<OrderItem, 'kind' | 'vatRateBp' | 'outsource'>>): number {
   const net = roundFils((item.costPriceFils ?? 0) * item.qty);
-  return net + (item.purchaseVatFils ?? (item.kind === 'part' ? vatOf(net, item.vatRateBp ?? 0) : 0));
+  return net + (item.purchaseVatFils ?? (buyTakesVat(item) ? vatOf(net, item.vatRateBp ?? 0) : 0));
+}
+
+/**
+ * The seller's VAT a line keeps when its cost is typed again (v1.87): 0 — bought without VAT — whatever the cost; an amount written
+ * for one cost and quantity — only for the same (another cost — at the line's rate again).
+ */
+export function keptBuyVat(i: Pick<OrderItem, 'costPriceFils' | 'purchaseVatFils' | 'qty'> | undefined, cost: number | undefined, qty: number): number | undefined {
+  if (i?.purchaseVatFils === 0) return 0;
+  return i && cost === i.costPriceFils && qty === i.qty ? i.purchaseVatFils : undefined;
 }
 
 /** Net line amount. */

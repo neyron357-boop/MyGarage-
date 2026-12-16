@@ -20,7 +20,8 @@ import { syncLabourNames } from './labourName';
 import { ensureFollowUps, ensureLabourLine } from './estimate';
 import { FOLLOW_NEEDS, followScopes, followUnknown, nameOf, type FollowNeed } from '../domain/followUps';
 import { liveLines } from '../domain/flow';
-import { namedByParts, partNames, partsKey } from '../domain/labourName';
+import { LABOUR_AI_V, namedByParts, partNames, partsKey } from '../domain/labourName';
+import { linesByGroup } from '../domain/lineGroups';
 import { keepLabourSaid, labourUnknown } from './labourLine';
 import { tFor } from '../i18n';
 
@@ -727,30 +728,47 @@ export function startNameSweep() {
 
 /**
  * The labour charge said by the AI (v0.86, the owner: «использовать ИИ для описания труда исходя из деталей и позиций»):
- * «LABOR CHARGE: REPLACE FRONT BRAKE PADS & DISCS» for the job's parts and its other work — a light model, kept on the
- * server for the same parts (no tokens the second time). Only a draft named by the parts (not typed by hand, not told
- * to the customer); the parts changed meanwhile — not put (the rules name it by the parts until it is said anew).
+ * «LABOR CHARGE: REPLACE FRONT BRAKE PADS & DISCS» for the job's parts and its other work — kept on the server for the same parts
+ * (no tokens the second time). Only a draft named by the parts (not typed by hand, not told to the customer); the parts changed
+ * meanwhile — not put (the rules name it by the parts until it is said anew).
+ * v1.87 (the owner's note #66: «вставляет тупо все позиции и детали… исходя из позиций описать работу коротко — ENGINE GASKET KIT
+ * значит снять мотор и заменить прокладки»): the work in a few words (the server's question, `LABOUR_AI_V`), and each group's labour
+ * charge by its own group's parts — one question a group (until then one for the job, its words put on every group's charge: a
+ * group's charge kept another group's words, so the rules listed its parts).
  */
 export function aiLabourName(orderId: string): Promise<boolean | undefined> {
   return once(`labour:${orderId}`, async () => {
     if (!aiOn()) return false;
-    const items = await db.items.where('orderId').equals(orderId).toArray();
-    const charges = items.filter(namedByParts);
-    const parts = partNames(items, 'en');
-    if (!charges.length || !parts.length) return false;
-    const key = partsKey(items);
-    if (charges.every((c) => c.labourAi?.parts === key)) return false;
-    // (not a service the parts brought by themselves — v1.76: an alignment is its own line, not the labour's words)
-    const work = liveLines(items)
-      .filter((i) => i.kind !== 'part' && i.kind !== 'discount' && !namedByParts(i) && !i.follow)
-      .map((i) => lineName((i.titleEn || i.titleRu || '').trim()))
-      .filter(Boolean);
-    const r = await askAi<{ text: string }>('labour', { parts, work }, `labour:${orderId}`);
-    const text = lineName(String(r?.text ?? '').trim()).slice(0, 80);
-    if (!text) return false;
-    const now = await db.items.where('orderId').equals(orderId).toArray();
-    if (partsKey(now) !== key) return false;
-    for (const c of now.filter(namedByParts)) await db.items.update(c.id, { labourAi: { parts: key, text } });
+    const groupsNow = async () => {
+      const [order, items] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray()]);
+      return order ? linesByGroup(order, items) : [items];
+    };
+    let put = false;
+    for (const lines of await groupsNow()) {
+      const charges = lines.filter(namedByParts);
+      const parts = partNames(lines, 'en');
+      if (!charges.length || !parts.length) continue;
+      const key = partsKey(lines);
+      if (charges.every((c) => c.labourAi?.parts === key && c.labourAi.v === LABOUR_AI_V)) continue;
+      // (not a service the parts brought by themselves — v1.76: an alignment is its own line, not the labour's words)
+      const work = liveLines(lines)
+        .filter((i) => i.kind !== 'part' && i.kind !== 'discount' && !namedByParts(i) && !i.follow)
+        .map((i) => lineName((i.titleEn || i.titleRu || '').trim()))
+        .filter(Boolean);
+      const r = await askAi<{ text: string; v?: number }>('labour', { parts, work }, `labour:${orderId}`);
+      const text = lineName(String(r?.text ?? '').trim()).slice(0, 80);
+      if (!text) continue;
+      // The same group's lines now: its parts as they were asked about.
+      const now = (await groupsNow()).find((g) => g.some((i) => charges.some((c) => c.id === i.id)));
+      if (!now || partsKey(now) !== key) continue;
+      // (the server's version: a server not restarted since says it the old way — asked again once it is)
+      const v = typeof r?.v === 'number' ? r.v : undefined;
+      // (the same words again — nothing written, nothing counted)
+      const fresh = now.filter(namedByParts).filter((c) => c.labourAi?.parts !== key || c.labourAi.text !== text || c.labourAi.v !== v);
+      for (const c of fresh) await db.items.update(c.id, { labourAi: { parts: key, text, ...(v ? { v } : {}) } });
+      if (fresh.length) put = true;
+    }
+    if (!put) return false;
     await syncLabourNames(orderId);
     aiTrust('labour', 'taken');
     return true;

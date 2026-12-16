@@ -394,13 +394,15 @@ describe('v1.85: the labour of what the price list does not know', () => {
 });
 
 describe('v0.86: the labour line, a supplier’s answer, who chats are — light models, asked once', () => {
-  it('says the labour, the light model first with minimal thinking; the same parts — not asked again', async () => {
+  it('says the labour — v1.87: the work in a few words, a strong model thinking a little, the question\'s version; the same parts — not asked again', async () => {
     const { f, seen } = fake([[/generateContent/, () => answer({ text: 'Labor charge: replace front brake pads' })]]);
     const ai = createAi({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'mg-ai-l-')), env: { GEMINI_API_KEY: 'k' }, fetchImpl: f });
     const r = await ai.labour({ parts: ['FRONT BRAKE PADS'] });
     assert.equal(r.text, 'REPLACE FRONT BRAKE PADS');
-    assert.match(seen[0].url, /flash-lite/);
-    assert.equal(seen[0].body.generationConfig.thinkingConfig.thinkingLevel, 'minimal');
+    assert.equal(r.v, 2);
+    assert.doesNotMatch(seen[0].url, /flash-lite/);
+    assert.equal(seen[0].body.generationConfig.thinkingConfig.thinkingLevel, 'low');
+    assert.match(seen[0].body.contents[0].parts[0].text, /not the parts listed again/);
     await ai.labour({ parts: ['FRONT BRAKE PADS'] });
     assert.equal(seen.length, 1);
     assert.equal(ai.status().usage.today.byKind.labour, 1);

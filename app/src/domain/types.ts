@@ -1128,8 +1128,10 @@ export interface OrderItem {
    * What the labour charge is for, said by the AI for these parts (v0.86, the owner: «использовать ИИ для описания труда
    * исходя из деталей и позиций»): `parts` — the job's parts it was said for (domain/labourName.ts `partsKey`), `text` —
    * the words after «LABOR CHARGE:». The parts changed — the line is named by the parts again until it is said anew.
+   * `v` — the question's version the server said it with (v1.87, note #66: the work in a few words, not the parts listed —
+   * `LABOUR_AI_V`): an older one, a draft is asked again with its next line saved.
    */
-  labourAi?: { parts: string; text: string };
+  labourAi?: { parts: string; text: string; v?: number };
   /**
    * The labour charge the app added by itself (v0.90, the owner's note #70: «всегда внизу должна быть оплата труда… чтоб я
    * сам каждый раз не добавлял… если я принудительно это сам не убираю»): the first part of a job brings it.

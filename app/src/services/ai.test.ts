@@ -241,7 +241,7 @@ describe('v0.86: every line’s name, the labour charge said by the parts', () =
     await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Front brake pads', unitPriceFils: 20000 });
     const labour = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Labor charge', unitPriceFils: 15000 });
     expect((await db.items.get(labour.id))!.titleEn).toBe('LABOR CHARGE: FRONT BRAKE PADS');
-    answers.labour = { text: 'REPLACE FRONT BRAKE PADS' };
+    answers.labour = { text: 'REPLACE FRONT BRAKE PADS', v: 2 };
     expect(await aiLabourName(o.id)).toBe(true);
     expect((await db.items.get(labour.id))!.titleEn).toBe('LABOR CHARGE: REPLACE FRONT BRAKE PADS');
     expect(asked.find((a) => a.path === 'labour')!.body).toMatchObject({ parts: ['FRONT BRAKE PADS'] });
@@ -252,9 +252,55 @@ describe('v0.86: every line’s name, the labour charge said by the parts', () =
     // A part added: the parts' names at once, the AI's words for the new parts after.
     await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Front brake discs', unitPriceFils: 30000 });
     expect((await db.items.get(labour.id))!.titleEn).toBe('LABOR CHARGE: FRONT BRAKE PADS, FRONT BRAKE DISCS');
-    answers.labour = { text: 'REPLACE FRONT BRAKE PADS & DISCS' };
+    answers.labour = { text: 'REPLACE FRONT BRAKE PADS & DISCS', v: 2 };
     await aiLabourName(o.id);
     expect((await db.items.get(labour.id))!.titleEn).toBe('LABOR CHARGE: REPLACE FRONT BRAKE PADS & DISCS');
+  });
+
+  it('v1.87 (note #66): each group’s labour charge by its own group’s parts — one question a group, not another group’s words', async () => {
+    const { aiLabourName } = await import('./ai');
+    const { addLineGroup } = await import('./lineGroups');
+    const o = await car('Kia', 'Soul');
+    const g2 = (await addLineGroup(o.id)).id;
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Engine gasket kit complete', unitPriceFils: 40000 });
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Radiator cap', unitPriceFils: 5000 });
+    const l1 = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Labour charges', unitPriceFils: 50000 });
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Front shock absorbers', unitPriceFils: 30000, group: g2 });
+    const l2 = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Labour charges', unitPriceFils: 20000, group: g2 });
+    expect((await db.items.get(l1.id))!.titleEn).toBe('LABOUR CHARGES: ENGINE GASKET KIT COMPLETE, RADIATOR CAP');
+    expect((await db.items.get(l2.id))!.titleEn).toBe('LABOUR CHARGES: FRONT SHOCK ABSORBERS');
+    // (the made-up AI: the work of the parts it is asked about)
+    Object.defineProperty(answers, 'labour', {
+      configurable: true,
+      get: () => ({ text: (asked.at(-1)!.body.parts as string[]).includes('ENGINE GASKET KIT COMPLETE') ? 'OVERHAUL ENGINE AND RENEW ALL GASKETS' : 'OVERHAUL FRONT SUSPENSION', v: 2 }),
+    });
+    expect(await aiLabourName(o.id)).toBe(true);
+    expect(asked.filter((a) => a.path === 'labour').map((a) => a.body.parts)).toEqual([['ENGINE GASKET KIT COMPLETE', 'RADIATOR CAP'], ['FRONT SHOCK ABSORBERS']]);
+    expect((await db.items.get(l1.id))!.titleEn).toBe('LABOUR CHARGES: OVERHAUL ENGINE AND RENEW ALL GASKETS');
+    expect((await db.items.get(l2.id))!.titleEn).toBe('LABOUR CHARGES: OVERHAUL FRONT SUSPENSION');
+    // Asked once a group: the same parts — not again.
+    const n = asked.length;
+    expect(await aiLabourName(o.id)).toBe(false);
+    expect(asked.length).toBe(n);
+  });
+
+  it('v1.87: words an older server said (no version) stand, and are asked again — the same words write nothing; the new question’s are kept', async () => {
+    const { aiLabourName } = await import('./ai');
+    const o = await car('Toyota', 'Corolla');
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Engine gasket kit complete', unitPriceFils: 40000 });
+    const labour = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Labor charge', unitPriceFils: 15000 });
+    answers.labour = { text: 'REPLACE ENGINE GASKET KIT' };
+    expect(await aiLabourName(o.id)).toBe(true);
+    expect((await db.items.get(labour.id))!.labourAi).toEqual({ parts: 'ENGINE GASKET KIT COMPLETE', text: 'REPLACE ENGINE GASKET KIT' });
+    const n = asked.length;
+    expect(await aiLabourName(o.id)).toBe(false);
+    expect(asked.length).toBe(n + 1);
+    answers.labour = { text: 'OVERHAUL ENGINE AND RENEW ALL GASKETS', v: 2 };
+    expect(await aiLabourName(o.id)).toBe(true);
+    expect((await db.items.get(labour.id))!.titleEn).toBe('LABOR CHARGE: OVERHAUL ENGINE AND RENEW ALL GASKETS');
+    const m = asked.length;
+    expect(await aiLabourName(o.id)).toBe(false);
+    expect(asked.length).toBe(m);
   });
 });
 

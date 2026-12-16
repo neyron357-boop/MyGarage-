@@ -38,6 +38,12 @@ export function partNames(items: OrderItem[], lang: 'en' | 'ru'): string[] {
   return out;
 }
 
+/**
+ * The version of the AI's question its words were said by (v1.87, note #66: the work in a few words, not the parts listed — the
+ * server's `P.labour`, answered with `v`). Words of an older one stand until the draft is asked again.
+ */
+export const LABOUR_AI_V = 2;
+
 /** The parts a labour charge's AI words were said for (v0.86): the same parts — the same words. */
 export const partsKey = (items: OrderItem[]): string => partNames(items, 'en').join('|');
 

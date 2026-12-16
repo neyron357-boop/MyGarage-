@@ -4,7 +4,7 @@ import { IconCheck, IconChevronDown } from '@tabler/icons-react';
 import { shortSupplier } from '../../domain/suppliers';
 import type { PricePoint } from '../../domain/types';
 import { useTranslation } from 'react-i18next';
-import { itemAmounts, itemCostPaid, itemTitle } from '../../domain/items';
+import { itemAmounts, itemCostPaid, itemTitle, keptBuyVat } from '../../domain/items';
 import { formatAed, roundFils, withMarkup } from '../../domain/money';
 import type { OrderItem } from '../../domain/types';
 import { enteredPrice, fromNet, priceFromEntered, rateFor, vatModeOf, type VatMode } from '../../domain/vat';
@@ -82,18 +82,24 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
   };
   const priced = { ...priceFromEntered(price ?? 0, taxRate, mode), vatRateBp: rateFor(mode, taxRate) };
   const total = price ? itemAmounts({ ...i, ...priced, lineOff: cleanOff(off) }) : undefined;
-  const paid = costs && cost !== undefined ? (part ? itemCostPaid({ kind: 'part', costPriceFils: cost, qty, vatRateBp: priced.vatRateBp, purchaseVatFils: cost === i.costPriceFils ? i.purchaseVatFils : undefined }) : roundFils(cost * qty)) : undefined;
+  // A part's cost and — v1.87 (note #65) — a service's done outside: typed without VAT, the seller's VAT on top (none if he charged none).
+  const paid = costs && cost !== undefined ? itemCostPaid({ kind: i.kind, outsource: part ? undefined : (i.outsource ?? { state: 'todo' }), costPriceFils: cost, qty, vatRateBp: priced.vatRateBp, purchaseVatFils: keptBuyVat(i, cost, qty) }) : undefined;
   const save = () => {
     const patch: Partial<OrderItem> = { ...priced, lineOff: cleanOff(off) };
     if (part) {
       patch.costPriceFils = cost;
+      patch.purchaseVatFils = keptBuyVat(i, cost, qty);
       if (picked && cost === picked.costFils) Object.assign(patch, historyPick(i, picked));
     }
     else if (service && cost !== undefined && cost > 0) {
       // What we pay them makes it work done outside (as in its card): its cost is theirs.
       patch.outsource = i.outsource ?? { state: 'todo' };
       patch.costPriceFils = cost;
-    } else if (service && i.outsource) patch.costPriceFils = cost;
+      patch.purchaseVatFils = keptBuyVat(i, cost, qty);
+    } else if (service && i.outsource) {
+      patch.costPriceFils = cost;
+      patch.purchaseVatFils = keptBuyVat(i, cost, qty);
+    }
     // v1.65: the sheet goes at once, the price comes on the line a moment later — the write and what follows it (the journal, the
     // labour line, the job's step) kept the sheet over the job, its button spinning, ~1.1 s at CPU ×4. An error says itself.
     onClose();
@@ -109,7 +115,7 @@ export function PriceSheet({ b, item, opened, onClose, service }: { b: OrderBund
     cells.push({ key: 'total', label: t('qi.sumClient'), fils: total.gross, note: mode === 'none' ? t('qi.sumNoVat') : t('qi.sumVat', { vat: formatAed(total.vat, uiLang, false) }) });
     if (paid !== undefined) {
       const bought = cost !== undefined ? roundFils(cost * qty) : paid;
-      cells.push({ key: 'cost', label: part ? t('qi.sumCost') : t('outsource.cost'), fils: paid, note: part ? (paid > bought ? t('qi.sumVat', { vat: formatAed(paid - bought, uiLang, false) }) : t('qi.sumNoVat')) : undefined });
+      cells.push({ key: 'cost', label: part ? t('qi.sumCost') : t('outsource.cost'), fils: paid, note: paid > bought ? t('qi.sumVat', { vat: formatAed(paid - bought, uiLang, false) }) : t('qi.sumNoVat') });
       cells.push({ key: 'margin', label: part ? t('qi.sumMargin') : t('qi.sumLeft'), fils: total.gross - paid, tone: total.gross >= paid ? 'good' : 'bad', note: total.gross > 0 ? `${Math.round(((total.gross - paid) / total.gross) * 100)} %` : undefined });
     }
   }

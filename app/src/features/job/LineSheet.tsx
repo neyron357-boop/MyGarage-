@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { db, uid } from '../../db/db';
 import { getSettings } from '../../services/settings';
 import { daysBetween, dubaiDate, shiftDay } from '../../domain/dates';
-import { itemAmounts, itemCostPaid, itemTitle, lineName } from '../../domain/items';
+import { itemAmounts, itemCostPaid, itemTitle, keptBuyVat, lineName } from '../../domain/items';
 import { formatAed, roundFils, withMarkup } from '../../domain/money';
 import { enteredPrice, priceFromEntered, rateFor, vatModeOf, type VatMode } from '../../domain/vat';
 import { servicePrices } from '../../domain/servicePrice';
@@ -180,6 +180,8 @@ export function LineSheet({
   // The price as typed; `mode` says how it is counted: VAT on top, VAT inside, or no VAT on this line.
   const [price, setPrice] = useState<number | undefined>();
   const [cost, setCost] = useState<number | undefined>();
+  // v1.87 (note #65): the seller — a part's, the contractor of work outside — charged no VAT on the cost (`purchaseVatFils` 0).
+  const [noBuyVat, setNoBuyVat] = useState(false);
   const [mode, setMode] = useState<VatMode>('add');
   // The line's own discount (v0.82).
   const [off, setOff] = useState<LineOff>();
@@ -221,6 +223,7 @@ export function LineSheet({
     setMode(m);
     setPrice(item ? enteredPrice(item, taxRate, m) : undefined);
     setCost(item?.costPriceFils);
+    setNoBuyVat(item?.purchaseVatFils === 0);
     setOff(item?.lineOff);
     setPart(item ? partStateOf(item) : 'needed');
     setSupplierId(item?.supplierId);
@@ -264,6 +267,8 @@ export function LineSheet({
   const counts = kind !== 'labor' || (!!item && item.qty !== 1);
   const lineQty = counts ? qty || 1 : (item?.qty ?? 1);
   const priced = { ...priceFromEntered(own ? 0 : price ?? 0, taxRate, mode), vatRateBp: rateFor(mode, taxRate) };
+  /** The seller's VAT the line keeps (v1.87): «без VAT» — 0; else one written for this very cost, or none (at the line's rate). */
+  const buyVatFor = (q: number) => (noBuyVat ? 0 : item?.purchaseVatFils ? keptBuyVat(item, cost, q) : undefined);
   const lineTotal = price && !own ? itemAmounts({ kind: lineKind, qty: lineQty, ...priced, lineOff: cleanOff(off) } as OrderItem) : undefined;
   const save = async (next = false) => {
     // v1.65: saved — the card goes at once, the line follows a moment later (the writes and what comes after them — the labour
@@ -277,6 +282,7 @@ export function LineSheet({
       const status = kind === 'part' && !own ? (part as Exclude<PartState, 'customer'>) : undefined;
       if (kind === 'part') {
         patch.costPriceFils = own ? undefined : cost;
+        if (!own) patch.purchaseVatFils = buyVatFor(lineQty);
         patch.customerSupplied = own || undefined;
         patch.supplierId = own ? undefined : supplierId;
         patch.partNumber = partNumber.trim() || undefined;
@@ -289,6 +295,7 @@ export function LineSheet({
         const outside = service ? !!outsource && (!!outsource.supplierId || (cost ?? 0) > 0 || outsource.state !== 'todo') : !!outsource;
         patch.outsource = outside && outsource ? { ...outsource, dueAt: outDays !== undefined ? shiftDay(dubaiDate(), outDays) : outsource.dueAt } : undefined;
         patch.costPriceFils = outside ? cost : undefined;
+        patch.purchaseVatFils = outside ? buyVatFor(lineQty) : undefined;
       }
       let itemId = item?.id;
       if (item) {
@@ -337,17 +344,18 @@ export function LineSheet({
     if (!lineTotal || own) return undefined;
     // v1.44: under its figure in a narrow column — «VAT 30.00», one line
     const vatNote = mode === 'none' ? t('qi.sumNoVat') : t('qi.sumVatShort', { vat: formatAed(lineTotal.vat, uiLang, false) });
-    const cells: { key: string; label: string; fils: number; note?: string; tone?: 'good' | 'bad' }[] = [{ key: 'total', label: t('qi.sumClient'), fils: lineTotal.gross, note: vatNote }];
+    const cells: { key: string; label: string; fils: number; vat?: number; note?: string; tone?: 'good' | 'bad' }[] = [{ key: 'total', label: t('qi.sumClient'), fils: lineTotal.gross, note: vatNote }];
     if (kind === 'part' && cost !== undefined) {
-      const same = !!item && cost === item.costPriceFils && (qty || 1) === item.qty;
-      const paid = itemCostPaid({ kind: 'part', costPriceFils: cost, qty: qty || 1, vatRateBp: priced.vatRateBp, purchaseVatFils: same ? item?.purchaseVatFils : undefined });
-      const bought = roundFils(cost * (qty || 1));
-      cells.push({ key: 'cost', label: t('qi.sumCost'), fils: paid, note: paid > bought ? t('qi.sumVatShort', { vat: formatAed(paid - bought, uiLang, false) }) : t('qi.sumNoVat') });
+      const q = qty || 1;
+      const paid = itemCostPaid({ kind: 'part', costPriceFils: cost, qty: q, vatRateBp: priced.vatRateBp, purchaseVatFils: buyVatFor(q) });
+      const bought = roundFils(cost * q);
+      cells.push({ key: 'cost', label: t('qi.sumCost'), fils: paid, vat: paid - bought, note: paid > bought ? t('qi.sumVatShort', { vat: formatAed(paid - bought, uiLang, false) }) : t('qi.sumNoVat') });
       cells.push({ key: 'margin', label: t('qi.sumMargin'), fils: lineTotal.gross - paid, tone: lineTotal.gross >= paid ? 'good' : 'bad', note: lineTotal.gross > 0 ? `${Math.round(((lineTotal.gross - paid) / lineTotal.gross) * 100)} %` : undefined });
     } else if (out && cost !== undefined) {
-      // What we pay them is per one, as the price (a service's quantity — v0.68).
-      const paid = roundFils(cost * lineQty);
-      cells.push({ key: 'cost', label: t('outsource.cost'), fils: paid });
+      // What we pay them is per one, as the price (a service's quantity — v0.68); their VAT on top since v1.87 (note #65).
+      const paid = itemCostPaid({ kind: 'labor', outsource: outsource ?? { state: 'todo' }, costPriceFils: cost, qty: lineQty, vatRateBp: priced.vatRateBp, purchaseVatFils: buyVatFor(lineQty) });
+      const bought = roundFils(cost * lineQty);
+      cells.push({ key: 'cost', label: t('outsource.cost'), fils: paid, vat: paid - bought, note: paid > bought ? t('qi.sumVatShort', { vat: formatAed(paid - bought, uiLang, false) }) : t('qi.sumNoVat') });
       cells.push({ key: 'margin', label: t('qi.sumLeft'), fils: lineTotal.gross - paid, tone: lineTotal.gross >= paid ? 'good' : 'bad' });
     }
     return { cells, label: totalNote };
@@ -577,7 +585,7 @@ export function LineSheet({
             under it — and what stays; then how many, and its VAT and discount as pills (set rarely: their choices a tap away). */}
         {!own && (
           <div className="ios-group line-money">
-            <div className="line-sum" role="group" aria-label={sum?.label} data-cells={cell('margin') ? 3 : kind === 'part' || out ? 2 : 1} data-subs={kind === 'part' || many || undefined}>
+            <div className="line-sum" role="group" aria-label={sum?.label} data-cells={cell('margin') ? 3 : kind === 'part' || out ? 2 : 1} data-subs={kind === 'part' || out || many || undefined}>
               {(kind === 'part' || out) && (
                 <label className="line-sum-cell" data-sum="cost">
                   <span className="line-sum-label">
@@ -586,7 +594,7 @@ export function LineSheet({
                       {/* The cost the AI put from a supplier's answer (v0.86) — until it is changed by hand. */}
                       {item?.costAi && cost === item.costPriceFils && <AiMark size={13} label={t('ai.costByAi')} />}
                     </span>
-                    {(!out || many) && <span className="line-sum-sub">{[many ? t('job.hist.each') : '', out ? '' : t('qi.sumNoVat')].filter(Boolean).join(' · ')}</span>}
+                    <span className="line-sum-sub">{[many ? t('job.hist.each') : '', t('qi.sumNoVat')].filter(Boolean).join(' · ')}</span>
                   </span>
                   <span className="line-sum-field">
                     <MoneyInput
@@ -605,7 +613,28 @@ export function LineSheet({
                       <span className="line-sum-value">
                         <Money fils={cell('cost')!.fils} roll bare />
                       </span>
-                      {cell('cost')!.note && <span className="line-sum-note">{cell('cost')!.note}</span>}
+                      {priced.vatRateBp > 0 ? (
+                        // v1.87 (note #65): the seller's VAT on the cost — added (a tick), or none: a tap says which. Not a «chip»: no
+                        // haptic label of its own inside the cell's label.
+                        <button
+                          type="button"
+                          className="line-buy-vat"
+                          data-active={!noBuyVat || undefined}
+                          aria-pressed={!noBuyVat}
+                          aria-label={t('qi.buyVatAria')}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            haptic('selection');
+                            setNoBuyVat((v) => !v);
+                          }}
+                          data-buy-vat
+                        >
+                          {!noBuyVat && <IconCheck size={12} stroke={2.6} aria-hidden />}
+                          {noBuyVat ? t('qi.buyVatAdd', { rate }) : cell('cost')!.note}
+                        </button>
+                      ) : (
+                        cell('cost')!.note && <span className="line-sum-note">{cell('cost')!.note}</span>
+                      )}
                     </>
                   )}
                 </label>

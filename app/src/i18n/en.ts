@@ -1382,6 +1382,9 @@ export const en: typeof ru = {
     sumNoVat: 'no VAT',
     // v1.44: under its figure in the part card's narrow column
     sumVatShort: 'VAT {{vat}}',
+    // v1.87 (note #65): the seller's VAT on the cost — a part's and work outside; a tap — «no VAT» and back
+    buyVatAdd: '+ VAT {{rate}} %',
+    buyVatAria: 'VAT on the cost',
     sumCost: 'Cost',
     sumMargin: 'Profit',
     sumLeft: 'Left',

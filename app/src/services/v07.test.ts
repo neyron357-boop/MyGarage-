@@ -118,13 +118,24 @@ describe('parts: return terms, part of an order, work outside', () => {
     it = (await db.items.get(paint.id))!;
     const expenses = await db.expenses.where('orderId').equals(o.id).toArray();
     expect(expenses).toHaveLength(1);
-    expect(expenses[0]).toMatchObject({ amountFils: 30000, method: 'cash', id: it.outsource?.expenseId });
+    // v1.87 (note #65): with their VAT — typed without it (300 + 15)
+    expect(expenses[0]).toMatchObject({ amountFils: 31500, vatFils: 1500, method: 'cash', id: it.outsource?.expenseId });
     const cat = await db.expenseCategories.get(expenses[0].categoryId);
     expect(cat?.code).toBe('subcontract');
     // The board's Today list: work outside due back — gone once it is back.
     await setOutsource(paint.id, { ...it.outsource!, state: 'out', dueAt: dubaiDate() });
     const b = (await loadOrderBundle(o.id))!;
     expect(tasksFor([b], undefined).map((t) => t.kind)).toContain('outsource');
+  });
+  it('v1.87 (note #65): a contractor who charged no VAT («без VAT» on the line) — paid as typed, no VAT', async () => {
+    const o = await job();
+    const tyre = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Tyre', qty: 2, unitPriceFils: 46000 });
+    await db.items.update(tyre.id, { costPriceFils: 45000, purchaseVatFils: 0 });
+    await approveAll(o.id);
+    await setOutsource(tyre.id, { state: 'back' });
+    await payOutsource(tyre.id, 'cash');
+    const [e] = await db.expenses.where('orderId').equals(o.id).toArray();
+    expect(e).toMatchObject({ amountFils: 90000, vatFils: 0 });
   });
 });
 
