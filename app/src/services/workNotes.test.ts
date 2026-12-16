@@ -152,7 +152,7 @@ describe('v1.86 (the AI audit Т7, Н6): nothing paid for twice, nothing lost', 
   it('a photo read as an oil change (its line on a job) — in the talk, its picture not shown to the AI again', async () => {
     const o = await job();
     talk();
-    const line = await addItem(o.id, { kind: 'service', block: 'A', titleRu: 'OIL CHANGE & FILTER (10K)', qty: 1, unitPriceFils: 0 });
+    const line = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'OIL CHANGE & FILTER (10K)', qty: 1 });
     await db.items.update(line.id, { fromPhoto: { kind: 'oil', chat: G, msg: 'false_g_2', at: new Date(at(19)).toISOString() } });
     says = (q) => ({ topics: [{ job: q.jobs[0].n, note: 'Суппорт.', photos: [], messages: ['m1'] }] });
     expect(await readWorkGroup({ now: true })).toBe(1);
