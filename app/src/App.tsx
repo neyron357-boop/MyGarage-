@@ -12,9 +12,9 @@ import {
   IconExternalLink,
   IconInfoCircle,
   IconLayoutColumns,
+  IconLayoutSidebarLeftCollapse,
+  IconLayoutSidebarLeftExpand,
   IconLayoutKanban,
-  IconNotes,
-  IconPhotoVideo,
   IconPackage,
   IconPalette,
   IconPlus,
@@ -74,6 +74,7 @@ import { useSheetSwipe } from './ui/sheetSwipe';
 import { PhoneStack, useScreenTitle, useViewportSync } from './ui/stack';
 import { DeskContext, DeskKeys, DeskMenu, DeskPaneContext, MOD_KEY, OWN_ARROWS, deskPage, deskScreenKey, setActivePane, sheetOpen, useDeskShell, useDeskWheel, type DeskPaneInfo } from './ui/desk';
 import { DeskTips } from './ui/deskTips';
+import { setDeskSideOpen, useDeskSideOpen } from './ui/deskRail';
 import { SelectionTranslate } from './ui/SelectionTranslate';
 import { bornAt, closeTab, DeskTabContext, deskTabs, focusTab, MAIN_TAB, moveTab, noteTab, openTab, scrollOfTab, useDeskTab, useDeskTabs, type DeskTab } from './ui/deskTabs';
 import { clampTwinAt, closeTwin, forgetTwins, halfKey, handTwin, keepTwinPath, openBeside, openTwin, setTwinAt, twinNow, useHalfGo, useTwin, useTwinAt, whereIs } from './ui/deskTwin';
@@ -182,8 +183,8 @@ const NAV_GROUPS = [
       { to: '/warranties', icon: IconBattery2, key: 'warranty.title' },
       { to: '/parts', icon: IconPackage, key: 'nav.parts' },
       { to: '/parts?tab=suppliers', icon: IconTruck, key: 'nav.suppliers' },
-      { to: '/notes', icon: IconNotes, key: 'notes.title' },
-      { to: '/snaps', icon: IconPhotoVideo, key: 'snaps.title' },
+      // v1.88 (notes #72, #73): no «Заметки» and «Снимки» in the PC's menu — the garage's notes and the shots are reached from the
+      // «＋» camera and Ctrl K; on the phone — «Ещё».
       // The garage's WhatsApp (v0.78): its chats beside the work.
       { to: '/whatsapp', icon: IconBrandWhatsapp, key: 'nav.whatsapp' },
     ],
@@ -295,8 +296,24 @@ function SideNav() {
           <span>{t(twinOpen ? 'desk.twinClose' : 'desk.twin')}</span>
         </UnstyledButton>
         <AppearanceButton />
+        <SideToggle />
       </div>
     </>
+  );
+}
+
+/** The menu's own button (v1.88, note #68): the strip opened to its words, or back to the strip. Not over WhatsApp's chats — they keep the strip. */
+function SideToggle() {
+  const { t } = useTranslation();
+  const open = useDeskSideOpen();
+  const location = useLocation();
+  if (/^\/whatsapp(\/chat\/[^/]+)?$/.test(location.pathname)) return null;
+  const Icon = open ? IconLayoutSidebarLeftCollapse : IconLayoutSidebarLeftExpand;
+  return (
+    <UnstyledButton className="desk-side-btn" onClick={() => setDeskSideOpen(!open)} aria-label={t(open ? 'desk.sideClose' : 'desk.sideOpen')} aria-expanded={open} data-side-toggle>
+      <Icon size={18} stroke={1.9} aria-hidden />
+      <span>{t(open ? 'desk.sideClose' : 'desk.sideOpen')}</span>
+    </UnstyledButton>
   );
 }
 
@@ -961,7 +978,11 @@ function DesktopShell() {
   }, [many]);
   // WhatsApp's chats (v1.57, WhatsApp audit Р1 — was a button putting the menu away, v0.80): the menu is a strip of its icons,
   // as WhatsApp Web's own left strip; v1.60.1 (feedback #43) — it never opens over the chats, an icon's name is said beside it.
-  const rail = /^\/whatsapp(\/chat\/[^/]+)?$/.test((front?.path ?? '').split('?')[0]);
+  // v1.88 (note #68: «оставить такой бар везде, свернутый по умолчанию»): the strip on every screen, opened to its words by its
+  // own button (ui/deskRail.ts) — the chats keep the strip.
+  const sideOpen = useDeskSideOpen();
+  const chats = /^\/whatsapp(\/chat\/[^/]+)?$/.test((front?.path ?? '').split('?')[0]);
+  const rail = chats || !sideOpen;
   return (
     <DeskContext.Provider value>
       <WaDeskAlerts />

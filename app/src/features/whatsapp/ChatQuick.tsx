@@ -1,5 +1,6 @@
 import { Group, Loader, Modal, Stack, Text } from '@mantine/core';
 import { IconBuildingCommunity, IconCar, IconFileDollar, IconFileInvoice, IconFileText, IconPaperclip, IconPlus, IconUser, type Icon } from '@tabler/icons-react';
+import { garageSigner } from '../../domain/signature';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -99,7 +100,7 @@ function AnyQuick({ chatId, opened, onClose, onFiles }: { chatId: string; opened
   const sendList = (b: OrderBundle) =>
     void run(async () => {
       const parts = liveLines(b.items).filter((i) => i.kind === 'part');
-      const text = partsRequestText(b.vehicle, parts.length ? parts : liveLines(b.items).filter((i) => i.kind !== 'discount'), { from: (await getSettings()).name });
+      const text = partsRequestText(b.vehicle, parts.length ? parts : liveLines(b.items).filter((i) => i.kind !== 'discount'), { from: garageSigner(await getSettings()) });
       askToSend([{ key: `list:${chatId}:${b.order.id}:${Date.now()}`, chat: chatId, title: [`№${b.order.number}`, carOf(b)].filter(Boolean).join(' · '), parts: [{ text }] }]);
       haptic('light');
       onClose();

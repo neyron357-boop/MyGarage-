@@ -21,7 +21,12 @@ export function initials(name: string) {
     .join('');
 }
 
-type Row = { c: Customer; cars: Vehicle[]; visits: number; last: string };
+/**
+ * `seen` (v1.88, the owner's note #70: «самый верх — только релевантных клиентов и новых по умолчанию»): the customer's latest —
+ * its newest job, else when it was added. The list starts with it, newest first: who came lately and who is new on top, the
+ * unnamed ones added once and never seen again at the foot.
+ */
+type Row = { c: Customer; cars: Vehicle[]; visits: number; last: string; seen: string };
 
 export function CustomersPage() {
   const { t } = useTranslation();
@@ -45,8 +50,9 @@ export function CustomersPage() {
         const mine = orders.filter((o) => o.customerId === c.id);
         // The last visit (v0.41, a PC's column): the newest job of the customer.
         const last = mine.reduce((m, o) => (o.createdAt > m ? o.createdAt : m), '');
-        return { c, cars: vs.filter((v) => v.customerId === c.id), visits: mine.length, last };
-      });
+        return { c, cars: vs.filter((v) => v.customerId === c.id), visits: mine.length, last, seen: last > (c.createdAt ?? '') ? last : c.createdAt ?? '' };
+      })
+      .sort((a, b) => (a.seen === b.seen ? 0 : a.seen < b.seen ? 1 : -1));
   }, [q]);
   const nameOf = (c: Customer) => (c.type === 'company' && c.companyName ? c.companyName : c.name);
   const open1 = (c: Customer) => navigate(`/customers/${c.id}`);
@@ -74,7 +80,8 @@ export function CustomersPage() {
         const d = dayShort(r.last);
         return d.word ? t(`common.${d.word}`) : d.text;
       },
-      sort: (r) => r.last,
+      // (v1.88: by the customer's latest — a new one without a visit yet sits with the latest visits.)
+      sort: (r) => r.seen,
       desc: true,
       align: 'right',
       muted: true,
@@ -100,7 +107,7 @@ export function CustomersPage() {
       {list && list.length === 0 ? (
         <EmptyState icon={IconUsers} title={q ? t('search.noResults') : t('customer.empty')} />
       ) : !phone ? (
-        list && <DataTable rows={list} columns={cols} rowKey={(r) => r.c.id} onRow={(r) => open1(r.c)} rowRoute={(r) => `/customers/${r.c.id}`} initialSort={{ key: 'customer', dir: 1 }} sortId="customers" label={t('nav.customers')} />
+        list && <DataTable rows={list} columns={cols} rowKey={(r) => r.c.id} onRow={(r) => open1(r.c)} rowRoute={(r) => `/customers/${r.c.id}`} initialSort={{ key: 'last', dir: -1 }} sortId="customers.v2" label={t('nav.customers')} />
       ) : (
         <List>
           {list?.map(({ c, cars, visits }) => (

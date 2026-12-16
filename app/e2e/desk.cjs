@@ -92,10 +92,11 @@ async function launchBrowser() {
       if (first) {
         // One step picked: only its cars, as large as before; what they come to beside the strip.
         const before = await board();
-        await p.locator('.dboard-tab[data-step="work"]').click();
+        // (v1.52: the tabs are whose move it is — «Механики» are the cars in work)
+        await p.locator('.dboard-tab[data-step="mech"]').click();
         await settle(500);
         const one = await board();
-        check('board: one step picked — its cars alone, the cards keep their size', one.cards > 0 && one.cards < before.cards && one.shown.join() === 'work' && one.widest === before.widest && (await p.locator('[data-board-sum]').innerText()).includes('В работе'), one);
+        check('board: one step picked — its cars alone, the cards keep their size', one.cards > 0 && one.cards < before.cards && one.shown.join() === 'work' && one.widest === before.widest && (await p.locator('[data-board-sum]').innerText()).includes('Механики'), one);
         await p.locator('.dboard-tab').filter({ hasText: 'Все' }).click();
         await settle(400);
         // The appearance (language, theme, colour) behind one button at the sidebar's foot.
@@ -178,49 +179,6 @@ async function launchBrowser() {
         await settle(900);
         check('board: a line of the list opens its job', (await p.evaluate(() => location.hash)).startsWith('#/orders/'));
         await go('#/', 700);
-        // The canvas: a card dragged anywhere stays there (and is not opened by the drag); its corner drawn out — larger.
-        await p.locator('.dboard-tab[data-mode="canvas"]').click();
-        await settle(900);
-        // The leftmost card that is neither pinned nor important (room to its right to be dragged into).
-        const candidates = p.locator('.desk-canvas-card:not([data-pinned]):not([data-important])');
-        const xs = await candidates.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().x));
-        const moving = candidates.nth(xs.indexOf(Math.min(...xs)));
-        check('canvas: every card within the canvas', await p.evaluate(() => { const c = document.querySelector('.desk-canvas').getBoundingClientRect(); return [...document.querySelectorAll('.desk-canvas-card')].every((e) => e.getBoundingClientRect().right <= c.right + 1); }));
-        const id = await moving.getAttribute('data-card');
-        // Measured on the canvas (the page may scroll to show a card).
-        const onCanvas = async (q) => p.evaluate((sel) => { const c = document.querySelector('.desk-canvas').getBoundingClientRect(); const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.x - c.x, y: r.y - c.y, width: r.width, height: r.height }; }, q);
-        const at = await moving.boundingBox();
-        await p.mouse.move(at.x + 70, at.y + 70);
-        await p.mouse.down();
-        await p.mouse.move(at.x + 170, at.y + 150, { steps: 6 });
-        await p.mouse.move(at.x + 270, at.y + 230, { steps: 6 });
-        await p.mouse.up();
-        await settle(600);
-        const moved = p.locator(`.desk-canvas-card[data-card="${id}"]`);
-        const to = await moved.boundingBox();
-        check('canvas: a card dragged anywhere stays there; the drag does not open it', Math.abs(to.x - at.x - 200) <= 12 && Math.abs(to.y - at.y - 160) <= 12 && (await p.evaluate(() => location.hash)) === '#/', { at, to });
-        await moved.hover();
-        const corner = await moved.locator('.desk-resize').boundingBox();
-        await p.mouse.move(corner.x + 9, corner.y + 9);
-        await p.mouse.down();
-        await p.mouse.move(corner.x + 69, corner.y + 40, { steps: 5 });
-        await p.mouse.move(corner.x + 129, corner.y + 70, { steps: 5 });
-        await p.mouse.up();
-        await settle(600);
-        const big = await moved.boundingBox();
-        const bigOn = await onCanvas(`.desk-canvas-card[data-card="${id}"]`);
-        check('canvas: the corner drawn out — the card larger, its photo 16 : 9 and its facts still', big.width - to.width >= 110 && big.width - to.width <= 130 && Math.abs(big.height - (Math.round((big.width * 9) / 16) + 116)) <= 3, { to, big });
-        await shot('01f-canvas');
-        // Kept on this computer: a reload — the same canvas, the card where it was put.
-        await p.reload();
-        await settle(1500);
-        const kept = await onCanvas(`.desk-canvas-card[data-card="${id}"]`);
-        check('canvas: kept after a reload', Math.abs(kept.x - bigOn.x) <= 2 && Math.abs(kept.y - bigOn.y) <= 2 && Math.abs(kept.width - bigOn.width) <= 2, { bigOn, kept });
-        check('canvas: the page never scrolls sideways', (await p.evaluate(() => document.scrollingElement.scrollWidth - innerWidth)) <= 1);
-        // A click (no drag) opens the job as before.
-        await p.locator(`.desk-canvas-card[data-card="${id}"] .dcard-open`).click({ position: { x: 40, y: 60 } });
-        await settle(900);
-        check('canvas: a click opens the job', (await p.evaluate(() => location.hash)).startsWith('#/orders/'));
         // Back to the cards, the marks taken off (the other sizes' pictures as before).
         await p.evaluate(() => localStorage.removeItem('mygarage.deskBoard'));
         await go('#/', 300);
@@ -233,7 +191,7 @@ async function launchBrowser() {
       await p.getByRole('button', { name: /^Архив/ }).click();
       await settle(500);
       // A job with lines, waiting for the customer; one in work.
-      for (const [k, step] of [['a', /Цена|Price/], ['b', /В работе|In work|In progress/]]) {
+      for (const [k, step] of [['a', /Сказать цену|Ждём ответа|Нужна цена|Ждём цену/], ['b', /В работе|In work|In progress/]]) {
         await go('#/', 900);
         await p.locator('.dcard').filter({ hasText: step }).first().locator('.dcard-open').click();
         await settle(1100);

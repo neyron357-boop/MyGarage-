@@ -1,5 +1,6 @@
 import { db } from '../db/db';
 import { nowIso } from '../domain/dates';
+import { garageSigner } from '../domain/signature';
 import { hasSaid, partSettled, turnPlan, type AskTurns, type StepFace } from '../domain/askTurns';
 import { lineName } from '../domain/items';
 import type { Order, OrderItem, PartAsk, Vehicle } from '../domain/types';
@@ -116,7 +117,7 @@ async function settleOne(orderId: string, turn: string): Promise<void> {
   const changed = new Map<string, Partial<PartAsk>>();
   if (plan.kind === 'move') {
     const vehicle = await db.vehicles.get(order.vehicleId);
-    const from = (await getSettings()).name;
+    const from = garageSigner(await getSettings());
     for (const st of plan.steps) {
       const step = q.steps.find((s) => s.key === st.key)!;
       const text = partsRequestText(vehicle as Vehicle, linesOf(st.parts, items), { from });

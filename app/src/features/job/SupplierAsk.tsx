@@ -1,5 +1,6 @@
 import { waTarget } from '../../domain/supplierWa';
 import { askedFor, askedOnJob, notAskedYet, type AskedBefore, type AskOutState } from '../../domain/askedBefore';
+import { garageSigner } from '../../domain/signature';
 import { useWaAsks } from '../../services/waConfirm';
 import { useOutboxKeys } from '../../services/waOutbox';
 import { resolveMany, resolveSupplierWa } from '../../services/supplierWa';
@@ -240,7 +241,7 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
   const pickedRows = sellers.filter((r) => who.has(r.supplier.id) && !shown.includes(r));
   // The best three with a number to write to.
   const best = useMemo(() => sellers.filter((r) => !!r.supplier.phone && !saidNoOf(r) && waTarget(r.supplier).state !== 'none').slice(0, 3).map((r) => r.supplier.id), [sellers]);
-  const text = b.vehicle && asked.length ? partsRequestText(b.vehicle, asked, { from: settings?.name }) : '';
+  const text = b.vehicle && asked.length ? partsRequestText(b.vehicle, asked, { from: garageSigner(settings) }) : '';
   const toggle = (set: Set<string>, id: string) => {
     const n = new Set(set);
     if (n.has(id)) n.delete(id);

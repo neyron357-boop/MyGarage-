@@ -1,5 +1,6 @@
 import { db, uid } from '../db/db';
 import { itemTitle } from '../domain/items';
+import { garageSigner } from '../domain/signature';
 import { supplierOrderText, type Collect, type OrderLine } from '../domain/supplierOrder';
 import type { Order, OrderItem, PartAsk, PartOffer, Supplier } from '../domain/types';
 import { waDigits } from '../domain/whatsapp';
@@ -67,7 +68,7 @@ export async function orderFromSupplier(orderId: string, supplierId: string, pic
     return { name: itemTitle(i, 'en'), qty: i.qty, kind: o?.kind, brand: o?.brand, costFils: o?.costFils };
   });
   const title = [vehicle?.make, vehicle?.model, vehicle?.year].filter(Boolean).join(' ');
-  const text = supplierOrderText({ title, vin: vehicle?.vin }, lines, collect, (await getSettings()).name);
+  const text = supplierOrderText({ title, vin: vehicle?.vin }, lines, collect, garageSigner(await getSettings()));
   const buy: BuyNote = { orderId, supplierId, lines: items.map((i) => ({ itemId: i.id, costFils: offerOf(i)?.costFils })), expectedAt: collect.expectedAt };
   const item: OutItem = { key: `buy:${orderId}:${supplierId}:${uid().slice(0, 8)}`, phone, title: `#${order.number} · ${supplier.name}`, parts: [{ text }], buy };
   const [r] = await queueWa([item]);

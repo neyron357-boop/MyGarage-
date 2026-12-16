@@ -7,7 +7,7 @@ import { updateItem } from './estimate';
 import { carsOfLine } from '../domain/papers';
 import { tokenize } from '../domain/search';
 import { looksLikePn } from '../domain/partNumbers';
-import { signed } from '../domain/signature';
+import { garageSigner, signed, type SignFrom } from '../domain/signature';
 import { queueWa } from './waOutbox';
 import { resolveSupplierWa } from './supplierWa';
 import { getSettings } from './settings';
@@ -256,7 +256,7 @@ async function papersOf(hits: BoughtHit[]): Promise<Map<string, BoughtPaper>> {
 }
 
 /** The question to a supplier about a part bought from it before — its words as on the invoice, its number, the car. */
-export function askAgainText(p: PricePoint, car?: { make?: string; model?: string }, from?: string): string {
+export function askAgainText(p: PricePoint, car?: { make?: string; model?: string }, from?: SignFrom): string {
   const forCar = [car?.make ?? p.make, car?.model ?? p.model].filter(Boolean).join(' ');
   const said = [p.invoiceNo ? `invoice ${p.invoiceNo}` : '', `${p.at.slice(5, 7)}/${p.at.slice(0, 4)}`, p.partNumber ? `part no. ${p.partNumber}` : ''].filter(Boolean).join(', ');
   return signed(`Salam! Do you have *${p.part}*${forCar ? ` for ${forCar}` : ''}?\nWe bought it from you before (${said}${p.name && p.name !== p.part ? `: ${p.name}` : ''}).\nPrice please.`, from);
@@ -270,6 +270,6 @@ export async function askAgain(p: PricePoint, car?: { make?: string; model?: str
   const t = await resolveSupplierWa(s.id);
   const to = t.to ?? (t.state === 'unknown' ? s.phone : undefined);
   if (!to) return false;
-  const [r] = await queueWa([{ key: `askpart:${p.id}:${nowIso().slice(0, 10)}`, phone: to.replace(/\D/g, ''), parts: [{ text: askAgainText(p, car, (await getSettings()).name) }], title: s.name }]);
+  const [r] = await queueWa([{ key: `askpart:${p.id}:${nowIso().slice(0, 10)}`, phone: to.replace(/\D/g, ''), parts: [{ text: askAgainText(p, car, garageSigner(await getSettings())) }], title: s.name }]);
   return !!r && r.state !== 'none';
 }

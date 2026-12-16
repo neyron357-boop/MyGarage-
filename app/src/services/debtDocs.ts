@@ -1,6 +1,7 @@
 import { db } from '../db/db';
 import { dubaiDate } from '../domain/dates';
 import { historyKeyOf } from '../domain/debts';
+import { privateDebtors } from '../domain/debtorList';
 import { activeInvoice, buyerName } from '../domain/invoice';
 import { formatPhone } from '../domain/phone';
 import type { StatementDetail } from '../domain/statementExcel';
@@ -114,4 +115,16 @@ export async function debtInvoicesZip(customerId: string): Promise<File> {
   if (!files.length) throw new AppError('debt.noInvoices');
   const bytes = zipStore(files);
   return new File([bytes.slice()], `${folder} - ${dubaiDate()}.zip`, { type: 'application/zip' });
+}
+
+/**
+ * «Нам должны» as one short PDF (v1.88, the owner's note #76): the private customers who owe — who, which car, how much — the
+ * companies left out (their statements carry the invoices). The figures are «Долги»' own (`loadDebtors`).
+ */
+export async function debtorsPdf(): Promise<PdfFile> {
+  const [debtors, settings] = await Promise.all([loadDebtors(), getSettings()]);
+  const sheet = privateDebtors(debtors);
+  if (!sheet.lines.length) throw new AppError('debt.listNone');
+  const { renderDebtors } = await import('../pdf/debtors');
+  return { blob: await renderDebtors(sheet, settings), filename: `Debtors - ${dubaiDate()}.pdf` };
 }

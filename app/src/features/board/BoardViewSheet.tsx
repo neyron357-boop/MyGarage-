@@ -45,7 +45,7 @@ export function BoardViewSheet({ opened, onClose }: { opened: boolean; onClose: 
   return (
     <Modal opened={opened} onClose={onClose} title={t('board.view')}>
       <Stack gap="lg">
-        {/* A PC has its own ways to see the board in its bar (v0.75: «Карточки», «Список», «Холст»). */}
+        {/* A PC has its own ways to see the board in its bar (v0.75: «Карточки», «Список»; v1.88 — no «Холст»). */}
         {phone && (
           <SegmentedControl
             fullWidth

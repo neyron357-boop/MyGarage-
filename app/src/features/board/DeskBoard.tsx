@@ -1,8 +1,5 @@
 import {
   IconArchive,
-  IconArrowsMaximize,
-  IconArrowsMinimize,
-  IconArtboard,
   IconBrandWhatsapp,
   IconBuildingFactory2,
   IconCar,
@@ -19,7 +16,6 @@ import {
   IconPin,
   IconPinnedFilled,
   IconRepeat,
-  IconSparkles,
   IconStar,
   IconStarFilled,
   IconTrash,
@@ -27,8 +23,7 @@ import {
   type Icon,
 } from '@tabler/icons-react';
 import type { TFunction } from 'i18next';
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type SyntheticEvent } from 'react';
-import { createPortal } from 'react-dom';
+import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import type { Phase } from '../../domain/flow';
@@ -39,13 +34,13 @@ import { invoicePdf, openPdf, quotationPdf } from '../../services/documents';
 import { useOpenChat } from '../whatsapp/openChat';
 import { prefetchBundle, type OrderBundle } from '../../services/orders';
 import type { BoardTab } from '../../ui/boardView';
-import { EmptyState, List, MediaImage, Money, PlateText, undoToast } from '../../ui/components';
+import { EmptyState, List, MediaImage, Money, PlateText } from '../../ui/components';
 import { StockCar } from '../../ui/StockCar';
 import { DataTable, type Column, type TableSection } from '../../ui/DataTable';
 import { DeskMenu, type DeskMenuItem } from '../../ui/desk';
 import { openTab } from '../../ui/deskTabs';
 import { useOpenBeside } from '../../ui/deskTwin';
-import { arrange, CARD, cardHeight, clampWidth, pinnedFirst, placeNew, resizeStep, setDeskBoard, setPlace, toggleImportant, togglePinned, useDeskBoard, type DeskMode, type Place } from '../../ui/deskBoard';
+import { pinnedFirst, setDeskBoard, toggleImportant, togglePinned, useDeskBoard, type DeskMode } from '../../ui/deskBoard';
 import { useAction, useLang } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
 import { statusTime, TURN_META } from '../job/phase';
@@ -232,8 +227,8 @@ function DeskCardView({ b, phase, cover, important, pinned, onMenu }: CardProps)
   );
 }
 
-/** A right click on a car (a card, a line, a card of the canvas): its menu where the mouse is. */
-function JobMenu({ target, onClose, archive, canvas }: { target: { j: DeskJob; at: At } | null; onClose: () => void; archive: (b: OrderBundle) => RowSwipe; canvas?: boolean }) {
+/** A right click on a car (a card, a line): its menu where the mouse is. */
+function JobMenu({ target, onClose, archive }: { target: { j: DeskJob; at: At } | null; onClose: () => void; archive: (b: OrderBundle) => RowSwipe }) {
   const { t } = useTranslation();
   const lang = useLang();
   const navigate = useNavigate();
@@ -264,12 +259,6 @@ function JobMenu({ target, onClose, archive, canvas }: { target: { j: DeskJob; a
       ...(f.wa ? [{ key: 'wa', label: 'WhatsApp', icon: IconBrandWhatsapp, onClick: () => openChat(f.wa) }] : []),
       { key: 'important', label: t(important ? 'deskBoard.notImportant' : 'deskBoard.important'), icon: important ? IconStarFilled : IconStar, divided: true, onClick: () => toggleImportant(id) },
       { key: 'pin', label: t(pinned ? 'deskBoard.unpin' : 'deskBoard.pin'), icon: pinned ? IconPinnedFilled : IconPin, onClick: () => togglePinned(id) },
-      ...(canvas
-        ? [
-            { key: 'bigger', label: t('deskBoard.bigger'), icon: IconArrowsMaximize, onClick: () => resizeStep(id, 1) },
-            { key: 'smaller', label: t('deskBoard.smaller'), icon: IconArrowsMinimize, onClick: () => resizeStep(id, -1) },
-          ]
-        : []),
       { key: 'archive', label: off.label, icon: IconArchive, divided: true, onClick: () => off.onCommit() },
       // Apart from «В архив» (v1.18.8, stress audit Ж6): a line between them.
       { key: 'delete', label: t('order.delete'), icon: IconTrash, color: 'red', divided: true, onClick: () => setRemove({ id, number: b.order.number }) },
@@ -392,135 +381,10 @@ function DeskList({ jobs, steps, covers, onMenu }: { jobs: DeskJob[]; steps: Tur
   );
 }
 
-/**
- * The board as a canvas (v0.67, the owner: «двигать, перемещать карточки, увеличивать, размещать где угодно, выделить
- * важных, увеличить важные, закреплять»): every card where the manager put it — dragged anywhere, its corner drawn out
- * for a larger card (its photo 16 : 9, its facts under it — `cardHeight`), important ones larger, pinned ones fixed where
- * they are. A new car finds a free place by itself; «Расставить» lays them all out again (pinned and important first),
- * with «Отменить». A click still opens the job; a drag does not.
- */
-function DeskCanvas({ jobs, all, covers, tick, onMenu, slot }: { jobs: DeskJob[]; all: DeskJob[]; covers?: Map<string, string>; tick: number; onMenu: OnMenu; /** The bar's place for «Расставить». */ slot: HTMLElement | null }) {
-  const { t } = useTranslation();
-  const desk = useDeskBoard();
-  const box = useRef<HTMLDivElement>(null);
-  // Measured before anything is placed (a guess would lay the first cards out past the canvas's edge).
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    // The room for cards: the canvas less its margin on each side (12 px).
-    setWidth(Math.floor(el.clientWidth) - 24);
-    const ro = new ResizeObserver(([e]) => setWidth(Math.floor(e.contentRect.width) - 24));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const pinned = new Set(desk.pinned);
-  const important = new Set(desk.important);
-  const widthOf = (id: string) => (important.has(id) ? CARD.l : CARD.s);
-  // Pinned first, then important, then the board's own order (the freshest first).
-  const ordered = [...all].sort((x, y) => Number(pinned.has(y.b.order.id)) - Number(pinned.has(x.b.order.id)) || Number(important.has(y.b.order.id)) - Number(important.has(x.b.order.id)));
-  const ids = ordered.map((j) => j.b.order.id);
-  const missing = ids.filter((id) => !desk.places[id]);
-  // A car new on the board: a free place found and kept — the others do not move, and none is let go here (a board read
-  // a moment short of its cars must not lose their places; «Расставить» starts afresh).
-  useEffect(() => {
-    if (!width || !missing.length) return;
-    const had = Object.keys(desk.places).length > 0;
-    // The first time on the canvas: all laid out in rows; later a new car takes a free place, the others stay.
-    setDeskBoard({ places: had ? { ...desk.places, ...placeNew(missing, desk.places, width, widthOf) } : arrange(ids, width, widthOf) });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ids.join(','), width]);
-
-  // A card under the mouse: moved (or its corner drawn out) — written to the store once let go, on the canvas's step.
-  const [live, setLive] = useState<{ id: string; p: Place } | null>(null);
-  const dragged = useRef(false);
-  const begin = (id: string, kind: 'move' | 'size') => (e: ReactPointerEvent) => {
-    if (e.button !== 0 || e.pointerType === 'touch') return;
-    if ((e.target as Element).closest('.dcard-doc, .dcard-tools') && kind === 'move') return;
-    const from = desk.places[id];
-    if (!from || (pinned.has(id) && kind === 'move')) return;
-    if (kind === 'size') e.stopPropagation();
-    const sx = e.clientX;
-    const sy = e.clientY;
-    let moved = false;
-    let now: Place = from;
-    const onMove = (ev: PointerEvent) => {
-      const dx = ev.clientX - sx;
-      const dy = ev.clientY - sy;
-      if (!moved && Math.hypot(dx, dy) < 5) return;
-      moved = true;
-      // Within the canvas's width (it grows downwards only: the page never scrolls sideways).
-      now = kind === 'move' ? { ...from, x: Math.min(Math.max(0, width - from.w), Math.max(0, from.x + dx)), y: Math.max(0, from.y + dy) } : { ...from, w: Math.min(clampWidth(from.w + dx), Math.max(CARD.min, width - from.x)) };
-      setLive({ id, p: now });
-    };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-      if (moved) {
-        dragged.current = true;
-        setPlace(id, now);
-      }
-      setLive(null);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-  };
-  const tidy = () => {
-    const before = desk.places;
-    setDeskBoard({ places: arrange(ids, width, widthOf) });
-    undoToast(t('deskBoard.arranged'), t('common.undo'), () => setDeskBoard({ places: before }));
-  };
-  const placed = jobs.map((j) => ({ j, p: live?.id === j.b.order.id ? live.p : desk.places[j.b.order.id] })).filter((x): x is { j: DeskJob; p: Place } => !!x.p);
-  // Where cards cover each other: the one put down last on top (pinned above them all, the one under the mouse above all).
-  const stack = placed.map(({ j, p }) => ({ id: j.b.order.id, z: p.z ?? 0 })).sort((a, b) => a.z - b.z).map((x) => x.id);
-  const layer = (id: string) => (live?.id === id ? stack.length + 20 : pinned.has(id) ? stack.length + 10 : stack.indexOf(id) + 1);
-  const height = Math.max(420, ...placed.map(({ p }) => p.y + cardHeight(p.w) + 48));
-  return (
-    <div className="desk-canvas" ref={box} style={{ height }} data-desk-canvas-area>
-      {slot &&
-        createPortal(
-          <button type="button" className="dboard-act" onClick={tidy} data-desk-arrange>
-            <IconSparkles size={15} stroke={2} aria-hidden />
-            {t('deskBoard.arrange')}
-          </button>,
-          slot,
-        )}
-      {placed.map(({ j, p }) => {
-        const id = j.b.order.id;
-        return (
-          <div
-            key={id}
-            className="desk-canvas-card"
-            data-dragging={live?.id === id || undefined}
-            data-pinned={pinned.has(id) || undefined}
-            data-important={important.has(id) || undefined}
-            data-card={id}
-            style={{ transform: `translate(${p.x}px, ${p.y}px)`, width: p.w, zIndex: layer(id) }}
-            onPointerDown={begin(id, 'move')}
-            onClickCapture={(e) => {
-              // A card let go after a drag: not opened.
-              if (!dragged.current) return;
-              dragged.current = false;
-              e.preventDefault();
-              e.stopPropagation();
-            }}
-            onDragStart={(e) => e.preventDefault()}
-          >
-            <DeskCard b={j.b} phase={j.phase} cover={covers?.get(j.b.vehicle.id)} tick={tick} important={important.has(id)} pinned={pinned.has(id)} onMenu={onMenu} />
-            {!pinned.has(id) && <span className="desk-resize" data-tip={t('deskBoard.resize')} aria-hidden onPointerDown={begin(id, 'size')} />}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-const MODES: { mode: DeskMode; icon: Icon; word: 'cards' | 'list' | 'canvas' }[] = [
+// v1.88 (the owner's note #71 on «Холст»: «Remove»): two ways to see the board — cards and a list.
+const MODES: { mode: DeskMode; icon: Icon; word: 'cards' | 'list' }[] = [
   { mode: 'cards', icon: IconLayoutGrid, word: 'cards' },
   { mode: 'list', icon: IconLayoutList, word: 'list' },
-  { mode: 'canvas', icon: IconArtboard, word: 'canvas' },
 ];
 
 export function DeskBoard({
@@ -555,7 +419,6 @@ export function DeskBoard({
   const { t } = useTranslation();
   const desk = useDeskBoard();
   const [menu, setMenu] = useState<{ j: DeskJob; at: At } | null>(null);
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
   const onMenu: OnMenu = (j, at) => setMenu({ j, at });
   // v1.52: whose move it is (domain/jobStatus.ts), in the order of «Вид».
   const steps = (order as string[]).filter((k): k is TurnTab => (TURN_TABS as string[]).includes(k));
@@ -612,7 +475,6 @@ export function DeskBoard({
           </span>
         )}
         <div className="dboard-end" hidden={!cars}>
-          <span className="dboard-slot" ref={setSlot} />
           <div className="dboard-tabs dboard-modes" role="group" aria-label={t('board.view')}>
             {MODES.map(({ mode, icon: I, word }) => (
               <button key={mode} type="button" className="dboard-tab" data-mode={mode} data-active={desk.mode === mode || undefined} aria-pressed={desk.mode === mode} onClick={() => setDeskBoard({ mode })}>
@@ -625,8 +487,6 @@ export function DeskBoard({
       </div>
       {!cars ? (
         children
-      ) : desk.mode === 'canvas' ? (
-        <DeskCanvas jobs={shown} all={jobs} covers={covers} tick={tick} onMenu={onMenu} slot={slot} />
       ) : !shown.length ? (
         <EmptyState icon={IconLayoutKanban} title={t('board.emptyTitle')} />
       ) : desk.mode === 'list' ? (
@@ -638,7 +498,7 @@ export function DeskBoard({
           ))}
         </List>
       )}
-      <JobMenu target={menu} onClose={() => setMenu(null)} archive={archive} canvas={desk.mode === 'canvas'} />
+      <JobMenu target={menu} onClose={() => setMenu(null)} archive={archive} />
     </>
   );
 }

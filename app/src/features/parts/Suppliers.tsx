@@ -1,5 +1,6 @@
 import { ActionIcon, Button, Group, Loader, Modal, SegmentedControl, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
 import { IconBrandWhatsapp, IconCamera, IconHistory, IconMapPin, IconPhone, IconPinFilled, IconPlus, IconStar, IconStarFilled, IconTruck } from '@tabler/icons-react';
+import { garageSigner } from '../../domain/signature';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -559,7 +560,7 @@ export function BoughtSearch({ found, onOpen }: { found?: Awaited<ReturnType<typ
                       onClick={(e: React.MouseEvent) => {
                         e.stopPropagation();
                         if (!waCan()) {
-                          window.open(whatsappUrl(sup.phone!, askAgainText(p, found.car, settings?.name)), '_blank', 'noopener');
+                          window.open(whatsappUrl(sup.phone!, askAgainText(p, found.car, garageSigner(settings))), '_blank', 'noopener');
                           return;
                         }
                         void run(() => askAgain(p, found.car));

@@ -41,6 +41,8 @@ export const en: typeof ru = {
     keyOr: 'or',
     twin: 'Split screen',
     twinClose: 'Close split screen',
+    sideOpen: 'Expand the menu',
+    sideClose: 'Collapse the menu',
     openBeside: 'Open beside',
     twinLeft: 'Left screen',
     twinRight: 'Right screen',
@@ -1632,6 +1634,8 @@ export const en: typeof ru = {
     open: 'Debt due {{date}}',
     document: 'Debt note',
     none: 'No debts',
+    listPdf: 'Debtors list',
+    listNone: 'No private debtors — companies are not on the list',
     company: 'Our debt',
     owed: 'Owed to us',
     weOwe: 'We owe',
@@ -3407,22 +3411,16 @@ export const en: typeof ru = {
     unlock: 'Lock: hold to leave',
     hold: 'Hold the lock to leave',
   },
-  // v0.67: the PC board's canvas, important and pinned cards.
+  // v0.67: the PC board's ways to see it, important and pinned cards (v1.88: no canvas).
   deskBoard: {
     cards: 'Cards',
     list: 'List',
-    canvas: 'Canvas',
-    arrange: 'Arrange',
-    arranged: 'Cards arranged',
     pinned: 'Pinned',
     important: 'Important',
     notImportant: 'Not important',
     pin: 'Pin',
     pinTop: 'Pin to top',
     unpin: 'Unpin',
-    bigger: 'Bigger',
-    smaller: 'Smaller',
-    resize: 'Drag to resize',
   },
   // v0.66: the catalogues by the car's VIN — links (v0.85: the fitment of the AI's numbers went with its search).
   vinCats: {

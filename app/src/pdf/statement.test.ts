@@ -135,3 +135,20 @@ describe('the statement with its invoices (v1.36: «два отдельных з
     expect(await pagesOf((await statementPdf(a.o.customerId, period)).blob)).toBe(3);
   }, 180_000);
 });
+
+describe('the debtors on one PDF (v1.88, note #76: «кто, какая машина и сумма, коротко… не для клиентов компаний»)', () => {
+  it('a private customer gone on credit — its car and what it owes on one page; none private — said, no file', async () => {
+    const { debtorsPdf } = await import('../services/debtDocs');
+    await expect(debtorsPdf()).rejects.toThrow('debt.listNone');
+    const sig = () => new Blob(['sig'], { type: 'image/png' });
+    const a = await invoiced(1450);
+    await leaveOnDebt(a.o.id, { amountFils: 152_250, dueDate: dubaiDate(), signature: sig() });
+    const file = await debtorsPdf();
+    expect(new TextDecoder().decode((await file.blob.arrayBuffer()).slice(0, 5))).toBe('%PDF-');
+    expect(await pagesOf(file.blob)).toBe(1);
+    expect(file.filename).toBe(`Debtors - ${dubaiDate()}.pdf`);
+    // a company owing is not on it
+    await db.customers.update(a.o.customerId, { type: 'company', companyName: 'ACME LLC' });
+    await expect(debtorsPdf()).rejects.toThrow('debt.listNone');
+  }, 180_000);
+});

@@ -783,8 +783,7 @@ html.desk .dboard-end {
 html.desk .dboard-sum + .dboard-end {
   margin-left: 0;
 }
-html.desk .dboard-end[hidden],
-html.desk .dboard-slot:empty {
+html.desk .dboard-end[hidden] {
   display: none;
 }
 /* Between the steps and the other lists («Долги», «Архив»). */
@@ -795,36 +794,6 @@ html.desk .dboard-sep {
   margin: 0 6px;
   background: color-mix(in srgb, var(--mantine-color-text) 14%, transparent);
 }
-/* An action of the bar («Расставить» on the canvas): a strip of one. */
-html.desk .dboard-act {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--app-fill);
-  color: var(--mantine-color-text);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color var(--dur-1) ease, transform var(--dur-0) ease;
-}
-html.desk .dboard-act:hover {
-  background: color-mix(in srgb, var(--mantine-color-text) 6%, var(--app-fill));
-}
-html.desk .dboard-act:active {
-  transform: scale(0.97);
-}
-html.desk .dboard-act:focus-visible {
-  outline: 2px solid var(--mantine-color-cobalt-5);
-  outline-offset: 2px;
-}
-
 /* A step: a dot of its colour, its word, since when — red once too long. On a card, in a table, in the strip. */
 html.desk .dstep-dot {
   flex: none;
@@ -1165,63 +1134,6 @@ html.desk .dlist-tools .dtool[data-tool='important'][data-on] {
 html.desk .dlist-tools .dtool[data-tool='pin'][data-on] {
   background: transparent;
   color: var(--mantine-color-cobalt-6);
-}
-
-/* «Холст» (v0.67, ui/deskBoard.ts): a dotted sheet the window wide, each card where it was put. */
-html.desk .desk-canvas {
-  position: relative;
-  /* A card left wider than the window (the window made narrower): scrolled inside the canvas, not the page. */
-  overflow-x: auto;
-  overflow-y: hidden;
-  border-radius: 14px;
-  background-color: color-mix(in srgb, var(--app-card) 45%, transparent);
-  background-image: radial-gradient(circle, color-mix(in srgb, var(--app-label-3) 40%, transparent) 1px, transparent 1.4px);
-  background-size: 24px 24px;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mantine-color-text) 8%, transparent);
-}
-html.desk .desk-canvas-card {
-  position: absolute;
-  left: 12px;
-  top: 12px;
-  cursor: grab;
-  touch-action: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-html.desk .desk-canvas-card .dcard-open {
-  cursor: inherit;
-}
-html.desk .desk-canvas-card[data-dragging] {
-  cursor: grabbing;
-}
-html.desk .desk-canvas-card[data-dragging] > .dcard {
-  transform: scale(1.02);
-  box-shadow: 0 0 0 1px var(--line-over), 0 18px 40px rgb(0 0 0 / 0.28);
-}
-html.desk .desk-canvas-card[data-pinned] {
-  cursor: default;
-}
-html.desk .desk-canvas-card[data-pinned] .dcard-open {
-  cursor: pointer;
-}
-/* The corner drawn out: the card larger or smaller. */
-html.desk .desk-resize {
-  position: absolute;
-  z-index: 6;
-  right: -7px;
-  bottom: -7px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--mantine-color-cobalt-6);
-  box-shadow: 0 0 0 2px var(--app-card), 0 2px 6px rgb(0 0 0 / 0.25);
-  cursor: nwse-resize;
-  opacity: 0;
-  transition: opacity var(--dur-1) ease;
-}
-html.desk .desk-canvas-card:hover .desk-resize,
-html.desk .desk-canvas-card[data-dragging] .desk-resize {
-  opacity: 1;
 }
 
 /* ---------- Keys: the PC's own (ui/desk.tsx → DeskKeys) ---------- */
@@ -1650,7 +1562,8 @@ html.desk .dt table {
 }
 html.desk .dt th {
   position: sticky;
-  top: calc(var(--app-nav-h) + var(--desk-tabs-h, 0px));
+  /* (Under Money's head too, v1.88 — note #69.) */
+  top: calc(var(--app-nav-h) + var(--desk-tabs-h, 0px) + var(--money-head-h, 0px));
   z-index: 2;
   height: 36px;
   padding: 0 12px;
@@ -1826,21 +1739,20 @@ html.desk .dt .mantine-Avatar-root {
   html.desk .desk-ledger {
     display: grid;
     grid-template-columns: clamp(320px, 28%, 380px) minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
     gap: 14px 24px;
     align-items: start;
   }
-  html.desk .desk-ledger > :nth-child(1) {
+  /* v1.88 (note #69): the month, the cash card and the filters — one column that stays under Money's head; the book scrolls. */
+  html.desk .desk-ledger > .money-side {
     grid-column: 1;
-    grid-row: 1;
+    position: sticky;
+    top: calc(var(--app-nav-h) + var(--desk-tabs-h, 0px) + var(--money-head-h, 0px));
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
   }
-  html.desk .desk-ledger > :nth-child(2) {
-    grid-column: 1;
-    grid-row: 2;
-  }
-  html.desk .desk-ledger > :nth-child(3) {
+  html.desk .desk-ledger > :not(.money-side) {
     grid-column: 2;
-    grid-row: 1 / span 2;
     min-width: 0;
   }
   /* The filters wrap in their column (no sideways scroll on a PC). */
@@ -3827,4 +3739,31 @@ html.desk .zam-says-text {
 }
 html.desk .zam-says-x:hover {
   color: #ffffff;
+}
+
+/* ---------- Money's head stays (v1.88, the owner's note #69) ----------
+   «Когда прокручиваю на ПК эту область, только списки должны крутиться, дашборды должны остаться на своих местах»: the glance's
+   five tiles and the tabs stay under the screen's bar; the lists scroll under them (the window still scrolls — the tables' heads,
+   the book's column stick under the head by its measured height, --money-head-h). Opaque over the window's width, as the bar. */
+html.desk .money-head {
+  position: sticky;
+  top: calc(var(--app-nav-h) + var(--desk-tabs-h, 0px));
+  z-index: 55;
+  /* (the bar's own 6 px under it taken inside: the head starts where it sticks — nothing moves at the first turn of the wheel) */
+  margin-top: -6px;
+  padding: 6px 0 14px;
+}
+html.desk .money-head::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 calc(-1 * (var(--page-pad) + var(--page-off)));
+  background: var(--app-canvas);
+}
+/* The line under it once something went under (the bar's own line would be under the head, unseen). */
+html.desk .page-shell:has(.desk-bar[data-scrolled='true']) .money-head::before {
+  box-shadow: 0 0.5px 0 var(--app-hairline);
+}
+html.desk .page-shell:has(.money-head) .desk-bar::before {
+  box-shadow: none;
 }

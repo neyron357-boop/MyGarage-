@@ -1,6 +1,6 @@
 import { formatAed } from './money';
 import type { OrderItem, PartOffer } from './types';
-import { signed } from './signature';
+import { signed, type SignFrom } from './signature';
 
 /*
  * «Заказать у X» (audit 27/11: «беру» was typed to the supplier by hand — ~15 taps and a message for each part; the
@@ -25,7 +25,7 @@ export type Collect = { by: 'pickup'; at: string } | { by: 'deliver' };
 const KIND: Record<string, string> = { oem: 'original', aftermarket: 'copy', used: 'used' };
 
 /** The order to the supplier: the car, each part as offered, when it is collected. `at` — «today 16:00», as said. */
-export function supplierOrderText(car: { title: string; vin?: string }, lines: OrderLine[], collect: Collect, from?: string): string {
+export function supplierOrderText(car: { title: string; vin?: string }, lines: OrderLine[], collect: Collect, from?: SignFrom): string {
   const out = [`*${car.title.trim()}*${car.vin ? ` · VIN ${car.vin}` : ''}`, '', 'Please keep for us:'];
   for (const [k, l] of lines.entries()) {
     const what = [l.kind ? KIND[l.kind] ?? l.kind : '', l.brand ?? ''].filter(Boolean).join(' ');

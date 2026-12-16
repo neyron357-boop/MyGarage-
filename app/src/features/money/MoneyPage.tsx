@@ -10,7 +10,7 @@ import {
   IconReceipt2,
   type Icon,
 } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ZamCorner } from '../zam/ZamCorner';
 import type { TFunction } from 'i18next';
@@ -439,11 +439,20 @@ export function MoneyPage() {
   };
   const phone = usePhone();
   useTabScroll(tab, phone);
-  return (
-    <>
-      <PageHeader title={t('nav.money')} corner={<ZamCorner />} right={<MoneySheetActions />} />
-      {/* v1.19.6: the whole of the money at a glance on a PC — the cash, the month in and out, the debts both ways */}
-      {!phone && <MoneyOverview tab={tab} side={params.get('side') ?? undefined} onGo={(to, side) => setParams(side ? { tab: to, side } : { tab: to }, { replace: true })} />}
+  // v1.88 (the owner's note #69: «когда прокручиваю на ПК эту область, только списки должны крутиться, дашборды должны остаться на
+  // своих местах»): on a PC the glance and the tabs stay under the screen's bar, the lists scroll under them (desk.css «Money's
+  // head stays»); its height — for what sticks under it (the tables' heads, the book's column).
+  const head = useRef<HTMLDivElement>(null);
+  const [headH, setHeadH] = useState(0);
+  useLayoutEffect(() => {
+    const el = head.current;
+    if (phone || !el) return;
+    const ro = new ResizeObserver(() => setHeadH(el.offsetHeight));
+    ro.observe(el);
+    setHeadH(el.offsetHeight);
+    return () => ro.disconnect();
+  }, [phone]);
+  const tabs = (
       <ScrollTabs
         // v1.19.6: on a phone the five tabs as one segmented control — «Долги» was off the screen's edge
         segmented={phone}
@@ -457,8 +466,21 @@ export function MoneyPage() {
           { value: 'debts', label: t('money.debts') },
         ]}
       />
+  );
+  return (
+    <>
+      <PageHeader title={t('nav.money')} corner={<ZamCorner />} right={<MoneySheetActions />} />
+      {phone ? (
+        tabs
+      ) : (
+        <div ref={head} className="money-head" data-money-head>
+          {/* v1.19.6: the whole of the money at a glance on a PC — the cash, the month in and out, the debts both ways */}
+          <MoneyOverview tab={tab} side={params.get('side') ?? undefined} onGo={(to, side) => setParams(side ? { tab: to, side } : { tab: to }, { replace: true })} />
+          {tabs}
+        </div>
+      )}
       {/* The tabs move like pages: the page follows the finger sideways, the next one comes in beside it. */}
-      <div key={tab} ref={sw.panel} className="tab-panel">
+      <div key={tab} ref={sw.panel} className="tab-panel" style={phone ? undefined : ({ '--money-head-h': `${headH}px` } as CSSProperties)}>
         {tab === 'book' && <LedgerTab />}
         {tab === 'cash' && <CashTab />}
         {tab === 'expenses' && <ExpensesTab addOpen={params.get('add') === '1'} />}

@@ -2,7 +2,7 @@ import { ActionIcon, Box, Button, Group, Modal, Stack, Text, TextInput, ThemeIco
 import { BossSend } from './BossSend';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { IconArrowDownLeft, IconArrowUpRight, IconBook2, IconCash, IconCheck, IconCreditCard, IconLock, IconPaperclip, IconPencil, IconPlus, IconReceipt, IconTrash, IconUserDollar } from '@tabler/icons-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
@@ -634,6 +634,7 @@ export function LedgerTab() {
 
   return (
     <Stack gap="lg" className={phone ? undefined : 'desk-ledger'}>
+      <MoneySide phone={phone}>
       <Stack gap="sm" maw={560}>
         {/* The month the figures and the list below are for. */}
         <MonthField value={month} onChange={setMonth} />
@@ -728,6 +729,7 @@ export function LedgerTab() {
           </Text>
         )}
       </Stack>
+      </MoneySide>
 
       {rows.length === 0 ? (
         <EmptyState icon={IconBook2} title={t('ledger.empty')}>
@@ -833,4 +835,9 @@ export function LedgerTab() {
       <SheetFor value={open}>{(e, o) => <EntryDetails opened={o} entry={e} label={label(e)} cats={data.cats} onClose={() => setOpen(null)} />}</SheetFor>
     </Stack>
   );
+}
+
+/** A money tab's left column on a PC (v1.88, note #69): one box, staying under Money's head while the list beside it scrolls; on a phone — nothing of its own. */
+function MoneySide({ phone, children }: { phone: boolean; children: ReactNode }) {
+  return phone ? <>{children}</> : <div className="money-side">{children}</div>;
 }

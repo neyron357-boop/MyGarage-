@@ -3358,3 +3358,9 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
     transition: none;
   }
 }
+
+/* v1.88 (the owner's note #74 on a counted row: «Misplaced»): the count under a shelf's row begins where its words begin (its
+   40 px sign and the gap), not at the 84 px of a job's line — the stepper sat 34 px right of the name above it. */
+[data-inventory] .list-row[data-below] > .row-below {
+  padding-left: 52px;
+}

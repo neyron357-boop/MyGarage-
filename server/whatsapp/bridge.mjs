@@ -772,7 +772,8 @@ const PAGE_PARTICIPANTS = async (chatId) => {
 const PAGE_HISTORY = async (chatId, limit, before) => {
   const chat = await window.WWebJS.getChat(chatId, { getAsModel: false });
   if (!chat) return null;
-  const ok = (m) => !m.isNotification;
+  // (v1.88: an HD copy of a photo or a video is not a message of its own — rows.mjs `isHdCopy`)
+  const ok = (m) => !m.isNotification && !/_DUAL_UPLOAD$/.test(String(m.associationType ?? ''));
   const older = (m) => !before || m.t * 1000 < before;
   let msgs = chat.msgs.getModelsArray().filter(ok);
   let more = true;

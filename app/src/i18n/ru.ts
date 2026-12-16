@@ -45,6 +45,9 @@ export const ru = {
     // A second screen beside this one (v0.80; v1.43 — «Экран рядом»: tabs are the PC's own tabs since v0.89).
     twin: 'Экран рядом',
     twinClose: 'Закрыть экран рядом',
+    // v1.88 (note #68): the menu a strip everywhere, opened by its own button.
+    sideOpen: 'Развернуть меню',
+    sideClose: 'Свернуть меню',
     // v1.43: the window in two — a right click's «Открыть рядом», a bar over each half, the line between them.
     openBeside: 'Открыть рядом',
     twinLeft: 'Левый экран',
@@ -1676,6 +1679,9 @@ export const ru = {
     open: 'Долг до {{date}}',
     document: 'Расписка о долге',
     none: 'Долгов нет',
+    // v1.88 (note #76): the private debtors on one sheet — who, which car, how much.
+    listPdf: 'Список должников',
+    listNone: 'Частных должников нет — компании в список не входят',
     company: 'Наш долг',
     owed: 'Нам должны',
     weOwe: 'Мы должны',
@@ -3501,22 +3507,16 @@ export const ru = {
     unlock: 'Замок: удерживайте, чтобы выйти',
     hold: 'Удерживайте замок, чтобы выйти',
   },
-  // v0.67: the PC board's canvas, important and pinned cards.
+  // v0.67: the PC board's ways to see it, important and pinned cards (v1.88: no canvas).
   deskBoard: {
     cards: 'Карточки',
     list: 'Список',
-    canvas: 'Холст',
-    arrange: 'Расставить',
-    arranged: 'Карточки расставлены',
     pinned: 'Закреплено',
     important: 'Важная',
     notImportant: 'Не важная',
     pin: 'Закрепить',
     pinTop: 'Закрепить наверху',
     unpin: 'Открепить',
-    bigger: 'Крупнее',
-    smaller: 'Мельче',
-    resize: 'Потяните, чтобы изменить размер',
   },
   // v0.66: the catalogues by the car's VIN — links (v0.85: the fitment of the AI's numbers went with its search).
   vinCats: {

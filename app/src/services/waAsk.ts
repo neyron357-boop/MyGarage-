@@ -1,5 +1,6 @@
 import { resolveSupplierWa } from './supplierWa';
 import { waCandidates } from '../domain/supplierWa';
+import { garageSigner } from '../domain/signature';
 import { askedFor, askedOnJob, notAskedYet, type AskOutState } from '../domain/askedBefore';
 import { turnAt, type AskTurns } from '../domain/askTurns';
 import { settleTurns } from './askTurns';
@@ -179,7 +180,7 @@ export async function askSuppliers(
     if (fresh.length < x.items.length) onlyNew++;
     const isUsed = !!pick?.used;
     const files = isUsed ? used : sheets;
-    const text = partsRequestText(vehicle as Vehicle, fresh, { diagrams: !isUsed && sheets.length > 0, used: isUsed, from: settings.name });
+    const text = partsRequestText(vehicle as Vehicle, fresh, { diagrams: !isUsed && sheets.length > 0, used: isUsed, from: garageSigner(settings) });
     const key = `ask:${orderId}:${batch}:${sup.id}`;
     // Asked when it goes: an answer is looked for after it.
     const ask: PartAsk = { id: `${batch}:${sup.id}`, supplierId: sup.id, phone, at: later ? new Date(later).toISOString() : nowIso(), items: fresh.map((i) => i.id), text, via: 'server', key, used: isUsed || undefined };

@@ -435,3 +435,16 @@ describe('a message row: edited, a link, reactions (v1.58.2)', () => {
     assert.equal(reactsOf('x'), undefined);
   });
 });
+
+describe('a video sent in HD — one message, not two (v1.88, note #75)', () => {
+  it('the HD copy tied to the message WhatsApp shows is not a row; the message itself is', () => {
+    const chat = '160404277854261@lid';
+    const video = { id: id(true, chat, '2ABD8F925DD887342FD5'), t: 1797431886, type: 'video', duration: '40', size: 6998509, mimetype: 'video/mp4', directPath: '/v/x' };
+    const copy = { ...video, id: id(true, chat, '2ACB5D0000000000000'), t: 1797431901, size: 9572840, associationType: 'HD_VIDEO_DUAL_UPLOAD', parentMsgKey: video.id };
+    assert.equal(messageRow(video).type, 'video');
+    assert.equal(messageRow(copy), null);
+    assert.equal(messageRow({ ...copy, type: 'image', associationType: 'HD_IMAGE_DUAL_UPLOAD' }), null);
+    // an album's photo (tied to its album) stays a photo of the chat
+    assert.equal(messageRow({ ...video, type: 'image', associationType: 'MEDIA_ALBUM' }).type, 'image');
+  });
+});

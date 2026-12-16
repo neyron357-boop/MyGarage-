@@ -1,5 +1,5 @@
 import { Box, Button, Group, Modal, SimpleGrid, Stack, Text } from '@mantine/core';
-import { IconBrandWhatsapp, IconCalendarCheck, IconCalendarDollar, IconCalendarMonth, IconCash, IconChevronDown, IconClockDollar, IconFileInvoice, IconFileZip, IconLock, IconReceipt, IconTrash, IconUser, IconUserDollar } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconCalendarCheck, IconCalendarDollar, IconCalendarMonth, IconCash, IconChevronDown, IconClockDollar, IconFileInvoice, IconFileTypePdf, IconFileZip, IconLock, IconReceipt, IconTrash, IconUser, IconUserDollar } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { TFunction } from 'i18next';
 import { Fragment, memo, useEffect, useRef, useState } from 'react';
@@ -17,7 +17,8 @@ import { formatPlate } from '../../domain/plates';
 import type { Customer, ExpenseCategory, PayMethod } from '../../domain/types';
 import { companyDebtOf, loadCreditors, loadCustomerMonths, loadDebtors, payCredit, paySupplier, type CompanyDebt } from '../../services/debts';
 import { openWhatsApp } from '../../services/messages';
-import { debtInvoicesZip } from '../../services/debtDocs';
+import { debtInvoicesZip, debtorsPdf } from '../../services/debtDocs';
+import { openPdf } from '../../services/documents';
 import { removeEntry, restoreEntry } from '../../services/entries';
 import { remindDebtors } from '../../services/debtRemind';
 import { waReady } from '../../services/whatsapp';
@@ -801,6 +802,10 @@ export function DebtsOverview({ onEdge }: { onEdge?: (dir: 1 | -1) => void }) {
   const [credit, setCredit] = useState<string | null>(null);
   const desk = !usePhone();
   const activeHead = useRef<HTMLDivElement>(null);
+  // v1.88 (the owner's note #76): the private debtors on one short PDF — who, which car, how much; the companies left out.
+  const { run: runPdf, busy: pdfBusy } = useAction();
+  const listPdf = () => runPdf(async () => openPdf(await debtorsPdf()));
+  const anyPrivate = !!data?.debtors.some((d) => d.customer.type !== 'company' && d.totalFils > 0);
   const pickedSide = params.get('side');
   useEffect(() => {
     if (desk && pickedSide && data) activeHead.current?.focus({ preventScroll: true });
@@ -838,6 +843,11 @@ export function DebtsOverview({ onEdge }: { onEdge?: (dir: 1 | -1) => void }) {
               <span className="group-title">
                 {t('debt.owed')} {data.debtors.length > 0 && <span className="count">{data.debtors.length}</span>}
               </span>
+              {anyPrivate && (
+                <Button size="compact-sm" variant="light" color="gray" ml="auto" leftSection={<IconFileTypePdf size={15} stroke={2} />} loading={pdfBusy} onClick={listPdf} data-debtors-pdf>
+                  {t('debt.listPdf')}
+                </Button>
+              )}
               <Money fils={owed} c={owed ? 'red' : undefined} fw={700} roll />
             </div>
             {data.debtors.length ? <DebtorList debtors={data.debtors} /> : <EmptyState icon={IconUserDollar} title={t('debt.none')} />}
@@ -903,6 +913,22 @@ export function DebtsOverview({ onEdge }: { onEdge?: (dir: 1 | -1) => void }) {
             </Text>
           }
         />
+        {side === 'owed' && anyPrivate && (
+          <ListRow
+            chevron
+            onClick={pdfBusy ? undefined : listPdf}
+            left={
+              <span className="row-icon" style={tint('red')} aria-hidden>
+                <IconFileTypePdf size={19} stroke={2} />
+              </span>
+            }
+            title={
+              <Text span inherit fw={600} data-debtors-pdf>
+                {t('debt.listPdf')}
+              </Text>
+            }
+          />
+        )}
       </List>
       {/* The list under the sums turns like a page (its own swipe, inside Money's). */}
       <div key={side} ref={sw.panel} data-own-swipe className="debt-panel">

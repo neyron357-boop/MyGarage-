@@ -1236,7 +1236,15 @@ let current = null;
       await p.goto(BASE + '#/');
       await p.locator('.desk-side').waitFor();
       check(await p.locator('.desk-side').isVisible(), 'PC v0.80: other screens keep their side menu');
-      check(((await p.locator('.desk-side').boundingBox())?.width ?? 0) > 200, 'PC v1.57: … its full width there');
+      // v1.88 (note #68): the strip on every screen by default; its own button opens it to its words — there, not over the chats.
+      check(((await p.locator('.desk-side').boundingBox())?.width ?? 999) < 70, 'PC v1.88: … a strip there too by default');
+      await p.locator('[data-side-toggle]').click();
+      check(((await p.locator('.desk-side').boundingBox())?.width ?? 0) > 200, 'PC v1.88: … opened by its button to its full width');
+      await p.goto(BASE + '#/whatsapp');
+      await p.locator('.desk-side').waitFor();
+      check(((await p.locator('.desk-side').boundingBox())?.width ?? 999) < 70 && (await p.locator('[data-side-toggle]').count()) === 0, 'PC v1.88: … the chats keep the strip, no button there');
+      await p.goto(BASE + '#/');
+      await p.locator('[data-side-toggle]').click();
 
       // v0.80: a card's «WhatsApp» (right click on the board) opens the chat in the app.
       await p.goto(BASE + '#/');

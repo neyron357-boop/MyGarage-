@@ -20,6 +20,11 @@ export const CHAT_ID = /^[0-9A-Za-z._-]{3,80}@(c\.us|g\.us|lid)$/;
 /** A message's id, as WhatsApp serializes it («true_9715…@c.us_3EB0…»). */
 export const MESSAGE_ID = /^(true|false)_[0-9A-Za-z._@:-]{5,200}$/;
 
+/** The HD copy of a photo or a video sent in HD (v1.88): tied to the message WhatsApp shows. */
+export function isHdCopy(d) {
+  return /_DUAL_UPLOAD$/.test(String(d?.associationType ?? ''));
+}
+
 /** Notices of WhatsApp itself (encryption, a group's changes, a protocol's): not messages of the chat. */
 const HIDDEN = new Set([
   'e2e_notification',
@@ -93,6 +98,10 @@ export function messageRow(d, { me = '' } = {}) {
   const id = ser(d.id);
   const type = String(d.type || 'unknown');
   if (!id || HIDDEN.has(type) || d.isNotification) return null;
+  // v1.88 (the owner's note #75: «одно видео отправил с телефона на реальном WhatsApp, тут 2 отображается»): a photo or a video
+  // sent in HD is two messages — the usual one and its HD copy, tied to it (`associationType` «HD_VIDEO_DUAL_UPLOAD»,
+  // `parentMsgKey`); WhatsApp shows one. The copy is not a message of the chat.
+  if (isHdCopy(d)) return null;
   const chat = typeof d.id.remote === 'string' ? d.id.remote : ser(d.id.remote);
   if (!chat || chat === 'status@broadcast') return null;
   const fromMe = !!d.id.fromMe;

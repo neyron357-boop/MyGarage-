@@ -7,7 +7,7 @@ import { itemAmounts, itemTitle, lineName, unitGross } from '../domain/items';
 import type { Channel, Customer, EstimateVersion, Lang, Order, OrderItem, PartOffer, Vehicle } from '../domain/types';
 import { sumAmounts } from '../domain/vat';
 import { builtIn } from '../domain/vin';
-import { signed } from '../domain/signature';
+import { signed, type SignFrom } from '../domain/signature';
 import { tFor } from '../i18n';
 import { detailCaps, tidyDetail } from '../domain/lineDetail';
 import { shownQuote } from '../domain/wholeQuote';
@@ -217,8 +217,8 @@ export function partsRequestText(
   vehicle: Pick<Vehicle, 'make' | 'model' | 'year' | 'vin' | 'engine'>,
   items: Pick<OrderItem, 'titleEn' | 'titleRu' | 'partNumber' | 'qty'>[],
   /** `used` (v0.71): to a seller of used parts — the car's and the parts' photos with it, its own last line. */
-  /** `from` (v1.19): the garage's name, signed under it small (domain/signature.ts). */
-  opts: { diagrams?: boolean; used?: boolean; from?: string } = {},
+  /** `from` (v1.19): the garage's name, signed under it small; v1.88 — and its TRN and address (domain/signature.ts). */
+  opts: { diagrams?: boolean; used?: boolean; from?: SignFrom } = {},
 ): string {
   // «*» would break WhatsApp's bold (and a car never has one)
   const car = [vehicle.make, vehicle.model, vehicle.year, vehicle.engine].filter(Boolean).join(' ').replace(/\*/g, '').trim();
