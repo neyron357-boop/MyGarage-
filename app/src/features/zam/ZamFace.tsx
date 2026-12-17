@@ -1,7 +1,10 @@
 import { memo, useEffect, useId, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { onSpokenWord } from '../../ui/speak';
 import { useScreen } from '../../ui/stack';
 import { subscribeZamAlive, zamAlive } from '../../ui/zamAlive';
 import { eyeOf, holdFor, nextAct, POSES, reactionTo, REST, restFor, tickled, type Pose, type PoseId, type ZamMood } from './zamMimic';
+import { zamSound } from './zamSound';
+import { POSE_SOUND } from './zamSounds';
 
 export type { ZamMood } from './zamMimic';
 
@@ -18,6 +21,11 @@ export type { ZamMood } from './zamMimic';
  * would keep the screen's layers awake on the phone (and e2e's pictures wait for every animation to end); nothing of it runs while the
  * page is not seen or its screen is not in front. The system's «less motion» does not stop it (the garage's PC has Windows' animations
  * off — the face stood dead); «Оформление → Мимика Зама» does (`ui/zamAlive.ts`; the transitions — `--zt` in calm.css).
+ *
+ * Heard (v1.92, замечание №80: «чтобы Зам звук издавал, разные звуки робототехника, чтобы чувствовался побольше живым»): an expression
+ * coming on its face makes its own little droid sound (`POSE_SOUND`) — a big face on its own screen often, a small one in a corner now
+ * and then while someone uses the app (`CHATTER`), never while it speaks; a fright or a joy of its mood — always; a touch — a giggle;
+ * asleep — it snores. While it speaks, its mouth moves with each word said (`onSpokenWord`).
  */
 
 const between = (a: number, b: number) => a + Math.random() * (b - a);
@@ -42,8 +50,23 @@ export function paintPose(svg: SVGSVGElement, p: Pose): void {
   mark(svg, 'data-mouth', p.mouth);
 }
 
-export const ZamFace = memo(function ZamFace({ size = 40, mood = 'calm', talking, look = 0 }: { size?: number; mood?: ZamMood; talking?: boolean; /** Where the eyes rest: −1 left … 1 right. */ look?: number }) {
+export const ZamFace = memo(function ZamFace({
+  size = 40,
+  mood = 'calm',
+  talking,
+  look = 0,
+  poke = 0,
+}: {
+  size?: number;
+  mood?: ZamMood;
+  talking?: boolean;
+  /** Where the eyes rest: −1 left … 1 right. */
+  look?: number;
+  /** A tap on the button it is in (counted): it laughs (the button says what the tap does). */
+  poke?: number;
+}) {
   const root = useRef<SVGSVGElement>(null);
+  const poked = useRef<() => void>(() => undefined);
   const mouth = useRef<SVGRectElement>(null);
   const was = useRef<ZamMood>();
   const screen = useScreen();
@@ -83,12 +106,19 @@ export const ZamFace = memo(function ZamFace({ size = 40, mood = 'calm', talking
     };
 
     const rest = REST[mood];
-    const react = reactionTo(was.current, mood);
+    const from = was.current;
+    const react = reactionTo(from, mood);
     was.current = mood;
+    /** Its sound for an expression: said by itself — chatter, as often as its size lets; a fright or a joy of its mood — always. */
+    const voice = (pid: PoseId, always = false) => {
+      const kind = POSE_SOUND[pid];
+      if (kind && !talking && seen()) zamSound(kind, always ? {} : { chatter: stage ? 'stage' : 'corner' });
+    };
     if (!alive) {
       show(rest);
       lookAt(...((POSES[rest] as Pose).gaze ?? [0, 0]));
       float.style.transform = '';
+      poked.current = () => undefined;
       return;
     }
 
@@ -108,11 +138,12 @@ export const ZamFace = memo(function ZamFace({ size = 40, mood = 'calm', talking
       window.clearTimeout(stepAt);
       stepAt = window.setTimeout(step, ms);
     };
-    const act = (pid: PoseId) => {
+    const act = (pid: PoseId, sound: 'chatter' | 'always' | 'none' = 'chatter') => {
       show(pid);
       acting = true;
       last = pid;
       next(holdFor(pid));
+      if (sound !== 'none') voice(pid, sound === 'always');
     };
     function step() {
       if (!seen()) return next(1500);
@@ -123,7 +154,8 @@ export const ZamFace = memo(function ZamFace({ size = 40, mood = 'calm', talking
       }
       act(nextAct(mood, !!talking, last));
     }
-    if (react) act(react);
+    // (from «thinking» — only its screen reading: no sound for that)
+    if (react) act(react, from !== 'think' && (mood === 'alert' || mood === 'happy') ? 'always' : 'chatter');
     else {
       show(rest);
       next(restFor(mood, !!talking, stage) / 2);
@@ -152,6 +184,9 @@ export const ZamFace = memo(function ZamFace({ size = 40, mood = 'calm', talking
     };
     later(saccade, between(500, 1500));
 
+    // a tap on the button it is in: it laughs (the button makes the sound — it knows what the tap did)
+    poked.current = () => seen() && act(tickled(mood), 'none');
+
     if (!stage) {
       return () => {
         window.clearTimeout(stepAt);
@@ -170,7 +205,8 @@ export const ZamFace = memo(function ZamFace({ size = 40, mood = 'calm', talking
     };
     breathe();
     const snore = () => {
-      if (seen() && z && now().shut === 'sleep')
+      if (seen() && z && now().shut === 'sleep') {
+        zamSound('snore', { chatter: 'stage' });
         z.animate(
           [
             { opacity: 0, transform: 'translate(0px, 0px) scale(0.6)' },
@@ -179,6 +215,7 @@ export const ZamFace = memo(function ZamFace({ size = 40, mood = 'calm', talking
           ],
           { duration: 2400, easing: 'ease-out' },
         );
+      }
       later(snore, between(2600, 3800));
     };
     if (mood === 'sleep') later(snore, 1200);
@@ -212,7 +249,12 @@ export const ZamFace = memo(function ZamFace({ size = 40, mood = 'calm', talking
       followed = performance.now() + 900;
       if (!frame) frame = requestAnimationFrame(toward);
     };
-    const onTouchIt = () => seen() && act(tickled(mood));
+    // a touch on the face itself (not on a button round it — that one says what its tap did): it laughs, giggling
+    const onTouchIt = () => {
+      if (!seen() || svg.closest('button')) return;
+      act(tickled(mood), 'none');
+      zamSound('giggle');
+    };
     window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('pointerdown', onDown, { passive: true, capture: true });
     svg.addEventListener('pointerdown', onTouchIt);
@@ -226,7 +268,12 @@ export const ZamFace = memo(function ZamFace({ size = 40, mood = 'calm', talking
     };
   }, [mood, talking, look, stage, alive]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // the mouth while it talks
+  // a tap on the button round it
+  useEffect(() => {
+    if (poke) poked.current();
+  }, [poke]);
+
+  // the mouth while it talks: open on each word said (the voice tells them); a voice that tells none — by itself
   useEffect(() => {
     const m = mouth.current;
     if (!m || !talking) return;
@@ -234,9 +281,19 @@ export const ZamFace = memo(function ZamFace({ size = 40, mood = 'calm', talking
       m.style.transform = 'scaleY(1)';
       return;
     }
-    const timer = window.setInterval(() => (m.style.transform = `scaleY(${between(0.3, 1.5).toFixed(2)})`), 110);
+    let word = 0;
+    let shut = 0;
+    const off = onSpokenWord(() => {
+      word = performance.now();
+      m.style.transform = `scaleY(${between(1, 1.55).toFixed(2)})`;
+      window.clearTimeout(shut);
+      shut = window.setTimeout(() => (m.style.transform = `scaleY(${between(0.3, 0.55).toFixed(2)})`), 140);
+    });
+    const timer = window.setInterval(() => performance.now() - word > 420 && (m.style.transform = `scaleY(${between(0.3, 1.5).toFixed(2)})`), 110);
     return () => {
+      off();
       window.clearInterval(timer);
+      window.clearTimeout(shut);
       m.style.transform = 'scaleY(0.25)';
     };
   }, [talking, alive]);

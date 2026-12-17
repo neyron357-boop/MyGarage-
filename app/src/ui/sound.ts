@@ -93,6 +93,24 @@ export function setUiSoundEnabled(on: boolean): void {
   }
 }
 
+/**
+ * The page's sound, open (after the first touches), and the quiet master every sound of the app goes through — for sounds made
+ * elsewhere («Зам»'s, v1.92). None — not yet opened by a touch, or no Web Audio.
+ */
+export function openSound(): { a: AudioContext; out: AudioNode } | undefined {
+  const a = audio();
+  if (!a || a.state !== 'running') return undefined;
+  return { a, out: out(a) };
+}
+
+/** The same master on an offline context (the tests: how loud, how long). */
+export const masterOf = (a: BaseAudioContext): AudioNode => out(a as AudioContext);
+
+/** Opens the page's sound now — in a tap (a phone opens it only there). */
+export function wakeSound(): void {
+  unlock();
+}
+
 let master: GainNode | undefined;
 function out(a: AudioContext): AudioNode {
   if (master && master.context === a) return master;

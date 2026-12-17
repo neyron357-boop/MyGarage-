@@ -2916,37 +2916,26 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
   font-weight: 600;
   line-height: 1.3;
 }
-.zam-tell {
+/* Its face is the button (v1.92, замечание №81 — «Рассказать» removed: it speaks by itself): a tap — quiet, another — it speaks. */
+.zam-face-btn {
+  position: relative;
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 40px;
-  padding: 0 16px 0 12px;
+  flex: none;
+  padding: 0;
   border: 0;
-  border-radius: 20px;
-  background: var(--app-fill);
+  border-radius: 50%;
+  background: none;
   color: inherit;
-  font: inherit;
-  font-size: 15px;
-  font-weight: 600;
-  white-space: nowrap;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   transition: transform var(--dur-0) var(--ease-out);
 }
-.zam-tell:active {
+.zam-face-btn:active {
   transform: scale(0.95);
 }
-.zam-tell[aria-pressed='true'] {
-  background: var(--mantine-color-cobalt-filled);
-  color: #ffffff;
-}
-:root[data-accent='graphite'][data-mantine-color-scheme='dark'] .zam-tell[aria-pressed='true'] {
-  color: #000000;
-}
-.zam-tell[aria-busy='true'] {
-  opacity: 0.6;
+.zam-face-btn:focus-visible {
+  outline: 2px solid var(--mantine-color-cobalt-filled);
+  outline-offset: 2px;
 }
 /* One story a screen, turned by the finger (the browser's own scroll, snapped). */
 .zam-pager {

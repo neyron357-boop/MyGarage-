@@ -29,7 +29,7 @@ import { knownPeople, waStore } from './whatsapp';
  * changed. Its words: a story of one thing — the app's own (`ownWords`, nothing asked); a story of several things of one person or
  * car — the garage's AI (`/api/ai/zam`), asked only when the assistant is looked at or speaks up by itself, only about stories whose
  * words are not made yet (by what is in them — `print`; kept on the device), a few hundred tokens a time. No answer — the own words.
- * The voice — only on a tap (`zamVoice`).
+ * Its voice — the device's own, no AI (v1.92: features/zam/useZamVoice.ts).
  */
 
 export interface ZamState {
@@ -436,35 +436,6 @@ export function upNext(day: Day, deck: ZamStory[], t: TFunction, lang: Lang, now
   return { what: next.what, when: [w.day, w.time].filter(Boolean).join(' ') };
 }
 
-/* ---------- The voice ---------- */
-
-const voices = new Map<string, Promise<Blob | undefined>>();
-/** Gemini's voice saying these words (kept while the app is open); none — the device's own says them. */
-export function zamVoice(text: string, lang: Lang): Promise<Blob | undefined> {
-  const k = `${lang}:${text}`;
-  const was = voices.get(k);
-  if (was) return was;
-  const made = askAi<{ audio?: { type?: string; data?: string } }>('zam-voice', { text, lang }, 'zam:voice', 60_000)
-    .then((r) => blobOf(r?.audio))
-    .catch(() => undefined);
-  voices.set(k, made);
-  void made.then((b) => !b && voices.delete(k));
-  if (voices.size > 24) voices.delete(voices.keys().next().value!);
-  return made;
-}
-
-function blobOf(a?: { type?: string; data?: string }): Blob | undefined {
-  if (!a?.data) return undefined;
-  try {
-    const bin = atob(a.data);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new Blob([bytes], { type: a.type || 'audio/wav' });
-  } catch {
-    return undefined;
-  }
-}
-
 /* ---------- Speaking up by itself ---------- */
 
 /** It speaks up when the app is opened again after this long — and only about what it has not said yet. */
@@ -502,7 +473,6 @@ export function untold(): ZamStory[] {
 export function resetZam() {
   words = undefined;
   tried.clear();
-  voices.clear();
   askingNow = undefined;
   state = { ready: false, now: nowIso(), tasks: [], stories: [], deck: [], fresh: 0, asking: false };
 }

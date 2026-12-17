@@ -8,6 +8,7 @@ import { sheetOpen } from '../../ui/desk';
 import { openRoute } from '../../ui/openRoute';
 import { useZamBadge } from './ZamCorner';
 import { ZamFace } from './ZamFace';
+import { wakeZam, zamSound } from './zamSound';
 
 /**
  * «Зам» speaks up by itself (v1.82) — a bubble at its corner, no one has to open anything:
@@ -16,6 +17,7 @@ import { ZamFace } from './ZamFace';
  *    more; a tap — its stories.
  * A few seconds, then it goes by itself; a swipe up or «×» — at once. Never over a sheet, the keyboard, the camera, «Показать клиенту»;
  * news that could not be shown stay with it (the number in the corner).
+ * Heard (v1.92, замечание №80): news — three bright beeps, its own word — a chirp; a tap that opens its screen wakes its speech there.
  */
 interface Saying {
   id: string;
@@ -51,6 +53,7 @@ export function ZamSays() {
     if (!x) return;
     setOut(false);
     setSay({ ...x.s, tail: corner() });
+    zamSound(x.s.id.startsWith('brief:') ? 'chirp' : 'news');
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => hide.current(), x.ms);
   };
@@ -121,6 +124,7 @@ export function ZamSays() {
   const from = useRef<number | null>(null);
   if (!say) return null;
   const go = () => {
+    if (say.url.startsWith('/todo')) wakeZam();
     hide.current();
     openRoute(say.url);
   };

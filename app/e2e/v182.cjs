@@ -3,6 +3,7 @@
  * виртуальный ассистент, у которого в углу аватарка, объясняет мне коротко о самых важных вещах… расход токенов оптимизированный»):
  * the corner with its number, the bubble of its own, the stories turned by a swipe, put off · done · the main button, «Отменить»,
  * the end, the voice, what can wait, the old ones; the AI asked once for the stories of several things only; a PC.
+ * v1.92: it speaks by itself when its screen opens (off here until the voice is looked at — it turns the pages itself).
  * WhatsApp, the garage's AI and the voices are played in the page: no server, nobody's chats, every name and number made up.
  *
  *   node e2e/v182.cjs [http://localhost:5173/]   — screenshots in test-results/v182/ (DARK=1 — the dark theme, LANG_UI=en)
@@ -48,6 +49,7 @@ async function launch() {
           localStorage.setItem('mygarage.feedback', '0');
           if (!localStorage.getItem('mygarage.lang')) localStorage.setItem('mygarage.lang', 'ru');
           localStorage.setItem('mygarage.linesRec', '0');
+          localStorage.setItem('mygarage.zamVoice', '0');
           localStorage.setItem('mygarage.scheme', dark ? 'dark' : 'light');
           window.__url = (name) => performance.getEntriesByType('resource').map((x) => x.name).filter((n) => new RegExp(`/src/${name}(\\?|$)`).test(n)).pop() ?? `/src/${name}`;
           // the phone's own voice, played
@@ -307,22 +309,30 @@ async function launch() {
       await page.keyboard.press('Escape');
       await settle(600);
 
-      // — said aloud: no voice of the AI here — the device's, story after story —
-      await page.evaluate(() => ((window.__said = []), (window.__sayMs = 500)));
-      await go((await page.evaluate(() => document.querySelector('[data-zam-story]').getAttribute('data-zam-story'))));
-      const tell = page.locator('[data-zam-tell]');
-      await tell.click();
-      await settle(300);
-      check((await tell.getAttribute('aria-pressed')) === 'true', `${tag}: «Рассказать» → «Стоп»`);
+      // — said aloud (v1.92): by itself when its screen opens — no button, no AI; the device's voice, story after story; its face — quiet —
+      check((await page.locator('[data-zam-tell]').count()) === 0, `${tag}: no «Рассказать»`);
+      await page.evaluate(async () => {
+        window.__said = [];
+        window.__sayMs = 500;
+        (await import(window.__url('ui/zamAlive.ts'))).setZamVoiceOn(true);
+      });
+      if (phone) await page.locator('.screen[data-role="top"] .nav-close, .screen[data-role="top"] .nav-back').first().click();
+      else await page.evaluate(() => (location.hash = '#/'));
+      await settle(900);
+      await page.locator('[data-zam-corner]:visible').first().click();
+      await page.locator('[data-zam-story]').first().waitFor({ timeout: 10000 });
       await page.waitForFunction(() => window.__said.length >= 2, null, { timeout: 15000 });
+      const face = page.locator('[data-zam-face]').first();
+      check((await face.getAttribute('aria-pressed')) === 'true', `${tag}: opened — it speaks by itself`);
       await shot('6-telling');
       const said = await page.evaluate(() => window.__said);
-      check(new RegExp(L('^(Доброе|Добрый)', '^Good')).test(said[0]), `${tag}: it greets and tells the first (${said[0].slice(0, 90)})`);
-      await tell.click();
+      check(new RegExp(L('^(Доброе|Добрый)', '^Good')).test(said[0]), `${tag}: it greets, then tells the first (${said.slice(0, 3).join(' | ').slice(0, 120)})`);
+      await face.click();
       await settle(900);
       const n1 = await page.evaluate(() => window.__said.length);
       await settle(900);
-      check((await page.evaluate(() => window.__said.length)) === n1 && (await tell.getAttribute('aria-pressed')) === 'false', `${tag}: «Стоп» — silent`);
+      check((await page.evaluate(() => window.__said.length)) === n1 && (await face.getAttribute('aria-pressed')) === 'false', `${tag}: its face tapped — silent`);
+      await page.evaluate(async () => (await import(window.__url('ui/zamAlive.ts'))).setZamVoiceOn(false));
 
       // — the end —
       if (phone) await go('end');

@@ -99,6 +99,11 @@ export function elementAt(x: number, y: number): Element | null {
 
 /** From what the finger hit to what it means (a few levels up at most); a speck grows to something tappable. */
 export function meaningful(hit: Element): Element {
+  // A picture's insides are the picture: «Зам»'s eyes lie eight groups deep in its face — a tap on them, while its eyes were wide,
+  // never climbed to the button round it and picked a nameless «Блок» (v1.92).
+  let from: Element = hit;
+  for (let s = hit.closest('svg'); s; s = s.parentElement?.closest('svg') ?? null) from = s;
+  hit = from;
   let el: Element | null = hit;
   for (let i = 0; el && i < 6; i++, el = el.parentElement) {
     if (el === document.body) break;

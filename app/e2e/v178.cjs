@@ -6,6 +6,7 @@
  *      удалить»: the lines recording on a job — its gist and «Весь текст»; one with no words — taken off, «Отменить» brings it back.
  *  #56 «кнопку озвучки всех задач по порядку… проверь, задачи дублируются»: «Прочитать вслух» on «Дела» — the sections and the things in
  *      order, the one being said marked, «Не срочно» opened when reached, «Стоп»; the price asks made of the app's requests — taken off.
+ *      (v1.92: «Зам» says them by itself when its screen opens, in the device's own voice — no AI's voice any more.)
  * WhatsApp, the garage's AI and the phone's voices are played in the page: no server, nobody's chats, every name and number made up.
  *
  *   node e2e/v178.cjs [http://localhost:5173/]   — screenshots in test-results/v178/
@@ -266,43 +267,21 @@ const VIN = 'JA4AR3AU7MU012345';
       await page.getByText('Перевести Рустаму').first().waitFor({ timeout: 10000 });
       await settle(600);
       check((await page.locator('.list-row', { hasText: 'Find price and availability' }).count()) === 0, `${tag} #56: the price ask — not on the list`);
-      // v1.82: said by «Зам» — story after story, in the AI's voice, only on a tap
+      // v1.92: said by «Зам» by itself when its screen opens — the device's own voice, sentence by sentence; no AI's voice
+      await page.evaluate(() => ((window.__said = []), (window.__sayMs = 120)));
       await page.goto(BASE + '#/todo');
       await page.locator('[data-zam-story]').first().waitFor({ timeout: 20000 });
-      await settle(900);
-      check((await page.evaluate(() => window.__briefAsked.length)) === 0, `${tag}: no voice is asked for before a tap`);
-      const speak = page.locator('[data-zam-tell]');
-      const quiet = () => page.waitForFunction(() => document.querySelector('[data-zam-tell]')?.getAttribute('aria-pressed') === 'false', null, { timeout: 60000 });
-      await page.evaluate(() => ((window.__playMs = 1200), (window.__brief = 'voice')));
-      await speak.click();
-      await page.locator('[data-zam-tell][aria-busy="true"]').waitFor({ timeout: 3000 });
-      await page.waitForFunction(() => window.__played.length === 1, null, { timeout: 8000 });
-      await settle(150);
-      const first = await page.evaluate(() => window.__briefAsked[0].text);
-      check(/^(Доброе|Добрый)/.test(first) && /Перевести Рустаму 500 AED/.test(first) && first.length < 400, `${tag}: the first said — the hello and the most important (${first})`);
-      check((await speak.getAttribute('aria-pressed')) === 'true', `${tag}: it plays — the button is «Стоп»`);
-      check((await page.evaluate(() => window.__said.filter((x) => x.text.trim()).length)) === 0, `${tag}: the device's voice silent while the AI's plays`);
-      await page.waitForFunction(() => window.__played.length >= 2, null, { timeout: 10000 });
-      check((await page.evaluate(() => window.__briefAsked.some((x) => /полку|страховку|5W-30/.test(x.text)))) === false, `${tag}: not what can wait, not later, not done`);
-      await shot('3-zam-voice');
-      // stopped while it plays
-      const paused = await page.evaluate(() => window.__paused);
-      await speak.click();
-      await settle(300);
-      const n1 = await page.evaluate(() => window.__played.length);
-      await settle(1800);
-      check((await speak.getAttribute('aria-pressed')) === 'false' && (await page.evaluate(() => window.__paused)) > paused && (await page.evaluate(() => window.__played.length)) === n1, `${tag}: «Стоп» — silent at once`);
-      // the same words again — from the memory of the app, no new question
-      const asks = await page.evaluate(() => window.__briefAsked.length);
-      await page.evaluate(() => ((window.__said = []), (window.__brief = 'fail'), (window.__sayMs = 150), (window.__playMs = 200)));
-      if (phone) await page.evaluate(() => document.querySelector('[data-zam-pager]').scrollTo({ left: 0, behavior: 'instant' }));
-      await settle(400);
-      await speak.click();
-      await page.waitForFunction((n) => window.__played.length > n, n1, { timeout: 8000 });
-      await quiet();
+      await page.waitForFunction(() => window.__said.some((x) => x.text === 'Это всё главное.'), null, { timeout: 60000 });
+      await settle(600);
       const texts = (await page.evaluate(() => window.__said)).map((x) => x.text).filter((x) => x.trim());
-      check(texts.at(-1) === 'Это всё главное.', `${tag}: no voice of the AI — the device's own says the rest to the end (${texts.length}: ${texts.at(-1)})`);
-      check((await page.evaluate(() => window.__briefAsked.length)) >= asks, `${tag}: what was said is not asked for again`);
+      check(/^(Доброе|Добрый)/.test(texts[0]), `${tag}: it greets by itself (${texts[0]})`);
+      check(texts.some((x) => /Перевести Рустаму 500 дирхамов/.test(x)), `${tag}: the most important, money as said (${texts.slice(0, 4).join(' | ')})`);
+      check(!texts.some((x) => /полку|страховку|5W-30/.test(x)), `${tag}: not what can wait, not later, not done`);
+      check((await page.evaluate(() => window.__briefAsked.length)) === 0 && (await page.evaluate(() => window.__played.length)) === 0, `${tag}: no voice of the AI asked for or played`);
+      const ruVoices = [...new Set((await page.evaluate(() => window.__said)).filter((x) => /[а-яё]/i.test(x.text)).map((x) => x.voice))];
+      check(ruVoices.join() === 'Milena (Enhanced)', `${tag}: the best Russian voice of the device (${ruVoices})`);
+      await shot('3-zam-voice');
+      check((await page.locator('[data-zam-face]').first().getAttribute('aria-pressed')) === 'false', `${tag}: said to the end — quiet`);
 
       // — #54: a chat's photo of a registration card → «Создать заказ» —
       await page.evaluate(

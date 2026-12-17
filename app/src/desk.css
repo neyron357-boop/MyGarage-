@@ -3583,18 +3583,6 @@ html.desk .zam-desk-side .zam-count {
   line-height: 1.2;
   text-wrap: balance;
 }
-html.desk .zam-tell {
-  height: 34px;
-  margin-top: 14px;
-  padding: 0 14px 0 10px;
-  font-size: 14px;
-}
-html.desk .zam-tell:hover {
-  background: var(--app-press);
-}
-html.desk .zam-tell[aria-pressed='true']:hover {
-  background: var(--mantine-color-cobalt-filled);
-}
 html.desk .zam-after {
   width: 100%;
   margin-top: 24px;

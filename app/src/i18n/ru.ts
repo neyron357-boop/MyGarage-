@@ -16,6 +16,9 @@ export const ru = {
     linesRec: 'Запись при добавлении позиций',
     // v1.84: «Зам»'s face alive — this device.
     zamAlive: 'Мимика Зама',
+    // v1.92: its droid sounds; it speaks by itself when its screen opens — this device.
+    zamSound: 'Звуки Зама',
+    zamVoice: 'Зам говорит сам',
     hapticsNeedsIos: 'Отклик на нажатия в веб-приложениях iPhone работает с iOS 18 (у вас iOS {{version}}).',
   },
   lang: { ru: 'Русский', en: 'English' },
@@ -2471,8 +2474,8 @@ export const ru = {
     main_many: 'Главное сейчас — {{count}} дел',
     main_other: 'Главное сейчас — {{count}} дела',
     looking: 'Смотрю, что важно…',
-    tell: 'Рассказать',
-    stop: 'Стоп',
+    // v1.92: its face is the button — pressed: it speaks (a tap — quiet), not: a tap — it speaks
+    voice: 'Голос Зама',
     open: 'Открыть: Зам',
     corner_one: 'Зам: {{count}} главное дело',
     corner_few: 'Зам: {{count}} главных дела',

@@ -176,7 +176,7 @@ const TAPPABLE = [
   // v1.82: «Зам» — its corner, its bubble, a story's things
   'button.zam-corner',
   'button.zam-says-body',
-  'button.zam-tell',
+  'button.zam-face-btn',
   'button.zam-about',
   'button.zam-more',
   'button.zam-after-row',

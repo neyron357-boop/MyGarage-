@@ -1,8 +1,20 @@
 /**
- * v1.78 (the owner's note #56: «добавить кнопку озвучки всех задач по порядку, чтобы не тратить время читая их»): reading aloud with
- * the device's own voices (`speechSynthesis`) — no AI, no network, nothing leaves the phone. Every part is queued in the tap itself
- * (iPhone speaks only what a tap started), each in a voice of its own words' language (Russian words — a Russian voice, Latin — an
- * English one, Arabic — an Arabic one): the garage's to-dos come in both.
+ * Speaking with the device's own voices (`speechSynthesis`) — no AI, no network of ours, nothing leaves the phone.
+ *
+ * v1.78 (the owner's note #56: «добавить кнопку озвучки всех задач по порядку»): each part in a voice of its own words' language
+ * (Russian words — a Russian voice, Latin — an English one, Arabic — an Arabic one): the garage's to-dos come in both.
+ *
+ * v1.92 (замечание №81: «озвучка автоматическим должна быть, и сделай покачественнее озвучку без ИИ… живым»): Gemini's voice is gone;
+ * the device's own is made to sound better —
+ *  — the best voice it has: a natural, neural, premium or enhanced one first (iPhone's «Улучшенный», Edge's «Online (Natural)»), Chrome's
+ *    own Google voices before the old Windows ones; a voice that fails (a network one offline) — the next one, for the rest of the app's
+ *    life (`bestVoice`, `voiceScore`);
+ *  — sentence by sentence, each an utterance of its own with a tone of its own: a question rises, an exclamation is brighter, the first
+ *    is a greeting, the last settles (`speechSentences`, `prosodyOf`) — and Chrome no more cuts a long one off after 15 s;
+ *  — words as they are said: «4,200 AED» — «4200 дирхамов», no phone numbers read out as billions, no codes, links, pictures
+ *    (`speechText`);
+ *  — every word said is told (`onSpokenWord`): «Зам»'s mouth moves with it.
+ * iPhone speaks only once a tap has woken the speech (`wakeSpeech` — in that tap); after that, whenever.
  */
 
 export interface SpeakPart {
@@ -26,75 +38,230 @@ export function speakLangOf(text: string, fallback: 'ru' | 'en' = 'en'): string 
   return fallback === 'ru' ? 'ru-RU' : 'en-US';
 }
 
-/** The words as said: no VINs and codes letter by letter, no links, no pictures. */
-export function speechText(text: string): string {
-  return text
-    .replace(/https?:\/\/\S+/g, '')
-    .replace(/\b(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{9,}\b/g, '')
-    .replace(/\p{Extended_Pictographic}/gu, '')
-    .replace(/\s+([,.;:])/g, '$1')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
+/** «дирхам · дирхама · дирхамов» — the word after a number, as said. */
+function plural(n: number, lang: string, [one, few, many]: readonly [string, string, string], en: readonly [string, string]): string {
+  if (!lang.startsWith('ru')) return n === 1 ? en[0] : en[1];
+  const form = new Intl.PluralRules('ru-RU').select(n);
+  return form === 'one' ? one : form === 'few' ? few : many;
 }
 
-/** The best voice of a language this device has: its premium or enhanced one (iPhone), a natural one (Edge), else its own. */
-function voiceFor(lang: string): SpeechSynthesisVoice | undefined {
-  const all = window.speechSynthesis.getVoices();
-  const code = lang.slice(0, 2).toLowerCase();
-  const of = all.filter((v) => v.lang.replace('_', '-').toLowerCase().startsWith(code));
-  if (!of.length) return undefined;
-  const score = (v: SpeechSynthesisVoice) =>
-    (/premium|enhanced|natural|neural/i.test(v.name) ? 4 : 0) +
-    (v.lang.replace('_', '-').toLowerCase() === lang.toLowerCase() ? 2 : 0) +
-    (v.localService ? 1 : 0) +
-    (v.default ? 1 : 0) -
-    (/compact|novelty|eloquence|bad news|bells|bubbles|cellos|whisper|zarvox|trinoids|organ|jester|superstar|wobble/i.test(v.name) ? 6 : 0);
-  return [...of].sort((a, b) => score(b) - score(a))[0];
+/** «4,200.50 AED» as said: «4200 дирхамов 50 филсов». */
+function moneySaid(whole: string, fils: string | undefined, lang: string): string {
+  const n = Number(whole.replace(/,/g, ''));
+  const f = fils ? Number(fils) : 0;
+  const head = `${n} ${plural(n, lang, ['дирхам', 'дирхама', 'дирхамов'], ['dirham', 'dirhams'])}`;
+  return f ? `${head} ${f} ${plural(f, lang, ['филс', 'филса', 'филсов'], ['fil', 'fils'])}` : head;
+}
+
+/** The words as said: no VINs and codes letter by letter, no phone numbers, no links, no pictures; money and numbers as spoken. */
+export function speechText(text: string, lang = speakLangOf(text)): string {
+  return (
+    text
+      .replace(/https?:\/\/\S+/g, '')
+      .replace(/\b(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{9,}\b/g, '')
+      // a phone number — on the screen; read out it is a number of billions
+      .replace(/\+\d[\d\s-]{6,}\d|\b\d{9,}\b/g, '')
+      .replace(/\bAED\s*(\d[\d,]*)(?:\.(\d{2}))?/g, (_, w: string, f?: string) => moneySaid(w, f, lang))
+      .replace(/(\d[\d,]*)(?:\.(\d{2}))?\s*AED\b/g, (_, w: string, f?: string) => moneySaid(w, f, lang))
+      // «4,200» — a Russian voice reads the comma as a decimal one
+      .replace(/(\d),(?=\d{3}\b)/g, '$1')
+      .replace(/(\d),(?=\d{3}\b)/g, '$1')
+      .replace(/\p{Extended_Pictographic}/gu, '')
+      .replace(/\s*[·•|]\s*/g, ', ')
+      .replace(/\s+([,.;:!?])/g, '$1')
+      .replace(/([,;:])(?:\s*[,;:])+/g, '$1')
+      .replace(/^[\s,.;:]+/, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim()
+  );
+}
+
+/** The sentences of a text, each said on its own; a very long one — at a comma near its middle. */
+export function speechSentences(text: string): string[] {
+  const out: string[] = [];
+  for (const s of text.split(/(?<=[.!?…])\s+/)) {
+    let rest = s.trim();
+    while (rest.length > 180) {
+      const cut = Math.max(rest.lastIndexOf(', ', 160), rest.lastIndexOf(' — ', 160));
+      if (cut < 40) break;
+      out.push(rest.slice(0, cut + 1).trim());
+      rest = rest.slice(cut + 1).trim();
+    }
+    if (rest && /[\p{L}\p{N}]/u.test(rest)) out.push(rest);
+  }
+  return out;
+}
+
+/** How a sentence is said: a question rises, an exclamation is brighter, the first one greets, the last one settles. */
+export function prosodyOf(sentence: string, i: number, n: number): { rate: number; pitch: number } {
+  if (/\?\s*$/.test(sentence)) return { rate: 1, pitch: 1.14 };
+  if (/!\s*$/.test(sentence)) return { rate: 1.05, pitch: 1.1 };
+  if (i === 0) return { rate: 1.02, pitch: 1.08 };
+  if (i === n - 1 && n > 1) return { rate: 0.97, pitch: 1.02 };
+  return { rate: 1.02, pitch: i % 2 ? 1.06 : 1.03 };
+}
+
+export interface VoiceLike {
+  name: string;
+  lang: string;
+  localService: boolean;
+  default: boolean;
+}
+
+/** How good a voice is for a language: higher — better; below zero — not for it. */
+export function voiceScore(v: VoiceLike, lang: string): number {
+  const vl = v.lang.replace('_', '-').toLowerCase();
+  if (!vl.startsWith(lang.slice(0, 2).toLowerCase())) return -100;
+  return (
+    (/\b(natural|neural|premium|enhanced|online)\b/i.test(v.name) ? 8 : 0) +
+    (/siri/i.test(v.name) ? 7 : 0) +
+    (/^google\b/i.test(v.name) ? 5 : 0) +
+    (vl === lang.toLowerCase() ? 2 : 0) +
+    (v.default ? 1 : 0) +
+    (v.localService ? 0.5 : 0) -
+    (/compact|novelty|eloquence|bad news|bells|bubbles|cellos|whisper|zarvox|trinoids|organ|jester|superstar|wobble|albert|hysterical|boing|deranged|pipe organ|good news/i.test(v.name) ? 12 : 0)
+  );
+}
+
+/** The best voice of a language this device has (one that failed here — not again). */
+export function bestVoice<V extends VoiceLike>(all: readonly V[], lang: string, skip: ReadonlySet<string> = new Set()): V | undefined {
+  let best: V | undefined;
+  let top = -1;
+  for (const v of all) {
+    if (skip.has(v.name)) continue;
+    const s = voiceScore(v, lang);
+    if (s > top) {
+      top = s;
+      best = v;
+    }
+  }
+  return top >= 0 ? best : undefined;
+}
+
+const failed = new Set<string>();
+const voices = (): SpeechSynthesisVoice[] => (canSpeak() ? window.speechSynthesis.getVoices?.() ?? [] : []);
+
+/** The device's voices are known (Chrome tells them a moment after the page opens); at most `ms`. */
+export function voicesReady(ms = 1500): Promise<void> {
+  if (!canSpeak() || voices().length) return Promise.resolve();
+  const synth = window.speechSynthesis;
+  return new Promise((resolve) => {
+    let timer = 0;
+    const done = () => {
+      window.clearTimeout(timer);
+      synth.removeEventListener?.('voiceschanged', done);
+      resolve();
+    };
+    synth.addEventListener?.('voiceschanged', done);
+    timer = window.setTimeout(done, ms);
+  });
+}
+
+/* Every word said — whoever listens (a face's mouth). */
+const wordSubs = new Set<() => void>();
+export function onSpokenWord(f: () => void): () => void {
+  wordSubs.add(f);
+  return () => void wordSubs.delete(f);
 }
 
 let token = 0;
+/** No sentence started this long after the first was asked for — the phone would not speak (no tap woke it). */
+const BLOCKED_MS = 4000;
+
+export interface SpeakOptions {
+  fallback?: 'ru' | 'en';
+  /** The part being said (its id). */
+  onPart?: (id: string | undefined) => void;
+  /** Sound is coming out now (true) or has stopped (false). */
+  onVoice?: (on: boolean) => void;
+  /** All said (not when stopped). */
+  onEnd?: () => void;
+  /** Nothing came out — the phone would not speak. */
+  onBlocked?: () => void;
+}
 
 /**
- * Says the parts one after another; `onPart` — the part being said (its id), `onEnd` — all said (not when stopped). Returns the
- * stop. A new call stops the one before.
+ * Says the parts one after another, sentence by sentence; returns the stop. A new call stops the one before.
  */
-export function speakParts(parts: SpeakPart[], opts: { fallback?: 'ru' | 'en'; rate?: number; onPart?: (id: string | undefined) => void; onEnd?: () => void } = {}): () => void {
-  if (!canSpeak()) return () => undefined;
-  const synth = window.speechSynthesis;
-  const mine = ++token;
-  synth.cancel();
-  const said = parts.map((p) => ({ ...p, text: speechText(p.text) })).filter((p) => p.text);
-  if (!said.length) {
+export function speakParts(parts: SpeakPart[], opts: SpeakOptions = {}): () => void {
+  if (!canSpeak()) {
     opts.onEnd?.();
     return () => undefined;
   }
-  for (const [i, p] of said.entries()) {
-    const u = new SpeechSynthesisUtterance(p.text);
-    u.lang = speakLangOf(p.text, opts.fallback);
-    const voice = voiceFor(u.lang);
-    if (voice) u.voice = voice;
-    u.rate = opts.rate ?? 1;
-    u.onstart = () => {
-      if (mine === token) opts.onPart?.(p.id);
-    };
-    if (i === said.length - 1) {
-      const end = () => {
-        if (mine !== token) return;
-        token++;
-        opts.onEnd?.();
-      };
-      u.onend = end;
-      u.onerror = end;
-    }
-    synth.speak(u);
-  }
-  // Chrome lets the queue sleep while the page is quiet for long — a nudge keeps it going (harmless elsewhere)
-  if (synth.paused) synth.resume();
-  return () => {
+  const synth = window.speechSynthesis;
+  const mine = ++token;
+  synth.cancel();
+  const queue = parts.flatMap((p) => {
+    const lang = speakLangOf(p.text, opts.fallback);
+    const said = speechSentences(speechText(p.text, lang));
+    return said.map((text, i) => ({ id: p.id, text, lang, first: i === 0, ...prosodyOf(text, i, said.length) }));
+  });
+  let started = false;
+  let watch = 0;
+  const stop = () => {
+    window.clearTimeout(watch);
     if (mine !== token) return;
     token++;
     synth.cancel();
+    opts.onVoice?.(false);
   };
+  const next = (at: number, retry = false): void => {
+    if (mine !== token) return;
+    const s = queue[at];
+    if (!s) {
+      token++;
+      opts.onVoice?.(false);
+      opts.onEnd?.();
+      return;
+    }
+    const u = new SpeechSynthesisUtterance(s.text);
+    u.lang = s.lang;
+    const voice = bestVoice(voices(), s.lang, failed);
+    if (voice) {
+      u.voice = voice;
+      u.lang = voice.lang;
+    }
+    u.rate = s.rate;
+    u.pitch = s.pitch;
+    let over = false;
+    u.onstart = () => {
+      if (mine !== token) return;
+      started = true;
+      window.clearTimeout(watch);
+      opts.onVoice?.(true);
+      if (s.first) opts.onPart?.(s.id);
+    };
+    u.onboundary = (e) => {
+      if (mine === token && (!e.name || e.name === 'word')) wordSubs.forEach((f) => f());
+    };
+    u.onend = () => {
+      if (over) return;
+      over = true;
+      next(at + 1);
+    };
+    u.onerror = (e) => {
+      if (over) return;
+      over = true;
+      if (mine !== token || e.error === 'interrupted' || e.error === 'canceled') return;
+      // a voice that cannot speak here (a network one offline): the next best one says it
+      if (voice && !retry) {
+        failed.add(voice.name);
+        return next(at, true);
+      }
+      next(at + 1);
+    };
+    synth.speak(u);
+    // Chrome lets the queue sleep while the page is quiet for long — a nudge keeps it going (harmless elsewhere)
+    if (synth.paused) synth.resume();
+  };
+  next(0);
+  if (opts.onBlocked)
+    watch = window.setTimeout(() => {
+      if (mine !== token || started) return;
+      stop();
+      opts.onBlocked?.();
+    }, BLOCKED_MS);
+  return stop;
 }
 
 /** Whatever is being said — stopped (the screen that started it went away). */
@@ -104,84 +271,11 @@ export function stopSpeaking(): void {
   window.speechSynthesis.cancel();
 }
 
-/*
- * v1.78.1: the garage's AI says the briefing in Gemini's own voice — a WAV played by an audio element. iPhone plays a sound only
- * one a tap started: the tap plays a moment of quiet on the element (`wakeAudio`), the voice comes seconds later and plays on the
- * same element. The device's speech is woken in the same tap (`wakeSpeech`) — the words said by it when no voice came.
- */
-
-/** 0,1 s of quiet: an 8-bit WAV made here (nothing fetched). */
-function quietWav(): string {
-  const n = 800;
-  const b = new Uint8Array(44 + n);
-  const v = new DataView(b.buffer);
-  const put = (at: number, s: string) => [...s].forEach((c, i) => (b[at + i] = c.charCodeAt(0)));
-  put(0, 'RIFF');
-  v.setUint32(4, 36 + n, true);
-  put(8, 'WAVEfmt ');
-  v.setUint32(16, 16, true);
-  v.setUint16(20, 1, true);
-  v.setUint16(22, 1, true);
-  v.setUint32(24, 8000, true);
-  v.setUint32(28, 8000, true);
-  v.setUint16(32, 1, true);
-  v.setUint16(34, 8, true);
-  put(36, 'data');
-  v.setUint32(40, n, true);
-  b.fill(128, 44);
-  let s = '';
-  for (const x of b) s += String.fromCharCode(x);
-  return `data:audio/wav;base64,${btoa(s)}`;
-}
-
-let player: HTMLAudioElement | undefined;
-
-/** In the tap: the element the voice plays on later, allowed to play now. */
-export function wakeAudio(): HTMLAudioElement | undefined {
-  if (typeof Audio === 'undefined') return undefined;
-  player?.pause();
-  player = new Audio();
-  player.preload = 'auto';
-  player.src = quietWav();
-  void player.play().catch(() => undefined);
-  return player;
-}
-
-/** In the tap: the device's speech allowed to speak later (an utterance of nothing, heard by no one). */
+/** In a tap: the device's speech allowed to speak later (an utterance of nothing, heard by no one). */
 export function wakeSpeech(): void {
   if (!canSpeak()) return;
   const u = new SpeechSynthesisUtterance(' ');
   u.volume = 0;
   window.speechSynthesis.cancel();
   window.speechSynthesis.speak(u);
-}
-
-/**
- * The voice played on the woken element; `onEnd` — played to the end, `onFail` — it would not play (the words are said otherwise).
- * Returns the stop.
- */
-export function playAudio(el: HTMLAudioElement | undefined, audio: Blob, opts: { onEnd?: () => void; onFail?: () => void } = {}): () => void {
-  if (!el) {
-    opts.onFail?.();
-    return () => undefined;
-  }
-  const url = URL.createObjectURL(audio);
-  let over = false;
-  const done = (fn?: () => void) => {
-    if (over) return;
-    over = true;
-    el.onended = null;
-    el.onerror = null;
-    URL.revokeObjectURL(url);
-    fn?.();
-  };
-  el.onended = () => done(opts.onEnd);
-  el.onerror = () => done(opts.onFail);
-  el.src = url;
-  el.play().catch(() => done(opts.onFail));
-  return () => {
-    if (over) return;
-    el.pause();
-    done();
-  };
 }

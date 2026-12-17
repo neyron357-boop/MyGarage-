@@ -1,23 +1,25 @@
 import { ActionIcon, Button } from '@mantine/core';
-import { IconBell, IconCheck, IconChecklist, IconChevronRight, IconClockPause, IconEraser, IconPlayerStopFilled, IconPlus, IconVolume } from '@tabler/icons-react';
+import { IconBell, IconCheck, IconChecklist, IconChevronRight, IconClockPause, IconEraser, IconPlus } from '@tabler/icons-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { nowIso } from '../../domain/dates';
 import type { Lang } from '../../domain/types';
 import { oldTodos, restOf, sessionDeck, type ZamStory } from '../../domain/zam';
-import { aiOn } from '../../services/ai';
 import { lookAtZam, markTold, upNext, wordsOf, zamNow } from '../../services/zam';
 import { PageHeader, StickyBar, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { useAction, usePhone } from '../../ui/hooks';
-import { canSpeak } from '../../ui/speak';
-import { useStackBack } from '../../ui/stack';
+import { canSpeak, wakeSpeech } from '../../ui/speak';
+import { useScreen, useStackBack } from '../../ui/stack';
+import { zamVoiceOn } from '../../ui/zamAlive';
 import { canFinish, dropOld, useDayActions, type DayActions } from './actions';
 import { partOfDay, StoryCard } from './StoryCard';
 import { useZam } from './useZam';
-import { useZamVoice, type Telling } from './useZamVoice';
+import { useZamVoice, type Telling, type ZamScript } from './useZamVoice';
 import { ZamFace, type ZamMood } from './ZamFace';
+import { zamSound } from './zamSound';
+import type { ZamSound } from './zamSounds';
 
 const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** How long a story dealt with takes to leave. */
@@ -28,7 +30,12 @@ const LEAVE_MS = 190;
  * видеть огромный длинный список… виртуальный ассистент… объясняет мне коротко о самых важных вещах»): the things of the day and the
  * news as a few stories the assistant tells — who or which car, what is wanted, what to do, one main button. A phone: one story a
  * screen, turned by a swipe, the assistant above them; it has an end («Это всё главное»), what can wait stays behind one line.
- * A PC: the assistant at the left, the same stories side by side. «Рассказать» — it says them aloud, turning the pages itself.
+ * A PC: the assistant at the left, the same stories side by side.
+ *
+ * It speaks by itself (v1.92, замечание №81: «убери эту кнопку, озвучка автоматическим должна быть… без ИИ… живым»): the screen opened —
+ * a chirp, a greeting, the story in front, the next one… in the device's own best voice (useZamVoice.ts); a tap on its face — quiet,
+ * another — it speaks again. Its face chirps and burbles with its expressions (zamSounds.ts); a story put off or done — a sound of its
+ * own. «Оформление → Зам говорит сам · Звуки Зама» turn them off on a device.
  */
 export function ZamPage() {
   const { t, i18n } = useTranslation();
@@ -76,23 +83,53 @@ export function ZamPage() {
   const old = useMemo(() => (day ? oldTodos(day.todos, nowIso()) : []), [day]);
   const next = useMemo(() => (day ? upNext(day, deck, t, lang) : undefined), [day, deck, t, lang]);
 
-  // The voice: from the story in front; at the end — from the beginning.
+  const endWords = !deck.length && !done ? { head: t('zam.calmTitle'), say: next ? t('zam.endNext', next) : t('zam.calmSay') } : { head: t('zam.endTitle'), say: next ? t('zam.endNext', next) : t('zam.endNone') };
+
+  // The voice (v1.92): what it says — the deck as it is now, read when each story is said.
   const show = useRef<(i: number) => void>(() => undefined);
-  const texts = useCallback(() => {
-    const now = zamNow();
-    const list = (order.current ?? []).flatMap((k) => now.stories.filter((s) => s.key === k));
-    const said = now.day ? list.map((s) => wordsOf(s, now.day!, lang)).map((w) => `${w.head}. ${w.say}`) : [];
-    const hello = `${t(`zam.hello.${partOfDay()}`)}. ${said.length ? `${t('zam.main', { count: said.length })}. ` : ''}`;
-    if (!said.length) return [`${hello}${t('zam.calmSay')}`];
-    said[0] = hello + said[0];
-    return [...said, `${t('zam.endTitle')}.`];
-  }, [lang, t]);
-  const voice = useZamVoice(texts, lang, (i) => show.current(i));
-  const talking = voice.at !== null;
-  const tell = () => {
-    if (talking) return voice.stop();
-    haptic('light');
-    voice.start(at >= deck.length ? 0 : at);
+  const said = useRef({ deck, words, end: endWords });
+  said.current = { deck, words, end: endWords };
+  const script = useCallback((): ZamScript => {
+    const { deck: d, words: w, end } = said.current;
+    return {
+      hello: sentence(t(`zam.hello.${partOfDay()}`), d.length ? t('zam.main', { count: d.length }) : ''),
+      stories: d.map((s, i) => ({ key: s.key, text: sentence(w[i]?.head ?? '', w[i]?.say ?? '') })),
+      end: sentence(end.head, end.say),
+    };
+  }, [t]);
+  const voice = useZamVoice(script, lang, (i) => show.current(i));
+
+  // What is in front: a phone — the story turned to; a PC — the one being said. The session follows it (a story swiped to, or the one
+  // that came in place of a story dealt with, is said — and from then on it waits on the story in front, the person leads).
+  const frontAt = phone ? at : Math.min(voice.at ?? 0, deck.length);
+  const frontKey = deck[frontAt]?.key ?? 'end';
+  useEffect(() => {
+    if (!voice.active || !z.ready || voice.saying() === frontKey) return;
+    voice.sayAt(frontAt);
+  }, [frontKey, voice.active]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Opened — it speaks by itself, once (its day read anew first); its voice off on this device — only its chirp.
+  const screen = useScreen();
+  const greeted = useRef(false);
+  useEffect(() => {
+    if (greeted.current || !z.ready || !read || !day || (screen && !screen.front())) return;
+    greeted.current = true;
+    if (zamVoiceOn() && canSpeak()) voice.begin(frontAt, { hello: true });
+    else zamSound('hello');
+  }, [z.ready, read, day]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Its face tapped: quiet; tapped again — it speaks from the story in front (the speech woken in this very tap — a phone wants it so).
+  const [poke, setPoke] = useState(0);
+  const tapFace = () => {
+    setPoke((n) => n + 1);
+    if (voice.active) {
+      voice.stop();
+      zamSound('hush');
+      return;
+    }
+    wakeSpeech();
+    if (canSpeak()) voice.begin(frontAt);
+    else zamSound('giggle');
   };
 
   // A story turned to: the assistant moves its mouth a moment, as one who says it.
@@ -104,14 +141,15 @@ export function ZamPage() {
     return () => window.clearTimeout(timer);
   }, [z.ready, story?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const mood: ZamMood = voice.preparing || !z.ready ? 'think' : !story ? (done || deck.length ? 'happy' : 'sleep') : story.late ? 'alert' : 'calm';
-  const face = { mood, talking: (talking && !voice.preparing) || (murmur && !!story) };
+  const mood: ZamMood = !z.ready ? 'think' : !story ? (done || deck.length ? 'happy' : 'sleep') : story.late ? 'alert' : 'calm';
+  const face = { mood, talking: voice.talking || (murmur && !!story), poke, onTap: tapFace, label: t('zam.voice'), active: voice.active };
 
   // A story leaves with a short move, then what it does is done.
   const [leaving, setLeaving] = useState<string>();
-  const leave = (s: ZamStory, f: () => void) => {
+  const leave = (s: ZamStory, f: () => void, sound?: ZamSound) => {
     if (leaving) return;
-    if (talking) voice.stop();
+    if (voice.active) voice.hush();
+    if (sound) zamSound(sound);
     if (still()) return f();
     setLeaving(s.key);
     window.setTimeout(() => {
@@ -130,12 +168,6 @@ export function ZamPage() {
       undoToast(t('zam.oldDone', { count: n }), t('common.undo'), back);
     });
 
-  const pill = (canSpeak() || aiOn()) && z.ready && (
-    <button type="button" className="zam-tell" onClick={tell} aria-pressed={talking} aria-busy={voice.preparing || undefined} data-repeat data-zam-tell>
-      {talking ? <IconPlayerStopFilled size={15} aria-hidden /> : <IconVolume size={18} stroke={2} aria-hidden />}
-      {t(talking ? 'zam.stop' : 'zam.tell')}
-    </button>
-  );
   const after = (
     <div className="zam-after">
       {rest > 0 && (
@@ -153,8 +185,6 @@ export function ZamPage() {
       </AfterRow>
     </div>
   );
-  const endWords = !deck.length && !done ? { head: t('zam.calmTitle'), say: next ? t('zam.endNext', next) : t('zam.calmSay') } : { head: t('zam.endTitle'), say: next ? t('zam.endNext', next) : t('zam.endNone') };
-
   if (!phone)
     return (
       <DeskZam
@@ -162,7 +192,6 @@ export function ZamPage() {
         hello={t(`zam.hello.${partOfDay()}`)}
         count={!z.ready ? t('zam.looking') : deck.length ? t('zam.main', { count: deck.length }) : endWords.head}
         note={z.ready && !deck.length ? endWords.say : undefined}
-        pill={pill}
         after={after}
         deck={deck}
         words={words}
@@ -179,7 +208,6 @@ export function ZamPage() {
       face={face}
       hello={t(`zam.hello.${partOfDay()}`)}
       count={!z.ready ? t('zam.looking') : deck.length ? t('zam.main', { count: deck.length + done }) : endWords.head}
-      pill={pill}
       after={after}
       end={endWords}
       deck={deck}
@@ -211,18 +239,42 @@ function AfterRow({ icon, children, note, onClick, route, data }: { icon: ReactN
   );
 }
 
+/** Two pieces said as one: «Добрый вечер. Главное сейчас — 3 дела.» (no full stop after a question or an exclamation). */
+function sentence(a: string, b: string): string {
+  const head = a.trim();
+  if (!b.trim()) return head;
+  return `${head}${/[.!?…:]$/.test(head) ? '' : '.'} ${b.trim()}`;
+}
+
+interface Face {
+  mood: ZamMood;
+  talking: boolean;
+  poke: number;
+  onTap: () => void;
+  label: string;
+  active: boolean;
+}
+
+/** Its face — a tap: quiet, or speak. */
+function FaceButton({ face, size }: { face: Face; size: number }) {
+  return (
+    <button type="button" className="zam-face-btn" onClick={face.onTap} aria-label={face.label} aria-pressed={face.active} data-repeat data-zam-face>
+      <ZamFace size={size} mood={face.mood} talking={face.talking} poke={face.poke} />
+    </button>
+  );
+}
+
 interface Shared {
-  face: { mood: ZamMood; talking: boolean };
+  face: Face;
   hello: string;
   count: string;
-  pill: ReactNode;
   after: ReactNode;
   deck: ZamStory[];
   words: { head: string; say: string }[];
   z: ReturnType<typeof useZam>;
   act: DayActions;
   leaving?: string;
-  leave: (s: ZamStory, f: () => void) => void;
+  leave: (s: ZamStory, f: () => void, sound?: ZamSound) => void;
   show: React.MutableRefObject<(i: number) => void>;
 }
 
@@ -233,15 +285,15 @@ function StoryButtons({ s, act, leave, desk }: { s: ZamStory; act: DayActions; l
   const tick = canFinish(s) && !main.ends;
   return (
     <div className="zam-acts" data-zam-acts={s.key}>
-      <Button variant="default" onClick={() => leave(s, () => act.later(s))} leftSection={<IconClockPause size={desk ? 17 : 20} stroke={1.9} />} data-zam-later>
+      <Button variant="default" onClick={() => leave(s, () => act.later(s), 'later')} leftSection={<IconClockPause size={desk ? 17 : 20} stroke={1.9} />} data-zam-later>
         {t('zam.later')}
       </Button>
       {tick && (
-        <ActionIcon variant="default" size={desk ? 34 : 52} radius="xl" aria-label={t('zam.done')} onClick={() => leave(s, () => act.finish(s))} data-zam-done>
+        <ActionIcon variant="default" size={desk ? 34 : 52} radius="xl" aria-label={t('zam.done')} onClick={() => leave(s, () => act.finish(s), 'done')} data-zam-done>
           <IconCheck size={desk ? 18 : 24} stroke={2.2} />
         </ActionIcon>
       )}
-      <Button className="zam-main" loading={act.busy && s.key === 'debts'} onClick={() => (main.ends ? leave(s, main.run) : main.run())} data-zam-main>
+      <Button className="zam-main" loading={act.busy && s.key === 'debts'} onClick={() => (main.ends ? leave(s, main.run, 'done') : main.run())} data-zam-main>
         {main.label}
       </Button>
     </div>
@@ -250,7 +302,7 @@ function StoryButtons({ s, act, leave, desk }: { s: ZamStory; act: DayActions; l
 
 /* ---------- A phone: one story a screen ---------- */
 
-function PhoneZam({ face, hello, count, pill, after, end, deck, done, words, z, act, at, setAt, leaving, leave, show }: Shared & { end: { head: string; say: string }; done: number; at: number; setAt: (i: number) => void }) {
+function PhoneZam({ face, hello, count, after, end, deck, done, words, z, act, at, setAt, leaving, leave, show }: Shared & { end: { head: string; say: string }; done: number; at: number; setAt: (i: number) => void }) {
   const { t } = useTranslation();
   const back = useStackBack();
   const pager = useRef<HTMLDivElement>(null);
@@ -286,7 +338,7 @@ function PhoneZam({ face, hello, count, pill, after, end, deck, done, words, z, 
   const total = deck.length + done;
   return (
     <>
-      <PageHeader back backLabel={t('common.close')} title={t('zam.title')} right={pill} />
+      <PageHeader back backLabel={t('common.close')} title={t('zam.title')} />
       <div className="zam" data-zam data-own-swipe>
         {total > 0 && (
           <div className="zam-segs" role="img" aria-label={t('zam.of', { n: Math.min(total, done + at + 1), count: total })}>
@@ -296,7 +348,7 @@ function PhoneZam({ face, hello, count, pill, after, end, deck, done, words, z, 
           </div>
         )}
         <div className="zam-top">
-          <ZamFace size={72} mood={face.mood} talking={face.talking} />
+          <FaceButton face={face} size={72} />
           <div className="zam-top-body">
             <div className="zam-hello">{hello}</div>
             <div className="zam-count" aria-live="polite">
@@ -340,7 +392,7 @@ function PhoneZam({ face, hello, count, pill, after, end, deck, done, words, z, 
 
 /* ---------- A PC: the assistant and all its stories ---------- */
 
-function DeskZam({ face, hello, count, note, pill, after, deck, words, z, act, leaving, leave, voice, show }: Shared & { note?: string; voice: Telling }) {
+function DeskZam({ face, hello, count, note, after, deck, words, z, act, leaving, leave, voice, show }: Shared & { note?: string; voice: Telling }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const grid = useRef<HTMLDivElement>(null);
@@ -378,13 +430,12 @@ function DeskZam({ face, hello, count, note, pill, after, deck, words, z, act, l
       />
       <div className="zam-desk" data-zam>
         <aside className="zam-desk-side">
-          <ZamFace size={112} mood={face.mood} talking={face.talking} />
+          <FaceButton face={face} size={112} />
           <div className="zam-hello">{hello}</div>
           <div className="zam-count" aria-live="polite">
             {count}
           </div>
           {note && <p className="zam-text">{note}</p>}
-          {pill}
           {after}
         </aside>
         <div className="zam-grid" ref={grid} data-one={deck.length === 1 || undefined}>
@@ -393,7 +444,7 @@ function DeskZam({ face, hello, count, note, pill, after, deck, words, z, act, l
               <div key={c} className="zam-col">
                 {deck.map((s, i) =>
                   place.current.at.get(s.key) === c ? (
-                    <section key={s.key} className="zam-page" data-n={i} data-leaving={leaving === s.key || undefined} data-speaking={voice.at === i || undefined}>
+                    <section key={s.key} className="zam-page" data-n={i} data-leaving={leaving === s.key || undefined} data-speaking={(voice.active && voice.at === i) || undefined}>
                       <StoryCard s={s} words={words[i]} day={z.day!} act={act} />
                       <StoryButtons s={s} act={act} leave={leave} desk />
                     </section>
