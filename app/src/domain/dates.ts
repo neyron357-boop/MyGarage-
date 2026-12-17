@@ -13,6 +13,11 @@ export function nowIso(): string {
   return new Date(lastNow).toISOString();
 }
 
+/** Tests only: forget the last moment given — a test may start its day earlier than the one before it ended. */
+export function forgetLastNow(): void {
+  lastNow = 0;
+}
+
 /**
  * Demo data only: run `fn` as if the current time were `at`, so sample jobs get realistic history
  * (sent three hours ago, closed last week). Normal work never shifts the clock.

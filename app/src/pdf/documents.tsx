@@ -23,6 +23,8 @@ import { loadOrderBundle } from '../services/orders';
 import { getSettings } from '../services/settings';
 import tinosBold from './fonts/Tinos-Bold.ttf?url';
 import tinosRegular from './fonts/Tinos-Regular.ttf?url';
+import notoBold from './fonts/NotoSans-Bold.ttf?url';
+import notoRegular from './fonts/NotoSans-Regular.ttf?url';
 import arabicBold from './fonts/MarkaziText-Bold.ttf?url';
 import arabicRegular from './fonts/MarkaziText-Regular.ttf?url';
 import { aed, AR_LABEL, BiLine, BlockLabel, Codes, COLOR, GarageFooter, GarageHeader, ItemsTable, PaidStamp, Sheet, SheetRunContext, Signatures, TitleBar, Totals, useAir, type DocRow, type Fit, type SheetRun } from './garage';
@@ -112,17 +114,21 @@ function Parties({ customer, vehicle, order, lang }: { customer: Customer; vehic
 let queue: Promise<unknown> = Promise.resolve();
 let fontSeq = 0;
 
+/** The face a document is set in: Times like the garage's own papers, or a sans for the owner's reports (v1.90, the day report). */
+export type DocFace = 'serif' | 'sans';
+
 /**
  * Each document gets its own freshly registered font family: reusing one font object between
  * documents makes react-pdf drop glyphs that an earlier document already used ("AED" became "ED").
  * Rendering is serialized so documents never share a font object.
  */
-function draw(build: (fontFamily: string) => ReactNode, sheets: SheetRun): Promise<Blob> {
+function draw(build: (fontFamily: string) => ReactNode, sheets: SheetRun, face: DocFace = 'serif'): Promise<Blob> {
   fontSeq += 1;
   // Times-like text (Tinos) with Arabic (Markazi Text) as the fallback for Arabic letters.
-  const latin = `Tinos${fontSeq}`;
+  const latin = `${face === 'sans' ? 'Sans' : 'Tinos'}${fontSeq}`;
   const arabic = `Arabic${fontSeq}`;
-  Font.register({ family: latin, fonts: [{ src: tinosRegular }, { src: tinosBold, fontWeight: 'bold' }] });
+  // v1.90: the owner's reports in Noto Sans (latin and cyrillic, SIL OFL — fonts/NotoSans-OFL.txt).
+  Font.register({ family: latin, fonts: face === 'sans' ? [{ src: notoRegular }, { src: notoBold, fontWeight: 'bold' }] : [{ src: tinosRegular }, { src: tinosBold, fontWeight: 'bold' }] });
   Font.register({ family: arabic, fonts: [{ src: arabicRegular }, { src: arabicBold, fontWeight: 'bold' }] });
   return pdf((<SheetRunContext.Provider value={sheets}>{build([latin, arabic] as unknown as string)}</SheetRunContext.Provider>) as React.ReactElement).toBlob();
 }
@@ -161,10 +167,10 @@ function pageOnly(doc: ReactNode, id: string): { doc: ReactNode; whole: boolean 
  * more with it so (a document of that page alone — the page as drawn alone); one that
  * is not one sheet even at fit 2, took three sheets or has more lines than ever fit stays as designed (its sheets, broken well).
  */
-function render(build: (fontFamily: string) => ReactNode): Promise<Blob> {
+function render(build: (fontFamily: string) => ReactNode, face: DocFace = 'serif'): Promise<Blob> {
   const run = queue.then(async () => {
     const took = new Map<string, { sheets: number; lines: number }>();
-    const first = await draw(build, { fit: () => 0, took: (id, sheets, lines) => took.set(id, { sheets, lines }) });
+    const first = await draw(build, { fit: () => 0, took: (id, sheets, lines) => took.set(id, { sheets, lines }) }, face);
     const fits = new Map<string, Fit>();
     let last: { blob: Blob; whole: boolean } | undefined;
     for (const [id, { sheets, lines }] of took) {
@@ -179,6 +185,7 @@ function render(build: (fontFamily: string) => ReactNode): Promise<Blob> {
             return only ? only.doc : build(fam);
           },
           { fit: (k) => (k === id ? fit : 0), took: (k, s) => k === id && (n = s) },
+          face,
         );
         if (n === 1) {
           fits.set(id, fit);
@@ -190,7 +197,7 @@ function render(build: (fontFamily: string) => ReactNode): Promise<Blob> {
     if (!fits.size) return first;
     // A document of that one page only is the page as just drawn.
     if (fits.size === 1 && last?.whole) return last.blob;
-    return draw(build, { fit: (id) => fits.get(id) ?? 0, took: () => undefined });
+    return draw(build, { fit: (id) => fits.get(id) ?? 0, took: () => undefined }, face);
   });
   queue = run.catch(() => undefined);
   return run;

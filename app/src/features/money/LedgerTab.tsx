@@ -1,5 +1,6 @@
 import { ActionIcon, Box, Button, Group, Modal, Stack, Text, TextInput, ThemeIcon, UnstyledButton } from '@mantine/core';
 import { BossSend } from './BossSend';
+import { DayReportButton } from './DayReport';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { IconArrowDownLeft, IconArrowUpRight, IconBook2, IconCash, IconCheck, IconCreditCard, IconLock, IconPaperclip, IconPencil, IconPlus, IconReceipt, IconTrash, IconUserDollar } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -701,6 +702,8 @@ export function LedgerTab() {
             {t('ledger.out')}
           </Button>
         </Group>
+        {/* v1.90: the day's money for the owner — a PDF and its message. */}
+        <DayReportButton />
       </Stack>
 
       {/* One row of filters — income or expenses, cash or card (a second tap takes one off) — and the search. */}

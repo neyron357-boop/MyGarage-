@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import type { PartAsk } from '../domain/types';
+import type { Lang, PartAsk } from '../domain/types';
 import type { TodaySend } from './todayBatch';
 import { SyncError } from './sync/api';
 import { askToSend } from './waConfirm';
@@ -29,7 +29,7 @@ export interface OutPart {
   /** v1.19.3: a recording as WhatsApp's own voice message. */
   voice?: boolean;
   /** v1.18.7 (Е14): how the app makes this PDF again — kept without its bytes when room is short (services/waRemake.ts). */
-  remake?: { kind: 'invoice' | 'version' | 'quote' | 'statement' | 'expense'; id: string };
+  remake?: { kind: 'invoice' | 'version' | 'quote' | 'statement' | 'expense' | 'day'; id: string; /** v1.90: the day report's language (the owner's). */ lang?: Lang };
   /** v1.18.7 (Е14): its bytes were not kept and cannot be made again — said on the card, not sent without it. */
   lost?: boolean;
 }

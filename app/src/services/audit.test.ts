@@ -10,7 +10,8 @@ import { orderFromSupplier } from './supplierOrder';
 import { saveWaAuto, sendAsked } from './waAuto';
 import { waAsks } from './waConfirm';
 import type { OutItem } from './waOutbox';
-import { dayFacts, sendDailySummary } from './dailySummary';
+import { sendDailySummary } from './dailySummary';
+import { loadDay } from './dayReport';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
 import { setAiTransport } from './ai';
@@ -183,9 +184,9 @@ describe('the owner’s summary of the day', () => {
   it('made of the day’s own numbers; to the boss’s chat through «Проверить и отправить»; not without a boss chat', async () => {
     const { o } = await job();
     await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'OIL CHANGE', qty: 1, unitPriceFils: 10000 });
-    const f = await dayFacts();
-    expect(f.carsIn).toBe(1);
-    expect(f.onBoard).toBe(1);
+    const f = (await loadDay()).r;
+    expect(f.cars.in).toBe(1);
+    expect(f.cars.here).toBe(1);
     expect(await sendDailySummary()).toBe(false);
     await saveWaAuto('boss', { to: { chat: '971500000099@c.us', name: 'Boss' } });
     setWaTransport(async (path: string) => {
@@ -198,6 +199,8 @@ describe('the owner’s summary of the day', () => {
     const asks = waAsks();
     expect(asks.at(-1)!.item.key).toMatch(/^boss:daily:\d{4}-\d{2}-\d{2}$/);
     expect(asks.at(-1)!.item.parts[0].text).toContain('🚗');
+    // v1.90: the day report's PDF with it, made when it goes (the books as they are then).
+    expect(asks.at(-1)!.item.parts[1]).toMatchObject({ mime: 'application/pdf', doc: true, remake: { kind: 'day', lang: 'en' } });
     setWaTransport(undefined);
   });
 });

@@ -37,6 +37,7 @@ import { hintNavigation } from '../../ui/stack';
 import { useTabSwipe } from '../../ui/tabSwipe';
 import { useTabScroll } from '../../ui/tabScroll';
 import { DebtsOverview } from './Debts';
+import { DayReportButton } from './DayReport';
 import { EntryDetails, LedgerTab, useCategoryLabel } from './LedgerTab';
 import { haptic } from '../../ui/haptics';
 import { EntrySheet, PURSE_ICON, wayLabel } from './MoneyEntry';
@@ -150,6 +151,8 @@ function CashTab() {
           <Button fullWidth variant="light" onClick={openMove}>
             {t('cash.addMovement')}
           </Button>
+          {/* v1.90: after the count — the day's money for the owner. */}
+          <DayReportButton plain />
         </Stack>
         {st.lastClosing && (
           <Text size="xs" c="dimmed" mt="sm">

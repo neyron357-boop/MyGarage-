@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { askToSend, editAsk, forgetAsks, useWaAsks, type WaAsk } from '../../services/waConfirm';
 import { sendAsked } from '../../services/waAuto';
 import type { OutItem, OutPart } from '../../services/waOutbox';
+import { remakeParts } from '../../services/waRemake';
 import { MediaImage, undoToast } from '../../ui/components';
 import { showPdf } from '../../ui/PdfViewer';
 import { haptic } from '../../ui/haptics';
@@ -185,7 +186,7 @@ function Ask({ ask, busy, small, onSend, onDrop }: { ask: WaAsk; busy: boolean; 
             </Text>
           ) : p.data || p.remake ? (
             // A PDF is looked at before it goes (v0.90): a tap — the app's own viewer.
-            <button key={i} type="button" className="wa-ask-file" data-wa-ask-file onClick={() => isPdf(p) && showPdf(pdfOf(p), p.name?.replace(PDF_EXT, ''))} disabled={!isPdf(p)}>
+            <button key={i} type="button" className="wa-ask-file" data-wa-ask-file onClick={() => isPdf(p) && showPdf(p.data ? pdfOf(p) : remakeParts([p]).then(([q]) => (q?.data ? pdfOf(q) : undefined)), p.name?.replace(PDF_EXT, ''))} disabled={!isPdf(p)}>
               <IconFileTypePdf size={20} />
               <Text size="sm" truncate>
                 {p.name || t('wa.confirm.file')}
