@@ -155,7 +155,7 @@ describe('v1.45: a job’s groups of lines', () => {
     expect(groupsToSend(order, await lines(o.id), 'en')).toEqual([]);
     const copy = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'CV JOINT AFTERMARKET', group: g2.id });
     let out = groupsToSend(order, await lines(o.id), 'en');
-    expect(out.map((g) => g.name)).toEqual(['Group 1', 'Group 2']);
+    expect(out.map((g) => g.name)).toEqual(['Main works', 'Group 2']);
     expect(unpricedIn(out)).toBe(1);
     await db.items.update(copy.id, { unitPriceFils: 30000 });
     out = groupsToSend(order, await lines(o.id), 'en');

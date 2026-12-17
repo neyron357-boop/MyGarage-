@@ -13,12 +13,12 @@ export const ru = {
     // v1.19.7
     uiSound: 'Звуки интерфейса',
     // v1.62: the talk recorded while «Добавить позицию» is open — this device.
-    linesRec: 'Запись при добавлении позиций',
     // v1.84: «Зам»'s face alive — this device.
     zamAlive: 'Мимика Зама',
     // v1.92: its droid sounds; it speaks by itself when its screen opens — this device.
     zamSound: 'Звуки Зама',
     zamVoice: 'Зам говорит сам',
+    quickReplies: 'Быстрые ответы в WhatsApp',
     hapticsNeedsIos: 'Отклик на нажатия в веб-приложениях iPhone работает с iOS 18 (у вас iOS {{version}}).',
   },
   lang: { ru: 'Русский', en: 'English' },
@@ -628,7 +628,7 @@ export const ru = {
   },
   payShot: { transfer: 'Перевод', card: 'Карта', record: 'Записать', onShot: 'на скриншоте {{sum}}', saved: 'Оплата записана' },
   buy: { title: 'Заказать', supplier: 'Поставщик', none: 'Нет деталей с ценами поставщиков', when: 'Когда', go: 'Заказать · {{n}}', whens: {  }, kind: {  } },
-  qa: { title: 'Добавить', addedN: 'Добавлено · {{n}}', undo: 'Убрать {{name}}', addTyped: 'Добавить «{{name}}»', add: 'Добавить', labor: 'Работа', kind: 'Что добавить', auto: 'Авто', autoPlaceholder: 'Запчасть, работа или услуга', fixed: 'исправлено', templates: 'Шаблоны', together: 'Часто вместе', voice: 'Надиктовать', stop: 'Готово', listening: 'Говорите… {{time}}', hearing: 'ИИ слушает…', voiceNone: 'Не расслышал — скажите ещё раз', have: '✓ уже есть', recording: 'Идёт запись разговора' },
+  qa: { title: 'Добавить', addedN: 'Добавлено · {{n}}', undo: 'Убрать {{name}}', addTyped: 'Добавить «{{name}}»', add: 'Добавить', labor: 'Работа', kind: 'Что добавить', auto: 'Авто', autoPlaceholder: 'Запчасть, работа или услуга', fixed: 'исправлено', templates: 'Шаблоны', together: 'Часто вместе', voice: 'Надиктовать', stop: 'Готово', listening: 'Говорите… {{time}}', hearing: 'ИИ слушает…', voiceNone: 'Не расслышал — скажите ещё раз', have: '✓ уже есть', recording: 'Идёт запись разговора', rec: 'Запись', recStart: 'Записать разговор', recStop: 'Остановить запись', micNo: 'Нет доступа к микрофону' },
   price: { add: 'Добавить цену', word: 'Цена', cost: 'Закупка', sell: 'Цена клиенту', withVat: 'с VAT', noCarN: 'Без машины · {{n}}', grossEach: 'за шт. · с VAT', isGross: '= {{sum}} с VAT за шт.', markupChip: '+{{n}} %', round: 'Округлить' },
   // v0.82: скидка строки; лист «Поставщики» заказа.
   lineOff: { title: 'Скидка', amount: 'Сумма', amountLabel: 'Скидка, AED', none: 'нет' },
@@ -1599,6 +1599,8 @@ export const ru = {
     copyLines: 'Скопировать запчасти',
     /** The copy's tile, under its symbol (v0.57). */
     copiedLines: 'Запчасти скопированы',
+    copyPrompt: 'Промпт для ИИ-агента: каталоги, OEM номера, схемы',
+    copiedPrompt: 'Промпт для ИИ-агента скопирован — вставьте его в ИИ-агента',
     // v0.70: только VIN, одним касанием.
     copyVin: 'Скопировать VIN',
     vinCopied: 'VIN скопирован',
@@ -1623,7 +1625,7 @@ export const ru = {
     monthLocked: 'Месяц закрыт · {{month}}',
     changePrice: 'Изменить цену',
     accept: 'Принять',
-    more: { groups: 'Группы клиенту', statement: 'Выписка', quote: 'Смета', invoice: 'Инвойс', prepay: 'Предоплата', refund: 'Возврат', refuse: 'Отказ', customer: 'Клиент', car: 'Машина', claim: 'Гарантия', select: 'Выбрать', toBin: 'В корзину', amend: 'Изменить', scanner: 'Сканер', remove: 'Удалить', report: 'Отчёт', due: 'Срок', day: 'День', owner: 'Владельцу', driver: 'Водитель', bin: 'Корзина', remind: 'Напоминание', quiet: 'Тихо', lock: 'Клиенту', loud: 'Напоминать', whatsapp: 'Чат', toWork: 'В группу', toClient: 'Группе клиента', copy: 'Дублировать', carPage: 'Страница авто' },
+    more: { groups: 'Группы клиенту', statement: 'Выписка', quote: 'Смета', invoice: 'Инвойс', prepay: 'Предоплата', refund: 'Возврат', refuse: 'Отказ', customer: 'Клиент', car: 'Машина', claim: 'Гарантия', select: 'Выбрать', toBin: 'В корзину', amend: 'Изменить', scanner: 'Сканер', remove: 'Удалить', report: 'Отчёт', due: 'Срок', day: 'День', owner: 'Владельцу', driver: 'Водитель', bin: 'Корзина', remind: 'Напоминание', quiet: 'Тихо', lock: 'Блокировка', unlock: 'Разблокировать', show: 'Клиенту', loud: 'Напоминать', whatsapp: 'Чат', toWork: 'В группу', toClient: 'Группе клиента', copy: 'Дублировать', carPage: 'Страница авто' },
     // v0.68: корзина заказа — удалённые и снятые строки, вернуть одним касанием.
     bin: { title: 'Корзина', deleted: 'Удалена', cancelled: 'Снята', declined: 'Отказ', restore: 'Вернуть', restoreAll: 'Вернуть все · {{n}}', restored_one: 'Возвращена {{count}} строка', restored_few: 'Возвращены {{count}} строки', restored_many: 'Возвращено {{count}} строк', restored_other: 'Возвращено {{count}} строк', empty: 'Пусто' },
     partPhoto: 'Фото запчасти',
@@ -2149,10 +2151,17 @@ export const ru = {
       history: 'инвойсы до приложения {{sum}}',
       owedTo: 'кому — {{name}}',
       creditLeft: 'ещё должны {{sum}}',
+      // v1.93: долг, взятый и погашенный в один день.
+      creditToday: 'Взято {{taken}} · погашено сегодня {{paid}} · остаток {{left}}',
+      creditPaid: 'Погашено сегодня',
+      paysToday: 'Погашение долга, взятого сегодня',
+      takenLeft: 'Остаток долгов, взятых сегодня',
+      takenAllPaid: 'Остаток долгов, взятых сегодня, — погашено',
+      newDebtBack: 'Выдана в долг и оплачена сегодня: {{who}}',
       unsigned: 'Наличные выданы без его подписи',
       details: 'Подробности',
       jobsTitle: 'Инвойсы и выданные машины',
-      how: { paid: 'Оплачен', debt: 'В долг', debtTill: 'В долг до {{day}}', waived: 'Без оплаты', owner: 'Оплата у главного', waiting: 'Машина здесь, не оплачен', credited: 'Инвойс отменён' },
+      how: { paid: 'Оплачен', debt: 'В долг', debtTill: 'В долг до {{day}}', waived: 'Без оплаты', owner: 'Оплата у главного', waiting: 'Машина здесь, не оплачен', credited: 'Инвойс отменён', debtBack: 'В долг · оплачено сегодня' },
       debtsTitle: 'Долги',
       owedUs: 'Нам должны клиенты',
       clients_one: '{{count}} клиент',
@@ -2189,6 +2198,9 @@ export const ru = {
       way: { card: '💳 Карта', transfer: '🏦 Перевод', cheque: '🧾 Чек', outside: '👤 Владелец напрямую' },
       total: 'Пришло {{in}} · Ушло {{out}}',
       more: 'Все деньги дня и чеки — в PDF.',
+      // v1.93: что взято в долг сегодня и сколько из этого погашено сегодня.
+      credit: '🧾 В долг сегодня {{taken}} · погашено {{paid}} · остаток {{left}}',
+      creditDone: '🧾 В долг сегодня {{taken}} · погашено в тот же день ✅',
     },
   },
   report: {
@@ -2302,6 +2314,16 @@ export const ru = {
     tab: { business: 'Мастерская', rules: 'Правила', texts: 'Тексты', staff: 'Сотрудники', prices: 'Шаблоны', labour: 'Оплата труда', lists: 'Списки', services: 'Услуги', categories: 'Категории', data: 'Данные' },
     name: 'Название',
     maps: 'Ссылка Google Maps (для отзывов)',
+    place: {
+      title: 'Как нас найти',
+      hint: 'Отправляется командой «/» в любом чате WhatsApp: точка мастерской на карте, ориентиры и фото — где бы ни был телефон.',
+      point: 'Точка на карте',
+      bad: 'Два числа: широта и долгота',
+      fromLink: 'Из ссылки',
+      landmarks: 'Ориентиры',
+      photo: 'Фото мастерской',
+      photoAgain: 'Другое фото',
+    },
     bank: 'Банковские реквизиты',
     logo: 'Загрузить логотип',
     vatRate: 'Ставка VAT',
@@ -2869,6 +2891,19 @@ export const ru = {
     pickText: 'Выбрать текст',
     copyPart: 'Скопировать выделенное',
     react: 'Реакция',
+    reactors: {
+      title_one: 'Реакции · {{count}}',
+      title_few: 'Реакции · {{count}}',
+      title_many: 'Реакции · {{count}}',
+      title_other: 'Реакции · {{count}}',
+      all: 'Все',
+      you: 'Вы',
+      takeBack: 'Нажмите, чтобы убрать',
+      others_one: 'Ещё {{count}} человек',
+      others_few: 'Ещё {{count}} человека',
+      others_many: 'Ещё {{count}} человек',
+      others_other: 'Ещё {{count}} человека',
+    },
     edited: 'изменено',
     edit: { action: 'Изменить', title: 'Изменение сообщения', save: 'Сохранить', late: 'Изменить уже нельзя — прошло 15 минут' },
     select: { action: 'Выбрать', n_one: 'Выбрано: {{count}}', n_few: 'Выбрано: {{count}}', n_many: 'Выбрано: {{count}}', n_other: 'Выбрано: {{count}}' },
@@ -3089,6 +3124,22 @@ export const ru = {
     archive: 'Архив',
     draft: 'Черновик:',
     found: 'Сообщения',
+    foundPeople: 'Контакты без чата',
+    quickReplies: { title: 'Быстрые ответы', tip: 'Нажмите — отправить. Правая кнопка — в поле, изменить', off: 'Скрыть быстрые ответы' },
+    slash: { title: 'Команды', place: 'Локация мастерской', placeSub: 'Фото, адрес, ориентиры и карты' },
+    place: {
+      sheet: 'Локация → {{name}}',
+      none: 'Место мастерской не указано',
+      toSettings: 'Указать в настройках',
+      lang: 'Язык сообщения',
+      words: 'Текст сообщения',
+      withPhoto: 'С фото мастерской',
+      withPin: 'Точка на карте WhatsApp',
+      send: 'Отправить',
+      title: 'Наш адрес',
+      landmarks: 'Ориентиры',
+      phone: 'Телефон',
+    },
     menu: { pin: 'Закрепить', unpin: 'Открепить', mute: 'Без звука', unmute: 'Со звуком', archive: 'В архив', unarchive: 'Из архива', archived: 'В архиве', unarchived: 'Вернули из архива', pins: 'В WhatsApp закрепить можно не больше трёх чатов', failed: 'Не вышло — WhatsApp не ответил' },
     // v1.58.1 (аудит WhatsApp на ПК, пакет 4): шапка чата и панель справа.
     pane: {
@@ -3437,6 +3488,8 @@ export const ru = {
     obd: 'Отчёт сканера',
     archived: 'Убран в архив',
     unarchived: 'Возвращён из архива',
+    locked: 'Заказ заблокирован',
+    unlocked: 'Заказ разблокирован',
     renumbered: 'Номер изменён: №{{from}} → №{{to}}',
     signed: { intake: 'Акт приёмки подписан', handover: 'Акт выдачи подписан' },
     claim: { claim: 'Претензия клиента', incident: 'Происшествие', warranty_order: 'Гарантийный заказ' },
@@ -3537,6 +3590,9 @@ export const ru = {
     toClient: 'Варианты клиенту',
     // v1.44: плитка в ленте вариантов (полностью — в подсказке для экранного диктора)
     toClientShort: 'Клиенту',
+    // v1.93: the offers' table
+    col: { supplier: 'Поставщик', kind: 'Тип детали', price: 'Цена', date: 'Дата' },
+    take: 'Взять это предложение',
   },
   outsource: {
     title: 'На стороне',
@@ -3596,6 +3652,17 @@ export const ru = {
     },
   },
   // v0.67: a job shown to its customer — locked to its customer's view.
+  // v1.93: the job's lock (🔒).
+  lock: {
+    lock: 'Заблокировать заказ',
+    unlock: 'Разблокировать',
+    note: 'Заказ заблокирован: цены, количества, названия и позиции не меняются',
+    on: 'Заказ заблокирован — сначала разблокируйте его',
+    done: 'Заказ заблокирован',
+    opened: 'Заказ разблокирован',
+    askTitle: 'Разблокировать заказ №{{n}}?',
+    askText: 'Закупочные и продажные цены, количества, названия, VAT, скидки и позиции снова можно будет менять.',
+  },
   client: {
     lock: 'Показать клиенту',
     unlock: 'Замок: удерживайте, чтобы выйти',
@@ -3738,6 +3805,8 @@ export const ru = {
   msg: {
     // v0.82: скидка строки в сообщении клиенту.
     lineOff: 'скидка',
+    // v1.93: строка сметы — количество, цена за штуку и её итог («× 2 — 150.00 AED за шт. = 300.00 AED»).
+    each: 'за шт.',
     // v0.80.3: a customer's message forwarded; the boss sees what goes to the customer first.
     forwardFrom: 'От клиента {{name}} ({{phone}}):',
     forwardFromName: 'От клиента {{name}}:',

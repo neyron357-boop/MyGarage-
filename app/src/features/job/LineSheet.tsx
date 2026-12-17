@@ -1,5 +1,5 @@
 import { ActionIcon, Autocomplete, Button, Group, Modal, SegmentedControl, Stack, Switch, Text, TextInput } from '@mantine/core';
-import { IconArchive, IconBook, IconBox, IconBuildingFactory2, IconCameraPlus, IconCheck, IconChevronDown, IconListDetails, IconTrash, IconPlus, IconSend, IconX } from '@tabler/icons-react';
+import { IconArchive, IconBook, IconBox, IconBuildingFactory2, IconCameraPlus, IconCheck, IconChevronDown, IconListDetails, IconTrash, IconPlus, IconSend } from '@tabler/icons-react';
 import { QtyStepper } from '../../ui/QtyStepper';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -20,7 +20,11 @@ import { LineMedia } from './LineMedia';
 import { VinCatalogsRow } from './VinCatalogs';
 import { addItem, ensureFollowUps, ensureLabourLine, setLinePhotos, updateItem } from '../../services/estimate';
 import { setUnconfirmed, syncStage } from '../../services/flow';
-import { offerWhen, optionsText } from '../../services/messages';
+import { optionsText } from '../../services/messages';
+import { OfferTable } from './Offers';
+import { jumpWhenOpen } from '../../ui/waJump';
+import { chatPath } from '../../domain/whatsapp';
+import { useNavigate } from 'react-router-dom';
 import type { OrderBundle } from '../../services/orders';
 import { setProcurement } from '../../services/parts';
 import { FormRow, Money, MoneyInput, undoToast } from '../../ui/components';
@@ -205,6 +209,7 @@ export function LineSheet({
   // каждый раз приходится прокручивать, чтобы видеть, что пишу»): while it has the keyboard, the tiles and the photos above
   // it step aside — the field stays right under the sheet's title, in sight above the keyboard.
   const phone = usePhone();
+  const navigate = useNavigate();
   const [typing, setTyping] = useState(false);
   const blurTimer = useRef<number | undefined>(undefined);
   const inSight = () => {
@@ -230,7 +235,8 @@ export function LineSheet({
     setPartNumber(item?.partNumber ?? '');
     setDetail(tidyDetail(item?.detail) ?? '');
     setOffers(item?.offers ?? []);
-    setOffersOpen(!!item?.offers?.length);
+    // v1.93: the offers are a screen of their own now — opened by their tile, not by themselves.
+    setOffersOpen(false);
     setDraft(null);
     setWho(item?.employeeId);
     setOutsource(item?.outsource ?? (service ? { state: 'todo' } : undefined));
@@ -780,51 +786,23 @@ export function LineSheet({
           </div>
         )}
 
-        {kind === 'part' && !own && offersOpen && (
-          // What the sellers offered (v1.44: side by side — «＋ Вариант» first, as the photos' «Фото»), a tap takes one.
-          <div className="line-offers rise-enter" data-line-offers>
+        {kind === 'part' && !own && (
+          // The sellers' offers (v1.93, the owner: «вместо раскрытия карточки снизу — полноценный отдельный экран с таблицей»): a screen
+          // of their own — «＋ Вариант» and «Клиенту» on top, the table under them (features/job/Offers.tsx).
+          <Modal opened={offersOpen} onClose={() => setOffersOpen(false)} fullScreen={phone} size="xl" title={offers.length ? t('offer.titleN', { n: offers.length }) : t('offer.title')} classNames={{ content: 'offers-screen' }}>
+          <div className="line-offers" data-line-offers>
             <div className="line-offer-strip">
               <button type="button" className="line-offer-add" data-open={!!draft || undefined} aria-expanded={!!draft} onClick={() => (haptic('selection'), setDraft((d) => (d ? null : { kind: offers.length ? 'aftermarket' : 'oem' })))}>
                 <IconPlus size={18} stroke={2.2} aria-hidden />
                 <span>{t('offer.new')}</span>
               </button>
-              {/* Two priced and more: the customer picks — as a tile here, first in sight (it was a row of its own under them). */}
+              {/* Two priced and more: the customer picks. */}
               {pricedOffers >= 2 && (
-                <button type="button" className="line-offer-add line-offer-send" disabled={!title.trim()} aria-label={t('offer.toClient')} onClick={() => (haptic('selection'), showOptions())} data-offers-send>
+                <button type="button" className="line-offer-add line-offer-send" disabled={!title.trim()} aria-label={t('offer.toClient')} onClick={() => (haptic('selection'), setOffersOpen(false), showOptions())} data-offers-send>
                   <IconSend size={18} stroke={2} aria-hidden />
                   <span>{t('offer.toClientShort')}</span>
                 </button>
               )}
-              {offers.map((o) => (
-                <div key={o.id} className="offer-row" role="button" tabIndex={0} aria-pressed={offerTaken(o)} data-offer-na={o.na || undefined} data-offer-wa={o.msg ? true : undefined} onClick={() => !o.na && takeOffer(o)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && !o.na && (e.preventDefault(), takeOffer(o))}>
-                  <span className="offer-top">
-                    {/* Read from a supplier's WhatsApp answer (v0.79): the kind it did not say — «?»; none — «нет». */}
-                    <span className="offer-kind">
-                      {offerTaken(o) && <IconCheck size={14} stroke={2.8} aria-hidden />}
-                      {t(`offer.${o.kind}`)}
-                      {o.unsure ? '?' : ''}
-                      {/* Read by the AI (v0.86): the app's own rules found no price in the message. */}
-                      {o.ai && <AiMark size={13} label={t('ai.offerByAi')} />}
-                    </span>
-                    <span className="offer-cost tnum">{o.costFils !== undefined ? formatAed(o.costFils, uiLang, false) : '—'}</span>
-                  </span>
-                  <span className="offer-meta">{[sName(o.supplierId), o.brand, o.na ? t('wa.ask.na') : offerWhen(o.days, uiLang), o.note].filter(Boolean).join(' · ')}</span>
-                  <ActionIcon
-                    size={26}
-                    radius="xl"
-                    variant="subtle"
-                    color="gray"
-                    className="offer-x"
-                    aria-label={t('common.delete')}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setOffers((list) => list.filter((x) => x.id !== o.id));
-                    }}
-                  >
-                    <IconX size={14} />
-                  </ActionIcon>
-                </div>
-              ))}
             </div>
             {draft && (
               <div className="ios-group rise-enter">
@@ -858,7 +836,27 @@ export function LineSheet({
                 </div>
               </div>
             )}
+
+            {offers.length > 0 && (
+              <OfferTable
+                offers={offers}
+                asks={b.order.asks}
+                lang={uiLang}
+                taken={offerTaken}
+                onTake={takeOffer}
+                onDrop={(o) => setOffers((list) => list.filter((x) => x.id !== o.id))}
+                supplierName={sName}
+                onSource={(src) => {
+                  // Its message, lit, in its chat in the app (ui/waJump.ts — older messages read until it is there).
+                  setOffersOpen(false);
+                  onClose();
+                  jumpWhenOpen({ chat: src.chat, id: src.msg, t: src.at ? Date.parse(src.at) : Date.now() });
+                  navigate(chatPath(src.chat));
+                }}
+              />
+            )}
           </div>
+          </Modal>
         )}
 
         {kind === 'labor' && out && outsource && (

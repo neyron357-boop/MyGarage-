@@ -105,6 +105,10 @@ import { FilesSheet, pickedDrafts, type Picked } from './Files';
 import { SendPlane } from './icons';
 import { Call, Doc, DocMeta, Film, goingUp, LinkCard, PersonCard, Picture, Place, Progress, QuoteBody, Quoted } from './MessageParts';
 import { Sound } from './Voice';
+import { ReactorsSheet } from './Reactors';
+import { QuickReplyRow } from './QuickReplies';
+import { GaragePlaceSheet } from './GaragePlace';
+import { slashOf } from '../../domain/garagePlace';
 import { Marked, Ticks, WaAvatar } from './WaParts';
 import { takeJump } from '../../ui/waJump';
 
@@ -242,6 +246,8 @@ interface BubbleProps {
   onCard: (phone: string) => void;
   /** v1.58.2 (the WhatsApp audit П4, П5): a reaction by a click; picking messages with ticks. */
   onReact: (m: WaMessage, e: string) => void;
+  /** v1.93: a reaction under a message — who put it (nothing is put by that tap). */
+  onWho: (m: WaMessage) => void;
   selecting: boolean;
   selected: boolean;
   onPick: (m: WaMessage) => void;
@@ -261,7 +267,7 @@ function ReactBar({ mine, onPick }: { mine?: string; onPick: (e: string) => void
   );
 }
 
-const Bubble = memo(function Bubble({ m, tail, gap, author, quoteName, quoteColor, face, desk, onPhoto, onVideo, onDoc, onReply, onMenu, onQuote, onAgain, onDrop, onCard, onReact, selecting, selected, onPick }: BubbleProps) {
+const Bubble = memo(function Bubble({ m, tail, gap, author, quoteName, quoteColor, face, desk, onPhoto, onVideo, onDoc, onReply, onMenu, onQuote, onAgain, onDrop, onCard, onReact, onWho, selecting, selected, onPick }: BubbleProps) {
   const [reacting, setReacting] = useState(false);
   const { t } = useTranslation();
   const kind = kindOf(m.type);
@@ -448,7 +454,7 @@ const Bubble = memo(function Bubble({ m, tail, gap, author, quoteName, quoteColo
         {!!m.reacts?.length && (
           <span className="wa-reacts" data-wa-reacts>
             {m.reacts.map((r) => (
-              <button key={r.e} type="button" className="wa-react-chip tap" data-mine={r.mine || undefined} onClick={() => onReact(m, r.e)} aria-label={`${r.e} ${r.n}`}>
+              <button key={r.e} type="button" className="wa-react-chip tap" data-mine={r.mine || undefined} onClick={() => onWho(m)} aria-label={`${r.e} ${r.n}`} data-wa-react-chip>
                 <span>{r.e}</span>
                 {r.n > 1 && <span className="wa-react-n">{r.n}</span>}
               </button>
@@ -807,6 +813,8 @@ interface ComposerProps {
   onEdit: (m: WaMessage | null) => void;
   group: boolean;
   lastMine: () => WaMessage | null;
+  /** v1.93: whose numbers are whose — the quick replies of this chat's kind (a PC). */
+  people?: Map<string, Who>;
 }
 
 /** A PC's emoji panel (v1.58.2, the WhatsApp audit В1): recent, search, groups; a click puts it where the cursor is. */
@@ -878,7 +886,7 @@ function EmojiPanel({ onPick, onClose }: { onPick: (e: string) => void; onClose:
   );
 }
 
-function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDone, onSent, field, quick, desk, editing, onEdit, group, lastMine }: ComposerProps) {
+function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDone, onSent, field, quick, desk, editing, onEdit, group, lastMine, people }: ComposerProps) {
   const { t, i18n } = useTranslation();
   const errorText = useErrorText();
   const [text, setTextState] = useState(() => waDraft(chatId));
@@ -970,6 +978,15 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
         })
         .slice(0, 8)
     : [];
+  // v1.93: «/» at the start of the field — the garage's commands (its place now): picked, the field is empty again and the place's
+  // window opens (nothing goes from here by itself).
+  const slash = editing ? null : slashOf(text);
+  const [placeOpen, setPlaceOpen] = useState(false);
+  const pickSlash = () => {
+    setText('');
+    haptic('selection');
+    setPlaceOpen(true);
+  };
   const colonTok = desk ? tokenBefore(text, caret, ':') : null;
   const colonList = colonTok && colonTok.word.length >= 2 ? findEmoji(colonTok.word, 8) : [];
   const pickPerson = (p: WaPerson) => {
@@ -1227,6 +1244,14 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
           ))}
         </div>
       )}
+      {slash && (
+        <div className="wa-suggest" role="listbox" aria-label={t('wa.slash.title')} data-wa-slash>
+          <button type="button" role="option" aria-selected className="wa-suggest-row" onMouseDown={(e) => e.preventDefault()} onClick={pickSlash} data-wa-slash-place>
+            <span className="wa-suggest-name">📍 {t('wa.slash.place')}</span>
+            <span className="wa-suggest-sub">{t('wa.slash.placeSub')}</span>
+          </button>
+        </div>
+      )}
       {colonList.length > 0 && (
         <div className="wa-suggest wa-suggest-row-emoji" role="listbox" aria-label={t('wa.emoji.title')} data-wa-colon>
           {colonList.map((e) => (
@@ -1365,6 +1390,25 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
           </div>
         </div>
       ) : (
+        <>
+        {desk && people && !typed && !editing && !mine && !voice && (
+          <QuickReplyRow
+            chatId={chatId}
+            people={people}
+            onSend={(words) => {
+              haptic('light');
+              void sendWaText(chatId, words, takeReply(), { queue: true }).catch(say);
+              onSent();
+            }}
+            onPut={(words) => {
+              setText(words);
+              window.setTimeout(() => {
+                field.current?.focus();
+                field.current?.setSelectionRange(words.length, words.length);
+              }, 0);
+            }}
+          />
+        )}
         <div className="wa-input-row" data-wa-composer>
           {desk && (
             <button type="button" className="wa-icon-btn tap" aria-label={t('wa.emoji.title')} aria-expanded={emojiOpen} onClick={() => setEmojiOpen((v) => !v)} data-wa-emoji hidden={holding}>
@@ -1420,6 +1464,11 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
                 onKeyDown={(e) => {
                   const el = e.currentTarget;
                   // «@» and «:» lists: Tab or Enter — the first.
+                  if ((e.key === 'Tab' || e.key === 'Enter') && !e.shiftKey && slash) {
+                    e.preventDefault();
+                    pickSlash();
+                    return;
+                  }
                   if ((e.key === 'Tab' || e.key === 'Enter') && !e.shiftKey && (mentionList.length || colonList.length)) {
                     e.preventDefault();
                     if (mentionList.length) pickPerson(mentionList[0]);
@@ -1502,6 +1551,7 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
             </>
           )}
         </div>
+        </>
       )}
       {input(gallery, { multiple: true, 'data-wa-file': '' } as React.InputHTMLAttributes<HTMLInputElement>)}
       {input(camera, { accept: 'image/*,video/*', capture: 'environment' })}
@@ -1538,6 +1588,7 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
             onDrop={dropPicked}
             desk={desk}
             onMore={() => gallery.current?.click()}
+            onAdd={pick}
             onRemove={(i) => {
               const all = picked ?? [];
               const gone = all[i];
@@ -1560,6 +1611,7 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
         )}
       </SheetFor>
       {/* «＋» (v0.80.3): a customer's chat — their jobs; any other — any job found, and files as ever. */}
+      {placeOpen && <GaragePlaceSheet chatId={chatId} to={title} opened={placeOpen} onClose={() => setPlaceOpen(false)} />}
       <ChatQuick chatId={chatId} quick={quick ?? {}} desk={desk} at={quickAt} opened={!!quickAt} onClose={() => setQuickAt(null)} onFiles={() => gallery.current?.click()} />
     </div>
   );
@@ -2084,9 +2136,13 @@ export function ChatThread({
       });
     };
     window.addEventListener('mg-wa-jump', on);
-    // v1.64: opened from a thing to do — at the message it came from (ui/waJump.ts), once the chat has its first messages
-    const left = takeJump(chatId);
-    const timer = left ? window.setTimeout(() => on(new CustomEvent('mg-wa-jump', { detail: left })), 600) : undefined;
+    // v1.64: opened from a thing to do — at the message it came from (ui/waJump.ts), once the chat has its first messages.
+    // (Taken when the timer fires, not when the screen mounts: a screen mounted twice — React's StrictMode, a remount — took it
+    // at the first mount, lost its timer, and the second found nothing; v1.93, an offer's message.)
+    const timer = window.setTimeout(() => {
+      const left = takeJump(chatId);
+      if (left) on(new CustomEvent('mg-wa-jump', { detail: left }));
+    }, 600);
     return () => (window.removeEventListener('mg-wa-jump', on), window.clearTimeout(timer));
   }, [chatId, onQuote, t]);
   const onAgain = useCallback(
@@ -2105,6 +2161,11 @@ export function ChatThread({
     },
     [errorText],
   );
+  const [reactedAt, setReactedAt] = useState<WaMessage | null>(null);
+  const onWho = useCallback((m: WaMessage) => {
+    haptic('light');
+    setReactedAt(m);
+  }, []);
   const onPick = useCallback(
     (m: WaMessage) =>
       setPickedIds((s) => {
@@ -2244,6 +2305,7 @@ export function ChatThread({
                   onDrop={onDrop}
                   onCard={onCard}
                   onReact={onReact}
+                  onWho={onWho}
                   selecting={selecting}
                   selected={picked.has(m.id)}
                   onPick={onPick}
@@ -2314,6 +2376,7 @@ export function ChatThread({
       field={field}
       quick={quick}
       desk={desk}
+      people={people}
     />
   ) : null);
   const jump = down ? (
@@ -2386,6 +2449,7 @@ export function ChatThread({
           onClose={() => setReactAt(null)}
         />
       )}
+      <SheetFor value={reactedAt}>{(m, opened) => <ReactorsSheet m={(list ?? []).find((x) => x.id === m.id) ?? m} opened={opened} onClose={() => setReactedAt(null)} people={people} onTakeBack={onReact} />}</SheetFor>
       <SheetFor value={picking}>
         {(text, opened) => (
           <Modal opened={opened} onClose={() => setPicking(null)} title={t('wa.pickText')}>

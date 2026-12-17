@@ -269,7 +269,7 @@ describe('the day’s money for the owner (v1.90)', () => {
 
   it('the debts: as they stand, and what the day did to them', () => {
     const r = day();
-    expect(r.debts).toEqual({ customersFils: 210000, customers: 3, newFils: 100000, newCount: 1, paidFils: 70000, weFils: 90000, we: 2, takenFils: 70000, paidOffFils: 10000 });
+    expect(r.debts).toEqual({ customersFils: 210000, customers: 3, newFils: 100000, newCount: 1, paidFils: 70000, weFils: 90000, we: 2, takenFils: 70000, paidOffFils: 10000, newPaidFils: 0, takenPaidFils: 0, takenLeftFils: 70000 });
   });
 
   it('the day not counted: the cash the book expects at its end, no count among the day’s money; a quiet day — nothing', () => {

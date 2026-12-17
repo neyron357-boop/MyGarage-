@@ -5,6 +5,7 @@ import { activeInvoice } from '../domain/invoice';
 import { itemAmounts } from '../domain/items';
 import { AppError } from './errors';
 import { logEvent } from './orders';
+import { assertUnlocked } from './orderLock';
 
 /**
  * Put a discount on the job's lines (`null` — no discount) before the invoice: its discount lines are
@@ -13,6 +14,7 @@ import { logEvent } from './orders';
  * Once the invoice is out, see `discountIssuedInvoice` in `services/money.ts`.
  */
 export async function setDiscount(orderId: string, spec: DiscountSpec | null, opts: { quiet?: boolean } = {}): Promise<string[]> {
+  await assertUnlocked(orderId);
   return db.transaction('rw', [db.items, db.invoices, db.events], async () => {
     const invoices = await db.invoices.where('orderId').equals(orderId).toArray();
     if (activeInvoice(invoices)) throw new AppError('err.invoiceExists');

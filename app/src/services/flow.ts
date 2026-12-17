@@ -19,6 +19,7 @@ import { agreeNewPrice, ensureFollowUps, recordDecisions, removeItem, restoreIte
 import { noteFollowOff } from './followUps';
 import { createDebt, issueCreditNote } from './money';
 import { bundleAmountDue, changeStage, loadOrderBundle, logEvent, stageContext, type OrderBundle } from './orders';
+import { assertUnlocked } from './orderLock';
 
 /**
  * The lazy flow: one-tap actions on a job ("agreed", "refused", "drop this line") that also keep its
@@ -286,6 +287,7 @@ export async function closeUnpaid(orderId: string, via?: 'owner'): Promise<Leave
 export async function repriceLine(itemId: string, unitGrossFils: number, how: 'in_person' | 'send' = 'in_person'): Promise<'draft' | 'agreed' | null> {
   const item = await db.items.get(itemId);
   if (!item) throw new AppError('err.notFound');
+  await assertUnlocked(item.orderId);
   if (!canReprice(item)) throw new AppError('err.itemSent');
   if (!(unitGrossFils > 0)) throw new AppError('err.amountRequired');
   const [items, invoices] = await Promise.all([db.items.where('orderId').equals(item.orderId).toArray(), db.invoices.where('orderId').equals(item.orderId).toArray()]);
@@ -321,6 +323,7 @@ export async function repriceLine(itemId: string, unitGrossFils: number, how: 'i
 export async function setLineQty(itemId: string, qty: number): Promise<void> {
   const item = await db.items.get(itemId);
   if (!item) throw new AppError('err.notFound');
+  await assertUnlocked(item.orderId);
   if (!(qty > 0)) throw new AppError('err.amountRequired');
   if (qty === item.qty) return;
   if (activeInvoice(await db.invoices.where('orderId').equals(item.orderId).toArray())) throw new AppError('err.invoiceExists');
@@ -531,6 +534,7 @@ export async function reopenJob(orderId: string): Promise<void> {
  * Not once the invoice is out (`amendInvoice` first): it lists them as they were.
  */
 export async function reorderLines(orderId: string, ids: string[]): Promise<void> {
+  await assertUnlocked(orderId);
   await db.transaction('rw', db.items, db.invoices, async () => {
     if (activeInvoice(await db.invoices.where('orderId').equals(orderId).toArray())) throw new AppError('err.invoiceExists');
     const all = (await db.items.where('orderId').equals(orderId).toArray()).sort(byPosition);

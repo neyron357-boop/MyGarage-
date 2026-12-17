@@ -78,8 +78,13 @@ async function launch() {
     // 1. The talk recorded while lines are added.
     await top('[data-add-line]').first().tap();
     await sheet().waitFor();
+    // v1.93: nothing records by itself — the button by the title starts it.
+    await page.waitForTimeout(1500);
+    check((await sheet().locator('[data-qa-rec]').count()) === 0 && (await sheet().locator('[data-qa-rec-start]').count()) === 1, 'v1.93: the sheet opens without recording — a «Запись» button by the title');
+    await sheet().locator('[data-qa-rec-start]').tap();
     await sheet().locator('[data-qa-rec]').waitFor({ timeout: 5000 }).catch(() => {});
-    check((await sheet().locator('[data-qa-rec]').count()) === 1, 'the sheet records: a red dot with its time by the title');
+    check((await sheet().locator('[data-qa-rec]').count()) === 1, 'the button tapped — a red dot with its time by the title');
+    check(await page.evaluate(() => document.activeElement?.closest('.qa-field') != null), 'the field keeps the focus (the keyboard stays)');
     await page.screenshot({ path: path.join(OUT, 'add-recording.png') });
 
     // 2. A suggestion tapped — the line without a price; no price shown in the suggestions.
@@ -115,16 +120,14 @@ async function launch() {
     check((await top('[data-note-heard]').count()) === 1, '«История» names it «Запись при добавлении позиций»');
     await page.screenshot({ path: path.join(OUT, 'history-note.png') });
 
-    // The switch off — no dot, no note.
-    await page.evaluate(() => localStorage.setItem('mygarage.linesRec', '0'));
-    await page.reload();
+    // Not tapped — no dot, no note.
     await page.goto(BASE + '#/orders/' + job.id);
     await top('[data-add-line]').first().waitFor({ timeout: 20000 });
     await page.waitForTimeout(800);
     await top('[data-add-line]').first().tap();
     await sheet().waitFor();
     await page.waitForTimeout(3500);
-    check((await sheet().locator('[data-qa-rec]').count()) === 0, 'switched off — nothing recorded');
+    check((await sheet().locator('[data-qa-rec]').count()) === 0, 'v1.93: the button not tapped — nothing recorded');
     await sheet().locator('.mantine-Modal-close').tap();
     await page.waitForTimeout(1200);
     const heardN = await page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.notes.where('orderId').equals(id).toArray()).filter((x) => x.heard).length, job.id);
@@ -170,7 +173,8 @@ async function launch() {
     check(pdf.text.includes('= 294.00') && pdf.text.includes('= 382.20'), 'the owner’s check: «= sum with VAT» under the amounts');
     // In the boss's language (English here).
     check(pdf.text.includes('2 шт') || pdf.text.includes('2 pcs'), 'the owner’s check: «2 pcs» under the line’s name');
-    check(/(Прибыль|Profit)[^]*(С VAT|Incl\. VAT): AED 353\.20/.test(pdf.text), 'the owner’s check: the profit with VAT too');
+    // 416.20: since v1.76 the pads bring «DISC SKIMMING × 2» (63.00 with VAT) — the message below says the same.
+    check(/(Прибыль|Profit)[^]*(С VAT|Incl\. VAT): AED 416\.20/.test(pdf.text), 'the owner’s check: the profit with VAT too');
     check(pdf.text.includes('= −50.00'), 'the owner’s check: the discount — without VAT, its VAT, «= −50.00»');
     check(/(Прибыль|Profit): .* \+ VAT .* = /.test(pdf.msg), `the message: the profit with VAT (${pdf.msg.split('\n').find((l) => /^(Прибыль|Profit)/.test(l))})`);
     await ctx.close();

@@ -8,6 +8,8 @@ import {
   mergeMessages,
   msgKey,
   peopleIndex,
+  searchWordsOf,
+  waDigits,
   sameMessages,
   sendKind,
   unreadTotal,
@@ -1012,6 +1014,53 @@ export function groupPeople(chat: string): Promise<WaPerson[]> {
   return got;
 }
 
+/**
+ * Who reacted to a message (v1.93, the owner: «нажатие на существующую реакцию открывает список пользователей, поставивших её —
+ * как в WhatsApp»): read from WhatsApp Web when asked, nothing kept. A server from before v1.93 answers 404 — the chips' own
+ * numbers then (`fallback`).
+ */
+export interface WaReactor {
+  id: string;
+  name: string;
+  phone: string;
+  e: string;
+  /** ms; 0 — not said */
+  t: number;
+  me: boolean;
+}
+export async function waReactors(m: Pick<WaMessage, 'id' | 'reacts'>): Promise<WaReactor[]> {
+  if (!waReady()) throw new AppError('wa.err.notReady');
+  try {
+    const r = await call<{ people?: WaReactor[] }>('reactors', { query: { id: m.id }, timeout: 20_000 });
+    return (r?.people ?? []).filter((p) => p && p.e).sort((a, b) => Number(b.me) - Number(a.me) || b.t - a.t);
+  } catch (e) {
+    if (e instanceof SyncError && e.status === 404) return [];
+    throw failure(e);
+  }
+}
+
+/** The manager's frequent phrases by the PC's four folders (v1.93, server/src/myPhrases.mjs): the chats named, newest first. */
+export const askPhrases = (folders: Record<string, string[]>, fresh = false): Promise<{ folders?: Record<string, unknown[]> }> => call('phrases', { method: 'POST', body: { folders, fresh }, timeout: 150_000 });
+
+/** A place (v1.93: the garage's place from «/»): WhatsApp's own location message with its pin, sent once under its key. */
+export interface WaPlace {
+  lat: number;
+  lng: number;
+  name?: string;
+  address?: string;
+  url?: string;
+}
+export async function sendWaPlace(chat: string, place: WaPlace): Promise<void> {
+  if (!waReady()) throw new AppError('wa.err.notReady');
+  let r: { msg?: WaMessage | null };
+  try {
+    r = await call<{ msg?: WaMessage | null }>('place', { method: 'POST', body: { chat, ...place, key: `p:${uid()}` }, timeout: 75_000 });
+  } catch (e) {
+    throw failure(e);
+  }
+  if (r?.msg) waSaid({ t: 'msg', msg: r.msg, chat: null });
+}
+
 /** A message that did not go, sent again — the same one, under the same key: if it went after all, it is not sent twice. */
 export function retryWa(chat: string, id: string): Promise<WaMessage> | undefined {
   const o = outgoing.get(id);
@@ -1265,6 +1314,37 @@ export async function loadPeople(): Promise<Map<string, Who>> {
   ];
   return peopleIndex(list);
 }
+/**
+ * What the garage knows of each chat's person, as words a search finds (v1.93): by number (a customer's, a supplier's, an employee's,
+ * a driver's) and by chat (a company's own group) — company, TRN, cars (make, model, plate, VIN), a supplier's makes.
+ */
+export async function loadSearchWords(): Promise<Map<string, string>> {
+  const [customers, vehicles, suppliers] = await Promise.all([db.customers.toArray(), db.vehicles.toArray(), db.suppliers.toArray()]);
+  const carsOf = new Map<string, typeof vehicles>();
+  for (const v of vehicles) {
+    if (!v.customerId) continue;
+    const list = carsOf.get(v.customerId) ?? [];
+    list.push(v);
+    carsOf.set(v.customerId, list);
+  }
+  const out = new Map<string, string>();
+  const put = (key: string, words: string) => {
+    if (!key || !words) return;
+    out.set(key, `${out.get(key) ?? ''} ${words}`.trim());
+  };
+  for (const c of customers) {
+    if (c.archivedAt) continue;
+    const words = searchWordsOf(c, carsOf.get(c.id) ?? []);
+    for (const ph of new Set([waDigits(c.whatsapp), waDigits(c.phone)])) put(ph, words);
+    if (c.waGroup?.chat) put(c.waGroup.chat, words);
+  }
+  for (const s of suppliers) {
+    const words = searchWordsOf({ name: s.name, nameAr: s.nameAr, makes: s.makes });
+    for (const ph of new Set([waDigits(s.phone), waDigits(s.whatsapp)])) put(ph, words);
+  }
+  return out;
+}
+
 /**
  * What makes a chat the garage's (v0.81, «Только гараж»): the statuses given by hand, and the groups the garage writes to
  * by itself — the work group, the boss, the wash, the customers' own groups.

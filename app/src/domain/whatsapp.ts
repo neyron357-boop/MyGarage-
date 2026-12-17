@@ -253,19 +253,14 @@ const fold = (s: string) => s.toLowerCase().replace(/ё/g, 'е').trim();
  * finds them. A search goes by the garage's name, WhatsApp's name and the number however it is typed («050 123-45-67»,
  * «+971…», «00971…»).
  */
-export function filterChats(chats: WaChat[], opts: { tab: ChatTab; query?: string; people: Map<string, Who>; roles?: ChatRoles; garageOnly?: boolean; top?: Map<string, number>; /** Marked unread on this device (v0.99, audit W6). */ marked?: Set<string>; /** Only the garage's, or only one's own (02/12/2026). */ side?: ChatSide }): WaChat[] {
+export function filterChats(chats: WaChat[], opts: { tab: ChatTab; query?: string; people: Map<string, Who>; roles?: ChatRoles; garageOnly?: boolean; top?: Map<string, number>; /** Marked unread on this device (v0.99, audit W6). */ marked?: Set<string>; /** Only the garage's, or only one's own (02/12/2026). */ side?: ChatSide; /** v1.93: what the garage knows of a chat's person (company, cars, plates, VIN…), by number or chat id — `searchWordsOf`. */ extra?: Map<string, string> }): WaChat[] {
   const q = fold(opts.query ?? '');
-  // Letters in it — a name, not a number («Ali 2» is not «2»).
-  const qDigits = /\p{L}/u.test(q) ? '' : searchDigits(q);
   const roles = opts.roles ?? NO_ROLES;
   const out = chats.filter((c) => {
     const who = whoOf(c, opts.people);
     const role = chatRole(c, opts.people, roles);
     if (q) {
-      const names = fold(`${who?.name ?? ''} ${c.name}`);
-      const byName = names.includes(q);
-      const byNumber = !!qDigits && c.phone.includes(qDigits);
-      if (!byName && !byNumber) return false;
+      if (!chatFound(q, c, who, opts.extra)) return false;
     } else if (c.archived) return false;
     // «Только гараж» (v0.81): the chats that are something to the garage (and oneself). A search keeps to it too (v0.84,
     // «поиск по имени и номеру учитывает текущий фильтр»): the list says how many more the whole list has.
@@ -286,6 +281,40 @@ export function filterChats(chats: WaChat[], opts: { tab: ChatTab; query?: strin
   const waiting = (c: WaChat) => (c.unread > 0 || !!opts.marked?.has(c.id)) && !c.group && !c.muted && (chatRole(c, opts.people, roles) === 'customer' || (newNumber(c) && !chatRole(c, opts.people, roles)));
   const ordered = orderChats(out, top3);
   return [...ordered.filter(waiting), ...ordered.filter((c) => !waiting(c))];
+}
+
+/**
+ * Does a search find this chat (v1.93, the owner: «поиск по содержимому сообщений, названиям чатов, именам, номерам телефонов,
+ * группам и любым совпадающим ключевым словам»)? Each word typed, in any order, somewhere: the garage's name for the person, WhatsApp's
+ * name (a group's too), what the garage knows of them (`extra`: company, TRN, cars, plates, VIN — `searchWordsOf`); a number however
+ * it is typed («050 123-45-67», «+971…», «00971…», a part of it) — the whole of it, or a word of digits.
+ */
+export function chatFound(query: string, c: Pick<WaChat, 'id' | 'name' | 'phone' | 'group'>, who: Who | undefined, extra?: Map<string, string>): boolean {
+  const q = fold(query);
+  if (!q) return true;
+  // Letters in it — a name, not a number («Ali 2» is not «2»).
+  const qDigits = /\p{L}/u.test(q) ? '' : searchDigits(q);
+  if (qDigits && c.phone.includes(qDigits)) return true;
+  const hay = fold(`${who?.name ?? ''} ${c.name} ${extra?.get(c.id) ?? ''} ${(c.phone && extra?.get(c.phone)) || ''}`);
+  if (hay.includes(q)) return true;
+  const words = q.split(/\s+/).filter(Boolean);
+  if (words.length < 2) return false;
+  return words.every((w) => {
+    if (hay.includes(w)) return true;
+    const d = /\p{L}/u.test(w) ? '' : searchDigits(w);
+    return !!d && c.phone.includes(d);
+  });
+}
+
+/** What the garage knows of a person, as words a search finds (v1.93): their company and TRN, their cars — make, model, plate, VIN. */
+export function searchWordsOf(p: { name?: string; companyName?: string; trn?: string; nameAr?: string; makes?: string[] }, cars: { make?: string; model?: string; plate?: { code?: string; number?: string }; vin?: string }[] = []): string {
+  const parts = [p.name, p.companyName, p.trn, p.nameAr, ...(p.makes ?? [])];
+  for (const car of cars) {
+    const code = car.plate?.code ?? '';
+    const n = car.plate?.number ?? '';
+    parts.push(car.make, car.model, n, code && n ? `${code}${n} ${code} ${n}` : '', car.vin);
+  }
+  return parts.filter(Boolean).join(' ');
 }
 
 /** A number that wrote and is nobody to the garage yet, not read (v0.99, audit W1): shown even under «Только гараж». */
@@ -344,6 +373,12 @@ export function sideCounts(chats: WaChat[], people: Map<string, Who>, roles: Cha
  */
 export type DeskFolder = ChatFolder | 'personal' | 'work';
 export const DESK_FOLDERS: DeskFolder[] = ['customers', 'suppliers', 'personal', 'work'];
+
+/** The PC's folder a chat is in (v1.93: the quick replies of its kind): customers, suppliers, the own ones («Работа») or personal. */
+export function deskFolderOf(chat: WaChat, people: Map<string, Who>, roles: ChatRoles = NO_ROLES): DeskFolder {
+  const f = folderOf(chat, people, roles);
+  return f === 'own' ? 'work' : f ?? 'personal';
+}
 
 /** A folder's chats: suppliers — the main ones first (v0.91.6); customers and the own ones — the unread first (audit W3), then as WhatsApp. */
 export function folderChats(chats: WaChat[], opts: { folder: ChatFolder | 'work'; people: Map<string, Who>; roles?: ChatRoles; top?: Map<string, number>; marked?: Set<string> }): WaChat[] {

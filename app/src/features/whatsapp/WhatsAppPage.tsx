@@ -9,10 +9,10 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { dubaiTime } from '../../domain/dates';
 import { CAR_MAKES, POPULAR_MAKES } from '../../domain/carCatalog';
 import { formatPhone } from '../../domain/phone';
-import { aiRoleOf, orderChats, chatPath, chatRole, chatTitle, DESK_FOLDERS, filterChats, folderChats, folderCounts, NO_ROLES, personalChats, sideCounts, WA_TAGS, waDigits, whoOf, type DeskFolder, type WaChat, type WaTag, type Who, type WhoKind } from '../../domain/whatsapp';
+import { aiRoleOf, chatFound, orderChats, chatPath, chatRole, chatTitle, DESK_FOLDERS, filterChats, folderChats, folderCounts, NO_ROLES, personalChats, sideCounts, WA_TAGS, waDigits, whoOf, type DeskFolder, type WaChat, type WaTag, type Who, type WhoKind } from '../../domain/whatsapp';
 import type { Supplier } from '../../domain/types';
 import { whatsappUrl } from '../../services/messages';
-import { chatOp, chatPresence, groupPeople, type WaPerson, waFileBlob, waFileSrc, type WaPresence, loadChatRoles, loadChats, loadPeople, numberOnWa, refreshWa, searchWaMessages, tagChats, waCan, waDrafts, waReady, type WaChatOp, type WaStore } from '../../services/whatsapp';
+import { chatOp, chatPresence, groupPeople, type WaPerson, waFileBlob, waFileSrc, type WaPresence, loadChatRoles, loadChats, loadPeople, loadSearchWords, numberOnWa, refreshWa, searchWaMessages, tagChats, waCan, waDrafts, waReady, type WaChatOp, type WaStore } from '../../services/whatsapp';
 import type { WaMessage } from '../../domain/whatsapp';
 import { useOpenBeside } from '../../ui/deskTwin';
 import { openTab } from '../../ui/deskTabs';
@@ -21,6 +21,7 @@ import { chatKnow, chatsMakes, onStudyProgress, setChatMakes, setChatPin, studyP
 import { loadTop, NO_TOP, TOP_TABLES } from '../../services/supplierRank';
 import { CHAT_INDEX_TABLES, loadChatIndex } from '../../services/chatIndex';
 import { useCalmQuery } from '../../ui/calmQuery';
+import { jumpWhenOpen } from '../../ui/waJump';
 import { AiMark } from '../ai/Ai';
 import { haptic } from '../../ui/haptics';
 import { useWaSel, useWaStatus } from '../../ui/waSel';
@@ -425,6 +426,8 @@ function ChatKnowBlock({ id, phone, name }: { id: string; phone: string; name: s
  */
 // design/calm (the owner's series 5–6): two folders, «Клиенты» first. v1.60.1 (feedback #44): «Клиенты · Поставщики · Личные · Работа» on
 // a PC; v1.83 — the same four on the phone (it had «Гараж · Личные», a row of the own chats and the folders — three rows over the chats).
+/** What the search's known words are read from (v1.93). */
+const SEARCH_WORDS_TABLES = ['customers', 'vehicles', 'suppliers'];
 const view = { folder: 'customers' as DeskFolder, archive: false, query: '', scroll: 0, shown: 0 };
 
 function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore; people: Map<string, Who>; active?: string; onOpen: (c: WaChat) => void; onNew?: () => void; /** Over the chats: the connection coming back. */ top?: React.ReactNode }) {
@@ -459,12 +462,26 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
   const cars = useCalmQuery(CHAT_CARS_TABLES, async () => (settled ? loadChatCars() : undefined), [settled]);
   // A folder's chats; a search — every chat, the garage's first (audit W7: a name that is there is found); the archive.
   const searching = !!query.trim();
+  // v1.93: what the garage knows of each chat's person (company, cars, plates, VIN) — read once a search begins.
+  const extra = useCalmQuery(SEARCH_WORDS_TABLES, async () => (searching ? loadSearchWords() : undefined), [searching]);
   const rows = useMemo(() => {
-    const opts = { people, roles, top: top.chats, marked: marks };
+    const opts = { people, roles, top: top.chats, marked: marks, extra };
     if (searching) return [...filterChats(s.chats, { tab: 'all', query, ...opts, side: 'garage' }), ...filterChats(s.chats, { tab: 'all', query, ...opts, side: 'personal' })];
     if (archive) return orderChats(s.chats.filter((c) => c.archived));
     return folder === 'personal' ? personalChats(s.chats, people, roles) : folderChats(s.chats, { folder, ...opts });
-  }, [s.chats, query, searching, people, roles, top, marks, archive, folder]);
+  }, [s.chats, query, searching, people, roles, top, marks, archive, folder, extra]);
+  // v1.93: the garage's people whose number has no chat yet — found by name, number, company, car; a tap — a new chat with them.
+  const contacts = useMemo(() => {
+    if (!searching) return [];
+    const have = new Set(s.chats.map((c) => c.phone).filter(Boolean));
+    const out: { phone: string; who: Who }[] = [];
+    for (const [phone, who] of people) {
+      if (have.has(phone)) continue;
+      if (chatFound(query, { id: `${phone}@c.us`, name: '', phone, group: false }, who, extra)) out.push({ phone, who });
+      if (out.length >= 8) break;
+    }
+    return out;
+  }, [searching, s.chats, people, query, extra]);
   const archivedN = useMemo(() => s.chats.filter((c) => c.archived).length, [s.chats]);
   // What is typed and not sent in each chat (С6) — read again as another chat is opened (not at each letter typed).
   const drafts = useMemo(() => ({ ...waDrafts() }), [active, s.chats]);
@@ -841,7 +858,7 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
           </List>
         </div>
       )}
-      {rows.length === 0 && !foundNow.length ? (
+      {rows.length === 0 && !foundNow.length && !contacts.length ? (
         s.chatsLoading && !s.chatsAt ? (
           <Group justify="center" py="xl">
             <Loader size="sm" />
@@ -899,6 +916,23 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
             })}
             {more()}
           </List>
+          {/* v1.93: the garage's people without a chat — a new chat with them. */}
+          {searching && contacts.length > 0 && (
+            <div className="wa-found" data-wa-found-people>
+              <div className="wa-found-title">{t('wa.foundPeople')}</div>
+              <List className="wa-chats">
+                {contacts.map(({ phone, who }) => (
+                  <ListRow
+                    key={phone}
+                    onClick={() => onOpen({ id: `${phone}@c.us`, name: who.name, phone, group: false } as WaChat)}
+                    data-route={chatPath(`${phone}@c.us`)}
+                    title={<span className="wa-row-name">{who.name || `+${phone}`}</span>}
+                    subtitle={`${t(`wa.who.${who.kind}`)} · ${formatPhone(`+${phone}`)}`}
+                  />
+                ))}
+              </List>
+            </div>
+          )}
           {/* The messages with the words (a PC v1.57.1, the WhatsApp audit С4; a phone v1.83), under the chats — a tap, their chat. */}
           {searching && foundNow.length > 0 && (
             <div className="wa-found" data-wa-found>
@@ -911,7 +945,13 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
                   return (
                     <ListRow
                       key={m.id}
-                      onClick={() => onOpen(c ?? ({ id: m.chat } as WaChat))}
+                      onClick={() => {
+                        // v1.93: the chat opened at this message, lit (as a thing to do opens it — ui/waJump.ts); already open — gone to.
+                        const at = { chat: m.chat, id: m.id, t: m.t };
+                        if (active === m.chat) window.dispatchEvent(new CustomEvent('mg-wa-jump', { detail: at }));
+                        else jumpWhenOpen(at);
+                        onOpen(c ?? ({ id: m.chat } as WaChat));
+                      }}
                       data-route={chatPath(m.chat)}
                       title={
                         <span className="wa-row-title" data-wa-found-chat={m.chat}>

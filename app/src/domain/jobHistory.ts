@@ -118,6 +118,8 @@ export type HistoryWhat =
   | 'obd'
   | 'archived'
   | 'unarchived'
+  | 'locked'
+  | 'unlocked'
   | 'renumbered'
   | 'signed'
   | 'hold'
@@ -357,6 +359,8 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
         break;
       case 'archived':
       case 'unarchived':
+      case 'locked':
+      case 'unlocked':
         one(e.type);
         break;
       case 'renumbered':

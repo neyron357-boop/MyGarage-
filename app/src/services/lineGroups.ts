@@ -46,7 +46,8 @@ export async function addLineGroup(orderId: string, are: 'parts' | 'choice' | 'a
   const { order } = await changeable(orderId);
   const had = adviceGroup(order);
   if (are === 'advice' && had) return had;
-  const first = !order.lineGroups?.length;
+  // Said what the groups are when the second group of work comes (v1.93): a name typed on the only tab wrote the groups without it.
+  const first = !order.lineGroups?.length || (!order.groupsAre && order.lineGroups.filter((g) => !g.advice).length <= 1);
   const groups = order.lineGroups?.length ? order.lineGroups : [{ id: FIRST_GROUP, name: '', createdAt: order.createdAt }];
   const group: LineGroup = { id: uid(), name: '', createdAt: nowIso(), ...(are === 'advice' ? { advice: true as const } : {}) };
   // The recommendations stay the last tab (an addition's number counts the additions only).
@@ -83,7 +84,8 @@ export async function renameLineGroup(orderId: string, id: string, name: string)
   if (!order) throw new AppError('err.notFound');
   const groups = groupsOf(order);
   if (!groups.some((g) => g.id === id)) return;
-  await db.orders.update(orderId, { lineGroups: groups.map((g) => (g.id === id ? { ...g, name: name.trim().slice(0, 40) } : g)) });
+  // The only tab named (v1.93): the groups are written now — said to be the job's parts, as `addLineGroup` would.
+  await db.orders.update(orderId, { lineGroups: groups.map((g) => (g.id === id ? { ...g, name: name.trim().slice(0, 40) } : g)), ...(!order.lineGroups?.length && !order.groupsAre ? { groupsAre: 'parts' as const } : {}) });
 }
 
 export interface GroupGone {

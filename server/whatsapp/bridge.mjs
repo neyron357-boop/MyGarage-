@@ -42,11 +42,12 @@ import wweb from 'whatsapp-web.js';
 import { findBrowser } from './browser.mjs';
 import { createHearing, MARK_TIED, PAGE_HEARS, TOLD_KINDS } from './hearing.mjs';
 import { createAskLimit, GONE_MS, PAGE_PHONE_GUARD, PHONE_LIMITS, PHONE_WINDOW_MS, phoneAsksSaid } from './phoneAsks.mjs';
+import { flatVideo } from './mp4.mjs';
 import { createOnce } from './once.mjs';
 import { CHAT_ID, chatRow, lastRow, MESSAGE_ID, messageRow, phoneOf, sortChats } from './rows.mjs';
 import { oggOpus, pageOpusCall } from './voice.mjs';
 
-const { Client, LocalAuth, MessageMedia } = wweb;
+const { Client, LocalAuth, Location, MessageMedia } = wweb;
 
 const PORT = Number(process.env.WA_PORT) || 8790;
 const SECRET = process.env.WA_SECRET || '';
@@ -751,6 +752,35 @@ const PAGE_REACTS = async (msgId) => {
   return (got?.reactions?.getModelsArray?.() ?? []).map((x) => ({ e: x.aggregateEmoji, n: x.senders?.length ?? 1, mine: !!x.hasReactionByMe }));
 };
 
+/**
+ * Who reacted to a message (v1.93, the owner: «нажатие на существующую реакцию открывает список пользователей, поставивших её —
+ * как в WhatsApp»): each one's id, name as the account knows them, number when WhatsApp shows it, the emoji, when; ours marked.
+ */
+const PAGE_REACTORS = async (msgId) => {
+  const C = window.require('WAWebCollections');
+  const got = await C.Reactions?.find(msgId);
+  let mine = [];
+  try {
+    const U = window.require('WAWebUserPrefsMeUser');
+    mine = [U.getMaybeMePnUser?.(), U.getMaybeMeLidUser?.(), U.getMaybeMeUser?.()].filter(Boolean).map((x) => x._serialized);
+  } catch {
+    // only the contact's own word then
+  }
+  const out = [];
+  for (const x of got?.reactions?.getModelsArray?.() ?? []) {
+    const senders = x.senders?.getModelsArray?.() ?? (Array.isArray(x.senders) ? x.senders : []);
+    for (const r of senders) {
+      const jid = r.senderUserJid;
+      const id = typeof jid === 'string' ? jid : (jid?._serialized ?? String(jid ?? ''));
+      const ct = id ? C.Contact.get(id) : null;
+      const me = !!ct?.isMe || mine.includes(id);
+      const pn = ct?.phoneNumber?._serialized ?? ct?.phoneNumber?.user ?? '';
+      out.push({ id, name: ct?.name || ct?.pushname || ct?.verifiedName || '', phone: String(pn || (id.endsWith('@c.us') ? id : '')).split('@')[0].replace(/\D/g, ''), e: r.reactionText || x.aggregateEmoji, t: Number(r.timestamp) || 0, me });
+    }
+  }
+  return out;
+};
+
 /** A group's people for «@» (v1.58.2): id, name as the account knows them, number when WhatsApp shows it. */
 const PAGE_PARTICIPANTS = async (chatId) => {
   const C = window.require('WAWebCollections');
@@ -1297,6 +1327,18 @@ async function forwardMessage(body) {
     // same content sent anew — its words, its file with its caption — only WhatsApp's «Пересланное» is not on it.
     log(`forward: ${String(e?.message || e).slice(0, 120)} — sent anew`);
   }
+  // v1.93 («ошибки отправки и пересылки геолокации»): a place is no file and its body is its picture — it went as letters of that
+  // picture, or not at all. Sent anew as a place; a contact — as a contact (its vCard).
+  const place = placeOf(m);
+  if (place) {
+    await within(c.sendMessage(to, pin(place)), 60_000, 'send');
+    return { ok: true, how: 'anew' };
+  }
+  if (m.type === 'vcard' || m.type === 'multi_vcard') {
+    const cards = m.type === 'vcard' ? [String(m.body || '')] : (m.vCards ?? []).map(String);
+    for (const card of cards.filter((x) => /BEGIN:VCARD/i.test(x))) await within(c.sendMessage(to, card), 60_000, 'send');
+    return { ok: true, how: 'anew' };
+  }
   if (m.hasMedia) {
     await within(c.pupPage.evaluate(PAGE_PHONE_GUARD, PHONE_LIMITS, PHONE_WINDOW_MS), 10_000, 'phone guard');
     const media = await within(m.downloadMedia(), 120_000, 'media');
@@ -1311,6 +1353,40 @@ async function forwardMessage(body) {
   return { ok: true, how: 'anew' };
 }
 
+/** A message's place (a location — WhatsApp's own or live), or none. */
+function placeOf(m) {
+  if (m?.type !== 'location' && !m?.location) return null;
+  const d = m._data ?? {};
+  const lat = Number(m.location?.latitude ?? d.lat);
+  const lng = Number(m.location?.longitude ?? d.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  const words = String(m.location?.description ?? d.loc ?? '').split('\n');
+  return { lat, lng, name: words[0]?.trim() || undefined, address: words.slice(1).join(', ').trim() || undefined, url: m.location?.url || d.clientUrl || undefined };
+}
+/**
+ * A place as WhatsApp's location message. Always with a link (the library reads it with WhatsApp Web's link finder, and no link
+ * at all is what that finder does not take): the place's own, else its Google Maps one.
+ */
+function pin({ lat, lng, name, address, url }) {
+  const link = /^https?:\/\//.test(String(url || '')) ? String(url) : `https://maps.google.com/?q=${lat},${lng}`;
+  return new Location(lat, lng, { ...(name ? { name: String(name).slice(0, 200) } : {}), ...(address ? { address: String(address).slice(0, 400) } : {}), url: link });
+}
+
+/** A place sent (v1.93: the garage's place from «/» in a chat): WhatsApp's location message, once per key. */
+const sendPlace = (body) => once(String(body.key || '') || null, () => sendPlaceNow(body));
+async function sendPlaceNow(body) {
+  const c = need();
+  const chat = chatParam(body.chat);
+  const lat = Number(body.lat);
+  const lng = Number(body.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw httpError(400, 'bad place');
+  allow();
+  const m = await within(c.sendMessage(chat, pin({ lat, lng, name: body.name, address: body.address, url: body.url })), 60_000, 'send');
+  const row = messageRow(m?._data, { me: meId });
+  if (!row) throw httpError(502, 'not sent');
+  return { ok: true, msg: row };
+}
+
 /** A recording as WhatsApp's voice message: Opus packets from this Chrome (WebCodecs), put in Ogg here. */
 async function toVoice(c, bytes) {
   const r = await within(c.pupPage.evaluate(pageOpusCall(bytes.toString('base64'))), 60_000, 'voice');
@@ -1322,7 +1398,16 @@ async function sendFileNow(url, bytes, type) {
   const c = need();
   const chat = chatParam(url.searchParams.get('chat'));
   if (!bytes.length) throw httpError(400, 'empty file');
-  const mime = String(type || 'application/octet-stream').split(';')[0].trim().toLowerCase();
+  let mime = String(type || 'application/octet-stream').split(';')[0].trim().toLowerCase();
+  // A video recorded on an iPhone is a fragmented MP4 — WhatsApp's players on the phones freeze on it (v1.93): sent as a plain one, the
+  // same frames and sound (mp4.mjs). A QuickTime one made so is an mp4 too.
+  if (mime === 'video/mp4' || mime === 'video/quicktime') {
+    const flat = flatVideo(bytes);
+    if (flat !== bytes) {
+      bytes = flat;
+      mime = 'video/mp4';
+    }
+  }
   const name = String(url.searchParams.get('name') || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 180) || 'file';
   const caption = String(url.searchParams.get('caption') || '').slice(0, 4000);
   // A picture or an mp4 goes as WhatsApp shows them; anything else — and what is asked so — as a document.
@@ -1553,8 +1638,17 @@ const server = http.createServer(async (req, res) => {
       if (p === '/history-sync') return sendJson(res, 200, await askHistory(need(), chatParam((await readJson(req)).chat)));
       if (p === '/send') return sendJson(res, 200, await sendText(await readJson(req)));
       if (p === '/forward') return sendJson(res, 200, await forwardMessage(await readJson(req)));
+      if (p === '/place') return sendJson(res, 200, await sendPlace(await readJson(req)));
       if (p === '/delete') return sendJson(res, 200, await deleteMessage(await readJson(req)));
       if (p === '/react' || p === '/edit' || p === '/delete-me') return sendJson(res, 200, await oneMessage(p.slice(1), await readJson(req)));
+      if (p === '/reactors') {
+        const c = need();
+        const id = String(url.searchParams.get('id') || '');
+        if (!MESSAGE_ID.test(id)) throw httpError(400, 'bad message');
+        const got = await within(c.pupPage.evaluate(PAGE_REACTORS, id), 15_000, 'reactors');
+        // timestamps: WhatsApp's in ms (a reaction's own) — told in ms
+        return sendJson(res, 200, { people: (got ?? []).slice(0, 500).map((x) => ({ ...x, t: x.t > 1e12 ? x.t : x.t * 1000 })) });
+      }
       if (p === '/participants') {
         const c = need();
         const chat = chatParam(url.searchParams.get('chat'));

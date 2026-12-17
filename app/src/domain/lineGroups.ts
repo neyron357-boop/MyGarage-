@@ -52,7 +52,13 @@ export const hasGroups = (order: Pick<Order, 'lineGroups'>): boolean => groupsOf
  * The groups are alternatives for the customer (v1.45): one counts, the others wait aside. Said so (`'choice'`), or a job whose groups
  * were made before v1.56 (they were alternatives then — never turned into parts behind the manager's back: a line aside would count).
  */
-export const groupsChoice = (order: Pick<Order, 'lineGroups' | 'groupsAre'>): boolean => !!order.lineGroups?.length && order.groupsAre !== 'parts';
+/**
+ * The groups are options to choose (v1.45): said so (`groupsAre: 'choice'`), or two groups of work and more made before v1.56 said
+ * anything. One group of work is never a choice (v1.93, the owner: the first group renamed itself «Группа 1» when a second came — a
+ * name typed on the only tab wrote the groups without saying what they are).
+ */
+export const groupsChoice = (order: Pick<Order, 'lineGroups' | 'groupsAre'>): boolean =>
+  order.groupsAre === 'choice' ? !!order.lineGroups?.length : order.groupsAre !== 'parts' && (order.lineGroups?.filter((g) => !g.advice).length ?? 0) > 1;
 /** The groups are the job's parts (v1.56): every one counts — additions to the work, one invoice, one total. */
 export const groupsParts = (order: Pick<Order, 'lineGroups' | 'groupsAre'>): boolean => !groupsChoice(order);
 
@@ -68,14 +74,15 @@ export function chosenGroup(order: Pick<Order, 'lineGroups' | 'groupOn'>): strin
 }
 
 /**
- * Its name as said: typed, else «Группа 2» / «Group 2»; the job's parts (v1.56) — «Основные работы», «Дополнение», «Дополнение 2» /
+ * Its name as said: typed, else «Группа 2» / «Group 2» (the first — «Основные работы» always, v1.93); the job's parts (v1.56) — «Основные работы», «Дополнение», «Дополнение 2» /
  * «Main works», «Additional works», «Additional works 2».
  */
 export function groupName(g: Pick<LineGroup, 'name' | 'advice'>, n: number, lang: Lang, parts = false): string {
   if (g.name.trim()) return g.name.trim();
   if (g.advice) return lang === 'ru' ? 'Рекомендации' : 'Recommendations';
-  if (!parts) return lang === 'ru' ? `Группа ${n}` : `Group ${n}`;
+  // The first is the job's main work whatever the others are (v1.93: never «Группа 1» — the owner saw it rename itself).
   if (n <= 1) return lang === 'ru' ? 'Основные работы' : 'Main works';
+  if (!parts) return lang === 'ru' ? `Группа ${n}` : `Group ${n}`;
   const more = n > 2 ? ` ${n - 1}` : '';
   return lang === 'ru' ? `Дополнение${more}` : `Additional works${more}`;
 }

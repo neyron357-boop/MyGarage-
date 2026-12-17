@@ -38,7 +38,8 @@ import { forgetSuggestions, type LineKind } from './LineSheet';
  *    domain/servicePrice.ts — this car, the customer's same model, the same model, the customer's and anyone's same kind of car),
  *    said in its row before the tap and on the job's line after it; «＋ «…»» or the keyboard's key adds what was typed (a service
  *    the same way); a price said («GEAR OIL -- 450», or aloud) wins over all;
- *  - while the sheet is open the talk around is recorded — a voice note of the job when it closes (ui/linesRecording.ts);
+ *  - the record button by the title (v1.93: only by a tap — never as the sheet opens) records the talk around — a voice note of
+ *    the job when stopped or closed (ui/linesRecording.ts);
  *  - the kind is switched with one tap above the keyboard; the field is cleared and keeps the keyboard for the next;
  *  - what was added stays in sight with × — taken off at once (to the job's bin, as any draft line).
  * The rest of a line (the price, the number, the supplier, photos) — on its row: «+ Цена», its name — its card.
@@ -86,8 +87,18 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
   // What the job has already (v0.99, audit З22): its suggestion is marked «уже есть».
   const have = new Set(b.items.filter((i) => i.approvalState !== 'declined' && i.kind !== 'discount').flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x).map((x) => x.trim().toUpperCase())));
   const field = useRef<HTMLInputElement>(null);
-  // v1.62: the talk while lines are added — kept as the job's voice note when the sheet closes.
+  // v1.62: the talk while lines are added — kept as the job's voice note when stopped or the sheet closes. v1.93: only by its button.
   const heardTalk = useLinesRecording(b.order.id, opened);
+  const recTap = () => {
+    focus();
+    if (heardTalk.since) {
+      haptic('light');
+      heardTalk.stop();
+      return;
+    }
+    haptic('medium');
+    void heardTalk.start().then((ok) => !ok && opened && notifications.show({ color: 'orange', message: t('qa.micNo'), autoClose: 3000 }));
+  };
   useEffect(() => {
     if (!opened) return;
     setMode(kind);
@@ -259,7 +270,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
       title={
         <span className="qa-title">
           {added.length ? t('qa.addedN', { n: added.length }) : t('qa.title')}
-          {heardTalk.since && <RecDot since={heardTalk.since} />}
+          {heardTalk.can && <RecButton since={heardTalk.since} onTap={recTap} />}
         </span>
       }
       classNames={{ content: 'sheet-grouped qa-sheet' }}
@@ -448,17 +459,27 @@ function SvcPriceCell({ p, gross }: { p?: ServicePrice; gross: (p: ServicePrice)
   );
 }
 
-/** v1.62: the talk being recorded while lines are added — a red dot and its time by the sheet's title (nothing to tap). */
-function RecDot({ since }: { since: number }) {
+/**
+ * v1.62: the talk recorded while lines are added. v1.93 (the owner: «убрать автоматический запуск микрофона… оставить отдельную
+ * кнопку ручной записи»): a button by the sheet's title — «Запись» starts it, the red dot with its time stops it. Its taps keep the
+ * field's focus (and the keyboard).
+ */
+function RecButton({ since, onTap }: { since?: number; onTap: () => void }) {
   const { t } = useTranslation();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
+    if (!since) return;
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, []);
-  return (
-    <span className="qa-rec tnum" data-qa-rec role="img" aria-label={t('qa.recording')}>
-      {clock((now - since) / 1000)}
-    </span>
+  }, [since]);
+  return since ? (
+    <button type="button" className="qa-rec qa-rec-btn tnum tap" data-qa-rec data-on aria-label={t('qa.recStop')} title={t('qa.recStop')} onMouseDown={keep} onClick={onTap}>
+      {clock((Math.max(since, now) - since) / 1000)}
+      <IconPlayerStopFilled size={12} aria-hidden />
+    </button>
+  ) : (
+    <button type="button" className="qa-rec qa-rec-btn qa-rec-off tap" data-qa-rec-start aria-label={t('qa.recStart')} title={t('qa.recStart')} onMouseDown={keep} onClick={onTap}>
+      {t('qa.rec')}
+    </button>
   );
 }

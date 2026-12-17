@@ -3,6 +3,8 @@ import {
   IconAlertTriangle,
   IconArchive,
   IconArchiveOff,
+  IconLock,
+  IconLockOpen,
   IconArrowBackUp,
   IconBuildingStore,
   IconCalendarEvent,
@@ -104,6 +106,8 @@ const ICON: Record<HistoryWhat, Icon> = {
   obd: IconStethoscope,
   archived: IconArchive,
   unarchived: IconArchiveOff,
+  locked: IconLock,
+  unlocked: IconLockOpen,
   renumbered: IconHash,
   signed: IconSignature,
   claim: IconAlertTriangle,
@@ -251,6 +255,8 @@ export function historyWords(e: HistoryEntry, t: TFunction, lang: Lang, supplier
       return { main: t('jobHistory.obd'), more: e.ref };
     case 'archived':
     case 'unarchived':
+    case 'locked':
+    case 'unlocked':
       return { main: t(`jobHistory.${e.what}`) };
     case 'renumbered':
       return { main: t('jobHistory.renumbered', { from: e.from ?? '', to: e.to ?? '' }) };

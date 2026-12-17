@@ -300,10 +300,14 @@ function moveRow(x: DayEntry, d: DayData, k: Words, album: Album, opts: { cash?:
     if (who) sub.push(who);
     const said = [positions(e), e.source === 'expense' ? e.expenseNote : noteBesides(e)].filter((s): s is string => !!s && s !== e.vendor);
     if (said.length) sub.push(said.join(' · '));
-    if (e.purse === 'credit' && e.leftFils !== undefined && e.leftFils !== e.amountFils) sub.push(k.w('creditLeft', { sum: money(e.leftFils) }));
+    // v1.93: bought on credit today and paid off today — both said on its line: taken, paid today, left.
+    if (x.credit && x.credit.paidTodayFils > 0) sub.push(k.w('creditToday', { taken: money(e.amountFils), paid: money(x.credit.paidTodayFils), left: money(x.credit.leftFils) }));
+    else if (e.purse === 'credit' && e.leftFils !== undefined && e.leftFils !== e.amountFils) sub.push(k.w('creditLeft', { sum: money(e.leftFils) }));
+    if (x.paysToday) sub.push(k.w('paysToday'));
   }
   const closing = e.source === 'closing';
-  const amount = closing ? (e.amountFils ? (e.kind === 'in' ? plus(e.amountFils) : minus(e.amountFils)) : money(0)) : e.kind === 'in' ? plus(e.amountFils) : minus(e.amountFils);
+  // Bought on credit: no money moved — its sum without a sign (v1.93: «−500» twice read as the expense counted twice).
+  const amount = closing ? (e.amountFils ? (e.kind === 'in' ? plus(e.amountFils) : minus(e.amountFils)) : money(0)) : e.purse === 'credit' ? money(e.amountFils) : e.kind === 'in' ? plus(e.amountFils) : minus(e.amountFils);
   const tone: Tone = e.purse === 'credit' ? 'credit' : closing && !e.amountFils ? 'dim' : e.kind === 'in' ? 'in' : 'out';
   const wk = k.wayKey(e);
   const time = opts.time ?? x.time;
@@ -316,6 +320,7 @@ function moveRow(x: DayEntry, d: DayData, k: Words, album: Album, opts: { cash?:
     sub: sub.slice(0, 3),
     // Money to an employee in cash without his signature — said; a signature there is its picture.
     ...(e.salary && e.method === 'cash' && !x.signed ? { flag: { text: k.w('unsigned'), tone: 'warn' as Tone } } : {}),
+    ...(x.credit ? { flag: x.credit.leftFils <= 0 ? { text: k.w('creditPaid'), tone: 'good' as Tone } : { text: k.w('creditLeft', { sum: money(x.credit.leftFils) }), tone: 'credit' as Tone } } : {}),
     amount,
     tone,
     ...(opts.cash && e.purse === 'cash' ? { cash: signedMoney(e.cashAfter), cashTone: e.cashAfter < 0 ? ('bad' as Tone) : ('ink' as Tone) } : {}),
@@ -327,7 +332,9 @@ function jobRow(j: DayJob, d: DayData, k: Words): DayJobRow {
   const o = j.order;
   const v = d.vehicles.get(o.vehicleId);
   const paper = j.invoice ?? j.issued.find((i) => i.type !== 'credit_note');
-  const status = j.how === 'debt' && j.debtDue ? k.w('how.debtTill', { day: formatDate(j.debtDue).slice(0, 5) }) : k.w(`how.${j.how}`);
+  // v1.93: left on credit today and paid back before the day was out — both said.
+  const backToday = !!j.debtToday && j.debtToday.leftFils <= 0 && j.how === 'paid';
+  const status = backToday ? k.w('how.debtBack') : j.how === 'debt' && j.debtDue ? k.w('how.debtTill', { day: formatDate(j.debtDue).slice(0, 5) }) : k.w(`how.${j.how}`);
   const statusTone: Tone = j.how === 'paid' ? 'good' : j.how === 'debt' ? 'credit' : j.how === 'waived' ? 'bad' : j.how === 'waiting' ? 'warn' : 'dim';
   return {
     car: [`№${o.number}`, k.car(v)].filter(Boolean).join(' · '),
@@ -398,15 +405,19 @@ export function dayView(d: DayData, lang: Lang, made = nowIso(), pics: ReadonlyM
     count: b.customers ? w('clients', { count: b.customers }) : undefined,
     lines: [],
   };
-  for (const j of r.jobs.filter((j) => j.left && j.how === 'debt')) {
+  for (const j of r.jobs.filter((j) => j.left && (j.debtToday || j.how === 'debt'))) {
     const o = j.order;
     const who = [`№${o.number}`, k.car(d.vehicles.get(o.vehicleId)), k.person(d.customers.get(o.customerId))].filter(Boolean).join(' · ');
-    owedUs.lines.push({ text: j.debtDue ? w('newDebtTill', { who, day: formatDate(j.debtDue).slice(0, 5) }) : w('newDebt', { who }), value: plus(j.dueFils), tone: 'credit' });
+    // v1.93: paid back the same day — the debt and its payment both stay in sight, the line says it is closed.
+    if (j.debtToday && j.debtToday.leftFils <= 0) owedUs.lines.push({ text: w('newDebtBack', { who }), value: plus(j.debtToday.fils), tone: 'good' });
+    else owedUs.lines.push({ text: j.debtDue ? w('newDebtTill', { who, day: formatDate(j.debtDue).slice(0, 5) }) : w('newDebt', { who }), value: plus(j.debtToday?.fils ?? j.dueFils), tone: 'credit' });
   }
   if (b.paidFils) owedUs.lines.push({ text: w('debtPaid'), value: minus(b.paidFils), tone: 'in' });
   const weOwe: DayDebtBox = { title: w('weOwe'), value: money(b.weFils), tone: b.weFils ? 'credit' : 'ink', count: b.we ? w('credits', { count: b.we }) : undefined, lines: [] };
   if (b.takenFils) weOwe.lines.push({ text: w('taken'), value: plus(b.takenFils), tone: 'credit' });
   if (b.paidOffFils) weOwe.lines.push({ text: w('paidOff'), value: minus(b.paidOffFils), tone: 'out' });
+  // v1.93: what is left of today's purchases on credit — 0 with ✅ when all were paid off today.
+  if (b.takenFils && b.takenPaidFils) weOwe.lines.push({ text: b.takenLeftFils ? w('takenLeft') : w('takenAllPaid'), value: money(b.takenLeftFils), tone: b.takenLeftFils ? 'credit' : 'good' });
 
   const weekday = new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : 'en-GB', { weekday: 'long', timeZone: 'Asia/Dubai' }).format(new Date(`${r.day}T12:00:00+04:00`));
   const credits = r.credits.map((x) => moveRow(x, d, k, album));
@@ -465,6 +476,9 @@ export function dayText(d: DayData): string {
     if (inF || outF) lines.push(`${m(`way.${x}`)}: ${[inF ? plus(inF) : '', outF ? minus(outF) : ''].filter(Boolean).join(' · ')}`);
   }
   lines.push(m('total', { in: plus(r.money.inFils), out: minus(r.money.outFils) }));
+  // v1.93: taken on credit today — and paid off today, said so (the payment is in «Out» once; the purchase moved no money).
+  const d0 = r.debts;
+  if (d0.takenFils) lines.push(d0.takenPaidFils && !d0.takenLeftFils ? m('creditDone', { taken: money(d0.takenFils) }) : m('credit', { taken: money(d0.takenFils), paid: money(d0.takenPaidFils), left: money(d0.takenLeftFils) }));
   return [...lines, '', m('more')].join('\n');
 }
 

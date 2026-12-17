@@ -6,10 +6,9 @@ import { FormRow, RowGroup } from './components';
 import { FeedbackSwitchRow } from '../devtools/feedback';
 import { useSyncExternalStore } from 'react';
 import { hapticsAvailable, iosVersion, isApple, useHaptics } from './haptics';
-import { linesRecOn, setLinesRecOn, subscribeLinesRec } from './linesRecording';
-import { canRecord } from './recorder';
 import { setSoundEnabled, setUiSoundEnabled, soundEnabled, subscribeSound, uiSoundEnabled } from './sound';
 import { useLang, usePhone } from './hooks';
+import { onQuickReplies, quickRepliesOff, setQuickRepliesOff } from '../services/quickReplies';
 import { ACCENTS, ACCENT_COLOR, setAccent, useAccent } from './accent';
 import { setSchemePref, useSchemePref } from './scheme';
 import { setZamAlive, setZamSoundOn, setZamVoiceOn, subscribeZamAlive, zamAlive, zamSoundOn, zamVoiceOn } from './zamAlive';
@@ -81,10 +80,10 @@ export function AppearanceRows() {
   const phone = usePhone();
   const sound = useSyncExternalStore(subscribeSound, soundEnabled);
   const uiSound = useSyncExternalStore(subscribeSound, uiSoundEnabled);
-  const linesRec = useSyncExternalStore(subscribeLinesRec, linesRecOn);
   const alive = useSyncExternalStore(subscribeZamAlive, zamAlive);
   const zamSound = useSyncExternalStore(subscribeZamAlive, zamSoundOn);
   const zamVoice = useSyncExternalStore(subscribeZamAlive, zamVoiceOn);
+  const quickOn = !useSyncExternalStore(onQuickReplies, quickRepliesOff);
   const ios = iosVersion();
   // An iPhone older than iOS 18 has no haptics for web apps at all: say so instead of a dead switch.
   // No explaining what a switch does; only why it is missing on an old iPhone.
@@ -121,10 +120,10 @@ export function AppearanceRows() {
       <FormRow label={t('app.zamVoice')}>
         <Switch checked={zamVoice} onChange={(e) => setZamVoiceOn(e.currentTarget.checked)} aria-label={t('app.zamVoice')} data-zam-voice />
       </FormRow>
-      {/* v1.62: the talk recorded while lines are added (a voice note of the job, for a dispute) — this device. */}
-      {canRecord() && (
-        <FormRow label={t('app.linesRec')}>
-          <Switch checked={linesRec} onChange={(e) => setLinesRecOn(e.currentTarget.checked)} aria-label={t('app.linesRec')} data-lines-rec />
+      {/* v1.93: his frequent phrases over a chat's field — a PC only, this computer. */}
+      {!phone && (
+        <FormRow label={t('app.quickReplies')}>
+          <Switch checked={quickOn} onChange={(e) => setQuickRepliesOff(!e.currentTarget.checked)} aria-label={t('app.quickReplies')} data-quick-replies-on />
         </FormRow>
       )}
       <FeedbackSwitchRow />

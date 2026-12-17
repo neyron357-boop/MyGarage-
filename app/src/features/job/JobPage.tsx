@@ -33,6 +33,7 @@ import { IconArchive,
   IconDots,
   IconLayoutSidebarRightExpand,
   IconLock,
+  IconLockOpen,
   IconTag,
   IconEngine,
   IconFileDollar,
@@ -210,6 +211,8 @@ import { AskTurnsRow } from './AskTurns';
 import { ShareJobButton } from './ShareJob';
 import { ClientView } from './ClientView';
 import { lockForClient, useClientLock } from '../../ui/clientLock';
+import { orderLocked } from '../../domain/orderLock';
+import { lockOrder, unlockOrder } from '../../services/orderLock';
 import { tidyDetail } from '../../domain/lineDetail';
 
 /**
@@ -1389,6 +1392,8 @@ export function JobPage() {
   const [confirmPicked, setConfirmPicked] = useState(false);
   const [refuse, setRefuse] = useState(false);
   const [remove, setRemove] = useState(false);
+  // v1.93: the job's lock — its unlocking asked first.
+  const [unlockAsk, setUnlockAsk] = useState(false);
   const [pay, setPay] = useState<Payment['kind'] | null>(null);
   const [discountOpen, setDiscountOpen] = useState(false);
   const [customerOpen, setCustomerOpen] = useState(false);
@@ -1544,7 +1549,7 @@ export function JobPage() {
   // On a PC (v0.41): the job in two columns; 1 — «Добавить позицию», its kind found (v0.91.7); 2 · 3 · 4 — a part, work, a
   // service by hand.
   const phone = usePhone();
-  const addable = !!b && !!phase && !['closed', 'cancelled', 'booked'].includes(phase) && !activeInvoice(b.invoices);
+  const addable = !!b && !!phase && !['closed', 'cancelled', 'booked'].includes(phase) && !activeInvoice(b.invoices) && !orderLocked(b.order);
   useDeskHotkeys(
     [
       ['1', () => setQuick('auto')],
@@ -1599,19 +1604,22 @@ export function JobPage() {
   const noPrice = (i: OrderItem) => i.approvalState === 'draft' && !i.customerSupplied && itemAmounts(i).gross === 0;
   const unpriced = lines.filter((i) => isToSend(i) && noPrice(i));
   const open = phase !== 'closed' && phase !== 'cancelled';
-  const editable = open && !inv;
+  // v1.93: the job locked (🔒) — nothing of its lines, prices, quantities, VAT, discounts, groups or day is changed until it is
+  // unlocked on purpose; it is seen, copied, its documents sent, its money taken as ever.
+  const jobLocked = orderLocked(b.order);
+  const editable = open && !inv && !jobLocked;
   // A job of a closed month of its customer (v0.69): nothing of it changes — the services refuse too.
   const lockedMonth = lockedMonthOf(b.order, b.invoices, b.customer);
   // The invoice is out, the job open: its lines can be changed (credit note, then a new invoice) — the car here or
   // gone on credit (v0.34).
-  const amendable = !lockedMonth && canAmendInvoice(b.order.stage, b.invoices);
+  const amendable = !lockedMonth && !jobLocked && canAmendInvoice(b.order.stage, b.invoices);
   // A car gone on credit whose invoice is being changed: it stays handed over, "Done" issues the new invoice — paid
   // in full meanwhile too (audit 25/11: it no longer closes without one, so "Done" stays).
   const reissue = !inv && (phase === 'debt' || (b.order.stage === 'delivered' && reissueDue(b.invoices)));
   // v1.54 (С7 · К4): the invoice a credit note cancelled, while no new one is out — said over the total.
   const credited = !inv && open && reissueDue(b.invoices) ? b.invoices.filter((x) => x.type !== 'credit_note' && x.status === 'credited').sort((a, c) => a.issuedAt.localeCompare(c.issuedAt)).at(-1) : undefined;
   // Lines back from the bin (v0.68; v0.70 — the refused ones too, a job closed reopened for them): before the invoice.
-  const binRestore = !lockedMonth && !reissue && !inv && (editable || canReopen(b.order));
+  const binRestore = !lockedMonth && !jobLocked && !reissue && !inv && (editable || canReopen(b.order));
   const ctx = { customer: c, vehicle: b.vehicle, order: b.order, garageName: b.settings.name };
   const sentAt = waiting.length ? b.versions.filter((v) => waiting.some((i) => i.lastVersionId === v.id)).map((v) => v.sentAt).sort()[0] : undefined;
 
@@ -1842,6 +1850,21 @@ export function JobPage() {
     )
   ) : null;
   // In a closed month (v0.69): said under the total; a tap — the month among the customer's months.
+  // v1.93: locked — said over the lines, unlocked from there too (after a question).
+  const lockJob = () =>
+    void run(async () => {
+      await lockOrder(oid);
+      haptic('success');
+    }, 'lock.done');
+  const jobLockRow = jobLocked ? (
+    <div className="job-locked" role="status" data-job-locked>
+      <IconLock size={18} stroke={2} aria-hidden />
+      <span className="job-locked-words">{t('lock.note')}</span>
+      <Button size="compact-sm" variant="light" color="orange" radius="xl" onClick={() => setUnlockAsk(true)} data-job-unlock>
+        {t('lock.unlock')}
+      </Button>
+    </div>
+  ) : null;
   const lockRow = lockedMonth ? (
     <ListRow
       chevron
@@ -1955,7 +1978,7 @@ export function JobPage() {
     tiles.push({ key: quiet ? 'loud' : 'quiet', icon: quiet ? IconBell : IconBellOff, color: 'gray', onClick: () => void setJobQuiet(oid, !quiet).then(() => undoToast(t(quiet ? 'notify.jobLoud' : 'notify.jobQuiet'), t('common.undo'), () => void setJobQuiet(oid, quiet))) });
   }
   // The day the car came (v0.53): a job typed in later is put on the day it was.
-  if (open && phase !== 'booked' && !lockedMonth) tiles.push({ key: 'day', icon: IconCalendar, onClick: () => setDayOpen(true) });
+  if (open && phase !== 'booked' && !lockedMonth && !jobLocked) tiles.push({ key: 'day', icon: IconCalendar, onClick: () => setDayOpen(true) });
   // v1.45 (#40, «переключил на вкладку другой группы и нажал на печать сметы или инвойса — печатаются позиции именно той группы»):
   // the invoice is the job's group's — on its tab; another group's tab prints that group's quote.
   if (inv && onChosen) tiles.push({ key: 'invoice', icon: IconFileInvoice, onClick: () => void run(async () => openPdf(await invoicePdf(inv.id))) });
@@ -1979,10 +2002,12 @@ export function JobPage() {
   // A copy of the job (v1.17, the owner: «разделить на два инвойса… кнопка, которая создаёт дубликат»): any job, not into a closed month.
   if (!lockedMonth) tiles.push({ key: 'copy', icon: IconCopy, color: 'cyan', onClick: () => setCopyOpen(true) });
   if (editable && phase !== 'booked' && phase !== 'wait' && !reissue) tiles.push({ key: 'refuse', icon: IconUserX, color: 'gray', onClick: () => setRefuse(true) });
-  if (binOf(b.order, b.items).length) tiles.push({ key: 'bin', icon: IconArrowBackUp, color: 'gray', onClick: () => setBinOpen(true) });
-  if (phone) tiles.push({ key: 'lock', icon: IconLock, color: 'gray', onClick: () => (haptic('light'), lockForClient(b.order.id)) });
+  if (binOf(b.order, b.items).length && !jobLocked) tiles.push({ key: 'bin', icon: IconArrowBackUp, color: 'gray', onClick: () => setBinOpen(true) });
+  // v1.93: 🔒 locks the job (on a PC — in the head); «Показать клиенту» (v0.67) is a tile of its own now.
+  if (phone) tiles.push(jobLocked ? { key: 'unlock', icon: IconLockOpen, color: 'orange', onClick: () => setUnlockAsk(true) } : { key: 'lock', icon: IconLock, color: 'gray', onClick: () => lockJob() });
+  tiles.push({ key: 'show', icon: IconEye, color: 'gray', onClick: () => (haptic('light'), lockForClient(b.order.id)) });
   if (pagesOn()) tiles.push({ key: 'carPage', icon: IconWorldShare, color: 'teal', onClick: () => setCarPageOpen(true) });
-  if (!lockedMonth) tiles.push({ key: 'remove', icon: IconTrash, color: 'red', onClick: () => setRemove(true) });
+  if (!lockedMonth && !jobLocked) tiles.push({ key: 'remove', icon: IconTrash, color: 'red', onClick: () => setRemove(true) });
 
   // This job's «＋» (v0.85, the owner: «быстрое действие для отправки сметы или инвойса, в группу рабочий чат, боссу или
   // клиенту… чтобы пару секунд занимали действия»): what to send now first, a new job last.
@@ -2629,6 +2654,7 @@ export function JobPage() {
       </>
     ) : (
       <>
+        {jobLockRow}
         {(lines.length > 0 || refusedLines.length > 0) && (
           // `job-lines` (v1.22.2): the lines' own rhythm — the rows a breath taller than their square, the names a step smaller
           // (capitals), the history's panel where the words begin (`-marked`: after the marks' column too).
@@ -2945,18 +2971,16 @@ export function JobPage() {
                 rarest button stood first in the head, and a tap in passing locked the job). */}
             {!phone && (
               <ActionIcon
-                variant="default"
+                variant={jobLocked ? 'light' : 'default'}
+                color={jobLocked ? 'orange' : undefined}
                 size={40}
                 radius="md"
-                aria-label={t('client.lock')}
-                title={t('client.lock')}
-                data-client-lock-btn
-                onClick={() => {
-                  haptic('light');
-                  lockForClient(b.order.id);
-                }}
+                aria-label={t(jobLocked ? 'lock.unlock' : 'lock.lock')}
+                aria-pressed={jobLocked}
+                data-job-lock-btn
+                onClick={() => (jobLocked ? setUnlockAsk(true) : lockJob())}
               >
-                <IconLock size={20} />
+                {jobLocked ? <IconLock size={20} /> : <IconLockOpen size={20} />}
               </ActionIcon>
             )}
             {/* The job to the garage's group: the car's photo, the car, the customer's name, the lines. */}
@@ -3095,6 +3119,21 @@ export function JobPage() {
           />
         )}
       </LazySheet>
+      <ConfirmModal
+        opened={unlockAsk}
+        onClose={() => setUnlockAsk(false)}
+        title={t('lock.askTitle', { n: b.order.number })}
+        confirmLabel={t('lock.unlock')}
+        onConfirm={() =>
+          run(async () => {
+            await unlockOrder(oid);
+            haptic('light');
+            return true;
+          }, 'lock.opened')
+        }
+      >
+        <Text size="sm">{t('lock.askText')}</Text>
+      </ConfirmModal>
       <ConfirmModal
         opened={!!chooseAsk}
         onClose={() => setChooseAsk(null)}

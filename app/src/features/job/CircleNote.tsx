@@ -4,6 +4,7 @@ import { IconArrowUp, IconCameraRotate, IconCircleDot, IconPlayerPlayFilled, Ico
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { wholeVideo } from '../../domain/mp4Flat';
 import { db } from '../../db/db';
 import { mediaSrc, mediaUrl } from '../../services/media';
 import { haptic } from '../../ui/haptics';
@@ -87,6 +88,8 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
     started: number;
     raf: number;
     vfc?: number;
+    /** When the canvas was last painted (v1.93: the frames' watch). */
+    painted: number;
     timer: number;
     send: boolean;
     facing: Facing;
@@ -104,6 +107,7 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
     chunks: [],
     started: 0,
     raf: 0,
+    painted: 0,
     timer: 0,
     send: false,
     facing: 'environment',
@@ -147,6 +151,7 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
     const x = r.current;
     const v = x.video;
     const ctx = canvas.current?.getContext('2d');
+    x.painted = performance.now();
     if (v && ctx && v.videoWidth) {
       const side = Math.min(v.videoWidth, v.videoHeight) / (x.own ? 1 : x.zoom);
       const sx = (v.videoWidth - side) / 2;
@@ -171,12 +176,33 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
     const x = r.current;
     const v = x.video;
     if (!v) return;
-    paint();
+    // The next frame asked first (v1.93): a paint that throws once no longer ends the chain — the recording kept one frame for 21 s.
     x.vfc = v.requestVideoFrameCallback(onFrame);
+    try {
+      paint();
+    } catch {
+      // the next frame paints
+    }
   };
+  /**
+   * v1.93 (the owner: «видеокружки… зависание видео»; on the server one circle's last frame lasts 21 s, another's 3 s — the picture
+   * stopped while the sound went on): the camera's frames stopped coming (an iPhone stops a video's frame callbacks now and then), so
+   * the canvas was not painted and the recording held its last picture. The screen's frames watch it: no camera frame for
+   * `STALL_MS` — painted from here, and the camera's callback asked again.
+   */
+  const STALL_MS = 120;
   const draw = () => {
     const x = r.current;
     if (!byFrames()) paint();
+    else if (x.video && performance.now() - x.painted > STALL_MS) {
+      try {
+        paint();
+      } catch {
+        // the next screen frame tries again
+      }
+      if (x.vfc !== undefined) x.video.cancelVideoFrameCallback?.(x.vfc);
+      x.vfc = x.video.requestVideoFrameCallback(onFrame);
+    }
     if (x.rec && x.ring) {
       const p = Math.min(1, (performance.now() - x.started) / (MAX_S * 1000));
       x.ring.style.strokeDashoffset = String(1 - p);
@@ -345,6 +371,7 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
       const secs = (performance.now() - x.started) / 1000;
       const blob = new Blob(x.chunks, { type: (rec.mimeType || mime || 'video/mp4').split(';')[0] });
       const send = x.send;
+      const poster = x.poster;
       cleanup();
       if (!send) return;
       if (secs < 1 || !blob.size) {
@@ -352,7 +379,8 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
         return;
       }
       haptic('success');
-      done.current({ blob, seconds: secs, poster: x.poster });
+      // v1.93: Safari's fragmented MP4 made whole (domain/mp4Flat.ts) — WhatsApp's players stop on the fragmented one.
+      void wholeVideo(blob).then((whole) => done.current({ blob: whole, seconds: secs, poster }));
     };
     x.started = performance.now();
     // v1.46.1: its first picture kept as its preview — the circle shows at once, its video comes when it plays.

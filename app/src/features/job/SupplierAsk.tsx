@@ -8,7 +8,7 @@ import { formatPhone, normalizePhone } from '../../domain/phone';
 import { shortSupplier } from '../../domain/suppliers';
 import { ActionIcon, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconBrandWhatsapp, IconCircle, IconCircleCheckFilled, IconClock, IconCopy, IconSend, IconStarFilled } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconCircle, IconCircleCheckFilled, IconClock, IconRobot, IconSend, IconStarFilled } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { itemTitle } from '../../domain/items';
@@ -21,7 +21,10 @@ import { AiMark, useAiWorking } from '../ai/Ai';
 import { partsType } from '../../domain/supplierTidy';
 import type { OrderItem, Supplier } from '../../domain/types';
 import { chatIdOf, searchDigits } from '../../domain/whatsapp';
-import { partNamesText, partsRequestText, whatsappUrl } from '../../services/messages';
+import { partsRequestText, whatsappUrl } from '../../services/messages';
+import { partsAgentPrompt } from '../../domain/partsPrompt';
+import { builtIn, vinBuilt } from '../../domain/vin';
+import { tidyDetail } from '../../domain/lineDetail';
 import type { OrderBundle } from '../../services/orders';
 import { suppliersForJob } from '../../services/supplierRank';
 import { stockForJob } from '../../services/stock';
@@ -283,9 +286,16 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
   const hold = useLongPress(() => ready && setLater(true));
   const copy = () =>
     void run(async () => {
-      if (!(await copyText(partNamesText(asked, b.order.docLanguage, b.vehicle)))) throw new Error('copy');
+      // v1.93: a prompt for an AI agent (the car, the VIN, the parts; EPC, fit by VIN, OEM numbers, diagrams marked, real photos — one
+      // PDF in English for the mechanic), not the bare list.
+      const v = b.vehicle;
+      const prompt = partsAgentPrompt(
+        { make: v.make, model: v.model, year: v.year, engine: v.engine, type: v.type, color: v.color, vin: v.vin, built: builtIn(v.vin, v.make) && v.vin ? vinBuilt(v.vin) : undefined },
+        asked.map((i) => ({ name: itemTitle(i, 'en'), qty: i.qty, detail: tidyDetail(i.detail), partNumber: i.partNumber })),
+      );
+      if (!(await copyText(prompt))) throw new Error('copy');
       haptic('light');
-      notifications.show({ color: 'green', message: t('job.copiedLines') });
+      notifications.show({ color: 'green', message: t('job.copiedPrompt') });
     }).catch((e) => notifications.show({ color: 'red', message: errorText(e) }));
   const allOn = lines.length > 0 && asked.length === lines.length;
   // v1.08: picked — its WhatsApp made sure of at once (its other numbers, its invoices'), the row says it
@@ -413,8 +423,8 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
             </Text>
           )}
           <Group gap={8} wrap="nowrap">
-            <ActionIcon size={48} radius="xl" variant="light" aria-label={t('job.copyLines')} disabled={!asked.length} onClick={copy} data-ask-copy>
-              <IconCopy size={20} />
+            <ActionIcon size={48} radius="xl" variant="light" aria-label={t('job.copyPrompt')} disabled={!asked.length} onClick={copy} data-ask-copy data-ask-prompt>
+              <IconRobot size={22} />
             </ActionIcon>
             <Button
               size="lg"

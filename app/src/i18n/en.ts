@@ -13,10 +13,10 @@ export const en: typeof ru = {
     haptics: 'Haptics',
     aiSound: 'AI sound',
     uiSound: 'Interface sounds',
-    linesRec: 'Record while adding lines',
     zamAlive: 'Zam’s expressions',
     zamSound: 'Zam’s sounds',
     zamVoice: 'Zam speaks by itself',
+    quickReplies: 'Quick replies in WhatsApp',
     hapticsNeedsIos: 'Tap feedback in iPhone web apps needs iOS 18 (this iPhone runs iOS {{version}}).',
   },
   lang: { ru: 'Русский', en: 'English' },
@@ -610,7 +610,7 @@ export const en: typeof ru = {
   },
   payShot: { transfer: 'Transfer', card: 'Card', record: 'Record', onShot: 'on the screenshot {{sum}}', saved: 'Payment recorded' },
   buy: { title: 'Order', supplier: 'Supplier', none: 'No parts with suppliers’ prices', when: 'When', go: 'Order · {{n}}', whens: {  }, kind: {  } },
-  qa: { title: 'Add', addedN: 'Added · {{n}}', undo: 'Remove {{name}}', addTyped: 'Add “{{name}}”', add: 'Add', labor: 'Labour', kind: 'What to add', auto: 'Auto', autoPlaceholder: 'Part, labour or service', fixed: 'fixed', templates: 'Templates', together: 'Often together', voice: 'Dictate', stop: 'Done', listening: 'Speak… {{time}}', hearing: 'The AI is listening…', voiceNone: 'Didn’t catch that — say it again', have: '✓ on the job', recording: 'Recording the conversation' },
+  qa: { title: 'Add', addedN: 'Added · {{n}}', undo: 'Remove {{name}}', addTyped: 'Add “{{name}}”', add: 'Add', labor: 'Labour', kind: 'What to add', auto: 'Auto', autoPlaceholder: 'Part, labour or service', fixed: 'fixed', templates: 'Templates', together: 'Often together', voice: 'Dictate', stop: 'Done', listening: 'Speak… {{time}}', hearing: 'The AI is listening…', voiceNone: 'Didn’t catch that — say it again', have: '✓ on the job', recording: 'Recording the conversation', rec: 'Record', recStart: 'Record the conversation', recStop: 'Stop recording', micNo: 'No access to the microphone' },
   price: { add: 'Add a price', word: 'Price', cost: 'Cost', sell: 'Customer price', withVat: 'incl. VAT', noCarN: 'No car · {{n}}', grossEach: 'each · with VAT', isGross: '= {{sum}} with VAT each', markupChip: '+{{n}}%', round: 'Round' },
   // v0.82: a line's own discount; the job's «Suppliers» sheet.
   lineOff: { title: 'Discount', amount: 'Amount', amountLabel: 'Discount, AED', none: 'none' },
@@ -1554,6 +1554,8 @@ export const en: typeof ru = {
     copyLines: 'Copy the parts',
     /** The copy's tile, under its symbol (v0.57). */
     copiedLines: 'Parts copied',
+    copyPrompt: 'A prompt for an AI agent: catalogues, OEM numbers, diagrams',
+    copiedPrompt: 'The AI agent prompt is copied — paste it into the agent',
     // v0.70: the VIN alone, one tap.
     copyVin: 'Copy the VIN',
     vinCopied: 'VIN copied',
@@ -1577,7 +1579,7 @@ export const en: typeof ru = {
     monthLocked: 'Month closed · {{month}}',
     changePrice: 'Change the price',
     accept: 'Accept',
-    more: { groups: 'Groups to the customer', statement: 'Statement', quote: 'Quote', invoice: 'Invoice', prepay: 'Prepayment', refund: 'Refund', refuse: 'Refused', customer: 'Customer', car: 'Car', claim: 'Warranty', select: 'Select', toBin: 'Move to bin', amend: 'Change', scanner: 'Scanner', remove: 'Delete', report: 'Report', due: 'Due', day: 'Day', owner: 'To the owner', driver: 'Driver', bin: 'Bin', remind: 'Reminder', quiet: 'Mute', lock: 'To customer', loud: 'Unmute', whatsapp: 'Chat', toWork: 'To the group', toClient: 'Customer’s group', copy: 'Duplicate', carPage: 'Car page' },
+    more: { groups: 'Groups to the customer', statement: 'Statement', quote: 'Quote', invoice: 'Invoice', prepay: 'Prepayment', refund: 'Refund', refuse: 'Refused', customer: 'Customer', car: 'Car', claim: 'Warranty', select: 'Select', toBin: 'Move to bin', amend: 'Change', scanner: 'Scanner', remove: 'Delete', report: 'Report', due: 'Due', day: 'Day', owner: 'To the owner', driver: 'Driver', bin: 'Bin', remind: 'Reminder', quiet: 'Mute', lock: 'Lock', unlock: 'Unlock', show: 'To customer', loud: 'Unmute', whatsapp: 'Chat', toWork: 'To the group', toClient: 'Customer’s group', copy: 'Duplicate', carPage: 'Car page' },
     // v0.68: the job's bin — lines deleted and taken off, back in one tap.
     bin: { title: 'Bin', deleted: 'Deleted', cancelled: 'Taken off', declined: 'Refused', restore: 'Restore', restoreAll: 'Restore all · {{n}}', restored_one: '{{count}} line restored', restored_few: '{{count}} lines restored', restored_many: '{{count}} lines restored', restored_other: '{{count}} lines restored', empty: 'Empty' },
     partPhoto: 'Part photo',
@@ -2088,10 +2090,17 @@ export const en: typeof ru = {
       history: 'invoices before the app {{sum}}',
       owedTo: 'to {{name}}',
       creditLeft: 'still owed {{sum}}',
+      // v1.93: долг, взятый и погашенный в один день.
+      creditToday: 'Taken {{taken}} · paid off today {{paid}} · left {{left}}',
+      creditPaid: 'Paid off today',
+      paysToday: 'Pays off the purchase on credit made today',
+      takenLeft: 'Left of today’s credit',
+      takenAllPaid: 'Left of today’s credit — paid off',
+      newDebtBack: 'Left on credit today and paid back today: {{who}}',
       unsigned: 'Cash given without his signature',
       details: 'Details',
       jobsTitle: 'Invoices and cars handed over today',
-      how: { paid: 'Paid', debt: 'On credit', debtTill: 'On credit till {{day}}', waived: 'Let go unpaid', owner: 'Paid to the owner', waiting: 'Car here, not paid', credited: 'Invoice cancelled' },
+      how: { paid: 'Paid', debt: 'On credit', debtTill: 'On credit till {{day}}', waived: 'Let go unpaid', owner: 'Paid to the owner', waiting: 'Car here, not paid', credited: 'Invoice cancelled', debtBack: 'On credit · paid back today' },
       debtsTitle: 'Debts',
       owedUs: 'Customers owe us',
       clients_one: '{{count}} customer',
@@ -2128,6 +2137,9 @@ export const en: typeof ru = {
       way: { card: '💳 Card', transfer: '🏦 Transfer', cheque: '🧾 Cheque', outside: '👤 Owner directly' },
       total: 'In {{in}} · Out {{out}}',
       more: 'Every money of the day and the receipts — in the PDF.',
+      // v1.93: what was taken on credit today and what of it was paid off today.
+      credit: '🧾 On credit today {{taken}} · paid off {{paid}} · left {{left}}',
+      creditDone: '🧾 On credit today {{taken}} · paid off the same day ✅',
     },
   },
   report: {
@@ -2241,6 +2253,16 @@ export const en: typeof ru = {
     tab: { business: 'Workshop', rules: 'Rules', texts: 'Texts', staff: 'Staff', prices: 'Templates', labour: 'Labour', lists: 'Lists', services: 'Services', categories: 'Categories', data: 'Data' },
     name: 'Name',
     maps: 'Google Maps link (for reviews)',
+    place: {
+      title: 'How to find us',
+      hint: 'Sent with «/» in any WhatsApp chat: the garage’s point on the map, landmarks and a photo — wherever the phone is.',
+      point: 'Point on the map',
+      bad: 'Two numbers: latitude and longitude',
+      fromLink: 'From the link',
+      landmarks: 'Landmarks',
+      photo: 'Photo of the garage',
+      photoAgain: 'Another photo',
+    },
     bank: 'Bank details',
     logo: 'Upload logo',
     vatRate: 'VAT rate',
@@ -2798,6 +2820,19 @@ export const en: typeof ru = {
     pickText: 'Select text',
     copyPart: 'Copy selection',
     react: 'React',
+    reactors: {
+      title_one: 'Reactions · {{count}}',
+      title_few: 'Reactions · {{count}}',
+      title_many: 'Reactions · {{count}}',
+      title_other: 'Reactions · {{count}}',
+      all: 'All',
+      you: 'You',
+      takeBack: 'Tap to remove',
+      others_one: '{{count}} more person',
+      others_few: '{{count}} more people',
+      others_many: '{{count}} more people',
+      others_other: '{{count}} more people',
+    },
     edited: 'edited',
     edit: { action: 'Edit', title: 'Edit message', save: 'Save', late: 'It can no longer be edited — 15 minutes have passed' },
     select: { action: 'Select', n_one: '{{count}} selected', n_few: '{{count}} selected', n_many: '{{count}} selected', n_other: '{{count}} selected' },
@@ -3004,6 +3039,22 @@ export const en: typeof ru = {
     archive: 'Archived',
     draft: 'Draft:',
     found: 'Messages',
+    foundPeople: 'Contacts without a chat',
+    quickReplies: { title: 'Quick replies', tip: 'Click to send. Right button — into the field to change', off: 'Hide quick replies' },
+    slash: { title: 'Commands', place: 'The garage’s location', placeSub: 'Photo, address, landmarks and maps' },
+    place: {
+      sheet: 'Location → {{name}}',
+      none: 'The garage’s place is not set',
+      toSettings: 'Set it in the settings',
+      lang: 'Message language',
+      words: 'Message text',
+      withPhoto: 'With the garage’s photo',
+      withPin: 'WhatsApp map pin',
+      send: 'Send',
+      title: 'Our location',
+      landmarks: 'Landmarks',
+      phone: 'Phone',
+    },
     menu: { pin: 'Pin chat', unpin: 'Unpin chat', mute: 'Mute', unmute: 'Unmute', archive: 'Archive', archived: 'Archived', unarchived: 'Out of the archive', unarchive: 'Unarchive', pins: 'WhatsApp lets you pin no more than three chats', failed: 'Didn’t work — WhatsApp didn’t respond' },
     pane: {
       search: 'Search in chat',
@@ -3346,6 +3397,8 @@ export const en: typeof ru = {
     obd: 'Scanner report',
     archived: 'Archived',
     unarchived: 'Back from the archive',
+    locked: 'The job locked',
+    unlocked: 'The job unlocked',
     renumbered: 'Renumbered: #{{from}} → #{{to}}',
     signed: { intake: 'Intake report signed', handover: 'Handover report signed' },
     claim: { claim: 'Customer claim', incident: 'Incident', warranty_order: 'Warranty job' },
@@ -3439,6 +3492,9 @@ export const en: typeof ru = {
     toClient: 'Options to the customer',
     // v1.44: the tile in the strip of offers (the whole of it for a screen reader)
     toClientShort: 'To customer',
+    // v1.93: the offers' table
+    col: { supplier: 'Supplier', kind: 'Part type', price: 'Price', date: 'Date' },
+    take: 'Take this offer',
   },
   outsource: {
     title: 'Outsourced',
@@ -3498,6 +3554,17 @@ export const en: typeof ru = {
     },
   },
   // v0.67: a job shown to its customer — locked to its customer's view.
+  // v1.93: the job's lock (🔒).
+  lock: {
+    lock: 'Lock the job',
+    unlock: 'Unlock',
+    note: 'The job is locked: prices, quantities, names and lines do not change',
+    on: 'The job is locked — unlock it first',
+    done: 'The job is locked',
+    opened: 'The job is unlocked',
+    askTitle: 'Unlock job #{{n}}?',
+    askText: 'Cost and sale prices, quantities, names, VAT, discounts and lines can be changed again.',
+  },
   client: {
     lock: 'Show to the customer',
     unlock: 'Lock: hold to leave',
@@ -3639,6 +3706,8 @@ export const en: typeof ru = {
   msg: {
     // v0.82: a line's own discount in the customer's message.
     lineOff: 'discount',
+    // v1.93: a quote's line — how many, the price of one and its total («× 2 — 150.00 AED each = 300.00 AED»).
+    each: 'each',
     forwardFrom: 'From customer {{name}} ({{phone}}):',
     forwardFromName: 'From customer {{name}}:',
     forCustomer: 'For customer {{name}}{{phone}} — not sent to them yet:',

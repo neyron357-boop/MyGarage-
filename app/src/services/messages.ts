@@ -324,6 +324,15 @@ export function quoteReminder(ctx: MsgContext, v: EstimateVersion): string {
   return tidy(t('msg.quoteReminder', { ...base(ctx, v.language), amount: formatAed(shownQuote(v).fixedGross, v.language) }));
 }
 
+/** A quote line's count and money (v1.93): «× 2 — 150.00 AED each = 300.00 AED», «× 1 — 150.00 AED»; a range — «× 2 — 200.00 – 300.00 AED». */
+export function quoteQty(i: { qty: number; gross: number; minGross?: number; maxGross?: number; customerSupplied?: boolean }, price: string, money: (f: number) => string, each: string): string {
+  const q = i.qty > 0 ? i.qty : 1;
+  const n = Number.isInteger(q) ? String(q) : q.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+  const ranged = i.minGross !== undefined && i.maxGross !== undefined && i.minGross !== i.maxGross;
+  if (q === 1 || ranged || i.customerSupplied || !i.gross) return `× ${n} — ${price}`;
+  return `× ${n} — ${money(Math.round(i.gross / q))} ${each} = ${price}`;
+}
+
 /**
  * A quote's message: every line of the whole job and the total of them all (v1.51, `shownQuote`: «в смете должны отображаться
  * все»); a later one with lines from before is «the updated estimate», not «we found: …».
@@ -349,7 +358,9 @@ export function versionMessage(ctx: MsgContext, v: EstimateVersion): string {
           ? `${money(i.minGross)} – ${money(i.maxGross)}`
           : money(i.gross);
       // v1.19.4: its description in brackets (used, a copy, its warranty) — as the PDF prints it under the name
-      let line = `• ${lineName(i.title, i.kind)}${detailCaps(i.detail) ? ` (${detailCaps(i.detail)})` : ''} — ${price}`;
+      // v1.93 (the owner: «отображать количество каждой позиции, цену за единицу и итоговую стоимость», the PDF as it is):
+      // «FRONT BRAKE PADS × 2 — 150.00 AED each = 300.00 AED»; one of it — «× 1 — 150.00 AED».
+      let line = `• ${lineName(i.title, i.kind)}${detailCaps(i.detail) ? ` (${detailCaps(i.detail)})` : ''} ${quoteQty(i, price, money, t('msg.each'))}`;
       if (i.urgency) line = `${urg[i.urgency]} ${line}`;
       if (i.customerSupplied) line += ` (${t('msg.customerPart')})`;
       lines.push(line);
@@ -381,7 +392,9 @@ export function optionsMessage(ctx: MsgContext, lang: Lang, options: { name: str
   options.forEach((o, k) => {
     out.push('', `*${k + 1}. ${o.name}*`);
     for (const i of o.items.filter((x) => x.kind !== 'discount')) {
-      let line = `• ${itemTitle(i, lang)} — ${money(itemAmounts(i).gross)}`;
+      const gross = itemAmounts(i).gross;
+      // v1.93: how many, the price of one and the line's total, as in the quote's message.
+      let line = `• ${itemTitle(i, lang)} ${quoteQty({ qty: i.qty, gross, customerSupplied: i.customerSupplied }, money(gross), money, t('msg.each'))}`;
       if (i.customerSupplied) line += ` (${t('msg.customerPart')})`;
       out.push(line);
     }

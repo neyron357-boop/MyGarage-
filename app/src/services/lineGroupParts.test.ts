@@ -8,7 +8,7 @@ import { shownQuote } from '../domain/wholeQuote';
 import { invoicePdf, quotationPdf } from './documents';
 import { addItem, sendVersion } from './estimate';
 import { approveAll } from './flow';
-import { addLineGroup, chooseLineGroup, removeLineGroup, setGroupsAre } from './lineGroups';
+import { addLineGroup, chooseLineGroup, removeLineGroup, renameLineGroup, setGroupsAre } from './lineGroups';
 import { quickInvoice } from './money';
 import { checkIn, loadOrderBundle } from './orders';
 import { ensureSeed } from './seed';
@@ -145,5 +145,36 @@ describe('v1.56: the job’s groups are its parts (additions)', () => {
     const b = (await loadOrderBundle(o.id))!;
     expect(groupsChoice(b.order)).toBe(true);
     expect(liveLines(b.items).map((i) => i.titleEn)).toEqual(['HEADLIGHT LEFT ORIGINAL']);
+  });
+});
+
+describe('v1.93: the first group keeps its name when a second comes', () => {
+  it('the only tab named, then «＋»: additions, the first as typed; not named — «Main works», never «Group 1»', async () => {
+    const o = await job();
+    await renameLineGroup(o.id, groupsOf((await db.orders.get(o.id))!)[0].id, 'Min work');
+    let order = (await db.orders.get(o.id))!;
+    expect([order.groupsAre, groupsChoice(order)]).toEqual(['parts', false]);
+    const g2 = await addLineGroup(o.id);
+    order = (await db.orders.get(o.id))!;
+    expect(groupsChoice(order)).toBe(false);
+    expect(groupTitle(order, groupsOf(order)[0].id, 'en')).toBe('Min work');
+    expect(groupTitle(order, g2.id, 'en')).toBe('Additional works');
+
+    // Written before v1.93: the only tab named with nothing said — one group of work is no choice, and «＋» says what they are.
+    const o2 = await job();
+    await db.orders.update(o2.id, { lineGroups: [{ id: 'g1', name: '', createdAt: '' }] });
+    expect(groupsChoice((await db.orders.get(o2.id))!)).toBe(false);
+    expect(groupTitle((await db.orders.get(o2.id))!, 'g1', 'ru')).toBe('Основные работы');
+    const g3 = await addLineGroup(o2.id);
+    const now = (await db.orders.get(o2.id))!;
+    expect(now.groupsAre).toBe('parts');
+    expect([groupTitle(now, 'g1', 'en'), groupTitle(now, g3.id, 'ru')]).toEqual(['Main works', 'Дополнение']);
+
+    // Options (a WhatsApp «original or copy»): the first is still the main work, the next «Группа 2».
+    const o3 = await job();
+    const g4 = await addLineGroup(o3.id, 'choice');
+    const ch = (await db.orders.get(o3.id))!;
+    expect(groupsChoice(ch)).toBe(true);
+    expect([groupTitle(ch, groupsOf(ch)[0].id, 'en'), groupTitle(ch, g4.id, 'ru')]).toEqual(['Main works', 'Группа 2']);
   });
 });

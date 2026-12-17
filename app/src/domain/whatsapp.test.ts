@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  chatFound,
+  searchWordsOf,
   firstUnread,
   searchDigits,
   applyEvent,
@@ -502,5 +504,30 @@ describe('v1.83: the chat’s look', () => {
     expect(ids(albumRows([m('a', { t }), m('b', { t: t + 1 }), m('c', { t: t + 2 }), m('d', { t: t + 3 })], 'c'))).toEqual(['a+b', 'c+d']);
     // One that did not go stands alone, with its «Повторить».
     expect(ids(albumRows([m('a', { t, me: true }), m('b', { t: t + 1, me: true, failed: true }), m('c', { t: t + 2, me: true })]))).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('v1.93: a search finds a chat by any word the garage knows of it', () => {
+  const c = { id: '971501234567@c.us', name: 'Ahmad Workshop', phone: '971501234567', group: false };
+  const who = { kind: 'customer' as const, id: 'c1', name: 'Ahmad Karimi' };
+  const extra = new Map([['971501234567', searchWordsOf({ name: 'Ahmad Karimi', companyName: 'Desert Logistics LLC', trn: '100200300400003' }, [{ make: 'Toyota', model: 'Hiace', plate: { code: 'K', number: '45210' }, vin: 'JTFSX23P0K6123456' }])]]);
+  it('words in any order, names and what is known', () => {
+    expect(chatFound('karimi ahmad', c, who, extra)).toBe(true);
+    expect(chatFound('hiace', c, who, extra)).toBe(true);
+    expect(chatFound('desert logistics', c, who, extra)).toBe(true);
+    expect(chatFound('K45210', c, who, extra)).toBe(true);
+    expect(chatFound('k 45210', c, who, extra)).toBe(true);
+    expect(chatFound('jtfsx23', c, who, extra)).toBe(true);
+    expect(chatFound('toyota karimi', c, who, extra)).toBe(true);
+    expect(chatFound('nissan karimi', c, who, extra)).toBe(false);
+  });
+  it('a number however it is typed', () => {
+    expect(chatFound('050 123 4567', c, who)).toBe(true);
+    expect(chatFound('+971 50 123-45-67', c, who)).toBe(true);
+    expect(chatFound('4567', c, who)).toBe(true);
+    expect(chatFound('050 999 0000', c, who)).toBe(false);
+  });
+  it('a group by its name', () => {
+    expect(chatFound('fleet', { id: '1203@g.us', name: 'Desert Fleet Service', phone: '', group: true }, undefined)).toBe(true);
   });
 });

@@ -1491,6 +1491,63 @@ html.desk .wa-bubble:is([data-kind='voice'], [data-kind='audio']) > .wa-extra {
   font-size: 12px;
   font-weight: 600;
 }
+/* Who reacted (v1.93): a list under the emoji's tabs; ours first — a tap takes it back. */
+.wa-reactors-tabs {
+  margin-bottom: 8px;
+}
+.wa-reactors {
+  display: flex;
+  flex-direction: column;
+}
+.wa-reactor {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 4px;
+  border: 0;
+  border-bottom: 0.5px solid var(--app-hairline);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.wa-reactor:last-child {
+  border-bottom: 0;
+}
+button.wa-reactor {
+  cursor: pointer;
+}
+.wa-reactor-who {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+.wa-reactor-name {
+  font-size: 17px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.wa-reactor-sub {
+  color: var(--app-label-2);
+  font-size: 13px;
+}
+.wa-reactor-e {
+  font-size: 24px;
+  line-height: 1;
+}
+.wa-reactors-wait {
+  display: grid;
+  place-items: center;
+  min-height: 88px;
+}
+.wa-reactors-note {
+  margin: 8px 0;
+  color: var(--app-label-2);
+  font-size: 15px;
+}
 /* The six to choose from: over a lifted message on a phone, beside the bubble under a PC's pointer. */
 .wa-react-bar {
   display: inline-flex;
@@ -2621,4 +2678,63 @@ html:not(.desk) .wa-side-part .scroll-tabs[data-segmented] button {
   .wa-doc-meta {
     color: color-mix(in srgb, var(--wa-ink) 80%, transparent);
   }
+}
+
+/* The garage's place from «/» (v1.93): its photo, the language, the words, what goes with them, one button. */
+.wa-place-send {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.wa-place-photo {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+/* His frequent phrases over the field (v1.93, a PC): one quiet row of pills — a click sends, × hides them on this computer. */
+.wa-quick-replies {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.wa-quick-replies::-webkit-scrollbar {
+  display: none;
+}
+.wa-quick-reply {
+  flex: none;
+  max-width: 320px;
+  height: 30px;
+  padding: 0 12px;
+  overflow: hidden;
+  border: 0.5px solid var(--wa-line, var(--app-hairline));
+  border-radius: 999px;
+  background: var(--wa-in);
+  color: var(--wa-ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 30px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.wa-quick-reply:hover {
+  background: color-mix(in srgb, var(--wa-accent) 12%, var(--wa-in));
+}
+.wa-quick-off {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--wa-meta);
+  cursor: pointer;
 }

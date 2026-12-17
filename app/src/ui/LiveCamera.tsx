@@ -7,6 +7,7 @@ import { cameraErrorKind, captureFrame, openBackCamera, releaseCamera, setTorch,
 import { haptic } from './haptics';
 import { useHistoryLayer, useLockScroll } from './historyLayer';
 import { letMicIn } from './recorder';
+import { wholeVideo } from '../domain/mp4Flat';
 
 /**
  * The camera inside the app (v0.31). «Фото номера» runs where a finger that slid onto it lets go — and the iPhone opens
@@ -234,7 +235,9 @@ export function LiveCamera({
       mic.current = null;
       const kind = (r.mimeType || type || 'video/mp4').split(';')[0];
       const blob = new Blob(chunks, { type: kind });
-      if (blob.size) onShotRef.current(new File([blob], `video-${Date.now()}.${/webm/.test(kind) ? 'webm' : /quicktime/.test(kind) ? 'mov' : 'mp4'}`, { type: kind }));
+      const name = `video-${Date.now()}.${/webm/.test(kind) ? 'webm' : /quicktime/.test(kind) ? 'mov' : 'mp4'}`;
+      // v1.93: Safari's fragmented MP4 made whole first (domain/mp4Flat.ts) — sent to WhatsApp, the fragmented one stopped.
+      if (blob.size) void wholeVideo(blob).then((whole) => onShotRef.current(new File([whole], name, { type: kind })));
       const after = afterRec.current;
       afterRec.current = null;
       after?.();

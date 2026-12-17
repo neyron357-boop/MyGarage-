@@ -8,6 +8,7 @@ import { addItem } from './estimate';
 import { approveAll, closeUnpaid, leaveOnDebt } from './flow';
 import { addIncome, setOpeningBalances } from './ledger';
 import { addCashMovement, addExpense, addPayment, closeCashDay, paySalary, quickInvoice } from './money';
+import { addDebtPayment, payCredit } from './debts';
 import { changeStage, checkIn, loadOrderBundle } from './orders';
 import { bundleAmountDue } from './orders';
 import { ensureSeed } from './seed';
@@ -269,5 +270,57 @@ describe('the evening’s summary: when it is prepared (v1.90)', () => {
     expect(await dayToSummarize(new Date('2027-03-11T08:00:00+04:00').toISOString(), '2027-03-09')).toBe(DAY);
     expect(await dayToSummarize(new Date('2027-03-11T08:00:00+04:00').toISOString(), DAY)).toBeUndefined();
     expect(await dayToSummarize(new Date('2027-03-11T13:00:00+04:00').toISOString(), '2027-03-09')).toBeUndefined();
+  });
+});
+
+describe('v1.93: a debt taken and paid off the same day', () => {
+  it('bought on credit and paid off today: both said, the money once, the cash as it is; a car left on credit and paid back today too', async () => {
+    at('09:00');
+    const e = await addExpense({ date: DAY, categoryId: await cat('parts'), amountFils: 50_000, vatFils: 0, method: 'credit', vendor: 'Star Spares' });
+    at('15:00');
+    await payCredit(e.id, { amountFils: 50_000, method: 'cash' });
+    at('16:00');
+    const b = await car('44444', 'Nissan', 'Sunny', 'Musa Khan', '050 444 5566');
+    await addItem(b.id, { kind: 'labor', block: 'A', titleEn: 'AC SERVICE', unitPriceFils: 20_000 });
+    await approveAll(b.id);
+    await quickInvoice(b.id);
+    const due = bundleAmountDue((await loadOrderBundle(b.id))!);
+    await leaveOnDebt(b.id, { amountFils: due, dueDate: '2027-03-15', signature: signature() });
+    at('18:00');
+    await addDebtPayment({ amountFils: due, method: 'cash', customerId: (await db.orders.get(b.id))!.customerId, orderId: b.id });
+    at('21:00');
+    const d = await loadDay(DAY);
+    const r = d.r;
+    // The purchase on credit: one line of its own, no money moved; its payment — the money out, once.
+    expect(r.credits).toHaveLength(1);
+    expect(r.credits[0].credit).toEqual({ paidTodayFils: 50_000, leftFils: 0 });
+    const pay = r.moves.find((x) => x.e.source === 'credit')!;
+    expect(pay.paysToday).toBe(true);
+    expect(r.money.outFils).toBe(50_000);
+    expect(r.money.creditFils).toBe(50_000);
+    expect(r.cash.end).toBe(100_000 - 50_000 + due);
+    expect([r.debts.takenFils, r.debts.paidOffFils, r.debts.takenPaidFils, r.debts.takenLeftFils]).toEqual([50_000, 50_000, 50_000, 0]);
+    // The car left on credit and paid back: the debt and its payment, the job paid.
+    const job = r.jobs.find((j) => j.order.id === b.id)!;
+    expect(job.how).toBe('paid');
+    expect(job.debtToday).toEqual({ fils: due, leftFils: 0 });
+    expect([r.debts.newFils, r.debts.newCount, r.debts.newPaidFils, r.debts.paidFils]).toEqual([due, 1, due, due]);
+
+    const v = dayView(d, 'en', '2027-03-10T17:10:00.000Z', new Map());
+    const credit = v.credits!.rows[0];
+    expect(credit.amount).toBe('500.00');
+    expect(credit.flag?.text).toBe('Paid off today');
+    expect(credit.sub.join(' ')).toContain('Taken 500.00 · paid off today 500.00 · left 0.00');
+    expect(v.moves.rows.find((x) => x.sub.includes('Pays off the purchase on credit made today'))).toBeTruthy();
+    const weOwe = v.debts.boxes[1].lines.map((l) => `${l.text} ${l.value}`);
+    expect(weOwe).toEqual(['Bought on credit today + 500.00', 'Paid off today − 500.00', 'Left of today’s credit — paid off 0.00']);
+    expect(v.debts.boxes[0].lines[0].text).toMatch(/^Left on credit today and paid back today: №\d+ · Nissan Sunny/);
+    expect(v.jobs!.rows.find((j) => j.car.includes('Sunny'))!.status).toBe('On credit · paid back today');
+    expect(dayText(d)).toContain('🧾 On credit today 500.00 · paid off the same day ✅');
+
+    const pdf = await pdfText((await dayReportFile(DAY, d)).pdf.blob);
+    await keep((await dayReportFile(DAY, d)).pdf.blob, 'same-day-debt');
+    expect(pdf).toContain('Taken 500.00 · paid off today 500.00 · left 0.00');
+    expect(pdf).toContain('Paid off today');
   });
 });

@@ -16,7 +16,13 @@ describe('quotation message', () => {
     } as EstimateVersion;
     const ctx = { customer: { name: 'Musa Khan' } as Customer, vehicle: { make: 'Nissan', model: 'Sunny', plate: { emirate: 'DXB', code: 'A', number: '12345' } } as Vehicle, order: { number: 7 } as Order, garageName: 'G' };
     const text = versionMessage(ctx, v);
-    expect(text).toContain('• OIL CHANGE — 210.00 AED\n• BRAKE PADS — 63.00 AED\n\nDiscount 10%: -32.30 AED\nTotal: 240.70 AED');
+    expect(text).toContain('• OIL CHANGE × 1 — 210.00 AED\n• BRAKE PADS × 1 — 63.00 AED\n\nDiscount 10%: -32.30 AED\nTotal: 240.70 AED');
+  });
+  it('v1.93: each line says how many, the price of one and its total; the Russian one too', () => {
+    const v = { number: 1, language: 'en', items: [{ itemId: 'p', kind: 'part', block: 'A', title: 'Front brake pads', qty: 2, unit: 'pcs', net: 28571, vat: 1429, gross: 30000 }], fixedGross: 30000, maxGross: 30000, recommendedGross: 0, validUntil: '2026-11-17T08:00:00.000Z' } as unknown as EstimateVersion;
+    const ctx = { customer: { name: 'Musa Khan' } as Customer, vehicle: { make: 'Nissan', model: 'Sunny', plate: { emirate: 'DXB', code: 'A', number: '12345' } } as Vehicle, order: { number: 7 } as Order, garageName: 'G' };
+    expect(versionMessage(ctx, v)).toContain('• FRONT BRAKE PADS × 2 — 150.00 AED each = 300.00 AED');
+    expect(versionMessage(ctx, { ...v, language: 'ru' })).toContain('× 2 — 150.00 AED за шт. = 300.00 AED');
   });
   it('a reminder is short: the job, its sum, how to answer (v0.99, audit С7)', () => {
     const v = { number: 1, language: 'en', items: [], fixedGross: 24070, maxGross: 24070, recommendedGross: 0, validUntil: '2026-11-17T08:00:00.000Z' } as unknown as EstimateVersion;

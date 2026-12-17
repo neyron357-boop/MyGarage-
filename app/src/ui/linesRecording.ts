@@ -12,11 +12,14 @@ import { canRecord, letMicIn } from './recorder';
  * not wait for it. v1.78 (the owner's note #55): the garage's AI writes it down once it is on the server (services/heardNotes.ts);
  * one with no words to make out is taken off. A recording shorter than `MIN_SECONDS` is dropped; the app going to the
  * background, a call taking the microphone, `MAX_SECONDS` — what was recorded is kept (and, the sheet still open, a new one
- * begins). A «no» to the microphone (or none on this device) is not asked again until the app starts anew. Off on this device —
- * «Ещё → Оформление → Запись при добавлении позиций».
+ * begins). A «no» to the microphone (or none on this device) is not asked again until the app starts anew.
+ *
+ * v1.93 (the owner: «убрать автоматический запуск микрофона при добавлении позиций, оставить отдельную кнопку ручной записи,
+ * максимально ускорить добавление позиций»): nothing is asked of the microphone as the sheet opens — the record button by its title
+ * starts it (in that tap: an iPhone asks for the microphone only so), a tap again or the sheet closed ends it. The switch in
+ * «Оформление» is gone with it.
  */
 
-const KEY = 'mygarage.linesRec';
 /** Shorter — a sheet opened by mistake. */
 export const MIN_SECONDS = 3;
 /** Half an hour a note: a longer talk goes on in the next one. */
@@ -25,32 +28,9 @@ export const MAX_SECONDS = 30 * 60;
 const BITS = 48_000;
 const VOICE: MediaTrackConstraints = { channelCount: { ideal: 1 }, echoCancellation: false, noiseSuppression: true, autoGainControl: true };
 
-let on = read();
-const subs = new Set<() => void>();
-function read(): boolean {
-  try {
-    return localStorage.getItem(KEY) !== '0';
-  } catch {
-    return true;
-  }
-}
-export const linesRecOn = (): boolean => on;
-export function setLinesRecOn(v: boolean): void {
-  on = v;
-  try {
-    localStorage.setItem(KEY, v ? '1' : '0');
-  } catch {
-    // ignore
-  }
-  subs.forEach((f) => f());
-}
-export function subscribeLinesRec(f: () => void): () => void {
-  subs.add(f);
-  return () => subs.delete(f);
-}
-
-/** The microphone refused (or missing) once — not asked again while the app runs. */
+/** The microphone refused (or missing) at the last tap. */
 let refused = false;
+export const linesMicRefused = (): boolean => refused;
 
 function pickMime(): string | undefined {
   const MR = typeof MediaRecorder !== 'undefined' ? MediaRecorder : undefined;
@@ -95,26 +75,35 @@ function finish(take: Take): void {
 }
 
 /**
- * Records while `open` (and the switch of this device is on): the time it began (for the sheet's red dot) and `stream()` — the
- * microphone it holds, for the sheet's dictation to record from too (one microphone: an iPhone may silence the first when a second
- * is asked for).
+ * Records once `start()` is tapped and while `open` (v1.93: never by itself): the time it began (for the sheet's red dot), `stop()` —
+ * kept as the job's note, and `stream()` — the microphone it holds, for the sheet's dictation to record from too (one microphone: an
+ * iPhone may silence the first when a second is asked for).
  */
-export function useLinesRecording(orderId: string, open: boolean): { since?: number; stream: () => MediaStream | undefined } {
+export function useLinesRecording(orderId: string, open: boolean): { since?: number; stream: () => MediaStream | undefined; can: boolean; start: () => Promise<boolean>; stop: () => void } {
   const [since, setSince] = useState<number>();
   const take = useRef<Take | null>(null);
-  useEffect(() => {
-    if (!open || !on || refused || !canRecord() || !orderId) return;
-    let gone = false;
-    const begin = async () => {
+  /** Asked for by the button: a recording goes on (and a new one after the background, a call) until stopped or closed. */
+  const armed = useRef(false);
+  const begun = useRef<Promise<boolean> | null>(null);
+  const gone = useRef(true);
+
+  const begin = (): Promise<boolean> => {
+    if (begun.current) return begun.current;
+    const go = (async () => {
+      refused = false;
       letMicIn();
       let stream: MediaStream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: VOICE }).catch((e: unknown) => ((e as Error)?.name === 'OverconstrainedError' || (e as Error)?.name === 'TypeError' ? navigator.mediaDevices.getUserMedia({ audio: true }) : Promise.reject(e)));
       } catch {
         refused = true;
-        return;
+        armed.current = false;
+        return false;
       }
-      if (gone) return stream.getTracks().forEach((t) => t.stop());
+      if (gone.current || !armed.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return false;
+      }
       const t: Take = { orderId, stream, chunks: [], started: Date.now(), ended: false };
       const mime = pickMime();
       try {
@@ -129,40 +118,63 @@ export function useLinesRecording(orderId: string, open: boolean): { since?: num
         t.rec.start(1000);
       } catch {
         stream.getTracks().forEach((x) => x.stop());
-        return;
+        armed.current = false;
+        return false;
       }
       stream.getAudioTracks().forEach((x) => (x.onended = () => restart()));
       t.cap = window.setTimeout(() => restart(), MAX_SECONDS * 1000);
       take.current = t;
       setSince(t.started);
-    };
-    /** What there is — kept; the sheet still open and the app in sight — a new one. */
-    const restart = () => {
-      const t = take.current;
-      if (!t) return;
-      take.current = null;
-      setSince(undefined);
-      finish(t);
-      if (!gone && document.visibilityState === 'visible') void begin();
-    };
+      return true;
+    })().finally(() => (begun.current = null));
+    begun.current = go;
+    return go;
+  };
+  /** What there is — kept; still asked for, the sheet open and the app in sight — a new one. */
+  const restart = () => {
+    const t = take.current;
+    if (!t) return;
+    take.current = null;
+    setSince(undefined);
+    finish(t);
+    if (armed.current && !gone.current && document.visibilityState === 'visible') void begin();
+  };
+  const end = () => {
+    armed.current = false;
+    const t = take.current;
+    take.current = null;
+    setSince(undefined);
+    if (t) finish(t);
+  };
+
+  useEffect(() => {
+    if (!open || !orderId) return;
+    gone.current = false;
     const onHide = () => {
       if (document.visibilityState === 'hidden') {
         const t = take.current;
         take.current = null;
         setSince(undefined);
         if (t) finish(t);
-      } else if (!take.current) void begin();
+      } else if (armed.current && !take.current) void begin();
     };
     document.addEventListener('visibilitychange', onHide);
-    void begin();
     return () => {
-      gone = true;
+      gone.current = true;
       document.removeEventListener('visibilitychange', onHide);
-      const t = take.current;
-      take.current = null;
-      setSince(undefined);
-      if (t) finish(t);
+      end();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, orderId]);
-  return { since, stream: () => (take.current && !take.current.ended ? take.current.stream : undefined) };
+  return {
+    since,
+    stream: () => (take.current && !take.current.ended ? take.current.stream : undefined),
+    can: open && !!orderId && canRecord(),
+    start: () => {
+      if (!open || !orderId || !canRecord()) return Promise.resolve(false);
+      armed.current = true;
+      return begin();
+    },
+    stop: end,
+  };
 }

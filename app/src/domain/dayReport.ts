@@ -51,6 +51,13 @@ export interface DayEntry {
   /** A customer's debt paid at once: the jobs it paid and how much each, the old invoices' part. */
   spread?: { orderId: string; fils: number }[];
   historyFils?: number;
+  /**
+   * Bought on credit today (v1.93, the owner: «долги, которые появились и были погашены в один день — сохранять историю обеих
+   * операций… исключить двойной учёт расходов и искажение кассового баланса»): how much of it was paid off today, what is left now.
+   */
+  credit?: { paidTodayFils: number; leftFils: number };
+  /** A payment of a credit: it pays off one bought today (both are the day's: the purchase owed, then paid). */
+  paysToday?: boolean;
 }
 
 /** How a job of the day stands: paid; left on debt; let go; settled with the owner; invoiced and the car still here; its invoice cancelled. */
@@ -73,6 +80,8 @@ export interface DayJob {
   debtDue?: string;
   /** Let go: what the invoice had and will not come. */
   writtenOffFils: number;
+  /** Left on credit today (a promise signed today, v1.93): its sum, what is still owed of the job now — 0, paid off the same day. */
+  debtToday?: { fils: number; leftFils: number };
 }
 
 export interface DayReport {
@@ -87,7 +96,11 @@ export interface DayReport {
   /** The cash box: start + in − out ± the count's difference = end (the book's own running cash). */
   cash: { start: number; inFils: number; outFils: number; handedFils: number; diffFils: number; end: number; closing?: CashClosing; closings: number };
   jobs: DayJob[];
-  debts: { customersFils: number; customers: number; newFils: number; newCount: number; paidFils: number; weFils: number; we: number; takenFils: number; paidOffFils: number };
+  /**
+   * As they stand now and what today did. v1.93: what was taken on credit today and paid off today is said as both (`takenPaidFils`,
+   * `takenLeftFils`; the customers' — `newPaidFils`): the purchase owed is no money, its payment is the money that went once.
+   */
+  debts: { customersFils: number; customers: number; newFils: number; newCount: number; newPaidFils: number; paidFils: number; weFils: number; we: number; takenFils: number; paidOffFils: number; takenPaidFils: number; takenLeftFils: number };
 }
 
 const ref = (e: Pick<LedgerEntry, 'source' | 'id'>) => `${e.source} ${e.id}`;
@@ -145,6 +158,16 @@ export function dayReport(input: DayInput): DayReport {
   const today = input.entries.filter((e) => e.date === day);
   const moves = today.filter(moved).map(enrich);
   const credits = today.filter((e) => e.purse === 'credit').map(enrich);
+  // v1.93: a credit bought today and the payments of it today — each its own line, and they know of each other.
+  const boughtToday = new Map(credits.map((x) => [x.e.id, x]));
+  for (const x of moves) {
+    const of = x.e.source === 'credit' ? x.e.credit?.expenseId : undefined;
+    const c = of ? boughtToday.get(of) : undefined;
+    if (!c) continue;
+    x.paysToday = true;
+    c.credit = { paidTodayFils: (c.credit?.paidTodayFils ?? 0) + x.e.amountFils, leftFils: 0 };
+  }
+  for (const c of credits) c.credit = { paidTodayFils: c.credit?.paidTodayFils ?? 0, leftFils: c.e.leftFils ?? c.e.amountFils };
   const late = input.entries.filter((e) => e.date < day && e.source !== 'closing' && typedDay(e) === day).map(enrich);
 
   const ins = moves.filter((x) => x.e.source !== 'closing' && x.e.kind === 'in');
@@ -202,6 +225,9 @@ export function dayReport(input: DayInput): DayReport {
                 ? 'debt'
                 : 'waiting';
     const promise = input.debts.filter((d) => d.orderId === id && d.status === 'open').sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
+    // v1.93: left on credit today — said even when it was paid off before the day was out.
+    const signedToday = input.debts.filter((d) => d.orderId === id && on(d.signedAt) && d.status !== 'written_off');
+    const debtFils = signedToday.reduce((s, d) => s + d.amountFils, 0);
     jobs.push({
       order: o,
       invoice,
@@ -214,6 +240,7 @@ export function dayReport(input: DayInput): DayReport {
       how,
       ...(how === 'debt' && promise ? { debtDue: promise.dueDate } : {}),
       writtenOffFils: how === 'waived' && o.waived ? Math.min(o.waived.fils, invoice?.totalFils ?? o.waived.fils) : 0,
+      ...(debtFils > 0 && on(o.deliveredAt) ? { debtToday: { fils: debtFils, leftFils: how === 'debt' ? Math.max(0, due) : 0 } } : {}),
     });
   }
   // As the day went: by the paper made today (or the car leaving), the job's number to keep it steady.
@@ -221,7 +248,8 @@ export function dayReport(input: DayInput): DayReport {
   jobs.sort((a, b) => momentOf(a).localeCompare(momentOf(b)) || a.order.number - b.order.number);
 
   // ---- debts: as they stand now, and what today did to them ----
-  const leftOnDebt = jobs.filter((j) => j.left && j.how === 'debt');
+  // Left on credit today: a promise signed today, or (one made before v0.20 without it) the car gone owing.
+  const leftOnDebt = jobs.filter((j) => j.left && (j.debtToday || j.how === 'debt'));
   const debtIncomes = ins.filter((x) => x.e.source === 'income' && x.e.category === 'debt');
   // A job's payment after its car left (on an earlier day) — a debt paid, as «Платежи» counts it.
   const paidLater = ins.filter((x) => {
@@ -232,13 +260,16 @@ export function dayReport(input: DayInput): DayReport {
   const debts = {
     customersFils: input.owed.customersFils,
     customers: input.owed.customers,
-    newFils: leftOnDebt.reduce((s, j) => s + j.dueFils, 0),
+    newFils: leftOnDebt.reduce((s, j) => s + (j.debtToday?.fils ?? j.dueFils), 0),
     newCount: leftOnDebt.length,
+    newPaidFils: leftOnDebt.reduce((s, j) => s + (j.debtToday ? Math.max(0, j.debtToday.fils - j.debtToday.leftFils) : 0), 0),
     paidFils: sum(debtIncomes) + sum(paidLater),
     weFils: input.owed.weFils,
     we: input.owed.we,
     takenFils: money.creditFils,
     paidOffFils: outs.filter((x) => x.e.source === 'credit').reduce((s, x) => s + x.e.amountFils, 0),
+    takenPaidFils: credits.reduce((s, x) => s + (x.credit?.paidTodayFils ?? 0), 0),
+    takenLeftFils: credits.reduce((s, x) => s + (x.credit?.leftFils ?? 0), 0),
   };
 
   return { day, moves, credits, late, money, cash, jobs, debts };

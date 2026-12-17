@@ -184,6 +184,13 @@ async function playServer(page, phase) {
         // v1.58.2: a reaction, an edit of ours, «удалить у себя»; a group's people.
         if (path === 'react' || path === 'delete-me') return { ok: true };
         if (path === 'edit') return { ok: true };
+        // v1.93: the manager's frequent phrases (made up) — the same in every folder here.
+        if (path === 'phrases') {
+          const list = [{ text: 'Ok, will check and call you back', n: 9, chats: 5, t: Date.now(), after: ['ready'], score: 20 }, { text: 'Send me the car photo please', n: 4, chats: 3, t: Date.now(), after: ['price'], score: 10 }];
+          return { folders: { customers: list, suppliers: list, personal: list, work: list }, at: Date.now() };
+        }
+        // v1.93: who reacted — ours and one more (made up).
+        if (path === 'reactors') return { people: [{ id: 'me@c.us', name: '', phone: '', e: '👍', t: Date.now(), me: true }, { id: '971501112233@c.us', name: 'Rashid', phone: '971501112233', e: '👍', t: Date.now() - 60000, me: false }] };
         if (path === 'participants') return { people: [{ id: '971501112233@c.us', name: 'Rashid' }, { id: '971504445566@c.us', name: 'Omar' }] };
         if (path === 'send' || path === 'file') {
           const chatId = path === 'send' ? init.body.chat : init.query.chat;
@@ -1177,9 +1184,39 @@ let current = null;
       await theirs9.locator('[data-wa-reacts]').waitFor();
       const r9 = await p.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'react'), before9);
       check(r9.length === 1 && r9[0].body.emoji === '👍', 'PC v1.58.2: the smiley beside a bubble — a reaction by one click, under the bubble');
+      // v1.93: a tap on the reaction — who put it (nothing put by that tap); ours taken back from there.
       await theirs9.locator('.wa-react-chip').first().click();
+      await p.locator('[data-wa-reactor-me]').waitFor();
+      const reacts9 = await p.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'react').length, before9);
+      check(reacts9 === 1 && (await p.locator('.wa-reactor').count()) === 2 && (await p.locator('.wa-reactor-name', { hasText: 'Rashid' }).count()) === 1, 'PC v1.93: a tap on a reaction — who reacted (nothing put by the tap)');
+      await p.screenshot({ path: `${OUT}/pc-${scheme}-08r-reactors.png` });
+      await p.locator('[data-wa-reactor-me]').click();
       await theirs9.locator('[data-wa-reacts]').waitFor({ state: 'detached' });
-      check((await p.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'react').pop()?.body.emoji, before9)) === '', 'PC v1.58.2: … clicked again — taken back');
+      check((await p.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'react').pop()?.body.emoji, before9)) === '', 'PC v1.93: … ours taken back from the list');
+      // v1.93: his frequent phrases over the empty field — a click sends it as it is.
+      const qr = p.locator('[data-wa-quick-replies]');
+      await qr.waitFor({ timeout: 10_000 });
+      await p.screenshot({ path: `${OUT}/pc-${scheme}-08q-quick-replies.png` });
+      const beforeQ = await p.evaluate(() => window.__wa.asked.length);
+      await qr.locator('[data-wa-quick-reply]', { hasText: 'Ok, will check' }).click();
+      await wait(400);
+      const sentQ = await p.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'send').map((a) => a.body.text), beforeQ);
+      check(sentQ.includes('Ok, will check and call you back'), 'PC v1.93: a quick reply — sent at one click, as he writes it');
+      // v1.93: «/» — the garage's place: the command over the field, its window — nothing goes by itself.
+      const beforeS = await p.evaluate(() => window.__wa.asked.length);
+      await p.locator('[data-wa-field]').click();
+      await p.locator('[data-wa-field]').type('/');
+      await p.locator('[data-wa-slash-place]').waitFor();
+      await p.screenshot({ path: `${OUT}/pc-${scheme}-08s-slash.png` });
+      await p.locator('[data-wa-slash-place]').click();
+      await p.locator('.mantine-Modal-title', { hasText: /Локация|Location/ }).waitFor();
+      await p.waitForFunction(() => !document.querySelector('[data-wa-place-send]')?.hasAttribute('disabled'), null, { timeout: 5000 });
+      await wait(250);
+      await p.screenshot({ path: `${OUT}/pc-${scheme}-08p-place.png` });
+      const sentS = await p.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'send' || a.path === 'file' || a.path === 'place').length, beforeS);
+      check(sentS === 0 && (await p.locator('[data-wa-field]').inputValue()) === '', 'PC v1.93: «/» — the garage’s place window, the field empty, nothing sent');
+      await p.keyboard.press('Escape');
+      await wait(300);
       // В1: emoji — the panel and «:слово».
       const fieldPc = p.locator('[data-wa-field]');
       await p.locator('[data-wa-emoji]').click();

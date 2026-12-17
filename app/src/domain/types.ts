@@ -39,6 +39,11 @@ export interface Settings {
   trn: string;
   bankDetails: string;
   googleMapsUrl: string;
+  /**
+   * Where the garage is, for «/» in a chat (v1.93, domain/garagePlace.ts): its point on the map (never where a phone is), the
+   * landmarks in words, a photo of the gate and what is around it (a JPEG data URL, ≤ 1280 px).
+   */
+  place?: { point?: { lat: number; lng: number }; landmarks?: string; photo?: string };
   logoDataUrl?: string;
   vatRateBp: number;
   pricesIncludeVat: boolean;
@@ -418,7 +423,7 @@ export interface ImportedFrom {
  */
 export interface LineGroup {
   id: string;
-  /** As typed («Оригинал», «Копия»); empty — «Группа 1», «Group 1». */
+  /** As typed («Оригинал», «Копия»); empty — the first «Основные работы» («Main works»), then «Группа 2» or «Дополнение» (v1.93). */
   name: string;
   createdAt: string;
   /**
@@ -443,6 +448,12 @@ export interface QuoteOption {
 }
 
 export interface Order {
+  /**
+   * Locked against changes (v1.93, the owner: «блокировка 🔒: при включении защищать закупочные и продажные цены, количество,
+   * названия, налоги и скидки, добавление и удаление позиций, другие редактируемые данные заказа; просмотр, копирование и отправка
+   * документов остаются; редактирование — только после осознанной разблокировки»): on every device; `services/orderLock.ts`.
+   */
+  locked?: { at: string };
   id: string;
   number: number;
   /**

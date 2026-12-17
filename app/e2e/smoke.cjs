@@ -851,8 +851,9 @@ async function launchBrowser() {
     await ask.locator('[data-ask-part]').first().waitFor();
     if (!(await ask.locator('[data-ask-part][aria-pressed="true"]').count())) throw new Error('no part picked at first');
     await shot('31c-suppliers-sheet');
+    // v1.93: the copy is a prompt for an AI agent (the car, its VIN, the parts; EPC, OEM numbers, diagrams, one PDF).
     await ask.locator('[data-ask-copy]').click();
-    await page.getByText('Запчасти скопированы').first().waitFor();
+    await page.getByText('Промпт для ИИ-агента скопирован').first().waitFor();
     await shot('31b-copy-lines');
     await closeModal();
     await ask.waitFor({ state: 'detached' });
@@ -1608,10 +1609,14 @@ async function launchBrowser() {
     await dlg.locator('.mantine-SegmentedControl-innerLabel').filter({ hasText: 'Б/у' }).click();
     await dlg.getByLabel('Закупка варианта').fill('120');
     await dlg.getByRole('button', { name: 'Добавить', exact: true }).click();
-    if ((await dlg.locator('.offer-row').count()) !== 2) throw new Error('two offers expected');
+    // v1.93: the offers — a screen of their own over the line's sheet, a table; closed, the sheet is as it was.
+    const offersTable = page.locator('[data-offers-table]');
+    if ((await offersTable.locator('[data-offer-row]').count()) !== 2) throw new Error('two offers expected');
     await dlg.getByRole('button', { name: 'Варианты клиенту' }).waitFor();
-    await dlg.getByRole('button', { name: /^Запрос/ }).waitFor();
     await shot('34b-part-offers');
+    await page.keyboard.press('Escape');
+    await offersTable.waitFor({ state: 'detached' });
+    await dlg.getByRole('button', { name: /^Запрос/ }).waitFor();
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
     await page.getByText('409.50').first().waitFor(); // 300 + 30 % markup + 5 % VAT
     // Work outside: the paint shop, what we pay them.

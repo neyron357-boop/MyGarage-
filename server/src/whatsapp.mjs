@@ -8,6 +8,7 @@ import { findBrowser } from '../whatsapp/browser.mjs';
 import { liteRow, slimRow } from '../whatsapp/rows.mjs';
 import { DIRS, httpError } from './store.mjs';
 import { createHistoryLoader } from './waHistory.mjs';
+import { createMyPhrases } from './myPhrases.mjs';
 import { createOutbox } from './waOutbox.mjs';
 
 /*
@@ -28,6 +29,9 @@ import { createOutbox } from './waOutbox.mjs';
  *   POST /api/wa/chat-op {chat, op} — pin · unpin · mute · unmute · archive · unarchive, by a person's click (v1.57.1)
  *   POST /api/wa/react {id, emoji} · /edit {id, text} · /delete-me {id} — one message, by a person's click (v1.58.2)
  *   GET  /api/wa/participants?chat= — a group's people for «@» (v1.58.2)
+ *   GET  /api/wa/reactors?id= — who reacted to a message, and with what (v1.93)
+ *   POST /api/wa/phrases {folders, fresh} — the manager's frequent phrases by the app's four folders of chats (v1.93, myPhrases.mjs)
+ *   POST /api/wa/place {chat, lat, lng, name, address, url, key} — a place as WhatsApp's location message (v1.93)
  *   GET  /api/wa/history-state · POST /api/wa/history-run — this server fetching the older messages by itself (v0.91.3,
  *        waHistory.mjs): where it stands; a pass now
  *   POST /api/wa/send {chat, text, quote} · /seen {chat} · /forward {id, to} (v0.80.3) · /delete {id} (v0.83: ours, for
@@ -137,6 +141,14 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
     if (!res.ok) throw httpError(res.status, json.error || `whatsapp ${res.status}`);
     return json;
   }
+  // v1.93: the manager's frequent phrases (myPhrases.mjs) — his chats' light history, read through the bridge, kept in memory only.
+  const phrases = createMyPhrases({
+    historyOf: async (chat, limit) => {
+      const got = await call(`/history?${new URLSearchParams({ chat, limit: String(limit) })}`, { timeout: 60_000 });
+      return Array.isArray(got?.messages) ? got.messages : [];
+    },
+    log,
+  });
 
   /** The bridge is up and answering (it takes a second after it is started). */
   async function up(ms = 15_000) {
@@ -452,6 +464,17 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
       const body = await readJson(req, 256 * 1024);
       // `key` (v0.84): the app's own key of this send — sent again under it, it is not sent twice (whatsapp/once.mjs).
       send(res, 200, await call('/send', { method: 'POST', body: { chat: body.chat, text: body.text, quote: body.quote, key: body.key, mentions: body.mentions }, timeout: 70_000 }));
+      return true;
+    }
+    if (req.method === 'POST' && what === 'phrases') {
+      const body = await readJson(req, 64 * 1024);
+      send(res, 200, await phrases.phrases({ folders: body.folders, fresh: !!body.fresh }));
+      return true;
+    }
+    if (get && what === 'reactors') return send(res, 200, await call(`/reactors${query(url, ['id'])}`, { timeout: 20_000 })), true;
+    if (req.method === 'POST' && what === 'place') {
+      const body = await readJson(req, 8192);
+      send(res, 200, await call('/place', { method: 'POST', body: { chat: body.chat, lat: body.lat, lng: body.lng, name: body.name, address: body.address, url: body.url, key: body.key }, timeout: 70_000 }));
       return true;
     }
     if (req.method === 'POST' && what === 'forward') {

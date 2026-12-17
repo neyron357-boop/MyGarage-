@@ -44,6 +44,7 @@ import { AppError } from './errors';
 import { assertDayOpen, assertJobOpen } from './monthLock';
 import { jobMadeHere } from './sync/numbers';
 import { getSettings } from './settings';
+import { assertUnlocked } from './orderLock';
 
 export async function logEvent(orderId: string, type: string, payload?: Record<string, unknown>): Promise<void> {
   await db.events.add({ id: uid(), orderId, at: nowIso(), type, payload });
@@ -638,6 +639,7 @@ export async function updateOrder(orderId: string, patch: Partial<Pick<Order, 'c
 export async function setJobDay(orderId: string, day: string): Promise<void> {
   // A job of a closed month stays on its day; none goes onto a day of one (v0.69).
   await assertJobOpen(orderId);
+  await assertUnlocked(orderId);
   const job = await db.orders.get(orderId);
   if (job) assertDayOpen(await db.customers.get(job.customerId), day);
   await db.transaction('rw', [db.orders, db.invoices, db.payments, db.events], async () => {

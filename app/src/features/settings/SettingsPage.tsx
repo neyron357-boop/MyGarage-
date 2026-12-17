@@ -65,6 +65,8 @@ import { ServerCard } from './ServerCard';
 import { loadDemoData } from '../../services/demo';
 import { addIncomeCategory, loadIncomeCategories, saveIncomeCategory } from '../../services/incomeCategories';
 import { blobToDataUrl } from '../../services/media';
+import { shrinkPhoto } from '../../services/photoSize';
+import { pointIn, pointText } from '../../domain/garagePlace';
 import { saveCategory, saveSettings, saveTemplate } from '../../services/settings';
 import { positionName } from '../../domain/payroll';
 import { EmployeeSheet, newEmployee, usePositions } from '../money/Employee';
@@ -119,6 +121,83 @@ function SaveBar({ dirty, onSave, busy }: { dirty: boolean; onSave: () => void; 
   );
 }
 
+/**
+ * Where the garage is (v1.93): what «/» in a chat sends — its point (from the Google Maps link or typed as two numbers), the
+ * landmarks, a photo of the gate. The garage's own place, whatever the phone's.
+ */
+function GaragePlaceCard({ v, set }: { v: Settings; set: (p: Partial<Settings>) => void }) {
+  const { t } = useTranslation();
+  const { run } = useAction();
+  const place = v.place ?? {};
+  const [typed, setTyped] = useState(place.point ? pointText(place.point) : '');
+  const fromLink = pointIn(v.googleMapsUrl);
+  const point = pointIn(typed);
+  const put = (p: Partial<NonNullable<Settings['place']>>) => set({ place: { ...place, ...p } });
+  return (
+    <Card title={t('settings.place.title')} description={t('settings.place.hint')}>
+      <SimpleGrid cols={{ base: 1, sm: 2 }}>
+        <TextInput
+          label={t('settings.place.point')}
+          placeholder="25.285400, 55.384300"
+          value={typed}
+          inputMode="decimal"
+          error={typed.trim() && !point ? t('settings.place.bad') : undefined}
+          onChange={(e) => {
+            const x = e.currentTarget.value;
+            setTyped(x);
+            const p = pointIn(x);
+            if (p || !x.trim()) put({ point: p });
+          }}
+          rightSectionWidth={fromLink && (!point || pointText(point) !== pointText(fromLink)) ? 120 : undefined}
+          rightSection={
+            fromLink && (!point || pointText(point) !== pointText(fromLink)) ? (
+              <Button
+                size="compact-sm"
+                variant="light"
+                onClick={() => {
+                  setTyped(pointText(fromLink));
+                  put({ point: fromLink });
+                }}
+                data-place-from-link
+              >
+                {t('settings.place.fromLink')}
+              </Button>
+            ) : undefined
+          }
+          data-place-point
+        />
+        <Textarea label={t('settings.place.landmarks')} value={place.landmarks ?? ''} onChange={(e) => put({ landmarks: e.currentTarget.value })} autosize minRows={1} maxRows={4} data-place-landmarks />
+      </SimpleGrid>
+      <Group gap="md" mt="sm" wrap="nowrap">
+        {place.photo ? <Image src={place.photo} h={72} w={96} fit="cover" radius="md" alt="" /> : null}
+        <Group gap="xs" wrap="nowrap">
+          <FileButton
+            accept="image/*"
+            onChange={(f) =>
+              f &&
+              run(async () => {
+                const small = (await shrinkPhoto(f, 1280)) ?? f;
+                put({ photo: await blobToDataUrl(small) });
+              })
+            }
+          >
+            {(props) => (
+              <Button variant="default" size="sm" {...props} data-place-photo>
+                {t(place.photo ? 'settings.place.photoAgain' : 'settings.place.photo')}
+              </Button>
+            )}
+          </FileButton>
+          {place.photo && (
+            <Button variant="subtle" color="red" size="sm" onClick={() => put({ photo: undefined })}>
+              {t('common.delete')}
+            </Button>
+          )}
+        </Group>
+      </Group>
+    </Card>
+  );
+}
+
 function BusinessTab({ s }: { s: Settings }) {
   const { t } = useTranslation();
   const { run, busy } = useAction();
@@ -167,6 +246,7 @@ function BusinessTab({ s }: { s: Settings }) {
         </SimpleGrid>
         <Textarea mt="sm" label={t('settings.bank')} value={v.bankDetails} onChange={(e) => set({ bankDetails: e.currentTarget.value })} autosize minRows={2} />
       </Card>
+      <GaragePlaceCard v={v} set={set} />
       <SaveBar dirty={dirty} busy={busy} onSave={() => run(() => saveSettings({ ...v, setupDone: true }), 'common.saved')} />
     </Stack>
   );

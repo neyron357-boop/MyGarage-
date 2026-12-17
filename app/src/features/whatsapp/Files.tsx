@@ -1,6 +1,6 @@
 import { Button, Modal, Text, Textarea } from '@mantine/core';
 import { IconCrop, IconFile, IconFileText, IconPencil, IconPlus, IconTrash, IconX } from '@tabler/icons-react';
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { fileSize, MAX_FILE_BYTES } from '../../domain/whatsapp';
@@ -31,6 +31,30 @@ interface FilesProps {
   onMore?: () => void;
   onRemove?: (i: number) => void;
   onReplace?: (i: number, file: File) => void;
+  /** v1.93: files pasted (Ctrl+V) while this is open — added to those already here, the newest shown. */
+  onAdd?: (files: File[]) => void;
+}
+
+/**
+ * A paste while the picked files are open (v1.93, the owner: «последовательная вставка через Ctrl+V при открытом окне
+ * предпросмотра добавляет каждое фото к ранее вставленным»): the pasted files join them — anywhere in the window, the caption's
+ * field too (its words are pasted as ever: only files are taken).
+ */
+function usePasteFiles(opened: boolean, onAdd?: (files: File[]) => void) {
+  const add = useRef(onAdd);
+  add.current = onAdd;
+  useEffect(() => {
+    if (!opened) return;
+    const on = (e: ClipboardEvent) => {
+      const list = [...(e.clipboardData?.files ?? [])];
+      if (!list.length || !add.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      add.current(list);
+    };
+    window.addEventListener('paste', on, true);
+    return () => window.removeEventListener('paste', on, true);
+  }, [opened]);
 }
 const isPhoto = (f: Picked) => !!f.url && !f.file.type.startsWith('video/');
 const sizeOf = (f: Picked, t: (k: string) => string) => {
@@ -48,10 +72,18 @@ function Tile({ f }: { f: Picked }) {
  * What was picked, before it goes (v0.84): the pictures as they are, a document by its name and size — to whom, on which
  * job, a caption — and one button. Closed without sending: kept with the chat («📎 N» over the field opens it again).
  */
-export function FilesSheet({ files, to, job, opened, caption, onCaption, onClose, onSend, onDrop, desk, onMore, onRemove, onReplace }: FilesProps) {
+export function FilesSheet({ files, to, job, opened, caption, onCaption, onClose, onSend, onDrop, desk, onMore, onRemove, onReplace, onAdd }: FilesProps) {
   const { t } = useTranslation();
   const tooBig = files.some((f) => f.file.size > MAX_FILE_BYTES);
-  const [at, setAt] = useState(0);
+  const [at, setAt] = useState(Math.max(0, files.length - 1));
+  usePasteFiles(opened, onAdd);
+  // One more picked or pasted — it is the one shown.
+  const n = files.length;
+  const was = useRef(n);
+  useLayoutEffect(() => {
+    if (n > was.current) setAt(n - 1);
+    was.current = n;
+  }, [n]);
   const cur = files[Math.min(at, files.length - 1)];
   const [editing, setEditing] = useState<{ i: number; file: File; start: 'crop' | 'draw' } | null>(null);
   const editLoad = useCallback(() => Promise.resolve<Blob | undefined>(editing?.file), [editing]);
