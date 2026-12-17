@@ -1,4 +1,5 @@
 import { memo, useEffect, useId, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { usePhone } from '../../ui/hooks';
 import { onSpokenWord } from '../../ui/speak';
 import { useScreen } from '../../ui/stack';
 import { subscribeZamAlive, zamAlive } from '../../ui/zamAlive';
@@ -26,6 +27,8 @@ export type { ZamMood } from './zamMimic';
  * coming on its face makes its own little droid sound (`POSE_SOUND`) — a big face on its own screen often, a small one in a corner now
  * and then while someone uses the app (`CHATTER`), never while it speaks; a fright or a joy of its mood — always; a touch — a giggle;
  * asleep — it snores. While it speaks, its mouth moves with each word said (`onSpokenWord`).
+ * A PC — only its face on its own screen sounds (v1.92.1, the owner: «в версии ПК звуки мимики отключи в фоне, если я не открыл Зам»): the
+ * small one in the side rail is silent.
  */
 
 const between = (a: number, b: number) => a + Math.random() * (b - a);
@@ -72,6 +75,9 @@ export const ZamFace = memo(function ZamFace({
   const screen = useScreen();
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const stage = size >= STAGE;
+  /** Its expressions make sounds: a phone — any face; a PC — only the big one on its own screen. */
+  const phone = usePhone();
+  const heard = stage || phone;
   const alive = useSyncExternalStore(subscribeZamAlive, zamAlive);
 
   // its expressions, its eyes, its breath
@@ -112,7 +118,7 @@ export const ZamFace = memo(function ZamFace({
     /** Its sound for an expression: said by itself — chatter, as often as its size lets; a fright or a joy of its mood — always. */
     const voice = (pid: PoseId, always = false) => {
       const kind = POSE_SOUND[pid];
-      if (kind && !talking && seen()) zamSound(kind, always ? {} : { chatter: stage ? 'stage' : 'corner' });
+      if (kind && heard && !talking && seen()) zamSound(kind, always ? {} : { chatter: stage ? 'stage' : 'corner' });
     };
     if (!alive) {
       show(rest);
@@ -266,7 +272,7 @@ export const ZamFace = memo(function ZamFace({
       window.removeEventListener('pointerdown', onDown, { capture: true });
       svg.removeEventListener('pointerdown', onTouchIt);
     };
-  }, [mood, talking, look, stage, alive]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mood, talking, look, stage, alive, heard]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // a tap on the button round it
   useEffect(() => {

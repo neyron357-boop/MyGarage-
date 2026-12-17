@@ -5,6 +5,7 @@ import type { Lang } from '../../domain/types';
 import { onNewsHere } from '../../services/news';
 import { BRIEF_GAP_MS, markTold, subscribeZam, untold, wordsOf, zamNow } from '../../services/zam';
 import { sheetOpen } from '../../ui/desk';
+import { usePhone } from '../../ui/hooks';
 import { openRoute } from '../../ui/openRoute';
 import { useZamBadge } from './ZamCorner';
 import { ZamFace } from './ZamFace';
@@ -18,6 +19,7 @@ import { wakeZam, zamSound } from './zamSound';
  * A few seconds, then it goes by itself; a swipe up or «×» — at once. Never over a sheet, the keyboard, the camera, «Показать клиенту»;
  * news that could not be shown stay with it (the number in the corner).
  * Heard (v1.92, замечание №80): news — three bright beeps, its own word — a chirp; a tap that opens its screen wakes its speech there.
+ * A PC — silent (v1.92.1: «в версии ПК звуки… в фоне, если я не открыл Зам, отключи»).
  */
 interface Saying {
   id: string;
@@ -45,6 +47,9 @@ export function ZamSays() {
   const timer = useRef(0);
   const live = useRef(say);
   live.current = say;
+  const phone = usePhone();
+  const heard = useRef(phone);
+  heard.current = phone;
 
   const next = useRef<() => void>(() => undefined);
   const hide = useRef<() => void>(() => undefined);
@@ -53,7 +58,7 @@ export function ZamSays() {
     if (!x) return;
     setOut(false);
     setSay({ ...x.s, tail: corner() });
-    zamSound(x.s.id.startsWith('brief:') ? 'chirp' : 'news');
+    if (heard.current) zamSound(x.s.id.startsWith('brief:') ? 'chirp' : 'news');
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => hide.current(), x.ms);
   };

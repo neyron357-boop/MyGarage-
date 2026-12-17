@@ -248,9 +248,21 @@ async function launch() {
         await settle(600);
       }
 
-      // — the switches in «Оформление»: sounds off — nothing; its voice off — opened, it does not speak —
+      // — its screen closed, something gets late: the phone's corner face startles aloud; a PC's face in the side rail stays silent
+      //   (v1.92.1, the owner: «в версии ПК звуки мимики отключи в фоне, если я не открыл Зам») —
       await page.evaluate(() => (location.hash = '#/more'));
       await settle(1500);
+      await page.evaluate(async () => {
+        window.__sounds = [];
+        await (await import(window.__url('services/reminders.ts'))).addReminder({ text: 'Позвонить Рустаму про фару', at: new Date(Date.now() - 60000).toISOString() });
+        await (await import(window.__url('services/zam.ts'))).refreshZam();
+      });
+      await settle(6000);
+      const away = await sounds();
+      if (phone) check(away.includes('startle'), `${tag} #80: its screen closed — the corner's face startles aloud (${away})`);
+      else check(away.length === 0, `${tag} v1.92.1: its screen closed — the face in the rail is silent (${away})`);
+
+      // — the switches in «Оформление»: sounds off — nothing; its voice off — opened, it does not speak —
       const sw = page.locator('[data-zam-sound]');
       const vw = page.locator('[data-zam-voice]');
       check((await sw.count()) > 0 && (await vw.count()) > 0, `${tag}: «Звуки Зама» and «Зам говорит сам» in «Оформление»`);
