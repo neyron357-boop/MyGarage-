@@ -1,10 +1,10 @@
 import { Button } from '@mantine/core';
 import { IconCameraPlus, IconTrash } from '@tabler/icons-react';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PaperKind } from '../services/paperScan';
 import { MediaImage } from './components';
-import { PaperImage, PaperViewer, PrintScansTile } from './PaperImage';
+import { PaperViewer, PrintScansTile, usePaperLooks } from './PaperImage';
 import { PhotoViewer, type ViewerItem } from './PhotoViewer';
 
 /** A photo in a strip: stored (`id` of the media) or picked and not saved yet (`src`, a local address). */
@@ -13,7 +13,7 @@ export interface StripPhoto {
   src?: string;
   /** Can be taken off (from the full-screen view). */
   removable?: boolean;
-  /** A paper's photo (v1.67): shown as its scan (`papers` of the strip). */
+  /** A paper's photo (v1.67): its scan is printed (`papers` of the strip). */
   paper?: PaperKind;
 }
 
@@ -38,14 +38,16 @@ export function PhotoStrip({
   /** Marks the hidden file input (`data-photo-input`), for tests. */
   name?: string;
   /**
-   * Its papers shown as scans (v1.67, note №51): their scans in the tiles and the view, «Печать» beside them — this is the printed
-   * file's name.
+   * Its papers (v1.67, note №51): «Печать» of their scans beside them — this is the printed file's name. The tiles and the view show
+   * the photos as taken (v1.91, note №77: the scan is only for printing).
    */
   papers?: string;
 }) {
   const { t } = useTranslation();
   const [viewing, setViewing] = useState<number | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const stored = useMemo(() => (papers !== undefined ? photos.filter((p) => !p.src).map((p) => ({ id: p.id, kind: p.paper })) : []), [papers, photos]);
+  const looks = usePaperLooks(stored);
   if (!photos.length && !onAdd) return null;
   const label = addLabel ?? t('photos.add');
   const remove = (it: ViewerItem) => {
@@ -60,11 +62,11 @@ export function PhotoStrip({
     <>
       <div className="strip-row">
         {photos.map((p, i) => (
-          <button key={p.id} type="button" className="action-tile strip-tile" aria-label={label} onClick={() => setViewing(i)}>
-            {p.src ? <img src={p.src} alt="" /> : papers !== undefined ? <PaperImage id={p.id} kind={p.paper} h="100%" w="100%" radius="0" /> : <MediaImage id={p.id} h="100%" w="100%" radius="0" />}
+          <button key={p.id} type="button" className="action-tile strip-tile" aria-label={label} data-paper={looks[p.id]?.paper ? '' : undefined} onClick={() => setViewing(i)}>
+            {p.src ? <img src={p.src} alt="" /> : <MediaImage id={p.id} h="100%" w="100%" radius="0" />}
           </button>
         ))}
-        {papers !== undefined && <PrintScansTile photos={photos.filter((p) => !p.src).map((p) => ({ id: p.id, kind: p.paper }))} title={papers} />}
+        {papers !== undefined && <PrintScansTile scans={stored.filter((p) => looks[p.id]?.paper)} title={papers} />}
         {onAdd && (
           <button type="button" className="action-tile strip-tile" aria-label={addAria ?? t('photos.addAria')} onClick={() => input.current?.click()}>
             <IconCameraPlus size={24} stroke={1.7} aria-hidden />

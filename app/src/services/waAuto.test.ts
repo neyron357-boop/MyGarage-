@@ -247,7 +247,7 @@ describe("a company's group", () => {
     await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Oil service', unitPriceFils: 20000 });
     await sendClientReport(o.id);
     await tap();
-    const r = keyed('client:hand')[0];
+    const r = keyed(`client:hand:${o.id}`)[0];
     expect(r.chat).toBe(COMPANY.chat);
     expect(r.parts[0].media).toBe(pic.id);
     expect(r.parts[0].caption).toContain('Driver: Imran');
@@ -255,6 +255,34 @@ describe("a company's group", () => {
     expect(r.parts[0].caption).toContain('• OIL SERVICE');
     expect(r.parts[0].caption).not.toMatch(/AED|200/);
   });
+
+  it("v1.91 (note №78): by hand the job's quote goes with the words — its invoice once issued; by itself and with no price — none", async () => {
+    const { c, o } = await job({ company: true });
+    await setCustomerGroup(c.id, COMPANY);
+    await photo(o.vehicleId);
+    const line = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Oil service', unitPriceFils: 0 });
+    await sendClientReport(o.id);
+    await tap();
+    // No price yet: no paper — the photo and the words, as before.
+    expect(keyed(`client:hand:${o.id}`)[0].parts.some((p) => p.data || p.remake)).toBe(false);
+    await updateItem(line.id, { unitPriceFils: 20000 });
+    await sendClientReport(o.id);
+    await tap();
+    const quote = keyed(`client:hand:${o.id}`)[1].parts.find((p) => p.remake);
+    expect(quote).toMatchObject({ mime: 'application/pdf', doc: true, remake: { kind: 'quote', id: o.id } });
+    expect(quote!.data!.length).toBeGreaterThan(1000);
+    // The words still say no price.
+    expect(keyed(`client:hand:${o.id}`)[1].parts[0].caption).not.toMatch(/AED|200/);
+    await approveAll(o.id);
+    const inv = await quickInvoice(o.id);
+    await sendClientReport(o.id);
+    await tap();
+    expect(keyed(`client:hand:${o.id}`)[2].parts.find((p) => p.remake)).toMatchObject({ remake: { kind: 'invoice', id: inv.id } });
+    // By itself at «Готово» (its own setting): only the words and the photo.
+    await sendClientReport(o.id, true);
+    await tap();
+    expect(keyed(`client:done:${o.id}`).at(-1)!.parts.some((p) => p.data || p.remake)).toBe(false);
+  }, 60_000);
 });
 
 describe('suppliers', () => {

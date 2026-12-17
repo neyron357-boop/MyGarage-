@@ -13,7 +13,7 @@ import { moved, noteBesides, periodTotals, type LedgerEntry, type Purse } from '
 import { formatAed } from '../../domain/money';
 import type { ExpenseCategory, Lang } from '../../domain/types';
 import { companyDebtOf, debtPaymentHistory, debtPaymentParts } from '../../services/debts';
-import { receiptPdf, viewPdf } from '../../services/documents';
+import { debtReceiptPdf, receiptPdf, viewPdf } from '../../services/documents';
 import { removeEntry, restoreEntry, updateEntry, type EntryPatch } from '../../services/entries';
 import { loadLedger, setOpeningBalances, updateExpense, updateIncome, type Links } from '../../services/ledger';
 import { proofIndex } from '../../services/proofs';
@@ -403,10 +403,17 @@ export function EntryDetails({
         {live && entry.source === 'expense' && <BossSend expenseId={entry.id} />}
         {/* To the owner (v0.68): what it was, its photos and — money for a job — the job's invoice. */}
         {/* A job's payment — its receipt beside it (v1.67, note №50: «добавить кнопку скачивания квитанции платежа (receipt)»): the
-            PDF in the app's viewer — share, save, print. */}
-        {entry.source === 'payment' ? (
+            PDF in the app's viewer — share, save, print. A debt payment too (v1.91, note №79: «печать пдф квитанции, для подтверждения
+            что я получил деньги») — the invoices it paid and the debt left. */}
+        {entry.source === 'payment' || (debt && live) ? (
           <Group grow gap="sm" wrap="nowrap">
-            <Button variant="light" leftSection={<IconReceipt size={18} />} data-payment-receipt onClick={() => viewPdf(receiptPdf(entry.id))}>
+            <Button
+              variant="light"
+              leftSection={<IconReceipt size={18} />}
+              data-payment-receipt={entry.source === 'payment' || undefined}
+              data-debt-receipt={debt || undefined}
+              onClick={() => viewPdf(debt ? debtReceiptPdf(entry.id) : receiptPdf(entry.id))}
+            >
               {t('ledger.receipt')}
             </Button>
             <ShareEntryButton entry={entry} label={label} />

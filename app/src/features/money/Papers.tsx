@@ -19,7 +19,7 @@ import { haptic } from '../../ui/haptics';
 import { useAction, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { LiveCamera } from '../../ui/LiveCamera';
 import { useMoreRows } from '../../ui/moreRows';
-import { PaperImage, PaperViewer } from '../../ui/PaperImage';
+import { PaperViewer } from '../../ui/PaperImage';
 import { InvoiceHits, useInvoiceSearch } from './InvoiceSearch';
 import { SupplierSheet } from '../parts/Suppliers';
 import { ShelfIntake } from '../parts/ShelfIntake';
@@ -280,8 +280,8 @@ function PaperSheet({ id, onClose }: { id: string | null; onClose: () => void })
                 PDF
               </span>
             ) : (
-              // As a scan (v1.67, note №51): the paper flat and white.
-              <PaperImage id={p.mediaId} kind="sure" card h={220} radius="md" />
+              // The photo as taken (v1.91, note №77: the scan is only for printing — «Печать» in its view).
+              <MediaImage id={p.mediaId} card h={220} radius="md" />
             )}
           </button>
           {doubts.length > 0 && p.state === 'look' && (

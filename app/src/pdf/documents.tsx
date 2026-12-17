@@ -27,10 +27,10 @@ import notoBold from './fonts/NotoSans-Bold.ttf?url';
 import notoRegular from './fonts/NotoSans-Regular.ttf?url';
 import arabicBold from './fonts/MarkaziText-Bold.ttf?url';
 import arabicRegular from './fonts/MarkaziText-Regular.ttf?url';
-import { aed, AR_LABEL, BiLine, BlockLabel, Codes, COLOR, GarageFooter, GarageHeader, ItemsTable, PaidStamp, Sheet, SheetRunContext, Signatures, TitleBar, Totals, useAir, type DocRow, type Fit, type SheetRun } from './garage';
+import { aed, Ar, AR_LABEL, BiLine, BlockLabel, Codes, COLOR, GarageFooter, GarageHeader, ItemsTable, PaidStamp, Sheet, SheetRunContext, Signatures, TitleBar, Totals, useAir, type DocRow, type Fit, type SheetRun } from './garage';
 import { tidyDetail } from '../domain/lineDetail';
 import { AdvicePage, adviceRows } from './advice';
-import { aedWords, receiptFigures } from '../domain/payReceipt';
+import { aedWords, receiptFigures, type DebtReceiptRow } from '../domain/payReceipt';
 import { onA4 } from '../domain/paperPage';
 
 Font.registerHyphenationCallback((w) => [w]);
@@ -858,6 +858,133 @@ export async function renderReceipt(paymentId: string): Promise<Blob> {
           left={sign('RECEIVED BY', AR_LABEL.receivedBy, 'Signature & Stamp', AR_LABEL.signStamp)}
           right={sign(refund ? 'RECEIVED BY' : 'CUSTOMER', refund ? AR_LABEL.receivedBy : AR_LABEL.customer, 'Signature', AR_LABEL.signature)}
         />
+        <GarageFooter s={head} />
+      </Page>
+    </Document>
+  ));
+}
+
+/** A debt payment's receipt, as `services/documents.ts` `debtReceiptPdf` reads it. */
+export interface DebtReceiptView {
+  settings: Settings;
+  /** Its receipt number (its first job payment's), if it has one. */
+  number?: string;
+  /** "17/12/2026, 15:40" — or the day alone when it was typed in on another day. */
+  dateText: string;
+  /** DD/MM/YYYY — the PAID stamp's day. */
+  day: string;
+  party: { name: string; phone?: string; trn?: string };
+  amountFils: number;
+  method: PayMethod;
+  /** The invoices it paid; a total and what was left only where the account knows them. */
+  rows: (Omit<DebtReceiptRow, 'totalFils' | 'leftFils' | 'date' | 'key'> & { date?: string; totalFils?: number; leftFils?: number })[];
+  restFils: number;
+  /** The customer's debt before and after it — none when the account is not known. */
+  beforeFils?: number;
+  afterFils?: number;
+}
+
+/** A column's heading of the receipt's table: the English word, the Arabic under it. */
+function DebtTh({ en, ar, w, right }: { en: string; ar: string; w?: number; right?: boolean }) {
+  return (
+    <View style={{ width: w, flex: w ? undefined : 1, alignItems: right ? 'flex-end' : 'flex-start' }}>
+      <Text style={{ fontSize: 7.5, fontWeight: 'bold', color: COLOR.label }}>{en}</Text>
+      <Ar size={7.5} inline={false} color={COLOR.label} align={right ? 'right' : 'left'}>
+        {ar}
+      </Ar>
+    </View>
+  );
+}
+
+/**
+ * A debt payment's receipt (v1.91, the owner's note №79: «добавить тут печать пдф квитанции, для подтверждения что я получил
+ * деньги»), as the job payment's (v1.67): the garage's header, the title bar, whom it came from, the sum in figures and in words, how;
+ * the invoices it paid — each with its total, what this payment set against it and what was left of it — and what none took; the
+ * customer's debt before and after it (PAID once nothing is left); the signatures. Half a sheet (A5).
+ */
+export async function renderDebtReceipt(v: DebtReceiptView): Promise<Blob> {
+  const head = v.settings;
+  const sign = (en: string, ar: string, capEn: string, capAr: string) => ({ en, ar, capEn, capAr });
+  const forWhat = v.rows.length ? 'Payment of outstanding invoices' : 'Payment on account';
+  const cell = (w?: number, right?: boolean) => ({ width: w, flex: w ? undefined : 1, textAlign: right ? ('right' as const) : ('left' as const), fontSize: 8.5 });
+  return render((fam) => (
+    <Document title={v.number ?? 'Receipt'}>
+      <Page size="A5" style={{ fontFamily: fam, fontSize: 9, color: '#000', paddingTop: 26, paddingHorizontal: 26, paddingBottom: 26 }}>
+        <GarageHeader s={head} compact />
+        <TitleBar en="PAYMENT RECEIPT" ar={AR_TITLE.receipt} />
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 }}>
+          <View style={{ width: 178 }}>
+            {v.number ? <BiLine en="Receipt No." ar={AR_LABEL.receiptNumber} value={v.number} bold /> : null}
+            <BiLine en="Date" ar={AR_LABEL.date} value={v.dateText} />
+            {head.trn ? <BiLine en="TRN" ar={AR_LABEL.taxId} value={head.trn} /> : null}
+          </View>
+          <View style={{ width: 172, alignItems: 'flex-end' }}>
+            <BlockLabel en="RECEIVED FROM" ar={AR_LABEL.receivedFrom} right />
+            <Text style={{ fontSize: 11, textAlign: 'right', marginBottom: 2 }}>{v.party.name || '—'}</Text>
+            {v.party.phone ? <Text style={{ fontSize: 9, marginBottom: 2 }}>{formatPhone(v.party.phone)}</Text> : null}
+            {v.party.trn ? <Text style={{ fontSize: 8.5, marginBottom: 2 }}>TRN: {v.party.trn}</Text> : null}
+          </View>
+        </View>
+        {/* The sum, in figures and in words. */}
+        <View style={{ marginTop: 12, borderWidth: 0.8, borderColor: COLOR.boxRule, borderRadius: 4, paddingVertical: 8, paddingHorizontal: 10 }} wrap={false}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <BiLine en="Amount received" ar={AR_LABEL.amountReceived} bold mb={0} />
+            <Text style={{ fontSize: 16, fontWeight: 'bold' }}>{aed(v.amountFils)}</Text>
+          </View>
+          <View style={{ marginTop: 5 }}>
+            <BiLine en="The sum of" ar={AR_LABEL.sumOf} value={aedWords(v.amountFils)} mb={0} />
+          </View>
+        </View>
+        <View style={{ marginTop: 8 }}>
+          <BiLine en="Payment method" ar={AR_LABEL.paymentMethod} value={METHOD_EN[v.method]} />
+          <BiLine en="For" ar={AR_LABEL.forWhat} value={forWhat} />
+        </View>
+        {/* The invoices it paid: each one's total, what this payment set against it, what was left of it. */}
+        {v.rows.length || v.restFils > 0 ? (
+          <View style={{ marginTop: 6 }}>
+            <BlockLabel en="INVOICES PAID" ar={AR_LABEL.invoicesPaid} />
+            <View style={{ flexDirection: 'row', alignItems: 'flex-end', paddingBottom: 3, borderBottomWidth: 0.7, borderColor: COLOR.rule }} fixed>
+              <DebtTh en="Invoice" ar={AR_LABEL.invoice} />
+              <DebtTh en="Date" ar={AR_LABEL.date} w={54} />
+              <DebtTh en="Total" ar={AR_LABEL.total} w={62} right />
+              <DebtTh en="Paid" ar={AR_LABEL.paid} w={62} right />
+              <DebtTh en="Balance" ar={AR_LABEL.remaining} w={62} right />
+            </View>
+            {v.rows.map((r, i) => (
+              <View key={i} style={{ flexDirection: 'row', alignItems: 'flex-start', paddingVertical: 3, borderBottomWidth: 0.5, borderColor: COLOR.rowRule }} wrap={false}>
+                <View style={{ flex: 1, paddingRight: 4 }}>
+                  <Text style={{ fontSize: 8.5, fontWeight: 'bold' }}>{r.number ?? '—'}</Text>
+                  {r.label ? <Text style={{ fontSize: 7.5, color: COLOR.label }}>{r.label}</Text> : null}
+                </View>
+                <Text style={cell(54)}>{r.date ? formatDate(r.date) : ''}</Text>
+                <Text style={cell(62, true)}>{r.totalFils !== undefined ? aed(r.totalFils) : ''}</Text>
+                <Text style={{ ...cell(62, true), fontWeight: 'bold' }}>{aed(r.paidFils)}</Text>
+                <Text style={cell(62, true)}>{r.leftFils !== undefined ? (r.leftFils > 0 ? aed(r.leftFils) : 'PAID') : ''}</Text>
+              </View>
+            ))}
+            {v.restFils > 0 ? (
+              <View style={{ flexDirection: 'row', alignItems: 'baseline', paddingVertical: 3, borderBottomWidth: 0.5, borderColor: COLOR.rowRule }} wrap={false}>
+                <View style={{ flex: 1 }}>
+                  <BiLine en="On account" ar={AR_LABEL.onAccount} size={8.5} mb={0} />
+                </View>
+                <Text style={{ ...cell(62, true), fontWeight: 'bold' }}>{aed(v.restFils)}</Text>
+                <Text style={cell(62, true)}> </Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+        {/* The customer's debt before and after it. */}
+        {v.afterFils !== undefined && v.beforeFils !== undefined && v.beforeFils > 0 && (
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginTop: 6 }} wrap={false}>
+            <View>{v.afterFils === 0 ? <PaidStamp on={v.day} /> : null}</View>
+            <View style={{ width: 196 }}>
+              <SumRow en="Balance before" ar={AR_LABEL.balanceBefore} value={aed(v.beforeFils)} />
+              <SumRow en="Paid now" ar={AR_LABEL.paid} value={aed(v.beforeFils - v.afterFils)} />
+              <SumRow en="Balance due" ar={AR_LABEL.balanceDue} value={aed(v.afterFils)} bold />
+            </View>
+          </View>
+        )}
+        <Signatures company={head.name} customer={v.party.name} left={sign('RECEIVED BY', AR_LABEL.receivedBy, 'Signature & Stamp', AR_LABEL.signStamp)} right={sign('CUSTOMER', AR_LABEL.customer, 'Signature', AR_LABEL.signature)} />
         <GarageFooter s={head} />
       </Page>
     </Document>

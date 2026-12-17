@@ -25,7 +25,7 @@ export function Proofs({ entry }: { entry: Pick<LedgerEntry, 'id' | 'source'> & 
     <PhotoStrip
       name="proof"
       photos={list.map((m) => ({ id: m.id, removable: m.slot === 'proof', paper: paperKindOf(m) }))}
-      // Papers as scans, printable (v1.67, note №51).
+      // Papers printable as scans (v1.67, note №51); shown as taken (v1.91, №77).
       papers={['Scan', entry.vendor, entry.date].filter(Boolean).join(' - ')}
       onAdd={takesProofs(entry) ? (files) => void run(() => addProofs(entry, files)) : undefined}
       onRemove={(p) => void run(() => removeProof(p.id))}

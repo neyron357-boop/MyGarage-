@@ -1067,8 +1067,6 @@ export const en: typeof ru = {
     add: 'Photo',
     addAria: 'Add photo',
     draw: 'Draw',
-    scan: 'Scan',
-    asPhoto: 'Photo',
     print: 'Print',
     corners: 'Edges',
     cornersTitle: 'Sheet corners',

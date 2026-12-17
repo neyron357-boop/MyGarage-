@@ -3,12 +3,13 @@ import { onLocalWrites, type LocalWrite } from '../db/syncHooks';
 import { mechanicsOf } from '../domain/crew';
 import { dubaiDate, nowIso } from '../domain/dates';
 import { liveLines } from '../domain/flow';
+import { activeInvoice } from '../domain/invoice';
 import { itemTitle } from '../domain/items';
 import { shownQuote } from '../domain/wholeQuote';
 import type { Customer, Expense, Income, Invoice, ItemDecision, Media, Order, OrderItem, Payment, EstimateVersion, Settings } from '../domain/types';
 import { ASK_V, bossText, clientText, isWash, waAutoOf, washText, workText, type BossEvent, type CarFace, type LineFace, type WaAuto, type WaTarget, type WorkTrigger } from '../domain/waAuto';
 import { COVER_SLOTS, coverOf } from './cover';
-import { expenseFilePdf, invoicePdf, versionPdf } from './documents';
+import { expenseFilePdf, invoicePdf, quotationPdf, versionPdf } from './documents';
 import { AppError } from './errors';
 import { bundleAmountDue, loadOrderBundle } from './orders';
 import { getSettings, saveSettings } from './settings';
@@ -158,7 +159,22 @@ export async function sendWorkReport(orderId: string, trigger: WorkTrigger = 'ma
 
 /* ---------- A company's group ---------- */
 
-/** The visit to the company's own group: the car's photos, the day, its driver, its mileage, the work — no prices. */
+/**
+ * The job's paper for its customer's group, sent by hand (v1.91, the owner's note №78: «добавить для авто компании, в группу клиента
+ * смету, сейчас только текст и фото, файл сметы тоже чтобы можно было сразу»): its invoice in force, else its quote while a line
+ * has a price — made again when it goes (`remake`). None — nothing.
+ */
+async function jobPaper(orderId: string, items: OrderItem[]): Promise<OutPart[]> {
+  const inv = activeInvoice(await db.invoices.where('orderId').equals(orderId).toArray());
+  if (inv) return pdfPart(() => invoicePdf(inv.id), { kind: 'invoice', id: inv.id });
+  if (!liveLines(items).some((i) => i.kind !== 'discount' && (i.unitPriceFils > 0 || (i.unitGrossFils ?? 0) > 0))) return [];
+  return pdfPart(() => quotationPdf(orderId), { kind: 'quote', id: orderId });
+}
+
+/**
+ * The visit to the company's own group: the car's photos, the day, its driver, its mileage, the work — the words never with prices.
+ * By hand — the job's quote or invoice beside them (v1.91, note №78: `jobPaper`), seen in «Проверить и отправить» before it goes.
+ */
 export async function sendClientReport(orderId: string, auto = false): Promise<boolean> {
   const s = await waAutoSettings();
   const { order, customer, items, car, vehicle } = await jobFace(orderId);
@@ -169,8 +185,9 @@ export async function sendClientReport(orderId: string, auto = false): Promise<b
   const lines = agreed.length ? agreed : liveLines(items);
   const text = clientText({ car, day: dubaiDate(order.arrivedAt ?? order.createdAt), number: order.number, driver: order.driver?.name, mileageKm: order.mileageKm, complaint: order.complaint, lines: lineFaces(lines, s.client.lang) }, s.client.lang, s.client);
   const photos = vehicle ? await carPhotos(vehicle.id, s.client.photos) : [];
+  const paper = auto ? [] : await jobPaper(orderId, items);
   const key = auto ? `client:done:${orderId}` : `client:hand:${orderId}:${uid().slice(0, 8)}`;
-  const [r] = await queueWa([{ key, chat: to.chat, parts: withPhotos(text, photos, text.split('\n').slice(0, 2).join('\n')), title: `#${order.number} · ${to.name}`, note: { orderId, kind: 'client', trigger: auto ? 'done' : 'manual' } }], { auto });
+  const [r] = await queueWa([{ key, chat: to.chat, parts: [...withPhotos(text, photos, text.split('\n').slice(0, 2).join('\n')), ...paper], title: `#${order.number} · ${to.name}`, note: { orderId, kind: 'client', trigger: auto ? 'done' : 'manual' } }], { auto });
   if (r.state === 'sent' && auto) return false;
   return true;
 }

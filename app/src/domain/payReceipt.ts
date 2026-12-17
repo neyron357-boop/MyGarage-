@@ -1,3 +1,4 @@
+import { appliedBy, balanceAt, type AccountPayment, type OwedLine } from './account';
 import { activeInvoice, paidNet } from './invoice';
 import type { Invoice, Payment } from './types';
 
@@ -75,4 +76,55 @@ export function receiptFigures(p: Payment, payments: Payment[], invoices: Invoic
   if (!inv) return {};
   const paid = paidNet(paymentsUpTo(payments, p));
   return { invoiceNumber: inv.number, totalFils: inv.totalFils, paidFils: Math.min(inv.totalFils, Math.max(0, paid)), dueFils: Math.max(0, inv.totalFils - paid) };
+}
+
+/* ---------- A debt payment's receipt (v1.91, the owner's note №79) ---------- */
+
+/** One invoice a debt payment went to: what it is, its total, what this payment set against it, what was left of it after. */
+export interface DebtReceiptRow {
+  key: string;
+  /** As printed: "INV-2026-536", "Job #536", "224" (an invoice from before the app). */
+  number?: string;
+  /** "Toyota Hilux · DUBAI H 74997". */
+  label?: string;
+  /** YYYY-MM-DD — the invoice's day. */
+  date: string;
+  totalFils: number;
+  /** Set against it by this payment. */
+  paidFils: number;
+  /** Left of it right after this payment. */
+  leftFils: number;
+}
+
+export interface DebtReceipt {
+  rows: DebtReceiptRow[];
+  /** What none of the invoices took (money in with no debt — on account). */
+  restFils: number;
+  /** What the customer owed right before this payment, and right after it. */
+  beforeFils: number;
+  afterFils: number;
+  /** Its receipt number — its first job payment's («RC-2026-00012»); none when it all went to invoices from before the app. */
+  ref?: string;
+}
+
+/**
+ * A «debt payment» on the customer's account (v1.91, the owner's note №79: «добавить тут печать пдф квитанции, для подтверждения
+ * что я получил деньги»): the invoices it paid — the oldest first — with what each got and what was left of it, what none took, and
+ * the customer's debt before and after it. Not on the account (its customer gone) — none.
+ */
+export function debtReceiptOf(lines: OwedLine[], payments: AccountPayment[], incomeId: string): DebtReceipt | undefined {
+  const p = payments.find((x) => x.source === 'income' && x.id === incomeId);
+  if (!p) return undefined;
+  const line = new Map(lines.map((l) => [l.key, l]));
+  const applied = appliedBy(payments, p.at);
+  const rows: DebtReceiptRow[] = [];
+  for (const x of p.parts) {
+    const l = line.get(x.key);
+    if (!l || x.amountFils <= 0) continue;
+    rows.push({ key: l.key, number: l.number, label: l.label, date: l.date, totalFils: l.totalFils, paidFils: x.amountFils, leftFils: Math.max(0, l.totalFils - (applied.get(l.key) ?? 0)) });
+  }
+  rows.sort((a, b) => a.date.localeCompare(b.date) || (a.number ?? '').localeCompare(b.number ?? ''));
+  const onLines = rows.reduce((s, r) => s + r.paidFils, 0);
+  const after = balanceAt(lines, payments, p.at);
+  return { rows, restFils: Math.max(0, p.amountFils - onLines), beforeFils: Math.max(0, after + onLines), afterFils: Math.max(0, after), ...(p.ref ? { ref: p.ref } : {}) };
 }

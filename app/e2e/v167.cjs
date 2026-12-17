@@ -171,13 +171,15 @@ async function seed(page) {
       const expRow = page.locator(phone ? '.screen[data-role="top"] .list-row' : 'tr, .list-row', { hasText: '1,302' }).first();
       await expRow.click();
       await sheet().waitFor({ timeout: 10000 });
-      const tile = sheet().locator('.strip-tile [data-scan="paper"]').first();
+      // v1.91 (note №77): the tile is the photo as taken — the scan is only for printing.
+      const tile = sheet().locator('.strip-tile[data-paper]').first();
       await tile.waitFor({ timeout: 20000 }).catch(() => undefined);
-      check(await tile.isVisible(), 'expense sheet: the receipt photo shown as a scan');
-      check(await sheet().locator('[data-scan-print-all]').isVisible(), '«Печать» beside the scans');
+      check(await tile.isVisible(), 'expense sheet: the receipt photo found to be a paper');
+      check(await sheet().locator('[data-scan-print-all]').isVisible(), '«Печать» beside the papers');
+      check((await sheet().locator('[data-scan="paper"]').count()) === 0, 'no scan shown in the tiles (v1.91)');
       await page.waitForTimeout(400);
-      await shot('3-expense-scan-tile');
-      // The scan's tile: white paper, no table.
+      await shot('3-expense-photo-tile');
+      // The tile: the photo — the brown table still at its corners.
       const light = await tile.locator('img').evaluate(async (img) => {
         await img.decode().catch(() => undefined);
         const c = document.createElement('canvas');
@@ -186,34 +188,20 @@ async function seed(page) {
         const g = c.getContext('2d');
         g.drawImage(img, 0, 0);
         const d = g.getImageData(0, 0, c.width, c.height).data;
-        let white = 0;
-        let dark = 0;
-        for (let i = 0; i < d.length; i += 4) {
-          const v = (d[i] + d[i + 1] + d[i + 2]) / 3;
-          if (v > 235) white++;
-          if (v < 90) dark++;
-        }
-        // The corners: paper, not the brown table.
         const corner = (x, y) => {
           const j = (y * c.width + x) * 4;
           return (d[j] + d[j + 1] + d[j + 2]) / 3;
         };
-        return { white: white / (d.length / 4), dark: dark / (d.length / 4), corners: [corner(3, 3), corner(c.width - 4, 3), corner(3, c.height - 4), corner(c.width - 4, c.height - 4)], w: c.width, h: c.height };
+        return { corners: [corner(3, 3), corner(c.width - 4, 3), corner(3, c.height - 4), corner(c.width - 4, c.height - 4)], w: c.width, h: c.height };
       });
-      check(light.white > 0.6 && light.dark > 0.005 && light.corners.every((v) => v > 200), `scan: paper white, print dark, no table at the corners — ${JSON.stringify(light)}`);
-      check(light.h > light.w, `scan: the page upright (${light.w}×${light.h})`);
-      // The view: the scan, «Фото», «Печать».
+      check(light.corners.some((v) => v < 200), `tile: the photo itself, the table at a corner — ${JSON.stringify(light)}`);
+      // The view: the photo, «Края» and «Печать»; no «Фото / Скан».
       await tile.click();
-      await page.locator('.viewer [data-scan-toggle]').first().waitFor({ timeout: 10000 });
-      await page.waitForTimeout(1500);
-      check((await page.locator('.viewer [data-scan-toggle]').first().getAttribute('data-scan-toggle')) === 'photo', 'view: the scan, «Фото» to see the photo');
-      await shot('4-view-scan');
-      await page.locator('.viewer [data-scan-toggle]').first().click();
+      await page.locator('.viewer [data-scan-print]').first().waitFor({ timeout: 10000 });
       await page.waitForTimeout(1200);
-      check((await page.locator('.viewer [data-scan-toggle]').first().getAttribute('data-scan-toggle')) === 'scan', 'view: «Фото» — the photo, «Скан» back');
-      await shot('5-view-photo');
-      await page.locator('.viewer [data-scan-toggle]').first().click();
-      await page.waitForTimeout(1200);
+      check((await page.locator('.viewer [data-scan-toggle]').count()) === 0, 'view: no «Фото / Скан» (v1.91)');
+      check(await page.locator('.viewer [data-scan-corners]').first().isVisible(), 'view: «Края»');
+      await shot('4-view-photo');
       await page.locator('.viewer [data-scan-print]').first().click();
       await page.locator('.pdfv .pdfv-page canvas').first().waitFor({ timeout: 30000 });
       await page.waitForTimeout(800);
@@ -244,7 +232,7 @@ async function seed(page) {
       await incRow.click();
       await sheet().waitFor({ timeout: 10000 });
       await page.waitForTimeout(3500);
-      check((await sheet().locator('.strip-tile [data-scan="paper"]').count()) === 0 && (await sheet().locator('.strip-tile .surface-soft').count()) >= 1, 'a coloured picture stays a photo');
+      check((await sheet().locator('.strip-tile[data-paper]').count()) === 0 && (await sheet().locator('.strip-tile img').count()) >= 1, 'a coloured picture is no paper');
       check((await sheet().locator('[data-scan-print-all]').count()) === 0, 'no «Печать» without a scan');
       await shot('7-not-paper');
       await ctx.close();

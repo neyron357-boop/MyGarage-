@@ -1,5 +1,8 @@
 import { db } from '../db/db';
-import { activeInvoice, invoiceBuyer, invoicePaidAt, paidNet, paidOnInvoice } from '../domain/invoice';
+import { dubaiDate, formatDate, formatDocDate } from '../domain/dates';
+import { activeInvoice, buyerName, invoiceBuyer, invoicePaidAt, paidNet, paidOnInvoice } from '../domain/invoice';
+import { debtReceiptOf } from '../domain/payReceipt';
+import type { DebtReceiptView } from '../pdf/documents';
 import { formatPlate } from '../domain/plates';
 import { groupsOf } from '../domain/lineGroups';
 import type { Invoice, Media, MediaOwner, Vehicle } from '../domain/types';
@@ -185,6 +188,51 @@ export async function receiptPdf(paymentId: string): Promise<PdfFile> {
   const p = await db.payments.get(paymentId);
   if (!p) throw new AppError('err.notFound');
   return { blob: await (await pdf()).renderReceipt(paymentId), filename: documentFileName(p.receiptNumber || 'Receipt', await carOf(p.orderId)) };
+}
+
+/**
+ * A debt payment's receipt (v1.91, the owner's note №79: «добавить тут печать пдф квитанции, для подтверждения что я получил
+ * деньги»): drawn each time, as the payment and the customer's account are now — a payment can be changed or moved (v0.23), so
+ * no copy is kept. The invoices it paid come from the account (`debtReceiptOf`); a job it paid that the account no longer lists (opened
+ * again) — by its number and car, what it got.
+ */
+export async function debtReceiptPdf(incomeId: string): Promise<PdfFile> {
+  const income = await db.incomes.get(incomeId);
+  if (!income || income.category !== 'debt' || income.voidedAt) throw new AppError('err.notFound');
+  const [{ customerAccount }, { debtPaymentParts }, { getSettings }] = await Promise.all([import('./account'), import('./debts'), import('./settings')]);
+  const customer = income.customerId ? await db.customers.get(income.customerId) : undefined;
+  const acc = customer ? await customerAccount(customer.id) : undefined;
+  const got = acc ? debtReceiptOf(acc.lines, acc.payments, incomeId) : undefined;
+  const rows: DebtReceiptView['rows'] = [...(got?.rows ?? [])];
+  const listed = new Set(got?.rows.map((r) => r.key));
+  let rest = got ? got.restFils : income.amountFils;
+  for (const p of await debtPaymentParts(incomeId)) {
+    if (listed.has(p.orderId)) continue;
+    const o = await db.orders.get(p.orderId);
+    const v = o ? await db.vehicles.get(o.vehicleId) : undefined;
+    rows.push({ number: o ? `Job #${o.number}` : undefined, label: v ? [[v.make, v.model].filter(Boolean).join(' '), formatPlate(v.plate, 'en')].filter(Boolean).join(' · ') : undefined, paidFils: p.amountFils });
+    if (!got) rest -= p.amountFils;
+  }
+  // Not on an account (its customer gone): the invoices from before the app it paid, by their own record.
+  for (const h of got ? [] : (income.historyParts ?? [])) {
+    const inv = await db.historyInvoices.get(h.invoiceId);
+    rows.push({ number: inv?.number, label: inv ? [inv.vehicleText, inv.plate].filter(Boolean).join(' · ') : undefined, date: inv?.date, paidFils: h.amountFils });
+    rest -= h.amountFils;
+  }
+  const number = got?.ref ?? (await db.payments.where('incomeId').equals(incomeId).first())?.receiptNumber;
+  const view: DebtReceiptView = {
+    settings: await getSettings(),
+    ...(number ? { number } : {}),
+    dateText: dubaiDate(income.createdAt) === income.date ? formatDocDate(income.createdAt) : formatDate(income.date),
+    day: formatDate(income.date),
+    party: { name: customer ? buyerName(customer) : '', ...(customer?.phone ? { phone: customer.phone } : {}), ...(customer?.trn ? { trn: customer.trn } : {}) },
+    amountFils: income.amountFils,
+    method: income.method,
+    rows,
+    restFils: Math.max(0, rest),
+    ...(got ? { beforeFils: got.beforeFils, afterFils: got.afterFils } : {}),
+  };
+  return { blob: await (await pdf()).renderDebtReceipt(view), filename: documentFileName(number || `Receipt ${income.date}`) };
 }
 
 /**

@@ -103,6 +103,12 @@ export const AR_LABEL = {
   receivedBy: 'المستلم',
   customer: 'العميل',
   signature: 'التوقيع',
+  // A debt payment's receipt (v1.91, note №79).
+  invoicesPaid: 'الفواتير المسددة',
+  invoice: 'الفاتورة',
+  remaining: 'المتبقي',
+  onAccount: 'دفعة على الحساب',
+  balanceBefore: 'الرصيد السابق',
 };
 
 /** "AED 571.43", as the garage's documents write amounts. */

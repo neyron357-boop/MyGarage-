@@ -272,15 +272,15 @@ if (require.main === module) (async () => {
         check(k.scan.v >= 2 && !k.scan.hand && k.scan.of === s.photoId && Math.abs(k.scan.ratio - 1 / Math.SQRT2) < 0.005, `its record: ${JSON.stringify({ v: k.scan.v, ratio: k.scan.ratio })}`);
       }
 
-      // The money book: the expense's sheet — the tile is the kept scan; the view — «Края».
+      // The money book: the expense's sheet — the tile is the photo, a paper (v1.91); the view — «Края».
       await page.goto(BASE + '#/money');
       await page.waitForTimeout(1500);
       const expRow = page.locator(phone ? '.screen[data-role="top"] .list-row' : 'tr:not(.dt-group), .list-row', { hasText: '2,941' }).first();
       await expRow.click();
       await sheet().waitFor({ timeout: 10000 });
-      const tile = sheet().locator('.strip-tile [data-scan="paper"]').first();
+      const tile = sheet().locator('.strip-tile[data-paper]').first();
       await tile.waitFor({ timeout: 20000 }).catch(() => undefined);
-      check(await tile.isVisible(), 'expense sheet: the receipt shown as its scan');
+      check(await tile.isVisible(), 'expense sheet: the receipt found to be a paper (its photo shown — v1.91)');
       await page.waitForTimeout(500);
       await shot('1-tile');
       await tile.click();
