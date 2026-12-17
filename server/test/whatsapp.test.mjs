@@ -10,7 +10,7 @@ import { createEvents } from '../src/events.mjs';
 import { openStore } from '../src/store.mjs';
 import { createWhatsApp } from '../src/whatsapp.mjs';
 import { applyHunks, applyPatches, parseDiff, patchName } from '../whatsapp/patch.mjs';
-import { chatRow, lastRow, liteRow, messageRow, phoneOf, reactsOf, sortChats } from '../whatsapp/rows.mjs';
+import { chatRow, lastRow, liteRow, messageRow, phoneOf, reactsOf, slimRow, sortChats } from '../whatsapp/rows.mjs';
 
 /* ---------- What the bridge says of chats and messages ---------- */
 
@@ -114,6 +114,16 @@ describe('whatsapp rows', () => {
     assert.deepEqual(Object.keys(liteRow(row)), ['id', 't', 'me', 'type', 'text']);
     assert.ok(liteRow(row).text.length <= 601);
     assert.equal(liteRow(null), null);
+  });
+
+  it('v1.89: a message as the app\'s readers take it — all of it but the preview pictures', () => {
+    const row = { id: 'false_1@g.us_B', t: 5000, me: false, type: 'image', text: 'brake pads', from: { id: '9715@c.us', name: 'Ali' }, file: { mime: 'image/jpeg', thumb: 'AAAA', here: true }, quote: { id: 'q1', type: 'chat', text: 'q', me: true, thumb: 'BB' }, link: { title: 't', url: 'https://x.test', thumb: 'CC' } };
+    const slim = JSON.parse(JSON.stringify(slimRow(row)));
+    assert.deepEqual(slim, { id: 'false_1@g.us_B', t: 5000, me: false, type: 'image', text: 'brake pads', from: { id: '9715@c.us', name: 'Ali' }, file: { mime: 'image/jpeg', here: true }, quote: { id: 'q1', type: 'chat', text: 'q', me: true }, link: { title: 't', url: 'https://x.test' } });
+    // the row itself is not touched (the bridge keeps its own)
+    assert.equal(row.file.thumb, 'AAAA');
+    assert.deepEqual(slimRow({ id: 'x', t: 1, type: 'chat', text: 'hi' }), { id: 'x', t: 1, type: 'chat', text: 'hi' });
+    assert.equal(slimRow(null), null);
   });
 });
 

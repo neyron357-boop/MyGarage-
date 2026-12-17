@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { createTunnel, tunnelAddress, tunnelsOf } from '../src/tunnel.mjs';
+import { createTunnel, tunnelAddress, tunnelArgs, tunnelsOf } from '../src/tunnel.mjs';
 
 describe('the Cloudflare tunnel', () => {
   it('reads its address from cloudflared’s output', () => {
@@ -45,6 +45,8 @@ describe('the Cloudflare tunnel', () => {
         table.delete(pid);
       },
       launch: (args, out) => {
+        // v1.89: IPv4 only (the IPv6 way failed again and again on the garage's PC)
+        assert.deepEqual(args, tunnelArgs(1));
         const pid = next++;
         done.push(`launch ${pid}`);
         table.add(pid);

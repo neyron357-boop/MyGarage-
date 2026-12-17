@@ -2,10 +2,13 @@ import Dexie, { type Table } from 'dexie';
 import { db } from '../../db/db';
 import { LOCAL_TABLES, markRemote, nextStamp, onLocalChange, STAMP } from '../../db/syncHooks';
 import { nowIso } from '../../domain/dates';
+import type { Media, MediaBlob } from '../../domain/types';
+import { inLanes } from '../lanes';
 import { cardOf } from '../photoSize';
 import { addressAllowed, callJson, getFile, parseAddress, putFile, SyncError } from './api';
 import { jobsSure, topUpNumbers } from './numbers';
 import { readRelay, RELAY } from './relay';
+import { NEAR, nearNow, onNearLost, serverBase, serverFetch, setNear } from './route';
 import { installId, offloadOn, resetSyncState, setSyncConfig, setSyncState, syncConfig, syncState, type SyncConfig } from './config';
 
 /*
@@ -305,6 +308,12 @@ export function onMediaArrived(fn: Arrived) {
   arrived = fn;
 }
 
+/**
+ * How many files go at once (v1.89, the server audit 17/12): one at a time, each file waited for its own trip through the
+ * tunnel (0.3–2 s before a byte went) — ten photos, thirty files, half a minute of waiting alone.
+ */
+export const FILE_LANES = 3;
+
 /** Sends the photos' files; true when a photo whose record was held can go now (its record is sent at once). */
 async function pushMedia(server: SyncConfig): Promise<boolean> {
   // Files to this computer's own server when it is the one (v0.42.3).
@@ -316,36 +325,41 @@ async function pushMedia(server: SyncConfig): Promise<boolean> {
   }
   const ids = await db.mediaBlobs.where('up').equals(0).primaryKeys();
   let released = false;
-  for (const id of ids) {
-    const row = await db.mediaBlobs.get(id);
-    if (!row || row.up) continue;
-    const media = await db.media.get(id);
-    if (media) {
-      // The small ones first (v0.41.3): the preview, and a photo's card — the photo can show on the other devices
-      // (its record goes now), while its original is still on its way.
-      if (row.thumb) await putFile(cfg, id, 'thumb', row.thumb);
-      if (media.kind === 'photo' && row.blob) {
-        const card = row.card ?? (await cardOf(row.blob));
-        if (card) {
-          await putFile(cfg, id, 'card', card);
-          if (!row.card) await db.mediaBlobs.update(id, { card });
-        }
-        await db.mediaBlobs.update(id, { ready: 1 });
-        if (syncState().held?.includes(id)) {
-          released = true;
-          void syncRecords();
-        }
-      } else if (media.slot === 'scan' && row.card) {
-        // A paper's scan (v1.67.1): its page for the screen first — it shows on the other devices while its PDF goes.
-        await putFile(cfg, id, 'card', row.card);
-        await db.mediaBlobs.update(id, { ready: 1 });
-        if (syncState().held?.includes(id)) {
-          released = true;
-          void syncRecords();
-        }
-      }
-      if (row.blob) await putFile(cfg, id, 'blob', row.blob);
+  const release = (id: string) => {
+    if (syncState().held?.includes(id)) {
+      released = true;
+      void syncRecords();
     }
+  };
+  // The small ones first (v0.41.3) — and since v1.89 of every photo waiting, before any original: the previews and a photo's
+  // card show it on the other devices (its record goes now), while the originals are still on their way.
+  const sent: { id: string; row: MediaBlob; media: Media | undefined }[] = [];
+  await inLanes(ids, FILE_LANES, async (id) => {
+    const row = await db.mediaBlobs.get(id);
+    if (!row || row.up) return;
+    const media = await db.media.get(id);
+    sent.push({ id, row, media });
+    // (sent before, its original not: the small ones are there already)
+    if (!media || row.ready) return;
+    if (row.thumb) await putFile(cfg, id, 'thumb', row.thumb);
+    if (media.kind === 'photo' && row.blob) {
+      const card = row.card ?? (await cardOf(row.blob));
+      if (card) {
+        await putFile(cfg, id, 'card', card);
+        if (!row.card) await db.mediaBlobs.update(id, { card });
+      }
+      await db.mediaBlobs.update(id, { ready: 1 });
+      release(id);
+    } else if (media.slot === 'scan' && row.card) {
+      // A paper's scan (v1.67.1): its page for the screen first — it shows on the other devices while its PDF goes.
+      await putFile(cfg, id, 'card', row.card);
+      await db.mediaBlobs.update(id, { ready: 1 });
+      release(id);
+    }
+  });
+  sent.sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id));
+  await inLanes(sent, FILE_LANES, async ({ id, row, media }) => {
+    if (media && row.blob) await putFile(cfg, id, 'blob', row.blob);
     const off = !!media && offloadOn() && !!row.blob && row.blob.size >= OFFLOAD_MIN && media.kind !== 'signature';
     await db.mediaBlobs
       .where('id')
@@ -355,15 +369,12 @@ async function pushMedia(server: SyncConfig): Promise<boolean> {
         // A file never changes (a turned photo is a new one): the one sent is the one here.
         if (off) delete r.blob;
       });
-    if (!media) continue;
-    const s = syncState();
-    setSyncState({ uploaded: (s.uploaded ?? 0) + 1, freedBytes: (s.freedBytes ?? 0) + (off ? row.blob!.size : 0) });
+    if (!media) return;
+    const st = syncState();
+    setSyncState({ uploaded: (st.uploaded ?? 0) + 1, freedBytes: (st.freedBytes ?? 0) + (off ? row.blob!.size : 0) });
     // Its record waited for it: it goes now, while the next photos are still being sent.
-    if (s.held?.includes(id)) {
-      released = true;
-      void syncRecords();
-    }
-  }
+    release(id);
+  });
   return released;
 }
 
@@ -419,8 +430,6 @@ async function cachedFile(src: string): Promise<Blob | undefined> {
 
 /* ---------- This computer's own server (v0.42.3) ---------- */
 
-const NEAR = 'http://127.0.0.1:8787';
-let near: { token: string; ok: boolean; at: number } | undefined;
 const phoneLike = () => typeof navigator !== 'undefined' && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
 
 /**
@@ -428,30 +437,56 @@ const phoneLike = () => typeof navigator !== 'undefined' && /iPhone|iPad|iPod|An
  * очень [медленно]»): photos and videos come straight from it — not out through the tunnel and back (≈1 s a file and the
  * garage's upload speed: a 12 MB video 8.6 s, straight 0.2 s). Checked once: this device's own key must work there (the
  * same server). Anywhere else — or if the browser does not allow it — through the tunnel, as before.
+ * v1.89 (the server audit 17/12): every call of this device, not only its files (route.ts), and its stream of events —
+ * there a stream passes, the quick tunnel does not (`asking`).
  */
 export async function findNearServer(): Promise<boolean> {
   const cfg = syncConfig();
   if (!cfg || phoneLike() || typeof fetch === 'undefined' || cfg.url === NEAR) return false;
-  if (near?.token === cfg.token && (near.ok || Date.now() - near.at < 10 * 60_000)) return near.ok;
-  near = { token: cfg.token, ok: false, at: Date.now() };
+  const was = nearNow();
+  if (was?.token === cfg.token && (was.ok || Date.now() < was.again)) return was.ok;
+  setNear({ token: cfg.token, ok: false, at: Date.now(), again: Date.now() + 10 * 60_000 });
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 2000);
+  let ok = false;
   try {
-    // `targetAddressSpace`: Chrome's own words for a page asking this computer (Local Network Access).
     const init = { headers: { Authorization: `Bearer ${cfg.token}`, 'X-Sync': '2' }, signal: ctl.signal, cache: 'no-store', targetAddressSpace: 'loopback' } as RequestInit;
     const res = await fetch(`${NEAR}/api/status`, init);
-    if (res.ok && syncConfig()?.token === cfg.token) near = { token: cfg.token, ok: true, at: Date.now() };
+    ok = res.ok && syncConfig()?.token === cfg.token;
   } catch {
     // not this computer, or not allowed: the tunnel
   } finally {
     clearTimeout(timer);
   }
-  return near.ok;
+  if (ok) {
+    nearTries = 0;
+    setNear({ token: cfg.token, ok: true, at: Date.now(), again: 0 });
+    // found now: the events from it, by its stream (v1.89)
+    if (!was?.ok && started) relisten();
+  } else if (nearTries > 0 && nearTries < 10) {
+    // lost a moment ago (it starts again in seconds): looked for again in half a minute, ten times, not in ten minutes
+    nearTries++;
+    setNear({ token: cfg.token, ok: false, at: Date.now(), again: Date.now() + 30_000 });
+    lookNearLater(30_000);
+  }
+  return ok;
 }
+let nearLook: ReturnType<typeof setTimeout> | undefined;
+let nearTries = 0;
+function lookNearLater(ms: number) {
+  clearTimeout(nearLook);
+  nearLook = setTimeout(() => void findNearServer(), ms);
+}
+onNearLost(() => {
+  nearTries = 1;
+  // the tunnel meanwhile: the stream reopened there now; this computer's server looked for again in 15 s
+  if (started) relisten();
+  lookNearLater(15_000);
+});
 
 /** Where this device's files come from and go to: this computer's own server when it is here, else its address. */
 export function filesBase(cfg: SyncConfig): string {
-  return near?.ok && near.token === cfg.token ? NEAR : cfg.url;
+  return serverBase(cfg);
 }
 
 /**
@@ -755,8 +790,9 @@ function tellBack() {
   }
 }
 
-async function streaming(cfg: SyncConfig, ctl: AbortController): Promise<Ended> {
-  const res = await fetch(`${cfg.url}/api/sync/events`, { headers: { Authorization: `Bearer ${cfg.token}` }, signal: ctl.signal, cache: 'no-store' });
+async function streaming(cfg: SyncConfig, base: string, ctl: AbortController): Promise<Ended> {
+  const init = { headers: { Authorization: `Bearer ${cfg.token}` }, signal: ctl.signal, cache: 'no-store', ...(base === NEAR ? { targetAddressSpace: 'loopback' } : {}) } as RequestInit;
+  const res = await fetch(`${base}/api/sync/events`, init);
   if (res.status === 401) return 'revoked';
   if (!res.ok || !res.body) throw new Error(`events ${res.status}`);
   heard = Date.now();
@@ -802,20 +838,21 @@ async function streaming(cfg: SyncConfig, ctl: AbortController): Promise<Ended> 
   return held ? 'held' : 'again';
 }
 
-async function asking(cfg: SyncConfig, ctl: AbortController): Promise<Ended> {
+async function asking(cfg: SyncConfig, base: string, ctl: AbortController): Promise<Ended> {
   let first = true;
   // (An ask unanswered for 45 s is a dead one, as a silent stream: opened anew by the 20-second check.)
   heard = Date.now();
   for (;;) {
-    const at = asked?.url === cfg.url ? asked : undefined;
+    const at = asked?.url === base ? asked : undefined;
     const q = at ? `?after=${at.seq}&boot=${encodeURIComponent(at.boot)}` : '';
-    const res = await fetch(`${cfg.url}/api/sync/poll${q}`, { headers: { Authorization: `Bearer ${cfg.token}` }, signal: ctl.signal, cache: 'no-store' });
+    // at the one address (v1.89): asked on at once, not after a second trip for the browser's leave
+    const res = await serverFetch({ url: base, token: cfg.token }, `/api/sync/poll${q}`, { headers: { Authorization: `Bearer ${cfg.token}` }, signal: ctl.signal, cache: 'no-store' });
     if (res.status === 401) return 'revoked';
     if (res.status === 404) return 'old';
     if (!res.ok) throw new Error(`poll ${res.status}`);
     const r = (await res.json()) as { boot?: string; seq?: number; events?: Record<string, unknown>[]; gap?: boolean };
     if (typeof r.boot !== 'string' || !Number.isInteger(r.seq)) throw new Error('poll answer');
-    asked = { url: cfg.url, boot: r.boot, seq: r.seq! };
+    asked = { url: base, boot: r.boot, seq: r.seq! };
     if (first) {
       first = false;
       streamTries = 0;
@@ -837,12 +874,14 @@ function listen() {
   const cfg = syncConfig();
   if (!started || !cfg || stream) return;
   clearTimeout(reopen);
+  // this computer's own server (v1.89): its stream, straight; else the device's address
+  const base = serverBase(cfg);
   const ctl = new AbortController();
   stream = ctl;
   let ended: Ended = 'again';
   void (async () => {
     try {
-      ended = asks(cfg.url) ? await asking(cfg, ctl) : await streaming(cfg, ctl);
+      ended = asks(base) ? await asking(cfg, base, ctl) : await streaming(cfg, base, ctl);
     } catch {
       // closed, or no network
     } finally {
@@ -851,8 +890,8 @@ function listen() {
       if (ended === 'revoked') setSyncState({ lastError: 'revoked' });
       else if (syncConfig()?.token === cfg.token && (ended === 'held' || ended === 'old')) {
         // The other way, at once.
-        if (ended === 'held') askOnly.add(cfg.url);
-        else noAsking.add(cfg.url);
+        if (ended === 'held') askOnly.add(base);
+        else noAsking.add(base);
         listen();
       } else if (!ctl.signal.aborted && syncConfig()?.token === cfg.token) {
         streamTries++;

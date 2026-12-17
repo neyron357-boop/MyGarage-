@@ -1,4 +1,5 @@
 import type { SyncConfig } from './config';
+import { serverFetch } from './route';
 
 /*
  * Calls to the garage's server (server/src/api.mjs): JSON with the device's key, files as they are. Every call has
@@ -35,11 +36,12 @@ export function addressAllowed(url: string): boolean {
   return /^https:\/\//.test(url) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(url);
 }
 
-async function timed(url: string, init: RequestInit, ms: number): Promise<Response> {
+/** A call to the server's `path` (where and how it goes — route.ts), given up after `ms`. */
+async function timed(cfg: Pick<SyncConfig, 'url' | 'token'>, path: string, init: RequestInit & { headers?: Record<string, string> }, ms: number): Promise<Response> {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms);
   try {
-    return await fetch(url, { ...init, signal: ctl.signal, cache: 'no-store' });
+    return await serverFetch(cfg, path, { ...init, signal: ctl.signal, cache: 'no-store' });
   } catch (e) {
     throw new SyncError(0, (e as Error)?.name === 'AbortError' ? 'timeout' : 'offline');
   } finally {
@@ -59,7 +61,8 @@ async function failure(res: Response): Promise<SyncError> {
 
 export async function callJson<T>(cfg: Pick<SyncConfig, 'url' | 'token'>, path: string, init: { method?: string; body?: unknown; timeout?: number } = {}): Promise<T> {
   const res = await timed(
-    cfg.url + path,
+    cfg,
+    path,
     {
       method: init.method ?? 'GET',
       // The sync rules this app follows (v0.41.2): the server lets only such an app connect and send.
@@ -80,7 +83,8 @@ export const FILE_PART = 16 * 1024 * 1024;
 export async function putFile(cfg: SyncConfig, id: string, variant: 'blob' | 'thumb' | 'card', blob: Blob): Promise<void> {
   if (blob.size > WHOLE_FILE_MAX) return putParts(cfg, id, variant, blob);
   const res = await timed(
-    `${cfg.url}/api/media/${encodeURIComponent(id)}/${variant}`,
+    cfg,
+    `/api/media/${encodeURIComponent(id)}/${variant}`,
     { method: 'PUT', headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': blob.type || 'application/octet-stream', 'X-Size': String(blob.size) }, body: blob },
     Math.max(60_000, blob.size / 50),
   );
@@ -99,7 +103,8 @@ async function putParts(cfg: SyncConfig, id: string, variant: 'blob' | 'thumb' |
   for (let turns = 0; turns < 64; turns++) {
     const part = blob.slice(at, Math.min(blob.size, at + FILE_PART));
     const res = await timed(
-      `${cfg.url}/api/media/${encodeURIComponent(id)}/${variant}?at=${at}&total=${blob.size}`,
+      cfg,
+      `/api/media/${encodeURIComponent(id)}/${variant}?at=${at}&total=${blob.size}`,
       { method: 'PUT', headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': type }, body: part },
       Math.max(60_000, part.size / 50),
     );
@@ -122,7 +127,7 @@ async function putParts(cfg: SyncConfig, id: string, variant: 'blob' | 'thumb' |
 
 /** A file back from the server (none — not there). */
 export async function getFile(cfg: SyncConfig, id: string, variant: 'blob' | 'thumb' | 'card'): Promise<Blob | undefined> {
-  const res = await timed(`${cfg.url}/api/media/${encodeURIComponent(id)}/${variant}`, { headers: { Authorization: `Bearer ${cfg.token}` } }, 120_000);
+  const res = await timed(cfg, `/api/media/${encodeURIComponent(id)}/${variant}`, { headers: { Authorization: `Bearer ${cfg.token}` } }, 120_000);
   if (res.status === 404) return undefined;
   if (!res.ok) throw await failure(res);
   return res.blob();

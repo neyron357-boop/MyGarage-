@@ -167,6 +167,20 @@ export function liteRow(row) {
   return { id: row.id, t: row.t, me: !!row.me, type: row.type, text: clip(row.text ?? '', 600) };
 }
 
+/**
+ * A message as the app's readers take it (v1.89, the server audit 17/12): all of it but the preview pictures — a reader
+ * (things to do, notes, suppliers' answers) never shows one, and they were nine tenths of a chat's bytes on the garage's
+ * narrow upload.
+ */
+export function slimRow(row) {
+  if (!row) return null;
+  const out = { ...row };
+  if (row.file?.thumb) out.file = { ...row.file, thumb: undefined };
+  if (row.quote?.thumb) out.quote = { ...row.quote, thumb: undefined };
+  if (row.link?.thumb) out.link = { ...row.link, thumb: undefined };
+  return out;
+}
+
 /** A message in a line of the chats' list: no preview picture, a few words. */
 export function lastRow(row) {
   if (!row) return null;

@@ -70,8 +70,14 @@ import { createMyReply } from './myReply.mjs';
  *                                          by the device's key, or by `?d=<device>&k=<media key>` — a picture or a
  *                                          video element's own address (it cannot send a key; this one reads files only)
  *
+ *   ANY  /api/via  (X-Path: /api/…)      — any of the above at one address (v1.89, the server audit 17/12): a browser asks
+ *                                          leave (CORS) once per address — the app's every call at its own address cost
+ *                                          the tunnel a second round trip (77 000 of 165 000 in three days); `X-Via-Ok` on
+ *                                          each answer tells the app this server takes it
+ *
  * Every call but the first two needs the device's key (`Authorization: Bearer …`). Only the app's own address may call
- * it from a page (CORS).
+ * it from a page (CORS). A JSON answer of 1.5 KB and more goes packed when the asker takes gzip (v1.89: the garage's
+ * upload is the narrow road to every device — the chats' list 152 KB → 37 KB).
  */
 
 const VARIANTS = new Set(['blob', 'thumb', 'card']);
@@ -99,7 +105,8 @@ function pour(rs, res) {
 function sendFile(req, res, f) {
   const head = {
     'Content-Type': f.type || 'application/octet-stream',
-    'Cache-Control': 'private, max-age=31536000, immutable',
+    // through `/api/via` (v1.89) every file has the one address: kept by nobody, or another file's bytes could come back
+    'Cache-Control': req.via ? 'no-store' : 'private, max-age=31536000, immutable',
     'Accept-Ranges': 'bytes',
   };
   const size = Number(f.size) || fs.statSync(f.abs).size;
@@ -121,21 +128,34 @@ function sendFile(req, res, f) {
   return pour(fs.createReadStream(f.abs), res);
 }
 
-/**
- * v1.46.3: the same, packed when the asker takes it (a customer's page of their car — tens of KB through a tunnel: a third of it).
- */
-function sendPacked(req, res, status, body, headers = {}) {
-  const json = JSON.stringify(body);
-  if (json.length < 1500 || !/\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) return send(res, status, body, headers);
-  const packed = zlib.gzipSync(json, { level: 6 });
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding', 'Content-Length': packed.length, ...headers });
-  res.end(packed);
-}
+/** v1.89: under this a JSON answer goes as it is — packing it saves less than its header costs. */
+export const PACK_FROM = 1500;
 
 function send(res, status, body, headers = {}) {
   const json = JSON.stringify(body);
+  // Packed when the asker takes it (v1.89): every answer to a device leaves through the garage's upload, its narrowest road.
+  if (json.length >= PACK_FROM && /\bgzip\b/.test(String(res.req?.headers['accept-encoding'] || ''))) {
+    const packed = zlib.gzipSync(json, { level: 5 });
+    const vary = [res.getHeader('Vary'), 'Accept-Encoding'].filter(Boolean).join(', ');
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers, 'Content-Encoding': 'gzip', Vary: vary, 'Content-Length': packed.length });
+    res.end(packed);
+    return;
+  }
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
   res.end(json);
+}
+
+/**
+ * v1.89: the one address every call of the app may come to — its real one in `X-Path`. Only the API's own addresses, never
+ * this one again nor a customer's page (that has its own, open to any page).
+ */
+const VIA = '/api/via';
+export function viaPath(header) {
+  const p = String(header || '');
+  if (p.length > 4096 || !/^\/api\/[A-Za-z0-9/_.~%-]*(\?[\x21-\x7e]*)?$/.test(p)) return null;
+  const pathname = p.split('?')[0];
+  if (pathname === VIA || pathname.startsWith('/api/c/') || pathname.includes('..')) return null;
+  return p;
 }
 
 async function readJson(req, max = 64 * 1024 * 1024) {
@@ -245,7 +265,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       const id = parts[2];
       // Who asks (behind the tunnel — the address Cloudflare saw): links guessed one after another are not answered.
       const who = String(req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0] || req.socket.remoteAddress || '').trim();
-      if ((req.method === 'GET' || req.method === 'HEAD') && parts.length === 3) return sendPacked(req, res, 200, clientPages.page(id, who), open);
+      if ((req.method === 'GET' || req.method === 'HEAD') && parts.length === 3) return send(res, 200, clientPages.page(id, who), open);
       if ((req.method === 'GET' || req.method === 'HEAD') && parts.length === 6 && parts[3] === 'f') return await sendFile(req, res, clientPages.file(id, parts[4], parts[5]));
       if (req.method === 'POST' && parts.length === 4 && parts[3] === 'ask') return send(res, 200, await clientPages.ask(id, await readJson(req, 32 * 1024)), open);
       // v1.46.2: the owner's rating of a visit.
@@ -419,9 +439,11 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
     const cors = allowed
       ? {
           'Access-Control-Allow-Origin': origin,
-          'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Size, X-Sync',
+          'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Size, X-Sync, X-Path',
           'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
-          'Access-Control-Max-Age': '600',
+          // v1.89: kept as long as a browser keeps it (Chrome — 2 h, Safari — less): `/api/via` is asked about once.
+          'Access-Control-Max-Age': '7200',
+          'Access-Control-Expose-Headers': 'X-Via-Ok',
           Vary: 'Origin',
         }
       : {};
@@ -434,6 +456,14 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       return res.end();
     }
     for (const [k, v] of Object.entries(cors)) res.setHeader(k, v);
+    // v1.89: this server takes `/api/via` — the app's calls come there from now on (an older server never says so).
+    res.setHeader('X-Via-Ok', '1');
+    if (req.url.split('?')[0] === VIA) {
+      const real = viaPath(req.headers['x-path']);
+      if (!real) return send(res, 400, { ok: false, error: 'bad X-Path' });
+      req.url = real;
+      req.via = true;
+    }
     const url = new URL(req.url, 'http://local');
     const parts = url.pathname.split('/').filter(Boolean);
     try {

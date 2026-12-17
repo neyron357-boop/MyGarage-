@@ -445,7 +445,9 @@ describe('syncing with the garage’s server (v0.40)', () => {
     await db.orders.update(orderId, { complaint: 'with a new photo' });
     // The files cannot be sent (no network for them): the job's change goes; the photo's record waits.
     const realFetch = globalThis.fetch;
-    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => (String(input).includes('/api/media/') ? Promise.reject(new TypeError('offline')) : realFetch(input, init))) as typeof fetch;
+    // (a file — at its own address, or at the one address with it in `X-Path`, v1.89)
+    const isFile = (input: RequestInfo | URL, init?: RequestInit) => String(input).includes('/api/media/') || String((init?.headers as Record<string, string> | undefined)?.['X-Path'] ?? '').startsWith('/api/media/');
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => (isFile(input, init) ? Promise.reject(new TypeError('offline')) : realFetch(input, init))) as typeof fetch;
     try {
       await syncNow();
     } finally {
@@ -461,6 +463,40 @@ describe('syncing with the garage’s server (v0.40)', () => {
     // Its card went with it (here the photo is small: its own card).
     expect(store.file(photo.id, 'card')?.size).toBe(90_000);
     expect(syncState().held).toEqual([]);
+  });
+
+  it('v1.89: several photos — every preview and card before any original, never more than three files at once', async () => {
+    as('phone');
+    const photos = [];
+    for (let i = 0; i < 4; i++) photos.push(await addMedia({ ownerType: 'order', ownerId: orderId, slot: 'car', file: new Blob([bytes(60_000 + i, 10 + i)], { type: 'image/jpeg' }), compress: false }));
+    const realFetch = globalThis.fetch;
+    const order: string[] = [];
+    let now = 0;
+    let most = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const p = String((init?.headers as Record<string, string> | undefined)?.['X-Path'] ?? input);
+      const file = /\/api\/media\/[^/]+\/(thumb|card|blob)/.exec(p)?.[1];
+      if (!file || init?.method !== 'PUT') return realFetch(input, init);
+      order.push(file);
+      now++;
+      most = Math.max(most, now);
+      try {
+        return await realFetch(input, init);
+      } finally {
+        now--;
+      }
+    }) as typeof fetch;
+    try {
+      await syncNow();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    for (const ph of photos) expect(store.file(ph.id, 'blob')?.size).toBe(store.file(ph.id, 'card')?.size);
+    const firstBlob = order.indexOf('blob');
+    expect(firstBlob).toBeGreaterThan(0);
+    expect(order.slice(firstBlob).every((f) => f === 'blob')).toBe(true);
+    expect(order.filter((f) => f === 'blob')).toHaveLength(4);
+    expect(most).toBeLessThanOrEqual(3);
   });
 
   it('reads the server’s events: a change number, a ping', () => {

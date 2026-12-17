@@ -5,7 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findBrowser } from '../whatsapp/browser.mjs';
-import { liteRow } from '../whatsapp/rows.mjs';
+import { liteRow, slimRow } from '../whatsapp/rows.mjs';
 import { DIRS, httpError } from './store.mjs';
 import { createHistoryLoader } from './waHistory.mjs';
 import { createOutbox } from './waOutbox.mjs';
@@ -419,6 +419,8 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
       const got = await call(`/messages${query(url, ['chat', 'limit'])}`);
       // `lite` (v0.91): only who, when, the kind and the words — a chat studied by the app (services/chatStudy.ts).
       if (url.searchParams.get('lite') === '1' && Array.isArray(got?.messages)) got.messages = got.messages.map(liteRow).filter(Boolean);
+      // `slim` (v1.89): all but the preview pictures — the app's readers of chats in the background.
+      else if (url.searchParams.get('slim') === '1' && Array.isArray(got?.messages)) got.messages = got.messages.map(slimRow).filter(Boolean);
       return send(res, 200, got), true;
     }
     // v1.57.1 (the WhatsApp audit С3, С4): the messages' words searched; a chat's own menu.

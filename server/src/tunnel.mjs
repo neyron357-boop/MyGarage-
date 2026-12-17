@@ -49,6 +49,15 @@ const numbers = (out) =>
     .filter((n) => Number.isInteger(n) && n > 0);
 
 /**
+ * How the tunnel is started. v1.89 (the server audit 17/12): IPv4 only — its log on the garage's PC had the way to Cloudflare by
+ * IPv6 failing again and again (`wsasendto: … unreachable network`), each time the tunnel's one connection dropped and the
+ * devices lost the server for seconds, up to a minute.
+ */
+export function tunnelArgs(port) {
+  return ['tunnel', '--no-autoupdate', '--edge-ip-version', '4', '--url', `http://127.0.0.1:${port}`];
+}
+
+/**
  * The cloudflared processes started from this program (its own path: a number reused after a reboot is someone else's,
  * and so is a cloudflared run from elsewhere), by number; null — they could not be seen.
  */
@@ -309,7 +318,7 @@ export function createTunnel({
       const out = fs.openSync(outFile, 'w');
       let child;
       try {
-        child = launch(['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`], out);
+        child = launch(tunnelArgs(port), out);
       } finally {
         fs.closeSync(out);
       }

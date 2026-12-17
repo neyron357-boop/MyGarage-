@@ -1193,8 +1193,11 @@ function ChatInfoBody({ c, who, title, onDone, onSearch, more }: { c: Pick<WaCha
   );
 }
 
-/** П7: «печатает…» or «в сети» of the chat on the screen — asked while it is in front: a PC every 3 s, a phone every 6 s (v1.83). */
-function usePresence(chatId: string | undefined, on: boolean, every: number): WaPresence | null {
+/**
+ * П7: «печатает…» or «в сети» of the chat on the screen — asked while it is in front: a PC every 3 s (since v1.89 only while its
+ * window has the focus), a phone every 6 s (v1.83).
+ */
+function usePresence(chatId: string | undefined, on: boolean, desk: boolean): WaPresence | null {
   const screen = useScreen();
   const [p, setP] = useState<{ chat: string; at: WaPresence } | null>(null);
   useEffect(() => {
@@ -1202,18 +1205,19 @@ function usePresence(chatId: string | undefined, on: boolean, every: number): Wa
     let live = true;
     let timer = 0;
     const ask = () => {
-      if (document.visibilityState === 'visible' && (!screen || screen.front()))
+      // (a PC's window behind another one is not looked at: not asked — v1.89, the server audit 17/12)
+      if (document.visibilityState === 'visible' && (!desk || document.hasFocus()) && (!screen || screen.front()))
         void chatPresence(chatId)
           .then((at) => live && setP(at ? { chat: chatId, at } : null))
           .catch(() => live && setP(null));
-      timer = window.setTimeout(ask, every);
+      timer = window.setTimeout(ask, desk ? 3000 : 6000);
     };
     ask();
     return () => {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [chatId, on, every, screen]);
+  }, [chatId, on, desk, screen]);
   return p && p.chat === chatId ? p.at : null;
 }
 
@@ -1312,7 +1316,7 @@ export function WhatsAppPage() {
   const sideRef = useRef(side);
   sideRef.current = side;
   const openInfo = () => (desk ? setSide(sideRef.current === 'info' ? null : 'info') : setInfo(true));
-  const presence = usePresence(chatId, ready && !!chatId && !chatId.endsWith('@broadcast'), desk ? 3000 : 6000);
+  const presence = usePresence(chatId, ready && !!chatId && !chatId.endsWith('@broadcast'), desk);
   const folk = useGroupFolk(chatId, ready, people);
   // П2: a customer's newest job — «Заказ №…» in the chat's head, one click.
   const topJob = useScreenLiveQuery(async () => (quick?.customerId ? ((await chatJobs(quick.customerId)).jobs[0]?.order ?? null) : null), [quick?.customerId]);

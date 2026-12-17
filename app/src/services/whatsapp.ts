@@ -29,6 +29,7 @@ import { AppError } from './errors';
 import { getSettings, saveSettings } from './settings';
 import { callJson, SyncError } from './sync/api';
 import { syncConfig } from './sync/config';
+import { addressed, serverBase, serverFetch } from './sync/route';
 import { filesBase, onServerSaid, onStreamBack } from './sync/engine';
 import { aiTrust } from './aiTrust';
 
@@ -344,7 +345,9 @@ export const waCall = <T,>(path: string, init: WaCallInit = {}): Promise<T> => c
 /** A chat's last messages, read and handed over — not kept in the lists (a supplier's answers read, v0.79). */
 export async function fetchChatMessages(chat: string, limit = 60, opts: { lite?: boolean } = {}): Promise<WaMessage[]> {
   // `lite` (v0.91): who, when, the kind and the words only — a chat studied (services/chatStudy.ts), a few kilobytes.
-  const r = await call<{ messages: WaMessage[] }>('messages', { query: { chat, limit: String(limit), ...(opts.lite ? { lite: '1' } : {}) }, timeout: 100_000 });
+  // Else `slim` (v1.89, the server audit 17/12): all of it but the preview pictures — a reader never shows one, and they were
+  // nine tenths of a chat's bytes on the garage's narrow upload (an older server gives them still).
+  const r = await call<{ messages: WaMessage[] }>('messages', { query: { chat, limit: String(limit), ...(opts.lite ? { lite: '1' } : { slim: '1' }) }, timeout: 100_000 });
   return r.messages ?? [];
 }
 
@@ -395,7 +398,7 @@ async function call<T>(path: string, init: WaCallInit = {}): Promise<T> {
     const timer = setTimeout(() => ctl.abort(), init.timeout ?? 300_000);
     let res: Response;
     try {
-      res = await fetch(`${filesBase(cfg)}/api/wa/${path}${q}`, { method: 'POST', headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': init.file.type || 'application/octet-stream' }, body: init.file, signal: ctl.signal, cache: 'no-store' });
+      res = await serverFetch(cfg, `/api/wa/${path}${q}`, { method: 'POST', headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': init.file.type || 'application/octet-stream' }, body: init.file, signal: ctl.signal, cache: 'no-store' });
     } catch {
       throw new SyncError(0, 'offline');
     } finally {
@@ -769,9 +772,10 @@ function upload(o: Outgoing, query: Record<string, string>): Promise<{ msg: WaMe
   if (!cfg) return Promise.reject(new SyncError(0, 'no server'));
   return new Promise<{ msg: WaMessage }>((resolve, reject) => {
     const x = new XMLHttpRequest();
-    x.open('POST', `${filesBase(cfg)}/api/wa/file?${new URLSearchParams(query).toString()}`);
-    x.setRequestHeader('Authorization', `Bearer ${cfg.token}`);
-    x.setRequestHeader('Content-Type', blob.type || 'application/octet-stream');
+    // at this computer's server straight, or the one address through the tunnel (v1.89, sync/route.ts)
+    const to = addressed(serverBase(cfg), `/api/wa/file?${new URLSearchParams(query).toString()}`, { Authorization: `Bearer ${cfg.token}`, 'Content-Type': blob.type || 'application/octet-stream' });
+    x.open('POST', to.url);
+    for (const [k, v] of Object.entries(to.headers)) x.setRequestHeader(k, v);
     x.timeout = 300_000;
     let shown = 0;
     x.upload.onprogress = (e) => {

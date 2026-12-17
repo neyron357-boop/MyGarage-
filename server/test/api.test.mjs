@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http, { createServer } from 'node:http';
+import zlib from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -444,5 +445,78 @@ describe('MyGarage server', () => {
     const id = store.devices().find((d) => d.name === 'PC').id;
     store.revoke(id);
     assert.equal((await call('/api/status', { token: b })).status, 401);
+  });
+});
+
+/** A raw answer: its headers and its bytes as they came (fetch would unpack them). */
+function raw(p, headers = {}, method = 'GET', body) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(base + p, { method, headers }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+describe('v1.89 — the server audit 17/12: one address, answers packed', () => {
+  let t;
+  before(async () => {
+    t = await pair('Via phone');
+    const changes = Array.from({ length: 40 }, (_, i) => ({ t: 'notes', k: `via-${i}`, d: { id: `via-${i}`, text: 'a note long enough to make the answer worth packing '.repeat(2) } }));
+    assert.equal((await call('/api/sync/push', { token: await pair('Via writer'), method: 'POST', body: { changes } })).status, 200);
+  });
+
+  it('a browser is let to send X-Path, keeps the leave 2 h and may read X-Via-Ok', async () => {
+    const r = await raw('/api/via', { Origin: 'https://app.example', 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization,x-sync,x-path' }, 'OPTIONS');
+    assert.equal(r.status, 204);
+    assert.match(r.headers['access-control-allow-headers'], /X-Path/);
+    assert.equal(r.headers['access-control-max-age'], '7200');
+    const a = await raw('/api/health', { Origin: 'https://app.example' });
+    assert.equal(a.headers['x-via-ok'], '1');
+    assert.match(a.headers['access-control-expose-headers'], /X-Via-Ok/);
+  });
+
+  it('any call comes through /api/via the same as at its own address', async () => {
+    const direct = await (await call('/api/sync/pull?since=0&limit=5', { token: t })).json();
+    const via = await (await call('/api/via', { token: t, headers: { 'X-Path': '/api/sync/pull?since=0&limit=5' } })).json();
+    assert.deepEqual(via.changes, direct.changes);
+    assert.equal(via.cursor, direct.cursor);
+    // a file, sent and read back through it
+    const bytes = new Uint8Array([1, 2, 3, 4, 5]);
+    const put = await call('/api/via', { token: t, method: 'PUT', body: bytes, headers: { 'X-Path': '/api/media/via-file/thumb', 'Content-Type': 'image/jpeg', 'X-Size': '5' } });
+    assert.equal(put.status, 200);
+    assert.equal((await put.json()).size, 5);
+    const got = await call('/api/via', { token: t, headers: { 'X-Path': '/api/media/via-file/thumb' } });
+    assert.equal(got.status, 200);
+    assert.equal(got.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(new Uint8Array(await got.arrayBuffer()), bytes);
+    // still the key
+    assert.equal((await call('/api/via', { headers: { 'X-Path': '/api/status' } })).status, 401);
+  });
+
+  it('only the API’s own addresses: not itself again, not a customer’s page, nothing outside /api', async () => {
+    for (const p of ['/api/via', '/api/via?x=1', '/api/c/abc', '/other', 'http://evil/api/status', '/api/../x', '', '/api/status\n']) {
+      const r = await call('/api/via', { token: t, headers: p.includes('\n') ? {} : { 'X-Path': p } });
+      assert.equal(r.status, 400, p);
+    }
+  });
+
+  it('a big JSON answer goes packed when the asker takes gzip; a small one and a non-gzip asker get it as it is', async () => {
+    const auth = { Authorization: `Bearer ${t}`, 'X-Sync': '2' };
+    const big = await raw('/api/sync/pull?since=0', { ...auth, 'Accept-Encoding': 'gzip, deflate, br' });
+    assert.equal(big.status, 200);
+    assert.equal(big.headers['content-encoding'], 'gzip');
+    assert.match(big.headers.vary, /Accept-Encoding/);
+    const json = JSON.parse(zlib.gunzipSync(big.body).toString('utf8'));
+    assert.ok(json.changes.length >= 40);
+    assert.ok(big.body.length < zlib.gunzipSync(big.body).length / 2);
+    const plain = await raw('/api/sync/pull?since=0', auth);
+    assert.equal(plain.headers['content-encoding'], undefined);
+    assert.deepEqual(JSON.parse(plain.body.toString('utf8')).changes, json.changes);
+    const small = await raw('/api/health', { 'Accept-Encoding': 'gzip' });
+    assert.equal(small.headers['content-encoding'], undefined);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keyedLanes } from './lanes';
+import { inLanes, keyedLanes } from './lanes';
 
 /* v1.81: chats looked at a few at once — never one chat twice at once. */
 
@@ -58,5 +58,41 @@ describe('keyedLanes', () => {
     const good = run('good');
     await expect(bad).rejects.toThrow('no');
     await expect(good).resolves.toBeUndefined();
+  });
+});
+
+describe('inLanes (v1.89: a phone’s photos sent a few at once)', () => {
+  it('never more than max at once, each item once, in its order', async () => {
+    let now = 0;
+    let most = 0;
+    const started: number[] = [];
+    await inLanes([1, 2, 3, 4, 5, 6, 7], 3, async (n) => {
+      started.push(n);
+      now++;
+      most = Math.max(most, now);
+      await new Promise((r) => setTimeout(r, 5 + (n % 3)));
+      now--;
+    });
+    expect(most).toBe(3);
+    expect(started).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  });
+
+  it('one fails: no more are started, the running ones end, the first failure is thrown', async () => {
+    const done: number[] = [];
+    await expect(
+      inLanes([1, 2, 3, 4, 5, 6], 2, async (n) => {
+        await new Promise((r) => setTimeout(r, n === 2 ? 1 : 10));
+        if (n === 2) throw new Error('two');
+        done.push(n);
+      }),
+    ).rejects.toThrow('two');
+    // 1 was running when 2 failed — it ends; nothing after is started
+    expect(done).toEqual([1]);
+  });
+
+  it('an empty list is nothing', async () => {
+    await inLanes([], 3, async () => {
+      throw new Error('never');
+    });
   });
 });
