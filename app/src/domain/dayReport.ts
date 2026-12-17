@@ -1,21 +1,17 @@
 import { dubaiDate } from './dates';
 import { orderDue } from './debts';
-import { liveLines } from './flow';
 import { activeInvoice, paidNet } from './invoice';
 import { moved, type LedgerEntry } from './ledger';
-import { jobProfit, partsPaid, type Profit } from './profit';
-import { computeReport, type Report } from './reports';
-import type { CashClosing, Debt, Expense, Income, Invoice, Order, OrderItem, Payment } from './types';
+import type { CashClosing, Debt, Income, Invoice, Order, OrderItem, Payment } from './types';
 
 /*
- * The day's money for the owner (v1.90, the user: «качественную систему ежедневного отчёта денег для отправки в PDF
- * владельцу, очень понятно… детализованно всё, чтобы после отправки не задавал мне лишних вопросов»). What the owner asks
- * after a day — how much came in and how, from whom and for which car; what went out, on what, with a receipt or without;
- * where the cash is (the box from the morning to the count); which jobs were invoiced, paid, left on debt or let go and what
- * each earned; what the day comes to; who owes; what was typed today for an earlier day — every answer is here, made of the
- * app's own records: the money book (domain/ledger.ts — its lines and running cash), the report of the day
- * (domain/reports.ts — the same profit as «Отчёт → Сегодня»), the jobs' dues (`orderDue`) and profits (`jobProfit`). No
- * words: the PDF (pdf/dayReport.tsx) and the message (services/dayReport.ts) say it in the owner's language.
+ * The day's money for the owner (v1.90; v1.90.1, the user after the first one: «слишком много информации… владелец не будет всё
+ * это читать… главная задача — показать движение денег… в хронологическом порядке: в кассе было столько, пришло столько, ушло
+ * столько для этого, осталось столько… расход и доход не отдельно, а вместе… детализации — внизу»). One thing first: every money
+ * of the day as it went — in and out together, the count among them, the cash in hand after each cash line (the money book's own
+ * running cash, domain/ledger.ts) — and what came by each way. Below it the details: the jobs invoiced and the cars handed over,
+ * who owes and whom the garage owes, what was bought on credit, what was typed today for an earlier day. No words: the PDF
+ * (pdf/dayReport.tsx) and the message (services/dayReport.ts) say it.
  */
 
 /** The ways money moves (a day's «пришло» and «ушло» by them); "credit" — taken on credit, no money moved, apart. */
@@ -35,21 +31,13 @@ export interface DayInput {
   items: OrderItem[];
   payments: Payment[];
   incomes: Income[];
-  /** Not cancelled. */
-  expenses: Expense[];
   debts: Debt[];
   /** `${source} ${id}` → when the entry was typed (ISO): its time on the day, and the earlier days' entries typed on it. */
   typedAt: ReadonlyMap<string, string>;
-  /** Entries with a photo (a receipt, a slip, a transfer screenshot). */
-  photos: ReadonlySet<string>;
   /** Entries with the receiver's signature (a salary, a debt given back to a person). */
   signed: ReadonlySet<string>;
-  partsCategoryId?: string;
-  stockExpenseIds?: string[];
   /** What is owed as the report is made: customers to the garage, the garage on credit. */
   owed: { customersFils: number; customers: number; weFils: number; we: number };
-  /** Cars at the garage now (on the board). */
-  hereNow: number;
 }
 
 /** A line of the day's book, with what the owner asks about it. */
@@ -57,7 +45,6 @@ export interface DayEntry {
   e: LedgerEntry;
   /** HH:mm it was typed at ('' — typed on another day). */
   time: string;
-  photo: boolean;
   signed: boolean;
   /** A job's payment or refund: its invoice, what is paid on it in all, what is left now. */
   job?: { invoiceFils?: number; invoiceNo?: string; paidFils: number; dueFils: number };
@@ -77,8 +64,6 @@ export interface DayJob {
   issued: Invoice[];
   /** The car left today. */
   left: boolean;
-  /** The discount on today's invoices (the job's own and the lines'). */
-  discountFils: number;
   totalFils: number;
   paidFils: number;
   paidTodayFils: number;
@@ -88,48 +73,29 @@ export interface DayJob {
   debtDue?: string;
   /** Let go: what the invoice had and will not come. */
   writtenOffFils: number;
-  profit: Profit;
-  /** Parts sold on it with no purchase price and nothing bought for it in «Запчасти»: its profit is not known yet. */
-  noCost: boolean;
 }
-
-export type DayAttention =
-  | { kind: 'cashMinus'; fils: number }
-  | { kind: 'short' | 'over'; fils: number; comment?: string }
-  | { kind: 'notClosed'; fils: number }
-  | { kind: 'unsigned'; n: number; fils: number }
-  | { kind: 'noPhoto'; n: number; fils: number }
-  | { kind: 'refund'; n: number; fils: number }
-  | { kind: 'waived'; n: number; fils: number }
-  | { kind: 'owner'; n: number; fils: number }
-  | { kind: 'debtOut'; n: number; fils: number }
-  | { kind: 'credit'; n: number; fils: number }
-  | { kind: 'loose'; n: number; fils: number }
-  | { kind: 'late'; n: number; fils: number };
 
 export interface DayReport {
   day: string;
-  ins: DayEntry[];
-  outs: DayEntry[];
+  /** Every money of the day as it went — in and out together, the cash count among them (the book's order). Not what was bought on credit: no money moved. */
+  moves: DayEntry[];
   /** Taken on credit today (the garage owes it; no money moved). */
   credits: DayEntry[];
-  /** Typed today for an earlier day (the report of that day did not have them). */
+  /** Typed today for an earlier day (the report of that day did not have them; the day's opening cash does). */
   late: DayEntry[];
   money: { in: Record<DayWay, number>; out: Record<DayWay, number>; inFils: number; outFils: number; creditFils: number };
   /** The cash box: start + in − out ± the count's difference = end (the book's own running cash). */
   cash: { start: number; inFils: number; outFils: number; handedFils: number; diffFils: number; end: number; closing?: CashClosing; closings: number };
   jobs: DayJob[];
-  /** The day as «Отчёт → Сегодня» counts it (every sum with VAT). */
-  report: Report;
-  cars: { in: number; out: number; here: number };
   debts: { customersFils: number; customers: number; newFils: number; newCount: number; paidFils: number; weFils: number; we: number; takenFils: number; paidOffFils: number };
-  /** What the owner should not miss, the most serious first. */
-  attention: DayAttention[];
 }
 
 const ref = (e: Pick<LedgerEntry, 'source' | 'id'>) => `${e.source} ${e.id}`;
 const zero = (): Record<DayWay, number> => ({ cash: 0, card: 0, transfer: 0, cheque: 0, outside: 0 });
 const sum = (list: { e: LedgerEntry }[]) => list.reduce((s, x) => s + x.e.amountFils, 0);
+
+/** The way a line of the book moved its money (a count — the cash box's). */
+export const wayOf = (e: Pick<LedgerEntry, 'method'>): DayWay => (e.method && e.method !== 'credit' ? e.method : 'cash');
 
 function group<T>(list: T[], key: (x: T) => string | undefined): Map<string, T[]> {
   const by = new Map<string, T[]>();
@@ -143,16 +109,12 @@ function group<T>(list: T[], key: (x: T) => string | undefined): Map<string, T[]
   return by;
 }
 
-/** The discount an invoice gives: its discount lines and the lines' own (as on the documents). */
-export const invoiceDiscount = (inv: Pick<Invoice, 'lines'>): number => inv.lines.reduce((s, l) => s + (l.kind === 'discount' ? Math.abs(l.gross) : (l.discountFils ?? 0)), 0);
-
 export function dayReport(input: DayInput): DayReport {
   const { day } = input;
   const ordersBy = new Map(input.orders.map((o) => [o.id, o]));
   const invoicesOf = group(input.invoices, (i) => i.orderId);
   const itemsOf = group(input.items, (i) => i.orderId);
   const paymentsOf = group(input.payments, (p) => p.orderId);
-  const expensesOf = group(input.expenses, (e) => e.orderId);
   const incomes = new Map(input.incomes.map((i) => [i.id, i]));
   const spreadOf = group(
     input.payments.filter((p) => p.incomeId),
@@ -165,7 +127,7 @@ export function dayReport(input: DayInput): DayReport {
     return at ? dubaiDate(at) : e.date;
   };
   const enrich = (e: LedgerEntry): DayEntry => {
-    const x: DayEntry = { e, time: typedDay(e) === e.date ? e.at.slice(11, 16) : '', photo: input.photos.has(e.id), signed: input.signed.has(e.id) };
+    const x: DayEntry = { e, time: typedDay(e) === e.date ? e.at.slice(11, 16) : '', signed: input.signed.has(e.id) };
     if (e.source === 'payment' && e.orderId) {
       const o = ordersBy.get(e.orderId);
       const inv = activeInvoice(invoicesOf.get(e.orderId) ?? []);
@@ -179,15 +141,15 @@ export function dayReport(input: DayInput): DayReport {
     return x;
   };
 
-  // ---- the day's lines ----
+  // ---- the day's money as it went (the book's order: the moment each was typed, the count after what came before it) ----
   const today = input.entries.filter((e) => e.date === day);
-  const ins = today.filter((e) => moved(e) && e.source !== 'closing' && e.kind === 'in').map(enrich);
-  const outs = today.filter((e) => moved(e) && e.source !== 'closing' && e.kind === 'out').map(enrich);
+  const moves = today.filter(moved).map(enrich);
   const credits = today.filter((e) => e.purse === 'credit').map(enrich);
   const late = input.entries.filter((e) => e.date < day && e.source !== 'closing' && typedDay(e) === day).map(enrich);
 
+  const ins = moves.filter((x) => x.e.source !== 'closing' && x.e.kind === 'in');
+  const outs = moves.filter((x) => x.e.source !== 'closing' && x.e.kind === 'out');
   const money = { in: zero(), out: zero(), inFils: sum(ins), outFils: sum(outs), creditFils: sum(credits) };
-  const wayOf = (e: LedgerEntry): DayWay => (e.method && e.method !== 'credit' ? e.method : 'cash');
   for (const x of ins) money.in[wayOf(x.e)] += x.e.amountFils;
   for (const x of outs) money.out[wayOf(x.e)] += x.e.amountFils;
 
@@ -228,15 +190,23 @@ export function dayReport(input: DayInput): DayReport {
     const due = dueOf(o);
     const gone = o.stage === 'delivered' || o.stage === 'closed';
     const how: DayJobHow =
-      o.waived?.via === 'owner' ? 'owner' : o.waived ? 'waived' : !invoice && issued.some((i) => i.type === 'credit_note') ? 'credited' : due <= 0 ? 'paid' : gone ? 'debt' : 'waiting';
+      o.waived?.via === 'owner'
+        ? 'owner'
+        : o.waived
+          ? 'waived'
+          : !invoice && issued.some((i) => i.type === 'credit_note')
+            ? 'credited'
+            : due <= 0
+              ? 'paid'
+              : gone
+                ? 'debt'
+                : 'waiting';
     const promise = input.debts.filter((d) => d.orderId === id && d.status === 'open').sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
-    const profit = jobProfit({ order: o, items: itemsOf.get(id) ?? [], invoices, expenses: expensesOf.get(id) ?? [], partsCategoryId: input.partsCategoryId });
     jobs.push({
       order: o,
       invoice,
       issued,
       left: on(o.deliveredAt),
-      discountFils: issued.filter((i) => i.type !== 'credit_note').reduce((s, i) => s + invoiceDiscount(i), 0),
       totalFils: invoice?.totalFils ?? 0,
       paidFils: paidNet(payments),
       paidTodayFils: paidNet(payments.filter((p) => on(p.receivedAt))),
@@ -244,27 +214,11 @@ export function dayReport(input: DayInput): DayReport {
       how,
       ...(how === 'debt' && promise ? { debtDue: promise.dueDate } : {}),
       writtenOffFils: how === 'waived' && o.waived ? Math.min(o.waived.fils, invoice?.totalFils ?? o.waived.fils) : 0,
-      profit,
-      noCost: liveLines(itemsOf.get(id) ?? []).some((i) => i.kind === 'part' && !i.customerSupplied && !i.fromStock && i.costPriceFils === undefined) && !partsPaid(expensesOf.get(id) ?? [], input.partsCategoryId),
     });
   }
   // As the day went: by the paper made today (or the car leaving), the job's number to keep it steady.
   const momentOf = (j: DayJob) => j.issued[0]?.issuedAt ?? j.order.deliveredAt ?? j.order.waived?.at ?? '';
   jobs.sort((a, b) => momentOf(a).localeCompare(momentOf(b)) || a.order.number - b.order.number);
-
-  const report = computeReport({
-    from: day,
-    to: day,
-    orders: input.orders,
-    invoices: input.invoices,
-    items: input.items,
-    expenses: input.expenses,
-    payments: input.payments,
-    closings: input.closings,
-    incomes: input.incomes,
-    partsCategoryId: input.partsCategoryId,
-    stockExpenseIds: input.stockExpenseIds,
-  });
 
   // ---- debts: as they stand now, and what today did to them ----
   const leftOnDebt = jobs.filter((j) => j.left && j.how === 'debt');
@@ -287,42 +241,5 @@ export function dayReport(input: DayInput): DayReport {
     paidOffFils: outs.filter((x) => x.e.source === 'credit').reduce((s, x) => s + x.e.amountFils, 0),
   };
 
-  // ---- what the owner should not miss ----
-  const attention: DayAttention[] = [];
-  const count = <K extends DayAttention['kind']>(kind: K, list: { fils: number }[]) => {
-    if (list.length) attention.push({ kind, n: list.length, fils: list.reduce((s, x) => s + x.fils, 0) } as Extract<DayAttention, { kind: K }>);
-  };
-  if (cash.end < 0) attention.push({ kind: 'cashMinus', fils: cash.end });
-  if (cash.closing) {
-    if (cash.diffFils < 0) attention.push({ kind: 'short', fils: -cash.diffFils, ...(cash.closing.comment ? { comment: cash.closing.comment } : {}) });
-    else if (cash.diffFils > 0) attention.push({ kind: 'over', fils: cash.diffFils, ...(cash.closing.comment ? { comment: cash.closing.comment } : {}) });
-  } else if (dayCash.length) attention.push({ kind: 'notClosed', fils: cash.end });
-  const asFils = (list: DayEntry[]) => list.map((x) => ({ fils: x.e.amountFils }));
-  count('unsigned', asFils(outs.filter((x) => x.e.salary && x.e.method === 'cash' && !x.e.salary.signed)));
-  count('noPhoto', asFils(outs.filter((x) => ((x.e.source === 'expense' && !x.e.salary) || x.e.source === 'credit') && !x.photo)));
-  count('refund', asFils(outs.filter((x) => x.e.source === 'payment')));
-  count('waived', jobs.filter((j) => j.how === 'waived').map((j) => ({ fils: j.writtenOffFils })));
-  count('owner', jobs.filter((j) => j.how === 'owner').map((j) => ({ fils: j.order.waived?.fils ?? 0 })));
-  count('debtOut', leftOnDebt.map((j) => ({ fils: j.dueFils })));
-  count('credit', asFils(credits));
-  if (report.partsLoose.ids.length) attention.push({ kind: 'loose', n: report.partsLoose.ids.length, fils: report.partsLoose.gross });
-  count('late', late.map((x) => ({ fils: (x.e.kind === 'in' ? 1 : -1) * x.e.amountFils })));
-
-  return {
-    day,
-    ins,
-    outs,
-    credits,
-    late,
-    money,
-    cash,
-    jobs,
-    report,
-    cars: { in: report.ordersReceived, out: report.ordersDelivered, here: input.hereNow },
-    debts,
-    attention,
-  };
+  return { day, moves, credits, late, money, cash, jobs, debts };
 }
-
-/** The money of the day as it ends: what came in less what went out (taken on credit is not money out). */
-export const dayNet = (r: Pick<DayReport, 'money'>): number => r.money.inFils - r.money.outFils;

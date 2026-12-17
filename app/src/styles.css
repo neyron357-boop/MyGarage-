@@ -9661,42 +9661,44 @@ html.desk .mark-layer-body {
 .owner-figure[data-tone='bad'] .owner-figure-value {
   color: var(--mantine-color-red-7);
 }
-/* v1.90: the day report — what not to miss, a dot of its colour before each line. */
-.day-notes {
+/* v1.90.1: the day report — each way its icon on its tint (as the PDF draws it). */
+.day-way {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
-  border-radius: 16px;
+  align-items: center;
+  gap: 8px;
+}
+.day-way-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  flex: none;
+}
+.day-way-icon[data-way='cash'] {
+  background: var(--mantine-color-teal-light);
+  color: var(--mantine-color-teal-light-color);
+}
+.day-way-icon[data-way='card'] {
+  background: var(--mantine-color-blue-light);
+  color: var(--mantine-color-blue-light-color);
+}
+.day-way-icon[data-way='transfer'] {
+  background: var(--mantine-color-violet-light);
+  color: var(--mantine-color-violet-light-color);
+}
+.day-way-icon[data-way='cheque'] {
+  background: var(--mantine-color-yellow-light);
+  color: var(--mantine-color-yellow-light-color);
+}
+.day-way-icon[data-way='outside'] {
+  background: var(--mantine-color-gray-light);
+  color: var(--mantine-color-gray-light-color);
+}
+.day-way-icon[data-way='credit'] {
   background: var(--mantine-color-orange-light);
-}
-.day-notes:has(> [data-tone='good']) {
-  background: var(--mantine-color-green-light);
-}
-.day-note {
-  position: relative;
-  padding-left: 16px;
-  font-size: 15px;
-  line-height: 1.35;
-}
-.day-note::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0.5em;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--app-label-2);
-}
-.day-note[data-tone='bad']::before {
-  background: var(--mantine-color-red-6);
-}
-.day-note[data-tone='warn']::before {
-  background: var(--mantine-color-orange-6);
-}
-.day-note[data-tone='good']::before {
-  background: var(--mantine-color-green-6);
+  color: var(--mantine-color-orange-light-color);
 }
 
 /* ---------- v0.83 ---------- */

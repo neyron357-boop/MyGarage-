@@ -1,7 +1,7 @@
 import { db } from '../db/db';
 import { dubaiDate, formatDate, nowIso, shiftDay } from '../domain/dates';
 import { waAutoOf } from '../domain/waAuto';
-import { dayText, loadDay } from './dayReport';
+import { DAY_LANG, dayText, loadDay } from './dayReport';
 import { tFor } from '../i18n';
 import { getSettings } from './settings';
 import { syncConfig, syncState } from './sync/config';
@@ -10,10 +10,11 @@ import { waCan } from './whatsapp';
 
 /*
  * The owner's summary of the day (audit 27/11; v1.90 — the day report, the user: «качественную систему ежедневного отчёта
- * денег для отправки в PDF владельцу… чтобы после отправки не задавал лишних вопросов»): one message in the evening — the
- * figures the owner reads first — and the day report's PDF with it (services/dayReport.ts: every line in and out, the cash
- * box to the count, the jobs, the result, the debts). To the boss's chat, through «Проверить и отправить» (nothing leaves by
- * itself); once a day, by the main device only (two devices would ask twice); its key — the day (the server sends a key once).
+ * денег для отправки в PDF владельцу… чтобы после отправки не задавал лишних вопросов»; v1.90.1 — English, the money as it went):
+ * one message in the evening — the cash in hand, what came by each way — and the day report's PDF with it (services/dayReport.ts:
+ * every money of the day in order with the cash after it and its receipts, the jobs, the debts). To the boss's chat, through
+ * «Проверить и отправить» (nothing leaves by itself); once a day, by the main device only (two devices would ask twice); its key — the
+ * day (the server sends a key once).
  * The PDF is made when it goes (`remake` 'day'): a close typed after the summary was queued is in it.
  */
 
@@ -22,11 +23,10 @@ export async function sendDailySummary(day = dubaiDate()): Promise<boolean> {
   const settings = await getSettings();
   const s = waAutoOf(settings.waAuto);
   if (!s.boss.on || !s.boss.daily || !s.boss.to) return false;
-  const lang = s.boss.lang;
   const data = await loadDay(day);
-  const name = `${tFor(lang)('dayReport.pdf.file')} ${formatDate(day).replace(/\//g, '-')}.pdf`;
+  const name = `${tFor(DAY_LANG)('dayReport.pdf.file')} ${formatDate(day).replace(/\//g, '-')}.pdf`;
   await queueWa(
-    [{ key: `boss:daily:${day}`, chat: s.boss.to.chat, parts: [{ text: dayText(data, lang) }, { name, mime: 'application/pdf', doc: true, remake: { kind: 'day', id: day, lang } }], title: s.boss.to.name }],
+    [{ key: `boss:daily:${day}`, chat: s.boss.to.chat, parts: [{ text: dayText(data) }, { name, mime: 'application/pdf', doc: true, remake: { kind: 'day', id: day } }], title: s.boss.to.name }],
     { auto: true },
   );
   return true;

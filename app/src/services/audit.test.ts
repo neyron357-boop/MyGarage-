@@ -185,8 +185,9 @@ describe('the owner’s summary of the day', () => {
     const { o } = await job();
     await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'OIL CHANGE', qty: 1, unitPriceFils: 10000 });
     const f = (await loadDay()).r;
-    expect(f.cars.in).toBe(1);
-    expect(f.cars.here).toBe(1);
+    // A car taken in, no money yet: nothing moved, the cash as it was.
+    expect(f.moves).toEqual([]);
+    expect(f.cash.end).toBe(f.cash.start);
     expect(await sendDailySummary()).toBe(false);
     await saveWaAuto('boss', { to: { chat: '971500000099@c.us', name: 'Boss' } });
     setWaTransport(async (path: string) => {
@@ -198,9 +199,9 @@ describe('the owner’s summary of the day', () => {
     expect(await sendDailySummary()).toBe(true);
     const asks = waAsks();
     expect(asks.at(-1)!.item.key).toMatch(/^boss:daily:\d{4}-\d{2}-\d{2}$/);
-    expect(asks.at(-1)!.item.parts[0].text).toContain('🚗');
+    expect(asks.at(-1)!.item.parts[0].text).toContain('💵 Cash in hand');
     // v1.90: the day report's PDF with it, made when it goes (the books as they are then).
-    expect(asks.at(-1)!.item.parts[1]).toMatchObject({ mime: 'application/pdf', doc: true, remake: { kind: 'day', lang: 'en' } });
+    expect(asks.at(-1)!.item.parts[1]).toMatchObject({ mime: 'application/pdf', doc: true, remake: { kind: 'day' } });
     setWaTransport(undefined);
   });
 });

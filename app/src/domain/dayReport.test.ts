@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { dayReport, dayNet, invoiceDiscount, type DayInput } from './dayReport';
+import { dayReport, type DayInput } from './dayReport';
 import { buildLedger } from './ledger';
 import type { CashClosing, CashMovement, CreditPayment, Debt, Expense, Income, Invoice, Order, Payment, SalaryPayment } from './types';
 
 /*
- * The day's money for the owner (v1.90) on one invented day, 16/12/2026 in Dubai: the cash box from the morning to the count,
- * every way money moved, the jobs invoiced, paid, left on debt, let go and settled with the owner, a debt paid at once for two
- * jobs and an old invoice, a salary without a signature, an expense typed today for yesterday. Nothing here is the garage's.
+ * The day's money for the owner (v1.90; v1.90.1 — the money as it went) on one invented day, 16/12/2026 in Dubai: the cash box from
+ * the morning to the count, every money of the day in its order with the cash after it, every way money moved, the jobs invoiced,
+ * paid, left on debt, let go and settled with the owner, a debt paid at once for two jobs and an old invoice, a salary without a
+ * signature, an expense typed today for yesterday. Nothing here is the garage's.
  */
 
 const DAY = '2026-12-16';
@@ -88,7 +89,12 @@ function day(extra: Partial<DayInput> = {}, opts: { uncounted?: boolean } = {}) 
     order(8, { stage: 'delivered', deliveredAt: at('10:00', '2026-12-02') }),
   ];
   const invoices = [
-    invoice('1', 'o1', 50000, at('10:00'), { lines: [{ description: 'WORK', kind: 'labor', qty: 1, unit: 'pcs', unitPriceFils: 55000, net: 52381, vatRateBp: 500, vat: 2619, gross: 55000 }, { description: 'Discount', kind: 'discount', qty: 1, unit: 'pcs', unitPriceFils: -5000, net: -4762, vatRateBp: 500, vat: -238, gross: -5000 }] }),
+    invoice('1', 'o1', 50000, at('10:00'), {
+      lines: [
+        { description: 'WORK', kind: 'labor', qty: 1, unit: 'pcs', unitPriceFils: 55000, net: 52381, vatRateBp: 500, vat: 2619, gross: 55000 },
+        { description: 'Discount', kind: 'discount', qty: 1, unit: 'pcs', unitPriceFils: -5000, net: -4762, vatRateBp: 500, vat: -238, gross: -5000 },
+      ],
+    }),
     invoice('2', 'o2', 120000, at('12:00')),
     invoice('3', 'o3', 30000, at('13:00')),
     invoice('4', 'o4', 80000, at('14:00')),
@@ -107,7 +113,16 @@ function day(extra: Partial<DayInput> = {}, opts: { uncounted?: boolean } = {}) 
   ];
   const incomes: Income[] = [
     { id: 'i0', date: '2026-12-15', category: 'sales', amountFils: 100000, method: 'cash', createdAt: at('11:00', '2026-12-15') },
-    { id: 'i1', date: DAY, category: 'debt', amountFils: 70000, method: 'transfer', customerId: 'c7', createdAt: at('16:00'), historyParts: [{ invoiceId: 'h1', amountFils: 10000 }] },
+    {
+      id: 'i1',
+      date: DAY,
+      category: 'debt',
+      amountFils: 70000,
+      method: 'transfer',
+      customerId: 'c7',
+      createdAt: at('16:00'),
+      historyParts: [{ invoiceId: 'h1', amountFils: 10000 }],
+    },
   ];
   const expenses = [
     expense('e1', 20000, 'cash', { categoryId: 'cat-parts', orderId: 'o1', vendor: 'Al Noor', createdAt: at('09:30') }),
@@ -123,7 +138,24 @@ function day(extra: Partial<DayInput> = {}, opts: { uncounted?: boolean } = {}) 
   const movements: CashMovement[] = [{ id: 'm1', at: at('19:00'), direction: 'out', amountFils: 40000, reason: 'collection' }];
   const creditPayments: CreditPayment[] = [{ id: 'cp1', expenseId: 'e0', method: 'transfer', amountFils: 10000, date: DAY, paidAt: at('16:30') }];
   // Counted at 21:00: 580.00 where the book has 600.00 (from what the day itself had).
-  const closings: CashClosing[] = opts.uncounted ? [] : [{ id: 'cl1', date: DAY, openingFils: 100000, cashInFils: 50000, cashOutFils: 90000, expectedFils: 60000, actualFils: 58000, diffFils: -2000, comment: 'двадцать не нашли', cardTotalFils: 20000, transferTotalFils: 0, closedAt: at('21:00') }];
+  const closings: CashClosing[] = opts.uncounted
+    ? []
+    : [
+        {
+          id: 'cl1',
+          date: DAY,
+          openingFils: 100000,
+          cashInFils: 50000,
+          cashOutFils: 90000,
+          expectedFils: 60000,
+          actualFils: 58000,
+          diffFils: -2000,
+          comment: 'двадцать не нашли',
+          cardTotalFils: 20000,
+          transferTotalFils: 0,
+          closedAt: at('21:00'),
+        },
+      ];
   const debts: Debt[] = [{ id: 'd2', orderId: 'o2', customerId: 'c2', amountFils: 100000, dueDate: '2026-12-20', signatureMediaId: 'sig', signedAt: at('13:00'), status: 'open' }];
   const book = buildLedger({ cashStartFils: 0, cardStartFils: 0, payments, incomes, expenses, movements, closings, creditPayments, orders, salaries });
   const typedAt = new Map<string, string>([
@@ -144,14 +176,10 @@ function day(extra: Partial<DayInput> = {}, opts: { uncounted?: boolean } = {}) 
     items: [],
     payments,
     incomes,
-    expenses,
     debts,
     typedAt,
-    photos: new Set(['e1', 'e5']),
     signed: new Set(),
-    partsCategoryId: 'cat-parts',
     owed: { customersFils: 210000, customers: 3, weFils: 90000, we: 2 },
-    hereNow: 7,
     ...extra,
   });
 }
@@ -170,25 +198,44 @@ describe('the day’s money for the owner (v1.90)', () => {
     expect(r.cash.closing?.id).toBe('cl1');
   });
 
+  it('every money of the day as it went — in and out together, the count last; the cash in hand after each cash line', () => {
+    const r = day();
+    // As typed: the parts at 09:30, the job paid at 10:15, …, the owner's 400.00 at 19:00, the count at 21:00.
+    expect(r.moves.map((x) => [x.time, x.e.id])).toEqual([
+      ['09:30', 'e1'],
+      ['10:15', 'p1'],
+      ['12:00', 'e2'],
+      ['12:00', 'e5'],
+      ['12:10', 'p2'],
+      ['16:00', 'i1'],
+      ['16:30', 'cp1'],
+      ['17:00', 'e3'],
+      ['19:00', 'm1'],
+      ['21:00', 'cl1'],
+    ]);
+    // The cash box line by line: 950.00 − 200.00 + 500.00 − 300.00 − 400.00 − 20.00 at the count.
+    expect(r.moves.filter((x) => x.e.purse === 'cash').map((x) => x.e.cashAfter)).toEqual([75000, 125000, 95000, 55000, 53000]);
+    expect(r.moves.at(-1)!.e.cashAfter).toBe(r.cash.end);
+    // Bought on credit: not a money of the day (none moved) — apart.
+    expect(r.moves.some((x) => x.e.id === 'e4')).toBe(false);
+    expect(r.credits.map((x) => x.e.id)).toEqual(['e4']);
+  });
+
   it('every way in and out; taken on credit apart (no money moved)', () => {
     const r = day();
-    expect(r.ins.map((x) => x.e.id)).toEqual(['p1', 'p2', 'i1']);
     expect(r.money.in).toEqual({ cash: 50000, card: 20000, transfer: 70000, cheque: 0, outside: 0 });
-    expect(r.outs.map((x) => x.e.id).sort()).toEqual(['cp1', 'e1', 'e2', 'e3', 'e5', 'm1']);
     expect(r.money.out).toEqual({ cash: 90000, card: 15000, transfer: 10000, cheque: 0, outside: 15000 });
     expect(r.money.inFils).toBe(140000);
     expect(r.money.outFils).toBe(130000);
-    expect(dayNet(r)).toBe(10000);
-    expect(r.credits.map((x) => x.e.id)).toEqual(['e4']);
     expect(r.money.creditFils).toBe(70000);
   });
 
   it('a job’s payment says its invoice, all paid and what is left; a debt payment — the jobs it paid and the old invoices', () => {
     const r = day();
-    const p2 = r.ins.find((x) => x.e.id === 'p2')!;
+    const p2 = r.moves.find((x) => x.e.id === 'p2')!;
     expect(p2.job).toEqual({ invoiceFils: 120000, invoiceNo: 'INV-2026-2', paidFils: 20000, dueFils: 100000 });
     expect(p2.time).toBe('12:10');
-    const i1 = r.ins.find((x) => x.e.id === 'i1')!;
+    const i1 = r.moves.find((x) => x.e.id === 'i1')!;
     expect(i1.spread).toEqual([
       { orderId: 'o7', fils: 40000 },
       { orderId: 'o8', fils: 20000 },
@@ -210,26 +257,12 @@ describe('the day’s money for the owner (v1.90)', () => {
     expect(j2).toMatchObject({ left: true, totalFils: 120000, paidFils: 20000, paidTodayFils: 20000, dueFils: 100000, debtDue: '2026-12-20' });
     expect(r.jobs.find((j) => j.order.id === 'o3')!.writtenOffFils).toBe(30000);
     expect(r.jobs.find((j) => j.order.id === 'o5')!.left).toBe(false);
-    // The job’s discount line, as the invoice prints it.
-    expect(r.jobs[0].discountFils).toBe(5000);
-    // Its profit: the invoice less the parts bought for it in «Запчасти».
-    expect(r.jobs[0].profit).toMatchObject({ revenue: 50000, parts: 20000, profit: 30000, known: true });
   });
 
-  it('what the owner should not miss — the most serious first', () => {
+  it('typed today for an earlier day: apart, not among the day’s money', () => {
     const r = day();
-    expect(r.attention).toEqual([
-      { kind: 'short', fils: 2000, comment: 'двадцать не нашли' },
-      { kind: 'unsigned', n: 1, fils: 30000 },
-      // The card expense and the credit paid by transfer have no photo (the receipt, the outside one have).
-      { kind: 'noPhoto', n: 2, fils: 25000 },
-      { kind: 'waived', n: 1, fils: 30000 },
-      { kind: 'owner', n: 1, fils: 80000 },
-      { kind: 'debtOut', n: 1, fils: 100000 },
-      { kind: 'credit', n: 1, fils: 70000 },
-      { kind: 'late', n: 1, fils: -5000 },
-    ]);
     expect(r.late.map((x) => x.e.id)).toEqual(['e6']);
+    expect(r.moves.some((x) => x.e.id === 'e6')).toBe(false);
     // Typed on another day than its own: no time of the day.
     expect(r.late[0].time).toBe('');
   });
@@ -237,31 +270,26 @@ describe('the day’s money for the owner (v1.90)', () => {
   it('the debts: as they stand, and what the day did to them', () => {
     const r = day();
     expect(r.debts).toEqual({ customersFils: 210000, customers: 3, newFils: 100000, newCount: 1, paidFils: 70000, weFils: 90000, we: 2, takenFils: 70000, paidOffFils: 10000 });
-    // Four cars left today (the fifth invoiced one is still here).
-    expect(r.cars).toEqual({ in: 0, out: 4, here: 7 });
   });
 
-  it('the day not counted: said, with the cash the book expects; a day without cash — nothing to say about the box', () => {
+  it('the day not counted: the cash the book expects at its end, no count among the day’s money; a quiet day — nothing', () => {
     const r = day({}, { uncounted: true });
     // 950.00 + 500.00 − 900.00: what the box should have.
-    expect(r.attention[0]).toEqual({ kind: 'notClosed', fils: 55000 });
     expect(r.cash).toMatchObject({ diffFils: 0, end: 55000, closings: 0 });
+    expect(r.moves.some((x) => x.e.source === 'closing')).toBe(false);
     const quiet = dayReport({ ...emptyInput(), day: '2026-12-17' });
-    expect(quiet.attention).toEqual([]);
+    expect(quiet.moves).toEqual([]);
     expect(quiet.cash).toMatchObject({ start: 0, end: 0, closings: 0 });
   });
 
-  it('a refund to a customer and the cash below zero are said', () => {
+  it('a refund to a customer: money out of the cash, below zero as the book has it', () => {
     const payments = [payment('r1', 'o1', 30000, 'cash', at('11:00'), { kind: 'refund' })];
     const orders = [order(1)];
     const book = buildLedger({ cashStartFils: 0, cardStartFils: 0, payments, incomes: [], expenses: [], movements: [], closings: [], orders });
     const r = dayReport({ ...emptyInput(), entries: book.entries, payments, orders });
-    expect(r.attention.map((a) => a.kind)).toEqual(['cashMinus', 'notClosed', 'refund']);
-    expect(r.outs[0].job).toMatchObject({ paidFils: -30000 });
-  });
-
-  it('an invoice’s discount: its discount lines and the lines’ own', () => {
-    expect(invoiceDiscount({ lines: [{ kind: 'labor', gross: 1000, discountFils: 200 } as Invoice['lines'][number], { kind: 'discount', gross: -500 } as Invoice['lines'][number]] })).toBe(700);
+    expect(r.moves.map((x) => [x.e.kind, x.e.cashAfter])).toEqual([['out', -30000]]);
+    expect(r.cash.end).toBe(-30000);
+    expect(r.moves[0].job).toMatchObject({ paidFils: -30000 });
   });
 });
 
@@ -276,12 +304,9 @@ function emptyInput(): DayInput {
     items: [],
     payments: [],
     incomes: [],
-    expenses: [],
     debts: [],
     typedAt: new Map(),
-    photos: new Set(),
     signed: new Set(),
     owed: { customersFils: 0, customers: 0, weFils: 0, we: 0 },
-    hereNow: 0,
   };
 }

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { forgetLastNow } from '../domain/dates';
 import { dayToSummarize } from './dailySummary';
-import { dayReportFile, dayText, dayView, loadDay } from './dayReport';
+import { dayReportFile, dayText, dayView, loadDay, loadDayPictures } from './dayReport';
 import { addItem } from './estimate';
 import { approveAll, closeUnpaid, leaveOnDebt } from './flow';
 import { addIncome, setOpeningBalances } from './ledger';
@@ -13,10 +13,10 @@ import { bundleAmountDue } from './orders';
 import { ensureSeed } from './seed';
 
 /*
- * The day's money for the owner (v1.90), made of a whole invented day typed the way the manager types it — cars taken in, invoiced,
- * paid in cash, part by card and left on a signed debt, let go; a receipt photographed, a card expense without one, an advance in
- * cash without the employee's signature, cash handed to the owner, the count 20.00 short — and read back from its PDF, in Russian
- * and in English. Nothing here is the garage's.
+ * The day's money for the owner (v1.90; v1.90.1 — the money as it went, in English, with the receipts), made of a whole invented day
+ * typed the way the manager types it — cars taken in, invoiced, paid in cash, part by card and left on a signed debt, let go; a
+ * receipt photographed, a card expense without one, an advance in cash without the employee's signature, cash handed to the owner,
+ * the count 20.00 short — and read back from its PDF. Nothing here is the garage's (the receipt's photo — the e2e's car picture).
  */
 
 // In the app the fonts are bundled files (Vite "?url"); here they are read from disk.
@@ -43,6 +43,12 @@ const DAY = '2027-03-10';
 const at = (hhmm: string, day = DAY) => vi.setSystemTime(new Date(`${day}T${hhmm}:00+04:00`));
 const cat = async (code: string) => (await db.expenseCategories.where('code').equals(code).first())!.id;
 const signature = () => new Blob(['sig'], { type: 'image/png' });
+/** A real JPEG (the e2e's invented car picture) — the receipt's photo the PDF puts in. */
+const photo = async () => {
+  const fs = await import('node:fs');
+  const at = decodeURIComponent(new URL('../../e2e/fixtures/car.jpg', import.meta.url).pathname).replace(/^\/([A-Z]:)/, '$1');
+  return new Blob([fs.readFileSync(at)], { type: 'image/jpeg' });
+};
 /** DAYREPORT_OUT=<folder>: the PDFs written there, to look at (e2e/pdfpages.cjs makes pictures of them). */
 async function keep(blob: Blob, name: string) {
   const dir = process.env.DAYREPORT_OUT;
@@ -106,7 +112,17 @@ async function aDay() {
   await closeUnpaid(c.id);
 
   at('14:00');
-  await addExpense({ date: DAY, categoryId: await cat('parts'), amountFils: 12_600, vatFils: 600, method: 'cash', vendor: 'Star Spares', orderId: a.id, receipt: new Blob(['jpg'], { type: 'image/jpeg' }), lines: [{ name: 'FRONT BRAKE PADS', qty: 1 }] });
+  await addExpense({
+    date: DAY,
+    categoryId: await cat('parts'),
+    amountFils: 12_600,
+    vatFils: 600,
+    method: 'cash',
+    vendor: 'Star Spares',
+    orderId: a.id,
+    receipt: await photo(),
+    lines: [{ name: 'FRONT BRAKE PADS', qty: 1 }],
+  });
   at('15:00');
   await addExpense({ date: DAY, categoryId: await cat('rent'), amountFils: 15_000, vatFils: 0, method: 'card', vendor: 'Office' });
   at('16:00');
@@ -124,103 +140,120 @@ async function aDay() {
   return { a, b, c, dueA, expected };
 }
 
-describe('the day’s money for the owner, from the records (v1.90)', () => {
-  it('the cash box, the ways, the jobs and what not to miss — as the books have them', async () => {
+describe('the day’s money for the owner, from the records (v1.90.1)', () => {
+  it('the cash box, the ways, the day’s money in its order and the jobs — as the books have them', async () => {
     const { dueA, expected } = await aDay();
     const { r } = await loadDay(DAY);
     expect(r.cash).toMatchObject({ start: 100_000, inFils: dueA, handedFils: 40_000, diffFils: -2_000, end: expected - 2_000 });
     expect(r.money.in).toMatchObject({ cash: dueA, card: 20_000, transfer: 5_000 });
     expect(r.money.out).toMatchObject({ cash: 12_600 + 30_000 + 40_000, card: 15_000 });
+    // As it went: paid at 10:00, the card at 12:00, …, the owner's 400.00 at 19:00, the count at 21:00.
+    expect(r.moves.map((x) => [x.time, x.e.source])).toEqual([
+      ['10:00', 'payment'],
+      ['12:00', 'payment'],
+      ['14:00', 'expense'],
+      ['15:00', 'expense'],
+      ['16:00', 'expense'],
+      ['17:00', 'income'],
+      ['19:00', 'movement'],
+      ['21:00', 'closing'],
+    ]);
+    expect(r.moves.at(-1)!.e.cashAfter).toBe(r.cash.end);
     expect(r.jobs.map((j) => j.how)).toEqual(['paid', 'debt', 'waived']);
     expect(r.jobs[1].debtDue).toBe('2027-03-15');
-    // The parts expense of job A: its profit is the invoice less them.
-    expect(r.jobs[0].profit.parts).toBe(12_600);
-    expect(r.attention.map((a) => a.kind)).toEqual(['short', 'unsigned', 'noPhoto', 'waived', 'debtOut']);
-    expect(r.cars).toMatchObject({ in: 3, out: 3 });
     expect(r.debts.customersFils).toBe(r.jobs[1].dueFils);
   });
 
-  it('the PDF says it all in the owner’s words — Russian', async () => {
+  it('the PDF — English, the money as it went, the details below, the receipt’s photo in it', async () => {
     await aDay();
-    const { pdf, text } = await dayReportFile(DAY, 'ru');
-    expect(pdf.filename).toBe('Отчёт дня 10-03-2027.pdf');
+    const { pdf, text } = await dayReportFile(DAY);
+    await keep(pdf.blob, 'en');
+    expect(pdf.filename).toBe('Day report 10-03-2027.pdf');
     const words = await pdfText(pdf.blob);
     for (const w of [
-      'Денежный отчёт за день',
+      'Daily cash report',
       '10/03/2027',
-      'Среда',
-      'Обратите внимание',
-      'Недостача при пересчёте кассы: 20.00',
-      'причина: «not found»',
-      '1 выплата сотруднику наличными без его подписи — 300.00',
-      '1 расход без фото чека — 150.00',
-      '1 машина выдана без оплаты',
-      '1 машина выдана в долг',
-      'Касса — наличные',
-      'Было в начале дня',
-      'Сдано владельцу / в банк',
-      'Пересчитано в 21:00',
-      'Пришло — подробно',
-      '10:00 Оплата заказа',
+      'Wednesday',
+      'Cash in hand',
+      'Card',
+      'Transfer',
+      'Money movement',
+      'Cash at the start of the day',
+      'Job payment',
       '№350 · Toyota Camry',
-      'оплачен полностью',
-      'Ушло — подробно',
-      'Star Spares',
+      'paid in full',
+      'Parts · Star Spares',
       'FRONT BRAKE PADS',
-      'без подписи',
-      'нет фото',
-      '16:00 Аванс',
-      'Rustam',
-      'Работы дня',
-      'В долг до 15/03',
-      'Без оплаты',
-      'Итог дня',
-      'Прибыль дня',
-      'Нам должны сейчас',
-      'Все суммы в AED с VAT',
+      'Advance · Rustam',
+      'Cash given without his signature',
+      'Handed over (to owner/bank)',
+      'Cash count',
+      'short 20.00',
+      'reason: “not found”',
+      'Cash at the end of the day',
+      'Details',
+      'Invoices and cars handed over today',
+      'On credit till 15/03',
+      'Let go unpaid',
+      'Customers owe us',
+      'Receipts and photos',
+      'All amounts in AED, VAT included',
     ])
       expect(words, w).toContain(w);
-    // The message: the figures first, what not to miss, the PDF for the rest.
-    expect(text.split('\n')[0]).toBe('📊 *Отчёт дня · 10/03/2027*');
-    expect(text).toContain('🏦 В кассе:');
-    expect(text).toContain('недостача 20.00');
-    expect(text).toContain('⚠️ Недостача при пересчёте кассы: 20.00');
-    expect(text.split('\n').at(-1)).toBe('Подробно — в PDF.');
-    await keep(pdf.blob, 'ru');
+    // No block of notes, no profit, no Russian.
+    for (const w of ['Please note', 'profit', 'Отчёт']) expect(words, w).not.toContain(w);
+    // The receipt's photo: put in once (its preview and its page are one picture), at the size it is kept.
+    const bytes = new Uint8Array(await pdf.blob.arrayBuffer());
+    const raw = new TextDecoder('latin1').decode(bytes);
+    expect(raw.match(/\/Width 800\s+\/Height 600\b/g)?.length).toBe(1);
+    // The message: the cash in hand, what came by each way, in and out — English.
+    const lines = text.split('\n');
+    expect(lines[0]).toBe('📊 *Day report · 10/03/2027*');
+    expect(lines[1]).toMatch(/^💵 Cash in hand: [\d,.]+ — counted, short 20\.00$/);
+    expect(text).toContain('💳 Card: + 200.00 · − 150.00');
+    expect(text).toContain('🏦 Transfer: + 50.00');
+    expect(lines.at(-1)).toBe('Every money of the day and the receipts — in the PDF.');
   }, 60_000);
 
-  it('— and English', async () => {
-    await aDay();
-    const { pdf, text } = await dayReportFile(DAY, 'en');
-    const words = await pdfText(pdf.blob);
-    for (const w of ['Daily money report', 'Wednesday', 'Please note', 'Cash short at the count: 20.00', 'Cash box', 'Money in — in detail', 'On credit till 15/03', 'Day’s profit', 'Owed to us now']) expect(words, w).toContain(w);
-    expect(text).toContain('🚗 Cars: 3 in · 3 out');
-    await keep(pdf.blob, 'en');
-  }, 60_000);
-
-  it('the KPI tiles and the cash box add up', async () => {
+  it('the lines and the tiles add up; the receipt is the parts expense’s photo, numbered', async () => {
     const { dueA, expected } = await aDay();
     const d = await loadDay(DAY);
-    const v = dayView(d, 'en');
-    expect(v.kpis.map((k) => k.value)).toEqual([
-      (dueA + 20_000 + 5_000) / 100,
-      (12_600 + 15_000 + 30_000 + 40_000) / 100,
-      (expected - 2_000) / 100,
-      d.r.report.grossProfit / 100,
-    ].map((n) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })));
-    expect(v.cash.rows.at(-1)).toMatchObject({ value: ((expected - 2_000) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 }), strong: true });
-    expect(dayText(d, 'en')).toContain('short 20.00');
+    const pics = await loadDayPictures(d);
+    expect([...pics.values()].map((l) => l.length)).toEqual([1]);
+    const v = dayView(d, 'en', undefined, pics);
+    const fmt = (f: number) => (f / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    expect(v.tiles.map((t) => [t.way, t.value])).toEqual([
+      ['cash', fmt(expected - 2_000)],
+      ['card', `+ ${fmt(20_000)}`],
+      ['transfer', `+ ${fmt(5_000)}`],
+    ]);
+    expect(v.totals.map((t) => t.value)).toEqual([`+ ${fmt(dueA + 25_000)}`, `− ${fmt(12_600 + 15_000 + 30_000 + 40_000)}`]);
+    // The day's start, its eight lines, its end; the cash after each cash line.
+    const rows = v.moves.rows;
+    expect(rows).toHaveLength(10);
+    expect(rows[0]).toMatchObject({ edge: true, cash: fmt(100_000) });
+    expect(rows[1]).toMatchObject({ way: 'cash', amount: `+ ${fmt(dueA)}`, cash: fmt(100_000 + dueA) });
+    expect(rows[2]).toMatchObject({ way: 'card', amount: `+ ${fmt(20_000)}` });
+    expect(rows[2].cash).toBeUndefined();
+    expect(rows[3]).toMatchObject({ way: 'cash', title: 'Parts · Star Spares', cash: fmt(100_000 + dueA - 12_600) });
+    expect(rows[3].pics.map((p) => p.n)).toEqual([1]);
+    expect(rows.at(-1)).toMatchObject({ edge: true, cash: fmt(expected - 2_000) });
+    expect(v.photos?.list.map((p) => [p.n, p.title])).toEqual([[1, 'Parts · Star Spares']]);
+    // The message — the same day, made before the PDF (the sheet shows it at once).
+    expect(dayText(d)).toContain('short 20.00');
+    // The sheet says the same in the manager's language.
+    expect(dayView(d, 'ru').tiles.map((t) => t.label)).toEqual(['В кассе', 'Карта', 'Перевод']);
   });
 
-  it('a quiet day: nothing to say but that nothing came and went', async () => {
+  it('a quiet day: the cash as it was, nothing came or went', async () => {
     at('10:00', '2027-03-11');
     const { r } = await loadDay('2027-03-11');
-    expect(r.attention).toEqual([]);
-    expect(r.ins).toEqual([]);
-    const words = await pdfText((await dayReportFile('2027-03-11', 'ru')).pdf.blob);
-    expect(words).toContain('Денег не поступало');
-    expect(words).toContain('Расходов не было');
-    expect(words).toContain('Инвойсов не выписано, машины не выдавались');
+    expect(r.moves).toEqual([]);
+    const words = await pdfText((await dayReportFile('2027-03-11')).pdf.blob);
+    expect(words).toContain('No money came in or went out');
+    expect(words).toContain('not counted');
+    expect(words).not.toContain('Invoices and cars handed over today');
+    expect(words).not.toContain('Receipts and photos');
   }, 60_000);
 });
 

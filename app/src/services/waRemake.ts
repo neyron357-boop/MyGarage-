@@ -27,7 +27,7 @@ export async function remakeParts(parts: OutPart[]): Promise<OutPart[]> {
                   ? await expenseFilePdf(r.id)
                   : r.kind === 'day'
                     ? // v1.90: the day report — made when it goes, with the books as they are then (a close after it was queued too).
-                      (await (await import('./dayReport')).dayReportFile(r.id, r.lang ?? 'en')).pdf
+                      (await (await import('./dayReport')).dayReportFile(r.id)).pdf
                     : await statementPdf(r.id);
         if (!f) throw new Error('no file');
         return { ...p, data: await blobBase64(f.blob), name: p.name ?? f.filename };
