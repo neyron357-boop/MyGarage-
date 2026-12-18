@@ -2,7 +2,7 @@ import { db, uid } from '../db/db';
 import { dubaiDate, nowIso } from '../domain/dates';
 import { owedIndex } from '../domain/debts';
 import { buildLedger, type LedgerResult } from '../domain/ledger';
-import type { Expense, Income, PayMethod } from '../domain/types';
+import type { CashClosing, CashMovement, CreditPayment, Expense, Income, Order, PayMethod, Payment, SalaryPayment } from '../domain/types';
 import { placeInDay } from './cashDays';
 import { addDebtPayment } from './debts';
 import { AppError } from './errors';
@@ -10,6 +10,24 @@ import { getSettings, saveSettings } from './settings';
 
 /** The whole money book (both purses, running balances) from what the app has recorded. */
 export async function loadLedger(): Promise<LedgerResult & { cashStartFils: number; cardStartFils: number; cashStartLocked: boolean }> {
+  const { raw: _raw, ...book } = await loadLedgerWith();
+  return book;
+}
+
+/** The records the book was made of (v1.96, the Money Tracker: when each was recorded, the orders paid to the owner). */
+export interface LedgerRecords {
+  payments: Payment[];
+  incomes: Income[];
+  expenses: Expense[];
+  movements: CashMovement[];
+  closings: CashClosing[];
+  orders: Order[];
+  creditPayments: CreditPayment[];
+  salaries: SalaryPayment[];
+}
+
+/** The money book and the records it was made of. */
+export async function loadLedgerWith(): Promise<LedgerResult & { cashStartFils: number; cardStartFils: number; cashStartLocked: boolean; raw: LedgerRecords }> {
   const [settings, payments, incomes, expenses, movements, closings, orders, creditPayments, salaries] = await Promise.all([
     getSettings(),
     db.payments.toArray(),
@@ -34,7 +52,13 @@ export async function loadLedger(): Promise<LedgerResult & { cashStartFils: numb
   const people = credits.length || expenses.some((e) => e.lenderId);
   const [lenders, suppliers] = await Promise.all([people ? db.lenders.toArray() : [], db.suppliers.bulkGet(supplierIds)]);
   const owed = owedIndex(suppliers.filter((s) => !!s), lenders);
-  return { ...buildLedger({ cashStartFils, cardStartFils, payments, incomes, expenses, movements, closings, creditPayments, orders, owed, salaries }), cashStartFils, cardStartFils, cashStartLocked: !!first };
+  return {
+    ...buildLedger({ cashStartFils, cardStartFils, payments, incomes, expenses, movements, closings, creditPayments, orders, owed, salaries }),
+    cashStartFils,
+    cardStartFils,
+    cashStartLocked: !!first,
+    raw: { payments, incomes, expenses, movements, closings, orders, creditPayments, salaries },
+  };
 }
 
 /** "Cash Start" and "Card Start": what was in the cash box and on the card when the book began. */

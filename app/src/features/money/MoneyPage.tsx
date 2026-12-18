@@ -1,8 +1,9 @@
-import { Alert, Badge, Box, Button, Group, Modal, Progress, SimpleGrid, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Group, Modal, Progress, SimpleGrid, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
 import {
   IconArrowDownLeft,
   IconArrowUpRight,
   IconCashRegister,
+  IconChartBar,
   IconFiles,
   IconLock,
   IconPaperclip,
@@ -472,7 +473,26 @@ export function MoneyPage() {
   );
   return (
     <>
-      <PageHeader title={t('nav.money')} corner={<ZamCorner />} right={<MoneySheetActions />} />
+      <PageHeader
+        title={t('nav.money')}
+        corner={<ZamCorner />}
+        right={
+          <Group gap={8} wrap="nowrap">
+            {/* v1.96: the owner's report — the Money Tracker (features/money/tracker). On a phone a round button: with its name the
+                header had no room left for «Деньги». */}
+            {phone ? (
+              <ActionIcon variant="default" size={40} radius="xl" aria-label={t('fin.open')} onClick={() => navigate('/money/tracker')} data-route="/money/tracker" data-fin-open>
+                <IconChartBar size={20} />
+              </ActionIcon>
+            ) : (
+              <Button variant="default" radius="xl" size="compact-md" h={40} leftSection={<IconChartBar size={18} />} onClick={() => navigate('/money/tracker')} data-route="/money/tracker" data-fin-open>
+                {t('fin.open')}
+              </Button>
+            )}
+            <MoneySheetActions />
+          </Group>
+        }
+      />
       {phone ? (
         tabs
       ) : (

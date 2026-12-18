@@ -75,6 +75,8 @@ export function onLocalWrites(fn: WritesListener): () => void {
  * invoices — thousands of records that were not done now. WhatsApp says nothing of them.
  */
 let muted = 0;
+/** Writes inside `muteLocalWrites` (a demo, a copy brought back, an import): not news, not the change log's own lines. */
+export const isMuted = () => muted > 0;
 export async function muteLocalWrites<T>(fn: () => Promise<T>): Promise<T> {
   muted++;
   try {

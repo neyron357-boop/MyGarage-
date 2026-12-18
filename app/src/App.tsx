@@ -40,6 +40,7 @@ import { WarrantiesPage } from './features/warranty/WarrantiesPage';
 import { InventoryPage } from './features/parts/Inventory';
 import { MoneyPage } from './features/money/MoneyPage';
 import { DebtPaymentsPage } from './features/money/DebtPayments';
+import { MoneyTrackerPage } from './features/money/tracker/TrackerPage';
 import { PapersPage } from './features/money/Papers';
 import { CustomerMonthsPage } from './features/money/CustomerMonths';
 import { StaffPage } from './features/money/StaffPage';
@@ -123,6 +124,7 @@ function AppRoutes({ location }: { location: Location }) {
       <Route path="/parts/count" element={<InventoryPage />} />
       <Route path="/money" element={<MoneyPage />} />
       <Route path="/money/payments" element={<DebtPaymentsPage />} />
+      <Route path="/money/tracker" element={<MoneyTrackerPage />} />
       <Route path="/money/papers" element={<PapersPage />} />
       <Route path="/money/months" element={<CustomerMonthsPage />} />
       <Route path="/money/staff/:id" element={<StaffPage />} />

@@ -14,6 +14,10 @@ import { buildWorkbook, colName, daySerial, sheetRef, type XCell, type XChart, t
  * - By month — each way in and out, what was taken on credit, Total In / Out (every way but credit) and Net; a chart.
  * A title band (the garage, the period, the day exported), figures in tiles over each table, the head row frozen with a
  * filter; income green, expense red, credit orange, the owner grey. Money is fils until a cell is written. Pure.
+ *
+ * v1.96: the app exports the Money Tracker workbook (`services/financeExcel.ts`, nine sheets, «All Transactions» in these
+ * columns). This workbook stays as the export of v0.68–v1.95 — the import still reads such files (their tests build them here);
+ * `moneyBookTotals` is the old sheet's totals, the Money Tracker's Overview shows them beside the new figures.
  */
 
 export type MoneyWay = 'cash' | 'card' | 'transfer' | 'cheque' | 'owner' | 'credit';

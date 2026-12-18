@@ -156,12 +156,20 @@ async function pictureOf(m: Media): Promise<string | undefined> {
 
 /** The photos of the day's lines (and of what was bought on credit, and typed today for an earlier day), each line's in order. */
 export async function loadDayPictures(d: DayData): Promise<Map<string, string[]>> {
+  return picturesOf([...d.r.moves, ...d.r.credits, ...d.r.late].map((x) => x.e));
+}
+
+/**
+ * The pictures of lines of the book (v1.96 — the Money Tracker's PDF too): each line's receipts and proofs, the employee's
+ * signature under a salary — a scan as the app shows a paper, else the photo as it is kept; a file once.
+ */
+export async function picturesOf(entries: Pick<LedgerEntry, 'id' | 'source' | 'salary'>[]): Promise<Map<string, string[]>> {
   const owners = new Map<string, string>();
-  for (const x of [...d.r.moves, ...d.r.credits, ...d.r.late]) {
-    if (x.e.source === 'closing') continue;
-    owners.set(x.e.id, x.e.id);
+  for (const e of entries) {
+    if (e.source === 'closing') continue;
+    owners.set(e.id, e.id);
     // An employee's signature is kept under his payment.
-    if (x.e.salary) owners.set(x.e.salary.paymentId, x.e.id);
+    if (e.salary) owners.set(e.salary.paymentId, e.id);
   }
   const out = new Map<string, string[]>();
   if (!owners.size) return out;

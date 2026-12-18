@@ -33,6 +33,8 @@ import type {
   JobNote,
   JobTemplate,
   Lender,
+  MoneyLogRow,
+  MoneyTag,
   NewsRow,
   Reminder,
   Todo,
@@ -55,6 +57,7 @@ import type {
   SupplierReturn,
   Vehicle,
 } from '../domain/types';
+import { installMoneyLog } from './moneyLog';
 import { installSyncHooks, isRemote, STAMP } from './syncHooks';
 
 /** Thrown when code tries to change a record that must stay as it was signed/issued. */
@@ -239,6 +242,12 @@ export const SCHEMA_STEPS: readonly Record<string, string>[] = [
   {
     news: 'id, orderId, at, _t',
   },
+  // v22 (v1.96): the Money Tracker — a person's word on an operation (type, links to owner advances, why) and the change log of
+  // money records; new tables only.
+  {
+    moneyTags: 'id, _t',
+    moneyLog: 'id, at, rec, _t',
+  },
 ];
 /** The schema now: every table with its indexes as the last step that named it left them. */
 export const SCHEMA_NOW: Record<string, string> = Object.assign({}, ...SCHEMA_STEPS);
@@ -303,6 +312,10 @@ export class GarageDB extends Dexie {
   todos!: Table<Todo, string>;
   /** v1.82: what happened and has not been looked at yet (services/news.ts). */
   news!: Table<NewsRow, string>;
+  /** v1.96: a person's word on an operation of the money book (domain/finance.ts, services/finance.ts). */
+  moneyTags!: Table<MoneyTag, string>;
+  /** v1.96: every change of a money record, as it was made (db/moneyLog.ts). */
+  moneyLog!: Table<MoneyLogRow, string>;
   /** v1.75: the batteries' warranty cards (services/warranties.ts). */
   warranties!: Table<BatteryWarranty, string>;
   /** Invoices given before this app, read off their PDFs (v0.45): the customer's reports read them, money here does not. */
@@ -321,6 +334,7 @@ export class GarageDB extends Dexie {
     this.version(SCHEMA_VERSION).stores(SCHEMA_NOW);
     installGuards(this);
     installSyncHooks(this);
+    installMoneyLog(this);
   }
 }
 

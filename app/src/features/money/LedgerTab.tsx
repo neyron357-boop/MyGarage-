@@ -421,6 +421,20 @@ export function EntryDetails({
         ) : (
           entry.source !== 'closing' && <ShareEntryButton entry={entry} label={label} />
         )}
+        {/* v1.96: the operation in the owner's report — its type, what paid it, the cash after it (features/money/tracker). */}
+        {!entry.cancelled && (
+          <Button
+            variant="subtle"
+            color="gray"
+            onClick={() => {
+              onClose();
+              navigate(`/money/tracker?p=day&d=${entry.date}&tab=days&op=${encodeURIComponent(`${entry.source}:${entry.id}`)}`);
+            }}
+            data-fin-from-entry
+          >
+            {t('fin.ui.inReport')}
+          </Button>
+        )}
         {/* Alone, «Удалить» stands in the middle under the buttons above (Л18: pushed to the right edge). */}
         <Group justify={entry.orderId ? 'space-between' : 'center'}>
           {entry.orderId && (

@@ -1,17 +1,16 @@
 import { db } from '../db/db';
 import { dubaiDate } from '../domain/dates';
 import { noteBesides, type LedgerEntry, type Purse } from '../domain/ledger';
-import { buildMoneyBook, type MoneyBookRow, type MoneyWay } from '../domain/moneyBook';
+import type { MoneyBookRow, MoneyWay } from '../domain/moneyBook';
 import { owedInNotes, readMoneyWorkbook, type MoneyPayment, type MoneyRow, type MoneySheet } from '../domain/moneySheet';
 import { incomeCategoryNamed } from '../domain/incomeCategories';
 import { sameLender, type OwedPick } from '../domain/lenders';
 import { sellerKey } from '../domain/suppliers';
 import { formatPlate } from '../domain/plates';
-import type { ExpenseCategory, IncomeCategory } from '../domain/types';
+import type { Customer, ExpenseCategory, IncomeCategory, Order, Vehicle } from '../domain/types';
 import { AppError } from './errors';
 import { addIncome, loadLedger, setOpeningBalances } from './ledger';
 import { addExpense, categoryMonthSpent } from './money';
-import { getSettings } from './settings';
 
 /*
  * The money book in and out of the garage's money sheet ("Money Tracker"). Out (domain/moneyBook.ts): every entry of
@@ -52,8 +51,19 @@ function sheetCategory(e: LedgerEntry, cats: Map<string, ExpenseCategory>, incom
 
 const WAGE = { advance: 'Advance', salary: 'Salary', bonus: 'Bonus', deduction: 'Deduction' } as const;
 
+export type SheetRow = MoneyRow & Pick<MoneyBookRow, 'way' | 'leftFils'>;
+
+export interface SheetLookups {
+  /** Expense categories by id; income categories by code. */
+  catBy: Map<string, ExpenseCategory>;
+  incomeBy: Map<string, IncomeCategory>;
+  orderBy: Map<string, Pick<Order, 'number'>>;
+  carBy: Map<string, Pick<Vehicle, 'make' | 'model' | 'plate'>>;
+  customerBy: Map<string, Pick<Customer, 'type' | 'name' | 'companyName'>>;
+}
+
 /** The whole money book as rows of the sheet, each with its way (and, taken on credit, what is still owed on it). */
-async function bookRows(): Promise<{ cashStartFils: number; cardStartFils: number; rows: (MoneyRow & Pick<MoneyBookRow, 'way' | 'leftFils'>)[] }> {
+async function bookRows(): Promise<{ cashStartFils: number; cardStartFils: number; rows: SheetRow[] }> {
   const [book, cats, incomeCats, orders, vehicles, customers] = await Promise.all([
     loadLedger(),
     db.expenseCategories.toArray(),
@@ -62,41 +72,46 @@ async function bookRows(): Promise<{ cashStartFils: number; cardStartFils: numbe
     db.vehicles.toArray(),
     db.customers.toArray(),
   ]);
-  const catBy = new Map(cats.map((c) => [c.id, c]));
-  const incomeBy = new Map(incomeCats.map((c) => [c.code, c]));
-  const orderBy = new Map(orders.map((o) => [o.id, o]));
-  const carBy = new Map(vehicles.map((v) => [v.id, v]));
-  const customerBy = new Map(customers.map((c) => [c.id, c]));
-  // The money that moved, and (v0.61, the user: «тот, кто заплатил в долг, должен отображаться… в таблице при экспорте»)
-  // each expense taken on credit — Payment «Credit», in no balance and no total, whom it is owed to first in its notes.
-  const rows = book.entries.map((e) => {
-    const o = e.orderId ? orderBy.get(e.orderId) : undefined;
-    const v = e.vehicleId ? carBy.get(e.vehicleId) : undefined;
-    // The sheet's notes say what the money was for: the job and its car, then the note typed.
-    const car = v ? [v.make, v.model, formatPlate(v.plate, 'en')].filter(Boolean).join(' ') : '';
-    const debt = e.source === 'income' && e.category === 'debt';
-    const c = debt && e.customerId ? customerBy.get(e.customerId) : undefined;
-    // A debt paid names its customer (it has no job of its own: it may pay several).
-    const about = debt ? ['Debt payment', c ? (c.type === 'company' && c.companyName ? c.companyName : c.name) : ''].filter(Boolean).join(' ') : [o ? `#${o.number}` : '', car].filter(Boolean).join(' ');
-    const paidTo = e.source === 'credit' ? ['Credit paid', e.owedTo ? `to ${e.owedTo}` : ''].filter(Boolean).join(' ') : '';
-    // The seller owed is named once (its name before the note goes — `noteBesides`).
-    const what = e.source === 'closing' ? 'Day closing difference' : e.source === 'credit' ? [paidTo, noteBesides(e)].filter(Boolean).join(': ') : noteBesides(e) ?? '';
-    const credit = e.purse === 'credit';
-    // Money given to an employee (v1.25): which and for which month — «Advance Dec 2026 — Rashid Khan».
-    const wage = e.salary ? `${WAGE[e.salary.kind]} ${new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${e.salary.month}-15T00:00:00Z`))}` : '';
-    const row: MoneyRow & Pick<MoneyBookRow, 'way' | 'leftFils'> = {
-      date: e.date,
-      type: e.kind === 'in' ? 'Income' : 'Expense',
-      amountFils: e.amountFils,
-      payment: credit ? 'Credit' : e.purse === 'cash' ? 'Cash' : e.purse === 'outside' ? 'Owner' : 'Card',
-      category: sheetCategory(e, catBy, incomeBy),
-      notes: [credit && e.owedTo ? `Owed to ${e.owedTo}` : '', about, wage, what].filter(Boolean).join(' — '),
-      way: wayOf(e),
-      leftFils: credit ? e.leftFils : undefined,
-    };
-    return row;
-  });
-  return { cashStartFils: book.cashStartFils, cardStartFils: book.cardStartFils, rows };
+  const lookups: SheetLookups = {
+    catBy: new Map(cats.map((c) => [c.id, c])),
+    incomeBy: new Map(incomeCats.map((c) => [c.code, c])),
+    orderBy: new Map(orders.map((o) => [o.id, o])),
+    carBy: new Map(vehicles.map((v) => [v.id, v])),
+    customerBy: new Map(customers.map((c) => [c.id, c])),
+  };
+  return { cashStartFils: book.cashStartFils, cardStartFils: book.cardStartFils, rows: book.entries.map((e) => sheetRowOf(e, lookups)) };
+}
+
+/**
+ * One line of the book as the money sheet writes it (v1.96: the Money Tracker's «All Transactions» writes the same, so its
+ * totals stay the old sheet's): the date, Income or Expense, the amount, the way, the sheet's category, the notes.
+ */
+export function sheetRowOf(e: LedgerEntry, { catBy, incomeBy, orderBy, carBy, customerBy }: SheetLookups): SheetRow {
+  const o = e.orderId ? orderBy.get(e.orderId) : undefined;
+  const v = e.vehicleId ? carBy.get(e.vehicleId) : undefined;
+  // The sheet's notes say what the money was for: the job and its car, then the note typed.
+  const car = v ? [v.make, v.model, formatPlate(v.plate, 'en')].filter(Boolean).join(' ') : '';
+  const debt = e.source === 'income' && e.category === 'debt';
+  const c = debt && e.customerId ? customerBy.get(e.customerId) : undefined;
+  // A debt paid names its customer (it has no job of its own: it may pay several).
+  const about = debt ? ['Debt payment', c ? (c.type === 'company' && c.companyName ? c.companyName : c.name) : ''].filter(Boolean).join(' ') : [o ? `#${o.number}` : '', car].filter(Boolean).join(' ');
+  const paidTo = e.source === 'credit' ? ['Credit paid', e.owedTo ? `to ${e.owedTo}` : ''].filter(Boolean).join(' ') : '';
+  // The seller owed is named once (its name before the note goes — `noteBesides`).
+  const what = e.source === 'closing' ? 'Day closing difference' : e.source === 'credit' ? [paidTo, noteBesides(e)].filter(Boolean).join(': ') : noteBesides(e) ?? '';
+  const credit = e.purse === 'credit';
+  // Money given to an employee (v1.25): which and for which month — «Advance Dec 2026 — Rashid Khan».
+  const wage = e.salary ? `${WAGE[e.salary.kind]} ${new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${e.salary.month}-15T00:00:00Z`))}` : '';
+  const row: MoneyRow & Pick<MoneyBookRow, 'way' | 'leftFils'> = {
+    date: e.date,
+    type: e.kind === 'in' ? 'Income' : 'Expense',
+    amountFils: e.amountFils,
+    payment: credit ? 'Credit' : e.purse === 'cash' ? 'Cash' : e.purse === 'outside' ? 'Owner' : 'Card',
+    category: sheetCategory(e, catBy, incomeBy),
+    notes: [credit && e.owedTo ? `Owed to ${e.owedTo}` : '', about, wage, what].filter(Boolean).join(' — '),
+    way: wayOf(e),
+    leftFils: credit ? e.leftFils : undefined,
+  };
+  return row;
 }
 
 /** The whole money book as the money sheet. */
@@ -106,18 +121,19 @@ export async function moneySheetOfBook(): Promise<MoneySheet> {
 }
 
 /**
- * The money sheet file of the whole book (.xlsx, the owner: «журнал по листам — общий и по способу»): Transactions (read
- * back by the import), a sheet per way, By month.
+ * The money sheet file of the whole book (.xlsx). v1.96 — the Money Tracker workbook of the whole book (the owner: «полностью
+ * переработать финансовую отчётность»): Overview, Owner Advances, Daily Cash Flow, Expense Details, Owner Direct Transactions,
+ * Card and Bank, Credit and Debt, Reconciliation, All Transactions — the last keeps the old sheet's columns, so the import reads
+ * it back and adds nothing twice (v0.68's sheets by way became «Card and Bank», «Owner Direct Transactions», «Credit and Debt»).
  */
 export async function exportMoneySheet(): Promise<File> {
-  const [book, settings] = await Promise.all([bookRows(), getSettings()]);
+  // Loaded here: the report's modules read this one (one line of the book as the sheet writes it).
+  const [{ loadFinance }, { reportFiles }] = await Promise.all([import('./finance'), import('./financePdf')]);
+  const data = await loadFinance();
   const today = dubaiDate();
-  const bytes = buildMoneyBook({
-    garage: (settings.name || '').trim(),
-    today,
-    cashStartFils: book.cashStartFils,
-    rows: book.rows.map(({ date, type, amountFils, way, category, notes, leftFils }) => ({ date, type, amountFils, way, category, notes, leftFils })),
-  });
+  const first = data.ops.reduce((m, o) => (o.date < m ? o.date : m), today);
+  const files = await reportFiles({ from: first, to: today }, 'en', data);
+  const bytes = new Uint8Array(await files.excel().arrayBuffer());
   return new File([bytes.slice()], `Money Tracker — ${today}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 
@@ -153,6 +169,8 @@ export interface MoneyImportPlan {
   sheet: MoneySheet;
   /** Rows to add (not in the book yet). */
   rows: MoneyRow[];
+  /** Their Payment cells as written (v1.96: Transfer and Cheque stay themselves, not «Card»), by the rows' order. */
+  ways: string[];
   incomes: number;
   expenses: number;
   /** Rows the book already has. */
@@ -182,8 +200,9 @@ export async function planMoneyImport(bytes: Uint8Array): Promise<MoneyImportPla
     have.set(k, (have.get(k) ?? 0) + 1);
   }
   const rows: MoneyRow[] = [];
+  const ways: string[] = [];
   let existing = 0;
-  for (const r of read.rows) {
+  for (const [i, r] of read.rows.entries()) {
     // A day closing's difference as the app writes it out: not an operation — the book keeps its closings.
     if (r.notes?.includes('Day closing difference')) {
       existing++;
@@ -194,12 +213,16 @@ export async function planMoneyImport(bytes: Uint8Array): Promise<MoneyImportPla
     if (n > 0) {
       have.set(k, n - 1);
       existing++;
-    } else rows.push(r);
+    } else {
+      rows.push(r);
+      ways.push(read.ways?.[i] ?? '');
+    }
   }
   const opening = !book.cashStartLocked && !book.cashStartFils && !book.cardStartFils && (read.cashStartFils > 0 || read.cardStartFils > 0);
   return {
     sheet: read,
     rows,
+    ways,
     incomes: rows.filter((r) => r.type === 'Income').length,
     expenses: rows.filter((r) => r.type === 'Expense').length,
     existing,
@@ -220,6 +243,10 @@ async function owedNamed(name: string): Promise<OwedPick> {
   return supplier ? { kind: 'supplier', id: supplier.id, name: supplier.name } : { kind: 'new', name };
 }
 
+/** Bank money of a sheet row by its Payment words: transfer, cheque (money in only), else card. */
+const bankWayOf = (written: string, type: MoneyRow['type']): 'card' | 'transfer' | 'cheque' =>
+  /^(transfer|bank transfer|перевод)/i.test(written) ? 'transfer' : type === 'Income' && /^(cheque|check|чек)/i.test(written) ? 'cheque' : 'card';
+
 /** Add the plan's rows to the book (and its opening balances when the book has none). Returns how many. */
 export async function importMoneyPlan(plan: MoneyImportPlan): Promise<number> {
   const [cats, incomeCats] = await Promise.all([db.expenseCategories.toArray(), db.incomeCategories.toArray()]);
@@ -227,9 +254,11 @@ export async function importMoneyPlan(plan: MoneyImportPlan): Promise<number> {
   const other = byCode.get('other') ?? cats[0];
   if (plan.opening) await setOpeningBalances(plan.sheet.cashStartFils, plan.sheet.cardStartFils);
   let n = 0;
-  for (const r of plan.rows) {
-    // Money in comes by a way it can be counted: «Credit» is only a way to spend.
-    const method = r.payment === 'Card' ? 'card' : r.payment === 'Owner' ? 'outside' : r.payment === 'Credit' && r.type === 'Expense' ? 'credit' : 'cash';
+  for (const [i, r] of plan.rows.entries()) {
+    // Money in comes by a way it can be counted: «Credit» is only a way to spend. Bank money by the word written (v1.96):
+    // a transfer stays a transfer; a cheque — money from a company (v1.71) — only in.
+    const bank = bankWayOf(plan.ways?.[i] ?? '', r.type);
+    const method = r.payment === 'Card' ? bank : r.payment === 'Owner' ? 'outside' : r.payment === 'Credit' && r.type === 'Expense' ? 'credit' : 'cash';
     if (r.type === 'Income') {
       const category = incomeCategory(r.category, incomeCats);
       // A category the app has no place for stays in the note.

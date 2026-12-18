@@ -292,9 +292,14 @@ export function owedInNotes(notes: string): { name?: string; rest: string } {
 export interface ReadMoneySheet extends MoneySheet {
   /** Rows with something in them but no date, type or positive amount. */
   skipped: number;
+  /**
+   * The Payment cell of each row as written, by the rows' order (v1.96): `payment` says «Card» for any bank money — Transfer
+   * and Cheque too; the import keeps them apart by these words.
+   */
+  ways: string[];
 }
 
-/** A money sheet back from its workbook (the "Transactions" sheet, or the first one). */
+/** A money sheet back from its workbook (the "All Transactions" or "Transactions" sheet, or the first one). */
 export async function readMoneyWorkbook(bytes: Uint8Array): Promise<ReadMoneySheet> {
   const files = await unzip(bytes);
   const dec = new TextDecoder();
@@ -306,7 +311,8 @@ export async function readMoneyWorkbook(bytes: Uint8Array): Promise<ReadMoneyShe
   const wb = get('xl/workbook.xml') ?? '';
   const rels = get('xl/_rels/workbook.xml.rels') ?? '';
   const sheets = [...wb.matchAll(/<sheet\b[^>]*?name="([^"]*)"[^>]*?r:id="([^"]+)"/g)].map((m) => ({ name: unesc(m[1]), rid: m[2] }));
-  const pick = sheets.find((x) => x.name.toLowerCase() === 'transactions') ?? sheets[0];
+  // v1.96: the Money Tracker's «All Transactions» (its first sheet is the Overview); the old «Transactions»; else the first.
+  const pick = sheets.find((x) => x.name.toLowerCase() === 'all transactions') ?? sheets.find((x) => x.name.toLowerCase() === 'transactions') ?? sheets[0];
   const rel = pick ? [...rels.matchAll(/<Relationship\b([^>]*)\/?>/g)].map((m) => m[1]).find((a) => a.includes(`Id="${pick.rid}"`)) : undefined;
   const target = rel ? /Target="([^"]+)"/.exec(rel)?.[1] : undefined;
   const path = target ? (target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`) : 'xl/worksheets/sheet1.xml';
@@ -342,6 +348,7 @@ export async function readMoneyWorkbook(bytes: Uint8Array): Promise<ReadMoneyShe
 
   const at = (row: Cell[], i: number) => (i >= 0 ? row[i] : undefined);
   const rows: MoneyRow[] = [];
+  const ways: string[] = [];
   let skipped = 0;
   for (const [r, row] of cells) {
     if (r <= head) continue;
@@ -353,6 +360,7 @@ export async function readMoneyWorkbook(bytes: Uint8Array): Promise<ReadMoneyShe
       continue;
     }
     rows.push({ date, type, amountFils, payment: paymentOf(at(row, col.payment)), category: text(at(row, col.category)), notes: text(at(row, col.notes)) });
+    ways.push(text(at(row, col.payment)));
   }
-  return { cashStartFils, cardStartFils, rows, skipped };
+  return { cashStartFils, cardStartFils, rows, skipped, ways };
 }

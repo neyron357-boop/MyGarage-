@@ -149,8 +149,8 @@ describe('the money sheet and the credits (v0.61, the user: «тот, кто з�
   });
 });
 
-describe('the export by ways (the owner: «журнал по листам — общий и по способу: карта, перевод, в кредит»)', () => {
-  it('Transactions holds the whole book and reads back as it; a sheet per way — the transfer apart from the card; the credit with what is left; imports as nothing new', async () => {
+describe('the export (v1.96 — the Money Tracker workbook of the whole book)', () => {
+  it('nine sheets, Overview first; All Transactions holds the whole book and reads back as it; the credit with what is left; imports as nothing new', async () => {
     await setOpeningBalances(10_000, 0);
     await addIncome({ date: '2026-11-10', category: 'service', amountFils: 50_000, method: 'cash', note: 'alternator' });
     await addIncome({ date: '2026-11-10', category: 'service', amountFils: 120_000, method: 'transfer', note: 'fleet' });
@@ -169,14 +169,31 @@ describe('the export by ways (the owner: «журнал по листам — о
     const files = await unzip(bytes);
     const dec = new TextDecoder();
     const names = [...dec.decode(files.get('xl/workbook.xml')).matchAll(/<sheet name="([^"]+)"/g)].map((m) => m[1]);
-    expect(names).toEqual(['Transactions', 'Cash', 'Card', 'Transfer', 'Credit', 'By month']);
+    expect(names).toEqual(['Overview', 'Owner Advances', 'Daily Cash Flow', 'Expense Details', 'Owner Direct Transactions', 'Card and Bank', 'Credit and Debt', 'Reconciliation', 'All Transactions']);
     const strings = dec.decode(files.get('xl/sharedStrings.xml'));
     expect(strings).toContain('<t>Transfer</t>');
-    // The Credit sheet: taken 300, paid back 100, still owed 200.
-    const creditSheet = dec.decode(files.get('xl/worksheets/sheet5.xml'));
-    expect(['A5', 'B5', 'C5'].map((r) => new RegExp(`<c r="${r}"[^>]*>(?:<f>[^<]*</f>)?<v>([^<]*)</v>`).exec(creditSheet)?.[1])).toEqual(['300', '100', '200']);
+    // Credit and Debt: taken 300, paid back 100, still owed 200 — what is left, not what was ever bought on credit.
+    const creditSheet = dec.decode(files.get('xl/worksheets/sheet7.xml'));
+    const at = (r: string) => new RegExp(`<c r="${r}"[^>]*>(?:<f>[^<]*</f>)?<v>([^<]*)</v>`).exec(creditSheet)?.[1];
+    expect(['B5', 'C5', 'D5'].map(at)).toEqual(['300', '100', '200']);
     // Out and back in: nothing new.
     const plan = await planMoneyImport(bytes);
     expect([plan.rows.length, plan.existing, plan.skipped]).toEqual([0, 5, 0]);
+  });
+
+  it('Transfer and Cheque come back as themselves, not «Card» (the payment method kept apart from the money’s holder)', async () => {
+    await addIncome({ date: '2026-11-10', category: 'service', amountFils: 120_000, method: 'transfer', note: 'fleet' });
+    await addIncome({ date: '2026-11-10', category: 'service', amountFils: 300_000, method: 'cheque', note: 'company' });
+    await addExpense({ date: '2026-11-11', categoryId: await cat('parts'), amountFils: 50_000, vatFils: 0, method: 'transfer', note: 'parts' });
+    const bytes = new Uint8Array(await (await exportMoneySheet()).arrayBuffer());
+    db.close();
+    setDb(new GarageDB(`test-${uid()}`));
+    await ensureSeed();
+    const plan = await planMoneyImport(bytes);
+    expect([...plan.ways].sort()).toEqual(['Cheque', 'Transfer', 'Transfer']);
+    expect(await importMoneyPlan(plan)).toBe(3);
+    expect((await db.incomes.toArray()).map((i) => i.method).sort()).toEqual(['cheque', 'transfer']);
+    expect((await db.expenses.toArray()).map((e) => e.method)).toEqual(['transfer']);
+    expect((await planMoneyImport(bytes)).rows).toHaveLength(0);
   });
 });

@@ -76,6 +76,11 @@ export interface Settings {
   setupDone: boolean;
   /** The manager went through the starter price list (setup checklist, until v1.69 — templates have no prices since): not read. */
   pricesReviewed?: boolean;
+  /**
+   * The owner (v1.96, the Money Tracker): his name, and the income categories that are money he gives the administrator
+   * (`confirmedAt` — said by a person: until then an income of such a category is only a proposal, never an advance).
+   */
+  owner?: { name?: string; categories?: string[]; confirmedAt?: string };
   /** Opening balances of the money book ("Cash Start" / "Card Start" of the garage's money sheet). */
   cashStartFils?: number;
   cardStartFils?: number;
@@ -753,6 +758,36 @@ export interface Todo {
   createdAt: string;
   updatedAt?: string;
   _t?: number;
+}
+
+/**
+ * A person's word on one operation of the money book (v1.96, domain/finance.ts): keyed by the operation (`${source}:${id}`
+ * — `income:…`, `expense:…`, `movement:…`, `closing:…`); the record itself never changes for it. Its type set by hand, the
+ * owner advances money out was paid from (confirmed links), an advance's details, the words that explain a cash difference.
+ */
+export interface MoneyTag {
+  id: string;
+  type?: import('./finance').TxnType;
+  funds?: { adv: string; fils: number }[];
+  advance?: { from?: string; to?: string; purpose?: string };
+  why?: string;
+  at: string;
+}
+
+/**
+ * One change of a money record (v1.96, db/moneyLog.ts): written by the device where it was made, after the change was saved —
+ * added, changed (only the fields that matter, before and after) or deleted (the record as it was).
+ */
+export interface MoneyLogRow {
+  id: string;
+  at: string;
+  /** `${table}:${id}` */
+  rec: string;
+  table: string;
+  recId: string;
+  act: 'add' | 'edit' | 'delete';
+  was?: Record<string, unknown>;
+  now?: Record<string, unknown>;
 }
 
 /**

@@ -36,14 +36,18 @@ export interface XCell {
 }
 
 export interface XChart {
-  type: 'column' | 'bar';
+  /** Bars up or across, or a line (v1.96: the cash by day). */
+  type: 'column' | 'bar' | 'line';
+  /** Bars stacked on each other (v1.96: the waterfall — an unseen base under each bar). */
+  stacked?: boolean;
   title: string;
   /** The labels and the values: cells of a sheet ("'Overview'!$A$9:$A$14") and what is in them. */
   cats: { ref: string; values: (string | number)[]; fmt?: string };
-  values: { ref: string; values: number[]; name: string };
+  /** `hidden` — a series drawn without colour (the waterfall's base): no label, not in the legend. */
+  values: { ref: string; values: number[]; name: string; hidden?: boolean };
   color: string;
   /** More series beside the first — bars side by side, each its own colour, a legend above (the money in and out by month). */
-  more?: { ref: string; values: number[]; name: string; color: string }[];
+  more?: { ref: string; values: number[]; name: string; color: string; hidden?: boolean }[];
   /** No values on the bars (many of them): the value axis and its light lines instead. */
   noLabels?: boolean;
   /** Of the values on the bars. */
@@ -75,6 +79,18 @@ export interface XSheet {
   /** Cells whose formulas count part of a column on purpose (a running balance): Excel does not mark them. */
   partialRanges?: string;
   tab?: string;
+  /**
+   * Conditional formats (v1.96): over a range, a cell less than / greater than / equal to a value, or a formula true for its
+   * row («$H8="Requires explanation"») — its words in a colour, bold, on a fill. Excel keeps them as the data changes.
+   */
+  conditional?: { range: string; rules: XCondRule[] }[];
+}
+
+export interface XCondRule {
+  when: 'lessThan' | 'greaterThan' | 'equal' | 'notEqual' | 'expression';
+  /** A number or a formula, without "=". */
+  value: string;
+  style: { color?: string; bold?: boolean; fill?: string };
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -101,7 +117,18 @@ class Styles {
   borders: string[] = ['<border><left/><right/><top/><bottom/><diagonal/></border>'];
   fmts = new Map<string, number>();
   xfs: string[] = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'];
+  dxfs: string[] = [];
   private index = new Map<string, number>();
+  /** A conditional format's look, kept once. */
+  dxf(s: XCondRule['style']): number {
+    const xml =
+      `<dxf>${s.bold || s.color ? `<font>${s.bold ? '<b/>' : ''}${s.color ? `<color rgb="FF${s.color}"/>` : ''}</font>` : ''}` +
+      `${s.fill ? `<fill><patternFill patternType="solid"><fgColor rgb="FF${s.fill}"/><bgColor rgb="FF${s.fill}"/></patternFill></fill>` : ''}</dxf>`;
+    const at = this.dxfs.indexOf(xml);
+    if (at >= 0) return at;
+    this.dxfs.push(xml);
+    return this.dxfs.length - 1;
+  }
   private put(list: string[], xml: string) {
     const at = list.indexOf(xml);
     if (at >= 0) return at;
@@ -146,7 +173,9 @@ class Styles {
       `<borders count="${this.borders.length}">${this.borders.join('')}</borders>` +
       '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
       `<cellXfs count="${this.xfs.length}">${this.xfs.join('')}</cellXfs>` +
-      '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="0"/><tableStyles count="0"/></styleSheet>'
+      '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
+      (this.dxfs.length ? `<dxfs count="${this.dxfs.length}">${this.dxfs.join('')}</dxfs>` : '<dxfs count="0"/>') +
+      '<tableStyles count="0"/></styleSheet>'
     );
   }
 }
@@ -169,39 +198,56 @@ function chartXml(ch: XChart, n: number): string {
     ? `<c:numRef><c:f>${esc(ch.cats.ref)}</c:f><c:numCache><c:formatCode>${esc(ch.cats.fmt ?? 'General')}</c:formatCode><c:ptCount val="${ch.cats.values.length}"/>${pts(ch.cats.values)}</c:numCache></c:numRef>`
     : `<c:strRef><c:f>${esc(ch.cats.ref)}</c:f><c:strCache><c:ptCount val="${ch.cats.values.length}"/>${pts(ch.cats.values)}</c:strCache></c:strRef>`;
   const bar = ch.type === 'bar';
+  const line = ch.type === 'line';
   const series = [{ ...ch.values, color: ch.color }, ...(ch.more ?? [])];
-  const several = series.length > 1;
+  const shown = series.filter((s) => !s.hidden);
+  const several = shown.length > 1;
   const labels =
     `<c:dLbls><c:numFmt formatCode="${esc(ch.fmt ?? '#,##0')}" sourceLinked="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>${txPr(800, '404040')}` +
-    '<c:dLblPos val="outEnd"/><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>';
+    `${ch.stacked ? '' : '<c:dLblPos val="outEnd"/>'}<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>`;
+  const look = (s: (typeof series)[number]) =>
+    s.hidden
+      ? '<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>'
+      : line
+        ? `<c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:srgbClr val="${s.color}"/></a:solidFill><a:round/></a:ln></c:spPr><c:marker><c:symbol val="none"/></c:marker>`
+        : `<c:spPr><a:solidFill><a:srgbClr val="${s.color}"/></a:solidFill></c:spPr><c:invertIfNegative val="0"/>`;
   const ser = (s: (typeof series)[number], i: number) =>
     `<c:ser><c:idx val="${i}"/><c:order val="${i}"/><c:tx><c:v>${esc(s.name)}</c:v></c:tx>` +
-    `<c:spPr><a:solidFill><a:srgbClr val="${s.color}"/></a:solidFill></c:spPr><c:invertIfNegative val="0"/>` +
-    (ch.noLabels ? '' : labels) +
+    look(s) +
+    (ch.noLabels || s.hidden || line ? '' : labels) +
     `<c:cat>${cat}</c:cat>` +
     `<c:val><c:numRef><c:f>${esc(s.ref)}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${s.values.length}"/>${pts(s.values)}</c:numCache></c:numRef></c:val>` +
+    (line ? '<c:smooth val="0"/>' : '') +
     '</c:ser>';
+  const plot = line
+    ? `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${series.map(ser).join('')}<c:marker val="1"/><c:axId val="${catId}"/><c:axId val="${valId}"/></c:lineChart>`
+    : `<c:barChart><c:barDir val="${bar ? 'bar' : 'col'}"/><c:grouping val="${ch.stacked ? 'stacked' : 'clustered'}"/><c:varyColors val="0"/>` +
+      series.map(ser).join('') +
+      `<c:gapWidth val="${bar ? 40 : 60}"/>${ch.stacked ? '<c:overlap val="100"/>' : several ? '<c:overlap val="-10"/>' : ''}<c:axId val="${catId}"/><c:axId val="${valId}"/></c:barChart>`;
+  // The value axis with its light lines when the values are not written on the bars (many of them, a line, a waterfall).
+  const axis = ch.noLabels || line;
+  const legend = several
+    ? `<c:legend><c:legendPos val="t"/>${series.map((s, i) => (s.hidden ? `<c:legendEntry><c:idx val="${i}"/><c:delete val="1"/></c:legendEntry>` : '')).join('')}<c:overlay val="0"/>${txPr(900, '404040')}</c:legend>`
+    : '';
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
     '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
     '<c:date1904 val="0"/><c:roundedCorners val="0"/><c:chart>' +
     `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr>${font(1100, '1F3864', true)}</a:pPr><a:r><a:rPr lang="en-GB" sz="1100" b="1"><a:solidFill><a:srgbClr val="1F3864"/></a:solidFill><a:latin typeface="Arial"/><a:cs typeface="Arial"/></a:rPr>${text(ch.title)}</a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>` +
     '<c:autoTitleDeleted val="0"/><c:plotArea><c:layout/>' +
-    `<c:barChart><c:barDir val="${bar ? 'bar' : 'col'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>` +
-    series.map(ser).join('') +
-    `<c:gapWidth val="${bar ? 40 : 60}"/>${several ? '<c:overlap val="-10"/>' : ''}<c:axId val="${catId}"/><c:axId val="${valId}"/></c:barChart>` +
+    plot +
     // Bars from the top in the table's order; month labels as the table shows them (a text axis, not dates).
     `<c:catAx><c:axId val="${catId}"/><c:scaling><c:orientation val="${bar ? 'maxMin' : 'minMax'}"/></c:scaling><c:delete val="0"/><c:axPos val="${bar ? 'l' : 'b'}"/>` +
-    `<c:numFmt formatCode="${esc(ch.cats.fmt ?? 'General')}" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>` +
+    `<c:numFmt formatCode="${esc(ch.cats.fmt ?? 'General')}" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="${line ? 'low' : 'nextTo'}"/>` +
     `<c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="BFBFBF"/></a:solidFill></a:ln></c:spPr>${txPr(800, '404040')}` +
     `<c:crossAx val="${valId}"/><c:crosses val="autoZero"/><c:auto val="0"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>` +
-    `<c:valAx><c:axId val="${valId}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="${ch.noLabels ? 0 : 1}"/><c:axPos val="${bar ? 'b' : 'l'}"/>` +
-    (ch.noLabels ? '<c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="E3E7ED"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>' : '') +
+    `<c:valAx><c:axId val="${valId}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="${axis ? 0 : 1}"/><c:axPos val="${bar ? 'b' : 'l'}"/>` +
+    (axis ? '<c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="E3E7ED"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>' : '') +
     `<c:numFmt formatCode="#,##0" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>` +
-    (ch.noLabels ? `<c:spPr><a:ln><a:noFill/></a:ln></c:spPr>${txPr(800, '404040')}` : '') +
-    `<c:crossAx val="${catId}"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>` +
+    (axis ? `<c:spPr><a:ln><a:noFill/></a:ln></c:spPr>${txPr(800, '404040')}` : '') +
+    `<c:crossAx val="${catId}"/><c:crosses val="autoZero"/><c:crossBetween val="${line ? 'midCat' : 'between'}"/></c:valAx>` +
     '<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea>' +
-    (several ? `<c:legend><c:legendPos val="t"/><c:overlay val="0"/>${txPr(900, '404040')}</c:legend>` : '') +
+    legend +
     '<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>' +
     '<c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="9525"><a:solidFill><a:srgbClr val="D9DEE8"/></a:solidFill></a:ln></c:spPr>' +
     `${txPr(900, '404040')}</c:chartSpace>`
@@ -247,6 +293,7 @@ export function buildWorkbook(sheets: XSheet[], meta: { title?: string; author?:
   const files: { name: string; content: string }[] = [];
   const overrides: string[] = [];
   let chartNo = 0;
+  let priority = 0;
   sheets.forEach((sh, si) => {
     const n = si + 1;
     let maxCol = 0;
@@ -287,6 +334,22 @@ export function buildWorkbook(sheets: XSheet[], meta: { title?: string; author?:
       `<sheetData>${rowsXml.join('')}</sheetData>` +
       (sh.filter ? `<autoFilter ref="${sh.filter}"/>` : '') +
       (sh.merges?.length ? `<mergeCells count="${sh.merges.length}">${sh.merges.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : '') +
+      (sh.conditional ?? [])
+        .map(
+          (c) =>
+            `<conditionalFormatting sqref="${c.range}">` +
+            c.rules
+              .map((r) => {
+                const id = styles.dxf(r.style);
+                const p = ++priority;
+                return r.when === 'expression'
+                  ? `<cfRule type="expression" dxfId="${id}" priority="${p}"><formula>${esc(r.value)}</formula></cfRule>`
+                  : `<cfRule type="cellIs" dxfId="${id}" priority="${p}" operator="${r.when}"><formula>${esc(r.value)}</formula></cfRule>`;
+              })
+              .join('') +
+            '</conditionalFormatting>',
+        )
+        .join('') +
       '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>' +
       `<pageSetup paperSize="9" orientation="${sh.landscape ? 'landscape' : 'portrait'}" fitToWidth="1" fitToHeight="0"/>` +
       (sh.textNumbers || sh.partialRanges

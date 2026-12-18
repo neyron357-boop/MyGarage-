@@ -1,0 +1,878 @@
+/*
+ * The Money Tracker (v1.96). Flat white cards on the grey canvas, as every list of the app (DESIGN.md): no glow, no gradients.
+ * Colour says what a figure is — green money in, red money out, blue between the owner, the box and the bank, orange what
+ * waits (credit, a difference, a proposal) — and every figure carries its sign and its words as well.
+ */
+.fin,
+.fin-sheet {
+  --fin-in: var(--mantine-color-green-8);
+  --fin-out: var(--mantine-color-red-8);
+  --fin-move: var(--mantine-color-blue-8);
+  --fin-warn: var(--mantine-color-orange-8);
+  --fin-bad: var(--mantine-color-red-8);
+  --fin-ink: var(--mantine-color-text);
+  --fin-good: var(--mantine-color-green-8);
+  --fin-track: var(--app-fill, rgba(120, 120, 128, 0.16));
+  min-width: 0;
+}
+[data-mantine-color-scheme='dark'] :is(.fin, .fin-sheet) {
+  --fin-in: var(--mantine-color-green-4);
+  --fin-out: var(--mantine-color-red-4);
+  --fin-move: var(--mantine-color-blue-4);
+  --fin-warn: var(--mantine-color-orange-4);
+  --fin-bad: var(--mantine-color-red-4);
+  --fin-good: var(--mantine-color-green-4);
+}
+:is(.fin, .fin-sheet) [data-tone='in'] {
+  color: var(--fin-in);
+}
+:is(.fin, .fin-sheet) [data-tone='out'] {
+  color: var(--fin-out);
+}
+:is(.fin, .fin-sheet) [data-tone='move'] {
+  color: var(--fin-move);
+}
+:is(.fin, .fin-sheet) [data-tone='warn'] {
+  color: var(--fin-warn);
+}
+:is(.fin, .fin-sheet) [data-tone='bad'] {
+  color: var(--fin-bad);
+}
+:is(.fin, .fin-sheet) [data-tone='good'] {
+  color: var(--fin-good);
+}
+.fin-dim {
+  color: var(--app-label-2);
+}
+.fin-strong {
+  font-weight: 700;
+}
+.fin-wrap {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+/* The period: the kind, then its day, week, month or days. */
+.fin-period {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.fin-period-pick {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.fin-stepper {
+  min-width: 0;
+}
+.fin-period-words {
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fin-adv-mode {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  background: var(--app-card);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Cards. */
+.fin-card {
+  background: var(--app-card);
+  border-radius: 18px;
+  padding: 14px 16px;
+  min-width: 0;
+}
+.fin-card-title {
+  font-size: 17px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+.fin-ask {
+  box-shadow: inset 0 0 0 1.5px var(--fin-warn);
+}
+.fin-cols {
+  min-width: 0;
+}
+.fin-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+html.desk .fin-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+/* The status of the period: words with an icon, never colour alone. */
+.fin-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--app-card);
+  color: var(--fin-warn);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.fin-status svg {
+  flex: none;
+  margin-top: 1px;
+}
+.fin-status[data-ok] {
+  color: var(--fin-good);
+}
+.fin-status-why {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--app-label);
+}
+.fin-status-why li + li {
+  margin-top: 2px;
+}
+/* An advance's number never breaks at its hyphens. */
+.fin-no {
+  white-space: nowrap;
+}
+
+/* The eight figures. */
+.fin-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.fin-kpi {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  min-height: 76px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--app-card);
+  color: inherit;
+  text-align: left;
+  font: inherit;
+}
+.fin-kpi:not(:disabled) {
+  cursor: pointer;
+}
+.fin-kpi:disabled {
+  opacity: 1;
+}
+.fin-kpi-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-label-2);
+  line-height: 1.25;
+}
+.fin-kpi-value {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--fin-ink);
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+.fin-kpi[data-tone='in'] .fin-kpi-value {
+  color: var(--fin-in);
+}
+.fin-kpi[data-tone='out'] .fin-kpi-value {
+  color: var(--fin-out);
+}
+.fin-kpi[data-tone='move'] .fin-kpi-value {
+  color: var(--fin-move);
+}
+.fin-kpi[data-tone='warn'] .fin-kpi-value {
+  color: var(--fin-warn);
+}
+.fin-kpi[data-tone='bad'] .fin-kpi-value {
+  color: var(--fin-bad);
+}
+.fin-kpi[data-tone='good'] .fin-kpi-value {
+  color: var(--fin-good);
+}
+.fin-kpi[data-tone] {
+  color: inherit;
+}
+.fin-kpi-sub {
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+@media (max-width: 359px) {
+  .fin-kpi-value {
+    font-size: 19px;
+  }
+}
+.fin-also {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--app-card);
+  font-size: 15px;
+}
+.fin-equation {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 4px;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.fin-story {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+/* The waterfall: one column a step, its bar, its figure and its words. */
+.fin-water {
+  display: grid;
+  grid-template-columns: minmax(92px, 36%) minmax(0, 1fr) auto;
+  column-gap: 10px;
+  row-gap: 10px;
+  align-items: center;
+}
+.fin-water-row {
+  display: contents;
+}
+.fin-water-label {
+  font-size: 13px;
+  line-height: 1.25;
+  color: var(--app-label-2);
+  overflow-wrap: anywhere;
+}
+.fin-water-row[data-kind='total'] .fin-water-label {
+  color: var(--fin-ink);
+  font-weight: 600;
+}
+.fin-water-track {
+  position: relative;
+  height: 16px;
+}
+.fin-water-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+  background: var(--fin-ink);
+}
+.fin-water-bar[data-tone='in'] {
+  background: var(--fin-in);
+}
+.fin-water-bar[data-tone='out'] {
+  background: var(--fin-out);
+}
+.fin-water-bar[data-tone='move'] {
+  background: var(--fin-move);
+}
+.fin-water-bar[data-tone='warn'] {
+  background: var(--fin-warn);
+}
+.fin-water-bar[data-tone='bad'] {
+  background: var(--fin-bad);
+}
+.fin-water-zero {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  border-left: 1px dashed var(--app-label-3);
+}
+.fin-water-value {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--fin-ink);
+}
+
+/* The cash by day. */
+.fin-line {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.fin-line-zero {
+  stroke: var(--app-label-3);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.fin-line-path {
+  fill: none;
+  stroke: var(--fin-ink);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+.fin-line-dot {
+  fill: var(--fin-ink);
+}
+.fin-line-dot[data-below] {
+  fill: var(--fin-bad);
+}
+.fin-line-value {
+  font-size: 9px;
+  font-weight: 700;
+  fill: var(--fin-ink);
+}
+.fin-line-value[data-below] {
+  fill: var(--fin-bad);
+}
+.fin-line-day {
+  font-size: 9px;
+  fill: var(--app-label-2);
+}
+
+/* What was spent on. */
+.fin-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fin-bar-row {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 8fr) auto;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+.fin-bar-label {
+  overflow-wrap: anywhere;
+}
+.fin-bar-track,
+.fin-used-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--fin-track);
+  overflow: hidden;
+}
+.fin-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--fin-out);
+}
+.fin-bar-value {
+  font-weight: 700;
+  text-align: right;
+}
+
+/* How much of an advance is used. */
+.fin-used {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.fin-used-track {
+  flex: 1;
+}
+.fin-used-fill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--fin-in);
+}
+.fin-used-fill[data-over] {
+  background: var(--fin-bad);
+}
+.fin-used-text {
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* A status on its tint. */
+.fin-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--fin-track);
+  color: var(--app-label-2);
+}
+.fin-chip[data-tone='good'],
+.fin-chip[data-tone='in'] {
+  color: var(--fin-good);
+  background: color-mix(in srgb, var(--fin-good) 13%, transparent);
+}
+.fin-chip[data-tone='bad'],
+.fin-chip[data-tone='out'] {
+  color: var(--fin-bad);
+  background: color-mix(in srgb, var(--fin-bad) 12%, transparent);
+}
+.fin-chip[data-tone='warn'] {
+  color: var(--fin-warn);
+  background: color-mix(in srgb, var(--fin-warn) 14%, transparent);
+}
+.fin-chip[data-tone='move'] {
+  color: var(--fin-move);
+  background: color-mix(in srgb, var(--fin-move) 12%, transparent);
+}
+
+/* A line of an operation: when, what (its kind, its job), how much and the cash after it. */
+.fin-op-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 0.5px solid var(--app-hairline);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fin-op-row:last-child {
+  border-bottom: 0;
+}
+.fin-op-row:active {
+  background: var(--app-press);
+}
+.fin-op-row[data-shade] {
+  background: var(--app-soft, rgba(120, 120, 128, 0.08));
+  border-radius: 10px;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+.fin-op-when {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  color: var(--app-label-2);
+  padding-top: 2px;
+}
+.fin-op-when small {
+  font-size: 11px;
+}
+.fin-op-what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.fin-op-title {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.fin-op-sub {
+  font-size: 13px;
+  color: var(--app-label-2);
+  overflow-wrap: anywhere;
+}
+.fin-op-sub[data-tone='warn'] {
+  color: var(--fin-warn);
+}
+.fin-op-flag {
+  font-size: 13px;
+  font-weight: 600;
+}
+.fin-op-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.fin-op-sum {
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.fin-op-after {
+  font-size: 13px;
+  color: var(--app-label-2);
+  white-space: nowrap;
+}
+.fin-list {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+/* An advance. */
+.fin-advances {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fin-adv {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--app-card);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fin-adv-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+}
+.fin-adv-sub {
+  font-size: 13px;
+  color: var(--app-label-2);
+  overflow-wrap: anywhere;
+}
+.fin-adv-figs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.fin-adv-figs > span {
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  min-width: 0;
+}
+.fin-adv-figs b {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 389px) {
+  .fin-adv-figs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.fin-adv-figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.fin-fig {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--app-card);
+  min-width: 0;
+}
+.fin-fig-label {
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+.fin-fig-value {
+  font-size: 19px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.fin-estimate {
+  padding: 12px 14px;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1.5px var(--fin-warn);
+  background: var(--app-card);
+}
+.fin-estimate .fin-op-row:last-child {
+  border-bottom: 0;
+}
+
+/* A small table: a date or a name, then figures. */
+.fin-table {
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+}
+.fin-tr {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px 0;
+  border-bottom: 0.5px solid var(--app-hairline);
+}
+.fin-tr > span:not(:first-child) {
+  text-align: right;
+}
+.fin-th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-label-2);
+}
+
+/* A day. */
+.fin-day-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.fin-day-title {
+  font-size: 17px;
+  font-weight: 700;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fin-day-flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+.fin-day-flow b {
+  color: var(--fin-ink);
+}
+.fin-day-flow b[data-tone='bad'] {
+  color: var(--fin-bad);
+}
+.fin-day-lines {
+  margin-top: 8px;
+}
+.fin-day-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 0;
+  font-size: 14px;
+}
+.fin-day-note {
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.fin-day-ops {
+  margin-top: 8px;
+  border-top: 0.5px solid var(--app-hairline);
+}
+.fin-quiet {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--fin-track);
+  color: var(--app-label-2);
+  font-size: 13px;
+}
+
+/* Expenses: the filters and the total. */
+.fin-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.fin-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0 4px;
+  font-size: 15px;
+}
+.fin-total b {
+  font-size: 19px;
+}
+
+/* The counts and the changes. */
+.fin-count,
+.fin-change {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 0.5px solid var(--app-hairline);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.fin-count {
+  cursor: pointer;
+  min-height: 44px;
+}
+.fin-count:last-child,
+.fin-change:last-child {
+  border-bottom: 0;
+}
+.fin-count-head,
+.fin-change-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.fin-count-figs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+.fin-count-figs b {
+  color: var(--fin-ink);
+}
+.fin-count-figs b[data-tone='bad'] {
+  color: var(--fin-bad);
+}
+.fin-count-figs b[data-tone='warn'] {
+  color: var(--fin-warn);
+}
+.fin-change-what {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* The operation's sheet. */
+.fin-op-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fin-op-amount {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.fin-op-amount small {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--app-label-2);
+}
+.fin-op-type {
+  font-size: 15px;
+  color: var(--app-label-2);
+}
+.fin-proposal {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--app-card);
+  box-shadow: inset 0 0 0 1.5px var(--fin-warn);
+}
+.fin-facts {
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: var(--app-card);
+  padding: 2px 14px;
+}
+.fin-fact {
+  display: grid;
+  grid-template-columns: minmax(96px, 2fr) minmax(0, 3fr);
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 0.5px solid var(--app-hairline);
+  font-size: 15px;
+}
+.fin-fact:last-child {
+  border-bottom: 0;
+}
+.fin-fact.tap {
+  cursor: pointer;
+}
+.fin-fact-label {
+  color: var(--app-label-2);
+}
+.fin-fact-value {
+  text-align: right;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.fin-link {
+  color: var(--mantine-color-cobalt-7);
+  font-weight: 600;
+}
+.fin-source[data-tone='warn'],
+.fin-receipt[data-tone='warn'] {
+  color: var(--fin-warn);
+  font-weight: 600;
+}
+.fin-receipt[data-tone='good'] {
+  color: var(--fin-good);
+}
+.fin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.fin-actions > * {
+  flex: 1 1 140px;
+}
+.fin-pick {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--app-card);
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+.fin-pick[data-active='true'] {
+  box-shadow: inset 0 0 0 1.5px var(--mantine-color-text);
+}
+.fin-link-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fin-more {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--mantine-color-cobalt-7);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fin-text textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 14px;
+}
