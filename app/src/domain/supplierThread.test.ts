@@ -108,3 +108,78 @@ describe('the words', () => {
     expect(vinIn('ACCOUNT NO: 12345678901234567')).toBeUndefined();
   });
 });
+
+describe('v1.94: the talk around a price (the garage’s chats 18/12; every car, VIN and word made up)', () => {
+  it('the kind our short question asks is their next price’s — and only that one; «YES» is about the message it quoted', () => {
+    const rA = we(0, reqA);
+    const which = we(5, 'Aftermarket?');
+    const price = they(7, '375');
+    const more = they(9, '400');
+    const th = readThreads([rA, which, price, more], asks, jobs);
+    expect([th.get(which.id)!.kind, th.get(price.id)!.kind, th.get(more.id)!.kind]).toEqual(['aftermarket', 'aftermarket', undefined]);
+    expect([th.get(price.id)!.ask, th.get(more.id)!.ask]).toEqual(['a', 'a']);
+    const ofText = (text: string) => readThreads([rA, we(5, text)], asks, jobs).get(`true_c@c.us_W${n}`)!.kind;
+    expect(ofText('CAN YOU CHECK USED ORIGINAL ?')).toBe('used');
+    expect(ofText('Original available right ?')).toBe('oem');
+    // a remark, a price, both kinds — no question of a kind
+    expect(ofText('Same price like new original one')).toBeUndefined();
+    expect(ofText('Original 240 ?')).toBeUndefined();
+    expect(ofText('Original or aftermarket?')).toBeUndefined();
+    // «Original right ?» quoting their price: the «YES» after it is about that price
+    const offer = they(10, '240+tax');
+    const sure = we(11, 'Original right ?', key(offer.id));
+    const yes = they(12, 'YES');
+    const t2 = readThreads([rA, offer, sure, yes], asks, jobs);
+    expect([t2.get(yes.id)!.kind, t2.get(yes.id)!.kindMsg]).toEqual(['oem', key(offer.id).id]);
+  });
+
+  it('their answer right after our request, or quoting it, is `direct`; after our other words it is not', () => {
+    const rA = we(0, reqA);
+    const no = they(4, 'No');
+    expect(readThreads([rA, no], asks, jobs).get(no.id)!.direct).toBe(true);
+    const nudge = we(3, 'Brother ?');
+    expect(readThreads([rA, nudge, no], asks, jobs).get(no.id)!.direct).toBeUndefined();
+    const quoting = they(6, 'No', key(rA.id));
+    expect(readThreads([rA, nudge, quoting], asks, jobs).get(quoting.id)!.direct).toBe(true);
+  });
+
+  it('a car back again: its VIN goes to the visit whose lines the message names, else to the one asked last', () => {
+    const again: ThreadJob = { orderId: 'A2', vin: VIN_A, make: 'Toyota', model: 'Corolla', lines: [{ id: 'mount', name: 'ENGINE MOUNT', open: true }] };
+    const reqA2 = `*Toyota Corolla 2018*\nVIN: ${VIN_A}\n\n1. ENGINE MOUNT\n\nPrice and availability, please: original / aftermarket?`;
+    const asks2: ThreadAsk[] = [...asks, { id: 'a2', orderId: 'A2', at: T0 + 100 * M, text: reqA2, items: ['mount'] }];
+    const jobs2 = [...jobs, again];
+    const late = 5 * 24 * 60;
+    const of = (text: string) => {
+      const m = they(late, text);
+      return readThreads([m], asks2, jobs2).get(m.id)!.ask;
+    };
+    expect(of(`VIN: ${VIN_A}\n1. RADIATOR CAP 20`)).toBe('a');
+    expect(of(`VIN: ${VIN_A}\n1. ENGINE MOUNT 150`)).toBe('a2');
+    expect(of(`VIN: ${VIN_A}`)).toBe('a2');
+  });
+
+  it('a link’s code is not a VIN; a shop’s autoreply right after our words does not end the talk', () => {
+    expect(vinIn('X7KZ2MN4PL8RT5WAB')).toBe('X7KZ2MN4PL8RT5WAB');
+    expect(vinIn('Our location: https://maps.app.goo.gl/X7KZ2MN4PL8RT5WAB')).toBeUndefined();
+    expect(vinIn('www.example.com/X7KZ2MN4PL8RT5WAB')).toBeUndefined();
+    const rA = we(0, reqA);
+    const nudge = we(30, 'Brother ?');
+    const auto = they(30.5, 'Thank you for contacting us! We have brake pads, filters, batteries for all cars');
+    const no = they(33, 'no');
+    expect(readThreads([rA, nudge, auto, no], asks, jobs).get(no.id)!.ask).toBe('a');
+    // the same words later than two minutes are a talk of their own
+    const later = they(36, 'Thank you for contacting us! We have brake pads, filters, batteries for all cars');
+    expect(readThreads([rA, nudge, later, they(38, 'no')], asks, jobs).get(`false_c@c.us_S${n}`)!.ask).toBeUndefined();
+  });
+
+  it('asked by hand: the lines in the order our words list them; a line within another named one is not meant', () => {
+    const list = we(0, `Lexus RX 2016\nVIN ${VIN_C}\n\n1. FRONT BRAKE DISCS\n2. FRONT BRAKE PADS`);
+    expect(readThreads([list], asks, jobs).get(list.id)!.chat?.items).toEqual(['disc', 'pads']);
+    const water: ThreadJob = { orderId: 'E', vin: VIN_GONE, make: 'Mercedes', model: 'C200', lines: [{ id: 'coolant', name: 'COOLANT 4LTR', open: true }, { id: 'tank', name: 'COOLANT TANK', open: true }] };
+    const reqE = `*Mercedes C200 2012*\nVIN: ${VIN_GONE}\n\n1. COOLANT 4LTR\n2. COOLANT TANK\n\nPrice and availability, please: original / aftermarket?`;
+    const asksE: ThreadAsk[] = [{ id: 'e', orderId: 'E', at: T0, text: reqE, items: ['coolant', 'tank'] }];
+    const which = we(10, 'Coolant reservoir tank how much');
+    const th = readThreads([we(0, reqE), which], asksE, [water]);
+    expect([th.get(which.id)!.ask, th.get(which.id)!.focus]).toEqual(['e', ['tank']]);
+  });
+});

@@ -371,6 +371,25 @@ describe('suppliers', () => {
     expect((await db.orders.get(o.id))!.asks![0].replies?.map((x) => x.lines)).toEqual([2, 0]);
   });
 
+  it('v1.94: «YES» to our «Pads original ?» — the kind of his price for the pads only', async () => {
+    const { o } = await job();
+    const pads = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Brake pads front', unitPriceFils: 0 });
+    const filter = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Oil filter', qty: 2, unitPriceFils: 0 });
+    const supId = (await db.suppliers.add({ id: uid(), name: 'Noor Parts', phone: '+971507776655' } as never)) as string;
+    await recordLinkAsk(o.id, supId, [pads, filter], '*Toyota Hiace*\n\n1. BRAKE PADS FRONT\n2. OIL FILTER × 2');
+    const at = Date.now() + 5000;
+    const chat = '55512345678901@lid';
+    chatMsgs[chat] = [
+      { id: `false_${chat}_R1`, chat, t: at, me: false, type: 'chat', text: '1. BRAKE PADS FRONT  180\n2. OIL FILTER  25x2', ack: 0 },
+      { id: `true_${chat}_W1`, chat, t: at + 1000, me: true, type: 'chat', text: 'Pads original ?', ack: 3 },
+      { id: `false_${chat}_R2`, chat, t: at + 2000, me: false, type: 'chat', text: 'YES', ack: 0 },
+    ];
+    await loadChats(true);
+    await readReplies();
+    expect((await db.items.get(pads.id))!.offers?.map((x) => [x.kind, x.costFils, !!x.unsure])).toEqual([['oem', 18000, false]]);
+    expect((await db.items.get(filter.id))!.offers?.map((x) => [x.costFils, !!x.unsure])).toEqual([[2500, true]]);
+  });
+
   it('audit 27/11: a supplier’s voice answer — heard by the AI, read by the rules, its prices marked as the AI’s', async () => {
     const { o } = await job();
     const pads = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Brake pads front', unitPriceFils: 0 });

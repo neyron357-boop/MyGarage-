@@ -8,7 +8,7 @@ import { db, uid, whereAnyOf } from '../db/db';
 import { nowIso } from '../domain/dates';
 import { itemTitle, lineName } from '../domain/items';
 import { withMarkup } from '../domain/money';
-import { kindOnly, netUnit, numbersSaid, parseReply, type AskLine, type ParsedReply } from '../domain/supplierReply';
+import { kindOnly, netUnit, numbersSaid, parseReply, saysPrice, type AskLine, type ParsedReply } from '../domain/supplierReply';
 import { focusIndexes, namesLine, readThreads, type Thread, type ThreadJob } from '../domain/supplierThread';
 import { aiPictureText, aiReadReply, aiVoiceText, type AiReply } from './ai';
 import { kindOf, msgKey, type WaMessage } from '../domain/whatsapp';
@@ -660,16 +660,23 @@ async function answer(
   const { lines, car } = await linesOf({ order, ask: x.ask });
   const v = await db.vehicles.get(order.vehicleId);
   const focus = focusIndexes(th, x.ask.items);
-  let parsed: ParsedReply & { ai?: true } = parseReply(m.text, lines, { make: v?.make, focus });
+  // v1.94: and what the chat says around it — their «no» right after the request, the kind our question asked, our own words
+  let parsed: ParsedReply & { ai?: true } = parseReply(m.text, lines, { make: v?.make, focus, direct: th?.direct, kind: th?.kind, sent: x.ask.text });
   // A list longer than this request: another request's answer.
   if (parsed.other) return undefined;
+  // v1.94: a kind alone is about the lines the talk was about («Ball joint original ?» — «ORIGINAL»)
+  if (focus?.length) parsed = { ...parsed, focus };
+  // …and to the prices of the message our question quoted («Original right ?» on «cvt coming 60+tax» — «yes»)
+  if (th?.kindMsg) parsed = { ...parsed, kindMsg: th.kindMsg };
   if (o.heard) {
     parsed = { ...parsed, ai: true };
     // A voice message with only «no have» in it and no line named (the card machine, the account): not about the parts.
     if (parsed.lines.length && parsed.lines.every((l) => l.offers.every((of) => of.na)) && !lines.some((l) => namesLine(m.text, l.name))) parsed = { ...parsed, lines: [] };
   }
   // The app's own rules placed nothing and there are digits in it (v0.86): the AI reads it — with the talk before it.
-  if (!parsed.lines.length && !o.heard && /\d/.test(m.text)) parsed = (await aiRead(m, lines, car, focus, o.context)) ?? parsed;
+  // v1.94: only digits that may be a price (not a time, a phone, «1 inner», bank details — read in the garage's chats 18/12:
+  // 79 such questions in three weeks, a third of them about nothing)
+  if (!parsed.lines.length && !o.heard && saysPrice(m.text)) parsed = (await aiRead(m, lines, car, focus, o.context)) ?? parsed;
   // Asked by hand: kept on the job only for an answer that gives something.
   if (!stored && !parsed.lines.length) return undefined;
   // v1.81: the chats are read a few at once — what goes onto the jobs, one at a time (two suppliers answering the same job at the
@@ -774,7 +781,8 @@ async function applyReply(orderId: string, askId: string, m: Said, parsed: Parse
   if (!order || !ask || readAlready(ask, m)) return 0;
   const items = (await db.items.bulkGet(ask.items)).filter((i): i is OrderItem => !!i);
   const ai = !!parsed.ai;
-  const kind = parsed.lines.length ? undefined : kindOnly(m.text);
+  // (v1.94: or «YES» to our «Original?» — `kindAll` of a message that placed nothing)
+  const kind = parsed.lines.length ? undefined : (parsed.kindAll ?? kindOnly(m.text));
   // When each earlier answer on this job was said (an offer older than this message may be replaced by it).
   const said = new Map((order.asks ?? []).flatMap((a) => (a.replies ?? []).map((r) => [r.id, Date.parse(r.at)] as const)));
   let priced = 0;
@@ -788,7 +796,8 @@ async function applyReply(orderId: string, askId: string, m: Said, parsed: Parse
     const before = JSON.stringify(offers);
     const mine = (o: PartOffer) => o.supplierId === ask.supplierId && !!o.msg && (ask.replies ?? []).some((r) => r.id === o.msg);
     // «original» on its own: the kind of what this supplier said last without one.
-    if (kind) offers = offers.map((o) => (mine(o) && o.unsure ? { ...o, kind, unsure: undefined } : o));
+    const asked = (o: PartOffer) => !parsed.kindMsg || (!!o.msg && msgKey(o.msg) === msgKey(parsed.kindMsg));
+    if (kind && (!parsed.focus || parsed.focus.includes(n))) offers = offers.map((o) => (mine(o) && o.unsure && asked(o) ? { ...o, kind, unsure: undefined } : o));
     const line = parsed.lines.find((l) => l.index === n);
     // «na» to the whole request: only for the parts this supplier has not answered.
     if (line && !(parsed.naAll && offers.some(mine))) {

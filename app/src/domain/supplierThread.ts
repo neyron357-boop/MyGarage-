@@ -1,4 +1,5 @@
-import { brandWord } from './supplierReply';
+import { PART_WORDS, partWordsIn, partWordsOf } from './partWords';
+import { brandWord, kindOfWord, saysPrice, type OfferKind } from './supplierReply';
 import { msgKey } from './whatsapp';
 
 /*
@@ -62,6 +63,18 @@ export interface Thread {
   chat?: { orderId: string; items: string[]; msg: string; at: number; text: string };
   /** The lines our last words in the thread were about (item ids). */
   focus?: string[];
+  /**
+   * v1.94: the kind our last words asked about («Aftermarket», «Original available right ?», «CAN YOU CHECK USED»): a price
+   * after them without a kind of its own is that kind.
+   */
+  kind?: OfferKind;
+  /** v1.94: the message our kind question quoted («Original right ?» on a price): a «yes» is about its prices only. */
+  kindMsg?: string;
+  /**
+   * v1.94: their answer right after our request (it quotes the request, or nothing of ours but photos came between): a bare
+   * «no» to it is «not available» (read in the garage's chats 18/12: 16 such «no» were put nowhere).
+   */
+  direct?: true;
   /** Why (for the tests and the log): the request, a quote, a VIN or the car, the parts named, the talk before it. */
   why: 'request' | 'quote' | 'car' | 'parts' | 'before' | 'other' | 'none';
 }
@@ -82,7 +95,8 @@ const norm = (s: string) => clean(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 const VIN_RE = /\b([A-HJ-NPR-Z0-9]{17})\b/;
 export const vinIn = (s: string): string | undefined => {
-  const m = VIN_RE.exec(clean(s));
+  // (v1.94: not a link's code — a shop's autoreply with its maps link was read as another car's VIN)
+  const m = VIN_RE.exec(clean(s.replace(/\b(?:https?:\/\/|www\.)\S+|\S+\.(?:com|gl|ae|net|org)\/\S*/gi, ' ')));
   // a VIN has letters and digits both (a long number is a phone or an account)
   return m && /[A-Z]/.test(m[1]) && /\d/.test(m[1]) ? m[1] : undefined;
 };
@@ -93,31 +107,13 @@ const NOT_PART = new Set(
     ' ',
   ),
 );
-/** Short forms the garage's suppliers write («FR SHOCK», «RR BRAKE PAD»). */
-const SHORT: Record<string, string> = { FR: 'FRONT', FRT: 'FRONT', RR: 'REAR', LH: 'LEFT', RH: 'RIGHT', BRK: 'BRAKE', PADS: 'PAD', BUSHING: 'BUSH', BUSHES: 'BUSH', BEARINGS: 'BEARING', ABSORBERS: 'ABSORBER', SHOCKS: 'SHOCK' };
-const word = (w: string) => {
-  const s = SHORT[w] ?? w;
-  return s.length > 4 && s.endsWith('S') && !s.endsWith('SS') ? s.slice(0, -1) : s;
-};
-const wordsOf = (s: string) => norm(s).split(' ').filter(Boolean).map(word);
-
-/**
- * The words that name a part (a dictionary of what the garage's suppliers are asked for, its parts' head words): a
- * message with one of them not on a request is about something else.
- */
-const PART_WORDS = new Set(
-  (
-    'ABSORBER ACTUATOR ALTERNATOR ARM AXLE BALL BATTERY BEARING BELT BLADE BLOWER BOLT BONNET BOOSTER BOOT BOTTLE BRAKE BULB BUMPER BUSH CABLE CALIPER CAMSHAFT CAP CARBURETOR CARTRIDGE CATALYTIC CHAIN CLAMP CLIP CLUTCH COIL COMPRESSOR CONDENSER COOLANT COOLER COVER CRANKSHAFT CYLINDER DIFFERENTIAL DISC DISK DRUM EVAPORATOR EXPANSION FAN FENDER FILTER FLUID FLYWHEEL FUSE GASKET GEAR GEARBOX GLASS GREASE GRILLE HANDLE HEADLIGHT HEATER HORN HOSE HUB IGNITION INJECTOR JOINT KNUCKLE LAMP LIGHT LINK MANIFOLD MIRROR MOTOR MOUNT MOUNTING MUFFLER NUT OIL PAD PAN PIPE PISTON PLATE PLUG PULLEY PUMP RACK RADIATOR RELAY RESERVOIR RING RIM ROD ROTOR SEAL SENSOR SHAFT SHOCK SILICON SILICONE SPRING STABILIZER STARTER STRUT SWITCH TANK THERMOSTAT THROTTLE TIE TYRE TIRE TURBO VALVE WASHER WIPER'
-  ).split(' '),
-);
+const wordsOf = partWordsOf;
 
 /** Part words that say what a part is for, not what it is: alone they name no line («gear oil» is not «TRANSMISSION OIL COOLER»). */
 const GENERIC = new Set('OIL GEAR GEARBOX BRAKE ENGINE STEERING WHEEL TRANSMISSION POWER AIR FUEL WATER AXLE RADIATOR DOOR TIMING SPARK IGNITION EXHAUST'.split(' '));
 
 /** The part words of a message (a request's own echo is matched against its lines before this is asked). */
-export function partWordsIn(text: string): string[] {
-  return [...new Set(wordsOf(text).filter((w) => PART_WORDS.has(w) || PART_WORDS.has(w.replace(/S$/, ''))))];
-}
+export { partWordsIn };
 
 /** A line's words that say what it is: no place, kind or quantity, no number, no maker («GEAR OIL NISSAN NS-3», «KYB»). */
 function lineWords(name: string): string[] {
@@ -220,7 +216,35 @@ export function readThreads(msgs: ThreadMsg[], asks: ThreadAsk[], jobs: ThreadJo
   const named = (text: string, orderId: string, among?: string[]) => {
     const job = jobOf.get(orderId);
     if (!job) return [];
-    return job.lines.filter((l) => (among ? among.includes(l.id) : l.open) && namesLine(text, l.name)).map((l) => l.id);
+    const said = near(wordsOf(text).filter((w) => w.length >= 3));
+    const hits = job.lines
+      .filter((l) => (among ? among.includes(l.id) : l.open) && namesLine(text, l.name))
+      .map((l) => {
+        const lw = lineWords(l.name);
+        const w = new Set(lw.filter(said));
+        return { id: l.id, w, cov: w.size / Math.max(1, lw.length) };
+      });
+    // v1.94: a line whose named words another named line has too, and more of them — or as many, of fewer words of its
+    // own — is not what is meant («Shock Mounts ?» — the mounts, not the shock absorbers; «Coolant reservoir tank» — the
+    // tank, not the coolant; «gear filter, gear oil» — not the oil pan's gear gasket)
+    const under = (x: (typeof hits)[number], y: (typeof hits)[number]) =>
+      y !== x && [...x.w].every((w) => y.w.has(w)) && (y.w.size > x.w.size || (y.w.size === x.w.size && y.cov > x.cov));
+    return hits.filter((x) => !hits.some((y) => under(x, y))).map((x) => x.id);
+  };
+
+  /**
+   * v1.94: the lines of our words in the order our words list them (a supplier numbers his answer by our list: until v1.94 the
+   * job's own order — «1. FRONT BRAKE PADS» went on the rear pads).
+   */
+  const inOrder = (text: string, ids: string[], orderId: string) => {
+    const job = jobOf.get(orderId);
+    const rows = text.split('\n');
+    const at = (id: string) => {
+      const name = job?.lines.find((l) => l.id === id)?.name ?? '';
+      const k = rows.findIndex((r) => namesLine(r, name));
+      return k < 0 ? rows.length : k;
+    };
+    return ids.map((id, k) => ({ id, k, at: at(id) })).sort((x, y) => x.at - y.at || x.k - y.k).map((x) => x.id);
   };
 
   const linesOf = (orderId: string, ids: string[]) => ids.map((id) => jobOf.get(orderId)?.lines.find((l) => l.id === id)).filter((l): l is ThreadLine => !!l);
@@ -249,9 +273,18 @@ export function readThreads(msgs: ThreadMsg[], asks: ThreadAsk[], jobs: ThreadJo
     const vin = vinIn(text);
     let car: ThreadJob | undefined;
     if (vin) {
-      car = jobs.find((j) => j.vin && j.vin.toUpperCase() === vin);
+      const same = jobs.filter((j) => j.vin && j.vin.toUpperCase() === vin);
       // A VIN of no open job: another car — not one of these requests.
-      if (!car) return NOWHERE('other');
+      if (!same.length) return NOWHERE('other');
+      // v1.94: a car back again has a job a visit (read in the garage's chats: a Lancer's answers went to its older job, and
+      // from there nowhere): the thread's own job; else the one whose lines the message names most; else the one asked last.
+      const asked = (j: ThreadJob) =>
+        Math.max(asksOf(j.orderId, m.t)[0]?.at ?? 0, [...said].reverse().find((x) => x.th.chat?.orderId === j.orderId)?.at ?? 0);
+      car =
+        same.find((j) => j.orderId === jobOfThread(base)) ??
+        same
+          .map((j) => ({ j, n: named(text, j.orderId, j.lines.map((l) => l.id)).length, at: asked(j) }))
+          .sort((x, y) => y.n - x.n || y.at - x.at)[0].j;
     } else {
       const cars = jobs.filter((j) => namesCar(text, j));
       if (cars.length === 1) car = cars[0];
@@ -269,7 +302,7 @@ export function readThreads(msgs: ThreadMsg[], asks: ThreadAsk[], jobs: ThreadJo
         return { ask: has.id, why: 'car', focus: m.me && on.length < has.items.length ? on : undefined };
       }
       const lines = named(text, car.orderId);
-      if (m.me) return lines.length ? { chat: { orderId: car.orderId, items: lines, msg: m.id, at: m.t, text: text.slice(0, 400) }, why: 'car' } : NOWHERE('car');
+      if (m.me) return lines.length ? { chat: { orderId: car.orderId, items: inOrder(text, lines, car.orderId), msg: m.id, at: m.t, text: text.slice(0, 400) }, why: 'car' } : NOWHERE('car');
       // Theirs about that car: what was asked by hand for it in this chat; the car alone — its latest request.
       const hand = [...said].reverse().find((x) => x.th.chat?.orderId === car!.orderId)?.th;
       if (hand && (lines.length ? lines.some((id) => hand.chat!.items.includes(id)) : !words.length)) return { ...hand, why: 'car', focus: undefined };
@@ -281,7 +314,12 @@ export function readThreads(msgs: ThreadMsg[], asks: ThreadAsk[], jobs: ThreadJo
     if (!words.length || (quote && !m.me && base)) return base ?? NOWHERE('none');
     const items = itemsOf(base);
     const own = baseJob ? linesOf(baseJob, items) : [];
-    if (own.length && !offLines(text, own.map((l) => l.name)).length) {
+    // v1.94: a request asked by hand had our own words too (a part the job has no line of — «Tyre bolts and nuts»): their
+    // echo of it is still this thread
+    // v1.94: our words naming none of the thread's lines but another line of its job («check front wheel bearing plz» in
+    // the rear bearing's thread) — that line's talk, not this one's
+    const elsewhere = m.me && !!baseJob && !named(text, baseJob, items).length && named(text, baseJob).some((id) => !items.includes(id));
+    if (own.length && !elsewhere && !offLines(text, [...own.map((l) => l.name), ...(base?.chat ? [base.chat.text] : [])]).length) {
       if (!m.me) return base!;
       // Our words say which of the thread's lines the talk is about now.
       const mine = named(text, baseJob!, items);
@@ -298,7 +336,7 @@ export function readThreads(msgs: ThreadMsg[], asks: ThreadAsk[], jobs: ThreadJo
             const on = more.filter((id) => kept.items.includes(id));
             return { ask: kept.id, why: 'parts', focus: on.length < kept.items.length ? on : undefined };
           }
-          return { chat: { orderId: baseJob, items: more, msg: m.id, at: m.t, text: text.slice(0, 400) }, why: 'parts' };
+          return { chat: { orderId: baseJob, items: inOrder(text, more, baseJob), msg: m.id, at: m.t, text: text.slice(0, 400) }, why: 'parts' };
         }
       }
       return otherAsk(m, base, false) ?? NOWHERE('parts');
@@ -308,24 +346,75 @@ export function readThreads(msgs: ThreadMsg[], asks: ThreadAsk[], jobs: ThreadJo
   };
 
 
+  /** Our last words (a text, not a photo): their thread, and whether they were the request itself. */
+  let lastMine: { th: Thread; request: boolean } | undefined;
+  let lastMineAt = 0;
+  const sameThread = (a: Thread, b: Thread) => (a.ask ? a.ask === b.ask : !!a.chat && a.chat.msg === b.chat?.msg);
   for (const m of list) {
     if (current && m.t - currentAt > QUIET_MS) current = undefined;
-    let th: Thread | undefined;
+    let th: Thread;
     const request = m.me ? requestOf(m) : undefined;
+    const text = (m.text ?? '').trim();
     if (request) th = { ask: request.id, why: 'request' };
     else {
       const q = quoted(m);
       const base: Thread | undefined = q ? { ...q, why: 'quote' } : current ? { ...current, why: current.why === 'none' ? 'none' : 'before' } : undefined;
       th = about(m, base, !!q);
+      if (!m.me) {
+        const { direct: _was, ...rest } = th;
+        th = rest;
+        if (th.ask || th.chat) {
+          const qid = m.quote?.id;
+          const qth = qid ? (byKey.get(msgKey(qid)) ?? byKey.get(qid)) : undefined;
+          const quotesRequest = m.quote
+            ? qth
+              ? qth.why === 'request' || (!!qth.chat && msgKey(qth.chat.msg) === msgKey(qid ?? ''))
+              : !!q?.ask && q.why === 'quote'
+            : false;
+          if (quotesRequest || (!m.quote && lastMine?.request && sameThread(lastMine.th, th))) th = { ...th, direct: true };
+          // v1.94: their answer quoting words that name one line of the thread («80 PLUS TAX AFM» quoting «NO 50 HOSE»): that line
+          const job = jobOfThread(th);
+          const items = itemsOf(th);
+          const qn = m.quote?.text && job ? named(m.quote.text, job, items) : [];
+          if (!th.focus && qn.length === 1 && items.length > 1) th = { ...th, focus: qn };
+        }
+      }
+    }
+    if (m.me && text) {
+      const { direct: _d, kind: _k, kindMsg: _q, ...rest } = th;
+      const kind = askedKind(text);
+      th = kind ? { ...rest, kind, ...(m.quote?.id ? { kindMsg: m.quote.id } : {}) } : rest;
+      lastMine = { th, request: !!request || (!!th.chat && th.chat.msg === m.id) };
+      lastMineAt = m.t;
     }
     out.set(m.id, th);
     byKey.set(msgKey(m.id), th);
     byKey.set(m.id, th);
     if ((m.text ?? '').trim()) said.push({ at: m.t, text: m.text ?? '', th });
-    current = th;
+    // (the kind our question asked is their next price's, not every price after it)
+    const next = !m.me && th.kind && saysPrice(text) ? (({ kind: _k, kindMsg: _q, ...rest }) => rest)(th) : th;
+    // v1.94: their message about nothing of ours within two minutes of our words (a shop's autoreply: its address, its
+    // catalogue — read in the garage's chats, the «no» after it was put nowhere) does not end the talk before it
+    const autoreply = !m.me && !th.ask && !th.chat && (th.why === 'other' || th.why === 'parts') && !!lastMineAt && m.t - lastMineAt < 2 * 60_000;
+    if (!autoreply) current = next;
     currentAt = m.t;
   }
   return out;
+}
+
+/**
+ * The kind our short words ask about («Aftermarket», «Original available right ?», «CAN YOU CHECK USED ORIGINAL ?» — used):
+ * one kind said (used wins: a used original is a used part), no price in them.
+ */
+function askedKind(text: string): OfferKind | undefined {
+  const ws = norm(text).split(' ').filter(Boolean);
+  if (!ws.length || ws.length > 8 || /\d{2,}/.test(text)) return undefined;
+  // a question or a request — «Original?», «Can you check used», «Aftermarket» — not a remark («Same price like new original one»)
+  if (!/\?/.test(text) && ws.length > 2 && !/^(CAN|COULD|CHECK|PLS|PLEASE|PLZ|NEED|WANT|ANY|DO|IS|ARE|HAVE|GIVE|SEND|BRING)$/.test(ws[0])) return undefined;
+  if (ws.includes('NEW') || ws.includes('SAME')) return undefined;
+  const kinds = new Set(ws.map((w) => kindOfWord(w)).filter((k): k is OfferKind => !!k));
+  if (kinds.has('used')) return 'used';
+  return kinds.size === 1 ? [...kinds][0] : undefined;
 }
 
 /** The request lines' places a thread's focus is about (0 — the first line of the request). */
