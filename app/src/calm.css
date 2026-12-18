@@ -4011,6 +4011,36 @@ html.desk .line-step-pos {
   min-width: 30px;
   font-size: 13px;
 }
+/* Phones under 390: «Запчасть ‹ 11/12 › ⋯ ×» needs 307 pt, the header holds 304 at 360 and 264 at 320 (18/12: the × stood half past
+   the sheet's edge at 320, 3 pt into its margin at 360) — the arrows narrower, each with its 44-pt field still (styles.css «Touch
+   targets»: the field over the count between them, which takes no touch); the gaps between the tools as they were. */
+@media (max-width: 389px) {
+  html:not(.desk) .sheet-head-tools .line-step .sheet-head-tool.mantine-ActionIcon-root {
+    width: 28px;
+    min-width: 28px;
+  }
+  html:not(.desk) .sheet-head-tools .line-step .sheet-head-tool.mantine-ActionIcon-root::after,
+  html:not(.desk) .sheet-head-tools .line-step .sheet-head-tool.mantine-ActionIcon-root > .haptic-hit {
+    inset: -9px -8px;
+  }
+}
+/* …and under 360 (320, an iPhone SE): the count goes — «‹ ›» step on as they did; a screen reader still says «11/12». With it the
+   header would hold one-digit counts only («100/100» on a long job: 30 pt past). */
+@media (max-width: 359px) {
+  /* the arrows apart, their fields side by side, not over each other */
+  html:not(.desk) .sheet-head-tools .line-step {
+    gap: 12px;
+  }
+  html:not(.desk) .sheet-head-tools .line-step-pos {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-width: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
 /* The tiles under a job's lines (З6): their words never broken inside — «Поставщик / и» stood on a narrow phone (the line-items
    rework, 18/12): a step smaller as the tile narrows (12 → 9 px at 320 pt), whole. */
 html:not(.desk) .add-row.add-extras > .add-extra {

@@ -59,7 +59,25 @@ const scan = (page) =>
         return r.width > 0 && (r.right > Math.min(block.right, box.right - 8) + 0.5 || r.left < Math.max(block.left, box.left + 8) - 0.5);
       })
       .map((e) => (e.className && typeof e.className === 'string' ? e.className.split(' ')[0] : e.tagName));
-    return { h: Math.round(box.height), cut, out: [...new Set(out)].slice(0, 6) };
+    // the header: its title whole, its tools («‹ 3/7 ›», «⋯») and its × inside the sheet, none over another (18/12: at 320 the ×
+    // stood half past the sheet's edge)
+    const head = c.querySelector(':scope > .mantine-Modal-header');
+    const parts = head
+      ? [
+          head.querySelector('.mantine-Modal-title'),
+          ...head.querySelectorAll('.sheet-head-tools .sheet-head-tool, .sheet-head-tools .line-step-pos'),
+          head.querySelector('.mantine-Modal-close'),
+        ].filter((e) => e && e.getBoundingClientRect().width > 1 && getComputedStyle(e).visibility !== 'hidden')
+      : [];
+    const named = (e) => (e.matches('.mantine-Modal-title') ? 'title' : e.matches('.mantine-Modal-close') ? '×' : e.getAttribute('aria-label') || e.textContent.trim() || 'tool');
+    const rects = parts.map((e) => ({ e, r: e.getBoundingClientRect() })).sort((a, b) => a.r.left - b.r.left);
+    const headBad = [];
+    for (const { e, r } of rects) if (r.right > box.right - 8 + 0.5 || r.left < box.left + 8 - 0.5) headBad.push(named(e) + ' past the edge');
+    for (let i = 1; i < rects.length; i++) if (rects[i].r.left < rects[i - 1].r.right - 0.5) headBad.push(named(rects[i - 1].e) + ' under ' + named(rects[i].e));
+    const title = head?.querySelector('.mantine-Modal-title');
+    if (title && title.scrollWidth > title.clientWidth + 1) headBad.push('title cut');
+    out.push(...headBad.map((b) => 'HEAD ' + b));
+    return { h: Math.round(box.height), cut, out: [...new Set(out)].slice(0, 8) };
   });
 
 (async () => {
@@ -92,6 +110,9 @@ const scan = (page) =>
             complaint: 'x',
             arrivedNow: true,
           });
+          // ten lines before it: the card's «‹ 11/13 ›» in two digits, as wide as its header gets on a long job
+          for (const name of ['AIR FILTER', 'OIL FILTER', 'CABIN FILTER', 'FUEL FILTER', 'WIPER BLADE', 'HEAD LAMP BULB', 'DRIVE BELT', 'RADIATOR HOSE', 'ENGINE MOUNT', 'DOOR HANDLE'])
+            await addItem(o.id, { kind: 'part', block: 'A', titleEn: name });
           await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'SPARK PLUG', qty, costPriceFils: cost, unitPriceFils: price });
           await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'AIR FILTER' });
           return o.id;
