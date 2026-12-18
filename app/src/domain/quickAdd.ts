@@ -1,4 +1,5 @@
 import { lineName } from './items';
+import { countToken } from './sides';
 import type { Suggestion, Suggestions } from './linePrices';
 import { expandToken, indexText, matchToken, normalizeText, tokenize } from './search';
 
@@ -226,4 +227,50 @@ function scoreMatches(set: Suggestions, query: string): { title: string; score: 
     out.push({ title, score: begins * 1_000_000 + (s.price > 0 ? NEAR[s.from] * 10_000 : 0) + Math.min(s.uses, 9_999) });
   }
   return out;
+}
+
+/* ---------- What a typed line adds (the line-items rework, 18/12/2026) ---------- */
+
+/*
+ * The manager types a line as the mechanic says it — «FRONT SHOCK ABSORBER LEFT & RIGHT × 2», «SPARK PLUG x4», «GEAR OIL -- 450».
+ * What it adds: the name without the count written in it (the count is the line's quantity, said once beside it — domain/sides.ts
+ * `countToken`), the price after «--» (`typedPrice`). Pure.
+ */
+export interface TypedLine {
+  /** The name, its count and its price taken out (as typed otherwise — `lineName` makes it the line's). */
+  name: string;
+  /** The count written in it («× 2», «X4», «3 PCS»): none — not said. */
+  count?: number;
+  priceFils?: number;
+}
+
+export function readTyped(text: string): TypedLine {
+  const said = typedPrice(text.trim());
+  const c = countToken(said.name);
+  return { name: c.name, ...(c.count !== undefined ? { count: c.count } : {}), ...(said.priceFils ? { priceFils: said.priceFils } : {}) };
+}
+
+/**
+ * A list pasted at once (from a chat, a note, a supplier's message): a line each, its numbering or bullet off («1.», «2)», «-», «•»),
+ * empty lines and single letters dropped, at most 40. Each read as typed.
+ */
+export function pastedLines(text: string): TypedLine[] {
+  return text
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^\s*(?:[-–—•*·]+|\(?\d{1,2}\s*[.)\]:-])\s*/, '').trim())
+    .filter((l) => l.length > 1)
+    .slice(0, 40)
+    .map(readTyped)
+    .filter((l) => l.name.length > 1);
+}
+
+/** The job templates whose name holds every word typed (from a word's start, either of its languages, through the dictionary). */
+export function templateMatches<T extends { titleRu: string; titleEn: string }>(templates: T[], query: string): T[] {
+  const tokens = tokenize(query.trim());
+  if (!tokens.length) return [];
+  const terms = tokens.map((tk) => ({ tk, terms: expandToken(tk) }));
+  return templates.filter((tpl) => {
+    const x = indexText(`${tpl.titleRu} ${tpl.titleEn}`);
+    return terms.every(({ tk, terms }) => matchToken(tk, terms, x));
+  });
 }

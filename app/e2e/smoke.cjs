@@ -154,7 +154,8 @@ async function launchBrowser() {
     await front('.list-row').filter({ hasText: name }).first().locator('.price-add, .price-tap-row').click();
     const dlg = page.locator('.mantine-Modal-content.price-sheet');
     await dlg.waitFor();
-    if (cost !== undefined) await dlg.getByLabel('Закупка').fill(String(cost));
+    // the line-items rework (18/12): a service's cost is «Платим», as in its card
+    if (cost !== undefined) await dlg.getByLabel(/^(Закупка|Платим)/).fill(String(cost));
     if (price !== undefined) await dlg.getByLabel('Цена клиенту').fill(String(price));
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
     await dlg.waitFor({ state: 'detached' });
@@ -829,7 +830,7 @@ async function launchBrowser() {
     await page.locator('.list-row').filter({ hasText: 'CABIN FILTER' }).first().click();
     await dlg.getByLabel('Кол-во').fill('2');
     await dlg.getByLabel('Закупка за шт.').fill('20');
-    await dlg.getByLabel('Цена за шт.').fill('30');
+    await dlg.getByLabel('Цена клиенту за шт.').fill('30');
     await dlg.locator('[data-customer-part]').waitFor();
     if (await dlg.getByText('Заказано', { exact: true }).count()) throw new Error('v1.52.1: the buying states are still in the line’s card');
     // A photo on the line (the part): picked in the sheet, saved with it; any photo can be shared or saved.
@@ -862,7 +863,7 @@ async function launchBrowser() {
     // Added quickly, then its card (its name — a tap): the price and its VAT.
     await addLine('labor', 'RTA test fee');
     await front('.list-row').filter({ hasText: 'RTA TEST FEE' }).first().click();
-    await dlg.getByLabel('Цена', { exact: true }).fill('100');
+    await dlg.getByLabel(/^Цена клиенту/).fill('100');
     // v0.32: the line's money at a glance — what the customer pays, the VAT in it.
     await dlg.locator('.line-sum [data-sum="total"]').filter({ hasText: '105.00' }).filter({ hasText: 'VAT 5.00' }).waitFor();
     // v1.44: how VAT is counted — its pill, the three ways under it
@@ -1389,7 +1390,7 @@ async function launchBrowser() {
     await addLine('part', 'Spark plug');
     await front('.list-row').filter({ hasText: 'Spark plug' }).first().click();
     await dlg.getByLabel('Кол-во').fill('4');
-    await dlg.getByLabel('Цена за шт.').fill('30');
+    await dlg.getByLabel('Цена клиенту за шт.').fill('30');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
     await page.getByRole('button', { name: 'Клиенту · 252.00 AED' }).waitFor();
     await agree();
@@ -1596,7 +1597,9 @@ async function launchBrowser() {
     await labour.waitFor();
     await shot('34a-labour-by-itself');
     await labour.click();
-    await dlg.getByRole('button', { name: 'Удалить', exact: true }).click();
+    // the line-items rework (18/12): «В корзину» in the card's «⋯» (not a button beside its ×)
+    await dlg.locator('[data-line-more]').click();
+    await page.locator('[data-line-delete]').click();
     await labour.waitFor({ state: 'detached' });
     await front('.list-row').filter({ hasText: 'Headlight LH' }).first().click();
     await dlg.getByLabel('Номер').fill('81150-06B20');
@@ -1623,7 +1626,7 @@ async function launchBrowser() {
     // (v0.81: added quickly — its card is a service's: what we pay them is right there.)
     await addLine('service', 'Bumper paint');
     await front('.list-row').filter({ hasText: 'Bumper paint' }).first().click();
-    await dlg.getByLabel('Цена', { exact: true }).fill('500');
+    await dlg.getByLabel(/^Цена клиенту/).fill('500');
     await dlg.getByLabel('Платим').fill('300');
     await shot('34c-outside');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
@@ -2258,6 +2261,8 @@ async function launchBrowser() {
     // The tap after the hold did not take the chip off.
     if (!(await chip.count())) throw new Error('the hold took the supplier off the part');
     await line.locator('.mantine-Modal-close').click();
+    // the line-items rework (18/12): the supplier picked and not saved — × asks before it goes
+    await page.getByRole('dialog').filter({ hasText: 'Закрыть без сохранения?' }).getByRole('button', { name: 'Закрыть', exact: true }).click();
     await line.waitFor({ state: 'detached' });
   });
   await step('v0.48: the AI — a VIN fills the car, a part’s name put right; nothing else is looked up (v0.85: the AI’s search for a part’s number is gone); a diagram on the line outlined (v0.64)', async () => {
@@ -2323,8 +2328,12 @@ async function launchBrowser() {
       const yandex = await dlg.locator('a[aria-label="Найти в Яндексе"]').evaluateAll((as) => as.map((a) => [a.getAttribute('href'), a.getAttribute('target')]));
       if (JSON.stringify(yandex) !== JSON.stringify([['https://yandex.ru/search/?text=04465-12610', '_blank']])) throw new Error('Yandex: ' + JSON.stringify(yandex));
       await shot('38-ai-part');
-      // Closed without «Сохранить»: the number is not kept.
+      // Closed without «Сохранить»: the number is not kept — the card asks first (v1.95: what was typed is not lost to a ×), «Закрыть».
       await page.locator('.mantine-Modal-close').first().click();
+      const keepAsk = page.getByRole('dialog').filter({ hasText: 'Закрыть без сохранения?' });
+      await keepAsk.getByRole('button', { name: 'Закрыть', exact: true }).click();
+      // the question goes first — the card under it a moment later (both leave at once: «any dialog» would see two)
+      await keepAsk.waitFor({ state: 'detached' });
       await dlg.waitFor({ state: 'detached' });
       // A diagram on the line (added by hand — v0.59 `addDiagram`; the AI's are no more): on top of the sheet, outlined.
       const itemId = await page.evaluate(async (id) => {

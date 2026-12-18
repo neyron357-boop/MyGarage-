@@ -105,10 +105,15 @@ const linesOf = (page, id) =>
     check(order.indexOf('WHEEL ALIGNMENT') > order.indexOf('FRONT BRAKE PADS') && order[order.length - 1].startsWith('LABOUR'), `the services after the parts, the labour charge last (${order.join(' · ')})`);
     const alignMark = top('[data-follow="align"]').first();
     await alignMark.waitFor({ timeout: 5000 }).catch(() => {});
+    // (the line-items rework, 18/12: a short mark on the row — «к детали»; after which lines and why — its title and the card)
+    const why = (m) => m.evaluate((e) => e.closest('.app-set')?.getAttribute('title') ?? '');
     const alignText = (await alignMark.count()) ? await alignMark.innerText() : '';
-    check(/после TIE ROD END/.test(alignText), `the alignment says why: «${alignText}»`);
-    const skimText = (await top('[data-follow="skim"]').count()) ? await top('[data-follow="skim"]').first().innerText() : '';
-    check(/2 диска/.test(skimText) && /после FRONT BRAKE PADS/.test(skimText), `the skimming says how many and why: «${skimText}»`);
+    const alignWhy = (await alignMark.count()) ? await why(alignMark) : '';
+    check(/к детали/.test(alignText) && /после TIE ROD END/.test(alignWhy), `the alignment: a short mark, why in its title: «${alignText}» / «${alignWhy}»`);
+    const skimMark = top('[data-follow="skim"]').first();
+    const skimWhy = (await skimMark.count()) ? await why(skimMark) : '';
+    const skimRow = (await skimMark.count()) ? await skimMark.evaluate((e) => e.closest('.list-row')?.textContent ?? '') : '';
+    check(/2 ×|× 2/.test(skimRow) && /после FRONT BRAKE PADS/.test(skimWhy), `the skimming: how many on its row, why in its title: «${skimRow}» / «${skimWhy}»`);
     await alignMark.scrollIntoViewIfNeeded().catch(() => {});
     await page.screenshot({ path: path.join(OUT, 'phone-job.png') });
 

@@ -72,6 +72,27 @@
 html.kb .fb-fab {
   display: none;
 }
+/* Over a sheet the pencil steps aside (the line-items rework, 18/12/2026: it covered a line's discount): a narrow tab at the screen's
+   edge, in the sheet's margin — not over its fields; a tap does what it did. */
+body[data-sheet-up] .fb-fab {
+  width: 20px;
+  opacity: 0.55;
+}
+body[data-sheet-up] .fb-fab[data-side='right'] {
+  right: 0 !important;
+  border-radius: 12px 0 0 12px;
+}
+body[data-sheet-up] .fb-fab[data-side='left'] {
+  left: 0 !important;
+  border-radius: 0 12px 12px 0;
+}
+body[data-sheet-up] .fb-fab svg {
+  width: 13px;
+  height: 13px;
+}
+body[data-sheet-up] .fb-fab .fb-badge {
+  display: none;
+}
 
 /* Buttons of the tool: capsules, 44 pt at least. */
 .fb-btn {

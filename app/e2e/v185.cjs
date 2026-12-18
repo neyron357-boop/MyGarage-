@@ -110,7 +110,7 @@ const charge = (page, id) =>
       await sheet().waitFor();
       const type = async (words) => {
         await sheet().locator('.qa-field input').first().fill(words);
-        const row = sheet().locator('.qa-row').first();
+        const row = sheet().locator('.qa-target').first();
         await row.waitFor({ timeout: 5000 }).catch(async (e) => (await page.screenshot({ path: shotName('stuck') }), Promise.reject(e)));
         await press(row);
         await page.waitForTimeout(1300);

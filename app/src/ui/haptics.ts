@@ -204,6 +204,9 @@ const TAPPABLE = [
   'button.qa-kind',
   'button.qa-row',
   'button.qa-added-x',
+  // the line-items rework (18/12): the kind by the field, the count's − +
+  'button.qa-kind-pill',
+  'button.qa-qty-btn',
   'button.ask-row',
   'button.day-pill-input',
   'button.accent-swatch',

@@ -46,7 +46,7 @@ const COUNT: RegExp[] = [
 // «FOUR» alone is not a count («FOUR WHEEL DRIVE», v1.18.4, Б1): only with what there are four of.
 const FOUR = /\bALL\s+(?:4|FOUR)\b|\b(?:4|FOUR)\s*(?:WHEELS|TYRES|TIRES|SIDES|DOORS|PCS)\b|ВСЕ\s+4|ЧЕТЫРЕ\s+(?:КОЛЕС|ШИН|ДВЕР)/;
 /** Car makes whose models are «X» and a figure: the word after them is the model, not a count. */
-const X_MAKES = /\b(?:BMW|GEELY|CHERY|JETOUR|BAIC|HAVAL|EXEED|GAC|TESLA|MODEL)\s+[X×]\s*\d/;
+const X_MAKES = /\b(?:BMW|GEELY|CHERY|JETOUR|BAIC|HAVAL|EXEED|GAC|TESLA|MODEL|CHANGAN|JAC|DONGFENG|FOTON|SOUEAST|KAIYI|LIFAN|ZOTYE)\s+[X×]\s*\d/;
 
 /** How many of it the name asks for — none when it says nothing (or one). */
 export function nameCount(title: string): number | undefined {
@@ -61,6 +61,59 @@ export function nameCount(title: string): number | undefined {
     if (m) n = Math.max(n, Number(m[1]));
   }
   return n >= 2 && n <= 24 ? n : undefined;
+}
+
+/*
+ * A count written as a count (the line-items rework, 18/12/2026: «FRONT SHOCK ABSORBER LEFT & RIGHT × 2» said its quantity three
+ * times on the job — in its name, as «× 2» under it and as «×2 · по названию»). Only the marks that are nothing but a count: «× 2»,
+ * «X 4» (with a space — anywhere), «X4» glued (at the end or in brackets, not after a make whose models are «X»), «(X4)», «3 PCS»,
+ * «2PCS», «4 ШТ». Not a count to take out: the sides («LEFT & RIGHT» says which parts — it stays), «SET OF 4» (the set is what is
+ * sold), a model, an oil's grade, litres, volts, a size (5W-30, ATF 4L, 12V, 2.4L, 225/55 R17).
+ */
+const TOKENS: RegExp[] = [
+  /(^|[\s(])\(\s*[X×]\s*(\d{1,2})\s*\)(?=\s|$)/,
+  /(^|[\s(])[X×]\s+(\d{1,2})(?![\d.,/])/,
+  /(^|\s)[X×](\d{1,2})\s*$/,
+  /(^|[\s(])(\d{1,2})\s*(?:PCS|PC|PIECES|NOS|UNITS)\b\.?/,
+  // («\b» knows no Cyrillic letters: the word's end said by hand)
+  /(^|[^\dА-ЯЁ])(\d{1,2})\s*ШТ(?![А-ЯЁ])\.?/,
+];
+
+/**
+ * The name with its count taken out, and the count (1–24): «SPARK PLUG X4» → «SPARK PLUG», 4; «OIL FILTER ×1» → «OIL FILTER», 1;
+ * «FRONT SHOCK ABSORBER LEFT & RIGHT × 2» → «FRONT SHOCK ABSORBER LEFT & RIGHT», 2. No count written — the name as it is. The
+ * quantity goes to its own field; the documents print the name without it.
+ */
+export function countToken(title: string): { name: string; count?: number } {
+  const s = lineName(title.trim());
+  if (!s) return { name: s };
+  // A make's «X5» is its model: looked for apart from it.
+  const guard = X_MAKES.exec(s);
+  for (const re of TOKENS) {
+    const m = re.exec(s);
+    if (!m) continue;
+    const n = Number(m[2]);
+    if (!(n >= 1 && n <= 24)) continue;
+    const at = m.index + m[1].length;
+    if (guard && at >= guard.index && at < guard.index + guard[0].length) continue;
+    const name = (s.slice(0, at) + ' ' + s.slice(m.index + m[0].length))
+      .replace(/\(\s*\)/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .replace(/^[\s,;:–—-]+|[\s,;:–—-]+$/g, '')
+      .trim();
+    if (!name) return { name: s };
+    return { name, count: n };
+  }
+  return { name: s };
+}
+
+/**
+ * A line's name as the job shows it: without the count written in it when that count is its quantity (it is said once, beside
+ * it). The documents print the name as it is stored.
+ */
+export function nameWithoutCount(title: string, qty: number): string {
+  const c = countToken(title);
+  return c.count !== undefined && c.count === qty ? c.name : lineName(title.trim());
 }
 
 /**

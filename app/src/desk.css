@@ -3755,3 +3755,23 @@ html.desk .page-shell:has(.desk-bar[data-scrolled='true']) .money-head::before {
 html.desk .page-shell:has(.money-head) .desk-bar::before {
   box-shadow: none;
 }
+
+/* «Добавить позицию» on a PC (the line-items rework, 18/12/2026): a palette as the search one (Ctrl K) — the window hangs from the
+   same place (`yOffset`), the field at its top never moves; the row by it, the list under them, what was added at the bottom — the
+   window grows down with the list and no empty space is left when nothing fits. */
+html.desk .qa-sheet {
+  max-height: min(680px, calc(100dvh - 20vh));
+}
+html.desk .qa-scroll {
+  flex: 0 1 auto;
+}
+html.desk .qa-scroll > :first-child {
+  margin-top: 0;
+}
+html.desk .qa-row {
+  min-height: 44px;
+  padding-block: 6px;
+}
+html.desk .qa-row:hover:not(.qa-batch-row) {
+  background: var(--app-press);
+}

@@ -9136,46 +9136,76 @@ html.desk .mark-layer-body {
   color: var(--app-label-2);
 }
 
-/* A job's quick «＋» sheet: what was added (× takes it off), what fits what is typed, the field, the kind above the keys. */
-.qa-body {
+/* «Добавить позицию» (the line-items rework, 18/12/2026): one size while it is open — the field and the row by it stay where they
+   are (a phone — right above the keyboard; a PC — at the top, a palette's), only the list between changes; what was added — one
+   row at the sheet's edge, the newest first. */
+.qa-sheet {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  overflow: hidden;
 }
-.qa-added {
+.qa-sheet > .mantine-Modal-body {
+  flex: 1;
+  min-height: 0;
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  max-height: 72px;
-  overflow-y: auto;
+  flex-direction: column;
 }
-.qa-added-name {
+@media (max-width: 48em) {
+  .mg-sheet .mantine-Modal-content.qa-sheet {
+    height: min(calc(100dvh - env(safe-area-inset-top, 0px) - 20px), 760px);
+  }
+  html.vv .mg-sheet .mantine-Modal-content.qa-sheet {
+    height: calc(var(--vv-h, 100dvh) - 12px);
+  }
+}
+.qa-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* What was added: one row that scrolls sideways (the newest at its start), never a block that grows. */
+.qa-added {
+  flex: none;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.qa-added::-webkit-scrollbar {
+  display: none;
+}
+.qa-added-name,
+.qa-auto-name {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  max-width: 100%;
-  padding: 2px 2px 2px 12px;
+  flex: none;
+  max-width: 78%;
+  height: 30px;
+  padding: 0 2px 0 12px;
   border-radius: 999px;
   background: var(--mantine-color-green-light);
   color: var(--mantine-color-green-8);
   font-size: 13px;
   font-weight: 600;
 }
-/* Audit 27/11: «Часто вместе» after a line, «Шаблоны» before the first — chips while nothing is typed. */
-.qa-hints {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.qa-hints-title {
-  font-size: 13px;
-  font-weight: 600;
+/* A line the app added with them (the labour charge, a part's service): its wand, grey — said, not celebrated. */
+.qa-auto-name {
+  gap: 4px;
+  padding-left: 10px;
+  background: var(--app-fill, rgba(120, 120, 128, 0.12));
   color: var(--app-label-2);
 }
-.qa-hints .chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.qa-added-qty {
+  flex: none;
+  margin-left: 4px;
+  opacity: 0.8;
 }
 .qa-added-text {
   min-width: 0;
@@ -9195,11 +9225,31 @@ html.desk .mark-layer-body {
   cursor: pointer;
   flex: none;
 }
-.qa-list {
-  /* One height while typing — the sheet does not jump with each letter; it fits above the keyboard. */
-  height: clamp(120px, calc(var(--vv-h, 100dvh) - 330px), 288px);
+/* The list between: on a phone it sits on the field (its last row by the row Enter adds), on a PC it hangs under it. */
+.qa-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+.qa-scroll > :first-child {
+  margin-top: auto;
+}
+.qa-section {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.qa-section > .qa-caption {
+  padding: 0 16px 2px;
+}
+.qa-list {
+  flex: none;
 }
 .qa-row {
   display: flex;
@@ -9229,12 +9279,20 @@ html.desk .mark-layer-body {
   font-weight: 500;
   line-height: 1.3;
   text-transform: uppercase;
+  overflow-wrap: anywhere;
 }
-.qa-new {
-  color: var(--mantine-color-cobalt-6);
+/* A template: its stack, its name as written, how many lines it brings. */
+.qa-tpl-icon {
+  flex: none;
+  color: var(--app-label-2);
 }
-.qa-new .qa-name {
+.qa-tpl-name {
   text-transform: none;
+}
+.qa-tpl-n {
+  flex: none;
+  font-size: 13px;
+  color: var(--app-label-2);
 }
 /* On the job already (v0.99, audit З22). */
 .qa-have {
@@ -9248,6 +9306,9 @@ html.desk .mark-layer-body {
   font-size: 15px;
   color: var(--app-label-2);
 }
+.qa-field {
+  flex: none;
+}
 .qa-field .mantine-Input-input {
   min-height: 48px;
   font-size: 17px;
@@ -9257,45 +9318,185 @@ html.desk .mark-layer-body {
 .qa-field .mantine-Input-input::placeholder {
   text-transform: none;
 }
+/* Right by the field, one height whatever it holds: the kind of the lines to come, what Enter adds, or a pasted list's «Добавить». */
+.qa-slot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 44px;
+}
 .qa-kinds {
+  flex: 1;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  gap: 2px;
+  height: 36px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--app-fill, rgba(120, 120, 128, 0.12));
 }
 .qa-kind {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 0 8px;
+  gap: 4px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 4px;
   border: 0;
   border-radius: 999px;
-  background: var(--app-card);
+  background: transparent;
   color: var(--mantine-color-text);
   font: inherit;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out), transform var(--dur-0) var(--spring);
+  transition: background-color var(--dur-1) var(--ease-out), transform var(--dur-0) var(--spring);
+}
+.qa-kind > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .qa-kind svg {
-  color: var(--c);
   flex: none;
+  color: var(--app-label-2);
 }
 .qa-kind[data-active='true'] {
-  background: var(--c);
-  color: #fff;
+  background: var(--app-card);
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.12), 0 3px 1px rgb(0 0 0 / 0.04);
 }
 .qa-kind[data-active='true'] svg {
-  color: #fff;
+  color: var(--mantine-color-text);
+}
+[data-mantine-color-scheme='dark'] .qa-kind[data-active='true'] {
+  background: #636366;
 }
 .qa-kind:active {
   transform: scale(0.95);
 }
-[data-mantine-color-scheme='dark'] .qa-kind:not([data-active='true']) {
-  background: var(--app-soft);
+/* An invisible field of 44 pt around the small controls of the row (styles.css «Touch targets»). */
+.qa-kind::after,
+.qa-kind-pill::after,
+.qa-qty-btn::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+.qa-preview {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 44px;
+}
+/* The kind found as it is typed, in its colour — a tap: the next kind (a guess not sure — dashed, with the sparkle). */
+.qa-kind-pill {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--c) 14%, transparent);
+  color: var(--c);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.qa-kind-pill[data-unsure] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 45%, transparent);
+}
+.qa-kind-pill:active {
+  transform: scale(0.95);
+}
+/* What Enter adds: its name as it goes on the job (two lines at most — the field below has it whole). */
+.qa-preview .qa-target {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  height: 40px;
+  gap: 6px;
+  padding: 0 10px;
+  border-bottom: 0;
+  border-radius: 12px;
+  background: var(--app-card);
+}
+.qa-preview .qa-target .qa-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 17px;
+}
+.qa-enter {
+  flex: none;
+  color: var(--app-label-2);
+}
+.qa-qty {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--app-card);
+}
+.qa-qty-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  color: var(--mantine-color-text);
+  cursor: pointer;
+}
+.qa-qty-btn:disabled {
+  color: var(--app-label-3, var(--mantine-color-dimmed));
+  cursor: default;
+}
+.qa-qty-n {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 20px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.qa-qty[data-by-name] .qa-qty-n svg {
+  color: var(--app-label-2);
+}
+/* A list pasted at once: its lines to look over, «Добавить · N» by the field. */
+.qa-batch-bar {
+  flex: 1;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+}
+.qa-batch-row {
+  cursor: default;
+}
+.qa-batch-row:active {
+  background: transparent;
+}
+.qa-qty-read {
+  flex: none;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-label-2);
 }
 
 /* «+ Цена» on a draft line; its price, a tap to change it. */
@@ -10280,11 +10481,6 @@ html.desk .wa-pane-foot {
 }
 .qa-added-name[data-kind='service'] {
   --c: var(--mantine-color-violet-6);
-}
-.qa-kinds .qa-kind {
-  font-size: 14px;
-  gap: 4px;
-  padding: 0 4px;
 }
 .qa-added-name[data-kind]::before {
   content: '';
@@ -12836,4 +13032,59 @@ html.desk .wa-mine-none-title,
 html.desk .wa-mine-why {
   font-size: 13px;
   line-height: 18px;
+}
+/* The line-items rework (18/12): a row's kind — its symbol in its colour (the word is the row's by the field). */
+.qa-row .qa-kind-mark[data-compact] {
+  min-width: 0;
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  justify-content: center;
+}
+/* The line-items rework (18/12/2026) — a job's lines: «5W-30» stays whole; a line's name gets the room on a phone — its square 36
+   (the photo, the kind's sign), «+ Цена» a size smaller; the labour charge's words — two lines (all of them in its card). */
+.word-whole {
+  white-space: nowrap;
+}
+html:not(.desk) .job-lines .part-thumb,
+html:not(.desk) .job-lines .kind-thumb {
+  flex-basis: 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+}
+html:not(.desk) .job-lines .part-thumb img,
+html:not(.desk) .job-lines .part-thumb .mantine-Image-root {
+  width: 36px !important;
+  height: 36px !important;
+}
+html:not(.desk) .job-lines .part-thumb > svg,
+html:not(.desk) .job-lines .kind-thumb > svg {
+  width: 18px;
+  height: 18px;
+}
+html:not(.desk) .job-lines .line-state-left {
+  flex-basis: 36px;
+  width: 36px;
+}
+html:not(.desk) .job-lines .line-state-left[data-marked] {
+  flex-basis: 64px;
+  width: 64px;
+}
+html:not(.desk) .job-lines .list-row[data-below] > .row-below {
+  padding-left: 48px;
+}
+html:not(.desk) .job-lines.job-lines-marked .list-row[data-below] > .row-below {
+  padding-left: 76px;
+}
+html:not(.desk) .job-lines .price-add {
+  min-height: 30px;
+  padding: 0 9px;
+  font-size: 14px;
+}
+.job-lines .subtitle > .labour-detail {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }

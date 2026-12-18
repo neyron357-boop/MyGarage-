@@ -120,6 +120,7 @@ function Pencil({ count, onTap, onHold, label }: { count: number; onTap: () => v
   const place = (p: Pos) => {
     const el = ref.current;
     if (!el) return;
+    el.dataset.side = p.side;
     el.style.left = p.side === 'left' ? 'max(8px, env(safe-area-inset-left))' : '';
     el.style.right = p.side === 'right' ? 'max(8px, env(safe-area-inset-right))' : '';
     el.style.top = `${Math.round(p.y * window.innerHeight - 22)}px`;

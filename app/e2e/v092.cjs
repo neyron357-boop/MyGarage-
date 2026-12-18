@@ -122,8 +122,8 @@ async function playServer(page) {
   check((await qa.locator('[data-qa-mode="auto"]').getAttribute('aria-checked')) === 'true', '«Авто» chosen at the start');
   const typeAndSee = async (text) => {
     await qa.locator('.qa-field input').fill(text);
-    await qa.locator('.qa-new [data-qa-kind]').waitFor();
-    return qa.locator('.qa-new [data-qa-kind]').getAttribute('data-qa-kind');
+    await qa.locator('[data-qa-preview] [data-qa-kind]').waitFor();
+    return qa.locator('[data-qa-preview] [data-qa-kind]').getAttribute('data-qa-kind');
   };
   check((await typeAndSee('AC GAS RECHARGE')) === 'service', '«AC GAS RECHARGE» — a service, as it is typed');
   await qa.locator('.qa-field input').press('Enter');
@@ -145,7 +145,8 @@ async function playServer(page) {
   await qa.waitFor({ state: 'detached' });
   const kinds = await page.evaluate(async (id) => {
     const { db } = await import('/src/db/db.ts');
-    return (await db.items.where('orderId').equals(id).toArray()).filter((i) => !i.autoLabour).map((i) => [i.titleEn, i.kind]);
+    // (the lines the app adds itself — the labour, v0.90; the services the parts bring, v1.76: the pads' skimming — are not these)
+    return (await db.items.where('orderId').equals(id).toArray()).filter((i) => !i.autoLabour && !i.follow).map((i) => [i.titleEn, i.kind]);
   }, ids.jobId);
   check(JSON.stringify(kinds.sort()) === JSON.stringify([['AC GAS RECHARGE', 'labor'], ['FRONT BRAKE PADS', 'part']]), 'added with their kinds: ' + JSON.stringify(kinds));
   await settle(600);
@@ -160,7 +161,12 @@ async function playServer(page) {
   await ps.locator('[data-price-hint]').filter({ hasText: 'TRW' }).click();
   check((await ps.getByLabel('Закупка').inputValue()).replace(/\s/g, '').startsWith('95'), 'a tap — the cost 95');
   await shot('phone-03-price-hints');
+  // the line-items rework (18/12): a price taken and not saved — Escape asks before it goes
   await page.keyboard.press('Escape');
+  const keepAsk = page.getByRole('dialog').filter({ hasText: 'Закрыть без сохранения?' });
+  await keepAsk.waitFor({ timeout: 5000 });
+  check(await ps.isVisible(), 'a price taken, Escape — the sheet stays and asks');
+  await keepAsk.getByRole('button', { name: 'Закрыть', exact: true }).click();
   await ps.waitFor({ state: 'detached' });
 
   // 3. «Поставщики» — «Отправить» held: «Отправить позже», in an hour.

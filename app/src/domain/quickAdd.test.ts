@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Suggestion, Suggestions } from './linePrices';
-import { autoMatches, exactTitle, guessKind, quickMatches, sideless, sideOf, typedPrice } from './quickAdd';
+import { autoMatches, exactTitle, guessKind, pastedLines, quickMatches, readTyped, sideless, sideOf, templateMatches, typedPrice } from './quickAdd';
 
 const s = (titleEn: string, extra: Partial<Suggestion> = {}): [string, Suggestion] => [titleEn, { titleEn, titleRu: '', price: 0, uses: 1, from: 'any', ...extra }];
 const set = (...list: [string, Suggestion][]): Suggestions => ({ list: new Map(list), top: list.filter(([, x]) => x.price > 0).map(([k]) => k) });
@@ -104,5 +104,24 @@ describe('one «Добавить» for every kind (v0.91.7)', () => {
     expect(autoMatches(sets, '', 3).map((x) => x.title)).toEqual(['OIL FILTER', 'LABOR CHARGE', 'FRONT BRAKE PADS']);
     // «BRAKS» found nothing; «BRAKE» (put right) did.
     expect(autoMatches(sets, 'braks', 8, 'BRAKE').map((x) => x.title)).toContain('FRONT BRAKE PADS');
+  });
+});
+
+describe('what a typed line adds (the line-items rework, 18/12)', () => {
+  it('the count out of the name, the price after «--»', () => {
+    expect(readTyped('FRONT SHOCK ABSORBER LEFT & RIGHT × 2')).toEqual({ name: 'FRONT SHOCK ABSORBER LEFT & RIGHT', count: 2 });
+    expect(readTyped('spark plug x4 -- 45')).toEqual({ name: 'SPARK PLUG', count: 4, priceFils: 4500 });
+    expect(readTyped('ENGINE OIL 5W-30')).toEqual({ name: 'ENGINE OIL 5W-30' });
+    expect(readTyped('GEAR OIL -- 450')).toEqual({ name: 'GEAR OIL', priceFils: 45000 });
+  });
+  it('a pasted list: a line each, numbering and bullets off', () => {
+    const got = pastedLines('1. Front brake pads\n2) SPARK PLUG x4\n\n- Oil filter\n• ATF 4L\nx\n');
+    expect(got).toEqual([{ name: 'FRONT BRAKE PADS' }, { name: 'SPARK PLUG', count: 4 }, { name: 'OIL FILTER' }, { name: 'ATF 4L' }]);
+  });
+  it('templates found by their name', () => {
+    const tpls = [{ titleRu: 'Замена передних колодок', titleEn: 'Front brake pads replacement' }, { titleRu: 'ТО: масло и фильтр', titleEn: 'Service: oil and filter' }];
+    expect(templateMatches(tpls, 'колод').map((x) => x.titleEn)).toEqual(['Front brake pads replacement']);
+    expect(templateMatches(tpls, 'oil filt').map((x) => x.titleEn)).toEqual(['Service: oil and filter']);
+    expect(templateMatches(tpls, '')).toEqual([]);
   });
 });

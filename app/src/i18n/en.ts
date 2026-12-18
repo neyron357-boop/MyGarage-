@@ -610,8 +610,8 @@ export const en: typeof ru = {
   },
   payShot: { transfer: 'Transfer', card: 'Card', record: 'Record', onShot: 'on the screenshot {{sum}}', saved: 'Payment recorded' },
   buy: { title: 'Order', supplier: 'Supplier', none: 'No parts with suppliers’ prices', when: 'When', go: 'Order · {{n}}', whens: {  }, kind: {  } },
-  qa: { title: 'Add', addedN: 'Added · {{n}}', undo: 'Remove {{name}}', addTyped: 'Add “{{name}}”', add: 'Add', labor: 'Labour', kind: 'What to add', auto: 'Auto', autoPlaceholder: 'Part, labour or service', fixed: 'fixed', templates: 'Templates', together: 'Often together', voice: 'Dictate', stop: 'Done', listening: 'Speak… {{time}}', hearing: 'The AI is listening…', voiceNone: 'Didn’t catch that — say it again', have: '✓ on the job', recording: 'Recording the conversation', rec: 'Record', recStart: 'Record the conversation', recStop: 'Stop recording', micNo: 'No access to the microphone' },
-  price: { add: 'Add a price', word: 'Price', cost: 'Cost', sell: 'Customer price', withVat: 'incl. VAT', noCarN: 'No car · {{n}}', grossEach: 'each · with VAT', isGross: '= {{sum}} with VAT each', markupChip: '+{{n}}%', round: 'Round' },
+  qa: { title: 'Add', addedN: 'Added · {{n}}', undo: 'Remove {{name}}', addTyped: 'Add “{{name}}”', add: 'Add', labor: 'Labour', kind: 'What to add', auto: 'Auto', autoPlaceholder: 'Part, labour or service', fixed: 'fixed', templates: 'Templates', together: 'Often together', voice: 'Dictate', stop: 'Done', listening: 'Speak… {{time}}', hearing: 'The AI is listening…', voiceNone: 'Didn’t catch that — say it again', have: '✓ on the job', recording: 'Recording the conversation', rec: 'Record', recStart: 'Record the conversation', recStop: 'Stop recording', micNo: 'No access to the microphone', micNoShort: 'No access', recSaving: 'Saving…', recSaved: 'Saved', often: 'Frequent', found: 'Found', none: 'Not in the history', autoLabour: 'Added by itself — the labour charge', autoFollow: 'Added by itself — a service for a part', kindNext: 'next kind', addAll: 'Add · {{n}}', tplN_one: '{{count}} line', tplN_few: '{{count}} lines', tplN_many: '{{count}} lines', tplN_other: '{{count}} lines' },
+  price: { add: 'Add a price', word: 'Price', cost: 'Cost', sell: 'Customer price', withVat: 'incl. VAT', noCarN: 'No car · {{n}}', grossEach: 'each · with VAT', isGross: '= {{sum}} with VAT each', markupChip: '+{{n}}%', round: 'Round', next: 'Next', prevLine: 'Previous line', nextLine: 'Next line', lines: 'The job’s lines', leftN: '{{n}} without a price' },
   // v0.82: a line's own discount; the job's «Suppliers» sheet.
   lineOff: { title: 'Discount', amount: 'Amount', amountLabel: 'Discount, AED', none: 'none' },
   ask: { title: 'Suppliers', parts: 'Parts', who: 'To', search: 'Find a supplier', noParts: 'No parts', noSuppliers: 'Nobody found', send: 'Send · {{n}}', noWa: 'WhatsApp is not linked', sent: 'Sent to suppliers: {{n}}', queuedReview: 'Check and send · {{n}}', best: 'Best · {{n}}', textTitle: 'The request', noNumber: 'No number: {{names}}', noWaFor: 'Not sent — no WhatsApp: {{names}}. Enter a working number on the supplier’s card.', used: 'used', answersFor: '{{make}} · answered {{n}}', replies: 'answers in ~{{time}}', top: 'Main', soldFor: 'Bought {{part}} for {{model}}', sold: 'Bought: {{part}}', asked: 'Already asked', askedAt: 'asked {{when}}', answered: 'answered', noAnswer: 'no answer yet', inReview: 'waiting in “Check and send”', goesAt: 'goes {{when}}', newOf: '{{n}} new', onlyNew: 'Only the new ones go · {{n}}', again: 'Will be sent again', sendAgain: 'Send again · {{n}}', already: 'Already asked — not sent again: {{names}}', partAsked: 'asked {{n}}', saidNo: 'Out of stock · {{part}} · {{when}}', aiPicking: 'AI is picking', aiPicked: 'Picked by AI', aiWhy: 'AI: {{why}}' },
@@ -1390,6 +1390,14 @@ export const en: typeof ru = {
     sumCost: 'Cost',
     sumMargin: 'Profit',
     sumLeft: 'Left',
+    // the line-items rework (18/12): one money block for the line's card and «+ Price» — what is typed over what it comes to
+    money: 'The line’s money',
+    resCost: 'Total cost',
+    resPaid: 'We pay in all',
+    resClient: 'Customer pays',
+    resMargin: 'Profit with VAT',
+    resLeft: 'Left with VAT',
+    marginPct: '{{n}} % margin',
     partNo: 'Part no.',
     // v1.44: the part number — a line under the name
     partNoHint: 'Part number',
@@ -1693,12 +1701,13 @@ export const en: typeof ru = {
     photoWash: 'The garage’s AI read the wash’s photo and price in its group: the purchase is the wash’s price, the customer’s has the markup. Change the price — the mark goes',
   },
   qty: {
-    byName: '×{{n}} · from the name',
     says: 'The name says {{n}}',
     priceFor: 'Price for {{n}}',
     short: '×{{n}}?',
     title: 'Check the quantity',
     allSet: 'Quantities checked',
+    less: 'Fewer',
+    more: 'More',
   },
   // v0.69: a customer's works by month — each month a list of works by day, a month's lock, «＋» for a job forgotten.
   months: {
@@ -3495,6 +3504,8 @@ export const en: typeof ru = {
     // v1.93: the offers' table
     col: { supplier: 'Supplier', kind: 'Part type', price: 'Price', date: 'Date' },
     take: 'Take this offer',
+    // the line-items rework (18/12): empty — what comes here
+    none: 'No offers yet — the prices suppliers send in answer to a request come here by themselves. Your own — «Option».',
   },
   outsource: {
     title: 'Outsourced',
@@ -4033,12 +4044,14 @@ export const en: typeof ru = {
     turnedOff: '{{name}}: off',
     title: 'Added by itself — these parts need the service. Take it off — it does not come back on this job',
     after: 'after {{what}}',
-    discs_one: '{{count}} disc',
-    discs_few: '{{count}} discs',
-    discs_many: '{{count}} discs',
-    discs_other: '{{count}} discs',
+    // the line-items rework (18/12): in such a service's card — why it is here, one line
+    why: 'Added by itself · taken off — won’t return',
     aiTitle: 'The AI added a service',
     for: 'after: {{what}}',
+    short_one: 'for a part',
+    short_few: 'for {{count}} parts',
+    short_many: 'for {{count}} parts',
+    short_other: 'for {{count}} parts',
   },
   labourList: {
     cls: { car: 'Sedan, hatchback', suv: 'SUV, pickup, van', big: 'Truck, bus', premium: 'Premium' },

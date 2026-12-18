@@ -1,17 +1,18 @@
-import { ActionIcon, Modal, Text, TextInput } from '@mantine/core';
+import { ActionIcon, Button, Modal, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconArrowUp, IconBuildingStore, IconMicrophone, IconPackage, IconPlayerStopFilled, IconPlus, IconSearch, IconSparkles, IconTool, IconX, type Icon } from '@tabler/icons-react';
+import { IconArrowUp, IconBuildingStore, IconCornerDownLeft, IconMicrophone, IconMinus, IconPackage, IconPlayerStopFilled, IconPlus, IconSearch, IconSparkles, IconStack2, IconTool, IconWand, IconX, type Icon } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
-import { lineName } from '../../domain/items';
+import { itemTitle, lineName } from '../../domain/items';
 import { hintsFor } from '../../domain/together';
 import type { JobTemplate } from '../../domain/types';
 import type { SuggestionSet } from '../../domain/linePrices';
 import { formatAed } from '../../domain/money';
-import { autoMatches, exactTitle, guessKind, quickMatches, sideOf, typedPrice, type AutoKind } from '../../domain/quickAdd';
+import { autoMatches, exactTitle, guessKind, pastedLines, quickMatches, readTyped, sideOf, templateMatches, type AutoKind, type TypedLine } from '../../domain/quickAdd';
 import { matchPartName } from '../../domain/partsVocab';
+import { nameCount } from '../../domain/sides';
 import { isService, servicePatch, servicePriceFor, type ServicePrice } from '../../domain/servicePrice';
 import { fromNet, priceFromEntered, rateFor, vatModeOf } from '../../domain/vat';
 import { aiAfterLine, aiOn, aiVoiceLines, type SaidLine } from '../../services/ai';
@@ -20,54 +21,56 @@ import { removeLines, syncStage } from '../../services/flow';
 import type { OrderBundle } from '../../services/orders';
 import { Money } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
-import { useAction, useErrorText, useLang } from '../../ui/hooks';
-import { useLinesRecording } from '../../ui/linesRecording';
+import { useAction, useErrorText, useLang, usePhone } from '../../ui/hooks';
+import { useLinesRecording, type LinesRecAfter } from '../../ui/linesRecording';
 import { canRecord, clock, FOR_AI_BITS, useRecorder } from '../../ui/recorder';
 import { forgetSuggestions, type LineKind } from './LineSheet';
 
 /*
- * The quick «＋» sheet of a job (v0.81, the user's brief: «механик диктует — я быстро заполняю список»; «по кнопке
- * «Запчасть» открывать короткое окно с поиском и фокусом в строке; над клавиатурой — «Запчасть», «Работа / Labor»,
- * «Услуга»… касание подсказки сразу добавляет позицию… после добавления очистить строку и оставить фокус… дать сразу
- * отменить; цену на этом шаге вводить необязательно»). One field, the keyboard up all along:
- *  - what was typed before comes up as it is typed (domain/quickAdd.ts — both languages, the dictionary; a part's left and
- *    right side as two lines);
- *  - a tap on one adds it at once — a part and the labour charge without a price (v1.62, the owner: «из шаблона сразу добавляется
- *    ещё и цена, а я ещё актуальную цену не разузнал»): the price is put by «+ Цена», where the history's prices are; a service — at
- *    its own price by the nearest car (v1.73, «Верни автовставку цены только для сервисов… исходя из типа автомобиля и клиента»:
- *    domain/servicePrice.ts — this car, the customer's same model, the same model, the customer's and anyone's same kind of car),
- *    said in its row before the tap and on the job's line after it; «＋ «…»» or the keyboard's key adds what was typed (a service
- *    the same way); a price said («GEAR OIL -- 450», or aloud) wins over all;
- *  - the record button by the title (v1.93: only by a tap — never as the sheet opens) records the talk around — a voice note of
- *    the job when stopped or closed (ui/linesRecording.ts);
- *  - the kind is switched with one tap above the keyboard; the field is cleared and keeps the keyboard for the next;
- *  - what was added stays in sight with × — taken off at once (to the job's bin, as any draft line).
- * The rest of a line (the price, the number, the supplier, photos) — on its row: «+ Цена», its name — its card.
+ * «Добавить позицию» — the job's one sheet for new lines (v0.81: «механик диктует — я быстро заполняю список»; v0.91.7: one field,
+ * the kind found as it is typed). The line-items rework (18/12/2026, the brief: «10–20 позиций подряд без закрытия окон… поле ввода
+ * и основные элементы управления сохраняют своё расположение… количество не дублируется…»):
+ *  - one size while it is open: the sheet keeps its height (a phone — the room above the keyboard; a PC — a window that does not move),
+ *    the field keeps its place (a phone — at the bottom, by the keyboard; a PC — at the top, a palette's). What changes is inside the
+ *    list between: its rows, its scroll — nothing else moves with a letter typed, a suggestion gone, a line added;
+ *  - one list of every suggestion (what usually goes with what was added, the templates, the history's titles, the catalogue's — each
+ *    title once), the best first; ↑ ↓ through it, Enter takes the one marked;
+ *  - right by the field, always the same row: what Enter adds — its kind (a tap: the next kind), its name as it goes on the job (the
+ *    count written in it taken out — domain/quickAdd.ts `readTyped`) and how many (− +). Nothing typed — the kind of the lines to come
+ *    (Авто · Запчасть · Работа · Услуга);
+ *  - what was added stays in sight at the sheet's edge, the newest first, each with × (to the job's bin) — and the lines the app added
+ *    by itself with them (the labour charge, the alignment a part brought), so none comes unseen;
+ *  - a list pasted at once — its lines to look over before they go;
+ *  - the talk is recorded only by its button (v1.93), red only while it records; the lines said aloud — the microphone in the field.
+ * A part and the labour charge come without a price (v1.62) — «+ Цена» has the history's; a service — at its own price by the nearest car
+ * (v1.73); a price said («GEAR OIL -- 450», aloud) wins over all.
  */
 
 /** v0.91.7: «Авто» first — the kind of each line found as it is typed (domain/quickAdd.ts `guessKind`); the others force it. */
 export type QuickKind = LineKind | 'auto';
-const KINDS: { kind: QuickKind; icon: Icon; color: string; label: string }[] = [
-  { kind: 'auto', icon: IconSparkles, color: 'cobalt', label: 'qa.auto' },
-  { kind: 'part', icon: IconPackage, color: 'orange', label: 'job.addPart' },
-  { kind: 'labor', icon: IconTool, color: 'blue', label: 'qa.labor' },
-  { kind: 'service', icon: IconBuildingStore, color: 'violet', label: 'job.addService' },
+/** The kind of the lines to come (words only, as iOS's segments: four fit a phone's width). */
+const MODES: { kind: QuickKind; label: string }[] = [
+  { kind: 'auto', label: 'qa.auto' },
+  { kind: 'part', label: 'job.addPart' },
+  { kind: 'labor', label: 'qa.labor' },
+  { kind: 'service', label: 'job.addService' },
 ];
 const KIND_OF: Record<AutoKind, { icon: Icon; color: string; label: string }> = {
   part: { icon: IconPackage, color: 'orange', label: 'job.addPart' },
   labor: { icon: IconTool, color: 'blue', label: 'qa.labor' },
   service: { icon: IconBuildingStore, color: 'violet', label: 'job.addService' },
 };
+const NEXT_KIND: Record<AutoKind, AutoKind> = { part: 'labor', labor: 'service', service: 'part' };
 
-/** A line's kind at its end, in its colour: the symbol and the word (one «Добавить» for every kind, v0.91.7). */
-function KindMark({ kind, unsure }: { kind: AutoKind; unsure?: boolean }) {
+/** A line's kind at its end, in its colour: the symbol and the word. */
+function KindMark({ kind, unsure, compact }: { kind: AutoKind; unsure?: boolean; /** the list's rows: its symbol only (the word — its name for a screen reader and a mouse) */ compact?: boolean }) {
   const { t } = useTranslation();
   const k = KIND_OF[kind];
   const I = k.icon;
   return (
-    <span className="qa-kind-mark" style={{ '--c': `var(--mantine-color-${k.color}-6)` } as React.CSSProperties} data-unsure={unsure || undefined} data-qa-kind={kind}>
-      <I size={13} stroke={2.4} aria-hidden />
-      {t(k.label)}
+    <span className="qa-kind-mark" style={{ '--c': `var(--mantine-color-${k.color}-6)` } as React.CSSProperties} data-unsure={unsure || undefined} data-compact={compact || undefined} data-qa-kind={kind} {...(compact ? { role: 'img', 'aria-label': t(k.label), title: t(k.label) } : {})}>
+      <I size={compact ? 14 : 13} stroke={2.4} aria-hidden />
+      {!compact && t(k.label)}
     </span>
   );
 }
@@ -75,18 +78,42 @@ function KindMark({ kind, unsure }: { kind: AutoKind; unsure?: boolean }) {
 /** Taps on the sheet's buttons keep the field's focus (and the keyboard): a mouse's press does not take it either. */
 const keep = (e: React.MouseEvent) => e.preventDefault();
 
+/** One row of the list: a title of the history (or of the catalogue), one that usually goes with what was added, or a template. */
+interface QaRow {
+  key: string;
+  title: string;
+  kind?: AutoKind;
+  src: 'match' | 'together' | 'template';
+  tpl?: JobTemplate;
+}
+
+/** A pasted list's line, its kind as its name says (a tap changes it). */
+interface BatchLine extends TypedLine {
+  key: number;
+  kind: AutoKind;
+  sure: boolean;
+}
+
 export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: { b: OrderBundle; kind: QuickKind; opened: boolean; onClose: () => void; suggestions?: SuggestionSet; /** v1.45 (#40): the group of lines open on the job — the new lines go into it. */ group?: string }) {
   const { t } = useTranslation();
   const uiLang = useLang();
+  const phone = usePhone();
   const { run } = useAction();
   /** The last line being added (its chip is already in sight): × waits for it. */
   const adding = useRef<Promise<unknown>>(Promise.resolve());
   const [mode, setMode] = useState<QuickKind>(kind);
   const [q, setQ] = useState('');
-  const [added, setAdded] = useState<{ id: string; title: string; kind?: AutoKind }[]>([]);
+  // What Enter adds: its kind tapped on the row by the field (none — as the mode says, or as its name says), how many (none — as said).
+  const [lineKind, setLineKind] = useState<AutoKind>();
+  const [qtyOwn, setQtyOwn] = useState<number>();
+  const [added, setAdded] = useState<{ id: string; title: string; kind?: AutoKind; qty: number }[]>([]);
+  const [batch, setBatch] = useState<BatchLine[] | null>(null);
   // What the job has already (v0.99, audit З22): its suggestion is marked «уже есть».
   const have = new Set(b.items.filter((i) => i.approvalState !== 'declined' && i.kind !== 'discount').flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x).map((x) => x.trim().toUpperCase())));
   const field = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  // The lines on the job as the sheet opened: what the app adds by itself after — the labour charge, a part's service — is said here.
+  const before = useRef<Set<string> | null>(null);
   // v1.62: the talk while lines are added — kept as the job's voice note when stopped or the sheet closes. v1.93: only by its button.
   const heardTalk = useLinesRecording(b.order.id, opened);
   const recTap = () => {
@@ -100,10 +127,18 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
     void heardTalk.start().then((ok) => !ok && opened && notifications.show({ color: 'orange', message: t('qa.micNo'), autoClose: 3000 }));
   };
   useEffect(() => {
-    if (!opened) return;
+    if (!opened) {
+      before.current = null;
+      return;
+    }
+    before.current = new Set(b.items.map((i) => i.id));
     setMode(kind);
     setQ('');
+    setLineKind(undefined);
+    setQtyOwn(undefined);
     setAdded([]);
+    setBatch(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened, kind]);
   // The field takes the keyboard as the sheet opens (the tap that opened it held it up — ui/keyboard.ts).
   useEffect(() => {
@@ -116,76 +151,157 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
   const auto = mode === 'auto';
   // Work and services: the labour charges / the rest at first; typing finds any of them (linePrices.ts).
   const set = !suggestions || auto ? undefined : mode === 'part' ? suggestions.part : q.trim() ? suggestions.work : suggestions[mode];
-  // «GEAR OIL -- 450» (v0.90, #73): the name is what is before the two hyphens, the number after them — its sale price.
-  const said = useMemo(() => typedPrice(q), [q]);
-  const query = said.priceFils ? said.name : q;
+  // What is typed, read: «GEAR OIL -- 450» — the price; «× 2», «X4», «3 PCS» — the count (taken out of the name).
+  const read = useMemo(() => readTyped(q), [q]);
+  const query = read.name;
   // v0.91.7: the spelling put right at once by the parts' dictionary («BRAK PADS» → «BRAKE PADS»); the AI looks later.
   const dict = useMemo(() => (query.trim() ? matchPartName(query) : undefined), [query]);
   const fixedName = dict?.known && dict.changed ? dict.fixed : undefined;
-  const autoList = useMemo(() => (auto ? autoMatches(suggestions, query, 8, fixedName) : []), [auto, suggestions, query, fixedName]);
-  const matches = useMemo(() => (auto ? autoList.map((m) => m.title) : quickMatches(set, query, 8)), [auto, autoList, set, query]);
+  const autoList = useMemo(() => (auto ? autoMatches(suggestions, query, 12, fixedName) : []), [auto, suggestions, query, fixedName]);
   const kindOfMatch = useMemo(() => new Map(autoList.map((m) => [m.title, m.kind])), [autoList]);
-  // ↑ ↓ through the suggestions, Enter takes the one marked (v0.99, audit К20: a PC typed and then reached for the mouse).
-  const [cursor, setCursor] = useState(-1);
-  useEffect(() => setCursor(-1), [query]);
   const exact = auto ? (exactTitle(suggestions?.part, query) ?? exactTitle(suggestions?.work, query)) : exactTitle(set, query);
   const typed = lineName((auto && fixedName ? fixedName : query).trim());
-  const typedGuess = useMemo(() => (auto && typed ? guessKind(typed, suggestions, !!dict?.known) : undefined), [auto, typed, suggestions, dict]);
+  const idle = !q.trim();
+
+  // The job templates (audit 27/11) — before the first line added, and found by their name as it is typed.
+  const templates = useLiveQuery(() => (opened ? db.jobTemplates.filter((x) => x.active).toArray() : Promise.resolve([] as JobTemplate[])), [opened]);
+  const docLang = b.order.docLanguage ?? 'en';
+  // What usually goes with what was just added (domain/together.ts): not on the job yet, a tap adds it.
+  const onJob = useMemo(() => b.items.flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x)), [b.items]);
+  const hints = useMemo(() => hintsFor(suggestions?.together, added.map((a) => a.title), [...onJob, ...added.map((a) => a.title)]), [suggestions, added, onJob]);
+
+  /**
+   * One list, each title once: (nothing typed) what goes with the last, the templates, the usual ones; (typed) the matches, then the
+   * templates — the most relevant nearest the field: a phone's list is above it (its last section), a PC's under it (its first).
+   */
+  const sections = useMemo(() => {
+    const seen = new Set<string>();
+    const rows = (list: QaRow[]) => list.filter((r) => (r.src === 'template' ? true : !seen.has(r.title) && (seen.add(r.title), true)));
+    const tplRow = (tpl: JobTemplate): QaRow => ({ key: `tpl:${tpl.id}`, title: uiLang === 'ru' ? tpl.titleRu : tpl.titleEn, src: 'template', tpl });
+    if (idle) {
+      const together = rows(hints.map((h) => ({ key: `with:${h.title}`, title: h.title, kind: h.kind, src: 'together' as const })));
+      const tpls = !added.length ? (templates ?? []).map(tplRow) : [];
+      const often = rows((auto ? autoList : quickMatches(set, '', 12).map((title) => ({ title, kind: undefined as AutoKind | undefined }))).map((m) => ({ key: `m:${m.title}`, title: m.title, kind: m.kind, src: 'match' as const })));
+      const out = [
+        { id: 'together' as const, rows: together },
+        { id: 'templates' as const, rows: tpls },
+        { id: 'often' as const, rows: often },
+      ].filter((s) => s.rows.length);
+      return phone ? out.reverse() : out;
+    }
+    const matches = rows((auto ? autoList : quickMatches(set, query, 12).map((title) => ({ title, kind: undefined as AutoKind | undefined }))).map((m) => ({ key: `m:${m.title}`, title: m.title, kind: m.kind, src: 'match' as const })));
+    const tpls = templateMatches(templates ?? [], query).map(tplRow);
+    const out = [
+      { id: 'matches' as const, rows: matches },
+      { id: 'templates' as const, rows: tpls },
+    ].filter((s) => s.rows.length);
+    return phone ? out.reverse() : out;
+  }, [idle, hints, added.length, templates, auto, autoList, set, query, uiLang, phone]);
+  const flat = useMemo(() => sections.flatMap((s) => s.rows), [sections]);
+  // ↑ ↓ through the list, Enter takes the one marked (v0.99, audit К20: a PC typed and then reached for the mouse).
+  const [cursor, setCursor] = useState(-1);
+  useEffect(() => setCursor(-1), [query, idle]);
+  // A new word typed: the list from its first (best) row.
+  useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [query]);
+  useEffect(() => {
+    if (cursor < 0) return;
+    listRef.current?.querySelector<HTMLElement>(`[data-row-n="${cursor}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [cursor]);
+  const marked = cursor >= 0 ? flat[cursor] : undefined;
+
   /** A title's suggestion, from the set it is in. */
   const sugOf = (title: string) => (auto ? (kindOfMatch.get(title) === 'part' ? suggestions?.part : suggestions?.work)?.list.get(title) ?? suggestions?.part.list.get(title) ?? suggestions?.work.list.get(title) : set?.list.get(title));
   const incl = b.settings.pricesIncludeVat;
   /** A price typed after «--», with VAT as the line will show it. */
   const typedGross = (fils: number) => (incl ? fils : fromNet(fils, b.settings.vatRateBp).gross);
   /**
-   * v1.73: a service's own price by the nearest car — none for a part or the labour charge. `asPart` — the row above the keyboard
-   * or the name says it is a part.
+   * v1.73: a service's own price by the nearest car — none for a part or the labour charge. `asPart` — the mode or the name says it is a
+   * part.
    */
   const svcPrice = (titleEn?: string, titleRu?: string, asPart = false): ServicePrice | undefined => (asPart || !isService('labor', titleEn, titleRu) ? undefined : servicePriceFor(suggestions?.svc, titleEn, titleRu));
   /** As the job's line will show it: per piece, with VAT. */
   const svcGross = (p: ServicePrice) => p.gross ?? fromNet(p.fils, p.rate ?? b.settings.vatRateBp).gross;
+  /** A title's own kind: forced by the mode, the history's, else as its name says. */
+  const kindOfTitle = (title: string): { kind: AutoKind; sure: boolean } =>
+    mode !== 'auto' ? { kind: mode, sure: true } : kindOfMatch.has(title) ? { kind: kindOfMatch.get(title)!, sure: true } : guessKind(title, suggestions, matchPartName(title).known);
 
+  // What Enter adds, said by the row by the field: the row marked, else the title typed as the history has it, else what is typed.
+  const target = marked && marked.src !== 'template' ? marked.title : marked ? undefined : (exact ?? (typed || undefined));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const targetKind = useMemo(() => (target ? kindOfTitle(target) : undefined), [target, mode, kindOfMatch, suggestions]);
+  const shownKind: AutoKind | undefined = target ? (lineKind ?? targetKind!.kind) : undefined;
+  // How many: as set by − +, else the count written («× 2»), else as many as the name asks for («LEFT & RIGHT» — two), else one.
+  const nameAsks = target ? nameCount(target) : undefined;
+  const qtyRead = read.count ?? nameAsks;
+  const qty = qtyOwn ?? qtyRead ?? 1;
+  const byName = qtyOwn === undefined && !!qtyRead && qtyRead > 1;
+
+  /** The same tap twice (a double tap, Enter held): one line. */
+  const last = useRef({ name: '', at: 0 });
   /** `heard` (audit 27/11): a line said aloud — its number and the price said for it. */
-  const add = (title: string, forced?: AutoKind, heard?: { qty?: number; priceFils?: number }) => {
-    // In the tap: the keyboard stays up for the next one. A line said aloud comes when the AI has heard it — the field is
-    // the manager's meanwhile (v1.40.6): what they typed stays, and the focus is not taken out of a tap.
+  const add = (title: string, opts: { kind?: AutoKind; qty?: number; heard?: { qty?: number; priceFils?: number }; price?: number } = {}) => {
+    // In the tap: the keyboard stays up for the next one. A line said aloud comes when the AI has heard it — the field is the manager's
+    // meanwhile (v1.40.6): what they typed stays, and the focus is not taken out of a tap.
+    const heard = opts.heard;
     if (!heard) focus();
     const name = lineName(title.trim());
     if (!name) return;
+    if (!heard && last.current.name === name && Date.now() - last.current.at < 700) return;
+    last.current = { name, at: Date.now() };
     const s = sugOf(name);
-    // The kind: forced by the row above the keyboard, else the suggestion's own, else what the name says (v0.91.7).
-    const guess = forced ? { kind: forced, sure: true } : auto ? (kindOfMatch.has(name) ? { kind: kindOfMatch.get(name)!, sure: true } : guessKind(name, suggestions, matchPartName(name).known)) : undefined;
-    const kindNow: AutoKind = guess?.kind ?? (mode === 'auto' ? 'part' : mode);
-    if (!heard) setQ('');
+    const guess = opts.kind ? { kind: opts.kind, sure: true } : kindOfTitle(name);
+    const kindNow: AutoKind = guess.kind;
+    const n = heard?.qty && heard.qty > 1 ? heard.qty : (opts.qty ?? 1);
+    // Fewer than the name asks for, set so on purpose: the price is for all of them (as «Цена за N»), nothing to fix by itself.
+    const asks = nameCount(name);
+    const noted = asks && n < asks && opts.qty !== undefined ? asks : undefined;
+    if (!heard) {
+      setQ('');
+      setLineKind(undefined);
+      setQtyOwn(undefined);
+      setCursor(-1);
+    }
     return (adding.current = run(async () => {
       const lineKind = kindNow === 'part' ? 'part' : 'labor';
       // A name of the history keeps both its languages; a typed one goes where its letters belong.
       const titles = s ? { titleRu: s.titleRu || name, titleEn: s.titleEn || name } : /[а-яё]/i.test(name) ? { titleRu: name } : { titleEn: name };
       // A price typed after «--» — the sale price, as «+ Цена» takes it (with VAT or without, as the line's prices are typed).
-      // A part's and the labour charge's history price is not taken (v1.62): such a line comes without one until «+ Цена»; a
-      // service — its own price by the nearest car (v1.73).
-      const own = heard ? heard.priceFils : said.priceFils;
+      // A part's and the labour charge's history price is not taken (v1.62); a service — its own price by the nearest car (v1.73).
+      const own = heard ? heard.priceFils : opts.price;
       const vat = vatModeOf(s ? { vatRateBp: s.rate, unitGrossFils: s.gross } : undefined, incl);
       const svc = own ? undefined : svcPrice(titles.titleEn, titles.titleRu, lineKind === 'part');
       const price = own ? { ...priceFromEntered(own, b.settings.vatRateBp, vat), vatRateBp: rateFor(vat, b.settings.vatRateBp) } : svc ? servicePatch(svc) : {};
-      const item = await addItem(b.order.id, { kind: lineKind, block: 'A', qty: heard?.qty && heard.qty > 1 ? heard.qty : 1, ...titles, ...price, ...(guess && !guess.sure ? { autoKind: true as const } : {}), ...(group ? { group } : {}) });
-      // In sight as soon as it is on the job (v1.40.3, the iPhone recording of 03/12: the line showed 0.13 s after Enter,
-      // its chip here 0.43 s — it waited for the labour charge's price, read from the whole history).
+      const item = await addItem(b.order.id, { kind: lineKind, block: 'A', qty: n, ...(noted ? { qtyNoted: noted } : {}), ...titles, ...price, ...(!guess.sure ? { autoKind: true as const } : {}), ...(group ? { group } : {}) });
+      // In sight as soon as it is on the job (v1.40.3, the iPhone recording of 03/12: the line showed 0.13 s after Enter, its chip here
+      // 0.43 s — it waited for the labour charge's price, read from the whole history).
       haptic('light');
-      setAdded((a) => [...a, { id: item.id, title: name, kind: kindNow }]);
+      setAdded((a) => [{ id: item.id, title: name, kind: kindNow, qty: item.qty }, ...a]);
       // A job's first part brings its labour charge (v0.90, #70): last of the lines, named and priced by itself.
       await ensureLabourLine(b.order.id, group);
       await syncStage(b.order.id);
       forgetSuggestions();
-      // A part: the app's own dictionary names it in English (and the garage's AI looks it up) — in the background.
-      // Every line's name looked at, and the labour charge said by the parts (v0.86).
+      // Every line's name looked at, and the labour charge said by the parts (v0.86) — in the background.
       aiAfterLine(item.id);
     }));
   };
+  /** Enter, the arrow, a tap on the row by the field: what it says. */
+  const addTarget = () => {
+    if (marked?.src === 'template' && marked.tpl) return addTpl(marked.tpl);
+    if (!target) return;
+    return add(target, { kind: lineKind ?? (mode !== 'auto' ? mode : undefined), qty: qtyOwn !== undefined || read.count !== undefined ? qty : undefined, price: read.priceFils });
+  };
+  /** A row of the list tapped: that title — what was typed after «--» and the count written go with it. */
+  const addRow = (r: QaRow) => {
+    if (r.src === 'template' && r.tpl) return addTpl(r.tpl);
+    const n = qtyOwn ?? read.count;
+    return add(r.title, { kind: r.kind ?? (mode !== 'auto' ? mode : undefined), qty: !idle && n !== undefined ? n : undefined, price: idle ? undefined : read.priceFils });
+  };
+
   /**
-   * Dictated (audit 27/11): the microphone in the field — tap, say the lines («колодки передние, диски обе, развал»), tap
-   * again. The garage's AI hears them once (services/ai.ts `aiVoiceLines`); each comes on the job as if typed: the
-   * dictionary puts its name right, the history gives its price, its kind as its name says (the AI's word when the name
-   * does not say it) — and each is in sight with ×. Up to a minute.
+   * Dictated (audit 27/11): the microphone in the field — tap, say the lines («колодки передние, диски обе, развал»), tap again. The
+   * garage's AI hears them once (services/ai.ts `aiVoiceLines`); each comes on the job as if typed — and each is in sight with ×.
    */
   // (v1.86, the AI audit С6: heard by the AI only — a light recording)
   const rec = useRecorder({ bits: FOR_AI_BITS });
@@ -198,7 +314,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
       const name = lineName((fix.known && fix.changed ? fix.fixed : l.name).trim());
       const own = guessKind(name, suggestions, fix.known);
       const kind: AutoKind = own.sure ? own.kind : l.kind;
-      await add(name, kind, { qty: l.qty, priceFils: l.price > 0 ? Math.round(l.price * 100) : undefined });
+      await add(name, { kind, heard: { qty: l.qty, priceFils: l.price > 0 ? Math.round(l.price * 100) : undefined } });
     }
   };
   const dictate = async () => {
@@ -238,14 +354,13 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
     });
   };
 
-  // The job templates (audit 27/11: seeded, never on the job before) — while nothing is typed, one tap adds the lot.
-  const templates = useLiveQuery(() => (opened ? db.jobTemplates.filter((x) => x.active).toArray() : Promise.resolve([] as JobTemplate[])), [opened]);
-  const docLang = b.order.docLanguage ?? 'en';
   const addTpl = (tpl: JobTemplate) => {
     focus();
+    setQ('');
+    setCursor(-1);
     return run(async () => {
-      // Without prices (v1.62): neither the history's nor the template's figure — each is put by «+ Цена»; a service of it — its
-      // own price by the nearest car (v1.73), else none either.
+      // Without prices (v1.62): neither the history's nor the template's figure — each is put by «+ Цена»; a service of it — its own
+      // price by the nearest car (v1.73), else none either.
       const prices = tpl.items.map((ti) => {
         const p = ti.kind === 'labor' ? svcPrice(lineName(ti.titleEn ?? ''), lineName(ti.titleRu ?? '')) : undefined;
         return p ? servicePatch(p) : null;
@@ -254,175 +369,222 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
       await syncStage(b.order.id);
       forgetSuggestions();
       haptic('light');
-      setAdded((a) => [...a, ...lines.map((l) => ({ id: l.id, title: lineName((docLang === 'ru' ? l.titleRu || l.titleEn : l.titleEn || l.titleRu) ?? ''), kind: (l.kind === 'part' ? 'part' : 'labor') as AutoKind }))]);
+      setAdded((a) => [...lines.map((l) => ({ id: l.id, title: lineName((docLang === 'ru' ? l.titleRu || l.titleEn : l.titleEn || l.titleRu) ?? ''), kind: (l.kind === 'part' ? 'part' : 'labor') as AutoKind, qty: l.qty })).reverse(), ...a]);
     });
   };
-  // What usually goes with what was just added (domain/together.ts): not on the job yet, a tap adds it.
-  const onJob = useMemo(() => b.items.flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x)), [b.items]);
-  const hints = useMemo(() => hintsFor(suggestions?.together, added.map((a) => a.title), [...onJob, ...added.map((a) => a.title)]), [suggestions, added, onJob]);
-  const idle = !q.trim();
+
+  /** A pasted list, looked over: each line as if typed, in its order. */
+  const addBatch = (lines: BatchLine[]) => {
+    setBatch(null);
+    focus();
+    void (async () => {
+      for (const l of lines) await add(l.name, { kind: l.kind, qty: l.count, price: l.priceFils, heard: { qty: l.count, priceFils: l.priceFils } });
+    })();
+  };
+  const onPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const text = e.clipboardData.getData('text');
+    if (!/\r?\n/.test(text.trim())) return;
+    const lines = pastedLines(text);
+    if (lines.length < 2) return;
+    e.preventDefault();
+    haptic('selection');
+    setBatch(lines.map((l, n) => ({ ...l, key: n, ...guessKind(l.name, suggestions, matchPartName(l.name).known) })));
+  };
+
+  // The lines the app put on the job by itself since the sheet opened (the labour charge, the alignment a part brought) — said with
+  // the added ones, so none comes unseen; × takes such a line off as any.
+  const mine = new Set(added.map((a) => a.id));
+  const byItself = opened && before.current ? b.items.filter((i) => !before.current!.has(i.id) && !mine.has(i.id) && i.approvalState === 'draft' && (i.autoLabour || i.follow)) : [];
 
   const placeholder = t(mode === 'auto' ? 'qa.autoPlaceholder' : mode === 'part' ? 'qi.partPlaceholder' : mode === 'labor' ? 'qi.workPlaceholder' : 'qi.servicePlaceholder');
-  return (
-    <Modal
-      opened={opened}
-      onClose={onClose}
-      title={
-        <span className="qa-title">
-          {added.length ? t('qa.addedN', { n: added.length }) : t('qa.title')}
-          {heardTalk.can && <RecButton since={heardTalk.since} onTap={recTap} />}
+  const caption = (id: string) => t(id === 'together' ? 'qa.together' : id === 'templates' ? 'qa.templates' : id === 'often' ? 'qa.often' : 'qa.found');
+  const pill = (k: AutoKind, sparkle: boolean) => {
+    const I = sparkle ? IconSparkles : KIND_OF[k].icon;
+    return <I size={14} stroke={2.4} aria-hidden />;
+  };
+
+  // What this sheet added (the newest first) and what the app added with it: each a tap away from coming off again.
+  const strip = (added.length > 0 || byItself.length > 0) && (
+    <div key="strip" className="qa-added fade-row" aria-label={t('qa.addedN', { n: added.length })}>
+      {added.map((a) => (
+        <span key={a.id} className="qa-added-name" data-kind={a.kind}>
+          <span className="qa-added-text">{a.title}</span>
+          {a.qty > 1 && <span className="qa-added-qty tnum">×{a.qty}</span>}
+          <button type="button" className="qa-added-x" aria-label={t('qa.undo', { name: a.title })} onMouseDown={keep} onClick={() => takeOff(a.id)}>
+            <IconX size={14} stroke={2.6} />
+          </button>
         </span>
-      }
-      classNames={{ content: 'sheet-grouped qa-sheet' }}
-    >
-      <div className="qa-body">
-        {added.length > 0 && (
-          // What this sheet added: each a tap away from coming off again.
-          <div className="qa-added" aria-label={t('qa.addedN', { n: added.length })}>
-            {added.map((a) => (
-              <span key={a.id} className="qa-added-name" data-kind={a.kind}>
-                <span className="qa-added-text">{a.title}</span>
-                <button type="button" className="qa-added-x" aria-label={t('qa.undo', { name: a.title })} onMouseDown={keep} onClick={() => takeOff(a.id)}>
-                  <IconX size={14} stroke={2.6} />
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
-        {idle && (hints.length > 0 || (!added.length && !!templates?.length)) && (
-          <div className="qa-hints">
-            {hints.length > 0 && (
-              <>
-                <Text className="qa-hints-title">{t('qa.together')}</Text>
-                <div className="chip-row fade-row" data-qa-together>
-                  {hints.map((h) => (
-                    <button key={h.title} type="button" className="chip" onMouseDown={keep} onClick={() => add(h.title, h.kind)}>
-                      <IconPlus size={14} stroke={2.4} aria-hidden />
-                      {h.title}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-            {!added.length && !!templates?.length && (
-              <>
-                <Text className="qa-hints-title">{t('qa.templates')}</Text>
-                <div className="chip-row fade-row" data-qa-templates>
-                  {templates.map((tpl) => (
-                    <button key={tpl.id} type="button" className="chip" onMouseDown={keep} onClick={() => addTpl(tpl)}>
-                      {uiLang === 'ru' ? tpl.titleRu : tpl.titleEn}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        )}
-        {(matches.length > 0 || typed) && (
-          <div className="qa-list ios-group" role="listbox" aria-label={t('qi.frequent')}>
-            {typed && !exact && (
-              <button type="button" role="option" aria-selected={false} className="qa-row qa-new" onMouseDown={keep} onClick={() => add(typed)}>
-                <IconPlus size={18} stroke={2.4} aria-hidden />
-                <span className="qa-name">{t('qa.addTyped', { name: typed })}</span>
-                {/* v0.91.7: put right by the dictionary as it was typed; and its kind as the name says it. */}
-                {fixedName && <span className="qa-fixed" data-qa-fixed>{t('qa.fixed')}</span>}
-                {typedGuess && <KindMark kind={typedGuess.kind} unsure={!typedGuess.sure} />}
-                {said.priceFils ? (
-                  <Text span className="qa-price tnum" data-typed-price>
-                    {formatAed(said.priceFils, uiLang, false)}
-                    {!incl && <span className="qa-price-gross">{` = ${formatAed(typedGross(said.priceFils), uiLang, false)}`}</span>}
-                  </Text>
-                ) : (
-                  <SvcPriceCell p={svcPrice(typed, undefined, mode === 'part' || (auto && typedGuess?.kind === 'part'))} gross={svcGross} />
-                )}
-              </button>
-            )}
-            {matches.map((title) => {
-              const s = sugOf(title);
-              if (!s) return null;
-              const side = sideOf(title);
-              const k = auto ? kindOfMatch.get(title) : undefined;
-              return (
-                // Names only (v1.62): no price of a part or the labour charge here — the history's prices are in «+ Цена»; a service's
-                // own price by the nearest car (v1.73) — the one it comes with.
-                <button key={title} type="button" role="option" aria-selected={cursor >= 0 ? matches[cursor] === title : title === exact} data-cursor={matches[cursor] === title || undefined} className="qa-row" data-side={side} onMouseDown={keep} onClick={() => add(title)}>
-                  <span className="qa-name">{title}</span>
-                  {have.has(title.trim().toUpperCase()) && (
-                    <span className="qa-have" data-qa-have>
-                      {t('qa.have')}
-                    </span>
-                  )}
-                  {k && <KindMark kind={k} />}
-                  {said.priceFils ? (
-                    <Text span className="qa-price tnum" data-typed-price>
-                      {formatAed(said.priceFils, uiLang, false)}
-                    </Text>
-                  ) : (
-                    <SvcPriceCell p={svcPrice(s.titleEn || title, s.titleRu, auto ? k === 'part' : mode === 'part')} gross={svcGross} />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
-        <TextInput
-          ref={field}
-          className="qa-field"
-          aria-label={placeholder}
-          placeholder={rec.recording ? t('qa.listening', { time: clock(rec.seconds) }) : hearing ? t('qa.hearing') : placeholder}
-          // Closed only while the microphone is on. While the AI hears the recording (up to 90 s) the field takes typing: the
-          // owner's iPhone recording of 03/12 (v1.40.6) — after «Надиктовать» the field was tapped ten times in 12 s, read-only,
-          // and the keyboard never came; the sheet was closed with nothing added.
-          readOnly={rec.recording}
-          data-dictating={rec.recording || undefined}
-          value={q}
-          onChange={(e) => setQ(e.currentTarget.value)}
-          data-autofocus
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="characters"
-          spellCheck={false}
-          enterKeyHint="next"
-          leftSection={<IconSearch size={18} stroke={2} />}
-          rightSection={
-            typed ? (
-              <ActionIcon size={34} radius="xl" variant="filled" aria-label={t('qa.add')} onMouseDown={keep} onClick={() => add(exact ?? typed)}>
-                <IconArrowUp size={18} stroke={2.6} />
-              </ActionIcon>
-            ) : canDictate ? (
-              // Audit 27/11: the lines said aloud — tap, speak, tap.
-              <ActionIcon
-                size={34}
-                radius="xl"
-                variant={rec.recording ? 'filled' : 'light'}
-                color={rec.recording ? 'red' : 'cobalt'}
-                loading={hearing}
-                aria-label={t(rec.recording ? 'qa.stop' : 'qa.voice')}
-                onClick={() => void dictate()}
-                data-qa-voice={rec.recording ? 'on' : 'off'}
+      ))}
+      {byItself.map((i) => (
+        <span key={i.id} className="qa-auto-name" data-qa-auto={i.follow ? 'follow' : 'labour'} title={t(i.follow ? 'qa.autoFollow' : 'qa.autoLabour')}>
+          <IconWand size={13} stroke={2.2} aria-hidden />
+          <span className="qa-added-text">{itemTitle(i, docLang).split(':')[0]}</span>
+          <button type="button" className="qa-added-x" aria-label={t('qa.undo', { name: itemTitle(i, docLang) })} onMouseDown={keep} onClick={() => takeOff(i.id)}>
+            <IconX size={14} stroke={2.6} />
+          </button>
+        </span>
+      ))}
+    </div>
+  );
+
+  let n = -1;
+  const list = (
+    <div key="list" className="qa-scroll" ref={listRef}>
+      {batch ? (
+        // A list pasted: its lines to look over — each its kind (a tap changes it), how many, × leaves it out.
+        <div className="qa-list ios-group" data-qa-batch={batch.length}>
+          {batch.map((l) => (
+            <div key={l.key} className="qa-row qa-batch-row">
+              <button
+                type="button"
+                className="qa-kind-pill"
+                style={{ '--c': `var(--mantine-color-${KIND_OF[l.kind].color}-6)` } as React.CSSProperties}
+                data-unsure={!l.sure || undefined}
+                aria-label={`${t(KIND_OF[l.kind].label)} — ${t('qa.kindNext')}`}
+                onMouseDown={keep}
+                onClick={() => setBatch((x) => x!.map((y) => (y.key === l.key ? { ...y, kind: NEXT_KIND[y.kind], sure: true } : y)))}
+                data-qa-kind={l.kind}
               >
-                {rec.recording ? <IconPlayerStopFilled size={16} /> : <IconMicrophone size={18} stroke={2.2} />}
-              </ActionIcon>
-            ) : undefined
-          }
-          rightSectionWidth={44}
-          rightSectionPointerEvents="all"
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-              if (!matches.length) return;
-              e.preventDefault();
-              setCursor((c) => (e.key === 'ArrowDown' ? Math.min(matches.length - 1, c + 1) : Math.max(-1, c - 1)));
-              return;
-            }
-            if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
-            e.preventDefault();
-            if (cursor >= 0 && matches[cursor]) add(matches[cursor]);
-            else if (typed) add(exact ?? typed);
-          }}
-        />
-        {/* The kind, right above the keyboard: one tap — the keyboard stays. */}
+                {pill(l.kind, false)}
+                {t(KIND_OF[l.kind].label)}
+              </button>
+              <span className="qa-name">{l.name}</span>
+              {l.count !== undefined && l.count !== 1 && <span className="qa-qty-read tnum">×{l.count}</span>}
+              {!!l.priceFils && <span className="qa-price tnum">{formatAed(l.priceFils, uiLang, false)}</span>}
+              <button type="button" className="qa-added-x" aria-label={t('qa.undo', { name: l.name })} onMouseDown={keep} onClick={() => setBatch((x) => (x!.length > 1 ? x!.filter((y) => y.key !== l.key) : null))}>
+                <IconX size={14} stroke={2.6} />
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : !idle && !sections.length ? (
+        <Text className="qa-caption qa-none" data-qa-none>
+          {t('qa.none')}
+        </Text>
+      ) : (
+        sections.map((s) => (
+          <div key={s.id} className="qa-section" data-qa-section={s.id} {...(s.id === 'templates' ? { 'data-qa-templates': true } : s.id === 'together' ? { 'data-qa-together': true } : {})}>
+            <Text className="qa-caption">{caption(s.id)}</Text>
+            <div className="qa-list ios-group" role="listbox" aria-label={caption(s.id)}>
+              {s.rows.map((r) => {
+                n += 1;
+                const at = n;
+                const on = cursor === at;
+                if (r.src === 'template' && r.tpl)
+                  return (
+                    <button key={r.key} type="button" role="option" aria-selected={on} data-cursor={on || undefined} data-row-n={at} className="qa-row qa-tpl" data-qa-template={r.tpl.id} onMouseDown={keep} onClick={() => addRow(r)}>
+                      <IconStack2 size={17} stroke={2} className="qa-tpl-icon" aria-hidden />
+                      <span className="qa-name qa-tpl-name">{r.title}</span>
+                      <span className="qa-tpl-n tnum">{t('qa.tplN', { count: r.tpl.items.length })}</span>
+                    </button>
+                  );
+                const sg = sugOf(r.title);
+                const k = auto ? (r.kind ?? kindOfMatch.get(r.title)) : undefined;
+                return (
+                  // Names only (v1.62): no price of a part or the labour charge here — the history's prices are in «+ Цена»; a service's
+                  // own price by the nearest car (v1.73) — the one it comes with.
+                  <button key={r.key} type="button" role="option" aria-selected={on} data-cursor={on || undefined} data-row-n={at} className="qa-row" data-side={sideOf(r.title)} onMouseDown={keep} onClick={() => addRow(r)}>
+                    <span className="qa-name">{r.title}</span>
+                    {have.has(r.title.trim().toUpperCase()) && (
+                      <span className="qa-have" data-qa-have>
+                        {t('qa.have')}
+                      </span>
+                    )}
+                    {k && <KindMark kind={k} compact />}
+                    {!idle && read.priceFils ? (
+                      <Text span className="qa-price tnum" data-typed-price>
+                        {formatAed(read.priceFils, uiLang, false)}
+                      </Text>
+                    ) : (
+                      <SvcPriceCell p={svcPrice(sg?.titleEn || r.title, sg?.titleRu, auto ? k === 'part' : mode === 'part')} gross={svcGross} />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  );
+
+  // Right by the field, always the same row: a list pasted — «Добавить · N»; something typed (or a row marked) — what Enter adds;
+  // nothing — the kind of the lines to come.
+  const slot = (
+    <div key="slot" className="qa-slot">
+      {batch ? (
+        <div className="qa-batch-bar">
+          <Button variant="default" onMouseDown={keep} onClick={() => (setBatch(null), focus())}>
+            {t('common.cancel')}
+          </Button>
+          <Button onMouseDown={keep} onClick={() => addBatch(batch)} data-qa-batch-add>
+            {t('qa.addAll', { n: batch.length })}
+          </Button>
+        </div>
+      ) : marked?.tpl ? (
+        <div className="qa-preview" data-qa-preview>
+          <button type="button" className="qa-row qa-target qa-tpl" onMouseDown={keep} onClick={() => void addTpl(marked.tpl!)} aria-label={t('qa.addTyped', { name: marked.title })}>
+            <IconCornerDownLeft size={15} stroke={2.2} className="qa-enter" aria-hidden />
+            <IconStack2 size={16} stroke={2} className="qa-tpl-icon" aria-hidden />
+            <span className="qa-name qa-tpl-name">{marked.title}</span>
+            <span className="qa-tpl-n tnum">{t('qa.tplN', { count: marked.tpl.items.length })}</span>
+          </button>
+        </div>
+      ) : target && shownKind ? (
+        <div className="qa-preview" data-qa-preview>
+          <button
+            type="button"
+            className="qa-kind-pill"
+            style={{ '--c': `var(--mantine-color-${KIND_OF[shownKind].color}-6)` } as React.CSSProperties}
+            data-unsure={(!lineKind && mode === 'auto' && !targetKind?.sure) || undefined}
+            aria-label={`${t(KIND_OF[shownKind].label)} — ${t('qa.kindNext')}`}
+            onMouseDown={keep}
+            onClick={() => {
+              haptic('selection');
+              setLineKind(NEXT_KIND[shownKind]);
+            }}
+            data-qa-kind={shownKind}
+          >
+            {pill(shownKind, !lineKind && mode === 'auto')}
+            {t(KIND_OF[shownKind].label)}
+          </button>
+          <button type="button" className={marked ? 'qa-row qa-target' : 'qa-row qa-new qa-target'} data-known={(!!exact && !marked) || undefined} onMouseDown={keep} onClick={() => void addTarget()} aria-label={t('qa.addTyped', { name: target })}>
+            <IconCornerDownLeft size={15} stroke={2.2} className="qa-enter" aria-hidden />
+            <span className="qa-name">{target}</span>
+            {/* v0.91.7: put right by the dictionary as it was typed. */}
+            {fixedName && !marked && target === fixedName && (
+              <span className="qa-fixed" data-qa-fixed>
+                {t('qa.fixed')}
+              </span>
+            )}
+            {read.priceFils ? (
+              <Text span className="qa-price tnum" data-typed-price>
+                {formatAed(read.priceFils, uiLang, false)}
+                {!incl && <span className="qa-price-gross">{` = ${formatAed(typedGross(read.priceFils), uiLang, false)}`}</span>}
+              </Text>
+            ) : (
+              <SvcPriceCell p={svcPrice(target, undefined, shownKind === 'part')} gross={svcGross} />
+            )}
+          </button>
+          {shownKind !== 'labor' && (
+            <span className="qa-qty" data-by-name={byName || undefined} data-qa-qty={qty}>
+              <button type="button" className="qa-qty-btn" aria-label={t('qty.less')} disabled={qty <= 1} onMouseDown={keep} onClick={() => (haptic('selection'), setQtyOwn(Math.max(1, qty - 1)))}>
+                <IconMinus size={14} stroke={2.6} />
+              </button>
+              <span className="qa-qty-n tnum" title={byName ? t('appSet.name') : undefined}>
+                {byName && <IconWand size={11} stroke={2.4} aria-hidden />}
+                {qty}
+              </span>
+              <button type="button" className="qa-qty-btn" aria-label={t('qty.more')} disabled={qty >= 99} onMouseDown={keep} onClick={() => (haptic('selection'), setQtyOwn(Math.min(99, qty + 1)))}>
+                <IconPlus size={14} stroke={2.6} />
+              </button>
+            </span>
+          )}
+        </div>
+      ) : (
+        // The kind of the lines to come: one tap — the keyboard stays.
         <div className="qa-kinds" role="radiogroup" aria-label={t('qa.kind')}>
-          {KINDS.map(({ kind: k, icon: I, color, label }) => (
+          {MODES.map(({ kind: k, label }) => (
             <button
               key={k}
               type="button"
@@ -430,7 +592,6 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
               aria-checked={mode === k}
               data-active={mode === k}
               className="qa-kind"
-              style={{ '--c': `var(--mantine-color-${color}-6)` } as React.CSSProperties}
               onMouseDown={keep}
               onClick={() => {
                 focus();
@@ -439,12 +600,102 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
               }}
               data-qa-mode={k}
             >
-              <I size={17} stroke={2.1} aria-hidden />
               <span>{t(label)}</span>
             </button>
           ))}
         </div>
-      </div>
+      )}
+    </div>
+  );
+
+  const fieldEl = (
+    <TextInput
+      key="field"
+      ref={field}
+      className="qa-field"
+      aria-label={placeholder}
+      placeholder={rec.recording ? t('qa.listening', { time: clock(rec.seconds) }) : hearing ? t('qa.hearing') : placeholder}
+      // Closed only while the microphone is on. While the AI hears the recording (up to 90 s) the field takes typing (v1.40.6).
+      readOnly={rec.recording}
+      data-dictating={rec.recording || undefined}
+      value={q}
+      onChange={(e) => setQ(e.currentTarget.value)}
+      onPaste={onPaste}
+      data-autofocus
+      autoComplete="off"
+      autoCorrect="off"
+      autoCapitalize="characters"
+      spellCheck={false}
+      enterKeyHint="next"
+      leftSection={<IconSearch size={18} stroke={2} />}
+      rightSection={
+        typed || marked ? (
+          <ActionIcon size={34} radius="xl" variant="filled" aria-label={t('qa.add')} onMouseDown={keep} onClick={() => void addTarget()}>
+            <IconArrowUp size={18} stroke={2.6} />
+          </ActionIcon>
+        ) : canDictate ? (
+          // Audit 27/11: the lines said aloud — tap, speak, tap.
+          <ActionIcon
+            size={34}
+            radius="xl"
+            variant={rec.recording ? 'filled' : 'subtle'}
+            color={rec.recording ? 'red' : 'gray'}
+            loading={hearing}
+            aria-label={t(rec.recording ? 'qa.stop' : 'qa.voice')}
+            onClick={() => void dictate()}
+            data-qa-voice={rec.recording ? 'on' : 'off'}
+          >
+            {rec.recording ? <IconPlayerStopFilled size={16} /> : <IconMicrophone size={18} stroke={2.2} />}
+          </ActionIcon>
+        ) : undefined
+      }
+      rightSectionWidth={44}
+      rightSectionPointerEvents="all"
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          if (!flat.length || batch) return;
+          e.preventDefault();
+          const last = flat.length - 1;
+          // Away from the field — into the list (a phone's is above the field: ↑), back towards it — past the nearest row, the field.
+          const into = phone ? e.key === 'ArrowUp' : e.key === 'ArrowDown';
+          setCursor((c) => (into ? (c < 0 ? (phone ? last : 0) : phone ? Math.max(0, c - 1) : Math.min(last, c + 1)) : c < 0 ? -1 : phone ? (c >= last ? -1 : c + 1) : c - 1));
+          return;
+        }
+        // Escape: what is typed (or the pasted list, or the row marked) goes first; the sheet — only once there is nothing
+        // (ui/escapeTop.ts closes it then).
+        if (e.key === 'Escape' && (q || batch || cursor >= 0)) {
+          e.preventDefault();
+          if (batch) setBatch(null);
+          else if (cursor >= 0) setCursor(-1);
+          else setQ('');
+          return;
+        }
+        if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        if (batch) addBatch(batch);
+        else void addTarget();
+      }}
+    />
+  );
+
+  return (
+    <Modal
+      opened={opened}
+      onClose={onClose}
+      title={
+        <span className="qa-title">
+          {added.length ? t('qa.addedN', { n: added.length }) : t('qa.title')}
+          {heardTalk.can && <RecButton since={heardTalk.since} after={heardTalk.after} onTap={recTap} />}
+        </span>
+      }
+      classNames={{ content: 'sheet-grouped qa-sheet' }}
+      // A PC: a palette, as the search one (Ctrl K) — hung from one place, the field never moves as the list grows or goes.
+      centered={phone ? undefined : false}
+      yOffset={phone ? undefined : '10vh'}
+    >
+      {/* A phone: the field by the keyboard, the row by it, the list on them, what was added at the top. A PC: the field at the top,
+          as a palette — Tab goes from it to the row by it, then the list. */}
+      <div className="qa-body">{phone ? [strip, list, slot, fieldEl] : [fieldEl, slot, list, strip]}</div>
     </Modal>
   );
 }
@@ -460,11 +711,11 @@ function SvcPriceCell({ p, gross }: { p?: ServicePrice; gross: (p: ServicePrice)
 }
 
 /**
- * v1.62: the talk recorded while lines are added. v1.93 (the owner: «убрать автоматический запуск микрофона… оставить отдельную
- * кнопку ручной записи»): a button by the sheet's title — «Запись» starts it, the red dot with its time stops it. Its taps keep the
- * field's focus (and the keyboard).
+ * v1.62: the talk recorded while lines are added. v1.93: only by its button. The line-items rework (18/12): its states said on it —
+ * off (a quiet microphone, no red), recording (the red time and a stop — red only now), being kept, kept, the microphone refused.
+ * Its taps keep the field's focus (and the keyboard).
  */
-function RecButton({ since, onTap }: { since?: number; onTap: () => void }) {
+function RecButton({ since, after, onTap }: { since?: number; after?: LinesRecAfter; onTap: () => void }) {
   const { t } = useTranslation();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -472,14 +723,17 @@ function RecButton({ since, onTap }: { since?: number; onTap: () => void }) {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [since]);
-  return since ? (
-    <button type="button" className="qa-rec qa-rec-btn tnum tap" data-qa-rec data-on aria-label={t('qa.recStop')} title={t('qa.recStop')} onMouseDown={keep} onClick={onTap}>
-      {clock((Math.max(since, now) - since) / 1000)}
-      <IconPlayerStopFilled size={12} aria-hidden />
-    </button>
-  ) : (
-    <button type="button" className="qa-rec qa-rec-btn qa-rec-off tap" data-qa-rec-start aria-label={t('qa.recStart')} title={t('qa.recStart')} onMouseDown={keep} onClick={onTap}>
-      {t('qa.rec')}
+  if (since)
+    return (
+      <button type="button" className="qa-rec qa-rec-btn tnum tap" data-qa-rec data-on aria-label={t('qa.recStop')} title={t('qa.recStop')} onMouseDown={keep} onClick={onTap}>
+        {clock((Math.max(since, now) - since) / 1000)}
+        <IconPlayerStopFilled size={12} aria-hidden />
+      </button>
+    );
+  return (
+    <button type="button" className="qa-rec-btn qa-rec-off tap" data-qa-rec-start data-after={after} aria-label={t('qa.recStart')} title={t('qa.recStart')} onMouseDown={keep} onClick={onTap}>
+      <IconMicrophone size={14} stroke={2.2} aria-hidden />
+      {after === 'saving' ? t('qa.recSaving') : after === 'saved' ? t('qa.recSaved') : after === 'error' ? t('qa.micNoShort') : t('qa.rec')}
     </button>
   );
 }

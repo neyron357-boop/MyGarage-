@@ -155,7 +155,7 @@ const linesOf = (page, id) =>
     await page.waitForTimeout(2000);
     await top('[data-add-line]').first().tap();
     await sheet().waitFor();
-    const tpl = sheet().locator('[data-qa-templates] .chip').filter({ hasText: 'ТО: масло и фильтр' }).first();
+    const tpl = sheet().locator('[data-qa-templates] [data-qa-template]').filter({ hasText: 'ТО: масло и фильтр' }).first();
     await tpl.waitFor({ timeout: 5000 });
     await tpl.tap();
     await page.waitForTimeout(2500);

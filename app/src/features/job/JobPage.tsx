@@ -192,7 +192,7 @@ import { ClientLinkSheet } from './ClientLink';
 import { StatementSheet } from '../money/Statement';
 import { duplicateJob, undoDuplicate } from '../../services/jobCopy';
 import { pagesOn } from '../../services/clientPage';
-import { qtyShort } from '../../domain/sides';
+import { nameWithoutCount, qtyShort } from '../../domain/sides';
 import { labourWords, plainLabour } from '../../domain/labourName';
 import { QtyCheckSheet } from './QtyCheck';
 import { InvoiceConfirmBody } from './InvoiceConfirm';
@@ -878,7 +878,24 @@ function lineTitleOf(i: OrderItem, docLang: Lang): { head: string; detail?: stri
     const m = /^(\d+)\s+(?:(?:X|PCS?)\s+)?(?=\S)/i.exec(full);
     if (m && Number(m[1]) === i.qty) return { head: full.slice(m[0].length).trim() };
   }
+  // The line-items rework (18/12/2026): a count written in the name («× 2», «X4», «3 PCS», «4 ШТ») that is its quantity — said once,
+  // by the quantity under it (lines typed before kept it in the name; the documents print the name as it is).
+  if (i.kind !== 'discount' && i.qty > 1) return { head: nameWithoutCount(full, i.qty) };
   return { head: full };
+}
+
+/** «ENGINE OIL 5W-30» never breaks as «5W- / 30» (the line-items rework, 18/12): a word with a hyphen and a figure stays whole. */
+function wholeWords(text: string): ReactNode {
+  if (!/\d/.test(text) || !/\S-\S/.test(text)) return text;
+  return text.split(/(\s+)/).map((w, n) =>
+    /\d/.test(w) && /\S-\S/.test(w) ? (
+      <span key={n} className="word-whole">
+        {w}
+      </span>
+    ) : (
+      w
+    ),
+  );
 }
 
 /** What a line's row asks of its job's screen when it is tapped (v1.65): read at the tap, never compared — the latest screen's. */
@@ -1009,6 +1026,7 @@ const JobLine = memo(function JobLine({
         : '';
   // Work outside: where it stands.
   const outNote = i.outsource && !i.done ? t(`outsource.states.${i.outsource.state}`) : '';
+  const qtyText = i.qty !== 1 && (i.kind === 'part' || kind === 'service') ? (unitGross(i) ? `${i.qty} × ${formatAed(unitGross(i), lang, false)}` : `× ${i.qty}`) : '';
   const facts: ReactNode[] = [
     // Its name asks for more than its quantity (v0.70): «×2?» in orange — a tap asks.
     !picking && qtyShort(i) && (
@@ -1024,16 +1042,19 @@ const JobLine = memo(function JobLine({
         {t('qty.short', { n: qtyShort(i) })}
       </button>
     ),
-    // How many, and one at what price — no «4 × 0,00» before it has a price (v1.22.2): «× 4».
-    i.kind === 'part' && i.qty !== 1 ? (unitGross(i) ? `${i.qty} × ${formatAed(unitGross(i), lang, false)}` : `× ${i.qty}`) : '',
-    // The quantity the app read off the name (v1.18.4, Б1): said, until it is typed by hand.
-    i.qtyByName && i.qtyByName === i.qty && (
-      <AppSet key="qty-name" from="name" title={t('appSet.name')}>
-        <span className="qty-by-name" data-qty-by-name={i.qty}>
-          {t('qty.byName', { n: i.qty })}
-        </span>
-      </AppSet>
-    ),
+    // How many — said once (the line-items rework, 18/12/2026: the name's «× 2», a grey «× 2» and a teal «×2 · по названию» were
+    // three): «× 4», or «4 × 126.00» once it has a price (v1.22.2); a part's and a service's (a labour charge is one). Read off the
+    // name (v1.18.4, Б1) — the app's wand on it, until it is typed by hand.
+    qtyText &&
+      (i.qtyByName && i.qtyByName === i.qty ? (
+        <AppSet key="qty" from="name" title={t('appSet.name')}>
+          <span className="qty-by-name" data-qty-by-name={i.qty}>
+            {qtyText}
+          </span>
+        </AppSet>
+      ) : (
+        qtyText
+      )),
     // A cost the history put (v1.06) — the same mark as every figure the app set (v1.18.9, И5).
     i.costFrom && i.costPriceFils === i.costFrom.fils && !i.costBy && (
       <AppSet key="cost-history" from="history" title={t('appSet.history')}>
@@ -1059,9 +1080,11 @@ const JobLine = memo(function JobLine({
     // A service the job's parts brought by themselves (v1.76, domain/followUps.ts): after which lines — and, the discs, how many; until
     // a person changes its count or price.
     i.follow && untouchedFollow(i) && (
-      <AppSet key="follow" from="history" title={t('follow.title')} ai={!!i.follow.ai}>
-        <span className="line-follow" data-follow={i.follow.id}>
-          {[i.follow.id === 'skim' ? t('follow.discs', { count: i.qty }) : '', t('follow.after', { what: i.follow.for.join(', ') })].filter(Boolean).join(' · ')}
+      // (the line-items rework, 18/12: «после FRONT SHOCK ABSORBER LEFT & RIGHT × 2» took the row two more lines — a short mark here;
+      // after which lines and why — its title and its card)
+      <AppSet key="follow" from="history" title={`${t('follow.after', { what: i.follow.for.join(', ') })}. ${t('follow.title')}`} ai={!!i.follow.ai}>
+        <span className="line-follow" data-follow={i.follow.id} data-follow-for={i.follow.for.join(', ')}>
+          {t('follow.short', { count: i.follow.for.length })}
         </span>
       </AppSet>
     ),
@@ -1119,7 +1142,8 @@ const JobLine = memo(function JobLine({
   // Its right-click menu on a PC (v1.70, PC audit З5): what a tap, «+ Цена», its swipe and «Выбрать» do — and «В корзину», apart.
   const menu: DeskMenuItem[] = menuAt
     ? [
-        { key: 'open', label: t('common.open'), icon: IconPencil, onClick: () => api.current.open(i) },
+        // as a tap on it: a job locked or done opens no card (v1.93) — a right click is no way round the lock (the rework, 18/12)
+        ...(editable ? [{ key: 'open', label: t('common.open'), icon: IconPencil, onClick: () => api.current.open(i) }] : []),
         ...(editable && i.approvalState === 'draft' && !i.customerSupplied ? [{ key: 'price', label: noPrice ? t('price.add') : t('job.changePrice'), icon: IconTag, onClick: () => api.current.price(i) }] : []),
         // (A menu has room for the whole words: «Вернуть из архива», not the swipe button's «Вернуть».)
         ...(swipe ? [{ key: 'swipe', label: isUnconfirmed(i) && i.approvalState === 'draft' ? t('job.archive.backFull') : swipe.label, icon: swipe.icon, onClick: () => swipe.onCommit() }] : []),
@@ -1164,7 +1188,7 @@ const JobLine = memo(function JobLine({
       }
       title={
         <Text span inherit td={i.approvalState === 'declined' ? 'line-through' : undefined} c={i.approvalState === 'declined' ? 'dimmed' : undefined} data-line={i.id}>
-          {title.head}
+          {wholeWords(title.head)}
           {!!i.mediaIds?.length && i.kind !== 'part' && <IconPhoto size={15} stroke={1.9} color="var(--mantine-color-dimmed)" aria-label={t('slot.photo')} style={{ marginLeft: 6, verticalAlign: -2 }} />}
           {/* The garage's AI looking at the line's name (v0.86: every line): its mark twinkles after the name. */}
           {i.kind !== 'discount' && <AiLineWork itemId={i.id} />}
@@ -1370,10 +1394,16 @@ export function JobPage() {
   const lastPrice = useRef<OrderItem | null>(null);
   if (priceFor) lastPrice.current = b?.items.find((x) => x.id === priceFor.id) ?? priceFor;
   const openPrice = (i: OrderItem) => {
+    // The job locked (v1.93) or done: no price is set — not by «+ Цена» either.
+    if (!editable) return;
     holdKeyboard();
     setPriceFor(i);
   };
   const shownSheet = sheet ?? lastSheet.current;
+  // The card's line as the job has it now (v1.95): the line tapped, kept up to date while its card is open — a supplier's reply, the
+  // AI's name, another device; the card follows what was not typed in it (`follow` in LineSheet). Until v1.95 it held the line as it
+  // was tapped, and its «Сохранить» wrote that over anything newer.
+  const sheetItem = shownSheet?.item ? (b?.items.find((x) => x.id === shownSheet.item!.id) ?? shownSheet.item) : undefined;
   // v1.45 (#40): a group's sheet (its tab tapped again), picked lines to another group, the question before choosing a group.
   const [groupSheet, setGroupSheet] = useState<string | null>(null);
   // v1.63: «＋» over the lines — an addition or the recommendations.
@@ -1603,6 +1633,10 @@ export function JobPage() {
   // A line with no price yet: «+ Цена» on it; one that goes with the quote stops it (an unconfirmed one does not).
   const noPrice = (i: OrderItem) => i.approvalState === 'draft' && !i.customerSupplied && itemAmounts(i).gross === 0;
   const unpriced = lines.filter((i) => isToSend(i) && noPrice(i));
+  // «+ Цена» goes on through these (the line-items rework, 18/12): the lines whose price is set there, in their order on the job.
+  const priceSeq = lines.filter((i) => i.approvalState === 'draft' && !i.customerSupplied).map((i) => i.id);
+  // …and a line's card through these: the lines whose card opens at a tap (a draft's).
+  const cardSeq = lines.filter((i) => i.approvalState === 'draft').map((i) => i.id);
   const open = phase !== 'closed' && phase !== 'cancelled';
   // v1.93: the job locked (🔒) — nothing of its lines, prices, quantities, VAT, discounts, groups or day is changed until it is
   // unlocked on purpose; it is seen, copied, its documents sent, its money taken as ever.
@@ -1763,7 +1797,7 @@ export function JobPage() {
   lineApi.current = {
     run,
     oid,
-    open: (i) => (i.approvalState === 'draft' ? setSheet({ kind: sheetKind(i), item: i }) : setAct(i)),
+    open: (i) => (!editable ? undefined : i.approvalState === 'draft' ? setSheet({ kind: sheetKind(i), item: i }) : setAct(i)),
     price: openPrice,
     qty: setQtyLine,
     pick: togglePick,
@@ -2154,7 +2188,7 @@ export function JobPage() {
           )
         )}
         {agreeArmed ? null : unpriced.length > 0 ? (
-          <Button color="orange" loading={busy} leftSection={<IconTag size={18} />} onClick={() => openPrice(unpriced[0])} style={{ flex: 1 }} data-price-missing>
+          <Button color="orange" loading={busy} disabled={!editable} leftSection={<IconTag size={18} />} onClick={() => openPrice(unpriced[0])} style={{ flex: 1 }} data-price-missing>
             {t('job.priceMissing', { n: unpriced.length })}
           </Button>
         ) : (
@@ -3023,12 +3057,17 @@ export function JobPage() {
           <LineSheet
             b={b}
             kind={shownSheet?.kind ?? 'labor'}
-            item={shownSheet?.item}
+            item={sheetItem}
             opened={o}
             onClose={() => setSheet(null)}
             onDelete={sheet?.item ? () => removeLine(sheet.item!) : undefined}
             suggestions={shownSheet ? suggestions?.[shownSheet.kind] : undefined}
             group={multi ? openG : undefined}
+            seq={cardSeq}
+            onStep={(id) => {
+              const x = b.items.find((y) => y.id === id);
+              if (x && editable) setSheet({ kind: sheetKind(x), item: x });
+            }}
           />
         )}
       </LazySheet>
@@ -3038,7 +3077,7 @@ export function JobPage() {
       <LazySheet opened={askOpen}>{(o) => <SupplierAskSheet b={b} opened={o} onClose={() => setAskOpen(false)} />}</LazySheet>
       <LazySheet opened={buyOpen}>{(o) => <BuySheet b={b} opened={o} onClose={() => setBuyOpen(false)} />}</LazySheet>
       <LazySheet opened={!!priceFor}>
-        {(o) => <PriceSheet b={b} item={lastPrice.current} opened={o} onClose={() => setPriceFor(null)} service={!!lastPrice.current && sheetKind(lastPrice.current) === 'service'} />}
+        {(o) => <PriceSheet b={b} item={lastPrice.current} opened={o} onClose={() => setPriceFor(null)} serviceOf={(x) => sheetKind(x) === 'service'} seq={priceSeq} />}
       </LazySheet>
       <LineActions b={b} item={act} onClose={() => setAct(null)} onEdit={(i) => setSheet({ kind: sheetKind(i), item: i })} />
       <LazySheet opened={more}>

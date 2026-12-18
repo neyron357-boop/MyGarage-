@@ -48,9 +48,14 @@ interface Take {
   ended: boolean;
 }
 
-/** The recording's end: kept as the job's note when it is long enough (in the background — nothing waits for it). */
-function finish(take: Take): void {
-  if (take.ended) return;
+/**
+ * The recording's end: kept as the job's note when it is long enough (in the background — nothing waits for it). Says when it is
+ * kept (the line-items rework, 18/12: the button shows «Сохранено»): true — a note now, false — too short, or not kept.
+ */
+function finish(take: Take): Promise<boolean> {
+  if (take.ended) return Promise.resolve(false);
+  let done: (kept: boolean) => void = () => {};
+  const said = new Promise<boolean>((resolve) => (done = resolve));
   take.ended = true;
   window.clearTimeout(take.cap);
   const r = take.rec;
@@ -58,11 +63,17 @@ function finish(take: Take): void {
     take.stream.getTracks().forEach((t) => t.stop());
     const seconds = (Date.now() - take.started) / 1000;
     const blob = new Blob(take.chunks, { type: r?.mimeType || pickMime() || 'audio/webm' });
-    if (seconds < MIN_SECONDS || !blob.size) return;
+    if (seconds < MIN_SECONDS || !blob.size) return done(false);
     // v1.78: written down by the garage's AI as soon as its file is on the server (none to make out — taken off)
     addNote(take.orderId, { voice: blob, seconds, heard: true })
-      .then((n) => hearSoon(n.id))
-      .catch((e) => console.error('lines recording', e));
+      .then((n) => {
+        done(true);
+        hearSoon(n.id);
+      })
+      .catch((e) => {
+        done(false);
+        console.error('lines recording', e);
+      });
   };
   if (r && r.state !== 'inactive') {
     r.onstop = keep;
@@ -72,6 +83,7 @@ function finish(take: Take): void {
       keep();
     }
   } else keep();
+  return said;
 }
 
 /**
@@ -79,7 +91,17 @@ function finish(take: Take): void {
  * kept as the job's note, and `stream()` — the microphone it holds, for the sheet's dictation to record from too (one microphone: an
  * iPhone may silence the first when a second is asked for).
  */
-export function useLinesRecording(orderId: string, open: boolean): { since?: number; stream: () => MediaStream | undefined; can: boolean; start: () => Promise<boolean>; stop: () => void } {
+/** What the record button says after a tap (the line-items rework, 18/12): being kept, kept, or the microphone refused. */
+export type LinesRecAfter = 'saving' | 'saved' | 'error';
+
+export function useLinesRecording(orderId: string, open: boolean): { since?: number; after?: LinesRecAfter; stream: () => MediaStream | undefined; can: boolean; start: () => Promise<boolean>; stop: () => void } {
+  const [after, setAfter] = useState<LinesRecAfter>();
+  const afterTimer = useRef<number | undefined>(undefined);
+  const say = (a: LinesRecAfter | undefined, ms?: number) => {
+    window.clearTimeout(afterTimer.current);
+    setAfter(a);
+    if (a && ms) afterTimer.current = window.setTimeout(() => setAfter(undefined), ms);
+  };
   const [since, setSince] = useState<number>();
   const take = useRef<Take | null>(null);
   /** Asked for by the button: a recording goes on (and a new one after the background, a call) until stopped or closed. */
@@ -144,7 +166,9 @@ export function useLinesRecording(orderId: string, open: boolean): { since?: num
     const t = take.current;
     take.current = null;
     setSince(undefined);
-    if (t) finish(t);
+    if (!t) return;
+    say('saving');
+    void finish(t).then((kept) => say(kept ? 'saved' : undefined, 2500));
   };
 
   useEffect(() => {
@@ -168,12 +192,14 @@ export function useLinesRecording(orderId: string, open: boolean): { since?: num
   }, [open, orderId]);
   return {
     since,
+    after,
     stream: () => (take.current && !take.current.ended ? take.current.stream : undefined),
     can: open && !!orderId && canRecord(),
     start: () => {
       if (!open || !orderId || !canRecord()) return Promise.resolve(false);
       armed.current = true;
-      return begin();
+      say(undefined);
+      return begin().then((ok) => (ok || say('error', 3500), ok));
     },
     stop: end,
   };

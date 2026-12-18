@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nameCount, qtyShort } from './sides';
+import { countToken, nameCount, nameWithoutCount, qtyShort } from './sides';
 
 describe('how many a part’s name asks for (v0.70)', () => {
   it('both sides — two', () => {
@@ -44,5 +44,33 @@ describe('a model is not a count (v1.18.4, stress audit Б1)', () => {
     expect(nameCount('FOUR TYRES 265/65 R17')).toBe(4);
     expect(nameCount('BMW X5 HEADLIGHT LEFT AND RIGHT')).toBe(2);
     expect(nameCount('BMW X5 SPARK PLUG X6')).toBe(6);
+  });
+});
+
+describe('a count written as a count — out of the name, into the quantity (the line-items rework, 18/12)', () => {
+  it('the count taken out', () => {
+    const cases: [string, string, number][] = [
+      ['FRONT SHOCK ABSORBER LEFT & RIGHT × 2', 'FRONT SHOCK ABSORBER LEFT & RIGHT', 2],
+      ['SPARK PLUG x4', 'SPARK PLUG', 4],
+      ['ENGINE MOUNT 3 PCS', 'ENGINE MOUNT', 3],
+      ['OIL FILTER ×1', 'OIL FILTER', 1],
+      ['BRAKE DISC 2PCS', 'BRAKE DISC', 2],
+      ['SPARK PLUG (X4) NGK', 'SPARK PLUG NGK', 4],
+      ['WHEEL BOLT X 5 CHROME', 'WHEEL BOLT CHROME', 5],
+      ['BMW X5 SPARK PLUG X6', 'BMW X5 SPARK PLUG', 6],
+      ['Колпачки 4 шт', 'КОЛПАЧКИ', 4],
+      ['BRAKE PADS - X4', 'BRAKE PADS', 4],
+    ];
+    for (const [typed, name, count] of cases) expect([typed, countToken(typed)]).toEqual([typed, { name, count }]);
+  });
+  it('not a count: grades, litres, volts, sizes, models, sides, a set — the name as it is', () => {
+    for (const typed of ['ENGINE OIL 5W-30', 'ATF 4L', 'BATTERY 12V', 'ENGINE 2.4L', 'TYRE 225/55 R17', 'BMW X5', 'X5 HEADLIGHT', 'GEELY X7 OIL FILTER', 'CHANGAN X7 HEADLIGHT', 'HEADLIGHT CHANGAN X7', 'TIE ROD END LEFT & RIGHT', 'INJECTOR SET OF 6', '4X4 ACTUATOR', 'BATTERY (12 MONTHS WARRANTY)', 'SOMETHING X70', 'CHANGE OIL & FILTER (10K KILOMETERS)'])
+      expect([typed, countToken(typed).count]).toEqual([typed, undefined]);
+  });
+  it('the job shows the name without its count only when the count is the quantity', () => {
+    expect(nameWithoutCount('SPARK PLUG X4', 4)).toBe('SPARK PLUG');
+    expect(nameWithoutCount('SPARK PLUG X4', 3)).toBe('SPARK PLUG X4');
+    expect(nameWithoutCount('FRONT SHOCK ABSORBER LEFT & RIGHT × 2', 2)).toBe('FRONT SHOCK ABSORBER LEFT & RIGHT');
+    expect(nameWithoutCount('ENGINE OIL 5W-30', 1)).toBe('ENGINE OIL 5W-30');
   });
 });

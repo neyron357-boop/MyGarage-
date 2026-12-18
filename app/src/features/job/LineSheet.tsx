@@ -1,21 +1,21 @@
-import { ActionIcon, Autocomplete, Button, Group, Modal, SegmentedControl, Stack, Switch, Text, TextInput } from '@mantine/core';
-import { IconArchive, IconBook, IconBox, IconBuildingFactory2, IconCameraPlus, IconCheck, IconChevronDown, IconListDetails, IconTrash, IconPlus, IconSend } from '@tabler/icons-react';
-import { QtyStepper } from '../../ui/QtyStepper';
+import { ActionIcon, Autocomplete, Button, Group, Menu, Modal, Stack, Switch, Text, TextInput } from '@mantine/core';
+import { IconArchive, IconBook, IconBox, IconBuildingFactory2, IconCameraPlus, IconCheck, IconChevronLeft, IconChevronRight, IconDots, IconListDetails, IconTrash, IconWand, IconPlus, IconSend } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db, uid } from '../../db/db';
 import { getSettings } from '../../services/settings';
 import { daysBetween, dubaiDate, shiftDay } from '../../domain/dates';
-import { itemAmounts, itemCostPaid, itemTitle, keptBuyVat, lineName } from '../../domain/items';
-import { formatAed, roundFils, withMarkup } from '../../domain/money';
+import { itemAmounts, itemTitle, keptBuyVat, lineName } from '../../domain/items';
+import { withMarkup } from '../../domain/money';
+import { lineFigures } from '../../domain/lineFigures';
 import { enteredPrice, priceFromEntered, rateFor, vatModeOf, type VatMode } from '../../domain/vat';
 import { servicePrices } from '../../domain/servicePrice';
 import { buildSuggestions, withBought, type HistJob, type PriceContext, type PriceListLine, type Suggestion, type Suggestions, type SuggestionSet } from '../../domain/linePrices';
 import type { JobTemplate, OrderItem, Outsource, PartOffer, RelatedRule } from '../../domain/types';
 import { buildTogether } from '../../domain/together';
 import { aiAfterLine } from '../../services/ai';
-import { AiMark, YandexButton } from '../ai/Ai';
+import { YandexButton } from '../ai/Ai';
 import { LineMedia } from './LineMedia';
 import { VinCatalogsRow } from './VinCatalogs';
 import { addItem, ensureFollowUps, ensureLabourLine, setLinePhotos, updateItem } from '../../services/estimate';
@@ -27,16 +27,17 @@ import { chatPath } from '../../domain/whatsapp';
 import { useNavigate } from 'react-router-dom';
 import type { OrderBundle } from '../../services/orders';
 import { setProcurement } from '../../services/parts';
-import { FormRow, Money, MoneyInput, undoToast } from '../../ui/components';
-import { Fold } from '../../ui/Fold';
+import { FormRow, MoneyInput, undoToast } from '../../ui/components';
 import { SheetHeadTools } from '../../ui/SheetHeadTools';
+import { useKeepTyped } from '../../ui/keepTyped';
 import { retakeStock, returnToStock } from '../../services/stock';
 import { haptic } from '../../ui/haptics';
 import { typedOnly, useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
 import { DaysChips, KindSegment, RequestButton, SupplierChips, ToolTile, WhoChips } from './PartTools';
 import { QtyAsk } from './QtyCheck';
-import { cleanOff, LineOffAmount, LineOffChips, offLabel, type LineOff } from './LineOff';
+import { cleanOff, type LineOff } from './LineOff';
+import { PriceBlock } from './PriceBlock';
 import { qtyShort } from '../../domain/sides';
 import { cleanDetail, tidyDetail } from '../../domain/lineDetail';
 import { DetailField, DetailRow } from './LineDetail';
@@ -143,10 +144,16 @@ export function LineSheet({
   onDelete,
   suggestions,
   group,
+  seq,
+  onStep,
 }: {
   b: OrderBundle;
   kind: LineKind;
   item?: OrderItem;
+  /** The job's lines whose cards open, in their order (the line-items rework, 18/12): «‹ 3 / 7 ›» goes on through them. */
+  seq?: string[];
+  /** Another line's card in this sheet — what was typed here saved first. */
+  onStep?: (id: string) => void;
   /** v1.45 (#40): the group of lines open on the job — a new line goes into it. */
   group?: string;
   opened: boolean;
@@ -218,6 +225,42 @@ export function LineSheet({
     // Again once the keyboard has come up (its own slide).
     window.setTimeout(go, 380);
   };
+  /** The sheet as it opens: the line's own values (now, or as it was — `it`), or empty for a new one — what «typed and not saved» is
+   *  measured against. */
+  const startOf = (it: OrderItem | undefined = item) => {
+    const m = vatModeOf(it, incl);
+    const rate = it?.vatRateBp ? it.vatRateBp : b.settings.vatRateBp;
+    return { title: it ? itemTitle(it, lang) : '', qty: it?.qty ?? 1, noted: it?.qtyNoted, mode: m, price: it ? enteredPrice(it, rate, m) : undefined, cost: it?.costPriceFils, noBuyVat: it?.purchaseVatFils === 0, off: it?.lineOff, part: it ? partStateOf(it) : ('needed' as PartState), supplierId: it?.supplierId, partNumber: it?.partNumber ?? '', detail: tidyDetail(it?.detail) ?? '', offers: it?.offers ?? [], who: it?.employeeId, outsource: it?.outsource ?? (service ? ({ state: 'todo' } as Outsource) : undefined), kept: it?.mediaIds ?? [] };
+  };
+  /** What the sheet holds now, field by field as `startOf` says them. */
+  const typedNow = { title, qty, noted, mode, price, cost, noBuyVat, off, part, supplierId, partNumber, detail, offers, who, outsource, kept };
+  /**
+   * The same line changed while its card is open — a supplier's reply put its cost and offers, the AI its name, another device its
+   * words (v1.95): a field typed here stays as typed, one not touched follows the line (and is saved as the line has it); a photo
+   * not saved yet, an offer being written, the offers' screen — as they were. Until v1.95 the card filled itself anew: what was
+   * typed was gone, and «Сохранить» wrote nothing of it.
+   */
+  const follow = (was: OrderItem) => {
+    const before = startOf(was);
+    const now = startOf();
+    const same = (k: keyof typeof before) => JSON.stringify(typedNow[k]) === JSON.stringify(before[k]);
+    if (same('title')) setTitle(now.title);
+    if (same('qty')) setQty(now.qty);
+    if (same('noted')) setNoted(now.noted);
+    if (same('mode')) setMode(now.mode);
+    if (same('price')) setPrice(now.price);
+    if (same('cost')) setCost(now.cost);
+    if (same('noBuyVat')) setNoBuyVat(now.noBuyVat);
+    if (same('off')) setOff(now.off);
+    if (same('part')) setPart(now.part);
+    if (same('supplierId')) setSupplierId(now.supplierId);
+    if (same('partNumber')) setPartNumber(now.partNumber);
+    if (same('detail')) setDetail(now.detail);
+    if (same('offers')) setOffers(now.offers);
+    if (same('who')) setWho(now.who);
+    if (same('outsource')) setOutsource(now.outsource);
+    if (same('kept')) setKept(now.kept);
+  };
   /** The sheet as it opens: the line's own values, or empty for a new one. */
   const fill = () => {
     setTitle(item ? itemTitle(item, lang) : '');
@@ -247,13 +290,21 @@ export function LineSheet({
       return [];
     });
   };
-  useEffect(() => {
-    if (!opened) return;
-    fill();
-    setAdded([]);
-    setTyping(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [opened, item, lang, incl, service]);
+  // The card's own values from its very first frame — filled while rendering (v1.95): in an effect after the paint, a card
+  // stepped ‹ › to another line showed the line before's fields for a frame; before the paint, a second commit as it came up
+  // (e2e/addline.cjs «line card up»). The same moments as the effect had: opened, another line or a new state of it, the language —
+  // a new state of the same line is followed, not filled over what was typed (`follow`).
+  const [filled, setFilled] = useState<{ opened: boolean; item?: OrderItem; lang: string; incl: boolean; service: boolean }>();
+  if (!filled || filled.opened !== opened || (opened && (filled.item !== item || filled.lang !== lang || filled.incl !== incl || filled.service !== service))) {
+    const was = filled;
+    setFilled({ opened, item, lang, incl, service });
+    if (opened && was?.opened && was.item && item && was.item.id === item.id && was.lang === lang && was.incl === incl && was.service === service) follow(was.item);
+    else if (opened) {
+      fill();
+      setAdded([]);
+      setTyping(false);
+    }
+  }
   const names = useMemo(() => [...(suggestions?.list.keys() ?? [])], [suggestions]);
   /**
    * One tap on a frequent line: its name — without a price (v1.69, PC audit З2: a suggestion put the history's or the price
@@ -275,11 +326,12 @@ export function LineSheet({
   const priced = { ...priceFromEntered(own ? 0 : price ?? 0, taxRate, mode), vatRateBp: rateFor(mode, taxRate) };
   /** The seller's VAT the line keeps (v1.87): «без VAT» — 0; else one written for this very cost, or none (at the line's rate). */
   const buyVatFor = (q: number) => (noBuyVat ? 0 : item?.purchaseVatFils ? keptBuyVat(item, cost, q) : undefined);
-  const lineTotal = price && !own ? itemAmounts({ kind: lineKind, qty: lineQty, ...priced, lineOff: cleanOff(off) } as OrderItem) : undefined;
-  const save = async (next = false) => {
+  /** Saved: `false` — and closed; `true` — a new line, the sheet empty for the next one; 'stay' — the sheet goes on to another line. */
+  const save = async (how: boolean | 'stay' = false) => {
+    const next = how === true;
     // v1.65: saved — the card goes at once, the line follows a moment later (the writes and what comes after them — the labour
     // line, its name, the job's step — kept the card over the job, its button spinning, ~1 s at CPU ×4). An error says itself.
-    if (!next) onClose();
+    if (how === false) onClose();
     return run(async () => {
       const typed = lineName(title.trim());
       // A typed name goes where its letters belong (Cyrillic → Russian title), whatever the documents' language.
@@ -322,7 +374,7 @@ export function LineSheet({
       // A part saved: the garage's AI looks at its name (v0.48) — in the background.
       // Every line's name looked at, and the labour charge said by the parts (v0.86).
       if (itemId) aiAfterLine(itemId);
-      // (closed already — a second close now would shut a sheet opened since)
+      // (closed already — a second close now would shut a sheet opened since; or on another line already)
       if (!next) return;
       if (!itemId) return onClose();
       // The next one: the sheet empty again, the keyboard still up in the name.
@@ -336,36 +388,9 @@ export function LineSheet({
   const titleRef = useRef(title);
   titleRef.current = title;
   const rate = taxRate / 100;
-  // The total under the price is for the manager: in the app's language (the line itself is in the documents' one).
-  const totalNote =
-    lineTotal && lineTotal.gross !== 0
-      ? mode === 'none'
-        ? t('item.vatTotalNone', { total: formatAed(lineTotal.gross, uiLang) })
-        : t('item.vatTotal', { total: formatAed(lineTotal.gross, uiLang), vat: formatAed(lineTotal.vat, uiLang, false) })
-      : undefined;
   const out = lineKind === 'labor' && !!outsource;
-  // The line's money at a glance (v0.32): what the customer pays, the VAT in it; a part — what it costs us with VAT and
-  // what stays; work outside — what we pay them and what stays.
-  const sum = (() => {
-    if (!lineTotal || own) return undefined;
-    // v1.44: under its figure in a narrow column — «VAT 30.00», one line
-    const vatNote = mode === 'none' ? t('qi.sumNoVat') : t('qi.sumVatShort', { vat: formatAed(lineTotal.vat, uiLang, false) });
-    const cells: { key: string; label: string; fils: number; vat?: number; note?: string; tone?: 'good' | 'bad' }[] = [{ key: 'total', label: t('qi.sumClient'), fils: lineTotal.gross, note: vatNote }];
-    if (kind === 'part' && cost !== undefined) {
-      const q = qty || 1;
-      const paid = itemCostPaid({ kind: 'part', costPriceFils: cost, qty: q, vatRateBp: priced.vatRateBp, purchaseVatFils: buyVatFor(q) });
-      const bought = roundFils(cost * q);
-      cells.push({ key: 'cost', label: t('qi.sumCost'), fils: paid, vat: paid - bought, note: paid > bought ? t('qi.sumVatShort', { vat: formatAed(paid - bought, uiLang, false) }) : t('qi.sumNoVat') });
-      cells.push({ key: 'margin', label: t('qi.sumMargin'), fils: lineTotal.gross - paid, tone: lineTotal.gross >= paid ? 'good' : 'bad', note: lineTotal.gross > 0 ? `${Math.round(((lineTotal.gross - paid) / lineTotal.gross) * 100)} %` : undefined });
-    } else if (out && cost !== undefined) {
-      // What we pay them is per one, as the price (a service's quantity — v0.68); their VAT on top since v1.87 (note #65).
-      const paid = itemCostPaid({ kind: 'labor', outsource: outsource ?? { state: 'todo' }, costPriceFils: cost, qty: lineQty, vatRateBp: priced.vatRateBp, purchaseVatFils: buyVatFor(lineQty) });
-      const bought = roundFils(cost * lineQty);
-      cells.push({ key: 'cost', label: t('outsource.cost'), fils: paid, vat: paid - bought, note: paid > bought ? t('qi.sumVatShort', { vat: formatAed(paid - bought, uiLang, false) }) : t('qi.sumNoVat') });
-      cells.push({ key: 'margin', label: t('qi.sumLeft'), fils: lineTotal.gross - paid, tone: lineTotal.gross >= paid ? 'good' : 'bad' });
-    }
-    return { cells, label: totalNote };
-  })();
+  // The line's money (the line-items rework, 18/12: one count for the card and «+ Цена» — domain/lineFigures.ts).
+  const figures = lineFigures({ kind: lineKind, outsource: out ? outsource : undefined, qty: lineQty, priced, lineOff: cleanOff(off), costs: kind === 'part' || out, cost, purchaseVatFils: buyVatFor(lineQty) });
   const nameLabel = service ? t('qi.serviceName') : kind === 'labor' ? t('qi.workName') : t('qi.partName');
   /** An offer taken: its seller and cost on the line, the price from the cost with the garage's markup. */
   const takeOffer = (o: PartOffer) => {
@@ -393,56 +418,119 @@ export function LineSheet({
       orderId: b.order.id,
       photos: kept,
     });
-  // v1.44 (the owner: «карточка Part занимает слишком много вертикального пространства… разместить всю карточку в пределах одного
-  // экрана»): what is set rarely — VAT, the discount, the five warranties, the catalogues — opens from its own pill or tile.
-  const [opt, setOpt] = useState<'vat' | 'off' | null>(null);
+  // v1.44: the catalogues — a tile's fold (the VAT and the discount fold in the money's own block now).
   const [cats, setCats] = useState(false);
   useEffect(() => {
     if (!opened) return;
-    setOpt(null);
     setCats(false);
   }, [opened, item]);
-  const toggleOpt = (o: 'vat' | 'off') => (haptic('selection'), setOpt((x) => (x === o ? null : o)));
-  // v1.65: its three ways made once the VAT pill is first opened — a segmented control measures itself as it is made, and made
-  // folded with the card it laid the page out again inside the card's opening frame.
-  const vatSeen = useRef(false);
-  if (opt === 'vat') vatSeen.current = true;
-  // Several: the figures typed are per one — said under the columns' names.
-  const many = counts && (qty ?? 1) > 1;
-  const cell = (key: string) => sum?.cells.find((c) => c.key === key);
-  const shownOff = cleanOff(off);
   const draftLine = item?.approvalState === 'draft';
   const pricedOffers = offers.filter((o) => o.costFils !== undefined).length;
+  // The line-items rework (18/12): typed and not saved — a tap beside the card does not shut it, the × and Escape ask first.
+  const dirty = opened && (fresh.length > 0 || outDays !== undefined || JSON.stringify(typedNow) !== JSON.stringify(startOf()));
+  const keepTyped = useKeepTyped(dirty, onClose);
+  // A service the parts brought by themselves (v1.76): said in its card — after which part, and that it goes if taken off.
+  const followFor = item?.follow?.for ?? [];
+  // «‹ 3 / 7 ›» (the line-items rework, 18/12): the job's lines one after another without closing — what was typed here is saved
+  // on the way (a name cleared — no step: nothing to save it as). Alt+↑ ↓ or PgUp PgDn on a computer.
+  const ids = item && seq ? seq.filter((id) => b.items.some((x) => x.id === id)) : [];
+  const pos = item ? ids.indexOf(item.id) : -1;
+  const canStep = !!onStep && ids.length > 1 && pos >= 0 && !(dirty && !title.trim());
+  const step = (id: string | undefined) => {
+    if (!id || !canStep) return;
+    haptic('selection');
+    if (dirty) void save('stay');
+    onStep!(id);
+  };
+  const stepper =
+    item && onStep && ids.length > 1 && pos >= 0 ? (
+      <div className="line-step" role="group" aria-label={t('price.lines')}>
+        <ActionIcon size={36} radius="xl" variant="subtle" color="gray" className="sheet-head-tool" disabled={!canStep || pos === 0} onClick={() => step(ids[pos - 1])} aria-label={t('price.prevLine')} data-line-prev>
+          <IconChevronLeft size={20} stroke={2} />
+        </ActionIcon>
+        <span className="line-step-pos tnum" data-line-pos>
+          {pos + 1}/{ids.length}
+        </span>
+        <ActionIcon size={36} radius="xl" variant="subtle" color="gray" className="sheet-head-tool" disabled={!canStep || pos === ids.length - 1} onClick={() => step(ids[pos + 1])} aria-label={t('price.nextLine')} data-line-next>
+          <IconChevronRight size={20} stroke={2} />
+        </ActionIcon>
+      </div>
+    ) : null;
+  const onStepKey = (e: { altKey: boolean; key: string; preventDefault: () => void }) => {
+    if ((e.altKey && e.key === 'ArrowDown') || e.key === 'PageDown') {
+      if (pos < 0 || pos >= ids.length - 1) return;
+      e.preventDefault();
+      step(ids[pos + 1]);
+    } else if ((e.altKey && e.key === 'ArrowUp') || e.key === 'PageUp') {
+      if (pos <= 0) return;
+      e.preventDefault();
+      step(ids[pos - 1]);
+    }
+  };
+  // The keys anywhere in the card — its header too: it opens on its title, which is not in the body (lines20, scenario 13: Alt+↓
+  // from there did nothing). Page keys in the description move in its text.
+  const stepKey = useRef(onStepKey);
+  stepKey.current = onStepKey;
+  useEffect(() => {
+    if (!opened) return;
+    const on = (e: KeyboardEvent) => {
+      const at = document.activeElement;
+      if (!at?.closest('.mantine-Modal-content.line-sheet')) return;
+      if (e.key.startsWith('Page') && at.tagName === 'TEXTAREA') return;
+      stepKey.current(e);
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, [opened]);
+  const sheetTitle = item ? t(service ? 'job.addService' : kind === 'labor' ? 'job.addWork' : 'job.addPart') : service ? t('qi.addService') : kind === 'labor' ? t('qi.addWork') : t('qi.addPart');
   return (
-    <Modal opened={opened} onClose={onClose} title={item ? t(service ? 'job.addService' : kind === 'labor' ? 'job.addWork' : 'job.addPart') : service ? t('qi.addService') : kind === 'labor' ? t('qi.addWork') : t('qi.addPart')} classNames={{ content: 'sheet-grouped line-sheet' }}>
+    <Modal
+      opened={opened}
+      onClose={keepTyped.close}
+      closeOnClickOutside={keepTyped.outside}
+      // A line's card opens on its name (the title), not on its first button — «В корзину» had the focus (the rework, 18/12):
+      // Enter or Space on a computer took the line away. A new line's name field takes it itself.
+      title={item ? <span className="sheet-title-focus" tabIndex={-1} data-autofocus>{sheetTitle}</span> : sheetTitle}
+      classNames={{ content: 'sheet-grouped line-sheet' }}
+    >
+      {keepTyped.ask}
       {/* The rare ones by the ×, out of the thumb's way and a scroll away no more: back on the shelf (v1.24), delete (with «Отменить»). */}
+      {/* The rare ones by the ×, out of the thumb's way (v1.44): in a «⋯» (the line-items rework, 18/12 — «Удалить» stood beside the ×,
+          a slip of the finger from it): back on the shelf (v1.24), «В корзину» apart, red, with «Отменить». */}
       <SheetHeadTools>
-        {item?.fromStock && !item.done && (
-          <ActionIcon
-            size={36}
-            radius="xl"
-            variant="subtle"
-            color="gray"
-            className="sheet-head-tool"
-            aria-label={t('stock.returnTo')}
-            loading={busy}
-            onClick={() =>
-              void run(async () => {
-                const before = await returnToStock(item.id);
-                haptic('light');
-                onClose();
-                undoToast(t('stock.returned', { name: itemTitle(item, 'en') }), t('common.undo'), () => void run(() => retakeStock(item.id, before)));
-              })
-            }
-            data-line-to-stock
-          >
-            <IconBox size={20} stroke={1.8} />
-          </ActionIcon>
-        )}
-        {item && onDelete && (
-          <ActionIcon size={36} radius="xl" variant="subtle" color="gray" className="sheet-head-tool" aria-label={t('common.delete')} onClick={onDelete} data-line-delete>
-            <IconTrash size={20} stroke={1.8} />
-          </ActionIcon>
+        {stepper}
+        {item && ((item.fromStock && !item.done) || onDelete) && (
+          <Menu position="bottom-end" width={240} shadow="md" radius="lg">
+            <Menu.Target>
+              <ActionIcon size={36} radius="xl" variant="subtle" color="gray" className="sheet-head-tool" aria-label={t('nav.more')} loading={busy} data-line-more>
+                <IconDots size={20} stroke={1.8} />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown onKeyDown={(e) => e.key === 'Escape' && e.preventDefault()}>
+              {item.fromStock && !item.done && (
+                <Menu.Item
+                  leftSection={<IconBox size={20} stroke={1.9} />}
+                  onClick={() =>
+                    void run(async () => {
+                      const before = await returnToStock(item.id);
+                      haptic('light');
+                      onClose();
+                      undoToast(t('stock.returned', { name: itemTitle(item, 'en') }), t('common.undo'), () => void run(() => retakeStock(item.id, before)));
+                    })
+                  }
+                  data-line-to-stock
+                >
+                  {t('stock.returnTo')}
+                </Menu.Item>
+              )}
+              {onDelete && item.fromStock && !item.done && <Menu.Divider />}
+              {onDelete && (
+                <Menu.Item color="red" leftSection={<IconTrash size={20} stroke={1.9} />} onClick={onDelete} data-line-delete>
+                  {t('job.toBin')}
+                </Menu.Item>
+              )}
+            </Menu.Dropdown>
+          </Menu>
         )}
       </SheetHeadTools>
       <Stack gap={12}>
@@ -579,6 +667,15 @@ export function LineSheet({
           {/* v1.19.4: its description — what it is, its warranty — printed small under its name on the quote and the invoice */}
           <DetailField detail={detail} onDetail={setDetail} />
           <DetailRow part={kind === 'part'} detail={detail} onDetail={setDetail} name={title} onName={setTitle} />
+          {followFor.length > 0 && (
+            <div className="ios-row left line-follow-why" data-follow-why>
+              <IconWand size={18} stroke={1.9} aria-hidden />
+              <span className="line-follow-why-text">
+                <span className="line-follow-why-for">{t('follow.for', { what: followFor.join(', ') })}</span>
+                <span className="line-follow-why-note">{t('follow.why')}</span>
+              </span>
+            </div>
+          )}
         </div>
 
         {/* A part whose name asks for more than its quantity (v0.70): asked here, as it is typed. */}
@@ -589,126 +686,35 @@ export function LineSheet({
 
         {/* The money, side by side (v1.44): what it costs us and what the customer pays — each typed per one, its total with VAT
             under it — and what stays; then how many, and its VAT and discount as pills (set rarely: their choices a tap away). */}
+        {/* The money (v1.44 its columns; the line-items rework, 18/12 — one block with «+ Цена», `PriceBlock`): what is typed per one,
+            the markups and the round sums, what it comes to; how many, VAT and the discount as pills. */}
         {!own && (
-          <div className="ios-group line-money">
-            <div className="line-sum" role="group" aria-label={sum?.label} data-cells={cell('margin') ? 3 : kind === 'part' || out ? 2 : 1} data-subs={kind === 'part' || out || many || undefined}>
-              {(kind === 'part' || out) && (
-                <label className="line-sum-cell" data-sum="cost">
-                  <span className="line-sum-label">
-                    <span className="line-sum-word">
-                      {out ? t('outsource.cost') : t('qi.costShort')}
-                      {/* The cost the AI put from a supplier's answer (v0.86) — until it is changed by hand. */}
-                      {item?.costAi && cost === item.costPriceFils && <AiMark size={13} label={t('ai.costByAi')} />}
-                    </span>
-                    <span className="line-sum-sub">{[many ? t('job.hist.each') : '', t('qi.sumNoVat')].filter(Boolean).join(' · ')}</span>
-                  </span>
-                  <span className="line-sum-field">
-                    <MoneyInput
-                      bare
-                      label={undefined}
-                      ariaLabel={out ? t('outsource.cost') : t('qi.cost')}
-                      value={cost}
-                      onChange={(c) => {
-                        if (!price || price === fromCost(cost)) setPrice(fromCost(c));
-                        setCost(c);
-                      }}
-                    />
-                  </span>
-                  {cell('cost') && (
-                    <>
-                      <span className="line-sum-value">
-                        <Money fils={cell('cost')!.fils} roll bare />
-                      </span>
-                      {priced.vatRateBp > 0 ? (
-                        // v1.87 (note #65): the seller's VAT on the cost — added (a tick), or none: a tap says which. Not a «chip»: no
-                        // haptic label of its own inside the cell's label.
-                        <button
-                          type="button"
-                          className="line-buy-vat"
-                          data-active={!noBuyVat || undefined}
-                          aria-pressed={!noBuyVat}
-                          aria-label={t('qi.buyVatAria')}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            haptic('selection');
-                            setNoBuyVat((v) => !v);
-                          }}
-                          data-buy-vat
-                        >
-                          {!noBuyVat && <IconCheck size={12} stroke={2.6} aria-hidden />}
-                          {noBuyVat ? t('qi.buyVatAdd', { rate }) : cell('cost')!.note}
-                        </button>
-                      ) : (
-                        cell('cost')!.note && <span className="line-sum-note">{cell('cost')!.note}</span>
-                      )}
-                    </>
-                  )}
-                </label>
-              )}
-              <label className="line-sum-cell" data-sum="total">
-                <span className="line-sum-label">
-                  <span className="line-sum-word">{kind === 'part' ? t('qi.priceShort') : t('qi.price')}</span>
-                  {many && <span className="line-sum-sub">{t('job.hist.each')}</span>}
-                </span>
-                <span className="line-sum-field">
-                  <MoneyInput bare label={undefined} ariaLabel={kind === 'part' ? t('qi.unitPrice') : t('qi.price')} value={price} onChange={setPrice} />
-                </span>
-                {cell('total') && (
-                  <>
-                    <span className="line-sum-value">
-                      <Money fils={cell('total')!.fils} roll bare />
-                    </span>
-                    <span className="line-sum-note">{cell('total')!.note}</span>
-                  </>
-                )}
-              </label>
-              {cell('margin') && (
-                <div className="line-sum-cell" data-sum="margin" data-tone={cell('margin')!.tone}>
-                  <span className="line-sum-label">
-                    <span className="line-sum-word">{cell('margin')!.label}</span>
-                  </span>
-                  <span className="line-sum-field line-sum-big">
-                    <Money fils={cell('margin')!.fils} signed roll bare />
-                  </span>
-                  {cell('margin')!.note && <span className="line-sum-value line-sum-pct tnum">{cell('margin')!.note}</span>}
-                </div>
-              )}
-            </div>
-            <div className="ios-row line-opts">
-              {counts && <QtyStepper value={qty} onChange={setQty} label={t('qi.qty')} />}
-              <div className="line-opts-pills">
-                {/* VAT: how the price above is counted — said on its pill, the three ways a tap away (v1.06.2: VAT first) */}
-                <button type="button" className="chip line-opt" data-open={opt === 'vat' || undefined} aria-expanded={opt === 'vat'} aria-label={`${t('item.vatMode.label')}: ${t(`item.vatPill.${mode}`, { rate })}`} onClick={() => toggleOpt('vat')} data-line-vat>
-                  <span className="line-opt-word">{t(`item.vatPill.${mode}`, { rate })}</span>
-                  <IconChevronDown size={13} stroke={2.4} className="line-opt-more" aria-hidden />
-                </button>
-                <button type="button" className="chip line-opt" data-active={!!shownOff} data-open={opt === 'off' || undefined} aria-expanded={opt === 'off'} aria-label={shownOff ? `${t('lineOff.title')} ${offLabel(shownOff, uiLang)}` : t('lineOff.title')} onClick={() => toggleOpt('off')} data-line-off-open>
-                  <span className="line-opt-word">{shownOff ? offLabel(shownOff, uiLang) : t('lineOff.title')}</span>
-                  <IconChevronDown size={13} stroke={2.4} className="line-opt-more" aria-hidden />
-                </button>
-              </div>
-            </div>
-            <Fold open={opt === 'vat'}>
-              <div className="ios-row line-opt-row">
-                {vatSeen.current && (
-                <SegmentedControl
-                  fullWidth
-                  value={mode}
-                  onChange={(m) => (haptic('selection'), setMode(m as VatMode))}
-                  aria-label={t('item.vatMode.label')}
-                  data={(['add', 'incl', 'none'] as const).map((m) => ({ value: m, label: t(`item.vatShort.${m}`, { rate }) }))}
-                  style={{ flex: 1 }}
-                />
-                )}
-              </div>
-            </Fold>
-            <Fold open={opt === 'off'}>
-              <div className="ios-row line-opt-row">
-                <LineOffChips value={off} onChange={setOff} />
-              </div>
-              <LineOffAmount value={off} onChange={setOff} />
-            </Fold>
-          </div>
+          <PriceBlock
+            key={item?.id ?? 'new'}
+            look="full"
+            costs={kind === 'part' || out}
+            pays={out}
+            cost={cost}
+            onCost={(c) => {
+              // The price follows the cost while it is still the markup's (or none) — a price typed by hand stays.
+              if (!price || price === fromCost(cost)) setPrice(fromCost(c));
+              setCost(c);
+            }}
+            price={price}
+            onPrice={setPrice}
+            mode={mode}
+            onMode={setMode}
+            rate={rate}
+            counts={counts}
+            qty={qty}
+            onQty={setQty}
+            off={off}
+            onOff={setOff}
+            figures={figures}
+            noBuyVat={noBuyVat}
+            onNoBuyVat={setNoBuyVat}
+            costAi={!!item?.costAi && cost === item.costPriceFils}
+          />
         )}
 
         {kind === 'labor' && <WhoChips value={who} onChange={setWho} />}
@@ -720,7 +726,7 @@ export function LineSheet({
               {!own && (
                 // v1.22.2: in a group of its own (grey chips on the grey sheet were barely seen).
                 <div className="ios-row supplier-row">
-                  <SupplierChips value={supplierId} onChange={setSupplierId} make={b.vehicle.make} findLabel={t('job.supplier')} />
+                  <SupplierChips value={supplierId} onChange={setSupplierId} make={b.vehicle.make} findLabel={t('job.supplier')} first={offers.map((o) => o.supplierId).filter((x): x is string => !!x)} />
                 </div>
               )}
               {/* v1.52.1 (the status audit, С4 — «привозим в тот же день»): no «Ищем · Заказано · Есть»; only whether it is the
@@ -837,6 +843,11 @@ export function LineSheet({
               </div>
             )}
 
+            {!offers.length && !draft && (
+              <p className="line-offers-none" data-offers-none>
+                {t('offer.none')}
+              </p>
+            )}
             {offers.length > 0 && (
               <OfferTable
                 offers={offers}

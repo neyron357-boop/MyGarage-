@@ -114,17 +114,20 @@ async function makeJob(page) {
         const c = document.querySelector('.mantine-Modal-content.line-sheet');
         const h = c.querySelector(':scope > .mantine-Modal-header');
         const x = h.querySelector('.mantine-Modal-close').getBoundingClientRect();
-        const del = h.querySelector('.sheet-head-tools [data-line-delete]')?.getBoundingClientRect();
-        return { title: h.querySelector('.mantine-Modal-title').textContent, del: del ? { right: del.right, top: del.top } : null, x: { left: x.left, right: x.right, top: x.top }, edge: c.getBoundingClientRect().right };
+        // the line-items rework (18/12): «В корзину» inside a «⋯» by the × — not a round button beside it; the card opens on its title
+        const del = h.querySelector('.sheet-head-tools [data-line-more]')?.getBoundingClientRect();
+        return { focus: document.activeElement?.className ?? '', title: h.querySelector('.mantine-Modal-title').textContent, del: del ? { right: del.right, top: del.top } : null, x: { left: x.left, right: x.right, top: x.top }, edge: c.getBoundingClientRect().right };
       });
       check(head.title === 'Запчасть', `${scheme}: the title names the sheet alone («${head.title}»)`);
-      check(!!head.del && head.x.left - head.del.right <= 16 && head.edge - head.x.right <= 24 && Math.abs(head.del.top - head.x.top) <= 2, `${scheme}: «Удалить» by the × at the header's end (${JSON.stringify(head)})`);
+      check(!!head.del && head.x.left - head.del.right <= 16 && head.edge - head.x.right <= 24 && Math.abs(head.del.top - head.x.top) <= 2, `${scheme}: «⋯» (with «В корзину») by the × at the header's end (${JSON.stringify(head)})`);
+      check(/sheet-title-focus/.test(head.focus), `${scheme}: the card opens on its title, not on a button (${head.focus})`);
       const level = await page.evaluate(() => {
         const ys = [...document.querySelectorAll('.line-sheet .line-sum-field .mantine-Input-input')].map((i) => Math.round(i.getBoundingClientRect().top));
         return ys;
       });
       check(level.length === 2 && level[0] === level[1], `${scheme}: the cost and the price fields level (${level.join(', ')})`);
-      check(/за шт/.test(await sheet().locator('.line-sum-cell[data-sum="cost"] .line-sum-label').innerText()), `${scheme}: two of it — «за шт.» under the column's name`);
+      // «за шт.» one unit — a non-breaking space (v1.95: never «за» on one line, «шт.» on the next)
+      check(/за\sшт/.test(await sheet().locator('.line-sum-cell[data-sum="cost"] .line-sum-label').innerText()), `${scheme}: two of it — «за шт.» under the column's name`);
       // VAT: its pill, the three ways under it
       const vat = sheet().locator('[data-line-vat]');
       check((await vat.innerText()).trim() === 'VAT +5 %', `${scheme}: the VAT pill says how («${(await vat.innerText()).trim()}»)`);
@@ -184,13 +187,18 @@ async function makeJob(page) {
       await open('HEADLIGHT LH');
       await fits('the part with its offers open');
       await shot('05-offers');
-      check((await sheet().locator('.offer-row').count()) === 2, `${scheme}: the two offers side by side`);
-      const send = sheet().locator('[data-offers-send]');
-      check((await send.getAttribute('aria-label')) === 'Варианты клиенту' && (await send.isVisible()), `${scheme}: «Клиенту» in the strip, first in sight`);
-      await sheet().locator('.line-offer-add').first().tap();
+      // v1.93: the offers — a screen of their own, opened by their tile
+      await sheet().locator('[data-line-tool="offers"]').tap();
+      const offersScreen = page.locator('.mantine-Modal-content.offers-screen');
+      await offersScreen.waitFor({ timeout: 8000 });
       await settle(400);
-      check(await sheet().getByLabel('Закупка варианта').isVisible(), `${scheme}: «＋ Вариант» — its form`);
-      await sheet().locator('.line-offer-add').first().tap();
+      check((await offersScreen.locator('[data-offer-row]').count()) === 2, `${scheme}: the two offers in their table`);
+      const send = offersScreen.locator('[data-offers-send]');
+      check((await send.getAttribute('aria-label')) === 'Варианты клиенту' && (await send.isVisible()), `${scheme}: «Клиенту» in the strip, first in sight`);
+      await offersScreen.locator('.line-offer-add').first().tap();
+      await settle(400);
+      check(await offersScreen.getByLabel('Закупка варианта').isVisible(), `${scheme}: «＋ Вариант» — its form`);
+      await offersScreen.locator('.line-offer-add').first().tap();
       await settle(300);
       await send.tap();
       await page.getByRole('dialog').filter({ hasText: /HEADLIGHT/ }).last().waitFor({ timeout: 8000 }).catch(() => undefined);
@@ -210,8 +218,9 @@ async function makeJob(page) {
       await open('BUMPER PAINT');
       await fits('the service done outside');
       await shot('08-service');
-      // «Удалить» from the header: gone, «Отменить» brings it back
-      await sheet().locator('[data-line-delete]').tap();
+      // «В корзину» from the header's «⋯»: gone, «Отменить» brings it back
+      await sheet().locator('[data-line-more]').tap();
+      await page.locator('[data-line-delete]').tap();
       await sheet().waitFor({ state: 'detached', timeout: 10000 }).catch(() => undefined);
       await settle(600);
       check((await top('.list-row').filter({ hasText: 'BUMPER PAINT' }).count()) === 0, `${scheme}: «Удалить» from the header — the line gone`);
@@ -238,9 +247,9 @@ async function makeJob(page) {
     const pc = await page.evaluate(() => {
       const c = document.querySelector('.mantine-Modal-content.line-sheet');
       const r = c.getBoundingClientRect();
-      return { w: Math.round(r.width), top: Math.round(r.top), bottom: Math.round(r.bottom), vh: innerHeight, del: !!c.querySelector('.mantine-Modal-header .sheet-head-tools [data-line-delete]') };
+      return { w: Math.round(r.width), top: Math.round(r.top), bottom: Math.round(r.bottom), vh: innerHeight, del: !!c.querySelector('.mantine-Modal-header .sheet-head-tools [data-line-more]') };
     });
-    check(pc.del && pc.top >= 0 && pc.bottom <= pc.vh, `PC: the sheet in its window, «Удалить» in its header (${JSON.stringify(pc)})`);
+    check(pc.del && pc.top >= 0 && pc.bottom <= pc.vh, `PC: the sheet in its window, «⋯» (with «В корзину») in its header (${JSON.stringify(pc)})`);
     await page.screenshot({ path: `${OUT}/pc-01-part.png` });
     await ctx.close();
   } catch (e) {

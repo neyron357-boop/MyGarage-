@@ -55,7 +55,7 @@ const CHIPS = 6;
  * a search (a number too, as said here: 050…) and «＋ Новый» on top of it — the supplier's card, with the car's make
  * already on (v0.24).
  */
-export function SupplierChips({ value, onChange, make, service, label, findLabel }: { value?: string; onChange: (id: string | undefined) => void; make?: string; service?: boolean; label?: string; findLabel?: string }) {
+export function SupplierChips({ value, onChange, make, service, label, findLabel, first }: { value?: string; onChange: (id: string | undefined) => void; make?: string; service?: boolean; label?: string; findLabel?: string; first?: string[] }) {
   const { t } = useTranslation();
   const list = useSuppliers(make, service);
   const [picker, setPicker] = useState(false);
@@ -76,7 +76,10 @@ export function SupplierChips({ value, onChange, make, service, label, findLabel
   }, [value, inList]);
   // Work done outside, a service: the chips are those who do such work (a wash, a paint shop), not the parts
   // sellers — anyone is still in "All"; none yet — "+" adds one.
-  const shown = (service ? list.filter((s) => !!s.service) : list).slice(0, CHIPS);
+  // Those who already offered this part (its offers — the line-items rework, 18/12) first, then the usual ones as ranked.
+  const fits = service ? list.filter((s) => !!s.service) : list;
+  const offered = (first ?? []).map((id) => fits.find((s) => s.id === id)).filter((s, k, a): s is Supplier => !!s && a.indexOf(s) === k);
+  const shown = [...offered, ...fits.filter((s) => !offered.includes(s))].slice(0, CHIPS);
   const picked = value ? list.find((s) => s.id === value) : undefined;
   if (picked && !shown.includes(picked)) shown.unshift(picked);
   return (

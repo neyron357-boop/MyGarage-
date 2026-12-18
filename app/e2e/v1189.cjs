@@ -67,7 +67,7 @@ async function launch() {
 
     // И5
     const mark = top('.app-set[data-app-set="name"]');
-    check((await mark.count()) === 1 && /×4 · по названию/.test(await mark.innerText()), 'И5: the quantity off the name — the app\'s mark');
+    check((await mark.count()) === 1 && /× ?4|4 ×/.test(await mark.innerText()) && /названия/.test((await mark.getAttribute('title')) ?? ''), 'И5: the quantity off the name — the app\'s mark (once, its title says where from)');
 
     // И6 + И1 opened
     await top('.job-car-compact-open').tap();

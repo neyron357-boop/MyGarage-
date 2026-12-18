@@ -98,16 +98,16 @@ async function launch() {
     await qa.waitFor();
     await qa.locator('[data-qa-templates]').waitFor({ timeout: 8000 });
     await shot('phone-02-templates');
-    await qa.locator('[data-qa-templates] .chip').filter({ hasText: /масло и фильтр/i }).click();
+    await qa.locator('[data-qa-templates] [data-qa-template]').filter({ hasText: /масло и фильтр/i }).click();
     await page.waitForFunction(() => document.querySelectorAll('.mantine-Modal-content .qa-added-name').length >= 3, null, { timeout: 8000 });
     check(true, 'a template tapped — its three lines added');
     await qa.locator('[data-qa-together]').waitFor({ timeout: 8000 });
-    const together = await qa.locator('[data-qa-together] .chip').allInnerTexts();
+    const together = await qa.locator('[data-qa-together] .qa-row').allInnerTexts();
     check(together.some((x) => /AIR FILTER|CABIN FILTER/.test(x)), '«Часто вместе» after the oil service: ' + together.join(', '));
     await shot('phone-03-together');
     // (The tap guard drops a tap on another control at the same spot right after an action — ui/tapGuard.ts.)
     await settle(500);
-    await qa.locator('[data-qa-together] .chip').first().click();
+    await qa.locator('[data-qa-together] .qa-row').first().click();
     await page.waitForFunction(() => document.querySelectorAll('.mantine-Modal-content .qa-added-name').length >= 4, null, { timeout: 8000 });
     check(true, 'a hint tapped — added');
     await qa.locator('.mantine-Modal-close').click();

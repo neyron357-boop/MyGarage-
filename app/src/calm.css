@@ -1734,12 +1734,29 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
+/* The line-items rework (18/12): off — a quiet microphone and «Запись», no red (red is only a recording); after it — kept, kept, refused. */
 .qa-rec-btn.qa-rec-off {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   background: var(--app-fill, rgba(120, 120, 128, 0.12));
   color: var(--mantine-color-text);
 }
-.qa-rec-btn.qa-rec-off::before {
-  background: var(--mantine-color-red-6);
+.qa-rec-btn.qa-rec-off svg {
+  flex: none;
+  color: var(--app-label-2);
+}
+.qa-rec-btn.qa-rec-off[data-after='saving'] {
+  color: var(--app-label-2);
+}
+.qa-rec-btn.qa-rec-off[data-after='saved'] {
+  color: var(--mantine-color-green-7);
+}
+.qa-rec-btn.qa-rec-off[data-after='saved'] svg {
+  color: currentColor;
+}
+.qa-rec-btn.qa-rec-off[data-after='error'] {
+  color: var(--mantine-color-orange-7);
 }
 /* An invisible field of 44 pt around the small pill (styles.css «Touch targets»). */
 .qa-rec-btn::after {
@@ -3509,4 +3526,511 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
   .offers-date {
     font-size: 12px;
   }
+}
+
+/* ================= 23. A line's money — one block (the line-items rework, 18/12/2026) =================
+   The card of a line and «+ Цена» show the same table (`PriceBlock`): what is typed — the cost, the customer's price (each per one)
+   and how many — over what it comes to: what we pay, what the customer pays, what stays. Its shape never changes as it is filled:
+   the columns are there from the start (the card's went from two to three as the cost was typed — the fields shrank under the
+   finger), every figure keeps its place («—» until known), every note its line. The quantity column is as wide as its stepper in
+   both rows, so what it comes to stands under what was typed. Figures in tabular digits. */
+.price-block {
+  --pb-qty: 108px;
+  overflow: visible;
+}
+.price-block .line-sum {
+  display: block;
+  margin: 0;
+  overflow: visible;
+  border-radius: 0;
+  background: none;
+}
+.price-block .pb-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--pb-qty);
+  align-items: start;
+}
+/* Work done here: its price alone — in the first column, the rest of the row quiet. */
+.price-block[data-kind='price'] .pb-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--pb-qty);
+}
+.price-block .line-sum-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  padding: 10px 6px 10px 10px;
+  border-radius: 0;
+  background: none;
+}
+.price-block .pb-row > .line-sum-cell:first-child {
+  padding-left: 16px;
+}
+.price-block .pb-row > .line-sum-cell:last-child {
+  padding-right: 12px;
+}
+.price-block .pb-inputs > label.line-sum-cell {
+  cursor: text;
+}
+/* What a field is: its word, and under it «за шт. · без VAT» — two lines in every column, so the fields stand level. */
+.price-block .line-sum-label {
+  display: flex;
+  flex-direction: column;
+  min-height: 32px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--app-label-2);
+}
+.price-block .line-sum-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.price-block .line-sum-sub {
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.price-block .line-sum-field {
+  display: flex;
+  align-items: center;
+  min-height: 38px;
+  margin-top: 4px;
+}
+.price-block .line-sum-field > .mantine-TextInput-root {
+  flex: 1;
+  min-width: 0;
+}
+.price-block .line-sum-field .mantine-Input-input {
+  height: 38px;
+  min-height: 38px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  font-family: var(--font-rounded);
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  background: var(--app-fill);
+}
+/* In the dark the card painted each old sum cell a step lighter (styles.css, v1.44) — here the block is one surface, the results
+   band its own grey (lines20 shots: a square lighter slab under the card's top). */
+[data-mantine-color-scheme='dark'] .price-block .line-sum-cell {
+  background: none;
+}
+/* …and its chips (markup, round sums, VAT, discount) the fields' tone: on a grouped sheet's dark group they were its own colour —
+   words without a chip (lines20, «+ Цена» in the dark). */
+[data-mantine-color-scheme='dark'] .price-block .chip:not([data-active='true']) {
+  background: var(--app-fill);
+}
+/* How many — its own column, the stepper as tall as the fields beside it (a 44 pt reach by its invisible edges). */
+.price-block .line-sum-cell[data-sum='qty'] .qty-stepper {
+  align-self: flex-start;
+  height: 38px;
+  margin-top: 4px;
+}
+.price-block .line-sum-cell[data-sum='qty'] .qty-step {
+  width: 32px;
+  height: 38px;
+}
+.price-block .line-sum-cell[data-sum='qty'] .qty-step::after {
+  inset: -3px -4px;
+}
+.price-block .line-sum-cell[data-sum='qty'] .mantine-TextInput-root {
+  width: 36px !important;
+}
+.price-block .line-sum-cell[data-sum='qty'] .mantine-Input-input {
+  height: 38px;
+  min-height: 38px;
+  padding: 0 !important;
+  border: 0;
+  font-size: 17px;
+  font-weight: 600;
+  background: none;
+}
+/* What it comes to: a quiet grey band under what is typed — small names, the figures as they will be paid, a note under each. */
+.price-block .pb-results {
+  margin: 0 8px;
+  border-radius: 12px;
+  background: var(--app-fill-2, color-mix(in srgb, var(--app-fill) 55%, transparent));
+}
+.price-block .pb-results > .line-sum-cell {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.price-block .pb-results > .line-sum-cell:first-child {
+  padding-left: 8px;
+}
+.price-block .pb-results > .line-sum-cell:last-child {
+  padding-right: 4px;
+}
+.price-block .pb-res-label {
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 14px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--app-label-2);
+}
+.price-block .pb-res-value {
+  margin-top: 2px;
+  overflow: hidden;
+  font-family: var(--font-rounded);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--mantine-color-text);
+}
+.price-block .line-sum-cell[data-tone='good'] .pb-res-value {
+  color: var(--mantine-color-green-7);
+}
+.price-block .line-sum-cell[data-tone='bad'] .pb-res-value {
+  color: var(--mantine-color-red-7);
+}
+[data-mantine-color-scheme='dark'] .price-block .line-sum-cell[data-tone='good'] .pb-res-value {
+  color: var(--mantine-color-green-5);
+}
+[data-mantine-color-scheme='dark'] .price-block .line-sum-cell[data-tone='bad'] .pb-res-value {
+  color: var(--mantine-color-red-5);
+}
+.price-block .line-sum-note {
+  min-height: 22px;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 22px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--app-label-2);
+}
+/* v1.87: the seller's VAT on the cost — a tap under what we pay (its line as tall as a note: nothing moves). */
+.price-block .line-buy-vat {
+  position: relative;
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 7px;
+  border: 0.5px solid var(--app-hairline);
+  border-radius: 999px;
+  overflow: hidden;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--app-label-2);
+  background: none;
+  cursor: pointer;
+}
+/* A long one («VAT 2,469.00», from 11 signs — `data-tight`): a point smaller, its tick gone — its fill still says it is on (18/12: it
+   was clipped at every width). Plain sizes, not container queries: those cost the sheet a layout pass more as it came up. */
+.price-block .line-buy-vat[data-tight] {
+  padding: 0 5px;
+  font-size: 10px;
+}
+.price-block .line-buy-vat[data-tight] svg {
+  display: none;
+}
+.price-block .line-buy-vat[data-active] {
+  border-color: transparent;
+  color: var(--mantine-color-text);
+  background: var(--app-card, #fff);
+}
+@media (pointer: coarse) {
+  .price-block .line-buy-vat::after {
+    content: '';
+    position: absolute;
+    inset: -11px -4px;
+  }
+}
+/* «+ Цена»: the markups (the owner's tiles) and the round sums with VAT — in their places before they can be picked. */
+.price-block .pb-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 16px 10px;
+}
+.price-block .pb-choices .price-chips {
+  padding: 0;
+}
+.price-block .pb-round {
+  flex-wrap: nowrap;
+}
+.price-block .pb-round .chip {
+  min-width: 56px;
+  justify-content: center;
+}
+.price-block .pb-choices .chip:disabled {
+  opacity: 0.4;
+}
+/* A markup tile's sum: its line as tall at any size — the tiles do not move as a sum grows a digit (a long one is smaller on 320). */
+.price-block .price-chips[data-markup-chips] .pb-markup .chip-note {
+  line-height: 20px;
+}
+/* VAT and the discount — pills from the left, their choices folding under them. */
+.price-block .ios-row.line-opts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  min-height: 52px;
+  gap: 6px;
+  padding: 8px 16px;
+}
+.price-block .ios-row.line-opt-row {
+  min-height: 0;
+  padding: 0 16px 10px;
+}
+.price-block .ios-row.line-opt-row > .line-off-chips {
+  flex: 1;
+}
+/* Narrow phones (320 pt): the figures a step smaller, the stepper's column as narrow as it goes. */
+/* Phones: every field is 17 px there (styles.css — iPhone Safari zooms into anything under 16), so a long sum gets room, not a
+   smaller type: the field's inner edge 6 px (a five-digit «49,999.00» whole at 375–430). */
+html:not(.desk) .price-block .line-sum-field .mantine-Input-input {
+  padding: 0 6px;
+}
+/* …and a sum of ten signs and more (a six-digit «123,456.78» — `data-long`; at 390, 393 it lost its last digit): a point smaller —
+   16, never under (iPhone Safari zooms into a field under 16 px; styles.css holds every touch field at 17, hence the weight). */
+.price-block .line-sum-field[data-long] .mantine-Input-input {
+  font-size: 16px;
+}
+@media (pointer: coarse) {
+  .price-block .line-sum-field[data-long] .mantine-Input-input {
+    font-size: 16px !important;
+  }
+}
+/* Narrow phones (375, 360, 320): the cost and the price — two wide columns, the quantity its own row under them (three columns
+   cut «12,345.00» and «Цена клиенту», 18/12); the results stay three. */
+@media (max-width: 379px) {
+  .price-block .pb-inputs {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .price-block .pb-inputs > span.line-sum-cell[aria-hidden] {
+    display: none;
+  }
+  .price-block .pb-row.pb-inputs > .line-sum-cell[data-sum='qty'] {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 6px;
+    padding-left: 16px;
+  }
+  .price-block .pb-inputs > .line-sum-cell[data-sum='qty'] .line-sum-label {
+    min-height: 0;
+  }
+  .price-block .pb-inputs > .line-sum-cell[data-sum='qty'] .line-sum-sub {
+    display: none;
+  }
+  .price-block .pb-results {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .price-block .pb-res-value {
+    font-size: 15px;
+  }
+  /* the round sums — their word above them, the three chips on a row of their own (beside it the third ran past the card's edge
+     with six-digit sums, 18/12) */
+  .price-block .pb-round {
+    flex-wrap: wrap;
+  }
+  .price-block .pb-round .price-chips-word {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 359px) {
+  .price-block .pb-res-value {
+    font-size: 14px;
+  }
+  /* the seller's VAT — a narrower pill, the tick its fill alone; a long one a point smaller still */
+  .price-block .line-buy-vat {
+    padding: 0 5px;
+  }
+  .price-block .line-buy-vat svg {
+    display: none;
+  }
+  .price-block .line-buy-vat[data-tight] {
+    font-size: 9px;
+  }
+  /* a markup tile's long sum («148,148.14» spilled past its tile) */
+  .price-block .price-chips[data-markup-chips] .pb-markup .chip-note[data-long] {
+    font-size: 14px;
+  }
+  /* 320: a results word on two lines rather than cut («Итого / закупка»), each as tall — the figures level */
+  .price-block .pb-res-label {
+    min-height: 26px;
+    line-height: 13px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* the round sums — three narrower chips, inside the card */
+  .price-block .pb-choices .price-chips {
+    gap: 6px;
+  }
+  .price-block .pb-round .chip {
+    min-width: 46px;
+    padding-inline: 8px;
+  }
+}
+
+/* The part's description chips on the smallest phones (320, English: «Ori… After… U…»): the kinds a row of their own, whole words;
+   the warranty under them. */
+@media (max-width: 359px) {
+  .line-sheet .ios-row.detail-line {
+    flex-wrap: wrap;
+  }
+  .detail-line > .detail-grid[data-group='kind'] {
+    flex: 1 1 100%;
+  }
+  .detail-line > .detail-grid[data-group='kind'] > .chip {
+    min-width: 0;
+    padding-inline: 8px;
+  }
+}
+
+/* «+ Цена» goes on through the job's lines: where it is — «‹ 3 / 15 ›» and how many still have no price; its name two lines at
+   most (the whole name in its card); «Сохранить» and «Дальше» side by side at the bottom. */
+.price-sheet .ps-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.price-sheet .ps-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 40px;
+  margin: -6px 0 -4px -8px;
+}
+/* At the first or last line the step it cannot take is only paler — no grey disc where the other has none (lines20 shots). */
+.price-sheet .ps-nav .mantine-ActionIcon-root:disabled,
+.price-sheet .ps-nav .mantine-ActionIcon-root[data-disabled] {
+  color: var(--app-label-3);
+  background: none;
+}
+.price-sheet .ps-pos {
+  min-width: 52px;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+}
+.price-sheet .ps-left {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--mantine-color-orange-7);
+}
+[data-mantine-color-scheme='dark'] .price-sheet .ps-left {
+  color: var(--mantine-color-orange-5);
+}
+.price-sheet .ps-foot {
+  display: flex;
+  gap: 8px;
+}
+/* the figure's line as tall with «—» as with a sum (its small fils and «AED» do not lift it) */
+.price-block .pb-res-value {
+  display: block;
+  height: 20px;
+}
+/* the stepper whole in its column: its own room from the price beside it is the stepper's grey pill */
+.price-block .pb-inputs > .line-sum-cell[data-sum='qty'] {
+  padding-left: 2px;
+  padding-right: 8px;
+}
+/* A line's card opens on its title (its focus there, never on «В корзину»): no ring for it. */
+.sheet-title-focus:focus {
+  outline: none;
+}
+/* A service the parts brought by themselves (v1.76): why it is here, under its name — after which part, it goes if taken off. */
+.line-sheet .ios-row.line-follow-why {
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 0;
+  padding-top: 10px;
+  padding-bottom: 12px;
+  color: var(--app-label-2);
+}
+.line-sheet .line-follow-why > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--mantine-color-teal-7);
+}
+.line-follow-why-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.line-follow-why-for {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  color: var(--mantine-color-text);
+}
+.line-follow-why-note {
+  font-size: 13px;
+  line-height: 1.3;
+}
+/* A line's card goes on through the job's lines: «‹ 3/7 ›» in its header, before its «⋯». */
+.sheet-head-tools .line-step {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.sheet-head-tools .line-step .sheet-head-tool.mantine-ActionIcon-root {
+  background: none;
+}
+.sheet-head-tools .line-step .sheet-head-tool.mantine-ActionIcon-root:disabled {
+  color: var(--app-label-3);
+  background: none;
+}
+.line-step-pos {
+  min-width: 34px;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--app-label-2);
+}
+html.desk .line-step-pos {
+  min-width: 30px;
+  font-size: 13px;
+}
+/* The tiles under a job's lines (З6): their words never broken inside — «Поставщик / и» stood on a narrow phone (the line-items
+   rework, 18/12): a step smaller as the tile narrows (12 → 9 px at 320 pt), whole. */
+html:not(.desk) .add-row.add-extras > .add-extra {
+  container-type: inline-size;
+}
+html:not(.desk) .add-row.add-extras .add-extra-word {
+  overflow-wrap: normal;
+  word-break: normal;
+  font-size: clamp(9px, 16cqi, 12px);
+}
+/* The offers of a part, none yet: what comes here (the line-items rework, 18/12). */
+.line-offers-none {
+  margin: 4px 4px 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--app-label-2);
+}
+/* On a computer the money's small words a step larger (its window is wider; 11 px read as noise at a desk). */
+html.desk .price-block .pb-res-label,
+html.desk .price-block .line-sum-note,
+html.desk .price-block .line-sum-sub {
+  font-size: 12px;
 }

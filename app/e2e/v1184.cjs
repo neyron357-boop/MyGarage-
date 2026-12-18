@@ -89,6 +89,10 @@ async function seed(page) {
       await field.fill('BRAKE PADS X4');
       await page.keyboard.press('Enter');
       await page.waitForTimeout(900);
+      // the count said by the name's words (both sides) — the app's quantity, with its wand
+      await field.fill('TIE ROD END LEFT & RIGHT');
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(900);
       await field.fill('ZZ TEST BRACKET -- 100');
       await page.waitForTimeout(400);
       const typed = page.locator('.qa-new [data-typed-price]');
@@ -100,12 +104,18 @@ async function seed(page) {
       const lamp = list.find((x) => x.kind === 'part' && /HEADLIGHT/.test(x.t));
       const pads = list.find((x) => x.kind === 'part' && /BRAKE PADS/.test(x.t));
       check(lamp && lamp.qty === 1, `${view} Б1: «BMW X5 HEADLIGHT LEFT» — 1 (${lamp && lamp.qty})`);
-      check(pads && pads.qty === 4 && pads.byName === 4, `${view} Б1: «BRAKE PADS X4» — 4, read off the name`);
+      // the line-items rework (18/12): a count typed with the name (X4, × 2, 3 PCS) is the quantity — out of the name
+      check(pads && pads.qty === 4 && !/X4/.test(pads.t), `${view} Б1: «BRAKE PADS X4» — 4, the count out of the name («${pads && pads.t}»)`);
+      const rod = list.find((x) => x.kind === 'part' && /TIE ROD/.test(x.t));
+      check(rod && rod.qty === 2 && rod.byName === 2, `${view} Б1: «TIE ROD END LEFT & RIGHT» — 2, read off the name`);
       if (page.url().includes('/orders/') === false) await openJob(s.a);
       await page.reload();
       await top('.list-row').first().waitFor({ timeout: 30000 });
-      const mark = top('[data-qty-by-name="4"]');
-      check((await mark.count()) === 1 && /×4 · по названию/.test(await mark.innerText()), `${view} Б1: «×4 · по названию» on the line`);
+      // (the line-items rework, 18/12: the quantity said once — «× 2» with the app's wand; «из названия» — its title)
+      const mark = top('[data-qty-by-name="2"]');
+      check((await mark.count()) === 1 && /× ?2|2 ×/.test(await mark.innerText()) && /названия/.test(await mark.evaluate((e) => e.closest('.app-set')?.getAttribute('title') ?? '')), `${view} Б1: «× 2» with the wand on the line, «из названия» its title`);
+      const padsRow = (await top('.list-row').filter({ hasText: 'BRAKE PADS' }).first().innerText()).replace(/\s+/g, ' ');
+      check(/× ?4|4 ×/.test(padsRow) && (padsRow.match(/×/g) || []).length === 1, `${view} Б1: the pads — «× 4» said once (${padsRow.slice(0, 80)})`);
       await shot('02-qty-by-name');
 
       // Б4 — the labour charge
