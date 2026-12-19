@@ -122,6 +122,13 @@ export const RECEIPT_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3
 const VIN_MODELS = RECEIPT_MODELS;
 /** v1.55: a VIN read off its photo — every character counts: the stronger models, two of them apart. */
 const VIN_PHOTO_MODELS = RECEIPT_MODELS;
+/**
+ * v1.99 (the owner: «точность только 4 из 10… мне нужно 10 из 10… подключать AI-агента»): a car's plate read off its photo — two of
+ * the stronger models, each on its own. Measured 19/12 on the garage's 113 cover photos (111 with a plate the eye can read): 3.6-flash
+ * with no thinking and 3.8-flash with a little — each 109 of 111 right, the two never agreeing on a wrong plate; the light model —
+ * 107, three codes misread «sure» (a Q read G, a code left out). The phone alone — 41.
+ */
+export const PLATE_MODELS = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 
 /**
  * v1.50 (the owner: «глубокая оптимизация расходов токенов ии мастерской, максимальная экономия без урезания качества»): an
@@ -177,7 +184,7 @@ const TTL = 365 * DAY;
  * other). The store lets go of every other answer at the server's start: a question asked anew (`name:1:` → `name:2:`) or gone (the
  * part search's `find:` and `catalog:` held 19 of the 20 MB, gone since v0.85) — kept no longer in the base and its daily copies.
  */
-export const CACHE_KEYS = ['vin:2:', 'receipt:9:', 'car:2:', 'vinphoto:1:', 'label:1:', 'shelf:1:', 'warranty:1:', 'oil:1:', 'wash:1:', 'request:6:', 'follow:1:', 'labour-price:1:', 'labour:2:', 'reply:2:', 'group:2:', 'client:1:', 'turn:1:', 'suppliers:2:', 'answer:2:', 'roles:3:', 'name:2:', 'story:1:', 'detail:1:'];
+export const CACHE_KEYS = ['vin:2:', 'receipt:9:', 'car:2:', 'vinphoto:1:', 'plate:1:', 'label:1:', 'shelf:1:', 'warranty:1:', 'oil:1:', 'wash:1:', 'request:6:', 'follow:1:', 'labour-price:1:', 'labour:2:', 'reply:2:', 'group:2:', 'client:1:', 'turn:1:', 'suppliers:2:', 'answer:2:', 'roles:3:', 'name:2:', 'story:1:', 'detail:1:'];
 
 /*
  * The questions, ready-made («заготовки»): short, every word earning its tokens, the facts the app already knows put
@@ -257,6 +264,11 @@ Give make, model (the name it is sold under), year, engine (litres and cylinders
   // year are asked of a registration card — nothing of its owner.
   vinPhoto: (kind) =>
     `A photo taken at a car garage in the UAE of a car's VIN — ${kind === 'card' ? "the car's registration card (Mulkiya): its \"Chassis No.\" (رقم الشاصي)" : kind === 'any' ? "a VIN plate or sticker, the windscreen, the chassis stamp — or the car's registration card (Mulkiya): its \"Chassis No.\" (رقم الشاصي)" : 'a VIN plate or sticker, the windscreen, the door pillar or the chassis stamp'}. Read the VIN character by character exactly as it is printed or stamped — never as a VIN of such a car usually is, never completed by guess. A VIN is 17 characters of A–Z and 0–9 and never has I, O or Q (what looks like O is 0, like I is 1). "vin": the 17 characters, "" when no VIN can be read whole; "unsure": the positions (1–17) of the characters you cannot read for certain (worn, glare, blur, cut off, a stain); "year": ${kind === 'plate' ? '0' : 'the model year printed beside "Model" on a registration card (0 if none)'}; "confidence" 0..1 that every character is right. Only the VIN and the year — nothing else from the photo. ${DATA}`,
+  // v1.99 (the owner: «если человеческий глаз видит номер, чтобы приложение тоже… с точностью каждого региона»): the plate of the car
+  // a check-in photo is of — its front or its back, other cars and plates often behind it. No plate named as an example (a model
+  // gives an example back); the emirates' words and the code's two kinds said, as the plates print them.
+  plate: () =>
+    `A photo taken at a car garage in the UAE as a car comes in — its front or its back. Read the number plate of THE car the photo is of: the nearest, largest car, the one in the middle — not a car behind it, not a plate lying elsewhere. A UAE plate has the emirate (its name printed on it in English and Arabic — DUBAI دبي, ABU DHABI or A.D أبوظبي, SHARJAH الشارقة, AJMAN عجمان, RAK رأس الخيمة, UAQ أم القيوين, FUJAIRAH الفجيرة — or told by the plate's look), the code printed apart from the number — one or two Latin letters (Dubai, Ajman, Ras Al Khaimah, Umm Al Quwain, Fujairah) or a number of one or two digits in its own box (Abu Dhabi: white on red; Sharjah) — and the number, one to five digits. Read every character exactly as it is printed — never as a plate usually is, never completed by guess. "seen": this car's plate can be read in the photo; "emirate": DXB, AUH, SHJ, AJM, RAK, UAQ, FUJ or ""; "code": the code ("" if the plate has none or it cannot be read); "number": the digits; "unsure": the characters you cannot read for certain, as code + number written together, 1-based positions; "confidence": 0..1 that every character of code and number is right. ${DATA}`,
   // v0.89 (the owner: «распознавание марки и модели автомобиля по фотографии… расход токенов минимальным»): a small photo
   // of the car taken at check-in; no model named in the question (v0.88: a light model gives an example back).
   // v1.38 (the owner: «цвет 3D-модельки — как у автомобиля, дай ИИ для определения цвета»): its body's colour too, one of the
@@ -1535,6 +1547,62 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
           let got = asked.filter((x) => x.status === 'fulfilled').map((x) => clean(x.value));
           // Neither answered: the rest in turn, one reading.
           if (!got.length) got = [clean(await json(P.vinPhoto(k), schema, { kind: 'vinPhoto', images: [pic], models: VIN_PHOTO_MODELS.filter((m) => !two.includes(m)), thinking: 'low', timeout: 60_000, maxOut: 1024 }))];
+          const out = { reads: got, by: got.map((r) => r.model).join(',') };
+          if (new Set(got.map((r) => r.model)).size < 2) throw Object.assign(new Error('one reading'), { partial: out });
+          return out;
+        });
+      } catch (e) {
+        if (e?.partial) return e.partial;
+        throw e;
+      }
+    },
+
+    /**
+     * v1.99: the plate of the car a check-in photo is of («Фото номера», the camera on «Новый заказ»), read by two of the stronger
+     * models, each on its own — the app takes it when they agree, or when one of them and the phone's own reading agree
+     * (app/src/domain/platePick.ts). The photo whole (~1600 px: the plate a small part of it); kept a year by its bytes — only when
+     * both models read it (one alone is asked again next time). The answer: the emirate, the code, the number — nothing else.
+     */
+    async plate({ image } = {}) {
+      const pic = picOf(image);
+      const hash = createHash('sha256').update(pic.data).digest('hex');
+      const schema = {
+        type: 'object',
+        properties: {
+          seen: { type: 'boolean' },
+          emirate: { type: 'string' },
+          code: { type: 'string' },
+          number: { type: 'string' },
+          unsure: { type: 'array', items: { type: 'integer' } },
+          confidence: { type: 'number' },
+        },
+        required: ['seen', 'emirate', 'code', 'number', 'unsure', 'confidence'],
+      };
+      const clean = ({ value, model }) => {
+        const up = (s) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const number = up(value?.number).replace(/\D/g, '');
+        const code = up(value?.code);
+        const emirate = emirateCode(value?.emirate);
+        const read = value?.seen !== false && /^\d{1,5}$/.test(number) && !/^0+$/.test(number);
+        const unsure = [...new Set((Array.isArray(value?.unsure) ? value.unsure : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 8))].sort((a, b) => a - b);
+        return {
+          number: read ? number : '',
+          code: read && /^([A-Z]{1,3}|\d{1,2})$/.test(code) ? code : '',
+          emirate: read ? emirate : '',
+          unsure: read ? unsure : [],
+          confidence: read ? Math.max(0, Math.min(1, Number(value?.confidence) || 0)) : 0,
+          model,
+        };
+      };
+      const ask1 = (models) => json(P.plate(), schema, { kind: 'plate', images: [pic], models, thinking: 'minimal', timeout: 30_000, maxOut: 1024 });
+      try {
+        return await cached(`plate:1:${hash}`, 'plate', async () => {
+          // Two models, each asked alone (a busy one does not hand its question to the other — they must be two).
+          const two = order(PLATE_MODELS).slice(0, 2);
+          const asked = await Promise.allSettled(two.map((m) => ask1([m])));
+          let got = asked.filter((x) => x.status === 'fulfilled').map((x) => clean(x.value));
+          // Neither answered: the rest in turn, one reading.
+          if (!got.length) got = [clean(await ask1(PLATE_MODELS.filter((m) => !two.includes(m))))];
           const out = { reads: got, by: got.map((r) => r.model).join(',') };
           if (new Set(got.map((r) => r.model)).size < 2) throw Object.assign(new Error('one reading'), { partial: out });
           return out;

@@ -45,6 +45,7 @@ import { createMyReply } from './myReply.mjs';
  *        /api/ai/complaint {audio | text, car} — the customer's complaint said in Russian, for the job card in English (v1.55)
  *        /api/ai/heard {id, to}           — a job's talk recorded while its lines were added, written down off its file here (v1.78)
  *        /api/ai/vin-photo {image, kind}  — a VIN read off its photo (a plate, a label, the Mulkiya) by two models (v1.55)
+ *        /api/ai/plate {image}            — a car's number plate off its check-in photo, by two models (v1.99)
  *        /api/ai/suppliers {car, parts, list, lang} — the suppliers a job's request goes to first (v1.47)
  *        /api/ai/todo {chats, lang}       — the manager's things to do off a few chats' new messages (v1.64)
  *        /api/ai/zam {stories, lang, when}, /api/ai/zam-voice {text, lang} — the assistant: a story's headline, its words and how
@@ -292,6 +293,12 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       const body = await readJson(req, 6 * 1024 * 1024);
       ai.allow(device.id);
       return send(res, 200, await ai.vinPhoto(body));
+    }
+    // v1.99: a car's plate off its check-in photo, by two models — a picture of ~1600 px, up to 4 MB.
+    if (req.method === 'POST' && parts[2] === 'plate') {
+      const body = await readJson(req, 4 * 1024 * 1024);
+      ai.allow(device.id);
+      return send(res, 200, await ai.plate(body));
     }
     if (req.method === 'POST' && parts[2] === 'label') {
       const body = await readJson(req, 3 * 1024 * 1024);

@@ -26,6 +26,8 @@ export interface PlateFound {
   codeSure: boolean;
   /** Where on the photo it was read, as parts of the photo's width and height (to mark it). */
   box?: { x: number; y: number; w: number; h: number };
+  /** v1.99: whose reading it is — the garage's AI (its two models agreed), the phone's, or one of each agreeing (services/plateAi.ts). */
+  by?: 'ai' | 'phone' | 'both';
 }
 
 /** The plate on a photo of a car, or nothing (no plate, or none read). */

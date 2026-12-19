@@ -775,6 +775,48 @@ describe('audit 27/11: a message translated, a voice message written down — ne
     await assert.rejects(ai.vinPhoto({ image: { type: 'text/plain', data } }), /no picture/);
   });
 
+  it('v1.99: a car’s plate off its check-in photo — two stronger models, each on its own; cleaned to a plate; kept only when both read it', async () => {
+    let down = false;
+    let both = false;
+    const { f, seen } = fake([
+      [/gemini-3\.8-flash:/, () => (both ? json({ error: { message: 'busy' } }, 503) : answer({ seen: true, emirate: 'Dubai', code: 'k ', number: '73 846', unsure: [2, 9, 2], confidence: 0.9 }))],
+      [/gemini-3\.6-flash:/, () => (down ? json({ error: { message: 'busy' } }, 503) : answer({ seen: true, emirate: 'DXB', code: 'K', number: '73846', unsure: [], confidence: 0.97 }))],
+      [/flash-lite:/, () => answer({ seen: false, emirate: 'SHJ', code: '3', number: '', unsure: [], confidence: 0.4 })],
+    ]);
+    const put = [];
+    const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f, store: { aiCacheGet: () => undefined, aiCachePut: (k) => put.push(k) } });
+    const data = Buffer.alloc(2000, 7).toString('base64');
+    const r = await ai.plate({ image: { type: 'image/jpeg', data } });
+    assert.deepEqual(
+      r.reads.map((x) => [x.model, x.emirate, x.code, x.number, x.unsure]).sort(),
+      [
+        ['gemini-3.6-flash', 'DXB', 'K', '73846', []],
+        ['gemini-3.8-flash', 'DXB', 'K', '73846', [2]],
+      ],
+    );
+    const text = seen[0].body.contents[0].parts[0].text;
+    assert.match(text, /number plate of THE car[\s\S]*DUBAI دبي[\s\S]*white on red[\s\S]*never completed by guess/);
+    // no plate given as an example (a model gives an example back)
+    assert.doesNotMatch(text, /\b[A-Z]{1,2} ?\d{3,5}\b/);
+    assert.equal(put.length, 1);
+    assert.match(put[0], /^plate:1:[0-9a-f]{64}$/);
+    // the same photo again — no question
+    const n = seen.length;
+    await ai.plate({ image: { type: 'image/jpeg', data } });
+    assert.equal(seen.length, n);
+    // one model down — one reading, not kept
+    down = true;
+    const one = await ai.plate({ image: { type: 'image/jpeg', data: Buffer.alloc(2000, 8).toString('base64') } });
+    assert.deepEqual(one.reads.map((x) => x.model), ['gemini-3.8-flash']);
+    assert.equal(put.length, 1);
+    // both down — the rest in turn: a model that saw no plate — no plate (nothing of what it half-read)
+    both = true;
+    const none = await ai.plate({ image: { type: 'image/jpeg', data: Buffer.alloc(2000, 9).toString('base64') } });
+    assert.deepEqual(none.reads.map((x) => [x.number, x.code, x.emirate]), [['', '', '']]);
+    assert.equal(put.length, 1);
+    await assert.rejects(ai.plate({ image: { type: 'text/plain', data } }), /no picture/);
+  });
+
   it('a supplier’s picture written down as lines; a customer’s payment proof — what is printed; neither kept', async () => {
     const { f, seen } = fake([
       [/generateContent/, (_u, init) => (/payment's proof/.test(JSON.parse(init.body).contents[0].parts[0].text)

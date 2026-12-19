@@ -139,6 +139,13 @@ describe('a plate found by its characters (v0.32)', () => {
     // An older plate: a B of the digits' height with a screw head on it — still the code, standing on the digits' line.
     const old = boxes(W, H, [...ring(200, 20, 30, 76), [205, 12, 8, 8]]);
     expect(codeWord(old, W, H, px, 96, 'right')?.length).toBe(1);
+    // v1.99: a short Dubai plate — DUBAI over the digits' tops, its D alone in the cut (the rest past the number's side), the code
+    // over the number's far end: nothing beside the number is the code.
+    const short = boxes(W, H, [...ring(220, 8, 24, 26)]);
+    expect(codeWord(short, W, H, px, 96, 'right')).toBeUndefined();
+    // …and a code level with the digits beside the DUBAI word's D — the code.
+    const both = boxes(W, H, [...ring(220, 8, 24, 26), ...ring(150, 60, 22, 36)]);
+    expect(codeWord(both, W, H, px, 96, 'right')?.map((g) => g.x0)).toEqual([150]);
   });
 
   it('a plate’s rows are found in several ways of ink — grey digits on a silver plate in a dark frame too', () => {

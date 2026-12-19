@@ -41,6 +41,7 @@ import { useTypedValue } from '../../ui/typedValue';
 import { carCheckOf, photoFill, sameMake, type PhotoCar, type VinSaid } from '../../domain/carPhoto';
 import { askCarCheck, CAR_PHOTO_WORK, carPhotoLater, colorFromPhoto, guessCar, takePhotoCar } from '../../services/carPhoto';
 import { AiMark, useAiWorking } from '../ai/Ai';
+import { aiTrust } from '../../services/aiTrust';
 import { CarChoice } from '../ai/CarCheck';
 
 // v0.99 (audit П10): the emirate most of the garage's cars come from — kept here to be there at once; the last one typed
@@ -585,28 +586,44 @@ export function NewOrderPage() {
   const [read, setRead] = useState<{ state: ShotState; found?: PlateFound }>();
   const typed = useRef(false);
   const shoot = usePhotoPick((files) => files[0] && setShot({ file: files[0] }));
+  // v1.99 (the owner: «10 из 10… подключать AI-агента»): the phone's reading (or the camera's frames') goes in at once, the light
+  // still running over the photo while the garage's AI reads it too; then what they agree on (services/plateAi.ts) — put over the
+  // phone's reading unless something was typed meanwhile. A plate with no code read is to be checked (every plate has one).
   useEffect(() => {
     if (!shot) return setRead(undefined);
     let alive = true;
     typed.current = false;
+    const put = (found: PlateFound) => setPlate((p) => ({ emirate: found.emirate ?? p.emirate, code: found.code, number: found.number }));
+    const settled = (found: PlateFound) => (found.sure && found.codeSure ? 'read' : 'check');
+    // The phone's reading put in while the AI was asked: taken out again if the AI saw no plate (a sticker's digits).
+    let early = false;
     if (shot.plate) {
       const found = shot.plate;
-      setRead({ state: found.codeSure || !found.code ? 'read' : 'check', found });
-      setPlate((p) => ({ emirate: found.emirate ?? p.emirate, code: found.code, number: found.number }));
-      return;
-    }
-    setRead({ state: 'reading' });
-    void import('../../services/plateReader')
-      .then(({ readPlate }) => readPlate(shot.file))
+      setRead({ state: 'reading', found });
+      put(found);
+    } else setRead({ state: 'reading' });
+    void import('../../services/plateAi')
+      .then(({ readCarPlate }) =>
+        readCarPlate(shot.file, {
+          held: shot.plate,
+          onPhone: (found) => {
+            // The phone's own reading while the AI is asked: in the fields at once (the frames' plate is in already).
+            if (!alive || shot.plate || !found) return;
+            setRead({ state: 'reading', found });
+            if (!typed.current) (put(found), (early = true));
+          },
+        }),
+      )
       .then((found) => {
         if (!alive) return;
-        setRead({ state: !found ? 'none' : found.sure && (found.codeSure || !found.code) ? 'read' : 'check', found });
+        setRead({ state: !found ? 'none' : settled(found), found });
         if (found && !typed.current) {
-          setPlate((p) => ({ emirate: found.emirate ?? p.emirate, code: found.code, number: found.number }));
+          put(found);
           haptic(found.sure && found.codeSure ? 'success' : 'warning');
-        }
+        } else if (!found && early && !typed.current) setPlate((p) => ({ ...p, code: '', number: '' }));
       })
-      .catch(() => alive && setRead({ state: 'none' }));
+      // (the reader not loaded — no network for its part of the app): what is in, to be checked — the phone alone is never sure.
+      .catch(() => alive && setRead((r) => (r?.found ? { state: 'check', found: { ...r.found, sure: false, codeSure: false } } : { state: 'none' })));
     return () => {
       alive = false;
     };
@@ -620,7 +637,12 @@ export function NewOrderPage() {
   );
   // What the reading was not sure of, while it is still as read.
   const fromPhoto = read?.found;
-  const unsure = fromPhoto ? { code: !!fromPhoto.code && !fromPhoto.codeSure && plate.code === fromPhoto.code, number: !fromPhoto.sure && plate.number === fromPhoto.number } : undefined;
+  // v1.99: a code not read (none, or one reader alone) is to be checked too — every plate of the emirates has one; and the phone's
+  // reading put in while the AI still reads the photo is not sure yet.
+  const pending = read?.state === 'reading';
+  const unsure = fromPhoto
+    ? { code: (pending || !fromPhoto.codeSure) && plate.code === fromPhoto.code, number: (pending || !fromPhoto.sure) && plate.number === fromPhoto.number }
+    : undefined;
 
   // Opened from a car's page ("New job" for this car).
   const preVehicle = useLiveQuery(async () => {
@@ -779,6 +801,9 @@ export function NewOrderPage() {
       const kmTyped = parseKm(km);
       if (target !== 'book' && kmTyped !== undefined) await setJobMileage(o.id, kmTyped).catch(() => undefined);
       clearNewOrderDraft();
+      // v1.99: the AI's plate kept as read, or typed over — counted (its kind and how many only, services/aiTrust.ts).
+      const saidPlate = read?.found;
+      if (saidPlate?.by && saidPlate.by !== 'phone') aiTrust('plate', saidPlate.number === plate.number && saidPlate.code === plate.code.trim().toUpperCase() ? 'taken' : 'edited');
       // The photo is the car's main photo now (a fresh one of a car in the base takes the place of the old).
       if (shot) {
         const cover = await setCover(o.vehicleId, shot.file).catch(() => undefined);

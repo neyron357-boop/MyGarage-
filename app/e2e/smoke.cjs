@@ -2655,7 +2655,9 @@ async function launchBrowser() {
     // Let go (v0.50.2: kept a few minutes with its picture off, so the next camera does not ask again) — not filming.
     if (await page.evaluate(() => window.__e2eCamera.taken.some((t) => t.getTracks().some((x) => x.readyState === 'live' && x.enabled)))) throw new Error('the camera was not let go');
     await page.locator('.car-shot').waitFor();
-    await page.locator('.car-shot-badge[data-state="read"]').waitFor({ timeout: 90000 });
+    // v1.99: no garage AI here — the phone's reading alone is in, to be checked (orange), however sure its frames were.
+    await page.locator('.car-shot-badge[data-state="check"]').waitFor({ timeout: 90000 });
+    if ((await page.locator('input.plate-unsure').count()) !== 2) throw new Error('the phone alone: the code and number not to be checked');
     await page.locator('.car-shot-box').waitFor();
     const read = [await page.getByRole('textbox', { name: 'Код', exact: true }).inputValue(), await page.getByRole('textbox', { name: 'Номер', exact: true }).inputValue()];
     if (read.join(' ') !== 'B 70415') throw new Error('the plate read as ' + read.join(' '));

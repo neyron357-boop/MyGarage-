@@ -562,6 +562,9 @@ export function codeWords(ink: Uint8Array, W: number, H: number, px: number, foo
     if (fill < 0.12 || (fill > 0.92 && w > h * 0.35)) return false;
     const sized = h >= px * 0.4 && h <= px * 1.12;
     const capped = toward === 'right' && Math.abs(g.y1 - foot) <= px * 0.2 && h <= px * 1.5;
+    // v1.99 (the garage's 113 photos: a short Dubai plate «sure» of a D twelve times): beside the number, a code stands level with
+    // its digits — a mark over their tops is the emirate's word above them (DUBAI's D, the rest of it cut off by the number's side).
+    if (toward === 'right' && (g.y0 + g.y1) / 2 < foot - px) return false;
     return sized || capped;
   });
   const scored: { w: Glyph[]; score: number }[] = [];
