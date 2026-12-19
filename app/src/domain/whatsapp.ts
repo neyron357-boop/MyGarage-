@@ -439,6 +439,7 @@ export function kindOf(type: string): WaKind {
     case 'image':
       return 'photo';
     case 'video':
+    case 'ptv': // a round video message (#83: the app's circles go so)
       return 'video';
     case 'ptt':
       return 'voice';
@@ -610,7 +611,8 @@ export function emojiOnly(text: string): number {
 
 /** Closer than this to the one before — sent together. */
 const ALBUM_MS = 60_000;
-const inAlbum = (m: WaMessage): boolean => ['photo', 'video'].includes(kindOf(m.type)) && !m.text && !m.quote && !m.fwd && !m.link && !m.failed;
+// A round video message (#83) is a circle of its own, never in an album.
+const inAlbum = (m: WaMessage): boolean => ['photo', 'video'].includes(kindOf(m.type)) && m.type !== 'ptv' && !m.text && !m.quote && !m.fwd && !m.link && !m.failed;
 
 /**
  * A day's messages as the chat draws them (v1.83): photos and videos sent one after another — two and more, one writer, no words of

@@ -314,13 +314,6 @@ html.desk .desk-side-btn:focus-visible {
   outline: 2px solid var(--mantine-color-cobalt-5);
   outline-offset: -2px;
 }
-html.desk .desk-side-cash .money {
-  margin-left: auto;
-  font-variant-numeric: tabular-nums;
-}
-html.desk .desk-side-cash .money .cur {
-  font-size: 11px;
-}
 html.desk .desk-appearance {
   padding: 12px;
 }
@@ -2745,7 +2738,7 @@ html.desk .desk-shell[data-side-rail] .desk-brand {
 html.desk .desk-shell[data-side-rail] .desk-side > .mantine-Button-root {
   padding-inline: 11px;
 }
-html.desk .desk-shell[data-side-rail] .desk-side :is(.desk-brand-name, .desk-search-btn > span, .desk-search-btn .mantine-Kbd-root, .nav-group, .desk-nav-item > span:not(.desk-nav-count), .desk-side-btn > span, .desk-side-cash .money, .mantine-Button-label, .mantine-Button-section[data-position='right']) {
+html.desk .desk-shell[data-side-rail] .desk-side :is(.desk-brand-name, .desk-search-btn > span, .desk-search-btn .mantine-Kbd-root, .nav-group, .desk-nav-item > span:not(.desk-nav-count), .desk-side-btn > span, .mantine-Button-label, .mantine-Button-section[data-position='right']) {
   opacity: 0;
 }
 /* The strip: the chats' unread — a dot of a number at its icon's corner. */

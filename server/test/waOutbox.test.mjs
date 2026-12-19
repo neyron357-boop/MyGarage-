@@ -184,24 +184,26 @@ describe('whatsapp outbox', () => {
     const said = [];
     const bridge = {
       json: async (p, init) => (said.push({ p, body: init?.body }), { ok: true }),
-      file: async (x) => (said.push({ p: '/file', name: x.name, mime: x.mime, size: x.bytes.length, voice: x.voice }), { ok: true }),
+      file: async (x) => (said.push({ p: '/file', name: x.name, mime: x.mime, size: x.bytes.length, voice: x.voice, round: x.round }), { ok: true }),
     };
     const box = createOutbox({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-outbox-')), store: { file: (id, v) => files[`${id}:${v}`] }, bridge, ready: () => true, pace: fast, waitMedia: 50 });
     try {
-      box.put({ key: 'note:fwd:1', chat: '971500000001@c.us', parts: [{ media: 'p1', full: true, caption: 'brake' }, { media: 'v1', full: true }, { media: 'a1', voice: true }] });
+      // #83: a circle — `round`, WhatsApp's round video message
+      box.put({ key: 'note:fwd:1', chat: '971500000001@c.us', parts: [{ media: 'p1', full: true, caption: 'brake' }, { media: 'v1', full: true }, { media: 'a1', voice: true }, { media: 'v1', full: true, round: true }] });
       await box.tick();
       assert.deepEqual(
-        said.map((x) => [x.name, x.mime, x.size, x.voice]),
+        said.map((x) => [x.name, x.mime, x.size, x.voice, x.round]),
         [
-          ['p1.jpg', 'image/jpeg', 9, false],
-          ['v1.mp4', 'video/mp4', 11, false],
-          ['a1.m4a', 'audio/mp4', 7, true],
+          ['p1.jpg', 'image/jpeg', 9, false, false],
+          ['v1.mp4', 'video/mp4', 11, false, false],
+          ['a1.m4a', 'audio/mp4', 7, true, false],
+          ['v1.mp4', 'video/mp4', 11, false, true],
         ],
       );
       box.put({ key: 'note:fwd:2', chat: '971500000001@c.us', parts: [{ media: 'big', full: true }] });
       await box.tick();
       assert.equal(box.list(['note:fwd:2'])[0].state, 'failed');
-      assert.equal(said.length, 3);
+      assert.equal(said.length, 4);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

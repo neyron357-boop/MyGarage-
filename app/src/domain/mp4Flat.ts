@@ -6,6 +6,13 @@
  * same sound are put in a plain MP4 — `moov` first with every sample's time, size, place and key frames, then one `mdat` — no
  * re-encoding: the picture and the sound are the bytes they were. Pure: bytes in, bytes out; not fragmented (or not understood) —
  * `null`, the file goes as it is. The server does the same to a video before WhatsApp (server/whatsapp/mp4.mjs — the same steps).
+ *
+ * A circle's frames on a steady beat (the owner's note #83, 19/12: «при пересылке кружка на ватсап… на некоторых кадрах зависает… фпс
+ * низкий»). The circles on the garage's server have their frames at the canvas's moments, not the camera's: 32 · 35 · 33 ms, but also
+ * 17 then 50, and 67 (a frame of the camera's never written), up to eleven times in a clip of 8 s — `steady` puts each frame on the
+ * nearest place of a steady 30 (or 25, 60…) a second, the frame's order and bytes the same, never two on one place, none moved more
+ * than a place and a half from its time (the sound stays with the picture); the last keeps the clip's end. A plain MP4 can be put so
+ * too (`readPlain`): a circle recorded after v1.93 is plain already.
  */
 
 interface Box {
@@ -28,6 +35,8 @@ interface Track {
   id: number;
   trak: Box;
   timescale: number;
+  /** A picture's track (`hdlr` «vide»). */
+  video: boolean;
   samples: Sample[];
   /** The decode time of its first sample (`tfdt`), in its own timescale. */
   start?: number;
@@ -215,15 +224,114 @@ function readFragments(b: Uint8Array, top: Box[], tracks: Map<number, Track>): b
   return true;
 }
 
+/** A plain MP4's samples, track by track, from its own tables (stts · ctts · stss · stsz · stsc · stco/co64). */
+function readPlain(b: Uint8Array, tracks: Map<number, Track>): boolean {
+  for (const t of tracks.values()) {
+    const stbl = path(b, t.trak, 'mdia', 'minf', 'stbl');
+    if (!stbl) return false;
+    const stts = child(b, stbl, 'stts');
+    const stsz = child(b, stbl, 'stsz');
+    const stsc = child(b, stbl, 'stsc');
+    const stco = child(b, stbl, 'stco');
+    const co64 = child(b, stbl, 'co64');
+    if (!stts || !stsz || !stsc || !(stco || co64)) return false;
+    const fixed = u32(b, stsz.body + 4);
+    const count = u32(b, stsz.body + 8);
+    if (!count) continue;
+    // More samples than any recording has (a broken table): not read.
+    if (count > 2_000_000) return false;
+    if (!fixed && stsz.body + 12 + count * 4 > stsz.end) return false;
+    const sizeOf = (i: number) => fixed || u32(b, stsz.body + 12 + i * 4);
+    const durations: number[] = [];
+    for (let i = 0, n = u32(b, stts.body + 4); i < n && durations.length < count; i++) {
+      const p = stts.body + 8 + i * 8;
+      if (p + 8 > stts.end) return false;
+      for (let k = 0, c = u32(b, p); k < c && durations.length < count; k++) durations.push(u32(b, p + 4));
+    }
+    if (durations.length !== count) return false;
+    const ctts = child(b, stbl, 'ctts');
+    const cto: number[] = [];
+    if (ctts) {
+      const v = b[ctts.body];
+      for (let i = 0, n = u32(b, ctts.body + 4); i < n && cto.length < count; i++) {
+        const p = ctts.body + 8 + i * 8;
+        if (p + 8 > ctts.end) return false;
+        for (let k = 0, c = u32(b, p); k < c && cto.length < count; k++) cto.push(v ? i32(b, p + 4) : u32(b, p + 4));
+      }
+    }
+    const stss = child(b, stbl, 'stss');
+    const keys = stss ? new Set(Array.from({ length: Math.min(u32(b, stss.body + 4), (stss.end - stss.body - 8) >> 2) }, (_, i) => u32(b, stss.body + 8 + i * 4))) : null;
+    const chunks = stco
+      ? Array.from({ length: Math.min(u32(b, stco.body + 4), (stco.end - stco.body - 8) >> 2) }, (_, i) => u32(b, stco.body + 8 + i * 4))
+      : Array.from({ length: Math.min(u32(b, co64!.body + 4), (co64!.end - co64!.body - 8) >> 3) }, (_, i) => u64(b, co64!.body + 8 + i * 8));
+    const runs: { first: number; per: number }[] = [];
+    for (let i = 0, n = u32(b, stsc.body + 4); i < n; i++) {
+      const p = stsc.body + 8 + i * 12;
+      if (p + 12 > stsc.end || u32(b, p + 8) !== 1) return false;
+      runs.push({ first: u32(b, p), per: u32(b, p + 4) });
+    }
+    let s = 0;
+    for (let c = 0, r = 0; c < chunks.length && s < count; c++) {
+      while (r + 1 < runs.length && runs[r + 1].first <= c + 1) r++;
+      let at = chunks[c];
+      for (let k = 0; k < (runs[r]?.per ?? 0) && s < count; k++, s++) {
+        const size = sizeOf(s);
+        if (at + size > b.length) return false;
+        t.samples.push({ offset: at, size, duration: durations[s], sync: keys ? keys.has(s + 1) : true, cto: cto[s] ?? 0 });
+        at += size;
+      }
+    }
+    if (s !== count) return false;
+  }
+  return true;
+}
+
+/** The beats a camera films at (frames a second). */
+const BEATS = [15, 24, 25, 30, 50, 60];
+
+/**
+ * A video's frame times on a steady beat (#83): `durations` of its frames in `timescale` → the same count of durations, each frame on
+ * the nearest place of a camera's beat (`BEATS` — the one nearest the frames' usual length: 32 · 35 · 33 ms — 30 a second), never two
+ * on one place, the last to the clip's end. Too few frames, a usual length near no beat (8 %), or a frame that would move more than a
+ * place and a half from its time — the durations as they were.
+ */
+export function steadyDurations(durations: readonly number[], timescale: number): number[] {
+  const n = durations.length;
+  if (n < 3 || !(timescale > 0) || durations.some((d) => !(d >= 0))) return [...durations];
+  // The usual length — the frames near the middle one (32 and 35 ms in turn are 30 a second; a frame missed or doubled is not usual).
+  const middle = [...durations].sort((a, z) => a - z)[n >> 1];
+  const usual = durations.filter((d) => d > middle * 0.6 && d < middle * 1.4);
+  if (!(middle > 0) || !usual.length) return [...durations];
+  const rate = timescale / (usual.reduce((s, d) => s + d, 0) / usual.length);
+  const fps = BEATS.reduce((a, z) => (Math.abs(z - rate) < Math.abs(a - rate) ? z : a));
+  if (Math.abs(rate - fps) > fps * 0.08) return [...durations];
+  const step = timescale / fps;
+  const end = durations.reduce((s, d) => s + d, 0);
+  const at: number[] = [];
+  let t = 0;
+  let last = -1;
+  for (const d of durations) {
+    const place = Math.max(Math.round(t / step), last + 1);
+    // A frame pushed more than a place and a half from its time (more frames than the beat has places) — the picture would leave the sound.
+    if (Math.abs(place * step - t) > step * 1.5) return [...durations];
+    at.push(Math.round(place * step));
+    last = place;
+    t += d;
+  }
+  return at.map((x, i) => (i < n - 1 ? at[i + 1] - x : Math.max(end - x, Math.round(step))));
+}
+
 /**
  * The same video as a plain MP4: `ftyp`, `moov` (every track's samples: stts · ctts · stss · stsc · stsz · stco), one `mdat` with the
  * samples track after track. `null` — not a fragmented MP4, or one these steps do not read (more than one sample description, a
- * fragment of an unknown track): it goes as it is.
+ * fragment of an unknown track): it goes as it is. `steady` (#83, a circle): its picture's frames on a steady beat — a plain MP4 too;
+ * a plain one whose frames are on the beat already — `null`.
  */
-export function flatMp4(b: Uint8Array): Uint8Array | null {
+export function flatMp4(b: Uint8Array, { steady = false }: { steady?: boolean } = {}): Uint8Array | null {
   const top = boxes(b, 0, b.length);
   const moov = top.find((x) => x.type === 'moov');
-  if (!moov || !top.some((x) => x.type === 'moof')) return null;
+  const fragmented = top.some((x) => x.type === 'moof');
+  if (!moov || !(fragmented || steady)) return null;
   const mvhd = child(b, moov, 'mvhd');
   if (!mvhd) return null;
   const movieScale = u32(b, mvhd.body + (b[mvhd.body] ? 20 : 12));
@@ -237,11 +345,28 @@ export function flatMp4(b: Uint8Array): Uint8Array | null {
     if (!tkhd || !mdhd) return null;
     const id = u32(b, tkhd.body + (b[tkhd.body] ? 20 : 12));
     const timescale = u32(b, mdhd.body + (b[mdhd.body] ? 20 : 12));
-    tracks.set(id, { id, trak, timescale, samples: [], defaults: trex.get(id) ?? { desc: 1, duration: 0, size: 0, flags: 0 } });
+    const hdlr = path(b, trak, 'mdia', 'hdlr');
+    const video = !!hdlr && hdlr.body + 12 <= hdlr.end && type4(b, hdlr.body + 8) === 'vide';
+    tracks.set(id, { id, trak, timescale, video, samples: [], defaults: trex.get(id) ?? { desc: 1, duration: 0, size: 0, flags: 0 } });
   }
-  if (!tracks.size || !readFragments(b, top, tracks)) return null;
+  if (!tracks.size || !(fragmented ? readFragments(b, top, tracks) : readPlain(b, tracks))) return null;
   const list = [...tracks.values()].filter((t) => t.samples.length);
   if (!list.length) return null;
+  let moved = false;
+  if (steady) {
+    // Frames shown in another order than they are decoded (ctts) are not put on a beat here: their times are not one line.
+    for (const t of list.filter((x) => x.video && x.samples.every((s) => s.cto === 0))) {
+      const beat = steadyDurations(
+        t.samples.map((s) => s.duration),
+        t.timescale,
+      );
+      t.samples.forEach((s, i) => {
+        if (s.duration !== beat[i]) moved = true;
+        s.duration = beat[i];
+      });
+    }
+  }
+  if (!fragmented && !moved) return null;
 
   const ftyp = box('ftyp', (o) => {
     o.str('isom');
@@ -372,11 +497,11 @@ export function flatMp4(b: Uint8Array): Uint8Array | null {
   return o.done();
 }
 
-/** A recorded video made whole when it is a fragmented MP4 (Safari's); anything else — as it is. */
-export async function wholeVideo(blob: Blob): Promise<Blob> {
+/** A recorded video made whole when it is a fragmented MP4 (Safari's); anything else — as it is. `steady` — a circle (#83). */
+export async function wholeVideo(blob: Blob, { steady = false }: { steady?: boolean } = {}): Promise<Blob> {
   if (!/mp4|quicktime/.test(blob.type) || blob.size > 400 * 1024 * 1024) return blob;
   try {
-    const flat = flatMp4(new Uint8Array(await blob.arrayBuffer()));
+    const flat = flatMp4(new Uint8Array(await blob.arrayBuffer()), { steady });
     return flat ? new Blob([flat as Uint8Array<ArrayBuffer>], { type: blob.type.split(';')[0] || 'video/mp4' }) : blob;
   } catch {
     return blob;

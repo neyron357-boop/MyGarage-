@@ -4,14 +4,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { dubaiDate } from '../../../domain/dates';
-import { canBeFunded, typesFor, type FinOp, type TxnType } from '../../../domain/finance';
-import { unlinkedFils, type Advance, type Period } from '../../../domain/financeReport';
+import { typesFor, type FinOp, type TxnType } from '../../../domain/finance';
+import type { Period } from '../../../domain/financeReport';
 import { formatAed } from '../../../domain/money';
 import type { IncomeCategory } from '../../../domain/types';
 import { waAutoOf, type WaTarget } from '../../../domain/waAuto';
 import { openPdf } from '../../../services/documents';
 import { removeEntry } from '../../../services/entries';
-import { addOwnerFunds, explainCount, linkFunds, openAdvances, restoreOwner, restoreTag, saveOwner, setAdvanceInfo, setOpType, type FinanceData, type OwnerFundsMethod } from '../../../services/finance';
+import { addOwnerFunds, explainCount, restoreOwner, restoreTag, saveOwner, setOpType, type FinanceData, type OwnerFundsMethod } from '../../../services/finance';
 import { dmy, recordChanges, type DocLang, type OpView } from '../../../services/financeDocs';
 import { reportFiles, type ReportFiles } from '../../../services/financePdf';
 import { saveWaAuto } from '../../../services/waAuto';
@@ -25,11 +25,11 @@ import { useAction, useLang } from '../../../ui/hooks';
 import { downloadFile, shareOrDownload } from '../../../ui/share';
 import { useWaSel } from '../../../ui/waSel';
 import { ChatPicker } from '../../whatsapp/ChatPicker';
-import { UsedBar, type FinTone } from './charts';
+import type { FinTone } from './charts';
 
 /*
  * The Money Tracker's sheets (v1.96). Every decision is a person's and is undone at once («Отменить»): a type confirmed or
- * corrected, money linked to an advance, a difference explained, money received from the owner, who the owner is. Nothing is
+ * corrected, a difference explained, money received from the owner, who the owner is. Nothing is
  * linked, confirmed or sent by itself — the app only offers.
  */
 
@@ -57,7 +57,7 @@ function Fact({ label, children, onClick }: { label: string; children: React.Rea
   );
 }
 
-/** Words with an advance's number in them: the number never breaks at its hyphens. */
+/** Words with a number in them (a job's, a record's): the number never breaks at its hyphens. */
 export function withNumbers(text: string) {
   const parts = text.split(/(ADV-\d{6}-[0-9A-F]+)/);
   return parts.length === 1 ? text : parts.map((p, i) => (i % 2 ? <span key={i} className="fin-no">{p}</span> : p));
@@ -71,7 +71,6 @@ export function OpSheet({
   op,
   x,
   data,
-  advances,
   onRecord,
 }: {
   opened: boolean;
@@ -79,7 +78,6 @@ export function OpSheet({
   op: FinOp;
   x: OpView;
   data: FinanceData;
-  advances: Advance[];
   /** The record itself (edit, delete — services/entries.ts). */
   onRecord?: () => void;
 }) {
@@ -87,10 +85,8 @@ export function OpSheet({
   const navigate = useNavigate();
   const { run } = useAction();
   const [typing, setTyping] = useState(false);
-  const [linking, setLinking] = useState(false);
   const [explaining, setExplaining] = useState(false);
   const types = op.entry ? typesFor(op.entry) : [];
-  const fundable = canBeFunded(op) && advances.some((a) => a.confirmed && a.op.holder === op.holder && a.op.date <= op.date);
   const lang = useLang();
   // Its own change log: added, changed, the word on it — when and what (never changed by itself).
   const changes = useMemo(() => recordChanges(data, op, x, lang), [data, op, x, lang]);
@@ -139,9 +135,7 @@ export function OpSheet({
           <Fact label={t('fin.col.holder')}>{x.holder}</Fact>
           {x.source && (
             <Fact label={t('fin.col.source')}>
-              <span data-tone={x.source && op.funds.length ? undefined : unlinkedFils(op) > 0 && fundable ? 'warn' : undefined} className="fin-source">
-                {withNumbers(x.source)}
-              </span>
+              <span className="fin-source">{x.source}</span>
             </Fact>
           )}
           {x.who && <Fact label={op.kind === 'in' ? t('fin.col.from') : t('fin.col.recipient')}>{x.who}</Fact>}
@@ -180,11 +174,6 @@ export function OpSheet({
               {t('fin.ui.type')}
             </Button>
           )}
-          {fundable && (
-            <Button variant="default" onClick={() => setLinking(true)} data-fin-link>
-              {t('fin.ui.link')}
-            </Button>
-          )}
           {op.count && op.count.diffFils !== 0 && (
             <Button variant="default" onClick={() => setExplaining(true)} data-fin-explain>
               {t('fin.ui.explain')}
@@ -216,7 +205,6 @@ export function OpSheet({
         )}
       </Stack>
       <TypeSheet opened={typing} onClose={() => setTyping(false)} op={op} types={types} />
-      <LinkSheet opened={linking} onClose={() => setLinking(false)} op={op} advances={advances} />
       <ExplainSheet opened={explaining} onClose={() => setExplaining(false)} op={op} />
     </Modal>
   );
@@ -252,81 +240,6 @@ function TypeSheet({ opened, onClose, op, types }: { opened: boolean; onClose: (
     </Modal>
   );
 }
-
-/* ---------------- What advance paid it ---------------- */
-
-function LinkSheet({ opened, onClose, op, advances }: { opened: boolean; onClose: () => void; op: FinOp; advances: Advance[] }) {
-  const { t } = useTranslation();
-  const { run, busy } = useAction({ exclusive: true });
-  // The advances it may be paid from: confirmed, the same purse, received no later than the money went.
-  const candidates = useMemo(() => advances.filter((a) => a.confirmed && a.op.holder === op.holder && a.op.date <= op.date), [advances, op]);
-  const linkedNow = (key: string) => op.funds.filter((f) => f.adv === key).reduce((s, f) => s + f.fils, 0);
-  const room = (a: Advance) => Math.max(0, a.balanceFils + linkedNow(a.key));
-  const [picked, setPicked] = useState<Map<string, number | undefined>>(new Map());
-  useEffect(() => {
-    if (opened) setPicked(new Map(op.funds.map((f) => [f.adv, f.fils])));
-  }, [opened, op]);
-  const total = [...picked.values()].reduce((s: number, f) => s + (f ?? 0), 0);
-  const over = total > op.amountFils;
-  const toggle = (a: Advance) =>
-    setPicked((m) => {
-      const n = new Map(m);
-      if (n.has(a.key)) n.delete(a.key);
-      else n.set(a.key, Math.min(room(a), Math.max(0, op.amountFils - total)));
-      return n;
-    });
-  const save = () =>
-    run(async () => {
-      const before = await linkFunds(
-        op.key,
-        [...picked.entries()].map(([adv, fils]) => ({ adv, fils: fils ?? 0 })),
-      );
-      haptic('success');
-      onClose();
-      undoToast(t('fin.ui.linked'), t('common.undo'), () => void restoreTag(op.key, before));
-    });
-  return (
-    <Modal opened={opened} onClose={onClose} title={t('fin.ui.linkTitle')}>
-      <Stack gap="sm" className="fin-sheet" data-fin-link-sheet>
-        <Text size="sm" c="dimmed">
-          {plain(op.amountFils)} AED · {dmy(op.date)}
-        </Text>
-        {candidates.map((a) => {
-          const on = picked.has(a.key);
-          return (
-            <div key={a.key} className="fin-link-row" data-active={on}>
-              <button type="button" className="fin-pick" data-active={on} onClick={() => toggle(a)} data-fin-link-adv={a.no}>
-                <span>
-                  <b>{a.no}</b>
-                  <span className="fin-dim"> · {dmy(a.op.date)}</span>
-                </span>
-                <span className="fin-dim tnum">{t('fin.ui.linkLeft', { amount: plain(room(a)) })}</span>
-              </button>
-              <Fold open={on}>
-                <MoneyInput label={t('fin.ui.linkAmount')} value={picked.get(a.key)} onChange={(f) => setPicked((m) => new Map(m).set(a.key, f))} />
-              </Fold>
-            </div>
-          );
-        })}
-        {total < op.amountFils && picked.size > 0 && (
-          <Text size="sm" c="dimmed">
-            {t('fin.ui.linkRest', { amount: plain(op.amountFils - total) })}
-          </Text>
-        )}
-        <Group gap={8} grow>
-          <Button variant="default" onClick={() => setPicked(new Map())} disabled={!picked.size}>
-            {t('fin.ui.unlink')}
-          </Button>
-          <Button onClick={() => void save()} loading={busy} disabled={over} data-fin-link-save>
-            {t('fin.ui.linkSave')}
-          </Button>
-        </Group>
-      </Stack>
-    </Modal>
-  );
-}
-
-/* ---------------- Why a count differed ---------------- */
 
 function ExplainSheet({ opened, onClose, op }: { opened: boolean; onClose: () => void; op: FinOp }) {
   const { t } = useTranslation();
@@ -467,171 +380,6 @@ export function OwnerSheet({ opened, onClose, data }: { opened: boolean; onClose
         </Button>
       </Stack>
     </Modal>
-  );
-}
-
-/* ---------------- One advance ---------------- */
-
-export function AdvanceSheet({
-  opened,
-  onClose,
-  a,
-  lines,
-  onOp,
-  onReport,
-}: {
-  opened: boolean;
-  onClose: () => void;
-  a: Advance;
-  /** Its linked payments and the estimate's, with their words. */
-  lines: (key: string) => OpView | undefined;
-  onOp: (key: string) => void;
-  onReport: () => void;
-}) {
-  const { t } = useTranslation();
-  const { run } = useAction();
-  const [editing, setEditing] = useState(false);
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [purpose, setPurpose] = useState('');
-  useEffect(() => {
-    if (!opened) return;
-    setEditing(false);
-    setFrom(a.from ?? '');
-    setTo(a.to ?? '');
-    setPurpose(a.purpose ?? '');
-  }, [opened, a]);
-  const save = () =>
-    run(async () => {
-      const before = await setAdvanceInfo(a.key, { from, to, purpose });
-      haptic('success');
-      setEditing(false);
-      undoToast(t('common.saved'), t('common.undo'), () => void restoreTag(a.key, before));
-    });
-  const tone: FinTone | 'good' | 'dim' = a.status === 'over' ? 'bad' : a.status === 'unconfirmed' ? 'warn' : a.status === 'used' ? 'dim' : 'good';
-  return (
-    <Modal opened={opened} onClose={onClose} title={a.no} classNames={{ content: 'sheet-grouped' }}>
-      <Stack gap="md" className="fin-sheet" data-fin-advance={a.no}>
-        <Group justify="space-between" wrap="nowrap">
-          <Text size="sm" c="dimmed">
-            {[dmy(a.op.date), a.op.time, t(`fin.method.${a.op.method}`)].filter(Boolean).join(' · ')}
-          </Text>
-          <FinChip tone={tone}>{t(`fin.status.${a.status}`)}</FinChip>
-        </Group>
-        {(a.from || a.to || a.purpose) && (
-          <Text size="sm">{[a.purpose, a.from ? `${t('fin.col.from')}: ${a.from}` : '', a.to ? `${t('fin.col.to')}: ${a.to}` : ''].filter(Boolean).join(' · ')}</Text>
-        )}
-        <div className="fin-adv-figures">
-          <Fig label={t('fin.col.amount')} fils={a.amountFils} tone="in" />
-          <Fig label={t('fin.col.spent')} fils={a.spentFils} tone="out" />
-          <Fig label={t('fin.col.returned')} fils={a.returnedFils} tone="move" />
-          <Fig label={t('fin.col.left')} fils={a.balanceFils} tone={a.balanceFils < 0 ? 'bad' : 'ink'} />
-        </div>
-        <UsedBar bp={a.usedBp} text={`${Math.round(a.usedBp / 100)}% ${t('fin.col.used').toLowerCase()}`} />
-        <div>
-          <div className="group-title">{t('fin.doc.timeline')}</div>
-          <div className="fin-table" role="table">
-            <div className="fin-tr fin-th" role="row">
-              <span role="columnheader">{t('fin.col.date')}</span>
-              <span role="columnheader">{t('fin.col.in')}</span>
-              <span role="columnheader">{t('fin.col.out')}</span>
-              <span role="columnheader">{t('fin.col.balance')}</span>
-            </div>
-            {a.days.map((d) => (
-              <div key={d.date} className="fin-tr" role="row">
-                <span role="cell">{dmy(d.date).slice(0, 5)}</span>
-                <span role="cell" className="tnum" data-tone="in">
-                  {d.inFils ? `+${plain(d.inFils)}` : ''}
-                </span>
-                <span role="cell" className="tnum" data-tone={d.spentFils ? 'out' : 'move'}>
-                  {d.spentFils + d.returnedFils ? `−${plain(d.spentFils + d.returnedFils)}` : ''}
-                </span>
-                <span role="cell" className="tnum" data-tone={d.afterFils < 0 ? 'bad' : undefined}>
-                  {plain(d.afterFils)}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div>
-          <div className="group-title">{t('fin.doc.linkedTitle')}</div>
-          {a.links.length ? (
-            <div className="list">
-              {a.links.map((l) => {
-                const x = lines(l.op.key);
-                return (
-                  <button key={l.op.key} type="button" className="fin-op-row" onClick={() => onOp(l.op.key)} data-fin-linked={l.op.key}>
-                    <span className="fin-op-when">{dmy(l.op.date).slice(0, 5)}</span>
-                    <span className="fin-op-what">
-                      <span className="fin-op-title">{x?.what || x?.type}</span>
-                      <span className="fin-op-sub">{[x?.type !== x?.what ? x?.type : '', x?.order].filter(Boolean).join(' · ')}</span>
-                    </span>
-                    <span className="fin-op-sum tnum" data-tone={l.kind === 'returned' ? 'move' : 'out'}>
-                      −{plain(l.fils)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <Text size="sm" c="dimmed">
-              {t('fin.doc.noLinks')}
-            </Text>
-          )}
-        </div>
-        {a.estimate.fils > 0 && (
-          <div className="fin-estimate" data-fin-estimate>
-            <Text size="sm" fw={700}>
-              {t('fin.doc.estimateTitle')}
-            </Text>
-            <Text size="sm">{t('fin.doc.estimateText', { amount: formatAed(a.estimate.fils) })}</Text>
-            {a.estimate.items.slice(0, 8).map((it) => {
-              const x = lines(it.op.key);
-              return (
-                <button key={it.op.key} type="button" className="fin-op-row" onClick={() => onOp(it.op.key)}>
-                  <span className="fin-op-when">{dmy(it.op.date).slice(0, 5)}</span>
-                  <span className="fin-op-what">
-                    <span className="fin-op-title">{x?.what || x?.type}</span>
-                  </span>
-                  <span className="fin-op-sum tnum" data-tone="warn">
-                    ≈ {plain(it.fils)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-        <Fold open={editing}>
-          <Stack gap="sm">
-            <TextInput label={t('fin.ui.purpose')} value={purpose} onChange={(e) => setPurpose(e.currentTarget.value)} />
-            <Group grow gap="sm">
-              <TextInput label={t('fin.ui.from')} value={from} onChange={(e) => setFrom(e.currentTarget.value)} />
-              <TextInput label={t('fin.ui.to')} value={to} onChange={(e) => setTo(e.currentTarget.value)} />
-            </Group>
-            <Button onClick={() => void save()}>{t('common.save')}</Button>
-          </Stack>
-        </Fold>
-        <div className="fin-actions">
-          {!editing && a.confirmed && (
-            <Button variant="default" onClick={() => setEditing(true)} data-fin-adv-edit>
-              {t('fin.ui.editAdvance')}
-            </Button>
-          )}
-          <Button variant="default" onClick={onReport} data-fin-adv-report>
-            {t('fin.ui.advanceReport')}
-          </Button>
-        </div>
-      </Stack>
-    </Modal>
-  );
-}
-
-function Fig({ label, fils, tone }: { label: string; fils: number; tone: FinTone }) {
-  return (
-    <div className="fin-fig" data-tone={tone}>
-      <span className="fin-fig-label">{label}</span>
-      <span className="fin-fig-value tnum">{plain(fils)}</span>
-    </div>
   );
 }
 
@@ -787,42 +535,3 @@ export function ExportSheet({ opened, onClose, period, data }: { opened: boolean
 }
 
 /* ---------------- The expense sheet's offer ---------------- */
-
-/**
- * «Из аванса владельца?» in the expense sheet: the owner's advances that still have money, of the purse the money goes from,
- * received no later than the day — chips; none picked by itself (v1.96, the owner: «предлагать, но не подтверждать
- * автоматически»). The sheet links the one picked when it saves.
- */
-export function AdvancePick({ holder, date, value, onChange }: { holder: 'cash_box' | 'bank' | undefined; date: string; value: string | undefined; onChange: (key: string | undefined, leftFils?: number) => void }) {
-  const { t } = useTranslation();
-  const [list, setList] = useState<Advance[]>([]);
-  useEffect(() => {
-    let alive = true;
-    void openAdvances().then(
-      (a) => alive && setList(a),
-      () => undefined,
-    );
-    return () => {
-      alive = false;
-    };
-  }, []);
-  const fit = holder ? list.filter((a) => a.op.holder === holder && a.op.date <= date) : [];
-  useEffect(() => {
-    if (value && !fit.some((a) => a.key === value)) onChange(undefined);
-  }, [value, fit, onChange]);
-  if (!fit.length) return null;
-  return (
-    <div className="fin-sheet" data-fin-advance-pick>
-      <Text size="sm" fw={600} mb={6}>
-        {t('fin.ui.suggestTitle')}
-      </Text>
-      <div className="chip-row fade-row">
-        {fit.map((a) => (
-          <button key={a.key} type="button" className="chip" data-active={value === a.key} onClick={() => onChange(value === a.key ? undefined : a.key, a.balanceFils)} data-fin-pick-adv={a.no}>
-            {a.no} · {t('fin.ui.left', { amount: plain(a.balanceFils) })}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}

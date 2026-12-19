@@ -1,14 +1,13 @@
 import { Circle, Document, Image, Line, Link, Page, Polyline, Rect, Svg, Text, View } from '@react-pdf/renderer';
-import type { ReactNode } from 'react';
 import { renderDoc } from './documents';
 
 /*
  * The owner's money report as a PDF (v1.96, services/financePdf.ts says what, in which words). Read on a phone in WhatsApp — A5,
  * one column, big sums, short cards: 1 the summary (eight figures, the story in sentences, the cash from opening to closing, the
- * cash by day, the spending by category), 2 the owner's money (each advance: what was paid from it, what went back, what is left,
- * day by day; what only may be his money, apart), 3 the cash day by day with every operation and the cash after it, 4 every
- * expense in full, 5 credit and debt, 6 the counts and the records changed, 7 the receipts — each on its page, every reference
- * to it a link. Colour says what a figure is — green money in, red money out, blue between the owner and the box, orange what
+ * cash by day, the spending by category), 2 the owner's money (what he gave, day by day; what he got or paid himself — v1.97:
+ * no advances), 3 the cash day by day with every operation and the cash after it, 4 every expense in full, 5 credit and debt,
+ * 6 the counts with their reasons, 7 the receipts — each on its page, every reference to it a link. On top — the cash in one
+ * word: matches, short, over, not counted (v1.97, not «Not fully reconciled»). Colour says what a figure is — green money in, red money out, blue between the owner and the box, orange what
  * waits — and every figure also carries its sign and its words.
  */
 
@@ -50,22 +49,6 @@ export interface FinLine {
   pics?: FinPic[];
   shade?: boolean;
 }
-export interface FinAdvance {
-  no: string;
-  status: { text: string; tone: FinTone };
-  facts: string[];
-  figures: { label: string; value: string; tone: FinTone }[];
-  /** 0–100 */
-  pct: number;
-  pctText: string;
-  timelineTitle: string;
-  timelineHeads: [string, string, string, string];
-  timeline: { date: string; in: string; out: string; outTone: FinTone; left: string; leftTone: FinTone }[];
-  linkedTitle: string;
-  linked: FinLine[];
-  noLinks?: string;
-  estimate?: { title: string; text: string; lines: FinLine[] };
-}
 export interface FinDay {
   title: string;
   sub: string;
@@ -103,9 +86,9 @@ export interface FinPdfView {
   categoriesTitle: string;
   categories: FinBar[];
   owner: {
-    rule?: string;
-    unconfirmed?: { title: string; lines: FinLine[] };
-    advances: FinAdvance[];
+    /** What the owner gave in the period, day by day. */
+    lines: FinLine[];
+    total?: { label: string; value: string };
     none?: string;
     direct?: { title: string; lines: FinLine[] };
   };
@@ -122,12 +105,6 @@ export interface FinPdfView {
     counts: { when: string; expected: string; actual: string; diff: string; diffTone: FinTone; status: { text: string; tone: FinTone }; why?: string; later?: string }[];
     noCounts?: string;
     now: { label: string; value: string; tone: FinTone }[];
-    negativeTitle?: string;
-    negative: { date: string; value: string }[];
-    changesTitle: string;
-    changesNote: string;
-    changes: { when: string; what: string; act: string; tone: FinTone; detail: string }[];
-    noChanges?: string;
   };
   photos: { n: number; src: string; title: string; sub: string }[];
   noPhotos?: string;
@@ -382,81 +359,16 @@ function Bars({ bars }: { bars: FinBar[] }) {
   );
 }
 
-function Box({ tone, children }: { tone: FinTone; children: ReactNode }) {
-  return <View style={{ borderWidth: 0.8, borderColor: TONE[tone], borderRadius: 6, padding: 7, marginTop: 6 }}>{children}</View>;
-}
-
-function AdvanceCard({ a, v }: { a: FinAdvance; v: FinPdfView }) {
-  return (
-    <View style={{ borderWidth: 0.8, borderColor: C.line, borderRadius: 7, padding: 8, marginTop: 8 }}>
-      <View wrap={false}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={{ fontSize: 11, fontWeight: 'bold', color: C.ink }}>{a.no}</Text>
-          <Chip text={a.status.text} tone={a.status.tone} />
-        </View>
-        {a.facts.map((f, i) => (
-          <Text key={i} style={{ fontSize: 7.8, color: C.dim, marginTop: i ? 1 : 3 }}>
-            {f}
-          </Text>
-        ))}
-        <View style={{ flexDirection: 'row', marginTop: 6 }}>
-          {a.figures.map((f, i) => (
-            <View key={i} style={{ flex: 1 }}>
-              <Text style={{ fontSize: 6.8, color: C.dim, fontWeight: 'bold' }}>{f.label}</Text>
-              <Text style={{ fontSize: 10.5, fontWeight: 'bold', color: TONE[f.tone], marginTop: 1 }}>{f.value}</Text>
-            </View>
-          ))}
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6 }}>
-          <View style={{ flex: 1, height: 7, backgroundColor: C.soft, borderRadius: 3 }}>
-            <View style={{ width: `${Math.max(0, Math.min(100, a.pct))}%`, height: 7, backgroundColor: a.pct > 100 ? C.red : C.green, borderRadius: 3 }} />
-          </View>
-          <Text style={{ width: 70, fontSize: 7.6, fontWeight: 'bold', color: C.text, textAlign: 'right' }}>{a.pctText}</Text>
-        </View>
-      </View>
-      <View wrap={false}>
-        <Text style={{ fontSize: 7.4, fontWeight: 'bold', color: C.dim, marginTop: 7, marginBottom: 1 }}>{a.timelineTitle}</Text>
-        <View style={{ flexDirection: 'row', borderBottomWidth: 0.8, borderColor: C.faint, paddingBottom: 2 }}>
-          {a.timelineHeads.map((h, i) => (
-            <Text key={i} style={{ fontSize: 6.8, fontWeight: 'bold', color: C.dim, flex: i ? undefined : 1, width: i ? 70 : undefined, textAlign: i ? 'right' : 'left' }}>
-              {h}
-            </Text>
-          ))}
-        </View>
-        {a.timeline.map((d, i) => (
-          <View key={i} style={{ flexDirection: 'row', paddingVertical: 2, borderBottomWidth: 0.5, borderColor: C.line }}>
-            <Text style={{ flex: 1, fontSize: 7.8, color: C.text }}>{d.date}</Text>
-            <Text style={{ width: 70, fontSize: 7.8, fontWeight: 'bold', color: C.green, textAlign: 'right' }}>{d.in}</Text>
-            <Text style={{ width: 70, fontSize: 7.8, fontWeight: 'bold', color: TONE[d.outTone], textAlign: 'right' }}>{d.out}</Text>
-            <Text style={{ width: 70, fontSize: 7.8, fontWeight: 'bold', color: TONE[d.leftTone], textAlign: 'right' }}>{d.left}</Text>
-          </View>
-        ))}
-      </View>
-      {a.linked.length ? (
-        <Lines title={a.linkedTitle} lines={a.linked} v={v} after={false} />
-      ) : (
-        <View wrap={false}>
-          <Sub title={a.linkedTitle} />
-          <Text style={{ fontSize: 7.8, color: C.dim }}>{a.noLinks}</Text>
-        </View>
-      )}
-      {a.estimate ? (
-        <Box tone="warn">
-          <Text style={{ fontSize: 8, fontWeight: 'bold', color: C.orange }}>{a.estimate.title}</Text>
-          <Text style={{ fontSize: 7.6, color: C.text, marginTop: 2 }}>{a.estimate.text}</Text>
-          {a.estimate.lines.map((l, i) => (
-            <Row key={i} l={l} after={false} />
-          ))}
-        </Box>
-      ) : null}
-    </View>
-  );
-}
+/** A day of a few lines is one piece (v1.97): split at a page's foot, its rows were drawn over each other; a long day breaks between
+ * its rows, its head with its first lines. Not «keep the next day's card with it» — that sent a whole first day to the next page
+ * and left its section's title alone on an empty one. */
+const SHORT_DAY = 8;
 
 function DayCard({ d, v }: { d: FinDay; v: FinPdfView }) {
+  const long = d.ops.length > SHORT_DAY;
   return (
-    <View style={{ marginTop: 8, borderWidth: 0.8, borderColor: C.line, borderRadius: 7, padding: 7 }} minPresenceAhead={120}>
-      <View wrap={false}>
+    <View wrap={long} style={{ marginTop: 8, borderWidth: 0.8, borderColor: C.line, borderRadius: 7, padding: 7 }}>
+      <View wrap={false} minPresenceAhead={long ? 50 : undefined}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Text style={{ fontSize: 10, fontWeight: 'bold', color: C.ink }}>{d.title}</Text>
           <Chip text={d.status.text} tone={d.status.tone} />
@@ -567,18 +479,13 @@ export async function renderFinanceReport(v: FinPdfView): Promise<Blob> {
           {/* 2 — the owner's money. The sections follow one another — a phone scrolls; a title never ends a page. */}
           <>
             <Section title={`2 · ${s[1]}`} />
-            {v.owner.rule ? <Text style={{ fontSize: 7.8, color: C.dim }}>{v.owner.rule}</Text> : null}
-            {v.owner.unconfirmed ? (
-              <Box tone="warn">
-                <Text style={{ fontSize: 8.4, fontWeight: 'bold', color: C.orange, marginBottom: 2 }}>{v.owner.unconfirmed.title}</Text>
-                {v.owner.unconfirmed.lines.map((l, i) => (
-                  <Row key={i} l={l} after={false} />
-                ))}
-              </Box>
+            {v.owner.lines.length ? <Lines lines={v.owner.lines} v={v} after={false} /> : null}
+            {v.owner.total ? (
+              <View wrap={false} style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4, paddingTop: 4, borderTopWidth: 0.8, borderTopColor: C.faint }}>
+                <Text style={{ fontSize: 8.6, fontWeight: 'bold', color: C.ink }}>{v.owner.total.label}</Text>
+                <Text style={{ fontSize: 8.6, fontWeight: 'bold', color: C.green }}>{v.owner.total.value}</Text>
+              </View>
             ) : null}
-            {v.owner.advances.map((a) => (
-              <AdvanceCard key={a.no} a={a} v={v} />
-            ))}
             {v.owner.none ? <Text style={{ fontSize: 8.4, color: C.dim, marginTop: 6 }}>{v.owner.none}</Text> : null}
             {v.owner.direct ? <Lines title={v.owner.direct.title} lines={v.owner.direct.lines} v={v} after={false} /> : null}
           </>
@@ -651,12 +558,12 @@ export async function renderFinanceReport(v: FinPdfView): Promise<Blob> {
             {v.credit.empty ? <Text style={{ fontSize: 8.4, color: C.dim, marginTop: 4 }}>{v.credit.empty}</Text> : null}
           </>
 
-          {/* 6 — the counts, below zero, the records changed. */}
+          {/* 6 — the counts and their reasons. */}
           <>
             <Section title={`6 · ${s[5]}`} />
             <View wrap={false} style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
               {v.recon.now.map((n, i) => (
-                <View key={i} style={{ width: '50%', paddingRight: 6, marginTop: 4 }}>
+                <View key={i} style={{ width: '33%', paddingRight: 6, marginTop: 4 }}>
                   <Text style={{ fontSize: 7.2, color: C.dim, fontWeight: 'bold' }}>{n.label}</Text>
                   <Text style={{ fontSize: 11, fontWeight: 'bold', color: TONE[n.tone] }}>{n.value}</Text>
                 </View>
@@ -684,39 +591,13 @@ export async function renderFinanceReport(v: FinPdfView): Promise<Blob> {
                       </View>
                     </View>
                     {c.why ? <Text style={{ fontSize: 7.2, color: C.dim, marginTop: 1, paddingLeft: 64 }}>{c.why}</Text> : null}
-                    {c.later ? <Text style={{ fontSize: 7.2, color: C.orange, marginTop: 1, paddingLeft: 64 }}>{c.later}</Text> : null}
+                    {c.later ? <Text style={{ fontSize: 7.2, color: C.dim, marginTop: 1, paddingLeft: 64 }}>{c.later}</Text> : null}
                   </View>
                 ))}
               </View>
             ) : (
-              <Text style={{ fontSize: 8.4, color: C.orange }}>{v.recon.noCounts}</Text>
+              <Text style={{ fontSize: 8.4, color: C.dim }}>{v.recon.noCounts}</Text>
             )}
-            {v.recon.negative.length ? (
-              <View wrap={false}>
-                <Sub title={v.recon.negativeTitle ?? ''} />
-                {v.recon.negative.map((n, i) => (
-                  <View key={i} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 2, borderBottomWidth: 0.5, borderColor: C.line }}>
-                    <Text style={{ fontSize: 8, color: C.text }}>{n.date}</Text>
-                    <Text style={{ fontSize: 8, fontWeight: 'bold', color: C.red }}>{n.value}</Text>
-                  </View>
-                ))}
-              </View>
-            ) : null}
-            <View wrap={false}>
-              <Sub title={v.recon.changesTitle} />
-              <Text style={{ fontSize: 7.2, color: C.dim, marginBottom: 2 }}>{v.recon.changesNote}</Text>
-            </View>
-            {v.recon.changes.map((c, i) => (
-              <View key={i} wrap={false} style={{ borderBottomWidth: 0.5, borderColor: C.line, paddingVertical: 2.5 }}>
-                <View style={{ flexDirection: 'row' }}>
-                  <Text style={{ width: 64, fontSize: 7.4, color: C.dim }}>{c.when}</Text>
-                  <Text style={{ flex: 1, fontSize: 7.8, color: C.text }}>{c.what}</Text>
-                  <Text style={{ fontSize: 7.4, fontWeight: 'bold', color: TONE[c.tone] }}>{c.act}</Text>
-                </View>
-                {c.detail ? <Text style={{ fontSize: 7, color: C.dim, paddingLeft: 64, marginTop: 1 }}>{c.detail}</Text> : null}
-              </View>
-            ))}
-            {v.recon.noChanges ? <Text style={{ fontSize: 8.4, color: C.dim }}>{v.recon.noChanges}</Text> : null}
           </>
 
           {/* 7 — the receipts, each on its page. */}

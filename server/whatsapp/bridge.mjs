@@ -1182,7 +1182,7 @@ const PAGE_CHAT_MEDIA = async (chatId, depth) => {
     msgs = [...loaded.filter(ok), ...msgs];
   }
   const link = /https?:\/\/\S+/i;
-  const wanted = (m) => m.type === 'image' || m.type === 'video' || m.type === 'document' || (m.type === 'chat' && link.test(String(m.body || '')));
+  const wanted = (m) => m.type === 'image' || m.type === 'video' || m.type === 'ptv' || m.type === 'document' || (m.type === 'chat' && link.test(String(m.body || '')));
   return msgs
     .filter(wanted)
     .sort((a, b) => b.t - a.t)
@@ -1399,17 +1399,20 @@ async function sendFileNow(url, bytes, type) {
   const chat = chatParam(url.searchParams.get('chat'));
   if (!bytes.length) throw httpError(400, 'empty file');
   let mime = String(type || 'application/octet-stream').split(';')[0].trim().toLowerCase();
+  const caption = String(url.searchParams.get('caption') || '').slice(0, 4000);
+  // #83 (the owner: «при пересылке кружка на ватсап чат… также как кружки отправлялись»): a circle — WhatsApp's own round video
+  // message. Such a message has no caption: asked with one — an ordinary video with it.
+  const round = url.searchParams.get('round') === '1' && url.searchParams.get('doc') !== '1' && !caption;
   // A video recorded on an iPhone is a fragmented MP4 — WhatsApp's players on the phones freeze on it (v1.93): sent as a plain one, the
-  // same frames and sound (mp4.mjs). A QuickTime one made so is an mp4 too.
+  // same frames and sound (mp4.mjs). A QuickTime one made so is an mp4 too. A circle — its frames on a steady beat as well (#83).
   if (mime === 'video/mp4' || mime === 'video/quicktime') {
-    const flat = flatVideo(bytes);
+    const flat = flatVideo(bytes, { steady: round });
     if (flat !== bytes) {
       bytes = flat;
       mime = 'video/mp4';
     }
   }
   const name = String(url.searchParams.get('name') || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 180) || 'file';
-  const caption = String(url.searchParams.get('caption') || '').slice(0, 4000);
   // A picture or an mp4 goes as WhatsApp shows them; anything else — and what is asked so — as a document.
   const shown = /^image\/(jpeg|png|webp)$/.test(mime) || mime === 'video/mp4' || /^audio\//.test(mime);
   const doc = url.searchParams.get('doc') === '1' || !shown;
@@ -1428,7 +1431,13 @@ async function sendFileNow(url, bytes, type) {
       log('voice: sent as a sound file —', e?.message ?? e);
     }
   }
-  const m = await within(c.sendMessage(chat, media, { ...(caption ? { caption } : {}), sendMediaAsDocument: doc && !asVoice, ...(asVoice ? { sendAudioAsVoice: true } : {}), ...quoteOpt(url.searchParams.get('quote')) }), 300_000, 'send');
+  // A circle (an mp4): WhatsApp's round video message first; refused — an ordinary video, a send of its own (`allow`).
+  const tried = round && mime === 'video/mp4';
+  let m = tried ? await sendRound(c, chat, media, url) : null;
+  if (!m) {
+    if (tried) allow();
+    m = await within(c.sendMessage(chat, media, { ...(caption ? { caption } : {}), sendMediaAsDocument: doc && !asVoice, ...(asVoice ? { sendAudioAsVoice: true } : {}), ...quoteOpt(url.searchParams.get('quote')) }), 300_000, 'send');
+  }
   const row = messageRow(m?._data, { me: meId });
   if (!row) throw httpError(502, 'not sent');
   // What was just sent is its own file here: the app shows it without asking WhatsApp for it back.
@@ -1440,6 +1449,34 @@ async function sendFileNow(url, bytes, type) {
     // asked from WhatsApp then
   }
   return { ok: true, msg: row };
+}
+
+/**
+ * A circle as WhatsApp's own round video message (#83): «ptv» — what WhatsApp Web itself has for one, sent the way WA-JS
+ * (wppconnect) does: the file goes up as a video, the message is of type «ptv», 1128 × 1128 as WhatsApp's own. The library has no
+ * option for it — its `extra`, laid over the message last (Injected/Utils.js `sendMessage`), says the type. Waited until WhatsApp
+ * answered: the page refused it (it threw) or WhatsApp did not take it (ack −1, the failed one taken back from this computer) —
+ * `null`, it goes as an ordinary video. No answer in time, no message back — as any file (an error): never a second copy of what
+ * may have gone.
+ */
+async function sendRound(c, chat, media, url) {
+  let m;
+  try {
+    m = await within(c.sendMessage(chat, media, { waitUntilMsgSent: true, extra: { type: 'ptv', fullWidth: 1128, fullHeight: 1128 }, ...quoteOpt(url.searchParams.get('quote')) }), 300_000, 'send');
+  } catch (e) {
+    if (/no answer in/.test(String(e?.message))) throw e;
+    log('round: sent as a video —', e?.message ?? e);
+    return null;
+  }
+  if (!m?._data) throw httpError(502, 'not sent');
+  if (!(Number(m._data.ack) < 0)) return m;
+  log('round: not taken by WhatsApp — sent as a video');
+  try {
+    await within(m.delete(false), 30_000, 'delete');
+  } catch {
+    // only on this computer anyway
+  }
+  return null;
 }
 
 /* ---------- The door ---------- */

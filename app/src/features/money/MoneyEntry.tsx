@@ -22,13 +22,12 @@ import {
 } from '@tabler/icons-react';
 import type { TFunction } from 'i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { notifications } from '@mantine/notifications';
 import { db } from '../../db/db';
 import { dubaiDate, formatDate, monthLong } from '../../domain/dates';
 import { DEBTS_CODE } from '../../domain/debtPay';
-import { opKey } from '../../domain/finance';
 import { byMonths, debtQueue, historyKey, monthKeys, spread, type DebtJob, type DebtMonth, type HistoryDue } from '../../domain/debts';
 import { PART_WAYS, partRows, partsOf, partsRest, VAT_IN_CATEGORIES, vatInside } from '../../domain/expenseParts';
 import { incomeCategoryName, KEPT_INCOME, renamedIn } from '../../domain/incomeCategories';
@@ -44,7 +43,6 @@ import { addIncomeCategory, loadIncomeCategories, removeIncomeCategory, restoreI
 import { addIncome, type Links } from '../../services/ledger';
 import { addExpense, addPayment, categoryMonthSpent } from '../../services/money';
 import { removeEntry, removeSplit } from '../../services/entries';
-import { linkFunds } from '../../services/finance';
 import { CaptureButton } from '../../ui/CaptureButton';
 import { FormRow, Money, MoneyInput, PersonAvatar, PlateText, SelectCard, undoToast } from '../../ui/components';
 import { useKeepTyped } from '../../ui/keepTyped';
@@ -58,7 +56,6 @@ import { useLongPress } from '../../ui/longPress';
 import { OwedToField } from './OwedTo';
 import { SignField, type SignFieldHandle } from './PaidSign';
 import { PaperLines } from './PaperLines';
-import { AdvancePick } from './tracker/sheets';
 
 /** The garage's income categories, in their order — taken out ones too (their entries show their names). */
 export function useIncomeCategories(): IncomeCategory[] | undefined {
@@ -736,9 +733,6 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const [debt, setDebt] = useState<DebtPick>({});
   const [note, setNote] = useState('');
   const [date, setDate] = useState(dubaiDate());
-  // The owner's advance it is paid from — only when picked here (features/money/tracker AdvancePick).
-  const [fromAdvance, setFromAdvance] = useState<{ key: string; leftFils: number }>();
-  const pickAdvance = useCallback((key: string | undefined, leftFils?: number) => setFromAdvance(key ? { key, leftFils: leftFils ?? 0 } : undefined), []);
   const [more, setMore] = useState(false);
   const [vendor, setVendor] = useState('');
   const [vat, setVat] = useState<number>();
@@ -932,9 +926,6 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
         });
         // Paid in parts — «Отменить» takes every part (v1.18.3, audit Д10).
         undo = split ? () => removeSplit(ex.splitId ?? ex.id) : () => removeEntry({ source: 'expense', id: ex.id });
-        // From the owner's advance picked here (v1.96): the link a person chose — as much as the advance still has.
-        if (fromAdvance && !split && (amount ?? 0) > 0)
-          await linkFunds(opKey('expense', ex.id), [{ adv: fromAdvance.key, fils: Math.min(amount ?? 0, fromAdvance.leftFils) }]).catch((e: unknown) => console.error(e));
       }
       haptic('success');
       onClose();
@@ -1010,15 +1001,6 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           onParts={kind === 'out' && !debtOut ? setParts : undefined}
         />
         {kind === 'out' && !debtOut && parts && <SplitRows amountFils={amount} ways={parts} typed={typed} onTyped={setTyped} />}
-        {/* v1.96: what paid it — the owner's advances that still have money are offered; none is picked by itself. */}
-        {kind === 'out' && !debtOut && !parts && (
-          <AdvancePick
-            holder={method === 'cash' ? 'cash_box' : method === 'card' || method === 'transfer' || method === 'cheque' ? 'bank' : undefined}
-            date={date}
-            value={fromAdvance?.key}
-            onChange={pickAdvance}
-          />
-        )}
         {onCredit && <OwedToField value={owed} onChange={setOwed} seller={vendor.trim() ? { kind: 'seller', name: vendor.trim() } : undefined} missing={!owed} />}
         {/* The job's own payment (Д1): no category — it is the job's money. */}
         <div hidden={!!job}>

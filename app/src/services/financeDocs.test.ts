@@ -136,7 +136,7 @@ describe('the owner’s report in three forms', () => {
       'Returned to owner: 500.00 AED',
       'Closing cash: 990.00 AED',
       'Actual cash: 985.00 AED',
-      'Difference: −5.00 AED',
+      'Difference: −5.00 AED — reason: Change given wrong',
       '',
       'Expense details:',
     ]);
@@ -148,7 +148,7 @@ describe('the owner’s report in three forms', () => {
     await keep(xlsx);
     const ov = await cellsOf(xlsx, 1);
     expect([ov.get('B6'), ov.get('B7'), ov.get('B8'), ov.get('B10'), ov.get('B11'), ov.get('B12'), ov.get('B13'), ov.get('B14'), ov.get('B15')]).toEqual(['120', '2000', '450', '1080', '500', '0', '-5', '985', '500']);
-    expect(ov.get('B17')).toBe('OK');
+    expect(ov.get('B16')).toBe('OK');
     const back = await readMoneyWorkbook(new Uint8Array(await xlsx.arrayBuffer()));
     expect(back.cashStartFils).toBe(12_000);
     expect(back.rows.length).toBe(files.v.r.ops.filter((o) => o.entry).length);
@@ -162,29 +162,39 @@ describe('the owner’s report in three forms', () => {
     const pdf = await files.pdf();
     await keep(pdf);
     const text = await pdfText(pdf);
-    for (const want of ['Executive summary', 'Owner funds accountability', 'Daily cash flow', 'Detailed expenses', 'Credit and debt', 'Cash reconciliation', 'Supporting documents']) expect(text).toContain(want);
+    for (const want of ['1 · Summary', '2 · Money from the owner', '3 · Daily cash flow', '4 · Detailed expenses', '5 · Credit and debt', '6 · Cash counts', '7 · Receipts and photos']) expect(text).toContain(want);
     for (const n of ['120.00', '2,000.00', '450.00', '1,080.00', '500.00', '985.00']) expect(text).toContain(n);
-    expect(text).toContain('Receipt not attached');
-    expect(text).toContain(files.v.r.advances[0].no);
-    expect(text).toContain('Not fully reconciled: some payments are not linked to an owner advance.');
-    expect(text).not.toContain('Fully reconciled');
+    // v1.97 (the manager: «слова, блоки, которые могут вызвать вопросы с меня»; note #85 — no advances): the owner's PDF says
+    // the money and the cash in one word, the count with its reason, who paid each expense in plain words — and none of the
+    // manager's checks, no advance numbers, no «linked», no «reconciled», no change log.
+    expect(text).toContain('Cash short 5.00');
+    expect(text).toContain('reason: Change given wrong');
+    expect(text).toContain('Paid from the cash box');
+    expect(text).toContain('Paid: from the cash box 680.00 · by the owner himself 500.00 · bought on credit 900.00 (400.00 of it already repaid).');
+    for (const no of ['ADV-', 'Receipt not attached', 'reconciled', 'linked', 'Funding source', 'FIFO', 'Not recorded', 'Records changed', 'not added twice']) expect(text, no).not.toContain(no);
+    // What waits for the manager is his — on his screen, not in the owner's files.
+    expect(files.v.checks.length).toBeGreaterThan(0);
+    for (const c of files.v.checks) expect(text).not.toContain(c);
 
     // Russian when asked.
     const ru = await reportFiles({ from: '2027-03-16', to: '2027-03-16' }, 'ru');
     expect(ru.text.split('\n')[0]).toBe('ОТЧЁТ ПО КАССЕ ЗА ДЕНЬ');
     expect(ru.text).toContain('Касса на конец: 990.00 AED');
     expect(ru.text).toContain('Пересчитано: 985.00 AED');
-  });
+  }, 60_000);
 
-  it('one advance as a report of its own', async () => {
-    const { adv } = await aWeek();
-    const files = await reportFiles({ from: '2027-01-01', to: '2027-01-01', advance: adv }, 'en');
-    expect(files.v.r.advance?.balanceFils).toBe(200_000 - 16_000 - 52_000 - 50_000);
-    expect(files.v.title).toContain(files.v.r.advance!.no);
+  it('the owner’s money is a plain list — no advance numbers, no «% used» (note #85)', async () => {
+    await aWeek();
+    const files = await reportFiles({ from: '2027-03-14', to: '2027-03-16' }, 'en');
     const pdf = await files.pdf();
-    await keep(pdf);
-    expect(await pdfText(pdf)).toContain('Paid from the advance');
-  });
+    const text = await pdfText(pdf);
+    expect(text).toContain('Money from the owner (cash)');
+    for (const no of ['ADV-', '% used', 'used', 'Unallocated', 'Balance']) expect(text, no).not.toContain(no);
+    const owner = await cellsOf(files.excel(), 2);
+    const words = [...owner.values()].join(' ');
+    expect(words).toContain('Owner Money');
+    for (const no of ['ADV-', 'Unallocated', 'Used']) expect(words, no).not.toContain(no);
+  }, 60_000);
 
   it('a report with nothing in it says so and still adds up', async () => {
     const data = await loadFinance();
@@ -194,8 +204,8 @@ describe('the owner’s report in three forms', () => {
     const files = await reportFiles({ from: '2027-02-01', to: '2027-02-28' }, 'en', data);
     expect(files.text).toContain('• none');
     const pdf = await files.pdf();
-    expect(await pdfText(pdf)).toContain('No owner advances in this period.');
+    expect(await pdfText(pdf)).toContain('The owner gave no money in this period.');
     const ov = await cellsOf(files.excel(), 1);
-    expect(ov.get('B17')).toBe('OK');
+    expect(ov.get('B16')).toBe('OK');
   });
 });

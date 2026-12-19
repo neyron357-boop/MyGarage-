@@ -8,7 +8,7 @@ import path from 'node:path';
  * keeps it (one file each in `Служебное/whatsapp/outbox`) and sends it when WhatsApp is linked and answering — the app
  * may be closed by then, the phone offline, the server restarted in between: nothing is lost and nothing goes twice.
  *
- * An item: `{ key, chat | phone, parts: [{ text } | { media: id, caption } | { data, name, mime, caption, doc }], gap }`.
+ * An item: `{ key, chat | phone, parts: [{ text } | { media: id, caption, full?, voice?, round? } | { data, name, mime, caption, doc }], gap }`.
  * Its key is the app's own (`boss:invoice:<id>`, `ask:<job>:<supplier>:<n>`…): an item whose key was sent or is waiting
  * is not taken again (`sent.json`, kept 120 days). `media` — a photo the garage's server keeps (its card, else the
  * photo): a photo taken on the phone and not here yet is waited for (two hours), then the item goes without it.
@@ -93,9 +93,9 @@ export function cleanItem(x) {
     }
     const caption = typeof p?.caption === 'string' ? p.caption.slice(0, 4000) : undefined;
     // v1.19.3: `full` — the file as it was taken (a note's photo or video forwarded), not its card; `voice` — a recording as
-    // WhatsApp's own voice message
+    // WhatsApp's own voice message; #83: `round` — a circle as WhatsApp's own round video message
     if (typeof p?.media === 'string' && /^[A-Za-z0-9._-]{1,120}$/.test(p.media))
-      return { media: p.media, caption, fallback: typeof p.fallback === 'string' ? p.fallback.slice(0, 4000) : undefined, ...(p.full ? { full: true } : {}), ...(p.voice ? { voice: true } : {}) };
+      return { media: p.media, caption, fallback: typeof p.fallback === 'string' ? p.fallback.slice(0, 4000) : undefined, ...(p.full ? { full: true } : {}), ...(p.voice ? { voice: true } : {}), ...(p.round ? { round: true } : {}) };
     if (typeof p?.data === 'string' && p.data.length) {
       const mime = String(p.mime || 'application/octet-stream').split(';')[0].slice(0, 100);
       const name = String(p.name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 180);
@@ -420,7 +420,7 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
           if ((f.size ?? fs.statSync(f.abs).size) > MAX_MEDIA) return fail(it, 'the file is too large for WhatsApp from the app', { final: true });
           const bytes = fs.readFileSync(f.abs);
           const mime = f.type || 'image/jpeg';
-          await bridge.file({ chat, name: `${p.media}.${extOf(mime)}`, caption: p.caption, mime, bytes, voice: !!p.voice });
+          await bridge.file({ chat, name: `${p.media}.${extOf(mime)}`, caption: p.caption, mime, bytes, voice: !!p.voice, round: !!p.round });
         }
       } else if (p.data) {
         await bridge.file({ chat, name: p.name, caption: p.caption, mime: p.mime, doc: p.doc, bytes: Buffer.from(p.data, 'base64') });

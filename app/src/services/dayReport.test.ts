@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { forgetLastNow } from '../domain/dates';
 import { dayToSummarize } from './dailySummary';
-import { dayReportFile, dayText, dayView, loadDay, loadDayPictures } from './dayReport';
+import { dayChecks, dayReportFile, dayText, dayView, loadDay, loadDayPictures } from './dayReport';
 import { addItem } from './estimate';
 import { approveAll, closeUnpaid, leaveOnDebt } from './flow';
 import { addIncome, setOpeningBalances } from './ledger';
@@ -186,8 +186,7 @@ describe('the day’s money for the owner, from the records (v1.90.1)', () => {
       'Parts · Star Spares',
       'FRONT BRAKE PADS',
       'Advance · Rustam',
-      'Cash given without his signature',
-      'Handed over (to owner/bank)',
+      'Cash handed to the owner',
       'Cash count',
       'short 20.00',
       'reason: “not found”',
@@ -195,14 +194,15 @@ describe('the day’s money for the owner, from the records (v1.90.1)', () => {
       'Details',
       'Invoices and cars handed over today',
       'On credit till 15/03',
-      'Let go unpaid',
+      'No charge (closed without payment)',
       'Customers owe us',
       'Receipts and photos',
       'All amounts in AED, VAT included',
     ])
       expect(words, w).toContain(w);
     // No block of notes, no profit, no Russian.
-    for (const w of ['Please note', 'profit', 'Отчёт']) expect(words, w).not.toContain(w);
+    // v1.97: nothing the owner would ask about by itself — no «without his signature», no «let go unpaid», no «to owner/bank».
+    for (const w of ['Please note', 'profit', 'Отчёт', 'without his signature', 'Let go unpaid', 'owner/bank']) expect(words, w).not.toContain(w);
     // The receipt's photo: put in once (its preview and its page are one picture), at the size it is kept.
     const bytes = new Uint8Array(await pdf.blob.arrayBuffer());
     const raw = new TextDecoder('latin1').decode(bytes);
@@ -210,11 +210,31 @@ describe('the day’s money for the owner, from the records (v1.90.1)', () => {
     // The message: the cash in hand, what came by each way, in and out — English.
     const lines = text.split('\n');
     expect(lines[0]).toBe('📊 *Day report · 10/03/2027*');
-    expect(lines[1]).toMatch(/^💵 Cash in hand: [\d,.]+ — counted, short 20\.00$/);
+    expect(lines[1]).toMatch(/^💵 Cash in hand: [\d,.]+ — counted, short 20\.00 \(reason: not found\)$/);
     expect(text).toContain('💳 Card: + 200.00 · − 150.00');
     expect(text).toContain('🏦 Transfer: + 50.00');
-    expect(lines.at(-1)).toBe('Every money of the day and the receipts — in the PDF.');
+    expect(lines.at(-1)).toBe('Receipts and every detail — in the PDF; all the money — in the Excel table.');
+    // v1.97: the count's reason at once; what came in and what went out, line by line.
+    expect(text).toContain('reason: not found');
+    expect(text).toContain('*Received*');
+    expect(text).toContain('*Paid out*');
   }, 60_000);
+
+  it('v1.97: what the owner would ask about is found before sending — the manager’s checks', async () => {
+    await aDay();
+    const d = await loadDay(DAY);
+    const checks = await dayChecks(d, 'en');
+    const keys = checks.map((c) => c.key.split(' ')[0]);
+    // The card rent has no receipt photo, Rustam's cash advance is not signed, №352 was closed without payment; the parts
+    // receipt is photographed and the short count has its reason — no check for them.
+    expect(keys.filter((k) => k === 'receipt')).toHaveLength(1);
+    expect(checks.find((c) => c.key.startsWith('receipt'))!.text).toContain('Rent');
+    expect(keys).toContain('sign');
+    expect(keys).toContain('free');
+    expect(keys).not.toContain('reason');
+    expect(keys).not.toContain('count');
+    expect(checks.every((c) => c.key.startsWith('free') || !!c.entry)).toBe(true);
+  });
 
   it('the lines and the tiles add up; the receipt is the parts expense’s photo, numbered', async () => {
     const { dueA, expected } = await aDay();

@@ -4,27 +4,28 @@ import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { dubaiDate, monthKey, shiftDay } from '../../../domain/dates';
-import { advanceNumbers, isAdvance, mayBeAdvance, type FinOp } from '../../../domain/finance';
-import { advancesOf, expenseTotal, isExpenseOp, needsReceipt, unlinkedFils, type Advance, type DayFlow, type Period } from '../../../domain/financeReport';
+import { isAdvance, mayBeAdvance, type FinOp } from '../../../domain/finance';
+import { expenseTotal, isExpenseOp, needsReceipt, type DayFlow, type Period } from '../../../domain/financeReport';
 import { loadFinance, reportOf, type FinanceData } from '../../../services/finance';
-import { dmy, opView, reportView, type OpView, type ReportViewModel } from '../../../services/financeDocs';
+import { cashStatus, countReason, dmy, opView, reportView, type OpView, type ReportViewModel } from '../../../services/financeDocs';
 import { DateField, DayPill, MonthField } from '../../../ui/DateFields';
 import { EmptyState, PageHeader, PageSkeleton, ScrollTabs } from '../../../ui/components';
 import { useLang, useScreenLiveQuery } from '../../../ui/hooks';
 import { holdKeyboard } from '../../../ui/keyboard';
 import { LazySheet, SheetFor } from '../../../ui/lazy';
 import { EntryDetails, useCategoryLabel } from '../LedgerTab';
-import { BalanceLine, CategoryBars, UsedBar, Waterfall, type FinTone, type WaterStep } from './charts';
-import { AdvanceSheet, amountWords, ExportSheet, FinChip, OpSheet, OwnerSheet, plain, ReceiveSheet, signedPlain, toneOf } from './sheets';
+import { BalanceLine, CategoryBars, Waterfall, type FinTone, type WaterStep } from './charts';
+import { amountWords, ExportSheet, FinChip, OpSheet, OwnerSheet, plain, ReceiveSheet, signedPlain, toneOf } from './sheets';
 import './tracker.css';
 
 /*
  * The Money Tracker (v1.96, the owner: «полноценная, прозрачная система финансовой отчётности… чтобы владелец без объяснений
  * понимал, сколько денег передал администратору, когда и каким способом, на что потрачены, какой остаток после каждой операции
- * и каждого дня»). One report of a period — a day, a week, a month, any days, or one advance — on five tabs: the overview (eight
- * figures, the cash from opening to closing, the summary in sentences), the owner's money (each advance and what it paid), the
+ * и каждого дня»). One report of a period — a day, a week, a month, any days — on five tabs: the overview (eight figures, the
+ * cash from opening to closing, the summary in sentences), the owner's money (what he gave, what he got or paid himself; v1.97 —
+ * no advances, the manager's note #85: «не понял этих блоков… проще убрать»), the
  * cash day by day (every operation and the cash after it), every expense, and the reconciliation (the counts, the records
- * changed). What waits for a person — a type proposed, an advance not confirmed, a difference not explained — is said on top
+ * changed). What waits for a person — a type proposed, a receipt missing, a difference not explained — is said on top
  * and decided with one tap, undone with one. The same report makes the PDF, the workbook and the WhatsApp text
  * (services/financePdf.ts): what the screen shows, they say.
  */
@@ -81,21 +82,16 @@ export function MoneyTrackerPage() {
   const kind = (KINDS as string[]).includes(params.get('p') ?? '') ? (params.get('p') as Kind) : 'month';
   const day = params.get('d') || today;
   const month = params.get('m') || monthKey();
-  const adv = params.get('adv') || undefined;
   const asked = periodFor(kind, { day, month, from: params.get('from') || undefined, to: params.get('to') || undefined }, today);
 
   const data = useScreenLiveQuery(() => loadFinance(), []);
-  const r = useMemo(() => (data ? reportOf(data, adv ? { ...asked, advance: adv } : asked) : undefined), [data, asked.from, asked.to, adv]); // eslint-disable-line react-hooks/exhaustive-deps
+  const r = useMemo(() => (data ? reportOf(data, asked) : undefined), [data, asked.from, asked.to]); // eslint-disable-line react-hooks/exhaustive-deps
   const v = useMemo(() => (data && r ? reportView(data, r, lang) : undefined), [data, r, lang]);
-  // Every advance with its money left (an operation of the period may be paid from an older one); every number, as the report.
-  const advances = useMemo(() => (data ? advancesOf(data.ops, data.tags, { cash: data.cashStartFils, bank: data.cardStartFils }) : []), [data]);
-  const allNo = useMemo(() => (data ? advanceNumbers(data.ops.filter((o) => isAdvance(o) || mayBeAdvance(o))) : new Map<string, string>()), [data]);
   const cats = useMemo(() => (data ? [...data.lookups.expenseCats.values()] : undefined), [data]);
   const label = useCategoryLabel(cats);
 
   const [opOpen, setOpOpen] = useState<string | null>(() => params.get('op'));
   const [record, setRecord] = useState<FinOp | null>(null);
-  const [advOpen, setAdvOpen] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [receiving, setReceiving] = useState(false);
   const [owning, setOwning] = useState(false);
@@ -106,15 +102,15 @@ export function MoneyTrackerPage() {
       const known = v.ops.get(key);
       if (known) return known;
       const op = data.ops.find((o) => o.key === key);
-      return op ? opView(op, 0, data, r, lang, allNo) : undefined;
+      return op ? opView(op, 0, data, r, lang) : undefined;
     },
-    [data, r, v, lang, allNo],
+    [data, r, v, lang],
   );
   const openOp = useCallback((key: string) => setOpOpen(key), []);
 
   const periodTabs = (
     <div className="fin-period" data-fin-period>
-      <ScrollTabs segmented mb="0" value={kind} onChange={(k) => set({ p: k, adv: undefined })} items={KINDS.map((k) => ({ value: k, label: t(`fin.period.${k}`) }))} />
+      <ScrollTabs segmented mb="0" value={kind} onChange={(k) => set({ p: k })} items={KINDS.map((k) => ({ value: k, label: t(`fin.period.${k}`) }))} />
       <div className="fin-period-pick">
         {kind === 'day' && (
           <Stepper onPrev={() => set({ d: shiftDay(asked.from, -1) })} onNext={asked.to < today ? () => set({ d: shiftDay(asked.from, 1) }) : undefined}>
@@ -162,22 +158,12 @@ export function MoneyTrackerPage() {
   }
   const opNow = opOpen ? data.ops.find((o) => o.key === opOpen) : undefined;
   const opWords = opNow ? viewOf(opNow.key) : undefined;
-  const advNow = advOpen ? advances.find((a) => a.key === advOpen) : undefined;
-  const exportPeriod = adv ? { ...r.period, advance: adv } : r.period;
+  const exportPeriod = r.period;
 
   return (
     <div className="fin" data-fin-tab={tab}>
       {head}
-      {r.advance ? (
-        <div className="fin-adv-mode" data-fin-adv-mode>
-          <span>{t('fin.ui.advanceMode', { no: r.advance.no })}</span>
-          <Button size="compact-sm" variant="default" onClick={() => set({ adv: undefined })}>
-            {t('fin.ui.backToPeriod')}
-          </Button>
-        </div>
-      ) : (
-        periodTabs
-      )}
+      {periodTabs}
       <ScrollTabs value={tab} onChange={(x) => set({ tab: x })} items={TABS.map((x) => ({ value: x, label: t(`fin.tab.${x}`), count: x === 'overview' ? r.summary.proposals.length || undefined : undefined }))} />
       {tab === 'overview' && <Overview v={v} data={data} onOp={openOp} onOwner={() => setOwning(true)} onTab={(x) => set({ tab: x })} />}
       {tab === 'owner' && (
@@ -185,7 +171,6 @@ export function MoneyTrackerPage() {
           v={v}
           data={data}
           onOp={openOp}
-          onAdvance={setAdvOpen}
           onOwner={() => setOwning(true)}
           onReceive={() => {
             holdKeyboard();
@@ -205,7 +190,6 @@ export function MoneyTrackerPage() {
             op={it.op}
             x={it.x}
             data={data}
-            advances={advances}
             onRecord={
               it.op.entry
                 ? () => {
@@ -218,24 +202,6 @@ export function MoneyTrackerPage() {
         )}
       </SheetFor>
       <SheetFor value={record?.entry ?? null}>{(e, o) => <EntryDetails opened={o} entry={e} label={label(e)} cats={cats} onClose={() => setRecord(null)} />}</SheetFor>
-      <SheetFor value={advNow ?? null}>
-        {(a, o) => (
-          <AdvanceSheet
-            opened={o}
-            onClose={() => setAdvOpen(null)}
-            a={a}
-            lines={viewOf}
-            onOp={(key) => {
-              setAdvOpen(null);
-              setOpOpen(key);
-            }}
-            onReport={() => {
-              setAdvOpen(null);
-              set({ adv: a.key, tab: 'owner' });
-            }}
-          />
-        )}
-      </SheetFor>
       <LazySheet opened={exporting}>{(o) => <ExportSheet opened={o} onClose={() => setExporting(false)} period={exportPeriod} data={data} />}</LazySheet>
       <LazySheet opened={receiving}>{(o) => <ReceiveSheet opened={o} onClose={() => setReceiving(false)} />}</LazySheet>
       <LazySheet opened={owning}>{(o) => <OwnerSheet opened={o} onClose={() => setOwning(false)} data={data} />}</LazySheet>
@@ -264,7 +230,7 @@ function Overview({ v, data, onOp, onOwner, onTab }: { v: ReportViewModel; data:
   const { t } = useTranslation();
   const r = v.r;
   const s = r.summary;
-  const tiles: { label: string; fils: number; tone: FinTone; sub?: string; go?: Tab }[] = [
+  const tiles: { label: string; fils: number; text?: string; tone: FinTone; sub?: string; go?: Tab }[] = [
     { label: t('fin.sum.opening'), fils: s.openingFils, tone: 'ink' },
     { label: t('fin.sum.ownerFunds'), fils: s.ownerCashFils + s.ownerBankFils, tone: 'in', sub: s.ownerBankFils ? t('fin.sum.cashBank', { cash: plain(s.ownerCashFils), bank: plain(s.ownerBankFils) }) : undefined, go: 'owner' },
     { label: t('fin.sum.customerCash'), fils: s.customerCashFils, tone: 'in', go: 'days' },
@@ -272,13 +238,20 @@ function Overview({ v, data, onOp, onOwner, onTab }: { v: ReportViewModel; data:
     { label: t('fin.sum.returned'), fils: s.returnedFils, tone: 'move', go: 'owner' },
     { label: t('fin.sum.remaining'), fils: s.closingFils, tone: s.closingFils < 0 ? 'bad' : 'ink', sub: s.finalCount ? t('fin.sum.countedAt', { date: dmy(s.finalCount.op.date) }) : t('fin.sum.bookFigure'), go: 'count' },
     { label: t('fin.sum.credit'), fils: s.outstandingCreditFils, tone: s.outstandingCreditFils ? 'warn' : 'ink' },
-    { label: t('fin.sum.unreconciled'), fils: s.unexplainedFils, tone: s.unexplainedFils || !s.lastCount ? 'warn' : 'ink', sub: s.lastCount ? t('fin.sum.countedAt', { date: dmy(s.lastCount.op.date) }) : t('fin.status.not_counted'), go: 'count' },
+    // v1.97: the counts' difference with its reason, as the owner's PDF has it — not «unreconciled», a word that asks «what?».
+    {
+      label: t('fin.sum.unreconciled'),
+      fils: s.countDiffFils,
+      text: signedPlain(s.countDiffFils),
+      tone: s.countDiffFils < 0 ? 'bad' : s.countDiffFils ? 'warn' : s.lastCount ? 'ink' : 'warn',
+      sub: countReason(v) || (s.lastCount ? t('fin.sum.countedAt', { date: dmy(s.lastCount.op.date) }) : t('fin.status.not_counted')),
+      go: 'count',
+    },
   ];
   const also = [
     s.otherCashFils ? { label: t('fin.sum.otherCash'), text: `+${plain(s.otherCashFils)}`, tone: 'in' as FinTone } : null,
     s.toBankFils ? { label: t('fin.line.transfer_out'), text: `−${plain(s.toBankFils)}`, tone: 'move' as FinTone } : null,
     s.adjustFils ? { label: t('fin.line.adjust'), text: signedPlain(s.adjustFils), tone: 'warn' as FinTone } : null,
-    s.countDiffFils ? { label: t('fin.line.count'), text: signedPlain(s.countDiffFils), tone: (s.countDiffFils < 0 ? 'bad' : 'warn') as FinTone } : null,
   ].filter(Boolean) as { label: string; text: string; tone: FinTone }[];
   // The arithmetic, said: opening + in − out ± corrections ± count differences = closing.
   const equation = [
@@ -333,7 +306,7 @@ function Overview({ v, data, onOp, onOwner, onTab }: { v: ReportViewModel; data:
           {tiles.map((k) => (
             <button key={k.label} type="button" className="fin-kpi" data-tone={k.tone} onClick={k.go ? () => onTab(k.go!) : undefined} disabled={!k.go}>
               <span className="fin-kpi-label">{k.label}</span>
-              <span className="fin-kpi-value tnum">{plain(k.fils)}</span>
+              <span className="fin-kpi-value tnum">{k.text ?? plain(k.fils)}</span>
               {k.sub ? <span className="fin-kpi-sub">{k.sub}</span> : null}
             </button>
           ))}
@@ -390,19 +363,26 @@ function Overview({ v, data, onOp, onOwner, onTab }: { v: ReportViewModel; data:
 function StatusLine({ v }: { v: ReportViewModel }) {
   const { t } = useTranslation();
   const s = v.r.summary;
-  // Short: the verdict, then each reason on its own line.
   const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+  // v1.97: on top — the cash in one word, as the owner's PDF says it; under it — what the manager fixes before he sends (a type,
+  // a receipt, a reason, the book cash below zero, operations after the last count). Not «Not fully reconciled».
+  const cash = cashStatus(v);
+  const checks = [...v.checks, ...(s.notReconciled.includes('counted_before_end') ? [cap(t('fin.fact.why.counted_before_end'))] : [])];
+  const ok = cash.tone === 'good' && !checks.length;
   return (
-    <div className="fin-status" data-ok={s.fullyReconciled || undefined} data-fin-status>
-      {s.fullyReconciled ? <IconCircleCheck size={20} aria-hidden /> : <IconAlertTriangle size={20} aria-hidden />}
+    <div className="fin-status" data-ok={ok || undefined} data-fin-status>
+      {ok ? <IconCircleCheck size={20} aria-hidden /> : <IconAlertTriangle size={20} aria-hidden />}
       <div>
-        <span>{s.fullyReconciled ? t('fin.status.fully') : t('fin.status.notFully')}</span>
-        {!s.fullyReconciled && (
-          <ul className="fin-status-why">
-            {s.notReconciled.map((w) => (
-              <li key={w}>{cap(t(`fin.fact.why.${w}`))}</li>
-            ))}
-          </ul>
+        <span>{cash.text}</span>
+        {checks.length > 0 && (
+          <>
+            <div className="fin-status-head">{t('fin.status.notFully')}</div>
+            <ul className="fin-status-why" data-fin-checks>
+              {checks.map((w, i) => (
+                <li key={i}>{w}</li>
+              ))}
+            </ul>
+          </>
         )}
       </div>
     </div>
@@ -501,10 +481,11 @@ function OpLine({ x, onOp, when = 'time', note, after }: { x: OpView; onOp: (key
 
 /* ---------------- The owner's money ---------------- */
 
-function OwnerTab({ v, data, onOp, onAdvance, onOwner, onReceive }: { v: ReportViewModel; data: FinanceData; onOp: (key: string) => void; onAdvance: (key: string) => void; onOwner: () => void; onReceive: () => void }) {
+function OwnerTab({ v, data, onOp, onOwner, onReceive }: { v: ReportViewModel; data: FinanceData; onOp: (key: string) => void; onOwner: () => void; onReceive: () => void }) {
   const { t } = useTranslation();
   const r = v.r;
-  const confirmed = r.advances.filter((a) => a.confirmed);
+  const given = r.ops.filter(isAdvance);
+  const givenFils = given.reduce((x, o) => x + o.amountFils, 0);
   const unconfirmed = r.ops.filter(mayBeAdvance);
   const direct = r.ops.filter((o) => o.holder === 'owner');
   const cats = data.owner.categories.map((c) => data.lookups.incomeCats.get(c)?.nameEn ?? c).join(', ');
@@ -532,24 +513,24 @@ function OwnerTab({ v, data, onOp, onAdvance, onOwner, onReceive }: { v: ReportV
       </div>
       {unconfirmed.length > 0 && (
         <div className="fin-card fin-ask" data-fin-unconfirmed>
-          <div className="fin-card-title">{t('fin.doc.unconfirmedTitle')}</div>
+          <div className="fin-card-title">{t('fin.ui.maybeOwner')}</div>
           {unconfirmed.map((o) => (
             <OpLine key={o.key} x={v.ops.get(o.key)!} onOp={onOp} when="day" />
           ))}
         </div>
       )}
-      <div>
-        <div className="group-title">{t('fin.ui.advances')}</div>
-        {confirmed.length ? (
-          <div className="fin-advances">
-            {confirmed.map((a) => (
-              <AdvanceCard key={a.key} a={a} onOpen={() => onAdvance(a.key)} />
-            ))}
+      {given.length ? (
+        <div className="fin-card" data-fin-given>
+          <div className="fin-card-title">
+            {t('fin.doc.s2')} · <span className="tnum">{plain(givenFils)}</span>
           </div>
-        ) : (
-          <EmptyState title={t('fin.doc.noAdvances')} />
-        )}
-      </div>
+          {given.map((o) => (
+            <OpLine key={o.key} x={v.ops.get(o.key)!} onOp={onOp} when="day" />
+          ))}
+        </div>
+      ) : (
+        <EmptyState title={t('fin.doc.noAdvances')} />
+      )}
       {direct.length > 0 && (
         <div className="fin-card" data-fin-direct>
           <div className="fin-card-title">{t('fin.doc.ownerDirectTitle')}</div>
@@ -559,47 +540,6 @@ function OwnerTab({ v, data, onOp, onAdvance, onOwner, onReceive }: { v: ReportV
         </div>
       )}
     </Stack>
-  );
-}
-
-function AdvanceCard({ a, onOpen }: { a: Advance; onOpen: () => void }) {
-  const { t } = useTranslation();
-  const tone = a.status === 'over' ? 'bad' : a.status === 'used' ? 'dim' : 'good';
-  return (
-    <button type="button" className="fin-adv" onClick={onOpen} data-fin-adv={a.no}>
-      <span className="fin-adv-head">
-        <b>{a.no}</b>
-        <FinChip tone={tone}>{t(`fin.status.${a.status}`)}</FinChip>
-      </span>
-      <span className="fin-adv-sub">{[dmy(a.op.date), a.op.time, t(`fin.method.${a.op.method}`), a.purpose].filter(Boolean).join(' · ')}</span>
-      <span className="fin-adv-figs">
-        <span>
-          <span className="fin-dim">{t('fin.col.amount')}</span>
-          <b className="tnum" data-tone="in">
-            {plain(a.amountFils)}
-          </b>
-        </span>
-        <span>
-          <span className="fin-dim">{t('fin.col.spent')}</span>
-          <b className="tnum" data-tone="out">
-            {plain(a.spentFils)}
-          </b>
-        </span>
-        <span>
-          <span className="fin-dim">{t('fin.col.returned')}</span>
-          <b className="tnum" data-tone="move">
-            {plain(a.returnedFils)}
-          </b>
-        </span>
-        <span>
-          <span className="fin-dim">{t('fin.col.left')}</span>
-          <b className="tnum" data-tone={a.balanceFils < 0 ? 'bad' : undefined}>
-            {plain(a.balanceFils)}
-          </b>
-        </span>
-      </span>
-      <UsedBar bp={a.usedBp} text={`${Math.round(a.usedBp / 100)}% ${t('fin.col.used').toLowerCase()}`} />
-    </button>
   );
 }
 
@@ -701,20 +641,16 @@ function DayCard({ d, v, onOp }: { d: DayFlow; v: ReportViewModel; onOp: (key: s
 /* ---------------- Every expense ---------------- */
 
 type MethodFilter = 'all' | 'cash' | 'card' | 'transfer' | 'cheque' | 'owner' | 'credit';
-type SourceFilter = 'all' | 'advance' | 'unallocated' | 'owner' | 'credit';
 
 function ExpensesTab({ v, data, onOp }: { v: ReportViewModel; data: FinanceData; onOp: (key: string) => void }) {
   const { t } = useTranslation();
   const [method, setMethod] = useState<MethodFilter>('all');
-  const [source, setSource] = useState<SourceFilter>('all');
   const [cat, setCat] = useState<string | null>(null);
   const [noReceipt, setNoReceipt] = useState(false);
   const outs = v.r.ops.filter(isExpenseOp);
   const methodOf = (o: FinOp): MethodFilter => (o.holder === 'owner' ? 'owner' : o.holder === 'none' ? 'credit' : o.method === 'card' || o.method === 'transfer' || o.method === 'cheque' ? o.method : 'cash');
-  const sourceOf = (o: FinOp): SourceFilter => (o.holder === 'owner' ? 'owner' : o.holder === 'none' ? 'credit' : o.funds.length ? 'advance' : 'unallocated');
-  const shown = outs.filter((o) => (method === 'all' || methodOf(o) === method) && (source === 'all' || sourceOf(o) === source) && (!cat || o.categoryId === cat) && (!noReceipt || (needsReceipt(o) && !o.receipt)));
+  const shown = outs.filter((o) => (method === 'all' || methodOf(o) === method) && (!cat || o.categoryId === cat) && (!noReceipt || (needsReceipt(o) && !o.receipt)));
   const methods = (['all', 'cash', 'card', 'transfer', 'cheque', 'owner', 'credit'] as MethodFilter[]).filter((m) => m === 'all' || outs.some((o) => methodOf(o) === m));
-  const sources = (['all', 'advance', 'unallocated', 'owner', 'credit'] as SourceFilter[]).filter((x) => x === 'all' || outs.some((o) => sourceOf(o) === x));
   const catOptions = [...new Set(outs.map((o) => o.categoryId).filter(Boolean) as string[])].map((id) => {
     const c = data.lookups.expenseCats.get(id);
     return { value: id, label: c ? (v.lang === 'ru' ? c.nameRu : c.nameEn) || c.nameEn : id };
@@ -723,7 +659,6 @@ function ExpensesTab({ v, data, onOp }: { v: ReportViewModel; data: FinanceData;
   // Credit counted once: a repayment of a purchase on credit shown here too is not added again.
   const total = expenseTotal(shown);
   const methodWord = (m: MethodFilter) => (m === 'all' ? t('fin.ui.all') : m === 'owner' ? t('fin.holder.owner') : m === 'credit' ? t('fin.source.credit') : t(`fin.method.${m}`));
-  const sourceWord = (x: SourceFilter) => (x === 'all' ? t('fin.ui.sourceAll') : x === 'advance' ? t('fin.ui.fromAdvances') : x === 'unallocated' ? t('fin.status.unallocated') : x === 'owner' ? t('fin.source.owner') : t('fin.source.credit'));
   if (!outs.length) return <EmptyState title={t('fin.doc.noExpenses')} />;
   return (
     <Stack gap="md" data-fin-expenses>
@@ -732,13 +667,6 @@ function ExpensesTab({ v, data, onOp }: { v: ReportViewModel; data: FinanceData;
           {methods.map((m) => (
             <button key={m} type="button" className="chip" data-active={method === m} onClick={() => setMethod(m)} data-fin-method={m}>
               {methodWord(m)}
-            </button>
-          ))}
-        </div>
-        <div className="chip-row fade-row" aria-label={t('fin.col.source')}>
-          {sources.map((x) => (
-            <button key={x} type="button" className="chip" data-active={source === x} onClick={() => setSource(x)} data-fin-source={x}>
-              {sourceWord(x)}
             </button>
           ))}
           {missing > 0 && (
@@ -779,7 +707,6 @@ function ExpenseLine({ x, onOp }: { x: OpView; onOp: (key: string) => void }) {
   const { t } = useTranslation();
   const o = x.op;
   const missing = needsReceipt(o) && !o.receipt;
-  const unlinked = o.holder === 'cash_box' || o.holder === 'bank' ? unlinkedFils(o) : 0;
   return (
     <button type="button" className="fin-op-row" onClick={() => onOp(o.key)} data-fin-expense={o.key}>
       <span className="fin-op-when tnum">
@@ -789,9 +716,6 @@ function ExpenseLine({ x, onOp }: { x: OpView; onOp: (key: string) => void }) {
       <span className="fin-op-what">
         <span className="fin-op-title">{x.what || x.type}</span>
         <span className="fin-op-sub">{[x.category, x.method, [x.order, x.vehicle].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}</span>
-        <span className="fin-op-sub" data-tone={o.funds.length ? undefined : unlinked && o.holder !== 'owner' ? 'warn' : undefined}>
-          {x.source}
-        </span>
         {missing ? (
           <span className="fin-op-flag" data-tone="warn">
             {t('fin.status.noReceipt')}

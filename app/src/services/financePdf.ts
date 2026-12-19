@@ -1,8 +1,8 @@
 import { dubaiDate } from '../domain/dates';
-import type { FinOp } from '../domain/finance';
-import { expenseTotal, isExpenseOp, type Advance, type FinanceReport, type Period } from '../domain/financeReport';
+import { isAdvance, type FinOp } from '../domain/finance';
+import { expenseSplit, expenseTotal, isExpenseOp, type FinanceReport, type Period } from '../domain/financeReport';
 import type { FinBar, FinLine, FinPdfView, FinTone } from '../pdf/finance';
-import { aed, countWords, dmy, opView, quickText, reportFileName, reportView, signed, type DocLang, type OpView, type ReportViewModel } from './financeDocs';
+import { aed, cashStatus, countReason, countWords, dmy, quickText, splitWords, reportFileName, reportView, signed, type DocLang, type OpView, type ReportViewModel } from './financeDocs';
 import { financeExcelFile } from './financeExcel';
 import { loadFinance, reportOf, type FinanceData } from './finance';
 import { picturesOf } from './dayReport';
@@ -46,8 +46,10 @@ class Album {
 function lineOf(x: OpView, v: ReportViewModel, album: Album, opts: { when?: 'time' | 'day'; after?: boolean } = {}): FinLine {
   const o = x.op;
   const t = v.t;
-  const sub = [x.type !== x.what ? x.type : '', x.method !== t('fin.method.cash') ? x.method : '', [x.order, x.vehicle, x.plate].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
-  const flag = x.flags.find((f) => f !== t('fin.status.timeUnknown'));
+  // A count says its reason with it; nothing else is flagged in the owner's file (v1.97: «Proposed», «Receipt not attached» —
+  // the manager's to fix before he sends, said on his screen).
+  const why = o.count?.diffFils && o.count.why?.trim() ? t('fin.fact.reason', { why: o.count.why.trim() }) : '';
+  const sub = [x.type !== x.what ? x.type : '', x.method && x.method !== t('fin.method.cash') ? x.method : '', [x.order, x.vehicle, x.plate].filter(Boolean).join(' '), why].filter(Boolean).join(' · ');
   return {
     when: opts.when === 'day' ? dmy(o.date).slice(0, 5) : o.time ?? '—',
     what: x.what || x.type,
@@ -56,54 +58,8 @@ function lineOf(x: OpView, v: ReportViewModel, album: Album, opts: { when?: 'tim
     tone: o.count ? (o.count.diffFils ? 'warn' : 'dim') : toneOf(o),
     after: opts.after === false || x.afterFils === undefined ? undefined : plain(x.afterFils),
     afterTone: x.afterFils !== undefined && x.afterFils < 0 ? 'bad' : undefined,
-    flag: flag ? { text: flag, tone: 'warn' } : undefined,
     pics: album.of(o),
     shade: !!o.count,
-  };
-}
-
-function advanceCard(a: Advance, v: ReportViewModel, album: Album): FinPdfView['owner']['advances'][number] {
-  const t = v.t;
-  const lang = v.lang;
-  const o = a.op;
-  const tone: FinTone = a.status === 'over' ? 'bad' : a.status === 'unconfirmed' ? 'warn' : a.status === 'used' ? 'dim' : 'good';
-  const view = (op: FinOp) => v.ops.get(op.key) ?? opView(op, 0, v.data, v.r, lang, v.advanceNo);
-  return {
-    no: a.no,
-    status: { text: t(`fin.status.${a.status}`), tone },
-    facts: [
-      [dmy(o.date), o.time ?? t('fin.status.timeUnknown'), t(`fin.method.${o.method}`)].join(' · '),
-      [a.from ? `${t('fin.col.from')}: ${a.from}` : '', a.to ? `${t('fin.col.to')}: ${a.to}` : ''].filter(Boolean).join(' · '),
-      a.purpose ? `${t('fin.col.purpose')}: ${a.purpose}` : '',
-    ].filter(Boolean),
-    figures: [
-      { label: t('fin.col.amount'), value: plain(a.amountFils), tone: 'in' },
-      { label: t('fin.col.spent'), value: plain(a.spentFils), tone: 'out' },
-      { label: t('fin.col.returned'), value: plain(a.returnedFils), tone: 'move' },
-      { label: t('fin.col.left'), value: plain(a.balanceFils), tone: a.balanceFils < 0 ? 'bad' : 'ink' },
-    ],
-    pct: a.usedBp / 100,
-    pctText: `${Math.round(a.usedBp / 100)}% ${t('fin.col.used').toLowerCase()}`,
-    timelineTitle: t('fin.doc.timeline'),
-    timelineHeads: [t('fin.col.date'), t('fin.col.in'), t('fin.col.out'), t('fin.col.balance')],
-    timeline: a.days.map((d) => ({
-      date: dmy(d.date),
-      in: d.inFils ? `+${plain(d.inFils)}` : '',
-      out: d.spentFils + d.returnedFils ? `−${plain(d.spentFils + d.returnedFils)}` : '',
-      outTone: d.spentFils ? 'out' : 'move',
-      left: plain(d.afterFils),
-      leftTone: d.afterFils < 0 ? 'bad' : 'ink',
-    })),
-    linkedTitle: t('fin.doc.linkedTitle'),
-    linked: a.links.map((l) => ({ ...lineOf(view(l.op), v, album, { when: 'day', after: false }), amount: `−${plain(l.fils)}`, tone: l.kind === 'returned' ? 'move' : 'out', shade: false })),
-    noLinks: a.links.length ? undefined : t('fin.doc.noLinks'),
-    estimate: a.estimate.fils
-      ? {
-          title: t('fin.doc.estimateTitle'),
-          text: t('fin.doc.estimateText', { amount: aed(a.estimate.fils, lang) }),
-          lines: a.estimate.items.slice(0, 8).map((it) => ({ ...lineOf(view(it.op), v, album, { when: 'day', after: false }), amount: `≈ ${plain(it.fils)}`, tone: 'warn' as FinTone, pics: [], shade: false })),
-        }
-      : undefined,
   };
 }
 
@@ -123,18 +79,18 @@ export function financePdfView(v: ReportViewModel, pics: ReadonlyMap<string, str
     { label: t('fin.sum.returned'), value: plain(s.returnedFils), tone: 'move' },
     { label: t('fin.sum.remaining'), value: plain(s.closingFils), sub: s.finalCount ? t('fin.sum.countedAt', { date: dmy(s.finalCount.op.date) }) : t('fin.sum.bookFigure'), tone: s.closingFils < 0 ? 'bad' : 'ink' },
     { label: t('fin.sum.credit'), value: plain(s.outstandingCreditFils), tone: s.outstandingCreditFils ? 'warn' : 'ink' },
+    // v1.97: one difference of the cash, with its reason — not «Unreconciled difference 0.00» beside «Count differences −5.00».
     {
       label: t('fin.sum.unreconciled'),
-      value: plain(s.unexplainedFils),
-      sub: counted ? t('fin.sum.countedAt', { date: dmy(counted.op.date) }) : t('fin.status.not_counted'),
-      tone: s.unexplainedFils || !counted ? 'warn' : 'ink',
+      value: s.countDiffFils ? signed(s.countDiffFils, 'en') : plain(0),
+      sub: !counted ? t('fin.status.not_counted') : countReason(v) || t('fin.sum.countedAt', { date: dmy(counted.op.date) }),
+      tone: s.countDiffFils < 0 ? 'bad' : s.countDiffFils > 0 ? 'warn' : 'ink',
     },
   ];
   const alsoItems = [
     ...(s.otherCashFils ? [{ label: t('fin.sum.otherCash'), value: `+${plain(s.otherCashFils)}`, tone: 'in' as FinTone }] : []),
     ...(s.toBankFils ? [{ label: t('fin.line.transfer_out'), value: `−${plain(s.toBankFils)}`, tone: 'move' as FinTone }] : []),
     ...(s.adjustFils ? [{ label: t('fin.line.adjust'), value: signed(s.adjustFils, 'en'), tone: 'warn' as FinTone }] : []),
-    ...(s.countDiffFils ? [{ label: t('fin.line.count'), value: signed(s.countDiffFils, 'en'), tone: (s.countDiffFils < 0 ? 'bad' : 'warn') as FinTone }] : []),
   ];
   const waterfall: FinBar[] = [
     { label: t('fin.sum.opening'), fils: s.openingFils, text: plain(s.openingFils), tone: 'ink', kind: 'total' },
@@ -158,15 +114,14 @@ export function financePdfView(v: ReportViewModel, pics: ReadonlyMap<string, str
   };
   const categories: FinBar[] = r.spend.slice(0, 10).map((c) => ({ label: catName(c.id), fils: c.fils, text: plain(c.fils), tone: 'out' }));
 
-  // 2 — the owner's money.
-  const unconfirmed = r.ops.filter((o) => o.proposal?.type === 'owner_cash_advance' || o.proposal?.type === 'owner_bank_advance');
-  const confirmedAdvances = r.advances.filter((a) => a.confirmed);
+  // 2 — the owner's money: what he gave, day by day, and what he got or paid himself (v1.97: no advances — ADV-…, «spent»,
+  // «0 % used», «FIFO estimate» — the manager's note #85: «не понял этих блоков… проще убрать»).
+  const given = r.ops.filter(isAdvance);
   const direct = r.ops.filter((o) => o.holder === 'owner');
   const owner: FinPdfView['owner'] = {
-    rule: v.data.owner.confirmed ? t('fin.ui.ownerRule', { cats: v.data.owner.categories.map((c) => v.data.lookups.incomeCats.get(c)?.nameEn ?? c).join(', ') }) : undefined,
-    unconfirmed: unconfirmed.length ? { title: t('fin.doc.unconfirmedTitle'), lines: unconfirmed.map((o) => lineOf(v.ops.get(o.key)!, v, album, { when: 'day', after: false })) } : undefined,
-    advances: confirmedAdvances.map((a) => advanceCard(a, v, album)),
-    none: confirmedAdvances.length ? undefined : t('fin.doc.noAdvances'),
+    lines: given.map((o) => lineOf(v.ops.get(o.key)!, v, album, { when: 'day', after: false })),
+    total: given.length > 1 ? { label: t('fin.xl.total'), value: `+${plain(given.reduce((x, o) => x + o.amountFils, 0))}` } : undefined,
+    none: given.length ? undefined : t('fin.doc.noAdvances'),
     direct: direct.length ? { title: t('fin.doc.ownerDirectTitle'), lines: direct.map((o) => lineOf(v.ops.get(o.key)!, v, album, { when: 'day', after: false })) } : undefined,
   };
 
@@ -200,7 +155,6 @@ export function financePdfView(v: ReportViewModel, pics: ReadonlyMap<string, str
         status: { text: d.status === 'not_counted' ? t('fin.status.not_counted') : countWords({ status: d.status, diffFils: d.counts.reduce((x, c) => x + c.diffFils, 0) }, lang), tone: statusTone(d.status) },
         lines,
         ops: d.ops.map((x) => lineOf(v.ops.get(x.op.key)!, v, album)),
-        note: [d.lowFils !== undefined ? t('fin.fact.negative', { date: dmy(d.date), amount: signed(d.lowFils, lang) }) : '', d.untimed ? `${t('fin.status.timeUnknown')}: ${d.untimed}` : ''].filter(Boolean).join(' · ') || undefined,
       },
     };
   });
@@ -208,32 +162,31 @@ export function financePdfView(v: ReportViewModel, pics: ReadonlyMap<string, str
   // 4 — every expense.
   const outs = r.ops.filter(isExpenseOp);
   const outTotal = expenseTotal(outs);
+  const split = expenseSplit(outs);
   const expenses = outs.map((o) => {
     const x = v.ops.get(o.key)!;
     const pics = album.of(o);
+    // What there is is shown — the receipt, the signature, their photos; what is not is not shouted in orange (v1.97: the manager
+    // sees it before he sends — «Check before sending» on his screen).
     const receipt =
       x.receipt === 'yes'
         ? { text: pics.length ? `✓ ${t('fin.status.receipt')}` : t('fin.status.receipt'), tone: 'good' as FinTone, pics }
-        : x.receipt === 'no'
-          ? { text: t('fin.status.noReceipt'), tone: 'warn' as FinTone, pics: [] }
-          : x.receipt === 'signed'
-            ? { text: t('fin.status.signed'), tone: 'good' as FinTone, pics }
-            : x.receipt === 'unsigned'
-              ? { text: t('fin.status.notSigned'), tone: 'warn' as FinTone, pics: [] }
-              : { text: '', tone: 'dim' as FinTone, pics };
+        : x.receipt === 'signed'
+          ? { text: t('fin.status.signed'), tone: 'good' as FinTone, pics }
+          : { text: '', tone: 'dim' as FinTone, pics };
     return {
       what: x.what || x.type,
       amount: `−${plain(o.amountFils)}`,
       tone: toneOf(o),
       rows: [
-        [dmy(o.date), o.time ?? t('fin.status.timeUnknown'), x.type, x.category].filter(Boolean).join(' · '),
-        [`${t('fin.col.method')}: ${x.method}`, x.source ? `${t('fin.col.source')}: ${x.source}` : ''].filter(Boolean).join(' · '),
+        [dmy(o.date), o.time, x.type, x.category].filter(Boolean).join(' · '),
+        x.source,
         [x.who ? `${t('fin.col.recipient')}: ${x.who}` : '', x.supplier && x.supplier !== x.who ? `${t('fin.col.supplier')}: ${x.supplier}` : ''].filter(Boolean).join(' · '),
         [x.order, x.vehicle, x.plate].filter(Boolean).join(' · '),
         x.afterFils !== undefined ? `${t('fin.col.after')}: ${plain(x.afterFils)}` : '',
       ].filter(Boolean),
       receipt,
-      flags: x.flags.filter((f) => f !== t('fin.status.noReceipt') && f !== t('fin.status.timeUnknown')),
+      flags: [],
     };
   });
 
@@ -248,7 +201,7 @@ export function financePdfView(v: ReportViewModel, pics: ReadonlyMap<string, str
     empty: cr.ops.length || cr.creditors.length ? undefined : t('fin.doc.noCredit'),
   };
 
-  // 6 — the counts and the changes.
+  // 6 — the counts (v1.97: no «Status: Not fully reconciled», no change log — the owner reads the money, the manager his checks).
   const recon: FinPdfView['recon'] = {
     countsTitle: t('fin.doc.counts'),
     heads: [t('fin.col.date'), t('fin.col.expected'), t('fin.col.actual'), t('fin.col.difference'), t('fin.col.status')],
@@ -268,14 +221,7 @@ export function financePdfView(v: ReportViewModel, pics: ReadonlyMap<string, str
       { label: t('fin.sum.expected'), value: plain(s.expectedFils), tone: s.expectedFils < 0 ? 'bad' : 'ink' },
       { label: t('fin.sum.actual'), value: s.finalCount ? plain(s.finalCount.actualFils) : t('fin.status.not_counted'), tone: s.finalCount ? 'ink' : 'warn' },
       { label: t('fin.sum.diff'), value: s.finalCount ? signed(s.finalCount.diffFils, 'en') : '—', tone: !s.finalCount ? 'dim' : s.finalCount.diffFils < 0 ? 'bad' : s.finalCount.diffFils > 0 ? 'warn' : 'good' },
-      { label: t('fin.col.status'), value: s.fullyReconciled ? t('fin.status.fully') : t('fin.status.notFully'), tone: s.fullyReconciled ? 'good' : 'warn' },
     ],
-    negativeTitle: s.negative.length ? t('fin.doc.negativeTitle') : undefined,
-    negative: s.negative.map((n) => ({ date: dmy(n.date), value: signed(n.lowFils, 'en') })),
-    changesTitle: t('fin.doc.changes'),
-    changesNote: t('fin.doc.changesNote'),
-    changes: v.changes.map((c) => ({ when: `${c.day.slice(0, 5)} ${c.time}`, what: c.record, act: c.act, tone: c.tone, detail: c.detail })),
-    noChanges: v.changes.length ? undefined : t('fin.doc.noChanges'),
   };
 
   const photos = album.list.map((p) => {
@@ -289,7 +235,7 @@ export function financePdfView(v: ReportViewModel, pics: ReadonlyMap<string, str
     title: v.title,
     period: v.periodLine,
     made: v.made,
-    status: { text: s.fullyReconciled ? t('fin.status.fully') : t('fin.status.notFully'), tone: s.fullyReconciled ? 'good' : 'warn' },
+    status: cashStatus(v),
     sections: [t('fin.doc.s1'), t('fin.doc.s2'), t('fin.doc.s3'), t('fin.doc.s4'), t('fin.doc.s5'), t('fin.doc.s6'), t('fin.doc.s7')],
     tiles,
     also: alsoItems.length ? { title: t('fin.doc.also'), items: alsoItems } : undefined,
@@ -307,7 +253,7 @@ export function financePdfView(v: ReportViewModel, pics: ReadonlyMap<string, str
     daysEmpty: days.length ? undefined : t('fin.doc.quiet'),
     expenses,
     expensesEmpty: expenses.length ? undefined : t('fin.doc.noExpenses'),
-    expensesTotal: expenses.length ? { label: t('fin.doc.expensesTotal'), value: `−${plain(outTotal.fils)}`, note: outTotal.repeatFils ? t('fin.doc.creditOnce', { amount: plain(outTotal.repeatFils) }) : undefined } : undefined,
+    expensesTotal: expenses.length ? { label: t('fin.doc.expensesTotal'), value: `−${plain(outTotal.fils)}`, note: splitWords(v, split) } : undefined,
     credit,
     recon,
     photos,

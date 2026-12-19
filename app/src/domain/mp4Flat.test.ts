@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flatMp4, isFragmentedMp4 } from './mp4Flat';
+import { flatMp4, isFragmentedMp4, steadyDurations } from './mp4Flat';
 
 // A made-up fragmented MP4 the way Safari's MediaRecorder writes one: moov with empty sample tables and mvex/trex, then moof + mdat
 // pairs (tfhd default-base-is-moof, tfdt, trun with a data offset, the first sample's flags and every sample's size).
@@ -104,5 +104,74 @@ describe('flatMp4 (v1.93: circles WhatsApp phones play)', () => {
     const tfhd = find(odd, 'tfhd');
     odd.set(be32(7), tfhd + 12);
     expect(flatMp4(odd)).toBeNull();
+  });
+});
+
+// The same, every frame its own duration (trun's sample-duration flag), timescale 600 — as Safari writes a circle.
+function timed(durations: number[], timescale = 600): Uint8Array {
+  const mvhd = full('mvhd', 0, 0, zeros(8), be32(1000), be32(0), zeros(80));
+  const tkhd = full('tkhd', 0, 3, zeros(8), be32(1), zeros(4), be32(0), zeros(60));
+  const mdhd = full('mdhd', 0, 0, zeros(8), be32(timescale), be32(0), zeros(4));
+  const hdlr = full('hdlr', 0, 0, zeros(4), str('vide'), zeros(12), [0]);
+  const stsd = full('stsd', 0, 0, be32(1), box('avc1', zeros(78)));
+  const empty = (t: string) => full(t, 0, 0, be32(0));
+  const stbl = box('stbl', stsd, empty('stts'), empty('stsc'), full('stsz', 0, 0, be32(0), be32(0)), empty('stco'));
+  const trak = box('trak', tkhd, box('mdia', mdhd, hdlr, box('minf', full('vmhd', 0, 1, zeros(8)), stbl)));
+  const mvex = box('mvex', full('trex', 0, 0, be32(1), be32(1), be32(20), be32(0), be32(0x10000)));
+  const frames = durations.map((_, i) => [i & 255, 7]);
+  const trunOf = (offset: number) => full('trun', 0, 0x1 | 0x4 | 0x100 | 0x200, be32(frames.length), be32(offset), be32(0x2000000), ...frames.map((f, i) => [...be32(durations[i]), ...be32(f.length)]));
+  const moofOf = (offset: number) => box('moof', full('mfhd', 0, 0, be32(1)), box('traf', full('tfhd', 0, 0x20000, be32(1)), full('tfdt', 1, 0, zeros(8)), trunOf(offset)));
+  const size = moofOf(0).length;
+  return Uint8Array.from([...box('ftyp', str('iso5'), be32(1), str('isomiso5hlsf')), ...box('moov', mvhd, trak, mvex), ...moofOf(size + 8), ...box('mdat', frames.flat())]);
+}
+/** Every frame's duration from a plain file's stts. */
+const sttsOf = (b: Uint8Array) => {
+  const at = find(b, 'stts');
+  const out: number[] = [];
+  for (let i = 0, n = u32(b, at + 12); i < n; i++) out.push(...new Array<number>(u32(b, at + 16 + i * 8)).fill(u32(b, at + 20 + i * 8)));
+  return out;
+};
+
+describe('steady frames of a circle (#83: «видео плохо проигрывается… зависает… ФПС низкий»)', () => {
+  // A recording's beat as the server's circles have it (600 a second): 32 · 35 · 33 ms in turn, a frame 17 ms then 50, a frame lost.
+  const jitter = [21, 19, 21, 20, 19, 21, 10, 30, 21, 19, 40, 20, 21, 19, 20];
+
+  it('each frame on the nearest place of 30 a second, never two on one, the last to the clip’s end', () => {
+    const out = steadyDurations(jitter, 600);
+    expect(out).toEqual([20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 40, 20, 20, 20, 20 + 1]);
+    expect(out.reduce((a, z) => a + z, 0)).toBe(jitter.reduce((a, z) => a + z, 0));
+  });
+
+  it('a usual length of 35 ms (more 35s than 32s) is still 30 a second — not 29', () => {
+    const d = Array.from({ length: 60 }, (_, i) => [21, 21, 21, 19, 18][i % 5]);
+    expect(steadyDurations(d, 600).slice(0, -1)).toEqual(new Array(59).fill(20));
+  });
+
+  it('a long last frame (the picture stopped, the sound went on) and a hole stay what they are', () => {
+    expect(steadyDurations([20, 20, 60, 20, 3000], 600)).toEqual([20, 20, 60, 20, 3000]);
+  });
+
+  it('as it was: more frames than the beat has places, a beat no camera has, too few frames', () => {
+    const fast = [...new Array(20).fill(20), ...new Array(10).fill(10), ...new Array(20).fill(20)];
+    expect(steadyDurations(fast, 600)).toEqual(fast);
+    expect(steadyDurations(new Array(20).fill(45), 600)).toEqual(new Array(20).fill(45));
+    expect(steadyDurations([10, 30], 600)).toEqual([10, 30]);
+    expect(steadyDurations([3000, 3000, 3000], 90000)).toEqual([3000, 3000, 3000]);
+  });
+
+  it('flatMp4 `steady`: the fragmented circle plain and on the beat; a plain one put on it; one on it already — as it is', () => {
+    const frag = timed(jitter);
+    expect(sttsOf(flatMp4(frag)!)).toEqual(jitter);
+    const steady = flatMp4(frag, { steady: true })!;
+    expect(sttsOf(steady)).toEqual(steadyDurations(jitter, 600));
+    expect(top(steady).map((x) => x.type)).toEqual(['ftyp', 'moov', 'mdat']);
+    const plain = flatMp4(frag)!;
+    const again = flatMp4(plain, { steady: true })!;
+    expect(sttsOf(again)).toEqual(steadyDurations(jitter, 600));
+    // the same frames, the same bytes
+    const chunk = (b: Uint8Array) => u32(b, find(b, 'stco') + 16);
+    expect([...again.subarray(chunk(again), chunk(again) + 30)]).toEqual([...plain.subarray(chunk(plain), chunk(plain) + 30)]);
+    expect(flatMp4(again, { steady: true })).toBeNull();
+    expect(flatMp4(plain)).toBeNull();
   });
 });

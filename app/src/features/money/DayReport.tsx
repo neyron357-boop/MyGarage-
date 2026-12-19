@@ -1,12 +1,14 @@
 import { ActionIcon, Box, Button, Group, Modal, Skeleton, Stack, Text, Textarea } from '@mantine/core';
-import { IconBrandWhatsapp, IconFileTypePdf, IconReportMoney, IconSend, IconShare } from '@tabler/icons-react';
+import { IconAlertTriangle, IconBrandWhatsapp, IconCircleCheck, IconFileSpreadsheet, IconFileTypePdf, IconReportMoney, IconSend, IconShare } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dubaiDate } from '../../domain/dates';
 import { waAutoOf, type WaTarget } from '../../domain/waAuto';
 import type { DayTile } from '../../pdf/dayReport';
 import { markDaySent } from '../../services/dailySummary';
-import { dayReportFile, dayText, dayToReport, dayView, loadDay, type DayData } from '../../services/dayReport';
+import { dayChecks, dayReportFile, dayText, dayToReport, dayView, loadDay, type DayCheck, type DayData } from '../../services/dayReport';
+import type { LedgerEntry } from '../../domain/ledger';
+import { exportMoneySheet } from '../../services/moneySheet';
 import { openPdf, type PdfFile } from '../../services/documents';
 import { saveWaAuto } from '../../services/waAuto';
 import { sendWaFile, waReady } from '../../services/whatsapp';
@@ -17,6 +19,7 @@ import { useAction, useLang } from '../../ui/hooks';
 import { downloadFile } from '../../ui/share';
 import { useWaSel } from '../../ui/waSel';
 import { ChatPicker } from '../whatsapp/ChatPicker';
+import { EntryDetails, useCategoryLabel } from './LedgerTab';
 import { PURSE_ICON } from './MoneyEntry';
 
 /**
@@ -24,7 +27,8 @@ import { PURSE_ICON } from './MoneyEntry';
  * (today; in the morning, before anything happened today, — yesterday), what came and went by each way — the PDF's own tiles, in the
  * manager's words —, the message (English, ready, changed here if wanted), the PDF (English). One tap — the PDF with the message to
  * the owner's chat (picked here the first time); the share sheet beside it. Sent by hand, the evening's own summary of that day is
- * not prepared again.
+ * not prepared again. v1.97: the money book in Excel goes with the PDF (the manager's note #82), and on top — what to fix before
+ * sending (a receipt photo, a signature, the count's reason): the owner's file says what there is, not what is missing.
  */
 export function DayReportSheet({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   const { t } = useTranslation();
@@ -33,6 +37,11 @@ export function DayReportSheet({ opened, onClose }: { opened: boolean; onClose: 
   const [data, setData] = useState<DayData>();
   const [pdf, setPdf] = useState<PdfFile | null>();
   const [text, setText] = useState('');
+  const [book, setBook] = useState<File | null>();
+  const [checks, setChecks] = useState<DayCheck[]>();
+  // A line opened from «Check before sending» — its sheet attaches the photo, takes the signature; the day is read again after.
+  const [fixing, setFixing] = useState<LedgerEntry | null>(null);
+  const [round, setRound] = useState(0);
   const ready = useWaSel(waReady);
   const [picking, setPicking] = useState(false);
   const { run, busy } = useAction({ exclusive: true });
@@ -54,22 +63,29 @@ export function DayReportSheet({ opened, onClose }: { opened: boolean; onClose: 
     return () => {
       alive = false;
     };
-  }, [opened, day]);
+  }, [opened, day, round]);
   // Another day — its own words again; the PDF a moment later (it brings the photos of its lines). Not made — null.
   useEffect(() => {
     if (!data) return;
     let alive = true;
     setPdf(undefined);
+    setBook(undefined);
     setText(dayText(data));
     void dayReportFile(data.r.day, data).then(
       (m) => alive && setPdf(m.pdf),
       () => alive && setPdf(null),
     );
+    void exportMoneySheet(data.r.day).then(
+      (f) => alive && setBook(f),
+      () => alive && setBook(null),
+    );
+    void dayChecks(data, appLang).then((c) => alive && setChecks(c));
     return () => {
       alive = false;
     };
-  }, [data]);
+  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const label = useCategoryLabel(data?.cats);
   // What the sheet shows — the PDF's own tiles, said in the manager's language.
   const view = useMemo(() => (data ? dayView(data, appLang) : undefined), [data, appLang]);
   const owner = data ? waAutoOf(data.settings.waAuto).boss.to : undefined;
@@ -83,6 +99,7 @@ export function DayReportSheet({ opened, onClose }: { opened: boolean; onClose: 
     run(async () => {
       if (!file) return;
       await sendWaFile(to.chat, file, { name: file.name, caption: text.trim(), doc: true });
+      if (book) await sendWaFile(to.chat, book, { name: book.name, doc: true });
       sent();
     }, 'dayReport.sent');
   // The owner's chat picked here: the boss of the automation from now on — its reports stay as they were set.
@@ -93,7 +110,7 @@ export function DayReportSheet({ opened, onClose }: { opened: boolean; onClose: 
   // The share sheet: the PDF and the words together (the phone's own WhatsApp); a PC — the PDF saved.
   const share = () => {
     if (!file) return;
-    const shared = { files: [file], text: text.trim() };
+    const shared = { files: book ? [file, book] : [file], text: text.trim() };
     if (typeof navigator.canShare === 'function' && navigator.canShare(shared))
       void navigator.share(shared).catch((e: unknown) => (e as Error)?.name !== 'AbortError' && downloadFile(file));
     else downloadFile(file);
@@ -123,16 +140,49 @@ export function DayReportSheet({ opened, onClose }: { opened: boolean; onClose: 
           disabled={!data}
           data-day-text
         />
-        <Button
-          variant="light"
-          leftSection={<IconFileTypePdf size={18} />}
-          loading={!!data && pdf === undefined}
-          disabled={!pdf}
-          onClick={() => pdf && void openPdf(pdf)}
-          data-day-pdf
-        >
-          {t('dayReport.openPdf')}
-        </Button>
+        {checks && checks.length > 0 ? (
+          <div className="day-checks" data-day-checks>
+            <Group gap={8} wrap="nowrap">
+              <IconAlertTriangle size={18} color="var(--mantine-color-orange-6)" aria-hidden />
+              <Text fw={600} size="sm">
+                {t('dayReport.check.title')}
+              </Text>
+            </Group>
+            {checks.map((c) =>
+              c.entry ? (
+                <button key={c.key} type="button" className="day-check" onClick={() => setFixing(c.entry!)} data-day-check={c.key}>
+                  {c.text}
+                </button>
+              ) : (
+                <div key={c.key} className="day-check" data-day-check={c.key}>
+                  {c.text}
+                </div>
+              ),
+            )}
+          </div>
+        ) : checks ? (
+          <Group gap={8} wrap="nowrap" data-day-checks-ok>
+            <IconCircleCheck size={18} color="var(--mantine-color-green-6)" aria-hidden />
+            <Text size="sm" c="dimmed">
+              {t('dayReport.check.ok')}
+            </Text>
+          </Group>
+        ) : null}
+        <Group gap={10} grow>
+          <Button
+            variant="light"
+            leftSection={<IconFileTypePdf size={18} />}
+            loading={!!data && pdf === undefined}
+            disabled={!pdf}
+            onClick={() => pdf && void openPdf(pdf)}
+            data-day-pdf
+          >
+            {t('dayReport.openPdf')}
+          </Button>
+          <Button variant="light" leftSection={<IconFileSpreadsheet size={18} />} loading={!!data && book === undefined} disabled={!book} onClick={() => book && downloadFile(book)} data-day-excel>
+            {t('dayReport.excel')}
+          </Button>
+        </Group>
         {ready ? (
           <Stack gap={4}>
             <Group gap={10} wrap="nowrap">
@@ -164,6 +214,17 @@ export function DayReportSheet({ opened, onClose }: { opened: boolean; onClose: 
           </Button>
         )}
       </Stack>
+      {fixing && (
+        <EntryDetails
+          entry={fixing}
+          label={label(fixing)}
+          cats={data?.cats}
+          onClose={() => {
+            setFixing(null);
+            setRound((n) => n + 1);
+          }}
+        />
+      )}
       {ready && <ChatPicker opened={picking} onClose={() => setPicking(false)} onPick={pickOwner} kind="person" title={t('dayReport.pickOwner')} confirmLabel={t('wa.pickThis')} />}
     </Modal>
   );

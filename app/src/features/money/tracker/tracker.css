@@ -72,18 +72,6 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.fin-adv-mode {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 14px;
-  margin-bottom: 14px;
-  border-radius: 14px;
-  background: var(--app-card);
-  font-size: 15px;
-  font-weight: 600;
-}
 
 /* Cards. */
 .fin-card {
@@ -366,8 +354,7 @@ html.desk .fin-cols {
 .fin-bar-label {
   overflow-wrap: anywhere;
 }
-.fin-bar-track,
-.fin-used-track {
+.fin-bar-track {
   height: 8px;
   border-radius: 4px;
   background: var(--fin-track);
@@ -384,29 +371,6 @@ html.desk .fin-cols {
   text-align: right;
 }
 
-/* How much of an advance is used. */
-.fin-used {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.fin-used-track {
-  flex: 1;
-}
-.fin-used-fill {
-  display: block;
-  height: 100%;
-  border-radius: 4px;
-  background: var(--fin-in);
-}
-.fin-used-fill[data-over] {
-  background: var(--fin-bad);
-}
-.fin-used-text {
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
-}
 
 /* A status on its tint. */
 .fin-chip {
@@ -522,91 +486,6 @@ html.desk .fin-cols {
 .fin-list {
   padding-top: 4px;
   padding-bottom: 4px;
-}
-
-/* An advance. */
-.fin-advances {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.fin-adv {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-  padding: 14px 16px;
-  border: 0;
-  border-radius: 18px;
-  background: var(--app-card);
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.fin-adv-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  font-size: 17px;
-}
-.fin-adv-sub {
-  font-size: 13px;
-  color: var(--app-label-2);
-  overflow-wrap: anywhere;
-}
-.fin-adv-figs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-}
-.fin-adv-figs > span {
-  display: flex;
-  flex-direction: column;
-  font-size: 12px;
-  min-width: 0;
-}
-.fin-adv-figs b {
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-@media (max-width: 389px) {
-  .fin-adv-figs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-.fin-adv-figures {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.fin-fig {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: var(--app-card);
-  min-width: 0;
-}
-.fin-fig-label {
-  font-size: 13px;
-  color: var(--app-label-2);
-}
-.fin-fig-value {
-  font-size: 19px;
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-.fin-estimate {
-  padding: 12px 14px;
-  border-radius: 14px;
-  box-shadow: inset 0 0 0 1.5px var(--fin-warn);
-  background: var(--app-card);
-}
-.fin-estimate .fin-op-row:last-child {
-  border-bottom: 0;
 }
 
 /* A small table: a date or a name, then figures. */
@@ -854,11 +733,6 @@ html.desk .fin-cols {
 }
 .fin-pick[data-active='true'] {
   box-shadow: inset 0 0 0 1.5px var(--mantine-color-text);
-}
-.fin-link-row {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 .fin-more {
   align-self: flex-start;

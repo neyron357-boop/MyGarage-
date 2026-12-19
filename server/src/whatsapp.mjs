@@ -317,11 +317,13 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
     log,
     bridge: {
       json: (p, init = {}) => call(p, { ...init, timeout: 90_000 }),
-      async file({ chat, name, caption, mime, doc, bytes, voice }) {
+      async file({ chat, name, caption, mime, doc, bytes, voice, round }) {
         const q = new URLSearchParams({ chat, name: name || 'file' });
         if (caption) q.set('caption', caption);
         if (doc) q.set('doc', '1');
         if (voice) q.set('voice', '1');
+        // #83: a circle — WhatsApp's own round video message (the bridge: sendFileNow)
+        if (round) q.set('round', '1');
         let res;
         try {
           res = await fetch(`${base}/file?${q}`, { method: 'POST', headers: { 'X-Bridge': secret, 'Content-Type': mime || 'application/octet-stream' }, body: bytes, signal: AbortSignal.timeout(300_000) });
@@ -494,7 +496,7 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
     }
     if (req.method === 'POST' && what === 'file') {
       if (Number(req.headers['content-length']) > MAX_FILE) throw httpError(413, 'file too large');
-      await pipe(req, res, `/file${query(url, ['chat', 'name', 'caption', 'doc', 'quote', 'voice', 'key'])}`, { body: true });
+      await pipe(req, res, `/file${query(url, ['chat', 'name', 'caption', 'doc', 'quote', 'voice', 'round', 'key'])}`, { body: true });
       return true;
     }
     if (get && (what === 'media' || what === 'avatar')) {

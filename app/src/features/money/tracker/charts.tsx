@@ -117,15 +117,3 @@ export function CategoryBars({ bars }: { bars: { label: string; fils: number }[]
   );
 }
 
-/** How much of an advance is used: the bar and the words («58% used»); over — red. */
-export function UsedBar({ bp, text }: { bp: number; text: string }) {
-  const pct = bp / 100;
-  return (
-    <div className="fin-used">
-      <span className="fin-used-track" aria-hidden>
-        <span className="fin-used-fill" data-over={pct > 100 || undefined} style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />
-      </span>
-      <span className="fin-used-text tnum">{text}</span>
-    </div>
-  );
-}

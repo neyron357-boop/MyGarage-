@@ -227,7 +227,7 @@ function wordsFor(d: DayData, lang: Lang) {
     }
     if (e.source === 'credit') return t('cashReason.credit_payment');
     if (e.source === 'closing') return w('count');
-    if (e.source === 'movement') return t(`cashReason.${e.category}`);
+    if (e.source === 'movement') return e.category === 'collection' ? w('handed') : t(`cashReason.${e.category}`);
     const c = d.cats.find((x) => x.id === e.category);
     return c ? (lang === 'ru' ? c.nameRu : c.nameEn) : t('ledger.out');
   };
@@ -326,8 +326,7 @@ function moveRow(x: DayEntry, d: DayData, k: Words, album: Album, opts: { cash?:
     wayLabel: k.way(wk),
     title,
     sub: sub.slice(0, 3),
-    // Money to an employee in cash without his signature — said; a signature there is its picture.
-    ...(e.salary && e.method === 'cash' && !x.signed ? { flag: { text: k.w('unsigned'), tone: 'warn' as Tone } } : {}),
+    // A signature under an employee's money is its picture; one missing is the manager's to get before he sends (`dayChecks`).
     ...(x.credit ? { flag: x.credit.leftFils <= 0 ? { text: k.w('creditPaid'), tone: 'good' as Tone } : { text: k.w('creditLeft', { sum: money(x.credit.leftFils) }), tone: 'credit' as Tone } } : {}),
     amount,
     tone,
@@ -343,7 +342,8 @@ function jobRow(j: DayJob, d: DayData, k: Words): DayJobRow {
   // v1.93: left on credit today and paid back before the day was out — both said.
   const backToday = !!j.debtToday && j.debtToday.leftFils <= 0 && j.how === 'paid';
   const status = backToday ? k.w('how.debtBack') : j.how === 'debt' && j.debtDue ? k.w('how.debtTill', { day: formatDate(j.debtDue).slice(0, 5) }) : k.w(`how.${j.how}`);
-  const statusTone: Tone = j.how === 'paid' ? 'good' : j.how === 'debt' ? 'credit' : j.how === 'waived' ? 'bad' : j.how === 'waiting' ? 'warn' : 'dim';
+  // «No charge» is grey, not red (v1.97): a job closed without payment is the manager's decision, said with its reason in his message.
+  const statusTone: Tone = j.how === 'paid' ? 'good' : j.how === 'debt' ? 'credit' : j.how === 'waiting' ? 'warn' : 'dim';
   return {
     car: [`№${o.number}`, k.car(v)].filter(Boolean).join(' · '),
     sub: [k.plate(v), k.person(d.customers.get(o.customerId))].filter(Boolean).join(' · '),
@@ -472,10 +472,11 @@ export function dayText(d: DayData): string {
   const t = tFor(DAY_LANG);
   const m = (k: string, o?: Record<string, unknown>) => t(`dayReport.msg.${k}`, o);
   const { r } = d;
+  const why = r.cash.diffFils && r.cash.closing?.comment?.trim() ? m('reason', { text: r.cash.closing.comment.trim() }) : '';
   const box = r.cash.closing
     ? [m('counted'), r.cash.diffFils < 0 ? m('short', { sum: money(-r.cash.diffFils) }) : r.cash.diffFils > 0 ? m('over', { sum: money(r.cash.diffFils) }) : '']
         .filter(Boolean)
-        .join(', ')
+        .join(', ') + (why ? ` (${why})` : '')
     : m('notCounted');
   const lines = [m('title', { date: formatDate(r.day) }), `${m('cash', { sum: signedMoney(r.cash.end) })} — ${box}`];
   for (const x of DAY_WAYS.filter((x) => x !== 'cash')) {
@@ -487,7 +488,65 @@ export function dayText(d: DayData): string {
   // v1.93: taken on credit today — and paid off today, said so (the payment is in «Out» once; the purchase moved no money).
   const d0 = r.debts;
   if (d0.takenFils) lines.push(d0.takenPaidFils && !d0.takenLeftFils ? m('creditDone', { taken: money(d0.takenFils) }) : m('credit', { taken: money(d0.takenFils), paid: money(d0.takenPaidFils), left: money(d0.takenLeftFils) }));
+  // v1.97 (the owner's questions in the chats — «He transfer?», «Where did you buy?», «Card or cash?», «For which car?»): every
+  // money of the day, a line each — whose, for which car, how much, how; the receipts stay in the PDF.
+  const k = wordsFor(d, DAY_LANG);
+  const list = (title: string, xs: DayEntry[]) => {
+    if (!xs.length) return [];
+    const shown = xs.slice(0, MSG_LINES).map((x) => `• ${msgWhat(x, d, k)} — ${money(x.e.amountFils)} ${k.way(k.wayKey(x.e)).toLowerCase()}`);
+    return ['', title, ...shown, ...(xs.length > MSG_LINES ? [m('andMore', { n: xs.length - MSG_LINES })] : [])];
+  };
+  const moved = r.moves.filter((x) => x.e.source !== 'closing');
+  lines.push(...list(m('received'), moved.filter((x) => x.e.kind === 'in')), ...list(m('paidOut'), moved.filter((x) => x.e.kind === 'out')));
   return [...lines, '', m('more')].join('\n');
+}
+
+/** Lines of each list in the message; the rest — «and N more in the PDF». */
+const MSG_LINES = 10;
+
+/** A money of the day in the message: «№350 Toyota Camry · Ahmed», «Parts · Star Spares · №350 Toyota Camry», «Cash handed to the owner». */
+function msgWhat(x: DayEntry, d: DayData, k: Words): string {
+  const e = x.e;
+  const o = e.orderId ? d.orders.get(e.orderId) : undefined;
+  const v = d.vehicles.get(e.vehicleId ?? o?.vehicleId ?? '');
+  const job = [o ? `№${o.number}` : '', k.car(v)].filter(Boolean).join(' ');
+  if (e.source === 'payment') return [job || k.label(e), k.person(d.customers.get(e.customerId ?? o?.customerId ?? ''))].filter(Boolean).join(' · ');
+  if (e.source === 'income' && e.category === 'debt') return [k.label(e), k.person(d.customers.get(e.customerId ?? ''))].filter(Boolean).join(' · ');
+  const to = e.owedTo ?? e.vendor ?? '';
+  return [k.label(e), to, job].filter(Boolean).join(' · ');
+}
+
+/** Something the manager fixes before he sends the day (v1.97): the owner's file says what there is, not what is missing. */
+export interface DayCheck {
+  key: string;
+  text: string;
+  /** The line of the book it is about — its sheet attaches the photo, takes the signature. */
+  entry?: LedgerEntry;
+}
+
+/**
+ * What would make the owner ask, found before the day goes (v1.97, the manager: «в отчётах есть места… которые могут вызвать
+ * вопросы с меня»): an expense without its receipt photo, an employee's cash without his signature, the cash not counted, a
+ * difference without its reason, a job closed without payment (its reason — in the message). In the manager's language.
+ */
+export async function dayChecks(d: DayData, lang: Lang): Promise<DayCheck[]> {
+  const t = tFor(lang);
+  const c = (k: string, o?: Record<string, unknown>) => t(`dayReport.check.${k}`, o);
+  const k = wordsFor(d, lang);
+  const out: DayCheck[] = [];
+  const paid = [...d.r.moves, ...d.r.credits].filter((x) => x.e.source === 'expense' && !x.e.salary && x.e.amountFils > 0);
+  const withPhoto = new Set(
+    paid.length
+      ? (await db.media.where('ownerId').anyOf(paid.map((x) => x.e.id)).toArray()).filter(isPicture).map((m) => m.ownerId)
+      : [],
+  );
+  for (const x of paid) if (!withPhoto.has(x.e.id)) out.push({ key: `receipt ${x.e.id}`, text: c('receipt', { what: msgWhat(x, d, k), sum: money(x.e.amountFils) }), entry: x.e });
+  for (const x of d.r.moves) if (x.e.salary && x.e.method === 'cash' && !x.signed) out.push({ key: `sign ${x.e.id}`, text: c('sign', { what: msgWhat(x, d, k), sum: money(x.e.amountFils) }), entry: x.e });
+  const r = d.r;
+  if (!r.cash.closing) out.push({ key: 'count', text: c('count') });
+  else if (r.cash.diffFils && !r.cash.closing.comment?.trim()) out.push({ key: 'reason', text: c(r.cash.diffFils < 0 ? 'reasonShort' : 'reasonOver', { sum: money(Math.abs(r.cash.diffFils)) }) });
+  for (const j of r.jobs.filter((j) => j.how === 'waived')) out.push({ key: `free ${j.order.id}`, text: c('free', { job: [`№${j.order.number}`, k.car(d.vehicles.get(j.order.vehicleId))].filter(Boolean).join(' ') }) });
+  return out;
 }
 
 /** The day's PDF (English, with the photos of its lines) and its message. */

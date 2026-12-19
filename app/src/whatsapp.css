@@ -780,6 +780,11 @@ html.desk .wa-chat .wa-foot {
 .wa-film {
   cursor: pointer;
 }
+/* A round video message (#83): a circle, as WhatsApp shows one. */
+.wa-film[data-round] {
+  width: min(240px, 64vw) !important;
+  border-radius: 50%;
+}
 /* (A shade under the time and the length, only where they stand.) */
 .wa-bubble[data-bare]:not([data-sticker]) > .wa-pic::after,
 .wa-album-grid::after,

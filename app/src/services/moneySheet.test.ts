@@ -169,7 +169,7 @@ describe('the export (v1.96 — the Money Tracker workbook of the whole book)', 
     const files = await unzip(bytes);
     const dec = new TextDecoder();
     const names = [...dec.decode(files.get('xl/workbook.xml')).matchAll(/<sheet name="([^"]+)"/g)].map((m) => m[1]);
-    expect(names).toEqual(['Overview', 'Owner Advances', 'Daily Cash Flow', 'Expense Details', 'Owner Direct Transactions', 'Card and Bank', 'Credit and Debt', 'Reconciliation', 'All Transactions']);
+    expect(names).toEqual(['Overview', 'Owner Money', 'Daily Cash Flow', 'Expense Details', 'Owner Direct Transactions', 'Card and Bank', 'Credit and Debt', 'Reconciliation', 'All Transactions']);
     const strings = dec.decode(files.get('xl/sharedStrings.xml'));
     expect(strings).toContain('<t>Transfer</t>');
     // Credit and Debt: taken 300, paid back 100, still owed 200 — what is left, not what was ever bought on credit.

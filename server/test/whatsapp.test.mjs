@@ -47,6 +47,13 @@ describe('whatsapp rows', () => {
     assert.equal(r.file.sec, 12);
   });
 
+  it('#83: a round video message — a file with its length, as a video', () => {
+    const r = messageRow({ id: id(true, '971501234567@c.us', 'AA9'), type: 'ptv', duration: '8', mimetype: 'video/mp4', size: 900000, directPath: '/v/x', t: 1 });
+    assert.equal(r.type, 'ptv');
+    assert.equal(r.file.sec, 8);
+    assert.equal(r.file.mime, 'video/mp4');
+  });
+
   it('in a group: who wrote it; the number only where WhatsApp shows it', () => {
     const a = messageRow({ id: id(false, '120363000000000001@g.us', 'AA6'), type: 'chat', body: 'ok', t: 1, author: { _serialized: '971509998877@c.us' }, notifyName: 'Ahmed' });
     assert.deepEqual(a.from, { id: '971509998877@c.us', name: 'Ahmed', phone: '971509998877' });
@@ -350,6 +357,10 @@ describe('whatsapp through the server', () => {
     assert.equal(last.type, 'application/pdf');
     assert.deepEqual(last.query, { chat: '971501234567@c.us', name: 'INV 319.pdf', caption: 'Invoice' });
     assert.deepEqual([...last.body], [1, 2, 3, 4, 5]);
+    // #83: a circle — `round` goes on to the bridge
+    const c = await call(`/api/wa/file?chat=${encodeURIComponent('971501234567@c.us')}&name=c1.mp4&round=1`, { method: 'POST', body: bytes, headers: { 'Content-Type': 'video/mp4' } });
+    assert.equal(c.status, 200);
+    assert.deepEqual(asked.at(-1).query, { chat: '971501234567@c.us', name: 'c1.mp4', round: '1' });
   });
 
   it("a message's file: by the device's key, or by its media key for a picture element — in parts when asked", async () => {

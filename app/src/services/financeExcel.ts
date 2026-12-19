@@ -1,13 +1,13 @@
-import type { FinOp } from '../domain/finance';
-import { expenseTotal, isExpenseOp } from '../domain/financeReport';
+import { isAdvance, type FinOp } from '../domain/finance';
+import { expenseSplit, expenseTotal, isExpenseOp } from '../domain/financeReport';
 import { moneyBookTotals, type MoneyWay } from '../domain/moneyBook';
 import { buildWorkbook, sheetRef, type XCell, type XChart, type XCondRule, type XSheet, type XStyle } from '../domain/xlsx';
-import { aed, dmy, reportFileName, type ReportViewModel } from './financeDocs';
+import { aed, cashStatus, countReason, dmy, reportFileName, splitWords, type ReportViewModel } from './financeDocs';
 import { sheetRowOf, type SheetLookups, type SheetRow } from './moneySheet';
 
 /*
  * The Money Tracker workbook (v1.96): nine sheets — Overview (opens first: the main figures, the summary in words, the cash
- * equation, the charts, the original totals by way), Owner Advances, Daily Cash Flow, Expense Details, Owner Direct Transactions, Card and
+ * equation, the charts, the original totals by way), Owner Money (v1.97: a plain list, no advances), Daily Cash Flow, Expense Details, Owner Direct Transactions, Card and
  * Bank, Credit and Debt, Reconciliation, All Transactions. Totals, balances and checks are formulas (their values worked out
  * here too: a viewer that does not count still shows them); heads frozen, filters on, colours by condition — green money in,
  * red money out, blue a move between purses, orange what waits (credit, a difference, a proposal, a missing receipt). «All
@@ -132,13 +132,11 @@ export function financeWorkbook({ v, sheet }: FinanceBookInput): Uint8Array {
       t('fin.col.method'),
       t('fin.col.holder'),
       t('fin.col.source'),
-      t('fin.col.advance'),
       t('fin.col.who'),
       t('fin.col.order'),
       t('fin.col.vehicle'),
       t('fin.col.plate'),
       t('fin.col.receipt'),
-      t('fin.col.status'),
       t('fin.col.time'),
     ]),
   ];
@@ -160,13 +158,11 @@ export function financeWorkbook({ v, sheet }: FinanceBookInput): Uint8Array {
       cell(x.method),
       cell(x.holder),
       cell(x.source),
-      cell(x.advances),
       cell(x.who),
       cell(x.order),
       cell(x.vehicle),
       cell(x.plate),
       cell(receiptWord(v, x.receipt)),
-      cell(x.flags.join('; ')),
       cell(op.time ?? ''),
     ]);
   });
@@ -174,15 +170,15 @@ export function financeWorkbook({ v, sheet }: FinanceBookInput): Uint8Array {
   const allSheet: XSheet = {
     name: name.all,
     rows: allRows,
-    cols: [11, 9, 13, 10, 18, 13, 46, 22, 14, 12, 28, 18, 20, 9, 18, 14, 16, 26, 7],
+    cols: [11, 9, 13, 10, 18, 13, 46, 22, 14, 12, 28, 20, 9, 18, 14, 16, 7],
     freeze: allHead,
-    filter: `A${allHead}:S${allLast}`,
+    filter: `A${allHead}:Q${allLast}`,
     heights: { [allHead]: 30 },
     partialRanges: `F${allFirst}:F${allLast}`,
     printRows: `$${allHead}:$${allHead}`,
     landscape: true,
     tab: '8A94A3',
-    conditional: [neg(`F${allFirst}:F${allLast}`), words(`R${allFirst}:R${allLast}`, `R${allFirst}`, typeStatus)],
+    conditional: [neg(`F${allFirst}:F${allLast}`)],
   };
   const legacyTotals = moneyBookTotals({ cashStartFils: r.summary.openingFils, rows: legacy.map((l) => l.row) });
 
@@ -296,102 +292,19 @@ export function financeWorkbook({ v, sheet }: FinanceBookInput): Uint8Array {
     ],
   };
 
-  /* ---------- Owner Advances ---------- */
-  const advHead = 4;
-  const advFirst = advHead + 1;
-  const advs = r.advances;
-  const advLast = Math.max(advFirst, advFirst + advs.length - 1);
-  const linked = advs.flatMap((a) => a.links.map((l) => ({ a, l })));
-  const lTitle = advLast + 3;
-  const lHead = lTitle + 1;
-  const lFirst = lHead + 1;
-  const lLast = Math.max(lFirst, lFirst + linked.length - 1);
-  const spentWord = t('fin.col.spent');
-  const returnedWord = t('fin.col.returned');
-  const advRows: XCell[][] = [
-    ...titled(name.advances, v),
-    heads([
-      t('fin.col.advance'),
-      t('fin.col.date'),
-      t('fin.col.time'),
-      t('fin.col.from'),
-      t('fin.col.to'),
-      t('fin.col.method'),
-      t('fin.col.purpose'),
-      t('fin.col.amount'),
-      t('fin.col.spent'),
-      t('fin.col.returned'),
-      t('fin.col.balance'),
-      t('fin.col.used'),
-      t('fin.col.progress'),
-      t('fin.col.status'),
-      t('fin.col.estimate'),
-    ]),
-  ];
-  advs.forEach((a, i) => {
-    const n = advFirst + i;
-    const used = a.amountFils ? (a.spentFils + a.returnedFils) / a.amountFils : 0;
-    const blocks = Math.max(0, Math.min(10, Math.round(used * 10)));
-    advRows.push([
-      cell(a.no, { ...S.text, bold: true }),
-      day(a.op.date),
-      cell(a.op.time ?? ''),
-      cell(a.from ?? ''),
-      cell(a.to ?? ''),
-      cell(t(`fin.method.${a.op.method}`)),
-      cell(a.purpose ?? '', S.wrap),
-      money(a.amountFils, S.moneyIn),
-      f(`SUMIFS($F$${lFirst}:$F$${lLast},$A$${lFirst}:$A$${lLast},A${n},$E$${lFirst}:$E$${lLast},"${spentWord}")`, fils(a.spentFils), S.moneyOut),
-      f(`SUMIFS($F$${lFirst}:$F$${lLast},$A$${lFirst}:$A$${lLast},A${n},$E$${lFirst}:$E$${lLast},"${returnedWord}")`, fils(a.returnedFils), { ...S.money, color: BLUE }),
-      f(`ROUND(H${n}-I${n}-J${n},2)`, fils(a.balanceFils), { ...S.money, bold: true }),
-      f(`IF(H${n}=0,0,(I${n}+J${n})/H${n})`, used, S.pct),
-      f(`REPT("█",MAX(0,MIN(10,ROUND(L${n}*10,0))))&REPT("░",10-MAX(0,MIN(10,ROUND(L${n}*10,0))))`, '█'.repeat(blocks) + '░'.repeat(10 - blocks), S.bar),
-      cell(t(`fin.status.${a.status}`)),
-      money(a.estimate.fils, S.grey),
-    ]);
-  });
-  if (!advs.length) advRows.push([cell(t('fin.doc.noAdvances'), S.grey)]);
-  while (advRows.length < lTitle - 1) advRows.push([]);
-  advRows.push([cell(t('fin.xl.linked'), S.section)]);
-  advRows.push(heads([t('fin.col.advance'), t('fin.col.date'), t('fin.col.time'), t('fin.col.what'), t('fin.col.type'), t('fin.col.amount'), t('fin.col.balance'), t('fin.col.order'), t('fin.col.vehicle'), t('fin.col.receipt')]));
-  const leftAfter = new Map<string, number>();
-  linked.forEach(({ a, l }, i) => {
-    const n = lFirst + i;
-    const x = v.ops.get(l.op.key);
-    const left = (leftAfter.get(a.key) ?? a.amountFils) - l.fils;
-    leftAfter.set(a.key, left);
-    advRows.push([
-      cell(a.no),
-      day(l.op.date),
-      cell(l.op.time ?? ''),
-      cell(x?.what ?? '', S.wrap),
-      cell(l.kind === 'spent' ? spentWord : returnedWord),
-      money(l.fils, l.kind === 'spent' ? S.moneyOut : { ...S.money, color: BLUE }),
-      f(`ROUND(VLOOKUP(A${n},$A$${advFirst}:$H$${advLast},8,FALSE)-SUMIFS($F$${lFirst}:F${n},$A$${lFirst}:A${n},A${n}),2)`, fils(left)),
-      cell(x?.order ?? ''),
-      cell([x?.vehicle, x?.plate].filter(Boolean).join(' · ')),
-      cell(x ? receiptWord(v, x.receipt) : ''),
-    ]);
-  });
-  if (!linked.length) advRows.push([cell(t('fin.doc.noLinks'), S.grey)]);
-  const est = advs.flatMap((a) => a.estimate.items.map((it) => ({ a, it })));
-  if (est.length) {
-    advRows.push([], [cell(t('fin.doc.estimateTitle'), { ...S.section, color: ORANGE })]);
-    advRows.push(heads([t('fin.col.advance'), t('fin.col.date'), t('fin.col.time'), t('fin.col.what'), t('fin.col.estimate')]));
-    for (const { a, it } of est) advRows.push([cell(a.no), day(it.op.date), cell(it.op.time ?? ''), cell(v.ops.get(it.op.key)?.what ?? describeOutside(it.op), S.wrap), money(it.fils, S.grey)]);
+  /* ---------- Owner Money (v1.97: what the owner gave — no advances, «spent», «% used», FIFO; the manager's note #85) ---------- */
+  const given = r.ops.filter(isAdvance);
+  const gHead = 4;
+  const gFirst = gHead + 1;
+  const gLast = Math.max(gFirst, gFirst + given.length - 1);
+  const givenRows: XCell[][] = [...titled(name.advances, v), heads([t('fin.col.date'), t('fin.col.time'), t('fin.col.what'), t('fin.col.method'), t('fin.col.amount')])];
+  for (const o of given) {
+    const x = v.ops.get(o.key)!;
+    givenRows.push([day(o.date), cell(o.time ?? ''), cell(x.what, S.wrap), cell(x.method), money(o.amountFils, S.moneyIn)]);
   }
-  const advSheet: XSheet = {
-    name: name.advances,
-    rows: advRows,
-    cols: [17, 11, 7, 14, 14, 13, 28, 13, 13, 13, 13, 9, 13, 16, 13],
-    freeze: advHead,
-    filter: advs.length ? `A${advHead}:O${advLast}` : undefined,
-    heights: { [advHead]: 30, [lHead]: 30 },
-    partialRanges: linked.length ? `G${lFirst}:G${lLast}` : undefined,
-    landscape: true,
-    tab: GREEN,
-    conditional: [neg(`K${advFirst}:K${advLast}`), words(`N${advFirst}:N${advLast}`, `N${advFirst}`, typeStatus), neg(`G${lFirst}:G${lLast}`)],
-  };
+  if (!given.length) givenRows.push([cell(t('fin.doc.noAdvances'), S.grey)]);
+  givenRows.push([], [cell(t('fin.xl.total'), S.totalLabel), cell(''), cell(''), cell(''), f(`SUBTOTAL(9,E${gFirst}:E${gLast})`, fils(given.reduce((x, o) => x + o.amountFils, 0)), S.total)]);
+  const advSheet: XSheet = { name: name.advances, rows: givenRows, cols: [11, 7, 40, 16, 14], freeze: gHead, filter: given.length ? `A${gHead}:E${gLast}` : undefined, heights: { [gHead]: 30 }, tab: GREEN };
 
   /* ---------- Expense Details ---------- */
   const outs = r.ops.filter(isExpenseOp);
@@ -414,14 +327,12 @@ export function financeWorkbook({ v, sheet }: FinanceBookInput): Uint8Array {
       t('fin.col.category'),
       t('fin.col.method'),
       t('fin.col.source'),
-      t('fin.col.advance'),
       t('fin.col.order'),
       t('fin.col.vehicle'),
       t('fin.col.plate'),
       t('fin.col.after'),
       t('fin.col.receipt'),
       t('fin.col.type'),
-      t('fin.col.status'),
       t('fin.col.counted'),
     ]),
   ];
@@ -437,32 +348,31 @@ export function financeWorkbook({ v, sheet }: FinanceBookInput): Uint8Array {
       cell(x.category),
       cell(x.method),
       cell(x.source, S.wrap),
-      cell(x.advances),
       cell(x.order),
       cell(x.vehicle),
       cell(x.plate),
       money(x.afterFils),
       cell(receiptWord(v, x.receipt)),
       cell(x.type),
-      cell(x.flags.join('; '), S.wrap),
       money(counted(o), counted(o) ? S.money : S.grey),
     ]);
   }
   if (!outs.length) expRows.push([cell(t('fin.doc.noExpenses'), S.grey)]);
   // The total of what is shown (a filter narrows it), each purchase on credit once.
-  expRows.push([], [cell(t('fin.doc.expensesTotal'), S.totalLabel), cell(''), cell(''), f(`SUBTOTAL(9,R${eFirst}:R${eLast})`, fils(outTotal.fils), S.total)]);
-  if (outTotal.repeatFils) expRows.push([cell(t('fin.doc.creditOnce', { amount: aed(outTotal.repeatFils, v.lang) }), S.grey)]);
+  expRows.push([], [cell(t('fin.doc.expensesTotal'), S.totalLabel), cell(''), cell(''), f(`SUBTOTAL(9,P${eFirst}:P${eLast})`, fils(outTotal.fils), S.total)]);
+  const paidSplit = splitWords(v, expenseSplit(outs));
+  if (paidSplit) expRows.push([cell(paidSplit, S.grey)]);
   const expSheet: XSheet = {
     name: name.expenses,
     rows: expRows,
-    cols: [11, 7, 34, 12, 18, 18, 16, 12, 26, 17, 9, 16, 14, 12, 18, 18, 26, 12],
+    cols: [11, 7, 34, 12, 18, 18, 16, 12, 26, 9, 16, 14, 12, 18, 18, 12],
     freeze: eHead,
-    filter: `A${eHead}:R${eLast}`,
+    filter: `A${eHead}:P${eLast}`,
     heights: { [eHead]: 30 },
     printRows: `$${eHead}:$${eHead}`,
     landscape: true,
     tab: RED,
-    conditional: [neg(`N${eFirst}:N${eLast}`), words(`O${eFirst}:Q${eLast}`, `O${eFirst}`, typeStatus)],
+    conditional: [neg(`M${eFirst}:M${eLast}`)],
   };
 
   /* ---------- Owner Direct ---------- */
@@ -489,15 +399,15 @@ export function financeWorkbook({ v, sheet }: FinanceBookInput): Uint8Array {
   const bLast = Math.max(bFirst, bFirst + bankOps.length - 1);
   const bankRows: XCell[][] = [
     ...titled(name.bank, v),
-    heads([t('fin.col.date'), t('fin.col.time'), t('fin.col.type'), t('fin.col.what'), t('fin.col.method'), t('fin.col.in'), t('fin.col.out'), t('fin.col.who'), t('fin.col.advance'), t('fin.col.order')]),
+    heads([t('fin.col.date'), t('fin.col.time'), t('fin.col.type'), t('fin.col.what'), t('fin.col.method'), t('fin.col.in'), t('fin.col.out'), t('fin.col.who'), t('fin.col.order')]),
   ];
   for (const o of bankOps) {
     const x = v.ops.get(o.key)!;
-    bankRows.push([day(o.date), cell(o.time ?? ''), cell(x.type), cell(x.what, S.wrap), cell(x.method), o.bank > 0 ? money(o.bank, S.moneyIn) : cell(''), o.bank < 0 ? money(-o.bank, S.moneyOut) : cell(''), cell(x.who), cell(x.advances), cell(x.order)]);
+    bankRows.push([day(o.date), cell(o.time ?? ''), cell(x.type), cell(x.what, S.wrap), cell(x.method), o.bank > 0 ? money(o.bank, S.moneyIn) : cell(''), o.bank < 0 ? money(-o.bank, S.moneyOut) : cell(''), cell(x.who), cell(x.order)]);
   }
   if (!bankOps.length) bankRows.push([cell(t('fin.sum.nothing'), S.grey)]);
   bankRows.push([], [cell(t('fin.xl.total'), S.totalLabel), cell(''), cell(''), cell(''), cell(''), f(`SUBTOTAL(9,F${bFirst}:F${bLast})`, fils(r.summary.bank.inFils), S.total), f(`SUBTOTAL(9,G${bFirst}:G${bLast})`, fils(r.summary.bank.outFils), S.total)]);
-  const bankSheet: XSheet = { name: name.bank, rows: bankRows, cols: [11, 7, 20, 34, 13, 13, 13, 20, 17, 9], freeze: bHead, filter: `A${bHead}:J${bLast}`, heights: { [bHead]: 30 }, tab: '3949AB' };
+  const bankSheet: XSheet = { name: name.bank, rows: bankRows, cols: [11, 7, 20, 34, 13, 13, 13, 20, 9], freeze: bHead, filter: `A${bHead}:I${bLast}`, heights: { [bHead]: 30 }, tab: '3949AB' };
 
   /* ---------- Credit and Debt ---------- */
   const cr = r.credit;
@@ -532,32 +442,13 @@ export function financeWorkbook({ v, sheet }: FinanceBookInput): Uint8Array {
     recRows.push([day(c.op.date), cell(c.op.time ?? ''), money(c.expectedFils), money(c.actualFils), f(`ROUND(D${n}-C${n},2)`, fils(c.diffFils), S.signed), cell(t(`fin.status.${c.status}`)), cell(c.why ?? '', S.wrap), cell(c.later || '')]);
   });
   if (!r.counts.length) recRows.push([cell(t('fin.doc.noCounts'), S.grey)]);
-  const unexplainedRow = recRows.length + 2;
   recRows.push(
     [],
-    [
-      cell(t('fin.sum.unreconciled'), S.totalLabel),
-      cell(''),
-      cell(''),
-      cell(''),
-      f(`SUMPRODUCT((F${rcFirst}:F${rcLast}="${t('fin.status.explain')}")*ABS(E${rcFirst}:E${rcLast}))`, fils(r.summary.unexplainedFils), S.total),
-    ],
-    // The end of the period: what the records say should be there, the count after the last operation, its difference.
     [cell(t('fin.sum.expected'), S.label), cell(''), money(r.summary.expectedFils, S.big)],
     [cell(t('fin.sum.actual'), S.label), cell(''), r.summary.finalCount ? money(r.summary.finalCount.actualFils, S.big) : cell(t('fin.status.not_counted'), S.grey)],
     [cell(t('fin.sum.diff'), S.label), cell(''), r.summary.finalCount ? money(r.summary.finalCount.diffFils, { ...S.big, fmt: MONEY_SIGNED }) : cell('')],
     [cell(t('fin.sum.remaining'), S.label), cell(''), money(r.summary.closingFils, S.big), cell(r.summary.finalCount ? t('fin.sum.countedAt', { date: dmy(r.summary.finalCount.op.date) }) : t('fin.ui.notCountedSince'), S.grey)],
   );
-  if (r.summary.negative.length) {
-    recRows.push([], [cell(t('fin.doc.negativeTitle'), { ...S.section, color: RED })]);
-    for (const n of r.summary.negative) recRows.push([day(n.date), cell(''), money(n.lowFils, { ...S.money, color: RED, bold: true })]);
-  }
-  recRows.push([], [cell(t('fin.doc.changes'), S.section)], [cell(t('fin.doc.changesNote'), S.grey)]);
-  if (!v.changes.length) recRows.push([cell(t('fin.doc.noChanges'), S.grey)]);
-  else {
-    recRows.push(heads([t('fin.col.date'), t('fin.col.time'), t('fin.col.record'), t('fin.col.change'), t('fin.col.notes')]));
-    for (const c of v.changes) recRows.push([cell(c.day), cell(c.time), cell(c.record, S.wrap), cell(c.act, c.tone === 'bad' ? { ...S.grey, color: RED, bold: true } : S.grey), cell(c.detail, S.wrap)]);
-  }
   const recSheet: XSheet = {
     name: name.reconciliation,
     rows: recRows,
@@ -568,21 +459,18 @@ export function financeWorkbook({ v, sheet }: FinanceBookInput): Uint8Array {
     conditional: [
       { range: `E${rcFirst}:E${rcLast}`, rules: [{ when: 'lessThan', value: '0', style: { color: RED, bold: true } }, { when: 'greaterThan', value: '0', style: { color: ORANGE, bold: true } }] },
       words(`F${rcFirst}:F${rcLast}`, `F${rcFirst}`, typeStatus),
-      { range: `E${unexplainedRow}`, rules: [{ when: 'greaterThan', value: '0', style: { color: ORANGE, bold: true, fill: ORANGE_FILL } }] },
     ],
   };
 
   /* ---------- Overview ---------- */
   const D = sheetRef(name.daily);
-  const ADV = sheetRef(name.advances);
   const CR = sheetRef(name.credit);
-  const RC = sheetRef(name.reconciliation);
   const ALL = sheetRef(name.all);
   const s = r.summary;
   const ov: XCell[][] = [
     [cell(v.title, S.title)],
     [cell([v.garage, v.periodLine, v.made].filter(Boolean).join(' · '), S.sub)],
-    [cell(s.fullyReconciled ? t('fin.status.fully') : t('fin.status.notFully'), { bold: true, color: s.fullyReconciled ? GREEN : ORANGE })],
+    [cell(cashStatus(v).text, { bold: true, color: { good: GREEN, bad: RED, warn: ORANGE, dim: INK }[cashStatus(v).tone] })],
     [],
     [cell(t('fin.xl.mainFigures'), S.section)],
   ];
@@ -602,10 +490,9 @@ export function financeWorkbook({ v, sheet }: FinanceBookInput): Uint8Array {
   // Moved to the bank — not spending, not the owner's: its own row, only when there was any.
   if (s.toBankFils) figure('bank', t('fin.line.transfer_out'), tot('L'), s.toBankFils, { ...S.big, color: BLUE });
   figure('adjust', t('fin.sum.adjust'), tot('M'), s.adjustFils, { ...S.big, fmt: MONEY_SIGNED, color: s.adjustFils ? ORANGE : INK });
-  figure('count', t('fin.line.count'), tot('R'), s.countDiffFils, { ...S.big, fmt: MONEY_SIGNED, color: s.countDiffFils < 0 ? RED : s.countDiffFils ? ORANGE : INK });
+  figure('count', t('fin.line.count'), tot('R'), s.countDiffFils, { ...S.big, fmt: MONEY_SIGNED, color: s.countDiffFils < 0 ? RED : s.countDiffFils ? ORANGE : INK }, countReason(v));
   figure('left', t('fin.sum.remaining'), tot('P'), s.closingFils, { ...S.big, color: s.closingFils < 0 ? RED : NAVY }, s.finalCount ? t('fin.sum.countedAt', { date: dmy(s.finalCount.op.date) }) : t('fin.sum.bookFigure'));
   figure('credit', t('fin.sum.credit'), `${CR}!D${creditTotalRow}`, s.outstandingCreditFils, { ...S.big, color: s.outstandingCreditFils ? ORANGE : INK });
-  figure('unrec', t('fin.sum.unreconciled'), `${RC}!E${unexplainedRow}`, s.unexplainedFils, { ...S.big, color: s.unexplainedFils ? ORANGE : INK }, s.lastCount ? '' : t('fin.status.not_counted'));
   const eqRow = ov.length + 1;
   // Opening + the owner's cash + customers + other − spent − handed back − to the bank ± corrections = remaining (the owner's bank money is not cash).
   const B = (k: string) => `B${at[k]}`;
@@ -616,14 +503,6 @@ export function financeWorkbook({ v, sheet }: FinanceBookInput): Uint8Array {
     ov.push([cell(line, { ...S.wrap })]);
     storyRows.push(ov.length);
   }
-  // Owner money and its advances in short.
-  ov.push([], [cell(t('fin.doc.s2'), S.section)]);
-  ov.push(heads([t('fin.col.advance'), t('fin.col.amount'), t('fin.col.spent'), t('fin.col.returned'), t('fin.col.balance'), t('fin.col.status')]));
-  advs.forEach((a, i) => {
-    const n = advFirst + i;
-    ov.push([cell(a.no), f(`${ADV}!H${n}`, fils(a.amountFils)), f(`${ADV}!I${n}`, fils(a.spentFils)), f(`${ADV}!J${n}`, fils(a.returnedFils)), f(`${ADV}!K${n}`, fils(a.balanceFils), { ...S.money, bold: true }), cell(t(`fin.status.${a.status}`))]);
-  });
-  if (!advs.length) ov.push([cell(t('fin.doc.noAdvances'), S.grey)]);
   // The original classification: the old sheet's totals by way, counted from «All Transactions».
   ov.push([], [cell(t('fin.doc.legacy'), S.section)], [cell(t('fin.xl.legacyNote'), S.grey)]);
   ov.push(heads([t('fin.xl.way'), t('fin.col.in'), t('fin.col.out'), t('fin.col.count')]));
@@ -762,10 +641,9 @@ export function financeWorkbook({ v, sheet }: FinanceBookInput): Uint8Array {
 
 function receiptWord(v: ReportViewModel, r: 'yes' | 'no' | 'na' | 'signed' | 'unsigned'): string {
   const t = v.t;
-  return r === 'yes' ? t('fin.status.receipt') : r === 'no' ? t('fin.status.noReceipt') : r === 'signed' ? t('fin.status.signed') : r === 'unsigned' ? t('fin.status.notSigned') : '';
+  // v1.97: what there is — a receipt, a signature; nothing said in orange where there is none (the manager's checks say it).
+  return r === 'yes' ? t('fin.status.receipt') : r === 'signed' ? t('fin.status.signed') : '';
 }
-
-const describeOutside = (o: FinOp) => o.entry?.expenseNote || o.entry?.note || o.entry?.vendor || '';
 
 
 /** The workbook as a file. */

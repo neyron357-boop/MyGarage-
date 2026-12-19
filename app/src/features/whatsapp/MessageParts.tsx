@@ -106,7 +106,7 @@ export function Film({ m, onOpen, ask }: { m: WaMessage; onOpen: (m: WaMessage, 
   const src = m.local ?? waFileSrc(m.id);
   const thumb = thumbSrc(m.file?.thumb);
   return (
-    <span className="wa-pic wa-film" style={frameOf(m.file?.w, m.file?.h, !!m.text)}>
+    <span className="wa-pic wa-film" data-round={m.type === 'ptv' || undefined} style={m.type === 'ptv' ? frameOf(1, 1) : frameOf(m.file?.w, m.file?.h, !!m.text)}>
       <button type="button" className="wa-pic-open" aria-label={t('wa.kind.video')} onClick={() => src && onOpen(m, src)} />
       {thumb && <img className="wa-pic-thumb" src={thumb} alt="" aria-hidden />}
       {goingUp(m) ? (

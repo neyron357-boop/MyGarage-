@@ -447,12 +447,11 @@ export type Fact =
   /** What the records say should be in the box before the final count — said when the count found a difference. */
   | { k: 'expected'; fils: number }
   | { k: 'left'; fils: number }
-  | { k: 'counted'; date: string; time?: string; diffFils: number; status: CountRow['status']; later: number }
+  | { k: 'counted'; date: string; time?: string; diffFils: number; status: CountRow['status']; later: number; why?: string }
   | { k: 'notCounted' }
   | { k: 'unexplained'; fils: number; count: number }
   | { k: 'negative'; date: string; lowFils: number }
   | { k: 'noReceipt'; count: number; fils: number }
-  | { k: 'unlinked'; count: number; fils: number }
   | { k: 'credit'; outstandingFils: number; takenFils: number; repaidFils: number }
   | { k: 'ownerDirect'; collectedFils: number; paidFils: number }
   | { k: 'proposals'; count: number }
@@ -460,7 +459,15 @@ export type Fact =
   | { k: 'notReconciled'; why: NotReconciled[] };
 
 /** Why a period is not fully reconciled — each said in the report. */
-export type NotReconciled = 'not_counted' | 'counted_before_end' | 'unexplained' | 'proposals' | 'unlinked';
+export type NotReconciled = 'not_counted' | 'counted_before_end' | 'unexplained' | 'proposals';
+
+/**
+ * What the owner reads of the summary (v1.97, the manager: «в отчётах есть места, слова, блоки, которые могут вызвать вопросы…
+ * максимально прозрачно и легко для понимания»): the money — where it came from, where it went, what is left, the count and its
+ * reason, credit, the owner's own money. What waits for the manager (a type to confirm, a receipt to attach, a reason to give, the
+ * book cash below zero) is his to fix before he sends — said on his screen, not in the owner's documents.
+ */
+export const OWNER_FACTS: ReadonlySet<Fact['k']> = new Set(['start', 'owner', 'customers', 'otherIn', 'spent', 'returned', 'toBank', 'adjust', 'earlierCounts', 'expected', 'counted', 'notCounted', 'left', 'credit', 'ownerDirect']);
 
 export interface Summary {
   openingFils: number;
@@ -496,7 +503,7 @@ export interface Summary {
   countedAtEnd: boolean;
   /**
    * Fully reconciled — and only then: the cash was counted after the last cash operation, every difference is explained,
-   * no operation waits for its type and, while the owner's advances exist, every payment says what paid it.
+   * and no operation waits for its type (v1.97: the owner's advances no longer ask what paid each payment).
    */
   fullyReconciled: boolean;
   notReconciled: NotReconciled[];
@@ -543,6 +550,25 @@ export function expenseTotal(list: FinOp[]): { fils: number; repeatFils: number 
     else fils += o.amountFils;
   }
   return { fils, repeatFils };
+}
+
+/**
+ * The list's total by who paid (v1.97 — «Total expenses 2,080» beside «Total cash spent 1,080» and «not added twice: 400» read as
+ * three different sums): from the cash box, by card or bank, by the owner himself, bought on credit — they add up to
+ * `expenseTotal().fils`; `repaidFils` — what of the credit bought here was already paid back (in none of the four again).
+ */
+export function expenseSplit(list: FinOp[]): { boxFils: number; bankFils: number; ownerFils: number; creditFils: number; repaidFils: number } {
+  const bought = new Set(list.filter((o) => o.type === 'credit_purchase').map((o) => o.id));
+  const out = { boxFils: 0, bankFils: 0, ownerFils: 0, creditFils: 0, repaidFils: 0 };
+  for (const o of list) {
+    const of = o.type === 'credit_repayment' ? o.entry?.credit?.expenseId : undefined;
+    if (of && bought.has(of)) out.repaidFils += o.amountFils;
+    else if (o.holder === 'cash_box') out.boxFils += o.amountFils;
+    else if (o.holder === 'bank') out.bankFils += o.amountFils;
+    else if (o.holder === 'owner') out.ownerFils += o.amountFils;
+    else out.creditFils += o.amountFils;
+  }
+  return out;
 }
 
 /** What the garage spent on, whoever paid — bought on credit counted once (when bought), repaid not again. */
@@ -625,7 +651,6 @@ export function financeReport(input: FinanceReportInput, asked: Period & { advan
   else if (!countedAtEnd) notReconciled.push('counted_before_end');
   if (explain.length) notReconciled.push('unexplained');
   if (proposals.length) notReconciled.push('proposals');
-  if (unlinked.length) notReconciled.push('unlinked');
   const fullyReconciled = !notReconciled.length;
 
   const summary: Summary = {
@@ -677,13 +702,12 @@ export function financeReport(input: FinanceReportInput, asked: Period & { advan
   if (summary.adjustFils) f.push({ k: 'adjust', fils: summary.adjustFils });
   if (summary.earlierCountFils) f.push({ k: 'earlierCounts', fils: summary.earlierCountFils });
   if (summary.finalCount?.diffFils) f.push({ k: 'expected', fils: summary.expectedFils });
-  if (lastCount) f.push({ k: 'counted', date: lastCount.op.date, time: lastCount.op.time, diffFils: lastCount.diffFils, status: lastCount.status, later: countedAtEnd ? 0 : ops.filter((o) => o.holder === 'cash_box' && o.at > lastCount.op.at).length });
+  if (lastCount) f.push({ k: 'counted', date: lastCount.op.date, time: lastCount.op.time, diffFils: lastCount.diffFils, status: lastCount.status, later: countedAtEnd ? 0 : ops.filter((o) => o.holder === 'cash_box' && o.at > lastCount.op.at).length, why: lastCount.why });
   else f.push({ k: 'notCounted' });
   f.push({ k: 'left', fils: summary.closingFils });
   if (explain.length) f.push({ k: 'unexplained', fils: summary.unexplainedFils, count: explain.length });
   for (const n of negative) f.push({ k: 'negative', date: n.date, lowFils: n.lowFils });
   if (noReceipt.length) f.push({ k: 'noReceipt', count: noReceipt.length, fils: sum(noReceipt, (o) => o.amountFils) });
-  if (unlinked.length) f.push({ k: 'unlinked', count: unlinked.length, fils: sum(unlinked, unlinkedFils) });
   if (credit.outstandingFils || credit.takenFils || credit.repaidFils) f.push({ k: 'credit', outstandingFils: credit.outstandingFils, takenFils: credit.takenFils, repaidFils: credit.repaidFils });
   if (summary.ownerDirect.collectedFils || summary.ownerDirect.paidFils) f.push({ k: 'ownerDirect', ...summary.ownerDirect });
   if (proposals.length) f.push({ k: 'proposals', count: proposals.length });

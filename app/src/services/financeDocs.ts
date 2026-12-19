@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next';
 import { dubaiDate, dubaiTime, formatDateTime, monthWord } from '../domain/dates';
-import { advanceNumbers, isAdvance, mayBeAdvance, type FinOp } from '../domain/finance';
-import { needsReceipt, unlinkedFils, type Advance, type CountRow, type Fact, type FinanceReport, type Period } from '../domain/financeReport';
+import { isAdvance, type FinOp } from '../domain/finance';
+import { expenseSplit, needsReceipt, OWNER_FACTS, type Advance, type CountRow, type Fact, type FinanceReport, type Period } from '../domain/financeReport';
 import { formatAed } from '../domain/money';
 import { formatPlate } from '../domain/plates';
 import type { Lang, MoneyLogRow } from '../domain/types';
@@ -33,7 +33,6 @@ export interface OpView {
   method: string;
   holder: string;
   source: string;
-  advances: string;
   who: string;
   supplier: string;
   category: string;
@@ -51,7 +50,7 @@ export interface OpView {
 const kindWord = (t: TFunction, o: FinOp) => (o.count ? t('fin.doc.countOp') : t(`fin.type.${o.type}`));
 
 /** The words of one operation. */
-export function opView(o: FinOp, n: number, data: FinanceData, r: FinanceReport, lang: DocLang, advanceNo: Map<string, string>): OpView {
+export function opView(o: FinOp, n: number, data: FinanceData, r: FinanceReport, lang: DocLang): OpView {
   const t = tFor(lang);
   const e = o.entry;
   const order = o.orderId ? data.lookups.orders.get(o.orderId) : undefined;
@@ -83,20 +82,22 @@ export function opView(o: FinOp, n: number, data: FinanceData, r: FinanceReport,
     what = e?.expenseNote || e?.note || e?.vendor || catName || kindWord(t, o);
   }
   if (o.kind === 'in' && order && !what.includes(`#${order.number}`) && o.type !== 'owner_cash_advance') what = `#${order.number} ${what}`.trim();
-  const fundsWords = o.funds.map((f) => advanceNo.get(f.adv)).filter(Boolean) as string[];
-  const rest = unlinkedFils(o);
+  // v1.97: how it was paid, in plain words — the cash box, a card, the owner himself, on credit. The owner's advances (ADV-…,
+  // «Funding source», «not linked») are gone from the words: no one linked payments to them, and «0 % used» on money long spent
+  // only raised questions (the manager's note #85).
+  const known = o.method !== 'not_recorded' && o.method !== 'none';
   const source =
     o.kind === 'in'
       ? ''
       : o.holder === 'owner'
-        ? t('fin.source.owner')
+        ? t('fin.paid.owner')
         : o.holder === 'none'
-          ? t('fin.source.credit')
-          : fundsWords.length
-            ? [fundsWords.length > 1 ? t('fin.source.advances', { list: fundsWords.join(', ') }) : t('fin.source.advance', { no: fundsWords[0] }), rest > 0 ? t('fin.source.rest', { amount: aed(rest, lang) }) : ''].filter(Boolean).join(' ')
-            : o.holder === 'bank'
-              ? t('fin.source.unallocatedBank')
-              : t('fin.source.unallocated');
+          ? t('fin.paid.credit')
+          : o.holder === 'bank'
+            ? known
+              ? t('fin.paid.bank', { method: t(`fin.method.${o.method}`).toLowerCase() })
+              : t('fin.paid.bankAny')
+            : t('fin.paid.cash_box');
   const flags: string[] = [];
   if (o.proposal) flags.push(`${t('fin.status.proposed')}: ${t(`fin.type.${o.proposal.type}`)}`);
   if (needsReceipt(o) && !o.receipt) flags.push(t('fin.status.noReceipt'));
@@ -106,10 +107,10 @@ export function opView(o: FinOp, n: number, data: FinanceData, r: FinanceReport,
     n,
     what: what.trim(),
     type: kindWord(t, o),
-    method: t(`fin.method.${o.method}`),
+    // A method nobody recorded is not said («Method: Not recorded» read as something missing).
+    method: o.method === 'not_recorded' ? '' : t(`fin.method.${o.method}`),
     holder: t(`fin.holder.${o.holder}`),
     source,
-    advances: [...(isAdvance(o) ? [advanceNo.get(o.key) ?? ''] : []), ...fundsWords].filter(Boolean).join(', '),
     who: o.counterparty ?? '',
     supplier: o.kind === 'out' ? e?.vendor || e?.owedTo || '' : '',
     category: catName,
@@ -129,22 +130,22 @@ export interface ReportViewModel {
   data: FinanceData;
   /** Every operation of the period with its words, by key. */
   ops: Map<string, OpView>;
-  advanceNo: Map<string, string>;
   title: string;
   periodLine: string;
   made: string;
   garage: string;
+  /** The summary as the owner reads it — the money only (`OWNER_FACTS`). */
   story: string[];
-  /** The changes the owner sees with the period, in words (services/finance.ts `changesFor`). */
+  /** What waits for the manager before he sends (a type, a receipt, a reason, the book cash below zero) — his screen only. */
+  checks: string[];
+  /** The changes of the period's records, in words (services/finance.ts `changesFor`) — the manager's screen; not in the owner's files (v1.97). */
   changes: ChangeView[];
 }
 
 export function reportView(data: FinanceData, r: FinanceReport, lang: DocLang, now = new Date().toISOString()): ReportViewModel {
   const t = tFor(lang);
-  // The report's advances: those of the period and every older one an operation of the period is linked to.
-  const advanceNo = new Map(r.advances.map((a) => [a.key, a.no]));
   const ops = new Map<string, OpView>();
-  r.ops.forEach((o, i) => ops.set(o.key, opView(o, i + 1, data, r, lang, advanceNo)));
+  r.ops.forEach((o, i) => ops.set(o.key, opView(o, i + 1, data, r, lang)));
   const single = r.period.from === r.period.to;
   return {
     lang,
@@ -152,12 +153,12 @@ export function reportView(data: FinanceData, r: FinanceReport, lang: DocLang, n
     r,
     data,
     ops,
-    advanceNo,
     title: r.advance ? `${t('fin.doc.title')} · ${r.advance.no}` : single ? t('fin.doc.dayTitle') : t('fin.doc.title'),
     periodLine: single ? t('fin.doc.dayLine', { date: dmy(r.period.from) }) : t('fin.doc.periodLine', { from: dmy(r.period.from), to: dmy(r.period.to) }),
     made: t('fin.doc.made', { at: formatDateTime(now) }),
     garage: (data.settings.name || '').trim(),
-    story: storyOf(r.summary.facts, lang),
+    story: storyOf(r.summary.facts.filter((f) => OWNER_FACTS.has(f.k)), lang),
+    checks: storyOf(r.summary.facts.filter((f) => !OWNER_FACTS.has(f.k) && f.k !== 'reconciled' && f.k !== 'notReconciled'), lang),
     changes: changeViews(data, r, lang, ops),
   };
 }
@@ -181,24 +182,27 @@ export interface ChangeView {
 const TABLE_SOURCE: Record<string, string> = { payments: 'payment', incomes: 'income', expenses: 'expense', creditPayments: 'credit', cashMovements: 'movement', cashClosings: 'closing' };
 const PAYMENT_KIND: Record<string, string> = { payment: 'customer_payment', prepayment: 'customer_deposit', refund: 'customer_refund' };
 /** Ids that mean nothing to a reader — the record's words say it already. */
-const HIDDEN = new Set(['lenderId', 'supplierId', 'expenseId']);
+// v1.97 (note #85): the advances are gone from the words — a link of money to one (`funds`, `advance`) is not said either.
+const HIDDEN = new Set(['lenderId', 'supplierId', 'expenseId', 'funds', 'advance']);
+const shownKeys = (c: MoneyLogRow) => [...new Set([...Object.keys(c.was ?? {}), ...Object.keys(c.now ?? {})])].filter((k) => !HIDDEN.has(k));
+/** A word on a record that only linked it to an advance — nothing left to say. */
+const said = (c: MoneyLogRow) => c.table !== 'moneyTags' || shownKeys(c).length > 0;
 
 function changeViews(data: FinanceData, r: FinanceReport, lang: DocLang, ops: Map<string, OpView>): ChangeView[] {
-  return changesFor(data.log, r.period, new Set(r.ops.map((o) => o.key))).map(changeMaker(data, lang, ops));
+  return changesFor(data.log, r.period, new Set(r.ops.map((o) => o.key))).filter(said).map(changeMaker(data, lang, ops));
 }
 
-/** Every change of one money record and of the word on it (its type, its advances), oldest first — the operation's sheet. */
+/** Every change of one money record and of the word on it (its type), oldest first — the operation's sheet. */
 export function recordChanges(data: FinanceData, op: FinOp, x: OpView, lang: DocLang): ChangeView[] {
   const id = op.entry?.id;
   const rows = data.log.filter((c) => c.recId === op.key || (!!id && c.recId === id)).sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
-  return rows.map(changeMaker(data, lang, new Map([[op.key, x]])));
+  return rows.filter(said).map(changeMaker(data, lang, new Map([[op.key, x]])));
 }
 
 /** One change of the log in words. */
 function changeMaker(data: FinanceData, lang: DocLang, ops: Map<string, OpView>): (c: MoneyLogRow) => ChangeView {
   const t = tFor(lang);
   const L = data.lookups;
-  const numbers = advanceNumbers(data.ops.filter((o) => isAdvance(o) || mayBeAdvance(o)));
   const all = new Map(data.ops.map((o) => [o.key, o]));
   const show = (table: string, f: string, x: unknown): string => {
     if (x === null || x === undefined || x === '') return '—';
@@ -238,12 +242,6 @@ function changeMaker(data: FinanceData, lang: DocLang, ops: Map<string, OpView>)
         return L.employees.get(String(x))?.name || '—';
       case 'type':
         return t(`fin.type.${x}`);
-      case 'funds':
-        return Array.isArray(x) && x.length ? x.map((f: { adv: string; fils: number }) => `${numbers.get(f.adv) ?? '?'} ${aed(f.fils, lang)}`).join(', ') : '—';
-      case 'advance': {
-        const a = x as { from?: string; to?: string; purpose?: string };
-        return [a.purpose, a.from ? `${t('fin.col.from')}: ${a.from}` : '', a.to ? `${t('fin.col.to')}: ${a.to}` : ''].filter(Boolean).join(' · ') || '—';
-      }
       case 'direction':
         return x === 'in' ? t('fin.chg.in') : x === 'out' ? t('fin.chg.out') : String(x);
       case 'kind':
@@ -261,7 +259,7 @@ function changeMaker(data: FinanceData, lang: DocLang, ops: Map<string, OpView>)
     const said = (op ? ops.get(op.key)?.what : undefined) || [c.was?.note, c.was?.vendor, c.was?.comment, c.now?.note, c.now?.vendor, c.now?.comment].find((x) => typeof x === 'string' && x) || '';
     const amount = (c.now ?? c.was)?.amountFils ?? (c.table === 'moneyTags' ? op?.amountFils : undefined);
     const record = [t(`fin.chg.table.${c.table}`), said, typeof amount === 'number' ? aed(amount, lang) : ''].filter(Boolean).join(' · ');
-    const keys = [...new Set([...Object.keys(c.was ?? {}), ...Object.keys(c.now ?? {})])].filter((k) => !HIDDEN.has(k));
+    const keys = shownKeys(c);
     let detail: string;
     if (c.act === 'edit') detail = keys.map((k) => `${field(k)}: ${show(c.table, k, c.was?.[k])} → ${show(c.table, k, c.now?.[k])}`).join('; ');
     else if (c.act === 'delete') detail = ['date', 'receivedAt', 'at', 'method', 'note', 'vendor', 'comment'].filter((k) => c.was?.[k] !== undefined).map((k) => `${field(k)}: ${show(c.table, k, c.was?.[k])}`).join('; ');
@@ -329,7 +327,9 @@ export function storyOf(facts: Fact[], lang: DocLang): string[] {
         break;
       case 'counted': {
         const diff = f.diffFils === 0 ? t('fin.fact.even') : f.diffFils < 0 ? t('fin.fact.short', { amount: m(-f.diffFils) }) : t('fin.fact.over', { amount: m(f.diffFils) });
-        out.push(t('fin.fact.counted', { when: countWhen(f), diff }) + (f.later ? ` ${t('fin.fact.countedLater', { count: f.later })}` : ''));
+        // The reason of a difference is said with it: «short 5.00 — reason: change given wrong».
+        const why = f.diffFils && f.why?.trim() ? t('fin.fact.reason', { why: f.why.trim() }) : '';
+        out.push(t('fin.fact.counted', { when: countWhen(f), diff: why ? `${diff} — ${why}` : diff }) + (f.later ? ` ${t('fin.fact.countedLater', { count: f.later })}` : ''));
         break;
       }
       case 'notCounted':
@@ -343,9 +343,6 @@ export function storyOf(facts: Fact[], lang: DocLang): string[] {
         break;
       case 'noReceipt':
         out.push(t('fin.fact.noReceipt', { count: f.count, amount: m(f.fils) }));
-        break;
-      case 'unlinked':
-        out.push(t('fin.fact.unlinked', { count: f.count, amount: m(f.fils) }));
         break;
       case 'credit':
         out.push(t('fin.fact.credit', { taken: m(f.takenFils), repaid: m(f.repaidFils), left: m(f.outstandingFils) }));
@@ -403,7 +400,8 @@ export function quickText(v: ReportViewModel): string {
     ...(s.earlierCountFils ? [`${t('fin.wa.earlier')}: ${signed(s.earlierCountFils, lang)} AED`] : []),
     `${t('fin.wa.closing')}: ${m(s.expectedFils)}`,
     `${t('fin.wa.actual')}: ${final ? m(final.actualFils) : t('fin.wa.notCounted')}`,
-    `${t('fin.wa.diff')}: ${final ? `${signed(final.diffFils, lang)} AED` : t('fin.wa.notCounted')}`,
+    // v1.97: the difference says its reason at once (the owner's first question about a difference: «why?»).
+    `${t('fin.wa.diff')}: ${final ? `${signed(final.diffFils, lang)} AED${final.diffFils && final.why?.trim() ? ` — ${t('fin.fact.reason', { why: final.why.trim() })}` : ''}` : t('fin.wa.notCounted')}`,
     '',
     `${t('fin.wa.details')}:`,
   ];
@@ -423,3 +421,37 @@ export function reportFileName(v: Pick<ReportViewModel, 't' | 'r'>, ext: 'pdf' |
   const base = v.r.advance ? `${v.t('fin.doc.file')} ${v.r.advance.no}` : p.from === p.to ? `${v.t('fin.doc.file')} ${p.from}` : `${v.t('fin.doc.file')} ${p.from} – ${p.to}`;
   return `${base}.${ext}`;
 }
+
+/* ---------------- The cash in one word, the count's reason, who paid (v1.97) ---------------- */
+
+const plain = (f: number) => aed(f, 'en').replace(/ AED$/, '');
+
+/** The report's word on the cash, on top of the PDF: matches, short, over, not counted — with the amount. */
+export function cashStatus(v: Pick<ReportViewModel, 't' | 'r'>): { text: string; tone: 'good' | 'bad' | 'warn' | 'dim' } {
+  const { t, r } = v;
+  const c = r.summary.finalCount ?? r.summary.lastCount;
+  if (!c) return { text: t('fin.status.cashNotCounted'), tone: 'dim' };
+  const d = r.summary.countDiffFils;
+  if (!d) return { text: t('fin.status.cashOk'), tone: 'good' };
+  return d < 0 ? { text: t('fin.status.cashShort', { amount: plain(-d) }), tone: 'bad' } : { text: t('fin.status.cashOver', { amount: plain(d) }), tone: 'warn' };
+}
+
+/** The reason of the period's count difference, when one count found it and said why: «reason: change given wrong». */
+export function countReason(v: Pick<ReportViewModel, 't' | 'r'>): string {
+  const withDiff = v.r.counts.filter((c) => c.diffFils);
+  const why = withDiff.length === 1 ? withDiff[0].why?.trim() : undefined;
+  return why ? v.t('fin.fact.reason', { why }) : '';
+}
+
+/** «Paid: from the cash box 680.00 · by the owner himself 500.00 · bought on credit 900.00 (400.00 of it already repaid).» */
+export function splitWords(v: Pick<ReportViewModel, 't'>, s: ReturnType<typeof expenseSplit>): string | undefined {
+  const t = v.t;
+  const parts = [
+    s.boxFils ? t('fin.doc.split.box', { amount: plain(s.boxFils) }) : '',
+    s.bankFils ? t('fin.doc.split.bank', { amount: plain(s.bankFils) }) : '',
+    s.ownerFils ? t('fin.doc.split.owner', { amount: plain(s.ownerFils) }) : '',
+    s.creditFils ? t('fin.doc.split.credit', { amount: plain(s.creditFils) }) + (s.repaidFils ? ` (${t('fin.doc.split.repaid', { amount: plain(s.repaidFils) })})` : '') : '',
+  ].filter(Boolean);
+  return parts.length > 1 || s.repaidFils ? t('fin.doc.split.paid', { list: parts.join(' · ') }) : undefined;
+}
+

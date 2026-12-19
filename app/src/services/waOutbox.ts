@@ -28,8 +28,10 @@ export interface OutPart {
   full?: boolean;
   /** v1.19.3: a recording as WhatsApp's own voice message. */
   voice?: boolean;
+  /** #83: a circle as WhatsApp's own round video message (no caption; its frames on a steady beat — server/whatsapp/mp4.mjs). */
+  round?: boolean;
   /** v1.18.7 (Е14): how the app makes this PDF again — kept without its bytes when room is short (services/waRemake.ts). */
-  remake?: { kind: 'invoice' | 'version' | 'quote' | 'statement' | 'expense' | 'day'; id: string };
+  remake?: { kind: 'invoice' | 'version' | 'quote' | 'statement' | 'expense' | 'day' | 'book'; id: string };
   /** v1.18.7 (Е14): its bytes were not kept and cannot be made again — said on the card, not sent without it. */
   lost?: boolean;
 }

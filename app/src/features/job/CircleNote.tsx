@@ -62,7 +62,8 @@ export function canCircle(): boolean {
 type Phase = 'off' | 'warming' | 'rec';
 type Facing = 'environment' | 'user';
 
-const camera = (facing: Facing): MediaTrackConstraints => ({ facingMode: { ideal: facing }, width: { ideal: 960 }, height: { ideal: 960 } });
+// 30 a second asked (#83): the circle's frames are the camera's, and the file is put on a beat of 30 (domain/mp4Flat.ts `steady`).
+const camera = (facing: Facing): MediaTrackConstraints => ({ facingMode: { ideal: facing }, width: { ideal: 960 }, height: { ideal: 960 }, frameRate: { ideal: 30 } });
 const VOICE: MediaTrackConstraints = { channelCount: { ideal: 1 }, echoCancellation: false, noiseSuppression: true, autoGainControl: true };
 
 /** The recorder: its canvas (the circle on the screen is the recording itself), its state, start · stop · flip. */
@@ -90,6 +91,9 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
     vfc?: number;
     /** When the canvas was last painted (v1.93: the frames' watch). */
     painted: number;
+    /** When the camera's frame callback last came (#83), and when it was last asked again by the watch. */
+    heard: number;
+    asked: number;
     timer: number;
     send: boolean;
     facing: Facing;
@@ -108,6 +112,8 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
     started: 0,
     raf: 0,
     painted: 0,
+    heard: 0,
+    asked: 0,
     timer: 0,
     send: false,
     facing: 'environment',
@@ -176,6 +182,7 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
     const x = r.current;
     const v = x.video;
     if (!v) return;
+    x.heard = performance.now();
     // The next frame asked first (v1.93): a paint that throws once no longer ends the chain — the recording kept one frame for 21 s.
     x.vfc = v.requestVideoFrameCallback(onFrame);
     try {
@@ -189,19 +196,31 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
    * stopped while the sound went on): the camera's frames stopped coming (an iPhone stops a video's frame callbacks now and then), so
    * the canvas was not painted and the recording held its last picture. The screen's frames watch it: no camera frame for
    * `STALL_MS` — painted from here, and the camera's callback asked again.
+   *
+   * #83 (19/12, «ФПС низкий»): while the callback is silent the watch paints at the camera's own pace (`FRAME_MS`), not once per
+   * `STALL_MS` (8 frames a second), asks the callback again not oftener than `STALL_MS`, and plays the camera's picture again if the
+   * browser paused it. Without the callback (an old browser) — the screen's frames at the camera's pace too: each paint is a frame of
+   * the recording now (`captureStream()` below), and a screen of 60 or 120 a second would only write the same picture twice.
    */
   const STALL_MS = 120;
+  const FRAME_MS = 1000 / 30 - 4;
   const draw = () => {
     const x = r.current;
-    if (!byFrames()) paint();
-    else if (x.video && performance.now() - x.painted > STALL_MS) {
+    const now = performance.now();
+    if (!byFrames()) {
+      if (now - x.painted >= FRAME_MS) paint();
+    } else if (x.video && now - x.heard > STALL_MS && now - x.painted >= FRAME_MS) {
       try {
         paint();
       } catch {
         // the next screen frame tries again
       }
-      if (x.vfc !== undefined) x.video.cancelVideoFrameCallback?.(x.vfc);
-      x.vfc = x.video.requestVideoFrameCallback(onFrame);
+      if (x.video.paused) void x.video.play().catch(() => undefined);
+      if (now - x.asked > STALL_MS) {
+        x.asked = now;
+        if (x.vfc !== undefined) x.video.cancelVideoFrameCallback?.(x.vfc);
+        x.vfc = x.video.requestVideoFrameCallback(onFrame);
+      }
     }
     if (x.rec && x.ring) {
       const p = Math.min(1, (performance.now() - x.started) / (MAX_S * 1000));
@@ -354,9 +373,13 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
     if (x.vfc !== undefined) v.cancelVideoFrameCallback?.(x.vfc);
     readZoom(stream.getVideoTracks()[0]);
     paint();
+    x.heard = x.asked = performance.now();
     if (byFrames()) x.vfc = v.requestVideoFrameCallback(onFrame);
     draw();
-    const out = canvas.current!.captureStream(30);
+    // #83: a frame of the recording for each paint — no rate given. With one (30 before), Safari takes a frame only after its own
+    // timer of 1/30 s (WebKit's CanvasCaptureMediaStreamTrack), and the camera's 30 a second beat against it: a frame lost (67 ms on
+    // the server's circles, up to 11 in 8 s), two 17 ms apart, then 50.
+    const out = canvas.current!.captureStream();
     for (const a of stream.getAudioTracks()) out.addTrack(a);
     const mime = pickMime();
     let rec: MediaRecorder;
@@ -379,8 +402,9 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
         return;
       }
       haptic('success');
-      // v1.93: Safari's fragmented MP4 made whole (domain/mp4Flat.ts) — WhatsApp's players stop on the fragmented one.
-      void wholeVideo(blob).then((whole) => done.current({ blob: whole, seconds: secs, poster }));
+      // v1.93: Safari's fragmented MP4 made whole (domain/mp4Flat.ts) — WhatsApp's players stop on the fragmented one; #83: its frames
+      // on a steady beat of 30 a second (a frame's time — the moment it was painted, never the camera's own).
+      void wholeVideo(blob, { steady: true }).then((whole) => done.current({ blob: whole, seconds: secs, poster }));
     };
     x.started = performance.now();
     // v1.46.1: its first picture kept as its preview — the circle shows at once, its video comes when it plays.
@@ -416,6 +440,7 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
       await x.video.play().catch(() => undefined);
       x.facing = next;
       readZoom(track);
+      x.heard = x.asked = performance.now();
       if (byFrames()) {
         if (x.vfc !== undefined) x.video.cancelVideoFrameCallback?.(x.vfc);
         x.vfc = x.video.requestVideoFrameCallback(onFrame);

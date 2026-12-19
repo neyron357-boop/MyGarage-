@@ -10,7 +10,9 @@ const { chromium } = require('playwright');
  * - the message in English (the short count, the card);
  * - the PDF: English, the money of the day in its order, the receipt's photo in it (and on a page of its own); opened in the
  *   app's own viewer;
- * - no WhatsApp here — «Отправить» shares the PDF with the words.
+ * - no WhatsApp here — «Отправить» shares the PDF with the words;
+ * - v1.97 (#82): the Excel book of the books goes with the PDF; what the owner would ask about (the card rent without its
+ *   receipt) is listed under «Проверить перед отправкой» before anything goes.
  * Screenshots — test-results/v190/ (the PDF too: day.pdf).
  *
  * Usage: start the dev server afresh, then: BASE_URL=http://localhost:5173/ node e2e/v190.cjs
@@ -94,6 +96,10 @@ async function seed(p) {
     const en = await p.locator('[data-day-text]').inputValue();
     check(/^📊 \*Day report · \d\d\/\d\d\/\d{4}\*/.test(en) && /short 15\.00/.test(en) && /💳 Card: − 250\.00/.test(en), 'the message in English: the short count, the card', en);
     await p.locator('[data-day-pdf]:not([disabled]):not([data-loading])').waitFor({ timeout: 30000 });
+    await p.locator('[data-day-excel]:not([disabled]):not([data-loading])').waitFor({ timeout: 30000 });
+    check(/Excel/.test(en), 'the message says the Excel table goes with it', en.split('\n').at(-1));
+    const checks = await p.locator('[data-day-checks] [data-day-check]').allTextContents();
+    check(checks.length === 1 && /V190 Office/.test(checks[0]) && /чека/.test(checks[0]), 'the card rent without its receipt — under «Проверить перед отправкой»', checks);
     await p.waitForTimeout(400);
     await p.screenshot({ path: path.join(OUT, 'phone-1-sheet.png') });
     // The PDF itself: English, the day's money in its order, the receipt's photo in it.

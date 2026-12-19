@@ -156,12 +156,14 @@ async function playServer(page) {
       return el ? { text: el.textContent, side: el.dataset.side, left: el.getBoundingClientRect().left } : null;
     });
     check(!!tip && tip.text === 'WhatsApp' && tip.side === 'right' && tip.left >= ib.x + ib.width, `#43 its name beside it, to the right: ${JSON.stringify(tip)}`);
-    const cashItem = pc.locator('.desk-side-cash');
-    const cb = await cashItem.boundingBox();
+    // v1.97 (note #84): no cash row at the foot of the menu — «Money» above is the one way in.
+    check((await pc.locator('.desk-side-cash').count()) === 0, '#84 no second «money» button in the menu');
+    const twinItem = pc.locator('[data-twin-side]');
+    const cb = await twinItem.boundingBox();
     await pc.mouse.move(cb.x + cb.width / 2, cb.y + cb.height / 2);
     await pc.waitForTimeout(300);
-    const cashTip = await pc.evaluate(() => document.querySelector('.desk-tip[data-on]')?.textContent ?? '');
-    check(/Cash/.test(cashTip), `#43 the cash's name too: «${cashTip}»`);
+    const twinTip = await pc.evaluate(() => document.querySelector('.desk-tip[data-on]')?.textContent ?? '');
+    check(/Split screen/.test(twinTip), `#43 a foot button's name too: «${twinTip}»`);
     await pc.screenshot({ path: `${OUT}/01-pc-strip-tip.png` });
     await pc.mouse.move(1200, 500);
 

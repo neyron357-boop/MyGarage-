@@ -44,8 +44,8 @@ const HIDDEN = new Set([
   'native_flow',
   'interactive',
 ]);
-/** Types that come with a file. */
-const FILES = new Set(['image', 'video', 'ptt', 'audio', 'document', 'sticker']);
+/** Types that come with a file. `ptv` — a round video message (#83: the app's circles go so; WhatsApp's own come so too). */
+const FILES = new Set(['image', 'video', 'ptv', 'ptt', 'audio', 'document', 'sticker']);
 /** Types whose `body` is their words (a file's `body` is its preview). */
 const WORDS = new Set(['chat', 'list', 'list_response', 'buttons_response', 'template_button_reply', 'hsm', 'groups_v4_invite']);
 

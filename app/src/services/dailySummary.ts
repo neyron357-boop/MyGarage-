@@ -26,11 +26,23 @@ export async function sendDailySummary(day = dubaiDate()): Promise<boolean> {
   const data = await loadDay(day);
   const name = `${tFor(DAY_LANG)('dayReport.pdf.file')} ${formatDate(day).replace(/\//g, '-')}.pdf`;
   await queueWa(
-    [{ key: `boss:daily:${day}`, chat: s.boss.to.chat, parts: [{ text: dayText(data) }, { name, mime: 'application/pdf', doc: true, remake: { kind: 'day', id: day } }], title: s.boss.to.name }],
+    [
+      {
+        key: `boss:daily:${day}`,
+        chat: s.boss.to.chat,
+        // v1.97: the money book in Excel with it, every day (the manager's note #82) — made when it goes, as the PDF.
+        parts: [{ text: dayText(data) }, { name, mime: 'application/pdf', doc: true, remake: { kind: 'day', id: day } }, { name: bookName(day), mime: XLSX, doc: true, remake: { kind: 'book', id: day } }],
+        title: s.boss.to.name,
+      },
+    ],
     { auto: true },
   );
   return true;
 }
+
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+/** The workbook's name — the same as «Деньги → Excel → Выгрузить» makes. */
+export const bookName = (day: string) => `Money Tracker — ${day}.xlsx`;
 
 const LAST = 'mygarage.daily.at';
 const isMain = () => {

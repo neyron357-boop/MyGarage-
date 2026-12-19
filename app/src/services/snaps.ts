@@ -1,7 +1,8 @@
 import { db, uid } from '../db/db';
+import { circleTitle } from '../domain/circleTitle';
 import { nowIso } from '../domain/dates';
-import { notesToParts, WA_FORWARD_MAX } from '../domain/noteForward';
-import type { JobNote } from '../domain/types';
+import { type ForwardNote, notesInItems, WA_FORWARD_MAX } from '../domain/noteForward';
+import type { JobNote, Lang, OrderItem } from '../domain/types';
 import { AppError } from './errors';
 import { mediaBlob } from './media';
 import { addNote } from './notes';
@@ -63,16 +64,32 @@ export async function tooBigForWa(notes: JobNote[]): Promise<boolean> {
 /**
  * The notes passed on to a WhatsApp chat — picked by the person and «Переслать» tapped there: sent now (no second review, as a
  * file sent from a chat), each note as it is, in order (domain/noteForward.ts); the files from the garage's server (one still on
- * this phone is waited for there while it goes up).
+ * this phone is waited for there while it goes up). A circle (#83) — WhatsApp's round video, its title (its line as named now, in
+ * the job's documents' language) a message after it. More than a queue's message holds (12 parts) — several, one after another.
  */
 export async function forwardNotes(notes: JobNote[], to: { chat: string; name?: string }): Promise<number> {
   if (!notes.length) return 0;
   if (await tooBigForWa(notes)) throw new AppError('notes.tooBigWa');
-  const parts = notesToParts(notes);
-  if (!parts.length) throw new AppError('err.emptyNote');
-  const [r] = await queueWa([{ key: `notes:${to.chat.replace(/[^A-Za-z0-9]/g, '').slice(0, 30)}:${uid().slice(0, 8)}`, chat: to.chat, parts, title: to.name || to.chat }], { confirmed: true });
-  if (!r || r.state === 'none') throw new AppError('wa.err.notReady');
+  const items = notesInItems(await withTitles(notes));
+  if (!items.length) throw new AppError('err.emptyNote');
+  const key = `notes:${to.chat.replace(/[^A-Za-z0-9]/g, '').slice(0, 30)}:${uid().slice(0, 8)}`;
+  for (const [i, parts] of items.entries()) {
+    // One at a time: the server sends its queue in the order it got it.
+    const [r] = await queueWa([{ key: i ? `${key}:${i + 1}` : key, chat: to.chat, parts, title: to.name || to.chat }], { confirmed: true });
+    if (!r || r.state === 'none') throw new AppError('wa.err.notReady');
+  }
   return notes.length;
+}
+
+/** The notes with their circles' titles as they read now (a line's name as it is named now — domain/circleTitle.ts). */
+async function withTitles(notes: JobNote[]): Promise<ForwardNote[]> {
+  const circles = notes.filter((n) => n.round && (n.title?.trim() || n.titleLine));
+  if (!circles.length) return notes;
+  const lines = new Map<string, OrderItem>();
+  for (const it of await db.items.bulkGet([...new Set(circles.map((n) => n.titleLine).filter((x): x is string => !!x))])) if (it) lines.set(it.id, it);
+  const lang = new Map<string, Lang>();
+  for (const o of await db.orders.bulkGet([...new Set(circles.map((n) => n.orderId))])) if (o) lang.set(o.id, o.docLanguage ?? 'en');
+  return notes.map((n) => (circles.includes(n) ? { ...n, title: circleTitle(n, [...lines.values()], lang.get(n.orderId) ?? 'en') } : n));
 }
 
 /** The notes as files and words for the phone's own «Поделиться» (any app; a big video too). */

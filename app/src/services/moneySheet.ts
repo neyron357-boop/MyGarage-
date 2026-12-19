@@ -126,11 +126,13 @@ export async function moneySheetOfBook(): Promise<MoneySheet> {
  * Card and Bank, Credit and Debt, Reconciliation, All Transactions — the last keeps the old sheet's columns, so the import reads
  * it back and adds nothing twice (v0.68's sheets by way became «Card and Bank», «Owner Direct Transactions», «Credit and Debt»).
  */
-export async function exportMoneySheet(): Promise<File> {
+export async function exportMoneySheet(to?: string): Promise<File> {
   // Loaded here: the report's modules read this one (one line of the book as the sheet writes it).
   const [{ loadFinance }, { reportFiles }] = await Promise.all([import('./finance'), import('./financePdf')]);
   const data = await loadFinance();
-  const today = dubaiDate();
+  // `to` — the day the book ends (v1.97: the day report carries the whole book up to its day, the manager's note #82: «вместе с
+  // PDF нужно отправить ещё Excel таблицу, которая в экспорте, с полными данными, ежедневно»).
+  const today = to && to < dubaiDate() ? to : dubaiDate();
   const first = data.ops.reduce((m, o) => (o.date < m ? o.date : m), today);
   const files = await reportFiles({ from: first, to: today }, 'en', data);
   const bytes = new Uint8Array(await files.excel().arrayBuffer());

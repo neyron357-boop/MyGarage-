@@ -9,10 +9,12 @@ const { chromium } = require('playwright');
  * card, a purchase on credit repaid in part, the owner paying and taking money himself, cash handed back to him, a few fils
  * «received» to even the box, two counts (one short and explained). Then «Деньги → Money Tracker» on phones 375, 390 and 430
  * px (light and dark) and a PC 1440×900:
- * - the five tabs (Overview, Owner funds, Daily timeline, Expenses, Reconciliation), each sheet (an operation, an advance, its
- *   funding source, «Received from owner», the export) and the expense sheet offering the open advances;
- * - the figures on the screen are the report's: the eight of the summary, the advance's balance, each day's closing, actual
- *   and difference;
+ * - the five tabs (Overview, Owner funds, Daily timeline, Expenses, Reconciliation), each sheet (an operation, «Received from
+ *   owner», the export);
+ * - the figures on the screen are the report's: the eight of the summary, each day's closing, actual and difference;
+ * - v1.97 (note #85: «не понял этих блоков… убери»; the manager: «слова, блоки, которые могут вызвать вопросы»): no advance
+ *   anywhere — the owner's money a plain list, no ADV numbers, no «% used», no funding source to link, none offered in the
+ *   expense sheet; the cash said in one word on top, what waits for the manager listed under «Check before sending»;
  * - nothing wider than the screen, no text cut inside its box, no errors.
  * Screenshots — test-results/v196/.
  *
@@ -250,7 +252,13 @@ async function overflow(page, scope) {
     check(s.outstandingCreditFils === 50_000 && s.ownerDirect.collectedFils === 120_000 && s.ownerDirect.paidFils === 50_000, `${name}: credit owed, owner direct`, [s.outstandingCreditFils, s.ownerDirect]);
     check(!s.fullyReconciled, `${name}: not fully reconciled (not counted after the last operation, a proposal waits)`, s.notReconciled);
     const kpi = await page.locator('.fin-kpi .fin-kpi-value').allTextContents();
-    check(kpi.join('|') === ['120.00', '3,000.00', '450.00', '1,230.00', '500.00', '1,835.35', '500.00', '0.00'].join('|'), `${name}: the eight figures on the screen`, kpi);
+    check(kpi.join('|') === ['120.00', '3,000.00', '450.00', '1,230.00', '500.00', '1,835.35', '500.00', '−5.00'].join('|'), `${name}: the eight figures on the screen (the last — the count's difference)`, kpi);
+    // The cash in one word on top; what waits for the manager under «Check before sending».
+    const status = (await page.locator('[data-fin-status]').textContent()).replace(/\s+/g, ' ');
+    // The count of the 16th was 5.00 short (explained); later days not counted — the period's word is the count's.
+    check(RU ? /Недостача в кассе 5\.00/i.test(status) : /Cash short 5\.00/.test(status), `${name}: the cash's word on top`, status.slice(0, 120));
+    check((await page.locator('[data-fin-checks] li').count()) > 0, `${name}: the manager's checks listed`);
+    check(!/reconciled|сверено/i.test(status), `${name}: no «reconciled» word`, status.slice(0, 120));
     await shot('1-overview');
     await look('overview');
     if (full) {
@@ -261,21 +269,15 @@ async function overflow(page, scope) {
       await top();
     }
 
-    // Owner funds: two advances, the first used and handed back in part.
+    // Owner funds (note #85): what the owner gave — a plain list with its total; no advance cards, numbers or «% used».
     await tab('Owner funds');
     await page.locator('[data-fin-owner]').first().waitFor();
-    const advTexts = await page.locator('[data-fin-adv]').allTextContents();
-    check(advTexts.length === 2, `${name}: two advances`, advTexts.length);
-    check(advTexts.some((x) => /2,000\.00/.test(x) && /820\.00/.test(x)), `${name}: the first advance — 2,000, 820 left`, advTexts);
+    const given = (await page.locator('[data-fin-given]').textContent()).replace(/\s+/g, ' ');
+    check(/3,000\.00/.test(given) && /2,000\.00/.test(given) && /1,000\.00/.test(given), `${name}: the owner's money — 2,000 and 1,000, 3,000 in all`, given.slice(0, 200));
+    const ownerTab = (await page.locator('.fin').textContent()).replace(/\s+/g, ' ');
+    check((await page.locator('[data-fin-adv], [data-fin-advance]').count()) === 0 && !/ADV-|% used|% использовано/.test(ownerTab), `${name}: no advances on the owner's tab`);
     await shot('4-owner');
     await look('owner funds');
-    await page.locator('[data-fin-adv]').first().click();
-    await page.locator('[data-fin-advance]').waitFor();
-    await page.waitForTimeout(450);
-    await shot('5-advance');
-    await look('advance sheet', '.fin-sheet');
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(450);
     // «Received from owner» — the amount, the way, the day.
     await page.locator('[data-fin-receive-open]').click();
     await page.locator('[data-fin-receive]').waitFor();
@@ -296,14 +298,15 @@ async function overflow(page, scope) {
       await scrollTo('[data-fin-day="2027-03-16"]');
       await shot('8-day-16');
     }
-    // An operation: the expense with its receipt — its funding source, cash after.
+    // An operation: the expense with its receipt — how it was paid in plain words, cash after; no advance.
     await page.locator('[data-fin-row]', { hasText: 'Wheel balancing' }).first().click();
     await page.locator('[data-fin-op]').waitFor();
     await page.waitForTimeout(450);
     const opText = (await page.locator('[data-fin-op]').textContent()).replace(/\s+/g, ' ');
-    check(/ADV-270314-/.test(opText) && /160\.00/.test(opText), `${name}: the expense names its advance`, opText.slice(0, 200));
-    // Its own change log: added, then linked to the advance.
-    check((await page.locator('[data-fin-record-changes] .fin-change').count()) >= 2, `${name}: the record's changes listed`);
+    check(!/ADV-/.test(opText) && /160\.00/.test(opText) && (RU ? /Оплачено из кассы/ : /Paid from the cash box/).test(opText), `${name}: the expense — paid from the cash box, no advance`, opText.slice(0, 200));
+    // Its own change log: added (the link to an advance the week made is not said — v1.97).
+    const changes = await page.locator('[data-fin-record-changes] .fin-change').allTextContents();
+    check(changes.length >= 1 && !changes.some((c) => /ADV-|paid from|оплачено из аванса/.test(c)), `${name}: the record's changes listed, no advance link`, changes);
     await shot('9-op');
     await look('operation sheet', '.fin-sheet');
     await page.keyboard.press('Escape');
@@ -317,17 +320,13 @@ async function overflow(page, scope) {
     check((await page.getByText(RU ? 'Чек не приложен' : 'Receipt not attached').count()) > 0, `${name}: «Receipt not attached» said`);
     await shot('10-expenses');
     await look('expenses');
-    // The one not linked: its funding source — the open advances offered, none taken by itself.
+    // An expense not linked to anything: nothing to link it to — no «funding source», no button.
     await page.locator('[data-fin-expense]', { hasText: 'Shop gloves' }).first().click();
     await page.locator('[data-fin-op]').waitFor();
-    await page.locator('[data-fin-link]').click();
-    await page.locator('[data-fin-link-sheet]').waitFor();
     await page.waitForTimeout(450);
-    check((await page.locator('[data-fin-link-adv]').count()) === 2, `${name}: both open advances offered`);
-    await shot('11-link');
-    await look('funding source sheet', '.fin-sheet');
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(400);
+    check((await page.locator('[data-fin-link], [data-fin-link-sheet]').count()) === 0, `${name}: no «link to an advance» on an expense`);
+    await shot('11-expense-op');
+    await look('expense sheet', '.fin-sheet');
     await page.keyboard.press('Escape');
     await page.waitForTimeout(400);
 
@@ -358,12 +357,12 @@ async function overflow(page, scope) {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(400);
 
-    // The expense sheet offers the open advances (none picked by itself).
+    // The expense sheet: no advances offered (v1.97).
     if (full) {
       await page.goto(BASE + '#/money?tab=expenses&add=1');
-      await page.locator('[data-fin-advance-pick]').waitFor({ timeout: 15000 });
-      check((await page.locator('[data-fin-pick-adv][data-active="true"]').count()) === 0, `${name}: no advance picked by itself`);
-      await page.waitForTimeout(400);
+      await page.locator('[role="dialog"]').first().waitFor({ timeout: 15000 });
+      await page.waitForTimeout(800);
+      check((await page.locator('[data-fin-advance-pick], [data-fin-pick-adv]').count()) === 0, `${name}: the expense sheet offers no advances`);
       await shot('15-expense-sheet');
     }
     await ctx.close();

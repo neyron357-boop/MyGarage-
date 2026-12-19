@@ -24,7 +24,6 @@ import {
   IconUsers,
   IconX,
 } from '@tabler/icons-react';
-import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ContextType, type CSSProperties, type ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -61,10 +60,9 @@ import { WaSetupPage } from './features/whatsapp/WaSetupPage';
 import { WhatsAppPage } from './features/whatsapp/WhatsAppPage';
 import { refreshWa } from './services/whatsapp';
 import { WaCount } from './ui/WaCount';
-import { cashState } from './services/money';
 import { AppearanceControls, useStatusBarColor } from './ui/Appearance';
 import { useResolvedScheme } from './ui/scheme';
-import { Celebration, Logo, Money, Tip, undoLast } from './ui/components';
+import { Celebration, Logo, Tip, undoLast } from './ui/components';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { useLang, usePhone, useSettings } from './ui/hooks';
 import { PwaUpdater } from './ui/pwa';
@@ -229,13 +227,12 @@ function AppearanceButton() {
 
 /**
  * PC sidebar (v0.42): a panel floating at the window's left edge, as on a Mac — the garage (its logo and name),
- * search, «Новый заказ», the sections, and at the foot the cash and the appearance.
+ * search, «Новый заказ», the sections, and at the foot «Зам», the second screen and the appearance. No cash row (note #84,
+ * 19/12: «зачем тут 2 кнопки денег, убери эту» — «Деньги» above it is the one way in).
  */
 function SideNav() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const location = useLocation();
-  const cash = useLiveQuery(cashState, []);
   // Every tab splits its own window (v1.43): the button is the tab in front's.
   const tab = useDeskTab();
   const twinOpen = !!useTwin(tab);
@@ -285,13 +282,6 @@ function SideNav() {
       <div className="desk-side-foot">
         {/* v1.82: the garage's assistant — its stories, the day's things behind them */}
         <ZamSide active={location.pathname.startsWith('/todo')} />
-        {/* v1.39 (design audit 02/12): the row is there from the first frame — the sum comes when it is read, the foot
-            of the menu does not jump 36 px down when it does. */}
-        <UnstyledButton className="desk-side-btn desk-side-cash" data-route={'/money?tab=cash'} onClick={() => navigate('/money?tab=cash')}>
-          <IconCash size={18} stroke={1.9} aria-hidden />
-          <span>{t('board.cash')}</span>
-          {cash && <Money fils={cash.expected} fw={600} />}
-        </UnstyledButton>
         {/* A second screen beside this one (v0.80.3): opened from anywhere, closed by its own «×». */}
         <UnstyledButton className="desk-side-btn" onClick={() => (twinOpen ? closeTwin(tab) : openTwin(tab, '/'))} aria-pressed={twinOpen} data-twin-side>
           <IconLayoutColumns size={18} stroke={1.9} aria-hidden />
