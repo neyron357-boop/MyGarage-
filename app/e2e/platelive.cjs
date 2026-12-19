@@ -1,9 +1,10 @@
 /*
  * The plate read off the garage's own check-in photos (v1.99, the owner: «точность только 4 из 10… мне нужно 10 из 10… Работай
  * напрямую с сервером… более сотни фотографий автомобилей»): every car photo kept on this computer's server (the car's cover — what
- * «Фото номера» takes), read as «Новый заказ» reads it — the phone's reader alone (`readPlate`, as sure as it says) and the phone
- * with the garage's AI (`readCarPlate`: the server's own `plate` question with this computer's key, `pickPlateRead`) — against the
- * plate in the car's card.
+ * «Фото номера» takes), read as «Новый заказ» reads it — the phone's reader alone (`readPhonePlate`, as sure as it says: what the
+ * form shows first) and, as if «Проверить ИИ» were tapped on every photo, the garage's AI beside it (`checkPlateByAi`: the server's own
+ * `plate` question, one model, this computer's key; `pickPlateRead`) — against the plate in the car's card. What the AI spent — its
+ * tokens and dollars, at the server's prices (`priceOf`), the answers kept from earlier runs counted as they were paid.
  *
  * Read-only: the base is opened read-only, the photos are read into the page in memory; nothing is written to the garage's data. The
  * screen gets numbers only (no plate, no name); each photo's readings — Служебное/plate-eval-details.json on this computer (never into
@@ -75,19 +76,28 @@ async function garageAi() {
   }
   const key = String(process.env.GEMINI_API_KEY || saved.key || '').trim();
   if (!key) throw new Error('нет ключа Gemini: страница сервера → «ИИ (Gemini)» или GEMINI_API_KEY (или --no-ai)');
-  const { createAi } = await import(pathToFileURL(path.join(__dirname, '..', '..', 'server', 'src', 'ai.mjs')).href);
+  const { createAi, priceOf } = await import(pathToFileURL(path.join(__dirname, '..', '..', 'server', 'src', 'ai.mjs')).href);
   // Its own folder (the garage's counts kept apart), the same models
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-plate-eval-'));
   fs.mkdirSync(path.join(tmp, 'Служебное'), { recursive: true });
   if (Array.isArray(saved.models)) fs.writeFileSync(path.join(tmp, 'Служебное', 'ai.json'), JSON.stringify({ models: saved.models }));
   const cacheDir = path.join(SERVICE, 'ai-eval-cache');
-  const counts = { asked: 0, kept: 0 };
+  const counts = { asked: 0, kept: 0, in: 0, out: 0, usd: 0 };
+  // What an answer cost (kept answers keep their tokens, so a run again says the same price)
+  const paid = (url, j) => {
+    const u = j?.usageMetadata;
+    if (!u) return;
+    counts.in += u.promptTokenCount ?? 0;
+    counts.out += (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0);
+    counts.usd += priceOf(/models\/([^:]+):/.exec(url)?.[1] ?? '', u);
+  };
   const fetchImpl = async (url, init) => {
     const file = path.join(cacheDir, `${crypto.createHash('sha256').update(`${url}\n${init?.body ?? ''}`).digest('hex')}.json`);
     if (!FRESH) {
       try {
         const body = fs.readFileSync(file, 'utf8');
         counts.kept++;
+        paid(url, JSON.parse(body));
         return new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } });
       } catch {
         // not asked yet
@@ -99,7 +109,7 @@ async function garageAi() {
     const text = await res.text();
     try {
       const j = JSON.parse(text);
-      delete j.usageMetadata;
+      paid(url, j);
       fs.mkdirSync(cacheDir, { recursive: true });
       fs.writeFileSync(file, JSON.stringify(j));
     } catch {
@@ -160,14 +170,14 @@ const WORDS = { right: 'зелёный, верно', wrong: 'ЗЕЛЁНЫЙ, Н�
     const r = await page.evaluate(
       async ({ data, type, ai }) => {
         const blob = new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type });
-        const pr = await import(window.__url('services/plateReader.ts'));
         const pa = await import(window.__url('services/plateAi.ts'));
         const slim = (x) => (x ? { emirate: x.emirate ?? '', code: x.code ?? '', number: x.number ?? '', sure: !!x.sure, codeSure: !!x.codeSure, by: x.by } : undefined);
         const t = performance.now();
-        const phone = await pr.readPlate(blob).catch(() => undefined);
+        const phone = await pa.readPhonePlate(blob).catch(() => undefined);
         const tPhone = performance.now() - t;
-        const both = ai ? await pa.readCarPlate(blob, { held: phone }) : undefined;
-        return { phone: slim(phone), both: slim(both), ms: Math.round(performance.now() - t), msPhone: Math.round(tPhone) };
+        const t2 = performance.now();
+        const checked = ai ? await pa.checkPlateByAi(blob, phone) : undefined;
+        return { phone: slim(phone), both: checked ? slim(checked.found) : undefined, failed: ai && !checked, ms: Math.round(performance.now() - t2), msPhone: Math.round(tPhone) };
       },
       { data, type: p.type, ai: !!g },
     );
@@ -178,14 +188,18 @@ const WORDS = { right: 'зелёный, верно', wrong: 'ЗЕЛЁНЫЙ, Н�
   g?.done();
   console.log(`\r${photos.length} фото за ${Math.round((Date.now() - t0) / 1000)} с${g ? ` · ИИ спрошен ${g.counts.asked}, из прошлых проверок ${g.counts.kept}` : ''}\n`);
 
-  const readers = [{ key: 'phone', label: 'телефон' }, ...(g ? [{ key: 'both', label: 'с ИИ' }] : [])];
+  const readers = [{ key: 'phone', label: 'телефон' }, ...(g ? [{ key: 'both', label: 'ИИ кнопкой' }] : [])];
   console.log(''.padEnd(20), ...readers.map((r) => r.label.padStart(10)));
   for (const k of Object.keys(WORDS)) console.log(WORDS[k].padEnd(20), ...readers.map((r) => String(rows.filter((x) => verdict(x[r.key], x.want) === k).length).padStart(10)));
   const ms = (k) => {
     const list = rows.map((x) => x[k]).sort((a, b) => a - b);
     return `${list[list.length >> 1] ?? 0} / ${list[Math.floor(list.length * 0.9)] ?? 0} мс`;
   };
-  console.log(`\nВремя (середина / 9 из 10): телефон ${ms('msPhone')}${g ? `, вместе с ИИ ${ms('ms')}` : ''}`);
+  console.log(`\nВремя (середина / 9 из 10): телефон ${ms('msPhone')}${g ? `, ИИ по кнопке ${ms('ms')}` : ''}`);
+  if (g) {
+    const failed = rows.filter((x) => x.failed).length;
+    console.log(`ИИ: токенов на входе ${g.counts.in}, на выходе ${g.counts.out}; ~${g.counts.usd.toFixed(3)} $ — ~${(g.counts.usd / Math.max(1, rows.length - failed)).toFixed(4)} $ за фото${failed ? `; не ответил: ${failed}` : ''}`);
+  }
   const emirates = g ? rows.filter((x) => x.both?.number && x.both.emirate && x.both.emirate !== x.want.emirate).length : 0;
   if (g) console.log(`Эмират с ИИ не как в карточке: ${emirates}`);
 

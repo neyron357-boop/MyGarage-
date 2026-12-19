@@ -184,7 +184,7 @@ const TTL = 365 * DAY;
  * other). The store lets go of every other answer at the server's start: a question asked anew (`name:1:` → `name:2:`) or gone (the
  * part search's `find:` and `catalog:` held 19 of the 20 MB, gone since v0.85) — kept no longer in the base and its daily copies.
  */
-export const CACHE_KEYS = ['vin:2:', 'receipt:9:', 'car:2:', 'vinphoto:1:', 'plate:1:', 'label:1:', 'shelf:1:', 'warranty:1:', 'oil:1:', 'wash:1:', 'request:6:', 'follow:1:', 'labour-price:1:', 'labour:2:', 'reply:2:', 'group:2:', 'client:1:', 'turn:1:', 'suppliers:2:', 'answer:2:', 'roles:3:', 'name:2:', 'story:1:', 'detail:1:'];
+export const CACHE_KEYS = ['vin:2:', 'receipt:9:', 'car:2:', 'vinphoto:1:', 'plate:1:', 'plate1:1:', 'label:1:', 'shelf:1:', 'warranty:1:', 'oil:1:', 'wash:1:', 'request:6:', 'follow:1:', 'labour-price:1:', 'labour:2:', 'reply:2:', 'group:2:', 'client:1:', 'turn:1:', 'suppliers:2:', 'answer:2:', 'roles:3:', 'name:2:', 'story:1:', 'detail:1:'];
 
 /*
  * The questions, ready-made («заготовки»): short, every word earning its tokens, the facts the app already knows put
@@ -1562,8 +1562,11 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
      * models, each on its own — the app takes it when they agree, or when one of them and the phone's own reading agree
      * (app/src/domain/platePick.ts). The photo whole (~1600 px: the plate a small part of it); kept a year by its bytes — only when
      * both models read it (one alone is asked again next time). The answer: the emirate, the code, the number — nothing else.
+     * v1.99.1 (the owner: «пускай приложение само без ИИ распознает, а ИИ оставить по кнопке… минимизировать расходы токенов»): the
+     * app asks only when the person taps «Проверить ИИ», and `one` — one of the two stronger models (the next one when it is busy;
+     * the light ones are not asked — on the garage's photos one read three codes wrong, sure), kept a year by the photo's bytes.
      */
-    async plate({ image } = {}) {
+    async plate({ image, one } = {}) {
       const pic = picOf(image);
       const hash = createHash('sha256').update(pic.data).digest('hex');
       const schema = {
@@ -1594,7 +1597,12 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
           model,
         };
       };
-      const ask1 = (models) => json(P.plate(), schema, { kind: 'plate', images: [pic], models, thinking: 'minimal', timeout: 30_000, maxOut: 1024 });
+      const ask1 = (models, hedge = 0) => json(P.plate(), schema, { kind: 'plate', images: [pic], models, thinking: 'minimal', timeout: 30_000, maxOut: 1024, hedge });
+      if (one)
+        return cached(`plate1:1:${hash}`, 'plate', async () => {
+          const r = clean(await ask1(PLATE_MODELS.slice(0, 2), hedgeMs));
+          return { reads: [r], by: r.model };
+        });
       try {
         return await cached(`plate:1:${hash}`, 'plate', async () => {
           // Two models, each asked alone (a busy one does not hand its question to the other — they must be two).

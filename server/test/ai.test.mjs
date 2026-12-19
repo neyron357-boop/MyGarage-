@@ -817,6 +817,30 @@ describe('audit 27/11: a message translated, a voice message written down — ne
     await assert.rejects(ai.plate({ image: { type: 'text/plain', data } }), /no picture/);
   });
 
+  it('v1.99.1: the plate by the button — one stronger model (the other when it is busy), never a light one; kept by the photo', async () => {
+    let busy = false;
+    const { f, seen } = fake([
+      [/gemini-3\.6-flash:/, () => (busy ? json({ error: { message: 'busy' } }, 503) : answer({ seen: true, emirate: 'DXB', code: 'K', number: '73846', unsure: [], confidence: 0.97 }))],
+      [/gemini-3\.8-flash:/, () => answer({ seen: true, emirate: 'DXB', code: 'K', number: '73846', unsure: [1], confidence: 0.8 })],
+      [/flash-lite:/, () => answer({ seen: true, emirate: 'DXB', code: 'X', number: '1', unsure: [], confidence: 1 })],
+    ]);
+    const put = [];
+    const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f, store: { aiCacheGet: () => undefined, aiCachePut: (k) => put.push(k) } });
+    const data = Buffer.alloc(2000, 5).toString('base64');
+    const r = await ai.plate({ image: { type: 'image/jpeg', data }, one: true });
+    assert.deepEqual(r.reads.map((x) => [x.model, x.code, x.number]), [['gemini-3.6-flash', 'K', '73846']]);
+    assert.equal(seen.length, 1);
+    assert.match(put[0], /^plate1:1:[0-9a-f]{64}$/);
+    // the same photo again — no question
+    await ai.plate({ image: { type: 'image/jpeg', data }, one: true });
+    assert.equal(seen.length, 1);
+    // the first busy — the second; the light ones are never asked
+    busy = true;
+    const two = await ai.plate({ image: { type: 'image/jpeg', data: Buffer.alloc(2000, 6).toString('base64') }, one: true });
+    assert.deepEqual(two.reads.map((x) => [x.model, x.unsure]), [['gemini-3.8-flash', [1]]]);
+    assert.ok(!seen.some((s) => /flash-lite/.test(s.url)));
+  });
+
   it('a supplier’s picture written down as lines; a customer’s payment proof — what is printed; neither kept', async () => {
     const { f, seen } = fake([
       [/generateContent/, (_u, init) => (/payment's proof/.test(JSON.parse(init.body).contents[0].parts[0].text)

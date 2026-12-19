@@ -8,8 +8,11 @@ import type { Emirate } from './types';
  * another plate): the phone alone 41 right (44 once trained on them — the code beside a short Dubai number is not DUBAI's D) — and of
  * the numbers it called sure, one in four wrong; the two models agreed on 108, right every time (a code no eye could see left out
  * once); they differed twice. So: two readers agreeing make a plate sure — the two models, or one of them and the phone; otherwise it
- * is shown to be checked (orange), the phone alone too. A plate with no code read is never sure of its code: every plate of the
- * emirates has one.
+ * is shown to be checked (orange). A plate with no code read is never sure of its code: every plate of the emirates has one.
+ * v1.99.1 (the owner, after trying it: «само приложение… справляется… в большинстве случаев правильно… пускай приложение само без ИИ
+ * распознает, а ИИ оставить по кнопке… минимизировать расходы токенов»): the phone alone is shown as sure as it says; the AI is asked
+ * only by «Проверить ИИ» — one of its stronger models (server `plate`, `one`): sure when the phone read the same, or when the model
+ * doubts no character of it and is sure of it (`ONE_SURE`; measured 19/12: one stronger model alone 109 of 111, never sure and wrong).
  */
 
 /** One model's reading (the server cleans it: digits, letters, an emirate's code). */
@@ -46,6 +49,9 @@ export interface PlateChoice {
 
 const EMIRATES: readonly string[] = ['DXB', 'AUH', 'SHJ', 'AJM', 'RAK', 'UAQ', 'FUJ'];
 
+/** How sure one model must say it is of its reading to be taken as sure alone (none of its characters doubted). */
+export const ONE_SURE = 0.9;
+
 /** The server's answer as readings (anything else — none). */
 export function aiPlateReads(answer: unknown): AiPlateRead[] {
   const reads = (answer as { reads?: unknown } | undefined)?.reads;
@@ -78,12 +84,11 @@ const surer = (a: AiPlateRead, b: AiPlateRead) => (a.unsure.length !== b.unsure.
 export function pickPlateRead(phone: PhonePlate | undefined, ai: AiPlateRead[] | undefined): PlateChoice | undefined {
   const reads = ai?.filter((r) => r.number) ?? [];
   const phoneNum = phone?.number ?? '';
-  // The AI not there (no server, no answer): the phone alone — to be checked, however sure it says it is (on the garage's photos one
-  // number in four it called sure was wrong, and its frames agree on the same mistake).
-  if (!ai) return phone && phoneNum ? { emirate: phone.emirate, code: phone.code, number: phoneNum, sure: false, codeSure: false, by: 'phone' } : undefined;
-  // The AI saw no plate of this car (the car far off, its plate cut off by the photo's edge, none on it): the phone's reading is kept
-  // only to be checked — and only one it was sure of (what it reads off a photo with no plate is a sticker's digits).
-  if (!reads.length) return phone?.sure && phoneNum.length >= 3 ? { emirate: phone.emirate, code: phone.code, number: phoneNum, sure: false, codeSure: false, by: 'phone' } : undefined;
+  // The AI not asked (v1.99.1: only by its button) or not there: the phone alone, as sure as it says — a code not read never sure.
+  if (!ai) return phone && phoneNum ? { emirate: phone.emirate, code: phone.code, number: phoneNum, sure: phone.sure, codeSure: phone.sure && phone.codeSure && !!phone.code, by: 'phone' } : undefined;
+  // The AI saw no plate of this car (the car far off, its plate cut off by the photo's edge, none on it): what the phone read stays —
+  // to be checked.
+  if (!reads.length) return phone && phoneNum ? { emirate: phone.emirate, code: phone.code, number: phoneNum, sure: false, codeSure: false, by: 'phone' } : undefined;
   const [a, b] = reads;
   const phoneSays = (r: AiPlateRead) => !!phoneNum && r.number === phoneNum;
   const phoneCode = (r: AiPlateRead) => !!r.code && !!phone?.code && r.code === phone.code && phoneSays(r);
@@ -110,7 +115,16 @@ export function pickPlateRead(phone: PhonePlate | undefined, ai: AiPlateRead[] |
     if (byPhone) return done(byPhone, true, phoneCode(byPhone), 'both');
     return done(surer(a, b), false, false, 'ai');
   }
-  // One model answered (the other busy or gone): sure only with the phone beside it.
-  if (phoneSays(a)) return done(a, true, phoneCode(a), 'both');
-  return done(a, false, false, 'ai');
+  // One model answered (v1.99.1: the button asks one): sure with the phone beside it — or alone, when it doubts none of the characters
+  // and is sure of them (its doubts: positions in code + number written together).
+  if (phoneSays(a)) return done(a, true, phoneCode(a) || selfSure(a).code, 'both');
+  const own = selfSure(a);
+  return done(a, own.number, own.code, 'ai');
+}
+
+/** One model's reading as sure as the model itself is: no character of the number (and of the code) doubted, said sure enough. */
+function selfSure(r: AiPlateRead): { number: boolean; code: boolean } {
+  const sure = r.confidence >= ONE_SURE;
+  const number = sure && !r.unsure.some((p) => p > r.code.length);
+  return { number, code: number && !!r.code && !r.unsure.some((p) => p <= r.code.length) };
 }

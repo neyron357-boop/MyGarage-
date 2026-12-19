@@ -42,6 +42,8 @@ import { carCheckOf, photoFill, sameMake, type PhotoCar, type VinSaid } from '..
 import { askCarCheck, CAR_PHOTO_WORK, carPhotoLater, colorFromPhoto, guessCar, takePhotoCar } from '../../services/carPhoto';
 import { AiMark, useAiWorking } from '../ai/Ai';
 import { aiTrust } from '../../services/aiTrust';
+import { aiOn } from '../../services/ai';
+import { notifications } from '@mantine/notifications';
 import { CarChoice } from '../ai/CarCheck';
 
 // v0.99 (audit П10): the emirate most of the garage's cars come from — kept here to be there at once; the last one typed
@@ -410,13 +412,31 @@ const ComplaintBlock = memo(function ComplaintBlock({ complaint, onChange, car }
 
 type ShotState = 'reading' | 'read' | 'check' | 'none';
 
+/** What the photo's badge says of a reading: read (green) only when sure of the code and the number. */
+const plateState = (found: PlateFound): ShotState => (found.sure && found.codeSure ? 'read' : 'check');
+
 /**
  * The car's photo (v0.28 — «＋» → «Фото номера», or the camera on the plate): the plate is read off it on the phone; while
  * it reads, a light runs over it; then the plate is ringed where it was read — green when the readings agreed, orange
  * when it is to be checked. A tap takes it again, a hold picks one from the phone's photos; × lets it go. It becomes the
  * car's main photo with the job.
  */
-function CarShot({ file, state, box, pick, onRemove }: { file: File; state: ShotState; box?: PlateFound['box']; pick: ReturnType<typeof usePhotoPick>; onRemove: () => void }) {
+function CarShot({
+  file,
+  state,
+  box,
+  pick,
+  onRemove,
+  ai,
+}: {
+  file: File;
+  state: ShotState;
+  box?: PlateFound['box'];
+  pick: ReturnType<typeof usePhotoPick>;
+  onRemove: () => void;
+  /** v1.99.1: «Проверить ИИ» — the garage's AI reads the plate only when asked. */
+  ai?: { busy: boolean; onAsk: () => void };
+}) {
   const { t } = useTranslation();
   // Made and let go by the same effect (an address made once and let go by a cleanup that runs twice would be dead).
   const [url, setUrl] = useState<string>();
@@ -438,6 +458,12 @@ function CarShot({ file, state, box, pick, onRemove }: { file: File; state: Shot
       <span className="car-shot-badge" data-state={state} role="status" aria-label={label} title={label}>
         {state === 'reading' ? <Loader size={14} color="white" /> : state === 'read' ? <IconCheck size={17} stroke={3} /> : state === 'check' ? <IconAlertTriangle size={16} stroke={2.4} /> : <IconCameraOff size={16} stroke={2.2} />}
       </span>
+      {ai && (
+        <button type="button" className="car-shot-ai glass" data-plate-ai={ai.busy ? 'busy' : 'idle'} disabled={ai.busy} onClick={ai.onAsk}>
+          <AiMark size={20} busy={ai.busy} />
+          <span>{t(ai.busy ? 'newOrder.plateAiBusy' : 'newOrder.plateAi')}</span>
+        </button>
+      )}
       <button type="button" className="car-shot-x glass" aria-label={t('newOrder.removePhoto')} onClick={onRemove}>
         <IconX size={18} stroke={2.2} />
       </button>
@@ -586,48 +612,74 @@ export function NewOrderPage() {
   const [read, setRead] = useState<{ state: ShotState; found?: PlateFound }>();
   const typed = useRef(false);
   const shoot = usePhotoPick((files) => files[0] && setShot({ file: files[0] }));
-  // v1.99 (the owner: «10 из 10… подключать AI-агента»): the phone's reading (or the camera's frames') goes in at once, the light
-  // still running over the photo while the garage's AI reads it too; then what they agree on (services/plateAi.ts) — put over the
-  // phone's reading unless something was typed meanwhile. A plate with no code read is to be checked (every plate has one).
+  // v1.99.1 (the owner, after trying v1.99: «само приложение… справляется… пускай приложение само без ИИ распознает, а ИИ оставить по
+  // кнопке»): the phone reads the plate alone (the camera's frames' plate is in at once); «Проверить ИИ» on the photo asks the garage's
+  // AI (services/plateAi.ts) — what it and the phone give together goes in, unless something was typed meanwhile. A plate with no code
+  // read is to be checked (every plate has one).
+  const phoneRead = useRef<PlateFound>();
+  const [plateAi, setPlateAi] = useState<'idle' | 'busy' | 'done'>('idle');
+  const shotNow = useRef(shot);
+  shotNow.current = shot;
+  const putPlate = useCallback((found: PlateFound) => setPlate((p) => ({ emirate: found.emirate ?? p.emirate, code: found.code, number: found.number })), [setPlate]);
   useEffect(() => {
+    phoneRead.current = undefined;
+    setPlateAi('idle');
     if (!shot) return setRead(undefined);
     let alive = true;
     typed.current = false;
-    const put = (found: PlateFound) => setPlate((p) => ({ emirate: found.emirate ?? p.emirate, code: found.code, number: found.number }));
-    const settled = (found: PlateFound) => (found.sure && found.codeSure ? 'read' : 'check');
-    // The phone's reading put in while the AI was asked: taken out again if the AI saw no plate (a sticker's digits).
-    let early = false;
     if (shot.plate) {
-      const found = shot.plate;
-      setRead({ state: 'reading', found });
-      put(found);
+      setRead({ state: 'reading', found: shot.plate });
+      putPlate(shot.plate);
     } else setRead({ state: 'reading' });
     void import('../../services/plateAi')
-      .then(({ readCarPlate }) =>
-        readCarPlate(shot.file, {
-          held: shot.plate,
-          onPhone: (found) => {
-            // The phone's own reading while the AI is asked: in the fields at once (the frames' plate is in already).
-            if (!alive || shot.plate || !found) return;
-            setRead({ state: 'reading', found });
-            if (!typed.current) (put(found), (early = true));
-          },
-        }),
-      )
+      .then(({ readPhonePlate }) => readPhonePlate(shot.file, shot.plate))
       .then((found) => {
         if (!alive) return;
-        setRead({ state: !found ? 'none' : settled(found), found });
-        if (found && !typed.current) {
-          put(found);
+        phoneRead.current = found;
+        setRead({ state: !found ? 'none' : plateState(found), found });
+        if (found && !typed.current && !shot.plate) {
+          putPlate(found);
           haptic(found.sure && found.codeSure ? 'success' : 'warning');
-        } else if (!found && early && !typed.current) setPlate((p) => ({ ...p, code: '', number: '' }));
+        }
       })
-      // (the reader not loaded — no network for its part of the app): what is in, to be checked — the phone alone is never sure.
+      // (the reader not loaded — no network for its part of the app): what is in, to be checked.
       .catch(() => alive && setRead((r) => (r?.found ? { state: 'check', found: { ...r.found, sure: false, codeSure: false } } : { state: 'none' })));
     return () => {
       alive = false;
     };
-  }, [shot, setPlate]);
+  }, [shot, putPlate]);
+  const askPlateAi = useCallback(async () => {
+    const asked = shot;
+    if (!asked || plateAi === 'busy') return;
+    haptic('light');
+    const before = read;
+    typed.current = false;
+    setPlateAi('busy');
+    setRead((r) => ({ state: 'reading', found: r?.found }));
+    try {
+      const { checkPlateByAi } = await import('../../services/plateAi');
+      const said = await checkPlateByAi(asked.file, phoneRead.current);
+      if (shotNow.current !== asked) return;
+      if (!said) {
+        setPlateAi('idle');
+        setRead(before);
+        notifications.show({ message: t('newOrder.plateAiNone'), autoClose: 2500 });
+        return;
+      }
+      setPlateAi('done');
+      const found = said.found;
+      setRead({ state: !found ? 'none' : plateState(found), found });
+      if (found && !typed.current) {
+        putPlate(found);
+        haptic(found.sure && found.codeSure ? 'success' : 'warning');
+      }
+    } catch {
+      if (shotNow.current !== asked) return;
+      setPlateAi('idle');
+      setRead(before);
+      notifications.show({ message: t('newOrder.plateAiNone'), autoClose: 2500 });
+    }
+  }, [shot, plateAi, read, putPlate, t]);
   const typePlate = useCallback(
     (p: Plate) => {
       typed.current = true;
@@ -895,7 +947,16 @@ export function NewOrderPage() {
                 </button>
               )}
               <div className="group-title">{t('newOrder.vehicle')}</div>
-              {shot && <CarShot file={shot.file} state={read?.state ?? 'reading'} box={fromPhoto?.box} pick={shoot} onRemove={() => setShot(undefined)} />}
+              {shot && (
+                <CarShot
+                  file={shot.file}
+                  state={read?.state ?? 'reading'}
+                  box={fromPhoto?.box}
+                  pick={shoot}
+                  onRemove={() => setShot(undefined)}
+                  ai={aiOn() && plateAi !== 'done' && (plateAi === 'busy' || (read && read.state !== 'reading')) ? { busy: plateAi === 'busy', onAsk: () => void askPlateAi() } : undefined}
+                />
+              )}
               {picked ? (
                 <Box className="surface rise-enter" p="md">
                   <Group justify="space-between" wrap="nowrap" gap="sm">

@@ -28,17 +28,26 @@ describe('pickPlateRead (v1.99)', () => {
     expect(pickPlateRead(phone('E', '1'), [read('14', '61820', { unsure: [5] }), read('14', '61850')])).toMatchObject({ number: '61850', sure: false, codeSure: false, by: 'ai' });
   });
 
-  it('one model alone — sure only with the phone beside it', () => {
+  it('one model (v1.99.1: the button asks one) — sure with the phone beside it, or alone when it doubts nothing and is sure', () => {
     expect(pickPlateRead(phone('T', '83605'), [read('T', '83605')])).toMatchObject({ sure: true, codeSure: true, by: 'both' });
-    expect(pickPlateRead(phone('D', '47219'), [read('Z', '47219')])).toMatchObject({ code: 'Z', sure: true, codeSure: false, by: 'both' });
-    expect(pickPlateRead(phone('', '21907'), [read('16', '86043', { emirate: 'AUH' })])).toMatchObject({ number: '86043', sure: false, by: 'ai' });
+    // the phone took another code: the model's, sure of itself
+    expect(pickPlateRead(phone('D', '47219'), [read('Z', '47219')])).toMatchObject({ code: 'Z', sure: true, codeSure: true, by: 'both' });
+    expect(pickPlateRead(phone('D', '47219'), [read('Z', '47219', { unsure: [1] })])).toMatchObject({ code: 'Z', sure: true, codeSure: false, by: 'both' });
+    // another number than the phone's: the model's — sure only as sure as the model is
+    expect(pickPlateRead(phone('', '21907'), [read('16', '86043', { emirate: 'AUH' })])).toMatchObject({ number: '86043', sure: true, codeSure: true, by: 'ai' });
+    expect(pickPlateRead(phone('', '21907'), [read('16', '86043', { unsure: [5] })])).toMatchObject({ number: '86043', sure: false, codeSure: false, by: 'ai' });
+    expect(pickPlateRead(undefined, [read('16', '86043', { unsure: [2] })])).toMatchObject({ sure: true, codeSure: false });
+    expect(pickPlateRead(undefined, [read('16', '86043', { confidence: 0.6 })])).toMatchObject({ sure: false, codeSure: false });
+    expect(pickPlateRead(undefined, [read('', '86043')])).toMatchObject({ sure: true, codeSure: false });
   });
 
-  it('no AI — the phone’s reading, to be checked; the AI saw no plate — only a sure phone reading, to be checked', () => {
-    expect(pickPlateRead(phone('V', '30572'), undefined)).toEqual({ emirate: undefined, code: 'V', number: '30572', sure: false, codeSure: false, by: 'phone' });
+  it('no AI (v1.99.1: asked only by its button) — the phone as sure as it says; the AI saw no plate — what the phone read, to be checked', () => {
+    expect(pickPlateRead(phone('V', '30572'), undefined)).toEqual({ emirate: undefined, code: 'V', number: '30572', sure: true, codeSure: true, by: 'phone' });
+    expect(pickPlateRead(phone('', '30572'), undefined)).toMatchObject({ sure: true, codeSure: false });
     expect(pickPlateRead(phone('', '4', false, false), undefined)).toMatchObject({ sure: false, codeSure: false });
     expect(pickPlateRead(undefined, undefined)).toBeUndefined();
-    expect(pickPlateRead(phone('CI', '2', false, false), [])).toBeUndefined();
+    expect(pickPlateRead(phone('CI', '2', false, false), [])).toMatchObject({ number: '2', sure: false, codeSure: false, by: 'phone' });
+    expect(pickPlateRead(undefined, [])).toBeUndefined();
     expect(pickPlateRead(phone('B', '71946'), [])).toMatchObject({ number: '71946', sure: false, codeSure: false, by: 'phone' });
   });
 
