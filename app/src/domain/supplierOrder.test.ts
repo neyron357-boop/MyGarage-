@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bestOffer, buyable, supplierOrderText } from './supplierOrder';
+import { bestOffer, buyable, orderKind, supplierOrderText } from './supplierOrder';
 
 describe('the order to a supplier (audit 27/11)', () => {
   it('the car, each part as offered with its price, when it is collected — in English', () => {
@@ -9,6 +9,24 @@ describe('the order to a supplier (audit 27/11)', () => {
     ], { by: 'pickup', at: 'today at 16:00' });
     expect(text).toBe('*Toyota Camry 2018* · VIN JTNB11HK103456789\n\nPlease keep for us:\n1. FRONT BRAKE PADS (original) — 180.00 AED\n2. OIL FILTER (copy TRW) × 2\n\nWe will collect today at 16:00.\nThank you!');
     expect(supplierOrderText({ title: 'Nissan Patrol' }, [{ name: 'BATTERY', qty: 1 }], { by: 'deliver' })).toContain('Please deliver to the garage.');
+  });
+});
+
+describe('the kind said in the order (v1.98, note #88)', () => {
+  it('the line’s description first — GENUINE is «original», whatever the offer guessed', () => {
+    expect(orderKind({ detail: 'GENUINE' }, { kind: 'aftermarket', unsure: true })).toBe('oem');
+    expect(orderKind({ detail: 'AFTERMARKET · WARRANTY 3 MONTHS' }, { kind: 'oem' })).toBe('aftermarket');
+    expect(orderKind({ detail: 'USED' })).toBe('used');
+  });
+  it('no description: the kind the supplier said; one nobody said — none', () => {
+    expect(orderKind({}, { kind: 'oem' })).toBe('oem');
+    expect(orderKind({ detail: 'LEFT SIDE' }, { kind: 'used' })).toBe('used');
+    expect(orderKind({}, { kind: 'aftermarket', unsure: true })).toBeUndefined();
+    expect(orderKind({})).toBeUndefined();
+  });
+  it('the order of the screenshot: «(original)», not «(copy)»', () => {
+    const kind = orderKind({ detail: 'GENUINE' }, { kind: 'aftermarket', unsure: true });
+    expect(supplierOrderText({ title: 'Mazda CX-9 2015' }, [{ name: 'FRONT RIGHT WHEEL BEARING', qty: 1, kind, costFils: 30000 }], { by: 'deliver' })).toContain('1. FRONT RIGHT WHEEL BEARING (original) — 300.00 AED');
   });
 });
 

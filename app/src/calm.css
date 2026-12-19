@@ -3516,6 +3516,16 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
   font-size: 13px;
   line-height: 1.2;
 }
+/* v1.98 (note #87): the history of purchases — where it is from (the invoice, the job) under the date, on its own line; how many
+   times bought so, after the supplier's name */
+.offers-date .offers-sub {
+  display: block;
+}
+.offers-times {
+  color: var(--app-label-2);
+  font-size: 13px;
+  font-weight: 500;
+}
 @media (max-width: 420px) {
   .offers-row {
     grid-template-columns: 30px minmax(0, 1.15fr) minmax(0, 1fr) auto 52px 26px;

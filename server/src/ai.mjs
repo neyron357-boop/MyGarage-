@@ -177,7 +177,7 @@ const TTL = 365 * DAY;
  * other). The store lets go of every other answer at the server's start: a question asked anew (`name:1:` → `name:2:`) or gone (the
  * part search's `find:` and `catalog:` held 19 of the 20 MB, gone since v0.85) — kept no longer in the base and its daily copies.
  */
-export const CACHE_KEYS = ['vin:2:', 'receipt:9:', 'car:2:', 'vinphoto:1:', 'label:1:', 'shelf:1:', 'warranty:1:', 'oil:1:', 'wash:1:', 'request:5:', 'follow:1:', 'labour-price:1:', 'labour:2:', 'reply:2:', 'group:2:', 'client:1:', 'turn:1:', 'suppliers:2:', 'answer:2:', 'roles:3:', 'name:2:', 'story:1:', 'detail:1:'];
+export const CACHE_KEYS = ['vin:2:', 'receipt:9:', 'car:2:', 'vinphoto:1:', 'label:1:', 'shelf:1:', 'warranty:1:', 'oil:1:', 'wash:1:', 'request:6:', 'follow:1:', 'labour-price:1:', 'labour:2:', 'reply:2:', 'group:2:', 'client:1:', 'turn:1:', 'suppliers:2:', 'answer:2:', 'roles:3:', 'name:2:', 'story:1:', 'detail:1:'];
 
 /*
  * The questions, ready-made («заготовки»): short, every word earning its tokens, the facts the app already knows put
@@ -276,7 +276,7 @@ Give make, model (the name it is sold under), year, engine (litres and cylinders
   request: (texts, pictures, sent, boss, manual) =>
     `WhatsApp messages to a car repair garage in the UAE, oldest first ("[photo N]" — picture N, attached below; "[photo]" — a picture not attached; "[voice]" — a voice message written down; "[fwd]" — passed on from someone else)${sent ? `; the last one was sent ${sent} (Dubai time)` : ''}${boss ? ". They come from the garage's owner: he passes on his customers' cars — their registration cards (mulkiya) and what each needs" : ''}:
 ${texts.map((t) => `- "${t.slice(0, 400)}"`).join('\n')}
-${manual ? `The garage's manager picked picture 1 and asked to make a car's job of it: it IS a request (isRequest true) — read the car off the pictures above all: its registration card (mulkiya, front or back: "Veh. Type" make and model, "Model" the year, "Chassis No." the VIN, the plate on the front), a VIN plate or sticker, the car itself with its plate. A car with no words about its work is a car all the same — items [], complaint "".\n` : ''}isRequest: someone asks the garage to repair, service, fit or price parts or work on a car, or books a car in for a visit (not a supplier offering parts, not small talk). cars: one entry for each car the messages ask about, in the order they come (several cars — several entries; the words and pictures about a car go with it, a registration card usually just before or after them). For each car: make, model, year (0 if not said or printed); plate as written or as printed on its registration card — emirate (DXB, AUH, SHJ, AJM, UAQ, RAK, FUJ or ""), code (the letters or digits before the number), number — "" for what is not seen, never a guessed character; vin — the 17 characters as printed on its card or its VIN plate or written, else ""; cards — the numbers of the pictures that are this car's registration card, front first (none — []); vins — the numbers of the pictures of this car's VIN plate or sticker (not its card; none — []); owner — the owner's name as written in the messages, not off the card ("" if not said); phone — the owner's phone number if written ("" if not); items — each part or work asked, as an English invoice line ("ENGINE MOUNT", "FRONT BRAKE PADS", "AC SERVICE"), kind "part" or "work", both: true when they ask the price of the original and of a copy (duplicate, aftermarket); none for a booking or a complaint that names no part or work; complaint — what is wrong with this car or asked about it, in clear English as a garage writes it on the job card: every point said, one short sentence per line, nothing added ("" if nothing is said); when — the day and time this car is booked to come, only if the messages say it ("tomorrow 10am", "on Monday", "today at 5", "5/12 at 4pm") — date "YYYY-MM-DD", time "HH:MM" in 24 h ("" if no time is said), both "" when no visit is booked. confidence 0..1 that it is a request. Only what the messages and the pictures show. ${DATA}`,
+${manual ? `The garage's manager picked picture 1 and asked to make a car's job of it: it IS a request (isRequest true) — read the car off the pictures above all: its registration card (mulkiya, front or back: "Veh. Type" make and model, "Model" the year, "Chassis No." the VIN, the plate on the front), a VIN plate or sticker, the car itself with its plate. A car with no words about its work is a car all the same — items [], complaint "".\n` : ''}isRequest: someone asks the garage to repair, service, fit or price parts or work on a car, or books a car in for a visit (not a supplier offering parts, not small talk). cars: one entry for each car the messages ask about, in the order they come (several cars — several entries; the words and pictures about a car go with it, a registration card usually just before or after them). For each car: make, model, year (0 if not said or printed); plate as written or as printed on its registration card — emirate (DXB, AUH, SHJ, AJM, UAQ, RAK, FUJ or ""), code (the letters or digits before the number), number — "" for what is not seen, never a guessed character; vin — the 17 characters as printed on its card or its VIN plate or written, else ""; cards — the numbers of the pictures that are this car's registration card, front first (none — []); vins — the numbers of the pictures of this car's VIN plate or sticker (not its card; none — []); owner — the owner's name as written in the messages; when they do not name the owner and one of the pictures is this car's registration card, the owner's name as printed on its front ("Owner" — a person or a company, in its Latin letters as printed, every word; never a guessed or half-read name) ("" if neither); ownerBy — "said" (the messages), "card" (printed on the card) or ""; phone — the owner's phone number if written ("" if not); items — each part or work asked, as an English invoice line ("ENGINE MOUNT", "FRONT BRAKE PADS", "AC SERVICE"), kind "part" or "work", both: true when they ask the price of the original and of a copy (duplicate, aftermarket); none for a booking or a complaint that names no part or work; complaint — what is wrong with this car or asked about it, in clear English as a garage writes it on the job card: every point said, one short sentence per line, nothing added ("" if nothing is said); when — the day and time this car is booked to come, only if the messages say it ("tomorrow 10am", "on Monday", "today at 5", "5/12 at 4pm") — date "YYYY-MM-DD", time "HH:MM" in 24 h ("" if no time is said), both "" when no visit is booked. confidence 0..1 that it is a request. Only what the messages and the pictures show. ${DATA}`,
   name: (name, car) =>
     `A line of a car repair job typed at a UAE garage${car ? ` for a ${car}` : ''}: "${name}" — a spare part, a service or work. It may have typos; it may be English, Russian, or Russian in Latin letters.
 fixed: the same words in the same order and language, only spelling put right (keep numbers, sizes, front/rear/left/right); english: the usual English invoice name (e.g. "FRONT BRAKE PADS", "WHEEL ALIGNMENT"); isPart: is it a car part, service or work item; kind: "part" (a spare part, fluid or material that is bought — "CHECK VALVE", "SERVICE KIT", "ENGINE OIL"), "labour" (the labour charge itself), "service" (work done on the car — repair, replacement, fitting, alignment, wash, AC service, towing); kindSure 0..1 for kind; confidence 0..1 for fixed.`,
@@ -429,31 +429,37 @@ What do they say about the estimate? kind: "all" — they agree to all of it; "n
   // M had answered «will finish today once we received parts», the AI wrote «Inshalah today finish» — his own words again): it reads
   // the chat and the facts first (where things stand, what waits for him, what he said already, what is new since) and says whether a
   // message is needed at all; then writes only what adds something.
-  mine: ({ portrait, kind, who, facts, talk, own, others, avoid, now, last = '', force = false, ui = 'ru' }) => {
+  // v1.98 (the owner's note #94: «часто предлагает ответы не под контексту и очень не логичные… логичнее по контексту и умнее»; his
+  // example: the boss forwarded a car's registration card — the AI read «[photo]» and wrote «Ok» + «And labour for gmc how much ?», a
+  // job off the board nobody spoke of): it sees their photos («Photo p1»), what is forwarded and what a message answers, which job the
+  // app made from this chat; it stays on what the talk is about (the board is there to answer, not a topic to start); the examples
+  // are his manner, never their content.
+  mine: ({ portrait, kind, who, facts, talk, own, others, avoid, now, last = '', force = false, ui = 'ru', photos = 0 }) => {
     const pair = (p) => [...p.theirs.map((w) => `T: ${w}`), ...p.mine.map((w) => `M: ${w}`)].join('\n');
     return `You are not an assistant. You are "M" — the manager of a small car repair garage in Dubai: you decide what he sends next in this WhatsApp chat, and write it exactly as he types it himself on his phone. The person you write to must not feel any difference from him.
 ${portrait ? `\nWHO HE IS AND HOW HE WRITES (learnt from thousands of his own messages):\n${portrait}\n` : ''}
-${own.length ? `HIS EARLIER ANSWERS IN THIS SAME CHAT ("T:" them, "M:" him; each line "M:" is one separate message he sent):\n${own.map(pair).join('\n---\n')}\n` : ''}
+${own.length || others.length ? 'The examples below show HOW he writes — his length, his words, his language, his manner with such a person — never WHAT to write now: their cars, parts, prices and questions belong to those talks, not to this one.\n' : ''}${own.length ? `HIS EARLIER ANSWERS IN THIS SAME CHAT ("T:" them, "M:" him; each line "M:" is one separate message he sent):\n${own.map(pair).join('\n---\n')}\n` : ''}
 ${others.length ? `HIS ANSWERS IN OTHER CHATS LIKE THIS ONE (real, as he sent them):\n${others.map(pair).join('\n---\n')}\n` : ''}
 THIS CHAT: ${kind || 'a chat'}${who ? ` — ${who}` : ''}.
-${facts.length ? `WHAT THE GARAGE KNOWS NOW (FACTS, with their times — the only source of any price, time, date, number or state; a fact marked "inside the garage" is for your understanding only: never tell it, quote it or say who said it):\n${facts.map((f) => `- ${f}`).join('\n')}\n` : 'FACTS: none given.\n'}
-THE CHAT NOW, oldest first (day/month hour:minute in Dubai; "T" them, "M" him). Now it is ${now}:
+${facts.length ? `WHAT THE GARAGE KNOWS NOW (FACTS, with their times — the only source of any price, time, date, number or state; a fact marked "inside the garage" is for your understanding only: never tell it, quote it or say who said it; a job "made by the app from this chat" is the car these messages are about — the app has registered it already, M does not ask for what it holds):\n${facts.map((f) => `- ${f}`).join('\n')}\n` : 'FACTS: none given.\n'}
+THE CHAT NOW, oldest first (day/month hour:minute in Dubai; "T" them, "M" him; "[fwd]" — passed on by them from someone else (a customer's words, a car's papers), not their own words; "(↪ …)" — the message it answers${photos ? `; "[photo p1]" — their photo, attached below as "Photo p1": look at it — a car's registration card (mulkiya) they pass on is a car for the garage (its make, model, plate); otherwise a part, a car, a damage, a paper` : ''}). Now it is ${now}:
 ${talk.join('\n')}
 ${last ? `(${last})\n` : ''}
-FIRST UNDERSTAND, THEN WRITE. Read the whole chat and the FACTS before anything:
-- situation: in one or two sentences — who they are to the garage, what they want, where things really stand (their car's job, its state, what happened and when).
+FIRST UNDERSTAND, THEN WRITE. Read the whole chat${photos ? ', its photos' : ''} and the FACTS before anything:
+- situation: in one or two sentences — who they are to the garage, what THIS talk is about now (its last messages: what they sent or asked), where things really stand (their car's job, its state, what happened and when).
 - waiting: what of theirs still waits for M — a question, a request, news to answer ("" when M has already answered all of it).
-- need: "reply" — something of theirs waits for M; "follow" — M has answered, but there is something NEW to tell them now: a FACT newer than his last message (a part came, the work is done, the car is ready, the invoice is out, money is due) or a time he promised has come; "none" — M already said what there is to say and nothing new happened since: any message now would only repeat him.
+- need: "reply" — something of theirs waits for M (a question, a request, a car or papers they sent); "follow" — M has answered, but there is something NEW to tell them about what this talk is about (their car, the job made from their messages, what they asked): a FACT newer than his last message (a part came, the work is done, the car is ready, the invoice is out, money is due) or a time he promised has come — a job nobody in this talk spoke of is no news for it; "none" — M already said what there is to say and nothing new happened since: any message now would only repeat him.
 - why: when need is "none" — 4 to 12 words for M in ${ui === 'en' ? 'English' : 'Russian'}: what he already said, what is awaited now; otherwise "".
 - variants: ${force ? 'M asks for a message now even so: the best short one he could send (a follow-up with what is new, or a short question) — never a repeat of what he said' : 'when need is "reply" or "follow"'}: 2 or 3 different replies he could send, the most likely first${force ? '' : '; when need is "none" — []'}.
 Rules for the replies:
 0. Never repeat or re-word what M already said in this chat — above all his last messages: every reply adds something (an answer, a new fact, a question). Answer what waits from the FACTS: the car's real state and what happened when — not a guess.
-1. His manner exactly, as the examples show it for this kind of person and this language: the same length (usually a few words), the same words and greetings, his spelling and his small mistakes, his capital letters and punctuation (no full stop at the end where he puts none; "?" the way he writes it). Never longer, more polite, more formal or more correct than he is; no phrases he never uses ("Thank you for reaching out", "Kindly", "I hope", "Dear", "Regards"); no emoji unless he uses them in such a chat.
-2. The language he uses with this person (his earlier answers in this chat); none — the language of their last message. Tajik — the spoken kind in Cyrillic, as he writes it.
-3. Separate messages the way he splits them: 1–3 short messages, each a separate string.
-4. Only what the FACTS or the chat say is true: never state a reason, a state, what someone did or will do, a price, a time, a day, a diagnosis, a result or a promise they do not hold — no story to fill a gap. A number (a price, an amount, a time, a plate) only when the FACTS or the chat hold it. What they do not answer — the short reply he gives when he does not know yet (he will check, he asks the mechanic or the owner) or a short question back; never guess.
-5. Money he does not decide (a discount, a payment link, a credit): the way he answers it in the examples.
-6. The variants differ in what they say or how much they say, not only in words.${avoid.length ? `\n7. Not these again (shown already): ${avoid.map((a) => `«${a}»`).join('; ')}` : ''}
+1. Stay on what this talk is about now: answer what waits, the newest first. Never bring up a car, a job, a price or a question nobody in this talk raised — the FACTS are there to answer them, not topics to start; never two subjects in one reply.
+2. His manner exactly, as the examples show it for this kind of person and this language: the same length (usually a few words), the same words and greetings, his spelling and his small mistakes, his capital letters and punctuation (no full stop at the end where he puts none; "?" the way he writes it). Never longer, more polite, more formal or more correct than he is; no phrases he never uses ("Thank you for reaching out", "Kindly", "I hope", "Dear", "Regards"); no emoji unless he uses them in such a chat.
+3. The language he uses with this person (his earlier answers in this chat); none — the language of their last message. Tajik — the spoken kind in Cyrillic, as he writes it.
+4. Separate messages the way he splits them: 1–3 short messages about one thing, each a separate string.
+5. Only what the FACTS or the chat say is true: never state a reason, a state, what someone did or will do, a price, a time, a day, a diagnosis, a result or a promise they do not hold — no story to fill a gap. A number (a price, an amount, a time, a plate) only when the FACTS or the chat hold it. What they do not answer — the short reply he gives when he does not know yet (he will check, he asks the mechanic or the owner) or a short question back; never guess.
+6. Money he does not decide (a discount, a payment link, a credit): the way he answers it in the examples.
+7. The variants differ in what they say or how much they say, not only in words — each one a whole, sensible reply on its own.${avoid.length ? `\n8. Not these again (shown already): ${avoid.map((a) => `«${a}»`).join('; ')}` : ''}
 "lang": the replies' language (ISO 639-1). ${DATA}`;
   },
   // v1.47 (the owner: «при подборе поставщика для заявок… сделать сверхумный подбор используя ИИ мастерской, самыми первыми
@@ -1717,7 +1723,8 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
       const when = Number.isFinite(at) && at > 1e12 ? dubaiMoment(at) : '';
       const hash = createHash('sha256').update(JSON.stringify(list)).update(pic.map((p) => p.data).join('|')).update(when).update(boss ? 'boss' : '').update(manual ? 'manual' : '').digest('hex');
       // (v1.78: the VIN plate's pictures, the manager's own pick — the answers of the question before are not given back)
-      return cached(`request:5:${hash}`, 'request', async () => {
+      // (v1.98, note #93: the owner's name off the card too — the answers of the question before are not given back)
+      return cached(`request:6:${hash}`, 'request', async () => {
         const item = { type: 'object', properties: { name: { type: 'string' }, kind: { type: 'string', enum: ['part', 'work'] }, both: { type: 'boolean' } }, required: ['name', 'kind'] };
         const plate = { type: 'object', properties: { emirate: { type: 'string' }, code: { type: 'string' }, number: { type: 'string' } }, required: ['emirate', 'code', 'number'] };
         const day = { type: 'object', properties: { date: { type: 'string' }, time: { type: 'string' } }, required: ['date', 'time'] };
@@ -1732,6 +1739,7 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
             cards: { type: 'array', items: { type: 'integer' } },
             vins: { type: 'array', items: { type: 'integer' } },
             owner: { type: 'string' },
+            ownerBy: { type: 'string', enum: ['said', 'card', ''] },
             phone: { type: 'string' },
             items: { type: 'array', items: item },
             complaint: { type: 'string' },
@@ -2365,12 +2373,18 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
      * it), the facts and the talk in; 2–3 variants of 1–3 messages out. The strong model (his manner is in the details), a little
      * thinking. Not kept past a few hours (the chat's words never are); the server drops a message with a number not given.
      */
-    async mine({ portrait = '', kind = '', who = '', facts = [], talk = [], own = [], others = [], avoid = [], now: at = '', last = '', force = false, ui = 'ru' } = {}) {
+    async mine({ portrait = '', kind = '', who = '', facts = [], talk = [], own = [], others = [], avoid = [], now: at = '', last = '', force = false, ui = 'ru', photos = [] } = {}) {
       const tk = (Array.isArray(talk) ? talk : []).slice(-50).map((x) => String(x).slice(0, 520)).filter(Boolean);
       if (!tk.length) throw httpError(400, 'nothing to answer');
       const ps = (list) => (Array.isArray(list) ? list : []).filter((p) => Array.isArray(p?.theirs) && Array.isArray(p?.mine) && p.mine.length).slice(0, 40);
-      const q = { portrait: String(portrait).slice(0, 12_000), kind: String(kind).slice(0, 40), who: String(who).slice(0, 80), facts: (Array.isArray(facts) ? facts : []).slice(0, 60).map(String), talk: tk, own: ps(own), others: ps(others), avoid: (Array.isArray(avoid) ? avoid : []).slice(0, 6).map(String), now: String(at).slice(0, 20), last: String(last).slice(0, 160), force: !!force, ui: ui === 'en' ? 'en' : 'ru' };
-      return briefly(`mine:2:${hashOf(JSON.stringify(q))}`, 'mine', async () => {
+      // v1.98 (note #94): their newest photos (three at most, as myReply.mjs picked them), each under its label — at low resolution
+      // (~280 tokens a photo: enough to see a registration card, a part, a car)
+      const pics = (Array.isArray(photos) ? photos : [])
+        .filter((p) => /^p\d$/.test(String(p?.label ?? '')) && /^image\/(jpeg|png|webp)$/.test(String(p?.type ?? '')) && typeof p?.data === 'string' && p.data.length > 100 && p.data.length < 3_100_000)
+        .slice(0, 3)
+        .map((p) => ({ label: p.label, type: p.type, data: p.data }));
+      const q = { portrait: String(portrait).slice(0, 12_000), kind: String(kind).slice(0, 40), who: String(who).slice(0, 80), facts: (Array.isArray(facts) ? facts : []).slice(0, 60).map(String), talk: tk, own: ps(own), others: ps(others), avoid: (Array.isArray(avoid) ? avoid : []).slice(0, 6).map(String), now: String(at).slice(0, 20), last: String(last).slice(0, 160), force: !!force, ui: ui === 'en' ? 'en' : 'ru', photos: pics.length };
+      return briefly(`mine:3:${hashOf(JSON.stringify({ ...q, seen: pics.map((p) => `${p.label}:${hashOf(p.data)}`) }))}`, 'mine', async () => {
         const schema = {
           type: 'object',
           properties: {
@@ -2385,7 +2399,7 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
         };
         // v1.80 (note #60: «максимально умным»): the strong models only, thinking more (both take «medium», 15/12); the second one
         // asked beside only when the first is slow.
-        const { value, model } = await json(P.mine(q), schema, { kind: 'mine', models: STRONG_EARS, thinking: 'medium', timeout: 60_000, maxOut: 4096, hedge: hedgeMs * 3 });
+        const { value, model } = await json(P.mine(q), schema, { kind: 'mine', models: STRONG_EARS, thinking: 'medium', timeout: 60_000, maxOut: 4096, hedge: hedgeMs * 3, ...(pics.length ? { images: pics, media: 'low' } : {}) });
         const need = ['reply', 'follow', 'none'].includes(value.need) ? value.need : 'reply';
         const variants = (Array.isArray(value.variants) ? value.variants : [])
           .map((v) => ({ messages: (Array.isArray(v?.messages) ? v.messages : []).map((m) => String(m ?? '').replace(/\*\*/g, '').trim().slice(0, 700)).filter(Boolean).slice(0, 4) }))

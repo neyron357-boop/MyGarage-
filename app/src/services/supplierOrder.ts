@@ -1,7 +1,7 @@
 import { db, uid } from '../db/db';
 import { itemTitle } from '../domain/items';
 import { garageSigner } from '../domain/signature';
-import { supplierOrderText, type Collect, type OrderLine } from '../domain/supplierOrder';
+import { orderKind, supplierOrderText, type Collect, type OrderLine } from '../domain/supplierOrder';
 import type { Order, OrderItem, PartAsk, PartOffer, Supplier } from '../domain/types';
 import { waDigits } from '../domain/whatsapp';
 import { AppError } from './errors';
@@ -65,7 +65,8 @@ export async function orderFromSupplier(orderId: string, supplierId: string, pic
   if (!phone) throw new AppError('wa.err.noSupplierNumber');
   const lines: OrderLine[] = items.map((i) => {
     const o = offerOf(i);
-    return { name: itemTitle(i, 'en'), qty: i.qty, kind: o?.kind, brand: o?.brand, costFils: o?.costFils };
+    // v1.98 (note #88): the kind as the line's description says it, else as the supplier said it — never the app's guess
+    return { name: itemTitle(i, 'en'), qty: i.qty, kind: orderKind(i, o), brand: o?.brand ?? (i.brand?.trim() || undefined), costFils: o?.costFils };
   });
   const title = [vehicle?.make, vehicle?.model, vehicle?.year].filter(Boolean).join(' ');
   const text = supplierOrderText({ title, vin: vehicle?.vin }, lines, collect, garageSigner(await getSettings()));

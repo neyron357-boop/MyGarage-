@@ -1,5 +1,5 @@
 import { Loader } from '@mantine/core';
-import { IconChevronLeft, IconChevronRight, IconDownload, IconPhotoOff, IconRotate, IconShare2, IconX } from '@tabler/icons-react';
+import { IconChevronLeft, IconChevronRight, IconDownload, IconMinus, IconPhotoOff, IconPlus, IconRotate, IconShare2, IconX } from '@tabler/icons-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -155,6 +155,10 @@ type Pt = { x: number; y: number };
 type View = { scale: number; x: number; y: number };
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 const SLIDE_MS = 220;
+/** How close a photo comes (v1.98: an invoice's small print on a PC — six times its fitted size). */
+const MAX_ZOOM = 6;
+/** One step of «＋» / «−» and of the keys. */
+const ZOOM_STEP = 1.25;
 
 /**
  * Full-screen photo viewer, like the phone's gallery: swipe between photos, pinch or double-tap to
@@ -216,6 +220,11 @@ export function PhotoViewer({
   const gesture = useRef<{ start: Pt; view: View; pinch?: { d: number; mid: Pt }; axis?: 'x' | 'y'; moved: boolean; t: number } | null>(null);
   const lastTap = useRef(0);
   const busy = useRef(false);
+  // v1.98 (the owner's note #92, a PC: «добавить способ увеличить изображения»): the wheel (and a touchpad's pinch) brings the photo
+  // closer where the mouse is, «− 100 % ＋» under it, the keys + − 0; dragged when closer. While the wheel turns — no easing.
+  const desk = document.documentElement.classList.contains('desk');
+  const [wheeling, setWheeling] = useState(false);
+  const wheelEnd = useRef(0);
 
   // Page underneath stays put; Back and Escape close the viewer.
   useLockScroll();
@@ -263,6 +272,12 @@ export function PhotoViewer({
       if (e.key === 'Escape') closeRef.current();
       if (e.key === 'ArrowRight') go(1);
       if (e.key === 'ArrowLeft') go(-1);
+      // v1.98 (#92): + − 0 on a PC — closer, further, the whole photo (Ctrl with them is the browser's own)
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === '+' || e.key === '=') zoomRef.current((sc) => sc * ZOOM_STEP);
+        else if (e.key === '-' || e.key === '_') zoomRef.current((sc) => sc / ZOOM_STEP);
+        else if (e.key === '0') setView({ scale: 1, x: 0, y: 0 });
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -298,13 +313,50 @@ export function PhotoViewer({
   const clampView = (v: View): View => {
     const box = stage.current?.getBoundingClientRect();
     if (!box || v.scale <= 1.01) return { scale: 1, x: 0, y: 0 };
-    const mx = (box.width * (v.scale - 1)) / 2;
-    const my = (box.height * (v.scale - 1)) / 2;
-    return { scale: Math.min(4, v.scale), x: Math.max(-mx, Math.min(mx, v.x)), y: Math.max(-my, Math.min(my, v.y)) };
+    const scale = Math.min(MAX_ZOOM, v.scale);
+    // v1.98: by the photo's own size — a tall photo in a wide window is not dragged off the screen sideways (the stage's size let it)
+    const w = img.current?.offsetWidth || box.width;
+    const h = img.current?.offsetHeight || box.height;
+    const mx = Math.max(0, (w * scale - box.width) / 2);
+    const my = Math.max(0, (h * scale - box.height) / 2);
+    return { scale, x: Math.max(-mx, Math.min(mx, v.x)), y: Math.max(-my, Math.min(my, v.y)) };
   };
+  /** Closer or further, the point under the mouse staying under it (none — the middle). */
+  const zoomAt = (to: (scale: number) => number, at?: Pt) =>
+    setView((v) => {
+      const box = stage.current?.getBoundingClientRect();
+      if (!box) return v;
+      const scale = Math.max(1, Math.min(MAX_ZOOM, to(v.scale)));
+      const px = at ? at.x - (box.left + box.width / 2) : 0;
+      const py = at ? at.y - (box.top + box.height / 2) : 0;
+      return clampView({ scale, x: px - (scale * (px - v.x)) / v.scale, y: py - (scale * (py - v.y)) / v.scale });
+    });
+  const zoomRef = useRef(zoomAt);
+  zoomRef.current = zoomAt;
+  const has = !!item;
+  useEffect(() => {
+    const el = stage.current;
+    if (!el || paused) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+      // a touchpad's pinch comes as a wheel with Ctrl, in small steps
+      const k = e.ctrlKey ? 0.01 : 0.0015;
+      const by = Math.exp(-e.deltaY * unit * k);
+      setWheeling(true);
+      window.clearTimeout(wheelEnd.current);
+      wheelEnd.current = window.setTimeout(() => setWheeling(false), 160);
+      zoomRef.current((sc) => sc * by, { x: e.clientX, y: e.clientY });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      window.clearTimeout(wheelEnd.current);
+    };
+  }, [paused, has]);
 
   const onDown = (e: React.PointerEvent) => {
-    if ((e.target as Element).closest('button')) return;
+    if ((e.target as Element).closest('button, .viewer-zoom')) return;
     stage.current?.setPointerCapture?.(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const pts = [...pointers.current.values()];
@@ -325,7 +377,7 @@ export function PhotoViewer({
     if (g.pinch && pts.length >= 2) {
       const d = dist(pts[0], pts[1]);
       const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
-      const scale = Math.max(1, Math.min(4, (g.view.scale * d) / g.pinch.d));
+      const scale = Math.max(1, Math.min(MAX_ZOOM, (g.view.scale * d) / g.pinch.d));
       setView(clampView({ scale, x: g.view.x + (mid.x - g.pinch.mid.x), y: g.view.y + (mid.y - g.pinch.mid.y) }));
       return;
     }
@@ -421,7 +473,7 @@ export function PhotoViewer({
           <ShareButton item={item} />
         </div>
       </div>
-      <div className="viewer-stage" ref={stage} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+      <div className="viewer-stage" ref={stage} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} data-zoomed={view.scale > 1 || undefined}>
         <div className="viewer-slide" data-animate={slide.animate} style={{ transform: `translate3d(${slide.x}px, ${slide.y}px, 0) scale(${shrink})` }}>
           {url ? (
             <img
@@ -432,7 +484,7 @@ export function PhotoViewer({
               draggable={false}
               className="viewer-img"
               data-given={item.src ? '' : undefined}
-              data-animate={!gesture.current}
+              data-animate={!gesture.current && !wheeling}
               style={{ transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale * (turned?.fit ?? 1)}) rotate(${turned?.deg ?? 0}deg)` }}
             />
           ) : none ? (
@@ -450,6 +502,20 @@ export function PhotoViewer({
           <button type="button" className="viewer-nav next" onClick={() => go(1)} aria-label={t('common.next')}>
             <IconChevronRight size={26} />
           </button>
+        )}
+        {/* v1.98 (#92): a PC — closer and further by the mouse, as the PDF view's own */}
+        {desk && url && (
+          <div className="pdfv-zoom viewer-zoom" data-viewer-zoom>
+            <button type="button" className="cam-icon" onClick={() => zoomAt((sc) => sc / ZOOM_STEP)} disabled={view.scale <= 1.001} aria-label={t('pdfView.further')}>
+              <IconMinus size={18} />
+            </button>
+            <button type="button" className="pdfv-zoom-n tnum" onClick={() => setView({ scale: 1, x: 0, y: 0 })} aria-label={t('photos.zoomFit')} data-viewer-zoom-n>
+              {Math.round(view.scale * 100)} %
+            </button>
+            <button type="button" className="cam-icon" onClick={() => zoomAt((sc) => sc * ZOOM_STEP)} disabled={view.scale >= MAX_ZOOM - 0.001} aria-label={t('pdfView.closer')}>
+              <IconPlus size={18} />
+            </button>
+          </div>
         )}
       </div>
       {/* A PC (v1.58.1, М4): the photos in a strip under the view, as WhatsApp Web's — a click, that photo; ← → as before. */}

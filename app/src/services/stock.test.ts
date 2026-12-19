@@ -7,7 +7,7 @@ import { checkIn } from './orders';
 import { ensureSeed } from './seed';
 import { setAiTransport } from './ai';
 import { readPartLabel } from './partLabel';
-import { addStockPart, loadStock, putOnStock, removeStockPart, returnToStock, retakeStock, saveStockPhotos, STOCK_PHOTO, stockForJob, stockPhotos, takeFromStock, undoStockPhotos, undoTakeFromStock, updateStockPart } from './stock';
+import { addStockPart, dropOwnStock, loadStock, putOnStock, removeStockPart, returnToStock, retakeStock, saveStockPhotos, STOCK_PHOTO, stockForJob, stockPhotos, takeFromStock, takeOwnStock, undoDropOwnStock, undoOwnStock, undoStockPhotos, undoTakeFromStock, updateStockPart } from './stock';
 
 /* v1.24: the garage's own stock at work. Every customer, car and part is made up. */
 
@@ -185,5 +185,74 @@ describe('v1.47.1 (note #41): a stock part photographed', () => {
       setAiTransport(undefined);
     }
     expect(await readPartLabel(jpeg(6))).toBeUndefined();
+  });
+});
+
+describe('«Со склада» in the part’s sheet (v1.98, note #91)', () => {
+  it('a part on the shelf’s list that fits — taken; the chip off — its piece back on the shelf; «Отменить» each way', async () => {
+    const pads = await addStockPart({ name: 'FRONT BRAKE PADS', make: 'Toyota', model: 'Camry', qty: 2, costFils: 9000 });
+    const o = await job();
+    const i = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'FRONT BRAKE PADS', unitPriceFils: 0 });
+    // ordered already — it came off our shelf all the same
+    await db.items.update(i.id, { procurementStatus: 'ordered', supplierId: 'sup-1' });
+    const d = await takeOwnStock(i.id, 12000);
+    expect(d).toMatchObject({ partId: pads.id, took: 1 });
+    expect(d.made).toBeUndefined();
+    expect((await db.items.get(i.id))!).toMatchObject({ fromStock: { id: pads.id, qty: 1 }, costPriceFils: 9000, procurementStatus: 'received' });
+    expect((await loadStock()).find((r) => r.part.id === pads.id)).toMatchObject({ left: 1 });
+    await undoOwnStock(d);
+    expect((await db.items.get(i.id))!).toMatchObject({ procurementStatus: 'ordered', supplierId: 'sup-1' });
+    expect((await db.items.get(i.id))!.fromStock).toBeUndefined();
+    expect(await db.stock.get(pads.id)).toBeDefined();
+
+    await takeOwnStock(i.id);
+    const off = await dropOwnStock(i.id);
+    expect((await db.items.get(i.id))!.fromStock).toBeUndefined();
+    expect(off.gone).toBeUndefined();
+    expect((await loadStock()).find((r) => r.part.id === pads.id)).toMatchObject({ left: 2 });
+    await undoDropOwnStock(off);
+    expect((await db.items.get(i.id))!.fromStock).toMatchObject({ id: pads.id });
+  });
+
+  it('none on the list — it was in the garage all the same: a shelf part is made of the line and taken whole; the chip off — it goes', async () => {
+    const o = await job();
+    const i = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Radiator', partNumber: '16400-0H220', unitPriceFils: 0, qty: 1 });
+    await db.items.update(i.id, { supplierId: 'sup-2' });
+    const d = await takeOwnStock(i.id, 35000);
+    expect(d.made).toBe(true);
+    const part = (await db.stock.get(d.partId))!;
+    expect(part).toMatchObject({ name: 'RADIATOR', partNumber: '16400-0H220', make: 'Toyota', model: 'Camry', qty: 1, costFils: 35000, madeFor: i.id });
+    const line = (await db.items.get(i.id))!;
+    expect(line).toMatchObject({ fromStock: { id: part.id, qty: 1 }, costPriceFils: 35000, procurementStatus: 'received' });
+    // off our own shelf — no supplier to pay
+    expect(line.supplierId).toBeUndefined();
+    // its piece went where it went: nothing left to offer
+    expect((await loadStock()).find((r) => r.part.id === part.id)).toMatchObject({ left: 0 });
+
+    // tapped off: never on the shelf's list — it goes; the cost typed stays on the line
+    const off = await dropOwnStock(i.id);
+    expect(off.gone?.id).toBe(part.id);
+    expect(await db.stock.get(part.id)).toBeUndefined();
+    expect((await db.items.get(i.id))!).toMatchObject({ costPriceFils: 35000 });
+    expect((await db.items.get(i.id))!.fromStock).toBeUndefined();
+    await undoDropOwnStock(off);
+    expect(await db.stock.get(part.id)).toBeDefined();
+    expect((await db.items.get(i.id))!.fromStock).toMatchObject({ id: part.id });
+
+    // and «Отменить» right after marking — the made part goes, the line as it was
+    await dropOwnStock(i.id);
+    const again = await takeOwnStock(i.id, 35000);
+    await undoOwnStock(again);
+    expect(await db.stock.get(again.partId)).toBeUndefined();
+    expect((await db.items.get(i.id))!.fromStock).toBeUndefined();
+  });
+
+  it('not for the customer’s own part, a refused one or one marked already', async () => {
+    const o = await job();
+    const i = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Mirror', unitPriceFils: 0 });
+    await db.items.update(i.id, { customerSupplied: true });
+    await expect(takeOwnStock(i.id)).rejects.toThrow();
+    await db.items.update(i.id, { customerSupplied: undefined, approvalState: 'declined' });
+    await expect(takeOwnStock(i.id)).rejects.toThrow();
   });
 });

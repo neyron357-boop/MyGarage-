@@ -3,6 +3,7 @@ import { nowIso } from '../domain/dates';
 import { byPosition, itemTitle, lineName } from '../domain/items';
 import { partOfLine } from '../domain/papers';
 import { rateSeen, seenOf } from '../domain/chatStudy';
+import { splitForMake } from '../domain/supplierMakes';
 import { buys, knowOf, pickTop, rankForJob, withSaidNo, rankSuppliers, relevance, supplierUse, useOf, type BoughtLine, type Ranked, type SupplierKnow, type SupplierUse, type TopCandidate } from '../domain/supplierRank';
 import type { ChatFact, Lang, OrderItem, Supplier, Vehicle } from '../domain/types';
 import { chatIdOf, chatRole, waDigits, type ChatRoles, type WaChat, type Who } from '../domain/whatsapp';
@@ -160,7 +161,7 @@ export async function suppliersRanked(): Promise<{ list: Supplier[]; use: Map<st
 }
 
 /** The suppliers for a job (its parts sellers; its contractors when it has work done outside), best fit first. */
-export async function suppliersForJob(orderId: string, lang: Lang): Promise<{ parts: Ranked[]; contractors: Ranked[]; off: Supplier[]; partLines: OrderItem[]; vehicle?: Vehicle } | null> {
+export async function suppliersForJob(orderId: string, lang: Lang): Promise<{ parts: Ranked[]; contractors: Ranked[]; off: Supplier[]; partLines: OrderItem[]; vehicle?: Vehicle; notFor: Ranked[] } | null> {
   const order = await db.orders.get(orderId);
   if (!order) return null;
   const [vehicle, items, all, lines, returns, facts] = await Promise.all([
@@ -198,9 +199,12 @@ export async function suppliersForJob(orderId: string, lang: Lang): Promise<{ pa
   const marked = (list: Ranked[]) => list.map((r) => (chatOf.has(r.supplier.id) ? { ...r, chat: chatOf.get(r.supplier.id) } : r));
   // v1.19.9: who said «нет в наличии» lately about one of these parts for this car — low, not picked by the sheet
   const no = await recentNoes(vehicle, partLines.map((i) => itemTitle(i, 'en')), now);
+  // v1.98 (note #86): those whose cards say they are not for this car's make — not offered; found by name in the sheet, the reason said
+  const sold = splitForMake(marked(withSaidNo(rankForJob(sellers, use, history, { make: vehicle?.make, model: vehicle?.model, parts: partLines.map(named), onJob }, now, know, topOf), no)), vehicle?.make);
   return {
-    parts: marked(withSaidNo(rankForJob(sellers, use, history, { make: vehicle?.make, model: vehicle?.model, parts: partLines.map(named), onJob }, now, know, topOf), no)),
-    contractors: handed.length ? marked(rankForJob(doers, use, history, { make: vehicle?.make, model: vehicle?.model, parts: handed.map(named), onJob }, now, know, topOf)) : [],
+    parts: sold.fit,
+    notFor: sold.notFor,
+    contractors: handed.length ? splitForMake(marked(rankForJob(doers, use, history, { make: vehicle?.make, model: vehicle?.model, parts: handed.map(named), onJob }, now, know, topOf)), vehicle?.make).fit : [],
     // Taken off the list by the manager (v0.71): folded under it, to bring back.
     off: all.filter((s) => s.mark === 'off').sort((a, b) => a.name.localeCompare(b.name)),
     partLines,

@@ -4,7 +4,7 @@ import { db, GarageDB, setDb, uid } from '../db/db';
 import { dubaiAt, dubaiDate, shiftDay } from '../domain/dates';
 import { byPosition } from '../domain/items';
 import { chosenGroup, groupQuote, groupsOf } from '../domain/lineGroups';
-import { requestPlan } from '../domain/waRequest';
+import { requestPlan, requestPlans } from '../domain/waRequest';
 import { ensureSeed } from './seed';
 import { considerChat, jobFromPhoto, makeRequestJob } from './waRequest';
 import { setAiTransport } from './ai';
@@ -630,5 +630,44 @@ describe('v1.81: the chats looked at a few at once', () => {
       setClaimTransport(undefined);
       setWaTransport(undefined);
     }
+  });
+});
+
+describe('v1.98 (the owner’s note #93: «пропускает часто имя клиента, хотя в мулкии всё есть»): the name printed on the card', () => {
+  const boss = { id: '971500000009@c.us', name: 'Boss', phone: '971500000009' };
+  const cardPlan = (number: string, owner: string, ownerBy: 'said' | 'card' | '' = 'card') =>
+    requestPlans({ isRequest: true, confidence: 0.95, cars: [{ make: 'Mazda', model: '3', year: 2015, plate: { emirate: 'DXB', code: 'Z', number }, cards: [1], items: [{ name: 'Oil change', kind: 'work' }], complaint: '', owner, ownerBy }] }, new Date())[0];
+  const jpeg = () => new Blob([new Uint8Array(2000).fill(7)], { type: 'image/jpeg' });
+
+  it('a new car: the customer named as the card prints it (tidied); the words’ own name — as said', async () => {
+    const p = cardPlan('60501', 'MOHAMMED ALI HASSAN AL MANSOORI');
+    expect([p.owner, p.ownerFromCard]).toEqual(['Mohammed Ali Hassan Al Mansoori', true]);
+    const made = (await makeRequestJob(p, boss, true, '', 'false_c_1', [jpeg()]))!;
+    expect((await db.customers.get((await db.orders.get(made.orderId))!.customerId))!.name).toBe('Mohammed Ali Hassan Al Mansoori');
+    // said in the messages — as written
+    expect(cardPlan('60502', 'Sam', 'said').owner).toBe('Sam');
+    // a name off a card that is not among the pictures — none
+    const noCard = requestPlans({ isRequest: true, confidence: 0.95, cars: [{ make: 'Mazda', model: '3', plate: { emirate: 'DXB', code: 'Z', number: '60503' }, cards: [], items: [{ name: 'Oil change', kind: 'work' }], owner: 'SOMEONE ELSE', ownerBy: 'card' }] }, new Date())[0];
+    expect([noCard.owner, noCard.ownerFromCard]).toEqual(['', undefined]);
+  });
+
+  it('a car the garage knows: its customer without a name gets it; a name already there or a company — never over it', async () => {
+    const nameless = (await makeRequestJob(cardPlan('60511', 'SAMPLE TEST OWNER'), boss, true, '', 'false_c_2'))!;
+    const car = (await db.orders.get(nameless.orderId))!;
+    // made without the card's name (an older answer): nameless — the next request with the card names it
+    await db.customers.update(car.customerId, { name: '' });
+    await db.orders.update(car.id, { stage: 'closed' });
+    const again = (await makeRequestJob(cardPlan('60511', 'SAMPLE TEST OWNER'), boss, true, '', 'false_c_3', [jpeg()]))!;
+    expect((await db.customers.get((await db.orders.get(again.orderId))!.customerId))!.name).toBe('Sample Test Owner');
+    // a name there — kept
+    const named = (await makeRequestJob(cardPlan('60511', 'ANOTHER NAME ON CARD'), boss, true, '', 'false_c_4', [jpeg()]))!;
+    expect((await db.customers.get((await db.orders.get(named.orderId))!.customerId))!.name).toBe('Sample Test Owner');
+    // a company's car — the card's name is not the company's: nothing written
+    const co = (await makeRequestJob(cardPlan('60521', 'FIRST NAME'), boss, true, '', 'false_c_5'))!;
+    const coJob = (await db.orders.get(co.orderId))!;
+    await db.customers.update(coJob.customerId, { name: '', type: 'company', companyName: 'Gulf Fleet LLC' });
+    await db.orders.update(coJob.id, { stage: 'closed' });
+    const coAgain = (await makeRequestJob(cardPlan('60521', 'DRIVER PERSON NAME'), boss, true, '', 'false_c_6', [jpeg()]))!;
+    expect((await db.customers.get((await db.orders.get(coAgain.orderId))!.customerId))!.name).toBe('');
   });
 });

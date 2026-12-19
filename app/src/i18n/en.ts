@@ -618,7 +618,7 @@ export const en: typeof ru = {
   price: { add: 'Add a price', word: 'Price', cost: 'Cost', sell: 'Customer price', withVat: 'incl. VAT', noCarN: 'No car · {{n}}', grossEach: 'each · with VAT', isGross: '= {{sum}} with VAT each', markupChip: '+{{n}}%', round: 'Round', next: 'Next', prevLine: 'Previous line', nextLine: 'Next line', lines: 'The job’s lines', leftN: '{{n}} without a price' },
   // v0.82: a line's own discount; the job's «Suppliers» sheet.
   lineOff: { title: 'Discount', amount: 'Amount', amountLabel: 'Discount, AED', none: 'none' },
-  ask: { title: 'Suppliers', parts: 'Parts', who: 'To', search: 'Find a supplier', noParts: 'No parts', noSuppliers: 'Nobody found', send: 'Send · {{n}}', noWa: 'WhatsApp is not linked', sent: 'Sent to suppliers: {{n}}', queuedReview: 'Check and send · {{n}}', best: 'Best · {{n}}', textTitle: 'The request', noNumber: 'No number: {{names}}', noWaFor: 'Not sent — no WhatsApp: {{names}}. Enter a working number on the supplier’s card.', used: 'used', answersFor: '{{make}} · answered {{n}}', replies: 'answers in ~{{time}}', top: 'Main', soldFor: 'Bought {{part}} for {{model}}', sold: 'Bought: {{part}}', asked: 'Already asked', askedAt: 'asked {{when}}', answered: 'answered', noAnswer: 'no answer yet', inReview: 'waiting in “Check and send”', goesAt: 'goes {{when}}', newOf: '{{n}} new', onlyNew: 'Only the new ones go · {{n}}', again: 'Will be sent again', sendAgain: 'Send again · {{n}}', already: 'Already asked — not sent again: {{names}}', partAsked: 'asked {{n}}', saidNo: 'Out of stock · {{part}} · {{when}}', aiPicking: 'AI is picking', aiPicked: 'Picked by AI', aiWhy: 'AI: {{why}}' },
+  ask: { title: 'Suppliers', parts: 'Parts', who: 'To', search: 'Find a supplier', noParts: 'No parts', noSuppliers: 'Nobody found', send: 'Send · {{n}}', noWa: 'WhatsApp is not linked', sent: 'Sent to suppliers: {{n}}', queuedReview: 'Check and send · {{n}}', best: 'Best · {{n}}', textTitle: 'The request', noNumber: 'No number: {{names}}', noWaFor: 'Not sent — no WhatsApp: {{names}}. Enter a working number on the supplier’s card.', used: 'used', answersFor: '{{make}} · answered {{n}}', replies: 'answers in ~{{time}}', top: 'Main', soldFor: 'Bought {{part}} for {{model}}', sold: 'Bought: {{part}}', asked: 'Already asked', askedAt: 'asked {{when}}', answered: 'answered', noAnswer: 'no answer yet', inReview: 'waiting in “Check and send”', goesAt: 'goes {{when}}', newOf: '{{n}} new', onlyNew: 'Only the new ones go · {{n}}', again: 'Will be sent again', sendAgain: 'Send again · {{n}}', already: 'Already asked — not sent again: {{names}}', partAsked: 'asked {{n}}', saidNo: 'Out of stock · {{part}} · {{when}}', notForMake: 'Not for {{make}}', onlyMakes: 'Only {{makes}}', aiPicking: 'AI is picking', aiPicked: 'Picked by AI', aiWhy: 'AI: {{why}}' },
   // v1.05: the multi-scanner of the suppliers' old invoices.
   // v1.77: the invoice a part was bought on, found by its line — its photo at once
   invoiceFind: {
@@ -907,6 +907,7 @@ export const en: typeof ru = {
     returnTo: 'Back to stock',
     back: 'Return',
     returned: 'Back in stock: {{name}}',
+    ownOff: 'Not from stock: {{name}}',
     putOn: 'Put in stock',
     noName: 'Enter the part name',
     qtyTaken: 'Jobs already took {{n}} pcs',
@@ -1066,6 +1067,8 @@ export const en: typeof ru = {
     placeholder: 'VIN — 17 characters',
   },
   photos: {
+    // v1.98 (замечание №92): увеличение фото на ПК
+    zoomFit: 'Whole photo',
     share: 'Share',
     save: 'Save',
     rotate: 'Rotate',
@@ -1566,7 +1569,7 @@ export const en: typeof ru = {
     copyLines: 'Copy the parts',
     /** The copy's tile, under its symbol (v0.57). */
     copiedLines: 'Parts copied',
-    copyPrompt: 'A prompt for an AI agent: catalogues, OEM numbers, diagrams',
+    copyPrompt: 'A prompt for an AI agent: catalogues, OEM numbers, diagrams, nearest shops',
     copiedPrompt: 'The AI agent prompt is copied — paste it into the agent',
     // v0.70: the VIN alone, one tap.
     copyVin: 'Copy the VIN',
@@ -3962,6 +3965,10 @@ export const en: typeof ru = {
     // v1.93: the offers' table
     col: { supplier: 'Supplier', kind: 'Part type', price: 'Price', date: 'Date' },
     take: 'Take this offer',
+    // v1.98 (note #87): from the chats and the history of purchases
+    tabChats: 'From chats',
+    tabBought: 'Purchase history',
+    bought: { none: 'This part was not bought before', byNumber: 'by part number', thisCar: 'this car', noCar: 'car not named', paper: 'invoice {{no}}', paperNoNo: 'invoice', job: 'job #{{n}}', photo: 'Invoice photo' },
     // the line-items rework (18/12): empty — what comes here
     none: 'No offers yet — the prices suppliers send in answer to a request come here by themselves. Your own — «Option».',
   },
@@ -4110,6 +4117,9 @@ export const en: typeof ru = {
     contractor: 'Contractor',
     makes: 'Makes',
     otherMake: 'Other make',
+    onlyMakes: 'Only these makes',
+    notMakes: 'Not for',
+    notMakeAdd: 'Add a make',
     partsHint: 'What they sell or do',
     parts: 'What they sell',
     mapHint: 'Map link',

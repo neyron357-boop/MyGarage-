@@ -66,7 +66,7 @@ function afterViewer(fn: () => void) {
  * An invoice's photo opened by a tap: a photo — on the whole screen, as a paper (its scan, «Фото · Скан», «Печать»), with
  * «Инвойс» (its sheet among the supplier papers) or «Расход» (its sheet); a PDF — the app's PDF view. `node` — put it in the screen.
  */
-export function useInvoicePhoto(): { open: (s: InvoiceShown) => Promise<void>; node: ReactNode } {
+export function useInvoicePhoto({ record = true }: { /** v1.98: «Инвойс» / «Расход» under the photo (leaving the screen for the record) — not from a sheet. */ record?: boolean } = {}): { open: (s: InvoiceShown) => Promise<void>; node: ReactNode } {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [shown, setShown] = useState<InvoiceShown | null>(null);
@@ -89,7 +89,7 @@ export function useInvoicePhoto(): { open: (s: InvoiceShown) => Promise<void>; n
           onIndex={() => undefined}
           onClose={() => setShown(null)}
           title={['Scan', shown.seller, shown.date].filter(Boolean).join(' - ')}
-          actions={() => (
+          actions={record ? () => (
             <Button
               radius="xl"
               size="md"
@@ -105,7 +105,7 @@ export function useInvoicePhoto(): { open: (s: InvoiceShown) => Promise<void>; n
             >
               {t(shown.source === 'paper' ? 'invoiceFind.paper' : 'invoiceFind.expense')}
             </Button>
-          )}
+          ) : undefined}
         />
       )}
       <SheetFor value={entry}>{(id, o) => <ExpenseById id={id} opened={o} onClose={() => setEntry(null)} />}</SheetFor>

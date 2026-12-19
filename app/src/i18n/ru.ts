@@ -636,7 +636,7 @@ export const ru = {
   price: { add: 'Добавить цену', word: 'Цена', cost: 'Закупка', sell: 'Цена клиенту', withVat: 'с VAT', noCarN: 'Без машины · {{n}}', grossEach: 'за шт. · с VAT', isGross: '= {{sum}} с VAT за шт.', markupChip: '+{{n}} %', round: 'Округлить', next: 'Дальше', prevLine: 'Предыдущая позиция', nextLine: 'Следующая позиция', lines: 'Позиции заказа', leftN: 'без цены · {{n}}' },
   // v0.82: скидка строки; лист «Поставщики» заказа.
   lineOff: { title: 'Скидка', amount: 'Сумма', amountLabel: 'Скидка, AED', none: 'нет' },
-  ask: { title: 'Поставщики', parts: 'Детали', who: 'Кому', search: 'Найти поставщика', noParts: 'Нет деталей', noSuppliers: 'Никого не нашлось', send: 'Отправить · {{n}}', noWa: 'WhatsApp не подключён', sent: 'Отправлено поставщикам: {{n}}', queuedReview: 'Проверьте и отправьте · {{n}}', best: 'Лучшие · {{n}}', textTitle: 'Текст заявки', noNumber: 'Без номера: {{names}}', noWaFor: 'Не отправлено — нет WhatsApp: {{names}}. Впишите рабочий номер в карточке поставщика.', used: 'б/у', answersFor: '{{make}} · ответил {{n}}', replies: 'отвечает за ~{{time}}', top: 'Главный', soldFor: 'Брали {{part}} для {{model}}', sold: 'Брали: {{part}}', asked: 'Уже спрошены', askedAt: 'спрошен {{when}}', answered: 'ответил', noAnswer: 'ждём ответа', inReview: 'ждёт в «Проверить и отправить»', goesAt: 'уйдёт {{when}}', newOf: 'новых {{n}}', onlyNew: 'Уйдут только новые · {{n}}', again: 'Отправим ещё раз', sendAgain: 'Отправить ещё раз · {{n}}', already: 'Уже спрошены — повторно не отправлено: {{names}}', partAsked: 'спрошено у {{n}}', saidNo: 'Нет в наличии · {{part}} · {{when}}', aiPicking: 'ИИ подбирает', aiPicked: 'Выбрал ИИ', aiWhy: 'ИИ: {{why}}' },
+  ask: { title: 'Поставщики', parts: 'Детали', who: 'Кому', search: 'Найти поставщика', noParts: 'Нет деталей', noSuppliers: 'Никого не нашлось', send: 'Отправить · {{n}}', noWa: 'WhatsApp не подключён', sent: 'Отправлено поставщикам: {{n}}', queuedReview: 'Проверьте и отправьте · {{n}}', best: 'Лучшие · {{n}}', textTitle: 'Текст заявки', noNumber: 'Без номера: {{names}}', noWaFor: 'Не отправлено — нет WhatsApp: {{names}}. Впишите рабочий номер в карточке поставщика.', used: 'б/у', answersFor: '{{make}} · ответил {{n}}', replies: 'отвечает за ~{{time}}', top: 'Главный', soldFor: 'Брали {{part}} для {{model}}', sold: 'Брали: {{part}}', asked: 'Уже спрошены', askedAt: 'спрошен {{when}}', answered: 'ответил', noAnswer: 'ждём ответа', inReview: 'ждёт в «Проверить и отправить»', goesAt: 'уйдёт {{when}}', newOf: 'новых {{n}}', onlyNew: 'Уйдут только новые · {{n}}', again: 'Отправим ещё раз', sendAgain: 'Отправить ещё раз · {{n}}', already: 'Уже спрошены — повторно не отправлено: {{names}}', partAsked: 'спрошено у {{n}}', saidNo: 'Нет в наличии · {{part}} · {{when}}', notForMake: 'Не для {{make}}', onlyMakes: 'Только {{makes}}', aiPicking: 'ИИ подбирает', aiPicked: 'Выбрал ИИ', aiWhy: 'ИИ: {{why}}' },
   // v0.91.7: прайс-лист — цены из ответов поставщиков.
   // v1.05: мультисканер старых инвойсов поставщиков.
   // v1.77: the invoice a part was bought on, found by its line — its photo at once
@@ -926,6 +926,7 @@ export const ru = {
     returnTo: 'Вернуть на склад',
     back: 'Вернуть',
     returned: 'Вернулась на склад: {{name}}',
+    ownOff: 'Не со склада: {{name}}',
     putOn: 'Положить на склад',
     noName: 'Впишите деталь',
     qtyTaken: 'Заказы уже взяли {{n}} шт.',
@@ -1090,6 +1091,8 @@ export const ru = {
     placeholder: 'VIN — 17 знаков',
   },
   photos: {
+    // v1.98 (замечание №92): увеличение фото на ПК
+    zoomFit: 'Всё фото',
     share: 'Поделиться',
     save: 'Сохранить',
     rotate: 'Повернуть',
@@ -1611,7 +1614,7 @@ export const ru = {
     copyLines: 'Скопировать запчасти',
     /** The copy's tile, under its symbol (v0.57). */
     copiedLines: 'Запчасти скопированы',
-    copyPrompt: 'Промпт для ИИ-агента: каталоги, OEM номера, схемы',
+    copyPrompt: 'Промпт для ИИ-агента: каталоги, OEM номера, схемы, ближайшие магазины',
     copiedPrompt: 'Промпт для ИИ-агента скопирован — вставьте его в ИИ-агента',
     // v0.70: только VIN, одним касанием.
     copyVin: 'Скопировать VIN',
@@ -4060,6 +4063,10 @@ export const ru = {
     // v1.93: the offers' table
     col: { supplier: 'Поставщик', kind: 'Тип детали', price: 'Цена', date: 'Дата' },
     take: 'Взять это предложение',
+    // v1.98 (замечание №87): из чатов и история покупок
+    tabChats: 'Из чатов',
+    tabBought: 'История покупок',
+    bought: { none: 'Такую деталь раньше не покупали', byNumber: 'по номеру детали', thisCar: 'эта машина', noCar: 'машина не указана', paper: 'инвойс {{no}}', paperNoNo: 'инвойс', job: 'заказ №{{n}}', photo: 'Фото инвойса' },
     // переработка позиций (18/12): пусто — что сюда придёт
     none: 'Предложений пока нет — цены из ответов поставщиков на запрос встанут сюда сами. Свою — «Вариант».',
   },
@@ -4208,6 +4215,9 @@ export const ru = {
     contractor: 'Подрядчик',
     makes: 'Марки',
     otherMake: 'Другая марка',
+    onlyMakes: 'Только эти марки',
+    notMakes: 'Не предлагать для',
+    notMakeAdd: 'Добавить марку',
     partsHint: 'Что продают или делают',
     parts: 'Что продают',
     mapHint: 'Ссылка на карту',

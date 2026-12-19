@@ -211,7 +211,12 @@ export type Why =
   /** v1.19.9: it said «нет в наличии» about this part for this car a few days ago (domain/saidNo.ts). */
   | { kind: 'saidNo'; part: string; at: string }
   /** v1.47: the garage's AI picked it for this request — its few words, how sure (domain/supplierAi.ts). */
-  | { kind: 'ai'; words: string; fit: number };
+  | { kind: 'ai'; words: string; fit: number }
+  /**
+   * v1.98 (note #86): its card says it is not for this car's make (`not`), or that it deals with its own makes only (`only`) —
+   * not offered; found by its name, with this said (domain/supplierMakes.ts).
+   */
+  | { kind: 'notFor'; make: string; how: 'not' | 'only'; makes?: string[] };
 
 export interface Ranked {
   supplier: Supplier;

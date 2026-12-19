@@ -1705,7 +1705,8 @@ async function launchBrowser() {
     await front('.list-row').filter({ hasText: 'Gulf Lights' }).waitFor();
     await shot('35a-suppliers');
     await front('.list-row').filter({ hasText: 'Gulf Lights' }).click();
-    await page.getByRole('dialog').getByText('Марки').waitFor();
+    // (exact: v1.98 put «Только эти марки» under the makes)
+    await page.getByRole('dialog').getByText('Марки', { exact: true }).waitFor();
     await shot('35b-supplier-card');
     await page.locator('.mantine-Modal-close').first().click();
     // The supplier base as the garage's own workbook (UAE_Contacts.xlsx): out ready as the sheet opens; a workbook in

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { createAi } from '../src/ai.mjs';
-import { allowedNumbers, appMade, closeness, createMyReply, lastWord, numbersOk, pairsOf, pickExamples, talkOf } from '../src/myReply.mjs';
+import { allowedNumbers, appMade, closeness, createMyReply, lastWord, numbersOk, OTHERS_MAX, pairsOf, photosToSee, pickExamples, talkOf } from '../src/myReply.mjs';
 import { DIRS } from '../src/store.mjs';
 
 /*
@@ -161,5 +161,97 @@ describe('the reply he would send', () => {
     assert.equal(lastWord([m(120, false), m(49, true), m(48, true)], at), 'his last message 15/12 09:12, 48 min ago; nothing from them since (their last: 15/12 08:00, 2 h ago)');
     assert.equal(lastWord([m(200, true), m(30, false), m(10, false)], at), 'they wrote last: 15/12 09:50, 10 min ago — 2 message(s) of theirs since his last (15/12 06:40)');
     assert.equal(lastWord([], at), '');
+  });
+});
+
+describe('v1.98 (the owner’s note #94: «предлагает ответы не под контексту и очень не логичные… умнее… расходы токенов… ускорить»)', () => {
+  it('the talk says what was forwarded, what a message answers, which photo the AI sees', () => {
+    const lines = talkOf(
+      [
+        msg(1, true, 'Price 300 + tax'),
+        msg(2, false, 'ok do it', 'chat', { quote: { type: 'chat', text: 'Price 300 + tax', me: true } }),
+        msg(3, false, '', 'image', { fwd: true, file: { here: true } }),
+        msg(4, false, 'this car', 'image', { file: { here: true } }),
+      ],
+      { pics: { false_x_3: 'p1' } },
+    );
+    assert.deepEqual(lines, ['09/12 10:01 M: Price 300 + tax', '09/12 10:02 T: (↪ M: "Price 300 + tax") ok do it', '09/12 10:03 T: [fwd] [photo p1]', '09/12 10:04 T: [photo] this car']);
+  });
+  it('their newest photos near the end — three at most, not his, not one only the phone has', () => {
+    const rows = [
+      msg(1, false, '', 'image', { file: { here: true } }),
+      ...Array.from({ length: 16 }, (_, k) => msg(2 + k, false, `line ${k}`)),
+      msg(20, false, '', 'image', { file: { here: true } }),
+      msg(21, true, '', 'image', { file: { here: true } }),
+      msg(22, false, '', 'image', { file: { here: false } }),
+      msg(23, false, '', 'image', { file: { here: true } }),
+      msg(24, false, '', 'image', {}),
+      msg(25, false, '', 'image', { file: { here: true } }),
+    ];
+    assert.deepEqual(photosToSee(rows).map((m) => m.id), ['false_x_23', 'false_x_24', 'false_x_25']);
+    assert.deepEqual(photosToSee(rows.slice(0, 17)).map((m) => m.id), []);
+  });
+  it('16 examples from other chats at most', () => {
+    const like = Array.from({ length: 40 }, (_, k) => ({ chat: `c${k}`, t: T0 + k, theirs: ['ok?'], mine: ['Ok'] }));
+    assert.equal(OTHERS_MAX, 16);
+    assert.equal(pickExamples({ like, now: 'ok?' }).others.length, 16);
+  });
+  it('the boss forwards a car’s card: the AI gets the photo under its label; heard, looked at and read at once', async () => {
+    const chats = { 'b1@c.us': [msg(1, true, 'Ok'), msg(5, false, '', 'image', { fwd: true, file: { here: true } }), msg(6, false, '', 'ptt', { file: { sec: 5 } })] };
+    const order = [];
+    let asked;
+    const ai = {
+      voice: async () => {
+        order.push('voice');
+        await new Promise((r) => setTimeout(r, 30));
+        order.push('voice done');
+        return { text: 'oil change' };
+      },
+      mine: async (q) => {
+        asked = q;
+        return { variants: [{ messages: ['Ok'] }], lang: 'en', need: 'reply', by: 'm' };
+      },
+    };
+    const wa = {
+      historyOf: async (c) => {
+        order.push(`history ${c}`);
+        return chats[c] ?? [];
+      },
+      messagesOf: async (c) => chats[c] ?? [],
+      mediaBytes: async (id) => {
+        order.push(`media ${id}`);
+        return id === 'false_x_5' ? { type: 'image/jpeg', bytes: Buffer.alloc(3000, 7) } : { type: 'audio/ogg', bytes: Buffer.alloc(400) };
+      },
+    };
+    const mine = createMyReply({ wa, ai, dataDir: dir, now: () => T0 + 10 * min });
+    const r = await mine.write({ chat: 'b1@c.us', like: ['x1@c.us'], facts: ["Job №901: Hyundai Tucson 2021 — made by the app from this chat's messages 09/12 10:05"], kind: 'the owner of the garage' });
+    assert.deepEqual(asked.photos.map((p) => [p.label, p.type, p.data.length]), [['p1', 'image/jpeg', 4000]]);
+    assert.match(asked.talk.join('\n'), /T: \[fwd\] \[photo p1\]\n.*T: \[voice\] oil change$/);
+    assert.equal(r.photos, 1);
+    // the voice heard while the chats were read (not before them)
+    assert.ok(order.indexOf('history b1@c.us') < order.indexOf('voice done'), order.join(', '));
+  });
+  it('the question: the photo at low resolution, labelled; on the talk, not the board; the examples — his manner, not their content', async () => {
+    const asked = [];
+    const f = async (url, init) => {
+      const body = JSON.parse(init.body);
+      asked.push({ text: body.contents[0].parts[0].text, parts: body.contents[0].parts, res: body.generationConfig.mediaResolution });
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ situation: 's', waiting: 'the card', need: 'reply', why: '', variants: [{ messages: ['Ok'] }], lang: 'en' }) }] } }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+    const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });
+    const q = { kind: 'the owner of the garage', facts: ["Job №901: Hyundai Tucson 2021 — made by the app from this chat's messages 19/12 13:04", 'Job №902: GMC Yukon 2016 — the car is here, the parts and work are being priced'], talk: ['19/12 13:03 T: [fwd] [photo p1]'], own: [], others: [{ theirs: ['labour for gmc?'], mine: ['And labour for gmc how much ?'] }], now: '19/12 13:10' };
+    await ai.mine({ ...q, photos: [{ label: 'p1', type: 'image/jpeg', data: 'z'.repeat(5000) }, { label: 'bad', type: 'image/jpeg', data: 'z'.repeat(5000) }, { label: 'p3', type: 'application/pdf', data: 'z'.repeat(5000) }] });
+    assert.equal(asked[0].res, 'MEDIA_RESOLUTION_LOW');
+    assert.deepEqual(asked[0].parts.slice(1).map((p) => p.text ?? p.inline_data?.mime_type), ['Photo p1:', 'image/jpeg']);
+    assert.match(asked[0].text, /Stay on what this talk is about now/);
+    assert.match(asked[0].text, /never WHAT to write now/);
+    assert.match(asked[0].text, /"\[photo p1\]" — their photo, attached below as "Photo p1"/);
+    assert.match(asked[0].text, /a job "made by the app from this chat" is the car these messages are about/);
+    // no photo — no word of photos, no resolution asked; the same question with another photo — asked again
+    await ai.mine(q);
+    assert.equal(asked[1].res, undefined);
+    assert.doesNotMatch(asked[1].text, /Photo p1/);
+    await ai.mine({ ...q, photos: [{ label: 'p1', type: 'image/jpeg', data: 'y'.repeat(5000) }] });
+    assert.equal(asked.length, 3);
   });
 });

@@ -120,11 +120,17 @@ function lineFact(i: OrderItem): string {
 /** How far back the garage's own words about a job are given (its notes, what was sent to the customer). */
 const RECENT_MS = 3 * 86400_000;
 
-/** One job, as the customer may hear of it — no purchase price, no supplier. */
-export function jobFacts(b: OrderBundle, staff: Map<string, string>, past = false): string[] {
+/**
+ * v1.98 (the owner's note #94 — the boss forwarded a car's registration card, the app made its job from it, and the AI, not knowing,
+ * wrote of another car): the job the app made from this chat's messages, said so — the car these messages are about.
+ */
+export const madeHere = (o: Order, chat?: string) => (chat && o.fromChat?.chat === chat ? ` — made by the app from this chat's messages ${when(o.createdAt)}` : '');
+
+/** One job, as the customer may hear of it — no purchase price, no supplier. `chat` — the chat asked about (v1.98: «made from it»). */
+export function jobFacts(b: OrderBundle, staff: Map<string, string>, past = false, chat?: string): string[] {
   const o = b.order;
   const s = statusOf(b);
-  const out = [`Job №${o.number}: ${carOf(b)}${b.vehicle?.vin ? `, VIN ${b.vehicle.vin}` : ''}${past ? ` — closed ${formatDate(dubaiDate(o.closedAt ?? o.updatedAt ?? o.createdAt))}` : ''}`];
+  const out = [`Job №${o.number}: ${carOf(b)}${b.vehicle?.vin ? `, VIN ${b.vehicle.vin}` : ''}${past ? ` — closed ${formatDate(dubaiDate(o.closedAt ?? o.updatedAt ?? o.createdAt))}` : ''}${madeHere(o, chat)}`];
   out.push(`State: ${STATE[s.kind] ?? s.kind}${s.hold ? ` (${HOLD[s.hold.reason] ?? 'stands'})` : ''}${s.since && !past ? ` — since ${when(s.since)}` : ''}`);
   if (o.complaint?.trim()) out.push(`The customer's complaint: ${o.complaint.trim().replace(/\s+/g, ' ').slice(0, 200)}`);
   const lines = liveLines(b.items).filter((i) => i.kind !== 'discount');
@@ -160,14 +166,14 @@ async function staffNames(): Promise<Map<string, string>> {
 }
 
 /** A customer's cars now: the open jobs (the newest three), else the last one. */
-async function customerFacts(c: Customer): Promise<string[]> {
+async function customerFacts(c: Customer, chat?: string): Promise<string[]> {
   const orders = (await db.orders.where('customerId').equals(c.id).toArray()).sort(newest);
   const live = orders.filter(open).slice(0, 3);
   const staff = await staffNames();
   const out = [`The customer: ${[c.type === 'company' ? c.companyName : '', c.name].filter(Boolean).join(' — ') || 'no name'}${c.type === 'company' ? ' (a company)' : ''}`];
   for (const o of live.length ? live : orders.slice(0, 1)) {
     const b = await loadOrderBundle(o.id);
-    if (b) out.push(...jobFacts(b, staff, !live.length));
+    if (b) out.push(...jobFacts(b, staff, !live.length, chat));
   }
   return out;
 }
@@ -178,7 +184,7 @@ const digits = (p?: string) => (p ?? '').replace(/\D/g, '');
  * v1.80 (note #60 — a company's driver asked «Today finish Mercedes» and the AI knew nothing of the car): a driver's cars — the jobs he
  * brought (the open ones, else the last), and the other cars of the company at the garage now.
  */
-async function driverFacts(phone: string, who?: Who): Promise<string[]> {
+async function driverFacts(phone: string, who?: Who, chat?: string): Promise<string[]> {
   const drivers = await db.drivers.toArray();
   const d = (who?.kind === 'driver' && drivers.find((x) => x.id === who.id)) || (phone ? drivers.find((x) => digits(x.phone) === phone) : undefined);
   if (!d && !phone) return [];
@@ -192,7 +198,7 @@ async function driverFacts(phone: string, who?: Who): Promise<string[]> {
   const out = [`The driver: ${d?.name || his[0].driver!.name || 'no name'}${firm.length ? ` — brings the cars of ${firm.join(', ')}` : ''}`];
   for (const o of live.length ? live : his.slice(0, 1)) {
     const b = await loadOrderBundle(o.id);
-    if (b) out.push(...jobFacts(b, staff, !live.length));
+    if (b) out.push(...jobFacts(b, staff, !live.length, chat));
   }
   // the company's other cars at the garage now — one line each
   const mine = new Set(his.map((o) => o.id));
@@ -224,9 +230,13 @@ async function supplierFacts(s: Supplier | undefined, phone: string): Promise<st
   return out;
 }
 
-/** The board, for the owner and the work group: the open jobs, the newest first (25 at most). */
-async function boardFacts(): Promise<string[]> {
-  const orders = (await db.orders.filter(open).toArray()).sort(newest).slice(0, 25);
+/**
+ * The board, for the owner and the work group: the open jobs, the newest first (25 at most); v1.98 (note #94) — the jobs the app made
+ * from this chat first, said so: the cars this chat is about.
+ */
+async function boardFacts(chat?: string): Promise<string[]> {
+  const here = (o: Order) => !!chat && o.fromChat?.chat === chat;
+  const orders = (await db.orders.filter(open).toArray()).sort((a, b) => Number(here(b)) - Number(here(a)) || newest(a, b)).slice(0, 25);
   const bundles = await loadOrderBundles(orders);
   const staff = await staffNames();
   return bundles
@@ -235,7 +245,7 @@ async function boardFacts(): Promise<string[]> {
       const s = statusOf(b);
       const mech = mechanicsOf(b.order).map((id) => staff.get(id)).filter(Boolean);
       const who = b.customer?.type === 'company' ? b.customer.companyName || b.customer.name : b.customer?.name;
-      return `Job №${b.order.number}: ${carOf(b)}${who ? ` — ${who}` : ''} — ${STATE[s.kind] ?? s.kind}${s.hold ? ` (${HOLD[s.hold.reason] ?? 'stands'})` : ''}${mech.length ? ` — mechanic ${mech.join(', ')}` : ''}`;
+      return `Job №${b.order.number}: ${carOf(b)}${who ? ` — ${who}` : ''} — ${STATE[s.kind] ?? s.kind}${s.hold ? ` (${HOLD[s.hold.reason] ?? 'stands'})` : ''}${mech.length ? ` — mechanic ${mech.join(', ')}` : ''}${madeHere(b.order, chat)}`;
     });
 }
 
@@ -253,6 +263,9 @@ export function replyKindOf(chat: Pick<WaChat, 'id' | 'phone' | 'group' | 'self'
   return sideOf(chat as WaChat, people, roles) === 'garage' ? 'new' : 'personal';
 }
 
+/** How many chats like this one the server reads for his manner (v1.98, note #94: 16 — 24 before, read slower, no better). */
+export const LIKE_CHATS = 16;
+
 /** Which kinds answer alike: his manner with customers, with suppliers, with his own people. */
 const FAMILY: Record<ReplyKind, ReplyKind[]> = {
   customer: ['customer', 'company', 'new'],
@@ -267,7 +280,7 @@ const FAMILY: Record<ReplyKind, ReplyKind[]> = {
   personal: ['personal'],
 };
 
-/** The question to the server: the chat, its kind and name, the facts, the chats like it (the newest 24). */
+/** The question to the server: the chat, its kind and name, the facts, the chats like it (the newest 16 — v1.98, 24 before). */
 export async function replyQuestion(chatId: string): Promise<{ chat: string; kind: string; who: string; facts: string[]; like: string[]; family: ReplyKind } | undefined> {
   if (!waStore().chats.some((c) => c.id === chatId)) await ensureChats().catch(() => undefined);
   const chats = waStore().chats;
@@ -280,25 +293,25 @@ export async function replyQuestion(chatId: string): Promise<{ chat: string; kin
   const kind = replyKindOf(base, people, roles, own);
   const who = people.get(phone);
   const facts: string[] = [];
-  if (kind === 'driver') facts.push(...(await driverFacts(phone, who)));
+  if (kind === 'driver') facts.push(...(await driverFacts(phone, who, chatId)));
   else if (kind === 'customer' || kind === 'company') {
     const c = await clientOfChat(chatId);
-    if (c) facts.push(...(await customerFacts(c)));
+    if (c) facts.push(...(await customerFacts(c, chatId)));
     // (a number the base does not know as a customer, but a driver's)
-    else facts.push(...(await driverFacts(phone)));
+    else facts.push(...(await driverFacts(phone, undefined, chatId)));
   } else if (kind === 'new' && phone) {
     // v1.80: a new number may be a company's driver already on a job
-    facts.push(...(await driverFacts(phone)));
+    facts.push(...(await driverFacts(phone, undefined, chatId)));
   } else if (kind === 'supplier' || kind === 'service') {
     facts.push(...(await supplierFacts(who?.kind === 'supplier' ? await db.suppliers.get(who.id) : undefined, phone)));
   } else if (kind === 'boss' || kind === 'work' || kind === 'staff') {
-    facts.push(...(await boardFacts()));
+    facts.push(...(await boardFacts(chatId)));
   }
   const family = FAMILY[kind];
   const like = chats
     .filter((c) => c.id !== chatId && !c.self && family.includes(replyKindOf(c, people, roles, own)))
     .sort((a, b) => b.t - a.t)
-    .slice(0, 24)
+    .slice(0, LIKE_CHATS)
     .map((c) => c.id);
   const name = who?.name?.trim() || chat?.name?.trim() || '';
   return { chat: chatId, kind: KIND_WORDS[kind], who: name, facts, like, family: kind };

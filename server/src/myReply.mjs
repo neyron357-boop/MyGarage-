@@ -23,13 +23,13 @@ import { DIRS, httpError } from './store.mjs';
 const APP_MADE = /[ʀɢᴀᴇᴍᴢᴋᴜɴ]{3}|price and availability|estimate for your|options for your|a reminder about the estimate|^💸|^🟢|^📊|^💳|^🧾|^📋|^✅ \*|\*expense\*|\*income\*|\*payment\*|job #\d|job no\. \d|INV-\d{4}-|CN-\d{4}-|^\*?(estimate|quotation|invoice)\b/iu;
 export const appMade = (text) => APP_MADE.test(String(text ?? ''));
 
-/** A message as a short line of the talk: its words, or what it is. */
-export function wordsOf(m, heard) {
+/** A message as a short line of the talk: its words, or what it is (`pic` — the label of its photo attached for the AI, v1.98). */
+export function wordsOf(m, heard, pic) {
   const text = String(m.text ?? '').replace(/\s+/g, ' ').trim();
   const kind = m.type;
   if (kind === 'chat' || kind === 'text' || !kind) return text;
   if (kind === 'ptt' || kind === 'audio') return heard ? `[voice] ${heard}` : '[voice]';
-  if (kind === 'image' || kind === 'album') return text ? `[photo] ${text}` : '[photo]';
+  if (kind === 'image' || kind === 'album') return `[photo${pic ? ` ${pic}` : ''}]${text ? ` ${text}` : ''}`;
   if (kind === 'video') return text ? `[video] ${text}` : '[video]';
   if (kind === 'document') return `[document${m.file?.name ? ` ${String(m.file.name).slice(0, 60)}` : ''}]${text ? ` ${text}` : ''}`;
   if (kind === 'sticker') return '[sticker]';
@@ -84,9 +84,12 @@ export function closeness(a, b) {
 
 /**
  * The examples for one reply: his answers in this chat (the newest), then in chats like it — the closest to what they said now
- * first, the newest among equals, no more than three from one chat — within a budget of characters.
+ * first, the newest among equals, no more than three from one chat — within a budget of characters. v1.98 (note #94): 16 from
+ * other chats at most, 6 000 characters (30 and 7 000 before: the examples' own cars and questions came into the replies, and a
+ * quarter of the question's tokens went on them).
  */
-export function pickExamples({ same = [], like = [], now = '', budget = 7000 }) {
+export const OTHERS_MAX = 16;
+export function pickExamples({ same = [], like = [], now = '', budget = 6000 }) {
   const size = (p) => p.theirs.join(' ').length + p.mine.join(' ').length + 12;
   const ownTurns = [...same].sort((a, b) => b.t - a.t).slice(0, 14);
   let left = budget;
@@ -103,7 +106,7 @@ export function pickExamples({ same = [], like = [], now = '', budget = 7000 }) 
   const per = new Map();
   const others = [];
   for (const { p } of scored) {
-    if (others.length >= 30) break;
+    if (others.length >= OTHERS_MAX) break;
     if ((per.get(p.chat) ?? 0) >= 3 || size(p) > left) continue;
     per.set(p.chat, (per.get(p.chat) ?? 0) + 1);
     others.push(p);
@@ -141,21 +144,55 @@ const dubai = (ms) => {
   return `${p.day}/${p.month} ${p.hour}:${p.minute}`;
 };
 
-/** The chat now, as the AI reads it: «09/12 14:05 T: …» (them — a group's person by name), «M: …» (him). */
-export function talkOf(rows, { heard = {}, group = false } = {}) {
+/**
+ * The chat now, as the AI reads it: «09/12 14:05 T: …» (them — a group's person by name), «M: …» (him). v1.98 (the owner's note
+ * #94: «предлагает ответы не под контексту… не логичные»): what it is said of too — «[fwd]» (passed on from someone else: the boss
+ * forwards a customer's card or words), «(↪ M: "…")» (the message it answers), «[photo p1]» (the photo the AI sees as «Photo p1»).
+ */
+export function talkOf(rows, { heard = {}, group = false, pics = {} } = {}) {
   return rows
     .filter(usable)
     .sort((a, b) => a.t - b.t)
     .map((m) => {
-      const w = wordsOf(m, heard[m.id]);
+      const w = wordsOf(m, heard[m.id], pics[m.id]);
       if (!w) return '';
       const who = m.me ? 'M' : group && m.from?.name ? `T (${String(m.from.name).slice(0, 30)})` : 'T';
-      return `${dubai(m.t)} ${who}: ${w.slice(0, 500)}`;
+      const q = m.quote && (m.quote.text || m.quote.type) ? `(↪ ${m.quote.me ? 'M' : 'T'}: "${String(m.quote.text || `[${m.quote.type}]`).replace(/\s+/g, ' ').trim().slice(0, 90)}") ` : '';
+      return `${dubai(m.t)} ${who}: ${m.fwd ? '[fwd] ' : ''}${q}${w.slice(0, 500)}`;
     })
     .filter(Boolean);
 }
 
-const HALF_HOUR = 30 * 60_000;
+/**
+ * v1.98 (note #94 — the boss forwarded a car's registration card, the AI read «[photo]» and wrote of another car): their newest
+ * photos near the end of the talk (three at most, among its last 15 messages) — the AI looks at them. Only a photo still on
+ * WhatsApp's servers (`here`): an old one is only on the phone, and asking it again is the phone's «Finished syncing» (04/12).
+ */
+export const PHOTOS_MAX = 3;
+export function photosToSee(rows) {
+  return rows
+    .filter(usable)
+    .sort((a, b) => a.t - b.t)
+    .slice(-15)
+    .filter((m) => !m.me && m.type === 'image' && m.file?.here !== false)
+    .slice(-PHOTOS_MAX);
+}
+/** A photo as the AI gets it: JPEG, PNG or WebP, 2.2 MB at most (a WhatsApp photo is 0.1–0.5 MB). */
+const PHOTO_BYTES = 2_200_000;
+/** A promise or «slow» after `ms` (the timer cleared either way). */
+const within = (p, ms) => {
+  let timer;
+  return Promise.race([p, new Promise((_, no) => (timer = setTimeout(() => no(new Error('slow')), ms)))]).finally(() => clearTimeout(timer));
+};
+const photoType = (t) => (/^image\/(jpeg|png|webp)/.test(String(t ?? '')) ? String(t).split(';')[0] : '');
+
+/**
+ * How long a chat's examples are kept in memory (v1.98: 6 h — his manner does not change in an afternoon; 30 min before, and nearly
+ * every tap read the 24 chats like it again: 4–7 s before the AI was even asked).
+ */
+const BANK_MS = 6 * 3600_000;
+/** How many chats like this one are read for examples (v1.98: 16; 24 before). */
+export const LIKE_MAX = 16;
 
 /**
  * v1.80 (note #60): who spoke last and how long ago, said plainly — the AI weighs a follow-up by it («his last message 09:41, 3 h ago;
@@ -194,10 +231,10 @@ export function createMyReply({ wa, ai, dataDir, now = () => Date.now(), log = (
     }
   }
 
-  /** A chat's examples: read once in half an hour (memory only; the oldest let go past 120 chats). */
+  /** A chat's examples: read once in six hours (memory only; the oldest let go past 120 chats). */
   async function pairsFor(chat, limit) {
     const hit = bank.get(chat);
-    if (hit && now() - hit.at < HALF_HOUR) return hit.pairs;
+    if (hit && now() - hit.at < BANK_MS) return hit.pairs;
     const pairs = pairsOf(await wa.historyOf(chat, limit), chat);
     bank.delete(chat);
     bank.set(chat, { at: now(), pairs });
@@ -252,7 +289,8 @@ export function createMyReply({ wa, ai, dataDir, now = () => Date.now(), log = (
       const lastMine = Math.max(0, ...recent.filter((m) => m.me).map((m) => m.t));
       const voices = recent.filter((m) => !m.me && m.t > lastMine && (m.type === 'ptt' || m.type === 'audio') && (m.file?.sec ?? 0) <= 180).slice(-2);
       const heard = {};
-      await Promise.all(
+      // v1.98: heard, looked at and the examples read at once (one after another before: the voice first, then the chats)
+      const hearing = Promise.all(
         voices.map(async (m) => {
           try {
             // v1.86 (the AI audit Т2): only the words said, by the message's id — the hearing the to-dos and the notes paid for
@@ -268,16 +306,33 @@ export function createMyReply({ wa, ai, dataDir, now = () => Date.now(), log = (
           }
         }),
       );
-      const talk = talkOf(recent.slice(-50), { heard, group });
+      // v1.98 (note #94): their newest photos, as the AI sees them; not read in 8 s, too big, gone — the line says «[photo]»
+      const pics = {};
+      const photos = [];
+      const looking = Promise.all(
+        photosToSee(recent.slice(-50)).map(async (m, k) => {
+          try {
+            const f = await within(wa.mediaBytes(m.id), 8000);
+            const type = photoType(f?.type);
+            if (!type || !f.bytes?.length || f.bytes.length > PHOTO_BYTES) return;
+            const label = `p${k + 1}`;
+            pics[m.id] = label;
+            photos[k] = { label, type, data: f.bytes.toString('base64') };
+          } catch {
+            // only «[photo]»
+          }
+        }),
+      );
+      const others = [...new Set((Array.isArray(like) ? like : []).map(String).filter((c) => c && c !== id))].slice(0, LIKE_MAX);
+      const [same, like2] = await Promise.all([pairsFor(id, 400).catch(() => []), likePairs(others, bank.size ? 2500 : 4500), hearing, looking]);
+      const talk = talkOf(recent.slice(-50), { heard, group, pics });
       const said = recent.filter((m) => !m.me && m.t > lastMine).map((m) => wordsOf(m, heard[m.id])).join(' ') || recent.filter((m) => !m.me).slice(-2).map((m) => wordsOf(m, heard[m.id])).join(' ');
-      const others = [...new Set((Array.isArray(like) ? like : []).map(String).filter((c) => c && c !== id))].slice(0, 24);
-      const [same, like2] = await Promise.all([pairsFor(id, 400).catch(() => []), likePairs(others, bank.size ? 4000 : 7000)]);
       // The talk now is not an example of itself: his answers in the last 50 messages are in the talk already.
       const since = recent.slice(-50)[0]?.t ?? 0;
       const ex = pickExamples({ same: same.filter((p) => p.t < since), like: like2, now: said });
       const shown = (Array.isArray(avoid) ? avoid : []).slice(0, 6).map((v) => (Array.isArray(v) ? v : [v]).map(String).join(' / ').slice(0, 300));
       const fs2 = (Array.isArray(facts) ? facts : []).slice(0, 60).map((x) => String(x).replace(/\s+/g, ' ').trim().slice(0, 600)).filter(Boolean);
-      const r = await ai.mine({ portrait: portrait(), kind: String(kind).slice(0, 40), who: String(who).slice(0, 80), facts: fs2, talk, own: ex.own, others: ex.others, avoid: shown, now: dubai(now()), last: lastWord(recent, now()), force: !!force, ui: ui === 'en' ? 'en' : 'ru' });
+      const r = await ai.mine({ portrait: portrait(), kind: String(kind).slice(0, 40), who: String(who).slice(0, 80), facts: fs2, talk, own: ex.own, others: ex.others, avoid: shown, now: dubai(now()), last: lastWord(recent, now()), force: !!force, ui: ui === 'en' ? 'en' : 'ru', photos: photos.filter(Boolean) });
       // Numbers it may write: the facts' and the chat's own words (not the talk's times — «14:05» is not a time to promise).
       const allowed = allowedNumbers(fs2, recent.map((m) => wordsOf(m, heard[m.id])), String(who));
       let dropped = 0;
@@ -289,7 +344,7 @@ export function createMyReply({ wa, ai, dataDir, now = () => Date.now(), log = (
         })
         .filter((v) => v.messages.length);
       if (dropped) log(`my reply: ${dropped} message(s) with a number not in the facts dropped`);
-      return { variants, lang: r.lang, need: r.need, why: r.why, examples: ex.own.length + ex.others.length, by: r.by };
+      return { variants, lang: r.lang, need: r.need, why: r.why, examples: ex.own.length + ex.others.length, photos: photos.filter(Boolean).length, by: r.by };
     },
   };
 }

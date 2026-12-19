@@ -77,7 +77,8 @@ export function BuySheet({ b, opened, onClose }: { b: OrderBundle; opened: boole
                           {nameOf(o.supplierId) || t('buy.supplier')}
                         </Text>
                         <Text span size="sm" c="dimmed">
-                          {[t(`buy.kind.${o.kind}`), o.brand].filter(Boolean).join(' · ')}
+                          {/* v1.98 (#88): a kind the supplier did not say — with «?», as in the offers' table */}
+                          {[`${t(`buy.kind.${o.kind}`)}${o.unsure ? '?' : ''}`, o.brand].filter(Boolean).join(' · ')}
                         </Text>
                       </span>
                       {o.costFils ? <Money fils={o.costFils} /> : <Text span c="dimmed">—</Text>}

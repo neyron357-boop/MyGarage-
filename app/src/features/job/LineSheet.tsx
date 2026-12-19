@@ -1,4 +1,4 @@
-import { ActionIcon, Autocomplete, Button, Group, Menu, Modal, Stack, Switch, Text, TextInput } from '@mantine/core';
+import { ActionIcon, Autocomplete, Button, Group, Menu, Modal, SegmentedControl, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { IconArchive, IconBook, IconBox, IconBuildingFactory2, IconCameraPlus, IconCheck, IconChevronLeft, IconChevronRight, IconDots, IconListDetails, IconTrash, IconWand, IconPlus, IconSend } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -12,7 +12,7 @@ import { lineFigures } from '../../domain/lineFigures';
 import { enteredPrice, priceFromEntered, rateFor, vatModeOf, type VatMode } from '../../domain/vat';
 import { servicePrices } from '../../domain/servicePrice';
 import { buildSuggestions, withBought, type HistJob, type PriceContext, type PriceListLine, type Suggestion, type Suggestions, type SuggestionSet } from '../../domain/linePrices';
-import type { JobTemplate, OrderItem, Outsource, PartOffer, RelatedRule } from '../../domain/types';
+import type { JobTemplate, OrderItem, Outsource, PartOffer, PricePoint, RelatedRule, Supplier } from '../../domain/types';
 import { buildTogether } from '../../domain/together';
 import { aiAfterLine } from '../../services/ai';
 import { YandexButton } from '../ai/Ai';
@@ -21,7 +21,11 @@ import { VinCatalogsRow } from './VinCatalogs';
 import { addItem, ensureFollowUps, ensureLabourLine, setLinePhotos, updateItem } from '../../services/estimate';
 import { setUnconfirmed, syncStage } from '../../services/flow';
 import { optionsText } from '../../services/messages';
-import { OfferTable } from './Offers';
+import { OfferTable, PurchaseTable } from './Offers';
+import { purchasesFor, type Purchase } from '../../services/priceBook';
+import { historyPick } from '../../domain/priceBook';
+import { shortSupplier } from '../../domain/suppliers';
+import { useInvoicePhoto } from '../money/InvoiceSearch';
 import { jumpWhenOpen } from '../../ui/waJump';
 import { chatPath } from '../../domain/whatsapp';
 import { useNavigate } from 'react-router-dom';
@@ -35,6 +39,7 @@ import { haptic } from '../../ui/haptics';
 import { typedOnly, useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
 import { DaysChips, KindSegment, RequestButton, SupplierChips, ToolTile, WhoChips } from './PartTools';
+import { OwnStockChip } from './OwnStock';
 import { QtyAsk } from './QtyCheck';
 import { cleanOff, type LineOff } from './LineOff';
 import { PriceBlock } from './PriceBlock';
@@ -178,6 +183,12 @@ export function LineSheet({
   // Offers found for the part (original, aftermarket, used), and the one being typed.
   const [offers, setOffers] = useState<PartOffer[]>([]);
   const [offersOpen, setOffersOpen] = useState(false);
+  // v1.98 (the owner's note #87): the offers' screen has two — from the chats (this job's requests) and the history of purchases
+  const [offersTab, setOffersTab] = useState<'chats' | 'bought'>('chats');
+  const [bought, setBought] = useState<{ list: Purchase[]; suppliers: Map<string, Supplier> }>();
+  // A purchase of the history taken: its seller and cost — saved, the line says where the cost came from (as «+ Цена»'s history)
+  const [took, setTook] = useState<PricePoint>();
+  const paperPhoto = useInvoicePhoto({ record: false });
   const [draft, setDraft] = useState<{ kind: PartOffer['kind']; cost?: number; supplierId?: string; days?: number } | null>(null);
   const [optionsSend, setOptionsSend] = useState<SendRequest | null>(null);
   // Who does the line, and work handed outside (to whom, back when).
@@ -280,6 +291,7 @@ export function LineSheet({
     setOffers(item?.offers ?? []);
     // v1.93: the offers are a screen of their own now — opened by their tile, not by themselves.
     setOffersOpen(false);
+    setTook(undefined);
     setDraft(null);
     setWho(item?.employeeId);
     setOutsource(item?.outsource ?? (service ? { state: 'todo' } : undefined));
@@ -346,6 +358,8 @@ export function LineSheet({
         patch.partNumber = partNumber.trim() || undefined;
         patch.qtyNoted = noted;
         patch.offers = !own && offers.length ? offers : undefined;
+        // v1.98 (#87): a purchase of the history taken and kept — its seller, where the cost came from
+        if (!own && took && cost === took.costFils && (supplierId ?? undefined) === (took.supplierId ?? undefined)) Object.assign(patch, historyPick({ partNumber: patch.partNumber, supplierId }, took));
       } else {
         patch.employeeId = who;
         // Work outside: to whom, back when; what they charge is the line's cost. A service is done outside only when it
@@ -404,6 +418,31 @@ export function LineSheet({
     haptic('selection');
   };
   const offerTaken = (o: PartOffer) => o.costFils === cost && (o.supplierId ?? undefined) === (supplierId ?? undefined);
+  /** A purchase of the history taken (v1.98, #87): as an offer — its seller, its cost, the price from the cost; its number on a line without one. */
+  const takePurchase = (p: Purchase) => {
+    const pt = p.hint.point;
+    setSupplierId(pt.supplierId);
+    if (pt.costFils !== undefined) {
+      if (!price || price === fromCost(cost)) setPrice(fromCost(pt.costFils));
+      setCost(pt.costFils);
+    }
+    if (!partNumber.trim() && pt.partNumber) setPartNumber(pt.partNumber);
+    setTook(pt);
+    haptic('selection');
+  };
+  const purchaseTaken = (p: Purchase) => p.hint.point.costFils === cost && (p.hint.point.supplierId ?? undefined) === (supplierId ?? undefined);
+  // read when the offers' screen opens (its tab says how many); the chats' first when there are offers, else the history
+  const boughtFor = offersOpen && kind === 'part' ? item?.id : undefined;
+  useEffect(() => {
+    if (!boughtFor) return;
+    let live = true;
+    void purchasesFor(boughtFor)
+      .then((r) => live && setBought(r))
+      .catch(() => live && setBought({ list: [], suppliers: new Map() }));
+    return () => {
+      live = false;
+    };
+  }, [boughtFor]);
   const sName = (id?: string) => suppliers.find((s) => s.id === id)?.name;
   /** What an offer costs the customer (the line's quantity, with VAT as the line counts it). */
   const offerGross = (o: PartOffer) => {
@@ -726,7 +765,8 @@ export function LineSheet({
               {!own && (
                 // v1.22.2: in a group of its own (grey chips on the grey sheet were barely seen).
                 <div className="ios-row supplier-row">
-                  <SupplierChips value={supplierId} onChange={setSupplierId} make={b.vehicle.make} findLabel={t('job.supplier')} first={offers.map((o) => o.supplierId).filter((x): x is string => !!x)} />
+                  {/* v1.98 (note #91): «Со склада» — the part came off the garage's own shelf (at once, with «Отменить») */}
+                  <SupplierChips value={supplierId} onChange={setSupplierId} make={b.vehicle.make} findLabel={t('job.supplier')} first={offers.map((o) => o.supplierId).filter((x): x is string => !!x)} lead={item ? <OwnStockChip item={item} cost={cost} /> : undefined} />
                 </div>
               )}
               {/* v1.52.1 (the status audit, С4 — «привозим в тот же день»): no «Ищем · Заказано · Есть»; only whether it is the
@@ -758,7 +798,7 @@ export function LineSheet({
           if (kind === 'part' && !own) {
             // Ask the sellers (car, VIN, part, photos), and keep what each offered.
             tools.push(<RequestButton key="ask" tile vehicle={b.vehicle} item={{ titleEn: picked?.titleEn || item?.titleEn || lineName(title.trim()), titleRu: undefined, partNumber: partNumber.trim() || undefined, qty: qty || 1 }} supplierId={supplierId} photoIds={kept} />);
-            tools.push(<ToolTile key="offers" icon={IconListDetails} label={t('offer.title')} aria={offers.length ? t('offer.titleN', { n: offers.length }) : t('offer.title')} badge={offers.length || undefined} on={offersOpen} onClick={() => (haptic('selection'), setOffersOpen((o) => !o))} data-line-tool="offers" />);
+            tools.push(<ToolTile key="offers" icon={IconListDetails} label={t('offer.title')} aria={offers.length ? t('offer.titleN', { n: offers.length }) : t('offer.title')} badge={offers.length || undefined} on={offersOpen} onClick={() => (haptic('selection'), setOffersTab('chats'), setOffersOpen((o) => !o))} data-line-tool="offers" />);
           }
           // The catalogues by this car's VIN (v0.66): links — the likeliest two, the rest a tap away.
           if (kind === 'part') tools.push(<ToolTile key="cats" icon={IconBook} label={t('vinCats.short')} aria={t('vinCats.title')} on={cats} onClick={() => (haptic('selection'), setCats((o) => !o))} data-line-tool="catalogs" />);
@@ -797,6 +837,38 @@ export function LineSheet({
           // of their own — «＋ Вариант» and «Клиенту» on top, the table under them (features/job/Offers.tsx).
           <Modal opened={offersOpen} onClose={() => setOffersOpen(false)} fullScreen={phone} size="xl" title={offers.length ? t('offer.titleN', { n: offers.length }) : t('offer.title')} classNames={{ content: 'offers-screen' }}>
           <div className="line-offers" data-line-offers>
+            {/* v1.98 (the owner's note #87): from the chats — this job's requests; the history — what the garage bought of it before */}
+            {item && (
+              <SegmentedControl
+                fullWidth
+                value={offersTab}
+                onChange={(v) => (haptic('selection'), setOffersTab(v as 'chats' | 'bought'))}
+                data={[
+                  { value: 'chats', label: `${t('offer.tabChats')} · ${offers.length}` },
+                  { value: 'bought', label: bought ? `${t('offer.tabBought')} · ${bought.list.length}` : t('offer.tabBought') },
+                ]}
+                aria-label={t('offer.title')}
+                data-offers-tabs
+              />
+            )}
+            {offersTab === 'bought' && item ? (
+              bought?.list.length ? (
+                <PurchaseTable
+                  list={bought.list}
+                  lang={uiLang}
+                  make={b.vehicle.make}
+                  taken={purchaseTaken}
+                  onTake={takePurchase}
+                  onPaper={(p) => p.paper && void paperPhoto.open({ source: 'paper', id: p.paper.id, mediaId: p.paper.mediaId, seller: shortSupplier(bought.suppliers.get(p.hint.point.supplierId ?? '')?.name ?? ''), date: p.paper.date })}
+                  supplierName={(id) => (id ? bought.suppliers.get(id)?.name : undefined)}
+                />
+              ) : bought ? (
+                <p className="line-offers-none" data-bought-none>
+                  {t('offer.bought.none')}
+                </p>
+              ) : null
+            ) : (
+            <>
             <div className="line-offer-strip">
               <button type="button" className="line-offer-add" data-open={!!draft || undefined} aria-expanded={!!draft} onClick={() => (haptic('selection'), setDraft((d) => (d ? null : { kind: offers.length ? 'aftermarket' : 'oem' })))}>
                 <IconPlus size={18} stroke={2.2} aria-hidden />
@@ -866,7 +938,10 @@ export function LineSheet({
                 }}
               />
             )}
+            </>
+            )}
           </div>
+          {paperPhoto.node}
           </Modal>
         )}
 

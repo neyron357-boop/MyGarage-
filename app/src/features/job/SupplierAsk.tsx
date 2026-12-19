@@ -1,6 +1,7 @@
 import { waTarget } from '../../domain/supplierWa';
 import { askedFor, askedOnJob, notAskedYet, type AskedBefore, type AskOutState } from '../../domain/askedBefore';
-import { garageSigner } from '../../domain/signature';
+import { garageSigner, shortAddress } from '../../domain/signature';
+import { placeLinks } from '../../domain/garagePlace';
 import { useWaAsks } from '../../services/waConfirm';
 import { useOutboxKeys } from '../../services/waOutbox';
 import { resolveMany, resolveSupplierWa } from '../../services/supplierWa';
@@ -227,21 +228,23 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
   const sellers = useMemo(() => (askedRows.length ? everyone.filter((r) => !askedRows.includes(r)) : everyone), [everyone, askedRows]);
   const q = query.trim().toLowerCase();
   const qDigits = /\p{L}/u.test(q) ? '' : searchDigits(q);
-  const found = useMemo(
-    () =>
-      q
-        ? sellers.filter((r) => {
-            const s = r.supplier;
-            const words = `${s.name} ${s.nameAr ?? ''} ${(s.makes ?? []).join(' ')} ${(r.know?.makes ?? []).map((m) => m.make).join(' ')}`.toLowerCase();
-            return words.includes(q) || (!!qDigits && (s.phone ?? '').replace(/\D/g, '').includes(qDigits));
-          })
-        : sellers,
-    [sellers, q, qDigits],
-  );
+  // v1.98 (note #86): those whose cards say they are not for this car's make — never in the list, its best three or the AI's;
+  // searched for by name — at the end of what is found, the reason said (asked on purpose, it is the manager's tap)
+  const notFor = useMemo(() => (data?.notFor ?? []).filter((r) => r.supplier.mark !== 'off'), [data]);
+  const anyone = useMemo(() => [...everyone, ...notFor], [everyone, notFor]);
+  const found = useMemo(() => {
+    if (!q) return sellers;
+    const hit = (r: Ranked) => {
+      const s = r.supplier;
+      const words = `${s.name} ${s.nameAr ?? ''} ${(s.makes ?? []).join(' ')} ${(r.know?.makes ?? []).map((m) => m.make).join(' ')}`.toLowerCase();
+      return words.includes(q) || (!!qDigits && (s.phone ?? '').replace(/\D/g, '').includes(qDigits));
+    };
+    return [...sellers.filter(hit), ...notFor.filter(hit)];
+  }, [sellers, notFor, q, qDigits]);
   const { limit, more } = useMoreRows(found.length, `${q}|${opened}`);
   const shown = found.slice(0, limit);
   // The picked ones stay in sight whatever is searched.
-  const pickedRows = sellers.filter((r) => who.has(r.supplier.id) && !shown.includes(r));
+  const pickedRows = [...sellers, ...notFor].filter((r) => who.has(r.supplier.id) && !shown.includes(r));
   // The best three with a number to write to.
   const best = useMemo(() => sellers.filter((r) => !!r.supplier.phone && !saidNoOf(r) && waTarget(r.supplier).state !== 'none').slice(0, 3).map((r) => r.supplier.id), [sellers]);
   const text = b.vehicle && asked.length ? partsRequestText(b.vehicle, asked, { from: garageSigner(settings) }) : '';
@@ -271,7 +274,7 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
       if (r.already.length) notifications.show({ color: 'orange', message: t('ask.already', { names: r.already.map(shortSupplier).join(', ') }), autoClose: 8000 });
       // v1.10: in turn — the first asked, the next one at its time unless prices come
       if (r.next) {
-        const first = everyone.find((x) => x.supplier.id === queueOrder[0])?.supplier.name ?? '';
+        const first = anyone.find((x) => x.supplier.id === queueOrder[0])?.supplier.name ?? '';
         notifications.show({ color: 'green', message: t('turns.started', { name: shortSupplier(first), time: dubaiTime(new Date(r.next).toISOString()) }), autoClose: 8000 });
       }
       // Says what really happened (v0.99, audit W28): «Отправлено» only when it went.
@@ -292,6 +295,8 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
       const prompt = partsAgentPrompt(
         { make: v.make, model: v.model, year: v.year, engine: v.engine, type: v.type, color: v.color, vin: v.vin, built: builtIn(v.vin, v.make) && v.vin ? vinBuilt(v.vin) : undefined },
         asked.map((i) => ({ name: itemTitle(i, 'en'), qty: i.qty, detail: tidyDetail(i.detail), partNumber: i.partNumber })),
+        // v1.98 (note #89): where the garage is — the shops nearest to it, ten at most
+        settings ? { address: shortAddress(settings.address), map: placeLinks(settings.place?.point, { maps: settings.googleMapsUrl }).google } : {},
       );
       if (!(await copyText(prompt))) throw new Error('copy');
       haptic('light');
@@ -410,7 +415,7 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
               {queueOrder.map((id, n) => (
                 <li key={id}>
                   <span className="ask-queue-n tnum">{n + 1}</span>
-                  <span className="ask-queue-who">{shortSupplier(everyone.find((x) => x.supplier.id === id)?.supplier.name ?? '')}</span>
+                  <span className="ask-queue-who">{shortSupplier(anyone.find((x) => x.supplier.id === id)?.supplier.name ?? '')}</span>
                   <span className="ask-queue-when">{n === 0 ? t('turns.now') : n === 1 ? t('turns.inMin', { min: turnMin }) : t('turns.then')}</span>
                 </li>
               ))}
@@ -419,7 +424,7 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
           {/* Whom it goes to, by name, in order (Е11: three were picked by the sheet, unseen under the fold). */}
           {who.size > 0 && !turnOrder && (
             <Text size="sm" fw={600} data-ask-to>
-              {t('wa.pickTo', { who: queueOrder.map((id) => shortSupplier(everyone.find((x) => x.supplier.id === id)?.supplier.name ?? '')).filter(Boolean).join(', ') })}
+              {t('wa.pickTo', { who: queueOrder.map((id) => shortSupplier(anyone.find((x) => x.supplier.id === id)?.supplier.name ?? '')).filter(Boolean).join(', ') })}
             </Text>
           )}
           <Group gap={8} wrap="nowrap">
@@ -574,6 +579,7 @@ function SupplierPick({ r, on, onTap, link, checking, before, fresh, of, place }
   const why = whyWords(r, t);
   const ai = r.why.find((w): w is Extract<Why, { kind: 'ai' }> => w.kind === 'ai');
   const no = saidNoOf(r);
+  const notFor = r.why.find((w): w is Extract<Why, { kind: 'notFor' }> => w.kind === 'notFor');
   const chat = r.chat ?? chatIdOf(s.phone);
   return (
     <div className="ask-row-wrap">
@@ -600,6 +606,12 @@ function SupplierPick({ r, on, onTap, link, checking, before, fresh, of, place }
           {why && <span className="ask-row-why">{why}</span>}
           {/* v1.19.9: it said «нет в наличии» about this part for this car lately — orange, low on the list, not picked by itself */}
           {no && <SaidNo no={no} />}
+          {/* v1.98 (note #86): its card says it is not for this make — only found by its name, said in orange */}
+          {notFor && (
+            <span className="ask-row-no" data-ask-not-for={notFor.how}>
+              {notFor.how === 'only' ? t('ask.onlyMakes', { makes: (notFor.makes ?? []).join(', ') }) : t('ask.notForMake', { make: notFor.make })}
+            </span>
+          )}
           {/* v1.08: its WhatsApp — on it (the number it goes to), being checked, or none of its numbers on it */}
           {!r.chat && !before && <WaState s={s} checking={checking} />}
           {before && <AskedState before={before} on={on} fresh={fresh ?? 0} of={of ?? 0} />}

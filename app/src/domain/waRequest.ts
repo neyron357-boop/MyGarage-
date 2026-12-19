@@ -1,4 +1,5 @@
 import { daysBetween, dubaiAt, dubaiDate, dubaiTime, shiftDay } from './dates';
+import { printedOwner } from './mulkiya';
 import { matchPartName } from './partsVocab';
 import { CAR_MAKES } from './partMatch';
 import { normalizePlate } from './plates';
@@ -155,6 +156,8 @@ export interface AiCar {
   /** v1.78: the pictures (1-based) of its VIN plate or sticker (not its card). */
   vins?: number[];
   owner?: string;
+  /** v1.98 (the owner's note #93): where the owner's name is from — said in the messages, or printed on its registration card. */
+  ownerBy?: 'said' | 'card' | '';
   phone?: string;
   items?: { name: string; kind: 'part' | 'work'; both?: boolean }[];
   complaint?: string;
@@ -187,6 +190,8 @@ export interface RequestPlan {
   /** Two options of the quote: the originals, the copies (the other lines in both). */
   options: boolean;
   owner: string;
+  /** v1.98 (note #93): the name is the one printed on its registration card (not said in the messages). */
+  ownerFromCard?: boolean;
   /** v0.98: the picture is the car's registration card (Mulkiya). */
   registration: boolean;
   /** v1.30: a booking — the moment the car comes (`bookingOf`); its job is in «Запись». */
@@ -255,6 +260,18 @@ export function requestPlan(ai: AiRequest, now = new Date(), texts?: string[]): 
   return requestPlans(ai, now, texts)[0];
 }
 
+/**
+ * The car's owner (v1.98, the owner's note #93: «пропускает часто имя клиента, хотя в мулкии всё есть»): the name said in the
+ * messages as it is; else the one printed on its registration card — only with the card among the pictures, tidied
+ * (domain/mulkiya.ts `printedOwner`); none — "".
+ */
+function ownerOf(c: AiCar, card: boolean): { owner: string; ownerFromCard?: boolean } {
+  const said = String(c.owner ?? '').trim().slice(0, 60);
+  if (c.ownerBy !== 'card') return { owner: said };
+  const printed = card ? printedOwner(said) : undefined;
+  return printed ? { owner: printed, ownerFromCard: true } : { owner: '' };
+}
+
 /** The picture numbers the AI named: whole, 1–8, each once, at most two. */
 const picsOf = (list: unknown): number[] => [...new Set((Array.isArray(list) ? list : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 8))].slice(0, 2);
 
@@ -293,7 +310,7 @@ function planOf(c: AiCar, now: Date, texts: string[] | undefined, legacyCard: bo
     vin,
     lines,
     options,
-    owner: String(c.owner ?? '').trim().slice(0, 60),
+    ...ownerOf(c, legacyCard ?? cards.length > 0),
     registration: legacyCard ?? cards.length > 0,
     ...(bookedFor ? { bookedFor } : {}),
     cards,

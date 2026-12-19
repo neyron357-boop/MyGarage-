@@ -1,5 +1,5 @@
 import { ActionIcon, Button, Group, Loader, Modal, SegmentedControl, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
-import { IconBrandWhatsapp, IconCamera, IconHistory, IconMapPin, IconPhone, IconPinFilled, IconPlus, IconStar, IconStarFilled, IconTruck } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconCamera, IconHistory, IconMapPin, IconPhone, IconPinFilled, IconPlus, IconStar, IconStarFilled, IconTruck, IconX } from '@tabler/icons-react';
 import { garageSigner } from '../../domain/signature';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -7,7 +7,9 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db, uid } from '../../db/db';
 import { CAR_MAKES, canonicalMake, POPULAR_MAKES } from '../../domain/carCatalog';
+
 import { ORIGINS, originsOf, type Origin } from '../../domain/carOrigin';
+import { keptMakeRules, pickMake } from '../../domain/supplierMakes';
 import { formatPhone, normalizePhone } from '../../domain/phone';
 import { alreadyInBase, cardName, phonesInText, shortSupplier, supplierMatches } from '../../domain/suppliers';
 import { starsOf, useOf, type SupplierKnow } from '../../domain/supplierRank';
@@ -38,6 +40,12 @@ import { partsType } from '../../domain/supplierTidy';
 import { emirateName, NO_REGION, regionLabel, SupplierFilters, useSupplierFilter } from './SupplierFilters';
 import { Autocomplete } from '@mantine/core';
 
+/** A make of the catalogue typed in full (any case) — as the catalogue spells it; anything else — none. */
+const knownMake = (typed: string): string | undefined => {
+  const q = typed.trim().toLowerCase();
+  return q ? CAR_MAKES.find((m) => m.toLowerCase() === q) : undefined;
+};
+
 /**
  * A supplier's card as an iOS form: who, phone, new or used, contractor, the business card, makes, what they sell, map,
  * notes. Adding one (v0.24): the card photographed reads its number (and its name) by itself — several numbers are
@@ -65,6 +73,7 @@ export function SupplierSheet({
   const { run, busy } = useAction();
   const [v, setV] = useState<Partial<Supplier>>({});
   const [make, setMake] = useState('');
+  const [notMake, setNotMake] = useState('');
   const [kept, setKept] = useState<string[]>([]);
   const [fresh, setFresh] = useState<{ id: string; file: File; src: string }[]>([]);
   const [reading, setReading] = useState(false);
@@ -77,17 +86,30 @@ export function SupplierSheet({
   // v0.99 (audit Ч14): the card taken from the top of a new supplier's sheet — read as the strip's photo is.
   const addCard = useRef<(files: File[]) => void>(() => undefined);
   const cardPick = usePhotoPick((files) => addCard.current(files));
+  // v1.98 (note #90: «не успеваю заполнить данные, как они исчезают через пару секунд»): the form starts again only when
+  // the sheet opens or another supplier comes — not with every new object of the same one (WhatsApp's «В поставщики»
+  // gives a fresh { name, phone } each time its page draws, and a busy account draws it every few seconds).
+  const resetKey = supplier ? supplier.id ?? `new:${normalizePhone(supplier.phone ?? '') ?? supplier.phone ?? ''}` : null;
+  const latest = useRef(supplier);
+  latest.current = supplier;
   useEffect(() => {
+    if (!opened) return; // closing: what was typed stays on the sheet as it leaves
+    const s = latest.current;
     // Its number as it is read out: «+971 50 765 4321» (kept as E.164).
-    setV(supplier?.phone ? { ...supplier, phone: formatPhone(normalizePhone(supplier.phone) ?? supplier.phone) } : supplier ?? {});
+    setV(s?.phone ? { ...s, phone: formatPhone(normalizePhone(s.phone) ?? s.phone) } : s ?? {});
     setMake('');
-    setKept(supplier?.cardMediaIds ?? []);
+    setNotMake('');
+    setKept(s?.cardMediaIds ?? []);
     setFresh([]);
     setFound([]);
-  }, [supplier]);
+  }, [resetKey, opened]);
   if (!supplier) return null;
   const makes = v.makes ?? [];
-  const toggleMake = (m: string) => setV({ ...v, makes: makes.includes(m) ? makes.filter((x) => x !== m) : [...makes, m] });
+  // v1.98 (note #86): a make is one it works with or one it is not for — never both (domain/supplierMakes.ts)
+  const notMakes = v.notMakes ?? [];
+  const toggleMake = (m: string) => setV({ ...v, ...pickMake(v, m, 'yes') });
+  const toggleNotMake = (m: string) => setV({ ...v, ...pickMake(v, m, 'not') });
+  const onlyThese = !!v.onlyMakes && makes.length > 0;
   const chips = [...new Set([...makes, ...POPULAR_MAKES])];
   // v1.15: the countries of its parts — read from its name and makes (on the card, in its chat, bought from it), or set here
   const derived = originsOf({ ...v, origins: undefined, name: v.name ?? '' }, [...(know?.makes.map((m) => m.make) ?? []), ...Object.keys(use?.makeJobs ?? {})]);
@@ -131,7 +153,7 @@ export function SupplierSheet({
   const save = () =>
     run(async () => {
       const phone = v.phone?.trim() ? normalizePhone(v.phone) ?? v.phone.trim() : undefined;
-      const s = await saveSupplier({ ...v, name: v.name ?? '', phone, makes: makes.length ? makes : undefined, parts: v.parts?.trim() || undefined, locationUrl: v.locationUrl?.trim() || undefined, notes: v.notes?.trim() || undefined });
+      const s = await saveSupplier({ ...v, name: v.name ?? '', phone, ...keptMakeRules(v), parts: v.parts?.trim() || undefined, locationUrl: v.locationUrl?.trim() || undefined, notes: v.notes?.trim() || undefined });
       if (fresh.length || kept.length !== (v.cardMediaIds ?? []).length) await setSupplierCard(s.id, kept, fresh.map((f) => f.file));
       haptic('light');
       setV((cur) => ({ ...cur, id: s.id }));
@@ -333,8 +355,66 @@ export function SupplierSheet({
               toggleMake(canonicalMake(m));
               setTimeout(() => setMake(''), 0);
             }}
+            onKeyDown={(e) => {
+              // a make typed in full is not in the list (`typedOnly`) — Enter takes it (v1.98)
+              const m = e.key === 'Enter' && !e.nativeEvent.isComposing ? knownMake(make) : undefined;
+              if (!m) return;
+              e.preventDefault();
+              if (!makes.includes(m)) toggleMake(m);
+              setMake('');
+            }}
           />
+          {/* v1.98 (note #86): its makes the only ones — not offered for a car of any other make */}
+          {makes.length > 0 && (
+            <div className="ios-group" style={{ marginTop: 8 }}>
+              <FormRow label={t('suppliers.onlyMakes')}>
+                <Switch aria-label={t('suppliers.onlyMakes')} checked={onlyThese} onChange={(e) => setV({ ...v, onlyMakes: e.currentTarget.checked || undefined })} data-only-makes />
+              </FormRow>
+            </div>
+          )}
         </div>
+
+        {/* v1.98 (note #86): the makes it is not for — never offered for such a car (found by its name, the reason said) */}
+        {!onlyThese && (
+          <div data-not-makes>
+            <div className="group-title">
+              {t('suppliers.notMakes')}
+              {notMakes.length > 0 && <span className="count">{notMakes.length}</span>}
+            </div>
+            {notMakes.length > 0 && (
+              <div className="chip-row wrap" aria-label={t('suppliers.notMakes')}>
+                {notMakes.map((m) => (
+                  <button key={m} type="button" className="chip" data-active style={{ '--chip-on': 'var(--mantine-color-red-filled)' } as React.CSSProperties} onClick={() => toggleNotMake(m)} data-not-make={m} aria-label={`${t('ask.notForMake', { make: m })} · ${t('common.delete')}`}>
+                    <IconX size={14} stroke={2.4} aria-hidden />
+                    {m}
+                  </button>
+                ))}
+              </div>
+            )}
+            <Autocomplete
+              mt={notMakes.length ? 'sm' : 0}
+              aria-label={t('suppliers.notMakeAdd')}
+              placeholder={t('suppliers.notMakeAdd')}
+              data={CAR_MAKES.filter((m) => !notMakes.includes(m))}
+              filter={typedOnly}
+              limit={6}
+              value={notMake}
+              onChange={setNotMake}
+              onOptionSubmit={(m) => {
+                toggleNotMake(canonicalMake(m));
+                setTimeout(() => setNotMake(''), 0);
+              }}
+              onKeyDown={(e) => {
+                const m = e.key === 'Enter' && !e.nativeEvent.isComposing ? knownMake(notMake) : undefined;
+                if (!m) return;
+                e.preventDefault();
+                if (!notMakes.includes(m)) toggleNotMake(m);
+                setNotMake('');
+              }}
+              data-not-make-add
+            />
+          </div>
+        )}
 
         <div className="ios-group">
           <div className="ios-row left">

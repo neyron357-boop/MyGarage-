@@ -156,3 +156,39 @@ describe('the owner and his own people', () => {
     expect(await writeMyReply(P)).toBeUndefined();
   });
 });
+
+describe('v1.98 (the owner’s note #94: «предлагает ответы не под контексту и очень не логичные»): the job made from this chat', () => {
+  it('the owner forwarded a car’s card, the app made its job — first on the board, said so; another job — not «made here»', async () => {
+    const { o } = await customers();
+    await saveWaAuto('boss', { to: { chat: BOSS, name: 'Emil' } });
+    const c = await createCustomer({ name: 'Card Owner', phone: '', preferredChannel: 'whatsapp', docLanguage: 'en', type: 'individual' });
+    const made = await checkIn({ customerId: c.id, plate: { emirate: 'DXB', code: 'BB', number: '10146' }, make: 'Mazda', model: '3', name: c.name, phone: '', docLanguage: 'en', complaint: '', arrivedNow: false });
+    await db.orders.update(made.id, { fromChat: { chat: BOSS, msg: 'false_x_1' } });
+    // the older job edited later: newer on the board, still after the one made from this chat
+    await db.orders.update(o.id, { updatedAt: new Date(Date.now() + 60_000).toISOString() });
+    await writeMyReply(BOSS);
+    const facts = asked[0].body.facts as string[];
+    expect(facts[0]).toMatch(/^Job №\d+: Mazda 3, .*10146 — Card Owner — .* — made by the app from this chat's messages \d\d\/\d\d\/\d{4} \d\d:\d\d$/);
+    expect(facts.slice(1).join('\n')).toMatch(/Toyota Hiace/);
+    expect(facts.slice(1).join('\n')).not.toMatch(/made by the app/);
+    // a customer’s own chat: his job made from his messages says so too
+    await db.orders.update(o.id, { fromChat: { chat: C, msg: 'false_x_2' } });
+    await writeMyReply(C);
+    expect((asked[1].body.facts as string[]).join('\n')).toMatch(/Job №\d+: Toyota Hiace, .*79079 — made by the app from this chat's messages/);
+  });
+  it('16 chats like it at most (24 before)', async () => {
+    const many = Array.from({ length: 30 }, (_, k) => chat(`9925000${String(k).padStart(5, '0')}@c.us`, `P${k}`, 100 + k));
+    setWaTransport(
+      async (path: string) => {
+        if (path === 'status') return { available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: many.length + 1, unread: 0 };
+        if (path === 'chats') return { chats: [chat(P, 'Brother', 5), ...many], total: many.length + 1, unread: 0 };
+        throw new Error(`not played: ${path}`);
+      },
+      () => '',
+    );
+    await refreshWa();
+    await loadChats(true);
+    await writeMyReply(P);
+    expect((asked[0].body.like as string[]).length).toBe(16);
+  });
+});

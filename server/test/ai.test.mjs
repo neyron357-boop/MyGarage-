@@ -251,6 +251,9 @@ describe('the AI', () => {
     assert.equal(ask.body.generationConfig.mediaResolution, undefined);
     assert.equal(ask.body.generationConfig.thinkingConfig.thinkingLevel, 'low');
     assert.match(ask.body.contents[0].parts[0].text, /Original or duplicate\?"\n- "\[photo 1\]"/);
+    // v1.98 (note #93): the owner's name off the card when the words do not name one — and where it is from
+    assert.match(ask.body.contents[0].parts[0].text, /the owner's name as printed on its front/);
+    assert.match(ask.body.contents[0].parts[0].text, /ownerBy — "said" \(the messages\), "card"/);
     assert.ok(ask.body.contents[0].parts.some((p) => p.inline_data?.data === image.data));
     await ai.request({ texts, image });
     assert.equal(seen.filter((x) => /generateContent/.test(x.url)).length, 1);

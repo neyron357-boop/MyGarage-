@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookMakes, groupPrices, historyPick, pointsOf, priceHints } from './priceBook';
+import { bookMakes, boughtLinePoint, groupPrices, historyPick, pointsOf, priceHints, purchaseHints } from './priceBook';
 import type { OrderItem, PricePoint } from './types';
 
 const NOW = '2026-11-27T08:00:00.000Z';
@@ -73,5 +73,46 @@ describe('v1.62: a price of the history taken in «+ Цена»', () => {
     expect(historyPick({ supplierId: 's1' }, point)).toEqual({ supplierId: 's9', costFrom: { point: 'paper:p1:2', fils: 17500, at: point.at }, costAi: undefined, costBy: undefined, partNumber: '04465-0K090' });
     expect(historyPick({ partNumber: 'X1' }, point).partNumber).toBeUndefined();
     expect('supplierId' in historyPick({ supplierId: 's1' }, { ...point, supplierId: undefined })).toBe(false);
+  });
+});
+
+describe('v1.98 (note #87): the history of purchases in the offers’ screen', () => {
+  it('a job’s line bought from a supplier is a purchase — its kind from its description, else the offer it was bought by', () => {
+    const car = { make: 'Toyota', model: 'Camry' };
+    const bought = boughtLinePoint(item({ id: 'b1', orderId: 'o9', supplierId: 's1', costPriceFils: 30000, procurementStatus: 'received', detail: 'AFTERMARKET', brand: 'TRW', orderedAt: '2026-10-01T08:00:00.000Z' }), car)!;
+    expect(bought).toMatchObject({ id: 'job:b1', part: 'FRONT BRAKE PADS', make: 'Toyota', model: 'Camry', supplierId: 's1', costFils: 30000, kind: 'aftermarket', brand: 'TRW', at: '2026-10-01T08:00:00.000Z', orderId: 'o9' });
+    expect(bought.unsure).toBeUndefined();
+    // the kind of the offer it was bought by (the same seller and cost)
+    const byOffer = boughtLinePoint(item({ supplierId: 's1', costPriceFils: 30000, done: true, offers: [{ id: 'o', kind: 'oem', costFils: 30000, supplierId: 's1' }] }), car)!;
+    expect(byOffer.kind).toBe('oem');
+    expect(byOffer.unsure).toBeUndefined();
+    // nobody said — a guess, said so
+    expect(boughtLinePoint(item({ supplierId: 's1', costPriceFils: 30000, procurementStatus: 'ordered' }), car)!.unsure).toBe(true);
+    // not bought: a draft with a supplier's word only, refused, the customer's, off our shelf, sent back
+    expect(boughtLinePoint(item({ supplierId: 's1', costPriceFils: 30000 }), car)).toBeUndefined();
+    expect(boughtLinePoint(item({ supplierId: 's1', costPriceFils: 30000, done: true, approvalState: 'declined' }), car)).toBeUndefined();
+    expect(boughtLinePoint(item({ supplierId: 's1', costPriceFils: 30000, done: true, customerSupplied: true }), car)).toBeUndefined();
+    expect(boughtLinePoint(item({ supplierId: 's1', costPriceFils: 30000, done: true, fromStock: { id: 'x', qty: 1, at: NOW } }), car)).toBeUndefined();
+    expect(boughtLinePoint(item({ supplierId: 's1', costPriceFils: 30000, procurementStatus: 'returned' }), car)).toBeUndefined();
+  });
+
+  it('one row a supplier and kind — this car first, the newest within, how many times; another make never', () => {
+    const line = { part: 'FRONT BRAKE PADS', make: 'Toyota', model: 'Camry', itemId: 'me' };
+    const rows = purchaseHints(
+      [
+        pt({ id: 'p1', supplierId: 's1', costFils: 17000, make: 'Toyota', model: 'Corolla', at: '2026-09-01T08:00:00.000Z', via: 'paper' }),
+        pt({ id: 'p2', supplierId: 's1', costFils: 18000, make: 'Toyota', model: 'Camry', at: '2026-08-01T08:00:00.000Z', via: 'paper' }),
+        pt({ id: 'p3', supplierId: 's1', costFils: 18500, make: 'Toyota', model: 'Camry', at: '2026-10-01T08:00:00.000Z', via: 'hand' }),
+        pt({ id: 'p4', supplierId: 's2', costFils: 9000, kind: 'aftermarket', make: 'Toyota', model: 'Camry', at: '2026-07-01T08:00:00.000Z', via: 'paper' }),
+        pt({ id: 'p5', supplierId: 's3', costFils: 12000, make: 'Nissan', model: 'Altima', via: 'paper' }),
+        pt({ id: 'p6', supplierId: 's4', costFils: 5000, part: 'FRONT BRAKE PADS SENSOR', make: 'Toyota', model: 'Camry', via: 'paper' }),
+        pt({ id: 'p7', supplierId: 's5', costFils: 1000, part: 'WHEEL ALIGNMENT', service: true, via: 'paper' }),
+      ],
+      line,
+    );
+    expect(rows.map((r) => [r.point.id, r.near, r.times])).toEqual([
+      ['p3', 2, 2],
+      ['p4', 2, 1],
+    ]);
   });
 });

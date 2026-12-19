@@ -14,7 +14,7 @@ import { mulkiyaOf, setMulkiya, setVinPhoto, vinPhotoOf } from './cover';
 import { readMulkiyaExpiry } from './mulkiya';
 import { addNote } from './notes';
 import { requestNews } from './newsWatch';
-import { findVehicleByPlate, findVehiclesByVin } from './customers';
+import { findVehicleByPlate, findVehiclesByVin, updateCustomer } from './customers';
 import { addItem, ensureLabourLine } from './estimate';
 import { setBoardStatus } from './flow';
 import { checkIn, deleteJob, updateOrder } from './orders';
@@ -206,6 +206,11 @@ async function makeJob(plan: RequestPlan, chat: Pick<WaChat, 'id' | 'name' | 'ph
     if (current && byHand(current) && (await db.items.where('orderId').equals(current.id).count()) > 0) return undefined;
   }
   const said = opts.said?.trim() && opts.said.trim() !== complaint.trim() ? opts.said.trim() : '';
+  // v1.98 (the owner's note #93: «пропускает часто имя клиента, хотя в мулкии всё есть»): the name printed on its registration card —
+  // a new customer's name, or the car's customer's when it has none; never over a name, never a company's (as the phone's own reading)
+  const carOwner = known ? await db.customers.get(known.vehicle.customerId) : undefined;
+  const company = !!carOwner && (carOwner.type === 'company' || !!carOwner.companyName?.trim());
+  const owner = plan.ownerFromCard && company ? '' : plan.owner;
   if (current) {
     const have = new Set((await db.items.where('orderId').equals(current.id).toArray()).flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x).map((x) => lineName(x).toUpperCase())));
     let added = 0;
@@ -222,6 +227,10 @@ async function makeJob(plan: RequestPlan, chat: Pick<WaChat, 'id' | 'name' | 'ph
     }
     if (said) await addNote(current.id, { text: `WhatsApp: ${said}` });
     await db.orders.update(current.id, { fromChat: { chat: chat.id, msg: lastMsg } });
+    if (plan.ownerFromCard && owner) {
+      const c = await db.customers.get(current.customerId);
+      if (c && !c.name.trim() && c.type !== 'company' && !c.companyName?.trim()) await updateCustomer(c.id, { name: owner });
+    }
     await keepCards(current.vehicleId, cards);
     await keepVinPhoto(current.vehicleId, vinPics);
     // v1.30: a booking said for a car not here yet — its job is booked for that time (a request becomes a booking).
@@ -236,7 +245,7 @@ async function makeJob(plan: RequestPlan, chat: Pick<WaChat, 'id' | 'name' | 'ph
   const person = whoOf({ phone: chat.phone, group: false }, people);
   // A forwarded request: the chat's person passed it on — the car's owner is whom it names: v1.55 — by the phone written (the
   // customer of that number, or a new one with it), else by a name the base has once; otherwise a new customer of that name.
-  const customerId = !forwarded && person?.kind === 'customer' ? person.id : forwarded && !known && !plan.phone && plan.owner ? await customerNamed(plan.owner) : undefined;
+  const customerId = !forwarded && person?.kind === 'customer' ? person.id : forwarded && !known && !plan.phone && owner ? await customerNamed(owner) : undefined;
   const order = await checkIn({
     ...(known ? { vehicleId: known.vehicle.id } : {}),
     ...(customerId ? { customerId } : {}),
@@ -245,7 +254,8 @@ async function makeJob(plan: RequestPlan, chat: Pick<WaChat, 'id' | 'name' | 'ph
     model: plan.model,
     year: plan.year,
     vin: plan.vin,
-    name: forwarded ? plan.owner : who === 'customer' ? '' : chat.name.replace(/^\+?[\d\s-]+$/, ''),
+    // (a customer's own chat named by a number only: the card's name, when it came with it)
+    name: forwarded ? owner : who === 'customer' ? '' : chat.name.replace(/^\+?[\d\s-]+$/, '') || (plan.ownerFromCard ? owner : ''),
     phone: forwarded ? plan.phone : chat.phone ? `+${chat.phone}` : '',
     docLanguage: 'en',
     complaint,

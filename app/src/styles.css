@@ -5273,6 +5273,21 @@ html.kb .screen-bottom > .sticky-bar {
 .viewer-nav.next {
   right: 12px;
 }
+/* v1.98 (note #92): a PC — the photo closer by the wheel or «− 100 % ＋» under it; closer — a hand to drag it by */
+.viewer-zoom {
+  z-index: 2;
+  transition: opacity var(--dur-2) ease;
+}
+.viewer[data-chrome='false'] .viewer-zoom {
+  opacity: 0;
+  pointer-events: none;
+}
+.viewer-stage[data-zoomed] {
+  cursor: grab;
+}
+.viewer-stage[data-zoomed]:active {
+  cursor: grabbing;
+}
 /* On a phone the photos are swiped; the arrows are for a mouse. */
 @media (pointer: coarse) {
   .viewer-nav {

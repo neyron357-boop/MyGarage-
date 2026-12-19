@@ -4,6 +4,7 @@ import { withMarkup } from './money';
 import { pnKeys, pnMatch, samePn } from './partNumbers';
 import { enteredPrice, priceFromEntered, vatModeOf } from './vat';
 import { carWordsOf, partName, partSimilarity } from './partMatch';
+import { orderKind } from './supplierOrder';
 import type { Order, OrderItem, PricePoint, Vehicle } from './types';
 
 /*
@@ -119,7 +120,35 @@ export interface PriceHint {
 const fitsCar = (p: PricePoint, line: { make?: string; model?: string }) => !!line.make && !!line.model && !!p.fits?.some((f) => f.trim().toLowerCase() === `${line.make} ${line.model}`.trim().toLowerCase());
 const fitsMake = (p: PricePoint, line: { make?: string }) => !!line.make && !!p.fits?.some((f) => f.toLowerCase().startsWith(`${line.make!.toLowerCase()} `));
 
-export function priceHints(points: PricePoint[], line: { part: string; make?: string; model?: string; vin?: string; itemId?: string; partNumber?: string }, limit = 5, minSim = 0.85): PriceHint[] {
+export function priceHints(points: PricePoint[], line: PricedLine, limit = 5, minSim = 0.85): PriceHint[] {
+  const fit = matchPrices(points, line, minSim);
+  const seen = new Set<string>();
+  const out: PriceHint[] = [];
+  for (const h of fit) {
+    const key = `${h.point.supplierId}|${h.point.kind}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(h);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/** A job's line its prices are looked for: the part as named, its car, its own number. */
+export interface PricedLine {
+  part: string;
+  make?: string;
+  model?: string;
+  vin?: string;
+  itemId?: string;
+  partNumber?: string;
+}
+
+/**
+ * Every price of this part the book has (not only one per supplier): the same part by what its name says (`minSim`) or by its own
+ * number, its car's nearness (`PriceHint.near`), another make's never (when the car is known); the nearest first, the newest within.
+ */
+export function matchPrices(points: PricePoint[], line: PricedLine, minSim = 0.85): PriceHint[] {
   const cars = new Set(carWordsOf(line.make, line.model));
   const me = partName(line.part, cars);
   const same = (a?: string, b?: string) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -131,17 +160,75 @@ export function priceHints(points: PricePoint[], line: { part: string; make?: st
     .map(({ p, num }) => ({ point: p, near: num ? 4 : line.vin && p.vin === line.vin ? 3 : (same(p.model, line.model) && same(p.make, line.make)) || fitsCar(p, line) ? 2 : same(p.make, line.make) || fitsMake(p, line) ? 1 : 0 }))
     // Another make's part is another part (a Toyota's pads are not a Nissan's): only when the car is not known.
     .filter((h) => !line.make || h.near > 0 || !h.point.make);
-  fit.sort((a, b) => b.near - a.near || b.point.at.localeCompare(a.point.at));
-  const seen = new Set<string>();
-  const out: PriceHint[] = [];
-  for (const h of fit) {
-    const key = `${h.point.supplierId}|${h.point.kind}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(h);
-    if (out.length >= limit) break;
+  return fit.sort((a, b) => b.near - a.near || b.point.at.localeCompare(a.point.at));
+}
+
+/** A supplier's purchases of the part (one kind): the nearest and newest, how many times. */
+export interface PurchaseHint extends PriceHint {
+  times: number;
+}
+
+/**
+ * v1.98 (the owner's note #87: «два варианта: актуальные из чатов при запросе, а другой — из всех историй покупок, цены на такой
+ * же товар для такого же авто, раньше покупалось у какого поставщика»): what the garage bought of this part before — its suppliers'
+ * paper invoices and the jobs' bought lines (`points`, all bought) — one row a supplier and kind: its car's nearness first (this
+ * number, this VIN, the model, the make, any), the newest within, and how many times it was bought so (for a car as near).
+ */
+export function purchaseHints(points: PricePoint[], line: PricedLine, limit = 30): PurchaseHint[] {
+  // the very part (0.9 — «TAIL LIGHT COVER» is a piece of a «TAIL LIGHT»: another price), no work's price
+  const all = matchPrices(
+    points.filter((p) => !!p.supplierId && !p.service),
+    line,
+    0.9,
+  );
+  const rows = new Map<string, PurchaseHint>();
+  for (const h of all) {
+    const k = `${h.point.supplierId}|${h.point.kind}`;
+    const was = rows.get(k);
+    // bought so for a car as near as the row's (for this model — not counting the make's other models)
+    if (was) was.times += h.near === was.near ? 1 : 0;
+    else rows.set(k, { ...h, times: 1 });
   }
-  return out;
+  return [...rows.values()].slice(0, limit);
+}
+
+/** Bought from a supplier on a job: ordered, on its way, here, fitted or done — not refused, sent back, the customer's or our shelf's. */
+const BOUGHT_STATES = new Set(['ordered', 'in_transit', 'received', 'installed']);
+
+/**
+ * A job's line bought from a supplier as a price of the book (v1.98, note #87): its seller, its cost (one piece, without VAT), the
+ * kind its description says (else the kind of the offer it was bought by — domain/supplierOrder.ts `orderKind`), when it was ordered
+ * (else came, else the line was made), its car. None — not a purchase.
+ */
+export function boughtLinePoint(i: OrderItem, car: { make?: string; model?: string; vin?: string } | undefined): PricePoint | undefined {
+  if (i.kind !== 'part' || !i.supplierId || !(i.costPriceFils && i.costPriceFils > 0) || i.customerSupplied || i.fromStock) return undefined;
+  if (i.approvalState === 'declined' || i.approvalState === 'cancelled') return undefined;
+  if (!i.done && !BOUGHT_STATES.has(i.procurementStatus ?? 'needed')) return undefined;
+  const part = lineName((i.titleEn || i.titleRu || '').trim());
+  if (!part) return undefined;
+  const offer = (i.offers ?? []).find((o) => o.supplierId === i.supplierId && o.costFils === i.costPriceFils);
+  const kind = orderKind(i, offer) as PricePoint['kind'] | undefined;
+  const at = i.orderedAt ?? i.receivedAt ?? i.createdAt;
+  const brand = i.brand?.trim() || offer?.brand;
+  return {
+    id: `job:${i.id}`,
+    part,
+    ...(car?.make ? { make: car.make } : {}),
+    ...(car?.model ? { model: car.model } : {}),
+    ...(car?.vin ? { vin: car.vin } : {}),
+    supplierId: i.supplierId,
+    costFils: i.costPriceFils,
+    kind: kind ?? 'oem',
+    ...(kind ? {} : { unsure: true as const }),
+    ...(brand ? { brand } : {}),
+    via: 'hand',
+    at,
+    orderId: i.orderId,
+    itemId: i.id,
+    ...(i.partNumber?.trim() ? { partNumber: i.partNumber.trim() } : {}),
+    qty: i.qty,
+    updatedAt: at,
+  };
 }
 
 /* ---------- The garage's history at work (v1.06) ---------- */

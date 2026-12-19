@@ -61,6 +61,31 @@ export function wantsPart(i: OrderItem): boolean {
   );
 }
 
+/**
+ * v1.98 (the owner's note #91: «добавить возможность отметить из нашего стока, то есть в гараже в наличии было его и использовали»):
+ * a part's line the manager may say came off the garage's own shelf — a part of ours (not the customer's), not refused, cancelled or
+ * sent back, not the shelf's already; ordered, here or done — all the same (it was used).
+ */
+export function canMarkOwnStock(i: Pick<OrderItem, 'kind' | 'customerSupplied' | 'fromStock' | 'approvalState' | 'procurementStatus'>): boolean {
+  return (
+    i.kind === 'part' &&
+    !i.customerSupplied &&
+    !i.fromStock &&
+    i.approvalState !== 'declined' &&
+    i.approvalState !== 'cancelled' &&
+    i.procurementStatus !== 'returned' &&
+    i.procurementStatus !== 'cancelled'
+  );
+}
+
+/**
+ * The shelf part such a line takes: the surest that fits it with pieces left (as «Взять» finds them); none — it was there all the
+ * same, not on the shelf's list (a part is made of the line, `services/stock.ts` `takeOwnStock`).
+ */
+export function ownStockFit(i: OrderItem & { car?: { make?: string; model?: string } }, stock: StockPart[], lefts: Map<string, number>): StockFit | undefined {
+  return stockFits([{ ...i, procurementStatus: 'needed', done: false, fromStock: undefined }], stock, lefts).get(i.id)?.[0];
+}
+
 /** A stock part's car: as picked, else as its name says («CAMRY FRONT BUMPER» — Toyota Camry). */
 export function stockCar(p: Pick<StockPart, 'name' | 'make' | 'model'>): { make?: string; model?: string } {
   if (p.make) return { make: p.make, ...(p.model ? { model: p.model } : {}) };

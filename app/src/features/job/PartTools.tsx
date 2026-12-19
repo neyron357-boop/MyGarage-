@@ -1,12 +1,13 @@
 import { ActionIcon, Button, Group, Modal, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
 import { IconCheck, IconMinus, IconPlus, IconSearch, IconSend, type Icon } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
 import { jobCrew } from '../../services/payroll';
 import { canonicalMake } from '../../domain/carCatalog';
 import { fitForMake } from '../../domain/carOrigin';
+import { notForMake } from '../../domain/supplierMakes';
 import { formatPhone, normalizePhone } from '../../domain/phone';
 import { looksLikePhone, shortSupplier, supplierMatches } from '../../domain/suppliers';
 import { starsOf } from '../../domain/supplierRank';
@@ -39,7 +40,8 @@ export function useSuppliers(make?: string, service?: boolean): Supplier[] {
     // v1.16.1: the car's country — a shop of other countries only (by its own words) after the rest, main or not; one of its
     // country next to those of its make
     const fit = new Map(all.map((s) => [s.id, fitForMake(s, make)]));
-    const away = (s: Supplier) => (fit.get(s.id) === 'other' ? 1 : 0);
+    // v1.98 (note #86): one whose card says it is not for this make — last of all (and not a chip, `SupplierChips`)
+    const away = (s: Supplier) => (notForMake(s, make) ? 2 : fit.get(s.id) === 'other' ? 1 : 0);
     const score = (s: Supplier) => (service !== undefined && !!s.service === service ? 0 : 2) + (m && s.makes?.some((x) => x.toLowerCase() === m) ? 0 : fit.get(s.id) === 'yes' ? 0.5 : 1);
     const used = (s: Supplier) => (starsOf(s) ?? 3) * 1000 + Math.min(999, bought?.get(s.id) ?? 0);
     const rank = (s: Supplier) => top?.get(s.id) ?? Infinity;
@@ -55,7 +57,7 @@ const CHIPS = 6;
  * a search (a number too, as said here: 050…) and «＋ Новый» on top of it — the supplier's card, with the car's make
  * already on (v0.24).
  */
-export function SupplierChips({ value, onChange, make, service, label, findLabel, first }: { value?: string; onChange: (id: string | undefined) => void; make?: string; service?: boolean; label?: string; findLabel?: string; first?: string[] }) {
+export function SupplierChips({ value, onChange, make, service, label, findLabel, first, lead }: { value?: string; onChange: (id: string | undefined) => void; make?: string; service?: boolean; label?: string; findLabel?: string; first?: string[]; /** v1.98 (note #91): a chip of its own after the search («Со склада»). */ lead?: ReactNode }) {
   const { t } = useTranslation();
   const list = useSuppliers(make, service);
   const [picker, setPicker] = useState(false);
@@ -79,7 +81,9 @@ export function SupplierChips({ value, onChange, make, service, label, findLabel
   // Those who already offered this part (its offers — the line-items rework, 18/12) first, then the usual ones as ranked.
   const fits = service ? list.filter((s) => !!s.service) : list;
   const offered = (first ?? []).map((id) => fits.find((s) => s.id === id)).filter((s, k, a): s is Supplier => !!s && a.indexOf(s) === k);
-  const shown = [...offered, ...fits.filter((s) => !offered.includes(s))].slice(0, CHIPS);
+  // v1.98 (note #86): one whose card says it is not for this car's make is no chip (unless it offered this part or is picked) —
+  // it is in the search, last
+  const shown = [...offered, ...fits.filter((s) => !offered.includes(s) && !notForMake(s, make))].slice(0, CHIPS);
   const picked = value ? list.find((s) => s.id === value) : undefined;
   if (picked && !shown.includes(picked)) shown.unshift(picked);
   return (
@@ -97,6 +101,7 @@ export function SupplierChips({ value, onChange, make, service, label, findLabel
           <IconSearch size={16} stroke={2.2} aria-hidden />
           {findLabel && value ? null : (findLabel ?? t('suppliers.find'))}
         </button>
+        {lead}
         {shown.map((s) => (
           <SupplierChip key={s.id} s={s} on={value === s.id} onTap={() => onChange(value === s.id ? undefined : s.id)} onHold={() => setCard(s)} />
         ))}
@@ -154,14 +159,30 @@ function SupplierPicker({ opened, onClose, list, onPick, service, make }: { open
               }
             />
           )}
-          {found.slice(0, 40).map((s) => (
-            <ListRow
-              key={s.id}
-              title={s.name}
-              subtitle={[s.makes?.join(', '), s.parts, s.phone && formatPhone(normalizePhone(s.phone) ?? s.phone)].filter(Boolean).join(' · ') || undefined}
-              onClick={() => onPick(s.id)}
-            />
-          ))}
+          {found.slice(0, 40).map((s) => {
+            // v1.98 (note #86): its card says it is not for this car's make — said first, in orange
+            const not = make ? notForMake(s, make) : undefined;
+            const rest = [s.makes?.join(', '), s.parts, s.phone && formatPhone(normalizePhone(s.phone) ?? s.phone)].filter(Boolean).join(' · ');
+            return (
+              <ListRow
+                key={s.id}
+                title={s.name}
+                subtitle={
+                  not ? (
+                    <>
+                      <span className="ask-row-no" data-not-for={not}>
+                        {not === 'only' ? t('ask.onlyMakes', { makes: (s.makes ?? []).join(', ') }) : t('ask.notForMake', { make: canonicalMake(make!) })}
+                      </span>
+                      {rest ? ` · ${rest}` : ''}
+                    </>
+                  ) : (
+                    rest || undefined
+                  )
+                }
+                onClick={() => onPick(s.id)}
+              />
+            );
+          })}
         </List>
       </Stack>
       <SheetFor value={adding}>

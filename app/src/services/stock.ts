@@ -2,7 +2,7 @@ import { db, uid, whereAnyOf } from '../db/db';
 import { nowIso } from '../domain/dates';
 import { itemTitle, lineName } from '../domain/items';
 import { cleanPn } from '../domain/partNumbers';
-import { holdsStock, stockBefore, stockFits, stockLeft, stockPatch, stockTaken, wantsPart, type StockFit, type StockNear } from '../domain/stock';
+import { canMarkOwnStock, holdsStock, ownStockFit, stockBefore, stockFits, stockLeft, stockPatch, stockTaken, wantsPart, type StockFit, type StockNear } from '../domain/stock';
 import type { Media, Order, OrderItem, StockPart, Vehicle } from '../domain/types';
 import { AppError } from './errors';
 import { addMedia, deleteMedia, putBackMedia, takeMedia, type RemovedMedia } from './media';
@@ -275,6 +275,89 @@ export async function retakeStock(itemId: string, before: Partial<OrderItem>): P
   if (!now || now.fromStock) return;
   await updateItem(itemId, before);
   await syncStage(now.orderId);
+}
+
+/** What «Со склада» did on a line — for «Отменить». */
+export interface OwnStockDone {
+  itemId: string;
+  before: Partial<OrderItem>;
+  partId: string;
+  took: number;
+  /** A shelf part made of the line (none of the shelf's list fit it). */
+  made?: boolean;
+}
+
+/**
+ * v1.98 (the owner's note #91: «добавить возможность отметить из нашего стока, то есть в гараже в наличии было его и использовали»):
+ * «Со склада» in the part's sheet — the part came off the garage's own shelf. A shelf part that fits it is taken (as «Взять»); none
+ * on the shelf's list — it was in the garage all the same: a shelf part is made of the line (its name, number, brand, the car, its
+ * pieces, the cost — `costFils`, as typed in the sheet, else the line's) and taken whole, so the shelf says where it went.
+ */
+export async function takeOwnStock(itemId: string, costFils?: number): Promise<OwnStockDone> {
+  const [item, settings] = await Promise.all([db.items.get(itemId), getSettings()]);
+  if (!item) throw new AppError('err.notFound');
+  if (!canMarkOwnStock(item)) throw new AppError('stock.notWanted');
+  const order = await db.orders.get(item.orderId);
+  const vehicle = order ? await db.vehicles.get(order.vehicleId) : undefined;
+  const car = { ...(vehicle?.make ? { make: vehicle.make } : {}), ...(vehicle?.model ? { model: vehicle.model } : {}) };
+  const stock = (await db.stock.toArray()).filter((p) => !p.goneAt && !p.role);
+  const fit = ownStockFit({ ...item, car }, stock, await stockLefts(stock));
+  let part = fit?.part;
+  let left = fit?.left ?? 0;
+  if (!part) {
+    const cost = costFils ?? item.costPriceFils;
+    const made = await addStockPart({ name: itemTitle(item, 'en'), partNumber: item.partNumber, brand: item.brand, make: vehicle?.make, model: vehicle?.model, qty: item.qty, ...(cost !== undefined ? { costFils: cost } : {}) });
+    part = { ...made, madeFor: item.id };
+    await db.stock.update(part.id, { madeFor: item.id });
+    left = part.qty;
+  }
+  const took = Math.min(item.qty, left);
+  const before = stockBefore(item);
+  const patch = stockPatch(item, part, took, nowIso(), settings);
+  // Off our own shelf: nobody to pay for it now — a supplier picked before is not its seller (a listed part keeps the one it came with)
+  if (part.madeFor) patch.supplierId = undefined;
+  await updateItem(item.id, patch);
+  await logEvent(item.orderId, 'procurement', { itemId, status: 'stock', stockId: part.id, qty: took, ...(part.madeFor ? { own: true } : {}) });
+  await syncStage(item.orderId);
+  return { itemId, before, partId: part.id, took, ...(part.madeFor ? { made: true } : {}) };
+}
+
+/** «Отменить» after «Со склада»: the line as it was; a part made for it goes again (unless another line took it since). */
+export async function undoOwnStock(done: OwnStockDone): Promise<void> {
+  await undoTakeFromStock(done.itemId, done.before);
+  if (done.made && !(await takers([done.partId])).some(holdsStock)) await db.stock.delete(done.partId);
+}
+
+/** What «Со склада» taken off a line did — for «Отменить». */
+export interface OwnStockDropped {
+  itemId: string;
+  before: Partial<OrderItem>;
+  /** The part made for the line — gone with the mark. */
+  gone?: StockPart;
+}
+
+/**
+ * «Со склада» tapped off: the line is not the shelf's. A part made for it (it was never on the shelf's list) goes with the mark, the
+ * line keeps its cost (it was the manager's); a listed one's pieces are back on the shelf (as «Вернуть на склад»).
+ */
+export async function dropOwnStock(itemId: string): Promise<OwnStockDropped> {
+  const item = await db.items.get(itemId);
+  if (!item?.fromStock) throw new AppError('err.notFound');
+  const part = await db.stock.get(item.fromStock.id);
+  if (part?.madeFor !== itemId) return { itemId, before: await returnToStock(itemId) };
+  const before = stockBefore(item);
+  await updateItem(itemId, { fromStock: undefined, ...(item.procurementStatus === 'received' ? { procurementStatus: 'needed' as const, receivedAt: undefined } : {}) });
+  const others = (await takers([part.id])).filter((i) => i.id !== itemId && holdsStock(i));
+  if (!others.length) await db.stock.delete(part.id);
+  await logEvent(item.orderId, 'procurement', { itemId, status: 'needed', stockId: part.id, back: true });
+  await syncStage(item.orderId);
+  return { itemId, before, ...(others.length ? {} : { gone: part }) };
+}
+
+/** «Отменить» after «Со склада» was tapped off: the part made for the line back, the line holds it again. */
+export async function undoDropOwnStock(d: OwnStockDropped): Promise<void> {
+  if (d.gone && !(await db.stock.get(d.gone.id))) await db.stock.put(d.gone);
+  await retakeStock(d.itemId, d.before);
 }
 
 /**

@@ -1491,6 +1491,11 @@ export interface StockPart {
   place?: string;
   /** A job's line it came off (put on the stock from a refused or cancelled job). */
   fromItem?: string;
+  /**
+   * v1.98 (the owner's note #91): made of this job's line when it was marked «Со склада» and no part on the shelf's list fit it — it
+   * was in the garage all the same; taken whole by that line at once (its pieces are where they went).
+   */
+  madeFor?: string;
   /** Taken off the list by hand (sold elsewhere, thrown away): not offered any more. */
   goneAt?: string;
   /**
@@ -1779,6 +1784,12 @@ export interface Supplier {
   mark?: 'good' | 'silent' | 'off';
   /** Car makes they work with ("Toyota", "Nissan"…); empty — any. */
   makes?: string[];
+  /**
+   * v1.98 (the owner's note #86): the makes it is not for — never offered for such a car (domain/supplierMakes.ts `notForMake`);
+   * `onlyMakes` — its `makes` are the only ones (then no exclusions are kept).
+   */
+  notMakes?: string[];
+  onlyMakes?: true;
   /**
    * v1.15: the countries of the parts it sells (Japanese, Korean, American…), set by hand on its card; none — read from its name
    * and makes (domain/carOrigin.ts `originsOf`).

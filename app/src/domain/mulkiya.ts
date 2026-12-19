@@ -159,6 +159,21 @@ function runOf(text: string): string[] {
   return cur.length > best.length ? cur : best;
 }
 
+/**
+ * v1.98 (the owner's note #93: «автосоздание заказа из ватсапа работает, но пропускает часто имя клиента, хотя в мулкии всё есть»):
+ * the owner's name as the garage's AI read it off the card a request came with — Latin words only, 2–8 of them, tidied as the phone's
+ * own reading tidies it («Mohammed Al-Mansoori», «Gulf Star Trading LLC»); anything else — nothing.
+ */
+export function printedOwner(name: string): string | undefined {
+  const words = name
+    .replace(/[^A-Za-z\s.'-]/g, ' ')
+    .split(/\s+/)
+    .map((w) => w.replace(/^[.'-]+|[-']+$/g, ''))
+    .filter((w) => /[A-Za-z]/.test(w));
+  if (words.length < 2 || words.length > 8 || words.join('').length < 5) return undefined;
+  return tidyName(words.map((w) => w.toUpperCase()));
+}
+
 /** The owner's name off the card's text (its rows, top to bottom), tidied («Mohammed Al-Mansoori»), or nothing. */
 export function mulkiyaOwner(text: string): string | undefined {
   const rows = text.split(/\r?\n/);

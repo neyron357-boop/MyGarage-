@@ -1,3 +1,4 @@
+import { detailChips } from './lineDetail';
 import { formatAed } from './money';
 import type { OrderItem, PartOffer } from './types';
 import { signed, type SignFrom } from './signature';
@@ -23,6 +24,20 @@ export interface OrderLine {
 export type Collect = { by: 'pickup'; at: string } | { by: 'deliver' };
 
 const KIND: Record<string, string> = { oem: 'original', aftermarket: 'copy', used: 'used' };
+
+/** The kinds a line's description names (domain/lineDetail.ts chips) as an offer says them. */
+const CHIP_KIND: Record<string, OfferKind> = { genuine: 'oem', copy: 'aftermarket', used: 'used' };
+
+/**
+ * What kind of part is ordered (v1.98, the owner's note #88: «тут неправильно вставляется дубликат или оригинал» — the line said
+ * GENUINE, the order said «(copy)»: the offer's kind was the app's guess, «Aftermarket?»): the line's own description first — the
+ * manager's word of what he takes; else the kind the supplier said; a kind nobody said (`unsure`) — none.
+ */
+export function orderKind(item: Pick<OrderItem, 'detail'>, offer?: Pick<PartOffer, 'kind' | 'unsure'>): OfferKind | undefined {
+  const chip = detailChips(item.detail).kind;
+  if (chip && CHIP_KIND[chip]) return CHIP_KIND[chip];
+  return offer && !offer.unsure ? offer.kind : undefined;
+}
 
 /** The order to the supplier: the car, each part as offered, when it is collected. `at` — «today 16:00», as said. */
 export function supplierOrderText(car: { title: string; vin?: string }, lines: OrderLine[], collect: Collect, from?: SignFrom): string {

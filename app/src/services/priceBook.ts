@@ -1,8 +1,8 @@
 import { db } from '../db/db';
 import { nowIso } from '../domain/dates';
 import { lineName } from '../domain/items';
-import { bookMakes, groupPrices, historyBefore, historyBest, historyOffers, historyPatch, pointsOf, priceHints, samePoint, searchBought, searchByNumber, type BoughtHit, type PriceGroup, type PriceHint } from '../domain/priceBook';
-import type { OrderItem, PricePoint, Supplier } from '../domain/types';
+import { bookMakes, boughtLinePoint, groupPrices, historyBefore, historyBest, historyOffers, historyPatch, pointsOf, priceHints, purchaseHints, samePoint, searchBought, searchByNumber, type BoughtHit, type PriceGroup, type PriceHint, type PurchaseHint } from '../domain/priceBook';
+import type { Order, OrderItem, PricePoint, Supplier, SupplierPaper, Vehicle } from '../domain/types';
 import { updateItem } from './estimate';
 import { carsOfLine } from '../domain/papers';
 import { tokenize } from '../domain/search';
@@ -88,6 +88,56 @@ export async function priceHintsFor(itemId: string): Promise<{ hints: PriceHint[
   // The very part (v1.06.1: 0.9 — «BRACKET ASSY-ENGINE MTG» is a piece of a mount, not one), no work's price; six at most.
   const hints = priceHints(points.filter((p) => !p.service), { part, make: vehicle?.make, model: vehicle?.model, vin: vehicle?.vin, itemId, partNumber: item.partNumber }, 6, 0.9);
   return { hints, suppliers: new Map(sups.map((s) => [s.id, s])) };
+}
+
+/** A purchase of the part before (v1.98, note #87): the price, and where it is from — a supplier's paper invoice or a job. */
+export interface Purchase {
+  hint: PurchaseHint;
+  /** Bought on a paper invoice of the supplier: its photo and number. */
+  paper?: { id: string; mediaId: string; no?: string; date?: string };
+  /** Bought for a job: its number. */
+  job?: { id: string; number: number };
+}
+
+/**
+ * v1.98 (the owner's note #87: «другой вариант — из всех историй покупок, цены на такой же товар для такого же авто, раньше покупалось
+ * у какого поставщика»): the line's part as the garage bought it before — its suppliers' paper invoices and the other jobs' lines
+ * bought from a supplier — one row a supplier and kind, this car first (domain/priceBook.ts `purchaseHints`). Read when its tab opens.
+ */
+export async function purchasesFor(itemId: string): Promise<{ list: Purchase[]; suppliers: Map<string, Supplier> }> {
+  const item = await db.items.get(itemId);
+  const none = { list: [], suppliers: new Map<string, Supplier>() };
+  if (!item || item.kind !== 'part') return none;
+  const part = lineName((item.titleEn || item.titleRu || '').trim());
+  if (!part) return none;
+  const order = await db.orders.get(item.orderId);
+  const vehicle = order ? await db.vehicles.get(order.vehicleId) : undefined;
+  const [points, sups, lines] = await Promise.all([wholeTable(db.priceBook), wholeTable(db.suppliers), db.items.where('supplierId').above('').toArray()]);
+  // the other jobs' bought lines, each with its car
+  const theirs = lines.filter((i) => i.orderId !== item.orderId && i.kind === 'part');
+  const orders = (await db.orders.bulkGet([...new Set(theirs.map((i) => i.orderId))])).filter((o): o is Order => !!o);
+  const cars = new Map((await db.vehicles.bulkGet([...new Set(orders.map((o) => o.vehicleId))])).filter((v): v is Vehicle => !!v).map((v) => [v.id, v]));
+  const jobOf = new Map(orders.map((o) => [o.id, o]));
+  const bought = theirs.flatMap((i) => {
+    const o = jobOf.get(i.orderId);
+    if (!o) return [];
+    const v = cars.get(o.vehicleId);
+    const p = boughtLinePoint(i, v ? { make: v.make, model: v.model, vin: v.vin } : undefined);
+    return p ? [p] : [];
+  });
+  const hints = purchaseHints([...points.filter((p) => p.via === 'paper'), ...bought], { part, make: vehicle?.make, model: vehicle?.model, vin: vehicle?.vin, itemId, partNumber: item.partNumber });
+  const paperIds = [...new Set(hints.map((h) => h.point.paper).filter((x): x is string => !!x))];
+  const papers = new Map((await db.papers.bulkGet(paperIds)).filter((p): p is SupplierPaper => !!p).map((p) => [p.id, p]));
+  const list = hints.map((hint): Purchase => {
+    const paper = hint.point.paper ? papers.get(hint.point.paper) : undefined;
+    const job = hint.point.orderId ? jobOf.get(hint.point.orderId) : undefined;
+    return {
+      hint,
+      ...(paper ? { paper: { id: paper.id, mediaId: paper.mediaId, ...(paper.invoiceNo ?? hint.point.invoiceNo ? { no: paper.invoiceNo ?? hint.point.invoiceNo } : {}), ...(paper.date ? { date: paper.date } : {}) } } : {}),
+      ...(job ? { job: { id: job.id, number: job.number } } : {}),
+    };
+  });
+  return { list, suppliers: new Map(sups.map((s) => [s.id, s])) };
 }
 
 /**
