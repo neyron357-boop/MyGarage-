@@ -179,6 +179,7 @@ import { JobCardChip } from './JobCard';
 import { HANDOVER_CHECKS, HandoverChecks } from './HandoverChecks';
 import { MechanicSheet } from './MechanicSheet';
 import { JobHistory } from './History';
+import { JobMoneyTab } from './JobMoney';
 import { OutsourceActions, ReturnTerms } from './LineExtras';
 import { RequestButton, SupplierChips, WhoChips } from './PartTools';
 import { ObdLine, useObdImport } from './ObdScan';
@@ -814,7 +815,8 @@ function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: Order
  * отсюда WhatsApp, сделать возможным открытие WhatsApp чат клиента только через быстрые действия»): the customer's chat is
  * «＋» → «Чат» on a phone (the «…» tile on a PC), and opens in «WhatsApp».
  */
-const JOB_TABS = ['main', 'notes'] as const;
+// v1.100 (note #96): «Расходы» — the car's money by visit, its receipts and invoices (features/job/JobMoney.tsx), right of «История».
+const JOB_TABS = ['main', 'notes', 'expenses'] as const;
 
 /**
  * The job, on one screen: who and what, the lines (work and parts) with what the customer said to
@@ -1317,7 +1319,7 @@ export function JobPage() {
   // the rest of itself: a job beside it on a PC, v0.80).
   const [params, setParams] = useSearchParams();
   const asked = params.get('tab');
-  const tab = asked === 'notes' ? 'notes' : 'main';
+  const tab = asked === 'notes' || asked === 'expenses' ? asked : 'main';
   // v1.45 (#40): the group of lines open on the job's tab — in the address too, without a step in the history; none — the job's own.
   const askedGroup = params.get('group');
   const pickGroup = (g: string) =>
@@ -2596,12 +2598,15 @@ export function JobPage() {
         items={[
           { value: 'main', label: t('job.tab.main') },
           { value: 'notes', label: t('job.tab.notes') },
+          { value: 'expenses', label: t('job.tab.expenses') },
         ]}
       />
     </div>
     <div key={tab} ref={sw.panel} className="job-panel">
     {tab === 'notes' ? (
       <JobHistory b={b} editable={open} />
+    ) : tab === 'expenses' ? (
+      <JobMoneyTab orderId={b.order.id} vehicleId={b.vehicle.id} customerId={b.order.customerId} number={b.order.number} />
     ) : (
     <>
     {phone && carCard}

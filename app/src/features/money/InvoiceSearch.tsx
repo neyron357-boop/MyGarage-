@@ -50,7 +50,7 @@ export interface InvoiceShown {
 }
 
 /** Once the photo's view has taken its step of the history away (it does so a moment after it closes), then `fn`. */
-function afterViewer(fn: () => void) {
+export function afterViewer(fn: () => void) {
   let done = false;
   const go = () => {
     if (done) return;

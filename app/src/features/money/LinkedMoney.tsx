@@ -22,9 +22,30 @@ import { EntrySheet, PURSE_ICON, wayLabel, type EntryPreset } from './MoneyEntry
  * the positions, proofs, the job, «Поделиться» with the job's invoice; the receipt's photo — the row's square.
  */
 
-type Opened = { source: 'income' | 'expense'; id: string };
+export type OpenedEntry = { source: 'income' | 'expense'; id: string };
+type Opened = OpenedEntry;
 
 const ENTRY_AFTER = { cashAfter: 0, cardAfter: 0 };
+
+/**
+ * The entry open in its sheet, read by itself, as in «Расходы»: moved to another car or day, it stays open and follows; deleted — it
+ * closes (undefined). Also a job's «Расходы» tab (v1.100).
+ */
+export function useOpenedEntry(shown: OpenedEntry | null): LedgerEntry | undefined {
+  const opened = useScreenLiveQuery(async () => {
+    if (!shown) return null;
+    if (shown.source === 'income') {
+      const i = await db.incomes.get(shown.id);
+      return i && !i.voidedAt ? { ...incomeEntry(i), ...ENTRY_AFTER } : null;
+    }
+    const e = await db.expenses.get(shown.id);
+    if (!e || e.voidedAt) return null;
+    // Whom it is owed or paid to (a person — v0.61, v1.61): named in its sheet, as the book names him.
+    const to = e.lenderId ? (await db.lenders.get(e.lenderId))?.name : undefined;
+    return { ...expenseEntry(e), ...(to ? { owedTo: to } : {}), ...ENTRY_AFTER };
+  }, [shown?.source, shown?.id]);
+  return opened && shown && opened.id === shown.id ? opened : undefined;
+}
 
 export function LinkedMoney({ link, by }: { link: Links; by: 'orderId' | 'vehicleId' | 'customerId' }) {
   const { t } = useTranslation();
@@ -42,21 +63,9 @@ export function LinkedMoney({ link, by }: { link: Links; by: 'orderId' | 'vehicl
     return { entries, cats, photos, numbers, spent: m.expenses.reduce((s, e) => s + e.amountFils, 0), got: m.incomes.reduce((s, i) => s + i.amountFils, 0) };
   }, [value, by]);
   // The open one is read by itself, as in «Расходы»: moved to another car or day, it stays open and follows; deleted — it closes.
-  const opened = useScreenLiveQuery(async () => {
-    if (!shown) return null;
-    if (shown.source === 'income') {
-      const i = await db.incomes.get(shown.id);
-      return i && !i.voidedAt ? { ...incomeEntry(i), ...ENTRY_AFTER } : null;
-    }
-    const e = await db.expenses.get(shown.id);
-    if (!e || e.voidedAt) return null;
-    // Whom it is owed or paid to (a person — v0.61, v1.61): named in its sheet, as the book names him.
-    const to = e.lenderId ? (await db.lenders.get(e.lenderId))?.name : undefined;
-    return { ...expenseEntry(e), ...(to ? { owedTo: to } : {}), ...ENTRY_AFTER };
-  }, [shown?.source, shown?.id]);
+  const entry = useOpenedEntry(shown);
   const label = useCategoryLabel(data?.cats);
   if (!data) return null;
-  const entry = opened && shown && opened.id === shown.id ? opened : undefined;
   const { spent, got } = data;
   return (
     <Box>

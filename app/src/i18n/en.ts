@@ -1488,7 +1488,7 @@ export const en: typeof ru = {
     quoteSentAgo: 'Quote sent · {{time}}',
     optionsSentAgo: 'Options sent: {{n}} · {{time}}',
     optionAgreed: '“{{name}}” chosen — agreed',
-    tab: { main: 'Job', notes: 'History' },
+    tab: { main: 'Job', notes: 'History', expenses: 'Expenses' },
     handedOver: 'Handed over',
     handedOverN: 'Handed over: {{car}}',
     agreedInPerson: 'Agreed verbally',
@@ -4307,6 +4307,8 @@ export const en: typeof ru = {
     withVat: 'Incl. VAT: {{v}}',
   },
   // v1.17: a copy of the job — the same customer, car and visit, the lines picked as drafts.
+  // v1.100 (note #96): a job's «Expenses» tab — the car's money by visit, receipts and invoices
+  jobMoney: { here: 'This job', car: 'Whole car', visit: '№{{n}} · {{date}}', carOnly: 'No job', none: 'Nothing for this job yet', papers: 'Receipts and invoices', empty: 'No expenses yet', photo: 'Receipt photo' },
   jobCopy: { title: 'Copy of the job', lines: 'Lines', make: 'Make a copy · {{n}}', makeEmpty: 'Make a copy without lines', noLines: 'No lines — the copy takes the customer and the car', made: 'Copy #{{n}}', of: 'copy of #{{n}}', alsoIn: '{{lines}} — also in copy #{{n}}' },
   carPage: {
     title: 'Car page',

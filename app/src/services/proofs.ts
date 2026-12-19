@@ -1,4 +1,4 @@
-import { db } from '../db/db';
+import { db, whereAnyOf } from '../db/db';
 import type { LedgerEntry, LedgerSource } from '../domain/ledger';
 import type { Media, MediaOwner } from '../domain/types';
 import { AppError } from './errors';
@@ -45,6 +45,20 @@ export async function proofIndex(entryIds: string[]): Promise<Map<string, string
   const list = (await db.media.where('ownerId').anyOf(entryIds).toArray()).filter(isProof).sort(byOrder);
   for (const m of list) if (!index.has(m.ownerId)) index.set(m.ownerId, m.id);
   return index;
+}
+
+/** For lists of entries: every photo of each (the receipt first, then the proofs) — a job's «Расходы» tab (v1.100). */
+export async function proofsByEntry(entryIds: string[]): Promise<Map<string, Media[]>> {
+  const out = new Map<string, Media[]>();
+  if (!entryIds.length) return out;
+  // a query a key (an entry has a photo or two): not a cursor over all of them
+  const list = (await whereAnyOf(db.media, 'ownerId', entryIds)).filter(isProof).sort(byOrder);
+  for (const m of list) {
+    const has = out.get(m.ownerId);
+    if (has) has.push(m);
+    else out.set(m.ownerId, [m]);
+  }
+  return out;
 }
 
 /** A proof added by mistake. The receipt taken with the expense stays (the expense points to it). */

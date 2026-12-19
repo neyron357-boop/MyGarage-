@@ -4074,3 +4074,54 @@ html.desk .price-block .line-sum-note,
 html.desk .price-block .line-sum-sub {
   font-size: 12px;
 }
+
+/* v1.100 (note #96): a job's «Расходы» tab (features/job/JobMoney.tsx) — the receipt's photo on its row is a tap of its own (the
+   photo on the whole screen; the rest of the row — the entry's sheet); «2» — how many photos the entry has. */
+.job-money-pic {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 52px;
+  height: 52px;
+  overflow: hidden;
+  border-radius: var(--mantine-radius-md);
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.job-money-pic::after {
+  /* a white receipt on a white row: its edge in sight */
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--app-hairline);
+  pointer-events: none;
+}
+.job-money-pic img {
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+.job-money-pic-n {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: rgb(0 0 0 / 0.62);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  pointer-events: none;
+  z-index: 1;
+}
+/* What the receipt lists, under the row — where its words begin (the photo 52 and the row's gap), not 84 pt in. */
+[data-job-money] .list-row[data-below] > .row-below {
+  padding-left: 64px;
+}
+html.desk [data-job-money] .list-row[data-below] > .row-below {
+  padding-left: 62px;
+}

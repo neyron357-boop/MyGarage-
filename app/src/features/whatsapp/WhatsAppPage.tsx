@@ -11,6 +11,7 @@ import { CAR_MAKES, POPULAR_MAKES } from '../../domain/carCatalog';
 import { formatPhone } from '../../domain/phone';
 import { aiRoleOf, chatFound, orderChats, chatPath, chatRole, chatTitle, DESK_FOLDERS, filterChats, folderChats, folderCounts, NO_ROLES, personalChats, sideCounts, WA_TAGS, waDigits, whoOf, type DeskFolder, type WaChat, type WaTag, type Who, type WhoKind } from '../../domain/whatsapp';
 import type { Supplier } from '../../domain/types';
+import { db } from '../../db/db';
 import { whatsappUrl } from '../../services/messages';
 import { chatOp, chatPresence, groupPeople, type WaPerson, waFileBlob, waFileSrc, type WaPresence, loadChatRoles, loadChats, loadPeople, loadSearchWords, numberOnWa, refreshWa, searchWaMessages, tagChats, waCan, waDrafts, waReady, type WaChatOp, type WaStore } from '../../services/whatsapp';
 import type { WaMessage } from '../../domain/whatsapp';
@@ -39,7 +40,7 @@ import { metaOf, statusTime } from '../job/phase';
 import { showPdf } from '../../ui/PdfViewer';
 import { CustomerLineOf } from '../customers/CustomerLine';
 import { customerOfGroup } from '../../services/chatJobs';
-import { LazySheet } from '../../ui/lazy';
+import { LazySheet, SheetFor } from '../../ui/lazy';
 import { useMoreRows } from '../../ui/moreRows';
 import { useScreen } from '../../ui/stack';
 import { waTab } from '../../ui/tabBar';
@@ -1172,6 +1173,15 @@ function ChatInfoBody({ c, who, title, onDone, onSearch, more }: { c: Pick<WaCha
   const phone = c.phone ? `+${c.phone}` : '';
   // Someone the garage does not know yet: into its customers or its suppliers, the number and the name filled in.
   const [adding, setAdding] = useState<'customer' | 'supplier' | null>(null);
+  // v1.100 (note #95: «при нажатии на эту кнопку нужно чтобы сразу открылся карточка поставщика. сейчас оно ведёт на общую базу
+  // поставщиков, где нужно искать сначала»): «Поставщик» opens its own card here — not the list of all suppliers.
+  const [card, setCard] = useState<Supplier | null>(null);
+  const openSupplier = (id: string) =>
+    void run(async () => {
+      const s = await db.suppliers.get(id);
+      if (s) setCard(s);
+      else go('/parts?tab=suppliers');
+    });
   const shownName = /^[+\d\s()-]+$/.test(c.name) ? '' : c.name;
   const go = (to: string) => {
     onClose();
@@ -1210,7 +1220,7 @@ function ChatInfoBody({ c, who, title, onDone, onSearch, more }: { c: Pick<WaCha
         {!c.group && <ChatKnowBlock id={c.id} phone={c.phone} name={c.name} />}
         <div className="action-tiles" style={{ alignSelf: 'stretch' }}>
           {who?.kind === 'customer' && tile('customer', IconUser, 'blue', t('wa.who.customer'), () => go(`/customers/${who.id}`))}
-          {who?.kind === 'supplier' && tile('supplier', IconTruck, 'cyan', t('wa.who.supplier'), () => go('/parts?tab=suppliers'))}
+          {who?.kind === 'supplier' && tile('supplier', IconTruck, 'cyan', t('wa.who.supplier'), () => openSupplier(who.id))}
           {!who && phone && tile('addCustomer', IconUserPlus, 'blue', t('wa.addCustomer'), () => setAdding('customer'))}
           {!who && phone && tile('addSupplier', IconTruck, 'cyan', t('wa.addSupplier'), () => setAdding('supplier'))}
           {!c.group && tile('status', IconTag, 'indigo', t('wa.tags.one'), () => setTagging(true))}
@@ -1226,6 +1236,7 @@ function ChatInfoBody({ c, who, title, onDone, onSearch, more }: { c: Pick<WaCha
       </Stack>
       {more}
       <CustomerModal opened={adding === 'customer'} onClose={() => setAdding(null)} initial={{ name: shownName, phone, whatsapp: phone }} onSaved={(saved) => go(`/customers/${saved.id}`)} onPick={(found) => go(`/customers/${found.id}`)} />
+      <SheetFor value={card}>{(s, o) => <SupplierSheet opened={o} supplier={s} onClose={() => setCard(null)} onExisting={setCard} />}</SheetFor>
       <SupplierSheet opened={adding === 'supplier'} supplier={adding === 'supplier' ? ({ name: shownName, phone } as Partial<Supplier>) : null} onClose={() => setAdding(null)} onSaved={() => setAdding(null)} onExisting={() => setAdding(null)} />
       <LazySheet opened={tagging}>{(o) => <TagSheet opened={o} onClose={() => setTagging(false)} n={1} onTag={tagOne} />}</LazySheet>
       {pictureView}
