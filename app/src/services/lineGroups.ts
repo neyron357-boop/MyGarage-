@@ -147,7 +147,7 @@ export async function moveToGroup(itemIds: string[], to: string): Promise<LinesW
   const groups = groupsOf(order);
   if (!groups.some((g) => g.id === to)) throw new AppError('err.notFound');
   const wanted = new Set(itemIds);
-  const moving = items.filter((i) => wanted.has(i.id) && movable(i) && groupOf(i, groups) !== to);
+  const moving = items.filter((i) => wanted.has(i.id) && movable(i, order, to) && groupOf(i, groups) !== to);
   if (!moving.length) return null;
   await db.transaction('rw', db.items, db.events, async () => {
     for (const i of moving) await db.items.update(i.id, movedTo(order, i, to));

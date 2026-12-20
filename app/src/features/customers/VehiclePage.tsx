@@ -17,6 +17,7 @@ import { DeskSplit } from '../../ui/desk';
 import { VehicleModal } from './forms';
 import { OrderStatus } from '../job/phase';
 import { CarServiceBlock } from '../service/ServiceBlocks';
+import { DocsBlock } from '../docs/ClientDocs';
 import { LinkedMoney } from '../money/LinkedMoney';
 
 export function VehiclePage() {
@@ -134,6 +135,8 @@ export function VehiclePage() {
             )}
             {/* v1.16: its regular services — when last, how often, when next */}
             <CarServiceBlock vehicleId={v.id} />
+            {/* v1.101 (note №99): its documents — a passing, an insurance, a registration */}
+            <DocsBlock customerId={v.customerId} vehicleId={v.id} />
             <Section title={t('customer.orders')}>
               {orders.length === 0 ? (
                 <EmptyState>{t('customer.noOrders')}</EmptyState>

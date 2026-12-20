@@ -36,6 +36,8 @@ const DOC_FOLDERS = {
   debt: 'Долги',
   // v1.67.1: a photographed paper's scan (a receipt, a supplier's invoice, a slip) — kept as a PDF.
   media: 'Сканы',
+  // v1.101: a customer's documents the garage keeps (a passing, an insurance…) as they came as PDF.
+  clientDoc: 'Документы клиентов',
 };
 
 const EXT = {

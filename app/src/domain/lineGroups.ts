@@ -141,8 +141,16 @@ export function newLinePlace(order: Pick<Order, 'lineGroups' | 'groupOn' | 'grou
   return group === on || groupsParts(order) ? { group } : { group, unconfirmed: 'group' };
 }
 
-/** A line that can go to another group: a draft (a line the customer was told of stays where he saw it — a copy can go). */
-export const movable = (i: OrderItem): boolean => i.kind !== 'discount' && i.approvalState === 'draft';
+/**
+ * A line that can go to another group: a draft (a line the customer was told of stays where he saw it — a copy can go). The groups
+ * are additions (v1.101, the owner's note №100): any line the job counts — told of, agreed, done — goes with the customer's word on it:
+ * every group counts, only its section changes (job №546: «RTA PASSING», agreed, could not be moved, was copied and invoiced twice).
+ * Not into the recommendations or out of them (those are aside — a draft only), not after the invoice (the service checks).
+ */
+export const movable = (i: OrderItem, order?: Pick<Order, 'lineGroups' | 'groupsAre'>, to?: string): boolean =>
+  i.kind !== 'discount' &&
+  (i.approvalState === 'draft' ||
+    (!!order && groupsParts(order) && (i.approvalState === 'pending' || i.approvalState === 'approved') && !isAdvice(order, i.group) && !(to && isAdvice(order, to))));
 /** A line that can be copied into another group: one the job lists (as a draft there). */
 export const copyable = (i: OrderItem): boolean => optionable(i);
 

@@ -1045,6 +1045,8 @@ export type MediaOwner =
   | 'stock'
   /** A car battery's warranty card (v1.75): its photos (`slot` 'warrantyCard', a paper). */
   | 'warranty'
+  /** A customer's document kept by the garage (v1.101): its photos (a paper) and its PDFs. */
+  | 'clientDoc'
   /** A photo's own files (v1.67.1): a photographed paper's scan, kept as a PDF. */
   | 'media';
 
@@ -1567,6 +1569,34 @@ export interface BatteryWarranty {
 }
 
 export type WarrantyField = 'code' | 'serial' | 'brand' | 'size' | 'months' | 'from' | 'plate';
+
+/**
+ * A customer's document the garage keeps (v1.101, the owner's note №99: «модуль документы клиента для хранения, чтобы потом можно
+ * было легко найти, разные документы, например делаем за клиента пассинг или страховку»): its files are `media` (owner
+ * `clientDoc`, slot `clientDoc` — a photo is a paper: scanned, printed; a PDF as it came). Rules — domain/clientDocs.ts; written
+ * only by services/clientDocs.ts. Nothing of it goes to the customer by itself.
+ */
+export interface ClientDoc {
+  id: string;
+  /** Whose it is. */
+  customerId?: string;
+  /** The car it is about (a passing, an insurance, a registration are a car's). */
+  vehicleId?: string;
+  /** The job it was done or kept in. */
+  orderId?: string;
+  kind: ClientDocKind;
+  /** Its own words («ADAMJEE · POLICY 2026»), in capitals. */
+  title?: string;
+  /** Valid until (YYYY-MM-DD); none — not said. */
+  until?: string;
+  createdAt: string;
+  updatedAt?: string;
+  /** Taken off by hand (with «Отменить»): out of every list. */
+  goneAt?: string;
+}
+
+/** What a customer's document is: a passing (RTA test), an insurance, a registration (Mulkiya), an Emirates ID, a driving licence, other. */
+export type ClientDocKind = 'passing' | 'insurance' | 'registration' | 'emiratesId' | 'licence' | 'other';
 
 /** A warranty case: the battery handed to its seller («у поставщика» until the next word), replaced, charged, refused. */
 export interface WarrantyClaim {

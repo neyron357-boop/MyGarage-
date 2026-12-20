@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
 import { itemTitle, lineName } from '../../domain/items';
+import { sameOnJob, twinName } from '../../domain/lineTwins';
 import { hintsFor } from '../../domain/together';
 import type { JobTemplate } from '../../domain/types';
 import type { SuggestionSet } from '../../domain/linePrices';
@@ -106,10 +107,13 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
   // What Enter adds: its kind tapped on the row by the field (none — as the mode says, or as its name says), how many (none — as said).
   const [lineKind, setLineKind] = useState<AutoKind>();
   const [qtyOwn, setQtyOwn] = useState<number>();
-  const [added, setAdded] = useState<{ id: string; title: string; kind?: AutoKind; qty: number }[]>([]);
+  const [added, setAdded] = useState<{ id: string; title: string; kind?: AutoKind; qty: number; /** v1.101: it was on the job already */ twin?: boolean }[]>([]);
   const [batch, setBatch] = useState<BatchLine[] | null>(null);
-  // What the job has already (v0.99, audit З22): its suggestion is marked «уже есть».
-  const have = new Set(b.items.filter((i) => i.approvalState !== 'declined' && i.kind !== 'discount').flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x).map((x) => x.trim().toUpperCase())));
+  // What the job has already (v0.99, audit З22): its suggestion is marked «уже есть». v1.101 (the owner's note №100: «защита от
+  // случайных дублей»): where it would count beside it (domain/lineTwins.ts) — and such a line is added by a second tap only.
+  const has = (title: string) => !!sameOnJob(b.order, b.items, title, group);
+  /** The name a first tap was asked again for (it is on the job): the next tap or Enter on it adds it. */
+  const [again, setAgain] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   // The lines on the job as the sheet opened: what the app adds by itself after — the labour charge, a part's service — is said here.
@@ -138,8 +142,11 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
     setQtyOwn(undefined);
     setAdded([]);
     setBatch(null);
+    setAgain(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened, kind]);
+  // Something else typed: the question of the line before goes.
+  useEffect(() => setAgain(null), [q]);
   // The field takes the keyboard as the sheet opens (the tap that opened it held it up — ui/keyboard.ts).
   useEffect(() => {
     if (!opened) return;
@@ -250,6 +257,14 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
     if (!name) return;
     if (!heard && last.current.name === name && Date.now() - last.current.at < 700) return;
     last.current = { name, at: Date.now() };
+    // v1.101 (note №100): already on the job where it would count beside it — the first tap asks («уже есть · ещё раз?»), the
+    // second adds. Said aloud or pasted (looked over in its list): added, and marked in the strip as one that was there.
+    const twin = has(name);
+    if (twin && !heard && again !== twinName(name)) {
+      setAgain(twinName(name));
+      haptic('warning');
+      return;
+    }
     const s = sugOf(name);
     const guess = opts.kind ? { kind: opts.kind, sure: true } : kindOfTitle(name);
     const kindNow: AutoKind = guess.kind;
@@ -277,7 +292,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
       // In sight as soon as it is on the job (v1.40.3, the iPhone recording of 03/12: the line showed 0.13 s after Enter, its chip here
       // 0.43 s — it waited for the labour charge's price, read from the whole history).
       haptic('light');
-      setAdded((a) => [{ id: item.id, title: name, kind: kindNow, qty: item.qty }, ...a]);
+      setAdded((a) => [{ id: item.id, title: name, kind: kindNow, qty: item.qty, ...(twin ? { twin: true } : {}) }, ...a]);
       // A job's first part brings its labour charge (v0.90, #70): last of the lines, named and priced by itself.
       await ensureLabourLine(b.order.id, group);
       await syncStage(b.order.id);
@@ -366,10 +381,12 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
         return p ? servicePatch(p) : null;
       });
       const lines = await addTemplate(b.order.id, tpl.id, 'A', prices, group);
+      // v1.101: a template's line that was on the job already — marked in the strip, × a tap away.
+      const twinOf = (l: { titleEn?: string; titleRu?: string }) => [l.titleEn, l.titleRu].some((x) => !!x && has(x));
       await syncStage(b.order.id);
       forgetSuggestions();
       haptic('light');
-      setAdded((a) => [...lines.map((l) => ({ id: l.id, title: lineName((docLang === 'ru' ? l.titleRu || l.titleEn : l.titleEn || l.titleRu) ?? ''), kind: (l.kind === 'part' ? 'part' : 'labor') as AutoKind, qty: l.qty })).reverse(), ...a]);
+      setAdded((a) => [...lines.map((l) => ({ id: l.id, title: lineName((docLang === 'ru' ? l.titleRu || l.titleEn : l.titleEn || l.titleRu) ?? ''), kind: (l.kind === 'part' ? 'part' : 'labor') as AutoKind, qty: l.qty, ...(twinOf(l) ? { twin: true } : {}) })).reverse(), ...a]);
     });
   };
 
@@ -407,8 +424,9 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
   const strip = (added.length > 0 || byItself.length > 0) && (
     <div key="strip" className="qa-added fade-row" aria-label={t('qa.addedN', { n: added.length })}>
       {added.map((a) => (
-        <span key={a.id} className="qa-added-name" data-kind={a.kind}>
+        <span key={a.id} className="qa-added-name" data-kind={a.kind} data-twin={a.twin || undefined} title={a.twin ? t('qa.twinAdded') : undefined}>
           <span className="qa-added-text">{a.title}</span>
+          {a.twin && <span className="qa-added-twin">{t('qa.twinShort')}</span>}
           {a.qty > 1 && <span className="qa-added-qty tnum">×{a.qty}</span>}
           <button type="button" className="qa-added-x" aria-label={t('qa.undo', { name: a.title })} onMouseDown={keep} onClick={() => takeOff(a.id)}>
             <IconX size={14} stroke={2.6} />
@@ -449,6 +467,11 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
                 {t(KIND_OF[l.kind].label)}
               </button>
               <span className="qa-name">{l.name}</span>
+              {has(l.name) && (
+                <span className="qa-have" data-qa-have>
+                  {t('qa.have')}
+                </span>
+              )}
               {l.count !== undefined && l.count !== 1 && <span className="qa-qty-read tnum">×{l.count}</span>}
               {!!l.priceFils && <span className="qa-price tnum">{formatAed(l.priceFils, uiLang, false)}</span>}
               <button type="button" className="qa-added-x" aria-label={t('qa.undo', { name: l.name })} onMouseDown={keep} onClick={() => setBatch((x) => (x!.length > 1 ? x!.filter((y) => y.key !== l.key) : null))}>
@@ -485,9 +508,9 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
                   // own price by the nearest car (v1.73) — the one it comes with.
                   <button key={r.key} type="button" role="option" aria-selected={on} data-cursor={on || undefined} data-row-n={at} className="qa-row" data-side={sideOf(r.title)} onMouseDown={keep} onClick={() => addRow(r)}>
                     <span className="qa-name">{r.title}</span>
-                    {have.has(r.title.trim().toUpperCase()) && (
-                      <span className="qa-have" data-qa-have>
-                        {t('qa.have')}
+                    {has(r.title) && (
+                      <span className="qa-have" data-qa-have data-again={again === twinName(r.title) || undefined}>
+                        {t(again === twinName(r.title) ? 'qa.again' : 'qa.have')}
                       </span>
                     )}
                     {k && <KindMark kind={k} compact />}
@@ -551,6 +574,12 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
           <button type="button" className={marked ? 'qa-row qa-target' : 'qa-row qa-new qa-target'} data-known={(!!exact && !marked) || undefined} onMouseDown={keep} onClick={() => void addTarget()} aria-label={t('qa.addTyped', { name: target })}>
             <IconCornerDownLeft size={15} stroke={2.2} className="qa-enter" aria-hidden />
             <span className="qa-name">{target}</span>
+            {/* v1.101 (note №100): on the job already — said before Enter; asked once Enter is pressed (the next adds). */}
+            {has(target) && (
+              <span className="qa-have" data-qa-have data-again={again === twinName(target) || undefined}>
+                {t(again === twinName(target) ? 'qa.again' : 'qa.have')}
+              </span>
+            )}
             {/* v0.91.7: put right by the dictionary as it was typed. */}
             {fixedName && !marked && target === fixedName && (
               <span className="qa-fixed" data-qa-fixed>
@@ -562,7 +591,8 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
                 {formatAed(read.priceFils, uiLang, false)}
                 {!incl && <span className="qa-price-gross">{` = ${formatAed(typedGross(read.priceFils), uiLang, false)}`}</span>}
               </Text>
-            ) : (
+            ) : has(target) ? null : (
+              // on the job already: the name and «ещё раз?» first — the price is the line's on the job, shown in the list above
               <SvcPriceCell p={svcPrice(target, undefined, shownKind === 'part')} gross={svcGross} />
             )}
           </button>

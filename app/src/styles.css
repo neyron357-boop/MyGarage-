@@ -9349,6 +9349,21 @@ html.desk .mark-layer-body {
   font-weight: 600;
   color: var(--mantine-color-green-7);
 }
+/* v1.101 (the owner's note №100: «защита от случайных дублей»): asked once — the next tap adds the same line again; in the strip, a
+   line that was on the job already (said aloud, pasted, a template's) — orange, its × beside it. */
+.qa-have[data-again] {
+  color: var(--mantine-color-orange-light-color);
+}
+.qa-added-name[data-twin] {
+  background: var(--mantine-color-orange-light);
+  color: var(--mantine-color-orange-light-color);
+}
+.qa-added-twin {
+  flex: none;
+  margin-left: 4px;
+  font-size: 12px;
+  font-weight: 700;
+}
 .qa-price {
   flex: none;
   font-size: 15px;

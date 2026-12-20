@@ -694,9 +694,9 @@ let current = null;
   check(!!plusBox && !!barBox && plusBox.y >= barBox.y - 2 && plusBox.y + plusBox.height <= barBox.y + barBox.height + 2 && plusBox.x >= barRight && barBox.y + barBox.height >= 844 - 2, `v0.99: … in the job’s own bar, beside its buttons (${JSON.stringify({ plusBox, barBox, barRight })})`);
   await shot('phone-14-job-full');
   // v0.90 (#71, the owner: «убрать отсюда WhatsApp… открытие чата клиента только через быстрые действия»): the job — its
-  // two tabs; no WhatsApp button by the customer, no «Чат» in «…»; «＋» → «Чат» opens the chat in «WhatsApp».
+  // tabs (three since v1.100: «Расходы»); no WhatsApp button by the customer, no «Чат» in «…»; «＋» → «Чат» opens the chat in «WhatsApp».
   const tabNames = await top().locator('.job-tabs [role="tab"]').allInnerTexts();
-  check(tabNames.length === 2 && !tabNames.some((x) => /WhatsApp/.test(x)), 'v0.90: the job’s tabs — no WhatsApp: ' + tabNames.join(' | '));
+  check(tabNames.length === 3 && !tabNames.some((x) => /WhatsApp/.test(x)), 'v0.90: the job’s tabs — no WhatsApp: ' + tabNames.join(' | '));
   check(!(await top().locator('[data-job-chat-btn]').count()), 'v0.90: no WhatsApp button by the customer on the job');
   await top().getByRole('button', { name: /^(Ещё|More)$/ }).first().click();
   await settle(500);

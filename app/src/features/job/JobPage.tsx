@@ -66,6 +66,7 @@ import { IconArchive,
   IconUserCheck,
   IconUserX,
   IconWorldShare,
+  IconFolder,
   type Icon,
 } from '@tabler/icons-react';
 import { Children, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -138,6 +139,7 @@ import { holdKeyboard } from '../../ui/keyboard';
 import { SupplierReturnSheet } from './SupplierReturn';
 import { CarWarrantyRow, LineWarranty } from '../warranty/WarrantyMarks';
 import { WarrantySheet, type CardTarget } from '../warranty/WarrantySheet';
+import { ClientDocsSheet, type DocsOf } from '../docs/ClientDocs';
 import { jobWarranties, wantsCard } from '../../services/warranties';
 import { markJobOpened } from '../../ui/recentJobs';
 import { QuickAddSheet, type QuickKind } from './QuickAdd';
@@ -154,6 +156,7 @@ import { OwnerCheckSheet } from './OwnerCheck';
 import { QuoteOptionsSheet } from './QuoteOptions';
 import { GroupAddSheet, GroupMoveSheet, GroupSheet, GroupTabs } from './LineGroups';
 import { chosenGroup, groupGross, groupOf, groupsAwaiting, groupsChoice, groupsOf, groupsToSend, groupTitle, isAdvice, switchOf, unpricedIn } from '../../domain/lineGroups';
+import { lineTwins } from '../../domain/lineTwins';
 import { addLineGroup, chooseLineGroup, markGroupsSent, removeLineGroup, restoreLineGroup, setGroupsAre } from '../../services/lineGroups';
 import { quotationGroupsPdf } from '../../services/documents';
 import { PartThumb } from './PartThumb';
@@ -275,6 +278,7 @@ const TILE_COLOR: Record<string, string> = {
   toClient: 'teal',
   car: 'indigo',
   driver: 'violet',
+  docs: 'yellow',
   scanner: 'cyan',
   due: 'yellow',
   day: 'indigo',
@@ -952,6 +956,7 @@ const JobLine = memo(function JobLine({
   invoiced,
   gripOn,
   who,
+  twin,
   stock,
   shelf,
   shelfJs,
@@ -975,6 +980,8 @@ const JobLine = memo(function JobLine({
   gripOn: boolean;
   /** Whose line it is, when the job has more than its one mechanic. */
   who: string;
+  /** v1.101: the job counts it twice — «Повтор» and where the other is. */
+  twin?: string;
   /** The shelf's parts for it (v1.24). */
   stock?: StockFit[];
   /** What it uses off the standing stock (v1.79), and the plan they are of. */
@@ -1123,6 +1130,12 @@ const JobLine = memo(function JobLine({
     partNote && (
       <span key="part" className="part-note" data-part-note={i.procurementStatus === 'returned' ? 'returned' : undefined} style={{ color: `var(--mantine-color-${i.procurementStatus === 'returned' ? 'red' : i.customerSupplied ? 'gray' : 'green'}-light-color)` }}>
         {partNote}
+      </span>
+    ),
+    // v1.101 (note №100): the same line twice on the job — in orange among its facts.
+    twin && (
+      <span key="twin" className="line-twin" data-line-twin>
+        {twin}
       </span>
     ),
     outNote,
@@ -1460,6 +1473,8 @@ export function JobPage() {
   const [copyOpen, setCopyOpen] = useState(false);
   // v1.46: «Страница авто» — the customer's page of their car (features/job/ClientLink.tsx).
   const [carPageOpen, setCarPageOpen] = useState(false);
+  // v1.101 (the owner's note №99): the customer's documents — a passing, an insurance… kept and found again.
+  const [docsOf, setDocsOf] = useState<DocsOf | null>(null);
   // The customer's statement with its invoices (v1.36): right after the invoice, owed or not.
   const [statementOpen, setStatementOpen] = useState(false);
   // The parts picked when it opened (they stay its parts while it slides away).
@@ -1628,6 +1643,15 @@ export function JobPage() {
   // попадали»): the lines set aside are not among the lines — in the group's archive under its tabs, folded.
   const lines = listed.filter((i) => i.kind !== 'discount' && !isUnconfirmed(i));
   const archived = listed.filter((i) => i.kind !== 'discount' && isUnconfirmed(i));
+  // v1.101 (the owner's note №100: «защита от случайных дублей»): a line the job counts twice — both marked, «Повтор», and where the
+  // other is when it is in another group (domain/lineTwins.ts).
+  const twinsOf = lineTwins(b.order, b.items);
+  const twinNote = (i: OrderItem): string | undefined => {
+    const others = twinsOf.get(i.id);
+    if (!others) return undefined;
+    const away = multi ? others.find((o) => groupOf(o, lgGroups) !== groupOf(i, lgGroups)) : undefined;
+    return away ? t('job.twin.in', { name: groupLabel(groupOf(away, lgGroups)) }) : t('job.twin.n', { n: others.length + 1 });
+  };
   const archiveOpen = archiveAt === openG && archived.length > 0;
   // The marks' column (v1.20.2, design audit 01/12, З2) only when a line has a mark: on a quote not sent yet every line is a
   // plain draft, and the empty 28 pt column pushed the names into three lines. Once one line has a mark, every line keeps
@@ -1852,6 +1876,7 @@ export function JobPage() {
       invoiced={!!inv}
       gripOn={!aside && lines.length > 1}
       who={whoNote(i)}
+      twin={aside ? undefined : twinNote(i)}
       stock={aside ? undefined : stockOf(i)}
       shelf={aside || picking ? undefined : shelfByLine.get(i.id)}
       shelfJs={shelfJs}
@@ -2002,6 +2027,7 @@ export function JobPage() {
   // The '…' tiles keep their places: the ones every job has first (customer, car), then what this step brings,
   // and the destructive ones always last. Not here (v0.21): the mechanics — their chips on the card (a hold: their
   // task); the discount — "%" under the lines; the check-in act's photo screen — the job card is the inspection.
+  const openDocs = () => setDocsOf({ customerId: b.customer.id, vehicleId: b.vehicle.id, orderId: oid });
   const tiles: Tile[] = [];
   tiles.push({ key: 'customer', icon: IconUser, onClick: () => setCustomerOpen(true) });
   // The customer's WhatsApp chat in the app (v0.78): while the garage's WhatsApp is linked and there is a number. A phone —
@@ -2017,6 +2043,8 @@ export function JobPage() {
   tiles.push({ key: 'car', icon: IconCar, onClick: () => navigate(`/vehicles/${b.vehicle.id}`) });
   // Who brought the car: a company's job has it on its card too; a private customer's — here only.
   tiles.push({ key: 'driver', icon: IconSteeringWheel, onClick: () => setDriverOpen(true) });
+  // v1.101 (note №99: «модуль документы клиента… пассинг или страховку»): the customer's documents, this car's first.
+  tiles.push({ key: 'docs', icon: IconFolder, onClick: openDocs });
   if (open) tiles.push({ key: 'scanner', icon: IconEngine, onClick: obd.pick });
   // When the car was promised: rarely needed (the user's call, v0.17.3) — a tile here; once set, its chip on the card.
   if (open && phase !== 'booked') tiles.push({ key: 'due', icon: IconClock, onClick: () => setDueOpen(true) });
@@ -2075,6 +2103,7 @@ export function JobPage() {
     if (inv || hasAgreed) out.push({ key: 'report', icon: IconClipboardCheck, color: 'green', run: report });
     if (waLinked && waPhone) out.push({ key: 'whatsapp', icon: IconBrandWhatsapp, color: 'green', run: openChat });
     if (pagesOn()) out.push({ key: 'carPage', icon: IconWorldShare, color: 'teal', run: () => setCarPageOpen(true) });
+    out.push({ key: 'docs', icon: IconFolder, color: 'yellow', run: openDocs });
     if (!lockedMonth) out.push({ key: 'copy', icon: IconCopy, color: 'cyan', run: () => setCopyOpen(true) });
     out.push({ key: 'new', icon: IconPlus, color: 'gray', run: () => navigate('/orders/new') });
     return out;
@@ -3106,6 +3135,7 @@ export function JobPage() {
         )}
       </LazySheet>
       <WarrantySheet target={cardOf} onClose={() => setCardOf(null)} />
+      <ClientDocsSheet of={docsOf} onClose={() => setDocsOf(null)} />
       <ShelfUseSheetFor use={shelfUse} js={shelfJs} onClose={() => setShelfUse(null)} />
       <LazySheet opened={binOpen}>{(o) => <BinSheet b={b} opened={o} onClose={() => setBinOpen(false)} canRestore={binRestore} />}</LazySheet>
       <LazySheet opened={statementOpen}>

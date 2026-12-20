@@ -4,13 +4,14 @@ import { isToSend, isUnconfirmed, jobLines, liveLines } from '../../domain/flow'
 import { chooseInvoiceType } from '../../domain/invoice';
 import { isAwaitingClient, itemAmounts, itemTitle } from '../../domain/items';
 import { jobDay } from '../../domain/jobDay';
+import { extraTwins, lineTwins } from '../../domain/lineTwins';
 import { formatAed } from '../../domain/money';
 import { qtyShort } from '../../domain/sides';
 import { sumAmounts } from '../../domain/vat';
-import { setUnconfirmed } from '../../services/flow';
+import { removeLines, restoreLines, setUnconfirmed } from '../../services/flow';
 import type { OrderBundle } from '../../services/orders';
 import { DayPill } from '../../ui/DateFields';
-import { Money } from '../../ui/components';
+import { Money, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { useAction, useLang } from '../../ui/hooks';
 import { QtyCheckList } from './QtyCheck';
@@ -54,9 +55,32 @@ export function InvoiceConfirmBody({ b, day, onDay, agreeing, onAddTrn }: {
   const toAgree = live.filter((i) => i.kind !== 'discount' && isToSend(i)).length;
   // Lines at 0 AED going into the invoice (the audit of 30/11, В1): a warranty line may be free, a part agreed before its
   // price was typed must not be.
+  // v1.101 (the owner's note №100: «защита от случайных дублей»; job №546 went out with «RTA PASSING» twice): the lines the invoice
+  // would bill twice — said first; the extra drafts off in one tap, into the job's bin, with «Отменить».
+  const twinsOf = lineTwins(b.order, b.items);
+  const twinNames = [...new Set(live.filter((i) => twinsOf.has(i.id)).map((i) => itemTitle(i, docLang)))];
+  const extra = extraTwins(twinsOf, b.items);
+  const dropExtra = () =>
+    run(async () => {
+      const removed = await removeLines(extra.map((i) => i.id));
+      haptic('light');
+      if (removed.length) undoToast(t('job.twin.removed', { count: removed.length }), t('common.undo'), () => void restoreLines(removed));
+    });
   const freeLines = live.filter((i) => i.kind !== 'discount' && !i.customerSupplied && !i.zeroByHand && (i.approvalState === 'approved' || isToSend(i)) && itemAmounts(i).gross === 0);
   return (
     <>
+      {twinNames.length > 0 && (
+        <div className="invoice-twins" data-invoice-twins>
+          <Text size="sm" c="orange.7" fw={600}>
+            {t('job.twin.twice', { names: twinNames.join(', ') })}
+          </Text>
+          {extra.length > 0 && (
+            <Button size="compact-md" variant="light" color="orange" loading={busy} onClick={dropExtra} style={{ flexShrink: 0 }} data-twin-remove>
+              {t('job.twin.remove', { n: extra.length })}
+            </Button>
+          )}
+        </div>
+      )}
       {/* The parts short of their names (v0.70): the last look before the invoice. */}
       <QtyCheckList items={live} lang={docLang} />
       {/* In the archive (v0.88; v1.72, note #53): they stay on the job, not on the invoice — or back, with it. */}

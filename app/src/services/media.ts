@@ -190,8 +190,8 @@ export async function addMedia(input: AddMediaInput): Promise<Media> {
     await db.mediaBlobs.add({ id: media.id, blob, thumb, ...(input.card ? { card: input.card } : {}) });
   });
   // v1.67.1: a photo of paper — its scan (a PDF of its own) made from the camera's file, sharper than the photo kept (v1.75: a
-  // battery's warranty card too — a copy to print when the one on the shelf is lost).
-  if (kind === 'photo' && (input.slot === 'receipt' || input.slot === 'proof' || input.slot === 'warrantyCard') && typeof window !== 'undefined' && typeof createImageBitmap === 'function') {
+  // battery's warranty card too — a copy to print when the one on the shelf is lost; v1.101 — a customer's document).
+  if (kind === 'photo' && (input.slot === 'receipt' || input.slot === 'proof' || input.slot === 'warrantyCard' || input.slot === 'clientDoc') && typeof window !== 'undefined' && typeof createImageBitmap === 'function') {
     const raw = input.file;
     void import('./paperScan').then((s) => s.scanSoon(media.id, raw)).catch(() => undefined);
   }

@@ -4,6 +4,7 @@ import { useEffect, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
 import { adviceLines, canBeChoice, chosenGroup, copyable, groupGross, groupLines, groupName, groupOf, groupsChoice, groupsOf, groupsParts, hasGroups, movable } from '../../domain/lineGroups';
+import { itemAmounts } from '../../domain/items';
 import { formatAed } from '../../domain/money';
 import type { OrderItem } from '../../domain/types';
 import { addLineGroup, copyToGroup, dropCopies, moveToGroup, putLinesBack, renameLineGroup } from '../../services/lineGroups';
@@ -184,7 +185,8 @@ export function GroupMoveSheet({ b, lines, opened, onClose, onDone }: { b: Order
   const groups = groupsOf(b.order);
   const parts = groupsParts(b.order);
   const from = new Set(lines.map((i) => groupOf(i, groups)));
-  const canMove = lines.filter(movable);
+  // v1.101 (note №100): the groups are additions — an agreed line moves too (only its section changes); a copy would count twice.
+  const canMove = lines.filter((i) => movable(i, b.order));
   const [mode, setMode] = useState<'move' | 'copy'>('move');
   useEffect(() => {
     if (opened) setMode(canMove.length ? 'move' : 'copy');
@@ -192,6 +194,7 @@ export function GroupMoveSheet({ b, lines, opened, onClose, onDone }: { b: Order
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened]);
   const moving = mode === 'move';
+  const twice = lines.filter(copyable).reduce((s, i) => s + itemAmounts(i).gross, 0);
   const go = (to: string | 'new') =>
     run(async () => {
       const target = to === 'new' ? (await addLineGroup(b.order.id)).id : to;
@@ -229,9 +232,15 @@ export function GroupMoveSheet({ b, lines, opened, onClose, onDone }: { b: Order
             {t('lg.onlyCopy', { n: lines.length - canMove.length })}
           </Text>
         )}
+        {/* v1.101 (note №100): the groups are additions — every group counts: a copy is the same line in the total twice. */}
+        {!moving && parts && twice > 0 && (
+          <Text size="sm" c="orange.7" fw={600} data-group-copy-twice>
+            {t('lg.copyTwice', { sum: formatAed(twice, lang) })}
+          </Text>
+        )}
         <div className="ios-group">
           {others.map(({ g, k }) => (
-            <button key={g.id} type="button" className="ask-row" disabled={busy || (moving && !canMove.length)} onClick={() => void go(g.id)} data-group-to={k + 1}>
+            <button key={g.id} type="button" className="ask-row" disabled={busy || (moving && !lines.some((i) => movable(i, b.order, g.id)))} onClick={() => void go(g.id)} data-group-to={k + 1}>
               {moving ? <IconArrowRight size={20} stroke={2} className="ask-check" aria-hidden /> : <IconCopy size={20} stroke={1.9} className="ask-check" aria-hidden />}
               <span className="ask-row-name">{groupName(g, k + 1, lang, parts)}</span>
               {groups.length > 1 && <span className="ask-row-note tnum">{g.advice ? t('lg.adviceN', { n: adviceLines(b.order, b.items).length }) : formatAed(groupGross(b.order, b.items, g.id), lang, false)}</span>}

@@ -6,6 +6,7 @@ import {
   IconArrowRight,
   IconBell,
   IconBattery2,
+  IconFolder,
   IconBrandWhatsapp, IconCalendarCheck,
   IconCash,
   IconChartBar,
@@ -36,6 +37,7 @@ import { CustomersPage } from './features/customers/CustomersPage';
 import { VehiclePage } from './features/customers/VehiclePage';
 import { ServicePlanPage } from './features/service/ServicePlanPage';
 import { WarrantiesPage } from './features/warranty/WarrantiesPage';
+import { DocsPage } from './features/docs/DocsPage';
 import { InventoryPage } from './features/parts/Inventory';
 import { MoneyPage } from './features/money/MoneyPage';
 import { DebtPaymentsPage } from './features/money/DebtPayments';
@@ -118,6 +120,8 @@ function AppRoutes({ location }: { location: Location }) {
       <Route path="/service" element={<ServicePlanPage />} />
       {/* v1.75: the batteries' warranty cards */}
       <Route path="/warranties" element={<WarrantiesPage />} />
+      {/* v1.101: the customers' documents (note №99) */}
+      <Route path="/docs" element={<DocsPage />} />
       <Route path="/parts" element={<PartsPage />} />
       <Route path="/parts/count" element={<InventoryPage />} />
       <Route path="/money" element={<MoneyPage />} />
@@ -181,6 +185,8 @@ const NAV_GROUPS = [
       { to: '/service', icon: IconCalendarCheck, key: 'service.title' },
       // v1.75: the batteries' warranty cards
       { to: '/warranties', icon: IconBattery2, key: 'warranty.title' },
+      // v1.101: the customers' documents — a passing, an insurance… found again
+      { to: '/docs', icon: IconFolder, key: 'docs.title' },
       { to: '/parts', icon: IconPackage, key: 'nav.parts' },
       { to: '/parts?tab=suppliers', icon: IconTruck, key: 'nav.suppliers' },
       // v1.88 (notes #72, #73): no «Заметки» and «Снимки» in the PC's menu — the garage's notes and the shots are reached from the

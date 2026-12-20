@@ -41,6 +41,8 @@ export function paperKindOf(m: Pick<Media, 'kind' | 'slot'>): PaperKind | undefi
   if (m.slot === 'receipt') return 'sure';
   // v1.75: a battery's warranty card — a paper always
   if (m.slot === 'warrantyCard') return 'sure';
+  // v1.101: a customer's document (a passing, an insurance, a registration…) — a paper always
+  if (m.slot === 'clientDoc') return 'sure';
   if (m.slot === 'proof') return 'maybe';
   return undefined;
 }

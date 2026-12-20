@@ -4125,3 +4125,149 @@ html.desk .price-block .line-sum-sub {
 html.desk [data-job-money] .list-row[data-below] > .row-below {
   padding-left: 62px;
 }
+
+/* v1.101 (the owner's note №100: «защита от случайных дублей»): a line the job counts twice — «Повтор», where the other one is. */
+.line-twin {
+  font-weight: 600;
+  color: var(--mantine-color-orange-light-color);
+}
+.invoice-twins {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 12px;
+  margin-bottom: 10px;
+  text-align: center;
+}
+
+/* v1.101 (the owner's note №99): a customer's documents — the sheet (whose, what, its files, until when) and their rows. */
+.doc-about {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 4px;
+}
+.doc-about-icon {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--app-fill, rgba(120, 120, 128, 0.12));
+  color: var(--app-label-2);
+}
+.doc-about-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.doc-about-name {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.doc-about-text .dim {
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+.doc-shoot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 132px;
+  padding: 16px;
+  border: 1.5px dashed var(--app-label-3);
+  border-radius: var(--radius-group, 24px);
+  background: var(--app-card);
+  color: var(--mantine-color-text);
+  font: inherit;
+  cursor: pointer;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.doc-shoot > svg {
+  color: var(--app-label-2);
+}
+.doc-shoot-title {
+  font-size: 17px;
+  font-weight: 600;
+}
+.doc-shoot-sub {
+  font-size: 13px;
+  color: var(--app-label-2);
+  text-align: center;
+}
+.doc-pdf-row {
+  gap: 8px;
+}
+.doc-pdf-open {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.doc-pdf-icon {
+  flex: none;
+  color: var(--mantine-color-red-6);
+}
+.doc-pdf-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 15px;
+}
+.doc-until {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.doc-car-chip {
+  display: inline-flex;
+  align-items: center;
+}
+.doc-none {
+  padding: 4px 4px 0;
+  font-size: 15px;
+  color: var(--app-label-2);
+}
+.doc-pic {
+  display: inline-flex;
+  flex-shrink: 0;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.doc-row-sub {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.doc-state {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--mantine-color-green-light-color);
+}
+.doc-state[data-state='soon'] {
+  color: var(--mantine-color-orange-light-color);
+}
+.doc-state[data-state='over'] {
+  color: var(--mantine-color-red-light-color);
+}

@@ -22,6 +22,7 @@ import {
   IconSquareCheck,
   IconCheck,
   IconDownload,
+  IconFolder,
   IconFile,
   IconLock,
   IconMessage2,
@@ -76,6 +77,7 @@ import {
 import { setUnreadMark } from '../../services/waMarks';
 import { aiDictate, aiOn } from '../../services/ai';
 import { jobFromPhoto } from '../../services/waRequest';
+import { ClientDocSheet, type DocTarget } from '../docs/ClientDocs';
 import { replyOutcome, writeMyReply, type MyReplies } from '../../services/myReply';
 import { AiMark } from '../ai/Ai';
 import { canRecord, useRecorder } from '../../ui/recorder';
@@ -1794,6 +1796,8 @@ export function ChatThread({
   const lastId = useRef<string | undefined>(undefined);
   // A message being forwarded: the chat it goes to is picked (v0.80.3).
   const [forwarding, setForwarding] = useState<WaMessage[] | null>(null);
+  // v1.101 (the owner's note №99): a customer's file kept as their document (an insurance policy, a passing) — its sheet.
+  const [toDoc, setToDoc] = useState<DocTarget | null>(null);
   // «Удалить у всех» (v0.83): asked first — it cannot be taken back.
   const [delAll, setDelAll] = useState<WaMessage | null>(null);
   // v1.58.2 (the WhatsApp audit П3, П5, В3): messages picked with ticks; «Удалить у себя» asked first; our message being edited;
@@ -2220,6 +2224,10 @@ export function ChatThread({
       ...(canEditWa(m) ? [{ key: 'edit', label: t('wa.edit.action'), icon: IconPencil, onClick: () => setEditing(m) }] : []),
       ...(!m.pending && !m.failed ? [{ key: 'forward', label: t('wa.forward'), icon: IconArrowForwardUp, onClick: () => setForwarding([m]) }] : []),
       ...(!m.pending ? [{ key: 'select', label: t('wa.select.action'), icon: IconSquareCheck, onClick: () => setPickedIds(new Set([m.id])) }] : []),
+      // v1.101 (note №99): a customer's photo or PDF — into their documents (whose: the chat's customer), looked over before it is kept.
+      ...(hasFile && quick?.customerId && (kindOf(m.type) === 'photo' || kindOf(m.type) === 'file')
+        ? [{ key: 'toDocs', label: t('docs.fromChat'), icon: IconFolder, onClick: () => void fileOf(m).then((f) => f && setToDoc({ customerId: quick.customerId, files: [f] })) }]
+        : []),
       ...(hasFile ? [{ key: 'file', label: t(desk ? 'wa.save' : 'wa.share'), icon: desk ? IconDownload : IconShare2, onClick: () => void fileOf(m).then((f) => f && (desk ? downloadFile(f) : shareOrDownload(f))) }] : []),
       ...(m.failed && canRetryWa(m.id) ? [{ key: 'retry', label: t('wa.retry'), icon: IconRefresh, onClick: () => onAgain(m) }] : []),
       ...(m.failed || m.queued ? [{ key: 'drop', label: t('common.delete'), icon: IconTrash, color: 'red', onClick: () => dropFailed(chatId, m.id) }] : []),
@@ -2515,6 +2523,7 @@ export function ChatThread({
       >
         <Text size="sm">{t('wa.delAll.text')}</Text>
       </ConfirmModal>
+      <ClientDocSheet target={toDoc} onClose={() => setToDoc(null)} />
       {forwarding && (
         <ChatPicker
           opened={!!forwarding}
