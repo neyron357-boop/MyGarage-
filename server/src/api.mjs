@@ -6,6 +6,7 @@ import zlib from 'node:zlib';
 import { VERSION } from './config.mjs';
 import { DIRS, httpError } from './store.mjs';
 import { withAsker } from './ai.mjs';
+import { createScanner } from './scanner.mjs';
 import { createMyReply } from './myReply.mjs';
 
 /*
@@ -200,6 +201,8 @@ export function createPairing() {
 
 export function createApi({ store, config, pairing, log, onSeen, events, cards, relay, ai, push, wa, clientPages }) {
   // v1.60 («Ответ как я»): the reply the manager would send, written in his manner (myReply.mjs) — read, asked, never sent here.
+  // The garage's LAUNCH scanner (v1.102, scanner.mjs): its diagnostics, written as records every device syncs.
+  const scanner = createScanner({ store, log, events });
   const myReply = ai && wa?.historyOf ? createMyReply({ wa, ai, dataDir: store.dataDir, log }) : null;
   /**
    * A big file in parts (v1.19, the owner: «видео выше 50 МБ… до 200 МБ в оригинальном качестве»): a Cloudflare quick
@@ -518,6 +521,11 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       if (!device) throw httpError(401, 'not paired');
 
       if (req.method === 'GET' && url.pathname === '/api/status') return send(res, 200, { ok: true, version: VERSION, device: device.name, mediaKey: store.mediaKey(device.id), relay: relay?.info(), main: store.mainDevice(), ...store.counts() });
+
+      // MyGarage Scanner Sync (v1.102): the LAUNCH tablet — a paired device that only sends diagnostics.
+      if (req.method === 'POST' && url.pathname === '/api/diagnostics/batch') return send(res, 200, scanner.batch(device, await readJson(req, 8 * 1024 * 1024)));
+      if (req.method === 'POST' && url.pathname === '/api/scanners/heartbeat') return send(res, 200, scanner.heartbeat(device, await readJson(req, 16 * 1024)));
+      if (req.method === 'GET' && url.pathname === '/api/scanners/status') return send(res, 200, { ...scanner.status(device), version: VERSION });
 
       // The main device's data becomes the garage's: only it may do this (or any device, while there is none).
       if (req.method === 'POST' && url.pathname === '/api/sync/replace') {

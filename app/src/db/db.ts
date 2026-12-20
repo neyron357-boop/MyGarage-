@@ -4,6 +4,9 @@ import type {
   BatteryWarranty,
   ChatFact,
   ClientDoc,
+  ScanDiag,
+  ScanLink,
+  ScannerState,
   PricePoint,
   StockPart,
   StockMove,
@@ -254,6 +257,12 @@ export const SCHEMA_STEPS: readonly Record<string, string>[] = [
   {
     clientDocs: 'id, customerId, vehicleId, orderId, _t',
   },
+  // v24 (v1.102): the LAUNCH scanner's diagnostics (written by the server), the garage's word on them, the scanner's state — new tables.
+  {
+    scanDiags: 'id, vin, startedAt, _t',
+    scanLinks: 'id, vehicleId, orderId, _t',
+    scanners: 'id, _t',
+  },
 ];
 /** The schema now: every table with its indexes as the last step that named it left them. */
 export const SCHEMA_NOW: Record<string, string> = Object.assign({}, ...SCHEMA_STEPS);
@@ -326,6 +335,10 @@ export class GarageDB extends Dexie {
   warranties!: Table<BatteryWarranty, string>;
   /** v1.101: a customer's documents the garage keeps — a passing, an insurance, a registration… (services/clientDocs.ts). */
   clientDocs!: Table<ClientDoc, string>;
+  /** v1.102: the LAUNCH scanner (MyGarage Scanner Sync): its sessions, the garage's links, its state (services/scanDiags.ts). */
+  scanDiags!: Table<ScanDiag, string>;
+  scanLinks!: Table<ScanLink, string>;
+  scanners!: Table<ScannerState, string>;
   /** Invoices given before this app, read off their PDFs (v0.45): the customer's reports read them, money here does not. */
   historyInvoices!: Table<HistoryInvoice, string>;
   /** The rows of the monthly summaries that came with them (v0.45): the garage's own check. */

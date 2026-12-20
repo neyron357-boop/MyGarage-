@@ -1,6 +1,6 @@
 import { Button, Group, Modal, SegmentedControl, Stack, Switch, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconAlarm, IconBell, IconBellCheck, IconBellOff, IconBox, IconCash, IconCheck, IconDeviceMobile, IconMessageCheck, IconPlus, IconServer, IconSparkles, IconTag, type Icon } from '@tabler/icons-react';
+import { IconAlarm, IconBell, IconBellCheck, IconBellOff, IconBox, IconStethoscope, IconCash, IconCheck, IconDeviceMobile, IconMessageCheck, IconPlus, IconServer, IconSparkles, IconTag, type Icon } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -27,6 +27,8 @@ const NEWS_META: Record<NewsKind, { icon: Icon; color: string }> = {
   request: { icon: IconSparkles, color: 'cobalt' },
   // v1.24: a job needs a part the garage's own stock has
   stock: { icon: IconBox, color: 'green' },
+  // v1.102: a new diagnostic from the LAUNCH scanner
+  scan: { icon: IconStethoscope, color: 'red' },
 };
 
 /** Sunday is 0; the week is shown from Monday. */

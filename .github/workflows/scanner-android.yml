@@ -1,0 +1,61 @@
+# MyGarage Scanner Sync (v1.102): builds the Android app for the LAUNCH X431 tablet.
+# No real diagnostic databases and no signing key live in the repository: the tests that need LAUNCH's databases skip without
+# LAUNCH_DB_DIR; a release is signed only when the four secrets are set (otherwise only the debug build is uploaded).
+name: scanner-android
+
+on:
+  push:
+    paths: ['scanner-android/**', '.github/workflows/scanner-android.yml']
+  pull_request:
+    paths: ['scanner-android/**', '.github/workflows/scanner-android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.MG_KEYSTORE_B64 != '' }}
+    defaults:
+      run:
+        working-directory: scanner-android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unit tests and lint
+        run: ./gradlew --no-daemon testDebugUnitTest lintRelease
+      - name: Debug APK
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Release APK (signed only with the repository's secrets)
+        if: ${{ env.HAS_KEY == 'true' }}
+        env:
+          MG_KEYSTORE_B64: ${{ secrets.MG_KEYSTORE_B64 }}
+          MG_KEYSTORE_PASSWORD: ${{ secrets.MG_KEYSTORE_PASSWORD }}
+          MG_KEY_ALIAS: ${{ secrets.MG_KEY_ALIAS }}
+          MG_KEY_PASSWORD: ${{ secrets.MG_KEY_PASSWORD }}
+        run: |
+          echo "$MG_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          MG_KEYSTORE_FILE="$RUNNER_TEMP/release.jks" ./gradlew --no-daemon assembleRelease
+          rm -f "$RUNNER_TEMP/release.jks"
+          cp app/build/outputs/apk/release/app-release.apk "MyGarage-Scanner-Sync-v1.0.0.apk"
+          sha256sum MyGarage-Scanner-Sync-v1.0.0.apk > MyGarage-Scanner-Sync-v1.0.0.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scanner-debug-apk
+          path: scanner-android/app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('scanner-android/MyGarage-Scanner-Sync-v1.0.0.apk') != '' }}
+        with:
+          name: MyGarage-Scanner-Sync-v1.0.0
+          path: |
+            scanner-android/MyGarage-Scanner-Sync-v1.0.0.apk
+            scanner-android/MyGarage-Scanner-Sync-v1.0.0.apk.sha256
+          retention-days: 30

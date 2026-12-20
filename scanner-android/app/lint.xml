@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Installed by hand on the garage's LAUNCH tablet (Android 10), never through Google Play. -->
+    <issue id="ExpiredTargetSdkVersion" severity="ignore" />
+    <issue id="OldTargetApi" severity="ignore" />
+    <issue id="GradleDependency" severity="ignore" />
+    <issue id="NewerVersionAvailable" severity="ignore" />
+    <issue id="AndroidGradlePluginVersion" severity="ignore" />
+    <!-- Legacy storage is the documented fallback for Android 10 (scoped storage is used through SAF first). -->
+    <issue id="ScopedStorage" severity="informational" />
+</lint>

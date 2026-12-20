@@ -7,6 +7,7 @@ import {
   IconBell,
   IconBattery2,
   IconFolder,
+  IconStethoscope,
   IconBrandWhatsapp, IconCalendarCheck,
   IconCash,
   IconChartBar,
@@ -38,6 +39,8 @@ import { VehiclePage } from './features/customers/VehiclePage';
 import { ServicePlanPage } from './features/service/ServicePlanPage';
 import { WarrantiesPage } from './features/warranty/WarrantiesPage';
 import { DocsPage } from './features/docs/DocsPage';
+import { DiagnosticPage } from './features/diagnostics/DiagnosticPage';
+import { DiagnosticsPage } from './features/diagnostics/DiagnosticsPage';
 import { InventoryPage } from './features/parts/Inventory';
 import { MoneyPage } from './features/money/MoneyPage';
 import { DebtPaymentsPage } from './features/money/DebtPayments';
@@ -122,6 +125,9 @@ function AppRoutes({ location }: { location: Location }) {
       <Route path="/warranties" element={<WarrantiesPage />} />
       {/* v1.101: the customers' documents (note №99) */}
       <Route path="/docs" element={<DocsPage />} />
+      {/* v1.102: the LAUNCH scanner's diagnostics */}
+      <Route path="/diagnostics" element={<DiagnosticsPage />} />
+      <Route path="/diagnostics/:id" element={<DiagnosticPage />} />
       <Route path="/parts" element={<PartsPage />} />
       <Route path="/parts/count" element={<InventoryPage />} />
       <Route path="/money" element={<MoneyPage />} />
@@ -187,6 +193,8 @@ const NAV_GROUPS = [
       { to: '/warranties', icon: IconBattery2, key: 'warranty.title' },
       // v1.101: the customers' documents — a passing, an insurance… found again
       { to: '/docs', icon: IconFolder, key: 'docs.title' },
+      // v1.102: the LAUNCH scanner's diagnostics
+      { to: '/diagnostics', icon: IconStethoscope, key: 'scan.title' },
       { to: '/parts', icon: IconPackage, key: 'nav.parts' },
       { to: '/parts?tab=suppliers', icon: IconTruck, key: 'nav.suppliers' },
       // v1.88 (notes #72, #73): no «Заметки» and «Снимки» in the PC's menu — the garage's notes and the shots are reached from the

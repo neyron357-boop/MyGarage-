@@ -1,0 +1,99 @@
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { db, GarageDB, setDb, uid } from '../db/db';
+import type { ScanDiag } from '../domain/types';
+import { checkIn } from './orders';
+import { linkDiag, loadDiag, loadDiags, saveScannerPrefs, scanDiagPdf, settleScanDiags, undoLink } from './scanDiags';
+import { ensureSeed } from './seed';
+
+/*
+ * v1.102 — the LAUNCH scanner's diagnostics in the garage, on made-up sessions (the garage's real databases never enter the repo):
+ * linked by VIN to the car's one open job, history only to the car, an unknown VIN a draft (no customer made up), a choice by hand
+ * with «Отменить», the mileage written only when asked for and in a known unit.
+ */
+
+const fontDir = decodeURIComponent(new URL('../pdf/fonts/', import.meta.url).pathname).replace(/^\/([A-Z]:)/, '$1');
+vi.mock('../pdf/fonts/Tinos-Regular.ttf?url', () => ({ default: fontDir + 'Tinos-Regular.ttf' }));
+vi.mock('../pdf/fonts/Tinos-Bold.ttf?url', () => ({ default: fontDir + 'Tinos-Bold.ttf' }));
+vi.mock('../pdf/fonts/MarkaziText-Regular.ttf?url', () => ({ default: fontDir + 'MarkaziText-Regular.ttf' }));
+vi.mock('../pdf/fonts/MarkaziText-Bold.ttf?url', () => ({ default: fontDir + 'MarkaziText-Bold.ttf' }));
+
+async function pdfText(blob: Blob): Promise<string> {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const task = pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) });
+  const doc = await task.promise;
+  const parts: string[] = [];
+  for (let p = 1; p <= doc.numPages; p++) for (const it of (await (await doc.getPage(p)).getTextContent()).items) if ('str' in it) parts.push(it.str);
+  await task.destroy();
+  return parts.join(' ');
+}
+
+const VIN = 'JN1AB0000AB000001';
+const now = new Date();
+const diag = (p: Partial<ScanDiag> = {}): ScanDiag => ({
+  id: 'sd_' + uid(),
+  key: 'sn:1:' + uid(),
+  hash: 'b'.repeat(64),
+  vid: 1,
+  sn: '1',
+  startedRaw: 'today',
+  startedAt: new Date(now.getTime() - 60_000).toISOString(),
+  receivedAt: now.toISOString(),
+  firstReceivedAt: now.toISOString(),
+  vin: VIN,
+  vehicle: { make: 'NISSAN', model: 'ALTIMA', mileage: '120500' },
+  vinInfo: null,
+  systems: [{ id: 1, name: 'Engine', nameId: 'ECM' }],
+  dtcs: [{ id: 1, systemId: 1, code: 'P0300', description: 'Misfire', status: 'CRNT' }],
+  ...p,
+});
+
+beforeEach(async () => {
+  db.close();
+  setDb(new GarageDB('test-' + uid()));
+  await ensureSeed();
+});
+
+describe('v1.102: scanner diagnostics', () => {
+  it('a fresh one goes to the car’s only open job; history only to the car; an unknown VIN is a draft', async () => {
+    const order = await checkIn({ plate: { emirate: 'DXB', code: 'K', number: '12345' }, make: 'Nissan', model: 'Altima', name: 'Scan Test', phone: '050 111 2233', docLanguage: 'en', complaint: '', arrivedNow: true, vin: VIN });
+    const fresh = diag();
+    const old = diag({ startedAt: '2025-01-01T10:00:00+04:00' });
+    const stranger = diag({ vin: 'WDB0000000A000002' });
+    const customers = await db.customers.count();
+    await db.scanDiags.bulkPut([fresh, old, stranger]);
+    expect(await settleScanDiags()).toBe(3);
+    expect(await db.scanLinks.get(fresh.id)).toMatchObject({ orderId: order.id, by: 'auto' });
+    const h = await db.scanLinks.get(old.id);
+    expect(h?.orderId).toBeUndefined();
+    expect(h?.vehicleId).toBe(order.vehicleId);
+    expect(await db.scanLinks.get(stranger.id)).toMatchObject({ newCar: true });
+    expect(await db.customers.count()).toBe(customers);
+    expect((await db.orders.get(order.id))?.mileageKm).toBeUndefined();
+    expect(await settleScanDiags()).toBe(0);
+    const rows = await loadDiags();
+    expect(rows.find((r) => r.d.id === fresh.id)?.job?.id).toBe(order.id);
+  });
+
+  it('a link by hand, undone; mileage only when asked and the unit is known', async () => {
+    const order = await checkIn({ plate: { emirate: 'DXB', code: 'K', number: '22345' }, make: 'Nissan', model: 'Altima', name: 'Scan Test', phone: '050 111 2244', docLanguage: 'en', complaint: '', arrivedNow: true, vin: VIN });
+    await saveScannerPrefs({ autoMileage: true, unit: 'km' });
+    const d = diag();
+    await db.scanDiags.put(d);
+    await settleScanDiags();
+    expect((await db.orders.get(order.id))?.mileageKm).toBe(120500);
+    const was = await linkDiag(d.id, { vehicleId: order.vehicleId });
+    expect((await loadDiag(d.id))?.row.link?.orderId).toBeUndefined();
+    await undoLink(d.id, was);
+    expect((await db.scanLinks.get(d.id))?.orderId).toBe(order.id);
+    expect(await loadDiag('sd_none')).toBeNull();
+  });
+
+  it('the PDF: the car, the VIN, each unit and its codes as LAUNCH wrote them', async () => {
+    const d = diag({ systems: [{ id: 1, name: 'Engine', nameId: 'ECM' }, { id: 2, name: 'ABS', nameId: 'ABS' }], dtcs: [{ id: 1, systemId: 1, code: 'P0300', description: 'Misfire', status: 'CRNT' }, { id: 2, systemId: 9, code: 'U0100', description: 'Lost comm', status: '0', unknownSystem: true }] });
+    await db.scanDiags.put(d);
+    const f = await scanDiagPdf(d.id);
+    const text = await pdfText(f!.blob);
+    for (const w of ['Fault codes', 'Units checked', VIN, 'NISSAN', 'Engine', 'P0300', 'Misfire', 'CRNT', 'ABS', 'no codes', 'Unknown system', 'U0100', '120500']) expect(text).toContain(w);
+  });
+});

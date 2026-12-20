@@ -26,6 +26,8 @@ export interface Plate {
 }
 
 export interface Settings {
+  /** v1.102: what is done with the LAUNCH scanner's diagnostics (services/scanDiags.ts `saveScannerPrefs`). */
+  scanner?: ScannerPrefs;
   id: 'main';
   name: string;
   /** Name and address in Arabic: the right-hand side of the document header, as on the garage's invoices. */
@@ -798,7 +800,7 @@ export interface MoneyLogRow {
 export interface NewsRow {
   /** What it is about, once (`answer:<msg>`, `prices:<msg>`…) — two devices that saw it write the same record. */
   id: string;
-  kind: 'answer' | 'prices' | 'payment' | 'request' | 'stock' | 'quote' | 'booking';
+  kind: 'answer' | 'prices' | 'payment' | 'request' | 'stock' | 'scan' | 'quote' | 'booking';
   title: string;
   body?: string;
   orderId?: string;
@@ -2311,4 +2313,110 @@ export interface Incident {
 export interface Counter {
   name: string;
   value: number;
+}
+
+/**
+ * A diagnostic session of the garage's LAUNCH X431 scanner (v1.102, MyGarage Scanner Sync — scanner-android/): written only by the
+ * garage's server (server/src/scanner.mjs) from what the tablet read in LAUNCH's own history, read-only; every value as LAUNCH wrote
+ * it. What the garage decides about it (which car, which job) is `ScanLink` — never written into this record.
+ */
+export interface ScanDiag {
+  id: string;
+  /** The scanner's serial · LAUNCH's session id · LAUNCH's time: one session, whichever install sent it. */
+  key: string;
+  hash: string;
+  sn?: string | null;
+  vid: number;
+  /** LAUNCH's own time text ("2026-12-20 08:03:04AM"), kept as written. */
+  startedRaw?: string | null;
+  /** The same in the tablet's zone (ISO with offset), when it could be read. */
+  startedAt?: string | null;
+  zone?: string | null;
+  /** The normalized VIN — only a real 17-character one. */
+  vin?: string | null;
+  vehicle: {
+    vehicleUid?: string | null; make?: string | null; model?: string | null; subModel?: string | null; engine?: string | null;
+    year?: string | null; licenseNumber?: string | null; mileage?: string | null; color?: string | null; vin?: string | null;
+    diagSoftVersion?: string | null; vehicleSoftVersion?: string | null; vehicleInformation?: string | null; remark?: string | null;
+    path?: string | null; vehiclePath?: string | null; yearMonth?: string | null;
+  };
+  vinInfo?: {
+    id?: number | null; vin?: string | null; plate?: string | null; model?: string | null; diagnoseModel?: string | null;
+    year?: string | null; displacement?: string | null; trans?: string | null; carBrand?: string | null; engine?: string | null;
+    cylinders?: string | null; camshaft?: string | null;
+  } | null;
+  systems: ScanSystem[];
+  dtcs: ScanDtc[];
+  scannerDevice?: string;
+  scannerName?: string;
+  receivedAt?: string;
+  firstReceivedAt?: string;
+  updates?: number;
+}
+
+export interface ScanSystem {
+  id: number | null;
+  index?: number | null;
+  nameId?: string | null;
+  uid?: string | null;
+  name?: string | null;
+}
+
+export interface ScanDtc {
+  id: number | null;
+  systemId: number | null;
+  code?: string | null;
+  description?: string | null;
+  status?: string | null;
+  at?: string | null;
+  /** Its unit's row is missing in LAUNCH ("Unknown system"): kept with its original SystemID. */
+  unknownSystem?: boolean;
+}
+
+/**
+ * The garage's word on a scanner diagnostic (v1.102): its car and job. `by: 'auto'` — matched by its VIN (one car, one open job),
+ * `'hand'` — chosen by a person (never changed by the app again). `newCar` — the VIN is in no card: a draft offered to make one.
+ */
+export interface ScanLink {
+  id: string;
+  vehicleId?: string;
+  orderId?: string;
+  by: 'auto' | 'hand';
+  newCar?: boolean;
+  /** Several open jobs of the car: a person picks one. */
+  choose?: boolean;
+  /** The scanner's mileage written to the job (km): once. */
+  mileageTaken?: number;
+  at: string;
+}
+
+/** The LAUNCH tablet as it last told the server (its heartbeat). */
+export interface ScannerState {
+  id: string;
+  name?: string;
+  lastSeenAt?: string;
+  app?: string | null;
+  model?: string | null;
+  mode?: string | null;
+  pending?: number | null;
+  failed?: number | null;
+  synced?: number | null;
+}
+
+/** What the garage wants done with the scanner's diagnostics (Settings → Scanner). */
+export interface ScannerPrefs {
+  /** A car whose VIN is in no card: offered as a draft (default on). */
+  drafts?: boolean;
+  /** One open job of the car: linked by itself (default on). */
+  autoLink?: boolean;
+  /** The scanner's mileage written to the linked job when it has none and looks right (default off). */
+  autoMileage?: boolean;
+  /** A new job made by itself for a car with no open job (default off). */
+  autoJob?: boolean;
+  /** History (diagnostics made before they arrived) shown in the list (default on); never linked or told. */
+  history?: boolean;
+  /** A new scan told as news (default on). */
+  notify?: boolean;
+  /** The scanner's mileage unit (default unknown — never taken as km by itself). */
+  unit?: 'km' | 'mi' | 'unknown';
 }

@@ -1,5 +1,6 @@
 import { Box, Image, Text } from '@mantine/core';
-import { IconBattery2, IconFolder, IconBell, IconBrandWhatsapp, IconCalendarCheck, IconChecklist, IconCash, IconChartBar, IconChevronRight, IconCloudDownload, IconDevices, IconNotes, IconPackage, IconPhotoVideo, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
+import { IconBattery2, IconFolder,
+  IconStethoscope, IconBell, IconBrandWhatsapp, IconCalendarCheck, IconChecklist, IconCash, IconChartBar, IconChevronRight, IconCloudDownload, IconDevices, IconNotes, IconPackage, IconPhotoVideo, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ZamCorner } from '../zam/ZamCorner';
@@ -36,6 +37,8 @@ const LINKS: { to: string; icon: Icon; label: string; hint: string; color: strin
   { to: '/warranties', icon: IconBattery2, label: 'warranty.title', hint: 'more.warrantyHint', color: 'lime' },
   // v1.101: the customers' documents — a passing, an insurance, a registration… found by plate, name, phone
   { to: '/docs', icon: IconFolder, label: 'docs.title', hint: 'more.docsHint', color: 'yellow' },
+  // v1.102: the LAUNCH scanner's diagnostics — found by VIN, plate, code
+  { to: '/diagnostics', icon: IconStethoscope, label: 'scan.title', hint: 'more.scanHint', color: 'red' },
   { to: '/parts', icon: IconPackage, label: 'nav.parts', hint: 'more.partsHint', color: 'orange' },
   { to: '/parts?tab=suppliers', icon: IconTruck, label: 'nav.suppliers', hint: 'more.suppliersHint', color: 'cyan' },
   { to: '/money', icon: IconCash, label: 'nav.money', hint: 'more.moneyHint', color: 'green' },

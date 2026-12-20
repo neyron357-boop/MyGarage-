@@ -42,7 +42,7 @@ describe('the settings of notifications', () => {
     // v1.49 (AI audit Н11): and a customer's question nobody answered — once a message, as news is
     expect(NOTIFY_KINDS.filter((k) => s.rules[k].when === 'now')).toEqual(['promised', 'booked', 'reminder', 'reply']);
     expect(NOTIFY_KINDS.every((k) => s.rules[k].every === 0)).toBe(true);
-    expect(s.news).toEqual({ answer: true, prices: true, payment: true, request: true, stock: true });
+    expect(s.news).toEqual({ answer: true, prices: true, payment: true, request: true, stock: true, scan: true });
   });
 
   it('v0.82: settings kept under the old defaults take the new kinds’ rules once — their hours, days and summary stay', () => {

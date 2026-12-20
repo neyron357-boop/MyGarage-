@@ -7,6 +7,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
 import { CAR_MAKES, canonicalMake, canonicalModel, modelsFor, POPULAR_MAKES } from '../../domain/carCatalog';
 import { dubaiDate, nowIso } from '../../domain/dates';
+import { carOf, exactYear } from '../../domain/scanDiag';
 import { formatPhone } from '../../domain/phone';
 import { EMIRATES, splitTypedCode } from '../../domain/plates';
 import { checkDigitOk, isVin, vinChars } from '../../domain/vin';
@@ -706,6 +707,21 @@ export function NewOrderPage() {
   useEffect(() => {
     if (preVehicle) setPicked(preVehicle);
   }, [preVehicle]);
+
+  // From a scanner diagnostic (v1.102, «Создать заказ» in «Диагностика»): its VIN, make, model — a year only when LAUNCH said one.
+  useEffect(() => {
+    const id = params.get('scan');
+    if (!id) return;
+    void db.scanDiags.get(id).then((d) => {
+      if (!d) return;
+      const c = carOf(d);
+      if (d.vin) setVin((v) => v || d.vin!);
+      if (c.make) setMake((m) => m || c.make);
+      if (c.model) setModel((m) => m || c.model);
+      const y = exactYear(c.year);
+      if (y) setYear((x) => x ?? y);
+    });
+  }, [params]);
 
   // The plate is looked up once the typing pauses, not on every key: each key stays light (an iPhone loses
   // keys typed while the page is busy — the lookup, its re-render, the cars it brings up).

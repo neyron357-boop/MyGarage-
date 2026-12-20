@@ -1,0 +1,171 @@
+import Dexie from 'dexie';
+import { db } from '../db/db';
+import { nowIso } from '../domain/dates';
+import { DEFAULT_SCANNER, diagTime, diagTitle, isHistory, mileageKm, mileageOf, planLink, scannerOf } from '../domain/scanDiag';
+import type { Order, ScanDiag, ScanLink, ScannerPrefs, Vehicle } from '../domain/types';
+import { tFor } from '../i18n';
+import i18n from '../i18n';
+import { claimOnce } from './claim';
+import { setJobMileage } from './mileage';
+import { tellNews } from './news';
+import { createOrder } from './orders';
+import { getSettings, saveSettings } from './settings';
+
+/*
+ * The LAUNCH scanner's diagnostics in the garage (v1.102). They come by sync (the server writes `scanDiags`); here — the garage's word
+ * on them (`scanLinks`): a fresh one is matched by its VIN to its car (one card only) and to the car's one open job (several — a person
+ * picks); a VIN in no card is a draft offered to make one (no customer is ever made up); history imported later only finds its car —
+ * never a job, a new job or a notification. A link set by hand is never changed by the app.
+ */
+
+const OPEN = (o: Order) => !['closed', 'cancelled'].includes(o.stage) && !o.archivedAt;
+
+export async function getScannerPrefs(): Promise<Required<ScannerPrefs>> {
+  return scannerOf((await getSettings()).scanner);
+}
+
+export async function saveScannerPrefs(patch: ScannerPrefs): Promise<void> {
+  const now = (await getSettings()).scanner ?? {};
+  await saveSettings({ scanner: { ...now, ...patch } });
+}
+
+export interface DiagRow {
+  d: ScanDiag;
+  link?: ScanLink;
+  car?: Vehicle;
+  job?: Order;
+  plate: string;
+}
+
+export async function loadDiags(): Promise<DiagRow[]> {
+  const [diags, links] = await Promise.all([db.scanDiags.toArray(), db.scanLinks.toArray()]);
+  const byId = new Map(links.map((l) => [l.id, l]));
+  const carIds = [...new Set(links.map((l) => l.vehicleId).filter(Boolean) as string[])];
+  const jobIds = [...new Set(links.map((l) => l.orderId).filter(Boolean) as string[])];
+  const [cars, jobs] = await Promise.all([db.vehicles.bulkGet(carIds), db.orders.bulkGet(jobIds)]);
+  const car = new Map((cars.filter(Boolean) as Vehicle[]).map((v) => [v.id, v]));
+  const job = new Map((jobs.filter(Boolean) as Order[]).map((o) => [o.id, o]));
+  return diags
+    .map((d) => {
+      const link = byId.get(d.id);
+      const c = link?.vehicleId ? car.get(link.vehicleId) : undefined;
+      return { d, link, car: c, job: link?.orderId ? job.get(link.orderId) : undefined, plate: c ? [c.plate?.code, c.plate?.number].filter(Boolean).join(' ') : '' };
+    })
+    .sort((a, b) => diagTime(b.d) - diagTime(a.d) || b.d.vid - a.d.vid);
+}
+
+/** One session with its car's other sessions (newest first). */
+export async function loadDiag(id: string): Promise<{ row: DiagRow; others: ScanDiag[]; carJobs: Order[] } | null> {
+  const d = await db.scanDiags.get(id);
+  if (!d) return null;
+  const link = await db.scanLinks.get(id);
+  const car = link?.vehicleId ? await db.vehicles.get(link.vehicleId) : undefined;
+  const job = link?.orderId ? await db.orders.get(link.orderId) : undefined;
+  const others = d.vin ? (await db.scanDiags.where('vin').equals(d.vin).toArray()).filter((x) => x.id !== id).sort((a, b) => diagTime(b) - diagTime(a)) : [];
+  const carJobs = car ? (await db.orders.where('vehicleId').equals(car.id).toArray()).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : [];
+  return { row: { d, link, car, job, plate: car ? [car.plate?.code, car.plate?.number].filter(Boolean).join(' ') : '' }, others, carJobs };
+}
+
+/** Links every new session (no link yet) by its VIN. Returns how many were linked. Safe on every device (same decision, one key). */
+export async function settleScanDiags(now = nowIso()): Promise<number> {
+  const prefs = await getScannerPrefs();
+  const [diags, links] = await Promise.all([db.scanDiags.toArray(), db.scanLinks.toArray()]);
+  const have = new Set(links.map((l) => l.id));
+  const fresh = diags.filter((d) => !have.has(d.id));
+  if (!fresh.length) return 0;
+  const vins = [...new Set(fresh.map((d) => d.vin).filter(Boolean) as string[])];
+  const cars = vins.length ? (await db.vehicles.where('vin').anyOf(vins).toArray()).filter((v) => !v.archivedAt) : [];
+  const open = cars.length ? (await db.orders.where('vehicleId').anyOf(cars.map((c) => c.id)).toArray()).filter(OPEN) : [];
+  let n = 0;
+  for (const d of fresh) {
+    const plan = planLink(d, cars, open, prefs);
+    let link: ScanLink | undefined;
+    if (plan.kind === 'job') link = { id: d.id, vehicleId: plan.vehicleId, orderId: plan.orderId, by: 'auto', at: now };
+    else if (plan.kind === 'choose') link = { id: d.id, vehicleId: plan.vehicleId, choose: true, by: 'auto', at: now };
+    else if (plan.kind === 'car') {
+      link = { id: d.id, vehicleId: plan.vehicleId, by: 'auto', at: now };
+      // a new job by itself: only when asked for, only a fresh scan, once for all devices
+      const car = cars.find((c) => c.id === plan.vehicleId);
+      if (prefs.autoJob && !isHistory(d) && car?.customerId && (await claimOnce(`scan-job:${d.id}`))) {
+        const o = await createOrder({ customerId: car.customerId, vehicleId: car.id, complaint: '', arrivedNow: true });
+        link = { ...link, orderId: o.id };
+      }
+    } else if (plan.kind === 'newCar') link = { id: d.id, newCar: true, by: 'auto', at: now };
+    if (!link) continue;
+    await db.scanLinks.put(link);
+    n++;
+    if (link.orderId && prefs.autoMileage && !isHistory(d)) await takeMileage(d, link, prefs.unit);
+    if (prefs.notify && !isHistory(d)) await tellScan(d, link).catch(() => undefined);
+  }
+  return n;
+}
+
+/** The scanner's mileage to the job — only a trusted one, in a known unit, when the job has none (never lowered by itself). */
+async function takeMileage(d: ScanDiag, link: ScanLink, unit: ScannerPrefs['unit']) {
+  const km = mileageKm(mileageOf(d.vehicle?.mileage, unit ?? 'unknown'));
+  if (km === undefined || !link.orderId) return;
+  const o = await db.orders.get(link.orderId);
+  if (!o || o.mileageKm !== undefined) return;
+  await setJobMileage(o.id, km);
+  await db.scanLinks.update(link.id, { mileageTaken: km });
+}
+
+async function tellScan(d: ScanDiag, link: ScanLink) {
+  const t = tFor(i18n.language === 'en' ? 'en' : 'ru');
+  const job = link.orderId ? await db.orders.get(link.orderId) : undefined;
+  await tellNews('scan', {
+    key: `scan:${d.id}:${d.hash.slice(0, 8)}`,
+    title: t('scan.news', { car: diagTitle(d), n: d.dtcs.length }),
+    body: job ? t('scan.newsJob', { no: job.number }) : undefined,
+    url: `#/diagnostics?open=${d.id}`,
+  });
+}
+
+/** A person's choice: this job (or only this car). With the link it had, for «Отменить». */
+export async function linkDiag(id: string, to: { vehicleId?: string; orderId?: string }): Promise<ScanLink | undefined> {
+  const was = await db.scanLinks.get(id);
+  let vehicleId = to.vehicleId;
+  if (to.orderId && !vehicleId) vehicleId = (await db.orders.get(to.orderId))?.vehicleId;
+  await db.scanLinks.put({ id, vehicleId, orderId: to.orderId, by: 'hand', at: nowIso() });
+  return was;
+}
+
+export async function undoLink(id: string, was: ScanLink | undefined): Promise<void> {
+  if (was) await db.scanLinks.put(was);
+  else await db.scanLinks.delete(id);
+}
+
+/** The scanner's mileage written to the job by hand (km, as the person confirmed). */
+export async function takeMileageByHand(id: string, km: number): Promise<void> {
+  const link = await db.scanLinks.get(id);
+  if (!link?.orderId) return;
+  await setJobMileage(link.orderId, km);
+  await db.scanLinks.update(id, { mileageTaken: km });
+}
+
+let started = false;
+let timer: ReturnType<typeof setTimeout> | undefined;
+/** Once, with the app: new sessions linked a moment after they arrive by sync (and soon after the start). */
+export function startScanDiags() {
+  if (started || typeof window === 'undefined') return;
+  started = true;
+  const later = (ms = 1500) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => void settleScanDiags().catch(() => undefined), ms);
+  };
+  Dexie.on('storagemutated', (parts: Record<string, unknown>) => {
+    if (Object.keys(parts).some((k) => /^idb:\/\/[^/]+\/(scanDiags|vehicles)\//.test(k))) later();
+  });
+  later(8000);
+}
+
+export { DEFAULT_SCANNER };
+
+/** The diagnostic as a PDF (its real data only). */
+export async function scanDiagPdf(id: string): Promise<{ blob: Blob; filename: string } | undefined> {
+  const d = await db.scanDiags.get(id);
+  if (!d) return undefined;
+  const [settings, prefs] = await Promise.all([getSettings(), getScannerPrefs()]);
+  const { renderScanDiag } = await import('../pdf/scanDiag');
+  return { blob: await renderScanDiag(d, settings, prefs.unit), filename: `Diagnostic ${d.vin ?? d.vid} ${(d.startedRaw ?? '').slice(0, 10)}.pdf` };
+}

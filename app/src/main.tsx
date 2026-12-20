@@ -1,5 +1,6 @@
 // Interface text uses the phone's own system font; Oswald is kept only for the UAE number plate.
 import '@fontsource/oswald/latin-600.css';
+import { startScanDiags } from './services/scanDiags';
 import '@mantine/core/styles.css';
 import '@mantine/dates/styles.css';
 import '@mantine/notifications/styles.css';
@@ -134,6 +135,8 @@ async function start() {
   startPush();
   // v1.46: the customers' pages of their cars follow what this device changes of them.
   startClientPages();
+  // v1.102: the LAUNCH scanner's diagnostics linked to their cars and jobs as they arrive
+  startScanDiags();
 }
 
 void start();
