@@ -125,7 +125,7 @@ import { labourByWords, labourHowText } from './LabourHow';
 import { useCalmQuery } from '../../ui/calmQuery';
 import { shortSupplier } from '../../domain/suppliers';
 import { historyOffersFor, priceFromHistory, undoHistoryPrices, type HistoryOffer } from '../../services/priceBook';
-import { putOnStock, removeStockPart, retakeStock, returnToStock, stockForJob, takeFromStock, undoTakeFromStock } from '../../services/stock';
+import { putOnStock, removeStockPart, retakeStock, returnToStock, stockForJob, stockNo, takeFromStock, undoStockNo, undoTakeFromStock } from '../../services/stock';
 import { stockCar, type StockFit } from '../../domain/stock';
 import { DeskMenu, useDesk, useDeskHotkeys, type DeskMenuItem } from '../../ui/desk';
 import { Fold } from '../../ui/Fold';
@@ -298,7 +298,7 @@ const TILE_COLOR: Record<string, string> = {
  * which car, how many, where it lies; «Взять» — onto this line (its cost, the price by the markup), with «Отменить». Sure only for the
  * same model or number; the same part for a car not said — «проверьте, подходит ли».
  */
-function StockPanel({ fits, make, onTake }: { fits: StockFit[]; make?: string; onTake: (f: StockFit) => void }) {
+function StockPanel({ fits, make, onTake, onNo }: { fits: StockFit[]; make?: string; onTake: (f: StockFit) => void; onNo: (f: StockFit) => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   return (
@@ -322,9 +322,15 @@ function StockPanel({ fits, make, onTake }: { fits: StockFit[]; make?: string; o
                 {f.near === 1 && <span className="stock-check"> · {t('stock.check')}</span>}
               </span>
             </span>
-            <Button size="compact-md" color="green" onClick={(e) => (e.stopPropagation(), onTake(f))} data-stock-take>
-              {t('stock.take')}
-            </Button>
+            <span className="stock-offer-acts">
+              {/* v1.100.1 (note #98): «Нет» — not this line's part; it is not offered to the line again (with «Отменить») */}
+              <Button size="compact-md" variant="default" onClick={(e) => (e.stopPropagation(), onNo(f))} data-tip={t('stock.noLabel')} data-stock-no>
+                {t('stock.no')}
+              </Button>
+              <Button size="compact-md" color="green" onClick={(e) => (e.stopPropagation(), onTake(f))} data-stock-take>
+                {t('stock.take')}
+              </Button>
+            </span>
           </div>
         );
       })}
@@ -917,6 +923,8 @@ interface LineApi {
   bin: () => void;
   discount: () => void;
   stock: (i: OrderItem, f: StockFit) => void;
+  /** «Нет» under «На складе» (v1.100.1, note #98): not this line's part. */
+  stockNo: (i: OrderItem, f: StockFit) => void;
   /** What a line uses off the standing stock — its sheet (v1.79). */
   shelf: (u: PlannedUse) => void;
   /** A battery's warranty card (v1.75). */
@@ -1209,7 +1217,7 @@ const JobLine = memo(function JobLine({
       below={
         stock || (shelf && shelfJs) ? (
           <>
-            {stock && <StockPanel fits={stock} make={make} onTake={(f) => api.current.stock(i, f)} />}
+            {stock && <StockPanel fits={stock} make={make} onTake={(f) => api.current.stock(i, f)} onNo={(f) => api.current.stockNo(i, f)} />}
             {shelf && shelfJs && <ShelfLineNote uses={shelf} js={shelfJs} onOpen={(u) => api.current.shelf(u)} />}
           </>
         ) : undefined
@@ -1484,7 +1492,7 @@ export function JobPage() {
   // v1.24: the garage's own stock — the parts to find that the shelf has (read calmly: other jobs take from it too)
   const wantKey = (b?.items ?? [])
     .filter((i) => i.kind === 'part' && !i.fromStock && (i.procurementStatus ?? 'needed') === 'needed')
-    .map((i) => `${i.id}:${i.titleEn ?? i.titleRu ?? ''}:${i.partNumber ?? ''}:${i.approvalState}`)
+    .map((i) => `${i.id}:${i.titleEn ?? i.titleRu ?? ''}:${i.partNumber ?? ''}:${i.approvalState}:${i.stockNo?.join(',') ?? ''}`)
     .join('|');
   // v1.75: the batteries' warranty cards of this job, by line; the card open in its sheet
   const cards = useScreenLiveQuery(() => (id ? jobWarranties(id) : new Map<string, BatteryWarranty>()), [id]);
@@ -1503,6 +1511,12 @@ export function JobPage() {
       const { before, took } = await takeFromStock(i.id, f.part.id);
       haptic('success');
       undoToast(t('stock.took', { name: f.part.name, n: took }), t('common.undo'), () => void run(() => undoTakeFromStock(i.id, before)));
+    });
+  // v1.100.1 (note #98): «Нет» — the shelf's part is not this line's; gone from under it, with «Отменить»
+  const noStock = (i: OrderItem, f: StockFit) =>
+    void run(async () => {
+      await stockNo(i.id, f.part.id);
+      undoToast(t('stock.noDone', { name: f.part.name }), t('common.undo'), () => void run(() => undoStockNo(i.id, f.part.id)));
     });
 
   const orderId = b?.order.id;
@@ -1808,6 +1822,7 @@ export function JobPage() {
     bin: () => setBinOpen(true),
     discount: () => setDiscountOpen(true),
     stock: takeStock,
+    stockNo: noStock,
     shelf: (u) => setShelfUse(u),
     card: (i) => setCardOf({ itemId: i.id }),
     grip: sortGrip,

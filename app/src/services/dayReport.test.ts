@@ -5,7 +5,7 @@ import { forgetLastNow } from '../domain/dates';
 import { dayToSummarize } from './dailySummary';
 import { dayChecks, dayReportFile, dayText, dayView, loadDay, loadDayPictures } from './dayReport';
 import { addItem } from './estimate';
-import { approveAll, closeUnpaid, leaveOnDebt } from './flow';
+import { approveAll, closeUnpaid, leaveOnDebt, refuseAll } from './flow';
 import { addIncome, setOpeningBalances } from './ledger';
 import { addCashMovement, addExpense, addPayment, closeCashDay, paySalary, quickInvoice } from './money';
 import { addDebtPayment, payCredit } from './debts';
@@ -275,6 +275,19 @@ describe('the day’s money for the owner, from the records (v1.90.1)', () => {
     expect(words).toContain('not counted');
     expect(words).not.toContain('Invoices and cars handed over today');
     expect(words).not.toContain('Receipts and photos');
+  }, 60_000);
+
+  it('v1.100.1 (note #97): a car refused by the customer and gone, no money taken — not in the owner’s report, not «Paid»', async () => {
+    at('10:00', '2027-03-11');
+    const d = await car('44444', 'Mitsubishi', 'Pajero', 'Sami Nader', '050 444 5566');
+    await addItem(d.id, { kind: 'part', block: 'A', titleEn: 'RADIATOR', unitPriceFils: 90_000 });
+    at('11:00', '2027-03-11');
+    expect(await refuseAll(d.id)).toBe('closed');
+    const { r } = await loadDay('2027-03-11');
+    expect(r.jobs).toEqual([]);
+    const words = await pdfText((await dayReportFile('2027-03-11')).pdf.blob);
+    expect(words).not.toContain('Invoices and cars handed over today');
+    expect(words).not.toContain('Pajero');
   }, 60_000);
 });
 

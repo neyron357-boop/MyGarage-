@@ -60,8 +60,11 @@ export interface DayEntry {
   paysToday?: boolean;
 }
 
-/** How a job of the day stands: paid; left on debt; let go; settled with the owner; invoiced and the car still here; its invoice cancelled. */
-export type DayJobHow = 'paid' | 'debt' | 'waived' | 'owner' | 'waiting' | 'credited';
+/**
+ * How a job of the day stands: paid; left on debt; let go; settled with the owner; invoiced and the car still here; its invoice
+ * cancelled; refused by the customer with money taken before (a prepayment — v1.100.1).
+ */
+export type DayJobHow = 'paid' | 'debt' | 'waived' | 'owner' | 'waiting' | 'credited' | 'refused';
 
 export interface DayJob {
   order: Order;
@@ -210,6 +213,10 @@ export function dayReport(input: DayInput): DayReport {
     const payments = paymentsOf.get(id) ?? [];
     const invoice = activeInvoice(invoices);
     const issued = invoices.filter((i) => on(i.issuedAt)).sort((a, b) => a.issuedAt.localeCompare(b.issuedAt));
+    // v1.100.1 (the owner's note #97 on the report of 19/12: «это откуда взялось, я этот заказ закрыл как отказ» — №513 as «Paid»,
+    // invoice «—», 0.00): a car that left with no invoice, no money and nothing let go (refused, a check for nothing) is no money of
+    // the day — not in the owner's report.
+    if (!invoice && !issued.length && !payments.length && !o.waived) continue;
     const due = dueOf(o);
     const gone = o.stage === 'delivered' || o.stage === 'closed';
     const how: DayJobHow =
@@ -219,7 +226,9 @@ export function dayReport(input: DayInput): DayReport {
           ? 'waived'
           : !invoice && issued.some((i) => i.type === 'credit_note')
             ? 'credited'
-            : due <= 0
+            : !invoice && o.outcome === 'repair_declined'
+              ? 'refused'
+              : due <= 0
               ? 'paid'
               : gone
                 ? 'debt'

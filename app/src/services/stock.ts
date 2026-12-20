@@ -241,6 +241,26 @@ export async function takeFromStock(itemId: string, stockId: string): Promise<{ 
   return { before, took };
 }
 
+/**
+ * «Нет» under «На складе» (v1.100.1, the owner's note #98: «добавить кнопку «Нет», чтобы оно исчезло… предложенный вариант не
+ * подходит»): this stock part is not the line's — not offered to it again (under the line, on «Склад», in the stock's news). Only the
+ * line's mark: the shelf and its other jobs are as they were. «Отменить» — `undoStockNo`.
+ */
+export async function stockNo(itemId: string, stockId: string): Promise<void> {
+  const item = await db.items.get(itemId);
+  if (!item) throw new AppError('err.notFound');
+  if (item.stockNo?.includes(stockId)) return;
+  await db.items.update(itemId, { stockNo: [...(item.stockNo ?? []), stockId] });
+}
+
+/** «Отменить» after «Нет»: the stock part is offered to the line again. */
+export async function undoStockNo(itemId: string, stockId: string): Promise<void> {
+  const item = await db.items.get(itemId);
+  if (!item?.stockNo?.includes(stockId)) return;
+  const rest = item.stockNo.filter((id) => id !== stockId);
+  await db.items.update(itemId, { stockNo: rest.length ? rest : undefined });
+}
+
 /** «Отменить» after «Взять»: the line as it was — only while it still holds the stock's pieces. */
 export async function undoTakeFromStock(itemId: string, before: Partial<OrderItem>): Promise<void> {
   const now = await db.items.get(itemId);

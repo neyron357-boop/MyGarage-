@@ -1341,6 +1341,11 @@ export interface OrderItem {
    */
   fromStock?: { id: string; qty: number; at: string };
   /**
+   * v1.100.1 (the owner's note #98: «там, где предлагает из стока, добавить кнопку «Нет», чтобы оно исчезло… предложенный вариант не
+   * подходит»): the stock parts the manager said are not this line's — «Нет» under «На складе»; never offered to it again (`stockFits`).
+   */
+  stockNo?: string[];
+  /**
    * v1.79: what the line used off the garage's standing stock (oils, fluids, filters — `StockPart.role`): the engine oil and the
    * filter of «ENGINE OIL CHANGE + FILTER (10K)», the litres of «ATF»… Written only by services/shelf.ts: a choice by hand
    * (`by: 'hand'` — a product, or none: «не с полки»), and each use when the invoice goes out at «Готово» (`out` — then it is

@@ -7,7 +7,7 @@ import { checkIn } from './orders';
 import { ensureSeed } from './seed';
 import { setAiTransport } from './ai';
 import { readPartLabel } from './partLabel';
-import { addStockPart, dropOwnStock, loadStock, putOnStock, removeStockPart, returnToStock, retakeStock, saveStockPhotos, STOCK_PHOTO, stockForJob, stockPhotos, takeFromStock, takeOwnStock, undoDropOwnStock, undoOwnStock, undoStockPhotos, undoTakeFromStock, updateStockPart } from './stock';
+import { addStockPart, dropOwnStock, loadStock, putOnStock, removeStockPart, returnToStock, retakeStock, saveStockPhotos, STOCK_PHOTO, stockForJob, stockNo, stockPhotos, takeFromStock, takeOwnStock, undoDropOwnStock, undoOwnStock, undoStockNo, undoStockPhotos, undoTakeFromStock, updateStockPart } from './stock';
 
 /* v1.24: the garage's own stock at work. Every customer, car and part is made up. */
 
@@ -49,6 +49,27 @@ describe('the stock and the jobs', () => {
     expect(back.unitPriceFils).toBe(0);
     expect(back.procurementStatus ?? 'needed').toBe('needed');
     expect((await stockForJob(other.id)).size).toBe(1);
+  });
+
+  it('v1.100.1 (note #98): «Нет» — the part is gone from under the line, on the shelf it no longer waits for it; «Отменить» — offered again', async () => {
+    const plugs = await addStockPart({ name: 'SPARK PLUGS', qty: 4, costFils: 3000 });
+    const o = await job();
+    const i = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'SPARK PLUGS', qty: 8, unitPriceFils: 0 });
+    expect((await stockForJob(o.id)).get(i.id)!.map((f) => f.part.id)).toEqual([plugs.id]);
+
+    await stockNo(i.id, plugs.id);
+    await stockNo(i.id, plugs.id);
+    expect((await db.items.get(i.id))!.stockNo).toEqual([plugs.id]);
+    expect((await stockForJob(o.id)).has(i.id)).toBe(false);
+    expect((await loadStock())[0].fits).toEqual([]);
+    // the shelf is as it was: another job's spark plugs still see it
+    const other = await job('Camry', '54321');
+    const j = await addItem(other.id, { kind: 'part', block: 'A', titleEn: 'SPARK PLUGS', unitPriceFils: 0 });
+    expect((await stockForJob(other.id)).get(j.id)!.map((f) => f.part.id)).toEqual([plugs.id]);
+
+    await undoStockNo(i.id, plugs.id);
+    expect((await db.items.get(i.id))!.stockNo).toBeUndefined();
+    expect((await stockForJob(o.id)).get(i.id)!.map((f) => f.part.id)).toEqual([plugs.id]);
   });
 
   it('another model’s part is not offered', async () => {

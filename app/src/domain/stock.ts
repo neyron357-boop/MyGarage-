@@ -153,6 +153,8 @@ export function stockFits(lines: (OrderItem & { car?: { make?: string; model?: s
     const line: StockLine = { part, ...(i.partNumber ? { partNumber: i.partNumber } : {}), ...(i.car?.make ? { make: i.car.make } : {}), ...(i.car?.model ? { model: i.car.model } : {}) };
     const fits: StockFit[] = [];
     for (const p of shelf) {
+      // v1.100.1 (note #98): «Нет» — the manager said this one is not the line's part
+      if (i.stockNo?.includes(p.id)) continue;
       const near = stockFit(p, line);
       if (near) fits.push({ part: p, near, left: lefts.get(p.id)! });
     }

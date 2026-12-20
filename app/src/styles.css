@@ -12567,6 +12567,22 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
 .stock-check {
   color: var(--mantine-color-orange-7);
 }
+/* v1.100.1 (note #98): «Нет» beside «Взять», «Нет» quiet, «Взять» the green one. The words keep room for themselves (from 120 px, so
+   they stay on the box's line even at 320): on a phone, where the panel is narrow, the two buttons go under them at the right edge —
+   not squeezing the words to a letter a line. */
+.stock-offer {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.stock-offer > .hist-main {
+  flex: 1 1 120px;
+}
+.stock-offer-acts {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin-left: auto;
+}
 [data-mantine-color-scheme='dark'] .stock-offer-head,
 [data-mantine-color-scheme='dark'] .stock-offer-icon {
   color: var(--mantine-color-green-4);

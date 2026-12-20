@@ -80,6 +80,18 @@ describe('pieces left', () => {
       ['a', 1, 1],
     ]);
   });
+
+  it('v1.100.1 (note #98): «Нет» — the part said not to fit is not offered to that line again; to another line — still', () => {
+    const a = part({ id: 'a', make: 'Toyota' });
+    const b = part({ id: 'b', make: 'Toyota', model: 'Camry' });
+    const lefts = new Map([['a', 1], ['b', 2]]);
+    const car = { make: 'Toyota', model: 'Camry' };
+    const fits = stockFits([{ ...line({ stockNo: ['b'] }), car }, { ...line({ id: 'i2' }), car }], [a, b], lefts);
+    expect(fits.get('i1')!.map((f) => f.part.id)).toEqual(['a']);
+    expect(fits.get('i2')!.map((f) => f.part.id)).toEqual(['b', 'a']);
+    // both said «Нет» — nothing under the line
+    expect(stockFits([{ ...line({ stockNo: ['a', 'b'] }), car }], [a, b], lefts).has('i1')).toBe(false);
+  });
 });
 
 describe('what taking writes on the line', () => {

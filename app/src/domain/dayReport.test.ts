@@ -87,6 +87,12 @@ function day(extra: Partial<DayInput> = {}, opts: { uncounted?: boolean } = {}) 
     // Two old debts a debt payment pays off.
     order(7, { stage: 'delivered', deliveredAt: at('10:00', '2026-12-01') }),
     order(8, { stage: 'delivered', deliveredAt: at('10:00', '2026-12-02') }),
+    // v1.100.1 (note #97): refused by the customer today, nothing paid — no money of the day, not in the report.
+    order(9, { stage: 'closed', outcome: 'repair_declined', deliveredAt: at('16:40') }),
+    // Refused today after a prepayment by card two days before — in the report, «refused», not «paid».
+    order(10, { stage: 'closed', outcome: 'repair_declined', deliveredAt: at('17:30') }),
+    // A look for nothing: closed with no lines and no money — not in the report.
+    order(11, { stage: 'closed', outcome: 'completed', deliveredAt: at('18:00') }),
   ];
   const invoices = [
     invoice('1', 'o1', 50000, at('10:00'), {
@@ -110,6 +116,7 @@ function day(extra: Partial<DayInput> = {}, opts: { uncounted?: boolean } = {}) 
     // The debt payment's parts: no money of their own, the income is the line.
     payment('p7', 'o7', 40000, 'transfer', at('16:00'), { incomeId: 'i1' }),
     payment('p8', 'o8', 20000, 'transfer', at('16:00'), { incomeId: 'i1' }),
+    payment('p10', 'o10', 10000, 'card', at('11:00', '2026-12-14')),
   ];
   const incomes: Income[] = [
     { id: 'i0', date: '2026-12-15', category: 'sales', amountFils: 100000, method: 'cash', createdAt: at('11:00', '2026-12-15') },
@@ -252,6 +259,8 @@ describe('the day’s money for the owner (v1.90)', () => {
       [404, 'owner'],
       [405, 'waiting'],
       [406, 'credited'],
+      // v1.100.1 (note #97): the refusal with a prepayment says it; the refusal and the look without money are not here (409, 411)
+      [410, 'refused'],
     ]);
     const j2 = r.jobs.find((j) => j.order.id === 'o2')!;
     expect(j2).toMatchObject({ left: true, totalFils: 120000, paidFils: 20000, paidTodayFils: 20000, dueFils: 100000, debtDue: '2026-12-20' });
