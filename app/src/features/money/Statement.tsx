@@ -327,7 +327,7 @@ function IssueSheet({ orderId, onClose }: { orderId: string | null; onClose: () 
   const b = bundle && bundle.order.id === id ? bundle : undefined;
   const [typed, setTyped] = useState<{ id: string; day: string } | null>(null);
   const day = typed && typed.id === id ? typed.day : b ? invoiceDayFor(b.order) : '';
-  const unpriced = b ? jobLines(b.items).some((i) => i.kind !== 'discount' && isToSend(i) && !i.customerSupplied && itemAmounts(i).gross === 0) : false;
+  const unpriced = b ? jobLines(b.items).some((i) => i.kind !== 'discount' && isToSend(i) && !i.customerSupplied && !i.zeroByHand && itemAmounts(i).gross === 0) : false;
   return (
     <ConfirmModal
       opened={!!orderId}

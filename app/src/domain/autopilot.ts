@@ -34,6 +34,6 @@ export function autopilotStep(items: Line[], asks: Pick<PartAsk, 'items' | 'at'>
   const asked = new Set(asks.flatMap((a) => a.items));
   if (toPrice.some((i) => !asked.has(i.id))) return 'ask';
   if (toPrice.length) return 'wait';
-  const unpriced = drafts.filter((i) => !i.customerSupplied && !(itemAmounts(i as OrderItem).gross > 0));
+  const unpriced = drafts.filter((i) => !i.customerSupplied && !i.zeroByHand && !(itemAmounts(i as OrderItem).gross > 0));
   return unpriced.length ? 'left' : 'quote';
 }

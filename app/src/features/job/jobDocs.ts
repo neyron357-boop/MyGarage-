@@ -1,4 +1,4 @@
-import { isToSend, liveLines } from '../../domain/flow';
+import { freeLine, isToSend, liveLines } from '../../domain/flow';
 import { activeInvoice } from '../../domain/invoice';
 import { isAwaitingClient, itemAmounts } from '../../domain/items';
 import { formatAed } from '../../domain/money';
@@ -32,7 +32,7 @@ export function jobDocs(b: OrderBundle): JobDocs {
   const live = liveLines(b.items);
   const lines = live.filter((i) => i.kind !== 'discount');
   const waiting = b.items.filter(isAwaitingClient);
-  const unpriced = lines.filter((i) => i.approvalState === 'draft' && !i.customerSupplied && itemAmounts(i).gross === 0);
+  const unpriced = lines.filter((i) => i.approvalState === 'draft' && !freeLine(i) && itemAmounts(i).gross === 0);
   const ctx = { customer: b.customer, vehicle: b.vehicle, order: b.order, garageName: b.settings.name };
   const docLang = b.order.docLanguage;
   const oid = b.order.id;

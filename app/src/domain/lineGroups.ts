@@ -200,7 +200,7 @@ export function groupsToSend(order: Pick<Order, 'lineGroups' | 'groupOn' | 'grou
 
 /** Lines without a price among them — the groups wait for them (never «0.00» to the customer). */
 export const unpricedIn = (groups: { items: OrderItem[] }[]): number =>
-  groups.reduce((n, g) => n + g.items.filter((i) => i.kind !== 'discount' && !i.customerSupplied && !(i.unitPriceFils > 0)).length, 0);
+  groups.reduce((n, g) => n + g.items.filter((i) => i.kind !== 'discount' && !i.customerSupplied && !i.zeroByHand && !(i.unitPriceFils > 0)).length, 0);
 
 /**
  * The groups went to the customer and he has not chosen yet: their ids in the numbers he saw (his «2» — the second; a group deleted

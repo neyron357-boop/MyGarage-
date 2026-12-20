@@ -4,6 +4,7 @@ import { db, GarageDB, setDb, uid } from '../db/db';
 import { byPosition } from '../domain/items';
 import { addItem, ensureLabourLine, updateItem } from './estimate';
 import { removeLines, setUnconfirmed } from './flow';
+import { freeLine, unpriced } from '../domain/flow';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
 import { aiLabourPrice, onAiNotice, setAiTransport, type AiNotice } from './ai';
@@ -117,6 +118,27 @@ describe('the labour charge by itself (v0.90, #70)', () => {
     await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Side step' });
     c = (await charge(o.id))!;
     expect([c.unitPriceFils, c.labourGuess?.other]).toEqual([30_000, 8_000]);
+  });
+
+  it('0 typed by hand (v1.100.3, «ставить в оплату труда 0 цену»): a price — stays 0 as parts come and go, not «+ Цена»; a price typed over it — a price again', async () => {
+    const o = await job('Toyota', 'Corolla');
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Front wheel bearing', qty: 2 });
+    await ensureLabourLine(o.id);
+    let c = (await charge(o.id))!;
+    expect(c.unitPriceFils).toBe(20_000);
+    // as «+ Цена» writes a 0 typed
+    await updateItem(c.id, { unitPriceFils: 0, unitGrossFils: undefined, zeroByHand: true });
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Side step' });
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Brake pads' });
+    c = (await charge(o.id))!;
+    expect([c.unitPriceFils, c.zeroByHand]).toEqual([0, true]);
+    expect(unpriced(c)).toBe(false);
+    expect(freeLine(c)).toBe(true);
+    // a part with no price is still «+ Цена»
+    expect(unpriced((await lines(o.id)).find((i) => i.titleEn === 'BRAKE PADS')!)).toBe(true);
+    await updateItem(c.id, { unitPriceFils: 15_000, zeroByHand: undefined });
+    c = (await charge(o.id))!;
+    expect([c.unitPriceFils, !!c.zeroByHand]).toEqual([15_000, false]);
   });
 
   it('the owner’s price (Настройки → Оплата труда) — the app’s labour charges follow it; a price typed by hand stays', async () => {

@@ -54,7 +54,7 @@ export function InvoiceConfirmBody({ b, day, onDay, agreeing, onAddTrn }: {
   const toAgree = live.filter((i) => i.kind !== 'discount' && isToSend(i)).length;
   // Lines at 0 AED going into the invoice (the audit of 30/11, В1): a warranty line may be free, a part agreed before its
   // price was typed must not be.
-  const freeLines = live.filter((i) => i.kind !== 'discount' && !i.customerSupplied && (i.approvalState === 'approved' || isToSend(i)) && itemAmounts(i).gross === 0);
+  const freeLines = live.filter((i) => i.kind !== 'discount' && !i.customerSupplied && !i.zeroByHand && (i.approvalState === 'approved' || isToSend(i)) && itemAmounts(i).gross === 0);
   return (
     <>
       {/* The parts short of their names (v0.70): the last look before the invoice. */}

@@ -1290,6 +1290,11 @@ export interface OrderItem {
    */
   detail?: string;
   customerSupplied?: boolean;
+  /**
+   * v1.100.3 (20/12, the owner: «чтобы мог ставить в оплату труда 0 цену, очень срочно»): its price is 0 because it was typed so — a
+   * price, not «no price»: the labour price list and the history do not price it again, it is not «+ Цена» (domain/flow.ts `freeLine`).
+   */
+  zeroByHand?: true;
   supplierId?: string;
   costPriceFils?: number;
   purchaseVatFils?: number;

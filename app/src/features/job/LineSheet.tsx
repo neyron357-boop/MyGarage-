@@ -349,6 +349,8 @@ export function LineSheet({
       // A typed name goes where its letters belong (Cyrillic → Russian title), whatever the documents' language.
       const titles = picked && itemTitle(picked, lang) === typed ? { titleRu: picked.titleRu || typed, titleEn: picked.titleEn || typed } : /[а-яё]/i.test(typed) ? { titleRu: typed, titleEn: undefined } : { titleEn: typed, titleRu: undefined };
       const patch: Partial<OrderItem> = { ...titles, qty: lineQty, ...priced, lineOff: own ? undefined : cleanOff(off), detail: cleanDetail(detail) };
+      // v1.100.3: a price typed over a 0 typed by hand («+ Цена») — a price again
+      if (item?.zeroByHand && price) patch.zeroByHand = undefined;
       const status = kind === 'part' && !own ? (part as Exclude<PartState, 'customer'>) : undefined;
       if (kind === 'part') {
         patch.costPriceFils = own ? undefined : cost;

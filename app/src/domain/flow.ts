@@ -26,8 +26,11 @@ export interface FlowFacts {
 }
 
 const billable = (i: OrderItem) => i.kind !== 'discount';
-/** A line with no price yet (not the customer's own part). */
-export const unpriced = (i: OrderItem): boolean => !i.customerSupplied && itemAmounts(i).gross === 0;
+/** A line that costs the customer nothing on purpose: the customer's own part, or 0 typed by hand (v1.100.3). */
+export const freeLine = (i: Pick<OrderItem, 'customerSupplied' | 'zeroByHand'>): boolean => !!i.customerSupplied || !!i.zeroByHand;
+
+/** A line with no price yet (not the customer's own part, not 0 typed by hand). */
+export const unpriced = (i: OrderItem): boolean => !freeLine(i) && itemAmounts(i).gross === 0;
 
 /**
  * A draft the garage has not confirmed yet (v0.88): shown on the job, out of the quote, the invoice and every total.

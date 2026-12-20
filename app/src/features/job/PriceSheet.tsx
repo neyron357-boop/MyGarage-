@@ -11,6 +11,7 @@ import { nameCount } from '../../domain/sides';
 import type { OrderItem } from '../../domain/types';
 import { enteredPrice, fromNet, priceFromEntered, rateFor, vatModeOf, type VatMode } from '../../domain/vat';
 import { markupChoices } from '../../domain/priceChoices';
+import { freeLine } from '../../domain/flow';
 import { updateItem } from '../../services/estimate';
 import { syncStage } from '../../services/flow';
 import type { OrderBundle } from '../../services/orders';
@@ -28,7 +29,7 @@ import { LabourBefore, LabourHow } from './LabourHow';
 import { PriceBlock } from './PriceBlock';
 
 /** Has no price yet: what «+ Цена» goes on to with «Дальше». */
-const unpriced = (x: OrderItem | undefined) => !!x && x.approvalState === 'draft' && !x.customerSupplied && x.kind !== 'discount' && itemAmounts(x).gross === 0;
+const unpriced = (x: OrderItem | undefined) => !!x && x.approvalState === 'draft' && !freeLine(x) && x.kind !== 'discount' && itemAmounts(x).gross === 0;
 
 /*
  * «+ Цена» on a line (v0.81, the user's brief: «у позиции без цены справа «+ Цена»… «Закупка» и «Продажа», курсор сразу в
@@ -80,7 +81,7 @@ export function PriceSheet({ b, item, opened, onClose, serviceOf, seq }: { b: Or
   const valuesOf = (x: OrderItem) => {
     const m = vatModeOf(x, incl);
     const p = enteredPrice(x, x.vatRateBp ? x.vatRateBp : b.settings.vatRateBp, m);
-    return { cost: x.costPriceFils, price: p > 0 ? p : undefined, qty: x.qty || 1, mode: m, noBuyVat: x.purchaseVatFils === 0, off: JSON.stringify(cleanOff(x.lineOff) ?? null) };
+    return { cost: x.costPriceFils, price: p > 0 ? p : x.zeroByHand ? 0 : undefined, qty: x.qty || 1, mode: m, noBuyVat: x.purchaseVatFils === 0, off: JSON.stringify(cleanOff(x.lineOff) ?? null) };
   };
   /** The sheet as a line comes on it: its own values. */
   const fill = (x: OrderItem) => {
@@ -90,7 +91,7 @@ export function PriceSheet({ b, item, opened, onClose, serviceOf, seq }: { b: Or
     setAt(x.id);
     setSeen(x);
     setCost(x.costPriceFils);
-    setPrice(p > 0 ? p : undefined);
+    setPrice(p > 0 ? p : x.zeroByHand ? 0 : undefined);
     setQty(x.qty || 1);
     setMode(m);
     setNoBuyVat(x.purchaseVatFils === 0);
@@ -158,7 +159,10 @@ export function PriceSheet({ b, item, opened, onClose, serviceOf, seq }: { b: Or
   const patchOf = (): Partial<OrderItem> | null => {
     if (!dirty) return null;
     const patch: Partial<OrderItem> = { lineOff: cleanOff(off) };
-    if (price) Object.assign(patch, pricedNow);
+    // v1.100.3: 0 typed is a price (the line costs the customer nothing) — written, and the app does not price it again
+    if (price !== undefined) Object.assign(patch, pricedNow);
+    if (price === 0) patch.zeroByHand = true;
+    else if (price && i.zeroByHand) patch.zeroByHand = undefined;
     if (counts && lineQty !== i.qty) {
       patch.qty = lineQty;
       // Fewer than its name says (LINK ROD LEFT AND RIGHT, one): set on purpose — the line does not ask «×2?» again.
@@ -186,7 +190,7 @@ export function PriceSheet({ b, item, opened, onClose, serviceOf, seq }: { b: Or
     if (!patch) return;
     const id = i.id;
     const orderId = i.orderId;
-    if (patch.unitPriceFils) priced.current.add(id);
+    if (patch.unitPriceFils || patch.zeroByHand) priced.current.add(id);
     void run(async () => {
       await updateItem(id, patch);
       forgetSuggestions();
@@ -329,7 +333,7 @@ export function PriceSheet({ b, item, opened, onClose, serviceOf, seq }: { b: Or
         )}
         {/* Pinned to the bottom (v1.06.1: five prices pushed it out of sight). With lines still to price — «Дальше» beside it. */}
         <div className="sheet-footer ps-foot">
-          <Button size="lg" variant={nextUnpriced ? 'default' : 'filled'} disabled={!price && !dirty} onMouseDown={(e) => e.preventDefault()} onClick={done} style={{ flex: 1 }} data-price-save>
+          <Button size="lg" variant={nextUnpriced ? 'default' : 'filled'} disabled={price === undefined && !dirty} onMouseDown={(e) => e.preventDefault()} onClick={done} style={{ flex: 1 }} data-price-save>
             {t('common.save')}
           </Button>
           {nextUnpriced && (

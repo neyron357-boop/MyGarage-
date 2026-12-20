@@ -27,7 +27,7 @@ import { getSettings, saveSettings } from './settings';
 export const isCharge = (i: OrderItem): boolean => i.kind === 'labor' && !i.outsource && isLabourCharge(i.titleEn || i.titleRu || '');
 
 /** The price on it is the history's (or none yet): it may follow the parts. */
-const byHistory = (i: OrderItem) => !i.unitPriceFils || (!!i.labourGuess && i.unitPriceFils === i.labourGuess.fils && i.unitGrossFils === i.labourGuess.gross);
+const byHistory = (i: OrderItem) => (!i.unitPriceFils && !i.zeroByHand) || (!!i.labourGuess && i.unitPriceFils === i.labourGuess.fils && i.unitGrossFils === i.labourGuess.gross);
 
 /** The parts' names, in the lines' order. */
 // A line whose kind the app only guessed («Авто», `autoKind`) is not counted yet (v1.18.4, stress audit Б10: the labour

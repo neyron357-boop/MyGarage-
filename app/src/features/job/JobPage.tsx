@@ -79,7 +79,7 @@ import { addDays, dayShort, dubaiDate, dubaiTime, dueShort, formatDate, hoursBet
 import { notifications } from '@mantine/notifications';
 import { lockedMonthOf } from '../../domain/monthLock';
 import { discountBase } from '../../domain/discount';
-import { isAside, isToSend, isUnconfirmed, jobLines, liveLines, type Phase } from '../../domain/flow';
+import { freeLine, isAside, isToSend, isUnconfirmed, jobLines, liveLines, type Phase } from '../../domain/flow';
 import { liveOptions, optionGross, optionName, optionsToChoose } from '../../domain/quoteOptions';
 import { chooseQuoteOption, putQuoteOptions } from '../../services/quoteOptions';
 import type { QuoteOption } from '../../domain/types';
@@ -992,7 +992,7 @@ const JobLine = memo(function JobLine({
   // Picking: the lines that can come off (not the discount, not refused ones, not after the invoice).
   const canPick = editable && i.kind !== 'discount' && ['draft', 'pending', 'approved'].includes(i.approvalState);
   // A line with no price yet: «+ Цена» on it; one that goes with the quote stops it (an unconfirmed one does not).
-  const noPrice = i.approvalState === 'draft' && !i.customerSupplied && itemAmounts(i).gross === 0;
+  const noPrice = i.approvalState === 'draft' && !freeLine(i) && itemAmounts(i).gross === 0;
   const unpriced = isToSend(i) && noPrice;
   const kind = lineKindOf(i);
   const title = lineTitleOf(i, docLang);
@@ -1647,7 +1647,7 @@ export function JobPage() {
   const waiting = b.items.filter(isAwaitingClient);
   const sum = sumAmounts(live.map(itemAmounts));
   // A line with no price yet: «+ Цена» on it; one that goes with the quote stops it (an unconfirmed one does not).
-  const noPrice = (i: OrderItem) => i.approvalState === 'draft' && !i.customerSupplied && itemAmounts(i).gross === 0;
+  const noPrice = (i: OrderItem) => i.approvalState === 'draft' && !freeLine(i) && itemAmounts(i).gross === 0;
   const unpriced = lines.filter((i) => isToSend(i) && noPrice(i));
   // «+ Цена» goes on through these (the line-items rework, 18/12): the lines whose price is set there, in their order on the job.
   const priceSeq = lines.filter((i) => i.approvalState === 'draft' && !i.customerSupplied).map((i) => i.id);
