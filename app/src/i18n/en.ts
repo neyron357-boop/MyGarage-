@@ -3932,6 +3932,7 @@ export const en: typeof ru = {
     send: 'Add',
     attach: 'Photos and videos',
     camera: 'Camera',
+    waiting: 'Kept on this phone — goes to the server once there is a connection',
     record: 'Voice',
     removed: 'Note deleted',
     copy: 'Copy',

@@ -46,6 +46,7 @@ import { flatVideo } from './mp4.mjs';
 import { createOnce } from './once.mjs';
 import { CHAT_ID, chatRow, lastRow, MESSAGE_ID, messageRow, phoneOf, sortChats } from './rows.mjs';
 import { oggOpus, pageOpusCall } from './voice.mjs';
+import { PAGE_ROUND, PAGE_ROUND_DONE, roundName } from './round.mjs';
 
 const { Client, LocalAuth, Location, MessageMedia } = wweb;
 
@@ -1344,7 +1345,12 @@ async function forwardMessage(body) {
     const media = await within(m.downloadMedia(), 120_000, 'media');
     if (!media) throw httpError(410, 'the file is no longer on WhatsApp');
     const caption = String(m.body || '').slice(0, 4000);
-    await within(c.sendMessage(to, media, { ...(caption ? { caption } : {}), ...(m.type === 'document' ? { sendMediaAsDocument: true } : {}) }), 300_000, 'send');
+    // A circle forwarded anew — a circle again (20/12, #83): WhatsApp's round video; refused — an ordinary video.
+    const round = m.type === 'ptv' && /^video\/mp4/.test(String(media.mimetype)) ? await sendRound(c, to, media, null) : null;
+    if (!round) {
+      if (m.type === 'ptv') allow();
+      await within(c.sendMessage(to, media, { ...(caption ? { caption } : {}), ...(m.type === 'document' ? { sendMediaAsDocument: true } : {}) }), 300_000, 'send');
+    }
   } else {
     const text = String(m.body || '').trim();
     if (!text) throw httpError(422, 'nothing to forward');
@@ -1433,7 +1439,7 @@ async function sendFileNow(url, bytes, type) {
   }
   // A circle (an mp4): WhatsApp's round video message first; refused — an ordinary video, a send of its own (`allow`).
   const tried = round && mime === 'video/mp4';
-  let m = tried ? await sendRound(c, chat, media, url) : null;
+  let m = tried ? await sendRound(c, chat, media, url.searchParams.get('quote')) : null;
   if (!m) {
     if (tried) allow();
     m = await within(c.sendMessage(chat, media, { ...(caption ? { caption } : {}), sendMediaAsDocument: doc && !asVoice, ...(asVoice ? { sendAudioAsVoice: true } : {}), ...quoteOpt(url.searchParams.get('quote')) }), 300_000, 'send');
@@ -1452,31 +1458,43 @@ async function sendFileNow(url, bytes, type) {
 }
 
 /**
- * A circle as WhatsApp's own round video message (#83): «ptv» — what WhatsApp Web itself has for one, sent the way WA-JS
- * (wppconnect) does: the file goes up as a video, the message is of type «ptv», 1128 × 1128 as WhatsApp's own. The library has no
- * option for it — its `extra`, laid over the message last (Injected/Utils.js `sendMessage`), says the type. Waited until WhatsApp
- * answered: the page refused it (it threw) or WhatsApp did not take it (ack −1, the failed one taken back from this computer) —
- * `null`, it goes as an ordinary video. No answer in time, no message back — as any file (an error): never a second copy of what
- * may have gone.
+ * A circle as WhatsApp's own round video message (#83): «ptv», as WhatsApp's own circle is — its file prepared as one (round.mjs:
+ * the library's preparing, wrapped for this file's name; v1.97 told only the message «ptv», and it went a plain video). Waited
+ * until WhatsApp answered: the page has no way to it, refused it (it threw) or WhatsApp did not take it (ack −1, the failed one
+ * taken back from this computer) — `null`, it goes as an ordinary video. No answer in time, no message back — as any file (an
+ * error): never a second copy of what may have gone. Gone, but not as a circle — said in the log (not sent again).
  */
-async function sendRound(c, chat, media, url) {
+async function sendRound(c, chat, media, quote) {
+  const name = roundName(crypto.randomBytes(8).toString('hex'));
+  const marked = await within(c.pupPage.evaluate(PAGE_ROUND, name), 10_000, 'round').catch(() => false);
+  if (!marked) {
+    log('round: the page has no way to it — sent as a video');
+    return null;
+  }
+  const circle = new MessageMedia('video/mp4', media.data, name, media.filesize);
   let m;
   try {
-    m = await within(c.sendMessage(chat, media, { waitUntilMsgSent: true, extra: { type: 'ptv', fullWidth: 1128, fullHeight: 1128 }, ...quoteOpt(url.searchParams.get('quote')) }), 300_000, 'send');
+    m = await within(c.sendMessage(chat, circle, { waitUntilMsgSent: true, extra: { type: 'ptv' }, ...quoteOpt(quote) }), 300_000, 'send');
   } catch (e) {
     if (/no answer in/.test(String(e?.message))) throw e;
     log('round: sent as a video —', e?.message ?? e);
     return null;
+  } finally {
+    const said = await within(c.pupPage.evaluate(PAGE_ROUND_DONE, name), 10_000, 'round').catch(() => '?');
+    if (said !== 'made') log(`round: the file was not made a circle (${said})`);
   }
   if (!m?._data) throw httpError(502, 'not sent');
-  if (!(Number(m._data.ack) < 0)) return m;
-  log('round: not taken by WhatsApp — sent as a video');
-  try {
-    await within(m.delete(false), 30_000, 'delete');
-  } catch {
-    // only on this computer anyway
+  if (Number(m._data.ack) < 0) {
+    log('round: not taken by WhatsApp — sent as a video');
+    try {
+      await within(m.delete(false), 30_000, 'delete');
+    } catch {
+      // only on this computer anyway
+    }
+    return null;
   }
-  return null;
+  if (m._data.type !== 'ptv') log(`round: gone as «${m._data.type}», not a circle`);
+  return m;
 }
 
 /* ---------- The door ---------- */

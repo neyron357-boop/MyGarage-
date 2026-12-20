@@ -34,6 +34,23 @@ export function reopenForDb(): boolean {
   return true;
 }
 
+/**
+ * A write that must not be lost (20/12, the owner: «если связи нет, фотография не сохраняется, пропадает» — a photo just taken is
+ * nowhere else: the iPhone keeps no copy of what its camera gave the app): the database lost under the page — it is opened again
+ * in place and the write made once more, not the page opened anew with the photo in hand.
+ */
+export async function evenIfDbLost<T>(write: () => Promise<T>): Promise<T> {
+  try {
+    return await write();
+  } catch (e) {
+    if (!isDbLost(e)) throw e;
+    // closed and left to open again by the next read or write (Dexie's own way after the browser closes it)
+    db.close({ disableAutoOpen: false });
+    await db.open();
+    return write();
+  }
+}
+
 /** Away this long — the database is asked once on the way back. */
 const AWAY_MS = 20_000;
 

@@ -102,7 +102,13 @@ test('#83 — a circle goes as WhatsApp’s round video message, and as an ordin
   const send = src.slice(src.indexOf('async function sendFileNow'), src.indexOf('/* ---------- The door ---------- */'));
   // only a circle without a caption, not as a document
   assert.match(send, /const round = url\.searchParams\.get\('round'\) === '1' && url\.searchParams\.get\('doc'\) !== '1' && !caption;/);
-  assert.match(send, /extra: \{ type: 'ptv', fullWidth: 1128, fullHeight: 1128 \}/);
+  // 20/12: the file itself prepared as a circle (round.mjs) — «ptv» told to the message alone went out a plain video
+  assert.match(send, /c\.pupPage\.evaluate\(PAGE_ROUND, name\)/);
+  assert.match(send, /new MessageMedia\('video\/mp4', media\.data, name, media\.filesize\)/);
+  assert.match(send, /extra: \{ type: 'ptv' \}/);
+  assert.match(send, /PAGE_ROUND_DONE/);
+  // a circle forwarded anew is a circle again
+  assert.match(src, /m\.type === 'ptv' && .*sendRound\(c, to, media, null\)/);
   assert.match(send, /waitUntilMsgSent: true/);
   // refused — an ordinary video, counted as a send of its own; no answer in time — an error, never a second copy
   assert.match(send, /if \(tried\) allow\(\);/);

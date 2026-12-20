@@ -6,6 +6,7 @@ import type { Media, MediaBlob, MediaOwner } from '../domain/types';
 import { encodeJpegs, fitSide } from './jpegEncode';
 import { CARD_SIDE, shrinkPhoto } from './photoSize';
 import { onMediaArrived, remoteMedia, remoteMediaSrc, sendCard } from './sync/engine';
+import { syncConfig } from './sync/config';
 
 /** A video as it was shot, no smaller copy (v1.19, the owner: «до 200 МБ в оригинальном качестве без сжатия»). */
 export const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
@@ -195,6 +196,17 @@ export async function addMedia(input: AddMediaInput): Promise<Media> {
     void import('./paperScan').then((s) => s.scanSoon(media.id, raw)).catch(() => undefined);
   }
   return media;
+}
+
+/**
+ * This device's files not on the garage's server yet (v1.100.2, the owner: «если связи нет, фотография не сохраняется,
+ * пропадает»): kept here, sent by themselves when there is a connection — a note shows a clock until then (a photo: until its
+ * preview and card are there, what the other devices show it by). No server — none.
+ */
+export async function filesNotSent(ids: string[]): Promise<Set<string>> {
+  if (!ids.length || !syncConfig()) return new Set();
+  const rows = await db.mediaBlobs.bulkGet(ids);
+  return new Set(ids.filter((_, i) => rows[i]?.up === 0 && rows[i]?.ready !== 1));
 }
 
 export async function deleteMedia(id: string): Promise<void> {

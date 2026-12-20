@@ -6592,6 +6592,12 @@ html.desk .wa-pending {
   height: 100%;
   object-fit: contain;
 }
+/* v1.100.2: a note's file kept on this phone, not on the garage's server yet (no connection) — a small clock before its time. */
+.note-time .note-wait {
+  display: inline-block;
+  margin-right: 3px;
+  vertical-align: -1px;
+}
 .note-media .note-time {
   position: absolute;
   right: 8px;

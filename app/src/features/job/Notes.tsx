@@ -6,6 +6,7 @@ import {
   IconBrandWhatsapp,
   IconCamera,
   IconCheck,
+  IconClock,
   IconCopy,
   IconMicrophone,
   IconNotes,
@@ -27,13 +28,16 @@ import { inLanguage } from '../../domain/foreignText';
 import { aiOn } from '../../services/ai';
 import { toHear } from '../../services/heardNotes';
 import { flatPeaks } from '../../domain/waveform';
-import { cachedMediaSrc, mediaBlob, mediaSrc } from '../../services/media';
+import { cachedMediaSrc, filesNotSent, mediaBlob, mediaSrc } from '../../services/media';
 import { addNote, removeNote, restoreNote, setNotePeaks, type RemovedNote } from '../../services/notes';
 import { SNAPS } from '../../services/snaps';
 import { copyText } from '../../ui/clipboard';
 import { MediaImage, StickyBar, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
-import { useAction, useLang } from '../../ui/hooks';
+import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
+import { liveCameraAvailable } from '../../ui/camera';
+import { evenIfDbLost } from '../../ui/dbLost';
+import { SnapCamera } from '../quick/SnapCamera';
 import { useLongPress } from '../../ui/longPress';
 import { useAutoAnimate } from '../../ui/motion';
 import { PhotoViewer } from '../../ui/PhotoViewer';
@@ -518,6 +522,8 @@ interface BubbleProps {
   circleTitle?: string;
   /** v1.59: its title set or changed (a job's notes, editable): the sheet. */
   onTitle?: (n: JobNote) => void;
+  /** v1.100.2: its file is kept here and not on the garage's server yet (no connection) — a clock by its time. */
+  waiting?: boolean;
 }
 
 /** What a note is, in a few words: its text, or what it holds (a photo, a video, a voice note and its length). */
@@ -588,7 +594,7 @@ function NoteFromSupplier({ said }: { said: NonNullable<JobNote['said']> }) {
   );
 }
 
-const Bubble = memo(function Bubble({ n, tail, gap, voice, rate, quote, picking, picked, onPlay, onSeek, onRate, onPhoto, onVideo, onHold, onPick, onReply, onQuote, circleTitle: title, onTitle }: BubbleProps) {
+const Bubble = memo(function Bubble({ n, tail, gap, voice, rate, quote, picking, picked, onPlay, onSeek, onRate, onPhoto, onVideo, onHold, onPick, onReply, onQuote, circleTitle: title, onTitle, waiting }: BubbleProps) {
   const { t } = useTranslation();
   const press = useLongPress(() => onHold(n));
   const swipe = useSwipeReply(() => onReply(n), !picking);
@@ -611,7 +617,13 @@ const Bubble = memo(function Bubble({ n, tail, gap, voice, rate, quote, picking,
     },
     onContextMenu: press.handlers.onContextMenu,
   };
-  const time = <span className="note-time">{dubaiTime(n.createdAt)}</span>;
+  const time = (
+    <span className="note-time" data-note-waiting={waiting || undefined}>
+      {/* v1.100.2: kept on this phone, goes to the server by itself when there is a connection */}
+      {waiting && <IconClock size={11} stroke={2.4} className="note-wait" role="img" aria-label={t('notes.waiting')} />}
+      {dubaiTime(n.createdAt)}
+    </span>
+  );
   const media = (n.kind === 'photo' || n.kind === 'video') && !!n.mediaId;
   const q = quote ? <Quote note={quote} onGo={onQuote} /> : null;
   return (
@@ -807,12 +819,20 @@ function Composer({
     else drafts.delete(orderId);
   };
   const rec = useRecorder();
+  const phone = usePhone();
   const gallery = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
+  // v1.100.2 (20/12, the owner: «мульти фото в истории… снимается на системную камеру и по одному»; «если связи нет, фотография не
+  // сохраняется, пропадает»): on a phone — the app's camera, photos and videos one after another, each a note the moment it is
+  // taken (features/quick/SnapCamera.tsx); the phone's own camera sent the app away and the photo could be lost on the way back.
+  // A computer, or no camera of the app's (plain http) — the phone's, as before.
+  const [cam, setCam] = useState(false);
+  const shoot = () => (phone && liveCameraAvailable() ? setCam(true) : camera.current?.click());
+  const keepFile = (f: File) => evenIfDbLost(() => addNote(orderId, f.type.startsWith('video/') ? { video: f, replyTo: reply?.id } : { photo: f, replyTo: reply?.id }));
   const files = (list: File[]) => {
     if (!list.length) return;
     void run(async () => {
-      for (const f of list) await addNote(orderId, f.type.startsWith('video/') ? { video: f, replyTo: reply?.id } : { photo: f, replyTo: reply?.id });
+      for (const f of list) await keepFile(f);
       haptic('light');
       onReplyDone();
       onSent();
@@ -914,7 +934,7 @@ function Composer({
         </ActionIcon>
       ) : (
         <>
-          <ActionIcon size={44} radius="xl" variant="default" className="notes-round glass" aria-label={t('notes.camera')} onClick={() => camera.current?.click()}>
+          <ActionIcon size={44} radius="xl" variant="default" className="notes-round glass" aria-label={t('notes.camera')} onClick={shoot} data-note-shoot>
             <IconCamera size={21} />
           </ActionIcon>
           {/* v1.46: a round video, as in Telegram — one button, the back camera at once */}
@@ -953,6 +973,19 @@ function Composer({
         }}
       />
     </div>
+    {cam && (
+      <SnapCamera
+        label={t('notes.camera')}
+        save={keepFile}
+        onClose={() => setCam(false)}
+        onKept={(n) => {
+          if (!n) return;
+          haptic('success');
+          onReplyDone();
+          onSent();
+        }}
+      />
+    )}
     </div>
   );
 }
@@ -1098,6 +1131,9 @@ export function NotesChat({
     return out;
   }, [notes, history]);
   const photos = sorted.filter((n) => n.kind === 'photo' && n.mediaId);
+  // v1.100.2: the files not on the garage's server yet (kept here — a clock until they are)
+  const fileIds = sorted.flatMap((n) => (n.mediaId ? [n.mediaId] : []));
+  const waiting = useScreenLiveQuery(() => filesNotSent(fileIds), [fileIds.join()]);
 
   return (
     <>
@@ -1144,6 +1180,7 @@ export function NotesChat({
                     onQuote={onQuote}
                     circleTitle={n.round && lines ? circleTitle(n, lines, docLang) : undefined}
                     onTitle={n.round && titlesOn ? onTitle : undefined}
+                    waiting={!!n.mediaId && !!waiting?.has(n.mediaId)}
                   />
                   );
                 }),
