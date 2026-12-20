@@ -1,17 +1,20 @@
 import { Button, Group, Modal, Stack, Text, Textarea } from '@mantine/core';
-import { dubaiTime, formatDate } from '../../domain/dates';
+import { notifications } from '@mantine/notifications';
+import { dubaiDate, dubaiTime, formatDate } from '../../domain/dates';
 import { formatPhone } from '../../domain/phone';
-import { IconBrandWhatsapp, IconFileTypePdf, IconX } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconClock, IconFileTypePdf, IconX } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { askToSend, editAsk, forgetAsks, useWaAsks, type WaAsk } from '../../services/waConfirm';
-import { sendAsked } from '../../services/waAuto';
+import { sendAsked, sendAskedAt, unsendAsked } from '../../services/waAuto';
 import type { OutItem, OutPart } from '../../services/waOutbox';
 import { remakeParts } from '../../services/waRemake';
 import { MediaImage, undoToast } from '../../ui/components';
 import { showPdf } from '../../ui/PdfViewer';
 import { haptic } from '../../ui/haptics';
-import { useAction } from '../../ui/hooks';
+import { useAction, useErrorText } from '../../ui/hooks';
+import { LazySheet } from '../../ui/lazy';
+import { SendLaterSheet } from '../job/SendLater';
 
 /** Asked from anywhere (the WhatsApp screens' «Ждут отправки»): the sheet opens. */
 export const OPEN_WA_ASKS = 'mg-wa-asks';
@@ -20,7 +23,9 @@ export const openWaAsks = () => window.dispatchEvent(new Event(OPEN_WA_ASKS));
 /**
  * «Проверить и отправить» (v0.85, services/waConfirm.ts): what the app prepared for WhatsApp — to whom, the words (they can
  * be changed), the photos and files — and nothing goes until «Отправить» is tapped. It opens by itself when something new
- * is prepared on this device; «Позже» keeps it waiting, «Не отправлять» drops it.
+ * is prepared on this device; «Не сейчас» keeps it waiting, «Не отправлять» drops it. v1.101.1 (замечание №101: «возможность
+ * установки времени отправки»): «Позже» by a card (and by «Отправить все») — the time picked (`SendLaterSheet`), it goes then
+ * (the garage's server keeps it — `sendAskedAt`); «Отменить» takes it back into this sheet before its time.
  */
 export function WaConfirm() {
   const { t } = useTranslation();
@@ -63,6 +68,25 @@ export function WaConfirm() {
       haptic('success');
     }, 'wa.confirm.sent');
 
+  // «Позже» — at a time picked (v1.101.1); the sheet of times stays open until it is handed over.
+  const errorText = useErrorText();
+  const [laterFor, setLaterFor] = useState<WaAsk[]>([]);
+  const [laterOpen, setLaterOpen] = useState(false);
+  const pickLater = (list: WaAsk[]) => {
+    setLaterFor(list);
+    setLaterOpen(true);
+  };
+  const sendAt = (list: WaAsk[], at: number) =>
+    run(async () => {
+      await sendAskedAt(list, at);
+      setLaterOpen(false);
+      haptic('success');
+      const time = dubaiTime(new Date(at).toISOString());
+      const when = dubaiDate(new Date(at)) === dubaiDate(new Date()) ? t('wa.confirm.at', { time }) : t('wa.confirm.atTomorrow', { time });
+      // Taken back before its time: into this sheet again (the tap opens it).
+      undoToast(t('wa.confirm.queuedAt', { when, n: list.length }), t('common.undo'), () => void unsendAsked(list).catch((e) => notifications.show({ color: 'red', message: errorText(e) })));
+    });
+
   // Dropped — with «Отменить» (v0.99, audit W26): the dropped ones come back as they were.
   const drop = (list: WaAsk[]) => {
     forgetAsks(list.map((a) => a.id));
@@ -75,7 +99,7 @@ export function WaConfirm() {
   const freshAsks = asks.filter(isFresh);
   const older = asks.filter((a) => !isFresh(a));
   const oldestDay = older.reduce((m, a) => (!m || a.at < m ? a.at : m), '');
-  const card = (a: WaAsk) => <Ask key={a.id} ask={a} busy={busy} small={asks.length > 1} onSend={() => void send([a])} onDrop={() => drop([a])} />;
+  const card = (a: WaAsk) => <Ask key={a.id} ask={a} busy={busy} small={asks.length > 1} onSend={() => void send([a])} onLater={() => pickLater([a])} onDrop={() => drop([a])} />;
   return (
     <>
       {/* v0.99 (audit W24): while something waits, a capsule says so on every screen — a closed sheet was gone until something
@@ -105,9 +129,18 @@ export function WaConfirm() {
           {/* At the bottom in reach (v0.99, audit W26): «Отправить все» and «Позже» stay while the cards scroll. */}
           <div className="sheet-footer" style={{ '--sheet-bg': 'var(--mantine-color-body)' } as React.CSSProperties}>
             {freshAsks.length > 1 || (older.length > 0 && freshAsks.length > 0) ? (
-              <Button fullWidth color="green" size="md" mb={8} loading={busy} leftSection={<IconBrandWhatsapp size={20} />} onClick={() => void send(freshAsks)} data-wa-send-fresh>
-                {older.length ? t('wa.confirm.sendFresh', { n: freshAsks.length }) : t('wa.confirm.sendAll', { n: freshAsks.length })}
-              </Button>
+              <Group gap="sm" mb={8} wrap="nowrap">
+                <Button style={{ flex: 1 }} color="green" size="md" loading={busy} leftSection={<IconBrandWhatsapp size={20} />} onClick={() => void send(freshAsks)} data-wa-send-fresh>
+                  {older.length ? t('wa.confirm.sendFresh', { n: freshAsks.length }) : t('wa.confirm.sendAll', { n: freshAsks.length })}
+                </Button>
+                {/* All of them at one time (v1.101.1): a round clock, as by «Отправить · N» to suppliers — «Отправить все · N» keeps its
+                    words whole on a 320 pt phone; a button of the same size, square — as high as it on the phone and on a PC. */}
+                {freshAsks.every((a) => !a.item.gate) && (
+                  <Button variant="default" size="md" px={0} style={{ aspectRatio: '1', flex: 'none' }} aria-label={t('later.title')} disabled={busy} onClick={() => pickLater(freshAsks)} data-wa-later-fresh>
+                    <IconClock size={20} />
+                  </Button>
+                )}
+              </Group>
             ) : null}
             <Group grow gap="sm">
               <Button variant="default" onClick={() => setOpen(false)}>
@@ -120,6 +153,7 @@ export function WaConfirm() {
           </div>
         </Stack>
       </Modal>
+      <LazySheet opened={laterOpen}>{(o) => <SendLaterSheet opened={o} onClose={() => setLaterOpen(false)} n={laterFor.length} onPick={(at) => void sendAt(laterFor, at)} />}</LazySheet>
     </>
   );
 }
@@ -138,7 +172,7 @@ function whomOf(item: OutItem, group: string): string {
 }
 
 /** One message: to whom, each of its parts as it will go; the words editable. */
-function Ask({ ask, busy, small, onSend, onDrop }: { ask: WaAsk; busy: boolean; /** Among several: its own button smaller (the sheet's «Отправить все» is the main one). */ small?: boolean; onSend: () => void; onDrop: () => void }) {
+function Ask({ ask, busy, small, onSend, onLater, onDrop }: { ask: WaAsk; busy: boolean; /** Among several: its own button smaller (the sheet's «Отправить все» is the main one). */ small?: boolean; onSend: () => void; /** «Позже» — at a time picked (v1.101.1). */ onLater: () => void; onDrop: () => void }) {
   const { t } = useTranslation();
   const item = ask.item;
   const setPart = (i: number, patch: Partial<OutPart>) => {
@@ -197,9 +231,17 @@ function Ask({ ask, busy, small, onSend, onDrop }: { ask: WaAsk; busy: boolean; 
           ) : null,
         )}
       </Stack>
-      <Button mt={10} fullWidth={!small} size={small ? 'compact-md' : undefined} variant={small ? 'light' : 'filled'} color="green" loading={busy} leftSection={<IconBrandWhatsapp size={18} />} onClick={onSend}>
-        {t('wa.confirm.send')}
-      </Button>
+      <Group mt={10} gap={8} wrap="nowrap">
+        <Button style={small ? undefined : { flex: 1 }} size={small ? 'compact-md' : undefined} variant={small ? 'light' : 'filled'} color="green" loading={busy} leftSection={<IconBrandWhatsapp size={18} />} onClick={onSend}>
+          {t('wa.confirm.send')}
+        </Button>
+        {/* At a time picked (v1.101.1, замечание №101); a supplier queue's step keeps the queue's own time. */}
+        {!item.gate && (
+          <Button size={small ? 'compact-md' : undefined} variant="default" disabled={busy} leftSection={<IconClock size={18} />} onClick={onLater} data-wa-ask-later-pick>
+            {t('wa.confirm.atTime')}
+          </Button>
+        )}
+      </Group>
     </div>
   );
 }

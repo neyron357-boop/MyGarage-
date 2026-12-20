@@ -12,10 +12,12 @@ import { addExpense, addPayment, quickInvoice } from './money';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
 import { askSuppliers, readReplies, recordLinkAsk, resetWaReplies } from './waAsk';
-import { saveWaAuto, sendAsked, sendClientReport, sendExpenseToBoss, sendWorkReport, setCustomerGroup, setWaAutoDelays, startWaAuto } from './waAuto';
+import { saveWaAuto, sendAsked, sendAskedAt, sendClientReport, sendExpenseToBoss, sendWorkReport, setCustomerGroup, setWaAutoDelays, startWaAuto, unsendAsked } from './waAuto';
 import { updateExpense } from './ledger';
 import type { OutItem } from './waOutbox';
-import { forgetAsks, resetWaAsks, waAsks } from './waConfirm';
+import { askToSend, forgetAsks, resetWaAsks, waAsks } from './waConfirm';
+import { notGone, settleMarks } from './waSentMarks';
+import { SyncError } from './sync/api';
 import { loadChats, refreshWa, setWaTransport, waStore, type WaCallInit } from './whatsapp';
 import type { WaMessage } from '../domain/whatsapp';
 import { setNewsTransport, type NewsItem } from './news';
@@ -810,6 +812,60 @@ describe('a supplier’s chat read as a conversation (v1.04)', () => {
     expect(await readReplies()).toBe(0);
     expect(told).toHaveLength(14);
     setNewsTransport(undefined);
+  });
+});
+
+describe('«Позже» in «Проверить и отправить» (v1.101.1, замечание №101)', () => {
+  it('at the time picked — the server keeps it; «Отменить» takes it back into the sheet as it was; an old server — refused', async () => {
+    const handed: OutItem[] = [];
+    const dropped: string[] = [];
+    setWaTransport(async (path: string, init: WaCallInit) => {
+      if (path === 'outbox') {
+        const items = (init.body as { items: OutItem[] }).items;
+        handed.push(...items);
+        return { items: items.map((x) => ({ key: x.key, state: 'queued', after: x.after })) };
+      }
+      if (path === 'outbox-drop') {
+        const key = (init.body as { key: string }).key;
+        // The second one is going this moment: the server cannot take it off.
+        if (key === 'test:busy') throw new SyncError(409, 'sending now');
+        dropped.push(key);
+        return { item: { key, state: 'dropped' } };
+      }
+      throw new Error(`not played: ${path}`);
+    });
+    askToSend([{ key: 'test:order', chat: BOSS.chat, title: 'Order to a supplier', parts: [{ text: 'Please keep for us: 1. ENGINE MOUNT' }], note: { orderId: 'job-1', kind: 'client' } }]);
+    const at = Date.now() + 2 * 3_600_000;
+    // A server that does not keep a message for its time would send it now: not handed over, still in the sheet.
+    waStore().status = { ...waStore().status!, later: false };
+    await expect(sendAskedAt(waAsks(), at)).rejects.toThrow('later.oldServer');
+    expect(handed).toHaveLength(0);
+    expect(waAsks()).toHaveLength(1);
+
+    waStore().status = { ...waStore().status!, later: true };
+    const list = waAsks();
+    await sendAskedAt(list, at);
+    expect(handed).toHaveLength(1);
+    expect(handed[0]).toMatchObject({ key: 'test:order', after: at, chat: BOSS.chat });
+    expect(waAsks()).toHaveLength(0);
+
+    // «Отменить»: off the server's queue, back in the sheet — without the time, its words as they were; nothing waits for «sent».
+    await unsendAsked(list);
+    expect(dropped).toEqual(['test:order']);
+    expect(waAsks()).toHaveLength(1);
+    expect(waAsks()[0].item.key).toBe('test:order');
+    expect(waAsks()[0].item.after).toBeUndefined();
+    expect(waAsks()[0].item.parts[0].text).toBe('Please keep for us: 1. ENGINE MOUNT');
+    await settleMarks([{ key: 'test:order', state: 'dropped' }]);
+    expect(notGone('job-1')).toEqual([]);
+
+    // One the server is sending this moment is not taken back — said, and not put in the sheet twice.
+    forgetAsks(waAsks().map((a) => a.id));
+    askToSend([{ key: 'test:busy', chat: BOSS.chat, parts: [{ text: 'Hi' }] }]);
+    const busy = waAsks();
+    await sendAskedAt(busy, at);
+    await expect(unsendAsked(busy)).rejects.toThrow('wa.confirm.notBack');
+    expect(waAsks()).toHaveLength(0);
   });
 });
 

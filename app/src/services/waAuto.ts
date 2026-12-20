@@ -16,9 +16,10 @@ import { getSettings, saveSettings } from './settings';
 import { keepSentBuys } from './supplierOrder';
 import { keepSentToday } from './todayBatch';
 import { keepSentAsks } from './waAsk';
-import { forgetAsks, waAsks, type WaAsk } from './waConfirm';
-import { blobBase64, queueWa, type OutItem, type OutPart } from './waOutbox';
-import { holdMarks, setMarkWriter } from './waSentMarks';
+import { askToSend, forgetAsks, waAsks, type WaAsk } from './waConfirm';
+import { blobBase64, queueWa, takeBackWa, type OutItem, type OutPart } from './waOutbox';
+import { forgetMark, holdMarks, setMarkWriter } from './waSentMarks';
+import { waStore } from './whatsapp';
 import { remakeParts } from './waRemake';
 
 /*
@@ -103,6 +104,29 @@ export async function sendAsked(asks: WaAsk[]): Promise<{ key: string; state: st
   await keepSentAsks(items);
   await holdMarks(items, states);
   return states;
+}
+
+/**
+ * «Отправить позже» in «Проверить и отправить» (v1.101.1, замечание №101: «возможность установки времени отправки»): seen and
+ * sent as by «Отправить», each not before `at` — the garage's server keeps them until then (`after`, as a supplier's request
+ * sent later, v0.91.7). A server that does not keep a message for its time is not given one (it would go now).
+ */
+export async function sendAskedAt(asks: WaAsk[], at: number): Promise<{ key: string; state: string }[]> {
+  if (!waStore().status?.later) throw new AppError('later.oldServer');
+  return sendAsked(asks.map((a) => ({ ...a, item: { ...a.item, after: at } })));
+}
+
+/**
+ * «Отменить» after «Отправить позже» (v1.101.1): taken off the queue before their time and back in «Проверить и отправить» as they
+ * were (without the time); what they mean is no longer waited for. One the server is sending this moment cannot be taken back —
+ * `wa.confirm.notBack`.
+ */
+export async function unsendAsked(asks: WaAsk[]): Promise<void> {
+  const left = new Set(await takeBackWa(asks.map((a) => a.item.key)));
+  const back = asks.filter((a) => !left.has(a.item.key));
+  for (const a of back) forgetMark(a.item.key);
+  askToSend(back.map((a) => a.item));
+  if (left.size) throw new AppError('wa.confirm.notBack');
 }
 
 /** What a message gone means, written (the marks waiting in waSentMarks.ts call it). */

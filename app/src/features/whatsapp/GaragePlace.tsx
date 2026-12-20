@@ -20,7 +20,7 @@ async function photoFile(dataUrl: string): Promise<File> {
 
 /**
  * The garage's place, sent from a chat (v1.93: «/» in the field): its photo with the words under it — the name, the address, the
- * landmarks, the four maps' links, the phone — and WhatsApp's own pin. Seen and changed before it goes; nothing goes without «Отправить».
+ * landmarks, the four maps' links (each a paragraph; no phone — v1.101.1) — and WhatsApp's own pin. Seen and changed before it goes; nothing goes without «Отправить».
  * The place is the one in the settings, never where the phone is.
  */
 export function GaragePlaceSheet({ chatId, to, opened, onClose }: { chatId: string; to: string; opened: boolean; onClose: () => void }) {
@@ -36,7 +36,7 @@ export function GaragePlaceSheet({ chatId, to, opened, onClose }: { chatId: stri
   const made = useMemo(() => {
     if (!settings) return '';
     const w = tFor(lang);
-    return placeMessage({ name: settings.name, address: settings.address, landmarks: place?.landmarks, phone: settings.phone }, links, { title: w('wa.place.title'), landmarks: w('wa.place.landmarks'), phone: w('wa.place.phone') });
+    return placeMessage({ name: settings.name, address: settings.address, landmarks: place?.landmarks }, links, { title: w('wa.place.title'), landmarks: w('wa.place.landmarks') });
   }, [settings, lang, links, place?.landmarks]);
   const [text, setText] = useState(made);
   useEffect(() => setText(made), [made]);

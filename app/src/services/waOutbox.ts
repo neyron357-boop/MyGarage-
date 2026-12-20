@@ -175,6 +175,32 @@ export async function dropOutbox(key: string): Promise<void> {
   keepOutbox([r.item]);
 }
 
+/**
+ * Taken back before it went (v1.101.1, замечание №101: «Отправить позже» from «Проверить и отправить» → «Отменить»): off this
+ * device's list waiting to be handed over, and off the garage server's queue. Those the server is sending this moment (409), or
+ * could not be asked about (no connection), are returned — they were not taken back.
+ */
+export async function takeBackWa(keys: string[]): Promise<string[]> {
+  const gone = new Set(keys);
+  const have = readPending();
+  const here = new Set(have.filter((it) => gone.has(it.key)).map((it) => it.key));
+  if (here.size) {
+    heldHere = heldHere.filter((it) => !gone.has(it.key));
+    writePending(have.filter((it) => !gone.has(it.key)));
+  }
+  const left: string[] = [];
+  for (const key of keys) {
+    if (here.has(key)) continue;
+    try {
+      await dropOutbox(key);
+    } catch (e) {
+      // Not on the server (never reached it, or gone already) — nothing waits to go.
+      if (!(e instanceof SyncError && e.status === 404)) left.push(key);
+    }
+  }
+  return left;
+}
+
 let timer: ReturnType<typeof setInterval> | undefined;
 /** Once, at the app's start: what waits here is handed over now and every minute. */
 export function startWaOutbox() {

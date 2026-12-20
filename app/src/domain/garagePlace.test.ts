@@ -26,21 +26,24 @@ describe('the garage’s place (v1.93)', () => {
     expect(placeLinks(undefined)).toEqual({});
   });
 
-  it('writes a short message: what is known only', () => {
-    const text = placeMessage({ name: 'Test Garage LLC', address: 'Industrial Area 4, Dubai', landmarks: 'behind the petrol station', phone: '+971 4 000 0000' }, placeLinks({ lat: 25.2854, lng: 55.3843 }), { title: 'Our location', landmarks: 'Landmarks', phone: 'Phone' });
+  it('writes a short message: what is known only, each link a paragraph, no phone (v1.101.1)', () => {
+    const text = placeMessage({ name: 'Test Garage LLC', address: 'Industrial Area 4, Dubai', landmarks: 'behind the petrol station' }, placeLinks({ lat: 25.2854, lng: 55.3843 }), { title: 'Our location', landmarks: 'Landmarks' });
     expect(text.split('\n')).toEqual([
       '📍 *Test Garage LLC*',
       'Industrial Area 4, Dubai',
       'Landmarks: behind the petrol station',
       '',
       'Google Maps: https://www.google.com/maps/search/?api=1&query=25.285400,55.384300',
-      '2GIS: https://2gis.ae/geo/55.384300,25.285400',
-      'Waze: https://waze.com/ul?ll=25.285400,55.384300&navigate=yes',
-      'Apple Maps: https://maps.apple.com/?ll=25.285400,55.384300',
       '',
-      '📞 Phone: +971 4 000 0000',
+      '2GIS: https://2gis.ae/geo/55.384300,25.285400',
+      '',
+      'Waze: https://waze.com/ul?ll=25.285400,55.384300&navigate=yes',
+      '',
+      'Apple Maps: https://maps.apple.com/?ll=25.285400,55.384300',
     ]);
-    expect(placeMessage({ name: '', address: 'Dubai' }, {}, { title: 'Our location', landmarks: 'Landmarks', phone: 'Phone' })).toBe('📍 *Our location*\nDubai');
+    // v1.101.1 (замечание №102): no phone, whatever the settings hold.
+    expect(text).not.toMatch(/Phone|📞|\+971/);
+    expect(placeMessage({ name: '', address: 'Dubai' }, {}, { title: 'Our location', landmarks: 'Landmarks' })).toBe('📍 *Our location*\nDubai');
   });
 
   it('«/» at the start of the field is the place; words after a space are not a command', () => {

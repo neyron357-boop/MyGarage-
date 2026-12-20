@@ -57,14 +57,14 @@ export interface PlaceWords {
   /** «Our location», «Наш адрес»… */
   title: string;
   landmarks: string;
-  phone: string;
 }
 
 /**
- * The message: a pin and the garage's name in bold, the address, the landmarks, the links one under another, the phone — short;
- * what is not known is not written.
+ * The message: a pin and the garage's name in bold, the address, the landmarks, then each map's link — a paragraph of its own
+ * (v1.101.1, замечание №102: «разделить каждую ссылку локации абзацами, чтобы не прилипли»; links one under another ran together
+ * in the chat). No phone (the same: «убрать номер телефона вовсе») — the chat is the number. What is not known is not written.
  */
-export function placeMessage(g: { name?: string; address?: string; landmarks?: string; phone?: string }, links: PlaceLinks, words: PlaceWords): string {
+export function placeMessage(g: { name?: string; address?: string; landmarks?: string }, links: PlaceLinks, words: PlaceWords): string {
   const lines: string[] = [];
   lines.push(`📍 *${(g.name || words.title).trim()}*`);
   if (g.address?.trim()) lines.push(g.address.trim());
@@ -75,14 +75,7 @@ export function placeMessage(g: { name?: string; address?: string; landmarks?: s
     ['Waze', links.waze],
     ['Apple Maps', links.apple],
   ].filter(([, url]) => !!url);
-  if (maps.length) {
-    lines.push('');
-    for (const [name, url] of maps) lines.push(`${name}: ${url}`);
-  }
-  if (g.phone?.trim()) {
-    lines.push('');
-    lines.push(`📞 ${words.phone}: ${g.phone.trim()}`);
-  }
+  for (const [name, url] of maps) lines.push('', `${name}: ${url}`);
   return lines.join('\n');
 }
 

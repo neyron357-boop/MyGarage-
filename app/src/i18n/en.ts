@@ -3572,7 +3572,6 @@ export const en: typeof ru = {
       send: 'Send',
       title: 'Our location',
       landmarks: 'Landmarks',
-      phone: 'Phone',
     },
     menu: { pin: 'Pin chat', unpin: 'Unpin chat', mute: 'Mute', unmute: 'Unmute', archive: 'Archive', archived: 'Archived', unarchived: 'Out of the archive', unarchive: 'Unarchive', pins: 'WhatsApp lets you pin no more than three chats', failed: 'Didn’t work — WhatsApp didn’t respond' },
     pane: {
@@ -3680,7 +3679,7 @@ export const en: typeof ru = {
       sendAll: 'Send all · {{n}}',
       drop: 'Do not send',
       dropAll: 'Do not send',
-      later: 'Later',
+      later: 'Not now',
       waiting: 'Waiting to be sent · {{n}}',
       dropped: 'Not sent · {{n}}',
       sent: 'Handed over · will be sent when WhatsApp responds',
@@ -3691,6 +3690,12 @@ export const en: typeof ru = {
       fresh: 'Just now · {{n}}',
       since: 'Waiting since {{day}}',
       sendFresh: 'Send the new ones · {{n}}',
+      // v1.101.1 (note #101): send at a time.
+      atTime: 'Later',
+      at: 'at {{time}}',
+      atTomorrow: 'tomorrow at {{time}}',
+      queuedAt: 'Will be sent {{when}} · {{n}}',
+      notBack: 'Couldn’t take it back — it is being sent now',
     },
     // v0.79: what WhatsApp says by itself — reports, the boss, the wash, parts requests.
     auto: {
