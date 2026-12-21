@@ -4489,3 +4489,87 @@ button.ios-row.scan-more {
   color: var(--app-label);
   cursor: pointer;
 }
+
+/* v1.104: a code in plain words by the garage's AI — under the scanner's own words, with the AI's mark; never instead of them. */
+.scan-ai {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--app-fill);
+}
+.scan-ai-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.scan-ai-head .ai-mark {
+  flex: none;
+  margin-top: 1px;
+}
+.scan-ai-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.scan-ai-text {
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.scan-ai-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+.scan-ai-unsure {
+  font-size: 13px;
+}
+.scan-ai-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 28px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-label);
+  cursor: pointer;
+}
+.scan-ai-detail {
+  display: grid;
+  gap: 6px;
+  padding-top: 6px;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.scan-ai-causes {
+  margin: 0;
+  padding-left: 20px;
+}
+.scan-ai-label {
+  font-weight: 600;
+}
+.scan-ai-wait {
+  grid-auto-flow: column;
+  justify-content: start;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+.scan-ai-brief {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--app-label-2);
+}

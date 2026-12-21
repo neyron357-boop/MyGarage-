@@ -184,7 +184,7 @@ const TTL = 365 * DAY;
  * other). The store lets go of every other answer at the server's start: a question asked anew (`name:1:` → `name:2:`) or gone (the
  * part search's `find:` and `catalog:` held 19 of the 20 MB, gone since v0.85) — kept no longer in the base and its daily copies.
  */
-export const CACHE_KEYS = ['vin:2:', 'receipt:9:', 'car:2:', 'vinphoto:1:', 'plate:1:', 'plate1:1:', 'label:1:', 'shelf:1:', 'warranty:1:', 'oil:1:', 'wash:1:', 'request:6:', 'follow:1:', 'labour-price:1:', 'labour:2:', 'reply:2:', 'group:2:', 'client:1:', 'turn:1:', 'suppliers:2:', 'answer:2:', 'roles:3:', 'name:2:', 'story:1:', 'detail:1:'];
+export const CACHE_KEYS = ['vin:2:', 'receipt:9:', 'car:2:', 'vinphoto:1:', 'plate:1:', 'plate1:1:', 'label:1:', 'shelf:1:', 'warranty:1:', 'oil:1:', 'wash:1:', 'request:6:', 'follow:1:', 'labour-price:1:', 'labour:2:', 'reply:2:', 'group:2:', 'client:1:', 'turn:1:', 'suppliers:2:', 'answer:2:', 'roles:3:', 'name:2:', 'story:1:', 'detail:1:', 'dtc:1:'];
 
 /*
  * The questions, ready-made («заготовки»): short, every word earning its tokens, the facts the app already knows put
@@ -297,6 +297,12 @@ fixed: the same words in the same order and language, only spelling put right (k
   detail: (detail, part, car) =>
     `The description under a line of a car repair quote typed at a UAE garage${car ? ` for a ${car}` : ''}${part ? ` (the line: "${part}")` : ''}: "${detail}". It may have typos; it may be English, Russian, or Russian in Latin letters.
 fixed: the same words in the same order and language, only spelling put right (keep numbers, months, brands, part numbers); english: the same said as an English invoice would, short (e.g. "USED · WARRANTY 3 MONTHS", "GENUINE · MADE IN JAPAN"), nothing added; confidence 0..1 for fixed.`,
+  // v1.104 (the owner: «использовать ИИ мастерской для расшифровки кодов и понятное описание каждой ошибки, но только те, которые
+  // открываю»): the fault codes of one LAUNCH session — what each means for this car, in plain words for the manager.
+  dtc: (car, lang) =>
+    `A car garage in the UAE read a car with a LAUNCH X431 scanner${car ? ` — a ${car}` : ''}. Explain each fault code below in ${lang === 'ru' ? 'Russian' : 'English'}, in plain words for the garage's manager (not an engineer): what is wrong, why, what to check. ${DATA}
+Input "codes": {key, code, unit (the control unit that reported it), text (the scanner's own short description)}. The same code means different things on different makes (manufacturer codes such as B26E9, U1000 on a Nissan): read it for THIS make, with the scanner's own text; never invent a meaning the code and its text do not support.
+For each code {key, title, meaning, causes, check, severity, sure}: title — what is wrong in a few plain words (no code, ≤ 60 characters); meaning — one or two short sentences: what it means for this car and what the driver may notice; causes — the 1–4 most likely causes, most likely first, a few words each; check — what a mechanic checks first, one short sentence; severity — "high" (unsafe or may damage the engine, gearbox, brakes or airbags: do not drive or fix now), "medium" (fix soon), "low" (may wait; a stored or communication note); sure 0..1 that the meaning is right for this make. A code you do not know for this make — title from the scanner's text in plain words, sure below 0.5. Part names as a garage says them; no prices, no part numbers.`,
   // v1.46 (the owner: «сформирования текстов и описаний деталей работы с фото и видео должен сделать ИИ мастерской… слева текст
   // работы, а справа медиафайл»): a visit told to the car's owner on the page of their car — only the words given, never money.
   story: (lang) =>
@@ -2593,6 +2599,98 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
     },
 
     /** v1.33: a line's description, its spelling put right and in English — the app decides what it takes (domain/ai.ts `detailFix`). */
+    /**
+     * v1.104: the fault codes of one scanner session, explained — asked only when a person opens the session (the app asks; nothing
+     * reads codes by itself). Each code kept a year by itself (its make, its code, the scanner's words, the language): a code seen on
+     * this make once is never asked again, from any device or session; one question for all the codes not kept yet.
+     */
+    async dtc({ make = '', model = '', year = '', engine = '', lang = 'ru', codes = [] } = {}) {
+      lang = lang === 'en' ? 'en' : 'ru';
+      const list = [];
+      const seen = new Set();
+      for (const c of (Array.isArray(codes) ? codes : []).slice(0, 80)) {
+        const code = String(c?.code ?? '').trim().toUpperCase().slice(0, 16);
+        if (!/^[A-Z0-9][A-Z0-9-]{1,15}$/.test(code)) continue;
+        const text = String(c?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
+        const unit = String(c?.unit ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        const id = `${code}|${text.toLowerCase()}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        list.push({ code, text, unit });
+      }
+      if (!list.length) throw httpError(400, 'no codes');
+      const mk = String(make ?? '').trim().toLowerCase().slice(0, 40);
+      const car = carLine({ make, model, year }) + (String(engine ?? '').trim() ? `, ${String(engine).trim().slice(0, 40)}` : '');
+      const keyOf = (c) => `dtc:1:${lang}:${mk}:${c.code}:${createHash('sha256').update(`${c.text.toLowerCase()}|${c.unit.toLowerCase()}`).digest('hex').slice(0, 16)}`;
+      // the codes no answer is kept for — gathered while each one's question starts, asked once together
+      const missing = [];
+      let batch;
+      const askAll = () =>
+        (batch ??= (async () => {
+          const input = missing.map((c, i) => ({ key: `c${i + 1}`, code: c.code, unit: c.unit, text: c.text }));
+          const { value, model: by } = await json(
+            `${P.dtc(car, lang)}\ncodes: ${JSON.stringify(input)}`,
+            {
+              type: 'object',
+              properties: {
+                codes: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      key: { type: 'string' },
+                      title: { type: 'string' },
+                      meaning: { type: 'string' },
+                      causes: { type: 'array', items: { type: 'string' } },
+                      check: { type: 'string' },
+                      severity: { type: 'string', enum: ['high', 'medium', 'low'] },
+                      sure: { type: 'number' },
+                    },
+                    required: ['key', 'title', 'meaning', 'causes', 'check', 'severity', 'sure'],
+                  },
+                },
+              },
+              required: ['codes'],
+            },
+            { kind: 'dtc', models: STRONG_EARS, thinking: 'low', timeout: 90_000, maxOut: 8192 },
+          );
+          const out = new Map();
+          for (const a of Array.isArray(value?.codes) ? value.codes : []) {
+            const i = Number(String(a?.key ?? '').replace(/^c/, '')) - 1;
+            const c = missing[i];
+            if (!c) continue;
+            out.set(i, {
+              title: String(a.title ?? '').trim().slice(0, 120),
+              meaning: String(a.meaning ?? '').trim().slice(0, 400),
+              causes: (Array.isArray(a.causes) ? a.causes : []).map((x) => String(x).trim().slice(0, 100)).filter(Boolean).slice(0, 4),
+              check: String(a.check ?? '').trim().slice(0, 240),
+              severity: ['high', 'medium', 'low'].includes(a.severity) ? a.severity : 'medium',
+              sure: Math.max(0, Math.min(1, Number(a.sure) || 0)),
+              by,
+            });
+          }
+          return out;
+        })());
+      const settled = await Promise.allSettled(
+        list.map((c) =>
+          cached(keyOf(c), 'dtc', async () => {
+            const i = missing.push(c) - 1;
+            await Promise.resolve();
+            const a = (await askAll()).get(i);
+            if (!a || !a.title) throw httpError(502, 'gemini: no answer for a code');
+            return a;
+          }),
+        ),
+      );
+      const out = [];
+      settled.forEach((r, i) => r.status === 'fulfilled' && out.push({ code: list[i].code, text: list[i].text, ...r.value }));
+      if (!out.length) {
+        const e = settled.find((r) => r.status === 'rejected');
+        throw e?.reason ?? httpError(502, 'gemini: no answer');
+      }
+      return { codes: out, left: list.length - out.length };
+    },
+
     async detail({ detail, part = '', make = '', model = '', year = '' } = {}) {
       detail = String(detail ?? '').trim().slice(0, 160);
       if (!detail) throw httpError(400, 'no detail');

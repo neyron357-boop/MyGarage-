@@ -834,6 +834,18 @@ export const en: typeof ru = {
     noDescription: 'No description',
     more: '{{n}} more',
     less: 'Show less',
+    ai: {
+      mark: 'Explained by the garage’s AI',
+      working: 'The AI is reading it…',
+      urgentN_one: '{{count}} urgent',
+      urgentN_few: '{{count}} urgent',
+      urgentN_many: '{{count}} urgent',
+      urgentN_other: '{{count}} urgent',
+      sev: { high: 'Urgent', medium: 'Soon', low: 'Can wait' },
+      unsure: 'The AI is not sure',
+      causes: 'Causes and checks',
+      check: 'Check:',
+    },
     newsJob: 'Job #{{no}}',
   },
   docs: {

@@ -202,13 +202,15 @@ export function planLink(
 }
 
 /** The codes as text (copy, WhatsApp): the car, the VIN, then each code with its unit. */
-export function dtcText(d: ScanDiag): string {
+export function dtcText(d: ScanDiag, titleOf?: (x: ScanDtc) => string | undefined): string {
   const units = new Map(d.systems.map((s) => [s.id, s]));
   const lines = [diagTitle(d), d.vin ? `VIN ${d.vin}` : '', d.startedRaw ?? ''].filter(Boolean);
   for (const x of d.dtcs) {
     const st = (x.status ?? '').trim();
     const unit = x.unknownSystem ? 'Unknown system' : units.get(x.systemId)?.name ?? '';
     lines.push(`${x.code ?? ''} — ${(x.description ?? '').trim()}${st && st !== '0' ? ` (${st.replace(/\n/g, ' · ')})` : ''}${unit ? ` [${unit}]` : ''}`);
+    const plain = titleOf?.(x);
+    if (plain) lines.push(`   → ${plain}`);
   }
   return lines.join('\n');
 }

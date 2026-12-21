@@ -1,10 +1,14 @@
 import { Button, Modal, Stack } from '@mantine/core';
 import { IconCar, IconChevronDown, IconClipboardList, IconCopy, IconFileTypePdf, IconLink, IconRefresh, IconShare } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 import { carOf, cleanUnits, compareDiags, diagCar, diagTime, dtcState, dtcText, mileageKm, mileageOf, statusWords, unitsWithCodes } from '../../domain/scanDiag';
 import type { ScanDiag, ScanDtc } from '../../domain/types';
+import { DTC_SURE, type DtcExplain } from '../../domain/dtcAi';
+import { explainDiag, knownExplains, rowKey } from '../../services/dtcAi';
+import { aiOn } from '../../services/ai';
+import { AiMark } from '../ai/Ai';
 import { openPdf } from '../../services/documents';
 import { getScannerPrefs, linkDiag, loadDiag, scanDiagPdf, settleScanDiags, takeMileageByHand, undoLink } from '../../services/scanDiags';
 import { syncNow } from '../../services/sync/engine';
@@ -38,6 +42,7 @@ export function DiagnosticPage() {
   const prefs = useCalmQuery(['settings'], () => getScannerPrefs(), [], 600);
   const [pickJob, setPickJob] = useState(false);
   const [cleanOpen, setCleanOpen] = useState(false);
+  const ai = useDtcExplains(data ? data.row.d : undefined);
   if (data === undefined) return <PageSkeleton />;
   if (!data) return <EmptyState title={t('err.notFound')} />;
   const { row, others, carJobs } = data;
@@ -58,7 +63,7 @@ export function DiagnosticPage() {
   };
   const share = async () => {
     const pdf = await scanDiagPdf(d.id);
-    const text = dtcText(d);
+    const text = dtcText(d, (x) => ai.of(x)?.title);
     const nv = navigator as Navigator & { canShare?: (x: ShareData) => boolean };
     const file = pdf ? new File([pdf.blob], pdf.filename, { type: 'application/pdf' }) : undefined;
     if (file && nv.canShare?.({ files: [file], text })) await navigator.share({ files: [file], text }).catch(() => undefined);
@@ -96,6 +101,12 @@ export function DiagnosticPage() {
         )}
         <div className="scan-head-pills">
           <CodesPill n={d.dtcs.length} />
+          {ai.urgent > 0 && (
+            <span className="job-mini-step tnum" style={{ '--c': 'var(--mantine-color-red-6)' } as React.CSSProperties} data-scan-urgent={ai.urgent}>
+              <AiMark size={14} />
+              {t('scan.ai.urgentN', { count: ai.urgent })}
+            </span>
+          )}
           <span className="scan-head-note">{d.dtcs.length ? t('scan.inUnits', { n: units.length, of: d.systems.length }) : t('scan.unitsChecked', { count: d.systems.length })}</span>
         </div>
       </div>
@@ -138,7 +149,7 @@ export function DiagnosticPage() {
     <div className="line-tools" data-scan-actions>
       <ToolTile icon={IconFileTypePdf} label={t('scan.pdf')} data-scan-pdf onClick={() => void scanDiagPdf(d.id).then((f) => f && openPdf(f))} />
       <ToolTile icon={IconShare} label={t('scan.share')} data-scan-share onClick={() => void share()} />
-      <ToolTile icon={IconCopy} label={t('scan.copyShort')} aria={t('scan.copyDtc')} data-scan-copy-dtc onClick={() => void copyText(dtcText(d)).then(() => toast('scan.copied'))} />
+      <ToolTile icon={IconCopy} label={t('scan.copyShort')} aria={t('scan.copyDtc')} data-scan-copy-dtc onClick={() => void copyText(dtcText(d, (x) => ai.of(x)?.title)).then(() => toast('scan.copied'))} />
       {row.car && main.key !== 'link' ? (
         <ToolTile icon={IconLink} label={t('scan.linkShort')} data-scan-link onClick={() => setPickJob(true)} />
       ) : (
@@ -152,7 +163,7 @@ export function DiagnosticPage() {
       {units.map((u, i) => (
         <RowGroup key={u.unit ? `${u.unit.id}` : `?${i}`} title={<UnitTitle name={u.unit ? u.unit.name ?? u.unit.nameId ?? `#${u.unit.id}` : t('scan.unknownSystem')} n={u.codes.length} />} mt={i ? 'md' : 0}>
           {u.codes.map((x) => (
-            <CodeRow key={`${x.id}`} x={x} sys={!u.unit} />
+            <CodeRow key={`${x.id}`} x={x} sys={!u.unit} explain={ai.of(x)} asking={ai.asking} />
           ))}
         </RowGroup>
       ))}
@@ -209,7 +220,7 @@ export function DiagnosticPage() {
           </button>
         ))}
       </RowGroup>
-      <Compare d={d} others={others} />
+      <Compare d={d} others={others} titleOf={(x) => ai.of(x)?.title} />
     </>
   );
 
@@ -271,8 +282,9 @@ function UnitTitle({ name, n }: { name: string; n: number }) {
 }
 
 /** A code: the code and its state on one line, LAUNCH's words under it; a status the app cannot read — its words, quieter. */
-function CodeRow({ x, sys, plain, note }: { x: ScanDtc; sys?: boolean; plain?: boolean; note?: string }) {
+function CodeRow({ x, sys, plain, note, explain, asking, brief }: { x: ScanDtc; sys?: boolean; plain?: boolean; note?: string; explain?: DtcExplain; asking?: boolean; brief?: string }) {
   const { t } = useTranslation();
+  const [more, setMore] = useState(false);
   // LAUNCH's own status words — only when the app cannot say them as a state («Not Run…», a code of its own)
   const words = note ?? (dtcState(x.status) === 'unknown' ? statusWords(x.status) : '');
   return (
@@ -283,12 +295,60 @@ function CodeRow({ x, sys, plain, note }: { x: ScanDtc; sys?: boolean; plain?: b
       </div>
       <div className="scan-code-text">{(x.description ?? '').trim() || t('scan.noDescription')}</div>
       {(words || sys) && <div className="scan-code-raw">{[words, sys ? `SystemID ${x.systemId}` : ''].filter(Boolean).join(' · ')}</div>}
+      {brief && (
+        <div className="scan-ai-brief">
+          <AiMark size={14} />
+          <span>{brief}</span>
+        </div>
+      )}
+      {explain ? (
+        <div className="scan-ai" data-scan-ai={x.code ?? ''}>
+          <div className="scan-ai-head">
+            <AiMark size={18} label={t('scan.ai.mark')} />
+            <span className="scan-ai-title">{explain.title}</span>
+          </div>
+          {explain.meaning && <div className="scan-ai-text">{explain.meaning}</div>}
+          <div className="scan-ai-foot">
+            <span className="job-mini-step scan-state" style={{ '--c': `var(--mantine-color-${SEV_TONE[explain.severity]}-6)` } as React.CSSProperties} data-scan-severity={explain.severity}>
+              {t(`scan.ai.sev.${explain.severity}`)}
+            </span>
+            {explain.sure < DTC_SURE && <span className="scan-warn scan-ai-unsure">{t('scan.ai.unsure')}</span>}
+            {(explain.causes.length > 0 || explain.check) && (
+              <button type="button" className="scan-ai-more" aria-expanded={more} data-scan-ai-more onClick={() => setMore((v) => !v)}>
+                {t('scan.ai.causes')}
+                <IconChevronDown size={15} className="scan-fold" data-open={more || undefined} aria-hidden />
+              </button>
+            )}
+          </div>
+          <Fold open={more}>
+            <div className="scan-ai-detail">
+              {explain.causes.length > 0 && (
+                <ol className="scan-ai-causes">
+                  {explain.causes.map((c, i) => (
+                    <li key={i}>{c}</li>
+                  ))}
+                </ol>
+              )}
+              {explain.check && (
+                <div className="scan-ai-check">
+                  <span className="scan-ai-label">{t('scan.ai.check')}</span> {explain.check}
+                </div>
+              )}
+            </div>
+          </Fold>
+        </div>
+      ) : asking ? (
+        <div className="scan-ai scan-ai-wait" data-scan-ai-wait>
+          <AiMark size={18} busy />
+          <span>{t('scan.ai.working')}</span>
+        </div>
+      ) : null}
     </div>
   );
 }
 
 /** Before → after: the earlier session to set it against (the nearest by default), the five groups — empty ones only counted. */
-function Compare({ d, others }: { d: ScanDiag; others: ScanDiag[] }) {
+function Compare({ d, others, titleOf }: { d: ScanDiag; others: ScanDiag[]; titleOf: (x: ScanDtc) => string | undefined }) {
   const { t } = useTranslation();
   const when = useWhen();
   const earlier = others.filter((o) => diagTime(o) <= diagTime(d));
@@ -328,7 +388,7 @@ function Compare({ d, others }: { d: ScanDiag; others: ScanDiag[] }) {
         .map((g) => (
           <CmpGroup key={g.key} title={`${t(`scan.cmp.${g.key}`)} · ${count(g)}`}>
             {g.codes.map((x, i) => (
-              <CodeRow key={`c${i}`} x={x} plain note={g.changed ? `${statusWords(g.changed[i].before.status) || '—'} → ${statusWords(g.changed[i].after.status) || '—'}` : undefined} />
+              <CodeRow key={`c${i}`} x={x} plain brief={titleOf(x)} note={g.changed ? `${statusWords(g.changed[i].before.status) || '—'} → ${statusWords(g.changed[i].after.status) || '—'}` : undefined} />
             ))}
             {g.units?.map((u) => <FormRow key={u} label={u} />)}
           </CmpGroup>
@@ -358,4 +418,35 @@ function CmpGroup({ title, children }: { title: string; children: React.ReactNod
       )}
     </RowGroup>
   );
+}
+
+const SEV_TONE = { high: 'red', medium: 'orange', low: 'gray' } as const;
+
+/**
+ * v1.104: the codes of the session on the screen explained by the garage's AI — asked when it is opened (never before, never for the
+ * list): what this device knows at once, the rest after one question.
+ */
+function useDtcExplains(d: ScanDiag | undefined) {
+  const { i18n } = useTranslation();
+  const lang = i18n.language === 'en' ? 'en' : 'ru';
+  const [got, setGot] = useState<Map<string, DtcExplain>>(new Map());
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    if (!d || !d.dtcs.length) return;
+    let alive = true;
+    setGot(knownExplains(d, lang));
+    if (!aiOn()) return;
+    setAsking(true);
+    explainDiag(d, lang)
+      .then((r) => alive && setGot(r.got))
+      .catch(() => undefined)
+      .finally(() => alive && setAsking(false));
+    return () => {
+      alive = false;
+    };
+    // the same session (its id and its contents) is asked once
+  }, [d?.id, d?.hash, lang]);
+  const of = (x: ScanDtc) => got.get(rowKey(x.code, x.description));
+  const urgent = d ? d.dtcs.filter((x) => of(x)?.severity === 'high').length : 0;
+  return { of, asking, urgent };
 }

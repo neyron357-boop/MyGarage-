@@ -41,7 +41,7 @@ import { tFor } from '../i18n';
  * определения VIN.»): not to come back without his word.
  */
 
-export type AiPath = 'vin' | 'part-name' | 'follow' | 'detail' | 'receipt' | 'labour' | 'labour-price' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'complaint' | 'vin-photo' | 'plate' | 'dictate' | 'my-reply' | 'todo' | 'warranty' | 'heard' | 'zam' | 'shelf' | 'group-photos';
+export type AiPath = 'vin' | 'part-name' | 'follow' | 'detail' | 'receipt' | 'labour' | 'labour-price' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'complaint' | 'vin-photo' | 'plate' | 'dictate' | 'my-reply' | 'todo' | 'warranty' | 'heard' | 'zam' | 'shelf' | 'group-photos' | 'dtc';
 type Transport = (path: AiPath, body: unknown) => Promise<unknown>;
 let transport: Transport | undefined;
 /** The server's part played by a test (and by the browser scenario). */

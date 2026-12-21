@@ -853,6 +853,18 @@ export const ru = {
     noDescription: 'Без описания',
     more: 'Ещё {{n}}',
     less: 'Свернуть',
+    ai: {
+      mark: 'Расшифровка ИИ мастерской',
+      working: 'ИИ расшифровывает…',
+      urgentN_one: '{{count}} срочная',
+      urgentN_few: '{{count}} срочные',
+      urgentN_many: '{{count}} срочных',
+      urgentN_other: '{{count}} срочные',
+      sev: { high: 'Срочно', medium: 'Скоро', low: 'Может подождать' },
+      unsure: 'ИИ не уверен',
+      causes: 'Причины и проверка',
+      check: 'Проверить:',
+    },
     newsJob: 'Заказ №{{no}}',
   },
   docs: {
