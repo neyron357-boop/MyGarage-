@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import type { ScanDiag } from '../domain/types';
 import { checkIn } from './orders';
-import { linkDiag, loadDiag, loadDiags, saveScannerPrefs, scanDiagPdf, settleScanDiags, undoLink } from './scanDiags';
+import { jobDiags, linkDiag, loadDiag, loadDiags, loadScanner, saveScannerPrefs, scanDiagPdf, settleScanDiags, undoLink } from './scanDiags';
 import { ensureSeed } from './seed';
 
 /*
@@ -95,5 +95,17 @@ describe('v1.102: scanner diagnostics', () => {
     const f = await scanDiagPdf(d.id);
     const text = await pdfText(f!.blob);
     for (const w of ['Fault codes', 'Units checked', VIN, 'NISSAN', 'Engine', 'P0300', 'Misfire', 'CRNT', 'ABS', 'no codes', 'Unknown system', 'U0100', '120500']) expect(text).toContain(w);
+  }, 30_000);
+
+  it('v1.103: a job’s sessions newest first; the scanner heard last', async () => {
+    const order = await checkIn({ plate: { emirate: 'DXB', code: 'K', number: '32345' }, make: 'Nissan', model: 'Altima', name: 'Scan Test', phone: '050 111 2255', docLanguage: 'en', complaint: '', arrivedNow: true, vin: VIN });
+    const a = diag({ startedAt: new Date(now.getTime() - 3_600_000).toISOString() });
+    const b = diag();
+    await db.scanDiags.bulkPut([a, b]);
+    await settleScanDiags();
+    expect(await jobDiags(order.id)).toEqual([b.id, a.id]);
+    expect(await jobDiags('')).toEqual([]);
+    await db.scanners.bulkPut([{ id: 'x', lastSeenAt: '2026-12-01T10:00:00Z' }, { id: 'y', lastSeenAt: '2026-12-02T10:00:00Z' }]);
+    expect((await loadScanner())?.id).toBe('y');
   });
 });

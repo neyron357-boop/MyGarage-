@@ -2,7 +2,7 @@ import Dexie from 'dexie';
 import { db } from '../db/db';
 import { nowIso } from '../domain/dates';
 import { DEFAULT_SCANNER, diagTime, diagTitle, isHistory, mileageKm, mileageOf, planLink, scannerOf } from '../domain/scanDiag';
-import type { Order, ScanDiag, ScanLink, ScannerPrefs, Vehicle } from '../domain/types';
+import type { Order, ScanDiag, ScanLink, ScannerPrefs, ScannerState, Vehicle } from '../domain/types';
 import { tFor } from '../i18n';
 import i18n from '../i18n';
 import { claimOnce } from './claim';
@@ -168,4 +168,18 @@ export async function scanDiagPdf(id: string): Promise<{ blob: Blob; filename: s
   const [settings, prefs] = await Promise.all([getSettings(), getScannerPrefs()]);
   const { renderScanDiag } = await import('../pdf/scanDiag');
   return { blob: await renderScanDiag(d, settings, prefs.unit), filename: `Diagnostic ${d.vin ?? d.vid} ${(d.startedRaw ?? '').slice(0, 10)}.pdf` };
+}
+
+/** The scanner heard last (the newest heartbeat or batch). */
+export async function loadScanner(): Promise<ScannerState | undefined> {
+  const all = await db.scanners.toArray();
+  return all.sort((a, b) => (b.lastSeenAt ?? '').localeCompare(a.lastSeenAt ?? ''))[0];
+}
+
+/** The sessions linked to a job, newest first (their ids). */
+export async function jobDiags(orderId: string): Promise<string[]> {
+  if (!orderId) return [];
+  const links = await db.scanLinks.where('orderId').equals(orderId).toArray();
+  const diags = (await db.scanDiags.bulkGet(links.map((l) => l.id))).filter(Boolean) as ScanDiag[];
+  return diags.sort((a, b) => diagTime(b) - diagTime(a)).map((d) => d.id);
 }

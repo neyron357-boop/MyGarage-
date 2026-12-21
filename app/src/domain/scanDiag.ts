@@ -1,3 +1,5 @@
+import { canonicalMake, canonicalModel, CAR_CATALOG } from './carCatalog';
+import { dubaiDate } from './dates';
 import type { ScanDiag, ScanDtc, ScanSystem, ScannerPrefs } from './types';
 
 /*
@@ -210,3 +212,64 @@ export function dtcText(d: ScanDiag): string {
   }
   return lines.join('\n');
 }
+
+/* ---------- How a session is shown (v1.103, the module's design) ---------- */
+
+const title = (w: string) => w.replace(/[A-Za-z][A-Za-z']*/g, (x) => (x.length <= 3 && x === x.toUpperCase() && /[A-Z]{2}/.test(x) ? x : x[0].toUpperCase() + x.slice(1).toLowerCase()));
+
+/** LAUNCH writes "NISSAN" and "ALTIMA sedan", "NEW RANGE ROVER(L405)": the garage's catalogue names when it knows them, else tidy words. */
+export function diagCar(d: ScanDiag): { make: string; model: string; name: string; year?: string } {
+  const c = carOf(d);
+  const make = canonicalMake(c.make) || title(c.make);
+  const raw = c.model.replace(/\(.*?\)/g, ' ').split('/')[0].replace(/\s+/g, ' ').trim();
+  let model = '';
+  if (make && CAR_CATALOG[make]) {
+    const words = raw.split(' ');
+    for (let n = words.length; n > 0 && !model; n--) {
+      const tryIt = words.slice(0, n).join(' ');
+      const m = canonicalModel(make, tryIt);
+      if (m && m !== tryIt.trim()) model = m;
+      else if (CAR_CATALOG[make].some((x) => x.toLowerCase() === tryIt.toLowerCase())) model = CAR_CATALOG[make].find((x) => x.toLowerCase() === tryIt.toLowerCase())!;
+    }
+    // "NEW RANGE ROVER" → "Range Rover": the catalogue's name inside LAUNCH's words
+    if (!model) model = CAR_CATALOG[make].filter((x) => x.length > 2 && ` ${raw.toLowerCase()} `.includes(` ${x.toLowerCase()} `)).sort((a, b) => b.length - a.length)[0] ?? '';
+  }
+  if (!model) model = title(raw);
+  const year = c.year.kind === 'unknown' ? undefined : c.year.kind === 'range' ? `${c.year.from}–${c.year.to}` : c.year.kind === 'from' ? `${c.year.from}+` : String(c.year.from);
+  return { make, model, name: [make, model].filter(Boolean).join(' ') || '—', year };
+}
+
+/** The Dubai day of a session (its time, else when it came). */
+export const diagDay = (d: ScanDiag): string => dubaiDate(new Date(diagTime(d) || Date.now()).toISOString());
+
+/** The units with codes, as LAUNCH listed them; codes of a unit not in the session last. */
+export function unitsWithCodes(d: ScanDiag): { unit?: ScanSystem; codes: ScanDtc[] }[] {
+  const by = new Map<number | null, ScanDtc[]>();
+  for (const x of d.dtcs) if (!x.unknownSystem) by.set(x.systemId, [...(by.get(x.systemId) ?? []), x]);
+  const out: { unit?: ScanSystem; codes: ScanDtc[] }[] = d.systems.filter((s) => by.has(s.id)).map((s) => ({ unit: s, codes: by.get(s.id)! }));
+  const unknown = d.dtcs.filter((x) => x.unknownSystem);
+  if (unknown.length) out.push({ codes: unknown });
+  return out;
+}
+
+export const cleanUnits = (d: ScanDiag): ScanSystem[] => {
+  const withCodes = new Set(d.dtcs.filter((x) => !x.unknownSystem).map((x) => x.systemId));
+  return d.systems.filter((s) => !withCodes.has(s.id));
+};
+
+/** A status as words, without LAUNCH's "0" and its line breaks. */
+export const statusWords = (raw?: string | null): string => {
+  const t = (raw ?? '').trim();
+  return t === '0' ? '' : t.replace(/\s*\n\s*/g, ' · ');
+};
+
+/** How serious a state looks: red — on now, orange — may come back, grey — stored or unsaid. */
+export const STATE_TONE: Record<DtcState, 'red' | 'orange' | 'gray'> = {
+  active: 'red',
+  permanent: 'red',
+  pending: 'orange',
+  intermittent: 'orange',
+  stored: 'gray',
+  history: 'gray',
+  unknown: 'gray',
+};

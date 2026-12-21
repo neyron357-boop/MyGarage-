@@ -4271,3 +4271,221 @@ html.desk [data-job-money] .list-row[data-below] > .row-below {
 .doc-state[data-state='over'] {
   color: var(--mantine-color-red-light-color);
 }
+
+/* ================= 24. The LAUNCH scanner's diagnostics (v1.103) =================
+   The board's row and pill (DESIGN.md: one row, one pill), the job's car row on top of a session, the codes as the lines of a
+   group, the iPhone's Settings rows for the car's facts. Colour only for meaning: red — codes on, orange — may come back,
+   green — none or gone, grey — stored or unsaid. */
+html.phone-shell[data-mantine-color-scheme='light'] .screen:has(.scan-days) {
+  --app-canvas: #ffffff;
+}
+.scan-day-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 18px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-label-2);
+  letter-spacing: -0.01em;
+}
+.scan-days > section:first-child .scan-day-head {
+  padding-top: 6px;
+}
+.scan-row .job-mini-body[data-three] .scan-time {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--app-label-2);
+}
+.scan-vin {
+  font-family: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+.scan-warn {
+  color: var(--mantine-color-orange-light-color);
+}
+.scan-scanner {
+  color: var(--app-label-2);
+}
+.scan-scanner[data-on] {
+  color: var(--mantine-color-green-light-color);
+}
+
+/* A session's head: the job's car row, a little larger — the model's photo, the name, the year, the VIN to copy, the codes. */
+.scan-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.scan-head .job-mini-pic.scan-head-pic {
+  flex: none;
+  width: 112px;
+  height: 76px;
+}
+.scan-head-pic > .car-thumb {
+  border-radius: 12px;
+}
+.scan-head-body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.scan-head-name {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+.scan-head-sub,
+.scan-head-note {
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+.scan-vin-btn {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--app-label);
+  cursor: pointer;
+}
+.scan-vin-btn svg {
+  color: var(--app-label-2);
+}
+.scan-head-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* The codes of a unit: the code and its state on top, LAUNCH's words under it. */
+.scan-unit-title {
+  display: inline-flex;
+  gap: 6px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+.scan-unit-title .count {
+  color: var(--app-label-2);
+  font-weight: 500;
+}
+.scan-code {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 10px 16px;
+}
+.scan-code + .scan-code::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 0;
+  border-top: 0.5px solid var(--app-hairline);
+}
+.scan-code-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.scan-code-id {
+  font-family: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.scan-code-text {
+  font-size: 15px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.scan-code-raw {
+  font-size: 13px;
+  color: var(--app-label-2);
+  overflow-wrap: anywhere;
+}
+:is(.scan-head, .scan-code, .scan-cmp-sum, .scan-prev, td) .job-mini-step {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  white-space: nowrap;
+}
+.job-mini-step.scan-state {
+  height: 20px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+/* Units without codes: one row that opens. */
+button.ios-row.scan-clean,
+button.ios-row.scan-prev {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.scan-clean-words {
+  flex: 1;
+  font-size: 17px;
+}
+.scan-fold {
+  color: var(--app-label-3, #c7c7cc);
+  transition: transform var(--dur-2) var(--ease-ios);
+}
+.scan-fold[data-open] {
+  transform: rotate(180deg);
+}
+button.ios-row.scan-prev {
+  justify-content: space-between;
+}
+.scan-prev-when {
+  font-size: 17px;
+}
+
+/* Before → after: the five groups counted in pills, the empty ones quiet. */
+.scan-cmp-range,
+.scan-cmp-note {
+  font-size: 13px;
+  color: var(--app-label-2);
+  margin-top: 8px;
+}
+.scan-cmp-sum {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.scan-cmp-sum .job-mini-step[data-empty] {
+  opacity: 0.45;
+}
+
+/* A PC: the car, its job and its facts on the left, the codes and the comparison on the right; the table's car in its weight. */
+html.desk .scan-cell-car {
+  font-weight: 600;
+}
+html.desk .scan-split .scan-head .job-mini-pic.scan-head-pic {
+  width: 132px;
+  height: 90px;
+}
+button.ios-row.scan-more {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--app-label);
+  cursor: pointer;
+}

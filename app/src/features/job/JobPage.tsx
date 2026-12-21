@@ -36,6 +36,7 @@ import { IconArchive,
   IconLockOpen,
   IconTag,
   IconEngine,
+  IconStethoscope,
   IconFileDollar,
   IconFileInvoice,
   IconFileTypePdf,
@@ -73,6 +74,7 @@ import { Children, memo, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
+import { jobDiags } from '../../services/scanDiags';
 import type { TFunction } from 'i18next';
 import { mechanicsOf } from '../../domain/crew';
 import { jobCrew } from '../../services/payroll';
@@ -280,6 +282,7 @@ const TILE_COLOR: Record<string, string> = {
   driver: 'violet',
   docs: 'yellow',
   scanner: 'cyan',
+  diag: 'red',
   due: 'yellow',
   day: 'indigo',
   remind: 'cobalt',
@@ -1393,6 +1396,8 @@ export function JobPage() {
   // v1.25: the staff who work on the cars (a washer, a manager are staff, not a job's mechanics) — and whoever is on it.
   const crewIds = b ? mechanicsOf(b.order).join(',') : '';
   const mechanics = useScreenLiveQuery(() => jobCrew(crewIds ? crewIds.split(',') : []), [crewIds]) ?? [];
+  // v1.103: the LAUNCH scanner's sessions linked to this job — the newest first (a tile of «…» opens it).
+  const scans = useScreenLiveQuery(() => jobDiags(id ?? ''), [id]);
   const [sheet, setSheet] = useState<{ kind: LineKind; item?: OrderItem } | null>(null);
   const sheetKind = lineKindOf;
   // What a line's row asks of the screen at a tap (v1.65, `JobLine`).
@@ -2045,6 +2050,8 @@ export function JobPage() {
   tiles.push({ key: 'driver', icon: IconSteeringWheel, onClick: () => setDriverOpen(true) });
   // v1.101 (note №99: «модуль документы клиента… пассинг или страховку»): the customer's documents, this car's first.
   tiles.push({ key: 'docs', icon: IconFolder, onClick: openDocs });
+  // v1.103: the scanner's diagnostic of this visit — the newest; several — the list of this job's.
+  if (scans?.length) tiles.push({ key: 'diag', icon: IconStethoscope, onClick: () => navigate(`/diagnostics/${scans[0]}`) });
   if (open) tiles.push({ key: 'scanner', icon: IconEngine, onClick: obd.pick });
   // When the car was promised: rarely needed (the user's call, v0.17.3) — a tile here; once set, its chip on the card.
   if (open && phase !== 'booked') tiles.push({ key: 'due', icon: IconClock, onClick: () => setDueOpen(true) });

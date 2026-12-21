@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareDiags, dtcState, exactYear, isHistory, mileageKm, mileageOf, normalVin, planLink, scannerOf, yearOf } from './scanDiag';
+import { cleanUnits, compareDiags, diagCar, dtcState, exactYear, isHistory, mileageKm, mileageOf, normalVin, planLink, scannerOf, statusWords, unitsWithCodes, yearOf } from './scanDiag';
 import type { ScanDiag } from './types';
 
 // Made-up sessions shaped like LAUNCH's own (the real databases never enter the repo).
@@ -78,5 +78,16 @@ describe('scanner diagnostics', () => {
     expect(isHistory(old)).toBe(true);
     expect(planLink(old, cars, [{ id: 'o1', vehicleId: 'v1' }], prefs)).toEqual({ kind: 'car', vehicleId: 'v1' });
     expect(scannerOf().autoJob).toBe(false);
+  });
+
+  it('v1.103: the car in the catalogue’s words, the units with codes first, LAUNCH’s "0" not a status', () => {
+    expect(diagCar(diag({ vehicle: { make: 'NISSAN', model: 'ALTIMA sedan', year: '2010' } }))).toMatchObject({ make: 'Nissan', model: 'Altima', name: 'Nissan Altima', year: '2010' });
+    expect(diagCar(diag({ vehicle: { make: 'LANDROVER', model: 'NEW RANGE ROVER(L405)', year: '2016' } })).name).toBe('Land Rover Range Rover');
+    expect(diagCar(diag({ vehicle: { make: 'TOYOTA', model: '', year: '2018 - 2020' } }))).toMatchObject({ name: 'Toyota', year: '2018–2020' });
+    const d = diag({ dtcs: [{ id: 1, systemId: 11, code: 'C1104', status: '' }, { id: 2, systemId: 99, code: 'U0100', status: '0', unknownSystem: true }] });
+    expect(unitsWithCodes(d).map((u) => u.unit?.name ?? '?')).toEqual(['ABS', '?']);
+    expect(cleanUnits(d).map((s) => s.name)).toEqual(['Engine']);
+    expect(statusWords('0')).toBe('');
+    expect(statusWords('Not Run Since\nDTC Cleared')).toBe('Not Run Since · DTC Cleared');
   });
 });
