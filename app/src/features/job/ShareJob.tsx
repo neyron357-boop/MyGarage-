@@ -24,7 +24,7 @@ export function ShareJobButton({ b }: { b: OrderBundle }) {
   const lang = useLang();
   const [photo, setPhoto] = useState<File>();
   // The car's main photo, as the card above shows it (a new one taken here comes in too).
-  const cover = useScreenLiveQuery(async () => ({ id: await coverOf(b.vehicle.id) }), [b.vehicle.id])?.id;
+  const cover = useScreenLiveQuery(async () => ({ id: await coverOf(b.vehicle.id, b.order) }), [b.vehicle.id, b.order.id])?.id;
   const name = [b.vehicle.make, b.vehicle.model, formatPlate(b.vehicle.plate)].filter(Boolean).join(' ');
   useEffect(() => {
     let alive = true;

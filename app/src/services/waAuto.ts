@@ -20,7 +20,9 @@ import { askToSend, forgetAsks, waAsks, type WaAsk } from './waConfirm';
 import { blobBase64, queueWa, takeBackWa, type OutItem, type OutPart } from './waOutbox';
 import { forgetMark, holdMarks, setMarkWriter } from './waSentMarks';
 import { waStore } from './whatsapp';
+import { catSettled } from './expenseCats';
 import { remakeParts } from './waRemake';
+import { partsOfWay, withWords } from '../domain/docMessage';
 
 /*
  * What the garage's WhatsApp says by itself (v0.79, the rules — domain/waAuto.ts): what happens here (a job in, the
@@ -69,10 +71,10 @@ const lineFaces = (items: OrderItem[], lang: 'en' | 'ru'): LineFace[] =>
     .map((i) => ({ title: itemTitle(i, lang), qty: i.kind === 'part' ? i.qty : undefined }));
 
 /** The car's photos, its main one first: those the car has of its own sides. */
-async function carPhotos(vehicleId: string, n: number): Promise<string[]> {
+async function carPhotos(vehicleId: string, n: number, order: Order): Promise<string[]> {
   if (n <= 0) return [];
-  const cover = await coverOf(vehicleId);
-  const all = (await db.media.where('ownerId').equals(vehicleId).toArray()).filter((m: Media) => m.ownerType === 'vehicle' && (m.slot === 'cover' || COVER_SLOTS.includes(m.slot ?? '')));
+  const cover = await coverOf(vehicleId, order);
+  const all = (await db.media.where('ownerId').equals(vehicleId).toArray()).filter((m: Media) => m.ownerType === 'vehicle' && COVER_SLOTS.includes(m.slot ?? ''));
   const ids = [cover, ...all.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((m) => m.id)].filter((x): x is string => !!x);
   return [...new Set(ids)].slice(0, n);
 }
@@ -95,7 +97,7 @@ async function remember(orderId: string, entry: NonNullable<Order['waSent']>[num
 export async function sendAsked(asks: WaAsk[]): Promise<{ key: string; state: string }[]> {
   if (!asks.length) return [];
   // A file kept without its bytes — made again; one that cannot be — the message waits (Е14).
-  const items = await Promise.all(asks.map(async (a) => ({ ...a.item, parts: await remakeParts(a.item.parts) })));
+  const items = await Promise.all(asks.map(async (a) => ({ ...a.item, parts: await remakeParts(partsOfWay(a.item.parts, a.way)) })));
   if (items.some((it) => it.parts.some((p) => p.lost))) throw new AppError('wa.err.fileLost');
   const states = await queueWa(items, { confirmed: true });
   forgetAsks(asks.map((a) => a.id));
@@ -174,7 +176,7 @@ export async function sendWorkReport(orderId: string, trigger: WorkTrigger = 'ma
   const staff = await db.employees.toArray();
   const mechanics = [...new Set([...mechanicsOf(order), ...live.map((i) => i.employeeId).filter((x): x is string => !!x)])].map((id) => staff.find((e) => e.id === id)?.name).filter((x): x is string => !!x);
   const text = workText({ car, number: order.number, complaint: order.complaint, lines: lineFaces(live, s.work.lang), mechanics, trigger }, s.work.lang, s.work);
-  const photo = vehicle ? await coverOf(vehicle.id) : undefined;
+  const photo = vehicle ? await coverOf(vehicle.id, order) : undefined;
   const key = trigger === 'manual' ? `work:hand:${orderId}:${uid().slice(0, 8)}` : `work:${trigger}:${orderId}${lines ? `:${hashOf(lines.map((i) => i.id))}` : ''}`;
   const [r] = await queueWa([{ key, chat: to.chat, parts: withPhotos(text, photo ? [photo] : []), title: `#${order.number} · ${to.name}`, note: { orderId, kind: 'work', trigger, ...(lines && trigger !== 'manual' ? { items: lines.map((i) => i.id) } : {}) } }], { auto: trigger !== 'manual' });
   if (r.state === 'sent' && trigger !== 'manual') return false;
@@ -208,10 +210,12 @@ export async function sendClientReport(orderId: string, auto = false): Promise<b
   const agreed = items.filter((i) => i.approvalState === 'approved' && i.kind !== 'discount');
   const lines = agreed.length ? agreed : liveLines(items);
   const text = clientText({ car, day: dubaiDate(order.arrivedAt ?? order.createdAt), number: order.number, driver: order.driver?.name, mileageKm: order.mileageKm, complaint: order.complaint, lines: lineFaces(lines, s.client.lang) }, s.client.lang, s.client);
-  const photos = vehicle ? await carPhotos(vehicle.id, s.client.photos) : [];
+  const photos = vehicle ? await carPhotos(vehicle.id, s.client.photos, order) : [];
   const paper = auto ? [] : await jobPaper(orderId, items);
+  // v1.107 (the owner: «текст был подписью PDF сметы или инвойса»): the words on the paper, the car's photos after it.
+  const parts = paper.length ? withWords(text, [...paper, ...photos.map((media): OutPart => ({ media }))]) : withPhotos(text, photos, text.split('\n').slice(0, 2).join('\n'));
   const key = auto ? `client:done:${orderId}` : `client:hand:${orderId}:${uid().slice(0, 8)}`;
-  const [r] = await queueWa([{ key, chat: to.chat, parts: [...withPhotos(text, photos, text.split('\n').slice(0, 2).join('\n')), ...paper], title: `#${order.number} · ${to.name}`, note: { orderId, kind: 'client', trigger: auto ? 'done' : 'manual' } }], { auto });
+  const [r] = await queueWa([{ key, chat: to.chat, parts, title: `#${order.number} · ${to.name}`, note: { orderId, kind: 'client', trigger: auto ? 'done' : 'manual' } }], { auto });
   if (r.state === 'sent' && auto) return false;
   return true;
 }
@@ -226,7 +230,7 @@ export async function sendWash(orderId: string): Promise<boolean> {
   // The wash is for a car here now (v0.85).
   if (!liveJob(order)) return false;
   const text = washText({ car }, 'en', s.wash);
-  const photo = vehicle ? await coverOf(vehicle.id) : undefined;
+  const photo = vehicle ? await coverOf(vehicle.id, order) : undefined;
   const key = `wash:${orderId}`;
   const [r] = await queueWa([{ key, chat: to.chat, parts: photo ? [{ media: photo, caption: text, fallback: `${text}\n${[car.make, car.model].filter(Boolean).join(' ')}` }] : [{ text: [text, [car.make, car.model].filter(Boolean).join(' ')].filter(Boolean).join('\n') }], title: `#${order.number} · ${to.name}`, note: { orderId, kind: 'wash' } }], { auto: true });
   if (r.state === 'sent') return false;
@@ -238,7 +242,7 @@ export async function sendWash(orderId: string): Promise<boolean> {
 async function toBoss(key: string, event: BossEvent, files: OutPart[] = []): Promise<void> {
   const s = await waAutoSettings();
   if (!s.boss.on || !s.boss.to) return;
-  await queueWa([{ key, chat: s.boss.to.chat, parts: [{ text: bossText(event, s.boss.lang) }, ...files], title: s.boss.to.name }], { auto: true });
+  await queueWa([{ key, chat: s.boss.to.chat, parts: withWords(bossText(event, s.boss.lang), files), title: s.boss.to.name }], { auto: true });
 }
 
 async function pdfPart(make: () => Promise<{ blob: Blob; filename: string }>, remake?: OutPart['remake']): Promise<OutPart[]> {
@@ -256,7 +260,9 @@ async function bossInvoice(inv: Invoice) {
   if (!s.boss.invoice || inv.type === 'credit_note') return;
   const { order, customer, car } = await jobFace(inv.orderId);
   const files = s.boss.pdf ? await pdfPart(() => invoicePdf(inv.id), { kind: 'invoice', id: inv.id }) : [];
-  await toBoss(`boss:invoice:${inv.id}`, { kind: 'invoice', number: inv.number, car, customer: nameOf(customer), total: inv.totalFils, jobNumber: order.number }, files);
+  // Changed in place (v1.107): said as a change — its total before and now — a message of its own.
+  const was = inv.edits?.at(-1)?.was.totalFils;
+  await toBoss(`boss:invoice:${inv.id}${inv.edits?.length ? `:${inv.edits.length}` : ''}`, { kind: 'invoice', number: inv.number, car, customer: nameOf(customer), total: inv.totalFils, jobNumber: order.number, ...(was !== undefined ? { was } : {}) }, files);
 }
 
 async function bossEstimate(v: EstimateVersion) {
@@ -293,7 +299,9 @@ async function bossExpense(list: Expense[]) {
   const parts = list.filter((e) => !e.voidedAt);
   if (!s.boss.expense || !parts.length) return;
   const e = parts[0];
-  const cat = await db.expenseCategories.get(e.categoryId);
+  // v1.107: no category yet — the AI is sorting it: the boss is told the one it gets.
+  if (e.catAi === 'wait') await catSettled(e.id);
+  const cat = await db.expenseCategories.get((await db.expenses.get(e.id))?.categoryId ?? e.categoryId);
   const supplier = e.supplierId ? await db.suppliers.get(e.supplierId) : undefined;
   const order = e.orderId ? await db.orders.get(e.orderId) : undefined;
   const vehicle = order ? await db.vehicles.get(order.vehicleId) : e.vehicleId ? await db.vehicles.get(e.vehicleId) : undefined;
@@ -439,6 +447,7 @@ async function heard(writes: LocalWrite[]) {
   // The boss
   if (s.boss.on && s.boss.to) {
     for (const inv of created('invoices') as unknown as Invoice[]) void bossInvoice(inv).catch(() => undefined);
+    for (const w of writes) if (w.table === 'invoices' && w.kind === 'update' && ((w.obj.edits as unknown[] | undefined)?.length ?? 0) > ((w.was?.edits as unknown[] | undefined)?.length ?? 0)) void bossInvoice(w.obj as unknown as Invoice).catch(() => undefined);
     for (const v of created('versions') as unknown as EstimateVersion[]) void bossEstimate(v).catch(() => undefined);
     for (const p of created('payments') as unknown as Payment[]) void bossPayment(p).catch(() => undefined);
     for (const x of created('incomes') as unknown as Income[]) void bossIncome(x).catch(() => undefined);

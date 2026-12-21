@@ -6,7 +6,7 @@ import { currentDiscount, discountBase, discountGross, grossOf, roundTotals, typ
 import { activeInvoice, paidNet } from '../../domain/invoice';
 import { formatAed } from '../../domain/money';
 import { setDiscount } from '../../services/discount';
-import { discountIssuedInvoice } from '../../services/money';
+import { discountInInvoice, discountIssuedInvoice } from '../../services/money';
 import type { OrderBundle } from '../../services/orders';
 import { ConfirmModal, Money, MoneyInput } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
@@ -21,8 +21,8 @@ const sameSpec = (a: DiscountSpec | null, b: DiscountSpec | null) =>
 
 /**
  * The job's discount: an amount off (with one-tap round totals) or a percentage of the lines. Before
- * the invoice it changes the lines; once the invoice is out it is given with a credit note and a new
- * invoice (an issued invoice never changes).
+ * the invoice it changes the lines; once the invoice is out it is written into it (v1.107: its number and day stay), or — the
+ * accountant's way — given with a credit note and a new invoice.
  */
 export function DiscountSheet({ b, opened, onClose }: { b: OrderBundle; opened: boolean; onClose: () => void }) {
   const { t } = useTranslation();
@@ -72,7 +72,15 @@ export function DiscountSheet({ b, opened, onClose }: { b: OrderBundle; opened: 
       haptic('light');
       onClose();
     }, s ? 'discount.saved' : 'discount.removed');
-  /** After the invoice: a credit note and a new invoice — confirmed first. */
+  /** After the invoice: into it — confirmed first. */
+  const rewrite = async (s: DiscountSpec | null) => {
+    const r = await run(() => discountInInvoice(b.order.id, s), s ? 'discount.saved' : 'discount.removed');
+    if (!r) return false;
+    haptic('success');
+    onClose();
+    return true;
+  };
+  /** The other way: a credit note and a new invoice. */
   const reissue = async (s: DiscountSpec | null) => {
     const r = await run(() => discountIssuedInvoice(b.order.id, s));
     if (!r) return false;
@@ -174,9 +182,15 @@ export function DiscountSheet({ b, opened, onClose }: { b: OrderBundle; opened: 
           onClose={() => setConfirm(false)}
           title={t('discount.confirmTitle')}
           confirmLabel={confirm ? t('discount.apply') : t('discount.applyRemove')}
-          onConfirm={() => reissue(confirm === false ? null : confirm)}
+          onConfirm={() => rewrite(confirm === false ? null : confirm)}
+          secondary={{ label: t('job.amendCredit'), color: 'gray', onClick: () => reissue(confirm === false ? null : confirm) }}
         >
-          <Text size="sm">{t('discount.confirmText', { number: inv.number, amount: formatAed(confirm ? before - discountGross(confirm, before) : before, lang) })}</Text>
+          <Text size="sm">{t('discount.confirmText', { number: inv.number, was: formatAed(inv.totalFils, lang), amount: formatAed(confirm ? before - discountGross(confirm, before) : before, lang) })}</Text>
+          {inv.type === 'tax_invoice' && (
+            <Text size="sm" c="orange.7" mt={6}>
+              {t('job.amendTrn')}
+            </Text>
+          )}
         </ConfirmModal>
       )}
     </>

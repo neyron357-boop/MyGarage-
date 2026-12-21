@@ -205,7 +205,7 @@ async function playServer(page) {
     await shot('phone-04-job-tiles');
     await page.locator('.action-tile', { hasText: 'Группе клиента' }).click();
     const client = (await waitOut('client:hand'))[0];
-    check(client.chat === '120363000000000003@g.us' && !/AED/.test(JSON.stringify(client.parts)), "the visit's report goes to the company's group, no prices");
+    check(client.chat === '120363000000000003@g.us' && !/AED/.test(JSON.stringify(client.parts.map((p) => ({ ...p, data: undefined })))), "the visit's report goes to the company's group, no prices");
 
     // 4b. v0.85: «＋» on the job's screen is this job's actions — a tap, not the app's «Новый заказ».
     await go(`#/orders/${job.id}`, 1200);

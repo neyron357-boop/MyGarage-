@@ -5,7 +5,8 @@ import { formatPhone } from '../../domain/phone';
 import { IconBrandWhatsapp, IconClock, IconFileTypePdf, IconX } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { askToSend, editAsk, forgetAsks, useWaAsks, type WaAsk } from '../../services/waConfirm';
+import { fitsCaption, hasDocWays, isPdfPart, type DocWay } from '../../domain/docMessage';
+import { askToSend, editAsk, forgetAsks, setAskWay, useWaAsks, type WaAsk } from '../../services/waConfirm';
 import { sendAsked, sendAskedAt, unsendAsked } from '../../services/waAuto';
 import type { OutItem, OutPart } from '../../services/waOutbox';
 import { remakeParts } from '../../services/waRemake';
@@ -13,6 +14,7 @@ import { MediaImage, undoToast } from '../../ui/components';
 import { showPdf } from '../../ui/PdfViewer';
 import { haptic } from '../../ui/haptics';
 import { useAction, useErrorText } from '../../ui/hooks';
+import { DocWayChips } from '../../ui/DocWay';
 import { LazySheet } from '../../ui/lazy';
 import { SendLaterSheet } from '../job/SendLater';
 
@@ -179,6 +181,10 @@ function Ask({ ask, busy, small, onSend, onLater, onDrop }: { ask: WaAsk; busy: 
     const parts = item.parts.map((p, k) => (k === i ? { ...p, ...patch } : p));
     editAsk(ask.id, { ...item, parts } satisfies OutItem);
   };
+  // v1.107: a PDF and its words — both (the words as its caption), or one of them.
+  const ways = hasDocWays(item.parts);
+  const way: DocWay = ways ? (ask.way ?? 'both') : 'both';
+  const shown = (p: OutPart) => way === 'both' || (way === 'file' ? isPdfPart(p) : true);
   return (
     <div className="wa-ask" data-wa-ask={item.key}>
       <Group justify="space-between" wrap="nowrap" gap="xs">
@@ -207,8 +213,9 @@ function Ask({ ask, busy, small, onSend, onLater, onDrop }: { ask: WaAsk; busy: 
         </button>
       </Group>
       <Stack gap={8} mt={8}>
+        {ways && <DocWayChips way={way} onWay={(w) => setAskWay(ask.id, w)} />}
         {item.parts.map((p, i) =>
-          p.media ? (
+          !shown(p) ? null : p.media ? (
             <div key={i}>
               <MediaImage id={p.media} card h={160} w="100%" />
               {p.caption !== undefined && <Textarea mt={6} autosize minRows={2} maxRows={8} value={p.caption} onChange={(e) => setPart(i, { caption: e.currentTarget.value, fallback: e.currentTarget.value })} />}
@@ -220,12 +227,18 @@ function Ask({ ask, busy, small, onSend, onLater, onDrop }: { ask: WaAsk; busy: 
             </Text>
           ) : p.data || p.remake ? (
             // A PDF is looked at before it goes (v0.90): a tap — the app's own viewer.
-            <button key={i} type="button" className="wa-ask-file" data-wa-ask-file onClick={() => isPdf(p) && showPdf(p.data ? pdfOf(p) : remakeParts([p]).then(([q]) => (q?.data ? pdfOf(q) : undefined)), p.name?.replace(PDF_EXT, ''))} disabled={!isPdf(p)}>
+            <div key={i}>
+            {!(way === 'text' && isPdf(p)) && (
+            <button type="button" className="wa-ask-file" data-wa-ask-file onClick={() => isPdf(p) && showPdf(p.data ? pdfOf(p) : remakeParts([p]).then(([q]) => (q?.data ? pdfOf(q) : undefined)), p.name?.replace(PDF_EXT, ''))} disabled={!isPdf(p)}>
               <IconFileTypePdf size={20} />
               <Text size="sm" truncate>
                 {p.name || t('wa.confirm.file')}
               </Text>
             </button>
+            )}
+            {/* Its words — under the file, in one message with it (v1.107). */}
+            {way !== 'file' && p.caption !== undefined && <Textarea mt={way === 'text' ? 0 : 6} autosize minRows={2} maxRows={12} value={p.caption} onChange={(e) => setPart(i, { caption: e.currentTarget.value })} error={way === 'both' && !fitsCaption(p.caption) ? t('send.way.long') : undefined} data-wa-ask-caption />}
+            </div>
           ) : p.text !== undefined ? (
             <Textarea key={i} autosize minRows={2} maxRows={12} value={p.text} onChange={(e) => setPart(i, { text: e.currentTarget.value })} />
           ) : null,

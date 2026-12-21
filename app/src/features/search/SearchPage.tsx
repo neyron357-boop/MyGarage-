@@ -96,7 +96,7 @@ function JobRow({ m, onClick, 'data-route': route }: { m: JobMatch<JobHitData>; 
       data-route={route}
       onClick={onClick}
       chevron
-      left={v ? <CarThumb vehicleId={v.id} w={88} h={60} /> : undefined}
+      left={v ? <CarThumb vehicleId={v.id} visit={o} w={88} h={60} /> : undefined}
       // The board's row (Д5): the car 16/600, the plate and the customer under it, what matched, the step.
       title={
         <Text span fz={16} fw={600} lh={1.3}>

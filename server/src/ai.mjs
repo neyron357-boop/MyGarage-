@@ -317,6 +317,15 @@ text — in ${lang === 'ru' ? 'Russian' : 'English'}, one short sentence for the
   // rules do not keep (a brand's country, a warranty, a brand they do not know). The app takes only what the message has.
   detailAuto: (name, car) =>
     `A supplier answered a UAE car garage's request for parts on WhatsApp${car ? ` (the car: ${car})` : ''}. Their message is below. For the part "${name}" only, say what the message says of it — the words about THIS part (a message about several parts says each one's own): kind — "genuine" (original, OEM, the dealer's, "company"), "aftermarket" (copy, duplicate, commercial, a maker other than the car's), "used", or "" when the message does not say; brand — the maker of the part as written (KYB, DENSO, AISIN — not the car's maker, not a kind word such as DUP or ORG), or ""; country — the country of the part or of its brand as said (german → "GERMANY", taiwan → "TAIWAN", japan, china, korea, thailand, usa, turkey, india, italy), or ""; warranty — the months of warranty said (a year — 12), or 0; sure 0..1. Nothing that is not in the message. ${DATA}`,
+  // v1.107 (the owner: «дай ИИ автоматически создавать категории расходов исходя из статистики и описания»): the expenses saved with no
+  // category — into those the garage has, by what it usually puts there, or a new one named here.
+  expenseCats: (cats) =>
+    `Expenses of a small car garage in Dubai, to be sorted by category for its owner's monthly report. The garage's categories, numbered, each with what the garage has put there so far, in its own words:
+${cats.map((c, k) => `${k + 1}. "${c.en}"${c.ru && c.ru !== c.en ? ` / "${c.ru}"` : ''}${c.examples.length ? ` — ${c.examples.join('; ')}` : ' — nothing yet'}`).join('\n')}
+INPUT is the expenses: {i, what (the manager's own words, any language), seller}. For each expense {i, cat, newEn, newRu, sure}:
+- cat: the number of the category the garage itself would put it in — first by what it already keeps there (a car recovered for a customer goes where the garage puts recoveries), then by the category's name — a broad one of the garage's own ("For garage", "For staff") takes everything of its kind, also what was never bought before; 0 only when none of them fits even broadly.
+- newEn, newRu: only with cat 0 — a new category for it, 1 to 3 words, in English and in Russian: a lasting kind of expense such a garage has again and again (e.g. Fuel, Visas and permits, Traffic fines, Delivery, Bank fees, Insurance). The same name for every expense of that kind. Broad enough for the next such expense; never a person, a car, a shop or the single thing bought, never one of the categories above in other words, never "Other" or "Miscellaneous". Else "".
+- sure 0..1: how sure you are the owner would agree. Words that do not say what the money was for (a name, a number, "paid", "for car") — cat 0, no new name, sure 0. ${DATA}`,
   dtc: (car, lang) =>
     `A car garage in the UAE read a car with a LAUNCH X431 scanner${car ? ` — a ${car}` : ''}. Explain each fault code below in ${lang === 'ru' ? 'Russian' : 'English'}, in plain words for the garage's manager (not an engineer): what is wrong, why, what to check. ${DATA}
 Input "codes": {key, code, unit (the control unit that reported it), text (the scanner's own short description)}. The same code means different things on different makes (manufacturer codes such as B26E9, U1000 on a Nissan): read it for THIS make, with the scanner's own text; never invent a meaning the code and its text do not support.
@@ -2942,6 +2951,39 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
           { kind: 'detailAuto', thinking: 'minimal' },
         );
         return value ?? {};
+      });
+    },
+
+    /**
+     * v1.107: expenses saved with no category, sorted — into the garage's own (with what it keeps in each) or a new one named here. The
+     * app checks the answer (domain/expenseCats.ts) and says it with «Отменить». Not kept on the disk: the lists change every time.
+     */
+    async expenseCats({ cats = [], expenses = [] } = {}) {
+      const cut = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+      const list = (Array.isArray(cats) ? cats : []).slice(0, 60).map((c) => ({ en: cut(c?.en, 40), ru: cut(c?.ru, 40), examples: (Array.isArray(c?.examples) ? c.examples : []).slice(0, 8).map((x) => cut(x, 60)).filter(Boolean) })).filter((c) => c.en || c.ru);
+      const what = (Array.isArray(expenses) ? expenses : []).slice(0, 30).map((e, k) => ({ i: k + 1, what: cut(e?.what, 160), seller: cut(e?.seller, 60) }));
+      if (!what.some((e) => e.what || e.seller)) throw httpError(400, 'no expenses');
+      const h = createHash('sha256').update(JSON.stringify([list, what])).digest('hex').slice(0, 32);
+      return briefly(`expcats:${h}`, 'expenseCats', async () => {
+        const { value } = await json(
+          `${P.expenseCats(list)}\nINPUT: ${JSON.stringify(what)}`,
+          {
+            type: 'object',
+            properties: {
+              lines: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: { i: { type: 'integer' }, cat: { type: 'integer' }, newEn: { type: 'string' }, newRu: { type: 'string' }, sure: { type: 'number' } },
+                  required: ['i', 'cat', 'newEn', 'newRu', 'sure'],
+                },
+              },
+            },
+            required: ['lines'],
+          },
+          { kind: 'expenseCats', thinking: 'low', maxOut: 4096 },
+        );
+        return { lines: Array.isArray(value?.lines) ? value.lines.slice(0, 40) : [] };
       });
     },
 

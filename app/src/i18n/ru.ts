@@ -1740,11 +1740,11 @@ export const ru = {
     remove: 'Убрать скидку',
     saved: 'Скидка добавлена',
     removed: 'Скидка убрана',
-    issuedNote: 'Инвойс {{number}} уже выписан и не меняется: на него будет кредит-нота, и сразу выпишется новый инвойс со скидкой. Оплаты сохранятся.',
+    issuedNote: 'Скидка впишется в инвойс {{number}}: номер, дата и оплаты останутся.',
     apply: 'Оформить скидку',
     applyRemove: 'Убрать скидку из инвойса',
     confirmTitle: 'Оформить скидку?',
-    confirmText: 'Будет кредит-нота на {{number}} и новый инвойс на {{amount}}. Отменить это нельзя — только новой кредит-нотой.',
+    confirmText: 'Инвойс {{number}}: было {{was}}, станет {{amount}}. Номер и дата останутся.',
     reissued: 'Готово: кредит-нота {{credit}}, новый инвойс {{invoice}}',
   },
   job: {
@@ -1921,12 +1921,19 @@ export const ru = {
     removeText: 'Строки, которые клиент уже видел, останутся в истории как отменённые.',
     move: 'Переместить',
     amend: 'Изменить',
-    amendTitle: 'Изменить инвойс?',
-    amendText: '{{number}} закроется кредит-нотой. Новый инвойс — кнопкой «Готово».',
+    amendTitle: 'Изменить {{number}}?',
+    amendText: 'Номер и дата останутся. Поменяйте строки и сохраните.',
+    amendCredit: 'Кредит-нота и новый инвойс',
+    amendTrn: 'Клиент с TRN: по правилам VAT нужна кредит-нота',
+    invoiceOpen: '{{number}} открыт для правок',
+    invoiceOpenKept: 'Строки уже изменены — сохраните инвойс',
+    invoiceWas: 'было {{amount}}',
   },
   invoice: {
     moreLines: 'ещё {{n}}',
     confirmTitle: 'Выписать инвойс?',
+    saveTitle: 'Сохранить {{number}}?',
+    save: 'Сохранить инвойс',
     noTrnShort: 'Компания без TRN — будет упрощённый',
     addTrn: 'Добавить TRN',
     issue: 'Выписать инвойс',
@@ -2124,6 +2131,8 @@ export const ru = {
     toThisChat: 'В этот чат: {{chat}} — не номер карточки клиента',
     thisGroup: 'группа',
     more: 'Ещё',
+    // v1.107: файл с текстом (текст — его подпись), только файл, только текст
+    way: { label: 'Что отправить', both: 'Файл и текст', file: 'Файл', text: 'Текст', long: 'Длинный текст — отдельным сообщением' },
     withPhotos: 'Фото и текст · {{n}}',
     logged: 'Отмечено в истории заказа',
     pdfShort: 'PDF файлом',
@@ -2198,7 +2207,12 @@ export const ru = {
     paysJobSwitch: 'Оплата заказа',
     saveJob: 'Оплата №{{n}}',
     savedJob: 'Оплата №{{n}} записана',
-    missing: { amount: 'Введите сумму', customer: 'Выберите, кто платит долг', category: 'Выберите категорию', parts: 'Суммы частей не сходятся', owed: 'Укажите, кому должны', paidTo: 'Укажите, кому отдаёте', over: 'Сверх нормы — напишите причину' },
+    // v1.107: категория сама — по прошлым расходам или ИИ
+    catAuto: 'ИИ сам',
+    catAsBefore: 'как раньше',
+    catWaiting: 'ИИ подбирает категорию',
+    catByAi: 'Категорию выбрал ИИ',
+    missing: { amount: 'Введите сумму', customer: 'Выберите, кто платит долг', category: 'Выберите категорию', catNote: 'Напишите, за что, — категорию выберет ИИ', parts: 'Суммы частей не сходятся', owed: 'Укажите, кому должны', paidTo: 'Укажите, кому отдаёте', over: 'Сверх нормы — напишите причину' },
     saveIn: 'Записать приход',
     saveOut: 'Записать расход',
     forWhat: 'Для какой машины / клиента',
@@ -3652,6 +3666,9 @@ export const ru = {
     emoji: { title: 'Эмодзи', search: 'Найти эмодзи', none: 'Ничего не найдено', recent: 'Недавние', smileys: 'Смайлы', hands: 'Жесты', people: 'Сердца и праздник', cars: 'Машины и ремонт', things: 'Вещи и деньги', symbols: 'Знаки' },
     addFile: { title: 'Прикрепить', doc: 'Документ', media: 'Фото и видео' },
     mention: 'Упомянуть',
+    // v1.107: «@» в словах сообщения
+    atOpen: 'Открыть чат: {{name}}',
+    atMe: 'Вас упомянули',
     moreFiles: 'Добавить файлы',
     alerts: { soundOn: 'Звук новых сообщений', soundOff: 'Без звука новых сообщений', noticeOn: 'Уведомления Windows', noticeOff: 'Без уведомлений Windows', denied: 'Браузер не разрешил уведомления — разрешите их в адресной строке' },
     extraFailed: 'Не вышло',
@@ -4194,6 +4211,7 @@ export const ru = {
     declined: 'Клиент отказался: {{names}}',
     declinedAll: 'Клиент отказался',
     invoice: 'Инвойс {{ref}}',
+    invoiceChanged: 'Инвойс {{ref}} изменён',
     credit: 'Кредит-нота {{ref}}',
     payment: 'Оплата {{sum}}',
     prepayment: 'Предоплата {{sum}}',
@@ -4843,6 +4861,7 @@ export const ru = {
   },
   /** The garage's AI (v0.48): what it did by itself, said once. */
   ai: {
+    byAi: 'Создал ИИ',
     costByAi: 'Закупку поставил ИИ из ответа поставщика',
     offerByAi: 'Прочитал ИИ',
     chatByAi: 'Статус дал ИИ',
@@ -4857,6 +4876,13 @@ export const ru = {
     // v0.89: the make and model seen on the car's photo; the photo and the VIN say different cars.
     carPhoto: 'Машина по фото',
     // v0.90: a customer's request in WhatsApp made a job of «Заявки».
+    // v1.107: расходы без категории — разложил ИИ
+    expenseCatTitle: 'Категория расхода',
+    expenseCatMade: 'Новая категория расходов',
+    expenseCatMany_one: '{{count}} расход',
+    expenseCatMany_few: '{{count}} расхода',
+    expenseCatMany_many: '{{count}} расходов',
+    expenseCatMany_other: '{{count}} расхода',
     requestTitle: 'Заявка из WhatsApp',
     bookingTitle: 'Запись из WhatsApp',
     // v1.78: a job made of a photo the manager picked in a chat (a Mulkiya, a VIN plate).
@@ -4910,11 +4936,12 @@ export const ru = {
   // v1.76: услуги, которые детали приносят сами (развал после рулевых, проточка дисков после колодок, заправка кондиционера).
   follow: {
     section: 'Услуги к деталям',
-    name: { align: 'Развал-схождение', skim: 'Проточка дисков', acGas: 'Заправка кондиционера' },
+    name: { align: 'Развал-схождение', skim: 'Проточка дисков', acGas: 'Заправка кондиционера', machine: 'Machine shop' },
     when: {
       align: 'Тяги, наконечники, рейка, рычаги, шаровые, стойки',
       skim: 'Колодки · за каждый диск',
       acGas: 'Компрессор, конденсер, испаритель, трубки',
+      machine: 'Капремонт двигателя: поршни, вкладыши, прокладки',
     },
     perDisc: '{{price}} · диск',
     byHistory: 'по истории',

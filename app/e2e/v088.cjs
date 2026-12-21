@@ -70,7 +70,7 @@ function photoTaken() {
     await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Steering boot', unitPriceFils: 7000 });
     await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Front wheel bearing', unitPriceFils: 25000 });
     await syncStage(o.id);
-    await setCover(o.vehicleId, new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }));
+    await setCover(o.vehicleId, new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }), o.id);
     return { id: o.id, number: o.number };
   }, photoTaken());
   await page.goto(BASE + `#/orders/${job.id}`);

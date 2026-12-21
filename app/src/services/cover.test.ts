@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
-import { carOwned, coverIndex, coverOf, mulkiyaOf, removeCarPhoto, restoreCarPhoto, setCover, setMulkiya, setVinPhoto, vinPhotoOf } from './cover';
+import { carOwned, coverIndex, coverOf, visitCovers, mulkiyaOf, removeCarPhoto, restoreCarPhoto, setCover, setMulkiya, setVinPhoto, vinPhotoOf } from './cover';
 import { addInspectionPhoto, getOrCreateInspection } from './inspections';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
@@ -28,9 +28,9 @@ describe("the car's main photo", () => {
     expect(await coverOf(o.vehicleId)).toBe(front.id);
 
     // Taken for the car: it wins, and a new one replaces it.
-    const first = await setCover(o.vehicleId, photo(4));
+    const first = await setCover(o.vehicleId, photo(4), o.id);
     expect(await coverOf(o.vehicleId)).toBe(first.id);
-    const second = await setCover(o.vehicleId, photo(5));
+    const second = await setCover(o.vehicleId, photo(5), o.id);
     expect(await coverOf(o.vehicleId)).toBe(second.id);
     expect(await db.media.get(first.id)).toBeUndefined();
     expect(await db.media.get(front.id)).toBeDefined();
@@ -95,5 +95,60 @@ describe("the car's photos, edited in their full-screen view", () => {
     expect((await mulkiyaOf(o.vehicleId)).mulkiya).toBe(own.id);
     await removeCarPhoto(own.id);
     expect((await mulkiyaOf(o.vehicleId)).mulkiya).toBe(act.id);
+  });
+});
+
+describe('each visit keeps its own photo (v1.107: «фото меняется также на предыдущих заказах»)', () => {
+  const HOUR = 3_600_000;
+  const at = (h: number) => new Date(Date.now() + h * HOUR).toISOString();
+  const shown = async (...orders: string[]) => {
+    const list = (await db.orders.bulkGet(orders)).map((o) => o!);
+    const map = await visitCovers(list);
+    return orders.map((id) => map.get(id));
+  };
+
+  it('a photo taken when the car comes again does not change the job before', async () => {
+    const first = await job('71111');
+    const before = await setCover(first.vehicleId, photo(1), first.id);
+    await db.orders.update(first.id, { stage: 'closed', createdAt: at(-72), arrivedAt: at(-72) });
+    const again = await job('71111', first.vehicleId);
+    // The new visit shows the car as it was until it is photographed.
+    expect(await shown(first.id, again.id)).toEqual([before.id, before.id]);
+    const now = await setCover(first.vehicleId, photo(2), again.id);
+    expect(await shown(first.id, again.id)).toEqual([before.id, now.id]);
+    expect(await coverOf(first.vehicleId)).toBe(now.id);
+    // Taken again at this visit: only this visit's goes.
+    const better = await setCover(first.vehicleId, photo(3), again.id);
+    expect(await db.media.get(now.id)).toBeUndefined();
+    expect(await shown(first.id, again.id)).toEqual([before.id, better.id]);
+    // Taken off: the visit shows the car as it was before, the old job its own.
+    await removeCarPhoto(better.id);
+    expect(await shown(first.id, again.id)).toEqual([before.id, before.id]);
+  });
+
+  it('a photo kept before v1.107 is the visit it was taken at; one of an old job is changed on that job only', async () => {
+    const first = await job('72222');
+    await db.orders.update(first.id, { stage: 'closed', createdAt: at(-72), arrivedAt: at(-72) });
+    const old = await setCover(first.vehicleId, photo(1), first.id);
+    await db.media.update(old.id, { visit: undefined, createdAt: at(-71) });
+    const again = await job('72222', first.vehicleId);
+    const now = await setCover(first.vehicleId, photo(2), again.id);
+    expect(await shown(first.id, again.id)).toEqual([old.id, now.id]);
+    const redone = await setCover(first.vehicleId, photo(3), first.id);
+    expect(await db.media.get(old.id)).toBeUndefined();
+    expect(await shown(first.id, again.id)).toEqual([redone.id, now.id]);
+    // The car by itself — its latest visit's photo, though the old job's was taken a moment ago.
+    expect((await coverIndex([first.vehicleId])).get(first.vehicleId)).toBe(now.id);
+  });
+
+  it('a car first photographed at its second visit: the first job keeps that photo when the third brings another', async () => {
+    const a = await job('73333');
+    await db.orders.update(a.id, { stage: 'closed', createdAt: at(-96), arrivedAt: at(-96) });
+    const b = await job('73333', a.vehicleId);
+    const second = await setCover(a.vehicleId, photo(1), b.id);
+    await db.orders.update(b.id, { stage: 'closed', createdAt: at(-48), arrivedAt: at(-48) });
+    const c = await job('73333', a.vehicleId);
+    const third = await setCover(a.vehicleId, photo(2), c.id);
+    expect(await shown(a.id, b.id, c.id)).toEqual([second.id, second.id, third.id]);
   });
 });

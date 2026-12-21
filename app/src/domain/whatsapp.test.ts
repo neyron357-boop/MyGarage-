@@ -14,6 +14,8 @@ import {
   groupDays,
   kindOf,
   marks,
+  nameMentions,
+  wireMentions,
   mergeMessages,
   msgKey,
   orderChats,
@@ -529,5 +531,40 @@ describe('v1.93: a search finds a chat by any word the garage knows of it', () =
   });
   it('a group by its name', () => {
     expect(chatFound('fleet', { id: '1203@g.us', name: 'Desert Fleet Service', phone: '', group: true }, undefined)).toBe(true);
+  });
+});
+
+/* v1.107 — the owner 22/12: «в WhatsApp-чатах, если отмечают кого-то символом @, это не обрабатывается приложением». */
+describe('people named with «@»', () => {
+  const ali = { id: '19283746556473@lid', name: 'Ali', phone: '971501112233' };
+  const alisher = { id: '55566677788899@lid', name: 'Alisher M.' };
+  const we = { id: '971500000001@c.us', name: 'Garage', me: true };
+  it('a name in the words is a piece of its own; the marks and links around it as they were', () => {
+    expect(marks('*@Ali* and @Alisher M. see www.a.com, @Garage!', [ali, alisher, we])).toEqual([
+      { t: '@Ali', b: true, who: ali },
+      { t: ' and ' },
+      { t: '@Alisher M.', who: alisher },
+      { t: ' see ' },
+      { t: 'www.a.com', href: 'https://www.a.com' },
+      { t: ', ' },
+      { t: '@Garage', who: we },
+      { t: '!' },
+    ]);
+    // nobody named — as before; «@Alisher» is not Ali
+    expect(marks('@Ali hi')).toEqual([{ t: '@Ali hi' }]);
+    expect(marks('@Alisher hi', [ali])).toEqual([{ t: '@Alisher hi' }]);
+  });
+  it('written with names — goes with the ids WhatsApp knows, the longest name first, each person once', () => {
+    expect(wireMentions('@Ali @Alisher M. @Ali bring it, @Bob too', [ali, alisher])).toEqual({
+      text: '@19283746556473 @55566677788899 @19283746556473 bring it, @Bob too',
+      ids: [alisher.id, ali.id],
+      ments: [alisher, ali],
+    });
+    expect(wireMentions('mail a@Ali.com', [])).toEqual({ text: 'mail a@Ali.com', ids: [], ments: [] });
+  });
+  it('digits a server from before v1.107 hands over — named by the group’s people', () => {
+    expect(nameMentions({ text: '@19283746556473 call @971509999999' }, [ali])).toEqual({ text: '@Ali call @971509999999', ments: [ali] });
+    const same = { text: 'no one here' };
+    expect(nameMentions(same, [ali])).toBe(same);
   });
 });

@@ -79,6 +79,7 @@ const ICON: Record<HistoryWhat, Icon> = {
   agreed: IconThumbUp,
   declined: IconThumbDown,
   invoice: IconFileInvoice,
+  invoiceChanged: IconFileInvoice,
   credit: IconReceiptRefund,
   payment: IconCash,
   prepayment: IconCash,
@@ -204,6 +205,8 @@ export function historyWords(e: HistoryEntry, t: TFunction, lang: Lang, supplier
       return { main: names ? t('jobHistory.declined', { names }) : t('jobHistory.declinedAll'), more: via || undefined };
     case 'invoice':
       return { main: t('jobHistory.invoice', { ref: e.ref }), more: aed(e.fils) };
+    case 'invoiceChanged':
+      return { main: t('jobHistory.invoiceChanged', { ref: e.ref }), more: e.from === e.to ? aed(e.to as number) : `${aed(e.from as number)} → ${aed(e.to as number)}` };
     case 'credit':
       return { main: t('jobHistory.credit', { ref: e.ref }), more: aed(e.fils) };
     case 'payment':

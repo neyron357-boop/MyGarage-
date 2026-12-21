@@ -367,9 +367,9 @@ type Guarded = { name: string; hook: Table['hook'] };
  */
 function guard<T>(table: Table<T, string>, allowed: string[], isLocked: (obj: T) => boolean = () => true) {
   const t = table as unknown as Guarded;
-  t.hook('updating', (modifications: object, _key: unknown, obj: T, trans: unknown) => {
+  t.hook('updating', (modifications: object, key: unknown, obj: T, trans: unknown) => {
     // What the server brings was signed on another device (v0.40): taken as it is.
-    if (isRemote(trans) || !isLocked(obj)) return;
+    if (isRemote(trans) || !isLocked(obj) || (t.name === 'invoices' && rewritable.has(String(key)))) return;
     const mods = modifications as Record<string, unknown>;
     // Dexie may report unchanged arrays/objects as modified, so compare values, not just keys.
     const bad = Object.keys(mods).filter(
@@ -410,6 +410,20 @@ export async function purge(table: Table<any, string>, ids: string[]): Promise<v
     await table.bulkDelete(ids);
   } finally {
     ids.forEach((id) => purgeable.delete(id));
+  }
+}
+/**
+ * The one door for changing an issued invoice in place (v1.107, the owner's call: «изменить выпущенный инвойс без отмены и
+ * перевыпуска»): only services/money.ts `issueInvoice` and services/flow.ts `editInvoice` go through it — what the invoice said
+ * before stays in its `edits`. Everything else that would change an issued invoice is refused as ever.
+ */
+const rewritable = new Set<string>();
+export async function rewriteInvoice(id: string, changes: Partial<Pick<Invoice, 'amending' | 'edits' | 'number' | 'type' | 'issuedAt' | 'seller' | 'buyer' | 'lines' | 'subtotalFils' | 'vatFils' | 'totalFils'>>): Promise<void> {
+  rewritable.add(id);
+  try {
+    await db.invoices.update(id, changes);
+  } finally {
+    rewritable.delete(id);
   }
 }
 export async function purgeJournal(ids: string[]): Promise<void> {

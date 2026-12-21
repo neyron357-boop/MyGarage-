@@ -506,6 +506,19 @@ html.desk .wa-bubble {
   text-decoration: none;
   overflow-wrap: anywhere;
 }
+/* A person named with «@» (v1.107): as WhatsApp's own — a link's colour inside the words; ours on a tint. */
+.wa-at {
+  color: var(--wa-link);
+  overflow-wrap: anywhere;
+}
+.wa-at[role='link'] {
+  cursor: pointer;
+}
+.wa-at[data-me] {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--wa-link) 16%, transparent);
+}
 .wa-bubble code {
   font-family: ui-monospace, 'SF Mono', Consolas, monospace;
   font-size: 0.92em;

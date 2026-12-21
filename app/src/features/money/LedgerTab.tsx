@@ -25,6 +25,7 @@ import { DataTable, type Column } from '../../ui/DataTable';
 import { CreditSheet } from './Debts';
 import { ShareEntryButton } from './ShareEntry';
 import { PaperLines } from './PaperLines';
+import { AiMark } from '../ai/Ai';
 import { EntrySheet, expenseCatOrder, IncomeChips, LinkPicker, PURSE_ICON, PursePicker, SplitParts, useCompany, useIncomeCategories, useIncomeLabel, wayLabel, type EntryPreset } from './MoneyEntry';
 import { ExpenseOwedTo, OwedName } from './OwedTo';
 import { PaidSignLine } from './PaidSign';
@@ -132,6 +133,21 @@ function DebtParts({ entry }: { entry: LedgerEntry }) {
         {rest > 0 && <ListRow title={t('debt.rest')} right={<Money fils={rest} size="sm" c="dimmed" />} />}
       </List>
     </Box>
+  );
+}
+
+/** v1.107: the expense's category is the AI's — being picked, or picked (a tap on another one below is the manager's word). */
+function CatByAi({ expenseId }: { expenseId: string }) {
+  const { t } = useTranslation();
+  const by = useLiveQuery(async () => (await db.expenses.get(expenseId))?.catAi, [expenseId]);
+  if (!by || by === 'off') return null;
+  return (
+    <Group gap={6} mb={-8} data-cat-by-ai={by === 'wait' ? 'wait' : 'done'}>
+      <AiMark size={16} busy={by === 'wait'} />
+      <Text size="sm" c="dimmed">
+        {t(by === 'wait' ? 'ledger.catWaiting' : 'ledger.catByAi')}
+      </Text>
+    </Group>
   );
 }
 
@@ -358,6 +374,7 @@ export function EntryDetails({
             }
           />
         )}
+        {relinkable && entry.source === 'expense' && <CatByAi expenseId={entry.id} />}
         {relinkable && entry.source === 'expense' && (
           <div className="chip-row wrap">
             {(cats ?? []).filter((c) => c.active).sort(expenseCatOrder).map((c) => (

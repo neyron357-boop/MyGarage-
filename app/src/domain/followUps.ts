@@ -24,6 +24,10 @@ import type { Order, OrderItem } from './types';
  *    brake shoes (drums) — no discs;
  *  - `acGas` — AC GAS REFILL, once: the AC's circuit opened (a compressor, condenser, evaporator, expansion valve, drier, an AC pipe,
  *    a leak) is filled again; its price — the history's, as a service's (v1.73), none said by the owner.
+ *  - `machine` — MACHINE SHOP, once (450 AED; v1.107, the owner: «если в заказе позиции для overhaul engine — сразу чтобы приложение
+ *    добавляло machine shop за 450 по умолчанию»): the engine opened — an overhaul said, its gasket kit, pistons and rings, main and
+ *    connecting-rod bearings, valve seals and guides, a head gasket (the head goes to be planed); not a valve cover's gasket, a
+ *    caliper's piston, a gearbox overhaul;
  * The service is there already (typed by hand, refused by the customer, archived) — nothing; taken off by hand — not again on that job
  * (`Order.followOff`); the owner turns each off or prices it in «Настройки → Оплата труда» (`Settings.followUps`). The app's own line
  * follows its parts while nobody touched it: more pads — more discs; the parts gone — it goes too.
@@ -31,8 +35,8 @@ import type { Order, OrderItem } from './types';
  * its word is kept on the line (`OrderItem.followAi`) and read here as the words are.
  */
 
-export type FollowId = 'align' | 'skim' | 'acGas';
-export const FOLLOW_IDS: FollowId[] = ['align', 'skim', 'acGas'];
+export type FollowId = 'align' | 'skim' | 'acGas' | 'machine';
+export const FOLLOW_IDS: FollowId[] = ['align', 'skim', 'machine', 'acGas'];
 export type Axle = 'front' | 'rear';
 
 export interface FollowRule {
@@ -50,13 +54,21 @@ export interface FollowRule {
 
 export const FOLLOW_RULES: FollowRule[] = [
   { id: 'align', titleEn: 'WHEEL ALIGNMENT', titleRu: 'РАЗВАЛ-СХОЖДЕНИЕ', is: /\bAL+I[GN]H?N?MENT|\bALIGN|\bALINMENT|развал|сход\S*\s*-?\s*развал|схождени/i, per: 'job', fils: 10_000 },
-  { id: 'skim', titleEn: 'DISC SKIMMING', titleRu: 'ПРОТОЧКА ДИСКОВ', is: /SKIM|\bRESURFAC|\bMACHINING\s*(OF\s*)?(BRAKE\s*)?DIS[CK]|проточк/i, per: 'disc', fils: 3_000 },
+  { id: 'skim', titleEn: 'DISC SKIMMING', titleRu: 'ПРОТОЧКА ДИСКОВ', is: /^(?!.*\b(HEAD|CYLINDER|BLOCK|ENGINE)\b).*(SKIM|\bRESURFAC)|\bDIS[CK]S?\s*MACHINING|\bMACHINING\s*(OF\s*)?(BRAKE\s*)?DIS[CK]|проточк/i, per: 'disc', fils: 3_000 },
   {
     id: 'acGas',
     titleEn: 'AC GAS REFILL',
     titleRu: 'ЗАПРАВКА КОНДИЦИОНЕРА',
     is: /\b(AC|A\/C)\s*GAS|\bGAS\s*(RE)?\s*-?\s*FILL|\bGAS\s*CHARG|\bFREON|\bREFRIGERANT|\bR\s*-?\s*134|\bR\s*-?\s*1234|\bRECHARG|\b(AC|A\/C)\s*(SERVICE|REFILL|RE-?FILLING|CHARGE)|заправк|фреон|хладагент/i,
     per: 'job',
+  },
+  {
+    id: 'machine',
+    titleEn: 'MACHINE SHOP',
+    titleRu: 'СТАНОЧНЫЕ РАБОТЫ',
+    is: /\bMACHINE?\s*-?\s*SHOPS?\b|^(?!.*DIS[CK]).*\bMACHINING\b|\b(CYLINDER\s*)?(HEAD|BLOCK)\s*(SKIM|RE-?SURFAC|GRIND|PLAN(E|ING))|\b(SKIM\w*|RE-?SURFAC\w*|GRIND\w*|PLANING)\s*(OF\s*)?(THE\s*)?(CYLINDER\s*)?(HEAD|BLOCK)\b|\bCRANK\s*SHAFT\s*GRIND|станочн|токарн|шлифов\S*\s+(гбц|головк|блок|колен)|расточ/i,
+    per: 'job',
+    fils: 45_000,
   },
 ];
 const RULE = new Map(FOLLOW_RULES.map((r) => [r.id, r]));
@@ -145,6 +157,21 @@ const AC_PARTS =
 const NOT_AC = /\bAIR\s*(SUSPENSION|COMPRESSOR|BAG)|\bVACUUM|\bOIL\b|\bFAN\b|\bBLOWER|\bFILTER|\bCLEAN|\bSWITCH|\bSENSOR|\bRELAY|\bFUSE|\bBELT|\bCLUTCH|\bCOIL\b|\bPULLEY|\bBEARING|\bMAGNET|\bHAIR|\bCLOTH|пневмо|вентилятор|фильтр|чистк|датчик|реле|ремень|муфт|шкив|подшипник/i;
 export const opensAc = (text: string): boolean => AC_PARTS.test(text) && !NOT_AC.test(text) && !ONLY_LOOKS.test(text);
 
+/** The engine overhauled, in so many words. */
+const OVERHAUL =
+  /\bOVER\s*-?\s*HAUL\w*\s+(THE\s+|OF\s+|COMPLETE\s+|FULL\s+)*(ENGINE|CYLINDER\s*HEAD)|\b(ENGINE|CYLINDER\s*HEAD)\s+(FULL\s+|COMPLETE\s+|TOP\s+)*(OVER\s*-?\s*HAUL|RE\s*-?\s*BUILD)|\bRE\s*-?\s*BUILD\w*\s+(THE\s+)?ENGINE|(капремонт|капитальн\S*\s+ремонт|переборк\S*)\s+(двигател|двс|мотор)|(ремкомплект|рем\S*\s+комплект)\s+(двигател|двс|мотор)/i;
+/** What is inside it: with one of these changed, the head or the block goes to the machine shop. */
+const ENGINE_INSIDE =
+  /\bPISTONS?\b|\bPISTON\s*RINGS?\b|\b(MAIN|CRANK(\s*SHAFT)?|CON(NECTING)?\s*-?\s*ROD|BIG\s*END|ENGINE)\s*(METAL\s*)?BEARINGS?\b|\bCON(NECTING)?\s*-?\s*RODS?\b|\b(CYLINDER|ENGINE)\s*(LINER|SLEEVE)S?\b|\bVALVE\s*(STEM\s*|OIL\s*)?SEALS?\b|\bVALVE\s*GUIDES?\b|\bENGINE\s*VALVES?\b|\bENGINE\s*(FULL\s*|COMPLETE\s*)?(GASKETS?|SEALS?)\s*(KIT|SET)|\b(FULL|COMPLETE|OVERHAUL)\s*(ENGINE\s*)?(GASKETS?\s*)(KIT|SET)|\bGASKETS?\s*(KIT|SET)\s*(FOR\s*|OF\s*)?ENGINE|\b(CYLINDER\s*)?HEAD\s*GASKETS?\b|\bGASKETS?\s*(OF\s*)?(CYLINDER\s*)HEAD|поршн|коренн\S*\s+вкладыш|шатунн\S*\s+вкладыш|вкладыш\S*\s+(колен|коренн|шатунн)|маслос\S*мн\S*\s+колпач|направляющ\S*\s+клапан|прокладк\S*\s+(гбц|головки)|(комплект|набор)\s+прокладок\s+(двигател|двс|мотор)|гильз\S*\s+(цилиндр|блок)/i;
+const NOT_ENGINE =
+  /\bBRAKE|\bCALIPER|\bCLUTCH|\bMASTER|\bSLAVE|\bWHEEL|\bGEAR|\bTRANSMISSION|\bSTEERING|\bPUMP|\bCOMPRESSOR|\bTURBO|\bSHOCK|\bCOVER|\bSENSOR|\bPULLEY|\bCRANK\s*SHAFT\s*SEAL|тормоз|суппорт|сцеплен|крышк|датчик|коробк|насос|турбин/i;
+
+/** The line opens the engine: its head or block to the machine shop. */
+export function opensEngine(text: string): boolean {
+  if (ONLY_LOOKS.test(text)) return false;
+  return OVERHAUL.test(text) || (ENGINE_INSIDE.test(text) && !NOT_ENGINE.test(text));
+}
+
 /** What the garage's AI said a line needs (`OrderItem.followAi.needs`). */
 export type FollowNeed = 'align' | 'skimFront' | 'skimRear' | 'acGas';
 export const FOLLOW_NEEDS: FollowNeed[] = ['align', 'skimFront', 'skimRear', 'acGas'];
@@ -155,6 +182,8 @@ export interface LineNeeds {
   pads: Axle[];
   discs?: Axle[] | 'none';
   ac: boolean;
+  /** The engine is opened (v1.107). */
+  engine: boolean;
   /** Said by the AI (not by the words). */
   ai?: FollowId[];
 }
@@ -169,7 +198,7 @@ function quiet(i: OrderItem): boolean {
 
 export function lineNeeds(i: OrderItem): LineNeeds {
   const text = followText(i);
-  const out: LineNeeds = { align: needsAlignment(text), pads: padsAxles(text), discs: discAxles(text), ac: opensAc(text) };
+  const out: LineNeeds = { align: needsAlignment(text), pads: padsAxles(text), discs: discAxles(text), ac: opensAc(text), engine: opensEngine(text) };
   const said = i.followAi && i.followAi.name === nameOf(i) ? i.followAi.needs : [];
   const ai: FollowId[] = [];
   if (said.includes('align') && !out.align) (out.align = true), ai.push('align');
@@ -196,7 +225,7 @@ export function followUnknown(items: OrderItem[]): OrderItem[] {
     const t = followText(i);
     if (ONLY_LOOKS.test(t)) return false;
     const n = lineNeeds(i);
-    if (n.align || n.pads.length || n.discs || n.ac) return false;
+    if (n.align || n.pads.length || n.discs || n.ac || n.engine) return false;
     // a work the labour list knows (a wheel bearing, an oil filter, a battery) — known not to need any of these
     return !workOfLine(t.trim());
   });
@@ -272,6 +301,10 @@ export function followWants(scope: FollowScope, opts: { own?: FollowSettings; of
     padded.filter((x) => x.n.pads.some((a) => skimmed.includes(a))),
   );
   want('acGas', 1, needs.filter((x) => x.n.ac));
+  // v1.107: the engine's parts — or the labour charge the manager himself named so («LABOUR CHARGES: OVERHAUL ENGINE», the parts
+  // the customer's own). One named by the app follows its parts: it is not read here.
+  const typed = scope.lines.filter((i) => i.kind !== 'discount' && !!i.ownName && isLabourCharge(followText(i).trim()) && OVERHAUL.test(followText(i)));
+  want('machine', 1, [...needs.filter((x) => x.n.engine), ...typed.map((i) => ({ i, n: lineNeeds(i) }))]);
   return out;
 }
 

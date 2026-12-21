@@ -219,6 +219,8 @@ const TAPPABLE = [
   'button.tab-plus',
   'button.quick-item',
   'button.car-shot-img',
+  // v1.107: «Проверить ИИ» on it — its own label, as every control over another one needs
+  'button.car-shot-ai',
   'button.car-shot-x',
   'button.part-thumb',
   // v0.52: a line's pictures on top of its sheet (its own and the AI's).

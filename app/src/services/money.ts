@@ -1,17 +1,17 @@
 import { outShelf } from './shelf';
 import { isToSend } from '../domain/flow';
 import { sectionsOf } from '../domain/lineGroups';
-import { db, nextNumber, uid } from '../db/db';
+import { db, nextNumber, rewriteInvoice, uid } from '../db/db';
 import { cashTotals } from '../domain/cash';
 import { dubaiDate, monthKey, nowIso, onDubaiDay } from '../domain/dates';
 import { partsFit, shareVat, type ExpensePart } from '../domain/expenseParts';
 import type { OwedPick } from '../domain/lenders';
 import { atDay, jobDay } from '../domain/jobDay';
 import { discountBase, discountGross, grossOf, type DiscountSpec } from '../domain/discount';
-import { activeInvoice, chooseInvoiceType, formatDocNumber, invoiceLines, invoiceTotals, jobDocNumber, paidNet } from '../domain/invoice';
+import { activeInvoice, amendingInvoice, chooseInvoiceType, formatDocNumber, invoiceLines, invoiceSays, invoiceTotals, jobDocNumber, paidNet } from '../domain/invoice';
 import { formatAed } from '../domain/money';
 import { cleanPaperLines } from '../domain/paperLines';
-import type { CashClosing, CashMovement, CashReason, Debt, Expense, ExpenseMethod, Invoice, InvoiceType, PaperLine, PayMethod, Payment, SalaryPayment } from '../domain/types';
+import type { CashClosing, CashMovement, CashReason, Debt, Expense, ExpenseMethod, Invoice, InvoiceType, PaperLine, PartySnapshot, PayMethod, Payment, SalaryPayment } from '../domain/types';
 import { placeInDay, recountClosing } from './cashDays';
 import { setDiscount } from './discount';
 import { AppError } from './errors';
@@ -185,9 +185,12 @@ async function issueQuick(orderId: string, day: string | undefined, shelf?: bool
 /** What stops an invoice of these lines on that day; the moment it is issued at. */
 function invoiceCheck(b: NonNullable<Awaited<ReturnType<typeof loadOrderBundle>>>, day: string | undefined, items = b.items): string {
   const typed = nowIso();
+  // Open for changes (v1.107): it keeps its own moment, unless another day is picked.
+  const open = amendingInvoice(b.invoices);
+  const own = open && dubaiDate(open.issuedAt);
   if (day && day > dubaiDate(typed)) throw new AppError('err.futureDate');
-  if (day && day < jobDay(b.order)) throw new AppError('err.beforeJobDay');
-  const issuedAt = atDay(day, typed);
+  if (day && day !== own && day < jobDay(b.order)) throw new AppError('err.beforeJobDay');
+  const issuedAt = open && (!day || day === own) ? open.issuedAt : atDay(day, typed);
   // Not on a day of the customer's closed month (v0.69).
   assertDayOpen(b.customer, dubaiDate(issuedAt));
   if (activeInvoice(b.invoices)) throw new AppError('err.invoiceExists');
@@ -198,6 +201,8 @@ function invoiceCheck(b: NonNullable<Awaited<ReturnType<typeof loadOrderBundle>>
 /**
  * `day` (v0.53): the invoice issued on an earlier day — a job typed in after the fact; not after today, not before the
  * job's own day. Its number takes that day's year.
+ * v1.107: the job's invoice open for changes (`editInvoice`) is written anew itself — the same record, number and day; what it said
+ * before stays in its `edits`; nothing changed — it is only closed again.
  */
 export async function issueInvoice(orderId: string, type?: Exclude<InvoiceType, 'credit_note'>, { day }: { day?: string } = {}): Promise<Invoice> {
   await sureJobNumber(orderId);
@@ -209,25 +214,36 @@ export async function issueInvoice(orderId: string, type?: Exclude<InvoiceType, 
   const s = b.settings;
   const c = b.customer;
   const invType = type ?? chooseInvoiceType(c);
+  const seller: PartySnapshot = { name: s.name, nameAr: s.nameAr, address: s.address, addressAr: s.addressAr, trn: s.trn, phone: s.phone, email: s.email };
+  const buyer: PartySnapshot = { name: c.type === 'company' && c.companyName ? c.companyName : c.name, address: c.address, trn: c.trn, phone: c.phone, email: c.email };
+  const yearOf = (iso: string) => Number(dubaiDate(iso).slice(0, 4));
   return db.transaction('rw', [db.invoices, db.counters, db.events], async () => {
     // Asked again inside the write (audit 25/11): an invoice issued since the check above — no second one with its number.
-    if (activeInvoice(await db.invoices.where('orderId').equals(orderId).toArray())) throw new AppError('err.invoiceExists');
+    const kept = await db.invoices.where('orderId').equals(orderId).toArray();
+    if (activeInvoice(kept)) throw new AppError('err.invoiceExists');
+    const open = amendingInvoice(kept);
+    if (open) {
+      const was = invoiceSays(open);
+      const says = { number: yearOf(issuedAt) === yearOf(open.issuedAt) ? open.number : jobDocNumber('INV', yearOf(issuedAt), b.order.number), type: invType, issuedAt, seller, buyer, lines, ...invoiceTotals(lines) };
+      if (sameSaid(was, says)) {
+        await rewriteInvoice(open.id, { amending: undefined });
+        return { ...open, amending: undefined };
+      }
+      const edits = [...(open.edits ?? []), { at: nowIso(), was }];
+      await rewriteInvoice(open.id, { ...says, edits, amending: undefined });
+      await logEvent(orderId, 'invoice_changed', { number: says.number, from: was.totalFils, to: says.totalFils });
+      return { ...open, ...says, edits, amending: undefined };
+    }
     // The job's own number (v0.42.3): the invoice in force has it; the one a credit note cancelled before becomes «-1»
     // (the garage's server renames it — invoices never change here).
     const inv: Invoice = {
       id: uid(),
-      number: jobDocNumber('INV', Number(dubaiDate(issuedAt).slice(0, 4)), b.order.number),
+      number: jobDocNumber('INV', yearOf(issuedAt), b.order.number),
       type: invType,
       orderId,
       issuedAt,
-      seller: { name: s.name, nameAr: s.nameAr, address: s.address, addressAr: s.addressAr, trn: s.trn, phone: s.phone, email: s.email },
-      buyer: {
-        name: c.type === 'company' && c.companyName ? c.companyName : c.name,
-        address: c.address,
-        trn: c.trn,
-        phone: c.phone,
-        email: c.email,
-      },
+      seller,
+      buyer,
       lines,
       ...invoiceTotals(lines),
       currency: 'AED',
@@ -239,7 +255,13 @@ export async function issueInvoice(orderId: string, type?: Exclude<InvoiceType, 
   });
 }
 
-/** Issued invoices never change: a credit note cancels one, then a corrected invoice can be issued. */
+/** The same thing said (a field left out and one with nothing in it are the same). */
+function sameSaid(a: unknown, b: unknown): boolean {
+  const plain = (x: unknown): unknown => (Array.isArray(x) ? x.map(plain) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined).sort(([p], [q]) => (p < q ? -1 : 1)).map(([k, v]) => [k, plain(v)])) : x);
+  return JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+}
+
+/** The accountant's way (v1.107: the other one is `editInvoice`): a credit note cancels an invoice, then a corrected one can be issued. */
 export async function issueCreditNote(invoiceId: string, reason: string): Promise<Invoice> {
   const orig = await db.invoices.get(invoiceId);
   if (!orig || orig.type === 'credit_note') throw new AppError('err.notFound');
@@ -264,6 +286,7 @@ export async function issueCreditNote(invoiceId: string, reason: string): Promis
     // order they were cancelled — as the garage's server numbers them (server/src/numbers.mjs).
     const cancelled = await db.invoices.where('orderId').equals(orig.orderId).filter((i) => i.type !== 'credit_note' && i.status === 'credited' && i.id !== orig.id).count();
     const base = jobDocNumber('INV', Number(dubaiDate(orig.issuedAt).slice(0, 4)), order?.number ?? 0);
+    if (orig.amending) await rewriteInvoice(orig.id, { amending: undefined });
     await db.invoices.update(orig.id, { status: 'credited', number: `${base}-${cancelled + 1}` });
     await logEvent(orig.orderId, 'credit_note', { number: cn.number, original: orig.number, reason });
     return cn;
@@ -271,11 +294,19 @@ export async function issueCreditNote(invoiceId: string, reason: string): Promis
 }
 
 /**
- * A discount once the invoice is out. An issued invoice never changes, so it is cancelled with a credit
- * note and a new invoice with the discount is issued at once (same type); payments already made count
- * towards it. The total cannot drop below what was paid — that would be a refund.
+ * A discount once the invoice is out, the accountant's way: it is cancelled with a credit note and a new invoice with the
+ * discount is issued at once (same type); payments already made count towards it. The total cannot drop below what was paid —
+ * that would be a refund.
  */
 export async function discountIssuedInvoice(orderId: string, spec: DiscountSpec | null): Promise<{ credit: Invoice; invoice: Invoice }> {
+  const { credit, invoice } = await discountIssued(orderId, spec, false);
+  return { credit: credit!, invoice };
+}
+/** The same discount written into the invoice itself (v1.107): its number and day stay, no credit note. */
+export async function discountInInvoice(orderId: string, spec: DiscountSpec | null): Promise<Invoice> {
+  return (await discountIssued(orderId, spec, true)).invoice;
+}
+async function discountIssued(orderId: string, spec: DiscountSpec | null, inPlace: boolean): Promise<{ credit?: Invoice; invoice: Invoice }> {
   await assertJobOpen(orderId);
   const done = await db.transaction('rw', db.tables, async () => {
     const [invoices, items, payments] = await Promise.all([
@@ -293,7 +324,8 @@ export async function discountIssuedInvoice(orderId: string, spec: DiscountSpec 
     if (off > before) throw new AppError('err.discountTooBig');
     if (before - off < paidNet(payments)) throw new AppError('err.discountOverPaid');
     if (before - off === inv.totalFils) throw new AppError('err.discountSame');
-    const credit = await issueCreditNote(inv.id, off ? `Discount ${formatAed(off, 'en')}` : 'Discount withdrawn');
+    const credit = inPlace ? undefined : await issueCreditNote(inv.id, off ? `Discount ${formatAed(off, 'en')}` : 'Discount withdrawn');
+    if (inPlace) await rewriteInvoice(inv.id, { amending: { at: nowIso(), stage: (await db.orders.get(orderId))!.stage } });
     const ids = await setDiscount(orderId, spec, { quiet: true });
     if (ids.length) {
       // The garage gives it in person: recorded like the quick invoice's lines — agreed and done.
@@ -302,7 +334,7 @@ export async function discountIssuedInvoice(orderId: string, spec: DiscountSpec 
       for (const id of ids) await setDone(id, true);
     }
     const invoice = await issueInvoice(orderId, inv.type);
-    await logEvent(orderId, 'discount', { amount: off, pct: spec && 'pctBp' in spec ? spec.pctBp : undefined, credit: credit.number, invoice: invoice.number });
+    await logEvent(orderId, 'discount', { amount: off, pct: spec && 'pctBp' in spec ? spec.pctBp : undefined, credit: credit?.number, invoice: invoice.number });
     return { credit, invoice };
   });
   // A debt (v0.34: a discount on a car gone on credit too) that the discount leaves nothing of is settled.
@@ -423,6 +455,8 @@ export interface ExpenseInput {
   lines?: PaperLine[];
   overLimitComment?: string;
   receipt?: Blob;
+  /** v1.107: 'wait' — no category picked: it stands in `categoryId` («Прочее») until the garage's AI sorts it; 'off' — «Прочее» by hand. */
+  catAi?: 'wait' | 'off';
   /** Read off a scanned receipt (v0.81): on a job by hand, to the boss by hand only. */
   scanned?: boolean;
   /**
@@ -457,7 +491,8 @@ export async function addExpense(input: ExpenseInput): Promise<Expense> {
   const cat = await db.expenseCategories.get(input.categoryId);
   if (!cat) throw new AppError('err.categoryRequired');
   const spent = await categoryMonthSpent(cat.id, input.date.slice(0, 7));
-  if (cat.monthlyLimitFils > 0 && spent + input.amountFils > cat.monthlyLimitFils && !input.overLimitComment?.trim()) {
+  // (one waiting to be sorted is not «Прочее»'s: its limit is not asked about)
+  if (input.catAi !== 'wait' && cat.monthlyLimitFils > 0 && spent + input.amountFils > cat.monthlyLimitFils && !input.overLimitComment?.trim()) {
     throw new AppError('err.overLimitComment');
   }
   // A job brings its car and customer; a car brings its owner.
@@ -490,6 +525,7 @@ export async function addExpense(input: ExpenseInput): Promise<Expense> {
       lines: cleanPaperLines(input.lines),
       overLimitComment: input.overLimitComment?.trim() || undefined,
       ...(input.scanned ? { scanned: true as const } : {}),
+      ...(input.catAi ? { catAi: input.catAi } : {}),
       createdAt,
       splitId: split ? ids[0] : undefined,
     });

@@ -38,6 +38,7 @@ import { createMyReply } from './myReply.mjs';
  *        /api/ai/dtc {make, model, year, engine, lang, codes} — a scanner session's fault codes in plain words (v1.104)
  *        /api/ai/line-check {lang, car, complaint, lines} — a job's lines looked at before the customer sees them (v1.106)
  *        /api/ai/detail-auto {name, text, make, model} — what a supplier's message says of a part, for its description (v1.106)
+ *        /api/ai/expense-cats {cats, expenses} — expenses with no category sorted: the garage's categories, or a new one (v1.107)
  *        /api/ai/diag-summary {lang, input} — a scanner session as a whole: causes, links, checks, parts, the comparison (v1.105)
  *        /api/ai/shelf {image}            — a shelf of the standing stock off its photo: each oil, fluid, filter and how many (v1.79)
  *        /api/ai/group-photos {kind, pieces} — the work group's oil photos, the wash's photos and prices (v1.80; photos from the bridge)
@@ -361,6 +362,8 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       // v1.106: a job's lines looked at before the customer sees them (doubles, mistakes); a supplier's words of a part for its description.
       if (parts[2] === 'line-check') return send(res, 200, await ai.lineCheck(body));
       if (parts[2] === 'detail-auto') return send(res, 200, await ai.detailAuto(body));
+      // v1.107: expenses saved with no category — sorted into the garage's categories, or a new one named.
+      if (parts[2] === 'expense-cats') return send(res, 200, await ai.expenseCats(body));
       // v1.104: the fault codes of one scanner session, explained — only the session a person opened.
       if (parts[2] === 'dtc') return send(res, 200, await ai.dtc(body));
       // v1.105: a scanner session as a whole — asked once its codes are explained, kept by its input and language.

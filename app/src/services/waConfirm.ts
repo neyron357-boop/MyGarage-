@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { uid } from '../db/db';
+import type { DocWay } from '../domain/docMessage';
 import type { OutItem } from './waOutbox';
 import { lightPart } from './waRemakeLight';
 
@@ -18,6 +19,8 @@ export interface WaAsk {
   item: OutItem;
   /** Prepared by itself (a report on an event, the evening summary) — not by the tap just made (v1.18.7, stress audit Е9). */
   auto?: boolean;
+  /** v1.107: a PDF with its words — only one of them goes («Только файл», «Только текст»); not said — both. */
+  way?: DocWay;
 }
 
 const KEY = 'mygarage.wa.confirm';
@@ -68,6 +71,13 @@ export function forgetAsks(ids: string[]): void {
 /** The words of one changed before it goes. */
 export function editAsk(id: string, item: OutItem): void {
   list = list.map((a) => (a.id === id ? { ...a, item } : a));
+  keep();
+  tell();
+}
+
+/** The file, the words, or both (v1.107) — nothing of the message is lost: picked again, it is back. */
+export function setAskWay(id: string, way: DocWay): void {
+  list = list.map((a) => (a.id === id ? { ...a, way: way === 'both' ? undefined : way } : a));
   keep();
   tell();
 }

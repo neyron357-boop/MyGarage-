@@ -1079,6 +1079,16 @@ html.desk[data-mantine-color-scheme='dark'] .desk-nav-item[data-active] {
 .mantine-Notification-root .ai-undo {
   color: #ffffff;
 }
+/* v1.107: the card's quiet words too — the light theme's grey on this ink was hardly read. */
+.mantine-Notification-root :is(.ai-toast-title, .ai-toast-sub, .ai-toast-was) {
+  color: rgba(235, 235, 245, 0.68);
+}
+/* v1.107: «ИИ сам» among the expense's categories — the mark beside its words. */
+.chip[data-cat-ai] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .mantine-Notification-root .ai-toast-link {
   color: #ffffff;
   text-decoration: underline;

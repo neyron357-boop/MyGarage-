@@ -1,4 +1,5 @@
 import { dubaiDate, nowIso, onDubaiDay } from './dates';
+import { amendingInvoice } from './invoice';
 import type { Invoice, Order, Payment } from './types';
 
 /*
@@ -42,6 +43,12 @@ export function jobMoment(
 }
 
 /** The invoice's day offered at «Готово»: the job's own day for a job typed in later, else today. */
+/** The day «Готово» offers (v1.107): an invoice open for changes keeps its own; a new one — `invoiceDayFor`. */
+export function invoiceDayOf(order: Pick<Order, 'backdated' | 'arrivedAt' | 'createdAt'>, invoices: Invoice[], today: string = dubaiDate()): string {
+  const open = amendingInvoice(invoices);
+  return open ? dubaiDate(open.issuedAt) : invoiceDayFor(order, today);
+}
+
 export function invoiceDayFor(order: Pick<Order, 'backdated' | 'arrivedAt' | 'createdAt'>, today: string = dubaiDate()): string {
   return order.backdated ? jobDay(order) : today;
 }

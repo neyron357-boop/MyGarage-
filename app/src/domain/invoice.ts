@@ -1,6 +1,6 @@
 import { byPosition, itemAmounts, itemOff, itemTitle } from './items';
 import type { sectionsOf } from './lineGroups';
-import type { Customer, Invoice, InvoiceLine, InvoiceType, Lang, Order, OrderItem, PartySnapshot, Payment, Stage } from './types';
+import type { Customer, Invoice, InvoiceEdit, InvoiceLine, InvoiceType, Lang, Order, OrderItem, PartySnapshot, Payment, Stage } from './types';
 import { tidyDetail } from './lineDetail';
 
 /** The name a customer goes by on a document: a company's name, else the person's. */
@@ -112,19 +112,36 @@ export function invoicePaidAt(inv: Invoice, invoices: Invoice[], payments: Payme
  * closed with no invoice in force — the revenue was INV − CN = 0 and the new lines never billed).
  */
 export function reissueDue(invoices: Invoice[]): boolean {
-  return !activeInvoice(invoices) && invoices.some((i) => i.type === 'credit_note' && i.status === 'issued');
+  return !activeInvoice(invoices) && (!!amendingInvoice(invoices) || invoices.some((i) => i.type === 'credit_note' && i.status === 'issued'));
 }
 
-/** The invoice that currently counts for an order (issued and not credited). */
+/**
+ * The job's invoice open for changes (v1.107, `editInvoice`): it stands as it was in the books and the reports till the changes are
+ * saved into it, but the job reads as one with no invoice — its lines are changed as before «Готово».
+ */
+export function amendingInvoice(invoices: Invoice[]): Invoice | undefined {
+  return invoices.find((i) => i.type !== 'credit_note' && i.status === 'issued' && !!i.amending);
+}
+
+/** Since when an invoice says what it says now: its last change in place (v1.107), else its issue. */
+export const invoiceSince = (inv: Pick<Invoice, 'issuedAt' | 'edits'>): string => inv.edits?.at(-1)?.at ?? inv.issuedAt;
+
+/** What an invoice says — what a change in place keeps in its `edits`. */
+export function invoiceSays(i: Invoice): InvoiceEdit['was'] {
+  const { number, type, issuedAt, seller, buyer, lines, subtotalFils, vatFils, totalFils } = i;
+  return { number, type, issuedAt, seller, buyer, lines, subtotalFils, vatFils, totalFils };
+}
+
+/** The invoice that currently counts for an order (issued, not credited, not open for changes). */
 export function activeInvoice(invoices: Invoice[]): Invoice | undefined {
   return invoices
-    .filter((i) => i.type !== 'credit_note' && i.status === 'issued')
+    .filter((i) => i.type !== 'credit_note' && i.status === 'issued' && !i.amending)
     .sort((a, b) => b.issuedAt.localeCompare(a.issuedAt))[0];
 }
 
 /**
- * An issued invoice can still be changed — cancelled by a credit note, the lines changed, a new invoice
- * issued — while the job is open: the car in the garage, or gone on credit (v0.34, the user's call — a signed
+ * An issued invoice can still be changed — in place (v1.107), or cancelled by a credit note, the lines changed, a new
+ * invoice issued — while the job is open: the car in the garage, or gone on credit (v0.34, the user's call — a signed
  * debt does not freeze the lines: its paper stays as signed, what is owed follows the new invoice). Not once
  * the job is closed.
  */

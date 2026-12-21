@@ -69,8 +69,8 @@ function HoldToUnlock() {
 }
 
 /** The car's photo, only to look at (the job's own photo tile retakes and deletes it). */
-function ClientCarPhoto({ vehicleId }: { vehicleId: string }) {
-  const cover = useScreenLiveQuery(() => coverOf(vehicleId), [vehicleId]);
+function ClientCarPhoto({ order }: { order: OrderBundle['order'] }) {
+  const cover = useScreenLiveQuery(() => coverOf(order.vehicleId, order), [order.id, order.vehicleId]);
   if (!cover) return null;
   return (
     <div className="client-car-photo">
@@ -110,7 +110,7 @@ export function ClientView({ b }: { b: OrderBundle }) {
       />
       <Box className="client-view-body">
         <div className="client-car">
-          <ClientCarPhoto vehicleId={b.vehicle.id} />
+          <ClientCarPhoto order={b.order} />
           <PlateText plate={b.vehicle.plate} size="sm" />
         </div>
         {inv ? (

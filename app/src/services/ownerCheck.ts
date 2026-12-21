@@ -95,7 +95,7 @@ export async function ownerCheckFile(orderId: string, appLang: Lang): Promise<Ow
       }),
     ),
   );
-  const cover = await coverOf(b.vehicle.id);
+  const cover = await coverOf(b.vehicle.id, b.order);
   const photo = cover ? await dataUrl(await cardUrl(cover).catch(() => undefined)) : undefined;
   const c = b.customer;
   const car = [b.vehicle.make, b.vehicle.model, b.vehicle.year].filter(Boolean).join(' ') || formatPlate(b.vehicle.plate, 'en');

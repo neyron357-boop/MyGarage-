@@ -322,7 +322,7 @@ function DeskList({ jobs, steps, covers, onMenu, ranks }: { jobs: DeskJob[]; ste
       key: 'car',
       label: t('desk.col.car'),
       cell: (j) => {
-        const cover = covers?.get(j.b.vehicle.id);
+        const cover = covers?.get(j.b.order.id);
         return (
           <span className="dt-who">
             <span className="dt-thumb">
@@ -521,7 +521,7 @@ export function DeskBoard({
       ) : (
         <List animate className="dboard-grid">
           {shown.map((j) => (
-            <DeskCard key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.vehicle.id)} tick={tick} important={important.has(j.b.order.id)} pinned={pinned.has(j.b.order.id)} queue={ranks.get(j.b.order.id)} onMenu={onMenu} />
+            <DeskCard key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.order.id)} tick={tick} important={important.has(j.b.order.id)} pinned={pinned.has(j.b.order.id)} queue={ranks.get(j.b.order.id)} onMenu={onMenu} />
           ))}
         </List>
       )}

@@ -13,7 +13,7 @@ import { syncConfig } from './sync/config';
  * (no server, offline) — kept here and sent the next time, a month at most.
  */
 
-export type TrustKind = 'name' | 'detail' | 'follow' | 'labour' | 'labourPrice' | 'vin' | 'car' | 'reply' | 'roles' | 'request' | 'receipt' | 'group' | 'client' | 'payment' | 'lines' | 'answer' | 'complaint' | 'vinPhoto' | 'plate' | 'mine' | 'todo' | 'warranty' | 'heard' | 'shelf' | 'oil' | 'wash' | 'dtc' | 'diag';
+export type TrustKind = 'name' | 'detail' | 'follow' | 'labour' | 'labourPrice' | 'vin' | 'car' | 'reply' | 'roles' | 'request' | 'receipt' | 'group' | 'client' | 'payment' | 'lines' | 'answer' | 'complaint' | 'vinPhoto' | 'plate' | 'mine' | 'todo' | 'warranty' | 'heard' | 'shelf' | 'oil' | 'wash' | 'dtc' | 'diag' | 'expenseCats';
 export type TrustWhat = 'taken' | 'undone' | 'edited';
 /** Day → kind → what → how many. */
 export type TrustCounts = Record<string, Partial<Record<TrustKind, Partial<Record<TrustWhat, number>>>>>;

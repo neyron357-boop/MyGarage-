@@ -3,6 +3,7 @@ import { dubaiDate, nowIso } from '../domain/dates';
 import { owedIndex } from '../domain/debts';
 import { buildLedger, type LedgerResult } from '../domain/ledger';
 import type { CashClosing, CashMovement, CreditPayment, Expense, Income, Order, PayMethod, Payment, SalaryPayment } from '../domain/types';
+import { aiTrust } from './aiTrust';
 import { placeInDay } from './cashDays';
 import { addDebtPayment } from './debts';
 import { AppError } from './errors';
@@ -152,6 +153,14 @@ export async function updateExpense(id: string, patch: Partial<Pick<Expense, 'ca
   const clean: Partial<Expense> = { ...patch, ...links };
   if ('note' in patch) clean.note = patch.note?.trim() || undefined;
   if ('vendor' in patch) clean.vendor = patch.vendor?.trim() || undefined;
+  if (patch.categoryId) {
+    // v1.107: a category picked by hand is the manager's word — the AI's own put right is counted (services/aiTrust.ts).
+    const was = await db.expenses.get(id);
+    if (was && was.categoryId !== patch.categoryId) {
+      if (typeof was.catAi === 'object') aiTrust('expenseCats', 'edited');
+      if (was.catAi) clean.catAi = 'off';
+    }
+  }
   await db.expenses.update(id, clean);
 }
 

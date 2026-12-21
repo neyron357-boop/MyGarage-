@@ -6,7 +6,7 @@ import type { Order } from '../domain/types';
 import { createCustomer } from './customers';
 import { addItem, updateItem } from './estimate';
 import { setAiTransport } from './ai';
-import { approveAll } from './flow';
+import { approveAll, editInvoice, repriceLine } from './flow';
 import { addMedia } from './media';
 import { addExpense, addPayment, quickInvoice } from './money';
 import { checkIn } from './orders';
@@ -15,7 +15,7 @@ import { askSuppliers, readReplies, recordLinkAsk, resetWaReplies } from './waAs
 import { saveWaAuto, sendAsked, sendAskedAt, sendClientReport, sendExpenseToBoss, sendWorkReport, setCustomerGroup, setWaAutoDelays, startWaAuto, unsendAsked } from './waAuto';
 import { updateExpense } from './ledger';
 import type { OutItem } from './waOutbox';
-import { askToSend, forgetAsks, resetWaAsks, waAsks } from './waConfirm';
+import { askToSend, forgetAsks, resetWaAsks, setAskWay, waAsks } from './waConfirm';
 import { notGone, settleMarks } from './waSentMarks';
 import { SyncError } from './sync/api';
 import { loadChats, refreshWa, setWaTransport, waStore, type WaCallInit } from './whatsapp';
@@ -114,6 +114,20 @@ describe('the boss', () => {
     expect(pay.parts[0].text).toContain('Payment received* · 200.00 AED · Cash');
     expect(pay.parts[0].text).toContain('Still due: 220.00 AED');
     expect(boss.find((x) => x.key.startsWith('boss:expense:'))!.parts[0].text).toContain('120.00 AED · Cash');
+  });
+
+  it('v1.107: an invoice changed in place — said as a change, its total before and now, one message with its PDF', async () => {
+    const { o } = await job();
+    const line = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Brake pads', unitPriceFils: 40000 });
+    await approveAll(o.id);
+    const inv = await quickInvoice(o.id);
+    await wait(() => keyed('boss:invoice').length === 1);
+    await editInvoice(o.id);
+    await repriceLine(line.id, 50000);
+    await quickInvoice(o.id);
+    await wait(() => keyed('boss:invoice').length === 2);
+    const changed = keyed('boss:invoice').find((x) => x.key === `boss:invoice:${inv.id}:1`)!;
+    expect(changed.parts.map((p) => p.text ?? p.caption).join(' ')).toContain(`Invoice ${inv.number}* · changed: 420.00 AED → 500.00 AED`);
   });
 
   it('v0.81: a scanned receipt goes to the boss by hand only, once its job is picked — the expense, its positions and photo, that job', async () => {
@@ -251,12 +265,33 @@ describe("a company's group", () => {
     await tap();
     const r = keyed(`client:hand:${o.id}`)[0];
     expect(r.chat).toBe(COMPANY.chat);
-    expect(r.parts[0].media).toBe(pic.id);
+    // v1.107 («текст был подписью PDF сметы»): the words on the quote, the car's photo after it.
+    expect(r.parts).toHaveLength(2);
+    expect(r.parts[0]).toMatchObject({ mime: 'application/pdf', remake: { kind: 'quote', id: o.id } });
+    expect(r.parts[1]).toEqual({ media: pic.id });
     expect(r.parts[0].caption).toContain('Driver: Imran');
     expect(r.parts[0].caption).toContain('Mileage: 120,500 km');
     expect(r.parts[0].caption).toContain('• OIL SERVICE');
     expect(r.parts[0].caption).not.toMatch(/AED|200/);
   });
+
+  it('v1.107: only the file, only the words — as picked in «Проверить и отправить»', async () => {
+    const { c, o } = await job({ company: true });
+    await setCustomerGroup(c.id, COMPANY);
+    await photo(o.vehicleId);
+    await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Oil service', unitPriceFils: 20000 });
+    for (const way of ['file', 'text'] as const) {
+      await sendClientReport(o.id);
+      setAskWay(waAsks().at(-1)!.id, way);
+      await tap();
+    }
+    const [file, text] = keyed(`client:hand:${o.id}`);
+    expect(file.parts).toHaveLength(1);
+    expect(file.parts[0]).toMatchObject({ mime: 'application/pdf' });
+    expect(file.parts[0].caption).toBeUndefined();
+    expect(text.parts.some((p) => p.data || p.remake)).toBe(false);
+    expect(text.parts[0].text).toContain('OIL SERVICE');
+  }, 60_000);
 
   it("v1.91 (note №78): by hand the job's quote goes with the words — its invoice once issued; by itself and with no price — none", async () => {
     const { c, o } = await job({ company: true });

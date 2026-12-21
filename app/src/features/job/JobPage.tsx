@@ -86,7 +86,7 @@ import { freeLine, isAside, isToSend, isUnconfirmed, jobLines, liveLines, type P
 import { liveOptions, optionGross, optionName, optionsToChoose } from '../../domain/quoteOptions';
 import { chooseQuoteOption, putQuoteOptions } from '../../services/quoteOptions';
 import type { QuoteOption } from '../../domain/types';
-import { activeInvoice, canAmendInvoice, invoiceBuyer, paidNet, reissueDue } from '../../domain/invoice';
+import { activeInvoice, amendingInvoice, canAmendInvoice, invoiceBuyer, invoiceSince, paidNet, reissueDue } from '../../domain/invoice';
 import { canReprice, isAwaitingClient, itemAmounts, itemTitle, lineName, unitGross, unitGrossPrice } from '../../domain/items';
 import { formatAed, roundFils } from '../../domain/money';
 import { formatPhone } from '../../domain/phone';
@@ -106,7 +106,7 @@ import { untouched as untouchedFollow } from '../../domain/followUps';
 import { onAnswerMoved } from '../../services/waAsk';
 import { NotGoneRows } from '../whatsapp/NotGone';
 import { undoLeave } from '../../services/flow';
-import { amendInvoice, answerLines, approveAll, carArrived, dropLine, leaveOnDebt, lineDone, phaseOf, statusOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack } from '../../services/flow';
+import { amendInvoice, answerLines, approveAll, carArrived, dropLine, editInvoice, leaveOnDebt, lineDone, phaseOf, statusOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack } from '../../services/flow';
 import { invoiceSend, optionsMessage, partNamesText, quoteReminder, reportText, whatsappUrl } from '../../services/messages';
 import { waReady } from '../../services/whatsapp';
 import { useWaSel } from '../../ui/waSel';
@@ -177,7 +177,7 @@ import { useSendVersion } from './sendVersion';
 import { DueChip, DueSheet } from './Due';
 import { JobDayChip, JobDaySheet } from './JobDay';
 import { FirstRows } from '../../ui/firstRows';
-import { invoiceDayFor } from '../../domain/jobDay';
+import { invoiceDayOf } from '../../domain/jobDay';
 import { DriverLine, DriverSheet } from './Driver';
 import { OdometerChip } from './Odometer';
 import { JobCardChip } from './JobCard';
@@ -1710,7 +1710,13 @@ export function JobPage() {
   // in full meanwhile too (audit 25/11: it no longer closes without one, so "Done" stays).
   const reissue = !inv && (phase === 'debt' || (b.order.stage === 'delivered' && reissueDue(b.invoices)));
   // v1.54 (С7 · К4): the invoice a credit note cancelled, while no new one is out — said over the total.
-  const credited = !inv && open && reissueDue(b.invoices) ? b.invoices.filter((x) => x.type !== 'credit_note' && x.status === 'credited').sort((a, c) => a.issuedAt.localeCompare(c.issuedAt)).at(-1) : undefined;
+  // v1.107: the invoice open for changes — «Готово» saves them into it (its number and day stay).
+  const amending = inv ? undefined : amendingInvoice(b.invoices);
+  const askFinish = () => {
+    setInvDay(invoiceDayOf(b.order, b.invoices));
+    setFinish(true);
+  };
+  const credited = !inv && !amending && open && reissueDue(b.invoices) ? b.invoices.filter((x) => x.type !== 'credit_note' && x.status === 'credited').sort((a, c) => a.issuedAt.localeCompare(c.issuedAt)).at(-1) : undefined;
   // Lines back from the bin (v0.68; v0.70 — the refused ones too, a job closed reopened for them): before the invoice.
   const binRestore = !lockedMonth && !jobLocked && !reissue && !inv && (editable || canReopen(b.order));
   const ctx = { customer: c, vehicle: b.vehicle, order: b.order, garageName: b.settings.name };
@@ -1788,7 +1794,7 @@ export function JobPage() {
     });
   };
   // When the customer was told of this invoice (the message logged after it was issued), audit 27/11.
-  const toldAt = inv ? b.messages.filter((m) => ['carReady', 'documents', 'paymentReminder', 'invoice'].includes(m.template) && m.createdAt >= inv.issuedAt).map((m) => m.createdAt).sort().pop() : undefined;
+  const toldAt = inv ? b.messages.filter((m) => ['carReady', 'documents', 'paymentReminder', 'invoice'].includes(m.template) && m.createdAt >= invoiceSince(inv)).map((m) => m.createdAt).sort().pop() : undefined;
   const sendInvoice = () =>
     inv &&
     setSend({
@@ -2254,9 +2260,16 @@ export function JobPage() {
   else if (phase === 'price')
     bar = (
       <Group gap={10} wrap="nowrap">
-        {optionsFirst ? null : hasAgreed ? (
+        {optionsFirst ? null : hasAgreed && amending ? (
+          // v1.107: the invoice open for changes — saving it is the main thing here; the new line to the customer first — round, beside.
+          unpriced.length > 0 ? null : (
+            <ActionIcon variant="default" size={48} radius="xl" loading={busy} onClick={toClient} aria-label={t('job.toClient')} title={t('job.toClient')} className="bar-round" data-to-client>
+              <IconSend size={20} />
+            </ActionIcon>
+          )
+        ) : hasAgreed ? (
           // v0.99 (audit С16): a line added while the work went on — «Готово» agrees it in person and makes the invoice.
-          <Button variant="default" c="green.7" loading={busy} disabled={unpriced.length > 0} leftSection={<IconChecks size={18} />} onClick={() => (setInvDay(invoiceDayFor(b.order)), setFinish(true))} style={{ flex: '0 0 auto' }} data-done-now>
+          <Button variant="default" c="green.7" loading={busy} disabled={unpriced.length > 0} leftSection={<IconChecks size={18} />} onClick={askFinish} style={{ flex: '0 0 auto' }} data-done-now>
             {t('job.done')}
           </Button>
         ) : unpriced.length > 0 ? null : (
@@ -2276,6 +2289,10 @@ export function JobPage() {
         {agreeArmed ? null : unpriced.length > 0 ? (
           <Button color="orange" loading={busy} disabled={!editable} leftSection={<IconTag size={18} />} onClick={() => openPrice(unpriced[0])} style={{ flex: 1 }} data-price-missing>
             {t('job.priceMissing', { n: unpriced.length })}
+          </Button>
+        ) : amending && hasAgreed && !optionsFirst ? (
+          <Button color="green" loading={busy} leftSection={<IconChecks size={18} />} onClick={askFinish} style={{ flex: 1, minWidth: 0 }} data-done-now>
+            {t('common.save')} · {formatAed(sum.gross)}
           </Button>
         ) : (
           <Button loading={busy} leftSection={<IconSend size={18} />} onClick={toClient} style={{ flex: 1, minWidth: 0 }} data-to-client>
@@ -2300,15 +2317,15 @@ export function JobPage() {
     );
   else if (phase === 'work')
     bar = (
-      <Button fullWidth color="green" loading={busy} leftSection={<IconChecks size={20} />} onClick={() => (setInvDay(invoiceDayFor(b.order)), setFinish(true))}>
-        {t('job.done')} · {formatAed(sum.gross)}
+      <Button fullWidth color="green" loading={busy} leftSection={<IconChecks size={20} />} onClick={askFinish} data-done>
+        {t(amending ? 'common.save' : 'job.done')} · {formatAed(sum.gross)}
       </Button>
     );
   else if (reissue)
     // Gone on credit, the invoice changed: the new one — the debt is then what it leaves.
     bar = (
-      <Button fullWidth color="green" loading={busy} disabled={unpriced.length > 0 || !lines.length} leftSection={<IconChecks size={20} />} onClick={() => (setInvDay(invoiceDayFor(b.order)), setFinish(true))}>
-        {t('job.done')} · {formatAed(sum.gross)}
+      <Button fullWidth color="green" loading={busy} disabled={unpriced.length > 0 || !lines.length} leftSection={<IconChecks size={20} />} onClick={askFinish} data-done>
+        {t(amending ? 'common.save' : 'job.done')} · {formatAed(sum.gross)}
       </Button>
     );
   else if (phase === 'pay' && openDebt)
@@ -2490,7 +2507,7 @@ export function JobPage() {
   const who = (c.type === 'company' && c.companyName ? c.companyName : c.name) || '';
   const carRow = (folded: boolean) => (
     <div className="job-car-row" data-car-row>
-      <CarCover vehicleId={b.vehicle.id} make={b.vehicle.make} model={b.vehicle.model} hideEmpty={!open} thumb />
+      <CarCover order={b.order} make={b.vehicle.make} model={b.vehicle.model} hideEmpty={!open} thumb />
       <div className="job-car-row-body">
         {folded ? (
           <UnstyledButton onClick={() => setCarOpen(true)} aria-expanded={false} aria-label={t('job.showCar')} className="job-car-compact-open job-car-row-name">
@@ -2751,8 +2768,8 @@ export function JobPage() {
           {invOff.length > 0 && discountRow(undefined, invOff[0].description, invOff.reduce((a, l) => a + l.gross, 0), amendable && due > 0 ? () => setDiscountOpen(true) : undefined)}
         </List>
         {amendable && (
-          // Something forgotten or to change after the invoice: the same tiles, the invoice is redone. "%" — a
-          // discount on the invoice out (a credit note and a new invoice at once), while money is due.
+          // Something forgotten or to change after the invoice: the same tiles, the invoice itself is opened (v1.107). "%" — a
+          // discount on the invoice out, while money is due.
           <AddBar onAdd={(kind) => setAmend({ then: () => setQuick(kind) })}>
             {due > 0 && <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />}
             <AddExtra icon={IconPencil} label={t('job.amend')} word={t('job.amend')} onClick={() => setAmend({})} />
@@ -2982,6 +2999,14 @@ export function JobPage() {
           <Box mt="lg">
             <List>
               {/* v1.54 (the status audit, С7 · К4): an invoice cancelled by a credit note and no new one — named, not «В работе» in silence. */}
+              {/* v1.107: the invoice open for changes — its number and what it said. */}
+              {amending && (
+                <ListRow
+                  left={<IconFileInvoice size={20} stroke={1.8} color="var(--mantine-color-orange-6)" aria-hidden />}
+                  title={<Text span c="orange.7" inherit data-invoice-open>{t('job.invoiceOpen', { number: amending.number })}</Text>}
+                  right={<Text span c="dimmed" size="sm" style={{ whiteSpace: 'nowrap' }}>{t('job.invoiceWas', { amount: formatAed(amending.totalFils, lang) })}</Text>}
+                />
+              )}
               {credited && (
                 <ListRow
                   left={<IconFileInvoice size={20} stroke={1.8} color="var(--mantine-color-orange-6)" aria-hidden />}
@@ -3291,11 +3316,13 @@ export function JobPage() {
       <ConfirmModal
         opened={finish}
         onClose={() => setFinish(false)}
-        title={t('invoice.confirmTitle')}
-        confirmLabel={t('invoice.issue')}
+        title={amending ? t('invoice.saveTitle', { number: amending.number }) : t('invoice.confirmTitle')}
+        confirmLabel={t(amending ? 'invoice.save' : 'invoice.issue')}
         onConfirm={() =>
           run(async () => {
             await quickInvoice(oid, { day: invDay || undefined, shelf: true });
+            // Saved: «… открыт для правок · Отменить» has nothing to take back any more.
+            if (amending) notifications.clean();
             haptic('success');
             scrollToTop();
             // (Audit 27/11: no sheet pops up here — the customer is often at the counter to pay; «Клиенту не сказано ·
@@ -3309,19 +3336,40 @@ export function JobPage() {
       <ConfirmModal
         opened={!!amend}
         onClose={() => setAmend(null)}
-        title={t('job.amendTitle')}
+        title={t('job.amendTitle', { number: inv?.number ?? '' })}
         confirmLabel={t('job.amend')}
+        // v1.107 (the owner 22/12: «изменить выпущенный инвойс без отмены и перевыпуска»): the invoice itself, its number and day
+        // kept; the accountant's way — under it.
         onConfirm={() =>
           run(async () => {
             const then = amend?.then;
-            await amendInvoice(oid);
+            const number = inv?.number ?? '';
+            const back = await editInvoice(oid);
             haptic('light');
+            undoToast(t('job.invoiceOpen', { number }), t('common.undo'), () => void back().then((ok) => !ok && notifications.show({ color: 'orange', message: t('job.invoiceOpenKept') })));
             then?.();
             return true;
           })
         }
+        secondary={{
+          label: t('job.amendCredit'),
+          color: 'gray',
+          onClick: () =>
+            run(async () => {
+              const then = amend?.then;
+              await amendInvoice(oid);
+              haptic('light');
+              then?.();
+              return true;
+            }),
+        }}
       >
-        <Text size="sm">{t('job.amendText', { number: inv?.number ?? '' })}</Text>
+        <Text size="sm">{t('job.amendText')}</Text>
+        {inv?.type === 'tax_invoice' && (
+          <Text size="sm" c="orange.7" mt={6} data-amend-trn>
+            {t('job.amendTrn')}
+          </Text>
+        )}
       </ConfirmModal>
       <ConfirmModal
         opened={confirmPicked}

@@ -88,6 +88,23 @@ export function AiNotices() {
               </span>
             </>
           );
+        } else if (n.kind === 'expenseCats') {
+          // v1.107: the expenses the AI sorted — what → where; a category it made is said in the title. A tap — «Учёт».
+          title = t(n.made.length ? 'ai.expenseCatMade' : 'ai.expenseCatTitle');
+          body = (
+            <>
+              <button type="button" className="ai-toast-main ai-toast-link" data-ai-expense-cat={n.moves.length} onClick={() => (openRoute('/money'), notifications.hide(id))}>
+                {n.moves.length === 1 ? n.moves[0].cat[lang] : t('ai.expenseCatMany', { count: n.moves.length })}
+              </button>
+              <span className="ai-toast-sub">
+                {n.moves
+                  .slice(0, 3)
+                  .map((m) => (n.moves.length === 1 ? [m.what, formatAed(m.amountFils, lang)].filter(Boolean).join(' · ') : `${m.what} → ${m.cat[lang]}`))
+                  .join('; ')}
+                {n.moves.length > 3 ? '…' : ''}
+              </span>
+            </>
+          );
         } else if (n.kind === 'labourPrice') {
           // v1.85: the labour of what the price list does not know — what for, and the labour charge now; a tap — the job.
           title = t('labourList.aiTitle');

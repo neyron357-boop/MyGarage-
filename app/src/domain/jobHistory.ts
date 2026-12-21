@@ -92,6 +92,7 @@ export type HistoryWhat =
   | 'agreed'
   | 'declined'
   | 'invoice'
+  | 'invoiceChanged'
   | 'credit'
   | 'payment'
   | 'prepayment'
@@ -172,7 +173,7 @@ export interface HistoryInput {
 /** Entries this close in time read as one (minutes). */
 const RUN_MIN = 10;
 
-const RECORD_SAYS = new Set(['version_sent', 'decision', 'invoice', 'credit_note', 'payment', 'debt', 'message', 'intake_saved', 'b_resolved', 'return_terms']);
+const RECORD_SAYS = new Set(['version_sent', 'decision', 'invoice', 'invoice_changed', 'credit_note', 'payment', 'debt', 'message', 'intake_saved', 'b_resolved', 'return_terms']);
 /** The steps the history says: the car came, ready, handed over, closed, cancelled (the rest follow the quote and the answers). */
 const SAID_STEPS: Partial<Record<Stage, string>> = { ready: 'ready', delivered: 'delivered', closed: 'closed', cancelled: 'cancelled' };
 const ORDER_FIELDS: Record<string, string> = { complaint: 'complaint', promisedReadyAt: 'due', bookedFor: 'booking', day: 'day', docLanguage: 'lang' };
@@ -413,7 +414,12 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
     answers.set(key, e);
     put(e);
   }
-  for (const inv of invoices) put({ id: inv.id, at: inv.issuedAt, what: inv.type === 'credit_note' ? 'credit' : 'invoice', ref: inv.number, fils: inv.totalFils });
+  for (const inv of invoices) {
+    // Changed in place (v1.107): its issue says what it was issued with, each change — the total before and after.
+    const first = inv.edits?.[0]?.was;
+    put({ id: inv.id, at: first?.issuedAt ?? inv.issuedAt, what: inv.type === 'credit_note' ? 'credit' : 'invoice', ref: inv.number, fils: first?.totalFils ?? inv.totalFils });
+    (inv.edits ?? []).forEach((e, k, all) => put({ id: `${inv.id}:e${k + 1}`, at: e.at, what: 'invoiceChanged', ref: inv.number, from: e.was.totalFils, to: all[k + 1]?.was.totalFils ?? inv.totalFils }));
+  }
   for (const p of payments) put({ id: p.id, at: p.receivedAt, what: p.kind, fils: p.amountFils, word: p.method });
   for (const d of debts) put({ id: d.id, at: d.signedAt, what: 'debt', fils: d.amountFils, ref: d.dueDate });
   // What went to the customer. A quote's message is its quote's entry (sent with it).

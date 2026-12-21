@@ -61,7 +61,7 @@ export interface Settings {
    * The services a part brings by itself (v1.76, domain/followUps.ts): each off, or the owner's price (fils, as prices are typed) —
    * the alignment, the discs' skimming (each disc), the AC's gas. Not here — on, at the rule's price (the gas — the history's).
    */
-  followUps?: Partial<Record<'align' | 'skim' | 'acGas', { off?: true; fils?: number }>>;
+  followUps?: Partial<Record<'align' | 'skim' | 'acGas' | 'machine', { off?: true; fils?: number }>>;
   defaultNoCallLimitFils: number;
   prepaymentThresholdFils: number;
   estimateValidityDays: number;
@@ -561,7 +561,7 @@ export interface Order {
    * The services the app adds by itself taken off this job by hand (v1.76, domain/followUps.ts): not again on it — the alignment,
    * the discs' skimming, the AC's gas.
    */
-  followOff?: ('align' | 'skim' | 'acGas')[];
+  followOff?: ('align' | 'skim' | 'acGas' | 'machine')[];
   /**
    * v1.106 (the owner's note №107: «добавить очередь на каждый заказ, например первым закончит эту машину, вторым эту, после ту и
    * тд»): its place in the garage's queue of cars to finish — 1 first; none — not in it. On every device; only services/workQueue.ts
@@ -1093,6 +1093,11 @@ export interface Media {
    * `hand` — the corners set by a person (never found again); `v` — the scan's version (an older found one is made again).
    */
   scan?: PaperScanMeta;
+  /**
+   * The car's main photo (slot 'cover') — the job it was taken at (v1.107): each visit keeps its own, a new one does not change the
+   * jobs before. None — kept before v1.107 (its visit is told by its moment, services/cover.ts).
+   */
+  visit?: string;
 }
 
 export interface PaperScanMeta {
@@ -1252,7 +1257,7 @@ export interface OrderItem {
    * the garage's AI said a line needs it. While its count and price are these, it follows the parts (more pads — more discs; the
    * parts gone — it goes); touched by hand — the person's.
    */
-  follow?: { id: 'align' | 'skim' | 'acGas'; for: string[]; qty: number; fils: number; ai?: true };
+  follow?: { id: 'align' | 'skim' | 'acGas' | 'machine'; for: string[]; qty: number; fils: number; ai?: true };
   /**
    * v1.76: what the garage's AI said this line needs after it (`needs`), for its name as it was asked (`name`): read with the words'
    * own rules (domain/followUps.ts `lineNeeds`); the name changed — asked again.
@@ -2002,6 +2007,20 @@ export interface Invoice {
   currency: 'AED';
   reason?: string;
   status: 'issued' | 'credited';
+  /**
+   * v1.107 (the owner 22/12: «возможность изменить выпущенный инвойс без отмены и перевыпуска»): open for changes now
+   * (`editInvoice`) — the job's lines can be changed; «Готово» writes them into this same invoice (its number, its day). The stage
+   * the job had, to go back to.
+   */
+  amending?: { at: string; stage: Stage };
+  /** v1.107: what it said before each change made in place, the oldest first — nothing it ever said is lost. */
+  edits?: InvoiceEdit[];
+}
+
+/** An invoice as it was until `at` (v1.107). */
+export interface InvoiceEdit {
+  at: string;
+  was: Pick<Invoice, 'number' | 'type' | 'issuedAt' | 'seller' | 'buyer' | 'lines' | 'subtotalFils' | 'vatFils' | 'totalFils'>;
 }
 
 export interface Debt {
@@ -2114,6 +2133,8 @@ export interface ExpenseCategory {
   nameEn: string;
   monthlyLimitFils: number;
   active: boolean;
+  /** v1.107: made by the garage's AI off the expenses' words (services/expenseCats.ts). */
+  ai?: true;
 }
 
 /** A position of a supplier's paper (v0.77): its name as the garage names lines (capitals) and how many. */
@@ -2171,6 +2192,11 @@ export interface Expense {
   scanned?: true;
   /** Sent to the boss by hand (v0.81): when, and for which job — the sheet says so; another job picked sends again. */
   toBoss?: { at: string; orderId: string };
+  /**
+   * v1.107 — whose word its category is, when not simply picked: 'wait' — nobody's yet, it stands in «Прочее» for the garage's AI
+   * to sort; `{ at }` — the AI sorted it; 'off' — «Прочее» by the manager's word, or the AI knew no better: not asked again.
+   */
+  catAi?: 'wait' | 'off' | { at: string };
   /** Entered by mistake: cancelled (a cash entry is reversed in the cash book, nothing is deleted). */
   voidedAt?: string;
 }

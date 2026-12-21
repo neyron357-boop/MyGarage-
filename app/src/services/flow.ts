@@ -1,10 +1,10 @@
-import { db, purge, uid } from '../db/db';
+import { db, purge, rewriteInvoice, uid } from '../db/db';
 import { binOf, draftLike, withoutRemoved, withRemoved } from '../domain/bin';
 import { nowIso } from '../domain/dates';
 import { flowStage, isToSend, jobPhase, nothingToBill, stepToward, type Phase } from '../domain/flow';
 import { consentOf, jobStatus, type HoldReason, type JobStatus } from '../domain/jobStatus';
 import { discountBase, discountLines, grossOf } from '../domain/discount';
-import { activeInvoice, canAmendInvoice } from '../domain/invoice';
+import { activeInvoice, amendingInvoice, canAmendInvoice, invoiceLines } from '../domain/invoice';
 import { asideFixes } from '../domain/lineGroups';
 import { followOfLine } from '../domain/followUps';
 import { byPosition, canReprice, isAwaitingClient, itemAmounts, unitGrossPrice } from '../domain/items';
@@ -17,8 +17,8 @@ import { AppError } from './errors';
 import { assertJobOpen } from './monthLock';
 import { agreeNewPrice, ensureFollowUps, recordDecisions, removeItem, restoreItem, sendVersion, setDone, updateItem, withdrawItems } from './estimate';
 import { noteFollowOff } from './followUps';
-import { createDebt, issueCreditNote } from './money';
-import { bundleAmountDue, changeStage, loadOrderBundle, logEvent, stageContext, type OrderBundle } from './orders';
+import { createDebt, issueCreditNote, settleIfPaid } from './money';
+import { bundleAmountDue, changeStage, loadOrderBundle, logEvent, stageContext, tryStage, type OrderBundle } from './orders';
 import { assertUnlocked } from './orderLock';
 
 /**
@@ -566,8 +566,36 @@ export async function reviseLine(itemId: string): Promise<void> {
 }
 
 /**
- * Lines to change once the invoice is out (a line forgotten, a price, a name, the order): an issued invoice
- * never changes, so it is cancelled by a credit note and the job is back at work — its lines can be changed,
+ * The invoice out changed itself (v1.107, the owner 22/12: «добавить возможность изменить выпущенный инвойс без отмены и
+ * перевыпуска»): it is opened — the job is back at work, its lines are changed, added, moved; «Готово» writes them into the same
+ * invoice, with its number and day (services/money.ts `issueInvoice`), what it said before kept in it. No credit note. While the job
+ * is open (`canAmendInvoice`): a car gone on credit stays handed over. The answer takes it back while nothing was changed.
+ */
+export async function editInvoice(orderId: string): Promise<() => Promise<boolean>> {
+  await assertJobOpen(orderId);
+  const b = await loadOrderBundle(orderId);
+  if (!b) throw new AppError('err.notFound');
+  const inv = activeInvoice(b.invoices);
+  if (!inv) throw new AppError('err.notFound');
+  if (!canAmendInvoice(b.order.stage, b.invoices)) throw new AppError('stageErr.notAllowed');
+  await rewriteInvoice(inv.id, { amending: { at: nowIso(), stage: b.order.stage } });
+  if (b.order.stage === 'quality_check' || b.order.stage === 'ready') await changeStage(orderId, 'in_progress', 'Invoice changed');
+  await syncStage(orderId);
+  const said = (x: OrderBundle) => JSON.stringify([invoiceLines(x.items, 'en'), x.items.filter(isToSend).map((i) => i.id)]);
+  const before = said(b);
+  return async () => {
+    const now = await loadOrderBundle(orderId);
+    const open = now && amendingInvoice(now.invoices);
+    if (!now || !open || said(now) !== before) return false;
+    await rewriteInvoice(open.id, { amending: undefined });
+    if (open.amending!.stage === 'quality_check' || open.amending!.stage === 'ready') await tryStage(orderId, 'ready');
+    await settleIfPaid(orderId);
+    return true;
+  };
+}
+
+/**
+ * Lines to change once the invoice is out, the accountant's way: the invoice is cancelled by a credit note and the job is back at work — its lines can be changed,
  * added, moved, and "Done" issues the new invoice. Payments made count towards it. While the job is open
  * (`canAmendInvoice`): a car gone on credit stays handed over (v0.34) — its debt is what the new invoice leaves.
  */

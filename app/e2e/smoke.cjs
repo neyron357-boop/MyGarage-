@@ -373,9 +373,9 @@ async function launchBrowser() {
     const gone = await page.evaluate(async (id) => { const { loadOrderBundle } = await import('/src/services/orders.ts'); const { phaseOf } = await import('/src/services/flow.ts'); const b = await loadOrderBundle(id); return { phase: phaseOf(b), stage: b.order.stage, debts: b.debts.map((d) => d.status) }; }, patrol);
     if (gone.phase !== 'debt' || gone.stage !== 'delivered' || gone.debts.join() !== 'open') throw new Error('on credit: ' + JSON.stringify(gone));
     await shot('20-on-credit-gone', true);
-    // v0.34: gone on credit, its lines and prices still change — a tap on an invoice line, «Изменить» (a credit note):
-    // the car stays handed over; a new price, «Готово» issues the new invoice; the debt is what it leaves, its paper
-    // as it was signed.
+    // v0.34: gone on credit, its lines and prices still change — a tap on an invoice line, «Изменить» (v1.107: the invoice itself):
+    // the car stays handed over; a new price, «Сохранить инвойс» writes it into the same invoice; the debt is what it leaves, its
+    // paper as it was signed.
     const was = await page.evaluate(async (id) => {
       const { loadOrderBundle, bundleAmountDue } = await import('/src/services/orders.ts');
       const { activeInvoice } = await import('/src/domain/invoice.ts');
@@ -392,7 +392,7 @@ async function launchBrowser() {
     if (await dlg.count()) throw new Error('a tap on an invoice line opened ' + (await dlg.first().innerText()).slice(0, 60));
     await front('.add-row').getByRole('button', { name: 'Изменить', exact: true }).click();
     await dlg.getByRole('button', { name: 'Изменить', exact: true }).click();
-    await page.getByRole('button', { name: /^Готово ·/ }).waitFor();
+    await page.getByRole('button', { name: /^Сохранить ·/ }).waitFor();
     await front('.list-row').filter({ hasText: was.name }).first().click();
     await dlg.getByRole('button', { name: 'Изменить цену' }).click();
     const newPrice = String((was.gross + 5000) / 100).replace('.', ',');
@@ -405,8 +405,8 @@ async function launchBrowser() {
     const shown = new RegExp(whole.replace(/\B(?=(\d{3})+$)/g, ',?') + '\\.' + cents.padEnd(2, '0'));
     await dlg.getByRole('button', { name: 'Изменить цену' }).filter({ hasText: shown }).waitFor();
     await page.locator('.mantine-Modal-close').first().click();
-    await page.getByRole('button', { name: /^Готово ·/ }).click();
-    await dlg.getByRole('button', { name: 'Выписать инвойс' }).click();
+    await page.getByRole('button', { name: /^Сохранить ·/ }).click();
+    await dlg.getByRole('button', { name: 'Сохранить инвойс' }).click();
     await page.getByRole('button', { name: /^Оплата ·/ }).waitFor();
     await front('.list-row').filter({ hasText: 'Долг до' }).waitFor();
     await shot('20a-on-credit-changed', true);
@@ -416,7 +416,7 @@ async function launchBrowser() {
       const b = await loadOrderBundle(id);
       return { phase: phaseOf(b), stage: b.order.stage, due: bundleAmountDue(b), debts: b.debts.map((d) => [d.status, d.amountFils]), notes: b.invoices.filter((i) => i.type === 'credit_note').length, issued: b.invoices.filter((i) => i.type !== 'credit_note' && i.status === 'issued').length };
     }, patrol);
-    if (changed.phase !== 'debt' || changed.stage !== 'delivered' || changed.due !== was.due + 5000 || JSON.stringify(changed.debts) !== JSON.stringify([['open', was.signed]]) || changed.notes !== 1 || changed.issued !== 1)
+    if (changed.phase !== 'debt' || changed.stage !== 'delivered' || changed.due !== was.due + 5000 || JSON.stringify(changed.debts) !== JSON.stringify([['open', was.signed]]) || changed.notes !== 0 || changed.issued !== 1)
       throw new Error('a job on credit changed: ' + JSON.stringify({ was, changed }));
     await page.getByRole('button', { name: /^Оплата ·/ }).click();
     await dlg.getByText('Карта', { exact: true }).click();
@@ -901,8 +901,8 @@ async function launchBrowser() {
     await page.getByRole('button', { name: /^Готово/ }).click();
     await dlg.getByRole('button', { name: 'Выписать инвойс' }).click();
     await page.getByText(/INV-/).first().waitFor();
-    // A discount after the invoice — «％» under the invoice's lines (v0.21; it was «…» → «Скидка»): a credit note and
-    // a new invoice (10 % of 320.50 = 32.05).
+    // A discount after the invoice — «％» under the invoice's lines (v0.21; v1.107: written into the invoice itself —
+    // 10 % of 320.50 = 32.05).
     await front('button.add-extra[aria-label="Скидка на всё"]').click();
     await dlg.getByText('%', { exact: true }).click();
     await dlg.getByRole('button', { name: '10 %' }).click();
@@ -910,19 +910,26 @@ async function launchBrowser() {
     await page.getByRole('dialog').last().getByRole('button', { name: 'Оформить скидку' }).click();
     await page.getByRole('button', { name: 'Оплата · 288.45 AED' }).waitFor();
     await shot('32-job-invoiced', true);
-    // Something forgotten after the invoice (v0.12): the invoice is changed — a credit note, the line added and
-    // agreed, “Done” issues a new invoice; the name is in capitals.
+    // Something forgotten after the invoice (v0.12; v1.107: the invoice itself is opened): the line added and
+    // agreed, «Сохранить» writes it into the same invoice; the name is in capitals.
     await page.locator('.screen[data-role="top"]').getByRole('button', { name: 'Изменить', exact: true }).click();
-    await page.getByRole('dialog').getByText('Изменить инвойс?').waitFor();
+    await page.getByRole('dialog').getByText(/^Изменить INV-/).waitFor();
     await page.getByRole('dialog').getByRole('button', { name: 'Изменить', exact: true }).click();
-    await page.getByRole('button', { name: /^Готово/ }).waitFor();
+    await page.getByRole('button', { name: /^Сохранить ·/ }).waitFor();
     await addLine('labor', 'Air filter clean', { price: 20 });
     await page.getByText('AIR FILTER CLEAN', { exact: true }).waitFor();
     // v0.99 (audit С16): the other lines agreed — «Готово» right beside «Клиенту», it agrees the new one in person (said).
     await page.locator('[data-done-now]').click();
     await dlg.locator('[data-agree-on-done]').waitFor();
-    await dlg.getByRole('button', { name: 'Выписать инвойс' }).click();
+    await dlg.getByRole('button', { name: 'Сохранить инвойс' }).click();
     await page.getByRole('button', { name: 'Оплата · 309.45 AED' }).waitFor(); // 288.45 + 20 + 5 % VAT
+    const own = await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      const v = (await db.vehicles.toArray()).find((x) => x.plate.number === '31415');
+      const o = (await db.orders.where('vehicleId').equals(v.id).toArray()).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+      return (await db.invoices.where('orderId').equals(o.id).toArray()).map((i) => [i.type, i.totalFils, i.edits?.length ?? 0]);
+    });
+    if (JSON.stringify(own) !== JSON.stringify([['simplified_tax_invoice', 30945, 2]])) throw new Error('v1.107: one invoice, changed twice in place: ' + JSON.stringify(own));
     await shot('32b-job-amended', true);
     await page.getByRole('button', { name: /^Оплата ·/ }).click();
     await dlg.locator('[data-pay-save]').click();
@@ -2990,7 +2997,7 @@ async function launchBrowser() {
         const { db } = await import('/src/db/db.ts');
         const { setCover } = await import('/src/services/cover.ts');
         const o = await db.orders.get(job);
-        await setCover(o.vehicleId, new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }));
+        await setCover(o.vehicleId, new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }), o.id);
       },
       { job, b64: fs.readFileSync(FIXTURE).toString('base64') },
     );

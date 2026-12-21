@@ -4561,6 +4561,10 @@ html .job-tabs .scroll-tabs button[data-tint='green'][role='tab'] .count {
   cursor: pointer;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
+  /* v1.107 (the owner: «кнопка ИИ на фото авто не работает — открывается камера»): the photo's own touch label (z-index 3, the
+     iPhone's haptic) stays inside the photo — it lay over «Проверить ИИ» and took its tap. */
+  position: relative;
+  isolation: isolate;
 }
 .car-shot-img[data-held] {
   transform: scale(0.98);
@@ -4627,6 +4631,7 @@ html .job-tabs .scroll-tabs button[data-tint='green'][role='tab'] .count {
 /* v1.99.1: «Проверить ИИ» on the photo — the garage's AI reads the plate only when asked (a 44 pt touch around it). */
 .car-shot-ai {
   position: absolute;
+  z-index: 1;
   left: 10px;
   bottom: 10px;
   display: inline-flex;

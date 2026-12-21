@@ -30,6 +30,7 @@ import { dubaiDate, formatDate, monthLong } from '../../domain/dates';
 import { DEBTS_CODE } from '../../domain/debtPay';
 import { byMonths, debtQueue, historyKey, monthKeys, spread, type DebtJob, type DebtMonth, type HistoryDue } from '../../domain/debts';
 import { PART_WAYS, partRows, partsOf, partsRest, VAT_IN_CATEGORIES, vatInside } from '../../domain/expenseParts';
+import { catByStats, OTHER_CODE, saysSomething } from '../../domain/expenseCats';
 import { incomeCategoryName, KEPT_INCOME, renamedIn } from '../../domain/incomeCategories';
 import { pickKey, type OwedPick } from '../../domain/lenders';
 import { formatAed } from '../../domain/money';
@@ -39,6 +40,8 @@ import { netFromGross, vatOf } from '../../domain/vat';
 import { search, type SearchHit } from '../../services/customers';
 import { openCreditors, owedToPick, payDebtTo, undoDebtPaid } from '../../services/debtPay';
 import { loadDebtors, paysWhat, type PaysWhat } from '../../services/debts';
+import { aiOn } from '../../services/ai';
+import { loadCatStats, sortSoon } from '../../services/expenseCats';
 import { addIncomeCategory, loadIncomeCategories, removeIncomeCategory, restoreIncomeCategory, saveIncomeCategory } from '../../services/incomeCategories';
 import { addIncome, type Links } from '../../services/ledger';
 import { addExpense, addPayment, categoryMonthSpent } from '../../services/money';
@@ -54,6 +57,7 @@ import { SheetFor } from '../../ui/lazy';
 import { useKeyboardOnOpen } from '../../ui/keyboard';
 import { useLongPress } from '../../ui/longPress';
 import { OwedToField } from './OwedTo';
+import { AiMark } from '../ai/Ai';
 import { SignField, type SignFieldHandle } from './PaidSign';
 import { PaperLines } from './PaperLines';
 
@@ -829,11 +833,16 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   useEffect(() => {
     if (incomeCats?.some((c) => c.code === incomeCat && !c.active)) setIncomeCat(incomeCats.find((c) => c.active)?.code ?? 'other');
   }, [incomeCats, incomeCat]);
-  useEffect(() => {
-    if (kind === 'out' && expenseCat) void categoryMonthSpent(expenseCat, date.slice(0, 7)).then(setSpent);
-  }, [kind, expenseCat, date]);
 
-  const cat = cats?.find((c) => c.id === expenseCat);
+  // v1.107 (the owner: «дай ИИ автоматически создавать категории расходов исходя из статистики и описания»): none picked by hand —
+  // the one expenses with these words always had («как раньше»), as they are typed; none such — the garage's AI sorts it once it is
+  // saved (it stands in «Прочее» till then), making a category when none fits.
+  const stats = useLiveQuery(() => (opened && kind === 'out' ? loadCatStats() : undefined), [opened, kind]);
+  const said = { note, vendor };
+  const guess = kind === 'out' && !expenseCat ? cats?.find((c) => c.id === catByStats(stats, said)) : undefined;
+  const cat = expenseCat ? cats?.find((c) => c.id === expenseCat) : guess;
+  const other = cats?.find((c) => c.code === OTHER_CODE);
+  const byAi = kind === 'out' && !cat && aiOn() && !!other;
   // «Долги» (v1.61): paid at once to someone — whom, what the app keeps owed to him (paid first), his signature.
   const debtOut = kind === 'out' && cat?.code === DEBTS_CODE;
   const owing = useLiveQuery(() => (opened && debtOut ? openCreditors(8) : undefined), [opened, debtOut]);
@@ -842,6 +851,10 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   // The VAT inside the sum (v1.18.3, audit Д6): typed — as typed; a supplier's category — 5 % of the sum by itself, off by a tap.
   const vatAutoOk = kind === 'out' && !!cat && VAT_IN_CATEGORIES.includes(cat.code ?? '') && vat === undefined;
   const vatShown = vat !== undefined ? vat : vatAutoOk && vatAuto ? vatInside(amount ?? 0) : 0;
+  const catId = kind === 'out' ? cat?.id : undefined;
+  useEffect(() => {
+    if (catId) void categoryMonthSpent(catId, date.slice(0, 7)).then(setSpent);
+  }, [catId, date]);
   const overLimit = kind === 'out' && !!cat && cat.monthlyLimitFils > 0 && spent + (amount ?? 0) > cat.monthlyLimitFils;
   const debtIn = kind === 'in' && incomeCat === 'debt';
   // The job's own payment (Д1): money in for a job in the garage with something due.
@@ -861,7 +874,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const onCredit = kind === 'out' && !debtOut && (parts ? parts.includes('credit') : method === 'credit');
   // What stops the button, said (v0.99, audit Ф12): a grey «Записать» did nothing and did not say why. A debt payment with
   // nobody picked (the audit of 30/11, Д2): it went in as plain income — the debt stayed, and it could not be set right later.
-  const missing = !amount ? 'amount' : debtIn && !debt.customerId ? 'customer' : kind === 'out' && !expenseCat ? 'category' : debtOut && !paidTo ? 'paidTo' : kind === 'out' && !!parts && !split ? 'parts' : onCredit && !owed ? 'owed' : overLimit && !over.trim() ? 'over' : null;
+  const missing = !amount ? 'amount' : debtIn && !debt.customerId ? 'customer' : byAi && !saysSomething(said) ? 'catNote' : kind === 'out' && !cat && !byAi ? 'category' : debtOut && !paidTo ? 'paidTo' : kind === 'out' && !!parts && !split ? 'parts' : onCredit && !owed ? 'owed' : overLimit && !over.trim() ? 'over' : null;
   // A debt payment more than all the customer owes (v0.99, audit Ф16): a typo 2500 for 250 is asked once more. A job's payment
   // over what it owes — the same.
   const owedAll = debtIn && debt.customerId ? debtors?.find((d) => d.customer.id === debt.customerId)?.totalFils : undefined;
@@ -911,7 +924,9 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
       } else {
         const ex = await addExpense({
           date,
-          categoryId: expenseCat!,
+          categoryId: cat?.id ?? other!.id,
+          // (nobody's word yet — the AI's; «Прочее» picked by hand — his, not sorted again)
+          catAi: !cat ? 'wait' : expenseCat && cat.code === OTHER_CODE ? 'off' : undefined,
           amountFils: amount ?? 0,
           vatFils: vatShown,
           vendor,
@@ -924,6 +939,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           owedTo: onCredit ? owed : undefined,
           ...link,
         });
+        if (!cat) sortSoon();
         // Paid in parts — «Отменить» takes every part (v1.18.3, audit Д10).
         undo = split ? () => removeSplit(ex.splitId ?? ex.id) : () => removeEntry({ source: 'expense', id: ex.id });
       }
@@ -1006,6 +1022,12 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
         <div hidden={!!job}>
           <Text size="sm" fw={500} mb={6}>
             {t('expense.category')}
+            {guess && (
+              <Text span size="sm" c="dimmed" fw={400} data-cat-guess={guess.code}>
+                {' · '}
+                {t('ledger.catAsBefore')}
+              </Text>
+            )}
           </Text>
           {kind === 'in' ? (
             <IncomeChips
@@ -1019,12 +1041,18 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
             />
           ) : (
             <div className="chip-row wrap">
+              {aiOn() && !!other && (
+                <button type="button" className="chip" data-active={byAi} onClick={() => setExpenseCat(undefined)} data-cat-ai={byAi ? 'on' : 'off'}>
+                  <AiMark size={16} />
+                  {t('ledger.catAuto')}
+                </button>
+              )}
               {(cats ?? []).map((c) => (
                 <button
                   key={c.id}
                   type="button"
                   className="chip"
-                  data-active={expenseCat === c.id}
+                  data-active={cat?.id === c.id}
                   data-cat={c.code}
                   onClick={() => {
                     setExpenseCat(c.id);

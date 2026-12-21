@@ -19,7 +19,7 @@ import { nowIso } from '../../domain/dates';
 import { haptic } from '../../ui/haptics';
 import { notifications } from '@mantine/notifications';
 import { formatPhone } from '../../domain/phone';
-import { coverIndex } from '../../services/cover';
+import { visitCovers } from '../../services/cover';
 import { loadDebtors } from '../../services/debts';
 import { archiveJob, phaseOf, setBoardStatus, setHold, statusOf } from '../../services/flow';
 import { bundleAmountDue, loadOrderBundles, loadRowBundles, prefetchBundle, type OrderBundle } from '../../services/orders';
@@ -70,7 +70,7 @@ async function loadBoard(showArchive: boolean) {
   // v1.13: all of them at once, a table at a time (each as its own read gives it, kept to open it at once)
   const [open, closed] = await Promise.all([loadOrderBundles(orders), showArchive ? loadClosed() : undefined]);
   const bundles = open.filter((b): b is OrderBundle => !!b).map(keep);
-  const covers = await coverIndex([...bundles, ...(closed ?? [])].map((b) => b.vehicle.id));
+  const covers = await visitCovers([...bundles, ...(closed ?? [])].map((b) => b.order));
   const ids = new Set(orders.map((o) => o.id));
   for (const id of kept.keys()) if (!ids.has(id)) kept.delete(id);
   lastBoard = { bundles, covers };
@@ -135,7 +135,7 @@ function DeskArchive({ jobs, byHand, covers, onBack }: { jobs: Job[]; byHand: Se
       label: t('desk.col.car'),
       sort: name,
       cell: (j) => {
-        const cover = covers?.get(j.b.vehicle.id);
+        const cover = covers?.get(j.b.order.id);
         return (
           <span className="dt-who">
             <span className="dt-thumb">
@@ -528,7 +528,7 @@ export function BoardPage() {
           </div>
           <List animate className="mini-list">
             {archived.map((j) => (
-              <JobRow key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.vehicle.id)} tick={tick} swipe={back(j.b)} variant="row" dated />
+              <JobRow key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.order.id)} tick={tick} swipe={back(j.b)} variant="row" dated />
             ))}
           </List>
           </div>
@@ -538,7 +538,7 @@ export function BoardPage() {
           {archived.length > 0 && <div className="group-title">{t('board.closedOnes')}</div>}
           <List animate className="mini-list">
             {done.map((j) => (
-              <JobRow key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.vehicle.id)} tick={tick} variant="row" dated />
+              <JobRow key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.order.id)} tick={tick} variant="row" dated />
             ))}
           </List>
           </div>
@@ -702,7 +702,7 @@ export function BoardPage() {
               {found.length > 0 && (
                 <List animate className="mini-list">
                   {found.map((j) => (
-                    <JobRow key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.vehicle.id)} tick={tick} variant="row" holdable />
+                    <JobRow key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.order.id)} tick={tick} variant="row" holdable />
                   ))}
                 </List>
               )}
@@ -720,7 +720,7 @@ export function BoardPage() {
               <>
                 <List animate className={compact ? 'mini-list' : 'board-cards'}>
                   {(mobile ? shown.slice(0, rows.limit) : shown).map((j) => (
-                    <JobRow key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.vehicle.id)} tick={tick} swipe={picking ? undefined : toArchive(j.b)} variant={compact ? 'row' : 'card'} picking={picking} picked={picked.has(j.b.order.id)} onPick={pick} onStartPick={startPick} holdable pinned={pinnedIds.has(j.b.order.id) || undefined} queue={ranks.get(j.b.order.id)} />
+                    <JobRow key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.order.id)} tick={tick} swipe={picking ? undefined : toArchive(j.b)} variant={compact ? 'row' : 'card'} picking={picking} picked={picked.has(j.b.order.id)} onPick={pick} onStartPick={startPick} holdable pinned={pinnedIds.has(j.b.order.id) || undefined} queue={ranks.get(j.b.order.id)} />
                   ))}
                 </List>
                 {mobile && rows.more()}

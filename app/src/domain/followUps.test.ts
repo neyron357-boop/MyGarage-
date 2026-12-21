@@ -14,6 +14,7 @@ import {
   lineNeeds,
   needsAlignment,
   opensAc,
+  opensEngine,
   padsAxles,
   type FollowScope,
 } from './followUps';
@@ -188,5 +189,34 @@ describe('its name and price', () => {
     const ctx: PriceContext = { lang: 'en', orderId: 'now', vehicleId: 'v9', customerId: 'c9', make: 'Toyota', model: 'Camry' };
     expect(followHistPrice('acGas', [l('b', 'AC GAS REFILL', 250), l('a', 'AC GAS', 180)], jobs, ctx, '2026-12-14')).toMatchObject({ fils: 18_000, from: 'model', car: 'Camry' });
     expect(followHistPrice('acGas', [l('b', 'AC GAS REFILL', 250)], jobs, ctx, '2026-12-14')).toBeUndefined();
+  });
+});
+
+/* v1.107 — the owner 22/12: «если в заказе позиции для overhaul engine — сразу чтобы приложение добавляло machine shop за 450». */
+describe('the engine opened — the machine shop', () => {
+  it('its insides and an overhaul said, in any words the garage uses', () => {
+    for (const s of ['ENGINE OVERHAUL', 'OVERHAUL ENGINE', 'ENGINE OVERHAUL KIT', 'ENGINE GASKET KIT', 'FULL GASKET SET', 'PISTONS', 'PISTON RING 50', 'CONNECTING ROD BEARING 12PCS', 'CON ROD BEARING', 'MAIN BEARING', 'ENGINE VALVE SEALS', 'VALVE SEAL', 'VALVE GUIDE', 'HEAD GASKET', 'CYLINDER HEAD GASKET', 'ENGINE BEARINGS', 'капремонт двигателя', 'поршневые кольца', 'прокладка ГБЦ', 'коренные вкладыши'])
+      expect(opensEngine(t(s)), s).toBe(true);
+  });
+  it('not what only sounds like it: a caliper’s piston, a valve cover’s gasket, a gearbox overhaul, a check, a used engine', () => {
+    for (const s of ['BRAKE CALIPER PISTON', 'CALIPER PISTON KIT', 'VALVE COVER GASKET', 'CYLINDER HEAD COVER GASKET', 'COMPLETE GEAR OVERHAULING INCLUDING ALL CONSUMABLES', 'OVERHAUL FRONT DRUM BRAKES', 'ENGINE CHECK', 'USED ENGINE', 'ENGINE MOUNT', 'ENGINE OIL', 'CRANKSHAFT SENSOR', 'CRANKSHAFT SEAL', 'OIL PAN GASKET', 'WHEEL BEARING', 'FENDER LINER', 'EXHAUST MANIFOLD GASKET', 'GASKET KIT'])
+      expect(opensEngine(t(s)), s).toBe(false);
+  });
+  it('once a job at 450, however many parts; not beside one typed by hand; the owner’s price', () => {
+    expect(wants('ENGINE GASKET KIT', 'PISTON RING', 'PISTONS')).toEqual([{ id: 'machine', qty: 1, causes: ['ENGINE GASKET KIT', 'PISTON RING', 'PISTONS'], group: undefined }]);
+    expect(followFils('machine')).toBe(45_000);
+    expect(followFils('machine', { machine: { fils: 40_000 } })).toBe(40_000);
+    const typed = scope([line('ENGINE GASKET KIT'), line('MACHINE SHOP', { kind: 'labor' })]);
+    expect(followSteps(typed, followWants(typed))).toEqual([]);
+  });
+  it('a labour charge the manager named so brings it; one the app named by the parts does not', () => {
+    expect(wants(line('LABOUR CHARGES: OVERHAUL ENGINE', { kind: 'labor', ownName: true })).map((w) => w.id)).toEqual(['machine']);
+    expect(wants(line('LABOUR CHARGES: OVERHAUL ENGINE', { kind: 'labor' }))).toEqual([]);
+  });
+  it('a head planed is the machine shop, not the discs’ skimming', () => {
+    expect(followOfLine(line('CYLINDER HEAD SKIMMING', { kind: 'labor' }))).toBe('machine');
+    expect(followOfLine(line('MACHINE SHOP', { kind: 'labor' }))).toBe('machine');
+    expect(followOfLine(line('DISC SKIMMING', { kind: 'labor' }))).toBe('skim');
+    expect(followOfLine(line('DISC MACHINING', { kind: 'labor' }))).toBe('skim');
   });
 });

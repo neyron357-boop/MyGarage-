@@ -38,7 +38,7 @@ const LINES = [
   ['part', 'LOWER ARM COMPLETE FRONT LEFT AND RIGHT', 24975, 2],
   ['part', 'AXLE BOOTS INNER LEFT AND RIGHT SIDE', 2700, 2],
   ['part', 'REAR RIGHT WHEEL BEARING', 18900, 1],
-  ['part', 'FRONT BRAKE PADS ORIGINAL', 28000, 1],
+  ['part', 'FRONT BRAKE PADS', 28000, 1],
   ['labor', 'DISC SKIMMING', 6000, 1],
   ['labor', 'ALIGNMENT', 10000, 1],
 ];
@@ -158,7 +158,7 @@ async function pdfText(page, id, group) {
       await settle(700);
       await page.locator('.action-tile').filter({ hasText: 'Выбрать' }).first().tap();
       await settle(700);
-      for (const name of ['FRONT BRAKE PADS ORIGINAL', 'DISC SKIMMING']) await top('.job-lines .list-row').filter({ hasText: name }).first().locator('.title, .body').first().tap();
+      for (const name of ['FRONT BRAKE PADS', 'DISC SKIMMING']) await top('.job-lines .list-row').filter({ hasText: name }).first().locator('.title, .body').first().tap();
       await settle(400);
       const bar = await page.evaluate(() => {
         const b = document.querySelector('.screen[data-role="top"] .sticky-bar, .sticky-bar');
@@ -177,7 +177,7 @@ async function pdfText(page, id, group) {
       await page.locator('[data-group-move] [data-group-to="2"]').tap();
       await settle(1200);
       now = await groupsNow(page, id);
-      check(JSON.stringify(now.groups[1].lines.sort()) === JSON.stringify(['DISC SKIMMING', 'FRONT BRAKE PADS ORIGINAL']), `${scheme}: copied into group 2 (${now.groups[1].lines})`);
+      check(JSON.stringify(now.groups[1].lines.sort()) === JSON.stringify(['DISC SKIMMING', 'FRONT BRAKE PADS']), `${scheme}: copied into group 2 (${now.groups[1].lines})`);
       check(now.groups[0].lines.length === before.groups[0].lines.length && now.jobGross === before.jobGross, `${scheme}: group 1 and the job's total as they were`);
       check((await top('[role="tab"][aria-selected="true"] [data-group-tab="2"]').count()) === 1, `${scheme}: group 2 opened after the copy`);
       check((await page.locator('.mantine-Notification-root').filter({ hasText: 'Скопировано' }).count()) >= 1, `${scheme}: «Скопировано… · Отменить»`);
@@ -205,9 +205,9 @@ async function pdfText(page, id, group) {
       await dlg.waitFor({ timeout: 10000 });
       await settle(700);
       const msg = await dlg.locator('textarea').inputValue();
-      check(/\*1\. Group 1\*/.test(msg) && /\*2\. Group 2\*/.test(msg) && /LOWER ARM/.test(msg) && /DISC SKIMMING/.test(msg), `${scheme}: one message — each group its number, lines, total`);
-      // (the garage's WhatsApp not linked here: the PDF goes by «PDF файлом»; linked — the «PDF» chip with the message)
-      check((await dlg.locator('[data-send-pdf]').count()) + (await dlg.getByRole('button', { name: /PDF/ }).count()) >= 1, `${scheme}: one PDF with it`);
+      check(/\*1\. Main works\*/.test(msg) && /\*2\. Group 2\*/.test(msg) && /LOWER ARM/.test(msg) && /DISC SKIMMING/.test(msg), `${scheme}: one message — each group its number, lines, total`);
+      // (the garage's WhatsApp not linked here: the PDF goes by «PDF файлом»; linked — the choice of the file and the words, v1.107)
+      check((await dlg.locator('[data-doc-way]').count()) + (await dlg.getByRole('button', { name: /PDF/ }).count()) >= 1, `${scheme}: one PDF with it`);
       await shot('05b-send-groups');
       await page.keyboard.press('Escape');
       await settle(700);

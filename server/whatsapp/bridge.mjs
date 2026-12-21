@@ -44,7 +44,7 @@ import { createHearing, MARK_TIED, PAGE_HEARS, TOLD_KINDS } from './hearing.mjs'
 import { createAskLimit, GONE_MS, PAGE_PHONE_GUARD, PHONE_LIMITS, PHONE_WINDOW_MS, phoneAsksSaid } from './phoneAsks.mjs';
 import { flatVideo } from './mp4.mjs';
 import { createOnce } from './once.mjs';
-import { CHAT_ID, chatRow, lastRow, MESSAGE_ID, messageRow, phoneOf, sortChats } from './rows.mjs';
+import { CHAT_ID, chatRow, lastRow, mentionIds, mentionName, MESSAGE_ID, messageRow, phoneOf, sortChats } from './rows.mjs';
 import { oggOpus, pageOpusCall } from './voice.mjs';
 import { PAGE_ROUND, PAGE_ROUND_DONE, roundName } from './round.mjs';
 
@@ -371,7 +371,7 @@ function wire(c) {
   c.on(
     'message_revoke_everyone',
     mine((after) => {
-      const row = messageRow(after?._data, { me: meId });
+      const row = rowOf(after?._data);
       if (row) emit({ t: 'msg', msg: row, chat: index.get(row.chat) ?? null, was: true });
     }),
   );
@@ -383,14 +383,16 @@ function wire(c) {
       const m = await within(c.getMessageById(id), 20_000, 'message').catch(() => null);
       if (!m?._data) return;
       const reacts = await within(c.pupPage.evaluate(PAGE_REACTS, id), 15_000, 'reacts').catch(() => null);
-      const row = messageRow({ ...m._data, _reacts: reacts ?? [] }, { me: meId });
+      await knowFolk(c, [m._data]);
+      const row = rowOf({ ...m._data, _reacts: reacts ?? [] });
       if (row) emit({ t: 'msg', msg: { ...row, reacts: row.reacts ?? [] }, chat: index.get(row.chat) ?? null, was: true });
     }),
   );
   c.on(
     'message_edit',
-    mine((m) => {
-      const row = messageRow(m?._data, { me: meId });
+    mine(async (m) => {
+      await knowFolk(c, [m?._data]);
+      const row = rowOf(m?._data);
       if (row) emit({ t: 'msg', msg: row, chat: index.get(row.chat) ?? null, was: true });
     }),
   );
@@ -401,6 +403,7 @@ function wire(c) {
       const row = index.get(id);
       if (!row) return;
       row.unread = Math.max(0, Number(chat.unreadCount) || 0);
+      if (!row.unread) delete row.at;
       count();
       emit({ t: 'chat', chat: row, unread: state.unread });
     }),
@@ -561,6 +564,38 @@ function watchTying(c) {
   };
 }
 
+/* ---------- People named with «@» (v1.107) ---------- */
+
+/** Who an id is: the name as this account knows it (the address book, else their own), the number when WhatsApp shows it. */
+const PAGE_NAMES = (ids) => {
+  const C = window.require('WAWebCollections');
+  return ids.map((id) => {
+    try {
+      const ct = C.Contact.get(id);
+      const pn = ct?.phoneNumber?._serialized ?? ct?.phoneNumber?.user ?? '';
+      return { id, name: ct?.name || ct?.pushname || ct?.verifiedName || '', phone: String(pn || (id.endsWith('@c.us') ? id : '')).split('@')[0].replace(/\D/g, ''), me: !!ct?.isMe };
+    } catch {
+      return { id, name: '', phone: '', me: false };
+    }
+  });
+};
+/** id → { name, phone, me, till }: kept here (a day; one WhatsApp has no name for yet — ten minutes). */
+const folk = new Map();
+const rowOf = (d) => messageRow(d, { me: meId, names: folk });
+/** The people these messages name, learnt before their rows are made. Not learnt in time — the rows go as they are written. */
+async function knowFolk(c, list) {
+  const now = Date.now();
+  const ids = [...new Set((list ?? []).flatMap((d) => mentionIds(d)))].filter((id) => !(folk.get(id)?.till > now)).slice(0, 500);
+  if (!ids.length || !c?.pupPage) return;
+  try {
+    const got = await within(c.pupPage.evaluate(PAGE_NAMES, ids), 5_000, 'names');
+    if (folk.size > 5000) folk.clear();
+    for (const x of got ?? []) if (x?.id) folk.set(x.id, { name: x.name, phone: x.phone, me: x.me, till: now + (mentionName(x) ? 24 * 3600_000 : 10 * 60_000) });
+  } catch (e) {
+    log(`names: ${e?.message || e}`);
+  }
+}
+
 let hearingNow = false;
 let deafTimer = null;
 async function checkHearing(c) {
@@ -675,6 +710,7 @@ const PAGE_CHATS = async (previews) => {
         name: chat.formattedTitle || chat.name || '',
         group: !!chat.groupMetadata || chat.id.server === 'g.us',
         unread: chat.unreadCount > 0 ? chat.unreadCount : 0,
+        at: !!chat.hasUnreadMention,
         t: chat.t,
         archived: !!chat.archive,
         pinned: !!chat.pin,
@@ -950,9 +986,11 @@ function loadIndex() {
     try {
       const raw = await within(c.pupPage.evaluate(PAGE_CHATS, 150), 90_000, 'chats');
       if (client !== c) return;
+      await knowFolk(c, raw.map((x) => x?.last));
+      if (client !== c) return;
       const seen = new Set();
       for (const one of raw) {
-        const row = chatRow(one, { me: meId });
+        const row = chatRow(one, { me: meId, names: folk });
         if (!row) continue;
         seen.add(row.id);
         index.set(row.id, row);
@@ -977,8 +1015,15 @@ function loadIndexSoon() {
   soon.unref?.();
 }
 
+/** A message heard. One that names a person not known yet («@», v1.107) waits for the name — a moment, once per person. */
 function onMessage(m) {
-  const row = messageRow(m?._data, { me: meId });
+  const c = client;
+  const now = Date.now();
+  if (mentionIds(m?._data).some((id) => !(folk.get(id)?.till > now))) void knowFolk(c, [m._data]).then(() => client === c && tellMessage(m));
+  else tellMessage(m);
+}
+function tellMessage(m) {
+  const row = rowOf(m?._data);
   if (!row) return;
   let chat = index.get(row.chat);
   if (!chat) {
@@ -992,6 +1037,7 @@ function onMessage(m) {
     chat.t = row.t;
     chat.last = lastRow(row);
   }
+  if (!row.me && row.ments?.some((x) => x.me)) chat.at = true;
   count();
   emit({ t: 'msg', msg: row, chat });
   // A photo that came (v0.85, the owner: «фотографии отображаются ужасно»): brought here at once, one after another — when
@@ -1216,6 +1262,8 @@ const quoteOpt = (v) => (v && MESSAGE_ID.test(String(v)) ? { quotedMessageId: St
 /** The app's key of a send (v0.84): the same key again — the same message (once.mjs). */
 const once = createOnce();
 
+const mentionsOf = (list) => (Array.isArray(list) ? list.map(String).filter((x) => /^\d{5,20}@(c\.us|lid)$/.test(x)).slice(0, 50) : []);
+
 const sendText = (body) => once(body?.key, () => sendTextNow(body));
 async function sendTextNow(body) {
   const c = need();
@@ -1225,9 +1273,10 @@ async function sendTextNow(body) {
   if (text.length > 20_000) throw httpError(413, 'too long');
   allow();
   // v1.58.2: «@» in a group — the people named, as WhatsApp marks them.
-  const mentions = Array.isArray(body.mentions) ? body.mentions.map(String).filter((x) => /^\d{5,20}@(c\.us|lid)$/.test(x)).slice(0, 50) : [];
+  const mentions = mentionsOf(body.mentions);
   const m = await within(c.sendMessage(chat, text, { ...quoteOpt(body.quote), ...(mentions.length ? { mentions } : {}) }), 60_000, 'send');
-  const row = messageRow(m?._data, { me: meId });
+  await knowFolk(c, [m?._data]);
+  const row = rowOf(m?._data);
   if (!row) throw httpError(502, 'not sent');
   return { ok: true, msg: row };
 }
@@ -1276,7 +1325,7 @@ async function deleteMessage(body) {
     await new Promise((r) => setTimeout(r, 500));
   }
   if (after && after._data?.type !== 'revoked') throw httpError(502, 'not deleted');
-  return { ok: true, msg: messageRow((after ?? m)?._data, { me: meId }) };
+  return { ok: true, msg: rowOf((after ?? m)?._data) };
 }
 
 /**
@@ -1302,9 +1351,12 @@ async function oneMessage(what, body) {
     const text = String(body.text ?? '');
     if (!text.trim() || text.length > 20_000) throw httpError(400, 'bad text');
     if (Date.now() - (Number(m.timestamp) || 0) * 1000 > 15 * 60_000) throw httpError(409, 'too late');
-    const after = await within(m.edit(text), 30_000, 'edit');
+    // v1.107: the people named stay named.
+    const mentions = mentionsOf(body.mentions);
+    const after = await within(m.edit(text, mentions.length ? { mentions } : {}), 30_000, 'edit');
     if (!after) throw httpError(409, 'too late');
-    return { ok: true, msg: messageRow(after._data ?? after, { me: meId }) };
+    await knowFolk(c, [after._data ?? after]);
+    return { ok: true, msg: rowOf(after._data ?? after) };
   }
   // «Удалить у себя»: this account's devices no longer show it — the other side keeps it.
   await within(m.delete(false), 30_000, 'delete');
@@ -1576,7 +1628,8 @@ const server = http.createServer(async (req, res) => {
         const limit = Math.min(400, Math.max(1, Number(url.searchParams.get('limit')) || 40));
         const got = await within(c.pupPage.evaluate(PAGE_MESSAGES, chat, limit), 90_000, 'messages');
         if (!got) return sendJson(res, 200, { messages: [], more: false });
-        const messages = got.rows.map((d) => messageRow(d, { me: meId })).filter(Boolean);
+        await knowFolk(c, got.rows);
+        const messages = got.rows.map(rowOf).filter(Boolean);
         return sendJson(res, 200, { messages, more: got.more });
       }
       if (p === '/search') {
@@ -1586,7 +1639,8 @@ const server = http.createServer(async (req, res) => {
         const limit = Math.min(60, Math.max(1, Number(url.searchParams.get('limit')) || 30));
         const inChat = url.searchParams.get('chat') ? chatParam(url.searchParams.get('chat')) : '';
         const got = await within(c.pupPage.evaluate(PAGE_SEARCH, q, limit, inChat), 20_000, 'search');
-        const messages = (got ?? []).map((d) => messageRow(d, { me: meId })).filter(Boolean);
+        await knowFolk(c, got);
+        const messages = (got ?? []).map(rowOf).filter(Boolean);
         return sendJson(res, 200, { messages: messages.map(({ file, ...m }) => (file ? { ...m, file: { mime: file.mime, name: file.name } } : m)) });
       }
       if (p === '/chat-media') {
@@ -1594,7 +1648,8 @@ const server = http.createServer(async (req, res) => {
         const chat = chatParam(url.searchParams.get('chat'));
         const got = await within(c.pupPage.evaluate(PAGE_CHAT_MEDIA, chat, 800), 90_000, 'chat media');
         // The rows as the chat has them, without a file's preview of a document (only a photo's and a video's are drawn).
-        const messages = (got ?? []).map((d) => messageRow(d, { me: meId })).filter(Boolean);
+        await knowFolk(c, got);
+        const messages = (got ?? []).map(rowOf).filter(Boolean);
         return sendJson(res, 200, { messages });
       }
       if (p === '/presence') {
@@ -1736,6 +1791,7 @@ const server = http.createServer(async (req, res) => {
         const row = index.get(chat);
         if (row && row.unread) {
           row.unread = 0;
+          delete row.at;
           count();
           emit({ t: 'chat', chat: row, unread: state.unread });
         }

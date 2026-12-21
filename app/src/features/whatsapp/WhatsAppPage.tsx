@@ -259,6 +259,12 @@ const ChatRow = memo(function ChatRow({ c, who, role, byAi, note, top, when, act
             {c.muted && <IconVolumeOff size={15} stroke={2} aria-hidden />}
             {/* v0.91.6: a main supplier — pinned on top by the app (whatever WhatsApp says). */}
             {top ? <IconPinFilled size={15} className="wa-row-top" aria-label={t('wa.top.label')} data-wa-top /> : c.pinned && <IconPin size={15} stroke={2} aria-hidden />}
+            {/* v1.107: we are named in what is not read — WhatsApp's own «@» by the count (in a muted chat too). */}
+            {c.at && c.unread > 0 && (
+              <span className="wa-badge" aria-label={t('wa.atMe')} data-wa-at-me>
+                @
+              </span>
+            )}
             {c.unread > 0 ? (
               <span className="wa-badge" data-muted={c.muted || undefined}>
                 {c.unread > 99 ? '99+' : c.unread}

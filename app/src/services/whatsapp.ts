@@ -7,18 +7,21 @@ import {
   MAX_FILE_BYTES,
   mergeMessages,
   msgKey,
+  nameMentions,
   peopleIndex,
   searchWordsOf,
   waDigits,
   sameMessages,
   sendKind,
   unreadTotal,
+  wireMentions,
   type ChatRoles,
   type Person,
   type PhoneHistoryState,
   type WaChat,
   type WaEvent,
   type WaLists,
+  type WaMent,
   type WaMessage,
   type WaStatus,
   type WaTag,
@@ -531,9 +534,19 @@ export async function loadMessages(chat: string, limit = metaOf(chat).limit): Pr
       messages: next.messages,
       meta: { ...store.meta, [chat]: { more: !!r.more && (r.messages?.length ?? 0) >= limit, limit, loading: false, at: Date.now() } },
     });
+    void nameOldMentions(chat);
   } catch {
     set({ meta: { ...store.meta, [chat]: { ...metaOf(chat), loading: false, failed: true } } });
   }
+}
+/** v1.107: a server from before it hands over «@» with digits — a group's people name them here. */
+async function nameOldMentions(chat: string) {
+  if (!chat.endsWith('@g.us') || !store.messages[chat]?.some((m) => !m.ments && /@\d{5,20}/.test(m.text))) return;
+  const folk = await groupPeople(chat);
+  const list = store.messages[chat];
+  if (!folk.length || !list) return;
+  const next = list.map((m) => nameMentions(m, folk));
+  if (next.some((m, i) => m !== list[i])) set({ messages: { ...store.messages, [chat]: next } });
 }
 /** Older messages of the chat. */
 export const moreMessages = (chat: string) => loadMessages(chat, Math.min(400, metaOf(chat).limit + PAGE * 2));
@@ -710,6 +723,9 @@ interface Outgoing {
   quote?: string;
   /** «@» people of a group (v1.58.2). */
   mentions?: string[];
+  /** v1.107: the same words with the people's names («@Ahmed») — how they are shown; `text` is how they go. */
+  shown?: string;
+  ments?: WaMent[];
   blob?: Blob;
   name?: string;
   doc?: boolean;
@@ -737,7 +753,7 @@ const unknownEnd = (e: unknown): boolean => e instanceof SyncError && (e.status 
 
 /** The texts waiting for the network, kept on this device (only the words one typed, nothing of WhatsApp's). */
 function keepQueue() {
-  const texts = [...outgoing.values()].filter((o) => o.kind === 'text' && o.queue && !o.failed).map((o) => ({ id: o.id, chat: o.chat, t: o.t, text: o.text, quote: o.quote, mentions: o.mentions }));
+  const texts = [...outgoing.values()].filter((o) => o.kind === 'text' && o.queue && !o.failed).map((o) => ({ id: o.id, chat: o.chat, t: o.t, text: o.text, quote: o.quote, mentions: o.mentions, shown: o.shown, ments: o.ments }));
   try {
     if (texts.length) globalThis.localStorage?.setItem(QUEUE_KEY, JSON.stringify(texts.slice(-60)));
     else globalThis.localStorage?.removeItem(QUEUE_KEY);
@@ -757,7 +773,8 @@ function pendingOf(o: Outgoing, quote?: WaMessage): WaMessage {
     t: o.t,
     me: true,
     type,
-    text: o.kind === 'voice' ? '' : o.text,
+    text: o.kind === 'voice' ? '' : (o.shown ?? o.text),
+    ...(o.ments?.length ? { ments: o.ments } : {}),
     ack: 0,
     pending: true,
     local: o.local,
@@ -838,7 +855,8 @@ async function run(id: string): Promise<void> {
     if (outgoing.get(id) !== o) return;
     outgoing.delete(id);
     keepQueue();
-    settle(o.chat, id, msg, o.local);
+    // (v1.107: a server from before it answers with «@» digits — the names are known here.)
+    settle(o.chat, id, o.ments?.length && !msg.ments ? nameMentions(msg, o.ments) : msg, o.local);
     o.settle?.resolve(msg);
   } catch (e) {
     o.running = false;
@@ -923,11 +941,12 @@ function begin(o: Omit<Outgoing, 'tries' | 't' | 'id'> & { id?: string; t?: numb
  * A text to the chat: shown at once as on its way, then as WhatsApp has it — or as not sent (thrown too). `queue` (the
  * chat's own field): no network — it waits and goes by itself; thrown only when it cannot go at all.
  */
-export async function sendWaText(chat: string, text: string, quote?: WaMessage, opts: { queue?: boolean; mentions?: string[] } = {}): Promise<WaMessage> {
+export async function sendWaText(chat: string, text: string, quote?: WaMessage, opts: { queue?: boolean; /** The people «@» may name (v1.107). */ people?: readonly WaMent[] } = {}): Promise<WaMessage> {
   const words = text.trim();
   if (!words) throw new AppError('wa.err.empty');
   if (!opts.queue && !waReady()) throw new AppError('wa.err.notReady');
-  return begin({ chat, kind: 'text', text: words, queue: !!opts.queue, mentions: opts.mentions }, quote);
+  const wire = wireMentions(words, opts.people ?? []);
+  return begin({ chat, kind: 'text', text: wire.text, queue: !!opts.queue, ...(wire.ids.length ? { mentions: wire.ids, shown: words, ments: wire.ments } : {}) }, quote);
 }
 
 /* ---------- One message, by a click (v1.58.2, the WhatsApp audit П3, П4, В3, В6) ---------- */
@@ -968,17 +987,19 @@ export async function reactWa(m: Pick<WaMessage, 'id' | 'chat' | 'reacts'>, emoj
 export const canEditWa = (m: WaMessage, now = Date.now()): boolean => m.me && !m.pending && !m.failed && m.type === 'chat' && now - m.t < 15 * 60_000 - 20_000;
 
 /** Our text changed (WhatsApp's «Изменить»): the new words at once, «изменено» under them. */
-export async function editWa(m: WaMessage, text: string): Promise<void> {
+export async function editWa(m: WaMessage, text: string, people: readonly WaMent[] = []): Promise<void> {
   const words = text.trim();
   if (!words) throw new AppError('wa.err.empty');
   if (!waReady()) throw new AppError('wa.err.notReady');
   if (!canEditWa(m)) throw new AppError('wa.edit.late');
   const before = m.text;
-  patchMessage(m, (x) => ({ ...x, text: words, edited: true }));
+  // v1.107: the people named stay named.
+  const wire = wireMentions(words, [...(m.ments ?? []), ...people]);
+  patchMessage(m, (x) => ({ ...x, text: words, ments: wire.ments.length ? wire.ments : undefined, edited: true }));
   try {
-    await call('edit', { method: 'POST', body: { id: m.id, text: words }, timeout: 40_000 });
+    await call('edit', { method: 'POST', body: { id: m.id, text: wire.text, mentions: wire.ids.length ? wire.ids : undefined }, timeout: 40_000 });
   } catch (e) {
-    patchMessage(m, (x) => ({ ...x, text: before, edited: m.edited }));
+    patchMessage(m, (x) => ({ ...x, text: before, ments: m.ments, edited: m.edited }));
     if (e instanceof SyncError && e.status === 409) throw new AppError('wa.edit.late');
     throw failure(e);
   }
@@ -994,17 +1015,15 @@ export async function deleteWaForMe(m: WaMessage): Promise<void> {
 }
 
 /** A group's people for «@» (v1.58.2, В6), asked once per chat while the app is open. */
-export interface WaPerson {
-  id: string;
-  name: string;
-}
+export type WaPerson = WaMent;
 const groupFolk = new Map<string, Promise<WaPerson[]>>();
 export function groupPeople(chat: string): Promise<WaPerson[]> {
   if (!chat.endsWith('@g.us') || !waReady()) return Promise.resolve([]);
   let got = groupFolk.get(chat);
   if (!got) {
     got = call<{ people?: WaPerson[] }>('participants', { query: { chat }, timeout: 20_000 })
-      .then((r) => (r?.people ?? []).filter((p) => p && p.id))
+      // (the name as it stands after «@»: one line, no marks of WhatsApp's own — as the server writes it, rows.mjs `mentionName`)
+      .then((r) => (r?.people ?? []).filter((p) => p && p.id).map((p) => ({ ...p, name: (p.name ?? '').replace(/[*_~`<>@\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40).trim() })))
       .catch(() => {
         groupFolk.delete(chat);
         return [];
@@ -1215,7 +1234,7 @@ export function setWaVoiceDraft(chat: string, v: VoiceDraft | null) {
 
 /** The texts left waiting when the app was closed: back in their chats, on their way again. */
 function restoreQueue() {
-  let texts: { id: string; chat: string; t: number; text: string; quote?: string; mentions?: string[] }[] = [];
+  let texts: { id: string; chat: string; t: number; text: string; quote?: string; mentions?: string[]; shown?: string; ments?: WaMent[] }[] = [];
   try {
     texts = JSON.parse(globalThis.localStorage?.getItem(QUEUE_KEY) ?? '[]');
   } catch {
@@ -1223,7 +1242,7 @@ function restoreQueue() {
   }
   for (const x of texts) {
     if (!x?.id || !x.chat || !x.text || outgoing.has(x.id)) continue;
-    const o: Outgoing = { id: x.id, chat: x.chat, t: x.t, kind: 'text', text: x.text, quote: x.quote, mentions: Array.isArray(x.mentions) ? x.mentions : undefined, queue: true, queued: true, unsure: true, tries: 1 };
+    const o: Outgoing = { id: x.id, chat: x.chat, t: x.t, kind: 'text', text: x.text, quote: x.quote, mentions: Array.isArray(x.mentions) ? x.mentions : undefined, shown: x.shown, ments: Array.isArray(x.ments) ? x.ments : undefined, queue: true, queued: true, unsure: true, tries: 1 };
     outgoing.set(o.id, o);
     putPending(o.chat, { ...pendingOf(o), queued: true });
   }
@@ -1527,6 +1546,7 @@ function waHeard(value: unknown) {
   const had = store.messages;
   const next = applyEvent({ chats: store.chats, messages: had }, said);
   if (next.chats !== store.chats || next.messages !== had) set({ chats: next.chats, messages: next.messages });
+  if (said.t === 'msg' && !said.msg.ments && /@\d{5,20}/.test(said.msg.text)) void nameOldMentions(said.msg.chat);
   // A tick for a message not here yet (its send not answered yet): kept for it — also when the chat's line took it
   // (v0.88: the line knew the message, the chat did not yet, and its answer came with ack 0 — the clock stayed).
   if (ev.t === 'ack' && ev.ack > 0 && next.messages === had) keepEarlyAck(ev.id, ev.ack);

@@ -66,6 +66,8 @@ export interface WaChat {
   muted: boolean;
   /** The account's own chat («Вы»). */
   self: boolean;
+  /** v1.107: we are named («@») in what is not read yet. */
+  at?: boolean;
   last: WaLast | null;
 }
 
@@ -88,6 +90,14 @@ export interface WaReact {
   mine: boolean;
 }
 
+/** A person named with «@» (v1.107): the name stands in the words («@Ahmed Ali»); `me` — we are. */
+export interface WaMent {
+  id: string;
+  name: string;
+  phone?: string;
+  me?: boolean;
+}
+
 export interface WaMessage {
   id: string;
   chat: string;
@@ -108,6 +118,8 @@ export interface WaMessage {
   edited?: boolean;
   link?: { title?: string; desc?: string; url?: string; thumb?: string };
   reacts?: WaReact[];
+  /** v1.107: the people named in the words. */
+  ments?: WaMent[];
   /** Written here and not on WhatsApp yet; `failed` — it did not go (a tap sends it again). */
   pending?: boolean;
   failed?: boolean;
@@ -553,6 +565,8 @@ export interface Mark {
   m?: true;
   /** A link: opened in a new window. */
   href?: string;
+  /** A person named with «@» (v1.107). */
+  who?: WaMent;
 }
 
 const LINK = /\bhttps?:\/\/[^\s<>"']+|\bwww\.[^\s<>"']+\.[a-z]{2,}[^\s<>"']*/gi;
@@ -575,8 +589,71 @@ function styled(text: string): Mark[] {
   return out;
 }
 
-/** A message's words in pieces: bold, italic, struck, mono (as WhatsApp marks them) and links. Nothing is ever HTML. */
-export function marks(text: string): Mark[] {
+/* ---------- «@» — people named in the words (v1.107) ----------
+ * The owner, 22/12: «в WhatsApp-чатах, если отмечают кого-то символом @, это не обрабатывается приложением». WhatsApp itself writes
+ * «@» and the digits of a person's id — lately a hidden one, nobody's number. The garage's server puts the name there
+ * (server/whatsapp/rows.mjs); here a name in the words is drawn as one, and what is written with names goes as WhatsApp takes it.
+ */
+
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** «@Name» in the words, a whole one (not «@Ali» in «@Alisher»). */
+const atName = (name: string) => new RegExp(`@${esc(name)}(?![\\p{L}\\p{N}])`, 'gu');
+const byLength = <T extends { name: string }>(list: readonly T[]): T[] => [...list].filter((p) => p.name).sort((a, b) => b.name.length - a.name.length);
+
+/** Written with names → as WhatsApp takes it: the digits of each person's id, and whom it names. */
+export function wireMentions(text: string, people: readonly WaMent[]): { text: string; ids: string[]; ments: WaMent[] } {
+  let words = text;
+  const ments: WaMent[] = [];
+  for (const p of byLength(people)) {
+    if (ments.some((x) => x.id === p.id)) continue;
+    const next = words.replace(atName(p.name), `@${p.id.split('@')[0]}`);
+    if (next !== words) ments.push(p);
+    words = next;
+  }
+  return { text: words, ids: ments.map((p) => p.id), ments };
+}
+
+/** Digits → names, for words the server handed over as WhatsApp wrote them (a server from before v1.107): the group's people. */
+export function nameMentions<T extends Pick<WaMessage, 'text' | 'ments'>>(m: T, people: readonly WaMent[]): T {
+  if (m.ments?.length || !/@\d{5,20}/.test(m.text)) return m;
+  const by = new Map(people.filter((p) => p.name).map((p) => [p.id.split('@')[0], p]));
+  const ments: WaMent[] = [];
+  const text = m.text.replace(/@(\d{5,20})(?!\d)/g, (all, digits: string) => {
+    const p = by.get(digits);
+    if (!p) return all;
+    if (!ments.includes(p)) ments.push(p);
+    return `@${p.name}`;
+  });
+  return ments.length ? { ...m, text, ments } : m;
+}
+
+// A name in the words while they are cut into pieces: one character nobody types (a name may have a dot — not a link's).
+const SPOT = 0xe000;
+function withSpots(text: string, ments: readonly WaMent[]): string {
+  let out = text;
+  byLength(ments).forEach((p) => {
+    out = out.replace(atName(p.name), String.fromCharCode(SPOT + ments.indexOf(p)));
+  });
+  return out;
+}
+function outOfSpots(list: Mark[], ments: readonly WaMent[]): Mark[] {
+  return list.flatMap((m) => {
+    if (!/[\ue000-\ue0ff]/.test(m.t)) return [m];
+    return m.t.split(/([\ue000-\ue0ff])/).flatMap((t): Mark[] => {
+      if (!t) return [];
+      const who = t.length === 1 ? ments[t.charCodeAt(0) - SPOT] : undefined;
+      return [who ? { ...m, href: undefined, t: `@${who.name}`, who } : { ...m, t }];
+    });
+  });
+}
+
+/** A message's words in pieces: bold, italic, struck, mono (as WhatsApp marks them), links and people named. Nothing is ever HTML. */
+export function marks(text: string, ments?: readonly WaMent[]): Mark[] {
+  if (!ments?.length) return pieces(text);
+  const few = ments.slice(0, 200);
+  return outOfSpots(pieces(withSpots(text, few)), few);
+}
+function pieces(text: string): Mark[] {
   const out: Mark[] = [];
   let at = 0;
   LINK.lastIndex = 0;

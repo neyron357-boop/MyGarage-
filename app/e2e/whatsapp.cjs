@@ -729,11 +729,10 @@ let current = null;
   await page.locator('[data-send-direct]').click();
   await page.getByText('Отправлено').first().waitFor({ timeout: 20000 });
   const went = await page.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'send' || a.path === 'file'), before);
-  // v1.18.7 (stress audit Е): the PDF goes before the words — the customer reads the message under the document.
-  const words = went.find((a) => a.path === 'send');
+  // v1.107 (the owner 22/12: «текст был подписью пдф сметы»): one message — the PDF, its words the caption.
   const pdf = went.find((a) => a.path === 'file');
-  check(went.length === 2 && words && words.body.chat === A && /Brake pads front/i.test(words.body.text), 'the estimate’s words went to the customer’s chat');
-  check(pdf && pdf.file.type === 'application/pdf' && pdf.query.doc === '1' && /\.pdf$/.test(pdf.query.name) && went.indexOf(pdf) < went.indexOf(words), 'its PDF went before them, as a document');
+  check(went.length === 1 && pdf?.query.chat === A && /Brake pads front/i.test(pdf.query.caption ?? ''), 'v1.107: the estimate — one message to the customer’s chat, its words the PDF’s caption');
+  check(pdf && pdf.file.type === 'application/pdf' && pdf.query.doc === '1' && /\.pdf$/.test(pdf.query.name), 'its PDF went as a document');
   check(await page.locator('[data-send-direct]').waitFor({ state: 'hidden', timeout: 5000 }).then(() => true, () => false), 'the sheet closed: nobody is asked whether it was sent');
 
   // v0.80: the estimate again from the customer's chat («＋» → «Смета»): the version waiting for the answer, its PDF.
@@ -747,9 +746,8 @@ let current = null;
   await page.locator('[data-send-direct]').click();
   await page.locator('[data-send-direct]').waitFor({ state: 'hidden', timeout: 20000 });
   const went2 = await page.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'send' || a.path === 'file'), before2);
-  const words2 = went2.find((a) => a.path === 'send');
   const pdf2 = went2.find((a) => a.path === 'file');
-  check(went2.length === 2 && words2?.body.chat === A && /Brake pads front/i.test(words2.body.text) && pdf2?.file.type === 'application/pdf', 'v0.80: «Смета» from the chat’s «＋» sends the words and the PDF to the customer');
+  check(went2.length === 1 && pdf2?.query.chat === A && /Brake pads front/i.test(pdf2.query.caption ?? '') && pdf2.file.type === 'application/pdf', 'v0.80: «Смета» from the chat’s «＋» sends the words and the PDF to the customer');
 
   // v0.80: «Владельцу на проверку» — one tap to the owner's WhatsApp (picked the first time, then at once); v0.82 — a PDF with its message.
   await go(`#/orders/${jobId}`, 1200);
@@ -801,8 +799,8 @@ let current = null;
   await page.locator('[data-send-boss]').click();
   await page.locator('[data-send-boss]', { hasText: 'Отправлено владельцу' }).waitFor({ timeout: 20000 });
   const went6 = await page.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'send' || a.path === 'file'), before6);
-  check(went6.length === 2 && went6[0].body.chat === boss.to.chat && /^For customer/.test(went6[0].body.text) && /Brake pads front/i.test(went6[0].body.text) && went6[1].query.chat === boss.to.chat, 'v0.80.3: «Сначала боссу» — the words, whose they are, and the PDF to the boss');
-  check(await page.locator('[data-send-direct]').isVisible(), 'v0.80.3: … only those two went; the sheet stays, the customer’s send still to come');
+  check(went6.length === 1 && went6[0].query.chat === boss.to.chat && /^For customer/.test(went6[0].query.caption ?? '') && /Brake pads front/i.test(went6[0].query.caption), 'v0.80.3: «Сначала боссу» — the PDF to the boss, its caption the words and whose they are');
+  check(await page.locator('[data-send-direct]').isVisible(), 'v0.80.3: … only that went; the sheet stays, the customer’s send still to come');
   await page.keyboard.press('Escape');
   await settle(500);
 

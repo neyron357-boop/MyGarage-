@@ -1,17 +1,20 @@
 import { Box, Button, Group, Modal, SimpleGrid, Stack, Text, Textarea } from '@mantine/core';
-import { IconBrandTelegram, IconBrandWhatsapp, IconCheck, IconCopy, IconPhoto, IconShare, IconUserShield } from '@tabler/icons-react';
+import { IconBrandTelegram, IconBrandWhatsapp, IconCheck, IconCopy, IconFileTypePdf, IconPhoto, IconShare, IconUserShield } from '@tabler/icons-react';
 import { mediaBlob } from '../services/media';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatPhone } from '../domain/phone';
 import type { Channel, Customer, Lang } from '../domain/types';
 import { notifications } from '@mantine/notifications';
+import { fitsCaption, type DocWay } from '../domain/docMessage';
 import { downloadBlob } from '../services/backup';
 import { copyText } from './clipboard';
 import { haptic } from './haptics';
 import { AppError } from '../services/errors';
 import { logMessage, telegramUrl, whatsappUrl } from '../services/messages';
 import { numberOnWa, sendWaFile, sendWaText, useWaPrefs, waReady } from '../services/whatsapp';
+import { DocWayChips } from './DocWay';
+import { showPdf } from './PdfViewer';
 import { useWaSel } from './waSel';
 import { SelectCard } from './components';
 import { useErrorText, useSettings } from './hooks';
@@ -102,7 +105,8 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
   const waLinked = useWaSel(waReady);
   const prefs = useWaPrefs();
   const [sending, setSending] = useState(false);
-  const [withPdf, setWithPdf] = useState(true);
+  // v1.107: the PDF with the words as its caption, the PDF alone, the words alone.
+  const [way, setWay] = useState<DocWay>('both');
   const [withPhotos, setWithPhotos] = useState(true);
   // The boss first (v0.80.3, «сначала боссу, потом клиенту по желанию»): sent — said on the button; not picked — picked.
   const settings = useSettings();
@@ -118,11 +122,14 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
       setOpened(false);
       setCopied(false);
       setBossDone(false);
+      setWay('both');
     }
   }, [live]);
 
   if (!request) return null;
   const phone = customer.whatsapp || customer.phone;
+  const withPdf = !!request.pdf && way !== 'text';
+  const withText = !request.pdf || way !== 'file';
   const url = channel === 'whatsapp' ? whatsappUrl(phone, text) : telegramUrl(text);
   // The chat it was opened from (Е3): its number, when it is a person's chat.
   const chatTo = request.chat;
@@ -138,27 +145,33 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
       notifications.show({ color: 'red', message: errorText(e) });
       return;
     }
-    await logMessage({ orderId: request.orderId, customerId: customer.id, channel, template: request.variants?.find((v) => v.key === variant)?.template ?? request.template, language: request.lang, text });
+    await logMessage({ orderId: request.orderId, customerId: customer.id, channel, template: request.variants?.find((v) => v.key === variant)?.template ?? request.template, language: request.lang, text: withText ? text : '' });
     haptic('light');
     notifications.show({ color: 'green', message: t(said), icon: <IconCheck size={18} stroke={2.6} /> });
     onSent?.();
     onClose();
   };
 
-  /** Sent by the garage's server: the words, then the document, then the photos — as they would go by hand. */
+  /**
+   * The document and the words (v1.107): one message — the words are the document's caption. Too long for one — the document
+   * first, the words after it (v1.18.7, Е7: a file that failed left the words gone — and the next try sent them twice).
+   */
+  const sendParts = async (chat: string, words: string, make: SendRequest['pdf']) => {
+    const doc = withPdf ? await make?.() : undefined;
+    const say = withText && !!words.trim();
+    const one = !!doc && say && fitsCaption(words);
+    if (doc) await sendWaFile(chat, doc.blob, { name: doc.filename, doc: true, caption: one ? words : undefined });
+    if (say && !one) await sendWaText(chat, words);
+  };
+
+  /** Sent by the garage's server: the document with its words, then the photos — as they would go by hand. */
   const sendDirect = async () => {
     setSending(true);
     try {
       const to = chatTo ? { ok: true, chat: chatTo } : await numberOnWa(phone);
       if (!to.ok) throw new AppError('wa.notOnWa');
-      // The document first, the words after it (v1.18.7, Е7): a file that failed left the words gone — and the next try sent
-      // them twice.
-      if (request.pdf && withPdf) {
-        const { blob, filename } = await request.pdf();
-        await sendWaFile(to.chat, blob, { name: filename, doc: true });
-      }
-      await sendWaText(to.chat, text);
-      if (withPhotos) for (const f of files) await sendWaFile(to.chat, f, { name: f.name });
+      await sendParts(to.chat, text, request.pdf);
+      if (withPhotos && withText) for (const f of files) await sendWaFile(to.chat, f, { name: f.name });
       await confirm('wa.sentDirect');
     } catch (e) {
       haptic('error');
@@ -174,12 +187,7 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
     try {
       const lang = boss.lang;
       const who = customer.name || formatPhone(phone);
-      await sendWaText(to.chat, `${tFor(lang)('msg.forCustomer', { name: who, phone: phone ? ` (${formatPhone(phone)})` : '' }).trim()}\n\n${text}`);
-      const pdf = request.bossPdf ?? request.pdf;
-      if (pdf && withPdf) {
-        const { blob, filename } = await pdf();
-        await sendWaFile(to.chat, blob, { name: filename, doc: true });
-      }
+      await sendParts(to.chat, `${tFor(lang)('msg.forCustomer', { name: who, phone: phone ? ` (${formatPhone(phone)})` : '' }).trim()}\n\n${text}`, request.bossPdf ?? request.pdf);
       setBossDone(true);
       haptic('success');
       notifications.show({ color: 'green', message: t('wa.sentToBoss'), icon: <IconCheck size={18} stroke={2.6} /> });
@@ -211,7 +219,7 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
     const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
     try {
       if (!nav.canShare?.({ files: [file] })) throw new Error('share unavailable');
-      await navigator.share({ files: [file], text });
+      await navigator.share(withText ? { files: [file], text } : { files: [file] });
       setOpened(true);
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') return;
@@ -295,24 +303,30 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
             ))}
           </div>
         )}
-        <Box p="sm" style={{ background: channel === 'whatsapp' ? 'var(--mantine-color-green-light)' : 'var(--mantine-color-cobalt-light)', borderRadius: '14px 14px 4px 14px' }}>
-          <Textarea value={text} onChange={(e) => setText(e.currentTarget.value)} autosize minRows={5} maxRows={14} variant="unstyled" styles={{ input: { fontSize: 14, lineHeight: 1.45 } }} />
+        {request.pdf && <DocWayChips way={way} onWay={setWay} />}
+        <Box p="sm" data-send-bubble style={{ background: channel === 'whatsapp' ? 'var(--mantine-color-green-light)' : 'var(--mantine-color-cobalt-light)', borderRadius: '14px 14px 4px 14px' }}>
+          {/* As it goes: the document, its words under it. A tap — the document itself (nothing frozen: `bossPdf`). */}
+          {withPdf && (
+            <button type="button" className="wa-ask-file" onClick={() => showPdf((request.bossPdf ?? request.pdf)!())} data-send-file>
+              <IconFileTypePdf size={20} />
+              <Text size="sm">PDF</Text>
+            </button>
+          )}
+          {withText && <Textarea value={text} onChange={(e) => setText(e.currentTarget.value)} autosize minRows={5} maxRows={14} variant="unstyled" styles={{ input: { fontSize: 14, lineHeight: 1.45 } }} data-send-words />}
         </Box>
+        {withPdf && withText && !fitsCaption(text) && (
+          <Text size="sm" c="dimmed" data-send-long>
+            {t('send.way.long')}
+          </Text>
+        )}
         <Stack gap="xs">
           {direct && (
             <>
-              {(request.pdf || files.length > 0) && (
+              {files.length > 0 && withText && (
                 <div className="chip-row wrap" data-send-with>
-                  {request.pdf && (
-                    <button type="button" className="chip" data-active={withPdf} aria-pressed={withPdf} onClick={() => setWithPdf((v) => !v)} data-send-pdf>
-                      PDF
-                    </button>
-                  )}
-                  {files.length > 0 && (
-                    <button type="button" className="chip" data-active={withPhotos} aria-pressed={withPhotos} onClick={() => setWithPhotos((v) => !v)} data-send-photos>
-                      {t('wa.withPhotos', { n: files.length })}
-                    </button>
-                  )}
+                  <button type="button" className="chip" data-active={withPhotos} aria-pressed={withPhotos} onClick={() => setWithPhotos((v) => !v)} data-send-photos>
+                    {t('wa.withPhotos', { n: files.length })}
+                  </button>
                 </div>
               )}
               <Button fullWidth size="md" color="green" loading={sending} leftSection={<IconBrandWhatsapp size={20} />} onClick={() => void sendDirect()} data-send-direct>

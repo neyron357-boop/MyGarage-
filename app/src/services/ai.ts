@@ -41,7 +41,7 @@ import { tFor } from '../i18n';
  * определения VIN.»): not to come back without his word.
  */
 
-export type AiPath = 'vin' | 'part-name' | 'follow' | 'detail' | 'receipt' | 'labour' | 'labour-price' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'complaint' | 'vin-photo' | 'plate' | 'dictate' | 'my-reply' | 'todo' | 'warranty' | 'heard' | 'zam' | 'shelf' | 'group-photos' | 'dtc' | 'diag-summary' | 'line-check' | 'detail-auto';
+export type AiPath = 'vin' | 'part-name' | 'follow' | 'detail' | 'receipt' | 'labour' | 'labour-price' | 'reply' | 'roles' | 'car' | 'request' | 'translate' | 'voice' | 'picture' | 'payment' | 'lines' | 'turn' | 'group' | 'client' | 'story' | 'suppliers' | 'label' | 'answer' | 'complaint' | 'vin-photo' | 'plate' | 'dictate' | 'my-reply' | 'todo' | 'warranty' | 'heard' | 'zam' | 'shelf' | 'group-photos' | 'dtc' | 'diag-summary' | 'line-check' | 'detail-auto' | 'expense-cats';
 type Transport = (path: AiPath, body: unknown) => Promise<unknown>;
 let transport: Transport | undefined;
 /** The server's part played by a test (and by the browser scenario). */
@@ -188,6 +188,8 @@ export type AiNotice =
    * added (domain/followUps.ts); «Отменить» takes them off (not again on that job).
    */
   | { kind: 'follow'; orderId: string; lines: { title: string; qty: number; for: string[] }[]; undo: () => Promise<void> }
+  /** v1.107: expenses with no category sorted by the AI — into categories there are or ones it made (services/expenseCats.ts). */
+  | { kind: 'expenseCats'; moves: { expenseId: string; what: string; amountFils: number; cat: { ru: string; en: string } }[]; made: { ru: string; en: string }[]; undo: () => Promise<void> }
   /** v1.85: the labour of what the garage's price list does not know, said by the AI (`what` — the parts or the work) and put on the labour charge. */
   | { kind: 'labourPrice'; orderId: string; itemId: string; what: string[]; fils: number; undo: () => Promise<void> }
   /** A customer's request in WhatsApp made a job of «Заявки» (v0.90, services/waRequest.ts). */

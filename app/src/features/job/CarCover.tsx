@@ -4,7 +4,7 @@ import { IconCamera, IconCameraPlus, IconCar, IconChevronRight, IconId, IconPhot
 import { useRef, useState, type ReactNode } from 'react';
 import { db } from '../../db/db';
 import { useTranslation } from 'react-i18next';
-import { carOwned, coverOf, MULKIYA_SIDES, mulkiyaOf, removeCarPhoto, restoreCarPhoto, rotateCarPhoto, setCover, setMulkiya, setVinPhoto, vinPhotoOf, type CarSlot, type MulkiyaSide } from '../../services/cover';
+import { carOwned, coverOf, MULKIYA_SIDES, mulkiyaOf, removeCarPhoto, restoreCarPhoto, rotateCarPhoto, setCover, setMulkiya, setVinPhoto, vinPhotoOf, type CarSlot, type MulkiyaSide, type Visit } from '../../services/cover';
 import { carPhotoLater } from '../../services/carPhoto';
 import { MediaImage, undoToast } from '../../ui/components';
 import { StockCar, stockCarSrc } from '../../ui/StockCar';
@@ -73,12 +73,12 @@ function ReplaceButtons({ camera, gallery, onDelete }: { camera: () => void; gal
  * The full-screen view's two edits of a car's photo: turn it (a quarter to the left — the turned copy takes its
  * place) and take it off (with Undo).
  */
-function useCarPhotoEdits(vehicleId: string) {
+function useCarPhotoEdits(vehicleId: string, visit?: string) {
   const { t } = useTranslation();
   const { run } = useAction();
   return {
     rotate: async (slot: CarSlot, mediaId: string) => {
-      if (!(await run(() => rotateCarPhoto(vehicleId, slot, mediaId)))) throw new Error('not turned');
+      if (!(await run(() => rotateCarPhoto(vehicleId, slot, mediaId, -90, visit)))) throw new Error('not turned');
     },
     remove: (mediaId: string) =>
       run(async () => {
@@ -93,25 +93,27 @@ function useCarPhotoEdits(vehicleId: string) {
  * (one shot becomes the car's photo) and a long press the phone's photos; with one, a tap shows it full
  * screen (retake it or choose another), a long press chooses another from the photos. Without one, its model's
  * reference photo (v1.23, domain/stockCars.ts) in the photo's place — a tap still takes the car's own.
+ * v1.107: the photo is this visit's — taken here, the car's other jobs keep theirs.
  */
-export function CarCover({ vehicleId, make, model, hideEmpty, thumb }: { vehicleId: string; make: string; model: string; hideEmpty?: boolean; /** design/calm (the owner's calibration): an 88×60 photo at the start of the car's row, not a band across the card. */ thumb?: boolean }) {
+export function CarCover({ order, make, model, hideEmpty, thumb }: { order: Visit; make: string; model: string; hideEmpty?: boolean; /** design/calm (the owner's calibration): an 88×60 photo at the start of the car's row, not a band across the card. */ thumb?: boolean }) {
   const { t } = useTranslation();
   const { run } = useAction();
+  const vehicleId = order.vehicleId;
   // The photo, and whether it is the car's own (one taken from a check-in act is not taken off here).
   const cover = useScreenLiveQuery(async () => {
-    const id = await coverOf(vehicleId);
+    const id = await coverOf(vehicleId, order);
     return { id, own: !!id && (await carOwned([id])).has(id) };
-  }, [vehicleId]);
+  }, [vehicleId, order.id, order.arrivedAt]);
   const [viewing, setViewing] = useState(false);
   // A car with no make or model yet: the AI looks at the photo (v0.89, services/carPhoto.ts — once, a small picture).
   const pick = usePhotoPick(([file]) =>
     void run(async () => {
-      const cover = await setCover(vehicleId, file);
+      const cover = await setCover(vehicleId, file, order.id);
       // (v1.38: its colour too, for the job card's 3D car.)
       carPhotoLater(vehicleId, file, cover.id);
     }),
   );
-  const edits = useCarPhotoEdits(vehicleId);
+  const edits = useCarPhotoEdits(vehicleId, order.id);
   if (!cover) return <div className="action-tile job-cover" data-empty="true" data-thumb={thumb || undefined} aria-hidden="true" />;
   const stock = !cover.id && !!stockCarSrc(make, model);
   // A closed job shows the photo if the car has one (or its model's) — not a tile asking for it.
@@ -166,15 +168,15 @@ export function CarCover({ vehicleId, make, model, hideEmpty, thumb }: { vehicle
   );
 }
 
-/** The car's main photo as a small square (a known car at check-in); its model's (v1.23), else a car symbol, while there is none. */
-export function CarThumb({ vehicleId, size = 56, w, h }: { vehicleId: string; size?: number; w?: number; h?: number }) {
+/** The car's main photo as a small square (a known car at check-in; `visit` — a job's own); its model's (v1.23), else a car symbol, while there is none. */
+export function CarThumb({ vehicleId, visit, size = 56, w, h }: { vehicleId: string; visit?: Visit; size?: number; w?: number; h?: number }) {
   // A square by default; the board's 88×60 in the search's rows (Д5).
   const W = w ?? size;
   const H = h ?? size;
   const cover = useScreenLiveQuery(async () => {
-    const [id, car] = await Promise.all([coverOf(vehicleId), db.vehicles.get(vehicleId)]);
+    const [id, car] = await Promise.all([coverOf(vehicleId, visit), db.vehicles.get(vehicleId)]);
     return { id, make: car?.make ?? '', model: car?.model ?? '' };
-  }, [vehicleId]);
+  }, [vehicleId, visit?.id]);
   return (
     <span className="car-thumb" style={{ width: W, height: H }}>
       {cover?.id ? (

@@ -873,9 +873,9 @@ export function NewOrderPage() {
       // v1.99: the AI's plate kept as read, or typed over — counted (its kind and how many only, services/aiTrust.ts).
       const saidPlate = read?.found;
       if (saidPlate?.by && saidPlate.by !== 'phone') aiTrust('plate', saidPlate.number === plate.number && saidPlate.code === plate.code.trim().toUpperCase() ? 'taken' : 'edited');
-      // The photo is the car's main photo now (a fresh one of a car in the base takes the place of the old).
+      // The photo is the car's main photo at this visit (v1.107: the jobs before keep theirs).
       if (shot) {
-        const cover = await setCover(o.vehicleId, shot.file).catch(() => undefined);
+        const cover = await setCover(o.vehicleId, shot.file, o.id).catch(() => undefined);
         if (shot.id) dropCarShot(shot.id);
         // A new car's make and model off this photo (v0.89), kept for its VIN: chosen here or still in question — as it
         // stands; else its answer (now or when it comes) goes to the car's card.

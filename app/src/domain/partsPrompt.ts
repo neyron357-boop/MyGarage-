@@ -29,6 +29,8 @@ export interface PromptPart {
 /**
  * v1.98 (the owner's note #89: «добавить в промпте для ии, чтобы также предоставлял контакты ближайших магазинов по этой детали, до 10
  * контактов»): where the garage is — its address (short, as on the requests) and its map link; the shops are looked for near it.
+ * v1.107 (the owner: «сделать, чтобы контакты предоставил не в PDF, а в тексте»): the contacts are the agent's answer in words —
+ * numbers to tap and copy — and the PDF is the mechanic's alone.
  */
 export interface PromptGarage {
   address?: string;
@@ -46,7 +48,7 @@ export function partsAgentPrompt(car: PromptCar, parts: PromptPart[], garage: Pr
   const where = garage.address?.trim();
   const map = garage.map?.trim();
   const lines: string[] = [];
-  lines.push('You are an automotive parts research agent. Find the exact original (OEM) parts for the vehicle below and prepare ONE PDF for a mechanic.');
+  lines.push('You are an automotive parts research agent. Find the exact original (OEM) parts for the vehicle below: ONE PDF for a mechanic, and the nearest shops’ contacts as text in your reply.');
   lines.push('');
   lines.push('VEHICLE');
   if (car.make) lines.push(`- Make: ${car.make}`);
@@ -83,13 +85,17 @@ export function partsAgentPrompt(car: PromptCar, parts: PromptPart[], garage: Pr
   ];
   steps.forEach((s, i) => lines.push(`${i + 1}. ${s}`));
   lines.push('');
-  lines.push('RESULT — one PDF in English for the mechanic');
+  lines.push('RESULT 1 — one PDF in English for the mechanic');
   lines.push('- One page per part: part name, OEM number(s), quantity, fits this VIN — yes/no and why.');
   lines.push('- The factory diagram large and clear, the part marked on it.');
   lines.push('- A real photo of the part.');
-  lines.push('- Minimal text. No prices, no advertising.');
+  lines.push('- Minimal text. No prices, no advertising, no shops or contacts.');
   lines.push('- One table — No. · Part · OEM number · Qty · Fits VIN.');
-  lines.push(`- Last page «Nearest shops»: up to ${NEAR_SHOPS}, the nearest first — Shop · Area · Distance · Phone / WhatsApp · Map link · Parts.`);
-  lines.push('If something cannot be confirmed for this vehicle, say so plainly on its page instead of guessing.');
+  lines.push('');
+  lines.push(`RESULT 2 — the nearest shops, as plain text in your reply (NOT in the PDF, not as an image or a file)`);
+  lines.push(`- Up to ${NEAR_SHOPS}, the nearest first, numbered, one short block each: shop name — area, distance; phone / WhatsApp in full with +971; Google Maps link; which of the parts.`);
+  lines.push('- No table: the numbers and links must be easy to tap and copy on a phone.');
+  lines.push('');
+  lines.push('If something cannot be confirmed for this vehicle, say so plainly on its page (or in the text) instead of guessing.');
   return lines.join('\n');
 }

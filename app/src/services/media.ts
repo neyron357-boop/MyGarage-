@@ -98,6 +98,8 @@ export interface AddMediaInput {
   scan?: Media['scan'];
   /** Its copy at a card's size made already (a scan's page for the screen). */
   card?: Blob;
+  /** The car's main photo: the job it was taken at (v1.107). */
+  visit?: string;
 }
 
 /** A photo's own moment (its Exif) — none when it does not say or cannot be read. */
@@ -184,6 +186,7 @@ export async function addMedia(input: AddMediaInput): Promise<Media> {
     ...(takenAt ? { takenAt } : {}),
     ...(kind === 'video' && thumb ? { poster: true as const } : {}),
     ...(input.scan ? { scan: input.scan } : {}),
+    ...(input.visit ? { visit: input.visit } : {}),
   };
   await db.transaction('rw', db.media, db.mediaBlobs, async () => {
     await db.media.add(media);

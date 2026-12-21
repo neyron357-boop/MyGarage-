@@ -21,15 +21,18 @@ describe('the AI agent prompt (v1.93)', () => {
     expect(text).toMatch(/one PDF in English for the mechanic/);
     expect(text).not.toMatch(/undefined/);
   });
-  it('v1.98 (note #89): up to ten real shops nearest to the garage, their contacts on the last page', () => {
+  it('v1.98 (note #89): up to ten real shops nearest to the garage, their contacts', () => {
     const text = partsAgentPrompt({ make: 'Toyota', model: 'Hilux' }, [{ name: 'RADIATOR', qty: 1 }], { address: 'Al Qusais Industrial Area 4, Dubai', map: 'https://www.google.com/maps/search/?api=1&query=25.1,55.3' });
     expect(text).toContain('- Location: Al Qusais Industrial Area 4, Dubai');
     expect(text).toContain('- Map: https://www.google.com/maps/search/?api=1&query=25.1,55.3');
     expect(text).toMatch(/up to 10 real shops nearest to the garage/);
     expect(text).toMatch(/phone and WhatsApp number/);
     expect(text).toMatch(/never invent a name or a number/);
-    expect(text).toContain('Last page «Nearest shops»: up to 10');
-    expect(text).not.toMatch(/no shops/);
+    // v1.107 («контакты — не в PDF, а в тексте»): in the reply's words, never a page of the PDF
+    expect(text).toContain('RESULT 2 — the nearest shops, as plain text in your reply (NOT in the PDF');
+    expect(text).toMatch(/PDF[^]*no shops or contacts[^]*RESULT 2[^]*\+971[^]*easy to tap and copy/);
+    expect(text).not.toMatch(/Last page/);
+    expect(text).not.toMatch(/undefined/);
     // the garage's place not set — Dubai all the same, no map line
     const bare = partsAgentPrompt({ make: 'Toyota' }, [{ name: 'RADIATOR', qty: 1 }]);
     expect(bare).toContain('- Location: Dubai, UAE');

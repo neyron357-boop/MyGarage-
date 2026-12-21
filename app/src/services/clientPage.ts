@@ -321,7 +321,8 @@ export async function pageInput(link: ClientLink): Promise<Parameters<typeof bui
     next,
     customer,
     vehicle,
-    carPhotos: carMedia.filter((m) => m.kind === 'photo').sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    // (v1.107: the car's main photo is each visit's — the page shows the one it always had, the latest.)
+    carPhotos: carMedia.filter((m) => m.kind === 'photo' && (m.slot !== 'cover' || m.id === cover)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     cover,
     visits,
     media,

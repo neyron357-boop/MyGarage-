@@ -7,7 +7,8 @@ import { dubaiDate, formatDate, monthKey } from '../../domain/dates';
 import { historyKeyOf } from '../../domain/debts';
 import { isToSend, jobLines } from '../../domain/flow';
 import { itemAmounts } from '../../domain/items';
-import { invoiceDayFor } from '../../domain/jobDay';
+import { amendingInvoice } from '../../domain/invoice';
+import { invoiceDayOf } from '../../domain/jobDay';
 import { formatAed } from '../../domain/money';
 import { statementChoice } from '../../services/account';
 import { statementExcel, statementPdf, type StatementOpts } from '../../services/debtDocs';
@@ -314,7 +315,7 @@ export function StatementSheet({ customerId, opened, onClose, orderId, day, peri
 
 /**
  * «Выписать инвойс?» for a job on the statement with no invoice in force (v1.40.2, feedback #35): what its «Готово» says and
- * does — `quickInvoice` on the day offered (`invoiceDayFor`); not while a line to invoice has no price or nothing is to invoice.
+ * does — `quickInvoice` on the day offered (`invoiceDayOf`); not while a line to invoice has no price or nothing is to invoice.
  */
 function IssueSheet({ orderId, onClose }: { orderId: string | null; onClose: () => void }) {
   const { t } = useTranslation();
@@ -326,14 +327,16 @@ function IssueSheet({ orderId, onClose }: { orderId: string | null; onClose: () 
   const bundle = useOrderBundle(id ?? undefined);
   const b = bundle && bundle.order.id === id ? bundle : undefined;
   const [typed, setTyped] = useState<{ id: string; day: string } | null>(null);
-  const day = typed && typed.id === id ? typed.day : b ? invoiceDayFor(b.order) : '';
+  const day = typed && typed.id === id ? typed.day : b ? invoiceDayOf(b.order, b.invoices) : '';
+  // Open for changes (v1.107): saved into itself, not a new one.
+  const open = b && amendingInvoice(b.invoices);
   const unpriced = b ? jobLines(b.items).some((i) => i.kind !== 'discount' && isToSend(i) && !i.customerSupplied && !i.zeroByHand && itemAmounts(i).gross === 0) : false;
   return (
     <ConfirmModal
       opened={!!orderId}
       onClose={onClose}
-      title={t('invoice.confirmTitle')}
-      confirmLabel={t('invoice.issue')}
+      title={open ? t('invoice.saveTitle', { number: open.number }) : t('invoice.confirmTitle')}
+      confirmLabel={t(open ? 'invoice.save' : 'invoice.issue')}
       waiting={!b || unpriced || !invoiceToBe(b).lines.length}
       onConfirm={() =>
         run(async () => {

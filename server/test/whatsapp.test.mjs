@@ -10,7 +10,7 @@ import { createEvents } from '../src/events.mjs';
 import { openStore } from '../src/store.mjs';
 import { createWhatsApp } from '../src/whatsapp.mjs';
 import { applyHunks, applyPatches, parseDiff, patchName } from '../whatsapp/patch.mjs';
-import { chatRow, lastRow, liteRow, messageRow, phoneOf, reactsOf, slimRow, sortChats } from '../whatsapp/rows.mjs';
+import { chatRow, lastRow, liteRow, mentionIds, mentionName, messageRow, phoneOf, reactsOf, slimRow, sortChats } from '../whatsapp/rows.mjs';
 
 /* ---------- What the bridge says of chats and messages ---------- */
 
@@ -468,4 +468,40 @@ describe('a video sent in HD — one message, not two (v1.88, note #75)', () => 
     // an album's photo (tied to its album) stays a photo of the chat
     assert.equal(messageRow({ ...video, type: 'image', associationType: 'MEDIA_ALBUM' }).type, 'image');
   });
+});
+
+/* ---------- «@» — people named in a message (v1.107, the owner: «если отмечают кого-то символом @ — не обрабатывается») ---------- */
+
+it('a person named with «@» is said by name: in the words, the caption, the quote and the chats’ list', () => {
+  const lid = { server: 'lid', user: '19283746556473', _serialized: '19283746556473@lid' };
+  const names = new Map([
+    ['19283746556473@lid', { name: 'Ahmed *Ali*', phone: '971501112233', me: false }],
+    ['971500000001@c.us', { name: '', phone: '971500000001', me: true }],
+    ['55555555555@lid', { name: '', phone: '', me: false }],
+  ]);
+  const base = { id: { fromMe: false, remote: 'g10@g.us', _serialized: 'false_g10@g.us_A1_x@lid' }, t: 1, author: '1@lid' };
+  const d = { ...base, type: 'chat', body: '@19283746556473 and @971500000001 bring the car, @55555555555 too. Not @192837465564731', mentionedJidList: [lid, '971500000001@c.us', '55555555555@lid'] };
+  assert.deepEqual(mentionIds(d), ['19283746556473@lid', '971500000001@c.us', '55555555555@lid']);
+  const row = messageRow(d, { names });
+  assert.equal(row.text, '@Ahmed Ali and @+971500000001 bring the car, @55555555555 too. Not @192837465564731');
+  assert.deepEqual(row.ments, [
+    { id: '19283746556473@lid', name: 'Ahmed Ali', phone: '971501112233', me: undefined },
+    { id: '971500000001@c.us', name: '+971500000001', phone: '971500000001', me: true },
+  ]);
+  // not known yet — as WhatsApp wrote it, nobody named
+  const bare = messageRow(d);
+  assert.equal(bare.text, d.body);
+  assert.equal(bare.ments, undefined);
+  // a photo's caption; the message quoted
+  assert.equal(messageRow({ ...base, type: 'image', caption: 'for @19283746556473', mentionedJidList: [lid] }, { names }).text, 'for @Ahmed Ali');
+  const q = messageRow({ ...base, type: 'chat', body: 'ok', quotedMsg: { type: 'chat', body: '@19283746556473 call', mentionedJidList: [lid] } }, { names });
+  assert.equal(q.quote.text, '@Ahmed Ali call');
+  assert.equal(q.ments, undefined);
+  // the list's line; we are named in what is not read
+  const chat = chatRow({ id: 'g10@g.us', name: 'Work', group: true, unread: 2, at: true, t: 1, last: d }, { names });
+  assert.match(chat.last.text, /^@Ahmed Ali and/);
+  assert.equal(chat.at, true);
+  assert.equal('at' in chatRow({ id: 'g10@g.us', name: 'Work', group: true, unread: 0, at: true, t: 1 }, { names }), false);
+  // a name takes no marks of WhatsApp's own and stays on one line
+  assert.equal(mentionName({ name: '_Bob_\n~the~  `best`' }), 'Bob the best');
 });

@@ -1,7 +1,8 @@
 import { Button, Group, Stack, Text } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 import { isToSend, isUnconfirmed, jobLines, liveLines } from '../../domain/flow';
-import { chooseInvoiceType } from '../../domain/invoice';
+import { dubaiDate } from '../../domain/dates';
+import { amendingInvoice, chooseInvoiceType } from '../../domain/invoice';
 import { isAwaitingClient, itemAmounts, itemTitle } from '../../domain/items';
 import { jobDay } from '../../domain/jobDay';
 import { extraTwins, lineTwins } from '../../domain/lineTwins';
@@ -50,6 +51,8 @@ export function InvoiceConfirmBody({ b, day, onDay, agreeing, onAddTrn }: {
   const { run, busy } = useAction();
   const docLang = b.order.docLanguage;
   const c = b.customer;
+  // v1.107: the invoice open for changes is saved, not a new one made — what it said before beside what it will.
+  const was = amendingInvoice(b.invoices);
   const { live, lines: invoiceLinesShown, sum } = invoiceToBe(b);
   const unconfirmed = jobLines(b.items).filter((i) => i.kind !== 'discount' && isUnconfirmed(i));
   // What «Готово» agrees in person on the way (v0.99, audit С16).
@@ -147,11 +150,16 @@ export function InvoiceConfirmBody({ b, day, onDay, agreeing, onAddTrn }: {
         )}
       </Stack>
       <Group mt="sm" justify="space-between" wrap="nowrap" gap="sm">
-        <Text fw={700} fz={20}>
+        <Text fw={700} fz={20} ta="left" component="div">
           <Money fils={sum.gross} display />
+          {was && was.totalFils !== sum.gross && (
+            <Text size="sm" fw={400} c="dimmed" data-invoice-was>
+              {t('job.invoiceWas', { amount: formatAed(was.totalFils, lang) })}
+            </Text>
+          )}
         </Text>
         {/* Its day (v0.53): today, or an earlier one — not before the job's own. */}
-        {day && <DayPill value={day} min={jobDay(b.order)} onChange={onDay} label={t('invoice.day')} />}
+        {day && <DayPill value={day} min={was && dubaiDate(was.issuedAt) < jobDay(b.order) ? dubaiDate(was.issuedAt) : jobDay(b.order)} onChange={onDay} label={t('invoice.day')} />}
       </Group>
       {/* v1.79: what the invoice takes off the standing stock — the oil and the filters, how much is left after; a tap — another */}
       <ShelfOutBlock orderId={b.order.id} items={b.items} lineIds={new Set(invoiceLinesShown.map((i) => i.id))} />

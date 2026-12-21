@@ -67,6 +67,52 @@ export function reactsOf(list) {
   return out.length ? out : undefined;
 }
 
+/* ---------- «@» — people named in a message (v1.107) ----------
+ * The owner, 22/12: «в WhatsApp-чатах, если отмечают кого-то символом @, это не обрабатывается приложением». WhatsApp writes a person
+ * as «@» and the digits of their id — lately of the hidden one («@19283746556473») — and shows the name itself; the name is not in
+ * the message. The bridge asks the page once per person (bridge.mjs `knowFolk`), and a row's words carry the name, so all who read
+ * them (the chat, the list, the search, the garage's AI) see who was meant.
+ */
+
+const jid = (x) => ser(x) || (x && typeof x === 'object' && x.user && x.server ? `${x.user}@${x.server}` : '');
+const listed = (d) => (Array.isArray(d?.mentionedJidList) ? d.mentionedJidList : []).map(jid).filter((id) => /^\d{5,20}@(c\.us|lid)$/.test(id)).slice(0, 100);
+/** Whom a message (and the one it answers) names: their ids. */
+export function mentionIds(d) {
+  return [...new Set([...listed(d), ...listed(d?.quotedMsg)])];
+}
+
+/** A name as it stands after «@»: one line, no marks of WhatsApp's own (it would turn the words bold). */
+export function mentionName(who) {
+  const name = String(who?.name ?? '')
+    .replace(/[*_~`<>@\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (name) return clip(name, 40).trim();
+  const phone = String(who?.phone ?? '').replace(/\D/g, '');
+  return phone ? `+${phone}` : '';
+}
+
+/** The words with the people's names in place of their digits, and who they are (`names` — id → { name, phone, me }). */
+function namedWords(text, ids, names) {
+  let words = text;
+  const ments = [];
+  for (const id of ids) {
+    const who = names?.get?.(id);
+    const name = mentionName(who);
+    if (!who || !name) continue;
+    let there = false;
+    for (const digits of [id.split('@')[0], String(who.phone ?? '').replace(/\D/g, '')]) {
+      if (!digits || digits.length < 5) continue;
+      words = words.replace(new RegExp(`@${digits}(?!\\d)`, 'g'), () => {
+        there = true;
+        return `@${name}`;
+      });
+    }
+    if (there) ments.push({ id, name, phone: who.phone || undefined, me: who.me ? true : undefined });
+  }
+  return { words, ments };
+}
+
 /** A contact card's name and number (the first `waid`, else the first TEL). */
 function cardOf(d) {
   const body = typeof d.body === 'string' ? d.body : '';
@@ -91,9 +137,9 @@ function wordsOf(d, type) {
 
 /**
  * A message as the app shows it — none for WhatsApp's own notices.
- * `me`: the account's own id (to say whose message a quoted one was).
+ * `me`: the account's own id (to say whose message a quoted one was). `names`: the people known (v1.107, `mentionIds`).
  */
-export function messageRow(d, { me = '' } = {}) {
+export function messageRow(d, { me = '', names } = {}) {
   if (!d || !d.id) return null;
   const id = ser(d.id);
   const type = String(d.type || 'unknown');
@@ -141,6 +187,17 @@ export function messageRow(d, { me = '' } = {}) {
       me: !!me && !!by && by.split('@')[0] === me.split('@')[0],
       thumb: thumbOf(q.body),
     };
+  }
+  // v1.107: «@» — the people by their names.
+  const ids = listed(d);
+  if (ids.length && row.text) {
+    const { words, ments } = namedWords(row.text, ids, names);
+    row.text = words;
+    if (ments.length) row.ments = ments;
+  }
+  if (row.quote?.text) {
+    // (a quoted message does not always say whom it names: the ones of the message itself help)
+    row.quote.text = namedWords(row.quote.text, [...new Set([...listed(d.quotedMsg), ...ids])], names).words;
   }
   if (type === 'location') row.place = { lat: Number(d.lat), lng: Number(d.lng) };
   if (type === 'vcard' || type === 'multi_vcard') row.card = cardOf(d);
@@ -191,7 +248,7 @@ export function lastRow(row) {
  * A chat of the list, from what the page read (bridge.mjs `PAGE_CHATS`): `{ id, name, group, unread, t, archived,
  * pinned, muted, phone, last }` with `last` a message's record.
  */
-export function chatRow(c, { me = '' } = {}) {
+export function chatRow(c, { me = '', names } = {}) {
   const id = ser(c?.id);
   if (!id || !CHAT_ID.test(id)) return null;
   const group = !!c.group || id.endsWith('@g.us');
@@ -202,13 +259,15 @@ export function chatRow(c, { me = '' } = {}) {
     group,
     phone,
     unread: Math.max(0, Number(c.unread) || 0),
+    // v1.107: we are named («@») in what was not read yet.
+    ...(c.at && Number(c.unread) > 0 ? { at: true } : {}),
     t: (Number(c.t) || 0) * 1000,
     archived: !!c.archived,
     pinned: !!c.pinned,
     muted: !!c.muted,
     // The account's own chat («Вы»).
     self: !!me && !group && (id.split('@')[0] === me.split('@')[0] || (!!phone && phone === me.split('@')[0])),
-    last: lastRow(messageRow(c.last, { me })),
+    last: lastRow(messageRow(c.last, { me, names })),
   };
 }
 

@@ -37,6 +37,7 @@ import { startSync } from './services/sync/engine';
 import { startWaAsk, startWaAutomation } from './services/waStart';
 import { startPaperReader } from './services/papers';
 import { startNameSweep } from './services/ai';
+import { startExpenseCats } from './services/expenseCats';
 import { startHeardNotes } from './services/heardNotes';
 import { resumeDiag } from './devtools/diag/resume';
 import { watchDbOnReturn } from './ui/dbLost';
@@ -129,6 +130,8 @@ async function start() {
   startNameSweep();
   // v1.78: the talk recorded while a job's lines were added — written down by the garage's AI (none to make out — taken off).
   startHeardNotes();
+  // v1.107: expenses with no category — sorted by the garage's AI, into the garage's categories or a new one.
+  startExpenseCats();
   // v1.82: «Зам» — the day and the news made into a few stories, its corner, its bubble.
   startZam();
   // Notifications (v0.74): the plan of what to remind of follows the data; a notification tapped opens its job.

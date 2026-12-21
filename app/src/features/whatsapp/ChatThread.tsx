@@ -328,7 +328,7 @@ const Bubble = memo(function Bubble({ m, tail, gap, author, quoteName, quoteColo
   ) : null;
   const words = m.text ? (
     <span className="note-text">
-      <Marked text={m.text} />
+      <Marked text={m.text} ments={m.ments} />
     </span>
   ) : null;
   const picture = kind === 'photo' || kind === 'video' || kind === 'sticker';
@@ -905,9 +905,7 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [caret, setCaret] = useState(0);
   const [folk, setFolk] = useState<WaPerson[]>([]);
-  const named = useRef(new Map<string, string>());
   useEffect(() => {
-    named.current = new Map();
     setFolk([]);
     if (group) void groupPeople(chatId).then(setFolk);
   }, [chatId, group]);
@@ -974,7 +972,7 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
       field.current?.setSelectionRange(at, at);
     }, 0);
   };
-  const mentionTok = group && !editing ? tokenBefore(text, caret, '@') : null;
+  const mentionTok = group ? tokenBefore(text, caret, '@') : null;
   const mentionList = mentionTok
     ? folk
         .filter((p) => {
@@ -996,9 +994,8 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
   const colonList = colonTok && colonTok.word.length >= 2 ? findEmoji(colonTok.word, 8) : [];
   const pickPerson = (p: WaPerson) => {
     if (!mentionTok) return;
-    const user = p.id.split('@')[0];
-    named.current.set(user, p.id);
-    putAt(`@${user} `, mentionTok.at);
+    // v1.107: by the name, as WhatsApp shows it (it goes as WhatsApp takes it — domain/whatsapp.ts `wireMentions`).
+    putAt(`@${p.name || p.id.split('@')[0]} `, mentionTok.at);
   };
   const pickColon = (e: string) => {
     if (!colonTok) return;
@@ -1032,21 +1029,18 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
       const m = editing;
       onEdit(null);
       haptic('light');
-      if (words !== m.text.trim()) void editWa(m, words).catch(say);
+      if (words !== m.text.trim()) void editWa(m, words, folk).catch(say);
       return;
     }
     if (fromMine.current !== null) {
       replyOutcome(words === fromMine.current.trim() ? 'sent' : 'edited');
       fromMine.current = null;
     }
-    // «@» (В6): the people named by their number in the words.
-    const mentions = [...named.current.entries()].filter(([user]) => words.includes(`@${user}`)).map(([, id]) => id);
     // Gone from the field at once: the message is in the chat, on its way (waiting for the network if there is none).
     setText('');
     const answered = takeReply();
     haptic('light');
-    void sendWaText(chatId, words, answered, { queue: true, mentions }).catch(say);
-    named.current = new Map();
+    void sendWaText(chatId, words, answered, { queue: true, people: folk }).catch(say);
     onSent();
     if (desk || sendKeeps.current || document.activeElement === field.current) field.current?.focus();
     sendKeeps.current = false;
@@ -1066,7 +1060,6 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
     clearVoiceHint();
     // The words alone go later (the server sends no quote and no «@»): the quote is let go, as by «Отправить».
     takeReply();
-    named.current = new Map();
     setText('');
     void sendWaTextAt(chatId, words, at).then(
       (m) => {

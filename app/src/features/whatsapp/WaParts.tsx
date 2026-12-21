@@ -1,10 +1,11 @@
 import { IconAlertCircle, IconBan, IconChartBar, IconCheck, IconChecks, IconClock, IconFile, IconMapPin, IconMicrophone, IconMusic, IconPhone, IconPhoto, IconSticker, IconUser, IconVideo, type Icon } from '@tabler/icons-react';
 import { memo, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { sharesOf, type ChatSeen } from '../../domain/chatStudy';
 import { formatDate } from '../../domain/dates';
-import { marks, previewOf, ticksOf, type WaKind, type WaLast, type WaMessage, type WaTag, type Who, type WhoKind } from '../../domain/whatsapp';
-import { loadPeople, waNoPicture, waPicture, waPictureNow } from '../../services/whatsapp';
+import { chatPath, marks, previewOf, ticksOf, type WaKind, type WaLast, type WaMent, type WaMessage, type WaTag, type Who, type WhoKind } from '../../domain/whatsapp';
+import { chatOfPhone, loadPeople, waNoPicture, waPicture, waPictureNow } from '../../services/whatsapp';
 import { PersonAvatar } from '../../ui/components';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { useScreenLiveQuery } from '../../ui/hooks';
@@ -154,10 +155,11 @@ export function LastLine({ last, group }: { last: WaLast; group: boolean }) {
 }
 
 /** A message's words: bold, italic, struck and mono as WhatsApp marks them, links opening in a new window. */
-export const Marked = memo(function Marked({ text }: { text: string }) {
+export const Marked = memo(function Marked({ text, ments }: { text: string; ments?: WaMent[] }) {
   return (
     <>
-      {marks(text).map((p, i) => {
+      {marks(text, ments).map((p, i) => {
+        if (p.who) return <Named key={i} who={p.who} />;
         if (p.href)
           return (
             <a key={i} href={p.href} target="_blank" rel="noopener noreferrer nofollow" onClick={(e) => e.stopPropagation()}>
@@ -173,6 +175,42 @@ export const Marked = memo(function Marked({ text }: { text: string }) {
     </>
   );
 });
+
+/** A person named with «@» (v1.107): their name in WhatsApp's colour, ours — on a tint; a tap — the chat with them. */
+function Named({ who }: { who: WaMent }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  if (who.me)
+    return (
+      <span className="wa-at" data-me data-wa-at={who.id}>
+        @{who.name}
+      </span>
+    );
+  // The chat with them as the list has it (WhatsApp keeps a person under two ids), else by the id it named.
+  const go = () => navigate(chatPath((who.phone && chatOfPhone(`+${who.phone}`)?.id) || who.id));
+  return (
+    // (a span, not a button: a long name breaks between lines with the words around it)
+    <span
+      role="link"
+      tabIndex={0}
+      className="wa-at"
+      title={t('wa.atOpen', { name: who.name })}
+      onClick={(e) => {
+        e.stopPropagation();
+        go();
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        e.stopPropagation();
+        go();
+      }}
+      data-wa-at={who.id}
+    >
+      @{who.name}
+    </span>
+  );
+}
 
 const WHO_COLOR: Record<WhoKind | WaTag, string> = { customer: 'blue', supplier: 'cyan', employee: 'violet', driver: 'grape', service: 'teal', work: 'orange' };
 

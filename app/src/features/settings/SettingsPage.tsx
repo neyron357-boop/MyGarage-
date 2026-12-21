@@ -64,6 +64,7 @@ import { RestoreModal } from './RestoreModal';
 import { ServerCard } from './ServerCard';
 import { loadDemoData } from '../../services/demo';
 import { addIncomeCategory, loadIncomeCategories, saveIncomeCategory } from '../../services/incomeCategories';
+import { AiMark } from '../ai/Ai';
 import { blobToDataUrl } from '../../services/media';
 import { shrinkPhoto } from '../../services/photoSize';
 import { pointIn, pointText } from '../../domain/garagePlace';
@@ -476,6 +477,8 @@ function CategoriesTab() {
               </ThemeIcon>
             }
             title={lang === 'ru' ? c.nameRu : c.nameEn}
+            // v1.107: made by the garage's AI off the expenses' words — renamed or switched off here like any other.
+            right={c.ai ? <AiMark size={20} label={t('ai.byAi')} /> : undefined}
             subtitle={c.monthlyLimitFils ? `${t('settings.monthlyLimit')}: ${formatAed(c.monthlyLimitFils)}` : t('settings.noLimit')}
           />
         ))}
