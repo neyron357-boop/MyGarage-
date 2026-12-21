@@ -18,6 +18,7 @@ export const DEFAULT_SCANNER: Required<ScannerPrefs> = {
   history: true,
   notify: true,
   unit: 'unknown',
+  lang: 'en',
 };
 
 export const scannerOf = (p?: ScannerPrefs): Required<ScannerPrefs> => ({ ...DEFAULT_SCANNER, ...(p ?? {}) });
@@ -130,37 +131,100 @@ export const isHistory = (d: ScanDiag): boolean => {
 export const unitKey = (s?: ScanSystem | null): string =>
   (s?.nameId ?? '').trim().toLowerCase() || (s?.name ?? '').trim().toLowerCase().replace(/\s+/g, ' ') || '?';
 
+/**
+ * Before → after of one car (v1.103; v1.105 — «вернувшиеся» and the units the earlier scan did not read): by unit and code, a code
+ * twice in one unit of one session counted once. `new` — its unit was read before and never said it (`firstRead` — the earlier scan
+ * did not read its unit: nothing to compare with, never called new); `returned` — not in the earlier scan where its unit was read,
+ * but in an older one; `statusChanged` — only when both statuses are said and differ (empty, "0" — unsaid, never a change);
+ * `noLongerDetected` — its unit was read again and did not say it (not a repair); `notTested` — its unit was not read again.
+ */
 export interface ScanComparison {
   new: ScanDtc[];
   persistent: ScanDtc[];
+  returned: ScanDtc[];
   statusChanged: { before: ScanDtc; after: ScanDtc }[];
   noLongerDetected: ScanDtc[];
   notTested: ScanDtc[];
   unitsNotTested: ScanSystem[];
+  /** Codes of units the earlier scan did not read (no earlier word on them). */
+  firstRead: ScanDtc[];
 }
 
-export function compareDiags(before: ScanDiag, after: ScanDiag): ScanComparison {
-  const unitsB = new Map(before.systems.map((s) => [s.id, s]));
-  const unitsA = new Map(after.systems.map((s) => [s.id, s]));
-  const key = (d: ScanDtc, units: Map<number | null, ScanSystem>) =>
-    `${d.unknownSystem ? '?' : unitKey(units.get(d.systemId))}|${(d.code ?? '').trim().toUpperCase()}`;
-  const tested = new Set(after.systems.map(unitKey));
-  const b = new Map(before.dtcs.map((d) => [key(d, unitsB), d]));
-  const a = new Map(after.dtcs.map((d) => [key(d, unitsA), d]));
-  const out: ScanComparison = { new: [], persistent: [], statusChanged: [], noLongerDetected: [], notTested: [], unitsNotTested: [] };
+/** A code as the comparison knows it: its unit and its code (never its words — LAUNCH's words change with its software). */
+export const dtcKeyIn = (d: ScanDtc, units: Map<number | null, ScanSystem>): string =>
+  `${d.unknownSystem ? '?' : unitKey(units.get(d.systemId))}|${(d.code ?? '').trim().toUpperCase()}`;
+
+const unitMap = (d: ScanDiag) => new Map(d.systems.map((s) => [s.id, s]));
+
+/**
+ * The codes of a session by their comparison key. LAUNCH lists a code twice in one unit when its lists differ (Honda «Current|AT» and
+ * «Temporary|AT», Mercedes «STORED» and «CURRENT and STORED» — 60 of the garage's 222 sessions, 21/12): one code, its said statuses
+ * together («CURRENT and STORED · STORED», sorted — the same pair is the same status in any order).
+ */
+export function codesByKey(d: ScanDiag): Map<string, ScanDtc> {
+  const units = unitMap(d);
+  const out = new Map<string, ScanDtc>();
+  for (const x of d.dtcs) {
+    const k = dtcKeyIn(x, units);
+    const was = out.get(k);
+    if (!was) {
+      out.set(k, x);
+      continue;
+    }
+    const said = [...new Set([...(was.status ?? '').split(' · '), x.status ?? ''].map((s) => s.trim()).filter((s) => statusKey(s)))].sort();
+    out.set(k, { ...was, status: said.join(' · ') || was.status });
+  }
+  return out;
+}
+
+/** A status as compared: its words, trimmed and in one case; "", "0" and «Not Run…» — unsaid (''). */
+export const statusKey = (raw?: string | null): string => {
+  const t = (raw ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+  return !t || t === '0' || t.startsWith('not run') ? '' : t;
+};
+
+export function compareDiags(before: ScanDiag, after: ScanDiag, older: ScanDiag[] = []): ScanComparison {
+  const testedA = new Set(after.systems.map(unitKey));
+  const testedB = new Set(before.systems.map(unitKey));
+  const b = codesByKey(before);
+  const a = codesByKey(after);
+  const earlier = new Set(older.filter((o) => o.id !== before.id && o.id !== after.id && diagTime(o) < diagTime(before)).flatMap((o) => [...codesByKey(o).keys()]));
+  const out: ScanComparison = { new: [], persistent: [], returned: [], statusChanged: [], noLongerDetected: [], notTested: [], unitsNotTested: [], firstRead: [] };
   for (const [k, d] of a) {
     const was = b.get(k);
-    if (!was) out.new.push(d);
-    else if ((was.status ?? '').trim() !== (d.status ?? '').trim()) out.statusChanged.push({ before: was, after: d });
-    else out.persistent.push(d);
+    const unit = k.split('|')[0];
+    if (was) {
+      const [s0, s1] = [statusKey(was.status), statusKey(d.status)];
+      if (s0 && s1 && s0 !== s1) out.statusChanged.push({ before: was, after: d });
+      else out.persistent.push(d);
+    } else if (unit === '?' || !testedB.has(unit)) out.firstRead.push(d);
+    else if (earlier.has(k)) out.returned.push(d);
+    else out.new.push(d);
   }
   for (const [k, d] of b) {
     if (a.has(k)) continue;
     const unit = k.split('|')[0];
-    if (unit !== '?' && tested.has(unit)) out.noLongerDetected.push(d);
+    if (unit !== '?' && testedA.has(unit)) out.noLongerDetected.push(d);
     else out.notTested.push(d);
   }
-  out.unitsNotTested = before.systems.filter((s) => !tested.has(unitKey(s)));
+  out.unitsNotTested = before.systems.filter((s) => !testedA.has(unitKey(s)));
+  return out;
+}
+
+/** The car's sessions made before this one, the nearest first (only of the same VIN; no VIN — none). */
+export function earlierOf(d: ScanDiag, others: ScanDiag[]): ScanDiag[] {
+  const vin = normalVin(d.vin);
+  if (!vin) return [];
+  const t = diagTime(d);
+  return others
+    .filter((o) => o.id !== d.id && normalVin(o.vin) === vin && (diagTime(o) < t || (diagTime(o) === t && o.vid < d.vid)))
+    .sort((x, y) => diagTime(y) - diagTime(x) || y.vid - x.vid);
+}
+
+/** How many of the car's earlier sessions said each code of this one (by its key). */
+export function seenBefore(earlier: ScanDiag[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const o of earlier) for (const k of codesByKey(o).keys()) out.set(k, (out.get(k) ?? 0) + 1);
   return out;
 }
 

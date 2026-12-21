@@ -3,7 +3,7 @@ import { IconCar, IconChevronDown, IconClipboardList, IconCopy, IconFileTypePdf,
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
-import { carOf, cleanUnits, compareDiags, diagCar, diagTime, dtcState, dtcText, mileageKm, mileageOf, statusWords, unitsWithCodes } from '../../domain/scanDiag';
+import { carOf, cleanUnits, diagCar, dtcState, dtcText, mileageKm, mileageOf, statusWords, unitsWithCodes, type ScanComparison } from '../../domain/scanDiag';
 import type { ScanDiag, ScanDtc } from '../../domain/types';
 import { DTC_SURE, type DtcExplain } from '../../domain/dtcAi';
 import { explainDiag, knownExplains, rowKey } from '../../services/dtcAi';
@@ -23,9 +23,11 @@ import { LazySheet } from '../../ui/lazy';
 import { notifications } from '@mantine/notifications';
 import { ToolTile } from '../job/PartTools';
 import { CodesPill, DiagThumb, StatePill, useWhen } from './DiagParts';
+import { CausesList, ChecksList, cmpWord, CompareCounters, FoldRow, PartsBlock, SummaryCard, useAiAbout, useDiagLang, useDiagSummary, usePickedCompare, useToJob } from './DiagSummary';
 
 /*
- * One scanner diagnostic (v1.102; v1.103 — its design). On top the car as the job's car row: the model's photo, its name and year,
+ * One scanner diagnostic (v1.102; v1.103 — its design; v1.105 — the AI summary on top: its sentence and next step, the comparison
+ * counted, the parts as cards with «В заказ», the checks, the causes, the comparison and the codes folded under them). On top the car as the job's car row: the model's photo, its name and year,
  * the VIN (a tap copies it), the codes as a pill and in how many units. Then its job in one row (a tap — the job; a pick — a window
  * by the centre), the tools as the line card's tiles (PDF, share, copy the codes, refresh), the codes unit by unit — each code, its
  * state as a pill, LAUNCH's words; the units without codes folded into one row. Then the car's facts (only what LAUNCH said), its
@@ -42,11 +44,30 @@ export function DiagnosticPage() {
   const prefs = useCalmQuery(['settings'], () => getScannerPrefs(), [], 600);
   const [pickJob, setPickJob] = useState(false);
   const [cleanOpen, setCleanOpen] = useState(false);
-  const ai = useDtcExplains(data ? data.row.d : undefined);
+  const [lang, setLang] = useDiagLang();
+  const [pickBar, setPickBar] = useState(false);
+  const [fold, setFold] = useState<Record<string, boolean>>({});
+  const d0 = data ? data.row.d : undefined;
+  const others0 = data?.others ?? NONE;
+  const ai = useDtcExplains(d0, lang);
+  const pc = usePickedCompare(d0, others0);
+  const sum = useDiagSummary(d0, others0, prefs?.unit ?? 'unknown', lang, !ai.asking);
+  const aiAbout = useAiAbout(d0, others0, sum.about);
+  const toJob = useToJob(d0);
   if (data === undefined) return <PageSkeleton />;
   if (!data) return <EmptyState title={t('err.notFound')} />;
   const { row, others, carJobs } = data;
   const d = row.d;
+  const s = sum.summary;
+  // the codes are the screen while the AI has nothing to say (off, failed, no answer yet) — folded once it has
+  const isOpen = (k: string, byDefault = false) => fold[k] ?? byDefault;
+  const flip = (k: string, byDefault = false) => setFold((x) => ({ ...x, [k]: !(x[k] ?? byDefault) }));
+  const codesByDefault = !s && !sum.asking;
+  const openCompare = (group?: string) => {
+    setFold((x) => ({ ...x, compare: true }));
+    requestAnimationFrame(() => document.querySelector(group ? `[data-scan-cmp-group="${group}"]` : '[data-scan-fold="compare"]')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  };
+  const aiBefore = sum.about ?? pc.earlier[0]?.id;
   const car = diagCar(d);
   const raw = carOf(d);
   const m = mileageOf(d.vehicle?.mileage, prefs?.unit ?? 'unknown');
@@ -61,8 +82,9 @@ export function DiagnosticPage() {
     haptic('success');
     undoToast(t('scan.linked'), t('common.undo'), () => void undoLink(d.id, was));
   };
+  const pdfNow = () => scanDiagPdf(d.id, { lang, beforeId: pc.before?.id });
   const share = async () => {
-    const pdf = await scanDiagPdf(d.id);
+    const pdf = await pdfNow();
     const text = dtcText(d, (x) => ai.of(x)?.title);
     const nv = navigator as Navigator & { canShare?: (x: ShareData) => boolean };
     const file = pdf ? new File([pdf.blob], pdf.filename, { type: 'application/pdf' }) : undefined;
@@ -147,7 +169,7 @@ export function DiagnosticPage() {
 
   const tools = (
     <div className="line-tools" data-scan-actions>
-      <ToolTile icon={IconFileTypePdf} label={t('scan.pdf')} data-scan-pdf onClick={() => void scanDiagPdf(d.id).then((f) => f && openPdf(f))} />
+      <ToolTile icon={IconFileTypePdf} label={t('scan.pdf')} data-scan-pdf onClick={() => void pdfNow().then((f) => f && openPdf(f))} />
       <ToolTile icon={IconShare} label={t('scan.share')} data-scan-share onClick={() => void share()} />
       <ToolTile icon={IconCopy} label={t('scan.copyShort')} aria={t('scan.copyDtc')} data-scan-copy-dtc onClick={() => void copyText(dtcText(d, (x) => ai.of(x)?.title)).then(() => toast('scan.copied'))} />
       {row.car && main.key !== 'link' ? (
@@ -158,7 +180,7 @@ export function DiagnosticPage() {
     </div>
   );
 
-  const codes = (
+  const codesList = (
     <div data-scan-units>
       {units.map((u, i) => (
         <RowGroup key={u.unit ? `${u.unit.id}` : `?${i}`} title={<UnitTitle name={u.unit ? u.unit.name ?? u.unit.nameId ?? `#${u.unit.id}` : t('scan.unknownSystem')} n={u.codes.length} />} mt={i ? 'md' : 0}>
@@ -210,18 +232,54 @@ export function DiagnosticPage() {
     </RowGroup>
   );
 
-  const history = !!others.length && (
-    <>
-      <RowGroup title={t('scan.previous')}>
-        {others.slice(0, 20).map((o) => (
-          <button key={o.id} type="button" className="ios-row clickable scan-prev" data-route={`/diagnostics/${o.id}`} onClick={() => nav(`/diagnostics/${o.id}`)}>
-            <span className="scan-prev-when">{when.full(o)}</span>
-            <CodesPill n={o.dtcs.length} />
-          </button>
-        ))}
-      </RowGroup>
-      <Compare d={d} others={others} titleOf={(x) => ai.of(x)?.title} />
-    </>
+  const prevList = (
+    <div>
+      {others.slice(0, 20).map((o) => (
+        <button key={o.id} type="button" className="ios-row clickable scan-prev" data-route={`/diagnostics/${o.id}`} onClick={() => nav(`/diagnostics/${o.id}`)}>
+          <span className="scan-prev-when">{when.full(o)}</span>
+          <CodesPill n={o.dtcs.length} />
+        </button>
+      ))}
+    </div>
+  );
+
+  // The AI's word, the comparison counted, the parts — the screen; the rest folded under them.
+  const top = (
+    <Stack gap="md">
+      <SummaryCard sum={sum} lang={lang} onLang={setLang} aiAbout={aiAbout} />
+      <CompareCounters d={d} pc={pc} onOpen={openCompare} />
+      {s && <PartsBlock d={d} sum={s} lang={lang} toJob={toJob} onPicking={setPickBar} />}
+    </Stack>
+  );
+  const folds = (
+    <Stack gap="sm" data-scan-folds>
+      {s && !!s.checks.length && (
+        <FoldRow id="checks" title={t('scan.sum.checks')} count={s.checks.length} open={isOpen('checks')} onToggle={() => flip('checks')}>
+          <ChecksList sum={s} d={d} lang={lang} />
+        </FoldRow>
+      )}
+      {s && (s.causes.length > 0 || s.links.length > 0 || s.separate.length > 0) && (
+        <FoldRow id="causes" title={t('scan.sum.causes')} count={s.causes.length} open={isOpen('causes')} onToggle={() => flip('causes')}>
+          <CausesList sum={s} d={d} lang={lang} />
+        </FoldRow>
+      )}
+      {pc.cmp && pc.before && (
+        <FoldRow id="compare" title={t('scan.compare')} open={isOpen('compare')} onToggle={() => flip('compare')}>
+          <Compare pc={pc} titleOf={(x) => ai.of(x)?.title} askAi={pc.before.id !== aiBefore && !!d.dtcs.length && aiOn() ? () => sum.askAbout(pc.before!.id) : undefined} />
+        </FoldRow>
+      )}
+      {!!d.dtcs.length && (
+        <FoldRow id="codes" title={t('scan.sum.codes')} count={d.dtcs.length} open={isOpen('codes', codesByDefault)} onToggle={() => flip('codes', codesByDefault)}>
+          <div className="dsum-fold-body">{codesList}</div>
+        </FoldRow>
+      )}
+      {!d.dtcs.length && codesList}
+      {!!others.length && (
+        <FoldRow id="prev" title={t('scan.previous')} count={others.length} open={isOpen('prev')} onToggle={() => flip('prev')}>
+          {prevList}
+        </FoldRow>
+      )}
+    </Stack>
   );
 
   return (
@@ -241,13 +299,14 @@ export function DiagnosticPage() {
         }
         main={
           <Stack gap="md" mt={phone ? 'md' : 0}>
-            {codes}
+            {top}
+            {folds}
             {phone && carFacts}
-            {history}
           </Stack>
         }
       />
-      {phone && <StickyBar>{mainButton}</StickyBar>}
+      {phone && !pickBar && <StickyBar>{mainButton}</StickyBar>}
+      {toJob.element}
       <LazySheet opened={pickJob}>
         {(o) => (
           <Modal opened={o} onClose={() => setPickJob(false)} title={t('scan.linkJob')}>
@@ -347,53 +406,59 @@ function CodeRow({ x, sys, plain, note, explain, asking, brief }: { x: ScanDtc; 
   );
 }
 
-/** Before → after: the earlier session to set it against (the nearest by default), the five groups — empty ones only counted. */
-function Compare({ d, others, titleOf }: { d: ScanDiag; others: ScanDiag[]; titleOf: (x: ScanDtc) => string | undefined }) {
+/**
+ * Before → after (v1.105: driven by the pick of the counters on top — the nearest earlier scan of the VIN by default, any earlier one
+ * by a chip): every group, the empty ones only counted; a code's state change as «before → after»; the units not read again listed.
+ * The AI compares with the nearest earlier scan; another one picked — «Спросить ИИ об этом сравнении».
+ */
+function Compare({ pc, titleOf, askAi }: { pc: { earlier: ScanDiag[]; before?: ScanDiag; cmp?: ScanComparison; pick: (id: string) => void }; titleOf: (x: ScanDtc) => string | undefined; askAi?: () => void }) {
   const { t } = useTranslation();
   const when = useWhen();
-  const earlier = others.filter((o) => diagTime(o) <= diagTime(d));
-  const [pick, setPick] = useState<string>();
-  const before = others.find((o) => o.id === pick) ?? earlier[0] ?? others.at(-1);
-  if (!before) return null;
-  const [b, a] = diagTime(before) <= diagTime(d) ? [before, d] : [d, before];
-  const cmp = compareDiags(b, a);
-  const groups: { key: string; tone: string; codes: ScanDtc[]; changed?: { before: ScanDtc; after: ScanDtc }[]; units?: string[] }[] = [
-    { key: 'new', tone: 'red', codes: cmp.new },
-    { key: 'persistent', tone: 'orange', codes: cmp.persistent },
-    { key: 'status', tone: 'violet', codes: cmp.statusChanged.map((x) => x.after), changed: cmp.statusChanged },
-    { key: 'gone', tone: 'green', codes: cmp.noLongerDetected },
-    { key: 'notTested', tone: 'gray', codes: cmp.notTested, units: cmp.unitsNotTested.map((s) => s.name ?? s.nameId ?? `#${s.id}`) },
+  if (!pc.cmp || !pc.before) return null;
+  const cmp = pc.cmp;
+  const groups: { key: string; codes: ScanDtc[]; changed?: { before: ScanDtc; after: ScanDtc }[]; units?: string[] }[] = [
+    { key: 'new', codes: cmp.new },
+    { key: 'persistent', codes: cmp.persistent },
+    { key: 'returned', codes: cmp.returned },
+    { key: 'status', codes: cmp.statusChanged.map((x) => x.after), changed: cmp.statusChanged },
+    { key: 'gone', codes: cmp.noLongerDetected },
+    { key: 'notTested', codes: cmp.notTested, units: cmp.unitsNotTested.map((s) => s.name ?? s.nameId ?? `#${s.id}`) },
+    { key: 'firstRead', codes: cmp.firstRead },
   ];
   const count = (g: (typeof groups)[number]) => g.codes.length + (g.units?.length ?? 0);
   return (
-    <section data-scan-compare>
-      <div className="group-title">{t('scan.compare')}</div>
-      <div className="chip-row fade-row" data-scan-before>
-        {others.map((o) => (
-          <button key={o.id} type="button" className="chip" data-active={o.id === before.id} onClick={() => (haptic('selection'), setPick(o.id))}>
-            {when.full(o)}
-          </button>
-        ))}
-      </div>
-      <div className="scan-cmp-range">{t('scan.cmpRange', { before: when.full(b), after: when.full(a) })}</div>
-      <div className="scan-cmp-sum">
-        {groups.map((g) => (
-          <span key={g.key} className="job-mini-step tnum" style={{ '--c': `var(--mantine-color-${g.tone}-6)` } as React.CSSProperties} data-empty={!count(g) || undefined} data-scan-cmp={g.key}>
-            {t(`scan.cmp.${g.key}`)} · {count(g)}
-          </span>
-        ))}
-      </div>
+    <section data-scan-compare className="dsum-fold-body">
+      {pc.earlier.length > 1 && (
+        <>
+          <div className="dsum-label">{t('scan.cmpPick')}</div>
+          <div className="chip-row fade-row" data-scan-before>
+            {pc.earlier.map((o) => (
+              <button key={o.id} type="button" className="chip" data-active={o.id === pc.before!.id} onClick={() => pc.pick(o.id)}>
+                {when.full(o)}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {askAi && (
+        <button type="button" className="dsum-more dsum-ask" data-scan-ask-cmp onClick={askAi}>
+          <AiMark size={16} />
+          {t('scan.sum.askCmp')}
+        </button>
+      )}
       {groups
         .filter((g) => count(g))
         .map((g) => (
-          <CmpGroup key={g.key} title={`${t(`scan.cmp.${g.key}`)} · ${count(g)}`}>
-            {g.codes.map((x, i) => (
-              <CodeRow key={`c${i}`} x={x} plain brief={titleOf(x)} note={g.changed ? `${statusWords(g.changed[i].before.status) || '—'} → ${statusWords(g.changed[i].after.status) || '—'}` : undefined} />
-            ))}
-            {g.units?.map((u) => <FormRow key={u} label={u} />)}
-          </CmpGroup>
+          <div key={g.key} data-scan-cmp-group={g.key}>
+            <CmpGroup title={`${cmpWord(t, g.key)} · ${count(g)}`}>
+              {g.codes.map((x, i) => (
+                <CodeRow key={`c${i}`} x={x} plain brief={titleOf(x)} note={g.changed ? `${statusWords(g.changed[i].before.status) || '—'} → ${statusWords(g.changed[i].after.status) || '—'}` : undefined} />
+              ))}
+              {g.units?.map((u) => <FormRow key={u} label={u} />)}
+            </CmpGroup>
+          </div>
         ))}
-      <div className="scan-cmp-note">{t('scan.cmpNote')}</div>
+      <div className="scan-cmp-note">{t('scan.cmpNote2')}</div>
     </section>
   );
 }
@@ -426,9 +491,7 @@ const SEV_TONE = { high: 'red', medium: 'orange', low: 'gray' } as const;
  * v1.104: the codes of the session on the screen explained by the garage's AI — asked when it is opened (never before, never for the
  * list): what this device knows at once, the rest after one question.
  */
-function useDtcExplains(d: ScanDiag | undefined) {
-  const { i18n } = useTranslation();
-  const lang = i18n.language === 'en' ? 'en' : 'ru';
+function useDtcExplains(d: ScanDiag | undefined, lang: 'en' | 'ru') {
   const [got, setGot] = useState<Map<string, DtcExplain>>(new Map());
   const [asking, setAsking] = useState(false);
   useEffect(() => {
@@ -450,3 +513,5 @@ function useDtcExplains(d: ScanDiag | undefined) {
   const urgent = d ? d.dtcs.filter((x) => of(x)?.severity === 'high').length : 0;
   return { of, asking, urgent };
 }
+
+const NONE: ScanDiag[] = [];

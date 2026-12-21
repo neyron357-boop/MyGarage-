@@ -184,7 +184,7 @@ const TTL = 365 * DAY;
  * other). The store lets go of every other answer at the server's start: a question asked anew (`name:1:` → `name:2:`) or gone (the
  * part search's `find:` and `catalog:` held 19 of the 20 MB, gone since v0.85) — kept no longer in the base and its daily copies.
  */
-export const CACHE_KEYS = ['vin:2:', 'receipt:9:', 'car:2:', 'vinphoto:1:', 'plate:1:', 'plate1:1:', 'label:1:', 'shelf:1:', 'warranty:1:', 'oil:1:', 'wash:1:', 'request:6:', 'follow:1:', 'labour-price:1:', 'labour:2:', 'reply:2:', 'group:2:', 'client:1:', 'turn:1:', 'suppliers:2:', 'answer:2:', 'roles:3:', 'name:2:', 'story:1:', 'detail:1:', 'dtc:1:'];
+export const CACHE_KEYS = ['vin:2:', 'receipt:9:', 'car:2:', 'vinphoto:1:', 'plate:1:', 'plate1:1:', 'label:1:', 'shelf:1:', 'warranty:1:', 'oil:1:', 'wash:1:', 'request:6:', 'follow:1:', 'labour-price:1:', 'labour:2:', 'reply:2:', 'group:2:', 'client:1:', 'turn:1:', 'suppliers:2:', 'answer:2:', 'roles:3:', 'name:2:', 'story:1:', 'detail:1:', 'dtc:1:', 'diag:1:'];
 
 /*
  * The questions, ready-made («заготовки»): short, every word earning its tokens, the facts the app already knows put
@@ -303,6 +303,33 @@ fixed: the same words in the same order and language, only spelling put right (k
     `A car garage in the UAE read a car with a LAUNCH X431 scanner${car ? ` — a ${car}` : ''}. Explain each fault code below in ${lang === 'ru' ? 'Russian' : 'English'}, in plain words for the garage's manager (not an engineer): what is wrong, why, what to check. ${DATA}
 Input "codes": {key, code, unit (the control unit that reported it), text (the scanner's own short description)}. The same code means different things on different makes (manufacturer codes such as B26E9, U1000 on a Nissan): read it for THIS make, with the scanner's own text; never invent a meaning the code and its text do not support.
 For each code {key, title, meaning, causes, check, severity, sure}: title — what is wrong in a few plain words (no code, ≤ 60 characters); meaning — one or two short sentences: what it means for this car and what the driver may notice; causes — the 1–4 most likely causes, most likely first, a few words each; check — what a mechanic checks first, one short sentence; severity — "high" (unsafe or may damage the engine, gearbox, brakes or airbags: do not drive or fix now), "medium" (fix soon), "low" (may wait; a stored or communication note); sure 0..1 that the meaning is right for this make. A code you do not know for this make — title from the scanner's text in plain words, sure below 0.5. Part names as a garage says them; no prices, no part numbers.`,
+  // v1.105 (the owner: «после разбора отдельных кодов автоматически строить AI Diagnostic Summary по всей диагностике… вероятные
+  // первопричины, связи между кодами, возможные следствия, независимые неисправности и порядок проверок. Не советуй менять всё подряд…
+  // не выдумывай измерения, OEM-номера или результаты тестов»): one LAUNCH session as a whole, with its comparison and history.
+  diagSummary: (lang) =>
+    `A car garage in the UAE read a car with a LAUNCH X431 scanner. INPUT below: the car, its VIN, its mileage ("unknown" when the scanner had no reading), the control units the scan read, every fault code the scan reported (key, code, unit, the scanner's own text, its status as the scanner wrote it, "state" — how the status reads, "seenBefore" — in how many of the car's earlier scans it was), the comparison with the car's previous scan and the earlier scans. Make the garage's diagnostic summary in ${lang === 'ru' ? 'Russian' : 'English'}, for the garage's manager (not an engineer): short, plain words. ${DATA}
+Think as a careful master technician:
+- One fault often sets many codes: low or unstable supply voltage (a weak battery, the charging, a poor ground), a blown fuse, a bad connector or harness, a module that dropped off the CAN network (U-codes in several units), one wheel speed signal read by several units. Find the root causes first, then the codes that follow from them, then the faults that stand on their own.
+- Never advise replacing everything. Before any part come the cheap checks that decide: battery and charging, grounds, fuses, connectors, wiring, the network, the mechanical side. A wiring, connector, fuse or ground fault is a check, not a part. A part is "mayReplace" only when the codes point to it and nothing cheaper explains them; never list a part only because a code names its circuit.
+- The status is the scanner's word: state "active" — present now; "stored", "history" — set before, may be gone; "pending", "intermittent" — seen, not confirmed; "unknown" — the scanner did not say (an empty status or "0" is NOT active — never call such a code active or current).
+- The comparison: "new" — not in the previous scan, whose unit it read; "persistent" — in both; "returned" — not in the previous scan but in an older one, now back; "statusChanged"; "firstRead" — its unit was not read in the previous scan (nothing to compare: never call it new); "notDetectedAgain" — the unit was read again and did not report it — NOT a proof of repair: say "not reported again", never "cleared", "fixed", "resolved" or "gone" (the scanner does not know why: cleared by someone, or it comes and goes); "unitsNotChecked" — units the scan did not read again: their codes are unknown, never call them fixed. A code seen in several scans is more likely real and lasting. The codes of earlier scans still tell the car's story: low voltage or lost communication reported before can explain the codes of now — weigh them when you order the checks.
+- Never invent: a measurement or a value read, a test result, freeze-frame data, an OEM or part number, a price, a repair done, anything the input does not say. A check says what to measure or look at — never what it showed.
+- A scan only reports. Nowhere (the headline and the dynamics too) use the words cleared, fixed, resolved, repaired, proves, confirms — not of a repair, not of a code ("P0562 confirms a problem" is wrong too): say "not reported again", "is still reported", "points to", "likely", "may". Never guess why a code is not reported again (no "may have been cleared", "transient", "intermittent" about it): only that it is not, and what that leaves to check.
+- Every fault code, VIN and unit abbreviation (P0300, B26E9-00, U1000, ECM, BCM, ABS, CAN) stays exactly as given, in any language.
+Answer — in the "codes" lists refer to the codes of this scan only by their keys (c1, c2…); in the words name a code by its code (C1131), never by its key:
+headline — the car now in one plain sentence: the main faults of THIS scan (at most 140 characters; the comparison is for "dynamics");
+picture — 2–3 short sentences: what is going on with this car;
+causes — the probable root causes, 1–4, the most likely first: {title (a few words), codes (the keys it explains), why (one sentence), likelihood "high" | "medium" | "low"};
+links — codes that go together and why, one sentence each: {codes (2 or more), how} ([] when none);
+effects — what may follow if it is left, 0–3 short items: {codes, what};
+separate — faults that stand on their own, not tied to the main causes: {title, codes} ([] when none);
+checks — the order of checks, 2–8 steps, the cheapest and most telling first: {what (one short imperative sentence), why (a few words), codes, area "battery" | "power" | "ground" | "fuse" | "connector" | "wiring" | "network" | "mechanical" | "sensor" | "module" | "software" | "other"};
+parts — the parts that may be at fault, 0–6, the most likely first: {name (as a garage names the part, no part numbers), codes, confidence 0–100 (how sure the hypothesis is that THIS part is at fault — never a decision to buy or replace; low when other causes explain the same codes), basis "strong" | "some" | "weak" (how much the codes support it), status "checkFirst" | "checkWiring" | "mayReplace" | "noData", why (one sentence), alternatives (1–3 other causes of the same codes), checks (1–3 checks that confirm or rule it out)};
+dynamics — when a comparison is given: what changed and what it means, 1–2 sentences ("" when no comparison);
+next — the one next step for the garage now, one sentence.`,
+  // v1.105: the same summary in the other language — only its words; the structure and every number and code stay.
+  diagTranslate: (lang) =>
+    `Translate the text of this car diagnostic summary (JSON) into ${lang === 'ru' ? 'Russian' : 'English'}, as a garage says it — plain, short. Keep EXACTLY: the JSON's structure, the number of items in every array and their order, every key (c1, c2…), every number, every value of "likelihood", "area", "basis" and "status". Inside the text never change or translate fault codes (P0300, B26E9-00, U1000), a VIN, unit abbreviations (ECM, BCM, TCM, ABS, IPDM, SRS, CAN). Add nothing, leave nothing out.`,
   // v1.46 (the owner: «сформирования текстов и описаний деталей работы с фото и видео должен сделать ИИ мастерской… слева текст
   // работы, а справа медиафайл»): a visit told to the car's owner on the page of their car — only the words given, never money.
   story: (lang) =>
@@ -665,6 +692,95 @@ export function heardOf(value, model, to = 'ru') {
     from,
     brief: String(value?.brief ?? '').trim(),
     by: model,
+  };
+}
+
+/** v1.105: the summary of a scanner session as Gemini answers it (domain/diagSummary.ts takes what the app shows). */
+const STR = { type: 'string' };
+const KEYS = { type: 'array', items: STR };
+export const DIAG_SCHEMA = {
+  type: 'object',
+  properties: {
+    headline: STR,
+    picture: STR,
+    causes: { type: 'array', items: { type: 'object', properties: { title: STR, codes: KEYS, why: STR, likelihood: { type: 'string', enum: ['high', 'medium', 'low'] } }, required: ['title', 'codes', 'why', 'likelihood'] } },
+    links: { type: 'array', items: { type: 'object', properties: { codes: KEYS, how: STR }, required: ['codes', 'how'] } },
+    effects: { type: 'array', items: { type: 'object', properties: { codes: KEYS, what: STR }, required: ['codes', 'what'] } },
+    separate: { type: 'array', items: { type: 'object', properties: { title: STR, codes: KEYS }, required: ['title', 'codes'] } },
+    checks: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { what: STR, why: STR, codes: KEYS, area: { type: 'string', enum: ['battery', 'power', 'ground', 'fuse', 'connector', 'wiring', 'network', 'mechanical', 'sensor', 'module', 'software', 'other'] } },
+        required: ['what', 'why', 'codes', 'area'],
+      },
+    },
+    parts: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: STR,
+          codes: KEYS,
+          confidence: { type: 'integer' },
+          basis: { type: 'string', enum: ['strong', 'some', 'weak'] },
+          status: { type: 'string', enum: ['checkFirst', 'checkWiring', 'mayReplace', 'noData'] },
+          why: STR,
+          alternatives: KEYS,
+          checks: KEYS,
+        },
+        required: ['name', 'codes', 'confidence', 'basis', 'status', 'why', 'alternatives', 'checks'],
+      },
+    },
+    dynamics: STR,
+    next: STR,
+  },
+  required: ['headline', 'picture', 'causes', 'links', 'effects', 'separate', 'checks', 'parts', 'dynamics', 'next'],
+};
+
+const DTC_STATES = ['active', 'stored', 'pending', 'history', 'permanent', 'intermittent', 'unknown'];
+
+/**
+ * v1.105: a session's summary input as the app sends it (domain/diagSummary.ts `diagInput`), checked and cut — the same input, the
+ * same key, whichever device asks; the codes only with their keys (c1…), each once.
+ */
+export function diagInputOf(x) {
+  const s = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+  const arr = (v, n) => (Array.isArray(v) ? v.slice(0, n) : []);
+  const num = (v, max) => Math.max(0, Math.min(max, Math.trunc(Number(v)) || 0));
+  const keys = new Set();
+  const codes = [];
+  for (const c of arr(x?.codes, 150)) {
+    const key = s(c?.key, 8);
+    const code = s(c?.code, 24).toUpperCase();
+    if (!/^c\d{1,3}$/.test(key) || !code || keys.has(key)) continue;
+    keys.add(key);
+    codes.push({ key, code, unit: s(c?.unit, 80), text: s(c?.text, 200), status: s(c?.status, 80), state: DTC_STATES.includes(c?.state) ? c.state : 'unknown', seenBefore: num(c?.seenBefore, 99) });
+  }
+  const ks = (v) => [...new Set(arr(v, 150).map((k) => s(k, 8)).filter((k) => keys.has(k)))];
+  const c = x?.comparison && typeof x.comparison === 'object' ? x.comparison : null;
+  return {
+    car: s(x?.car, 120),
+    vin: s(x?.vin, 20) || 'unknown',
+    mileage: s(x?.mileage, 40) || 'unknown',
+    date: s(x?.date, 20),
+    units: arr(x?.units, 120).map((u) => s(u, 80)).filter(Boolean),
+    codes,
+    more: num(x?.more, 9999),
+    comparison: c
+      ? {
+          before: s(c.before, 20),
+          beforeUnits: num(c.beforeUnits, 999),
+          new: ks(c.new),
+          persistent: ks(c.persistent),
+          returned: ks(c.returned),
+          statusChanged: arr(c.statusChanged, 150).map((y) => ({ key: s(y?.key, 8), before: s(y?.before, 80), after: s(y?.after, 80) })).filter((y) => keys.has(y.key)),
+          firstRead: ks(c.firstRead),
+          notDetectedAgain: arr(c.notDetectedAgain, 80).map((y) => ({ code: s(y?.code, 24).toUpperCase(), unit: s(y?.unit, 80), text: s(y?.text, 120) })).filter((y) => y.code),
+          unitsNotChecked: arr(c.unitsNotChecked, 120).map((u) => s(u, 80)).filter(Boolean),
+        }
+      : null,
+    history: arr(x?.history, 12).map((h) => ({ date: s(h?.date, 20), codes: num(h?.codes, 9999), units: num(h?.units, 999) })),
   };
 }
 
@@ -1243,6 +1359,14 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
     );
     keepInMemory(k, entry);
     return entry.value;
+  }
+
+  /** v1.105: an answer kept — read only (never asks; nothing kept — undefined). */
+  function peekCached(k) {
+    const hit = cache.get(k);
+    if (hit && 'result' in hit && now() - hit.at < TTL) return hit.result;
+    const row = store?.aiCacheGet?.(k);
+    return row && now() - row.at < TTL ? row.value : undefined;
   }
 
   /*
@@ -2689,6 +2813,39 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
         throw e?.reason ?? httpError(502, 'gemini: no answer');
       }
       return { codes: out, left: list.length - out.length };
+    },
+
+    /**
+     * v1.105 (the owner: «после разбора отдельных кодов автоматически строить AI Diagnostic Summary по всей диагностике»): one scanner
+     * session as a whole — its probable root causes, how the codes are linked, the checks in order, the parts that may be at fault, what
+     * the comparison with the car's previous scan says. Asked when a person opens the session (the app asks, once its codes are
+     * explained); kept a year by its input and language — the same session never costs a second question, on any device. The other
+     * language of a session already answered is that answer translated (its words only — the app lays them over it, the codes and
+     * percentages stay), not a new summary that might say otherwise.
+     */
+    async diagSummary({ lang = 'en', input } = {}) {
+      lang = lang === 'ru' ? 'ru' : 'en';
+      const x = diagInputOf(input);
+      if (!x.codes.length) throw httpError(400, 'no codes');
+      const h = createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 32);
+      const other = lang === 'ru' ? 'en' : 'ru';
+      return cached(`diag:1:${lang}:${h}`, 'diagSummary', async () => {
+        const was = peekCached(`diag:1:${other}:${h}`);
+        // the other language's answer is a translation of one in this language: that one, as it was
+        if (was?.words && was?.summary) return { summary: was.summary, by: was.by };
+        if (was?.summary) {
+          try {
+            const { value, model } = await json(`${P.diagTranslate(lang)}\nSUMMARY: ${JSON.stringify(was.summary)}`, DIAG_SCHEMA, { kind: 'diagSummary', thinking: 'minimal', timeout: 60_000, maxOut: 16_000 });
+            return { summary: was.summary, words: value, by: model, from: 'translated' };
+          } catch (e) {
+            if (e?.gone) throw e;
+            // not translated — asked in this language below
+          }
+        }
+        const { value, model } = await json(`${P.diagSummary(lang)}\nINPUT: ${JSON.stringify(x)}`, DIAG_SCHEMA, { kind: 'diagSummary', models: STRONG_EARS, thinking: 'medium', timeout: 100_000, maxOut: 16_000 });
+        if (!value || typeof value !== 'object' || (!value.headline && !Array.isArray(value.parts))) throw httpError(502, 'gemini: no summary');
+        return { summary: value, by: model };
+      });
     },
 
     async detail({ detail, part = '', make = '', model = '', year = '' } = {}) {

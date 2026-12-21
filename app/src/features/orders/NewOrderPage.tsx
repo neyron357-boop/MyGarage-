@@ -17,6 +17,7 @@ import { checkInCarOf, findCustomerByPhone, findVehicleForCheckIn, findVehiclesB
 import { NUMERIC_CODES, type PlateHabits } from '../../domain/plateHabits';
 import { parseKm } from '../../domain/odometer';
 import { setJobMileage } from '../../services/mileage';
+import { afterJobFromDiag } from '../../services/diagParts';
 import { clearNewOrderDraft, readNewOrderDraft, saveNewOrderDraft, type NewOrderDraft } from '../../ui/newOrderDraft';
 import { setCover, setVinPhoto } from '../../services/cover';
 import { decodeVin } from '../../services/vinDecode';
@@ -890,6 +891,9 @@ export function NewOrderPage() {
       }
       // The VIN's photo is the car's VIN photo (its «VIN» chip on the job reads it there again, if it was not sure).
       if (vinShot && !car) await setVinPhoto(o.vehicleId, vinShot.file).catch(() => undefined);
+      // From a scanner diagnostic (v1.105, «В заказ» with no job): the session linked to the new job, the parts chosen there on it.
+      const scanId = params.get('scan');
+      if (scanId) await afterJobFromDiag(scanId, o.id).catch(() => undefined);
       // Straight to the job: findings, prices and the customer's answer all happen there.
       navigate(`/orders/${o.id}`, { replace: true });
       // No name typed (v1.22, the owner: «имя клиента должно браться из Mulkiya, если есть»): the car's Mulkiya — or the card

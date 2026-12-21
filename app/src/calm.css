@@ -4353,7 +4353,7 @@ html.phone-shell[data-mantine-color-scheme='light'] .screen:has(.scan-days) {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--app-label);
+  color: var(--mantine-color-text);
   cursor: pointer;
 }
 .scan-vin-btn svg {
@@ -4486,7 +4486,7 @@ button.ios-row.scan-more {
   font: inherit;
   font-size: 15px;
   font-weight: 600;
-  color: var(--app-label);
+  color: var(--mantine-color-text);
   cursor: pointer;
 }
 
@@ -4541,7 +4541,7 @@ button.ios-row.scan-more {
   font: inherit;
   font-size: 13px;
   font-weight: 600;
-  color: var(--app-label);
+  color: var(--mantine-color-text);
   cursor: pointer;
 }
 .scan-ai-detail {
@@ -4570,6 +4570,384 @@ button.ios-row.scan-more {
   display: flex;
   align-items: center;
   gap: 6px;
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+
+/* v1.105: the AI Diagnostic Summary — its sentence and the next step on a white group, the comparison as counted pills, the parts as
+   cards (the name left, the percentage right; the status and the codes under it; «В заказ» a 44 pt button), the rest folded. No glow,
+   no gradient: the AI's mark is the only sign it is the AI's. */
+.dsum {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: var(--radius-group);
+  background: var(--app-card);
+}
+.dsum-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+.dsum-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-label-2);
+}
+.dsum-lang {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--app-fill);
+}
+.dsum-lang-btn {
+  min-width: 40px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-label-2);
+  cursor: pointer;
+}
+.dsum-lang-btn[data-active='true'] {
+  background: var(--app-card);
+  color: var(--mantine-color-text);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+}
+.dsum-headline {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.dsum-next,
+.dsum-detail {
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.dsum-detail p {
+  margin: 0 0 6px;
+}
+.dsum-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-label-2);
+}
+.dsum-next .dsum-label::after {
+  content: ' ·';
+}
+.dsum-note,
+.dsum-wait,
+.dsum-cmp-none {
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+.dsum-wait {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+}
+.dsum-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: start;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--mantine-color-text);
+  cursor: pointer;
+}
+.dsum-ask {
+  margin: 4px 0 8px;
+}
+.dsum-cmp {
+  display: grid;
+  gap: 2px;
+}
+.dsum-cmp .scan-cmp-sum {
+  margin-top: 4px;
+}
+.dsum-cmp-vs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: start;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-label-2);
+  cursor: pointer;
+}
+button.job-mini-step.dsum-pill {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dsum-section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dsum-section .group-title {
+  margin: 0;
+}
+.dsum-section .count {
+  color: var(--app-label-2);
+  font-weight: 500;
+}
+.dpart-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+html.desk .dpart-list {
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  align-items: start;
+}
+.dpart {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  border-radius: 16px;
+  background: var(--app-card);
+}
+.dpart[data-picked] {
+  box-shadow: inset 0 0 0 2px var(--mantine-color-text);
+}
+/* The card is one button (name, percentage, status, codes); «В заказ» lies over its second row at the right, so the percentage keeps
+   the top right corner and the button sits beside the status, not under it. */
+.dpart-main {
+  grid-column: 1 / -1;
+  grid-row: 1 / 3;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'check name sure' 'check foot foot';
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 8px;
+  min-height: 64px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+/* Not picking — no check column (its gap would push the name off the card's edge). */
+.dpart-main:not(:has(> .dpart-check)) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'name sure' 'foot foot';
+}
+.dpart:has(> .dpart-add) .dpart-foot {
+  padding-right: 132px;
+  min-height: 32px;
+}
+.dpart-check {
+  grid-area: check;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--app-label-3);
+}
+.dpart-check[data-on] {
+  border-color: var(--mantine-color-text);
+  background: var(--mantine-color-text);
+  color: var(--app-card);
+}
+.dpart-name {
+  grid-area: name;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.dpart-sure {
+  grid-area: sure;
+  align-self: start;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.dpart-sure[data-na] {
+  font-weight: 600;
+  color: var(--app-label-2);
+}
+.dpart-foot {
+  grid-area: foot;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.dpart-codes {
+  font-family: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+  font-size: 13px;
+  color: var(--app-label-2);
+  overflow-wrap: anywhere;
+}
+.dpart-add {
+  grid-column: 2;
+  grid-row: 2;
+  align-self: end;
+  justify-self: end;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 124px;
+  min-height: 44px;
+  margin: 0 8px 6px 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--app-fill);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--mantine-color-text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dpart-add[data-on-job] {
+  background: none;
+  color: var(--mantine-color-green-light-color);
+}
+.dpart > .fold {
+  grid-column: 1 / -1;
+  grid-row: 3;
+}
+.dpart-detail {
+  display: grid;
+  gap: 8px;
+  padding: 0 16px 14px;
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.dpart-detail p,
+.dpart-detail ul,
+.dsum-causes ul {
+  margin: 0;
+}
+.dpart-detail ul,
+.dsum-causes ul {
+  padding-left: 20px;
+}
+.dsum-pickbar {
+  position: sticky;
+  bottom: 16px;
+  z-index: 4;
+  margin-top: 10px;
+}
+.dsum-pickbar-in {
+  width: 100%;
+}
+/* The summary's closed «Подробнее» takes no gap below it. */
+.dsum > .fold:not([data-open]) {
+  margin-top: -8px;
+}
+.dsum-fold {
+  margin: 0;
+}
+.dsum-fold-n {
+  margin-right: 4px;
+  color: var(--app-label-2);
+}
+.dsum-fold-body {
+  padding: 0 0 8px;
+}
+.dsum-fold-body > section,
+.dsum-fold-body > [data-scan-units] {
+  padding: 0 16px;
+}
+.dsum-checks {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 4px 16px 14px 36px;
+}
+.dsum-check-what {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.dsum-check-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 4px;
+}
+.dsum-check-why {
+  margin-top: 2px;
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--app-label-2);
+  overflow-wrap: anywhere;
+}
+.dsum-causes {
+  display: grid;
+  gap: 12px;
+  padding: 4px 16px 14px;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.dsum-cause {
+  margin-top: 6px;
+}
+.dsum-newjob {
+  display: grid;
+  gap: 2px;
+}
+.dsum-newjob-who {
+  font-size: 17px;
+  font-weight: 600;
+}
+.dsum-row {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 0.5px solid var(--app-hairline);
+}
+.dsum-row-nums {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: end;
+  gap: 12px;
+}
+.dsum-codes {
+  font-family: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
   font-size: 13px;
   color: var(--app-label-2);
 }

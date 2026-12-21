@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanUnits, compareDiags, diagCar, dtcState, exactYear, isHistory, mileageKm, mileageOf, normalVin, planLink, scannerOf, statusWords, unitsWithCodes, yearOf } from './scanDiag';
+import { cleanUnits, compareDiags, diagCar, dtcState, earlierOf, exactYear, isHistory, mileageKm, mileageOf, normalVin, planLink, scannerOf, statusKey, statusWords, unitsWithCodes, yearOf } from './scanDiag';
 import type { ScanDiag } from './types';
 
 // Made-up sessions shaped like LAUNCH's own (the real databases never enter the repo).
@@ -89,5 +89,78 @@ describe('scanner diagnostics', () => {
     expect(cleanUnits(d).map((s) => s.name)).toEqual(['Engine']);
     expect(statusWords('0')).toBe('');
     expect(statusWords('Not Run Since\nDTC Cleared')).toBe('Not Run Since · DTC Cleared');
+  });
+});
+
+describe('v1.105: the comparison of a car’s scans', () => {
+  // Shaped like a real Nissan of the garage (made-up VIN and words): 28 codes in 7 units, then the same 7 units read again — 7 left.
+  const UNITS = ['f9000003', 'f9000004', 'f9000001', 'f9000009', 'f9000014', 'f9000005', 'f9000002'];
+  const units = (base: number) => UNITS.map((nameId, i) => ({ id: base + i, nameId, name: `Unit ${nameId}` }));
+  const STAT = ['PAST', 'CRNT', '0', ''];
+  const first = (() => {
+    const dtcs = [];
+    for (let n = 0; n < 28; n++) dtcs.push({ id: n, systemId: 100 + (n % 7), code: `B2${String(n).padStart(3, '0')}-00`, description: `Fault ${n}`, status: STAT[n % 4] });
+    return diag({ id: 'n1', vin: 'JN1AB0000AB000777', systems: units(100), dtcs, startedAt: '2026-12-20T07:22:38-08:00' });
+  })();
+  const keep = [1, 5, 9, 12, 16, 19, 27];
+  const second = diag({
+    id: 'n2',
+    vin: 'JN1AB0000AB000777',
+    startedAt: '2026-12-20T08:03:04-08:00',
+    systems: units(200),
+    dtcs: keep.map((n, i) => ({ ...first.dtcs[n], id: 100 + i, systemId: 200 + (n % 7) })),
+  });
+
+  it('the Nissan: 28 then 7 — 0 new, 7 repeating, 21 not detected again (not a repair), nothing untested', () => {
+    const c = compareDiags(first, second);
+    expect([c.new.length, c.persistent.length, c.returned.length, c.statusChanged.length, c.noLongerDetected.length, c.notTested.length, c.unitsNotTested.length, c.firstRead.length]).toEqual([0, 7, 0, 0, 21, 0, 0, 0]);
+  });
+
+  it('a unit not read again — its codes not tested, never «gone»; a code in a unit the earlier scan did not read — not «new»', () => {
+    const partial = diag({ id: 'n3', vin: second.vin, startedAt: '2026-12-20T09:00:00-08:00', systems: [{ id: 300, nameId: 'f9000004', name: 'BCM' }], dtcs: [{ id: 1, systemId: 300, code: 'B2001-00', description: 'Fault 1', status: 'CRNT' }] });
+    const c = compareDiags(second, partial);
+    expect(c.persistent.map((x) => x.code)).toEqual(['B2001-00']);
+    expect(c.noLongerDetected).toEqual([]);
+    expect(c.notTested.length).toBe(6);
+    expect(c.unitsNotTested.length).toBe(6);
+    const back = compareDiags(partial, second);
+    expect(back.firstRead.length).toBe(6);
+    expect(back.new).toEqual([]);
+  });
+
+  it('«returned»: gone in the earlier scan where its unit was read, in an older one, here again', () => {
+    const third = diag({ id: 'n4', vin: second.vin, startedAt: '2026-12-20T10:00:00-08:00', systems: units(400), dtcs: [{ ...first.dtcs[0], systemId: 400 }, { id: 9, systemId: 401, code: 'B2999-00', description: 'New one', status: 'CRNT' }] });
+    const c = compareDiags(second, third, [first, second]);
+    expect(c.returned.map((x) => x.code)).toEqual(['B2000-00']);
+    expect(c.new.map((x) => x.code)).toEqual(['B2999-00']);
+    // without the older scans it is only «new»
+    expect(compareDiags(second, third).new.length).toBe(2);
+  });
+
+  it('a status changes only when both are said and differ; "", "0", «Not Run…» — unsaid; a code twice in a unit — once', () => {
+    const a = diag({ id: 's1', dtcs: [{ id: 1, systemId: 10, code: 'P0101', status: 'PAST' }, { id: 2, systemId: 10, code: 'P0102', status: '0' }, { id: 3, systemId: 10, code: 'P0103', status: 'CRNT' }, { id: 4, systemId: 10, code: 'P0103', status: 'CRNT' }] });
+    const b = diag({ id: 's2', startedAt: '2026-12-02T10:00:00+04:00', dtcs: [{ id: 1, systemId: 10, code: 'P0101', status: 'CRNT' }, { id: 2, systemId: 10, code: 'P0102', status: '' }, { id: 3, systemId: 10, code: 'p0103 ', status: ' crnt' }] });
+    const c = compareDiags(a, b);
+    expect(c.statusChanged.map((x) => [x.after.code, x.before.status, x.after.status])).toEqual([['P0101', 'PAST', 'CRNT']]);
+    expect(c.persistent.map((x) => x.code?.trim().toUpperCase())).toEqual(['P0102', 'P0103']);
+    expect(statusKey('Not Run Since DTC Cleared')).toBe('');
+  });
+
+  it('the earlier scans: only the same VIN, the nearest first; no VIN — none', () => {
+    const other = diag({ id: 'x', vin: 'WDB0000000A000002', startedAt: '2026-12-20T07:00:00-08:00' });
+    expect(earlierOf(second, [first, second, other]).map((d) => d.id)).toEqual(['n1']);
+    expect(earlierOf(first, [first, second])).toEqual([]);
+    expect(earlierOf(diag({ vin: null }), [first])).toEqual([]);
+  });
+});
+
+describe('v1.105: a code listed twice in one unit', () => {
+  it('is one code with both statuses, in any order the same', () => {
+    const a = diag({ id: 'h1', dtcs: [{ id: 1, systemId: 10, code: 'P2714', status: 'Current|AT' }, { id: 2, systemId: 10, code: 'P2714', status: 'Temporary|AT' }] });
+    const b = diag({ id: 'h2', startedAt: '2026-12-02T10:00:00+04:00', dtcs: [{ id: 1, systemId: 10, code: 'P2714', status: 'Temporary|AT' }, { id: 2, systemId: 10, code: 'P2714', status: 'Current|AT' }] });
+    const c = compareDiags(a, b);
+    expect([c.persistent.length, c.statusChanged.length]).toEqual([1, 0]);
+    expect(c.persistent[0].status).toBe('Current|AT · Temporary|AT');
+    expect(dtcState(c.persistent[0].status)).toBe('active');
   });
 });

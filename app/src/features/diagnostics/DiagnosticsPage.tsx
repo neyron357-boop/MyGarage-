@@ -138,7 +138,7 @@ export function DiagnosticsPage() {
   );
 }
 
-const SWITCHES: (keyof Omit<ScannerPrefs, 'unit'>)[] = ['autoLink', 'drafts', 'autoMileage', 'autoJob', 'history', 'notify'];
+const SWITCHES: (keyof Omit<ScannerPrefs, 'unit' | 'lang'>)[] = ['autoLink', 'drafts', 'autoMileage', 'autoJob', 'history', 'notify'];
 
 function Prefs({ p }: { p: Required<ScannerPrefs> }) {
   const { t } = useTranslation();

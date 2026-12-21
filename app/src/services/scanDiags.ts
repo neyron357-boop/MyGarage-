@@ -1,7 +1,10 @@
 import Dexie from 'dexie';
 import { db } from '../db/db';
 import { nowIso } from '../domain/dates';
-import { DEFAULT_SCANNER, diagTime, diagTitle, isHistory, mileageKm, mileageOf, planLink, scannerOf } from '../domain/scanDiag';
+import { compareDiags, DEFAULT_SCANNER, diagTime, diagTitle, earlierOf, isHistory, mileageKm, mileageOf, planLink, scannerOf } from '../domain/scanDiag';
+import { diagInput } from '../domain/diagSummary';
+import { knownSummary } from './diagSummary';
+import { knownExplains } from './dtcAi';
 import type { Order, ScanDiag, ScanLink, ScannerPrefs, ScannerState, Vehicle } from '../domain/types';
 import { tFor } from '../i18n';
 import i18n from '../i18n';
@@ -161,13 +164,29 @@ export function startScanDiags() {
 
 export { DEFAULT_SCANNER };
 
-/** The diagnostic as a PDF (its real data only). */
-export async function scanDiagPdf(id: string): Promise<{ blob: Blob; filename: string } | undefined> {
+/**
+ * The diagnostic as a PDF (its real data only; v1.105 — in the report's language, with the comparison picked on the screen and the AI's
+ * words this device already has: its summary and its explanations of the codes — the PDF never asks the AI).
+ */
+export async function scanDiagPdf(id: string, opts: { lang?: 'en' | 'ru'; beforeId?: string } = {}): Promise<{ blob: Blob; filename: string } | undefined> {
   const d = await db.scanDiags.get(id);
   if (!d) return undefined;
   const [settings, prefs] = await Promise.all([getSettings(), getScannerPrefs()]);
+  const lang = opts.lang ?? prefs.lang;
+  const others = d.vin ? (await db.scanDiags.where('vin').equals(d.vin).toArray()).filter((x) => x.id !== id) : [];
+  const earlier = earlierOf(d, others);
+  const before = earlier.find((o) => o.id === opts.beforeId) ?? earlier[0];
+  const cmp = before ? compareDiags(before, d, earlier) : undefined;
+  // the summary of this very comparison if the AI was asked about it, else of the nearest one (said so on the paper)
+  const picked = before && before.id !== earlier[0]?.id ? diagInput(d, others, prefs.unit, before) : undefined;
+  const nearest = diagInput(d, others, prefs.unit);
+  const own = picked ? knownSummary(picked, lang) : undefined;
+  const summary = own ?? knownSummary(nearest, lang);
   const { renderScanDiag } = await import('../pdf/scanDiag');
-  return { blob: await renderScanDiag(d, settings, prefs.unit), filename: `Diagnostic ${d.vin ?? d.vid} ${(d.startedRaw ?? '').slice(0, 10)}.pdf` };
+  return {
+    blob: await renderScanDiag(d, settings, prefs.unit, { lang, before, cmp, summary, input: own ? picked : nearest, aiBefore: own ? before : earlier[0], explains: knownExplains(d, lang) }),
+    filename: `Diagnostic ${d.vin ?? d.vid} ${(d.startedRaw ?? '').slice(0, 10)}.pdf`,
+  };
 }
 
 /** The scanner heard last (the newest heartbeat or batch). */

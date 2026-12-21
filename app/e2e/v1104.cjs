@@ -106,7 +106,8 @@ async function playAi(page, lang) {
       .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > w + 1 && !e.closest('.chip-row, .fade-row, .scroll-tabs'); })
       .map((e) => e.className).slice(0, 5);
   });
-  const asked = (page) => page.evaluate(() => window.__asked);
+  // v1.105: the summary is asked after the codes — here only the codes' questions count
+  const asked = (page) => page.evaluate(() => window.__asked.filter((q) => q.path === 'dtc'));
   try {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'ru-RU', hasTouch: true, isMobile: true });
     await ctx.addInitScript(() => localStorage.setItem('mygarage.feedback', '0'));
@@ -116,6 +117,8 @@ async function playAi(page, lang) {
     await page.goto(BASE + '#/');
     await page.waitForTimeout(1200);
     const a = await seed(page);
+    // v1.105: the AI's words follow the diagnostics language (English by default) — Russian picked here
+    await page.evaluate(async () => (await import('/src/services/scanDiags.ts')).saveScannerPrefs({ lang: 'ru' }));
     await page.reload();
     await page.waitForTimeout(1200);
     await playAi(page, 'ru');
@@ -126,7 +129,7 @@ async function playAi(page, lang) {
 
     await top(`[data-scan-row="${a.after}"] .job-card-open`).tap();
     await top('[data-scan-head]').waitFor({ timeout: 10000 });
-    await top('[data-scan-ai-wait]').first().waitFor({ timeout: 3000 });
+    await top('[data-scan-ai-wait]').first().waitFor({ state: 'attached', timeout: 3000 });
     check(true, '«ИИ расшифровывает…» while it waits');
     await page.screenshot({ path: `${OUT}/01-phone-waiting.png` });
     await top('[data-scan-ai="P0300"]').first().waitFor({ timeout: 10000 });
@@ -137,7 +140,7 @@ async function playAi(page, lang) {
     check(/Пропуски зажигания/.test(p300) && /Срочно/.test(p300), `P0300 in plain words, urgent: «${p300}»`);
     const p420 = (await top('[data-scan-ai="P0420"]').innerText()).replace(/\s+/g, ' ');
     check(/Катализатор/.test(p420) && /Может подождать/.test(p420) && /ИИ не уверен/.test(p420), `P0420: can wait, the AI not sure: «${p420}»`);
-    check(/Random misfire detected/.test(await top('[data-scan-code="P0300"]').first().innerText()), 'the scanner’s own words stay above');
+    check(/Random misfire detected/.test(await top('[data-scan-fold="codes"] [data-scan-code="P0300"]').first().innerText()), 'the scanner’s own words stay above');
     check(/1 срочная/.test(await top('[data-scan-urgent]').innerText()), 'the head: one urgent');
     check((await spill(page)).length === 0, 'the session: nothing past the edge');
     await page.screenshot({ path: `${OUT}/02-phone-explained.png` });

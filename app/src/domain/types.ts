@@ -1350,6 +1350,12 @@ export interface OrderItem {
    */
   fromStock?: { id: string; qty: number; at: string };
   /**
+   * v1.105: the part a scanner diagnostic's AI summary named, put on the job by a person («В заказ»): which session, the fault codes it
+   * stands on, the part's key (the same part of the same session is never added twice). A draft as any other — not a confirmed
+   * replacement, not a purchase, not invoiced; its name, quantity and price are the manager's to change.
+   */
+  fromDiag?: { id: string; codes: string[]; key: string; at: string };
+  /**
    * v1.100.1 (the owner's note #98: «там, где предлагает из стока, добавить кнопку «Нет», чтобы оно исчезло… предложенный вариант не
    * подходит»): the stock parts the manager said are not this line's — «Нет» under «На складе»; never offered to it again (`stockFits`).
    */
@@ -2419,4 +2425,6 @@ export interface ScannerPrefs {
   notify?: boolean;
   /** The scanner's mileage unit (default unknown — never taken as km by itself). */
   unit?: 'km' | 'mi' | 'unknown';
+  /** v1.105: the language of the AI's words and of the diagnostic's PDF (default English; the switch on the session remembers it). */
+  lang?: 'en' | 'ru';
 }
