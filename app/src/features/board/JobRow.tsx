@@ -10,7 +10,7 @@ import { invoicePdf, openPdf, quotationPdf } from '../../services/documents';
 import { haptic } from '../../ui/haptics';
 import { useOpenChat } from '../whatsapp/openChat';
 import { prefetchBundle, type OrderBundle } from '../../services/orders';
-import { List, ListRow, MediaImage, Money, PlateText } from '../../ui/components';
+import { List, ListRow, MediaImage, Money, PlateText, undoToast } from '../../ui/components';
 import { StockCar } from '../../ui/StockCar';
 import { DeskMenu } from '../../ui/desk';
 import { useAction, useLang, usePhone } from '../../ui/hooks';
@@ -23,6 +23,10 @@ import { DeleteJobModal } from '../orders/DeleteJob';
 import { IconPin, IconPinnedFilled, IconPinnedOff } from '@tabler/icons-react';
 import { togglePinned } from '../../ui/deskBoard';
 import { jobFacts, jobTotal } from './jobFacts';
+import { QueueBadge } from './QueueSheet';
+import { queueOpen } from '../../domain/workQueue';
+import { addToQueue, takeFromQueue, undoQueue } from '../../services/workQueue';
+import { IconListNumbers } from '@tabler/icons-react';
 
 export { jobAmount, jobTotal } from './jobFacts';
 
@@ -58,6 +62,8 @@ type RowProps = {
   onStartPick?: (orderId: string) => void;
   /** «Стоит» and «Машины нет» in its long-press menu (v1.52; v0.70–v1.51 — the board's tab put by hand). */
   holdable?: boolean;
+  /** v1.106 (the owner's note №107): its place in the queue of cars to finish. */
+  queue?: number;
 };
 
 /**
@@ -82,10 +88,11 @@ export const JobRow = memo(
     a.picking === z.picking &&
     a.picked === z.picked &&
     a.onStartPick === z.onStartPick &&
-    a.holdable === z.holdable,
+    a.holdable === z.holdable &&
+    a.queue === z.queue,
 );
 
-function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, picking, picked, onPick, onStartPick, holdable }: RowProps) {
+function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, picking, picked, onPick, onStartPick, holdable, queue }: RowProps) {
   const navigate = useNavigate();
   const lang = useLang();
   const { t } = useTranslation();
@@ -174,6 +181,7 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
             </>
           )}
         </span>
+        {queue ? <QueueBadge n={queue} className="job-mini-queue" /> : null}
         {badge && (
           <span className="job-mini-badge" style={{ background: `var(--mantine-color-${badge.color}-filled)` }} title={stepName}>
             <badge.icon size={12} stroke={2.6} aria-label={stepName} />
@@ -327,6 +335,7 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
               )}
               <span className="job-card-shade" aria-hidden />
               <span className="job-card-top">
+                {queue ? <QueueBadge n={queue} className="job-card-queue" /> : null}
                 <span className="job-card-step tnum">
                   <m.icon size={15} stroke={2.4} aria-hidden />
                   {stepText}
@@ -420,6 +429,22 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
                 setMenu(false);
                 togglePinned(b.order.id);
                 haptic('success');
+              }}
+            />
+          )}
+          {/* v1.106 (the owner's note №107): the queue of cars to finish — this car to its end, or out of it */}
+          {!dated && queueOpen(phase) && (
+            <ListRow
+              title={<span data-queue-toggle={queue ? 'out' : 'in'}>{queue ? t('queue.takeOutN', { n: queue }) : t('queue.put')}</span>}
+              left={<IconListNumbers size={20} stroke={1.8} color="var(--mantine-color-dark-6)" />}
+              onClick={() => {
+                setMenu(false);
+                void run(async () => {
+                  if (!queue) return void (await addToQueue(b.order.id), haptic('success'));
+                  const u = await takeFromQueue(b.order.id);
+                  haptic('light');
+                  undoToast(t('queue.out', { car: name }), t('common.undo'), () => void undoQueue(u));
+                });
               }}
             />
           )}

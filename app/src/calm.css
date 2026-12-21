@@ -4951,3 +4951,126 @@ html.desk .dpart-list {
   font-size: 13px;
   color: var(--app-label-2);
 }
+
+/* ================= 25. The queue of cars to finish (v1.106, the owner's note №107) =================
+   A car's place — a graphite disc with its number: on the card's photo (dark in both schemes — a photo is under it, a white ring
+   keeps it off the photo), in the sheet's rows (the ink: dark in light, light in dark). Nothing glows. */
+.queue-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #1c1c1e;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.job-card-queue {
+  min-width: 28px;
+  height: 28px;
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 0.9);
+}
+.job-card-top:has(.job-card-queue) {
+  justify-content: flex-start;
+}
+.job-card-top:has(.job-card-queue) .job-card-marks {
+  margin-left: auto;
+}
+.job-mini-queue {
+  position: absolute;
+  left: -5px;
+  top: -5px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  font-size: 13px;
+  box-shadow: 0 0 0 2px var(--app-card);
+}
+.queue-badge-row {
+  min-width: 30px;
+  height: 30px;
+  font-size: 16px;
+}
+:root[data-mantine-color-scheme='dark'] .queue-badge-row {
+  background: #e5e5ea;
+  color: #000000;
+}
+.queue-row-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+/* where it stands — one line, «…» (the plate keeps its size) */
+.queue-row-sub > :first-child {
+  flex-shrink: 0;
+}
+.queue-row-sub > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.queue-add-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--app-fill);
+  color: var(--app-label);
+}
+.board-queue-chip svg {
+  margin-right: 2px;
+}
+/* v1.106 (the owner's note №105): the check of the job's lines — the quantity's orange card, its buttons wrap under the words. */
+/* the words across the card, what to do under them — from the words' edge (not squeezed beside the buttons) */
+.line-check {
+  align-items: flex-start;
+}
+.line-check .ai-mark,
+.line-check .qty-warn-icon {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.line-check > .qty-warn-text {
+  flex: 1 1 calc(100% - 40px);
+}
+.line-check-buttons {
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  padding-left: 30px;
+  max-width: 100%;
+}
+.line-check-keep {
+  max-width: 220px;
+}
+/* a long name — «…» at its end (the label is a flex box: no ellipsis there, and centred it was cut at both ends) */
+.line-check-keep .mantine-Button-inner {
+  min-width: 0;
+  max-width: 100%;
+  justify-content: flex-start;
+}
+.line-check-keep .mantine-Button-label {
+  display: block;
+  height: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.line-check-busy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.invoice-issues {
+  margin-bottom: 8px;
+}

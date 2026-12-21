@@ -217,6 +217,16 @@ export function workText(
   return out.filter((l, i) => l || i > 0).join('\n').trim();
 }
 
+/**
+ * v1.106 (the owner's note №107: «очередь на каждый заказ — первым закончит эту машину, вторым эту»): the queue to the work group —
+ * each car in its place, its job's number; never a price.
+ */
+export function queueText(cars: { car: CarFace; number: number }[], lang: Lang): string {
+  const head = lang === 'ru' ? 'Очередь работ' : 'Work queue';
+  const job = W[lang].job;
+  return [`*${head}*`, ...cars.map((x, i) => `${i + 1}. ${carLine(x.car, lang)} · ${job} #${x.number}`)].join('\n');
+}
+
 /** To a company's group: the car, the day, who brought it, its mileage, what was done — no prices. */
 export function clientText(
   x: { car: CarFace; day: string; number?: number; driver?: string; mileageKm?: number; complaint?: string; lines: LineFace[] },

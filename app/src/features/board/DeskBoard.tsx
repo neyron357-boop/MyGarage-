@@ -13,6 +13,7 @@ import {
   IconLayoutGrid,
   IconLayoutKanban,
   IconLayoutList,
+  IconListNumbers,
   IconPin,
   IconPinnedFilled,
   IconRepeat,
@@ -34,7 +35,7 @@ import { invoicePdf, openPdf, quotationPdf } from '../../services/documents';
 import { useOpenChat } from '../whatsapp/openChat';
 import { prefetchBundle, type OrderBundle } from '../../services/orders';
 import type { BoardTab } from '../../ui/boardView';
-import { EmptyState, List, MediaImage, Money, PlateText } from '../../ui/components';
+import { EmptyState, List, MediaImage, Money, PlateText, undoToast } from '../../ui/components';
 import { StockCar } from '../../ui/StockCar';
 import { DataTable, type Column, type TableSection } from '../../ui/DataTable';
 import { DeskMenu, type DeskMenuItem } from '../../ui/desk';
@@ -42,10 +43,13 @@ import { openTab } from '../../ui/deskTabs';
 import { useOpenBeside } from '../../ui/deskTwin';
 import { pinnedFirst, setDeskBoard, toggleImportant, togglePinned, useDeskBoard, type DeskMode } from '../../ui/deskBoard';
 import { useAction, useLang } from '../../ui/hooks';
-import { SheetFor } from '../../ui/lazy';
+import { LazySheet, SheetFor } from '../../ui/lazy';
 import { statusTime, TURN_META } from '../job/phase';
 import { DeleteJobModal } from '../orders/DeleteJob';
 import { jobAmount, jobFacts, type JobFacts } from './jobFacts';
+import { QueueBadge, QueueSheet } from './QueueSheet';
+import { queueFirst, queueOpen as queueOpenNow, queueRanks } from '../../domain/workQueue';
+import { addToQueue, takeFromQueue, undoQueue } from '../../services/workQueue';
 import type { RowSwipe } from './JobRow';
 
 /*
@@ -155,16 +159,16 @@ function Tools({ b, f, important, pinned, className }: { b: OrderBundle; f: JobF
   );
 }
 
-type CardProps = { b: OrderBundle; phase: Phase; cover?: string; /** Changes every few minutes: "how long" and "late" move on. */ tick: number; important: boolean; pinned: boolean; onMenu: OnMenu };
+type CardProps = { b: OrderBundle; phase: Phase; cover?: string; /** Changes every few minutes: "how long" and "late" move on. */ tick: number; important: boolean; pinned: boolean; /** v1.106: its place in the queue of cars to finish. */ queue?: number; onMenu: OnMenu };
 
 /**
  * A car on the PC's board: its photo, clean, and under it what the manager asks of a car — where it stands, what it is
  * worth, whose it is, what is being done. One button the size of the card (a click opens the job, a right click — its
  * menu); the star, the pin and its paper are their own.
  */
-export const DeskCard = memo(DeskCardView, (a, z) => a.b === z.b && a.phase === z.phase && a.cover === z.cover && a.tick === z.tick && a.important === z.important && a.pinned === z.pinned);
+export const DeskCard = memo(DeskCardView, (a, z) => a.b === z.b && a.phase === z.phase && a.cover === z.cover && a.tick === z.tick && a.important === z.important && a.pinned === z.pinned && a.queue === z.queue);
 
-function DeskCardView({ b, phase, cover, important, pinned, onMenu }: CardProps) {
+function DeskCardView({ b, phase, cover, important, pinned, queue, onMenu }: CardProps) {
   const navigate = useNavigate();
   const lang = useLang();
   const { t } = useTranslation();
@@ -180,6 +184,7 @@ function DeskCardView({ b, phase, cover, important, pinned, onMenu }: CardProps)
       data-step={phase}
       data-important={important || undefined}
       data-pinned={pinned || undefined}
+      data-queued={queue || undefined}
       data-doc={f.doc ?? undefined}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -196,6 +201,7 @@ function DeskCardView({ b, phase, cover, important, pinned, onMenu }: CardProps)
               <StockCar make={b.vehicle.make} model={b.vehicle.model} />
             </>
           )}
+          {queue ? <QueueBadge n={queue} className="dcard-queue" /> : null}
         </span>
         <span className="dcard-body">
           <span className="dcard-row dcard-status">
@@ -228,7 +234,7 @@ function DeskCardView({ b, phase, cover, important, pinned, onMenu }: CardProps)
 }
 
 /** A right click on a car (a card, a line): its menu where the mouse is. */
-function JobMenu({ target, onClose, archive }: { target: { j: DeskJob; at: At } | null; onClose: () => void; archive: (b: OrderBundle) => RowSwipe }) {
+function JobMenu({ target, onClose, archive, ranks, onQueue }: { target: { j: DeskJob; at: At } | null; onClose: () => void; archive: (b: OrderBundle) => RowSwipe; /** v1.106: the queue's places. */ ranks: Map<string, number>; onQueue: () => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   const navigate = useNavigate();
@@ -259,6 +265,15 @@ function JobMenu({ target, onClose, archive }: { target: { j: DeskJob; at: At } 
       ...(f.wa ? [{ key: 'wa', label: 'WhatsApp', icon: IconBrandWhatsapp, onClick: () => openChat(f.wa) }] : []),
       { key: 'important', label: t(important ? 'deskBoard.notImportant' : 'deskBoard.important'), icon: important ? IconStarFilled : IconStar, divided: true, onClick: () => toggleImportant(id) },
       { key: 'pin', label: t(pinned ? 'deskBoard.unpin' : 'deskBoard.pin'), icon: pinned ? IconPinnedFilled : IconPin, onClick: () => togglePinned(id) },
+      // v1.106 (the owner's note №107): the queue of cars to finish — this car to its end, or out of it; the whole queue
+      ...(queueOpenNow(j.phase)
+        ? [
+            ranks.has(id)
+              ? { key: 'queue', label: t('queue.takeOutN', { n: ranks.get(id) }), icon: IconListNumbers, onClick: () => void run(async () => { const u = await takeFromQueue(id); undoToast(t('queue.out', { car: f.name }), t('common.undo'), () => void undoQueue(u)); }) }
+              : { key: 'queue', label: t('queue.put'), icon: IconListNumbers, onClick: () => void run(async () => void (await addToQueue(id))) },
+            { key: 'queueAll', label: t('queue.title'), icon: IconListNumbers, onClick: onQueue },
+          ]
+        : []),
       { key: 'archive', label: off.label, icon: IconArchive, divided: true, onClick: () => off.onCommit() },
       // Apart from «В архив» (v1.18.8, stress audit Ж6): a line between them.
       { key: 'delete', label: t('order.delete'), icon: IconTrash, color: 'red', divided: true, onClick: () => setRemove({ id, number: b.order.number }) },
@@ -279,7 +294,7 @@ function JobMenu({ target, onClose, archive }: { target: { j: DeskJob; at: At } 
 /** The board list's columns when it is narrow (v1.70): the status wider, the plate and the sum just as wide as they need. */
 const NARROW_W: Record<string, number> = { plate: 104, step: 200, amount: 104 };
 
-function DeskList({ jobs, steps, covers, onMenu }: { jobs: DeskJob[]; steps: TurnTab[]; covers?: Map<string, string>; onMenu: OnMenu }) {
+function DeskList({ jobs, steps, covers, onMenu, ranks }: { jobs: DeskJob[]; steps: TurnTab[]; covers?: Map<string, string>; onMenu: OnMenu; ranks: Map<string, number> }) {
   const { t } = useTranslation();
   const lang = useLang();
   const navigate = useNavigate();
@@ -319,6 +334,7 @@ function DeskList({ jobs, steps, covers, onMenu }: { jobs: DeskJob[]; steps: Tur
                   <StockCar make={j.b.vehicle.make} model={j.b.vehicle.model} />
                 </>
               )}
+              {ranks.has(j.b.order.id) && <QueueBadge n={ranks.get(j.b.order.id)!} className="dt-queue" />}
             </span>
             {/* The car, and under it what the job is about: the column takes the room the others leave. */}
             <span className="dlist-car">
@@ -357,10 +373,13 @@ function DeskList({ jobs, steps, covers, onMenu }: { jobs: DeskJob[]; steps: Tur
     );
   };
   const top = pinnedFirst(jobs, (j) => j.b.order.id, desk.pinned).filter((j) => pinned.has(j.b.order.id));
+  // v1.106: the queue of cars to finish — a group of its own after the pinned ones, in its order
+  const queued = queueFirst(jobs, (j) => j.b.order.id, ranks).filter((j) => ranks.has(j.b.order.id) && !pinned.has(j.b.order.id));
   const sections: TableSection<DeskJob>[] = [
     ...(top.length ? [{ key: 'pinned', head: head('pinned', t('deskBoard.pinned'), top, undefined, true), rows: top }] : []),
+    ...(queued.length ? [{ key: 'queue', head: head('queue', t('queue.title'), queued), rows: queued }] : []),
     ...steps
-      .map((p) => ({ p, rows: jobs.filter((j) => j.st.tab === p && !pinned.has(j.b.order.id)) }))
+      .map((p) => ({ p, rows: jobs.filter((j) => j.st.tab === p && !pinned.has(j.b.order.id) && !ranks.has(j.b.order.id)) }))
       .filter((s) => s.rows.length)
       .map((s) => ({ key: s.p, head: head(s.p, t(`status.turn.${s.p}`), s.rows, turnVars(s.p)), rows: s.rows })),
   ];
@@ -432,7 +451,10 @@ export function DeskBoard({
   const important = new Set(desk.important);
   const pinned = new Set(desk.pinned);
   const byStep = [...jobs].sort((x, y) => (rank.get(x.st.tab!) ?? 99) - (rank.get(y.st.tab!) ?? 99) || Number(important.has(y.b.order.id)) - Number(important.has(x.b.order.id)));
-  const sorted = pinnedFirst(byStep, (j) => j.b.order.id, desk.pinned);
+  // v1.106 (the owner's note №107): the queue of cars to finish — first after the pinned ones, in its order.
+  const ranks = queueRanks(jobs, (j) => j.b.order, (j) => j.phase);
+  const [queueAt, setQueueAt] = useState(false);
+  const sorted = pinnedFirst(queueFirst(byStep, (j) => j.b.order.id, ranks), (j) => j.b.order.id, desk.pinned);
   // v1.19 (п. 11): «Все» without the jobs awaiting their money — they are the customer's move (v1.52: under «Клиент»).
   const shown = step ? sorted.filter((j) => j.st.tab === step) : sorted.filter((j) => j.st.kind !== 'waitPay');
   const sum = shown.reduce((s, j) => s + jobAmount(j.b), 0);
@@ -475,6 +497,11 @@ export function DeskBoard({
           </span>
         )}
         <div className="dboard-end" hidden={!cars}>
+          <button type="button" className="dboard-tab dboard-queue" data-active={ranks.size > 0 || undefined} onClick={() => setQueueAt(true)} data-board-queue>
+            <IconListNumbers size={15} stroke={2} aria-hidden />
+            {t('queue.title')}
+            {ranks.size > 0 && <span className="dboard-n">{ranks.size}</span>}
+          </button>
           <div className="dboard-tabs dboard-modes" role="group" aria-label={t('board.view')}>
             {MODES.map(({ mode, icon: I, word }) => (
               <button key={mode} type="button" className="dboard-tab" data-mode={mode} data-active={desk.mode === mode || undefined} aria-pressed={desk.mode === mode} onClick={() => setDeskBoard({ mode })}>
@@ -490,15 +517,16 @@ export function DeskBoard({
       ) : !shown.length ? (
         <EmptyState icon={IconLayoutKanban} title={t('board.emptyTitle')} />
       ) : desk.mode === 'list' ? (
-        <DeskList jobs={shown} steps={steps} covers={covers} onMenu={onMenu} />
+        <DeskList jobs={shown} steps={steps} covers={covers} onMenu={onMenu} ranks={ranks} />
       ) : (
         <List animate className="dboard-grid">
           {shown.map((j) => (
-            <DeskCard key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.vehicle.id)} tick={tick} important={important.has(j.b.order.id)} pinned={pinned.has(j.b.order.id)} onMenu={onMenu} />
+            <DeskCard key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.vehicle.id)} tick={tick} important={important.has(j.b.order.id)} pinned={pinned.has(j.b.order.id)} queue={ranks.get(j.b.order.id)} onMenu={onMenu} />
           ))}
         </List>
       )}
-      <JobMenu target={menu} onClose={() => setMenu(null)} archive={archive} />
+      <JobMenu target={menu} onClose={() => setMenu(null)} archive={archive} ranks={ranks} onQueue={() => setQueueAt(true)} />
+      <LazySheet opened={queueAt}>{(o) => <QueueSheet jobs={jobs} opened={o} onClose={() => setQueueAt(false)} />}</LazySheet>
     </>
   );
 }

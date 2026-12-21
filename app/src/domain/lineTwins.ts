@@ -42,6 +42,13 @@ function twins(a: OrderItem, b: OrderItem, groupOfLine: (i: OrderItem) => string
   return true;
 }
 
+/** The lines a job bills — its total, its quote, its invoice: not the discount, not a line aside; the oldest first (v1.106: the check of the lines too). */
+export function countedLines(order: Pick<Order, 'lineGroups'>, items: OrderItem[]): OrderItem[] {
+  return liveLines(items)
+    .filter((i) => i.kind !== 'discount' && !isAdvice(order, i.group))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
 /**
  * The lines a job counts twice — in its total, its quote, its invoice: for each such line, the others like it (oldest first). Not
  * the discount, not a line aside (an option not chosen, the recommendations, one in the archive) — those do not count.
@@ -49,9 +56,7 @@ function twins(a: OrderItem, b: OrderItem, groupOfLine: (i: OrderItem) => string
 export function lineTwins(order: Pick<Order, 'lineGroups'>, items: OrderItem[]): Map<string, OrderItem[]> {
   const groups = groupsOf(order);
   const g = (i: OrderItem) => groupOf(i, groups);
-  const counted = liveLines(items)
-    .filter((i) => i.kind !== 'discount' && !isAdvice(order, i.group))
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const counted = countedLines(order, items);
   const out = new Map<string, OrderItem[]>();
   for (const a of counted)
     for (const b of counted) {

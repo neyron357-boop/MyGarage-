@@ -36,6 +36,8 @@ import { createMyReply } from './myReply.mjs';
  *        /api/ai/label {image}            — a stock part off its photo: name, numbers, maker (v1.47.1)
  *        /api/ai/warranty {image}         — a battery's warranty card off its photo: code, battery, months, plate (v1.75)
  *        /api/ai/dtc {make, model, year, engine, lang, codes} — a scanner session's fault codes in plain words (v1.104)
+ *        /api/ai/line-check {lang, car, complaint, lines} — a job's lines looked at before the customer sees them (v1.106)
+ *        /api/ai/detail-auto {name, text, make, model} — what a supplier's message says of a part, for its description (v1.106)
  *        /api/ai/diag-summary {lang, input} — a scanner session as a whole: causes, links, checks, parts, the comparison (v1.105)
  *        /api/ai/shelf {image}            — a shelf of the standing stock off its photo: each oil, fluid, filter and how many (v1.79)
  *        /api/ai/group-photos {kind, pieces} — the work group's oil photos, the wash's photos and prices (v1.80; photos from the bridge)
@@ -345,7 +347,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
     }
     if (req.method === 'POST') {
       // A receipt comes as a picture (v0.50): up to 8 MB; the other questions are a few lines.
-      const body = await readJson(req, parts[2] === 'receipt' ? 8 * 1024 * 1024 : parts[2] === 'car' ? 2 * 1024 * 1024 : parts[2] === 'request' ? 10 * 1024 * 1024 : parts[2] === 'lines' || parts[2] === 'complaint' || parts[2] === 'dictate' ? 6 * 1024 * 1024 : parts[2] === 'group' || parts[2] === 'client' || parts[2] === 'story' || parts[2] === 'todo' || parts[2] === 'group-photos' || parts[2] === 'diag-summary' ? 256 * 1024 : parts[2] === 'suppliers' || parts[2] === 'my-reply' || parts[2] === 'zam' || parts[2] === 'dtc' ? 64 * 1024 : 16 * 1024);
+      const body = await readJson(req, parts[2] === 'receipt' ? 8 * 1024 * 1024 : parts[2] === 'car' ? 2 * 1024 * 1024 : parts[2] === 'request' ? 10 * 1024 * 1024 : parts[2] === 'lines' || parts[2] === 'complaint' || parts[2] === 'dictate' ? 6 * 1024 * 1024 : parts[2] === 'group' || parts[2] === 'client' || parts[2] === 'story' || parts[2] === 'todo' || parts[2] === 'group-photos' || parts[2] === 'diag-summary' ? 256 * 1024 : parts[2] === 'suppliers' || parts[2] === 'my-reply' || parts[2] === 'zam' || parts[2] === 'dtc' || parts[2] === 'line-check' ? 64 * 1024 : 16 * 1024);
       ai.allow(device.id);
       // v1.48 (audit У1): what a device did with the AI's work — numbers by kind (taken, undone, edited), nothing else.
       if (parts[2] === 'trust') return send(res, 200, ai.trust(body));
@@ -356,6 +358,9 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       if (parts[2] === 'part-name') return send(res, 200, await ai.partName(body));
       // v1.33: a line's description, its spelling put right.
       if (parts[2] === 'detail') return send(res, 200, await ai.detail(body));
+      // v1.106: a job's lines looked at before the customer sees them (doubles, mistakes); a supplier's words of a part for its description.
+      if (parts[2] === 'line-check') return send(res, 200, await ai.lineCheck(body));
+      if (parts[2] === 'detail-auto') return send(res, 200, await ai.detailAuto(body));
       // v1.104: the fault codes of one scanner session, explained — only the session a person opened.
       if (parts[2] === 'dtc') return send(res, 200, await ai.dtc(body));
       // v1.105: a scanner session as a whole — asked once its codes are explained, kept by its input and language.

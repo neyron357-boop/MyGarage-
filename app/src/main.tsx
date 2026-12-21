@@ -31,6 +31,7 @@ import { installVirtualHistory } from './ui/virtualHistory';
 import { startNotifyPlan } from './services/notify';
 import { startZam } from './services/zam';
 import { startClientPages } from './services/clientPage';
+import { startAutoDetails } from './services/autoDetail';
 import { startPush } from './services/push';
 import { startSync } from './services/sync/engine';
 import { startWaAsk, startWaAutomation } from './services/waStart';
@@ -135,6 +136,8 @@ async function start() {
   startPush();
   // v1.46: the customers' pages of their cars follow what this device changes of them.
   startClientPages();
+  // v1.106 (the owner's note №106): a part's description by itself, off the supplier's offer on it
+  startAutoDetails();
   // v1.102: the LAUNCH scanner's diagnostics linked to their cars and jobs as they arrive
   startScanDiags();
 }

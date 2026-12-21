@@ -5,6 +5,7 @@ import { chooseInvoiceType } from '../../domain/invoice';
 import { isAwaitingClient, itemAmounts, itemTitle } from '../../domain/items';
 import { jobDay } from '../../domain/jobDay';
 import { extraTwins, lineTwins } from '../../domain/lineTwins';
+import { LineCheckList, useLineCheck } from './LineCheck';
 import { formatAed } from '../../domain/money';
 import { qtyShort } from '../../domain/sides';
 import { sumAmounts } from '../../domain/vat';
@@ -67,8 +68,16 @@ export function InvoiceConfirmBody({ b, day, onDay, agreeing, onAddTrn }: {
       if (removed.length) undoToast(t('job.twin.removed', { count: removed.length }), t('common.undo'), () => void restoreLines(removed));
     });
   const freeLines = live.filter((i) => i.kind !== 'discount' && !i.customerSupplied && !i.zeroByHand && (i.approvalState === 'approved' || isToSend(i)) && itemAmounts(i).gross === 0);
+  // v1.106 (the owner's note №105): the rest of what the rules and the garage's AI found in the lines (the same line twice — above).
+  const check = useLineCheck(b);
+  const issues = check.issues.filter((x) => x.kind !== 'twice');
   return (
     <>
+      {issues.length > 0 && (
+        <div className="invoice-issues" data-invoice-issues>
+          <LineCheckList b={b} issues={issues} />
+        </div>
+      )}
       {twinNames.length > 0 && (
         <div className="invoice-twins" data-invoice-twins>
           <Text size="sm" c="orange.7" fw={600}>

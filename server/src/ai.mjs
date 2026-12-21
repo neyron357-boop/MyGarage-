@@ -184,7 +184,7 @@ const TTL = 365 * DAY;
  * other). The store lets go of every other answer at the server's start: a question asked anew (`name:1:` → `name:2:`) or gone (the
  * part search's `find:` and `catalog:` held 19 of the 20 MB, gone since v0.85) — kept no longer in the base and its daily copies.
  */
-export const CACHE_KEYS = ['vin:2:', 'receipt:9:', 'car:2:', 'vinphoto:1:', 'plate:1:', 'plate1:1:', 'label:1:', 'shelf:1:', 'warranty:1:', 'oil:1:', 'wash:1:', 'request:6:', 'follow:1:', 'labour-price:1:', 'labour:2:', 'reply:2:', 'group:2:', 'client:1:', 'turn:1:', 'suppliers:2:', 'answer:2:', 'roles:3:', 'name:2:', 'story:1:', 'detail:1:', 'dtc:1:', 'diag:1:'];
+export const CACHE_KEYS = ['vin:2:', 'receipt:9:', 'car:2:', 'vinphoto:1:', 'plate:1:', 'plate1:1:', 'label:1:', 'shelf:1:', 'warranty:1:', 'oil:1:', 'wash:1:', 'request:6:', 'follow:1:', 'labour-price:1:', 'labour:2:', 'reply:2:', 'group:2:', 'client:1:', 'turn:1:', 'suppliers:2:', 'answer:2:', 'roles:3:', 'name:2:', 'story:1:', 'detail:1:', 'dtc:1:', 'diag:1:', 'linecheck:2:', 'detailauto:1:'];
 
 /*
  * The questions, ready-made («заготовки»): short, every word earning its tokens, the facts the app already knows put
@@ -299,6 +299,24 @@ fixed: the same words in the same order and language, only spelling put right (k
 fixed: the same words in the same order and language, only spelling put right (keep numbers, months, brands, part numbers); english: the same said as an English invoice would, short (e.g. "USED · WARRANTY 3 MONTHS", "GENUINE · MADE IN JAPAN"), nothing added; confidence 0..1 for fixed.`,
   // v1.104 (the owner: «использовать ИИ мастерской для расшифровки кодов и понятное описание каждой ошибки, но только те, которые
   // открываю»): the fault codes of one LAUNCH session — what each means for this car, in plain words for the manager.
+  // v1.106 (the owner's note №105: «сделай так чтобы ИИ находил дубли и ошибки в позициях. также не логичность. Например сегодня я
+  // клиенту отправил смету с передними амортизаторами где один копия и другой оригинал… 2 раза передних амортизаторов»): a job's lines
+  // looked at before the customer sees them. The app's rules found the plain doubles already; this is what they cannot see.
+  lineCheck: (lang) =>
+    `The lines of one car's job at a garage in the UAE, as its quote or invoice will bill them — looked at before the customer sees them. Find only what is clearly wrong; a job that is right gets no issues (most are). ${DATA}
+INPUT: "car"; "complaint" — what the customer came with; "lines" — {n, name, detail (what the part is: GENUINE, AFTERMARKET, USED, a brand, a warranty), kind (part | labour | service), qty, aed (the customer's price of one, with VAT; 0 — not priced yet), group (when the lines are in groups — all of them are billed together), told (the customer was told of it already)}.
+Issues — each {kind, lines (the n of the lines it is about), text, qty, sure}:
+- "samePart": one part or one work billed twice — in other words or as two kinds («FRONT SHOCK ABSORBER» GENUINE and «FRONT SHOCK ABSORBERS LEFT AND RIGHT» AFTERMARKET: the customer would pay for both), the same service under two names. Never when they are clearly for different places or pieces: left and right, front and rear, upper and lower, an engine mount and a gearbox mount, a shock absorber and its mounting or its boot, a part and the labour to fit it, the oil and its filter. The labour charge's words list the job's works (the app writes them from the lines): a work or service line named in them is not billed twice.
+- "qty": a quantity that contradicts the line's own words or this car: LEFT AND RIGHT or a pair with qty 1 at a price of one, spark plugs not one a cylinder of this engine, a set counted as several sets. qty — the right quantity. LEFT AND RIGHT, L&R, both sides on one line is two pieces: qty 2 there is right — never ask for 1. The car's engine as "car" names it is a fact — never say another engine; parts that do not fit it — say so as a question ("8 coils — is it a V8?").
+- "fit": a part that cannot be for this car (a diesel engine's part on a petrol car, a timing belt where this engine has a chain) — only when you are sure of this car.
+- "logic": lines that contradict each other — the labour or a work line names a part or a work that is not among the lines, a replacement whose part is missing (and is not the customer's own), the name says one kind and the detail another («ORIGINAL» in the name, AFTERMARKET in the detail).
+- "price": a price mistyped by its size — a digit too many or too few, far from any price of such a part or work in the UAE (not merely high or low).
+Never an issue: a line not priced yet (aed 0), a line you would do otherwise, the spelling, the size of the labour charge, a line the complaint does not name, a recommendation.
+text — in ${lang === 'ru' ? 'Russian' : 'English'}, one short sentence for the garage's manager: the lines by their words (not their numbers) and what is wrong, e.g. ${lang === 'ru' ? '«Амортизатор передний дважды: оригинал и копия — клиент заплатит за оба»' : '"The front shock absorber is twice: genuine and aftermarket — the customer would pay for both"'}. qty — 0 unless kind is "qty". sure 0..1 that it really is wrong. At most 5 issues.`,
+  // v1.106 (the owner's note №106: «автовставка описания в каждой позиции по ИИ»): a supplier's own words of a part — what the app's
+  // rules do not keep (a brand's country, a warranty, a brand they do not know). The app takes only what the message has.
+  detailAuto: (name, car) =>
+    `A supplier answered a UAE car garage's request for parts on WhatsApp${car ? ` (the car: ${car})` : ''}. Their message is below. For the part "${name}" only, say what the message says of it — the words about THIS part (a message about several parts says each one's own): kind — "genuine" (original, OEM, the dealer's, "company"), "aftermarket" (copy, duplicate, commercial, a maker other than the car's), "used", or "" when the message does not say; brand — the maker of the part as written (KYB, DENSO, AISIN — not the car's maker, not a kind word such as DUP or ORG), or ""; country — the country of the part or of its brand as said (german → "GERMANY", taiwan → "TAIWAN", japan, china, korea, thailand, usa, turkey, india, italy), or ""; warranty — the months of warranty said (a year — 12), or 0; sure 0..1. Nothing that is not in the message. ${DATA}`,
   dtc: (car, lang) =>
     `A car garage in the UAE read a car with a LAUNCH X431 scanner${car ? ` — a ${car}` : ''}. Explain each fault code below in ${lang === 'ru' ? 'Russian' : 'English'}, in plain words for the garage's manager (not an engineer): what is wrong, why, what to check. ${DATA}
 Input "codes": {key, code, unit (the control unit that reported it), text (the scanner's own short description)}. The same code means different things on different makes (manufacturer codes such as B26E9, U1000 on a Nissan): read it for THIS make, with the scanner's own text; never invent a meaning the code and its text do not support.
@@ -2845,6 +2863,85 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
         const { value, model } = await json(`${P.diagSummary(lang)}\nINPUT: ${JSON.stringify(x)}`, DIAG_SCHEMA, { kind: 'diagSummary', models: STRONG_EARS, thinking: 'medium', timeout: 100_000, maxOut: 16_000 });
         if (!value || typeof value !== 'object' || (!value.headline && !Array.isArray(value.parts))) throw httpError(502, 'gemini: no summary');
         return { summary: value, by: model };
+      });
+    },
+
+    /**
+     * v1.106 (the owner's note №105): a job's lines looked at before the customer sees them — the same part twice in other words or as two
+     * kinds, a quantity, a part not for this car, lines that contradict each other, a mistyped price. Asked by the app once the lines
+     * stand still on the job's screen (or at «Клиенту»); kept a year by the lines and the language — the same lines are never asked twice.
+     */
+    async lineCheck({ lang = 'en', car = '', complaint = '', lines = [] } = {}) {
+      lang = lang === 'ru' ? 'ru' : 'en';
+      const cut = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+      const list = (Array.isArray(lines) ? lines : []).slice(0, 60).map((l, k) => {
+        const x = { n: Number(l?.n) || k + 1, name: cut(l?.name, 120), kind: ['part', 'labour', 'service'].includes(l?.kind) ? l.kind : 'part', qty: Math.max(0, Number(l?.qty) || 0), aed: Math.max(0, Math.round((Number(l?.aed) || 0) * 100) / 100) };
+        const detail = cut(l?.detail, 120);
+        if (detail) x.detail = detail;
+        const group = cut(l?.group, 40);
+        if (group) x.group = group;
+        if (l?.told) x.told = true;
+        return x;
+      }).filter((l) => l.name);
+      if (list.length < 2) return { issues: [] };
+      const input = { car: cut(car, 80), complaint: cut(complaint, 300), lines: list };
+      const h = createHash('sha256').update(JSON.stringify(input)).digest('hex').slice(0, 32);
+      return cached(`linecheck:2:${lang}:${h}`, 'lineCheck', async () => {
+        const { value } = await json(
+          `${P.lineCheck(lang)}\nINPUT: ${JSON.stringify(input)}`,
+          {
+            type: 'object',
+            properties: {
+              issues: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    kind: { type: 'string', enum: ['samePart', 'qty', 'fit', 'logic', 'price'] },
+                    lines: { type: 'array', items: { type: 'integer' } },
+                    text: { type: 'string' },
+                    qty: { type: 'integer' },
+                    sure: { type: 'number' },
+                  },
+                  required: ['kind', 'lines', 'text', 'sure'],
+                },
+              },
+            },
+            required: ['issues'],
+          },
+          { kind: 'lineCheck', models: STRONG_EARS, thinking: 'low', timeout: 55_000, maxOut: 4096 },
+        );
+        return { issues: Array.isArray(value?.issues) ? value.issues.slice(0, 8) : [] };
+      });
+    },
+
+    /**
+     * v1.106 (the owner's note №106): what a supplier's message says of one part — its kind, brand, the brand's country, its warranty —
+     * for the line's description. Asked by the app only when the message names a country or a warranty (what its rules do not keep);
+     * kept a year by the message and the part.
+     */
+    async detailAuto({ name = '', text = '', make = '', model = '' } = {}) {
+      name = String(name ?? '').trim().slice(0, 120);
+      text = String(text ?? '').trim().slice(0, 600);
+      if (!name || !text) throw httpError(400, 'no name or text');
+      const car = carLine({ make, model });
+      return cached(`detailauto:1:${createHash('sha256').update(`${name.toLowerCase()}|${car.toLowerCase()}|${text}`).digest('hex').slice(0, 32)}`, 'detailAuto', async () => {
+        const { value } = await json(
+          `${P.detailAuto(name, car)}\nMESSAGE: ${JSON.stringify(text)}`,
+          {
+            type: 'object',
+            properties: {
+              kind: { type: 'string', enum: ['genuine', 'aftermarket', 'used', ''] },
+              brand: { type: 'string' },
+              country: { type: 'string' },
+              warranty: { type: 'integer' },
+              sure: { type: 'number' },
+            },
+            required: ['kind', 'brand', 'country', 'warranty', 'sure'],
+          },
+          { kind: 'detailAuto', thinking: 'minimal' },
+        );
+        return value ?? {};
       });
     },
 

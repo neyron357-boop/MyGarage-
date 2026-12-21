@@ -1,5 +1,5 @@
 import { ActionIcon, Box, Button, Group, Modal, Stack } from '@mantine/core';
-import { IconAdjustmentsHorizontal, IconArchive, IconArrowBackUp, IconArrowRight, IconCheck, IconChevronRight, IconFilter, IconFilterFilled, IconLayoutGrid, IconX, IconCar, IconExternalLink, IconLayoutColumns, IconLayoutKanban, IconPlus, IconUserDollar } from '@tabler/icons-react';
+import { IconAdjustmentsHorizontal, IconArchive, IconArrowBackUp, IconArrowRight, IconCheck, IconChevronRight, IconFilter, IconFilterFilled, IconLayoutGrid, IconX, IconCar, IconExternalLink, IconLayoutColumns, IconLayoutKanban, IconListNumbers, IconPlus, IconUserDollar } from '@tabler/icons-react';
 import { boardMatches } from '../../domain/boardSearch';
 import { jobOpenedAt } from '../../ui/recentJobs';
 import { SearchResults } from '../search/SearchPage';
@@ -41,6 +41,8 @@ import { BoardViewSheet } from './BoardViewSheet';
 import { DeskBoard } from './DeskBoard';
 import { jobAmount, jobTotal } from './jobFacts';
 import { JobRow, type RowSwipe } from './JobRow';
+import { QueueSheet } from './QueueSheet';
+import { queueFirst, queueRanks } from '../../domain/workQueue';
 import { useMoreRows } from '../../ui/moreRows';
 import { ZamCorner } from '../zam/ZamCorner';
 
@@ -272,6 +274,8 @@ export function BoardPage() {
   const [q, setQ] = useState('');
   const finding = q.trim().length > 0;
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // v1.106 (the owner's note №107): the queue of cars to finish — its sheet.
+  const [queueAt, setQueueAt] = useState(false);
   // How the board looks on this device: large cards or rows, the tabs' order and the steps left out («Вид»).
   const view = useBoardView();
   // Cars pinned to the top on this phone (v0.73): first in every tab, the one pinned last on top.
@@ -305,6 +309,8 @@ export function BoardPage() {
   const now = nowIso();
   const all: Job[] = (data?.bundles ?? []).map((b) => ({ b, phase: phaseOf(b), st: statusOf(b, now) })).filter((j) => !!j.st.tab);
   const jobs = all.filter((j) => !j.b.order.archivedAt).sort(fresh);
+  // v1.106 (the owner's note №107): the queue of cars to finish — each car's place, the queue first on the board.
+  const ranks = queueRanks(jobs, (j) => j.b.order, (j) => j.phase);
   // The archive: the jobs taken off by hand, the latest taken off first.
   const archived = all.filter((j) => !!j.b.order.archivedAt).sort((x, y) => leftBoardAt(y.b.order).localeCompare(leftBoardAt(x.b.order)));
   const hidden = new Set<string>(view.hidden);
@@ -478,6 +484,7 @@ export function BoardPage() {
         }
       />
       <LazySheet opened={viewOpen}>{(o) => <BoardViewSheet opened={o} onClose={() => setViewOpen(false)} />}</LazySheet>
+      {mobile && <LazySheet opened={queueAt}>{(o) => <QueueSheet jobs={jobs} opened={o} onClose={() => setQueueAt(false)} />}</LazySheet>}
       {mobile && (
         <LazySheet opened={filtersOpen}>
           {(o) => (
@@ -582,7 +589,7 @@ export function BoardPage() {
 
   // v1.19 (п. 11): the jobs awaiting their money are under «Оплата» only — not in «Все» (a PC's) either.
   const shown = pinnedFirst(
-    customerJobs ?? (turnTab ? jobs.filter((j) => j.st.tab === turnTab) : jobs.filter(inAll)),
+    queueFirst(customerJobs ?? (turnTab ? jobs.filter((j) => j.st.tab === turnTab) : jobs.filter(inAll)), (j) => j.b.order.id, ranks),
     (j) => j.b.order.id,
     mobile ? pins : [],
   );
@@ -633,6 +640,12 @@ export function BoardPage() {
                   </button>
                 );
               })}
+              {/* v1.106: the queue of cars to finish — its sheet (not a tab: the board has the queue's cars first anyway) */}
+              <button type="button" className="chip board-queue-chip" onClick={() => (setQueueAt(true), haptic('selection'))} data-board-queue>
+                <IconListNumbers size={15} stroke={2} aria-hidden />
+                {t('queue.title')}
+                {ranks.size > 0 && <span className="chip-count">{ranks.size}</span>}
+              </button>
               <button type="button" role="tab" aria-selected={archive} className="chip" data-active={archive} data-quick="archive" onClick={() => (setFilter(archive ? home : 'archive'), haptic('selection'))}>
                 {t('board.archive')}
               </button>
@@ -707,7 +720,7 @@ export function BoardPage() {
               <>
                 <List animate className={compact ? 'mini-list' : 'board-cards'}>
                   {(mobile ? shown.slice(0, rows.limit) : shown).map((j) => (
-                    <JobRow key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.vehicle.id)} tick={tick} swipe={picking ? undefined : toArchive(j.b)} variant={compact ? 'row' : 'card'} picking={picking} picked={picked.has(j.b.order.id)} onPick={pick} onStartPick={startPick} holdable pinned={pinnedIds.has(j.b.order.id) || undefined} />
+                    <JobRow key={j.b.order.id} b={j.b} phase={j.phase} cover={covers?.get(j.b.vehicle.id)} tick={tick} swipe={picking ? undefined : toArchive(j.b)} variant={compact ? 'row' : 'card'} picking={picking} picked={picked.has(j.b.order.id)} onPick={pick} onStartPick={startPick} holdable pinned={pinnedIds.has(j.b.order.id) || undefined} queue={ranks.get(j.b.order.id)} />
                   ))}
                 </List>
                 {mobile && rows.more()}

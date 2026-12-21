@@ -1963,6 +1963,9 @@ export const en: typeof ru = {
     photo: 'from the group’s photo · {{time}}',
     photoOil: 'The garage’s AI read the oil’s photo in the work group: the line and its description. Change it — the mark goes',
     photoWash: 'The garage’s AI read the wash’s photo and price in its group: the purchase is the wash’s price, the customer’s has the markup. Change the price — the mark goes',
+    detailOffer: 'The description — from the supplier’s offer on the line. Type your own — the mark goes',
+    detailName: 'The description — from the line’s name. Type your own — the mark goes',
+    detailAi: 'The description — the garage’s AI read the supplier’s words. Type your own — the mark goes',
   },
   qty: {
     says: 'The name says {{n}}',
@@ -4315,6 +4318,32 @@ export const en: typeof ru = {
     hold: 'Hold the lock to leave',
   },
   // v0.67: the PC board's ways to see it, important and pinned cards (v1.88: no canvas).
+  // v1.106 (the owner's note №105): the lines looked at — doubles, mistakes, what does not add up
+  lineCheck: {
+    title: 'Check the lines',
+    twice: '“{{name}}” — twice',
+    samePart: 'One part twice: {{names}} — the customer would pay for both',
+    kinds: '“{{name}}”: the name says {{a}}, the description {{b}}',
+    keep: 'Keep {{what}}',
+    ok: 'All right',
+    okDone: 'Fine — not asked again',
+    byAi: 'Found by the garage’s AI',
+    checking: 'The garage’s AI is checking the lines…',
+    noWait: '{{label}} without waiting',
+  },
+  // v1.106 (the owner's note №107): the queue of cars — which to finish first, second, next…
+  queue: {
+    title: 'Queue',
+    place: 'No. {{n}} in the queue',
+    put: 'Add to the queue',
+    takeOut: 'Take out of the queue',
+    takeOutN: 'Take out of the queue · {{n}}',
+    out: '{{car}} — out of the queue',
+    add: 'Add to the queue',
+    empty: 'The queue is empty — add cars below',
+    none: 'No cars at work on the board',
+    toWork: 'Queue to the work group',
+  },
   deskBoard: {
     cards: 'Cards',
     list: 'List',

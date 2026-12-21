@@ -3768,3 +3768,28 @@ html.desk .qa-row {
 html.desk .qa-row:hover:not(.qa-batch-row) {
   background: var(--app-press);
 }
+
+/* v1.106 (the owner's note №107): the queue's number on a PC card's photo and in the list's car cell. */
+html.desk .dcard-pic > .dcard-queue {
+  position: absolute !important;
+  inset: auto;
+  top: 10px;
+  left: 10px;
+  width: auto !important;
+  height: 26px !important;
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 0.9);
+  z-index: 1;
+}
+html.desk .dt-thumb > .dt-queue {
+  position: absolute;
+  left: 0;
+  top: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 0 0 8px 0;
+  font-size: 12px;
+}
+html.desk .dboard-queue {
+  margin-right: 8px;
+}

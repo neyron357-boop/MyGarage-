@@ -563,6 +563,17 @@ export interface Order {
    */
   followOff?: ('align' | 'skim' | 'acGas')[];
   /**
+   * v1.106 (the owner's note №107: «добавить очередь на каждый заказ, например первым закончит эту машину, вторым эту, после ту и
+   * тд»): its place in the garage's queue of cars to finish — 1 first; none — not in it. On every device; only services/workQueue.ts
+   * writes it, the rank shown is among the jobs still to finish (domain/workQueue.ts).
+   */
+  queue?: number;
+  /**
+   * v1.106 (the owner's note №105: «чтобы ИИ находил дубли и ошибки в позициях… не логичность»): the checks of its lines the manager
+   * said are right as they are («Всё верно») — their keys (domain/lineCheck.ts); not said again while the lines are the same.
+   */
+  lineCheckOk?: string[];
+  /**
    * The quote's options kept on the job (v0.90, the owner's note #72: «подготовить разные версии сметы и отправлять клиенту
    * и сохранять эти версии… с этой деталью и без неё… копии деталей и оригиналы»): which of its lines each one has — the
    * lines themselves stay on the job as they are (domain/quoteOptions.ts).
@@ -1293,6 +1304,13 @@ export interface OrderItem {
    * a copy, used) and its warranty, or anything typed (domain/lineDetail.ts). Not the name: the name stays the part's.
    */
   detail?: string;
+  /**
+   * v1.106 (the owner's note №106: «автовставка описания в каждой позиции по ИИ»): the description the app put by itself — what the
+   * part is (genuine, aftermarket, used), its brand, the brand's country, its warranty — off the supplier's offer on the line (`offer`;
+   * the supplier's words read by the garage's AI — `by: 'ai'`) or the kind words of its name (`from: 'name'`). While `detail` is this
+   * text, it follows the line's offer; typed or picked by hand — the person's (domain/autoDetail.ts, services/autoDetail.ts).
+   */
+  autoDetail?: { text: string; from: 'offer' | 'name'; by?: 'ai'; offer?: string; at: string };
   customerSupplied?: boolean;
   /**
    * v1.100.3 (20/12, the owner: «чтобы мог ставить в оплату труда 0 цену, очень срочно»): its price is 0 because it was typed so — a

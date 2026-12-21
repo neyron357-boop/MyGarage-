@@ -231,6 +231,8 @@ export async function updateItem(id: string, patch: Partial<OrderItem>, opts: { 
   const titled = (next.titleRu !== undefined && next.titleRu !== item.titleRu) || (next.titleEn !== undefined && next.titleEn !== item.titleEn);
   if (titled && item.aiName && item.aiName.to !== item.aiName.from && title(item) === item.aiName.to) aiTrust('name', 'edited');
   if (next.detail !== undefined && next.detail !== item.detail && item.aiDetail && item.aiDetail.to !== item.aiDetail.from && item.detail === item.aiDetail.to) aiTrust('detail', 'edited');
+  // v1.106: the description the AI read off the supplier's words, changed by hand
+  else if (next.detail !== undefined && next.detail !== item.detail && item.autoDetail?.by === 'ai' && item.detail === item.autoDetail.text) aiTrust('detail', 'edited');
   if (titled && item.kind === 'labor' && item.labourAi?.text && title(item).includes(item.labourAi.text) && next.ownName) aiTrust('labour', 'edited');
   // v1.85: the labour of a work the price list does not know, put by the AI, changed by hand.
   if (item.labourGuess?.ai && item.unitPriceFils === item.labourGuess.fils && 'unitPriceFils' in patch && patch.unitPriceFils !== item.unitPriceFils) aiTrust('labourPrice', 'edited');

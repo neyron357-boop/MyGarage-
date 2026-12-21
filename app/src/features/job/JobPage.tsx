@@ -201,6 +201,7 @@ import { pagesOn } from '../../services/clientPage';
 import { nameWithoutCount, qtyShort } from '../../domain/sides';
 import { labourWords, plainLabour } from '../../domain/labourName';
 import { QtyCheckSheet } from './QtyCheck';
+import { LineCheckList, LinesCheckSheet, useLineCheck } from './LineCheck';
 import { InvoiceConfirmBody } from './InvoiceConfirm';
 import { ShelfLineNote, ShelfUseSheetFor, useJobShelf } from './ShelfUse';
 import type { PlannedUse } from '../../domain/shelf';
@@ -1160,7 +1161,18 @@ const JobLine = memo(function JobLine({
         {/* A labour charge's words after «:» (v1.06.2): under its name, quieter — not four lines of capitals. */}
         {title.detail && <span className="labour-detail">{title.detail}</span>}
         {/* Its description (v1.19.4): used, a copy, its warranty — as the documents print it under the name. */}
-        {desc && <span className="line-detail-text">{desc}</span>}
+        {desc && (
+          <span className="line-detail-text">
+            {/* v1.106 (note №106): put by the app — its mark, until typed by hand */}
+            {i.autoDetail && i.detail === i.autoDetail.text ? (
+              <AppSet from={i.autoDetail.from === 'offer' ? 'reply' : 'name'} ai={i.autoDetail.by === 'ai'} title={t(i.autoDetail.by === 'ai' ? 'appSet.detailAi' : i.autoDetail.from === 'offer' ? 'appSet.detailOffer' : 'appSet.detailName')}>
+                <span data-auto-detail={i.autoDetail.from}>{desc}</span>
+              </AppSet>
+            ) : (
+              desc
+            )}
+          </span>
+        )}
         <LineMeta parts={meta} />
       </>
     );
@@ -1323,6 +1335,8 @@ export function JobPage() {
   const lang = useLang();
   const navigate = useNavigate();
   const b = useOrderBundle(id);
+  // v1.106 (the owner's note №105): the job's lines looked at — the rules at once, the garage's AI once they stand still.
+  const check = useLineCheck(b ?? undefined);
   // «＋» on this screen is this job's own actions (v0.85, ui/jobQuick.ts): set below, read when «＋» is touched.
   const quickActs = useRef<() => JobQuick[]>(() => []);
   useJobQuick(quickActs);
@@ -1715,7 +1729,17 @@ export function JobPage() {
   const toChoose = phase === 'price' ? optionsToChoose(b.items, b.order.quoteOptions) : [];
   const optionsFirst = toChoose.length > 0 && !toChoose.some((o) => o.sentAt);
   // A part whose name asks for more than its quantity (v0.70): looked at before the customer sees the price.
-  const toClient = () => (optionsFirst ? setOptionsOpen(true) : live.some((i) => qtyShort(i)) ? setQtyCheck(true) : void sendNow());
+  // v1.106 (the owner's note №105: «отправил смету… один копия и другой оригинал… 2 раза передних амортизаторов. такое не должно быть»):
+  // what the rules and the AI found in the lines — before the customer sees them; the AI not done yet — the sheet waits for it.
+  const toClient = () => {
+    if (optionsFirst) return setOptionsOpen(true);
+    // (the AI looking at these lines right now — waited for too)
+    if (check.issues.length || live.some((i) => qtyShort(i)) || !check.looked || check.checking) {
+      void check.askNow();
+      return setQtyCheck(true);
+    }
+    void sendNow();
+  };
   const remind = () => {
     const v = b.versions.filter((x) => waiting.some((i) => i.lastVersionId === x.id)).pop();
     // v0.99 (audit С7): a short reminder, not the whole quote again; its PDF stays with it.
@@ -2873,6 +2897,12 @@ export function JobPage() {
             )}
           </List>
         )}
+        {/* v1.106 (the owner's note №105): what the rules and the garage's AI found in the lines — under them, each with what to do. */}
+        {editable && check.issues.length > 0 && (
+          <Box mt="sm" data-line-check-panel>
+            <LineCheckList b={b} issues={check.issues} onOpen={(x) => (x.approvalState === 'draft' ? setSheet({ kind: sheetKind(x), item: x }) : setAct(x))} />
+          </Box>
+        )}
         {!phone && phase === 'booked' && (
           // A booked car on a PC (v1.20.6, design audit 01/12, П2): its column said nothing — «Приехал» alone at the top, the
           // time it is booked for nowhere on the screen. When it comes and why.
@@ -3256,7 +3286,7 @@ export function JobPage() {
           <ComplaintSheet b={b} opened={o} onClose={() => setComplaintOpen(false)} />
         )}
       </LazySheet>
-      <LazySheet opened={qtyCheck}>{(o) => <QtyCheckSheet items={live} lang={docLang} opened={o} onClose={() => setQtyCheck(false)} onGo={() => void sendNow()} goLabel={t('job.toClient')} />}</LazySheet>
+      <LazySheet opened={qtyCheck}>{(o) => <LinesCheckSheet b={b} issues={check.issues} checking={check.checking} opened={o} onClose={() => setQtyCheck(false)} onGo={() => void sendNow()} goLabel={t('job.toClient')} onOpen={editable ? (x) => setSheet({ kind: sheetKind(x), item: x }) : undefined} />}</LazySheet>
       <SheetFor value={qtyLine}>{(i, o) => <QtyCheckSheet items={live.filter((x) => x.id === i.id)} lang={docLang} opened={o} onClose={() => setQtyLine(null)} onGo={() => undefined} goLabel={t('common.done')} />}</SheetFor>
       <ConfirmModal
         opened={finish}

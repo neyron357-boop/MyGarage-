@@ -2316,7 +2316,8 @@ async function launchBrowser() {
       const quiet = await page.evaluate(async (id) => {
         const { db } = await import('/src/db/db.ts');
         const i = (await db.items.where('orderId').equals(id).toArray()).find((x) => x.kind === 'part');
-        return { no: i.partNumber, find: !!i.aiFind, asked: window.__aiAsked.join() };
+        // (v1.106: the look at the job's lines — not a part looked up)
+        return { no: i.partNumber, find: !!i.aiFind, asked: window.__aiAsked.filter((p) => p !== 'line-check').join() };
       }, job.id);
       // (v0.90: the part brought the labour charge — the AI is asked what it is for, as v0.86.)
       if (quiet.no || quiet.find || !['vin', 'vin,labour'].includes(quiet.asked)) throw new Error('the AI looked the part up: ' + JSON.stringify(quiet));
@@ -2402,7 +2403,7 @@ async function launchBrowser() {
         const i = await (await import('/src/db/db.ts')).db.items.get(id);
         return { ru: i.titleRu, en: i.titleEn, no: i.partNumber, diagrams: i.diagramIds?.length, photos: i.mediaIds?.length ?? 0, asked: window.__aiAsked };
       }, itemId);
-      if (line.ru !== 'КОЛОДКИ ТОРМОЗНЫЕ ПЕРЕДНИЕ' || line.en !== 'FRONT BRAKE PADS' || line.no !== undefined || line.diagrams !== 1 || line.photos !== 0 || !['vin', 'vin,labour'].includes(line.asked.join()))
+      if (line.ru !== 'КОЛОДКИ ТОРМОЗНЫЕ ПЕРЕДНИЕ' || line.en !== 'FRONT BRAKE PADS' || line.no !== undefined || line.diagrams !== 1 || line.photos !== 0 || !['vin', 'vin,labour'].includes(line.asked.filter((p) => p !== 'line-check').join()))
         throw new Error('the line after the AI: ' + JSON.stringify(line));
       // The line's preview on the job: its diagram, outlined.
       await front('.list-row').filter({ hasText: 'FRONT BRAKE PADS' }).locator('.part-thumb img.part-thumb-outlined').waitFor();
