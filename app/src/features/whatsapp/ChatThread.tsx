@@ -82,13 +82,16 @@ import { replyOutcome, writeMyReply, type MyReplies } from '../../services/myRep
 import { AiMark } from '../ai/Ai';
 import { canRecord, useRecorder } from '../../ui/recorder';
 import { copyText } from '../../ui/clipboard';
-import { ConfirmModal, StickyBar } from '../../ui/components';
+import { ConfirmModal, StickyBar, undoToast } from '../../ui/components';
+import { laterCan, retryWaTextAt, sendWaTextAt, unsendWaTextAt, type LaterMsg } from '../../services/waLater';
+import { SendLaterSheet } from '../job/SendLater';
+import { LaterMsgs, laterWhen } from './LaterMsgs';
 import { DeskMenu, type DeskMenuItem } from '../../ui/desk';
 import { haptic } from '../../ui/haptics';
 import { useHistoryLayer } from '../../ui/historyLayer';
 import { useErrorText, useLang } from '../../ui/hooks';
 import { foreignScript, translateMessage, useWaExtra, voiceMessageText, type WaExtra } from './waExtra';
-import { SheetFor } from '../../ui/lazy';
+import { LazySheet, SheetFor } from '../../ui/lazy';
 import { useLongPress } from '../../ui/longPress';
 import { PhotoDraw } from '../../ui/PhotoDraw';
 import { PhotoViewer } from '../../ui/PhotoViewer';
@@ -1048,6 +1051,46 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
     if (desk || sendKeeps.current || document.activeElement === field.current) field.current?.focus();
     sendKeeps.current = false;
   };
+  // v1.104.1 (замечание №103: «правая кнопка мыши отправка по времени»): a right click on «Отправить» (a hold on a phone, as
+  // «Отправить · N» to suppliers) — «Отправить позже», the time picked; the garage's server sends the words then (services/waLater.ts).
+  const [laterOpen, setLaterOpen] = useState(false);
+  const laterHold = useLongPress(() => {
+    if (editing || !text.trim()) return;
+    if (!laterCan()) return void notifications.show({ color: 'orange', message: t('later.oldServer') });
+    setLaterOpen(true);
+  });
+  const sendLater = (at: number) => {
+    const words = text.trim();
+    setLaterOpen(false);
+    if (!words) return;
+    clearVoiceHint();
+    // The words alone go later (the server sends no quote and no «@»): the quote is let go, as by «Отправить».
+    takeReply();
+    named.current = new Map();
+    setText('');
+    void sendWaTextAt(chatId, words, at).then(
+      (m) => {
+        haptic('success');
+        undoToast(t('wa.laterMsg.queued', { when: laterWhen(t, at) }), t('common.undo'), () => takeLaterBack(m));
+      },
+      (e) => {
+        // Not handed over: the words back where they were typed.
+        if (chatNow.current === chatId && !(field.current?.value ?? '').trim()) setText(words);
+        else if (!waDraft(chatId).trim()) setWaDraft(chatId, words);
+        say(e);
+      },
+    );
+  };
+  /** Taken back before its time: off the server's queue, the words back in the field (when it is empty). */
+  const takeLaterBack = (m: LaterMsg) =>
+    void unsendWaTextAt(m.key).then((ok) => {
+      if (!ok) return void notifications.show({ color: 'orange', message: t('wa.confirm.notBack') });
+      haptic('light');
+      if (chatNow.current === m.chat && !(field.current?.value ?? '').trim()) {
+        setText(m.text);
+        field.current?.focus();
+      } else if (chatNow.current !== m.chat && !waDraft(m.chat).trim()) setWaDraft(m.chat, m.text);
+    }, say);
   /** «Ответ как я»: written (another one — «Ещё»: the next variant, then new ones, never the same again). */
   const askMine = (more = false, force = false) => {
     if (mine?.busy) return;
@@ -1333,6 +1376,7 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
           )}
         </div>
       )}
+      <LaterMsgs chatId={chatId} onBack={takeLaterBack} onRetry={(m) => void retryWaTextAt(m.key).catch(say)} />
       {keptN > 0 && !picked && (
         <div className="wa-kept-files">
           <button type="button" className="wa-kept-open tap" onClick={() => setPicked(pickedDrafts.get(chatId)?.files ?? null)} data-wa-kept>
@@ -1523,8 +1567,16 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
               type="button"
               className="wa-send-btn tap"
               aria-label={editing ? t('wa.edit.save') : t('wa.send')}
-              onPointerDown={() => (sendKeeps.current = document.activeElement === field.current)}
-              onClick={send}
+              {...laterHold.handlers}
+              onPointerDown={(e) => {
+                laterHold.handlers.onPointerDown(e);
+                sendKeeps.current = document.activeElement === field.current;
+              }}
+              onClick={() => {
+                // A hold (a right click) opened «Отправить позже»: the click after it is not «Отправить».
+                if (laterHold.consumeClick()) return;
+                send();
+              }}
               data-wa-send
             >
               {editing ? <IconCheck size={22} stroke={2.4} /> : <SendPlane size={20} />}
@@ -1614,6 +1666,7 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
       </SheetFor>
       {/* «＋» (v0.80.3): a customer's chat — their jobs; any other — any job found, and files as ever. */}
       {placeOpen && <GaragePlaceSheet chatId={chatId} to={title} opened={placeOpen} onClose={() => setPlaceOpen(false)} />}
+      <LazySheet opened={laterOpen}>{(o) => <SendLaterSheet opened={o} onClose={() => setLaterOpen(false)} onPick={sendLater} />}</LazySheet>
       <ChatQuick chatId={chatId} quick={quick ?? {}} desk={desk} at={quickAt} opened={!!quickAt} onClose={() => setQuickAt(null)} onFiles={() => gallery.current?.click()} />
     </div>
   );

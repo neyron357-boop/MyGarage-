@@ -234,7 +234,7 @@ export function historyWords(e: HistoryEntry, t: TFunction, lang: Lang, supplier
     case 'hold':
       return { main: e.word && e.word !== 'off' ? t('jobHistory.hold', { why: t(`status.hold.${e.word}`) }) : t('jobHistory.holdOff') };
     case 'reopened':
-      return { main: t('jobHistory.reopened') };
+      return { main: t(e.word === 'work' ? 'jobHistory.backToWork' : e.word === 'gone' ? 'jobHistory.backToWorkUndone' : 'jobHistory.reopened') };
     case 'closedUnpaid':
       return { main: t('jobHistory.closedUnpaid'), more: e.fils ? aed(e.fils) : undefined };
     case 'closedOwner':

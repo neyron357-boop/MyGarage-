@@ -158,6 +158,15 @@ export function canReopen(order: Pick<Order, 'stage'>): boolean {
 }
 
 /**
+ * A car gone with money owed, back in the workshop (v1.104.1, замечание №104: «добавить возможность обратно вставить в работу»):
+ * it came back for more work, or went by mistake. The job goes back to work as a reopened one (services/flow.ts reopenJob); its
+ * invoice, payments and the debt signed stay as they are — the signed debt lets it go again with what it owes then.
+ */
+export function canBackToWork(order: Pick<Order, 'stage'>): boolean {
+  return order.stage === 'delivered';
+}
+
+/**
  * Where a reopened job stands: invoiced — "ready" (to pay or to hand over); an appointment cancelled
  * before the car came — an appointment again; otherwise back in the workshop (its lines move it on).
  */

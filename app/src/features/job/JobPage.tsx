@@ -93,7 +93,7 @@ import { formatPhone } from '../../domain/phone';
 import { quickList } from '../../domain/quickLists';
 import { jobProfit } from '../../domain/profit';
 import { keepNumbers, NBSP } from '../../domain/nbsp';
-import { canReopen } from '../../domain/stages';
+import { canBackToWork, canReopen } from '../../domain/stages';
 import { sumAmounts } from '../../domain/vat';
 import type { BatteryWarranty, Lang, OrderItem, Payment } from '../../domain/types';
 import { tFor } from '../../i18n';
@@ -2033,6 +2033,12 @@ export function JobPage() {
   // and the destructive ones always last. Not here (v0.21): the mechanics — their chips on the card (a hold: their
   // task); the discount — "%" under the lines; the check-in act's photo screen — the job card is the inspection.
   const openDocs = () => setDocsOf({ customerId: b.customer.id, vehicleId: b.vehicle.id, orderId: oid });
+  const backToWork = () =>
+    run(async () => {
+      const u = await reopenJob(oid);
+      haptic('success');
+      undoToast(t('job.backToWorkDone'), t('common.undo'), () => void run(() => undoLeave(u)));
+    });
   const tiles: Tile[] = [];
   tiles.push({ key: 'customer', icon: IconUser, onClick: () => setCustomerOpen(true) });
   // The customer's WhatsApp chat in the app (v0.78): while the garage's WhatsApp is linked and there is a number. A phone —
@@ -2052,6 +2058,9 @@ export function JobPage() {
   tiles.push({ key: 'docs', icon: IconFolder, onClick: openDocs });
   // v1.103: the scanner's diagnostic of this visit — the newest; several — the list of this job's.
   if (scans?.length) tiles.push({ key: 'diag', icon: IconStethoscope, onClick: () => navigate(`/diagnostics/${scans[0]}`) });
+  // v1.104.1 (замечание №104: «добавить возможность обратно вставить в работу»): the car gone with money owed — in the workshop
+  // again (it came back for more, or went by mistake), with «Отменить».
+  if (canBackToWork(b.order) && !lockedMonth) tiles.push({ key: 'backToWork', icon: IconRestore, color: 'teal', onClick: backToWork });
   if (open) tiles.push({ key: 'scanner', icon: IconEngine, onClick: obd.pick });
   // When the car was promised: rarely needed (the user's call, v0.17.3) — a tile here; once set, its chip on the card.
   if (open && phase !== 'booked') tiles.push({ key: 'due', icon: IconClock, onClick: () => setDueOpen(true) });

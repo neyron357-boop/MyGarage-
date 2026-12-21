@@ -2,8 +2,10 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { addItem, sendVersion } from './estimate';
-import { answerLines, approveAll, archiveJob, carArrived, closeUnpaid, dropLine, leaveOnDebt, lineDone, partsToFind, phaseOf, refuseAll, noteLineQty, removeLines, reopenJob, restoreFromBin, restoreLines, setBoardStatus, setHold, restoreHold, statusOf, setLineQty, setUnconfirmed, syncStage, takeBack } from './flow';
+import { amendInvoice, answerLines, approveAll, archiveJob, carArrived, closeUnpaid, dropLine, leaveOnDebt, lineDone, partsToFind, phaseOf, refuseAll, noteLineQty, removeLines, reopenJob, restoreFromBin, restoreLines, setBoardStatus, setHold, restoreHold, statusOf, setLineQty, setUnconfirmed, syncStage, takeBack, undoLeave } from './flow';
 import { binOf } from '../domain/bin';
+import { isCustomerDebt } from '../domain/debts';
+import { buildHistory } from '../domain/jobHistory';
 import { liveLines } from '../domain/flow';
 import { addPayment, createDebt, quickInvoice } from './money';
 import { bundleAmountDue, changeStage, checkIn, loadOrderBundle } from './orders';
@@ -96,6 +98,50 @@ describe('lazy flow', () => {
     await addPayment(o.id, { kind: 'payment', method: 'cash', amountFils: inv.totalFils });
     b = (await loadOrderBundle(o.id))!;
     expect({ stage: b.order.stage, debts: b.debts.map((d) => d.status) }).toEqual({ stage: 'closed', debts: ['paid'] });
+  });
+
+  it('v1.104.1 (note №104): a car gone with money owed is back in work — not a debt while here, «Отменить», gone again with its signed debt', async () => {
+    const o = await job();
+    await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Engine belt replacement', unitPriceFils: 20000 });
+    await approveAll(o.id);
+    const inv = await quickInvoice(o.id);
+    await leaveOnDebt(o.id, { amountFils: inv.totalFils, dueDate: '2026-12-31', signature: new Blob(['sig'], { type: 'image/png' }) });
+    expect(await state(o.id)).toEqual({ phase: 'debt', stage: 'delivered' });
+
+    // Back in work, the invoice in force: in the workshop, waiting for its money — not «Уехала · должен», not among the debts.
+    const u = await reopenJob(o.id);
+    let b = (await loadOrderBundle(o.id))!;
+    expect({ phase: phaseOf(b), stage: b.order.stage, deliveredAt: b.order.deliveredAt, debts: b.debts.map((d) => d.status) }).toEqual({ phase: 'pay', stage: 'ready', deliveredAt: undefined, debts: ['open'] });
+    expect(isCustomerDebt(b.order, bundleAmountDue(b))).toBe(false);
+    expect(statusOf(b).where).toBe('here');
+
+    // «Отменить»: gone again, as it was.
+    expect(await undoLeave(u)).toBe(true);
+    b = (await loadOrderBundle(o.id))!;
+    expect({ phase: phaseOf(b), stage: b.order.stage, deliveredAt: !!b.order.deliveredAt }).toEqual({ phase: 'debt', stage: 'delivered', deliveredAt: true });
+
+    // Came back for more: the invoice changed (a credit note — the car stays «Выдана», v0.34), then back in work — the new line is
+    // worked on, «Готово» invoices it, and the car goes again with the debt it signed (no second signature).
+    await amendInvoice(o.id);
+    expect((await state(o.id)).stage).toBe('delivered');
+    await reopenJob(o.id);
+    await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Coolant top up', unitPriceFils: 5000 });
+    await approveAll(o.id);
+    expect(await state(o.id)).toEqual({ phase: 'work', stage: 'in_progress' });
+    await quickInvoice(o.id);
+    expect(await state(o.id)).toEqual({ phase: 'pay', stage: 'ready' });
+    await leaveOnDebt(o.id);
+    b = (await loadOrderBundle(o.id))!;
+    expect({ phase: phaseOf(b), stage: b.order.stage, debts: b.debts.map((d) => d.status) }).toEqual({ phase: 'debt', stage: 'delivered', debts: ['open'] });
+
+    // The history says what happened: back in work, that taken back, back in work again (written in one millisecond, maybe —
+    // the journal's own order is its ids': compared as sets).
+    const said = (await db.events.where('orderId').equals(o.id).toArray()).filter((e) => e.type === 'reopened').map((e) => `${e.payload?.from}>${e.payload?.to}${e.payload?.undo ? ' undo' : ''}`);
+    expect(said.sort()).toEqual(['delivered>diagnostics', 'delivered>ready', 'ready>delivered undo']);
+    const words = buildHistory(b)
+      .filter((e) => e.what === 'reopened')
+      .map((e) => e.word);
+    expect(words.sort()).toEqual(['gone', 'work', 'work']);
   });
 
   it('a part fitted (marked done) lets the job waiting for its parts go on', async () => {

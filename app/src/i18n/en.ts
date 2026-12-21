@@ -1077,7 +1077,7 @@ export const en: typeof ru = {
   made: { line: 'built in {{country}}' },
   country: { ZA: 'South Africa', CI: 'Ivory Coast', AO: 'Angola', KE: 'Kenya', TZ: 'Tanzania', BJ: 'Benin', MG: 'Madagascar', TN: 'Tunisia', EG: 'Egypt', MA: 'Morocco', ZM: 'Zambia', ET: 'Ethiopia', MZ: 'Mozambique', GH: 'Ghana', NG: 'Nigeria', JP: 'Japan', LK: 'Sri Lanka', IL: 'Israel', KR: 'Korea', KZ: 'Kazakhstan', CN: 'China', IN: 'India', ID: 'Indonesia', TH: 'Thailand', MM: 'Myanmar', IR: 'Iran', PK: 'Pakistan', TR: 'Turkey', PH: 'Philippines', SG: 'Singapore', MY: 'Malaysia', AE: 'UAE', TW: 'Taiwan', VN: 'Vietnam', SA: 'Saudi Arabia', GB: 'UK', DE: 'Germany', PL: 'Poland', LV: 'Latvia', CH: 'Switzerland', CZ: 'Czech Republic', HU: 'Hungary', PT: 'Portugal', DK: 'Denmark', IE: 'Ireland', RO: 'Romania', SK: 'Slovakia', AT: 'Austria', FR: 'France', ES: 'Spain', RS: 'Serbia', HR: 'Croatia', EE: 'Estonia', BG: 'Bulgaria', GR: 'Greece', NL: 'Netherlands', RU: 'Russia', LU: 'Luxembourg', BE: 'Belgium', FI: 'Finland', MT: 'Malta', SE: 'Sweden', NO: 'Norway', BY: 'Belarus', UA: 'Ukraine', IT: 'Italy', SI: 'Slovenia', LT: 'Lithuania', US: 'USA', CA: 'Canada', MX: 'Mexico', CR: 'Costa Rica', KY: 'Cayman Islands', AU: 'Australia', NZ: 'New Zealand', AR: 'Argentina', CL: 'Chile', EC: 'Ecuador', PE: 'Peru', VE: 'Venezuela', BR: 'Brazil', CO: 'Colombia', PY: 'Paraguay', UY: 'Uruguay', TT: 'Trinidad and Tobago' },
   turns: { mode: 'How to send', inTurn: 'In turn · {{min}} min', allAtOnce: 'All at once', note: 'The next one — if the one before is silent {{min}} min or has nothing. Prices in — nobody else is asked.', send: 'In turn · {{n}}', started: 'Asked {{name}}. Next one at {{time}} unless they answer', title: 'In turn · {{n}} of {{of}}', next: 'next {{name}} · {{time}}', now: 'now', inMin: 'in {{min}} min if silent', then: 'then', answered: '{{name}} answered', waitLast: 'waiting for {{name}}', missing: 'no price: {{n}}', nextNow: 'Next one', stop: 'Stop', going: 'sending to {{name}}…', paused: 'Paused · {{name}} gave a price', afterYou: 'once you decide', go: 'Go on', stopped: 'Queue stopped — not asked: {{n}}', priced: 'Prices in', skipped: 'Not sent to the rest: {{n}}', oldServer: 'Update the garage server — it cannot send in turn yet' },
-  later: { title: 'Send later', exact: 'Exact time', today: 'Today', tomorrow: 'Tomorrow', in30: 'In 30 min', in60: 'In 1 h', in120: 'In 2 h', evening: 'Today at {{time}}', morning: 'Tomorrow at {{time}}', go: 'Send at {{time}} · {{n}}', pick: 'Pick a time', past: 'That time has passed', queued: 'Goes at {{time}} · suppliers: {{n}}', oldServer: 'Update the garage server — it cannot send later yet' },
+  later: { title: 'Send later', exact: 'Exact time', today: 'Today', tomorrow: 'Tomorrow', in30: 'In 30 min', in60: 'In 1 h', in120: 'In 2 h', evening: 'Today at {{time}}', morning: 'Tomorrow at {{time}}', go: 'Send at {{time}} · {{n}}', goOne: 'Send at {{time}}', pick: 'Pick a time', past: 'That time has passed', queued: 'Goes at {{time}} · suppliers: {{n}}', oldServer: 'Update the garage server — it cannot send later yet' },
   newOrder: {
     // v0.81: the VIN in the plate's card.
     scanVin: 'Scan VIN',
@@ -1717,6 +1717,7 @@ export const en: typeof ru = {
     handOver: 'Hand over',
     reopen: 'Reopen',
     reopened: 'Job reopened',
+    backToWorkDone: 'The car is back in work',
     remind: 'Remind',
     complaint: 'Complaint',
     client: 'Customer',
@@ -1750,7 +1751,7 @@ export const en: typeof ru = {
     monthLocked: 'Month closed · {{month}}',
     changePrice: 'Change the price',
     accept: 'Accept',
-    more: { groups: 'Groups to the customer', statement: 'Statement', quote: 'Quote', invoice: 'Invoice', prepay: 'Prepayment', refund: 'Refund', refuse: 'Refused', customer: 'Customer', car: 'Car', claim: 'Warranty', select: 'Select', toBin: 'Move to bin', amend: 'Change', scanner: 'Scanner', remove: 'Delete', report: 'Report', due: 'Due', day: 'Day', owner: 'To the owner', driver: 'Driver', bin: 'Bin', remind: 'Reminder', quiet: 'Mute', lock: 'Lock', unlock: 'Unlock', show: 'To customer', loud: 'Unmute', whatsapp: 'Chat', toWork: 'To the group', toClient: 'Customer’s group', copy: 'Duplicate', carPage: 'Car page', docs: 'Documents', diag: 'Diagnostics' },
+    more: { groups: 'Groups to the customer', statement: 'Statement', quote: 'Quote', invoice: 'Invoice', prepay: 'Prepayment', refund: 'Refund', refuse: 'Refused', customer: 'Customer', car: 'Car', claim: 'Warranty', select: 'Select', toBin: 'Move to bin', amend: 'Change', scanner: 'Scanner', remove: 'Delete', report: 'Report', due: 'Due', day: 'Day', owner: 'To the owner', driver: 'Driver', bin: 'Bin', remind: 'Reminder', quiet: 'Mute', lock: 'Lock', unlock: 'Unlock', show: 'To customer', loud: 'Unmute', whatsapp: 'Chat', toWork: 'To the group', toClient: 'Customer’s group', copy: 'Duplicate', carPage: 'Car page', docs: 'Documents', diag: 'Diagnostics', backToWork: 'Back to work' },
     // v1.101 (note №100): the same line twice on a job.
     twin: { in: 'Twice · also in “{{name}}”', n: 'Twice ×{{n}}', twice: 'Twice: {{names}}', remove: 'Remove the repeat · {{n}}', removed_one: 'Repeat removed', removed_few: '{{count}} repeats removed', removed_many: '{{count}} repeats removed', removed_other: '{{count}} repeats removed' },
     // v0.68: the job's bin — lines deleted and taken off, back in one tap.
@@ -3584,6 +3585,7 @@ export const en: typeof ru = {
       asking: 'Microphone…',
     },
     retry: 'Retry',
+    laterMsg: { list: 'Sent later', queued: 'Will be sent {{when}}', going: 'Sending…', failed: 'Not sent', takeBack: 'Don’t send' },
     stop: 'Stop upload',
     toWho: 'To: {{name}}',
     dropFiles: 'Don’t send',
@@ -4020,6 +4022,8 @@ export const en: typeof ru = {
     hold: 'On hold: {{why}}',
     holdOff: 'Hold cleared',
     reopened: 'Job reopened',
+    backToWork: 'Car back in work',
+    backToWorkUndone: 'Back to work undone',
     closedUnpaid: 'Closed without payment',
     closedOwner: 'Paid to the owner',
     repairDeclined: 'Repair declined',

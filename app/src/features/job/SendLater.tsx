@@ -10,7 +10,7 @@ import { laterAt, laterChoices, laterStart } from '../../domain/sendLater';
  * вставить время, когда сообщение должно отправиться автоматически»): a moment a tap away (in 30 minutes, an hour, two,
  * this evening, tomorrow morning) or a time typed for today or tomorrow — Dubai's; the garage's server sends it then.
  */
-export function SendLaterSheet({ opened, onClose, n, onPick }: { opened: boolean; onClose: () => void; n: number; onPick: (at: number) => void }) {
+export function SendLaterSheet({ opened, onClose, n, onPick }: { opened: boolean; onClose: () => void; /** How many go; none — one message typed in a chat (v1.104.1). */ n?: number; onPick: (at: number) => void }) {
   const { t } = useTranslation();
   const [now, setNow] = useState(() => Date.now());
   const [day, setDay] = useState<'today' | 'tomorrow'>('today');
@@ -49,7 +49,7 @@ export function SendLaterSheet({ opened, onClose, n, onPick }: { opened: boolean
         />
         <TextInput type="time" value={time} onChange={(e) => setTime(e.currentTarget.value)} leftSection={<IconClock size={18} />} error={time && !typed ? t('later.past') : undefined} data-later-time />
         <Button size="lg" leftSection={<IconClock size={18} />} disabled={!typed} onClick={() => typed && onPick(typed)} data-later-go>
-          {typed ? t('later.go', { time: dubaiTime(new Date(typed).toISOString()), n }) : t('later.pick')}
+          {typed ? (n == null ? t('later.goOne', { time: dubaiTime(new Date(typed).toISOString()) }) : t('later.go', { time: dubaiTime(new Date(typed).toISOString()), n })) : t('later.pick')}
         </Button>
       </Stack>
     </Modal>

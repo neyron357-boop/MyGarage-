@@ -8,7 +8,7 @@ import { activeInvoice, canAmendInvoice } from '../domain/invoice';
 import { asideFixes } from '../domain/lineGroups';
 import { followOfLine } from '../domain/followUps';
 import { byPosition, canReprice, isAwaitingClient, itemAmounts, unitGrossPrice } from '../domain/items';
-import { canCloseUnpaid, canReopen, checkTransition, partsReady, reopenStage } from '../domain/stages';
+import { canBackToWork, canCloseUnpaid, canReopen, checkTransition, partsReady, reopenStage } from '../domain/stages';
 import type { DecisionVia, Order, OrderItem, SendVia, Stage } from '../domain/types';
 import { syncDiscount } from './discount';
 import { syncLabourNames } from './labourName';
@@ -492,12 +492,15 @@ export async function restoreFromBin(orderId: string, ids: string[]): Promise<nu
  * the workshop, and its lines move it on from there. The journal keeps the reopening.
  * History carried over from Eaglecart goes on as a job of the app: from now on it counts (what it owes,
  * its invoice), and the parts of its done lines are taken as fitted.
+ * v1.104.1 (замечание №104): a car gone with money owed (`canBackToWork`) comes back the same way — in the workshop again, out of
+ * «Долги» while it is here; the debt it signed stays and lets it go again («Выдать в долг»). Returns what «Отменить» needs
+ * (`undoLeave`: the job as it was, only while nothing moved it since).
  */
-export async function reopenJob(orderId: string): Promise<void> {
+export async function reopenJob(orderId: string): Promise<LeaveUndo> {
   await assertJobOpen(orderId);
   const order = await db.orders.get(orderId);
   if (!order) throw new AppError('err.notFound');
-  if (!canReopen(order)) throw new AppError('stageErr.notAllowed');
+  if (!canReopen(order) && !canBackToWork(order)) throw new AppError('stageErr.notAllowed');
   const invoiced = !!activeInvoice(await db.invoices.where('orderId').equals(orderId).toArray());
   const to = reopenStage(order, invoiced);
   const now = nowIso();
@@ -525,6 +528,7 @@ export async function reopenJob(orderId: string): Promise<void> {
     await logEvent(orderId, 'reopened', { from: order.stage, to });
   });
   await syncStage(orderId);
+  return { orderId, before: order, at: (await db.orders.get(orderId))?.stageChangedAt ?? '', writtenOff: [] };
 }
 
 /**

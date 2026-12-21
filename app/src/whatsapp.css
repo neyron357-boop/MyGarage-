@@ -2128,6 +2128,46 @@ html.desk .wa-input .mantine-Textarea-input {
   text-align: left;
   cursor: pointer;
 }
+/* v1.104.1 (замечание №103): this chat's messages put off — when, the words on one line, «×»; one that did not go — red. */
+.wa-later {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 4px;
+}
+.wa-later-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 4px 0 14px;
+  border-radius: 20px;
+  background: var(--wa-field);
+  color: var(--wa-ink);
+  font-size: 15px;
+}
+.wa-later-row > svg {
+  flex: none;
+  color: var(--wa-meta);
+}
+.wa-later-when {
+  flex: none;
+  color: var(--wa-meta);
+  font-size: 13px;
+  font-weight: 600;
+}
+.wa-later-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.wa-later-row[data-failed] > svg,
+.wa-later-row[data-failed] .wa-later-when {
+  color: var(--mantine-color-red-6);
+}
 /* «Ответ как я»: his bubbles as they would stand in the chat. */
 .wa-mine {
   border-radius: 19px;

@@ -314,9 +314,14 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
         else if (SAID_STEPS[to]) one('step', { word: SAID_STEPS[to] });
         break;
       }
-      case 'reopened':
-        one('reopened');
+      case 'reopened': {
+        // v1.104.1 (замечание №104): a car gone with money owed back in work — and that taken back by «Отменить».
+        const from = str(p.from);
+        const to = str(p.to);
+        const word = !p.undo && from === 'delivered' ? 'work' : p.undo && to === 'delivered' && from !== 'closed' && from !== 'cancelled' ? 'gone' : undefined;
+        one('reopened', word ? { word } : {});
         break;
+      }
       // «Стоит» said or taken off by hand (v1.52).
       case 'hold':
         one('hold', { word: str(p.reason) ?? 'off' });
