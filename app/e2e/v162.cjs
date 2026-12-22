@@ -49,7 +49,7 @@ async function launch() {
 
     await page.goto(BASE + '#/settings?tab=data');
     await page.getByRole('button', { name: 'Загрузить демо-данные' }).click();
-    await page.waitForTimeout(1500);
+    await page.getByText('Демо-данные загружены').first().waitFor({ timeout: 60000 }); // (written for a few seconds — longer beside other scenarios)
     // A job of our own: a car with history for the suggestions, two bearings, a discount.
     const job = await page.evaluate(async () => {
       const { createCustomer, createVehicle } = await import('/src/services/customers.ts');
@@ -69,14 +69,14 @@ async function launch() {
       return { id: o.id };
     });
     await page.goto(BASE + '#/orders/' + job.id);
-    await top('[data-add-line]').first().waitFor({ timeout: 20000 });
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
     await page.waitForTimeout(1200);
 
     // 3. No history panel under the lines.
     check((await top('[data-hist-offers]').count()) === 0, 'the job’s lines have no panel of the history’s prices');
 
     // 1. The talk recorded while lines are added.
-    await top('[data-add-line]').first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
     await sheet().waitFor();
     // v1.93: nothing records by itself — the button by the title starts it.
     await page.waitForTimeout(1500);
@@ -92,7 +92,8 @@ async function launch() {
     await field.fill('FRONT BRAKE');
     const row = sheet().locator('.qa-row:not(.qa-new)').filter({ hasText: 'FRONT BRAKE PADS' }).first();
     await row.waitFor({ timeout: 5000 });
-    check((await sheet().locator('.qa-row .qa-price').count()) === 0, 'the suggestions show no prices');
+    // (a service's own price stays: v1.73)
+    check((await sheet().locator('.qa-row .qa-price:not([data-svc-price])').count()) === 0, 'the suggestions show no prices');
     await row.tap();
     await page.waitForTimeout(4000);
     await page.screenshot({ path: path.join(OUT, 'add-suggestion.png') });
@@ -122,9 +123,9 @@ async function launch() {
 
     // Not tapped — no dot, no note.
     await page.goto(BASE + '#/orders/' + job.id);
-    await top('[data-add-line]').first().waitFor({ timeout: 20000 });
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
     await page.waitForTimeout(800);
-    await top('[data-add-line]').first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
     await sheet().waitFor();
     await page.waitForTimeout(3500);
     check((await sheet().locator('[data-qa-rec]').count()) === 0, 'v1.93: the button not tapped — nothing recorded');

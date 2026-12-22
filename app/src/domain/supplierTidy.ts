@@ -619,8 +619,8 @@ export function guessFromName(s: Pick<Supplier, 'name'> & { nameAr?: string; boo
   const group = s.book?.contact?.['Группа марок']?.v ?? '';
   const text = [s.name, s.nameAr, cats].filter(Boolean).join(' · ');
   const kinds = PART_KINDS.filter((k) => k.re.test(text) && k.key !== 'genuine' && k.key !== 'used');
-  const used = PART_KINDS.find((k) => k.key === 'used')!.re.test(text);
-  const genuine = PART_KINDS.find((k) => k.key === 'genuine')!.re.test(text);
+  const used = USED.test(text);
+  const genuine = GENUINE.test(text);
   const parts = kinds.length ? kinds.map((k) => k.en).join(', ') : used ? 'Used parts' : SPARE.test(text) ? 'Spare parts' : undefined;
   const makes = new Set<string>();
   for (const [re, m] of MAKE_WORDS) if (re.test(text)) makes.add(canonicalMake(m));
@@ -683,5 +683,9 @@ export function partsType(s: Pick<Supplier, 'name' | 'condition' | 'service'> & 
   if (s.condition) return s.condition;
   const cats = s.book?.contact?.['Категории']?.v ?? '';
   if (cats && NOT_PARTS.test(cats) && !/запчаст/i.test(cats)) return undefined;
-  return guessFromName(s).condition === 'used' ? 'used' : 'new';
+  return usedByName([s.name, s.nameAr, cats].filter(Boolean).join(' · ')) ? 'used' : 'new';
 }
+/** Only the used parts' words in its name (v1.108: read alone — a list of a thousand shops asks nothing else of the name). */
+const USED = PART_KINDS.find((k) => k.key === 'used')!.re;
+const GENUINE = PART_KINDS.find((k) => k.key === 'genuine')!.re;
+const usedByName = (text: string) => USED.test(text) && !GENUINE.test(text);

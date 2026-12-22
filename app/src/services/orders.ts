@@ -1,4 +1,4 @@
-import { db, purge, purgeJournal, uid, whereAnyOf } from '../db/db';
+import { db, purge, purgeJournal, recordsOf, uid, whereAnyOf } from '../db/db';
 import type { Table } from 'dexie';
 import { setJobDriver, type DriverDraft } from './drivers';
 import { mechanicsOf, toggled } from '../domain/crew';
@@ -8,6 +8,7 @@ import { whatJobHolds, whyJobStays, type DeleteBlock } from '../domain/deletion'
 import { orderDue } from '../domain/debts';
 import { activeInvoice, reissueDue } from '../domain/invoice';
 import { byPosition } from '../domain/items';
+import { flagged } from '../domain/lineGroups';
 import { keepParts } from '../domain/keepSame';
 import { lockedMonthOf } from '../domain/monthLock';
 import { checkTransition, isBackward, type StageContext } from '../domain/stages';
@@ -266,6 +267,8 @@ const seen = new Map<string, OrderBundle>();
  * later is not kept over it. The job's screen shows what is kept (ui/hooks.ts `useOrderBundle`), told by `watchSeen`.
  */
 let reads = 0;
+/** A read's place among the others — taken before its first question (the orders themselves, when they are read by the caller). */
+export const startRead = (): number => ++reads;
 const seenFrom = new Map<string, number>();
 const watchers = new Map<string, Set<() => void>>();
 export function seenBundle(orderId: string): OrderBundle | undefined {
@@ -300,6 +303,22 @@ function remember(read: OrderBundle, from: number): OrderBundle {
   if (b !== was) tell(id);
   return b;
 }
+/**
+ * What a list has just read of a job — its lines, quotes and money — put into the job as it is kept (v1.108): the board reads its jobs
+ * whole only a while after a change, and one tapped in between opened on its old lines for a moment. Its journal, notes and photos come
+ * with its own read, which starts as it opens. Not over a read that started later than the list's.
+ */
+function freshen(row: OrderBundle, from: number): void {
+  const id = row.order.id;
+  const was = seen.get(id);
+  if (!was || (seenFrom.get(id) ?? 0) > from) return;
+  const { order, customer, vehicle, items, versions, decisions, payments, invoices, debts, incidents, settings } = row;
+  const mechanic = was.mechanic?.id === order.mechanicId ? was.mechanic : undefined;
+  const b = keepParts(was, { ...was, order, customer, vehicle, mechanic, items, versions, decisions, payments, invoices, debts, incidents, settings });
+  if (b === was) return;
+  seen.set(id, b);
+  tell(id);
+}
 
 export async function loadOrderBundle(orderId: string): Promise<OrderBundle | undefined> {
   const from = ++reads;
@@ -315,7 +334,7 @@ export async function loadOrderBundle(orderId: string): Promise<OrderBundle | un
     await Promise.all([
       db.customers.get(order.customerId),
       db.vehicles.get(order.vehicleId),
-      db.items.where('orderId').equals(orderId).sortBy('createdAt').then((list) => list.sort(byPosition)),
+      db.items.where('orderId').equals(orderId).sortBy('createdAt').then((list) => flagged(order, list.sort(byPosition))),
       db.versions.where('orderId').equals(orderId).sortBy('number'),
       db.decisions.where('orderId').equals(orderId).sortBy('decidedAt'),
       db.inspections.where('orderId').equals(orderId).toArray(),
@@ -376,9 +395,8 @@ export async function loadOrderBundle(orderId: string): Promise<OrderBundle | un
  * is a trip to another process). The records of a table come in the same order as a job's own read (the index, then the
  * key), so the same sorting gives the same lists.
  */
-export async function loadOrderBundles(orders: Order[]): Promise<(OrderBundle | undefined)[]> {
+export async function loadOrderBundles(orders: Order[], from = startRead()): Promise<(OrderBundle | undefined)[]> {
   if (!orders.length) return [];
-  const from = ++reads;
   const ids = orders.map((o) => o.id);
   // A job's lines, journal, messages and notes — many records each: a request a job (v1.61.1, the owner's shift of 09/12: the
   // board waited 1.3–2.8 s at every start on the iPhone, 69 open jobs; one cursor walks such a table record by record — v0.37,
@@ -386,8 +404,8 @@ export async function loadOrderBundles(orders: Order[]): Promise<(OrderBundle | 
   const many = <T extends { orderId?: string }>(table: Table<T, string>) => whereAnyOf(table, 'orderId', ids).then(byOrder);
   const [settings, customers, vehicles, items, versions, decisions, inspections, payments, invoices, debts, events, messages, incidents, claims, notes, mechanics] = await Promise.all([
     getSettings(),
-    db.customers.bulkGet([...new Set(orders.map((o) => o.customerId))]),
-    db.vehicles.bulkGet([...new Set(orders.map((o) => o.vehicleId))]),
+    recordsOf(db.customers, [...new Set(orders.map((o) => o.customerId))]),
+    recordsOf(db.vehicles, [...new Set(orders.map((o) => o.vehicleId))]),
     many(db.items),
     db.versions.where('orderId').anyOf(ids).toArray().then(byOrder),
     db.decisions.where('orderId').anyOf(ids).toArray().then(byOrder),
@@ -447,7 +465,7 @@ export async function loadOrderBundles(orders: Order[]): Promise<(OrderBundle | 
       customer,
       vehicle,
       mechanic: order.mechanicId ? mechanics.get(order.mechanicId) : undefined,
-      items: sortedBy(items.get(id) ?? [], 'createdAt').sort(byPosition),
+      items: flagged(order, sortedBy(items.get(id) ?? [], 'createdAt').sort(byPosition)),
       versions: sortedBy(versions.get(id) ?? [], 'number'),
       decisions: sortedBy(decisions.get(id) ?? [], 'decidedAt'),
       intake: pick('intake'),
@@ -472,16 +490,19 @@ export async function loadOrderBundles(orders: Order[]): Promise<(OrderBundle | 
  * versions, invoices, payments, debts and incidents: what the row, its step, its flags and its sums are made of. Their
  * journal, messages, notes, photos and acts are not read (a row shows none of them; a job's journal is the most of
  * it), and these bundles are not kept to open a job by — a touch on the row reads it whole (`prefetchBundle`). One
- * read a table for all the rows (a job has a record or two in each: a cursor over them is quickest).
+ * read a table for all the rows. v1.108: the customer's answers too — «В работе» and «Отказ» say since when by them. `from` (the
+ * board's, `startRead()` before it read the orders) — the jobs kept whole are brought up to what was read here (`freshen`).
  */
-export async function loadRowBundles(orders: Order[]): Promise<(OrderBundle | undefined)[]> {
+export async function loadRowBundles(orders: Order[], from?: number): Promise<(OrderBundle | undefined)[]> {
+  if (!orders.length) return [];
   const ids = orders.map((o) => o.id);
-  const [settings, customers, vehicles, items, versions, payments, invoices, debts, incidents] = await Promise.all([
+  const [settings, customers, vehicles, items, versions, decisions, payments, invoices, debts, incidents] = await Promise.all([
     getSettings(),
-    db.customers.bulkGet([...new Set(orders.map((o) => o.customerId))]),
-    db.vehicles.bulkGet([...new Set(orders.map((o) => o.vehicleId))]),
+    recordsOf(db.customers, [...new Set(orders.map((o) => o.customerId))]),
+    recordsOf(db.vehicles, [...new Set(orders.map((o) => o.vehicleId))]),
     db.items.where('orderId').anyOf(ids).toArray().then(byOrder),
     db.versions.where('orderId').anyOf(ids).toArray().then(byOrder),
+    db.decisions.where('orderId').anyOf(ids).toArray().then(byOrder),
     db.payments.where('orderId').anyOf(ids).toArray().then(byOrder),
     db.invoices.where('orderId').anyOf(ids).toArray().then(byOrder),
     db.debts.where('orderId').anyOf(ids).toArray().then(byOrder),
@@ -494,18 +515,18 @@ export async function loadRowBundles(orders: Order[]): Promise<(OrderBundle | un
     const vehicle = vehicleBy.get(order.vehicleId);
     if (!customer || !vehicle) return undefined;
     const id = order.id;
-    return {
+    const row: OrderBundle = {
       order,
       customer,
       vehicle,
       // In the order a job's own read gives them (`loadOrderBundle`: Dexie's `sortBy`, ties as they came).
-      items: sortedBy(items.get(id) ?? [], 'createdAt').sort(byPosition),
+      items: flagged(order, sortedBy(items.get(id) ?? [], 'createdAt').sort(byPosition)),
       versions: sortedBy(versions.get(id) ?? [], 'number'),
       payments: sortedBy(payments.get(id) ?? [], 'receivedAt'),
       invoices: sortedBy(invoices.get(id) ?? [], 'issuedAt'),
       debts: debts.get(id) ?? [],
       incidents: incidents.get(id) ?? [],
-      decisions: [],
+      decisions: sortedBy(decisions.get(id) ?? [], 'decidedAt'),
       marks: [],
       media: [],
       events: [],
@@ -514,6 +535,8 @@ export async function loadRowBundles(orders: Order[]): Promise<(OrderBundle | un
       notes: [],
       settings,
     };
+    if (from !== undefined) freshen(row, from);
+    return row;
   });
 }
 

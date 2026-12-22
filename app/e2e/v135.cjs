@@ -78,16 +78,28 @@ async function run(browser, tag) {
   await tab.waitFor({ timeout: 30000 });
   check(!(await page.locator('.scroll-tabs > button').filter({ hasText: /^Заметки/ }).count()), `${tag}: the tab is «История», not «Заметки»`);
   await (phone ? tab.tap() : tab.click());
-  await page.locator('.jh-row').first().waitFor({ timeout: 15000 });
+  // v1.108 (the owner's note №121): one feed, the newest first — what matters a line of its own, the small changes of a moment folded in
+  // one; unfolded here, read from the bottom up.
+  await page.locator('.hf .hf-row').first().waitFor({ timeout: 15000 });
   await page.waitForTimeout(700);
   await shot('history');
-  const rows = await page.locator('.jh-row').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-hist')}|${e.textContent}`));
+  const folded = page.locator('.hf [data-feed-small] > button');
+  check((await folded.count()) > 0, `${tag}: the small changes — folded (${await folded.count()})`);
+  for (let i = 0; i < (await folded.count()); i++) if ((await folded.nth(i).getAttribute('aria-expanded')) !== 'true') await (phone ? folded.nth(i).tap() : folded.nth(i).click());
+  await page.waitForTimeout(500);
+  await shot('history-unfolded');
+  const rows = (await page.locator('.hf [data-hist]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-hist')}|${e.textContent}`))).reverse();
   console.log(rows.join('\n'));
   const order = rows.map((r) => r.split('|')[0]);
-  const want = ['created', 'added', 'changed', 'changed', 'quote', 'agreed', 'invoice', 'sent', 'payment'];
-  let k = 0;
-  for (const w of order) if (w === want[k]) k += 1;
-  check(k === want.length, `${tag}: in order — ${want.join(' → ')} (got ${order.join(', ')})`);
+  // What matters in its order; the day's little changes together at the foot of its card, in theirs (domain/jobFeed.ts).
+  const inOrder = (want, got) => {
+    let k = 0;
+    for (const w of got) if (w === want[k]) k += 1;
+    return k === want.length;
+  };
+  const want = ['created', 'quote', 'agreed', 'invoice', 'sent', 'payment'];
+  check(inOrder(want, order), `${tag}: in order — ${want.join(' → ')} (got ${order.join(', ')})`);
+  check(inOrder(['added', 'changed', 'changed', 'created'], order), `${tag}: the little changes — together, last in the day's card, in their order`);
   check(rows.some((r) => r.startsWith('added|') && /FRONT BRAKE PADS, BRAKE DISC/.test(r)), `${tag}: lines added at once — one entry`);
   check(rows.some((r) => r.startsWith('changed|') && /FRONT BRAKE PADS/.test(r) && /цена 262\.50/.test(r)), `${tag}: the price set — with VAT`);
   check(rows.some((r) => r.startsWith('changed|') && /BRAKE DISC/.test(r) && /закупка 140\.00/.test(r) && /AL NOOR AUTO/.test(r)), `${tag}: the supplier's cost — and whose`);
@@ -97,14 +109,14 @@ async function run(browser, tag) {
   check(rows.some((r) => r.startsWith('sent|') && /инвойс/.test(r)), `${tag}: the invoice sent to the customer`);
   check(rows.some((r) => r.startsWith('payment|') && /Наличные/.test(r)), `${tag}: the payment and its way`);
   // The note between them, in its time: after the lines were added, before the prices.
-  const seq = await page.locator('.notes-list > *').evaluateAll((els) => els.map((e) => (e.classList.contains('jh-run') ? 'run' : e.classList.contains('note-day') ? 'day' : e.querySelector('.note-text') ? 'note' : 'other')));
-  check(seq.join(',').includes('run,note,run'), `${tag}: the note sits between the history (${seq.join(',')})`);
+  const seq = await page.locator('.hf .hf-row').evaluateAll((els) => els.map((e) => (e.matches('.hf-note') ? 'note' : 'event')));
+  check(/event,note(,event)/.test(seq.join(',')), `${tag}: the note sits between the history (${seq.join(',')})`);
   // Notes as before: a new one written here.
   const field = page.getByLabel('Заметка');
   await field.fill('Discs ordered');
   await page.locator('[aria-label="Добавить"]').last().click();
-  await page.locator('.note-bubble').filter({ hasText: 'Discs ordered' }).waitFor({ timeout: 10000 });
-  check(true, `${tag}: a note written in «История»`);
+  await page.locator('.hf .hf-note').filter({ hasText: 'Discs ordered' }).waitFor({ timeout: 10000 });
+  check(/Discs ordered/.test(await page.locator('.hf .hf-row').first().innerText()), `${tag}: a note written in «История» — on top, the newest`);
   await page.waitForTimeout(500);
   await shot('history-note');
   if (phone) {

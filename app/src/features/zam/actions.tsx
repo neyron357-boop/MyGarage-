@@ -43,18 +43,21 @@ import { TodoSheet } from '../todo/TodoSheet';
 export interface DayActions {
   /** Opens the thing: its job, its chat at its message, its sheet. */
   open: (task: Task) => void;
+  /** Where a thing leads (v1.108): one from a chat — the chat at its message, the others — as `open`. */
+  go: (task: Task) => void;
+  /** A thing to do taken off the list (not done). */
+  drop: (task: Task) => void;
   openJob: (orderId: string) => void;
   openChat: (chat: string) => void;
   /** A reminder or a thing to do — done. */
   done: (task: Task) => void;
   /** A customer waiting, a message to a customer — not needed. */
   notNeeded: (task: Task) => void;
-  putOff: (task: Task, how?: SnoozeFor) => void;
-  askWhen: (task: Task) => void;
+  /** Put off — till when is asked (an hour, the evening, tomorrow); `later` — by the hour of the day, without asking. */
+  askWhen: (story: ZamStory) => void;
   addTodo: () => void;
   addReminder: () => void;
-  /** The customers' messages of these things, all in one go (none to write — 0). */
-  batchOf: (tasks: Task[]) => number;
+  /** The customers' messages of these things, all in one go. */
   writeAll: (tasks: Task[]) => void;
   /** The debtors of these things who have a number. */
   debtorsOf: (tasks: Task[]) => string[];
@@ -63,6 +66,8 @@ export interface DayActions {
   finish: (story: ZamStory) => void;
   later: (story: ZamStory) => void;
   busy: boolean;
+  /** Let go and still with their «Отменить» (a customer's message not needed): out of a list's sight. */
+  leaving: ReadonlySet<string>;
   /** The sheets these open. */
   node: ReactNode;
 }
@@ -87,11 +92,15 @@ export function useDayActions(day: Day | undefined): DayActions {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { run, busy } = useAction({ exclusive: true });
+  // Ticks (done, off the list, not needed) go one beside another: while the debtors' statements were being made they were let fall —
+  // though their rows had left already.
+  const { run: tick } = useAction();
+  const [leaving, setLeaving] = useState<ReadonlySet<string>>(() => new Set());
   const [reminder, setReminder] = useState<{ r?: Reminder } | null>(null);
   const [todo, setTodo] = useState<{ x?: Todo } | null>(null);
   const [send, setSend] = useState<{ request: SendRequest; customer: Customer; onSent: () => void } | null>(null);
   const [stating, setStating] = useState<{ task: Task; chat?: string } | null>(null);
-  const [when, setWhen] = useState<Task | null>(null);
+  const [when, setWhen] = useState<ZamStory | null>(null);
 
   const put = (keys: string[], how: SnoozeFor) => {
     snooze(keys, how);
@@ -164,7 +173,7 @@ export function useDayActions(day: Day | undefined): DayActions {
   };
 
   const done = (task: Task) =>
-    void run(async () => {
+    void tick(async () => {
       if (task.todoId) {
         const was = await doneTodo(task.todoId);
         haptic('success');
@@ -176,11 +185,18 @@ export function useDayActions(day: Day | undefined): DayActions {
       haptic('success');
       undoToast(t('reminder.doneToast'), t('common.undo'), () => void restoreReminder(before));
     });
+  const drop = (task: Task) =>
+    void tick(async () => {
+      if (!task.todoId) return;
+      const was = await dropTodo(task.todoId);
+      haptic('light');
+      undoToast(t('todo.removed'), t('common.undo'), () => void restoreTodo(was));
+    });
   const notNeeded = (task: Task) => {
     haptic('light');
     if (task.kind === 'reply') {
       if (!task.chat || !msgOf(task)) return;
-      void run(async () => {
+      void tick(async () => {
         await replyNotNeeded(task.chat!, msgOf(task));
         undoToast(t('today.dismissed'), t('common.undo'), () => void replyNeededAgain(task.chat!, msgOf(task)));
       });
@@ -188,16 +204,25 @@ export function useDayActions(day: Day | undefined): DayActions {
     }
     // out of sight at once, written after the toast is gone (v0.99, audit Д24: the mark on a closed job is not taken back)
     snooze(task.key, 'hour');
-    const timer = window.setTimeout(() => void run(() => markCustomerDone(task)), UNDO_MS);
+    const still = (on: boolean) =>
+      setLeaving((was) => {
+        const next = new Set(was);
+        if (on) next.add(task.key);
+        else next.delete(task.key);
+        return next;
+      });
+    still(true);
+    const timer = window.setTimeout(() => void tick(() => markCustomerDone(task)), UNDO_MS);
     undoToast(t('today.dismissed'), t('common.undo'), () => {
       window.clearTimeout(timer);
       unsnooze(task.key);
+      still(false);
     });
   };
 
   /** Everything of the story that can be done here — done; its facts (a car standing, a quote silent) — till the morning. */
   const finish = (s: ZamStory) =>
-    void run(async () => {
+    void tick(async () => {
       const back: (() => void)[] = [];
       for (const x of s.tasks.filter(doable)) {
         if (x.kind === 'todo' && x.todoId) {
@@ -221,7 +246,8 @@ export function useDayActions(day: Day | undefined): DayActions {
       haptic('success');
       undoToast(t('zam.doneToast'), t('common.undo'), () => back.forEach((f) => f()));
     });
-  const later = (s: ZamStory) => put([...s.tasks.map((x) => x.key), ...s.news.map((n) => newsKey(n.key))], laterOf());
+  const keysOf = (s: ZamStory) => [...s.tasks.map((x) => x.key), ...s.news.map((n) => newsKey(n.key))];
+  const later = (s: ZamStory) => put(keysOf(s), laterOf());
 
   /** The quote's short reminder with its PDF (v0.99, audit С7) — looked at and sent from its sheet; sent — quiet till the morning. */
   const remindQuote = (s: ZamStory): (() => void) | undefined => {
@@ -290,11 +316,11 @@ export function useDayActions(day: Day | undefined): DayActions {
         {(v, o) => <TodoSheet opened={o} onClose={() => setTodo(null)} todo={v.x ? (day?.todos.find((y) => y.id === v.x!.id) ?? v.x) : undefined} />}
       </SheetFor>
       <SheetFor value={when}>
-        {(task, o) => (
+        {(s, o) => (
           <Modal opened={o} onClose={() => setWhen(null)} title={t('today.snooze')}>
             <div className="chip-row wrap" data-today-snooze-sheet>
               {(['hour', 'evening', 'tomorrow'] as const).map((how) => (
-                <button key={how} type="button" className="chip" onClick={() => (setWhen(null), put([task.key], how))} data-snooze={how}>
+                <button key={how} type="button" className="chip" onClick={() => (setWhen(null), put(keysOf(s), how))} data-snooze={how}>
                   {t(`today.snoozeFor.${how}`)}
                 </button>
               ))}
@@ -320,21 +346,22 @@ export function useDayActions(day: Day | undefined): DayActions {
 
   return {
     open,
+    go: (task) => (task.kind === 'todo' && waCan() ? toMessage(task) : open(task)),
+    drop,
     openJob: (id) => navigate(`/orders/${id}`),
     openChat: (chat) => navigate(chatPath(chat)),
     done,
     notNeeded,
-    putOff: (task, how = laterOf()) => put([task.key], how),
     askWhen: setWhen,
     addTodo: () => setTodo({}),
     addReminder: () => setReminder({}),
-    batchOf: (tasks) => messagesOf(tasks).length + fleetsOf(tasks).length,
     writeAll,
     debtorsOf,
     main,
     finish,
     later,
     busy,
+    leaving,
     node,
   };
 }

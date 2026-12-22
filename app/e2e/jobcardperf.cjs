@@ -1,4 +1,5 @@
 const { chromium } = require('playwright');
+const { openJobTab } = require('./jobtab.cjs');
 /*
  * The job card's 3D car on a slow phone (v1.38: «детализированной… но оптимизация должна быть, чтобы телефон не зависал»): demo
  * data, a job, CPU slowed ×4; the tap on «Job card» to the car drawn, the main thread's long tasks while the details come in
@@ -48,7 +49,8 @@ async function launch() {
     await page.locator('.screen[data-role="top"] .job-row').first().click();
   }
   // On a phone at «Нужна цена» / «В работе» the car's card is one row — opened first (v1.18.9).
-  await page.locator('.job-car-compact-open, .job-papers').first().waitFor({ timeout: 30000 });
+  await openJobTab(page, 'car');
+  // (a build before v1.108: the car's card folded into one row over the lines)
   if (await page.locator('.job-car-compact-open').count()) await page.locator('.job-car-compact-open').first().click();
   const chip = page.locator('button.vin-chip[aria-label="Job card"]').first();
   await chip.waitFor({ timeout: 30000 });

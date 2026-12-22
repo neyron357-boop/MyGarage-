@@ -7,7 +7,7 @@ import { formatAed } from '../../domain/money';
 import { exportMoneySheet, importMoneyPlan, planMoneyImport, type MoneyImportPlan } from '../../services/moneySheet';
 import { ConfirmModal } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
-import { useAction } from '../../ui/hooks';
+import { useAction, usePhone } from '../../ui/hooks';
 import { shareOrDownload } from '../../ui/share';
 
 /**
@@ -18,6 +18,8 @@ import { shareOrDownload } from '../../ui/share';
 export function MoneySheetActions() {
   const { t } = useTranslation();
   const { run } = useAction();
+  // v1.108: «Ещё» stands beside it on a phone — the word alone, its symbol left to a PC (320 pt: «Деньги» was cut).
+  const phone = usePhone();
   const [opened, setOpened] = useState(false);
   const [file, setFile] = useState<File>();
   const [plan, setPlan] = useState<MoneyImportPlan | null>(null);
@@ -35,7 +37,7 @@ export function MoneySheetActions() {
   return (
     <>
       {/* Says what it is (Ф9: a lone file symbol in the header read as nothing): «Excel», as «Поставщики → Excel». */}
-      <Button variant="default" radius="xl" size="compact-md" h={40} leftSection={<IconFileSpreadsheet size={18} />} aria-label={t('moneySheet.title')} onClick={() => setOpened(true)} data-money-excel>
+      <Button variant="default" radius="xl" size="compact-md" h={40} px={phone ? 12 : undefined} leftSection={phone ? undefined : <IconFileSpreadsheet size={18} />} aria-label={t('moneySheet.title')} onClick={() => setOpened(true)} data-money-excel>
         Excel
       </Button>
       <Modal opened={opened} onClose={() => setOpened(false)} title={t('moneySheet.title')}>

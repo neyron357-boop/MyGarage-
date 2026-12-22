@@ -1,4 +1,5 @@
 const { chromium } = require('playwright');
+const { openJobTab } = require('./jobtab.cjs');
 const path = require('path');
 /*
  * The job card's photo chips with a finger (v0.21): touches as a phone sends them (CDP), on VIN and Mulkiya —
@@ -110,6 +111,7 @@ async function launch() {
       return { vin: await vinPhotoOf(vehicleId), front: m.mulkiya, back: m.mulkiya_back };
     }, ids.vehicle);
   await page.goto(BASE + '#/orders/' + ids.order);
+  await openJobTab(page, 'car');
   const vin = front('button.vin-chip[aria-label="Снять VIN"]');
   const mulkiya = front('button.vin-chip[aria-label="Снять Mulkiya"]');
   await vin.waitFor();
@@ -226,6 +228,8 @@ async function launch() {
       return (await checkIn({ plate: { emirate: 'DXB', code: 'Q', number: String(Math.floor(Math.random() * 90000) + 10000) }, make: 'Kia', model: 'Rio', name: '', phone: '', docLanguage: 'en', complaint: '', arrivedNow: true })).id;
     });
     await page.goto(BASE + '#/orders/' + id);
+    await page.waitForTimeout(500);
+    await openJobTab(page, 'car');
     const chip = front('button.vin-chip[aria-label="Снять Mulkiya"]');
     await chip.waitFor();
     await page.waitForTimeout(500);
@@ -263,10 +267,14 @@ async function launch() {
   await page.goto(BASE + '#/orders/' + ids.order);
   // A fresh page: a tap during the screen's slide would miss the chip.
   await page.reload();
+  await openJobTab(page, 'car');
   await front('button.vin-chip[aria-label="Фото VIN"]').waitFor();
   await page.waitForTimeout(600);
   await step("a mechanic's chip: a tap puts them on; a hold opens the task and leaves the chip as it is", async () => {
     const chip = front('button.mechanic-chip').first();
+    // (v1.108: the visit's things are the last on the «Машина» tab — under the bar until scrolled to)
+    await chip.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(400);
     await tap(chip);
     await front('button.mechanic-chip[aria-pressed="true"]').first().waitFor();
     await hold(chip);
@@ -287,6 +295,7 @@ async function launch() {
       await saveSupplier({ name: 'Finger Spares', phone: '050 111 2233' });
       await addItem(orderId, { kind: 'part', block: 'A', titleEn: 'Finger test filter', unitPriceFils: 5000 });
     }, ids.order);
+    await openJobTab(page, 'main');
     const row = front('.list-row').filter({ hasText: 'FINGER TEST FILTER' }).first();
     await row.waitFor();
     // The job's card has grown since (VIN, mileage, driver, suppliers): the new line may lie under the bottom bar.

@@ -73,7 +73,7 @@ async function launch() {
 
     await page.goto(BASE + '#/settings?tab=data');
     await page.getByRole('button', { name: 'Загрузить демо-данные' }).click();
-    await page.waitForTimeout(1800);
+    await page.getByText('Демо-данные загружены').first().waitFor({ timeout: 60000 }); // (written for a few seconds — longer beside other scenarios)
     await page.goto(BASE + '#/');
     await top('.job-row').first().waitFor({ timeout: 30000 });
 

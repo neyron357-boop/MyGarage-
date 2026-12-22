@@ -61,6 +61,23 @@ export function useHistoryLayer(key: string, onBack: () => void): () => void {
   }, [key]);
 }
 
+/**
+ * `close` a layer, then `fn` — once the layer's own step of the history is taken back (the browser does it a moment later, the app's own
+ * history at once; no step at all — nothing to wait for): `fn` opens another screen, and its step would have gone instead.
+ */
+export function afterStep(close: () => void, fn: () => void) {
+  let done = false;
+  const go = () => {
+    if (done) return;
+    done = true;
+    window.removeEventListener('popstate', go);
+    window.setTimeout(fn, 0);
+  };
+  window.addEventListener('popstate', go);
+  close();
+  window.setTimeout(go, 500);
+}
+
 /** Keep the page underneath from scrolling while a full-screen layer is open. */
 export function useLockScroll() {
   useEffect(() => {

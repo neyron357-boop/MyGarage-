@@ -1,4 +1,4 @@
-import { Box, Button, Group, Modal, SegmentedControl, Select, SimpleGrid, Stack, Text, Textarea, TextInput, UnstyledButton } from '@mantine/core';
+import { Box, Button, Group, Modal, SegmentedControl, Select, Stack, Text, Textarea, TextInput, UnstyledButton } from '@mantine/core';
 import { IconChevronDown } from '@tabler/icons-react';
 import { formatPhone, phoneNear } from '../../domain/phone';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -13,6 +13,7 @@ import { haptic } from '../../ui/haptics';
 import { PlateInput } from '../../ui/PlateInput';
 import { useAction, useScreenLiveQuery } from '../../ui/hooks';
 import { useKeyboardOnOpen } from '../../ui/keyboard';
+import { SimpleGrid } from '../../ui/SimpleGrid';
 
 export const EMPTY_CUSTOMER: CustomerInput = {
   name: '',

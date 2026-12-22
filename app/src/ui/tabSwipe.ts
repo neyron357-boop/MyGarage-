@@ -5,7 +5,7 @@ import { ownsSideways } from './swipe';
 
 /** Things that take a sideways drag themselves: the tab swipe leaves them alone. */
 const OWN_SWIPE =
-  '.chip-row:not(.wrap), .scroll-tabs, .today-strip, .swipe-row, .note-swipe, .kanban, .strip-row, [data-sort-id], input, textarea, select, [role="slider"], video, audio, [controls], [data-own-swipe]';
+  '.chip-row:not(.wrap), .scroll-tabs, .swipe-row, .note-swipe, .kanban, .strip-row, [data-sort-id], input, textarea, select, [role="slider"], video, audio, [controls], [data-own-swipe]';
 /** The strip along the left edge belongs to "Back" (ui/stack). */
 const EDGE = 28;
 /** A touch becomes a drag after 8 px; sideways only when the first move is clearly sideways. */
@@ -15,6 +15,8 @@ const COMMIT = 0.4;
 /** px per ms; and a fling has to be a real move, not a twitch. */
 const FLING = 0.4;
 const FLING_MIN = 24;
+/** Held still this long, a press is something else's (a card's or a chip's hold, ui/longPress.ts, ui/photoPick.tsx), not a page's (v1.108). */
+const HELD_MS = 450;
 /** The screen scrolled this far under a sideways drag: it was a scroll after all. */
 const SCROLL_WINS = 12;
 
@@ -330,6 +332,8 @@ export function useTabSwipe(
       const dy = t.clientY - g.y0;
       if (!g.axis) {
         if (Math.abs(dx) < SLOP && Math.abs(dy) < SLOP) return;
+        // What the hold opened has this finger: the page under it does not turn.
+        if (!g.caught && e.timeStamp - g.samples[0][0] >= HELD_MS) return endGesture();
         g.axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
         if (g.axis === 'y') {
           endGesture();

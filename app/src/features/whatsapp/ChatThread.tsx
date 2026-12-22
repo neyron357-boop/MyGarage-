@@ -36,7 +36,6 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { dayHeading, dubaiTime } from '../../domain/dates';
 import { albumRows, clock, emojiOnly, firstUnread, groupDays, kindOf, msgKey, plainWords, sendKind, type WaMessage, type Who } from '../../domain/whatsapp';
@@ -88,7 +87,6 @@ import { SendLaterSheet } from '../job/SendLater';
 import { LaterMsgs, laterWhen } from './LaterMsgs';
 import { DeskMenu, type DeskMenuItem } from '../../ui/desk';
 import { haptic } from '../../ui/haptics';
-import { useHistoryLayer } from '../../ui/historyLayer';
 import { useErrorText, useLang } from '../../ui/hooks';
 import { foreignScript, translateMessage, useWaExtra, voiceMessageText, type WaExtra } from './waExtra';
 import { LazySheet, SheetFor } from '../../ui/lazy';
@@ -103,6 +101,8 @@ import { useSwipeReply } from '../../ui/swipeReply';
 import { startVideo, VideoPlayer } from '../../ui/VideoPlayer';
 import { ChatQuick, type QuickFor } from './ChatQuick';
 import { EMOJI, findEmoji, noteEmoji, recentEmoji, tokenBefore, wrapMark } from './emoji';
+import { FocusMenu } from './FocusMenu';
+import { ReactBar } from './ReactBar';
 import { ChatPicker } from './ChatPicker';
 import { forwardNote } from './forwardNote';
 import { Album } from './Album';
@@ -256,20 +256,6 @@ interface BubbleProps {
   selecting: boolean;
   selected: boolean;
   onPick: (m: WaMessage) => void;
-}
-
-/** The six reactions in a row (a PC's smiley beside a bubble, the phone's lifted message). */
-function ReactBar({ mine, onPick }: { mine?: string; onPick: (e: string) => void }) {
-  const { t } = useTranslation();
-  return (
-    <span className="wa-react-bar" role="group" aria-label={t('wa.react')} data-wa-react-bar>
-      {QUICK_REACTS.map((e) => (
-        <button key={e} type="button" className="wa-react-pick" data-on={mine === e || undefined} onClick={() => onPick(e)} data-wa-react={e}>
-          {e}
-        </button>
-      ))}
-    </span>
-  );
 }
 
 const Bubble = memo(function Bubble({ m, tail, gap, author, quoteName, quoteColor, face, desk, onPhoto, onVideo, onDoc, onReply, onMenu, onQuote, onAgain, onDrop, onCard, onReact, onWho, selecting, selected, onPick }: BubbleProps) {
@@ -922,6 +908,17 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
     } else setTextState(waDraft(chatId));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing?.id]);
+  // v1.108: the greeting of the job the chat was opened from, put while this field is on the screen already (the talk was read first; the
+  // same chat opened from another job) — over nothing, or over the greeting before it; never over what was typed.
+  useEffect(() => {
+    if (editing) return undefined;
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ chat: string; was: string }>).detail;
+      if (d.chat === chatId) setTextState((now) => (!now.trim() || now === d.was ? waDraft(chatId) : now));
+    };
+    window.addEventListener('mg-wa-greet', on);
+    return () => window.removeEventListener('mg-wa-greet', on);
+  }, [chatId, editing]);
   const kept = pickedDrafts.get(chatId);
   const [picked, setPicked] = useState<Picked[] | null>(null);
   const [caption, setCaption] = useState(kept?.caption ?? '');
@@ -1662,110 +1659,6 @@ function Composer({ chatId, title, job, reply, replyName, replyColor, onReplyDon
       <LazySheet opened={laterOpen}>{(o) => <SendLaterSheet opened={o} onClose={() => setLaterOpen(false)} onPick={sendLater} />}</LazySheet>
       <ChatQuick chatId={chatId} quick={quick ?? {}} desk={desk} at={quickAt} opened={!!quickAt} onClose={() => setQuickAt(null)} onFiles={() => gallery.current?.click()} />
     </div>
-  );
-}
-
-/* ---------- A message lifted with its menu (v0.84) ---------- */
-
-/**
- * A long press on a phone (v0.84, «удержание сообщения открывает меню рядом с ним»): the chat dims, the message lifts where
- * it was (moved only as far as needed to fit its menu on the screen) and its menu stands under it — «Ответить»,
- * «Скопировать», «Переслать»… as the iPhone's menus are: the words on the left, the symbol on the right. A tap outside,
- * «Назад» or Escape put it down.
- * v1.83: the six reactions stand over the message, what is done every day — a row of signs with a word under each — at the top of its
- * menu, the rest under them: nine lines in a column were half a screen, and «Переслать» was the sixth of them.
- */
-const QUICK_ACTS = ['reply', 'forward', 'copy', 'file', 'select'];
-/** The bar of reactions over the message, with the room under it. */
-const REACT_H = 58;
-function MessageFocus({ el, me, items, onClose, react }: { el: HTMLElement; me: boolean; items: DeskMenuItem[]; onClose: () => void; react?: { mine?: string; onPick: (e: string) => void } }) {
-  const release = useHistoryLayer('mgWaMenu', onClose);
-  const close = useCallback(() => {
-    release();
-    onClose();
-  }, [release, onClose]);
-  const msg = useRef<HTMLDivElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const quick = QUICK_ACTS.map((k) => items.find((a) => a.key === k)).filter((a): a is DeskMenuItem => !!a).slice(0, 4);
-  const rest = items.filter((a) => !quick.includes(a));
-  const [place, setPlace] = useState<{ top: number; left: number; width: number; shift: number; menuTop: number; max?: number } | null>(null);
-  useLayoutEffect(() => {
-    const box = msg.current;
-    const m = menu.current;
-    if (!box || !m) return;
-    const r = el.getBoundingClientRect();
-    const copy = el.cloneNode(true) as HTMLElement;
-    copy.removeAttribute('data-wa-id');
-    copy.removeAttribute('data-born');
-    copy.removeAttribute('data-flash');
-    copy.querySelectorAll('[style*="transform"]').forEach((x) => ((x as HTMLElement).style.transform = ''));
-    box.replaceChildren(copy);
-    const vh = window.visualViewport?.height ?? window.innerHeight;
-    const topSafe = react ? 56 + REACT_H : 56;
-    // Its own height, not as drawn now: it comes in from 0.6 of its size (wa-menu-in) — measured so, a message low on the
-    // screen was lifted too little and its menu went off the bottom (#61, 25/11).
-    const menuH = m.offsetHeight;
-    const max = Math.max(120, Math.min(vh * 0.5, vh - topSafe - menuH - 34));
-    const h = Math.min(r.height, max);
-    let top = r.top;
-    if (top + h + 10 + menuH > vh - 24) top = vh - 24 - menuH - 10 - h;
-    if (top < topSafe) top = topSafe;
-    setPlace({ top, left: r.left, width: r.width, shift: top - r.top, menuTop: top + h + 10, max: r.height > max ? max : undefined });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => e.key === 'Escape' && close();
-    window.addEventListener('keydown', on);
-    return () => window.removeEventListener('keydown', on);
-  }, [close]);
-  const run = (a: DeskMenuItem) => {
-    close();
-    a.onClick();
-  };
-  const side = place && (me ? { right: Math.max(12, window.innerWidth - place.left - place.width + 4) } : { left: Math.max(12, place.left + 4) });
-  return createPortal(
-    <div className="wa-focus" onClick={close} data-wa-focus>
-      <div className="wa-focus-shade" aria-hidden />
-      {react && place && (
-        <div className="wa-focus-react" data-me={me || undefined} style={{ top: place.top - REACT_H, ...side }} onClick={(e) => e.stopPropagation()}>
-          <ReactBar
-            mine={react.mine}
-            onPick={(e) => {
-              close();
-              react.onPick(e);
-            }}
-          />
-        </div>
-      )}
-      <div className="wa-chat wa-focus-msg" ref={msg} aria-hidden style={place ? ({ top: place.top, left: place.left, width: place.width, maxHeight: place.max, '--shift': `${place.shift}px` } as React.CSSProperties) : { visibility: 'hidden' }} />
-      <div
-        className="wa-focus-menu"
-        ref={menu}
-        role="menu"
-        data-me={me || undefined}
-        data-wa-menu
-        style={place && side ? { top: place.menuTop, ...side } : { visibility: 'hidden', top: 0, left: 0 }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {quick.length > 1 && (
-          <span className="wa-focus-quick" style={{ gridTemplateColumns: `repeat(${quick.length}, minmax(0, 1fr))` }}>
-            {quick.map((a) => (
-              <button key={a.key} type="button" role="menuitem" className="wa-focus-act" data-wa-menu-item={a.key} onClick={() => run(a)}>
-                {a.icon && <a.icon size={22} stroke={1.8} aria-hidden />}
-                <span>{a.label}</span>
-              </button>
-            ))}
-          </span>
-        )}
-        {(quick.length > 1 ? rest : items).map((a) => (
-          <button key={a.key} type="button" role="menuitem" className="wa-focus-item" data-red={a.color === 'red' || undefined} data-wa-menu-item={a.key} onClick={() => run(a)}>
-            <span>{a.label}</span>
-            {a.icon && <a.icon size={20} stroke={1.8} aria-hidden />}
-          </button>
-        ))}
-      </div>
-    </div>,
-    document.body,
   );
 }
 
@@ -2516,7 +2409,7 @@ export function ChatThread({
         )}
       </SheetFor>
       {menu?.el && !menu.at && (
-        <MessageFocus
+        <FocusMenu
           key={menu.m.id}
           el={menu.el}
           me={menu.m.me}

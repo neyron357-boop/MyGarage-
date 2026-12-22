@@ -150,7 +150,7 @@ const dataStrings = (page) =>
     const sheet = () => page.locator('.mantine-Modal-content').last();
     const kept = () => keptOn(page);
     // (the app's start reads one note — resume.ts, flag.ts, in the main bundle; the recorder itself is a chunk of its own)
-    const diagLoaded = () => page.evaluate(() => performance.getEntriesByType('resource').some((e) => /devtools\/diag\/(?!resume|flag)|DiagSection|recorder|build\.worker/.test(e.name)));
+    const diagLoaded = () => page.evaluate(() => performance.getEntriesByType('resource').some((e) => /devtools\/diag\/(?!resume|flag)|DiagSection|(?<!\/ui\/)recorder|build\.worker/.test(e.name)));
     const download = async (sel = '[data-diag="save"]') => {
       const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator(sel).first().tap()]);
       const buf = fs.readFileSync(await dl.path());
@@ -190,15 +190,15 @@ const dataStrings = (page) =>
       await top('[data-board-quick] [data-quick="mech"]').tap();
       await page.waitForTimeout(400);
       await top('.job-card-open').first().tap();
-      await top('[data-add-line]').first().waitFor({ timeout: 20000 });
+      await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
       await page.waitForTimeout(600);
       // The job's «История» and back (its own tab, v1.40.3).
-      await top('.scroll-tabs[data-segmented] [role="tab"]').nth(1).tap();
+      await top('.scroll-tabs[data-segmented] [role="tab"]').filter({ hasText: 'История' }).tap();
       await page.waitForTimeout(600);
       await top('.scroll-tabs[data-segmented] [role="tab"]').nth(0).tap();
-      await top('[data-add-line]').first().waitFor({ timeout: 20000 });
+      await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
       await page.waitForTimeout(500);
-      await top('[data-add-line]').first().tap();
+      await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
       await sheet().waitFor();
       await page.waitForTimeout(500);
       const field = sheet().locator('.qa-field input').first();
@@ -645,13 +645,13 @@ const dataStrings = (page) =>
     check(!downloaded, 'share sheet: no download besides');
     await ctx2.close();
 
-    // The section on a PC, for a look.
+    // A PC: the section records an iPhone — it is not offered there (v1.70), its address opens the settings without it.
     const ctx3 = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ru-RU' });
     await ctx3.addInitScript(() => localStorage.setItem('mygarage.feedback', '0'));
     const p3 = await ctx3.newPage();
     await p3.goto(BASE + '#/settings?tab=diag');
-    await p3.locator('[data-diag-section]').waitFor({ timeout: 20000 });
-    await p3.waitForTimeout(500);
+    await p3.waitForTimeout(2500);
+    check((await p3.locator('[data-diag-section]').count()) === 0, 'a PC: no such section in the settings');
     await p3.screenshot({ path: `${OUT}/05-pc.png` });
     await ctx3.close();
   } catch (e) {

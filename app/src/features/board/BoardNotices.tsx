@@ -1,4 +1,4 @@
-import { ActionIcon, Box, Group, Progress, SimpleGrid, Text, ThemeIcon, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Box, Group, Progress, Text, ThemeIcon, UnstyledButton } from '@mantine/core';
 import { IconBuildingStore, IconCheck, IconChevronDown, IconDeviceMobile, IconListCheck, IconLockOpen, IconUsers, IconX, type Icon } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
@@ -11,6 +11,7 @@ import { Fold } from '../../ui/Fold';
 import { useSettings } from '../../ui/hooks';
 import { insecureContext } from '../../ui/device';
 import { useInstall } from '../../ui/pwa';
+import { SimpleGrid } from '../../ui/SimpleGrid';
 
 const DISMISS_KEY = 'mygarage.setupDismissed';
 

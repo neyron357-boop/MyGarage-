@@ -7,6 +7,7 @@
  *   node e2e/v155.cjs [http://localhost:5173/]   — screenshots in test-results/v155/
  */
 const fs = require('fs');
+const { openJobTab } = require('./jobtab.cjs');
 const path = require('path');
 const { chromium } = require('playwright');
 
@@ -95,9 +96,7 @@ async function launch() {
 
       // — The complaint: typed in Russian, «На английский» —
       await page.goto(BASE + `#/orders/${seed.orderId}`);
-      await page.locator('.job-complaint, [data-car-compact]').first().waitFor({ timeout: 20000 });
-      // («Цена», «Ждём», «В работе» on the phone: the car's card one line — a tap opens it whole)
-      if (await page.locator('[data-car-compact]').isVisible().catch(() => false)) await page.locator('[data-car-compact-name]').first().click();
+      await openJobTab(page, 'car');
       const row = page.locator('.job-complaint').first();
       await row.waitFor({ timeout: 10000 });
       await row.click();

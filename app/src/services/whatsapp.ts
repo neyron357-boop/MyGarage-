@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { db, uid } from '../db/db';
-import type { ChatFact } from '../domain/types';
+import { wholeTable } from './tableCache';
+import type { ChatFact, Customer, Supplier } from '../domain/types';
 import {
   applyEvent,
   chatIdOf,
@@ -28,7 +29,7 @@ import {
   type Who,
 } from '../domain/whatsapp';
 import { AI_ROLES_V } from '../domain/chatStudy';
-import { nowIso } from '../domain/dates';
+import { dubaiDate, nowIso } from '../domain/dates';
 import { waAutoOf } from '../domain/waAuto';
 import { AppError } from './errors';
 import { getSettings, saveSettings } from './settings';
@@ -561,7 +562,12 @@ export function showingChat(chat: string): () => void {
   return () => {
     const n = (onScreen.get(chat) ?? 1) - 1;
     if (n > 0) onScreen.set(chat, n);
-    else onScreen.delete(chat);
+    else {
+      onScreen.delete(chat);
+      // Left with the greeting as the app put it (v1.108): nobody typed it — not there the next time. (A moment later: while the app is
+      // developed React takes a screen off and puts it back at once.)
+      setTimeout(() => !onScreen.has(chat) && greetings.delete(chat), 0);
+    }
   };
 }
 
@@ -1186,10 +1192,16 @@ function draftsAll(): Record<string, string> {
   return draftsCache;
 }
 let draftsSave: ReturnType<typeof setTimeout> | undefined;
-export const waDraft = (chat: string): string => draftsAll()[chat] ?? '';
+/**
+ * The greeting the app put into a chat's empty field (v1.108, the owner's note №116) — no draft: nobody typed it, no list says «Черновик».
+ * It gives way to the next job's, goes with the chat left as it was, and is the person's own words once they touch it.
+ */
+const greetings = new Map<string, string>();
+export const waDraft = (chat: string): string => draftsAll()[chat] ?? greetings.get(chat) ?? '';
 /** Every chat's draft (a PC's list, v1.57.1 — «Черновик: …» in the chat's row). */
 export const waDrafts = (): Readonly<Record<string, string>> => draftsAll();
 export function setWaDraft(chat: string, text: string) {
+  greetings.delete(chat);
   const all = draftsAll();
   if ((all[chat] ?? '') === text) return;
   if (text) all[chat] = text;
@@ -1270,6 +1282,38 @@ export async function numberOnWa(phone: string): Promise<{ ok: boolean; chat: st
   }
 }
 
+/** We wrote in this chat today (Dubai): they are greeted already (v1.108, the greeting of a job's chat). */
+export function wroteToday(chat: string, s: WaStore = store, now: Date = new Date()): boolean {
+  const today = dubaiDate(now);
+  const ours = (m: { me: boolean; t: number } | null | undefined) => !!m?.me && dubaiDate(new Date(m.t)) === today;
+  return ours(s.chats.find((c) => c.id === chat)?.last) || (s.messages[chat] ?? []).some(ours);
+}
+
+/**
+ * The greeting put into a chat's field as it is opened from a job (v1.108, note №116): only where the person typed nothing and we did not
+ * write today. They wrote today and what came before it is not read yet — decided once it is: a greeting in the middle of a talk is
+ * none. The field on the screen already is told (`mg-wa-greet`; `was` — the greeting that gives way).
+ */
+export async function greetChat(chat: string, words: string): Promise<void> {
+  const typed = () => !!draftsAll()[chat]?.trim();
+  const put = (text?: string) => {
+    const was = greetings.get(chat);
+    if (was === text) return;
+    if (text) greetings.set(chat, text);
+    else greetings.delete(chat);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('mg-wa-greet', { detail: { chat, was: was ?? '' } }));
+  };
+  if (typed()) return;
+  if (wroteToday(chat)) return put();
+  const last = store.chats.find((c) => c.id === chat)?.last;
+  if (last && dubaiDate(new Date(last.t)) === dubaiDate() && !metaOf(chat).at) {
+    put();
+    await loadMessages(chat);
+    if (!metaOf(chat).at || typed() || wroteToday(chat)) return;
+  }
+  put(words);
+}
+
 /** The chat of a number among those read (no question to the server): a customer's chat from a job, at once. */
 export function chatOfPhone(phone: string | undefined, s: WaStore = store): WaChat | undefined {
   const digits = chatIdOf(phone).split('@')[0];
@@ -1321,9 +1365,12 @@ export async function waFileBlob(m: WaMessage): Promise<File | undefined> {
 /* ---------- The garage's people ---------- */
 
 let people: Promise<Map<string, Who>> | undefined;
-/** The garage's customers, suppliers, mechanics and drivers by their numbers — whose chat a chat is. */
-export async function loadPeople(): Promise<Map<string, Who>> {
-  const [customers, suppliers, employees, drivers] = await Promise.all([db.customers.toArray(), db.suppliers.toArray(), db.employees.toArray(), db.drivers.toArray()]);
+/**
+ * The garage's customers, suppliers, mechanics and drivers by their numbers — whose chat a chat is. (Nothing `given` — not in a live
+ * query: the suppliers and the customers are as they were read since they last changed. The same with `loadChatRoles`.)
+ */
+export async function loadPeople(given?: { suppliers?: Supplier[]; customers?: Customer[] }): Promise<Map<string, Who>> {
+  const [customers, suppliers, employees, drivers] = await Promise.all([given?.customers ?? wholeTable(db.customers), given?.suppliers ?? wholeTable(db.suppliers), db.employees.toArray(), db.drivers.toArray()]);
   const list: Person[] = [
     ...customers.filter((c) => !c.archivedAt).map((c): Person => ({ kind: 'customer', id: c.id, name: ((c.type === 'company' && c.companyName) || c.name || '').trim(), phones: [c.whatsapp, c.phone] })),
     // v1.08: its WhatsApp number too (found working, or set by hand) — its chat is the supplier's
@@ -1338,7 +1385,7 @@ export async function loadPeople(): Promise<Map<string, Who>> {
  * a driver's) and by chat (a company's own group) — company, TRN, cars (make, model, plate, VIN), a supplier's makes.
  */
 export async function loadSearchWords(): Promise<Map<string, string>> {
-  const [customers, vehicles, suppliers] = await Promise.all([db.customers.toArray(), db.vehicles.toArray(), db.suppliers.toArray()]);
+  const [customers, vehicles, suppliers] = await Promise.all([wholeTable(db.customers), wholeTable(db.vehicles), wholeTable(db.suppliers)]);
   const carsOf = new Map<string, typeof vehicles>();
   for (const v of vehicles) {
     if (!v.customerId) continue;
@@ -1368,8 +1415,8 @@ export async function loadSearchWords(): Promise<Map<string, string>> {
  * What makes a chat the garage's (v0.81, «Только гараж»): the statuses given by hand, and the groups the garage writes to
  * by itself — the work group, the boss, the wash, the customers' own groups.
  */
-export async function loadChatRoles(given?: { facts?: ChatFact[] }): Promise<ChatRoles> {
-  const [settings, customers, facts] = await Promise.all([getSettings(), db.customers.filter((c) => !!c.waGroup).toArray(), given?.facts ?? db.chatFacts.toArray()]);
+export async function loadChatRoles(given?: { facts?: ChatFact[]; customers?: Customer[] }): Promise<ChatRoles> {
+  const [settings, customers, facts] = await Promise.all([getSettings(), given?.customers ?? wholeTable(db.customers), given?.facts ?? wholeTable(db.chatFacts)]);
   const auto = waAutoOf(settings.waAuto);
   const groups = new Set([auto.work.to?.chat, auto.boss.to?.chat, auto.wash.to?.chat, ...customers.map((c) => c.waGroup?.chat)].filter((x): x is string => !!x));
   // The AI's word (services/chatStudy.ts) — only to the question of v0.91.2: the earlier ones (v0.86 with the settings, v0.91

@@ -62,6 +62,7 @@ import type {
   Vehicle,
 } from '../domain/types';
 import { installMoneyLog } from './moneyLog';
+import { installQuickReads } from './quickReads';
 import { installSyncHooks, isRemote, STAMP } from './syncHooks';
 
 /** Thrown when code tries to change a record that must stay as it was signed/issued. */
@@ -351,8 +352,11 @@ export class GarageDB extends Dexie {
   syncTombs!: Table<{ n?: number; t: string; k: string }, number>;
 
   constructor(name = 'mygarage') {
-    super(name);
+    // No second copy of what a live query read (v1.108, the speed audit): Dexie's own cache keeps each answer and hands every asker
+    // a deep copy of it — whole tables of the garage copied by hand on the page's thread, and held in an iPhone's memory twice.
+    super(name, { cache: 'disabled' });
     this.version(SCHEMA_VERSION).stores(SCHEMA_NOW);
+    installQuickReads(this);
     installGuards(this);
     installSyncHooks(this);
     installMoneyLog(this);
@@ -459,14 +463,24 @@ export function setDb(next: GarageDB) {
  * works everywhere.
  */
 /**
- * Records whose `index` is any of `keys`, in the order Dexie's `anyOf` gives them (by key, then by primary key) — but
- * one request a key (v0.37): `anyOf` walks one cursor record by record (sixty jobs' journals, 1 440 records, took a
- * third of a second), while a key's records come back at once. For keys with many records each (a job's journal, an
- * act's photos, a car's visits); where a key has a record or two, `anyOf` is quicker.
+ * Records whose `index` is any of `keys`, by key and then by primary key — a request a key, not a cursor record by record
+ * (v0.37: sixty jobs' journals, 1 440 records, took a third of a second). Since v1.108 any `anyOf` of the app is read so
+ * (db/quickReads.ts, which also takes the whole table when that is less); this is its short name.
  */
 export async function whereAnyOf<T>(table: Table<T, string>, index: string, keys: readonly string[]): Promise<T[]> {
-  const sorted = [...new Set(keys)].sort();
-  return (await Promise.all(sorted.map((k) => table.where(index).equals(k).toArray()))).flat();
+  return keys.length ? table.where(index).anyOf(keys as string[]).toArray() : [];
+}
+
+/** From so many ids on, the jobs, the cars or the customers are read as a whole table: a request, not one an id. */
+const MANY_IDS = 40;
+/**
+ * The records of these ids, in their order (`bulkGet`), of a table of hundreds — the jobs, the cars, the customers (v1.108: the debts asked
+ * for hundreds of jobs one at a time). For the lists; a job's own few are asked for by themselves.
+ */
+export async function recordsOf<T extends { id: string }>(table: Table<T, string>, ids: string[]): Promise<(T | undefined)[]> {
+  if (ids.length < MANY_IDS) return table.bulkGet(ids);
+  const by = new Map((await table.toArray()).map((r) => [r.id, r]));
+  return ids.map((id) => by.get(id));
 }
 
 export function uid(): string {

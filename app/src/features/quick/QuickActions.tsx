@@ -1,9 +1,9 @@
 import { Button, Kbd, Menu } from '@mantine/core';
-import { IconArrowDownLeft, IconArrowUpRight, IconCamera, IconPhotoVideo, IconPlus, type Icon } from '@tabler/icons-react';
+import { IconArrowDownLeft, IconArrowUpRight, IconCamera, IconCar, IconPlus, IconReceipt, type Icon } from '@tabler/icons-react';
 import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { liveCameraAvailable } from '../../ui/camera';
 import { haptic, slideTicksAvailable, useHaptics } from '../../ui/haptics';
 import { LiveCamera } from '../../ui/LiveCamera';
@@ -18,35 +18,35 @@ import { scanReceipt, type JobOption } from '../../services/receipts';
 import { expenseEntry } from '../../domain/ledger';
 import { db } from '../../db/db';
 import { notifications } from '@mantine/notifications';
-import { jobQuickNow, type JobQuick } from '../../ui/jobQuick';
-import { addSnap } from '../../services/snaps';
-import { SnapCamera } from './SnapCamera';
-import { undoToast } from '../../ui/components';
+import { jobQuickNow, useJobPlusKind, type JobQuick } from '../../ui/jobQuick';
 import { holdKeyboard } from '../../ui/keyboard';
+import { barOf } from '../../ui/stack';
 
 /*
- * Quick actions of «＋» (v0.28): a tap is a new job, as always; a press held, or a swipe up from it, brings the actions
- * up over it — the finger slides onto one and lets go there, and it runs (one movement, as the iPhone's quick actions);
- * held and let go in place, they stay for a tap. On a PC — a right click on "New job".
- *   - «Фото номера»: the camera inside the app (ui/LiveCamera.tsx, v0.31 — the phone's own opens only for a tap, not
- *     where a slide lets go); the photo goes to "New job", which reads the plate off it (services/plateReader.ts);
- *   - «Приход», «Расход»: the money sheet;
- *   - «Камера» (v1.19.3, the owner: «убрать напоминание и заметки; добавить действие, которое сразу открывает камеру — фото или
- *     видео по выбору; снятое сохраняется сначала в одном месте как заметки, потом его можно переслать»): the phone's own
- *     camera, photo or video, — the shot kept in «Снимки» (services/snaps.ts), «Открыть» on its banner; v1.22 — the app's camera
- *     (features/quick/SnapCamera.tsx): photos and videos one after another, «Готово · N».
+ * The big button of the bar and its quick actions (v0.28). v1.108 (the owner's note №108: «почти всегда пользуюсь камерой для
+ * создания заказа по фото авто и камерой для расходов. Замени большую кнопку плюс кнопкой камеры… дальше первым — расход по камере,
+ * ручное добавление заказа, потом остальные; камеру для заметок полностью убрать»): it is a camera — a tap photographs the car, the
+ * photo goes to "New job", which reads the plate off it (services/plateReader.ts). A press held, or a swipe up from it, brings the
+ * actions up over it — the finger slides onto one and lets go there, and it runs (one movement, as the iPhone's quick actions); held
+ * and let go in place, they stay for a tap: «Расход» (the receipt's camera), «Новый заказ» (typed), «Приход» (the money sheet).
+ * On a job's screen it is «＋»: a tap adds a line, held — what goes to whom (ui/jobQuick.ts). On a PC — a right click on "New job".
  * The actions run right in the finger's lift (touchend). On an iPhone each action the finger slides onto ticks (v0.68,
  * the user: «вибро отклик должен быть оригинальный iPhone»): a hidden switch under the finger (`slideTicksAvailable`).
  */
 
-export type QuickKey = 'photo' | 'in' | 'out' | 'snap';
+export type QuickKey = 'photo' | 'in' | 'out' | 'order';
 
-/** Nearest the thumb first: from «＋» up. */
-export const QUICK: { key: QuickKey; icon: Icon; color: string }[] = [
+/** The phone's, nearest the thumb first: from the button up (its own tap is «Фото авто»). */
+const QUICK: { key: QuickKey; icon: Icon; color: string }[] = [
+  { key: 'out', icon: IconReceipt, color: 'red' },
+  { key: 'order', icon: IconCar, color: 'cobalt' },
+  { key: 'in', icon: IconArrowDownLeft, color: 'green' },
+];
+/** A PC's, under "New job" (a click there is the typed one). */
+const QUICK_DESK: { key: QuickKey; icon: Icon; color: string }[] = [
   { key: 'photo', icon: IconCamera, color: 'cobalt' },
   { key: 'in', icon: IconArrowDownLeft, color: 'green' },
   { key: 'out', icon: IconArrowUpRight, color: 'red' },
-  { key: 'snap', icon: IconPhotoVideo, color: 'grape' },
 ];
 
 /**
@@ -59,9 +59,8 @@ export function useQuickActions(live = false) {
   const navigate = useNavigate();
   const camera = useRef<HTMLInputElement>(null);
   const receiptInput = useRef<HTMLInputElement>(null);
-  const snapInput = useRef<HTMLInputElement>(null);
   const [sheet, setSheet] = useState<EntryPreset | null>(null);
-  const [cam, setCam] = useState<false | 'plate' | 'receipt' | 'snap'>(false);
+  const [cam, setCam] = useState<false | 'plate' | 'receipt'>(false);
   // A receipt being read on the server (v0.50): a pill says so; the expense's sheet opens once it is recorded.
   const [scanning, setScanning] = useState(false);
   const [recorded, setRecorded] = useState<{ id: string; others: JobOption[] } | null>(null);
@@ -119,38 +118,7 @@ export function useQuickActions(live = false) {
       // Its amount takes the keyboard as the sheet opens: held in the very touch (a slide ends on a touchend — ui/keyboard.ts).
       holdKeyboard();
       setSheet({ kind: k });
-    }
-    else if (k === 'snap') {
-      // v1.22 (the owner: «мультиснимок, а также видео»): the app's camera, photos and videos one after another — a tap too; no
-      // camera of the app (plain http, a PC) — the phone's own / the file picker, several at once.
-      if (live && liveCameraAvailable()) setCam('snap');
-      else snapInput.current?.click();
-    }
-  };
-  /** The shots kept by the camera of «Снимки» (v1.22): said, with «Открыть». */
-  const snapsKept = (n: number) => {
-    if (!n) return;
-    haptic('success');
-    undoToast(t('snaps.kept', { count: n }), t('common.open'), () => navigate('/snaps'), { undo: false });
-  };
-  /** A shot kept in «Снимки» (v1.19.3): said, with «Открыть». */
-  const snap = (files: File[]) => {
-    setCam(false);
-    if (!files.length) return;
-    void (async () => {
-      let n = 0;
-      for (const f of files) {
-        try {
-          await addSnap(f);
-          n++;
-        } catch (e) {
-          notifications.show({ color: 'red', message: e instanceof Error && e.message === 'video_too_large' ? t('err.videoTooLarge') : t('snaps.failed') });
-        }
-      }
-      if (!n) return;
-      haptic('success');
-      undoToast(t('snaps.kept', { count: n }), t('common.open'), () => navigate('/snaps'), { undo: false });
-    })();
+    } else if (k === 'order') navigate('/orders/new');
   };
   // The phone's own camera closed without a photo: the sheet to type the expense.
   useEffect(() => {
@@ -165,11 +133,6 @@ export function useQuickActions(live = false) {
     e.currentTarget.value = '';
     if (file) shot(file);
   };
-  const pickedSnap = (e: ChangeEvent<HTMLInputElement>) => {
-    const files = [...(e.currentTarget.files ?? [])];
-    e.currentTarget.value = '';
-    snap(files);
-  };
   const pickedReceipt = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.currentTarget.files?.[0];
     e.currentTarget.value = '';
@@ -179,8 +142,6 @@ export function useQuickActions(live = false) {
     <>
       <input ref={camera} type="file" accept="image/*" capture="environment" hidden data-quick-camera onChange={picked} />
       <input ref={receiptInput} type="file" accept="image/*" capture="environment" hidden data-quick-receipt onChange={pickedReceipt} />
-      {/* v1.19.3: the phone's camera with its photo and video modes */}
-      <input ref={snapInput} type="file" accept="image/*,video/*" capture={live ? 'environment' : undefined} multiple hidden data-quick-snap onChange={pickedSnap} />
       {cam === 'plate' && (
         <LiveCamera
           label={t('quick.photo')}
@@ -190,7 +151,6 @@ export function useQuickActions(live = false) {
         />
       )}
       {cam === 'receipt' && <LiveCamera label={t('ai.receiptCamera')} onShot={receipt} onClose={() => (setCam(false), setSheet({ kind: 'out' }))} />}
-      {cam === 'snap' && <SnapCamera onClose={() => setCam(false)} onKept={snapsKept} />}
       {scanning && (
         <div className="ai-scan-pill glass" role="status" data-ai-scanning>
           <AiMark size={20} busy />
@@ -249,10 +209,12 @@ interface Press {
   moved?: boolean;
 }
 
-/** The phone's «＋»: a tap — a new job; held or swiped up — the quick actions. */
+/** The phone's big button: a camera (a tap — the car photographed, a new job by it), «＋» on a job (a tap — a line added); held or swiped up — the quick actions. */
 export function QuickPlus() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
+  // On a job it stands alone, without the tabs (ui/stack.tsx): there it is «＋».
+  const onJob = barOf(useLocation()) === 'plus';
+  const jobKind = useJobPlusKind();
   const quick = useQuickActions(true);
   const [open, setOpen] = useState<null | 'drag' | 'sticky'>(null);
   /** On a job's screen (v0.85): that job's actions instead of the app's. */
@@ -296,12 +258,39 @@ export function QuickPlus() {
     }, 0);
   };
 
-  const show = (how: 'drag' | 'sticky') => {
-    setJobItems(jobQuickNow() ?? null);
+  /** The actions come up — not on a job with nobody to send to yet (held there, «＋» is a tap: a line). */
+  const show = (how: 'drag' | 'sticky'): boolean => {
+    const job = jobQuickNow();
+    if (onJob && !job?.list.length) return false;
+    setJobItems(job?.list ?? null);
     const r = button.current?.getBoundingClientRect();
     if (r) setAnchor({ right: Math.max(8, window.innerWidth - r.right), bottom: Math.max(8, window.innerHeight - r.top + 12) });
     setOpen(how);
     haptic('medium');
+    return true;
+  };
+  /**
+   * A tap on a job's screen (v1.108): a line added, in the very tap (its field takes the keyboard); nothing to add — its actions.
+   * The job still being read (tapped as it opened) — the keyboard is asked for now, the sheet comes with the job: never the camera
+   * of another one.
+   */
+  const tapJob = () => {
+    const act = () => {
+      const job = jobQuickNow();
+      if (!job || job.wait) return false;
+      if (job.add) job.add();
+      else show('sticky');
+      return true;
+    };
+    if (act()) return;
+    holdKeyboard();
+    const here = location.hash;
+    const until = performance.now() + 1500;
+    const look = () => {
+      if (location.hash !== here || act() || performance.now() > until) return;
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
   };
   const close = () => {
     setOpen(null);
@@ -353,7 +342,10 @@ export function QuickPlus() {
         ref={button}
         type="button"
         className="tab-plus"
-        aria-label={t('nav.newOrder')}
+        aria-label={t(onJob ? 'job.addAny' : 'quick.camera')}
+        data-plus={onJob ? 'line' : 'camera'}
+        data-add-line={onJob && jobKind === 'add' ? 'any' : undefined}
+        data-none={(onJob && jobKind === 'none') || undefined}
         aria-haspopup="menu"
         aria-expanded={!!open}
         data-open={open ? '' : undefined}
@@ -372,10 +364,10 @@ export function QuickPlus() {
           // A mouse keeps its moves here when it leaves the button (a finger does by itself).
           if (!p.touch) e.currentTarget.setPointerCapture?.(e.pointerId);
           p.timer = window.setTimeout(() => {
+            if (!show('drag')) return;
             p.opened = true;
             // Held until they come up: a tick with them (the switch moves at the finger's next stir).
             if (p.touch) ticks.current++;
-            show('drag');
           }, HOLD_MS);
         }}
         onPointerMove={(e) => {
@@ -386,9 +378,9 @@ export function QuickPlus() {
           if (!p.opened) {
             if (dy > SWIPE && dy > Math.abs(dx)) {
               window.clearTimeout(p.timer);
+              if (!show('drag')) return;
               p.opened = true;
               p.moved = true;
-              show('drag');
             } else if (Math.hypot(dx, dy) > SLOP) {
               window.clearTimeout(p.timer);
               press.current = null;
@@ -440,21 +432,21 @@ export function QuickPlus() {
         onContextMenu={(e) => {
           // A right click on a PC; Android's long press: the actions, for a tap.
           e.preventDefault();
-          if (open) return;
-          swallow.current = performance.now() + 800;
-          show('sticky');
+          if (!open && show('sticky')) swallow.current = performance.now() + 800;
         }}
         onClick={() => {
           if (performance.now() < swallow.current) return;
           if (open) return close();
           if (performance.now() - tapped.current < 600) return;
           tapped.current = performance.now();
-          // On a job's screen: its own actions at a tap (v0.85); elsewhere a new job.
-          if (jobQuickNow()) return show('sticky');
-          navigate('/orders/new');
+          // On a job's screen — its line or its actions; elsewhere — the car's camera.
+          if (onJob) tapJob();
+          else quick.run('photo');
         }}
       >
-        <IconPlus size={28} stroke={2.2} aria-hidden />
+        {onJob ? <IconPlus size={28} stroke={2.2} aria-hidden /> : <IconCamera size={27} stroke={2} aria-hidden />}
+        {/* While its actions are up it is the way out of them. */}
+        <IconPlus className="tab-plus-x" size={28} stroke={2.2} aria-hidden />
         {ticking && (
           <input
             ref={(el) => {
@@ -528,7 +520,7 @@ export function QuickNewButton() {
           </Button>
         </Menu.Target>
         <Menu.Dropdown aria-label={t('quick.title')}>
-          {QUICK.map((q) => (
+          {QUICK_DESK.map((q) => (
             <Menu.Item
               key={q.key}
               data-quick={q.key}

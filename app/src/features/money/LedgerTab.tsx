@@ -2,8 +2,9 @@ import { ActionIcon, Box, Button, Group, Modal, Stack, Text, TextInput, ThemeIco
 import { BossSend } from './BossSend';
 import { DayReportButton } from './DayReport';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { IconArrowDownLeft, IconArrowUpRight, IconBook2, IconCash, IconCheck, IconCreditCard, IconLock, IconPaperclip, IconPencil, IconPlus, IconReceipt, IconTrash, IconUserDollar } from '@tabler/icons-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { IconArrowDownLeft, IconArrowUpRight, IconBook2, IconCash, IconCheck, IconChevronDown, IconCreditCard, IconLock, IconPaperclip, IconPencil, IconPlus, IconReceipt, IconTrash, IconUserDollar } from '@tabler/icons-react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
@@ -11,7 +12,7 @@ import { dayHeading, dubaiDate, formatDate, monthKey, monthLong, monthRange } fr
 import { DEBTS_CODE } from '../../domain/debtPay';
 import { moved, noteBesides, periodTotals, type LedgerEntry, type Purse } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
-import type { ExpenseCategory, Lang } from '../../domain/types';
+import type { ExpenseCategory } from '../../domain/types';
 import { companyDebtOf, debtPaymentHistory, debtPaymentParts } from '../../services/debts';
 import { debtReceiptPdf, receiptPdf, viewPdf } from '../../services/documents';
 import { removeEntry, restoreEntry, updateEntry, type EntryPatch } from '../../services/entries';
@@ -20,8 +21,10 @@ import { proofIndex } from '../../services/proofs';
 import { EmptyState, List, ListRow, Money, MoneyInput, PageSkeleton, PlateLine, PlateText, SearchField, undoToast } from '../../ui/components';
 import { DayPill, MonthField } from '../../ui/DateFields';
 import { haptic } from '../../ui/haptics';
+import { Fold } from '../../ui/Fold';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { DataTable, type Column } from '../../ui/DataTable';
+import { useMoreRows } from '../../ui/moreRows';
 import { CreditSheet } from './Debts';
 import { ShareEntryButton } from './ShareEntry';
 import { PaperLines } from './PaperLines';
@@ -43,17 +46,21 @@ export function useCategoryLabel(cats: ExpenseCategory[] | undefined) {
   const { t } = useTranslation();
   const lang = useLang();
   const income = useIncomeLabel(useIncomeCategories());
-  return (e: LedgerEntry) => {
-    // Money given to an employee (v1.25): «Аванс», «Зарплата за ноябрь» — his name is the line's note.
-    if (e.salary) return salaryLabel(t, lang, e.salary, e.date);
-    if (e.source === 'payment') return t(e.category === 'refund' ? 'cashReason.refund' : e.category === 'prepayment' ? 'cashReason.prepayment' : 'ledger.cat.order');
-    if (e.source === 'income') return income(e.category);
-    if (e.source === 'credit') return t('cashReason.credit_payment');
-    if (e.source === 'closing') return t('ledger.cat.closing');
-    if (e.source === 'movement') return t(`cashReason.${e.category}`);
-    const c = cats?.find((x) => x.id === e.category);
-    return c ? (lang === 'ru' ? c.nameRu : c.nameEn) : t('ledger.out');
-  };
+  // (the same as long as what it says is: the rows drawn with it are not made anew with every look at their screen)
+  return useCallback(
+    (e: LedgerEntry) => {
+      // Money given to an employee (v1.25): «Аванс», «Зарплата за ноябрь» — his name is the line's note.
+      if (e.salary) return salaryLabel(t, lang, e.salary, e.date);
+      if (e.source === 'payment') return t(e.category === 'refund' ? 'cashReason.refund' : e.category === 'prepayment' ? 'cashReason.prepayment' : 'ledger.cat.order');
+      if (e.source === 'income') return income(e.category);
+      if (e.source === 'credit') return t('cashReason.credit_payment');
+      if (e.source === 'closing') return t('ledger.cat.closing');
+      if (e.source === 'movement') return t(`cashReason.${e.category}`);
+      const c = cats?.find((x) => x.id === e.category);
+      return c ? (lang === 'ru' ? c.nameRu : c.nameEn) : t('ledger.out');
+    },
+    [t, lang, income, cats],
+  );
 }
 
 function OpeningSheet({ opened, onClose, cash, card, cashLocked }: { opened: boolean; onClose: () => void; cash: number; card: number; cashLocked: boolean }) {
@@ -472,10 +479,185 @@ export function EntryDetails({
  * The money book, as the garage kept it in its money sheet: the cash balance with its opening amount, in/out
  * of the month, and every entry — a cash one with the cash after it; card money is only operations (no balance).
  */
-/** How many characters the longest figure of the cash card's tiles has, its «+» or «−» counted (v1.72.1, styles.css `--row-chars`). */
-function purseChars(totals: ReturnType<typeof periodTotals>, purses: readonly ('cash' | 'card' | 'outside')[], lang: Lang): number {
-  return Math.max(4, ...purses.flatMap((p) => [formatAed(totals[p].inFils, lang, false).length + (totals[p].inFils > 0 ? 1 : 0), formatAed(0 - totals[p].outFils, lang, false).length]));
+/**
+ * The month under the balance (v1.108, the owner's note №125: «почти никогда на них не обращаю внимание. Убрать или сделать
+ * компактнее» — a tile for each way until then, v0.32): one line — what came in and what went out, whichever way; a tap says it by the way.
+ */
+function MonthMoves({ totals, purses }: { totals: ReturnType<typeof periodTotals>; purses: readonly ('cash' | 'card' | 'outside')[] }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const [open, setOpen] = useState(false);
+  const came = purses.reduce((s, p) => s + totals[p].inFils, 0);
+  const went = purses.reduce((s, p) => s + totals[p].outFils, 0);
+  const name = (p: 'cash' | 'card' | 'outside') => (p === 'outside' ? t('ledger.outside') : t(`payment.method.${p}`));
+  const figure = (kind: 'in' | 'out', fils: number) => (
+    <span className={`money-card-${kind}`} data-zero={fils === 0 || undefined}>
+      {kind === 'in' ? <IconArrowDownLeft size={14} stroke={2.6} aria-hidden /> : <IconArrowUpRight size={14} stroke={2.6} aria-hidden />}
+      <Money fils={fils} roll />
+    </span>
+  );
+  return (
+    <div className="money-card-month">
+      <button type="button" className="money-card-sum" aria-expanded={open} aria-label={`${t('ledger.in')} ${formatAed(came, lang)}, ${t('ledger.out')} ${formatAed(went, lang)}`} onClick={() => setOpen((v) => !v)} data-month-moves>
+        {figure('in', came)}
+        {figure('out', went)}
+        <IconChevronDown size={18} stroke={2.2} aria-hidden />
+      </button>
+      <Fold open={open}>
+        <div className="money-card-ways">
+          {/* Money past the cash box (v0.27: paid with the owner's own, taken by the owner) — a line of its own, when the month has it. */}
+          {purses.map((p) => (
+            <div key={p} className="money-card-purse" role="group" data-month-purse={p} data-in={totals[p].inFils} data-out={totals[p].outFils} aria-label={`${name(p)}: ${t('ledger.in')} ${formatAed(totals[p].inFils, lang)}, ${t('ledger.out')} ${formatAed(totals[p].outFils, lang)}`}>
+              <span className="money-card-purse-name">{name(p)}</span>
+              {figure('in', totals[p].inFils)}
+              {figure('out', totals[p].outFils)}
+            </div>
+          ))}
+        </div>
+      </Fold>
+    </div>
+  );
 }
+
+/** The book, with the photos of its entries and whose they are. */
+async function loadBook() {
+  const [book, cats, vehicles, customers, orders] = await Promise.all([loadLedger(), db.expenseCategories.toArray(), db.vehicles.toArray(), db.customers.toArray(), db.orders.toArray()]);
+  const photos = await proofIndex(book.entries.map((e) => e.id));
+  return { book, cats, photos, vehicles: new Map(vehicles.map((v) => [v.id, v])), customers: new Map(customers.map((c) => [c.id, c])), orders: new Map(orders.map((o) => [o.id, o])) };
+}
+type Book = Awaited<ReturnType<typeof loadBook>>;
+
+/** A day's sum: the money that moved (an expense taken on credit is a line of it, its sum is not — v0.58). */
+const netOf = (list: LedgerEntry[]) => list.filter(moved).reduce((s, e) => s + (e.kind === 'in' ? e.amountFils : -e.amountFils), 0);
+/**
+ * Under a line's sum: the cash after it; past the cash box — how it went; on credit — what is still owed on it. One meaning (Ф3): the
+ * cash after it, or what is still owed; a card or the owner's money is said on the left.
+ */
+const afterOf = (e: LedgerEntry, t: TFunction): string =>
+  e.purse === 'cash' ? `${t('ledger.cashShort')} ${formatAed(e.cashAfter).replace(/^-/, '−')}` : e.purse === 'credit' ? (e.leftFils ? t('debt.leftSum', { sum: formatAed(e.leftFils) }) : t('payment.paidFull')) : '';
+/** A line's mark: in — green, out — red, out on credit — orange (as in the expenses), a day closing — grey. */
+const markColor = (e: LedgerEntry) => (e.kind === 'in' ? 'green' : e.purse === 'credit' ? 'orange' : 'red');
+const whoOf = (e: LedgerEntry, book: Book): string => {
+  const c = e.customerId ? book.customers.get(e.customerId) : undefined;
+  return c ? (c.type === 'company' && c.companyName ? c.companyName : c.name) : '';
+};
+
+interface LineProps {
+  e: LedgerEntry;
+  book: Book;
+  label: (e: LedgerEntry) => string;
+  onOpen: (e: LedgerEntry) => void;
+}
+
+/** A line of the book on a phone. */
+const BookLine = memo(function BookLine({ e, book, label, onOpen }: LineProps) {
+  const { t } = useTranslation();
+  const v = e.vehicleId ? book.vehicles.get(e.vehicleId) : undefined;
+  const o = e.orderId ? book.orders.get(e.orderId) : undefined;
+  const sub = [e.method ? wayLabel(t, e.method, e.kind) : '', o ? `№${o.number}` : '', whoOf(e, book)].filter(Boolean).join(' · ');
+  const after = afterOf(e, t);
+  return (
+    <ListRow
+      onClick={() => onOpen(e)}
+      left={
+        e.source === 'closing' ? (
+          <ThemeIcon variant="light" color="gray" size={38} radius="md">
+            <IconLock size={18} />
+          </ThemeIcon>
+        ) : (
+          <ThemeIcon variant="light" color={markColor(e)} size={38} radius="md">
+            {e.kind === 'in' ? <IconArrowDownLeft size={19} /> : <IconArrowUpRight size={19} />}
+          </ThemeIcon>
+        )
+      }
+      title={
+        // What it was, read first — as a bank app sets the merchant's name.
+        <Text span fz={16} fw={600} lineClamp={1}>
+          {label(e)}
+        </Text>
+      }
+      subtitle={
+        <Stack gap={3} mt={1}>
+          {/* On credit, and what is paid towards it: whom the garage owes (v0.61) — first, as it matters. */}
+          {e.owedTo && (
+            <Text span size="sm" lh={1.3} style={{ display: 'flex', minWidth: 0 }}>
+              <OwedName name={e.owedTo} />
+            </Text>
+          )}
+          {/* The note is what the row is about (the "Notes" of the money sheet): shown in full — the seller
+              owed is named once. */}
+          {noteBesides(e) && (
+            <Text span size="sm" c="var(--mantine-color-text)" lineClamp={2} lh={1.3}>
+              {noteBesides(e)}
+            </Text>
+          )}
+          <Group gap={6} wrap="nowrap">
+            {book.photos.has(e.id) && <IconPaperclip size={14} color="var(--mantine-color-dimmed)" aria-label={t('ledger.proof')} style={{ flexShrink: 0 }} />}
+            {v && <PlateText plate={v.plate} size="xs" />}
+            <Text span size="xs" c="dimmed" lineClamp={1}>
+              {sub}
+            </Text>
+          </Group>
+        </Stack>
+      }
+      right={
+        <Stack gap={0} align="flex-end">
+          {/* As a bank shows it: money in green with a plus, money out in the text's colour with a minus. */}
+          <Money fils={e.kind === 'in' ? e.amountFils : -e.amountFils} c={e.kind === 'in' ? 'green.7' : undefined} fw={600} signed />
+          {after && (
+            <Text size="xs" c={e.purse === 'credit' && e.leftFils ? 'orange.7' : 'dimmed'} fw={e.purse === 'credit' && e.leftFils ? 600 : undefined} className="tnum" style={{ whiteSpace: 'nowrap' }}>
+              {after}
+            </Text>
+          )}
+        </Stack>
+      }
+    />
+  );
+});
+
+/**
+ * The book on a phone — a day a group, drawn as it is scrolled (v1.108: a month of the garage's money is 150–200 lines, all of them at
+ * once held a phone for a second). By itself, and its lines remembered: the next ones come without those above them, and the card and
+ * the filters over them, being made again.
+ */
+const PhoneBook = memo(function PhoneBook({ days, total, asked, book, label, onOpen }: { days: Map<string, LedgerEntry[]>; total: number; asked: string } & Omit<LineProps, 'e'>) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  // (a few at a time: a row is a name, a note, a plate, two sums — fourteen of them were a late frame of the scroll)
+  const drawn = useMoreRows(total, asked, 14, 0, 5);
+  let room = drawn.limit;
+  return (
+    <>
+      {[...days.entries()].map(([day, list]) => {
+        if (room <= 0) return null;
+        // (the days as far as they are drawn; a day's own sum is of all of it)
+        const part = list.slice(0, room);
+        room -= list.length;
+        const net = netOf(list);
+        const head = dayHeading(day, lang, undefined, { weekday: true });
+        return (
+          <Box key={day}>
+            <Group justify="space-between" px={4} mb={6} wrap="nowrap">
+              <Text size="sm" fw={600} c="dimmed" className="day-head">
+                {head.word ? t(`common.${head.word}`) : head.text}
+              </Text>
+              <Text size="xs" fw={600} c={net >= 0 ? 'green.7' : 'dimmed'} className="tnum">
+                {net >= 0 ? '+' : '−'}
+                {formatAed(Math.abs(net))}
+              </Text>
+            </Group>
+            <List>
+              {part.map((e) => (
+                <BookLine key={`${e.source}-${e.id}`} e={e} book={book} label={label} onOpen={onOpen} />
+              ))}
+            </List>
+          </Box>
+        );
+      })}
+      {drawn.more()}
+    </>
+  );
+});
 
 export function LedgerTab() {
   const { t } = useTranslation();
@@ -497,11 +679,7 @@ export function LedgerTab() {
   const firstView = useRef(view);
   // On a PC (v0.41): the card and the filters in a column, the book beside them as a table.
   const phone = usePhone();
-  const data = useScreenLiveQuery(async () => {
-    const [book, cats, vehicles, customers, orders] = await Promise.all([loadLedger(), db.expenseCategories.toArray(), db.vehicles.toArray(), db.customers.toArray(), db.orders.toArray()]);
-    const photos = await proofIndex(book.entries.map((e) => e.id));
-    return { book, cats, photos, vehicles: new Map(vehicles.map((v) => [v.id, v])), customers: new Map(customers.map((c) => [c.id, c])), orders: new Map(orders.map((o) => [o.id, o])) };
-  }, []);
+  const data = useScreenLiveQuery(loadBook, []);
   const label = useCategoryLabel(data?.cats);
   const [from, to] = monthRange(month);
   const rows = useMemo(() => {
@@ -523,6 +701,11 @@ export function LedgerTab() {
       })
       .reverse();
   }, [data, from, to, kind, purse, q, label]);
+  const days = useMemo(() => {
+    const by = new Map<string, LedgerEntry[]>();
+    for (const r of rows) by.set(r.date, [...(by.get(r.date) ?? []), r]);
+    return by;
+  }, [rows]);
   if (!data) return <PageSkeleton />;
   const { book } = data;
   // The sheet follows the entry as it changes (category, links); a cancelled one is gone.
@@ -540,24 +723,10 @@ export function LedgerTab() {
   // v0.99 (audit Ф3): a list filtered or searched says how many and what they come to.
   const filtered = kind !== 'all' || purse !== 'all' || !!q.trim();
   const foundSum = rows.filter(moved).reduce((s, e) => s + (e.kind === 'in' ? e.amountFils : -e.amountFils), 0);
-  const days = new Map<string, LedgerEntry[]>();
-  for (const r of rows) days.set(r.date, [...(days.get(r.date) ?? []), r]);
-  // A day's sum: the money that moved (an expense taken on credit is a line of it, its sum is not — v0.58).
-  const netOf = (list: LedgerEntry[]) => list.filter(moved).reduce((s, e) => s + (e.kind === 'in' ? e.amountFils : -e.amountFils), 0);
-  // Under a line's sum: the cash after it; past the cash box — how it went; on credit — what is still owed on it.
-  const after = (e: LedgerEntry) =>
-    // One meaning under the sum (Ф3): the cash after it, or what is still owed; a card or the owner's money is said on the left.
-    e.purse === 'cash' ? `${t('ledger.cashShort')} ${formatAed(e.cashAfter).replace(/^-/, '−')}` : e.purse === 'credit' ? (e.leftFils ? t('debt.leftSum', { sum: formatAed(e.leftFils) }) : t('payment.paidFull')) : '';
-  // A line's mark: in — green, out — red, out on credit — orange (as in the expenses), a day closing — grey.
-  const markColor = (e: LedgerEntry) => (e.kind === 'in' ? 'green' : e.purse === 'credit' ? 'orange' : 'red');
   const dayHead = (day: string, list: LedgerEntry[]) => {
     const net = netOf(list);
     const head = dayHeading(day, lang, undefined, { weekday: true });
     return { net, text: head.word ? t(`common.${head.word}`) : head.text };
-  };
-  const whoOf = (e: LedgerEntry) => {
-    const c = e.customerId ? data.customers.get(e.customerId) : undefined;
-    return c ? (c.type === 'company' && c.companyName ? c.companyName : c.name) : '';
   };
   // The book on a PC: a line an entry, the days as groups (their net beside them), the newest first.
   const cols: Column<LedgerEntry>[] = [
@@ -598,7 +767,7 @@ export function LedgerTab() {
       cell: (e) => {
         const v = e.vehicleId ? data.vehicles.get(e.vehicleId) : undefined;
         const o = e.orderId ? data.orders.get(e.orderId) : undefined;
-        const who = whoOf(e);
+        const who = whoOf(e, data);
         if (!v && !o && !who) return null;
         return (
           <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
@@ -630,7 +799,7 @@ export function LedgerTab() {
       cell: (e) => (
         <span className="dt-clip">
           {e.method ? wayLabel(t, e.method, e.kind) : e.purse === 'outside' ? wayLabel(t, 'outside', e.kind) : t(`payment.method.${e.purse === 'credit' ? 'credit' : e.purse === 'cash' ? 'cash' : 'card'}`)}
-          {e.purse === 'credit' && <span style={{ color: e.leftFils ? 'var(--mantine-color-orange-7)' : undefined }}>{` · ${after(e)}`}</span>}
+          {e.purse === 'credit' && <span style={{ color: e.leftFils ? 'var(--mantine-color-orange-7)' : undefined }}>{` · ${afterOf(e, t)}`}</span>}
         </span>
       ),
     },
@@ -664,10 +833,11 @@ export function LedgerTab() {
         };
       })}
       // No job on any line of the month — no «Заказ» column; «Что» takes its room (П4: an empty column, «Что» cut).
-      columns={rows.some((e) => e.vehicleId || e.orderId || whoOf(e)) ? cols : cols.filter((c) => c.key !== 'car')}
+      columns={rows.some((e) => e.vehicleId || e.orderId || whoOf(e, data)) ? cols : cols.filter((c) => c.key !== 'car')}
       rowKey={(e) => `${e.source}-${e.id}`}
       onRow={setOpen}
       label={t('money.book')}
+      page
     />
   );
 
@@ -678,9 +848,8 @@ export function LedgerTab() {
         {/* The month the figures and the list below are for. */}
         <MonthField value={month} onChange={setMonth} />
         {/* The cash, as a bank's card (v0.32, redrawn): its name and where it started (a pill — a tap on the card opens
-            the opening balances), the balance large; under it the month in tiles, each named — cash, card, past the
-            cash box (when the month has it) — money in over money out. The card keeps no balance — its money is only
-            operations, in the list below (the user's call, v0.17). */}
+            the opening balances), the balance large; under it the month in a line (MonthMoves). The card keeps no balance — its
+            money is only operations, in the list below (the user's call, v0.17). */}
         <div className="money-card" data-purse="cash" data-negative={endCash < 0 || undefined}>
           <UnstyledButton className="money-card-main tap amount-cell" onClick={() => setOpening(true)} aria-label={`${t('ledger.cashBalance')}: ${formatAed(book.cash, lang)} · ${t('ledger.opening')}`}>
             <div className="money-card-head">
@@ -699,37 +868,7 @@ export function LedgerTab() {
             {!thisMonth && <span className="money-card-at">{t('ledger.atDay', { day: formatDate(to).slice(0, 5) })}</span>}
             {endCash < 0 && <span className="money-card-at" data-cash-minus>{t('ledger.cashMinus')}</span>}
           </UnstyledButton>
-          {/* v1.72.1 (the owner's note №54: «Длинный числа/текст выходит за блоками»): the figures of the row in one size, the
-              longest one fitted to its tile (`--row-chars`, styles.css) — «−10,731.19» ran past a third of the card. */}
-          <div className="money-card-month" style={{ '--row-chars': purseChars(totals, purses, lang) } as React.CSSProperties}>
-            {/* Money past the cash box (v0.27: paid with the owner's own, taken by the owner) — a tile of its own, when the month has it. */}
-            {purses.map((p) => (
-              <div
-                key={p}
-                className="money-card-purse"
-                role="group"
-                data-month-purse={p}
-                data-in={totals[p].inFils}
-                data-out={totals[p].outFils}
-                aria-label={`${p === 'outside' ? t('ledger.outside') : t(`payment.method.${p}`)}: ${t('ledger.in')} ${formatAed(totals[p].inFils, lang)}, ${t('ledger.out')} ${formatAed(totals[p].outFils, lang)}`}
-              >
-                <span className="money-card-purse-name">
-                  {p === 'cash' ? <IconCash size={14} stroke={2.2} aria-hidden /> : p === 'outside' ? <IconUserDollar size={14} stroke={2.2} aria-hidden /> : <IconCreditCard size={14} stroke={2.2} aria-hidden />}
-                  <span className="money-card-purse-label">{p === 'outside' ? t('ledger.outside') : t(`payment.method.${p}`)}</span>
-                </span>
-                {/* v1.19.6: in and out said by their arrows — two bare figures read as nothing */}
-                <span className="money-card-in" data-zero={totals[p].inFils === 0 || undefined}>
-                  <IconArrowDownLeft size={13} stroke={2.6} aria-hidden />
-                  <Money fils={totals[p].inFils} signed roll />
-                </span>
-                {/* 0 − x, not −x: a minus zero would be written as «−0,00». */}
-                <span className="money-card-out" data-zero={totals[p].outFils === 0 || undefined}>
-                  <IconArrowUpRight size={13} stroke={2.6} aria-hidden />
-                  <Money fils={0 - totals[p].outFils} roll />
-                </span>
-              </div>
-            ))}
-          </div>
+          <MonthMoves totals={totals} purses={purses} />
         </div>
 
         <Group gap="sm" grow>
@@ -784,90 +923,7 @@ export function LedgerTab() {
         // Another month or filter: the list comes in with a soft fade (the old one does not just blink away);
         // not when the tab opens — the book is simply there.
         <Stack gap="lg" key={view} className={view === firstView.current ? undefined : 'fade-enter'}>
-        {[...days.entries()].map(([day, list]) => {
-          const net = netOf(list);
-          const head = dayHeading(day, lang, undefined, { weekday: true });
-          return (
-            <Box key={day}>
-              <Group justify="space-between" px={4} mb={6} wrap="nowrap">
-                <Text size="sm" fw={600} c="dimmed" className="day-head">
-                  {head.word ? t(`common.${head.word}`) : head.text}
-                </Text>
-                <Text size="xs" fw={600} c={net >= 0 ? 'green.7' : 'dimmed'} className="tnum">
-                  {net >= 0 ? '+' : '−'}
-                  {formatAed(Math.abs(net))}
-                </Text>
-              </Group>
-              <List>
-                {list.map((e) => {
-                  const v = e.vehicleId ? data.vehicles.get(e.vehicleId) : undefined;
-                  const c = e.customerId ? data.customers.get(e.customerId) : undefined;
-                  const o = e.orderId ? data.orders.get(e.orderId) : undefined;
-                  const who = c ? (c.type === 'company' && c.companyName ? c.companyName : c.name) : '';
-                  const sub = [e.method ? wayLabel(t, e.method, e.kind) : '', o ? `№${o.number}` : '', who].filter(Boolean).join(' · ');
-                  return (
-                    <ListRow
-                      key={`${e.source}-${e.id}`}
-                      onClick={() => setOpen(e)}
-                      left={
-                        e.source === 'closing' ? (
-                          <ThemeIcon variant="light" color="gray" size={38} radius="md">
-                            <IconLock size={18} />
-                          </ThemeIcon>
-                        ) : (
-                          <ThemeIcon variant="light" color={markColor(e)} size={38} radius="md">
-                            {e.kind === 'in' ? <IconArrowDownLeft size={19} /> : <IconArrowUpRight size={19} />}
-                          </ThemeIcon>
-                        )
-                      }
-                      title={
-                        // What it was, read first — as a bank app sets the merchant's name.
-                        <Text span fz={16} fw={600} lineClamp={1}>
-                          {label(e)}
-                        </Text>
-                      }
-                      subtitle={
-                        <Stack gap={3} mt={1}>
-                          {/* On credit, and what is paid towards it: whom the garage owes (v0.61) — first, as it matters. */}
-                          {e.owedTo && (
-                            <Text span size="sm" lh={1.3} style={{ display: 'flex', minWidth: 0 }}>
-                              <OwedName name={e.owedTo} />
-                            </Text>
-                          )}
-                          {/* The note is what the row is about (the "Notes" of the money sheet): shown in full — the seller
-                              owed is named once. */}
-                          {noteBesides(e) && (
-                            <Text span size="sm" c="var(--mantine-color-text)" lineClamp={2} lh={1.3}>
-                              {noteBesides(e)}
-                            </Text>
-                          )}
-                          <Group gap={6} wrap="nowrap">
-                            {data.photos.has(e.id) && <IconPaperclip size={14} color="var(--mantine-color-dimmed)" aria-label={t('ledger.proof')} style={{ flexShrink: 0 }} />}
-                            {v && <PlateText plate={v.plate} size="xs" />}
-                            <Text span size="xs" c="dimmed" lineClamp={1}>
-                              {sub}
-                            </Text>
-                          </Group>
-                        </Stack>
-                      }
-                      right={
-                        <Stack gap={0} align="flex-end">
-                          {/* As a bank shows it: money in green with a plus, money out in the text's colour with a minus. */}
-                          <Money fils={e.kind === 'in' ? e.amountFils : -e.amountFils} c={e.kind === 'in' ? 'green.7' : undefined} fw={600} signed />
-                          {after(e) && (
-                            <Text size="xs" c={e.purse === 'credit' && e.leftFils ? 'orange.7' : 'dimmed'} fw={e.purse === 'credit' && e.leftFils ? 600 : undefined} className="tnum" style={{ whiteSpace: 'nowrap' }}>
-                              {after(e)}
-                            </Text>
-                          )}
-                        </Stack>
-                      }
-                    />
-                  );
-                })}
-              </List>
-            </Box>
-          );
-        })}
+          <PhoneBook days={days} total={rows.length} asked={q} book={data} label={label} onOpen={setOpen} />
         </Stack>
       )}
 

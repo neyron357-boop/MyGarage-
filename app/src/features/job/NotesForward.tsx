@@ -8,7 +8,7 @@ import type { JobNote } from '../../domain/types';
 import { findJobs } from '../../services/chatJobs';
 import { statusOf } from '../../services/flow';
 import type { OrderBundle } from '../../services/orders';
-import { forwardNotes, moveNotes, moveNotesBack, notesForShare, tooBigForWa } from '../../services/snaps';
+import { forwardNotes, moveNotes, moveNotesBack, notesForShare, tooBigForWa } from '../../services/noteForward';
 import { waCan } from '../../services/whatsapp';
 import { List, ListRow, SearchField, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
@@ -20,7 +20,7 @@ import { StatusTag } from './phase';
 /*
  * «Переслать» picked notes (v1.19.3, the owner: «быстрая пересылка из заметок заказов в WhatsApp-чаты, выбор нескольких»; the
  * shots of «＋» — «переслать в заметки заказов или в чат WhatsApp»): to a WhatsApp chat (picked among the garage's chats — sent at
- * once, each note as it is: services/snaps.ts `forwardNotes`), into a job's notes (moved, with «Отменить»), or by the phone's own
+ * once, each note as it is: services/noteForward.ts `forwardNotes`), into a job's notes (moved, with «Отменить»), or by the phone's own
  * «Поделиться» (any app; a video over 64 MB goes only so).
  */
 export function NotesForwardSheet({ opened, onClose, notes, from, onDone }: { opened: boolean; onClose: () => void; notes: JobNote[]; from: string; onDone: () => void }) {

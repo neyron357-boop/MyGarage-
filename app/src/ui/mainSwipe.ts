@@ -4,23 +4,28 @@ import { haptic } from './haptics';
 import { ownsSideways } from './swipe';
 
 /*
- * Swipes between the tab bar's places (v0.30, the user's call): a sideways swipe on a tab's own screen (Board, Search,
- * Money, More) opens the tab beside it — the new one slides in from its side, the screen follows the finger a little
+ * Swipes between the tab bar's places (v0.30, the user's call): a sideways swipe on a tab's own screen (Board, Money,
+ * WhatsApp) opens the tab beside it — the new one slides in from its side, the screen follows the finger a little
  * on the way. What takes a sideways drag itself keeps it: a card or a row with its own swipe, a strip of chips, the
  * pages of a tab with pages of its own (Money's) — those hand the swipe on here only past their first or last page
  * (`useTabSwipe`'s `onEdge`). The strip along the left edge is "Back"'s.
  */
 
-/** The tab bar's places, in its order (WhatsApp's — v0.80, while the garage has its server: as `ui/tabBar.tsx` shows it). */
-export const MAIN_TABS = ['/', '/money', '/more'] as const;
-const MAIN_TABS_WA = ['/', '/money', '/whatsapp', '/more'] as const;
+/**
+ * The tab bar's places, in its order (WhatsApp's — v0.80, while the garage has its server: as `ui/tabBar.tsx` shows it). «Ещё» is
+ * not one of them (v1.108, note №109): a button on top of each of these screens (ui/MoreButton.tsx) that opens it over them.
+ */
+export const MAIN_TABS = ['/', '/money'] as const;
+const MAIN_TABS_WA = ['/', '/money', '/whatsapp'] as const;
 export const mainTabs = (): readonly string[] => (waCan() ? MAIN_TABS_WA : MAIN_TABS);
 
 /** What a sideways swipe never takes from. */
 const OWN =
-  '.chip-row:not(.wrap), .scroll-tabs, .today-strip, .swipe-row, .note-swipe, .kanban, .strip-row, [data-sort-id], input, textarea, select, [role="slider"], video, audio, [controls], .tab-panel, .job-panel, [data-own-swipe], .tab-bar-wrap';
+  '.chip-row:not(.wrap), .scroll-tabs, .swipe-row, .note-swipe, .kanban, .strip-row, [data-sort-id], input, textarea, select, [role="slider"], video, audio, [controls], .tab-panel, .job-panel, [data-own-swipe], .tab-bar-wrap';
 const EDGE = 28;
 const SLOP = 10;
+/** Held still this long, a press is something else's (a card's hold), not the screen's (as in ui/tabSwipe.ts). */
+const HELD_MS = 450;
 /** Let go this far — or flung — and the next tab opens. */
 const COMMIT = 72;
 const FLING = 0.45;
@@ -76,6 +81,7 @@ export function watchMainSwipe(root: HTMLElement, top: () => { el: HTMLElement |
     const dy = t.clientY - g.y0;
     if (!g.axis) {
       if (Math.hypot(dx, dy) < SLOP) return;
+      if (e.timeStamp - g.samples[0][0] >= HELD_MS) return void (g = null);
       g.axis = Math.abs(dx) > Math.abs(dy) * 1.4 ? 'x' : 'y';
       if (g.axis === 'y') return void (g = null);
     }

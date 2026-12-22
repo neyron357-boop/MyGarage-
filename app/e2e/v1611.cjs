@@ -118,7 +118,7 @@ async function launch() {
     const cards = await top('.job-card-open').allInnerTexts();
     const at = cards.findIndex((x) => plain.some((n) => x.includes(n)));
     await top('.job-card-open').nth(Math.max(0, at)).tap();
-    await top('[data-add-line]').first().waitFor({ timeout: 20000 });
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
     await page.waitForTimeout(900);
 
     const closeSheet = async () => {
@@ -128,7 +128,7 @@ async function launch() {
 
     // «Добавить позицию» — the keyboard rises 150 ms after the tap (as the 4 good taps of the shift).
     await play('rise');
-    await top('[data-add-line]').first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
     await sheet().waitFor();
     await story('«Добавить позицию»', 'rise');
     // A line without a price, for «+ Цена» below.
@@ -142,7 +142,7 @@ async function launch() {
     // A slow keyboard (400 ms) — the field still waits for it.
     await page.evaluate(() => (window.__kb.after = 400));
     await play('rise');
-    await top('[data-add-line]').first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
     await sheet().waitFor();
     await story('«Добавить позицию», slow keyboard', 'rise');
     await page.evaluate(() => (window.__kb.after = 150));
@@ -164,7 +164,7 @@ async function launch() {
 
     // The keyboard up already — the field after a frame, as before v1.61.1.
     await play('up');
-    await top('[data-add-line]').first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
     await sheet().waitFor();
     await story('«Добавить позицию», keyboard up', 'up');
     await closeSheet();

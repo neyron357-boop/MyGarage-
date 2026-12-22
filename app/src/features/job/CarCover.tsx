@@ -4,7 +4,7 @@ import { IconCamera, IconCameraPlus, IconCar, IconChevronRight, IconId, IconPhot
 import { useRef, useState, type ReactNode } from 'react';
 import { db } from '../../db/db';
 import { useTranslation } from 'react-i18next';
-import { carOwned, coverOf, MULKIYA_SIDES, mulkiyaOf, removeCarPhoto, restoreCarPhoto, rotateCarPhoto, setCover, setMulkiya, setVinPhoto, vinPhotoOf, type CarSlot, type MulkiyaSide, type Visit } from '../../services/cover';
+import { carOwned, coverIndex, coverOf, visitCovers, MULKIYA_SIDES, mulkiyaOf, removeCarPhoto, restoreCarPhoto, rotateCarPhoto, setCover, setMulkiya, setVinPhoto, vinPhotoOf, type CarSlot, type MulkiyaSide, type Visit } from '../../services/cover';
 import { carPhotoLater } from '../../services/carPhoto';
 import { MediaImage, undoToast } from '../../ui/components';
 import { StockCar, stockCarSrc } from '../../ui/StockCar';
@@ -13,6 +13,7 @@ import { AheadPill } from '../../ui/DateFields';
 import { dubaiDate, formatDate } from '../../domain/dates';
 import { expiryState } from '../../domain/mulkiya';
 import { forgetMulkiyaName, readMulkiya, setMulkiyaExpiry } from '../../services/mulkiya';
+import { batched, useBatched } from '../../ui/batched';
 import { useAction, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { usePhotoPick } from '../../ui/photoPick';
@@ -168,15 +169,32 @@ export function CarCover({ order, make, model, hideEmpty, thumb }: { order: Visi
   );
 }
 
+/** The photos of the rows on the screen, read together (v1.108, ui/batched.ts) — by the car, or by the car and the job's visit. */
+const thumbs = batched<{ id?: string; make: string; model: string }>(['media', 'orders', 'inspections', 'vehicles'], async (keys) => {
+  const asks = keys.map((key) => {
+    const [vehicleId, id, arrivedAt, createdAt] = JSON.parse(key) as string[];
+    return { key, vehicleId, visit: id ? { id, vehicleId, arrivedAt: arrivedAt || undefined, createdAt } : undefined };
+  });
+  const [byVisit, byCar, cars] = await Promise.all([
+    visitCovers(asks.flatMap((a) => (a.visit ? [a.visit] : []))),
+    coverIndex(asks.flatMap((a) => (a.visit ? [] : [a.vehicleId]))),
+    db.vehicles.bulkGet([...new Set(asks.map((a) => a.vehicleId))]),
+  ]);
+  const carBy = new Map(cars.flatMap((v) => (v ? [[v.id, v] as const] : [])));
+  return new Map(
+    asks.map((a) => {
+      const v = carBy.get(a.vehicleId);
+      return [a.key, { id: a.visit ? byVisit.get(a.visit.id) : byCar.get(a.vehicleId), make: v?.make ?? '', model: v?.model ?? '' }] as const;
+    }),
+  );
+});
+
 /** The car's main photo as a small square (a known car at check-in; `visit` — a job's own); its model's (v1.23), else a car symbol, while there is none. */
 export function CarThumb({ vehicleId, visit, size = 56, w, h }: { vehicleId: string; visit?: Visit; size?: number; w?: number; h?: number }) {
   // A square by default; the board's 88×60 in the search's rows (Д5).
   const W = w ?? size;
   const H = h ?? size;
-  const cover = useScreenLiveQuery(async () => {
-    const [id, car] = await Promise.all([coverOf(vehicleId, visit), db.vehicles.get(vehicleId)]);
-    return { id, make: car?.make ?? '', model: car?.model ?? '' };
-  }, [vehicleId, visit?.id]);
+  const cover = useBatched(thumbs, JSON.stringify(visit ? [vehicleId, visit.id, visit.arrivedAt ?? '', visit.createdAt] : [vehicleId]));
   return (
     <span className="car-thumb" style={{ width: W, height: H }}>
       {cover?.id ? (
@@ -227,7 +245,7 @@ function VinCaption({ vehicleId, onLook, onType }: { vehicleId: string; onLook: 
  * looked at puts an orange dot on it, and its full view has "Check VIN" (v0.21: the tap still shows the photo;
  * with no VIN photo the dot is on the Mulkiya the VIN was read off).
  */
-export function VinTile({ vehicleId, vin, year, hideEmpty }: { vehicleId: string; vin?: string; year?: number; hideEmpty?: boolean }) {
+export function VinTile({ vehicleId, vin, year, hideEmpty, full }: { vehicleId: string; vin?: string; year?: number; hideEmpty?: boolean; /** v1.108 (the car's own tab): the VIN itself in the row. */ full?: boolean }) {
   const { t } = useTranslation();
   // v1.70 (PC audit Г7): a PC adds a photo from a file — «Добавить», not «Снять».
   const phone = usePhone();
@@ -251,7 +269,7 @@ export function VinTile({ vehicleId, vin, year, hideEmpty }: { vehicleId: string
   const aiReading = useAiWorking(`car:${vehicleId}`);
   const sheet = <VinCheckSheet vehicleId={vehicleId} current={{ vin, year }} />;
   // A closed job shows the VIN photo if there is one — not an empty tile asking for it.
-  if (hideEmpty && !photo?.id) return sheet;
+  if (hideEmpty && !photo?.id && !(full && vin)) return sheet;
   return (
     <>
       {/* A chip among the card's chips: a camera while there is no photo, its round thumbnail once there is. */}
@@ -285,7 +303,7 @@ export function VinTile({ vehicleId, vin, year, hideEmpty }: { vehicleId: string
           }
           label="VIN"
           // The whole VIN is under the car's name already (with its copy button): here only what a tap does while there is none.
-          value={!vin && !photo?.id ? t(phone ? 'job.paperTake' : 'job.paperAdd') : undefined}
+          value={full && vin ? vin : !vin && !photo?.id ? t(phone ? 'job.paperTake' : 'job.paperAdd') : undefined}
         />
       </button>
       {pick.inputs}

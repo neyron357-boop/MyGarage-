@@ -115,12 +115,12 @@ async function launch() {
     const cards = await top('.job-card-open').allInnerTexts();
     const at = cards.findIndex((x) => plain.some((n) => x.includes(n)));
     await top('.job-card-open').nth(Math.max(0, at)).tap();
-    await top('[data-add-line]').first().waitFor({ timeout: 20000 });
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
     await page.waitForTimeout(900);
 
     // 1. «Добавить позицию».
     await clear();
-    await top('[data-add-line]').first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
     await sheet().waitFor();
     await story('«Добавить позицию»');
     const field = sheet().locator('.qa-field input').first();

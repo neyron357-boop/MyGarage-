@@ -1,4 +1,5 @@
 const { chromium } = require('playwright');
+const { openJobTab } = require('./jobtab.cjs');
 const fs = require('fs');
 const path = require('path');
 /*
@@ -203,16 +204,21 @@ async function playServer(page) {
     await go(`#/orders/${job.id}`, 1200);
     await top().getByRole('button', { name: /^(Ещё|More)$/ }).first().click();
     await shot('phone-04-job-tiles');
-    await page.locator('.action-tile', { hasText: 'Группе клиента' }).click();
+    await page.locator('.mantine-Modal-close').last().click();
+    await settle(500);
+    // (v1.108: to the customer's group — held «＋», not a tile of «…»)
+    await page.locator('.tab-plus').click({ button: 'right' });
+    await page.locator('.quick-item[data-quick="toClient"]').click();
     const client = (await waitOut('client:hand'))[0];
     check(client.chat === '120363000000000003@g.us' && !/AED/.test(JSON.stringify(client.parts.map((p) => ({ ...p, data: undefined })))), "the visit's report goes to the company's group, no prices");
 
-    // 4b. v0.85: «＋» on the job's screen is this job's actions — a tap, not the app's «Новый заказ».
+    // 4b. v0.85: «＋» on the job's screen is this job's actions, not the app's; v1.108 (the owner's note №116) — held, and four at most:
+    // to the customer (here — their group), to the work group, to the owner, the chat.
     await go(`#/orders/${job.id}`, 1200);
-    await page.locator('.tab-plus').click();
+    await page.locator('.tab-plus').click({ button: 'right' });
     await page.locator('.quick-item[data-job]').first().waitFor();
     const acts = await page.locator('.quick-item[data-job]').evaluateAll((els) => els.map((e) => e.dataset.quick));
-    check(['toWork', 'toClient', 'owner', 'new'].every((k) => acts.includes(k)), `the job's «＋»: its own actions (${acts.join(', ')})`);
+    check(['toWork', 'toClient', 'owner'].every((k) => acts.includes(k)) && acts.length <= 4, `the job's «＋»: only what goes to whom, and the chat (${acts.join(', ')})`);
     await shot('phone-04b-job-plus');
     const before = (await out('work:hand')).length;
     await page.locator('.quick-item[data-quick="toWork"]').click();
@@ -228,9 +234,10 @@ async function playServer(page) {
       const o = await db.orders.get(id);
       await db.vehicles.update(o.vehicleId, { vin: 'JTFSS22P0K0123456', make: 'Toyota' });
     }, job.id);
-    await go(`#/orders/${job.id}`, 1200);
+    await go(`#/orders/${job.id}?tab=car`, 1200);
     await top().locator('[data-vin-made="JP"]').waitFor({ timeout: 10000 });
     await shot('phone-05a-job-built-in');
+    await go(`#/orders/${job.id}`, 900);
     await top().locator('button.add-extra[aria-label="Поставщики"]').click();
     const askSheet = page.locator('.mantine-Modal-content.ask-sheet');
     await askSheet.locator('[data-ask-supplier]').first().waitFor();
@@ -263,7 +270,10 @@ async function playServer(page) {
     const asks = await waitOut('ask:', 2);
     check(asks.length === 2 && asks.every((a) => /1\. BRAKE PADS FRONT/.test(a.parts[0].text) && a.gap === 8), 'each picked supplier gets the request, a pause between');
     check(asks.every((a) => /^Made in Japan$/m.test(a.parts[0].text)), 'v1.11: the request says where the car was built (its VIN sure of it)');
-    check(/Япония/.test(await top().locator('[data-vin-made="JP"]').innerText()), 'v1.11: beside the VIN — «сборка Япония»');
+    // (v1.108: the car's things — on its tab)
+    await openJobTab(page, 'car');
+    check(/Япония/.test(await top().locator('[data-vin-made="JP"]').innerText()), 'v1.11: on the car’s tab — «сборка Япония»');
+    await openJobTab(page, 'main');
     // The first supplier answers in its own way: the list copied back with prices.
     const sup = sups[0];
     const at = Date.now() + 2000;
@@ -407,7 +417,7 @@ async function playServer(page) {
       check(n === 1, 'the work group’s talk — one note on the job');
       await go(`#/orders/${job.id}?tab=notes`, 1500);
       await top().locator('[data-note-ai="work"]').first().waitFor({ timeout: 10000 });
-      check(/Рабочая группа/.test(await top().locator('[data-note-ai="work"] .note-ai').first().innerText()), 'the note says it is the AI’s, from the work group');
+      check(/Рабочая группа/.test(await top().locator('[data-note-ai="work"]').first().innerText()), 'the note says it is the AI’s, from the work group');
       await settle(400);
       await shot('phone-08-work-group-note');
     }
@@ -443,7 +453,7 @@ async function playServer(page) {
       check(r.n === 1 && r.asked === 1, 'the customer’s chat — one note on the job');
       await go(`#/orders/${job.id}?tab=notes`, 1500);
       await top().locator('[data-note-ai="client"]').first().waitFor({ timeout: 10000 });
-      check(/Чат с клиентом/.test(await top().locator('[data-note-ai="client"] .note-ai').first().innerText()), 'the note says it is the AI’s, from the customer’s chat');
+      check(/Чат с клиентом/.test(await top().locator('[data-note-ai="client"]').first().innerText()), 'the note says it is the AI’s, from the customer’s chat');
       await settle(400);
       await shot('phone-09-customer-chat-note');
     }

@@ -127,9 +127,9 @@ async function launch() {
       });
     });
     await page.goto(BASE + `#/orders/${jobId}`);
-    await top('[data-add-line]').waitFor({ timeout: 15000 });
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').waitFor({ timeout: 15000 });
     await page.waitForTimeout(500);
-    await top('[data-add-line]').tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').tap();
     const qa = page.locator('.mantine-Modal-content').filter({ has: page.locator('.qa-field') });
     await qa.waitFor();
     const dictate = qa.locator('[data-qa-voice]');

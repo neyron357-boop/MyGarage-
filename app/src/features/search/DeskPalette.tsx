@@ -7,7 +7,6 @@ import {
   IconChevronRight,
   IconBattery2, IconChecklist, IconHexagon, IconFolder,
   IconNote,
-  IconPhotoVideo,
   IconPackage,
   IconPlus,
   IconSearch,
@@ -103,7 +102,6 @@ export function DeskPalette({ opened, onClose }: { opened: boolean; onClose: () 
     // v1.101: the customers' documents
     action('docs', IconFolder, 'yellow', t('docs.title'), go('/docs')),
     action('note', IconNote, 'yellow', t('notes.title'), go('/notes')),
-    action('snaps', IconPhotoVideo, 'grape', t('snaps.title'), go('/snaps')),
     action('settings', IconSettings, 'gray', t('nav.settings'), go('/settings')),
   ];
   const typed = q.trim().toLowerCase();

@@ -49,18 +49,19 @@ async function launch() {
 
     // 1. The board's tabs on top
     const quick = top().locator('[data-board-quick]');
-    check((await quick.locator('[data-quick]').count()) === 4, 'the board: four tabs on top');
-    check((await quick.innerText()).replace(/\s+/g, ' ').match(/Все.*Запись.*Оплата.*Архив/) !== null, 'the board: «Все · Запись · Оплата · Архив»');
+    // (v1.52: the lists are whose move it is; v1.108: all of them are here — there is no «Фильтры»)
+    check((await quick.locator('[data-quick]').count()) >= 4 && (await page.locator('[data-board-filters]').count()) === 0, 'the board: its lists on top, no «Фильтры»');
+    check((await quick.innerText()).replace(/\s+/g, ' ').match(/Все.*Мне.*Клиент.*Машины нет.*Архив/) !== null, 'the board: «Все · Мне · Клиент · … · Машины нет · Архив»');
     await page.waitForTimeout(400);
     await shot('phone-01-board-tabs');
-    await quick.locator('[data-quick="pay"]').click();
+    await quick.locator('[data-quick="client"]').click();
     await page.waitForTimeout(500);
-    check((await quick.locator('[data-quick="pay"]').getAttribute('data-active')) === 'true', 'the board: «Оплата» picked');
+    check((await quick.locator('[data-quick="client"]').getAttribute('data-active')) === 'true', 'the board: «Клиент» picked');
     const payRows = await top().locator('.job-row').count();
     await shot('phone-02-board-pay');
-    await quick.locator('[data-quick="booked"]').click();
+    await quick.locator('[data-quick="away"]').click();
     await page.waitForTimeout(500);
-    check((await quick.locator('[data-quick="booked"]').getAttribute('data-active')) === 'true', 'the board: «Запись» picked');
+    check((await quick.locator('[data-quick="away"]').getAttribute('data-active')) === 'true', 'the board: «Машины нет» picked');
     await quick.locator('[data-quick="archive"]').click();
     await top().locator('.job-mini').first().waitFor({ timeout: 10000 });
     check(true, 'the board: «Архив» — the archive’s rows');
@@ -68,7 +69,7 @@ async function launch() {
     await quick.locator('[data-quick="archive"]').click();
     await page.waitForTimeout(500);
     check((await quick.locator('[data-quick="all"]').getAttribute('data-active')) === 'true', 'the board: a tap on the picked tab — back to «Все»');
-    check(payRows >= 0, `the board: «Оплата» shows its cars (${payRows})`);
+    check(payRows >= 0, `the board: «Клиент» shows its cars (${payRows})`);
 
     // 2. The suppliers' countries
     await page.evaluate(async () => {

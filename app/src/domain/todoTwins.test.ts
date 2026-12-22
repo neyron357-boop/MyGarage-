@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dubaiAt } from './dates';
 import { todayTasks } from './today';
-import { mergedTwin, prioOf, saidAgain, saidOf, sameTodo, takeTodos, timesSaid, todoCounts, todoIdOf, todoSections, twinsOf, TWIN_AFTER_MS, type AiTodo, type AiTodoChat } from './todos';
+import { mergedTwin, prioOf, saidAgain, saidOf, sameTodo, takeTodos, timesSaid, todoCounts, todoIdOf, twinsOf, TWIN_AFTER_MS, type AiTodo, type AiTodoChat } from './todos';
 import type { Todo } from './types';
 import type { WaMessage } from './whatsapp';
 
@@ -163,7 +163,7 @@ describe('the important apart from the rest', () => {
     expect(prioOf({ createdAt: at(8), more: later(10) })).toBe('high');
   });
 
-  it('the list: overdue (the important first), important, today, not urgent, later (the important first in a day), done', () => {
+  it('how many to do today: the late and the important counted, a twin nowhere', () => {
     const list = [
       todo('late', { day: D, at: at(10) }),
       todo('lateTop', { day: D, at: at(11), prio: 'high' }),
@@ -176,13 +176,6 @@ describe('the important apart from the rest', () => {
       todo('laterTop', { day: '2026-12-11', prio: 'high' }),
       todo('twin', { prio: 'high', goneAt: at(11), twinOf: 'top' }),
     ];
-    expect(todoSections(list, NOW).map((s) => [s.key, s.list.map((x) => x.id)])).toEqual([
-      ['late', ['lateTop', 'late']],
-      ['top', ['topTimed', 'again', 'top']],
-      ['today', ['plain']],
-      ['low', ['low']],
-      ['later', ['laterTop', 'laterPlain']],
-    ]);
     expect(todoCounts(list, NOW)).toEqual({ due: 7, top: 5, fresh: 9 });
   });
 

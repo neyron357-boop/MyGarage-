@@ -82,11 +82,11 @@ async function run(browser, device) {
   if (LANG === 'en') await page.evaluate(() => localStorage.setItem('mygarage.lang', 'en'));
   await page.goto(BASE + `#/orders/${jobId}`);
   if (LANG === 'en') await page.reload();
-  await top('[data-add-line]').waitFor({ timeout: 60000 });
+  await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').waitFor({ timeout: 60000 });
   await settle(2500);
 
   // ---- «Добавить позицию»
-  await tap(top('[data-add-line]'));
+  await tap(page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]'));
   const qa = page.locator('.mantine-Modal-content').last();
   await qa.waitFor({ timeout: 10000 });
   await settle(900);

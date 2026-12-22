@@ -2,7 +2,7 @@ import { db, uid } from '../db/db';
 import { formatDate, nowIso } from '../domain/dates';
 import { formatAed } from '../domain/money';
 import { normalizePhone, phoneDigits } from '../domain/phone';
-import { formatPlate } from '../domain/plates';
+import { formatPlate, hasPlate } from '../domain/plates';
 import { itemAmounts, itemTitle, lineName, unitGross } from '../domain/items';
 import type { Channel, Customer, EstimateVersion, Lang, Order, OrderItem, PartOffer, Vehicle } from '../domain/types';
 import { sumAmounts } from '../domain/vat';
@@ -64,6 +64,17 @@ export function tidy(text: string): string {
     .replace(/,!/g, '!')
     .replace(/(^|\n),\s*/g, '$1')
     .replace(/(^|\n)(\p{Ll})/gu, (_, a: string, c: string) => a + c.toUpperCase());
+}
+
+/**
+ * The greeting put into the customer's chat opened from their job (v1.108, the owner's note №116: «чат с клиентом — при переходе
+ * автовставка приветственного текста»): their name, who writes, which car — into the message field, never sent by itself.
+ */
+export function chatGreeting(ctx: MsgContext, lang: Lang = ctx.order.docLanguage): string {
+  const b = base(ctx, lang);
+  const car = [b.car, hasPlate(ctx.vehicle.plate) && b.plate ? `(${b.plate})` : ''].filter(Boolean).join(' ');
+  const t = tFor(lang);
+  return tidy([t('msg.chatHello', b), car ? t('msg.chatAbout', { car }) : ''].filter(Boolean).join(' '));
 }
 
 function base(ctx: MsgContext, lang: Lang) {

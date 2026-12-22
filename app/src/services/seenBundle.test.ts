@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { addItem } from './estimate';
-import { checkIn, loadOrderBundle, seenBundle, watchSeen } from './orders';
+import { checkIn, loadOrderBundle, loadRowBundles, seenBundle, startRead, watchSeen } from './orders';
 import { ensureSeed } from './seed';
 
 /*
@@ -64,6 +64,31 @@ describe('v1.65: the job as last read', () => {
     expect(old.items.map((i) => i.titleEn)).not.toContain('FAN BELT');
     expect(late.items.map((i) => i.titleEn)).toContain('FAN BELT');
     expect(seenBundle(o.id)).toBe(late);
+  });
+
+  it('v1.108: the board’s rows read after a change — the job kept whole has its new lines at once; a list read earlier does not go over a newer read', async () => {
+    const o = await job();
+    const whole = (await loadOrderBundle(o.id))!;
+    const before = startRead();
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'BRAKE HOSE', unitPriceFils: 7000 });
+    let told = 0;
+    const stop = watchSeen(o.id, () => told++);
+    await loadRowBundles([(await db.orders.get(o.id))!], startRead());
+    const now = seenBundle(o.id)!;
+    expect(now.items.map((i) => i.titleEn)).toContain('BRAKE HOSE');
+    expect(now.customer).toBe(whole.customer);
+    // (its journal — with its own read)
+    expect(now.events).toBe(whole.events);
+    expect(told).toBe(1);
+    // The same rows again: nothing changed, nobody told.
+    await loadRowBundles([(await db.orders.get(o.id))!], startRead());
+    expect(seenBundle(o.id)).toBe(now);
+    expect(told).toBe(1);
+    // A list that began before the job's own newer read: left as that read has it.
+    const newer = (await loadOrderBundle(o.id))!;
+    await loadRowBundles([{ ...o, complaint: 'OLD WORDS' }], before);
+    expect(seenBundle(o.id)).toBe(newer);
+    stop();
   });
 
   it('a job gone: nothing kept, the screen told', async () => {

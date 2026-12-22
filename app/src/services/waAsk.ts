@@ -5,6 +5,7 @@ import { askedFor, askedOnJob, notAskedYet, type AskOutState } from '../domain/a
 import { turnAt, type AskTurns } from '../domain/askTurns';
 import { settleTurns } from './askTurns';
 import { db, uid, whereAnyOf } from '../db/db';
+import { wholeTable } from './tableCache';
 import { nowIso } from '../domain/dates';
 import { itemTitle, lineName } from '../domain/items';
 import { withMarkup } from '../domain/money';
@@ -269,7 +270,7 @@ async function handPhones(orders: Order[]): Promise<Map<string, string>> {
   if (!orders.length) return out;
   const needs = await whereAnyOf(db.items, 'orderId', orders.map((o) => o.id)).then((items) => items.some((i) => i.kind === 'part' && (!i.procurementStatus || i.procurementStatus === 'needed') && !i.customerSupplied));
   if (!needs) return out;
-  for (const s of await db.suppliers.toArray()) {
+  for (const s of await wholeTable(db.suppliers)) {
     if (s.archivedAt) continue;
     for (const p of [waDigits(s.whatsapp), waDigits(s.phone)]) if (p && !out.has(p)) out.set(p, s.id);
   }

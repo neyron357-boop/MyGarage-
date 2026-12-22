@@ -72,6 +72,8 @@ export const ZamFace = memo(function ZamFace({
   const poked = useRef<() => void>(() => undefined);
   const mouth = useRef<SVGRectElement>(null);
   const was = useRef<ZamMood>();
+  /** Its last breath: in or out, and when. */
+  const breath = useRef({ up: false, at: 0 });
   const screen = useScreen();
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const stage = size >= STAGE;
@@ -201,15 +203,17 @@ export const ZamFace = memo(function ZamFace({
     }
 
     // a big face breathes; asleep — slower, with a «z» now and then
-    let up = false;
+    const every = mood === 'sleep' ? 2600 : 1800;
     const breathe = () => {
       if (seen()) {
-        up = !up;
-        float.style.transform = `translate(0px, ${up ? -0.7 : 0.5}px)`;
+        const b = (breath.current = { up: !breath.current.up, at: performance.now() });
+        float.style.transform = `translate(0px, ${b.up ? -0.7 : 0.5}px)`;
       }
-      later(breathe, mood === 'sleep' ? 2600 : 1800);
+      later(breathe, every);
     };
-    breathe();
+    // (its first breath once its screen is there: asked at once whether it is seen, the browser laid the new screen out twice — v1.108;
+    // it goes on through a change of mood or of talking — begun anew at each, it stood with its breath held while it spoke)
+    later(breathe, breath.current.at ? Math.max(60, breath.current.at + every - performance.now()) : 500);
     const snore = () => {
       if (seen() && z && now().shut === 'sleep') {
         zamSound('snore', { chatter: 'stage' });

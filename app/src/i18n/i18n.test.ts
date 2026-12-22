@@ -32,6 +32,11 @@ describe('translations', () => {
     const missing = [...used].filter((k) => !ruKeys.has(k) && !ruKeys.has(`${k}_one`));
     expect(missing).toEqual([]);
   });
+  it('no empty groups', () => {
+    // v1.108 (№118): «buy.kind.aftermarket» stood on the screen — a clean-up had taken every word out of a group that the code reads by a name made up as it goes
+    const empty = (o: object, at = ''): string[] => Object.entries(o).flatMap(([k, v]) => (typeof v === 'object' && v !== null ? (Object.keys(v).length ? empty(v, `${at}${k}.`) : [`${at}${k}`]) : []));
+    expect([...empty(ru), ...empty(en)]).toEqual([]);
+  });
   it('no empty strings', () => {
     const empty = keys(en).filter((k) => !k.split('.').reduce<unknown>((o, p) => (o as Record<string, unknown>)[p], en));
     expect(empty).toEqual([]);

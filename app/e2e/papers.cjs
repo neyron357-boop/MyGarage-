@@ -289,14 +289,17 @@ const READS = {
   await page.keyboard.press('Escape');
   await settle(600);
   // v1.62: the suggestions — names only (a tap adds the line without a price; the history's prices are in «+ Цена»)
-  await top('[data-add-line]').click();
+  await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').click();
   await settle(600);
   await page.keyboard.type('brake');
   await page.locator('.qa-row:not(.qa-new)').first().waitFor({ timeout: 8000 });
   check((await page.locator('.qa-row .qa-bought, .qa-row .qa-price').count()) === 0, 'the suggestions: names only, no prices (v1.62)');
   await shot('phone-09c-suggestion-bought');
-  await page.keyboard.press('Escape');
-  await settle(500);
+  // (what is typed goes first, then the sheet — v1.95)
+  for (let k = 0; k < 3 && (await page.locator('.mantine-Modal-content').count()); k++) {
+    await page.keyboard.press('Escape');
+    await settle(500);
+  }
   // «Поставщики»: the one who sold it for this model picked at once, «Брали … для Hiace · 175».
   await top('button.add-extra[aria-label="Поставщики"]').click();
   const noorRow = page.locator('.ask-row[data-ask-supplier]', { hasText: 'Al Noor' }).first();

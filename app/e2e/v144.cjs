@@ -82,7 +82,7 @@ async function makeJob(page) {
       await settle(1200);
       const job = await makeJob(page);
       await page.goto(BASE + `#/orders/${job.id}`);
-      await top('[data-add-line]').first().waitFor({ timeout: 30000 });
+      await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 30000 });
       await settle(1000);
       const open = async (name) => {
         await top('.list-row').filter({ hasText: name }).first().locator('.body, .title').first().click();

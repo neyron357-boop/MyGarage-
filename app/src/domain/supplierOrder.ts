@@ -1,3 +1,4 @@
+import { addDays, dubaiAt, dubaiDate, dubaiTime, nowIso, shiftDay } from './dates';
 import { detailChips } from './lineDetail';
 import { formatAed } from './money';
 import type { OrderItem, PartOffer } from './types';
@@ -53,11 +54,87 @@ export function supplierOrderText(car: { title: string; vin?: string }, lines: O
   return signed(out.join('\n'), from);
 }
 
+type Buyable = Pick<OrderItem, 'kind' | 'customerSupplied' | 'procurementStatus' | 'approvalState' | 'unconfirmed'>;
+
+/**
+ * A part of the job an order can take (v1.108, the owner's note №118: «сделать так, чтобы можно было выбрать все или несколько
+ * позиций из заказа с ценами, выбрать поставщика и отправить» — before it only those the suppliers had offered): any part — not the
+ * customer's own, not refused or cancelled, not set aside (the archive, the draft, the recommendations).
+ */
+export function orderable(i: Buyable): boolean {
+  return i.kind === 'part' && !i.customerSupplied && !i.unconfirmed && i.approvalState !== 'declined' && i.approvalState !== 'cancelled';
+}
+
+/** Still to be bought: such a part neither ordered nor here. */
+export function toBuy(i: Buyable): boolean {
+  return orderable(i) && (!i.procurementStatus || i.procurementStatus === 'needed');
+}
+
 /** A part the garage still has to buy, with something a supplier offered for it. */
-export function buyable(i: Pick<OrderItem, 'kind' | 'customerSupplied' | 'procurementStatus' | 'approvalState' | 'offers'>): boolean {
-  if (i.kind !== 'part' || i.customerSupplied || i.approvalState === 'declined' || i.approvalState === 'cancelled') return false;
-  if (i.procurementStatus && i.procurementStatus !== 'needed') return false;
-  return (i.offers ?? []).some((o) => !o.na && !!o.supplierId);
+export function buyable(i: Buyable & Pick<OrderItem, 'offers'>): boolean {
+  return toBuy(i) && (i.offers ?? []).some((o) => !o.na && !!o.supplierId);
+}
+
+/**
+ * Taken by itself as the sheet opens: what is still to be bought and the customer agreed to; he is not asked (a company), or has agreed
+ * to nothing yet — all that is still to be bought.
+ */
+export function takenFirst<T extends Buyable>(parts: T[], asked: boolean): (i: T) => boolean {
+  const some = asked && parts.some((i) => toBuy(i) && i.approvalState === 'approved');
+  return (i) => toBuy(i) && (!some || i.approvalState === 'approved');
+}
+
+/** From whom a part is ordered and at what price (for one, without VAT). */
+export interface BuyChoice {
+  supplierId?: string;
+  /** Their offer taken. */
+  offer?: PartOffer;
+  costFils?: number;
+  /** The price is another supplier's (their id): the one it goes to never named it — said in orange, the manager decides. */
+  priceOf?: string;
+}
+
+/**
+ * v1.108 (№118): a part as it would be ordered — as the suppliers offered it (no `to`: the line's own supplier and price first, else
+ * the best offer, else what the line says), or from one supplier picked for all: their own offer if there is one, else the price the
+ * line has (its cost, else the best offer's), with whose price it is. Nothing is made up: no price known — none.
+ */
+export function buyChoice(i: Pick<OrderItem, 'offers' | 'supplierId' | 'costPriceFils'>, to?: string): BuyChoice {
+  if (i.supplierId && (!to || to === i.supplierId)) {
+    // The price the line stands at with them — bargained down, typed, off the history — whatever anyone offered since; none — theirs.
+    const said = (i.offers ?? []).filter((o) => o.supplierId === i.supplierId);
+    const has = said.filter((o) => !o.na);
+    const near = (o: PartOffer) => (i.costPriceFils ? Math.abs((o.costFils ?? 0) - i.costPriceFils) : o.costFils || Infinity);
+    const offer = [...has].sort((a, b) => near(a) - near(b))[0];
+    // (they said «not available» and offered nothing else — the others' offers, unless they are picked for all)
+    if (to || offer || !said.length) return { supplierId: i.supplierId, ...(offer ? { offer } : {}), costFils: i.costPriceFils || offer?.costFils || undefined };
+  }
+  const best = bestOffer(i);
+  if (!to) {
+    if (best) return { supplierId: best.supplierId, offer: best, costFils: best.costFils || undefined };
+    return { supplierId: i.supplierId, costFils: i.costPriceFils || undefined };
+  }
+  const own = bestOffer({ ...i, offers: (i.offers ?? []).filter((o) => o.supplierId === to) });
+  if (own) return { supplierId: to, offer: own, costFils: own.costFils || undefined };
+  const costFils = i.costPriceFils || best?.costFils || undefined;
+  const priceOf = i.costPriceFils ? i.supplierId : best?.supplierId;
+  return { supplierId: to, costFils, ...(costFils && priceOf && priceOf !== to ? { priceOf } : {}) };
+}
+
+export type CollectWhen = 'soon' | 'evening' | 'morning' | 'deliver';
+
+/** When the parts can be collected, as of now in Dubai: «today at 17:00» only while there is time for it. */
+export function collectWhens(now: string = nowIso()): CollectWhen[] {
+  return dubaiTime(now) < '16:30' ? ['soon', 'evening', 'morning', 'deliver'] : ['soon', 'morning', 'deliver'];
+}
+
+/** The time said to the supplier (English) and the moment the parts are expected. */
+export function collectOf(w: CollectWhen, now: string = nowIso()): Collect & { expectedAt?: string } {
+  const today = dubaiDate(now);
+  if (w === 'deliver') return { by: 'deliver' };
+  if (w === 'soon') return { by: 'pickup', at: 'within the hour', expectedAt: addDays(now, 1 / 24) };
+  if (w === 'evening') return { by: 'pickup', at: 'today at 17:00', expectedAt: dubaiAt(today, 17) };
+  return { by: 'pickup', at: 'tomorrow at 9:00', expectedAt: dubaiAt(shiftDay(today, 1), 9) };
 }
 
 /** The offer picked at first: the one already on the line (its supplier and cost), else the cheapest priced, else the first. */

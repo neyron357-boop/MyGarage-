@@ -1,4 +1,4 @@
-import { Box, Button, Group, SimpleGrid, Text, ThemeIcon, UnstyledButton } from '@mantine/core';
+import { Box, Button, Group, Text, ThemeIcon, UnstyledButton } from '@mantine/core';
 import { IconArrowDownLeft, IconArrowUpRight, IconExternalLink, IconReceipt } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +12,7 @@ import { EmptyState, Kpi, List, ListRow, MediaImage, Money } from '../../ui/comp
 import { useScreenLiveQuery } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
 import { PaperViewer } from '../../ui/PaperImage';
+import { SimpleGrid } from '../../ui/SimpleGrid';
 import { afterViewer } from '../money/InvoiceSearch';
 import { EntryDetails, useCategoryLabel } from '../money/LedgerTab';
 import { useOpenedEntry, type OpenedEntry } from '../money/LinkedMoney';

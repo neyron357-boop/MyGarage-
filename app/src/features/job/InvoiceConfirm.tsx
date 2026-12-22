@@ -5,6 +5,7 @@ import { dubaiDate } from '../../domain/dates';
 import { amendingInvoice, chooseInvoiceType } from '../../domain/invoice';
 import { isAwaitingClient, itemAmounts, itemTitle } from '../../domain/items';
 import { jobDay } from '../../domain/jobDay';
+import { isApart } from '../../domain/lineGroups';
 import { extraTwins, lineTwins } from '../../domain/lineTwins';
 import { LineCheckList, useLineCheck } from './LineCheck';
 import { formatAed } from '../../domain/money';
@@ -54,7 +55,8 @@ export function InvoiceConfirmBody({ b, day, onDay, agreeing, onAddTrn }: {
   // v1.107: the invoice open for changes is saved, not a new one made — what it said before beside what it will.
   const was = amendingInvoice(b.invoices);
   const { live, lines: invoiceLinesShown, sum } = invoiceToBe(b);
-  const unconfirmed = jobLines(b.items).filter((i) => i.kind !== 'discount' && isUnconfirmed(i));
+  // (Not those archived in the recommendations or the manager's draft: brought back, they are out of the invoice all the same.)
+  const unconfirmed = jobLines(b.items).filter((i) => i.kind !== 'discount' && isUnconfirmed(i) && !isApart(b.order, i.group));
   // What «Готово» agrees in person on the way (v0.99, audit С16).
   const toAgree = live.filter((i) => i.kind !== 'discount' && isToSend(i)).length;
   // Lines at 0 AED going into the invoice (the audit of 30/11, В1): a warranty line may be free, a part agreed before its

@@ -45,6 +45,24 @@ export function adviceLines(order: Pick<Order, 'lineGroups'>, items: OrderItem[]
   return items.filter((i) => i.group === g.id && i.kind !== 'discount' && i.approvalState === 'draft').sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.createdAt.localeCompare(b.createdAt));
 }
 
+/** v1.108 (№122): the manager's own draft — a group of the job that nobody else ever sees. At most one a job, after the work's tabs. */
+export const isDraftGroup = (order: Pick<Order, 'lineGroups'>, id: string | undefined): boolean => !!id && !!order.lineGroups?.some((g) => g.id === id && g.draft);
+export const draftGroup = (order: Pick<Order, 'lineGroups'>): LineGroup | undefined => order.lineGroups?.find((g) => g.draft);
+/** A group of the job's work — neither its recommendations nor the draft. */
+export const isWork = (g: Pick<LineGroup, 'advice' | 'draft'>): boolean => !g.advice && !g.draft;
+/** A group apart from the job's work (the recommendations, the draft): its lines are always drafts aside, out of every total. */
+export const isApart = (order: Pick<Order, 'lineGroups'>, id: string | undefined): boolean => !!id && !!order.lineGroups?.some((g) => g.id === id && !isWork(g));
+/** The draft's lines (its archive not), in the job's order. */
+export function draftLines(order: Pick<Order, 'lineGroups'>, items: OrderItem[]): OrderItem[] {
+  const g = draftGroup(order);
+  if (!g) return [];
+  return items.filter((i) => i.group === g.id && i.kind !== 'discount' && i.approvalState === 'draft' && i.unconfirmed !== true).sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.createdAt.localeCompare(b.createdAt));
+}
+/** A line of the draft (v1.108): its name goes nowhere — not on a round video's title either. */
+export const inDraft = (order: Pick<Order, 'lineGroups'>, items: readonly OrderItem[], lineId: string | undefined): boolean => !!lineId && !!draftGroup(order) && isDraftGroup(order, items.find((i) => i.id === lineId)?.group);
+/** A job's lines without the draft's: what any list that can leave the garage is made of. */
+export const notDraft = (order: Pick<Order, 'lineGroups'>, items: OrderItem[]): OrderItem[] => (draftGroup(order) ? items.filter((i) => !isDraftGroup(order, i.group)) : items);
+
 /** Two groups or more: the job's lines are in groups, a tab each. */
 export const hasGroups = (order: Pick<Order, 'lineGroups'>): boolean => groupsOf(order).length > 1;
 
@@ -58,7 +76,7 @@ export const hasGroups = (order: Pick<Order, 'lineGroups'>): boolean => groupsOf
  * name typed on the only tab wrote the groups without saying what they are).
  */
 export const groupsChoice = (order: Pick<Order, 'lineGroups' | 'groupsAre'>): boolean =>
-  order.groupsAre === 'choice' ? !!order.lineGroups?.length : order.groupsAre !== 'parts' && (order.lineGroups?.filter((g) => !g.advice).length ?? 0) > 1;
+  order.groupsAre === 'choice' ? !!order.lineGroups?.length : order.groupsAre !== 'parts' && (order.lineGroups?.filter(isWork).length ?? 0) > 1;
 /** The groups are the job's parts (v1.56): every one counts — additions to the work, one invoice, one total. */
 export const groupsParts = (order: Pick<Order, 'lineGroups' | 'groupsAre'>): boolean => !groupsChoice(order);
 
@@ -70,16 +88,17 @@ export function groupOf(i: Pick<OrderItem, 'group'>, groups: LineGroup[]): strin
 /** The group that is the job's: its lines count. */
 export function chosenGroup(order: Pick<Order, 'lineGroups' | 'groupOn'>): string {
   const groups = groupsOf(order);
-  return order.groupOn && groups.some((g) => g.id === order.groupOn && !g.advice) ? order.groupOn : (groups.find((g) => !g.advice) ?? groups[0]).id;
+  return order.groupOn && groups.some((g) => g.id === order.groupOn && isWork(g)) ? order.groupOn : (groups.find(isWork) ?? groups[0]).id;
 }
 
 /**
  * Its name as said: typed, else «Группа 2» / «Group 2» (the first — «Основные работы» always, v1.93); the job's parts (v1.56) — «Основные работы», «Дополнение», «Дополнение 2» /
  * «Main works», «Additional works», «Additional works 2».
  */
-export function groupName(g: Pick<LineGroup, 'name' | 'advice'>, n: number, lang: Lang, parts = false): string {
+export function groupName(g: Pick<LineGroup, 'name' | 'advice' | 'draft'>, n: number, lang: Lang, parts = false): string {
   if (g.name.trim()) return g.name.trim();
   if (g.advice) return lang === 'ru' ? 'Рекомендации' : 'Recommendations';
+  if (g.draft) return lang === 'ru' ? 'Черновик' : 'Draft';
   // The first is the job's main work whatever the others are (v1.93: never «Группа 1» — the owner saw it rename itself).
   if (n <= 1) return lang === 'ru' ? 'Основные работы' : 'Main works';
   if (!parts) return lang === 'ru' ? `Группа ${n}` : `Group ${n}`;
@@ -105,8 +124,8 @@ export function groupLines(order: Pick<Order, 'lineGroups'>, items: OrderItem[],
  * «?»), the job's discount on them (`optionItems`: a percentage of them; an amount as given, never more than they are).
  */
 export function groupQuote(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groupsAre'>, items: OrderItem[], id: string): OrderItem[] {
-  // The recommendations (v1.63) are no quote: out of every total.
-  if (isAdvice(order, id)) return [];
+  // The recommendations (v1.63) and the draft (v1.108) are no quote: out of every total.
+  if (isApart(order, id)) return [];
   if (groupsParts(order)) {
     // The job's parts (v1.56): the group's lines that count, the job's discount on them.
     if (!hasGroups(order)) return liveLines(items);
@@ -135,8 +154,8 @@ export function newLinePlace(order: Pick<Order, 'lineGroups' | 'groupOn' | 'grou
   const groups = groupsOf(order);
   const on = chosenGroup(order);
   const group = wanted && groups.some((g) => g.id === wanted) ? wanted : on;
-  // The recommendations (v1.63): aside, always.
-  if (isAdvice(order, group)) return { group, unconfirmed: 'group' };
+  // The recommendations (v1.63), the draft (v1.108): aside, always.
+  if (isApart(order, group)) return { group, unconfirmed: 'group' };
   // The job's parts (v1.56): wherever it goes, it counts.
   return group === on || groupsParts(order) ? { group } : { group, unconfirmed: 'group' };
 }
@@ -145,18 +164,18 @@ export function newLinePlace(order: Pick<Order, 'lineGroups' | 'groupOn' | 'grou
  * A line that can go to another group: a draft (a line the customer was told of stays where he saw it — a copy can go). The groups
  * are additions (v1.101, the owner's note №100): any line the job counts — told of, agreed, done — goes with the customer's word on it:
  * every group counts, only its section changes (job №546: «RTA PASSING», agreed, could not be moved, was copied and invoiced twice).
- * Not into the recommendations or out of them (those are aside — a draft only), not after the invoice (the service checks).
+ * Not into the recommendations or the draft, nor out of them (those are aside — a draft only), not after the invoice (the service checks).
  */
 export const movable = (i: OrderItem, order?: Pick<Order, 'lineGroups' | 'groupsAre'>, to?: string): boolean =>
   i.kind !== 'discount' &&
   (i.approvalState === 'draft' ||
-    (!!order && groupsParts(order) && (i.approvalState === 'pending' || i.approvalState === 'approved') && !isAdvice(order, i.group) && !(to && isAdvice(order, to))));
+    (!!order && groupsParts(order) && (i.approvalState === 'pending' || i.approvalState === 'approved') && !isApart(order, i.group) && !(to && isApart(order, to))));
 /** A line that can be copied into another group: one the job lists (as a draft there). */
 export const copyable = (i: OrderItem): boolean => optionable(i);
 
 /** A line moved to a group: aside unless it is the job's; the person's own «?» stays. */
 export function movedTo(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groupsAre'>, i: Pick<OrderItem, 'unconfirmed'>, to: string): Pick<OrderItem, 'group' | 'unconfirmed'> {
-  if (isAdvice(order, to)) return { group: to, unconfirmed: i.unconfirmed === true ? true : 'group' };
+  if (isApart(order, to)) return { group: to, unconfirmed: i.unconfirmed === true ? true : 'group' };
   return { group: to, unconfirmed: i.unconfirmed === true ? true : to === chosenGroup(order) || groupsParts(order) ? undefined : 'group' };
 }
 
@@ -170,13 +189,25 @@ export function asideFixes(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groups
   const parts = groupsParts(order);
   const out: { id: string; unconfirmed: 'group' | undefined }[] = [];
   for (const i of items) {
-    // The job's parts (v1.56): no group is aside — but the recommendations (v1.63).
+    // The job's parts (v1.56): no group is aside — but the recommendations (v1.63) and the draft (v1.108).
     const g = groupOf(i, groups);
-    const mine = i.kind === 'discount' || (!isAdvice(order, g) && (parts || g === on));
+    const mine = i.kind === 'discount' || (!isApart(order, g) && (parts || g === on));
     if (mine && i.unconfirmed === 'group') out.push({ id: i.id, unconfirmed: undefined });
     else if (!mine && i.approvalState === 'draft' && !i.unconfirmed) out.push({ id: i.id, unconfirmed: 'group' });
   }
   return out;
+}
+
+/**
+ * The lines with the flags as the rule says (`asideFixes`), written or not yet: a device still on an older version does not know the
+ * draft (v1.108) and counts its lines after any change made there — here they stay out of every total, quote and invoice all the same.
+ */
+export function flagged(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groupsAre'>, items: OrderItem[]): OrderItem[] {
+  if (!order.lineGroups?.length) return items;
+  const fixes = asideFixes(order, items);
+  if (!fixes.length) return items;
+  const by = new Map(fixes.map((f) => [f.id, f.unconfirmed]));
+  return items.map((i) => (by.has(i.id) ? { ...i, unconfirmed: by.get(i.id) } : i));
 }
 
 /**
@@ -201,7 +232,7 @@ export function groupsToSend(order: Pick<Order, 'lineGroups' | 'groupOn' | 'grou
   if (groupsParts(order)) return [];
   const out = groupsOf(order)
     .map((g, k) => ({ id: g.id, name: groupName(g, k + 1, lang), items: groupQuote(order, items, g.id) }))
-    .filter((g) => !isAdvice(order, g.id))
+    .filter((g) => !isApart(order, g.id))
     .filter((g) => g.items.some((i) => i.kind !== 'discount'));
   return out.length >= 2 ? out : [];
 }
@@ -229,9 +260,9 @@ export function linesByGroup(order: Pick<Order, 'lineGroups' | 'groupOn'>, items
   if (!hasGroups(order)) return [items];
   const groups = groupsOf(order);
   const on = chosenGroup(order);
-  // The recommendations (v1.63): no labour charge of their own, none named by them.
+  // The recommendations (v1.63) and the draft (v1.108): no labour charge of their own, none named by them.
   return groups.map((g) =>
-    g.advice
+    !isWork(g)
       ? []
       : items
           .filter((i) => i.kind !== 'discount' && groupOf(i, groups) === g.id)

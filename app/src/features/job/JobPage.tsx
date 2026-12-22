@@ -2,6 +2,9 @@ import { ActionIcon, Box, Button, Group, Kbd, Modal, Stack, Text, Textarea, Unst
 import { builtIn } from '../../domain/vin';
 import { AiLineWork, AiMark } from '../ai/Ai';
 import { CarCheckPill } from '../ai/CarCheck';
+import { ActionTiles, JobActionsSheet, type Tile } from './JobActions';
+import { CarTab, MechanicChip, useCarLook } from './CarTab';
+import { JobHead } from './JobHead';
 import { IconArchive,
   IconStack2,
   IconX,
@@ -57,10 +60,12 @@ import { IconArchive,
   IconSteeringWheel,
   IconTrash,
   IconArrowBackUp,
+  IconArrowRight,
   IconEye,
   IconUser,
   IconUserDollar,
   IconUserPlus,
+  IconShare2,
   IconTruck,
   IconShoppingCart,
   IconTruckDelivery,
@@ -107,7 +112,7 @@ import { onAnswerMoved } from '../../services/waAsk';
 import { NotGoneRows } from '../whatsapp/NotGone';
 import { undoLeave } from '../../services/flow';
 import { amendInvoice, answerLines, approveAll, carArrived, dropLine, editInvoice, leaveOnDebt, lineDone, phaseOf, statusOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack } from '../../services/flow';
-import { invoiceSend, optionsMessage, partNamesText, quoteReminder, reportText, whatsappUrl } from '../../services/messages';
+import { chatGreeting, invoiceSend, optionsMessage, partNamesText, quoteReminder, reportText, whatsappUrl } from '../../services/messages';
 import { waReady } from '../../services/whatsapp';
 import { useWaSel } from '../../ui/waSel';
 import { useOpenChat } from '../whatsapp/openChat';
@@ -118,7 +123,7 @@ import { copyText } from '../../ui/clipboard';
 import { quickInvoice } from '../../services/money';
 import { bundleAmountDue, changeStage, toggleMechanic, updateOrder, type OrderBundle } from '../../services/orders';
 import { setProcurement } from '../../services/parts';
-import { ConfirmModal, EmptyState, List, ListRow, Money, MoneyInput, PageHeader, PageSkeleton, PersonAvatar, PlateText, ScrollTabs, StickyBar, undoToast } from '../../ui/components';
+import { ConfirmModal, EmptyState, List, ListRow, Money, MoneyInput, PageHeader, PageSkeleton, PlateText, ScrollTabs, StickyBar, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { celebrate } from '../../ui/motion';
 import { useLongPress } from '../../ui/longPress';
@@ -135,7 +140,7 @@ import { Fold } from '../../ui/Fold';
 import { openTwin, useTwin } from '../../ui/deskTwin';
 import { useDeskTab } from '../../ui/deskTabs';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
-import { useJobQuick, type JobQuick } from '../../ui/jobQuick';
+import { useJobQuick, type JobPlus, type JobQuick } from '../../ui/jobQuick';
 import { LazySheet, SheetFor } from '../../ui/lazy';
 import { holdKeyboard } from '../../ui/keyboard';
 import { SupplierReturnSheet } from './SupplierReturn';
@@ -149,17 +154,17 @@ import { ComplaintAi } from './ComplaintAi';
 import { offLabel } from './LineOff';
 import { SupplierAskSheet } from './SupplierAsk';
 import { BuySheet } from './BuySheet';
-import { buyable } from '../../domain/supplierOrder';
+import { toBuy } from '../../domain/supplierOrder';
 import { PriceSheet } from './PriceSheet';
 import { setJobQuiet } from '../../services/notify';
 import { onNewsHere, seeNewsOf } from '../../services/news';
 import { ReminderSheet } from '../notify/ReminderSheet';
 import { OwnerCheckSheet } from './OwnerCheck';
 import { QuoteOptionsSheet } from './QuoteOptions';
-import { GroupAddSheet, GroupMoveSheet, GroupSheet, GroupTabs } from './LineGroups';
-import { chosenGroup, groupGross, groupOf, groupsAwaiting, groupsChoice, groupsOf, groupsToSend, groupTitle, isAdvice, switchOf, unpricedIn } from '../../domain/lineGroups';
+import { draftGross, GroupAddSheet, GroupMoveSheet, GroupSheet, GroupTabs } from './LineGroups';
+import { chosenGroup, groupGross, groupOf, groupsAwaiting, groupsChoice, groupsOf, groupsToSend, groupTitle, isAdvice, isDraftGroup, isWork, switchOf, unpricedIn } from '../../domain/lineGroups';
 import { lineTwins } from '../../domain/lineTwins';
-import { addLineGroup, chooseLineGroup, markGroupsSent, removeLineGroup, restoreLineGroup, setGroupsAre } from '../../services/lineGroups';
+import { addLineGroup, chooseLineGroup, draftBack, draftToJob, markGroupsSent, removeLineGroup, restoreLineGroup, setGroupsAre } from '../../services/lineGroups';
 import { quotationGroupsPdf } from '../../services/documents';
 import { PartThumb } from './PartThumb';
 import { PartsBatchSheet } from './PartsBatch';
@@ -215,7 +220,7 @@ import { MechanicRow } from './MechanicFound';
 import { PaymentShotRow } from './PaymentShot';
 import { AutopilotRow } from './Autopilot';
 import { AskTurnsRow } from './AskTurns';
-import { ShareJobButton } from './ShareJob';
+import { ShareJobButton, useShareJob } from './ShareJob';
 import { ClientView } from './ClientView';
 import { lockForClient, useClientLock } from '../../ui/clientLock';
 import { orderLocked } from '../../domain/orderLock';
@@ -266,40 +271,6 @@ function LineMark({ item, ask }: { item: OrderItem; ask: boolean }) {
   );
 }
 
-interface Tile {
-  key: string;
-  icon: Icon;
-  color?: string;
-  onClick: () => void;
-}
-
-/** Each tile of "…" in its own colour (like app icons): found by colour, not read. Red and orange stay with the tiles that warn. */
-const TILE_COLOR: Record<string, string> = {
-  customer: 'blue',
-  whatsapp: 'green',
-  toWork: 'green',
-  toClient: 'teal',
-  car: 'indigo',
-  driver: 'violet',
-  docs: 'yellow',
-  scanner: 'cyan',
-  diag: 'red',
-  due: 'yellow',
-  day: 'indigo',
-  remind: 'cobalt',
-  invoice: 'grape',
-  quote: 'grape',
-  select: 'teal',
-  amend: 'grape',
-  owner: 'green',
-};
-
-
-
-/**
- * Under the job's lines: work, a part, a service as tiles — the symbol on its colour, the word under it, as the
- * "…" tiles — then the extras (the discount, the copy, a change after the invoice) as narrow tiles beside them.
- */
 /**
  * The garage's own stock has this part (v1.24, the owner: «чтобы система показывала, если подходящий заказ будет и ему нужны такие
  * же детали, которые у нас уже есть, чтобы не заказывать»): under the line, before the history's prices — the part on the shelf, for
@@ -367,10 +338,17 @@ function LineMeta({ parts }: { parts: ReactNode[] }) {
   );
 }
 
+/**
+ * Under the job's lines: «Добавить позицию» (a PC; on a phone it is «＋» — v1.108, the owner's note №117) and, as narrow tiles, what
+ * is done with the lines at once — the discount, the suppliers, the order, the owner.
+ */
 function AddBar({ onAdd, flush, children }: { onAdd: (kind: QuickKind) => void; flush?: boolean; children?: ReactNode }) {
   const { t } = useTranslation();
   const desk = useDesk();
   const extras = Children.toArray(children).filter(Boolean).length;
+  // v1.108 (№117: «по одному нажатию на плюс — добавить позиции; ту кнопку, которая раньше добавляла, убрать»): a phone's «＋»
+  // adds a line — here only the extras.
+  if (!desk) return extras ? <div className="add-row add-extras">{children}</div> : null;
   // v0.91.7 (the owner: «оставить одну сплошную кнопку с автоопределением типа позиции… добавляю вперемешку запчасть, труд
   // или услугу»): one wide tile — the kind of each line is found as it is typed (QuickAdd.tsx, «Авто»).
   const one = (
@@ -379,23 +357,11 @@ function AddBar({ onAdd, flush, children }: { onAdd: (kind: QuickKind) => void; 
         <IconPlus size={19} stroke={2.4} aria-hidden />
       </span>
       <span>{t('job.addLine')}</span>
-      {desk && (
-        <Kbd className="add-kbd" aria-hidden>
-          1
-        </Kbd>
-      )}
+      <Kbd className="add-kbd" aria-hidden>
+        1
+      </Kbd>
     </button>
   );
-  // A phone: the extras in a row of their own under it (their words fit there).
-  if (!desk && extras)
-    return (
-      <>
-        <div className="add-row add-one-row" data-flush={flush || undefined}>
-          {one}
-        </div>
-        <div className="add-row add-extras">{children}</div>
-      </>
-    );
   return (
     <div className="add-row" data-flush={flush || undefined}>
       {one}
@@ -414,33 +380,6 @@ function AddExtra({ icon: I, label, word, onClick }: { icon: Icon; label: string
       <I size={21} stroke={1.9} aria-hidden />
       <span className="add-extra-word">{word}</span>
     </button>
-  );
-}
-
-/** The tiles of "…": one tap, one word each — in its sheet, and on a PC beside the job (v0.41). */
-function ActionTiles({ tiles, onPick }: { tiles: Tile[]; onPick?: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <div className="action-tiles">
-      {tiles.map((x) => (
-        <button
-          key={x.key}
-          type="button"
-          className="action-tile"
-          // (v1.20.6: on a PC the symbols are the text's colour, the tile's own only where it warns — desk.css)
-          data-tone={x.color ?? TILE_COLOR[x.key] ?? 'cobalt'}
-          onClick={() => {
-            onPick?.();
-            x.onClick();
-          }}
-        >
-          <span className="tile-icon" style={{ '--c': `var(--mantine-color-${x.color ?? TILE_COLOR[x.key] ?? 'cobalt'}-6)` } as React.CSSProperties}>
-            <x.icon size={23} stroke={1.9} aria-hidden />
-          </span>
-          <span>{t(`job.more.${x.key}`)}</span>
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -469,17 +408,6 @@ function DeskTiles({ tiles }: { tiles: Tile[] }) {
         </>
       )}
     </>
-  );
-}
-
-/** Everything else that can happen to a job, as a grid of tiles: one tap, one word each. */
-function MoreSheet({ opened, onClose, tiles }: { opened: boolean; onClose: () => void; tiles: Tile[] }) {
-  const { t } = useTranslation();
-  return (
-    // «Действия» (Л19: «Ещё» was the tab, this sheet and the customer's fold at once).
-    <Modal opened={opened} onClose={onClose} title={t('job.actionsTitle')}>
-      <ActionTiles tiles={tiles} onPick={onClose} />
-    </Modal>
   );
 }
 
@@ -525,22 +453,6 @@ function ComplaintSheet({ b, opened, onClose }: { b: OrderBundle; opened: boolea
 }
 
 /** A line row that a long press starts picking from (like the iPhone's lists): the press is not also a tap. */
-/**
- * A mechanic's chip on the job's card: a tap puts them on the job or takes them off; a hold (a right click on a
- * PC) opens the task for the job's mechanics — in English, with the lines' photos, to share or copy (v0.21: it was
- * "…" → "Mechanic", which read like a picker of the mechanics the chips already are).
- */
-function MechanicChip({ name, on, onToggle, onTask }: { name: string; on: boolean; onToggle: () => void; onTask: () => void }) {
-  const press = useLongPress(onTask);
-  return (
-    <button type="button" className="chip mechanic-chip" data-active={on} aria-pressed={on} {...press.handlers} onClick={() => !press.consumeClick() && onToggle()}>
-      {/* A person, not a paper (v0.57): the initials as the contacts show them — grey while off the job. */}
-      <PersonAvatar name={name} size={24} muted={!on} />
-      {name}
-    </button>
-  );
-}
-
 function PickRow({ onLong, onMenu, onClick, ...row }: Parameters<typeof ListRow>[0] & { onLong?: () => void; /** A PC's right click (v1.70, PC audit З5): the line's menu where the mouse is — not «Выбрать» at once. */ onMenu?: (at: { x: number; y: number }) => void }) {
   const press = useLongPress(() => onLong?.());
   const handlers = onLong && onMenu ? { ...press.handlers, onContextMenu: (e: React.MouseEvent) => (e.preventDefault(), onMenu({ x: e.clientX, y: e.clientY })) } : onLong ? press.handlers : undefined;
@@ -831,6 +743,8 @@ function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: Order
  */
 // v1.100 (note #96): «Расходы» — the car's money by visit, its receipts and invoices (features/job/JobMoney.tsx), right of «История».
 const JOB_TABS = ['main', 'notes', 'expenses'] as const;
+/** A phone's (v1.108, note №119): the car and its customer on a tab of their own; a PC has them beside the lines. */
+const JOB_TABS_PHONE = ['main', 'car', 'notes', 'expenses'] as const;
 
 /**
  * The job, on one screen: who and what, the lines (work and parts) with what the customer said to
@@ -1337,8 +1251,9 @@ export function JobPage() {
   const b = useOrderBundle(id);
   // v1.106 (the owner's note №105): the job's lines looked at — the rules at once, the garage's AI once they stand still.
   const check = useLineCheck(b ?? undefined);
-  // «＋» on this screen is this job's own actions (v0.85, ui/jobQuick.ts): set below, read when «＋» is touched.
-  const quickActs = useRef<() => JobQuick[]>(() => []);
+  // «＋» on this screen is this job's own (v0.85, ui/jobQuick.ts): a tap adds a line, held — what goes to whom; set below, read
+  // when «＋» is touched.
+  const quickActs = useRef<() => JobPlus>(() => ({ list: [], wait: true }));
   useJobQuick(quickActs);
   const screen = useScreen();
   // Opened (v0.81): the board puts it on top — remembered on this device only, nothing of the job is written.
@@ -1352,12 +1267,13 @@ export function JobPage() {
   }, [id, screen]);
   // The garage's WhatsApp is linked (v0.78): the customer's chat — «＋» → «Чат» (a PC: the «…» tile), opened in «WhatsApp».
   const waLinked = useWaSel(waReady);
-  const tabs = JOB_TABS;
+  const phone = usePhone();
+  const tabs = phone ? JOB_TABS_PHONE : JOB_TABS;
   // The tabs — the job, its notes (a chat with oneself); the address keeps which, without a step in the history (and keeps
   // the rest of itself: a job beside it on a PC, v0.80).
   const [params, setParams] = useSearchParams();
   const asked = params.get('tab');
-  const tab = asked === 'notes' || asked === 'expenses' ? asked : 'main';
+  const tab = asked === 'notes' || asked === 'expenses' || (asked === 'car' && phone) ? asked : 'main';
   // v1.45 (#40): the group of lines open on the job's tab — in the address too, without a step in the history; none — the job's own.
   const askedGroup = params.get('group');
   const pickGroup = (g: string) =>
@@ -1370,7 +1286,8 @@ export function JobPage() {
       { replace: true },
     );
   const openCustomerChat = useOpenChat();
-  const openChat = () => b && openCustomerChat(b.customer.whatsapp || b.customer.phone);
+  // v1.108 (note №116): a greeting waits in the message field — their name, who writes, about which car.
+  const openChat = () => b && openCustomerChat(b.customer.whatsapp || b.customer.phone, chatGreeting({ customer: b.customer, vehicle: b.vehicle, order: b.order, garageName: b.settings.name }));
   const pickTab = (v: string) => {
     if (v === tab) return;
     setParams(
@@ -1410,6 +1327,7 @@ export function JobPage() {
   // v1.25: the staff who work on the cars (a washer, a manager are staff, not a job's mechanics) — and whoever is on it.
   const crewIds = b ? mechanicsOf(b.order).join(',') : '';
   const mechanics = useScreenLiveQuery(() => jobCrew(crewIds ? crewIds.split(',') : []), [crewIds]) ?? [];
+  const carLook = useCarLook(b, phone && !!b && !['closed', 'cancelled'].includes(b.order.stage));
   // v1.103: the LAUNCH scanner's sessions linked to this job — the newest first (a tile of «…» opens it).
   const scans = useScreenLiveQuery(() => jobDiags(id ?? ''), [id]);
   const [sheet, setSheet] = useState<{ kind: LineKind; item?: OrderItem } | null>(null);
@@ -1454,6 +1372,8 @@ export function JobPage() {
   const [chooseAsk, setChooseAsk] = useState<string | null>(null);
   const [act, setAct] = useState<OrderItem | null>(null);
   const [more, setMore] = useState(false);
+  // v1.108: a phone shares the job from its actions — the car's photo read as they open (a PC — the round button of its head).
+  const share = useShareJob(b, phone && more);
   const [finish, setFinish] = useState(false);
   // The parts short of their names, before the quote goes (v0.70).
   const [qtyCheck, setQtyCheck] = useState(false);
@@ -1572,8 +1492,6 @@ export function JobPage() {
   // Paid in full: «Выдать» takes the place of «Оплата» — a moment before it can be tapped, so the second tap of habit
   // does not hand the car over (v1.18.2, audit Г7).
   const outFresh = useFreshStep(phase ? phase === 'out' : undefined);
-  // The car's card opened by a tap on its folded row (И1) — for this job, while the screen is open.
-  const [carOpen, setCarOpen] = useState(false);
   // The group whose archive is unfolded under the tabs (v1.72, note #53) — one at a time, folded again on another tab.
   const [archiveAt, setArchiveAt] = useState<string | null>(null);
   // A car without a plate (v1.22): its «Без номера» — a tap, the car's card to put the plate in once it has one.
@@ -1619,7 +1537,9 @@ export function JobPage() {
   const openG = askedGroup && lgGroups.some((g) => g.id === askedGroup) ? askedGroup : lgOn;
   // v1.63: the recommendations' tab — the job's own steps stay (its lines are out of every total, as an option's are).
   const onAdvice = !!b && isAdvice(b.order, openG);
-  const onChosen = !lgChoice || openG === lgOn || onAdvice;
+  // v1.108 (№122): the manager's draft — a tab with nothing of the job's steps, money or sending on it.
+  const onDraft = !!b && isDraftGroup(b.order, openG);
+  const onChosen = !onDraft && (!lgChoice || openG === lgOn || onAdvice);
   const inOpen = (i: OrderItem) => lgGroups.length < 2 || (i.kind === 'discount' ? onChosen : groupOf(i, lgGroups) === openG);
   // (Not the archived lines (v1.72): they are in their archive, not moved among the lines.)
   const sortIds = b ? jobLines(b.items).filter((i) => i.kind !== 'discount' && !isUnconfirmed(i) && inOpen(i)).map((i) => i.id) : [];
@@ -1628,7 +1548,6 @@ export function JobPage() {
   });
   // On a PC (v0.41): the job in two columns; 1 — «Добавить позицию», its kind found (v0.91.7); 2 · 3 · 4 — a part, work, a
   // service by hand.
-  const phone = usePhone();
   const addable = !!b && !!phase && !['closed', 'cancelled', 'booked'].includes(phase) && !activeInvoice(b.invoices) && !orderLocked(b.order);
   useDeskHotkeys(
     [
@@ -1656,7 +1575,7 @@ export function JobPage() {
   const listed = jobLines(b.items).filter(inOpen);
   const multi = lgGroups.length > 1;
   // The job's work in groups (v1.56 sums by group) — the recommendations are none of them (v1.63).
-  const multiWork = lgGroups.filter((g) => !g.advice).length > 1;
+  const multiWork = lgGroups.filter(isWork).length > 1;
   const groupLabel = (id: string) => groupTitle(b.order, id, lang);
   // v1.72 (the owner's note #53: «под вкладками групп архивы для каждой группы отдельно… чтобы переместились в архив и в глаза не
   // попадали»): the lines set aside are not among the lines — in the group's archive under its tabs, folded.
@@ -1691,7 +1610,14 @@ export function JobPage() {
   const sum = sumAmounts(live.map(itemAmounts));
   // A line with no price yet: «+ Цена» on it; one that goes with the quote stops it (an unconfirmed one does not).
   const noPrice = (i: OrderItem) => i.approvalState === 'draft' && !freeLine(i) && itemAmounts(i).gross === 0;
-  const unpriced = lines.filter((i) => isToSend(i) && noPrice(i));
+  // (v1.108: of the whole job, the open tab's first — «Клиенту» sends every group, and a part without a price on another tab went at 0.00)
+  const priceless = live.filter((i) => i.kind !== 'discount' && isToSend(i) && noPrice(i));
+  const unpriced = [...priceless.filter(inOpen), ...priceless.filter((i) => !inOpen(i))];
+  /** Its price — on its own tab. */
+  const toPrice = (i: OrderItem) => {
+    if (!inOpen(i)) pickGroup(groupOf(i, lgGroups));
+    openPrice(i);
+  };
   // «+ Цена» goes on through these (the line-items rework, 18/12): the lines whose price is set there, in their order on the job.
   const priceSeq = lines.filter((i) => i.approvalState === 'draft' && !i.customerSupplied).map((i) => i.id);
   // …and a line's card through these: the lines whose card opens at a tap (a draft's).
@@ -1865,6 +1791,13 @@ export function JobPage() {
     );
   // Who does a line — unless it is the one mechanic of the job (with several on it, each line says whose it is).
   const crew = mechanicsOf(b.order);
+  const onMechanic = (mid: string) =>
+    void run(async () => {
+      const was = crew.includes(mid);
+      await toggleMechanic(oid, mid);
+      // v0.99 (audit З37): taken off by a finger in passing — «Отменить».
+      if (was) undoToast(t('job.mechanicOff', { name: mechanics.find((m) => m.id === mid)?.name ?? '' }), t('common.undo'), () => void toggleMechanic(oid, mid));
+    });
   const whoNote = (i: OrderItem) => (i.employeeId && !(crew.length === 1 && crew[0] === i.employeeId) ? mechanics.find((m) => m.id === i.employeeId)?.name ?? '' : '');
   /** The shelf's parts for a part to find (v1.24) — while the job is open; not while lines are being picked. */
   const stockOf = (i: OrderItem): StockFit[] | undefined => (!picking && open ? inStock?.get(i.id) : undefined);
@@ -2069,8 +2002,10 @@ export function JobPage() {
       haptic('success');
       undoToast(t('job.backToWorkDone'), t('common.undo'), () => void run(() => undoLeave(u)));
     });
+  // v1.108 (notes №116, №119, №123): on a phone what is about the car and the customer is on the «Машина» tab, and what is sent to
+  // whom — in «＋», held: not again among these tiles. A PC, which has neither, keeps them all.
   const tiles: Tile[] = [];
-  tiles.push({ key: 'customer', icon: IconUser, onClick: () => setCustomerOpen(true) });
+  if (!phone) tiles.push({ key: 'customer', icon: IconUser, onClick: () => setCustomerOpen(true) });
   // The customer's WhatsApp chat in the app (v0.78): while the garage's WhatsApp is linked and there is a number. A phone —
   // only «＋» → «Чат» (v0.90, #71); a PC, which has no «＋» of the job, — this tile.
   const waPhone = b.customer.whatsapp || b.customer.phone;
@@ -2079,21 +2014,24 @@ export function JobPage() {
   // Seen before it goes (v0.85): the report opens in «Проверить и отправить».
   const toWork = () => void run(() => sendWorkReport(oid));
   const toClientGroup = () => void run(() => sendClientReport(oid));
-  if (waLinked && waGroups?.work) tiles.push({ key: 'toWork', icon: IconUsersGroup, onClick: toWork });
-  if (waLinked && b.customer.waGroup) tiles.push({ key: 'toClient', icon: IconBuildingCommunity, onClick: toClientGroup });
-  tiles.push({ key: 'car', icon: IconCar, onClick: () => navigate(`/vehicles/${b.vehicle.id}`) });
-  // Who brought the car: a company's job has it on its card too; a private customer's — here only.
-  tiles.push({ key: 'driver', icon: IconSteeringWheel, onClick: () => setDriverOpen(true) });
-  // v1.101 (note №99: «модуль документы клиента… пассинг или страховку»): the customer's documents, this car's first.
-  tiles.push({ key: 'docs', icon: IconFolder, onClick: openDocs });
-  // v1.103: the scanner's diagnostic of this visit — the newest; several — the list of this job's.
-  if (scans?.length) tiles.push({ key: 'diag', icon: IconStethoscope, onClick: () => navigate(`/diagnostics/${scans[0]}`) });
+  if (!phone) {
+    if (waLinked && waGroups?.work) tiles.push({ key: 'toWork', icon: IconUsersGroup, onClick: toWork });
+    if (waLinked && b.customer.waGroup) tiles.push({ key: 'toClient', icon: IconBuildingCommunity, onClick: toClientGroup });
+    tiles.push({ key: 'car', icon: IconCar, onClick: () => navigate(`/vehicles/${b.vehicle.id}`) });
+    // Who brought the car: a company's job has it on its card too; a private customer's — here only.
+    tiles.push({ key: 'driver', icon: IconSteeringWheel, onClick: () => setDriverOpen(true) });
+    // v1.101 (note №99: «модуль документы клиента… пассинг или страховку»): the customer's documents, this car's first.
+    tiles.push({ key: 'docs', icon: IconFolder, onClick: openDocs });
+    // v1.103: the scanner's diagnostic of this visit — the newest; several — the list of this job's.
+    if (scans?.length) tiles.push({ key: 'diag', icon: IconStethoscope, onClick: () => navigate(`/diagnostics/${scans[0]}`) });
+  }
   // v1.104.1 (замечание №104: «добавить возможность обратно вставить в работу»): the car gone with money owed — in the workshop
   // again (it came back for more, or went by mistake), with «Отменить».
   if (canBackToWork(b.order) && !lockedMonth) tiles.push({ key: 'backToWork', icon: IconRestore, color: 'teal', onClick: backToWork });
-  if (open) tiles.push({ key: 'scanner', icon: IconEngine, onClick: obd.pick });
+  if (open && !phone) tiles.push({ key: 'scanner', icon: IconEngine, onClick: obd.pick });
   // When the car was promised: rarely needed (the user's call, v0.17.3) — a tile here; once set, its chip on the card.
-  if (open && phase !== 'booked') tiles.push({ key: 'due', icon: IconClock, onClick: () => setDueOpen(true) });
+  const canDue = open && phase !== 'booked';
+  if (canDue && !phone) tiles.push({ key: 'due', icon: IconClock, onClick: () => setDueOpen(true) });
   // A reminder about this job, on the phone at its time (v0.74); and the job kept quiet — a car that stands for weeks
   // is not said again every hour («Сегодня» lists it all the same).
   if (open) tiles.push({ key: 'remind', icon: IconAlarm, onClick: () => setRemindOpen(true) });
@@ -2103,13 +2041,16 @@ export function JobPage() {
     tiles.push({ key: quiet ? 'loud' : 'quiet', icon: quiet ? IconBell : IconBellOff, color: 'gray', onClick: () => void setJobQuiet(oid, !quiet).then(() => undoToast(t(quiet ? 'notify.jobLoud' : 'notify.jobQuiet'), t('common.undo'), () => void setJobQuiet(oid, quiet))) });
   }
   // The day the car came (v0.53): a job typed in later is put on the day it was.
-  if (open && phase !== 'booked' && !lockedMonth && !jobLocked) tiles.push({ key: 'day', icon: IconCalendar, onClick: () => setDayOpen(true) });
+  // A job typed in after the fact keeps its day open to a correction once it is closed too (its month not).
+  const canDay = (open || !!b.order.backdated) && phase !== 'booked' && !lockedMonth && !jobLocked;
+  if (open && canDay && !phone) tiles.push({ key: 'day', icon: IconCalendar, onClick: () => setDayOpen(true) });
   // v1.45 (#40, «переключил на вкладку другой группы и нажал на печать сметы или инвойса — печатаются позиции именно той группы»):
   // the invoice is the job's group's — on its tab; another group's tab prints that group's quote.
   if (inv && onChosen) tiles.push({ key: 'invoice', icon: IconFileInvoice, onClick: () => void run(async () => openPdf(await invoicePdf(inv.id))) });
   // One file for the customer (v1.36, the owner: «два отдельных заказа и инвойса… один файл»): the statement, then the invoices.
   if (inv && onChosen) tiles.push({ key: 'statement', icon: IconFileDollar, color: 'violet', onClick: () => setStatementOpen(true) });
-  else if (multi ? lines.length : live.length) tiles.push({ key: 'quote', icon: IconFileTypePdf, onClick: () => void run(async () => openPdf(await quotationPdf(oid, multi && lgChoice ? openG : undefined))) });
+  // (Not on the draft's tab — v1.108: nothing of it is printed.)
+  else if (!onDraft && (multi ? lines.length : live.length)) tiles.push({ key: 'quote', icon: IconFileTypePdf, onClick: () => void run(async () => openPdf(await quotationPdf(oid, multi && lgChoice ? openG : undefined))) });
   if (canSendGroups) tiles.push({ key: 'groups', icon: IconSend, onClick: sendGroups });
   if (inv || hasAgreed) tiles.push({ key: 'report', icon: IconClipboardCheck, color: 'green', onClick: report });
   if (open && !inv && !reissue) tiles.push({ key: 'prepay', icon: IconCash, color: 'green', onClick: () => setPay('prepayment') });
@@ -2121,7 +2062,7 @@ export function JobPage() {
   if (phase === 'closed') tiles.push({ key: 'claim', icon: IconScale, color: 'orange', onClick: () => navigate(`/orders/${oid}/claim`) });
   // Each action in one place (v1.20.6, design audit 01/12, П1): «Владельцу» is under the lines while the job has parts,
   // «Изменить» under the invoice, «Отказ» beside «Согласен» on «Ждём» — not again among these tiles.
-  if (live.some((i) => i.kind !== 'discount') && (inv || !parts.length)) tiles.push({ key: 'owner', icon: IconUserCheck, onClick: () => setOwnerOpen(true) });
+  if (!phone && live.some((i) => i.kind !== 'discount') && (inv || !parts.length)) tiles.push({ key: 'owner', icon: IconUserCheck, onClick: () => setOwnerOpen(true) });
   if (lines.some(canPick)) tiles.push({ key: 'select', icon: IconListCheck, onClick: () => setPicked(new Set()) });
   if (amendable && !inv) tiles.push({ key: 'amend', icon: IconPencil, onClick: () => setAmend({}) });
   // A copy of the job (v1.17, the owner: «разделить на два инвойса… кнопка, которая создаёт дубликат»): any job, not into a closed month.
@@ -2131,28 +2072,26 @@ export function JobPage() {
   // v1.93: 🔒 locks the job (on a PC — in the head); «Показать клиенту» (v0.67) is a tile of its own now.
   if (phone) tiles.push(jobLocked ? { key: 'unlock', icon: IconLockOpen, color: 'orange', onClick: () => setUnlockAsk(true) } : { key: 'lock', icon: IconLock, color: 'gray', onClick: () => lockJob() });
   tiles.push({ key: 'show', icon: IconEye, color: 'gray', onClick: () => (haptic('light'), lockForClient(b.order.id)) });
+  if (phone) tiles.push({ key: 'share', icon: IconShare2, onClick: share });
   if (pagesOn()) tiles.push({ key: 'carPage', icon: IconWorldShare, color: 'teal', onClick: () => setCarPageOpen(true) });
   if (!lockedMonth && !jobLocked) tiles.push({ key: 'remove', icon: IconTrash, color: 'red', onClick: () => setRemove(true) });
 
-  // This job's «＋» (v0.85, the owner: «быстрое действие для отправки сметы или инвойса, в группу рабочий чат, боссу или
-  // клиенту… чтобы пару секунд занимали действия»): what to send now first, a new job last.
+  // This job's «＋» (v0.85; v1.108, the owner's notes №116–№117): a tap adds a line — with the invoice out, once it is opened for
+  // changes; held — four things and no more: to the customer (or their own group), to the work group, to the owner, the chat.
   quickActs.current = () => {
-    const out: JobQuick[] = [];
-    if (inv) out.push({ key: 'invoice', icon: IconFileInvoice, color: 'violet', run: sendInvoice });
-    if (inv) out.push({ key: 'statement', icon: IconFileDollar, color: 'grape', run: () => setStatementOpen(true) });
-    else if (phase === 'price' && !unpriced.length && live.length) out.push({ key: 'estimate', icon: IconSend, color: 'cobalt', run: toClient });
-    if (canSendGroups) out.push({ key: 'groups', icon: IconSend, color: 'cobalt', run: sendGroups });
-    else if (phase === 'wait') out.push({ key: 'remind', icon: IconAlarm, color: 'orange', run: remind });
-    if (waLinked && waGroups?.work) out.push({ key: 'toWork', icon: IconUsersGroup, color: 'teal', run: toWork });
-    if (waLinked && b.customer.waGroup) out.push({ key: 'toClient', icon: IconBuildingCommunity, color: 'indigo', run: toClientGroup });
-    if (live.some((i) => i.kind !== 'discount')) out.push({ key: 'owner', icon: IconUserCheck, color: 'grape', run: () => setOwnerOpen(true) });
-    if (inv || hasAgreed) out.push({ key: 'report', icon: IconClipboardCheck, color: 'green', run: report });
-    if (waLinked && waPhone) out.push({ key: 'whatsapp', icon: IconBrandWhatsapp, color: 'green', run: openChat });
-    if (pagesOn()) out.push({ key: 'carPage', icon: IconWorldShare, color: 'teal', run: () => setCarPageOpen(true) });
-    out.push({ key: 'docs', icon: IconFolder, color: 'yellow', run: openDocs });
-    if (!lockedMonth) out.push({ key: 'copy', icon: IconCopy, color: 'cyan', run: () => setCopyOpen(true) });
-    out.push({ key: 'new', icon: IconPlus, color: 'gray', run: () => navigate('/orders/new') });
-    return out;
+    const list: JobQuick[] = [];
+    // The customer's: their group while they have one (its words carry no prices, the paper goes beside them), else by the step —
+    // the invoice, the quote's reminder, the quote.
+    if (waLinked && b.customer.waGroup) list.push({ key: 'toClient', icon: IconBuildingCommunity, color: 'indigo', run: toClientGroup });
+    else if (inv) list.push({ key: 'invoice', icon: IconSend, color: 'cobalt', run: sendInvoice });
+    else if (canSendGroups) list.push({ key: 'groups', icon: IconSend, color: 'cobalt', run: sendGroups });
+    else if (phase === 'wait') list.push({ key: 'remind', icon: IconSend, color: 'cobalt', run: remind });
+    else if (phase === 'price' && !unpriced.length && live.length) list.push({ key: 'estimate', icon: IconSend, color: 'cobalt', run: toClient });
+    if (waLinked && waGroups?.work) list.push({ key: 'toWork', icon: IconUsersGroup, color: 'teal', run: toWork });
+    if (live.some((i) => i.kind !== 'discount')) list.push({ key: 'owner', icon: IconUserCheck, color: 'grape', run: () => setOwnerOpen(true) });
+    if (waPhone) list.push({ key: 'whatsapp', icon: IconBrandWhatsapp, color: 'green', run: openChat });
+    const add = editable && phase !== 'booked' ? () => openQuick('auto') : inv && amendable ? () => setAmend({ then: () => setQuick('auto') }) : undefined;
+    return { list, add };
   };
 
   // «Дублировать» (v1.17): the copy opened at once; «Отменить» — it goes, back to this job.
@@ -2287,7 +2226,7 @@ export function JobPage() {
           )
         )}
         {agreeArmed ? null : unpriced.length > 0 ? (
-          <Button color="orange" loading={busy} disabled={!editable} leftSection={<IconTag size={18} />} onClick={() => openPrice(unpriced[0])} style={{ flex: 1 }} data-price-missing>
+          <Button color="orange" loading={busy} disabled={!editable} leftSection={<IconTag size={18} />} onClick={() => toPrice(unpriced[0])} style={{ flex: 1 }} data-price-missing>
             {t('job.priceMissing', { n: unpriced.length })}
           </Button>
         ) : amending && hasAgreed && !optionsFirst ? (
@@ -2413,8 +2352,24 @@ export function JobPage() {
       haptic('light');
       undoToast(t('lg.removed', { name }), t('common.undo'), () => void run(() => restoreLineGroup(gone)));
     });
+  // v1.108 (№122): the draft into the job, with «Отменить» — from now its lines count.
+  const draftIn = () =>
+    run(async () => {
+      const moved = await draftToJob(oid);
+      if (!moved) return;
+      setGroupSheet(null);
+      pickGroup(moved.to);
+      haptic('success');
+      undoToast(t('lg.draftMoved', { n: moved.were.lines.length }), t('common.undo'), () => void run(() => draftBack(moved)));
+    });
   // Another group's tab, lines still changeable: its PDF and «Выбрать · сумма» (the job's own steps act on the job's group).
-  if (multi && !onChosen && editable)
+  if (onDraft && editable)
+    bar = lines.length ? (
+      <Button size="lg" fullWidth loading={busy} leftSection={<IconArrowRight size={20} />} onClick={() => void draftIn()} data-draft-in-bar>
+        {t('lg.draftInSum', { n: lines.length, sum: formatAed(draftGross(b.order, b.items), lang) })}
+      </Button>
+    ) : null;
+  else if (multi && !onChosen && editable)
     bar = (
       <Group gap={10} wrap="nowrap">
         <ActionIcon variant="default" size={48} radius="xl" className="bar-round" aria-label={t('lg.pdf')} title={t('lg.pdf')} loading={busy} disabled={!lines.length} onClick={() => void printGroup(openG)} data-group-pdf-bar>
@@ -2496,27 +2451,17 @@ export function JobPage() {
       </Group>
     );
 
-  // The car and its customer: on a phone on top of the job, on a PC (v0.41) in the column beside its lines.
-  // v1.18.9 (stress audit 30/11, И1: on an iPhone 12 the first line of the job was 620–650 pt down, «Итого» under the fold): on
-  // «Цена», «Ждём» and «В работе» a phone folds it to one row — the plate, the customer, the job's place — a tap opens it whole.
-  // (`mygarage.carCompact` = '0' on a device keeps the card whole — the older e2e scenarios tap its chips.)
-  const compactCar = phone && !carOpen && (phase === 'price' || phase === 'wait' || phase === 'work') && globalThis.localStorage?.getItem('mygarage.carCompact') !== '0';
+  // The car and its customer on a PC (v0.41): in the column beside the lines. A phone has them in the job's head (JobHead.tsx) and on
+  // the «Машина» tab (CarTab.tsx) — v1.108, notes №119–№120.
   // design/calm (the owner's calibration «Машина на заказе: строка с фото», 01/12/2026): the car as the board shows it — an
   // 88×60 photo (a tap — the camera or the photo, a hold — the phone's photos, as the band across the card did), whose, the
   // plate and their number, the job's place — not a band of photo across the card. Folded (above) it is this row alone.
   const who = (c.type === 'company' && c.companyName ? c.companyName : c.name) || '';
-  const carRow = (folded: boolean) => (
+  const carRow = (
     <div className="job-car-row" data-car-row>
       <CarCover order={b.order} make={b.vehicle.make} model={b.vehicle.model} hideEmpty={!open} thumb />
       <div className="job-car-row-body">
-        {folded ? (
-          <UnstyledButton onClick={() => setCarOpen(true)} aria-expanded={false} aria-label={t('job.showCar')} className="job-car-compact-open job-car-row-name">
-            <Text span fz={16} fw={600} lh={1.25} lineClamp={1} style={{ minWidth: 0 }} data-car-compact-name>
-              {who || formatPhone(c.phone) || t('customer.noName')}
-              <IconChevronDown size={15} stroke={2.2} color="var(--app-label-3)" style={{ marginLeft: 4, verticalAlign: -2 }} aria-hidden />
-            </Text>
-          </UnstyledButton>
-        ) : who || c.phone ? (
+        {who || c.phone ? (
           <UnstyledButton className="job-line job-car-row-name" onClick={() => setCustomerOpen(true)}>
             {/* v1.39 (design audit 02/12, С7/П1): two lines — beside the round buttons one cut the name to «Ahmed Al…», on a PC «Анна…». */}
             <Text fz={16} fw={600} lh={1.25} lineClamp={2}>
@@ -2539,11 +2484,9 @@ export function JobPage() {
               <PlateText plate={b.vehicle.plate} size="xs" />
             </UnstyledButton>
           )}
-          {/* Folded, the number in words; opened, the round buttons beside are the number (it was cut to «+971 5…» by them). */}
-          {folded && who && c.phone && <span className="job-car-row-phone tnum">{formatPhone(c.phone)}</span>}
         </div>
       </div>
-      {!folded && c.phone && (
+      {c.phone && (
         <Group gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
           {/* The garage's WhatsApp linked: the chat only from «＋» (v0.90, #71); without it — WhatsApp itself, as before. */}
           {!waLinked && (
@@ -2557,28 +2500,17 @@ export function JobPage() {
           </ActionIcon>
         </Group>
       )}
-      {/* v1.52: the job's one status — what we wait for, from whom, since when; a tap — «Стоит» (features/board/PlaceSheet.tsx). */}
-      {/* v1.70 (PC audit З1): on a PC — a line of its own under the row (beside the name it was cut: «Сказать цену ·»). */}
-      {phone && (
-        <span key={phase} className="pop-in job-car-row-place">
-          <JobStatusPill b={b} />
-        </span>
-      )}
     </div>
   );
-  const carCard = compactCar ? (
-    <Box className="surface job-car-compact" px="md" py={0} mb="md" data-car-compact>
-      {carRow(true)}
-    </Box>
-  ) : (
+  // v1.52: the job's one status — what we wait for, from whom, since when; a tap — «Стоит» (features/board/PlaceSheet.tsx).
+  // v1.70 (PC audit З1): on a PC — a line of its own under the row (beside the name it was cut: «Сказать цену ·»).
+  const carCard = phone ? null : (
     <Box className="surface job-car-card" px="md" pt={0} pb="md" mb="lg">
-      {carRow(false)}
-      {!phone && (
-        <div key={phase} className="pop-in job-car-status" data-job-car-status>
-          <JobStatusPill b={b} />
-        </div>
-      )}
-      {!phone && <PhaseTrack phase={phase} />}
+      {carRow}
+      <div key={phase} className="pop-in job-car-status" data-job-car-status>
+        <JobStatusPill b={b} />
+      </div>
+      <PhaseTrack phase={phase} />
       <DriverLine driver={b.order.driver} company={c.type === 'company'} open={open} onOpen={() => setDriverOpen(true)} />
       {(open || !!b.order.complaint) && (
         <UnstyledButton className="job-line job-complaint" mt="sm" onClick={open ? () => setComplaintOpen(true) : undefined} aria-label={t('job.complaint')}>
@@ -2595,9 +2527,7 @@ export function JobPage() {
       {addable && <DeclinedBefore orderId={b.order.id} order={b.order} onJob={b.items.flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x))} lang={docLang} />}
       <ObdLine orderId={b.order.id} scans={b.order.obdScans ?? []} open={open} />
       {/* One flow of chips: when the car was promised, the car's own papers (VIN, Mulkiya, Job card, the mileage),
-          who does the job (one or several — each chip on or off by itself), its suppliers. On a phone two rows that
-          scroll sideways (v0.71, «2 ряда — поместить капсулы»; v0.57: three rows pushed the job's lines below the screen) — the
-          papers first, they are taken as the car comes in; on a PC, beside the lines, they wrap. */}
+          who does the job (one or several — each chip on or off by itself), its suppliers: beside the lines they wrap. */}
       {/* design/calm (the owner's calibration): the car's papers — VIN, Mulkiya, Job card, the mileage (v0.44: the odometer's
           photo, read on the phone) — rows as in the iPhone's Settings, not chips; a tap and a hold do what the chips did. */}
       <div className="job-papers">
@@ -2606,7 +2536,7 @@ export function JobPage() {
         <JobCardChip orderId={oid} open={open} />
         <OdometerChip order={b.order} open={open} />
       </div>
-      <div className={phone ? 'chip-row job-foot fade-row' : 'chip-row wrap job-foot'} aria-label={t('order.mechanic')}>
+      <div className="chip-row wrap job-foot" aria-label={t('order.mechanic')}>
         <JobDayChip job={b} fixed={!!lockedMonth} />
         {open && phase !== 'booked' && <DueChip order={b.order} lang={lang} />}
         {open &&
@@ -2615,14 +2545,7 @@ export function JobPage() {
               key={m.id}
               name={m.name}
               on={crew.includes(m.id)}
-              onToggle={() =>
-                void run(async () => {
-                  const was = crew.includes(m.id);
-                  await toggleMechanic(oid, m.id);
-                  // v0.99 (audit З37): taken off by a finger in passing — «Отменить».
-                  if (was) undoToast(t('job.mechanicOff', { name: m.name }), t('common.undo'), () => void toggleMechanic(oid, m.id));
-                })
-              }
+              onToggle={() => onMechanic(m.id)}
               onTask={() => setMechanicOpen(true)}
             />
           ))}
@@ -2667,8 +2590,8 @@ export function JobPage() {
       canAdd={editable}
       onSendAll={canSendGroups ? sendGroups : undefined}
       onAdd={() =>
-        // v1.63: no recommendations yet — «＋» asks: an addition or the recommendations; with them — a group at once.
-        b.order.lineGroups?.some((g) => g.advice)
+        // v1.63, v1.108: «＋» asks — an addition, the draft or the recommendations; the job has both already — a group at once.
+        b.order.lineGroups?.some((g) => g.advice) && b.order.lineGroups.some((g) => g.draft)
           ? void run(async () => {
               const g = await addLineGroup(oid);
               haptic('light');
@@ -2678,7 +2601,7 @@ export function JobPage() {
       }
     />
   ) : null;
-  const addGroupOf = (are: 'parts' | 'choice' | 'advice') =>
+  const addGroupOf = (are: 'parts' | 'choice' | 'advice' | 'draft') =>
     run(async () => {
       const g = await addLineGroup(oid, are);
       setGroupAdd(false);
@@ -2686,7 +2609,8 @@ export function JobPage() {
       pickGroup(g.id);
     });
 
-  // The tabs and what they show: the job (its lines, money, next step) or its history — what happened, and the notes (v1.35).
+  // The tabs and what they show: the job (its lines, money, next step), a phone's car and its customer (v1.108), its history — what
+  // happened, and the notes (v1.35), its expenses.
   const panel = (
     <>
     <div ref={tabsMark} aria-hidden />
@@ -2698,6 +2622,7 @@ export function JobPage() {
         segmented
         items={[
           { value: 'main', label: t('job.tab.main') },
+          ...(phone ? [{ value: 'car', label: t('job.tab.car'), dot: carLook ? t('job.tab.look') : undefined }] : []),
           { value: 'notes', label: t('job.tab.notes') },
           { value: 'expenses', label: t('job.tab.expenses') },
         ]}
@@ -2708,10 +2633,33 @@ export function JobPage() {
       <JobHistory b={b} editable={open} />
     ) : tab === 'expenses' ? (
       <JobMoneyTab orderId={b.order.id} vehicleId={b.vehicle.id} customerId={b.order.customerId} number={b.order.number} />
+    ) : tab === 'car' ? (
+      <CarTab
+        b={b}
+        open={open}
+        booked={phase === 'booked'}
+        lang={lang}
+        made={made}
+        waLinked={waLinked}
+        scan={scans?.[0]}
+        mechanics={mechanics}
+        crew={crew}
+        acts={{
+          car: () => setPlateEdit(true),
+          customer: () => setCustomerOpen(true),
+          driver: () => setDriverOpen(true),
+          complaint: () => setComplaintOpen(true),
+          docs: openDocs,
+          warranty: (cid) => setCardOf({ id: cid }),
+          scanner: open ? obd.pick : undefined,
+          day: canDay ? () => setDayOpen(true) : undefined,
+          due: canDue ? () => setDueOpen(true) : undefined,
+          task: () => setMechanicOpen(true),
+          mechanic: onMechanic,
+        }}
+      />
     ) : (
     <>
-    {phone && carCard}
-
     {groupsRow}
     {archiveRow}
 
@@ -2795,6 +2743,13 @@ export function JobPage() {
     ) : (
       <>
         {jobLockRow}
+        {phone && !lines.length && !refusedLines.length && phase !== 'booked' && (
+          // v1.108: no lines yet — what the customer said (the lines are for it) and that is all; «＋» adds the first.
+          <div className="job-empty" data-job-empty>
+            <span className="job-empty-title">{t(onDraft ? 'lg.addDraft' : 'job.noLines')}</span>
+            {onDraft ? <span className="job-empty-said">{t('lg.draftEmpty')}</span> : b.order.complaint && <span className="job-empty-said">{b.order.complaint}</span>}
+          </div>
+        )}
         {(lines.length > 0 || refusedLines.length > 0) && (
           // `job-lines` (v1.22.2): the lines' own rhythm — the rows a breath taller than their square, the names a step smaller
           // (capitals), the history's panel where the words begin (`-marked`: after the marks' column too).
@@ -2937,8 +2892,8 @@ export function JobPage() {
             {onChosen && !onAdvice && lines.length > 0 && <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />}
             {/* v0.82 (#22, in «Копия»'s place — the copy is in its sheet): the parts to the suppliers that fit, by WhatsApp. */}
             {onChosen && parts.length > 0 && <AddExtra icon={IconTruck} label={t('ask.title')} word={t('ask.title')} onClick={() => setAskOpen(true)} />}
-            {/* Audit 27/11: the parts the suppliers offered — ordered in one tap («Заказать»). */}
-            {onChosen && !onAdvice && parts.some(buyable) && <AddExtra icon={IconShoppingCart} label={t('buy.title')} word={t('buy.title')} onClick={() => setBuyOpen(true)} />}
+            {/* Audit 27/11, v1.108 (№118): the parts still to buy — any of them, from whom is picked there («Заказать»). */}
+            {onChosen && !onAdvice && parts.some(toBuy) && <AddExtra icon={IconShoppingCart} label={t('buy.title')} word={t('buy.title')} onClick={() => setBuyOpen(true)} />}
             {onChosen && !onAdvice && parts.length > 0 && <AddExtra icon={IconUserCheck} label={t('job.more.owner')} word={t('job.more.owner')} onClick={() => setOwnerOpen(true)} />}
             {/* v0.90 (#72) «Варианты» — the job's groups of lines since v1.45 (#40: «убрать кнопку «Варианты», вместо этого это группы»). */}
           </AddBar>
@@ -2950,6 +2905,8 @@ export function JobPage() {
             <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />
           </div>
         )}
+        {/* v1.108: a phone — what this customer said no to on an earlier visit, chips by the lines (a tap puts it on the job). */}
+        {phone && addable && onChosen && !onAdvice && <DeclinedBefore orderId={b.order.id} order={b.order} onJob={b.items.flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x))} lang={docLang} chips />}
         {(phase === 'look' || phase === 'price') && editable && quick.length > 0 && (
           // Building the quote: the usual jobs for such a complaint, one tap each — under the lines, where the work is added.
           // Their names only (v1.69, PC audit З2): the line comes without a price.
@@ -2977,8 +2934,8 @@ export function JobPage() {
             <List>
               <ListRow
                 title={<Text span fw={700} inherit>{t('job.total')}</Text>}
-                subtitle={t('lg.aside')}
-                right={<Text fz={24} lh={1.1} data-group-total><Money fils={groupGross(b.order, b.items, openG)} display roll /></Text>}
+                subtitle={t(onDraft ? 'lg.draftAside' : 'lg.aside')}
+                right={<Text fz={24} lh={1.1} data-group-total><Money fils={onDraft ? draftGross(b.order, b.items) : groupGross(b.order, b.items, openG)} display roll /></Text>}
               />
             </List>
           </Box>
@@ -3082,16 +3039,20 @@ export function JobPage() {
     ) : (
       words
     );
+  // The day the car came (v0.88, the owner: «первоначальная дата должна сохраниться… какой день физически машина
+  // приезжала»): always in sight — work continued later, the job closed and opened again, it stays the first one.
+  const numberLine = [phase === 'booked' ? `№${b.order.number}` : activeInvoice(b.invoices) ? `№${b.order.number} · ${t('debt.workOn', { date: formatDate(b.order.arrivedAt ?? b.order.createdAt) })}` : `№${b.order.number} · ${formatDate(b.order.arrivedAt ?? b.order.createdAt)}`, b.order.copyOf ? t('jobCopy.of', { n: b.order.copyOf.number }) : ''].filter(Boolean).join(' · ');
   return (
     <>
       <PageHeader
         back="/"
-        // The day the car came (v0.88, the owner: «первоначальная дата должна сохраниться… какой день физически машина
-        // приезжала»): always in sight — work continued later, the job closed and opened again, it stays the first one.
-        eyebrow={quietMark([phase === 'booked' ? `№${b.order.number}` : activeInvoice(b.invoices) ? `№${b.order.number} · ${t('debt.workOn', { date: formatDate(b.order.arrivedAt ?? b.order.createdAt) })}` : `№${b.order.number} · ${formatDate(b.order.arrivedAt ?? b.order.createdAt)}`, b.order.copyOf ? t('jobCopy.of', { n: b.order.copyOf.number }) : ''].filter(Boolean).join(' · '))}
+        // A phone (v1.108, note №120): the car's name and its number in the bar, the photo, the status, the customer, the plate and the
+        // VIN right under it (JobHead.tsx); a PC — its toolbar.
+        eyebrow={phone ? undefined : quietMark(numberLine)}
+        under={phone ? numberLine : undefined}
         // The VIN alone, one tap (v0.70) — small, under the car's name (v0.71, «переместить наверх под названием авто мелко»).
         subtitle={
-          vin || b.vehicle.carCheck ? (
+          !phone && (vin || b.vehicle.carCheck) ? (
             <>
               {vin && (
                 <button type="button" className="vin-line" onClick={() => void copyVin()} aria-label={t('job.copyVin')} data-vin-copy>
@@ -3137,8 +3098,13 @@ export function JobPage() {
                 {jobLocked ? <IconLock size={20} /> : <IconLockOpen size={20} />}
               </ActionIcon>
             )}
-            {/* The job to the garage's group: the car's photo, the car, the customer's name, the lines. */}
-            <ShareJobButton b={b} />
+            {/* The job to the garage's group: the car's photo, the car, the customer's name, the lines (a phone — in «…»). */}
+            {!phone && <ShareJobButton b={b} />}
+            {phone && c.phone && (
+              <ActionIcon component="a" href={`tel:${c.phone}`} variant="default" size={40} radius="xl" aria-label={t('customer.call')} data-job-call>
+                <IconPhone size={19} />
+              </ActionIcon>
+            )}
             {/* A PC (v0.80): a new job beside this one, both on one screen. */}
             {!phone && !twinOpen && (
               <ActionIcon variant="default" size={40} radius="md" aria-label={t('desk.twin')} onClick={openBeside} data-twin-btn>
@@ -3154,8 +3120,9 @@ export function JobPage() {
       />
 
       {phone ? (
-        // On a phone: the tabs, then the car and the lines under each other (the job keeps a readable width).
+        // On a phone: the car and whose it is, then the tabs and what they show (the job keeps a readable width).
         <div className="job-body" ref={bodyRef}>
+          <JobHead b={b} vin={vin} open={open} onCopyVin={() => void copyVin()} onCustomer={() => setCustomerOpen(true)} onPlate={() => setPlateEdit(true)} />
           {panel}
         </div>
       ) : (
@@ -3202,7 +3169,7 @@ export function JobPage() {
       <LineActions b={b} item={act} onClose={() => setAct(null)} onEdit={(i) => setSheet({ kind: sheetKind(i), item: i })} />
       <LazySheet opened={more}>
         {(o) => (
-          <MoreSheet opened={o} onClose={() => setMore(false)} tiles={tiles} />
+          <JobActionsSheet opened={o} onClose={() => setMore(false)} tiles={tiles} />
         )}
       </LazySheet>
       <WarrantySheet target={cardOf} onClose={() => setCardOf(null)} />
@@ -3260,9 +3227,9 @@ export function JobPage() {
         )}
       </LazySheet>
       {/* v1.45 (#40): a group's sheet; picked lines to another group; choosing a group the customer was told of another. */}
-      <LazySheet opened={groupAdd}>{(o) => <GroupAddSheet opened={o} onClose={() => setGroupAdd(false)} choice={lgChoice} onAdd={(are) => void addGroupOf(are)} />}</LazySheet>
+      <LazySheet opened={groupAdd}>{(o) => <GroupAddSheet opened={o} onClose={() => setGroupAdd(false)} choice={lgChoice} have={{ advice: lgGroups.some((g) => g.advice), draft: lgGroups.some((g) => g.draft) }} onAdd={(are) => void addGroupOf(are)} />}</LazySheet>
       <SheetFor value={groupSheet}>
-        {(g, o) => <GroupSheet b={b} id={g} opened={o} onClose={() => setGroupSheet(null)} editable={editable} onChoose={() => askChoose(g)} onPdf={() => void printGroup(g)} onRemove={() => void dropGroup(g)} onSendAll={canSendGroups ? sendGroups : undefined} sendCount={groupsOut.length} onAre={(are) => void groupsAre(are)} />}
+        {(g, o) => <GroupSheet b={b} id={g} opened={o} onClose={() => setGroupSheet(null)} editable={editable} onChoose={() => askChoose(g)} onPdf={() => void printGroup(g)} onRemove={() => void dropGroup(g)} onSendAll={canSendGroups ? sendGroups : undefined} sendCount={groupsOut.length} onAre={(are) => void groupsAre(are)} onDraftIn={() => void draftIn()} />}
       </SheetFor>
       <LazySheet opened={moveOpen}>
         {(o) => (

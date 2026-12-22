@@ -135,15 +135,21 @@ function tally(profile) {
   });
   await page.locator('.tab-bar button', { hasText: 'Доска' }).click();
   await top('.job-row').first().waitFor();
+  // (since v1.108 a tap on the big button is the camera: the job typed by hand is among its actions, brought up before the measure)
+  const byHand = (await page.locator('.tab-plus[data-plus="camera"]').count()) > 0;
+  if (byHand) {
+    await page.locator('.tab-plus').click({ button: 'right' });
+    await page.locator('.quick-item[data-quick="order"]').waitFor();
+  }
   await profileOf('new job up', async () => {
-    await page.locator('.tab-plus').click();
+    await page.locator(byHand ? '.quick-item[data-quick="order"]' : '.tab-plus').click();
     await top('input[aria-label="Номер"]').first().waitFor();
   });
   await page.goBack();
   await top('.job-row').first().waitFor();
   await profileOf('board: archive', async () => {
-    await page.locator('[data-board-filters]').filter({ visible: true }).click();
-    await page.getByRole('dialog').locator('.list-row').filter({ hasText: /Архив/ }).first().click();
+    // (the board's chip — there before v1.108 too)
+    await top('[data-board-quick] [data-quick="archive"]').click();
     await top('.job-mini').first().waitFor({ timeout: 60000 });
   });
   await profileOf('search: type', async () => {

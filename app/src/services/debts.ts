@@ -1,4 +1,4 @@
-import { db, nextNumber, uid } from '../db/db';
+import { db, nextNumber, recordsOf, uid } from '../db/db';
 import { dubaiDate, nowIso } from '../domain/dates';
 import { creditLeft, creditSince, debtMonths, debtQueue, groupCredits, groupDebts, historyDues, historyKeyOf, historyLeft, isCustomerDebt, monthKeys, monthTotals, orderDue, spread, type DebtJob, type Creditor, type DebtShare, type Debtor, type HistoryDue, type MonthTotal } from '../domain/debts';
 import { expenseNoteLine } from '../domain/paperLines';
@@ -61,7 +61,7 @@ async function allGone(): Promise<{ gone: Order[]; invoices: Map<string, Invoice
     const inv = invoices.get(id) ?? [];
     return !activeInvoice(inv) || amountDue(0, inv, payments.get(id) ?? []) > 0;
   });
-  const gone = (await db.orders.bulkGet(maybe)).filter((o): o is Order => !!o && (o.stage === 'delivered' || o.stage === 'closed'));
+  const gone = (await recordsOf(db.orders, maybe)).filter((o): o is Order => !!o && (o.stage === 'delivered' || o.stage === 'closed'));
   return { gone, invoices, payments };
 }
 
@@ -87,8 +87,8 @@ export async function loadDebtJobs(customerId?: string): Promise<DebtJob[]> {
   });
   if (!found.length) return [];
   const [customers, vehicles] = await Promise.all([
-    db.customers.bulkGet([...new Set(found.map((f) => f.order.customerId))]),
-    db.vehicles.bulkGet([...new Set(found.map((f) => f.order.vehicleId))]),
+    recordsOf(db.customers, [...new Set(found.map((f) => f.order.customerId))]),
+    recordsOf(db.vehicles, [...new Set(found.map((f) => f.order.vehicleId))]),
   ]);
   const customerBy = new Map(customers.filter((c): c is Customer => !!c).map((c) => [c.id, c]));
   const vehicleBy = new Map(vehicles.filter((v): v is Vehicle => !!v).map((v) => [v.id, v]));

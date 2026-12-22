@@ -1,4 +1,4 @@
-import { db } from '../db/db';
+import { db, recordsOf } from '../db/db';
 import type { WaitingIn } from '../domain/today';
 import { waitingNow } from './customerWaiting';
 import { addDays, dubaiDate, dubaiTime, formatDate, hoursBetween, nowIso } from '../domain/dates';
@@ -73,8 +73,8 @@ export async function loadPast(now = nowIso()): Promise<{ past: PastJob[]; vehic
   });
   const [items, customers, vehicles, plan, statements] = await Promise.all([
     wanted.length ? db.items.where('orderId').anyOf(wanted.map((o) => o.id)).toArray() : [],
-    db.customers.bulkGet([...new Set(recent.map((o) => o.customerId))]),
-    db.vehicles.bulkGet([...new Set(recent.map((o) => o.vehicleId))]),
+    recordsOf(db.customers, [...new Set(recent.map((o) => o.customerId))]),
+    recordsOf(db.vehicles, [...new Set(recent.map((o) => o.vehicleId))]),
     // v1.16: the cars' regular services due within the week, not told — the customer reachable, the car not here
     loadServicePlan({ now }).catch(() => [] as CarService[]),
     // v1.58: the companies' invoices of this month — Monday's statement

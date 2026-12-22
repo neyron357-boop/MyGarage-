@@ -27,6 +27,7 @@ import { installFieldFocusGuard } from './ui/fieldFocus';
 import { installKeyboardHold } from './ui/keyboard';
 import { installKeyboardLift } from './ui/keyboardLift';
 import { installFadeRows } from './ui/fadeRows';
+import { firstScreen } from './ui/firstScreen';
 import { installVirtualHistory } from './ui/virtualHistory';
 import { startNotifyPlan } from './services/notify';
 import { startZam } from './services/zam';
@@ -34,8 +35,10 @@ import { startClientPages } from './services/clientPage';
 import { startAutoDetails } from './services/autoDetail';
 import { startPush } from './services/push';
 import { startSync } from './services/sync/engine';
+import { startWaAuto } from './services/waAuto';
 import { startWaAsk, startWaAutomation } from './services/waStart';
 import { startPaperReader } from './services/papers';
+import { startReadingAhead } from './services/supplierRank';
 import { startNameSweep } from './services/ai';
 import { startExpenseCats } from './services/expenseCats';
 import { startHeardNotes } from './services/heardNotes';
@@ -117,6 +120,15 @@ async function start() {
   if (__DIAG__) resumeDiag();
   // Запись 08/12: the iPhone drops the database in the background — back in the app, it is asked first.
   watchDbOnReturn();
+  // A notification tapped opens its job: listened to from the first moment.
+  startPush();
+  // What this device writes is heard from the first moment (the reports to the groups and the boss, the customers' pages, a part's
+  // description): these only listen.
+  startWaAuto();
+  startClientPages();
+  startAutoDetails();
+  // What works behind the screens begins once the first of them is there (v1.108 — ui/firstScreen.ts).
+  await firstScreen();
   // Paired with the garage's server (v0.40): syncing runs by itself from now on.
   startSync();
   // The garage's WhatsApp by itself (v0.79): reports, the outbox kept here, the suppliers' answers read.
@@ -134,15 +146,12 @@ async function start() {
   startExpenseCats();
   // v1.82: «Зам» — the day and the news made into a few stories, its corner, its bubble.
   startZam();
-  // Notifications (v0.74): the plan of what to remind of follows the data; a notification tapped opens its job.
+  // Notifications (v0.74): the plan of what to remind of follows the data.
   startNotifyPlan();
-  startPush();
-  // v1.46: the customers' pages of their cars follow what this device changes of them.
-  startClientPages();
-  // v1.106 (the owner's note №106): a part's description by itself, off the supplier's offer on it
-  startAutoDetails();
   // v1.102: the LAUNCH scanner's diagnostics linked to their cars and jobs as they arrive
   startScanDiags();
+  // v1.108: the names of what was bought, a few at a time — a job's suppliers open at once
+  startReadingAhead();
 }
 
 void start();

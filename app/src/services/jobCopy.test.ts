@@ -145,7 +145,7 @@ describe('v1.17: what a line keeps', () => {
   });
   it('the lines a copy can take: drafts, sent, agreed — not refused, cancelled or the discount', () => {
     const ls = [line({ id: 'a', approvalState: 'draft', position: 1 }), line({ id: 'b', approvalState: 'declined' }), line({ id: 'c', approvalState: 'cancelled' }), line({ id: 'd', kind: 'discount' }), line({ id: 'e', approvalState: 'pending', position: 0 })];
-    expect(copyableLines(ls).map((i) => i.id)).toEqual(['e', 'a']);
+    expect(copyableLines({}, ls).map((i) => i.id)).toEqual(['e', 'a']);
   });
 });
 

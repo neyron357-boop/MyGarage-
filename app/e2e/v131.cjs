@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { openJobTab } = require('./jobtab.cjs');
 const path = require('path');
 const { chromium } = require('playwright');
 /*
@@ -49,9 +50,7 @@ async function run(browser, size, tag) {
     return o.id;
   });
   await page.goto(BASE + '#/orders/' + orderId);
-  // On a phone at «Нужна цена» / «В работе» the car's card is one row — opened first (v1.18.9).
-  await page.locator('.job-car-compact-open, .job-papers').first().waitFor({ timeout: 30000 });
-  if (await page.locator('.job-car-compact-open').count()) await page.locator('.job-car-compact-open').first().click();
+  await openJobTab(page, 'car');
   const chip = page.locator('button.vin-chip[aria-label="Job card"]').first();
   await chip.waitFor({ timeout: 20000 });
   await chip.click();

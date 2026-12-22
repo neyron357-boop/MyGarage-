@@ -127,6 +127,16 @@ async function launchBrowser() {
     await settled();
     await page.screenshot({ path: `${SP}/shots/${n}.png`, fullPage: full });
   };
+  // v1.108 (the owner's notes №119–№120): on a phone the car and its customer are a tab of the job's own — «Машина»; the lines are on «Заказ».
+  const jobTab = async (name) => {
+    const tab = front('.job-tabs [role="tab"]').filter({ hasText: name }).first();
+    await tab.waitFor();
+    if ((await tab.getAttribute('aria-selected')) === 'true') return;
+    await tab.click();
+    await page.waitForFunction((n) => [...document.querySelectorAll('.screen[data-role="top"] .job-tabs [role="tab"]')].some((e) => e.textContent.includes(n) && e.getAttribute('aria-selected') === 'true'), name);
+    // (the tab's page slides in: a tap on it at once would be the slide's)
+    await page.waitForTimeout(450);
+  };
   // v0.81: a new line — the quick sheet: the name typed, the keyboard's key adds it, the sheet closed; a price — the row's
   // «+ Цена» (the cost and the price). `keep` — the sheet stays open for the next. v0.91.7: one «Добавить позицию» opens it
   // («Авто» — the kind found by itself); the scenario says the kind above the keyboard, as a person may.
@@ -136,7 +146,7 @@ async function launchBrowser() {
     // (The tap guard — ui/tapGuard.ts — drops a tap on another control near the last one right after an action, e.g. «Сохранить»
     // of the sheet before: a person does not tap that fast; the scenario waits as a person would.)
     if (!open) await page.waitForTimeout(900);
-    if (!open) await front('[data-add-line]').first().click();
+    if (!open) await page.locator('.tab-plus[data-add-line], .page-shell [data-add-line]').filter({ visible: true }).first().click();
     const dlg = page.locator('.mantine-Modal-content').filter({ has: page.locator('.qa-field') });
     await dlg.waitFor();
     await dlg.getByRole('radio', { name: TILE[kind] }).click();
@@ -161,7 +171,11 @@ async function launchBrowser() {
     await dlg.waitFor({ state: 'detached' });
   };
   // ONLY=<words>[|<words>…]: the demo and the steps whose name has any of them (debugging one step; the rest is skipped).
-  const step = async (name, fn) => { if (process.env.ONLY && !['board empty', 'load demo'].includes(name) && !process.env.ONLY.split('|').some((w) => name.includes(w))) return; try { await fn(); console.log('OK  ', name); } catch (e) { console.log('FAIL', name, e.message.split('\n').filter((l) => l.trim() && !/^=+/.test(l.trim())).slice(0, 4).join(' | ')); await shot('fail-' + name.replace(/\W+/g, '_').slice(0, 60)); throw e; } };
+  // PART=1|2|3 (v1.108): a third of the steps, each part loading the demo itself — the three run at once in a third of the time:
+  // node e2e/smokeparts.cjs. A part starts at the step named here; inside it the steps follow each other as in the whole run.
+  const PART_FROM = ['refused: the job closes', 'v0.28: «＋» held'];
+  let partNow = 1;
+  const step = async (name, fn) => { if (PART_FROM.some((x) => name.startsWith(x))) partNow++; if (process.env.PART && Number(process.env.PART) !== partNow && !['board empty', 'load demo'].includes(name)) return; if (process.env.ONLY && !['board empty', 'load demo'].includes(name) && !process.env.ONLY.split('|').some((w) => name.includes(w))) return; try { await fn(); console.log('OK  ', name); } catch (e) { console.log('FAIL', name, e.message.split('\n').filter((l) => l.trim() && !/^=+/.test(l.trim())).slice(0, 4).join(' | ')); await shot('fail-' + name.replace(/\W+/g, '_').slice(0, 60)); throw e; } };
 
   await step('board empty', async () => { await page.goto(BASE); await page.getByText('Доска', { exact: true }).first().waitFor(); await shot('01-board-empty'); });
   await step('load demo', async () => {
@@ -213,13 +227,15 @@ async function launchBrowser() {
     // «…»: none of the three tiles (the job card is the inspection; mechanics — their chips; the discount — «％»).
     await page.locator('.screen[data-role="top"] .nav-bar .mantine-ActionIcon-root').last().click();
     const more = page.getByRole('dialog');
-    await more.getByRole('button', { name: 'Клиент', exact: true }).waitFor();
-    for (const gone of ['Фото', 'Механику', 'Скидка'])
+    await more.locator('[data-job-acts]').waitFor();
+    // (v1.108: what is about the car and the customer is on «Машина», not here)
+    for (const gone of ['Фото', 'Механику', 'Скидка', 'Клиент', 'Водитель', 'Срок'])
       if (await more.getByRole('button', { name: gone, exact: true }).count()) throw new Error(`«…» still has «${gone}»`);
     await shot('03c-job-more');
     await page.keyboard.press('Escape');
     await more.waitFor({ state: 'hidden' });
     // The job card chip still opens the inspection: the car in 3D (or its drawings without WebGL).
+    await jobTab('Машина');
     await front('button.vin-chip[aria-label="Job card"]').click();
     const card = page.getByRole('dialog', { name: 'Job card' });
     await card.locator('canvas.car3d-canvas').or(card.locator('svg[role="img"]')).first().waitFor({ timeout: 20000 });
@@ -246,6 +262,7 @@ async function launchBrowser() {
     });
     if (!signed) throw new Error('the demo data has no signed check-in act with photos on an open job');
     await page.goto(BASE + '#/orders/' + signed.orderId);
+    await jobTab('Машина');
     await front('button.vin-chip[aria-label="Job card"]').click();
     const old = page.getByRole('dialog', { name: 'Job card' });
     await old.getByText('Акт приёмки подписан').waitFor({ timeout: 20000 });
@@ -274,20 +291,19 @@ async function launchBrowser() {
   });
 
   const closeModal = () => page.locator('.mantine-Modal-close').first().click();
-  // v0.81: the board's lists are «Фильтры» — a sheet from the head's button (no strip of tabs on a phone).
-  const filters = async () => {
-    await page.locator('[data-board-filters]').filter({ visible: true }).click();
-    const sheet = page.getByRole('dialog', { name: 'Фильтры' });
+  // v1.108 (the owner's note №124: «Фильтры — никогда не пользовался»): the board's lists are its chips, all of them; a chip held (a
+  // right click here) — «Вид».
+  const lists = () => front('[data-board-quick] [data-quick]');
+  const boardFilter = async (label) => {
+    await lists().filter({ hasText: label }).first().click();
+    // The mouse off the chips (its hover keeps a Mantine banner up — a phone has none).
+    await page.mouse.move(2, 2);
+  };
+  const boardView = async () => {
+    await lists().first().click({ button: 'right' });
+    const sheet = page.getByRole('dialog', { name: 'Вид' });
     await sheet.waitFor();
     return sheet;
-  };
-  const boardFilter = async (label) => {
-    const sheet = await filters();
-    await sheet.locator('.list-row').filter({ hasText: label }).first().click();
-    await sheet.waitFor({ state: 'hidden' });
-    // The mouse off where the sheet's row was: a banner coming back to the bottom under it would pause there (a mouse's
-    // hover keeps a Mantine banner up — a phone has none), and the next one wait behind it.
-    await page.mouse.move(2, 2);
   };
   /**
    * v1.18.5 (the stress audit of 30/11, В7): «Согласен лично» takes two taps — the round ✓, then «Согласен лично · N»;
@@ -308,14 +324,10 @@ async function launchBrowser() {
     // A person's next tap, not a double tap: «Готово» comes where «Согласен» was, and ui/tapGuard.ts drops a tap there within 350 ms.
     await page.waitForTimeout(450);
   };
-  /** The board's lists as «Фильтры» names them, in their order. */
+  /** The board's lists by name, in their order. */
   const filterNames = async () => {
-    const sheet = await filters();
-    await sheet.locator('.list-row').first().waitFor();
-    const names = (await sheet.locator('.list-row').allInnerTexts()).map((x) => x.split('\n')[0].replace(/\s*\d+$/, '').trim());
-    await closeModal();
-    await sheet.waitFor({ state: 'hidden' });
-    return names;
+    await lists().first().waitFor();
+    return (await lists().allInnerTexts()).map((x) => x.split('\n')[0].replace(/\s*\d+$/, '').trim());
   };
   // A small PDF with text pieces at given places — a scanner report's layout, for the OBD import.
   const makePdf = (lines) => {
@@ -362,10 +374,14 @@ async function launchBrowser() {
     await page.getByText('Долг оформлен').first().waitFor();
     // The signed debt: a row under the total (its paper a tap away) — and under Money → Debts.
     await front('.list-row').filter({ hasText: 'Долг до' }).waitFor();
-    const number = await page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.orders.get(id)).number, patrol);
+    const [number, who] = await page.evaluate(async (id) => {
+      const { db } = await import('/src/db/db.ts');
+      const o = await db.orders.get(id);
+      return [o.number, (await db.customers.get(o.customerId)).name];
+    }, patrol);
     await page.goto(BASE + '#/money?tab=debts');
-    // v0.30: the customer's card is folded — a tap shows the job.
-    await front('.debt-card').filter({ hasText: '№' + number }).locator('.list-row').first().click();
+    // v0.30: the customer's card is folded — a tap shows the job (v1.108: what is folded is made as it is opened — found by its name).
+    await front('.debt-card').filter({ hasText: who }).locator('.list-row').first().click();
     await page.locator('.screen[data-role="top"]').getByText('№' + number).first().waitFor();
     await page.goto(BASE + '#/orders/' + patrol);
     await page.getByRole('button', { name: /^Оплата ·/ }).waitFor();
@@ -453,9 +469,7 @@ async function launchBrowser() {
     // few tabs: «Все · В работе · Ожидание · Заявки · Архив») — switched on in «Вид».
     await page.goto(BASE + '#/');
     if ((await filterNames()).includes('Долги')) throw new Error('«Долги» among the board’s filters at first');
-    // «Вид» — at the foot of «Фильтры» (v0.81).
-    await (await filters()).getByRole('button', { name: 'Вид' }).click();
-    const viewSheet = page.getByRole('dialog', { name: 'Вид' });
+    const viewSheet = await boardView();
     await viewSheet.locator('.list-row').filter({ hasText: 'Долги' }).locator('.mantine-Switch-track').click();
     await closeModal();
     await viewSheet.waitFor({ state: 'hidden' });
@@ -629,6 +643,7 @@ async function launchBrowser() {
     // The preview, then the sharp one fading in over it (v0.41.3): one or two pictures for a moment.
     await page.getByRole('button', { name: 'Фото машины' }).locator('img').first().waitFor();
     // The VIN photo, beside the mechanics: a tap takes it, then its thumbnail opens it full screen.
+    await jobTab('Машина');
     await shot('30a2-vin-empty');
     // v0.21: on the empty VIN and Mulkiya chips a hold opens the phone's photos — only them (no camera after it).
     const holdOn = async (loc) => {
@@ -808,6 +823,7 @@ async function launchBrowser() {
       return (await db.damageMarks.where('inspectionId').equals(insp.id).toArray()).map((m) => [m.view, m.type, !!m.mediaId]);
     });
     if (JSON.stringify(marks) !== JSON.stringify([['top', 'dent', true]])) throw new Error('the job card point: ' + JSON.stringify(marks));
+    await jobTab('Заказ');
     const dlg = page.getByRole('dialog');
     // What the mechanic found: a job and a part (the part first without a price: still to find).
     // v0.81: one quick sheet for both — the work, then (the kind switched in the sheet) the part, no prices yet.
@@ -858,7 +874,7 @@ async function launchBrowser() {
     await shot('31b-copy-lines');
     await closeModal();
     await ask.waitFor({ state: 'detached' });
-    if (await front('.job-foot').getByRole('button', { name: 'Поставщики' }).count()) throw new Error('v0.82 (#21): the «Поставщики» chip is still on the job');
+    if (await front('.job-head').getByRole('button', { name: 'Поставщики' }).count()) throw new Error('v0.82 (#21): the «Поставщики» chip is still on the job');
     // A line without VAT (a fee paid for the customer): 100 AED stays 100 AED.
     // Added quickly, then its card (its name — a tap): the price and its VAT.
     await addLine('labor', 'RTA test fee');
@@ -1003,11 +1019,12 @@ async function launchBrowser() {
       [24, 355, 'P0700-00'], [107, 367, 'Transmission Control Module'], [107, 355, 'Requested Malfunction Indicator'], [107, 343, 'Lamp (MIL) Illumination'], [302, 355, 'Passed And Failed'], [413, 355, 'Engine Control Module (ECM)'],
       [24, 189, 'U0073-00'], [107, 195, 'Control Module Communication'], [107, 183, 'High Speed CAN Bus Off'], [302, 189, 'History'], [413, 195, 'Rear Differential Clutch'], [413, 183, 'Control Module (RDCCM)'],
     ]);
-    await page.locator('.screen[data-role="top"] .nav-bar .mantine-ActionIcon-root').last().click();
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('dialog').getByRole('button', { name: 'Сканер' }).click()]);
+    // (v1.108: a row of «Машина»; it was a tile of «…»)
+    await jobTab('Машина');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), front('[data-car-row="scanner"]').click()]);
     await chooser.setFiles({ name: 'report.pdf', mimeType: 'application/pdf', buffer: pdf });
     await page.getByText('Отчёт сканера · ошибок: 3').first().waitFor({ timeout: 30000 });
-    await page.getByRole('button', { name: 'Сканер' }).first().click();
+    await front('.job-obd').click();
     await page.getByRole('dialog').getByText('Catalyst System Low Efficiency Bank 2').waitFor();
     await page.getByRole('dialog').getByText('Passed And Failed · Engine Control Module (ECM)').waitFor();
     await shot('30e-obd-report');
@@ -1022,7 +1039,7 @@ async function launchBrowser() {
   await step('v0.22: the scanner report deleted from its sheet, with its PDF; «Отменить» brings both back', async () => {
     const obdPdfs = () => page.evaluate(async () => (await import('/src/db/db.ts')).db.media.filter((m) => m.slot === 'obd_report').count());
     const pdfs = await obdPdfs();
-    await page.getByRole('button', { name: 'Сканер' }).first().click();
+    await front('.job-obd').click();
     await page.getByRole('dialog').getByRole('button', { name: 'Удалить', exact: true }).click();
     await page.getByText('Отчёт сканера удалён').first().waitFor();
     await front('.job-obd').waitFor({ state: 'detached' });
@@ -1036,14 +1053,16 @@ async function launchBrowser() {
   });
   await step('v0.12: a customer already in the base, picked on the job', async () => {
     // The car came without a name: typing one that is in the base offers that customer; a tap — the job is theirs.
-    await page.getByRole('button', { name: 'Добавить клиента', exact: true }).click();
+    // (v1.108: under the car's name in the head; on «Машина», where the scanner's report was, a row of its own too)
+    await front('[data-add-client]').click();
     const dlg = page.getByRole('dialog');
     await dlg.getByRole('textbox', { name: /^Имя/ }).fill('Серг');
     await dlg.locator('.suggest').filter({ hasText: 'Сергей Иванов' }).waitFor();
     await shot('30f-customer-from-base');
     await dlg.locator('.suggest').filter({ hasText: 'Сергей Иванов' }).click();
-    await page.locator('.screen[data-role="top"] .job-line').filter({ hasText: 'Сергей Иванов' }).waitFor();
-    // What the customer complains of on this visit (the sheet under the name): it goes to the group too (v0.17.2).
+    await front('[data-job-customer]').filter({ hasText: 'Сергей Иванов' }).waitFor();
+    // What the customer complains of on this visit («Машина» → «Визит»): it goes to the group too (v0.17.2).
+    await jobTab('Машина');
     const complaintLine = page.locator('.screen[data-role="top"]').getByRole('button', { name: 'Жалоба', exact: true });
     await complaintLine.click();
     const complaint = page.getByRole('dialog', { name: 'Жалоба' });
@@ -1060,7 +1079,10 @@ async function launchBrowser() {
       navigator.canShare = () => true;
       navigator.share = async (d) => { window.__shared = { text: d.text, files: (d.files || []).map((f) => f.name) }; };
     });
-    await page.locator('.screen[data-role="top"]').getByRole('button', { name: 'Поделиться', exact: true }).click();
+    // (v1.108: «Поделиться» — a tile of «…»)
+    await page.locator('.screen[data-role="top"] .nav-bar .mantine-ActionIcon-root').last().click();
+    await page.getByRole('dialog').locator('[data-tile="share"]').click();
+    await page.waitForFunction(() => window.__shared);
     const shared = await page.evaluate(() => window.__shared);
     // What the customer complains of goes with it (v0.17.2), under the name.
     if (!shared || shared.files.length !== 1 || !/^Nissan Sunny/.test(shared.text) || !/Клиент: Сергей Иванов\nЖалоба: Стук спереди при торможении\n/.test(shared.text) || !/\n1\. POLISH\n2\. WASH/.test(shared.text) || /Итого|AED/.test(shared.text) || shared.text.includes('971'))
@@ -1086,7 +1108,7 @@ async function launchBrowser() {
     await seen('the toast', page.getByText('Инвойс 512').first());
     await seen('the button', page.getByRole('button', { name: 'Готово · 315.00 AED' }));
     await seen('the line', page.locator('.screen[data-role="top"] .list-row').filter({ hasText: 'BRAKE PADS FRONT' }));
-    await seen('the customer', page.locator('.screen[data-role="top"] .job-line').filter({ hasText: 'SAND DUNE TRADING LLC' }));
+    await seen('the customer', front('[data-job-customer]').filter({ hasText: 'SAND DUNE TRADING LLC' }));
     await shot('30g-job-from-pdf');
   });
   await step('v0.16: a service — done by others: on the bill, and what we pay them is the job expense', async () => {
@@ -1174,6 +1196,7 @@ async function launchBrowser() {
     const one = await car('17017', 'Nissan', 'Patrol');
     const label = await picture({ w: 1400, h: 900, ground: '#24403f', ink: '#e9f2f0', dust: 1500, tilt: 3, adds: true, vin: 'JN1TANY6?G0123456', lines: [['{VIN}', 330, 470, 64]] });
     await page.goto(BASE + '#/orders/' + one.id);
+    await jobTab('Машина');
     // v0.99 (audit П24): the empty chip — its sheet, its «Камера».
     await front('button[aria-label="Снять VIN"]').click();
     const [plate] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-vin-camera]').click()]);
@@ -1215,6 +1238,7 @@ async function launchBrowser() {
       ],
     });
     await page.goto(BASE + '#/orders/' + two.id);
+    await jobTab('Машина');
     const [mulkiya] = await Promise.all([page.waitForEvent('filechooser'), front('button[aria-label="Снять Mulkiya"]').click()]);
     await mulkiya.setFiles({ name: 'mulkiya.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(card.jpeg, 'base64') });
     await page.getByText('Проверьте VIN').first().waitFor({ timeout: 90000 });
@@ -1260,7 +1284,7 @@ async function launchBrowser() {
     await front('.job-row').filter({ hasText: '31415' }).first().waitFor();
     await page.waitForTimeout(700);
     // The board opens on «Все» (v0.81: no filter picked — none said under the search).
-    if (await front('.board-filter-on').count()) throw new Error('the board does not open on «Все»');
+    if ((await lists().first().getAttribute('data-active')) !== 'true') throw new Error('the board does not open on «Все»');
     await swipeLeft(row, true);
     // v0.81: the board has no tabs of its own — a sideways drag from a card's middle is the tab bar's: «Деньги» beside.
     await page.waitForFunction(() => location.hash.startsWith('#/money'), null, { timeout: 5000 });
@@ -1320,7 +1344,7 @@ async function launchBrowser() {
     // "…" no longer has "On credit" or "No payment" (v0.19): both are in the payment sheet; nor (v0.21) Photos,
     // Mechanic or Discount — with the invoice out, too.
     await page.locator('.screen[data-role="top"] .nav-bar .mantine-ActionIcon-root').last().click();
-    await dlg.getByRole('button', { name: 'Клиент', exact: true }).waitFor();
+    await dlg.locator('[data-job-acts]').waitFor();
     for (const gone of ['Без оплаты', 'В долг', 'Фото', 'Механику', 'Скидка'])
       if (await dlg.getByRole('button', { name: gone, exact: true }).count()) throw new Error(`"…" still has «${gone}»`);
     await shot('32a-more');
@@ -1463,23 +1487,24 @@ async function launchBrowser() {
     await page.getByRole('button', { name: 'Sunny', exact: true }).click();
     await page.getByRole('button', { name: 'Принять' }).click();
     const dlg = page.getByRole('dialog');
-    // When the car was promised: rarely needed — "…" → "Срок" (v0.17.3), a time from the sheet; then its chip on the card.
+    // When the car was promised: rarely needed — a row of «Машина» → «Визит» (v1.108; it was a tile of "…"), a time from the sheet.
     if (await front('.due-chip').count()) throw new Error('an empty "Due" chip is still on the card');
-    await page.locator('.screen[data-role="top"] .nav-bar .mantine-ActionIcon-root').last().click();
-    await dlg.getByRole('button', { name: 'Срок' }).click();
+    await jobTab('Машина');
+    await front('[data-car-row="due"]').filter({ hasText: 'Назначить' }).click();
     await page.getByRole('dialog', { name: 'Когда будет готова' }).locator('button.chip').first().waitFor();
     await shot('34a-due-sheet');
     await page.getByRole('dialog', { name: 'Когда будет готова' }).locator('button.chip').first().click();
-    await front('.due-chip[data-state="set"]').waitFor();
+    await front('[data-car-row="due"]').filter({ hasText: /к \d\d:\d\d/ }).waitFor();
     // The job's notes: their own tab (v1.35: «История» — the job's history between them), a chat with oneself — the text, "+" for photos and videos, camera, voice.
     await front('.scroll-tabs > button').filter({ hasText: 'История' }).click();
     await page.getByLabel('Заметка').fill('Front pads at 2 mm, discs OK');
     await front('[aria-label="Добавить"]').click();
-    await front('.note-bubble').filter({ hasText: 'Front pads at 2 mm' }).waitFor();
+    await front('.hf-note').filter({ hasText: 'Front pads at 2 mm' }).waitFor();
     // A note answered (v0.19): picked by a long press (a right click here) — the bar: how many, Reply, Copy, Delete;
     // "Reply" — the note above the field; the answer quotes it, and the bar is gone once it is sent.
-    const rowOf = (text) => front('.note-row').filter({ has: page.locator('.note-text', { hasText: text }) });
-    await rowOf('Front pads at 2 mm').locator('.note-bubble').click({ button: 'right' });
+    // (v1.108: the history is a feed — a note is its row, the newest first)
+    const rowOf = (text) => front('.hf-note').filter({ has: page.locator('.note-text', { hasText: text }) });
+    await rowOf('Front pads at 2 mm').locator('.note-text').click({ button: 'right' });
     await front('.notes-picking').getByText('Выбрано: 1').waitFor();
     await front('.notes-picking').getByRole('button', { name: 'Ответить' }).click();
     await front('.notes-reply').filter({ hasText: 'Front pads at 2 mm' }).waitFor();
@@ -1489,7 +1514,7 @@ async function launchBrowser() {
     if (await front('.notes-reply').count()) throw new Error('the answer bar stays after the answer is sent');
     // Two picked: copied together (the words, in order); picking ends.
     await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
-    await rowOf('Ordered new pads').locator('.note-bubble').click({ button: 'right' });
+    await rowOf('Ordered new pads').locator('.note-text').click({ button: 'right' });
     await front('.notes-picking').getByText('Выбрано: 1').waitFor();
     await rowOf('Front pads at 2 mm').locator('.note-pick').click();
     await front('.notes-picking').getByText('Выбрано: 2').waitFor();
@@ -1501,7 +1526,9 @@ async function launchBrowser() {
     const copied = (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n');
     if (copied !== 'Front pads at 2 mm, discs OK\nOrdered new pads') throw new Error('notes copied: ' + JSON.stringify(copied));
     await front('input[data-note-media]').setInputFiles(FIXTURE);
-    await front('.note-photo').first().waitFor();
+    await front('.hf-shots .hf-shot, .hf-note .hf-shots').first().waitFor();
+    // …and on top of the feed, in the job's media.
+    await front('[data-feed-media] .hf-tile[data-shot="photo"]').first().waitFor();
     // Voice messages as in WhatsApp (v0.17.2): a recording made in the page (2 s of a tone, louder in the middle),
     // kept with its bars; one more without bars (made before they were kept) gets them from its recording.
     await page.evaluate(async () => {
@@ -1566,15 +1593,16 @@ async function launchBrowser() {
     };
     await tapWave(0, 0.5);
     await page.waitForFunction(() => document.querySelector('.screen[data-role="top"] .note-voice [role="slider"]')?.getAttribute('aria-valuenow') === '1');
-    // Near its end and played on: when it ends, the next voice message plays by itself, at the same speed.
-    await tapWave(0, 0.95);
-    await voice.first().getByRole('button', { name: 'Слушать' }).click();
-    await voice.nth(1).getByRole('button', { name: 'Пауза' }).waitFor({ timeout: 8000 });
-    await voice.nth(1).getByRole('button', { name: 'Скорость' }).getByText('1,5×').waitFor();
-    await voice.nth(1).getByRole('button', { name: 'Пауза' }).click();
-    if (await voice.first().getByRole('button', { name: 'Скорость' }).count()) throw new Error('two voice notes in the player at once');
+    // The earlier one near its end and played on: when it ends, the next voice message (said after it — above it in the feed) plays by
+    // itself, at the same speed.
+    await tapWave(1, 0.95);
+    await voice.nth(1).getByRole('button', { name: 'Слушать' }).click();
+    await voice.first().getByRole('button', { name: 'Пауза' }).waitFor({ timeout: 8000 });
+    await voice.first().getByRole('button', { name: 'Скорость' }).getByText('1,5×').waitFor();
+    await voice.first().getByRole('button', { name: 'Пауза' }).click();
+    if (await voice.nth(1).getByRole('button', { name: 'Скорость' }).count()) throw new Error('two voice notes in the player at once');
     await shot('34a2-notes-chat');
-    // The two tabs move like pages: a swipe to the right on the notes brings the job back, to the left — the notes.
+    // The job's tabs move like pages: a swipe to the right on the history brings «Машина» beside it, to the left — the history.
     const jobSwipe = (dir) =>
       front('.job-panel').first().evaluate((el, dir) => {
         const y = 420;
@@ -1586,16 +1614,16 @@ async function launchBrowser() {
         fire('touchend', x0 + dir * 200, false);
       }, dir);
     await jobSwipe(1);
-    await page.waitForFunction(() => !location.hash.includes('tab=notes'));
+    await page.waitForFunction(() => location.hash.includes('tab=car'));
     // The swipe's picture of the page leaving holds a copy of it for a moment — wait for the one left.
-    await page.waitForFunction(() => document.querySelectorAll('.screen[data-role="top"] [data-add-line]').length === 1);
+    await page.waitForFunction(() => document.querySelectorAll('.screen[data-role="top"] [data-car-tab]').length === 1);
     await page.waitForTimeout(450);
     await jobSwipe(-1);
     await page.waitForFunction(() => location.hash.includes('tab=notes'));
     await front('.note-text').filter({ hasText: 'Front pads at 2 mm' }).waitFor();
     await page.waitForTimeout(450);
-    await front('.scroll-tabs > button').filter({ hasText: 'Основная' }).click();
-    await page.waitForFunction(() => document.querySelectorAll('.screen[data-role="top"] [data-add-line]').length === 1);
+    await jobTab('Заказ');
+    await page.locator('.tab-plus[data-add-line]').waitFor();
     // A part with its number and two offers: the first one goes on the line (cost + markup).
     await addLine('part', 'Headlight LH');
     // v0.90 (#70): the job's first part, no work of its own — the labour charge came by itself, named by the part, last of
@@ -1661,28 +1689,29 @@ async function launchBrowser() {
     await page.locator('.list-row', { hasText: 'Прибыль' }).click();
     await page.locator('.profit-amount[data-shown="true"]').getByText('304.50').waitFor();
     // Two mechanics on the job (v0.17.2): each chip on by itself; the task goes to both.
-    const crewChips = front('.job-foot button.mechanic-chip');
+    await jobTab('Машина');
+    const crewChips = front('.car-crew button.mechanic-chip');
     // The name only: the chip shows the mechanic's initials beside it (v0.57).
     const names = await crewChips.evaluateAll((els) => els.map((el) => [...el.childNodes].filter((n) => !(n instanceof Element && n.classList.contains('person-avatar'))).map((n) => n.textContent).join('').trim()));
     await crewChips.nth(0).click();
     await crewChips.nth(1).click();
-    await front('.job-foot button.chip[aria-pressed="true"]').nth(1).waitFor();
-    if ((await front('.job-foot button.chip[aria-pressed="true"]').count()) !== 2) throw new Error('two mechanics on the job expected');
+    await front('.car-crew button.chip[aria-pressed="true"]').nth(1).waitFor();
+    if ((await front('.car-crew button.chip[aria-pressed="true"]').count()) !== 2) throw new Error('two mechanics on the job expected');
     // A hold on a mechanic's chip (a right click here) — the task in English (v0.21; it was «…» → «Механику»), and the
     // chip stays as it was; "…" → Report: what was done, for the customer.
     await crewChips.nth(0).click({ button: 'right' });
     const task = page.getByRole('dialog', { name: `Механикам · ${names[0]}, ${names[1]}` });
     await task.waitFor();
-    if ((await front('.job-foot button.chip[aria-pressed="true"]').count()) !== 2) throw new Error('the hold on a mechanic chip must not take the mechanic off');
+    if ((await front('.car-crew button.chip[aria-pressed="true"]').count()) !== 2) throw new Error('the hold on a mechanic chip must not take the mechanic off');
     if (!/To do:[\s\S]*BUMPER PAINT/.test(await task.locator('textarea').inputValue())) throw new Error('the mechanic task lists the work');
     await shot('34f-mechanic');
     await task.locator('.mantine-Modal-close').click();
     await task.waitFor({ state: 'detached' });
     // After the hold, a plain tap on the chip still takes the mechanic off and puts them back.
     await crewChips.nth(0).click();
-    await front('.job-foot button.chip[aria-pressed="true"]').nth(1).waitFor({ state: 'detached' });
+    await front('.car-crew button.chip[aria-pressed="true"]').nth(1).waitFor({ state: 'detached' });
     await crewChips.nth(0).click();
-    await front('.job-foot button.chip[aria-pressed="true"]').nth(1).waitFor();
+    await front('.car-crew button.chip[aria-pressed="true"]').nth(1).waitFor();
     await page.locator('.screen[data-role="top"] .nav-bar .mantine-ActionIcon-root').last().click();
     await dlg.getByRole('button', { name: 'Отчёт' }).click();
     await page.getByText('Открыть чат').waitFor();
@@ -1779,11 +1808,8 @@ async function launchBrowser() {
     // and no «Удалить» comes out.
     await swipe(line('Wheel alignment'), -1);
     await page.waitForTimeout(700);
-    // (A row without a swipe of its own leaves the sideways swipe to the job's tabs: it may have gone to «Заметки».)
-    if (page.url().includes('tab=notes')) {
-      await front('.scroll-tabs').getByText('Основная').click();
-      await page.waitForTimeout(600);
-    }
+    // (A row without a swipe of its own leaves the sideways swipe to the job's tabs: it may have gone to «Машина».)
+    if (page.url().includes('tab=')) await jobTab('Заказ');
     if (!(await line('Wheel alignment').count())) throw new Error('a swipe took a draft line away');
     if (await line('Wheel alignment').locator('.swipe-btn', { hasText: 'Удалить' }).count()) throw new Error('a swipe uncovered a button on a draft line');
     await shot('36a-line-swipe');
@@ -1834,6 +1860,8 @@ async function launchBrowser() {
     await page.waitForFunction(() => location.hash.includes('tab=book'));
   });
   await step('claim page', async () => {
+    // (the first part's step finds it too — here for a part run on its own)
+    patrol ??= await page.evaluate(async () => { const { db } = await import('/src/db/db.ts'); const v = (await db.vehicles.toArray()).find((x) => x.model === 'Patrol'); return (await db.orders.where('vehicleId').equals(v.id).first()).id; });
     await page.goto(BASE + `#/orders/${patrol}/claim`);
     await page.getByText('Фото при приёмке').waitFor();
     await shot('23-claim', true);
@@ -1847,6 +1875,15 @@ async function launchBrowser() {
     await page.getByRole('dialog').getByRole('button', { name: 'Закрыть день' }).click();
     await page.waitForTimeout(500);
     await shot('24-cash', true);
+    // (an expense taken on credit from a person: the first part's «on credit» step leaves one — made here for a part run on its own)
+    await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      if ((await db.lenders.toArray()).some((x) => x.name === 'Karim Lender')) return;
+      const { addExpense } = await import('/src/services/money.ts');
+      const { dubaiDate } = await import('/src/domain/dates.ts');
+      const cat = (await db.expenseCategories.toArray()).find((c) => c.code === 'parts');
+      await addExpense({ date: dubaiDate(), categoryId: cat.id, amountFils: 100000, vatFils: 0, vendor: 'Al Noor Auto', method: 'credit', note: 'BRAKE PADS', owedTo: { kind: 'new', name: 'Karim Lender' } });
+    });
     // The money sheet (Excel, as the garage's Money Tracker): the export holds the whole book — the money that moved
     // and (v0.61) each expense taken on credit, Payment «Credit», whom it is owed to in its notes; a sheet imports once.
     const book = await page.evaluate(async () => {
@@ -1994,34 +2031,30 @@ async function launchBrowser() {
     await d.waitFor({ state: 'hidden' });
     await page.evaluate(async (id) => (await import('/src/db/db.ts')).db.orders.update(id, { imported: undefined }), id);
   });
-  await step('v0.22: the workshop’s own notes — «Ещё» → «Заметки», the same chat, no job', async () => {
+  await step('v0.22: the workshop’s own notes — the same chat, no job; v1.108: no row of them (nor of «Снимки») in «Ещё», kept as they were', async () => {
     await page.goto(BASE + '#/more');
-    await front('.list-row').filter({ hasText: /^Заметки/ }).first().click();
-    await page.waitForFunction(() => location.hash === '#/notes');
+    await front('.list-row').filter({ hasText: 'Клиенты' }).first().waitFor();
+    if (await front('.list-row').filter({ hasText: /^(Заметки|Снимки)/ }).count()) throw new Error('«Заметки» or «Снимки» still in «Ещё»');
+    await page.goto(BASE + '#/notes');
     await page.getByLabel('Заметка').fill('Купить бумагу для принтера');
     await front('[aria-label="Добавить"]').click();
     await front('.note-bubble').filter({ hasText: 'Купить бумагу для принтера' }).waitFor();
     await shot('36-garage-notes');
     const kept = await page.evaluate(async () => (await (await import('/src/db/db.ts')).db.notes.where('orderId').equals('').toArray()).map((n) => n.text));
     if (JSON.stringify(kept) !== JSON.stringify(['Купить бумагу для принтера'])) throw new Error('workshop notes: ' + JSON.stringify(kept));
-    // Its count on the row in «Ещё»; no job shows it.
-    await page.goto(BASE + '#/more');
-    await front('.list-row').filter({ hasText: /^Заметки1$/ }).waitFor();
+    // No job shows it.
     const onJobs = await page.evaluate(async () => (await (await import('/src/db/db.ts')).db.notes.toArray()).filter((n) => n.orderId && n.text === 'Купить бумагу для принтера').length);
     if (onJobs) throw new Error('the workshop note went to a job');
   });
   await step('v0.22: «Вид» — the board compact, its tabs dragged into another order, a step left out, kept on the device', async () => {
     await page.goto(BASE + '#/');
     await front('.job-card').first().waitFor();
-    // The strip's tabs by name (their counts come in as the board and the debtors are read).
-    // v0.81: the board's lists are «Фильтры» (a sheet) — the order «Вид» sets is theirs.
+    // The board's chips by name (their counts come in as the board and the debtors are read) — the order «Вид» sets is theirs.
     const strip = filterNames;
     const before = await strip();
     // The first list after «Все» (v1.52: «Мне», whose move it is): left out below.
     const step1 = before[1];
-    await (await filters()).getByRole('button', { name: 'Вид' }).click();
-    const v = page.getByRole('dialog', { name: 'Вид' });
-    await v.waitFor();
+    const v = await boardView();
     await v.locator('.mantine-SegmentedControl-label', { hasText: 'Компактно' }).click();
     await v.getByRole('radio', { name: 'Компактно', checked: true }).waitFor({ state: 'attached' });
     // (By its key.)
@@ -2293,7 +2326,8 @@ async function launchBrowser() {
     try {
       await page.goto(BASE + '#/orders/' + job.id);
       // The screen on top (while it slides in, the job before is on the screen too, with a button of its own).
-      await front('[data-add-line]').waitFor();
+      await page.locator('.tab-plus[data-add-line]').waitFor();
+      await jobTab('Машина');
       // A VIN put in the car's card (its own service): the AI reads it — model, year, engine, body; the make typed stays.
       await page.evaluate(async (id) => (await import('/src/services/customers.ts')).updateVehicle(id, { vin: 'JTDBR42E39J016456' }), job.vehicleId);
       // At work: a ring of the AI's colours round the VIN chip; then its card — the car's values as pills.
@@ -2310,6 +2344,7 @@ async function launchBrowser() {
       if (JSON.stringify(car) !== JSON.stringify(['Toyota', 'Corolla', 2009, '1.8L 4-cyl', 'sedan'])) throw new Error('the car from its VIN: ' + JSON.stringify(car));
       // A part typed with mistakes: saved as typed, then put right by the app's own dictionary (v0.49: no AI asked for a
       // name it knows) — and its English name for the documents.
+      await jobTab('Заказ');
       const dlg = page.getByRole('dialog');
       await addLine('part', 'колодки тормазные передние');
       // Its card: the name as it is now, the one typed crossed out under it.
@@ -2538,10 +2573,11 @@ async function launchBrowser() {
     await sheet.getByRole('button', { name: /^Записать приход/ }).click();
     await sheet.waitFor({ state: 'detached' });
     if ((await cashNow()) !== before) throw new Error('money past the cash box moved the cash by ' + ((await cashNow()) - before));
-    // In the book: lines of their own, the month's row of them on the card, a filter.
+    // In the book: lines of their own, the month's row of them on the card (under its one line — v1.108), a filter.
     await front('.list-row').filter({ hasText: 'Не из кассы' }).filter({ hasText: '70.00' }).first().waitFor();
     await front('.list-row').filter({ hasText: 'Владельцу' }).filter({ hasText: '50.00' }).first().waitFor();
     const row = front('.money-card [data-month-purse="outside"]');
+    await front('.money-card [data-month-moves]').click();
     await row.waitFor();
     if ((await row.getAttribute('data-in')) !== '5000' || (await row.getAttribute('data-out')) !== '7000') throw new Error('the month past the cash box: ' + (await row.getAttribute('data-in')) + ' / ' + (await row.getAttribute('data-out')));
     await front('button.chip[data-purse="outside"]').click();
@@ -2574,15 +2610,22 @@ async function launchBrowser() {
     if (await page.locator('.quick-menu').count()) throw new Error('the actions stayed up');
     await closeModal();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
-    // A tap is a new job, as it was.
+    // A swipe up onto «Новый заказ»: the job by hand.
     await page.waitForTimeout(500);
-    await page.mouse.click(cx, cy);
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx, cy - 30, { steps: 3 });
+    await page.locator('.quick-menu').waitFor();
+    await page.waitForTimeout(350);
+    const byHand = await page.locator('[data-quick="order"]').boundingBox();
+    await page.mouse.move(byHand.x + byHand.width / 2, byHand.y + byHand.height / 2, { steps: 5 });
+    await page.mouse.up();
     await page.waitForURL(/orders\/new$/);
     await page.goBack();
     await page.waitForURL((u) => !/orders\/new/.test(u.href));
     await page.waitForTimeout(600);
-    // A swipe up onto «Фото номера»: the camera inside the app (v0.31 — the phone's own opens only for a tap, not where a
-    // slide lets go); a car with a Dubai plate, B 70415, before it — the test's camera is a canvas.
+    // v1.108 (the owner's note №108): a tap is the camera inside the app — a new job by the photo of the car; a car with a Dubai plate,
+    // B 70415, before it — the test's camera is a canvas.
     const photo = await page.evaluate(async () => {
       const c = document.createElement('canvas');
       c.width = 2016;
@@ -2643,14 +2686,8 @@ async function launchBrowser() {
       };
       return c.toDataURL('image/jpeg', 0.85).split(',')[1];
     });
-    await page.mouse.move(cx, cy);
-    await page.mouse.down();
-    await page.mouse.move(cx, cy - 30, { steps: 3 });
-    await page.locator('.quick-menu').waitFor();
-    const ph = await page.locator('[data-quick="photo"]').boundingBox();
-    await page.mouse.move(ph.x + ph.width / 2, ph.y + ph.height / 2, { steps: 5 });
-    await page.mouse.up();
-    // Let go: the camera is up at once, live; it reads the plate off its frames while aimed (v0.33) — the pill shows it,
+    await page.mouse.click(cx, cy);
+    // The camera is up at once, live; it reads the plate off its frames while aimed (v0.33) — the pill shows it,
     // green when two frames agree; one tap on the shutter — the photo goes on with the plate.
     await page.locator('.cam[data-phase="live"]').waitFor({ timeout: 8000 });
     await page.locator('.plate-scan[data-state="stable"]').waitFor({ timeout: 30000 });
@@ -2686,15 +2723,14 @@ async function launchBrowser() {
     // Back from "New job" is the board (the camera left no step of its own in the history).
     await page.goto(BASE + '#/');
     await page.waitForTimeout(500);
-    await page.mouse.click(cx, cy, { button: 'right' });
-    await page.locator('[data-quick="photo"]').click();
+    await page.mouse.click(cx, cy);
     await page.locator('.cam[data-phase="live"]').waitFor({ timeout: 8000 });
     await page.goBack();
     await page.locator('.cam').waitFor({ state: 'detached' });
     if (!/#\/$/.test(page.url())) throw new Error('Back from the camera went to ' + page.url());
-    await page.waitForTimeout(400);
-    await page.mouse.click(cx, cy, { button: 'right' });
-    await page.locator('[data-quick="photo"]').click();
+    // (A person's pause: a tap within 0,6 s of the one before is taken for its second click — QuickActions.)
+    await page.waitForTimeout(900);
+    await page.mouse.click(cx, cy);
     await page.locator('.cam').waitFor();
     const [fromPhone] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Фото из телефона' }).click()]);
     await fromPhone.setFiles({ name: 'car.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(photo, 'base64') });
@@ -2710,19 +2746,11 @@ async function launchBrowser() {
     await page.waitForTimeout(500);
     await page.mouse.click(cx, cy, { button: 'right' });
     await page.locator('.quick-layer[data-mode="sticky"]').waitFor();
-    // v1.19.3: no «Заметка» and «Напоминание» — «Камера»: the phone's camera (photo or video), the shot kept in «Снимки».
-    if (await page.locator('[data-quick="note"], [data-quick="remind"]').count()) throw new Error('«Заметка» / «Напоминание» still among the quick actions');
-    // v1.22: the app's camera — photos and videos one after another (e2e/v122.cjs films with it); here its corner of the phone's
-    // photos, then «Готово».
-    await page.locator('[data-quick="snap"]').click();
-    await page.locator('.cam').waitFor();
-    const [snapFile] = await Promise.all([page.waitForEvent('filechooser'), page.locator('.cam-photos').click()]);
-    await snapFile.setFiles({ name: 'snap.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(photo, 'base64') });
-    await page.waitForFunction(() => document.querySelector('[data-cam-done]')?.getAttribute('data-cam-done') === '1');
-    await page.locator('.cam-done').click();
-    await page.getByText('Сохранён 1 снимок').first().waitFor();
-    await page.goto(BASE + '#/snaps');
-    await page.locator('.note-bubble, .note-photo, [data-note-id]').first().waitFor();
+    // v1.108: three of them — an expense by the camera, a job by hand, an income; no camera for notes («убрать полностью»).
+    const three = await page.locator('.quick-menu [data-quick]').evaluateAll((els) => els.map((e) => e.getAttribute('data-quick')).sort().join());
+    if (three !== 'in,order,out') throw new Error('the quick actions: ' + three);
+    await page.keyboard.press('Escape');
+    await page.locator('.quick-layer').waitFor({ state: 'detached' });
   });
   await step('v0.50: «Расход» in the quick actions is the receipt’s camera — the paper read on the garage’s server, the expense recorded with the photo; v0.81: no job put on it by itself, its likely job a tap away, the lines untouched; not read — the plain sheet, the photo attached', async () => {
     await page.goto(BASE + '#/');
@@ -2981,6 +3009,8 @@ async function launchBrowser() {
     await page.getByRole('button', { name: 'Поставщик', exact: true }).click();
     const dlg = page.getByRole('dialog');
     await dlg.getByText('Запчасти · 2').waitFor();
+    // (A person's pause: the chips come where «Поставщик» was tapped — ui/tapGuard.ts drops a tap there at once.)
+    await page.waitForTimeout(700);
     await dlg.locator('[aria-label="Поставщик"] button.chip-supplier').first().click();
     await shot('41b-parts-batch');
     await dlg.getByRole('button', { name: /^Применить · 2/ }).click();
@@ -3098,7 +3128,7 @@ async function launchBrowser() {
     // A customer is folded: a tap unfolds the jobs and the papers.
     const debtor = front('.debt-card').first();
     await debtor.waitFor();
-    if ((await debtor.locator('.debt-actions').evaluate((el) => el.parentElement.getBoundingClientRect().height)) > 1) throw new Error('a customer is not folded');
+    if ((await debtor.locator('.fold').first().evaluate((el) => el.getBoundingClientRect().height)) > 1) throw new Error('a customer is not folded');
     await debtor.locator('.list-row').first().click();
     await front('.debt-card.is-open .debt-actions').waitFor();
     await shot('42c-debtor-open');
@@ -3146,9 +3176,8 @@ async function launchBrowser() {
     await page.goto(BASE + '#/orders/' + job + '?tab=notes');
     await front('.notes-field').waitFor();
     await front('input[data-note-media]').setInputFiles({ name: 'clip.webm', mimeType: 'video/webm', buffer: Buffer.from(video, 'base64') });
-    const bubble = front('.note-video').last();
+    const bubble = front('.hf-note .hf-tile[data-shot="video"], .hf-shots .hf-tile[data-shot="video"]').first();
     await bubble.waitFor({ timeout: 20000 });
-    await bubble.locator('.note-video-play').waitFor();
     await shot('43a-video-note');
     await bubble.click();
     const player = page.locator('.vp');
@@ -3166,8 +3195,9 @@ async function launchBrowser() {
     await page.goBack();
     await player.waitFor({ state: 'detached' });
     if (!/tab=notes/.test(page.url())) throw new Error('Back from the player left the notes: ' + page.url());
-    // The cash card: the month in tiles, each named.
+    // The cash card: the month in one line (v1.108, note №125) — a tap: by the way it went, each named.
     await page.goto(BASE + '#/money');
+    await front('.money-card [data-month-moves]').click();
     const tiles = front('.money-card .money-card-purse');
     await tiles.first().waitFor();
     if (!(await tiles.first().locator('.money-card-purse-name').innerText()).trim()) throw new Error('a purse tile without its name');
@@ -3269,7 +3299,8 @@ async function launchBrowser() {
       const urvan = await createVehicle(c.id, { plate: { emirate: 'DXB', code: 'T', number: '43211' }, make: 'Nissan', model: 'Urvan' });
       return { c: c.id, hiace: hiace.id, urvan: urvan.id };
     });
-    const jobId = () => page.evaluate(() => location.hash.split('/').pop());
+    // (without the job's open tab: «?tab=car»)
+    const jobId = () => page.evaluate(() => location.hash.split('?')[0].split('/').pop());
     // «Новый заказ» for the company's Hiace: «Водитель» under the customer — a new one typed.
     await page.goto(BASE + '#/orders/new?vehicleId=' + ids.hiace);
     await page.getByLabel('Водитель: Имя').fill('Muhammad');
@@ -3277,7 +3308,8 @@ async function launchBrowser() {
     await shot('45a-new-order-driver');
     await page.getByRole('button', { name: 'Принять' }).click();
     await page.waitForURL(/#\/orders\/(?!new)[\w-]+$/);
-    const driverLine = front('.job-driver');
+    await jobTab('Машина');
+    const driverLine = front('[data-car-row="driver"]');
     await driverLine.filter({ hasText: 'Muhammad' }).filter({ hasText: '+971 50 111 2233' }).first().waitFor();
     const first = await jobId();
     await shot('45b-job-driver');
@@ -3288,19 +3320,20 @@ async function launchBrowser() {
     await page.waitForURL(/#\/orders\/(?!new)[\w-]+$/);
     await page.waitForFunction((f) => !location.hash.endsWith(f), first);
     const second = await jobId();
-    await front('.job-driver').filter({ hasText: 'Водитель' }).first().click();
+    await jobTab('Машина');
+    await driverLine.filter({ hasText: 'Водитель' }).first().click();
     const dlg = page.getByRole('dialog');
     await dlg.locator('.suggest', { hasText: 'Muhammad' }).first().click();
     await dlg.waitFor({ state: 'detached' });
-    await front('.job-driver').filter({ hasText: 'Muhammad' }).first().waitFor();
+    await driverLine.filter({ hasText: 'Muhammad' }).first().waitFor();
     // His new number, on this job: the list and this job follow; the Hiace's job keeps the one he had then.
-    await front('.job-driver').filter({ hasText: 'Muhammad' }).first().click();
+    await driverLine.filter({ hasText: 'Muhammad' }).first().locator('.car-person-open').click();
     await dlg.getByRole('button', { name: 'Изменить' }).click();
     await dlg.getByLabel('Водитель: Телефон').fill('052 999 8877');
     await shot('45c-driver-edit');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
     await dlg.waitFor({ state: 'detached' });
-    await front('.job-driver').filter({ hasText: '+971 52 999 8877' }).first().waitFor();
+    await driverLine.filter({ hasText: '+971 52 999 8877' }).first().waitFor();
     const kept = await page.evaluate(
       async ([a, b]) => {
         const { db } = await import('/src/db/db.ts');
@@ -3327,7 +3360,8 @@ async function launchBrowser() {
     // Opened again: the job's driver as it was.
     await page.goto(BASE + '#/orders/' + first);
     await page.reload();
-    await front('.job-driver').filter({ hasText: '+971 50 111 2233' }).first().waitFor();
+    await jobTab('Машина');
+    await driverLine.filter({ hasText: '+971 50 111 2233' }).first().waitFor();
   });
   await step('v0.44: the mileage — a car comes again: «Новый заказ» shows its last visit with its mileage; the odometer’s photo on the «Пробег» chip read by itself; how far it has gone since; the car’s page has it', async () => {
     // A car whose last visit (closed in October) had its mileage noted.
@@ -3350,8 +3384,10 @@ async function launchBrowser() {
     await front('.job-line').filter({ hasText: '118 200 км' }).first().waitFor();
     await shot('46a-mileage-new-order');
     await page.getByRole('button', { name: 'Принять' }).click();
-    // The job's card: the same line.
-    await front('.job-papers').waitFor(); // design/calm: the car's papers are rows of their own
+    // The job's «Машина»: the same line.
+    await page.waitForURL(/#\/orders\/(?!new)[\w-]+$/);
+    await jobTab('Машина');
+    await front('.job-papers').first().waitFor(); // design/calm: the car's papers are rows of their own
     await front('.job-line').filter({ hasText: '118 200 км' }).first().waitFor();
     // The chip: a tap — the camera; the dashboard's photo read on the phone, the sure mileage in by itself.
     const chip = front('.job-papers').getByRole('button', { name: 'Пробег' });
@@ -3643,8 +3679,14 @@ async function launchBrowser() {
       return { id: o.id, vehicleId: o.vehicleId, backdated: o.backdated, day: o.arrivedAt };
     });
     if (earlier && (!made.backdated || dubaiDay(made.day) !== back)) throw new Error('the job typed in later: ' + JSON.stringify(made));
-    // Its day — a chip on the card.
-    if (earlier) await front('.day-chip').filter({ hasText: 'Вчера' }).waitFor();
+    // Its day — by its number in the head (v1.108; it was a chip on the car's card), and a row of «Машина» → «Визит».
+    if (earlier) {
+      const dmy = back.split('-').reverse().join('/');
+      await front('.page-eyebrow').filter({ hasText: dmy }).first().waitFor();
+      await jobTab('Машина');
+      await front(`[data-job-day="${back}"]`).filter({ hasText: dmy }).first().waitFor();
+      await jobTab('Заказ');
+    }
     // «Готово» offers its own day for the invoice.
     await page.evaluate(async (id) => (await import('/src/services/estimate.ts')).addItem(id, { kind: 'labor', block: 'A', titleEn: 'Gearbox oil change', qty: 1, unitPriceFils: 20000 }), made.id);
     await agree();
@@ -3832,6 +3874,8 @@ async function launchBrowser() {
     await page.evaluate(async () => {
       const { addReminder } = await import('/src/services/reminders.ts');
       await addReminder({ text: 'Позвонить Ахмеду', at: new Date(Date.now() - 60000).toISOString() });
+      // (its voice turns the pages by itself — here a hand does)
+      localStorage.setItem('mygarage.zamVoice', '0');
     });
     await page.goto(BASE + '#/?today=1');
     const note = front('[data-zam-story]').filter({ hasText: 'Позвонить Ахмеду' });
@@ -3968,7 +4012,13 @@ async function launchBrowser() {
   });
   await step('dark theme', async () => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(BASE + '#/more');
+    // (v1.108: «Оформление» — folded in one row of «Ещё»)
+    const look = async () => {
+      await page.goto(BASE + '#/more');
+      await front('[data-more-look]').click();
+      await page.waitForTimeout(500);
+    };
+    await look();
     await page.getByText(/^(Тёмная|Dark)$/).click();
     await page.goto(BASE + '#/');
     await page.waitForTimeout(400);
@@ -3978,7 +4028,7 @@ async function launchBrowser() {
       await page.waitForTimeout(400);
       await shot('33g-job-unpaid-dark');
     }
-    await page.goto(BASE + '#/more');
+    await look();
     await page.getByText(/^(Светлая|Light)$/).click();
   });
   await step('v0.13.3: a backup brings every photo back', async () => {

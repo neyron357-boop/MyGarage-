@@ -86,7 +86,7 @@ async function state(page, id) {
       await settle(1200);
       const id = await makeJob(page);
       await page.goto(BASE + `#/orders/${id}`);
-      await top('[data-add-line]').first().waitFor({ timeout: 30000 });
+      await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 30000 });
       await settle(1200);
       const first = await state(page, id);
 

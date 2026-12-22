@@ -144,7 +144,13 @@ async function seed(page) {
 
     // 5. «Сегодня»: the company as one line, opening its plan
     await page.goto(BASE + '#/todo/all');
-    const note = page.locator('.list-row:has([data-day-kind])', { hasText: 'Sand Dune Transport' });
+    // (v1.108: the messages to customers — one row, who is in it under its title; a tap unfolds a line a customer)
+    const calls = page.locator('[data-day-row="calls"]');
+    await calls.waitFor({ timeout: 15000 });
+    await page.waitForTimeout(500);
+    check(/Sand Dune Transport/.test(await calls.locator('.subtitle').first().innerText()), `«Все дела»: who is to be written to, before it is unfolded («${(await calls.innerText()).replace(/\s+/g, ' ')}»)`);
+    await calls.locator('.title').first().click();
+    const note = page.locator('[data-day-thing]', { hasText: 'Sand Dune Transport' });
     await note.waitFor({ timeout: 15000 });
     check(/2\sмашин/.test(await note.innerText()), `«Сегодня»: one line for the company's vans («${(await note.innerText()).replace(/\s+/g, ' ')}»)`);
     await note.scrollIntoViewIfNeeded();

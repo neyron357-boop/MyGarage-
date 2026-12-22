@@ -7,6 +7,7 @@ import { createCustomer } from './customers';
 import { addItem, updateItem } from './estimate';
 import { setAiTransport } from './ai';
 import { approveAll, editInvoice, repriceLine } from './flow';
+import { addLineGroup, draftToJob } from './lineGroups';
 import { addMedia } from './media';
 import { addExpense, addPayment, quickInvoice } from './money';
 import { checkIn } from './orders';
@@ -239,6 +240,19 @@ describe('the work group and the wash', () => {
     await wait(() => keyed('wash:').length > 0);
     await new Promise((r) => setTimeout(r, 100));
     expect(keyed('wash:')).toEqual([{ key: `wash:${o.id}`, chat: WASH.chat, parts: [{ media: pic.id, caption: 'CAR WASH', fallback: 'CAR WASH\nToyota Hiace' }], title: expect.stringContaining('Wash') }]);
+  });
+
+  it('v1.108: «CAR WASH» in the manager’s draft tells nobody; put into the job — the wash is told', async () => {
+    await saveWaAuto('wash', { to: WASH });
+    const { o } = await job();
+    const d = (await addLineGroup(o.id, 'draft')).id;
+    const line = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Car wash', unitPriceFils: 3000, group: d });
+    await updateItem(line.id, { unitPriceFils: 3500 });
+    await new Promise((r) => setTimeout(r, 150));
+    expect([keyed('wash:'), waAsks().filter((x) => x.item.key.startsWith('wash:'))]).toEqual([[], []]);
+    await draftToJob(o.id);
+    await wait(() => keyed('wash:').length > 0);
+    expect(keyed('wash:').map((x) => [x.key, x.chat])).toEqual([[`wash:${o.id}`, WASH.chat]]);
   });
 
   it('by hand: the job to the work group, each tap a message', async () => {

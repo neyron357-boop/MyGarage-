@@ -11,7 +11,6 @@ import {
   NavLink,
   NumberInput,
   Select,
-  SimpleGrid,
   Stack,
   Switch,
   Text,
@@ -77,6 +76,7 @@ import { useAction, useLang, usePhone, useSettings } from '../../ui/hooks';
 import { useInstall } from '../../ui/pwa';
 import { hasUnsaved, useMarkUnsaved } from '../../ui/unsaved';
 import { LazySheet, SheetFor } from '../../ui/lazy';
+import { SimpleGrid } from '../../ui/SimpleGrid';
 import { ListsTab } from './ListsTab';
 import { ServicesTab } from './ServicesTab';
 import { LabourTab } from './LabourTab';
@@ -265,7 +265,7 @@ function RulesTab({ s }: { s: Settings }) {
           <NumberInput label={t('settings.markup')} suffix=" %" value={v.defaultMarkupBp / 100} onChange={(x) => set({ defaultMarkupBp: Math.round(Number(x) * 100) })} />
           {/* No «Нормо-час» (v1.69, PC audit Р1): nothing counted with it — labour is priced by «Оплата труда». The switch at
               the right, as everywhere in the app (Р5: it stood left of its words). */}
-          <Switch mt={{ sm: 'xl' }} labelPosition="left" className="switch-row" label={t('settings.pricesIncludeVat')} checked={v.pricesIncludeVat} onChange={(e) => set({ pricesIncludeVat: e.currentTarget.checked })} />
+          <Switch labelPosition="left" className="switch-row switch-low" label={t('settings.pricesIncludeVat')} checked={v.pricesIncludeVat} onChange={(e) => set({ pricesIncludeVat: e.currentTarget.checked })} />
         </SimpleGrid>
       </Card>
       <Card title={t('settings.protection')} description={t('settings.protectionHint')}>

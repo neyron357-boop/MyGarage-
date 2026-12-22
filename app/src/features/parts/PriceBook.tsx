@@ -28,7 +28,7 @@ export function PriceBookTab() {
   const book = useCalmQuery(['priceBook', 'suppliers'], () => loadPriceBook({ query, make }), [query, make]);
   const [open, setOpen] = useState<PriceGroup | null>(null);
   const groups = book?.groups ?? [];
-  const { limit, more } = useMoreRows(groups.length, `${query}|${make}`);
+  const { limit, more } = useMoreRows(groups.length, `${query}|${make}`, 20, 0, 10);
   if (book && !book.total)
     return (
       <EmptyState icon={IconTags} title={t('priceBook.empty')}>

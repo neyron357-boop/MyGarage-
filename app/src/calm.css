@@ -95,7 +95,6 @@ html.phone-shell .screen-scroll {
 /* Icon squares (tiles, «Сегодня», an empty screen, the garage's logo): their colour stays — it names the thing — the glow
    under them goes. */
 .action-tile > .tile-icon,
-.today-icon,
 .empty-icon,
 .garage-logo:not(:has(img)) {
   box-shadow: none;
@@ -130,7 +129,7 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
 /* ---------- 6. After the critic of package 1 ---------- */
 /* An icon square drawn in the accent (a tile with no colour of its own) was a black square, the heaviest tile on the screen:
    a quiet grey instead. Squares with their own colour keep it. */
-:is(.tile-icon, .row-icon, .today-icon, .empty-icon)[style*='cobalt'] {
+:is(.tile-icon, .row-icon, .empty-icon)[style*='cobalt'] {
   /* (Their colour is written inline: only !important reaches it.) */
   --c: #8e8e93 !important;
 }
@@ -323,7 +322,7 @@ html.phone-shell[data-mantine-color-scheme='light'] .screen:has(.mini-list) {
 :root[data-accent='graphite'][data-mantine-color-scheme='dark'] .mantine-ActionIcon-root[data-variant='filled']:not([style*='--ai-bg']) {
   --ai-color: #000000 !important;
 }
-:root[data-accent='graphite'][data-mantine-color-scheme='dark'] :is(.qa-kind[data-active='true'][style*='cobalt'], .qa-kind[data-active='true'][style*='cobalt'] svg, .swipe-action[style*='cobalt'], .settings-tab[data-active] > svg) {
+:root[data-accent='graphite'][data-mantine-color-scheme='dark'] :is(.swipe-action[style*='cobalt'], .settings-tab[data-active] > svg) {
   color: #000000;
 }
 /* The header's filled round button (an active filter): the ink, not the glass the other circles had. */
@@ -348,7 +347,9 @@ html.phone-shell .screen:has(> .screen-nav > .nav-bar[data-calm]) .screen-body {
   padding-top: calc(env(safe-area-inset-top, 0px) + var(--app-nav-h) + 8px);
 }
 /* The line under the bar starts where the title does (after «‹»), not under the back button. */
-html.phone-shell .screen:has(> .screen-nav > .nav-bar[data-calm] > .nav-left:not(:empty)) .page-head[data-calm] {
+/* (Said by the header itself, `data-left`. As `:has(… :not(:empty))` every row added anywhere on the screen made Safari's engine style
+   the whole screen anew: 21 ms a row, 4 without it — v1.108.) */
+html.phone-shell .screen:has(> .screen-nav > .nav-bar[data-calm][data-left]) .page-head[data-calm] {
   padding-left: 52px;
 }
 /* The board is white on every tab (it was white only while a list of rows showed — «Долги» flipped it back to grey); a card
@@ -437,14 +438,6 @@ html.phone-shell[data-mantine-color-scheme='light'] .screen:has(.note-row) {
   font-size: 13px;
   color: var(--app-label-2);
 }
-.job-car-row-phone {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.job-car-row-place {
-  margin-top: 3px;
-}
 
 /* ================= 12. One status pill (package 3) =================
    The job's state in its head was a dot and a word (v0.99); DESIGN.md: one form everywhere — the board's tinted pill. */
@@ -459,8 +452,7 @@ html.phone-shell[data-mantine-color-scheme='light'] .screen:has(.note-row) {
   font-weight: 600;
   letter-spacing: -0.01em;
 }
-.phase-state-button,
-.job-car-compact .phase-state-button {
+.phase-state-button {
   gap: 4px;
   padding: 0 8px 0 10px;
   background: color-mix(in srgb, var(--phase) 16%, #ffffff);
@@ -642,8 +634,7 @@ html.phone-shell .screen:is([data-path='/customers'], [data-path='/search'], [da
   color: color-mix(in srgb, var(--c) 60%, #000000);
 }
 .phase-state,
-.phase-state-button,
-.job-car-compact .phase-state-button {
+.phase-state-button {
   height: 22px;
   padding: 0 6px 0 7px;
   font-size: 12px;
@@ -708,9 +699,6 @@ html.desk .dstep-time::before {
 }
 .job-car-row-body {
   gap: 2px;
-}
-.job-car-row-place {
-  margin-top: 2px;
 }
 
 /* People: a flat tint of their colour and the initials in it — no gradient, no gloss (DESIGN.md: nothing glows). */
@@ -889,15 +877,14 @@ html.desk .dstep-time::before {
   background: linear-gradient(to top, var(--sheet-bg, var(--app-canvas)) calc(100% - 12px), transparent);
 }
 
-/* С7/П1 — the job's place pill stays inside the row: beside the round buttons on a PC it ran 8 px under WhatsApp. */
-.job-car-row-place,
-.job-car-row-place > * {
-  max-width: 100%;
-  min-width: 0;
+/* v1.108: as wide as the sheet — a row of chips runs to the sheet's edges and showed past the footer, beside its button. */
+@media (max-width: 48em) {
+  .mg-sheet .sheet-footer {
+    margin-inline: -20px;
+    padding-inline: 20px;
+  }
 }
-.job-car-row-place .phase-state {
-  overflow: hidden;
-}
+
 /* С3 — the round WhatsApp and call buttons on the job's car: grey like the header's, the icon in the text colour. */
 .job-car-call {
   background: var(--app-fill);
@@ -1624,7 +1611,7 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
 .chip .chip-count[data-late] {
   color: var(--mantine-color-red-7);
 }
-[data-mantine-color-scheme='dark'] :is(.phase-state-time[data-late], .chip .chip-count[data-late]) {
+[data-mantine-color-scheme='dark'] :is(.phase-state-time[data-late], .chip .chip-count[data-late], .cl-car [data-late], .wa-side-part [data-late]) {
   color: var(--mantine-color-red-4);
 }
 
@@ -1775,77 +1762,266 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
   inset: -8px -4px;
 }
 
-/* v1.64: «Дела» — the day's things from WhatsApp's messages (features/todo): the page — a field to add, sections with a count, a round tick at the left of each row, its time
-   at the right (red when late), a small dot on a new one; «Позже» and «Сделано» fold. */
-.todo-page {
+/* v1.108 (note №112) — «Все дела»: a row a person or a car (features/todo/DayRow.tsx). Three columns in every row: the picture · the name and
+   what is wanted · when and the tick. One size of a tick, one place for a time. */
+.day-page {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
   padding-bottom: 24px;
 }
-.todo-section {
+.day-rest {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  gap: 24px;
 }
-.todo-section[data-todo-section='late'] {
+.day-list .list-row {
+  align-items: flex-start;
+  padding-inline: 12px 8px;
+}
+.day-list .list-row > .body {
+  padding: 11px 0;
+}
+.day-pic {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 52px;
+  min-height: 44px;
+  margin-top: 10px;
+}
+.day-pic > .car-thumb {
+  border-radius: 10px;
+}
+.day-sign {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--app-soft);
+  color: var(--app-label-2);
+}
+.day-list .list-row .title {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 21px;
+}
+.day-list .list-row .subtitle {
+  margin-top: 1px;
+  font-size: 14px;
+  line-height: 19px;
+}
+.day-sub {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* (several things: a line — unfolding does not move the row) */
+.day-sub[data-one] {
+  -webkit-line-clamp: 1;
+}
+.day-pic[data-tick] {
+  min-height: 0;
+  margin-top: 0;
+}
+.day-end {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  align-self: stretch;
+  flex: none;
+  min-width: 44px;
+  padding-top: 13px;
+}
+.day-when {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-right: 6px;
+  font-size: 13px;
+  line-height: 17px;
+  color: var(--app-label-2);
+  white-space: nowrap;
+}
+.day-when[data-late] {
+  font-weight: 600;
   color: var(--mantine-color-red-7);
 }
-[data-mantine-color-scheme='dark'] .todo-section[data-todo-section='late'] {
+[data-mantine-color-scheme='dark'] .day-when[data-late] {
   color: var(--mantine-color-red-4);
 }
-.todo-fold-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 44px;
-  margin: -12px 0 -4px;
+.day-tick {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: 0;
   padding: 0;
   border: 0;
   background: none;
-  font: inherit;
+  color: var(--app-label-3);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.day-tick[data-done] {
+  color: var(--mantine-color-green-6);
+}
+.day-tick > .day-tick-in {
+  position: absolute;
+  color: var(--mantine-color-green-7);
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity var(--dur-1) linear, transform var(--dur-1) var(--ease-out);
+}
+.day-tick:is(:active, :focus-visible) > .day-tick-in {
+  opacity: 1;
+  transform: none;
+}
+/* (alone at the end of a row — in its middle; under a time — right after it) */
+.day-end > .day-tick:only-child {
+  margin: auto 0;
+  transform: translateY(-6px);
+}
+.day-end > .day-when + .day-tick {
+  margin: -4px 0 -4px;
+}
+.day-go-sign {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 30px;
+  color: var(--app-label-3);
+}
+.day-end > .day-go-sign:only-child {
+  margin: auto 0;
+  transform: translateY(-6px);
+}
+.day-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  margin: 4px 4px 0 0;
+  padding: 0 6px 0 9px;
+  border-radius: 999px;
+  background: var(--app-fill);
+  font-size: 13px;
+  font-weight: 600;
+}
+.day-end > .day-count:only-child {
+  margin: auto 4px auto 0;
+  transform: translateY(-6px);
+}
+.day-count > svg {
+  color: var(--app-label-2);
+  transition: transform var(--dur-2) var(--ease-ios);
+}
+.list-row[data-open] .day-count > svg {
+  transform: rotate(180deg);
+}
+.day-list .list-row[data-below] > .row-below {
+  margin-top: -2px;
+  padding: 0;
+}
+.day-things {
+  padding: 0 0 8px 64px;
+}
+.day-thing {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.day-thing::before,
+.day-main::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: -8px;
+  left: 0;
+  border-top: 0.5px solid var(--app-hairline);
+}
+.day-thing:active {
+  opacity: 0.6;
+}
+.day-thing-text {
+  display: -webkit-box;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 6px 0;
+  font-size: 15px;
+  line-height: 20px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.day-thing > .day-when {
+  padding-right: 0;
+}
+.day-main {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
   color: inherit;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.todo-fold-head > .todo-section {
-  margin-bottom: 0;
+.day-main > svg {
+  color: var(--app-label-3);
 }
-.todo-chev {
-  flex-shrink: 0;
+.day-all,
+.day-fold {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: var(--app-label-2);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.day-fold {
+  gap: 8px;
+}
+.day-fold > svg {
   color: var(--app-label-3);
   transition: transform var(--dur-2) var(--ease-ios);
 }
-.todo-fold-head[aria-expanded='false'] .todo-chev {
+.day-fold[aria-expanded='false'] > svg {
   transform: rotate(-90deg);
 }
-.todo-fold-head + * .list,
-.todo-fold-head + * > .mantine-Stack-root {
-  margin-top: 8px;
+/* One thing of an unfolded row lifted: it has no card of its own — the card's edge is drawn around it. */
+.wa-focus-row.day-lift {
+  border-radius: 8px;
+  box-shadow: 0 0 0 8px var(--app-card);
 }
-.todo-tick {
-  margin: -4px 0 -4px -4px;
+.wa-focus-row.day-lift .day-thing::before {
+  display: none;
 }
-.todo-end {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.todo-new {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--mantine-color-cobalt-filled);
-}
-.todo-due {
-  font-size: 15px;
-  color: var(--app-label-2);
-  white-space: nowrap;
-}
-.todo-due[data-late] {
-  font-weight: 600;
-  color: var(--mantine-color-red-6);
+.wa-focus-row.day-list .list-row {
+  padding-inline: 12px 8px;
 }
 .todo-from {
   display: flex;
@@ -1881,21 +2057,6 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
 .todo-from-sub {
   font-size: 13px;
   line-height: 1.3;
-  color: var(--app-label-2);
-}
-/* A folded section's title (in its button) stands where the open sections' titles stand — over its card's words (С9). */
-html:not(.desk) .todo-fold-head > .group-title {
-  margin-inline: 16px;
-}
-/* v1.74: the important apart — «Важно» titled orange (late stays red), «Не срочно» quieter; an important thing among others — a small
-   orange flag at its end; the sheet's «Важно · Обычно · Не срочно» — chips, the first with the same flag. */
-.todo-section[data-todo-section='top'] {
-  color: var(--mantine-color-orange-7);
-}
-[data-mantine-color-scheme='dark'] .todo-section[data-todo-section='top'] {
-  color: var(--mantine-color-orange-4);
-}
-.todo-section[data-todo-section='low'] {
   color: var(--app-label-2);
 }
 .todo-flag {
@@ -1981,38 +2142,6 @@ html.desk .section-head .lr-cols {
   background: var(--app-soft);
 }
 
-/* v1.73.1 — give the appointment its own width. Keep the 22 pt tag inside a 44 pt target. */
-html:not(.desk) .job-car-row {
-  display: grid;
-  grid-template-columns: 88px minmax(0, 1fr) auto;
-  row-gap: 0;
-  padding: 6px 0;
-}
-html:not(.desk) .job-car-row-body {
-  grid-column: 2;
-  gap: 0;
-}
-html:not(.desk) .job-car-row-name {
-  min-height: 44px;
-  width: 100%;
-  text-align: left;
-}
-html:not(.desk) .job-car-row-place {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  margin: 0;
-  min-height: 32px;
-}
-html:not(.desk) .job-car-row-place:has(button) {
-  min-height: 44px;
-}
-html:not(.desk) .job-car-row-place .phase-state-button {
-  overflow: visible;
-}
-html:not(.desk) .job-car-row-place .phase-state-button::after {
-  inset: -11px 0;
-}
 html:not(.desk) .search-job-meta {
   flex-direction: column;
   align-items: flex-start;
@@ -2050,13 +2179,6 @@ html:not(.desk) .search-job-meta {
 
 :root { --cash-danger: var(--mantine-color-red-7); }
 :root[data-mantine-color-scheme='dark'] { --cash-danger: var(--mantine-color-red-4); }
-.money-card-purse .money[data-zero] { opacity: 1; }
-.money-card-purse :is(.money-card-in, .money-card-out)[data-zero] { opacity: .72; }
-@container (max-width: 100px) {
-  .money-card-purse-name { min-height: 30px; }
-  .money-card-purse-name > svg { display: none; }
-  .money-card-purse-label { white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
-}
 html:not(.desk) .payment-controls {
   display: grid;
   gap: 6px;
@@ -3002,6 +3124,10 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
   scroll-snap-type: x mandatory;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
+}
+/* Opened with the day kept from before: a story that has come since is put first — a snapping row would keep the old one in front. */
+.zam-pager[data-settling] {
+  scroll-snap-type: none;
 }
 .zam-pager::-webkit-scrollbar {
   display: none;
@@ -5083,4 +5209,1196 @@ html.desk .dpart-list {
 }
 .invoice-issues {
   margin-bottom: 8px;
+}
+
+/* ================= 26. Eighteen notes of 22/12 (v1.108) =================
+   The bar of three tabs with a camera for its big button, the job's head with the car's photo, the car's own tab, the compact
+   actions. */
+
+/* The big button: a camera (a new job by the car's photo), «＋» on a job; while its actions are up — «×». Both symbols stand in one
+   place, one gives way to the other. */
+.tab-plus > svg {
+  grid-area: 1 / 1;
+}
+.tab-plus > .tab-plus-x {
+  transform: rotate(-45deg) scale(0);
+}
+/* A job with nothing to add and nobody to send to: no button. */
+.tab-plus[data-none] {
+  visibility: hidden;
+}
+.tab-plus[data-open] > svg:not(.tab-plus-x) {
+  transform: scale(0);
+}
+.tab-plus[data-open] > .tab-plus-x {
+  transform: rotate(45deg);
+}
+
+/* A job's bar: the car's name, its number and day small under it. */
+.nav-bar[data-calm] > .nav-heading {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.nav-heading > .large-title {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+}
+.nav-heading > .page-eyebrow {
+  margin: 1px 0 0;
+  overflow: hidden;
+  font-family: var(--mantine-font-family);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  color: var(--app-label-2);
+}
+
+/* The car on the job (JobHead.tsx): its photo, the status, whose it is, the plate and the VIN — over the tabs, no card round it. */
+.job-head {
+  display: grid;
+  /* A narrow phone: the photo gives way to the status — its words and its time are never cut (v1.73.1). */
+  grid-template-columns: clamp(76px, calc(100vw - 270px), 112px) minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+  margin: 0 0 6px;
+}
+.job-head > .job-cover[data-thumb] {
+  position: relative;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  aspect-ratio: 112 / 78;
+  margin: 0;
+  padding: 0;
+  border-radius: 12px;
+  align-items: center;
+  justify-content: center;
+  background: var(--app-fill);
+  color: var(--app-label-2);
+}
+.job-head > .job-cover[data-thumb] img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.job-head-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+}
+.job-head-body > * {
+  max-width: 100%;
+}
+/* (the bar above, the name below: the status and the name share what is between them — 44 pt each) */
+.job-head .phase-state-button {
+  position: relative;
+  z-index: 1;
+  overflow: visible;
+}
+.job-head .phase-state-button::after {
+  inset: -16px -8px -10px;
+}
+@media (max-width: 340px) {
+  .job-head .phase-state-button {
+    font-size: 11px;
+  }
+  .job-head .phase-state-button > svg:first-child {
+    display: none;
+  }
+}
+.job-head-who {
+  position: relative;
+  display: block;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-align: left;
+}
+.job-head-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.job-head-who[data-empty] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--app-label-2);
+}
+/* (the name's own touch: its line is 20 pt high — with the plate under it, which only shows) */
+.job-head-who::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 -29px;
+  min-width: 96px;
+}
+.job-head-ids > .plate {
+  pointer-events: none;
+}
+.job-head-ids {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+.job-head-ids > .plate,
+.job-head-ids > button:not(.vin-line) {
+  flex: none;
+}
+/* «Без номера» — a button of its own: over the name's touch, which reaches down here. */
+.job-head-ids > button:not(.vin-line) {
+  position: relative;
+  z-index: 1;
+}
+.job-head-ids > button:not(.vin-line)::after {
+  content: '';
+  position: absolute;
+  inset: -4px -8px -22px;
+}
+.job-head-vin {
+  position: relative;
+  flex: 0 1 auto;
+  gap: 5px;
+  min-width: 0;
+  padding: 0;
+  font-size: 12px;
+  letter-spacing: 0;
+}
+.job-head-vin::after {
+  content: '';
+  position: absolute;
+  inset: -9px -10px -24px -6px;
+}
+/* At rest the strip round the tabs lets a touch through — the VIN's own reaches down to them. */
+.job-head ~ .job-tabs:not([data-stuck]) {
+  pointer-events: none;
+}
+.job-head ~ .job-tabs:not([data-stuck]) > * {
+  pointer-events: auto;
+}
+.job-head-vin > svg {
+  flex: none;
+  color: var(--app-label-3);
+}
+/* Short of room it gives up its start: the end is the car's own number. */
+.job-head-vin > .vin-line-text {
+  min-width: 0;
+  overflow: hidden;
+  direction: rtl;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.job-head > .car-check-pill {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-top: 10px;
+}
+/* The tabs come right under it. */
+.job-head + div + .job-tabs {
+  margin-bottom: 12px;
+}
+
+/* No lines yet: what the customer said, nothing else — «＋» adds the first. */
+.job-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 36px 24px 28px;
+  text-align: center;
+}
+.job-empty-title {
+  font-size: 17px;
+  font-weight: 600;
+}
+.job-empty-said {
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--app-label-2);
+  white-space: pre-line;
+}
+.declined-chips {
+  margin-top: 16px;
+}
+.declined-chips-title {
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+.declined-chip-sum {
+  margin-left: 4px;
+  color: var(--app-label-2);
+}
+
+/* ---- The «Машина» tab (CarTab.tsx): three white groups of rows ---- */
+.car-tab {
+  padding-bottom: 8px;
+}
+.car-group {
+  margin-top: 24px;
+}
+.car-group:first-child {
+  margin-top: 0;
+}
+.car-group-card {
+  padding: 0 16px;
+  overflow: hidden;
+}
+.car-rows.job-papers {
+  margin: 0;
+  border: 0;
+}
+.car-rows > :is(.paper-row, .job-line, .car-person, .car-crew) {
+  position: relative;
+}
+.car-rows > :is(.paper-row, .job-line, .car-person, .car-crew, .car-cline) ~ :is(.paper-row, .job-line, .car-person, .car-crew)::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 42px;
+  border-top: 0.5px solid var(--app-hairline);
+  pointer-events: none;
+}
+.car-rows .paper-value .plate {
+  display: inline-flex;
+  vertical-align: middle;
+}
+/* A row that only says something (a booking's time, a day that cannot be changed): no chevron, nothing under the finger. */
+.car-rows > .paper-row[data-still] {
+  pointer-events: none;
+}
+.car-rows > .paper-row[data-still] > .paper-chev {
+  display: none;
+}
+/* What is said in words (the complaint, the last visit, the battery's warranty, the scanner's codes): the same column as the rows. */
+.car-rows > .job-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  padding: 13px 0;
+  font-size: 15px;
+  line-height: 1.4;
+  text-align: left;
+}
+.car-rows > .job-line > svg:first-child {
+  box-sizing: content-box;
+  flex: none;
+  margin: 1px 0 0 !important;
+  padding: 0 6px;
+  color: var(--app-label-2);
+}
+.car-rows > .job-line > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.car-dim {
+  color: var(--app-label-2);
+}
+.car-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 60px;
+  padding: 8px 0;
+}
+.car-person-open {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 44px;
+  text-align: left;
+}
+.car-person-open > .person-avatar {
+  flex: none;
+}
+.car-person-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.car-person-name {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.car-person-sub {
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--app-label-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.car-cline:empty {
+  display: none;
+}
+.car-cline {
+  padding: 0 0 12px 52px;
+}
+.car-crew {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 0;
+}
+.car-rows > .car-crew::before {
+  left: 0 !important;
+}
+
+/* ---- «…» of a job (JobActions.tsx): four in a row, quiet ---- */
+.job-acts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.job-acts-card {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px 0;
+  padding: 8px 4px;
+  border-radius: 16px;
+  background: var(--app-card);
+}
+.action-tile.job-act {
+  justify-content: flex-start;
+  gap: 5px;
+  min-height: 70px;
+  padding: 8px 2px 6px;
+  border-radius: 12px;
+  background: transparent;
+  font-size: 12px;
+  line-height: 1.2;
+}
+.action-tile.job-act > .tile-icon {
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  border-radius: 10px;
+}
+.action-tile.job-act:active {
+  background: var(--app-press);
+}
+/* The narrowest phones: four in a row and no word broken in the middle («Prepayme-nt»). */
+@media (max-width: 350px) {
+  .action-tile.job-act {
+    font-size: 11px;
+    letter-spacing: -0.02em;
+  }
+}
+.job-acts-last {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 8px;
+}
+.action-tile.job-act-word {
+  flex-direction: row;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 12px;
+  border-radius: 14px;
+  background: var(--app-card);
+  font-size: 15px;
+}
+.action-tile.job-act-word > .tile-icon {
+  width: auto;
+  height: auto;
+  margin: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+}
+.action-tile.job-act-word > .tile-icon > svg {
+  width: 19px;
+  height: 19px;
+}
+.action-tile.job-act-word[data-tone='red'] {
+  color: var(--mantine-color-red-7);
+}
+[data-mantine-color-scheme='dark'] .action-tile.job-act-word[data-tone='red'] {
+  color: var(--mantine-color-red-4);
+}
+
+/* ---- The book: the month under the cash — one line (note №125), by the way it went on a tap ---- */
+.money-card:has(> .money-card-month) {
+  gap: 8px;
+  padding-bottom: 8px;
+}
+.money-card-month {
+  position: relative;
+  z-index: 1;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.18);
+}
+.money-card-sum {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.money-card-sum > svg {
+  margin-left: auto;
+  opacity: 0.6;
+  transition: transform var(--dur-2) var(--ease-ios);
+}
+.money-card-sum[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+.money-card-in,
+.money-card-out {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.money-card-in > svg,
+.money-card-out > svg {
+  flex: none;
+  opacity: 0.6;
+}
+.money-card-month .money .cur {
+  display: none;
+}
+.money-card-ways {
+  padding-bottom: 8px;
+}
+.money-card-purse {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(92px, auto);
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+}
+.money-card-purse-name {
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.78;
+}
+.money-card-purse > :is(.money-card-in, .money-card-out) {
+  justify-content: flex-end;
+  font-size: 13px;
+  font-weight: 500;
+}
+.money-card-purse > [data-zero] {
+  opacity: 0.5;
+}
+@media (max-width: 359px) {
+  .money-card-sum {
+    gap: 10px;
+  }
+  .money-card-in,
+  .money-card-out {
+    font-size: 14px;
+  }
+}
+
+/* The same four in a row in WhatsApp's sheets (the chat's card, «＋» of a chat) — white sheets: the block is grey there. */
+.job-acts-card.wa-card-acts {
+  background: var(--app-soft);
+}
+.wa-card-acts .job-act > .tile-icon {
+  background: var(--app-card) !important;
+}
+/* (fewer than a row of them — in the middle) */
+.wa-card-acts:not(:has(> :nth-child(4))) {
+  display: flex;
+  justify-content: center;
+}
+.wa-card-acts:not(:has(> :nth-child(4))) > .job-act {
+  flex: 0 1 25%;
+}
+.wa-quick-files {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 46px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--app-soft);
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.wa-quick-files:active {
+  background: var(--app-press);
+}
+
+/* ---- «Ещё»: the look of the app under its own row ---- */
+.more-look-now {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+}
+.more-look-chev {
+  color: var(--app-label-3);
+  transition: transform var(--dur-3) var(--ease-ios);
+}
+.more-look[data-open] .more-look-chev {
+  transform: rotate(180deg);
+}
+.car-rows > .chip.paper-row,
+.car-rows .paper-value {
+  font-weight: 400;
+}
+/* The car itself: a long model gives way, its year and colour stay whole. */
+.car-rows [data-car-row='car'] .paper-value {
+  flex-shrink: 0;
+}
+.car-rows > .job-line {
+  color: var(--mantine-color-text);
+}
+
+/* ---- «Заказать» (BuySheet.tsx, №118): a part — a row; its price on the right opens the offers and the field ---- */
+.buy-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.buy-each {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--app-label-2);
+  white-space: nowrap;
+}
+.buy-row {
+  position: relative;
+}
+.buy-row + .buy-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 50px;
+  border-top: 0.5px solid var(--app-hairline);
+  pointer-events: none;
+}
+.buy-row-line {
+  display: flex;
+  align-items: stretch;
+}
+.buy-row-main,
+.buy-row-price {
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.buy-row-main {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 9px 4px 9px 16px;
+  text-align: left;
+}
+.buy-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.buy-row-name {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.buy-row-qty {
+  color: var(--app-label-2);
+  white-space: nowrap;
+}
+.buy-row-sub {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--app-label-2);
+}
+.buy-row-sub:empty {
+  display: none;
+}
+.buy-row-sub > span + span::before {
+  content: ' · ';
+  color: var(--app-label-2);
+}
+.buy-row-warn {
+  color: var(--mantine-color-orange-7);
+}
+.buy-row:not([data-on]) .buy-row-name,
+.buy-row:not([data-on]) .buy-row-price .money {
+  color: var(--app-label-2);
+}
+.buy-row-price {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 84px;
+  padding: 0 14px 0 8px;
+  font-size: 16px;
+}
+.buy-row-add {
+  font-size: 15px;
+  color: var(--app-label-2);
+}
+.buy-row-chev {
+  flex: none;
+  color: var(--app-label-3);
+  transition: transform var(--dur-3) var(--ease-ios);
+}
+.buy-row[data-open] .buy-row-chev {
+  transform: rotate(180deg);
+}
+.buy-row-main:active,
+.buy-row-price:active {
+  background: var(--app-press);
+}
+.buy-row-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 16px 14px 50px;
+}
+.buy-to {
+  margin-bottom: 8px;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--app-label-2);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- «История» (HistoryFeed.tsx, №121): one feed, the newest first, a white card a day; every row — its sign, what it is, the time
+   and the details under it, money on the right ---- */
+.hf {
+  padding-bottom: 8px;
+}
+.hf-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  margin: 0 0 8px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--app-label-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0;
+  text-align: left;
+}
+.hf-count {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--app-label-2);
+}
+.hf-media-open {
+  position: relative;
+  cursor: pointer;
+}
+.hf-media-open::after {
+  content: '';
+  position: absolute;
+  inset: -12px -12px -4px -4px;
+}
+.hf-media-open > svg {
+  margin-left: -2px;
+  color: var(--app-label-3);
+}
+.hf-media {
+  margin-bottom: 16px;
+}
+.hf-strip {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr));
+  gap: 6px;
+}
+.hf-tile {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 12px;
+  background: var(--app-fill);
+  color: #fff;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.hf-tile[data-round] {
+  border-radius: 50%;
+}
+.hf-tile > video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.hf-tile:active {
+  opacity: 0.8;
+}
+.hf-play {
+  position: absolute;
+  left: 5px;
+  bottom: 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 18px;
+  padding: 0 6px 0 5px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.5);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.hf-tile[data-round] > .hf-play {
+  left: 50%;
+  bottom: 6px;
+  transform: translateX(-50%);
+}
+.hf-rest {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.46);
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.hf-kinds {
+  margin-bottom: 14px;
+}
+.hf-day {
+  /* (brought into sight, a day stands under the bar and the tabs) */
+  scroll-margin-top: calc(var(--app-nav-h) + 60px);
+}
+.hf-day + .hf-day {
+  margin-top: 20px;
+}
+.hf-card {
+  margin: 0;
+  padding: 2px 0;
+  overflow: hidden;
+  list-style: none;
+}
+.hf-row {
+  position: relative;
+}
+.hf-row + .hf-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 48px;
+  border-top: 0.5px solid var(--app-hairline);
+  pointer-events: none;
+}
+.hf-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 16px 10px 14px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.hf-line {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+button.hf-line:active {
+  background: var(--app-press);
+}
+.hf-sign {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: var(--app-label-2);
+}
+.hf-row[data-tone='green'] .hf-sign {
+  color: var(--mantine-color-green-7);
+}
+.hf-row[data-tone='red'] .hf-sign {
+  color: var(--mantine-color-red-7);
+}
+.hf-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+.hf-main > * {
+  max-width: 100%;
+}
+.hf-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.hf-meta {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--app-label-2);
+  overflow-wrap: anywhere;
+}
+.hf-time {
+  font-variant-numeric: tabular-nums;
+}
+.hf-meta > .note-wait {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+.hf-sum {
+  flex: none;
+  font-size: 15px;
+  line-height: 22px;
+}
+.hf-chev {
+  flex: none;
+  align-self: center;
+  color: var(--app-label-3);
+  transition: transform var(--dur-3) var(--ease-ios);
+}
+.hf-small[data-open] .hf-chev {
+  transform: rotate(180deg);
+}
+.hf-small .hf-title {
+  font-weight: 500;
+}
+.hf-small .jh-run {
+  margin: 0;
+  padding: 2px 16px 12px 48px;
+}
+.hf-small[data-few] .jh-run {
+  padding: 10px 16px 10px 14px;
+}
+.hf-small .jh-row {
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0;
+}
+.hf-small[data-few] .jh-row {
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  column-gap: 12px;
+}
+.hf-small[data-few] .jh-time {
+  order: 3;
+}
+.hf-small[data-few] .jh-sign {
+  justify-self: center;
+  margin-top: 1px;
+}
+.hf-small .jh-sign {
+  margin-top: 1px;
+}
+/* A note: its words in full weight of the text, not of a title — they are read, not scanned. */
+.hf-note {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.hf-note .note-text {
+  font-size: 15px;
+  line-height: 22px;
+  letter-spacing: -0.01em;
+}
+.hf-note .note-text[data-clamp] {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.hf-more {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-right: -2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--app-label-3);
+  cursor: pointer;
+}
+.hf-more::after {
+  content: '';
+  position: absolute;
+  inset: -11px;
+}
+.hf-more > svg {
+  transition: transform var(--dur-3) var(--ease-ios);
+}
+.hf-more[data-open] > svg {
+  transform: rotate(180deg);
+}
+.hf-shots {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+  margin: 2px 0 4px;
+}
+.hf-shots[data-n='1'] {
+  grid-template-columns: minmax(0, 176px);
+}
+.hf-shots[data-n='2'] {
+  grid-template-columns: repeat(2, minmax(0, 176px));
+}
+.hf-shots[data-n='1'] .hf-tile,
+.hf-shots[data-n='2'] .hf-tile {
+  aspect-ratio: 4 / 3;
+}
+.hf-shots .hf-tile {
+  border-radius: 10px;
+}
+.hf-shot {
+  position: relative;
+  display: block;
+  -webkit-touch-callout: none;
+}
+.hf-round {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 2px 0;
+}
+.hf-round > .hf-tile {
+  flex: none;
+  width: 84px;
+}
+.hf-round-words {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+.hf-round-title {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+button.hf-round-title {
+  cursor: pointer;
+}
+button.hf-round-title::after {
+  content: '';
+  position: absolute;
+  inset: -12px -12px -8px;
+}
+.hf-round-title[data-empty] {
+  color: var(--app-label-2);
+  font-weight: 500;
+}
+/* A recording on a white card: the bars in the text's colour (in the chat they are white on the bubble). */
+.hf-note .note-voice {
+  grid-template-areas: 'play wave len';
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  width: 100%;
+  max-width: 420px;
+  padding: 0;
+}
+.hf-note .note-voice[data-active] {
+  grid-template-areas: 'play wave len side';
+  grid-template-columns: 36px minmax(0, 1fr) auto auto;
+}
+.hf-note .note-voice .note-play {
+  background: var(--app-fill);
+  color: var(--mantine-color-text);
+}
+.hf-note .voice-bars > i {
+  background: var(--app-label-3);
+}
+.hf-note .voice-played > i,
+.hf-note .voice-dot {
+  background: var(--mantine-color-text);
+}
+.hf-note .voice-rate {
+  background: var(--app-fill);
+  color: var(--mantine-color-text);
+}
+/* (the row's sign says it is a recording) */
+.hf-note .voice-mic {
+  display: none;
+}
+.hf-note .voice-len {
+  font-size: 13px;
+  opacity: 1;
+  color: var(--app-label-2);
+}
+.hf-note .note-quote {
+  margin: 0 0 4px;
+  background: var(--app-fill);
+}
+/* Picking: the tick stands where the sign was — nothing moves; a picture has its own in the corner. */
+.hf-tick {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--app-label-3);
+  border-radius: 50%;
+  color: var(--app-card);
+}
+.hf-tick[data-on] {
+  border-color: var(--mantine-color-text);
+  background: var(--mantine-color-text);
+}
+.hf-tile > .hf-tick {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  border-color: #fff;
+  background: rgba(0, 0, 0, 0.25);
+  color: #fff;
+}
+.hf-tile > .hf-tick[data-on] {
+  border-color: #fff;
+  background: #1c1c1e;
+}
+.hf-row[data-picked] {
+  background: var(--app-press);
+}
+.hf-row[data-flash],
+.hf-shot[data-flash] {
+  animation: hf-nod 1.2s var(--ease-out);
+}
+@keyframes hf-nod {
+  20%,
+  50% {
+    opacity: 0.4;
+  }
+}
+/* Something behind the tab asks for a look: a dot at the end of its word that takes no room — the words stay where they were. */
+.tab-dot {
+  flex: none;
+  align-self: flex-start;
+  width: 6px;
+  height: 6px;
+  margin: 3px -9px 0 -3px;
+  border-radius: 50%;
+  background: var(--mantine-color-orange-6);
+}
+/* The gallery: three in a row, by what they are of. */
+.gal > section + section {
+  margin-top: 20px;
+}
+.gal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 6px;
+}
+.notes-count {
+  white-space: nowrap;
+}
+.notes-count-short {
+  display: none;
+}
+@media (max-width: 359px) {
+  .notes-count-all {
+    display: none;
+  }
+  .notes-count-short {
+    display: block;
+  }
+}
+/* The field at the bottom: one line of it as high as the buttons beside it (it stood 6 pt taller). */
+.notes-field .mantine-Textarea-input {
+  min-height: 0;
+  padding: 10px 0;
+  line-height: 24px;
+}
+/* A round video on the whole screen — round, as it was recorded. */
+.vp[data-round] .vp-video {
+  width: min(92vw, 72dvh);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  object-fit: cover;
+}
+@media (max-width: 359px) {
+  .gal-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }

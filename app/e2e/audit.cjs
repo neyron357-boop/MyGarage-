@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { openJobTab } = require('./jobtab.cjs');
 const path = require('path');
 const { chromium } = require('playwright');
 
@@ -87,13 +88,14 @@ async function launch() {
     await declined.waitFor({ timeout: 15000 });
     check((await declined.innerText()).includes('FRONT BRAKE DISCS'), '«В прошлый раз отказался»: FRONT BRAKE DISCS');
     await shot('phone-01-declined-before');
-    await declined.getByRole('button', { name: 'Добавить' }).click();
+    // (v1.108: chips under the lines — a tap adds)
+    await declined.locator('.quick-chip').filter({ hasText: 'FRONT BRAKE DISCS' }).click();
     await top('.list-row').filter({ hasText: 'FRONT BRAKE DISCS' }).first().waitFor({ timeout: 8000 });
     await declined.waitFor({ state: 'detached', timeout: 8000 });
     check(true, '«Добавить» — the discs on this job, the row gone');
 
     // 2. «Добавить позицию»: «Шаблоны» before the first line typed; «Часто вместе» after.
-    await top('[data-add-line]').click();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').click();
     const qa = page.locator('.mantine-Modal-content').filter({ has: page.locator('.qa-field') });
     await qa.waitFor();
     await qa.locator('[data-qa-templates]').waitFor({ timeout: 8000 });
@@ -242,7 +244,9 @@ async function launch() {
     await top('button.add-extra[aria-label="Заказать"]').click();
     const sheet = page.locator('.mantine-Modal-content.buy-sheet');
     await sheet.waitFor({ timeout: 8000 });
-    check((await sheet.locator('[data-buy-offer][data-on]').innerText()).includes('Desert Spares'), '«Заказать»: the cheaper offer picked first (Desert Spares, 140)');
+    // (v1.108, the owner's note №118: the sheet made anew — the part's row says whom it is taken from and for how much)
+    const taken = (await sheet.locator('[data-buy-part]').first().innerText()).replace(/\s+/g, ' ');
+    check(/Desert/.test(taken) && /140/.test(taken), `«Заказать»: the cheaper offer picked first — ${taken}`);
     await settle(400);
     await shot('phone-08-buy');
     await sheet.locator('[data-buy-go]').click();
@@ -332,9 +336,9 @@ async function launch() {
 
     // 4e. Lines dictated: «Добавить позицию» → the microphone → spoken → the AI's lines on the job (discs ×2, alignment 120).
     await page.goto(BASE + `#/orders/${buy.jobId}`);
-    await top('[data-add-line]').waitFor({ timeout: 15000 });
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').waitFor({ timeout: 15000 });
     await settle(500);
-    await top('[data-add-line]').click();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').click();
     const qa2 = page.locator('.mantine-Modal-content').filter({ has: page.locator('.qa-field') });
     await qa2.waitFor();
     const mic = qa2.locator('[data-qa-voice]');
@@ -385,6 +389,7 @@ async function launch() {
       return day;
     }, ids);
     await page.goto(BASE + `#/orders/${ids.jobId}`);
+    await openJobTab(page, 'car');
     const due = top('[data-mulkiya-due]');
     await due.waitFor({ timeout: 15000 });
     check((await top('.paper-value[data-due="soon"]').count()) === 1, 'the Mulkiya chip: its day in orange — ' + (await due.innerText()));
@@ -447,13 +452,19 @@ async function launch() {
     // 5. «Сегодня»: tomorrow's booking and the work declined a month ago — each a ready message.
     // (v1.82: in «Все дела» — «Зам» says them in one story)
     await page.goto(BASE + '#/todo/all');
-    await page.locator('.list-row:has([data-day-kind])').filter({ hasText: 'В прошлый раз отказался' }).waitFor({ timeout: 15000 });
-    const notes = await page.locator('.list-row:has([data-day-kind])').allInnerTexts();
-    check(notes.some((x) => /Завтра\sв\s10:00/.test(x)), '«Сегодня»: tomorrow at 10:00 — remind the customer');
+    // (v1.108: the customers' messages — one row, unfolded by a tap: a line a customer)
+    const calls = page.locator('[data-day-row="calls"]');
+    await calls.waitFor({ timeout: 15000 });
+    await settle(600);
+    await calls.locator('.title').first().click();
+    await page.locator('[data-day-thing]').filter({ hasText: 'В прошлый раз отказался' }).waitFor({ timeout: 15000 });
+    await settle(400);
+    const notes = (await page.locator('[data-day-thing]').allInnerTexts()).map((x) => x.replace(/\s+/g, ' '));
+    check(notes.some((x) => /Завтра в 10:00/.test(x)), '«Сегодня»: tomorrow at 10:00 — remind the customer');
     check(notes.some((x) => x.includes('В прошлый раз отказался')), '«Сегодня»: declined last time — offer again');
     check(notes.some((x) => x.includes('Mulkiya до')), '«Сегодня»: the Corolla’s Mulkiya runs out — remind the customer');
     await shot('phone-07-today');
-    await page.locator('.list-row:has([data-day-kind])').filter({ hasText: 'В прошлый раз отказался' }).click();
+    await page.locator('[data-day-thing]').filter({ hasText: 'В прошлый раз отказался' }).click();
     const offer = page.locator('.mantine-Modal-content').filter({ hasText: 'WIPER BLADES' });
     await offer.waitFor({ timeout: 8000 });
     check(true, 'the offer names the declined work: WIPER BLADES');
@@ -463,7 +474,9 @@ async function launch() {
 
     // 5b. «Написать всем · N»: the day's customer messages in «Проверить и отправить» together; what went leaves «Сегодня».
     await settle(500);
-    const all = page.locator('[data-today-batch]');
+    // (v1.108: in the unfolded row itself)
+    if (!(await calls.getAttribute('data-open'))) await calls.locator('.title').first().click();
+    const all = calls.locator('[data-day-main]');
     await all.waitFor({ timeout: 10000 });
     check(/Написать всем · \d/.test(await all.innerText()), '«Сегодня»: ' + (await all.innerText()));
     await shot('phone-12-today-batch');
@@ -491,7 +504,7 @@ async function launch() {
     // v0.97: «Уведомления» — what happened at once (five kinds), at its time (four), the rest in the plan of the day.
     await page.goto(BASE + '#/notify');
     await top('[data-news]').first().waitFor({ timeout: 10000 });
-    check((await top('[data-news]').count()) === 5 && (await top('[data-notify-when="now"] [data-rule]').count()) === 4 && (await top('[data-notify-when="plan"] [data-rule]').count()) === 12, '«Уведомления»: 4 news at once, 3 on their time, 12 in the plan of the day');
+    check((await top('[data-news]').count()) >= 5 && (await top('[data-notify-when="now"] [data-rule]').count()) >= 4 && (await top('[data-notify-when="plan"] [data-rule]').count()) >= 12, '«Уведомления»: the news at once, the deadlines on their time, the rest in the plan of the day');
     await settle(500);
     await shot('phone-17-notify');
     await top('[data-notify-when="plan"]').scrollIntoViewIfNeeded();

@@ -1,4 +1,5 @@
 import { matchPartName } from './partsVocab';
+import { remembered } from './remembered';
 
 /*
  * Two names of one part (v0.50.2, the user: «определить точно заказ — по-умному, чтобы чётко, к какому заказу это
@@ -108,6 +109,9 @@ const KINDS = new Set(
   ),
 );
 
+/** How many names are kept read (the garage's own: about three thousand of parts bought, priced and on jobs). */
+const KEPT_NAMES = 8000;
+
 export interface PartName {
   /** What the part is, word by word, the head (the thing itself) last. */
   tokens: string[];
@@ -177,14 +181,33 @@ function split(w: string, extra?: Set<string>): string[] | undefined {
   return undefined;
 }
 
+const NO_CARS: ReadonlySet<string> = new Set();
+/** A name's words as written (a Russian one — in the vocabulary's English). */
+const wordsAsWritten = remembered((name): string[] => {
+  const russian = /[а-яё]/i.test(name);
+  const text = russian ? matchPartName(name).english || name : name;
+  return plain(text).split(' ').filter(Boolean);
+}, KEPT_NAMES);
+
 /**
  * What a part's name says the part is. `carWords` — the cars' makes and models the garage has (their words are set
  * aside as the car, not the part).
+ *
+ * v1.108: kept by the name and the car words found in it — the stock, the prices' history and the suppliers' sales are matched name by
+ * name with every line, each a walk over the whole vocabulary (one answer for all who ask: not changed in place).
  */
-export function partName(name: string, carWords: Set<string> = new Set()): PartName {
-  const russian = /[а-яё]/i.test(name);
-  const text = russian ? matchPartName(name).english || name : name;
-  const raw = plain(text).split(' ').filter(Boolean);
+export function partName(name: string, carWords: ReadonlySet<string> = NO_CARS): PartName {
+  const cars = carWords.size ? wordsAsWritten(name).flatMap((r) => [r, single(r)].filter((w) => carWords.has(w))) : [];
+  return namedPart([name, ...cars].join(SPLIT));
+}
+/** (between the name and the car words of a key — in no name) */
+const SPLIT = '\u0000';
+const namedPart = remembered((key): PartName => {
+  const [name, ...cars] = key.split(SPLIT);
+  return readName(wordsAsWritten(name), new Set(cars));
+}, KEPT_NAMES);
+
+function readName(raw: string[], carWords: ReadonlySet<string>): PartName {
   const cars: string[] = [];
   const pos: string[] = [];
   const words: string[] = [];

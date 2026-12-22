@@ -1,4 +1,4 @@
-import { Alert, Badge, Box, Button, Group, Image, Modal, SegmentedControl, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Alert, Badge, Box, Button, Group, Image, Modal, SegmentedControl, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { IconAlertTriangle, IconFileTypePdf, IconRepeat, IconSend } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,6 +15,7 @@ import { EmptyState, Field, MediaImage, PageHeader, PageSkeleton, PlateText, Scr
 import { DamageDiagram } from '../../ui/DamageDiagram';
 import { useAction, useOrderBundle } from '../../ui/hooks';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
+import { SimpleGrid } from '../../ui/SimpleGrid';
 import { VersionCard } from './VersionCard';
 
 function SignatureImg({ id }: { id?: string }) {

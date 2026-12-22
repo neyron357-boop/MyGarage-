@@ -101,7 +101,7 @@ export function stockPartName(p: Pick<StockPart, 'name' | 'make'>): string {
 }
 
 const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-const sameMake = (a: string, b: string) => flat(canonicalMake(a)) === flat(canonicalMake(b));
+const makeKey = (make: string | undefined) => (make ? flat(canonicalMake(make)) : '');
 
 /** One model: the catalogue's same model (both known to it), else the same words — or one the other's longer name («Land Cruiser 200»). */
 function sameModel(make: string, a: string, b: string): boolean {
@@ -122,20 +122,43 @@ export interface StockLine {
   model?: string;
 }
 
-/** Whether a stock part is the line's part for the line's car, and how sure (0 — not it). */
-export function stockFit(p: Pick<StockPart, 'name' | 'make' | 'model' | 'partNumber'>, line: StockLine): 0 | StockNear {
-  // Both numbers known: the number says it — another number is another part, whatever the name.
-  if (pnKeys(p.partNumber).length && pnKeys(line.partNumber).length) return samePn(p.partNumber, line.partNumber) ? 3 : 0;
-  const car = stockCar(p);
-  // Another make's part is another part; another model's — too.
-  if (car.make && line.make && !sameMake(car.make, line.make)) return 0;
-  if (car.make && car.model && line.model && !sameModel(line.make ?? car.make, car.model, line.model)) return 0;
-  const cars = new Set([...carWordsOf(line.make, line.model), ...carWordsOf(car.make, car.model)]);
-  const lineText = partWithoutCar(lineName(line.part.trim())).trim() || line.part;
-  const sim = partSimilarity(partName(lineText, cars), partName(stockPartName(p), cars));
-  if (sim < 0.9) return 0;
-  return car.model && line.model ? 2 : 1;
+type Shelved = Pick<StockPart, 'name' | 'make' | 'model' | 'partNumber'>;
+/** One side of a match, read once (v1.108: every line is matched with every part of the shelf): its number, car and part's name. */
+interface Side {
+  partNumber?: string;
+  numbered: boolean;
+  make?: string;
+  model?: string;
+  makeKey: string;
+  /** What the part is, without its car. */
+  name: string;
+  carWords: string[];
 }
+const sideOf = (x: { make?: string; model?: string; partNumber?: string }, name: string): Side => ({
+  ...(x.partNumber ? { partNumber: x.partNumber } : {}),
+  numbered: pnKeys(x.partNumber).length > 0,
+  ...(x.make ? { make: x.make } : {}),
+  ...(x.model ? { model: x.model } : {}),
+  makeKey: makeKey(x.make),
+  name,
+  carWords: carWordsOf(x.make, x.model),
+});
+const partSide = (p: Shelved): Side => sideOf({ ...stockCar(p), partNumber: p.partNumber }, stockPartName(p));
+const lineSide = (l: StockLine): Side => sideOf(l, partWithoutCar(lineName(l.part.trim())).trim() || l.part);
+
+function fitOf(p: Side, line: Side): 0 | StockNear {
+  // Both numbers known: the number says it — another number is another part, whatever the name.
+  if (p.numbered && line.numbered) return samePn(p.partNumber, line.partNumber) ? 3 : 0;
+  // Another make's part is another part; another model's — too.
+  if (p.make && line.make && p.makeKey !== line.makeKey) return 0;
+  if (p.make && p.model && line.model && !sameModel(line.make ?? p.make, p.model, line.model)) return 0;
+  const cars = new Set([...line.carWords, ...p.carWords]);
+  if (partSimilarity(partName(line.name, cars), partName(p.name, cars)) < 0.9) return 0;
+  return p.model && line.model ? 2 : 1;
+}
+
+/** Whether a stock part is the line's part for the line's car, and how sure (0 — not it). */
+export const stockFit = (p: Shelved, line: StockLine): 0 | StockNear => fitOf(partSide(p), lineSide(line));
 
 /**
  * The stock parts that fit each line that wants its part: those with pieces left, the surest first, then the most pieces. `lefts` —
@@ -144,19 +167,21 @@ export function stockFit(p: Pick<StockPart, 'name' | 'make' | 'model' | 'partNum
 export function stockFits(lines: (OrderItem & { car?: { make?: string; model?: string } })[], stock: StockPart[], lefts: Map<string, number>): Map<string, StockFit[]> {
   const out = new Map<string, StockFit[]>();
   // v1.79: not the standing stock (oils, fluids, filters — domain/shelf.ts): a line uses those at «Готово», never by «Взять»
-  const shelf = stock.filter((p) => !p.goneAt && !p.role && (lefts.get(p.id) ?? 0) > 0);
-  if (!shelf.length) return out;
+  let shelf: { part: StockPart; side: Side }[] | undefined;
   for (const i of lines) {
     if (!wantsPart(i)) continue;
     const part = (i.titleEn || i.titleRu || '').trim();
     if (!part) continue;
-    const line: StockLine = { part, ...(i.partNumber ? { partNumber: i.partNumber } : {}), ...(i.car?.make ? { make: i.car.make } : {}), ...(i.car?.model ? { model: i.car.model } : {}) };
+    // (read for the first line that wants a part: most jobs have none)
+    shelf ??= stock.filter((p) => !p.goneAt && !p.role && (lefts.get(p.id) ?? 0) > 0).map((p) => ({ part: p, side: partSide(p) }));
+    if (!shelf.length) return out;
+    const line = lineSide({ part, partNumber: i.partNumber, make: i.car?.make, model: i.car?.model });
     const fits: StockFit[] = [];
     for (const p of shelf) {
       // v1.100.1 (note #98): «Нет» — the manager said this one is not the line's part
-      if (i.stockNo?.includes(p.id)) continue;
-      const near = stockFit(p, line);
-      if (near) fits.push({ part: p, near, left: lefts.get(p.id)! });
+      if (i.stockNo?.includes(p.part.id)) continue;
+      const near = fitOf(p.side, line);
+      if (near) fits.push({ part: p.part, near, left: lefts.get(p.part.id)! });
     }
     if (fits.length) out.set(i.id, fits.sort((a, b) => b.near - a.near || b.left - a.left || a.part.createdAt.localeCompare(b.part.createdAt)));
   }
@@ -242,13 +267,15 @@ export function stockNewsOf(
   now: string,
 ): StockNews[] {
   const since = Date.parse(now) - STOCK_NEWS_DAYS * 86_400_000;
+  const isNew = (x: { createdAt: string }) => Date.parse(x.createdAt) >= since;
+  const cameLately = stock.filter(isNew);
   const out: StockNews[] = [];
   for (const j of jobs) {
-    const fits = stockFits(
-      j.items.map((i) => ({ ...i, ...(j.car ? { car: j.car } : {}) })),
-      stock,
-      lefts,
-    );
+    // v1.108: only what can be news is matched — a new line with the whole shelf, an old one when something that came to the shelf
+    // lately fits it (every line of every open job was matched with every part, a tenth of a second in the middle of a scroll).
+    const lines = j.items.map((i) => ({ ...i, ...(j.car ? { car: j.car } : {}) }));
+    const again = cameLately.length ? stockFits(lines.filter((i) => !isNew(i)), cameLately, lefts) : undefined;
+    const fits = stockFits(lines.filter((i) => isNew(i) || again?.has(i.id)), stock, lefts);
     const parts: StockNews['parts'] = [];
     for (const [itemId, list] of fits) {
       const item = j.items.find((i) => i.id === itemId)!;

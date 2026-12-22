@@ -1,4 +1,5 @@
 import { db } from '../db/db';
+import { wholeTable } from './tableCache';
 import { onTables } from '../db/onTables';
 import { nowIso } from '../domain/dates';
 import type { Customer, NewsRow, OrderItem, Reminder, Supplier, Todo, Vehicle } from '../domain/types';
@@ -30,7 +31,7 @@ export const DAY_TABLES = ['orders', 'items', 'versions', 'payments', 'invoices'
 
 async function read(now: string): Promise<Day> {
   const orders = await db.orders.where('stage').noneOf(['closed', 'cancelled']).toArray();
-  const [rows, past, reminders, todos, news, suppliers] = await Promise.all([loadRowBundles(orders), loadPast(now), openReminders(), openTodos(), unseenNews(now), db.suppliers.toArray()]);
+  const [rows, past, reminders, todos, news, suppliers] = await Promise.all([loadRowBundles(orders), loadPast(now), openReminders(), openTodos(), unseenNews(now), wholeTable(db.suppliers)]);
   const bundles = rows.filter((b): b is OrderBundle => !!b);
   return { at: now, bundles, byOrder: new Map(bundles.map((b) => [b.order.id, b])), past, reminders, todos, news, suppliers: new Map(suppliers.map((s) => [s.id, s])) };
 }

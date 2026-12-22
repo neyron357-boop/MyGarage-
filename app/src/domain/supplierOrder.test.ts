@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bestOffer, buyable, orderKind, supplierOrderText } from './supplierOrder';
+import { bestOffer, buyable, buyChoice, collectOf, collectWhens, orderable, orderKind, supplierOrderText, takenFirst, toBuy } from './supplierOrder';
 
 describe('the order to a supplier (audit 27/11)', () => {
   it('the car, each part as offered with its price, when it is collected — in English', () => {
@@ -27,6 +27,69 @@ describe('the kind said in the order (v1.98, note #88)', () => {
   it('the order of the screenshot: «(original)», not «(copy)»', () => {
     const kind = orderKind({ detail: 'GENUINE' }, { kind: 'aftermarket', unsure: true });
     expect(supplierOrderText({ title: 'Mazda CX-9 2015' }, [{ name: 'FRONT RIGHT WHEEL BEARING', qty: 1, kind, costFils: 30000 }], { by: 'deliver' })).toContain('1. FRONT RIGHT WHEEL BEARING (original) — 300.00 AED');
+  });
+});
+
+describe('any part, any supplier (v1.108, note №118)', () => {
+  const offers = [
+    { id: 'a', kind: 'oem' as const, costFils: 18000, supplierId: 's1' },
+    { id: 'b', kind: 'aftermarket' as const, costFils: 9500, supplierId: 's2' },
+    { id: 'c', kind: 'oem' as const, supplierId: 's3', na: true as const },
+  ];
+  it('every part of the job can be ordered — with an offer or not; not the customer’s, a refused one, one set aside', () => {
+    expect(orderable({ kind: 'part', approvalState: 'draft' })).toBe(true);
+    expect(toBuy({ kind: 'part', approvalState: 'approved', procurementStatus: 'needed' })).toBe(true);
+    expect([orderable({ kind: 'part', approvalState: 'approved', procurementStatus: 'ordered' }), toBuy({ kind: 'part', approvalState: 'approved', procurementStatus: 'ordered' })]).toEqual([true, false]);
+    for (const x of [{ kind: 'labor' as const, approvalState: 'approved' as const }, { kind: 'part' as const, approvalState: 'approved' as const, customerSupplied: true }, { kind: 'part' as const, approvalState: 'declined' as const }, { kind: 'part' as const, approvalState: 'draft' as const, unconfirmed: 'group' as const }, { kind: 'part' as const, approvalState: 'draft' as const, unconfirmed: true as const }]) expect(orderable(x)).toBe(false);
+  });
+  it('as offered: the line’s own supplier first, else the best offer, else what the line says', () => {
+    expect(buyChoice({ offers })).toMatchObject({ supplierId: 's2', costFils: 9500 });
+    expect(buyChoice({ offers, supplierId: 's1', costPriceFils: 18000 })).toMatchObject({ supplierId: 's1', costFils: 18000 });
+    expect(buyChoice({ supplierId: 's9', costPriceFils: 4000 })).toEqual({ supplierId: 's9', costFils: 4000 });
+    expect(buyChoice({})).toEqual({ supplierId: undefined, costFils: undefined });
+  });
+  it('the line’s supplier keeps the price it stands at — bargained down, typed, off the history — whoever offered cheaper since', () => {
+    // bargained: 160 instead of the 180 offered
+    expect(buyChoice({ offers, supplierId: 's1', costPriceFils: 16000 })).toMatchObject({ supplierId: 's1', offer: { id: 'a' }, costFils: 16000 });
+    expect(buyChoice({ offers, supplierId: 's1', costPriceFils: 16000 }, 's1')).toMatchObject({ supplierId: 's1', costFils: 16000 });
+    // off the history, never asked on this job: theirs, not the cheaper answer of another
+    expect(buyChoice({ offers, supplierId: 's9', costPriceFils: 20000 })).toEqual({ supplierId: 's9', costFils: 20000 });
+    // two kinds of theirs: the one the cost is of
+    const two = [...offers, { id: 'd', kind: 'aftermarket' as const, costFils: 7000, supplierId: 's1' }];
+    expect(buyChoice({ offers: two, supplierId: 's1', costPriceFils: 7500 }).offer?.id).toBe('d');
+    // picked for the line and no cost yet — their own price
+    expect(buyChoice({ offers, supplierId: 's1' })).toMatchObject({ supplierId: 's1', costFils: 18000 });
+    // they said «not available» and nothing else: the best of the others
+    expect(buyChoice({ offers, supplierId: 's3', costPriceFils: 18000 })).toMatchObject({ supplierId: 's2', offer: { id: 'b' }, costFils: 9500 });
+  });
+  it('taken at first: what the customer agreed to; none agreed yet, or he is not asked — all that is still to be bought', () => {
+    const agreed = { kind: 'part' as const, approvalState: 'approved' as const };
+    const draft = { kind: 'part' as const, approvalState: 'draft' as const };
+    const bought = { kind: 'part' as const, approvalState: 'approved' as const, procurementStatus: 'ordered' as const };
+    const picked = (parts: (typeof agreed | typeof draft | typeof bought)[], asked: boolean) => parts.map(takenFirst(parts, asked));
+    expect(picked([agreed, draft, bought], true)).toEqual([true, false, false]);
+    expect(picked([draft, draft, bought], true)).toEqual([true, true, false]);
+    expect(picked([agreed, draft], false)).toEqual([true, true]);
+  });
+  it('one supplier for all: their own price; else the line’s, with whose it is', () => {
+    expect(buyChoice({ offers }, 's1')).toMatchObject({ supplierId: 's1', offer: { id: 'a' }, costFils: 18000 });
+    expect(buyChoice({ offers }, 's1').priceOf).toBeUndefined();
+    // nothing offered by them: the best price known, another supplier's — said so
+    expect(buyChoice({ offers }, 's7')).toEqual({ supplierId: 's7', costFils: 9500, priceOf: 's2' });
+    expect(buyChoice({ offers, supplierId: 's1', costPriceFils: 17000 }, 's7')).toEqual({ supplierId: 's7', costFils: 17000, priceOf: 's1' });
+    // the garage's own cost, nobody's in particular
+    expect(buyChoice({ costPriceFils: 4000 }, 's7')).toEqual({ supplierId: 's7', costFils: 4000 });
+    expect(buyChoice({}, 's7')).toEqual({ supplierId: 's7', costFils: undefined });
+    // «нет в наличии» of theirs is no offer
+    expect(buyChoice({ offers }, 's3')).toMatchObject({ supplierId: 's3', costFils: 9500, priceOf: 's2' });
+  });
+  it('collected today at 17:00 — only while there is time for it (Dubai)', () => {
+    expect(collectWhens('2026-12-22T08:00:00.000Z')).toEqual(['soon', 'evening', 'morning', 'deliver']);
+    expect(collectWhens('2026-12-22T12:45:00.000Z')).toEqual(['soon', 'morning', 'deliver']);
+    expect(collectOf('evening', '2026-12-22T08:00:00.000Z')).toEqual({ by: 'pickup', at: 'today at 17:00', expectedAt: '2026-12-22T13:00:00.000Z' });
+    // late in the evening by UTC it is the next day in Dubai already
+    expect(collectOf('morning', '2026-12-22T21:00:00.000Z')).toEqual({ by: 'pickup', at: 'tomorrow at 9:00', expectedAt: '2026-12-24T05:00:00.000Z' });
+    expect(collectOf('deliver')).toEqual({ by: 'deliver' });
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Customer, EstimateVersion, Order, OrderItem, SnapshotItem, Vehicle } from '../domain/types';
-import { fullName, invoiceSend, invoiceTemplate, jobShareText, linesText, offerWhen, optionsText, partNamesText, quoteReminder, reportText, telegramChatUrl, versionMessage, whatsappUrl } from './messages';
+import { chatGreeting, fullName, invoiceSend, invoiceTemplate, jobShareText, linesText, offerWhen, optionsText, partNamesText, quoteReminder, reportText, telegramChatUrl, versionMessage, whatsappUrl } from './messages';
 
 describe('quotation message', () => {
   it('names the discount once, right before the total', () => {
@@ -38,6 +38,18 @@ describe('the customer’s name (v1.63)', () => {
     expect(quoteReminder(ctx, v)).toMatch(/^Mr Ahmed Ali, a reminder/);
     expect(fullName('Mr  Ahmed')).toBe('Mr Ahmed');
     expect(fullName(undefined)).toBe('');
+  });
+});
+
+describe('the greeting put into the customer’s chat (v1.108, note №116)', () => {
+  const ctx = (o: object, v: object = {}) => ({ order: { docLanguage: 'en' }, customer: { name: '' }, vehicle: { make: 'Toyota', model: 'Camry', plate: { emirate: 'DXB', code: 'Q', number: '12345' }, ...v }, garageName: 'Test Garage', ...o }) as never;
+  it('who writes and about which car; the name as typed, no name — none', () => {
+    expect(chatGreeting(ctx({ customer: { name: 'Mr Ahmed Test' } }))).toBe('Hello Mr Ahmed Test! This is Test Garage. About your Toyota Camry (Dubai Q 12345): ');
+    expect(chatGreeting(ctx({}))).toBe('Hello! This is Test Garage. About your Toyota Camry (Dubai Q 12345): ');
+    expect(chatGreeting(ctx({ customer: { name: 'Мария' }, order: { docLanguage: 'ru' } }))).toMatch(/^Здравствуйте, Мария! Это Test Garage\. По вашей машине Toyota Camry \(/);
+  });
+  it('a car without a plate — no empty brackets', () => {
+    expect(chatGreeting(ctx({}, { plate: { emirate: 'DXB', code: '', number: '' } }))).toBe('Hello! This is Test Garage. About your Toyota Camry: ');
   });
 });
 

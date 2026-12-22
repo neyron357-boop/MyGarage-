@@ -17,7 +17,8 @@ import { syncStage } from '../../services/flow';
 import type { OrderBundle } from '../../services/orders';
 import { historyPick } from '../../domain/priceBook';
 import { priceHintsFor } from '../../services/priceBook';
-import { usePhone, useScreenLiveQuery } from '../../ui/hooks';
+import { useCalmQuery } from '../../ui/calmQuery';
+import { usePhone } from '../../ui/hooks';
 import { haptic } from '../../ui/haptics';
 import { useAction, useLang } from '../../ui/hooks';
 import { holdKeyboard } from '../../ui/keyboard';
@@ -140,7 +141,7 @@ export function PriceSheet({ b, item, opened, onClose, serviceOf, seq }: { b: Or
     (cost !== shown.cost || price !== shown.price || qty !== shown.qty || mode !== shown.mode || noBuyVat !== shown.noBuyVat || JSON.stringify(cleanOff(off) ?? null) !== shown.off);
   const keepTyped = useKeepTyped(opened && dirty, onClose);
   // v0.91.7: what the suppliers said before for this part — this car, its model, its make first (the price book); a tap — the cost.
-  const hints = useScreenLiveQuery(() => (opened && i && part ? priceHintsFor(i.id) : undefined), [opened, i?.id, part]);
+  const hints = useCalmQuery(['priceBook', 'suppliers', 'vehicles', 'items'], () => (opened && i && part ? priceHintsFor(i.id) : Promise.resolve(undefined)), [opened, i?.id, part], 800);
   if (!i) return null;
   const fromCost = (c: number | undefined, bp = markupBp) => (c === undefined ? undefined : enteredPrice({ unitPriceFils: withMarkup(c, bp) }, taxRate, mode));
   /** A price of the book taken: the cost, and the customer's price with it while it is the markup's (or none). */

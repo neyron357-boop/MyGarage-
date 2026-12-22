@@ -11,7 +11,8 @@ import { notForMake } from '../../domain/supplierMakes';
 import { formatPhone, normalizePhone } from '../../domain/phone';
 import { looksLikePhone, shortSupplier, supplierMatches } from '../../domain/suppliers';
 import { starsOf } from '../../domain/supplierRank';
-import { loadTop, TOP_TABLES } from '../../services/supplierRank';
+import { TOP_TABLES, topSuppliers } from '../../services/supplierRank';
+import { wholeTable } from '../../services/tableCache';
 import { useCalmQuery } from '../../ui/calmQuery';
 import type { Employee, OrderItem, Supplier, Vehicle } from '../../domain/types';
 import { mediaBlob } from '../../services/media';
@@ -24,18 +25,28 @@ import { SheetFor } from '../../ui/lazy';
 import { useLongPress } from '../../ui/longPress';
 import { SupplierSheet } from '../parts/Suppliers';
 
+const NONE: Supplier[] = [];
+const NOT_MAIN = 1e9;
 /** Suppliers for a car: those working with its make first, then the rest; contractors first when asked for. */
 export function useSuppliers(make?: string, service?: boolean): Supplier[] {
-  const all = useLiveQuery(() => db.suppliers.filter((s) => !s.archivedAt).toArray(), []) ?? [];
-  // How many parts were bought from each (v0.38) — the index alone, not the lines.
-  const bought = useLiveQuery(async () => {
-    const m = new Map<string, number>();
-    for (const k of await db.items.where('supplierId').above('').keys()) m.set(String(k), (m.get(String(k)) ?? 0) + 1);
-    return m;
-  }, []);
-  // The garage's main suppliers (v0.91.6): first of the chips, in their order.
-  const top = useCalmQuery(TOP_TABLES, () => loadTop().then((x) => x.suppliers), []);
+  // v1.108: the thousand suppliers from memory, not read anew for each sheet with their chips — and all that orders them at once: the
+  // chips come in their places, not into others under the finger as each part of it arrives.
+  const read = useCalmQuery(
+    TOP_TABLES,
+    async () => {
+      const [list, items, top] = await Promise.all([wholeTable(db.suppliers), wholeTable(db.items), topSuppliers()]);
+      // How many parts were bought from each (v0.38).
+      const bought = new Map<string, number>();
+      for (const i of items) if (i.supplierId) bought.set(i.supplierId, (bought.get(i.supplierId) ?? 0) + 1);
+      // The garage's main suppliers (v0.91.6): first of the chips, in their order.
+      return { all: list.filter((s) => !s.archivedAt), bought, top };
+    },
+    [],
+    1000,
+  );
   return useMemo(() => {
+    if (!read) return NONE;
+    const { all, bought, top } = read;
     const m = make ? canonicalMake(make).toLowerCase() : '';
     // v1.16.1: the car's country — a shop of other countries only (by its own words) after the rest, main or not; one of its
     // country next to those of its make
@@ -43,10 +54,14 @@ export function useSuppliers(make?: string, service?: boolean): Supplier[] {
     // v1.98 (note #86): one whose card says it is not for this make — last of all (and not a chip, `SupplierChips`)
     const away = (s: Supplier) => (notForMake(s, make) ? 2 : fit.get(s.id) === 'other' ? 1 : 0);
     const score = (s: Supplier) => (service !== undefined && !!s.service === service ? 0 : 2) + (m && s.makes?.some((x) => x.toLowerCase() === m) ? 0 : fit.get(s.id) === 'yes' ? 0.5 : 1);
-    const used = (s: Supplier) => (starsOf(s) ?? 3) * 1000 + Math.min(999, bought?.get(s.id) ?? 0);
-    const rank = (s: Supplier) => top?.get(s.id) ?? Infinity;
-    return [...all].sort((a, b) => away(a) - away(b) || rank(a) - rank(b) || score(a) - score(b) || used(b) - used(a) || a.name.localeCompare(b.name));
-  }, [all, bought, make, service, top]);
+    const used = (s: Supplier) => (starsOf(s) ?? 3) * 1000 + Math.min(999, bought.get(s.id) ?? 0);
+    const rank = (s: Supplier) => top.get(s.id) ?? NOT_MAIN;
+    // (each weighed once, v1.108 — not at every meeting of two in the sort)
+    return all
+      .map((s) => ({ s, away: away(s), rank: rank(s), score: score(s), used: used(s) }))
+      .sort((a, b) => a.away - b.away || a.rank - b.rank || a.score - b.score || b.used - a.used || a.s.name.localeCompare(b.s.name))
+      .map((x) => x.s);
+  }, [read, make, service]);
 }
 
 const CHIPS = 6;

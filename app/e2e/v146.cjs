@@ -230,13 +230,15 @@ const watch = (page, tag) => {
     await page.locator('.circle-layer').waitFor({ state: 'detached', timeout: 15000 });
     await settle(800);
     check((await circles()) === 2, '× — nothing kept');
-    await top('.note-circle').first().waitFor({ timeout: 15000 });
-    const shape = await top('.note-circle').first().evaluate((e) => ({ w: e.offsetWidth, h: e.offsetHeight, r: getComputedStyle(e).borderRadius }));
+    // (v1.108: in the history's feed a circle is a round tile of its note)
+    await top('.hf-note .hf-tile[data-round]').first().waitFor({ timeout: 15000 });
+    const shape = await top('.hf-note .hf-tile[data-round]').first().evaluate((e) => ({ w: e.offsetWidth, h: e.offsetHeight, r: getComputedStyle(e).borderRadius }));
     check(shape.w === shape.h && shape.r === '50%', `the notes show it round (${JSON.stringify(shape)})`);
     await page.screenshot({ path: `${OUT}/app-02-notes-circles.png` });
     // v1.59: titled later — «＋ Заголовок» under each; a line tapped, the next one at once; words typed, Enter — done.
     check((await top('[data-circle-title][data-empty]').count()) === 2, 'under each new circle — «＋ Заголовок»');
-    await top('[data-circle-title][data-empty]').first().click();
+    // (v1.108: the feed has the newest first — the first recorded is the last one)
+    await top('[data-circle-title][data-empty]').last().click();
     const sheet = page.locator('[data-circle-title-sheet]');
     await sheet.waitFor({ timeout: 15000 });
     await settle(700);
@@ -251,7 +253,7 @@ const watch = (page, tag) => {
     await settle(900);
     const titled = await page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.notes.where('orderId').equals(id).toArray()).filter((n) => n.round).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((n) => [n.title, n.titleLine ?? '']), job.id);
     check(titled.length === 2 && titled[0][0] === 'FRONT BRAKE PADS' && !!titled[0][1] && titled[1][0] === 'Old pads, worn to the metal' && !titled[1][1], `each titled — a line, words (${JSON.stringify(titled)})`);
-    check((await top('[data-circle-title][data-empty]').count()) === 0 && /FRONT BRAKE PADS/.test(await top('.note-circle-title').first().innerText()), 'the notes say the titles under the circles');
+    check((await top('[data-circle-title][data-empty]').count()) === 0 && (await top('[data-circle-title]').allInnerTexts()).some((x) => /FRONT BRAKE PADS/.test(x)), 'the notes say the titles under the circles');
     await page.screenshot({ path: `${OUT}/app-02c-notes-titled.png` });
     const vid = await page.evaluate(async (id) => {
       const { db } = await import('/src/db/db.ts');
@@ -273,7 +275,7 @@ const watch = (page, tag) => {
 
     // «…» → «Страница авто».
     await page.goto(BASE + `#/orders/${job.id}`);
-    await top('[data-add-line]').first().waitFor({ timeout: 30000 });
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 30000 });
     await settle(800);
     await top('button[aria-label="Ещё"]').first().click();
     await page.getByRole('dialog').locator('.action-tile', { hasText: 'Страница авто' }).first().click();

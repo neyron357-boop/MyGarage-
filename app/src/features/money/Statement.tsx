@@ -1,4 +1,4 @@
-import { ActionIcon, Box, Button, Group, Modal, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core';
+import { ActionIcon, Box, Button, Group, Modal, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { IconCircle, IconCircleCheckFilled, IconFileSpreadsheet, IconFileTypePdf, IconPlus, IconSend, IconX } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -22,6 +22,7 @@ import { haptic } from '../../ui/haptics';
 import { useAction, useLang, useOrderBundle, useScreenLiveQuery } from '../../ui/hooks';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
 import { shareOrDownload } from '../../ui/share';
+import { SimpleGrid } from '../../ui/SimpleGrid';
 import { InvoiceConfirmBody, invoiceToBe } from '../job/InvoiceConfirm';
 
 /*

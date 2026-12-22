@@ -4,6 +4,7 @@ import { db } from '../db/db';
 import { parseGarageDoc, type GarageDoc } from '../domain/docImport';
 import { activeInvoice } from '../domain/invoice';
 import { itemAmounts, itemTitle } from '../domain/items';
+import { notDraft } from '../domain/lineGroups';
 import type { TextItem } from '../domain/obdReport';
 import { normalizePhone } from '../domain/phone';
 import { plateSearchKey } from '../domain/plates';
@@ -112,7 +113,7 @@ async function importNow(items: TextItem[]): Promise<DocImport> {
   }
 
   // The lines, priced as printed: the line's total with VAT is what the customer pays.
-  const had = (await db.items.where('orderId').equals(orderId).toArray()).filter((i) => ['draft', 'pending', 'approved'].includes(i.approvalState));
+  const had = notDraft(order, await db.items.where('orderId').equals(orderId).toArray()).filter((i) => ['draft', 'pending', 'approved'].includes(i.approvalState));
   // A labour charge named by the job's parts (v0.80) is the line of plain labour words it came as.
   const words = (t: string) => (plainLabour(t) ? labourWords(t) : t);
   const seen = new Set(had.map((i) => `${words(itemTitle(i, 'en'))}|${itemAmounts(i).gross}`));

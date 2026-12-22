@@ -246,8 +246,12 @@ async function run(dir) {
     // «＋» held — «Фото номера» (a right click, as on a PC: the same quick actions).
     const plus = page.locator('.tab-plus');
     await plus.waitFor({ timeout: 30000 });
-    await plus.click({ button: 'right' });
-    await page.locator('[data-quick="photo"]').click();
+    // (since v1.108 the big button is that camera itself: a tap)
+    if ((await page.locator('.tab-plus[data-plus="camera"]').count()) > 0) await plus.click();
+    else {
+      await plus.click({ button: 'right' });
+      await page.locator('[data-quick="photo"]').click();
+    }
     await page.locator('.cam[data-phase="live"]').waitFor({ timeout: 30000 });
     await page.locator('.plate-scan[data-state="stable"]').waitFor({ timeout: 60000 }).catch(() => undefined);
     await page.waitForTimeout(1200);

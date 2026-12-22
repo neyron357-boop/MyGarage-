@@ -81,6 +81,7 @@ const newJob = (page) =>
     check(true, '2: the video kept too — «Готово · 3»');
     await page.locator('.cam-done').click();
     await page.locator('.cam').waitFor({ state: 'detached', timeout: 8000 });
+    // (v1.108: the history is a feed, the newest first — the two photos one after another are one row of it)
     await top('[data-note-id]').nth(2).waitFor({ timeout: 10000 });
     const notes = await page.evaluate(async (id) => {
       const { db } = await import('/src/db/db.ts');
@@ -100,7 +101,8 @@ const newJob = (page) =>
     await top('[data-note-id]').nth(2).waitFor({ timeout: 20000 });
     await top('[data-note-waiting]').first().waitFor({ timeout: 10000 });
     const clocks = await top('[data-note-waiting]').count();
-    check(clocks === 3, `3: no connection — each kept file has its clock (${clocks})`);
+    // (v1.108: the two photos and the video taken one after another are one row of the feed, with one time)
+    check(clocks === 1 && (await top('.hf li[data-feed-shots] [data-shot]').count()) === 3, `3: no connection — the kept files have their clock: the row of the two photos and the video (${clocks})`);
     const said = await top('[data-note-waiting] .note-wait').first().getAttribute('aria-label');
     check(/Сохранено на телефоне/.test(String(said)), `3: the clock says it is kept on the phone (${said})`);
     // the server has them: the clocks go by themselves

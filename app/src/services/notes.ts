@@ -22,9 +22,6 @@ export const GARAGE_NOTES = '';
 /** The workshop's own notes, oldest first (`GarageNotesPage`). */
 export const garageNotes = () => db.notes.where('orderId').equals(GARAGE_NOTES).sortBy('createdAt');
 
-/** How many workshop notes there are (the «Заметки» row in «Ещё»). */
-export const garageNoteCount = () => db.notes.where('orderId').equals(GARAGE_NOTES).count();
-
 export async function addNote(orderId: string, input: { text?: string; photo?: Blob; video?: Blob; voice?: Blob; seconds?: number; peaks?: number[]; replyTo?: string; ai?: JobNote['ai']; /** v1.46: a round video («кружочек»). */ round?: boolean; /** v1.46.1: its first frame, as its preview. */ poster?: Blob; /** v1.62: the talk recorded by itself while lines were added. */ heard?: boolean }): Promise<JobNote> {
   const text = input.text?.trim();
   if (!text && !input.photo && !input.video && !input.voice) throw new AppError('err.emptyNote');

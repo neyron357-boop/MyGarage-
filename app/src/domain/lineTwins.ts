@@ -1,6 +1,6 @@
 import { jobLines, liveLines } from './flow';
 import { tidyDetail } from './lineDetail';
-import { groupOf, groupsChoice, groupsOf, isAdvice } from './lineGroups';
+import { groupOf, groupsChoice, groupsOf, isApart } from './lineGroups';
 import { isLabourCharge } from './linePrices';
 import type { Order, OrderItem } from './types';
 
@@ -45,7 +45,7 @@ function twins(a: OrderItem, b: OrderItem, groupOfLine: (i: OrderItem) => string
 /** The lines a job bills — its total, its quote, its invoice: not the discount, not a line aside; the oldest first (v1.106: the check of the lines too). */
 export function countedLines(order: Pick<Order, 'lineGroups'>, items: OrderItem[]): OrderItem[] {
   return liveLines(items)
-    .filter((i) => i.kind !== 'discount' && !isAdvice(order, i.group))
+    .filter((i) => i.kind !== 'discount' && !isApart(order, i.group))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
@@ -95,8 +95,8 @@ export function sameOnJob(order: Pick<Order, 'lineGroups' | 'groupsAre'>, items:
   if (!n) return undefined;
   const groups = groupsOf(order);
   const to = group && groups.some((x) => x.id === group) ? group : groups[0].id;
-  const alone = groupsChoice(order) || isAdvice(order, to);
+  const alone = groupsChoice(order) || isApart(order, to);
   return jobLines(items).find(
-    (i) => i.kind !== 'discount' && namesOf(i).includes(n) && (alone ? groupOf(i, groups) === to : !isAdvice(order, i.group)),
+    (i) => i.kind !== 'discount' && namesOf(i).includes(n) && (alone ? groupOf(i, groups) === to : !isApart(order, i.group)),
   );
 }

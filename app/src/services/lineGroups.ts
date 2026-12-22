@@ -4,12 +4,13 @@ import { nowIso } from '../domain/dates';
 import { activeInvoice } from '../domain/invoice';
 import { byPosition } from '../domain/items';
 import { lineCopy } from '../domain/jobCopy';
-import { adviceGroup, canBeChoice, chosenGroup, copyable, FIRST_GROUP, groupLines, groupOf, groupsChoice, groupsOf, groupTitle, isAdvice, movable, movedTo, switchOf } from '../domain/lineGroups';
+import { adviceGroup, canBeChoice, chosenGroup, copyable, draftGroup, draftLines, FIRST_GROUP, groupLines, groupOf, groupsChoice, groupsOf, groupTitle, hasGroups, isApart, isWork, movable, movedTo, switchOf } from '../domain/lineGroups';
 import type { LineGroup, Order, OrderItem } from '../domain/types';
 import { syncDiscount } from './discount';
 import { AppError } from './errors';
-import { removeItem } from './estimate';
-import { approveAll, restoreLines, reviseLine, settleGroups, syncStage, takeBack } from './flow';
+import { ensureLabourLine, removeItem } from './estimate';
+import { approveAll, restoreLines, reviseLine, syncStage, takeBack } from './flow';
+import { settleGroups } from './groupFlags';
 import { syncLabourNames } from './labourName';
 import { logEvent } from './orders';
 
@@ -41,20 +42,23 @@ const nameOf = (order: Order, id: string) => groupTitle(order, id, order.docLang
  * groups say what they are (v1.56): `'parts'` — additions to the work, every group counts (by default); `'choice'` — alternatives (a
  * WhatsApp request «original or copy»). A job whose groups were made before keeps its way. v1.63 — `'advice'`: the job's
  * recommendations (one a job — the one there is, if made already), always the last tab; a group made after it goes before it.
+ * v1.108 — `'draft'`: the manager's own draft (one a job too), after the work's tabs, before the recommendations.
  */
-export async function addLineGroup(orderId: string, are: 'parts' | 'choice' | 'advice' = 'parts'): Promise<LineGroup> {
+export async function addLineGroup(orderId: string, are: 'parts' | 'choice' | 'advice' | 'draft' = 'parts'): Promise<LineGroup> {
   const { order } = await changeable(orderId);
-  const had = adviceGroup(order);
-  if (are === 'advice' && had) return had;
+  const had = are === 'advice' ? adviceGroup(order) : are === 'draft' ? draftGroup(order) : undefined;
+  if (had) return had;
+  const work = are === 'parts' || are === 'choice';
   // Said what the groups are when the second group of work comes (v1.93): a name typed on the only tab wrote the groups without it.
-  const first = !order.lineGroups?.length || (!order.groupsAre && order.lineGroups.filter((g) => !g.advice).length <= 1);
+  const first = !order.lineGroups?.length || (!order.groupsAre && order.lineGroups.filter(isWork).length <= 1);
   const groups = order.lineGroups?.length ? order.lineGroups : [{ id: FIRST_GROUP, name: '', createdAt: order.createdAt }];
-  const group: LineGroup = { id: uid(), name: '', createdAt: nowIso(), ...(are === 'advice' ? { advice: true as const } : {}) };
-  // The recommendations stay the last tab (an addition's number counts the additions only).
-  const next = are !== 'advice' && had ? [...groups.filter((g) => !g.advice), group, had] : [...groups, group];
+  const group: LineGroup = { id: uid(), name: '', createdAt: nowIso(), ...(are === 'advice' ? { advice: true as const } : are === 'draft' ? { draft: true as const } : {}) };
+  // The work's tabs, the draft, the recommendations last (an addition's number counts the additions only).
+  const all = [...groups, group];
+  const next = [...all.filter(isWork), ...all.filter((g) => g.draft), ...all.filter((g) => g.advice)];
   await db.transaction('rw', db.orders, db.events, async () => {
     await db.orders.update(orderId, { lineGroups: next, ...(first ? { groupsAre: order.groupsAre ?? (are === 'choice' ? 'choice' : 'parts') } : {}) });
-    await logEvent(orderId, are === 'advice' ? 'advice_added' : 'line_group_added', { n: groups.length + 1 });
+    await logEvent(orderId, are === 'advice' ? 'advice_added' : are === 'draft' ? 'draft_added' : 'line_group_added', { n: work ? all.filter(isWork).length : groups.length + 1 });
   });
   return group;
 }
@@ -102,9 +106,11 @@ export async function removeLineGroup(orderId: string, id: string): Promise<Grou
   const { order, items } = await changeable(orderId);
   const groups = groupsOf(order);
   if (!groups.some((g) => g.id === id) || groups.length < 2) throw new AppError('err.notFound');
-  // The job's work is never only its recommendations (v1.63): the last group of the work stays.
-  if (!groups.some((g) => g.id !== id && !g.advice)) throw new AppError('err.notFound');
-  if (groupsChoice(order)) {
+  // The job's work is never only its recommendations (v1.63) or the draft: the last group of the work stays.
+  if (!groups.some((g) => g.id !== id && isWork(g))) throw new AppError('err.notFound');
+  if (isApart(order, id)) {
+    // (nobody was told of its lines)
+  } else if (groupsChoice(order)) {
     if (chosenGroup(order) === id) throw new AppError('err.groupChosen');
   } else if (groupLines(order, items, id).some((i) => i.approvalState !== 'draft' && i.approvalState !== 'declined' && i.approvalState !== 'cancelled')) {
     // The job's parts (v1.56): a group whose lines the customer was told of stays (they are the work).
@@ -211,7 +217,7 @@ export async function chooseLineGroup(orderId: string, to: string): Promise<{ fr
   if (!groupsOf(order).some((g) => g.id === to)) throw new AppError('err.notFound');
   const from = chosenGroup(order);
   // The job's parts (v1.56): nothing to choose — every group counts; the recommendations (v1.63) are never the job's.
-  if (from === to || !groupsChoice(order) || isAdvice(order, to)) return { from, told: false };
+  if (from === to || !groupsChoice(order) || isApart(order, to)) return { from, told: false };
   const { back, revise } = switchOf(order, items);
   if (back.length) await takeBack(back);
   for (const id of revise) await reviseLine(id);
@@ -223,6 +229,39 @@ export async function chooseLineGroup(orderId: string, to: string): Promise<{ fr
   await settleGroups(orderId);
   await after(orderId);
   return { from, told: back.length + revise.length > 0 };
+}
+
+/** Where the draft's lines were before they became the job's (its «Отменить»): the tabs then, the lines moved. */
+export interface DraftMoved {
+  to: string;
+  groups: LineGroup[] | undefined;
+  were: LinesWere;
+}
+
+/**
+ * «В заказ» of the draft (v1.108, the owner's note №122): every line of it into the job's group — from now they count, and the parts
+ * bring what a part added by hand brings (the labour charge, the services: `ensureLabourLine`). The tab goes with its last line (an
+ * archive in it keeps it). None — nothing in it.
+ */
+export async function draftToJob(orderId: string): Promise<DraftMoved | null> {
+  const { order, items } = await changeable(orderId);
+  const g = draftGroup(order);
+  const lines = draftLines(order, items);
+  if (!g || !lines.length) return null;
+  const to = chosenGroup(order);
+  const were = await moveToGroup(lines.map((i) => i.id), to);
+  if (!were) return null;
+  if (groupLines(order, items, g.id).length === lines.length) await db.orders.update(orderId, { lineGroups: groupsOf(order).filter((x) => x.id !== g.id) });
+  const now = (await db.orders.get(orderId)) ?? order;
+  await ensureLabourLine(orderId, hasGroups(now) ? to : undefined);
+  await syncStage(orderId);
+  return { to, groups: order.lineGroups, were };
+}
+
+/** «Отменить» of «В заказ»: the draft's tab and its lines back in it (what the parts brought goes by itself, untouched). */
+export async function draftBack(u: DraftMoved): Promise<void> {
+  await db.orders.update(u.were.orderId, { lineGroups: u.groups });
+  await putLinesBack(u.were);
 }
 
 /**

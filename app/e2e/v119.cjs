@@ -66,7 +66,7 @@ async function launch() {
     await page.waitForTimeout(600);
 
     // п. 2: × closes the sheet and the keyboard with it
-    await top('[data-add-line]').first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
     await sheet().waitFor();
     await page.waitForTimeout(500);
     const field = sheet().locator('input[type="text"], input:not([type])').first();
@@ -82,7 +82,7 @@ async function launch() {
     await shot('02-closed');
 
     // Escape (= the phone's Back)
-    await top('[data-add-line]').first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
     await sheet().waitFor();
     await page.waitForTimeout(500);
     await sheet().locator('input[type="text"], input:not([type])').first().tap();

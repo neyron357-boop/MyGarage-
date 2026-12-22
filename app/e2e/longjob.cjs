@@ -152,7 +152,7 @@ async function run(dir) {
   });
   await measure('«…» → pick lines', async () => {
     await page.locator('.screen[data-role="top"] .nav-bar .mantine-ActionIcon-root').last().click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Править' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Выбрать', exact: true }).click();
     await page.getByRole('button', { name: 'Отмена' }).waitFor();
   });
   await measure('pick a line', async () => {
@@ -176,6 +176,8 @@ async function run(dir) {
     for (const ch of 'new') await page.keyboard.type(ch, { delay: 60 });
     await page.waitForTimeout(200);
   });
+  // (typed and not saved, the sheet asks before it closes — v1.95: the letters are taken back)
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace');
   await measure('the sheet down', async () => {
     await page.locator('.mantine-Modal-close').first().click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });

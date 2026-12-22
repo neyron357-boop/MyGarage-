@@ -92,7 +92,7 @@ const paymentsOf = (page, orderId) =>
       const label = (await btn.innerText()).replace(/\s+/g, ' ');
       check(/^Чеком · 420/.test(label), `${view}: the button «${label}»`);
       // Five ways in two rows: nothing cut off.
-      const cut = await sheet().evaluate((el) => [...el.querySelectorAll('.mantine-SimpleGrid-root p, .mantine-SimpleGrid-root .mantine-Text-root')].filter((p) => p.scrollWidth > p.clientWidth + 1).length);
+      const cut = await sheet().evaluate((el) => [...el.querySelectorAll('.cells p, .cells .mantine-Text-root')].filter((p) => p.scrollWidth > p.clientWidth + 1).length);
       check(cut === 0, `${view}: no way's name cut (${cut})`);
       await shot('01-job-cheque');
       await tap(btn);

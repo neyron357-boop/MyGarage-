@@ -1,4 +1,4 @@
-import { ActionIcon, Box, Button, Group, Select, SimpleGrid, Stack, Text } from '@mantine/core';
+import { ActionIcon, Box, Button, Group, Select, Stack, Text } from '@mantine/core';
 import { IconAlertTriangle, IconChevronLeft, IconChevronRight, IconCircleCheck, IconFileExport, IconPlus, IconReceiptOff } from '@tabler/icons-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +13,7 @@ import { EmptyState, PageHeader, PageSkeleton, ScrollTabs } from '../../../ui/co
 import { useLang, useScreenLiveQuery } from '../../../ui/hooks';
 import { holdKeyboard } from '../../../ui/keyboard';
 import { LazySheet, SheetFor } from '../../../ui/lazy';
+import { SimpleGrid } from '../../../ui/SimpleGrid';
 import { EntryDetails, useCategoryLabel } from '../LedgerTab';
 import { BalanceLine, CategoryBars, Waterfall, type FinTone, type WaterStep } from './charts';
 import { amountWords, ExportSheet, FinChip, OpSheet, OwnerSheet, plain, ReceiveSheet, signedPlain, toneOf } from './sheets';

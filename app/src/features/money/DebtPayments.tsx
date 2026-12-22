@@ -1,4 +1,4 @@
-import { Box, Button, Group, SimpleGrid, Stack, Text } from '@mantine/core';
+import { Box, Button, Group, Stack, Text } from '@mantine/core';
 import { IconFileInvoice, IconReceipt } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,6 +15,7 @@ import { EmptyState, Kpi, List, ListRow, Money, PageHeader, PageSkeleton, Person
 import { useDesk } from '../../ui/desk';
 import { useLang, useScreenLiveQuery } from '../../ui/hooks';
 import { LazySheet, SheetFor } from '../../ui/lazy';
+import { SimpleGrid } from '../../ui/SimpleGrid';
 import { StatementSheet } from './Statement';
 import { EntryDetails, useCategoryLabel } from './LedgerTab';
 import { wayLabel } from './MoneyEntry';

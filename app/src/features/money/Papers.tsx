@@ -1,4 +1,4 @@
-import { Button, Loader, Modal, Progress, SimpleGrid, Stack, Text } from '@mantine/core';
+import { Button, Loader, Modal, Progress, Stack, Text } from '@mantine/core';
 import { IconCamera, IconCheck, IconFileText, IconPhoto, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react';
 import { memo, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -20,6 +20,7 @@ import { useAction, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { LiveCamera } from '../../ui/LiveCamera';
 import { useMoreRows } from '../../ui/moreRows';
 import { PaperViewer } from '../../ui/PaperImage';
+import { SimpleGrid } from '../../ui/SimpleGrid';
 import { InvoiceHits, useInvoiceSearch } from './InvoiceSearch';
 import { SupplierSheet } from '../parts/Suppliers';
 import { ShelfIntake } from '../parts/ShelfIntake';
@@ -91,7 +92,7 @@ export function PapersPage() {
     // What is being read first, then the newest paper's day.
     return [...list.filter(busy), ...list.filter((p) => !busy(p))];
   }, [papers, filter]);
-  const { limit, more } = useMoreRows(shown.length, `${filter}|${supplierId}`);
+  const { limit, more } = useMoreRows(shown.length, `${filter}|${supplierId}`, 20, 0, 10);
   const sup = supplierId ? view?.suppliers.get(supplierId) : undefined;
   if (!view) return <PageSkeleton />;
   const c = view.counts;

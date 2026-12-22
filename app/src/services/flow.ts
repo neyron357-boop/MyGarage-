@@ -5,7 +5,7 @@ import { flowStage, isToSend, jobPhase, nothingToBill, stepToward, type Phase } 
 import { consentOf, jobStatus, type HoldReason, type JobStatus } from '../domain/jobStatus';
 import { discountBase, discountLines, grossOf } from '../domain/discount';
 import { activeInvoice, amendingInvoice, canAmendInvoice, invoiceLines } from '../domain/invoice';
-import { asideFixes } from '../domain/lineGroups';
+import { isApart, isDraftGroup } from '../domain/lineGroups';
 import { followOfLine } from '../domain/followUps';
 import { byPosition, canReprice, isAwaitingClient, itemAmounts, unitGrossPrice } from '../domain/items';
 import { canBackToWork, canCloseUnpaid, canReopen, checkTransition, partsReady, reopenStage } from '../domain/stages';
@@ -17,8 +17,9 @@ import { AppError } from './errors';
 import { assertJobOpen } from './monthLock';
 import { agreeNewPrice, ensureFollowUps, recordDecisions, removeItem, restoreItem, sendVersion, setDone, updateItem, withdrawItems } from './estimate';
 import { noteFollowOff } from './followUps';
+import { settleGroups } from './groupFlags';
 import { createDebt, issueCreditNote, settleIfPaid } from './money';
-import { bundleAmountDue, changeStage, loadOrderBundle, logEvent, stageContext, tryStage, type OrderBundle } from './orders';
+import { bundleAmountDue, changeStage, loadOrderBundle, loadRowBundles, logEvent, stageContext, tryStage, type OrderBundle } from './orders';
 import { assertUnlocked } from './orderLock';
 
 /**
@@ -48,6 +49,15 @@ export function statusOf(b: OrderBundle, now = nowIso()): JobStatus {
     now,
   });
 }
+
+/** The statuses of a list's jobs, read together (v1.108: a row read its job whole for it — seventeen tables a row). */
+export async function loadStatuses(orderIds: string[]): Promise<Map<string, JobStatus>> {
+  const orders = (await db.orders.bulkGet(orderIds)).filter((o): o is Order => !!o);
+  const now = nowIso();
+  return new Map((await loadRowBundles(orders)).flatMap((b) => (b ? [[b.order.id, statusOf(b, now)] as const] : [])));
+}
+/** What a job's status is read from. */
+export const STATUS_TABLES = ['orders', 'customers', 'items', 'versions', 'decisions', 'payments', 'invoices', 'debts'];
 
 /** What the job's step is read from: the job, its lines, invoices, payments and its customer. */
 type StepFacts = Pick<OrderBundle, 'order' | 'customer' | 'items' | 'invoices' | 'payments'>;
@@ -79,20 +89,6 @@ async function hop(orderId: string, to: Stage): Promise<boolean> {
     if (e instanceof AppError) return false;
     throw e;
   }
-}
-
-/**
- * The job's groups kept to their rule (v1.45, domain/lineGroups.ts): a draft of a group that is not the job's — aside, a line of the
- * job's group — not (a line back from the bin or «Отменить» after another group was chosen). Silent: no journal, only the flags.
- */
-export async function settleGroups(orderId: string): Promise<void> {
-  const order = await db.orders.get(orderId);
-  if (!order?.lineGroups?.length) return;
-  const fixes = asideFixes(order, await db.items.where('orderId').equals(orderId).toArray());
-  if (!fixes.length) return;
-  await db.transaction('rw', db.items, async () => {
-    for (const f of fixes) await db.items.update(f.id, { unconfirmed: f.unconfirmed });
-  });
 }
 
 /** Put the job on the stage its lines, answers and parts call for (in several hops if needed). */
@@ -203,6 +199,7 @@ export async function answerLines(itemIds: string[], decision: 'approve' | 'decl
  * those never sent (told in person, recorded as a version like the quick invoice does).
  */
 export async function approveAll(orderId: string): Promise<void> {
+  await settleGroups(orderId);
   const items = await db.items.where('orderId').equals(orderId).toArray();
   await answer(items.filter(isAwaitingClient), 'approve');
   // (Not the unconfirmed ones — v0.88: they stay as they are.)
@@ -219,21 +216,21 @@ export async function approveAll(orderId: string): Promise<void> {
  * before is invoiced as usual.
  */
 export async function refuseAll(orderId: string): Promise<'closed' | 'open'> {
+  await settleGroups(orderId);
+  const order = await db.orders.get(orderId);
   const items = await db.items.where('orderId').equals(orderId).toArray();
   if (activeInvoice(await db.invoices.where('orderId').equals(orderId).toArray())) throw new AppError('err.invoiceExists');
   await answer(items.filter(isAwaitingClient), 'decline');
   // The lines never sent go into the job's bin, as a deletion puts them (v0.99, audit С14: they were deleted outright —
   // the customer changed his mind, and «Возобновить» gave an empty job to type again).
+  // (Not those of the manager's draft — v1.108: the customer was never asked about them.)
   const drafts: OrderItem[] = [];
-  for (const i of items) if (i.approvalState === 'draft' && i.kind !== 'discount') {
+  for (const i of items) if (i.approvalState === 'draft' && i.kind !== 'discount' && !(order && isDraftGroup(order, i.group))) {
     const r = await removeItem(i.id);
     if (r) drafts.push(r);
   }
   for (const i of items) if (i.approvalState === 'draft' && i.kind === 'discount') await db.items.delete(i.id);
-  if (drafts.length) {
-    const order = await db.orders.get(orderId);
-    if (order) await db.orders.update(orderId, { removedLines: withRemoved(order, drafts, nowIso()) });
-  }
+  if (drafts.length && order) await db.orders.update(orderId, { removedLines: withRemoved(order, drafts, nowIso()) });
   const left = await db.items.where('orderId').equals(orderId).toArray();
   if (!nothingToBill(left)) {
     await syncDiscount(orderId);
@@ -395,13 +392,15 @@ export async function removeLines(itemIds: string[]): Promise<OrderItem[]> {
   }
   // Into the job's bin, as they were (v0.68): to bring back or to see their prices later. Its labour charge taken off by
   // hand (v0.90, #70) — the app does not add one again to this job.
-  const labourOff = items.some(isCharge);
+  // (v1.108: of the job's own work — one typed into the draft or the recommendations and dropped there says nothing of the job's.)
+  const order = await db.orders.get(orderId);
+  const work = order ? items.filter((i) => !isApart(order, i.group)) : items;
+  const labourOff = work.some(isCharge);
   if (removed.length || labourOff) {
-    const order = await db.orders.get(orderId);
     if (order) await db.orders.update(orderId, { ...(removed.length ? { removedLines: withRemoved(order, removed, nowIso()) } : {}), ...(labourOff ? { labourOff: true as const } : {}) });
   }
   // v1.76: a service the parts bring (an alignment, a skimming, the AC's gas) taken off by hand — not added again to this job.
-  await noteFollowOff(orderId, items);
+  await noteFollowOff(orderId, work);
   const waiting = items.filter((x) => x.approvalState === 'pending').map((x) => x.id);
   if (waiting.length) await withdrawItems(waiting, { cancel: true });
   for (const i of items.filter((x) => x.approvalState === 'approved')) await dropLine(i.id);

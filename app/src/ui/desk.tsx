@@ -284,6 +284,8 @@ export interface DeskMenuItem {
   onClick: () => void;
   /** A line above it (the destructive ones, apart). */
   divided?: boolean;
+  /** It opens another screen: a phone's menu over a row takes its own step of the history back first (features/whatsapp/FocusMenu.tsx). */
+  leaves?: boolean;
 }
 
 /**

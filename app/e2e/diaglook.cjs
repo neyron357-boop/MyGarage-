@@ -63,7 +63,8 @@ async function drawn(page, list, file) {
 (async () => {
   const browser = await launch();
   const report = [];
-  for (const device of ['phone', 'desk']) {
+  // (a phone only: «Диагностика iPhone» is not on a PC since v1.70)
+  for (const device of ['phone']) {
     const phone = device === 'phone';
     const ctx = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, locale: 'ru-RU', hasTouch: true, isMobile: true } : { viewport: { width: 1440, height: 900 }, locale: 'ru-RU' });
     await ctx.addInitScript(() => localStorage.setItem('mygarage.feedback', '0'));
@@ -104,7 +105,7 @@ async function drawn(page, list, file) {
       await visit('board-inwork', async () => tap(top('[data-board-quick] [data-quick="mech"]')));
       await visit('job', async () => {
         await tap(top('.job-card-open').first());
-        await top('[data-add-line]').first().waitFor({ timeout: 20000 });
+        await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
       });
     } else {
       await visit('job', async () => {
@@ -115,8 +116,8 @@ async function drawn(page, list, file) {
     await visit('job-history', async () => tap(top('.scroll-tabs[data-segmented] [role="tab"]').nth(1)));
     await visit('quick-add', async () => {
       await tap(top('.scroll-tabs[data-segmented] [role="tab"]').nth(0));
-      await top('[data-add-line]').first().waitFor({ timeout: 20000 });
-      await tap(top('[data-add-line]').first());
+      await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
+      await tap(page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first());
       await sheet().waitFor();
       await sheet().locator('.qa-field input').first().fill('BRAKE');
     });

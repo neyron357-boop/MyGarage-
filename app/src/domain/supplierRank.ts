@@ -263,6 +263,15 @@ function partTerms(title: string) {
     .map((w) => ({ w, terms: expandToken(w) }));
 }
 
+/** What `read` says of a thing, asked once of each. */
+function once<K, V>(read: (k: K) => V): (k: K) => V {
+  const kept = new Map<K, V>();
+  return (k) => {
+    if (!kept.has(k)) kept.set(k, read(k));
+    return kept.get(k)!;
+  };
+}
+
 /** Does this text speak of this part (any of its telling words, in either language)? */
 function speaksOf(part: ReturnType<typeof partTerms>, x: Indexed): boolean {
   return part.some((p) => !!matchToken(p.w, p.terms, x));
@@ -282,11 +291,16 @@ export function rankForJob(list: Supplier[], use: Map<string, SupplierUse>, hist
   // What each supplier sold before, prepared once.
   const cars = new Set(carWordsOf(job.make, job.model));
   const named = parts.map((p) => partName(p.name, cars));
-  const sold = new Map<string, { x: Indexed; pn: PartName; num?: string; name?: string; make?: string; model?: string; models?: string[]; fils?: number }[]>();
+  // v1.108: the garage buys the same few hundred parts over and over — each name is met with each part of the job once, not a line at a
+  // time (thousands of lines by ten parts, for the suppliers' sheet of one job).
+  const textOf = once(indexText);
+  const samePart = named.map((n) => once((pn: PartName) => partSimilarity(n, pn) >= 0.9));
+  const speaks = parts.map((p) => once((title: string) => speaksOf(p.terms, textOf(title))));
+  const sold = new Map<string, { title: string; pn: PartName; num?: string; name?: string; make?: string; model?: string; models?: string[]; fils?: number }[]>();
   for (const l of history) {
     let a = sold.get(l.supplierId);
     if (!a) sold.set(l.supplierId, (a = []));
-    a.push({ x: indexText(l.title), pn: partName(l.name || l.title, cars), num: l.pn, name: l.name, make: l.make, model: l.model, models: l.models, fils: l.fils });
+    a.push({ title: l.title, pn: partName(l.name || l.title, cars), num: l.pn, name: l.name, make: l.make, model: l.model, models: l.models, fils: l.fils });
   }
   type Sold = NonNullable<ReturnType<typeof sold.get>>[number];
   const sameModel = (h: Sold) => !!model && ((modelKey(h.model) === model && (!make || !h.make || makeKey(h.make) === make)) || !!h.models?.some((m) => modelKey(m) === model));
@@ -336,8 +350,8 @@ export function rankForJob(list: Supplier[], use: Map<string, SupplierUse>, hist
       // The very part (domain/partMatch.ts, 0.9: «FRONT BUMPER» is not «BUMPER BRACKET» — a piece of it is 0.85), else one speaking of it.
       // v1.07: the job's part's own number sold — the very part, whatever its name and car
       const byNumber = p.pn ? theirs.filter((h) => samePn(p.pn, h.num)) : [];
-      const same = theirs.filter((h) => partSimilarity(named[k], h.pn) >= 0.9 || (!!p.pn && samePn(p.pn, h.num)));
-      const like = same.length ? same : theirs.filter((h) => speaksOf(p.terms, h.x));
+      const same = theirs.filter((h) => samePart[k](h.pn) || (!!p.pn && samePn(p.pn, h.num)));
+      const like = same.length ? same : theirs.filter((h) => speaks[k](h.title));
       if (!like.length) return;
       partsSold++;
       // v1.05.1/v1.06 (the owner: «первыми те поставщики, у которых уже в истории есть такой же автомобиль, такая же деталь»):
@@ -409,8 +423,7 @@ export function rankForJob(list: Supplier[], use: Map<string, SupplierUse>, hist
       }
     }
     if (s.parts) {
-      const x = indexText(s.parts);
-      const p = parts.find((q) => speaksOf(q.terms, x));
+      const p = parts.find((_, k) => speaks[k](s.parts!));
       if (p) {
         score += 20;
         if (!firstSold) why.push({ kind: 'sells', part: p.name });

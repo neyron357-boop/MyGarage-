@@ -97,10 +97,10 @@ const linesOf = (page, id) =>
     const jobs = await seed(page);
 
     await page.goto(BASE + '#/orders/' + jobs.fresh);
-    await top('[data-add-line]').first().waitFor({ timeout: 20000 });
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
     // The suggestions are read a moment after the job slid in.
     await page.waitForTimeout(2000);
-    await top('[data-add-line]').first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
     await sheet().waitFor();
     const field = sheet().locator('.qa-field input').first();
     await field.fill('ENGINE OIL');
@@ -151,9 +151,9 @@ const linesOf = (page, id) =>
 
     // The same old Camry again: the template — its service at this car's own price, its parts without one.
     await page.goto(BASE + '#/orders/' + jobs.again);
-    await top('[data-add-line]').first().waitFor({ timeout: 20000 });
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
     await page.waitForTimeout(2000);
-    await top('[data-add-line]').first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
     await sheet().waitFor();
     const tpl = sheet().locator('[data-qa-templates] [data-qa-template]').filter({ hasText: 'ТО: масло и фильтр' }).first();
     await tpl.waitFor({ timeout: 5000 });

@@ -13,6 +13,8 @@ import { search, type SearchHit } from '../../services/customers';
 import { whatsappUrl } from '../../services/messages';
 import { loadJobIndex, type JobHitData } from '../../services/search';
 import { searchBoughtParts } from '../../services/priceBook';
+import { wholeTable } from '../../services/tableCache';
+import { useCalmQuery } from '../../ui/calmQuery';
 import { looksLikePn } from '../../domain/partNumbers';
 import { BoughtSearch } from '../parts/Suppliers';
 import { InvoiceHits, useInvoiceSearch } from '../money/InvoiceSearch';
@@ -21,6 +23,7 @@ import { OrderStatus } from '../job/phase';
 import { CustomerLineOf } from '../customers/CustomerLine';
 import { CarThumb } from '../job/CarCover';
 import { useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
+import { useMoreRows } from '../../ui/moreRows';
 
 export type Hit = SearchHit & { activeOrder?: { id: string; number: number; stage: Stage }; history?: Order[]; historyCount?: number };
 
@@ -72,7 +75,7 @@ export function HitRow({ hit, onClick, right }: { hit: Hit; onClick?: () => void
       subtitle={
         <Stack gap={4} align="flex-start">
           <PlateLine plate={hit.vehicle?.plate}>{[hit.vehicle ? name : '', phone].filter(Boolean).join(' · ')}</PlateLine>
-          {hit.activeOrder && <OrderStatus orderId={hit.activeOrder.id} stage={hit.activeOrder.stage} />}
+          {hit.activeOrder && <OrderStatus orderId={hit.activeOrder.id} />}
           {/* v1.54 (С6): the customer's line — a car found says only the owner's debt (its own job's status is above). */}
           <CustomerLineOf customerId={hit.customer.id} debt={!!hit.vehicle} />
         </Stack>
@@ -122,7 +125,7 @@ function JobRow({ m, onClick, 'data-route': route }: { m: JobMatch<JobHitData>; 
             <Text span inherit>
               {[`№${o.number}`, formatDate(o.createdAt)].join(' · ')}
             </Text>
-            <OrderStatus orderId={o.id} stage={o.stage} />
+            <OrderStatus orderId={o.id} />
           </Group>
         </Stack>
       }
@@ -157,7 +160,7 @@ export function SearchResults({ q, exclude, quiet }: { q: string; exclude?: Set<
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobIndex, dq, exKey]);
   // Suppliers too: "toyota headlights" — who to write to, one tap from the result.
-  const allSuppliers = useScreenLiveQuery(() => db.suppliers.filter((s) => !s.archivedAt).toArray(), []);
+  const allSuppliers = useCalmQuery(['suppliers'], async () => (await wholeTable(db.suppliers)).filter((s) => !s.archivedAt), [], 1000);
   const suppliers = useMemo(() => {
     const words = dq.toLowerCase().split(/\s+/).filter((w) => w.length >= 2);
     if (!words.length || !allSuppliers) return [];
@@ -180,11 +183,14 @@ export function SearchResults({ q, exclude, quiet }: { q: string; exclude?: Set<
   // have the words — the supplier papers and the expenses' receipts; a tap — the paper's photo. Not for a part number: it has its own.
   const invoices = useInvoiceSearch(looksLikePn(dq) ? '' : dq);
   const invSec = q && !!invoices?.total && <InvoiceHits found={invoices} q={dq} mt={hits?.length || byNumber?.hits.length ? 'xl' : 0} />;
+  // (v1.108: a word finds thirty cars and as many jobs — the first ones at once, the next as they are scrolled to)
+  const hitRows = useMoreRows(hits?.length ?? 0, dq, 6);
+  const jobRows = useMoreRows(jobs?.matches.length ?? 0, dq, 6);
   // What was found: the cars and customers, the jobs, the suppliers.
   const carsSec = q && !!hits?.length && (
     <Section title={t('search.cars')} mt={0}>
       <List key="hits">
-        {hits.map((h) => (
+        {hits.slice(0, hitRows.limit).map((h) => (
           <Fragment key={(h.vehicle?.id ?? '') + h.customer.id}>
             <HitRow
               hit={h}
@@ -220,7 +226,7 @@ export function SearchResults({ q, exclude, quiet }: { q: string; exclude?: Set<
                         {o.complaint}
                       </Text>
                     )}
-                    <OrderStatus orderId={o.id} stage={o.stage} />
+                    <OrderStatus orderId={o.id} />
                   </Group>
                 }
               />
@@ -231,6 +237,7 @@ export function SearchResults({ q, exclude, quiet }: { q: string; exclude?: Set<
           </Fragment>
         ))}
       </List>
+      {hitRows.more()}
     </Section>
   );
   const jobsSec = q && !!jobs?.total && (
@@ -240,10 +247,11 @@ export function SearchResults({ q, exclude, quiet }: { q: string; exclude?: Set<
       mt={hits?.length || (phone && invoices?.total) ? 'xl' : 0}
     >
       <List key="jobs">
-        {jobs.matches.map((m) => (
+        {jobs.matches.slice(0, jobRows.limit).map((m) => (
           <JobRow key={m.doc.orderId} m={m} data-route={`/orders/${m.doc.orderId}`} onClick={() => navigate(`/orders/${m.doc.orderId}`)} />
         ))}
       </List>
+      {jobRows.more()}
     </Section>
   );
   const supSec = q && suppliers.length > 0 && (
@@ -356,7 +364,7 @@ export function SearchPage() {
                     subtitle={
                       <Stack gap={4} align="flex-start">
                         <PlateLine plate={v?.plate}>{[`№${o.number}`, nameOf(c), formatDate(o.createdAt)].join(' · ')}</PlateLine>
-                        <OrderStatus orderId={o.id} stage={o.stage} />
+                        <OrderStatus orderId={o.id} />
                       </Stack>
                     }
                   />

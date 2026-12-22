@@ -115,7 +115,7 @@ async function device(browser, phone, { scheme = 'light' } = {}) {
     );
   const openJob = async (id) => {
     await page.goto(BASE + '#/orders/' + id);
-    await top('[data-add-line]').first().waitFor({ timeout: 60000 });
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 60000 });
     await settle(900);
   };
   const field = () => page.locator('.qa-field input').first();
@@ -170,7 +170,7 @@ async function scenario(d, n, name, fn) {
     await d.openJob(job);
 
     await scenario(d, 1, 'fifteen parts in a row, no prices', async () => {
-      await tap(top('[data-add-line]').first());
+      await tap(page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first());
       await field().waitFor();
       times.addOpen = await ready();
       await settle(300);
@@ -205,7 +205,7 @@ async function scenario(d, n, name, fn) {
 
     await scenario(d, 2, 'a long name with its count — the count once', async () => {
       if (!(await field().count())) {
-        await tap(top('[data-add-line]').first());
+        await tap(page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first());
         await field().waitFor();
         await ready();
       }
@@ -511,7 +511,7 @@ async function scenario(d, n, name, fn) {
     });
 
     await scenario(d, 11, 'long names, part numbers, big prices, fractions', async () => {
-      await tap(top('[data-add-line]').first());
+      await tap(page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first());
       await field().waitFor();
       await ready();
       for (const n of ['TRANSMISSION OIL COOLER LINE ASSEMBLY FRONT LOWER LEFT', 'ENGINE OIL 5W-30 4L', 'TYRE 225/55 R17', 'BATTERY 12V 70AH']) {
@@ -561,7 +561,7 @@ async function scenario(d, n, name, fn) {
     });
 
     await scenario(d, 12, 'the phone keyboard up (the window 336 pt shorter — an emulation)', async () => {
-      await tap(top('[data-add-line]').first());
+      await tap(page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first());
       await field().waitFor();
       await ready();
       await page.setViewportSize({ width: 390, height: 508 });
@@ -616,7 +616,7 @@ async function scenario(d, n, name, fn) {
       await page.evaluate(async (id) => (await import('/src/services/orderLock.ts')).lockOrder(id), job);
       await settle(900);
       check((await top('[data-job-locked]').count()) === 1, '15: the job says it is locked');
-      check(!(await top('[data-add-line]').count()) || (await top('[data-add-line]').first().isDisabled()), '15: no «Добавить позицию»');
+      check(!(await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').count()) || (await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().isDisabled()), '15: no «Добавить позицию»');
       await tap(row('WIPER BLADE').locator('.title'));
       await settle(700);
       check(!(await modal('line-sheet').count()), '15: a line does not open its card');
@@ -676,7 +676,7 @@ async function scenario(d, n, name, fn) {
     await scenario(d, 17, 'the app opened again', async () => {
       const before = (await items(job)).map((i) => [i.t, i.qty, i.price, i.cost, i.gross]);
       await page.reload();
-      await top('[data-add-line]').first().waitFor({ timeout: 60000 });
+      await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 60000 });
       await settle(1200);
       const after = (await items(job)).map((i) => [i.t, i.qty, i.price, i.cost, i.gross]);
       check(JSON.stringify(before) === JSON.stringify(after), `17: every line as it was (${after.length})`);
@@ -688,7 +688,7 @@ async function scenario(d, n, name, fn) {
       const awayBefore = d.away.length;
       await d.ctx.setOffline(true);
       try {
-      await tap(top('[data-add-line]').first());
+      await tap(page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first());
       await field().waitFor();
       await ready();
       await page.keyboard.type('OFFLINE TEST PART', { delay: 8 });
@@ -717,7 +717,7 @@ async function scenario(d, n, name, fn) {
     await scenario(d, 19, 'the microphone — never by itself', async () => {
       const asked = await page.evaluate(() => window.__mic);
       check(asked === 0, `19: through all of the above the microphone was asked ${asked} times`);
-      await tap(top('[data-add-line]').first());
+      await tap(page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first());
       await field().waitFor();
       await ready();
       await settle(300);
@@ -774,7 +774,7 @@ async function scenario(d, n, name, fn) {
         const pos = nbsp(await modal('line-sheet').locator('[data-line-pos]').innerText());
         await closeAll();
         // One more line on it.
-        await tap(top('[data-add-line]').first());
+        await tap(page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first());
         await field().waitFor();
         await ready();
         await page.keyboard.type('ONE MORE PART', { delay: 6 });
@@ -817,7 +817,7 @@ async function scenario(d, n, name, fn) {
       for (const [lang, scheme] of [['en', 'light'], ['en', 'dark'], ['ru', 'dark']]) {
         await page.evaluate(([l, s]) => (localStorage.setItem('mygarage.lang', l), localStorage.setItem('mygarage.scheme', s)), [lang, scheme]);
         await page.reload();
-        await top('[data-add-line]').first().waitFor({ timeout: 60000 });
+        await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 60000 });
         await settle(1000);
         const texts = [];
         await tap(row('WIPER BLADE').locator('.title'));
@@ -832,7 +832,7 @@ async function scenario(d, n, name, fn) {
         texts.push(await modal('price-sheet').innerText());
         await page.screenshot({ path: path.join(OUT, `phone-${lang}-${scheme}-20-price.png`) });
         await closeAll();
-        await tap(top('[data-add-line]').first());
+        await tap(page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first());
         await field().waitFor();
         await ready();
         await page.keyboard.type('BRAKE', { delay: 8 });

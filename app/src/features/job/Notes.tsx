@@ -3,7 +3,6 @@ import {
   IconArrowBackUp,
   IconArrowForwardUp,
   IconArrowUp,
-  IconBrandWhatsapp,
   IconCamera,
   IconCheck,
   IconClock,
@@ -18,10 +17,10 @@ import {
   IconVideo,
   IconX,
 } from '@tabler/icons-react';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dayHeading, dubaiDate, dubaiTime } from '../../domain/dates';
-import { circleTitle, titleLines } from '../../domain/circleTitle';
+import { titleLines } from '../../domain/circleTitle';
 import type { JobNote, Lang, OrderItem } from '../../domain/types';
 import { AiMark } from '../ai/Ai';
 import { inLanguage } from '../../domain/foreignText';
@@ -30,7 +29,6 @@ import { toHear } from '../../services/heardNotes';
 import { flatPeaks } from '../../domain/waveform';
 import { cachedMediaSrc, filesNotSent, mediaBlob, mediaSrc } from '../../services/media';
 import { addNote, removeNote, restoreNote, setNotePeaks, type RemovedNote } from '../../services/notes';
-import { SNAPS } from '../../services/snaps';
 import { copyText } from '../../ui/clipboard';
 import { MediaImage, StickyBar, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
@@ -52,23 +50,6 @@ import { NotesForwardSheet } from './NotesForward';
 import { CircleTitleSheet } from './CircleTitle';
 import { holdKeyboard } from '../../ui/keyboard';
 import { canCircle, CircleButton, NoteCircle } from './CircleNote';
-import type { HistoryEntry } from '../../domain/jobHistory';
-import { HistoryRun } from './HistoryRows';
-
-/** A day's row: a note, or a run of the job's history between notes (v1.35). */
-type Row = { at: string; note?: JobNote; run?: HistoryEntry[] };
-
-/** The notes and the history on one line of time (a note and an entry of one moment: the entry first). */
-function timeline(notes: JobNote[], history: HistoryEntry[] = []): { at: string; note?: JobNote; e?: HistoryEntry }[] {
-  const out: { at: string; note?: JobNote; e?: HistoryEntry }[] = [];
-  let k = 0;
-  for (const n of notes) {
-    while (k < history.length && history[k].at <= n.createdAt) out.push({ at: history[k].at, e: history[k++] });
-    out.push({ at: n.createdAt, note: n });
-  }
-  while (k < history.length) out.push({ at: history[k].at, e: history[k++] });
-  return out;
-}
 
 /** Notes this close in time read as one run: one tail, no gap between them. */
 const RUN_MINUTES = 3;
@@ -269,7 +250,7 @@ function usePlayer(list: JobNote[]) {
  * first, the words under «Весь текст» (in the manager's language when it was said in another; «Как сказано» — the words as said).
  * Not written yet — a quiet «ИИ слушает…» while it may still come; too long — said so.
  */
-function HeardWords({ n, consumeClick }: { n: JobNote; consumeClick: () => boolean }) {
+export function HeardWords({ n, consumeClick }: { n: JobNote; consumeClick: () => boolean }) {
   const { t } = useTranslation();
   const lang = useLang();
   const [full, setFull] = useState(false);
@@ -327,7 +308,7 @@ function HeardWords({ n, consumeClick }: { n: JobNote; consumeClick: () => boole
  * drag the dot), the speed while it is the one playing (1× → 1.5× → 2×) — a microphone otherwise; under the bars
  * how long it is (how far it went while it plays), the time in the corner.
  */
-function VoiceNote({
+export function VoiceNote({
   n,
   voice,
   rate,
@@ -518,16 +499,12 @@ interface BubbleProps {
   /** A swipe to the right: the answer to it is written next. */
   onReply: (n: JobNote) => void;
   onQuote: (id: string) => void;
-  /** v1.59: a round video's title as it reads now (a job's notes). */
-  circleTitle?: string;
-  /** v1.59: its title set or changed (a job's notes, editable): the sheet. */
-  onTitle?: (n: JobNote) => void;
   /** v1.100.2: its file is kept here and not on the garage's server yet (no connection) — a clock by its time. */
   waiting?: boolean;
 }
 
 /** What a note is, in a few words: its text, or what it holds (a photo, a video, a voice note and its length). */
-function noteGist(n: JobNote, t: (k: string) => string): string {
+export function noteGist(n: JobNote, t: (k: string) => string): string {
   if (n.kind === 'voice') return `${t('notes.voice')} · ${clock(n.seconds ?? 0)}`;
   if (n.kind === 'photo') return n.text || t('notes.photo');
   if (n.kind === 'video') return n.text || t(n.round ? 'notes.circle' : 'notes.video');
@@ -535,7 +512,7 @@ function noteGist(n: JobNote, t: (k: string) => string): string {
 }
 
 /** The note answered, on top of the answer (a photo's thumbnail beside its words); a tap goes to it. */
-function Quote({ note, onGo }: { note: JobNote | 'gone'; onGo: (id: string) => void }) {
+export function Quote({ note, onGo }: { note: JobNote | 'gone'; onGo: (id: string) => void }) {
   const { t } = useTranslation();
   if (note === 'gone')
     return (
@@ -566,7 +543,7 @@ function Quote({ note, onGo }: { note: JobNote | 'gone'; onGo: (id: string) => v
  * One note as a message of one's own: on the right, the time in its corner. A swipe to the right answers it
  * (ui/swipeReply.ts); a long press begins picking notes (a tick on the left; a tap then picks or lets go).
  */
-/** v1.12: a note the AI wrote out of the work group's talk — its mark, «Рабочая группа», the talk's time; v1.14 — out of the customer's chat. */
+/** v1.12: a note the AI wrote out of the work group's talk — its mark, «Рабочая группа», the talk's time. */
 function NoteFromAi({ from, span }: { from: 'work' | 'client'; span: string }) {
   const { t } = useTranslation();
   return (
@@ -577,24 +554,7 @@ function NoteFromAi({ from, span }: { from: 'work' | 'client'; span: string }) {
   );
 }
 
-/**
- * v1.28: a supplier's answer copied as written (services/waAsk.ts) — «Поставщик · NOOR PARTS» over its words; written down by
- * the AI from a voice message or a picture — its mark and how it came.
- */
-function NoteFromSupplier({ said }: { said: NonNullable<JobNote['said']> }) {
-  const { t } = useTranslation();
-  return (
-    <span className="note-ai" data-note-said>
-      {said.how ? <AiMark size={14} /> : <IconBrandWhatsapp size={14} stroke={1.8} aria-hidden />}
-      <span className="note-said-who">
-        {t('notes.fromSupplier', { who: said.who })}
-        {said.how && ` · ${t(`notes.heard.${said.how}`)}`}
-      </span>
-    </span>
-  );
-}
-
-const Bubble = memo(function Bubble({ n, tail, gap, voice, rate, quote, picking, picked, onPlay, onSeek, onRate, onPhoto, onVideo, onHold, onPick, onReply, onQuote, circleTitle: title, onTitle, waiting }: BubbleProps) {
+const Bubble = memo(function Bubble({ n, tail, gap, voice, rate, quote, picking, picked, onPlay, onSeek, onRate, onPhoto, onVideo, onHold, onPick, onReply, onQuote, waiting }: BubbleProps) {
   const { t } = useTranslation();
   const press = useLongPress(() => onHold(n));
   const swipe = useSwipeReply(() => onReply(n), !picking);
@@ -642,36 +602,7 @@ const Bubble = memo(function Bubble({ n, tail, gap, voice, rate, quote, picking,
             {q}
             <div className="note-circle-wrap" data-kind="round">
               <NoteCircle id={n.mediaId!} seconds={n.seconds} consumeClick={press.consumeClick} />
-              {/* v1.59: its title (the work it shows) under it — recorded first, titled later */}
-              <div className="note-circle-foot">
-                {onTitle ? (
-                  <button
-                    type="button"
-                    className="note-circle-title"
-                    data-empty={!title || undefined}
-                    onClick={() => {
-                      if (!press.consumeClick()) onTitle(n);
-                    }}
-                    data-circle-title
-                  >
-                    {title ? (
-                      <span className="note-circle-words">{title}</span>
-                    ) : (
-                      <>
-                        <IconPlus size={14} stroke={2.4} aria-hidden />
-                        {t('circleTitle.add')}
-                      </>
-                    )}
-                  </button>
-                ) : (
-                  title && (
-                    <span className="note-circle-title">
-                      <span className="note-circle-words">{title}</span>
-                    </span>
-                  )
-                )}
-                {time}
-              </div>
+              <div className="note-circle-foot">{time}</div>
             </div>
           </>
         ) : media ? (
@@ -701,31 +632,12 @@ const Bubble = memo(function Bubble({ n, tail, gap, voice, rate, quote, picking,
             </div>
           </>
         ) : (
-          <div className="note-bubble" data-tail={tail || undefined} data-kind={n.kind} data-note-ai={n.ai?.from ?? (n.said ? 'supplier' : n.rating ? 'rating' : undefined)}>
+          <div className="note-bubble" data-tail={tail || undefined} data-kind={n.kind} data-note-ai={n.ai?.from}>
             {/* v1.12: written by the AI out of the work group's talk */}
             {n.ai && <NoteFromAi from={n.ai.from} span={n.ai.span} />}
-            {/* v1.28: a supplier's answer as written */}
-            {!n.ai && n.said && <NoteFromSupplier said={n.said} />}
-            {/* v1.62: the talk recorded while lines were added — the garage's own, for a dispute */}
-            {n.heard && (
-              <span className="note-ai" data-note-heard>
-                <IconMicrophone size={14} stroke={1.8} aria-hidden />
-                {t('notes.heardLines')}
-              </span>
-            )}
-            {/* v1.46.2: the customer's rating, said on the page of their car */}
-            {n.rating && (
-              <span className="note-ai" data-note-rating>
-                {t('notes.rating')}
-              </span>
-            )}
             {q}
             {n.kind === 'voice' ? (
-              <>
-                <VoiceNote n={n} voice={voice} rate={rate} onPlay={onPlay} onSeek={onSeek} onRate={onRate} consumeClick={press.consumeClick} held={press.held} time={time} />
-                {/* v1.78: the talk recorded while lines were added — as the garage's AI wrote it down */}
-                {n.heard && <HeardWords n={n} consumeClick={press.consumeClick} />}
-              </>
+              <VoiceNote n={n} voice={voice} rate={rate} onPlay={onPlay} onSeek={onSeek} onRate={onRate} consumeClick={press.consumeClick} held={press.held} time={time} />
             ) : (
               <>
                 <span className="note-text">{n.text}</span>
@@ -805,7 +717,7 @@ function Composer({
 }: {
   orderId: string;
   onSent: () => void;
-  onFocus: () => void;
+  onFocus?: () => void;
   reply: JobNote | null;
   onReplyDone: () => void;
   field: React.RefObject<HTMLTextAreaElement>;
@@ -991,59 +903,52 @@ function Composer({
 }
 
 /**
- * The job's "Notes" tab: a chat with oneself — everything to remember about the car and the job, typed,
- * photographed, filmed or said. The newest at the bottom, by day. A swipe to the right on a note answers it; a
- * long press begins picking notes — several at once: answer the one, copy their words, delete them (with Undo).
- * The same chat holds the workshop's own notes (`orderId` = `GARAGE_NOTES`, `GarageNotesPage`).
+ * What notes do wherever they are listed — the garage's own chat (`NotesChat`), a job's «История» (HistoryFeed.tsx, v1.108): one
+ * player for their recordings, a video on the whole screen, a long press that begins picking (answer the one, copy their words, pass
+ * them on, delete them — with Undo), a round video's title; at the bottom the field, or what can be done with the picked ones.
  */
-export function NotesChat({
+export function useNotesKit({
   orderId,
   notes,
   editable,
-  composer,
-  history,
-  suppliers,
   lines,
   docLang = 'en',
+  root,
+  onSent,
+  onFocus,
 }: {
   orderId: string;
   notes: JobNote[];
   editable: boolean;
-  /** v1.19.3: the shots — their own field (the camera), not the notes' one. */
-  composer?: ReactNode;
-  /** v1.35: a job's «История» — what happened on it, in time between the notes (features/job/History.tsx). */
-  history?: HistoryEntry[];
-  suppliers?: ReadonlyMap<string, string>;
   /** v1.59: a job's lines — its round videos get their titles (the work they show) from them, or words typed. */
   lines?: OrderItem[];
   /** The job's documents' language (the lines' names as the customer's page says them). */
   docLang?: Lang;
+  /** Where the notes stand (a quote's tap finds the note answered there). */
+  root: RefObject<HTMLElement>;
+  /** Something was written or taken here: it is brought into sight. */
+  onSent: () => void;
+  onFocus?: () => void;
 }) {
   const { t } = useTranslation();
-  const lang = useLang();
   const { run } = useAction();
-  const [viewing, setViewing] = useState<string | null>(null);
   const [reply, setReply] = useState<JobNote | null>(null);
   const [picked, setPicked] = useState<Set<string> | null>(null);
   // v1.19.3: the picked notes passed on — to a WhatsApp chat, into a job, by «Поделиться»
   const [forward, setForward] = useState<JobNote[] | null>(null);
-  const fill = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  const sorted = [...notes].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const byId = new Map(sorted.map((n) => [n.id, n]));
+  const sorted = useMemo(() => [...notes].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [notes]);
+  const byId = useMemo(() => new Map(sorted.map((n) => [n.id, n])), [sorted]);
   const player = usePlayer(sorted);
-  const onPhoto = useCallback((n: JobNote) => setViewing(n.id), []);
   // A video: started in the tap, then taken onto the player's screen.
-  const [film, setFilm] = useState<{ el: HTMLVideoElement; n: JobNote } | null>(null);
-  const onVideo = useCallback((n: JobNote, url: string) => setFilm({ el: startVideo(url), n }), []);
+  const [film, setFilm] = useState<{ el: HTMLVideoElement; media: string; at: string; round?: boolean } | null>(null);
+  const openFilm = useCallback((media: string, at: string, url: string, round?: boolean) => setFilm({ el: startVideo(url), media, at, round }), []);
   const filmFile = useCallback(async () => {
-    const id = film?.n.mediaId;
-    const b = id ? await mediaBlob(id) : undefined;
+    const b = film ? await mediaBlob(film.media) : undefined;
     if (!b) return undefined;
     const ext = /quicktime/.test(b.type) ? 'mov' : /webm/.test(b.type) ? 'webm' : 'mp4';
-    return new File([b], `video-${dubaiDate(film!.n.createdAt)}.${ext}`, { type: b.type || 'video/mp4' });
+    return new File([b], `video-${dubaiDate(film!.at)}.${ext}`, { type: b.type || 'video/mp4' });
   }, [film]);
-  const toEnd = useChatScroll(fill, sorted.length + (history?.length ?? 0));
   // v1.59: a round video's title — set later, in its sheet (one after another while some have none).
   const [titling, setTitling] = useState<string | null>(null);
   const titlesOn = !!lines && editable;
@@ -1056,10 +961,10 @@ export function NotesChat({
     },
     [typeOnly],
   );
-  const animate = useAutoAnimate<HTMLDivElement>();
   const picking = !!picked;
 
-  const onHold = useCallback((n: JobNote) => setPicked((p) => p ?? new Set([n.id])), []);
+  // (`also` — the photos sent with it: one thing, picked together)
+  const onHold = useCallback((n: JobNote, also: JobNote[] = []) => setPicked((p) => p ?? new Set([n.id, ...also.map((x) => x.id)])), []);
   const onPick = useCallback((n: JobNote) => {
     haptic('selection');
     setPicked((p) => {
@@ -1070,21 +975,34 @@ export function NotesChat({
       return next.size ? next : null;
     });
   }, []);
-  // The answer is written next: the field takes the keyboard (in the swipe's own touch — an iPhone opens it only so).
+  // The answer is written next: the field takes the keyboard (in the touch itself — an iPhone opens it only so). Asked for while notes
+  // are picked, the field is not there yet (the bar of the picked ones is): the touch holds the keyboard, the field takes it as it comes.
+  const toField = useRef(false);
   const onReply = useCallback((n: JobNote) => {
     setReply(n);
+    setPicked(null);
+    if (field.current) return field.current.focus();
+    toField.current = true;
+    holdKeyboard();
+  }, []);
+  useEffect(() => {
+    if (picking || !toField.current) return;
+    toField.current = false;
     field.current?.focus();
-  }, []);
+  }, [picking]);
   // The note answered: brought into sight, and it nods.
-  const onQuote = useCallback((id: string) => {
-    const row = fill.current?.querySelector<HTMLElement>(`[data-note-id="${id}"]`);
-    if (!row) return;
-    row.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-    row.removeAttribute('data-flash');
-    void row.offsetWidth;
-    row.setAttribute('data-flash', '');
-    window.setTimeout(() => row.removeAttribute('data-flash'), 1300);
-  }, []);
+  const onQuote = useCallback(
+    (id: string) => {
+      const row = root.current?.querySelector<HTMLElement>(`[data-note-id="${id}"]`);
+      if (!row) return;
+      row.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      row.removeAttribute('data-flash');
+      void row.offsetWidth;
+      row.setAttribute('data-flash', '');
+      window.setTimeout(() => row.removeAttribute('data-flash'), 1300);
+    },
+    [root],
+  );
 
   const chosen = sorted.filter((n) => picked?.has(n.id));
   const words = chosen
@@ -1115,73 +1033,147 @@ export function NotesChat({
       setPicked(null);
       if (!words || !(await copyText(words))) throw new AppError('err.copy');
     }, 'notes.copied');
-
-  // By day: the notes, and (a job's history, v1.35) runs of what happened between them. Kept while the notes and the history
-  // are the same: a voice note playing draws the chat several times a second — the history's rows (memo) stay as they are.
-  const days = useMemo(() => {
-    const out: [string, Row[]][] = [];
-    for (const r of timeline([...notes].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), history)) {
-      const d = dubaiDate(r.at);
-      let last = out[out.length - 1];
-      if (!last || last[0] !== d) out.push((last = [d, []]));
-      const prev = last[1][last[1].length - 1];
-      if (r.e && prev?.run) prev.run.push(r.e);
-      else last[1].push(r.e ? { at: r.at, run: [r.e] } : { at: r.at, note: r.note });
-    }
-    return out;
-  }, [notes, history]);
-  const photos = sorted.filter((n) => n.kind === 'photo' && n.mediaId);
   // v1.100.2: the files not on the garage's server yet (kept here — a clock until they are)
   const fileIds = sorted.flatMap((n) => (n.mediaId ? [n.mediaId] : []));
   const waiting = useScreenLiveQuery(() => filesNotSent(fileIds), [fileIds.join()]);
 
+  const bar = picking ? (
+    // Picking: how many, and what can be done with them — answer (one), copy their words, delete.
+    <StickyBar>
+      <div className="notes-composer notes-picking" role="toolbar" aria-label={t('notes.pickedN', { n: chosen.length })}>
+        <ActionIcon size={44} radius="xl" variant="default" className="notes-round glass" aria-label={t('common.cancel')} onClick={() => setPicked(null)}>
+          <IconX size={22} />
+        </ActionIcon>
+        <div className="notes-field glass notes-count">
+          <Text fw={600} fz={17} className="tnum notes-count-all">
+            {t('notes.pickedN', { n: chosen.length })}
+          </Text>
+          {/* (the narrowest phone has room for the number only) */}
+          <Text fw={600} fz={17} className="tnum notes-count-short" aria-hidden>
+            {chosen.length}
+          </Text>
+        </div>
+        {editable && chosen.length === 1 && (
+          <ActionIcon
+            size={44}
+            radius="xl"
+            variant="default"
+            className="notes-round glass"
+            aria-label={t('notes.reply')}
+            onClick={() => onReply(chosen[0])}
+          >
+            <IconArrowBackUp size={21} />
+          </ActionIcon>
+        )}
+        {!!words && (
+          <ActionIcon size={44} radius="xl" variant="default" className="notes-round glass" aria-label={t('notes.copy')} onClick={() => void copy()}>
+            <IconCopy size={20} />
+          </ActionIcon>
+        )}
+        {/* v1.19.3: passed on — WhatsApp, a job, «Поделиться» */}
+        <ActionIcon size={44} radius="xl" variant="default" className="notes-round glass" aria-label={t('notes.forward')} onClick={() => setForward(chosen)} data-notes-forward>
+          <IconArrowForwardUp size={21} />
+        </ActionIcon>
+        {editable && (
+          <ActionIcon size={44} radius="xl" color="red" aria-label={t('common.delete')} onClick={() => void remove(chosen)}>
+            <IconTrash size={20} />
+          </ActionIcon>
+        )}
+      </div>
+    </StickyBar>
+  ) : (
+    editable && (
+      <StickyBar>
+        <Composer orderId={orderId} onSent={onSent} onFocus={onFocus} reply={reply} onReplyDone={() => setReply(null)} field={field} />
+      </StickyBar>
+    )
+  );
+  const layers = (
+    <>
+      {lines && (
+        <LazySheet opened={!!titling} keyboard={typeOnly}>
+          {(o) => <CircleTitleSheet opened={o} id={titling} notes={sorted} lines={lines} lang={docLang} onId={setTitling} onClose={() => setTitling(null)} />}
+        </LazySheet>
+      )}
+      <LazySheet opened={!!forward}>{(o) => <NotesForwardSheet opened={o} onClose={() => setForward(null)} notes={forward ?? []} from={orderId} onDone={() => setPicked(null)} />}</LazySheet>
+      {film && <VideoPlayer video={film.el} round={film.round} file={filmFile} onClose={() => setFilm(null)} />}
+    </>
+  );
+  return { sorted, byId, player, picked, picking, waiting, onHold, onPick, onReply, onQuote, onTitle: titlesOn ? onTitle : undefined, openFilm, remove, bar, layers };
+}
+
+/**
+ * The garage's own notes (`orderId` = `GARAGE_NOTES`, features/more/GarageNotes.tsx): a chat with oneself — typed, photographed,
+ * filmed or said, the newest at the bottom, by day. A swipe to the right on a note answers it; a long press begins picking notes.
+ * (A job's notes stand in its «История» — HistoryFeed.tsx, v1.108; until then in this chat too.)
+ */
+export function NotesChat({ orderId, notes, editable }: { orderId: string; notes: JobNote[]; editable: boolean }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const [viewing, setViewing] = useState<string | null>(null);
+  const fill = useRef<HTMLDivElement>(null);
+  const toEnd = useChatScroll(fill, notes.length);
+  const kit = useNotesKit({ orderId, notes, editable, root: fill, onSent: () => toEnd(true), onFocus: () => window.setTimeout(() => toEnd(true), 350) });
+  const { sorted, player } = kit;
+  const onPhoto = useCallback((n: JobNote) => setViewing(n.id), []);
+  const { openFilm } = kit;
+  const onVideo = useCallback((n: JobNote, url: string) => openFilm(n.mediaId!, n.createdAt, url), [openFilm]);
+  const animate = useAutoAnimate<HTMLDivElement>();
+  const days = useMemo(() => {
+    const out: [string, JobNote[]][] = [];
+    for (const n of sorted) {
+      const d = dubaiDate(n.createdAt);
+      const last = out[out.length - 1];
+      if (last?.[0] === d) last[1].push(n);
+      else out.push([d, [n]]);
+    }
+    return out;
+  }, [sorted]);
+  const photos = sorted.filter((n) => n.kind === 'photo' && n.mediaId);
+
   return (
     <>
-      <div className="notes-chat" ref={fill} aria-label={t(history ? 'job.tab.notes' : 'notes.title')}>
+      <div className="notes-chat" ref={fill} aria-label={t('notes.title')}>
         {days.length === 0 ? (
           <div className="notes-empty">
             <span className="empty-icon" aria-hidden>
-              {orderId === SNAPS ? <IconCamera size={30} stroke={1.8} /> : <IconNotes size={30} stroke={1.8} />}
+              <IconNotes size={30} stroke={1.8} />
             </span>
-            <Text c="dimmed">{t(orderId === SNAPS ? 'snaps.empty' : 'notes.empty')}</Text>
+            <Text c="dimmed">{t('notes.empty')}</Text>
           </div>
         ) : (
-          <div className="notes-list" ref={animate} data-picking={picking || undefined}>
+          <div className="notes-list" ref={animate} data-picking={kit.picking || undefined}>
             {days.flatMap(([day, list]) => {
               const head = dayHeading(day, lang);
               return [
                 <div key={`d-${day}`} className="note-day">
                   {head.word ? t(`common.${head.word}`) : head.text}
                 </div>,
-                ...list.map((r, i) => {
-                  if (r.run) return <HistoryRun key={`h-${r.run[0].id}`} entries={r.run} suppliers={suppliers} />;
-                  const n = r.note!;
-                  const before = list[i - 1]?.note;
-                  const after = list[i + 1]?.note;
+                ...list.map((n, i) => {
+                  const before = list[i - 1];
+                  const after = list[i + 1];
                   return (
-                  <Bubble
-                    key={n.id}
-                    n={n}
-                    gap={i > 0 && (!before || minutesApart(before, n) > RUN_MINUTES)}
-                    tail={!after || minutesApart(n, after) > RUN_MINUTES}
-                    voice={player.cur?.id === n.id ? { playing: player.cur.playing, pos: player.pos } : null}
-                    rate={player.rate}
-                    quote={n.replyTo ? (byId.get(n.replyTo) ?? 'gone') : undefined}
-                    picking={picking}
-                    picked={!!picked?.has(n.id)}
-                    onPlay={player.toggle}
-                    onSeek={player.seek}
-                    onRate={player.cycleRate}
-                    onPhoto={onPhoto}
-                    onVideo={onVideo}
-                    onHold={onHold}
-                    onPick={onPick}
-                    onReply={onReply}
-                    onQuote={onQuote}
-                    circleTitle={n.round && lines ? circleTitle(n, lines, docLang) : undefined}
-                    onTitle={n.round && titlesOn ? onTitle : undefined}
-                    waiting={!!n.mediaId && !!waiting?.has(n.mediaId)}
-                  />
+                    <Bubble
+                      key={n.id}
+                      n={n}
+                      gap={i > 0 && minutesApart(before, n) > RUN_MINUTES}
+                      tail={!after || minutesApart(n, after) > RUN_MINUTES}
+                      voice={player.cur?.id === n.id ? { playing: player.cur.playing, pos: player.pos } : null}
+                      rate={player.rate}
+                      quote={n.replyTo ? (kit.byId.get(n.replyTo) ?? 'gone') : undefined}
+                      picking={kit.picking}
+                      picked={!!kit.picked?.has(n.id)}
+                      onPlay={player.toggle}
+                      onSeek={player.seek}
+                      onRate={player.cycleRate}
+                      onPhoto={onPhoto}
+                      onVideo={onVideo}
+                      onHold={kit.onHold}
+                      onPick={kit.onPick}
+                      onReply={kit.onReply}
+                      onQuote={kit.onQuote}
+                      waiting={!!n.mediaId && !!kit.waiting?.has(n.mediaId)}
+                    />
                   );
                 }),
               ];
@@ -1189,72 +1181,8 @@ export function NotesChat({
           </div>
         )}
       </div>
-      {picking ? (
-        // Picking: how many, and what can be done with them — answer (one), copy their words, delete.
-        <StickyBar>
-          <div className="notes-composer notes-picking" role="toolbar" aria-label={t('notes.pickedN', { n: chosen.length })}>
-            <ActionIcon size={44} radius="xl" variant="default" className="notes-round glass" aria-label={t('common.cancel')} onClick={() => setPicked(null)}>
-              <IconX size={22} />
-            </ActionIcon>
-            <div className="notes-field glass notes-count">
-              <Text fw={600} fz={17} className="tnum">
-                {t('notes.pickedN', { n: chosen.length })}
-              </Text>
-            </div>
-            {editable && chosen.length === 1 && (
-              <ActionIcon
-                size={44}
-                radius="xl"
-                variant="default"
-                className="notes-round glass"
-                aria-label={t('notes.reply')}
-                onClick={() => {
-                  setPicked(null);
-                  onReply(chosen[0]);
-                }}
-              >
-                <IconArrowBackUp size={21} />
-              </ActionIcon>
-            )}
-            {!!words && (
-              <ActionIcon size={44} radius="xl" variant="default" className="notes-round glass" aria-label={t('notes.copy')} onClick={() => void copy()}>
-                <IconCopy size={20} />
-              </ActionIcon>
-            )}
-            {/* v1.19.3: passed on — WhatsApp, a job, «Поделиться» */}
-            <ActionIcon size={44} radius="xl" variant="default" className="notes-round glass" aria-label={t('notes.forward')} onClick={() => setForward(chosen)} data-notes-forward>
-              <IconArrowForwardUp size={21} />
-            </ActionIcon>
-            {editable && (
-              <ActionIcon size={44} radius="xl" color="red" aria-label={t('common.delete')} onClick={() => void remove(chosen)}>
-                <IconTrash size={20} />
-              </ActionIcon>
-            )}
-          </div>
-        </StickyBar>
-      ) : composer ? (
-        <StickyBar>{composer}</StickyBar>
-      ) : (
-        editable && (
-          <StickyBar>
-            <Composer
-              orderId={orderId}
-              onSent={() => toEnd(true)}
-              onFocus={() => window.setTimeout(() => toEnd(true), 350)}
-              reply={reply}
-              onReplyDone={() => setReply(null)}
-              field={field}
-            />
-          </StickyBar>
-        )
-      )}
-      {lines && (
-        <LazySheet opened={!!titling} keyboard={typeOnly}>
-          {(o) => <CircleTitleSheet opened={o} id={titling} notes={sorted} lines={lines} lang={docLang} onId={setTitling} onClose={() => setTitling(null)} />}
-        </LazySheet>
-      )}
-      <LazySheet opened={!!forward}>{(o) => <NotesForwardSheet opened={o} onClose={() => setForward(null)} notes={forward ?? []} from={orderId} onDone={() => setPicked(null)} />}</LazySheet>
-      {film && <VideoPlayer video={film.el} file={filmFile} onClose={() => setFilm(null)} />}
+      {kit.bar}
+      {kit.layers}
       {viewing && (
         <PhotoViewer
           items={photos.map((n) => ({ id: n.mediaId!, title: n.text }))}
@@ -1272,7 +1200,7 @@ export function NotesChat({
                 leftSection={<IconTrash size={18} />}
                 onClick={() => {
                   setViewing(null);
-                  void remove([n]);
+                  void kit.remove([n]);
                 }}
               >
                 {t('common.delete')}

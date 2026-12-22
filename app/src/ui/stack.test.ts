@@ -19,6 +19,7 @@ describe('barOf — what stays at the bottom under a screen (v0.80)', () => {
     // v0.90: no chat tab on a job — an old address with it is the job.
     expect(barOf(at('/orders/o1?tab=chat'))).toBe('plus');
     expect(barOf(at('/orders/o1?tab=notes&side=o2'))).toBe('false');
+    for (const tab of ['car', 'expenses']) expect(barOf(at(`/orders/o1?tab=${tab}`))).toBe('false');
     expect(barOf(at('/orders/new'))).toBe('false');
     expect(barOf(at('/orders/o1/invoice'))).toBe('false');
     expect(barOf(at('/whatsapp/chat/123%40lid'))).toBe('false');

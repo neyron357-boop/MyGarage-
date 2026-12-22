@@ -480,11 +480,12 @@ async function heard(writes: LocalWrite[]) {
     for (const w of writes) {
       if (w.table !== 'items') continue;
       const it = w.obj as unknown as OrderItem;
-      const name = `${it.titleEn ?? ''} ${it.titleRu ?? ''}`;
-      if (!isWash(name, s.wash.words)) continue;
+      const named = (i: OrderItem | undefined) => isWash(`${i?.titleEn ?? ''} ${i?.titleRu ?? ''}`, s.wash.words);
+      // (v1.108: not a line aside — of the manager's draft, of another option; put into the job later, it is new to the wash then)
+      if (it.unconfirmed === 'group' || !named(it)) continue;
       if (w.kind === 'update') {
-        const was = w.was as unknown as OrderItem;
-        if (isWash(`${was?.titleEn ?? ''} ${was?.titleRu ?? ''}`, s.wash.words)) continue;
+        const was = w.was as unknown as OrderItem | undefined;
+        if (was?.unconfirmed !== 'group' && named(was)) continue;
       }
       later(checkins, `wash:${it.orderId}`, DELAY.wash, () => sendWash(it.orderId));
     }

@@ -204,7 +204,7 @@ async function sheet(page, selector) {
       },
       { times: TIMES },
     );
-    const routes = [...ROUTES, ...ids.jobs.map((id) => `#/orders/${id}`), ...ids.customers.map((id) => `#/customers/${id}`)];
+    const routes = [...ROUTES, ...ids.jobs.flatMap((id) => ['', '?tab=car', '?tab=notes'].map((tab) => `#/orders/${id}${tab}`)), ...ids.customers.map((id) => `#/customers/${id}`)];
     for (const r of routes) {
       await page.goto(BASE + r);
       await page.waitForTimeout(1200);

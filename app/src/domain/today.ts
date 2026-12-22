@@ -60,6 +60,24 @@ export interface Task {
   minor?: boolean;
 }
 
+/** A thing to do as one of the day's (v1.64) — «Все дела» makes one of a thing of another day too (v1.108). */
+export function todoTask(x: Todo, now: string): Task {
+  const prio = prioOf(x);
+  return {
+    kind: 'todo',
+    key: `todo:${x.id}`,
+    vehicleId: '',
+    customerId: '',
+    at: todoMoment(x),
+    late: isLate(x, now),
+    todoId: x.id,
+    text: x.text,
+    ...(x.at ? { timed: true } : {}),
+    ...(x.from ? { chat: x.from.chat, who: x.from.who || x.from.name } : {}),
+    ...(prio === 'high' ? { important: true } : prio === 'low' ? { minor: true } : {}),
+  };
+}
+
 export interface OpenJob {
   order: Pick<Order, 'id' | 'vehicleId' | 'customerId' | 'promisedReadyAt' | 'stageChangedAt' | 'bookedFor'> & Partial<Pick<Order, 'bookingRemindedAt' | 'stage'>>;
   phase: Phase;
@@ -271,9 +289,8 @@ export function todayTasks(input: TodayInput): Task[] {
   // v1.74: what can wait («Не срочно») and has no day — only on «Дела», not here and not in the phone's plan of the day.
   for (const x of input.todos ?? []) {
     if (!isOpen(x) || (x.day && x.day > today)) continue;
-    const prio = prioOf(x);
-    if (prio === 'low' && !x.day) continue;
-    tasks.push({ kind: 'todo', key: `todo:${x.id}`, vehicleId: '', customerId: '', at: todoMoment(x), late: isLate(x, now), todoId: x.id, text: x.text, ...(x.at ? { timed: true } : {}), ...(x.from ? { chat: x.from.chat, who: x.from.who || x.from.name } : {}), ...(prio === 'high' ? { important: true } : prio === 'low' ? { minor: true } : {}) });
+    if (prioOf(x) === 'low' && !x.day) continue;
+    tasks.push(todoTask(x, now));
   }
 
   // "How is the car?" a few days after it left (the app's own jobs, repaired, with a phone to write to).

@@ -1,4 +1,5 @@
 import { db } from '../db/db';
+import { wholeTable } from './tableCache';
 import { canonicalMake } from '../domain/carCatalog';
 import { AI_ROLES_V, STUDY_V, backedRole, chatSigns, mergeSigns, mergeTurns, signsKey, spliceTurns, studyDue, turnsOf, wordsForAi, type ChatSigns, type KnownMake } from '../domain/chatStudy';
 import { knowOf, type SupplierKnow } from '../domain/supplierRank';
@@ -322,7 +323,7 @@ export function studyChats(opts: { chats?: WaChat[] } = {}): Promise<{ studied: 
     let suppliers = 0;
     try {
       const chats = opts.chats?.length ? opts.chats : waStore().chats.length ? waStore().chats : ((await waCall<{ chats: WaChat[] }>('chats', { query: { limit: '1000' }, timeout: 60_000 })).chats ?? []);
-      const [people, roles, facts, sups] = await Promise.all([loadPeople(), loadChatRoles(), db.chatFacts.toArray(), db.suppliers.toArray()]);
+      const [people, roles, facts, sups] = await Promise.all([loadPeople(), loadChatRoles(), db.chatFacts.toArray(), wholeTable(db.suppliers)]);
       const factOf = new Map(facts.map((f) => [f.id, f]));
       const supplierOf = new Map(sups.map((s) => [s.id, s]));
       const ai = aiOn() && !aiResting();

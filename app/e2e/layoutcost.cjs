@@ -94,8 +94,14 @@ async function launch() {
   });
   await page.goBack();
   await top('.job-row').first().waitFor();
+  // (since v1.108 a tap on the big button is the camera: the job typed by hand is among its actions, brought up before the measure)
+  const byHand = (await page.locator('.tab-plus[data-plus="camera"]').count()) > 0;
+  if (byHand) {
+    await page.locator('.tab-plus').click({ button: 'right' });
+    await page.locator('.quick-item[data-quick="order"]').waitFor();
+  }
   await look('new job up', async () => {
-    await page.locator('.tab-plus').click();
+    await page.locator(byHand ? '.quick-item[data-quick="order"]' : '.tab-plus').click();
     await top('input[aria-label="Номер"]').first().waitFor();
   });
   const counts = await page.evaluate(() => [...document.querySelectorAll('.stack-root > .screen, .screen')].map((s) => `${s.getAttribute('data-role')}:${s.querySelectorAll('*').length}`));

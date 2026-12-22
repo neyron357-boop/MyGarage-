@@ -1,4 +1,5 @@
 import { db } from '../db/db';
+import { wholeTable } from './tableCache';
 import { withRemoved } from '../domain/bin';
 import { nowIso } from '../domain/dates';
 import {
@@ -84,14 +85,14 @@ export async function noteFollowOff(orderId: string, removed: Pick<OrderItem, 'f
 /** A service's line as it comes: the garage's own name, the owner's price (or the history's — the nearest car's), its mark. */
 export async function followLine(order: Order, want: FollowWant): Promise<Partial<OrderItem> & Pick<OrderItem, 'kind' | 'block' | 'qty'>> {
   const settings = await getSettings();
-  const history = (await db.items.toArray()).filter((i) => i.orderId !== order.id);
+  const history = (await wholeTable(db.items)).filter((i) => i.orderId !== order.id);
   const titleEn = followTitle(want.id, history);
   const fixed = followFils(want.id, settings.followUps);
   const rate = settings.vatRateBp;
   let price: Partial<OrderItem> = {};
   if (fixed !== undefined) price = settings.pricesIncludeVat && rate > 0 ? { unitGrossFils: fixed, unitPriceFils: netFromGross(fixed, rate) } : { unitPriceFils: fixed };
   else {
-    const [orders, vehicles] = await Promise.all([db.orders.toArray(), db.vehicles.toArray()]);
+    const [orders, vehicles] = await Promise.all([wholeTable(db.orders), wholeTable(db.vehicles)]);
     const cars = new Map(vehicles.map((v) => [v.id, v]));
     const jobs = new Map<string, HistJob>(orders.map((o) => [o.id, { vehicleId: o.vehicleId, customerId: o.customerId, make: cars.get(o.vehicleId)?.make, model: cars.get(o.vehicleId)?.model, type: cars.get(o.vehicleId)?.type }]));
     const car = cars.get(order.vehicleId);

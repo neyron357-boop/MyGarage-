@@ -1,4 +1,5 @@
 import { db } from '../db/db';
+import { wholeTable } from './tableCache';
 import { liveLines } from '../domain/flow';
 import { activeInvoice } from '../domain/invoice';
 import { byPosition, lineName } from '../domain/items';
@@ -114,10 +115,10 @@ async function labourHistory(orderId = ''): Promise<LabourJob[]> {
   const [allLines, allJobs, own] = await Promise.all([db.items.count(), db.orders.count(), orderId ? db.items.where('orderId').equals(orderId).count() : 0]);
   const key = `${db.name}|${orderId}|${allLines - own}|${allJobs}`;
   if (history && history.key === key && Date.now() - history.at < HISTORY_MS) return history.jobs;
-  const [items, orders, vehicles] = await Promise.all([db.items.toArray(), db.orders.toArray(), db.vehicles.toArray()]);
+  const [items, orders, vehicles] = await Promise.all([wholeTable(db.items), wholeTable(db.orders), wholeTable(db.vehicles)]);
   const cars = new Map(vehicles.map((v) => [v.id, v]));
-  const byJob = new Map<string, OrderItem[]>();
-  for (const i of items) byJob.set(i.orderId, [...(byJob.get(i.orderId) ?? []), i]);
+  const byJob = new Map<string, OrderItem[]>(orders.map((o) => [o.id, []]));
+  for (const i of items) byJob.get(i.orderId)?.push(i);
   const jobs: LabourJob[] = [];
   const past: LearnJob[] = [];
   const said = new Map<string, number>();

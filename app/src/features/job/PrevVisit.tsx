@@ -85,13 +85,36 @@ async function declinedOnCar(order: Pick<Order, 'id' | 'vehicleId' | 'createdAt'
 /**
  * "В прошлый раз отказался: FRONT BRAKE DISCS · 380 AED · Добавить" (audit 27/11; docs/01 §10.8): on the car's new visit,
  * what was said no to before and is still not done — one tap puts it on this job as a draft. Only while lines can be added.
+ * `chips` (v1.108, a phone) — a row of chips under the lines, as the usual jobs there: the car's block is on its own tab.
  */
-export function DeclinedBefore({ orderId, order, onJob, lang }: { orderId: string; order: Pick<Order, 'id' | 'vehicleId' | 'createdAt' | 'arrivedAt' | 'copyOf'>; onJob: string[]; lang: 'ru' | 'en' }) {
+export function DeclinedBefore({ orderId, order, onJob, lang, chips }: { orderId: string; order: Pick<Order, 'id' | 'vehicleId' | 'createdAt' | 'arrivedAt' | 'copyOf'>; onJob: string[]; lang: 'ru' | 'en'; chips?: boolean }) {
   const { t } = useTranslation();
   const uiLang = useLang();
   const { run, busy } = useAction();
   const list = useScreenLiveQuery(() => declinedOnCar(order, onJob, lang), [order.id, order.vehicleId, lang, onJob.join('|')]);
   if (!list?.length) return null;
+  const add = (itemId: string) =>
+    run(async () => {
+      await addDeclinedBack(orderId, itemId);
+      await syncStage(orderId);
+      forgetSuggestions();
+      haptic('light');
+    });
+  if (chips)
+    return (
+      <div className="declined-chips" data-declined-before>
+        <div className="declined-chips-title">{t('job.declinedBefore')}</div>
+        <div className="chip-row fade-row">
+          {list.map((d) => (
+            <button key={d.itemId} type="button" className="chip quick-chip" title={d.title} disabled={busy} onClick={() => void add(d.itemId)}>
+              <IconArrowBackUpDouble size={16} stroke={2} aria-hidden />
+              <span className="quick-chip-name">{d.title}</span>
+              {d.gross > 0 && <span className="declined-chip-sum tnum">{formatAed(d.gross, uiLang)}</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
   return (
     <div className="job-line job-complaint declined-before" data-declined-before>
       <IconArrowBackUpDouble size={18} stroke={1.8} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden />
@@ -109,14 +132,7 @@ export function DeclinedBefore({ orderId, order, onJob, lang }: { orderId: strin
               size="compact-sm"
               variant="light"
               disabled={busy}
-              onClick={() =>
-                run(async () => {
-                  await addDeclinedBack(orderId, d.itemId);
-                  await syncStage(orderId);
-                  forgetSuggestions();
-                  haptic('light');
-                })
-              }
+              onClick={() => void add(d.itemId)}
             >
               {t('qa.add')}
             </Button>

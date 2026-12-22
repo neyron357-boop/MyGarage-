@@ -6,6 +6,7 @@ import { printedDate, receiptExpense, type ReceiptRead } from './receipt';
 import { brandWord } from './supplierReply';
 import { sellerKey } from './suppliers';
 import { editDistance } from './ai';
+import { remembered } from './remembered';
 import { cleanPn } from './partNumbers';
 import { paperPhones } from './supplierWa';
 import type { Expense, PaperItem, SupplierPaper } from './types';
@@ -78,6 +79,7 @@ let garageModels: { make: string; model: string }[] = [];
 /** The garage's own cars' makes and models (services/papers.ts): a model the catalogue lacks («XA») is read too. */
 export function setGarageModels(list: { make?: string; model?: string }[]): void {
   const seen = new Set<string>();
+  const were = garageModels.map((g) => `${g.make}|${keyOf(g.model)}`).join();
   garageModels = [];
   for (const v of list) {
     const make = canonicalMake(v.make ?? '');
@@ -88,7 +90,11 @@ export function setGarageModels(list: { make?: string; model?: string }[]): void
     seen.add(k);
     garageModels.push({ make, model });
   }
+  // (told again at each look at the prices: the same models — what was read by them stays)
+  if ([...seen].join() === were) return;
   modelIdx = undefined;
+  readCars.forget();
+  partWithoutCar.forget();
 }
 
 function modelIndex(): Map<string, ModelHit[]> {
@@ -150,9 +156,12 @@ export interface LineCar {
   models: number[];
 }
 
-/** The cars a line (or a paper's car line) names, and which of its words are the cars'. */
+/** The cars a line (or a paper's car line) names, and which of its words are the cars'. (Kept by the words — domain/remembered.ts.) */
 export function carsOfLine(text?: string): LineCar {
-  const words = (text ?? '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  return readCars(text ?? '');
+}
+const readCars = remembered((text: string): LineCar => {
+  const words = text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   const idx = modelIndex();
   const made = new Set<string>();
   const makeAt = new Set<number>();
@@ -172,7 +181,7 @@ export function carsOfLine(text?: string): LineCar {
   };
   const fit = (h: ModelHit) => !made.size || made.has(h.make);
   // what stands between the words («/» — a list of cars: «CONDENSER RIO/ACCENT»); seps[k] is before word k
-  const seps = (text ?? '').toLowerCase().split(/[a-z0-9]+/);
+  const seps = text.toLowerCase().split(/[a-z0-9]+/);
   const weak = (j: number) => j >= 0 && j < words.length && !makeAt.has(j) && (idx.get(words[j]) ?? []).some((h) => h.first && fit(h));
   // names, not codes: «T1/T2», «A4/A5» may be sizes (a code counts after its make — «BMW X3/X5»)
   const named = (j: number) => !/\d/.test(words[j] ?? '');
@@ -219,7 +228,7 @@ export function carsOfLine(text?: string): LineCar {
   const make = main?.make ?? (made.size === 1 ? [...made][0] : undefined);
   const used = [...new Set([...taken, ...makeAt])].sort((a, b) => a - b);
   return { ...(make ? { make } : {}), ...(main?.model ? { model: main.model } : {}), fits, words: used, models: [...taken].sort((a, b) => a - b) };
-}
+});
 
 /** The car a line names — its first one (`carsOfLine` for all). */
 export function carOfLine(text?: string): { make?: string; model?: string; words: number[] } {
@@ -282,7 +291,7 @@ const yearSpan = (m: string) =>
  * «… D»), its shorthand written out: «TUCSON AC EXPANSION VALVE QWE» → «AC EXPANSION VALVE QWE», «RD PAJERO
  * 08- 12AB» → «RADIATOR 12AB», «CON HONDA CIVIC 07-09 (KOYO)» → «CONDENSER (KOYO)», «1/2" A/C HOSE» keeps its size.
  */
-export function partWithoutCar(text: string): string {
+export const partWithoutCar = remembered((text: string): string => {
   const car = carsOfLine(text);
   // the same words carsOfLine counts (letters and digits): taken out where they stand, the rest kept as written
   let k = 0;
@@ -318,7 +327,7 @@ export function partWithoutCar(text: string): string {
       .replace(/\s+/g, ' ')
       .trim(),
   );
-}
+});
 
 /** The car some words name: the make (one only), and its model of the catalogue when the words name one. */
 export function carOfText(text?: string): { make?: string; model?: string } {
@@ -639,12 +648,22 @@ export function twinSweep<T extends Pick<SupplierPaper, 'id' | 'supplierId' | 'v
   const ordered = [...live].sort(better);
   const out = new Map<string, string>();
   const kept: T[] = [];
+  // Those kept, by their day and by their sum (v1.108: at every start each paper of a thousand was held against all the others).
+  const byDay = new Map<string | undefined, number[]>();
+  const bySum = new Map<number, number[]>();
+  const put = <K>(m: Map<K, number[]>, k: K, n: number) => void (m.get(k)?.push(n) ?? m.set(k, [n]));
   for (const p of ordered) {
     // by itself, surer than at reading: the same number and the same day or sum (a number again a year on is another paper)
     // «Не дубль» said by a person: never one again
-    const twin = p.alone ? undefined : twinOf(p, kept.filter((k) => k.date === p.date || (!!k.totalFils && k.totalFils === p.totalFils)));
-    if (twin) out.set(p.id, twin.id);
-    else kept.push(p);
+    const near = p.alone ? [] : [...new Set([...(byDay.get(p.date) ?? []), ...((p.totalFils && bySum.get(p.totalFils)) || [])])].sort((a, b) => a - b).map((n) => kept[n]);
+    const twin = near.length ? twinOf(p, near) : undefined;
+    if (twin) {
+      out.set(p.id, twin.id);
+      continue;
+    }
+    put(byDay, p.date, kept.length);
+    if (p.totalFils) put(bySum, p.totalFils, kept.length);
+    kept.push(p);
   }
   return out;
 }

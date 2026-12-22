@@ -4,6 +4,7 @@ import { discountBase, discountGross, discountLines, discountPrice, discountTitl
 import { activeInvoice } from '../domain/invoice';
 import { itemAmounts } from '../domain/items';
 import { AppError } from './errors';
+import { settleGroups } from './groupFlags';
 import { logEvent } from './orders';
 import { assertUnlocked } from './orderLock';
 
@@ -15,6 +16,7 @@ import { assertUnlocked } from './orderLock';
  */
 export async function setDiscount(orderId: string, spec: DiscountSpec | null, opts: { quiet?: boolean } = {}): Promise<string[]> {
   await assertUnlocked(orderId);
+  await settleGroups(orderId);
   return db.transaction('rw', [db.items, db.invoices, db.events], async () => {
     const invoices = await db.invoices.where('orderId').equals(orderId).toArray();
     if (activeInvoice(invoices)) throw new AppError('err.invoiceExists');
@@ -51,6 +53,8 @@ export async function setDiscount(orderId: string, spec: DiscountSpec | null, op
 
 /** A percentage discount follows the lines while it is a draft: lines added, changed or removed. */
 export async function syncDiscount(orderId: string): Promise<void> {
+  // (the lines that count, first: one put back among the lines of a group aside is aside again — not in the discount's base)
+  await settleGroups(orderId);
   const [items, invoices] = await Promise.all([db.items.where('orderId').equals(orderId).toArray(), db.invoices.where('orderId').equals(orderId).toArray()]);
   if (activeInvoice(invoices)) return;
   const drafts = items.filter((i) => i.kind === 'discount' && i.approvalState === 'draft');

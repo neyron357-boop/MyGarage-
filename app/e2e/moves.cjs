@@ -137,7 +137,8 @@ async function run(dir) {
     await top('.list-row').first().waitFor();
   });
   await measure('line sheet up', async () => {
-    await page.getByRole('button', { name: 'Добавить позицию', exact: true }).click();
+    // (since v1.108 the big «＋» adds a line; before — the button under the lines)
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line]').first().click();
     await page.getByRole('dialog').waitFor();
   });
   await measure('line sheet down', async () => {
@@ -156,8 +157,14 @@ async function run(dir) {
     await page.locator('.tab-bar button', { hasText: 'Доска' }).click();
     await top('.job-row').first().waitFor();
   });
+  // (since v1.108 a tap on the big button is the camera: the job typed by hand is among its actions, brought up before the measure)
+  const byHand = (await page.locator('.tab-plus[data-plus="camera"]').count()) > 0;
+  if (byHand) {
+    await page.locator('.tab-plus').click({ button: 'right' });
+    await page.locator('.quick-item[data-quick="order"]').waitFor();
+  }
   await measure('new job up', async () => {
-    await page.locator('.tab-plus').click();
+    await page.locator(byHand ? '.quick-item[data-quick="order"]' : '.tab-plus').click();
     await top('input[aria-label="Номер"]').first().waitFor();
   });
   await measure('new job down', async () => {
@@ -165,9 +172,8 @@ async function run(dir) {
     await top('.job-row').first().waitFor();
   });
   await measure('board: archive', async () => {
-    // v0.81: the board's lists are under «Фильтры» on a phone.
-    await page.locator('[data-board-filters]').filter({ visible: true }).click();
-    await page.getByRole('dialog').locator('.list-row').filter({ hasText: /Архив/ }).first().click();
+    // (the board's chip — there before v1.108 too)
+    await top('[data-board-quick] [data-quick="archive"]').click();
     await top('.job-mini').first().waitFor({ timeout: 60000 });
   });
   // v0.81: the search is the board's own field (no «Поиск» in the tab bar).

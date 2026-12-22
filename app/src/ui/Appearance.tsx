@@ -72,7 +72,8 @@ export function AppearanceControls() {
 }
 
 /** The same as rows of an iOS settings group ("More" on a phone), with the haptics switch where the phone has them. */
-export function AppearanceRows() {
+/** `bare` (v1.108) — under a row that names them already («Ещё» → «Оформление», unfolded). */
+export function AppearanceRows({ bare }: { bare?: boolean } = {}) {
   const { t } = useTranslation();
   const a = useAppearance();
   const [haptics, setHaptics] = useHaptics();
@@ -89,7 +90,7 @@ export function AppearanceRows() {
   // No explaining what a switch does; only why it is missing on an old iPhone.
   const note = !hapticsAvailable() && isApple() && ios !== undefined && ios < 18 ? t('app.hapticsNeedsIos', { version: Math.floor(ios) }) : undefined;
   return (
-    <RowGroup title={t('app.appearance')} note={note}>
+    <RowGroup title={bare ? undefined : t('app.appearance')} mt={bare ? 'xs' : undefined} note={note}>
       <FormRow label={t('app.language')}>
         <SegmentedControl value={a.lang} onChange={a.setLang} aria-label={t('app.language')} data={a.langData} />
       </FormRow>

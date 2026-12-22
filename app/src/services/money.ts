@@ -18,6 +18,7 @@ import { AppError } from './errors';
 import { addSignature } from './payroll';
 import { assertDayOpen, assertJobOpen } from './monthLock';
 import { recordDecisions, sendVersion, setDone, setDoneMany } from './estimate';
+import { settleGroups } from './groupFlags';
 import { owedFields } from './lenders';
 import { addMedia } from './media';
 import { bundleAmountDue, loadOrderBundle, logEvent, tryStage } from './orders';
@@ -150,6 +151,7 @@ async function sureJobNumber(orderId: string): Promise<void> {
 
 async function issueQuick(orderId: string, day: string | undefined, shelf?: boolean): Promise<Invoice> {
   await sureJobNumber(orderId);
+  await settleGroups(orderId);
   // Everything that would stop the invoice — said before anything is written (audit 25/11: a day of a closed month
   // refused only after the version and the customer's answers were recorded for good).
   const b = await loadOrderBundle(orderId);

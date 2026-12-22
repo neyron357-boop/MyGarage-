@@ -27,7 +27,8 @@ import { partsAgentPrompt } from '../../domain/partsPrompt';
 import { builtIn, vinBuilt } from '../../domain/vin';
 import { tidyDetail } from '../../domain/lineDetail';
 import type { OrderBundle } from '../../services/orders';
-import { suppliersForJob } from '../../services/supplierRank';
+import { JOB_SUPPLIER_TABLES, suppliersForJob } from '../../services/supplierRank';
+import { wholeTable } from '../../services/tableCache';
 import { stockForJob } from '../../services/stock';
 import { useCalmQuery } from '../../ui/calmQuery';
 import { askSuppliers, recordLinkAsk } from '../../services/waAsk';
@@ -39,7 +40,7 @@ import { SendLaterSheet } from './SendLater';
 import { copyText } from '../../ui/clipboard';
 import { PersonAvatar, SearchField } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
-import { useAction, useErrorText, useLang, useScreenLiveQuery, useSettings } from '../../ui/hooks';
+import { useAction, useErrorText, useLang, useSettings } from '../../ui/hooks';
 import { waAutoOf } from '../../domain/waAuto';
 import { useMoreRows } from '../../ui/moreRows';
 import { useWaSel } from '../../ui/waSel';
@@ -78,11 +79,20 @@ export function StarsPill({ s, know }: { s: Pick<Supplier, 'reliability'>; know?
   );
 }
 
+/** The first `n` of a list that `fit` — looked for no further. */
+function firstOf<T>(list: T[], n: number, fit: (x: T) => boolean): T[] {
+  const out: T[] = [];
+  for (const x of list) if (fit(x) && out.push(x) === n) break;
+  return out;
+}
+
 export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opened: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   const errorText = useErrorText();
-  const data = useScreenLiveQuery(() => (opened ? suppliersForJob(b.order.id, lang) : undefined), [b.order.id, lang, opened]);
+  // (v1.108: calm, from the tables as they are kept — the WhatsApp of eight of them is looked up while the list is scrolled, each word of it
+  // put a thousand suppliers in order anew)
+  const data = useCalmQuery(JOB_SUPPLIER_TABLES, () => (opened ? suppliersForJob(b.order.id, lang, wholeTable) : Promise.resolve(undefined)), [b.order.id, lang, opened], 1000);
   // v1.24: the parts the garage's own shelf has — not picked at first (not to ask for what is here), said on their row
   const shelf = useCalmQuery(['stock', 'items'], () => (opened ? stockForJob(b.order.id) : Promise.resolve(undefined)), [b.order.id, opened], 800);
   const canSend = useWaSel(waReady);
@@ -208,7 +218,7 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
     if ((bestDone.current && !late) || !data || !preset.current || aiWait || !canSend || !turnsOk || prior.length || (who.size && !late)) return;
     bestDone.current = true;
     bestByAi.current = !!aiPicks;
-    const best3 = ranked.filter((r) => r.supplier.mark !== 'off' && !!r.supplier.phone && !saidNoOf(r) && waTarget(r.supplier).state !== 'none').slice(0, 3);
+    const best3 = firstOf(ranked, 3, (r) => r.supplier.mark !== 'off' && !!r.supplier.phone && !saidNoOf(r) && waTarget(r.supplier).state !== 'none');
     if (!best3.length) return;
     autoPicked.current = new Set(best3.map((r) => r.supplier.id));
     setWho(new Set(best3.map((r) => r.supplier.id)));
@@ -223,7 +233,17 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
   // Sellers of parts, the manager's «off» ones left out — all of them, the best first; the search finds any of them. v1.09:
   // those already asked on this job — their own group above, «Уже спрошены».
   const everyone = useMemo(() => ranked.filter((r) => r.supplier.mark !== 'off'), [ranked]);
-  const askedRows = useMemo(() => (prior.length ? everyone.filter((r) => !!beforeOf(r)).sort((a, b) => (beforeOf(b)?.at ?? '').localeCompare(beforeOf(a)?.at ?? '')) : []),
+  const askedRows = useMemo(
+    () =>
+      prior.length
+        ? everyone
+            .flatMap((r) => {
+              const was = beforeOf(r);
+              return was ? [{ r, at: was.at ?? '' }] : [];
+            })
+            .sort((a, b) => b.at.localeCompare(a.at))
+            .map((x) => x.r)
+        : [],
     [everyone, prior]);
   const sellers = useMemo(() => (askedRows.length ? everyone.filter((r) => !askedRows.includes(r)) : everyone), [everyone, askedRows]);
   const q = query.trim().toLowerCase();
@@ -241,12 +261,12 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
     };
     return [...sellers.filter(hit), ...notFor.filter(hit)];
   }, [sellers, notFor, q, qDigits]);
-  const { limit, more } = useMoreRows(found.length, `${q}|${opened}`);
+  const { limit, more } = useMoreRows(found.length, `${q}|${opened}`, 14, 0, 10);
   const shown = found.slice(0, limit);
   // The picked ones stay in sight whatever is searched.
   const pickedRows = [...sellers, ...notFor].filter((r) => who.has(r.supplier.id) && !shown.includes(r));
   // The best three with a number to write to.
-  const best = useMemo(() => sellers.filter((r) => !!r.supplier.phone && !saidNoOf(r) && waTarget(r.supplier).state !== 'none').slice(0, 3).map((r) => r.supplier.id), [sellers]);
+  const best = useMemo(() => firstOf(sellers, 3, (r) => !!r.supplier.phone && !saidNoOf(r) && waTarget(r.supplier).state !== 'none').map((r) => r.supplier.id), [sellers]);
   const text = b.vehicle && asked.length ? partsRequestText(b.vehicle, asked, { from: garageSigner(settings) }) : '';
   const toggle = (set: Set<string>, id: string) => {
     const n = new Set(set);

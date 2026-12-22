@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from 'react';
 import { dubaiDate } from '../domain/dates';
 
 /*
@@ -37,6 +36,8 @@ export const laterOf = (now = Date.now()): SnoozeFor => (new Date(now + 4 * 3600
 export function snoozedNow(now = Date.now()): Set<string> {
   return new Set(Object.entries(until).filter(([, t]) => t > now).map(([k]) => k));
 }
+/** The moment a thing put off comes back (not put off — nothing). */
+export const backAt = (key: string, now = Date.now()): number | undefined => (until[key] > now ? until[key] : undefined);
 export function subscribeSnoozed(f: () => void): () => void {
   subs.add(f);
   return () => void subs.delete(f);
@@ -65,25 +66,4 @@ export function unsnooze(key: string | string[]): void {
   const back = new Set([key].flat());
   until = Object.fromEntries(Object.entries(until).filter(([k]) => !back.has(k)));
   keep();
-}
-
-export function useSnoozed(): Record<string, number> {
-  return useSyncExternalStore(
-    (f) => {
-      subs.add(f);
-      // Back at its time: the list looks again each minute.
-      const timer = window.setInterval(() => {
-        const now = Date.now();
-        if (Object.values(until).some((t) => t <= now)) {
-          until = Object.fromEntries(Object.entries(until).filter(([, t]) => t > now));
-          keep();
-        }
-      }, 60_000);
-      return () => {
-        subs.delete(f);
-        window.clearInterval(timer);
-      };
-    },
-    () => until,
-  );
 }

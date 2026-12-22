@@ -139,7 +139,7 @@ async function launch() {
 
   // 1. Press "Board", lead slowly to "Money", hold between them, come back, let go on "Search".
   await gesture('tabbar-slow', async ({ page, touch, tabs }) => {
-    const [board, search, money] = tabs;
+    const [board, search, money = search] = tabs;
     const y = board.y;
     const out = { underFinger: [] };
     await touch('touchStart', board.x, y);
@@ -161,11 +161,13 @@ async function launch() {
 
   // 2. A fast sweep across every tab and back to "Money": only "Money" opens.
   await gesture('tabbar-fast', async ({ page, touch, tabs }) => {
-    const [board, , money, more] = tabs;
+    // (v1.108: «Доска · Деньги» and, while the garage's server is there, «WhatsApp» — the last one is `money` here)
+    const [board, search, money = search] = tabs;
     const y = board.y;
     await touch('touchStart', board.x, y);
-    await slide(touch, page, y, board.x, more.x, 160);
-    await slide(touch, page, y, more.x, money.x, 100);
+    await slide(touch, page, y, board.x, money.x, 160);
+    await slide(touch, page, y, money.x, board.x, 100);
+    await slide(touch, page, y, board.x, money.x, 100);
     await touch('touchEnd');
     await page.waitForTimeout(700);
     return { expectTab: money.href, lensAfter: await lensAt(page), moneyX: Math.round(money.x) };
@@ -173,7 +175,7 @@ async function launch() {
 
   // 3. A drag the system takes over (touchcancel): nothing opens, the lens goes home.
   await gesture('tabbar-cancel', async ({ page, touch, tabs }) => {
-    const [board, , money] = tabs;
+    const [board, search, money = search] = tabs;
     const y = board.y;
     await touch('touchStart', board.x, y);
     await slide(touch, page, y, board.x, money.x, 400);
@@ -182,9 +184,9 @@ async function launch() {
     return { expectTab: board.href, lensAfter: await lensAt(page), boardX: Math.round(board.x) };
   });
 
-  // 4. A tap on "More", then — while the lens is still on its way — a press and a drag back to "Search".
+  // 4. A tap on the last tab, then — while the lens is still on its way — a press and a drag back to "Search".
   await gesture('tabbar-interrupt', async ({ page, touch, tabs }) => {
-    const [board, search, , more] = tabs;
+    const [board, search, more = search] = tabs;
     const y = board.y;
     // Where the lens is at the very moment of a press (before the app handles it).
     await page.evaluate(() => addEventListener('pointerdown', () => { const r = document.querySelector('.tab-lens').getBoundingClientRect(); window.__atPress = Math.round(r.left + r.width / 2); }, { capture: true }));
@@ -205,7 +207,7 @@ async function launch() {
 
   // 5. A press on another tab (not on the lens) and a slow slide: the lens comes under the finger and stays there.
   await gesture('tabbar-offlens', async ({ page, touch, tabs }) => {
-    const [board, search, , more] = tabs;
+    const [board, search, more = search] = tabs;
     const y = board.y;
     await touch('touchStart', more.x, y);
     await page.waitForTimeout(120);
@@ -276,9 +278,13 @@ async function launch() {
     await page.evaluate(() => (window.__gaps = null));
     await page.locator('.stack > .screen[data-role="top"] .job-row').filter({ hasText: '45678' }).first().click();
     await page.waitForTimeout(1100);
+    // (the total's row: a line of the job takes a sideways drag itself; before v1.108 — the car's card)
     const card = await page.evaluate(() => {
-      const r = document.querySelector('.stack > .screen[data-role="top"] .job-body .surface').getBoundingClientRect();
-      return Math.round(r.top + Math.min(260, r.height - 40));
+      const top = document.querySelector('.stack > .screen[data-role="top"]');
+      const total = [...top.querySelectorAll('.list-row')].find((r) => /^(Итого|Total)/.test(r.textContent.trim()));
+      if (total) total.scrollIntoView({ block: 'center' });
+      const r = (total ?? top.querySelector('.job-body .surface')).getBoundingClientRect();
+      return Math.round(r.top + r.height / 2);
     });
     const pageX = () =>
       page.evaluate(() => {
@@ -286,7 +292,7 @@ async function launch() {
         const p = el.offsetParent;
         return Math.round(el.getBoundingClientRect().left - (p.getBoundingClientRect().left + p.clientLeft + el.offsetLeft));
       });
-    const tabNow = () => page.evaluate(() => (location.hash.includes('tab=notes') ? 'notes' : 'main'));
+    const tabNow = () => page.evaluate(() => new URLSearchParams(location.hash.split('?')[1] ?? '').get('tab') ?? 'main');
     const follow = [];
     const drag = async (from, to, ms, pauseAt) => {
       const steps = Math.max(2, Math.round(ms / 16));

@@ -1,4 +1,5 @@
 import { normalizePhone } from './phone';
+import { remembered } from './remembered';
 import { phonesInText } from './suppliers';
 import { chatLinkNumber, supplierChatLink } from './supplierBook';
 import type { Supplier } from './types';
@@ -36,15 +37,19 @@ const mobile = (n: string) => /^\+9715\d{8}$/.test(n);
  * supplier book's own WhatsApp link, the main phone, the numbers its invoices printed, the book's «all numbers» — mobiles before
  * landlines, each once.
  */
-export function waCandidates(s: Pick<Supplier, 'phone' | 'whatsapp' | 'phones' | 'book'>): string[] {
-  const link = supplierChatLink(s as Supplier);
-  const fromLink = link ? chatLinkNumber(link) : undefined;
-  const all = s.book?.contact?.['Все номера']?.v ?? '';
-  const first = [e164(s.whatsapp), e164(fromLink)].filter((x): x is string => !!x);
-  const rest = [e164(s.phone), ...(s.phones ?? []).map(e164), ...phonesInText(all).map(e164)].filter((x): x is string => !!x);
+export function waCandidates(s: Pick<Supplier, 'phone' | 'whatsapp' | 'phones' | 'book'>): readonly string[] {
+  return candidatesOf([s.whatsapp ?? '', supplierChatLink(s as Supplier) ?? '', s.phone ?? '', (s.phones ?? []).join('\n'), String(s.book?.contact?.['Все номера']?.v ?? '')].join(CUT));
+}
+/** (between what a supplier's numbers are read from — in none of it) */
+const CUT = '\u0000';
+// (v1.108: a supplier's numbers read once — the sheet asks for every supplier's, over and over, as it is scrolled and picked in)
+const candidatesOf = remembered((key): readonly string[] => {
+  const [whatsapp, link, phone, phones, all] = key.split(CUT);
+  const first = [e164(whatsapp), e164(link ? chatLinkNumber(link) : undefined)].filter((x): x is string => !!x);
+  const rest = [e164(phone), ...phones.split('\n').map(e164), ...phonesInText(all).map(e164)].filter((x): x is string => !!x);
   const ordered = [...first, ...rest.filter(mobile), ...rest.filter((n) => !mobile(n))];
   return [...new Set(ordered)];
-}
+});
 
 const fresh = (c: WaCheck | undefined, now: number) => !!c && now - Date.parse(c.at) < (c.ok ? OK_DAYS : NO_DAYS) * DAY;
 

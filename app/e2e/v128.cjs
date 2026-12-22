@@ -56,13 +56,15 @@ async function check(page, name) {
   await page.waitForSelector('[data-note-said]', { timeout: 15000 });
   await page.waitForTimeout(700);
   const r = await page.evaluate(() => {
-    const said = [...document.querySelectorAll('.note-bubble[data-note-ai="supplier"]')];
+    // (v1.108: the history is a feed — a row a note, the newest first)
+    const said = [...document.querySelectorAll('.hf-note[data-note-ai="supplier"]')].reverse();
     const vw = document.documentElement.clientWidth;
     return {
-      heads: said.map((b) => b.querySelector('[data-note-said]')?.textContent?.trim()),
+      // (the row's second line, without its time: the name, and «голосовое» for the words of a voice message)
+      heads: said.map((b) => [...(b.querySelector('.hf-meta')?.children ?? [])].filter((x) => !x.matches('.hf-time')).map((x) => x.textContent).join('')),
       texts: said.map((b) => b.querySelector('.note-text')?.textContent),
-      wide: [...document.querySelectorAll('.note-bubble, .note-ai')].filter((e) => e.getBoundingClientRect().right > vw + 1).length,
-      own: document.querySelectorAll('.note-bubble:not([data-note-ai])').length,
+      wide: [...document.querySelectorAll('.hf-note, .hf-note .note-text')].filter((e) => e.getBoundingClientRect().right > vw + 1).length,
+      own: document.querySelectorAll('.hf-note:not([data-note-ai])').length,
     };
   });
   await page.screenshot({ path: path.join(OUT, `${name}.png`) });
@@ -92,8 +94,9 @@ async function check(page, name) {
     await page.goto(`${BASE}#/orders/${id}?tab=notes`);
     const r = await check(page, run.name);
     console.log(run.name, JSON.stringify(r));
-    const want = ['Поставщик · Noor Parts', 'Поставщик · Gulf Star Auto · голосовое', `Поставщик · ${LONG}`];
-    const heads = r.heads.map((h) => (h ?? '').replace(/\s*·\s*/g, ' · ').trim());
+    // (v1.108: in the feed — the supplier's sign, the time, the name)
+    const want = ['Noor Parts', 'Gulf Star Auto · голосовое', LONG];
+    const heads = r.heads.map((h) => (h ?? '').replace(/\s*·\s*/g, ' · ').trim().replace(/^· /, ''));
     if (JSON.stringify(heads) !== JSON.stringify(want)) fail.push(`${run.name}: heads ${JSON.stringify(r.heads)}`);
     if (r.texts[0] !== LIST || r.texts[1] !== VOICE) fail.push(`${run.name}: texts ${JSON.stringify(r.texts)}`);
     if (r.wide) fail.push(`${run.name}: ${r.wide} wider than the screen`);

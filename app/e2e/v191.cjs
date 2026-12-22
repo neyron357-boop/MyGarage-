@@ -94,7 +94,8 @@ const playWa = (page) =>
         await page.goto(BASE + `#/orders/${s.here}`);
         await top('.list-row').first().waitFor({ timeout: 30000 });
         await page.waitForTimeout(800);
-        await page.locator('.tab-plus').tap();
+        // (v1.108: a tap adds a line; the job's sendings — held, here a right click)
+        await page.locator('.tab-plus').click({ button: 'right' });
         const item = page.locator('.quick-item[data-quick="toClient"]');
         await item.waitFor({ timeout: 10000 });
         await page.waitForTimeout(400);

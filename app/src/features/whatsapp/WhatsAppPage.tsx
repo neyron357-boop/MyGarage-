@@ -1,7 +1,7 @@
 import { ActionIcon, Button, Group, Kbd, Loader, Menu, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { allowWaNotices, setWaAlerts, useWaAlerts } from './waAlerts';
-import { IconBrandWhatsapp, IconBriefcase, IconCar, IconHome, IconPinFilled, IconPinnedOff, IconChevronLeft, IconCircle, IconCircleCheckFilled, IconCloudOff, IconListCheck, IconSearch, IconStarFilled, IconTag, IconTool, IconArchive, IconBell, IconCopy, IconDots, IconDotsVertical, IconExternalLink, IconLayoutColumns, IconVolume, IconMessageCircle, IconMessagePlus, IconPhone, IconPin, IconPlus, IconServer, IconSettings, IconTruck, IconUser, IconUserPlus, IconUsers, IconVolumeOff, IconX, type Icon } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconBriefcase, IconCar, IconHome, IconPinFilled, IconPinnedOff, IconChevronLeft, IconCircle, IconCircleCheckFilled, IconCloudOff, IconListCheck, IconSearch, IconStarFilled, IconTag, IconTool, IconArchive, IconBell, IconCopy, IconDotsVertical, IconExternalLink, IconLayoutColumns, IconVolume, IconMessageCircle, IconMessagePlus, IconPhone, IconPin, IconPlus, IconServer, IconSettings, IconTruck, IconUser, IconUserPlus, IconUsers, IconVolumeOff, IconX, type Icon } from '@tabler/icons-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ZamCorner } from '../zam/ZamCorner';
@@ -9,7 +9,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { dubaiTime } from '../../domain/dates';
 import { CAR_MAKES, POPULAR_MAKES } from '../../domain/carCatalog';
 import { formatPhone } from '../../domain/phone';
-import { aiRoleOf, chatFound, orderChats, chatPath, chatRole, chatTitle, DESK_FOLDERS, filterChats, folderChats, folderCounts, NO_ROLES, personalChats, sideCounts, WA_TAGS, waDigits, whoOf, type DeskFolder, type WaChat, type WaTag, type Who, type WhoKind } from '../../domain/whatsapp';
+import { aiRoleOf, chatFound, orderChats, chatPath, chatRole, chatTitle, filterChats, folderChats, folderCounts, NO_ROLES, personalChats, sideCounts, WA_TAGS, waDigits, whoOf, type DeskFolder, type WaChat, type WaTag, type Who, type WhoKind } from '../../domain/whatsapp';
 import type { Supplier } from '../../domain/types';
 import { db } from '../../db/db';
 import { whatsappUrl } from '../../services/messages';
@@ -41,9 +41,12 @@ import { showPdf } from '../../ui/PdfViewer';
 import { CustomerLineOf } from '../customers/CustomerLine';
 import { customerOfGroup } from '../../services/chatJobs';
 import { LazySheet, SheetFor } from '../../ui/lazy';
+import { MoreButton } from '../../ui/MoreButton';
 import { useMoreRows } from '../../ui/moreRows';
 import { useScreen } from '../../ui/stack';
 import { waTab } from '../../ui/tabBar';
+import { useTabMove } from '../../ui/tabMove';
+import { setWaFolders, useWaFolders } from '../../ui/waTabs';
 import { CustomerModal } from '../customers/forms';
 import { SupplierSheet } from '../parts/Suppliers';
 import { ChatThread } from './ChatThread';
@@ -51,7 +54,8 @@ import type { QuickFor } from './ChatQuick';
 import { dropDeskList, keepDeskList, useWaDeskKeys } from './waKeys';
 import { readListW, WaListLine } from './WaListLine';
 import { ChatJobsBlock, ChatMediaBlock, ChatSearch, FoundWords, keepSide, readSide, SidePanel, useWhen, type SideMode } from './ChatSide';
-import { ChatHead, LastLine, replyTime, SupplierProfile, useWaPeople, useWaPictureView, WaAvatar, WhoTag } from './WaParts';
+import { FocusMenu } from './FocusMenu';
+import { ChatHead, LastLine, PEOPLE_TABLES, replyTime, SupplierProfile, useWaPeople, useWaPictureView, WaAvatar, WhoTag } from './WaParts';
 
 /*
  * «WhatsApp» (v0.78): the garage's chats in the app. A phone: the list, a chat on its own screen. A PC: the list and
@@ -157,8 +161,8 @@ interface ChatRowProps {
   marked?: boolean;
   /** What is typed in it and not sent (a PC v1.57.1, a phone v1.83). */
   draft?: string;
-  /** The chat's own menu: a PC's right click (v1.57.1), a phone's long press (v1.83). */
-  onMenu: (c: WaChat, at: { x: number; y: number }) => void;
+  /** The chat's own menu: a PC's right click (v1.57.1), a phone's long press (v1.83; v1.108 — over the row itself, `el`). */
+  onMenu: (c: WaChat, at: { x: number; y: number }, el?: HTMLElement) => void;
   onArchive?: (c: WaChat) => void;
 }
 
@@ -172,7 +176,8 @@ const ChatRow = memo(function ChatRow({ c, who, role, byAi, note, top, when, act
   // v0.99 (audit W5, W6): a swipe to the right as in WhatsApp — «Непрочитано» (this device's mark until the chat is opened)
   // or «Прочитано» (the mark off). v1.83: to the left — into the archive.
   const unreadNow = c.unread > 0 || !!marked;
-  const press = useLongPress(() => onMenu(c, { x: 0, y: 0 }));
+  const mark = useRef<HTMLSpanElement>(null);
+  const press = useLongPress(() => onMenu(c, { x: 0, y: 0 }, mark.current?.closest<HTMLElement>('.list-row') ?? undefined));
   const size = desk ? 48 : 52;
   return (
     <ListRow
@@ -221,7 +226,7 @@ const ChatRow = memo(function ChatRow({ c, who, role, byAi, note, top, when, act
       }
       titleClamp={1}
       title={
-        <span className="wa-row-title" data-wa-chat={c.id} data-wa-picked={picked || undefined}>
+        <span className="wa-row-title" ref={mark} data-wa-chat={c.id} data-wa-picked={picked || undefined}>
           <span className="wa-row-name">{title}</span>
           {role && <WhoTag kind={role} />}
           {/* The status said by the AI (v0.86) — a status set by hand takes its place. */}
@@ -313,7 +318,7 @@ function TagSheet({ opened, onClose, n, onTag }: { opened: boolean; onClose: () 
 function MakeSheet({ opened, onClose, onDone, chats }: { opened: boolean; onClose: () => void; onDone: () => void; chats: WaChat[] }) {
   const { t } = useTranslation();
   const { run, busy } = useAction({ exclusive: true });
-  const had = useScreenLiveQuery(() => (opened ? chatsMakes(chats) : undefined), [opened, chats]);
+  const had = useCalmQuery([...PEOPLE_TABLES, 'chatFacts'], async () => (opened ? chatsMakes(chats) : undefined), [opened, chats.map((c) => c.id).join()], 500);
   const [on, setOn] = useState<Set<string> | null>(null);
   const [query, setQuery] = useState('');
   useEffect(() => {
@@ -366,7 +371,7 @@ function MakeSheet({ opened, onClose, onDone, chats }: { opened: boolean; onClos
 function ChatKnowBlock({ id, phone, name }: { id: string; phone: string; name: string }) {
   const { t } = useTranslation();
   const { run } = useAction();
-  const k = useScreenLiveQuery(() => chatKnow(id, phone), [id, phone]);
+  const k = useCalmQuery([...PEOPLE_TABLES, 'chatFacts'], () => chatKnow(id, phone), [id, phone], 1000);
   const top = useCalmQuery(TOP_TABLES, loadTop, []) ?? NO_TOP;
   const isTop = top.chats.has(id);
   if (!k && !isTop) return null;
@@ -435,7 +440,7 @@ function ChatKnowBlock({ id, phone, name }: { id: string; phone: string; name: s
 // a PC; v1.83 — the same four on the phone (it had «Гараж · Личные», a row of the own chats and the folders — three rows over the chats).
 /** What the search's known words are read from (v1.93). */
 const SEARCH_WORDS_TABLES = ['customers', 'vehicles', 'suppliers'];
-const view = { folder: 'customers' as DeskFolder, archive: false, query: '', scroll: 0, shown: 0 };
+const view = { folder: undefined as DeskFolder | undefined, archive: false, query: '', scroll: 0, shown: 0 };
 
 function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore; people: Map<string, Who>; active?: string; onOpen: (c: WaChat) => void; onNew?: () => void; /** Over the chats: the connection coming back. */ top?: React.ReactNode }) {
   const { t } = useTranslation();
@@ -451,7 +456,9 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
   const setQuery = (v: string) => setQueryState((view.query = v));
   const [archive, setArchiveState] = useState(view.archive);
   const setArchive = (v: boolean) => setArchiveState((view.archive = v));
-  const [folder, setFolderState] = useState<DeskFolder>(view.folder);
+  // v1.108 (note №111): the tabs in the order they were put on this device; the chats open on the first of them.
+  const folders = useWaFolders();
+  const [folder, setFolderState] = useState<DeskFolder>(view.folder ?? folders[0]);
   // Who the chats are, what their requests came to (studied by services/chatStudy.ts as the app runs, v0.91), the garage's
   // main suppliers (v0.91.6) — one read, kept calm (v0.91.7: three reads on each chat studied made the list stutter).
   const index = useCalmQuery(CHAT_INDEX_TABLES, loadChatIndex, []);
@@ -489,7 +496,10 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
     }
     return out;
   }, [searching, s.chats, people, query, extra]);
-  const archivedN = useMemo(() => s.chats.filter((c) => c.archived).length, [s.chats]);
+  const [archivedN, archivedNew] = useMemo(() => {
+    const list = s.chats.filter((c) => c.archived);
+    return [list.length, list.filter((c) => c.unread > 0 && !c.muted).length];
+  }, [s.chats]);
   // What is typed and not sent in each chat (С6) — read again as another chat is opened (not at each letter typed).
   const drafts = useMemo(() => ({ ...waDrafts() }), [active, s.chats]);
   // The messages' words (С4): asked of WhatsApp a moment after the typing stops.
@@ -622,12 +632,17 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
     if (k !== folder || archive) haptic('selection');
     setArchive(false);
     setFolderState((view.folder = k));
-    // Another folder — from its first chat (a phone's list keeps how far it was scrolled).
-    if (!desk && k !== folder) screen?.scroller.current?.scrollTo({ top: 0 });
+    // Another folder — from its first chat (a phone's list keeps how far it was scrolled); the same one tapped — back to the top.
+    if (!desk) screen?.scroller.current?.scrollTo({ top: 0, behavior: k === folder ? 'smooth' : 'auto' });
+  };
+  const openArchive = (on: boolean) => {
+    setArchive(on);
+    if (!desk) screen?.scroller.current?.scrollTo({ top: 0 });
   };
   const study$ = study.running && study.total > 0;
-  // The phone's head (v1.83): the bar — the screen's name, «＋», «⋯» (pick, the archive, the setup), the search, one row of the four
-  // folders that stays under the bar while the chats scroll. The garage's own number is on the setup screen.
+  // The phone's head (v1.83): the bar — the screen's name, «＋», «Ещё» (v1.108; until then «⋯»: the archive is a row over the chats now,
+  // picking — in a chat's own menu, the setup — in «Ещё»), the search, one row of the four folders that stays under the bar while the
+  // chats scroll (held, a folder is moved).
   const head = (
     <>
       {picking ? (
@@ -643,7 +658,7 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
         <PageHeader
           title={t('wa.archive')}
           corner={
-            <ActionIcon variant="default" size={40} radius="xl" aria-label={t('common.back')} onClick={() => setArchive(false)} data-wa-archive="back">
+            <ActionIcon variant="default" size={40} radius="xl" aria-label={t('common.back')} onClick={() => openArchive(false)} data-wa-archive="back">
               <IconChevronLeft size={24} stroke={2} />
             </ActionIcon>
           }
@@ -660,26 +675,7 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
                   <IconPlus size={22} stroke={2} />
                 </ActionIcon>
               )}
-              <Menu position="bottom-end" width={230} shadow="md" radius="lg">
-                <Menu.Target>
-                  <ActionIcon variant="default" size={40} radius="xl" aria-label={t('nav.more')} data-wa-list-menu>
-                    <IconDots size={22} stroke={2} />
-                  </ActionIcon>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  <Menu.Item leftSection={<IconListCheck size={20} stroke={1.9} />} onClick={() => setPicking(true)} data-wa-pick>
-                    {t('wa.tags.pick')}
-                  </Menu.Item>
-                  {archivedN > 0 && (
-                    <Menu.Item leftSection={<IconArchive size={20} stroke={1.9} />} rightSection={<span className="wa-menu-n tnum">{archivedN}</span>} onClick={() => setArchive(true)} data-wa-archive="open">
-                      {t('wa.archive')}
-                    </Menu.Item>
-                  )}
-                  <Menu.Item leftSection={<IconSettings size={20} stroke={1.9} />} onClick={() => navigate('/whatsapp/setup')} data-wa-setup-btn>
-                    {t('wa.setup')}
-                  </Menu.Item>
-                </Menu.Dropdown>
-              </Menu>
+              <MoreButton />
             </Group>
           }
         />
@@ -700,7 +696,7 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
           {/* A search goes through every chat, so the folders step aside for it. */}
           {!searching && (
             <div className="wa-tabs" data-wa-tabs={folder}>
-              <ScrollTabs segmented mb="0" value={folder} onChange={(v) => pickFolder(v as DeskFolder)} items={DESK_FOLDERS.map((k) => ({ value: k, label: t(`wa.tab.${k}`), count: counts[k] || undefined }))} />
+              <ScrollTabs segmented mb="0" value={folder} onChange={(v) => pickFolder(v as DeskFolder)} onReorder={setWaFolders} items={folders.map((k) => ({ value: k, label: t(`wa.tab.${k}`), count: counts[k] || undefined }))} />
             </div>
           )}
         </>
@@ -712,9 +708,9 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
   // «оставить вкладки клиент, поставщик и личные, работа. Во вкладку «Работа» перенести все чаты со статусом «Работа»»): four
   // tabs — «Клиенты · Поставщики · Личные · Работа»; the own chats are the «Работа» tab's, no chips of them, no «Непрочитанные».
   // The chat's own menu (С3): WhatsApp Web's — pin, mute, unread, archive; the garage's status; then where to open it.
-  const [rowMenu, setRowMenu] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
+  const [rowMenu, setRowMenu] = useState<{ id: string; at: { x: number; y: number }; el?: HTMLElement } | null>(null);
   const [tagOne, setTagOne] = useState<string | null>(null);
-  const openRowMenu = useCallback((c: WaChat, at: { x: number; y: number }) => setRowMenu({ id: c.id, at }), []);
+  const openRowMenu = useCallback((c: WaChat, at: { x: number; y: number }, el?: HTMLElement) => setRowMenu({ id: c.id, at, el }), []);
   const menuChat = rowMenu ? chatById.get(rowMenu.id) : undefined;
   const menuTitle = menuChat ? (menuChat.self ? t('wa.self') : chatTitle(menuChat, whoOf(menuChat, people))) : undefined;
   const beside = useOpenBeside();
@@ -756,6 +752,9 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
       setTagOne(null);
       notifications.show({ color: 'green', message: to ? t('wa.tags.updated', { count: 1 }) : t('wa.tags.cleared', { n: 1 }) });
     });
+  // (a PC pulls a chip aside with the mouse — the same order as the phone's tabs keep)
+  const chips = useRef<HTMLDivElement>(null);
+  useTabMove(chips, folders.join('|'), desk && !searching ? setWaFolders : undefined);
   const deskHead = (
     <>
       <div className="wa-list-bar">
@@ -821,9 +820,9 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
         <SearchField value={query} onChange={setQuery} placeholder={t('wa.search')} />
       </div>
       {!searching && (
-        <div className="wa-chips fade-row" data-own-swipe data-wa-chips>
-          {DESK_FOLDERS.map((k) => (
-            <button key={k} type="button" className="chip wa-chip" data-active={!archive && folder === k ? 'true' : undefined} aria-pressed={!archive && folder === k} onClick={() => pickFolder(k)} data-wa-tab={k}>
+        <div className="wa-chips fade-row" ref={chips} data-own-swipe data-wa-chips>
+          {folders.map((k) => (
+            <button key={k} type="button" className="chip wa-chip" data-tab={k} data-active={!archive && folder === k ? 'true' : undefined} aria-pressed={!archive && folder === k} onClick={() => pickFolder(k)} data-wa-tab={k}>
               {t(`wa.tab.${k}`)}
               {counts[k] > 0 && <span className="wa-filter-n tnum">{counts[k]}</span>}
             </button>
@@ -852,15 +851,22 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
           </Button>
         </div>
       )}
-      {/* A PC (v1.57.1, the WhatsApp audit С9): WhatsApp's archive — a row on top while something is in it; in it — back. */}
-      {desk && !searching && !picking && (archive || archivedN > 0) && (
+      {/* WhatsApp's archive — a row on top while something is in it (a PC v1.57.1, a phone v1.108: note №110, «добавить архив»); in
+          it — back (a phone has «‹» in its bar). How many chats wait there — in green, else how many there are. */}
+      {!searching && !picking && (archive ? desk : archivedN > 0) && (
         <div className="wa-archive-row" data-wa-archive={archive ? 'back' : 'open'}>
           <List className="wa-chats">
             <ListRow
               left={<span className="wa-archive-icon">{archive ? <IconChevronLeft size={22} stroke={2} /> : <IconArchive size={20} stroke={1.9} />}</span>}
               title={t('wa.archive')}
-              right={archive ? undefined : <span className="wa-row-when tnum">{archivedN}</span>}
-              onClick={() => setArchive(!archive)}
+              right={
+                archive ? undefined : (
+                  <span className="wa-row-when tnum" data-unread={archivedNew > 0 || undefined}>
+                    {archivedNew || archivedN}
+                  </span>
+                )
+              }
+              onClick={() => openArchive(!archive)}
             />
           </List>
         </div>
@@ -1003,25 +1009,8 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
       {desk ? (
         <DeskMenu at={menuChat ? rowMenu!.at : null} items={menuChat ? menuItems(menuChat) : []} onClose={() => setRowMenu(null)} label={menuTitle} />
       ) : (
-        <LazySheet opened={!!menuChat}>
-          {(o) => (
-            <Modal opened={o} onClose={() => setRowMenu(null)} title={menuTitle} classNames={{ content: 'sheet-grouped' }}>
-              <List>
-                {(menuChat ? menuItems(menuChat) : []).map((i) => (
-                  <ListRow
-                    key={i.key}
-                    left={i.icon && <i.icon size={21} stroke={1.9} aria-hidden />}
-                    title={i.label}
-                    onClick={() => {
-                      setRowMenu(null);
-                      i.onClick?.();
-                    }}
-                  />
-                ))}
-              </List>
-            </Modal>
-          )}
-        </LazySheet>
+        // A phone (v1.108): the chat lifts where it stands, its menu under it — as a message's.
+        menuChat && rowMenu?.el && <FocusMenu key={rowMenu.id} el={rowMenu.el} row="wa-chats wa-in-folder" items={menuItems(menuChat)} onClose={() => setRowMenu(null)} />
       )}
       <LazySheet opened={making}>
         {(o) => (
@@ -1193,8 +1182,10 @@ function ChatInfoBody({ c, who, title, onDone, onSearch, more }: { c: Pick<WaCha
     onClose();
     navigate(to);
   };
+  // (a phone: four in a row, small — as «…» of a job, v1.108)
+  const desk = useDesk();
   const tile = (key: string, icon: Icon, color: string, label: string, onClick: () => void) => (
-    <button key={key} type="button" className="action-tile" onClick={onClick} data-wa-info={key}>
+    <button key={key} type="button" className={desk ? 'action-tile' : 'action-tile job-act'} onClick={onClick} data-wa-info={key}>
       <span className="tile-icon" style={{ '--c': `var(--mantine-color-${color}-6)` } as React.CSSProperties}>
         {(() => {
           const I = icon;
@@ -1224,7 +1215,7 @@ function ChatInfoBody({ c, who, title, onDone, onSearch, more }: { c: Pick<WaCha
           )}
         </Stack>
         {!c.group && <ChatKnowBlock id={c.id} phone={c.phone} name={c.name} />}
-        <div className="action-tiles" style={{ alignSelf: 'stretch' }}>
+        <div className={desk ? 'action-tiles' : 'job-acts-card wa-card-acts'} style={{ alignSelf: 'stretch' }}>
           {who?.kind === 'customer' && tile('customer', IconUser, 'blue', t('wa.who.customer'), () => go(`/customers/${who.id}`))}
           {who?.kind === 'supplier' && tile('supplier', IconTruck, 'cyan', t('wa.who.supplier'), () => openSupplier(who.id))}
           {!who && phone && tile('addCustomer', IconUserPlus, 'blue', t('wa.addCustomer'), () => setAdding('customer'))}

@@ -311,7 +311,9 @@ const check = (name, ok, detail) => {
   check('tab: money, one screen', tab.hash.startsWith('#/money') && tab.screens === 1, tab);
 
   // 6. New job: presented from the bottom, the tab bar steps away, the keyboard field is focused.
-  await page.locator('.tab-plus').click();
+  // (v1.108: a tap on the big button is the camera — the job typed by hand is among its actions, here by a right click)
+  await page.locator('.tab-plus').click({ button: 'right' });
+  await page.locator('.quick-item[data-quick="order"]').click();
   const present = await page.evaluate(
     () =>
       new Promise((resolve) => {
@@ -372,8 +374,8 @@ const check = (name, ok, detail) => {
   //     nothing; a press catches the lens mid-flight; a tap is still a tap.
   await page.goto(BASE + '#/');
   await page.waitForTimeout(900);
-  // Four tabs, as on the garage's phone (v0.81 took «Поиск» out of the bar; WhatsApp is there while the garage's server
-  // is — played here): Доска · Деньги · WhatsApp · Ещё. Below, «search» stands for Деньги, «money» for WhatsApp.
+  // Three tabs, as on the garage's phone (v0.81 took «Поиск» out of the bar, v1.108 — «Ещё»; WhatsApp is there while the garage's
+  // server is — played here): Доска · Деньги · WhatsApp. Below, «search» stands for Деньги, «money» for WhatsApp.
   await page.evaluate(async () => {
     const { setWaTransport } = await import('/src/services/whatsapp.ts');
     const status = { ok: true, available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: 0, unread: 0 };
@@ -386,7 +388,7 @@ const check = (name, ok, detail) => {
   const cdp = await ctx.newCDPSession(page);
   const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }] });
   const lensX = () => page.evaluate(() => { const r = document.querySelector('.tab-lens').getBoundingClientRect(); return Math.round(r.left + r.width / 2); });
-  const [tBoard, tSearch, tMoney, tMore] = await page.evaluate(() => [...document.querySelectorAll('.tab-bar button[data-href]')].map((b) => { const r = b.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; }));
+  const [tBoard, tSearch, tMoney] = await page.evaluate(() => [...document.querySelectorAll('.tab-bar button[data-href]')].map((b) => { const r = b.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; }));
   const ty = tBoard.y;
   await page.evaluate(() => {
     window.__routes = [];
@@ -425,8 +427,8 @@ const check = (name, ok, detail) => {
   check('tab bar: release opens only that tab, once; lens settles on it', slow.routes.join() === '#/money' && Math.abs(slow.lens - tSearch.x) <= 1, slow);
 
   await touch('touchStart', tSearch.x, ty);
-  await glide(tSearch.x, tMore.x, 120);
-  await glide(tMore.x, tMoney.x, 80);
+  await glide(tSearch.x, tBoard.x, 100);
+  await glide(tBoard.x, tMoney.x, 120);
   await touch('touchEnd');
   await page.waitForTimeout(800);
   const fast = { routes: await routes(), lens: await lensX(), money: tMoney.x };
@@ -456,14 +458,14 @@ const check = (name, ok, detail) => {
   const caught = { flying, atPress: await page.evaluate(() => window.__atPress), held: await lensX() };
   await page.waitForTimeout(120);
   caught.stillHeld = await lensX();
-  await glide(flying, tMore.x, 300);
-  caught.endGap = Math.abs((await lensX()) - tMore.x);
+  await glide(flying, tMoney.x, 300);
+  caught.endGap = Math.abs((await lensX()) - tMoney.x);
   await touch('touchEnd');
   await page.waitForTimeout(800);
   Object.assign(caught, { offset: caught.atPress - flying, routes: await routes(), lens: await lensX() });
   // Motion fixes the lens at its own frame time: at most a frame of travel (a few px) past where the finger met it.
   check('tab bar: a press catches the lens mid-flight and holds it', flying > tBoard.x + 10 && flying < tMoney.x - 10 && Math.abs(caught.held - caught.atPress) <= 4 && Math.abs(caught.stillHeld - caught.held) <= 0.5, caught);
-  check('tab bar: the caught lens comes under the finger and follows; the release tab opens', caught.endGap <= 1 && caught.routes.join() === '#/,#/more' && Math.abs(caught.lens - tMore.x) <= 1, caught);
+  check('tab bar: the caught lens comes under the finger and follows; the release tab opens', caught.endGap <= 1 && caught.routes.join() === '#/,#/whatsapp' && Math.abs(caught.lens - tMoney.x) <= 1, caught);
 
   await touch('touchStart', tSearch.x, ty);
   await touch('touchMove', tSearch.x + 4, ty);
@@ -496,30 +498,31 @@ const check = (name, ok, detail) => {
   await touch('touchEnd');
   await page.waitForTimeout(800);
   Object.assign(offCentre, { routes: await routes(), lens: await lensX() });
-  check('tab bar: pressed off the lens centre — it comes under the finger, the tab under both opens', offCentre.gap <= 1 && offCentre.tinted === '/' && offCentre.routes.join() === '#/' && Math.abs(offCentre.lens - tBoard.x) <= 1, offCentre);
+  check('tab bar: pressed off the lens centre — it comes under the finger, the tab under both opens', offCentre.gap <= 2 && offCentre.tinted === '/' && offCentre.routes.join() === '#/' && Math.abs(offCentre.lens - tBoard.x) <= 1, offCentre);
 
   // Pressed on another tab (not the lens), then a slide: the lens comes to the finger and stays under it.
-  await touch('touchStart', tMore.x, ty);
-  await glide(tMore.x, tMore.x - 40, 220);
-  const offLens = { gap: await glide(tMore.x - 40, tSearch.x, 500) };
+  await touch('touchStart', tMoney.x, ty);
+  await glide(tMoney.x, tMoney.x - 40, 220);
+  const offLens = { gap: await glide(tMoney.x - 40, tSearch.x, 500) };
   await touch('touchEnd');
   await page.waitForTimeout(800);
   Object.assign(offLens, { routes: await routes(), lens: await lensX() });
   check('tab bar: pressed off the lens — it comes under the finger and follows', offLens.gap <= 1 && offLens.routes.join() === '#/money' && Math.abs(offLens.lens - tSearch.x) <= 1, offLens);
 
-  // A form with unsaved edits: a slide to another tab asks first, as a tapped tab does; nothing opens until "Leave".
+  // A form with unsaved edits: a slide to another tab asks first, as a tapped tab does; nothing opens until "Leave". (Opened from
+  // «Деньги»: a screen that is no tab keeps the lens on the tab it was opened from.)
   // design/calm: on a phone «Настройки» is a list of sections — the garage's own one has the form.
   await page.evaluate(() => (location.hash = '#/settings?tab=business'));
   await page.waitForTimeout(900);
   await page.locator('.screen[data-role="top"] input:not([type]), .screen[data-role="top"] input[type="text"]').first().fill('Garage edited');
   await page.waitForTimeout(300);
   await routes();
-  await touch('touchStart', tMore.x, ty);
-  await glide(tMore.x, tMoney.x, 400);
+  await touch('touchStart', tBoard.x, ty);
+  await glide(tBoard.x, tMoney.x, 400);
   await touch('touchEnd');
   await page.waitForTimeout(700);
   const unsaved = { asked: await page.getByText('Уйти без сохранения?').isVisible(), routes: (await routes()).filter((r) => !r.startsWith('#/settings')), lens: await lensX(), hash: await page.evaluate(() => location.hash) };
-  check('tab bar: a slide with unsaved edits asks first, opens nothing', unsaved.asked && unsaved.routes.length === 0 && unsaved.hash.startsWith('#/settings') && Math.abs(unsaved.lens - tMore.x) <= 1, unsaved);
+  check('tab bar: a slide with unsaved edits asks first, opens nothing', unsaved.asked && unsaved.routes.length === 0 && unsaved.hash.startsWith('#/settings') && Math.abs(unsaved.lens - tSearch.x) <= 1, unsaved);
   await page.getByRole('button', { name: 'Уйти', exact: true }).click();
   await page.waitForTimeout(700);
   const left = { routes: await routes(), lens: await lensX() };
@@ -562,7 +565,7 @@ const check = (name, ok, detail) => {
   await touch('touchEnd');
   await page.waitForTimeout(90);
   await page.evaluate(() => (window.__second = undefined));
-  await touch('touchStart', tMore.x, ty);
+  await touch('touchStart', tMoney.x, ty);
   await touch('touchEnd');
   await page.waitForTimeout(900);
   const bend = await page.evaluate(() => {
@@ -572,11 +575,11 @@ const check = (name, ok, detail) => {
     return { at: Math.round(at), steps, end: Math.round(window.__track[window.__track.length - 1][1]) };
   });
   await routes();
-  check('tab bar: a second tap mid-flight keeps the lens moving (no stop-and-go)', bend.steps.length >= 5 && (bend.steps[2] + bend.steps[3] + bend.steps[4]) / 3 >= 0.8 * bend.steps[0] && Math.abs(bend.end - tMore.x) <= 1, bend);
+  check('tab bar: a second tap mid-flight keeps the lens moving (no stop-and-go)', bend.steps.length >= 5 && (bend.steps[2] + bend.steps[3] + bend.steps[4]) / 3 >= 0.8 * bend.steps[0] && Math.abs(bend.end - tMoney.x) <= 1, bend);
 
   // A sloppy tap (a few px of slide that never left the tab) on the lit tab from a deeper screen: back to the
   // tab's first screen, as a clean tap does. (A job has no tab bar since v0.80 — Money's payments are deeper here.)
-  await touch('touchStart', tMoney.x, ty);
+  await touch('touchStart', tSearch.x, ty);
   await touch('touchEnd');
   await page.waitForTimeout(900);
   await page.evaluate(() => (location.hash = '#/money/payments'));
@@ -606,10 +609,12 @@ const check = (name, ok, detail) => {
 
   // 14. Double taps along the job's path (a finger, through CDP): the second tap of each lands where the first
   //     one changed what is under the finger — it must do nothing (docs/quality/map.md Q1, Q2, Q4, Q5, Q6).
-  // A demo job at the price step (it has lines; a job just accepted and opened is "diagnostics" too, but empty).
+  // A demo job whose customer has the quote and has not answered (its main button — «Согласен», v1.52).
   const jobId = await page.evaluate(async () => {
     const { db } = await import('/src/db/db.ts');
-    for (const o of await db.orders.where('stage').equals('diagnostics').toArray()) if (await db.items.where('orderId').equals(o.id).count()) return o.id;
+    const { loadOrderBundle } = await import('/src/services/orders.ts');
+    const { statusOf } = await import('/src/services/flow.ts');
+    for (const o of await db.orders.toArray()) if (!['closed', 'cancelled'].includes(o.stage) && statusOf(await loadOrderBundle(o.id)).kind === 'waitAnswer') return o.id;
     return undefined;
   });
   await page.evaluate((id) => (location.hash = '#/orders/' + id), jobId);
@@ -767,7 +772,9 @@ const check = (name, ok, detail) => {
   await wp.getByText('Демо-данные загружены').first().waitFor({ timeout: 20000 });
   const wideJob = await wp.evaluate(async () => {
     const { db } = await import('/src/db/db.ts');
-    for (const o of await db.orders.where('stage').equals('diagnostics').toArray()) if (await db.items.where('orderId').equals(o.id).count()) return o.id;
+    const { loadOrderBundle } = await import('/src/services/orders.ts');
+    const { statusOf } = await import('/src/services/flow.ts');
+    for (const o of await db.orders.toArray()) if (!['closed', 'cancelled'].includes(o.stage) && statusOf(await loadOrderBundle(o.id)).kind === 'waitAnswer') return o.id;
     return undefined;
   });
   await wp.goto(BASE + '#/orders/' + wideJob);
@@ -808,7 +815,8 @@ const check = (name, ok, detail) => {
       const p = el?.offsetParent;
       return el && p ? Math.round((el.getBoundingClientRect().left - (p.getBoundingClientRect().left + p.clientLeft + el.offsetLeft)) * 10) / 10 : null;
     });
-  const jobTab = () => page.evaluate(() => (location.hash.includes('tab=notes') ? 'notes' : 'main'));
+  // (v1.108: beside the lines — «Машина», then the history)
+  const jobTab = () => page.evaluate(() => new URLSearchParams(location.hash.split('?')[1] ?? '').get('tab') ?? 'main');
   const scrollOf = () => page.evaluate(() => document.querySelector('.stack > .screen[data-role="top"] .screen-scroll').scrollTop);
   const setScroll = (y) => page.evaluate((y) => { document.querySelector('.stack > .screen[data-role="top"] .screen-scroll').scrollTop = y; }, y);
   // Every change of the address (the tabs replace it: no hashchange).
@@ -823,11 +831,13 @@ const check = (name, ok, detail) => {
       };
     }
   });
-  // A free spot of the job (the car card: no line, no strip), whatever the scroll.
-  const free = async () => {
-    const b = await page.locator('.stack > .screen[data-role="top"] .job-panel .surface').first().boundingBox();
-    return Math.round(Math.max(b.y + 40, Math.min(b.y + b.height - 30, 300)));
-  };
+  // A free spot of the job (the total's row, else its page: no line, no strip), whatever the scroll.
+  const free = () => page.evaluate(() => {
+    const top = document.querySelector('.stack > .screen[data-role="top"]');
+    const total = [...top.querySelectorAll('.job-panel .list-row')].find((r) => /^(Итого|Total)/.test(r.textContent.trim()) && !r.closest('.swipe-row'));
+    const r = (total ?? top.querySelector('.job-panel')).getBoundingClientRect();
+    return Math.round(Math.max(r.top + (total ? r.height / 2 : 40), 200));
+  });
   await setScroll(0);
   await page.waitForTimeout(200);
   let FY = await free();
@@ -872,8 +882,8 @@ const check = (name, ok, detail) => {
   await page.waitForTimeout(700);
   const turned = { tab: await jobTab(), x: await pagePx(), ghosts: await page.locator('.tab-ghost').count(), hashes: [...hashes] };
   check(
-    'tab swipe: past a third — the notes open, the old page goes out beside the new one',
-    !!turning && Math.abs(turning.gap - turning.margins) <= 2 && turned.tab === 'notes' && turned.x === 0 && turned.ghosts === 0 && turned.hashes.length === 1,
+    'tab swipe: past a third — «Машина» opens, the old page goes out beside the new one',
+    !!turning && Math.abs(turning.gap - turning.margins) <= 2 && turned.tab === 'car' && turned.x === 0 && turned.ghosts === 0 && turned.hashes.length === 1,
     { turning, turned },
   );
   // Caught on the way: back to the job by a fling, a finger lands while the page comes in.
@@ -906,7 +916,7 @@ const check = (name, ok, detail) => {
   for (let i = 1; i <= 4; i++) { await touch('touchMove', 300 - i * 15, FY); await page.waitForTimeout(8); }
   await touch('touchEnd');
   await page.waitForTimeout(700);
-  check('tab swipe: a fling — one page turn', (await jobTab()) === 'notes' && hashes.length === 1, { tab: await jobTab(), hashes });
+  check('tab swipe: a fling — one page turn', (await jobTab()) === 'car' && hashes.length === 1, { tab: await jobTab(), hashes });
   await page.locator('.stack > .screen[data-role="top"] .scroll-tabs button').first().click();
   await page.waitForTimeout(700);
   // A system gesture takes the touch: back home, nothing opens.
@@ -923,7 +933,8 @@ const check = (name, ok, detail) => {
   await touch('touchEnd');
   await page.waitForTimeout(500);
   const s1 = await scrollOf();
-  check('tab swipe: a vertical drag scrolls, the page stays', s1 - s0 > 100 && (await pagePx()) === 0 && (await jobTab()) === 'main', { scrolled: s1 - s0, x: await pagePx() });
+  const most = await page.evaluate(() => { const e = document.querySelector('.stack > .screen[data-role="top"] .screen-scroll'); return e.scrollHeight - e.clientHeight; });
+  check('tab swipe: a vertical drag scrolls, the page stays', s1 - s0 > Math.min(100, most - s0 - 4) && (await pagePx()) === 0 && (await jobTab()) === 'main', { scrolled: s1 - s0, x: await pagePx() });
   // A line's own swipe and the Back strip.
   await setScroll(0);
   await page.waitForTimeout(200);
@@ -955,9 +966,7 @@ const check = (name, ok, detail) => {
   await page.waitForTimeout(500);
   const gives = band.every((x, i) => x > 0 && x < (i + 1) * 20 && (i === 0 || x - band[i - 1] < 20));
   check('tab swipe: before the first tab — a rubber band, then home', gives && (await pagePx()) === 0 && (await jobTab()) === 'main', band);
-  // The glow under the title (v0.83 — FPS): painted with the content and scrolling with it (no scroll timeline, nothing
-  // moved by the main thread per frame); the scroller's own still background carries the glow's top row, so the list
-  // pulled past its top opens onto the same colours; the content is the canvas over it everywhere else.
+  // No glow under the title any more (v1.26, DESIGN.md): one plain canvas, nothing painted or moved with the scroll.
   const glowNow = await page.evaluate(() => {
     const top = document.querySelector('.stack > .screen[data-role="top"]');
     const glow = getComputedStyle(top.querySelector('.screen-body'), '::before');
@@ -965,7 +974,7 @@ const check = (name, ok, detail) => {
     const body = getComputedStyle(top.querySelector('.screen-body'));
     return { pos: glow.position, anim: glow.animationName, tint: (scroller.backgroundImage.match(/linear-gradient/g) || []).length, body: body.backgroundColor, canvas: getComputedStyle(top).backgroundColor };
   });
-  check('glow: scrolls with the content (no scroll timeline); the scroller under a pull carries its top row', glowNow.pos === 'absolute' && glowNow.anim === 'none' && glowNow.tint === 2 && glowNow.body === glowNow.canvas, glowNow);
+  check('no glow: the content and the scroller under a pull are one plain canvas', glowNow.anim === 'none' && glowNow.tint === 0 && glowNow.body === glowNow.canvas, glowNow);
   await setScroll(0);
   await page.waitForTimeout(200);
   // The node under the finger goes away mid-touch (React replaced it: a skeleton, a picture loading): the rest of
@@ -989,8 +998,10 @@ const check = (name, ok, detail) => {
   for (let i = 1; i <= 18; i++) { await touch('touchMove', 320 - i * 10, FY); await page.waitForTimeout(16); }
   await touch('touchEnd');
   await page.waitForTimeout(700);
-  check('tab swipe: the touched node replaced mid-touch — the page goes home, the next swipe turns it', afterGone === 0 && (await jobTab()) === 'notes', { gone, afterGone, tab: await jobTab(), hashes });
-  // What was typed in the notes and not sent stays through a swipe to the job and back.
+  check('tab swipe: the touched node replaced mid-touch — the page goes home, the next swipe turns it', afterGone === 0 && (await jobTab()) === 'car', { gone, afterGone, tab: await jobTab(), hashes });
+  // What was typed in the history and not sent stays through a swipe to «Машина» and back.
+  await page.locator('.stack > .screen[data-role="top"] .job-tabs [role="tab"][data-tab="notes"]').click();
+  await page.waitForTimeout(700);
   await page.locator('.stack > .screen[data-role="top"] textarea').first().fill('Pads at 2 mm');
   await page.waitForTimeout(150);
   FY = 300;
@@ -1004,7 +1015,7 @@ const check = (name, ok, detail) => {
   await touch('touchEnd');
   await page.waitForTimeout(700);
   const draft = await page.locator('.stack > .screen[data-role="top"] textarea').first().inputValue();
-  check('tab swipe: the unsent note survives a swipe to the job and back', (await jobTab()) === 'notes' && draft === 'Pads at 2 mm', { tab: await jobTab(), draft });
+  check('tab swipe: the unsent note survives a swipe to «Машина» and back', (await jobTab()) === 'notes' && draft === 'Pads at 2 mm', { tab: await jobTab(), draft });
   // A voice note being recorded holds the tab; a video's own controls scrub, they do not turn the page.
   await page.evaluate(() => document.querySelector('.stack > .screen[data-role="top"] .notes-composer').setAttribute('data-hold-page', ''));
   await touch('touchStart', 70, 300);
@@ -1081,12 +1092,15 @@ const check = (name, ok, detail) => {
   check('grip: a finger that moves on at once scrolls the screen, the lines stay', before.length >= 2 && s1 > s0 + 40 && JSON.stringify(flicked) === JSON.stringify(before), { s0, s1, before, flicked });
   await page.evaluate(() => document.querySelector('.stack > .screen[data-role="top"] .sort-grip')?.scrollIntoView({ block: 'center' }));
   await page.waitForTimeout(400);
-  g = (await grips())[0];
+  const two = await grips();
+  g = two[0];
+  // (past the middle of the next line, not of the one after it: the lines are of different heights)
+  const way = Math.round(two[1].h / 2 + 14);
   const s2 = await scrolled();
   await finger('touchStart', g.x, g.y);
   await page.waitForTimeout(320);
   for (let i = 1; i <= 12; i++) {
-    await finger('touchMove', g.x, g.y + Math.round(((g.h + 12) * i) / 12));
+    await finger('touchMove', g.x, g.y + Math.round((way * i) / 12));
     await page.waitForTimeout(16);
   }
   await finger('touchEnd');

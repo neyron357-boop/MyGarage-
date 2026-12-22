@@ -6,10 +6,9 @@ import { useTranslation } from 'react-i18next';
 import { dueShort, hoursBetween, shortDuration } from '../../domain/dates';
 import type { Phase } from '../../domain/flow';
 import { statusSince, type JobStatus, type StatusKind, type TurnTab } from '../../domain/jobStatus';
-import type { Lang, Stage } from '../../domain/types';
-import { statusOf } from '../../services/flow';
-import { loadOrderBundle } from '../../services/orders';
-import { useScreenLiveQuery } from '../../ui/hooks';
+import type { Lang } from '../../domain/types';
+import { loadStatuses, STATUS_TABLES } from '../../services/flow';
+import { batched, useBatched } from '../../ui/batched';
 
 type Meta = { color: string; glow: string; icon: Icon };
 
@@ -155,16 +154,16 @@ export function PhasePill({ phase, size = 'lg', filled }: { phase: Phase; size?:
   );
 }
 
+/** The statuses of the rows on the screen, read together (v1.108, ui/batched.ts). */
+const statuses = batched<JobStatus>(STATUS_TABLES, loadStatuses);
+
 /**
  * Where a job stands, in the board's words wherever it is listed (search, a customer's or a car's
  * visits): its step, colour and symbol, while it is open; closed or cancelled as such.
  */
-export function OrderStatus({ orderId, stage }: { orderId: string; stage: Stage }) {
+export function OrderStatus({ orderId }: { orderId: string }) {
   // v1.52: the job's one status (domain/jobStatus.ts) — the board's words, its colour and symbol.
-  const status = useScreenLiveQuery(async () => {
-    const b = await loadOrderBundle(orderId);
-    return b ? statusOf(b) : null;
-  }, [orderId, stage]);
+  const status = useBatched(statuses, orderId);
   // The pill's room is kept while the status is read (no jump of the row).
   if (!status) return <span className="phase-pill-space" aria-hidden />;
   return <StatusTag status={status} />;

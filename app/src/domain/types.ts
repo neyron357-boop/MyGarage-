@@ -439,6 +439,12 @@ export interface LineGroup {
    * total (its lines always drafts aside), never chosen, no labour of its own; printed on a page of their own.
    */
   advice?: true;
+  /**
+   * v1.108 (the owner's note №122: «добавить вкладку черновик; черновик не должен никак отправляться клиенту и т. д.»): the manager's
+   * own draft — its lines are aside as the recommendations' are, and nothing of it leaves the garage: no quote, invoice, report,
+   * page, request to a supplier. «В заказ» makes them the job's (services/lineGroups.ts `draftToJob`).
+   */
+  draft?: true;
 }
 
 /** One option of a job's quote (v0.90, #72): its name and which of the job's lines it has. */

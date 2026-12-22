@@ -42,6 +42,8 @@ async function check(browser, width) {
     })));
   };
   const hit44 = async loc => {
+    // («Зам» says its word at the top for a few seconds, v1.82 — over whatever is there)
+    await page.locator('.zam-says').waitFor({ state: 'detached', timeout: 20000 });
     assert.equal(await loc.evaluate(el => {
       const b = el.getBoundingClientRect();
       const x = b.left + b.width / 2;
@@ -100,7 +102,14 @@ async function check(browser, width) {
     await hit44(root.locator('.search-clear').first());
     await shot('search');
     await go('orders/' + ids[356]);
-    assert.ok((await root.locator('.job-car-compact-open').boundingBox()).height >= 44);
+    // (v1.108: the car is in the head — its customer's name takes a touch of 44 pt: its line and the plate under it)
+    assert.ok(await root.locator('[data-job-customer]').first().evaluate(el => {
+      const b = el.getBoundingClientRect();
+      const x = b.left + b.width / 2;
+      let n = 0;
+      for (let y = b.top - 30; y < b.bottom + 50; y += 1) if (el.contains(document.elementFromPoint(x, y))) n += 1;
+      return n >= 44;
+    }));
     for (const [i, type] of ['service', 'part'].entries()) {
       await root.locator('.job-lines .list-row.clickable').nth(i).click();
       const sheet = page.getByRole('dialog').last();

@@ -93,7 +93,16 @@ fs.mkdirSync(OUT, { recursive: true });
     const box = await page.locator('.tab-plus').boundingBox();
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
     await page.locator('.quick-layer[data-mode="sticky"]').waitFor();
-    await page.locator('[data-quick="snap"]').click();
+    check((await page.locator('[data-quick="snap"]').count()) === 0, '4: v1.108 — no camera for notes among the quick actions (№108)');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(500);
+    // the app's camera, photos and videos one after another — the job's «История»
+    const forShots = await page.evaluate(async () => (await (await import('/src/db/db.ts')).db.orders.toArray())[0].id);
+    await page.goto(BASE + `#/orders/${forShots}?tab=notes`);
+    await page.locator('[data-note-shoot]').first().waitFor({ timeout: 15000 });
+    const notesBefore = await page.evaluate(async (id) => (await import('/src/db/db.ts')).db.notes.where('orderId').equals(id).count(), forShots);
+    await page.waitForTimeout(700);
+    await page.locator('[data-note-shoot]').first().tap();
     await page.locator('.cam[data-phase="live"]').waitFor({ timeout: 15000 });
     check((await page.locator('[data-cam-mode]').count()) === 2, '4: «Фото · Видео»');
     await page.locator('.cam-shutter').click();
@@ -112,17 +121,15 @@ fs.mkdirSync(OUT, { recursive: true });
     await page.waitForFunction(() => document.querySelector('[data-cam-done]')?.getAttribute('data-cam-done') === '3', null, { timeout: 8000 });
     check(true, '4: the video kept — «Готово · 3»');
     await page.locator('.cam-done').click();
-    await page.getByText('Сохранено 3 снимка').first().waitFor({ timeout: 15000 });
-    const snaps = await page.evaluate(async () => {
-      const { db } = await import('/src/db/db.ts');
-      return (await db.notes.where('orderId').equals('snaps').toArray()).map((n) => n.kind);
-    });
-    check(snaps.length === 3 && snaps.filter((k) => k === 'video').length === 1, `4: three shots in «Снимки», one a video (${snaps.join(', ')})`);
-    await page.locator('.mantine-Notification-root').getByRole('button', { name: 'Открыть' }).first().click();
-    await page.waitForURL(/#\/snaps/);
-    await top('[data-note-id]').first().waitFor({ timeout: 10000 });
+    let snaps = [];
+    for (let k = 0; k < 30 && snaps.length < notesBefore + 3; k++) {
+      await page.waitForTimeout(300);
+      snaps = await page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.notes.where('orderId').equals(id).toArray()).map((n) => n.kind), forShots);
+    }
+    check(snaps.length === notesBefore + 3 && snaps.filter((k) => k === 'video').length === 1, `4: three shots on the job, one a video (${snaps.join(', ')})`);
+    await top('[data-feed-shots], [data-note-id]').first().waitFor({ timeout: 10000 });
     await page.waitForTimeout(800);
-    await shot('06-snaps');
+    await shot('06-history-shots');
     check((await page.locator('.cam').count()) === 0, '4: the camera gone');
     await ctx.close();
 

@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Box, Button, Group, Select, SimpleGrid, Stack, Text, Timeline } from '@mantine/core';
+import { ActionIcon, Alert, Box, Button, Group, Select, Stack, Text, Timeline } from '@mantine/core';
 import { IconAlertTriangle, IconGauge, IconPencil, IconPlus, IconUser } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,12 +10,15 @@ import { itemAmounts, itemTitle } from '../../domain/items';
 import { formatKm } from '../../domain/odometer';
 import { formatPhone } from '../../domain/phone';
 import { changeVehicleOwner } from '../../services/customers';
+import { statusOf } from '../../services/flow';
 import { mileageHistory } from '../../services/mileage';
+import { loadRowBundles } from '../../services/orders';
 import { EmptyState, Field, Kpi, List, ListRow, Money, PageHeader, PageSkeleton, PlateText, Section } from '../../ui/components';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { DeskSplit } from '../../ui/desk';
+import { SimpleGrid } from '../../ui/SimpleGrid';
 import { VehicleModal } from './forms';
-import { OrderStatus } from '../job/phase';
+import { StatusTag } from '../job/phase';
 import { CarServiceBlock } from '../service/ServiceBlocks';
 import { DocsBlock } from '../docs/ClientDocs';
 import { LinkedMoney } from '../money/LinkedMoney';
@@ -38,17 +41,18 @@ export function VehiclePage() {
       db.ownerships.where('vehicleId').equals(v.id).toArray(),
       db.customers.toArray(),
     ]);
-    const orderIds = orders.map((o) => o.id);
-    const items = orderIds.length ? await db.items.where('orderId').anyOf(orderIds).toArray() : [];
-    const declined = items.filter((i) => i.approvalState === 'declined');
-    const decisions = orderIds.length ? await db.decisions.where('orderId').anyOf(orderIds).toArray() : [];
-    // Its mileage by visit (v0.44): each job's own, else its act's or scanner report's — the earliest first.
-    const mileage = await mileageHistory(v.id);
-    return { v, owner, orders, owners, customers, declined, decisions, mileage };
+    // Its mileage by visit (v0.44): each job's own, else its act's or scanner report's — the earliest first. Its visits with their
+    // lines and answers — one reading (v1.108: a row read its job whole for its status).
+    const [mileage, rows] = await Promise.all([mileageHistory(v.id), loadRowBundles(orders)]);
+    const visits = rows.flatMap((b) => (b ? [b] : []));
+    const declined = visits.flatMap((b) => b.items.filter((i) => i.approvalState === 'declined'));
+    const decisions = visits.flatMap((b) => b.decisions);
+    const statuses = new Map(visits.map((b) => [b.order.id, statusOf(b)]));
+    return { v, owner, orders, statuses, owners, customers, declined, decisions, mileage };
   }, [id]);
   if (data === undefined) return <PageSkeleton variant="detail" />;
   if (data === null) return <EmptyState title={t('err.notFound')} />;
-  const { v, owner, orders, owners, customers, declined, decisions, mileage } = data;
+  const { v, owner, orders, statuses, owners, customers, declined, decisions, mileage } = data;
   const lastKm = mileage[mileage.length - 1]?.km;
   const declinedAt = (itemId: string) => decisions.filter((d) => d.itemId === itemId && d.decision === 'decline').pop()?.decidedAt;
   return (
@@ -147,7 +151,7 @@ export function VehiclePage() {
                         // The step under the words, as on the customer's page (К4: on the right it squeezed the complaint to two lines).
                         <Stack gap={4} align="flex-start">
                           {(o.complaint || o.driver) && <span>{[o.complaint, o.driver ? o.driver.name || formatPhone(o.driver.phone) : ''].filter(Boolean).join(' · ')}</span>}
-                          <OrderStatus orderId={o.id} stage={o.stage} />
+                          {statuses.has(o.id) && <StatusTag status={statuses.get(o.id)!} />}
                         </Stack>
                       } />
                   ))}

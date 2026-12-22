@@ -185,11 +185,13 @@ async function playServer(page) {
   await shot('phone-02-suppliers-makes');
 
   // 2. «Выбрать» → «Марка»: Toyota to Silent Spares (of the base) and Desert (only a chat).
-  await top('[data-wa-list-menu]').click();
-  await page.locator('[data-wa-pick]').click();
-  await settle(300);
-  await top('.list-row:has([data-wa-chat="971501110002@c.us"])').click();
-  await settle(450);
+  // (v1.108: a chat held — a right click here — brings its menu; «Выбрать» picks it)
+  const pick = async (chat) => {
+    await top(`.list-row:has([data-wa-chat="${chat}"])`).click({ button: 'right' });
+    await page.locator('[data-wa-menu-item="pick"]').click();
+    await settle(450);
+  };
+  await pick('971501110002@c.us');
   await top('.list-row:has([data-wa-chat="971501110003@c.us"])').click();
   await settle(300);
   await page.locator('[data-wa-make-picked]').click();
@@ -210,11 +212,7 @@ async function playServer(page) {
   await top('[data-wa-chat]').first().waitFor();
   const firstRow = await top('.list-row').first().innerText();
   check(firstRow.includes('Fast Toyota Parts') && (await top('.list-row').first().locator('[data-wa-top]').count()) === 1, 'v0.91.6: the main supplier first, pinned by the app: ' + firstRow.split('\n')[0]);
-  await top('[data-wa-list-menu]').click();
-  await page.locator('[data-wa-pick]').click();
-  await settle(300);
-  await top('.list-row:has([data-wa-chat="971501110003@c.us"])').click();
-  await settle(300);
+  await pick('971501110003@c.us');
   await page.locator('[data-wa-pin-picked]').click();
   await page.waitForFunction(() => document.querySelectorAll('.screen[data-role="top"] [data-wa-top]').length === 2, null, { timeout: 8000 });
   const pinnedOrder = await top('[data-wa-chat]').evaluateAll((els) => els.slice(0, 2).map((e) => e.getAttribute('data-wa-chat')));

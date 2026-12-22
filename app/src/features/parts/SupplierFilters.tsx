@@ -5,7 +5,8 @@ import { ORIGINS, originsOf, type SupplierOrigins } from '../../domain/carOrigin
 import { EMIRATES } from '../../domain/plates';
 import { partsType, regionOf, type Region } from '../../domain/supplierTidy';
 import type { Lang, Supplier } from '../../domain/types';
-import { useLang } from '../../ui/hooks';
+import { Later } from '../../ui/firstRows';
+import { useLang, usePhone } from '../../ui/hooks';
 
 /*
  * The supplier base by region, make and kind — new or used since v0.60.2 (v0.60, the user: «больше 1000 контактов… по регионам разделены… фильтр по
@@ -43,9 +44,28 @@ const counted = (keys: string[]) => {
   return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 };
 
+/** What a supplier's card says of itself, read when asked and kept while its words are the same (v1.108: a thousand cards a look). */
+interface Read {
+  words: string;
+  region?: Region;
+  type?: { is: Supplier['condition'] };
+  origins?: SupplierOrigins;
+}
+const kept = new Map<string, Read>();
+function readOf(s: Supplier, seen: string[]): Read {
+  const cell = (k: string) => s.book?.contact?.[k]?.v;
+  const words = [s.name, s.nameAr, s.address, s.phone, s.condition, s.service, s.origins, s.makes, seen, cell('Эмират'), cell('Геозона'), cell('Район / адрес'), cell('Категории')].join('\u0000');
+  const had = kept.get(s.id);
+  if (had?.words === words) return had;
+  const fresh: Read = { words };
+  kept.set(s.id, fresh);
+  return fresh;
+}
+
 /**
- * The filters' state and what they let through; each supplier's region, kinds and countries read once a list. `seen` (v1.15) —
- * the makes a supplier is known for besides its card (its chat's, those bought from it): its countries are read from them too.
+ * The filters' state and what they let through; each supplier's region, kinds and countries read once a list — when first asked for
+ * (v1.108: a list opened asks only the regions of all and the countries of the rows in sight). `seen` (v1.15) — the makes a supplier
+ * is known for besides its card (its chat's, those bought from it): its countries are read from them too.
  */
 export function useSupplierFilter(all: Supplier[] | undefined, seen?: (s: Supplier) => string[]) {
   const [f, setF] = useState<SupplierFilter>({
@@ -56,24 +76,25 @@ export function useSupplierFilter(all: Supplier[] | undefined, seen?: (s: Suppli
     type: '',
   });
   const facts = useMemo(() => {
-    const regions = new Map<string, Region>();
-    const types = new Map<string, Supplier['condition']>();
-    const origins = new Map<string, SupplierOrigins>();
-    for (const s of all ?? []) {
-      regions.set(s.id, regionOf(s));
-      types.set(s.id, partsType(s));
-      origins.set(s.id, originsOf(s, seen?.(s)));
-    }
-    return { regions, types, origins };
+    const reads = new Map<string, Read>();
+    const of = (s: Supplier): Read => {
+      let r = reads.get(s.id);
+      if (!r) reads.set(s.id, (r = readOf(s, seen?.(s) ?? [])));
+      return r;
+    };
+    return {
+      region: (s: Supplier): Region => (of(s).region ??= regionOf(s)),
+      type: (s: Supplier): Supplier['condition'] => (of(s).type ??= { is: partsType(s) }).is,
+      origins: (s: Supplier): SupplierOrigins => (of(s).origins ??= originsOf(s, seen?.(s))),
+    };
   }, [all, seen]);
   const pass = (s: Supplier, skip?: keyof SupplierFilter) => {
-    const r = facts.regions.get(s.id);
-    if (skip !== 'region' && f.region && (r?.emirate ?? NO_REGION) !== f.region) return false;
-    if (skip !== 'area' && skip !== 'region' && f.area && r?.area !== f.area) return false;
-    if (skip !== 'origin' && f.origin && !facts.origins.get(s.id)?.list.includes(f.origin as never)) return false;
+    if (skip !== 'region' && f.region && (facts.region(s).emirate ?? NO_REGION) !== f.region) return false;
+    if (skip !== 'area' && skip !== 'region' && f.area && facts.region(s).area !== f.area) return false;
+    if (skip !== 'origin' && f.origin && !facts.origins(s).list.includes(f.origin as never)) return false;
     if (skip !== 'make' && f.make && !s.makes?.includes(f.make)) return false;
     // «both» is one of the new and one of the used
-    if (skip !== 'type' && f.type && ![f.type, 'both'].includes(facts.types.get(s.id) ?? '')) return false;
+    if (skip !== 'type' && f.type && ![f.type, 'both'].includes(facts.type(s) ?? '')) return false;
     return true;
   };
   return {
@@ -87,17 +108,39 @@ export function useSupplierFilter(all: Supplier[] | undefined, seen?: (s: Suppli
 
 type FilterApi = ReturnType<typeof useSupplierFilter>;
 
-export function SupplierFilters({ all, api }: { all: Supplier[]; api: FilterApi }) {
+/** The rows of chips — on a phone right after the list's first view (v1.108: they count the whole base), their place kept for them. */
+export function SupplierFilters(p: { all: Supplier[]; api: FilterApi }) {
+  const phone = usePhone();
+  return (
+    <Later when={phone} meanwhile={<FiltersPlace />}>
+      <FilterRows {...p} />
+    </Later>
+  );
+}
+
+function FiltersPlace() {
+  return (
+    <div className="supplier-filters" aria-hidden style={{ visibility: 'hidden' }}>
+      {[0, 1, 2, 3].map((n) => (
+        <div key={n} className="chip-row">
+          <span className="chip">·</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function FilterRows({ all, api }: { all: Supplier[]; api: FilterApi }) {
   const { t } = useTranslation();
   const lang = useLang();
   const { f, setF, facts, pass } = api;
   // Each row counts what the other rows let through: a make's number is in the region picked.
-  const regionRow = counted(all.filter((s) => pass(s, 'region')).map((s) => facts.regions.get(s.id)?.emirate ?? NO_REGION));
-  const areaRow = f.region ? counted(all.filter((s) => pass(s, 'area')).flatMap((s) => (facts.regions.get(s.id)?.area ? [facts.regions.get(s.id)!.area!] : []))) : [];
+  const regionRow = counted(all.filter((s) => pass(s, 'region')).map((s) => facts.region(s).emirate ?? NO_REGION));
+  const areaRow = f.region ? counted(all.filter((s) => pass(s, 'area')).flatMap((s) => facts.region(s).area ?? [])) : [];
   // v1.15: the countries, in the order shops are spoken of (those no supplier has — left out)
-  const originRow = ORIGINS.map((o) => [o, all.filter((s) => pass(s, 'origin') && facts.origins.get(s.id)?.list.includes(o)).length] as const).filter(([, n]) => n > 0);
+  const originRow = ORIGINS.map((o) => [o, all.filter((s) => pass(s, 'origin') && facts.origins(s).list.includes(o)).length] as const).filter(([, n]) => n > 0);
   const makeRow = counted(all.filter((s) => pass(s, 'make')).flatMap((s) => s.makes ?? [])).slice(0, 24);
-  const typeRow = (['new', 'used'] as const).map((k) => [k, all.filter((s) => pass(s, 'type') && [k, 'both'].includes(facts.types.get(s.id) ?? '')).length] as const);
+  const typeRow = (['new', 'used'] as const).map((k) => [k, all.filter((s) => pass(s, 'type') && [k, 'both'].includes(facts.type(s) ?? '')).length] as const);
   const chip = (key: string, label: string, n: number | undefined, active: boolean, onClick: () => void) => (
     <button key={key} type="button" className="chip" data-active={active} onClick={onClick}>
       {label}

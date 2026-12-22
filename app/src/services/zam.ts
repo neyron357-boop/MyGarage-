@@ -5,7 +5,7 @@ import { dayLong, dubaiDate, dubaiTime, formatDate, monthWord, nowIso, whenParts
 import { itemTitle } from '../domain/items';
 import { shortAed } from '../domain/money';
 import type { StatusKind } from '../domain/jobStatus';
-import type { Task } from '../domain/today';
+import { todoTask, type Task } from '../domain/today';
 import { saidOf, timesSaid } from '../domain/todos';
 import type { Lang, NewsRow } from '../domain/types';
 import { waAutoOf } from '../domain/waAuto';
@@ -39,6 +39,8 @@ export interface ZamState {
   /** Everything of the day not put off (the list behind the assistant counts it). */
   tasks: Task[];
   stories: ZamStory[];
+  /** What is not of now: put off, of another day, what can wait and has no day («Все дела», v1.108). */
+  later: ZamStory[];
   deck: ZamStory[];
   /** Of the deck — not said today yet: the number in the corner (what was looked at does not nag; tomorrow it is said again). */
   fresh: number;
@@ -46,7 +48,7 @@ export interface ZamState {
   asking: boolean;
 }
 
-let state: ZamState = { ready: false, now: nowIso(), tasks: [], stories: [], deck: [], fresh: 0, asking: false };
+let state: ZamState = { ready: false, now: nowIso(), tasks: [], stories: [], later: [], deck: [], fresh: 0, asking: false };
 const listeners = new Set<() => void>();
 export const zamNow = (): ZamState => state;
 export function subscribeZam(f: () => void): () => void {
@@ -117,20 +119,27 @@ export async function peopleOf(day: Day): Promise<ZamPeople> {
 }
 
 /** The assistant's look at a moment of the day (the plan of notifications makes one for the morning to come too). */
-export function storiesOf(day: Day, people: ZamPeople, now: string): { tasks: Task[]; stories: ZamStory[] } {
+export function storiesOf(day: Day, people: ZamPeople, now: string): { tasks: Task[]; stories: ZamStory[]; later: ZamStory[] } {
   const off = snoozedNow(Date.parse(now));
-  const tasks = tasksFor(day.bundles, day.past, now, day.reminders, undefined, waitingNow(), day.todos).filter((x) => !off.has(x.key));
+  const all = tasksFor(day.bundles, day.past, now, day.reminders, undefined, waitingNow(), day.todos);
+  const tasks = all.filter((x) => !off.has(x.key));
   const lang = langNow();
-  const stories = zamStories({
-    tasks,
+  const same = {
     todos: day.todos,
-    news: day.news.filter((n) => !off.has(`news:${n.id}`) && (!n.orderId || day.byOrder.has(n.orderId))).map(asNews),
     jobs: day.bundles.filter((b) => b.order.stage !== 'delivered' && !b.order.archivedAt).map((b) => ({ orderId: b.order.id, customerId: b.customer.id, vehicleId: b.vehicle.id })),
     ...people,
-    weight: (print) => wordsKept().get(wordsKey(print, now, lang))?.weight,
     now,
+  };
+  const stories = zamStories({
+    ...same,
+    tasks,
+    news: day.news.filter((n) => !off.has(`news:${n.id}`) && (!n.orderId || day.byOrder.has(n.orderId))).map(asNews),
+    weight: (print) => wordsKept().get(wordsKey(print, now, lang))?.weight,
   });
-  return { tasks, stories };
+  // «Все дела» (v1.108) has these too: put off for a while, of another day, what can wait and has no day of its own.
+  const listed = new Set(all.map((x) => x.todoId));
+  const later = zamStories({ ...same, tasks: [...all.filter((x) => off.has(x.key)), ...day.todos.filter((x) => !listed.has(x.id)).map((x) => todoTask(x, now))] });
+  return { tasks, stories, later };
 }
 
 const breath = () => new Promise<void>((r) => setTimeout(r, 30));
@@ -151,10 +160,10 @@ export function refreshZam(): Promise<void> {
       if (!looking) await breath();
       const people = await peopleOf(day);
       if (!looking) await breath();
-      const { tasks, stories } = storiesOf(day, people, now);
+      const { tasks, stories, later } = storiesOf(day, people, now);
       const deck = deckOf(stories);
       const told = toldNow();
-      set({ ready: true, now, day, tasks, stories, deck, fresh: deck.filter((s) => !told[toldKey(s)]).length });
+      set({ ready: true, now, day, tasks, stories, later, deck, fresh: deck.filter((s) => !told[toldKey(s)]).length });
     } while (again);
   })()
     .catch(() => undefined)
@@ -474,5 +483,5 @@ export function resetZam() {
   words = undefined;
   tried.clear();
   askingNow = undefined;
-  state = { ready: false, now: nowIso(), tasks: [], stories: [], deck: [], fresh: 0, asking: false };
+  state = { ready: false, now: nowIso(), tasks: [], stories: [], later: [], deck: [], fresh: 0, asking: false };
 }

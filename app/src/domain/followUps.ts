@@ -1,7 +1,7 @@
 import { liveLines } from './flow';
 import { byPosition } from './items';
 import { isLabourCharge } from './linePrices';
-import { groupsChoice, groupsOf, groupOf, linesByGroup } from './lineGroups';
+import { groupsChoice, groupsOf, groupOf, isWork, linesByGroup } from './lineGroups';
 import { matchPartName } from './partsVocab';
 import { workOfLine } from './labourRates';
 import { serviceCircle, type ServiceFrom } from './servicePrice';
@@ -246,17 +246,18 @@ export function followScopes(order: Pick<Order, 'lineGroups' | 'groupOn' | 'grou
   const items = [...unsorted].sort(byPosition);
   const groups = groupsOf(order);
   if (groups.length < 2) return [{ lines: liveLines(items), all: items.filter((i) => i.kind !== 'discount') }];
-  const advice = new Set(groups.filter((g) => g.advice).map((g) => g.id));
-  const notAdvice = (i: OrderItem) => i.kind !== 'discount' && !advice.has(groupOf(i, groups));
+  // (the recommendations and the draft bring none and take none — v1.63, v1.108)
+  const apart = new Set(groups.filter((g) => !isWork(g)).map((g) => g.id));
+  const inWork = (i: OrderItem) => i.kind !== 'discount' && !apart.has(groupOf(i, groups));
   if (!groupsChoice(order)) {
     // The job's parts (v1.56): one car, one visit — one alignment over every group of work.
     const lines = linesByGroup(order, items).flat();
-    return [{ lines: liveLines(lines.filter(notAdvice)), all: items.filter(notAdvice) }];
+    return [{ lines: liveLines(lines.filter(inWork)), all: items.filter(inWork) }];
   }
   const by = linesByGroup(order, items);
   return groups
     .map((g, k) => ({ group: g.id, lines: liveLines(by[k] ?? []), all: items.filter((i) => i.kind !== 'discount' && groupOf(i, groups) === g.id) }))
-    .filter((s) => !advice.has(s.group));
+    .filter((s) => !apart.has(s.group));
 }
 
 /** A service a scope wants: how many, the lines that bring it (their names), the group it goes to. */

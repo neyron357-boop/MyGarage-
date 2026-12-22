@@ -88,16 +88,7 @@ const BARE_LIGHT = new Set(['gasket', 'seal', 'ring']);
 const FLOOR_Q = 0.25;
 const FLOOR_FROM = 8;
 
-const read = new Map<string, PartName>();
-function nameOf(s: string): PartName {
-  let n = read.get(s);
-  if (!n) {
-    n = partName(s);
-    if (read.size > 5000) read.clear();
-    read.set(s, n);
-  }
-  return n;
-}
+const nameOf = (s: string): PartName => partName(s);
 const alike = (a: PartName, b: PartName) => partSimilarity(a, b) >= ONE_PART;
 const covers = (a: PartName[], b: PartName[]) => a.every((x) => b.some((y) => alike(x, y)));
 /** Each part once: an original and its copy side by side (v0.90 #72 — options) are one part to the labour. */

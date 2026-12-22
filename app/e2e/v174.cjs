@@ -157,29 +157,44 @@ const SELF = '971500000001@c.us';
         await page.locator('[data-todo-page]').waitFor({ timeout: 20000 });
         await page.getByText('Перевести Рустаму 500 AED').first().waitFor({ timeout: 10000 });
         await settle(700);
-        const sections = await page.locator('[data-todo-section]').evaluateAll((els) => els.map((e) => e.getAttribute('data-todo-section')));
-        check(JSON.stringify(sections) === JSON.stringify(['top', 'today', 'low', 'later']), `${tag}: sections — important, today, not urgent, later (${sections})`);
-        const top = await page.locator('[data-todo-section="top"]').locator('xpath=../..').first().innerText();
-        check(/Перевести Рустаму/.test(top) && /инвойс/i.test(top), `${tag}: «Важно» — the boss's transfer, the invoice asked twice`);
-        check((await page.locator('.list-row:has([data-todo-tick])', { hasText: 'инвойс' }).count()) === 1, `${tag}: the invoice — one row`);
-        check(/2\sраза/.test(await page.locator('.list-row:has([data-todo-tick])', { hasText: 'инвойс' }).first().innerText()), `${tag}: the invoice — «2 раза»`);
-        check((await page.locator('.list-row', { hasText: 'Купить масло 5W-30' }).count()) === 1, `${tag}: the oil from two chats — one row`);
-        check((await page.locator('.list-row', { hasText: 'Карим' }).count()) === 1, `${tag}: the twins written before — one row`);
-        check((await page.locator('[data-todo-fold="low"]').getAttribute('aria-expanded')) === 'false', `${tag}: «Не срочно» — folded`);
-        check((await page.locator('.list-row', { hasText: 'Продлить страховку' }).locator('[data-todo-flag]').count()) === 1, `${tag}: an important thing under «Позже» — its flag`);
-        check((await page.locator('.list-row', { hasText: 'Перевести Рустаму' }).locator('[data-todo-flag]').count()) === 0, `${tag}: under «Важно» — no flag (every one is)`);
+        // v1.108 (the owner's note №112): a row a person or a car in two groups — «Сейчас» by what weighs most, «Подождёт»; what each says —
+        // its own words (every row of several unfolded in turn, the page read)
+        const words = {};
+        for (const g of ['now', 'wait']) {
+          const rows = page.locator(`[data-day-group="${g}"] [data-day-row]`);
+          words[g] = [];
+          for (let i = 0; i < (await rows.count()); i++) {
+            const row = rows.nth(i);
+            if (await row.locator('[data-day-count]').count()) {
+              await row.locator('.title').first().click();
+              await settle(350);
+              words[g].push(...(await row.locator('[data-day-thing]').allInnerTexts()));
+            } else words[g].push(await row.innerText());
+          }
+        }
+        const nowWords = words.now.join('\n');
+        const all = [...words.now, ...words.wait].join('\n');
+        const count = (re) => (all.match(re) ?? []).length;
+        check(/Перевести Рустаму/.test(nowWords) && /инвойс/i.test(nowWords), `${tag}: «Сейчас» — the boss's transfer, the invoice asked twice`);
+        check(count(/инвойс за Patrol/gi) === 1, `${tag}: the invoice — once`);
+        check(count(/Купить масло 5W-30/g) === 1, `${tag}: the oil from two chats — once`);
+        check(count(/Карим/g) === 1, `${tag}: the twins written before — once`);
+        check(!/Разобрать полку/.test(nowWords) && /Разобрать полку/.test(words.wait.join('\n')), `${tag}: what is not urgent — under «Подождёт»`);
+        check(!/Продлить страховку/.test(nowWords) && /Продлить страховку/.test(words.wait.join('\n')), `${tag}: tomorrow's — under «Подождёт»`);
         await shot('1-list');
         if (!full) {
           await ctx.close();
           continue;
         }
-        await page.locator('[data-todo-fold="low"]').click();
-        await settle(500);
-        check(await page.getByText('Разобрать полку в офисе').first().isVisible(), `${tag}: «Не срочно» opens`);
-        await shot('2-low');
 
         // the sheet: said twice; how much it matters — to «Не срочно» with «Отменить»
-        await page.locator('.list-row:has([data-todo-tick])', { hasText: 'инвойс' }).first().click();
+        // (v1.108: a thing held, here a right click — «Изменить»; a tap goes to its message)
+        const invoice = page.locator('[data-day-thing], [data-day-row]:not(:has([data-day-count]))').filter({ hasText: 'инвойс' }).first();
+        const omar = page.locator('[data-day-row]', { has: page.locator('[data-day-thing]', { hasText: 'инвойс' }) }).first();
+        if ((await omar.count()) && !(await omar.getAttribute('data-open'))) await omar.locator('.title').first().click();
+        await settle(400);
+        await invoice.click({ button: 'right' });
+        await page.locator('[role="menuitem"]').filter({ hasText: 'Изменить' }).first().click();
         const sheet = page.locator('[data-todo-sheet]');
         await sheet.waitFor({ timeout: 5000 });
         await settle(500);
@@ -190,12 +205,11 @@ const SELF = '971500000001@c.us';
         await sheet.locator('[data-todo-save]').click();
         await page.getByRole('button', { name: 'Отменить' }).first().waitFor({ timeout: 5000 });
         await settle(500);
-        const lowNow = await page.locator('[data-todo-section="low"]').locator('xpath=../..').first().innerText();
-        check(/инвойс/i.test(lowNow), `${tag}: set «Не срочно» — under it`);
+        const prio = () => page.evaluate(async () => (await (await import(window.__url('db/db.ts'))).db.todos.toArray()).find((x) => /инвойс за Patrol/i.test(x.text) && !x.goneAt)?.prio);
+        check((await prio()) === 'low', `${tag}: set «Не срочно»`);
         await page.getByRole('button', { name: 'Отменить' }).first().click();
         await settle(700);
-        const topAgain = await page.locator('[data-todo-section="top"]').locator('xpath=../..').first().innerText();
-        check(/инвойс/i.test(topAgain), `${tag}: «Отменить» — back under «Важно»`);
+        check((await prio()) === 'high', `${tag}: «Отменить» — important again`);
 
         // v1.82: «Зам» — the important first among its stories; what can wait is not said
         await page.goto(BASE + '#/todo');

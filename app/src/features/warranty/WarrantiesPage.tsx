@@ -171,11 +171,9 @@ export function WarrantiesPage() {
         )}
         {!!ended.length && (
           <div data-warranty-ended-group>
-            <button type="button" className="todo-fold-head" onClick={() => setEndedOpen(!endedOpen)} aria-expanded={endedOpen || !!query} data-warranty-ended-toggle>
-              <span className="group-title todo-section">
-                {t('warranty.ended')} <span className="count">{ended.length}</span>
-              </span>
-              <IconChevronDown className="todo-chev" size={18} stroke={2.2} aria-hidden />
+            <button type="button" className="day-fold" onClick={() => setEndedOpen(!endedOpen)} aria-expanded={endedOpen || !!query} data-warranty-ended-toggle>
+              {t('warranty.ended')} <span className="count">{ended.length}</span>
+              <IconChevronDown size={18} stroke={2.2} aria-hidden />
             </button>
             <Fold open={endedOpen || !!query}>
               <List>{ended.map(cardRow)}</List>

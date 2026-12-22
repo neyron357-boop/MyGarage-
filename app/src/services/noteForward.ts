@@ -2,34 +2,20 @@ import { db, uid } from '../db/db';
 import { circleTitle } from '../domain/circleTitle';
 import { nowIso } from '../domain/dates';
 import { type ForwardNote, notesInItems, WA_FORWARD_MAX } from '../domain/noteForward';
-import type { JobNote, Lang, OrderItem } from '../domain/types';
+import { inDraft } from '../domain/lineGroups';
+import type { JobNote, Order, OrderItem } from '../domain/types';
 import { AppError } from './errors';
 import { mediaBlob } from './media';
-import { addNote } from './notes';
 import { queueWa } from './waOutbox';
 
 /*
- * «Снимки» (v1.19.3, the owner: «в быстрых действиях «＋» — действие, которое сразу открывает камеру, фото или видео по выбору;
- * снимаю — оно сначала сохраняется в одном месте в приложении, как заметки; потом их можно переслать в заметки заказов, в чат
- * WhatsApp и т. д.»): the shots are notes of no job and no garage — `orderId` is `SNAPS` ('snaps'; no job ever has that id),
- * so the notes' own screen, its picking, its viewer and its player serve them; a shot moved to a job becomes that job's note
- * (`moveNotes`). The same `moveNotes` and `forwardNotes` serve a job's notes too.
+ * Notes passed on (v1.19.3): picked in a job's history — to a WhatsApp chat, to another job, or by the phone's «Поделиться».
+ * (They began with «Снимки», the camera's own box of shots — gone since v1.108: the owner's note №114, «удалить! не пользуюсь»;
+ * none was ever kept in it.)
  */
-export const SNAPS = 'snaps';
-
-/** The shots, oldest first (`SnapsPage`). */
-export const snapNotes = () => db.notes.where('orderId').equals(SNAPS).sortBy('createdAt');
-export const snapCount = () => db.notes.where('orderId').equals(SNAPS).count();
-
-/** A photo or a video from the camera kept as a shot — the video as it was taken (up to 200 MB, services/media.ts). */
-export async function addSnap(file: File): Promise<JobNote> {
-  const video = file.type.startsWith('video/');
-  if (!video && !file.type.startsWith('image/')) throw new AppError('err.notMedia');
-  return addNote(SNAPS, video ? { video: file } : { photo: file });
-}
 
 /**
- * Notes moved to another job (or to the shots): the note itself moves — its file with it (owned by the note). The job they go to
+ * Notes moved to another job: the note itself moves — its file with it (owned by the note). The job they go to
  * comes first on the board. Gives back what moved, for «Отменить».
  */
 export async function moveNotes(ids: string[], orderId: string): Promise<{ id: string; from: string }[]> {
@@ -42,7 +28,7 @@ export async function moveNotes(ids: string[], orderId: string): Promise<{ id: s
       // an answer to a note left behind is an answer to nothing there
       await db.notes.update(id, { orderId, replyTo: undefined });
     }
-    if (moved.length && orderId !== SNAPS && orderId !== '') await db.orders.update(orderId, { updatedAt: nowIso() });
+    if (moved.length && orderId !== '') await db.orders.update(orderId, { updatedAt: nowIso() });
   });
   return moved;
 }
@@ -87,9 +73,15 @@ async function withTitles(notes: JobNote[]): Promise<ForwardNote[]> {
   if (!circles.length) return notes;
   const lines = new Map<string, OrderItem>();
   for (const it of await db.items.bulkGet([...new Set(circles.map((n) => n.titleLine).filter((x): x is string => !!x))])) if (it) lines.set(it.id, it);
-  const lang = new Map<string, Lang>();
-  for (const o of await db.orders.bulkGet([...new Set(circles.map((n) => n.orderId))])) if (o) lang.set(o.id, o.docLanguage ?? 'en');
-  return notes.map((n) => (circles.includes(n) ? { ...n, title: circleTitle(n, [...lines.values()], lang.get(n.orderId) ?? 'en') } : n));
+  const jobs = new Map<string, Order>();
+  for (const o of await db.orders.bulkGet([...new Set(circles.map((n) => n.orderId))])) if (o) jobs.set(o.id, o);
+  return notes.map((n) => {
+    if (!circles.includes(n)) return n;
+    const job = jobs.get(n.orderId);
+    // v1.108: titled by a line of the manager's draft — his own word, it goes without a title
+    if (job && inDraft(job, [...lines.values()], n.titleLine)) return { ...n, title: undefined, titleLine: undefined };
+    return { ...n, title: circleTitle(n, [...lines.values()], job?.docLanguage ?? 'en') };
+  });
 }
 
 /** The notes as files and words for the phone's own «Поделиться» (any app; a big video too). */

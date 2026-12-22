@@ -84,7 +84,7 @@ export async function priceHintsFor(itemId: string): Promise<{ hints: PriceHint[
   const vehicle = order ? await db.vehicles.get(order.vehicleId) : undefined;
   const part = lineName((item.titleEn || item.titleRu || '').trim());
   if (!part) return { hints: [], suppliers: new Map() };
-  const [points, sups] = await Promise.all([db.priceBook.toArray(), db.suppliers.toArray()]);
+  const [points, sups] = await Promise.all([wholeTable(db.priceBook), wholeTable(db.suppliers)]);
   // The very part (v1.06.1: 0.9 — «BRACKET ASSY-ENGINE MTG» is a piece of a mount, not one), no work's price; six at most.
   const hints = priceHints(points.filter((p) => !p.service), { part, make: vehicle?.make, model: vehicle?.model, vin: vehicle?.vin, itemId, partNumber: item.partNumber }, 6, 0.9);
   return { hints, suppliers: new Map(sups.map((s) => [s.id, s])) };
@@ -209,7 +209,7 @@ export async function historyOffersFor(orderId: string): Promise<Map<string, { o
   const vehicle = await db.vehicles.get(order.vehicleId);
   const numbered = items.some((i) => !!i.partNumber?.trim());
   if (!vehicle?.make && !vehicle?.vin && !numbered) return out;
-  const [points, sups] = await Promise.all([db.priceBook.toArray(), db.suppliers.toArray()]);
+  const [points, sups] = await Promise.all([wholeTable(db.priceBook), wholeTable(db.suppliers)]);
   if (!points.length) return out;
   const names = new Map(sups.map((s) => [s.id, s.name]));
   for (const i of items) {

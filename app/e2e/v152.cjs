@@ -88,7 +88,7 @@ async function seed(page) {
         // The board's tabs: whose move it is.
         const quick = top('[data-board-quick]');
         await quick.waitFor();
-        const names = (await quick.locator('.chip').allInnerTexts()).map((x) => x.replace(/\s*\d+$/, '').trim());
+        const names = (await quick.locator('[data-quick]').allInnerTexts()).map((x) => x.replace(/\s*\d+$/, '').trim());
         check(JSON.stringify(names) === JSON.stringify(['Все', 'Мне', 'Клиент', 'Механики', 'Машины нет', 'Архив']), `phone: the tabs are whose move it is — ${names.join(' · ')}`);
         await shot('board-all');
         const allText = await top('.tab-panel').innerText();
@@ -146,7 +146,7 @@ async function seed(page) {
       check((await top('[data-line-state]').count()) === 0, `${view}: a company — no marks on its lines`);
       // (the screen on top only — the job before stays under it on a phone)
       await page.waitForTimeout(700);
-      check((await top('button').filter({ hasText: /^Готово/ }).count()) > 0 && (await top('button').filter({ hasText: /^Клиенту/ }).count()) === 0, `${view}: a company — «Готово», no «Клиенту»`);
+      check((await top('button').filter({ hasText: /^Готово/ }).count()) > 0 && (await top('button:not(.action-tile)').filter({ hasText: /^Клиенту/ }).count()) === 0, `${view}: a company — «Готово», no «Клиенту»`); // (the tile «Клиенту» — «Показать клиенту», v1.93 — is not it)
       await shot('job-company');
 
       // A quote sent: ⧗.
@@ -159,6 +159,9 @@ async function seed(page) {
         await page.evaluate(async (id) => (await import('/src/services/money.ts')).quickInvoice(id), ids.tell);
         await page.goto(`${BASE}#/orders/${ids.tell}?tab=notes`);
         await page.waitForTimeout(1200);
+        // (v1.108: small changes of a moment are folded in one line — unfolded, all read)
+        for (const b of await top('[data-feed-small] > button[aria-expanded="false"]').all()) await b.tap();
+        await page.waitForTimeout(400);
         const hist = await top('.tab-panel, .notes-chat, main').first().innerText().catch(() => page.innerText('body'));
         const body = hist || (await page.innerText('body'));
         check(/Согласовано устно при выписке/.test(body) && !/Смета №1 отправлена/.test(body), `${view}: the history — «Согласовано устно при выписке»`);

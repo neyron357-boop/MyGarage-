@@ -53,6 +53,9 @@ const BASE = process.env.BASE_URL || 'http://localhost:5173/';
     // the switch in «Оформление»
     await page.goto(BASE + '#/more');
     await page.waitForTimeout(1500);
+    // (v1.108: «Оформление» is folded)
+    await page.locator('[data-more-look]').click().catch(() => undefined);
+    await page.waitForTimeout(500);
     const sw = page.locator('[data-ui-sound]');
     check((await sw.count()) > 0, 'п.4: «Звуки интерфейса» in «Оформление»');
     if (await sw.count()) {

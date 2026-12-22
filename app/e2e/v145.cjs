@@ -116,7 +116,7 @@ async function pdfText(page, id, group) {
       await settle(1200);
       const id = await makeJob(page);
       await page.goto(BASE + `#/orders/${id}`);
-      await top('[data-add-line]').first().waitFor({ timeout: 30000 });
+      await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 30000 });
       await settle(1200);
 
       // ---- one group: its tab and «＋» in one row over the lines; no «Варианты»
@@ -154,7 +154,7 @@ async function pdfText(page, id, group) {
       // ---- group 1: pick two lines, «В группу» → «Копировать» → group 2
       await top('[data-group-tab="1"]').tap();
       await settle(700);
-      await top('[data-more], button[aria-label="Ещё"]').first().tap().catch(async () => top('.page-head-right button').last().tap());
+      await top('.nav-bar button[aria-label="Ещё"]').last().tap();
       await settle(700);
       await page.locator('.action-tile').filter({ hasText: 'Выбрать' }).first().tap();
       await settle(700);

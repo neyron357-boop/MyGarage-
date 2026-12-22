@@ -1,6 +1,6 @@
 import { usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { DeskSplit } from '../../ui/desk';
-import { ActionIcon, Alert, Badge, Box, Button, Group, SimpleGrid, Stack, Text } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Group, Stack, Text } from '@mantine/core';
 import { IconCar, IconNote, IconPencil, IconPlus, IconUsersGroup } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,10 +10,11 @@ import { formatDate } from '../../domain/dates';
 import { activeInvoice } from '../../domain/invoice';
 import { formatPhone } from '../../domain/phone';
 import { loadHistoryDebts } from '../../services/debts';
+import { statusOf } from '../../services/flow';
 import { bundleAmountDue, loadRowBundles } from '../../services/orders';
 import { ContactTiles, EmptyState, Field, Kpi, List, ListRow, Money, PageHeader, PageSkeleton, PlateText, Section, PersonAvatar } from '../../ui/components';
 import { LinkedMoney } from '../money/LinkedMoney';
-import { OrderStatus } from '../job/phase';
+import { StatusTag } from '../job/phase';
 import { CustomerDrivers } from '../job/Driver';
 import { CustomerHistory } from './HistoryInvoices';
 import { CustomerLineOf } from './CustomerLine';
@@ -25,6 +26,8 @@ import { useWaSel } from '../../ui/waSel';
 import { CustomerServiceBlock } from '../service/ServiceBlocks';
 import { DocsBlock } from '../docs/ClientDocs';
 import { useAction } from '../../ui/hooks';
+import { useMoreRows } from '../../ui/moreRows';
+import { SimpleGrid } from '../../ui/SimpleGrid';
 
 export function CustomerPage() {
   const { id } = useParams();
@@ -43,6 +46,8 @@ export function CustomerPage() {
     const [cars, orders] = await Promise.all([db.vehicles.where('customerId').equals(c.id).toArray(), db.orders.where('customerId').equals(c.id).reverse().sortBy('createdAt')]);
     // v1.13: what the sums need of each job (its lines, invoices, payments) — a table at a time, not every job whole
     const bundles = (await loadRowBundles(orders)).filter(Boolean);
+    // (each visit's status by the same reading — v1.108: a row read its job whole for it)
+    const statuses = new Map(bundles.flatMap((b) => (b ? [[b.order.id, statusOf(b)] as const] : [])));
     let debt = 0;
     let spent = 0;
     for (const b of bundles) {
@@ -52,11 +57,14 @@ export function CustomerPage() {
     }
     // v0.47: and what its invoices from before the app still owe (the same sum as on its card in «Долги»).
     debt += ((await loadHistoryDebts(c.id))[0]?.dues ?? []).reduce((a, d) => a + d.dueFils, 0);
-    return { c, cars, orders, debt, spent, vehicles: new Map(cars.map((v) => [v.id, v])) };
+    return { c, cars, orders, statuses, debt, spent, vehicles: new Map(cars.map((v) => [v.id, v])) };
   }, [id]);
+  // A company's page (v1.108: hundreds of visits, dozens of cars) is drawn as it is scrolled.
+  const visitRows = useMoreRows(data?.orders.length ?? 0, id ?? '', 20);
+  const carRows = useMoreRows(data?.cars.length ?? 0, id ?? '', 12);
   if (data === undefined) return <PageSkeleton variant="detail" />;
   if (data === null) return <EmptyState title={t('err.notFound')} />;
-  const { c, cars, orders, debt, spent, vehicles } = data;
+  const { c, cars, orders, statuses, debt, spent, vehicles } = data;
   const displayName = c.type === 'company' && c.companyName ? c.companyName : c.name;
   return (
     <>
@@ -145,7 +153,7 @@ export function CustomerPage() {
                 <EmptyState icon={IconCar}>{t('customer.noCars')}</EmptyState>
               ) : (
                 <List>
-                  {cars.map((v) => (
+                  {cars.slice(0, carRows.limit).map((v) => (
                     <ListRow
                       key={v.id}
                       data-route={`/vehicles/${v.id}`} onClick={() => navigate(`/vehicles/${v.id}`)}
@@ -171,6 +179,7 @@ export function CustomerPage() {
                   ))}
                 </List>
               )}
+              {carRows.more()}
             </Section>
             {/* v1.16: its cars due for a regular service — one tap to them and their message */}
             <CustomerServiceBlock customerId={c.id} />
@@ -185,8 +194,9 @@ export function CustomerPage() {
                 <EmptyState>{t('customer.noOrders')}</EmptyState>
               ) : (
                 <List>
-                  {orders.map((o) => {
+                  {orders.slice(0, visitRows.limit).map((o) => {
                     const v = vehicles.get(o.vehicleId);
+                    const status = statuses.get(o.id);
                     return (
                       <ListRow
                         key={o.id}
@@ -205,7 +215,7 @@ export function CustomerPage() {
                               {o.driver ? ` · ${o.driver.name || formatPhone(o.driver.phone)}` : ''}
                             </span>
                             <Group gap={6}>
-                              <OrderStatus orderId={o.id} stage={o.stage} />
+                              {status && <StatusTag status={status} />}
                               {o.warrantyOfOrderId && <Badge color="grape" size="sm">{t('flags.warranty')}</Badge>}
                             </Group>
                           </Stack>
@@ -215,6 +225,7 @@ export function CustomerPage() {
                   })}
                 </List>
               )}
+              {visitRows.more()}
             </Section>
             <Box mt="lg">
               <LinkedMoney link={{ customerId: c.id }} by="customerId" />

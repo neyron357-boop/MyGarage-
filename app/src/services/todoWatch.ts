@@ -369,11 +369,16 @@ let sweepSoon: ReturnType<typeof setTimeout> | undefined;
 export function startTodoWatch() {
   if (started || typeof window === 'undefined') return;
   started = true;
-  // the old done ones let go; the same thing written twice (before v1.74, or by two devices) — one
-  void tidyTodos()
-    .then(() => mergeTodoTwins())
-    .then(() => dropAskedPrices())
-    .catch(() => 0);
+  // the old done ones let go; the same thing written twice (before v1.74, or by two devices) — one. A chore: when the start is over
+  // (v1.108: each of the three read all the things to do while the board was being read).
+  setTimeout(
+    () =>
+      void tidyTodos()
+        .then(() => mergeTodoTwins())
+        .then(() => dropAskedPrices())
+        .catch(() => 0),
+    20_000,
+  );
   onWaEvent((ev) => {
     if (ev.t === 'msg' && !notAChat(ev.msg.chat)) {
       // (more than a few hundred at once — let go: the sweep reads them)

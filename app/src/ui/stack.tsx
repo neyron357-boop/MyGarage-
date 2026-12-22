@@ -41,7 +41,8 @@ const MODAL_RE = /^\/(orders\/new|todo)$/;
 /** What stays at the bottom under a screen: the tab bar with «＋» ('true'), «＋» alone ('plus'), nothing ('false'). */
 export function barOf(loc: Pick<Location, 'pathname' | 'search'>): 'true' | 'plus' | 'false' {
   if (FOCUS_RE.test(loc.pathname)) return 'false';
-  if (JOB_RE.test(loc.pathname)) return /[?&]tab=notes(&|$)/.test(loc.search) ? 'false' : 'plus';
+  // «＋» adds a line (v1.108): only on the job's own tab — not under its car, its history, its expenses.
+  if (JOB_RE.test(loc.pathname)) return /[?&]tab=(notes|car|expenses)(&|$)/.test(loc.search) ? 'false' : 'plus';
   return 'true';
 }
 const isModal = (pathname: string) => MODAL_RE.test(pathname);
@@ -349,13 +350,20 @@ const Screen = memo(function Screen({ entry, role, render }: { entry: Entry; rol
   }, [nav, bottom]);
   const front = useRef({ on: role === 'top', wakes: 0, subs: new Set<() => void>() });
   useLayoutEffect(() => {
-    // Screens under the one in front cannot be reached (focus, taps, screen readers).
-    ref.current?.toggleAttribute('inert', role !== 'top');
     const f = front.current;
     const on = role === 'top';
     if (on === f.on) return;
     f.on = on;
-    if (!on) return;
+    if (!on) {
+      // A screen not in front cannot be reached: at rest it is hidden (styles.css), while it moves its dim takes the taps — not `inert`
+      // (v1.108: set as the move begins, it restyled every element of the screen covered: the board's eight hundred, twice what the
+      // job being opened took). A field typed in on it lets go, with its keyboard — unless the screen in front has taken the focus.
+      const frame = requestAnimationFrame(() => {
+        const at = document.activeElement;
+        if (at instanceof HTMLElement && ref.current?.contains(at)) at.blur();
+      });
+      return () => cancelAnimationFrame(frame);
+    }
     f.wakes += 1;
     f.subs.forEach((cb) => cb());
   }, [role]);

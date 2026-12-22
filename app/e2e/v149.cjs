@@ -146,10 +146,10 @@ async function launch() {
       const found = await page.locator('[data-day-kind="reply"]').first().waitFor({ timeout: 60000 }).then(() => true, () => false);
       check(found, `${tag}: «Ждёт ответа» in «Сегодня»`);
       if (found) {
-        const row = page.locator('.list-row:has([data-day-kind="reply"])').first();
+        const row = page.locator('.list-row[data-day-kind="reply"]').first();
         // the sheet up and still
         await settle(900);
-        check((await row.innerText()).includes('ждёт ответа') && (await row.innerText()).includes('when will my car be ready?'), `${tag}: who waits and their words`);
+        check(/\d+\s*(мин|ч)/.test(await row.innerText()) && (await row.innerText()).includes('when will my car be ready?'), `${tag}: who waits, their words and how long (${(await row.innerText()).replace(/\s+/g, ' ')})`);
         await shot('3-today-reply');
         await row.click();
         await page.waitForURL(/#\/whatsapp\/chat\//, { timeout: 10000 });

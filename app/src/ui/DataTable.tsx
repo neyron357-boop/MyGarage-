@@ -1,5 +1,5 @@
 import { IconArrowDown, IconArrowUp } from '@tabler/icons-react';
-import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { useMoreRows } from './moreRows';
 
 /*
@@ -70,21 +70,7 @@ function walk(e: KeyboardEvent<HTMLTableRowElement>, open: () => void) {
   rows[at + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();
 }
 
-export function DataTable<T>({
-  rows,
-  sections,
-  columns,
-  rowKey,
-  onRow,
-  onRowMenu,
-  rowRoute,
-  rowDim,
-  initialSort = null,
-  sortId,
-  empty,
-  label,
-  page,
-}: {
+interface TableProps<T> {
   rows?: T[];
   /** Rows in groups, each under its own head (then no sorting: the groups keep their order). */
   sections?: TableSection<T>[];
@@ -105,18 +91,37 @@ export function DataTable<T>({
   label?: string;
   /** A long list (v0.60.1): its rows drawn as it is scrolled, the first thirty at once. */
   page?: boolean;
-}) {
+}
+
+export function DataTable<T>(props: TableProps<T>) {
+  const { rows, sections, columns, rowKey, onRow, onRowMenu, rowRoute, rowDim, initialSort = null, sortId, empty, label, page } = props;
   const [sort, setSort] = useState<Sort>(() => readSort(sortId, initialSort));
   const col = sort ? columns.find((c) => c.key === sort.key && c.sort) : undefined;
   const sorted = !sections && rows && col && sort ? [...rows].sort((a, b) => sort.dir * compare(col.sort!(a), col.sort!(b))) : rows;
-  const shown = useMoreRows(page && sorted ? sorted.length : 0, `${rows?.length}|${sort?.key}|${sort?.dir}`);
+  // (rows in groups, v1.108: the count goes over all of them; another view of them is another table to its caller — nothing starts over here)
+  const total = !page ? 0 : sections ? sections.reduce((n, s) => n + s.rows.length, 0) : (sorted?.length ?? 0);
+  const shown = useMoreRows(total, sections ? '' : `${sort?.key}|${sort?.dir}`, undefined, 0, 12);
   const drawn = page && sorted ? sorted.slice(0, shown.limit) : sorted;
+  const groups: TableSection<T>[] = [];
+  let left = page ? shown.limit : Infinity;
+  for (const s of sections ?? []) {
+    if (!s.rows.length || left <= 0) continue;
+    groups.push(s.rows.length > left ? { ...s, rows: s.rows.slice(0, left) } : s);
+    left -= s.rows.length;
+  }
   const pick = (c: Column<T>) => {
     const next: Sort = sort?.key === c.key ? { key: c.key, dir: sort.dir === 1 ? -1 : 1 } : { key: c.key, dir: c.desc ? -1 : 1 };
     setSort(next);
     writeSort(sortId, next);
   };
+  // v1.108: the table alone drawn again (the next rows as it is scrolled, a sort) — the rows there are stay the same elements, only the
+  // new ones are made. Drawn by its screen (`props` are others) — each is made again.
+  const made = useMemo(() => new Map<T, ReactNode>(), [props]);
   const row = (r: T) => {
+    if (!made.has(r)) made.set(r, makeRow(r));
+    return made.get(r);
+  };
+  const makeRow = (r: T) => {
     const k = rowKey(r);
     return (
       <tr
@@ -176,18 +181,14 @@ export function DataTable<T>({
         </thead>
         <tbody>
           {sections
-            ? sections.map((s) =>
-                s.rows.length ? (
-                  [
-                    <tr key={`g-${s.key}`} className="dt-group">
-                      <td colSpan={columns.length}>{s.head}</td>
-                    </tr>,
-                    ...s.rows.map(row),
-                  ]
-                ) : null,
-              )
+            ? groups.map((s) => [
+                <tr key={`g-${s.key}`} className="dt-group">
+                  <td colSpan={columns.length}>{s.head}</td>
+                </tr>,
+                ...s.rows.map(row),
+              ])
             : drawn?.map(row)}
-          {page && !sections && shown.more('tr', columns.length)}
+          {page && shown.more('tr', columns.length)}
           {nothing && empty && (
             <tr>
               <td colSpan={columns.length} className="dt-empty">

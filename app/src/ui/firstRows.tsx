@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { startTransition, useEffect, useState, type ReactNode } from 'react';
 
 /** How many rows of a long list come with the screen. */
 export const FIRST_ROWS = 10;
@@ -19,7 +19,8 @@ export function useWholeList(total: number): boolean {
     // Two frames: the screen's first one is painted (its transition has begun), then the rest is made.
     let second = 0;
     const one = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => setState('all'));
+      // (between the frames, v1.108 — not one task)
+      second = requestAnimationFrame(() => startTransition(() => setState('all')));
     });
     return () => {
       cancelAnimationFrame(one);
@@ -45,20 +46,20 @@ export function FirstRows({ rows }: { rows: ReactNode[] }) {
  * the tap; 330 ms of it measured here at a phone's speed). The screen comes with its top (the plate and its keyboard), the
  * rest `frames` frames later (2 — once the first is painted, as a long list's rows: `useWholeList`; more — a part after
  * that one, so no frame makes it all). Its own component: the later step renders only what it holds. `when` false — all
- * at once (the computer, where nothing slides in).
+ * at once (the computer, where nothing slides in). `meanwhile` — what keeps its place until then, when there is something under it.
  */
-export function Later({ children, when = true, frames = 2 }: { children: ReactNode; when?: boolean; frames?: number }) {
+export function Later({ children, when = true, frames = 2, meanwhile = null }: { children: ReactNode; when?: boolean; frames?: number; meanwhile?: ReactNode }) {
   const [now, setNow] = useState(!when);
   useEffect(() => {
     if (now) return;
     let left = frames;
     let raf = 0;
     const tick = () => {
-      if (--left <= 0) setNow(true);
+      if (--left <= 0) startTransition(() => setNow(true));
       else raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [now, frames]);
-  return now ? <>{children}</> : null;
+  return <>{now ? children : meanwhile}</>;
 }

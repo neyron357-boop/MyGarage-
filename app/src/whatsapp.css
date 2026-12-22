@@ -101,9 +101,60 @@ html:not(.desk) .wa-tabs .scroll-tabs[data-segmented] button[data-active='true']
   font-size: 13px;
   font-weight: 700;
 }
-.wa-menu-n {
+/* A tab held to be moved (ui/tabMove.ts): it stands over the others, as if picked up. */
+.scroll-tabs > [data-tab],
+.wa-chips > [data-tab] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.tab-lift {
+  z-index: 3;
+}
+.tab-lift:not([data-active='true']) {
+  border-radius: 999px;
+  background: var(--app-card) !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+}
+[data-moving] > .scroll-tabs-pill {
+  z-index: 2;
+}
+[data-moving] > [data-tab][data-active='true'] {
+  z-index: 4;
+}
+
+/* WhatsApp's archive over the chats (a phone, v1.108): a low row, its sign in the pictures' column. */
+html:not(.desk) .wa-archive-row .list-row {
+  min-height: 48px;
+  align-items: center;
+}
+html:not(.desk) .wa-archive-row .list-row > .body {
+  padding: 0;
+}
+html:not(.desk) .wa-archive-row {
+  position: relative;
+}
+html:not(.desk) .wa-archive-row::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 64px;
+  border-bottom: 0.5px solid var(--app-hairline);
+}
+html:not(.desk) .wa-archive-row .list-row .title {
+  font-weight: 500;
+}
+html:not(.desk) .wa-archive-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
   color: var(--app-label-2);
-  font-size: 13px;
+}
+html:not(.desk) .wa-archive-row .wa-row-when {
+  align-self: center;
+  font-size: 15px;
+  line-height: 20px;
 }
 
 /* A row: the name and when, the last words, the garage's own line. 76 pt whatever it says. */
@@ -2273,6 +2324,9 @@ html.desk .wa-jump {
   -webkit-user-select: none;
   user-select: none;
 }
+[data-lifted] {
+  visibility: hidden;
+}
 .wa-focus-shade {
   position: absolute;
   inset: 0;
@@ -2292,6 +2346,19 @@ html.desk .wa-jump {
 }
 .wa-chat.wa-focus-msg .note-row {
   margin: 0;
+}
+/* A chat of the list lifted (v1.108): its row as a card. */
+.wa-focus-row {
+  position: absolute;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--app-card);
+  pointer-events: none;
+  animation: wa-lift var(--dur-3) var(--ease-ios) both;
+}
+.wa-focus-row .list-row {
+  border: 0;
+  background: none;
 }
 @keyframes wa-lift {
   from {
@@ -2710,6 +2777,7 @@ html:not(.desk) .wa-side-part .scroll-tabs[data-segmented] button {
 
 @media (prefers-reduced-motion: reduce) {
   .wa-focus-msg,
+  .wa-focus-row,
   .wa-focus-menu,
   .wa-focus-react,
   .wa-send,

@@ -1,4 +1,4 @@
-import { Button, Group, Modal, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
 import { IconBuildingBank, IconCash, IconCashBanknoteEdit, IconCashOff, IconCreditCard, IconSignature, IconUserDollar, type Icon } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -23,6 +23,7 @@ import { DateField, DayPill } from '../../ui/DateFields';
 import { useKeepTyped } from '../../ui/keepTyped';
 import { useAction } from '../../ui/hooks';
 import { SignatureBox, type SignatureHandle } from '../../ui/SignatureBox';
+import { SimpleGrid } from '../../ui/SimpleGrid';
 
 /**
  * How the job is settled: paid (cash, card, transfer), paid to the garage's owner (`closeUnpaid(…, 'owner')`), left on

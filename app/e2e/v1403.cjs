@@ -46,17 +46,18 @@ async function launch() {
 
     await page.goto(BASE + '#/settings?tab=data');
     await page.getByRole('button', { name: 'Загрузить демо-данные' }).click();
-    await page.waitForTimeout(1500);
+    await page.getByText('Демо-данные загружены').first().waitFor({ timeout: 60000 }); // (written for a few seconds — longer beside other scenarios)
     await page.goto(BASE + '#/');
     await top('[data-board-quick]').first().waitFor({ timeout: 30000 });
     await top('[data-board-quick] [data-quick="all"]').tap();
     await page.waitForTimeout(400);
-    await top('.job-card-open').first().tap();
-    await top('[data-add-line]').first().waitFor({ timeout: 20000 });
+    // (a job that takes lines: not a car still to come, not one paid)
+    await top('.job-row').filter({ hasNotText: /Ждём машину|Оплачено|Готова/ }).first().locator('.job-card-open').tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
     await page.waitForTimeout(700);
 
     // A new line without a price → «+ Цена».
-    await top('[data-add-line]').first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
     await sheet().waitFor();
     await page.waitForTimeout(500);
     const field = sheet().locator('.qa-field input').first();

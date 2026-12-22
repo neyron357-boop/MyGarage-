@@ -31,7 +31,7 @@ export async function duplicateJob(orderId: string, itemIds?: string[]): Promise
   // Not into a month closed for this customer (v0.69).
   assertDayOpen(customer, jobDay(from));
   const items = await db.items.where('orderId').equals(orderId).toArray();
-  const all = copyableLines(items);
+  const all = copyableLines(from, items);
   const lines = all.filter((i) => !itemIds || itemIds.includes(i.id));
   const now = nowIso();
   const copy = await db.transaction('rw', [db.orders, db.items, db.counters, db.events], async () => {

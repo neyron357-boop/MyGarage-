@@ -80,7 +80,7 @@ async function seed(page) {
 
       // Б1 + Б2 — the quick sheet
       await openJob(s.a);
-      await tap(top('[data-add-line]').first());
+      await tap(page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first());
       const field = page.locator('.qa-field input, input.qa-field').first();
       await field.waitFor();
       await field.fill('BMW X5 HEADLIGHT LEFT');

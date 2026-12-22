@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { openJobTab } = require('./jobtab.cjs');
 const path = require('path');
 const { chromium } = require('playwright');
 /*
@@ -46,8 +47,7 @@ async function run(browser, size, tag) {
   });
   const car = () => page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.vehicles.get(id)).color ?? null, vehicleId);
   await page.goto(BASE + '#/orders/' + orderId);
-  await page.locator('.job-car-compact-open, .job-papers').first().waitFor({ timeout: 30000 });
-  if (await page.locator('.job-car-compact-open').count()) await page.locator('.job-car-compact-open').first().click();
+  await openJobTab(page, 'car');
   const chip = page.locator('button.vin-chip[aria-label="Job card"]').first();
   await chip.waitFor({ timeout: 20000 });
   await chip.click();

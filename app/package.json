@@ -1,7 +1,7 @@
 {
   "name": "mygarage",
   "private": true,
-  "version": "1.107.0",
+  "version": "1.108.0",
   "type": "module",
   "scripts": {
     "postinstall": "node scripts/ocr-assets.cjs",
@@ -19,6 +19,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "node e2e/smoke.cjs",
+    "e2e:parts": "node e2e/smokeparts.cjs",
     "e2e:motion": "node e2e/motion.cjs",
     "e2e:photo": "node e2e/photopick.cjs",
     "e2e:whatsapp": "node e2e/whatsapp.cjs",

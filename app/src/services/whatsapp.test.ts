@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
+import { dubaiAt, dubaiDate } from '../domain/dates';
 import type { WaChat, WaMessage, WaStatus } from '../domain/whatsapp';
 import { createCustomer } from './customers';
 import { AppError } from './errors';
@@ -13,10 +14,12 @@ import {
   chatOfPhone,
   dropFailed,
   flushWa,
+  greetChat,
   retryWa,
   setWaDraft,
   setWaReply,
   waDraft,
+  waDrafts,
   waReplyOf,
   linkWa,
   loadChats,
@@ -35,7 +38,9 @@ import {
   waReady,
   waStore,
   waUnread,
+  wroteToday,
   type WaCallInit,
+  type WaStore,
 } from './whatsapp';
 
 /*
@@ -377,6 +382,72 @@ describe('a chat', () => {
     catchUpWa(0);
     await new Promise((r) => setTimeout(r, 20));
     expect(server.asked.slice(n).map((a) => a.path)).toEqual(['chats']);
+  });
+});
+
+describe('greeted today already (v1.108, note №116)', () => {
+  const now = new Date('2026-12-22T09:00:00.000Z');
+  const at = (iso: string, me: boolean) => ({ me, t: Date.parse(iso) });
+  const store = (last: unknown, messages: unknown[] = []) => ({ chats: [{ id: ALI, last }], messages: { [ALI]: messages } }) as unknown as WaStore;
+  it('we wrote there today, by Dubai’s day — by the chat’s last message or one before it', () => {
+    expect(wroteToday(ALI, store(at('2026-12-22T05:00:00.000Z', true)), now)).toBe(true);
+    expect(wroteToday(ALI, store(at('2026-12-22T08:00:00.000Z', false), [at('2026-12-22T06:00:00.000Z', true), at('2026-12-22T08:00:00.000Z', false)]), now)).toBe(true);
+    // 21:30 UTC of the 21st is the 22nd in Dubai
+    expect(wroteToday(ALI, store(at('2026-12-21T21:30:00.000Z', true)), now)).toBe(true);
+  });
+  it('yesterday’s, theirs only, nothing — not greeted yet', () => {
+    expect(wroteToday(ALI, store(at('2026-12-21T10:00:00.000Z', true)), now)).toBe(false);
+    expect(wroteToday(ALI, store(at('2026-12-22T08:00:00.000Z', false)), now)).toBe(false);
+    expect(wroteToday('971500000000@c.us', store(null), now)).toBe(false);
+  });
+});
+
+describe('the greeting in an empty field (v1.108, note №116)', () => {
+  const TOYOTA = 'Hello Ali Hassan, about your Toyota:';
+  const NISSAN = 'Hello Ali Hassan, about your Nissan:';
+  /** So many minutes ago — today, just after midnight too. */
+  const today = (minutes: number) => Math.max(Date.now() - minutes * 60_000, Date.parse(dubaiAt(dubaiDate(), 0)));
+  const ready = async (last: Partial<WaMessage> | null, messages: WaMessage[] = []) => {
+    server.chats = [chat(ALI, { t: Date.now(), last: last ? { t: today(5), me: false, type: 'chat', text: 'hi', ack: 0, ...last } : null } as Partial<WaChat>)];
+    server.messages = messages;
+    await refreshWa();
+    await loadChats();
+    setWaDraft(ALI, '');
+  };
+  it('there until it is touched — not a draft of the list; the next car’s greeting takes the place of the last one’s', async () => {
+    await ready(null);
+    await greetChat(ALI, TOYOTA);
+    expect([waDraft(ALI), waDrafts()[ALI]]).toEqual([TOYOTA, undefined]);
+    await greetChat(ALI, NISSAN);
+    expect(waDraft(ALI)).toBe(NISSAN);
+    // typed on: his own words from now on, no greeting over them
+    setWaDraft(ALI, `${NISSAN} your car is ready`);
+    await greetChat(ALI, TOYOTA);
+    expect([waDraft(ALI), waDrafts()[ALI]]).toEqual([`${NISSAN} your car is ready`, `${NISSAN} your car is ready`]);
+    setWaDraft(ALI, '');
+  });
+  it('written there today already — none, and a greeting put before is taken back', async () => {
+    await ready(null);
+    await greetChat(ALI, TOYOTA);
+    server.chats = [chat(ALI, { t: Date.now(), last: { t: today(1), me: true, type: 'chat', text: 'ok', ack: 2 } } as Partial<WaChat>)];
+    await loadChats(true);
+    await greetChat(ALI, NISSAN);
+    expect(waDraft(ALI)).toBe('');
+  });
+  it('the customer wrote last today: whether we answered him today is seen in the messages first', async () => {
+    await ready({ me: false }, [msg('m1', { me: true, t: today(9) }), msg('m2', { t: today(5) })]);
+    await greetChat(ALI, TOYOTA);
+    expect(waDraft(ALI)).toBe('');
+  });
+  it('left untouched — not there the next time the chat is opened', async () => {
+    await ready(null);
+    const off = showingChat(ALI);
+    await greetChat(ALI, TOYOTA);
+    expect(waDraft(ALI)).toBe(TOYOTA);
+    off();
+    await ticks();
+    await ticks();
+    expect(waDraft(ALI)).toBe('');
   });
 });
 

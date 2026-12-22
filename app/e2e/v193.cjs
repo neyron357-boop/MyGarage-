@@ -53,7 +53,7 @@ async function seed(page) {
       await page.waitForSelector('.nav-bar, .tab-bar, [data-tabbar], .desk-side', { timeout: 60000 });
       const id = await seed(page);
       await page.goto(BASE + `#/orders/${id}`);
-      await top('[data-add-line]').waitFor({ timeout: 30000 });
+      await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').waitFor({ timeout: 30000 });
       await page.waitForTimeout(800);
 
       // Lock: a phone — the tile of «…»; a PC — the head's button.
@@ -70,7 +70,7 @@ async function seed(page) {
       await top('[data-job-locked]').waitFor({ timeout: 10000 });
       await page.waitForTimeout(600);
       await shot('1-locked');
-      check((await top('[data-add-line]').count()) === 0, `${view}: locked — no «Добавить позицию»`);
+      check((await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').count()) === 0, `${view}: locked — no «Добавить позицию»`);
       const said = await page.evaluate(async (oid) => {
         const { db } = await import(window.__url('db/db.ts'));
         const o = await db.orders.get(oid);
@@ -91,7 +91,7 @@ async function seed(page) {
       await shot('2-unlock-ask');
       check((await top('[data-job-locked]').count()) === 1, `${view}: the question asked — still locked`);
       await tap(ask.getByRole('button', { name: 'Разблокировать' }));
-      await top('[data-add-line]').waitFor({ timeout: 10000 });
+      await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').waitFor({ timeout: 10000 });
       const open = await page.evaluate(async (oid) => !(await (await import(window.__url('db/db.ts'))).db.orders.get(oid)).locked, id);
       check(open && (await top('[data-job-locked]').count()) === 0, `${view}: unlocked — the lines can be added again`);
       await page.waitForTimeout(500);

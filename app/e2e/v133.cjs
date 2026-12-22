@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { openJobTab } = require('./jobtab.cjs');
 const path = require('path');
 const { chromium } = require('playwright');
 /*
@@ -109,9 +110,8 @@ async function run(browser, tag) {
     await page.waitForTimeout(8500);
   }
 
-  // 2. The job card: «Копировать» — the places alone. On a phone at «Нужна цена» the car's card is one row — opened first.
-  const fold = page.locator('.job-car-compact-open');
-  if (await fold.count()) await tap(fold.first());
+  // 2. The job card: «Копировать» — the places alone. On a phone the car's papers are on its own tab (v1.108).
+  await openJobTab(page, 'car');
   const chip = page.locator('button.vin-chip[aria-label="Job card"]').first();
   await chip.waitFor({ timeout: 20000 });
   await tap(chip);

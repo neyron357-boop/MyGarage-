@@ -3,12 +3,10 @@ const path = require('path');
 const { chromium } = require('playwright');
 
 /*
- * v1.19.3 — «Снимки» and notes passed on (the owner's night list of 30/11, п. 13, 14; a phone 390×844 with touch; every name made
- * up):
- * - «＋»: no «Заметка» and «Напоминание»; «Камера» — the phone's camera (photo or video), the shot kept in «Снимки»;
- * - «Снимки»: the shots as notes, the camera and the gallery at the foot; held — picked, «Переслать» → «В заметки заказа» — the
- *   shot is that job's note, «Отменить» brings it back;
- * - a job's notes: picked, «Переслать» — WhatsApp (with the server played), a job, «Поделиться».
+ * v1.19.3 — notes passed on (the owner's night list of 30/11, п. 13; a phone 390×844 with touch; every name made up). It began with
+ * «Снимки», the camera's own box of shots — gone since v1.108 (notes №108, №114: «удалить! не пользуюсь часто»):
+ * - «＋» held: no camera for notes; «Ещё»: no «Снимки» and «Заметки»;
+ * - a job's history: a photo picked, «Переслать» → «В заметки заказа» — it is the other job's note, «Отменить» brings it back.
  * Screenshots — test-results/v1193/.
  *
  * Usage: start the dev server afresh, then: BASE_URL=http://localhost:5191/ node e2e/v1193.cjs
@@ -53,33 +51,43 @@ async function launch() {
       return { id: o.id, n: o.number };
     });
 
-    // п. 14: the quick actions — «Камера», not «Заметка» / «Напоминание»
+    // v1.108 (№108, №114): among the quick actions no camera for notes, no «Заметка» / «Напоминание»; no «Снимки» anywhere
     await page.goto(BASE + '#/');
     await page.reload();
     await page.locator('.tab-plus').waitFor({ timeout: 20000 });
     const box = await page.locator('.tab-plus').boundingBox();
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
     await page.locator('.quick-layer[data-mode="sticky"]').waitFor();
-    check((await page.locator('[data-quick="snap"]').count()) === 1, 'п.14: «Камера» among the quick actions');
-    check((await page.locator('[data-quick="note"], [data-quick="remind"]').count()) === 0, 'п.14: no «Заметка» and «Напоминание»');
+    check((await page.locator('[data-quick="snap"], [data-quick="note"], [data-quick="remind"]').count()) === 0, 'v1.108: no camera for notes among the quick actions');
     await shot('01-quick');
-    // v1.22: the app's camera, photos and videos one after another — here its corner of the phone's photos (no camera here).
-    await page.locator('[data-quick="snap"]').click();
-    await page.locator('.cam').waitFor({ timeout: 10000 });
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('.cam-photos').click()]);
-    check(/image\/\*,video\/\*/.test((await chooser.element().getAttribute('accept')) || ''), 'п.14: the camera — photo or video');
-    await chooser.setFiles({ name: 'snap.jpg', mimeType: 'image/jpeg', buffer: JPG });
-    await page.waitForFunction(() => document.querySelector('[data-cam-done]')?.getAttribute('data-cam-done') === '1', null, { timeout: 10000 });
-    await page.locator('.cam-done').click();
-    await page.getByText('Сохранён 1 снимок').first().waitFor({ timeout: 10000 });
-    await page.locator('.mantine-Notification-root').getByRole('button', { name: 'Открыть' }).first().click();
-    await page.waitForURL(/#\/snaps/);
-    await top('[data-note-id]').first().waitFor({ timeout: 10000 });
-    await shot('02-snaps');
+    await page.keyboard.press('Escape');
+    await page.goto(BASE + '#/more');
+    await page.waitForTimeout(900);
+    check(!/Снимки|Заметки/.test(await page.locator('.screen[data-role="top"]').innerText()), 'v1.108: «Ещё» — no «Снимки», no «Заметки»');
 
-    // п. 14 → п. 13: held — picked; «Переслать» → «В заметки заказа»
+    // п. 13: a job's notes — two written, a photo taken from the phone; held — picked; «Переслать» → «В заметки заказа»
+    await page.evaluate(
+      async ({ id, b64 }) => {
+        const { addNote } = await import('/src/services/notes.ts');
+        const pause = () => new Promise((r) => setTimeout(r, 30));
+        await addNote(id, { text: 'Pads at 2 mm' });
+        await pause();
+        await addNote(id, { photo: new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }) });
+      },
+      { id: job.id, b64: JPG.toString('base64') },
+    );
+    const other = await page.evaluate(async () => {
+      const { checkIn } = await import('/src/services/orders.ts');
+      const o = await checkIn({ plate: { emirate: 'DXB', code: 'T', number: '91302' }, make: 'Nissan', model: 'Sunny', name: 'Snap Test Two', phone: '050 300 9131', docLanguage: 'en', complaint: 'Check', arrivedNow: true });
+      return { id: o.id, n: o.number };
+    });
+    await page.goto(BASE + `#/orders/${job.id}?tab=notes`);
+    await top('.hf [data-note-id]').first().waitFor({ timeout: 10000 });
+    await page.waitForTimeout(600);
+    await shot('02-history');
     // picked by a long press (a right click here, as the smoke does)
-    await top('.note-media, .note-bubble').first().click({ button: 'right' });
+    // (its tile in the feed — the strip of the job's media above it only opens)
+    await top('.hf .hf-shot [data-shot]').first().click({ button: 'right' });
     await top('.notes-picking').getByText('Выбрано: 1').waitFor({ timeout: 5000 });
     await top('[data-notes-forward]').waitFor({ timeout: 5000 });
     await top('[data-notes-forward]').tap();
@@ -87,16 +95,15 @@ async function launch() {
     await page.waitForTimeout(400);
     await shot('03-forward');
     await sheet().locator('.list-row').filter({ hasText: 'В заметки заказа' }).tap();
-    await sheet().locator('.list-row').filter({ hasText: `№${job.n}` }).first().waitFor({ timeout: 10000 });
-    await sheet().locator('.list-row').filter({ hasText: `№${job.n}` }).first().tap();
-    await page.getByText(`Перенесено в №${job.n}`).first().waitFor({ timeout: 10000 });
-    const inJob = await page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.notes.where('orderId').equals(id).count()), job.id);
-    check(inJob === 1, `п.14: the shot is the job's note now (${inJob})`);
+    await sheet().locator('.list-row').filter({ hasText: `№${other.n}` }).first().waitFor({ timeout: 10000 });
+    await sheet().locator('.list-row').filter({ hasText: `№${other.n}` }).first().tap();
+    await page.getByText(`Перенесено в №${other.n}`).first().waitFor({ timeout: 10000 });
+    const countOf = (id) => page.evaluate(async (x) => (await (await import('/src/db/db.ts')).db.notes.where('orderId').equals(x).count()), id);
+    check((await countOf(other.id)) === 1 && (await countOf(job.id)) === 1, `п.13: the photo is the other job's note now (${await countOf(other.id)}, left ${await countOf(job.id)})`);
     await shot('04-moved');
     await page.locator('.mantine-Notification-root').getByRole('button', { name: 'Отменить' }).first().click();
     await page.waitForTimeout(800);
-    const back = await page.evaluate(async () => (await (await import('/src/db/db.ts')).db.notes.where('orderId').equals('snaps').count()));
-    check(back === 1, `п.14: «Отменить» — back in «Снимки» (${back})`);
+    check((await countOf(other.id)) === 0 && (await countOf(job.id)) === 2, 'п.13: «Отменить» — back on its job');
     await ctx.close();
   } catch (e) {
     errors.push(String(e && e.stack ? e.stack : e));

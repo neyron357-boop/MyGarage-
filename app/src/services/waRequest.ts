@@ -19,7 +19,7 @@ import { addItem, ensureLabourLine } from './estimate';
 import { setBoardStatus } from './flow';
 import { checkIn, deleteJob, updateOrder } from './orders';
 import { addLineGroup, copyToGroup, moveToGroup, renameLineGroup } from './lineGroups';
-import { FIRST_GROUP } from '../domain/lineGroups';
+import { FIRST_GROUP, notDraft } from '../domain/lineGroups';
 import { ensureChats, fetchChatMessages, loadChatRoles, loadPeople, onWaEvent, waFileBlob, waReady, waStore } from './whatsapp';
 
 /*
@@ -212,7 +212,8 @@ async function makeJob(plan: RequestPlan, chat: Pick<WaChat, 'id' | 'name' | 'ph
   const company = !!carOwner && (carOwner.type === 'company' || !!carOwner.companyName?.trim());
   const owner = plan.ownerFromCard && company ? '' : plan.owner;
   if (current) {
-    const have = new Set((await db.items.where('orderId').equals(current.id).toArray()).flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x).map((x) => lineName(x).toUpperCase())));
+    // (v1.108: not the manager's draft — asked for now, a line goes onto the job)
+    const have = new Set(notDraft(current, await db.items.where('orderId').equals(current.id).toArray()).flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x).map((x) => lineName(x).toUpperCase())));
     let added = 0;
     for (const l of plan.lines) {
       if (have.has(lineName(l.titleEn).toUpperCase())) continue;

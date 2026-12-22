@@ -132,7 +132,8 @@ const cardsOf = (page) =>
     await page.screenshot({ path: path.join(OUT, 'phone-job-card.png') });
 
     // The car back: its battery under warranty, under the car.
-    await page.goto(BASE + '#/orders/' + s.back);
+    // (v1.108: the car's own — on its tab)
+    await page.goto(BASE + '#/orders/' + s.back + '?tab=car');
     await top('[data-car-warranty]').first().waitFor({ timeout: 20000 });
     check(/гарантии до/.test(await top('[data-car-warranty]').first().innerText()), 'the car back: «Аккумулятор на гарантии до …» under the car');
     await page.screenshot({ path: path.join(OUT, 'phone-car-back.png') });

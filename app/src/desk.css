@@ -549,6 +549,10 @@ html.desk .chip {
   padding: 4px 12px;
   font-size: 13px;
 }
+/* A row of the car's papers is a row, not a chip: with a photo or a symbol, it begins at the card's own edge (v1.108). */
+html.desk .chip.paper-row {
+  padding-inline: 0;
+}
 html.desk .chip-row {
   gap: 6px;
 }
@@ -1818,7 +1822,7 @@ html.desk .dt .mantine-Avatar-root {
     margin-top: 0 !important;
   }
   /* The card's facts two to a row in its column (four would not fit it). */
-  html.desk .desk-split-side .surface .mantine-SimpleGrid-root {
+  html.desk .desk-split-side .surface .cells {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
 }
@@ -2206,9 +2210,34 @@ html.desk .time-input {
   height: 32px;
   font-size: 14px;
 }
-html.desk .today-add {
-  min-height: 36px;
+/* «Все дела» on a PC (v1.108): «Сейчас» and «Подождёт» side by side; a row's buttons show under the mouse beside its tick. */
+@media (min-width: 1180px) {
+  html.desk .day-page[data-two] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+html.desk .day-list .list-row .title {
   font-size: 14px;
+  line-height: 19px;
+}
+html.desk .day-list .list-row .subtitle {
+  font-size: 13px;
+  line-height: 18px;
+}
+html.desk .day-thing,
+html.desk .day-main {
+  min-height: 38px;
+}
+html.desk .day-thing-text,
+html.desk .day-main,
+html.desk .day-all,
+html.desk .day-fold {
+  font-size: 14px;
+}
+html.desk .day-list .row-hover {
+  right: 56px;
 }
 
 /* ---------- WhatsApp on a PC (v0.78) ----------

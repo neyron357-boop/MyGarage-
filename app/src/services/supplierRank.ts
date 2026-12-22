@@ -1,16 +1,20 @@
+import type { Table } from 'dexie';
 import { db } from '../db/db';
 import { nowIso } from '../domain/dates';
 import { byPosition, itemTitle, lineName } from '../domain/items';
+import { notDraft } from '../domain/lineGroups';
 import { partOfLine } from '../domain/papers';
+import { partName } from '../domain/partMatch';
 import { rateSeen, seenOf } from '../domain/chatStudy';
 import { splitForMake } from '../domain/supplierMakes';
 import { buys, knowOf, pickTop, rankForJob, withSaidNo, rankSuppliers, relevance, supplierUse, useOf, type BoughtLine, type Ranked, type SupplierKnow, type SupplierUse, type TopCandidate } from '../domain/supplierRank';
-import type { ChatFact, Lang, OrderItem, Supplier, Vehicle } from '../domain/types';
+import type { ChatFact, Lang, Order, OrderItem, Supplier, Vehicle } from '../domain/types';
 import { chatIdOf, chatRole, waDigits, type ChatRoles, type WaChat, type Who } from '../domain/whatsapp';
 import { AppError } from './errors';
 import { noesOf, saidNoFor } from '../domain/saidNo';
 import { waAutoOf } from '../domain/waAuto';
 import { getSettings } from './settings';
+import { keptRead, wholeTable } from './tableCache';
 import { loadChatRoles, loadPeople, waStore } from './whatsapp';
 
 /*
@@ -20,15 +24,33 @@ import { loadChatRoles, loadPeople, waStore } from './whatsapp';
 
 const titleOf = (i: Pick<OrderItem, 'titleEn' | 'titleRu' | 'partNumber' | 'brand'>) => [i.titleEn, i.titleRu, i.partNumber, i.brand].filter(Boolean).join(' ');
 
+/**
+ * The jobs, their cars and their lines, each table read once (v1.108, the speed audit on the garage's data: the suppliers' sheet of a
+ * job asked for them one by one — 300 requests of the 345 it made).
+ */
+export interface Jobs {
+  orders: Order[];
+  vehicles: Vehicle[];
+  items: OrderItem[];
+}
+/**
+ * How a table is read here: anew (a live query hears a table's changes only by reading it), or — `wholeTable` (services/tableCache.ts),
+ * outside one — as it was read since it last changed.
+ */
+export type ReadTable = <T>(table: Table<T, string>) => Promise<T[]>;
+const anew: ReadTable = (table) => table.toArray();
+const readJobs = async (read: ReadTable): Promise<Jobs> => {
+  const [orders, vehicles, items] = await Promise.all([read(db.orders), read(db.vehicles), read(db.items)]);
+  return { orders, vehicles, items };
+};
+
 /** In the order they were bought (the latest last). */
-export async function boughtLines(): Promise<BoughtLine[]> {
+export async function boughtLines(given?: Jobs, read: ReadTable = anew): Promise<BoughtLine[]> {
+  const jobs = given ?? (await readJobs(read));
   // One pass: a part's supplier is indexed, a contractor's (on the line's `outsource`) is not.
-  const items = await db.items.filter((i) => !!(i.supplierId || i.outsource?.supplierId) && !i.customerSupplied).toArray();
-  const orderIds = [...new Set(items.map((i) => i.orderId))];
-  const orders = await db.orders.bulkGet(orderIds);
-  const vehicleOf = new Map(orders.filter((o) => !!o).map((o) => [o!.id, o!.vehicleId]));
-  const vehicles = await db.vehicles.bulkGet([...new Set(vehicleOf.values())]);
-  const carOf = new Map(vehicles.filter((v): v is Vehicle => !!v).map((v) => [v.id, v]));
+  const items = jobs.items.filter((i) => !!(i.supplierId || i.outsource?.supplierId) && !i.customerSupplied);
+  const vehicleOf = new Map(jobs.orders.map((o) => [o.id, o.vehicleId]));
+  const carOf = new Map(jobs.vehicles.map((v) => [v.id, v]));
   const out: BoughtLine[] = [];
   for (const i of items) {
     // Orders gone with their job (deleted) say nothing any more.
@@ -40,9 +62,8 @@ export async function boughtLines(): Promise<BoughtLine[]> {
     if (who) out.push({ supplierId: who, orderId: i.orderId, at, make, model: car?.model || undefined, fils: i.costPriceFils || undefined, title: titleOf(i), name: lineName(i.titleEn || i.titleRu || '', i.kind) || undefined, ...(i.partNumber ? { pn: i.partNumber } : {}) });
   }
   // v1.05: what the suppliers' paper invoices say was bought (a paper is a purchase of its own, its lines with its car).
-  const papers = await db.papers.where('state').anyOf(['done', 'look']).toArray();
-  for (const p of papers) {
-    if (!p.supplierId) continue;
+  for (const p of await read(db.papers)) {
+    if (!p.supplierId || (p.state !== 'done' && p.state !== 'look')) continue;
     const at = p.date ? `${p.date}T08:00:00.000Z` : p.createdAt;
     for (const l of p.lines ?? []) {
       const name = partOfLine(l);
@@ -51,6 +72,34 @@ export async function boughtLines(): Promise<BoughtLine[]> {
     }
   }
   return out.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** How long after the first screen what was bought is read ahead, and for how long at a time. */
+const AHEAD_AFTER = 12_000;
+const AHEAD_SLICE = 6;
+/**
+ * The names of what was bought, read ahead (v1.108): the first look at a job's suppliers after a launch read thousands of them in one go —
+ * the sheet stood still for it. A few milliseconds at a time, between the frames; what they say is kept (`remembered`, `wholeTable`).
+ */
+export function startReadingAhead(): void {
+  const read = async () => {
+    let since = performance.now();
+    const breath = async () => {
+      if (performance.now() - since < AHEAD_SLICE) return;
+      await new Promise((r) => setTimeout(r, 30));
+      since = performance.now();
+    };
+    for (const p of await wholeTable(db.papers))
+      for (const l of p.lines ?? []) {
+        partOfLine(l);
+        await breath();
+      }
+    for (const l of await boughtLines(undefined, wholeTable)) {
+      partName(l.name || l.title);
+      await breath();
+    }
+  };
+  setTimeout(() => void read().catch(() => undefined), AHEAD_AFTER);
 }
 
 /**
@@ -73,8 +122,8 @@ export function supplierKnow(suppliers: Supplier[], facts: ChatFact[], now = now
  * chat given the status «Поставщик» or «Услуги» (by hand, or by the AI) whose number is no one's of the base — listed under
  * the chat's name; asked, it becomes a supplier of the base (`supplierOfChat`). Its id here is `wa:<chat>`.
  */
-export async function chatSuppliers(facts?: ChatFact[]): Promise<{ supplier: Supplier; chat: string; fact?: ChatFact }[]> {
-  const [people, roles, all] = await Promise.all([loadPeople(), loadChatRoles(), facts ?? db.chatFacts.toArray()]);
+export async function chatSuppliers(given?: { facts: ChatFact[]; people: Map<string, Who>; roles: ChatRoles }): Promise<{ supplier: Supplier; chat: string; fact?: ChatFact }[]> {
+  const [people, roles, all] = given ? [given.people, given.roles, given.facts] : await Promise.all([loadPeople(), loadChatRoles(), db.chatFacts.toArray()]);
   const factOf = new Map(all.map((f) => [f.id, f]));
   // The chats the app has (the list), else those it studied (their name kept).
   const chats = new Map<string, Pick<WaChat, 'id' | 'name' | 'phone' | 'group'>>();
@@ -108,14 +157,8 @@ export const NO_TOP: TopSuppliers = { chats: new Map(), suppliers: new Map() };
  * weighed by `relevance` (requests answered, with a price, jobs bought, how it answers); pinned by hand — always, taken off by
  * hand — never (`ChatFact.pin`); domain/supplierRank.ts `pickTop`.
  */
-export async function loadTop(given?: { facts: ChatFact[]; suppliers: Supplier[]; use: Map<string, SupplierUse>; people?: Map<string, Who>; roles?: ChatRoles }): Promise<TopSuppliers> {
-  const [facts, sups, use, people, roles] = await Promise.all([
-    given?.facts ?? db.chatFacts.toArray(),
-    given?.suppliers ?? db.suppliers.filter((s) => !s.archivedAt).toArray(),
-    given?.use ?? Promise.all([boughtLines(), db.supplierReturns.toArray()]).then(([l, r]) => supplierUse(l, r)),
-    given?.people ?? loadPeople(),
-    given?.roles ?? loadChatRoles(given?.facts ? { facts: given.facts } : undefined),
-  ]);
+export async function loadTop(given?: { facts: ChatFact[]; suppliers: Supplier[]; use: Map<string, SupplierUse>; people: Map<string, Who>; roles: ChatRoles }, read: ReadTable = anew): Promise<TopSuppliers> {
+  const { facts, suppliers: sups, use, people, roles } = given ?? (await readTop(read));
   const now = Date.now();
   const byPhone = new Map(sups.flatMap((s) => [waDigits(s.phone), waDigits(s.whatsapp)].filter(Boolean).map((d) => [d, s] as const)));
   const list: TopCandidate[] = [];
@@ -147,35 +190,46 @@ export async function loadTop(given?: { facts: ChatFact[]; suppliers: Supplier[]
   return top;
 }
 
+/** What the main suppliers are weighed from, each table read once. */
+async function readTop(read: ReadTable) {
+  const [facts, suppliers, customers, lines, returns] = await Promise.all([read(db.chatFacts), read(db.suppliers), read(db.customers), boughtLines(undefined, read), read(db.supplierReturns)]);
+  const [people, roles] = await Promise.all([loadPeople({ suppliers, customers }), loadChatRoles({ facts, customers })]);
+  return { facts, suppliers: suppliers.filter((s) => !s.archivedAt), use: supplierUse(lines, returns), people, roles };
+}
+
 /** The tables the main suppliers are read from (`useCalmQuery`). */
 export const TOP_TABLES = ['chatFacts', 'suppliers', 'items', 'supplierReturns', 'settings', 'customers', 'employees', 'papers'];
 
+/** The main suppliers of the base in their order, kept until something they are weighed by changes (outside a live query). */
+export const topSuppliers = () => keptRead('topSuppliers', [...TOP_TABLES, 'orders', 'vehicles', 'drivers'], async () => (await loadTop(undefined, wholeTable)).suppliers);
+
 /** Every supplier in the base with what was bought from it — the main ones first (v0.91.6), then most used and best rated. */
-export async function suppliersRanked(): Promise<{ list: Supplier[]; use: Map<string, SupplierUse>; know: Map<string, SupplierKnow>; top: TopSuppliers }> {
-  const [all, lines, returns, facts] = await Promise.all([db.suppliers.filter((s) => !s.archivedAt).toArray(), boughtLines(), db.supplierReturns.toArray(), db.chatFacts.toArray()]);
-  const use = supplierUse(lines, returns);
+export async function suppliersRanked(from: ReadTable = anew): Promise<{ list: Supplier[]; use: Map<string, SupplierUse>; know: Map<string, SupplierKnow>; top: TopSuppliers }> {
+  const read = await readTop(from);
+  const { facts, suppliers: all, use } = read;
   const now = nowIso();
   const know = supplierKnow(all, facts, now);
-  const top = await loadTop({ facts, suppliers: all, use });
+  const top = await loadTop(read);
   return { list: rankSuppliers(all, use, now, know, top.suppliers), use, know, top };
 }
 
+/** The tables the suppliers for a job are read from (`useCalmQuery`). */
+export const JOB_SUPPLIER_TABLES = [...TOP_TABLES, 'orders', 'vehicles', 'drivers'];
+
 /** The suppliers for a job (its parts sellers; its contractors when it has work done outside), best fit first. */
-export async function suppliersForJob(orderId: string, lang: Lang): Promise<{ parts: Ranked[]; contractors: Ranked[]; off: Supplier[]; partLines: OrderItem[]; vehicle?: Vehicle; notFor: Ranked[] } | null> {
-  const order = await db.orders.get(orderId);
+export async function suppliersForJob(orderId: string, lang: Lang, read: ReadTable = anew): Promise<{ parts: Ranked[]; contractors: Ranked[]; off: Supplier[]; partLines: OrderItem[]; vehicle?: Vehicle; notFor: Ranked[] } | null> {
+  // (each table once — v1.108)
+  const [jobs, suppliers, customers, returns, facts] = await Promise.all([readJobs(read), read(db.suppliers), read(db.customers), read(db.supplierReturns), read(db.chatFacts)]);
+  const order = jobs.orders.find((o) => o.id === orderId);
   if (!order) return null;
-  const [vehicle, items, all, lines, returns, facts] = await Promise.all([
-    db.vehicles.get(order.vehicleId),
-    db.items.where('orderId').equals(orderId).toArray(),
-    db.suppliers.filter((s) => !s.archivedAt).toArray(),
-    boughtLines(),
-    db.supplierReturns.toArray(),
-    db.chatFacts.toArray(),
-  ]);
+  const [lines, people, roles] = await Promise.all([boughtLines(jobs, read), loadPeople({ suppliers, customers }), loadChatRoles({ facts, customers })]);
+  const vehicle = jobs.vehicles.find((v) => v.id === order.vehicleId);
+  const items = jobs.items.filter((i) => i.orderId === orderId);
+  const all = suppliers.filter((s) => !s.archivedAt);
   const use = supplierUse(lines, returns);
   const now = nowIso();
   // What the chats taught (v0.91): the base's suppliers by their numbers, and those only in WhatsApp.
-  const fromChats = await chatSuppliers(facts);
+  const fromChats = await chatSuppliers({ facts, people, roles });
   const know = supplierKnow(all, facts, now);
   for (const x of fromChats) {
     const k = knowOf(x.fact, now);
@@ -183,7 +237,8 @@ export async function suppliersForJob(orderId: string, lang: Lang): Promise<{ pa
   }
   const onJob = new Set(items.flatMap((i) => [i.supplierId, i.outsource?.supplierId, ...(i.offers ?? []).map((o) => o.supplierId)]).filter((x): x is string => !!x));
   // In the job's order (v0.59: the list sent and the diagrams' sheets are numbered alike).
-  const partLines = items.filter((i) => i.kind === 'part' && !i.customerSupplied && i.approvalState !== 'declined').sort(byPosition);
+  // (Not the manager's draft — v1.108: nothing of it leaves the garage.)
+  const partLines = notDraft(order, items).filter((i) => i.kind === 'part' && !i.customerSupplied && i.approvalState !== 'declined').sort(byPosition);
   const handed = items.filter((i) => !!i.outsource);
   const named = (i: OrderItem) => ({ name: lineName(itemTitle(i, lang), i.kind), title: titleOf(i), ...(i.partNumber?.trim() ? { pn: i.partNumber.trim() } : {}) });
   // What this job's own lines say is not history of it.
@@ -191,14 +246,14 @@ export async function suppliersForJob(orderId: string, lang: Lang): Promise<{ pa
   const chatOf = new Map(fromChats.map((x) => [x.supplier.id, x.chat]));
   const withChats = [...all, ...fromChats.map((x) => x.supplier)];
   // The main suppliers first (v0.91.6) — those only in WhatsApp by their chat.
-  const tops = await loadTop({ facts, suppliers: all, use });
+  const tops = await loadTop({ facts, suppliers: all, use, people, roles });
   const topOf = new Map(tops.suppliers);
   for (const [id, chat] of chatOf) if (tops.chats.has(chat)) topOf.set(id, tops.chats.get(chat)!);
   const sellers = withChats.filter((s) => !s.service);
   const doers = withChats.filter((s) => !!s.service);
   const marked = (list: Ranked[]) => list.map((r) => (chatOf.has(r.supplier.id) ? { ...r, chat: chatOf.get(r.supplier.id) } : r));
   // v1.19.9: who said «нет в наличии» lately about one of these parts for this car — low, not picked by the sheet
-  const no = await recentNoes(vehicle, partLines.map((i) => itemTitle(i, 'en')), now);
+  const no = await recentNoes(vehicle, partLines.map((i) => itemTitle(i, 'en')), now, jobs);
   // v1.98 (note #86): those whose cards say they are not for this car's make — not offered; found by name in the sheet, the reason said
   const sold = splitForMake(marked(withSaidNo(rankForJob(sellers, use, history, { make: vehicle?.make, model: vehicle?.model, parts: partLines.map(named), onJob }, now, know, topOf), no)), vehicle?.make);
   return {
@@ -216,17 +271,15 @@ export async function suppliersForJob(orderId: string, lang: Lang): Promise<{ pa
  * v1.19.9: the suppliers' «нет» about these parts for this car within the days set (`ask.noDays`): the requests of the jobs made
  * in the last two months (a request is a job's, the job is older than it), this one's own included — its earlier request.
  */
-async function recentNoes(vehicle: Vehicle | undefined, parts: string[], now: string): Promise<Map<string, { part: string; at: string }>> {
+async function recentNoes(vehicle: Vehicle | undefined, parts: string[], now: string, all: Jobs): Promise<Map<string, { part: string; at: string }>> {
   const days = waAutoOf((await getSettings()).waAuto).ask.noDays;
   if (!days || !vehicle?.make || !parts.length) return new Map();
   const since = new Date(Date.parse(now) - (days + 60) * 86_400_000).toISOString();
-  const jobs = (await db.orders.where('createdAt').above(since).toArray()).filter((o) => o.asks?.length);
+  const jobs = all.orders.filter((o) => o.createdAt > since && !!o.asks?.length).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
   if (!jobs.length) return new Map();
-  const ids = jobs.map((o) => o.id);
-  const [items, cars] = await Promise.all([db.items.where('orderId').anyOf(ids).toArray(), db.vehicles.bulkGet([...new Set(jobs.map((o) => o.vehicleId))])]);
-  const car = new Map(cars.filter((v): v is Vehicle => !!v).map((v) => [v.id, v]));
-  const byJob = new Map<string, OrderItem[]>();
-  for (const i of items) byJob.set(i.orderId, [...(byJob.get(i.orderId) ?? []), i]);
+  const car = new Map(all.vehicles.map((v) => [v.id, v]));
+  const byJob = new Map<string, OrderItem[]>(jobs.map((o) => [o.id, []]));
+  for (const i of all.items) byJob.get(i.orderId)?.push(i);
   const noes = noesOf(jobs.map((o) => ({ order: o, items: byJob.get(o.id) ?? [], vehicle: car.get(o.vehicleId) })));
   return saidNoFor(noes, { make: vehicle.make, model: vehicle.model, parts }, now, days);
 }

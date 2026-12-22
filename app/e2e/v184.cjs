@@ -176,6 +176,9 @@ async function launch() {
       if (phone) {
         await page.goto(BASE + '#/more');
         await settle(1200);
+        // (v1.108: «Оформление» — folded)
+        await page.locator('.screen[data-role="top"] [data-more-look]').click();
+        await settle(500);
         check(await page.locator('[data-zam-alive]').count(), `${tag}: «Оформление → Мимика Зама»`);
         await page.locator('[data-zam-alive]').first().scrollIntoViewIfNeeded();
         await shot('3-switch');

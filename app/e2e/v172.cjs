@@ -90,7 +90,7 @@ async function state(page, id) {
     await settle(1200);
     const job = await makeJob(page);
     await page.goto(BASE + `#/orders/${job.id}`);
-    await top('[data-add-line]').first().waitFor({ timeout: 30000 });
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 30000 });
     await settle(1200);
     const first = await state(page, job.id);
     check((await top('[data-line-archive]').count()) === 0, 'no archive while nothing is in it');

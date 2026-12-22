@@ -234,7 +234,8 @@ let current = null;
   // v0.90 (#71): the customer's chat from a job — only its «＋» → «Чат», and it opens in «WhatsApp».
   const jobChat = async (id) => {
     await go(`#/orders/${id}`, 1200);
-    await page.locator('.tab-plus').click();
+    // (v1.108: a tap on it adds a line; held — a right click here — what goes to whom, and the chat)
+    await page.locator('.tab-plus').click({ button: 'right' });
     await page.locator('.quick-item[data-job][data-quick="whatsapp"]').waitFor();
     await page.locator('.quick-item[data-job][data-quick="whatsapp"]').click();
     await page.waitForURL(/#\/whatsapp\/chat\//, { timeout: 15000 });
@@ -316,8 +317,10 @@ let current = null;
   await top().getByRole('tab', { name: /^Клиенты/ }).click();
   await settle(400);
   check(names[0] === demo.customer, `the pinned chat is first, under the garage's own name for the customer («${names[0]}»)`);
-  check(!(await top().locator('.list-row').first().locator('.wa-who').isVisible()), 'in «Клиенты» a customer’s chat does not repeat «Клиент» (the folder says it)');
-  check((await top().locator('.list-row').first().locator('.wa-badge').innerText()) === '2', 'what waits to be read is counted on the chat');
+  // (v1.108: over the chats — the row of the archive)
+  const firstChat = top().locator('.list-row:has([data-wa-chat])').first();
+  check(!(await firstChat.locator('.wa-who').isVisible()), 'in «Клиенты» a customer’s chat does not repeat «Клиент» (the folder says it)');
+  check((await firstChat.locator('.wa-badge').innerText()) === '2', 'what waits to be read is counted on the chat');
   // v0.80: WhatsApp is a tab of its own in the bar, with how many wait.
   const waTabBtn = page.locator('.tab-bar button[data-href="/whatsapp"]');
   check(await waTabBtn.isVisible(), 'v0.80: WhatsApp has its own tab in the bar');
@@ -330,11 +333,11 @@ let current = null;
   await top().getByRole('tab', { name: /^Клиенты/ }).click();
   await settle(300);
   // A personal chat given a status: found by the search (it goes through every chat), picked, «Работа» — now in «Работа».
-  await top().locator('[data-wa-list-menu]').click();
-  await page.locator('[data-wa-pick]').click();
+  // (v1.108: a chat held — a right click here — brings its menu: «Выбрать»)
   await top().locator('.search-field input').fill('old muted');
   await settle(400);
-  await top().locator('.list-row').filter({ hasText: 'Old muted chat' }).click();
+  await top().locator('.list-row').filter({ hasText: 'Old muted chat' }).click({ button: 'right' });
+  await page.locator('[data-wa-menu-item="pick"]').click();
   check((await top().locator('[data-wa-picked]').count()) === 1, 'v0.81: a chat picked from a search');
   await shot('phone-06b-chats-picked');
   await page.locator('[data-wa-tag-picked]').click();
@@ -694,9 +697,9 @@ let current = null;
   check(!!plusBox && !!barBox && plusBox.y >= barBox.y - 2 && plusBox.y + plusBox.height <= barBox.y + barBox.height + 2 && plusBox.x >= barRight && barBox.y + barBox.height >= 844 - 2, `v0.99: … in the job’s own bar, beside its buttons (${JSON.stringify({ plusBox, barBox, barRight })})`);
   await shot('phone-14-job-full');
   // v0.90 (#71, the owner: «убрать отсюда WhatsApp… открытие чата клиента только через быстрые действия»): the job — its
-  // tabs (three since v1.100: «Расходы»); no WhatsApp button by the customer, no «Чат» in «…»; «＋» → «Чат» opens the chat in «WhatsApp».
+  // tabs (four since v1.108: «Заказ · Машина · История · Расходы»); no WhatsApp button by the customer, no «Чат» in «…»; «＋» → «Чат» opens the chat in «WhatsApp».
   const tabNames = await top().locator('.job-tabs [role="tab"]').allInnerTexts();
-  check(tabNames.length === 3 && !tabNames.some((x) => /WhatsApp/.test(x)), 'v0.90: the job’s tabs — no WhatsApp: ' + tabNames.join(' | '));
+  check(tabNames.length === 4 && !tabNames.some((x) => /WhatsApp/.test(x)), 'v0.90: the job’s tabs — no WhatsApp: ' + tabNames.join(' | '));
   check(!(await top().locator('[data-job-chat-btn]').count()), 'v0.90: no WhatsApp button by the customer on the job');
   await top().getByRole('button', { name: /^(Ещё|More)$/ }).first().click();
   await settle(500);
@@ -754,8 +757,9 @@ let current = null;
   // v1.20.6 (design audit П1): «Владельцу» is under the lines while the job has parts; this job has only its work — so in «…».
   const ownerCheck = async () => {
     check(!(await top().locator('.add-extra', { hasText: 'Владельцу' }).count()), 'v1.20.6: a job without parts — no «Владельцу» under its lines');
-    await top().getByRole('button', { name: /^(Ещё|More)$/ }).first().click();
-    await page.locator('.action-tile', { hasText: 'Владельцу' }).click();
+    // (v1.108: on a phone — in «＋» held, beside the customer, the work group and the chat)
+    await page.locator('.tab-plus').click({ button: 'right' });
+    await page.locator('.quick-item[data-quick="owner"]').click();
     await page.locator('[data-owner-check]').waitFor({ timeout: 15000 });
   };
   await ownerCheck();
@@ -804,9 +808,9 @@ let current = null;
   await page.keyboard.press('Escape');
   await settle(500);
 
-  // «Ещё»: WhatsApp with how many wait.
+  // «Ещё» (v1.108): WhatsApp is in the bar — here only how it is set up.
   await go('#/more');
-  check(await top().locator('.list-row', { hasText: 'WhatsApp' }).isVisible(), '«Ещё» has WhatsApp');
+  check((await top().locator('[data-wa-setup-btn]').isVisible()) && !(await top().locator('.list-row[data-route="/whatsapp"]').count()), 'v1.108: «Ещё» — «Настройка WhatsApp», not the chats a second time');
   await shot('phone-13-more');
 
   // Dark.

@@ -53,7 +53,6 @@ import { MorePage } from './features/more/MorePage';
 import { GarageNotesPage } from './features/more/GarageNotes';
 import { TodoPage } from './features/todo/TodoPage';
 import { ZamPage } from './features/zam/ZamPage';
-import { SnapsPage } from './features/more/Snaps';
 import { NotifyPage } from './features/notify/NotifyPage';
 import { NewOrderPage } from './features/orders/NewOrderPage';
 import { PartsPage } from './features/parts/PartsPage';
@@ -140,8 +139,6 @@ function AppRoutes({ location }: { location: Location }) {
       <Route path="/settings" element={<SettingsPage />} />
       <Route path="/more" element={<MorePage />} />
       <Route path="/notes" element={<GarageNotesPage />} />
-      {/* v1.19.3: the shots of «＋» → «Камера» */}
-      <Route path="/snaps" element={<SnapsPage />} />
       {/* v1.64: the day's things to do — from WhatsApp's messages (AI) and typed */}
       <Route path="/todo" element={<ZamPage />} />
       <Route path="/todo/all" element={<TodoPage />} />

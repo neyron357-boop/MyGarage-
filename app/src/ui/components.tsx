@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Box, Button, Group, Modal, SimpleGrid, Stack, Text, TextInput, Title, Tooltip, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Badge, Box, Button, Group, Modal, Stack, Text, TextInput, Title, Tooltip, UnstyledButton } from '@mantine/core';
 import {
   IconAlertTriangle,
   IconArchive,
@@ -36,6 +36,7 @@ import type { Emirate, Plate, Stage } from '../domain/types';
 import { cachedCardUrl, cachedMediaUrl, cardUrl, mediaSrc, mediaUrl } from '../services/media';
 import { LazySheet } from './lazy';
 import { useLongPress } from './longPress';
+import { useTabMove } from './tabMove';
 import { actionStart, tapSettled } from './tapGuard';
 import { telegramChatUrl, whatsappUrl } from '../services/messages';
 import { useLang, usePhone } from './hooks';
@@ -46,6 +47,7 @@ import { deskTabs, noteTab, useDeskTab } from './deskTabs';
 import { onCelebrate, useAutoAnimate, useRolling } from './motion';
 import { createPortal } from 'react-dom';
 import { setWindowTitle } from './windowTitle';
+import { SimpleGrid } from './SimpleGrid';
 
 /* ---------------- Toasts ---------------- */
 
@@ -408,6 +410,8 @@ type HeaderProps = {
   lead?: ReactNode;
   /** A phone (v1.82): what stands in the bar's left corner before the title — «Зам» on the tab bar's screens. */
   corner?: ReactNode;
+  /** A phone (v1.108): a small line under the title, in the bar itself (a job's number and day). */
+  under?: ReactNode;
 };
 
 /**
@@ -509,7 +513,7 @@ function DeskBack({ to }: { to?: string }) {
  * outside the screen's scroll view, so it never moves when the content bounces; once content scrolls under it, its
  * canvas shows. `inline` (WhatsApp's chat head) and `lead` keep their own bar, the title in it as before.
  */
-function PhoneHeader({ title, back, backLabel, right, subtitle, eyebrow, inline, lead, corner }: HeaderProps) {
+function PhoneHeader({ title, back, backLabel, right, subtitle, eyebrow, inline, lead, corner, under }: HeaderProps) {
   const screen = useScreen();
   const barRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -542,13 +546,19 @@ function PhoneHeader({ title, back, backLabel, right, subtitle, eyebrow, inline,
   }, [screen]);
   const calm = !inline && !lead;
   const bar = (
-    <div className="nav-bar" data-compact={!!inline} data-calm={calm || undefined} data-inline={inline || undefined} data-lead={lead ? true : undefined} ref={barRef}>
+    <div className="nav-bar" data-compact={!!inline} data-calm={calm || undefined} data-inline={inline || undefined} data-lead={lead ? true : undefined} data-left={back || corner ? true : undefined} ref={barRef}>
       <div className="nav-left" style={{ minWidth: 0 }}>
         {back && <BackButton to={typeof back === 'string' ? back : undefined} label={backLabel} />}
         {!back && corner}
         {lead}
       </div>
-      {calm ? (
+      {calm && under ? (
+        // v1.108 (a job): its name and, small under it, its number and day — both in the bar.
+        <div className="nav-title nav-heading">
+          <h1 className="large-title">{title}</h1>
+          <div className="page-eyebrow">{under}</div>
+        </div>
+      ) : calm ? (
         // The screen's heading itself (it was the large title's): «.large-title» kept for the checks that read it.
         <h1 className="nav-title large-title">{title}</h1>
       ) : (
@@ -1030,6 +1040,8 @@ export interface TabItem {
   /** A colour of the theme (a job's step): its symbol is tinted, and the pill takes the colour once chosen. */
   color?: string;
   icon?: Icon;
+  /** Something behind the tab asks for a look: a small orange dot by its word; the text says so to a screen reader. */
+  dot?: string;
 }
 
 /**
@@ -1043,6 +1055,7 @@ export function ScrollTabs({
   items,
   mb = 'md',
   onHold,
+  onReorder,
   segmented,
 }: {
   value: string;
@@ -1051,6 +1064,8 @@ export function ScrollTabs({
   mb?: string;
   /** A long press on a tab (right click on a PC) — the board opens its «Вид» there; the tap after it is not a tap. */
   onHold?: () => void;
+  /** The tabs put in another order by hand (v1.108): held and pulled aside — ui/tabMove.ts; gets their new order. */
+  onReorder?: (values: string[]) => void;
   /**
    * Two or three views of one thing (the job and its notes): the iPhone's segmented control — a grey track, the
    * chosen one white, the parts equal (v0.57). Without it, a row of capsules (the board's steps, the money's pages).
@@ -1065,6 +1080,7 @@ export function ScrollTabs({
   const hasSelection = desktop && items.some((tab) => tab.value === value);
   // Tabs in another order (the board's «Вид»): the pill goes to where its tab is now.
   const order = items.map((it) => it.value).join('|');
+  useTabMove(ref, order, onReorder);
   useEffect(() => {
     const root = ref.current;
     const el = root?.querySelector<HTMLElement>('[data-active="true"]');
@@ -1107,6 +1123,7 @@ export function ScrollTabs({
           key={it.value}
           type="button"
           role="tab"
+          data-tab={it.value}
           data-active={it.value === value}
           data-tint={it.color}
           aria-selected={it.value === value}
@@ -1133,6 +1150,7 @@ export function ScrollTabs({
         >
           {it.icon && <it.icon size={16} stroke={2.3} className="tab-icon" aria-hidden />}
           {it.label}
+          {it.dot && <span className="tab-dot" role="img" aria-label={it.dot} />}
           {it.count !== undefined && <span className="count">{it.count}</span>}
         </button>
       ))}

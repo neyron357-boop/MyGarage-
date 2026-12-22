@@ -1,51 +1,51 @@
 import { Box, Image, Text } from '@mantine/core';
 import { IconBattery2, IconFolder,
-  IconStethoscope, IconBell, IconBrandWhatsapp, IconCalendarCheck, IconChecklist, IconCash, IconChartBar, IconChevronRight, IconCloudDownload, IconDevices, IconNotes, IconPackage, IconPhotoVideo, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
+  IconStethoscope, IconBell, IconBrandWhatsapp, IconCalendarCheck, IconChecklist, IconCash, IconChartBar, IconChevronDown, IconChevronRight, IconCloudDownload, IconDevices, IconLayoutList, IconPackage, IconPalette, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
 import { useState } from 'react';
+import { BoardViewSheet } from '../board/BoardViewSheet';
+import { Fold } from '../../ui/Fold';
+import { haptic } from '../../ui/haptics';
+import { LazySheet } from '../../ui/lazy';
 import { useTranslation } from 'react-i18next';
-import { ZamCorner } from '../zam/ZamCorner';
 import { useNavigate } from 'react-router-dom';
 import { formatDate, formatDateTime, nowIso } from '../../domain/dates';
 import { AppearanceRows } from '../../ui/Appearance';
 import { List, ListRow, PageHeader } from '../../ui/components';
-import { useScreenLiveQuery } from '../../ui/hooks';
+import { usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { getSettings } from '../../services/settings';
-import { garageNoteCount } from '../../services/notes';
-import { snapCount } from '../../services/snaps';
 import { openTodos } from '../../services/todos';
 import { todoCounts } from '../../domain/todos';
 
 import { WaCount } from '../../ui/WaCount';
+import { waTab } from '../../ui/tabBar';
 import { useBackupAge } from '../../ui/device';
 import { SetupChecklist } from '../board/BoardNotices';
 import { TransferSheet } from './Transfer';
 
 /** Row icons on squircles of the iOS palette (iOS Settings). */
-const LINKS: { to: string; icon: Icon; label: string; hint: string; color: string }[] = [
+const LINKS: { to: string; icon: Icon; label: string; color: string }[] = [
   // v1.64: the day's things to do — what WhatsApp's messages ask, and one's own
-  { to: '/todo/all', icon: IconChecklist, label: 'todo.all', hint: 'more.notesHint', color: 'teal' },
-  // The workshop's own notes (v0.22), yellow as the iPhone's Notes; a job's notes stay on the job.
-  { to: '/notes', icon: IconNotes, label: 'notes.title', hint: 'more.notesHint', color: 'yellow' },
-  // v1.19.3: the shots of «＋» → «Камера», to pass on
-  { to: '/snaps', icon: IconPhotoVideo, label: 'snaps.title', hint: 'more.notesHint', color: 'grape' },
+  { to: '/todo/all', icon: IconChecklist, label: 'todo.all', color: 'teal' },
+  // (v1.108: «Заметки» and «Снимки» are gone from here — the owner's notes №113–№114, «удалить! не пользуюсь». What was written in the
+  // garage's notes is kept: on a PC, Ctrl K.)
   // The garage's WhatsApp (v0.78) — green, as the app itself.
-  { to: '/whatsapp', icon: IconBrandWhatsapp, label: 'nav.whatsapp', hint: 'more.whatsappHint', color: 'green' },
-  { to: '/customers', icon: IconUsers, label: 'nav.customers', hint: 'more.customersHint', color: 'blue' },
+  { to: '/whatsapp', icon: IconBrandWhatsapp, label: 'nav.whatsapp', color: 'green' },
+  { to: '/customers', icon: IconUsers, label: 'nav.customers', color: 'blue' },
   // v1.16: the cars' regular services due — the companies told before it is time
-  { to: '/service', icon: IconCalendarCheck, label: 'service.title', hint: 'more.serviceHint', color: 'teal' },
+  { to: '/service', icon: IconCalendarCheck, label: 'service.title', color: 'teal' },
   // v1.75: the batteries' warranty cards — found by the plate, the code, the customer
-  { to: '/warranties', icon: IconBattery2, label: 'warranty.title', hint: 'more.warrantyHint', color: 'lime' },
+  { to: '/warranties', icon: IconBattery2, label: 'warranty.title', color: 'lime' },
   // v1.101: the customers' documents — a passing, an insurance, a registration… found by plate, name, phone
-  { to: '/docs', icon: IconFolder, label: 'docs.title', hint: 'more.docsHint', color: 'yellow' },
+  { to: '/docs', icon: IconFolder, label: 'docs.title', color: 'yellow' },
   // v1.102: the LAUNCH scanner's diagnostics — found by VIN, plate, code
-  { to: '/diagnostics', icon: IconStethoscope, label: 'scan.title', hint: 'more.scanHint', color: 'red' },
-  { to: '/parts', icon: IconPackage, label: 'nav.parts', hint: 'more.partsHint', color: 'orange' },
-  { to: '/parts?tab=suppliers', icon: IconTruck, label: 'nav.suppliers', hint: 'more.suppliersHint', color: 'cyan' },
-  { to: '/money', icon: IconCash, label: 'nav.money', hint: 'more.moneyHint', color: 'green' },
-  { to: '/reports', icon: IconChartBar, label: 'nav.reports', hint: 'more.reportsHint', color: 'indigo' },
+  { to: '/diagnostics', icon: IconStethoscope, label: 'scan.title', color: 'red' },
+  { to: '/parts', icon: IconPackage, label: 'nav.parts', color: 'orange' },
+  { to: '/parts?tab=suppliers', icon: IconTruck, label: 'nav.suppliers', color: 'cyan' },
+  { to: '/money', icon: IconCash, label: 'nav.money', color: 'green' },
+  { to: '/reports', icon: IconChartBar, label: 'nav.reports', color: 'indigo' },
   // What the phone is notified of, and the manager's own reminders (v0.74) — red, as the iPhone's Notifications.
-  { to: '/notify', icon: IconBell, label: 'notify.title', hint: 'more.notifyHint', color: 'red' },
-  { to: '/settings', icon: IconSettings, label: 'nav.settings', hint: 'more.settingsHint', color: 'gray' },
+  { to: '/notify', icon: IconBell, label: 'notify.title', color: 'red' },
+  { to: '/settings', icon: IconSettings, label: 'nav.settings', color: 'gray' },
 ];
 
 // Symbols on squircles take the bright iOS shade (the deep "filled" one is for white words on buttons).
@@ -71,21 +71,28 @@ function GarageCard() {
   );
 }
 
+/** What a phone's bar has already is not said again here (v1.108): the money, the chats. */
+const inBar = (to: string) => to === '/money' || (to === '/whatsapp' && waTab());
+
 export function MorePage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const phone = usePhone();
   const backup = useBackupAge();
   const [transfer, setTransfer] = useState(false);
-  const noteCount = useScreenLiveQuery(garageNoteCount, []);
-  const shots = useScreenLiveQuery(snapCount, []);
+  // v1.108 (note №115: «спрятать под раскрывающийся список»): the look of the app — one row, unfolded by a tap.
+  const [look, setLook] = useState(false);
+  // …and the board's: which lists it has, their order, the cards' size (it was at the foot of «Фильтры»).
+  const [view, setView] = useState(false);
   const todo = useScreenLiveQuery(async () => todoCounts(await openTodos(), nowIso()).due, []);
   return (
     <>
-      <PageHeader title={t('nav.more')} corner={<ZamCorner />} />
+      {/* v1.108 (note №109): opened from the bar of the tabs' own screens — «‹» back to it. */}
+      <PageHeader title={t('nav.more')} back={phone ? '/' : undefined} />
       <GarageCard />
       <SetupChecklist compact />
       <List>
-        {LINKS.map((l) => (
+        {LINKS.filter((l) => !(phone && inBar(l.to))).map((l) => (
           <ListRow
             key={l.to}
             left={
@@ -95,9 +102,9 @@ export function MorePage() {
             }
             title={t(l.label)}
             right={
-              (l.to === '/notes' && noteCount) || (l.to === '/snaps' && shots) || (l.to === '/todo/all' && todo) ? (
+              l.to === '/todo/all' && todo ? (
                 <Text c="dimmed" className="tnum" aria-hidden>
-                  {l.to === '/snaps' ? shots : l.to === '/todo/all' ? todo : noteCount}
+                  {todo}
                 </Text>
               ) : l.to === '/whatsapp' ? (
                 // WhatsApp messages waiting to be read (v0.78) — drawn by itself (v0.80.2).
@@ -122,6 +129,20 @@ export function MorePage() {
             data-route={'/settings?tab=data'} onClick={() => navigate('/settings?tab=data')}
             chevron
           />
+          {/* (v1.108: the chats are in the bar — their setup is here, it was in their own «⋯») */}
+          {phone && inBar('/whatsapp') && (
+            <ListRow
+              left={
+                <span className="row-icon" style={tint('green')}>
+                  <IconBrandWhatsapp size={19} stroke={2} />
+                </span>
+              }
+              title={<span data-wa-setup-btn>{t('more.waSetup')}</span>}
+              data-route="/whatsapp/setup"
+              onClick={() => navigate('/whatsapp/setup')}
+              chevron
+            />
+          )}
           <ListRow
             left={
               <span className="row-icon" style={tint('cyan')}>
@@ -135,7 +156,45 @@ export function MorePage() {
         </List>
       </Box>
       <TransferSheet opened={transfer} onClose={() => setTransfer(false)} />
-      <AppearanceRows />
+      <Box mt="lg" className="more-look" data-open={look || undefined}>
+        <List>
+          {phone && (
+            <ListRow
+              left={
+                <span className="row-icon" style={tint('gray')}>
+                  <IconLayoutList size={19} stroke={2} />
+                </span>
+              }
+              title={<span data-more-board>{t('more.boardView')}</span>}
+              onClick={() => setView(true)}
+              chevron
+            />
+          )}
+          <ListRow
+            left={
+              <span className="row-icon" style={tint('indigo')}>
+                <IconPalette size={19} stroke={2} />
+              </span>
+            }
+            title={
+              <span data-more-look aria-expanded={look}>
+                {t('app.appearance')}
+              </span>
+            }
+            right={
+              <Text span c="dimmed" className="more-look-now">
+                {i18n.language === 'ru' ? 'Русский' : 'English'}
+                <IconChevronDown size={18} stroke={2.2} className="more-look-chev" aria-hidden />
+              </Text>
+            }
+            onClick={() => (haptic('selection'), setLook((x) => !x))}
+          />
+        </List>
+        <Fold open={look}>
+          <AppearanceRows bare />
+        </Fold>
+      </Box>
+      <LazySheet opened={view}>{(o) => <BoardViewSheet opened={o} onClose={() => setView(false)} />}</LazySheet>
       <Text size="xs" c="dimmed" ta="center" mt="xl" className="tnum selectable">
         MyGarage {__APP_VERSION__} · {formatDate(__BUILD_DATE__)}
       </Text>

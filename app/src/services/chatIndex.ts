@@ -4,6 +4,7 @@ import type { KnownMake } from '../domain/chatStudy';
 import type { ChatRoles } from '../domain/whatsapp';
 import { loadChatMakes } from './chatStudy';
 import { boughtLines, loadTop, TOP_TABLES, type TopSuppliers } from './supplierRank';
+import { wholeTable } from './tableCache';
 import { loadChatRoles, loadPeople } from './whatsapp';
 
 /**
@@ -20,8 +21,9 @@ export interface ChatIndex {
 export const CHAT_INDEX_TABLES = [...TOP_TABLES];
 
 export async function loadChatIndex(): Promise<ChatIndex> {
-  const [facts, suppliers, lines, returns, people] = await Promise.all([db.chatFacts.toArray(), db.suppliers.toArray(), boughtLines(), db.supplierReturns.toArray(), loadPeople()]);
-  const roles = await loadChatRoles({ facts });
+  // (read by `useCalmQuery`, not a live query: each table once, as it was read since it last changed — v1.108)
+  const [facts, suppliers, customers, lines, returns] = await Promise.all([wholeTable(db.chatFacts), wholeTable(db.suppliers), wholeTable(db.customers), boughtLines(undefined, wholeTable), wholeTable(db.supplierReturns)]);
+  const [people, roles] = await Promise.all([loadPeople({ suppliers, customers }), loadChatRoles({ facts, customers })]);
   const [makes, top] = await Promise.all([
     loadChatMakes({ facts, suppliers }),
     loadTop({ facts, suppliers: suppliers.filter((s) => !s.archivedAt), use: supplierUse(lines, returns), people, roles }),

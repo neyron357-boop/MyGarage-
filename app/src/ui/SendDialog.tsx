@@ -1,4 +1,4 @@
-import { Box, Button, Group, Modal, SimpleGrid, Stack, Text, Textarea } from '@mantine/core';
+import { Box, Button, Group, Modal, Stack, Text, Textarea } from '@mantine/core';
 import { IconBrandTelegram, IconBrandWhatsapp, IconCheck, IconCopy, IconFileTypePdf, IconPhoto, IconShare, IconUserShield } from '@tabler/icons-react';
 import { mediaBlob } from '../services/media';
 import { useEffect, useRef, useState } from 'react';
@@ -23,6 +23,7 @@ import { saveWaAuto } from '../services/waAuto';
 import { tFor } from '../i18n';
 import { ChatPicker } from '../features/whatsapp/ChatPicker';
 import { LazySheet } from './lazy';
+import { SimpleGrid } from './SimpleGrid';
 
 export interface SendRequest {
   text: string;

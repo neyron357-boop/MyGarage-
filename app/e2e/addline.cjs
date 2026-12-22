@@ -408,7 +408,7 @@ async function run(dir) {
   });
   const n0 = await rows().count();
   await measure('«Добавить позицию» up', async (say) => {
-    await top('[data-add-line]').click();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').click();
     say('→ field ms', await since("const a = document.activeElement; return !!a && !!a.closest('.qa-field')"));
   });
   await measure('type «BRAKE»', async (say) => {

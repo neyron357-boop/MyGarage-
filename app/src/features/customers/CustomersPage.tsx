@@ -1,7 +1,7 @@
 import { useScreenLiveQuery, usePhone } from '../../ui/hooks';
 import { ActionIcon, Box, Text } from '@mantine/core';
 import { IconPlus, IconUsers } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../../db/db';
@@ -10,6 +10,7 @@ import { formatPhone } from '../../domain/phone';
 import type { Customer, Vehicle } from '../../domain/types';
 import { EmptyState, List, ListRow, PageHeader, PersonAvatar, SearchField } from '../../ui/components';
 import { DataTable, type Column } from '../../ui/DataTable';
+import { useMoreRows } from '../../ui/moreRows';
 import { CustomerModal } from './forms';
 
 export function initials(name: string) {
@@ -34,26 +35,36 @@ export function CustomersPage() {
   const phone = usePhone();
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
-  const list = useScreenLiveQuery(async () => {
+  // Read once and again when it changes; each letter of the search only filters it (v1.108: every letter read the customers, the cars
+  // and all the jobs of the garage anew).
+  const all = useScreenLiveQuery(async () => {
     const [cs, vs, orders] = await Promise.all([db.customers.orderBy('name').toArray(), db.vehicles.toArray(), db.orders.toArray()]);
+    const carsBy = new Map<string, Vehicle[]>();
+    for (const v of vs) if (v.customerId) carsBy.set(v.customerId, [...(carsBy.get(v.customerId) ?? []), v]);
+    // The last visit (v0.41, a PC's column): the newest job of the customer.
+    const visitsBy = new Map<string, { n: number; last: string }>();
+    for (const o of orders) {
+      const was = visitsBy.get(o.customerId) ?? { n: 0, last: '' };
+      visitsBy.set(o.customerId, { n: was.n + 1, last: o.createdAt > was.last ? o.createdAt : was.last });
+    }
+    return cs
+      .filter((c) => !c.archivedAt)
+      .map((c): Row => {
+        const { n: visits, last } = visitsBy.get(c.id) ?? { n: 0, last: '' };
+        return { c, cars: carsBy.get(c.id) ?? [], visits, last, seen: last > (c.createdAt ?? '') ? last : c.createdAt ?? '' };
+      })
+      .sort((a, b) => (a.seen === b.seen ? 0 : a.seen < b.seen ? 1 : -1));
+  }, []);
+  const list = useMemo(() => {
     const s = q.trim().toLowerCase();
+    if (!all || !s) return all;
     const digits = s.replace(/\D/g, '').replace(/^0+/, '');
     // v0.99 (audit Ч23): the car's number, make or model finds its customer.
     const plateDigits = s.replace(/\D/g, '');
-    const carsBy = new Map<string, Vehicle[]>();
-    for (const v of vs) if (v.customerId) carsBy.set(v.customerId, [...(carsBy.get(v.customerId) ?? []), v]);
-    const carHit = (c: Customer) =>
-      (carsBy.get(c.id) ?? []).some((v) => (plateDigits.length >= 2 && (v.plate?.number ?? '').includes(plateDigits)) || (s.length >= 2 && [v.make, v.model].some((x) => !!x && x.toLowerCase().includes(s))));
-    return cs
-      .filter((c) => !c.archivedAt && (!s || c.name.toLowerCase().includes(s) || (c.companyName ?? '').toLowerCase().includes(s) || (digits.length >= 3 && c.phone.includes(digits)) || carHit(c)))
-      .map((c): Row => {
-        const mine = orders.filter((o) => o.customerId === c.id);
-        // The last visit (v0.41, a PC's column): the newest job of the customer.
-        const last = mine.reduce((m, o) => (o.createdAt > m ? o.createdAt : m), '');
-        return { c, cars: vs.filter((v) => v.customerId === c.id), visits: mine.length, last, seen: last > (c.createdAt ?? '') ? last : c.createdAt ?? '' };
-      })
-      .sort((a, b) => (a.seen === b.seen ? 0 : a.seen < b.seen ? 1 : -1));
-  }, [q]);
+    const carHit = (r: Row) => r.cars.some((v) => (plateDigits.length >= 2 && (v.plate?.number ?? '').includes(plateDigits)) || (s.length >= 2 && [v.make, v.model].some((x) => !!x && x.toLowerCase().includes(s))));
+    return all.filter((r) => r.c.name.toLowerCase().includes(s) || (r.c.companyName ?? '').toLowerCase().includes(s) || (digits.length >= 3 && r.c.phone.includes(digits)) || carHit(r));
+  }, [all, q]);
+  const drawn = useMoreRows(phone ? (list?.length ?? 0) : 0, q, 14);
   const nameOf = (c: Customer) => (c.type === 'company' && c.companyName ? c.companyName : c.name);
   const open1 = (c: Customer) => navigate(`/customers/${c.id}`);
   // On a PC (v0.41): one table — a customer a line, sorted by a click on a head.
@@ -107,10 +118,10 @@ export function CustomersPage() {
       {list && list.length === 0 ? (
         <EmptyState icon={IconUsers} title={q ? t('search.noResults') : t('customer.empty')} />
       ) : !phone ? (
-        list && <DataTable rows={list} columns={cols} rowKey={(r) => r.c.id} onRow={(r) => open1(r.c)} rowRoute={(r) => `/customers/${r.c.id}`} initialSort={{ key: 'last', dir: -1 }} sortId="customers.v2" label={t('nav.customers')} />
+        list && <DataTable rows={list} columns={cols} rowKey={(r) => r.c.id} onRow={(r) => open1(r.c)} rowRoute={(r) => `/customers/${r.c.id}`} initialSort={{ key: 'last', dir: -1 }} sortId="customers.v2" label={t('nav.customers')} page />
       ) : (
         <List>
-          {list?.map(({ c, cars, visits }) => (
+          {list?.slice(0, drawn.limit).map(({ c, cars, visits }) => (
             <ListRow
               key={c.id}
               onClick={() => open1(c)}
@@ -139,6 +150,7 @@ export function CustomersPage() {
           ))}
         </List>
       )}
+      {phone && drawn.more()}
       <CustomerModal opened={open} onClose={() => setOpen(false)} onSaved={(c) => navigate(`/customers/${c.id}`)} onPick={(c) => navigate(`/customers/${c.id}`)} />
     </>
   );

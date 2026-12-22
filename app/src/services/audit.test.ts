@@ -24,6 +24,7 @@ import { markCustomerDone, writeAllToday } from './todayBatch';
 import { loadPast, tasksFor } from './today';
 import { setMulkiyaExpiry } from './mulkiya';
 import { dubaiDate, shiftDay } from '../domain/dates';
+import type { OrderItem } from '../domain/types';
 
 /* The audit of 27/11/2026 (docs: «Аудит MyGarage»): what was ready in the code but not on the job, now on it. */
 
@@ -149,6 +150,34 @@ describe('«Заказать» — an order to a supplier', () => {
     expect((sent[0] as { buy?: unknown }).buy).toBeUndefined();
     const after = (await db.items.get(pads.id))!;
     expect([after.procurementStatus, after.supplierId, after.costPriceFils, after.expectedAt]).toEqual(['ordered', supId, 18000, '2026-11-27T13:00:00.000Z']);
+    setWaTransport(undefined);
+  });
+
+  it('any part of the job, from a supplier who offered nothing, at the price said (v1.108, note №118)', async () => {
+    const { o } = await job();
+    const supId = (await db.suppliers.add({ id: uid(), name: 'Noor Parts', phone: '+971507776655' } as never)) as string;
+    const pads = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'FRONT BRAKE PADS', qty: 1, unitPriceFils: 30000, costPriceFils: 15000 });
+    const filter = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'CABIN FILTER', qty: 2, unitPriceFils: 6000 });
+    await db.items.update(pads.id, { offers: [{ id: 'of9', kind: 'oem', costFils: 18000, supplierId: 'another' }] });
+    setWaTransport(async (path: string, init: WaCallInit) => {
+      if (path === 'status') return { available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: 0, unread: 0 };
+      if (path === 'chats') return { chats: [], total: 0, unread: 0 };
+      if (path === 'outbox') return { items: (init.body as { items: OutItem[] }).items.map((x) => ({ key: x.key, state: 'sent' })) };
+      throw new Error('not played: ' + path);
+    });
+    await refreshWa();
+    await orderFromSupplier(o.id, supId, [{ itemId: pads.id, costFils: 15000 }, { itemId: filter.id, costFils: null }], { by: 'deliver' });
+    const mine = waAsks().filter((a) => a.item.key.startsWith(`buy:${o.id}:${supId}`));
+    expect(mine).toHaveLength(1);
+    const text = mine[0].item.parts[0].text ?? '';
+    expect(text).toContain('1. FRONT BRAKE PADS — 150.00 AED');
+    expect(text).toContain('2. CABIN FILTER × 2\n');
+    // (what the customer pays is never said to a supplier)
+    expect(text).not.toMatch(/300|315|60\.00|63\.00/);
+    await sendAsked(mine);
+    const [p, f] = (await db.items.bulkGet([pads.id, filter.id])) as OrderItem[];
+    expect([p.procurementStatus, p.supplierId, p.costPriceFils]).toEqual(['ordered', supId, 15000]);
+    expect([f.procurementStatus, f.supplierId, f.costPriceFils]).toEqual(['ordered', supId, undefined]);
     setWaTransport(undefined);
   });
 

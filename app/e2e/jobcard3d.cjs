@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { openJobTab } = require('./jobtab.cjs');
 const http = require('http');
 const path = require('path');
 const { chromium } = require('playwright');
@@ -57,6 +58,7 @@ async function run(dir) {
     const row = page.locator('.screen[data-role="top"] .job-row').first();
     await row.waitFor();
     await row.click();
+    await openJobTab(page, 'car');
     const chip = page.locator('.screen[data-role="top"] button.vin-chip[aria-label="Job card"]');
     await chip.waitFor();
     await page.waitForTimeout(1500);

@@ -5,6 +5,7 @@ import { byPosition, itemTitle } from './items';
 import { EXTRA_SLOTS, REQUIRED_SLOTS } from './inspection';
 import { circleTitle, fitsPage, TITLE_MAX } from './circleTitle';
 import { tidyDetail } from './lineDetail';
+import { inDraft } from './lineGroups';
 import { isLabourCharge } from './linePrices';
 import { pageAdvice, pageQuotes, quoteMoney, type PageAdvice, type PageQuote, type QuoteInput } from './clientQuotes';
 import { formatPlate, hasPlate } from './plates';
@@ -295,7 +296,8 @@ export function storyInput(v: VisitInput, lang: Lang): StoryInput | undefined {
     .filter(ownNote)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     // v1.59: a round video — its title (the work it shows): the AI captions it in the page's language.
-    .map((n, k) => ({ n: k + 1, kind: n.kind as 'text' | 'photo' | 'video', text: ((n.round ? circleTitle(n, v.items, lang) : undefined) ?? n.text ?? '').slice(0, 400) }))
+    // (v1.108: a title that is a line of the manager's draft is his own — not said)
+    .map((n, k) => ({ n: k + 1, kind: n.kind as 'text' | 'photo' | 'video', text: ((n.round && !inDraft(v.order, v.items, n.titleLine) ? circleTitle(n, v.items, lang) : undefined) ?? n.text ?? '').slice(0, 400) }))
     .filter((n) => n.kind !== 'text' || n.text.trim());
   const complaint = (v.order.complaint ?? '').trim().slice(0, 400);
   if (!lines.length && !notes.some((n) => n.text.trim()) && !complaint) return undefined;
@@ -360,7 +362,7 @@ export function buildClientPage(input: PageInput): { page: ClientPage; media: st
       const said = story?.media.find((x) => x.n === k);
       // v1.59: a circle's title — its line picked (named as the page names it), else the manager's words in the page's language.
       const titled = n.round && n.titleLine ? shown.findIndex(({ i }) => i.id === n.titleLine) : -1;
-      const typed = n.round && titled < 0 && n.title ? clientSafe(n.title, TITLE_MAX) : undefined;
+      const typed = n.round && titled < 0 && n.title && !inDraft(o, v.items, n.titleLine) ? clientSafe(n.title, TITLE_MAX) : undefined;
       const title = titled >= 0 ? lines[titled].name : typed && fitsPage(typed, lang) ? typed : undefined;
       const id = take(n.mediaId, o.id, { note: true, ...(n.round ? { round: true as const } : {}), ...(n.round && n.seconds ? { secs: n.seconds } : {}), ...(title ? { title } : {}), ...(clientSafe(said?.caption, 120) ? { caption: clientSafe(said?.caption, 120) } : {}) });
       if (!id) continue;

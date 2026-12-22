@@ -6,7 +6,7 @@ import type { Customer, EstimateVersion, Order, SnapshotItem, Vehicle } from '..
 import { addItem } from './estimate';
 import { approveAll } from './flow';
 import { mechanicText, optionsText, partRequestText, reportText, simpleMessage, tidy, versionMessage } from './messages';
-import { addNote, garageNoteCount, garageNotes, GARAGE_NOTES, removeNote, restoreNote } from './notes';
+import { addNote, garageNotes, GARAGE_NOTES, removeNote, restoreNote } from './notes';
 import { exportBackup, importBackup } from './backup';
 import { checkIn, deleteJob, loadOrderBundle, restoreJob, updateOrder } from './orders';
 import { importSuppliers, payOutsource, setOutsource, setProcurement, setReceivedQty, setReturnTerms } from './parts';
@@ -59,10 +59,10 @@ describe('job notes', () => {
     await addNote(o.id, { text: 'Pads 2 mm' });
     expect(await stamps()).not.toEqual(before);
     expect((await garageNotes()).map((n) => n.id)).toEqual([g1.id, g2.id]);
-    expect(await garageNoteCount()).toBe(2);
+    expect(await garageNotes()).toHaveLength(2);
     expect((await loadOrderBundle(o.id))!.notes.map((n) => n.text)).toEqual(['Pads 2 mm']);
     await deleteJob(o.id);
-    expect(await garageNoteCount()).toBe(2);
+    expect(await garageNotes()).toHaveLength(2);
     const file = await exportBackup();
     await db.notes.clear();
     await importBackup(file);

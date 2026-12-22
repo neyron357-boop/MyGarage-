@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Task } from './today';
 import type { Todo } from './types';
-import { DECK_MAX, deckOf, numbersIn, oldTodos, restOf, sessionDeck, wantsWords, WORTH, zamStories, zamWordsOf, type ZamInput, type ZamStory } from './zam';
+import { DECK_MAX, deckOf, numbersIn, oldTodos, sessionDeck, wantsWords, wholeList, WORTH, zamStories, zamWordsOf, type ZamInput, type ZamStory } from './zam';
 
 /*
  * v1.82 — «Зам»: what of the day is said. One story a person or a car, five at most, the debts past their term always among them,
@@ -90,7 +90,7 @@ describe('v1.82: the few that are said', () => {
     expect(deck.at(-1)!.key).toBe('debts');
     // not late — its turn by its weight only
     expect(keys(deckOf(stories({ tasks: [...busy, { ...debt, late: false }] })))).not.toContain('debts');
-    expect(restOf([...busy, debt], deck)).toBe(4);
+    expect(wholeList(stories({ tasks: [...busy, debt] }), [], keys(deck)).wait).toHaveLength(4);
   });
   it('a quiet day: a light one is said when there is little else — nothing heavy, three at most', () => {
     const light = Array.from({ length: 5 }, (_, i) => task('outsource', `x${i}`, { orderId: `o${i}`, late: false }));
@@ -113,6 +113,35 @@ describe('v1.82: the few that are said', () => {
     expect([keys(back.deck), back.done]).toEqual([keys(open.deck), 0]);
     const urgent = sessionDeck(back.order, stories({ tasks: [...tasks, task('reply', 'reply:1', { chat: P })] }), 'o:o3');
     expect(keys(urgent.deck)).toEqual(['o:o1', 'o:o2', 'o:o3', `w:${P}`, 'o:o4', 'o:o5']);
+  });
+});
+
+describe('v1.108: «Все дела» — a row a person or a car, what is told now first, the rest under it', () => {
+  const D = 'c2@c.us';
+  const now1 = todo('1');
+  const now2 = todo('2', 2);
+  const other = todo('3', 3, { from: { chat: D, name: 'Omar', msg: 'm-3', t: Date.parse(ago(3)), who: 'Omar' } });
+  const ahead = todo('4', 4, { day: '2026-12-20' });
+  const far = todo('5', 5, { day: '2026-12-22', from: { chat: 'c3@c.us', name: 'Lena', msg: 'm-5', t: Date.parse(ago(5)), who: 'Lena' } });
+  const day = stories({ tasks: [ofTodo(now1), ofTodo(now2), ofTodo(other)], todos: [now1, now2, other] });
+  const later = stories({ tasks: [ofTodo(ahead, { at: '2026-12-20T00:00:00.000Z' }), ofTodo(far, { at: '2026-12-22T00:00:00.000Z' })], todos: [ahead, far] });
+
+  it('what is of another day stands in the same person’s row; a person with only that — last, by its day', () => {
+    const list = wholeList(day, later, [`w:${P}`]);
+    expect(keys(list.now)).toEqual([`w:${P}`]);
+    // …beside today's, not among them: «Готово», «Потом», «Напомнить» of the row are about today's only
+    expect([list.now[0].tasks.map((x) => x.todoId), list.now[0].ahead!.map((x) => x.todoId)]).toEqual([['2', '1'], ['4']]);
+    expect(list.wait[0].ahead).toBeUndefined();
+    expect(keys(list.wait)).toEqual([`w:${D}`, 'w:c3@c.us']);
+  });
+  it('every thing of the day is in it once', () => {
+    const list = wholeList(day, later, keys(deckOf(day)));
+    const all = [...list.now, ...list.wait].flatMap((s) => [...s.tasks, ...(s.ahead ?? [])].map((x) => x.todoId));
+    expect([...all].sort()).toEqual(['1', '2', '3', '4', '5']);
+  });
+  it('the order of the telling is kept; one dealt with is simply not there', () => {
+    expect(keys(wholeList(day, [], [`w:${D}`, 'o:gone', `w:${P}`]).now)).toEqual([`w:${D}`, `w:${P}`]);
+    expect(wholeList([], later, [`w:${P}`]).now).toEqual([]);
   });
 });
 

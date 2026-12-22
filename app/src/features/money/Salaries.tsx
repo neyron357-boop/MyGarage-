@@ -1,4 +1,4 @@
-import { Box, Button, Group, Modal, Progress, SimpleGrid, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
+import { Box, Button, Group, Modal, Progress, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
 import { IconCash, IconCheck, IconGift, IconMinus, IconPlus, IconSignature, IconTrash, IconWallet, type Icon } from '@tabler/icons-react';
 import type { TFunction } from 'i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -21,6 +21,7 @@ import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks
 import { useKeepTyped } from '../../ui/keepTyped';
 import { SheetFor } from '../../ui/lazy';
 import { SignatureBox, type SignatureHandle } from '../../ui/SignatureBox';
+import { SimpleGrid } from '../../ui/SimpleGrid';
 import { EmployeeSheet, newEmployee } from './Employee';
 import { PursePicker, wayLabel } from './MoneyEntry';
 

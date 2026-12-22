@@ -103,8 +103,8 @@ async function seed(page, number, copy = true) {
     const b = await seed(page, '11012', false);
     await page.goto(BASE + `#/orders/${b.order}`);
     await page.reload();
-    await top('[data-add-line]').first().waitFor({ timeout: 20000 });
-    await top('[data-add-line]').first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
     const field = page.locator('.qa-field input');
     await field.waitFor({ timeout: 10000 });
     await field.fill('RTA PASSING');
@@ -126,9 +126,11 @@ async function seed(page, number, copy = true) {
     // №99: the job's «…» → «Документы» → a new document (its kind — the job's passing), a PDF, its words
     await page.goto(BASE + `#/orders/${a.order}`);
     await page.reload();
-    await top('[data-add-line]').first().waitFor({ timeout: 20000 });
-    await top('button[aria-label="Ещё"]').first().tap();
-    await page.getByRole('button', { name: 'Документы' }).first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
+    // (v1.108: the car's and the customer's things — on the «Машина» tab)
+    await top('.job-tabs [data-tab="car"]').tap();
+    await page.waitForTimeout(600);
+    await top('[data-car-row="docs"]').first().tap();
     await page.locator('[data-docs-sheet] [data-doc-add]').waitFor({ timeout: 10000 });
     await page.locator('[data-docs-sheet] [data-doc-add]').tap();
     await page.locator('[data-doc-sheet]').waitFor({ timeout: 10000 });

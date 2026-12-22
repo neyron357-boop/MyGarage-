@@ -3,7 +3,7 @@ import { dubaiAt } from './dates';
 import { buildPlan, DEFAULT_NOTIFY, type PlanWords } from './notify';
 import { todayTasks } from './today';
 import { signed } from './signature';
-import { appSigned, asksPartsPrice, cleanTodoText, dueOf, isLate, NOISY_DAYS, noisyChats, takeTodos, TODO_MAX, TODO_TEXT_MAX, todoCounts, todoIdOf, todoLine, todoSections, worthTodo, type AiTodo, type AiTodoChat } from './todos';
+import { appSigned, asksPartsPrice, cleanTodoText, dueOf, isLate, NOISY_DAYS, noisyChats, takeTodos, TODO_MAX, TODO_TEXT_MAX, todoCounts, todoIdOf, todoLine, worthTodo, type AiTodo, type AiTodoChat } from './todos';
 import type { Todo } from './types';
 import type { WaMessage } from './whatsapp';
 
@@ -168,16 +168,6 @@ describe('the list', () => {
     todo('doneYesterday', { doneAt: at(17, 0, '2026-12-09') }),
     todo('gone', { goneAt: at(10) }),
   ];
-
-  it('late (the oldest first), today (a time, a day, then the newest), later (the soonest), done today (the last first); taken off — nowhere', () => {
-    expect(todoSections(list, NOW).map((s) => [s.key, s.list.map((x) => x.id)])).toEqual([
-      ['late', ['lateDay', 'lateTime']],
-      ['today', ['timedSoon', 'timed', 'dayOnly', 'newer', 'older']],
-      ['later', ['tomorrow', 'farLater']],
-      ['done', ['doneNow', 'doneFirst']],
-    ]);
-    expect(todoSections([], NOW)).toEqual([]);
-  });
 
   it('how many to do today and how many new; late — its time or its day gone', () => {
     const counts = todoCounts([...list, todo('fresh', { kind: 'ask' }), todo('seen', { seenAt: at(9) }), todo('mine', { kind: 'hand' })], NOW);

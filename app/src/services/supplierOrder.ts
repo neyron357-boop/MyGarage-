@@ -21,6 +21,8 @@ export interface BuyPick {
   itemId: string;
   /** The offer taken (`PartOffer.id`); none — the line as it is. */
   offerId?: string;
+  /** v1.108 (№118): the price said to the supplier, for one without VAT — the line's own or typed; `null` — none said; not given — the offer's. */
+  costFils?: number | null;
 }
 
 /** What an order carries to be kept on the job once it really went. */
@@ -61,16 +63,20 @@ export async function orderFromSupplier(orderId: string, supplierId: string, pic
     const id = picks.find((p) => p.itemId === i.id)?.offerId;
     return id ? i.offers?.find((o) => o.id === id) : undefined;
   };
+  const costOf = (i: OrderItem): number | undefined => {
+    const said = picks.find((p) => p.itemId === i.id)?.costFils;
+    return said === undefined ? offerOf(i)?.costFils : said || undefined;
+  };
   const phone = await orderNumber(order, supplier, new Set(items.map((i) => offerOf(i)?.msg).filter((m): m is string => !!m)));
   if (!phone) throw new AppError('wa.err.noSupplierNumber');
   const lines: OrderLine[] = items.map((i) => {
     const o = offerOf(i);
     // v1.98 (note #88): the kind as the line's description says it, else as the supplier said it — never the app's guess
-    return { name: itemTitle(i, 'en'), qty: i.qty, kind: orderKind(i, o), brand: o?.brand ?? (i.brand?.trim() || undefined), costFils: o?.costFils };
+    return { name: itemTitle(i, 'en'), qty: i.qty, kind: orderKind(i, o), brand: o?.brand ?? (i.brand?.trim() || undefined), costFils: costOf(i) };
   });
   const title = [vehicle?.make, vehicle?.model, vehicle?.year].filter(Boolean).join(' ');
   const text = supplierOrderText({ title, vin: vehicle?.vin }, lines, collect, garageSigner(await getSettings()));
-  const buy: BuyNote = { orderId, supplierId, lines: items.map((i) => ({ itemId: i.id, costFils: offerOf(i)?.costFils })), expectedAt: collect.expectedAt };
+  const buy: BuyNote = { orderId, supplierId, lines: items.map((i) => ({ itemId: i.id, costFils: costOf(i) })), expectedAt: collect.expectedAt };
   const item: OutItem = { key: `buy:${orderId}:${supplierId}:${uid().slice(0, 8)}`, phone, title: `#${order.number} · ${supplier.name}`, parts: [{ text }], buy };
   const [r] = await queueWa([item]);
   // Handed over already (no review on this device): kept now.

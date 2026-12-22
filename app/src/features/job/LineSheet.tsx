@@ -1,6 +1,5 @@
 import { ActionIcon, Autocomplete, Button, Group, Menu, Modal, SegmentedControl, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { IconArchive, IconBook, IconBox, IconBuildingFactory2, IconCameraPlus, IconCheck, IconChevronLeft, IconChevronRight, IconDots, IconListDetails, IconTrash, IconWand, IconPlus, IconSend } from '@tabler/icons-react';
-import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db, uid } from '../../db/db';
@@ -25,6 +24,7 @@ import { OfferTable, PurchaseTable } from './Offers';
 import { purchasesFor, type Purchase } from '../../services/priceBook';
 import { historyPick } from '../../domain/priceBook';
 import { shortSupplier } from '../../domain/suppliers';
+import { isDraftGroup } from '../../domain/lineGroups';
 import { useInvoicePhoto } from '../money/InvoiceSearch';
 import { jumpWhenOpen } from '../../ui/waJump';
 import { chatPath } from '../../domain/whatsapp';
@@ -35,6 +35,8 @@ import { FormRow, MoneyInput, undoToast } from '../../ui/components';
 import { SheetHeadTools } from '../../ui/SheetHeadTools';
 import { useKeepTyped } from '../../ui/keepTyped';
 import { retakeStock, returnToStock } from '../../services/stock';
+import { wholeTable } from '../../services/tableCache';
+import { useCalmQuery } from '../../ui/calmQuery';
 import { haptic } from '../../ui/haptics';
 import { typedOnly, useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
@@ -116,8 +118,8 @@ type Sources = { at: number; priceList: PriceListLine[]; items: OrderItem[]; job
 let sources: Sources | undefined;
 async function suggestionSources(): Promise<Sources> {
   if (sources && Date.now() - sources.at < 60_000) return sources;
-  const [templates, items, orders, vehicles, rules] = await Promise.all([db.jobTemplates.toArray(), db.items.toArray(), db.orders.toArray(), db.vehicles.toArray(), db.relatedRules.toArray()]);
-  items.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+  const [templates, lines, orders, vehicles, rules] = await Promise.all([db.jobTemplates.toArray(), wholeTable(db.items), wholeTable(db.orders), wholeTable(db.vehicles), db.relatedRules.toArray()]);
+  const items = [...lines].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
   const cars = new Map(vehicles.map((v) => [v.id, v]));
   const jobs = new Map<string, HistJob>(
     orders.map((o) => {
@@ -132,7 +134,8 @@ async function suggestionSources(): Promise<Sources> {
 async function loadSuggestions(ctx: PriceContext): Promise<SuggestionSet> {
   const { priceList, items, jobs, templates, rules } = await suggestionSources();
   // v1.06: the parts bought for this car (the suppliers' invoices) — said in the suggestions, a car beside them.
-  const [bought, sups, settings] = await Promise.all([db.priceBook.where('id').startsWith('paper:').toArray(), db.suppliers.toArray(), getSettings()]);
+  const [book, sups, settings] = await Promise.all([wholeTable(db.priceBook), wholeTable(db.suppliers), getSettings()]);
+  const bought = book.filter((p) => p.id.startsWith('paper:'));
   const set = buildSuggestions(items, jobs, priceList, ctx);
   // What usually goes together (audit 27/11): the garage's own jobs, then the starter rules.
   // v1.73: a service's own price by the nearest car — the one price a line added from the history takes by itself.
@@ -175,7 +178,7 @@ export function LineSheet({
   const lang = b.order.docLanguage;
   const uiLang = useLang();
   const { run, busy } = useAction();
-  const suppliers = useLiveQuery(() => db.suppliers.filter((s) => !s.archivedAt).toArray(), []) ?? [];
+  const suppliers = useCalmQuery(['suppliers'], async () => (await wholeTable(db.suppliers)).filter((s) => !s.archivedAt), [], 0) ?? [];
   const [title, setTitle] = useState('');
   const [partNumber, setPartNumber] = useState('');
   // v1.19.4: the line's description under its name on the documents (used, a copy, its warranty…)
@@ -451,6 +454,8 @@ export function LineSheet({
     const entered = fromCost(o.costFils) ?? 0;
     return itemAmounts({ kind: 'part', qty: qty || 1, ...priceFromEntered(entered, taxRate, mode), vatRateBp: rateFor(mode, taxRate) } as OrderItem).gross;
   };
+  /** A line of the manager's draft (v1.108): nothing of it leaves the garage. */
+  const inHand = isDraftGroup(b.order, live?.group ?? item?.group ?? group);
   const showOptions = () =>
     setOptionsSend({
       text: optionsText({ customer: b.customer, vehicle: b.vehicle, order: b.order, garageName: b.settings.name }, lang, lineName(title.trim()), offers.filter((o) => o.costFils !== undefined).map((o) => ({ kind: o.kind, gross: offerGross(o), days: o.days }))),
@@ -798,8 +803,8 @@ export function LineSheet({
         {(() => {
           const tools: React.ReactNode[] = [];
           if (kind === 'part' && !own) {
-            // Ask the sellers (car, VIN, part, photos), and keep what each offered.
-            tools.push(<RequestButton key="ask" tile vehicle={b.vehicle} item={{ titleEn: picked?.titleEn || item?.titleEn || lineName(title.trim()), titleRu: undefined, partNumber: partNumber.trim() || undefined, qty: qty || 1 }} supplierId={supplierId} photoIds={kept} />);
+            // Ask the sellers (car, VIN, part, photos), and keep what each offered. (Not from the draft — v1.108: nothing of it leaves.)
+            if (!inHand) tools.push(<RequestButton key="ask" tile vehicle={b.vehicle} item={{ titleEn: picked?.titleEn || item?.titleEn || lineName(title.trim()), titleRu: undefined, partNumber: partNumber.trim() || undefined, qty: qty || 1 }} supplierId={supplierId} photoIds={kept} />);
             tools.push(<ToolTile key="offers" icon={IconListDetails} label={t('offer.title')} aria={offers.length ? t('offer.titleN', { n: offers.length }) : t('offer.title')} badge={offers.length || undefined} on={offersOpen} onClick={() => (haptic('selection'), setOffersTab('chats'), setOffersOpen((o) => !o))} data-line-tool="offers" />);
           }
           // The catalogues by this car's VIN (v0.66): links — the likeliest two, the rest a tap away.
@@ -876,8 +881,8 @@ export function LineSheet({
                 <IconPlus size={18} stroke={2.2} aria-hidden />
                 <span>{t('offer.new')}</span>
               </button>
-              {/* Two priced and more: the customer picks. */}
-              {pricedOffers >= 2 && (
+              {/* Two priced and more: the customer picks. (Not of the draft — v1.108.) */}
+              {pricedOffers >= 2 && !inHand && (
                 <button type="button" className="line-offer-add line-offer-send" disabled={!title.trim()} aria-label={t('offer.toClient')} onClick={() => (haptic('selection'), setOffersOpen(false), showOptions())} data-offers-send>
                   <IconSend size={18} stroke={2} aria-hidden />
                   <span>{t('offer.toClientShort')}</span>

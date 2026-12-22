@@ -4,8 +4,8 @@ import { lineIsEmpty, type CustomerLine } from '../../domain/customerLine';
 import { dubaiDate, monthLong, monthSince } from '../../domain/dates';
 import { formatAed } from '../../domain/money';
 import type { Lang } from '../../domain/types';
-import { loadCustomerLine } from '../../services/customerLine';
-import { useCalmQuery } from '../../ui/calmQuery';
+import { lineKey, loadCustomerLines } from '../../services/customerLine';
+import { batched, useBatched } from '../../ui/batched';
 import { useLang } from '../../ui/hooks';
 import { statusTime, statusWords, StatusTag } from '../job/phase';
 
@@ -43,13 +43,25 @@ export function customerLineText(l: CustomerLine, lang: Lang, t: TFunction, shor
 /** What the line is read from: a write elsewhere (a chat studied, a photo) does not read it again. */
 const LINE_TABLES = ['orders', 'items', 'invoices', 'payments', 'debts', 'historyInvoices', 'incomes', 'versions', 'decisions', 'customers', 'vehicles'];
 
+/** The lines on the screen, read together (v1.108, ui/batched.ts) and calmly (v0.92): when their tables change, at most every 3 s. */
+const lines = batched<CustomerLine>(
+  LINE_TABLES,
+  (keys) =>
+    loadCustomerLines(
+      keys.map((k) => {
+        const [customerId, debt] = k.split('|');
+        return { customerId, debtOnly: !!debt };
+      }),
+    ),
+  3000,
+);
+
 /**
- * A customer's line (undefined while it is read): read calmly (`useCalmQuery`, v0.92) — when its tables change, at most every 3 s,
- * only on the screen in front; the head of a chat and a list of found customers stay light while WhatsApp writes all the time.
- * `debtOnly` — a car found in the search: the owner's debt only, their jobs are not read.
+ * A customer's line (undefined while it is read) — only on the screen in front; the head of a chat and a list of found customers stay
+ * light while WhatsApp writes all the time. `debtOnly` — a car found in the search: the owner's debt only, their jobs are not read.
  */
 export function useCustomerLine(customerId: string | undefined, debtOnly = false): CustomerLine | undefined {
-  return useCalmQuery(LINE_TABLES, async () => (customerId ? loadCustomerLine(customerId, { debtOnly }) : undefined), [customerId, debtOnly]);
+  return useBatched(lines, customerId && lineKey(customerId, debtOnly));
 }
 
 /** The line drawn: the debt (red past its term), then each car in the garage with its status. `debt` — the debt only (a car's row). */

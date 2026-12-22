@@ -62,18 +62,21 @@ async function launch() {
     const clear = () => page.evaluate(() => (window.__seq.length = 0));
 
     await page.goto(BASE + '#/settings?tab=data');
-    await page.getByRole('button', { name: 'Загрузить демо-данные' }).click();
-    await page.waitForTimeout(1500);
+    await page.getByRole('button', { name: 'Загрузить демо-данные' }).waitFor();
+    // (waited for whole: tapped by its button, the board's first card was a job of the demo still being closed)
+    await page.evaluate(async () => (await import('/src/services/demo.ts')).loadDemoData());
+    await page.waitForTimeout(800);
     await page.goto(BASE + '#/');
     await top('[data-board-quick]').first().waitFor({ timeout: 30000 });
     await top('[data-board-quick] [data-quick="all"]').tap();
     await page.waitForTimeout(400);
-    await top('.job-card-open').first().tap();
-    await top('[data-add-line]').first().waitFor({ timeout: 20000 });
+    // (a car that is here: a booking takes no lines yet)
+    await top('.job-row').filter({ hasText: /Осмотр|В работе|Сказать цену/ }).first().locator('.job-card-open').tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
     await page.waitForTimeout(900);
 
     // 1. × with a field typed in: one tap — the field keeps the focus until the ×'s click, the sheet closes.
-    await top('[data-add-line]').first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
     await sheet().waitFor();
     await page.waitForTimeout(700);
     await sheet().locator('.qa-field input').first().fill('TEST');
@@ -96,7 +99,7 @@ async function launch() {
     check(await page.evaluate(() => !document.activeElement?.matches('input, textarea')), '×: no field keeps the focus (the keyboard went with the sheet)');
 
     // 2. A sheet flung away by its top: from the finger's lift, the dim takes no taps — «＋» under it gets them.
-    await top('[data-add-line]').first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
     await sheet().waitFor();
     await page.waitForTimeout(800);
     const head = await sheet().locator('.mantine-Modal-header').boundingBox();
@@ -133,7 +136,7 @@ async function launch() {
     }
 
     // 3. A tap on the dim still closes a sheet (and the dim of an open sheet takes taps, as before).
-    await top('[data-add-line]').first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
     await sheet().waitFor();
     await page.waitForTimeout(800);
     check(await page.evaluate(() => getComputedStyle(document.querySelector('.mantine-Modal-overlay')).pointerEvents !== 'none'), 'dim: an open sheet\'s dim takes taps');
@@ -144,7 +147,7 @@ async function launch() {
     check((await sheets()) === 0, 'dim: a tap on it closed the sheet');
 
     // 4. A pull down that goes back up: the sheet stays and takes taps again.
-    await top('[data-add-line]').first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
     await sheet().waitFor();
     await page.waitForTimeout(800);
     const head2 = await sheet().locator('.mantine-Modal-header').boundingBox();

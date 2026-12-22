@@ -7,6 +7,25 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
+/**
+ * Mantine's transition (7.17.8) loses a closing asked for in the frame its opening begins in (v1.108): the `flushSync` of that frame lets
+ * the closing's effect in — and the opening goes on all the same: 0.4 s later the dim of a sheet long closed is back, over the app for good.
+ * So it was with a sheet that closes itself as it opens («Проверка позиций» with nothing to say, e2e/sheetrace.cjs: 56 of 60 stayed). Here
+ * the opening stops when another change has come. Another version of Mantine, whose text is not this, stops the build: look again.
+ */
+const TRANSITION = /[\\/]@mantine[\\/]core[\\/]esm[\\/]components[\\/]Transition[\\/]use-transition\.mjs$/;
+function lastTransitionWins(code: string): string {
+  const swaps: [string, string][] = [
+    ['const rafRef = useRef(-1);', 'const rafRef = useRef(-1);\n  const runRef = useRef(0);'],
+    ['const preHandler = shouldMount ? onEnter : onExit;', 'const run = ++runRef.current;\n    const preHandler = shouldMount ? onEnter : onExit;'],
+    ['setStatus(shouldMount ? "pre-entering" : "pre-exiting");\n        });', 'setStatus(shouldMount ? "pre-entering" : "pre-exiting");\n        });\n        if (run !== runRef.current) return;'],
+  ];
+  return swaps.reduce((text, [was, now]) => {
+    if (text.split(was).length !== 2) throw new Error(`Mantine's use-transition.mjs is not the one known (vite.config.ts): «${was.slice(0, 60)}…»`);
+    return text.replace(was, now);
+  }, code.replace(/\r\n/g, '\n'));
+}
+
 // mode "single" builds one self-contained index.html (used for previews);
 // the default build is an installable PWA that works offline.
 // «Диагностика iPhone» (src/devtools/diag) is in every build since 03/12 (the owner: «обнови основную сборку с этими
@@ -38,6 +57,7 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       react(),
+      { name: 'last-transition-wins', transform: (code: string, id: string) => (TRANSITION.test(id.split('?')[0]) ? { code: lastTransitionWins(code), map: null } : undefined) },
       // The test build tells itself apart on the home screen.
       ...(diag ? [{ name: 'diag-title', transformIndexHtml: (html: string) => html.replace('content="MyGarage" />', 'content="MG Test" />').replace('<title>MyGarage</title>', '<title>MyGarage Test</title>') }] : []),
       // In the single-file preview the PWA plugin stays disabled, but its virtual modules still resolve.
@@ -105,7 +125,18 @@ export default defineConfig(({ mode }) => {
       },
     ],
     // Pre-bundled at dev-server start: discovered later (on the first PDF) they would reload the page.
-    optimizeDeps: { include: ['qrcode', 'jsbarcode/bin/barcodes/CODE128/CODE128B', 'tesseract.js', 'three'] },
+    optimizeDeps: {
+      include: ['qrcode', 'jsbarcode/bin/barcodes/CODE128/CODE128B', 'tesseract.js', 'three'],
+      // (the dev server bundles its packages itself, past the plugins above)
+      esbuildOptions: {
+        plugins: [
+          {
+            name: 'last-transition-wins',
+            setup: (build) => build.onLoad({ filter: TRANSITION }, (args) => ({ contents: lastTransitionWins(readFileSync(args.path, 'utf-8')), loader: 'js' })),
+          },
+        ],
+      },
+    },
     build: single
       ? { outDir: 'dist-single', assetsInlineLimit: 100_000_000, chunkSizeWarningLimit: 20000 }
       : site

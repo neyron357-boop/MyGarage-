@@ -71,6 +71,7 @@ const ICON: Record<HistoryWhat, Icon> = {
   optionChosen: IconCheck,
   groupAdded: IconPlus,
   adviceAdded: IconPlus,
+  draftAdded: IconPlus,
   groupChosen: IconCheck,
   groupRemoved: IconMinus,
   groupsAre: IconFiles,
@@ -187,6 +188,8 @@ export function historyWords(e: HistoryEntry, t: TFunction, lang: Lang, supplier
       return { main: t('jobHistory.groupAdded', { n: e.ref }) };
     case 'adviceAdded':
       return { main: t('jobHistory.adviceAdded') };
+    case 'draftAdded':
+      return { main: t('jobHistory.draftAdded') };
     case 'groupsAre':
       return { main: t('jobHistory.groupsAre', { what: t(e.word === 'choice' ? 'lg.choice' : 'lg.parts') }) };
     case 'groupChosen':
@@ -272,7 +275,49 @@ export function historyWords(e: HistoryEntry, t: TFunction, lang: Lang, supplier
   }
 }
 
-/** A run of history rows (between two notes, on one day). */
+/** The sign of what happened, and its colour. */
+export const signOf = (e: HistoryEntry): { Sign: Icon; tone?: 'green' | 'red' } => ({ Sign: ICON[e.what], tone: TONE[e.what] });
+
+/**
+ * What decides something, as a row of the feed says it (v1.108, HistoryFeed.tsx): a few words, the details under them, and the money
+ * on the right by itself — `fils` as it moved (paid — with its plus, given back — with its minus).
+ */
+export function feedWords(e: HistoryEntry, t: TFunction, lang: Lang, suppliers?: ReadonlyMap<string, string>): { main: string; more?: string; fils?: number; signed?: boolean } {
+  const names = namesOf(e, t) || undefined;
+  const via = e.via && e.via !== 'messenger' && e.via !== 'in_person' ? t(`jobHistory.via.${e.via}`, { defaultValue: '' }) || undefined : undefined;
+  switch (e.what) {
+    case 'quote':
+      return { main: t('jobHistory.quote', { n: e.ref }), more: via, fils: e.fils };
+    case 'agreed':
+      return { main: t(e.via === 'in_person' ? 'feed.agreedPerson' : 'jobHistory.agreedAll'), more: [via, names].filter(Boolean).join(' · ') || undefined };
+    case 'declined':
+      return { main: t('jobHistory.declinedAll'), more: [via, names].filter(Boolean).join(' · ') || undefined };
+    case 'invoice':
+      return { main: t('jobHistory.invoice', { ref: e.ref }), fils: e.fils };
+    case 'invoiceChanged':
+      return { main: t('jobHistory.invoiceChanged', { ref: e.ref }), more: e.from === e.to ? undefined : t('jobHistory.price', { from: formatAed(e.from as number, lang, false), to: formatAed(e.to as number, lang, false) }), fils: e.to as number };
+    case 'credit':
+      return { main: t('jobHistory.credit', { ref: e.ref }), fils: -(e.fils ?? 0) };
+    case 'payment':
+    case 'prepayment':
+      return { main: t(`payment.kind.${e.what}`), more: e.word ? t(`payment.method.${e.word}`, { defaultValue: '' }) || undefined : undefined, fils: e.fils, signed: true };
+    case 'refund':
+      return { main: t('payment.kind.refund'), more: e.word ? t(`payment.method.${e.word}`, { defaultValue: '' }) || undefined : undefined, fils: -Math.abs(e.fils ?? 0) };
+    case 'debt':
+      return { main: t('payment.method.debt'), more: e.ref ? t('jobHistory.until', { day: formatDate(e.ref) }) : undefined, fils: e.fils };
+    case 'asked':
+      return { main: t('feed.asked'), more: [e.fils ? t('jobHistory.askedParts', { n: e.fils }) : undefined, names].filter(Boolean).join(' · ') || undefined };
+    case 'supplierReturn':
+      return { main: t('feed.supplierReturn'), more: names };
+    case 'closedUnpaid':
+    case 'closedOwner':
+      return { main: t(`jobHistory.${e.what}`), fils: e.fils || undefined };
+    default:
+      return historyWords(e, t, lang, suppliers);
+  }
+}
+
+/** A run of history rows: a day's little changes, one after another (the feed — HistoryFeed.tsx). */
 export const HistoryRun = memo(function HistoryRun({ entries, suppliers }: { entries: HistoryEntry[]; suppliers?: ReadonlyMap<string, string> }) {
   const { t } = useTranslation();
   const lang = useLang();

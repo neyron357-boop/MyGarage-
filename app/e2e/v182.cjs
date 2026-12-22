@@ -351,7 +351,8 @@ async function launch() {
       await page.locator('[data-zam-after="rest"]').click();
       await page.locator('[data-todo-page]').waitFor({ timeout: 8000 });
       await settle(900);
-      check((await page.locator('[data-today-section]').count()) >= 2 && (await page.locator('[data-todo-row]').count()) >= 3, `${tag}: «Все дела» — the day's things and the to-dos`);
+      // (v1.108: a row a person or a car, in two groups)
+      check((await page.locator('[data-day-group="now"]').count()) === 1 && (await page.locator('[data-day-group="wait"]').count()) === 1 && (await page.locator('[data-day-row]').count()) >= 5, `${tag}: «Все дела» — «Сейчас» and «Подождёт», a row a person or a car`);
       await shot('8-all');
       if (phone) {
         await page.locator('.screen[data-role="top"] .nav-back').click();

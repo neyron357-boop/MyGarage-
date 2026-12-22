@@ -16,6 +16,12 @@ export async function allTodos(): Promise<Todo[]> {
   return db.todos.toArray();
 }
 
+/** What was done today, the latest first («Все дела», folded at its end). */
+export async function doneToday(now = nowIso()): Promise<Todo[]> {
+  const today = dubaiDate(now);
+  return (await db.todos.toArray()).filter((x) => x.doneAt && !x.goneAt && dubaiDate(x.doneAt) === today).sort((a, b) => b.doneAt!.localeCompare(a.doneAt!));
+}
+
 /** Those still to do. */
 export async function openTodos(): Promise<Todo[]> {
   return (await db.todos.toArray()).filter(isOpen);

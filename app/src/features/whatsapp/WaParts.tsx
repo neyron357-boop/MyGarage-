@@ -8,16 +8,18 @@ import { chatPath, marks, previewOf, ticksOf, type WaKind, type WaLast, type WaM
 import { chatOfPhone, loadPeople, waNoPicture, waPicture, waPictureNow } from '../../services/whatsapp';
 import { PersonAvatar } from '../../ui/components';
 import { PhotoViewer } from '../../ui/PhotoViewer';
-import { useScreenLiveQuery } from '../../ui/hooks';
+import { useCalmQuery } from '../../ui/calmQuery';
 
 /*
  * The small pieces every WhatsApp screen draws (v0.78): a chat's picture, a message's ticks, a kind's symbol, a
  * message's words with WhatsApp's marks, whose chat it is.
  */
 
+/** Where the garage's people are written (`loadPeople`). */
+export const PEOPLE_TABLES = ['customers', 'suppliers', 'employees', 'drivers'];
 /** The garage's people by their numbers, read while the screen is in front (a customer added — his chat is named at once). */
 export function useWaPeople(): Map<string, Who> {
-  return useScreenLiveQuery(loadPeople, []) ?? EMPTY_PEOPLE;
+  return useCalmQuery(PEOPLE_TABLES, () => loadPeople(), [], 500) ?? EMPTY_PEOPLE;
 }
 const EMPTY_PEOPLE = new Map<string, Who>();
 

@@ -16,7 +16,8 @@ import { starsOf, useOf, type SupplierKnow } from '../../domain/supplierRank';
 import { dayShort, formatDate } from '../../domain/dates';
 import { formatAed } from '../../domain/money';
 import { supplierPaperStats } from '../../services/papers';
-import { suppliersRanked } from '../../services/supplierRank';
+import { JOB_SUPPLIER_TABLES, suppliersRanked } from '../../services/supplierRank';
+import { wholeTable } from '../../services/tableCache';
 import { askAgain, askAgainText, paperIdOf, searchBoughtParts } from '../../services/priceBook';
 import { InvoiceHits, useInvoicePhoto, useInvoiceSearch } from '../money/InvoiceSearch';
 import { waCan } from '../../services/whatsapp';
@@ -28,6 +29,7 @@ import { whatsappUrl } from '../../services/messages';
 import { archiveSupplier, saveSupplier, setSupplierCard } from '../../services/parts';
 import { ContactTiles, EmptyState, FormRow, List, ListRow, MediaImage, Money, SearchField, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
+import { useCalmQuery } from '../../ui/calmQuery';
 import { typedOnly, useAction, useLang, usePhone, useScreenLiveQuery, useSettings } from '../../ui/hooks';
 import { DataTable, type Column } from '../../ui/DataTable';
 import { SheetFor } from '../../ui/lazy';
@@ -78,9 +80,9 @@ export function SupplierSheet({
   const [fresh, setFresh] = useState<{ id: string; file: File; src: string }[]>([]);
   const [reading, setReading] = useState(false);
   const [found, setFound] = useState<string[]>([]);
-  const all = useLiveQuery(() => db.suppliers.toArray(), []);
+  const all = useCalmQuery(['suppliers'], () => wholeTable(db.suppliers), [], 0);
   // What was bought from it (v0.38): its jobs, parts, returns, the last time — on its card.
-  const ranked = useLiveQuery(() => (supplier?.id ? suppliersRanked() : undefined), [supplier?.id]);
+  const ranked = useCalmQuery(JOB_SUPPLIER_TABLES, () => (supplier?.id ? suppliersRanked(wholeTable) : Promise.resolve(undefined)), [supplier?.id], 1000);
   const use = supplier?.id && ranked ? useOf(ranked.use, supplier.id) : undefined;
   const know = supplier?.id ? ranked?.know.get(supplier.id) : undefined;
   // v0.99 (audit Ч14): the card taken from the top of a new supplier's sheet — read as the strip's photo is.
@@ -672,7 +674,7 @@ export function BoughtSearch({ found, onOpen }: { found?: Awaited<ReturnType<typ
  */
 export function SuppliersTab() {
   const { t } = useTranslation();
-  const ranked = useScreenLiveQuery(suppliersRanked, []);
+  const ranked = useCalmQuery(JOB_SUPPLIER_TABLES, () => suppliersRanked(wholeTable), [], 1000);
   const all = ranked?.list;
   // Opened from the search: the supplier found is the one shown.
   const [params] = useSearchParams();
@@ -694,13 +696,13 @@ export function SuppliersTab() {
   }, [invoices, bought]);
   // Found by its name, makes, what it sells — or its number as said here (050…); by region, make and kind (v0.60).
   const list = (all ?? []).filter((s) => filter.pass(s) && supplierMatches(s, q, s.service ? t('suppliers.contractor') : ''));
-  const regionOfS = (s: Supplier) => filter.facts.regions.get(s.id);
+  const regionOfS = filter.facts.region;
   // On the phone the list goes by emirate, the most suppliers first (an emirate picked — that one alone).
   const grouped = (() => {
     if (filter.f.region) return [{ key: filter.f.region, rows: list }];
     const by = new Map<string, Supplier[]>();
     for (const s of list) {
-      const k = regionOfS(s)?.emirate ?? NO_REGION;
+      const k = regionOfS(s).emirate ?? NO_REGION;
       const g = by.get(k);
       if (g) g.push(s);
       else by.set(k, [s]);
@@ -708,7 +710,7 @@ export function SuppliersTab() {
     return [...by.entries()].sort((a, b) => (a[0] === NO_REGION ? 1 : b[0] === NO_REGION ? -1 : b[1].length - a[1].length)).map(([key, rows]) => ({ key, rows }));
   })();
   // v0.60.1 (1000+ suppliers made the screen hang): the rows drawn as the list is scrolled — the first thirty at once.
-  const shown = useMoreRows(list.length, `${q}|${filter.f.region}|${filter.f.area}|${filter.f.origin}|${filter.f.make}|${filter.f.type}`);
+  const shown = useMoreRows(list.length, `${q}|${filter.f.region}|${filter.f.area}|${filter.f.origin}|${filter.f.make}|${filter.f.type}`, 20, 0, 10);
   let room = shown.limit;
   const groups = grouped
     .map((g) => {
@@ -759,10 +761,10 @@ export function SuppliersTab() {
     {
       key: 'makes',
       label: t('desk.col.makes'),
-      cell: (s) => <span className="dt-clip">{s.service ? t('suppliers.contractor') : [originWords(filter.facts.origins.get(s.id)?.list, t), s.makes?.join(', ')].filter(Boolean).join(' · ')}</span>,
+      cell: (s) => <span className="dt-clip">{s.service ? t('suppliers.contractor') : [originWords(filter.facts.origins(s).list, t), s.makes?.join(', ')].filter(Boolean).join(' · ')}</span>,
       // by its first country (those without — after), then its makes
       sort: (s) => {
-        const first = filter.facts.origins.get(s.id)?.list[0];
+        const first = filter.facts.origins(s).list[0];
         return s.service ? '~' : `${String(first ? ORIGINS.indexOf(first) : 98).padStart(2, '0')}${s.makes?.join(', ') ?? ''}`;
       },
     },
@@ -818,7 +820,7 @@ export function SuppliersTab() {
             </div>
         <List>
           {g.rows.map((s) => (
-            <SupplierRow key={s.id} s={s} area={regionOfS(s)?.area} jobs={useOf(ranked!.use, s.id).jobs} papers={useOf(ranked!.use, s.id).papers} know={ranked!.know.get(s.id)} top={ranked!.top.suppliers.has(s.id)} origins={filter.facts.origins.get(s.id)?.list} onOpen={setEdit} />
+            <SupplierRow key={s.id} s={s} area={regionOfS(s).area} jobs={useOf(ranked!.use, s.id).jobs} papers={useOf(ranked!.use, s.id).papers} know={ranked!.know.get(s.id)} top={ranked!.top.suppliers.has(s.id)} origins={filter.facts.origins(s).list} onOpen={setEdit} />
           ))}
         </List>
           </div>

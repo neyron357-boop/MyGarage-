@@ -560,48 +560,6 @@ export function isLate(t: Pick<Todo, 'day' | 'at'>, now: string): boolean {
 /** The moment a thing is about, for the order of «Сегодня» and the phone's notification: its time, its day, or when it came. */
 export const todoMoment = (t: Pick<Todo, 'day' | 'at' | 'createdAt' | 'from'>): string => t.at ?? (t.day ? `${t.day}T00:00:00.000Z` : t.from ? new Date(t.from.t).toISOString() : t.createdAt);
 
-export type TodoSection = 'late' | 'top' | 'today' | 'low' | 'later' | 'done';
-
-/** When a thing was last said (its freshest message), else when it was written — «the newest first». */
-const lastSaidAt = (t: Todo) => {
-  const s = saidOf(t);
-  return s.length ? new Date(s[s.length - 1].t).toISOString() : t.createdAt;
-};
-
-/**
- * The list as the screen shows it: «Просрочено» (its time or day gone — the important first, then the oldest), and of the rest to
- * do now, v1.74 — «Важно» (`prioOf` high), «Сегодня» (ordinary), «Не срочно» (low): each by its time, then a day, then those without
- * one, the last said first; «Позже» (a day ahead — the soonest first, the important first in a day), «Сделано» (done today, the last
- * first). Taken off — nowhere.
- */
-export function todoSections(todos: Todo[], now: string): { key: TodoSection; list: Todo[] }[] {
-  const today = dubaiDate(now);
-  const by: Record<TodoSection, Todo[]> = { late: [], top: [], today: [], low: [], later: [], done: [] };
-  const prio = new Map<Todo, TodoPrio>();
-  for (const t of todos) {
-    if (t.goneAt) continue;
-    if (t.doneAt) {
-      if (dubaiDate(t.doneAt) === today) by.done.push(t);
-      continue;
-    }
-    const p = prioOf(t);
-    prio.set(t, p);
-    if (isLate(t, now)) by.late.push(t);
-    else if (t.day && t.day > today) by.later.push(t);
-    else by[p === 'high' ? 'top' : p === 'low' ? 'low' : 'today'].push(t);
-  }
-  const moment = (t: Todo) => todoMoment(t);
-  const hi = (t: Todo) => (prio.get(t) === 'high' ? 0 : 1);
-  by.late.sort((a, b) => hi(a) - hi(b) || moment(a).localeCompare(moment(b)));
-  by.later.sort((a, b) => (a.day ?? '').localeCompare(b.day ?? '') || hi(a) - hi(b) || moment(a).localeCompare(moment(b)));
-  // now: a time first (by it), then a day without a time, then the rest — the last said first
-  const rank = (t: Todo) => (t.at ? 0 : t.day ? 1 : 2);
-  const nowOrder = (a: Todo, b: Todo) => rank(a) - rank(b) || (rank(a) === 2 ? lastSaidAt(b).localeCompare(lastSaidAt(a)) : moment(a).localeCompare(moment(b)));
-  for (const k of ['top', 'today', 'low'] as const) by[k].sort(nowOrder);
-  by.done.sort((a, b) => (b.doneAt ?? '').localeCompare(a.doneAt ?? ''));
-  return (['late', 'top', 'today', 'low', 'later', 'done'] as const).filter((k) => by[k].length).map((key) => ({ key, list: by[key] }));
-}
-
 /** How many are to do today (late and today's), how many of them matter most (late or important), how many came and are not looked at yet. */
 export function todoCounts(todos: Todo[], now: string): { due: number; top: number; fresh: number } {
   const today = dubaiDate(now);

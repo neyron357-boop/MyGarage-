@@ -41,6 +41,8 @@ export interface ZamStory {
   key: string;
   lead: ZamLead;
   tasks: Task[];
+  /** «Все дела» only (v1.108, `wholeList`): what is of another day or was put off, of the same person — shown in the row, not dealt with it. */
+  ahead?: Task[];
   news: ZamNews[];
   orderId?: string;
   customerId?: string;
@@ -230,10 +232,25 @@ export function deckOf(stories: ZamStory[]): ZamStory[] {
   return out;
 }
 
-/** How many lines of the day the deck does not say (the row «Остальное подождёт · N»). */
-export function restOf(tasks: Task[], deck: ZamStory[]): number {
-  const said = new Set(deck.flatMap((s) => s.tasks.map((x) => x.key)));
-  return tasks.filter((x) => !said.has(x.key)).length;
+/**
+ * «Все дела» (v1.108, the owner's note №112: «каша и хаос… полностью пересобрать»): the whole day as one short list — a row a person or
+ * a car, whatever there is about them (until then — seven sections of single things, three kinds of rows). `now` — what is told now
+ * (`told`, the keys of domain's `sessionDeck`: they keep their place while the list is open), `wait` — everything else: the lighter
+ * ones, then what is of another day or was put off (`later`) — in the row of the same person when they have one (`ahead`: «Готово»,
+ * «Потом», «Напомнить» of the row are about today's only).
+ */
+export function wholeList(stories: ZamStory[], later: ZamStory[], told: string[]): { now: ZamStory[]; wait: ZamStory[] } {
+  const ahead = new Map(later.map((s) => [s.key, s]));
+  const whole = new Map(
+    stories.map((s) => {
+      const more = ahead.get(s.key);
+      ahead.delete(s.key);
+      return [s.key, more ? { ...s, ahead: more.tasks } : s];
+    }),
+  );
+  const now = told.flatMap((k) => (whole.has(k) ? [whole.get(k)!] : []));
+  const first = new Set(now.map((s) => s.key));
+  return { now, wait: [...[...whole.values()].filter((s) => !first.has(s.key)), ...[...ahead.values()].sort((a, b) => a.at.localeCompare(b.at))] };
 }
 
 /** A story as heavy as this joins what is being told (a customer wrote, a reminder's time came); a lighter one waits for the next look. */

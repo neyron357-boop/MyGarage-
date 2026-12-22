@@ -1,4 +1,5 @@
 import { canonicalMake } from './carCatalog';
+import { remembered } from './remembered';
 import type { Supplier } from './types';
 
 /*
@@ -33,14 +34,17 @@ let byMake: Map<string, Origin> | undefined;
 
 /** The country a make is from (its maker's); undefined — not known. */
 export function originOfMake(make: string | undefined): Origin | undefined {
-  if (!make?.trim()) return undefined;
+  return make?.trim() ? ofMake(make) || undefined : undefined;
+}
+// (v1.108: asked for every supplier's every make at each look at the suppliers — a make read once; '' — not known)
+const ofMake = remembered((make): Origin | '' => {
   if (!byMake) {
     byMake = new Map();
     for (const o of ORIGINS) for (const m of BY_ORIGIN[o]) byMake.set(key(m), o);
     for (const [a, o] of Object.entries(ALIASES)) if (!byMake.has(a)) byMake.set(a, o);
   }
-  return byMake.get(key(make));
-}
+  return byMake.get(key(make)) ?? '';
+});
 
 /** What a shop's name says of its countries: «JAPANESE», «KOREA», «AMERICAN», «GERMAN», «EUROPEAN», «CHINA» — English or Arabic. */
 const NAME_WORDS: [Origin, RegExp][] = [
@@ -52,10 +56,10 @@ const NAME_WORDS: [Origin, RegExp][] = [
   ['cn', /\bchin(?:a|ese)\b|صيني|الصين/i],
   ['in', /\bindian?\b(?!\s*ocean)|هندي/i],
 ];
-export function originsInName(...names: (string | undefined)[]): Origin[] {
-  const text = names.filter(Boolean).join(' ');
-  return NAME_WORDS.filter(([, re]) => re.test(text)).map(([o]) => o);
+export function originsInName(...names: (string | undefined)[]): readonly Origin[] {
+  return inName(names.filter(Boolean).join(' '));
 }
+const inName = remembered((text): readonly Origin[] => NAME_WORDS.filter(([, re]) => re.test(text)).map(([o]) => o));
 
 export interface SupplierOrigins {
   /** Its countries, the surest and the most spoken of first. */

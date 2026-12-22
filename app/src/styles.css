@@ -31,6 +31,28 @@
     --page-pad: 28px;
   }
 }
+/* Cells in columns of one width (ui/SimpleGrid.tsx) — before everything that sets its own columns on one. */
+.cells {
+  display: grid;
+  grid-template-columns: repeat(var(--cells), minmax(0, 1fr));
+  gap: var(--cells-y) var(--cells-x);
+}
+@media (min-width: 48em) {
+  .cells {
+    grid-template-columns: repeat(var(--cells-sm), minmax(0, 1fr));
+  }
+}
+@media (min-width: 62em) {
+  .cells {
+    grid-template-columns: repeat(var(--cells-md), minmax(0, 1fr));
+  }
+}
+/* A switch beside a field with its name over it: level with the field. */
+@media (min-width: 48em) {
+  .switch-low {
+    margin-top: var(--mantine-spacing-xl);
+  }
+}
 /* The accent ("cobalt" in the theme) is the user's choice on this device (ui/accent.ts → data-accent):
    blue by default, or one of these iOS colours. Mantine's tints of it are counted from its shades here,
    so every button, chip, tab and link follows. (Orange and green take deeper shades in the light:
@@ -239,8 +261,10 @@ a {
   display: none;
 }
 /* In the dark the plain segment is grey; a tinted one (income green, expense red) keeps its colour. */
-[data-mantine-color-scheme='dark'] .mantine-SegmentedControl-root:not([style*='--sc-color']) .mantine-SegmentedControl-indicator {
-  background: #636366;
+/* (Its own colour is handed down to the segment; asked of the control's style here, every inline style written anywhere above one
+   made Chrome look through all that is under it — v1.108.) */
+[data-mantine-color-scheme='dark'] .mantine-SegmentedControl-indicator {
+  background: var(--sc-color, #636366);
 }
 .mantine-SegmentedControl-label {
   transition: color var(--dur-2) ease, opacity var(--dur-1) ease;
@@ -490,7 +514,7 @@ html.phone-shell .screen-body {
   --glow-b: 20%;
 }
 /* In the dark the white groups become raised panels: a hairline of light around them. */
-[data-mantine-color-scheme='dark'] :is(.list, .ios-group, .surface, .today-card, .kpi, .garage-card) {
+[data-mantine-color-scheme='dark'] :is(.list, .ios-group, .surface, .kpi, .garage-card) {
   box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
 }
 
@@ -527,6 +551,18 @@ html.vv .app-root {
   bottom: auto;
   height: var(--vv-h, 100%);
 }
+/* …and the size stops there (v1.108, measured in Safari's engine on the app's own pages): a variable on the root goes down to every
+   element, and each frame of the keyboard styled the whole app anew — 160–270 ms a write; with their own value for what is inside, 2–3.
+   Whoever stands over the visible area reads --vv-top / --vv-h itself; nothing inside of it does. */
+.app-root > *,
+.mantine-Modal-content > *,
+.mantine-Notifications-root > *,
+.viewer > *,
+.pd > *,
+.wa-send > * {
+  --vv-top: 0px;
+  --vv-h: 100dvh;
+}
 .stack {
   position: absolute;
   inset: 0;
@@ -539,9 +575,10 @@ html.vv .app-root {
   background: var(--app-canvas);
   z-index: 2;
 }
-/* The screen under the one in front: kept with its state and scroll position, not painted. */
+/* The screen under the one in front: kept with its state and scroll position, not painted. (Only that changes: it stands before the
+   front one in the page, so it needs no z-index of its own — with one, Safari's engine styled the whole screen anew at each step of
+   the stack, ten times the work of hiding it. v1.108.) */
 .screen[data-role='below'] {
-  z-index: 1;
   visibility: hidden;
 }
 /* Back in front, a screen's lists are visible by a rule of their own, not only by inheritance: Chromium could
@@ -632,7 +669,9 @@ html.kb .screen > .screen-bottom {
   right: 0;
   bottom: 0;
   z-index: 3;
-  height: var(--edge-h, 0px);
+  /* (Each screen's height is written here, on the fade itself, below: as a variable of the screen it was handed to everything in it —
+     the keyboard coming up styled the whole screen anew. v1.108) */
+  height: 0;
   pointer-events: none;
   /* A gradient only (no blur under it: a blur over the scrolling content is redrawn on every frame of
      a scroll or a slide, on top of the bars' own glass): dense at the bottom, so no sharp words peek
@@ -645,20 +684,20 @@ html.kb .screen > .screen-bottom {
     color-mix(in srgb, var(--app-canvas) 0%, transparent) 100%
   );
 }
-.screen[data-tabbar='true'] {
-  --edge-h: calc(var(--bar-zone) + 26px);
+.screen[data-tabbar='true']::after {
+  height: calc(var(--bar-zone) + 26px);
 }
-.screen:has(> .screen-bottom > .sticky-bar) {
-  --edge-h: calc(env(safe-area-inset-bottom, 0px) + 92px);
+.screen:has(> .screen-bottom > .sticky-bar)::after {
+  height: calc(env(safe-area-inset-bottom, 0px) + 92px);
 }
-.screen[data-tabbar='true']:has(> .screen-bottom > .sticky-bar) {
-  --edge-h: calc(var(--bar-zone) + 92px);
+.screen[data-tabbar='true']:has(> .screen-bottom > .sticky-bar)::after {
+  height: calc(var(--bar-zone) + 92px);
 }
-html.kb .screen {
-  --edge-h: 0px;
+html.kb .screen::after {
+  height: 0;
 }
-html.kb .screen:has(> .screen-bottom > .sticky-bar) {
-  --edge-h: 76px;
+html.kb .screen:has(> .screen-bottom > .sticky-bar)::after {
+  height: 76px;
 }
 /* The shade over a screen that another one covers (iOS dims the screen underneath). */
 .screen-dim {
@@ -668,6 +707,10 @@ html.kb .screen:has(> .screen-bottom > .sticky-bar) {
   background: rgba(0, 0, 0, 0.12);
   opacity: 0;
   pointer-events: none;
+}
+/* A screen covered or leaving takes no taps while it moves (at rest it is hidden). */
+.screen:not([data-role='top']) > .screen-dim {
+  pointer-events: auto;
 }
 [data-mantine-color-scheme='dark'] .screen-dim {
   background: rgba(0, 0, 0, 0.45);
@@ -723,8 +766,8 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
 .screen[data-tabbar='plus'] .screen-body {
   padding-bottom: calc(var(--bar-zone) + 28px);
 }
-.screen[data-tabbar='plus'] {
-  --edge-h: calc(var(--bar-zone) + 26px);
+.screen[data-tabbar='plus']::after {
+  height: calc(var(--bar-zone) + 26px);
 }
 
 /* ---------- Suppliers: their stars, counts, the job's suppliers (v0.38) ---------- */
@@ -959,9 +1002,10 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   visibility: hidden;
   transition: opacity var(--dur-2) var(--ease-out), visibility 0s linear var(--dur-2);
 }
+/* (its screen's own: one left open on a screen covered by another is hidden with it) */
 .fold[data-open] > .fold-in {
   opacity: 1;
-  visibility: visible;
+  visibility: inherit;
   transition: opacity var(--dur-3) var(--ease-out), visibility 0s;
 }
 .fold[data-open][data-still] > .fold-in {
@@ -1673,78 +1717,6 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
 }
 .money-card .money .cur {
   color: rgba(255, 255, 255, 0.78);
-}
-/* The month: a tile per purse, its name over money in and money out. */
-/* v1.72.1: side by side while a tile holds its longest figure at ≥ 11.4 px (16 px the arrow, 20 the padding, 0.56 em a character
-   — see the figures below); narrower (a PC's column, a six-figure month) — two to a row. */
-.money-card-month {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(max(84px, calc(36px + var(--row-chars, 9) * 6.4px)), 1fr));
-  gap: 8px;
-}
-.money-card-purse {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  /* v1.72.1: a size container — its figures fit its width (below) */
-  container-type: inline-size;
-  padding: 10px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-}
-.money-card-purse-name {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-bottom: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  opacity: 0.82;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.money-card-purse-name > svg {
-  flex-shrink: 0;
-}
-/* v1.72.1: the «…» needs the words in a box of their own — a flex row cut «Outside the till» mid-letter */
-.money-card-purse-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* v1.72.1 (the owner's note №54: «Длинный числа/текст выходит за блоками»): 15 px while the row's longest figure fits its
-   tile, just small enough when it does not — all the figures of the row in one size (`--row-chars`: its characters, the
-   «+» / «−» counted, set by LedgerTab). A figure is ≈ 0.53 em a character in SF Pro (digits 0.62, «,» «.» 0.26, the fils
-   0.86 em); 0.56 leaves room. 16 px — the arrow and its gap. «−10,731.19» in a third of the phone’s card: ≈ 12 px. */
-.money-card-in,
-.money-card-out {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  min-width: 0;
-  font-size: min(15px, calc((100cqi - 16px) / (var(--row-chars, 9) * 0.56)));
-  line-height: 1.3;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.money-card-in > svg,
-.money-card-out > svg {
-  flex: none;
-  opacity: 0.75;
-}
-.money-card-out {
-  opacity: 0.8;
-}
-.money-card-purse .money .cur {
-  display: none;
-}
-.money-card-purse [data-zero] {
-  opacity: 0.5;
 }
 /* The accent's swatches (Appearance): round, the chosen one ringed with a gap, like the iPhone's pickers. */
 .accent-swatches {
@@ -6545,10 +6517,6 @@ html.desk .wa-pending {
   flex: none;
   margin-top: 1px;
 }
-.note-said-who {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 /* The time sits in the bubble's last line, as in a messenger. */
 .note-bubble .note-time {
   float: right;
@@ -7195,17 +7163,6 @@ html.desk .wa-pending {
 .notes-page {
   max-width: 860px;
 }
-/* v1.19.3: «Снимки» — the camera and the phone's gallery at the foot, in place of the notes' field */
-.snaps-bar {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  padding: 8px 0;
-}
-.snaps-bar > .mantine-Button-root {
-  flex: 1 1 0;
-  min-width: 0;
-}
 
 /* ---------- Sideways rows run to the edge (as on iOS) ----------
    A row of tabs or chips that scrolls sideways reaches the edge of the screen, the card or the sheet
@@ -7315,12 +7272,6 @@ html.desk .wa-pending {
 .phase-state-button > svg {
   opacity: 0.7;
 }
-/* The folded car card of a phone (v1.20.2, design audit 01/12, З1): a size smaller, so the customer's name has room. */
-.job-car-compact .phase-state-button {
-  gap: 5px;
-  padding: 4px 8px 4px 10px;
-  font-size: 13px;
-}
 .phase-state-dot {
   width: 8px;
   height: 8px;
@@ -7392,102 +7343,6 @@ html.desk .wa-pending {
 /* Not confirmed (v0.88): its sum is out of the job's total — grey. */
 .price-tap-row[data-off] {
   color: var(--app-label-3);
-}
-/* "Today" on the board: a strip of cards swiped sideways, running to the screen's edges. */
-.today-strip {
-  display: flex;
-  gap: 10px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior-x: contain;
-  scroll-snap-type: x proximity;
-  scrollbar-width: none;
-  margin-inline: calc(-1 * var(--page-pad));
-  padding: 2px var(--page-pad) 4px;
-  scroll-padding-inline: var(--page-pad);
-}
-.today-strip::-webkit-scrollbar {
-  display: none;
-}
-.today-card {
-  flex: 0 0 auto;
-  width: min(62vw, 244px);
-  min-height: 98px;
-  scroll-snap-align: start;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 14px 14px 12px;
-  border-radius: 22px;
-  /* Washed with the task's colour from its corner. */
-  background: linear-gradient(150deg, color-mix(in srgb, var(--c, var(--app-card)) var(--wash, 13%), var(--app-card)) 0%, var(--app-card) 68%);
-  cursor: pointer;
-  -webkit-user-select: none;
-  user-select: none;
-  transition: transform var(--dur-3) var(--spring), background-color var(--dur-1) ease;
-}
-[data-mantine-color-scheme='dark'] .today-card {
-  --wash: 24%;
-}
-.today-card:active {
-  transform: scale(0.98);
-  transition-duration: var(--dur-0);
-}
-.today-strip > .today-card:only-child {
-  width: 100%;
-  min-height: 0;
-}
-.today-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-.today-icon {
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 11px;
-  background: var(--c);
-  color: #fff;
-  box-shadow: 0 4px 10px -4px var(--c), inset 0 1px 0 rgba(255, 255, 255, 0.25);
-}
-.today-text {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  padding-top: 4px;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: -0.01em;
-}
-.today-card[data-late] .today-text {
-  color: var(--mantine-color-red-7);
-}
-[data-mantine-color-scheme='dark'] .today-card[data-late] .today-text {
-  color: var(--mantine-color-red-4);
-}
-.today-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 28px;
-}
-@media (min-width: 48em) {
-  .today-strip {
-    flex-wrap: wrap;
-    margin-inline: 0;
-    padding-inline: 0;
-  }
-  .today-card,
-  .today-strip > .today-card:only-child {
-    width: 248px;
-  }
 }
 /* A line's state symbol (JobPage LineMark): its own box, so it can pop when the state changes. */
 .line-mark {
@@ -8636,33 +8491,6 @@ html.desk .mark-layer-body {
   padding-inline: 0;
   justify-content: center;
 }
-/* «Сегодня»: a reminder of one's own, added under the day's things. */
-.today-add {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 44px;
-  margin-top: 12px;
-  border: 0;
-  border-radius: 14px;
-  background: var(--app-fill);
-  color: var(--mantine-color-cobalt-filled);
-  font: inherit;
-  font-size: 16px;
-  font-weight: 600;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition: transform var(--dur-0) var(--spring), background-color var(--dur-1) ease;
-}
-.today-add:active {
-  transform: scale(0.98);
-  background: var(--app-press);
-}
-[data-mantine-color-scheme='dark'] .today-add {
-  color: var(--mantine-color-cobalt-4);
-}
 /* Audit 27/11: the Mulkiya's expiry — orange within a month, red when past (its chip and its pill). */
 .chip-note[data-due='soon'],
 .day-pill button.day-pill-input[data-due='soon'] {
@@ -8676,13 +8504,6 @@ html.desk .mark-layer-body {
 .qa-field input[data-dictating]::placeholder {
   color: var(--mantine-color-red-6);
   opacity: 1;
-}
-/* Audit 27/11: the customers' messages of the day in one go — green, as WhatsApp. */
-.today-add.today-batch {
-  color: var(--mantine-color-green-filled);
-}
-[data-mantine-color-scheme='dark'] .today-add.today-batch {
-  color: var(--mantine-color-green-4);
 }
 /* A reminder's job, in its sheet: the plate, the car, the number — a tap opens the job. */
 .reminder-job {
@@ -9150,27 +8971,9 @@ html.desk .mark-layer-body {
   flex: none;
   color: var(--app-label-3);
 }
-.board-filter-on {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin: -4px 0 12px;
-}
-.board-filter-on .chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
 .chip-count {
   font-variant-numeric: tabular-nums;
   opacity: 0.8;
-}
-.board-filter-icon {
-  background: var(--c);
-}
-.filter-count {
-  color: var(--app-label-2);
-  font-size: 15px;
 }
 /* Whose car it is, on the card and the row (after the plate). */
 .job-card-who,
@@ -10541,9 +10344,6 @@ html.desk .wa-pane-foot {
   min-height: 56px;
   font-size: 17px;
 }
-.add-row.add-one-row + .add-row.add-extras {
-  margin-top: 8px;
-}
 /* In the quick sheet: a line's kind at its end, in its colour; a guess not sure — dimmer, dashed. */
 .qa-kind-mark {
   display: inline-flex;
@@ -10665,12 +10465,6 @@ html.desk .wa-pane-foot {
   text-align: left;
   color: inherit;
   cursor: pointer;
-}
-.buy-offer-text {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
 }
 
 /* The options sent (v0.99, audit С1): a button each — its name over its sum. */
@@ -11264,11 +11058,11 @@ button.supplier-papers .supplier-stats {
   margin-top: 0;
 }
 /* Under the floating bottom buttons: a taller, denser fade — no «Total» or «9» peeking between them. */
-.screen:has(> .screen-bottom > .sticky-bar) {
-  --edge-h: calc(env(safe-area-inset-bottom, 0px) + 116px);
+.screen:has(> .screen-bottom > .sticky-bar)::after {
+  height: calc(env(safe-area-inset-bottom, 0px) + 116px);
 }
-.screen[data-tabbar='true']:has(> .screen-bottom > .sticky-bar) {
-  --edge-h: calc(var(--bar-zone) + 116px);
+.screen[data-tabbar='true']:has(> .screen-bottom > .sticky-bar)::after {
+  height: calc(var(--bar-zone) + 116px);
 }
 
 /* v1.08: a supplier's WhatsApp — under its name in the request sheet, and on its card. */

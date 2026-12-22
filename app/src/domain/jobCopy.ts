@@ -1,5 +1,6 @@
 import { jobLines } from './flow';
 import { byPosition } from './items';
+import { notDraft } from './lineGroups';
 import type { Order, OrderItem } from './types';
 
 /*
@@ -9,9 +10,12 @@ import type { Order, OrderItem } from './types';
  * nothing the customer was told or agreed, no document, no money. Written only by services/jobCopy.ts.
  */
 
-/** The lines a copy can take, in the job's order: those its screen lists (drafts, sent, agreed) — not the discount (it is set anew). */
-export function copyableLines(items: OrderItem[]): OrderItem[] {
-  return jobLines(items)
+/**
+ * The lines a copy can take, in the job's order: those its screen lists (drafts, sent, agreed) — not the discount (it is set anew),
+ * not the manager's draft (v1.108: a copy has no such tab — its lines would count).
+ */
+export function copyableLines(order: Pick<Order, 'lineGroups'>, items: OrderItem[]): OrderItem[] {
+  return jobLines(notDraft(order, items))
     .filter((i) => i.kind !== 'discount')
     .sort(byPosition);
 }

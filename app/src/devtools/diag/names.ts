@@ -20,7 +20,7 @@ export function screenName(path: string): ScreenName {
   if (p === '/parts') return 'parts';
   if (p === '/money' || p.startsWith('/money/')) return 'money';
   if (p === '/whatsapp' || p.startsWith('/whatsapp/')) return 'whatsapp';
-  if (p === '/notes' || p === '/snaps') return 'notes';
+  if (p === '/notes') return 'notes';
   if (p === '/service') return 'service';
   if (p === '/notify') return 'notify';
   if (p === '/todo' || p === '/todo/all') return 'todo';
@@ -115,7 +115,6 @@ export function controlName(el: Element): string {
     const q = pick(el.getAttribute('data-quick'), BOARD_TABS);
     return q ? `boardTab.${q}` : 'boardTab';
   }
-  if (el.matches('[data-board-filters]')) return 'boardFilters';
   if (el.matches('.job-card-open') || el.closest('.job-card, .job-mini')) return 'jobCard';
   if (el.matches('.nav-back')) return 'back';
   if (el.matches('.mantine-Modal-close, .mantine-Drawer-close, [data-sheet-close]')) return 'sheetClose';

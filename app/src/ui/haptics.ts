@@ -160,8 +160,11 @@ const TAPPABLE = [
   'button.mantine-UnstyledButton-root.choice-card',
   'button.chip',
   'button.price-tap',
-  // v1.64: «Дела» — a section's fold, the message a thing came from, «Сегодня»'s two buttons under the day
-  'button.todo-fold-head',
+  // «Все дела» (v1.108): what folds, a row's tick, its main button; a thing's sheet — the message it came from
+  'button.day-fold',
+  'button.day-all',
+  'button.day-tick',
+  'button.day-main',
   'button.todo-from',
   // v1.75: a battery line's warranty, the card's camera
   'button.line-warranty',
@@ -172,7 +175,6 @@ const TAPPABLE = [
   'button.shelf-pick',
   'button.shelf-start',
   'button.shelf-shoot',
-  'button.today-add',
   // v1.82: «Зам» — its corner, its bubble, a story's things
   'button.zam-corner',
   'button.zam-says-body',
@@ -212,6 +214,7 @@ const TAPPABLE = [
   'button.accent-swatch',
   'button.garage-card',
   'button.money-card-main',
+  'button.money-card-sum',
   'button.job-card-open',
   'button.action-tile',
   '.scroll-tabs > button',

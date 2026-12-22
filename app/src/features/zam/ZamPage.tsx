@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { nowIso } from '../../domain/dates';
 import type { Lang } from '../../domain/types';
-import { oldTodos, restOf, sessionDeck, type ZamStory } from '../../domain/zam';
+import { oldTodos, sessionDeck, wholeList, type ZamStory } from '../../domain/zam';
 import { lookAtZam, markTold, upNext, wordsOf, zamNow } from '../../services/zam';
 import { PageHeader, StickyBar, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
@@ -79,7 +79,8 @@ export function ZamPage() {
   }, [story, phone, deck]);
 
   const words = useMemo(() => (day ? deck.map((s) => wordsOf(s, day, lang)) : []), [deck, day, lang, z.asking]);
-  const rest = restOf(z.tasks, deck);
+  // (as many as «Подождёт» of «Все дела» has rows)
+  const rest = useMemo(() => wholeList(z.stories, z.later, told.order).wait.length, [z.stories, z.later, told]);
   const old = useMemo(() => (day ? oldTodos(day.todos, nowIso()) : []), [day]);
   const next = useMemo(() => (day ? upNext(day, deck, t, lang) : undefined), [day, deck, t, lang]);
 
@@ -217,6 +218,7 @@ export function ZamPage() {
       act={act}
       at={at}
       setAt={setCur}
+      settling={!read && at === 0}
       leaving={leaving}
       leave={leave}
       show={show}
@@ -302,7 +304,7 @@ function StoryButtons({ s, act, leave, desk }: { s: ZamStory; act: DayActions; l
 
 /* ---------- A phone: one story a screen ---------- */
 
-function PhoneZam({ face, hello, count, after, end, deck, done, words, z, act, at, setAt, leaving, leave, show }: Shared & { end: { head: string; say: string }; done: number; at: number; setAt: (i: number) => void }) {
+function PhoneZam({ face, hello, count, after, end, deck, done, words, z, act, at, setAt, settling, leaving, leave, show }: Shared & { end: { head: string; say: string }; done: number; at: number; setAt: (i: number) => void; /** The day is still being read anew, no page turned yet: what has come stands first and is in front (the pages do not hold on to the old one). */ settling: boolean }) {
   const { t } = useTranslation();
   const back = useStackBack();
   const pager = useRef<HTMLDivElement>(null);
@@ -356,7 +358,7 @@ function PhoneZam({ face, hello, count, after, end, deck, done, words, z, act, a
             </div>
           </div>
         </div>
-        <div className="zam-pager" ref={pager} onScroll={onScroll} data-zam-pager>
+        <div className="zam-pager" ref={pager} onScroll={onScroll} data-settling={settling || undefined} data-zam-pager>
           {z.day &&
             deck.map((s, i) => (
               <section key={s.key} className="zam-page" data-leaving={leaving === s.key || undefined} aria-hidden={i !== at || undefined}>

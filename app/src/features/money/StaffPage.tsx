@@ -1,4 +1,4 @@
-import { ActionIcon, Box, Button, Group, SimpleGrid, Stack, Text, ThemeIcon } from '@mantine/core';
+import { ActionIcon, Box, Button, Group, Stack, Text, ThemeIcon } from '@mantine/core';
 import { IconFileText, IconPencil, IconSignature } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -17,6 +17,7 @@ import { Fold } from '../../ui/Fold';
 import { DeskSplit } from '../../ui/desk';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
+import { SimpleGrid } from '../../ui/SimpleGrid';
 import { EmployeeSheet } from './Employee';
 import { EntryDetails } from './LedgerTab';
 import { wayLabel } from './MoneyEntry';

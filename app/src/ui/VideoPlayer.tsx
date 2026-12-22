@@ -29,7 +29,7 @@ const CHROME_MS = 2600;
  * large in the middle; at the bottom where it is and how long, a line to drag through it, the sound on or off; at the
  * top × and the share sheet (on an iPhone — "Save Video" to Photos, WhatsApp…). Back, Esc and a pull down close it.
  */
-export function VideoPlayer({ video, file, title, onClose }: { video: HTMLVideoElement; file?: () => Promise<File | undefined>; title?: string; onClose: () => void }) {
+export function VideoPlayer({ video, file, title, round, onClose }: { video: HTMLVideoElement; file?: () => Promise<File | undefined>; title?: string; /** A round video («кружочек»): shown round, as recorded (v1.108). */ round?: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const root = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -176,6 +176,7 @@ export function VideoPlayer({ video, file, title, onClose }: { video: HTMLVideoE
     <div
       ref={root}
       className="vp"
+      data-round={round || undefined}
       role="dialog"
       aria-modal="true"
       aria-label={title || t('notes.video')}

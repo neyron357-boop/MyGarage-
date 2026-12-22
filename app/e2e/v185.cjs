@@ -104,9 +104,9 @@ const charge = (page, id) =>
       const openPrice = async () => press(top('.list-row:has([data-labour-guess]) .price-tap-row').first());
       const ids = await seed(page);
       await page.goto(BASE + '#/orders/' + ids.job);
-      await top('[data-add-line]').first().waitFor({ timeout: 20000 });
+      await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
       await page.waitForTimeout(1200);
-      await press(top('[data-add-line]').first());
+      await press(page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first());
       await sheet().waitFor();
       const type = async (words) => {
         await sheet().locator('.qa-field input').first().fill(words);
@@ -150,9 +150,9 @@ const charge = (page, id) =>
 
       // A labour line that says the work itself, no parts.
       await page.goto(BASE + '#/orders/' + ids.words);
-      await top('[data-add-line]').first().waitFor({ timeout: 20000 });
+      await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
       await page.waitForTimeout(1200);
-      await press(top('[data-add-line]').first());
+      await press(page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first());
       await sheet().waitFor();
       await type('LABOUR CHARGE FOR FRONT BRAKE PADS');
       c = await charge(page, ids.words);

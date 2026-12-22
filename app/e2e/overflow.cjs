@@ -8,7 +8,7 @@ const { chromium } = require('playwright');
  * Usage: BASE_URL=http://localhost:5191/ node e2e/overflow.cjs
  */
 const BASE = process.env.BASE_URL || 'http://localhost:5173/';
-const ROUTES = ['#/', '#/money?tab=book', '#/money?tab=cash', '#/money?tab=expenses', '#/money?tab=salaries', '#/money?tab=debts', '#/money?tab=debts&side=owe', '#/money/payments', '#/customers', '#/parts', '#/parts?tab=suppliers', '#/reports', '#/service', '#/more', '#/notes', '#/snaps', '#/settings', '#/notify'];
+const ROUTES = ['#/', '#/money?tab=book', '#/money?tab=cash', '#/money?tab=expenses', '#/money?tab=salaries', '#/money?tab=debts', '#/money?tab=debts&side=owe', '#/money/payments', '#/customers', '#/parts', '#/parts?tab=suppliers', '#/reports', '#/service', '#/more', '#/notes', '#/settings', '#/notify'];
 
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome' });
@@ -28,7 +28,8 @@ const ROUTES = ['#/', '#/money?tab=book', '#/money?tab=cash', '#/money?tab=expen
     for (const o of os.slice(0, 3)) await db.orders.update(o.id, { complaint: 'Customer says the car pulls to the right when braking at high speed and there is a strange noise from the front left wheel' });
     return os.slice(0, 4).map((o) => o.id);
   });
-  const routes = [...ROUTES, ...jobs.map((id) => `#/orders/${id}`)];
+  // (v1.108: the car and its customer — a tab of the job; «Все дела»)
+  const routes = [...ROUTES, '#/todo/all', '#/whatsapp', ...jobs.flatMap((id) => [`#/orders/${id}`, `#/orders/${id}?tab=car`, `#/orders/${id}?tab=notes`, `#/orders/${id}?tab=expenses`])];
   const out = [];
   for (const r of routes) {
     await page.goto(BASE + r);

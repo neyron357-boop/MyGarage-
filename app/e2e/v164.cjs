@@ -135,43 +135,53 @@ const SELF = '971500000001@c.us';
         await page.locator('[data-todo-page]').waitFor({ timeout: 20000 });
         await page.getByText('Оплатить DEWA').first().waitFor({ timeout: 10000 });
         await settle(700);
-        const sections = await page.locator('[data-todo-section]').evaluateAll((els) => els.map((e) => e.getAttribute('data-todo-section')));
-        check(JSON.stringify(sections) === JSON.stringify(['today', 'later']), `${tag}: sections today and later (${sections})`);
-        const later = page.locator('[data-todo-fold="later"] ~ *').first();
-        check((await later.innerText()).includes('Забрать Rustam из аэропорта') && /завтра 10:00/i.test(await later.innerText()), `${tag}: the airport — later, «завтра 10:00»`);
-        check((await page.locator('.todo-new').count()) >= 3, `${tag}: the new ones marked`);
-        check(await page.getByText('Вы обещали · Rustam').first().isVisible(), `${tag}: a promise says so, and whose chat`);
+        // v1.108 (the owner's note №112: «каша и хаос… полностью пересобрать»): a row a person — Rustam's three things under one row, unfolded
+        // by a tap; one's own — a row of its own; the thing of tomorrow in the same person's row with its day.
+        const groups = await page.locator('[data-day-group]').evaluateAll((els) => els.map((e) => e.getAttribute('data-day-group')));
+        check(groups[0] === 'now' && groups.every((g) => ['now', 'wait', 'done'].includes(g)), `${tag}: «Сейчас» first (${groups})`);
+        const rustam = page.locator(`[data-day-row="w:${RUSTAM}"]`);
+        check((await rustam.count()) === 1 && (await rustam.locator('[data-day-count]').getAttribute('data-day-count')) === '3', `${tag}: Rustam's three things — one row`);
+        await rustam.locator('.title').first().click();
+        await settle(500);
+        const things = await rustam.locator('[data-day-thing]').allInnerTexts();
+        check(things.length === 3 && things.some((x) => /Забрать Rustam из аэропорта/.test(x) && /завтра/i.test(x)), `${tag}: unfolded — the airport with its day, «завтра» (${things.map((x) => x.replace(/\s+/g, ' ')).join(' | ')})`);
         if (!full) {
           await shot('1-list');
           await ctx.close();
           continue;
         }
         await shot('1-list');
-        await settle(2600);
-        check((await page.locator('.todo-new').count()) === 0, `${tag}: looked at — no longer marked new`);
 
-        // one's own: typed, Enter
-        const field = page.locator('[data-todo-field]');
-        await field.click();
-        await field.fill('Купить бумагу для принтера');
-        await field.press('Enter');
+        // one's own: «＋» in the head — its sheet, typed, saved
+        const sheet = page.locator('[data-todo-sheet]');
+        await page.locator('[data-todo-add]').first().click();
+        await sheet.waitFor({ timeout: 5000 });
+        await settle(400);
+        await sheet.locator('textarea, input').first().fill('Купить бумагу для принтера');
+        await sheet.locator('[data-todo-save]').click();
         await page.getByText('Купить бумагу для принтера').first().waitFor({ timeout: 5000 });
-        check((await field.inputValue()) === '', `${tag}: typed one added, the field empty again`);
+        await settle(500);
+        check((await page.locator('.list-row[data-day-row]', { hasText: 'Купить бумагу для принтера' }).count()) === 1, `${tag}: typed one added — a row of its own`);
 
         // a tick — done, in «Сделано сегодня» (folded), «Отменить» brings it back
-        const bread = page.locator('.list-row', { hasText: 'Купить хлеб для Rustam' }).first();
+        const bread = rustam.locator('[data-day-thing]', { hasText: 'Купить хлеб для Rustam' }).first();
         await bread.locator('[data-todo-tick]').click();
-        await page.getByText('Сделано', { exact: true }).first().waitFor({ timeout: 5000 });
+        await page.locator('[data-todo-fold="done"]').waitFor({ timeout: 5000 });
         await settle(400);
-        check((await page.locator('[data-todo-fold="done"]').count()) === 1, `${tag}: «Сделано сегодня» appears`);
+        check((await rustam.locator('[data-day-thing]').count()) === 2, `${tag}: ticked — off its person's row, «Сделано» appears`);
         await shot('2-done');
         await page.getByRole('button', { name: 'Отменить' }).first().click();
         await settle(600);
         check((await page.locator('[data-todo-fold="done"]').count()) === 0, `${tag}: «Отменить» — back to do`);
 
         // the sheet: its words, its day, the message it came from; «Убрать» with «Отменить»
-        await page.locator('.list-row', { hasText: 'Скинуть Rustam документы' }).first().click();
-        const sheet = page.locator('[data-todo-sheet]');
+        // (v1.108: a tap on a thing goes to its message; its sheet — held, here a right click: «Изменить»)
+        const held = async (loc, item) => {
+          await loc.click({ button: 'right' });
+          await page.locator('[role="menuitem"]').filter({ hasText: item }).first().click();
+        };
+        await rustam.locator('[data-day-thing]', { hasText: 'Скинуть Rustam документы' }).first().scrollIntoViewIfNeeded();
+        await held(rustam.locator('[data-day-thing]', { hasText: 'Скинуть Rustam документы' }).first(), 'Изменить');
         await sheet.waitFor({ timeout: 5000 });
         await settle(500);
         check((await sheet.locator('[data-todo-open-chat]').innerText()).includes('Rustam'), `${tag}: the sheet says where it came from`);
@@ -179,13 +189,17 @@ const SELF = '971500000001@c.us';
         await sheet.locator('[data-todo-when="tomorrow"]').click();
         await sheet.locator('[data-todo-save]').click();
         await settle(700);
-        check((await page.locator('[data-todo-fold="later"] ~ *').first().innerText()).includes('Скинуть Rustam документы'), `${tag}: moved to tomorrow — under «Позже»`);
-        await page.locator('.list-row', { hasText: 'Купить бумагу для принтера' }).first().click();
+        // (a thing put to another day may leave «Сейчас» for «Подождёт» — its row there unfolded by a tap)
+        const row = page.locator('[data-day-row]', { hasText: 'Rustam' }).first();
+        if (!(await row.getAttribute('data-open'))) await row.locator('.title').first().click();
+        await settle(500);
+        check(/Скинуть Rustam документы[\s\S]*завтра/i.test(await row.locator('[data-day-thing]', { hasText: 'Скинуть Rustam документы' }).first().innerText()), `${tag}: moved to tomorrow — «завтра» at its end`);
+        await held(page.locator('.list-row[data-day-row]', { hasText: 'Купить бумагу для принтера' }).first(), 'Изменить');
         await sheet.waitFor({ timeout: 5000 });
         await sheet.locator('[data-todo-remove]').click();
         await page.getByText('Дело убрано').first().waitFor({ timeout: 5000 });
         const off = await page
-          .locator('.list-row', { hasText: 'Купить бумагу для принтера' })
+          .locator('.list-row[data-day-row]', { hasText: 'Купить бумагу для принтера' })
           .first()
           .waitFor({ state: 'detached', timeout: 5000 })
           .then(() => true, () => false);
@@ -195,6 +209,8 @@ const SELF = '971500000001@c.us';
         check(true, `${tag}: «Отменить» — back`);
 
         // «Проверить чаты»: nothing new — said so
+        // (v1.108: under «⋯» of the head)
+        await page.locator('[data-day-more]').first().click();
         await page.locator('[data-todo-check]').click();
         await page.getByText('Новых дел нет').first().waitFor({ timeout: 10000 });
         check(true, `${tag}: «Проверить чаты» — nothing new`);
@@ -218,8 +234,13 @@ const SELF = '971500000001@c.us';
         await page.locator('[data-todo-page]').waitFor({ timeout: 10000 });
 
         // a thing from a chat opens the chat (in the app)
-        await page.locator('.list-row', { hasText: 'Купить хлеб для Rustam' }).first().click();
-        await page.locator('[data-todo-open-chat]').click();
+        // (v1.108: a tap on it — straight there)
+        const his = page.locator('[data-day-row]', { hasText: 'Rustam' }).first();
+        await his.waitFor({ timeout: 10000 });
+        await settle(500);
+        if (!(await his.getAttribute('data-open'))) await his.locator('.title').first().click();
+        await settle(500);
+        await his.locator('[data-day-thing]', { hasText: 'Купить хлеб для Rustam' }).first().click();
         await page.waitForFunction((id) => decodeURIComponent(location.hash).includes(`/whatsapp/chat/${id}`), RUSTAM, { timeout: 10000 });
         check(true, `${tag}: the message it came from — its chat`);
         await settle(800);

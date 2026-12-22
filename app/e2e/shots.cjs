@@ -1,4 +1,5 @@
 const { chromium } = require('playwright');
+const { openJobTab } = require('./jobtab.cjs');
 const fs = require('fs');
 const path = require('path');
 // Design review: screenshots of the main screens on a phone (light and dark) and on a PC.
@@ -117,24 +118,19 @@ async function launchBrowser() {
     await page.evaluate(() => localStorage.setItem('mygarage.board', JSON.stringify({ hidden: ['look', 'price', 'wait', 'work', 'pay', 'out', 'booked'], size: 'large' })));
     await page.reload();
     await settle(900);
-    // v0.81: the board's lists are «Фильтры» — a sheet from the head (no strip of tabs on a phone).
-    const boardFilter = async (label, pic) => {
-      await page.locator('[data-board-filters]').filter({ visible: true }).click();
-      await settle(500);
-      if (pic) await shot(pic);
-      await page.getByRole('dialog').locator('.list-row').filter({ hasText: label }).first().click();
+    // v1.108: the board's lists are its chips.
+    const boardFilter = async (label) => {
+      await page.locator('.screen[data-role="top"] [data-board-quick] [data-quick]').filter({ hasText: label }).first().click();
       await settle(600);
     };
-    await boardFilter(/Долги|Debts/, `${prefix}-01g-board-filters`);
+    await boardFilter(/Долги|Debts/);
     await shot(`${prefix}-01c-board-debts`);
     // v0.22: the archive — small rows with their date.
     await boardFilter(/Архив|Archive/);
     await shot(`${prefix}-01d-board-archive`);
     await boardFilter(/^(Все|All)/);
-    // v0.22: «Вид» — the sheet (v0.81: at the foot of «Фильтры»), and the board in «Компактно» (then back to large cards).
-    await page.locator('[data-board-filters]').filter({ visible: true }).click();
-    await settle(400);
-    await page.getByRole('dialog').getByRole('button', { name: /^(Вид|View)$/ }).click();
+    // v0.22: «Вид» — the sheet (v1.108: a chip held, here a right click), and the board in «Компактно» (then back to large cards).
+    await page.locator('.screen[data-role="top"] [data-board-quick] [data-quick]').first().click({ button: 'right' });
     await settle(700);
     await shot(`${prefix}-01e-board-view`);
     await page.getByRole('dialog').locator('.mantine-SegmentedControl-label', { hasText: /Компактно|Compact/ }).click();
@@ -164,12 +160,14 @@ async function launchBrowser() {
     await settle(700);
     await shot(`${prefix}-02d-job-line`);
     await closeSheet();
-    await page.locator('.screen[data-role="top"] [data-add-line]').click();
+    await page.locator('.tab-plus[data-add-line]').click();
     await settle(700);
     await shot(`${prefix}-02e-job-part`);
     await closeSheet();
     // The job card: the car's outline; a tap — a damage point with its kind (the first tour only: it writes).
-    // The chip is not on every step's car card (the compact card of «Цена», v1.18.9, hides it): shot only where it is.
+    // v1.108: the car's papers are on «Машина».
+    await openJobTab(page, 'car');
+    await shot(`${prefix}-02h-job-car`);
     const jobCard = page.locator('.screen[data-role="top"]').getByRole('button', { name: 'Job card', exact: true });
     if (await jobCard.isVisible().catch(() => false)) {
       await jobCard.click();
@@ -241,11 +239,17 @@ async function launchBrowser() {
   };
 
   await tour('phone-light');
-  await go('#/more');
+  // (v1.108: «Оформление» is folded)
+  const look = async () => {
+    await go('#/more');
+    await page.locator('.screen[data-role="top"] [data-more-look]').click();
+    await settle(500);
+  };
+  await look();
   await page.locator('.screen[data-role="top"]').getByText(/^(Тёмная|Dark)$/).click();
   await settle(400);
   await tour('phone-dark');
-  await go('#/more');
+  await look();
   await page.locator('.screen[data-role="top"]').getByText(/^(Светлая|Light)$/).click();
 
   const desk = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: 'ru-RU' });

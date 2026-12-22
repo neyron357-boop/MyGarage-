@@ -109,8 +109,8 @@ async function seed(page) {
       await tabs.first().waitFor({ timeout: 60000 });
       await page.waitForTimeout(800);
       const names = (await tabs.allInnerTexts()).map((x) => x.trim());
-      check(names.join('|') === 'Основная|История|Расходы', `${view}: the job's tabs — ${names.join(' · ')}`);
-      await tap(tabs.nth(2));
+      check(names.join('|') === (phone ? 'Заказ|Машина|История|Расходы' : 'Заказ|История|Расходы'), `${view}: the job's tabs — ${names.join(' · ')}`);
+      await tap(tabs.last());
       const tab = top('[data-job-money]');
       await tab.waitFor({ timeout: 20000 });
       await page.waitForTimeout(1200);

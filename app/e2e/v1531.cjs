@@ -1,4 +1,5 @@
 const { chromium } = require('playwright');
+const { openJobTab } = require('./jobtab.cjs');
 const fs = require('fs');
 const path = require('path');
 
@@ -49,11 +50,12 @@ async function launch() {
 
     await page.goto(BASE + '#/settings?tab=data');
     await page.getByRole('button', { name: 'Загрузить демо-данные' }).click();
-    await page.waitForTimeout(1500);
+    await page.getByText('Демо-данные загружены').first().waitFor({ timeout: 60000 }); // (written for a few seconds — longer beside other scenarios)
     await page.goto(BASE + '#/');
     await top('[data-board-quick]').first().waitFor({ timeout: 30000 });
-    await top('.job-card-open').first().tap();
-    await top('[data-add-line]').first().waitFor({ timeout: 20000 });
+    // (a job that takes lines: not a car still to come, not one paid)
+    await top('.job-row').filter({ hasNotText: /Ждём машину|Оплачено|Готова/ }).first().locator('.job-card-open').tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
     const orderId = decodeURIComponent(page.url().split('#/orders/')[1].split(/[?/]/)[0]);
 
     // A VIN photo for the car, and a note's photo with a long caption on the job (pictures drawn here).
@@ -102,6 +104,7 @@ async function launch() {
     /** The VIN typed by hand in the photo's view. */
     const typeVin = async (name, old) => {
       if (old) await page.addStyleTag({ content: OLD });
+      await openJobTab(page, 'car');
       await top('.vin-chip').first().tap();
       await page.locator('.viewer').waitFor();
       await page.waitForTimeout(500);
@@ -121,9 +124,9 @@ async function launch() {
     const notePhoto = async (name, old) => {
       if (old) await page.addStyleTag({ content: OLD });
       await page.goto(BASE + `#/orders/${encodeURIComponent(orderId)}?tab=notes`);
-      await top('.note-photo').last().waitFor({ timeout: 20000 });
+      await top('.hf-note .hf-shots button').last().waitFor({ timeout: 20000 });
       await page.waitForTimeout(600);
-      await top('.note-photo').last().tap();
+      await top('.hf-note .hf-shots button').last().tap();
       await page.locator('.viewer .viewer-img').waitFor({ timeout: 10000 });
       await page.waitForTimeout(700);
       const m = await measure();
@@ -144,6 +147,7 @@ async function launch() {
 
     // The old rules put back: the fault shows (the checks above would see it).
     await page.goto(BASE + `#/orders/${encodeURIComponent(orderId)}`);
+    await openJobTab(page, 'car');
     await top('.vin-chip').first().waitFor({ timeout: 20000 });
     await page.waitForTimeout(600);
     const vinOld = await typeVin('vin-typed-old', true);
@@ -158,7 +162,7 @@ async function launch() {
     desk.on('pageerror', (e) => errors.push(`pc page: ${e.message}`));
     await desk.goto(BASE + '#/settings?tab=data');
     await desk.getByRole('button', { name: 'Загрузить демо-данные' }).click();
-    await desk.waitForTimeout(1500);
+    await desk.getByText('Демо-данные загружены').first().waitFor({ timeout: 60000 }); // (written for a few seconds — longer beside other scenarios)
     const pcOrder = await desk.evaluate(async (longText) => {
       const { db } = await import('/src/db/db.ts');
       const { addNote } = await import('/src/services/notes.ts');
@@ -173,9 +177,9 @@ async function launch() {
       return o.id;
     }, longText);
     await desk.goto(BASE + `#/orders/${encodeURIComponent(pcOrder)}?tab=notes`);
-    await desk.locator('.note-photo').last().waitFor({ timeout: 20000 });
+    await desk.locator('.hf-note .hf-shots button').last().waitFor({ timeout: 20000 });
     await desk.waitForTimeout(600);
-    await desk.locator('.note-photo').last().click();
+    await desk.locator('.hf-note .hf-shots button').last().click();
     await desk.locator('.viewer .viewer-img').waitFor({ timeout: 10000 });
     await desk.waitForTimeout(700);
     const pcm = await desk.evaluate(() => {

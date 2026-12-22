@@ -19,9 +19,11 @@ import { TASK_META } from './taskMeta';
 /** This many things stand under the words; the rest — behind one line. */
 const ROWS = 3;
 
-interface Row {
+export interface StoryThing {
   key: string;
   task: Task;
+  /** Everything the row stands for (a customer's debts are one row). */
+  all: Task[];
   text: string;
   /** Debts: one row a customer, their sum. */
   fils?: number;
@@ -29,26 +31,26 @@ interface Row {
 }
 
 /** The things of a story as rows: none when its words said the only one; debts and letters — a row a customer. */
-function rowsOf(s: ZamStory, day: Day, t: ReturnType<typeof useTranslation>['t'], lang: Lang): Row[] {
+export function rowsOf(s: ZamStory, day: Day, t: ReturnType<typeof useTranslation>['t'], lang: Lang): StoryThing[] {
   if (s.key === 'debts') {
-    const by = new Map<string, Row>();
+    const by = new Map<string, StoryThing>();
     for (const x of s.tasks) {
       const was = by.get(x.customerId);
-      if (was) was.fils = (was.fils ?? 0) + (x.amountFils ?? 0);
-      else by.set(x.customerId, { key: x.customerId, task: x, text: whoName(customerOf(day, x)) || t('today.someone'), fils: x.amountFils ?? 0, late: x.late });
+      if (was) (was.all.push(x), (was.fils = (was.fils ?? 0) + (x.amountFils ?? 0)));
+      else by.set(x.customerId, { key: x.customerId, task: x, all: [x], text: whoName(customerOf(day, x)) || t('today.someone'), fils: x.amountFils ?? 0, late: x.late });
     }
     return [...by.values()].sort((a, b) => (b.fils ?? 0) - (a.fils ?? 0));
   }
-  if (s.key === 'calls' || s.key === 'statements') return s.tasks.map((x) => ({ key: x.key, task: x, text: [whoName(customerOf(day, x)), x.kind === 'statement' ? '' : taskText(x, day, t, lang)].filter(Boolean).map(keepTogether).join(` ·${NBSP}`) }));
+  if (s.key === 'calls' || s.key === 'statements') return s.tasks.map((x) => ({ key: x.key, task: x, all: [x], text: [whoName(customerOf(day, x)), x.kind === 'statement' ? '' : taskText(x, day, t, lang)].filter(Boolean).map(keepTogether).join(` ·${NBSP}`) }));
   if (s.tasks.length + s.news.length < 2) return [];
-  return s.tasks.map((x) => ({ key: x.key, task: x, text: taskText(x, day, t, lang), late: x.late }));
+  return s.tasks.map((x) => ({ key: x.key, task: x, all: [x], text: taskText(x, day, t, lang), late: x.late }));
 }
 
 /** When a thing is, at the end of its row: its time today, else nothing (the words say the rest). */
 const timeOf = (x: Task) => ((x.kind === 'todo' && x.timed) || x.kind === 'promised' || x.kind === 'booked' || x.kind === 'reminder' ? (dubaiDate(x.at) === dubaiDate() ? dubaiTime(x.at) : whenParts(x.at, 'ru').day.slice(0, 5)) : '');
 
 /** One line of a story: a round tick for what is done here, its symbol for a fact; a tap opens it. */
-const StoryRow = memo(function StoryRow({ row, act }: { row: Row; act: DayActions }) {
+const StoryRow = memo(function StoryRow({ row, act }: { row: StoryThing; act: DayActions }) {
   const { t } = useTranslation();
   const x = row.task;
   const tick = x.kind === 'todo' || x.kind === 'reminder';

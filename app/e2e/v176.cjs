@@ -87,9 +87,9 @@ const linesOf = (page, id) =>
     };
 
     await page.goto(BASE + '#/orders/' + job);
-    await top('[data-add-line]').first().waitFor({ timeout: 20000 });
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
     await page.waitForTimeout(1500);
-    await top('[data-add-line]').first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
     await sheet().waitFor();
     await addTyped('TIE ROD END');
     await addTyped('FRONT BRAKE PADS');
@@ -118,7 +118,7 @@ const linesOf = (page, id) =>
     await page.screenshot({ path: path.join(OUT, 'phone-job.png') });
 
     // Rear pads too — the same line, now four discs.
-    await top('[data-add-line]').first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
     await sheet().waitFor();
     await addTyped('REAR BRAKE PADS');
     await sheet().locator('.mantine-Modal-close').tap();
@@ -136,7 +136,7 @@ const linesOf = (page, id) =>
     }, job);
     await page.waitForTimeout(800);
     check(!(await linesOf(page, job)).some((l) => l.follow === 'align'), 'the alignment taken off by hand');
-    await top('[data-add-line]').first().tap();
+    await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().tap();
     await sheet().waitFor();
     await addTyped('BALL JOINT');
     await sheet().locator('.mantine-Modal-close').tap();

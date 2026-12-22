@@ -1,5 +1,6 @@
 import { db } from '../db/db';
 import { canMarkDone, itemTitle, lineName } from '../domain/items';
+import { notDraft } from '../domain/lineGroups';
 import type { JobNote, OrderItem } from '../domain/types';
 import { aiTrust } from './aiTrust';
 import { addItem, ensureLabourLine } from './estimate';
@@ -29,7 +30,9 @@ const key = (s: string) => lineName(s).replace(/[^\p{L}\p{N}]+/gu, '');
 export async function mechanicOffersOf(orderId: string): Promise<MechanicOffer[]> {
   const notes = (await db.notes.where('orderId').equals(orderId).toArray()).filter((n) => n.ai?.from === 'work' && !n.ai.handled && !n.replyTo && (n.ai.found?.length || n.ai.done?.length));
   if (!notes.length) return [];
-  const items = await db.items.where('orderId').equals(orderId).toArray();
+  // (v1.108: a line of the manager's draft is not on the job yet)
+  const [order, all] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray()]);
+  const items = order ? notDraft(order, all) : all;
   const here = new Set(items.flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x).map(key)));
   const byId = new Map(items.map((i) => [i.id, i]));
   return notes

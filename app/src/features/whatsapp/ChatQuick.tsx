@@ -108,14 +108,10 @@ function AnyQuick({ chatId, opened, onClose, onFiles }: { chatId: string; opened
   return (
     <Modal opened={opened} onClose={onClose} title={t('wa.quick.title')}>
       <Stack gap="sm" data-wa-quick-any>
-        <div className="action-tiles">
-          <button type="button" className="action-tile" onClick={() => (onClose(), onFiles())} data-wa-quick-act="files">
-            <span className="tile-icon" style={{ '--c': 'var(--mantine-color-blue-6)' } as React.CSSProperties}>
-              <IconPaperclip size={23} stroke={1.9} aria-hidden />
-            </span>
-            <span>{t('wa.quick.files')}</span>
-          </button>
-        </div>
+        <button type="button" className="wa-quick-files" onClick={() => (onClose(), onFiles())} data-wa-quick-act="files">
+          <IconPaperclip size={20} stroke={1.9} aria-hidden />
+          {t('wa.quick.files')}
+        </button>
         <SearchField value={query} onChange={setQuery} placeholder={t('wa.quick.find')} />
         {jobs === null ? (
           <Group justify="center" py="md">
@@ -287,11 +283,12 @@ function CustomerQuick({ chatId, quick, desk, at, opened, onClose, onFiles }: { 
       <Modal opened={opened} onClose={onClose} title={customer ? customer.name || t('wa.quick.title') : t('wa.quick.title')}>
         {/* v1.54 (С6): the customer's line — what they owe, their cars here and what we wait for. */}
         {customer && <CustomerLineOf customerId={customer.id} />}
-        <div className="action-tiles" data-wa-quick>
+        {/* (four in a row, small — as «…» of a job, v1.108) */}
+        <div className="job-acts-card wa-card-acts" data-wa-quick>
           {tops.map((a) => (
-            <button key={a.key} type="button" className="action-tile" onClick={close(a.run)} data-wa-quick-act={a.key}>
+            <button key={a.key} type="button" className="action-tile job-act" onClick={close(a.run)} data-wa-quick-act={a.key}>
               <span className="tile-icon" style={{ '--c': `var(--mantine-color-${a.color}-6)` } as React.CSSProperties}>
-                <a.icon size={23} stroke={1.9} aria-hidden />
+                <a.icon size={22} stroke={1.8} aria-hidden />
               </span>
               <span>{a.label}</span>
             </button>

@@ -1,4 +1,4 @@
-import { Box, Button, Group, Modal, SimpleGrid, Stack, Text, Tooltip } from '@mantine/core';
+import { Box, Button, Group, Modal, Stack, Text, Tooltip } from '@mantine/core';
 import { IconAlertTriangle, IconChartBar, IconDownload, IconFileTypePdf, IconShare } from '@tabler/icons-react';
 import { useState } from 'react';
 import { expenseEntry } from '../../domain/ledger';
@@ -19,6 +19,7 @@ import { openPdf } from '../../services/documents';
 import { EmptyState, Kpi, List, ListRow, Money, PageHeader, PageSkeleton, ScrollTabs, Section } from '../../ui/components';
 import { DateField } from '../../ui/DateFields';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
+import { SimpleGrid } from '../../ui/SimpleGrid';
 
 type Period = 'today' | 'week' | 'month' | 'custom';
 

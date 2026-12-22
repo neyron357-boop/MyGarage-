@@ -114,9 +114,9 @@ async function playServer(page) {
 
   // 1. One «Добавить позицию»: «Авто», each line's kind found as it is typed.
   await page.goto(BASE + `#/orders/${ids.jobId}`);
-  await top('[data-add-line]').waitFor({ timeout: 15000 });
-  check((await top('.add-row .add-btn').count()) === 1, 'one «Добавить позицию» under the lines (no three tiles)');
-  await top('[data-add-line]').click();
+  await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').waitFor({ timeout: 15000 });
+  check((await top('.add-row .add-btn:not(.add-extra)').count()) === 0, 'v1.108: a line is added by «＋» — no «Добавить позицию» under the lines');
+  await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').click();
   const qa = page.locator('.mantine-Modal-content').filter({ has: page.locator('.qa-field') });
   await qa.waitFor();
   check((await qa.locator('[data-qa-mode="auto"]').getAttribute('aria-checked')) === 'true', '«Авто» chosen at the start');
@@ -194,6 +194,12 @@ async function playServer(page) {
   // 4. WhatsApp: a contact's picture on the whole screen; Omar (a customer of the base) made «Поставщик» by hand.
   await page.goto(BASE + '#/whatsapp');
   await top('[data-wa-chat]').first().waitFor({ timeout: 15000 });
+  // (v1.83: «Клиенты · Поставщики · Личные · Работа» — the shop's chat is under «Поставщики»)
+  const folder = async (k) => {
+    await top(`[data-wa-tabs] [data-tab="${k}"], .scroll-tabs [data-tab="${k}"]`).first().click();
+    await settle(600);
+  };
+  await folder('suppliers');
   await top('[data-wa-pic="971501110001@c.us"]').click();
   await page.locator('.viewer img, [class*="viewer"] img').first().waitFor({ timeout: 8000 });
   check(true, 'the list’s picture tapped — on the whole screen');
@@ -201,8 +207,9 @@ async function playServer(page) {
   await shot('phone-06-picture');
   await page.keyboard.press('Escape');
   await settle(500);
+  await folder('customers');
   const omarRow = top('.list-row:has([data-wa-chat="971501110004@c.us"])');
-  check((await omarRow.locator('.wa-who').innerText()).includes('Клиент'), 'Omar — a customer of the base');
+  check((await omarRow.count()) === 1, 'Omar — a customer of the base: under «Клиенты»');
   await omarRow.click();
   await page.locator('[data-wa-head]').first().click();
   await page.locator('[data-wa-info="status"]').click();
@@ -210,8 +217,9 @@ async function playServer(page) {
   await settle(900);
   await page.keyboard.press('Escape');
   await page.goto(BASE + '#/whatsapp');
+  await settle(800);
+  await folder('suppliers');
   await top('[data-wa-chat="971501110004@c.us"]').waitFor();
-  await page.waitForFunction(() => [...document.querySelectorAll('.screen[data-role="top"] .list-row')].some((r) => r.querySelector('[data-wa-chat="971501110004@c.us"]') && /Поставщик/.test(r.textContent)), null, { timeout: 8000 });
   check(true, 'a status by hand wins: Omar’s chat — «Поставщик»');
   await shot('phone-07-status-by-hand');
 

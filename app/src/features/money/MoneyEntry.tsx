@@ -22,7 +22,7 @@ import {
 } from '@tabler/icons-react';
 import type { TFunction } from 'i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { notifications } from '@mantine/notifications';
 import { db } from '../../db/db';
@@ -73,11 +73,14 @@ export function useIncomeCategories(): IncomeCategory[] | undefined {
 export function useIncomeLabel(list: IncomeCategory[] | undefined) {
   const { t } = useTranslation();
   const lang = useLang();
-  return (code: string) => {
-    const c = list?.find((x) => x.code === code);
-    if (c) return incomeCategoryName(c, lang);
-    return t(`income.category.${code}`, { defaultValue: list ? t('income.category.other') : '' });
-  };
+  return useCallback(
+    (code: string) => {
+      const c = list?.find((x) => x.code === code);
+      if (c) return incomeCategoryName(c, lang);
+      return t(`income.category.${code}`, { defaultValue: list ? t('income.category.other') : '' });
+    },
+    [list, lang, t],
+  );
 }
 
 /**

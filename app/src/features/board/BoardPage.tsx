@@ -1,9 +1,9 @@
 import { ActionIcon, Box, Button, Group, Modal, Stack } from '@mantine/core';
-import { IconAdjustmentsHorizontal, IconArchive, IconArrowBackUp, IconArrowRight, IconCheck, IconChevronRight, IconFilter, IconFilterFilled, IconLayoutGrid, IconX, IconCar, IconExternalLink, IconLayoutColumns, IconLayoutKanban, IconListNumbers, IconPlus, IconUserDollar } from '@tabler/icons-react';
+import { IconAdjustmentsHorizontal, IconArchive, IconArrowBackUp, IconArrowRight, IconChevronRight, IconX, IconCar, IconExternalLink, IconLayoutColumns, IconLayoutKanban, IconListNumbers, IconPlus, IconUserDollar } from '@tabler/icons-react';
 import { boardMatches } from '../../domain/boardSearch';
 import { jobOpenedAt } from '../../ui/recentJobs';
 import { SearchResults } from '../search/SearchPage';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { stepMainTab } from '../../ui/mainSwipe';
 import { hintNavigation } from '../../ui/stack';
 import { useTabSwipe } from '../../ui/tabSwipe';
@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
 import { dayLong, dayShort } from '../../domain/dates';
-import { lastChange, leftBoardAt, type Phase } from '../../domain/flow';
+import { leftBoardAt, type Phase } from '../../domain/flow';
 import { customersWithMany } from '../../domain/boardStatus';
 import { HOLD_REASONS, TURN_TABS, type HoldReason, type JobStatus, type TurnTab } from '../../domain/jobStatus';
 import { nowIso } from '../../domain/dates';
@@ -22,7 +22,7 @@ import { formatPhone } from '../../domain/phone';
 import { visitCovers } from '../../services/cover';
 import { loadDebtors } from '../../services/debts';
 import { archiveJob, phaseOf, setBoardStatus, setHold, statusOf } from '../../services/flow';
-import { bundleAmountDue, loadOrderBundles, loadRowBundles, prefetchBundle, type OrderBundle } from '../../services/orders';
+import { bundleAmountDue, loadRowBundles, prefetchBundle, startRead, type OrderBundle } from '../../services/orders';
 import { useBoardView, type BoardTab } from '../../ui/boardView';
 import { EmptyState, List, ListRow, MediaImage, Money, PageHeader, PersonAvatar, PageSkeleton, PlateText, SearchField, StickyBar, undoToast, type TabItem } from '../../ui/components';
 import { StockCar } from '../../ui/StockCar';
@@ -38,13 +38,19 @@ import { HOLD_META, PHASE_META, StatusTag, TURN_META, useMetaGlow } from '../job
 import { DebtorList } from '../money/Debts';
 import { InsecureWarning } from './BoardNotices';
 import { BoardViewSheet } from './BoardViewSheet';
+import { changedAt, OFF_BOARD, readWhole, WHOLE_TABLES } from './boardFresh';
 import { DeskBoard } from './DeskBoard';
 import { jobAmount, jobTotal } from './jobFacts';
 import { JobRow, type RowSwipe } from './JobRow';
 import { QueueSheet } from './QueueSheet';
 import { queueFirst, queueRanks } from '../../domain/workQueue';
+import { useCalmQuery } from '../../ui/calmQuery';
 import { useMoreRows } from '../../ui/moreRows';
 import { ZamCorner } from '../zam/ZamCorner';
+import { MoreButton } from '../../ui/MoreButton';
+import { useLongPress } from '../../ui/longPress';
+
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** The board as it was read last: coming back to it shows the cars at once, the live read follows. */
 let lastBoard: { bundles: OrderBundle[]; covers: Map<string, string> } | undefined;
@@ -54,21 +60,30 @@ let lastBoard: { bundles: OrderBundle[]; covers: Map<string, string> } | undefin
  * again (`JobRow` compares bundles by identity). What the row reads of the settings is part of it; the
  * rest of them (the logo…) is not.
  */
-const kept = new Map<string, { sig: string; b: OrderBundle }>();
+const kept = new Map<string, { sig: string; b: OrderBundle; read: OrderBundle }>();
 const signature = ({ settings, ...rest }: OrderBundle) => JSON.stringify([rest, settings.boardWarnHours ?? null]);
 function keep(b: OrderBundle): OrderBundle {
-  const sig = signature(b);
   const had = kept.get(b.order.id);
-  if (had && had.sig === sig) return had.b;
-  kept.set(b.order.id, { sig, b });
+  // (read again and nothing changed — already the same object: services/orders.ts `remember`)
+  if (had && (had.b === b || had.read === b)) return had.b;
+  const sig = signature(b);
+  if (had && had.sig === sig) {
+    had.read = b;
+    return had.b;
+  }
+  kept.set(b.order.id, { sig, b, read: b });
   return b;
 }
 
 async function loadBoard(showArchive: boolean) {
-  // The jobs not closed, by the stage's index (v0.37: the closed history is not read).
-  const orders = await db.orders.where('stage').noneOf(['closed', 'cancelled']).toArray();
-  // v1.13: all of them at once, a table at a time (each as its own read gives it, kept to open it at once)
-  const [open, closed] = await Promise.all([loadOrderBundles(orders), showArchive ? loadClosed() : undefined]);
+  // The jobs that have a place on the board, by the stage's index (v0.37: the closed history is not read). v1.108 (the speed
+  // audit on the garage's own data): not the cars gone with money due either — they are under «Долги», no tab of the board has
+  // them (domain/jobStatus.ts), yet most of the garage's open jobs were those, read whole at every start and every change.
+  const from = startRead();
+  const orders = await db.orders.where('stage').noneOf(OFF_BOARD).toArray();
+  // v1.13: all of them at once, a table at a time. v1.108: what a card shows of a job and no more — its journal, notes and photos
+  // are read after the cards (boardFresh.ts).
+  const [open, closed] = await Promise.all([loadRowBundles(orders, from), showArchive ? loadClosed() : undefined]);
   const bundles = open.filter((b): b is OrderBundle => !!b).map(keep);
   const covers = await visitCovers([...bundles, ...(closed ?? [])].map((b) => b.order));
   const ids = new Set(orders.map((o) => o.id));
@@ -100,7 +115,6 @@ const isTurnTab = (k: string): k is TurnTab => (TURN_TABS as string[]).includes(
  * во «Все»»), whose move it is «Мне · Клиент · Поставщик · Механики · Машины нет» (domain/jobStatus.ts: each job in exactly one;
  * «Поставщик» while it has cars), «Архив» last. v1.30: the customers with two jobs or more — a row of their own under them.
  */
-const QUICK_TABS: Filter[] = ['all', ...TURN_TABS, 'archive'];
 
 type Job = { b: OrderBundle; phase: Phase; st: JobStatus };
 
@@ -209,48 +223,6 @@ function DeskArchive({ jobs, byHand, covers, onBack }: { jobs: Job[]; byHand: Se
 }
 
 /**
- * The board's filters on a phone (v0.81, the user's brief: ««В работе», «В ожидании», «Заявки» и «Архив» доступны через
- * «Фильтры»… для обычного просмотра выбор статуса не требуется»): a sheet of them — each with its cars' count, the one
- * shown ticked — and «Вид» at its foot.
- */
-function FilterSheet({ opened, onClose, tabs, value, onPick, onView }: { opened: boolean; onClose: () => void; tabs: TabItem[]; value: string; onPick: (v: string) => void; onView: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <Modal opened={opened} onClose={onClose} title={t('board.filters')} classNames={{ content: 'sheet-grouped' }}>
-      <List>
-        {tabs.map((x) => {
-          const I = x.icon ?? IconLayoutGrid;
-          return (
-            <ListRow
-              key={x.value}
-              left={
-                <span className="row-icon board-filter-icon" style={{ '--c': x.color ? `var(--mantine-color-${x.color}-6)` : 'var(--mantine-color-gray-6)' } as React.CSSProperties}>
-                  <I size={17} stroke={2.1} aria-hidden />
-                </span>
-              }
-              title={x.label}
-              right={
-                <Group gap={10} wrap="nowrap">
-                  {x.count !== undefined && <span className="filter-count tnum">{x.count}</span>}
-                  {x.value === value ? <IconCheck size={20} stroke={2.4} color="var(--mantine-color-cobalt-6)" aria-label={t('board.filterOn')} /> : <span style={{ width: 20 }} />}
-                </Group>
-              }
-              onClick={() => {
-                onPick(x.value);
-                onClose();
-              }}
-            />
-          );
-        })}
-      </List>
-      <Button mt="md" variant="subtle" fullWidth leftSection={<IconAdjustmentsHorizontal size={18} />} onClick={onView}>
-        {t('board.view')}
-      </Button>
-    </Modal>
-  );
-}
-
-/**
  * The workshop at a glance: every car as one card, newest activity first. The chips
  * on top count the cars on each step (look, price, wait, work, pay…) and filter the list.
  */
@@ -273,7 +245,6 @@ export function BoardPage() {
   // The board's own search (v0.81): a plate, a name, a phone — the board's cars first, the rest of the base under them.
   const [q, setQ] = useState('');
   const finding = q.trim().length > 0;
-  const [filtersOpen, setFiltersOpen] = useState(false);
   // v1.106 (the owner's note №107): the queue of cars to finish — its sheet.
   const [queueAt, setQueueAt] = useState(false);
   // How the board looks on this device: large cards or rows, the tabs' order and the steps left out («Вид»).
@@ -281,6 +252,8 @@ export function BoardPage() {
   // Cars pinned to the top on this phone (v0.73): first in every tab, the one pinned last on top.
   const pins = useDeskBoard().pinned;
   const [viewOpen, setViewOpen] = useState(false);
+  // A chip held (v1.108): «Вид» — the tabs' order and which are shown, the cards' size.
+  const hold = useLongPress(() => setViewOpen(true));
   const compact = view.size === 'compact';
   // Pull to refresh (the phone): the board read again, and a new version of the app looked for — it shows
   // its "Update" bar when there is one.
@@ -293,6 +266,9 @@ export function BoardPage() {
   const debtsTab = filter === 'debts';
   const live = useScreenLiveQuery(() => loadBoard(archive), [archive, refresh]);
   const data = live ?? lastBoard;
+  // The jobs read whole once their cards are drawn, and a while after a change: a tap opens one at once, and their order —
+  // the freshest first — goes by all that happened on them.
+  useCalmQuery(WHOLE_TABLES, async () => (data ? (await pause(300), readWhole()) : ''), [!!data], 3000);
   // Who owes: one card per customer — the same cards and sums as "Money → Debts". Read once the board's cars are (the
   // cars first — v0.37), and back on the board a moment after them.
   const debtors = useScreenLiveQuery(() => (data ? loadDebtors() : undefined), [refresh, !!data], 300);
@@ -300,7 +276,7 @@ export function BoardPage() {
   const tick = Math.floor(Date.now() / 300_000);
   // The freshest first: the job something last happened on — or opened last on this device (v0.81) — is on top.
   const recency = (j: Job) => {
-    const changed = lastChange(j.b);
+    const changed = changedAt(j.b);
     const seen = jobOpenedAt(j.b.order.id);
     return seen && seen > changed ? seen : changed;
   };
@@ -384,7 +360,7 @@ export function BoardPage() {
   // v1.13 (the garage's board: 69 cars): on a phone the cards in sight first, the next ones as the end comes near — all of
   // them made and laid out before the first frame were most of the app's start.
   const inTab = customerJobs ? customerJobs.length : turnTab ? tabCount(turnTab) : jobs.filter(inAll).length;
-  const rows = useMoreRows(inTab, `${tabNow}|${compact}`, compact ? 24 : 10);
+  const rows = useMoreRows(inTab, `${tabNow}|${compact}`, compact ? 24 : 10, 0, compact ? 8 : 4);
   // The tab picked is seen in its row (v1.20.3, design audit 01/12, Д3): «Архив» — the row's last — picked from «Фильтры» sat
   // past the screen's edge, and nothing on the board said where one was. Its row slides to it (sideways only).
   // v1.46.3: looked at when the tab changes (and when the board first comes) — not with every change of the board's data, and
@@ -433,14 +409,15 @@ export function BoardPage() {
 
   const dateLabel = dayLong(new Date(), lang);
   const owing = debtors?.length ?? 0;
-  // The board's lists in the order of «Вид»: «Все», the manager's tabs, the steps that have cars and are not left out,
-  // «Долги», «Архив» — a PC's bar, a phone's «Фильтры» (v0.81: no strip on a phone).
+  // The board's lists in the order of «Вид»: «Все», whose move it is — those with cars and not left out —, «Долги», «Архив»: a PC's
+  // bar, a phone's chips.
   const tabItem = (k: BoardTab): TabItem | null => {
     // (v1.19: without the jobs awaiting their money — they are under «Оплата»)
     if (k === 'all') return { value: 'all', label: t('board.all'), count: jobs.filter(inAll).length };
     if (k === 'debts') return hidden.has('debts') ? null : { value: 'debts', label: t('board.tabDebts'), count: owing || undefined, color: PHASE_META.debt.color, icon: IconUserDollar };
     if (isTurnTab(k)) {
-      if (!turnShown(k)) return null;
+      // (the one looked at stays while it is — its last car just left it)
+      if (!turnShown(k) && turnTab !== k) return null;
       const m = TURN_META[k];
       return { value: k, label: t(`status.turn.${k}`), count: tabCount(k) || undefined, color: m.color, icon: m.icon };
     }
@@ -472,10 +449,8 @@ export function BoardPage() {
                   <IconX size={22} stroke={2} />
                 </ActionIcon>
               )}
-              {/* «Фильтры» (v0.81): «Все» unless one is picked — then it is lit. */}
-              <ActionIcon variant={!QUICK_TABS.includes(filter) && !customerNow ? 'filled' : 'default'} size={40} radius="xl" aria-label={t('board.filters')} onClick={() => setFiltersOpen(true)} data-board-filters>
-                {!QUICK_TABS.includes(filter) && !customerNow ? <IconFilterFilled size={20} /> : <IconFilter size={22} stroke={2} />}
-              </ActionIcon>
+              {/* v1.108 (notes №109, №124): «Ещё» in the place of «Фильтры» — the board's lists are the chips under the search. */}
+              {!picking && <MoreButton />}
             </Group>
           ) : (
             // (v0.75: «Долги» and «Архив» are tabs of the board's own bar on a PC.)
@@ -485,26 +460,6 @@ export function BoardPage() {
       />
       <LazySheet opened={viewOpen}>{(o) => <BoardViewSheet opened={o} onClose={() => setViewOpen(false)} />}</LazySheet>
       {mobile && <LazySheet opened={queueAt}>{(o) => <QueueSheet jobs={jobs} opened={o} onClose={() => setQueueAt(false)} />}</LazySheet>}
-      {mobile && (
-        <LazySheet opened={filtersOpen}>
-          {(o) => (
-            <FilterSheet
-              opened={o}
-              onClose={() => setFiltersOpen(false)}
-              tabs={filterTabs()}
-              value={tabNow}
-              onPick={(v) => {
-                setFilter(v as Filter);
-                haptic('selection');
-              }}
-              onView={() => {
-                setFiltersOpen(false);
-                setViewOpen(true);
-              }}
-            />
-          )}
-        </LazySheet>
-      )}
     </>
   );
   // The search on top of the board (a phone): a plate, a name, a phone.
@@ -604,7 +559,6 @@ export function BoardPage() {
       )
     : [];
   const foundIds = new Set(found.map((j) => j.b.order.id));
-  const picked1 = filter !== 'all' && !customerNow ? filterTabs().find((x) => x.value === tabNow) : undefined;
   const customerName = (b: OrderBundle) => ((b.customer.type === 'company' && b.customer.companyName?.trim()) || b.customer.name.trim() || (b.customer.phone ? formatPhone(b.customer.phone) : '')).trim();
   return (
     <>
@@ -614,41 +568,38 @@ export function BoardPage() {
       {mobile ? (
         <>
           {findBar}
-          {/* v1.19: «Все» (but those awaiting their money), the places, «Архив» — one tap; v1.30: the customers — their own row */}
+          {/* v1.19: «Все» (but those awaiting their money), the places, «Архив» — one tap; v1.30: the customers — their own row. v1.108:
+              the board's every list is here, in the order of «Вид» — a chip held opens it («Фильтры» are gone: the owner's note №124,
+              «никогда не пользовался»). */}
           {!finding && !picking && (
-            <div className="chip-row fade-row board-quick" role="tablist" aria-label={t('board.filters')} data-board-quick>
-              <button type="button" role="tab" aria-selected={tabNow === 'all'} className="chip" data-active={tabNow === 'all'} data-quick="all" onClick={() => (setFilter('all'), haptic('selection'))}>
-                {t('board.all')}
-                <span className="chip-count">{jobs.filter(inAll).length}</span>
-              </button>
-              {TURN_TABS.map((tab) => {
-                const n = tabCount(tab);
-                const on = tabNow === tab;
-                if (!on && !turnShown(tab)) return null;
-                const m = TURN_META[tab];
+            <div className="chip-row fade-row board-quick" role="tablist" aria-label={t('board.tabs')} {...hold.handlers} data-board-quick>
+              {filterTabs().map((x) => {
+                const k = x.value as BoardTab;
+                const on = tabNow === k;
                 // (v1.52: how many wait longer than a day — said by the count turning red, the one threshold)
-                const late = lateCount(tab) > 0;
+                const late = isTurnTab(k) && lateCount(k) > 0;
                 return (
-                  <button key={tab} type="button" role="tab" aria-selected={on} className="chip" data-active={on} data-quick={tab} onClick={() => (setFilter(on ? home : tab), haptic('selection'))}>
-                    <span className="board-quick-dot" style={{ background: `var(--mantine-color-${m.color}-6)` }} aria-hidden />
-                    {t(`status.turn.${tab}`)}
-                    {n > 0 && (
-                      <span className="chip-count" data-late={late || undefined}>
-                        {n}
-                      </span>
+                  <Fragment key={k}>
+                    {/* v1.106: the queue of cars to finish — its sheet (not a tab: the board has the queue's cars first anyway) */}
+                    {k === 'archive' && (
+                      <button type="button" className="chip board-queue-chip" onClick={() => !hold.consumeClick() && (setQueueAt(true), haptic('selection'))} data-board-queue>
+                        <IconListNumbers size={15} stroke={2} aria-hidden />
+                        {t('queue.title')}
+                        {ranks.size > 0 && <span className="chip-count">{ranks.size}</span>}
+                      </button>
                     )}
-                  </button>
+                    <button type="button" role="tab" aria-selected={on} className="chip" data-active={on} data-quick={k} onClick={() => !hold.consumeClick() && (setFilter(on ? home : k), haptic('selection'))}>
+                      {x.color && k !== 'all' && <span className="board-quick-dot" style={{ background: `var(--mantine-color-${x.color}-6)` }} aria-hidden />}
+                      {x.label}
+                      {k === 'all' || (x.count && k !== 'archive') ? (
+                        <span className="chip-count" data-late={late || undefined}>
+                          {x.count ?? 0}
+                        </span>
+                      ) : null}
+                    </button>
+                  </Fragment>
                 );
               })}
-              {/* v1.106: the queue of cars to finish — its sheet (not a tab: the board has the queue's cars first anyway) */}
-              <button type="button" className="chip board-queue-chip" onClick={() => (setQueueAt(true), haptic('selection'))} data-board-queue>
-                <IconListNumbers size={15} stroke={2} aria-hidden />
-                {t('queue.title')}
-                {ranks.size > 0 && <span className="chip-count">{ranks.size}</span>}
-              </button>
-              <button type="button" role="tab" aria-selected={archive} className="chip" data-active={archive} data-quick="archive" onClick={() => (setFilter(archive ? home : 'archive'), haptic('selection'))}>
-                {t('board.archive')}
-              </button>
             </div>
           )}
           {/* v1.30: the customers with two jobs or more — a row of their own, each a person */}
@@ -683,18 +634,6 @@ export function BoardPage() {
               </span>
               <IconChevronRight size={18} stroke={2} aria-hidden />
             </button>
-          )}
-          {/* A filter picked (v0.81): said under the search, × — back to «Все» (one of the tabs on top — said by them). */}
-          {picked1 && !finding && !QUICK_TABS.includes(filter) && (
-            <div className="board-filter-on rise-enter">
-              <button type="button" className="chip" data-active="true" onClick={() => setFiltersOpen(true)}>
-                {picked1.label}
-                {picked1.count !== undefined && <span className="chip-count">{picked1.count}</span>}
-              </button>
-              <ActionIcon size={32} radius="xl" variant="subtle" color="gray" aria-label={t('board.filterOff')} onClick={() => (setFilter('all'), haptic('selection'))}>
-                <IconX size={18} />
-              </ActionIcon>
-            </div>
           )}
           {finding ? (
             // The board's cars that match, then the rest of the base (closed jobs, cars, customers, suppliers).

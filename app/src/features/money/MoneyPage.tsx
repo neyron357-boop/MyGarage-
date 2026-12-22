@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Badge, Box, Button, Group, Modal, Progress, SimpleGrid, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Group, Modal, Progress, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
 import {
   IconArrowDownLeft,
   IconArrowUpRight,
@@ -11,16 +11,17 @@ import {
   IconReceipt2,
   type Icon,
 } from '@tabler/icons-react';
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ZamCorner } from '../zam/ZamCorner';
+import { MoreButton } from '../../ui/MoreButton';
 import type { TFunction } from 'i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
 import { dayShort, dubaiTime, formatDate, formatDateTime, monthKey } from '../../domain/dates';
 import { expenseEntry, withEntries } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
-import type { CashReason, ExpenseMethod } from '../../domain/types';
+import type { CashReason, Expense, ExpenseMethod } from '../../domain/types';
 import { expenseNoteLine } from '../../domain/paperLines';
 import { loadCredits } from '../../services/debts';
 import { loadLedger } from '../../services/ledger';
@@ -30,6 +31,7 @@ import { removeEntry } from '../../services/entries';
 import { EmptyState, List, ListRow, MediaImage, Money, MoneyInput, PageHeader, PageSkeleton, PlateText, ScrollTabs, Section, SelectCard, undoToast } from '../../ui/components';
 import { MonthField } from '../../ui/DateFields';
 import { useKeepTyped } from '../../ui/keepTyped';
+import { useMoreRows } from '../../ui/moreRows';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
 import { useKeyboardOnOpen } from '../../ui/keyboard';
@@ -41,6 +43,7 @@ import { DebtsOverview } from './Debts';
 import { DayReportButton } from './DayReport';
 import { EntryDetails, LedgerTab, useCategoryLabel } from './LedgerTab';
 import { haptic } from '../../ui/haptics';
+import { SimpleGrid } from '../../ui/SimpleGrid';
 import { EntrySheet, PURSE_ICON, wayLabel } from './MoneyEntry';
 import { MoneySheetActions } from './MoneySheetActions';
 import { MoneyOverview } from './MoneyOverview';
@@ -283,6 +286,82 @@ function CashTab() {
   );
 }
 
+/** A month's expenses with their photos, whose they are and what is still owed on them. */
+async function loadMonthExpenses(month: string) {
+  const [list, cats, vehicles, credits, lenders] = await Promise.all([
+    db.expenses.filter((e) => e.date.startsWith(month) && !e.voidedAt).reverse().sortBy('date'),
+    db.expenseCategories.toArray(),
+    db.vehicles.toArray(),
+    loadCredits(),
+    db.lenders.toArray(),
+  ]);
+  const photos = await proofIndex(list.map((e) => e.id));
+  // On credit: what is still owed on each (counted as spent all the same — once, when it was taken).
+  const owed = new Map(credits.map((c) => [c.expense.id, c.leftFils]));
+  // A person who paid for it (v0.61): named on its row (a seller is named in the title already).
+  return { list, cats, photos, owed, lenders: new Map(lenders.map((l) => [l.id, l.name])), vehicles: new Map(vehicles.map((v) => [v.id, v])) };
+}
+type MonthExpenses = Awaited<ReturnType<typeof loadMonthExpenses>>;
+
+const ExpenseRow = memo(function ExpenseRow({ e, data, onOpen }: { e: Expense; data: MonthExpenses; onOpen: (id: string) => void }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const c = data.cats.find((x) => x.id === e.categoryId);
+  const I = METHOD_ICON[e.method];
+  const owed = e.method === 'credit' ? data.owed.get(e.id) ?? 0 : 0;
+  return (
+    <ListRow
+      onClick={() => onOpen(e.id)}
+      left={
+        data.photos.has(e.id) ? (
+          <MediaImage id={data.photos.get(e.id)!} h={40} />
+        ) : (
+          <ThemeIcon variant="light" color={e.method === 'credit' ? 'orange' : 'gray'} size={40} radius="md">
+            <I size={19} />
+          </ThemeIcon>
+        )
+      }
+      title={`${c ? (lang === 'ru' ? c.nameRu : c.nameEn) : ''}${e.vendor ? ` · ${e.vendor}` : ''}`}
+      subtitle={
+        <Group gap={6} wrap="nowrap" mt={2}>
+          {/* On credit — whom it is owed to; a debt given back (v1.61) — whom it was paid to. */}
+          {e.lenderId && data.lenders.get(e.lenderId) && (
+            <Text span size="xs" style={{ display: 'flex', minWidth: 0, flexShrink: 1 }}>
+              <OwedName name={data.lenders.get(e.lenderId)!} />
+            </Text>
+          )}
+          {e.vehicleId && data.vehicles.get(e.vehicleId) && <PlateText plate={data.vehicles.get(e.vehicleId)!.plate} size="xs" />}
+          <Text span size="xs" c="dimmed" lineClamp={2}>
+            {`${formatDate(e.date)} · ${wayLabel(t, e.method, 'out')}`}
+            {owed > 0 && (
+              <Text span inherit c="orange.7" fw={600}>
+                {` · ${t('debt.leftSum', { sum: formatAed(owed) })}`}
+              </Text>
+            )}
+            {`${e.vatFils ? ` · VAT ${formatAed(e.vatFils)}` : ''}${expenseNoteLine(e) ? ` · ${expenseNoteLine(e)}` : ''}${e.overLimitComment ? ` · ⚠ ${e.overLimitComment}` : ''}`}
+          </Text>
+        </Group>
+      }
+      right={<Money fils={e.amountFils} size="sm" />}
+    />
+  );
+});
+
+/** The month's expenses, drawn as they are scrolled (v1.108) — by themselves: the next ones come without those above being made again. */
+const ExpenseRows = memo(function ExpenseRows({ data, asked, onOpen }: { data: MonthExpenses; asked: string; onOpen: (id: string) => void }) {
+  const drawn = useMoreRows(data.list.length, asked, 14, 0, 6);
+  return (
+    <>
+      <List>
+        {data.list.slice(0, drawn.limit).map((e) => (
+          <ExpenseRow key={e.id} e={e} data={data} onOpen={onOpen} />
+        ))}
+      </List>
+      {drawn.more()}
+    </>
+  );
+});
+
 function ExpensesTab({ addOpen }: { addOpen: boolean }) {
   const { t } = useTranslation();
   const openPapers = useNavigate();
@@ -290,20 +369,7 @@ function ExpensesTab({ addOpen }: { addOpen: boolean }) {
   const [open, setOpen] = useState(addOpen);
   const [shown, setShown] = useState<string | null>(null);
   const [month, setMonth] = useState(monthKey());
-  const data = useScreenLiveQuery(async () => {
-    const [list, cats, vehicles, credits, lenders] = await Promise.all([
-      db.expenses.filter((e) => e.date.startsWith(month) && !e.voidedAt).reverse().sortBy('date'),
-      db.expenseCategories.toArray(),
-      db.vehicles.toArray(),
-      loadCredits(),
-      db.lenders.toArray(),
-    ]);
-    const photos = await proofIndex(list.map((e) => e.id));
-    // On credit: what is still owed on each (counted as spent all the same — once, when it was taken).
-    const owed = new Map(credits.map((c) => [c.expense.id, c.leftFils]));
-    // A person who paid for it (v0.61): named on its row (a seller is named in the title already).
-    return { list, cats, photos, owed, lenders: new Map(lenders.map((l) => [l.id, l.name])), vehicles: new Map(vehicles.map((v) => [v.id, v])) };
-  }, [month]);
+  const data = useScreenLiveQuery(() => loadMonthExpenses(month), [month]);
   // The open one is read by itself: moved to another month (v0.23), it stays open and follows; deleted — it closes.
   const opened = useScreenLiveQuery(async () => (shown ? ((await db.expenses.get(shown)) ?? null) : null), [shown]);
   const label = useCategoryLabel(data?.cats);
@@ -370,50 +436,7 @@ function ExpensesTab({ addOpen }: { addOpen: boolean }) {
       {data.list.length === 0 ? (
         <EmptyState icon={IconReceipt2}>{t('expense.empty')}</EmptyState>
       ) : (
-        <List>
-          {data.list.map((e) => {
-            const c = data.cats.find((x) => x.id === e.categoryId);
-            const I = METHOD_ICON[e.method];
-            const owed = e.method === 'credit' ? data.owed.get(e.id) ?? 0 : 0;
-            return (
-              <ListRow
-                key={e.id}
-                onClick={() => setShown(e.id)}
-                left={
-                  data.photos.has(e.id) ? (
-                    <MediaImage id={data.photos.get(e.id)!} h={40} />
-                  ) : (
-                    <ThemeIcon variant="light" color={e.method === 'credit' ? 'orange' : 'gray'} size={40} radius="md">
-                      <I size={19} />
-                    </ThemeIcon>
-                  )
-                }
-                title={`${c ? (lang === 'ru' ? c.nameRu : c.nameEn) : ''}${e.vendor ? ` · ${e.vendor}` : ''}`}
-                subtitle={
-                  <Group gap={6} wrap="nowrap" mt={2}>
-                    {/* On credit — whom it is owed to; a debt given back (v1.61) — whom it was paid to. */}
-                    {e.lenderId && data.lenders.get(e.lenderId) && (
-                      <Text span size="xs" style={{ display: 'flex', minWidth: 0, flexShrink: 1 }}>
-                        <OwedName name={data.lenders.get(e.lenderId)!} />
-                      </Text>
-                    )}
-                    {e.vehicleId && data.vehicles.get(e.vehicleId) && <PlateText plate={data.vehicles.get(e.vehicleId)!.plate} size="xs" />}
-                    <Text span size="xs" c="dimmed" lineClamp={2}>
-                      {`${formatDate(e.date)} · ${wayLabel(t, e.method, 'out')}`}
-                      {owed > 0 && (
-                        <Text span inherit c="orange.7" fw={600}>
-                          {` · ${t('debt.leftSum', { sum: formatAed(owed) })}`}
-                        </Text>
-                      )}
-                      {`${e.vatFils ? ` · VAT ${formatAed(e.vatFils)}` : ''}${expenseNoteLine(e) ? ` · ${expenseNoteLine(e)}` : ''}${e.overLimitComment ? ` · ⚠ ${e.overLimitComment}` : ''}`}
-                    </Text>
-                  </Group>
-                }
-                right={<Money fils={e.amountFils} size="sm" />}
-              />
-            );
-          })}
-        </List>
+        <ExpenseRows data={data} asked={month} onOpen={setShown} />
       )}
       <EntrySheet opened={open} onClose={() => setOpen(false)} preset={OUT} />
       <SheetFor value={entry}>{(e, o) => <EntryDetails opened={o} entry={e} label={label(e)} cats={data.cats} onClose={() => setShown(null)} />}</SheetFor>
@@ -490,6 +513,7 @@ export function MoneyPage() {
               </Button>
             )}
             <MoneySheetActions />
+            {phone && <MoreButton />}
           </Group>
         }
       />

@@ -1,5 +1,5 @@
 import type { Icon } from '@tabler/icons-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useScreen } from './stack';
 
 /*
@@ -8,6 +8,10 @@ import { useScreen } from './stack';
  * рабочую группу, боссу или клиенту… чтобы пару секунд занимали действия»). The job's screen says what it offers now
  * (`useJobQuick`); «＋» (features/quick/QuickActions.tsx) asks the screen in front at the moment it is touched — the
  * others in the stack, under it, say nothing. A phone's screens only; elsewhere «＋» is as it was.
+ *
+ * v1.108 (the owner's note №117: «по одному нажатию можно было добавить позиции к заказу»): a tap on «＋» there adds a line — the
+ * job's own `add`; held (or swiped up) it brings the actions, as everywhere. Nothing to add (a closed job) — the tap shows them;
+ * nothing at all to do there — no «＋». A job still being read says so (`wait`): a tap then waits for it.
  */
 
 export interface JobQuick {
@@ -18,28 +22,68 @@ export interface JobQuick {
   run: () => void;
 }
 
-type Entry = { front: () => boolean; list: () => JobQuick[] };
-const entries = new Set<Entry>();
-
-/** The job's actions, read when «＋» is touched (`list` is the screen's latest). */
-export function useJobQuick(list: React.MutableRefObject<() => JobQuick[]>) {
-  const screen = useScreen();
-  const ref = useRef(list);
-  ref.current = list;
-  useEffect(() => {
-    if (!screen) return;
-    const e: Entry = { front: screen.front, list: () => ref.current.current() };
-    entries.add(e);
-    return () => void entries.delete(e);
-  }, [screen]);
+export interface JobPlus {
+  /** Held: the job's quick actions. */
+  list: JobQuick[];
+  /** Tapped: a line added (the sheet opened in the very tap) — none while nothing can be. */
+  add?: () => void;
+  /** The job is still being read. */
+  wait?: boolean;
 }
 
-/** The actions of the job in front now — none when no job is. */
-export function jobQuickNow(): JobQuick[] | undefined {
-  for (const e of entries) {
-    if (!e.front()) continue;
-    const l = e.list();
-    return l.length ? l : undefined;
-  }
+/** What a tap on «＋» does on the job in front: adds a line, shows the actions, nothing; the job is not read yet. */
+export type JobPlusKind = 'add' | 'list' | 'none' | 'wait';
+const kindOf = (p: JobPlus): JobPlusKind => (p.wait ? 'wait' : p.add ? 'add' : p.list.length ? 'list' : 'none');
+
+type Entry = { front: () => boolean; now: () => JobPlus };
+const entries = new Set<Entry>();
+const listeners = new Set<() => void>();
+const say = () => listeners.forEach((f) => f());
+
+/** What «＋» does on the job, read when it is touched (`now` is the screen's latest). */
+export function useJobQuick(now: React.MutableRefObject<() => JobPlus>) {
+  const screen = useScreen();
+  const ref = useRef(now);
+  ref.current = now;
+  useEffect(() => {
+    if (!screen) return;
+    const e: Entry = { front: screen.front, now: () => ref.current.current() };
+    entries.add(e);
+    say();
+    const unwatch = screen.watch(say);
+    return () => {
+      unwatch();
+      entries.delete(e);
+      say();
+    };
+  }, [screen]);
+  // What the job offers changes with it (it is read, the invoice is out, it is locked): the button follows.
+  const kind = useRef<JobPlusKind>();
+  useEffect(() => {
+    if (!screen) return;
+    const k = kindOf(ref.current.current());
+    if (k === kind.current) return;
+    kind.current = k;
+    say();
+  });
+}
+
+/** What «＋» does on the job in front now — none when no job is. */
+export function jobQuickNow(): JobPlus | undefined {
+  for (const e of entries) if (e.front()) return e.now();
   return undefined;
+}
+
+/** …in one word, kept up to date for the button itself. */
+export function useJobPlusKind(): JobPlusKind | undefined {
+  return useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => void listeners.delete(cb);
+    },
+    () => {
+      const p = jobQuickNow();
+      return p && kindOf(p);
+    },
+  );
 }

@@ -250,7 +250,8 @@ async function launch() {
 
       // — its screen closed, something gets late: the phone's corner face startles aloud; a PC's face in the side rail stays silent
       //   (v1.92.1, the owner: «в версии ПК звуки мимики отключи в фоне, если я не открыл Зам») —
-      await page.evaluate(() => (location.hash = '#/more'));
+      // (v1.108: «Ещё» is a screen of its own, with «‹» — the corner is in the heads of the tabs)
+      await page.evaluate(() => (location.hash = '#/money'));
       await settle(1500);
       await page.evaluate(async () => {
         window.__sounds = [];
@@ -263,6 +264,13 @@ async function launch() {
       else check(away.length === 0, `${tag} v1.92.1: its screen closed — the face in the rail is silent (${away})`);
 
       // — the switches in «Оформление»: sounds off — nothing; its voice off — opened, it does not speak —
+      await page.evaluate(() => (location.hash = '#/more'));
+      await settle(1200);
+      if (phone && (await page.locator('.screen[data-role="top"] [data-more-look]').count())) {
+        // (v1.108: «Оформление» — folded)
+        await page.locator('.screen[data-role="top"] [data-more-look]').click();
+        await settle(500);
+      }
       const sw = page.locator('[data-zam-sound]');
       const vw = page.locator('[data-zam-voice]');
       check((await sw.count()) > 0 && (await vw.count()) > 0, `${tag}: «Звуки Зама» and «Зам говорит сам» in «Оформление»`);

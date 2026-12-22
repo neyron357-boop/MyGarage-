@@ -1,8 +1,8 @@
-import { Box, Button, Group, Modal, SimpleGrid, Stack, Text } from '@mantine/core';
+import { Box, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { IconBrandWhatsapp, IconCalendarCheck, IconCalendarDollar, IconCalendarMonth, IconCash, IconChevronDown, IconClockDollar, IconFileInvoice, IconFileTypePdf, IconFileZip, IconLock, IconReceipt, IconTrash, IconUser, IconUserDollar } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { TFunction } from 'i18next';
-import { Fragment, memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
@@ -25,13 +25,16 @@ import { waReady } from '../../services/whatsapp';
 import { useWaSel } from '../../ui/waSel';
 import { EmptyState, List, ListRow, Money, MoneyInput, PageSkeleton, PersonAvatar, PlateLine, undoToast } from '../../ui/components';
 import { DayPill } from '../../ui/DateFields';
+import { FirstRows } from '../../ui/firstRows';
 import { Fold } from '../../ui/Fold';
 import { useKeepTyped } from '../../ui/keepTyped';
+import { useMoreRows } from '../../ui/moreRows';
 import { haptic } from '../../ui/haptics';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { LazySheet, SheetFor } from '../../ui/lazy';
 import { shareOrDownload } from '../../ui/share';
 import { useTabSwipe } from '../../ui/tabSwipe';
+import { SimpleGrid } from '../../ui/SimpleGrid';
 import { EntryDetails } from './LedgerTab';
 import { EntrySheet, PursePicker, wayLabel, type EntryPreset } from './MoneyEntry';
 import { ExpenseOwedTo, LenderSheet } from './OwedTo';
@@ -173,17 +176,19 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
           </Group>
         }
       />
-      <Fold open={open}>
-      {monthly
-        ? d.months.map((m) => {
+      {/* (made when it is first opened, its long lists in two steps — v1.108) */}
+      <Fold open={open} lazy>
+      <FirstRows
+        rows={monthly
+        ? d.months.flatMap((m) => {
             const of = came.get(m.month) ?? 0;
             const term = termOf(m.month);
             const behind = overdue(term, today);
-            return (
-              <Fragment key={m.month}>
-                {/* A month: what is left of it; a tap — its works by day (v0.69, «нажал — открылись все работы по
-                    датам»), where it is paid, closed, and a job forgotten added. Its invoices from before the app are in it. */}
+            return [
+                // A month: what is left of it; a tap — its works by day (v0.69, «нажал — открылись все работы по
+                // датам»), where it is paid, closed, and a job forgotten added. Its invoices from before the app are in it.
                 <ListRow
+                  key={m.month}
                   chevron
                   data-route={`/money/months?who=${d.customer.id}&month=${m.month}`} onClick={() => navigate(`/money/months?who=${d.customer.id}&month=${m.month}`)}
                   left={
@@ -208,14 +213,12 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
                     </>
                   }
                   right={<Money fils={m.dueFils} size="sm" c="red" fw={600} roll />}
-                />
-                {m.jobs.map((j) => (
-                  <DebtJobRow key={j.order.id} j={j} indent account={account} />
-                ))}
-              </Fragment>
-            );
+                />,
+                ...m.jobs.map((j) => <DebtJobRow key={j.order.id} j={j} indent account={account} />),
+            ];
           })
-        : d.cars.map((car) => car.jobs.map((j) => <DebtJobRow key={j.order.id} j={j} />))}
+        : d.cars.flatMap((car) => car.jobs.map((j) => <DebtJobRow key={j.order.id} j={j} />))}
+      />
       {/* The months paid (v0.62, «за некоторые месяцы инвойсы оплачены»): folded under the debts, the latest first. */}
       {paid.length > 0 && (
         <ListRow
@@ -322,13 +325,16 @@ export function DebtorList({ debtors }: { debtors: Debtor[] }) {
   // Overdue first, the longest overdue on top (v0.99, audit Ф37); the rest as they come — whoever owes most.
   const today = dubaiDate();
   const ordered = [...debtors].sort((a, b) => lateBy(b, today) - lateBy(a, today));
+  // (v1.108: thirty cards of debts — the first ones with the screen, the next as it is scrolled)
+  const drawn = useMoreRows(ordered.length, '', 8);
   return (
     <>
       <Stack gap="md" className="debt-cards">
-        {ordered.map((d) => (
+        {ordered.slice(0, drawn.limit).map((d) => (
           <DebtorCard key={d.customer.id} d={d} onPay={(customerId, m) => setPay(m ? { debt: { customerId, months: [m.month] }, amountFils: m.dueFils } : { debt: { customerId } })} />
         ))}
       </Stack>
+      {drawn.more()}
       <SheetFor value={pay} keyboard>{(p, o) => <EntrySheet opened={o} onClose={() => setPay(null)} preset={p} />}</SheetFor>
     </>
   );
@@ -417,11 +423,11 @@ const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onC
           </Group>
         }
       />
-      <Fold open={open}>
-        {months.length > 1
-          ? months.map((m) => (
-              <Fragment key={m.month}>
+      <Fold open={open} lazy>
+        <FirstRows rows={months.length > 1
+          ? months.flatMap((m) => [
                 <ListRow
+                  key={m.month}
                   onClick={() => setShownMonths((x) => (x.includes(m.month) ? x.filter((y) => y !== m.month) : [...x, m.month]))}
                   left={
                     <span className="row-icon" style={tint('red')} aria-hidden>
@@ -440,11 +446,11 @@ const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onC
                       <IconChevronDown size={16} color="var(--app-label-3)" style={{ transform: shownMonths.includes(m.month) ? 'rotate(180deg)' : undefined }} aria-hidden />
                     </Group>
                   }
-                />
-                {shownMonths.includes(m.month) && m.credits.map((d) => credit(d, true))}
-              </Fragment>
-            ))
+                />,
+                ...(shownMonths.includes(m.month) ? m.credits.map((d) => credit(d, true)) : []),
+            ])
           : c.credits.map((d) => credit(d))}
+        />
         {/* What was owed to him and is paid off already (v0.61): the whole story with him, folded under the debts. */}
         {c.settled.length > 0 && (
           <ListRow

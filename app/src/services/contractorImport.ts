@@ -3,6 +3,7 @@ import { muteLocalWrites } from '../db/syncHooks';
 import { contractorInvoiceOf, planImport, type ContractorInvoice, type ImportPlan, type JobPlan, type PlanCar, type PlanJob } from '../domain/contractorImport';
 import { addDays, dubaiDate, nowIso } from '../domain/dates';
 import { activeInvoice, reissueDue } from '../domain/invoice';
+import { notDraft } from '../domain/lineGroups';
 import type { ReceiptRead } from '../domain/receipt';
 import type { OrderItem } from '../domain/types';
 import { aiOn, askAi } from './ai';
@@ -111,7 +112,8 @@ export async function planContractorImport(customerId: string, invoices: Contrac
         arrivedAt: o.arrivedAt,
         createdAt: o.createdAt,
         stage: o.stage,
-        items,
+        // (v1.108: not the manager's draft — a paper's line is the job's)
+        items: notDraft(o, items),
         invoiceDay: inv ? dubaiDate(inv.issuedAt) : undefined,
         reissue: reissueDue(invs),
         debt: debts.some((d) => d.status === 'open'),

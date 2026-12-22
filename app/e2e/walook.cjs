@@ -473,15 +473,23 @@ async function scene(browser, where, scheme) {
     await shot('55-new');
     await page.keyboard.press('Escape');
     await wait(400);
-    await page.locator('[data-wa-list-menu]').last().click();
-    await wait(400);
-    await shot('57-list-menu');
-    await page.locator('[data-wa-pick]').last().click();
+    // v1.108: a chat held — it lifts with its menu (a right click stands for the hold), «Выбрать» in it; the archive — a row over the chats
+    const rows = page.locator('.screen[data-role="top"] .wa-in-folder .list-row');
+    await rows.nth(2).click({ button: 'right' });
+    await wait(500);
+    await shot('57-chat-menu');
+    await page.locator('[data-wa-menu-item="pick"]').click();
     await wait(300);
-    await page.locator('.screen[data-role="top"] .list-row').nth(1).click();
-    await page.locator('.screen[data-role="top"] .list-row').nth(2).click();
+    await rows.nth(1).click();
     await wait(400);
     await shot('56-picking');
+    await page.locator('[data-wa-pick]').last().click();
+    await wait(300);
+    await page.locator('.screen[data-role="top"] [data-wa-archive="open"] .list-row').click();
+    await wait(400);
+    await shot('58-archive');
+    await page.locator('.screen[data-role="top"] [data-wa-archive="back"]').click();
+    await wait(300);
   }
   await go('#/whatsapp/setup', 1200);
   await shot('60-setup');

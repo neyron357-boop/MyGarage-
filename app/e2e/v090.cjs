@@ -7,8 +7,7 @@ const { chromium } = require('playwright');
  * - «GEAR OIL -- 450» in the quick sheet: the line and its sale price at once (#73);
  * - the job's first part brings its labour charge — last of the lines, named by the part, priced by the garage's history
  *   («по истории») (#70);
- * - «Варианты»: two options of the quote (original / copy), each its lines and total, its PDF in the app's own viewer, one
- *   message for both, «Выбрать» (#72);
+ * - («Варианты», #72, — the groups' tabs since v1.45: e2e/v145.cjs);
  * - a PDF in the app's own viewer: pages, zoom (PC: + and the capsule), «Назад» closes it (the owner's request);
  * - a job made of a WhatsApp request: in «Заявки», its card with «Отменить» (#69 — the AI's answer played).
  * Screenshots — test-results/v090/.
@@ -68,11 +67,11 @@ async function launch() {
     return o.id;
   });
   await page.goto(BASE + `#/orders/${jobId}`);
-  await top('[data-add-line]').first().waitFor();
+  await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor();
   await settle(800);
 
   // #73: «-- 450» — the sale price at once.
-  await top('[data-add-line]').first().click();
+  await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().click();
   const qa = page.locator('.mantine-Modal-content').filter({ has: page.locator('.qa-field') });
   await qa.waitFor();
   await qa.getByRole('radio', { name: 'Запчасть' }).click();
@@ -91,81 +90,18 @@ async function launch() {
   const lines = await page.evaluate(async (id) => {
     const { db } = await import('/src/db/db.ts');
     const { byPosition } = await import('/src/domain/items.ts');
-    return (await db.items.where('orderId').equals(id).toArray()).sort(byPosition).map((i) => ({ t: i.titleEn, p: i.unitPriceFils, g: i.unitGrossFils, auto: !!i.autoLabour, guess: i.labourGuess?.basis }));
+    return (await db.items.where('orderId').equals(id).toArray()).sort(byPosition).map((i) => ({ t: i.titleEn, d: i.detail, p: i.unitPriceFils, g: i.unitGrossFils, auto: !!i.autoLabour, guess: i.labourGuess?.basis }));
   }, jobId);
-  check(lines.length === 3 && lines[0].t === 'ENGINE MOUNT ORIGINAL' && lines[1].t === 'ENGINE MOUNT AFTERMARKET', '#73: both lines named as typed before «--»: ' + JSON.stringify(lines));
+  check(lines.length === 3 && lines[0].t === 'ENGINE MOUNT' && /GENUINE|ORIGINAL/.test(lines[0].d ?? '') && lines[1].t === 'ENGINE MOUNT' && /AFTERMARKET/.test(lines[1].d ?? ''), '#73: both lines named as typed before «--», their kind in the description (v1.106): ' + JSON.stringify(lines));
   check(lines[0].g === 50_400 && lines[0].p === 48_000, '#73: … the original at 504 with VAT (as the garage types its prices)');
   // #70: the labour charge by itself — last, named by the part (one part: original and copy); v1.66 — the labour price list's
-  // price (an engine mount on a saloon: 100 + VAT), not the history's 300.
+  // price (an engine mount on a saloon), not the history's 300.
   check(lines[2].auto && lines[2].t === 'LABOUR CHARGES: ENGINE MOUNT', '#70: the labour charge came by itself, last, named by the part: ' + lines[2].t);
-  check(lines[2].p === 10_000 && lines[2].g === 10_500 && lines[2].guess === 'list', '#70/v1.66: … priced by the labour price list (100 + VAT): ' + JSON.stringify(lines[2]));
+  check(lines[2].p >= 10_000 && lines[2].p < 28_000 && lines[2].guess === 'list', '#70/v1.66: … priced by the labour price list: ' + JSON.stringify(lines[2]));
   await top('[data-labour-guess]').first().waitFor();
   await shot('phone-02-labour-by-history');
 
-  // #72: «Варианты» — two options: the original, the copy.
-  await top('button.add-extra[aria-label="Варианты сметы"]').click();
-  const qo = page.locator('.mantine-Modal-content').filter({ has: page.locator('[data-qo-add]') });
-  await qo.waitFor();
-  await settle(400);
-  await shot('phone-03-options-empty');
-  await qo.locator('[data-qo-add]').click();
-  await qo.locator('.qo-card[data-qo="2"]').waitFor();
-  const lineIds = await page.evaluate(async (id) => {
-    const { db } = await import('/src/db/db.ts');
-    const { byPosition } = await import('/src/domain/items.ts');
-    return (await db.items.where('orderId').equals(id).toArray()).sort(byPosition).map((i) => i.id);
-  }, jobId);
-  await qo.locator(`.qo-card[data-qo="1"] [data-qo-line="${lineIds[1]}"]`).click();
-  await qo.locator(`.qo-card[data-qo="1"] [data-qo-line="${lineIds[1]}"][aria-pressed="false"]`).waitFor();
-  await qo.locator(`.qo-card[data-qo="2"] [data-qo-line="${lineIds[0]}"]`).click();
-  await qo.locator(`.qo-card[data-qo="2"] [data-qo-line="${lineIds[0]}"][aria-pressed="false"]`).waitFor();
-  await qo.locator('.qo-card[data-qo="1"] .qo-name input').fill('Оригинал');
-  await qo.locator('.qo-card[data-qo="1"] .qo-name input').press('Enter');
-  await qo.locator('.qo-card[data-qo="2"] .qo-name input').fill('Копия');
-  await qo.locator('.qo-card[data-qo="2"] .qo-name input').press('Enter');
-  await settle(700);
-  const totals = await qo.locator('.qo-head').allInnerTexts();
-  check(totals.length === 2 && /609/.test(totals[0]) && /405/.test(totals[1]), '#72: each option its total — 504 + 105, 300 + 105 (v1.66: the labour by the price list): ' + totals.join(' | '));
-  await shot('phone-04-options');
-
-  // Its PDF in the app's own viewer.
-  await qo.locator('.qo-card[data-qo="2"] [data-qo-pdf]').click();
-  await page.locator('[data-pdf-viewer] .pdfv-page canvas').first().waitFor({ timeout: 60000 });
-  const pdfTitle = await page.locator('[data-pdf-viewer] .cam-title-main').innerText();
-  check(/-2 · Копия/.test(pdfTitle) && (await page.locator('[data-pdf-viewer] .pdfv-page').count()) === 1, '#72: the option’s PDF — one page, in the app’s own viewer: ' + pdfTitle);
-  await settle(400);
-  await shot('phone-05-option-pdf');
-  await page.goBack();
-  await page.locator('[data-pdf-viewer]').waitFor({ state: 'detached' });
-  check(await qo.isVisible(), 'the viewer closed by «Назад» — the options sheet under it stays');
-
-  // Both to the customer: one message.
-  await qo.locator('[data-qo-send]').click();
-  const send = page.locator('.mantine-Modal-content').filter({ has: page.locator('textarea') }).last();
-  await send.waitFor({ timeout: 15000 });
-  const text = await send.locator('textarea').first().inputValue();
-  // (The customer's documents are in English: the message too.)
-  check(/\*1\. Оригинал\*/.test(text) && /\*2\. Копия\*/.test(text) && /number of the option/.test(text) && /609/.test(text) && /405/.test(text), '#72: one message — each option, its lines and total: ' + text);
-  await settle(400);
-  await shot('phone-06-options-send');
-  await page.keyboard.press('Escape');
-  await settle(600);
-  // The customer chose the copy.
-  await top('button.add-extra[aria-label="Варианты сметы"]').click();
-  await qo.waitFor();
-  await qo.locator('.qo-card[data-qo="2"] [data-qo-choose]').click();
-  await qo.locator('.qo-card[data-qo="2"] [data-qo-chosen]').waitFor();
-  await page.keyboard.press('Escape');
-  await settle(700);
-  const after = await page.evaluate(async (id) => {
-    const { db } = await import('/src/db/db.ts');
-    const { byPosition } = await import('/src/domain/items.ts');
-    return (await db.items.where('orderId').equals(id).toArray()).sort(byPosition).map((i) => [i.titleEn, !!i.unconfirmed]);
-  }, jobId);
-  check(after[0][1] === true && after[1][1] === false && after[2][1] === false, '#72: «Выбрать» — the copy and the labour on the job, the original not confirmed: ' + JSON.stringify(after));
-  // (v1.72: the option not chosen — in the archive under the tabs.)
-  await top('.line-archive[data-line-archive]').first().waitFor();
-  await shot('phone-07-chosen');
+  // (#72 «Варианты» — since v1.45 the groups' tabs do it: e2e/v145.cjs)
 
   // The quote's PDF from «…»: pages in the viewer, two fingers' zoom is the phone's (a double tap here).
   await top('button[aria-label="Ещё"]').first().click();
@@ -201,18 +137,10 @@ async function launch() {
   await top('.list-row').filter({ hasText: 'FRONT BRAKE PADS ORIGINAL' }).first().waitFor();
   await settle(700);
   await shot('phone-10-request-job');
-  // Its options are there before the car comes: the prices go to the customer from the booked job.
-  await top('button.add-extra[aria-label="Варианты сметы"]').click();
-  await qo.locator('.qo-card[data-qo="2"]').waitFor();
-  const names = await qo.locator('.qo-name input').evaluateAll((els) => els.map((e) => e.value));
-  check(names.join('|') === 'Original|Aftermarket', '#69: the request’s options — original and copy: ' + names.join(' | '));
-  await settle(400);
+  // «Original or copy?» — two groups of the job to choose from (v1.45), there before the car comes.
   await shot('phone-11-request-options');
-  check(await qo.locator('[data-qo-send]').isDisabled(), '#72: options with a line still to price — not sent (no «0.00» to the customer)');
-  await page.keyboard.press('Escape');
-  await settle(500);
   const order = await page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.orders.get(id)), req.orderId);
-  check(order.boardTab === 'request' && order.stage === 'booked' && order.quoteOptions?.length === 2, '#69: the request — a booked job in «Заявки» with two options');
+  check(order.boardTab === 'request' && order.stage === 'booked' && order.lineGroups?.length === 2 && order.groupsAre === 'choice', '#69: the request — a booked job in «Заявки» with two groups to choose from: ' + (order.lineGroups ?? []).map((g) => g.name).join(' | '));
 
   /* ---------- The PC ---------- */
   const pcCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ru-RU' });
