@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- The owner's money app (v1.109, src/owner/app): a small app of its own, not the manager's. Built to /owner/ of the pages' site. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="format-detection" content="telephone=no, date=no, address=no, email=no" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Garage Money" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="icon" type="image/svg+xml" href="./owner/icon.svg" />
+    <link rel="apple-touch-icon" href="./owner/icon-180.png" />
+    <title>Garage Money</title>
+    <meta property="og:title" content="Garage Money" />
+    <meta property="og:description" content="The garage’s money, every operation" />
+    <script>
+      // The icon on an iPhone's Home Screen opens the address this page has — with the link's key in it. A manifest's `start_url` would
+      // drop it, so an iPhone gets none; before iOS 26 — one without `start_url` (it says «an app», needed for notifications there).
+      // Android's app shares the browser's storage and has the key from there: the ordinary manifest, the key never in it.
+      (function () {
+        var ua = navigator.userAgent;
+        var ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+        var v = Number((/Version\/(\d+)/.exec(ua) || [])[1] || 0);
+        var m = ios ? (v && v < 26 ? 'ios.webmanifest' : '') : 'app.webmanifest';
+        if (!m) return;
+        var l = document.createElement('link');
+        l.rel = 'manifest';
+        l.href = './owner/' + m;
+        document.head.appendChild(l);
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/owner/app/main.tsx"></script>
+  </body>
+</html>

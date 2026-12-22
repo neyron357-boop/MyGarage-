@@ -227,3 +227,9 @@
 .cp-sheet .cp-q-money [data-done] {
   color: var(--mantine-color-green-filled);
 }
+
+/* v1.109: the owner's app — a phone it is on: the bell, whether notifications come, when he looked. */
+.owner-copy svg {
+  vertical-align: -2px;
+  margin-right: 2px;
+}

@@ -1241,10 +1241,13 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
     }
   }
 
+  /** The owner's link (v1.109) in a chat that is read: its key is all it takes to see the garage's money — it goes to no AI. */
+  const noKeys = (t) => (typeof t === 'string' && t.includes('/owner/') ? t.replace(/(\/owner\/[^#\s"]*)#[A-Za-z0-9]+/g, '$1') : t);
+
   async function askModels(text, { kind = 'other', schema, images = [], audio, models: list, timeout = 25_000, thinking = 'low', media, maxOut = 2048, hedge = 0 } = {}) {
     const bodyFor = (model, res) => ({
       // Each picture under its own label («Picture 1:»…; v1.14: a talk's photo — under its message's id, «Photo m2:»).
-      contents: [{ parts: [{ text }, ...images.flatMap((i, k) => [{ text: i.label ? `Photo ${i.label}:` : `Picture ${k + 1}:` },{ inline_data: { mime_type: i.type, data: i.data } }]), ...(audio ? [{ text: 'Voice message:' }, { inline_data: { mime_type: audio.type, data: audio.data } }] : [])] }],
+      contents: [{ parts: [{ text: noKeys(text) }, ...images.flatMap((i, k) => [{ text: i.label ? `Photo ${i.label}:` : `Picture ${k + 1}:` },{ inline_data: { mime_type: i.type, data: i.data } }]), ...(audio ? [{ text: 'Voice message:' }, { inline_data: { mime_type: audio.type, data: audio.data } }] : [])] }],
       // (v1.86, audit Н1: no `temperature` — Google: deprecated, read by no model now, an error from the next generation of them)
       generationConfig: {
         // v1.13: what the answer may take — a long invoice (40 lines) needs more than 2 048, cut short it gave no JSON and

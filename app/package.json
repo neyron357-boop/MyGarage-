@@ -1,7 +1,7 @@
 {
   "name": "mygarage",
   "private": true,
-  "version": "1.108.0",
+  "version": "1.109.0",
   "type": "module",
   "scripts": {
     "postinstall": "node scripts/ocr-assets.cjs",
@@ -11,6 +11,7 @@
     "build": "tsc -p tsconfig.json && vite build",
     "build:single": "tsc -p tsconfig.json && vite build --mode single",
     "build:diag": "tsc -p tsconfig.json && vite build --mode diag",
+    "owner:server": "node scripts/owner-server.cjs",
     "site": "node scripts/site.cjs",
     "site:publish": "node scripts/site.cjs --publish",
     "preview:diag": "vite preview --mode diag --host --port 4175",

@@ -750,3 +750,21 @@ html.desk .fin-cols {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 14px;
 }
+/* A narrow phone (iPhone SE, mini): the title whole, «Отчёт» by its sign (v1.109: the owner's app stands beside it). */
+@media (max-width: 387px) {
+  [data-fin-export-open] {
+    width: 40px;
+    padding: 0;
+  }
+  [data-fin-export-open] .mantine-Button-section {
+    margin: 0;
+  }
+  [data-fin-export-open] .mantine-Button-label {
+    display: none;
+  }
+}
+@media (max-width: 340px) {
+  [data-fin-export-open] {
+    margin-left: -4px;
+  }
+}

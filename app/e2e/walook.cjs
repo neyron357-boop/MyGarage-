@@ -13,7 +13,7 @@ const BASE = process.env.BASE_URL || 'http://localhost:5173/';
 const SCHEMES = (process.env.SCHEMES || 'light,dark').split(',');
 const WHERE = (process.env.WHERE || 'phone,desk').split(',');
 const ONLY = process.env.ONLY || '';
-fs.mkdirSync(OUT, { recursive: true });
+if (require.main === module) fs.mkdirSync(OUT, { recursive: true });
 
 async function launch() {
   if (process.env.ENGINE === 'webkit') return webkit.launch();

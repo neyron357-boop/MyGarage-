@@ -1,0 +1,7 @@
+{
+  "id": "/owner/",
+  "name": "Garage Money",
+  "short_name": "Garage Money",
+  "display": "standalone",
+  "icons": [{ "src": "icon-180.png", "sizes": "180x180", "type": "image/png" }]
+}

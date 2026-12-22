@@ -9,6 +9,7 @@ import { createApi, createPairing } from './api.mjs';
 import { createCards } from './cards.mjs';
 import { createEvents } from './events.mjs';
 import { createMirror } from './mirror.mjs';
+import { createOwner } from './owner.mjs';
 import { createPush } from './push.mjs';
 import { createRelay } from './relay.mjs';
 import { loadConfig, VERSION } from './config.mjs';
@@ -43,7 +44,9 @@ const cards = createCards({ store, dataDir: config.dataDir, log });
 // The address, sealed, where the devices find it after it changes (a reboot gives the tunnel a new one).
 // v1.46: and for the customers' pages of their cars (client.mjs), under the garage's link secret.
 let clientPages;
-const relay = createRelay({ store, base: config.relayUrl, log, extra: () => clientPages?.relayHash() ?? [] });
+// v1.109: and for the owner's app (owner.mjs), under its link's key.
+let owner;
+const relay = createRelay({ store, base: config.relayUrl, log, extra: () => [...(clientPages?.relayHash() ?? []), ...(owner?.relayHash() ?? [])] });
 // The garage's AI (v0.48): Gemini with the key kept on this computer (Служебное/ai.json); its answers kept in the
 // store (v0.49) — a year's worth.
 const ai = createAi({ dataDir: config.dataDir, log, store });
@@ -61,6 +64,9 @@ try {
 // Notifications on the phones (v0.74): the plan the app leaves here, sent through the browsers' push services.
 const push = createPush({ store, log, contact: config.pushContact });
 push.start();
+// The owner's money app (v1.109): his feed made here from the garage's records, a notification of every operation.
+owner = createOwner({ store, push, relay, log });
+owner.start();
 // The garage's WhatsApp (v0.78): this computer as a linked device of it — a bridge of its own beside the server,
 // started when it was linked (server/whatsapp, whatsapp.mjs).
 const wa = createWhatsApp({ config, store, log, events, ai });
@@ -115,7 +121,7 @@ function backupNow() {
   }
 }
 
-const api = createServer(createApi({ store, config, pairing, log, onSeen, events, cards, relay, ai, push, wa, clientPages }));
+const api = createServer(createApi({ store, config, pairing, log, onSeen, events, cards, relay, ai, push, wa, clientPages, owner }));
 // Streams stay open (events): no idle cut-off on this side.
 api.keepAliveTimeout = 65_000;
 api.requestTimeout = 0;
@@ -147,6 +153,7 @@ function stop() {
   // The tunnel goes on: the server started next keeps it, and its address.
   tunnel.detach();
   push.stop();
+  owner.stop();
   wa.stop();
   relay?.stop();
   events.closeAll();

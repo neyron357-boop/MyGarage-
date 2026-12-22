@@ -1,9 +1,8 @@
 import { db, nextNumber, recordsOf, uid } from '../db/db';
 import { dubaiDate, nowIso } from '../domain/dates';
-import { creditLeft, creditSince, debtMonths, debtQueue, groupCredits, groupDebts, historyDues, historyKeyOf, historyLeft, isCustomerDebt, monthKeys, monthTotals, orderDue, spread, type DebtJob, type Creditor, type DebtShare, type Debtor, type HistoryDue, type MonthTotal } from '../domain/debts';
+import { creditLeft, creditSince, debtMonths, debtQueue, groupCredits, groupDebts, historyDues, historyKeyOf, historyLeft, isCustomerDebt, jobsOwing, mayOwe, monthKeys, monthTotals, orderDue, spread, withPeople, type DebtJob, type Creditor, type DebtShare, type Debtor, type HistoryDue, type MonthTotal } from '../domain/debts';
 import { expenseNoteLine } from '../domain/paperLines';
 import { activeInvoice, amountDue, formatDocNumber } from '../domain/invoice';
-import { summarize } from '../domain/items';
 import type { CreditPayment, Customer, Expense, Income, Invoice, Order, OrderItem, PayMethod, Payment, Vehicle } from '../domain/types';
 import { AppError } from './errors';
 import { placeInDay } from './cashDays';
@@ -69,34 +68,24 @@ async function allGone(): Promise<{ gone: Order[]; invoices: Map<string, Invoice
 export async function loadDebtJobs(customerId?: string): Promise<DebtJob[]> {
   const { gone, invoices, payments } = customerId ? await customerGone(customerId) : await allGone();
   // Nothing is owed on history carried over or on a job closed without payment: not looked into.
-  const orders = gone.filter((o) => !o.imported?.history && !o.waived);
+  const orders = gone.filter(mayOwe);
   if (!orders.length) return [];
   const ids = orders.map((o) => o.id);
   const debts = groupBy(await db.debts.where('orderId').anyOf(ids).toArray());
   // The lines are needed only where no invoice counts (the agreed lines are what is owed then).
   const bare = ids.filter((id) => !activeInvoice(invoices.get(id) ?? []));
   const items = bare.length ? groupBy<OrderItem>(await db.items.where('orderId').anyOf(bare).toArray()) : new Map<string, OrderItem[]>();
-  const found = orders.flatMap((order) => {
-    const inv = invoices.get(order.id) ?? [];
-    const dueFils = orderDue(order, items.get(order.id) ?? [], inv, payments.get(order.id) ?? []);
-    if (!isCustomerDebt(order, dueFils)) return [];
-    const signed = (debts.get(order.id) ?? []).filter((d) => d.status === 'open').sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
-    const active = activeInvoice(inv);
-    const totalFils = active ? active.totalFils : summarize(items.get(order.id) ?? []).approvedGross;
-    return [{ order, dueFils, totalFils, since: active?.issuedAt ?? order.deliveredAt ?? order.closedAt ?? order.createdAt, workedAt: order.arrivedAt ?? order.createdAt, ...(active ? { invoicedAt: active.issuedAt } : {}), dueDate: signed?.dueDate }];
-  });
+  const found = jobsOwing({ orders, invoices, payments, items, debts });
   if (!found.length) return [];
   const [customers, vehicles] = await Promise.all([
     recordsOf(db.customers, [...new Set(found.map((f) => f.order.customerId))]),
     recordsOf(db.vehicles, [...new Set(found.map((f) => f.order.vehicleId))]),
   ]);
-  const customerBy = new Map(customers.filter((c): c is Customer => !!c).map((c) => [c.id, c]));
-  const vehicleBy = new Map(vehicles.filter((v): v is Vehicle => !!v).map((v) => [v.id, v]));
-  return found.flatMap((f) => {
-    const customer = customerBy.get(f.order.customerId);
-    const vehicle = vehicleBy.get(f.order.vehicleId);
-    return customer && vehicle ? [{ ...f, customer, vehicle }] : [];
-  });
+  return withPeople(
+    found,
+    new Map(customers.filter((c): c is Customer => !!c).map((c) => [c.id, c])),
+    new Map(vehicles.filter((v): v is Vehicle => !!v).map((v) => [v.id, v])),
+  );
 }
 
 /** The invoices from before the app still owing (v0.47), of one customer or of every one that has them. */

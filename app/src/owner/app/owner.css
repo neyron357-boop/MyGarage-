@@ -1,0 +1,1319 @@
+/*
+ * The owner's money app (v1.109): one look, chosen once (docs/design/DESIGN.md, «Приложение владельца»). White paper, black figures, one
+ * line per fact; colour only where it says something: green — money that came in, red — late or short. Sizes are of the root (17 px, or
+ * the text size he set on his iPhone).
+ */
+:root {
+  --bg: #fff;
+  --bg2: #f2f2f7;
+  --raised: #fff;
+  --ink: #1c1c1e;
+  --on-ink: #fff;
+  --label: #1c1c1e;
+  --label2: #6c6c70;
+  --label3: #8e8e93;
+  --fils: #6c6c70;
+  --chev: #b4b4ba;
+  --sep: #d8d8dc;
+  --fill: rgba(118, 118, 128, 0.12);
+  --press: rgba(118, 118, 128, 0.14);
+  --thumb: #fff;
+  --green: #1e7b3a;
+  --green2: #38804f;
+  --red: #c4271c;
+  --photo: #ededf0;
+  --scrim: rgba(0, 0, 0, 0.32);
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --s15: 0.8824rem;
+  --s13: 0.7647rem;
+  color-scheme: light dark;
+  font-size: 17px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000;
+    --bg2: #1c1c1e;
+    --raised: #1c1c1e;
+    --ink: #f2f2f7;
+    --on-ink: #000;
+    --label: #f2f2f7;
+    --label2: #a1a1a6;
+    --label3: #8e8e93;
+    --fils: #8e8e93;
+    --chev: #6a6a6e;
+    --sep: #38383a;
+    --fill: rgba(118, 118, 128, 0.28);
+    --press: rgba(118, 118, 128, 0.3);
+    --thumb: #636366;
+    --green: #5fc27b;
+    --green2: #4b9460;
+    --red: #ff6b61;
+    --photo: #2c2c2e;
+    --scrim: rgba(0, 0, 0, 0.56);
+  }
+}
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  overscroll-behavior: none;
+}
+body {
+  position: fixed;
+  inset: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Roboto, 'Segoe UI', sans-serif;
+  font-size: 1rem;
+  line-height: 1.3;
+  color: var(--label);
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  text-align: inherit;
+  letter-spacing: inherit;
+  border-radius: 0;
+}
+button {
+  cursor: pointer;
+  display: block;
+  width: 100%;
+  touch-action: manipulation;
+}
+input {
+  user-select: text;
+  -webkit-user-select: text;
+  min-width: 0;
+}
+:focus {
+  outline: none;
+}
+button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+svg {
+  display: block;
+  flex: none;
+}
+ol {
+  list-style: none;
+}
+#app {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+/* On a computer: the same app, a column in the middle. */
+@media (min-width: 620px) {
+  html,
+  body {
+    background: var(--bg2);
+  }
+  #app {
+    left: 50%;
+    right: auto;
+    width: 560px;
+    margin-left: -280px;
+    box-shadow: 0 0 0 0.5px var(--sep);
+  }
+}
+
+/* ---------------- The three places ---------------- */
+.place {
+  position: absolute;
+  inset: 0 0 calc(50px + var(--sab)) 0;
+}
+.place[data-off] {
+  visibility: hidden;
+}
+.places {
+  position: absolute;
+  z-index: 10;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(50px + var(--sab));
+  padding-bottom: var(--sab);
+  display: flex;
+  background: var(--bg);
+  box-shadow: 0 -0.5px 0 var(--sep);
+}
+.places button {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  color: var(--label2);
+  font-size: 11px;
+  line-height: 13px;
+  font-weight: 500;
+}
+.places button[aria-current] {
+  color: var(--ink);
+  font-weight: 600;
+}
+/* (a photo, the way to the Home Screen: over the places too) */
+.page[data-rise] {
+  bottom: calc(-50px - var(--sab));
+  z-index: 20;
+}
+
+/* ---------------- Screens ---------------- */
+.page,
+.intro {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.page {
+  will-change: transform;
+}
+/* (covered: not drawn, its scroll and what it holds stay) */
+.page[data-under] {
+  visibility: hidden;
+}
+.page + .page::before {
+  content: '';
+  position: absolute;
+  z-index: 8;
+  left: -0.5px;
+  top: 0;
+  bottom: 0;
+  width: 0.5px;
+  background: var(--sep);
+}
+.fillpage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.bar {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  padding: var(--sat) 4px 0;
+  min-height: calc(var(--sat) + 48px);
+  display: flex;
+  align-items: center;
+  background: var(--bg);
+}
+.bar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0.5px;
+  background: var(--sep);
+  opacity: 0;
+  transition: opacity 0.16s;
+}
+.page.up .bar::after {
+  opacity: 1;
+}
+.bar h1 {
+  font-size: 1rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* (a long name of a shop: two smaller lines, whole) */
+.bar h1[data-long] {
+  font-size: var(--s15);
+  line-height: 1.2;
+  white-space: normal;
+  text-align: center;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.bar .mid {
+  position: absolute;
+  left: 56px;
+  right: 56px;
+  top: var(--sat);
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.bar .mid button {
+  width: auto;
+  height: 44px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+.grow {
+  flex: 1;
+}
+.ic:disabled {
+  opacity: 0.25;
+}
+.ic {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 22px;
+  flex: none;
+}
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 28px;
+  scrollbar-width: none;
+}
+.scroll::-webkit-scrollbar {
+  display: none;
+}
+/* The garage's name gives way to the sum, once the sum has gone up. */
+.swap {
+  position: relative;
+  flex: 1;
+  height: 48px;
+  margin-left: 12px;
+  overflow: hidden;
+}
+.swap > * {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  transition:
+    opacity 0.18s,
+    transform 0.24s var(--ease);
+}
+.bar .swap > :first-child {
+  display: block;
+  line-height: 48px;
+}
+.swap > :last-child {
+  opacity: 0;
+  transform: translateY(12px);
+}
+.gone .swap > :first-child {
+  opacity: 0;
+  transform: translateY(-12px);
+}
+.gone .swap > :last-child {
+  opacity: 1;
+  transform: none;
+}
+.swap small {
+  font-size: var(--s15);
+  color: var(--label2);
+  margin-right: 8px;
+  font-weight: 400;
+}
+
+/* ---------------- Figures ---------------- */
+.m {
+  white-space: nowrap;
+  font-weight: 600;
+}
+.m s {
+  text-decoration: none;
+  color: var(--fils);
+}
+.m[data-tone='in'] {
+  color: var(--green);
+}
+.m[data-tone='in'] s {
+  color: var(--green2);
+}
+.m[data-tone='quiet'] {
+  color: var(--label2);
+  font-weight: 400;
+}
+.late,
+.m[data-tone='late'],
+.m[data-tone='late'] s {
+  color: var(--red) !important;
+}
+.hero {
+  display: block;
+  position: relative;
+  padding: 8px 16px 16px;
+}
+.hero span {
+  display: block;
+}
+.hero .cap,
+.hero .say {
+  font-size: var(--s15);
+  color: var(--label2);
+}
+.hero .say .late {
+  display: inline;
+}
+.hero .m {
+  display: inline;
+}
+.hero[data-side] {
+  display: flex;
+  gap: 12px;
+}
+.hero[data-side] > div {
+  flex: 1;
+  min-width: 0;
+}
+.hero .big {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin-top: 2px;
+}
+.hero .big .m {
+  font-size: 2rem;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.012em;
+}
+.hero .big em {
+  font-style: normal;
+  color: var(--label2);
+  margin-left: 8px;
+}
+.hero .name {
+  font-size: 1.1765rem;
+  line-height: 1.25;
+  font-weight: 600;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.hero .say {
+  margin-top: 4px;
+  white-space: pre-line;
+}
+.chev {
+  color: var(--chev);
+  flex: none;
+}
+/* the arrow by the words: it never takes a line of its own (its width is kept beside them, not among them) */
+.after {
+  display: block;
+  padding-right: 20px !important;
+}
+.after > .chev {
+  display: inline-block !important;
+  vertical-align: -1px;
+  margin: 0 -20px 0 6px;
+}
+/* «Toyota Hiace · Dubai L 42399» in one line or two, with no dot left at the end of the first */
+.car {
+  display: block;
+  overflow: hidden;
+}
+.car > span {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -0.75em;
+}
+.car > span > span {
+  position: relative;
+  padding-left: 0.75em;
+}
+.car > span > span::before {
+  content: '·';
+  position: absolute;
+  left: 0.26em;
+}
+
+/* ---------------- Lines ---------------- */
+.line {
+  min-height: 48px;
+  padding: 11px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  position: relative;
+}
+.line::after,
+.fact::after,
+.op::after {
+  content: '';
+  position: absolute;
+  left: 16px;
+  right: 0;
+  bottom: 0;
+  height: 0.5px;
+  background: var(--sep);
+}
+.group > :last-child::after {
+  display: none;
+}
+.group.rule {
+  position: relative;
+}
+.group.rule:not(:empty)::before {
+  content: '';
+  position: absolute;
+  left: 16px;
+  right: 0;
+  top: 0;
+  height: 0.5px;
+  background: var(--sep);
+  z-index: 1;
+}
+.group.apart {
+  margin-top: 28px;
+}
+.gap {
+  height: 28px;
+}
+.line .k {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.line .k b {
+  font-weight: 600;
+}
+.line .v {
+  flex: none;
+  max-width: 60%;
+  text-align: right;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.line small {
+  display: block;
+  font-size: var(--s15);
+  color: var(--label2);
+  white-space: pre-line;
+}
+/* the result: under a line of ink as wide as the figure, drawn only when what is over it gives it */
+.line.whole .k {
+  font-weight: 600;
+}
+.line.whole .v {
+  position: relative;
+}
+.line.whole .v::before {
+  content: '';
+  position: absolute;
+  left: -14px;
+  right: 0;
+  top: -12px;
+  height: 1.5px;
+  background: var(--ink);
+}
+.line:has(+ .whole)::after {
+  display: none;
+}
+.line.whole::after {
+  display: none !important;
+}
+.sum .line:not(.whole) .m {
+  font-weight: 400;
+}
+.fact {
+  min-height: 48px;
+  padding: 11px 16px;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  position: relative;
+}
+.fact .k {
+  flex: none;
+  width: 6.7rem;
+  font-size: var(--s15);
+  color: var(--label2);
+  overflow-wrap: anywhere;
+}
+.fact .v {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fact .m {
+  font-weight: 400;
+}
+.fact small {
+  display: block;
+  font-size: var(--s15);
+  color: var(--label2);
+}
+.fact .chev {
+  align-self: center;
+}
+.words {
+  position: relative;
+  padding: 11px 16px 12px;
+  color: var(--label2);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  user-select: text;
+  -webkit-user-select: text;
+}
+/* the rule under a line is the whole sum; its dark part — this line's share */
+.share .line:not(.whole):not(:has(+ .whole))::after {
+  display: block !important;
+}
+.share u {
+  position: absolute;
+  z-index: 1;
+  left: 16px;
+  right: 0;
+  bottom: -1px;
+  height: 2.5px;
+  background: var(--ink);
+  text-decoration: none;
+  transform-origin: 0 50%;
+  opacity: 0.85;
+}
+h2 {
+  font-size: 1.2941rem;
+  line-height: 1.27;
+  font-weight: 700;
+  padding: 26px 16px 4px;
+  letter-spacing: -0.01em;
+}
+h3 {
+  font-size: var(--s15);
+  font-weight: 600;
+  color: var(--label2);
+  padding: 26px 16px 4px;
+}
+
+/* ---------------- The history ---------------- */
+.mon {
+  font-size: 1.2941rem;
+  line-height: 1.27;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  padding: 26px 16px 4px;
+}
+.day {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg);
+  min-height: 44px;
+  padding: 14px 16px 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 12px;
+  font-size: var(--s15);
+  font-weight: 600;
+  color: var(--label2);
+}
+.day em {
+  margin-left: auto;
+  font-style: normal;
+  font-weight: 400;
+  font-size: var(--s13);
+  white-space: nowrap;
+}
+.day em .in {
+  color: var(--green);
+}
+.day em .out {
+  margin-left: 6px;
+}
+.day::after {
+  content: '';
+  position: absolute;
+  left: 16px;
+  right: 0;
+  bottom: 0;
+  height: 0.5px;
+  background: var(--sep);
+}
+.op {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 16px 11px;
+  position: relative;
+  min-height: 64px;
+}
+.op .l {
+  flex: 1;
+  min-width: 0;
+}
+.op .r {
+  flex: none;
+  text-align: right;
+}
+.op .l > b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+/* the car's name may be cut, its plate never */
+.op .u {
+  display: flex !important;
+  overflow: hidden;
+}
+.op .u > span {
+  white-space: pre;
+}
+.op .u > span:first-child:not(.p) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.op .p {
+  flex: none;
+}
+.op b {
+  font-weight: 600;
+}
+.op .l > i,
+.op .r > i {
+  display: block;
+  font-style: normal;
+  font-size: var(--s15);
+  color: var(--label2);
+  margin-top: 1px;
+}
+/* new since he looked last */
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--green);
+  margin-right: 7px;
+  vertical-align: 0.1em;
+}
+.end {
+  padding: 28px 32px 8px;
+  text-align: center;
+  font-size: var(--s15);
+  color: var(--label2);
+}
+.none {
+  padding: 96px 32px 0;
+  text-align: center;
+  color: var(--label2);
+}
+.none b {
+  display: block;
+  color: var(--label);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.count {
+  padding: 10px 16px 0;
+  font-size: var(--s15);
+  color: var(--label2);
+}
+.more {
+  height: 1px;
+}
+
+/* ---------------- Choices ---------------- */
+.seg {
+  margin: 4px 16px 8px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--fill);
+  display: flex;
+  padding: 2px;
+  position: relative;
+}
+.seg button {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: var(--s15);
+  position: relative;
+  z-index: 1;
+}
+.seg button[aria-selected='true'] {
+  font-weight: 600;
+}
+.seg .thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 4px) / var(--n));
+  background: var(--thumb);
+  border-radius: 12px;
+  transition: transform 0.28s var(--ease);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+}
+.field {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  border-radius: 13px;
+  background: var(--fill);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  margin: 0 12px;
+  color: var(--label2);
+}
+.field input {
+  flex: 1;
+  height: 44px;
+  color: var(--label);
+}
+.field input::placeholder {
+  color: var(--label2);
+  opacity: 1;
+}
+.field button {
+  width: 44px;
+  height: 44px;
+  margin-right: -12px;
+  display: grid;
+  place-items: center;
+}
+.txt {
+  width: auto;
+  flex: none;
+  height: 44px;
+  padding: 0 12px;
+}
+.chips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 16px;
+  flex: none;
+  scrollbar-width: none;
+}
+.chips::-webkit-scrollbar {
+  display: none;
+}
+.chip {
+  flex: none;
+  width: auto;
+  height: 44px;
+  display: flex;
+  align-items: center;
+}
+.chip span {
+  min-height: 36px;
+  border-radius: 18px;
+  background: var(--fill);
+  padding: 0 12px 0 14px;
+  font-size: var(--s15);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.chip[data-on] span {
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 600;
+}
+
+.chip.x span {
+  width: 36px;
+  padding: 0;
+  justify-content: center;
+}
+.chip.x svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* ---------------- The month by days ---------------- */
+.tr {
+  display: grid;
+  grid-template-columns: minmax(4.2rem, 1fr) auto minmax(6.6rem, auto);
+  column-gap: 14px;
+  align-items: baseline;
+  padding: 13px 16px;
+  min-height: 48px;
+  position: relative;
+  color: var(--label2);
+}
+.tr > :nth-child(n + 2) {
+  text-align: right;
+}
+.tr b {
+  display: inline-block;
+  min-width: 1.6rem;
+  color: var(--label);
+  font-weight: 600;
+}
+.tr .m {
+  font-weight: 400;
+}
+.tr .m:not([data-tone]) {
+  color: var(--label);
+}
+.tr::after {
+  content: '';
+  position: absolute;
+  left: 16px;
+  right: 0;
+  bottom: 0;
+  height: 0.5px;
+  background: var(--sep);
+}
+.tr[data-week] {
+  margin-top: 18px;
+}
+.th {
+  min-height: 0;
+  padding: 14px 16px 6px;
+  font-size: var(--s15);
+  font-weight: 600;
+}
+
+/* ---------------- Papers ---------------- */
+.paper {
+  flex: none;
+  width: 80px;
+  margin: 2px 0 0;
+  text-align: center;
+}
+.paper img,
+.paper [data-wait] {
+  display: block;
+  width: 80px;
+  height: 104px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--photo);
+  box-shadow: 0 0 0 0.5px var(--sep);
+}
+.paper small {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--s13);
+  color: var(--label2);
+}
+.sign {
+  margin: 8px 16px 0;
+  height: 112px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: inset 0 0 0 0.5px var(--sep);
+  padding: 8px;
+}
+.sign img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.viewer {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  color: #fff;
+}
+.page:has(.viewer) {
+  background: rgba(0, 0, 0, var(--dark, 1));
+}
+.viewer .bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: none;
+}
+.viewer .track {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+.viewer .track[data-close] {
+  overflow: hidden;
+  touch-action: none;
+}
+.viewer .track::-webkit-scrollbar {
+  display: none;
+}
+.slide {
+  flex: none;
+  width: 100%;
+  height: 100%;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  padding: calc(var(--sat) + 48px) 0 var(--sab);
+  overflow: hidden;
+}
+.shot {
+  width: 100%;
+  height: 100%;
+}
+.shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* ---------------- From below ---------------- */
+.sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+}
+.sheet .dim {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  background: var(--scrim);
+}
+.sheet .box {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 72%;
+  background: var(--raised);
+  border-radius: 20px 20px 0 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: var(--sab);
+}
+.sheet .grab {
+  width: 36px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--chev);
+  margin: 8px auto 0;
+  flex: none;
+}
+.sheet .t {
+  flex: none;
+  font-weight: 600;
+  text-align: center;
+  padding: 10px 16px;
+}
+.sheet .items {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* ---------------- The first minutes, the settings ---------------- */
+.intro .scroll {
+  padding: calc(var(--sat) + 20px) 24px 16px;
+}
+.intro .top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.intro .top.end {
+  justify-content: flex-end;
+  padding: 0;
+}
+.lang {
+  width: auto;
+  height: 44px;
+  padding: 0 12px;
+  margin: 0 -12px 0 0;
+  color: var(--label2);
+}
+.bar .lang {
+  margin: 0;
+}
+.appicon {
+  width: 64px;
+  height: 64px;
+  border-radius: 15px;
+  background: #1c1c1e;
+  color: #fff;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.appicon svg {
+  width: 56%;
+  overflow: visible;
+}
+.intro h1 {
+  font-size: 1.6471rem;
+  line-height: 1.22;
+  font-weight: 700;
+  letter-spacing: -0.012em;
+  margin-top: 20px;
+}
+.intro p {
+  color: var(--label2);
+  margin-top: 8px;
+}
+.intro .field {
+  margin: 24px 0 0;
+  height: 52px;
+}
+.intro .group {
+  margin-left: -16px;
+  margin-right: -24px;
+}
+.steps {
+  margin-top: 24px;
+}
+.step {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  min-height: 72px;
+  padding: 12px 0;
+  position: relative;
+}
+.step::after {
+  content: '';
+  position: absolute;
+  left: 60px;
+  right: -24px;
+  bottom: 0;
+  height: 0.5px;
+  background: var(--sep);
+}
+.step:last-child::after {
+  display: none;
+}
+.step .g {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--fill);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.step .appicon {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+}
+.step b {
+  display: block;
+  font-weight: 600;
+}
+.step i {
+  display: block;
+  font-style: normal;
+  font-size: var(--s15);
+  color: var(--label2);
+}
+.foot {
+  flex: none;
+  padding: 8px 24px calc(var(--sab) + 12px);
+}
+.main {
+  min-height: 52px;
+  padding: 8px 20px;
+  border-radius: 26px;
+  background: var(--ink);
+  color: var(--on-ink);
+  text-align: center;
+  font-weight: 600;
+  transition: transform 0.12s;
+}
+.main:active {
+  transform: scale(0.97);
+}
+.main:disabled {
+  opacity: 0.5;
+}
+.quiet {
+  min-height: 48px;
+  text-align: center;
+  margin-top: 4px;
+}
+.pushes {
+  margin-top: 20px;
+  display: grid;
+  gap: 8px;
+}
+.push {
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 20px;
+  background: var(--bg2);
+}
+.push .appicon {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+}
+.push .c {
+  flex: 1;
+  min-width: 0;
+}
+.push b {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--s15);
+  font-weight: 600;
+}
+.push b em {
+  font-style: normal;
+  font-weight: 400;
+  font-size: var(--s13);
+  color: var(--label2);
+  flex: none;
+}
+.push p {
+  font-size: var(--s15);
+  color: var(--label);
+  white-space: pre-line;
+  margin: 0;
+}
+.ask {
+  padding: 4px 16px 0;
+}
+.ask > p {
+  color: var(--label2);
+  margin-bottom: 14px;
+}
+.ask .push {
+  margin-bottom: 16px;
+}
+.note {
+  padding: 20px 16px 0;
+  font-size: var(--s13);
+  line-height: 1.38;
+  color: var(--label2);
+}
+.opening i {
+  display: block;
+  height: 14px;
+  margin: 0 16px 34px;
+  border-radius: 7px;
+  background: var(--fill);
+}
+.opening .w1 {
+  width: 150px;
+  margin-top: 12px;
+  margin-bottom: 14px;
+}
+.opening .w2 {
+  width: 220px;
+  height: 32px;
+  border-radius: 10px;
+}
+.opening .w4 {
+  width: 120px;
+  height: 20px;
+  border-radius: 9px;
+}
+
+/* A press: the line under the finger, not one the finger only scrolls over. */
+@media (hover: hover) {
+  button.line:hover,
+  button.fact:hover,
+  button.tr:hover,
+  button.op:hover,
+  button.hero:hover,
+  button.day:hover,
+  .ic:hover {
+    background-color: var(--fill);
+  }
+  button.day:hover {
+    background: linear-gradient(var(--fill), var(--fill)), var(--bg);
+  }
+}
+button.line:active,
+button.fact:active,
+button.tr:active,
+button.op:active,
+button.hero:active,
+.ic:active {
+  background-color: var(--press);
+}
+button.day:active {
+  background: linear-gradient(var(--press), var(--press)), var(--bg);
+}
+@media (prefers-contrast: more) {
+  :root {
+    --label2: #48484a;
+    --fils: #48484a;
+    --label3: #6c6c70;
+    --sep: #a0a0a5;
+  }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root {
+    --label2: #d1d1d6;
+    --fils: #d1d1d6;
+    --label3: #aeaeb2;
+    --sep: #6c6c70;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
+
+/* ---------------- The largest text on a narrow phone ---------------- */
+[data-big] .op .u {
+  flex-direction: column;
+}
+[data-big] .op .d {
+  display: none;
+}
+[data-big] .op .r .t {
+  display: block;
+}
+[data-big] .op .r {
+  max-width: 48%;
+}
+[data-big] .tr {
+  grid-template-columns: 1fr;
+  row-gap: 2px;
+}
+[data-big] .tr > :nth-child(n + 2):empty,
+[data-big] .th {
+  display: none;
+}
+[data-big] .op .u > span {
+  white-space: normal;
+}
+[data-big] .op .p {
+  flex: 0 1 auto;
+}

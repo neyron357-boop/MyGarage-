@@ -4,10 +4,14 @@
  * its repository (neyron357-boop/neyron357-boop.github.io) holding only the page — the app is not there, a link is
  * `https://neyron357-boop.github.io/#<garage's code><link's id>`.
  *
- *   npm run site            — built into dist-site/ (index.html, its scripts and styles, the icon)
+ * And /owner/ — the owner's money app (v1.109, src/owner/app): a small app of its own, on the same site.
+ *
+ *   npm run site            — built into dist-site/ (index.html, its scripts and styles, the icon; owner/)
  *   npm run site:publish    — built and pushed to that repository (GitHub Pages publishes its main branch by itself)
+ *   node scripts/site.cjs --owner — only the owner's app, for its checks (e2e/owner.cjs)
  */
 const { execFileSync } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -17,16 +21,34 @@ const out = path.join(app, 'dist-site');
 const REPO = 'https://github.com/neyron357-boop/neyron357-boop.github.io.git';
 const run = (cmd, args, cwd = app) => execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
 
-fs.rmSync(out, { recursive: true, force: true });
-run('npx', ['vite', 'build', '--mode', 'site']);
-fs.renameSync(path.join(out, 'car.html'), path.join(out, 'index.html'));
-// Any other address on the site (a link cut short, a typo) — the same page: it says the link is not complete.
-fs.writeFileSync(path.join(out, '404.html'), fs.readFileSync(path.join(out, 'index.html'), 'utf8').replace(/\.\/(assets|icon)/g, '/$1'));
-fs.copyFileSync(path.join(app, 'public', 'icon.svg'), path.join(out, 'icon.svg'));
+const only = process.argv.includes('--owner');
+if (!only) {
+  fs.rmSync(out, { recursive: true, force: true });
+  run('npx', ['vite', 'build', '--mode', 'site']);
+  fs.renameSync(path.join(out, 'car.html'), path.join(out, 'index.html'));
+  // Any other address on the site (a link cut short, a typo) — the same page: it says the link is not complete.
+  fs.writeFileSync(path.join(out, '404.html'), fs.readFileSync(path.join(out, 'index.html'), 'utf8').replace(/\.\/(assets|icon)/g, '/$1'));
+  fs.copyFileSync(path.join(app, 'public', 'icon.svg'), path.join(out, 'icon.svg'));
+}
+
+// v1.109: the owner's money app — /owner/ of the site: its page, its icons and manifests, its worker (what it keeps on the phone and its
+// version, which is what the files are — the same files, the same version, and no phone takes them again).
+run('npx', ['vite', 'build', '--mode', 'owner']);
+const own = path.join(out, 'owner');
+const page = path.join(own, 'index.html');
+fs.writeFileSync(page, fs.readFileSync(path.join(own, 'owner.html'), 'utf8').replace(/\.\/owner\//g, './'));
+fs.rmSync(path.join(own, 'owner.html'));
+for (const f of fs.readdirSync(path.join(app, 'owner'))) if (f !== 'sw.js') fs.copyFileSync(path.join(app, 'owner', f), path.join(own, f));
+const kept = ['./', ...fs.readdirSync(path.join(own, 'assets')).map((f) => `assets/${f}`), 'icon.svg', 'icon-180.png', 'icon-192.png', 'badge.png'];
+const ver = crypto.createHash('sha256');
+const worker = fs.readFileSync(path.join(app, 'owner', 'sw.js'), 'utf8');
+for (const f of kept) ver.update(fs.readFileSync(f === './' ? page : path.join(own, f)));
+fs.writeFileSync(path.join(own, 'sw.js'), worker.replace('__VER__', ver.update(worker).digest('hex').slice(0, 12)).replace('__FILES__', JSON.stringify(kept)));
 fs.writeFileSync(path.join(out, '.nojekyll'), '');
 fs.writeFileSync(path.join(out, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
-fs.writeFileSync(path.join(out, 'README.md'), '# Car pages\n\nThe customers’ pages of their cars, made by MyGarage (`app/src/client`, `npm run site:publish`). Nothing to edit here.\n');
+fs.writeFileSync(path.join(out, 'README.md'), '# Pages\n\nThe customers’ pages of their cars (`app/src/client`) and the owner’s money app (`app/src/owner`), made by MyGarage (`npm run site:publish`). Nothing to edit here.\n');
 console.log(`site built: ${out}`);
+if (only) return;
 
 if (process.argv.includes('--publish')) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-site-'));

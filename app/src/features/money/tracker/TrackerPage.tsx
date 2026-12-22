@@ -1,5 +1,5 @@
 import { ActionIcon, Box, Button, Group, Select, Stack, Text } from '@mantine/core';
-import { IconAlertTriangle, IconChevronLeft, IconChevronRight, IconCircleCheck, IconFileExport, IconPlus, IconReceiptOff } from '@tabler/icons-react';
+import { IconAlertTriangle, IconChevronLeft, IconChevronRight, IconCircleCheck, IconDeviceMobile, IconFileExport, IconPlus, IconReceiptOff } from '@tabler/icons-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
@@ -10,11 +10,14 @@ import { loadFinance, reportOf, type FinanceData } from '../../../services/finan
 import { cashStatus, countReason, dmy, opView, reportView, type OpView, type ReportViewModel } from '../../../services/financeDocs';
 import { DateField, DayPill, MonthField } from '../../../ui/DateFields';
 import { EmptyState, PageHeader, PageSkeleton, ScrollTabs } from '../../../ui/components';
-import { useLang, useScreenLiveQuery } from '../../../ui/hooks';
+import { useLang, usePhone, useScreenLiveQuery } from '../../../ui/hooks';
 import { holdKeyboard } from '../../../ui/keyboard';
+import { afterStep } from '../../../ui/historyLayer';
 import { LazySheet, SheetFor } from '../../../ui/lazy';
 import { SimpleGrid } from '../../../ui/SimpleGrid';
+import { ownerAppOn } from '../../../services/ownerApp';
 import { EntryDetails, useCategoryLabel } from '../LedgerTab';
+import { OwnerAppSheet } from '../OwnerApp';
 import { BalanceLine, CategoryBars, Waterfall, type FinTone, type WaterStep } from './charts';
 import { amountWords, ExportSheet, FinChip, OpSheet, OwnerSheet, plain, ReceiveSheet, signedPlain, toneOf } from './sheets';
 import './tracker.css';
@@ -96,6 +99,14 @@ export function MoneyTrackerPage() {
   const [exporting, setExporting] = useState(false);
   const [receiving, setReceiving] = useState(false);
   const [owning, setOwning] = useState(false);
+  // v1.109: the owner's own app — «?app=1» opens it straight away.
+  const [appOpen, setAppOpen] = useState(() => params.get('app') === '1');
+  // (the address changes once the sheet's own step of the history is gone: written on it, «Назад» would first come back to this screen)
+  const closeApp = (patch: Record<string, string | undefined>) =>
+    afterStep(
+      () => setAppOpen(false),
+      () => (patch.p || params.get('app')) && set(patch),
+    );
 
   const viewOf = useCallback(
     (key: string): OpView | undefined => {
@@ -142,9 +153,12 @@ export function MoneyTrackerPage() {
       title={t('fin.title')}
       subtitle={v ? v.periodLine : undefined}
       right={
-        <Button variant="default" radius="xl" size="compact-md" h={40} leftSection={<IconFileExport size={18} />} onClick={() => setExporting(true)} disabled={!v} data-fin-export-open>
-          {t('fin.ui.export')}
-        </Button>
+        <Group gap={8} wrap="nowrap">
+          {ownerAppOn() && <OwnerAppButton onClick={() => setAppOpen(true)} />}
+          <Button variant="default" radius="xl" size="compact-md" h={40} leftSection={<IconFileExport size={18} />} onClick={() => setExporting(true)} disabled={!v} aria-label={t('fin.ui.export')} data-fin-export-open>
+            {t('fin.ui.export')}
+          </Button>
+        </Group>
       }
     />
   );
@@ -203,10 +217,26 @@ export function MoneyTrackerPage() {
         )}
       </SheetFor>
       <SheetFor value={record?.entry ?? null}>{(e, o) => <EntryDetails opened={o} entry={e} label={label(e)} cats={cats} onClose={() => setRecord(null)} />}</SheetFor>
+      <LazySheet opened={appOpen}>{(o) => <OwnerAppSheet opened={o} data={data} onClose={() => closeApp({ app: undefined })} onCheck={(from) => closeApp({ app: undefined, tab: 'overview', p: 'custom', from, to: today })} />}</LazySheet>
       <LazySheet opened={exporting}>{(o) => <ExportSheet opened={o} onClose={() => setExporting(false)} period={exportPeriod} data={data} />}</LazySheet>
       <LazySheet opened={receiving}>{(o) => <ReceiveSheet opened={o} onClose={() => setReceiving(false)} />}</LazySheet>
       <LazySheet opened={owning}>{(o) => <OwnerSheet opened={o} onClose={() => setOwning(false)} data={data} />}</LazySheet>
     </div>
+  );
+}
+
+/** The owner's own app (v1.109) — with its words on a PC, a sign beside «Отчёт» on a phone. */
+function OwnerAppButton({ onClick }: { onClick: () => void }) {
+  const { t } = useTranslation();
+  const phone = usePhone();
+  return phone ? (
+    <ActionIcon variant="default" radius="xl" size={40} aria-label={t('ownerApp.title')} onClick={onClick} data-owner-app-open>
+      <IconDeviceMobile size={20} />
+    </ActionIcon>
+  ) : (
+    <Button variant="default" radius="xl" size="compact-md" h={40} leftSection={<IconDeviceMobile size={18} />} onClick={onClick} data-owner-app-open>
+      {t('ownerApp.title')}
+    </Button>
   );
 }
 

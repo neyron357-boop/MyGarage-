@@ -98,6 +98,7 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
     CREATE TABLE IF NOT EXISTS ai_cache (k TEXT PRIMARY KEY, kind TEXT NOT NULL, at INTEGER NOT NULL, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS reserved (number INTEGER PRIMARY KEY, device TEXT NOT NULL, at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS client_pages (id TEXT PRIMARY KEY, data TEXT NOT NULL, hash TEXT, media TEXT NOT NULL, at TEXT NOT NULL, off INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS owner_told (k TEXT PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS claims (k TEXT PRIMARY KEY, device TEXT, at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX IF NOT EXISTS claims_at ON claims (at);
   `);
@@ -105,6 +106,17 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
   if (!db.prepare('PRAGMA table_info(devices)').all().some((c) => c.name === 'install')) db.exec('ALTER TABLE devices ADD COLUMN install TEXT');
   let rev = Number(db.prepare('SELECT COALESCE(MAX(rev), 0) AS r FROM records').get().r);
   const now = () => new Date().toISOString();
+  /** Who is told which tables were written (v1.109, owner.mjs), after the write is in. */
+  const watchers = new Set();
+  const wrote = (tables) => {
+    for (const fn of watchers) {
+      try {
+        fn(tables);
+      } catch (e) {
+        log(`after a write: ${e.message}`);
+      }
+    }
+  };
 
   const getRecord = db.prepare('SELECT data, deleted FROM records WHERE tbl = ? AND id = ?');
   const putRecord = db.prepare(
@@ -216,6 +228,7 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
       rev = Number(db.prepare('SELECT COALESCE(MAX(rev), 0) AS r FROM records').get().r);
       throw e;
     }
+    if (changes.length) wrote(new Set(changes.map((c) => String(c.t))));
     // A PDF whose record came after its file: it goes into «Документы» now.
     for (const id of touchedMedia) {
       try {
@@ -296,6 +309,7 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
       rev = Number(db.prepare('SELECT COALESCE(MAX(rev), 0) AS r FROM records').get().r);
       throw e;
     }
+    if (removed) wrote(null);
     return { rev, removed };
   }
 
@@ -518,6 +532,27 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
       .run(String(id), JSON.stringify(data), String(hash || ''), JSON.stringify([...media]), now());
   const pageOff = (id, off = true) => db.prepare('UPDATE client_pages SET off = ? WHERE id = ?').run(off ? 1 : 0, String(id)).changes > 0;
 
+  /** A table's records as they are now (v1.109, owner.mjs): each with its own id. `slots` — of the media only these. */
+  const slotRows = db.prepare("SELECT id, data FROM records WHERE tbl = 'media' AND deleted = 0 AND json_extract(data, '$.slot') IN ('receipt', 'proof', 'signature')");
+  const rowsOf = (tbl, { papers = false } = {}) => (papers ? slotRows.all() : liveRows.all(tbl)).map((r) => ({ ...JSON.parse(r.data), id: r.id }));
+
+  /** What the garage's owner was told of (v1.109, owner.mjs): each operation once. */
+  const toldAll = () => db.prepare('SELECT k, data FROM owner_told').all().map((r) => ({ ...JSON.parse(r.data), k: r.k }));
+  function toldPut(put, gone = [], { clear = false } = {}) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (clear) db.exec('DELETE FROM owner_told');
+      const p = db.prepare('INSERT INTO owner_told (k, data) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET data = excluded.data');
+      for (const { k, ...t } of put) p.run(k, JSON.stringify(t));
+      const d = db.prepare('DELETE FROM owner_told WHERE k = ?');
+      for (const k of gone) d.run(k);
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+
   const metaGet = (k) => db.prepare('SELECT value FROM meta WHERE key = ?').get(k)?.value;
   const metaSet = (k, v) => db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(k, v);
 
@@ -615,7 +650,7 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
   }
   const claimCount = () => Number(db.prepare('SELECT COUNT(*) AS n FROM claims').get().n);
 
-  return { dataDir, push, pull, replace, reserveNumbers, renumber, mainDevice, photosWithoutCard, mediaKey, mediaDevice, counts, lastRev: () => rev, record, addDevice, deviceOf, devices, relayDevices, revoke, keepFile, file, backup, snapshot, metaGet, metaSet, pageGet, pagePut, pageOff, aiCacheGet, aiCachePut, aiCachePrune, aiCacheCount, aiCacheDropDead, claim, claimRelease, claimCount, close: () => db.close() };
+  return { dataDir, push, pull, replace, reserveNumbers, renumber, mainDevice, photosWithoutCard, mediaKey, mediaDevice, counts, lastRev: () => rev, record, addDevice, deviceOf, devices, relayDevices, revoke, keepFile, file, backup, snapshot, metaGet, metaSet, pageGet, pagePut, pageOff, rowsOf, toldAll, toldPut, onWrite: (fn) => (watchers.add(fn), () => watchers.delete(fn)), aiCacheGet, aiCachePut, aiCachePrune, aiCacheCount, aiCacheDropDead, claim, claimRelease, claimCount, close: () => db.close() };
 }
 
 export function httpError(status, message) {

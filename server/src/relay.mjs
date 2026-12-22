@@ -133,7 +133,8 @@ export function createRelay({ store, base = DEFAULT_RELAY, log = () => {}, fetch
     },
     /** A device just paired (its key): its channel gets the address now. */
     paired(token) {
-      if (current) void leave(keyHash(token), current).catch(() => undefined);
+      // (not taken now — with all the channels in half a minute: a page of the owner has no other way to learn the address)
+      if (current) void leave(keyHash(token), current).catch(() => later(30_000));
     },
     /** For this computer's page: when the address was last sent, and why not, if it was not. */
     status: () => ({ url: current, at: state.at, error: state.error, devices: state.devices }),

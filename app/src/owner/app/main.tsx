@@ -1,0 +1,263 @@
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { newestFirst } from '../sums';
+import { AskPush, Begin, beginFirst, Langs, Paste } from './begin';
+import { installed, isIos } from './link';
+import { setLang, start, useLive, live } from './live';
+import { Cash, DayPage, Debts, Find, Home, MonthPage, OpPage, Owed, Owes, Settings, Slice } from './pages';
+import { MoneyContext, Sign, type Money, type Route } from './parts';
+import { checkPush, clearBadge, pushState, registerWorker } from './push';
+import { Stack, useNav, type Nav, type Place } from './stack';
+import { textOf } from './text';
+import { Viewer } from './viewer';
+import './owner.css';
+
+/*
+ * The owner's money app (v1.109, the manager: «ссылка для владельца для отслеживания финансов… открывает в браузере, устанавливает на
+ * главный экран как приложение… приходит оповещение по каждой операции… четко, чисто, качественно, профессионально, быстро»).
+ * It only shows: nothing here writes the garage's data. The design is one and stays (docs/design/DESIGN.md, «Приложение владельца»).
+ */
+
+const page = (r: Route) => {
+  switch (r.p) {
+    case 'home':
+      return <Home />;
+    case 'cash':
+      return <Cash />;
+    case 'day':
+      return <DayPage d={r.d} />;
+    case 'month':
+      return <MonthPage m={r.m} s={r.s} />;
+    case 'slice':
+      return <Slice title={r.title} cap={r.cap} pick={r.pick} />;
+    case 'op':
+      return <OpPage k={r.k} />;
+    case 'debts':
+      return <Debts />;
+    case 'owes':
+      return <Owes id={r.id} />;
+    case 'owed':
+      return <Owed id={r.id} />;
+    case 'find':
+      return <Find />;
+    case 'settings':
+      return <Settings />;
+    case 'begin':
+      return <BeginPage />;
+    case 'photo':
+      return <Viewer ids={r.ids} at={r.at} title={r.title} />;
+  }
+};
+function BeginPage() {
+  const nav = useNav<Route>();
+  const lang = useLive((s) => s.lang);
+  return <Begin t={textOf(lang)} lang={lang} onLook={() => nav.back()} />;
+}
+
+/** What a notification opens: an operation, or a day. */
+const routeOf = (open: string): Route | undefined => (/^day:\d{4}-\d{2}-\d{2}$/.test(open) ? { p: 'day', d: open.slice(4) } : /^[\w:.-]{3,80}$/.test(open) ? { p: 'op', k: open } : undefined);
+
+const flag = (k: string, store: () => Storage) => ({
+  get: () => {
+    try {
+      return !!store().getItem(k);
+    } catch {
+      return false;
+    }
+  },
+  set: () => {
+    try {
+      store().setItem(k, '1');
+    } catch {
+      // asked again next time
+    }
+  },
+});
+const looked = flag('mg-owner.look', () => sessionStorage);
+const asked = flag('mg-owner.asked', () => localStorage);
+
+function App({ first }: { first?: Route }) {
+  const state = useLive((s) => s.state);
+  const head = useLive((s) => s.head);
+  const months = useLive((s) => s.ops);
+  const fresh = useLive((s) => s.fresh);
+  const lang = useLive((s) => s.lang);
+  const key = useLive((s) => s.key);
+  const me = useLive((s) => s.me);
+  const push = useLive((s) => s.push);
+  const lost = useLive((s) => s.lostAt !== undefined);
+  const [begin, setBegin] = useState(() => !first && beginFirst() && !looked.get());
+  const [ask, setAsk] = useState(() => installed() && !asked.get());
+  const t = textOf(lang);
+  const all = useMemo(() => newestFirst(months), [months]);
+  const money = useMemo<Money | undefined>(() => (head && key ? { head, all, fresh, lang, t, fileKey: key } : undefined), [head, all, fresh, lang, t, key]);
+  const places = useMemo<Place<Route>[]>(
+    () => [
+      { id: 'money', route: { p: 'home' }, name: t.tabMoney, sign: Sign.money },
+      { id: 'month', route: { p: 'month', s: 'out' }, name: t.tabMonth, sign: Sign.month },
+      { id: 'find', route: { p: 'find' }, name: t.search, sign: Sign.find },
+    ],
+    [t],
+  );
+  const nav = useRef<Nav<Route>>();
+  const toOpen = useRef(first);
+  const show = useCallback(() => {
+    const r = toOpen.current;
+    if (!r || !nav.current) return;
+    toOpen.current = undefined;
+    if (JSON.stringify(nav.current.top()) !== JSON.stringify(r)) nav.current.open(r, { now: true });
+  }, []);
+  const gotNav = useCallback(
+    (n: Nav<Route>) => {
+      nav.current = n;
+      show();
+    },
+    [show],
+  );
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const said = (e: MessageEvent) => {
+      const r = routeOf(String((e.data as { open?: string } | null)?.open ?? ''));
+      if (!r) return;
+      toOpen.current = r;
+      show();
+    };
+    navigator.serviceWorker.addEventListener('message', said);
+    return () => navigator.serviceWorker.removeEventListener('message', said);
+  }, [show]);
+  // Allowed before — still there (an iPhone loses it without a word).
+  const told = me?.on;
+  useEffect(() => void (push && checkPush()), [push, told, key]);
+
+  if (state === 'no-link') return <Paste t={t} lang={lang} />;
+  if (state === 'unknown' || state === 'off') return <Paste t={t} lang={lang} wrong={state} key={state} />;
+  if (begin)
+    return (
+      <Begin
+        t={t}
+        lang={lang}
+        onLook={() => {
+          looked.set();
+          setBegin(false);
+        }}
+      />
+    );
+  if (!money) return lost ? <Lost /> : <Opening />;
+  if (ask && me && pushState() === 'can')
+    return (
+      <AskPush
+        t={t}
+        lang={lang}
+        onDone={() => {
+          asked.set();
+          setAsk(false);
+        }}
+      />
+    );
+  return (
+    <MoneyContext.Provider value={money}>
+      <Stack<Route> places={places} render={page} onNav={gotNav} />
+    </MoneyContext.Provider>
+  );
+}
+
+/** The very first opening, the money on its way: the places of the first screen, still. */
+function Opening() {
+  return (
+    <div className="page opening" aria-busy>
+      <div className="bar" />
+      <i className="w1" />
+      <i className="w2" />
+      <i className="w3" />
+      <i className="w3" />
+      <i className="w4" />
+      {[0, 1, 2, 3].map((i) => (
+        <i className="w3" key={i} />
+      ))}
+    </div>
+  );
+}
+function Lost() {
+  const lang = useLive((s) => s.lang);
+  const t = textOf(lang);
+  return (
+    <div className="page">
+      <header className="bar">
+        <span className="grow" />
+        <Langs lang={lang} />
+      </header>
+      <div className="none">
+        <b>{t.cannotReach}</b>
+        {t.cannotReachSay}
+      </div>
+    </div>
+  );
+}
+
+/** The size of text he set on his iPhone (Settings → Display → Text Size): the whole app in it, within what the screens hold. */
+function textSize() {
+  if (!isIos()) return;
+  const probe = document.createElement('span');
+  probe.style.font = '-apple-system-body';
+  document.body.append(probe);
+  const px = parseFloat(getComputedStyle(probe).fontSize);
+  probe.remove();
+  if (!(px > 10)) return;
+  const size = Math.min(22, Math.max(16, px));
+  document.documentElement.style.fontSize = `${size}px`;
+  // (so large on so narrow a phone that a row no longer holds what it holds elsewhere: it takes one line more)
+  document.documentElement.toggleAttribute('data-big', innerWidth / size < 18);
+}
+
+/**
+ * The app on an iPhone's Home Screen keeps the page as short as the keyboard made it, after the keyboard is gone (WebKit; the garage's own
+ * app met it, ui/stack.tsx): the bar stood over an empty band. Drawn anew, the page has its height back.
+ */
+function afterKeyboard() {
+  if (!isIos() || !installed()) return;
+  let w = 0;
+  let h = 0;
+  const size = () => {
+    if (innerWidth !== w) h = 0;
+    w = innerWidth;
+    h = Math.max(h, innerHeight);
+  };
+  size();
+  addEventListener('resize', size);
+  const heal = () => {
+    if (document.activeElement?.matches('input')) return;
+    scrollTo(0, 0);
+    if (h - innerHeight <= 4) return;
+    const app = document.getElementById('app')!;
+    const at = [...app.querySelectorAll('.scroll')].map((e) => [e, e.scrollTop] as const);
+    app.style.display = 'none';
+    void app.offsetHeight;
+    app.style.display = '';
+    for (const [e, y] of at) e.scrollTop = y;
+  };
+  document.addEventListener('focusout', () => {
+    setTimeout(heal, 140);
+    setTimeout(heal, 600);
+  });
+}
+
+const open = routeOf(new URLSearchParams(location.search).get('open') ?? '');
+document.documentElement.lang = live().lang;
+if (!/^(en|ru)$/.test(live().lang)) setLang('en');
+textSize();
+afterKeyboard();
+clearBadge();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  clearBadge();
+  textSize();
+});
+// (two fingers would enlarge the page itself in Safari; a photo has its own way closer)
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+void start();
+void registerWorker();
+createRoot(document.getElementById('app')!).render(
+  <StrictMode>
+    <App first={open} />
+  </StrictMode>,
+);

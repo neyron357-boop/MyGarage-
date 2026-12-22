@@ -1,7 +1,7 @@
 import { db, uid } from '../db/db';
 import { dubaiDate, nowIso } from '../domain/dates';
 import { owedIndex } from '../domain/debts';
-import { buildLedger, type LedgerResult } from '../domain/ledger';
+import { buildLedger, openingCash, type LedgerResult } from '../domain/ledger';
 import type { CashClosing, CashMovement, CreditPayment, Expense, Income, Order, PayMethod, Payment, SalaryPayment } from '../domain/types';
 import { aiTrust } from './aiTrust';
 import { placeInDay } from './cashDays';
@@ -40,10 +40,7 @@ export async function loadLedgerWith(): Promise<LedgerResult & { cashStartFils: 
     db.creditPayments.toArray(),
     db.salaryPayments.toArray(),
   ]);
-  // Once a day was closed, the cash box counts from what was counted: the opening cash is the one that
-  // closing started from (changing "Cash Start" later would no longer match the cash in the box).
-  const first = [...closings].sort((a, b) => a.closedAt.localeCompare(b.closedAt))[0];
-  const cashStartFils = first ? first.openingFils : settings.cashStartFils ?? 0;
+  const { fils: cashStartFils, locked: cashStartLocked } = openingCash(closings, settings.cashStartFils);
   const cardStartFils = settings.cardStartFils ?? 0;
   // Whom the credits are owed to (v0.61): the people, and the suppliers the credits were bought from — only those (the
   // base has a thousand and more); a seller written by its name is named as written.
@@ -57,7 +54,7 @@ export async function loadLedgerWith(): Promise<LedgerResult & { cashStartFils: 
     ...buildLedger({ cashStartFils, cardStartFils, payments, incomes, expenses, movements, closings, creditPayments, orders, owed, salaries }),
     cashStartFils,
     cardStartFils,
-    cashStartLocked: !!first,
+    cashStartLocked,
     raw: { payments, incomes, expenses, movements, closings, orders, creditPayments, salaries },
   };
 }

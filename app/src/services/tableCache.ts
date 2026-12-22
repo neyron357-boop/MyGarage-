@@ -16,7 +16,7 @@ import { deepFreeze } from '../domain/remembered';
 const FROZEN = !!import.meta.env?.DEV;
 
 /** Inside a live query's reading (Dexie marks its zone so). */
-const inLiveQuery = () => !!(Dexie.Promise as unknown as { PSD?: { subscr?: unknown } }).PSD?.subscr;
+export const inLiveQuery = () => !!(Dexie.Promise as unknown as { PSD?: { subscr?: unknown } }).PSD?.subscr;
 
 const kept = new Map<string, Promise<unknown[]>>();
 let hooked = false;

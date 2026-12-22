@@ -108,6 +108,16 @@ export interface LedgerResult {
   card: number;
 }
 
+/**
+ * The cash the book begins with: once a day was closed, the cash box counts from what was counted — the opening cash is the one that
+ * closing started from (changing "Cash Start" later would no longer match the cash in the box); before that — "Cash Start".
+ */
+export function openingCash(closings: readonly Pick<CashClosing, 'closedAt' | 'openingFils'>[], cashStartFils = 0): { fils: number; locked: boolean } {
+  let first: Pick<CashClosing, 'closedAt' | 'openingFils'> | undefined;
+  for (const c of closings) if (!first || c.closedAt.localeCompare(first.closedAt) < 0) first = c;
+  return first ? { fils: first.openingFils, locked: true } : { fils: cashStartFils, locked: false };
+}
+
 /** Day + time of recording: an entry dated earlier than it was typed sorts on its own day. */
 const sortKey = (date: string, recordedAt: string) => `${date}T${dubaiTime(recordedAt)}`;
 const dubaiTime = (iso: string) => {

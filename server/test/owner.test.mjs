@@ -1,0 +1,351 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { createServer } from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { createApi, createPairing } from '../src/api.mjs';
+import { loadConfig } from '../src/config.mjs';
+import { createOwner, phoneName } from '../src/owner.mjs';
+import { createPush } from '../src/push.mjs';
+import { channelOf, createRelay, keyHash } from '../src/relay.mjs';
+import { openStore } from '../src/store.mjs';
+
+/*
+ * The owner's money app on the server (v1.109) — the real store, API and notifications with a clock and a push service of the test's own;
+ * all records invented.
+ */
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-owner-'));
+const config = loadConfig({ DATA_DIR: dir, ALLOWED_ORIGINS: 'https://app.example' });
+const store = openStore(dir, { keepBackups: 1 });
+const pairing = createPairing();
+let clock = Date.parse('2027-03-10T10:00:00+04:00');
+const now = () => clock;
+
+/* A phone: its keys, and what the push service took for it, opened. */
+function phone(host = 'web.push.apple.com') {
+  const ecdh = crypto.createECDH('prime256v1');
+  ecdh.generateKeys();
+  const auth = crypto.randomBytes(16);
+  const sub = { endpoint: `https://${host}/${crypto.randomUUID()}`, keys: { p256dh: ecdh.getPublicKey().toString('base64url'), auth: auth.toString('base64url') } };
+  const open = (body) => {
+    const salt = body.subarray(0, 16);
+    const pub = body.subarray(21, 21 + body[20]);
+    const secret = ecdh.computeSecret(pub);
+    const ikm = Buffer.from(crypto.hkdfSync('sha256', secret, auth, Buffer.concat([Buffer.from('WebPush: info\0'), ecdh.getPublicKey(), pub]), 32));
+    const cek = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16));
+    const nonce = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12));
+    const data = body.subarray(21 + body[20]);
+    const d = crypto.createDecipheriv('aes-128-gcm', cek, nonce);
+    d.setAuthTag(data.subarray(data.length - 16));
+    const plain = Buffer.concat([d.update(data.subarray(0, data.length - 16)), d.final()]);
+    return JSON.parse(plain.subarray(0, plain.length - 1).toString('utf8'));
+  };
+  return { sub, open };
+}
+const box = [];
+let service = 201;
+const push = createPush({ store, now, fetchImpl: async (url, init) => (service === 0 ? Promise.reject(new Error('no net')) : (service === 201 && box.push({ url, body: Buffer.from(init.body), headers: init.headers }), new Response('', { status: service }))) });
+const left = [];
+let owner;
+const relay = createRelay({ store, base: 'http://127.0.0.1:9/relay', fetchImpl: async (url) => (left.push(url), new Response('{}')), extra: () => owner?.relayHash() ?? [] });
+owner = createOwner({ store, push, relay, now, wait: 1500, every: 3_600_000 });
+
+let base = '';
+let server;
+let token = '';
+const put = (t, d) => store.push('dev', [{ t, k: d.id, d }]);
+const del = (t, k) => store.push('dev', [{ t, k, d: null }]);
+const iso = (hhmm, day = '2027-03-10') => new Date(`${day}T${hhmm}:00+04:00`).toISOString();
+const expense = (id, x = {}) => ({ id, date: '2027-03-10', categoryId: 'cat1', amountFils: 12_600, vatFils: 600, method: 'cash', vendor: 'Star Spares', createdAt: iso('10:00'), ...x });
+const moved = (id, x = {}) => ({ id: `mv-${id}`, at: iso('10:00'), direction: 'out', amountFils: 12_600, reason: 'expense', expenseId: id, ...x });
+const ask = async (b, headers = {}) => {
+  const r = await fetch(`${base}/api/o`, { method: 'POST', headers: { 'Content-Type': 'text/plain', 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X)', ...headers }, body: JSON.stringify(b) });
+  return { status: r.status, body: r.headers.get('content-type')?.includes('json') ? await r.json() : Buffer.from(await r.arrayBuffer()), headers: r.headers };
+};
+const manager = async (b) => {
+  const r = await fetch(`${base}/api/owner`, { method: b ? 'POST' : 'GET', headers: { 'X-Sync': '2', Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined });
+  return { status: r.status, body: await r.json() };
+};
+/** Time goes on: what is due is said and sent. */
+async function later(ms) {
+  clock += ms;
+  owner.look();
+  await owner.pump();
+}
+
+before(async () => {
+  server = createServer(createApi({ store, config, pairing, log: () => {}, onSeen: () => {}, relay, push, owner }));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+  const { code } = pairing.issue();
+  token = (await (await fetch(`${base}/api/pair`, { method: 'POST', headers: { 'X-Sync': '2', 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name: 'iPhone', install: 'install-owner-test-1' }) })).json()).token;
+  put('settings', { id: 'main', name: 'Test Garage', phone: '+971500000000', cashStartFils: 100_000, trn: '100000000000003', logoDataUrl: 'data:image/png;base64,AAAA' });
+  put('expenseCategories', { id: 'cat1', code: 'parts', nameRu: 'Запчасти', nameEn: 'Spare parts' });
+  put('expenses', expense('old'));
+  put('cashMovements', moved('old'));
+  put('media', { id: 'pic-old', ownerType: 'expense', ownerId: 'old', slot: 'receipt', kind: 'photo', createdAt: iso('10:00') });
+  put('media', { id: 'mulkiya', ownerType: 'vehicle', ownerId: 'v1', slot: 'mulkiya', kind: 'photo', createdAt: iso('10:00') });
+  for (const id of ['pic-old', 'mulkiya']) {
+    const tmp = path.join(dir, `${id}.tmp`);
+    fs.writeFileSync(tmp, `bytes of ${id}`);
+    store.keepFile(id, 'card', 'image/jpeg', tmp, fs.statSync(tmp).size, 'x');
+  }
+  owner.start();
+});
+after(() => {
+  owner.stop();
+  relay.stop();
+  server.closeAllConnections?.();
+  server.close();
+  store.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+let key = '';
+const V = 'copy-of-the-app-1';
+
+describe('the owner’s money app (v1.109)', () => {
+  it('no link — nothing answers; the manager makes one, the page’s channel gets the address', async () => {
+    assert.equal((await ask({ k: 'A'.repeat(22), v: V, do: 'feed' })).status, 404);
+    assert.equal((await manager()).body.link, null);
+    relay.publish('http://tunnel.example');
+    const r = await manager({ do: 'make' });
+    key = r.body.link.key;
+    assert.match(key, /^[2-9a-km-zA-HJ-NP-Z]{22}$/);
+    // Asked again — the same link: the one he has goes on working.
+    assert.equal((await manager({ do: 'make' })).body.link.key, key);
+    await new Promise((ok) => setTimeout(ok, 50));
+    assert.ok(left.some((u) => u.endsWith(channelOf(keyHash(key)).topic)));
+    // Only a paired device of the garage may.
+    assert.equal((await fetch(`${base}/api/owner`)).status, 401);
+  });
+
+  it('the money, and nothing else of the garage', async () => {
+    const r = await ask({ k: key, v: V, do: 'feed', on: 1, app: true, lang: 'en' });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('access-control-allow-origin'), '*');
+    assert.equal(r.body.head.garage, 'Test Garage');
+    assert.equal(r.body.head.cash.f, 100_000 - 12_600);
+    assert.equal(r.body.ops['2027-03'].length, 1);
+    assert.deepEqual(r.body.ops['2027-03'][0].pics, ['pic-old']);
+    assert.ok(r.body.push);
+    for (const x of ['971500000000', '100000000000003', 'AAAA', 'mulkiya']) assert.ok(!JSON.stringify(r.body).includes(x), x);
+    // What he has already is not sent again.
+    const m = r.body.head.months[0];
+    assert.deepEqual((await ask({ k: key, v: V, do: 'feed', have: { [m.m]: m.h } })).body.ops, {});
+    assert.equal((await ask({ k: key, v: V, do: 'feed', ver: r.body.ver })).body.same, true);
+  });
+
+  it('a photo of the feed — whole, in the size there is; no other file of the garage', async () => {
+    const f = await ask({ k: key, v: V, do: 'file', id: 'pic-old', size: 'thumb' });
+    assert.equal(f.body.toString(), 'bytes of pic-old');
+    assert.equal((await ask({ k: key, v: V, do: 'file', id: 'mulkiya', size: 'card' })).status, 404);
+    assert.equal((await ask({ k: 'B'.repeat(22), v: V, do: 'file', id: 'pic-old' })).status, 404);
+  });
+
+  it('a new operation reaches the open page at once', async () => {
+    const { body } = await ask({ k: key, v: V, do: 'feed' });
+    const waits = ask({ k: key, v: V, do: 'feed', ver: body.ver, have: Object.fromEntries(body.head.months.map((m) => [m.m, m.h])), wait: 1 });
+    await new Promise((ok) => setTimeout(ok, 80));
+    put('expenses', expense('e1', { amountFils: 5_000, vendor: 'Blue' }));
+    const r = await waits;
+    assert.equal(r.body.ops['2027-03'].length, 2);
+    // Nothing new: it says so, in its time.
+    assert.equal((await ask({ k: key, v: V, do: 'feed', ver: r.body.ver, wait: 1 })).body.same, true);
+  });
+
+  const a = phone();
+  const said = () => box.splice(0).map((x) => a.open(x.body));
+
+  it('notifications: his tap shows one at once; every operation after it, none from before', async () => {
+    await later(120_000);
+    assert.equal(box.length, 0);
+    assert.equal((await ask({ k: key, v: V, do: 'sub', sub: { endpoint: 'https://evil.example/x', keys: a.sub.keys } })).status, 400);
+    const r = await ask({ k: key, v: V, do: 'sub', sub: a.sub, hello: 1 });
+    assert.deepEqual(r.body.me, { mode: 'all', on: true });
+    await owner.pump();
+    const hello = said();
+    assert.equal(hello.length, 1);
+    assert.equal(hello[0].web_push, 8030);
+    assert.equal(hello[0].notification.title, 'Notifications are on');
+    put('expenses', expense('e2', { amountFils: 7_000, lines: [{ name: 'OIL FILTER', qty: 1 }], createdAt: new Date(clock).toISOString() }));
+    await later(5_000);
+    assert.equal(said().length, 0);
+    await later(31_000);
+    const [n, ...none] = said();
+    assert.equal(none.length, 0);
+    assert.equal(n.notification.title, 'Went out 70.00 AED, cash');
+    assert.match(n.notification.body, /^Oil filter, Star Spares\nSpare parts/);
+    assert.equal(n.notification.navigate, 'https://neyron357-boop.github.io/owner/?open=expense%3Ae2');
+    assert.equal(n.app_badge, 1);
+    // The link's key is never in it.
+    assert.ok(!JSON.stringify(n).includes(key));
+    await later(600_000);
+    assert.equal(said().length, 0);
+  });
+
+  it('put right — corrected, on its line too; taken back — cancelled; opened — nothing unread', async () => {
+    put('expenses', expense('e2', { amountFils: 8_000, lines: [{ name: 'OIL FILTER', qty: 1 }] }));
+    await later(1_000);
+    await later(31_000);
+    const [c] = said();
+    assert.equal(c.notification.title, 'Corrected: went out 80.00 AED, was 70.00');
+    assert.match(c.notification.body, /^Oil filter, Star Spares, cash\n/);
+    assert.equal(c.app_badge, 2);
+    const f = await ask({ k: key, v: V, do: 'feed', on: 1 });
+    assert.equal(f.body.ops['2027-03'].find((o) => o.k === 'expense:e2').was.f, 7_000);
+    del('expenses', 'e2');
+    await later(1_000);
+    await later(31_000);
+    const [x] = said();
+    assert.equal(x.notification.title, 'Cancelled: went out 80.00 AED');
+    assert.equal(x.app_badge, 1);
+  });
+
+  it('no internet — said when it is back, in order; the server started again says nothing twice', async () => {
+    service = 0;
+    put('expenses', expense('e3', { amountFils: 1_100, note: 'TEA' }));
+    await later(1_000);
+    await later(31_000);
+    put('expenses', expense('e4', { amountFils: 1_200, note: 'WATER' }));
+    await later(1_000);
+    await later(31_000);
+    assert.equal(box.length, 0);
+    service = 201;
+    owner.stop();
+    owner = createOwner({ store, push, relay, now, wait: 1500, every: 3_600_000 });
+    owner.start();
+    await later(3_600_000);
+    await later(60_000);
+    assert.deepEqual(said().map((n) => n.notification.body.split('\n')[0]), ['Tea, Star Spares', 'Water, Star Spares']);
+    await later(600_000);
+    assert.equal(said().length, 0);
+  });
+
+  it('only the evening, when he wants only that; none at all', async () => {
+    const o = createServer(createApi({ store, config, pairing, log: () => {}, onSeen: () => {}, relay, push, owner }));
+    await new Promise((r) => o.listen(0, '127.0.0.1', r));
+    base = `http://127.0.0.1:${o.address().port}`;
+    server.closeAllConnections?.();
+    server.close();
+    server = o;
+    assert.equal((await ask({ k: key, v: V, do: 'set', mode: 'day', lang: 'ru' })).body.me.mode, 'day');
+    put('expenses', expense('e5', { amountFils: 2_000, note: 'SOAP' }));
+    await later(1_000);
+    await later(31_000);
+    assert.equal(said().length, 0);
+    clock = Date.parse('2027-03-10T22:01:00+04:00');
+    owner.tick();
+    await owner.pump();
+    const [d] = said();
+    assert.equal(d.notification.title, 'Сегодня: ушло 219.00 AED');
+    assert.equal(d.notification.body, 'Наличные в гараже: 781.00');
+    owner.tick();
+    await owner.pump();
+    assert.equal(said().length, 0);
+    assert.equal((await ask({ k: key, v: V, do: 'unsub' })).body.me.on, false);
+  });
+
+  it('the app removed from the phone: its notifications stop, the manager sees it', async () => {
+    await ask({ k: key, v: V, do: 'sub', sub: a.sub });
+    await ask({ k: key, v: V, do: 'set', mode: 'all' });
+    assert.equal((await manager()).body.copies[0].push, true);
+    service = 410;
+    put('expenses', expense('e6', { amountFils: 3_000 }));
+    await later(1_000);
+    await later(31_000);
+    service = 201;
+    const s = (await manager()).body;
+    assert.equal(s.copies.length, 1);
+    assert.deepEqual([s.copies[0].name, s.copies[0].app, s.copies[0].push], ['iPhone', true, false]);
+  });
+
+  it('turned off — the link says so, and a page that waits hears it; on again — nothing of the meantime is told', async () => {
+    const { body } = await ask({ k: key, v: V, do: 'feed' });
+    const waits = ask({ k: key, v: V, do: 'feed', ver: body.ver, wait: 1 });
+    await new Promise((ok) => setTimeout(ok, 80));
+    assert.equal((await manager({ do: 'off' })).body.link.off, true);
+    assert.equal((await waits).status, 410);
+    assert.deepEqual((await ask({ k: key, v: V, do: 'feed' })).body, { ok: false, off: true });
+    put('expenses', expense('e7', { amountFils: 4_000 }));
+    await later(60_000);
+    await manager({ do: 'on' });
+    await ask({ k: key, v: V, do: 'sub', sub: a.sub });
+    await later(60_000);
+    assert.equal(said().length, 0);
+    assert.equal((await ask({ k: key, v: V, do: 'feed' })).status, 200);
+  });
+
+  it('a new link: the old one is off for good, its phones forgotten', async () => {
+    const old = key;
+    key = (await manager({ do: 'make', again: true })).body.link.key;
+    assert.notEqual(key, old);
+    assert.equal((await ask({ k: old, v: V, do: 'feed' })).status, 410);
+    assert.deepEqual((await manager()).body.copies, []);
+    assert.equal((await ask({ k: key, v: V, do: 'feed' })).status, 200);
+  });
+
+  it('who guesses is not answered; no way in by the devices’ one address', async () => {
+    for (let i = 0; i < 30; i++) await ask({ k: `${'C'.repeat(20)}${String(i).padStart(2, '0')}`, v: V, do: 'feed' }, { 'CF-Connecting-IP': '9.9.9.9' });
+    assert.equal((await ask({ k: key, v: V, do: 'feed' }, { 'CF-Connecting-IP': '9.9.9.9' })).status, 429);
+    assert.equal((await ask({ k: key, v: V, do: 'feed' })).status, 200);
+    assert.equal((await fetch(`${base}/api/via`, { method: 'POST', headers: { 'X-Path': '/api/o' }, body: '{}' })).status, 400);
+  });
+
+  it('the phones by their names', () => {
+    assert.deepEqual(['Mozilla/5.0 (Linux; Android 15)', 'Mozilla/5.0 (Windows NT 10.0)', ''].map(phoneName), ['Android', 'Windows', 'Browser']);
+  });
+
+  it('no internet for half an hour: what waits goes within two minutes of its return, each once — the computer turned off in between too', async () => {
+    const { body } = await ask({ k: key, v: V, do: 'feed' });
+    assert.equal(body.ok, true);
+    await ask({ k: key, v: V, do: 'sub', sub: a.sub });
+    await ask({ k: key, v: V, do: 'set', mode: 'all', lang: 'en' });
+    said();
+    service = 503;
+    put('expenses', expense('w1', { amountFils: 1_100 }));
+    await later(1_000);
+    await later(31_000);
+    for (let n = 0; n < 20; n++) await later(100_000);
+    said();
+    service = 201;
+    put('expenses', expense('w2', { amountFils: 1_200 }));
+    await later(1_000);
+    await later(120_000);
+    assert.deepEqual(said().map((x) => x.notification.title), ['Went out 11.00 AED, cash', 'Went out 12.00 AED, cash']);
+    await later(120_000);
+    assert.equal(said().length, 0);
+  });
+
+  it('off the manager’s list: the phone goes on being told, «Undo» puts it back, opened — it is there again', async () => {
+    const id = (await manager()).body.copies[0].id;
+    assert.equal((await manager({ do: 'drop', id })).body.copies.some((c) => c.id === id), false);
+    put('expenses', expense('h1', { amountFils: 1_300 }));
+    await later(1_000);
+    await later(31_000);
+    assert.equal(said().length, 1);
+    assert.equal((await manager({ do: 'keep', id })).body.copies.some((c) => c.id === id), true);
+    await manager({ do: 'drop', id });
+    await ask({ k: key, v: id, do: 'feed', on: 1 });
+    assert.equal((await manager()).body.copies.some((c) => c.id === id), true);
+  });
+
+  it('the computer off in the evening: the day is told in the morning', async () => {
+    await ask({ k: key, v: V, do: 'set', mode: 'day' });
+    clock = Date.parse('2027-04-02T15:00:00+04:00');
+    put('expenses', expense('m1', { date: '2027-04-02', amountFils: 5_000, createdAt: new Date(clock).toISOString() }));
+    await later(60_000);
+    said();
+    clock = Date.parse('2027-04-03T09:00:00+04:00');
+    owner.tick();
+    await owner.pump();
+    assert.deepEqual(said().map((x) => x.notification.title), ['Yesterday: out 50.00 AED']);
+    owner.tick();
+    await owner.pump();
+    assert.equal(said().length, 0);
+  });
+
+});

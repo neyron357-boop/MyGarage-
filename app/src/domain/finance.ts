@@ -1,5 +1,6 @@
 import { dubaiDate, dubaiTime } from './dates';
 import type { LedgerEntry, LedgerSource } from './ledger';
+import type { CashClosing, CashMovement, CreditPayment, Customer, Expense, Income, IncomeCategory, Order, Payment, Settings } from './types';
 
 /*
  * The money book read the way the owner needs it (v1.96, «Money Tracker — Complete Financial Reporting Redesign»): every
@@ -155,7 +156,63 @@ export interface FinOp {
 
 export const opKey = (source: string, id: string) => `${source}:${id}`;
 
+/* ---------------- What the book was made of ---------------- */
+
+/** When each line of the book was typed, by its key: its time on its day, and a line typed later for an earlier day. */
+export function recordedAtOf(raw: {
+  payments: readonly Pick<Payment, 'id' | 'typedAt' | 'receivedAt'>[];
+  incomes: readonly Pick<Income, 'id' | 'createdAt'>[];
+  expenses: readonly Pick<Expense, 'id' | 'createdAt'>[];
+  creditPayments: readonly Pick<CreditPayment, 'id' | 'paidAt'>[];
+  movements: readonly Pick<CashMovement, 'id' | 'at'>[];
+  closings: readonly Pick<CashClosing, 'id' | 'closedAt'>[];
+}): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const p of raw.payments) out.set(opKey('payment', p.id), p.typedAt ?? p.receivedAt);
+  for (const i of raw.incomes) out.set(opKey('income', i.id), i.createdAt);
+  for (const e of raw.expenses) out.set(opKey('expense', e.id), e.createdAt);
+  for (const c of raw.creditPayments) out.set(opKey('credit', c.id), c.paidAt);
+  for (const m of raw.movements) out.set(opKey('movement', m.id), m.at);
+  for (const c of raw.closings) out.set(opKey('closing', c.id), c.closedAt);
+  return out;
+}
+
+/** The orders closed «paid to the owner»: money he took from a customer himself. */
+export const ownerTookOf = (orders: readonly Pick<Order, 'id' | 'waived' | 'customerId' | 'vehicleId'>[]): OwnerTook[] =>
+  orders.filter((o) => o.waived?.via === 'owner' && o.waived.fils > 0).map((o) => ({ orderId: o.id, at: o.waived!.at, fils: o.waived!.fils, customerId: o.customerId, vehicleId: o.vehicleId }));
+
+/** A customer as the money book names it: a company by its company name. */
+export const customerTitle = (c?: Pick<Customer, 'type' | 'companyName' | 'name'>): string | undefined => (c ? (c.type === 'company' && c.companyName ? c.companyName : c.name) || undefined : undefined);
+
 /* ---------------- The owner ---------------- */
+
+export interface OwnerSetup {
+  name: string;
+  /** Codes of the income categories that are money from the owner (confirmed) — or look like it (not yet). */
+  categories: string[];
+  confirmed: boolean;
+  /** Said by a person — that no category is the owner's included. */
+  decided: boolean;
+}
+
+const plainWords = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+
+/** Who the owner is and which income categories are his money: as confirmed, else what looks like it. */
+export function ownerSetupOf(settings: Pick<Settings, 'owner'>, incomeCats: readonly IncomeCategory[]): OwnerSetup {
+  const o = settings.owner;
+  if (o?.confirmedAt) {
+    const first = incomeCats.find((c) => o.categories?.includes(c.code));
+    return { name: o.name || first?.nameEn || first?.nameRu || '', categories: o.categories ?? [], confirmed: !!o.categories?.length, decided: true };
+  }
+  const named = o?.name ? plainWords(o.name) : '';
+  // The garage's own «Emil» (v0.26) — the owner's money, as the garage writes it; or a category by the owner's name.
+  const looks = incomeCats.filter((c) => c.code === 'emil' || (!!named && (plainWords(c.nameEn) === named || plainWords(c.nameRu) === named)));
+  return { name: o?.name || looks[0]?.nameEn || looks[0]?.nameRu || '', categories: looks.map((c) => c.code), confirmed: false, decided: false };
+}
 
 const letters = (s: string) =>
   s

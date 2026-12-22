@@ -1,13 +1,14 @@
 import { db } from '../db/db';
 import { moneyLogSettled } from '../db/moneyLog';
 import { dubaiDate, nowIso } from '../domain/dates';
-import { canBeFunded, financeOps, isAdvance, opKey, type FinContext, type FinOp, type MoneyTagLike, type OwnerTook, type TxnType } from '../domain/finance';
+import { canBeFunded, customerTitle, financeOps, isAdvance, opKey, ownerSetupOf, ownerTookOf, recordedAtOf, type FinContext, type FinOp, type MoneyTagLike, type OwnerSetup, type TxnType } from '../domain/finance';
 import { advancesOf, financeReport, type Advance, type FinanceReport, type Period } from '../domain/financeReport';
 import type { Customer, Employee, ExpenseCategory, Income, IncomeCategory, MoneyLogRow, MoneyTag, Order, Settings, Vehicle } from '../domain/types';
 import { AppError } from './errors';
 import { addIncome, loadLedgerWith } from './ledger';
 import { proofIndex } from './proofs';
 import { getSettings, saveSettings } from './settings';
+import { inLiveQuery } from './tableCache';
 
 /*
  * The Money Tracker's data (v1.96): the money book read as operations (domain/finance.ts), the person's word on them
@@ -17,14 +18,7 @@ import { getSettings, saveSettings } from './settings';
  * Nothing here changes a money record: the book stays as it was recorded.
  */
 
-export interface OwnerSetup {
-  name: string;
-  /** Codes of the income categories that are money from the owner (confirmed) — or look like it (not yet). */
-  categories: string[];
-  confirmed: boolean;
-  /** Said by a person — that no category is the owner's included. */
-  decided: boolean;
-}
+export { ownerSetupOf, type OwnerSetup };
 
 export interface FinanceLookups {
   expenseCats: Map<string, ExpenseCategory>;
@@ -47,30 +41,11 @@ export interface FinanceData {
   log: MoneyLogRow[];
 }
 
-const words = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
-
-/** Who the owner is and which income categories are his money: as confirmed, else what looks like it. */
-export function ownerSetupOf(settings: Settings, incomeCats: IncomeCategory[]): OwnerSetup {
-  const o = settings.owner;
-  if (o?.confirmedAt) {
-    const first = incomeCats.find((c) => o.categories?.includes(c.code));
-    return { name: o.name || first?.nameEn || first?.nameRu || '', categories: o.categories ?? [], confirmed: !!o.categories?.length, decided: true };
-  }
-  const named = o?.name ? words(o.name) : '';
-  // The garage's own «Emil» (v0.26) — the owner's money, as the garage writes it; or a category by the owner's name.
-  const looks = incomeCats.filter((c) => c.code === 'emil' || (!!named && (words(c.nameEn) === named || words(c.nameRu) === named)));
-  return { name: o?.name || looks[0]?.nameEn || looks[0]?.nameRu || '', categories: looks.map((c) => c.code), confirmed: false, decided: false };
-}
-
-const customerName = (c?: Customer) => (c ? (c.type === 'company' && c.companyName ? c.companyName : c.name) || undefined : undefined);
-
 /** Everything the tracker reads, at once. */
 export async function loadFinance(): Promise<FinanceData> {
-  await moneyLogSettled();
+  // (a live read does not wait: it hears the log itself, and a wait of another kind than the base's own takes the read out of Dexie's
+  // hearing — until v1.109 the open page of the tracker showed nothing of what was changed meanwhile)
+  if (!inLiveQuery()) await moneyLogSettled();
   const [book, settings, expenseCats, incomeCats, vehicles, customers, employees, tags, log] = await Promise.all([
     loadLedgerWith(),
     getSettings(),
@@ -84,13 +59,7 @@ export async function loadFinance(): Promise<FinanceData> {
   ]);
   const { raw } = book;
   const owner = ownerSetupOf(settings, incomeCats);
-  const recordedAt = new Map<string, string>();
-  for (const p of raw.payments) recordedAt.set(opKey('payment', p.id), p.typedAt ?? p.receivedAt);
-  for (const i of raw.incomes) recordedAt.set(opKey('income', i.id), i.createdAt);
-  for (const e of raw.expenses) recordedAt.set(opKey('expense', e.id), e.createdAt);
-  for (const c of raw.creditPayments) recordedAt.set(opKey('credit', c.id), c.paidAt);
-  for (const m of raw.movements) recordedAt.set(opKey('movement', m.id), m.at);
-  for (const c of raw.closings) recordedAt.set(opKey('closing', c.id), c.closedAt);
+  const recordedAt = recordedAtOf(raw);
   const customerBy = new Map(customers.map((c) => [c.id, c]));
   const employeeBy = new Map(employees.map((e) => [e.id, e]));
   const tagBy = new Map(tags.map((t) => [t.id, t]));
@@ -101,14 +70,11 @@ export async function loadFinance(): Promise<FinanceData> {
     tags: tagBy as Map<string, MoneyTagLike>,
     recordedAt,
     receipts,
-    customerName: (id) => customerName(customerBy.get(id)),
+    customerName: (id) => customerTitle(customerBy.get(id)),
     employeeName: (id) => employeeBy.get(id)?.name,
   };
-  const took: OwnerTook[] = raw.orders
-    .filter((o) => o.waived?.via === 'owner' && o.waived.fils > 0)
-    .map((o) => ({ orderId: o.id, at: o.waived!.at, fils: o.waived!.fils, customerId: o.customerId, vehicleId: o.vehicleId }));
   return {
-    ops: financeOps(book.entries, ctx, took),
+    ops: financeOps(book.entries, ctx, ownerTookOf(raw.orders)),
     tags: tagBy,
     owner,
     cashStartFils: book.cashStartFils,

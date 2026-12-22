@@ -1,8 +1,8 @@
 import { daysBetween, dubaiDate } from './dates';
-import { amountDue } from './invoice';
+import { activeInvoice, amountDue } from './invoice';
 import { summarize } from './items';
 import { sellerKey } from './suppliers';
-import type { CreditPayment, Customer, Expense, HistoryInvoice, Income, Invoice, Lender, Order, OrderItem, Payment, Supplier, Vehicle } from './types';
+import type { CreditPayment, Customer, Debt, Expense, HistoryInvoice, Income, Invoice, Lender, Order, OrderItem, Payment, Supplier, Vehicle } from './types';
 
 /*
  * Who owes whom (v0.20).
@@ -88,6 +88,40 @@ export interface DebtJob {
   /** What it came to (its invoice, else the agreed lines) — paid or not (v0.62: a month's «из …»). */
   totalFils?: number;
 }
+
+/** What the debts are read from: the jobs gone, and by job their invoices, payments, lines (only where no invoice counts) and signed debts. */
+export interface DebtSources {
+  orders: readonly Order[];
+  invoices: ReadonlyMap<string, Invoice[]>;
+  payments: ReadonlyMap<string, Payment[]>;
+  items: ReadonlyMap<string, OrderItem[]>;
+  debts: ReadonlyMap<string, Pick<Debt, 'status' | 'dueDate'>[]>;
+}
+
+/** May owe: the car gone; nothing is owed on history carried over or on a job closed without payment. */
+export const mayOwe = (o: Pick<Order, 'stage' | 'imported' | 'waived'>): boolean => (o.stage === 'delivered' || o.stage === 'closed') && !o.imported?.history && !o.waived;
+
+/** The jobs with money due, each with what it owes and since when — without its car and customer (`withPeople`). */
+export function jobsOwing(s: DebtSources): Omit<DebtJob, 'customer' | 'vehicle'>[] {
+  return s.orders.filter(mayOwe).flatMap((order) => {
+    const inv = s.invoices.get(order.id) ?? [];
+    const items = s.items.get(order.id) ?? [];
+    const dueFils = orderDue(order, items, inv, s.payments.get(order.id) ?? []);
+    if (!isCustomerDebt(order, dueFils)) return [];
+    const signed = (s.debts.get(order.id) ?? []).filter((d) => d.status === 'open').sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
+    const active = activeInvoice(inv);
+    const totalFils = active ? active.totalFils : summarize(items).approvedGross;
+    return [{ order, dueFils, totalFils, since: active?.issuedAt ?? order.deliveredAt ?? order.closedAt ?? order.createdAt, workedAt: order.arrivedAt ?? order.createdAt, ...(active ? { invoicedAt: active.issuedAt } : {}), dueDate: signed?.dueDate }];
+  });
+}
+
+/** With their customers and cars (one whose customer or car is gone is no debt to show). */
+export const withPeople = (found: Omit<DebtJob, 'customer' | 'vehicle'>[], customers: ReadonlyMap<string, Customer>, vehicles: ReadonlyMap<string, Vehicle>): DebtJob[] =>
+  found.flatMap((f) => {
+    const customer = customers.get(f.order.customerId);
+    const vehicle = vehicles.get(f.order.vehicleId);
+    return customer && vehicle ? [{ ...f, customer, vehicle }] : [];
+  });
 
 /** An invoice from before the app that the customer still owes (v0.47) — in full, or what «debt payments» left of it. */
 export interface HistoryDue {

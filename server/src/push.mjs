@@ -316,10 +316,11 @@ export function createPush({ store, log = () => {}, contact = 'https://neyron357
     return true;
   }
 
-  /** One message to one device. `gone` — the phone no longer has this subscription (the app removed, permission taken back). */
-  async function sendTo(deviceId, message, { ttl = 3600, topic } = {}) {
-    const sub = subs()[deviceId]?.subscription;
-    if (!sub) return { ok: false, status: 0, gone: false };
+  /**
+   * One message to one subscription, whoever's it is (v1.109: the owner's phones too — owner.mjs). `gone` — the phone no longer
+   * has it (the app removed, permission taken back).
+   */
+  async function deliver(sub, message, { ttl = 3600, topic } = {}) {
     const body = encrypt(JSON.stringify(message), sub);
     const headers = {
       Authorization: vapidAuth(sub.endpoint, vapid(), contact, Math.floor(now() / 1000)),
@@ -337,10 +338,17 @@ export function createPush({ store, log = () => {}, contact = 'https://neyron357
       return { ok: false, status: 0, gone: false, error: String(e?.message ?? e) };
     }
     const gone = res.status === 404 || res.status === 410;
-    if (gone) unsubscribe(deviceId);
     let error = '';
     if (!res.ok) error = (await res.text().catch(() => '')).slice(0, 200);
     return { ok: res.ok, status: res.status, gone, error };
+  }
+  /** One message to one paired device. */
+  async function sendTo(deviceId, message, opts) {
+    const sub = subs()[deviceId]?.subscription;
+    if (!sub) return { ok: false, status: 0, gone: false };
+    const r = await deliver(sub, message, opts);
+    if (r.gone) unsubscribe(deviceId);
+    return r;
   }
 
   /** A message to every subscribed device that is still paired (but `except`). True — at least one took it. */
@@ -441,6 +449,7 @@ export function createPush({ store, log = () => {}, contact = 'https://neyron357
   let timer = null;
   return {
     news,
+    deliver,
     publicKey: () => vapid().publicKey,
     subscribed: (deviceId) => !!subs()[deviceId],
     subscribe,

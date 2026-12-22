@@ -23,6 +23,8 @@ import { createMyReply } from './myReply.mjs';
  *   POST /api/sync/replace {keys, counters} — the main device's data becomes the garage's (what it lacks is deleted)
  *   POST /api/sync/numbers               — job numbers kept for this device, for jobs made without the server (v0.84.2)
  *   POST /api/forget                     — this device leaves (its key no longer works)
+ *   POST /api/o {k, v, do}               — the owner's money app (v1.109, owner.mjs): open to who has the link's key, in the body
+ *   GET/POST /api/owner {do}             — his link, as the manager sees it: made, turned off, the phones it is on
  *   POST /api/claim {key, max?, lease?} — the first device to ask takes a piece of work (v0.98: a request made a job once)
  *   POST /api/claim/release {key, tried?} — its AI did not answer: the work let go for any device's next pass (v1.86)
  *   GET  /api/ai/status, POST /api/ai/vin {vin}, /api/ai/part-name {name, make, model, year}, /api/ai/detail {detail, part, make, model, year},
@@ -161,7 +163,7 @@ export function viaPath(header) {
   const p = String(header || '');
   if (p.length > 4096 || !/^\/api\/[A-Za-z0-9/_.~%-]*(\?[\x21-\x7e]*)?$/.test(p)) return null;
   const pathname = p.split('?')[0];
-  if (pathname === VIA || pathname.startsWith('/api/c/') || pathname.includes('..')) return null;
+  if (pathname === VIA || pathname.startsWith('/api/c/') || pathname === '/api/o' || pathname.includes('..')) return null;
   return p;
 }
 
@@ -204,7 +206,7 @@ export function createPairing() {
   };
 }
 
-export function createApi({ store, config, pairing, log, onSeen, events, cards, relay, ai, push, wa, clientPages }) {
+export function createApi({ store, config, pairing, log, onSeen, events, cards, relay, ai, push, wa, clientPages, owner }) {
   // v1.60 («Ответ как я»): the reply the manager would send, written in his manner (myReply.mjs) — read, asked, never sent here.
   // The garage's LAUNCH scanner (v1.102, scanner.mjs): its diagnostics, written as records every device syncs.
   const scanner = createScanner({ store, log, events });
@@ -284,6 +286,34 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       const status = e.status || 500;
       if (status >= 500 && status !== 503) log(`error ${req.method} ${url.pathname.replace(/\/c\/[^/]+/, '/c/…')}: ${e.stack || e.message}`);
       if (!res.headersSent) send(res, status, e.body ?? { ok: false, error: e.message }, open);
+      else res.destroy();
+    }
+  }
+
+  /**
+   * The owner's app (v1.109, owner.mjs): one address, everything in the question's body — the link's key is never in an address (they
+   * are written down on the way), and a question sent as plain text needs no leave of the browser first (CORS): one round trip less.
+   */
+  async function ownerRoute(req, res) {
+    const open = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '7200' };
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, open);
+      return res.end();
+    }
+    for (const [k, v] of Object.entries(open)) res.setHeader(k, v);
+    const left = new AbortController();
+    res.on('close', () => left.abort());
+    try {
+      if (req.method !== 'POST') throw httpError(404, 'not found');
+      const who = String(req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0] || req.socket.remoteAddress || '').trim();
+      const r = await owner.ask(await readJson(req, 64 * 1024), { who, agent: String(req.headers['user-agent'] || ''), signal: left.signal });
+      if (left.signal.aborted) return res.destroy();
+      if (r.file) return await sendFile(req, res, r.file);
+      return send(res, 200, r, open);
+    } catch (e) {
+      const status = e.status || 500;
+      if (status >= 500) log(`error owner: ${e.stack || e.message}`);
+      if (!res.headersSent && !left.signal.aborted) send(res, status, e.body ?? { ok: false, error: status >= 500 ? 'error' : e.message }, open);
       else res.destroy();
     }
   }
@@ -473,6 +503,8 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       : {};
     // A customer's page of their car (v1.46, client.mjs): open to any page that has the link's id — the id is the permission.
     if (clientPages && req.url.startsWith('/api/c/')) return pageRoute(req, res);
+    // The owner's app (v1.109, owner.mjs): the same, by the owner's link.
+    if (owner && req.url.split('?')[0] === '/api/o') return ownerRoute(req, res);
     if (req.method === 'OPTIONS') {
       // The app on this same computer asks it straight (v0.42.3, Chrome's Private / Local Network Access).
       const near = allowed && req.headers['access-control-request-private-network'] ? { 'Access-Control-Allow-Private-Network': 'true' } : {};
@@ -569,6 +601,11 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
         if (res.headersSent || res.writableEnded) return;
       }
       // A customer's page of their car (v1.46, client.mjs): the link secret, a page left or turned off.
+      // The owner's link (v1.109, owner.mjs), as the manager sees it: made, sent, turned off; his phones.
+      if (owner && url.pathname === '/api/owner') {
+        if (req.method === 'GET') return send(res, 200, owner.state());
+        if (req.method === 'POST') return send(res, 200, owner.manage(await readJson(req, 4096)));
+      }
       if (clientPages && parts[0] === 'api' && parts[1] === 'client' && parts.length === 3) {
         if (req.method === 'GET' && parts[2] === 'info') return send(res, 200, { ok: true, g: clientPages.secret(), c: clientPages.code() });
         if (req.method === 'POST' && parts[2] === 'page') return send(res, 200, clientPages.put(await readJson(req, 3 * 1024 * 1024)));
