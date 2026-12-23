@@ -52,6 +52,31 @@ describe('lineChangeOf', () => {
   });
 });
 
+describe('v1.110: the time promised and the customer’s words (the calm-decisions audit, D4, D5)', () => {
+  const due = (id: string, at: string, from: string | null, to: string | null) => ev(id, at, 'updated', { fields: ['promisedReadyAt'], moved: { promisedReadyAt: [from, to] } });
+  const A = '2026-12-05T13:00:00.000Z';
+  const B = '2026-12-07T08:00:00.000Z';
+  const fields = (events: OrderEvent[]) => buildHistory(input({ events })).filter((e) => e.what === 'field');
+
+  it('from when to when; taps in a row — from the first to the last; put back — nothing said', () => {
+    expect(fields([due('e1', '09:00', A, B)])).toMatchObject([{ word: 'due', from: A, to: B }]);
+    expect(fields([due('e1', '09:00', null, A), due('e2', '09:03', A, B)])).toEqual([expect.objectContaining({ to: B })]);
+    expect(fields([due('e1', '09:00', null, A), due('e2', '09:03', A, B)])[0].from).toBeUndefined();
+    expect(fields([due('e1', '09:00', A, B), due('e2', '09:01', B, A)])).toEqual([]);
+    // an hour apart — two changes; an old entry says only that it changed
+    expect(fields([due('e1', '09:00', null, A), due('e2', '10:00', A, B)]).length).toBe(2);
+    expect(fields([ev('e1', '09:00', 'updated', { fields: ['promisedReadyAt'] })])).toMatchObject([{ word: 'due' }]);
+  });
+
+  it('his words with his answer, without the service words round them', () => {
+    const d = (note?: string) => ({ id: 'd', versionId: 'v', itemId: 'i1', orderId: 'o1', decision: 'approve', via: 'messenger', decidedAt: '2026-12-01T08:00:00.000Z', note }) as ItemDecision;
+    const said = (note?: string) => buildHistory(input({ items: [item()], decisions: [d(note)] })).find((e) => e.what === 'agreed')?.said;
+    expect(said('WhatsApp 12:40: «ok, go ahead»')).toBe('ok, go ahead');
+    expect(said('WhatsApp 12:40: «да, делайте» (voice)')).toBe('да, делайте');
+    expect(said()).toBeUndefined();
+  });
+});
+
 describe('buildHistory', () => {
   it('an old job with no journal starts at its own record', () => {
     expect(buildHistory(input({})).map((e) => e.what)).toEqual(['created']);

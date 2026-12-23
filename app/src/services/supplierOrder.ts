@@ -53,7 +53,16 @@ async function orderNumber(order: Order, supplier: Supplier, msgs: Set<string>):
   return waDigits(s.whatsapp) || waDigits(s.phone);
 }
 
-export async function orderFromSupplier(orderId: string, supplierId: string, picks: BuyPick[], collect: Collect & { expectedAt?: string }): Promise<{ queued: number }> {
+/** An order this device cannot send itself — no garage's WhatsApp (v1.110): its words for the chat by a link, what it means kept by `keepLinkBuy`. */
+export interface LinkBuy {
+  supplierId: string;
+  name: string;
+  phone: string;
+  text: string;
+  item: OutItem;
+}
+
+export async function orderFromSupplier(orderId: string, supplierId: string, picks: BuyPick[], collect: Collect & { expectedAt?: string }): Promise<{ queued: number; link?: LinkBuy }> {
   const [order, supplier] = await Promise.all([db.orders.get(orderId), db.suppliers.get(supplierId)]);
   if (!order || !supplier) throw new AppError('err.notFound');
   const vehicle = await db.vehicles.get(order.vehicleId);
@@ -79,9 +88,25 @@ export async function orderFromSupplier(orderId: string, supplierId: string, pic
   const buy: BuyNote = { orderId, supplierId, lines: items.map((i) => ({ itemId: i.id, costFils: costOf(i) })), expectedAt: collect.expectedAt };
   const item: OutItem = { key: `buy:${orderId}:${supplierId}:${uid().slice(0, 8)}`, phone, title: `#${order.number} · ${supplier.name}`, parts: [{ text }], buy };
   const [r] = await queueWa([item]);
+  // Nothing to send it by (v1.110, the calm-decisions audit, Н4: the sheet closed as if it went): its chat is opened by hand.
+  if (r?.state === 'none') return { queued: 0, link: { supplierId, name: supplier.name, phone, text, item } };
   // Handed over already (no review on this device): kept now.
   if (r && r.state !== 'confirm') await holdMarks([item], [r]);
   return { queued: items.length };
+}
+
+/** The chat opened by hand with the order in it (as a request by a link — services/waAsk.ts): its lines «заказано»; as they were — for «Отменить». */
+export async function keepLinkBuy(link: LinkBuy): Promise<OrderItem[]> {
+  const were = (await db.items.bulkGet(link.item.buy!.lines.map((l) => l.itemId))).filter((i): i is OrderItem => !!i);
+  await keepSentBuys([link.item]);
+  return were;
+}
+/** «Отменить»: not ordered after all — those still as the order put them. */
+export async function undoLinkBuy(were: OrderItem[]): Promise<void> {
+  for (const w of were) {
+    if ((await db.items.get(w.id))?.procurementStatus !== 'ordered' || w.procurementStatus === 'ordered') continue;
+    await db.items.update(w.id, { procurementStatus: w.procurementStatus, supplierId: w.supplierId, costPriceFils: w.costPriceFils, expectedAt: w.expectedAt, orderedAt: w.orderedAt });
+  }
 }
 
 /** The orders among what really went: their lines «заказано» at that supplier, at the price taken, expected then. */

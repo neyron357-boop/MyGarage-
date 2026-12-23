@@ -662,7 +662,7 @@ async function answer(
   const v = await db.vehicles.get(order.vehicleId);
   const focus = focusIndexes(th, x.ask.items);
   // v1.94: and what the chat says around it — their «no» right after the request, the kind our question asked, our own words
-  let parsed: ParsedReply & { ai?: true } = parseReply(m.text, lines, { make: v?.make, focus, direct: th?.direct, kind: th?.kind, sent: x.ask.text });
+  let parsed: ParsedReply & { ai?: true } = parseReply(m.text, lines, { make: v?.make, car, focus, direct: th?.direct, kind: th?.kind, sent: x.ask.text });
   // A list longer than this request: another request's answer.
   if (parsed.other) return undefined;
   // v1.94: a kind alone is about the lines the talk was about («Ball joint original ?» — «ORIGINAL»)
@@ -677,7 +677,7 @@ async function answer(
   // The app's own rules placed nothing and there are digits in it (v0.86): the AI reads it — with the talk before it.
   // v1.94: only digits that may be a price (not a time, a phone, «1 inner», bank details — read in the garage's chats 18/12:
   // 79 such questions in three weeks, a third of them about nothing)
-  if (!parsed.lines.length && !o.heard && saysPrice(m.text)) parsed = (await aiRead(m, lines, car, focus, o.context)) ?? parsed;
+  if (!parsed.lines.length && !o.heard && saysPrice(m.text, lines, { make: v?.make, car, sent: x.ask.text })) parsed = (await aiRead(m, lines, car, focus, o.context)) ?? parsed;
   // Asked by hand: kept on the job only for an answer that gives something.
   if (!stored && !parsed.lines.length) return undefined;
   // v1.81: the chats are read a few at once — what goes onto the jobs, one at a time (two suppliers answering the same job at the
@@ -805,11 +805,16 @@ async function applyReply(orderId: string, askId: string, m: Said, parsed: Parse
       // v1.72.1: what his newer answer said of a kind stays — an older message read late does not bring his old price back.
       const newer = (kind: PartOffer['kind']) => offers.some((o) => o.supplierId === ask.supplierId && !!o.msg && o.msg !== m.id && (said.get(o.msg) ?? 0) > m.t && o.kind === kind);
       const keep = line.offers.filter((o) => !newer(o.kind));
-      const fresh = keep.map((o) => offerOf(o, { msg: m.id, supplierId: ask.supplierId, n: `wa:${short}:${n}:${line.offers.indexOf(o)}`, vat: s.ask.vat, vatBp: item.vatRateBp || settings.vatRateBp, ai }));
+      // v1.110 (the calm-decisions audit, A20): «only left» after his price — that price stays, his words go to its note
+      const words = keep.length && keep.every((o) => !o.na && !o.pending && o.unitFils === undefined) ? keep[0].note : undefined;
+      const hisPrice = (o: PartOffer) => o.supplierId === ask.supplierId && !!o.msg && !o.na && o.costFils !== undefined && (said.get(o.msg) ?? 0) <= m.t;
+      const onPrice = !!words && offers.some(hisPrice);
+      if (onPrice) offers = offers.map((o) => (hisPrice(o) && !o.note?.includes(words) ? { ...o, note: [o.note, words].filter(Boolean).join(' · ') } : o));
+      const fresh = (onPrice ? [] : keep).map((o) => offerOf(o, { msg: m.id, supplierId: ask.supplierId, n: `wa:${short}:${n}:${line.offers.indexOf(o)}`, vat: s.ask.vat, vatBp: item.vatRateBp || settings.vatRateBp, ai }));
       const older = (o: PartOffer) => o.supplierId === ask.supplierId && !!o.msg && o.msg !== m.id && (said.get(o.msg) ?? 0) <= m.t && fresh.some((f) => f.kind === o.kind);
       offers = offers.filter((o) => o.msg !== m.id && !older(o));
       offers.push(...fresh);
-      if (keep.some((o) => !o.na && !o.pending)) priced++;
+      if (keep.some((o) => !o.na && !o.pending && o.unitFils !== undefined)) priced++;
     }
     if (JSON.stringify(offers) === before) continue;
     placed++;

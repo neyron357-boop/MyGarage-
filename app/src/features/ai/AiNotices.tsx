@@ -1,15 +1,17 @@
 import { notifications } from '@mantine/notifications';
 import { IconCar } from '@tabler/icons-react';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { paintOf } from '../../domain/carColor';
 import { dayShort, dubaiDate, whenParts } from '../../domain/dates';
 import { formatAed } from '../../domain/money';
 import { UNDO_MS } from '../../ui/components';
-import { useLang } from '../../ui/hooks';
+import { useAction, useLang } from '../../ui/hooks';
+import { SheetFor } from '../../ui/lazy';
 import { onAiDown, onAiNotice, type AiNotice } from '../../services/ai';
 import { openRoute } from '../../ui/openRoute';
 import { chime } from '../../ui/sound';
+import { DeleteJobModal } from '../orders/DeleteJob';
 import { AiMark } from './Ai';
 
 /**
@@ -21,6 +23,9 @@ import { AiMark } from './Ai';
 export function AiNotices() {
   const { t } = useTranslation();
   const lang = useLang();
+  const { run } = useAction();
+  // v1.110 (Н1): «Отменить» of a job made by the AI that holds money, documents or somebody's work — the job's own «Удалить» asks.
+  const [asked, setAsked] = useState<{ id: string; number: number } | null>(null);
   const day = (date: string) => {
     const d = dayShort(`${date}T12:00:00+04:00`, `${dubaiDate()}T12:00:00+04:00`);
     return d.word ? t(`common.${d.word}`) : d.text;
@@ -59,8 +64,8 @@ export function AiNotices() {
           ) : null;
         } else if (n.kind === 'request') {
           // A customer's request in WhatsApp made a job of «Заявки» (v0.90, #69): a tap — the job. v1.30: a booking — «Запись»,
-          // and when the car comes. v1.78: made of a photo the manager picked (note #54).
-          title = n.manual ? t('ai.photoJobTitle') : n.booked ? t('ai.bookingTitle') : t('ai.requestTitle');
+          // and when the car comes. v1.78: made of a photo the manager picked (note #54). v1.110: added to the car's open job — said so.
+          title = n.merged && !n.booked ? t('ai.requestMerged') : n.manual ? t('ai.photoJobTitle') : n.booked ? t('ai.bookingTitle') : t('ai.requestTitle');
           const when = n.booked ? whenParts(n.booked, lang) : undefined;
           body = (
             <button type="button" className="ai-toast-main ai-toast-link" data-ai-request={n.orderId} onClick={() => (openRoute(`/orders/${n.orderId}`), notifications.hide(id))}>
@@ -187,8 +192,13 @@ export function AiNotices() {
                   type="button"
                   className="ai-undo mantine-UnstyledButton-root"
                   onClick={() => {
-                    void undo();
                     notifications.hide(id);
+                    // v1.110: a failure is said, and what stayed (it was swallowed)
+                    void run(async () => {
+                      const left = await undo();
+                      if (left && 'stayed' in left) notifications.show({ color: 'orange', message: t('ai.undoStayed', { n: left.stayed }) });
+                      if (left && 'ask' in left) setAsked(left.ask);
+                    });
                   }}
                 >
                   {t('common.undo')}
@@ -198,7 +208,7 @@ export function AiNotices() {
           ),
         });
       }),
-    [t, lang],
+    [t, lang, run],
   );
   // v1.48 (audit У4): the AI silent for a cause a person can put right (the key, Gemini's limit) — said once a day, plainly: no
   // AI mark, no sound, nothing to undo.
@@ -222,5 +232,21 @@ export function AiNotices() {
       ),
     [t],
   );
-  return null;
+  return (
+    <SheetFor value={asked}>
+      {(order, o) => (
+        <DeleteJobModal
+          order={order}
+          opened={o}
+          onClose={() => setAsked(null)}
+          // Its own screen open — away from it first (it must not show an empty page), as the job's «Удалить» does.
+          beforeDelete={async () => {
+            if (!window.location.hash.includes(`/orders/${order.id}`)) return;
+            openRoute('/');
+            await new Promise((r) => setTimeout(r, 520));
+          }}
+        />
+      )}
+    </SheetFor>
+  );
 }

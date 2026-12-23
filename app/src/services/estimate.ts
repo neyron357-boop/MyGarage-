@@ -343,6 +343,8 @@ export interface SendOptions {
   kind?: VersionKind;
   /** v1.52: written by «Готово» for lines never told — no quote went anywhere (`EstimateVersion.atInvoice`). */
   atInvoice?: true;
+  /** v1.110: only these drafts (and the discount) — the lines the customer saw and agreed to; the others stay drafts. */
+  only?: string[];
 }
 
 /**
@@ -356,7 +358,7 @@ async function buildVersion(orderId: string, opts: SendOptions, lines?: OrderIte
   // In the job's order (moved by hand, then as added): the quotation and the message list them as the job screen does.
   // (Not the unconfirmed ones — v0.88: they stay on the job, out of the quote.)
   const all = (await db.items.where('orderId').equals(orderId).sortBy('createdAt')).sort(byPosition);
-  const drafts = lines ?? all.filter(isToSend);
+  const drafts = lines ?? all.filter((i) => isToSend(i) && (!opts.only || i.kind === 'discount' || opts.only.includes(i.id)));
   if (drafts.length === 0) throw new AppError('err.nothingToSend');
   // v1.51: the whole job in it — the lines agreed, done or waiting from before beside the ones going now, and the total of them all.
   const whole = wholeLines(all, drafts);

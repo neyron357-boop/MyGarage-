@@ -6,7 +6,8 @@ import { waAutoOf } from '../domain/waAuto';
 import type { Order } from '../domain/types';
 import { getSettings } from './settings';
 import { lineName } from '../domain/items';
-import { aiVoiceText, askAi, notifyAi } from './ai';
+import { aiVoiceText, askAi, notifyAi, type UndoLeft } from './ai';
+import { madeJob, mergedPut, putAnything, undoMade, undoMerged, type MergedPut } from './aiJobUndo';
 import { claimWork, LEASE_MS, releaseClaim } from './claim';
 import { keyedLanes } from './lanes';
 import { oneAtATime } from './serial';
@@ -17,7 +18,7 @@ import { requestNews } from './newsWatch';
 import { findVehicleByPlate, findVehiclesByVin, updateCustomer } from './customers';
 import { addItem, ensureLabourLine } from './estimate';
 import { setBoardStatus } from './flow';
-import { checkIn, deleteJob, updateOrder } from './orders';
+import { checkIn, updateOrder } from './orders';
 import { addLineGroup, copyToGroup, moveToGroup, renameLineGroup } from './lineGroups';
 import { FIRST_GROUP, notDraft } from '../domain/lineGroups';
 import { ensureChats, fetchChatMessages, loadChatRoles, loadPeople, onWaEvent, waFileBlob, waReady, waStore } from './whatsapp';
@@ -181,7 +182,8 @@ export function makeRequestJob(plan: RequestPlan, chat: Pick<WaChat, 'id' | 'nam
   return oneAtATime('wa-request', () => makeJob(plan, chat, forwarded, complaint, lastMsg, card, opts));
 }
 
-type RequestJob = { orderId: string; number: number; merged?: boolean; added: number; booked?: boolean };
+/** `put` (v1.110) — anything to take back; `undo` — «Отменить» of its card (services/aiJobUndo.ts). */
+type RequestJob = { orderId: string; number: number; merged?: boolean; added: number; booked?: boolean; put: boolean; undo: () => Promise<UndoLeft | void> };
 
 async function makeJob(plan: RequestPlan, chat: Pick<WaChat, 'id' | 'name' | 'phone'>, forwarded: boolean, complaint: string, lastMsg: string, card: Blob | Blob[] | undefined, opts: RequestJobOptions): Promise<RequestJob | undefined> {
   const cards = Array.isArray(card) ? card : card ? [card] : [];
@@ -213,24 +215,31 @@ async function makeJob(plan: RequestPlan, chat: Pick<WaChat, 'id' | 'name' | 'ph
   const owner = plan.ownerFromCard && company ? '' : plan.owner;
   if (current) {
     // (v1.108: not the manager's draft — asked for now, a line goes onto the job)
-    const have = new Set(notDraft(current, await db.items.where('orderId').equals(current.id).toArray()).flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x).map((x) => lineName(x).toUpperCase())));
-    let added = 0;
+    const before = await db.items.where('orderId').equals(current.id).toArray();
+    // v1.110 (the calm-decisions audit, D1): what this request puts, for «Отменить» — that alone, never the job
+    const put: Omit<MergedPut, 'lines' | 'brought'> = { orderId: current.id, before, notes: [], from: { was: current.fromChat, to: { chat: chat.id, msg: lastMsg } } };
+    const have = new Set(notDraft(current, before).flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x).map((x) => lineName(x).toUpperCase())));
+    const added: string[] = [];
     for (const l of plan.lines) {
       if (have.has(lineName(l.titleEn).toUpperCase())) continue;
-      await addItem(current.id, { kind: l.kind, block: 'A', qty: 1, titleEn: l.titleEn });
-      added++;
+      added.push((await addItem(current.id, { kind: l.kind, block: 'A', qty: 1, titleEn: l.titleEn })).id);
     }
-    if (added) await ensureLabourLine(current.id);
+    if (added.length) await ensureLabourLine(current.id);
     // The new words: the complaint when it had none, else a note of the job (the manager reads what was said).
     if (complaint) {
-      if (!current.complaint?.trim()) await db.orders.update(current.id, { complaint });
-      else if (!said) await addNote(current.id, { text: `WhatsApp: ${complaint}` });
+      if (!current.complaint?.trim()) {
+        await db.orders.update(current.id, { complaint });
+        put.complaint = { was: current.complaint, to: complaint };
+      } else if (!said) put.notes.push(await addNote(current.id, { text: `WhatsApp: ${complaint}` }));
     }
-    if (said) await addNote(current.id, { text: `WhatsApp: ${said}` });
+    if (said) put.notes.push(await addNote(current.id, { text: `WhatsApp: ${said}` }));
     await db.orders.update(current.id, { fromChat: { chat: chat.id, msg: lastMsg } });
     if (plan.ownerFromCard && owner) {
       const c = await db.customers.get(current.customerId);
-      if (c && !c.name.trim() && c.type !== 'company' && !c.companyName?.trim()) await updateCustomer(c.id, { name: owner });
+      if (c && !c.name.trim() && c.type !== 'company' && !c.companyName?.trim()) {
+        await updateCustomer(c.id, { name: owner });
+        put.name = { customerId: c.id, was: c.name, to: (await db.customers.get(c.id))?.name ?? owner };
+      }
     }
     await keepCards(current.vehicleId, cards);
     await keepVinPhoto(current.vehicleId, vinPics);
@@ -239,9 +248,11 @@ async function makeJob(plan: RequestPlan, chat: Pick<WaChat, 'id' | 'name' | 'ph
     if (plan.bookedFor && current.stage === 'booked' && !current.arrivedAt && current.bookedFor !== plan.bookedFor) {
       await updateOrder(current.id, { bookedFor: plan.bookedFor });
       if (current.boardTab === 'request') await setBoardStatus([current.id], null);
+      put.booking = { was: current.bookedFor, to: plan.bookedFor, tab: current.boardTab };
       booked = true;
     }
-    return { orderId: current.id, number: current.number, merged: true, added, ...(booked ? { booked } : {}) };
+    const whole = await mergedPut(put, added);
+    return { orderId: current.id, number: current.number, merged: true, added: added.length, ...(booked ? { booked } : {}), put: putAnything(whole), undo: () => undoMerged(whole) };
   }
   const person = whoOf({ phone: chat.phone, group: false }, people);
   // A forwarded request: the chat's person passed it on — the car's owner is whom it names: v1.55 — by the phone written (the
@@ -283,7 +294,9 @@ async function makeJob(plan: RequestPlan, chat: Pick<WaChat, 'id' | 'name' | 'ph
   }
   await keepCards(order.vehicleId, cards);
   await keepVinPhoto(order.vehicleId, vinPics);
-  return { orderId: order.id, number: order.number, added: plan.lines.length, ...(plan.bookedFor ? { booked: true } : {}) };
+  // v1.110 (the calm-decisions audit, Н1): «Отменить» takes the job whole only while it is as it was made
+  const whole = await madeJob(order.id);
+  return { orderId: order.id, number: order.number, added: plan.lines.length, ...(plan.bookedFor ? { booked: true } : {}), put: true, undo: () => undoMade(whole) };
 }
 
 /**
@@ -475,7 +488,8 @@ async function lookAtRun(chat: WaChat, work: boolean, boss: boolean, all: WaMess
       number: made.number,
       car,
       ...(made.booked && plan.bookedFor ? { booked: plan.bookedFor } : {}),
-      undo: async () => void (await deleteJob(made.orderId, { withRecords: true })),
+      ...(made.merged ? { merged: true } : {}),
+      undo: made.undo,
     });
   }
   // (the conversation up to here made a job: its messages are not looked at again as pieces of the next request)
@@ -562,8 +576,8 @@ export async function jobFromPhoto(chatId: string, msgId: string): Promise<Photo
     const made = await makeRequestJob(plan, chat, relay, complaint, k ? `${key}#${k + 1}` : key, cards, { said: plans.length === 1 ? words : '', plateless: true, vinPics });
     if (!made) continue;
     const car = [plan.make, plan.model, plan.year].filter(Boolean).join(' ');
-    // (a new job — the AI's card with «Отменить»; the car's open job taken — it opens, nothing to undo)
-    if (!made.merged) notifyAi({ kind: 'request', manual: true, orderId: made.orderId, number: made.number, car, undo: async () => void (await deleteJob(made.orderId, { withRecords: true })) });
+    // (the AI's card with «Отменить»; v1.110: the car's open job too — when something was put on it: that alone goes back)
+    if (made.put) notifyAi({ kind: 'request', manual: true, orderId: made.orderId, number: made.number, car, ...(made.merged ? { merged: true } : {}), undo: made.undo });
     first ??= { orderId: made.orderId, number: made.number, ...(made.merged ? { merged: true } : {}) };
   }
   return first ?? { none: 'car' };

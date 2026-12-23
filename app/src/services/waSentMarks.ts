@@ -13,7 +13,7 @@ import { onOutboxFaces, type OutboxFace } from './whatsapp';
  */
 
 export interface HeldMark {
-  item: Pick<OutItem, 'key' | 'note' | 'ask' | 'buy' | 'today' | 'boss' | 'title' | 'chat' | 'phone' | 'parts'>;
+  item: Pick<OutItem, 'key' | 'note' | 'ask' | 'buy' | 'today' | 'boss' | 'title' | 'chat' | 'phone' | 'parts' | 'after'>;
   at: number;
   /** The server could not send it: why. */
   failed?: string;
@@ -45,6 +45,9 @@ function keep() {
 // (A supplier's request is kept at hand-over — its failure read by `askedOnJob`, the queue's steps need it at once.)
 const means = (it: OutItem) => !!(it.note || it.buy || it.today || it.boss);
 
+/** Handed over and not said «sent» yet — what waits for the server's word (v1.110: an expense's, services/waAuto.ts). */
+export const heldMarks = (): readonly HeldMark[] => list;
+
 /** What writes the marks of a message gone (services/waAuto.ts gives it — no import cycle). */
 export function setMarkWriter(w: Writer) {
   writer = w;
@@ -56,7 +59,7 @@ export async function holdMarks(items: OutItem[], states: { key: string; state: 
   if (!keep1.length) return;
   const at = Date.now();
   const byKey = new Set(keep1.map((i) => i.key));
-  list = [...list.filter((m) => !byKey.has(m.item.key)), ...keep1.map((i) => ({ item: { key: i.key, note: i.note, ask: i.ask, buy: i.buy, today: i.today, boss: i.boss, title: i.title, chat: i.chat, phone: i.phone, parts: i.parts.filter((p) => p.text || p.caption).map((p) => ({ text: p.text, caption: p.caption })) }, at }))];
+  list = [...list.filter((m) => !byKey.has(m.item.key)), ...keep1.map((i) => ({ item: { key: i.key, note: i.note, ask: i.ask, buy: i.buy, today: i.today, boss: i.boss, title: i.title, chat: i.chat, phone: i.phone, ...(i.after ? { after: i.after } : {}), parts: i.parts.filter((p) => p.text || p.caption).map((p) => ({ text: p.text, caption: p.caption })) }, at }))];
   keep();
   await settleMarks(states.map((s) => ({ key: s.key, state: s.state as OutboxFace['state'] })));
 }

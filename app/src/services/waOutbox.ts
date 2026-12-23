@@ -53,7 +53,7 @@ export interface OutItem {
   /** An order to a supplier (audit 27/11): its lines «заказано» once it really went (`keepSentBuys`), never sent to the server. */
   buy?: { orderId: string; supplierId: string; lines: { itemId: string; costFils?: number }[]; expectedAt?: string };
   /** v1.18.7 (Е10): an expense to the boss — `Expense.toBoss` once it went, never sent to the server. */
-  boss?: { expenseId: string; orderId?: string };
+  boss?: { expenseId: string; orderId?: string; fils?: number; said?: string };
   /** A customer's message of «Сегодня» (audit 27/11): the thing leaves the list once it really went (`keepSentToday`), never sent to the server. */
   today?: TodaySend;
   chat?: string;

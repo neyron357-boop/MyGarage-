@@ -42,7 +42,7 @@ import {
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { dubaiTime, formatDate } from '../../domain/dates';
+import { dubaiTime, formatDate, formatDateTime, weekdayShort } from '../../domain/dates';
 import type { HistoryEntry, HistoryWhat, LineChange } from '../../domain/jobHistory';
 import { formatAed } from '../../domain/money';
 import type { Lang } from '../../domain/types';
@@ -62,6 +62,7 @@ const ICON: Record<HistoryWhat, Icon> = {
   changed: IconPencil,
   repriced: IconTag,
   revised: IconPencil,
+  answerUndone: IconArrowBackUp,
   done: IconCheck,
   undone: IconX,
   unconfirmed: IconArchive,
@@ -168,6 +169,8 @@ export function historyWords(e: HistoryEntry, t: TFunction, lang: Lang, supplier
       return { main: names, more: e.change ? changeWords(e.change, t, lang, suppliers).join(' · ') : undefined };
     case 'repriced':
       return { main: t('jobHistory.repriced', { name: names }), more: typeof e.from === 'number' && typeof e.to === 'number' ? `${aed(e.from)} → ${aed(e.to)}` : undefined };
+    case 'answerUndone':
+      return { main: t('jobHistory.answerUndone') };
     case 'revised':
       return { main: t('jobHistory.revised', { names }) };
     case 'done':
@@ -251,8 +254,13 @@ export function historyWords(e: HistoryEntry, t: TFunction, lang: Lang, supplier
       return { main: names ? t('jobHistory.mechanic', { names }) : t('jobHistory.mechanicNone') };
     case 'customer':
       return { main: t('jobHistory.customer') };
-    case 'field':
+    case 'field': {
+      // v1.110 (D5): «Срок: сб 14/11 17:00 → пн 16/11 12:00» — by its day: «завтра» would be wrong the day after.
+      const day = (iso: number | string) => `${weekdayShort(String(iso), lang)} ${formatDateTime(String(iso)).replace(/\/\d{4}/, '')}`;
+      if ((e.word === 'due' || e.word === 'booking') && (e.from || e.to))
+        return e.to ? { main: t(`jobHistory.moved.${e.word}`, { when: day(e.to) }), more: e.from ? t('jobHistory.movedFrom', { when: day(e.from) }) : undefined } : { main: t(`jobHistory.moved.${e.word}Off`), more: t('jobHistory.movedFrom', { when: day(e.from!) }) };
       return { main: t(`jobHistory.field.${e.word ?? 'complaint'}`, { day: e.ref ? formatDate(e.ref) : '' }) };
+    }
     case 'copied':
       return { main: t('jobHistory.copied', { ref: e.ref ?? '' }) };
     case 'imported':
@@ -334,6 +342,7 @@ export const HistoryRun = memo(function HistoryRun({ entries, suppliers }: { ent
               {words.main}
               {/* The dot stays with the words before it: a line that wraps does not start with «·». */}
               {words.more ? <span className="jh-more">{' · '}{words.more}</span> : null}
+              {e.said ? <span className="jh-more">{' · «'}{e.said}{'»'}</span> : null}
             </span>
           </li>
         );

@@ -122,6 +122,12 @@ const EntryRow = memo(function EntryRow({ e, suppliers, onPdf }: { e: HistoryEnt
       <span className="hf-main">
         <span className="hf-title">{w.main}</span>
         <Meta at={dubaiTime(e.at)}>{w.more && <span> · {w.more}</span>}</Meta>
+        {/* His own words (v1.110, the calm-decisions audit, D4): what a dispute is settled by. */}
+        {e.said && (
+          <span className="hf-meta hf-said" data-hist-said>
+            «{e.said}»
+          </span>
+        )}
       </span>
       {w.fils !== undefined && (
         <span className="hf-sum">

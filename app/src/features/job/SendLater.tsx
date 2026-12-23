@@ -2,7 +2,7 @@ import { Button, Modal, SegmentedControl, Stack, Text, TextInput } from '@mantin
 import { IconClock } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { dubaiTime } from '../../domain/dates';
+import { dubaiDate, dubaiTime } from '../../domain/dates';
 import { laterAt, laterChoices, laterStart } from '../../domain/sendLater';
 
 /**
@@ -19,12 +19,16 @@ export function SendLaterSheet({ opened, onClose, n, onPick }: { opened: boolean
     if (!opened) return;
     const n0 = Date.now();
     setNow(n0);
-    setDay('today');
-    setTime(laterStart(n0));
+    // (v1.110: an hour ahead of 23:30 is tomorrow's)
+    const start = laterStart(n0);
+    setDay(laterAt('today', start, n0) ? 'today' : 'tomorrow');
+    setTime(start);
   }, [opened]);
   const choices = useMemo(() => laterChoices(now), [now]);
   const typed = laterAt(day, time, Date.now());
-  const label = (key: string, at: number) => (key === 'evening' || key === 'morning' ? t(`later.${key}`, { time: dubaiTime(new Date(at).toISOString()) }) : t(`later.${key}`));
+  // The morning ahead is today's past midnight (v1.110): said by its day.
+  const label = (key: string, at: number) =>
+    key === 'evening' || key === 'morning' ? t(dubaiDate(new Date(at)) === dubaiDate(new Date(now)) ? 'later.evening' : 'later.morning', { time: dubaiTime(new Date(at).toISOString()) }) : t(`later.${key}`);
   return (
     <Modal opened={opened} onClose={onClose} title={t('later.title')} classNames={{ content: 'sheet-grouped' }}>
       <Stack gap="md">

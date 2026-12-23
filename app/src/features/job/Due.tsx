@@ -2,9 +2,11 @@ import { Button, Modal, Stack } from '@mantine/core';
 import { IconClock } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { db } from '../../db/db';
 import { dubaiAt, dubaiDate, dubaiTime, nowIso, shiftDay, whenParts } from '../../domain/dates';
 import type { Lang, Order } from '../../domain/types';
 import { updateOrder } from '../../services/orders';
+import { undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { useAction } from '../../ui/hooks';
 import { LazySheet } from '../../ui/lazy';
@@ -96,12 +98,21 @@ function DueChoices({ order, lang, onDone }: { order: Pick<Order, 'id' | 'promis
   const quick = useMemo(() => quickTimes(), []);
   const due = order.promisedReadyAt;
   const now = nowIso();
-  const set = (iso: string | undefined) =>
-    run(async () => {
+  const label = useDueLabel();
+  const set = (iso: string | undefined) => {
+    if (iso === due) return onDone();
+    void run(async () => {
       await updateOrder(order.id, { promisedReadyAt: iso });
       haptic('selection');
       onDone();
+      // «Отменить» (v1.110, the calm-decisions audit, D5): the time as it was — unless it was changed since.
+      undoToast(iso ? t('job.dueSaid', { when: label(iso, lang) }) : t('jobHistory.moved.dueOff'), t('common.undo'), () =>
+        void (async () => {
+          if ((await db.orders.get(order.id))?.promisedReadyAt === iso) await updateOrder(order.id, { promisedReadyAt: due });
+        })(),
+      );
     });
+  };
   // "Сегодня 18:00", "Завтра 12:00", "Сб 18:00"; in two hours — the words and the time beside them.
   const chip = (key: string, iso: string) => {
     const w = whenParts(iso, lang);

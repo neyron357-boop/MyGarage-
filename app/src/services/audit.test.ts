@@ -6,13 +6,13 @@ import { createCustomer } from './customers';
 import { addItem, addTemplate, sendVersion } from './estimate';
 import { acceptCustomerAnswer, customerAnswerOf, dismissCustomerAnswer } from './customerReply';
 import { refreshWa, setWaTransport, type WaCallInit } from './whatsapp';
-import { orderFromSupplier } from './supplierOrder';
+import { keepLinkBuy, orderFromSupplier, undoLinkBuy } from './supplierOrder';
 import { saveWaAuto, sendAsked } from './waAuto';
 import { waAsks } from './waConfirm';
 import type { OutItem } from './waOutbox';
 import { sendDailySummary } from './dailySummary';
 import { loadDay } from './dayReport';
-import { checkIn } from './orders';
+import { checkIn, updateOrder } from './orders';
 import { ensureSeed } from './seed';
 import { setAiTransport } from './ai';
 import { quickInvoice } from './money';
@@ -179,6 +179,34 @@ describe('«Заказать» — an order to a supplier', () => {
     expect([p.procurementStatus, p.supplierId, p.costPriceFils]).toEqual(['ordered', supId, 15000]);
     expect([f.procurementStatus, f.supplierId, f.costPriceFils]).toEqual(['ordered', supId, undefined]);
     setWaTransport(undefined);
+  });
+
+  it('v1.110: without the garage’s WhatsApp nothing goes — the chat to open by hand; opened — «заказано», «Отменить» puts the line back', async () => {
+    setWaTransport(undefined);
+    const { o } = await job();
+    const supId = (await db.suppliers.add({ id: uid(), name: 'Noor Parts', phone: '+971507776655' } as never)) as string;
+    const pads = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'FRONT BRAKE PADS', qty: 1, unitPriceFils: 30000, costPriceFils: 17000 });
+    const r = await orderFromSupplier(o.id, supId, [{ itemId: pads.id, costFils: 18000 }], { by: 'pickup', at: 'today at 17:00' });
+    expect([r.queued, r.link?.phone]).toEqual([0, '971507776655']);
+    expect(r.link!.text).toContain('1. FRONT BRAKE PADS — 180.00 AED');
+    expect((await db.items.get(pads.id))!.procurementStatus ?? 'needed').toBe('needed');
+    const were = await keepLinkBuy(r.link!);
+    expect(await db.items.get(pads.id)).toMatchObject({ procurementStatus: 'ordered', supplierId: supId, costPriceFils: 18000 });
+    await undoLinkBuy(were);
+    const back = (await db.items.get(pads.id))!;
+    expect([back.procurementStatus ?? 'needed', back.supplierId, back.costPriceFils]).toEqual(['needed', undefined, 17000]);
+  });
+
+  it('v1.110: the time promised — the journal keeps it before and after', async () => {
+    const { o } = await job();
+    const A = '2026-12-25T13:00:00.000Z';
+    const B = '2026-12-26T08:00:00.000Z';
+    await updateOrder(o.id, { promisedReadyAt: A });
+    await updateOrder(o.id, { promisedReadyAt: B });
+    await updateOrder(o.id, { promisedReadyAt: undefined });
+    const ev = (await db.events.where('orderId').equals(o.id).toArray()).filter((e) => e.type === 'updated').map((e) => (e.payload as { moved?: { promisedReadyAt: unknown } }).moved?.promisedReadyAt);
+    expect(ev.length).toBe(3);
+    expect(ev).toEqual(expect.arrayContaining([[null, A], [A, B], [B, null]]));
   });
 
   it('goes to the number the supplier answered this job from, not its main phone; no number on WhatsApp — not sent (audit 30/11, Е1)', async () => {

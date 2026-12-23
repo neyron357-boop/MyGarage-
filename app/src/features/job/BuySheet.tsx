@@ -1,6 +1,6 @@
 import { Button, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconChevronDown, IconCircle, IconCircleCheckFilled, IconShoppingCart, IconUsers } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconChevronDown, IconCircle, IconCircleCheckFilled, IconShoppingCart, IconUsers } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
@@ -11,8 +11,9 @@ import { buyChoice, collectOf, collectWhens, orderable, orderKind, takenFirst, t
 import { shortSupplier } from '../../domain/suppliers';
 import type { OrderItem, PartOffer, Supplier } from '../../domain/types';
 import type { OrderBundle } from '../../services/orders';
-import { orderFromSupplier, type BuyPick } from '../../services/supplierOrder';
-import { Money, MoneyInput } from '../../ui/components';
+import { keepLinkBuy, orderFromSupplier, undoLinkBuy, type BuyPick, type LinkBuy } from '../../services/supplierOrder';
+import { whatsappUrl } from '../../services/messages';
+import { Money, MoneyInput, undoToast } from '../../ui/components';
 import { Fold } from '../../ui/Fold';
 import { haptic } from '../../ui/haptics';
 import { useAction, useErrorText, useScreenLiveQuery } from '../../ui/hooks';
@@ -43,6 +44,11 @@ export function BuySheet({ b, opened, onClose }: { b: OrderBundle; opened: boole
   const [price, setPrice] = useState<Record<string, number | null>>({});
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
   const [open, setOpen] = useState<string | null>(null);
+  // No garage's WhatsApp on this device (v1.110): each order's chat to open by hand.
+  const [links, setLinks] = useState<LinkBuy[]>([]);
+  useEffect(() => {
+    if (!opened) setLinks([]);
+  }, [opened]);
   const whens = collectWhens();
   // (the sheet stays made between its openings: «сегодня 17:00» picked by itself in the morning is past by the evening)
   const [picked, setWhen] = useState<CollectWhen>('evening');
@@ -76,17 +82,28 @@ export function BuySheet({ b, opened, onClose }: { b: OrderBundle; opened: boole
   const go = () =>
     run(async () => {
       let failed: unknown;
+      const byHand: LinkBuy[] = [];
       for (const [supplierId, list] of bySupplier) {
         const picks: BuyPick[] = list.map(({ i, c }) => ({ itemId: i.id, offerId: c.offer?.id, costFils: c.costFils ?? null }));
         try {
-          await orderFromSupplier(b.order.id, supplierId, picks, collectOf(when));
+          const r = await orderFromSupplier(b.order.id, supplierId, picks, collectOf(when));
+          // (opened by hand: taken until its chat is opened)
+          if (r.link) {
+            byHand.push(r.link);
+            continue;
+          }
           // Handed over: not a second time, should the next supplier's not go.
           setTicked((x) => ({ ...x, ...Object.fromEntries(list.map(({ i }) => [i.id, false])) }));
         } catch (e) {
           failed ??= e;
         }
       }
+      // (a chat not opened yet stays — unless its supplier or its parts are asked anew: a part is not ordered twice)
+      const anew = new Set([...bySupplier.values()].flat().map(({ i }) => i.id));
+      setLinks((was) => [...was.filter((x) => !byHand.some((l) => l.supplierId === x.supplierId) && !x.item.buy?.lines.some((l) => anew.has(l.itemId))), ...byHand]);
       if (failed) throw failed;
+      // Nothing went: said so, the sheet stays with the chats to open.
+      if (byHand.length) return;
       haptic('success');
       onClose();
     }).catch((e) => notifications.show({ color: 'red', message: errorText(e) }));
@@ -174,6 +191,40 @@ export function BuySheet({ b, opened, onClose }: { b: OrderBundle; opened: boole
             ))}
           </div>
         </div>
+        {links.length > 0 && (
+          <div data-buy-links>
+            <Text size="sm" c="orange" fw={600} mb={8}>
+              {t('buy.byHand')}
+            </Text>
+            <Stack gap="xs">
+              {links.map((l) => (
+                <Button
+                  key={l.supplierId}
+                  component="a"
+                  href={whatsappUrl(l.phone, l.text)}
+                  target="_blank"
+                  rel="noopener"
+                  fullWidth
+                  size="md"
+                  color="green"
+                  leftSection={<IconBrandWhatsapp size={20} />}
+                  onClick={() =>
+                    void keepLinkBuy(l).then((were) => {
+                      const left = links.filter((x) => x !== l);
+                      setLinks(left);
+                      setTicked((x) => ({ ...x, ...Object.fromEntries((l.item.buy?.lines ?? []).map((i) => [i.itemId, false])) }));
+                      undoToast(t('buy.ordered', { name: shortSupplier(l.name) }), t('common.undo'), () => void undoLinkBuy(were));
+                      if (!left.length) onClose();
+                    })
+                  }
+                  data-buy-link={l.supplierId}
+                >
+                  {shortSupplier(l.name)}
+                </Button>
+              ))}
+            </Stack>
+          </div>
+        )}
         <div className="sheet-footer">
           {bySupplier.size > 0 && (
             <div className="buy-to" data-buy-to>

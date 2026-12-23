@@ -2196,8 +2196,11 @@ export interface Expense {
    * руководителю» — never by itself (services/waAuto.ts).
    */
   scanned?: true;
-  /** Sent to the boss by hand (v0.81): when, and for which job — the sheet says so; another job picked sends again. */
-  toBoss?: { at: string; orderId: string };
+  /**
+   * The boss was told of it (v0.81 by hand; v1.110 by itself too): when, and for which job. v1.110 (the calm-decisions audit, Н3): the
+   * sum told and what was told (`said` — services/waAuto.ts `expenseSaid`): corrected since — it can go again, as a change.
+   */
+  toBoss?: { at: string; orderId?: string; fils?: number; said?: string };
   /**
    * v1.107 — whose word its category is, when not simply picked: 'wait' — nobody's yet, it stands in «Прочее» for the garage's AI
    * to sort; `{ at }` — the AI sorted it; 'off' — «Прочее» by the manager's word, or the AI knew no better: not asked again.

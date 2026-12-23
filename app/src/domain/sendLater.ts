@@ -1,4 +1,4 @@
-import { dubaiAt, dubaiDate } from './dates';
+import { dubaiAt, dubaiDate, dubaiTime } from './dates';
 
 /*
  * «Send later» (v0.91.7, task #76, the owner: «если нажать и удержать — окно с установкой таймера отправки, чтобы вставить
@@ -16,7 +16,11 @@ export interface LaterChoice {
 const MIN = 60_000;
 const nextDay = (day: string) => new Date(Date.parse(`${day}T12:00:00+04:00`) + 24 * 60 * MIN).toISOString().slice(0, 10);
 
-/** In 30 minutes, an hour, two; this evening at 18:00 (while it is ahead by half an hour); tomorrow at 09:00. */
+/**
+ * In 30 minutes, an hour, two; this evening at 18:00 (while it is ahead by half an hour); in the morning at 09:00 — the morning
+ * ahead: past midnight it is today's (v1.110, the calm-decisions audit, E15: at 01:30 it was more than a day later). After the
+ * working day and at night the morning stands first.
+ */
 export function laterChoices(now: number): LaterChoice[] {
   const today = dubaiDate(new Date(now));
   const evening = Date.parse(dubaiAt(today, 18));
@@ -26,8 +30,10 @@ export function laterChoices(now: number): LaterChoice[] {
     { key: 'in120', at: now + 120 * MIN },
   ];
   if (evening - now > 30 * MIN) out.push({ key: 'evening', at: evening });
-  out.push({ key: 'morning', at: Date.parse(dubaiAt(nextDay(today), 9)) });
-  return out;
+  const nine = Date.parse(dubaiAt(today, 9));
+  const morning: LaterChoice = { key: 'morning', at: nine - now > 30 * MIN ? nine : Date.parse(dubaiAt(nextDay(today), 9)) };
+  const hour = Number(dubaiTime(new Date(now).toISOString()).slice(0, 2));
+  return hour >= 20 || hour < 7 ? [morning, ...out] : [...out, morning];
 }
 
 /**

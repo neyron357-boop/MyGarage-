@@ -53,7 +53,7 @@ const KIND_WORDS: Record<ReplyKind, string> = {
   company: "a company customer's group (its people and the garage)",
   supplier: 'a parts supplier',
   service: 'a contractor the garage gives work to (towing, painting, tyres…)',
-  boss: 'the owner of the garage (his boss, Emil)',
+  boss: 'the owner of the garage (his boss)',
   work: "the garage's own work group (the mechanics)",
   staff: "one of the garage's own people (a mechanic)",
   driver: "a company customer's driver",

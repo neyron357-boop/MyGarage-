@@ -33,9 +33,10 @@ import { waAutoOf } from '../domain/waAuto';
 import type { WaMessage } from '../domain/whatsapp';
 import { aiGroupPhotos, aiOn, notifyAi } from './ai';
 import { claimWork, LEASE_MS, releaseClaim } from './claim';
+import { madeJob, undoMade } from './aiJobUndo';
 import { addItem, updateItem } from './estimate';
 import { removeLines } from './flow';
-import { checkIn, deleteJob } from './orders';
+import { checkIn } from './orders';
 import { getSettings } from './settings';
 import { fetchChatMessages, onWaEvent, waReady } from './whatsapp';
 
@@ -350,7 +351,7 @@ async function putOil(r: OilRead, p: PhotoPiece, chat: string): Promise<number> 
   const title = oilTitle(r, items);
   const price = servicePriceFor(servicePrices(items, jobs, { lang: 'en', orderId: job.id, vehicleId: job.vehicleId, customerId: job.customerId, make: v?.make, model: v?.model, type: v?.type }), title);
   const item = await muteLocalWrites(() => addItem(job.id, { kind: 'labor', block: 'A', qty: 1, titleEn: title, ...(detail ? { detail } : {}), ...(price ? servicePatch(price) : {}), fromPhoto: mark }));
-  const id = job.id;
+  const whole = made ? await madeJob(job.id) : undefined;
   notifyAi({
     kind: 'oil',
     ...said,
@@ -358,7 +359,8 @@ async function putOil(r: OilRead, p: PhotoPiece, chat: string): Promise<number> 
     detail,
     ...(made ? { made: true } : {}),
     ...(item.unitPriceFils ? { fils: item.unitGrossFils ?? lineAmounts(1, item.unitPriceFils, item.vatRateBp).gross } : {}),
-    undo: async () => void (made ? await deleteJob(id, { withRecords: true }) : await removeLines([item.id])),
+    // (v1.110: the job made for the photo — whole only while it is as it was made; money or work on it since — asked first)
+    undo: async () => (made ? await undoMade(whole) : void (await removeLines([item.id]))),
   });
   return 1;
 }

@@ -13,7 +13,9 @@ import { addExpense, addPayment, quickInvoice } from './money';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
 import { askSuppliers, readReplies, recordLinkAsk, resetWaReplies } from './waAsk';
-import { saveWaAuto, sendAsked, sendAskedAt, sendClientReport, sendExpenseToBoss, sendWorkReport, setCustomerGroup, setWaAutoDelays, startWaAuto, unsendAsked } from './waAuto';
+import { saveWaAuto, sendAsked, sendAskedAt, sendClientReport, expenseTold, expenseToldAt, sendExpenseToBoss, sendWorkReport, setCustomerGroup, setWaAutoDelays, startWaAuto, unsendAsked } from './waAuto';
+import { payDebtTo } from './debtPay';
+import { removeEntry, updateEntry } from './entries';
 import { updateExpense } from './ledger';
 import type { OutItem } from './waOutbox';
 import { askToSend, forgetAsks, resetWaAsks, setAskWay, waAsks } from './waConfirm';
@@ -146,7 +148,7 @@ describe('the boss', () => {
     await sendExpenseToBoss(e.id);
     await tap();
     const sent = keyed('boss:expense:');
-    expect(sent.map((x) => [x.key, x.chat])).toEqual([[`boss:expense:${e.id}:${o.id}`, BOSS.chat]]);
+    expect(sent.map((x) => [x.key, x.chat])).toEqual([[expect.stringMatching(new RegExp(`^boss:expense:${e.id}:${o.id}:\\w+$`)), BOSS.chat]]);
     const text = sent[0].parts[0].text!;
     expect(text).toContain('367.50 AED · Cash');
     expect(text).toContain(`Job #${o.number}`);
@@ -155,6 +157,92 @@ describe('the boss', () => {
     expect(text).toContain('2. WHEEL BEARING');
     expect(sent[0].parts.some((p) => !!p.media)).toBe(true);
     expect((await db.expenses.get(e.id))!.toBoss?.orderId).toBe(o.id);
+  });
+
+  it('v1.110: an expense corrected after the owner was told goes to him again, said as a change; not corrected — a plain repeat', async () => {
+    const { o } = await job();
+    const cat = (await db.expenseCategories.toArray()).find((x) => x.code === 'parts')!;
+    const e = await addExpense({ date: '2026-11-24', categoryId: cat.id, amountFils: 48000, vatFils: 0, vendor: 'Gulf Star Auto Parts', method: 'cash', scanned: true, overLimitComment: 'receipt' });
+    await updateExpense(e.id, { orderId: o.id, vehicleId: o.vehicleId, customerId: o.customerId });
+    expect(await expenseTold(e.id)).toBe('no');
+    await sendExpenseToBoss(e.id);
+    await tap();
+    expect(await expenseTold(e.id)).toBe('told');
+    await updateEntry({ source: 'expense', id: e.id }, { amountFils: 52000 });
+    expect(await expenseTold(e.id)).toBe('changed');
+    await sendExpenseToBoss(e.id);
+    await tap();
+    const sent = keyed('boss:expense:');
+    expect(sent.length).toBe(2);
+    expect(sent[1].parts[0].text).toContain('*Expense* · changed: 480.00 AED → 520.00 AED · Cash');
+    expect(await expenseTold(e.id)).toBe('told');
+    // Asked for once more with nothing new: it really goes, not «sent» over nothing — and is not called a change.
+    await sendExpenseToBoss(e.id);
+    await tap();
+    expect(keyed('boss:expense:').length).toBe(3);
+    expect(keyed('boss:expense:')[2].parts[0].text).toContain('*Expense* · 520.00 AED');
+  });
+
+  it('v1.110: an expense in parts — its button and its sending work from either part, told once', async () => {
+    const { o } = await job();
+    const cat = (await db.expenseCategories.toArray()).find((x) => x.code === 'parts')!;
+    await saveWaAuto('boss', { on: false });
+    const e = await addExpense({ date: '2026-11-24', categoryId: cat.id, amountFils: 50000, vatFils: 0, vendor: 'Gulf Star Auto Parts', method: 'cash', orderId: o.id, overLimitComment: 'receipt', parts: [{ method: 'cash', amountFils: 20000 }, { method: 'card', amountFils: 30000 }] });
+    const parts = (await db.expenses.toArray()).filter((x) => x.splitId && x.splitId === e.splitId);
+    expect(parts).toHaveLength(2);
+    expect(await expenseTold(parts[0].id)).toBe('no');
+    await sendExpenseToBoss(parts[1].id);
+    await tap();
+    for (const p of parts) expect([await expenseTold(p.id), !!(await expenseToldAt(p.id))]).toEqual(['told', true]);
+    expect(keyed('boss:expense:').at(-1)!.parts[0].text).toContain('500.00 AED');
+    // the part it was sent from deleted: the new sum really goes, said as a change
+    await removeEntry({ source: 'expense', id: parts[1].id });
+    expect(await expenseTold(parts[0].id)).toBe('changed');
+    await sendExpenseToBoss(parts[0].id);
+    await tap();
+    expect(keyed('boss:expense:').at(-1)!.parts[0].text).toMatch(/changed: 500\.00 AED → \d+\.00 AED/);
+  });
+
+  it('v1.110: one the owner was told of by itself, corrected — the button says so and it goes as a change', async () => {
+    const { o } = await job();
+    const cat = (await db.expenseCategories.toArray()).find((x) => x.code === 'parts')!;
+    const e = await addExpense({ date: '2026-11-24', categoryId: cat.id, amountFils: 12000, vatFils: 0, vendor: 'Al Noor Auto', method: 'cash', orderId: o.id });
+    await wait(() => keyed('boss:expense:').length > 0);
+    expect(await expenseTold(e.id)).toBe('told');
+    await updateEntry({ source: 'expense', id: e.id }, { amountFils: 15000 });
+    expect(await expenseTold(e.id)).toBe('changed');
+    await sendExpenseToBoss(e.id);
+    await tap();
+    expect(keyed('boss:expense:').at(-1)!.parts[0].text).toContain('changed: 120.00 AED → 150.00 AED');
+  });
+
+  it('v1.110: corrected while the first still waits in the review — one message, with the new sum', async () => {
+    const { o } = await job();
+    const cat = (await db.expenseCategories.toArray()).find((x) => x.code === 'parts')!;
+    const e = await addExpense({ date: '2026-11-24', categoryId: cat.id, amountFils: 48000, vatFils: 0, vendor: 'Gulf Star Auto Parts', method: 'cash', scanned: true, overLimitComment: 'receipt' });
+    await updateExpense(e.id, { orderId: o.id, vehicleId: o.vehicleId, customerId: o.customerId });
+    await sendExpenseToBoss(e.id);
+    await updateEntry({ source: 'expense', id: e.id }, { amountFils: 52000 });
+    await sendExpenseToBoss(e.id);
+    expect(waAsks().length).toBe(1);
+    expect(waAsks()[0].item.parts[0].text).toContain('*Expense* · 520.00 AED');
+  });
+
+  it('v1.110: who paid with his own money and what to return him; a debt paid to a man is not that', async () => {
+    const { o } = await job();
+    const cat = (await db.expenseCategories.toArray()).find((x) => x.code === 'parts')!;
+    await addExpense({ date: '2026-11-24', categoryId: cat.id, amountFils: 48000, vatFils: 0, vendor: 'Al Noor Auto', method: 'credit', orderId: o.id, owedTo: { kind: 'new', name: 'Omar' } });
+    await wait(() => keyed('boss:expense:').length > 0);
+    const text = keyed('boss:expense:')[0].parts[0].text!;
+    expect(text).toContain('Paid by Omar with own money. To be returned: 480.00 AED');
+    // Paid in parts: only the part he paid is his.
+    await addExpense({ date: '2026-11-24', categoryId: cat.id, amountFils: 50000, vatFils: 0, vendor: 'Al Noor Auto', method: 'cash', orderId: o.id, owedTo: { kind: 'new', name: 'Omar' }, parts: [{ method: 'cash', amountFils: 20000 }, { method: 'credit', amountFils: 30000 }] });
+    await wait(() => keyed('boss:expense:').length > 1);
+    expect(keyed('boss:expense:')[1].parts[0].text).toContain('To be returned: 300.00 AED');
+    // Handed to him: the money is out of the garage's cash, nothing to return.
+    await payDebtTo({ to: { kind: 'new', name: 'Ali' }, amountFils: 10000, method: 'cash', date: '2026-11-24' });
+    await wait(() => keyed('boss:expense:').length > 2);
+    expect(keyed('boss:expense:')[2].parts[0].text).not.toContain('To be returned');
   });
 
   it('v1.68: an expense on a job goes with one PDF — the paper, then the job’s invoice its last page — made again if it waits', async () => {
@@ -264,6 +352,62 @@ describe('the work group and the wash', () => {
     await tap();
     expect(keyed('work:hand').length).toBe(2);
     expect(keyed('work:hand')[0].parts).toEqual([{ text: expect.stringContaining('Job #') }]);
+  });
+
+  it('v1.110: by hand — «To do» is only what the customer agreed to; told so, it is not told again', async () => {
+    await saveWaAuto('work', { to: WORK, agreed: false });
+    const { o } = await job();
+    await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Brake pads', unitPriceFils: 40000 });
+    await approveAll(o.id);
+    const later = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Shock absorber', unitPriceFils: 90000 });
+    await sendWorkReport(o.id);
+    await tap();
+    const text = keyed('work:hand')[0].parts[0].text!;
+    expect(text).toContain('BRAKE PADS');
+    expect(text).not.toContain('SHOCK ABSORBER');
+    // Agreed since: only the new line, as an addition.
+    await saveWaAuto('work', { agreed: true });
+    await approveAll(o.id);
+    await wait(() => keyed('work:added').length > 0);
+    expect(keyed('work:added')[0].parts[0].text).toContain('SHOCK ABSORBER');
+    expect(keyed('work:added')[0].parts[0].text).not.toContain('BRAKE PADS');
+    expect((await db.orders.get(o.id))!.waSentItems).toContain(later.id);
+  });
+
+  it('v1.110: a company is not asked — its priced lines are to do; one with no price yet is not', async () => {
+    await saveWaAuto('work', { to: WORK });
+    const { o } = await job({ company: true });
+    await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Brake pads', unitPriceFils: 40000 });
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Shock absorber' });
+    await sendWorkReport(o.id);
+    await tap();
+    const text = keyed('work:hand')[0].parts[0].text!;
+    expect(text).toContain('BRAKE PADS');
+    expect(text).not.toContain('SHOCK ABSORBER');
+  });
+
+  it('v1.110: asked for one more thing after the invoice — only that is to do, «added»', async () => {
+    await saveWaAuto('work', { to: WORK });
+    const { o } = await job({ company: true });
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'BRAKE PADS', unitPriceFils: 40000 });
+    await quickInvoice(o.id);
+    await editInvoice(o.id);
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'WIPER MOTOR', unitPriceFils: 20000 });
+    await approveAll(o.id);
+    await wait(() => keyed('work:added').length > 0);
+    expect(keyed('work:agreed')).toEqual([]);
+    const said = keyed('work:added')[0].parts.map((p) => p.text ?? p.caption ?? '').join('\n');
+    expect(said).toContain('WIPER MOTOR');
+    expect(said).not.toContain('BRAKE PADS');
+  });
+
+  it('v1.110: «Готово» agreeing lines by itself is not «Agreed — to do»: the work is done', async () => {
+    await saveWaAuto('work', { to: WORK });
+    const { o } = await job({ company: true });
+    await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Brake pads', unitPriceFils: 40000 });
+    await quickInvoice(o.id);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(waAsks().filter((a) => a.item.key.startsWith('work:')).map((a) => a.item.key)).toEqual([]);
   });
 });
 

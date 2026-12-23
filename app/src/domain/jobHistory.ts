@@ -75,6 +75,8 @@ export type HistoryWhat =
   | 'changed'
   | 'repriced'
   | 'revised'
+  /** v1.110: a customer's answer taken back («Отменить»). */
+  | 'answerUndone'
   | 'done'
   | 'undone'
   | 'unconfirmed'
@@ -149,6 +151,8 @@ export interface HistoryEntry {
   change?: LineChange;
   /** Who said it: the customer in person, a channel. */
   via?: string;
+  /** The customer's own words with his answer (v1.110, the calm-decisions audit, D4) — kept with the decision. */
+  said?: string;
 }
 
 export interface HistoryInput {
@@ -170,6 +174,9 @@ export interface HistoryInput {
    */
   consent?: 'ask' | 'none';
 }
+
+/** The customer's words out of a decision's note («WhatsApp 12:40: «ok, go ahead»» — services/customerReply.ts); no such words — none. */
+export const saidOf = (note?: string): string | undefined => /^WhatsApp \d{1,2}:\d{2}: «([\s\S]*)»(?: \(voice\))?$/.exec(note ?? '')?.[1]?.trim() || undefined;
 
 /** Entries this close in time read as one (minutes). */
 const RUN_MIN = 10;
@@ -251,6 +258,9 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
         break;
       case 'item_revised':
         if (line) one('revised', { names: [line] });
+        break;
+      case 'answer_undone':
+        one('answerUndone');
         break;
       case 'done':
       case 'undone':
@@ -356,7 +366,13 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
           if (line && from !== undefined && to !== undefined) one('changed', { names: [line], change: { itemId: p.itemId, title: line, qty: [from, to] } });
           break;
         }
-        for (const f of fields) if (ORDER_FIELDS[f]) one('field', { id: `${e.id}:${f}`, word: ORDER_FIELDS[f], ...(f === 'day' && str(p.day) ? { ref: str(p.day) } : {}) });
+        // The promised time, the booking: from when to when (v1.110, D5; older entries say only that it changed).
+        const moved = (p.moved ?? {}) as Record<string, unknown>;
+        for (const f of fields) {
+          if (!ORDER_FIELDS[f]) continue;
+          const m = Array.isArray(moved[f]) ? (moved[f] as unknown[]) : [];
+          one('field', { id: `${e.id}:${f}`, word: ORDER_FIELDS[f], ...(f === 'day' && str(p.day) ? { ref: str(p.day) } : {}), ...(str(m[0]) ? { from: str(m[0]) } : {}), ...(str(m[1]) ? { to: str(m[1]) } : {}) });
+        }
         break;
       }
       case 'copied':
@@ -415,7 +431,7 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
       if (name && !was.names!.includes(name)) was.names!.push(name);
       continue;
     }
-    const e: HistoryEntry = { id: d.id, at: d.decidedAt, what: d.decision === 'approve' ? 'agreed' : 'declined', names: name ? [name] : [], via };
+    const e: HistoryEntry = { id: d.id, at: d.decidedAt, what: d.decision === 'approve' ? 'agreed' : 'declined', names: name ? [name] : [], via, ...(saidOf(d.note) ? { said: saidOf(d.note) } : {}) };
     answers.set(key, e);
     put(e);
   }
@@ -478,6 +494,12 @@ function merged(list: HistoryEntry[]): HistoryEntry[] {
       join(last, e);
       if (e.what === 'added') last.fils = undefined;
       else if (e.what === 'asked') last.fils = Math.max(last.fils ?? 0, e.fils ?? 0);
+      continue;
+    }
+    // The promised time moved twice in a row (a tap, another tap, «Отменить»): from the first to the last; back as it was — not said.
+    if (near && last.what === 'field' && e.what === 'field' && last.word === e.word && (last.from || last.to) && (e.from || e.to)) {
+      last.to = e.to;
+      if (last.from === last.to) out.pop();
       continue;
     }
     if (BURST.has(e.what)) {

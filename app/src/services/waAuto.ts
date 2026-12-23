@@ -2,7 +2,9 @@ import { db, uid } from '../db/db';
 import { onLocalWrites, type LocalWrite } from '../db/syncHooks';
 import { mechanicsOf } from '../domain/crew';
 import { dubaiDate, nowIso } from '../domain/dates';
-import { liveLines } from '../domain/flow';
+import { liveLines, unpriced } from '../domain/flow';
+import { consentOf } from '../domain/jobStatus';
+import { creditLeft } from '../domain/debts';
 import { activeInvoice } from '../domain/invoice';
 import { itemTitle } from '../domain/items';
 import { shownQuote } from '../domain/wholeQuote';
@@ -18,7 +20,7 @@ import { keepSentToday } from './todayBatch';
 import { keepSentAsks } from './waAsk';
 import { askToSend, forgetAsks, waAsks, type WaAsk } from './waConfirm';
 import { blobBase64, queueWa, takeBackWa, type OutItem, type OutPart } from './waOutbox';
-import { forgetMark, holdMarks, setMarkWriter } from './waSentMarks';
+import { forgetMark, heldMarks, holdMarks, setMarkWriter } from './waSentMarks';
 import { waStore } from './whatsapp';
 import { catSettled } from './expenseCats';
 import { remakeParts } from './waRemake';
@@ -148,8 +150,14 @@ export async function rememberSent(items: OutItem[]): Promise<void> {
       const o = await db.orders.get(it.note.orderId);
       if (o) await db.orders.update(it.note.orderId, { waSentItems: [...new Set([...(o.waSentItems ?? []), ...it.note.items])] });
     }
-    // An expense to the boss — gone (v1.18.7, Е10: `toBoss` was written before it went).
-    if (it.boss?.orderId) await db.expenses.update(it.boss.expenseId, { toBoss: { at: nowIso(), orderId: it.boss.orderId } });
+    // An expense to the boss — gone (v1.18.7, Е10: `toBoss` was written before it went); v1.110: with what he was told.
+    if (it.boss) {
+      // (v1.110: on every part of one paid in parts — a part deleted since does not take the mark with it)
+      const { expenseId, ...told } = it.boss;
+      const e = await db.expenses.get(expenseId);
+      const at = nowIso();
+      for (const p of e ? await partsOf(e) : []) await db.expenses.update(p.id, { toBoss: { at, ...told } });
+    }
   }
 }
 
@@ -164,21 +172,28 @@ const liveJob = (o: Order | undefined): o is Order => !!o && !o.backdated && !o.
 /* ---------- The work group ---------- */
 
 /**
- * The job to the work group: its car's photo and what is to be done — `lines` (those just agreed), else every live line.
- * By hand — each tap a message; by itself — once (its key).
+ * What the mechanics may do (v1.110, the calm-decisions audit, E5: «To do» by hand listed what the customer had not agreed to):
+ * what he agreed to; of one who is not asked (a company, v1.52) — every line with its price.
+ */
+const toDo = (items: OrderItem[], customer: Customer | undefined): OrderItem[] =>
+  liveLines(items).filter((i) => i.approvalState === 'approved' || (consentOf(customer) === 'none' && i.approvalState === 'draft' && !unpriced(i)));
+
+/**
+ * The job to the work group: its car's photo and what is to be done — `lines` (those just agreed), else all there is to do.
+ * By hand — each tap a message; by itself — once (its key). What went is not told again as new (`waSentItems`).
  */
 export async function sendWorkReport(orderId: string, trigger: WorkTrigger = 'manual', lines?: OrderItem[]): Promise<boolean> {
   const s = await waAutoSettings();
   const to = s.work.to;
   if (!to) throw new AppError('wa.err.noGroup');
-  const { order, items, car, vehicle } = await jobFace(orderId);
-  const live = lines ?? liveLines(items);
+  const { order, items, car, vehicle, customer } = await jobFace(orderId);
+  const live = lines ?? toDo(items, customer);
   const staff = await db.employees.toArray();
   const mechanics = [...new Set([...mechanicsOf(order), ...live.map((i) => i.employeeId).filter((x): x is string => !!x)])].map((id) => staff.find((e) => e.id === id)?.name).filter((x): x is string => !!x);
   const text = workText({ car, number: order.number, complaint: order.complaint, lines: lineFaces(live, s.work.lang), mechanics, trigger }, s.work.lang, s.work);
   const photo = vehicle ? await coverOf(vehicle.id, order) : undefined;
   const key = trigger === 'manual' ? `work:hand:${orderId}:${uid().slice(0, 8)}` : `work:${trigger}:${orderId}${lines ? `:${hashOf(lines.map((i) => i.id))}` : ''}`;
-  const [r] = await queueWa([{ key, chat: to.chat, parts: withPhotos(text, photo ? [photo] : []), title: `#${order.number} · ${to.name}`, note: { orderId, kind: 'work', trigger, ...(lines && trigger !== 'manual' ? { items: lines.map((i) => i.id) } : {}) } }], { auto: trigger !== 'manual' });
+  const [r] = await queueWa([{ key, chat: to.chat, parts: withPhotos(text, photo ? [photo] : []), title: `#${order.number} · ${to.name}`, note: { orderId, kind: 'work', trigger, ...(live.length && (lines || trigger === 'manual') ? { items: live.filter((i) => i.kind !== 'discount').map((i) => i.id) } : {}) } }], { auto: trigger !== 'manual' });
   if (r.state === 'sent' && trigger !== 'manual') return false;
   return true;
 }
@@ -239,10 +254,10 @@ export async function sendWash(orderId: string): Promise<boolean> {
 
 /* ---------- The boss ---------- */
 
-async function toBoss(key: string, event: BossEvent, files: OutPart[] = []): Promise<void> {
+async function toBoss(key: string, event: BossEvent, files: OutPart[] = [], boss?: OutItem['boss']): Promise<void> {
   const s = await waAutoSettings();
   if (!s.boss.on || !s.boss.to) return;
-  await queueWa([{ key, chat: s.boss.to.chat, parts: withWords(bossText(event, s.boss.lang), files), title: s.boss.to.name }], { auto: true });
+  await queueWa([{ key, chat: s.boss.to.chat, parts: withWords(bossText(event, s.boss.lang), files), title: s.boss.to.name, ...(boss ? { boss } : {}) }], { auto: true });
 }
 
 async function pdfPart(make: () => Promise<{ blob: Blob; filename: string }>, remake?: OutPart['remake']): Promise<OutPart[]> {
@@ -293,6 +308,47 @@ async function bossIncome(x: Income) {
   await toBoss(`boss:income:${x.id}`, { kind: 'income', amount: x.amountFils, method: x.method, what, customer: nameOf(customer) || undefined, debt: x.category === 'debt' });
 }
 
+/** The parts of an expense as they stand (one paid one way — itself). */
+const partsOf = async (e: Expense): Promise<Expense[]> => (e.splitId ? await db.expenses.filter((x) => x.splitId === e.splitId).toArray() : [e]).filter((x) => !x.voidedAt).sort((a, b) => Number(b.id === b.splitId) - Number(a.id === a.splitId) || a.id.localeCompare(b.id));
+
+/** What the boss is told of an expense, as a mark to compare (v1.110): the sums and ways, whose it is, its day, its seller. */
+const expenseSaid = (parts: Expense[]): string =>
+  hashOf(parts.map((p) => [p.id, p.method, p.amountFils, p.lenderId ?? '', p.date, p.supplierId ?? p.vendor ?? '', p.orderId ?? ''].join(':')));
+
+/** The boss told of it before (any of its parts), the last time: gone, or handed over and not said «sent» yet. */
+function toldOf(parts: Expense[]): Expense['toBoss'] {
+  const ids = new Set(parts.map((p) => p.id));
+  const held = heldMarks().filter((m) => !m.failed && m.item.boss && ids.has(m.item.boss.expenseId)).map((m) => ({ ...m.item.boss!, at: new Date(m.at).toISOString() }));
+  return [...parts.flatMap((p) => (p.toBoss ? [p.toBoss] : [])), ...held].sort((a, b) => b.at.localeCompare(a.at))[0];
+}
+
+/** When the boss was told of it — whichever of its parts was sent. */
+export async function expenseToldAt(expenseId: string): Promise<string | undefined> {
+  const e = await db.expenses.get(expenseId);
+  return e && toldOf(await partsOf(e))?.at;
+}
+
+/** Whether the boss knows this expense as it is now (v1.110, the calm-decisions audit, Н3) — its button says so. */
+export async function expenseTold(expenseId: string): Promise<'no' | 'told' | 'changed'> {
+  const e = await db.expenses.get(expenseId);
+  if (!e) return 'no';
+  const parts = await partsOf(e);
+  const told = toldOf(parts);
+  if (!told) return 'no';
+  // (told before v1.110: only the job is known)
+  return (told.said ? told.said === expenseSaid(parts) : told.orderId === e.orderId) ? 'told' : 'changed';
+}
+
+/** A person who paid it with his own money, and what he is still to be given back (v1.110, C1) — not one a debt is paid to. */
+async function owedOf(parts: Expense[]): Promise<{ name: string; fils: number } | undefined> {
+  const theirs = parts.filter((p) => p.method === 'credit' && p.lenderId);
+  const who = theirs.length ? await db.lenders.get(theirs[0].lenderId!) : undefined;
+  if (!who) return undefined;
+  const paid = await db.creditPayments.where('expenseId').anyOf(theirs.map((p) => p.id)).toArray();
+  const fils = theirs.reduce((n, p) => n + creditLeft(p, paid.filter((x) => x.expenseId === p.id)), 0);
+  return fils > 0 ? { name: who.name, fils } : undefined;
+}
+
 /** An expense — or one paid in parts (its parts come together): one message. */
 async function bossExpense(list: Expense[]) {
   const s = await waAutoSettings();
@@ -320,8 +376,10 @@ async function bossExpense(list: Expense[]) {
       car: vehicle ? { make: vehicle.make, model: vehicle.model, year: vehicle.year, plate: vehicle.plate } : undefined,
       jobNumber: order?.number,
       parts: parts.length > 1 ? parts.map((x) => ({ method: x.method, amount: x.amountFils })) : undefined,
+      owed: await owedOf(parts),
     },
     files,
+    { expenseId: e.id, orderId: e.orderId, fils: total, said: expenseSaid(parts) },
   );
 }
 
@@ -341,19 +399,29 @@ async function expenseFiles(expenseId: string, photo: string | undefined): Promi
  * одним нажатием отправляет данные расхода и вручную выбранного заказа прямо в настроенный чат»): the expense — its sum,
  * way, seller, the paper's positions and its photo — and the job it was put on by hand (its number, car, customer), to the
  * boss's chat (`to` — picked just now, the first time). Only with a job: a scanned receipt is not sent before. Through the
- * server's queue, as every message of the garage's (one key per expense and job: another job picked sends again).
+ * server's queue, as every message of the garage's. v1.110 (the calm-decisions audit, Н3: one key per expense and job — a corrected
+ * sum was answered «sent» and never went): told before — a key of its own, said as a change when something in it changed.
  */
 export async function sendExpenseToBoss(expenseId: string, to?: WaTarget): Promise<void> {
   const e = await db.expenses.get(expenseId);
   if (!e || e.voidedAt) throw new AppError('err.notFound');
-  if (!e.orderId) throw new AppError('wa.boss.noJob');
+  const parts = await partsOf(e);
+  const ids = new Set(parts.map((p) => p.id));
+  const said = expenseSaid(parts);
+  // One put off for later («Позже») with what is no longer so: off the server's queue — else the old sum would be his last word.
+  for (const m of heldMarks()) if (!m.failed && (m.item.after ?? 0) > Date.now() && m.item.boss && ids.has(m.item.boss.expenseId) && m.item.boss.said !== said && !(await takeBackWa([m.item.key])).length) forgetMark(m.item.key);
+  const told = toldOf(parts);
+  // (told by itself without a job, corrected since: that one may go again so)
+  if (!e.orderId && !told) throw new AppError('wa.boss.noJob');
   const s = await waAutoSettings();
   const chat = to ?? s.boss.to;
   if (!chat) throw new AppError('wa.boss.noChat');
-  const parts = (e.splitId ? await db.expenses.where('splitId').equals(e.splitId).toArray() : [e]).filter((x) => !x.voidedAt);
   const cat = await db.expenseCategories.get(e.categoryId);
   const supplier = e.supplierId ? await db.suppliers.get(e.supplierId) : undefined;
-  const { order, customer, car } = await jobFace(e.orderId);
+  const face = e.orderId ? await jobFace(e.orderId) : undefined;
+  const changed = !!told && (await expenseTold(e.id)) === 'changed';
+  // Handed over a moment ago and nothing new in it: the same key — the server sends it once.
+  const again = changed || parts.some((p) => p.toBoss);
   const total = parts.reduce((n, x) => n + x.amountFils, 0);
   const photo = parts.map((x) => x.receiptMediaId).find(Boolean);
   const event: BossEvent = {
@@ -363,14 +431,18 @@ export async function sendExpenseToBoss(expenseId: string, to?: WaTarget): Promi
     category: cat ? (s.boss.lang === 'ru' ? cat.nameRu : cat.nameEn) : '',
     vendor: supplier?.name || e.vendor,
     note: e.note,
-    car,
-    jobNumber: order.number,
-    customer: nameOf(customer) || undefined,
+    car: face?.car,
+    jobNumber: face?.order.number,
+    customer: nameOf(face?.customer) || undefined,
+    owed: await owedOf(parts),
+    ...(changed ? { changed: { was: told!.fils } } : {}),
     parts: parts.length > 1 ? parts.map((x) => ({ method: x.method, amount: x.amountFils })) : undefined,
     lines: e.lines?.map((l) => ({ name: l.name, qty: l.qty })),
   };
+  // One of it still in the review, not sent: this one instead of it — not two sums of one expense.
+  forgetAsks(waAsks().filter((a) => a.item.boss && ids.has(a.item.boss.expenseId)).map((a) => a.id));
   // `toBoss` once it went (v1.18.7, Е10) — the review shows it first.
-  await queueWa([{ key: `boss:expense:${e.splitId ?? e.id}:${e.orderId}`, chat: chat.chat, parts: [{ text: bossText(event, s.boss.lang) }, ...(await expenseFiles(e.id, photo))], title: chat.name, boss: { expenseId: e.id, orderId: e.orderId } }]);
+  await queueWa([{ key: `boss:expense:${e.splitId ?? e.id}:${e.orderId ?? 'none'}:${said}${again ? `:${uid().slice(0, 8)}` : ''}`, chat: chat.chat, parts: [{ text: bossText(event, s.boss.lang) }, ...(await expenseFiles(e.id, photo))], title: chat.name, boss: { expenseId: e.id, orderId: e.orderId, fils: total, said } }]);
 }
 
 /* ---------- Heard as it is kept ---------- */
@@ -400,9 +472,10 @@ async function agreed(orderId: string) {
   // Told already — or waiting in the review to be told (v1.18.7, Е10: written once it went): only what was agreed since.
   const waiting = waAsks().flatMap((a) => (a.item.note?.orderId === orderId ? a.item.note.items ?? [] : []));
   const told = new Set([...(order.waSentItems ?? []), ...waiting]);
-  const fresh = items.filter((i) => !told.has(i.id));
+  // v1.110: work done already («Готово» agreed it by itself, then something more was asked) is not to do again — what came since is «added».
+  const fresh = items.filter((i) => !told.has(i.id) && !i.done);
   if (!fresh.length) return;
-  await sendWorkReport(orderId, told.size ? 'added' : 'agreed', fresh);
+  await sendWorkReport(orderId, told.size || items.some((i) => i.done) ? 'added' : 'agreed', fresh);
 }
 
 async function checkedIn(orderId: string) {
@@ -457,8 +530,9 @@ async function heard(writes: LocalWrite[]) {
     for (const e of expenses) if (!e.scanned) groups.set(e.splitId ?? e.id, [...(groups.get(e.splitId ?? e.id) ?? []), e]);
     for (const g of groups.values()) void bossExpense(g).catch(() => undefined);
   }
-  // The customer agreed: the lines to do, to the work group (a moment later: one agreement writes in steps).
-  for (const d of created('decisions') as unknown as ItemDecision[]) if (d.decision === 'approve') later(agreeing, d.orderId, DELAY.agree, () => agreed(d.orderId));
+  // The customer agreed: the lines to do, to the work group (a moment later: one agreement writes in steps). v1.110: not what
+  // «Готово» agreed by itself at the invoice — that work is done.
+  for (const d of created('decisions') as unknown as ItemDecision[]) if (d.decision === 'approve' && !d.atInvoice) later(agreeing, d.orderId, DELAY.agree, () => agreed(d.orderId));
   // A car in: its photo is usually taken a moment after — the report waits a little for it.
   for (const o of created('orders') as unknown as Order[]) later(checkins, o.id, DELAY.checkin, () => checkedIn(o.id));
   for (const m of created('media') as unknown as Media[]) {
@@ -501,6 +575,20 @@ function dropJobReports(orderId: string) {
   clearTimeout(agreeing.get(orderId));
   agreeing.delete(orderId);
   forgetAsks(waAsks().filter((a) => a.item.note?.orderId === orderId).map((a) => a.id));
+}
+
+/**
+ * The customer's answer taken back (v1.110, services/customerReply.ts): «Agreed — to do» prepared on it and still waiting in the review
+ * goes — the mechanics would do what nobody agreed to; what else was agreed and not told yet is prepared again.
+ */
+export async function agreementUndone(orderId: string): Promise<void> {
+  const waited = agreeing.has(orderId);
+  clearTimeout(agreeing.get(orderId));
+  agreeing.delete(orderId);
+  const ids = new Set((await db.items.where('orderId').equals(orderId).toArray()).filter((i) => i.approvalState === 'approved').map((i) => i.id));
+  const stale = waAsks().filter((a) => a.item.note?.orderId === orderId && a.item.note.items?.some((id) => !ids.has(id)));
+  forgetAsks(stale.map((a) => a.id));
+  if (waited || stale.length) later(agreeing, orderId, DELAY.agree, () => agreed(orderId));
 }
 
 let started = false;
