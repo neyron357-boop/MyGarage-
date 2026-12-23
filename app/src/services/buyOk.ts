@@ -22,7 +22,7 @@ import type { BuyNote } from './supplierOrder';
 import { forgetMark, heldMarks, holdMarks, settleMarks, type HeldMark } from './waSentMarks';
 
 /*
- * The golden rule of buying (v1.110, №128; the rules — domain/buyOk.ts): the customer agrees → the owner confirms → the order goes to
+ * The golden rule of buying (v1.111, №128; the rules — domain/buyOk.ts): the customer agrees → the owner confirms → the order goes to
  * the shop. Here it is asked, confirmed and taken back; `buyGate` stands before every order to a shop (services/supplierOrder.ts).
  * Nothing is sent by itself: the question to the owner waits in «Проверить и отправить», and is «asked» only once it went.
  */

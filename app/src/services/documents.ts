@@ -296,7 +296,7 @@ export async function papersWithInvoicePdf(photos: { id: string; kind?: PaperKin
 export async function expenseFilePdf(expenseId: string): Promise<PapersFile | undefined> {
   const e = await db.expenses.get(expenseId);
   if (!e) return undefined;
-  const parts = e.splitId ? (await db.expenses.where('splitId').equals(e.splitId).toArray()).filter((x) => !x.voidedAt) : [e];
+  const parts = e.splitId ? await db.expenses.filter((x) => x.splitId === e.splitId && !x.voidedAt).toArray() : [e];
   let papers: Media[] = [];
   for (const x of [e, ...parts.filter((y) => y.id !== e.id)]) {
     papers = (await proofsOf(x.id)).filter((m) => paperKindOf(m) || scanChoice(m.id) === 'scan');

@@ -4,35 +4,12 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
-import { mechanicsOf } from '../../domain/crew';
-import { liveLines } from '../../domain/flow';
-import { itemTitle } from '../../domain/items';
-import type { Employee } from '../../domain/types';
 import { mediaBlob } from '../../services/media';
-import { mechanicText, whatsappUrl } from '../../services/messages';
+import { mechanicTask } from '../../services/mechanicTask';
+import { whatsappUrl } from '../../services/messages';
 import type { OrderBundle } from '../../services/orders';
 import { copyText } from '../../ui/clipboard';
 import { haptic } from '../../ui/haptics';
-
-/**
- * What the mechanics are to do on this job, in English: the agreed lines not done yet, who does each, the notes;
- * to the job's mechanics, in the order they were put on it.
- */
-export function mechanicTask(b: OrderBundle, staff: Employee[]): { text: string; photos: string[]; to: Employee[] } {
-  const who = (id?: string) => staff.find((e) => e.id === id)?.name;
-  const todo = liveLines(b.items).filter((i) => (i.kind === 'labor' || i.kind === 'part') && i.approvalState === 'approved' && !i.done);
-  const lines = todo.map((i) => {
-    // (v1.52.1, С4: no «to find / ordered / here» — nobody keeps it; the customer's own part is a fact)
-    const part = i.kind === 'part' && i.customerSupplied ? " (customer's part)" : '';
-    return { title: `${itemTitle(i, 'en')}${i.kind === 'part' && i.qty !== 1 ? ` × ${i.qty}` : ''}${part}`, who: who(i.employeeId) };
-  });
-  const notes = b.notes.filter((n) => n.kind === 'text' && n.text).map((n) => n.text!.replace(/\s+/g, ' '));
-  const photos = [...todo.flatMap((i) => i.mediaIds ?? []), ...b.notes.filter((n) => n.kind === 'photo' && n.mediaId).map((n) => n.mediaId!)];
-  const to = mechanicsOf(b.order)
-    .map((id) => staff.find((e) => e.id === id))
-    .filter((e): e is Employee => !!e);
-  return { text: mechanicText(b.vehicle, b.order, lines, notes), photos, to };
-}
 
 /**
  * The job for a mechanic in one message: the text (editable), then WhatsApp to the job's mechanic, the

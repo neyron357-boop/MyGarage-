@@ -55,9 +55,9 @@ export interface OutItem {
   /** An order to a supplier (audit 27/11): its lines «заказано» once it really went (`keepSentBuys`), never sent to the server. */
   buy?: { orderId: string; supplierId: string; lines: { itemId: string; costFils?: number; again?: true }[]; expectedAt?: string; pay?: BuyPay };
   /** v1.18.7 (Е10): an expense to the boss — `Expense.toBoss` once it went, never sent to the server. */
-  boss?: { expenseId: string; orderId?: string };
+  boss?: { expenseId: string; orderId?: string; fils?: number; said?: string };
   /**
-   * v1.110 (№128): the owner is asked to confirm a purchase and its payment — `buy_asked` in the job's journal once it went
+   * v1.111 (№128): the owner is asked to confirm a purchase and its payment — `buy_asked` in the job's journal once it went
    * (`keepSentOwnerAsks`), never sent to the server.
    */
   ownerBuy?: OwnerBuyNote;

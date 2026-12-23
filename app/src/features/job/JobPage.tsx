@@ -1458,7 +1458,7 @@ export function JobPage() {
   const inStock = useCalmQuery(['stock', 'items'], () => (id && wantKey ? stockForJob(id) : Promise.resolve(new Map<string, StockFit[]>())), [id, wantKey, b?.vehicle.make, b?.vehicle.model]);
   // v1.79: the standing stock — what each line uses off the shelf (the oil change's oil and filter), its sheet open
   const shelfJs = useJobShelf(id, b?.items);
-  // v1.110 (№128): the purchase the owner was asked about or confirmed, not ordered yet.
+  // v1.111 (№128): the purchase the owner was asked about or confirmed, not ordered yet.
   const held = useHeldMarks();
   const buying = useMemo(() => {
     if (!b) return undefined;
@@ -2882,7 +2882,7 @@ export function JobPage() {
                 }
               />
             )}
-            {/* v1.110 (№128): the parts about to be bought — the owner asked and not answered yet, or he confirmed and they are not ordered:
+            {/* v1.111 (№128): the parts about to be bought — the owner asked and not answered yet, or he confirmed and they are not ordered:
                 since when, a tap — the sheet «Заказать» as it was. Ordered — it is gone by itself. */}
             {onChosen && editable && phase !== 'booked' && buying && (
               <ListRow

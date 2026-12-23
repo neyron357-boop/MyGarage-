@@ -29,7 +29,7 @@ import { metaOf, OrderStatus, statusWords } from '../job/phase';
 import { Marked } from '../search/Marked';
 
 /*
- * What an entry is for — a car, a customer (v1.110, the owner's note №126 on «Новая запись»: «переделай этот модуль поиска нормально и
+ * What an entry is for — a car, a customer (v1.111, the owner's note №126 on «Новая запись»: «переделай этот модуль поиска нормально и
  * расширенно с фото автомобилями, чтобы сразу узнал»). It was a line of text over six plates in no order, under the keyboard.
  *
  * Now the cars in the garage stand right in the sheet as photos — one tap; the field opens a finder of its own: the photo, the car, whose it

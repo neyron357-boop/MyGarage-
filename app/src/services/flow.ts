@@ -177,12 +177,22 @@ export async function carArrived(orderId: string): Promise<void> {
 
 const viaOf = (sent: SendVia): DecisionVia => (sent === 'in_person' ? 'in_person' : sent === 'phone' ? 'phone' : 'messenger');
 
-async function answer(items: OrderItem[], decision: 'approve' | 'decline'): Promise<void> {
+/**
+ * How the customer agreed, when it is known (v1.110, the calm-decisions audit, D4: a group or an option chosen in WhatsApp was
+ * recorded as said in person, his words lost). `only` — the lines he saw; the rest stay as they are.
+ */
+export interface AgreedHow {
+  via?: DecisionVia;
+  note?: string;
+  only?: string[];
+}
+
+async function answer(items: OrderItem[], decision: 'approve' | 'decline', how: AgreedHow = {}): Promise<void> {
   const byVersion = new Map<string, OrderItem[]>();
   for (const i of items) if (i.lastVersionId) byVersion.set(i.lastVersionId, [...(byVersion.get(i.lastVersionId) ?? []), i]);
   for (const [versionId, list] of byVersion) {
     const v = await db.versions.get(versionId);
-    await recordDecisions(versionId, list.map((i) => ({ itemId: i.id, decision })), v ? viaOf(v.sentVia) : 'in_person');
+    await recordDecisions(versionId, list.map((i) => ({ itemId: i.id, decision })), how.via ?? (v ? viaOf(v.sentVia) : 'in_person'), how.note);
   }
 }
 
@@ -195,7 +205,7 @@ export async function answerLines(itemIds: string[], decision: 'approve' | 'decl
 }
 
 /**
- * The customer agreed to these lines — and only these (v1.110, №128: the parts about to be bought): those waiting for his answer by
+ * The customer agreed to these lines — and only these (v1.111, №128: the parts about to be bought): those waiting for his answer by
  * their own quote, those never told — by a version of only them. `via` — how he said it («по скрину» — the chat; aloud — in person).
  * Returns the lines agreed to now; those agreed before are as they were.
  */
@@ -217,14 +227,16 @@ export async function agreeLines(orderId: string, itemIds: string[], via: Decisi
  * "The customer agrees": every line not agreed yet becomes agreed — those waiting for an answer, and
  * those never sent (told in person, recorded as a version like the quick invoice does).
  */
-export async function approveAll(orderId: string): Promise<void> {
+export async function approveAll(orderId: string, how: AgreedHow = {}): Promise<void> {
   await settleGroups(orderId);
-  const items = await db.items.where('orderId').equals(orderId).toArray();
-  await answer(items.filter(isAwaitingClient), 'approve');
+  const items = (await db.items.where('orderId').equals(orderId).toArray()).filter((i) => !how.only || i.kind === 'discount' || how.only.includes(i.id));
+  await answer(items.filter(isAwaitingClient), 'approve', how);
   // (Not the unconfirmed ones — v0.88: they stay as they are.)
-  if (items.some(isToSend)) {
-    const v = await sendVersion(orderId, { via: 'in_person' });
-    await recordDecisions(v.id, v.items.map((s) => ({ itemId: s.itemId, decision: 'approve' as const })), 'in_person');
+  if (items.some((i) => isToSend(i) && (!how.only || i.kind !== 'discount'))) {
+    // (The version is only the record of what was agreed — nothing goes with it: `in_person` even when he answered in WhatsApp, or the
+    // history would say a quote was sent now. How he agreed is said by the decisions.)
+    const v = await sendVersion(orderId, { via: 'in_person', only: how.only });
+    await recordDecisions(v.id, v.items.map((s) => ({ itemId: s.itemId, decision: 'approve' as const })), how.via ?? 'in_person', how.note);
   }
   await syncStage(orderId);
 }
@@ -409,7 +421,7 @@ export async function removeLines(itemIds: string[]): Promise<OrderItem[]> {
     const r = await removeItem(i.id);
     if (r) removed.push(r);
   }
-  // (v1.110: a company's part is bought as a draft — deleted, its order to a shop not gone yet goes too; the others — services/buyOk.ts)
+  // (v1.111: a company's part is bought as a draft — deleted, its order to a shop not gone yet goes too; the others — services/buyOk.ts)
   const parts = removed.filter((i) => i.kind === 'part').map((i) => i.id);
   if (parts.length) void import('./buyOk').then((m) => m.stopOrdersOf(orderId, parts));
   // Into the job's bin, as they were (v0.68): to bring back or to see their prices later. Its labour charge taken off by

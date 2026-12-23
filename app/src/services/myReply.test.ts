@@ -39,7 +39,7 @@ beforeEach(async () => {
   asked = [];
   trust = [];
   answer = { variants: [{ messages: ['Ok', 'In process'] }, { messages: ['Not yet. Tomorrow'] }], lang: 'en' };
-  const chats = [chat(C, 'Omar', 9), chat(C2, 'Ali', 8), chat(S, 'Parts One', 7), chat(S2, 'Parts Two', 6), chat(P, 'Brother', 5), chat(P2, 'Friend', 4), chat(BOSS, 'Emil', 3), chat(D, 'Driver', 2)];
+  const chats = [chat(C, 'Omar', 9), chat(C2, 'Ali', 8), chat(S, 'Parts One', 7), chat(S2, 'Parts Two', 6), chat(P, 'Brother', 5), chat(P2, 'Friend', 4), chat(BOSS, 'Boss', 3), chat(D, 'Driver', 2)];
   setWaTransport(
     async (path: string) => {
       if (path === 'status') return { available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: chats.length, unread: 0 };
@@ -113,7 +113,7 @@ describe('the facts of a supplier’s chat', () => {
 describe('the owner and his own people', () => {
   it('the owner gets the board; a personal chat — no facts, only his personal chats alike', async () => {
     await customers();
-    await saveWaAuto('boss', { to: { chat: BOSS, name: 'Emil' } });
+    await saveWaAuto('boss', { to: { chat: BOSS, name: 'Boss' } });
     await writeMyReply(BOSS);
     expect(asked[0].body.kind).toMatch(/owner of the garage/);
     expect((asked[0].body.facts as string[]).join('\n')).toMatch(/Job №\d+: Toyota Hiace.*Omar Testov/);
@@ -160,7 +160,7 @@ describe('the owner and his own people', () => {
 describe('v1.98 (the owner’s note #94: «предлагает ответы не под контексту и очень не логичные»): the job made from this chat', () => {
   it('the owner forwarded a car’s card, the app made its job — first on the board, said so; another job — not «made here»', async () => {
     const { o } = await customers();
-    await saveWaAuto('boss', { to: { chat: BOSS, name: 'Emil' } });
+    await saveWaAuto('boss', { to: { chat: BOSS, name: 'Boss' } });
     const c = await createCustomer({ name: 'Card Owner', phone: '', preferredChannel: 'whatsapp', docLanguage: 'en', type: 'individual' });
     const made = await checkIn({ customerId: c.id, plate: { emirate: 'DXB', code: 'BB', number: '10146' }, make: 'Mazda', model: '3', name: c.name, phone: '', docLanguage: 'en', complaint: '', arrivedNow: false });
     await db.orders.update(made.id, { fromChat: { chat: BOSS, msg: 'false_x_1' } });

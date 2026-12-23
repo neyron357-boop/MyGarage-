@@ -187,7 +187,7 @@ describe('the owner’s report in three forms', () => {
     expect(ru.text).toContain('Пересчитано: 985.00 AED');
   }, 60_000);
 
-  it('v1.110 (note №127): bought at one shop, paid for by another — the shop is the supplier, the payer the creditor, in the PDF and the workbook', async () => {
+  it('v1.111 (note №127): bought at one shop, paid for by another — the shop is the supplier, the payer the creditor, in the PDF and the workbook', async () => {
     at('2027-03-15');
     for (const [id, name] of [['shop', 'Al Noor Parts'], ['payer', 'AHMAD']]) await db.suppliers.add({ id, name, createdAt: '2027-01-01T00:00:00.000Z' });
     const e = await addExpense({ date: '2027-03-15', categoryId: await cat('parts'), amountFils: 90_000, vatFils: 0, method: 'credit', vendor: 'Al Noor Parts', supplierId: 'shop', note: 'Gearbox', owedTo: { kind: 'supplier', id: 'payer', name: 'AHMAD' }, overLimitComment: 'test' });

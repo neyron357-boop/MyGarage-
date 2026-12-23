@@ -8,7 +8,8 @@ import { setClaimTransport } from './claim';
 import { createCustomer } from './customers';
 import { addItem, updateItem } from './estimate';
 import { forgetGroupPhotos, readGroupPhotos, settleOldWashes } from './groupPhotos';
-import { quickInvoice } from './money';
+import { removeLines } from './flow';
+import { addPayment, quickInvoice } from './money';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
 import { saveWaAuto } from './waAuto';
@@ -135,6 +136,37 @@ describe('v1.80: the work group’s oil photos', () => {
     expect((await linesOf(job.id)).map((i) => [i.titleEn, i.detail])).toEqual([['GEAR OIL CHANGE', '6LTR CVT FLUID NS-3']]);
     await n.undo!();
     expect(await db.orders.get(job.id)).toBeUndefined();
+  });
+
+  it('v1.110 (the calm-decisions audit, Н1): the job made for the photo with money or a line typed since — «Отменить» deletes nothing, it asks', async () => {
+    chats[WORK] = [{ id: 'false_w_41', chat: WORK, t: ago(3), me: false, type: 'image', text: '', ack: 0, from: { id: 'm@c.us' } }];
+    reads.false_w_41 = oil({ plate: { emirate: 'SHJ', code: '2', number: '4466' }, make: 'Nissan', model: 'Sunny' });
+    expect(await readGroupPhotos()).toBe(1);
+    const n = notices[0];
+    if (n.kind !== 'oil') throw new Error('no card');
+    const typed = await addItem(n.orderId, { kind: 'part', block: 'A', titleEn: 'ALTERNATOR' });
+    expect(await n.undo!()).toEqual({ ask: { id: n.orderId, number: n.number } });
+    await removeLines([typed.id]);
+    await addPayment(n.orderId, { kind: 'prepayment', method: 'cash', amountFils: 5000 });
+    expect(await n.undo!()).toEqual({ ask: { id: n.orderId, number: n.number } });
+    expect(await db.payments.where('orderId').equals(n.orderId).count()).toBe(1);
+    expect(await linesOf(n.orderId)).toHaveLength(1);
+  });
+
+  it('v1.110: a second photo of the same oil only fills the app’s own words in — the job goes whole, nothing asked', async () => {
+    const plate = { emirate: 'SHJ', code: '2', number: '4477' };
+    chats[WORK] = [{ id: 'false_w_42', chat: WORK, t: ago(9), me: false, type: 'image', text: '', ack: 0, from: { id: 'm@c.us' } }];
+    reads.false_w_42 = oil({ plate, make: 'Nissan', model: 'Sunny', grade: '5W-30', litres: undefined });
+    expect(await readGroupPhotos()).toBe(1);
+    const n = notices[0];
+    if (n.kind !== 'oil') throw new Error('no card');
+    const was = (await linesOf(n.orderId))[0].detail;
+    chats[WORK].push({ id: 'false_w_43', chat: WORK, t: ago(3), me: false, type: 'image', text: '', ack: 0, from: { id: 'm@c.us' } });
+    reads.false_w_43 = oil({ plate, make: 'Nissan', model: 'Sunny', grade: '5W-30', litres: 4 });
+    await readGroupPhotos();
+    expect((await linesOf(n.orderId))[0].detail).not.toBe(was);
+    expect(await n.undo!()).toBeUndefined();
+    expect(await db.orders.get(n.orderId)).toBeUndefined();
   });
 
   it('not taken: not oil, not sure, no plate read whole, a new car not read sure enough, the garage’s own photo', async () => {

@@ -35,7 +35,7 @@ export interface OpView {
   source: string;
   who: string;
   supplier: string;
-  /** On credit (v1.110, №127): the shop and whom it is owed to — «Bought from Al Noor Auto · owed to Ahmed»; one and the same — «owed to …». */
+  /** On credit (v1.111, №127): the shop and whom it is owed to — «Bought from Al Noor Auto · owed to Ahmed»; one and the same — «owed to …». */
   sides: string;
   category: string;
   order: string;

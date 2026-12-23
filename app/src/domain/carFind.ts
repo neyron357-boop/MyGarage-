@@ -4,7 +4,7 @@ import { normalizeText, type Term } from './search';
 import type { Customer, Order, Stage, Vehicle } from './types';
 
 /*
- * Which car — or customer — money is for (v1.110, the owner's note №126 on «Новая запись»: «переделай этот модуль поиска нормально и
+ * Which car — or customer — money is for (v1.111, the owner's note №126 on «Новая запись»: «переделай этот модуль поиска нормально и
  * расширенно с фото автомобилями, чтобы сразу узнал»). The search before it took the whole query as one piece of text, gave the first
  * six cars in no order («hiace» — any six of the garage's Hiaces, the one standing here maybe not among them), and knew no job's
  * number, year, colour or driver.

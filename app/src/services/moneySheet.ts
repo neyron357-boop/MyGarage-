@@ -108,7 +108,7 @@ export function sheetRowOf(e: LedgerEntry, { catBy, incomeBy, orderBy, carBy, cu
     amountFils: e.amountFils,
     payment: credit ? 'Credit' : e.purse === 'cash' ? 'Cash' : e.purse === 'outside' ? 'Owner' : 'Card',
     category: sheetCategory(e, catBy, incomeBy),
-    // v1.110 (№127): bought at one shop, owed to another — both said, each by its word (read back so: `owedInNotes`).
+    // v1.111 (№127): bought at one shop, owed to another — both said, each by its word (read back so: `owedInNotes`).
     notes: [credit && e.owedTo ? `Owed to ${e.owedTo}` : '', shop ? `Bought from ${shop}` : '', about, wage, what].filter(Boolean).join(' — '),
     way: wayOf(e),
     leftFils: credit ? e.leftFils : undefined,
@@ -247,7 +247,7 @@ async function owedNamed(name: string): Promise<OwedPick> {
   return supplier ? { kind: 'supplier', id: supplier.id, name: supplier.name } : { kind: 'new', name };
 }
 
-/** The shop of a «Credit» row when another one is owed for it (v1.110, №127): the supplier of the base by that name, else the name itself. */
+/** The shop of a «Credit» row when another one is owed for it (v1.111, №127): the supplier of the base by that name, else the name itself. */
 async function shopNamed(name: string): Promise<{ supplierId?: string; vendor: string }> {
   const k = sellerKey(name);
   const s = k.length >= 3 ? (await db.suppliers.toArray()).filter((x) => sellerKey(x.name) === k).sort((a, b) => Number(!!a.archivedAt) - Number(!!b.archivedAt))[0] : undefined;

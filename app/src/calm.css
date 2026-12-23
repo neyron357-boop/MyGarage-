@@ -5916,7 +5916,7 @@ html.desk .dpart-list {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* v1.110 (BuyOk.tsx, №128): how it is paid — the cash box on the title's row, orange when it is not enough; the two yeses — a row each */
+/* v1.111 (BuyOk.tsx, №128): how it is paid — the cash box on the title's row, orange when it is not enough; the two yeses — a row each */
 .buy-till {
   margin-left: auto;
   font-size: 13px;
@@ -6559,7 +6559,7 @@ button.hf-round-title::after {
   }
 }
 
-/* ---------- v1.110 (the owner's note №126): what a money entry is for — the cars by their photos (features/money/LinkPicker.tsx) ---------- */
+/* ---------- v1.111 (the owner's note №126): what a money entry is for — the cars by their photos (features/money/LinkPicker.tsx) ---------- */
 /* The field that opens the finder: the search's own look, a button. */
 .find-field {
   flex: none;

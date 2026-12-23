@@ -1816,7 +1816,7 @@ export interface EstimateVersion {
    * person» were this): no quote went anywhere — the history says the lines were agreed at the invoice, not that a quote went.
    */
   atInvoice?: true;
-  /** The first quote that really goes to the customer, though he agreed in person before it (v1.110): its `number` is not 1, its words are the first one's. */
+  /** The first quote that really goes to the customer, though he agreed in person before it (v1.111): its `number` is not 1, its words are the first one's. */
   first?: true;
 }
 
@@ -2176,7 +2176,7 @@ export interface Expense {
    */
   lenderId?: string;
   /**
-   * On credit — a supplier of the base who paid for what another shop brought (v1.110, the owner's note №127: «привозит один
+   * On credit — a supplier of the base who paid for what another shop brought (v1.111, the owner's note №127: «привозит один
    * магазин, а за него платить другой человек, а мы должны этому человеку, но приложение думает, что покупка была у этого
    * человека, а не у магазина»): he is owed, the seller (`supplierId`, `vendor`) stays the shop. Set only when he is not the
    * seller; means nothing once the expense is not on credit (`owedToOf` in domain/debts.ts).
@@ -2208,8 +2208,11 @@ export interface Expense {
    * руководителю» — never by itself (services/waAuto.ts).
    */
   scanned?: true;
-  /** Sent to the boss by hand (v0.81): when, and for which job — the sheet says so; another job picked sends again. */
-  toBoss?: { at: string; orderId: string };
+  /**
+   * The boss was told of it (v0.81 by hand; v1.110 by itself too): when, and for which job. v1.110 (the calm-decisions audit, Н3): the
+   * sum told and what was told (`said` — services/waAuto.ts `expenseSaid`): corrected since — it can go again, as a change.
+   */
+  toBoss?: { at: string; orderId?: string; fils?: number; said?: string };
   /**
    * v1.107 — whose word its category is, when not simply picked: 'wait' — nobody's yet, it stands in «Прочее» for the garage's AI
    * to sort; `{ at }` — the AI sorted it; 'off' — «Прочее» by the manager's word, or the AI knew no better: not asked again.

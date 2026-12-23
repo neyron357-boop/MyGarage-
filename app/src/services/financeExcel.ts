@@ -422,7 +422,7 @@ export function financeWorkbook({ v, sheet }: FinanceBookInput): Uint8Array {
   const creditTotalRow = creditRows.length;
   creditRows.push([], [cell(t('fin.doc.s5'), S.section)]);
   const coHead = creditRows.length + 1;
-  // v1.110 (№127): the shop beside the one owed — one brings the parts, another pays for them.
+  // v1.111 (№127): the shop beside the one owed — one brings the parts, another pays for them.
   creditRows.push(heads([t('fin.col.date'), t('fin.col.creditor'), t('fin.col.what'), t('fin.col.taken'), t('fin.col.repaid'), t('fin.col.paidBy'), t('fin.col.order'), t('fin.col.supplier')]));
   for (const o of cr.ops) {
     const x = v.ops.get(o.key);

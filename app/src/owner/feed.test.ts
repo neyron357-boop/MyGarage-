@@ -115,7 +115,7 @@ async function aDay() {
 }
 
 describe('the owner’s feed (v1.109)', () => {
-  it('v1.110 (note №127): bought at one shop, paid by another — «Bought from» is the shop, the payer is whom the garage owes', async () => {
+  it('v1.111 (note №127): bought at one shop, paid by another — «Bought from» is the shop, the payer is whom the garage owes', async () => {
     at('09:00');
     for (const [id, name] of [['shop', 'AL NOOR AUTO'], ['payer', 'AHMAD']]) await db.suppliers.add({ id, name, createdAt: '2026-01-01T00:00:00.000Z' });
     const e = await addExpense({ date: DAY, categoryId: await cat('parts'), amountFils: 30_000, vatFils: 0, method: 'credit', vendor: 'AL NOOR AUTO', supplierId: 'shop', note: 'BRAKE PADS', owedTo: { kind: 'supplier', id: 'payer', name: 'AHMAD' } });

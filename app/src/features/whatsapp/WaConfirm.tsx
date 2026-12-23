@@ -66,7 +66,7 @@ export function WaConfirm() {
   }, [asks.length]);
 
   const errorText = useErrorText();
-  // v1.110: a part refused on the job — its order to the shop, waiting or «Позже», was stopped by itself; or could not be.
+  // v1.111: a part refused on the job — its order to the shop, waiting or «Позже», was stopped by itself; or could not be.
   useEffect(() => onOrdersStopped((r) => notifications.show('failed' in r ? { color: 'red', message: errorText(r.failed), autoClose: 7000 } : { message: t('buyOk.stopped') })), [t, errorText]);
 
   const send = (list: WaAsk[]) =>

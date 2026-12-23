@@ -17,7 +17,7 @@ import { AppError } from './errors';
  * it goes off the lists (`archivedAt`: nothing is deleted). «Отменить» (`undoExpenseSeller`) puts it all back — a
  * supplier's notes only if no one changed them since.
  *
- * On credit (v1.110, the owner's note №127: «привозит один магазин, а за него платить другой человек, а мы должны этому человеку»): the
+ * On credit (v1.111, the owner's note №127: «привозит один магазин, а за него платить другой человек, а мы должны этому человеку»): the
  * shop put right does not move the debt — the one it was owed to stays owed (`owedSupplierId`, `owedName`), also when he had been
  * written as the seller. Only a seller the paper misread takes the debt with him: the garage never owed that reading.
  */
@@ -44,7 +44,7 @@ function addedWith(s: Supplier, e: Expense): boolean {
   return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= ADDED_WITH_MS;
 }
 
-/** Nothing of the garage's but this expense has the supplier: no other expense (nor a debt to him — v1.110), no job's line, no paper invoice. */
+/** Nothing of the garage's but this expense has the supplier: no other expense (nor a debt to him — v1.111), no job's line, no paper invoice. */
 async function onlyThis(supplierId: string, expenseId: string): Promise<boolean> {
   const [lines, papers, expenses] = await Promise.all([
     db.items.where('supplierId').equals(supplierId).count(),
@@ -55,12 +55,12 @@ async function onlyThis(supplierId: string, expenseId: string): Promise<boolean>
 }
 
 /**
- * The paper of this expense misread its seller: a scan's supplier, added off it or taken for another of the base. (Since v1.110 a payer
+ * The paper of this expense misread its seller: a scan's supplier, added off it or taken for another of the base. (Since v1.111 a payer
  * is kept apart — `owedSupplierId`; in an older scan he may be the one standing there.) Not one the manager put there by hand.
  */
 const misread = (s: Supplier, e: Expense) => !!e.scanned && (addedWith(s, e) || e.createdAt >= APART_SINCE);
 
-/** Whom a credit is owed to once its shop is another (v1.110): as before it — see the head of this file. */
+/** Whom a credit is owed to once its shop is another (v1.111): as before it — see the head of this file. */
 function owedAfter(e: Expense, from: Supplier | undefined, to: Supplier | undefined): Pick<Expense, 'owedSupplierId' | 'owedName'> {
   if (e.method !== 'credit' || e.lenderId) return {};
   const none = { owedSupplierId: undefined, owedName: undefined };
@@ -81,7 +81,7 @@ export async function setExpenseSeller(expenseId: string, supplierId: string | u
     if (!e || e.voidedAt) throw new AppError('err.notFound');
     // (no supplier picked while the seller is only a name written — the name goes)
     const from = e.supplierId ? await db.suppliers.get(e.supplierId) : undefined;
-    // (written before v1.110 with another shop's name on the paper, he may be picked as the shop now — domain/debts.ts `payerAsShop`)
+    // (written before v1.111 with another shop's name on the paper, he may be picked as the shop now — domain/debts.ts `payerAsShop`)
     const isShop = !from || !!sellerOwed(e, owedIndex([from]))?.supplier;
     if ((e.supplierId ?? undefined) === supplierId && (supplierId ? isShop : !e.vendor)) return undefined;
     const to = supplierId ? await db.suppliers.get(supplierId) : undefined;

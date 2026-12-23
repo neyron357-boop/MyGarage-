@@ -201,6 +201,7 @@ export const en: typeof ru = {
     beforeJobDay: 'The date is before the job’s day',
     afterJobDocs: 'The job’s day can’t be after its invoice or payments',
     debtPaymentAmount: 'A debt payment’s amount can’t change: delete it and record it again',
+    answerOld: 'The job changed after his answer — look again',
     invoiceExists: 'An invoice is already issued — correct it with a credit note',
     groupChosen: 'Choose another group for the job first',
     groupsTold: 'The customer has already been told about this group’s lines',
@@ -589,7 +590,10 @@ export const en: typeof ru = {
     mileageHistory: 'Mileage by visit',
   },
   // v0.81: the job's quick «＋» sheet and «+ Price».
-  answer: { all: 'Agrees to all', none: 'Refuses all', option: 'Option {{n}}', some: 'Yes: {{agree}} · no: {{refuse}}', agree: 'Approve', refuse: 'Record refusal', record: 'Record: {{what}}' },
+  answer: { all: 'Agrees to all', none: 'Refuses all', option: 'Option {{n}}', some: 'Yes: {{agree}} · no: {{refuse}}', agree: 'Approve', refuse: 'Record refusal', record: 'Record: {{what}}',
+    which: 'for which car?', both: 'Both', every: 'All · {{n}}', ask: 'Ask the customer', asked: 'asked at {{time}}', jobNo: 'job no. {{number}}', saved: 'Recorded: {{what}}',
+    news: '❓ {{who}} answered — for which car?',
+    msgWhich: 'Hello {{name}}! You replied “{{said}}” — which car is it for?', msgWhichVoice: 'Hello {{name}}! Thank you for your answer — which car is it for?', msgWhichHint: 'Reply with the number, or “all”.' },
   mech: { found: 'The mechanic found', done: 'The mechanic: done', doneToo: 'done', add: 'Add · {{n}}', mark: 'Mark · {{n}}', both: 'Add and mark', taken: 'From the mechanic: {{added}} added, {{done}} marked' },
   complaintAi: { say: 'Say it', listening: 'Speak… {{time}}', writing: 'The AI is writing…', toEnglish: 'In English', none: 'Didn’t catch that — say it again', translated: 'The complaint is in English' },
   mulkiya: { until: 'Until', expires: 'Mulkiya expiry', named: 'The customer’s name from the Mulkiya: {{name}}' },
@@ -611,7 +615,7 @@ export const en: typeof ru = {
   payShot: { transfer: 'Transfer', card: 'Card', record: 'Record', onShot: 'on the screenshot {{sum}}', saved: 'Payment recorded' },
   // v1.108 (№118): any part of the job, any supplier, the price for one.
   buy: { title: 'Order', parts: 'Parts', each: 'each · before VAT', supplier: 'Supplier', to: 'To', asOffered: 'Who offered', noSupplier: 'no supplier picked', priceOf: '{{name}}’s price', price: 'Price', bought: 'ordered already', waits: 'not agreed yet', none: 'No parts on the job', when: 'When', go: 'Order · {{n}}', pickParts: 'Pick the parts', pickSupplier: 'Pick a supplier', whens: { soon: 'Collect now', evening: 'Today 17:00', morning: 'Tomorrow 9:00', deliver: 'Deliver' }, kind: { oem: 'original', aftermarket: 'aftermarket', used: 'used' } },
-  // v1.110 (№128): the golden rule of buying — the customer, then the owner, then the shop
+  // v1.111 (№128): the golden rule of buying — the customer, then the owner, then the shop
   buyOk: {
     pay: 'Payment',
     pays: { cash: 'Cash', card: 'Card', credit: 'On credit' },
@@ -1819,6 +1823,7 @@ export const en: typeof ru = {
     dueDay: 'Day',
     dueTime: 'Time',
     dueClear: 'Clear',
+    dueSaid: 'Due {{when}}',
     profit: 'Profit',
     who: 'Who does it',
     prevVisit: 'Last visit',
@@ -2103,7 +2108,7 @@ export const en: typeof ru = {
   },
   owed: {
     title: 'Owed to',
-    // v1.110 (№127): the shop apart from the one owed
+    // v1.111 (№127): the shop apart from the one owed
     shop: 'Bought from',
     changed: 'Owed to {{name}}',
     find: 'Find',
@@ -2182,7 +2187,7 @@ export const en: typeof ru = {
     nobody: 'nobody',
     nobodyTo: 'no one',
   },
-  // v1.110 (№126): the finder of a car or a customer for a money entry — with photos
+  // v1.111 (№126): the finder of a car or a customer for a money entry — with photos
   carFind: {
     title: 'Car or customer',
     search: 'Plate, make, name',
@@ -3809,7 +3814,7 @@ export const en: typeof ru = {
     pickChat: 'Choose a chat',
     otherNumber: 'Other number',
     wholeChat: 'Whole chat',
-    boss: { send: 'Send to the owner', sentAt: 'Sent ✓✓ · {{time}}', pickJob: 'Choose the job first', noJob: 'Choose the job first', noChat: 'The owner’s chat is not set', sent: 'Waiting for review — “Check and send”' },
+    boss: { send: 'Send to the owner', sendChange: 'Send the change', sentAt: 'Sent ✓✓ · {{time}}', pickJob: 'Choose the job first', noJob: 'Choose the job first', noChat: 'The owner’s chat is not set', sent: 'Waiting for review — “Check and send”' },
     setup: 'Setup',
     unreadN_one: '{{count}} unread',
     unreadN_few: '{{count}} unread',
@@ -4150,6 +4155,7 @@ export const en: typeof ru = {
     withdrawn: 'Taken back from the customer: {{names}}',
     withdrawnN: 'Lines taken back from the customer: {{n}}',
     revised: 'Back to draft: {{names}}',
+    answerUndone: 'The customer’s answer undone',
     done: 'Done: {{names}}',
     undone: 'Marked not done: {{names}}',
     unconfirmed: 'Lines archived: {{n}}',
@@ -4224,6 +4230,8 @@ export const en: typeof ru = {
     mechanicNone: 'Mechanic removed',
     customer: 'The job’s customer changed',
     field: { complaint: 'Complaint changed', due: 'Due date changed', booking: 'Booking moved', day: 'Job day: {{day}}', lang: 'Document language changed' },
+    moved: { due: 'Due: {{when}}', dueOff: 'Due time removed', booking: 'Booking: {{when}}', bookingOff: 'Booking removed' },
+    movedFrom: 'was {{when}}',
     copied: 'Job copied → #{{ref}}',
     imported: 'Imported from PDF',
     obd: 'Scanner report',
@@ -4879,6 +4887,9 @@ export const en: typeof ru = {
     expenseCatMany_other: '{{count}} expenses',
     requestTitle: 'A request from WhatsApp',
     bookingTitle: 'A booking from WhatsApp',
+    // v1.110: the request went onto the car's open job; what its «Отменить» left there.
+    requestMerged: 'Added to the job',
+    undoStayed: 'Lines kept: {{n}} — already in work',
     // v1.78: a job made of a photo the manager picked in a chat (a Mulkiya, a VIN plate).
     photoJobTitle: 'A job from the photo',
     // v1.78: the talk recorded while lines were added held no words — taken off.

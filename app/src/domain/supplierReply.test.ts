@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { kindOnly, netUnit, numbersSaid, parseReply, saysPrice, type AskLine, type ParsedReply } from './supplierReply';
+import { partsRequestText } from '../services/messages';
+import { supplierOrderText } from './supplierOrder';
+import { isTyre, kindOnly, netUnit, numbersSaid, parseReply, saysPrice, type AskLine, type ParsedReply } from './supplierReply';
 
 /*
  * The suppliers' answers in the formats the garage's own suppliers use (read in its WhatsApp, v0.79) — every car,
@@ -312,5 +314,194 @@ describe('v1.94: what the garage’s suppliers wrote that was read wrong (its ch
     expect(saysPrice('DRIVER NUMBER 971 50 123 4567')).toBe(false);
     expect(saysPrice('bank account 200266044, IBAN AE000000000000000000')).toBe(false);
     expect(saysPrice('15 MINUTS')).toBe(false);
+  });
+});
+
+/** Read before v1.110 as prices — the cheapest was put as the line's cost by itself («will deliver 17:00» — 17 AED). */
+describe('v1.110 (the calm-decisions audit, A20): times, years, our own order, return terms, one side', () => {
+  const pads = ask(['FRONT BRAKE PADS']);
+
+  it('a clock time is no price, a price beside it stays', () => {
+    for (const t of ['will deliver 17:00', 'ok 16:30', 'Driver coming 16:00', 'come 5pm', 'come 5 pm', 'at 5.30 pm', 'driver at 17:00', 'after 5:30pm', 'before 16.30', 'driver coming at 6', 'shop open 9 to 10 pm', '5 p.m', 'will send by 14.10, 11:00', 'about 30 working days', 'from 9 to 6', 'we open 8.30 to 9'])
+      expect(parseReply(t, pads).lines, t).toEqual([]);
+    expect(short(parseReply('180 org driver coming 16:00', pads))).toEqual({ 0: ['oem 180 unsaid «driver coming»'] });
+    expect(saysPrice('will deliver 17:00')).toBe(false);
+    // «16.30» with no time word is money, a list's «2:45» its second line's price
+    expect(short(parseReply('16.30', pads))).toEqual({ 0: ['aftermarket? 16.3 unsaid'] });
+    expect(short(parseReply('1:130\n2:45', ask(['FRONT BRAKE PADS'], ['OIL FILTER'])))).toEqual({ 0: ['aftermarket? 130 unsaid'], 1: ['aftermarket? 45 unsaid'] });
+    // …«5:30» alone to a list of five parts is not the fifth one's price
+    expect(parseReply('5:30', ask(['A'], ['B'], ['C'], ['D'], ['E'])).lines).toEqual([]);
+  });
+
+  it('a year beside the car’s words is no price; a price of that size is', () => {
+    const car = { make: 'Toyota', sent: '*Toyota Camry 2018*\nVIN: JTNB11HK5J3000001\n\n1. FRONT BRAKE PADS' };
+    for (const t of ['camry 2018 brake pads', '2018 camry', 'for toyota 2015', 'camry 2015 to 2018 same', 'CAMRY-2018', 'nissan 2015 only', '2018 available']) expect(parseReply(t, pads, car).lines.flatMap((l) => l.offers.filter((o) => o.unitFils !== undefined)), t).toEqual([]);
+    expect(short(parseReply('camry 2018 pads 180 org', pads, car))[0][0]).toMatch(/^oem 180 unsaid/);
+    // the car as the job has it (asked by hand: our words named no car)
+    expect(parseReply('hiace 2016', pads, { car: 'Toyota Hiace' }).lines).toEqual([]);
+    const gearbox = ask(['GEARBOX USED']);
+    expect(short(parseReply('2025 AED', gearbox, car))).toEqual({ 0: ['used 2025 unsaid'] });
+    expect(short(parseReply('gearbox 2020 dup', gearbox, car))[0][0]).toContain('2020 unsaid');
+    expect(short(parseReply('camry 2018 --- 2010+vat', gearbox, car))[0][0]).toMatch(/^used 2010 net/);
+    expect(short(parseReply('toyota 2000 org', gearbox, car))[0][0]).toContain('2000 unsaid');
+  });
+
+  it('the number of our order is no price when our words said it', () => {
+    expect(parseReply('order 512 ready', pads, { sent: 'order 512: front brake pads' }).lines).toEqual([]);
+    expect(short(parseReply('order 350', pads, { sent: '1. FRONT BRAKE PADS' }))).toEqual({ 0: ['aftermarket? 350 unsaid'] });
+  });
+
+  it('our own order sent back is ours; what he wrote into it is his', () => {
+    const text = supplierOrderText({ title: 'Toyota Camry 2018', vin: 'JTNB11HK5J3000001' }, [{ name: 'BRAKE PADS', qty: 1, kind: 'oem', costFils: 18000 }, { name: 'OIL FILTER', qty: 12, costFils: 125000 }], { by: 'pickup', at: 'today at 17:00' }, { name: 'TEST GARAGE LLC', trn: '100000000000003', address: 'Industrial 4, Dubai' });
+    const two = ask(['BRAKE PADS'], ['OIL FILTER', 12]);
+    for (const lines of [two, two.slice(0, 1)]) {
+      const r = parseReply(text, lines, { make: 'Toyota' });
+      expect(r.lines).toEqual([]);
+      expect(r.other).toBeUndefined();
+      expect(r.unmatched).toEqual([]);
+    }
+    expect(saysPrice(text)).toBe(false);
+    expect(short(parseReply(text.replace('180.00 AED', '180.00 AED   195'), two))).toEqual({ 0: ['aftermarket? 195 unsaid'] });
+    expect(short(parseReply(text.replace('1,250.00 AED', '1,250.00 AED NA'), two))).toEqual({ 1: ['NA'] });
+  });
+
+  it('«only left» — that side is there; «nothing left» — not available', () => {
+    const arm = ask(['LOWER ARM LEFT AND RIGHT', 2]);
+    for (const t of ['only left', 'left only', 'only right side', 'right only', 'only front', 'have only left side']) {
+      const o = parseReply(t, arm).lines[0]?.offers[0];
+      expect(o?.na, t).toBeUndefined();
+      expect(o?.unitFils, t).toBeUndefined();
+      expect(o?.note, t).toMatch(/only/);
+    }
+    expect(short(parseReply('180 dup only left', arm))).toEqual({ 0: ['aftermarket 180 unsaid «only left»'] });
+    expect(short(parseReply('only 1 left', pads))).toEqual({ 0: ['aftermarket? - unsaid «only 1 left»'] });
+    expect(short(parseReply('180 org only 6 left', pads))).toEqual({ 0: ['oem 180 unsaid «only 6 left»'] });
+    // the other side than the line's — not this part
+    expect(short(parseReply('only rear', pads))).toEqual({ 0: ['NA «only rear»'] });
+    for (const t of ['nothing left', 'no left', 'not left', 'no more left']) expect(allNa(parseReply(t, pads)), t).toBe(true);
+    // a question, not an answer; «right» of time
+    for (const t of ['so only left ?', 'you need lower arm only right ?', 'only right now']) expect(parseReply(t, arm).lines.filter((l) => l.offers.some((o) => !o.na)), t).toEqual([]);
+    // to a request of several parts it says none of them «not available»
+    expect(parseReply('only left', ask(['LOWER ARM'], ['OIL FILTER'])).lines).toEqual([]);
+    expect(short(parseReply('lower arm only left', ask(['LOWER ARM'], ['OIL FILTER'])))).toEqual({ 0: ['aftermarket? - unsaid «only left»'] });
+  });
+
+  it('return and warranty terms are neither the delivery nor a price', () => {
+    expect(short(parseReply('180, 7 days return', pads))).toEqual({ 0: ['aftermarket? 180 unsaid «7 days return»'] });
+    expect(short(parseReply('180 org return 3 days', pads))).toEqual({ 0: ['oem 180 unsaid «return 3 days»'] });
+    expect(short(parseReply('180 return within 10 days, 2 days order', pads))).toEqual({ 0: ['aftermarket? 180 unsaid d2 «return within 10 days»'] });
+    expect(short(parseReply('180 dup no return', pads))).toEqual({ 0: ['aftermarket 180 unsaid «no return»'] });
+    expect(short(parseReply('180 6 months warranty', pads))).toEqual({ 0: ['aftermarket? 180 unsaid «6 months warranty»'] });
+    expect(parseReply('7 days return', pads).lines).toEqual([]);
+  });
+});
+
+describe('v1.110 (the calm-decisions audit, Н2): tyres', () => {
+  const tyre = ask(['TYRE 205/55R16', 4]);
+
+  it('which line is a tyre', () => {
+    for (const n of ['TYRE', 'TIRES 205/55R16', 'Шины', 'SPARE TYRE', '235/60 R18']) expect(isTyre(n), n).toBe(true);
+    for (const n of ['TYRE PRESSURE SENSOR', 'TYRE BOLTS AND NUTS', 'TYRE VALVE', 'BRAKE PADS', 'TIE ROD']) expect(isTyre(n), n).toBe(false);
+  });
+
+  it('the size, the index and the year are no prices; the year, the country and the maker are kept', () => {
+    expect(short(parseReply('205/55/16 2024 130 each', tyre))).toEqual({ 0: ['aftermarket? 130 unsaid «2024»'] });
+    expect(short(parseReply('2025 china 150', tyre))).toEqual({ 0: ['aftermarket 150 unsaid «2025 · China»'] });
+    expect(short(parseReply('Bridgestone 205/55R16 2025 japan 240', tyre))).toEqual({ 0: ['aftermarket 240 unsaid [BRIDGESTONE] «2025 · Japan»'] });
+    expect(short(parseReply('205 55 16 91V 4x130', tyre))).toEqual({ 0: ['aftermarket? 130 x4 unsaid'] });
+    expect(short(parseReply('195/65 R15 91 H 140+vat DOT 1224', tyre))).toEqual({ 0: ['aftermarket? 140 net «DOT 1224»'] });
+    expect(short(parseReply('235/60R18 121/118S DOT 2024 indonesia 310 aed', tyre))).toEqual({ 0: ['aftermarket? 310 unsaid «2024 · Indonesia»'] });
+    expect(short(parseReply('31x10.5R15 420', ask(['TYRE', 4])))).toEqual({ 0: ['aftermarket? 420 unsaid'] });
+    expect(short(parseReply('205/55 130', tyre))).toEqual({ 0: ['aftermarket? 130 unsaid'] });
+    expect(parseReply('205/55/16 2025 china', tyre).lines).toEqual([]);
+  });
+
+  it('two tyres on a line: each its own maker, year and country', () => {
+    expect(short(parseReply('bridgestone 2025 japan 240 / linglong 2024 china 130', tyre))).toEqual({ 0: ['aftermarket 240 unsaid [BRIDGESTONE] «2025 · Japan»', 'aftermarket 130 unsaid [LINGLONG] «2024 · China»'] });
+    expect(short(parseReply('240 michelin 2025 130 linglong 2024', tyre))).toEqual({ 0: ['aftermarket 240 unsaid [MICHELIN] «2025»', 'aftermarket 130 unsaid [LINGLONG] «2024»'] });
+  });
+
+  it('our list sent back, sizes telling two tyre lines apart', () => {
+    expect(short(parseReply('1. TYRE 205/55R16 × 4 130', tyre))).toEqual({ 0: ['aftermarket? 130 unsaid'] });
+    const two = ask(['TYRE 205/55R16', 2], ['TYRE 235/60R18', 2]);
+    expect(short(parseReply('235/60/18 2025 200\n205/55/16 2024 130', two))).toEqual({ 0: ['aftermarket? 130 unsaid «2024»'], 1: ['aftermarket? 200 unsaid «2025»'] });
+  });
+
+  it('a list under each size («maker country year @price+vat», «Y26»)', () => {
+    const list = '205/55R16\n\nRoadx China 2026 @210+vat\n\nBridgestone Japan Y25 @390+vat';
+    const got = ['aftermarket 210 net [ROADX] «2026 · China»', 'aftermarket 390 net [BRIDGESTONE] «2025 · Japan»'];
+    expect(short(parseReply(list, tyre))).toEqual({ 0: got });
+    // two sizes asked and one listed: both prices are that size's, not one for each line
+    const two = ask(['TYRE 235/60R18', 2], ['TYRE 205/55R16', 2]);
+    expect(short(parseReply(list, two))).toEqual({ 1: got });
+    expect(short(parseReply(`${list}\n235/60 R18\nRoadx China 2026 @310+vat`, two))).toEqual({ 0: ['aftermarket 310 net [ROADX] «2026 · China»'], 1: got });
+    // a tyre and another part asked: the list is the tyre's, the part's line its own
+    expect(short(parseReply(`${list}\nbattery 320`, ask(['TYRE 205/55R16', 4], ['BATTERY'])))).toEqual({ 0: got, 1: ['aftermarket? 320 unsaid'] });
+    // another size than ours beside it
+    const more = parseReply(`${list}\n215/65R17\nRoadx China 2026 @250+vat`, tyre);
+    expect(short(more)).toEqual({ 0: got });
+    expect(more.unmatched).toContain('Roadx China 2026 @250+vat');
+  });
+
+  it('only for tyres: the same numbers to another part are its prices', () => {
+    expect(short(parseReply('2025', ask(['GEARBOX'])))).toEqual({ 0: ['aftermarket? 2025 unsaid'] });
+    expect(short(parseReply('2025 AED', tyre))).toEqual({ 0: ['aftermarket? 2025 unsaid'] });
+    expect(short(parseReply('tyre 2024 130\ngearbox --- 2025', ask(['TYRE', 4], ['GEARBOX'])))).toEqual({ 0: ['aftermarket? 130 unsaid «2024»'], 1: ['aftermarket? 2025 unsaid'] });
+  });
+
+  it('our request with its tyres’ line, sent back, is ours', () => {
+    const text = partsRequestText({ make: 'Toyota', model: 'Camry', year: 2018 }, [{ titleEn: 'TYRE 205/55R16', qty: 4 }], { from: 'TEST GARAGE LLC' });
+    const r = parseReply(text, tyre, { make: 'Toyota', sent: text });
+    expect(r.lines).toEqual([]);
+    expect(r.unmatched).toEqual([]);
+    expect(short(parseReply(text.replace('× 4', '× 4  130 china 2025'), tyre, { sent: text }))).toEqual({ 0: ['aftermarket 130 unsaid «2025 · China»'] });
+  });
+});
+
+describe('a real price beside a time, a year, a size (the review of v1.110)', () => {
+  const one = ask(['SHOCK ABSORBER']);
+  const about = { make: 'Toyota', car: 'Toyota Camry', sent: 'Toyota Camry 2018\n1. SHOCK ABSORBER' };
+  const price = (text: string, asked = one, opts: Parameters<typeof parseReply>[2] = about) => Object.values(short(parseReply(text, asked, opts))).flat().map((x) => Number(/\d+(?:\.\d+)?/.exec(x)?.[0]));
+
+  it.each([
+    ['180 at 5 pm delivery', 180], ['today 180 by 6 pm', 180], ['180 at 10 am tomorrow', 180], ['180 5:30 pm', 180], ['350+vat at 6 pm delivery', 350], ['1. 180 by 6 pm today', 180],
+    ['350 2018 model', 350], ['model 2018 350', 350], ['year 2018 350', 350], ['1. year 2018 180', 180],
+    ['80 - 5 pm', 80], ['available 80 - 5 pm delivery', 80], ['org 85 and 6 pm delivery', 85], ['org 95 or 5 pm', 95],
+    ['org 1990 toyota', 1990], ['2016-2018 180', 180], ['180 org (2015-2018)', 180], ['180 for 2016, 2017, 2018', 180], ['camry 2018, 180', 180], ['camry 2018 2000 org', 2000], ['camry 2018 / 2000 org', 2000], ['org toyota 1990 2 days', 1990],
+    ['filter at 20 today', 20], ['at 20/- today', 20], ['at 12.50 today', 12.5], ['at 20 org today', 20],
+    ['shock absorber org toyota 1990', 1990], ['2000 camry 2018', 2000],
+  ] as [string, number][])('«%s» — %i', (text, fils) => expect(price(text)).toEqual([fils]));
+
+  it('and still no price: the time, the year alone', () => {
+    for (const t of ['will deliver 17:00', '5 to 6 pm', 'at 5 pm', 'camry 2018', '2016 camry available', 'driver coming at 6', 'open 9 to 6', '2015-2018 available', '2015 to 2018 same', 'camry 2018/2019 available', 'camry 2018, available', 'at 5.30 today']) expect(price(t), t).toEqual([]);
+  });
+
+  it('a list: each line its own', () => {
+    expect(short(parseReply('shock 180 by 6 pm today\nfilter 25', ask(['SHOCK ABSORBER'], ['OIL FILTER']), about))).toMatchObject({ 0: [expect.stringContaining('aftermarket? 180')], 1: ['aftermarket? 25 unsaid'] });
+    expect(short(parseReply('1. org toyota 1980\n2. 25', ask(['SHOCK ABSORBER'], ['OIL FILTER']), about))).toMatchObject({ 0: [expect.stringContaining('1980')], 1: [expect.stringContaining('25')] });
+  });
+
+  it('«2:50» is the second line’s price; the hour only when said so', () => {
+    const three = ask(['SHOCK ABSORBER'], ['OIL FILTER'], ['FAN BELT']);
+    const of = (t: string) => short(parseReply(t, three, about));
+    expect(of('2:50\nothers na')[1]).toEqual([expect.stringContaining('50')]);
+    expect(of('2:45 available')[1]).toEqual([expect.stringContaining('45')]);
+    expect(of('2:20\nshock 180')).toMatchObject({ 0: [expect.stringContaining('180')], 1: [expect.stringContaining('20')] });
+    expect(of('2:45 pm')).toEqual({});
+    expect(of('driver 2:45')).toEqual({});
+  });
+
+  it('not sure — the AI is asked', () => {
+    expect(saysPrice('2010 toyota agency', one, about)).toBe(true);
+    expect(saysPrice('camry 2018 available', one, about)).toBe(false);
+  });
+
+  it.each([
+    ['245 2024', 245], ['130 aed 2024 china', 130], ['bridgestone 260 aed 2025', 260], ['bridgestone 2024, 260', 260], ['2024, 130', 130], ['215 2023', 215], ['245 2024+vat', 245], ['205/55r16 bridgestone 235 2024', 235], ['bridgestone 245/2024', 245], ['bridgestone 245 2024 made in japan with fitting', 245],
+    ['bridgestone year 2025 240', 240], ['bridgestone 240 2025 year japan', 240], ['dot 24 240', 240],
+  ] as [string, number][])('a tyre: «%s» — %i', (text, aed) => expect(price(text, ask(['TYRE 205/55R16', 4]), {})).toEqual([aed]));
+
+  it('two tyres, each with its year and price', () => {
+    expect(short(parseReply('2025 bridgestone 245 2024 bridgestone 215', ask(['TYRE 205/55R16', 4])))).toEqual({ 0: ['aftermarket 245 unsaid [BRIDGESTONE] «2025»', 'aftermarket 215 unsaid [BRIDGESTONE] «2024»'] });
   });
 });

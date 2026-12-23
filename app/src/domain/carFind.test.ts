@@ -53,7 +53,7 @@ const ix = base();
 const cars = (q: string) => findCars(ix, q).cars.map((h) => h.car.id);
 const people = (q: string) => findCars(ix, q).people.map((h) => h.person.id);
 
-describe('the finder of a car money is for (v1.110, the owner’s note №126)', () => {
+describe('the finder of a car money is for (v1.111, the owner’s note №126)', () => {
   it('the plate: the number, the code before it, together or apart, a dash, the emirate said too', () => {
     for (const q of ['61404', 'Q 61404', 'q61404', 'Q-61404', '61404 q', 'Dubai Q 61404', 'Дубай 61404', '6140', '404']) expect([q, cars(q)[0]]).toEqual([q, 'camry']);
     expect(cars('5 77120')).toEqual(['patrol']);

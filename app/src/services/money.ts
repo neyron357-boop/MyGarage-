@@ -533,7 +533,7 @@ export async function addExpense(input: ExpenseInput): Promise<Expense> {
   }
   const cash = list.filter((e) => e.method === 'cash').map((e) => ({ e, movementId: uid() }));
   await db.transaction('rw', db.expenses, db.cashMovements, db.lenders, async () => {
-    // Whom it is owed to (v0.61; v1.110 — a supplier who paid for another shop too): on the credit part; the seller of every part
+    // Whom it is owed to (v0.61; v1.111 — a supplier who paid for another shop too): on the credit part; the seller of every part
     // stays the shop. Whom it is paid to (v1.61, «Долги»): on every part, a supplier — its seller.
     if (owe) {
       const f = await owedFields(owe, list[0]);

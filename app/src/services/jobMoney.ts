@@ -27,7 +27,7 @@ export interface JobMoney {
   photos: Map<string, MoneyPhoto[]>;
   /** The other visits' jobs: their numbers and days. */
   jobs: Map<string, { number: number; at: string }>;
-  /** Whom an expense on credit is owed to, when it is not the shop (v0.61 — a person, v1.110 — another supplier who paid). */
+  /** Whom an expense on credit is owed to, when it is not the shop (v0.61 — a person, v1.111 — another supplier who paid). */
   owedTo: Map<string, string>;
 }
 

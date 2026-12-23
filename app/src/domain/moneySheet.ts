@@ -285,7 +285,7 @@ const paymentOf = (c: Cell): MoneyPayment =>
 
 /**
  * Whom a «Credit» row is owed to, as the app writes it in its Notes («Owed to Ahmed — …»), and the shop it was bought at when it is
- * another (v1.110: «Owed to Ahmed — Bought from Al Noor Auto — …»); the rest of the notes.
+ * another (v1.111: «Owed to Ahmed — Bought from Al Noor Auto — …»); the rest of the notes.
  */
 export function owedInNotes(notes: string): { name?: string; shop?: string; rest: string } {
   const m = /^Owed to (.+?)(?: — (.*))?$/s.exec(notes.trim());

@@ -108,7 +108,7 @@ const dueOf = (page, id) =>
         await sheet().waitFor();
         await page.waitForTimeout(400);
       };
-      // v1.110: the field opens the finder — the car by its plate, with its photo
+      // v1.111: the field opens the finder — the car by its plate, with its photo
       const pickCar = async (number) => {
         await sheet().locator('[data-link-find]').click();
         await page.locator('[data-car-finder] input').fill(number);

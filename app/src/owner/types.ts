@@ -47,7 +47,7 @@ export interface FeedOp {
   way: Way;
   /** Whom it came from or went to: a customer, a seller, an employee. */
   who?: string;
-  /** Bought on credit: whom the garage owes, when it is not the shop (`who`) — another one paid for it (v1.110). */
+  /** Bought on credit: whom the garage owes, when it is not the shop (`who`) — another one paid for it (v1.111). */
   owe?: string;
   /** What it was for, as the manager wrote it. */
   note?: string;

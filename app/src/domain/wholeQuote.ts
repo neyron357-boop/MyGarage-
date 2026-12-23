@@ -15,7 +15,7 @@ export function shownQuote(v: Pick<EstimateVersion, 'items' | 'fixedGross' | 'ma
   return v.whole ?? { items: v.items, fixedGross: v.fixedGross, maxGross: v.maxGross, recommendedGross: v.recommendedGross };
 }
 
-/** The customer's first quote: «Quotation», not «Updated quotation … v2» — nothing went to him before it (v1.110). */
+/** The customer's first quote: «Quotation», not «Updated quotation … v2» — nothing went to him before it (v1.111). */
 export const isFirstQuote = (v: Pick<EstimateVersion, 'number' | 'first'>): boolean => v.number === 1 || !!v.first;
 
 /** A version that is a record of a yes given in person: nothing was sent to the customer. */

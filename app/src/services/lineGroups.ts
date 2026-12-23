@@ -9,7 +9,7 @@ import type { LineGroup, Order, OrderItem } from '../domain/types';
 import { syncDiscount } from './discount';
 import { AppError } from './errors';
 import { ensureLabourLine, removeItem } from './estimate';
-import { approveAll, restoreLines, reviseLine, syncStage, takeBack } from './flow';
+import { approveAll, restoreLines, reviseLine, syncStage, takeBack, type AgreedHow } from './flow';
 import { settleGroups } from './groupFlags';
 import { syncLabourNames } from './labourName';
 import { logEvent } from './orders';
@@ -277,13 +277,13 @@ export async function markGroupsSent(orderId: string, ids: string[]): Promise<vo
 
 /**
  * The customer chose a group of those sent (his WhatsApp «2», the manager's tap on it): it is the job's, its lines agreed — as the
- * options' answer was (v0.90). The others stay aside.
+ * options' answer was (v0.90). The others stay aside. `how` (v1.110, D4) — his words and where he said them, kept with the decision.
  */
-export async function takeGroupAnswer(orderId: string, to: string): Promise<void> {
+export async function takeGroupAnswer(orderId: string, to: string, how: AgreedHow = {}): Promise<void> {
   const order = await db.orders.get(orderId);
   if (!order) throw new AppError('err.notFound');
   if (chosenGroup(order) !== to) await chooseLineGroup(orderId, to);
   const now = await db.orders.get(orderId);
   if (now?.groupsSent && !now.groupsSent.answered) await db.orders.update(orderId, { groupsSent: { ...now.groupsSent, answered: nowIso() } });
-  await approveAll(orderId);
+  await approveAll(orderId, how);
 }

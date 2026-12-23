@@ -295,7 +295,7 @@ async function loadMonthExpenses(month: string) {
     db.vehicles.toArray(),
     loadCredits(),
   ]);
-  // Another one than the seller (v0.61 — a person who paid for it, v1.110 — another supplier): named on its row, the shop in the title.
+  // Another one than the seller (v0.61 — a person who paid for it, v1.111 — another supplier): named on its row, the shop in the title.
   const [photos, owedTo] = await Promise.all([proofIndex(list.map((e) => e.id)), owedNames(list)]);
   // On credit: what is still owed on each (counted as spent all the same — once, when it was taken).
   const owed = new Map(credits.map((c) => [c.expense.id, c.leftFils]));
@@ -377,7 +377,7 @@ function ExpensesTab({ addOpen }: { addOpen: boolean }) {
   const phone = usePhone();
   if (!data) return <PageSkeleton />;
   const expense = opened && opened.id === shown && !opened.voidedAt ? opened : undefined;
-  // Whom it is owed or paid to, when not the seller (v0.61, v1.61, v1.110): named in its sheet, as the book names him.
+  // Whom it is owed or paid to, when not the seller (v0.61, v1.61, v1.111): named in its sheet, as the book names him.
   const to = expense ? data.owedTo.get(expense.id) : undefined;
   const entry = expense ? { ...expenseEntry(expense), ...(to ? { owedTo: to } : {}), cashAfter: 0, cardAfter: 0 } : undefined;
   const byCat = (id: string) => data.list.filter((e) => e.categoryId === id).reduce((s, e) => s + e.amountFils, 0);

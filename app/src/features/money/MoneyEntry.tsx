@@ -332,7 +332,7 @@ export interface DebtPick {
 
 /**
  * The customer of a "debt payment" — optional. Those who owe are offered at once (who owes most first), anyone
- * else is found in the finder (v1.110, LinkPicker.tsx: by a car, a name, a phone, a plate). A customer picked shows their debts and where this sum goes: the oldest
+ * else is found in the finder (v1.111, LinkPicker.tsx: by a car, a name, a phone, a plate). A customer picked shows their debts and where this sum goes: the oldest
  * first; a tap on a job pays that one first. What nobody owes is shown as money in with no debt to it.
  *
  * v0.62: debts of two months or more (or invoices from before the app) — by month, each month a card with its jobs under
@@ -616,9 +616,9 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const [receipt, setReceipt] = useState<File>();
   const [over, setOver] = useState('');
   const [spent, setSpent] = useState(0);
-  // The shop, a supplier of the base (v1.110, №127): picked by a chip on credit; its name is the seller's (`vendor`).
+  // The shop, a supplier of the base (v1.111, №127): picked by a chip on credit; its name is the seller's (`vendor`).
   const [shopId, setShopId] = useState<string>();
-  // On credit (v0.61): whom the garage owes. v1.110: the shop, until another one is picked by hand — he stays whatever the shop.
+  // On credit (v0.61): whom the garage owes. v1.111: the shop, until another one is picked by hand — he stays whatever the shop.
   const [owed, setOwed] = useState<OwedPick>();
   const [owedByHand, setOwedByHand] = useState(false);
   // Owed to a supplier and no shop said: asked once — «Записать» again saves it so.
@@ -758,7 +758,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   // What stops the button, said (v0.99, audit Ф12): a grey «Записать» did nothing and did not say why. A debt payment with
   // nobody picked (the audit of 30/11, Д2): it went in as plain income — the debt stayed, and it could not be set right later.
   const missing = !amount ? 'amount' : debtIn && !debt.customerId ? 'customer' : byAi && !saysSomething(said) ? 'catNote' : kind === 'out' && !cat && !byAi ? 'category' : debtOut && !paidTo ? 'paidTo' : kind === 'out' && !!parts && !split ? 'parts' : onCredit && !owes ? 'owed' : overLimit && !over.trim() ? 'over' : null;
-  // v1.110 (№127): a supplier is owed and nobody said where it was bought — he may have paid for another shop, or be the shop himself.
+  // v1.111 (№127): a supplier is owed and nobody said where it was bought — he may have paid for another shop, or be the shop himself.
   const noShop = !missing && onCredit && !!owes && !isPerson(owes) && !shop;
   // A debt payment more than all the customer owes (v0.99, audit Ф16): a typo 2500 for 250 is asked once more. A job's payment
   // over what it owes — the same.
@@ -908,7 +908,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           onParts={kind === 'out' && !debtOut ? setParts : undefined}
         />
         {kind === 'out' && !debtOut && parts && <SplitRows amountFils={amount} ways={parts} typed={typed} onTyped={setTyped} />}
-        {/* v1.110 (№127): on credit — where it was bought and whom the garage owes, one under the other: two different ones at times. */}
+        {/* v1.111 (№127): on credit — where it was bought and whom the garage owes, one under the other: two different ones at times. */}
         {onCredit && (
           <>
             <ShopField value={shopId} name={shopId ? undefined : vendor.trim() || undefined} onChange={(id) => void pickShop(id)} missing={noShop} />

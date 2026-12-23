@@ -161,6 +161,12 @@ function heard(e?: unknown) {
 export const yandexUrl = (number: string): string => `https://yandex.ru/search/?text=${encodeURIComponent(number.trim())}`;
 
 export type CarFill = Partial<Pick<Vehicle, 'make' | 'model' | 'year' | 'engine' | 'type' | 'color'>>;
+/**
+ * v1.110 (the calm-decisions audit, D1, Н1): what «Отменить» of a card about a job left (services/aiJobUndo.ts): `stayed` — so many
+ * lines somebody works on already; `ask` — the job itself: it holds documents, money or somebody's work — deleting it is asked first.
+ */
+export type UndoLeft = { stayed: number } | { ask: { id: string; number: number } };
+
 /** v1.80: what a group's photo put on a job (services/groupPhotos.ts). */
 export interface GroupPhotoNotice {
   orderId: string;
@@ -173,7 +179,7 @@ export interface GroupPhotoNotice {
   cost?: number;
   made?: boolean;
   late?: boolean;
-  undo?: () => Promise<void>;
+  undo?: () => Promise<UndoLeft | void>;
 }
 
 export type AiNotice =
@@ -192,8 +198,8 @@ export type AiNotice =
   | { kind: 'expenseCats'; moves: { expenseId: string; what: string; amountFils: number; cat: { ru: string; en: string } }[]; made: { ru: string; en: string }[]; undo: () => Promise<void> }
   /** v1.85: the labour of what the garage's price list does not know, said by the AI (`what` — the parts or the work) and put on the labour charge. */
   | { kind: 'labourPrice'; orderId: string; itemId: string; what: string[]; fils: number; undo: () => Promise<void> }
-  /** A customer's request in WhatsApp made a job of «Заявки» (v0.90, services/waRequest.ts). */
-  | { kind: 'request'; orderId: string; number: number; car: string; /** v1.30: a booking — when the car comes. */ booked?: string; /** v1.78: made of a photo the manager picked (note #54). */ manual?: boolean; undo: () => Promise<void> }
+  /** A customer's request in WhatsApp made a job of «Заявки» (v0.90, services/waRequest.ts); `merged` (v1.110) — it went onto the car's open job. */
+  | { kind: 'request'; orderId: string; number: number; car: string; /** v1.30: a booking — when the car comes. */ booked?: string; /** v1.78: made of a photo the manager picked (note #54). */ manual?: boolean; merged?: boolean; undo: () => Promise<UndoLeft | void> }
   /** v1.78: a talk recorded while lines were added held no words (none, or none to make out) — the note taken off (services/heardNotes.ts). */
   | { kind: 'heard'; orderId: string; number?: number; why: 'none' | 'unclear'; undo: () => Promise<void> }
   /**
@@ -227,7 +233,7 @@ const notify = (n: AiNotice) => {
           ...n,
           undo: async () => {
             aiTrust(kind, 'undone');
-            await undo();
+            return await undo();
           },
         } as AiNotice)
       : n;

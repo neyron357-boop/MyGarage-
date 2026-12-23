@@ -9,7 +9,7 @@ import { checkIn } from './orders';
 import { ensureSeed } from './seed';
 
 /*
- * The finder of a car or a customer for an entry of money (v1.110, the owner's note №126): what it is made of, how often the database is
+ * The finder of a car or a customer for an entry of money (v1.111, the owner's note №126): what it is made of, how often the database is
  * asked for it, and what the card of a picked car shows. Every name and number here is made up.
  */
 

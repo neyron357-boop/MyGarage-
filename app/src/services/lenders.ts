@@ -11,7 +11,7 @@ import { AppError } from './errors';
  * Whom the garage owes for an expense on credit (v0.61): a person who paid for it (the list `lenders`), a supplier of
  * the base, or the seller as written (domain/lenders.ts). The expense keeps it: `lenderId` for a person, `owedSupplierId` for
  * another supplier who paid for the shop; the seller himself — nothing more.
- * v1.110 (the owner's note №127: «привозит один магазин, а за него платить другой человек… приложение думает, что покупка была у
+ * v1.111 (the owner's note №127: «привозит один магазин, а за него платить другой человек… приложение думает, что покупка была у
  * этого человека, а не у магазина»): picking whom the garage owes never writes the seller — before it, a supplier picked here became
  * the shop, and every report said the parts were bought from him.
  */
@@ -54,7 +54,7 @@ async function lenderFor(p: Extract<OwedPick, { kind: 'lender' | 'new' }>): Prom
 type OwedFields = Pick<Expense, 'lenderId' | 'owedSupplierId' | 'owedName'>;
 
 /**
- * What an expense on credit keeps for whom it is owed to (v1.110: the seller is never touched here): a person — his `lenderId`; the
+ * What an expense on credit keeps for whom it is owed to (v1.111: the seller is never touched here): a person — his `lenderId`; the
  * seller himself — nothing; another supplier, or one known by name — `owedSupplierId`, `owedName`.
  */
 export async function owedFields(pick: OwedPick, seller: Pick<Expense, 'vendor' | 'supplierId'>): Promise<OwedFields> {
@@ -95,13 +95,13 @@ const keptOwed = (e: Expense): OwedBack['was'] => ({ lenderId: e.lenderId, owedS
 
 /**
  * Another one owed for an expense on credit (picked in its sheet): only this expense changes — a part of a split, only it; its shop
- * stays (v1.110). A debt given back («Долги») — paid to that one: he is its seller, as when it was recorded.
+ * stays (v1.111). A debt given back («Долги») — paid to that one: he is its seller, as when it was recorded.
  */
 export async function setOwedTo(expenseId: string, pick: OwedPick): Promise<OwedBack> {
   return db.transaction('rw', db.expenses, db.lenders, db.suppliers, async () => {
     const e = await db.expenses.get(expenseId);
     if (!e || e.voidedAt) throw new AppError('err.notFound');
-    // (written before v1.110 with the payer in the shop's place: the shop is the name on the paper — it is that name from now on)
+    // (written before v1.111 with the payer in the shop's place: the shop is the name on the paper — it is that name from now on)
     const apart = payerAsShop(e, e.supplierId ? await db.suppliers.get(e.supplierId) : undefined);
     const f = e.method === 'credit' ? await owedFields(pick, apart ? { vendor: e.vendor } : e) : await paidFields(pick);
     const patch = 'vendor' in f ? { ...f, supplierId: f.supplierId || undefined, vendor: f.vendor || undefined } : apart ? { ...f, supplierId: undefined } : f;
@@ -121,7 +121,7 @@ export async function undoOwedTo(back: OwedBack): Promise<void> {
 }
 
 /**
- * Whom these expenses are owed (or, a debt given back, paid) to, when it is not the seller — the person or the other supplier (v1.110),
+ * Whom these expenses are owed (or, a debt given back, paid) to, when it is not the seller — the person or the other supplier (v1.111),
  * by the expense's id: the lists name him beside the shop.
  */
 export async function owedNames(list: Expense[]): Promise<Map<string, string>> {

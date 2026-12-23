@@ -100,7 +100,7 @@ export function sellerKey(name: string): string {
 const TRADE = new Set(['auto', 'autos', 'car', 'cars', 'spare', 'spares', 'part', 'parts', 'motor', 'motors', 'garage', 'shop', 'store', 'used', 'new', 'al', 'el', 'the', 'and', 'for', 'of']);
 
 /**
- * Two names that may be one seller, called another way since (v1.110): a word of his own in both, or one of them in Arabic (the base
+ * Two names that may be one seller, called another way since (v1.111): a word of his own in both, or one of them in Arabic (the base
  * is put into English — domain/supplierTidy.ts). «Star Spares» and «Sharjah Star Auto Parts» — one; «Corner Shop» and «AHMAD» — two.
  */
 export function maybeOneSeller(a: string, b: string): boolean {

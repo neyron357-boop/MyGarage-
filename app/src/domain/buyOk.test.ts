@@ -10,7 +10,7 @@ const deal = (id: string, lines: BuyOkLine[], more: Record<string, unknown> = {}
 const item = (p: Partial<OrderItem> = {}): OrderItem => ({ id: 'a', orderId: 'o', kind: 'part', block: 'A', titleEn: 'WATER PUMP', qty: 1, unit: 'pcs', unitPriceFils: 0, vatRateBp: 500, approvalState: 'approved', done: false, createdAt: at('08:00'), ...p }) as OrderItem;
 const yes = (itemId: string, hm: string, p: Partial<ItemDecision> = {}): ItemDecision => ({ id: `d${++k}`, versionId: 'v1', itemId, orderId: 'o', decision: 'approve', via: 'in_person', decidedAt: at(hm), ...p });
 
-describe('v1.110 (№128): what the owner’s word covers', () => {
+describe('v1.111 (№128): what the owner’s word covers', () => {
   const ok = [ev('14:05', 'buy_ok', deal('k1', [line('a', 10000, 2), line('b', 5000)], { by: 'spoken' }))];
 
   it('the parts he confirmed — no dearer, no more of them, paid so; from another shop at no higher price too', () => {

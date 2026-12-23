@@ -34,7 +34,7 @@ export function OwedName({ name }: { name: string }) {
 }
 
 /**
- * «Где купили» of an expense on credit (v1.110, the owner's note №127: «привозит один магазин, а за него платить другой человек, а мы
+ * «Где купили» of an expense on credit (v1.111, the owner's note №127: «привозит один магазин, а за него платить другой человек, а мы
  * должны этому человеку. Но приложение думает, что покупка была у этого человека, а не у магазина»): the shop, a supplier of the base —
  * above «Кому должны», a row of its own. A seller known only by the name written (`name`) — a lit chip of it. `missing` — orange.
  */

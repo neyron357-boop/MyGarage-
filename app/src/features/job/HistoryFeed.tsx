@@ -114,7 +114,7 @@ const EntryRow = memo(function EntryRow({ e, suppliers, onPdf, onShots }: { e: H
   const { Sign, tone } = signOf(e);
   // A quote, an invoice, a credit note: a tap opens its PDF.
   const doc = e.what === 'quote' || e.what === 'invoice' || e.what === 'credit';
-  // v1.110: a yes with its screenshot — a tap opens it.
+  // v1.111: a yes with its screenshot — a tap opens it.
   const shots = e.mediaIds?.length ? e.mediaIds : undefined;
   const inside = (
     <>
@@ -124,6 +124,12 @@ const EntryRow = memo(function EntryRow({ e, suppliers, onPdf, onShots }: { e: H
       <span className="hf-main">
         <span className="hf-title">{w.main}</span>
         <Meta at={dubaiTime(e.at)}>{w.more && <span> · {w.more}</span>}</Meta>
+        {/* His own words (v1.110, the calm-decisions audit, D4): what a dispute is settled by. */}
+        {e.said && (
+          <span className="hf-meta hf-said" data-hist-said>
+            «{e.said}»
+          </span>
+        )}
       </span>
       {w.fils !== undefined && (
         <span className="hf-sum">
@@ -375,7 +381,7 @@ export function HistoryFeed({ b, editable, history, suppliers }: { b: OrderBundl
   const { limit, more } = useMoreRows(total, only ?? '', 20, 0, 8);
 
   const onPhoto = useCallback((id: string) => setViewing(id), []);
-  // The screenshots of one yes (v1.110): only they, side by side — not among the car's photos.
+  // The screenshots of one yes (v1.111): only they, side by side — not among the car's photos.
   const [yes, setYes] = useState<{ ids: string[]; at: number } | null>(null);
   const onShots = useCallback((ids: string[]) => setYes({ ids, at: 0 }), []);
   const at = useRef(new Map<string, string>());

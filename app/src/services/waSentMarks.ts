@@ -13,7 +13,7 @@ import { onOutboxFaces, type OutboxFace } from './whatsapp';
  */
 
 export interface HeldMark {
-  item: Pick<OutItem, 'key' | 'note' | 'ask' | 'buy' | 'today' | 'boss' | 'ownerBuy' | 'title' | 'chat' | 'phone' | 'parts'>;
+  item: Pick<OutItem, 'key' | 'note' | 'ask' | 'buy' | 'today' | 'boss' | 'ownerBuy' | 'title' | 'chat' | 'phone' | 'parts' | 'after'>;
   at: number;
   /** The server could not send it: why. */
   failed?: string;
@@ -56,7 +56,7 @@ export async function holdMarks(items: OutItem[], states: { key: string; state: 
   if (!keep1.length) return;
   const at = Date.now();
   const byKey = new Set(keep1.map((i) => i.key));
-  list = [...list.filter((m) => !byKey.has(m.item.key)), ...keep1.map((i) => ({ item: { key: i.key, note: i.note, ask: i.ask, buy: i.buy, today: i.today, boss: i.boss, ownerBuy: i.ownerBuy, title: i.title, chat: i.chat, phone: i.phone, parts: i.parts.filter((p) => p.text || p.caption).map((p) => ({ text: p.text, caption: p.caption })) }, at }))];
+  list = [...list.filter((m) => !byKey.has(m.item.key)), ...keep1.map((i) => ({ item: { key: i.key, note: i.note, ask: i.ask, buy: i.buy, today: i.today, boss: i.boss, ownerBuy: i.ownerBuy, title: i.title, chat: i.chat, phone: i.phone, ...(i.after ? { after: i.after } : {}), parts: i.parts.filter((p) => p.text || p.caption).map((p) => ({ text: p.text, caption: p.caption })) }, at }))];
   keep();
   await settleMarks(states.map((s) => ({ key: s.key, state: s.state as OutboxFace['state'] })));
 }
@@ -77,7 +77,7 @@ export function settleMarks(faces: Pick<OutboxFace, 'key' | 'state' | 'error'>[]
         changed = true;
         return { ...m, failed: f.error || f.state };
       } else if (f.state === 'none' && !m.failed && !isPendingWa(m.item.key)) {
-        // (taken off the queue on another device while this one was not listening: it waited for «sent» for good — v1.110)
+        // (taken off the queue on another device while this one was not listening: it waited for «sent» for good — v1.111)
         changed = true;
         return { ...m, failed: 'dropped' };
       } else if ((f.state === 'queued' || f.state === 'sending') && m.failed) {
@@ -103,7 +103,7 @@ export function settleMarks(faces: Pick<OutboxFace, 'key' | 'state' | 'error'>[]
   return settling;
 }
 
-/** What waits for the server's «sent», or could not go (v1.110: the owner's question on its way — services/buyOk.ts). */
+/** What waits for the server's «sent», or could not go (v1.110: an expense told to the boss — services/waAuto.ts; v1.111: his answer about a purchase — services/buyOk.ts). */
 export const heldMarks = (): readonly HeldMark[] => list;
 export function useHeldMarks(): readonly HeldMark[] {
   return useSyncExternalStore(

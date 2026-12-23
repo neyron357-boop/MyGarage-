@@ -247,7 +247,7 @@ fs.mkdirSync(OUT, { recursive: true });
       });
       await wait(500);
       await shot('13-buy');
-      // (v1.110, №128: and then the golden rule — its price, the customer, the owner; only after them the order)
+      // (v1.111, №128: and then the golden rule — its price, the customer, the owner; only after them the order)
       check(/1/.test(await sheet().locator('[data-buy-next="price"]').innerText()), '№118: any supplier chosen — the one part without a price is asked for');
       await sheet().locator('[data-buy-next="price"]').tap();
       await wait(600);

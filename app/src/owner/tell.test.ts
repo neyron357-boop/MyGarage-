@@ -69,7 +69,7 @@ describe('what the owner is told (v1.109)', () => {
     at(parts, 0);
     expect(at(parts, QUIET_MS).said).toEqual([{ title: 'Went out 100.00 AED, cash', body: 'Spare parts\n100.00 cash + 200.00 on credit', tag: 's', open: 'expense:1' }]);
   });
-  it('bought at one shop and owed to another (v1.110, note №127): each named for what he is', () => {
+  it('bought at one shop and owed to another (v1.111, note №127): each named for what he is', () => {
     const say = (g: FeedOp[]) => messagesOf({ fresh: g, changed: [], gone: [] }, feedOf([]).head, 'en')[0];
     const credit = { way: 'credit', dir: 'none', kind: 'credit_buy', lines: [['FRONT BRAKE PADS', 2]], who: 'Al Noor Auto', owe: 'Ahmad', f: 20_000 } as Partial<FeedOp>;
     expect(say([op('expense:1', credit)]).body).toBe('Front brake pads\u00a0×\u00a02, Al Noor Auto\nSpare parts\nNot paid yet, owed to Ahmad');

@@ -306,7 +306,7 @@ export function EntryDetails({
       undoToast(t('ledger.removed'), t('common.undo'), () => void restoreEntry(removed));
     });
   return (
-    // Whom it was paid to is said once (Л18: «Al Futtaim Parts» in the title and again in the sheet's own row). v1.110 (№127): the shop
+    // Whom it was paid to is said once (Л18: «Al Futtaim Parts» in the title and again in the sheet's own row). v1.111 (№127): the shop
     // when another one paid for it.
     <Modal opened={opened} onClose={onClose} title={[label, entry.shop ?? (entry.owedTo ? undefined : entry.vendor)].filter(Boolean).join(' · ')}>
       <Stack gap="md">
@@ -361,7 +361,7 @@ export function EntryDetails({
           <PursePicker value={entry.method ?? 'cash'} onChange={(method) => method !== entry.method && change({ method })} kind={entry.source === 'payment' ? 'in' : entry.kind} credit={entry.source === 'expense' && !salary && !debtGiven} cheque={chequeOk} />
         )}
         {entry.source === 'expense' && entry.splitId && <SplitParts splitId={entry.splitId} current={entry.id} />}
-        {/* v1.110 (№127): where it was bought, then whom the garage owes — the one who brought it is not always the one who paid. */}
+        {/* v1.111 (№127): where it was bought, then whom the garage owes — the one who brought it is not always the one who paid. */}
         {entry.source === 'expense' && entry.method === 'credit' && live && (
           <>
             <ExpenseSeller expenseId={entry.id} credit />

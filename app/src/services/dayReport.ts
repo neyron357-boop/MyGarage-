@@ -302,7 +302,7 @@ function moveRow(x: DayEntry, d: DayData, k: Words, album: Album, opts: { cash?:
     if (note) sub.push(note);
   } else {
     // Whose: the employee or the seller, the one owed; then the job, its car and customer.
-    // v1.110 (№127): bought on credit — the shop in the title; the one owed, when it is not the shop, under it.
+    // v1.111 (№127): bought on credit — the shop in the title; the one owed, when it is not the shop, under it.
     const credit = e.source === 'expense' && e.purse === 'credit';
     const owed = credit && e.owedTo && (!e.vendor || e.shop) ? k.w('oweTo', { name: e.owedTo }) : '';
     const to = credit ? (e.shop ?? (e.vendor ? (e.owedTo ?? e.vendor) : '')) : e.owedTo ? k.w('owedTo', { name: e.owedTo }) : (e.vendor ?? '');

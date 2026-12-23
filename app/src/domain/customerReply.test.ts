@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiAnswerOf, needsAnswer, readCustomerAnswer } from './customerReply';
+import { aiAnswerOf, carsAsked, needsAnswer, readCustomerAnswer, whichJob, type AskedJob } from './customerReply';
 
 const lines = [
   { id: 'p', name: 'FRONT BRAKE PADS' },
@@ -73,5 +73,79 @@ describe('v1.49: a customer’s message that waits for an answer (AI audit Н11)
     expect(needsAnswer(m('', 'sticker'))).toBe(false);
     expect(needsAnswer(m('', 'image'))).toBe(false);
     expect(needsAnswer(m('when ready?', 'chat', true))).toBe(false);
+  });
+});
+
+describe('v1.110: which of the customer’s jobs his words are about (D2)', () => {
+  const camry: AskedJob = { id: 'a', number: 431, make: 'Toyota', model: 'Camry', plate: { code: 'K', number: '12345' }, sums: [42000] };
+  const patrol: AskedJob = { id: 'b', number: 432, make: 'Nissan', model: 'Patrol', plate: { code: 'Q', number: '54321' }, sums: [125000] };
+  const prado: AskedJob = { id: 'c', number: 433, make: 'Toyota', model: 'Land Cruiser Prado', plate: { code: '', number: '777' }, sums: [42000, 90050] };
+  const two = [camry, patrol];
+  const which = (text: string, jobs = two, more: { quote?: string; before?: string } = {}) => {
+    const w = whichJob({ text, ...more }, jobs);
+    return w.kind === 'one' ? w.id : w.kind;
+  };
+
+  it('a bare «ok» of two cars — ambiguous; of one — that one', () => {
+    for (const t of ['ok', 'Yes please', 'تمام', 'да', 'no', 'all ok', 'всё хорошо']) expect(which(t)).toBe('ambiguous');
+    expect(which('ok', [camry])).toBe('a');
+  });
+
+  it('named by the model, the make, the plate, the job’s number, the sum as written', () => {
+    for (const t of ['ok camry', 'Camry go ahead', 'ok for the Toyota', 'ok K 12345', 'k12345 ok', '12345 ok', '431 ok', 'job no. 431 ok', 'ok 420', '420 AED ok', '420.00 yes', 'камри да', 'كامري تمام']) expect([t, which(t)]).toEqual([t, 'a']);
+    for (const t of ['1,250 ok', '1250 yes', 'ok 1250.00', 'yes 1250dhs', '1250/- ok', 'باترول تمام', 'по патролу да', '٥٤٣٢١ ok']) expect([t, which(t)]).toEqual([t, 'b']);
+  });
+
+  it('the make of two of three, a sum of two — nothing told apart; a word of one model — that one', () => {
+    const three = [camry, patrol, prado];
+    expect(which('toyota ok', three)).toBe('ambiguous');
+    expect(which('420 ok', three)).toBe('ambiguous');
+    expect(which('prado ok', three)).toBe('c');
+    expect(which('landcruiser prado ok', three)).toBe('c');
+    expect(which('toyota 900.50 ok', three)).toBe('c');
+  });
+
+  it('two signs of different jobs — ambiguous', () => {
+    expect(which('camry 1250 ok')).toBe('ambiguous');
+    expect(which('camry yes, patrol no')).toBe('ambiguous');
+    expect(which('ok camry', two, { quote: 'Hello Omar! Quotation for your Nissan Patrol (Dubai Q 54321), job no. 432:' })).toBe('ambiguous');
+  });
+
+  it('both, all the cars', () => {
+    for (const t of ['both ok', 'ok both', 'all cars go ahead', 'yes all', 'да, обе', 'обе машины делайте', 'все', 'كلها تمام']) expect([t, which(t)]).toEqual([t, 'all']);
+    // Of three «both» says nothing sure; a car named with «all» — all of that car.
+    expect(which('both ok', [camry, patrol, prado])).toBe('ambiguous');
+    expect(which('camry all of it ok')).toBe('a');
+  });
+
+  it('the quoted message is our quote of that job', () => {
+    const quote = 'Hello Omar! Quotation for your Toyota Camry (Dubai K 12345), job no. 431:\n\n• FRONT BRAKE PADS × 1 — 420.00 AED';
+    expect(which('ok', two, { quote })).toBe('a');
+    expect(which('all ok', two, { quote })).toBe('a');
+    // Something of ours that names no car — nothing.
+    expect(which('ok', two, { quote: 'Thank you!' })).toBe('ambiguous');
+  });
+
+  it('a bare number — only when our «which car?» was the last thing we wrote', () => {
+    const before = 'Hello Omar! You replied “Ok” — which car is it for?\n\n1. Toyota Camry · K 12345 — 420.00 AED\n2. Nissan Patrol · Q 54321 — 1,250.00 AED\n\nReply with the number, or “all”.';
+    expect(whichJob({ text: '1', before }, two)).toEqual({ kind: 'one', id: 'a', rest: '' });
+    expect(whichJob({ text: '2 yes', before }, two)).toEqual({ kind: 'one', id: 'b', rest: 'yes' });
+    expect(whichJob({ text: '1 and 2', before }, two)).toEqual({ kind: 'all', rest: '' });
+    expect(whichJob({ text: 'both', before }, two)).toEqual({ kind: 'all', rest: '' });
+    expect(which('camry', two, { before })).toBe('a');
+    expect(which('3', two, { before })).toBe('ambiguous');
+    expect(which('1')).toBe('ambiguous');
+    // A list of lines is not our question, whatever its sums.
+    expect(carsAsked('1. BRAKE PADS — 420.00 AED\n2. OIL — 1,250.00 AED', two)).toBeUndefined();
+  });
+
+  it('the car taken out of his words — the answer is read', () => {
+    const rest = (t: string) => readCustomerAnswer(whichJob({ text: t }, two).rest, lines);
+    expect(rest('ok for camry')).toEqual({ kind: 'all' });
+    expect(rest('Camry 420 AED go ahead please')).toEqual({ kind: 'all' });
+    expect(rest('patrol not now')).toEqual({ kind: 'none' });
+    expect(rest('camry only pads')).toMatchObject({ kind: 'some', agree: ['p', 'l'] });
+    expect(rest('not camry')).toEqual({ kind: 'unknown' });
+    expect(rest('обе машины делайте')).toEqual({ kind: 'all' });
   });
 });

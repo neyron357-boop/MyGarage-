@@ -7,13 +7,13 @@ import { addItem, addTemplate, sendVersion } from './estimate';
 import { acceptCustomerAnswer, customerAnswerOf, dismissCustomerAnswer } from './customerReply';
 import { refreshWa, setWaTransport, type WaCallInit } from './whatsapp';
 import { agreeByClient, confirmByOwner, type BuyAsk } from './buyOk';
-import { orderFromSupplier } from './supplierOrder';
+import { orderedByHand, orderFromSupplier } from './supplierOrder';
 import { saveWaAuto, sendAsked } from './waAuto';
 import { waAsks } from './waConfirm';
 import type { OutItem } from './waOutbox';
 import { sendDailySummary } from './dailySummary';
 import { loadDay } from './dayReport';
-import { checkIn } from './orders';
+import { checkIn, updateOrder } from './orders';
 import { ensureSeed } from './seed';
 import { setAiTransport } from './ai';
 import { quickInvoice } from './money';
@@ -123,7 +123,7 @@ describe('the customer’s answer in WhatsApp → a proposal on the job', () => 
 });
 
 describe('«Заказать» — an order to a supplier', () => {
-  // v1.110 (№128): nothing goes to a shop before the customer and the owner said yes — here both aloud, one button each.
+  // v1.111 (№128): nothing goes to a shop before the customer and the owner said yes — here both aloud, one button each.
   const agreedAndConfirmed = async (orderId: string, lines: BuyAsk[]) => {
     await agreeByClient(orderId, lines.map((l) => l.itemId), { by: 'spoken' });
     await confirmByOwner(orderId, { by: 'spoken' }, lines, 'card');
@@ -175,7 +175,7 @@ describe('«Заказать» — an order to a supplier', () => {
     });
     await refreshWa();
     await agreedAndConfirmed(o.id, [{ itemId: pads.id, costFils: 15000, supplierId: supId }, { itemId: filter.id, costFils: 2000, supplierId: supId }]);
-    // (v1.110: a part with no price is confirmed by nobody — it does not go)
+    // (v1.111: a part with no price is confirmed by nobody — it does not go)
     await expect(orderFromSupplier(o.id, supId, [{ itemId: pads.id, costFils: 15000 }, { itemId: filter.id, costFils: null }], { by: 'deliver' }, 'card')).rejects.toMatchObject({ code: 'buyOk.err.price', params: { names: 'CABIN FILTER' } });
     await orderFromSupplier(o.id, supId, [{ itemId: pads.id, costFils: 15000 }, { itemId: filter.id, costFils: 2000 }], { by: 'deliver' }, 'card');
     const mine = waAsks().filter((a) => a.item.key.startsWith(`buy:${o.id}:${supId}`));
@@ -190,6 +190,38 @@ describe('«Заказать» — an order to a supplier', () => {
     expect([p.procurementStatus, p.supplierId, p.costPriceFils]).toEqual(['ordered', supId, 15000]);
     expect([f.procurementStatus, f.supplierId, f.costPriceFils]).toEqual(['ordered', supId, 2000]);
     setWaTransport(undefined);
+  });
+
+  it('v1.110: without the garage’s WhatsApp nothing goes — the chat to open by hand; opened — «заказано», «Отменить» puts the line back', async () => {
+    setWaTransport(undefined);
+    const { o } = await job();
+    const supId = (await db.suppliers.add({ id: uid(), name: 'Noor Parts', phone: '+971507776655' } as never)) as string;
+    const pads = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'FRONT BRAKE PADS', qty: 1, unitPriceFils: 30000, costPriceFils: 17000 });
+    // (v1.111, №128: by hand too — only after the customer and the owner)
+    const pick = [{ itemId: pads.id, costFils: 18000 }];
+    await expect(orderFromSupplier(o.id, supId, pick, { by: 'pickup', at: 'today at 17:00' }, 'card')).rejects.toMatchObject({ code: 'buyOk.err.client' });
+    await agreedAndConfirmed(o.id, [{ itemId: pads.id, costFils: 18000, supplierId: supId }]);
+    const r = await orderFromSupplier(o.id, supId, pick, { by: 'pickup', at: 'today at 17:00' }, 'card');
+    expect([r.queued, r.byHand?.phone]).toEqual([0, '971507776655']);
+    expect(r.byHand!.text).toContain('1. FRONT BRAKE PADS — 180.00 AED');
+    expect((await db.items.get(pads.id))!.procurementStatus ?? 'needed').toBe('needed');
+    const { undo } = await orderedByHand(r.byHand!);
+    expect(await db.items.get(pads.id)).toMatchObject({ procurementStatus: 'ordered', supplierId: supId, costPriceFils: 18000 });
+    await undo();
+    const back = (await db.items.get(pads.id))!;
+    expect([back.procurementStatus ?? 'needed', back.supplierId, back.costPriceFils]).toEqual(['needed', undefined, 17000]);
+  });
+
+  it('v1.110: the time promised — the journal keeps it before and after', async () => {
+    const { o } = await job();
+    const A = '2026-12-25T13:00:00.000Z';
+    const B = '2026-12-26T08:00:00.000Z';
+    await updateOrder(o.id, { promisedReadyAt: A });
+    await updateOrder(o.id, { promisedReadyAt: B });
+    await updateOrder(o.id, { promisedReadyAt: undefined });
+    const ev = (await db.events.where('orderId').equals(o.id).toArray()).filter((e) => e.type === 'updated').map((e) => (e.payload as { moved?: { promisedReadyAt: unknown } }).moved?.promisedReadyAt);
+    expect(ev.length).toBe(3);
+    expect(ev).toEqual(expect.arrayContaining([[null, A], [A, B], [B, null]]));
   });
 
   it('goes to the number the supplier answered this job from, not its main phone; no number on WhatsApp — not sent (audit 30/11, Е1)', async () => {

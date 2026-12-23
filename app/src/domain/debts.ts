@@ -393,10 +393,10 @@ export function owedIndex(suppliers: SupplierLike[], lenders: LenderLike[] = [])
 /** What an expense on credit says of the shop and of the one owed. */
 export type OwedExpense = Pick<Expense, 'vendor' | 'supplierId' | 'lenderId' | 'owedSupplierId' | 'owedName'> & Partial<Pick<Expense, 'method' | 'createdAt'>>;
 
-/** The one owed was kept apart from the shop since this day (v1.110). */
+/** The one owed was kept apart from the shop since this day (v1.111). */
 export const APART_SINCE = '2026-12-24';
 /**
- * A credit written before v1.110 by a receipt with its shop's name on it, and another supplier picked as the one owed: he took the
+ * A credit written before v1.111 by a receipt with its shop's name on it, and another supplier picked as the one owed: he took the
  * shop's place in `supplierId`, the name on the paper stayed in `vendor`. The shop is that name; he is owed. (A supplier called another
  * way since looks the same: names that may be one — `maybeOneSeller` — are one.)
  */
@@ -416,7 +416,7 @@ export function sellerOwed(e: OwedExpense, idx: OwedIndex): OwedTo | undefined {
 }
 
 /**
- * Whom an expense on credit is owed to (v0.61): its lender (a person who paid for it); else (v1.110) the other supplier who paid
+ * Whom an expense on credit is owed to (v0.61): its lender (a person who paid for it); else (v1.111) the other supplier who paid
  * for the shop (`owedSupplierId`, `owedName`); else (v0.50.2) the supplier it was bought from (`supplierId`), else the garage's
  * supplier of the same name (its company words aside — `sellerKey`), else the seller's name as written. Nobody — undefined (an old
  * credit typed with no seller).
@@ -425,12 +425,12 @@ export function owedToOf(e: OwedExpense, idx: OwedIndex): OwedTo | undefined {
   const lender = e.lenderId ? idx.lenders.get(e.lenderId) : undefined;
   if (lender) return { key: `l:${lender.id}`, name: lender.name, phone: lender.phone || undefined, lender: { id: lender.id, name: lender.name, phone: lender.phone } };
   const other = (e.method ?? 'credit') === 'credit' && (e.owedSupplierId || e.owedName) ? sellerOwed({ supplierId: e.owedSupplierId, vendor: e.owedName }, idx) : undefined;
-  // (as the seller of the base, whatever name is written: before v1.110 the payer stood there — `payerAsShop`)
+  // (as the seller of the base, whatever name is written: before v1.111 the payer stood there — `payerAsShop`)
   return other ?? sellerOwed({ supplierId: e.supplierId, vendor: e.vendor }, idx);
 }
 
 /**
- * The suppliers a list of expenses names — the shops and those who paid for them (v1.110): what `owedIndex` needs of the base (it has a
+ * The suppliers a list of expenses names — the shops and those who paid for them (v1.111): what `owedIndex` needs of the base (it has a
  * thousand and more). One place: a reader that asked for the shops only named the shop as the one owed.
  */
 export function owedSupplierIds(list: Pick<Expense, 'supplierId' | 'owedSupplierId'>[]): string[] {

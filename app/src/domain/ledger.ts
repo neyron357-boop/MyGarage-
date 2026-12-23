@@ -52,7 +52,7 @@ export interface LedgerEntry {
    * таблице при экспорте»): whom the garage owes — the person who paid for it, else the seller (`owedToOf`).
    */
   owedTo?: string;
-  /** The shop it was bought at, when the one owed is another (v1.110, №127 — `shopBeside`). */
+  /** The shop it was bought at, when the one owed is another (v1.111, №127 — `shopBeside`). */
   shop?: string;
   note?: string;
   /** Expenses: where it was bought and the note as typed (`note` shows both, and the positions after them). */
@@ -176,7 +176,7 @@ export function incomeEntry(i: Income): Omit<LedgerEntry, 'cashAfter' | 'cardAft
 
 /**
  * A line's note beside whom it is owed to (v0.61): the seller owed is named once — «Al Noor · pads» owed to Al Noor is
- * «pads» under the name; v1.110: also when the seller is called another way now than on the purchase (his old name — no second one).
+ * «pads» under the name; v1.111: also when the seller is called another way now than on the purchase (his old name — no second one).
  */
 export function noteBesides(e: Pick<LedgerEntry, 'note' | 'owedTo'> & Partial<Pick<LedgerEntry, 'vendor' | 'shop'>>): string | undefined {
   if (!e.owedTo?.trim() || !e.note) return e.note;

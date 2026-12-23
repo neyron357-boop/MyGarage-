@@ -1454,11 +1454,11 @@ function under(g, cats, lang, today, now, how = false) {
       !how && o.kind === "customer" && !o.pre && o.inv && (o.inv.due > 0 ? fill(w.stillToPay, { sum: sum(o.inv.due) }) : w.paidFull),
       how && g.length === 1 && o.kind !== "credit_buy" && o.way !== "you" && w.by[o.way]
     ),
-    // One purchase, several ways (v1.110: its part on credit — whom the garage owes, when another one paid for the shop).
+    // One purchase, several ways (v1.111: its part on credit — whom the garage owes, when another one paid for the shop).
     g.length > 1 && comma(splitText(g, lang), paidOf(g).length > 0 && owe && fill(w.owedTo, { who: owe })),
     o.kind === "debt_paid" && o.note && calm(o.note),
     car || (o.kind === "expense" || o.kind === "credit_buy") && cat !== title && cat,
-    // v1.110: another one paid for the shop — whom the garage owes.
+    // v1.111: another one paid for the shop — whom the garage owes.
     o.kind === "credit_buy" && !paidOf(g).length && comma(w.notPaid, owe && fill(w.owedTo, { who: owe })),
     day,
     cash

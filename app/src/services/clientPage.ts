@@ -274,6 +274,15 @@ export async function pageInput(link: ClientLink): Promise<Parameters<typeof bui
   if (cover) wanted.add(cover);
   const listed = (await db.media.bulkGet([...wanted])).filter((m): m is Media => !!m);
   const media = new Map<string, Media>([...listed, ...actMedia, ...carMedia].map((m) => [m.id, m]));
+  // An answer taken back (v1.110): its line waits for the same quote again — nothing is agreed to on the page.
+  const waits = new Map(items.filter((i) => i.approvalState === 'pending').map((i) => [i.id, i.lastVersionId]));
+  // (a quote with answers is withdrawn only so: written for a chosen group or option, and taken back)
+  const undone = new Set(versions.filter((v) => v.status === 'withdrawn' && decisions.some((d) => d.versionId === v.id)).map((v) => v.id));
+  const answers = decisions.filter((d) => waits.get(d.itemId) !== d.versionId && !undone.has(d.versionId));
+  const told = versions.filter((v) => !undone.has(v.id));
+  // …nor did the work start on it: the steps between the answer and its taking back
+  const takenBack = journal.filter((e) => e.type === 'answer_undone' && e.payload?.since);
+  const happened = journal.filter((e) => e.type !== 'stage' || !takenBack.some((x) => x.orderId === e.orderId && e.at >= String(x.payload!.since) && e.at <= x.at));
   const visits: VisitInput[] = orders.map((order) => {
     const its = acts.filter((a) => a.orderId === order.id);
     const inIds = new Set(its.filter((a) => a.kind === 'intake').map((a) => a.id));
@@ -284,13 +293,13 @@ export async function pageInput(link: ClientLink): Promise<Parameters<typeof bui
       marks: marks.filter((m) => inIds.has(m.inspectionId)),
       actPhotos: actMedia.filter((m) => inIds.has(m.ownerId) && m.kind === 'photo'),
       km: mileageOfJob(order, its),
-      events: journal.filter((e) => e.orderId === order.id),
-      versions: versions.filter((x) => x.orderId === order.id),
-      decisions: decisions.filter((x) => x.orderId === order.id),
+      events: happened.filter((e) => e.orderId === order.id),
+      versions: told.filter((x) => x.orderId === order.id),
+      decisions: answers.filter((x) => x.orderId === order.id),
       team: teamOf(order),
       money: {
-        versions: versions.filter((x) => x.orderId === order.id),
-        decisions: decisions.filter((x) => x.orderId === order.id),
+        versions: told.filter((x) => x.orderId === order.id),
+        decisions: answers.filter((x) => x.orderId === order.id),
         payments: payments.filter((x) => x.orderId === order.id),
         invoices: invoices.filter((x) => x.orderId === order.id),
         pdfs,

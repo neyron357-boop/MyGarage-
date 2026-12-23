@@ -8,6 +8,7 @@ import type { Channel, Customer, EstimateVersion, Lang, Order, OrderItem, PartOf
 import { sumAmounts } from '../domain/vat';
 import { builtIn } from '../domain/vin';
 import { signed, type SignFrom } from '../domain/signature';
+import { isTyre } from '../domain/supplierReply';
 import { tFor } from '../i18n';
 import { detailCaps, tidyDetail } from '../domain/lineDetail';
 import { shownQuote, isFirstQuote } from '../domain/wholeQuote';
@@ -245,9 +246,11 @@ export function partsRequestText(
     const number = i.partNumber?.trim();
     return `${k + 1}. ${name}${i.qty > 1 ? ` × ${i.qty}` : ''}${number ? ` (${number})` : ''}`;
   });
+  // v1.110 (the calm-decisions audit, Н2): a tyre is priced by its size, year and country — asked at once
+  const tyres = items.some((i) => isTyre(i.titleEn || i.titleRu || '')) ? ['Tyres: size, year (DOT), country?'] : [];
   const end = opts.used
-    ? ['Photos of the car and the parts attached.', 'Used parts — price and availability, please?']
-    : [...(opts.diagrams ? ['Diagrams in the photos — the same numbers.'] : []), 'Price and availability, please: original / aftermarket?'];
+    ? ['Photos of the car and the parts attached.', ...tyres, 'Used parts — price and availability, please?']
+    : [...(opts.diagrams ? ['Diagrams in the photos — the same numbers.'] : []), ...tyres, 'Price and availability, please: original / aftermarket?'];
   return signed([...head, ...(head.length ? [''] : []), ...parts, '', ...end].join('\n'), opts.from);
 }
 
@@ -415,6 +418,25 @@ export function optionsMessage(ctx: MsgContext, lang: Lang, options: { name: str
   });
   out.push('', t('msg.validUntil', { date: formatDate(validUntil) }), '', t('msg.quoteOptionsHint', { n: options.length }));
   return out.join('\n');
+}
+
+/**
+ * «Which car is it for?» (v1.110, the calm-decisions audit, D2: a customer of two cars answered «ok»): the words he wrote, his cars
+ * numbered with what he was told for each — his number is read against this list (domain/customerReply.ts `carsAsked`). `said` empty —
+ * a voice message: not quoted back.
+ */
+export function whichCarText(name: string | undefined, said: string, cars: { number: number; car: string; plate: string; sumFils: number }[], lang: Lang): string {
+  const t = tFor(lang);
+  const label = (c: { car: string; plate: string }) => [c.car, c.plate].filter(Boolean).join(' · ');
+  const list = cars.map((c, k) => {
+    // Two jobs of one car: told apart by the job's number.
+    const twin = !label(c) || cars.some((x) => x !== c && label(x) === label(c));
+    const it = [label(c), twin ? t('answer.jobNo', { number: c.number }) : ''].filter(Boolean).join(' · ');
+    return `${k + 1}. ${it}${c.sumFils > 0 ? ` — ${formatAed(c.sumFils, lang)}` : ''}`;
+  });
+  const words = said.replace(/\s+/g, ' ').trim();
+  const head = t(words ? 'answer.msgWhich' : 'answer.msgWhichVoice', { name: fullName(name), said: words.length > 60 ? `${words.slice(0, 59)}…` : words });
+  return [tidy(head), '', ...list, '', t('answer.msgWhichHint')].join('\n');
 }
 
 export function limitMessage(ctx: MsgContext, v: EstimateVersion): string {

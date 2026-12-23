@@ -459,7 +459,7 @@ describe('whom the garage owes (v0.61, the user: «заказали запчас
     await updateLender(omar.id, { name: 'Omar Khan', phone: '055 999 8877' });
     expect((await loadCreditors()).creditors.map((c) => [c.name, c.phone])).toEqual([['Omar Khan', '+971559998877']]);
     expect((await loadLedger()).entries.find((x) => x.id === e.id)!.owedTo).toBe('Omar Khan');
-    // Owed to a supplier of the base instead: no person any more — and no shop made up of him (v1.110, note №127).
+    // Owed to a supplier of the base instead: no person any more — and no shop made up of him (v1.111, note №127).
     const s = uid();
     await db.suppliers.add({ id: s, name: 'Gulf Star Trading', phone: '', createdAt: '2026-11-01T00:00:00.000Z' } as never);
     await setOwedTo(e.id, { kind: 'supplier', id: s, name: 'Gulf Star Trading' });

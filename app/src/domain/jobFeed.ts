@@ -27,6 +27,7 @@ const KIND: Record<HistoryWhat, FeedKind> = {
   changed: 'lines',
   repriced: 'lines',
   revised: 'lines',
+  answerUndone: 'client',
   done: 'lines',
   undone: 'lines',
   unconfirmed: 'lines',
@@ -124,8 +125,10 @@ export function kindOfEntry(e: Pick<HistoryEntry, 'what' | 'word'>): FeedKind {
   return e.what === 'group' && e.word === 'client' ? 'client' : KIND[e.what];
 }
 /** A row of its own? (The lines «Готово» agreed by itself go with its invoice — a little thing.) */
-export function isKey(e: Pick<HistoryEntry, 'what' | 'word' | 'via'>): boolean {
+export function isKey(e: Pick<HistoryEntry, 'what' | 'word' | 'via' | 'from' | 'to'>): boolean {
   if (e.what === 'agreed' && e.via === 'at_invoice') return false;
+  // v1.110 (D5): the time promised to the customer, his booking — from when to when.
+  if (e.what === 'field') return (e.word === 'due' || e.word === 'booking') && !!(e.from || e.to);
   return KEY.has(e.what) || (e.what === 'group' && e.word === 'client');
 }
 export function kindOfNote(n: Pick<JobNote, 'ai' | 'said' | 'rating'>): FeedKind {

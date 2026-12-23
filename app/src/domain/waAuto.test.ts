@@ -55,8 +55,8 @@ describe('the reports', () => {
     expect(bossText({ kind: 'payment', amount: 20000, method: 'cash', car, customer: 'Ali', jobNumber: 358, due: 27250 }, 'en')).toBe('💵 *Payment received* · 200.00 AED · Cash\nJob #358 · *Toyota Camry 2019* · Dubai A 12345\nCustomer: Ali\nStill due: 272.50 AED');
     expect(bossText({ kind: 'payment', amount: 47250, method: 'card', customer: 'Ali', due: 0 }, 'en')).toBe('💵 *Payment received* · 472.50 AED · Card\nCustomer: Ali\nPaid in full');
     expect(bossText({ kind: 'expense', amount: 12000, method: 'cash', category: 'Parts', vendor: 'Al Noor Auto', jobNumber: 358, car }, 'en')).toBe('💸 *Expense* · 120.00 AED · Cash\nParts · Al Noor Auto\nFor: Job #358 · *Toyota Camry 2019* · Dubai A 12345');
-    // v1.110 (№127): on credit, bought at one shop and owed to another — both said
-    expect(bossText({ kind: 'expense', amount: 30000, method: 'credit', category: 'Parts', vendor: 'Al Noor Auto', owedTo: 'AHMAD' }, 'en')).toBe('💸 *Expense* · 300.00 AED · On credit\nParts · Al Noor Auto\nOwed to: AHMAD');
+    // v1.111 (№127): on credit, bought at one shop, paid for by another man — both said
+    expect(bossText({ kind: 'expense', amount: 30000, method: 'credit', category: 'Parts', vendor: 'Al Noor Auto', owed: { name: 'AHMAD', fils: 30000 } }, 'en')).toBe('💸 *Expense* · 300.00 AED · On credit\nParts · Al Noor Auto\nPaid by AHMAD with own money. To be returned: 300.00 AED');
     expect(bossText({ kind: 'expense', amount: 30000, method: 'cash', category: 'Parts', parts: [{ method: 'cash', amount: 10000 }, { method: 'credit', amount: 20000 }] }, 'en').split('\n')[0]).toBe('💸 *Expense* · 300.00 AED · Cash 100.00 AED + On credit 200.00 AED');
     expect(bossText({ kind: 'income', amount: 100000, method: 'transfer', what: 'Debt payment', customer: 'ABC Transport', debt: true }, 'en')).toBe('💵 *Debt payment* · 1,000.00 AED · Transfer\nCustomer: ABC Transport');
     const est = bossText({ kind: 'estimate', number: 358, version: 2, car, customer: 'Ali', lines: [{ title: 'BRAKE PADS FRONT', gross: 47250 }], total: 47250 }, 'ru');

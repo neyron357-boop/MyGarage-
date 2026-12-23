@@ -114,7 +114,7 @@ const paymentsOf = (page, orderId) =>
       await tap(top('button').filter({ hasText: /^\s*Приход\s*$/ }).first());
       await sheet().waitFor();
       await page.waitForTimeout(400);
-      // v1.110: the field opens the finder
+      // v1.111: the field opens the finder
       await tap(sheet().locator('[data-link-find]'));
       await page.locator('[data-car-finder] input').fill('71202');
       await tap(page.locator('[data-car-finder] [data-link-car]').filter({ hasText: /Kia/ }).first());

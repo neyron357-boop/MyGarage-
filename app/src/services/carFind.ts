@@ -7,7 +7,7 @@ import { loadStatuses } from './flow';
 import { keptRead, wholeTable } from './tableCache';
 
 /*
- * What the finder of a car or a customer looks through (v1.110, the owner's note №126) — read once for the whole picker, three tables whole,
+ * What the finder of a car or a customer looks through (v1.111, the owner's note №126) — read once for the whole picker, three tables whole,
  * and kept until one of them changes: a letter typed, a row drawn ask the database for nothing (domain/carFind.ts does the finding).
  */
 

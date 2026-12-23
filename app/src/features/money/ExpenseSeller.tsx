@@ -16,7 +16,7 @@ import { ShopField } from './OwedTo';
  * поставщика, нужно возможность, чтобы я мог менять потом вручную»): the supplier chips of a part's sheet — «Найти»
  * (a search, «＋ Новый поставщик»), the picked one lit, a tap on it — none; each change with «Отменить»
  * (services/expenseSeller.ts). Shown for parts and a contractor's work, and wherever a seller is set.
- * On credit (v1.110, note №127) — «Где купили», always, above «Кому должны» (`credit`): the shop and the one owed are two different ones
+ * On credit (v1.111, note №127) — «Где купили», always, above «Кому должны» (`credit`): the shop and the one owed are two different ones
  * at times; the shop put right, the debt stays with whom it was owed to.
  */
 export function ExpenseSeller({ expenseId, credit }: { expenseId: string; credit?: boolean }) {
@@ -26,7 +26,7 @@ export function ExpenseSeller({ expenseId, credit }: { expenseId: string; credit
     const e = await db.expenses.get(expenseId);
     if (!e || e.voidedAt) return null;
     const [cat, car, supplier] = await Promise.all([db.expenseCategories.get(e.categoryId), e.vehicleId ? db.vehicles.get(e.vehicleId) : undefined, e.supplierId ? db.suppliers.get(e.supplierId) : undefined]);
-    // (a credit written before v1.110 may keep the payer as its supplier: the shop is the name on the paper then — domain/debts.ts)
+    // (a credit written before v1.111 may keep the payer as its supplier: the shop is the name on the paper then — domain/debts.ts)
     const shop = sellerOwed(e, owedIndex(supplier ? [supplier] : []));
     return { supplierId: supplier ? shop?.supplier?.id : e.supplierId, vendor: e.vendor, code: cat?.code ?? '', credit: e.method === 'credit', owed: !!(e.owedSupplierId || e.owedName), make: car?.make };
   }, [expenseId]);

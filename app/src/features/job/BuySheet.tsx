@@ -40,7 +40,7 @@ import { SupplierChips } from './PartTools';
  * отправить. Также доработай дизайн»): every part of the job is a row — a tap takes it or leaves it, its price on the right (a tap —
  * the offers to choose from and the price typed); «Кому» — each from whom offered it, or one supplier for all; when they are
  * collected; «Заказать · N» — one message to each supplier (through «Проверить и отправить»), the lines «заказано» once it went.
- * v1.110 (№128, «золотое правило»): first the customer agrees to these parts, then the owner confirms the purchase and how it is paid —
+ * v1.111 (№128, «золотое правило»): first the customer agrees to these parts, then the owner confirms the purchase and how it is paid —
  * and only then the order goes to the shops (features/job/BuyOk.tsx). One big button — the step that is next.
  */
 
@@ -59,7 +59,7 @@ export function BuySheet({ b, opened, onClose }: { b: OrderBundle; opened: boole
   const [offer, setOffer] = useState<Record<string, string>>({});
   const [price, setPrice] = useState<Record<string, number | null>>({});
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
-  // v1.110: as the owner was asked about each part — the shop, its offer, the price (the sheet opened again on a purchase he knows of).
+  // v1.111: as the owner was asked about each part — the shop, its offer, the price (the sheet opened again on a purchase he knows of).
   const [known, setKnown] = useState<Record<string, BuyOkLine>>({});
   const [wayPicked, setWay] = useState<BuyPay>();
   const phone = usePhone();

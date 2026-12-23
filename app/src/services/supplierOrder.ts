@@ -19,7 +19,7 @@ import { getSettings } from './settings';
  * «Заказать у X» (audit 27/11): the parts a supplier offered — taken in one tap. The order goes to the supplier through
  * «Проверить и отправить» (nothing leaves by itself); once it went, its lines are «заказано» at that supplier, at the
  * price they offered, expected when they are collected (`keepSentBuys`, from `sendAsked`) — not before.
- * v1.110 (№128, «золотое правило»): none goes before the customer agreed to every part and the owner confirmed the purchase and its
+ * v1.111 (№128, «золотое правило»): none goes before the customer agreed to every part and the owner confirmed the purchase and its
  * payment — `buyGate` (services/buyOk.ts) stands right before the message is made; no setting and no other way round it.
  */
 
@@ -39,7 +39,7 @@ export interface BuyNote {
   lines: { itemId: string; costFils?: number; again?: true }[];
   /** When it is expected (ISO), the pickup time said. */
   expectedAt?: string;
-  /** How it is paid, as the owner confirmed it (v1.110): the gate is asked again as the order is sent. */
+  /** How it is paid, as the owner confirmed it (v1.111): the gate is asked again as the order is sent. */
   pay?: BuyPay;
 }
 
@@ -71,7 +71,7 @@ export interface OrderByHand {
 
 /**
  * `queued` — how many parts are on their way (in «Проверить и отправить», or handed over). `byHand` — no WhatsApp of the garage here:
- * NOTHING was sent (v1.110: until now the sheet closed as if it had) — the words and the number, and once the manager sent them
+ * NOTHING was sent (v1.111: until now the sheet closed as if it had) — the words and the number, and once the manager sent them
  * himself, `orderedByHand`.
  */
 export function orderFromSupplier(orderId: string, supplierId: string, picks: BuyPick[], collect: Collect & { expectedAt?: string }, pay: BuyPay): Promise<{ queued: number; byHand?: OrderByHand }> {

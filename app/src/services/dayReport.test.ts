@@ -306,7 +306,7 @@ describe('the evening’s summary: when it is prepared (v1.90)', () => {
   });
 });
 
-describe('v1.110 (the owner’s note №127): the shop and the one the garage owes', () => {
+describe('v1.111 (the owner’s note №127): the shop and the one the garage owes', () => {
   it('bought at one shop, paid for by another — the shop in the title, the payer said owed; the shop itself owed — said once', async () => {
     at('09:00');
     for (const [id, name] of [['shop', 'Star Spares'], ['payer', 'AHMAD']]) await db.suppliers.add({ id, name, createdAt: '2027-01-01T00:00:00.000Z' });

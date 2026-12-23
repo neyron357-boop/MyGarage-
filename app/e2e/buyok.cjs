@@ -4,7 +4,7 @@ const { openJobTab } = require('./jobtab.cjs');
 const { chromium } = require('playwright');
 
 /*
- * v1.110 (№128) — the golden rule of buying, as the manager's hand does it: «Заказать» on a job — the price first, then the customer's
+ * v1.111 (№128) — the golden rule of buying, as the manager's hand does it: «Заказать» on a job — the price first, then the customer's
  * yes (a screenshot), then the owner (asked through «Проверить и отправить», the cash box short — the card by itself), his yes (a
  * screenshot, taken back, then aloud), and only then the order to the shops; the job's row while it waits, its history; and with no
  * WhatsApp of the garage — nothing said to be sent. Everything is made up; the garage's server is played in the page.

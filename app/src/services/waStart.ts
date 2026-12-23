@@ -22,7 +22,7 @@ export function startWaAutomation() {
   startWaOutbox();
   // v1.18.7: what a message means — written when the server says it went.
   startSentMarks();
-  // v1.110: a part the customer refuses on the job — its order to a shop not gone yet is stopped.
+  // v1.111: a part the customer refuses on the job — its order to a shop not gone yet is stopped.
   startBuyWatch();
   // Who a chat is (v0.86), and what the garage's requests in it came to, its makes (v0.91) — all chats once, then as they speak.
   startChatStudy();

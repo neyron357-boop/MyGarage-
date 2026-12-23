@@ -266,7 +266,7 @@ export function ownerFeed(r: OwnerRecords, now: string = new Date().toISOString(
     };
     const paper = e?.source === 'expense' ? { note: e.expenseNote, lines: e.lines } : e?.source === 'credit' ? { note: undefined, lines: undefined } : { note: e ? noteBesides(e) : undefined, lines: undefined };
     // Whose money: the employee, whom the garage owes, the seller, the customer.
-    // v1.110 (№127): bought on credit — the shop, and the one who paid for it apart: «Bought from: <the payer>» was not so.
+    // v1.111 (№127): bought on credit — the shop, and the one who paid for it apart: «Bought from: <the payer>» was not so.
     const shop = kind === 'credit_buy' && e?.vendor ? nameOf(e.shop ?? o.counterparty) : undefined;
     const who = kind === 'from_you' || kind === 'to_you' || kind === 'count' ? undefined : kind === 'credit_buy' ? shop : nameOf(o.counterparty);
     if (who) out.who = who;

@@ -15,7 +15,7 @@ import { useLang } from '../../ui/hooks';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 
 /*
- * The golden rule of buying in the sheet «Заказать» (v1.110, №128: the customer → the owner → the shop): how it is paid — against
+ * The golden rule of buying in the sheet «Заказать» (v1.111, №128: the customer → the owner → the shop): how it is paid — against
  * what is in the cash box — and the two yeses, a row each: a mark, who, how and when; on the row whose turn it is — «Скрин» and
  * «Устно». The rules — domain/buyOk.ts, the records — services/buyOk.ts.
  */
@@ -194,7 +194,7 @@ export function BuySteps({ client, of, owner, onWay, noPrice, turn, lit, busy, o
 }
 
 /**
- * No WhatsApp of the garage on this device: nothing was sent (until v1.110 the sheet closed as if it had) — each shop's chat with the
+ * No WhatsApp of the garage on this device: nothing was sent (until v1.111 the sheet closed as if it had) — each shop's chat with the
  * order's words ready; opened — its parts are «заказано».
  */
 export function BuyByHand({ list, onSent, note }: { list: { id: string; name: string; order: OrderByHand }[]; onSent: (id: string) => void; note?: ReactNode }) {

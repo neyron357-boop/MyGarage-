@@ -200,7 +200,7 @@ const TAPPABLE = [
   'button.supplier-papers',
   // v1.06.1: a price of the book in «+ Цена»
   'button.price-hint-row',
-  // v1.110: what a money entry is for — the finder's field, a car of the strip, the car picked
+  // v1.111: what a money entry is for — the finder's field, a car of the strip, the car picked
   'button.find-field',
   'button.car-tile',
   'button.link-card-open',

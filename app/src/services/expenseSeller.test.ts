@@ -101,7 +101,7 @@ describe('the seller of an expense put right by hand (v1.26.1, ZIP 02/12 #32)', 
   });
 });
 
-describe('the shop and the one owed are two (v1.110, the owner’s note №127: «привозит один магазин, а за него платить другой человек, а мы должны этому человеку»)', () => {
+describe('the shop and the one owed are two (v1.111, the owner’s note №127: «привозит один магазин, а за него платить другой человек, а мы должны этому человеку»)', () => {
   const OLD = '2026-01-01T00:00:00.000Z';
   const credit = async (x: Partial<Parameters<typeof addExpense>[0]> = {}) => addExpense({ date: dubaiDate(), categoryId: await cat('parts'), amountFils: 30_000, vatFils: 0, method: 'credit', ...x });
 
@@ -261,7 +261,7 @@ describe('the shop and the one owed are two (v1.110, the owner’s note №127: 
     }
   });
 
-  it('a credit written before v1.110 with the shop’s name on its paper and the payer picked: the shop is that name, he is owed — everywhere', async () => {
+  it('a credit written before v1.111 with the shop’s name on its paper and the payer picked: the shop is that name, he is owed — everywhere', async () => {
     const shop = await supplier('Al Noor Auto', undefined, OLD);
     const payer = await supplier('AHMAD', undefined, OLD);
     const e = await credit({ vendor: 'Al Noor Auto', supplierId: payer, note: 'pads' });
@@ -277,7 +277,7 @@ describe('the shop and the one owed are two (v1.110, the owner’s note №127: 
     await undoExpenseSeller(back);
     await setExpenseSeller(e.id, shop);
     expect([(await owedOf(e.id))!.to!.name, (await owedOf(e.id))!.seller!.name]).toEqual(['AHMAD', 'Al Noor Auto']);
-    // The same names written since v1.110 are one party: nothing is guessed.
+    // The same names written since v1.111 are one party: nothing is guessed.
     const now = await credit({ vendor: 'Al Noor Auto', supplierId: payer, amountFils: 1_000 });
     await db.expenses.update(now.id, { createdAt: '2027-01-05T08:00:00.000Z' });
     expect((await loadLedger()).entries.find((x) => x.id === now.id)!.shop).toBeUndefined();

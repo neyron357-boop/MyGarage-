@@ -6,7 +6,7 @@ import type { Customer, Lang, Order, OrderItem, PartAsk, Vehicle } from '../doma
 import { kindOf, type WaMessage } from '../domain/whatsapp';
 import i18n, { tFor } from '../i18n';
 import { autopilotOf } from './autopilot';
-import { customerAnswerOf } from './customerReply';
+import { customerAnswerOf, type AnswerProposal } from './customerReply';
 import { tellNews } from './news';
 import { bundleAmountDue, loadOrderBundle } from './orders';
 import { paymentShotOf } from './paymentShot';
@@ -58,28 +58,42 @@ export async function lookAt(phone: string, msg: Pick<WaMessage, 'type'>): Promi
   const t = tFor(lang());
   const picture = kindOf(msg.type) === 'photo' || kindOf(msg.type) === 'file';
   let said = 0;
-  for (const o of orders) {
-    const v = await db.vehicles.get(o.vehicleId);
-    const car = carLine(v);
-    const name = nameOf(customer) || t('customer.noName');
-    if (o.stage !== 'closed') {
-      const p = await customerAnswerOf(o.id);
-      if (p) {
-        const agreed = (await db.items.bulkGet(p.agree)).filter((i): i is OrderItem => !!i);
-        const sum = agreed.reduce((n, i) => n + itemAmounts(i).gross, 0);
-        const title =
-          p.answer.kind === 'all'
-            ? t('notify.news.answerAll', { who: name, car })
-            : p.answer.kind === 'none'
-              ? t('notify.news.answerNone', { who: name, car })
-              : p.answer.kind === 'option'
-                ? t('notify.news.answerOption', { who: name, car, n: p.answer.option })
-                : t('notify.news.answerSome', { who: name, car, agree: p.agree.length, refuse: p.refuse.length });
-        const body = [`«${p.text.slice(0, 120)}»`, sum > 0 ? formatAed(sum, lang()) : ''].filter(Boolean).join(' · ');
-        if (await tellNews('answer', { key: `answer:${p.msgId}`, title, body, kept: sum > 0 ? formatAed(sum, lang()) : '', url: `#/orders/${o.id}` })) said++;
-      }
+  const name = nameOf(customer) || t('customer.noName');
+  // His answer: one piece of news a message (v1.110, D2) — «both ok» with both cars in it, a bare «ok» of two cars as a question.
+  const answers: { p: AnswerProposal; car: string }[] = [];
+  for (const o of [...orders].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+    if (o.stage === 'closed') continue;
+    const p = await customerAnswerOf(o.id);
+    if (p) answers.push({ p, car: carLine(await db.vehicles.get(o.vehicleId)) });
+    if (p?.which) break;
+  }
+  if (answers.length) {
+    const p = answers[0].p;
+    const url = `#/orders/${p.orderId}`;
+    const words = `«${p.text.slice(0, 120)}»`;
+    if (p.which) {
+      const cars = p.which.map((w) => [w.job.car, w.job.plate].filter(Boolean).join(' · ')).join(' / ');
+      // (his words are in the body only: the title is kept until it is seen — services/news.ts)
+      if (await tellNews('answer', { key: `answer:${p.msgId}`, title: t('answer.news', { who: name }), body: `${words} · ${cars}`, kept: cars, url })) said++;
+    } else {
+      const car = answers.map((a) => a.car).filter(Boolean).join(' + ');
+      const agreed = (await db.items.bulkGet(answers.flatMap((a) => a.p.agree))).filter((i): i is OrderItem => !!i);
+      const sum = agreed.reduce((n, i) => n + itemAmounts(i).gross, 0);
+      const title =
+        p.answer.kind === 'all'
+          ? t('notify.news.answerAll', { who: name, car })
+          : p.answer.kind === 'none'
+            ? t('notify.news.answerNone', { who: name, car })
+            : p.answer.kind === 'option'
+              ? t('notify.news.answerOption', { who: name, car, n: p.answer.option })
+              : t('notify.news.answerSome', { who: name, car, agree: p.agree.length, refuse: p.refuse.length });
+      const body = [words, sum > 0 ? formatAed(sum, lang()) : ''].filter(Boolean).join(' · ');
+      if (await tellNews('answer', { key: `answer:${p.msgId}`, title, body, kept: sum > 0 ? formatAed(sum, lang()) : '', url })) said++;
     }
+  }
+  for (const o of orders) {
     if (picture) {
+      const car = carLine(await db.vehicles.get(o.vehicleId));
       const pay = await paymentShotOf(o.id);
       if (pay) {
         const b = await loadOrderBundle(o.id);

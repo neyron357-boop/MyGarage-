@@ -40,6 +40,14 @@ describe('the parts request to a supplier', () => {
     expect(partsRequestText({ ...car, vin: 'KMHD35LE2JU123456', make: 'Hyundai' }, parts)).toMatch(/^Made in Korea$/m);
   });
 
+  // v1.110 (the calm-decisions audit, Н2): a tyre is priced by its size, year and country — asked at once
+  it('a tyre among the parts: its size, year and country asked, before the question', () => {
+    const tyre = { titleEn: 'tyre 205/55r16', qty: 4 };
+    expect(partsRequestText({ make: '', model: '' }, [...parts.slice(0, 1), tyre]).split('\n')).toEqual(['1. FRONT BRAKE PADS (04465-33471)', '2. TYRE 205/55R16 × 4', '', 'Tyres: size, year (DOT), country?', 'Price and availability, please: original / aftermarket?']);
+    expect(partsRequestText(car, [tyre], { used: true })).toMatch(/^Tyres: size, year \(DOT\), country\?$/m);
+    expect(partsRequestText(car, [{ titleEn: 'TYRE PRESSURE SENSOR', qty: 1 }])).not.toMatch(/Tyres:/);
+  });
+
   it('the link keeps the lines', () => {
     const url = whatsappUrl('+971501234567', partsRequestText(car, parts));
     expect(url).toMatch(/^https:\/\/wa\.me\/971501234567\?text=/);

@@ -649,8 +649,12 @@ export async function tryStage(orderId: string, to: Stage): Promise<boolean> {
 
 export async function updateOrder(orderId: string, patch: Partial<Pick<Order, 'complaint' | 'promisedReadyAt' | 'bookedFor' | 'docLanguage' | 'storageWaived'>>) {
   await db.transaction('rw', db.orders, db.events, async () => {
+    // The promised time and the booking: before and after (v1.110, the calm-decisions audit, D5 — «История» said only «Срок изменён»).
+    const was = await db.orders.get(orderId);
+    const moved: Partial<Record<'promisedReadyAt' | 'bookedFor', [string | null, string | null]>> = {};
+    for (const f of ['promisedReadyAt', 'bookedFor'] as const) if (f in patch && was?.[f] !== patch[f]) moved[f] = [was?.[f] ?? null, patch[f] ?? null];
     await db.orders.update(orderId, { ...patch, updatedAt: nowIso() });
-    await logEvent(orderId, 'updated', { fields: Object.keys(patch) });
+    await logEvent(orderId, 'updated', { fields: Object.keys(patch), ...(Object.keys(moved).length ? { moved } : {}) });
   });
 }
 

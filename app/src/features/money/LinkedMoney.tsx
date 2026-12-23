@@ -41,7 +41,7 @@ export function useOpenedEntry(shown: OpenedEntry | null): LedgerEntry | undefin
     }
     const e = await db.expenses.get(shown.id);
     if (!e || e.voidedAt) return null;
-    // Whom it is owed or paid to, when not the seller (v0.61, v1.61, v1.110): named in its sheet, as the book names him.
+    // Whom it is owed or paid to, when not the seller (v0.61, v1.61, v1.111): named in its sheet, as the book names him.
     const to = (await owedNames([e])).get(e.id);
     return { ...expenseEntry(e), ...(to ? { owedTo: to } : {}), ...ENTRY_AFTER };
   }, [shown?.source, shown?.id]);

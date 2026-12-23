@@ -389,7 +389,7 @@ const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onC
   const [open, setOpen] = useState(false);
   const [past, setPast] = useState(false);
   const phone = c.phone;
-  // A credit says where it was bought when the seller is not who is owed (a person; v1.110 — another supplier who paid).
+  // A credit says where it was bought when the seller is not who is owed (a person; v1.111 — another supplier who paid).
   const where = (e: CompanyDebt['expense']) => shopBeside(e, c) ?? '';
   // v0.62: credits of two months or more — by month (a supplier's monthly statement); a month's row pays that month.
   const months = creditMonths(c.credits);
@@ -715,7 +715,7 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
               {[formatDate(d.expense.date), expenseNoteLine(d.expense) ?? ''].filter(Boolean).join(' · ')}
             </Text>
           </Box>
-          {/* The shop (v1.110, №127) and whom it is owed to (v0.61): said here, changed with a tap. */}
+          {/* The shop (v1.111, №127) and whom it is owed to (v0.61): said here, changed with a tap. */}
           <ExpenseSeller expenseId={expenseId} credit />
           <ExpenseOwedTo expenseId={expenseId} />
           {d.paid.length > 0 && (

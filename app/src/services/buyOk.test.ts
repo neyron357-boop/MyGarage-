@@ -14,6 +14,8 @@ import { lockOrder } from './orderLock';
 import { SyncError } from './sync/api';
 import { checkIn, deleteJob, loadOrderBundle, restoreJob } from './orders';
 import { ensureSeed } from './seed';
+import { madeJob, undoMade } from './aiJobUndo';
+import { addLineGroup, markGroupsSent } from './lineGroups';
 import { orderedByHand, orderFromSupplier } from './supplierOrder';
 import { retrySend, saveWaAuto, sendAsked } from './waAuto';
 import { resetWaAsks, waAsks } from './waConfirm';
@@ -21,7 +23,7 @@ import type { OutItem } from './waOutbox';
 import { notGone, resetMarks, settleMarks } from './waSentMarks';
 import { refreshWa, setWaTransport, type WaCallInit } from './whatsapp';
 
-/* v1.110 (№128, the owner: «золотое правило… сначала клиент, потом владелец и после — отправка магазину для заказа»). */
+/* v1.111 (№128, the owner: «золотое правило… сначала клиент, потом владелец и после — отправка магазину для заказа»). */
 
 let sent: OutItem[] = [];
 /** What the garage's server says of a message handed to it. */
@@ -611,5 +613,25 @@ describe('kept for the day somebody disagrees', () => {
     const { o, ids } = await buy();
     await agreeByClient(o.id, ids, { by: 'spoken' });
     expect(waAsks()).toEqual([]);
+  });
+});
+
+describe('beside the rest of the app (the merge with v1.110)', () => {
+  it('a job made by the AI, its purchase asked of the owner or confirmed: «Отменить» of its card asks first, nothing is deleted', async () => {
+    // (a company is not asked: its lines are drafts still — nothing on them says the owner knows)
+    const { o, lines } = await buy('company');
+    const made = await madeJob(o.id);
+    await confirmByOwner(o.id, { by: 'spoken' }, lines(), 'cash');
+    expect(await undoMade(made)).toEqual({ ask: { id: o.id, number: o.number } });
+    expect(await db.orders.get(o.id)).toBeTruthy();
+  });
+
+  it('the groups that went to the customer were his first quote: what goes after them is an update', async () => {
+    const { o, ids } = await buy();
+    const g = await addLineGroup(o.id, 'choice');
+    await markGroupsSent(o.id, [g.id]);
+    await agreeByClient(o.id, ids, { by: 'spoken' });
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'FAN BELT', qty: 1, unitPriceFils: 9000 });
+    expect((await sendVersion(o.id, { via: 'whatsapp' })).first).toBeUndefined();
   });
 });

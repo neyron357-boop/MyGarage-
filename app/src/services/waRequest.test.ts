@@ -1,16 +1,24 @@
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { dubaiAt, dubaiDate, shiftDay } from '../domain/dates';
-import { byPosition } from '../domain/items';
+import { liveLines } from '../domain/flow';
+import { byPosition, itemAmounts } from '../domain/items';
 import { chosenGroup, groupQuote, groupsOf } from '../domain/lineGroups';
 import { requestPlan, requestPlans } from '../domain/waRequest';
 import { ensureSeed } from './seed';
 import { considerChat, jobFromPhoto, makeRequestJob } from './waRequest';
-import { setAiTransport } from './ai';
+import { onAiNotice, setAiTransport, type AiNotice } from './ai';
+import { settleDetails } from './autoDetail';
 import { setClaimTransport } from './claim';
 import { mulkiyaOf, vinPhotoOf } from './cover';
 import { saveSettings } from './settings';
+import { addItem, ensureLabourLine, updateItem } from './estimate';
+import { carArrived, setBoardStatus } from './flow';
+import { addPayment, quickInvoice } from './money';
+import { addDamageMark, getOrCreateInspection } from './inspections';
+import { addNote } from './notes';
+import { checkIn, deleteJob, updateOrder } from './orders';
 import { refreshWa, setWaTransport, type WaCallInit } from './whatsapp';
 import type { WaMessage } from '../domain/whatsapp';
 
@@ -669,5 +677,221 @@ describe('v1.98 (the owner’s note #93: «пропускает часто им�
     await db.orders.update(coJob.id, { stage: 'closed' });
     const coAgain = (await makeRequestJob(cardPlan('60521', 'DRIVER PERSON NAME'), boss, true, '', 'false_c_6', [jpeg()]))!;
     expect((await db.customers.get((await db.orders.get(coAgain.orderId))!.customerId))!.name).toBe('');
+  });
+});
+
+describe('v1.110 (the calm-decisions audit, D1 and Н1): «Отменить» on the card of a WhatsApp request', () => {
+  const CUST = '971500000055@c.us';
+  let msgs: WaMessage[];
+  let says: unknown;
+  let notices: AiNotice[];
+  let stop: () => void;
+  beforeEach(async () => {
+    msgs = [];
+    notices = [];
+    stop = onAiNotice((n) => void notices.push(n));
+    setWaTransport(
+      async (path: string, init: WaCallInit) => {
+        if (path === 'status') return { available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: 1, unread: 0 };
+        if (path === 'chats') return { chats: [{ id: CUST, name: 'Sample Person', group: false, phone: '971500000055', unread: 1, t: Date.now(), archived: false, pinned: false, muted: false, self: false, last: null }], total: 1, unread: 1 };
+        if (path === 'messages') return { messages: init.query?.chat === CUST ? msgs : [], more: false };
+        throw new Error('not played: ' + path);
+      },
+      () => '',
+    );
+    setClaimTransport(async () => true);
+    setAiTransport(async (path) => {
+      if (path !== 'request') throw new Error('not played: ' + path);
+      return says;
+    });
+    await refreshWa();
+    const { loadChats } = await import('./whatsapp');
+    await loadChats(true);
+  });
+  afterEach(() => {
+    stop();
+    setAiTransport(undefined);
+    setClaimTransport(undefined);
+    setWaTransport(undefined);
+  });
+
+  let n = 0;
+  type Asked = { name: string; kind?: 'part' | 'work'; both?: boolean };
+  /** The customer writes; the AI reads these lines of the Camry K 70707 in it. */
+  const asksFor = async (items: Asked[], extra: Record<string, unknown> = {}, text = 'Toyota Camry DXB K 70707 please change the parts') => {
+    msgs = [{ id: `false_u_${++n}`, chat: CUST, t: Date.now(), me: false, type: 'chat', text, ack: 0 } as WaMessage];
+    says = { isRequest: true, car: { make: 'Toyota', model: 'Camry', plate: { emirate: 'DXB', code: 'K', number: '70707' } }, items: items.map((i) => ({ kind: 'part', ...i })), owner: '', picture: '', confidence: 0.95, ...extra };
+    await considerChat(CUST);
+    return notices.at(-1)!;
+  };
+  /** The car's job opened by hand yesterday. */
+  const older = async (complaint = 'Noise at the front', arrivedNow = true) => {
+    const o = await checkIn({ plate: { emirate: 'DXB', code: 'K', number: '70707' }, make: 'Toyota', model: 'Camry', name: '', phone: '', docLanguage: 'en', complaint, arrivedNow });
+    await db.orders.update(o.id, { createdAt: new Date(Date.now() - 86_400_000).toISOString() });
+    return o.id;
+  };
+  const linesOf = async (id: string) => (await db.items.where('orderId').equals(id).toArray()).sort((a, b) => a.id.localeCompare(b.id));
+  const titles = async (id: string) => (await linesOf(id)).map((i) => i.titleEn).sort();
+  /** Everything of the job the request may not leave a trace on. */
+  const stateOf = async (id: string) => {
+    const o = (await db.orders.get(id))!;
+    const items = await linesOf(id);
+    return {
+      job: [o.stage, o.complaint, o.bookedFor, o.boardTab, o.labourOff, o.followOff],
+      lines: items.map((i) => ({ ...i, position: 0, _t: 0 })),
+      order: [...items].sort(byPosition).map((i) => i.id),
+      total: liveLines(items).reduce((sum, i) => sum + itemAmounts(i).gross, 0),
+      payments: await db.payments.where('orderId').equals(id).toArray(),
+      notes: await db.notes.where('orderId').equals(id).toArray(),
+    };
+  };
+  const undo = (x: AiNotice) => x.undo!();
+
+  it('added to the car’s open job: only what the request put goes — the older lines, the payment, the note, the labour charge as before', async () => {
+    const id = await older();
+    await addItem(id, { kind: 'part', block: 'A', titleEn: 'ALTERNATOR', unitPriceFils: 40000 });
+    await ensureLabourLine(id);
+    await addPayment(id, { kind: 'prepayment', method: 'cash', amountFils: 10000 });
+    await addNote(id, { text: 'Asked to call before noon' });
+    const before = await stateOf(id);
+    const card = await asksFor([{ name: 'Front brake pads' }]);
+    expect(card).toMatchObject({ kind: 'request', orderId: id, merged: true });
+    // the pads, and the skimming they bring
+    expect((await linesOf(id)).length).toBeGreaterThan(before.lines.length + 1);
+    expect(await db.notes.where('orderId').equals(id).count()).toBe(2);
+    expect(await undo(card)).toBeUndefined();
+    expect(await stateOf(id)).toEqual(before);
+    // a job made by hand is one again: no autopilot, no prices for the customer out of the suppliers' answers
+    expect((await db.orders.get(id))!.fromChat).toBeUndefined();
+  });
+
+  it('the job had no lines: the labour charge and the service the request brought go with it — not «taken off by hand»: a part added later brings them', async () => {
+    const id = await older('');
+    const card = await asksFor([{ name: 'Front brake pads' }], {}, 'Toyota Camry DXB K 70707 change the front brake pads');
+    const brought = await titles(id);
+    expect(brought.length).toBe(3);
+    expect((await db.orders.get(id))!.complaint).toMatch(/front brake pads/);
+    await undo(card);
+    const o = (await db.orders.get(id))!;
+    expect([await titles(id), o.labourOff, o.followOff, o.complaint]).toEqual([[], undefined, undefined, '']);
+    await addItem(id, { kind: 'part', block: 'A', titleEn: 'FRONT BRAKE PADS' });
+    await ensureLabourLine(id);
+    expect(await titles(id)).toEqual(brought);
+  });
+
+  it('a work of the request’s took the app’s labour charge off — it is back with «Отменить»', async () => {
+    const id = await older();
+    await addItem(id, { kind: 'part', block: 'A', titleEn: 'ALTERNATOR' });
+    await ensureLabourLine(id);
+    const before = await stateOf(id);
+    const card = await asksFor([{ name: 'Alternator replacement', kind: 'work' }]);
+    expect((await linesOf(id)).some((i) => i.autoLabour)).toBe(false);
+    await undo(card);
+    expect(await stateOf(id)).toEqual(before);
+  });
+
+  it('a line priced by hand, one agreed, one asked of a supplier — stay, counted; the untouched one goes', async () => {
+    const id = await older();
+    const card = await asksFor([{ name: 'Radiator' }, { name: 'Thermostat' }, { name: 'Water pump' }, { name: 'Wiper blades' }]);
+    const by = async (t: string) => (await linesOf(id)).find((i) => i.titleEn === t);
+    await updateItem((await by('RADIATOR'))!.id, { unitPriceFils: 30000 });
+    await db.items.update((await by('THERMOSTAT'))!.id, { approvalState: 'approved' });
+    await db.orders.update(id, { asks: [{ id: 'a1', supplierId: 's1', phone: '971500000002', at: new Date().toISOString(), items: [(await by('WATER PUMP'))!.id], text: '', via: 'link' }] });
+    const left = await undo(card);
+    const now = await titles(id);
+    expect(now).toEqual(expect.arrayContaining(['RADIATOR', 'THERMOSTAT', 'WATER PUMP']));
+    expect(now).not.toContain('WIPER BLADES');
+    // the labour charge of what stays — with them
+    expect(now).toHaveLength(4);
+    expect(left).toEqual({ stayed: 4 });
+    expect((await db.items.get((await by('RADIATOR'))!.id))!.unitPriceFils).toBe(30000);
+  });
+
+  it('the manager’s own part came meanwhile: it and its labour charge stay — nothing to say', async () => {
+    const id = await older();
+    const card = await asksFor([{ name: 'Wiper blades' }, { name: 'Radiator' }]);
+    await addItem(id, { kind: 'part', block: 'A', titleEn: 'ALTERNATOR' });
+    await ensureLabourLine(id);
+    expect(await undo(card)).toBeUndefined();
+    const now = await linesOf(id);
+    expect(now.map((i) => !!i.autoLabour).sort()).toEqual([false, true]);
+    expect(now.some((i) => i.titleEn === 'ALTERNATOR')).toBe(true);
+  });
+
+  it('invoiced meanwhile — its lines and the money stay', async () => {
+    const id = await older();
+    const card = await asksFor([{ name: 'Radiator' }]);
+    for (const i of await linesOf(id)) await updateItem(i.id, { unitPriceFils: 20000 });
+    await quickInvoice(id);
+    const lines = (await linesOf(id)).length;
+    expect(await undo(card)).toEqual({ stayed: lines });
+    expect((await linesOf(id)).length).toBe(lines);
+    expect(await db.invoices.where('orderId').equals(id).count()).toBe(1);
+  });
+
+  it('the booking and the words go back only while they are the request’s', async () => {
+    const id = await older('', false);
+    await setBoardStatus([id], 'request');
+    const day = shiftDay(dubaiDate(new Date()), 1);
+    const words = 'Toyota Camry DXB K 70707 change the radiator, coming tomorrow 10am';
+    const card = await asksFor([{ name: 'Radiator' }], { when: { date: day, time: '10:00' } }, words);
+    let o = (await db.orders.get(id))!;
+    expect([o.boardTab, o.bookedFor, o.complaint]).toEqual([undefined, dubaiAt(day, 10), words]);
+    await undo(card);
+    o = (await db.orders.get(id))!;
+    expect([o.boardTab, o.bookedFor, o.complaint]).toEqual(['request', undefined, '']);
+    const again = await asksFor([{ name: 'Radiator' }], { when: { date: day, time: '10:00' } }, words);
+    await updateOrder(id, { complaint: 'Overheats', bookedFor: dubaiAt(day, 15) });
+    await undo(again);
+    o = (await db.orders.get(id))!;
+    expect([o.boardTab, o.bookedFor, o.complaint]).toEqual([undefined, dubaiAt(day, 15), 'Overheats']);
+  });
+
+  it('a job made of it, untouched: it goes whole', async () => {
+    const card = await asksFor([{ name: 'Front brake pads' }]);
+    if (card.kind !== 'request') throw new Error('no card');
+    expect(card.merged).toBeUndefined();
+    // (the description the app moves out of a name by itself is nobody's work)
+    expect(await undo(card)).toBeUndefined();
+    expect(await db.orders.get(card.orderId)).toBeUndefined();
+    const two = await asksFor([{ name: 'Engine mount', both: true }]);
+    if (two.kind !== 'request') throw new Error('no card');
+    expect(await settleDetails(two.orderId)).toBe(2);
+    expect(await titles(two.orderId)).toContain('ENGINE MOUNT');
+    expect(await undo(two)).toBeUndefined();
+    expect(await db.orders.get(two.orderId)).toBeUndefined();
+  });
+
+  it('a job made of it with a payment, with a line typed since, with the car here — not deleted: asked first', async () => {
+    const work: ((id: string) => Promise<unknown>)[] = [
+      (id) => addPayment(id, { kind: 'prepayment', method: 'cash', amountFils: 5000 }),
+      (id) => addItem(id, { kind: 'part', block: 'A', titleEn: 'ALTERNATOR' }),
+      (id) => addNote(id, { text: 'He comes on Monday' }),
+      (id) => carArrived(id),
+      // a dent marked on the Job card; the contractor's cost on the service the parts brought
+      async (id) => addDamageMark((await getOrCreateInspection(id, 'intake')).id, { view: 'top', x: 0.5, y: 0.5, type: 'dent' }),
+      async (id) => db.items.update((await linesOf(id)).find((i) => i.follow)!.id, { costPriceFils: 2000 }),
+    ];
+    for (const w of work) {
+      const card = await asksFor([{ name: 'Front brake pads' }]);
+      if (card.kind !== 'request') throw new Error('no card');
+      await w(card.orderId);
+      const lines = (await linesOf(card.orderId)).length;
+      expect(await undo(card)).toEqual({ ask: { id: card.orderId, number: card.number } });
+      expect((await linesOf(card.orderId)).length).toBe(lines);
+      // the next one — a job of its own
+      await deleteJob(card.orderId, { withRecords: true });
+    }
+  });
+
+  it('«Создать заказ» on a photo of a car with an open job: the card with the same «Отменить»', async () => {
+    const id = await older('');
+    msgs = [{ id: 'false_u_pic', chat: CUST, t: Date.now(), me: false, type: 'image', text: '', ack: 0, local: `data:image/jpeg;base64,${btoa(String.fromCharCode(...new Uint8Array(1200).fill(61)))}` } as WaMessage];
+    says = { isRequest: true, confidence: 0.9, cars: [{ make: 'Toyota', model: 'Camry', plate: { emirate: 'DXB', code: 'K', number: '70707' }, cards: [], vins: [], items: [{ name: 'Radiator', kind: 'part' }], complaint: 'Overheats', owner: '', phone: '' }] };
+    expect(await jobFromPhoto(CUST, 'false_u_pic')).toMatchObject({ orderId: id, merged: true });
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({ kind: 'request', manual: true, merged: true });
+    await undo(notices[0]);
+    expect([await titles(id), (await db.orders.get(id))!.complaint]).toEqual([[], '']);
   });
 });

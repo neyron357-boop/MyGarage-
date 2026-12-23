@@ -5,7 +5,7 @@ import { formatAed } from './money';
 import type { DecisionVia, EstimateVersion, ItemDecision, Lang, OrderEvent, OrderItem } from './types';
 
 /*
- * The golden rule of buying (v1.110, the owner's note №128: «я хочу сделать золотое правило, чтобы отсюда сначала отправить
+ * The golden rule of buying (v1.111, the owner's note №128: «я хочу сделать золотое правило, чтобы отсюда сначала отправить
  * владельцу на подтверждение заказа и его оплаты… фиксация подтверждения от клиента тоже: сначала клиент, потом владелец и после —
  * отправка магазину для заказа»): the customer → the owner → the shop. No order goes to a shop from the app before the customer
  * agreed to every part of it and the owner confirmed the purchase and how it is paid. No setting switches it off; said aloud is one
