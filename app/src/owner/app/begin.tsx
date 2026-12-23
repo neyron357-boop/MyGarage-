@@ -96,13 +96,9 @@ export function Begin({ t, lang, onLook }: { t: Text; lang: OwnerLang; onLook: (
         <h1>{t.beginTitle}</h1>
         <p>{t.beginSay}</p>
         {elsewhere ? (
-          <div className="group rule apart">
-            <div className="line two">
-              <span className="k">
-                <b>{t.inSafari}</b>
-                <small>{t.inSafariSay}</small>
-              </span>
-            </div>
+          <div className="card notecard">
+            <b>{t.inSafari}</b>
+            <p>{t.inSafariSay}</p>
           </div>
         ) : (
           !(isAndroid() && installer) && <ol className="steps">{steps}</ol>

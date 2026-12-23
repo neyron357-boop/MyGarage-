@@ -8,6 +8,7 @@ const op = (k: string, x: Partial<FeedOp> = {}): FeedOp => ({ k, d: '2027-03-10'
 const feedOf = (ops: FeedOp[], cash = 100_000): Feed => ({
   head: { v: 1, garage: 'Test', owner: '', today: '2027-03-10', cash: { f: cash }, months: [], cats: { c1: { en: 'Spare parts', ru: 'Запчасти' } }, debts: { toUs: { f: 0, list: [] }, weOwe: { f: 0, list: [] } } },
   ops: { '2027-03': ops },
+  inv: {},
 });
 
 /** The server's loop, played: what is said as time goes. */

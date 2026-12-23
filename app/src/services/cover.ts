@@ -1,6 +1,7 @@
 import { db, whereAnyOf } from '../db/db';
 import type { Media, Order } from '../domain/types';
 import { nowIso } from '../domain/dates';
+import { photoAt, photoOf, photosByVisit, visitAt, type CarPhoto } from '../domain/visitPhotos';
 import { AppError } from './errors';
 import { addMedia, deleteMedia, mediaBlob, putBackMedia, takeMedia, turnPhoto, type RemovedMedia } from './media';
 
@@ -17,25 +18,6 @@ import { addMedia, deleteMedia, mediaBlob, putBackMedia, takeMedia, turnPhoto, t
 export const COVER_SLOTS = ['front_left', 'front_right', 'front', 'rear_left', 'rear_right', 'left', 'right', 'rear'];
 const rank = (slot: string) => COVER_SLOTS.indexOf(slot);
 
-/** When a visit began: the day the car came (a job typed in later — its day), a booking — when it was made. */
-const visitAt = (o: Pick<Order, 'arrivedAt' | 'createdAt'>) => o.arrivedAt ?? o.createdAt;
-
-interface CarPhoto {
-  id: string;
-  /** The visit it was taken at (none — before the car's first job). */
-  visit?: string;
-  /** Its place in time: when that visit began, else when it was taken. */
-  at: string;
-  made: string;
-}
-
-/** A photo kept before v1.107 does not say its visit: the latest one that had begun when it was taken. */
-function photoOf(m: Media, visits: Order[]): CarPhoto {
-  const own = m.visit ? visits.find((o) => o.id === m.visit) : undefined;
-  const o = own ?? visits.filter((x) => visitAt(x) <= m.createdAt).sort((a, b) => visitAt(b).localeCompare(visitAt(a)) || b.createdAt.localeCompare(a.createdAt))[0];
-  return { id: m.id, visit: o?.id, at: o ? visitAt(o) : m.createdAt, made: m.createdAt };
-}
-
 /** The main photos taken for each car, by its visits — the oldest first. (A car with one photo: its jobs are not read.) */
 async function photosTaken(ids: string[]): Promise<Map<string, CarPhoto[]>> {
   const by = new Map<string, Media[]>();
@@ -43,7 +25,7 @@ async function photosTaken(ids: string[]): Promise<Map<string, CarPhoto[]>> {
   const many = [...by].filter(([, list]) => list.length > 1).map(([id]) => id);
   const visits = new Map<string, Order[]>();
   if (many.length) for (const o of await whereAnyOf(db.orders, 'vehicleId', many)) visits.set(o.vehicleId, [...(visits.get(o.vehicleId) ?? []), o]);
-  return new Map([...by].map(([id, list]) => [id, list.map((m) => photoOf(m, visits.get(id) ?? [])).sort((a, b) => a.at.localeCompare(b.at) || a.made.localeCompare(b.made))]));
+  return new Map([...by].map(([id, list]) => [id, photosByVisit(list, visits.get(id) ?? [])]));
 }
 
 /** Main photos of many cars at once: vehicle id → media id, each car's latest. Cars without photos are left out. */
@@ -68,10 +50,7 @@ export async function visitCovers(orders: Visit[]): Promise<Map<string, string>>
   const taken = await photosTaken(ids);
   const acts = await withActPhotos(ids, new Map([...taken].map(([id, list]) => [id, list[list.length - 1].id])));
   for (const o of orders) {
-    const list = taken.get(o.vehicleId);
-    const at = visitAt(o);
-    const mine = list?.filter((p) => p.visit === o.id).pop() ?? list?.filter((p) => p.at <= at).pop() ?? list?.filter((p) => p === list[0] || (!!p.visit && p.visit === list[0].visit)).pop();
-    const id = mine?.id ?? acts.get(o.vehicleId);
+    const id = photoAt(taken.get(o.vehicleId) ?? [], o) ?? acts.get(o.vehicleId);
     if (id) out.set(o.id, id);
   }
   return out;

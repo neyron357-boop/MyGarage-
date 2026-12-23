@@ -14,12 +14,14 @@ function records(today) {
   const at = (d, hhmm) => new Date(`${d}T${hhmm}:00+04:00`).toISOString();
   const photos = [];
   const signs = [];
+  /** The cars' photos: the id, and which car it is. */
+  const covers = [];
   const shot = (ownerType, ownerId, slot, when, id) => {
     put('media', { id, ownerType, ownerId, slot, kind: slot === 'signature' ? 'signature' : 'photo', createdAt: when });
     (slot === 'signature' ? signs : photos).push(id);
   };
 
-  put('settings', { id: 'main', name: 'Palm Hill Garage', cashStartFils: 250_000, cashStartAt: undefined, owner: { name: 'Hamdan', categories: ['hamdan'], confirmedAt: at(today, '08:00') } });
+  put('settings', { id: 'main', name: 'Palm Hill Garage', nameAr: 'كراج تلة النخيل', address: 'Industrial Area 4, Dubai', addressAr: 'المنطقة الصناعية الرابعة، دبي', phone: '+97140000000', docFooter: { en: 'Thank you for your business.', ru: '' }, bankDetails: '', cashStartFils: 250_000, cashStartAt: undefined, owner: { name: 'Hamdan', categories: ['hamdan'], confirmedAt: at(today, '08:00') } });
   const cats = { parts: 'Spare parts', subcontract: 'Outside work', salaries: 'Salaries', rent: 'Rent', fuel: 'Fuel', tools: 'Tools', utilities: 'Water and electricity', other: 'Other' };
   const ru = { parts: 'Запчасти', subcontract: 'Работы на стороне', salaries: 'Зарплаты', rent: 'Аренда', fuel: 'Топливо', tools: 'Инструмент', utilities: 'Вода и свет', other: 'Прочее' };
   for (const [code, nameEn] of Object.entries(cats)) put('expenseCategories', { id: `cat:${code}`, code, nameEn, nameRu: ru[code], active: true });
@@ -56,11 +58,36 @@ function records(today) {
   const job = (d, customer, gross) => {
     const [make, model] = pick(CARS);
     const v = put('vehicles', { id: id('v'), make, model, customerId: customer.id, plate: { emirate: 'DXB', code: pick(['A', 'F', 'K', 'L', 'M']), number: String(10_000 + Math.floor(rnd() * 89_000)) } });
+    // Most cars were photographed when they came.
+    const pic = number % 4 ? `cv-${v.id}` : undefined;
+    if (pic) covers.push([pic, `${make}-${model.replace(' 570', '')}`.toLowerCase().replace(/ /g, '-')]);
+    if (pic) put('media', { id: pic, ownerType: 'vehicle', ownerId: v.id, slot: 'cover', kind: 'photo', createdAt: at(d, '09:01') });
     return put('orders', { id: id('o'), number: number++, customerId: customer.id, vehicleId: v.id, stage: 'in_work', createdAt: at(d, '09:00'), arrivedAt: at(d, '09:00'), gross });
   };
+  // (its own dice: the rest of the garage stays as it was)
+  let seed2 = 11;
+  const rnd2 = () => ((seed2 = (seed2 * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const LINES = [['FRONT BRAKE PADS', 1, 'AFTERMARKET'], ['ENGINE OIL 5W30', 4, ''], ['RADIATOR', 1, 'GENUINE'], ['WHEEL BEARING LEFT AND RIGHT', 2, ''], ['COOLANT', 2, ''], ['OIL FILTER', 1, 'GENUINE · DENSO'], ['AC COMPRESSOR WITH MAGNETIC CLUTCH AND SEAL KIT', 1, 'USED · 1 MONTH WARRANTY']];
+  /** Lines that come to the job's sum, its labour last. */
+  const linesOf = (gross) => {
+    const n = 1 + Math.floor(rnd2() * 4);
+    const from = Math.floor(rnd2() * LINES.length);
+    let left = gross;
+    const row = (description, kind, qty, f, detail) => ({ description, kind, qty, unit: 'pcs', unitPriceFils: Math.round(f / 1.05 / qty), net: Math.round(f / 1.05), vatRateBp: 500, vat: f - Math.round(f / 1.05), gross: f, ...(detail ? { detail } : {}) });
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const [name, qty, detail] = LINES[(from + i) % LINES.length];
+      const f = Math.round((gross * (0.1 + rnd2() * 0.1)) / 105) * 105;
+      left -= f;
+      out.push(row(name, 'part', qty, f, detail));
+    }
+    return [...out, row(`LABOUR CHARGES: ${out.map((x) => x.description).slice(0, 2).join(', ')}`, 'labor', 1, left)];
+  };
   const invoice = (o, d, hhmm) => {
-    const net = Math.round(o.gross / 1.05);
-    put('invoices', { id: `i-${o.id}`, orderId: o.id, customerId: o.customerId, type: 'tax_invoice', number: `INV-${d.slice(0, 4)}-${o.number}`, status: 'issued', issuedAt: at(d, hhmm), lines: [], netFils: net, vatFils: o.gross - net, totalFils: o.gross });
+    const c = r.customers.find((x) => x.id === o.customerId);
+    const lines = linesOf(o.gross);
+    const sum = (k) => lines.reduce((a, l) => a + l[k], 0);
+    put('invoices', { id: `i-${o.id}`, orderId: o.id, type: 'tax_invoice', number: `INV-${d.slice(0, 4)}-${o.number}`, status: 'issued', currency: 'AED', issuedAt: at(d, hhmm), seller: { name: 'PALM HILL AUTO REPAIR GARAGE LLC', nameAr: 'كراج تلة النخيل', address: 'Industrial Area 4, Dubai', phone: '+97140000000', trn: '100000000000003' }, buyer: { name: c.companyName || c.name, phone: '+971500000000' }, lines, subtotalFils: sum('net'), vatFils: sum('vat'), totalFils: o.gross });
     o.stage = 'closed';
     o.closedAt = at(d, hhmm);
   };
@@ -128,7 +155,7 @@ function records(today) {
     if (falls(20)) spend(d, step(), 450_000, 'transfer', { categoryId: 'cat:rent', note: 'WORKSHOP RENT' }, false);
     if (falls(9)) spend(d, step(), 98_000, 'outside', { categoryId: 'cat:utilities', note: 'DEWA bill' }, false);
     const advance = falls(16);
-    if (advance || falls(2)) {
+    if (advance || back === 2) {
       for (const e of STAFF) {
         const f = advance ? 50_000 : 120_000;
         const x = spend(d, step(), f, 'cash', { categoryId: 'cat:salaries' }, false);
@@ -141,6 +168,13 @@ function records(today) {
       const o = job(d, people[4], 157_500);
       invoice(o, d, '15:10');
       o.waived = { at: at(d, '15:12'), fils: 157_500, via: 'owner' };
+    }
+    if (falls(2)) {
+      // Done, a part of it paid, the car still here.
+      const o = job(d, people[2], 156_450);
+      invoice(o, d, '16:20');
+      Object.assign(o, { stage: 'ready', closedAt: undefined });
+      pay(o, d, '16:25', 50_000, 'card');
     }
     if (falls(4)) {
       // One purchase, two ways.
@@ -173,6 +207,6 @@ function records(today) {
       opened = box;
     }
   }
-  return { tables: r, photos, signs, box };
+  return { tables: r, photos, signs, covers, box };
 }
 module.exports = { records };

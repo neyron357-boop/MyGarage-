@@ -1,21 +1,31 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { invoicesOf } from '../invoices';
 import { newestFirst } from '../sums';
 import { AskPush, Begin, beginFirst, Langs, Paste } from './begin';
 import { installed, isIos } from './link';
 import { setLang, start, useLive, live } from './live';
-import { Cash, DayPage, Debts, Find, Home, MonthPage, OpPage, Owed, Owes, Settings, Slice } from './pages';
+import { Cash, DayPage } from './cash';
+import { Client, Debts, Owed } from './debts';
+import { History } from './history';
+import { Home } from './home';
+import { InvoicePage, Invoices } from './invoices';
+import { MonthPage, Receipts } from './month';
+import { OpPage, Slice } from './operation';
 import { MoneyContext, Sign, type Money, type Route } from './parts';
+import { placeKept, renewWhenBack } from './renew';
 import { checkPush, clearBadge, pushState, registerWorker } from './push';
+import { Settings } from './settings';
 import { Stack, useNav, type Nav, type Place } from './stack';
 import { textOf } from './text';
-import { Viewer } from './viewer';
+import { PaperView, Viewer } from './viewer';
 import './owner.css';
 
 /*
  * The owner's money app (v1.109, the manager: «ссылка для владельца для отслеживания финансов… открывает в браузере, устанавливает на
  * главный экран как приложение… приходит оповещение по каждой операции… четко, чисто, качественно, профессионально, быстро»).
- * It only shows: nothing here writes the garage's data. The design is one and stays (docs/design/DESIGN.md, «Приложение владельца»).
+ * It only shows: nothing here writes the garage's data. v1.112 — made anew («куча текстов… какой-то документ открыл»), with the invoices
+ * given to customers (docs/design/DESIGN.md, «Приложение владельца»).
  */
 
 const page = (r: Route) => {
@@ -34,18 +44,26 @@ const page = (r: Route) => {
       return <OpPage k={r.k} />;
     case 'debts':
       return <Debts />;
-    case 'owes':
-      return <Owes id={r.id} />;
+    case 'client':
+      return <Client id={r.id} who={r.who} />;
     case 'owed':
       return <Owed id={r.id} />;
-    case 'find':
-      return <Find />;
+    case 'history':
+      return <History />;
+    case 'invoices':
+      return <Invoices m={r.m} />;
+    case 'invoice':
+      return <InvoicePage id={r.id} />;
+    case 'paper':
+      return <PaperView id={r.id} />;
+    case 'receipts':
+      return <Receipts m={r.m} />;
     case 'settings':
       return <Settings />;
     case 'begin':
       return <BeginPage />;
     case 'photo':
-      return <Viewer ids={r.ids} at={r.at} title={r.title} />;
+      return <Viewer ids={r.ids} at={r.at} titles={r.titles} />;
   }
 };
 function BeginPage() {
@@ -80,6 +98,7 @@ function App({ first }: { first?: Route }) {
   const state = useLive((s) => s.state);
   const head = useLive((s) => s.head);
   const months = useLive((s) => s.ops);
+  const inv = useLive((s) => s.inv);
   const fresh = useLive((s) => s.fresh);
   const lang = useLive((s) => s.lang);
   const key = useLive((s) => s.key);
@@ -90,14 +109,18 @@ function App({ first }: { first?: Route }) {
   const [ask, setAsk] = useState(() => installed() && !asked.get());
   const t = textOf(lang);
   const all = useMemo(() => newestFirst(months), [months]);
-  const money = useMemo<Money | undefined>(() => (head && key ? { head, all, fresh, lang, t, fileKey: key } : undefined), [head, all, fresh, lang, t, key]);
+  // (a garage's server from before the invoices — their place is not there)
+  const withBills = !!head?.inv;
+  const bills = useMemo(() => (withBills ? invoicesOf(inv) : undefined), [withBills, inv]);
+  const money = useMemo<Money | undefined>(() => (head && key ? { head, all, bills, fresh, lang, t, fileKey: key } : undefined), [head, all, bills, fresh, lang, t, key]);
   const places = useMemo<Place<Route>[]>(
     () => [
-      { id: 'money', route: { p: 'home' }, name: t.tabMoney, sign: Sign.money },
-      { id: 'month', route: { p: 'month', s: 'out' }, name: t.tabMonth, sign: Sign.month },
-      { id: 'find', route: { p: 'find' }, name: t.search, sign: Sign.find },
+      { id: 'home', route: { p: 'home' }, name: t.tabHome, sign: Sign.home },
+      { id: 'history', route: { p: 'history' }, name: t.tabHistory, sign: Sign.history },
+      ...(withBills ? [{ id: 'invoices', route: { p: 'invoices' } as Route, name: t.tabInvoices, sign: Sign.invoices }] : []),
+      { id: 'month', route: { p: 'month' }, name: t.tabMonth, sign: Sign.month },
     ],
-    [t],
+    [t, withBills],
   );
   const nav = useRef<Nav<Route>>();
   const toOpen = useRef(first);
@@ -110,6 +133,7 @@ function App({ first }: { first?: Route }) {
   const gotNav = useCallback(
     (n: Nav<Route>) => {
       nav.current = n;
+      navNow = n;
       show();
     },
     [show],
@@ -168,12 +192,12 @@ function Opening() {
       <div className="bar" />
       <i className="w1" />
       <i className="w2" />
-      <i className="w3" />
+      <div>
+        <i />
+        <i />
+      </div>
       <i className="w3" />
       <i className="w4" />
-      {[0, 1, 2, 3].map((i) => (
-        <i className="w3" key={i} />
-      ))}
     </div>
   );
 }
@@ -182,13 +206,15 @@ function Lost() {
   const t = textOf(lang);
   return (
     <div className="page">
-      <header className="bar">
-        <span className="grow" />
-        <Langs lang={lang} />
+      <header className="bar" data-root>
+        <span className="end">
+          <Langs lang={lang} />
+        </span>
       </header>
       <div className="none">
+        <span className="tile big">{Sign.globe}</span>
         <b>{t.cannotReach}</b>
-        {t.cannotReachSay}
+        <p>{t.cannotReachSay}</p>
       </div>
     </div>
   );
@@ -241,7 +267,10 @@ function afterKeyboard() {
   });
 }
 
-const open = routeOf(new URLSearchParams(location.search).get('open') ?? '');
+/** Where he is: a new version of the app opens on the same screen. */
+let navNow: Nav<Route> | undefined;
+
+const open = routeOf(new URLSearchParams(location.search).get('open') ?? '') ?? placeKept();
 document.documentElement.lang = live().lang;
 if (!/^(en|ru)$/.test(live().lang)) setLang('en');
 textSize();
@@ -256,6 +285,7 @@ document.addEventListener('visibilitychange', () => {
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 void start();
 void registerWorker();
+renewWhenBack(() => navNow?.top());
 createRoot(document.getElementById('app')!).render(
   <StrictMode>
     <App first={open} />

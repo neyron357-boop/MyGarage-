@@ -532,8 +532,11 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
       .run(String(id), JSON.stringify(data), String(hash || ''), JSON.stringify([...media]), now());
   const pageOff = (id, off = true) => db.prepare('UPDATE client_pages SET off = ? WHERE id = ?').run(off ? 1 : 0, String(id)).changes > 0;
 
-  /** A table's records as they are now (v1.109, owner.mjs): each with its own id. `slots` — of the media only these. */
-  const slotRows = db.prepare("SELECT id, data FROM records WHERE tbl = 'media' AND deleted = 0 AND json_extract(data, '$.slot') IN ('receipt', 'proof', 'signature')");
+  /** A table's records as they are now (v1.109, owner.mjs): each with its own id. `papers` — of the media only what the owner's app may show: papers, signatures, the cars' main photos (v1.112). */
+  const slotRows = db.prepare("SELECT id, data FROM records WHERE tbl = 'media' AND deleted = 0 AND json_extract(data, '$.slot') IN ('receipt', 'proof', 'signature', 'cover')");
+  /** The PDFs kept of a document (v1.112: the owner is given an invoice as the customer was). */
+  const pdfRows = db.prepare("SELECT id, data FROM records WHERE tbl = 'media' AND deleted = 0 AND json_extract(data, '$.ownerId') = ? AND json_extract(data, '$.slot') = 'document_pdf' ORDER BY id");
+  const pdfsOf = (ownerId) => pdfRows.all(ownerId).map((r) => ({ ...JSON.parse(r.data), id: r.id }));
   const rowsOf = (tbl, { papers = false } = {}) => (papers ? slotRows.all() : liveRows.all(tbl)).map((r) => ({ ...JSON.parse(r.data), id: r.id }));
 
   /** What the garage's owner was told of (v1.109, owner.mjs): each operation once. */
@@ -650,7 +653,7 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
   }
   const claimCount = () => Number(db.prepare('SELECT COUNT(*) AS n FROM claims').get().n);
 
-  return { dataDir, push, pull, replace, reserveNumbers, renumber, mainDevice, photosWithoutCard, mediaKey, mediaDevice, counts, lastRev: () => rev, record, addDevice, deviceOf, devices, relayDevices, revoke, keepFile, file, backup, snapshot, metaGet, metaSet, pageGet, pagePut, pageOff, rowsOf, toldAll, toldPut, onWrite: (fn) => (watchers.add(fn), () => watchers.delete(fn)), aiCacheGet, aiCachePut, aiCachePrune, aiCacheCount, aiCacheDropDead, claim, claimRelease, claimCount, close: () => db.close() };
+  return { dataDir, push, pull, replace, reserveNumbers, renumber, mainDevice, photosWithoutCard, mediaKey, mediaDevice, counts, lastRev: () => rev, record, addDevice, deviceOf, devices, relayDevices, revoke, keepFile, file, backup, snapshot, metaGet, metaSet, pageGet, pagePut, pageOff, rowsOf, pdfsOf, toldAll, toldPut, onWrite: (fn) => (watchers.add(fn), () => watchers.delete(fn)), aiCacheGet, aiCachePut, aiCachePrune, aiCacheCount, aiCacheDropDead, claim, claimRelease, claimCount, close: () => db.close() };
 }
 
 export function httpError(status, message) {

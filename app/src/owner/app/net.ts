@@ -1,5 +1,6 @@
 import { readRelay, RELAY } from '../../services/sync/relay';
-import type { FeedHead, FeedOp } from '../types';
+import type { InvoicePaper } from '../feed';
+import type { FeedHead, FeedInvoice, FeedOp } from '../types';
 import { copyId, devServer } from './link';
 
 /*
@@ -16,6 +17,8 @@ export type Answer = {
   ver: string;
   head?: FeedHead;
   ops?: Record<string, FeedOp[]>;
+  /** v1.112: the invoices' months that changed; none — a garage's server from before. */
+  inv?: Record<string, FeedInvoice[]>;
   push?: string;
   me?: Me;
 };
@@ -30,6 +33,9 @@ export class NoAnswer extends Error {
     super(why);
   }
 }
+
+/** The garage answered: it has no such file. */
+export class NoFile extends Error {}
 
 let base = '';
 try {
@@ -50,7 +56,7 @@ async function post(url: string, body: object, ms: number, signal?: AbortSignal)
     // A tunnel with nothing behind it answers too (502, 530, its own page): that is no answer of the garage.
     if (!res.ok && !res.headers.get('content-type')?.includes('json')) throw new Error(String(res.status));
     if (res.status === 410) throw new NoAnswer('off');
-    if (res.status === 404 && (body as { do?: string }).do !== 'file') throw new NoAnswer('unknown');
+    if (res.status === 404) throw /^(file|invoice)$/.test((body as { do?: string }).do ?? '') ? new NoFile() : new NoAnswer('unknown');
     if (!res.ok) throw new Error(String(res.status));
     // (its body too within the time: a connection may break half-way)
     return new Response(await res.blob(), { status: res.status, headers: res.headers });
@@ -91,40 +97,79 @@ export async function ask(key: string, body: object, { ms = 15_000, signal }: { 
       if (!at()) throw new Error('no address');
       return await post(at(), q, ms, signal);
     } catch (e) {
-      if (e instanceof NoAnswer) throw e;
+      if (e instanceof NoAnswer || e instanceof NoFile) throw e;
       if (signal?.aborted || again || !(await findServer(key))) throw new NoAnswer('net');
     }
   }
 }
 export const answer = async (key: string, body: object, opts?: { ms?: number; signal?: AbortSignal }) => (await (await ask(key, body, opts)).json()) as Answer;
 
+/** An invoice as the paper the customer has (v1.112): what it is drawn from (paper.tsx). */
+export const invoicePaper = async (key: string, id: string) => ((await (await ask(key, { do: 'invoice', id }, { ms: 20_000 })).json()) as { paper: InvoicePaper }).paper;
+
+/** The file it was given as, kept by the garage. */
+export const invoiceFile = async (key: string, id: string) => (await ask(key, { do: 'invoice', id, file: 1 }, { ms: 30_000 })).blob();
+
 /* ---------------- Photos ---------------- */
 
 const FILES = 'mg-owner-files';
 const urls = new Map<string, Promise<string>>();
+/** Those on the phone already: shown at once, with no blink. */
+const here = new Map<string, string>();
 export type Size = 'thumb' | 'card' | 'blob';
+export const photoNow = (id: string, size: Size) => here.get(`${id}/${size}`);
 
-/** A photo's address on this phone: brought once, kept (Cache Storage) — a receipt seen opens without the internet too. */
-export function photo(key: string, id: string, size: Size): Promise<string> {
-  const k = `${id}/${size}`;
+/** A few at a time: the garage's way out is narrow, and what he looks at now is asked for first of the waiting. */
+const LANES = 4;
+let busy = 0;
+const queue: (() => void)[] = [];
+async function inLane<T>(run: () => Promise<T>): Promise<T> {
+  if (busy >= LANES) await new Promise<void>((go) => queue.push(go));
+  busy++;
+  try {
+    return await run();
+  } finally {
+    busy--;
+    queue.pop()?.();
+  }
+}
+
+function kept(k: string, name: string, bring: () => Promise<Blob>): Promise<string> {
   const had = urls.get(k);
   if (had) return had;
   const p = (async () => {
-    const at = new Request(`${location.origin}${location.pathname}f/${encodeURIComponent(id)}/${size}`);
-    const kept = await caches.open(FILES).catch(() => undefined);
-    const hit = await kept?.match(at).catch(() => undefined);
-    if (hit) return URL.createObjectURL(await hit.blob());
-    const blob = await (await ask(key, { do: 'file', id, size }, { ms: 40_000 })).blob();
-    void kept?.put(at, new Response(blob, { headers: { 'Content-Type': blob.type || 'image/jpeg' } })).catch(() => undefined);
-    return URL.createObjectURL(blob);
+    const at = new Request(`${location.origin}${location.pathname}f/${name}`);
+    const box = await caches.open(FILES).catch(() => undefined);
+    const hit = await box?.match(at).catch(() => undefined);
+    const blob = hit ? await hit.blob() : await inLane(bring);
+    if (!hit) void box?.put(at, new Response(blob, { headers: { 'Content-Type': blob.type || 'image/jpeg' } })).catch(() => undefined);
+    const u = URL.createObjectURL(blob);
+    here.set(k, u);
+    return u;
   })();
   urls.set(k, p);
   p.catch(() => urls.delete(k));
   return p;
 }
 
+/** A photo's address on this phone: brought once, kept (Cache Storage) — a receipt seen opens without the internet too. */
+export const photo = (key: string, id: string, size: Size): Promise<string> =>
+  kept(`${id}/${size}`, `${encodeURIComponent(id)}/${size}`, async () => (await ask(key, { do: 'file', id, size }, { ms: 40_000 })).blob());
+
+/** Where the models' reference photos are (`public/cars` of the manager's app, on the same site). */
+const CARS = import.meta.env.DEV ? '/cars/' : '/MyGarage-/cars/';
+/** A car's model as it looks, for a car never photographed: it is not that very car. */
+export const modelPhoto = (file: string): Promise<string> =>
+  kept(`model/${file}`, `model/${encodeURIComponent(file)}`, async () => {
+    const r = await fetch(`${CARS}${encodeURIComponent(file)}.jpg`, { referrerPolicy: 'no-referrer' });
+    if (!r.ok) throw new Error(String(r.status));
+    return r.blob();
+  });
+export const modelNow = (file: string) => here.get(`model/${file}`);
+
 /** The link is off: nothing of the garage stays on the phone. */
 export async function forgetFiles() {
   urls.clear();
+  here.clear();
   await caches.delete(FILES).catch(() => undefined);
 }

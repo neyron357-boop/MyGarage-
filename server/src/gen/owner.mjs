@@ -20,6 +20,11 @@ function parts(iso) {
   for (const p of partsFmt.formatToParts(new Date(iso))) out[p.type] = p.value;
   return out;
 }
+function formatDocDate(iso) {
+  if (!iso) return "";
+  const p = parts(iso);
+  return `${p.day}/${p.month}/${p.year}, ${p.hour === "24" ? "00" : p.hour}:${p.minute}`;
+}
 function dubaiTime(iso) {
   const p = parts(iso);
   return `${p.hour === "24" ? "00" : p.hour}:${p.minute}`;
@@ -32,6 +37,22 @@ function daysBetween(from, to) {
 function roundFils(x) {
   const r = Math.sign(x) * Math.round(Math.abs(x));
   return r === 0 ? 0 : r;
+}
+var formatters = {};
+function nf(_lang) {
+  const key2 = "aed";
+  if (!formatters[key2]) {
+    formatters[key2] = new Intl.NumberFormat("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+  }
+  return formatters[key2];
+}
+var defaultLang = "ru";
+function formatAed(fils, lang = defaultLang, withCurrency = true) {
+  const s = nf(lang).format(fils / 100).replace(/ /g, " ");
+  return withCurrency ? `${s} AED` : s;
 }
 
 // src/domain/vat.ts
@@ -51,6 +72,12 @@ function fromGross(grossFils, rateBp) {
 }
 
 // src/domain/items.ts
+function itemTitle(item, lang) {
+  return lineName((lang === "ru" ? item.titleRu || item.titleEn : item.titleEn || item.titleRu) || "", item.kind);
+}
+function lineName(name, kind) {
+  return kind === "discount" ? name : name.toLocaleUpperCase("en");
+}
 function itemAmounts(item) {
   const before = amountsBeforeOff(item);
   const off = item.lineOff;
@@ -117,14 +144,49 @@ function summarize(items) {
 }
 
 // src/domain/lineDetail.ts
+function detailCaps(detail) {
+  const d = (detail ?? "").trim();
+  return d ? d.toLocaleUpperCase("en") : void 0;
+}
+var OLD_COPY = /aftermarket\s*\(\s*not\s+original\s*\)/gi;
+function tidyDetail(detail) {
+  return detailCaps((detail ?? "").replace(OLD_COPY, "Aftermarket"));
+}
 var WARRANTY = new RegExp("(?<![\\p{L}\\p{N}])(?:(?:WITH\\s+)?(\\d{1,2})\\s*(MONTHS?|MON|MTHS?|M|МЕС\\p{L}*|DAYS?|ДН\\p{L}*|ДЕН\\p{L}*|YEARS?|YRS?|ГОД\\p{L}*|ЛЕТ)\\s*(?:OF\\s+)?(?:WARRANTY|WARANTY|GUARANTEE|ГАРАНТИ\\p{L}*)|(?:WARRANTY|WARANTY|GUARANTEE|ГАРАНТИ\\p{L}*)\\s*:?\\s*(\\d{1,2})\\s*(MONTHS?|MON|MTHS?|M|МЕС\\p{L}*|DAYS?|ДН\\p{L}*|ДЕН\\p{L}*|YEARS?|YRS?|ГОД\\p{L}*|ЛЕТ)|NO\\s+(?:WARRANTY|GUARANTEE)|БЕЗ\\s+ГАРАНТИИ)(?![\\p{L}\\p{N}])", "iu");
 
 // src/domain/invoice.ts
+var buyerName = (c) => c.type === "company" && c.companyName ? c.companyName : c.name;
+function invoiceBuyer(buyer, now) {
+  if (!now) return buyer;
+  const name = buyerName(now).trim();
+  const had = buyer.name.trim();
+  if (had && had.toLowerCase() !== name.toLowerCase()) return buyer;
+  if (buyer.phone && buyer.phone !== now.phone) return buyer;
+  const fill2 = {};
+  if (!had && name) fill2.name = name;
+  if (!buyer.phone && now.phone) fill2.phone = now.phone;
+  if (!buyer.email?.trim() && now.email?.trim()) fill2.email = now.email.trim();
+  if (!buyer.address?.trim() && now.address?.trim()) fill2.address = now.address.trim();
+  return Object.keys(fill2).length ? { ...buyer, ...fill2 } : buyer;
+}
 function paidNet(payments) {
   let sum2 = 0;
   for (const p of payments) sum2 += p.kind === "refund" ? -p.amountFils : p.amountFils;
   return sum2;
 }
+function paidOnInvoice(inv, invoices, payments) {
+  if (inv.type === "credit_note" || inv.status !== "issued" || inv.totalFils <= 0) return 0;
+  if (activeInvoice(invoices)?.id !== inv.id) return 0;
+  return Math.min(inv.totalFils, Math.max(0, paidNet(payments)));
+}
+function invoicePaidAt(inv, invoices, payments, order) {
+  if (inv.type === "credit_note" || inv.status !== "issued" || inv.totalFils <= 0) return void 0;
+  if (activeInvoice(invoices)?.id !== inv.id) return void 0;
+  if (order.waived?.via === "owner") return order.waived.at;
+  if (amountDue(0, invoices, payments) > 0) return void 0;
+  return payments.filter((p) => p.kind !== "refund").map((p) => p.receivedAt).sort().at(-1) ?? inv.issuedAt;
+}
+var invoiceSince = (inv) => inv.edits?.at(-1)?.at ?? inv.issuedAt;
 function activeInvoice(invoices) {
   return invoices.filter((i) => i.type !== "credit_note" && i.status === "issued" && !i.amending).sort((a, b) => b.issuedAt.localeCompare(a.issuedAt))[0];
 }
@@ -475,19 +537,19 @@ function counterpartyOf(e, type, ctx) {
   return e.customerId ? ctx.customerName?.(e.customerId) : void 0;
 }
 function classify(e, ctx) {
-  const key = opKey(e.source, e.id);
-  const tag = ctx.tags.get(key);
+  const key2 = opKey(e.source, e.id);
+  const tag = ctx.tags.get(key2);
   const rec = recordedType(e, ctx);
   const hand = tag?.type ? handType(tag.type, e) : void 0;
   const type = hand ?? rec.type;
-  const recorded = ctx.recordedAt.get(key);
+  const recorded = ctx.recordedAt.get(key2);
   const time = recorded && dubaiDate(recorded) === e.date ? dubaiTime(recorded) : void 0;
   const signed2 = e.kind === "in" ? e.amountFils : -e.amountFils;
   const code = e.source === "expense" ? ctx.expenseCodes.get(e.category) : e.source === "credit" ? ctx.expenseCodes.get(e.credit?.categoryId ?? "") : e.source === "income" ? e.category : void 0;
   const canFund = e.kind === "out" && (e.purse === "cash" || e.purse === "card") && type !== "cash_adjustment" && type !== "internal_transfer";
   const funds = canFund ? (tag?.funds ?? []).filter((f) => f.fils > 0) : [];
   return {
-    key,
+    key: key2,
     source: e.source,
     id: e.id,
     date: e.date,
@@ -547,6 +609,142 @@ function financeOps(entries, ctx, tookByOwner = []) {
     (a, b) => a.at.localeCompare(b.at) || Number(a.source === "closing") - Number(b.source === "closing") || rec(a).localeCompare(rec(b)) || a.key.localeCompare(b.key)
   );
 }
+
+// src/domain/discount.ts
+function discountInTotals(lines2) {
+  const discounts = lines2.filter((l) => l.kind === "discount");
+  return {
+    lines: lines2.filter((l) => l.kind !== "discount").map((line) => ({ line, discount: line.discountFils ?? 0, vat: line.vat, gross: line.gross })),
+    discount: discounts.reduce((a, d) => a + d.gross, 0),
+    vat: discounts.reduce((a, d) => a + d.vat, 0)
+  };
+}
+function discountPctLabel(titles) {
+  const m = titles.map((s) => /(\d+(?:[.,]\d+)?)\s?%/.exec(s)).find(Boolean);
+  return m ? `${m[1].replace(",", ".")}%` : void 0;
+}
+
+// src/domain/lineGroups.ts
+var adviceGroup = (order) => order.lineGroups?.find((g) => g.advice);
+function adviceLines(order, items) {
+  const g = adviceGroup(order);
+  if (!g) return [];
+  return items.filter((i) => i.group === g.id && i.kind !== "discount" && i.approvalState === "draft").sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.createdAt.localeCompare(b.createdAt));
+}
+
+// src/domain/plates.ts
+var EMIRATES = [
+  { code: "DXB", en: "Dubai", ru: "Дубай" },
+  { code: "SHJ", en: "Sharjah", ru: "Шарджа" },
+  { code: "AUH", en: "Abu Dhabi", ru: "Абу-Даби" },
+  { code: "AJM", en: "Ajman", ru: "Аджман" },
+  { code: "RAK", en: "Ras Al Khaimah", ru: "Рас-эль-Хайма" },
+  { code: "UAQ", en: "Umm Al Quwain", ru: "Умм-эль-Кайвайн" },
+  { code: "FUJ", en: "Fujairah", ru: "Фуджейра" }
+];
+function normalizePlatePart(s) {
+  return s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+function normalizePlate(p) {
+  return { emirate: p.emirate, code: normalizePlatePart(p.code), number: normalizePlatePart(p.number) };
+}
+function emirateName(e, lang) {
+  const found = EMIRATES.find((x) => x.code === e);
+  return found ? found[lang] : e;
+}
+function hasPlate(p) {
+  return !!p && !!normalizePlatePart(p.number ?? "");
+}
+function formatPlate(p, lang = "en") {
+  const n = normalizePlate(p);
+  if (!n.number) return "";
+  return [emirateName(n.emirate, lang), n.code, n.number].filter(Boolean).join(" ");
+}
+
+// src/domain/invoicePage.ts
+var aed = (fils) => `${fils < 0 ? "-" : ""}AED ${formatAed(Math.abs(fils), "en", false)}`;
+var METHOD_EN = { cash: "Cash", card: "Card", transfer: "Bank transfer", cheque: "Cheque", outside: "Paid to the owner" };
+var NUMBER_LABEL = { invoice: { en: "Invoice Number", ar: "رقم الفاتورة" }, credit: { en: "Credit Note Number", ar: "رقم الإشعار" } };
+var plateText = (v) => {
+  const p = normalizePlate(v.plate);
+  return [p.code, p.number].filter(Boolean).join(/^\d+$/.test(p.code) ? " / " : " ");
+};
+var carShown = (v) => ({ name: [v.make, v.model].filter(Boolean).join(" "), plate: plateText(v), ...v.vin ? { vin: v.vin } : {} });
+var netDiscount = (lines2) => lines2.filter((l) => l.kind === "discount").reduce((a, l) => a + l.net, 0) - lines2.filter((l) => l.kind !== "discount").reduce((a, l) => a + (l.discountFils ?? 0), 0);
+var pctLabel = (lines2, titles) => lines2.some((l) => l.kind !== "discount" && l.discountFils) ? void 0 : discountPctLabel(titles);
+function oneRate(lines2) {
+  const rates = new Set(lines2.filter((l) => l.kind !== "discount").map((l) => l.vatRateBp));
+  return rates.size === 1 ? [...rates][0] : void 0;
+}
+function invoicePageOf({ invoice: inv, original, invoices, payments, customer, vehicle, settings }, paidAt) {
+  const credit = inv.type === "credit_note";
+  const seller = { ...inv.seller, nameAr: inv.seller.nameAr ?? settings.nameAr, addressAr: inv.seller.addressAr ?? settings.addressAr };
+  const head = {
+    name: seller.name,
+    address: seller.address ?? "",
+    phone: seller.phone ?? "",
+    nameAr: seller.nameAr,
+    addressAr: seller.addressAr,
+    docFooter: settings.docFooter,
+    docFooterAr: settings.docFooterAr,
+    ...settings.logoDataUrl ? { logoDataUrl: settings.logoDataUrl } : {}
+  };
+  const spread = discountInTotals(inv.lines);
+  const rows = spread.lines.map(({ line: l, discount, vat, gross }) => ({
+    description: lineName(l.description, l.kind) + (l.customerSupplied ? " (customer supplied part)" : ""),
+    detail: l.detail,
+    price: l.unitPriceFils,
+    ...l.section ? { section: l.section } : {},
+    discount,
+    vat,
+    qty: l.qty,
+    total: gross
+  }));
+  const discountLabel = pctLabel(inv.lines, inv.lines.filter((l) => l.kind === "discount").map((l) => l.description));
+  const qty = inv.lines.filter((l) => l.kind !== "discount").reduce((a, l) => a + l.qty, 0);
+  const methods = [...new Set(payments.filter((p) => p.kind !== "refund").map((p) => METHOD_EN[p.method]))].join(", ");
+  const qrText = [seller.name, `TRN ${seller.trn || "-"}`, `${credit ? "Tax Credit Note" : "Tax Invoice"} ${inv.number}`, formatDocDate(inv.issuedAt), `Total ${aed(inv.totalFils)}`, `VAT ${aed(inv.vatFils)}`].join("\n");
+  const paid = paidOnInvoice(inv, invoices, payments);
+  return {
+    head,
+    seller,
+    credit,
+    numberLabel: credit ? NUMBER_LABEL.credit : NUMBER_LABEL.invoice,
+    number: inv.number,
+    ...original ? { reference: `${original.number}${inv.reason ? ` — ${inv.reason}` : ""}` } : {},
+    dateText: formatDocDate(inv.issuedAt),
+    // The buyer it was issued to; what that left blank — the job's customer now (added after the invoice).
+    buyer: invoiceBuyer(inv.buyer, customer),
+    car: carShown(vehicle),
+    rows,
+    qty,
+    discount: netDiscount(inv.lines),
+    discountLabel,
+    vat: inv.vatFils,
+    vatRateBp: oneRate(inv.lines),
+    total: inv.totalFils,
+    ...paid ? { paidFils: paid } : {},
+    ...paidAt ? { paidAt } : {},
+    ...methods ? { paymentMethod: methods } : {},
+    ...settings.bankDetails ? { bankDetails: settings.bankDetails } : {},
+    codes: { invoiceNo: inv.number, qrText }
+  };
+}
+function adviceRows(order, items) {
+  return adviceLines(order, items).map((i) => ({
+    name: itemTitle(i, "en"),
+    ...tidyDetail(i.detail) ? { detail: tidyDetail(i.detail) } : {},
+    qty: i.qty || 1,
+    ...i.unitPriceFils > 0 ? { gross: itemAmounts(i).gross } : {}
+  }));
+}
+var adviceCar = (v) => [[v.make, v.model].filter(Boolean).join(" "), hasPlate(v.plate) ? formatPlate(v.plate, "en") : ""].filter(Boolean).join(" · ");
+function documentName(what, car) {
+  const name = car ? [[car.make, car.model].filter(Boolean).join(" "), hasPlate(car.plate) ? formatPlate(car.plate, "en") : ""].filter(Boolean).join(" - ") : "";
+  return `${[what, name].filter(Boolean).join(" - ").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim()}.pdf`;
+}
+var givenAsIssued = (inv, invoices, payments, order, customer) => !invoicePaidAt(inv, invoices, payments, order) && invoiceBuyer(inv.buyer, customer) === inv.buyer && paidOnInvoice(inv, invoices, payments) <= 0;
+var keptPdfHolds = (inv, m) => (!inv.edits?.length || m.createdAt >= invoiceSince(inv)) && (!m.name || m.name.startsWith(`${inv.number} `) || m.name === `${inv.number}.pdf`);
 
 // src/domain/paperLines.ts
 var paperLineText = (l) => l.qty !== 1 ? `${l.name} ×${l.qty}` : l.name;
@@ -777,33 +975,1004 @@ function buildLedger(input) {
   return { entries, cash, card };
 }
 
-// src/domain/plates.ts
-var EMIRATES = [
-  { code: "DXB", en: "Dubai", ru: "Дубай" },
-  { code: "SHJ", en: "Sharjah", ru: "Шарджа" },
-  { code: "AUH", en: "Abu Dhabi", ru: "Абу-Даби" },
-  { code: "AJM", en: "Ajman", ru: "Аджман" },
-  { code: "RAK", en: "Ras Al Khaimah", ru: "Рас-эль-Хайма" },
-  { code: "UAQ", en: "Umm Al Quwain", ru: "Умм-эль-Кайвайн" },
-  { code: "FUJ", en: "Fujairah", ru: "Фуджейра" }
-];
-function normalizePlatePart(s) {
-  return s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+// src/domain/carCatalog.ts
+var CAR_CATALOG = {
+  Toyota: [
+    "Land Cruiser",
+    "Land Cruiser Prado",
+    "Land Cruiser 70",
+    "Camry",
+    "Corolla",
+    "Corolla Cross",
+    "Yaris",
+    "Yaris Cross",
+    "RAV4",
+    "Fortuner",
+    "Hilux",
+    "Hiace",
+    "Coaster",
+    "Avalon",
+    "Rush",
+    "Raize",
+    "Innova",
+    "Sequoia",
+    "Tundra",
+    "Tacoma",
+    "4Runner",
+    "FJ Cruiser",
+    "Highlander",
+    "Granvia",
+    "C-HR",
+    "Crown",
+    "Supra",
+    "GR86",
+    "86",
+    "Previa",
+    "Sienna",
+    "Avanza",
+    "Veloz",
+    "Urban Cruiser",
+    "bZ4X",
+    "Echo"
+  ],
+  Nissan: [
+    "Patrol",
+    "Patrol Safari",
+    "Patrol Pickup",
+    "Sunny",
+    "Altima",
+    "Maxima",
+    "Sentra",
+    "Kicks",
+    "X-Trail",
+    "Pathfinder",
+    "Armada",
+    "Navara",
+    "Juke",
+    "Qashqai",
+    "Magnite",
+    "Tiida",
+    "Micra",
+    "Murano",
+    "Xterra",
+    "Urvan",
+    "370Z",
+    "Z",
+    "GT-R"
+  ],
+  Lexus: [
+    "LX",
+    "LX 570",
+    "LX 600",
+    "GX",
+    "GX 460",
+    "GX 550",
+    "RX",
+    "RX 350",
+    "RX 500h",
+    "NX",
+    "NX 350",
+    "UX",
+    "ES",
+    "ES 250",
+    "ES 350",
+    "IS",
+    "IS 300",
+    "LS",
+    "LS 500",
+    "GS",
+    "RC",
+    "LC",
+    "LM",
+    "TX",
+    "LBX"
+  ],
+  Mitsubishi: ["Pajero", "Pajero Sport", "Montero", "L200", "Triton", "Lancer", "Lancer EX", "Attrage", "Mirage", "ASX", "Outlander", "Eclipse Cross", "Xpander", "Galant", "Canter"],
+  Hyundai: [
+    "Accent",
+    "Elantra",
+    "Sonata",
+    "Azera",
+    "Grandeur",
+    "Tucson",
+    "Santa Fe",
+    "Creta",
+    "Kona",
+    "Venue",
+    "Palisade",
+    "i10",
+    "Grand i10",
+    "i20",
+    "i30",
+    "Veloster",
+    "H-1",
+    "Staria",
+    "Ioniq 5",
+    "Ioniq 6"
+  ],
+  Kia: [
+    "Picanto",
+    "Pegas",
+    "Rio",
+    "Cerato",
+    "K5",
+    "Optima",
+    "Cadenza",
+    "K8",
+    "Soul",
+    "Seltos",
+    "Sonet",
+    "Sportage",
+    "Sorento",
+    "Telluride",
+    "Carnival",
+    "Carens",
+    "Mohave",
+    "EV6",
+    "EV9"
+  ],
+  Honda: ["Civic", "Accord", "City", "Jazz", "HR-V", "CR-V", "ZR-V", "Pilot", "Passport", "Odyssey"],
+  Mazda: ["Mazda2", "Mazda3", "Mazda6", "CX-3", "CX-30", "CX-5", "CX-60", "CX-9", "CX-90", "MX-5", "BT-50"],
+  Ford: [
+    "F-150",
+    "F-150 Raptor",
+    "F-250",
+    "Ranger",
+    "Ranger Raptor",
+    "Explorer",
+    "Expedition",
+    "Edge",
+    "Escape",
+    "Territory",
+    "Everest",
+    "Bronco",
+    "Mustang",
+    "Taurus",
+    "Fusion",
+    "Focus",
+    "Fiesta",
+    "Figo",
+    "EcoSport",
+    "Transit"
+  ],
+  Chevrolet: [
+    "Tahoe",
+    "Suburban",
+    "Silverado",
+    "Colorado",
+    "Traverse",
+    "Blazer",
+    "Equinox",
+    "Captiva",
+    "Trailblazer",
+    "Groove",
+    "Spark",
+    "Aveo",
+    "Cruze",
+    "Malibu",
+    "Impala",
+    "Caprice",
+    "Lumina",
+    "Camaro",
+    "Corvette",
+    "Express"
+  ],
+  GMC: ["Yukon", "Yukon XL", "Sierra", "Canyon", "Acadia", "Terrain", "Savana", "Hummer EV"],
+  Cadillac: ["Escalade", "XT4", "XT5", "XT6", "CT4", "CT5", "CTS", "ATS", "SRX", "Lyriq"],
+  Dodge: ["Charger", "Challenger", "Durango", "Journey", "Caliber", "Neon", "Ram"],
+  RAM: ["1500", "1500 TRX", "2500", "3500"],
+  Jeep: ["Wrangler", "Grand Cherokee", "Grand Cherokee L", "Cherokee", "Compass", "Renegade", "Gladiator", "Wagoneer", "Grand Wagoneer"],
+  Chrysler: ["300", "300C", "Pacifica"],
+  Lincoln: ["Navigator", "Aviator", "Nautilus", "Corsair", "MKZ", "MKX"],
+  Hummer: ["H1", "H2", "H3"],
+  "Mercedes-Benz": [
+    "A-Class",
+    "C-Class",
+    "E-Class",
+    "S-Class",
+    "CLA",
+    "CLS",
+    "GLA",
+    "GLB",
+    "GLC",
+    "GLE",
+    "GLS",
+    "G-Class",
+    "G 63 AMG",
+    "AMG GT",
+    "SL",
+    "V-Class",
+    "Vito",
+    "Sprinter",
+    "Maybach S-Class",
+    "EQE",
+    "EQS"
+  ],
+  BMW: [
+    "1 Series",
+    "2 Series",
+    "3 Series",
+    "4 Series",
+    "5 Series",
+    "7 Series",
+    "8 Series",
+    "X1",
+    "X2",
+    "X3",
+    "X4",
+    "X5",
+    "X6",
+    "X7",
+    "XM",
+    "Z4",
+    "M3",
+    "M4",
+    "M5",
+    "i4",
+    "i7",
+    "iX"
+  ],
+  Audi: ["A3", "A4", "A5", "A6", "A7", "A8", "Q2", "Q3", "Q5", "Q7", "Q8", "RS6", "RS Q8", "TT", "R8", "e-tron", "e-tron GT"],
+  Volkswagen: ["Golf", "Golf GTI", "Jetta", "Passat", "Polo", "Tiguan", "Touareg", "Teramont", "T-Roc", "Arteon", "Amarok", "Transporter", "Beetle", "ID.4"],
+  Porsche: ["Cayenne", "Cayenne Coupe", "Macan", "Panamera", "911", "Taycan", "Cayman", "Boxster", "718"],
+  "Land Rover": ["Range Rover", "Range Rover Sport", "Range Rover Velar", "Range Rover Evoque", "Defender", "Discovery", "Discovery Sport", "LR4"],
+  Jaguar: ["F-Pace", "E-Pace", "I-Pace", "XF", "XE", "XJ", "F-Type"],
+  Mini: ["Cooper", "Cooper S", "Countryman", "Clubman", "Paceman"],
+  Volvo: ["XC40", "XC60", "XC90", "S60", "S90", "V60", "EX30"],
+  Peugeot: ["208", "301", "308", "408", "508", "2008", "3008", "5008", "Partner", "Expert", "Boxer", "Landtrek"],
+  Renault: ["Duster", "Symbol", "Logan", "Megane", "Koleos", "Captur", "Talisman", "Kwid", "Dokker", "Master"],
+  Citroen: ["C3", "C4", "C5", "C5 Aircross", "Berlingo", "Jumpy"],
+  Infiniti: ["QX80", "QX60", "QX56", "QX55", "QX50", "QX70", "FX35", "Q50", "Q60", "Q70"],
+  Acura: ["MDX", "RDX", "TLX", "ZDX"],
+  Suzuki: ["Swift", "Dzire", "Ciaz", "Baleno", "Ertiga", "Vitara", "Grand Vitara", "Jimny", "Fronx", "Celerio", "Alto", "S-Presso", "APV"],
+  Subaru: ["Forester", "Outback", "XV", "Crosstrek", "Impreza", "Legacy", "WRX", "BRZ", "Ascent"],
+  Isuzu: ["D-Max", "MU-X", "NPR", "NQR", "ELF"],
+  MG: ["MG3", "MG4", "MG5", "MG6", "MG7", "ZS", "ZS EV", "HS", "RX5", "RX8", "GT", "One", "Whale"],
+  Geely: ["Coolray", "Emgrand", "Tugella", "Monjaro", "Okavango", "Azkarra", "Starray", "Preface", "Geometry C"],
+  Chery: ["Tiggo 2", "Tiggo 4", "Tiggo 4 Pro", "Tiggo 7", "Tiggo 7 Pro", "Tiggo 8", "Tiggo 8 Pro", "Arrizo 5", "Arrizo 6", "Arrizo 8"],
+  Omoda: ["C5", "E5"],
+  Jaecoo: ["J7", "J8"],
+  Haval: ["H6", "H6 GT", "Jolion", "Dargo", "H9", "H2"],
+  GWM: ["Wingle", "Poer", "Cannon"],
+  Tank: ["300", "500"],
+  Changan: ["Alsvin", "Eado", "CS35", "CS35 Plus", "CS55", "CS75", "CS85", "CS95", "UNI-K", "UNI-T", "UNI-V", "Hunter"],
+  JAC: ["J7", "JS3", "JS4", "JS6", "S3", "T8"],
+  Jetour: ["X70", "X70 Plus", "X90", "Dashing", "T1", "T2"],
+  Exeed: ["LX", "TXL", "VX", "RX"],
+  Hongqi: ["H5", "H9", "HS5", "HS7", "E-HS9"],
+  GAC: ["GS3", "GS4", "GS8", "GA4", "GA6", "GA8", "Emkoo", "Empow", "M8"],
+  BAIC: ["X35", "X55", "X7", "BJ40", "BJ60"],
+  Bestune: ["T77", "T99", "B70"],
+  BYD: ["Atto 3", "Seal", "Han", "Tang", "Song Plus", "Dolphin", "Qin Plus", "Shark"],
+  Zeekr: ["001", "007", "X"],
+  "Lynk & Co": ["01", "03", "05", "09"],
+  Tesla: ["Model 3", "Model Y", "Model S", "Model X", "Cybertruck"],
+  Polestar: ["2", "3", "4"],
+  Genesis: ["G70", "G80", "G90", "GV60", "GV70", "GV80"],
+  Bentley: ["Bentayga", "Continental GT", "Flying Spur", "Mulsanne"],
+  "Rolls-Royce": ["Cullinan", "Ghost", "Phantom", "Wraith", "Dawn", "Spectre"],
+  Lamborghini: ["Urus", "Huracan", "Aventador", "Revuelto"],
+  Ferrari: ["Roma", "Portofino", "Purosangue", "296 GTB", "F8 Tributo", "SF90", "812", "488"],
+  Maserati: ["Levante", "Ghibli", "Quattroporte", "Grecale", "MC20"],
+  "Aston Martin": ["DBX", "DB11", "DB12", "Vantage", "DBS"],
+  McLaren: ["720S", "750S", "Artura", "GT", "570S"],
+  "Alfa Romeo": ["Giulia", "Stelvio", "Tonale"],
+  Fiat: ["500", "Tipo", "Doblo", "Fiorino", "Ducato"],
+  Opel: ["Corsa", "Astra", "Insignia", "Mokka", "Crossland", "Grandland"],
+  Skoda: ["Octavia", "Superb", "Kodiaq", "Karoq", "Kamiq", "Rapid", "Fabia"],
+  Fuso: ["Canter", "Rosa"],
+  Hino: ["300", "500"],
+  "Ashok Leyland": ["Falcon", "Oyster", "Partner", "Dost", "AVTR"]
+};
+var CAR_MAKES = Object.keys(CAR_CATALOG).sort((a, b) => a.localeCompare(b, "en"));
+var key = (s) => s.toLowerCase().replace(/[\s\-_.]/g, "");
+var index = (list) => {
+  const out = /* @__PURE__ */ new Map();
+  for (const x of list) if (!out.has(key(x))) out.set(key(x), x);
+  return out;
+};
+var makeIndex;
+function canonicalMake(input) {
+  const k = key(input);
+  if (!k) return "";
+  makeIndex ??= index(CAR_MAKES);
+  return makeIndex.get(k) ?? input.trim();
 }
-function normalizePlate(p) {
-  return { emirate: p.emirate, code: normalizePlatePart(p.code), number: normalizePlatePart(p.number) };
+function modelsFor(make) {
+  const m = canonicalMake(make);
+  return CAR_CATALOG[m] ?? [];
 }
-function emirateName(e, lang) {
-  const found = EMIRATES.find((x) => x.code === e);
-  return found ? found[lang] : e;
+
+// src/domain/stockCarIndex.ts
+var STOCK_CAR_FILES = {
+  "Toyota|Land Cruiser": "toyota-land-cruiser",
+  "Toyota|Land Cruiser Prado": "toyota-land-cruiser-prado",
+  "Toyota|Land Cruiser 70": "toyota-land-cruiser-70",
+  "Toyota|Camry": "toyota-camry",
+  "Toyota|Corolla": "toyota-corolla",
+  "Toyota|Corolla Cross": "toyota-corolla-cross",
+  "Toyota|Yaris": "toyota-yaris",
+  "Toyota|Yaris Cross": "toyota-yaris-cross",
+  "Toyota|RAV4": "toyota-rav4",
+  "Toyota|Fortuner": "toyota-fortuner",
+  "Toyota|Hilux": "toyota-hilux",
+  "Toyota|Hiace": "toyota-hiace",
+  "Toyota|Coaster": "toyota-coaster",
+  "Toyota|Avalon": "toyota-avalon",
+  "Toyota|Rush": "toyota-rush",
+  "Toyota|Raize": "toyota-raize",
+  "Toyota|Innova": "toyota-innova",
+  "Toyota|Sequoia": "toyota-sequoia",
+  "Toyota|Tundra": "toyota-tundra",
+  "Toyota|Tacoma": "toyota-tacoma",
+  "Toyota|4Runner": "toyota-4runner",
+  "Toyota|FJ Cruiser": "toyota-fj-cruiser",
+  "Toyota|Highlander": "toyota-highlander",
+  "Toyota|Granvia": "toyota-granvia",
+  "Toyota|C-HR": "toyota-c-hr",
+  "Toyota|Crown": "toyota-crown",
+  "Toyota|Supra": "toyota-supra",
+  "Toyota|GR86": "toyota-gr86",
+  "Toyota|86": "toyota-gr86",
+  "Toyota|Previa": "toyota-previa",
+  "Toyota|Sienna": "toyota-sienna",
+  "Toyota|Avanza": "toyota-avanza",
+  "Toyota|Veloz": "toyota-avanza",
+  "Toyota|Urban Cruiser": "toyota-urban-cruiser",
+  "Toyota|bZ4X": "toyota-bz4x",
+  "Toyota|Echo": "toyota-echo",
+  "Nissan|Patrol": "nissan-patrol",
+  "Nissan|Patrol Safari": "nissan-patrol",
+  "Nissan|Patrol Pickup": "nissan-patrol",
+  "Nissan|Sunny": "nissan-sunny",
+  "Nissan|Altima": "nissan-altima",
+  "Nissan|Maxima": "nissan-maxima",
+  "Nissan|Sentra": "nissan-sentra",
+  "Nissan|Kicks": "nissan-kicks",
+  "Nissan|X-Trail": "nissan-x-trail",
+  "Nissan|Pathfinder": "nissan-pathfinder",
+  "Nissan|Armada": "nissan-armada",
+  "Nissan|Navara": "nissan-navara",
+  "Nissan|Juke": "nissan-juke",
+  "Nissan|Qashqai": "nissan-qashqai",
+  "Nissan|Magnite": "nissan-magnite",
+  "Nissan|Tiida": "nissan-tiida",
+  "Nissan|Micra": "nissan-micra",
+  "Nissan|Murano": "nissan-murano",
+  "Nissan|Xterra": "nissan-xterra",
+  "Nissan|Urvan": "nissan-urvan",
+  "Nissan|370Z": "nissan-370z",
+  "Nissan|Z": "nissan-z",
+  "Nissan|GT-R": "nissan-gt-r",
+  "Lexus|LX": "lexus-lx",
+  "Lexus|LX 570": "lexus-lx",
+  "Lexus|LX 600": "lexus-lx",
+  "Lexus|GX": "lexus-gx",
+  "Lexus|GX 460": "lexus-gx",
+  "Lexus|GX 550": "lexus-gx",
+  "Lexus|RX": "lexus-rx",
+  "Lexus|RX 350": "lexus-rx",
+  "Lexus|RX 500h": "lexus-rx",
+  "Lexus|NX": "lexus-nx",
+  "Lexus|NX 350": "lexus-nx",
+  "Lexus|UX": "lexus-ux",
+  "Lexus|ES": "lexus-es",
+  "Lexus|ES 250": "lexus-es",
+  "Lexus|ES 350": "lexus-es",
+  "Lexus|IS": "lexus-is",
+  "Lexus|IS 300": "lexus-is",
+  "Lexus|LS": "lexus-ls",
+  "Lexus|LS 500": "lexus-ls",
+  "Lexus|GS": "lexus-gs",
+  "Lexus|RC": "lexus-rc",
+  "Lexus|LC": "lexus-lc",
+  "Lexus|LM": "lexus-lm",
+  "Lexus|TX": "lexus-tx",
+  "Lexus|LBX": "lexus-lbx",
+  "Mitsubishi|Pajero": "mitsubishi-pajero",
+  "Mitsubishi|Pajero Sport": "mitsubishi-pajero-sport",
+  "Mitsubishi|Montero": "mitsubishi-pajero",
+  "Mitsubishi|L200": "mitsubishi-l200",
+  "Mitsubishi|Triton": "mitsubishi-l200",
+  "Mitsubishi|Lancer": "mitsubishi-lancer",
+  "Mitsubishi|Lancer EX": "mitsubishi-lancer",
+  "Mitsubishi|Attrage": "mitsubishi-attrage",
+  "Mitsubishi|Mirage": "mitsubishi-attrage",
+  "Mitsubishi|ASX": "mitsubishi-asx",
+  "Mitsubishi|Outlander": "mitsubishi-outlander",
+  "Mitsubishi|Eclipse Cross": "mitsubishi-eclipse-cross",
+  "Mitsubishi|Xpander": "mitsubishi-xpander",
+  "Mitsubishi|Galant": "mitsubishi-galant",
+  "Mitsubishi|Canter": "mitsubishi-canter",
+  "Hyundai|Accent": "hyundai-accent",
+  "Hyundai|Elantra": "hyundai-elantra",
+  "Hyundai|Sonata": "hyundai-sonata",
+  "Hyundai|Azera": "hyundai-azera",
+  "Hyundai|Grandeur": "hyundai-azera",
+  "Hyundai|Tucson": "hyundai-tucson",
+  "Hyundai|Santa Fe": "hyundai-santa-fe",
+  "Hyundai|Creta": "hyundai-creta",
+  "Hyundai|Kona": "hyundai-kona",
+  "Hyundai|Venue": "hyundai-venue",
+  "Hyundai|Palisade": "hyundai-palisade",
+  "Hyundai|i10": "hyundai-i10",
+  "Hyundai|Grand i10": "hyundai-i10",
+  "Hyundai|i20": "hyundai-i20",
+  "Hyundai|i30": "hyundai-i30",
+  "Hyundai|Veloster": "hyundai-veloster",
+  "Hyundai|H-1": "hyundai-h-1",
+  "Hyundai|Staria": "hyundai-staria",
+  "Hyundai|Ioniq 5": "hyundai-ioniq-5",
+  "Hyundai|Ioniq 6": "hyundai-ioniq-6",
+  "Kia|Picanto": "kia-picanto",
+  "Kia|Pegas": "kia-pegas",
+  "Kia|Rio": "kia-rio",
+  "Kia|Cerato": "kia-cerato",
+  "Kia|K5": "kia-k5",
+  "Kia|Optima": "kia-k5",
+  "Kia|Cadenza": "kia-cadenza",
+  "Kia|K8": "kia-k8",
+  "Kia|Soul": "kia-soul",
+  "Kia|Seltos": "kia-seltos",
+  "Kia|Sonet": "kia-sonet",
+  "Kia|Sportage": "kia-sportage",
+  "Kia|Sorento": "kia-sorento",
+  "Kia|Telluride": "kia-telluride",
+  "Kia|Carnival": "kia-carnival",
+  "Kia|Carens": "kia-carens",
+  "Kia|Mohave": "kia-mohave",
+  "Kia|EV6": "kia-ev6",
+  "Kia|EV9": "kia-ev9",
+  "Honda|Civic": "honda-civic",
+  "Honda|Accord": "honda-accord",
+  "Honda|City": "honda-city",
+  "Honda|Jazz": "honda-jazz",
+  "Honda|HR-V": "honda-hr-v",
+  "Honda|CR-V": "honda-cr-v",
+  "Honda|ZR-V": "honda-zr-v",
+  "Honda|Pilot": "honda-pilot",
+  "Honda|Passport": "honda-passport",
+  "Honda|Odyssey": "honda-odyssey",
+  "Mazda|Mazda2": "mazda-mazda2",
+  "Mazda|Mazda3": "mazda-mazda3",
+  "Mazda|Mazda6": "mazda-mazda6",
+  "Mazda|CX-3": "mazda-cx-3",
+  "Mazda|CX-30": "mazda-cx-30",
+  "Mazda|CX-5": "mazda-cx-5",
+  "Mazda|CX-60": "mazda-cx-60",
+  "Mazda|CX-9": "mazda-cx-9",
+  "Mazda|CX-90": "mazda-cx-90",
+  "Mazda|MX-5": "mazda-mx-5",
+  "Mazda|BT-50": "mazda-bt-50",
+  "Ford|F-150": "ford-f-150",
+  "Ford|F-150 Raptor": "ford-f-150",
+  "Ford|F-250": "ford-f-250",
+  "Ford|Ranger": "ford-ranger",
+  "Ford|Ranger Raptor": "ford-ranger-raptor",
+  "Ford|Explorer": "ford-explorer",
+  "Ford|Expedition": "ford-expedition",
+  "Ford|Edge": "ford-edge",
+  "Ford|Escape": "ford-escape",
+  "Ford|Territory": "ford-territory",
+  "Ford|Everest": "ford-everest",
+  "Ford|Bronco": "ford-bronco",
+  "Ford|Mustang": "ford-mustang",
+  "Ford|Taurus": "ford-taurus",
+  "Ford|Fusion": "ford-fusion",
+  "Ford|Focus": "ford-focus",
+  "Ford|Fiesta": "ford-fiesta",
+  "Ford|Figo": "ford-figo",
+  "Ford|EcoSport": "ford-ecosport",
+  "Ford|Transit": "ford-transit",
+  "Chevrolet|Tahoe": "chevrolet-tahoe",
+  "Chevrolet|Suburban": "chevrolet-suburban",
+  "Chevrolet|Silverado": "chevrolet-silverado",
+  "Chevrolet|Colorado": "chevrolet-colorado",
+  "Chevrolet|Traverse": "chevrolet-traverse",
+  "Chevrolet|Blazer": "chevrolet-blazer",
+  "Chevrolet|Equinox": "chevrolet-equinox",
+  "Chevrolet|Captiva": "chevrolet-captiva",
+  "Chevrolet|Trailblazer": "chevrolet-trailblazer",
+  "Chevrolet|Groove": "chevrolet-groove",
+  "Chevrolet|Spark": "chevrolet-spark",
+  "Chevrolet|Aveo": "chevrolet-aveo",
+  "Chevrolet|Cruze": "chevrolet-cruze",
+  "Chevrolet|Malibu": "chevrolet-malibu",
+  "Chevrolet|Impala": "chevrolet-impala",
+  "Chevrolet|Caprice": "chevrolet-caprice",
+  "Chevrolet|Lumina": "chevrolet-lumina",
+  "Chevrolet|Camaro": "chevrolet-camaro",
+  "Chevrolet|Corvette": "chevrolet-corvette",
+  "Chevrolet|Express": "chevrolet-express",
+  "GMC|Yukon": "chevrolet-tahoe",
+  "GMC|Yukon XL": "chevrolet-tahoe",
+  "GMC|Sierra": "chevrolet-silverado",
+  "GMC|Canyon": "chevrolet-colorado",
+  "GMC|Acadia": "gmc-acadia",
+  "GMC|Terrain": "gmc-terrain",
+  "GMC|Savana": "chevrolet-express",
+  "GMC|Hummer EV": "gmc-hummer-ev",
+  "Cadillac|Escalade": "cadillac-escalade",
+  "Cadillac|XT4": "cadillac-xt4",
+  "Cadillac|XT5": "cadillac-xt5",
+  "Cadillac|XT6": "cadillac-xt6",
+  "Cadillac|CT4": "cadillac-ct4",
+  "Cadillac|CT5": "cadillac-ct5",
+  "Cadillac|CTS": "cadillac-cts",
+  "Cadillac|ATS": "cadillac-ats",
+  "Cadillac|SRX": "cadillac-srx",
+  "Cadillac|Lyriq": "cadillac-lyriq",
+  "Dodge|Charger": "dodge-charger",
+  "Dodge|Challenger": "dodge-challenger",
+  "Dodge|Durango": "dodge-durango",
+  "Dodge|Journey": "dodge-journey",
+  "Dodge|Caliber": "dodge-caliber",
+  "Dodge|Neon": "dodge-neon",
+  "Dodge|Ram": "dodge-ram",
+  "RAM|1500": "dodge-ram",
+  "RAM|1500 TRX": "dodge-ram",
+  "RAM|2500": "dodge-ram",
+  "RAM|3500": "dodge-ram",
+  "Jeep|Wrangler": "jeep-wrangler",
+  "Jeep|Grand Cherokee": "jeep-grand-cherokee",
+  "Jeep|Grand Cherokee L": "jeep-grand-cherokee",
+  "Jeep|Cherokee": "jeep-cherokee",
+  "Jeep|Compass": "jeep-compass",
+  "Jeep|Renegade": "jeep-renegade",
+  "Jeep|Gladiator": "jeep-gladiator",
+  "Jeep|Wagoneer": "jeep-wagoneer",
+  "Jeep|Grand Wagoneer": "jeep-wagoneer",
+  "Chrysler|300": "chrysler-300",
+  "Chrysler|300C": "chrysler-300",
+  "Chrysler|Pacifica": "chrysler-pacifica",
+  "Lincoln|Navigator": "lincoln-navigator",
+  "Lincoln|Aviator": "lincoln-aviator",
+  "Lincoln|Nautilus": "lincoln-nautilus",
+  "Lincoln|Corsair": "lincoln-corsair",
+  "Lincoln|MKZ": "lincoln-mkz",
+  "Lincoln|MKX": "lincoln-mkx",
+  "Hummer|H1": "hummer-h1",
+  "Hummer|H2": "hummer-h2",
+  "Hummer|H3": "hummer-h3",
+  "Mercedes-Benz|A-Class": "mercedes-benz-a-class",
+  "Mercedes-Benz|C-Class": "mercedes-benz-c-class",
+  "Mercedes-Benz|E-Class": "mercedes-benz-e-class",
+  "Mercedes-Benz|S-Class": "mercedes-benz-s-class",
+  "Mercedes-Benz|CLA": "mercedes-benz-cla",
+  "Mercedes-Benz|CLS": "mercedes-benz-cls",
+  "Mercedes-Benz|GLA": "mercedes-benz-gla",
+  "Mercedes-Benz|GLB": "mercedes-benz-glb",
+  "Mercedes-Benz|GLC": "mercedes-benz-glc",
+  "Mercedes-Benz|GLE": "mercedes-benz-gle",
+  "Mercedes-Benz|GLS": "mercedes-benz-gls",
+  "Mercedes-Benz|G-Class": "mercedes-benz-g-class",
+  "Mercedes-Benz|G 63 AMG": "mercedes-benz-g-class",
+  "Mercedes-Benz|AMG GT": "mercedes-benz-amg-gt",
+  "Mercedes-Benz|SL": "mercedes-benz-sl",
+  "Mercedes-Benz|V-Class": "mercedes-benz-v-class",
+  "Mercedes-Benz|Vito": "mercedes-benz-v-class",
+  "Mercedes-Benz|Sprinter": "mercedes-benz-sprinter",
+  "Mercedes-Benz|Maybach S-Class": "mercedes-benz-maybach-s-class",
+  "Mercedes-Benz|EQE": "mercedes-benz-eqe",
+  "Mercedes-Benz|EQS": "mercedes-benz-eqs",
+  "BMW|1 Series": "bmw-1-series",
+  "BMW|2 Series": "bmw-2-series",
+  "BMW|3 Series": "bmw-3-series",
+  "BMW|4 Series": "bmw-4-series",
+  "BMW|5 Series": "bmw-5-series",
+  "BMW|7 Series": "bmw-7-series",
+  "BMW|8 Series": "bmw-8-series",
+  "BMW|X1": "bmw-x1",
+  "BMW|X2": "bmw-x2",
+  "BMW|X3": "bmw-x3",
+  "BMW|X4": "bmw-x4",
+  "BMW|X5": "bmw-x5",
+  "BMW|X6": "bmw-x6",
+  "BMW|X7": "bmw-x7",
+  "BMW|XM": "bmw-xm",
+  "BMW|Z4": "bmw-z4",
+  "BMW|M3": "bmw-m3",
+  "BMW|M4": "bmw-m4",
+  "BMW|M5": "bmw-m5",
+  "BMW|i4": "bmw-i4",
+  "BMW|i7": "bmw-i7",
+  "BMW|iX": "bmw-ix",
+  "Audi|A3": "audi-a3",
+  "Audi|A4": "audi-a4",
+  "Audi|A5": "audi-a5",
+  "Audi|A6": "audi-a6",
+  "Audi|A7": "audi-a7",
+  "Audi|A8": "audi-a8",
+  "Audi|Q2": "audi-q2",
+  "Audi|Q3": "audi-q3",
+  "Audi|Q5": "audi-q5",
+  "Audi|Q7": "audi-q7",
+  "Audi|Q8": "audi-q8",
+  "Audi|RS6": "audi-rs6",
+  "Audi|RS Q8": "audi-q8",
+  "Audi|TT": "audi-tt",
+  "Audi|R8": "audi-r8",
+  "Audi|e-tron": "audi-e-tron",
+  "Audi|e-tron GT": "audi-e-tron-gt",
+  "Volkswagen|Golf": "volkswagen-golf",
+  "Volkswagen|Golf GTI": "volkswagen-golf",
+  "Volkswagen|Jetta": "volkswagen-jetta",
+  "Volkswagen|Passat": "volkswagen-passat",
+  "Volkswagen|Polo": "volkswagen-polo",
+  "Volkswagen|Tiguan": "volkswagen-tiguan",
+  "Volkswagen|Touareg": "volkswagen-touareg",
+  "Volkswagen|Teramont": "volkswagen-teramont",
+  "Volkswagen|T-Roc": "volkswagen-t-roc",
+  "Volkswagen|Arteon": "volkswagen-arteon",
+  "Volkswagen|Amarok": "volkswagen-amarok",
+  "Volkswagen|Transporter": "volkswagen-transporter",
+  "Volkswagen|Beetle": "volkswagen-beetle",
+  "Volkswagen|ID.4": "volkswagen-id-4",
+  "Porsche|Cayenne": "porsche-cayenne",
+  "Porsche|Cayenne Coupe": "porsche-cayenne",
+  "Porsche|Macan": "porsche-macan",
+  "Porsche|Panamera": "porsche-panamera",
+  "Porsche|911": "porsche-911",
+  "Porsche|Taycan": "porsche-taycan",
+  "Porsche|Cayman": "porsche-cayman",
+  "Porsche|Boxster": "porsche-cayman",
+  "Porsche|718": "porsche-718",
+  "Land Rover|Range Rover": "land-rover-range-rover",
+  "Land Rover|Range Rover Sport": "land-rover-range-rover-sport",
+  "Land Rover|Range Rover Velar": "land-rover-range-rover-velar",
+  "Land Rover|Range Rover Evoque": "land-rover-range-rover-evoque",
+  "Land Rover|Defender": "land-rover-defender",
+  "Land Rover|Discovery": "land-rover-discovery",
+  "Land Rover|Discovery Sport": "land-rover-discovery-sport",
+  "Land Rover|LR4": "land-rover-discovery",
+  "Jaguar|F-Pace": "jaguar-f-pace",
+  "Jaguar|E-Pace": "jaguar-e-pace",
+  "Jaguar|I-Pace": "jaguar-i-pace",
+  "Jaguar|XF": "jaguar-xf",
+  "Jaguar|XE": "jaguar-xe",
+  "Jaguar|XJ": "jaguar-xj",
+  "Jaguar|F-Type": "jaguar-f-type",
+  "Mini|Cooper": "mini-cooper",
+  "Mini|Cooper S": "mini-cooper",
+  "Mini|Countryman": "mini-countryman",
+  "Mini|Clubman": "mini-clubman",
+  "Mini|Paceman": "mini-paceman",
+  "Volvo|XC40": "volvo-xc40",
+  "Volvo|XC60": "volvo-xc60",
+  "Volvo|XC90": "volvo-xc90",
+  "Volvo|S60": "volvo-s60",
+  "Volvo|S90": "volvo-s90",
+  "Volvo|V60": "volvo-v60",
+  "Volvo|EX30": "volvo-ex30",
+  "Peugeot|208": "peugeot-208",
+  "Peugeot|301": "peugeot-301",
+  "Peugeot|308": "peugeot-308",
+  "Peugeot|408": "peugeot-408",
+  "Peugeot|508": "peugeot-508",
+  "Peugeot|2008": "peugeot-2008",
+  "Peugeot|3008": "peugeot-3008",
+  "Peugeot|5008": "peugeot-5008",
+  "Peugeot|Partner": "peugeot-partner",
+  "Peugeot|Expert": "peugeot-expert",
+  "Peugeot|Boxer": "peugeot-boxer",
+  "Peugeot|Landtrek": "peugeot-landtrek",
+  "Renault|Duster": "renault-duster",
+  "Renault|Symbol": "renault-symbol",
+  "Renault|Logan": "renault-logan",
+  "Renault|Megane": "renault-megane",
+  "Renault|Koleos": "renault-koleos",
+  "Renault|Captur": "renault-captur",
+  "Renault|Talisman": "renault-talisman",
+  "Renault|Kwid": "renault-kwid",
+  "Renault|Dokker": "renault-dokker",
+  "Renault|Master": "renault-master",
+  "Citroen|C3": "citroen-c3",
+  "Citroen|C4": "citroen-c4",
+  "Citroen|C5": "citroen-c5",
+  "Citroen|C5 Aircross": "citroen-c5-aircross",
+  "Citroen|Berlingo": "peugeot-partner",
+  "Citroen|Jumpy": "peugeot-expert",
+  "Infiniti|QX80": "infiniti-qx80",
+  "Infiniti|QX60": "infiniti-qx60",
+  "Infiniti|QX56": "infiniti-qx80",
+  "Infiniti|QX55": "infiniti-qx55",
+  "Infiniti|QX50": "infiniti-qx55",
+  "Infiniti|QX70": "infiniti-qx70",
+  "Infiniti|FX35": "infiniti-qx70",
+  "Infiniti|Q50": "infiniti-q50",
+  "Infiniti|Q60": "infiniti-q60",
+  "Infiniti|Q70": "infiniti-q70",
+  "Acura|MDX": "acura-mdx",
+  "Acura|RDX": "acura-rdx",
+  "Acura|TLX": "acura-tlx",
+  "Acura|ZDX": "acura-zdx",
+  "Suzuki|Swift": "suzuki-swift",
+  "Suzuki|Dzire": "suzuki-dzire",
+  "Suzuki|Ciaz": "suzuki-ciaz",
+  "Suzuki|Baleno": "suzuki-baleno",
+  "Suzuki|Ertiga": "suzuki-ertiga",
+  "Suzuki|Vitara": "suzuki-vitara",
+  "Suzuki|Grand Vitara": "suzuki-vitara",
+  "Suzuki|Jimny": "suzuki-jimny",
+  "Suzuki|Fronx": "suzuki-fronx",
+  "Suzuki|Celerio": "suzuki-celerio",
+  "Suzuki|Alto": "suzuki-alto",
+  "Suzuki|S-Presso": "suzuki-s-presso",
+  "Suzuki|APV": "suzuki-apv",
+  "Subaru|Forester": "subaru-forester",
+  "Subaru|Outback": "subaru-outback",
+  "Subaru|XV": "subaru-xv",
+  "Subaru|Crosstrek": "subaru-xv",
+  "Subaru|Impreza": "subaru-impreza",
+  "Subaru|Legacy": "subaru-legacy",
+  "Subaru|WRX": "subaru-wrx",
+  "Subaru|BRZ": "toyota-gr86",
+  "Subaru|Ascent": "subaru-ascent",
+  "Isuzu|D-Max": "isuzu-d-max",
+  "Isuzu|MU-X": "isuzu-mu-x",
+  "Isuzu|NPR": "isuzu-npr",
+  "Isuzu|NQR": "isuzu-npr",
+  "Isuzu|ELF": "isuzu-npr",
+  "MG|MG3": "mg-mg3",
+  "MG|MG4": "mg-mg4",
+  "MG|MG5": "mg-mg5",
+  "MG|MG6": "mg-mg6",
+  "MG|MG7": "mg-mg7",
+  "MG|ZS": "mg-zs",
+  "MG|ZS EV": "mg-zs-ev",
+  "MG|HS": "mg-hs",
+  "MG|RX5": "mg-rx5",
+  "MG|RX8": "mg-rx8",
+  "MG|GT": "mg-gt",
+  "MG|One": "mg-one",
+  "MG|Whale": "mg-whale",
+  "Geely|Coolray": "geely-coolray",
+  "Geely|Emgrand": "geely-emgrand",
+  "Geely|Tugella": "geely-tugella",
+  "Geely|Monjaro": "geely-monjaro",
+  "Geely|Okavango": "geely-okavango",
+  "Geely|Azkarra": "geely-azkarra",
+  "Geely|Starray": "geely-monjaro",
+  "Geely|Preface": "geely-preface",
+  "Geely|Geometry C": "geely-geometry-c",
+  "Chery|Tiggo 2": "chery-tiggo-2",
+  "Chery|Tiggo 4": "chery-tiggo-4",
+  "Chery|Tiggo 4 Pro": "chery-tiggo-4",
+  "Chery|Tiggo 7": "chery-tiggo-7",
+  "Chery|Tiggo 7 Pro": "chery-tiggo-7",
+  "Chery|Tiggo 8": "chery-tiggo-8",
+  "Chery|Tiggo 8 Pro": "chery-tiggo-8",
+  "Chery|Arrizo 5": "chery-arrizo-5",
+  "Chery|Arrizo 6": "chery-arrizo-6",
+  "Chery|Arrizo 8": "chery-arrizo-8",
+  "Omoda|C5": "omoda-c5",
+  "Omoda|E5": "omoda-c5",
+  "Jaecoo|J7": "jaecoo-j7",
+  "Jaecoo|J8": "jaecoo-j8",
+  "Haval|H6": "haval-h6",
+  "Haval|H6 GT": "haval-h6",
+  "Haval|Jolion": "haval-jolion",
+  "Haval|Dargo": "haval-dargo",
+  "Haval|H9": "haval-h9",
+  "Haval|H2": "haval-h2",
+  "GWM|Wingle": "gwm-wingle",
+  "GWM|Poer": "gwm-poer",
+  "GWM|Cannon": "gwm-cannon",
+  "Tank|300": "tank-300",
+  "Tank|500": "tank-500",
+  "Changan|Alsvin": "changan-alsvin",
+  "Changan|Eado": "changan-eado",
+  "Changan|CS35": "changan-cs35",
+  "Changan|CS35 Plus": "changan-cs35",
+  "Changan|CS55": "changan-cs55",
+  "Changan|CS75": "changan-cs75",
+  "Changan|CS85": "changan-cs85",
+  "Changan|CS95": "changan-cs95",
+  "Changan|UNI-K": "changan-uni-k",
+  "Changan|UNI-T": "changan-uni-t",
+  "Changan|UNI-V": "changan-uni-v",
+  "Changan|Hunter": "changan-hunter",
+  "JAC|J7": "jac-j7",
+  "JAC|JS3": "jac-js3",
+  "JAC|JS4": "jac-js4",
+  "JAC|JS6": "jac-js6",
+  "JAC|S3": "jac-s3",
+  "JAC|T8": "jac-t8",
+  "Jetour|X70": "jetour-x70",
+  "Jetour|X70 Plus": "jetour-x70",
+  "Jetour|X90": "jetour-x90",
+  "Jetour|Dashing": "jetour-dashing",
+  "Jetour|T1": "jetour-t1",
+  "Jetour|T2": "jetour-t2",
+  "Exeed|LX": "exeed-lx",
+  "Exeed|TXL": "exeed-txl",
+  "Exeed|VX": "exeed-vx",
+  "Exeed|RX": "exeed-rx",
+  "Hongqi|H5": "hongqi-h5",
+  "Hongqi|H9": "hongqi-h9",
+  "Hongqi|HS5": "hongqi-hs5",
+  "Hongqi|HS7": "hongqi-hs7",
+  "Hongqi|E-HS9": "hongqi-e-hs9",
+  "GAC|GS3": "gac-gs3",
+  "GAC|GS4": "gac-gs4",
+  "GAC|GS8": "gac-gs8",
+  "GAC|GA4": "gac-ga4",
+  "GAC|GA6": "gac-ga6",
+  "GAC|GA8": "gac-ga8",
+  "GAC|Emkoo": "gac-emkoo",
+  "GAC|Empow": "gac-empow",
+  "GAC|M8": "gac-m8",
+  "BAIC|X35": "baic-x35",
+  "BAIC|X55": "baic-x55",
+  "BAIC|X7": "baic-x7",
+  "BAIC|BJ40": "baic-bj40",
+  "BAIC|BJ60": "baic-bj60",
+  "Bestune|T77": "bestune-t77",
+  "Bestune|T99": "bestune-t99",
+  "Bestune|B70": "bestune-b70",
+  "BYD|Atto 3": "byd-atto-3",
+  "BYD|Seal": "byd-seal",
+  "BYD|Han": "byd-han",
+  "BYD|Tang": "byd-tang",
+  "BYD|Song Plus": "byd-song-plus",
+  "BYD|Dolphin": "byd-dolphin",
+  "BYD|Qin Plus": "byd-qin-plus",
+  "BYD|Shark": "byd-shark",
+  "Zeekr|001": "zeekr-001",
+  "Zeekr|007": "zeekr-007",
+  "Zeekr|X": "zeekr-x",
+  "Lynk & Co|01": "lynk-and-co-01",
+  "Lynk & Co|03": "lynk-and-co-03",
+  "Lynk & Co|05": "lynk-and-co-05",
+  "Lynk & Co|09": "lynk-and-co-09",
+  "Tesla|Model 3": "tesla-model-3",
+  "Tesla|Model Y": "tesla-model-y",
+  "Tesla|Model S": "tesla-model-s",
+  "Tesla|Model X": "tesla-model-x",
+  "Tesla|Cybertruck": "tesla-cybertruck",
+  "Polestar|2": "polestar-2",
+  "Polestar|3": "polestar-3",
+  "Polestar|4": "polestar-4",
+  "Genesis|G70": "genesis-g70",
+  "Genesis|G80": "genesis-g80",
+  "Genesis|G90": "genesis-g90",
+  "Genesis|GV60": "genesis-gv60",
+  "Genesis|GV70": "genesis-gv70",
+  "Genesis|GV80": "genesis-gv80",
+  "Bentley|Bentayga": "bentley-bentayga",
+  "Bentley|Continental GT": "bentley-continental-gt",
+  "Bentley|Flying Spur": "bentley-flying-spur",
+  "Bentley|Mulsanne": "bentley-mulsanne",
+  "Rolls-Royce|Cullinan": "rolls-royce-cullinan",
+  "Rolls-Royce|Ghost": "rolls-royce-ghost",
+  "Rolls-Royce|Phantom": "rolls-royce-phantom",
+  "Rolls-Royce|Wraith": "rolls-royce-wraith",
+  "Rolls-Royce|Dawn": "rolls-royce-dawn",
+  "Rolls-Royce|Spectre": "rolls-royce-spectre",
+  "Lamborghini|Urus": "lamborghini-urus",
+  "Lamborghini|Huracan": "lamborghini-huracan",
+  "Lamborghini|Aventador": "lamborghini-aventador",
+  "Lamborghini|Revuelto": "lamborghini-revuelto",
+  "Ferrari|Roma": "ferrari-roma",
+  "Ferrari|Portofino": "ferrari-portofino",
+  "Ferrari|Purosangue": "ferrari-purosangue",
+  "Ferrari|296 GTB": "ferrari-296-gtb",
+  "Ferrari|F8 Tributo": "ferrari-f8-tributo",
+  "Ferrari|SF90": "ferrari-sf90",
+  "Ferrari|812": "ferrari-812",
+  "Ferrari|488": "ferrari-488",
+  "Maserati|Levante": "maserati-levante",
+  "Maserati|Ghibli": "maserati-ghibli",
+  "Maserati|Quattroporte": "maserati-quattroporte",
+  "Maserati|Grecale": "maserati-grecale",
+  "Maserati|MC20": "maserati-mc20",
+  "Aston Martin|DBX": "aston-martin-dbx",
+  "Aston Martin|DB11": "aston-martin-db11",
+  "Aston Martin|DB12": "aston-martin-db12",
+  "Aston Martin|Vantage": "aston-martin-vantage",
+  "Aston Martin|DBS": "aston-martin-dbs",
+  "McLaren|720S": "mclaren-720s",
+  "McLaren|750S": "mclaren-720s",
+  "McLaren|Artura": "mclaren-artura",
+  "McLaren|GT": "mclaren-gt",
+  "McLaren|570S": "mclaren-570s",
+  "Alfa Romeo|Giulia": "alfa-romeo-giulia",
+  "Alfa Romeo|Stelvio": "alfa-romeo-stelvio",
+  "Alfa Romeo|Tonale": "alfa-romeo-tonale",
+  "Fiat|500": "fiat-500",
+  "Fiat|Tipo": "dodge-neon",
+  "Fiat|Doblo": "fiat-doblo",
+  "Fiat|Fiorino": "fiat-fiorino",
+  "Fiat|Ducato": "peugeot-boxer",
+  "Opel|Corsa": "opel-corsa",
+  "Opel|Astra": "opel-astra",
+  "Opel|Insignia": "opel-insignia",
+  "Opel|Mokka": "opel-mokka",
+  "Opel|Crossland": "opel-crossland",
+  "Opel|Grandland": "opel-grandland",
+  "Skoda|Octavia": "skoda-octavia",
+  "Skoda|Superb": "skoda-superb",
+  "Skoda|Kodiaq": "skoda-kodiaq",
+  "Skoda|Karoq": "skoda-karoq",
+  "Skoda|Kamiq": "skoda-kamiq",
+  "Skoda|Rapid": "skoda-rapid",
+  "Skoda|Fabia": "skoda-fabia",
+  "Fuso|Canter": "mitsubishi-canter",
+  "Fuso|Rosa": "fuso-rosa",
+  "Hino|300": "hino-300",
+  "Hino|500": "hino-500",
+  "Ashok Leyland|Falcon": "ashok-leyland-falcon",
+  "Ashok Leyland|Partner": "ashok-leyland-partner",
+  "Ashok Leyland|Dost": "ashok-leyland-dost"
+};
+
+// src/domain/stockCars.ts
+var MAKES = {
+  benz: "Mercedes-Benz",
+  mercedes: "Mercedes-Benz",
+  merc: "Mercedes-Benz",
+  mercedesbenz: "Mercedes-Benz",
+  chevy: "Chevrolet",
+  vw: "Volkswagen",
+  infinity: "Infiniti",
+  landrover: "Land Rover",
+  greatwall: "GWM",
+  mitsubishifuso: "Fuso",
+  lynkco: "Lynk & Co",
+  citroën: "Citroen"
+};
+var MODELS = {
+  Toyota: { prado: "Land Cruiser Prado", lc: "Land Cruiser", fj: "FJ Cruiser" },
+  Nissan: { safari: "Patrol Safari" }
+};
+var flat = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+var tokens = (s) => s.toLowerCase().match(new RegExp("\\p{L}+|\\p{N}+", "gu")) ?? [];
+function catalogueCar(make, model) {
+  let m = canonicalMake(make);
+  let typed = model.trim();
+  const mk = flat(make);
+  if (mk === "rangerover") [m, typed] = ["Land Rover", `Range Rover ${typed}`.trim()];
+  else if (!modelsFor(m).length && MAKES[mk]) m = MAKES[mk];
+  const models = modelsFor(m);
+  if (!models.length || !typed) return void 0;
+  const words = tokens(typed);
+  const starts = new Set(words.map((_, i) => words.slice(0, i + 1).join("")));
+  let best;
+  for (const x of models) {
+    const k = flat(x);
+    if (k && starts.has(k) && (!best || k.length > flat(best).length)) best = x;
+  }
+  if (best) return { make: m, model: best };
+  const said = MODELS[m]?.[words[0] ?? ""];
+  if (said) return { make: m, model: said };
+  const badge = words[0] ?? "";
+  if (m === "Mercedes-Benz" && /^[acegsv]$/.test(badge) && /^\d{2,3}$/.test(words[1] ?? "")) {
+    const cls = `${badge.toUpperCase()}-Class`;
+    if (models.includes(cls)) return { make: m, model: cls };
+  }
+  const num = m === "BMW" ? [words[0], words[0] === "m" ? words[1] : void 0].find((w) => /^[1-8]\d\d$/.test(w ?? "")) : void 0;
+  if (num) {
+    const series = `${num[0]} Series`;
+    if (models.includes(series)) return { make: m, model: series };
+  }
+  return void 0;
 }
-function hasPlate(p) {
-  return !!p && !!normalizePlatePart(p.number ?? "");
+function stockCarFile(make, model) {
+  const car = catalogueCar(make, model);
+  return car ? STOCK_CAR_FILES[`${car.make}|${car.model}`] : void 0;
 }
-function formatPlate(p, lang = "en") {
-  const n = normalizePlate(p);
-  if (!n.number) return "";
-  return [emirateName(n.emirate, lang), n.code, n.number].filter(Boolean).join(" ");
+
+// src/domain/visitPhotos.ts
+var visitAt = (o) => o.arrivedAt ?? o.createdAt;
+function photoOf(m, visits) {
+  const own = m.visit ? visits.find((o2) => o2.id === m.visit) : void 0;
+  const o = own ?? visits.filter((x) => visitAt(x) <= m.createdAt).sort((a, b) => visitAt(b).localeCompare(visitAt(a)) || b.createdAt.localeCompare(a.createdAt))[0];
+  return { id: m.id, visit: o?.id, at: o ? visitAt(o) : m.createdAt, made: m.createdAt };
+}
+var photosByVisit = (photos, visits) => photos.map((m) => photoOf(m, visits)).sort((a, b) => a.at.localeCompare(b.at) || a.made.localeCompare(b.made));
+function photoAt(list, o) {
+  const at = visitAt(o);
+  return (list.filter((p) => p.visit === o.id).pop() ?? list.filter((p) => p.at <= at).pop() ?? list.filter((p) => p === list[0] || !!p.visit && p.visit === list[0].visit).pop())?.id;
 }
 
 // src/owner/words.ts
@@ -896,8 +2065,8 @@ var RU = {
   },
   pay: { salary: "Зарплата", advance: "Аванс", bonus: "Премия", deduction: "Удержание" },
   payFor: "{kind} за {month}",
-  way: { cash: "Наличные", card: "Карта", transfer: "Перевод", cheque: "Чек", youIn: "Заплатили вам", youOut: "Заплатили вы", credit: "В долг" },
-  by: { cash: "наличными", card: "картой", transfer: "переводом", cheque: "чеком", you: "вами", youIn: "вам", credit: "в долг" },
+  way: { cash: "Наличные", card: "Карта", transfer: "Перевод", cheque: "Банковский чек", youIn: "Заплатили вам", youOut: "Заплатили вы", credit: "В долг" },
+  by: { cash: "наличными", card: "картой", transfer: "переводом", cheque: "банковским чеком", you: "вами", youIn: "вам", credit: "в долг" },
   count: { even: "Сошлось", short: "Не хватило {sum}", over: "Лишних {sum}" },
   did: {
     in: "Пришло {sum}",
@@ -950,8 +2119,8 @@ function sum(fils) {
 var signed = (o) => `${o.f === 0 ? "" : o.dir === "in" ? "+" : o.dir === "out" ? "−" : ""}${sum(o.f)}`;
 var LOCALE = { en: "en-GB", ru: "ru-RU" };
 var fmts = /* @__PURE__ */ new Map();
-var fmt = (lang, key, o) => {
-  const k = `${lang} ${key}`;
+var fmt = (lang, key2, o) => {
+  const k = `${lang} ${key2}`;
   let f = fmts.get(k);
   if (!f) fmts.set(k, f = new Intl.DateTimeFormat(LOCALE[lang], { ...o, timeZone: "UTC" }));
   return f;
@@ -1072,11 +2241,13 @@ var OWNER_TABLES = [
   "media"
 ];
 var PAPER_SLOTS = /* @__PURE__ */ new Set(["receipt", "proof", "signature"]);
+var LEFT = /* @__PURE__ */ new Set(["delivered", "closed", "cancelled"]);
 var isPaperSlot = (slot) => PAPER_SLOTS.has(slot);
-function groupBy(list, key) {
+var isOwnerSlot = (slot) => slot === "cover" || PAPER_SLOTS.has(slot);
+function groupBy(list, key2) {
   const by = /* @__PURE__ */ new Map();
   for (const x of list) {
-    const k = key(x);
+    const k = key2(x);
     if (!k) continue;
     const had = by.get(k);
     if (had) had.push(x);
@@ -1160,7 +2331,7 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
   const vehicles = new Map(r.vehicles.map((v) => [v.id, v]));
   const employees = new Map(r.employees.map((e) => [e.id, e]));
   const orders = new Map(r.orders.map((o) => [o.id, o]));
-  const invoicesOf = groupBy(r.invoices, (i) => i.orderId);
+  const invoicesOf = groupBy(asGiven(r.invoices), (i) => i.orderId);
   const itemsOf = groupBy(r.items, (i) => i.orderId);
   const paymentsOf = groupBy(r.payments, (p) => p.orderId);
   const media = groupBy(
@@ -1186,27 +2357,41 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
     r.payments.filter((p) => p.incomeId),
     (p) => p.incomeId
   );
+  const covers = groupBy(
+    r.media.filter((m) => m.slot === "cover" && m.kind === "photo"),
+    (m) => m.ownerId
+  );
+  const visitsOf = groupBy(r.orders, (o) => o.vehicleId);
+  const photos = new Map([...covers].map(([id, list2]) => [id, photosByVisit(list2, visitsOf.get(id) ?? [])]));
   const carOf = (vehicleId) => {
     const v = vehicleId ? vehicles.get(vehicleId) : void 0;
     if (!v) return {};
     const car = [v.make, v.model].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
     return { ...car ? { car } : {}, ...hasPlate(v.plate) ? { plate: formatPlate(v.plate, "en") } : {} };
   };
+  const looksOf = (vehicleId, order) => {
+    const v = vehicleId ? vehicles.get(vehicleId) : void 0;
+    if (!v) return {};
+    const list2 = photos.get(v.id);
+    const pic = list2?.length ? order ? photoAt(list2, order) : list2[list2.length - 1].id : void 0;
+    const model = stockCarFile(v.make, v.model);
+    return { ...pic ? { pic } : {}, ...model ? { model } : {} };
+  };
   const jobOf = (orderId, vehicleId) => {
     const o = orderId ? orders.get(orderId) : void 0;
     if (o) {
       const who = nameOf(customerTitle(customers.get(o.customerId)));
-      return { n: o.number, ...carOf(o.vehicleId), ...who ? { who } : {} };
+      return { n: o.number, ...carOf(o.vehicleId), ...who ? { who } : {}, ...customers.has(o.customerId) ? { c: o.customerId } : {}, ...looksOf(o.vehicleId, o) };
     }
     const car = carOf(vehicleId);
-    return car.car || car.plate ? { n: 0, ...car } : void 0;
+    return car.car || car.plate ? { n: 0, ...car, ...looksOf(vehicleId) } : void 0;
   };
   const dueOf = (o) => orderDue(o, itemsOf.get(o.id) ?? [], invoicesOf.get(o.id) ?? [], paymentsOf.get(o.id) ?? []);
   const cats = {};
-  const cat = (key, c) => {
+  const cat = (key2, c) => {
     if (!c) return void 0;
-    cats[key] ??= { en: calm(c.nameEn || c.nameRu), ru: calm(c.nameRu || c.nameEn) };
-    return key;
+    cats[key2] ??= { en: calm(c.nameEn || c.nameRu), ru: calm(c.nameRu || c.nameEn) };
+    return key2;
   };
   const expenseCat = new Map(r.expenseCategories.map((c) => [c.id, c]));
   const incomeCat = new Map(r.incomeCategories.map((c) => [c.code, c]));
@@ -1229,6 +2414,10 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
     const shop = kind === "credit_buy" && e?.vendor ? nameOf(e.shop ?? o.counterparty) : void 0;
     const who = kind === "from_you" || kind === "to_you" || kind === "count" ? void 0 : kind === "credit_buy" ? shop : nameOf(o.counterparty);
     if (who) out.who = who;
+    if (kind === "customer" || kind === "refund" || e?.source === "income") {
+      const c = incomes.get(e?.source === "income" ? e.id : "")?.customerId ?? orders.get(o.orderId ?? "")?.customerId;
+      if (c && customers.has(c)) out.c = c;
+    }
     if (kind === "credit_buy" && o.counterparty && nameOf(o.counterparty) !== who) out.owe = nameOf(o.counterparty);
     if (e?.source === "credit") {
       const bought2 = expenses.get(e.credit?.expenseId ?? "");
@@ -1276,15 +2465,15 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
     else if (out.dir === "out") sum2.out += out.f;
     months.set(m, sum2);
   }
-  const flat = ops.filter((o) => o.holder === "cash_box");
-  const lastCount = flat.map((o, i) => ({ o, i })).filter((x) => x.o.count).pop();
+  const flat2 = ops.filter((o) => o.holder === "cash_box");
+  const lastCount = flat2.map((o, i) => ({ o, i })).filter((x) => x.o.count).pop();
   const count = lastCount ? {
     d: lastCount.o.date,
     ...lastCount.o.time ? { t: lastCount.o.time } : {},
     actual: lastCount.o.count.actualFils,
     diff: lastCount.o.count.diffFils,
     ...lastCount.o.count.why ? { why: lastCount.o.count.why } : {},
-    later: flat.length - 1 - lastCount.i
+    later: flat2.length - 1 - lastCount.i
   } : void 0;
   const found = jobsOwing({ orders: r.orders, invoices: invoicesOf, payments: paymentsOf, items: itemsOf, debts: groupBy(r.debts, (d) => d.orderId) });
   const oldOf = groupBy(r.historyInvoices, (h) => h.customerId);
@@ -1308,6 +2497,60 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
     ...creditors.map((c) => ({ id: c.key, who: nameOf(c.name), f: c.leftFils, items: c.credits.map((x) => bought(x, c)) })),
     ...loose.length ? [{ id: "loose", f: loose.reduce((s, c) => s + c.leftFils, 0), items: loose.map((x) => bought(x)) }] : []
   ];
+  const debtOf = new Map(debtors.flatMap((d) => d.cars.flatMap((c) => c.jobs.map((j) => [j.order.id, debtDueOf(j, d.customer)]))));
+  const inv = {};
+  for (const [orderId, all] of invoicesOf) {
+    const o = orders.get(orderId);
+    if (!o || o.imported?.history) continue;
+    for (const i of invoicesShown(all)) {
+      const c = customers.get(o.customerId);
+      const off = i.status === "credited";
+      const payments = paymentsOf.get(orderId) ?? [];
+      const got = Math.max(0, paidNet(payments));
+      const byOwner = o.waived?.via === "owner";
+      const you = byOwner && got === 0;
+      const paidAt = off ? void 0 : invoicePaidAt(i, all, payments, o);
+      const due = off || byOwner ? 0 : Math.min(i.totalFils, Math.max(0, dueOf(o)));
+      const paid = off ? 0 : byOwner ? i.totalFils : Math.min(i.totalFils, got);
+      const lines2 = discountInTotals(i.lines).lines.map(({ line: l, gross }) => ({
+        n: l.description,
+        ...l.qty !== 1 ? { q: l.qty } : {},
+        f: gross,
+        ...l.kind === "part" ? {} : { w: 1 },
+        ...l.detail ? { x: l.detail } : {},
+        ...l.section ? { s: l.section } : {}
+      }));
+      const less = lines2.reduce((s, l) => s + l.f, 0) - i.totalFils;
+      const who = nameOf(invoiceBuyer(i.buyer ?? { name: "" }, c).name || customerTitle(c));
+      const by = debtOf.get(orderId);
+      const d = dubaiDate(i.issuedAt);
+      (inv[d.slice(0, 7)] ??= []).push({
+        id: i.id,
+        n: i.number,
+        j: o.number,
+        d,
+        at: i.issuedAt,
+        ...who ? { who } : {},
+        ...c ? { c: c.id } : {},
+        ...carOf(o.vehicleId),
+        ...looksOf(o.vehicleId, o),
+        f: i.totalFils,
+        vat: i.vatFils,
+        paid,
+        due,
+        st: off ? "off" : due > 0 ? paid > 0 ? "part" : "open" : paid >= i.totalFils && i.totalFils > 0 ? "paid" : "free",
+        ...due > 0 && by ? { by } : {},
+        ...paidAt ? { on: dubaiDate(paidAt) } : {},
+        ...you ? { you: 1 } : {},
+        ...due > 0 && !LEFT.has(o.stage) ? { here: 1 } : {},
+        lines: lines2,
+        ...less > 0 ? { off: less } : {}
+      });
+    }
+  }
+  for (const l of Object.values(inv)) l.sort((a, b) => a.at.localeCompare(b.at) || a.j - b.j);
+  const counted = (l) => l.filter((i) => i.st !== "off");
+  const sumOf = (l, f) => l.reduce((s, i) => s + f(i), 0);
   const list = debtors.map((d) => debtorRow(d, today, carOf)).sort((a, b) => (b.late ?? 0) - (a.late ?? 0) || b.f - a.f);
   const head = {
     v: 1,
@@ -1317,9 +2560,47 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
     cash: { f: book.cash, ...count ? { count } : {} },
     months: [...months.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([m, s]) => ({ m, ...s, h: hashOf(JSON.stringify(byMonth[m])) })),
     cats,
+    inv: Object.entries(inv).sort((a, b) => b[0].localeCompare(a[0])).map(([m, l]) => ({ m, n: counted(l).length, f: sumOf(counted(l), (i) => i.f), due: sumOf(l, (i) => i.due), h: hashOf(JSON.stringify(l)) })),
     debts: { toUs: { f: list.reduce((s, d) => s + d.f, 0), list }, weOwe: { f: owedTo.reduce((s, c) => s + c.f, 0), list: owedTo } }
   };
-  return { head, ops: byMonth };
+  return { head, ops: byMonth, inv };
+}
+function invoicesShown(all) {
+  const now = activeInvoice([...all]);
+  if (now) return [now];
+  const gone = all.filter((i) => i.type !== "credit_note" && i.status === "credited").sort((a, b) => b.issuedAt.localeCompare(a.issuedAt));
+  return gone.slice(0, 1);
+}
+var asGiven = (all) => all.map((i) => i.amending ? { ...i, amending: void 0 } : i);
+function invoicePaper(r, id) {
+  const all = asGiven(r.invoices);
+  const invoice = all.find((i) => i.id === id);
+  const order = invoice && r.orders.find((o) => o.id === invoice.orderId);
+  const customer = order && r.customers.find((c) => c.id === order.customerId);
+  const vehicle = order && r.vehicles.find((v) => v.id === order.vehicleId);
+  if (!invoice || !order || !customer || !vehicle || !r.settings) return void 0;
+  const invoices = all.filter((i) => i.orderId === order.id);
+  const payments = r.payments.filter((p) => p.orderId === order.id).sort((x, y) => x.receivedAt.localeCompare(y.receivedAt));
+  const original = invoice.originalInvoiceId ? r.invoices.find((i) => i.id === invoice.originalInvoiceId) : void 0;
+  const rows = adviceRows(
+    order,
+    r.items.filter((i) => i.orderId === order.id)
+  );
+  return {
+    view: invoicePageOf({ invoice, original, invoices, payments, customer, vehicle, settings: r.settings }, invoicePaidAt(invoice, invoices, payments, order)),
+    ...rows.length ? { advice: { car: adviceCar(vehicle), job: order.number, rows } } : {},
+    name: documentName(invoice.number, vehicle)
+  };
+}
+function invoiceKept(r, id, pdfs) {
+  const all = asGiven(r.invoices);
+  const inv = all.find((i) => i.id === id);
+  const order = inv && r.orders.find((o) => o.id === inv.orderId);
+  if (!inv || !order) return void 0;
+  const invoices = all.filter((i) => i.orderId === order.id);
+  const payments = r.payments.filter((p) => p.orderId === order.id);
+  const customer = r.customers.find((c) => c.id === order.customerId);
+  return givenAsIssued(inv, invoices, payments, order, customer) ? pdfs.find((m) => keptPdfHolds(inv, m))?.id : void 0;
 }
 function debtorRow(d, today, carOf) {
   const late = debtorLateDays(d, today);
@@ -1346,10 +2627,10 @@ function boxNow(movements, closings, cashStartFils = 0) {
 var cameIn = (o) => o.dir === "in" && o.kind !== "from_you" && o.kind !== "move" && o.kind !== "fix";
 var wentOut = (o) => o.dir === "out" && o.kind !== "to_you" && o.kind !== "move" && o.kind !== "fix";
 var total = (ops) => ops.reduce((s, o) => s + o.f, 0);
-function parts2(ops, key, name) {
+function parts2(ops, key2, name) {
   const by = /* @__PURE__ */ new Map();
   for (const o of ops) {
-    const k = key(o);
+    const k = key2(o);
     const p = by.get(k) ?? { key: k, name: name(o), f: 0, ops: [] };
     p.f += o.f;
     p.ops.push(o);
@@ -1568,7 +2849,9 @@ export {
   dubaiTime,
   factsOf,
   hashOf,
-  isPaperSlot,
+  invoiceKept,
+  invoicePaper,
+  isOwnerSlot,
   messagesOf,
   ownerFeed,
   wasOf,

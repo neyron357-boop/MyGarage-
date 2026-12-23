@@ -1,9 +1,5 @@
 import { Page, Text, View } from '@react-pdf/renderer';
-import { adviceLines } from '../domain/lineGroups';
-import { tidyDetail } from '../domain/lineDetail';
-import { itemAmounts, itemTitle } from '../domain/items';
-import { formatPlate, hasPlate } from '../domain/plates';
-import type { Order, OrderItem, Settings, Vehicle } from '../domain/types';
+import type { AdviceRow, Letterhead } from '../domain/invoicePage';
 import { aed, Ar, COLOR, GarageFooter, GarageHeader, TitleBar } from './garage';
 
 /*
@@ -13,30 +9,11 @@ import { aed, Ar, COLOR, GarageFooter, GarageHeader, TitleBar } from './garage';
  * in a total. None — no page.
  */
 
-export interface AdviceRow {
-  name: string;
-  detail?: string;
-  qty: number;
-  /** With VAT; none — not priced. */
-  gross?: number;
-}
-
-/** The recommendations of a job as the page prints them (none — no page). */
-export function adviceRows(order: Pick<Order, 'lineGroups'>, items: OrderItem[]): AdviceRow[] {
-  return adviceLines(order, items).map((i) => ({
-    name: itemTitle(i, 'en'),
-    ...(tidyDetail(i.detail) ? { detail: tidyDetail(i.detail) } : {}),
-    qty: i.qty || 1,
-    ...(i.unitPriceFils > 0 ? { gross: itemAmounts(i).gross } : {}),
-  }));
-}
-
 const W = { no: 18, qty: 40, price: 92 };
 
 /** The page (A4, as the quote's): the garage's head, «RECOMMENDATIONS», the car, the lines, a word that they are not in the total. */
-export function AdvicePage({ fam, settings, vehicle, number, rows }: { fam: string; settings: Settings; vehicle: Vehicle; number: string | number; rows: AdviceRow[] }) {
+export function AdvicePage({ fam, settings, car, number, rows }: { fam: string; settings: Letterhead; car: string; number: string | number; rows: AdviceRow[] }) {
   if (!rows.length) return null;
-  const car = [[vehicle.make, vehicle.model].filter(Boolean).join(' '), hasPlate(vehicle.plate) ? formatPlate(vehicle.plate, 'en') : ''].filter(Boolean).join(' · ');
   const priced = rows.some((r) => r.gross);
   return (
     <Page size="A4" style={{ fontFamily: fam, fontSize: 9, color: '#000', paddingTop: 42, paddingHorizontal: 34.5, paddingBottom: 48 }}>

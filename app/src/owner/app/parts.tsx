@@ -1,33 +1,49 @@
-import { createContext, type CSSProperties, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { FeedHead, FeedOp } from '../types';
-import { cameIn, daysOf, sideOf, total, wentOut, type Day, type Picked } from '../sums';
-import { calm, countWord, dayHead, dayText, jobText, kindWord, monthShort, sum, titleOf, wayWord, wordsOf, type OwnerLang } from '../words';
-import { photo } from './net';
+import type { FeedHead, FeedInvoice, FeedJob, FeedOp } from '../types';
+import { invoiceSums, standOf, type Stand } from '../invoices';
+import { initials, isCompany, lookOf, type Hue, type Look } from '../looks';
+import { cameIn, daysOf, sideOf, total, wentOut, type Day, type Picked, type Side } from '../sums';
+import { calm, countWord, dayHead, dayText, fill, jobText, kindWord, monthShort, sum, titleOf, wayWord, wordsOf, type OwnerLang } from '../words';
+import { Pic, Sign, type PicName } from './icons';
+import { NoFile, modelNow, modelPhoto, photo, photoNow, type Size } from './net';
+import { useLive } from './live';
 import { over, useNav, useOnTop, useRoot } from './stack';
 import { count, type Text } from './text';
 
-/* What every screen of the owner's app is made of (v1.109): a sum, a line, an operation, the list by days. */
+export { Pic, Sign, type PicName } from './icons';
+
+/*
+ * What every screen of the owner's app is made of (v1.109; v1.112 — made anew: «кажется, что это не приложение, а какой-то документ
+ * открыл»): white cards on the phone's grey, a car by its photo, a person by the initials, what money was for by a sign of its own
+ * colour, how a thing stands by a coloured word. Words only where a picture does not say it.
+ */
 
 export type Route =
   | { p: 'home' }
   | { p: 'cash' }
   | { p: 'day'; d: string }
-  | { p: 'month'; m?: string; s: 'out' | 'in' | 'you' }
+  | { p: 'month'; m?: string; s?: 'out' | 'in' }
   | { p: 'slice'; title: string; cap?: string; pick: Picked }
   | { p: 'op'; k: string }
   | { p: 'debts' }
-  | { p: 'owes'; id: string }
+  | { p: 'client'; id?: string; who: string }
   | { p: 'owed'; id: string }
-  | { p: 'find' }
+  | { p: 'history' }
+  | { p: 'invoices'; m?: string }
+  | { p: 'invoice'; id: string }
+  | { p: 'paper'; id: string }
+  | { p: 'receipts'; m?: string }
   | { p: 'settings' }
   | { p: 'begin' }
-  | { p: 'photo'; ids: string[]; at: number; title: string };
+  | { p: 'photo'; ids: string[]; at: number; titles: string[] };
 
 export interface Money {
   head: FeedHead;
   /** The newest first. */
   all: FeedOp[];
+  /** The invoices, the newest first; none — a garage's server from before them. */
+  bills?: FeedInvoice[];
   fresh: ReadonlySet<string>;
   lang: OwnerLang;
   t: Text;
@@ -36,61 +52,10 @@ export interface Money {
 export const MoneyContext = createContext<Money | null>(null);
 export const useMoney = () => useContext(MoneyContext)!;
 
-/* ---------------- Signs ---------------- */
-
-const svg = (d: ReactNode, size = 24, w = 1.8) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    {d}
-  </svg>
-);
-export const Sign = {
-  back: svg(<path d="M15 5l-7 7 7 7" />, 24, 2.2),
-  chev: svg(<path d="M9 5l7 7-7 7" />, 14, 2.6),
-  down: svg(<path d="M6 9l6 6 6-6" />, 16, 2.4),
-  find: svg(<path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.3 15.3L20 20" />, 24, 2),
-  left: svg(<path d="M14 6l-6 6 6 6" />, 24, 2),
-  right: svg(<path d="M10 6l6 6-6 6" />, 24, 2),
-  gear: svg(
-    <>
-      <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
-      <circle cx="15" cy="7" r="2.2" />
-      <circle cx="9" cy="17" r="2.2" />
-    </>,
-    24,
-    1.9,
-  ),
-  /* the three places */
-  money: svg(<path d="M4 7h9M17 7h3M4 12h6M15 12h5M4 17h9M16 17h4" />, 26, 2),
-  month: svg(<path d="M6 5h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM4 10h16M8 3v4M16 3v4" />, 26, 1.8),
-  close: svg(<path d="M6 6l12 12M18 6L6 18" />, 24, 2),
-  clear: (
-    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
-      <circle cx="12" cy="12" r="11" fill="currentColor" opacity=".55" />
-      <path d="M8.2 8.2l7.6 7.6M15.8 8.2l-7.6 7.6" stroke="var(--bg)" strokeWidth="2" strokeLinecap="round" />
-    </svg>
-  ),
-  check: svg(<path d="M5 12.5l4.5 4.5L19 7.5" />, 22, 2.2),
-  dots: svg(<path d="M5 12h.01M12 12h.01M19 12h.01" />, 24, 3.2),
-  dotsUp: svg(<path d="M12 5v.01M12 12v.01M12 19v.01" />, 24, 3.2),
-  share: svg(<path d="M12 15V3.5M8 7l4-3.5L16 7M7 11H5.5v9.5h13V11H17" />, 24, 1.8),
-  add: svg(<path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM12 8v8M8 12h8" />, 24, 1.8),
-  menu: svg(<path d="M5 6h14v5H5zM5 15h14M5 19h9" />, 24, 1.8),
-  app: (
-    <svg viewBox="112 130 288 252" fill="currentColor" aria-hidden>
-      <rect x="112" y="150" width="164" height="36" rx="18" />
-      <rect x="340" y="150" width="60" height="36" rx="18" />
-      <rect x="112" y="238" width="120" height="36" rx="18" opacity=".55" />
-      <rect x="310" y="238" width="90" height="36" rx="18" opacity=".55" />
-      <rect x="112" y="326" width="164" height="36" rx="18" />
-      <rect x="300" y="326" width="100" height="36" rx="18" />
-    </svg>
-  ),
-};
-
 /* ---------------- Money ---------------- */
 
 /** «1,240.00»: the fils a step quieter. `sign` — '+' or '−'. */
-export function Sum({ f, sign = '', tone }: { f: number; sign?: '+' | '−' | ''; tone?: 'in' | 'quiet' | 'late' | 'cut' }) {
+export function Sum({ f, sign = '', tone }: { f: number; sign?: '+' | '−' | ''; tone?: 'in' | 'quiet' | 'late' }) {
   const s = sum(f);
   return (
     <span className="m" data-tone={tone}>
@@ -108,25 +73,29 @@ export function OpSum({ o, box }: { o: FeedOp; box?: boolean }) {
   return <Sum f={o.f} sign={counted || box ? sign : ''} tone={side === 'in' ? 'in' : side === 'out' ? undefined : 'quiet'} />;
 }
 
-/* ---------------- Lines ---------------- */
+/* ---------------- The screen ---------------- */
 
-export function Bar({ title, mid, right }: { title?: ReactNode; mid?: ReactNode; right?: ReactNode }) {
+export function Bar({ title, right }: { title?: ReactNode; right?: ReactNode }) {
   const nav = useNav<Route>();
   const root = useRoot();
   const { t } = useMoney();
   return (
-    <header className="bar">
+    <header className="bar" data-root={root || undefined}>
       {!root && (
         <button className="ic" aria-label={t.back} onClick={() => nav.back()} data-back>
-          {Sign.back}
+          <span>{Sign.back}</span>
         </button>
       )}
-      <div className="mid">{mid ?? <h1 data-long={(typeof title === 'string' && title.length > 28) || undefined}>{title}</h1>}</div>
-      <span className="grow" />
-      {right}
+      <h1 data-long={(typeof title === 'string' && title.length > 24) || undefined}>{title}</h1>
+      <span className="end">{right}</span>
     </header>
   );
 }
+export const RoundButton = ({ sign, name, onClick, ...rest }: { sign: ReactNode; name: string; onClick: () => void } & Record<`data-${string}`, unknown>) => (
+  <button className="ic" aria-label={name} onClick={onClick} {...rest}>
+    <span>{sign}</span>
+  </button>
+);
 
 /** What a screen shows, scrolled under its bar (a line under the bar once it moved). */
 export function Scroll({ children, onScroll, className = '' }: { children: ReactNode; onScroll?: (y: number) => void; className?: string }) {
@@ -150,85 +119,480 @@ export function Scroll({ children, onScroll, className = '' }: { children: React
   );
 }
 
-export function Hero({ cap, f, sign, tone, name, say, open, side }: { cap?: ReactNode; f: number; sign?: '+' | '−' | ''; tone?: 'in' | 'cut'; name?: ReactNode; say?: ReactNode; open?: () => void; side?: ReactNode }) {
+/** A white card; it opens something — the whole of it is the button. */
+export function Card({ children, open, className = '', style, name, ...rest }: { children: ReactNode; open?: () => void; className?: string; style?: CSSProperties; name?: string } & Record<`data-${string}`, unknown>) {
+  const cls = `card ${className}`;
+  return open ? (
+    <button className={cls} style={style} onClick={open} aria-label={name} {...rest}>
+      {children}
+    </button>
+  ) : (
+    <div className={cls} style={style} {...rest}>
+      {children}
+    </div>
+  );
+}
+/** A section's name over its card, what is on its right; with a place behind it — it opens. */
+export function Head({ children, right, open, ...rest }: { children: ReactNode; right?: ReactNode; open?: () => void } & Record<`data-${string}`, unknown>) {
   const inner = (
     <>
-      {cap && (
-        <span className={open ? 'cap after' : 'cap'}>
-          {cap}
-          {open && <span className="chev">{Sign.chev}</span>}
-        </span>
-      )}
-      <span className="big">
+      <span className="h">
+        {children}
+        {open && <span className="chev">{Sign.chev}</span>}
+      </span>
+      {right}
+    </>
+  );
+  return open ? (
+    <button className="head" onClick={open} {...rest}>
+      {inner}
+    </button>
+  ) : (
+    <div className="head" {...rest}>
+      {inner}
+    </div>
+  );
+}
+
+/** The figure a screen is about, in the middle: what it is by a picture over it, by a word under it. */
+export function Hero({ pic, f, sign, tone, name, say, children }: { pic?: ReactNode; f: number; sign?: '+' | '−' | ''; tone?: 'in'; name?: ReactNode; say?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="hero">
+      {pic}
+      <p className="big">
         <Sum f={f} sign={sign} tone={tone} />
         <em>AED</em>
-      </span>
-      {name && <span className="name">{name}</span>}
-      {say && <span className="say">{say}</span>}
-    </>
-  );
-  if (side)
-    return (
-      <div className="hero" data-side>
-        <div>{inner}</div>
-        {side}
-      </div>
-    );
-  return open ? (
-    <button className="hero" onClick={open}>
-      {inner}
-    </button>
-  ) : (
-    <div className="hero">{inner}</div>
+      </p>
+      {name && <p className="name">{name}</p>}
+      {say && <p className="say">{say}</p>}
+      {children}
+    </div>
   );
 }
 
-/** One fact: its words left, its figure right — all the figures in one column. With a list behind it — it opens (the arrow is by the words). */
-export function Line({ k, sub, v, open, kind = '', share, late }: { k: ReactNode; sub?: ReactNode; v?: ReactNode; open?: () => void; kind?: 'whole' | ''; share?: number; late?: boolean }) {
+/* ---------------- Pictures ---------------- */
+
+export const Tile = ({ look, n, hue, className = '' }: { look?: Look; n?: PicName; hue?: Hue; className?: string }) => (
+  <span className={`tile ${className}`} data-hue={look?.hue ?? hue ?? 'grey'}>
+    <Pic n={(n ?? look?.sign)!} />
+  </span>
+);
+/** A person — a circle, a company — a square; grey: a colour here says how a thing stands. */
+export const Avatar = ({ name, className = '' }: { name: string; className?: string }) => (
+  <span className={`avatar ${className}`} data-company={isCompany(name) || undefined} aria-hidden>
+    {initials(name) || <Pic n="person" />}
+  </span>
+);
+
+/** Near the screen (it is worth bringing). */
+function useNear(ref: { current: HTMLElement | null }, skip: boolean): boolean {
+  const [near, setNear] = useState(skip);
+  const top = useOnTop();
+  useEffect(() => {
+    if (near || !top) return;
+    const io = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && (setNear(true), io.disconnect()), { root: ref.current!.closest('.scroll'), rootMargin: '500px' });
+    io.observe(ref.current!);
+    return () => io.disconnect();
+  }, [near, top, ref]);
+  return near;
+}
+/** For what did not come: another number each time the garage has answered since — it is asked for again then. */
+const useAgain = (missed: boolean) => useLive((s) => (missed && s.online ? (s.asOf ?? 0) : 0));
+
+/** A car: its own photo of that visit; never photographed — its model's; no model known — a sign. */
+export function CarPic({ j, size = 'thumb', className = '', children }: { j?: Pick<FeedJob, 'pic' | 'model'>; size?: Size; className?: string; children?: ReactNode }) {
+  const { fileKey } = useMoney();
+  const { pic, model } = j ?? {};
+  const [got, setGot] = useState<{ u: string; own: boolean } | undefined>(() => {
+    const own = pic && (photoNow(pic, size) ?? photoNow(pic, 'thumb'));
+    const u = own || (!pic && model && modelNow(model));
+    return u ? { u, own: !!own } : undefined;
+  });
+  const [none, setNone] = useState(!pic && !model);
+  const ref = useRef<HTMLSpanElement>(null);
+  const near = useNear(ref, !!got || none);
+  // (not brought — the garage away, no internet: asked for again when the garage has answered; its model stands in for it meanwhile)
+  const [later, setLater] = useState(false);
+  const again = useAgain(later);
+  useEffect(() => {
+    if (!near || (!pic && !model)) return;
+    let alive = true;
+    const own = (u: string) => {
+      if (!alive) return;
+      setLater(false);
+      setGot((had) => (had?.own && had.u === u ? had : { u, own: true }));
+    };
+    const missed = (e?: unknown) => alive && !(e instanceof NoFile) && setLater(true);
+    const byModel = () =>
+      model
+        ? modelPhoto(model).then(
+            (u) => alive && setGot((had) => had ?? { u, own: false }),
+            (e) => (alive && setNone(true), missed(e)),
+          )
+        : void (alive && setNone(true));
+    if (!pic) void byModel();
+    else {
+      if (size !== 'thumb' && !photoNow(pic, size)) photo(fileKey, pic, 'thumb').then((u) => alive && setGot((had) => (had?.own ? had : { u, own: true })), () => undefined);
+      photo(fileKey, pic, size).then(own, (e) => (missed(e), alive && !photoNow(pic, 'thumb') && byModel()));
+    }
+    return () => {
+      alive = false;
+    };
+  }, [near, pic, model, size, fileKey, again]);
+  return (
+    <span className={`carpic ${className}`} ref={ref} data-none={(none && !got) || undefined}>
+      {got ? <img src={got.u} alt="" draggable={false} /> : none ? <span className="ph">{Sign.car}</span> : null}
+      {children}
+    </span>
+  );
+}
+
+const EMIRATES = /^(Dubai|Abu Dhabi|Sharjah|Ajman|Umm Al Quwain|Ras Al Khaimah|Fujairah)\s+(.+)$/i;
+/** «Dubai L 49470» as it is on the car. */
+export function Plate({ p }: { p: string }) {
+  const m = EMIRATES.exec(p);
+  return (
+    <span className="plate">
+      {m && <small>{m[1]}</small>}
+      {m ? m[2] : p}
+    </span>
+  );
+}
+/** Without its emirate, where there is little room. */
+export const shortPlate = (p: string) => EMIRATES.exec(p)?.[2] ?? p;
+
+/* ---------------- How a thing stands ---------------- */
+
+export const Pill = ({ tone, sign, children }: { tone: 'ok' | 'wait' | 'late' | 'quiet'; sign?: ReactNode; children: ReactNode }) => (
+  <span className="pill" data-tone={tone}>
+    {sign}
+    <span>{children}</span>
+  </span>
+);
+export const TONE: Record<Stand, 'ok' | 'wait' | 'late' | 'quiet'> = { paid: 'ok', part: 'wait', due: 'wait', late: 'late', open: 'wait', free: 'quiet', off: 'quiet' };
+export const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
+/** «25 Dec»: a day in little room. */
+// (another year is said only of a day far off: «Due 15 Jan», said in December, is the next one)
+export const shortDay = (d: string, lang: OwnerLang, today: string) => dayText(d, lang, Math.abs(daysBetween(d, today)) < 200 ? d : today).replace(/^(\d+) (\p{L}{3})\p{L}*/u, '$1\u00a0$2');
+/** «Paid», «1,064.50 left», «Due 25 Dec», «Late since 22 Dec». */
+export function StandPill({ i }: { i: FeedInvoice }) {
+  const { head, lang, t } = useMoney();
+  const s = standOf(i, head.today);
+  const say = {
+    paid: t.paid,
+    part: fill(t.left, { sum: sum(i.due) }),
+    due: fill(t.due, { day: i.by ? shortDay(i.by, lang, head.today) : '' }),
+    late: fill(t.lateSince, { day: i.by ? shortDay(i.by, lang, head.today) : '' }),
+    open: i.here ? t.carHere : t.notPaid,
+    free: t.free,
+    off: t.cancelled,
+  }[s];
+  return (
+    <Pill tone={TONE[s]} sign={s === 'paid' ? Sign.tick : s === 'late' ? Sign.clock : undefined}>
+      {say}
+    </Pill>
+  );
+}
+
+/* ---------------- Rows ---------------- */
+
+/** One thing: its picture, its words, its figure. */
+export function Cell({ pic, k, sub, v, vsub, open, late, ...rest }: { pic?: ReactNode; k: ReactNode; sub?: ReactNode; v?: ReactNode; vsub?: ReactNode; open?: () => void; late?: boolean } & Record<`data-${string}`, unknown>) {
   const inner = (
     <>
-      <span className="k">
-        <span className={open ? 'after' : undefined}>
-          {k}
-          {open && <span className="chev">{Sign.chev}</span>}
+      {pic}
+      <span className="l">
+        <b>{k}</b>
+        {sub && <i className={late ? 'late' : undefined}>{sub}</i>}
+      </span>
+      {(v !== undefined || vsub) && (
+        <span className="r">
+          {v}
+          {vsub && <i>{vsub}</i>}
         </span>
-        {sub && <small className={late ? 'late' : undefined}>{sub}</small>}
-      </span>
-      {v !== undefined && <span className="v">{v}</span>}
-      {!!share && share > 0 && <u style={{ transform: `scaleX(${Math.max(share, 0.02)})` }} />}
-    </>
-  );
-  const cls = `line ${kind}`;
-  return open ? (
-    <button className={cls} onClick={open}>
-      {inner}
-    </button>
-  ) : (
-    <div className={cls}>{inner}</div>
-  );
-}
-
-/** One fact of an operation: its name, small, and what it is — one under another in two columns. */
-export function Fact({ k, v, sub, open }: { k: ReactNode; v: ReactNode; sub?: ReactNode; open?: () => void }) {
-  const inner = (
-    <>
-      <span className="k">{k}</span>
-      <span className="v">
-        {v}
-        {sub && <small>{sub}</small>}
-      </span>
+      )}
       {open && <span className="chev">{Sign.chev}</span>}
     </>
   );
   return open ? (
-    <button className="fact" onClick={open}>
+    <button className="cell" onClick={open} {...rest}>
       {inner}
     </button>
   ) : (
-    <div className="fact">{inner}</div>
+    <div className="cell" {...rest}>
+      {inner}
+    </div>
   );
 }
 
+const WAY_PIC: Record<FeedOp['way'], PicName> = { cash: 'cash', card: 'card', transfer: 'transfer', cheque: 'cheque', you: 'you', credit: 'credit' };
+export const WaySign = ({ way }: { way: FeedOp['way'] }) => <Pic n={WAY_PIC[way]} />;
+export const wayPic = (way: FeedOp['way']) => WAY_PIC[way];
+
+/** The line under its first words: for which car, else from whom, else what for. */
+export function underOf(o: FeedOp, head: FeedHead, lang: OwnerLang, title: string): string | undefined {
+  const cat = o.cat ? head.cats[o.cat]?.[lang] : undefined;
+  const first = (...x: (string | undefined | false)[]) => x.find((s) => s && s !== title) || undefined;
+  const car = o.job && (o.job.car || o.job.plate) ? [o.job.car, o.job.plate && shortPlate(o.job.plate)].filter(Boolean).join(' · ') : undefined;
+  switch (o.kind) {
+    case 'count':
+      return o.count?.why && calm(o.count.why);
+    case 'from_you':
+    case 'to_you':
+    case 'move':
+    case 'fix':
+      return o.note ? calm(o.note) : undefined;
+    case 'salary':
+    case 'debt_paid':
+    case 'refund':
+      return first(kindWord(o, lang));
+    case 'customer':
+      return o.pre || o.paid ? kindWord(o, lang) : first(car, jobText(o), kindWord(o, lang));
+    default:
+      return first(car, o.who, cat, kindWord(o, lang));
+  }
+}
+/** What stands for an operation: the car it was for; a person or a company; else the sign of what it was. */
+export function OpPic({ o }: { o: FeedOp }) {
+  const { head } = useMoney();
+  if (o.job && (o.job.pic || o.job.model)) return <CarPic j={o.job} className="pic88" />;
+  if ((o.kind === 'salary' || sideOf(o) === 'in') && o.who) return <Avatar name={o.who} className="pic88" />;
+  return <Tile look={lookOf(o, head.cats)} className="pic88" />;
+}
+
+export const OpRow = memo(function OpRow({ o, after, dated }: { o: FeedOp; after?: boolean; dated?: boolean }) {
+  const nav = useNav<Route>();
+  const { head, lang, fresh } = useMoney();
+  const title = titleOf(o, head.cats, lang);
+  const under = underOf(o, head, lang, title);
+  const when = [dated && o.d !== head.today ? shortHead(o.d, lang, head.today) : undefined, o.t].filter(Boolean).join(', ');
+  return (
+    <button className="cell op" onClick={() => nav.open({ p: 'op', k: o.k })} data-op={o.k}>
+      <OpPic o={o} />
+      <span className="l">
+        <span className="row">
+          <b>
+            {fresh.has(o.k) && <u className="dot" aria-hidden />}
+            {title}
+          </b>
+          {o.count ? <Sum f={o.count.actual} tone="quiet" /> : <OpSum o={o} box={after} />}
+        </span>
+        <span className="row low">
+          <span className="l">
+            {o.job?.car && o.job.plate && under?.startsWith(o.job.car) ? (
+              <i className="car">
+                <span>{o.job.car}</span>
+                <span>{shortPlate(o.job.plate)}</span>
+              </i>
+            ) : (
+              under && <i className="u">{under}</i>
+            )}
+            {o.count ? (
+              <i className={o.count.diff ? 'when late' : 'when ok'}>
+                {!o.count.diff && Sign.tick}
+                {countWord(o.count, lang)}
+              </i>
+            ) : (
+              <i className="when">
+                {/* (nothing was paid: said in a word — a clock beside a time says nothing) */}
+                {o.way === 'credit' ? <span>{wayWord(o, lang)},</span> : <WaySign way={o.way} />}
+                {when}
+                {o.way !== 'credit' && <span className="sr">{wayWord(o, lang)}</span>}
+              </i>
+            )}
+            {o.was && (
+              <i className="when was">
+                <Pic n="pencil" />
+                {wasText({ was: o.was, dir: o.dir }, lang, head.today)}
+              </i>
+            )}
+          </span>
+          {after && o.after !== undefined && !o.count ? <i className="after">= {sum(o.after)}</i> : o.count ? <i className="after">{when}</i> : o.pics ? <PaperThumb id={o.pics[0]} n={o.pics.length} /> : null}
+        </span>
+      </span>
+    </button>
+  );
+});
+/** A paper's small picture, asked for when it comes near the screen (a month has a hundred of them). */
+function useThumb(id: string) {
+  const { fileKey } = useMoney();
+  const [src, setSrc] = useState(() => photoNow(id, 'thumb'));
+  const ref = useRef<HTMLSpanElement>(null);
+  const near = useNear(ref, !!src);
+  const [later, setLater] = useState(false);
+  const again = useAgain(later);
+  useEffect(() => {
+    if (!near || src) return;
+    let alive = true;
+    photo(fileKey, id, 'thumb').then((u) => alive && setSrc(u), (e) => alive && !(e instanceof NoFile) && setLater(true));
+    return () => {
+      alive = false;
+    };
+  }, [near, src, id, fileKey, again]);
+  return { src, ref };
+}
+/** The paper itself, small: there is one, and it opens with the operation. */
+function PaperThumb({ id, n }: { id: string; n: number }) {
+  const { src, ref } = useThumb(id);
+  return (
+    <span className="paperlet" ref={ref} data-many={n > 1 || undefined}>
+      {src ? <img src={src} alt="" draggable={false} /> : <Pic n="receipt" />}
+    </span>
+  );
+}
+/** The same among the month's papers. */
+export function PaperPic({ id }: { id: string }) {
+  const { src, ref } = useThumb(id);
+  return (
+    <span className="pagepic" ref={ref}>
+      {src ? <img src={src} alt="" draggable={false} /> : <Pic n="receipt" />}
+    </span>
+  );
+}
+/** «Yesterday», «Mon 21», «17 Nov»: a day in little room. */
+export const shortHead = (d: string, lang: OwnerLang, today: string) => {
+  const n = daysBetween(d, today);
+  if (n < 2) return dayHead(d, lang, today);
+  if (n < 7) return `${weekday(d, lang)} ${Number(d.slice(8))}`;
+  return shortDay(d, lang, today);
+};
+export const weekday = (d: string, lang: OwnerLang) => new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : 'en-GB', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${d}T12:00:00Z`));
+export const wasText = ({ was, dir }: { was: NonNullable<FeedOp['was']>; dir: FeedOp['dir'] }, lang: OwnerLang, today: string) =>
+  fill(wordsOf(lang).was, { what: [was.f !== undefined && sum(was.f), was.diff !== undefined && countWord({ diff: was.diff }, lang).toLowerCase(), was.way && wayWord({ way: was.way, dir }, lang), was.d && dayText(was.d, lang, today)].filter(Boolean).join(', ') });
+
+/** The operations by their days; a long list comes as it is scrolled. `link` — a day opens; `sums` — what it brought beside its name. */
+export function Days({ ops, after, link, sums, month }: { ops: readonly FeedOp[]; after?: boolean; link?: boolean; sums?: boolean; month?: (m: string) => ReactNode }) {
+  const { head, lang } = useMoney();
+  const nav = useNav<Route>();
+  const days = useMemo(() => daysOf(ops), [ops]);
+  const [n, more] = useMore(days);
+  return (
+    <>
+      {days.slice(0, n).map((d, i) => (
+        <section key={d.d}>
+          {month && i > 0 && days[i - 1].d.slice(0, 7) !== d.d.slice(0, 7) && month(d.d.slice(0, 7))}
+          <Head open={link ? () => nav.open({ p: 'day', d: d.d }) : undefined} right={sums && <DaySums ops={d.ops} />} data-day={d.d}>
+            {dayHead(d.d, lang, head.today)}
+          </Head>
+          <Card className="rows">
+            {d.ops.map((o) => (
+              <OpRow key={o.k} o={o} after={after} />
+            ))}
+          </Card>
+        </section>
+      ))}
+      {n < days.length && <div ref={more} className="more" aria-hidden />}
+    </>
+  );
+}
+/** What a day brought, beside its name. */
+function DaySums({ ops }: { ops: readonly FeedOp[] }) {
+  const i = total(ops.filter(cameIn));
+  const o = total(ops.filter(wentOut));
+  return (
+    <span className="sums">
+      {i > 0 && <Sum f={i} sign="+" tone="in" />} {o > 0 && <Sum f={o} sign="−" />}
+    </span>
+  );
+}
+/** How many days are shown: about thirty operations at first, more before the end comes on the screen. */
+function useMore(days: readonly Day[]): [number, (el: HTMLElement | null) => void] {
+  const upTo = (ops: number, from = 0) => {
+    let i = from;
+    for (let left = ops; i < days.length && left > 0; i++) left -= days[i].ops.length;
+    return i;
+  };
+  const [n, setN] = useState(() => upTo(30));
+  const next = useRef(() => {});
+  next.current = () => setN((x) => upTo(50, x));
+  return [Math.max(n, Math.min(1, days.length)), useEnd(() => next.current())];
+}
+/** Its end comes near the screen: `on` is called. */
+export function useEnd(on: () => void): (el: HTMLElement | null) => void {
+  const box = useRef<IntersectionObserver | null>(null);
+  const cb = useRef(on);
+  cb.current = on;
+  return (el) => {
+    box.current?.disconnect();
+    if (!el) return;
+    box.current = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && cb.current(), { root: el.closest('.scroll'), rootMargin: '1200px' });
+    box.current.observe(el);
+  };
+}
+
+/** An invoice in a list: the car, whose it is, how it stands. */
+export const BillRow = memo(function BillRow({ i, who = true }: { i: FeedInvoice; who?: boolean }) {
+  const nav = useNav<Route>();
+  const { head, lang, t } = useMoney();
+  const car = (
+    <span className="car">
+      <span>{i.car ?? t.noName}</span>
+      {i.plate && <span>{shortPlate(i.plate)}</span>}
+    </span>
+  );
+  return (
+    <button className="cell bill" onClick={() => nav.open({ p: 'invoice', id: i.id })} data-bill={i.j} data-off={i.st === 'off' || undefined}>
+      <CarPic j={i} className="pic88">
+        <span className="no">{i.j}</span>
+      </CarPic>
+      <span className="l">
+        <b>{who ? (i.who ?? t.noName) : car}</b>
+        <span className="row">
+          <i>{who ? car : i.n}</i>
+          <i className="d">{shortHead(i.d, lang, head.today)}</i>
+        </span>
+        <span className="row">
+          <StandPill i={i} />
+          <Sum f={i.f} />
+        </span>
+      </span>
+    </button>
+  );
+});
+const ORDER: Stand[] = ['late', 'due', 'open', 'part', 'paid', 'free', 'off'];
+const MANY_STROKES = 36;
+/** How the invoices of a list stand, one stroke each: red late, orange to pay — taller —, green paid. */
+export function Strokes({ list, today }: { list: readonly FeedInvoice[]; today: string }) {
+  const { t } = useMoney();
+  const s = invoiceSums(list);
+  const say = [`${t.paid} ${s.paid}`, `${t.unpaid} ${s.unpaid}`, s.free && `${t.free} ${s.free}`].filter(Boolean).join(', ');
+  // (a busy month, all the months: a stroke for each would run out of the card — one bar, by how many)
+  if (s.n > MANY_STROKES) {
+    const n = new Map<string, number>();
+    for (const i of list) if (i.st !== 'off') n.set(TONE[standOf(i, today)], (n.get(TONE[standOf(i, today)]) ?? 0) + 1);
+    return (
+      <span className="split" role="img" aria-label={say}>
+        {['late', 'wait', 'ok', 'quiet'].flatMap((k) => (n.has(k) ? [<i key={k} data-tone={k} style={{ flexGrow: n.get(k) }} />] : []))}
+      </span>
+    );
+  }
+  return (
+    <span className="strokes" role="img" aria-label={say}>
+      {list
+        .filter((i) => i.st !== 'off')
+        .sort((a, b) => ORDER.indexOf(standOf(a, today)) - ORDER.indexOf(standOf(b, today)))
+        .map((i) => (
+          <i key={i.id} data-tone={TONE[standOf(i, today)]} style={i.st === 'part' ? ({ '--paid': `${Math.round((100 * i.paid) / i.f)}%` } as CSSProperties) : undefined} />
+        ))}
+    </span>
+  );
+}
+
+export const nOps = (n: number, t: Text, lang: OwnerLang) => count(t.ops, n, lang);
+export const monthName = (m: string, lang: OwnerLang, today: string) => monthShort(m, lang, today);
+/** The same after other words: «Чеки, декабрь». */
+export const monthIn = (m: string, lang: OwnerLang, today: string) => (lang === 'ru' ? monthName(m, lang, today).toLowerCase() : monthName(m, lang, today));
+
+export function Chip({ on, sign, children, onClick, ...rest }: { on?: boolean; sign?: ReactNode; children?: ReactNode; onClick: () => void } & Record<`data-${string}`, unknown>) {
+  return (
+    <button className="chip" data-on={on || undefined} aria-pressed={!!on} onClick={onClick} {...rest}>
+      <span>
+        {sign}
+        {children}
+      </span>
+    </button>
+  );
+}
 export function Seg<T extends string>({ value, list, onPick }: { value: T; list: { v: T; name: string }[]; onPick: (v: T) => void }) {
   return (
     <div className="seg" role="tablist" style={{ '--n': list.length } as CSSProperties}>
@@ -241,188 +605,13 @@ export function Seg<T extends string>({ value, list, onPick }: { value: T; list:
     </div>
   );
 }
-
-/* ---------------- One operation in a list ---------------- */
-
-/** «Toyota Camry · Dubai A 11111»: a plate is not torn in two. */
-/** The car and its plate: in one line, or one under another. */
-export const Car = ({ j }: { j: { car?: string; plate?: string } }) =>
-  j.car && j.plate ? (
-    <span className="car">
-      <span>
-        <span>{j.car} </span>
-        <span>{j.plate}</span>
-      </span>
-    </span>
-  ) : (
-    <>{j.car ?? j.plate}</>
-  );
-export const carName = (j?: { car?: string; plate?: string }) => [j?.car, j?.plate?.replace(/ /g, '\u00a0')].filter(Boolean).join(' · ');
-
-/** The line under its first words: for which car, else from whom, else what for. `car` — may be cut, the plate after it never. */
-export function underOf(o: FeedOp, head: FeedHead, lang: OwnerLang, title: string): { text?: string; plate?: string } {
-  const cat = o.cat ? head.cats[o.cat]?.[lang] : undefined;
-  const pick = (...x: (string | undefined | false)[]) => x.find((s) => s && s !== title) || undefined;
-  const car = o.job?.car || o.job?.plate ? { text: o.job.car, plate: o.job.plate } : undefined;
-  switch (o.kind) {
-    case 'count':
-      return { text: o.count?.why && calm(o.count.why) };
-    case 'from_you':
-    case 'to_you':
-    case 'move':
-    case 'fix':
-      return { text: o.note ? calm(o.note) : undefined };
-    case 'salary':
-    case 'debt_paid':
-      return { text: pick(kindWord(o, lang)) };
-    case 'refund':
-      return { text: car?.plate ? pick(kindWord(o, lang)) : pick([kindWord(o, lang), car?.text].filter(Boolean).join(' · ')), plate: car?.plate };
-    case 'customer':
-      // (its kind and the plate: with the car's name too it would not fit)
-      if (o.pre || o.paid) return { text: car?.plate ? kindWord(o, lang) : [kindWord(o, lang), car?.text].filter(Boolean).join(' · '), plate: car?.plate };
-      return car ?? { text: pick(jobText(o), kindWord(o, lang)) };
-    default:
-      return car ?? { text: pick(o.who, cat, kindWord(o, lang)) };
-  }
-}
-
-export const OpRow = memo(function OpRow({ o, after }: { o: FeedOp; after?: boolean }) {
-  const nav = useNav<Route>();
-  const { head, lang, fresh } = useMoney();
-  const title = titleOf(o, head.cats, lang);
-  const under = underOf(o, head, lang, title);
-  const w = wordsOf(lang);
-  return (
-    <button className="op" onClick={() => nav.open({ p: 'op', k: o.k })} data-op={o.k}>
-      <span className="l">
-        <b>
-          {fresh.has(o.k) && <i className="dot" aria-hidden />}
-          {title}
-        </b>
-        {(under.text || under.plate) && (
-          <i className="u">
-            {under.text && <span>{under.text}</span>}
-            {under.plate && (
-              <span className="p">
-                {under.text && <span className="d">{' · '}</span>}
-                {under.plate}
-              </span>
-            )}
-          </i>
-        )}
-        {o.was && (
-          <i>
-            {w.corrected} · {w.was.replace('{what}', wasText({ was: o.was, dir: o.dir }, lang, head.today))}
-          </i>
-        )}
-      </span>
-      <span className="r">
-        {o.count ? (
-          <>
-            <Sum f={o.count.actual} tone="quiet" />
-            <i className={o.count.diff ? 'late' : undefined}>{countWord(o.count, lang)}</i>
-          </>
-        ) : (
-          <>
-            <OpSum o={o} box={after} />
-            <i>
-              {after && o.after !== undefined ? (
-                sum(o.after)
-              ) : (
-                <>
-                  {wayShort(o, lang)}
-                  {o.t && (
-                    <span className="t">
-                      <span className="d">{' · '}</span>
-                      {o.t}
-                    </span>
-                  )}
-                </>
-              )}
-            </i>
-          </>
-        )}
-      </span>
-    </button>
-  );
-});
-/** «Cash», «Card», «Transfer»; by his own hands — «By you», «To you». */
-export const wayShort = (o: FeedOp, lang: OwnerLang) =>
-  o.way === 'you' ? (lang === 'ru' ? (o.dir === 'in' ? 'Вам' : 'Вы') : o.dir === 'in' ? 'To you' : 'By you') : o.way === 'transfer' ? (lang === 'ru' ? 'Перевод' : 'Transfer') : wayWord(o, lang);
-export const wasText = ({ was, dir }: { was: NonNullable<FeedOp['was']>; dir: FeedOp['dir'] }, lang: OwnerLang, today: string) =>
-  [was.f !== undefined && sum(was.f), was.diff !== undefined && countWord({ diff: was.diff }, lang).toLowerCase(), was.way && wayWord({ way: was.way, dir }, lang), was.d && dayText(was.d, lang, today)].filter(Boolean).join(' · ');
-
-/** The operations by their days; a long list comes as it is scrolled. `months` — each month under its name, with its sums. */
-export function Days({ ops, after, link, month, sums }: { ops: readonly FeedOp[]; after?: boolean; link?: boolean; month?: (m: string) => ReactNode; sums?: boolean }) {
-  const { head, lang, t } = useMoney();
-  const nav = useNav<Route>();
-  const days = useMemo(() => daysOf(ops), [ops]);
-  const [n, more] = useMore(days);
-  return (
-    <>
-      {days.slice(0, n).map((d, i) => (
-        <section key={d.d}>
-          {month && i > 0 && days[i - 1].d.slice(0, 7) !== d.d.slice(0, 7) && month(d.d.slice(0, 7))}
-          {link ? (
-            <button className="day" onClick={() => nav.open({ p: 'day', d: d.d })}>
-              <span className="after">
-                {dayHead(d.d, lang, head.today)}
-                <span className="chev">{Sign.chev}</span>
-              </span>
-              {after && <em>{t.after}</em>}
-              {sums && <DaySums ops={d.ops} />}
-            </button>
-          ) : (
-            <div className="day">
-              <span>{dayHead(d.d, lang, head.today)}</span>
-              {after && <em>{t.after}</em>}
-            </div>
-          )}
-          <div className="group">
-            {d.ops.map((o) => (
-              <OpRow key={o.k} o={o} after={after} />
-            ))}
-          </div>
-        </section>
-      ))}
-      {n < days.length && <div ref={more} className="more" aria-hidden />}
-    </>
-  );
-}
-/** What a day brought, beside its name. */
-function DaySums({ ops }: { ops: readonly FeedOp[] }) {
-  const i = total(ops.filter(cameIn));
-  const o = total(ops.filter(wentOut));
-  return (
-    <em>
-      {i > 0 && <span className="in">+{sum(i)}</span>} {o > 0 && <span className="out">−{sum(o)}</span>}
-    </em>
-  );
-}
-/** How many days are shown: about forty operations at first, more before the end comes on the screen. */
-function useMore(days: readonly Day[]): [number, (el: HTMLElement | null) => void] {
-  const upTo = (ops: number, from = 0) => {
-    let i = from;
-    for (let left = ops; i < days.length && left > 0; i++) left -= days[i].ops.length;
-    return i;
-  };
-  const [n, setN] = useState(() => upTo(40));
-  const box = useRef<IntersectionObserver | null>(null);
-  const next = useRef(() => {});
-  next.current = () => setN((x) => upTo(60, x));
-  return [
-    Math.max(n, Math.min(1, days.length)),
-    (el) => {
-      box.current?.disconnect();
-      if (!el) return;
-      box.current = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && next.current(), { root: el.closest('.scroll'), rootMargin: '1200px' });
-      box.current.observe(el);
-    },
-  ];
-}
-
-export const nOps = (n: number, t: Text, lang: OwnerLang) => count(t.ops, n, lang);
-export const monthName = (m: string, lang: OwnerLang, today: string) => monthShort(m, lang, today);
+export const Nothing = ({ sign, children, more }: { sign: ReactNode; children: ReactNode; more?: ReactNode }) => (
+  <div className="none">
+    <span className="tile big">{sign}</span>
+    <b>{children}</b>
+    {more}
+  </div>
+);
 
 /* ---------------- A choice from below ---------------- */
 
@@ -430,6 +619,8 @@ export interface Choice {
   v: string;
   name: string;
   on?: boolean;
+  pic?: ReactNode;
+  say?: ReactNode;
 }
 export function Choose({ title, list, onPick, onClose }: { title: string; list: Choice[]; onPick: (v: string) => void; onClose: () => void }) {
   const { t } = useMoney();
@@ -478,9 +669,17 @@ export function Choose({ title, list, onPick, onClose }: { title: string; list: 
         <p className="t">{title}</p>
         <div className="items" role="radiogroup">
           {list.map((c) => (
-            <button key={c.v} className="line" role="radio" aria-checked={!!c.on} onClick={() => close(() => onPick(c.v))}>
-              <span className="k">{c.name}</span>
-              {c.on && <span className="v">{Sign.check}</span>}
+            <button key={c.v} className="cell" role="radio" aria-checked={!!c.on} onClick={() => close(() => onPick(c.v))}>
+              {c.pic}
+              <span className="l">
+                <b>{c.name}</b>
+              </span>
+              {(c.say || c.on) && (
+                <span className="r">
+                  {c.say}
+                  {c.on && <span className="on">{Sign.check}</span>}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -493,9 +692,12 @@ export function Choose({ title, list, onPick, onClose }: { title: string; list: 
 /* ---------------- Photos ---------------- */
 
 /** A photo of a paper: the middle size, the small one under it while it comes; not there yet — nothing is said, it comes later. */
-export function Photo({ id, size = 'card', className }: { id: string; size?: 'thumb' | 'card' | 'blob'; className?: string }) {
+export function Photo({ id, size = 'card', className }: { id: string; size?: Size; className?: string }) {
   const { fileKey } = useMoney();
-  const [got, setGot] = useState<{ id: string; u: string }>();
+  const [got, setGot] = useState<{ id: string; u: string } | undefined>(() => {
+    const u = photoNow(id, size) ?? photoNow(id, 'card') ?? photoNow(id, 'thumb');
+    return u ? { id, u } : undefined;
+  });
   const src = got?.id === id ? got.u : undefined;
   const top = useOnTop();
   useEffect(() => {
@@ -518,4 +720,48 @@ export function Photo({ id, size = 'card', className }: { id: string; size?: 'th
     // (asked again when he is back on the screen: it may have come meanwhile)
   }, [fileKey, id, size, top]);
   return src ? <img src={src} alt="" className={className} draggable={false} /> : <span className={className} data-wait />;
+}
+
+/* ---------------- Sums that open ---------------- */
+
+export const SIDE_NAME: Record<Exclude<Side, 'rest'>, 'in' | 'out' | 'fromYou' | 'toYou' | 'credit'> = { in: 'in', out: 'out', fromYou: 'fromYou', toYou: 'toYou', credit: 'credit' };
+export const SIDES = ['in', 'out', 'fromYou', 'toYou', 'credit'] as const;
+export const signOf = (side?: Side) => (side === 'in' ? '+' : side === 'out' ? '−' : '') as '+' | '−' | '';
+export const toneOf = (side?: Side) => (side === 'in' ? ('in' as const) : undefined);
+/** A sum of one kind: green and +, black and −, grey with no sign. */
+export const SideSum = ({ f, side }: { f: number; side?: Side }) => <Sum f={f} sign={signOf(side)} tone={toneOf(side) ?? (side === 'out' || !side ? undefined : 'quiet')} />;
+const SIDE_PIC: Record<(typeof SIDES)[number], PicName> = { in: 'in', out: 'out', fromYou: 'you', toYou: 'you', credit: 'credit' };
+
+/** What a sum opens: its operations. */
+export function useOpen() {
+  const nav = useNav<Route>();
+  return (title: string, p: Picked, cap?: string) => () => nav.open({ p: 'slice', title, cap, pick: p });
+}
+/** The sums of a mixed list, each a tile with its operations behind it. */
+export function SideTiles({ ops, p, title }: { ops: readonly FeedOp[]; p: Picked; title: string }) {
+  const { t } = useMoney();
+  const open = useOpen();
+  const rows = SIDES.map((side) => ({ side, list: ops.filter((o) => sideOf(o) === side) })).filter((s) => s.list.length);
+  if (!rows.length) return null;
+  return (
+    <div className="two" data-sides={rows.length}>
+      {rows.map(({ side, list }) => (
+        <Card key={side} className="owe" open={rows.length > 1 || list.length < ops.length ? open(title, { ...p, side }, t[SIDE_NAME[side]]) : undefined} data-side={side}>
+          <span className="cap">
+            <Pic n={SIDE_PIC[side]} />
+            {t[SIDE_NAME[side]]}
+          </span>
+          <SideSum f={total(list)} side={side} />
+        </Card>
+      ))}
+    </div>
+  );
+}
+/** «today», «yesterday», «17 December». */
+export const dayWord = (d: string, lang: OwnerLang, today: string) => (daysBetween(d, today) < 2 ? dayHead(d, lang, today).toLowerCase() : dayText(d, lang, today));
+export function whenText(ms: number, lang: OwnerLang, today: string, todayWord: string) {
+  const at = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms));
+  const g = (k: string) => at.find((p) => p.type === k)?.value ?? '';
+  const d = `${g('year')}-${g('month')}-${g('day')}`;
+  return `${d === today ? todayWord : dayText(d, lang, today)} ${g('hour')}:${g('minute')}`;
 }
