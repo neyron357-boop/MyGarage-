@@ -3,6 +3,7 @@ import { IconCamera, IconGauge, IconPhoto } from '@tabler/icons-react';
 import { PaperFace } from './CarCover';
 import { useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
+import { db } from '../../db/db';
 import { formatDate } from '../../domain/dates';
 import { fitsPrevious, formatKm, parseKm } from '../../domain/odometer';
 import type { Order } from '../../domain/types';
@@ -87,6 +88,8 @@ export function OdometerChip({ order, open }: { order: JobFor; open: boolean }) 
   const pick = usePhotoPick((files) => files[0] && take(files));
   const km = order.mileageKm;
   const offered = order.mileageOffered;
+  // Written there by the scanner (v1.115) — said, as every figure the app set itself; typed over — not.
+  const scanned = useScreenLiveQuery(async () => (await db.scanLinks.where('orderId').equals(order.id).toArray()).some((l) => l.mileageTaken !== undefined && l.mileageTaken === km), [order.id, km]);
   // A closed job shows the mileage it has — not an empty chip asking for one.
   if (!open && km === undefined && !photo?.id) return null;
   const label = km !== undefined ? `${formatKm(km)} ${t('unit.km')}` : offered?.length ? `${formatKm(offered[0])}?` : t('odo.chip');
@@ -120,7 +123,7 @@ export function OdometerChip({ order, open }: { order: JobFor; open: boolean }) 
             )
           }
           label={t('odo.title')}
-          value={km !== undefined || offered?.length ? label : t(phone ? 'job.paperTake' : 'job.paperAdd')}
+          value={km !== undefined && scanned ? `${label} · ${t('scan.fromScanner')}` : km !== undefined || offered?.length ? label : t(phone ? 'job.paperTake' : 'job.paperAdd')}
         />
       </button>
       {pick.inputs}

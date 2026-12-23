@@ -15,6 +15,9 @@ describe('our own words to a shop', () => {
   it('an order and a price question are told apart, with the job’s number', () => {
     expect(shopWord(`*Kia Rio*\n\n${orderHead(512, 'deliver')}\n1. BELT`)).toEqual({ kind: 'order', number: 512 });
     expect(shopWord(orderHead(512, 'pickup'))).toEqual({ kind: 'order', number: 512, pickup: true });
+    // an order of before v1.115 asked how many days to return it — a bare «7 days» answers that one only
+    expect(shopWord(`${orderHead(512, 'pickup')}\n1. BELT\n${RETURN_ASK}`)).toEqual({ kind: 'order', number: 512, pickup: true, asked: true });
+    expect(shopWord(`${orderHead(512, 'deliver')}\n1. BELT\n${RETURN_ASK_USED}`)).toEqual({ kind: 'order', number: 512, asked: true });
     expect(shopWord(stillHead(7))).toEqual({ kind: 'still', number: 7 });
     for (const t of [undefined, '', orderHead(undefined, 'deliver'), '*Kia Rio*\n1. BELT\nPRICE ONLY — not an order yet.', 'order 512']) expect(shopWord(t)).toBeUndefined();
   });

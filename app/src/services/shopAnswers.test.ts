@@ -77,6 +77,8 @@ let n = 0;
 const at0 = () => Date.now() + 2000;
 const us = (text: string, t: number): WaMessage => ({ id: `true_${CHAT}_U${++n}`, chat: CHAT, t, me: true, type: 'chat', text, ack: 3 }) as WaMessage;
 const he = (text: string, t: number, quote?: WaMessage): WaMessage => ({ id: `false_${CHAT}_H${++n}`, chat: CHAT, t, me: false, type: 'chat', text, ack: 0, ...(quote ? { quote: { id: quote.id, text: quote.text ?? '' } } : {}) }) as WaMessage;
+/** The order as it was sent before v1.115 — with its question of the return. */
+const askedOfOld = (text: string) => text.replace('Thank you!', 'If a part does not fit, how many days to return it?\nThank you!');
 const read = async (...m: WaMessage[]) => {
   msgs = m;
   await loadChats(true);
@@ -89,11 +91,12 @@ const history = async (id: string) => {
 };
 
 describe('the order and its answer', () => {
-  it('says ORDER and the number, «+ VAT», the total with VAT, both questions', async () => {
+  it('says ORDER and the number, «+ VAT», the total with VAT — and asks nothing (v1.115, №131)', async () => {
     const j = await job();
     const text = await buyBoth(j);
     expect(text).toContain(`ORDER ${j.o.number} — please send:\n1. WATER PUMP — 210.00 AED + VAT\n2. THERMOSTAT × 2 — 60.00 AED + VAT each\nTotal with VAT: 346.50 AED\n`);
-    expect(text).toContain('When will it be here?\nIf a part does not fit, how many days to return it?');
+    expect(text).not.toContain('?');
+    expect(text).toContain('Please deliver to the garage.\nThank you!');
   });
 
   it('a shop that sells this part without VAT: said on the line, not counted', async () => {
@@ -163,13 +166,23 @@ describe('the order and its answer', () => {
     expect([l.returnBy, l.expectedAt, l.shopSaid]).toEqual([undefined, undefined, undefined]);
   });
 
-  it('collected by us: a bare «7 days» is the return; «1 hour» was not asked', async () => {
+  it('collected by us: «7 days return» is the return, a bare «7 days» only when the order asked (before v1.115); «1 hour» was not asked', async () => {
     const j = await job();
     const text = await buyBoth(j, 'pickup');
     expect(text).toContain(`ORDER ${j.o.number} — please prepare:`);
     const t = at0();
     await read(us(text, t), he('7 days', t + 60_000), he('1 hour', t + 90_000));
-    expect((await line(j.pump)).returnBy).toBeTruthy();
+    expect((await line(j.pump)).returnBy).toBeUndefined();
+    await read(us(text, t), he('5 days return', t + 120_000));
+    expect((await line(j.pump)).returnBy).toBe(shiftDay(dubaiDate((await line(j.pump)).orderedAt!), 5));
+  });
+
+  it('an order of before v1.115 asked how many days: a bare «7 days» answers it', async () => {
+    const j = await job();
+    const asked = askedOfOld(await buyBoth(j, 'pickup'));
+    const t = at0();
+    await read(us(asked, t), he('7 days', t + 60_000), he('1 hour', t + 90_000));
+    expect((await line(j.pump)).returnBy).toBe(shiftDay(dubaiDate((await line(j.pump)).orderedAt!), 7));
     expect((await line(j.pump)).shopSaid?.when).toBeUndefined();
   });
 });
@@ -613,7 +626,7 @@ describe('whose answer it is', () => {
 
   it('collected by us: «2 days» later in the talk is not the days of return', async () => {
     const j = await job();
-    const text = await buyBoth(j, 'pickup');
+    const text = askedOfOld(await buyBoth(j, 'pickup'));
     const t = at0();
     await read(us(text, t), he('not ready', t + 1000), us('when?', t + 2000), he('2 days', t + 3000));
     expect((await line(j.pump)).returnBy).toBeUndefined();

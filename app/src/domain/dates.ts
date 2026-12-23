@@ -86,6 +86,12 @@ export function formatDateTime(iso?: string): string {
   return `${p.day}/${p.month}/${p.year} ${hour}:${p.minute}`;
 }
 
+/** The very moment, to the second, Dubai — «11/11/2026 · 19:45:19»: when something was written down. */
+export function formatMoment(iso: string): string {
+  const time = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
+  return `${formatDate(iso)} · ${time}`;
+}
+
 export function addDays(iso: string, days: number): string {
   return new Date(new Date(iso).getTime() + days * 86400000).toISOString();
 }

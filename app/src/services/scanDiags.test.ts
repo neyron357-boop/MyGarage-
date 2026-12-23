@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import type { ScanDiag } from '../domain/types';
+import { setJobMileage } from './mileage';
 import { checkIn } from './orders';
 import { jobDiags, linkDiag, loadDiag, loadDiags, loadScanner, saveScannerPrefs, scanDiagPdf, settleScanDiags, undoLink } from './scanDiags';
 import { ensureSeed } from './seed';
@@ -75,7 +76,7 @@ describe('v1.102: scanner diagnostics', () => {
     expect(rows.find((r) => r.d.id === fresh.id)?.job?.id).toBe(order.id);
   });
 
-  it('a link by hand, undone; mileage only when asked and the unit is known', async () => {
+  it('a link by hand, undone; the mileage in a known unit', async () => {
     const order = await checkIn({ plate: { emirate: 'DXB', code: 'K', number: '22345' }, make: 'Nissan', model: 'Altima', name: 'Scan Test', phone: '050 111 2244', docLanguage: 'en', complaint: '', arrivedNow: true, vin: VIN });
     await saveScannerPrefs({ autoMileage: true, unit: 'km' });
     const d = diag();
@@ -84,9 +85,117 @@ describe('v1.102: scanner diagnostics', () => {
     expect((await db.orders.get(order.id))?.mileageKm).toBe(120500);
     const was = await linkDiag(d.id, { vehicleId: order.vehicleId });
     expect((await loadDiag(d.id))?.row.link?.orderId).toBeUndefined();
+    // (v1.115) the mileage it wrote leaves with it — and comes back with «Отменить»
+    expect((await db.orders.get(order.id))?.mileageKm).toBeUndefined();
     await undoLink(d.id, was);
     expect((await db.scanLinks.get(d.id))?.orderId).toBe(order.id);
+    expect((await db.orders.get(order.id))?.mileageKm).toBe(120500);
     expect(await loadDiag('sd_none')).toBeNull();
+  });
+
+  // v1.115 (the owner's note №133): «не спрашивать, а сразу добавить»
+  it('the mileage goes to the job by itself: linked by the app or by hand, once; the job’s own is never touched', async () => {
+    const car = { make: 'Nissan', model: 'Altima', name: 'Scan Test', phone: '050 111 2266', docLanguage: 'en' as const, complaint: '', arrivedNow: true };
+    const order = await checkIn({ plate: { emirate: 'DXB', code: 'K', number: '42345' }, ...car, vin: VIN });
+    await saveScannerPrefs({ unit: 'km' }); // nothing said of the switch: it writes
+    const km = async (id: string) => (await db.orders.get(id))?.mileageKm;
+    const [a, b, c] = [diag({ startedAt: new Date(now.getTime() - 7_200_000).toISOString() }), diag({ vehicle: { make: 'NISSAN', model: 'ALTIMA', mileage: '120512' } }), diag({ vehicle: { make: 'NISSAN', model: 'ALTIMA', mileage: '119000' } })];
+    await db.scanDiags.bulkPut([b, a]);
+    await settleScanDiags();
+    expect(await km(order.id)).toBe(120512); // the later scan of the visit, higher
+    await db.scanDiags.put(c);
+    await settleScanDiags();
+    expect(await km(order.id)).toBe(120512); // never lowered
+    // A session put on another job by hand: its mileage goes off this one (back to the earlier scan's) and onto that one.
+    const other = await checkIn({ plate: { emirate: 'DXB', code: 'K', number: '52345' }, ...car, phone: '050 111 2277' });
+    const was = await linkDiag(b.id, { orderId: other.id });
+    expect([await km(order.id), await km(other.id)]).toEqual([120500, 120512]);
+    await undoLink(b.id, was);
+    expect([await km(order.id), await km(other.id)]).toEqual([120512, undefined]);
+    // The job's own mileage stays — looked at once, not written later when it is taken off.
+    const typed = await checkIn({ plate: { emirate: 'DXB', code: 'K', number: '62345' }, ...car, phone: '050 111 2288' });
+    await setJobMileage(typed.id, 120000);
+    await linkDiag(c.id, { orderId: typed.id });
+    expect(await km(typed.id)).toBe(120000);
+    expect(await db.scanLinks.get(c.id)).toMatchObject({ orderId: typed.id, mileageKept: true });
+    await setJobMileage(typed.id, undefined);
+    await settleScanDiags();
+    expect(await km(typed.id)).toBeUndefined();
+  });
+
+  const visit = (over: Partial<Parameters<typeof checkIn>[0]> = {}) => checkIn({ plate: { emirate: 'DXB', code: 'K', number: '12345' }, make: 'Nissan', model: 'Altima', name: 'Scan Test', phone: '050 111 2233', docLanguage: 'en', complaint: '', arrivedNow: true, vin: VIN, ...over });
+  const kmOf = async (id: string) => (await db.orders.get(id))!.mileageKm;
+  const ago = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
+
+  it('an old scan put on today’s job for its parts leaves the mileage at its own visit, and does not say it of today', async () => {
+    await saveScannerPrefs({ unit: 'km' });
+    const a = await visit();
+    await db.orders.update(a.id, { arrivedAt: ago(20), createdAt: ago(20) });
+    const old = diag({ id: 'sd_old', vehicle: { make: 'NISSAN', model: 'ALTIMA', mileage: '118000' }, startedAt: ago(20), firstReceivedAt: ago(20), receivedAt: ago(20) });
+    await db.scanDiags.put(old);
+    await settleScanDiags();
+    expect(await kmOf(a.id)).toBe(118_000);
+    await db.orders.update(a.id, { stage: 'closed', closedAt: ago(18) });
+    const b = await visit({ vehicleId: a.vehicleId });
+    const was = await linkDiag('sd_old', { orderId: b.id });
+    await settleScanDiags();
+    expect([await kmOf(a.id), await kmOf(b.id)]).toEqual([118_000, undefined]);
+    await undoLink('sd_old', was);
+    expect([await kmOf(a.id), await kmOf(b.id), (await db.scanLinks.get('sd_old'))!.orderId]).toEqual([118_000, undefined, a.id]);
+  });
+
+  it('the same job picked again, several scans of one job: what is left is what its scans still say', async () => {
+    await saveScannerPrefs({ unit: 'km' });
+    const a = await visit();
+    const b = await visit({ vehicleId: a.vehicleId });
+    const scan = async (id: string, km: string) => {
+      await db.scanDiags.put(diag({ id, vehicle: { make: 'NISSAN', model: 'ALTIMA', mileage: km } }));
+      await linkDiag(id, { orderId: a.id });
+    };
+    await scan('sd_1', '120500');
+    await linkDiag('sd_1', { orderId: a.id });
+    await linkDiag('sd_1', { orderId: b.id });
+    expect([await kmOf(a.id), await kmOf(b.id)]).toEqual([undefined, 120_500]);
+    await linkDiag('sd_1', { orderId: a.id });
+    // A higher one takes over; the lower gone, then the higher: nothing of either is left.
+    await scan('sd_2', '120512');
+    expect(await kmOf(a.id)).toBe(120_512);
+    await linkDiag('sd_1', {});
+    expect(await kmOf(a.id)).toBe(120_512);
+    await linkDiag('sd_2', {});
+    expect(await kmOf(a.id)).toBeUndefined();
+    // Two of one mileage (before and after the repair): one gone — the other still says it. And back by «Отменить».
+    await scan('sd_3', '120600');
+    await scan('sd_4', '120600');
+    const was = await linkDiag('sd_3', {});
+    expect(await kmOf(a.id)).toBe(120_600);
+    await linkDiag('sd_4', {});
+    expect(await kmOf(a.id)).toBeUndefined();
+    await undoLink('sd_3', was);
+    expect(await kmOf(a.id)).toBe(120_600);
+  });
+
+  it('a mileage no car can have does not hold the others', async () => {
+    await saveScannerPrefs({ unit: 'mi' });
+    const a = await visit();
+    await db.scanDiags.bulkPut([diag({ id: 'sd_bad', vehicle: { make: 'NISSAN', model: 'ALTIMA', mileage: '1677721' }, startedAt: ago(0.1) }), diag({ id: 'sd_good', vehicle: { make: 'NISSAN', model: 'ALTIMA', mileage: '50000' } })]);
+    await settleScanDiags();
+    await settleScanDiags();
+    expect(await kmOf(a.id)).toBe(80_467);
+  });
+
+  it('switched off, or the unit not known — nothing is written', async () => {
+    const order = await checkIn({ plate: { emirate: 'DXB', code: 'K', number: '72345' }, make: 'Nissan', model: 'Altima', name: 'Scan Test', phone: '050 111 2299', docLanguage: 'en', complaint: '', arrivedNow: true, vin: VIN });
+    await db.scanDiags.put(diag());
+    await settleScanDiags();
+    expect((await db.orders.get(order.id))?.mileageKm).toBeUndefined();
+    await saveScannerPrefs({ unit: 'km', autoMileage: false });
+    await settleScanDiags();
+    expect((await db.orders.get(order.id))?.mileageKm).toBeUndefined();
+    // …switched on: the sessions already on their jobs too
+    await saveScannerPrefs({ autoMileage: true });
+    await settleScanDiags();
+    expect((await db.orders.get(order.id))?.mileageKm).toBe(120500);
   });
 
   it('the PDF: the car, the VIN, each unit and its codes as LAUNCH wrote them', async () => {

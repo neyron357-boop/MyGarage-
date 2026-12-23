@@ -1,7 +1,7 @@
 import { db } from '../db/db';
 import { moneyLogSettled } from '../db/moneyLog';
 import { dubaiDate, nowIso } from '../domain/dates';
-import { canBeFunded, customerTitle, financeOps, isAdvance, opKey, ownerSetupOf, ownerTookOf, recordedAtOf, type FinContext, type FinOp, type MoneyTagLike, type OwnerSetup, type TxnType } from '../domain/finance';
+import { canBeFunded, customerTitle, financeOps, isAdvance, opKey, ownerSetupOf, ownerTookOf, recordedAtOf, writtenAtOf, type FinContext, type FinOp, type MoneyTagLike, type OwnerSetup, type TxnType } from '../domain/finance';
 import { advancesOf, financeReport, type Advance, type FinanceReport, type Period } from '../domain/financeReport';
 import type { Customer, Employee, ExpenseCategory, Income, IncomeCategory, Lender, MoneyLogRow, MoneyTag, Order, Settings, Vehicle } from '../domain/types';
 import { AppError } from './errors';
@@ -71,6 +71,7 @@ export async function loadFinance(): Promise<FinanceData> {
     expenseCodes: new Map(expenseCats.map((c) => [c.id, c.code])),
     tags: tagBy as Map<string, MoneyTagLike>,
     recordedAt,
+    writtenAt: writtenAtOf(raw, log),
     receipts,
     customerName: (id) => customerTitle(customerBy.get(id)),
     employeeName: (id) => employeeBy.get(id)?.name,

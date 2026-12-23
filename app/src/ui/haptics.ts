@@ -221,6 +221,14 @@ const TAPPABLE = [
   'button.money-card-sum',
   'button.job-card-open',
   'button.action-tile',
+  // v1.115: the model's example photo and the camera on it
+  'button.job-cover-view',
+  'button.job-cover-take',
+  // …another car's plate on a photo's sheet; the tracker's folded status and the net profit's own two
+  'button.plate-taken',
+  'button.fin-status-line',
+  'button.fin-profit-more',
+  'button.fin-profit-row',
   '.scroll-tabs > button',
   '.tab-bar button',
   'button.tab-plus',

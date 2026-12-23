@@ -1981,6 +1981,11 @@ export interface Payment {
    */
   typedAt?: string;
   /**
+   * v1.115: when it was written down in the app — kept once its day was moved to today (`typedAt` is that moment then). Never changes
+   * (db/moneyLog.ts `fixWritten`). Read it through domain/finance.ts `writtenAtOf`.
+   */
+  writtenAt?: string;
+  /**
    * Received within an income (a "debt payment" taken at once and spread over the customer's jobs, v0.20): its
    * money is that income's — no cash movement of its own, not a line of the money book.
    */
@@ -2081,6 +2086,8 @@ export type CashReason =
 export interface CashMovement {
   id: string;
   at: string;
+  /** v1.115: when it was written down in the app — kept once `at` was moved to another day; never changes. */
+  writtenAt?: string;
   direction: 'in' | 'out';
   amountFils: number;
   reason: CashReason;
@@ -2477,6 +2484,10 @@ export interface ScanLink {
   choose?: boolean;
   /** The scanner's mileage written to the job (km): once. */
   mileageTaken?: number;
+  /** …over the job's own (written by hand, `takeMileageByHand`) — put back when the session leaves the job. */
+  mileageWas?: number;
+  /** The job had its own mileage when the session came to it (v1.115): that one stays, nothing is asked. */
+  mileageKept?: true;
   at: string;
 }
 

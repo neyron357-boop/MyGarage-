@@ -17,6 +17,12 @@ import { ensureSeed } from './seed';
 
 // Made-up sellers and numbers: no real supplier, TRN or paper here.
 const cat = async (code: string) => (await db.expenseCategories.where('code').equals(code).first())!.id;
+/** As if it had been written down at that moment: the record made anew — the moment itself never changes (v1.115, db/moneyLog.ts fixWritten). */
+const writtenOn = async (id: string, createdAt: string) => {
+  const e = (await db.expenses.get(id))!;
+  await db.expenses.delete(id);
+  await db.expenses.add({ ...e, createdAt });
+};
 const supplier = async (name: string, notes?: string, createdAt = new Date().toISOString()) => {
   const id = uid();
   await db.suppliers.add({ id, name, notes, createdAt });
@@ -216,7 +222,7 @@ describe('the shop and the one owed are two (v1.111, the owner’s note №127: 
       const x = (await db.expenses.get(e.id))!;
       return [(await owedOf(e.id))!.seller?.name, (await owedOf(e.id))!.to?.name, await sellerName(x), (await loadCreditors()).creditors.map((c) => c.name).join()];
     };
-    await db.expenses.update(e.id, { createdAt: '2026-12-20T08:00:00.000Z' });
+    await writtenOn(e.id, '2026-12-20T08:00:00.000Z');
     expect(await at()).toEqual(['Corner Shop', 'AHMAD', 'Corner Shop', 'AHMAD']);
     for (const [pick, name] of [
       [{ kind: 'seller', name: 'Corner Shop' }, 'Corner Shop'],
@@ -234,7 +240,7 @@ describe('the shop and the one owed are two (v1.111, the owner’s note №127: 
     const wrong = await supplier('Noor Al Madina Spares', undefined, OLD);
     const right = await supplier('Al Noor Auto', undefined, OLD);
     const e = await credit({ vendor: 'Noor Al Madina Spares', supplierId: wrong, scanned: true });
-    await db.expenses.update(e.id, { createdAt: '2027-01-05T08:00:00.000Z' });
+    await writtenOn(e.id, '2027-01-05T08:00:00.000Z');
     const back = (await setExpenseSeller(e.id, right))!;
     expect((await loadCreditors()).creditors.map((c) => c.name)).toEqual(['Al Noor Auto']);
     expect((await db.suppliers.get(wrong))!.archivedAt).toBeUndefined();
@@ -245,7 +251,7 @@ describe('the shop and the one owed are two (v1.111, the owner’s note №127: 
   it('a supplier called another way since is still one: no «bought from … · owed to …», his old name not beside the new', async () => {
     const shop = await supplier('Star Spares', undefined, OLD);
     const e = await credit({ vendor: 'Star Spares', supplierId: shop, note: 'pads' });
-    await db.expenses.update(e.id, { createdAt: '2027-01-05T08:00:00.000Z' });
+    await writtenOn(e.id, '2027-01-05T08:00:00.000Z');
     await db.suppliers.update(shop, { name: 'Gulf Radiators LLC' });
     const book = (await loadLedger()).entries.find((x) => x.id === e.id)!;
     expect([book.owedTo, book.shop, noteBesides(book)]).toEqual(['Gulf Radiators LLC', undefined, 'pads']);
@@ -253,7 +259,7 @@ describe('the shop and the one owed are two (v1.111, the owner’s note №127: 
     expect([c.name, shopBeside(c.credits[0].expense, c)]).toEqual(['Gulf Radiators LLC', undefined]);
     expect((await owedNames([(await db.expenses.get(e.id))!])).size).toBe(0);
     // An older one: by a word of his own in both names, or the base put into English.
-    await db.expenses.update(e.id, { createdAt: '2026-12-01T08:00:00.000Z' });
+    await writtenOn(e.id, '2026-12-01T08:00:00.000Z');
     for (const [was, name] of [['Star Spares', 'Sharjah Star Auto Parts'], ['النور لقطع الغيار', 'Al Noor Auto Spare Parts']]) {
       await db.expenses.update(e.id, { vendor: was });
       await db.suppliers.update(shop, { name });
@@ -265,7 +271,7 @@ describe('the shop and the one owed are two (v1.111, the owner’s note №127: 
     const shop = await supplier('Al Noor Auto', undefined, OLD);
     const payer = await supplier('AHMAD', undefined, OLD);
     const e = await credit({ vendor: 'Al Noor Auto', supplierId: payer, note: 'pads' });
-    await db.expenses.update(e.id, { createdAt: '2026-12-20T08:00:00.000Z' });
+    await writtenOn(e.id, '2026-12-20T08:00:00.000Z');
     const old = (await db.expenses.get(e.id))!;
     const book = (await loadLedger()).entries.find((x) => x.id === e.id)!;
     expect([book.owedTo, book.shop]).toEqual(['AHMAD', 'Al Noor Auto']);
@@ -279,7 +285,7 @@ describe('the shop and the one owed are two (v1.111, the owner’s note №127: 
     expect([(await owedOf(e.id))!.to!.name, (await owedOf(e.id))!.seller!.name]).toEqual(['AHMAD', 'Al Noor Auto']);
     // The same names written since v1.111 are one party: nothing is guessed.
     const now = await credit({ vendor: 'Al Noor Auto', supplierId: payer, amountFils: 1_000 });
-    await db.expenses.update(now.id, { createdAt: '2027-01-05T08:00:00.000Z' });
+    await writtenOn(now.id, '2027-01-05T08:00:00.000Z');
     expect((await loadLedger()).entries.find((x) => x.id === now.id)!.shop).toBeUndefined();
   });
 

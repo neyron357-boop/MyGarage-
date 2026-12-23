@@ -7,8 +7,8 @@ describe('the order to a supplier (audit 27/11)', () => {
       { name: 'FRONT BRAKE PADS', qty: 1, kind: 'oem', costFils: 18000 },
       { name: 'OIL FILTER', qty: 2, kind: 'aftermarket', brand: 'TRW' },
     ], { by: 'pickup', at: 'today at 16:00' });
-    expect(text).toBe('*Toyota Camry 2018* · VIN JTNB11HK103456789\n\nORDER — please prepare:\n1. FRONT BRAKE PADS (original) — 180.00 AED + VAT\n2. OIL FILTER (copy TRW) × 2\n\nWe will collect today at 16:00.\nIf a part does not fit, how many days to return it?\nThank you!');
-    expect(supplierOrderText({ title: 'Nissan Patrol' }, [{ name: 'BATTERY', qty: 1 }], { by: 'deliver' })).toContain('Please deliver to the garage.\nWhen will it be here?');
+    expect(text).toBe('*Toyota Camry 2018* · VIN JTNB11HK103456789\n\nORDER — please prepare:\n1. FRONT BRAKE PADS (original) — 180.00 AED + VAT\n2. OIL FILTER (copy TRW) × 2\n\nWe will collect today at 16:00.\nThank you!');
+    expect(supplierOrderText({ title: 'Nissan Patrol' }, [{ name: 'BATTERY', qty: 1 }], { by: 'deliver' })).toMatch(/Please deliver to the garage\.\nThank you!$/);
   });
 
   // v1.113 (the calm-decisions audit, A2, A4, A6, A19)
@@ -22,7 +22,8 @@ describe('the order to a supplier (audit 27/11)', () => {
     expect(bare).toContain('Total: 385.00 AED, no VAT');
     // a part without a price: no total is made up
     expect(supplierOrderText({ title: 'Kia Rio' }, [...lines, { name: 'BELT', qty: 1 }], { by: 'deliver' }, undefined, { sum: 40425, vat: 1925 })).not.toContain('Total');
-    expect(supplierOrderText({ title: 'Kia Rio' }, [{ name: 'ENGINE', qty: 1, kind: 'used' }], { by: 'deliver' })).toContain('Used part — how many days to check and return it?');
+    // v1.115 (№131, «убрать вопросы по умолчанию»): the order asks nothing — not of a used part either
+    for (const by of [{ by: 'deliver' as const }, { by: 'pickup' as const, at: 'tomorrow' }]) expect(supplierOrderText({ title: 'Kia Rio', number: 7 }, [{ name: 'ENGINE', qty: 1, kind: 'used' }], by)).not.toContain('?');
   });
   it('an old price asked again is not an order', () => {
     expect(stillText({ title: 'Kia Rio', number: 7 }, [{ name: 'BELT', qty: 1, costFils: 9000 }])).toBe('*Kia Rio*\n\nJOB 7 — is your price still the same?\n1. BELT — 90.00 AED + VAT\n\nPRICE ONLY — not an order yet.');

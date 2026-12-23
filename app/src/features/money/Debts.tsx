@@ -38,6 +38,8 @@ import { SimpleGrid } from '../../ui/SimpleGrid';
 import { EntryDetails } from './LedgerTab';
 import { EntrySheet, PursePicker, wayLabel, type EntryPreset } from './MoneyEntry';
 import { ExpenseSeller } from './ExpenseSeller';
+import { Proofs } from './Proofs';
+import { EntryWritten } from './WrittenAt';
 import { ExpenseOwedTo, LenderSheet } from './OwedTo';
 import { SignField, type SignFieldHandle } from './PaidSign';
 import { StatementSheet } from './Statement';
@@ -715,6 +717,10 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
               {[formatDate(d.expense.date), expenseNoteLine(d.expense) ?? ''].filter(Boolean).join(' · ')}
             </Text>
           </Box>
+          <EntryWritten entry={{ source: 'expense', id: expenseId, date: d.expense.date }} />
+          {/* The invoice it was bought by (v1.115, the owner's note №132: «добавить прикреплённый инвойс, чтобы можно было открыть и
+              посмотреть») — the photos of the expense itself, whole screen by a tap; one can be added here too. */}
+          <Proofs entry={{ source: 'expense', id: expenseId, date: d.expense.date, vendor: d.expense.vendor }} />
           {/* The shop (v1.111, №127) and whom it is owed to (v0.61): said here, changed with a tap. */}
           <ExpenseSeller expenseId={expenseId} credit />
           <ExpenseOwedTo expenseId={expenseId} />
@@ -743,25 +749,29 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
               </Group>
               <PursePicker value={method} onChange={(m) => setMethod(m === 'credit' ? 'cash' : m)} kind="out" />
               <SignField ref={sign} onChange={setSigned} />
-              <Button
-                size="lg"
-                color="red"
-                leftSection={<IconCash size={20} />}
-                loading={busy}
-                disabled={!amount || amount > d.leftFils}
-                onClick={() =>
-                  run(async () => {
-                    const p = await payCredit(expenseId, { amountFils: amount ?? 0, method, date, signature: sign.current?.blob() });
-                    haptic('success');
-                    onClose();
-                    undoCredit(t, [p.id], amount ?? 0, method);
-                  })
-                }
-                data-pay-credit
-              >
-                {payBy(t, method)}
-                {amount ? ` · ${formatAed(amount)}` : ''}
-              </Button>
+              {/* In reach whatever stands above it (v1.115: the invoice's photos do). */}
+              <div className="sheet-footer" style={{ '--sheet-bg': 'var(--mantine-color-body)' } as React.CSSProperties}>
+                <Button
+                  size="lg"
+                  fullWidth
+                  color="red"
+                  leftSection={<IconCash size={20} />}
+                  loading={busy}
+                  disabled={!amount || amount > d.leftFils}
+                  onClick={() =>
+                    run(async () => {
+                      const p = await payCredit(expenseId, { amountFils: amount ?? 0, method, date, signature: sign.current?.blob() });
+                      haptic('success');
+                      onClose();
+                      undoCredit(t, [p.id], amount ?? 0, method);
+                    })
+                  }
+                  data-pay-credit
+                >
+                  {payBy(t, method)}
+                  {amount ? ` · ${formatAed(amount)}` : ''}
+                </Button>
+              </div>
             </>
           ) : (
             <Text fw={600} c="green.7">

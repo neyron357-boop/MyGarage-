@@ -10,7 +10,7 @@ import { formatAed } from '../../../domain/money';
 
 export type FinTone = 'in' | 'out' | 'move' | 'warn' | 'ink' | 'bad';
 
-const plain = (fils: number) => formatAed(fils, 'en', false);
+const plain = (fils: number) => `${fils < 0 ? '−' : ''}${formatAed(Math.abs(fils), 'en', false)}`;
 
 export interface WaterStep {
   label: string;
@@ -72,8 +72,28 @@ export function BalanceLine({ points }: { points: { label: string; fils: number 
   const y = (f: number) => pad.t + ((max - f) / span) * (H - pad.t - pad.b);
   const lo = values.indexOf(Math.min(...values));
   const hi = values.indexOf(Math.max(...values));
-  const said = new Set(points.length <= 7 ? points.map((_, i) => i) : [0, points.length - 1, lo, hi]);
+  // Words never stand on one another (v1.115: the last day's figure lay over the lowest's, «22/12» over «23/12»): the ones that say
+  // more first — the end, the lowest, the highest, the start — and one there is no room for is left out.
   const every = Math.max(1, Math.ceil(points.length / 6));
+  const from = (i: number, w: number) => (i === 0 ? x(i) : i === points.length - 1 ? x(i) - w : x(i) - w / 2);
+  const roomFor = (order: number[], box: (i: number) => { l: number; r: number; t: number; b: number }) => {
+    const put: { i: number; b: ReturnType<typeof box> }[] = [];
+    for (const i of new Set(order)) {
+      const b = box(i);
+      if (b.l < 0 || b.r > W || put.some((p) => b.l < p.b.r + 4 && b.r > p.b.l - 4 && b.t < p.b.b && b.b > p.b.t)) continue;
+      put.push({ i, b });
+    }
+    return new Set(put.map((p) => p.i));
+  };
+  const valueY = (i: number) => y(values[i]) + (values[i] < 0 ? 12 : -6);
+  const said = roomFor([points.length - 1, lo, hi, 0, ...(points.length <= 7 ? points.map((_, i) => i) : [])], (i) => {
+    const w = plain(values[i]).length * 5;
+    return { l: from(i, w), r: from(i, w) + w, t: valueY(i) - 9, b: valueY(i) + 2 };
+  });
+  const days = roomFor([points.length - 1, 0, ...points.map((_, i) => i).filter((i) => i % every === 0)], (i) => {
+    const w = points[i].label.length * 5;
+    return { l: from(i, w), r: from(i, w) + w, t: 0, b: 1 };
+  });
   return (
     <svg className="fin-line" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${t('fin.doc.balanceChart')}: ${points.map((p) => `${p.label} ${plain(p.fils)}`).join(', ')}`} data-fin-balance>
       <line x1={pad.l} x2={W - pad.r} y1={y(0)} y2={y(0)} className="fin-line-zero" />
@@ -83,13 +103,13 @@ export function BalanceLine({ points }: { points: { label: string; fils: number 
       ))}
       {points.map((p, i) =>
         said.has(i) ? (
-          <text key={`v${i}`} x={x(i)} y={y(p.fils) + (p.fils < 0 ? 12 : -6)} textAnchor={i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle'} className="fin-line-value" data-below={p.fils < 0 || undefined}>
+          <text key={`v${i}`} x={x(i)} y={valueY(i)} textAnchor={i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle'} className="fin-line-value" data-below={p.fils < 0 || undefined}>
             {plain(p.fils)}
           </text>
         ) : null,
       )}
       {points.map((p, i) =>
-        i % every === 0 || i === points.length - 1 ? (
+        days.has(i) ? (
           <text key={`d${i}`} x={x(i)} y={H - 4} textAnchor={i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle'} className="fin-line-day">
             {p.label}
           </text>

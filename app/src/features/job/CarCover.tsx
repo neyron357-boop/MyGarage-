@@ -12,11 +12,13 @@ import { LazySheet } from '../../ui/lazy';
 import { AheadPill } from '../../ui/DateFields';
 import { dubaiDate, formatDate } from '../../domain/dates';
 import { expiryState } from '../../domain/mulkiya';
+import { hasPlate } from '../../domain/plates';
 import { forgetMulkiyaName, readMulkiya, setMulkiyaExpiry } from '../../services/mulkiya';
 import { batched, useBatched } from '../../ui/batched';
 import { useAction, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { usePhotoPick } from '../../ui/photoPick';
+import { readPlateOff } from './PlateRead';
 import { readVin, TypeVinButton, useVinState, VinButton, VinCheckSheet, VinTypeIn } from './VinRead';
 
 /**
@@ -49,14 +51,14 @@ export function PaperFace({ color, icon, photo, label, value, due }: { color: st
 
 /**
  * In the photo's full-screen view: take it again, choose another one from the phone's photos, or take a wrong
- * one off (the car's own photo; a check-in act's photo stays as the act has it).
+ * one off (the car's own photo; a check-in act's photo stays as the act has it). `first` — the car has none yet: take it.
  */
-function ReplaceButtons({ camera, gallery, onDelete }: { camera: () => void; gallery: () => void; onDelete?: () => void }): ReactNode {
+function ReplaceButtons({ camera, gallery, onDelete, first }: { camera: () => void; gallery: () => void; onDelete?: () => void; first?: boolean }): ReactNode {
   const { t } = useTranslation();
   return (
     <Group gap="sm" justify="center" wrap="nowrap">
       <Button radius="xl" size="md" variant="white" color="dark" leftSection={<IconCamera size={18} />} onClick={camera}>
-        {t('job.retakePhoto')}
+        {t(first ? 'job.takePhoto' : 'job.retakePhoto')}
       </Button>
       <Button radius="xl" size="md" variant="white" color="dark" leftSection={<IconPhoto size={18} />} onClick={gallery}>
         {t('job.fromPhotos')}
@@ -93,7 +95,8 @@ function useCarPhotoEdits(vehicleId: string, visit?: string) {
  * The car's main photo across the top of the job's card. Without one, a tap on the tile opens the camera
  * (one shot becomes the car's photo) and a long press the phone's photos; with one, a tap shows it full
  * screen (retake it or choose another), a long press chooses another from the photos. Without one, its model's
- * reference photo (v1.23, domain/stockCars.ts) in the photo's place — a tap still takes the car's own.
+ * reference photo (v1.23, domain/stockCars.ts) in the photo's place: a tap shows it full screen too (v1.115, the owner's note №129:
+ * «не могу открыть на полный экран пример фото авто, нажимаю — открывается камера»), the camera is the button in its corner.
  * v1.107: the photo is this visit's — taken here, the car's other jobs keep theirs.
  */
 export function CarCover({ order, make, model, hideEmpty, thumb }: { order: Visit; make: string; model: string; hideEmpty?: boolean; /** design/calm (the owner's calibration): an 88×60 photo at the start of the car's row, not a band across the card. */ thumb?: boolean }) {
@@ -112,11 +115,18 @@ export function CarCover({ order, make, model, hideEmpty, thumb }: { order: Visi
       const cover = await setCover(vehicleId, file, order.id);
       // (v1.38: its colour too, for the job card's 3D car.)
       carPhotoLater(vehicleId, file, cover.id);
+      // v1.115 (№130): a car taken in without a plate — its plate off this photo, as «Новый заказ» reads it.
+      // (Taken from the photo's full screen: that closes — the plate opens on the job, not behind the photo.)
+      const car = await db.vehicles.get(vehicleId);
+      if (!car || hasPlate(car.plate)) return;
+      setViewing(false);
+      readPlateOff(order, { id: cover.id, file });
     }),
   );
   const edits = useCarPhotoEdits(vehicleId, order.id);
   if (!cover) return <div className="action-tile job-cover" data-empty="true" data-thumb={thumb || undefined} aria-hidden="true" />;
-  const stock = !cover.id && !!stockCarSrc(make, model);
+  const stockSrc = cover.id ? undefined : stockCarSrc(make, model);
+  const stock = !!stockSrc;
   // A closed job shows the photo if the car has one (or its model's) — not a tile asking for it.
   if (hideEmpty && !cover.id && !stock) return thumb ? <span className="action-tile job-cover" data-empty="true" data-thumb aria-hidden="true"><IconCar size={26} stroke={1.6} /></span> : null;
   return (
@@ -126,15 +136,19 @@ export function CarCover({ order, make, model, hideEmpty, thumb }: { order: Visi
           <MediaImage id={cover.id} card h="100%" w="100%" radius="0" />
         </button>
       ) : stock ? (
-        <button type="button" className="action-tile job-cover" data-stock="true" data-thumb={thumb || undefined} aria-label={t('job.carPhoto')} {...pick.handlers} onClick={() => !pick.consumeClick() && pick.camera()}>
-          <StockCar make={make} model={model} />
+        <div className="action-tile job-cover" data-stock="true" data-thumb={thumb || undefined}>
+          <button type="button" className="job-cover-view" aria-label={t('job.stockPhoto')} {...(hideEmpty ? {} : pick.handlers)} onClick={() => (hideEmpty || !pick.consumeClick()) && setViewing(true)}>
+            <StockCar make={make} model={model} />
+          </button>
           {!hideEmpty && (
-            <span className="job-cover-take">
-              <IconCameraPlus size={16} stroke={2.2} aria-hidden />
-              {!thumb && t('job.carPhoto')}
-            </span>
+            <button type="button" className="job-cover-take" aria-label={t('job.carPhoto')} {...pick.handlers} onClick={() => !pick.consumeClick() && pick.camera()}>
+              <span>
+                <IconCameraPlus size={16} stroke={2.2} aria-hidden />
+                {!thumb && t('job.carPhoto')}
+              </span>
+            </button>
           )}
-        </button>
+        </div>
       ) : (
         <button type="button" className="action-tile job-cover" data-empty="true" data-thumb={thumb || undefined} aria-label={t('job.carPhoto')} {...pick.handlers} onClick={() => !pick.consumeClick() && pick.camera()}>
           <IconCameraPlus size={26} stroke={1.7} aria-hidden />
@@ -142,19 +156,20 @@ export function CarCover({ order, make, model, hideEmpty, thumb }: { order: Visi
         </button>
       )}
       {pick.inputs}
-      {viewing && cover.id && (
+      {viewing && (cover.id || stockSrc) && (
         <PhotoViewer
-          items={[{ id: cover.id }]}
+          items={[cover.id ? { id: cover.id } : { id: `stock:${stockSrc}`, src: stockSrc, example: true, title: [make, model].filter(Boolean).join(' '), caption: t('job.stockPhoto') }]}
           index={0}
           onIndex={() => undefined}
           onClose={() => setViewing(false)}
-          onRotate={(it) => edits.rotate('cover', it.id)}
-          actions={(it) => (
+          onRotate={cover.id ? (it) => edits.rotate('cover', it.id) : undefined}
+          actions={!cover.id && hideEmpty ? undefined : (it) => (
             <ReplaceButtons
+              first={!cover.id}
               camera={pick.camera}
               gallery={pick.gallery}
               onDelete={
-                cover.own
+                cover.id && cover.own
                   ? () => {
                       setViewing(false);
                       void edits.remove(it.id);

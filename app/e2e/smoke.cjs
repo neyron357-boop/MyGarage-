@@ -1962,7 +1962,7 @@ async function launchBrowser() {
     await closeModal();
     await front('.list-row').filter({ hasText: 'Proof sale' }).first().getByLabel('Фото', { exact: true }).waitFor();
     await page.goto(BASE + '#/reports');
-    await page.getByText('Прибыль', { exact: true }).first().waitFor();
+    await page.getByText('Чистая прибыль', { exact: true }).first().waitFor();
     await shot('26-reports', true);
     await page.goto(BASE + '#/parts');
     await shot('27-parts', true);
@@ -1973,7 +1973,7 @@ async function launchBrowser() {
   });
   await step('v0.22: the report counts every sum with VAT — no VAT section, the profit from the totals', async () => {
     await page.goto(BASE + '#/reports');
-    await page.getByText('Прибыль', { exact: true }).first().waitFor();
+    await page.getByText('Чистая прибыль', { exact: true }).first().waitFor();
     if (await page.getByText(/VAT с продаж|VAT в покупках|VAT к уплате|без VAT/).count()) throw new Error('the report still takes VAT apart');
     // «1,234.50» in both languages (design/calm): the commas are thousands.
     const fils = (s) => Math.round(Number(s.replace(/[^\d.−-]/g, '').replace('−', '-')) * 100);
@@ -1987,7 +1987,7 @@ async function launchBrowser() {
       return r ? fils(r[1]) : 0;
     };
     // v0.84.1: a job closed «Без оплаты» in the month — what its invoice will not bring — is off the profit.
-    const [rev, other, waived, parts, spent, profit] = ['Выручка с VAT', 'Прочие приходы', 'Закрыто без оплаты', 'Себестоимость запчастей', 'Расходы', 'Прибыль'].map(val);
+    const [rev, other, waived, parts, spent, profit] = ['Выручка с VAT', 'Прочие приходы', 'Закрыто без оплаты', 'Себестоимость запчастей', 'Расходы', 'Чистая прибыль'].map(val);
     if (rev !== kpi || profit !== rev + other - waived - parts - spent) throw new Error('report rows: ' + JSON.stringify(rows));
     // The month's invoices with VAT, credit notes less — counted here on their own.
     const want = await page.evaluate(async () => {

@@ -2,7 +2,7 @@ import { addDays, dubaiAt, dubaiDate, dubaiTime, nowIso, shiftDay } from './date
 import { detailChips } from './lineDetail';
 import { formatAed } from './money';
 import type { OrderItem, PartOffer } from './types';
-import { orderHead, RETURN_ASK, RETURN_ASK_USED, stillHead, PRICE_ONLY, WHEN_HERE } from './shopTalk';
+import { orderHead, stillHead, PRICE_ONLY } from './shopTalk';
 import { signed, type SignFrom } from './signature';
 
 /*
@@ -56,15 +56,14 @@ const carLine = (car: { title: string; vin?: string }): string => `*${car.title.
 /**
  * The order to the supplier: the car, each part as offered, when it is collected. `at` — «today 16:00», as said.
  * v1.113 (the calm-decisions audit, A2, A4, A6, Н9): it begins with the word ORDER and the job's number — not to be taken for a
- * question about prices, nor the question for an order; the total with VAT (`sum`, as the garage counts the purchase); when it comes
- * (they bring it) and how many days to return it — asked in the same message, the answer is read by itself (services/shopAnswers.ts).
+ * question about prices, nor the question for an order; the total with VAT (`sum`, as the garage counts the purchase).
+ * v1.115 (the owner's note №131: «убрать вопросы по умолчанию»): it asks nothing — «When will it be here?» and «how many days to return
+ * it?» are gone; what a shop says of either by itself is read as before (services/shopAnswers.ts).
  */
 export function supplierOrderText(car: { title: string; vin?: string; number?: number }, lines: OrderLine[], collect: Collect, from?: SignFrom, sum?: { sum: number; vat: number }): string {
   const out = [carLine(car), '', orderHead(car.number, collect.by), ...lines.map(partLine)];
   if (sum?.sum && lines.every((l) => l.costFils)) out.push(`Total${sum.vat ? ' with VAT' : ''}: ${formatAed(sum.sum, 'en')}${sum.vat ? '' : ', no VAT'}`);
-  out.push('', collect.by === 'deliver' ? 'Please deliver to the garage.' : `We will collect ${collect.at}.`);
-  if (collect.by === 'deliver') out.push(WHEN_HERE);
-  out.push(lines.some((l) => l.kind === 'used') ? RETURN_ASK_USED : RETURN_ASK, 'Thank you!');
+  out.push('', collect.by === 'deliver' ? 'Please deliver to the garage.' : `We will collect ${collect.at}.`, 'Thank you!');
   // v1.19: the garage's name under it, small (domain/signature.ts)
   return signed(out.join('\n'), from);
 }

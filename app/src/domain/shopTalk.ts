@@ -6,7 +6,9 @@ import type { OrderItem } from './types';
  * release 2: «Честный заказ магазину»). Three messages that cannot be taken for one another:
  *   - the price request ends «PRICE ONLY — not an order yet.» (services/messages.ts);
  *   - an old price asked again — «JOB 512 — is your price still the same?», the parts with that price;
- *   - the order — «ORDER 512 — please send:», each price «+ VAT», the total with VAT, when it comes and how many days to return it.
+ *   - the order — «ORDER 512 — please send:», each price «+ VAT», the total with VAT. (Until v1.115 it also asked when it comes and how many
+ *     days to return it — taken out: the owner's note №131, «убрать вопросы по умолчанию». The questions are still known as our own words —
+ *     chats have them; what a shop says of it by itself is still read.)
  * Read on the garage's own chats (23/12/2026, 1,053 messages of shops): how soon — all the time («1 HOUR ORDER», «TOMORROW»); returns —
  * never, nobody asked them; the price of a delivery — never (so none is counted). Nothing is guessed: words that may be either — nothing.
  */
@@ -46,8 +48,10 @@ export interface ShopWord {
   kind: 'order' | 'still';
   /** The job's number. */
   number: number;
-  /** An order the garage collects itself: only the days of return were asked. */
+  /** An order the garage collects itself: when it comes is not of it. */
   pickup?: true;
+  /** It asked how many days to return it (orders before v1.115): a bare «7 days» answers that. */
+  asked?: true;
 }
 export function shopWord(text: string | undefined): ShopWord | undefined {
   for (const raw of (text ?? '').split('\n')) {
@@ -55,7 +59,9 @@ export function shopWord(text: string | undefined): ShopWord | undefined {
     if (!m) continue;
     const number = Number(m[1] ?? m[3]);
     if (!number) return undefined;
-    return m[2] ? { kind: 'order', number, ...(m[2].toLowerCase() === 'prepare' ? { pickup: true as const } : {}) } : { kind: 'still', number };
+    if (!m[2]) return { kind: 'still', number };
+    const asked = /\bhow many days to (?:check and )?return it\b/i.test(text ?? '');
+    return { kind: 'order', number, ...(m[2].toLowerCase() === 'prepare' ? { pickup: true as const } : {}), ...(asked ? { asked: true as const } : {}) };
   }
   return undefined;
 }
@@ -159,8 +165,8 @@ function returnsIn(t: string, bare: boolean): number | null {
 }
 
 /**
- * The shop's answer to our order: the days of return, when it comes. `pickup` — we collect: when was not asked; `bare` — «7 days» with no
- * word of return is the answer to our question of it.
+ * The shop's answer to our order: the days of return, when it comes. `pickup` — we collect: when it comes is not of it; `bare` — «7 days»
+ * with no word of return is the answer to our question of it (an order that asked).
  */
 export function termsSaid(text: string, from: string, pickup = false, bare = pickup): ShopTerms {
   const out: ShopTerms = {};

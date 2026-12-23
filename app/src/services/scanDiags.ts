@@ -1,7 +1,8 @@
 import Dexie from 'dexie';
 import { db } from '../db/db';
 import { nowIso } from '../domain/dates';
-import { compareDiags, DEFAULT_SCANNER, diagTime, diagTitle, earlierOf, isHistory, mileageKm, mileageOf, planLink, scannerOf } from '../domain/scanDiag';
+import { MAX_KM } from '../domain/odometer';
+import { compareDiags, DEFAULT_SCANNER, diagTime, diagTitle, earlierOf, isHistory, mileageKm, mileageOf, ofVisit, planLink, scannerOf } from '../domain/scanDiag';
 import { diagInput } from '../domain/diagSummary';
 import { knownSummary } from './diagSummary';
 import { knownExplains } from './dtcAi';
@@ -12,6 +13,7 @@ import { claimOnce } from './claim';
 import { setJobMileage } from './mileage';
 import { tellNews } from './news';
 import { createOrder } from './orders';
+import { oneAtATime } from './serial';
 import { getSettings, saveSettings } from './settings';
 
 /*
@@ -71,11 +73,25 @@ export async function loadDiag(id: string): Promise<{ row: DiagRow; others: Scan
 
 /** Links every new session (no link yet) by its VIN. Returns how many were linked. Safe on every device (same decision, one key). */
 export async function settleScanDiags(now = nowIso()): Promise<number> {
+  const news: [ScanDiag, ScanLink][] = [];
+  const n = await oneAtATime(LINKS, () => settleNew(now, news));
+  // (Told after: the server may be slow to answer, the links do not wait for it.)
+  for (const [d, link] of news) await tellScan(d, link).catch(() => undefined);
+  return n;
+}
+
+/** What writes the links — one after another: what the session wrote to its job stands on its link, and each reads it. */
+const LINKS = 'scan-links';
+
+async function settleNew(now: string, news: [ScanDiag, ScanLink][]): Promise<number> {
   const prefs = await getScannerPrefs();
   const [diags, links] = await Promise.all([db.scanDiags.toArray(), db.scanLinks.toArray()]);
   const have = new Set(links.map((l) => l.id));
   const fresh = diags.filter((d) => !have.has(d.id));
-  if (!fresh.length) return 0;
+  if (!fresh.length) {
+    await settleMileages(links, diags, prefs);
+    return 0;
+  }
   const vins = [...new Set(fresh.map((d) => d.vin).filter(Boolean) as string[])];
   const cars = vins.length ? (await db.vehicles.where('vin').anyOf(vins).toArray()).filter((v) => !v.archivedAt) : [];
   const open = cars.length ? (await db.orders.where('vehicleId').anyOf(cars.map((c) => c.id)).toArray()).filter(OPEN) : [];
@@ -94,23 +110,92 @@ export async function settleScanDiags(now = nowIso()): Promise<number> {
         link = { ...link, orderId: o.id };
       }
     } else if (plan.kind === 'newCar') link = { id: d.id, newCar: true, by: 'auto', at: now };
-    if (!link) continue;
+    // (Linked meanwhile — by hand on another device: that one stands.)
+    if (!link || (await db.scanLinks.get(d.id))) continue;
     await db.scanLinks.put(link);
+    links.push(link);
     n++;
-    if (link.orderId && prefs.autoMileage && !isHistory(d)) await takeMileage(d, link, prefs.unit);
-    if (prefs.notify && !isHistory(d)) await tellScan(d, link).catch(() => undefined);
+    if (prefs.notify && !isHistory(d)) news.push([d, link]);
   }
+  await settleMileages(links, diags, prefs);
   return n;
 }
 
-/** The scanner's mileage to the job — only a trusted one, in a known unit, when the job has none (never lowered by itself). */
-async function takeMileage(d: ScanDiag, link: ScanLink, unit: ScannerPrefs['unit']) {
+/** Every session on a job gives it its mileage (v1.115, №133) — linked by the app, by hand or with its parts; each once, oldest first. */
+async function settleMileages(links: ScanLink[], diags: ScanDiag[], prefs: Required<ScannerPrefs>) {
+  if (!prefs.autoMileage) return;
+  const by = new Map(diags.map((d) => [d.id, d]));
+  const waiting = links.filter((l) => l.orderId && l.mileageTaken === undefined && !l.mileageKept && by.has(l.id));
+  // (One that cannot be written does not hold the others.)
+  for (const l of waiting.sort((a, b) => diagTime(by.get(a.id)!) - diagTime(by.get(b.id)!))) await takeMileage(by.get(l.id)!, l, prefs.unit).catch((e) => console.warn(e));
+}
+
+/** The session's mileage in km — only a trusted one, in a known unit, that a car can have. */
+function kmOf(d: ScanDiag, unit: ScannerPrefs['unit']): number | undefined {
   const km = mileageKm(mileageOf(d.vehicle?.mileage, unit ?? 'unknown'));
+  return km !== undefined && km <= MAX_KM ? km : undefined;
+}
+
+/**
+ * The scanner's mileage to the job it was scanned at (`ofVisit`). The job's own (typed, off the odometer's photo) stays; one another scan of
+ * this visit wrote gives way to a higher one. Nothing is asked: what was not written is seen on the session.
+ */
+async function takeMileage(d: ScanDiag, link: ScanLink, unit: ScannerPrefs['unit']) {
+  const km = kmOf(d, unit);
   if (km === undefined || !link.orderId) return;
   const o = await db.orders.get(link.orderId);
-  if (!o || o.mileageKm !== undefined) return;
-  await setJobMileage(o.id, km);
+  if (!o || o.stage === 'cancelled' || !ofVisit(d, o)) return;
+  // (The same figure there already — another device wrote it, or another scan: this session stands behind it too.)
+  if (o.mileageKm !== undefined && o.mileageKm !== km) {
+    const byScan = (await db.scanLinks.where('orderId').equals(o.id).toArray()).some((l) => l.id !== link.id && l.mileageTaken === o.mileageKm);
+    if (!byScan || km < o.mileageKm) return void (await db.scanLinks.update(link.id, { mileageKept: true }));
+  }
+  if (o.mileageKm !== km) await setJobMileage(o.id, km);
   await db.scanLinks.update(link.id, { mileageTaken: km });
+}
+
+/** What the job's other sessions say of its mileage — the highest: what stays when this one leaves. */
+async function mileageOfOthers(o: Order, id: string, prefs: Required<ScannerPrefs>): Promise<{ id: string; km: number } | undefined> {
+  const links = (await db.scanLinks.where('orderId').equals(o.id).toArray()).filter((l) => l.id !== id && (prefs.autoMileage || l.mileageTaken !== undefined));
+  let best: { id: string; km: number } | undefined;
+  for (const d of await db.scanDiags.bulkGet(links.map((l) => l.id))) {
+    const km = d && ofVisit(d, o) ? kmOf(d, prefs.unit) : undefined;
+    if (d && km !== undefined && (!best || km > best.km)) best = { id: d.id, km };
+  }
+  return best;
+}
+
+/**
+ * The session's link set, or let go (`undefined`): the mileage it wrote goes with it (v1.115) — off the job it leaves, while it is still
+ * the one written (what the job's other sessions say stays), onto the job it comes to. Its own visit keeps it: an old scan put on today's
+ * job for its parts was made at the earlier visit, and that one's mileage is that.
+ */
+export function setScanLink(id: string, link: ScanLink | undefined): Promise<void> {
+  return oneAtATime(LINKS, async () => {
+    const [was, d, prefs] = await Promise.all([db.scanLinks.get(id), db.scanDiags.get(id), getScannerPrefs()]);
+    const same = !!was?.orderId && was.orderId === link?.orderId;
+    // The same job picked again: what the session wrote there is still its own.
+    const next: ScanLink | undefined =
+      link && same
+        ? { ...link, ...(was.mileageTaken !== undefined && { mileageTaken: was.mileageTaken }), ...(was.mileageWas !== undefined && { mileageWas: was.mileageWas }), ...(was.mileageKept && { mileageKept: true as const }) }
+        : link;
+    if (was?.orderId && !same && was.mileageTaken !== undefined) {
+      const [from, to] = await Promise.all([db.orders.get(was.orderId), next?.orderId ? db.orders.get(next.orderId) : undefined]);
+      const stays = !!d && !!from && !!to && ofVisit(d, from) && !ofVisit(d, to);
+      if (from && !stays && from.mileageKm === was.mileageTaken) {
+        const left = await mileageOfOthers(from, id, prefs);
+        await setJobMileage(from.id, left?.km ?? was.mileageWas);
+        if (left) await db.scanLinks.update(left.id, { mileageTaken: left.km, mileageKept: undefined });
+      }
+    }
+    if (!next) return db.scanLinks.delete(id);
+    await db.scanLinks.put(next);
+    if (!next.orderId || !d) return;
+    if (next.mileageTaken === undefined) return settleMileages([next], [d], prefs);
+    // Back on its job by «Отменить» — with what it had written there, unless the job has been given another meanwhile.
+    const o = same ? undefined : await db.orders.get(next.orderId);
+    if (o && o.mileageKm !== next.mileageTaken && o.mileageKm === ((await mileageOfOthers(o, id, prefs))?.km ?? next.mileageWas)) await setJobMileage(o.id, next.mileageTaken);
+  });
 }
 
 async function tellScan(d: ScanDiag, link: ScanLink) {
@@ -129,21 +214,22 @@ export async function linkDiag(id: string, to: { vehicleId?: string; orderId?: s
   const was = await db.scanLinks.get(id);
   let vehicleId = to.vehicleId;
   if (to.orderId && !vehicleId) vehicleId = (await db.orders.get(to.orderId))?.vehicleId;
-  await db.scanLinks.put({ id, vehicleId, orderId: to.orderId, by: 'hand', at: nowIso() });
+  await setScanLink(id, { id, vehicleId, orderId: to.orderId, by: 'hand', at: nowIso() });
   return was;
 }
 
 export async function undoLink(id: string, was: ScanLink | undefined): Promise<void> {
-  if (was) await db.scanLinks.put(was);
-  else await db.scanLinks.delete(id);
+  await setScanLink(id, was);
 }
 
-/** The scanner's mileage written to the job by hand (km, as the person confirmed). */
+/** The scanner's mileage written to the job by hand (km, as the person confirmed) — only where writing it by itself is switched off. */
 export async function takeMileageByHand(id: string, km: number): Promise<void> {
   const link = await db.scanLinks.get(id);
   if (!link?.orderId) return;
+  const was = (await db.orders.get(link.orderId))?.mileageKm;
+  if (was === km) return void (await db.scanLinks.update(id, { mileageTaken: km }));
   await setJobMileage(link.orderId, km);
-  await db.scanLinks.update(id, { mileageTaken: km });
+  await db.scanLinks.update(id, { mileageTaken: km, mileageWas: was });
 }
 
 let started = false;
@@ -157,7 +243,7 @@ export function startScanDiags() {
     timer = setTimeout(() => void settleScanDiags().catch(() => undefined), ms);
   };
   Dexie.on('storagemutated', (parts: Record<string, unknown>) => {
-    if (Object.keys(parts).some((k) => /^idb:\/\/[^/]+\/(scanDiags|vehicles)\//.test(k))) later();
+    if (Object.keys(parts).some((k) => /^idb:\/\/[^/]+\/(scanDiags|scanLinks|vehicles)\//.test(k))) later();
   });
   later(8000);
 }

@@ -187,7 +187,7 @@ export async function readShopAnswers(msgs: WaMessage[], supplierId: string, ord
       else if (said === 'no') Object.assign(to, { same: undefined, off: new Date(m.t).toISOString() });
       continue;
     }
-    const said = termsSaid(text, new Date(m.t).toISOString(), to.word.pickup, !!to.word.pickup && (first || !!quoted));
+    const said = termsSaid(text, new Date(m.t).toISOString(), to.word.pickup, !!to.word.pickup && !!to.word.asked && (first || !!quoted));
     if (said.returnDays !== undefined || said.at) {
       out.told.add(m.id);
       if (!to.aside || quoted) terms.push({ to, id: m.id, t: m.t, said });

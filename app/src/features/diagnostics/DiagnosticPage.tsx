@@ -3,6 +3,7 @@ import { IconCar, IconChevronDown, IconClipboardList, IconCopy, IconFileTypePdf,
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
+import { formatKm } from '../../domain/odometer';
 import { carOf, cleanUnits, diagCar, dtcState, dtcText, mileageKm, mileageOf, statusWords, unitsWithCodes, type ScanComparison } from '../../domain/scanDiag';
 import type { ScanDiag, ScanDtc } from '../../domain/types';
 import { DTC_SURE, type DtcExplain } from '../../domain/dtcAi';
@@ -156,10 +157,11 @@ export function DiagnosticPage() {
           chevron={!!row.car}
         />
       )}
-      {km !== undefined && row.job && row.link?.mileageTaken !== km && (
+      {/* v1.115 (№133: «не спрашивать, а сразу добавить»): written by itself — asked only where that is switched off. */}
+      {km !== undefined && row.job && prefs && !prefs.autoMileage && row.link?.mileageTaken !== km && row.job.mileageKm !== km && (
         <ListRow
           left={<span className="row-icon" style={{ background: 'var(--mantine-color-teal-6)' }}><IconRefresh size={18} /></span>}
-          title={t('scan.takeMileage', { km: km.toLocaleString('en-US') })}
+          title={t('scan.takeMileage', { km: formatKm(km) })}
           onClick={() => void takeMileageByHand(d.id, km).then(() => toast('scan.mileageTaken'))}
           chevron
         />
@@ -208,13 +210,17 @@ export function DiagnosticPage() {
     </div>
   );
 
+  // The scanner's mileage is the job's (v1.115): written there by itself.
+  const onJob = km !== undefined && row.job?.mileageKm === km;
   const facts: [string, string | undefined, string?][] = [
     [t('scan.year'), raw.year.raw ? `${raw.year.raw}${raw.year.kind === 'range' || raw.year.kind === 'from' ? ` · ${t('scan.yearRange')}` : ''}` : undefined],
     [t('scan.engine'), raw.engine || undefined],
     [t('scan.displacement'), raw.displacement || undefined],
     [t('scan.cylinders'), raw.cylinders || undefined],
     [t('scan.trans'), d.vinInfo?.trans?.trim() || undefined],
-    [t('scan.mileage'), m.raw ? `${m.raw}${m.unit !== 'unknown' ? ` ${t(`scan.unit.${m.unit}`)}` : ''}` : undefined, m.doubt && m.doubt !== 'empty' ? t(`scan.doubt.${m.doubt}`) : undefined],
+    [t('scan.mileage'), m.raw ? `${m.value !== undefined ? formatKm(m.value) : m.raw}${m.unit !== 'unknown' ? ` ${t(`scan.unit.${m.unit}`)}` : ''}${onJob ? ` · ${t('scan.onJob')}` : ''}` : undefined, m.doubt && m.doubt !== 'empty' ? t(`scan.doubt.${m.doubt}`) : undefined],
+    // …and the job's own, when it is another one.
+    [t('scan.mileageJob'), row.job?.mileageKm !== undefined && !onJob ? `${formatKm(row.job.mileageKm)} ${t('scan.unit.km')}` : undefined],
     [t('scan.plate'), raw.plate || undefined],
     [t('scan.launchTime'), d.startedRaw ?? undefined],
     [t('scan.scannerName'), d.scannerName ?? undefined],

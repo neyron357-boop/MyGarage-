@@ -1,5 +1,5 @@
 import { ActionIcon, Box, Button, Group, Select, Stack, Text } from '@mantine/core';
-import { IconAlertTriangle, IconChevronLeft, IconChevronRight, IconCircleCheck, IconDeviceMobile, IconFileExport, IconPlus, IconReceiptOff } from '@tabler/icons-react';
+import { IconChevronDown, IconChevronLeft, IconChevronRight, IconCircleCheck, IconDeviceMobile, IconFileExport, IconPlus, IconReceiptOff } from '@tabler/icons-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
@@ -8,8 +8,11 @@ import { isAdvance, mayBeAdvance, type FinOp } from '../../../domain/finance';
 import { expenseTotal, isExpenseOp, needsReceipt, type DayFlow, type Period } from '../../../domain/financeReport';
 import { loadFinance, reportOf, type FinanceData } from '../../../services/finance';
 import { cashStatus, countReason, dmy, opView, reportView, type OpView, type ReportViewModel } from '../../../services/financeDocs';
+import { loadReportRecords, REPORT_TABLES, type ReportRecords } from '../../../services/report';
+import { useCalmQuery } from '../../../ui/calmQuery';
 import { DateField, DayPill, MonthField } from '../../../ui/DateFields';
 import { EmptyState, PageHeader, PageSkeleton, ScrollTabs } from '../../../ui/components';
+import { Fold } from '../../../ui/Fold';
 import { useLang, usePhone, useScreenLiveQuery } from '../../../ui/hooks';
 import { holdKeyboard } from '../../../ui/keyboard';
 import { afterStep } from '../../../ui/historyLayer';
@@ -19,6 +22,7 @@ import { ownerAppOn } from '../../../services/ownerApp';
 import { EntryDetails, useCategoryLabel } from '../LedgerTab';
 import { OwnerAppSheet } from '../OwnerApp';
 import { BalanceLine, CategoryBars, Waterfall, type FinTone, type WaterStep } from './charts';
+import { ProfitCard } from './ProfitCard';
 import { amountWords, ExportSheet, FinChip, OpSheet, OwnerSheet, plain, ReceiveSheet, signedPlain, toneOf } from './sheets';
 import './tracker.css';
 
@@ -89,6 +93,8 @@ export function MoneyTrackerPage() {
   const asked = periodFor(kind, { day, month, from: params.get('from') || undefined, to: params.get('to') || undefined }, today);
 
   const data = useScreenLiveQuery(() => loadFinance(), []);
+  // The net profit (v1.115): of every job, not of the money book — read beside it, the page does not wait for it.
+  const records = useCalmQuery(REPORT_TABLES, loadReportRecords, [], 1000);
   const r = useMemo(() => (data ? reportOf(data, asked) : undefined), [data, asked.from, asked.to]); // eslint-disable-line react-hooks/exhaustive-deps
   const v = useMemo(() => (data && r ? reportView(data, r, lang) : undefined), [data, r, lang]);
   const cats = useMemo(() => (data ? [...data.lookups.expenseCats.values()] : undefined), [data]);
@@ -179,8 +185,8 @@ export function MoneyTrackerPage() {
     <div className="fin" data-fin-tab={tab}>
       {head}
       {periodTabs}
-      <ScrollTabs value={tab} onChange={(x) => set({ tab: x })} items={TABS.map((x) => ({ value: x, label: t(`fin.tab.${x}`), count: x === 'overview' ? r.summary.proposals.length || undefined : undefined }))} />
-      {tab === 'overview' && <Overview v={v} data={data} onOp={openOp} onOwner={() => setOwning(true)} onTab={(x) => set({ tab: x })} />}
+      <ScrollTabs value={tab} onChange={(x) => set({ tab: x, of: undefined })} items={TABS.map((x) => ({ value: x, label: t(`fin.tab.${x}`), count: x === 'overview' ? r.summary.proposals.length || undefined : undefined }))} />
+      {tab === 'overview' && <Overview v={v} data={data} records={records} onOp={openOp} onOwner={() => setOwning(true)} onTab={(x) => set({ tab: x })} onSpent={() => set({ tab: 'expenses', of: 'profit' })} />}
       {tab === 'owner' && (
         <OwnerTab
           v={v}
@@ -194,7 +200,7 @@ export function MoneyTrackerPage() {
         />
       )}
       {tab === 'days' && <DaysTab v={v} onOp={openOp} />}
-      {tab === 'expenses' && <ExpensesTab v={v} data={data} onOp={openOp} />}
+      {tab === 'expenses' && <ExpensesTab v={v} data={data} onOp={openOp} spent={params.get('of') === 'profit'} onSpent={(on) => set({ of: on ? 'profit' : undefined })} />}
       {tab === 'count' && <CountTab v={v} onOp={openOp} />}
 
       <SheetFor value={opNow && opWords ? { op: opNow, x: opWords } : null}>
@@ -257,7 +263,7 @@ function Stepper({ onPrev, onNext, children }: { onPrev: () => void; onNext?: ()
 
 /* ---------------- Overview ---------------- */
 
-function Overview({ v, data, onOp, onOwner, onTab }: { v: ReportViewModel; data: FinanceData; onOp: (key: string) => void; onOwner: () => void; onTab: (t: Tab) => void }) {
+function Overview({ v, data, records, onOp, onOwner, onTab, onSpent }: { v: ReportViewModel; data: FinanceData; records?: ReportRecords; onOp: (key: string) => void; onOwner: () => void; onTab: (t: Tab) => void; onSpent: () => void }) {
   const { t } = useTranslation();
   const r = v.r;
   const s = r.summary;
@@ -321,6 +327,7 @@ function Overview({ v, data, onOp, onOwner, onTab }: { v: ReportViewModel; data:
   return (
     <Stack gap="lg" className="fin-cols" data-fin-overview>
       <div className="fin-col">
+        <ProfitCard records={records} period={r.period} onExpenses={onSpent} />
         <StatusLine v={v} />
         {!data.owner.confirmed && <OwnerQuestion data={data} onOwner={onOwner} />}
         {proposals.length > 0 && (
@@ -391,8 +398,13 @@ function Overview({ v, data, onOp, onOwner, onTab }: { v: ReportViewModel; data:
   );
 }
 
+/**
+ * The cash of the period in one word and, folded under it, what the manager looks at before he sends the report (v1.115, the owner's note
+ * №135: «этот сильно выделяется, скрой под список» — it stood open, orange, taller than the figures). One quiet line, closed at every opening.
+ */
 function StatusLine({ v }: { v: ReportViewModel }) {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
   const s = v.r.summary;
   const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
   // v1.97: on top — the cash in one word, as the owner's PDF says it; under it — what the manager fixes before he sends (a type,
@@ -400,22 +412,39 @@ function StatusLine({ v }: { v: ReportViewModel }) {
   const cash = cashStatus(v);
   const checks = [...v.checks, ...(s.notReconciled.includes('counted_before_end') ? [cap(t('fin.fact.why.counted_before_end'))] : [])];
   const ok = cash.tone === 'good' && !checks.length;
+  const line = (
+    <>
+      {ok ? <IconCircleCheck size={20} className="fin-status-ok" aria-hidden /> : null}
+      <span className="fin-status-cash">{cash.text}</span>
+      {checks.length > 0 ? (
+        <>
+          <span className="fin-status-n">
+            {t('fin.status.toCheck')} · <span className="tnum">{checks.length}</span>
+          </span>
+          <IconChevronDown size={18} className="fin-status-chev" aria-hidden />
+        </>
+      ) : null}
+    </>
+  );
   return (
-    <div className="fin-status" data-ok={ok || undefined} data-fin-status>
-      {ok ? <IconCircleCheck size={20} aria-hidden /> : <IconAlertTriangle size={20} aria-hidden />}
-      <div>
-        <span>{cash.text}</span>
-        {checks.length > 0 && (
-          <>
-            <div className="fin-status-head">{t('fin.status.notFully')}</div>
-            <ul className="fin-status-why" data-fin-checks>
-              {checks.map((w, i) => (
-                <li key={i}>{w}</li>
-              ))}
-            </ul>
-          </>
-        )}
-      </div>
+    <div className="fin-status" data-ok={ok || undefined} data-open={open || undefined} data-fin-status>
+      {checks.length > 0 ? (
+        <button type="button" className="fin-status-line tap" aria-expanded={open} onClick={() => setOpen((x) => !x)} data-fin-checks-open>
+          {line}
+        </button>
+      ) : (
+        <div className="fin-status-line">{line}</div>
+      )}
+      {checks.length > 0 && (
+        <Fold open={open}>
+          <div className="fin-status-head">{t('fin.status.notFully')}</div>
+          <ul className="fin-status-why" data-fin-checks>
+            {checks.map((w, i) => (
+              <li key={i}>{w}</li>
+            ))}
+          </ul>
+        </Fold>
+      )}
     </div>
   );
 }
@@ -673,14 +702,23 @@ function DayCard({ d, v, onOp }: { d: DayFlow; v: ReportViewModel; onOp: (key: s
 
 type MethodFilter = 'all' | 'cash' | 'card' | 'transfer' | 'cheque' | 'owner' | 'credit';
 
-function ExpensesTab({ v, data, onOp }: { v: ReportViewModel; data: FinanceData; onOp: (key: string) => void }) {
+/**
+ * `spent` (v1.115) — only the expenses recorded in these days: what the net profit takes off, the same figure. All money out has more in
+ * it — what was paid now for an earlier month's credit, given back to a customer, taken from the cash box.
+ */
+const isSpent = (o: FinOp) => o.entry?.source === 'expense';
+
+function ExpensesTab({ v, data, onOp, spent, onSpent }: { v: ReportViewModel; data: FinanceData; onOp: (key: string) => void; spent: boolean; onSpent: (on: boolean) => void }) {
   const { t } = useTranslation();
   const [method, setMethod] = useState<MethodFilter>('all');
   const [cat, setCat] = useState<string | null>(null);
   const [noReceipt, setNoReceipt] = useState(false);
   const outs = v.r.ops.filter(isExpenseOp);
   const methodOf = (o: FinOp): MethodFilter => (o.holder === 'owner' ? 'owner' : o.holder === 'none' ? 'credit' : o.method === 'card' || o.method === 'transfer' || o.method === 'cheque' ? o.method : 'cash');
-  const shown = outs.filter((o) => (method === 'all' || methodOf(o) === method) && (!cat || o.categoryId === cat) && (!noReceipt || (needsReceipt(o) && !o.receipt)));
+  // (Nothing beyond them these days: «Все» is the same list.)
+  const more = outs.some((o) => !isSpent(o));
+  const only = spent && more;
+  const shown = outs.filter((o) => (!only || isSpent(o)) && (method === 'all' || methodOf(o) === method) && (!cat || o.categoryId === cat) && (!noReceipt || (needsReceipt(o) && !o.receipt)));
   const methods = (['all', 'cash', 'card', 'transfer', 'cheque', 'owner', 'credit'] as MethodFilter[]).filter((m) => m === 'all' || outs.some((o) => methodOf(o) === m));
   const catOptions = [...new Set(outs.map((o) => o.categoryId).filter(Boolean) as string[])].map((id) => {
     const c = data.lookups.expenseCats.get(id);
@@ -695,11 +733,30 @@ function ExpensesTab({ v, data, onOp }: { v: ReportViewModel; data: FinanceData;
     <Stack gap="md" data-fin-expenses>
       <div className="fin-filters">
         <div className="chip-row fade-row" aria-label={t('fin.col.method')}>
-          {methods.map((m) => (
-            <button key={m} type="button" className="chip" data-active={method === m} onClick={() => setMethod(m)} data-fin-method={m}>
-              {methodWord(m)}
-            </button>
-          ))}
+          {methods.flatMap((m) => {
+            const chip = (
+              <button
+                key={m}
+                type="button"
+                className="chip"
+                data-active={method === m && !(only && m === 'all')}
+                onClick={() => {
+                  setMethod(m);
+                  if (m === 'all') onSpent(false);
+                }}
+                data-fin-method={m}
+              >
+                {methodWord(m)}
+              </button>
+            );
+            if (m !== 'all' || !more) return [chip];
+            return [
+              chip,
+              <button key="spent" type="button" className="chip" data-active={only} aria-pressed={only} onClick={() => onSpent(!only)} data-fin-spent>
+                {t('fin.ui.inProfit')}
+              </button>,
+            ];
+          })}
           {missing > 0 && (
             <button type="button" className="chip" data-active={noReceipt} onClick={() => setNoReceipt((n) => !n)} data-fin-no-receipt>
               <IconReceiptOff size={15} aria-hidden /> {t('fin.ui.noReceiptOnly')} · {missing}

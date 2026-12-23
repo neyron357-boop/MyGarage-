@@ -1,21 +1,22 @@
 import { Box, Button, Group, Modal, Stack, Text, Tooltip } from '@mantine/core';
 import { IconAlertTriangle, IconChartBar, IconDownload, IconFileTypePdf, IconShare } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { expenseEntry } from '../../domain/ledger';
 import type { Expense, ExpenseCategory } from '../../domain/types';
 import { likelyJobsFor, type JobOption } from '../../services/receipts';
 import { SheetFor } from '../../ui/lazy';
 import { EntryDetails } from '../money/LedgerTab';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
 import { owedIndex, owedSupplierIds, owedToOf } from '../../domain/debts';
 import { invoiceBuyer } from '../../domain/invoice';
 import { addDays, dubaiDate, formatDate, nowIso } from '../../domain/dates';
 import { formatAed } from '../../domain/money';
-import { computeReport } from '../../domain/reports';
 import { expenseNoteLine } from '../../domain/paperLines';
 import { downloadBlob, toCsv } from '../../services/backup';
 import { openPdf } from '../../services/documents';
+import { loadReportRecords, reportFor } from '../../services/report';
 import { EmptyState, Kpi, List, ListRow, Money, PageHeader, PageSkeleton, ScrollTabs, Section } from '../../ui/components';
 import { DateField } from '../../ui/DateFields';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
@@ -30,6 +31,9 @@ function range(p: Period, from: string, to: string): [string, string] {
   if (p === 'month') return [today.slice(0, 8) + '01', today];
   return [from || today, to || today];
 }
+
+/** A day given in the address — «2026-12-01»; anything else is none. */
+const dayParam = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
 
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
 /** «47 %» in Russian, as everywhere in the app (VAT «5 %»), «47%» in English (v1.69, PC audit Г10). */
@@ -115,31 +119,20 @@ export function ReportsPage() {
   const { t } = useTranslation();
   const lang = useLang();
   const { run, busy } = useAction();
-  const [period, setPeriod] = useState<Period>('month');
-  const [from, setFrom] = useState<string>();
-  const [to, setTo] = useState<string>();
+  // v1.115: opened from the Money Tracker's net profit — of the same days.
+  const [params] = useSearchParams();
+  const askedFrom = dayParam(params.get('from'));
+  const askedTo = dayParam(params.get('to'));
+  const [period, setPeriod] = useState<Period>(() => (askedFrom && askedTo && range('month', '', '').join() !== [askedFrom, askedTo].join() ? 'custom' : 'month'));
+  const [from, setFrom] = useState<string | undefined>(askedFrom);
+  const [to, setTo] = useState<string | undefined>(askedTo);
   const [f, tt] = range(period, from ?? '', to ?? '');
   // «Запчасти» with no job (v0.99, audit Ф26): their list, then one of them with its likely jobs.
   const [looseOpen, setLooseOpen] = useState(false);
   const [loose, setLoose] = useState<{ e: Expense; suggest: JobOption[] } | null>(null);
-  const data = useScreenLiveQuery(async () => {
-    const [orders, invoices, items, allExpenses, payments, closings, cats, incomes, moves] = await Promise.all([
-      db.orders.toArray(),
-      db.invoices.toArray(),
-      db.items.toArray(),
-      db.expenses.toArray(),
-      db.payments.toArray(),
-      db.cashClosings.toArray(),
-      db.expenseCategories.toArray(),
-      db.incomes.toArray(),
-      db.stockMoves.toArray(),
-    ]);
-    const expenses = allExpenses.filter((e) => !e.voidedAt);
-    const stockExpenseIds = moves.flatMap((m) => (m.expenseId ? [m.expenseId] : []));
-    return { report: computeReport({ from: f, to: tt, orders, invoices, items, expenses, payments, closings, incomes, partsCategoryId: cats.find((c) => c.code === 'parts')?.id, stockExpenseIds }), invoices, payments, expenses, cats, orders };
-  }, [f, tt]);
-  if (!data) return <PageSkeleton />;
-  const r = data.report;
+  const data = useScreenLiveQuery(() => loadReportRecords(), []);
+  const r = useMemo(() => (data ? reportFor(data, f, tt) : undefined), [data, f, tt]);
+  if (!data || !r) return <PageSkeleton />;
   const catName = (id: string) => {
     const c = data.cats.find((x) => x.id === id);
     return c ? (lang === 'ru' ? c.nameRu : c.nameEn) : id;
@@ -193,11 +186,11 @@ export function ReportsPage() {
       `payments-${f}-${tt}.csv`,
     );
   };
-  const empty = r.revenueGross === 0 && r.expensesGross === 0 && r.ordersReceived === 0;
+  const empty = [r.revenueGross, r.oldInvoicesPaid, r.otherIncome, r.writtenOffGross, r.partsCostGross, r.expensesGross, r.ordersReceived].every((x) => x === 0);
   return (
     <>
       {/* «‹» on a phone (v1.20.3, design audit 01/12, Р2): it is opened from «Ещё», not a tab of the bar. */}
-      <PageHeader back={phone ? '/more' : undefined} title={t('report.title')} subtitle={`${formatDate(f)} – ${formatDate(tt)}`} />
+      <PageHeader back={params.has('from') ? '/money/tracker' : phone ? '/more' : undefined} title={t('report.title')} subtitle={`${formatDate(f)} – ${formatDate(tt)}`} />
       <ScrollTabs value={period} onChange={(v) => setPeriod(v as Period)} items={(['today', 'week', 'month', 'custom'] as const).map((p) => ({ value: p, label: t(`report.period.${p}`) }))} />
       {period === 'custom' && (
         <SimpleGrid cols={2} mb="md">
@@ -233,6 +226,7 @@ export function ReportsPage() {
             <Section title={t('report.pnl')} description={t('report.pnlHint')} mt={0}>
               <List>
                 <ListRow title={t('report.revenueGross')} right={<Money fils={r.revenueGross} size="sm" />} />
+                {r.oldInvoicesPaid > 0 && <ListRow title={`+ ${t('report.oldInvoicesPaid')}`} right={<Money fils={r.oldInvoicesPaid} size="sm" />} />}
                 {r.otherIncome > 0 && <ListRow title={`+ ${t('report.otherIncome')}`} right={<Money fils={r.otherIncome} size="sm" />} />}
                 {r.writtenOffGross > 0 && <ListRow title={`− ${t('report.writtenOff')}`} right={<Money fils={r.writtenOffGross} size="sm" />} />}
                 <ListRow title={`− ${t('report.partsCost')}`} right={<Money fils={r.partsCostGross} size="sm" />} />

@@ -1,6 +1,6 @@
 import { dubaiDate, dubaiTime } from './dates';
-import type { LedgerEntry, LedgerSource } from './ledger';
-import type { CashClosing, CashMovement, CreditPayment, Customer, Expense, Income, IncomeCategory, Order, Payment, Settings } from './types';
+import { expenseEntry, incomeEntry, type LedgerEntry, type LedgerSource } from './ledger';
+import type { CashClosing, CashMovement, CreditPayment, Customer, Expense, Income, IncomeCategory, MoneyLogRow, Order, Payment, Settings } from './types';
 
 /*
  * The money book read the way the owner needs it (v1.96, «Money Tracker — Complete Financial Reporting Redesign»): every
@@ -109,6 +109,8 @@ export interface FinContext {
   tags: Map<string, MoneyTagLike>;
   /** Operation key → the moment it was recorded: its time of day is known only when recorded on its own day. */
   recordedAt: Map<string, string>;
+  /** Operation key → the moment it was written down in the app, whatever was changed since (`writtenAtOf`). */
+  writtenAt?: Map<string, string>;
   /** Record ids with a receipt or a proof photo. */
   receipts: Set<string>;
   /** Names for the lines: a customer, an employee. */
@@ -126,6 +128,8 @@ export interface FinOp {
   at: string;
   /** HH:MM (Dubai) — only when recorded on its own day; else the time is not known. */
   time?: string;
+  /** v1.115 (the owner's note №136): the moment it was written down in the app (ISO) — a new day of the operation never moves it. */
+  writtenAt?: string;
   kind: 'in' | 'out';
   amountFils: number;
   /** Signed effect on the cash box / the bank (card, transfer, cheque). */
@@ -174,6 +178,36 @@ export function recordedAtOf(raw: {
   for (const c of raw.creditPayments) out.set(opKey('credit', c.id), c.paidAt);
   for (const m of raw.movements) out.set(opKey('movement', m.id), m.at);
   for (const c of raw.closings) out.set(opKey('closing', c.id), c.closedAt);
+  return out;
+}
+
+/**
+ * When each line was written down in the app (v1.115, the owner's note №136: «я могу добавить расход задним числом, но время записи
+ * должно оставаться неизменённым, фиксированным»): the clock of that moment — not the day the operation is said to be of, and not moved
+ * by any change since. A payment or a cash movement moved to another day before v1.115 lost it; the change log (v1.96) still has it: its
+ * first row — the record added — says the moment, or, of a record older than the log, the first change of the time says what it was.
+ */
+export function writtenAtOf(raw: Parameters<typeof recordedAtOf>[0] & { payments: readonly Pick<Payment, 'id' | 'typedAt' | 'receivedAt' | 'writtenAt'>[]; movements: readonly Pick<CashMovement, 'id' | 'at' | 'writtenAt'>[] }, log: readonly Pick<MoneyLogRow, 'table' | 'recId' | 'act' | 'at' | 'was'>[] = []): Map<string, string> {
+  const out = recordedAtOf(raw);
+  for (const p of raw.payments) if (p.writtenAt) out.set(opKey('payment', p.id), p.writtenAt);
+  for (const m of raw.movements) if (m.writtenAt) out.set(opKey('movement', m.id), m.writtenAt);
+  const source: Record<string, string> = { payments: 'payment', cashMovements: 'movement' };
+  const rows = new Map<string, (typeof log)[number][]>();
+  for (const r of log) {
+    if (!source[r.table]) continue;
+    const key = opKey(source[r.table], r.recId);
+    if (out.has(key)) (rows.get(key) ?? rows.set(key, []).get(key)!).push(r);
+  }
+  for (const [key, list] of rows) {
+    list.sort((a, b) => a.at.localeCompare(b.at));
+    // (`add` further on — put back by «Отменить» after a deletion: not the first writing)
+    if (list[0].act === 'add') {
+      out.set(key, list[0].at);
+      continue;
+    }
+    const was = list.map((r) => (list[0].table === 'payments' ? (r.was?.typedAt ?? r.was?.receivedAt) : r.was?.at)).find((x) => typeof x === 'string');
+    if (was) out.set(key, was as string);
+  }
   return out;
 }
 
@@ -389,6 +423,7 @@ export function classify(e: LedgerEntry, ctx: FinContext): FinOp {
     date: e.date,
     at: e.at,
     time,
+    writtenAt: ctx.writtenAt?.get(key),
     kind: e.kind,
     amountFils: e.amountFils,
     cash: e.purse === 'cash' ? signed : 0,
@@ -412,6 +447,19 @@ export function classify(e: LedgerEntry, ctx: FinContext): FinOp {
   };
 }
 
+/** Money that is neither earned nor spent: the owner's own, given or handed back, moved between purses, put to even the cash. */
+const NOT_PROFIT: ReadonlySet<TxnType> = new Set<TxnType>(['owner_cash_advance', 'owner_bank_advance', 'cash_returned_to_owner', 'internal_transfer', 'cash_adjustment']);
+
+/** What of the incomes and the expenses the profit leaves aside (v1.115): by their type — recorded, by the owner's rule, or by hand; never a proposal. */
+export function profitAside(raw: { incomes: readonly Income[]; expenses: readonly Expense[] }, ctx: Pick<FinContext, 'owner' | 'expenseCodes' | 'tags'>): { incomes: Set<string>; expenses: Set<string> } {
+  const full: FinContext = { ...ctx, recordedAt: new Map(), receipts: new Set() };
+  const aside = (e: Omit<LedgerEntry, 'cashAfter' | 'cardAfter'>) => NOT_PROFIT.has(classify({ ...e, cashAfter: 0, cardAfter: 0 }, full).type);
+  return {
+    incomes: new Set(raw.incomes.filter((i) => aside(incomeEntry(i))).map((i) => i.id)),
+    expenses: new Set(raw.expenses.filter((e) => aside(expenseEntry(e))).map((e) => e.id)),
+  };
+}
+
 /** An order closed «paid to the owner»: money the owner took himself — not the cash box's. */
 export function ownerTookOp(o: OwnerTook, ctx: FinContext): FinOp {
   const date = dubaiDate(o.at);
@@ -422,6 +470,7 @@ export function ownerTookOp(o: OwnerTook, ctx: FinContext): FinOp {
     date,
     at: `${date}T${dubaiTime(o.at)}`,
     time: dubaiTime(o.at),
+    writtenAt: o.at,
     kind: 'in',
     amountFils: o.fils,
     cash: 0,

@@ -23,6 +23,25 @@ const FIELDS: Record<string, readonly string[]> = {
   settings: ['owner', 'cashStartFils', 'cardStartFils'],
 };
 
+/** The field that says when a record of money was written down in the app. */
+const WRITTEN: Record<string, string> = { payments: 'writtenAt', incomes: 'createdAt', expenses: 'createdAt', creditPayments: 'paidAt', cashMovements: 'writtenAt', cashClosings: 'closedAt' };
+
+/**
+ * When a money record was written down never changes (v1.115, the owner's note №136: «время записи должно оставаться неизменённым,
+ * фиксированным»): whatever else of it is changed here — its day, sum, way — this field stays as it was, whoever asks. (A record
+ * brought by the server is taken as it is: it was held to the same on its device.)
+ */
+export function fixWritten(db: Dexie) {
+  for (const [name, field] of Object.entries(WRITTEN)) {
+    const table = db.tables.find((t) => t.name === name);
+    table?.hook('updating', function (mods, _key, obj, trans) {
+      const was = (obj as Record<string, unknown> | undefined)?.[field];
+      if (was === undefined || !(field in mods) || (mods as Record<string, unknown>)[field] === was || isRemote(trans)) return undefined;
+      return { [field]: was };
+    });
+  }
+}
+
 const own = (table: string, obj: Record<string, unknown>) => table !== 'cashMovements' || !(obj.paymentId || obj.incomeId || obj.expenseId || obj.creditPaymentId);
 
 function pick(obj: Record<string, unknown> | undefined, fields: readonly string[]): Record<string, unknown> {

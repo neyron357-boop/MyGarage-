@@ -330,7 +330,9 @@ describe('the invoices from before the app among a customer\u2019s debts (v0.47)
     ]);
     // In the owner's report the part set against them is money in of its own (they were never revenue here).
     const [orders, invoices, items, expenses, payments, closings, incomes] = await Promise.all([db.orders.toArray(), db.invoices.toArray(), db.items.toArray(), db.expenses.toArray(), db.payments.toArray(), db.cashClosings.toArray(), db.incomes.toArray()]);
-    expect(computeReport({ from: '2000-01-01', to: '2100-01-01', orders, invoices, items, expenses, payments, closings, incomes }).otherIncome).toBe(40_000);
+    const r = computeReport({ from: '2000-01-01', to: '2100-01-01', orders, invoices, items, expenses, payments, closings, incomes });
+    // (v1.115: said apart from other money in — invoices from before the app)
+    expect([r.oldInvoicesPaid, r.otherIncome]).toEqual([40_000, 0]);
     // The rest of a payment past them goes to the job.
     const second = await addDebtPayment({ amountFils: 30_000, method: 'card', customerId });
     expect(second.historyParts).toEqual([{ invoiceId: 'hi-jun', amountFils: 10_000 }]);

@@ -25,6 +25,7 @@ import { useAction, useLang } from '../../../ui/hooks';
 import { downloadFile, shareOrDownload } from '../../../ui/share';
 import { useWaSel } from '../../../ui/waSel';
 import { ChatPicker } from '../../whatsapp/ChatPicker';
+import { WrittenAt } from '../WrittenAt';
 import type { FinTone } from './charts';
 
 /*
@@ -33,7 +34,8 @@ import type { FinTone } from './charts';
  * linked, confirmed or sent by itself — the app only offers.
  */
 
-export const plain = (fils: number) => formatAed(fils, 'en', false);
+/** A sum as it is; below zero — with a minus, not a hyphen. */
+export const plain = (fils: number) => `${fils < 0 ? '−' : ''}${formatAed(Math.abs(fils), 'en', false)}`;
 export const signedPlain = (fils: number) => `${fils < 0 ? '−' : fils > 0 ? '+' : ''}${plain(Math.abs(fils))}`;
 export const toneOf = (o: FinOp): FinTone => (o.type === 'cash_returned_to_owner' || o.type === 'internal_transfer' ? 'move' : o.type === 'cash_adjustment' || o.type === 'credit_purchase' ? 'warn' : o.kind === 'in' ? 'in' : 'out');
 /** An operation's amount with its sign — a count: its difference. */
@@ -48,9 +50,9 @@ export function FinChip({ tone, children }: { tone: FinTone | 'good' | 'dim'; ch
   );
 }
 
-function Fact({ label, children, onClick }: { label: string; children: React.ReactNode; onClick?: () => void }) {
+function Fact({ label, children, onClick, wide }: { label: string; children: React.ReactNode; onClick?: () => void; /** A long value: it takes all the label leaves. */ wide?: boolean }) {
   return (
-    <div className={onClick ? 'fin-fact tap' : 'fin-fact'} onClick={onClick} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined}>
+    <div className={onClick ? 'fin-fact tap' : 'fin-fact'} data-wide={wide || undefined} onClick={onClick} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined}>
       <span className="fin-fact-label">{label}</span>
       <span className="fin-fact-value">{children}</span>
     </div>
@@ -126,7 +128,13 @@ export function OpSheet({
           </div>
         )}
         <div className="fin-facts">
-          <Fact label={t('fin.ui.when')}>{[dmy(op.date), op.time ?? (op.count ? '' : t('fin.status.timeUnknown'))].filter(Boolean).join(' · ')}</Fact>
+          {/* v1.115 (№136): the day it is of — and, apart, when it was written down: never «time not recorded», never moved. */}
+          <Fact label={t('fin.ui.when')}>{[dmy(op.date), op.time].filter(Boolean).join(' · ')}</Fact>
+          {op.writtenAt && (
+            <Fact label={t('ledger.written')} wide>
+              <WrittenAt at={op.writtenAt} date={op.date} />
+            </Fact>
+          )}
           <Fact label={t('fin.col.type')}>
             {x.type}
             {op.by === 'hand' ? <span className="fin-dim"> · {t('fin.status.byHand')}</span> : op.by === 'rule' ? <span className="fin-dim"> · {t('fin.status.byRule')}</span> : null}

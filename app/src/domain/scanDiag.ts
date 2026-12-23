@@ -13,7 +13,8 @@ import type { ScanDiag, ScanDtc, ScanSystem, ScannerPrefs } from './types';
 export const DEFAULT_SCANNER: Required<ScannerPrefs> = {
   drafts: true,
   autoLink: true,
-  autoMileage: false,
+  // v1.115 (the owner's note №133: «не спрашивать, а сразу добавить»): written by itself unless switched off
+  autoMileage: true,
   autoJob: false,
   history: true,
   notify: true,
@@ -127,6 +128,16 @@ export const isHistory = (d: ScanDiag): boolean => {
   const came = Date.parse(d.firstReceivedAt ?? d.receivedAt ?? '');
   return !Number.isFinite(made) || !Number.isFinite(came) || came - made > FRESH_MS;
 };
+
+const DAY_MS = 86_400_000;
+/**
+ * Made at this visit (v1.115): from three days before the car came (scanned first, the job made after) to a day after it closed. Only such
+ * a session gives the job its mileage: an old scan put on today's job for its parts says what the car had then.
+ */
+export function ofVisit(d: ScanDiag, o: { arrivedAt?: string; createdAt: string; closedAt?: string }): boolean {
+  const at = diagTime(d);
+  return at >= Date.parse(o.arrivedAt ?? o.createdAt) - 3 * DAY_MS && (!o.closedAt || at <= Date.parse(o.closedAt) + DAY_MS);
+}
 
 export const unitKey = (s?: ScanSystem | null): string =>
   (s?.nameId ?? '').trim().toLowerCase() || (s?.name ?? '').trim().toLowerCase().replace(/\s+/g, ' ') || '?';

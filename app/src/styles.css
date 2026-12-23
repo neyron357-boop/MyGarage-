@@ -2099,14 +2099,41 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
 .car-thumb {
   position: relative;
 }
-/* On the job: the model's photo in the photo's place, «Фото машины» on it — a tap takes the car's own. */
+/* On the job: the model's photo in the photo's place — a tap shows it whole (v1.115, №129), the camera in its corner takes the car's
+   own. Two buttons, the camera's place 44 pt whatever its circle is — on the small photo of the job's row it hangs over the corner
+   (calm.css), so that the middle of the photo is the photo's at every width. */
 .job-cover[data-stock] {
+  position: relative;
+  isolation: isolate;
   background: var(--app-soft);
+}
+.job-cover-view {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
 }
 .job-cover-take {
   position: absolute;
-  right: 12px;
-  bottom: 12px;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 12px;
+  border: 0;
+  background: none;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.job-cover-take > span {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -2114,7 +2141,6 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   padding: 0 12px;
   border-radius: 999px;
   background: rgb(0 0 0 / 0.5);
-  color: #fff;
   font-size: 13px;
   font-weight: 600;
 }
@@ -4537,6 +4563,18 @@ html .job-tabs .scroll-tabs button[data-tint='green'][role='tab'] .count {
      iPhone's haptic) stays inside the photo — it lay over «Проверить ИИ» and took its tap. */
   position: relative;
   isolation: isolate;
+}
+.car-shot-img[data-still] {
+  cursor: default;
+}
+[data-plate-sheet] > .car-shot {
+  margin-bottom: 0;
+}
+.car-shot-wait {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  max-height: 260px;
 }
 .car-shot-img[data-held] {
   transform: scale(0.98);

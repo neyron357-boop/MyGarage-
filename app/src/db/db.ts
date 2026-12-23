@@ -61,7 +61,7 @@ import type {
   SupplierReturn,
   Vehicle,
 } from '../domain/types';
-import { installMoneyLog } from './moneyLog';
+import { fixWritten, installMoneyLog } from './moneyLog';
 import { installQuickReads } from './quickReads';
 import { installSyncHooks, isRemote, STAMP } from './syncHooks';
 
@@ -360,6 +360,7 @@ export class GarageDB extends Dexie {
     installGuards(this);
     installSyncHooks(this);
     installMoneyLog(this);
+    fixWritten(this);
   }
 }
 

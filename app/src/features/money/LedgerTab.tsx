@@ -35,6 +35,7 @@ import { ExpenseOwedTo, OwedName } from './OwedTo';
 import { PaidSignLine } from './PaidSign';
 import { ExpenseSeller } from './ExpenseSeller';
 import { Proofs } from './Proofs';
+import { EntryWritten } from './WrittenAt';
 import { SalaryEntryBlock, salaryLabel } from './Salaries';
 import { SheetFor } from '../../ui/lazy';
 import { ShelfIntake } from '../parts/ShelfIntake';
@@ -346,6 +347,8 @@ export function EntryDetails({
               </Text>
             ))}
         </Group>
+        {/* When it was written down (v1.115, №136) — whatever day it is said to be of. */}
+        <EntryWritten entry={entry} />
         {/* Whose it is (v0.99, audit Ф20): a job's car, number and customer; a credit's payment — to whom. */}
         <EntryWho entry={entry} />
         {salary && <SalaryEntryBlock expenseId={entry.id} />}

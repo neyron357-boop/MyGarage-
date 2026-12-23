@@ -686,6 +686,23 @@ describe('reports', () => {
     expect(waived({ at: '2026-11-07T10:00:00.000Z', fils: 31500, via: 'owner' }).writtenOffGross).toBe(0);
     expect(waived({ at: '2026-12-02T10:00:00.000Z', fils: 31500 }).writtenOffGross).toBe(0);
     expect(waived({ at: '2026-11-07T10:00:00.000Z', fils: 31500 }, []).writtenOffGross).toBe(0);
+    // v1.115 (№134, the net profit): the owner's own money given and handed back is neither earned nor spent; an invoice from before the
+    // app paid now is said apart from other money in — and counts once.
+    const money = { ...base, orders: [order()], invoices: [inv] };
+    const income = (id: string, category: string, amountFils: number, more: object = {}) => ({ id, date: '2026-11-10', category, amountFils, method: 'cash' as const, createdAt: '', ...more });
+    const net = computeReport({
+      ...money,
+      incomes: [income('emil', 'emil', 800000), income('scrap', 'other', 5000), income('debt', 'debt', 100000, { historyParts: [{ invoiceId: 'h1', amountFils: 60000 }] })],
+      payments: [{ id: 'p', orderId: 'o1', customerId: 'c1', kind: 'payment', method: 'cash', amountFils: 31500, receiptNumber: '', receivedAt: '2026-11-10T12:00:00.000Z', incomeId: 'debt' }],
+      expenses: [
+        { id: 'back', date: '2026-11-11', categoryId: 'other', amountFils: 200000, vatFils: 0, method: 'cash', createdAt: '' },
+        { id: 'rent', date: '2026-11-11', categoryId: 'rent', amountFils: 10000, vatFils: 0, method: 'cash', createdAt: '' },
+      ],
+      aside: { incomes: new Set(['emil']), expenses: new Set(['back']) },
+    });
+    expect([net.oldInvoicesPaid, net.otherIncome, net.expensesGross]).toEqual([60000, 5000 + (100000 - 31500 - 60000), 10000]);
+    expect(net.expensesByCategory).toEqual([{ categoryId: 'rent', gross: 10000 }]);
+    expect(net.grossProfit).toBe(31500 + 60000 + 13500 - 10000);
   });
 });
 

@@ -385,367 +385,6 @@ function groupCredits(list, suppliers, lenders = []) {
 }
 var creditLeft = (expense, paid) => expense.amountFils - paid.reduce((s, p) => s + (p.voidedAt ? 0 : p.amountFils), 0);
 
-// src/domain/finance.ts
-var IN_TYPES = ["customer_payment", "customer_deposit", "other_income", "owner_cash_advance", "internal_transfer", "cash_adjustment"];
-var OUT_TYPES = ["operating_expense", "credit_repayment", "cash_returned_to_owner", "customer_refund", "internal_transfer", "cash_adjustment"];
-var opKey = (source, id) => `${source}:${id}`;
-function recordedAtOf(raw) {
-  const out = /* @__PURE__ */ new Map();
-  for (const p of raw.payments) out.set(opKey("payment", p.id), p.typedAt ?? p.receivedAt);
-  for (const i of raw.incomes) out.set(opKey("income", i.id), i.createdAt);
-  for (const e of raw.expenses) out.set(opKey("expense", e.id), e.createdAt);
-  for (const c of raw.creditPayments) out.set(opKey("credit", c.id), c.paidAt);
-  for (const m of raw.movements) out.set(opKey("movement", m.id), m.at);
-  for (const c of raw.closings) out.set(opKey("closing", c.id), c.closedAt);
-  return out;
-}
-var ownerTookOf = (orders) => orders.filter((o) => o.waived?.via === "owner" && o.waived.fils > 0).map((o) => ({ orderId: o.id, at: o.waived.at, fils: o.waived.fils, customerId: o.customerId, vehicleId: o.vehicleId }));
-var customerTitle = (c) => c ? (c.type === "company" && c.companyName ? c.companyName : c.name) || void 0 : void 0;
-var plainWords = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-function ownerSetupOf(settings, incomeCats) {
-  const o = settings.owner;
-  if (o?.confirmedAt) {
-    const first = incomeCats.find((c) => o.categories?.includes(c.code));
-    return { name: o.name || first?.nameEn || first?.nameRu || "", categories: o.categories ?? [], confirmed: !!o.categories?.length, decided: true };
-  }
-  const named = o?.name ? plainWords(o.name) : "";
-  const looks = incomeCats.filter((c) => c.code === "emil" || !!named && (plainWords(c.nameEn) === named || plainWords(c.nameRu) === named));
-  return { name: o?.name || looks[0]?.nameEn || looks[0]?.nameRu || "", categories: looks.map((c) => c.code), confirmed: false, decided: false };
-}
-var letters = (s) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-function near(a, b) {
-  if (a === b) return true;
-  if (a.length < 4 || b.length < 4 || a[0] !== b[0] || Math.abs(a.length - b.length) > 1) return false;
-  let i = 0;
-  let j = 0;
-  let edits = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) {
-      i++;
-      j++;
-      continue;
-    }
-    if (++edits > 1) return false;
-    if (a.length > b.length) i++;
-    else if (b.length > a.length) j++;
-    else {
-      i++;
-      j++;
-    }
-  }
-  return edits + (a.length - i) + (b.length - j) <= 1;
-}
-function namesSomeone(text, names) {
-  if (!text) return false;
-  const words = letters(text).split(" ").filter(Boolean);
-  const wanted = names.map(letters).flatMap((n) => n.split(" ")).filter((w) => w.length >= 3);
-  return words.some((w) => wanted.some((n) => near(w, n)));
-}
-var METHOD = (e) => e.purse === "cash" ? "cash" : e.purse === "outside" ? "not_recorded" : e.purse === "credit" ? "none" : e.method === "transfer" ? "transfer" : e.method === "cheque" ? "cheque" : "card";
-var HOLDER = (e) => e.purse === "cash" ? "cash_box" : e.purse === "outside" ? "owner" : e.purse === "credit" ? "none" : "bank";
-var advanceFor = (e) => e.purse === "card" ? "owner_bank_advance" : "owner_cash_advance";
-function recordedType(e, ctx) {
-  const outside = e.purse === "outside";
-  switch (e.source) {
-    case "payment":
-      if (e.category === "refund") return { type: outside ? "owner_direct_payment" : "customer_refund", by: "recorded" };
-      if (outside) return { type: "owner_direct_collection", by: "recorded" };
-      return { type: e.category === "prepayment" ? "customer_deposit" : "customer_payment", by: "recorded" };
-    case "income": {
-      const ownerCat = ctx.owner.categories.includes(e.category);
-      if (outside) return { type: "owner_direct_collection", by: "recorded" };
-      if (e.category === "debt" || e.category === "service" || e.category === "sales") return { type: "customer_payment", by: "recorded" };
-      if (ownerCat && ctx.owner.confirmed) return { type: advanceFor(e), by: "rule" };
-      if (ownerCat) return { type: "other_income", by: "recorded", proposal: { type: advanceFor(e), why: "owner_category" } };
-      if (e.purse === "cash" && e.amountFils < 100) return { type: "other_income", by: "recorded", proposal: { type: "cash_adjustment", why: "tiny" } };
-      return { type: "other_income", by: "recorded" };
-    }
-    case "expense": {
-      if (e.purse === "credit") return { type: "credit_purchase", by: "recorded" };
-      if (outside) return { type: "owner_direct_payment", by: "recorded" };
-      const code = ctx.expenseCodes.get(e.category);
-      if (code === "debts") return { type: "credit_repayment", by: "recorded" };
-      if (!e.salary && namesSomeone([e.vendor, e.expenseNote].filter(Boolean).join(" "), ctx.owner.names)) {
-        return { type: "operating_expense", by: "recorded", proposal: { type: "cash_returned_to_owner", why: "owner_named" } };
-      }
-      return { type: "operating_expense", by: "recorded" };
-    }
-    case "credit":
-      return { type: "credit_repayment", by: "recorded" };
-    case "movement":
-      switch (e.category) {
-        case "collection":
-          return { type: "cash_returned_to_owner", by: "recorded" };
-        case "adjustment":
-          return { type: "cash_adjustment", by: "recorded" };
-        case "refund":
-          return { type: "customer_refund", by: "recorded" };
-        case "order_payment":
-        case "debt_payment":
-          return { type: "customer_payment", by: "recorded" };
-        case "prepayment":
-          return { type: "customer_deposit", by: "recorded" };
-        case "credit":
-        case "credit_payment":
-          return { type: "credit_repayment", by: "recorded" };
-        default:
-          return { type: e.kind === "in" ? "other_income" : "operating_expense", by: "recorded" };
-      }
-    case "closing":
-    default:
-      return { type: "cash_adjustment", by: "recorded" };
-  }
-}
-function handType(t, e) {
-  if (t === "owner_cash_advance" || t === "owner_bank_advance") return e.kind === "in" && (e.purse === "cash" || e.purse === "card") ? advanceFor(e) : void 0;
-  if (e.purse === "outside") return t === "owner_direct_payment" || t === "owner_direct_collection" ? t : void 0;
-  if (e.purse === "credit") return t === "credit_purchase" ? t : void 0;
-  if (e.kind === "in") return IN_TYPES.includes(t) ? t : void 0;
-  return OUT_TYPES.includes(t) ? t : void 0;
-}
-function flowLine(type, kind, categoryCode, salary) {
-  switch (type) {
-    case "owner_cash_advance":
-    case "owner_bank_advance":
-      return "owner";
-    case "customer_payment":
-    case "customer_deposit":
-      return kind === "in" ? "customers" : "refunds";
-    case "customer_refund":
-      return "refunds";
-    case "other_income":
-      return "other_in";
-    case "cash_returned_to_owner":
-      return "returned";
-    case "credit_repayment":
-      return "credit_repay";
-    case "internal_transfer":
-      return kind === "in" ? "transfer_in" : "transfer_out";
-    case "cash_adjustment":
-      return "adjust";
-    default:
-      if (kind === "in") return "other_in";
-      if (salary || categoryCode === "salaries") return "staff";
-      return categoryCode === "parts" ? "parts" : "workshop";
-  }
-}
-function counterpartyOf(e, type, ctx) {
-  if (type === "owner_cash_advance" || type === "owner_bank_advance") return ctx.tags.get(opKey(e.source, e.id))?.advance?.from || ctx.owner.names[0];
-  if (type === "cash_returned_to_owner") return ctx.owner.names[0];
-  if (e.salary) return ctx.employeeName?.(e.salary.employeeId);
-  if (e.kind === "out") return e.owedTo || e.vendor || void 0;
-  return e.customerId ? ctx.customerName?.(e.customerId) : void 0;
-}
-function classify(e, ctx) {
-  const key2 = opKey(e.source, e.id);
-  const tag = ctx.tags.get(key2);
-  const rec = recordedType(e, ctx);
-  const hand = tag?.type ? handType(tag.type, e) : void 0;
-  const type = hand ?? rec.type;
-  const recorded = ctx.recordedAt.get(key2);
-  const time = recorded && dubaiDate(recorded) === e.date ? dubaiTime(recorded) : void 0;
-  const signed = e.kind === "in" ? e.amountFils : -e.amountFils;
-  const code = e.source === "expense" ? ctx.expenseCodes.get(e.category) : e.source === "credit" ? ctx.expenseCodes.get(e.credit?.categoryId ?? "") : e.source === "income" ? e.category : void 0;
-  const canFund = e.kind === "out" && (e.purse === "cash" || e.purse === "card") && type !== "cash_adjustment" && type !== "internal_transfer";
-  const funds = canFund ? (tag?.funds ?? []).filter((f) => f.fils > 0) : [];
-  return {
-    key: key2,
-    source: e.source,
-    id: e.id,
-    date: e.date,
-    at: e.at,
-    time,
-    kind: e.kind,
-    amountFils: e.amountFils,
-    cash: e.purse === "cash" ? signed : 0,
-    bank: e.purse === "card" ? signed : 0,
-    type,
-    by: hand ? "hand" : rec.by,
-    proposal: hand ? void 0 : rec.proposal,
-    method: METHOD(e),
-    holder: HOLDER(e),
-    line: e.purse === "cash" ? e.closing ? "count" : flowLine(type, e.kind, code, !!e.salary) : void 0,
-    counterparty: counterpartyOf(e, type, ctx),
-    categoryId: e.source === "expense" ? e.category : e.source === "credit" ? e.credit?.categoryId : void 0,
-    categoryCode: code,
-    orderId: e.orderId,
-    vehicleId: e.vehicleId,
-    customerId: e.customerId,
-    receipt: ctx.receipts.has(e.id) || !!e.receiptMediaId,
-    funds,
-    count: e.closing ? { actualFils: e.closing.actualFils, expectedFils: e.closing.actualFils - e.closing.diffFils, diffFils: e.closing.diffFils, why: e.note || tag?.why || void 0 } : void 0,
-    entry: e
-  };
-}
-function ownerTookOp(o, ctx) {
-  const date = dubaiDate(o.at);
-  return {
-    key: opKey("owner_took", o.orderId),
-    source: "owner_took",
-    id: o.orderId,
-    date,
-    at: `${date}T${dubaiTime(o.at)}`,
-    time: dubaiTime(o.at),
-    kind: "in",
-    amountFils: o.fils,
-    cash: 0,
-    bank: 0,
-    type: "owner_direct_collection",
-    by: "recorded",
-    method: "not_recorded",
-    holder: "owner",
-    counterparty: o.customerId ? ctx.customerName?.(o.customerId) : void 0,
-    orderId: o.orderId,
-    vehicleId: o.vehicleId,
-    customerId: o.customerId,
-    receipt: false,
-    funds: []
-  };
-}
-function financeOps(entries, ctx, tookByOwner = []) {
-  const ops = [...entries.map((e) => classify(e, ctx)), ...tookByOwner.filter((o) => o.fils > 0).map((o) => ownerTookOp(o, ctx))];
-  const rec = (o) => ctx.recordedAt.get(o.key) ?? "";
-  return ops.sort(
-    (a, b) => a.at.localeCompare(b.at) || Number(a.source === "closing") - Number(b.source === "closing") || rec(a).localeCompare(rec(b)) || a.key.localeCompare(b.key)
-  );
-}
-
-// src/domain/discount.ts
-function discountInTotals(lines2) {
-  const discounts = lines2.filter((l) => l.kind === "discount");
-  return {
-    lines: lines2.filter((l) => l.kind !== "discount").map((line) => ({ line, discount: line.discountFils ?? 0, vat: line.vat, gross: line.gross })),
-    discount: discounts.reduce((a, d) => a + d.gross, 0),
-    vat: discounts.reduce((a, d) => a + d.vat, 0)
-  };
-}
-function discountPctLabel(titles) {
-  const m = titles.map((s) => /(\d+(?:[.,]\d+)?)\s?%/.exec(s)).find(Boolean);
-  return m ? `${m[1].replace(",", ".")}%` : void 0;
-}
-
-// src/domain/lineGroups.ts
-var adviceGroup = (order) => order.lineGroups?.find((g) => g.advice);
-function adviceLines(order, items) {
-  const g = adviceGroup(order);
-  if (!g) return [];
-  return items.filter((i) => i.group === g.id && i.kind !== "discount" && i.approvalState === "draft").sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.createdAt.localeCompare(b.createdAt));
-}
-
-// src/domain/plates.ts
-var EMIRATES = [
-  { code: "DXB", en: "Dubai", ru: "Дубай" },
-  { code: "SHJ", en: "Sharjah", ru: "Шарджа" },
-  { code: "AUH", en: "Abu Dhabi", ru: "Абу-Даби" },
-  { code: "AJM", en: "Ajman", ru: "Аджман" },
-  { code: "RAK", en: "Ras Al Khaimah", ru: "Рас-эль-Хайма" },
-  { code: "UAQ", en: "Umm Al Quwain", ru: "Умм-эль-Кайвайн" },
-  { code: "FUJ", en: "Fujairah", ru: "Фуджейра" }
-];
-function normalizePlatePart(s) {
-  return s.toUpperCase().replace(/[^A-Z0-9]/g, "");
-}
-function normalizePlate(p) {
-  return { emirate: p.emirate, code: normalizePlatePart(p.code), number: normalizePlatePart(p.number) };
-}
-function emirateName(e, lang) {
-  const found = EMIRATES.find((x) => x.code === e);
-  return found ? found[lang] : e;
-}
-function hasPlate(p) {
-  return !!p && !!normalizePlatePart(p.number ?? "");
-}
-function formatPlate(p, lang = "en") {
-  const n = normalizePlate(p);
-  if (!n.number) return "";
-  return [emirateName(n.emirate, lang), n.code, n.number].filter(Boolean).join(" ");
-}
-
-// src/domain/invoicePage.ts
-var aed = (fils) => `${fils < 0 ? "-" : ""}AED ${formatAed(Math.abs(fils), "en", false)}`;
-var METHOD_EN = { cash: "Cash", card: "Card", transfer: "Bank transfer", cheque: "Cheque", outside: "Paid to the owner" };
-var NUMBER_LABEL = { invoice: { en: "Invoice Number", ar: "رقم الفاتورة" }, credit: { en: "Credit Note Number", ar: "رقم الإشعار" } };
-var plateText = (v) => {
-  const p = normalizePlate(v.plate);
-  return [p.code, p.number].filter(Boolean).join(/^\d+$/.test(p.code) ? " / " : " ");
-};
-var carShown = (v) => ({ name: [v.make, v.model].filter(Boolean).join(" "), plate: plateText(v), ...v.vin ? { vin: v.vin } : {} });
-var netDiscount = (lines2) => lines2.filter((l) => l.kind === "discount").reduce((a, l) => a + l.net, 0) - lines2.filter((l) => l.kind !== "discount").reduce((a, l) => a + (l.discountFils ?? 0), 0);
-var pctLabel = (lines2, titles) => lines2.some((l) => l.kind !== "discount" && l.discountFils) ? void 0 : discountPctLabel(titles);
-function oneRate(lines2) {
-  const rates = new Set(lines2.filter((l) => l.kind !== "discount").map((l) => l.vatRateBp));
-  return rates.size === 1 ? [...rates][0] : void 0;
-}
-function invoicePageOf({ invoice: inv, original, invoices, payments, customer, vehicle, settings }, paidAt) {
-  const credit = inv.type === "credit_note";
-  const seller = { ...inv.seller, nameAr: inv.seller.nameAr ?? settings.nameAr, addressAr: inv.seller.addressAr ?? settings.addressAr };
-  const head = {
-    name: seller.name,
-    address: seller.address ?? "",
-    phone: seller.phone ?? "",
-    nameAr: seller.nameAr,
-    addressAr: seller.addressAr,
-    docFooter: settings.docFooter,
-    docFooterAr: settings.docFooterAr,
-    ...settings.logoDataUrl ? { logoDataUrl: settings.logoDataUrl } : {}
-  };
-  const spread = discountInTotals(inv.lines);
-  const rows = spread.lines.map(({ line: l, discount, vat, gross }) => ({
-    description: lineName(l.description, l.kind) + (l.customerSupplied ? " (customer supplied part)" : ""),
-    detail: l.detail,
-    price: l.unitPriceFils,
-    ...l.section ? { section: l.section } : {},
-    discount,
-    vat,
-    qty: l.qty,
-    total: gross
-  }));
-  const discountLabel = pctLabel(inv.lines, inv.lines.filter((l) => l.kind === "discount").map((l) => l.description));
-  const qty = inv.lines.filter((l) => l.kind !== "discount").reduce((a, l) => a + l.qty, 0);
-  const methods = [...new Set(payments.filter((p) => p.kind !== "refund").map((p) => METHOD_EN[p.method]))].join(", ");
-  const qrText = [seller.name, `TRN ${seller.trn || "-"}`, `${credit ? "Tax Credit Note" : "Tax Invoice"} ${inv.number}`, formatDocDate(inv.issuedAt), `Total ${aed(inv.totalFils)}`, `VAT ${aed(inv.vatFils)}`].join("\n");
-  const paid = paidOnInvoice(inv, invoices, payments);
-  return {
-    head,
-    seller,
-    credit,
-    numberLabel: credit ? NUMBER_LABEL.credit : NUMBER_LABEL.invoice,
-    number: inv.number,
-    ...original ? { reference: `${original.number}${inv.reason ? ` — ${inv.reason}` : ""}` } : {},
-    dateText: formatDocDate(inv.issuedAt),
-    // The buyer it was issued to; what that left blank — the job's customer now (added after the invoice).
-    buyer: invoiceBuyer(inv.buyer, customer),
-    car: carShown(vehicle),
-    rows,
-    qty,
-    discount: netDiscount(inv.lines),
-    discountLabel,
-    vat: inv.vatFils,
-    vatRateBp: oneRate(inv.lines),
-    total: inv.totalFils,
-    ...paid ? { paidFils: paid } : {},
-    ...paidAt ? { paidAt } : {},
-    ...methods ? { paymentMethod: methods } : {},
-    ...settings.bankDetails ? { bankDetails: settings.bankDetails } : {},
-    codes: { invoiceNo: inv.number, qrText }
-  };
-}
-function adviceRows(order, items) {
-  return adviceLines(order, items).map((i) => ({
-    name: itemTitle(i, "en"),
-    ...tidyDetail(i.detail) ? { detail: tidyDetail(i.detail) } : {},
-    qty: i.qty || 1,
-    ...i.unitPriceFils > 0 ? { gross: itemAmounts(i).gross } : {}
-  }));
-}
-var adviceCar = (v) => [[v.make, v.model].filter(Boolean).join(" "), hasPlate(v.plate) ? formatPlate(v.plate, "en") : ""].filter(Boolean).join(" · ");
-function documentName(what2, car) {
-  const name = car ? [[car.make, car.model].filter(Boolean).join(" "), hasPlate(car.plate) ? formatPlate(car.plate, "en") : ""].filter(Boolean).join(" - ") : "";
-  return `${[what2, name].filter(Boolean).join(" - ").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim()}.pdf`;
-}
-var givenAsIssued = (inv, invoices, payments, order, customer) => !invoicePaidAt(inv, invoices, payments, order) && invoiceBuyer(inv.buyer, customer) === inv.buyer && paidOnInvoice(inv, invoices, payments) <= 0;
-var keptPdfHolds = (inv, m) => (!inv.edits?.length || m.createdAt >= invoiceSince(inv)) && (!m.name || m.name.startsWith(`${inv.number} `) || m.name === `${inv.number}.pdf`);
-
 // src/domain/paperLines.ts
 var paperLineText = (l) => l.qty !== 1 ? `${l.name} ×${l.qty}` : l.name;
 function lineOfPiece(piece) {
@@ -974,6 +613,369 @@ function buildLedger(input) {
   });
   return { entries, cash, card };
 }
+
+// src/domain/finance.ts
+var IN_TYPES = ["customer_payment", "customer_deposit", "other_income", "owner_cash_advance", "internal_transfer", "cash_adjustment"];
+var OUT_TYPES = ["operating_expense", "credit_repayment", "cash_returned_to_owner", "customer_refund", "internal_transfer", "cash_adjustment"];
+var opKey = (source, id) => `${source}:${id}`;
+function recordedAtOf(raw) {
+  const out = /* @__PURE__ */ new Map();
+  for (const p of raw.payments) out.set(opKey("payment", p.id), p.typedAt ?? p.receivedAt);
+  for (const i of raw.incomes) out.set(opKey("income", i.id), i.createdAt);
+  for (const e of raw.expenses) out.set(opKey("expense", e.id), e.createdAt);
+  for (const c of raw.creditPayments) out.set(opKey("credit", c.id), c.paidAt);
+  for (const m of raw.movements) out.set(opKey("movement", m.id), m.at);
+  for (const c of raw.closings) out.set(opKey("closing", c.id), c.closedAt);
+  return out;
+}
+var ownerTookOf = (orders) => orders.filter((o) => o.waived?.via === "owner" && o.waived.fils > 0).map((o) => ({ orderId: o.id, at: o.waived.at, fils: o.waived.fils, customerId: o.customerId, vehicleId: o.vehicleId }));
+var customerTitle = (c) => c ? (c.type === "company" && c.companyName ? c.companyName : c.name) || void 0 : void 0;
+var plainWords = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+function ownerSetupOf(settings, incomeCats) {
+  const o = settings.owner;
+  if (o?.confirmedAt) {
+    const first = incomeCats.find((c) => o.categories?.includes(c.code));
+    return { name: o.name || first?.nameEn || first?.nameRu || "", categories: o.categories ?? [], confirmed: !!o.categories?.length, decided: true };
+  }
+  const named = o?.name ? plainWords(o.name) : "";
+  const looks = incomeCats.filter((c) => c.code === "emil" || !!named && (plainWords(c.nameEn) === named || plainWords(c.nameRu) === named));
+  return { name: o?.name || looks[0]?.nameEn || looks[0]?.nameRu || "", categories: looks.map((c) => c.code), confirmed: false, decided: false };
+}
+var letters = (s) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+function near(a, b) {
+  if (a === b) return true;
+  if (a.length < 4 || b.length < 4 || a[0] !== b[0] || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+      continue;
+    }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++;
+    else if (b.length > a.length) j++;
+    else {
+      i++;
+      j++;
+    }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
+}
+function namesSomeone(text, names) {
+  if (!text) return false;
+  const words = letters(text).split(" ").filter(Boolean);
+  const wanted = names.map(letters).flatMap((n) => n.split(" ")).filter((w) => w.length >= 3);
+  return words.some((w) => wanted.some((n) => near(w, n)));
+}
+var METHOD = (e) => e.purse === "cash" ? "cash" : e.purse === "outside" ? "not_recorded" : e.purse === "credit" ? "none" : e.method === "transfer" ? "transfer" : e.method === "cheque" ? "cheque" : "card";
+var HOLDER = (e) => e.purse === "cash" ? "cash_box" : e.purse === "outside" ? "owner" : e.purse === "credit" ? "none" : "bank";
+var advanceFor = (e) => e.purse === "card" ? "owner_bank_advance" : "owner_cash_advance";
+function recordedType(e, ctx) {
+  const outside = e.purse === "outside";
+  switch (e.source) {
+    case "payment":
+      if (e.category === "refund") return { type: outside ? "owner_direct_payment" : "customer_refund", by: "recorded" };
+      if (outside) return { type: "owner_direct_collection", by: "recorded" };
+      return { type: e.category === "prepayment" ? "customer_deposit" : "customer_payment", by: "recorded" };
+    case "income": {
+      const ownerCat = ctx.owner.categories.includes(e.category);
+      if (outside) return { type: "owner_direct_collection", by: "recorded" };
+      if (e.category === "debt" || e.category === "service" || e.category === "sales") return { type: "customer_payment", by: "recorded" };
+      if (ownerCat && ctx.owner.confirmed) return { type: advanceFor(e), by: "rule" };
+      if (ownerCat) return { type: "other_income", by: "recorded", proposal: { type: advanceFor(e), why: "owner_category" } };
+      if (e.purse === "cash" && e.amountFils < 100) return { type: "other_income", by: "recorded", proposal: { type: "cash_adjustment", why: "tiny" } };
+      return { type: "other_income", by: "recorded" };
+    }
+    case "expense": {
+      if (e.purse === "credit") return { type: "credit_purchase", by: "recorded" };
+      if (outside) return { type: "owner_direct_payment", by: "recorded" };
+      const code = ctx.expenseCodes.get(e.category);
+      if (code === "debts") return { type: "credit_repayment", by: "recorded" };
+      if (!e.salary && namesSomeone([e.vendor, e.expenseNote].filter(Boolean).join(" "), ctx.owner.names)) {
+        return { type: "operating_expense", by: "recorded", proposal: { type: "cash_returned_to_owner", why: "owner_named" } };
+      }
+      return { type: "operating_expense", by: "recorded" };
+    }
+    case "credit":
+      return { type: "credit_repayment", by: "recorded" };
+    case "movement":
+      switch (e.category) {
+        case "collection":
+          return { type: "cash_returned_to_owner", by: "recorded" };
+        case "adjustment":
+          return { type: "cash_adjustment", by: "recorded" };
+        case "refund":
+          return { type: "customer_refund", by: "recorded" };
+        case "order_payment":
+        case "debt_payment":
+          return { type: "customer_payment", by: "recorded" };
+        case "prepayment":
+          return { type: "customer_deposit", by: "recorded" };
+        case "credit":
+        case "credit_payment":
+          return { type: "credit_repayment", by: "recorded" };
+        default:
+          return { type: e.kind === "in" ? "other_income" : "operating_expense", by: "recorded" };
+      }
+    case "closing":
+    default:
+      return { type: "cash_adjustment", by: "recorded" };
+  }
+}
+function handType(t, e) {
+  if (t === "owner_cash_advance" || t === "owner_bank_advance") return e.kind === "in" && (e.purse === "cash" || e.purse === "card") ? advanceFor(e) : void 0;
+  if (e.purse === "outside") return t === "owner_direct_payment" || t === "owner_direct_collection" ? t : void 0;
+  if (e.purse === "credit") return t === "credit_purchase" ? t : void 0;
+  if (e.kind === "in") return IN_TYPES.includes(t) ? t : void 0;
+  return OUT_TYPES.includes(t) ? t : void 0;
+}
+function flowLine(type, kind, categoryCode, salary) {
+  switch (type) {
+    case "owner_cash_advance":
+    case "owner_bank_advance":
+      return "owner";
+    case "customer_payment":
+    case "customer_deposit":
+      return kind === "in" ? "customers" : "refunds";
+    case "customer_refund":
+      return "refunds";
+    case "other_income":
+      return "other_in";
+    case "cash_returned_to_owner":
+      return "returned";
+    case "credit_repayment":
+      return "credit_repay";
+    case "internal_transfer":
+      return kind === "in" ? "transfer_in" : "transfer_out";
+    case "cash_adjustment":
+      return "adjust";
+    default:
+      if (kind === "in") return "other_in";
+      if (salary || categoryCode === "salaries") return "staff";
+      return categoryCode === "parts" ? "parts" : "workshop";
+  }
+}
+function counterpartyOf(e, type, ctx) {
+  if (type === "owner_cash_advance" || type === "owner_bank_advance") return ctx.tags.get(opKey(e.source, e.id))?.advance?.from || ctx.owner.names[0];
+  if (type === "cash_returned_to_owner") return ctx.owner.names[0];
+  if (e.salary) return ctx.employeeName?.(e.salary.employeeId);
+  if (e.kind === "out") return e.owedTo || e.vendor || void 0;
+  return e.customerId ? ctx.customerName?.(e.customerId) : void 0;
+}
+function classify(e, ctx) {
+  const key2 = opKey(e.source, e.id);
+  const tag = ctx.tags.get(key2);
+  const rec = recordedType(e, ctx);
+  const hand = tag?.type ? handType(tag.type, e) : void 0;
+  const type = hand ?? rec.type;
+  const recorded = ctx.recordedAt.get(key2);
+  const time = recorded && dubaiDate(recorded) === e.date ? dubaiTime(recorded) : void 0;
+  const signed = e.kind === "in" ? e.amountFils : -e.amountFils;
+  const code = e.source === "expense" ? ctx.expenseCodes.get(e.category) : e.source === "credit" ? ctx.expenseCodes.get(e.credit?.categoryId ?? "") : e.source === "income" ? e.category : void 0;
+  const canFund = e.kind === "out" && (e.purse === "cash" || e.purse === "card") && type !== "cash_adjustment" && type !== "internal_transfer";
+  const funds = canFund ? (tag?.funds ?? []).filter((f) => f.fils > 0) : [];
+  return {
+    key: key2,
+    source: e.source,
+    id: e.id,
+    date: e.date,
+    at: e.at,
+    time,
+    writtenAt: ctx.writtenAt?.get(key2),
+    kind: e.kind,
+    amountFils: e.amountFils,
+    cash: e.purse === "cash" ? signed : 0,
+    bank: e.purse === "card" ? signed : 0,
+    type,
+    by: hand ? "hand" : rec.by,
+    proposal: hand ? void 0 : rec.proposal,
+    method: METHOD(e),
+    holder: HOLDER(e),
+    line: e.purse === "cash" ? e.closing ? "count" : flowLine(type, e.kind, code, !!e.salary) : void 0,
+    counterparty: counterpartyOf(e, type, ctx),
+    categoryId: e.source === "expense" ? e.category : e.source === "credit" ? e.credit?.categoryId : void 0,
+    categoryCode: code,
+    orderId: e.orderId,
+    vehicleId: e.vehicleId,
+    customerId: e.customerId,
+    receipt: ctx.receipts.has(e.id) || !!e.receiptMediaId,
+    funds,
+    count: e.closing ? { actualFils: e.closing.actualFils, expectedFils: e.closing.actualFils - e.closing.diffFils, diffFils: e.closing.diffFils, why: e.note || tag?.why || void 0 } : void 0,
+    entry: e
+  };
+}
+function ownerTookOp(o, ctx) {
+  const date = dubaiDate(o.at);
+  return {
+    key: opKey("owner_took", o.orderId),
+    source: "owner_took",
+    id: o.orderId,
+    date,
+    at: `${date}T${dubaiTime(o.at)}`,
+    time: dubaiTime(o.at),
+    writtenAt: o.at,
+    kind: "in",
+    amountFils: o.fils,
+    cash: 0,
+    bank: 0,
+    type: "owner_direct_collection",
+    by: "recorded",
+    method: "not_recorded",
+    holder: "owner",
+    counterparty: o.customerId ? ctx.customerName?.(o.customerId) : void 0,
+    orderId: o.orderId,
+    vehicleId: o.vehicleId,
+    customerId: o.customerId,
+    receipt: false,
+    funds: []
+  };
+}
+function financeOps(entries, ctx, tookByOwner = []) {
+  const ops = [...entries.map((e) => classify(e, ctx)), ...tookByOwner.filter((o) => o.fils > 0).map((o) => ownerTookOp(o, ctx))];
+  const rec = (o) => ctx.recordedAt.get(o.key) ?? "";
+  return ops.sort(
+    (a, b) => a.at.localeCompare(b.at) || Number(a.source === "closing") - Number(b.source === "closing") || rec(a).localeCompare(rec(b)) || a.key.localeCompare(b.key)
+  );
+}
+
+// src/domain/discount.ts
+function discountInTotals(lines2) {
+  const discounts = lines2.filter((l) => l.kind === "discount");
+  return {
+    lines: lines2.filter((l) => l.kind !== "discount").map((line) => ({ line, discount: line.discountFils ?? 0, vat: line.vat, gross: line.gross })),
+    discount: discounts.reduce((a, d) => a + d.gross, 0),
+    vat: discounts.reduce((a, d) => a + d.vat, 0)
+  };
+}
+function discountPctLabel(titles) {
+  const m = titles.map((s) => /(\d+(?:[.,]\d+)?)\s?%/.exec(s)).find(Boolean);
+  return m ? `${m[1].replace(",", ".")}%` : void 0;
+}
+
+// src/domain/lineGroups.ts
+var adviceGroup = (order) => order.lineGroups?.find((g) => g.advice);
+function adviceLines(order, items) {
+  const g = adviceGroup(order);
+  if (!g) return [];
+  return items.filter((i) => i.group === g.id && i.kind !== "discount" && i.approvalState === "draft").sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.createdAt.localeCompare(b.createdAt));
+}
+
+// src/domain/plates.ts
+var EMIRATES = [
+  { code: "DXB", en: "Dubai", ru: "Дубай" },
+  { code: "SHJ", en: "Sharjah", ru: "Шарджа" },
+  { code: "AUH", en: "Abu Dhabi", ru: "Абу-Даби" },
+  { code: "AJM", en: "Ajman", ru: "Аджман" },
+  { code: "RAK", en: "Ras Al Khaimah", ru: "Рас-эль-Хайма" },
+  { code: "UAQ", en: "Umm Al Quwain", ru: "Умм-эль-Кайвайн" },
+  { code: "FUJ", en: "Fujairah", ru: "Фуджейра" }
+];
+function normalizePlatePart(s) {
+  return s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+function normalizePlate(p) {
+  return { emirate: p.emirate, code: normalizePlatePart(p.code), number: normalizePlatePart(p.number) };
+}
+function emirateName(e, lang) {
+  const found = EMIRATES.find((x) => x.code === e);
+  return found ? found[lang] : e;
+}
+function hasPlate(p) {
+  return !!p && !!normalizePlatePart(p.number ?? "");
+}
+function formatPlate(p, lang = "en") {
+  const n = normalizePlate(p);
+  if (!n.number) return "";
+  return [emirateName(n.emirate, lang), n.code, n.number].filter(Boolean).join(" ");
+}
+
+// src/domain/invoicePage.ts
+var aed = (fils) => `${fils < 0 ? "-" : ""}AED ${formatAed(Math.abs(fils), "en", false)}`;
+var METHOD_EN = { cash: "Cash", card: "Card", transfer: "Bank transfer", cheque: "Cheque", outside: "Paid to the owner" };
+var NUMBER_LABEL = { invoice: { en: "Invoice Number", ar: "رقم الفاتورة" }, credit: { en: "Credit Note Number", ar: "رقم الإشعار" } };
+var plateText = (v) => {
+  const p = normalizePlate(v.plate);
+  return [p.code, p.number].filter(Boolean).join(/^\d+$/.test(p.code) ? " / " : " ");
+};
+var carShown = (v) => ({ name: [v.make, v.model].filter(Boolean).join(" "), plate: plateText(v), ...v.vin ? { vin: v.vin } : {} });
+var netDiscount = (lines2) => lines2.filter((l) => l.kind === "discount").reduce((a, l) => a + l.net, 0) - lines2.filter((l) => l.kind !== "discount").reduce((a, l) => a + (l.discountFils ?? 0), 0);
+var pctLabel = (lines2, titles) => lines2.some((l) => l.kind !== "discount" && l.discountFils) ? void 0 : discountPctLabel(titles);
+function oneRate(lines2) {
+  const rates = new Set(lines2.filter((l) => l.kind !== "discount").map((l) => l.vatRateBp));
+  return rates.size === 1 ? [...rates][0] : void 0;
+}
+function invoicePageOf({ invoice: inv, original, invoices, payments, customer, vehicle, settings }, paidAt) {
+  const credit = inv.type === "credit_note";
+  const seller = { ...inv.seller, nameAr: inv.seller.nameAr ?? settings.nameAr, addressAr: inv.seller.addressAr ?? settings.addressAr };
+  const head = {
+    name: seller.name,
+    address: seller.address ?? "",
+    phone: seller.phone ?? "",
+    nameAr: seller.nameAr,
+    addressAr: seller.addressAr,
+    docFooter: settings.docFooter,
+    docFooterAr: settings.docFooterAr,
+    ...settings.logoDataUrl ? { logoDataUrl: settings.logoDataUrl } : {}
+  };
+  const spread = discountInTotals(inv.lines);
+  const rows = spread.lines.map(({ line: l, discount, vat, gross }) => ({
+    description: lineName(l.description, l.kind) + (l.customerSupplied ? " (customer supplied part)" : ""),
+    detail: l.detail,
+    price: l.unitPriceFils,
+    ...l.section ? { section: l.section } : {},
+    discount,
+    vat,
+    qty: l.qty,
+    total: gross
+  }));
+  const discountLabel = pctLabel(inv.lines, inv.lines.filter((l) => l.kind === "discount").map((l) => l.description));
+  const qty = inv.lines.filter((l) => l.kind !== "discount").reduce((a, l) => a + l.qty, 0);
+  const methods = [...new Set(payments.filter((p) => p.kind !== "refund").map((p) => METHOD_EN[p.method]))].join(", ");
+  const qrText = [seller.name, `TRN ${seller.trn || "-"}`, `${credit ? "Tax Credit Note" : "Tax Invoice"} ${inv.number}`, formatDocDate(inv.issuedAt), `Total ${aed(inv.totalFils)}`, `VAT ${aed(inv.vatFils)}`].join("\n");
+  const paid = paidOnInvoice(inv, invoices, payments);
+  return {
+    head,
+    seller,
+    credit,
+    numberLabel: credit ? NUMBER_LABEL.credit : NUMBER_LABEL.invoice,
+    number: inv.number,
+    ...original ? { reference: `${original.number}${inv.reason ? ` — ${inv.reason}` : ""}` } : {},
+    dateText: formatDocDate(inv.issuedAt),
+    // The buyer it was issued to; what that left blank — the job's customer now (added after the invoice).
+    buyer: invoiceBuyer(inv.buyer, customer),
+    car: carShown(vehicle),
+    rows,
+    qty,
+    discount: netDiscount(inv.lines),
+    discountLabel,
+    vat: inv.vatFils,
+    vatRateBp: oneRate(inv.lines),
+    total: inv.totalFils,
+    ...paid ? { paidFils: paid } : {},
+    ...paidAt ? { paidAt } : {},
+    ...methods ? { paymentMethod: methods } : {},
+    ...settings.bankDetails ? { bankDetails: settings.bankDetails } : {},
+    codes: { invoiceNo: inv.number, qrText }
+  };
+}
+function adviceRows(order, items) {
+  return adviceLines(order, items).map((i) => ({
+    name: itemTitle(i, "en"),
+    ...tidyDetail(i.detail) ? { detail: tidyDetail(i.detail) } : {},
+    qty: i.qty || 1,
+    ...i.unitPriceFils > 0 ? { gross: itemAmounts(i).gross } : {}
+  }));
+}
+var adviceCar = (v) => [[v.make, v.model].filter(Boolean).join(" "), hasPlate(v.plate) ? formatPlate(v.plate, "en") : ""].filter(Boolean).join(" · ");
+function documentName(what2, car) {
+  const name = car ? [[car.make, car.model].filter(Boolean).join(" "), hasPlate(car.plate) ? formatPlate(car.plate, "en") : ""].filter(Boolean).join(" - ") : "";
+  return `${[what2, name].filter(Boolean).join(" - ").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim()}.pdf`;
+}
+var givenAsIssued = (inv, invoices, payments, order, customer) => !invoicePaidAt(inv, invoices, payments, order) && invoiceBuyer(inv.buyer, customer) === inv.buyer && paidOnInvoice(inv, invoices, payments) <= 0;
+var keptPdfHolds = (inv, m) => (!inv.edits?.length || m.createdAt >= invoiceSince(inv)) && (!m.name || m.name.startsWith(`${inv.number} `) || m.name === `${inv.number}.pdf`);
 
 // src/domain/carCatalog.ts
 var CAR_CATALOG = {

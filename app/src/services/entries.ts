@@ -3,6 +3,7 @@ import { dubaiDate, nowIso, onDubaiDay } from '../domain/dates';
 import { isCustomerDebt, orderDue } from '../domain/debts';
 import { amountDue } from '../domain/invoice';
 import { summarize } from '../domain/items';
+import { opKey, writtenAtOf } from '../domain/finance';
 import type { LedgerSource } from '../domain/ledger';
 import { cleanPaperLines, expenseNoteLine } from '../domain/paperLines';
 import type { CashClosing, CashMovement, CreditPayment, Expense, ExpenseMethod, Income, Media, PaperLine, PayMethod, Payment } from '../domain/types';
@@ -29,6 +30,25 @@ import { logEvent } from './orders';
  * moves leaves the count as it was and moves that day's difference — the book and the cash box always agree.
  * The screens never write these tables themselves: only through here (and the services that add money).
  */
+
+const TABLE_OF: Record<LedgerSource, 'payments' | 'incomes' | 'expenses' | 'creditPayments' | 'cashMovements' | 'cashClosings'> = {
+  payment: 'payments',
+  income: 'incomes',
+  expense: 'expenses',
+  credit: 'creditPayments',
+  movement: 'cashMovements',
+  closing: 'cashClosings',
+};
+
+/** When an operation was written down in the app (v1.115, №136) — the clock of that moment, whatever was changed since. */
+export async function writtenAtOfEntry(ref: { source: LedgerSource; id: string }): Promise<string | undefined> {
+  const table = TABLE_OF[ref.source];
+  const rec = await db.table(table).get(ref.id);
+  if (!rec) return undefined;
+  const raw = { payments: [], incomes: [], expenses: [], creditPayments: [], movements: [], closings: [] };
+  const log = table === 'payments' || table === 'cashMovements' ? await db.moneyLog.where('rec').equals(`${table}:${ref.id}`).toArray() : [];
+  return writtenAtOf({ ...raw, [table === 'cashMovements' ? 'movements' : table === 'cashClosings' ? 'closings' : table]: [rec] }, log).get(opKey(ref.source, ref.id));
+}
 
 export interface EntryRef {
   source: LedgerSource;
@@ -472,12 +492,13 @@ const nameOf = (c?: { type: string; companyName?: string; name: string }) => (c 
  * A job payment moved to another day: the same time of day on it (today — not later than now) — and, moved to today,
  * typed now (counted by the next count); moved to an earlier day — counted by that day's count (services/cashDays.ts).
  */
-function movedPayment(p: Pick<Payment, 'receivedAt' | 'typedAt'>, day: string): Pick<Payment, 'receivedAt' | 'typedAt'> {
+function movedPayment(p: Pick<Payment, 'receivedAt' | 'typedAt' | 'writtenAt'>, day: string): Pick<Payment, 'receivedAt' | 'typedAt' | 'writtenAt'> {
   if (day === dubaiDate(p.receivedAt)) return { receivedAt: p.receivedAt, typedAt: p.typedAt };
   const now = nowIso();
   if (day >= dubaiDate(now)) {
     const at = onDubaiDay(p.receivedAt, day);
-    return { receivedAt: at < now ? at : now, typedAt: now };
+    // (v1.115, №136: when it was written down stays — the count's clock alone is of now)
+    return { receivedAt: at < now ? at : now, typedAt: now, writtenAt: p.writtenAt ?? p.typedAt ?? p.receivedAt };
   }
   return { receivedAt: onDubaiDay(p.receivedAt, day), typedAt: p.typedAt ?? p.receivedAt };
 }
@@ -615,6 +636,7 @@ export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<voi
         const at = moved > now ? now : moved;
         const next: Partial<CashMovement> = { amountFils, at, note };
         if (at !== m.at) {
+          next.writtenAt = m.writtenAt ?? m.at;
           const closingId = await closingFor(dubaiDate(at), m.at);
           if (closingId !== m.closingId) next.closingId = closingId;
           await t.dayOf(closingId);

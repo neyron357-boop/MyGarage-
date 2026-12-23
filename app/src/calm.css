@@ -408,12 +408,29 @@ html.phone-shell[data-mantine-color-scheme='light'] .screen:has(.note-row) {
   height: 100%;
   object-fit: cover;
 }
-/* The model's reference photo: a small camera in its corner says a tap takes the car's own. */
+/* The model's reference photo: a small camera in its corner takes the car's own (the rest of it shows the photo — v1.115). */
+.job-cover[data-stock][data-thumb] {
+  overflow: visible;
+}
+.job-cover[data-stock][data-thumb] img {
+  border-radius: inherit;
+}
 .job-cover[data-thumb] .job-cover-take {
-  right: 4px;
-  bottom: 4px;
-  width: 24px;
-  height: 24px;
+  right: -10px;
+  bottom: -10px;
+  padding: 4px 14px 14px 4px;
+}
+/* (A mouse needs no more than the circle it sees.) */
+html.desk .job-cover[data-thumb] .job-cover-take {
+  right: 0;
+  bottom: 0;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 4px;
+}
+.job-cover[data-thumb] .job-cover-take > span {
+  width: 26px;
+  height: 26px;
   padding: 0;
   justify-content: center;
 }
@@ -6794,4 +6811,77 @@ button.hf-round-title::after {
 }
 .discount-profit [data-low] b {
   color: var(--cash-danger);
+}
+
+/* ---------- v1.115: the notes №129–№136 ---------- */
+/* When an operation was written down (№136): one quiet line under its sum — its place held while it is read. */
+.written-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  align-items: center;
+  min-height: 18px;
+  margin-top: -8px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--app-label-2);
+}
+.written-at {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px 5px;
+  align-items: center;
+  justify-content: flex-end;
+}
+.written-line .written-at {
+  justify-content: flex-start;
+}
+.written-at > .tnum {
+  white-space: nowrap;
+}
+.written-at svg {
+  flex: none;
+  color: var(--app-label-3);
+}
+.written-late {
+  color: var(--app-label-2);
+}
+.written-line .written-late::before {
+  content: '· ';
+}
+/* A car with no plate on its job (№130): a wheel while its photo is read; what was read and is to be checked — ringed orange. */
+.no-plate-tap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.no-plate-tap[data-plate-read='check'] > .plate {
+  outline: 2px solid var(--mantine-color-orange-5);
+  outline-offset: 2px;
+}
+.plate-taken {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--app-card);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.plate-taken > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.plate-taken svg {
+  flex: none;
+  color: var(--app-label-3);
 }

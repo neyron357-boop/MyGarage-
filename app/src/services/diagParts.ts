@@ -13,6 +13,7 @@ import { addItem, removeItem } from './estimate';
 import { syncStage } from './flow';
 import { syncLabourNames } from './labourName';
 import { createOrder, deleteJob } from './orders';
+import { setScanLink } from './scanDiags';
 import { getSettings } from './settings';
 import { aiTrust } from './aiTrust';
 
@@ -92,7 +93,7 @@ export async function addDiagParts(orderId: string, diagId: string, picks: DiagP
   if (out.added.length && link?.orderId !== orderId) {
     out.linkWas = link;
     out.linked = true;
-    await db.scanLinks.put({ id: diagId, vehicleId: order.vehicleId, orderId, by: 'hand', at });
+    await setScanLink(diagId, { id: diagId, vehicleId: order.vehicleId, orderId, by: 'hand', at });
   }
   if (out.added.length) {
     await syncStage(orderId);
@@ -107,10 +108,7 @@ export async function undoDiagParts(r: DiagAdded): Promise<void> {
     const now = await db.items.get(i.id);
     if (now?.approvalState === 'draft') await removeItem(i.id);
   }
-  if (r.linked) {
-    if (r.linkWas) await db.scanLinks.put(r.linkWas);
-    else await db.scanLinks.delete(r.diagId);
-  }
+  if (r.linked) await setScanLink(r.diagId, r.linkWas);
   if (r.added.length) {
     await syncLabourNames(r.orderId);
     await syncStage(r.orderId);
@@ -132,14 +130,13 @@ export async function diagJob(diagId: string, picks: DiagPick[]): Promise<DiagJo
   const linkWas = t.link;
   const o = await createOrder({ customerId: t.customer.id, vehicleId: t.car.id, complaint: '', arrivedNow: t.fresh });
   const r = await addDiagParts(o.id, diagId, picks);
-  if (!r.linked) await db.scanLinks.put({ id: diagId, vehicleId: t.car.id, orderId: o.id, by: 'hand', at: nowIso() });
+  if (!r.linked) await setScanLink(diagId, { id: diagId, vehicleId: t.car.id, orderId: o.id, by: 'hand', at: nowIso() });
   return { ...r, linkWas, linked: true, made: true };
 }
 
 export async function undoDiagJob(r: DiagJobMade): Promise<void> {
   await deleteJob(r.orderId).catch(() => undefined);
-  if (r.linkWas) await db.scanLinks.put(r.linkWas);
-  else await db.scanLinks.delete(r.diagId);
+  await setScanLink(r.diagId, r.linkWas);
   if (r.added.length) aiTrust('diag', 'undone', r.added.length);
 }
 

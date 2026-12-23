@@ -17,6 +17,8 @@ export interface ViewerItem {
   src?: string;
   /** Its small preview (a WhatsApp photo's own): a PC's strip of the photos under the view (v1.58.1, the WhatsApp audit М4). */
   thumb?: string;
+  /** Not a photo of the garage — the model's example (v1.115, №129): only looked at, never shared or saved from here. */
+  example?: boolean;
 }
 
 /** The photo as a file, read ahead: sharing must start right in the tap (iOS refuses it after a wait). */
@@ -207,7 +209,8 @@ export function PhotoViewer({
     : stored && (stored.id === item?.id || (turn && stored.id === turn.id && turning === turn.id))
       ? stored
       : undefined;
-  const url = pic?.url;
+  const [broken, setBroken] = useState<string>();
+  const url = broken && pic?.url === broken ? undefined : pic?.url;
   // Neither here nor on the server (out of reach): a quiet mark, not a broken picture or a spinner for ever.
   const none = !!pic && !url;
   const turned = turn && pic && turn.id === pic.id ? turn : null;
@@ -470,7 +473,7 @@ export function PhotoViewer({
               <IconRotate size={21} />
             </button>
           )}
-          <ShareButton item={item} />
+          {item.example ? <span className="cam-icon-spacer" aria-hidden /> : <ShareButton item={item} />}
         </div>
       </div>
       <div className="viewer-stage" ref={stage} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} data-zoomed={view.scale > 1 || undefined}>
@@ -484,6 +487,7 @@ export function PhotoViewer({
               draggable={false}
               className="viewer-img"
               data-given={item.src ? '' : undefined}
+              onError={() => item.src && setBroken(item.src)}
               data-animate={!gesture.current && !wheeling}
               style={{ transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale * (turned?.fit ?? 1)}) rotate(${turned?.deg ?? 0}deg)` }}
             />

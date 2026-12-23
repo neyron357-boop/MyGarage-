@@ -8,6 +8,7 @@ import { PlateText } from '../../ui/components';
 import { JobStatusPill } from '../board/PlaceSheet';
 import { CarCheckPill } from '../ai/CarCheck';
 import { CarCover } from './CarCover';
+import { NoPlateButton } from './PlateRead';
 
 /** Whose the car is, in one name: the company's, the person's, else their number. */
 export function customerName(c: Pick<OrderBundle['customer'], 'type' | 'companyName' | 'name' | 'phone'>): string {
@@ -43,9 +44,7 @@ export function JobHead({ b, vin, open, onCopyVin, onCustomer, onPlate }: { b: O
           {hasPlate(b.vehicle.plate) ? (
             <PlateText plate={b.vehicle.plate} size="xs" />
           ) : (
-            <UnstyledButton onClick={onPlate} aria-label={t('vehicle.addPlate')} data-add-plate>
-              <PlateText plate={b.vehicle.plate} size="xs" />
-            </UnstyledButton>
+            <NoPlateButton order={b.order} onType={onPlate} />
           )}
           {vin && (
             <button type="button" className="vin-line job-head-vin" onClick={onCopyVin} aria-label={`${t('job.copyVin')} ${vin}`} data-vin-copy>

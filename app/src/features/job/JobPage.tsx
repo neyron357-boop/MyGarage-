@@ -183,6 +183,7 @@ import { DiscountSheet } from '../money/DiscountSheet';
 import { PaymentModal } from '../money/PaymentSheets';
 import { DeleteJobModal } from '../orders/DeleteJob';
 import { CarCover, MulkiyaTile, VinTile } from './CarCover';
+import { NoPlateButton, PlateSheet } from './PlateRead';
 import { useSendVersion } from './sendVersion';
 import { DueChip, DueSheet } from './Due';
 import { JobDayChip, JobDaySheet } from './JobDay';
@@ -2497,9 +2498,7 @@ export function JobPage() {
           {hasPlate(b.vehicle.plate) ? (
             <PlateText plate={b.vehicle.plate} size="xs" />
           ) : (
-            <UnstyledButton onClick={() => setPlateEdit(true)} aria-label={t('vehicle.addPlate')} data-add-plate>
-              <PlateText plate={b.vehicle.plate} size="xs" />
-            </UnstyledButton>
+            <NoPlateButton order={b.order} onType={() => setPlateEdit(true)} />
           )}
         </div>
       </div>
@@ -3182,6 +3181,8 @@ export function JobPage() {
       )}
 
       <LazySheet opened={plateEdit}>{(o) => <VehicleModal opened={o} onClose={() => setPlateEdit(false)} vehicle={b.vehicle} />}</LazySheet>
+      {/* v1.115 (№130): a car with a photo and no plate — the plate looked at and typed beside it. */}
+      <PlateSheet vehicle={b.vehicle} order={b.order} />
       <LazySheet opened={!!sheet} warm={editable}>
         {(o) => (
           <LineSheet
