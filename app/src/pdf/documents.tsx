@@ -16,7 +16,7 @@ import { formatPhone } from '../domain/phone';
 import { formatPlate, normalizePlate } from '../domain/plates';
 import type { Report } from '../domain/reports';
 import type { Customer, ExpenseCategory, Invoice, Lang, Order, OrderItem, Payment, PayMethod, Settings, SnapshotItem, Vehicle, WholeQuote } from '../domain/types';
-import { shownQuote } from '../domain/wholeQuote';
+import { shownQuote, isFirstQuote } from '../domain/wholeQuote';
 import { tFor } from '../i18n';
 import { mediaDataUrl } from '../services/media';
 import { loadOrderBundle } from '../services/orders';
@@ -474,13 +474,13 @@ export async function renderVersion(versionId: string, again?: WholeQuote): Prom
   const note = [v.reason, q.items.some((i) => i.block === 'B') ? t('msg.bExplain') : ''].filter(Boolean).join(' ');
   const advice = adviceRows(b.order, b.items);
   return render((fam) => (
-    <Document title={`Quotation ${b.order.number}${v.number > 1 ? `-v${v.number}` : ''}`}>
+    <Document title={`Quotation ${b.order.number}${!isFirstQuote(v) ? `-v${v.number}` : ''}`}>
       <QuotationDocument
         fam={fam}
         settings={b.settings}
         customer={b.customer}
         vehicle={b.vehicle}
-        number={`${b.order.number}${v.number > 1 ? `-v${v.number}` : ''}`}
+        number={`${b.order.number}${!isFirstQuote(v) ? `-v${v.number}` : ''}`}
         date={v.sentAt}
         validUntil={v.validUntil}
         rows={rows}

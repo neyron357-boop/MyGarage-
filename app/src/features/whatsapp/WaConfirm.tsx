@@ -6,6 +6,7 @@ import { IconBrandWhatsapp, IconClock, IconFileTypePdf, IconX } from '@tabler/ic
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fitsCaption, hasDocWays, isPdfPart, type DocWay } from '../../domain/docMessage';
+import { onOrdersStopped } from '../../services/buyOk';
 import { askToSend, editAsk, forgetAsks, setAskWay, useWaAsks, type WaAsk } from '../../services/waConfirm';
 import { sendAsked, sendAskedAt, unsendAsked } from '../../services/waAuto';
 import type { OutItem, OutPart } from '../../services/waOutbox';
@@ -64,6 +65,10 @@ export function WaConfirm() {
     return () => window.removeEventListener(OPEN_WA_ASKS, on);
   }, [asks.length]);
 
+  const errorText = useErrorText();
+  // v1.110: a part refused on the job — its order to the shop, waiting or «Позже», was stopped by itself; or could not be.
+  useEffect(() => onOrdersStopped((r) => notifications.show('failed' in r ? { color: 'red', message: errorText(r.failed), autoClose: 7000 } : { message: t('buyOk.stopped') })), [t, errorText]);
+
   const send = (list: WaAsk[]) =>
     run(async () => {
       await sendAsked(list);
@@ -71,7 +76,6 @@ export function WaConfirm() {
     }, 'wa.confirm.sent');
 
   // «Позже» — at a time picked (v1.101.1); the sheet of times stays open until it is handed over.
-  const errorText = useErrorText();
   const [laterFor, setLaterFor] = useState<WaAsk[]>([]);
   const [laterOpen, setLaterOpen] = useState(false);
   const pickLater = (list: WaAsk[]) => {

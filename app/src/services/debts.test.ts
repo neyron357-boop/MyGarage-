@@ -417,10 +417,10 @@ describe('whom the garage owes (v0.61, the user: «заказали запчас
     ]);
     const rows = (await moneySheetOfBook()).rows;
     expect(rows.filter((r) => r.payment === 'Credit').map((r) => [r.amountFils, r.notes])).toEqual([
-      [30_000, 'Owed to Ahmed — Al Noor Auto'],
+      [30_000, 'Owed to Ahmed — Bought from Al Noor Auto'],
       [12_000, 'Owed to Ahmed'],
       [7_000, 'Owed to Al Noor Auto'],
-      [50_000, 'Owed to Ahmed — Tyre Shop'],
+      [50_000, 'Owed to Ahmed — Bought from Tyre Shop'],
     ]);
     expect(rows.find((r) => r.payment === 'Cash' && r.amountFils === 30_000)!.notes).toBe('Credit paid to Ahmed: Al Noor Auto');
   });
@@ -459,12 +459,12 @@ describe('whom the garage owes (v0.61, the user: «заказали запчас
     await updateLender(omar.id, { name: 'Omar Khan', phone: '055 999 8877' });
     expect((await loadCreditors()).creditors.map((c) => [c.name, c.phone])).toEqual([['Omar Khan', '+971559998877']]);
     expect((await loadLedger()).entries.find((x) => x.id === e.id)!.owedTo).toBe('Omar Khan');
-    // Owed to a supplier of the base instead: the expense's seller is it, no person any more.
+    // Owed to a supplier of the base instead: no person any more — and no shop made up of him (v1.110, note №127).
     const s = uid();
     await db.suppliers.add({ id: s, name: 'Gulf Star Trading', phone: '', createdAt: '2026-11-01T00:00:00.000Z' } as never);
     await setOwedTo(e.id, { kind: 'supplier', id: s, name: 'Gulf Star Trading' });
     const now = (await db.expenses.get(e.id))!;
-    expect([now.lenderId, now.supplierId, now.vendor]).toEqual([undefined, s, 'Gulf Star Trading']);
+    expect([now.lenderId, now.supplierId, now.vendor, now.owedSupplierId]).toEqual([undefined, undefined, undefined, s]);
     expect((await loadCreditors()).creditors.map((c) => c.name)).toEqual(['Gulf Star Trading']);
     // The chips: whom the garage owed lately, one each — Omar, added after that credit was taken, first.
     expect((await owedChoices()).map((p) => [p.kind, p.name])).toEqual([

@@ -200,6 +200,10 @@ const TAPPABLE = [
   'button.supplier-papers',
   // v1.06.1: a price of the book in «+ Цена»
   'button.price-hint-row',
+  // v1.110: what a money entry is for — the finder's field, a car of the strip, the car picked
+  'button.find-field',
+  'button.car-tile',
+  'button.link-card-open',
   // v0.81: a draft line's «+ Цена» and its price; the quick sheet's kinds, hints and «×».
   'button.price-add',
   'button.price-tap-row',

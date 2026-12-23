@@ -40,7 +40,7 @@ interface FilesProps {
  * предпросмотра добавляет каждое фото к ранее вставленным»): the pasted files join them — anywhere in the window, the caption's
  * field too (its words are pasted as ever: only files are taken).
  */
-function usePasteFiles(opened: boolean, onAdd?: (files: File[]) => void) {
+export function usePasteFiles(opened: boolean, onAdd?: (files: File[]) => void) {
   const add = useRef(onAdd);
   add.current = onAdd;
   useEffect(() => {

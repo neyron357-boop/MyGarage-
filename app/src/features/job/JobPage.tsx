@@ -44,6 +44,7 @@ import { IconArchive,
   IconFileInvoice,
   IconFileTypePdf,
   IconHourglassHigh,
+  IconShieldCheck,
   IconKey,
   IconListCheck,
   IconMenu2,
@@ -79,6 +80,8 @@ import { Children, memo, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
+import { buysGoing, openBuyOf } from '../../services/buyOk';
+import { useHeldMarks } from '../../services/waSentMarks';
 import { jobDiags } from '../../services/scanDiags';
 import type { TFunction } from 'i18next';
 import { mechanicsOf } from '../../domain/crew';
@@ -154,6 +157,7 @@ import { ComplaintAi } from './ComplaintAi';
 import { offLabel } from './LineOff';
 import { SupplierAskSheet } from './SupplierAsk';
 import { BuySheet } from './BuySheet';
+import { whenShort } from '../../domain/buyOk';
 import { toBuy } from '../../domain/supplierOrder';
 import { PriceSheet } from './PriceSheet';
 import { setJobQuiet } from '../../services/notify';
@@ -1454,6 +1458,17 @@ export function JobPage() {
   const inStock = useCalmQuery(['stock', 'items'], () => (id && wantKey ? stockForJob(id) : Promise.resolve(new Map<string, StockFit[]>())), [id, wantKey, b?.vehicle.make, b?.vehicle.model]);
   // v1.79: the standing stock — what each line uses off the shelf (the oil change's oil and filter), its sheet open
   const shelfJs = useJobShelf(id, b?.items);
+  // v1.110 (№128): the purchase the owner was asked about or confirmed, not ordered yet.
+  const held = useHeldMarks();
+  const buying = useMemo(() => {
+    if (!b) return undefined;
+    const open = openBuyOf(b);
+    if (open) return { state: open.state, at: open.at };
+    // (handed over and not gone yet — «Позже», WhatsApp away: said so, not offered again)
+    const going = buysGoing();
+    return b.items.some((i) => toBuy(i) && going.has(i.id)) ? { state: 'going' as const, at: undefined } : undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [b, held]);
   const shelfByLine = useMemo(() => {
     const m = new Map<string, PlannedUse[]>();
     for (const u of shelfJs?.plan ?? []) m.set(u.lineId, [...(m.get(u.lineId) ?? []), u]);
@@ -2865,6 +2880,21 @@ export function JobPage() {
                     </Button>
                   )
                 }
+              />
+            )}
+            {/* v1.110 (№128): the parts about to be bought — the owner asked and not answered yet, or he confirmed and they are not ordered:
+                since when, a tap — the sheet «Заказать» as it was. Ordered — it is gone by itself. */}
+            {onChosen && editable && phase !== 'booked' && buying && (
+              <ListRow
+                onClick={() => setBuyOpen(true)}
+                left={stateLeft(buying.state === 'going' ? <IconClock size={20} stroke={1.9} color="var(--app-label-2)" aria-hidden /> : buying.state === 'ok' ? <IconShieldCheck size={20} stroke={1.9} color="var(--mantine-color-green-6)" aria-hidden /> : <IconHourglassHigh size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />)}
+                title={t('buyOk.buying')}
+                subtitle={
+                  <Text span inherit c={buying.state === 'asked' ? 'orange.7' : undefined} data-buy-state-row={buying.state}>
+                    {[t(`buyOk.state.${buying.state}`), buying.at && whenShort(buying.at, nowIso()).replace(' ', NBSP)].filter(Boolean).join(' · ')}
+                  </Text>
+                }
+                chevron
               />
             )}
           </List>

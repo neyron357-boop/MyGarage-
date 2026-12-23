@@ -108,13 +108,19 @@ const dueOf = (page, id) =>
         await sheet().waitFor();
         await page.waitForTimeout(400);
       };
+      // v1.110: the field opens the finder — the car by its plate, with its photo
       const pickCar = async (number) => {
-        await sheet().getByPlaceholder(/Номер машины/).fill(number);
-        await sheet().locator('.tap').filter({ hasText: /Mazda|Kia/ }).first().click();
+        await sheet().locator('[data-link-find]').click();
+        await page.locator('[data-car-finder] input').fill(number);
+        await page.locator('[data-car-finder] [data-link-car]').filter({ hasText: number }).filter({ hasText: /Mazda|Kia/ }).first().click();
+        await page.locator('[data-car-finder]').waitFor({ state: 'detached' });
         await page.waitForTimeout(900);
       };
       await openIncome();
+      const strip = await sheet().locator('[data-link-strip] [data-link-car]').allInnerTexts();
+      check(strip.some((t) => t.includes('61101')) && !strip.some((t) => t.includes('61202')), `${view} №126: the cars in the garage now stand under the field, one gone does not (${strip.map((t) => t.replace(/\s+/g, ' ')).join(' | ')})`);
       await pickCar('61101');
+      check((await sheet().locator('[data-link-picked]').innerText()).includes('Mazda') && (await sheet().locator('[data-link-job][data-active="true"]').innerText()).includes(`№${s.here.n}`), `${view} №126: the car picked is a card, its only open job №${s.here.n} linked`);
       const row = sheet().locator('[data-entry-pays-job]');
       check((await row.count()) === 1 && (await row.innerText()).includes(`№${s.here.n}`), `${view} Д1: «Оплата заказа №${s.here.n} · к оплате …» under the car`);
       const save = sheet().locator('[data-entry-save]');

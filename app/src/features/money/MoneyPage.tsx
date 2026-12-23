@@ -25,6 +25,7 @@ import type { CashReason, Expense, ExpenseMethod } from '../../domain/types';
 import { expenseNoteLine } from '../../domain/paperLines';
 import { loadCredits } from '../../services/debts';
 import { loadLedger } from '../../services/ledger';
+import { owedNames } from '../../services/lenders';
 import { addCashMovement, cashState, closeCashDay } from '../../services/money';
 import { proofIndex } from '../../services/proofs';
 import { removeEntry } from '../../services/entries';
@@ -288,18 +289,17 @@ function CashTab() {
 
 /** A month's expenses with their photos, whose they are and what is still owed on them. */
 async function loadMonthExpenses(month: string) {
-  const [list, cats, vehicles, credits, lenders] = await Promise.all([
+  const [list, cats, vehicles, credits] = await Promise.all([
     db.expenses.filter((e) => e.date.startsWith(month) && !e.voidedAt).reverse().sortBy('date'),
     db.expenseCategories.toArray(),
     db.vehicles.toArray(),
     loadCredits(),
-    db.lenders.toArray(),
   ]);
-  const photos = await proofIndex(list.map((e) => e.id));
+  // Another one than the seller (v0.61 — a person who paid for it, v1.110 — another supplier): named on its row, the shop in the title.
+  const [photos, owedTo] = await Promise.all([proofIndex(list.map((e) => e.id)), owedNames(list)]);
   // On credit: what is still owed on each (counted as spent all the same — once, when it was taken).
   const owed = new Map(credits.map((c) => [c.expense.id, c.leftFils]));
-  // A person who paid for it (v0.61): named on its row (a seller is named in the title already).
-  return { list, cats, photos, owed, lenders: new Map(lenders.map((l) => [l.id, l.name])), vehicles: new Map(vehicles.map((v) => [v.id, v])) };
+  return { list, cats, photos, owed, owedTo, vehicles: new Map(vehicles.map((v) => [v.id, v])) };
 }
 type MonthExpenses = Awaited<ReturnType<typeof loadMonthExpenses>>;
 
@@ -325,9 +325,9 @@ const ExpenseRow = memo(function ExpenseRow({ e, data, onOpen }: { e: Expense; d
       subtitle={
         <Group gap={6} wrap="nowrap" mt={2}>
           {/* On credit — whom it is owed to; a debt given back (v1.61) — whom it was paid to. */}
-          {e.lenderId && data.lenders.get(e.lenderId) && (
+          {data.owedTo.get(e.id) && (
             <Text span size="xs" style={{ display: 'flex', minWidth: 0, flexShrink: 1 }}>
-              <OwedName name={data.lenders.get(e.lenderId)!} />
+              <OwedName name={data.owedTo.get(e.id)!} />
             </Text>
           )}
           {e.vehicleId && data.vehicles.get(e.vehicleId) && <PlateText plate={data.vehicles.get(e.vehicleId)!.plate} size="xs" />}
@@ -377,8 +377,8 @@ function ExpensesTab({ addOpen }: { addOpen: boolean }) {
   const phone = usePhone();
   if (!data) return <PageSkeleton />;
   const expense = opened && opened.id === shown && !opened.voidedAt ? opened : undefined;
-  // Whom it is owed or paid to (a person — v0.61, v1.61): named in its sheet, as the book names him.
-  const to = expense?.lenderId ? data.lenders.get(expense.lenderId) : undefined;
+  // Whom it is owed or paid to, when not the seller (v0.61, v1.61, v1.110): named in its sheet, as the book names him.
+  const to = expense ? data.owedTo.get(expense.id) : undefined;
   const entry = expense ? { ...expenseEntry(expense), ...(to ? { owedTo: to } : {}), cashAfter: 0, cardAfter: 0 } : undefined;
   const byCat = (id: string) => data.list.filter((e) => e.categoryId === id).reduce((s, e) => s + e.amountFils, 0);
   const total = data.list.reduce((s, e) => s + e.amountFils, 0);

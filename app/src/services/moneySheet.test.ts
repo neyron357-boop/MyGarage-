@@ -120,7 +120,7 @@ describe('the money sheet and the credits (v0.61, the user: «тот, кто з�
     await addExpense({ date: '2026-11-11', categoryId: await cat('parts'), amountFils: 2_000, vatFils: 0, method: 'cash', note: 'bolts' });
     const sheet = await moneySheetOfBook();
     expect(sheet.rows.map((r) => [r.payment, r.amountFils, r.notes])).toEqual([
-      ['Credit', 30_000, 'Owed to Ahmed — Al Noor Auto · pads'],
+      ['Credit', 30_000, 'Owed to Ahmed — Bought from Al Noor Auto — pads'],
       ['Cash', 2_000, 'bolts'],
     ]);
     // In no balance and no total: the cash after the credit is the start, the cash out — the bolts only.

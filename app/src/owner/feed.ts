@@ -1,5 +1,5 @@
 import { dubaiDate, dubaiTime } from '../domain/dates';
-import { accountDue, billingOf, creditLeft, debtDueOf, debtorLateDays, groupCredits, groupDebts, historyDues, jobsOwing, orderDue, owedIndex, payDayOf, withPeople, type Debtor } from '../domain/debts';
+import { accountDue, billingOf, creditLeft, debtDueOf, debtorLateDays, groupCredits, groupDebts, historyDues, jobsOwing, orderDue, owedIndex, payDayOf, shopBeside, withPeople, type Debtor, type OwedTo } from '../domain/debts';
 import { customerTitle, financeOps, opKey, ownerSetupOf, ownerTookOf, recordedAtOf, type FinOp } from '../domain/finance';
 import { activeInvoice } from '../domain/invoice';
 import { buildLedger, noteBesides, openingCash } from '../domain/ledger';
@@ -266,8 +266,11 @@ export function ownerFeed(r: OwnerRecords, now: string = new Date().toISOString(
     };
     const paper = e?.source === 'expense' ? { note: e.expenseNote, lines: e.lines } : e?.source === 'credit' ? { note: undefined, lines: undefined } : { note: e ? noteBesides(e) : undefined, lines: undefined };
     // Whose money: the employee, whom the garage owes, the seller, the customer.
-    const who = kind === 'from_you' || kind === 'to_you' || kind === 'count' ? undefined : nameOf(o.counterparty);
+    // v1.110 (№127): bought on credit — the shop, and the one who paid for it apart: «Bought from: <the payer>» was not so.
+    const shop = kind === 'credit_buy' && e?.vendor ? nameOf(e.shop ?? o.counterparty) : undefined;
+    const who = kind === 'from_you' || kind === 'to_you' || kind === 'count' ? undefined : kind === 'credit_buy' ? shop : nameOf(o.counterparty);
     if (who) out.who = who;
+    if (kind === 'credit_buy' && o.counterparty && nameOf(o.counterparty) !== who) out.owe = nameOf(o.counterparty);
     if (e?.source === 'credit') {
       // A debt paid back: what had been bought on it.
       const bought = expenses.get(e.credit?.expenseId ?? '');
@@ -345,14 +348,15 @@ export function ownerFeed(r: OwnerRecords, now: string = new Date().toISOString(
     .filter((e) => e.method === 'credit' && !e.voidedAt)
     .map((expense) => ({ expense, leftFils: creditLeft(expense, paidOff.get(expense.id) ?? []) }));
   const { creditors, loose } = groupCredits(credits, r.suppliers, r.lenders);
-  const bought = (c: (typeof credits)[number]): FeedCreditor['items'][number] => {
+  const bought = (c: (typeof credits)[number], to?: OwedTo): FeedCreditor['items'][number] => {
     const p = paperOf(c.expense);
     const what = p.lines.length ? p.lines.map((l) => (l.qty !== 1 ? `${l.name} × ${l.qty}` : l.name)).join(', ') : p.note;
-    return { k: opKey('expense', c.expense.id), d: c.expense.date, f: c.expense.amountFils, left: c.leftFils, ...(what ? { what } : {}) };
+    const shop = shopBeside(c.expense, to);
+    return { k: opKey('expense', c.expense.id), d: c.expense.date, f: c.expense.amountFils, left: c.leftFils, ...(what ? { what } : {}), ...(shop ? { shop: nameOf(shop) } : {}) };
   };
   const owedTo: FeedCreditor[] = [
-    ...creditors.map((c) => ({ id: c.key, who: nameOf(c.name), f: c.leftFils, items: c.credits.map(bought) })),
-    ...(loose.length ? [{ id: 'loose', f: loose.reduce((s, c) => s + c.leftFils, 0), items: loose.map(bought) }] : []),
+    ...creditors.map((c) => ({ id: c.key, who: nameOf(c.name), f: c.leftFils, items: c.credits.map((x) => bought(x, c)) })),
+    ...(loose.length ? [{ id: 'loose', f: loose.reduce((s, c) => s + c.leftFils, 0), items: loose.map((x) => bought(x)) }] : []),
   ];
 
   const list = debtors.map((d) => debtorRow(d, today, carOf)).sort((a, b) => (b.late ?? 0) - (a.late ?? 0) || b.f - a.f);

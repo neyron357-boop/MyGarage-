@@ -1,3 +1,4 @@
+import { isFirstQuote } from '../../domain/wholeQuote';
 import { freeLine, isToSend, liveLines } from '../../domain/flow';
 import { activeInvoice } from '../../domain/invoice';
 import { isAwaitingClient, itemAmounts } from '../../domain/items';
@@ -50,7 +51,7 @@ export function jobDocs(b: OrderBundle): JobDocs {
         const freeze = () => (frozen ??= sendVersion(oid, opts));
         return {
           text: versionMessage(ctx, preview),
-          template: preview.number === 1 ? 'estimate' : 'supplement',
+          template: isFirstQuote(preview) ? 'estimate' : 'supplement',
           lang: preview.language,
           orderId: oid,
           pdf: async () => versionPdf((await freeze()).id),

@@ -15,7 +15,7 @@ import { syncLabourNames } from './labourName';
 import { isCharge } from './labourLine';
 import { AppError } from './errors';
 import { assertJobOpen } from './monthLock';
-import { agreeNewPrice, ensureFollowUps, recordDecisions, removeItem, restoreItem, sendVersion, setDone, updateItem, withdrawItems } from './estimate';
+import { agreeDrafts, agreeNewPrice, ensureFollowUps, recordDecisions, removeItem, restoreItem, sendVersion, setDone, updateItem, withdrawItems } from './estimate';
 import { noteFollowOff } from './followUps';
 import { settleGroups } from './groupFlags';
 import { createDebt, issueCreditNote, settleIfPaid } from './money';
@@ -192,6 +192,25 @@ export async function answerLines(itemIds: string[], decision: 'approve' | 'decl
   if (!items.length) return;
   await answer(items, decision);
   await syncStage(items[0].orderId);
+}
+
+/**
+ * The customer agreed to these lines — and only these (v1.110, №128: the parts about to be bought): those waiting for his answer by
+ * their own quote, those never told — by a version of only them. `via` — how he said it («по скрину» — the chat; aloud — in person).
+ * Returns the lines agreed to now; those agreed before are as they were.
+ */
+export async function agreeLines(orderId: string, itemIds: string[], via: DecisionVia, note?: string): Promise<string[]> {
+  await assertUnlocked(orderId);
+  if (activeInvoice(await db.invoices.where('orderId').equals(orderId).toArray())) throw new AppError('err.invoiceExists');
+  await settleGroups(orderId);
+  const items = (await db.items.bulkGet(itemIds)).filter((i): i is OrderItem => !!i && i.orderId === orderId);
+  const waiting = items.filter(isAwaitingClient);
+  const byVersion = new Map<string, string[]>();
+  for (const i of waiting) if (i.lastVersionId) byVersion.set(i.lastVersionId, [...(byVersion.get(i.lastVersionId) ?? []), i.id]);
+  for (const [versionId, ids] of byVersion) await recordDecisions(versionId, ids.map((itemId) => ({ itemId, decision: 'approve' as const })), via, note);
+  const drafts = await agreeDrafts(orderId, items.filter(isToSend).map((i) => i.id), via, note);
+  await syncStage(orderId);
+  return [...[...byVersion.values()].flat(), ...drafts];
 }
 
 /**
@@ -390,6 +409,9 @@ export async function removeLines(itemIds: string[]): Promise<OrderItem[]> {
     const r = await removeItem(i.id);
     if (r) removed.push(r);
   }
+  // (v1.110: a company's part is bought as a draft — deleted, its order to a shop not gone yet goes too; the others — services/buyOk.ts)
+  const parts = removed.filter((i) => i.kind === 'part').map((i) => i.id);
+  if (parts.length) void import('./buyOk').then((m) => m.stopOrdersOf(orderId, parts));
   // Into the job's bin, as they were (v0.68): to bring back or to see their prices later. Its labour charge taken off by
   // hand (v0.90, #70) — the app does not add one again to this job.
   // (v1.108: of the job's own work — one typed into the draft or the recommendations and dropped there says nothing of the job's.)

@@ -190,8 +190,8 @@ const carLine = (c: CarFace, lang: Lang) => {
 };
 
 const W = {
-  en: { job: 'Job', arrived: 'Car in', agreed: 'Agreed — to do', added: 'Added', ready: 'Ready', complaint: 'Complaint', todo: 'To do', mechanics: 'Mechanics', date: 'Date', driver: 'Driver', mileage: 'Mileage', work: 'Work', km: 'km', customer: 'Customer', estimate: 'Estimate', invoice: 'Invoice', changed: 'changed', payment: 'Payment received', income: 'Money in', expense: 'Expense', total: 'Total', due: 'Still due', paid: 'Paid in full', debt: 'Debt payment', method: { cash: 'Cash', card: 'Card', transfer: 'Transfer', cheque: 'Cheque', outside: 'To the owner', credit: 'On credit' }, vatIncl: 'incl. VAT', for: 'For', receipt: 'Receipt', jobNo: 'JOB NO' },
-  ru: { job: 'Заказ', arrived: 'Машина принята', agreed: 'Согласовано — к работе', added: 'Добавлено', ready: 'Готово', complaint: 'Жалоба', todo: 'Сделать', mechanics: 'Механики', date: 'Дата', driver: 'Водитель', mileage: 'Пробег', work: 'Работы', km: 'км', customer: 'Клиент', estimate: 'Смета', invoice: 'Инвойс', changed: 'изменён', payment: 'Оплата получена', income: 'Приход', expense: 'Расход', total: 'Итого', due: 'Осталось оплатить', paid: 'Оплачено полностью', debt: 'Оплата долга', method: { cash: 'Наличные', card: 'Карта', transfer: 'Перевод', cheque: 'Чек', outside: 'Владельцу', credit: 'В кредит' }, vatIncl: 'с VAT', for: 'За', receipt: 'Чек', jobNo: '№ заказа' },
+  en: { job: 'Job', arrived: 'Car in', agreed: 'Agreed — to do', added: 'Added', ready: 'Ready', complaint: 'Complaint', todo: 'To do', mechanics: 'Mechanics', date: 'Date', driver: 'Driver', mileage: 'Mileage', work: 'Work', km: 'km', customer: 'Customer', estimate: 'Estimate', invoice: 'Invoice', changed: 'changed', payment: 'Payment received', income: 'Money in', expense: 'Expense', total: 'Total', due: 'Still due', paid: 'Paid in full', debt: 'Debt payment', method: { cash: 'Cash', card: 'Card', transfer: 'Transfer', cheque: 'Cheque', outside: 'To the owner', credit: 'On credit' }, vatIncl: 'incl. VAT', for: 'For', receipt: 'Receipt', jobNo: 'JOB NO', owedTo: 'Owed to' },
+  ru: { job: 'Заказ', arrived: 'Машина принята', agreed: 'Согласовано — к работе', added: 'Добавлено', ready: 'Готово', complaint: 'Жалоба', todo: 'Сделать', mechanics: 'Механики', date: 'Дата', driver: 'Водитель', mileage: 'Пробег', work: 'Работы', km: 'км', customer: 'Клиент', estimate: 'Смета', invoice: 'Инвойс', changed: 'изменён', payment: 'Оплата получена', income: 'Приход', expense: 'Расход', total: 'Итого', due: 'Осталось оплатить', paid: 'Оплачено полностью', debt: 'Оплата долга', method: { cash: 'Наличные', card: 'Карта', transfer: 'Перевод', cheque: 'Чек', outside: 'Владельцу', credit: 'В кредит' }, vatIncl: 'с VAT', for: 'За', receipt: 'Чек', jobNo: '№ заказа', owedTo: 'Должны' },
 } as const;
 
 export type WorkTrigger = 'checkin' | 'agreed' | 'added' | 'done' | 'manual';
@@ -258,7 +258,7 @@ export type BossEvent =
   | { kind: 'invoice'; number: string; car: CarFace; customer: string; total: number; jobNumber: number; was?: number }
   | { kind: 'payment'; amount: number; method: string; car?: CarFace; customer: string; jobNumber?: number; due?: number }
   | { kind: 'income'; amount: number; method: string; what: string; customer?: string; debt: boolean }
-  | { kind: 'expense'; amount: number; method: string; category: string; vendor?: string; note?: string; car?: CarFace; jobNumber?: number; parts?: { method: string; amount: number }[]; customer?: string; lines?: { name: string; qty?: number }[] };
+  | { kind: 'expense'; amount: number; method: string; category: string; vendor?: string; /** On credit, when it is not the shop (v1.110, №127). */ owedTo?: string; note?: string; car?: CarFace; jobNumber?: number; parts?: { method: string; amount: number }[]; customer?: string; lines?: { name: string; qty?: number }[] };
 
 const EMOJI: Record<BossEvent['kind'], string> = { estimate: '📋', invoice: '🧾', payment: '💵', income: '💵', expense: '💸' };
 
@@ -289,6 +289,7 @@ export function bossText(e: BossEvent, lang: Lang): string {
       return [
         `${EMOJI.expense} *${w.expense}* · ${money(e.amount)} · ${e.parts?.length ? e.parts.map((p) => `${way(p.method)} ${money(p.amount)}`).join(' + ') : way(e.method)}`,
         [e.category, e.vendor].filter(Boolean).join(' · '),
+        e.owedTo ? `${w.owedTo}: ${e.owedTo}` : '',
         e.note?.trim() ? e.note.trim() : '',
         e.jobNumber || e.car ? `${w.for}: ${job(e.jobNumber, e.car)}` : '',
         e.customer ? `${w.customer}: ${e.customer}` : '',

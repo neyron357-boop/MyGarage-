@@ -21,7 +21,7 @@ export const MANY = 5;
 /** What of an operation he was told, by which a change is told again. */
 export const factsOf = (o: FeedOp) => [o.dir, o.f, o.kind === 'count' ? '' : o.way, o.d].join('|');
 /** All that is still being typed: while it changes, nothing is said. */
-export const draftOf = (o: FeedOp) => [factsOf(o), o.kind, o.cat ?? '', o.who ?? '', o.note ?? '', o.job?.n ?? '', o.lines?.length ?? 0].join('|');
+export const draftOf = (o: FeedOp) => [factsOf(o), o.kind, o.cat ?? '', o.who ?? '', o.owe ?? '', o.note ?? '', o.job?.n ?? '', o.lines?.length ?? 0].join('|');
 
 export interface Told {
   k: string;
@@ -147,6 +147,7 @@ function under(g: FeedOp[], cats: Cats, lang: OwnerLang, today: string, now: num
   const kind = o.kind === 'salary' || o.kind === 'refund' || o.kind === 'debt_paid' || (o.kind === 'customer' && (o.pre || o.paid)) ? kindWord(o, lang) : '';
   const cat = catName(o, cats, lang);
   const car = o.job && [o.job.car, o.job.plate].filter(Boolean).join(' · ');
+  const owe = g.find((x) => x.owe)?.owe;
   return lines(
     comma(
       title,
@@ -155,11 +156,12 @@ function under(g: FeedOp[], cats: Cats, lang: OwnerLang, today: string, now: num
       !how && o.kind === 'customer' && !o.pre && o.inv && (o.inv.due > 0 ? fill(w.stillToPay, { sum: sum(o.inv.due) }) : w.paidFull),
       how && g.length === 1 && o.kind !== 'credit_buy' && o.way !== 'you' && w.by[o.way],
     ),
-    // One purchase, several ways.
-    g.length > 1 && splitText(g, lang),
+    // One purchase, several ways (v1.110: its part on credit — whom the garage owes, when another one paid for the shop).
+    g.length > 1 && comma(splitText(g, lang), paidOf(g).length > 0 && owe && fill(w.owedTo, { who: owe })),
     o.kind === 'debt_paid' && o.note && calm(o.note),
     car || ((o.kind === 'expense' || o.kind === 'credit_buy') && cat !== title && cat),
-    o.kind === 'credit_buy' && !paidOf(g).length && w.notPaid,
+    // v1.110: another one paid for the shop — whom the garage owes.
+    o.kind === 'credit_buy' && !paidOf(g).length && comma(w.notPaid, owe && fill(w.owedTo, { who: owe })),
     day,
     cash,
   );

@@ -1,3 +1,4 @@
+import { isFirstQuote } from '../../domain/wholeQuote';
 import { isToSend } from '../../domain/flow';
 import { useState } from 'react';
 import type { EstimateVersion } from '../../domain/types';
@@ -21,7 +22,7 @@ export function useSendVersion(b: OrderBundle | undefined) {
     const freeze = () => (frozen ??= sendVersion(orderId, opts));
     setSend({
       text: versionMessage(ctx, preview),
-      template: preview.number === 1 ? 'estimate' : 'supplement',
+      template: isFirstQuote(preview) ? 'estimate' : 'supplement',
       lang: preview.language,
       orderId,
       pdf: async () => versionPdf((await freeze()).id),

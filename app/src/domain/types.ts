@@ -1816,6 +1816,8 @@ export interface EstimateVersion {
    * person» were this): no quote went anywhere — the history says the lines were agreed at the invoice, not that a quote went.
    */
   atInvoice?: true;
+  /** The first quote that really goes to the customer, though he agreed in person before it (v1.110): its `number` is not 1, its words are the first one's. */
+  first?: true;
 }
 
 /**
@@ -2169,9 +2171,19 @@ export interface Expense {
   /**
    * On credit — whom the garage owes when it is not the seller (v0.61, the user: «заказали запчасть, а заплатил не мы, а
    * кто-то другой в долг — это нужно чётко обозначить»): the person who paid for it (`lenders`). «Мы должны» puts the
-   * credit under him, the book and the money sheet name him. Unset — the seller is owed (`supplierId`, else `vendor`).
+   * credit under him, the book and the money sheet name him. Unset — another supplier (below), else the seller is owed
+   * (`supplierId`, else `vendor`).
    */
   lenderId?: string;
+  /**
+   * On credit — a supplier of the base who paid for what another shop brought (v1.110, the owner's note №127: «привозит один
+   * магазин, а за него платить другой человек, а мы должны этому человеку, но приложение думает, что покупка была у этого
+   * человека, а не у магазина»): he is owed, the seller (`supplierId`, `vendor`) stays the shop. Set only when he is not the
+   * seller; means nothing once the expense is not on credit (`owedToOf` in domain/debts.ts).
+   */
+  owedSupplierId?: string;
+  /** His name as it was picked (as `vendor` beside `supplierId`); alone — one known only by name, not in the base. */
+  owedName?: string;
   /** What it was spent on: a job, or just a car / a customer (filled from the job when one is picked). */
   orderId?: string;
   vehicleId?: string;

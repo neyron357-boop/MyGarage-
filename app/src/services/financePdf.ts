@@ -49,7 +49,7 @@ function lineOf(x: OpView, v: ReportViewModel, album: Album, opts: { when?: 'tim
   // A count says its reason with it; nothing else is flagged in the owner's file (v1.97: «Proposed», «Receipt not attached» —
   // the manager's to fix before he sends, said on his screen).
   const why = o.count?.diffFils && o.count.why?.trim() ? t('fin.fact.reason', { why: o.count.why.trim() }) : '';
-  const sub = [x.type !== x.what ? x.type : '', x.method && x.method !== t('fin.method.cash') ? x.method : '', [x.order, x.vehicle, x.plate].filter(Boolean).join(' '), why].filter(Boolean).join(' · ');
+  const sub = [x.type !== x.what ? x.type : '', x.method && x.method !== t('fin.method.cash') ? x.method : '', x.sides, [x.order, x.vehicle, x.plate].filter(Boolean).join(' '), why].filter(Boolean).join(' · ');
   return {
     when: opts.when === 'day' ? dmy(o.date).slice(0, 5) : o.time ?? '—',
     what: x.what || x.type,
@@ -181,7 +181,7 @@ export function financePdfView(v: ReportViewModel, pics: ReadonlyMap<string, str
       rows: [
         [dmy(o.date), o.time, x.type, x.category].filter(Boolean).join(' · '),
         x.source,
-        [x.who ? `${t('fin.col.recipient')}: ${x.who}` : '', x.supplier && x.supplier !== x.who ? `${t('fin.col.supplier')}: ${x.supplier}` : ''].filter(Boolean).join(' · '),
+        [x.who ? `${t(o.type === 'credit_purchase' ? 'fin.col.creditor' : 'fin.col.recipient')}: ${x.who}` : '', x.supplier && x.supplier !== x.who ? `${t('fin.col.supplier')}: ${x.supplier}` : ''].filter(Boolean).join(' · '),
         [x.order, x.vehicle, x.plate].filter(Boolean).join(' · '),
         x.afterFils !== undefined ? `${t('fin.col.after')}: ${plain(x.afterFils)}` : '',
       ].filter(Boolean),
@@ -226,7 +226,7 @@ export function financePdfView(v: ReportViewModel, pics: ReadonlyMap<string, str
 
   const photos = album.list.map((p) => {
     const x = v.ops.get(p.key);
-    return { n: p.n, src: p.src, title: x ? `${x.what || x.type} · ${amountOf(x.op)} AED` : '', sub: x ? [dmy(x.op.date), x.op.time, x.who, [x.order, x.vehicle, x.plate].filter(Boolean).join(' ')].filter(Boolean).join(' · ') : '' };
+    return { n: p.n, src: p.src, title: x ? `${x.what || x.type} · ${amountOf(x.op)} AED` : '', sub: x ? [dmy(x.op.date), x.op.time, x.sides || x.who, [x.order, x.vehicle, x.plate].filter(Boolean).join(' ')].filter(Boolean).join(' · ') : '' };
   });
 
   return {

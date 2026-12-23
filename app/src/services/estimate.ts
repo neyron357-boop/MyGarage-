@@ -28,7 +28,7 @@ import type {
   VersionKind,
   WholeQuote,
 } from '../domain/types';
-import { toldLines, wholeLines } from '../domain/wholeQuote';
+import { toldLines, neverSent, wholeLines } from '../domain/wholeQuote';
 import type { LinePrice } from '../domain/vat';
 import { syncDiscount } from './discount';
 import { AppError } from './errors';
@@ -362,7 +362,10 @@ async function buildVersion(orderId: string, opts: SendOptions, lines?: OrderIte
   const whole = wholeLines(all, drafts);
   // v1.56: the job's parts — a section each, in the quote and its whole (domain/lineGroups.ts).
   const sections = sectionsOf(order, all);
-  const prev = await db.versions.where('orderId').equals(orderId).count();
+  const before = await db.versions.where('orderId').equals(orderId).toArray();
+  const prev = before.length;
+  // (v1.110: the parts agreed in person before any quote — the one that goes now is his first)
+  const first = prev > 0 && before.every(neverSent);
   const lang = order.docLanguage;
   const sum = summarize(drafts);
   const now = nowIso();
@@ -384,6 +387,7 @@ async function buildVersion(orderId: string, opts: SendOptions, lines?: OrderIte
     sentVia: opts.via,
     ...(whole ? { whole: wholeQuote(whole, lang, sections) } : {}),
     ...(opts.atInvoice ? { atInvoice: true as const } : {}),
+    ...(first && !neverSent({ sentVia: opts.via }) ? { first: true as const } : {}),
   };
   return { version, drafts, order };
 }
@@ -487,6 +491,28 @@ export async function agreeNewPrice(item: OrderItem, price: LinePrice | Pick<Ord
     await db.decisions.add({ id: uid(), versionId: agreed.id, itemId: item.id, orderId: item.orderId, decision: 'approve', via: 'in_person', decidedAt: agreed.sentAt });
   });
   return agreed;
+}
+
+/**
+ * Drafts the customer agreed to before any quote of them went (v1.110, №128: only the parts about to be bought — `sendVersion` freezes
+ * every draft of the job): a version of only these lines, answered already, and his yes to each. Not «sent»: nothing went to him, and
+ * the boss is not told of an estimate.
+ */
+export async function agreeDrafts(orderId: string, itemIds: string[], via: DecisionVia, note?: string): Promise<string[]> {
+  await syncDiscount(orderId);
+  const lines = (await db.items.bulkGet(itemIds)).filter((i): i is OrderItem => !!i && i.orderId === orderId && i.kind !== 'discount' && isToSend(i)).sort(byPosition);
+  if (!lines.length) return [];
+  const { version } = await buildVersion(orderId, { via: 'in_person' }, lines);
+  const agreed: EstimateVersion = { ...version, status: 'answered', answeredAt: version.sentAt };
+  await db.transaction('rw', db.versions, db.items, db.decisions, db.events, async () => {
+    await db.versions.add(agreed);
+    for (const i of lines) {
+      await db.items.update(i.id, { ...decisionPatch(i, 'approve'), lastVersionId: agreed.id, introducedInVersionId: i.introducedInVersionId ?? agreed.id });
+      await db.decisions.add({ id: uid(), versionId: agreed.id, itemId: i.id, orderId, decision: 'approve', via, decidedAt: agreed.sentAt, ...(note ? { note } : {}) });
+    }
+    await logEvent(orderId, 'decision', { version: agreed.number, via, note, approved: lines.length, declined: 0 });
+  });
+  return lines.map((i) => i.id);
 }
 
 export async function limitRemaining(orderId: string): Promise<{ limit: number; remaining: number }> {

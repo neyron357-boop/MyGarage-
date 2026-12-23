@@ -5,7 +5,10 @@ import { forgetLastNow } from '../domain/dates';
 import { opKey } from '../domain/finance';
 import { readMoneyWorkbook } from '../domain/moneySheet';
 import { unzip } from '../domain/zip';
+import { moneyLogSettled } from '../db/moneyLog';
+import { recordChanges } from './financeDocs';
 import { payCredit } from './debts';
+import { setOwedTo } from './lenders';
 import { addOwnerFunds, linkFunds, loadFinance, reportOf, saveOwner } from './finance';
 import { reportFiles } from './financePdf';
 import { addIncome, setOpeningBalances } from './ledger';
@@ -44,8 +47,9 @@ async function cellsOf(file: File, sheetNo: number): Promise<Map<string, string>
   const strings = [...dec.decode(files.get('xl/sharedStrings.xml')!).matchAll(/<si><t[^>]*>([\s\S]*?)<\/t><\/si>/g)].map((m) => m[1]);
   const xml = dec.decode(files.get(`xl/worksheets/sheet${sheetNo}.xml`)!);
   const out = new Map<string, string>();
-  for (const m of xml.matchAll(/<c r="([A-Z]+\d+)"([^>]*)>([\s\S]*?)<\/c>/g)) {
-    const v = /<v>([\s\S]*?)<\/v>/.exec(m[3])?.[1] ?? '';
+  // (an empty cell is self-closed: not to be read with the next one's value)
+  for (const m of xml.matchAll(/<c r="([A-Z]+\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+    const v = /<v>([\s\S]*?)<\/v>/.exec(m[3] ?? '')?.[1] ?? '';
     out.set(m[1], /t="s"/.test(m[2]) ? strings[Number(v)] : v);
   }
   return out;
@@ -181,6 +185,41 @@ describe('the owner’s report in three forms', () => {
     expect(ru.text.split('\n')[0]).toBe('ОТЧЁТ ПО КАССЕ ЗА ДЕНЬ');
     expect(ru.text).toContain('Касса на конец: 990.00 AED');
     expect(ru.text).toContain('Пересчитано: 985.00 AED');
+  }, 60_000);
+
+  it('v1.110 (note №127): bought at one shop, paid for by another — the shop is the supplier, the payer the creditor, in the PDF and the workbook', async () => {
+    at('2027-03-15');
+    for (const [id, name] of [['shop', 'Al Noor Parts'], ['payer', 'AHMAD']]) await db.suppliers.add({ id, name, createdAt: '2027-01-01T00:00:00.000Z' });
+    const e = await addExpense({ date: '2027-03-15', categoryId: await cat('parts'), amountFils: 90_000, vatFils: 0, method: 'credit', vendor: 'Al Noor Parts', supplierId: 'shop', note: 'Gearbox', owedTo: { kind: 'supplier', id: 'payer', name: 'AHMAD' }, overLimitComment: 'test' });
+    const files = await reportFiles({ from: '2027-03-15', to: '2027-03-15' }, 'en');
+    const x = files.v.ops.get(opKey('expense', e.id))!;
+    expect([x.who, x.supplier, x.sides]).toEqual(['AHMAD', 'Al Noor Parts', 'bought from Al Noor Parts · owed to AHMAD']);
+    expect(files.v.r.credit.creditors.map((c) => [c.name, c.leftFils])).toEqual([['AHMAD', 90_000]]);
+    const text = await pdfText(await files.pdf());
+    expect(text).toContain('Creditor: AHMAD · Supplier: Al Noor Parts');
+    expect(text).toContain('bought from Al Noor Parts · owed to AHMAD');
+    expect(text).not.toContain('Supplier: AHMAD');
+    // «Credit and Debt»: the creditor, and the shop in a column of its own.
+    const credit = [...(await cellsOf(files.excel(), 7))];
+    const at7 = (v: string) => credit.filter(([, x]) => x === v).map(([k]) => k.replace(/\d+/, ''));
+    expect(at7('Al Noor Parts')).toEqual(['H']);
+    expect(at7('AHMAD')).toContain('B');
+    // «Expense Details»: nobody was given this money — the one owed, by that word.
+    const details = [...(await cellsOf(files.excel(), 4))].map(([, v]) => v);
+    expect(details).toContain('owed to AHMAD');
+    expect(details).not.toContain('AHMAD');
+    // The change log: the one owed is one word, a supplier or a person.
+    await moneyLogSettled();
+    await setOwedTo(e.id, { kind: 'new', name: 'Omar Khan' });
+    await moneyLogSettled();
+    const data = await loadFinance();
+    const op = data.ops.find((o) => o.id === e.id)!;
+    expect(recordChanges(data, op, x, 'en').map((c) => c.detail)).toContain('creditor: AHMAD → Omar Khan');
+    // The shop itself owed again: said so, and the words of then do not follow a shop corrected later.
+    await setOwedTo(e.id, { kind: 'supplier', id: (await db.expenses.get(e.id))!.supplierId!, name: 'Al Noor Auto' });
+    await moneyLogSettled();
+    const later = await loadFinance();
+    expect(recordChanges(later, later.ops.find((o) => o.id === e.id)!, x, 'en').map((c) => c.detail).join('\n')).toContain('creditor: Omar Khan → the shop');
   }, 60_000);
 
   it('the owner’s money is a plain list — no advance numbers, no «% used» (note #85)', async () => {

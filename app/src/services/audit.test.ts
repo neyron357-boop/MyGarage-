@@ -6,6 +6,7 @@ import { createCustomer } from './customers';
 import { addItem, addTemplate, sendVersion } from './estimate';
 import { acceptCustomerAnswer, customerAnswerOf, dismissCustomerAnswer } from './customerReply';
 import { refreshWa, setWaTransport, type WaCallInit } from './whatsapp';
+import { agreeByClient, confirmByOwner, type BuyAsk } from './buyOk';
 import { orderFromSupplier } from './supplierOrder';
 import { saveWaAuto, sendAsked } from './waAuto';
 import { waAsks } from './waConfirm';
@@ -122,6 +123,12 @@ describe('the customer’s answer in WhatsApp → a proposal on the job', () => 
 });
 
 describe('«Заказать» — an order to a supplier', () => {
+  // v1.110 (№128): nothing goes to a shop before the customer and the owner said yes — here both aloud, one button each.
+  const agreedAndConfirmed = async (orderId: string, lines: BuyAsk[]) => {
+    await agreeByClient(orderId, lines.map((l) => l.itemId), { by: 'spoken' });
+    await confirmByOwner(orderId, { by: 'spoken' }, lines, 'card');
+  };
+
   it('one message with the parts as offered; the lines «заказано» at that price only once it went', async () => {
     const { o } = await job();
     const supId = (await db.suppliers.add({ id: uid(), name: 'Noor Parts', phone: '+971507776655' } as never)) as string;
@@ -139,7 +146,8 @@ describe('«Заказать» — an order to a supplier', () => {
       throw new Error('not played: ' + path);
     });
     await refreshWa();
-    await orderFromSupplier(o.id, supId, [{ itemId: pads.id, offerId: 'of1' }], { by: 'pickup', at: 'today at 17:00', expectedAt: '2026-11-27T13:00:00.000Z' });
+    await agreedAndConfirmed(o.id, [{ itemId: pads.id, costFils: 18000, supplierId: supId }]);
+    await orderFromSupplier(o.id, supId, [{ itemId: pads.id, offerId: 'of1' }], { by: 'pickup', at: 'today at 17:00', expectedAt: '2026-11-27T13:00:00.000Z' }, 'card');
     // Waiting for «Отправить»: nothing ordered yet, nothing handed to the server.
     expect((await db.items.get(pads.id))!.procurementStatus ?? 'needed').toBe('needed');
     expect(sent).toHaveLength(0);
@@ -166,18 +174,21 @@ describe('«Заказать» — an order to a supplier', () => {
       throw new Error('not played: ' + path);
     });
     await refreshWa();
-    await orderFromSupplier(o.id, supId, [{ itemId: pads.id, costFils: 15000 }, { itemId: filter.id, costFils: null }], { by: 'deliver' });
+    await agreedAndConfirmed(o.id, [{ itemId: pads.id, costFils: 15000, supplierId: supId }, { itemId: filter.id, costFils: 2000, supplierId: supId }]);
+    // (v1.110: a part with no price is confirmed by nobody — it does not go)
+    await expect(orderFromSupplier(o.id, supId, [{ itemId: pads.id, costFils: 15000 }, { itemId: filter.id, costFils: null }], { by: 'deliver' }, 'card')).rejects.toMatchObject({ code: 'buyOk.err.price', params: { names: 'CABIN FILTER' } });
+    await orderFromSupplier(o.id, supId, [{ itemId: pads.id, costFils: 15000 }, { itemId: filter.id, costFils: 2000 }], { by: 'deliver' }, 'card');
     const mine = waAsks().filter((a) => a.item.key.startsWith(`buy:${o.id}:${supId}`));
     expect(mine).toHaveLength(1);
     const text = mine[0].item.parts[0].text ?? '';
     expect(text).toContain('1. FRONT BRAKE PADS — 150.00 AED');
-    expect(text).toContain('2. CABIN FILTER × 2\n');
+    expect(text).toContain('2. CABIN FILTER × 2 — 20.00 AED\n');
     // (what the customer pays is never said to a supplier)
     expect(text).not.toMatch(/300|315|60\.00|63\.00/);
     await sendAsked(mine);
     const [p, f] = (await db.items.bulkGet([pads.id, filter.id])) as OrderItem[];
     expect([p.procurementStatus, p.supplierId, p.costPriceFils]).toEqual(['ordered', supId, 15000]);
-    expect([f.procurementStatus, f.supplierId, f.costPriceFils]).toEqual(['ordered', supId, undefined]);
+    expect([f.procurementStatus, f.supplierId, f.costPriceFils]).toEqual(['ordered', supId, 2000]);
     setWaTransport(undefined);
   });
 
@@ -197,13 +208,14 @@ describe('«Заказать» — an order to a supplier', () => {
       throw new Error('not played: ' + path);
     });
     await refreshWa();
-    await orderFromSupplier(o.id, supId, [{ itemId: pads.id, offerId: 'of2' }], { by: 'pickup', at: 'today at 17:00' });
+    await agreedAndConfirmed(o.id, [{ itemId: pads.id, costFils: 18000, supplierId: supId }]);
+    await orderFromSupplier(o.id, supId, [{ itemId: pads.id, offerId: 'of2' }], { by: 'pickup', at: 'today at 17:00' }, 'card');
     const ask = waAsks().find((a) => a.item.key.startsWith(`buy:${o.id}:${supId}`));
     expect(ask?.item.phone).toBe('971558887766');
     // The supplier never answered here, and its only number is not on WhatsApp: nothing queued, its name said.
     await db.orders.update(o.id, { asks: [] });
     const before = waAsks().length;
-    await expect(orderFromSupplier(o.id, supId, [{ itemId: pads.id, offerId: 'of2' }], { by: 'pickup', at: 'today at 17:00' })).rejects.toMatchObject({ code: 'ask.noWaFor', params: { names: 'Rana Parts' } });
+    await expect(orderFromSupplier(o.id, supId, [{ itemId: pads.id, offerId: 'of2' }], { by: 'pickup', at: 'today at 17:00' }, 'card')).rejects.toMatchObject({ code: 'ask.noWaFor', params: { names: 'Rana Parts' } });
     expect(waAsks().length).toBe(before);
     setWaTransport(undefined);
   });

@@ -77,6 +77,13 @@ describe('the invoices with their photo and lines (v1.77)', () => {
 describe('found by a line (v1.77)', () => {
   const keys = (q: string) => matchInvoices(docs, q).matches.map((m) => m.doc.key);
 
+  it('an old credit with the payer in the shop’s place (№127): the seller is the shop named on the paper, not he', () => {
+    const old = { method: 'credit' as const, vendor: 'CORNER SHOP', supplierId: 's2', receiptMediaId: 'r7', createdAt: '2026-12-20T09:00:00.000Z', lines: [{ name: 'BRAKE PADS', qty: 1 }] };
+    const of = (more: Partial<Expense>) => invoiceDocs({ papers: [], expenses: [expense('e7', { ...old, ...more })], suppliers: new Map([['s2', 'PATROL SPARES']]) })[0];
+    expect([of({}).seller, of({}).supplierId]).toEqual(['CORNER SHOP', undefined]);
+    expect([of({ method: 'cash' }).seller, of({ method: 'cash' }).supplierId]).toEqual(['PATROL SPARES', 's2']);
+  });
+
   it('the words in the line, the newest first; the lines that have them', () => {
     expect(keys('engine gasket')).toEqual(['expense:e1', 'paper:p1']);
     const m = matchInvoices(docs, 'gasket').matches;

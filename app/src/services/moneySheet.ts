@@ -97,8 +97,9 @@ export function sheetRowOf(e: LedgerEntry, { catBy, incomeBy, orderBy, carBy, cu
   const about = debt ? ['Debt payment', c ? (c.type === 'company' && c.companyName ? c.companyName : c.name) : ''].filter(Boolean).join(' ') : [o ? `#${o.number}` : '', car].filter(Boolean).join(' ');
   const paidTo = e.source === 'credit' ? ['Credit paid', e.owedTo ? `to ${e.owedTo}` : ''].filter(Boolean).join(' ') : '';
   // The seller owed is named once (its name before the note goes — `noteBesides`).
-  const what = e.source === 'closing' ? 'Day closing difference' : e.source === 'credit' ? [paidTo, noteBesides(e)].filter(Boolean).join(': ') : noteBesides(e) ?? '';
   const credit = e.purse === 'credit';
+  const shop = credit ? e.shop : undefined;
+  const what = e.source === 'closing' ? 'Day closing difference' : e.source === 'credit' ? [paidTo, noteBesides(e)].filter(Boolean).join(': ') : noteBesides(shop ? { note: e.note, owedTo: shop } : e) ?? '';
   // Money given to an employee (v1.25): which and for which month — «Advance Dec 2026 — Rashid Khan».
   const wage = e.salary ? `${WAGE[e.salary.kind]} ${new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${e.salary.month}-15T00:00:00Z`))}` : '';
   const row: MoneyRow & Pick<MoneyBookRow, 'way' | 'leftFils'> = {
@@ -107,7 +108,8 @@ export function sheetRowOf(e: LedgerEntry, { catBy, incomeBy, orderBy, carBy, cu
     amountFils: e.amountFils,
     payment: credit ? 'Credit' : e.purse === 'cash' ? 'Cash' : e.purse === 'outside' ? 'Owner' : 'Card',
     category: sheetCategory(e, catBy, incomeBy),
-    notes: [credit && e.owedTo ? `Owed to ${e.owedTo}` : '', about, wage, what].filter(Boolean).join(' — '),
+    // v1.110 (№127): bought at one shop, owed to another — both said, each by its word (read back so: `owedInNotes`).
+    notes: [credit && e.owedTo ? `Owed to ${e.owedTo}` : '', shop ? `Bought from ${shop}` : '', about, wage, what].filter(Boolean).join(' — '),
     way: wayOf(e),
     leftFils: credit ? e.leftFils : undefined,
   };
@@ -245,6 +247,13 @@ async function owedNamed(name: string): Promise<OwedPick> {
   return supplier ? { kind: 'supplier', id: supplier.id, name: supplier.name } : { kind: 'new', name };
 }
 
+/** The shop of a «Credit» row when another one is owed for it (v1.110, №127): the supplier of the base by that name, else the name itself. */
+async function shopNamed(name: string): Promise<{ supplierId?: string; vendor: string }> {
+  const k = sellerKey(name);
+  const s = k.length >= 3 ? (await db.suppliers.toArray()).filter((x) => sellerKey(x.name) === k).sort((a, b) => Number(!!a.archivedAt) - Number(!!b.archivedAt))[0] : undefined;
+  return { ...(s ? { supplierId: s.id } : {}), vendor: name };
+}
+
 /** Bank money of a sheet row by its Payment words: transfer, cheque (money in only), else card. */
 const bankWayOf = (written: string, type: MoneyRow['type']): 'card' | 'transfer' | 'cheque' =>
   /^(transfer|bank transfer|перевод)/i.test(written) ? 'transfer' : type === 'Income' && /^(cheque|check|чек)/i.test(written) ? 'cheque' : 'card';
@@ -270,12 +279,14 @@ export async function importMoneyPlan(plan: MoneyImportPlan): Promise<number> {
       const cat = byCode.get(expenseCode(r.category)) ?? other;
       // On credit (v0.61): whom it is owed to, as the app writes it («Owed to Ahmed — …») — that person (the same one
       // the app knows by that name, else a new one); the rest is the note.
-      const owed = method === 'credit' ? owedInNotes(r.notes) : { rest: r.notes };
-      const notes = owed.rest;
-      const note = cat === other && r.category && !/^other$/i.test(r.category) ? [r.category, notes].filter(Boolean).join(': ') : notes;
+      const owed: ReturnType<typeof owedInNotes> = method === 'credit' ? owedInNotes(r.notes) : { rest: r.notes };
+      const to = owed.name ? await owedNamed(owed.name) : undefined;
+      // Its shop, when the row says it was another; not said — a supplier owed is the seller himself.
+      const seller = owed.shop ? await shopNamed(owed.shop) : to?.kind === 'supplier' ? { supplierId: to.id, vendor: to.name } : undefined;
+      const note = cat === other && r.category && !/^other$/i.test(r.category) ? [r.category, owed.rest].filter(Boolean).join(': ') : owed.rest;
       // History from the sheet: a month already over the category's limit is not asked about again.
       const over = cat.monthlyLimitFils > 0 && (await categoryMonthSpent(cat.id, r.date.slice(0, 7))) + r.amountFils > cat.monthlyLimitFils;
-      await addExpense({ date: r.date, categoryId: cat.id, amountFils: r.amountFils, vatFils: 0, method, note, overLimitComment: over ? 'Money Tracker' : undefined, owedTo: owed.name ? await owedNamed(owed.name) : undefined });
+      await addExpense({ date: r.date, categoryId: cat.id, amountFils: r.amountFils, vatFils: 0, method, note, overLimitComment: over ? 'Money Tracker' : undefined, vendor: seller?.vendor, supplierId: seller?.supplierId, owedTo: to });
     }
     n++;
   }

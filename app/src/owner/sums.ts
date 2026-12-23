@@ -196,7 +196,7 @@ export function pick(all: readonly FeedOp[], p: Picked, cats: FeedHead['cats'] =
       (!p.kind || o.kind === p.kind) &&
       (p.cat === undefined || purposeOf(o) === p.cat) &&
       (!p.way || (o.way === p.way && o.kind !== 'count')) &&
-      (!p.who || o.who === p.who || o.job?.who === p.who) &&
+      (!p.who || o.who === p.who || o.owe === p.who || o.job?.who === p.who) &&
       (p.name === undefined || (p.name ? whoKey(o, cats) === p.name : !o.who)) &&
       (!p.diff || !!o.count?.diff) &&
       (!p.car || carKey(o) === p.car) &&
@@ -213,7 +213,7 @@ function found(o: FeedOp, q: string, cats: FeedHead['cats']): boolean {
   if (!words.length) return true;
   const c = o.cat ? cats[o.cat] : undefined;
   const text = plain(
-    [o.who, o.note, ...(o.lines ?? []).map((l) => l[0]), o.job?.car, o.job?.plate, o.job?.who, o.job?.n ? `№${o.job.n} #${o.job.n}` : '', c?.en, c?.ru, titleOf(o, cats, 'en'), titleOf(o, cats, 'ru'), ...(o.paid?.jobs ?? []).map((j) => `№${j.n} ${j.car ?? ''}`), o.count?.why].filter(Boolean).join(' '),
+    [o.who, o.owe, o.note, ...(o.lines ?? []).map((l) => l[0]), o.job?.car, o.job?.plate, o.job?.who, o.job?.n ? `№${o.job.n} #${o.job.n}` : '', c?.en, c?.ru, titleOf(o, cats, 'en'), titleOf(o, cats, 'ru'), ...(o.paid?.jobs ?? []).map((j) => `№${j.n} ${j.car ?? ''}`), o.count?.why].filter(Boolean).join(' '),
   );
   const days = [plain(dayText(o.d, 'en', o.d)), plain(dayText(o.d, 'ru', o.d)), `${Number(o.d.slice(8))}/${Number(o.d.slice(5, 7))}`, `${o.d.slice(8)}/${o.d.slice(5, 7)}`, o.d.slice(0, 4)];
   const amount = (o.f / 100).toFixed(2);
@@ -232,7 +232,7 @@ function found(o: FeedOp, q: string, cats: FeedHead['cats']): boolean {
 
 /** Whose names there are — customers, sellers, employees — for a choice: the most often met first. */
 export function names(ops: readonly FeedOp[]): string[] {
-  return [...new Set(ops.map((o) => o.who).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b));
+  return [...new Set(ops.flatMap((o) => [o.who, o.owe]).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b));
 }
 
 /** How much of a customer's debt is past its term. */

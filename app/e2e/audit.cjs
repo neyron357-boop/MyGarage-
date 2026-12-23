@@ -11,7 +11,8 @@ const { chromium } = require('playwright');
  * - «Готово»: nothing pops up (the customer may pay at once); the job says «Клиенту не сказано» — «Отправить» there;
  * - the customer answered the quote in WhatsApp «ok go ahead» — on the job their words and «Согласовать»;
  * - a message in Arabic in the chat — «Перевести», the translation under it;
- * - «Заказать»: the cheaper offer picked, one order to the supplier seen before it goes, then the part «заказано»;
+ * - «Заказать»: the cheaper offer picked, the owner confirms aloud (v1.110), one order to the supplier seen before it goes, then the
+ *   part «заказано»;
  * - «Сегодня»: tomorrow's booking — remind the customer; the work declined a month ago — offer it again.
  * Screenshots — test-results/audit/.
  *
@@ -249,6 +250,10 @@ async function launch() {
     check(/Desert/.test(taken) && /140/.test(taken), `«Заказать»: the cheaper offer picked first — ${taken}`);
     await settle(400);
     await shot('phone-08-buy');
+    // v1.110 (№128): the customer has agreed — the order still waits for the owner; said aloud, one button.
+    check((await sheet.locator('[data-buy-go]').count()) === 0 && (await sheet.locator('[data-buy-step="client"]').getAttribute('data-state')) === 'ok', 'agreed by the customer, not by the owner — no order can go');
+    await sheet.locator('[data-buy-step="owner"] [data-buy-spoken]').click();
+    await sheet.locator('[data-buy-go]').waitFor({ timeout: 8000 });
     await sheet.locator('[data-buy-go]').click();
     const review = page.locator('.mantine-Modal-content').filter({ hasText: 'Please keep for us' });
     await review.waitFor({ timeout: 10000 });

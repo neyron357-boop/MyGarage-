@@ -283,10 +283,16 @@ const typeOf = (c: Cell): MoneyType | undefined => {
 const paymentOf = (c: Cell): MoneyPayment =>
   /^(card|bank|transfer|cheque|check|карта|перевод|чек)/i.test(text(c)) ? 'Card' : /^(owner|outside|владел|мимо)/i.test(text(c)) ? 'Owner' : /^(credit|on credit|кредит|в кредит|в долг|долг)/i.test(text(c)) ? 'Credit' : 'Cash';
 
-/** Whom a «Credit» row is owed to, as the app writes it in its Notes («Owed to Ahmed — …»); the rest of the notes. */
-export function owedInNotes(notes: string): { name?: string; rest: string } {
+/**
+ * Whom a «Credit» row is owed to, as the app writes it in its Notes («Owed to Ahmed — …»), and the shop it was bought at when it is
+ * another (v1.110: «Owed to Ahmed — Bought from Al Noor Auto — …»); the rest of the notes.
+ */
+export function owedInNotes(notes: string): { name?: string; shop?: string; rest: string } {
   const m = /^Owed to (.+?)(?: — (.*))?$/s.exec(notes.trim());
-  return m ? { name: m[1].trim(), rest: (m[2] ?? '').trim() } : { rest: notes };
+  if (!m) return { rest: notes };
+  const rest = (m[2] ?? '').trim();
+  const b = /^Bought from (.+?)(?: — (.*))?$/s.exec(rest);
+  return b ? { name: m[1].trim(), shop: b[1].trim(), rest: (b[2] ?? '').trim() } : { name: m[1].trim(), rest };
 }
 
 export interface ReadMoneySheet extends MoneySheet {

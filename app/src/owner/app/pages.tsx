@@ -559,6 +559,7 @@ export function OpPage({ k }: { k: string }) {
         <div className="group rule">
           {side !== 'credit' && <Fact k={t.how} v={o.way === 'you' ? wayWord(o, lang) : w.way[o.way]} />}
           {o.who && o.who !== title && <Fact k={whoIs} v={o.who} open={open(o.who, { who: o.who })} />}
+          {o.owe && <Fact k={t.owedTo} v={o.owe} open={open(o.owe, { who: o.owe })} />}
           {car ? (
             <Fact k={t.car} v={<Car j={o.job!} />} sub={o.job!.n ? fill(t.job, { n: o.job!.n }) : undefined} open={open(o.job!.car ?? car, { car })} />
           ) : o.job?.n ? (
@@ -711,7 +712,7 @@ export function Owed({ id }: { id: string }) {
           {c.items.map((i) => {
             const o = all.find((x) => x.k === i.k);
             const title = o ? titleOf(o, head.cats, lang) : i.what ? calm(i.what) : t.credit;
-            const under = [o && carName(o.job), dayText(i.d, lang, head.today), i.left < i.f && fill(t.sayCreditPart, { paid: sum(i.f - i.left), sum: sum(i.f) }).replace(/\.$/, '')].filter(Boolean).join('\n');
+            const under = [i.shop && `${t.boughtFrom}: ${i.shop}`, o && carName(o.job), dayText(i.d, lang, head.today), i.left < i.f && fill(t.sayCreditPart, { paid: sum(i.f - i.left), sum: sum(i.f) }).replace(/\.$/, '')].filter(Boolean).join('\n');
             return <Line key={i.k} k={title} sub={under} v={<Sum f={i.left} />} open={o ? () => nav.open({ p: 'op', k: i.k }) : undefined} />;
           })}
           {c.items.length > 1 && <Line kind="whole" k={t.inAll} v={<Sum f={c.f} />} />}

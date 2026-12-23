@@ -138,7 +138,7 @@ export function OpSheet({
               <span className="fin-source">{x.source}</span>
             </Fact>
           )}
-          {x.who && <Fact label={op.kind === 'in' ? t('fin.col.from') : t('fin.col.recipient')}>{x.who}</Fact>}
+          {x.who && <Fact label={op.kind === 'in' ? t('fin.col.from') : t(op.type === 'credit_purchase' ? 'fin.col.creditor' : 'fin.col.recipient')}>{x.who}</Fact>}
           {x.supplier && x.supplier !== x.who && <Fact label={t('fin.col.supplier')}>{x.supplier}</Fact>}
           {x.category && <Fact label={t('fin.col.category')}>{x.category}</Fact>}
           {order && (

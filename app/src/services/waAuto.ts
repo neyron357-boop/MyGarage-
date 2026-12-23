@@ -5,20 +5,23 @@ import { dubaiDate, nowIso } from '../domain/dates';
 import { liveLines } from '../domain/flow';
 import { activeInvoice } from '../domain/invoice';
 import { itemTitle } from '../domain/items';
-import { shownQuote } from '../domain/wholeQuote';
+import { isFirstQuote, shownQuote } from '../domain/wholeQuote';
 import type { Customer, Expense, Income, Invoice, ItemDecision, Media, Order, OrderItem, Payment, EstimateVersion, Settings } from '../domain/types';
 import { ASK_V, bossText, clientText, isWash, waAutoOf, washText, workText, type BossEvent, type CarFace, type LineFace, type WaAuto, type WaTarget, type WorkTrigger } from '../domain/waAuto';
 import { COVER_SLOTS, coverOf } from './cover';
 import { expenseFilePdf, invoicePdf, quotationPdf, versionPdf } from './documents';
 import { AppError } from './errors';
+import { SyncError } from './sync/api';
+import { owedNames, sellerName } from './lenders';
 import { bundleAmountDue, loadOrderBundle } from './orders';
 import { getSettings, saveSettings } from './settings';
+import { buyStands, keepSentOwnerAsks } from './buyOk';
 import { keepSentBuys } from './supplierOrder';
 import { keepSentToday } from './todayBatch';
 import { keepSentAsks } from './waAsk';
 import { askToSend, forgetAsks, waAsks, type WaAsk } from './waConfirm';
-import { blobBase64, queueWa, takeBackWa, type OutItem, type OutPart } from './waOutbox';
-import { forgetMark, holdMarks, setMarkWriter } from './waSentMarks';
+import { blobBase64, queueWa, retryOutbox, takeBackWa, type OutItem, type OutPart } from './waOutbox';
+import { forgetMark, heldMarks, holdMarks, setMarkWriter } from './waSentMarks';
 import { waStore } from './whatsapp';
 import { catSettled } from './expenseCats';
 import { remakeParts } from './waRemake';
@@ -96,6 +99,17 @@ async function remember(orderId: string, entry: NonNullable<Order['waSent']>[num
 /** «Отправить» tapped on what was prepared (v0.85, WaConfirm): handed to the server, off the list, kept on its jobs. */
 export async function sendAsked(asks: WaAsk[]): Promise<{ key: string; state: string }[]> {
   if (!asks.length) return [];
+  // An order to a shop (v1.110, №128) is looked at again: the customer or the owner may have taken his yes back since it was prepared, the
+  // parts been ordered another way — here or on another device. It does not stand — nothing goes, it leaves the list, its parts are named.
+  for (const a of asks) {
+    if (!a.item.buy) continue;
+    try {
+      await buyStands(a.item.buy);
+    } catch (e) {
+      if (e instanceof AppError) forgetAsks([a.id]);
+      throw e;
+    }
+  }
   // A file kept without its bytes — made again; one that cannot be — the message waits (Е14).
   const items = await Promise.all(asks.map(async (a) => ({ ...a.item, parts: await remakeParts(partsOfWay(a.item.parts, a.way)) })));
   if (items.some((it) => it.parts.some((p) => p.lost))) throw new AppError('wa.err.fileLost');
@@ -106,6 +120,33 @@ export async function sendAsked(asks: WaAsk[]): Promise<{ key: string; state: st
   await keepSentAsks(items);
   await holdMarks(items, states);
   return states;
+}
+
+/**
+ * «Повторить» on a message that did not go: the server is asked again. An order to a shop — only while it still stands (v1.110, as in
+ * `sendAsked`); not any more — it is over, its parts named. An order or a question to the owner the server knows no more (taken off its
+ * queue on another device) — handed over anew.
+ */
+export async function retrySend(key: string): Promise<void> {
+  const m = heldMarks().find((x) => x.item.key === key);
+  if (m?.item.buy) {
+    try {
+      await buyStands(m.item.buy);
+    } catch (e) {
+      if (e instanceof AppError) {
+        forgetMark(key);
+        void takeBackWa([key]);
+      }
+      throw e;
+    }
+  }
+  try {
+    await retryOutbox(key);
+  } catch (e) {
+    if (!m || !(m.item.buy || m.item.ownerBuy) || !(e instanceof SyncError && e.status === 404)) throw e;
+    const item: OutItem = { ...m.item, parts: m.item.parts ?? [] };
+    await holdMarks([item], await queueWa([item], { confirmed: true }));
+  }
 }
 
 /**
@@ -135,6 +176,7 @@ export async function unsendAsked(asks: WaAsk[]): Promise<void> {
 export async function writeSentMarks(items: OutItem[]): Promise<void> {
   await rememberSent(items);
   await keepSentBuys(items);
+  await keepSentOwnerAsks(items);
   await keepSentToday(items);
 }
 setMarkWriter(writeSentMarks);
@@ -273,7 +315,7 @@ async function bossEstimate(v: EstimateVersion) {
   const q = shownQuote(v);
   const lines = q.items.filter((i) => i.kind !== 'discount').map((i) => ({ title: i.title, gross: i.gross }));
   const files = s.boss.pdf ? await pdfPart(() => versionPdf(v.id), { kind: 'version', id: v.id }) : [];
-  await toBoss(`boss:estimate:${v.id}`, { kind: 'estimate', number: order.number, car, customer: nameOf(customer), lines, total: q.fixedGross, version: v.number }, files);
+  await toBoss(`boss:estimate:${v.id}`, { kind: 'estimate', number: order.number, car, customer: nameOf(customer), lines, total: q.fixedGross, version: isFirstQuote(v) ? 1 : v.number }, files);
 }
 
 async function bossPayment(p: Payment) {
@@ -302,7 +344,6 @@ async function bossExpense(list: Expense[]) {
   // v1.107: no category yet — the AI is sorting it: the boss is told the one it gets.
   if (e.catAi === 'wait') await catSettled(e.id);
   const cat = await db.expenseCategories.get((await db.expenses.get(e.id))?.categoryId ?? e.categoryId);
-  const supplier = e.supplierId ? await db.suppliers.get(e.supplierId) : undefined;
   const order = e.orderId ? await db.orders.get(e.orderId) : undefined;
   const vehicle = order ? await db.vehicles.get(order.vehicleId) : e.vehicleId ? await db.vehicles.get(e.vehicleId) : undefined;
   const total = parts.reduce((n, x) => n + x.amountFils, 0);
@@ -315,7 +356,8 @@ async function bossExpense(list: Expense[]) {
       amount: total,
       method: e.method,
       category: cat ? (s.boss.lang === 'ru' ? cat.nameRu : cat.nameEn) : '',
-      vendor: supplier?.name || e.vendor,
+      vendor: await sellerName(e),
+      owedTo: await owedBeside(parts),
       note: e.note,
       car: vehicle ? { make: vehicle.make, model: vehicle.model, year: vehicle.year, plate: vehicle.plate } : undefined,
       jobNumber: order?.number,
@@ -323,6 +365,11 @@ async function bossExpense(list: Expense[]) {
     },
     files,
   );
+}
+
+/** Whom an expense on credit (its credit part) is owed to, when it is not the shop (v1.110, №127) — said to the boss apart from it. */
+async function owedBeside(parts: Expense[]): Promise<string | undefined> {
+  return [...(await owedNames(parts.filter((x) => x.method === 'credit'))).values()][0];
 }
 
 /**
@@ -352,7 +399,6 @@ export async function sendExpenseToBoss(expenseId: string, to?: WaTarget): Promi
   if (!chat) throw new AppError('wa.boss.noChat');
   const parts = (e.splitId ? await db.expenses.where('splitId').equals(e.splitId).toArray() : [e]).filter((x) => !x.voidedAt);
   const cat = await db.expenseCategories.get(e.categoryId);
-  const supplier = e.supplierId ? await db.suppliers.get(e.supplierId) : undefined;
   const { order, customer, car } = await jobFace(e.orderId);
   const total = parts.reduce((n, x) => n + x.amountFils, 0);
   const photo = parts.map((x) => x.receiptMediaId).find(Boolean);
@@ -361,7 +407,8 @@ export async function sendExpenseToBoss(expenseId: string, to?: WaTarget): Promi
     amount: total,
     method: e.method,
     category: cat ? (s.boss.lang === 'ru' ? cat.nameRu : cat.nameEn) : '',
-    vendor: supplier?.name || e.vendor,
+    vendor: await sellerName(e),
+    owedTo: await owedBeside(parts),
     note: e.note,
     car,
     jobNumber: order.number,

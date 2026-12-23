@@ -1,3 +1,4 @@
+import { payerAsShop } from './debts';
 import { paperOf } from './paperLines';
 import { pnMatch } from './partNumbers';
 import { expandToken, indexText, isSoft, matchToken, tokenize, type Indexed, type Term } from './search';
@@ -114,7 +115,10 @@ export function invoiceDocs(input: {
     }
     const { note, lines } = paperOf(e);
     if (!lines.length) continue;
-    const seller = (e.supplierId && input.suppliers.get(e.supplierId)) || e.vendor || undefined;
+    // (an old credit with the payer in the shop's place — the shop is the name on the paper: domain/debts.ts)
+    const by = e.supplierId ? input.suppliers.get(e.supplierId) : undefined;
+    const apart = !!by && payerAsShop(e, { name: by });
+    const seller = (apart ? undefined : by) || e.vendor || undefined;
     const no = note?.match(/^#\s*(\S{1,20})/)?.[1];
     const car = e.vehicleId ? input.cars?.get(e.vehicleId) : undefined;
     out.push({
@@ -126,7 +130,7 @@ export function invoiceDocs(input: {
       ...(seller ? { seller } : {}),
       ...(no ? { invoiceNo: no } : {}),
       totalFils: e.amountFils,
-      ...(e.supplierId ? { supplierId: e.supplierId } : {}),
+      ...(e.supplierId && !apart ? { supplierId: e.supplierId } : {}),
       lines: lines.map((l) => ({ name: l.name, qty: l.qty, ...(l.unitFils !== undefined ? { unitFils: l.unitFils } : {}), text: indexText(l.name), car: NO_CAR })),
       owner: indexText(`${seller ?? ''} ${e.vendor ?? ''} ${note ?? ''} ${car ?? ''}`),
     });

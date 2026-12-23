@@ -15,6 +15,12 @@ export function shownQuote(v: Pick<EstimateVersion, 'items' | 'fixedGross' | 'ma
   return v.whole ?? { items: v.items, fixedGross: v.fixedGross, maxGross: v.maxGross, recommendedGross: v.recommendedGross };
 }
 
+/** The customer's first quote: «Quotation», not «Updated quotation … v2» — nothing went to him before it (v1.110). */
+export const isFirstQuote = (v: Pick<EstimateVersion, 'number' | 'first'>): boolean => v.number === 1 || !!v.first;
+
+/** A version that is a record of a yes given in person: nothing was sent to the customer. */
+export const neverSent = (v: Pick<EstimateVersion, 'sentVia'>): boolean => v.sentVia === 'in_person' || v.sentVia === 'limit' || v.sentVia === 'b_preapproved';
+
 /**
  * The lines a new quote prints: every line of the job that counts — its own going now (`going`, as they go: a new price told in
  * person is a copy) and those agreed, done or waiting from before, whatever their parts' state (to order, ordered, here) — in the

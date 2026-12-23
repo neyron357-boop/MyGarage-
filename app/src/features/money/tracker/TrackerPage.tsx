@@ -481,7 +481,7 @@ function OpLine({ x, onOp, when = 'time', note, after }: { x: OpView; onOp: (key
   const { t } = useTranslation();
   const o = x.op;
   if (!x) return null;
-  const sub = [x.type !== x.what ? x.type : '', o.method !== 'cash' && o.method !== 'none' ? x.method : '', [x.order, x.vehicle].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+  const sub = [x.type !== x.what ? x.type : '', o.method !== 'cash' && o.method !== 'none' ? x.method : '', x.sides, [x.order, x.vehicle].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
   const flag = x.flags.find((f) => f !== t('fin.status.timeUnknown'));
   return (
     <button type="button" className="fin-op-row" data-shade={!!o.count || undefined} onClick={() => onOp(o.key)} data-fin-row={o.key}>

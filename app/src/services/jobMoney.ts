@@ -4,6 +4,7 @@ import { moneyByVisit, type VisitMoney } from '../domain/jobMoney';
 import type { ExpenseCategory, Media } from '../domain/types';
 import { paperKindOf, type PaperKind } from './paperScan';
 import { moneyOf } from './ledger';
+import { owedNames } from './lenders';
 import { proofsByEntry } from './proofs';
 
 /*
@@ -26,7 +27,7 @@ export interface JobMoney {
   photos: Map<string, MoneyPhoto[]>;
   /** The other visits' jobs: their numbers and days. */
   jobs: Map<string, { number: number; at: string }>;
-  /** Whom an expense on credit is owed to (a person who paid for the garage). */
+  /** Whom an expense on credit is owed to, when it is not the shop (v0.61 — a person, v1.110 — another supplier who paid). */
   owedTo: Map<string, string>;
 }
 
@@ -39,11 +40,8 @@ export async function loadJobMoney(orderId: string, vehicleId?: string): Promise
   const entries: LedgerEntry[] = [...[...incomes.values()].map(incomeEntry), ...[...expenses.values()].map(expenseEntry)].map((e) => ({ ...e, ...ENTRY_AFTER }));
   const visits = moneyByVisit(entries, orderId);
   const ids = visits.flatMap((v) => (v.orderId && !v.here ? [v.orderId] : []));
-  const lenderIds = [...new Set([...expenses.values()].flatMap((e) => (e.lenderId ? [e.lenderId] : [])))];
-  const [orders, proofs, lenders] = await Promise.all([db.orders.bulkGet(ids), proofsByEntry(entries.map((e) => e.id)), db.lenders.bulkGet(lenderIds)]);
+  const [orders, proofs, owedTo] = await Promise.all([db.orders.bulkGet(ids), proofsByEntry(entries.map((e) => e.id)), owedNames([...expenses.values()])]);
   const jobs = new Map(orders.flatMap((o) => (o ? [[o.id, { number: o.number, at: o.arrivedAt ?? o.createdAt }] as const] : [])));
   const photos = new Map([...proofs].map(([entryId, list]) => [entryId, list.map((m: Media) => ({ id: m.id, kind: paperKindOf(m), entryId }))] as const));
-  const names = new Map(lenders.flatMap((l) => (l ? [[l.id, l.name] as const] : [])));
-  const owedTo = new Map([...expenses.values()].flatMap((e) => (e.lenderId && names.get(e.lenderId) ? [[e.id, names.get(e.lenderId)!] as const] : [])));
   return { visits, cats, photos, jobs, owedTo };
 }

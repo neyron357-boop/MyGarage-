@@ -1,20 +1,26 @@
-import { db, uid } from '../db/db';
+import { db } from '../db/db';
 import { itemTitle } from '../domain/items';
 import { garageSigner } from '../domain/signature';
-import { orderKind, supplierOrderText, type Collect, type OrderLine } from '../domain/supplierOrder';
+import { orderKind, supplierOrderText, toBuy, type Collect, type OrderLine } from '../domain/supplierOrder';
 import type { Order, OrderItem, PartAsk, PartOffer, Supplier } from '../domain/types';
 import { waDigits } from '../domain/whatsapp';
+import type { BuyPay } from '../domain/buyOk';
+import { buyGate, buyKey, buysOnServer } from './buyOk';
 import { AppError } from './errors';
 import { setProcurement } from './parts';
 import { resolveSupplierWa } from './supplierWa';
-import { queueWa, type OutItem } from './waOutbox';
-import { holdMarks } from './waSentMarks';
+import { oneAtATime } from './serial';
+import { queueWa, takeBackWa, type OutItem } from './waOutbox';
+import { forgetAsks, waAsks } from './waConfirm';
+import { forgetMark, heldMarks, holdMarks } from './waSentMarks';
 import { getSettings } from './settings';
 
 /*
  * «Заказать у X» (audit 27/11): the parts a supplier offered — taken in one tap. The order goes to the supplier through
  * «Проверить и отправить» (nothing leaves by itself); once it went, its lines are «заказано» at that supplier, at the
  * price they offered, expected when they are collected (`keepSentBuys`, from `sendAsked`) — not before.
+ * v1.110 (№128, «золотое правило»): none goes before the customer agreed to every part and the owner confirmed the purchase and its
+ * payment — `buyGate` (services/buyOk.ts) stands right before the message is made; no setting and no other way round it.
  */
 
 export interface BuyPick {
@@ -29,9 +35,12 @@ export interface BuyPick {
 export interface BuyNote {
   orderId: string;
   supplierId: string;
-  lines: { itemId: string; costFils?: number }[];
+  /** `again` — ordered or here already as this order was made: a second one on purpose. */
+  lines: { itemId: string; costFils?: number; again?: true }[];
   /** When it is expected (ISO), the pickup time said. */
   expectedAt?: string;
+  /** How it is paid, as the owner confirmed it (v1.110): the gate is asked again as the order is sent. */
+  pay?: BuyPay;
 }
 
 /**
@@ -53,7 +62,45 @@ async function orderNumber(order: Order, supplier: Supplier, msgs: Set<string>):
   return waDigits(s.whatsapp) || waDigits(s.phone);
 }
 
-export async function orderFromSupplier(orderId: string, supplierId: string, picks: BuyPick[], collect: Collect & { expectedAt?: string }): Promise<{ queued: number }> {
+/** An order as it stands ready when the garage's WhatsApp is not linked here: nothing went — the manager opens the shop's chat himself. */
+export interface OrderByHand {
+  phone: string;
+  text: string;
+  buy: BuyNote;
+}
+
+/**
+ * `queued` — how many parts are on their way (in «Проверить и отправить», or handed over). `byHand` — no WhatsApp of the garage here:
+ * NOTHING was sent (v1.110: until now the sheet closed as if it had) — the words and the number, and once the manager sent them
+ * himself, `orderedByHand`.
+ */
+export function orderFromSupplier(orderId: string, supplierId: string, picks: BuyPick[], collect: Collect & { expectedAt?: string }, pay: BuyPay): Promise<{ queued: number; byHand?: OrderByHand }> {
+  // One purchase of a job at a time: a confirmation being taken back waits for this order, and then drops it (services/buyOk.ts).
+  return oneAtATime(`buy:${orderId}`, () => makeOrder(orderId, supplierId, picks, collect, pay));
+}
+
+/**
+ * The manager sent the order himself (the shop's chat opened by its link): its lines «заказано», as after the garage's own message.
+ * «Отменить» — a chat opened and nothing sent: to buy again, as they were.
+ */
+export async function orderedByHand(order: OrderByHand): Promise<{ undo: () => Promise<void> }> {
+  const { orderId, lines, supplierId, pay } = order.buy;
+  await buyGate(orderId, lines.map((l) => ({ ...l, supplierId })), pay ?? 'cash');
+  const was = (await db.items.bulkGet(lines.map((l) => l.itemId))).filter((i): i is OrderItem => !!i);
+  await keepSentBuys([{ key: '', parts: [], buy: order.buy }]);
+  return {
+    undo: async () => {
+      for (const i of was) {
+        const now = await db.items.get(i.id);
+        // (changed since — received, another shop's: left as it is)
+        if (!now || now.procurementStatus !== 'ordered' || now.supplierId !== supplierId || i.procurementStatus === 'ordered') continue;
+        await db.items.update(i.id, { procurementStatus: i.procurementStatus, supplierId: i.supplierId, costPriceFils: i.costPriceFils, expectedAt: i.expectedAt, orderedAt: i.orderedAt });
+      }
+    },
+  };
+}
+
+async function makeOrder(orderId: string, supplierId: string, picks: BuyPick[], collect: Collect & { expectedAt?: string }, pay: BuyPay): Promise<{ queued: number; byHand?: OrderByHand }> {
   const [order, supplier] = await Promise.all([db.orders.get(orderId), db.suppliers.get(supplierId)]);
   if (!order || !supplier) throw new AppError('err.notFound');
   const vehicle = await db.vehicles.get(order.vehicleId);
@@ -67,6 +114,11 @@ export async function orderFromSupplier(orderId: string, supplierId: string, pic
     const said = picks.find((p) => p.itemId === i.id)?.costFils;
     return said === undefined ? offerOf(i)?.costFils : said || undefined;
   };
+  // In an order handed over and not gone yet («Позже», WhatsApp away), from this device or another — not ordered twice, whichever shop.
+  const going = await buysOnServer(orderId, items.map((i) => i.id));
+  if (going.size) throw new AppError('buyOk.err.onWay', { names: items.filter((i) => going.has(i.id)).map((i) => itemTitle(i, 'en')).join(', ') });
+  // The golden rule: the customer, then the owner — before anything is made for the shop.
+  await buyGate(orderId, items.map((i) => ({ itemId: i.id, costFils: costOf(i), supplierId })), pay);
   const phone = await orderNumber(order, supplier, new Set(items.map((i) => offerOf(i)?.msg).filter((m): m is string => !!m)));
   if (!phone) throw new AppError('wa.err.noSupplierNumber');
   const lines: OrderLine[] = items.map((i) => {
@@ -76,11 +128,19 @@ export async function orderFromSupplier(orderId: string, supplierId: string, pic
   });
   const title = [vehicle?.make, vehicle?.model, vehicle?.year].filter(Boolean).join(' ');
   const text = supplierOrderText({ title, vin: vehicle?.vin }, lines, collect, garageSigner(await getSettings()));
-  const buy: BuyNote = { orderId, supplierId, lines: items.map((i) => ({ itemId: i.id, costFils: costOf(i) })), expectedAt: collect.expectedAt };
-  const item: OutItem = { key: `buy:${orderId}:${supplierId}:${uid().slice(0, 8)}`, phone, title: `#${order.number} · ${supplier.name}`, parts: [{ text }], buy };
+  const buy: BuyNote = { orderId, supplierId, lines: items.map((i) => ({ itemId: i.id, costFils: costOf(i), ...(toBuy(i) ? {} : { again: true as const }) })), expectedAt: collect.expectedAt, pay };
+  const item: OutItem = { key: buyKey(orderId, supplierId, items.map((i) => i.id)), phone, title: `#${order.number} · ${supplier.name}`, parts: [{ text }], buy };
   const [r] = await queueWa([item]);
+  if (!r || r.state === 'none') return { queued: 0, byHand: { phone, text, buy } };
+  // An order with any of these parts prepared before and not sent, or that could not be sent — to this shop or another: this newer one
+  // takes its place. (Its other parts are still to buy, with the owner's word; kept, it bought these twice.)
+  const older = (x: Pick<OutItem, 'key' | 'buy'>) => x.key !== item.key && x.buy?.orderId === orderId && x.buy.lines.some((l) => items.some((i) => i.id === l.itemId));
+  forgetAsks(waAsks().filter((a) => older(a.item)).map((a) => a.id));
+  const failed = heldMarks().filter((m) => m.failed && older(m.item)).map((m) => m.item.key);
+  for (const k of failed) forgetMark(k);
+  if (failed.length) void takeBackWa(failed);
   // Handed over already (no review on this device): kept now.
-  if (r && r.state !== 'confirm') await holdMarks([item], [r]);
+  if (r.state !== 'confirm') await holdMarks([item], [r]);
   return { queued: items.length };
 }
 

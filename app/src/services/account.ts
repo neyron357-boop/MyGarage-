@@ -1,7 +1,7 @@
 import { db } from '../db/db';
 import { dubaiDate, shiftDay } from '../domain/dates';
 import { appliedBy, momentOf, paymentRows, paymentsFor, statementOf, statementPeriod, type AccountPayment, type OwedLine, type PaymentRow, type Statement, type StatementLine } from '../domain/account';
-import { historyKey, historyKeyOf, owedIndex, owedToOf } from '../domain/debts';
+import { historyKey, historyKeyOf, owedIndex, owedSupplierIds, owedToOf } from '../domain/debts';
 import { activeInvoice } from '../domain/invoice';
 import { summarize } from '../domain/items';
 import { buildLedger, type LedgerEntry } from '../domain/ledger';
@@ -340,7 +340,7 @@ async function creditorsFor(from: string, to: string): Promise<DebtPayments> {
 async function withCreditEntries(rows: PaymentRow[]): Promise<DebtPayments['rows']> {
   const paid = (await db.creditPayments.bulkGet(rows.map((r) => r.id))).filter((x): x is CreditPayment => !!x);
   const expenses = (await db.expenses.bulkGet([...new Set(paid.map((p) => p.expenseId))])).filter((x): x is Expense => !!x);
-  const [suppliers, lenders] = await Promise.all([db.suppliers.bulkGet([...new Set(expenses.map((e) => e.supplierId).filter((x): x is string => !!x))]), db.lenders.toArray()]);
+  const [suppliers, lenders] = await Promise.all([db.suppliers.bulkGet(owedSupplierIds(expenses)), db.lenders.toArray()]);
   const entries = entriesOf({ creditPayments: paid, expenses, owed: owedIndex(suppliers.filter((s) => !!s) as never, lenders) });
   return rows.map((r) => ({ ...r, entry: entries.get(`credit:${r.id}`) }));
 }

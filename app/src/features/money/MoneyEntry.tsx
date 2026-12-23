@@ -14,7 +14,6 @@ import {
   IconFileText,
   IconPlus,
   IconReceipt2,
-  IconSearch,
   IconTrash,
   IconUser,
   IconUserDollar,
@@ -22,7 +21,7 @@ import {
 } from '@tabler/icons-react';
 import type { TFunction } from 'i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { notifications } from '@mantine/notifications';
 import { db } from '../../db/db';
@@ -32,12 +31,10 @@ import { byMonths, debtQueue, historyKey, monthKeys, spread, type DebtJob, type 
 import { PART_WAYS, partRows, partsOf, partsRest, VAT_IN_CATEGORIES, vatInside } from '../../domain/expenseParts';
 import { catByStats, OTHER_CODE, saysSomething } from '../../domain/expenseCats';
 import { incomeCategoryName, KEPT_INCOME, renamedIn } from '../../domain/incomeCategories';
-import { pickKey, type OwedPick } from '../../domain/lenders';
+import { isPerson, pickKey, type OwedPick } from '../../domain/lenders';
 import { formatAed } from '../../domain/money';
-import { formatPhone } from '../../domain/phone';
-import type { ExpenseMethod, IncomeCategory, Order, PaperLine, PayMethod } from '../../domain/types';
+import type { ExpenseMethod, IncomeCategory, PaperLine, PayMethod } from '../../domain/types';
 import { netFromGross, vatOf } from '../../domain/vat';
-import { search, type SearchHit } from '../../services/customers';
 import { openCreditors, owedToPick, payDebtTo, undoDebtPaid } from '../../services/debtPay';
 import { loadDebtors, paysWhat, type PaysWhat } from '../../services/debts';
 import { aiOn } from '../../services/ai';
@@ -56,8 +53,9 @@ import { useAction, useLang, useScreenLiveQuery } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
 import { useKeyboardOnOpen } from '../../ui/keyboard';
 import { useLongPress } from '../../ui/longPress';
-import { OwedToField } from './OwedTo';
+import { OwedToField, ShopField } from './OwedTo';
 import { AiMark } from '../ai/Ai';
+import { CarFinder, FindField, LinkPicker } from './LinkPicker';
 import { SignField, type SignFieldHandle } from './PaidSign';
 import { PaperLines } from './PaperLines';
 
@@ -170,8 +168,6 @@ function IncomeCategorySheet({ opened, category, onClose, onAdded }: { opened: b
     </Modal>
   );
 }
-
-const OPEN_STAGES = new Set(['booked', 'intake', 'diagnostics', 'awaiting_approval', 'awaiting_parts', 'in_progress', 'quality_check', 'ready']);
 
 /**
  * Cash / Card / Bank transfer — for an expense also "On credit" (nothing is paid yet, the garage owes it) — and, v0.27,
@@ -324,116 +320,6 @@ export function SplitParts({ splitId, current }: { splitId: string; current: str
   );
 }
 
-/**
- * What an entry is for: search a car (plate), a customer (name, phone); a found car offers its jobs,
- * its open job is picked by itself.
- */
-export function LinkPicker({ value, onChange }: { value: Links; onChange: (v: Links) => void }) {
-  const { t } = useTranslation();
-  const [q, setQ] = useState('');
-  const [hits, setHits] = useState<SearchHit[]>([]);
-  const picked = useLiveQuery(async () => {
-    const [vehicle, customer, orders] = await Promise.all([
-      value.vehicleId ? db.vehicles.get(value.vehicleId) : undefined,
-      value.customerId ? db.customers.get(value.customerId) : undefined,
-      value.vehicleId ? db.orders.where('vehicleId').equals(value.vehicleId).reverse().sortBy('createdAt') : Promise.resolve([] as Order[]),
-    ]);
-    return { vehicle, customer, orders: orders.slice(0, 6) };
-  }, [value.vehicleId, value.customerId]);
-  useEffect(() => {
-    let alive = true;
-    const query = q.trim();
-    if (query.length < 2) {
-      setHits([]);
-      return;
-    }
-    const timer = window.setTimeout(() => void search(query, 6).then((h) => alive && setHits(h)), 150);
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [q]);
-
-  const pick = async (h: SearchHit) => {
-    setQ('');
-    setHits([]);
-    if (!h.vehicle) return onChange({ customerId: h.customer.id });
-    const orders = await db.orders.where('vehicleId').equals(h.vehicle.id).toArray();
-    // One open job — it; two or more (a copy of the visit, v1.17) — none picked: the manager taps which (v1.18.3, audit Д14).
-    const open = orders.filter((o) => OPEN_STAGES.has(o.stage));
-    onChange({ vehicleId: h.vehicle.id, customerId: h.customer.id, orderId: open.length === 1 ? open[0].id : undefined });
-  };
-
-  if (value.vehicleId || value.customerId) {
-    const v = picked?.vehicle;
-    const c = picked?.customer;
-    const who = c ? (c.type === 'company' && c.companyName ? c.companyName : c.name) || formatPhone(c.phone) || t('customer.noName') : '';
-    return (
-      <Box className="surface-soft" p="sm">
-        <Group justify="space-between" wrap="nowrap" align="flex-start">
-          <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
-            {v ? <PlateText plate={v.plate} size="sm" /> : <IconUser size={20} />}
-            <Box style={{ minWidth: 0 }}>
-              {v && (
-                <Text size="sm" fw={600} lineClamp={1}>
-                  {[v.make, v.model].filter(Boolean).join(' ')}
-                </Text>
-              )}
-              <Text size="xs" c="dimmed" lineClamp={1}>
-                {who}
-              </Text>
-            </Box>
-          </Group>
-          <ActionIcon variant="subtle" color="gray" onClick={() => onChange({})} aria-label={t('ledger.unlink')}>
-            <IconX size={18} />
-          </ActionIcon>
-        </Group>
-        {!!picked?.orders.length && (
-          <div className="chip-row" style={{ marginTop: 10 }} aria-label={t('ledger.forJob')}>
-            {picked.orders.map((o) => (
-              <button key={o.id} type="button" className="chip" data-active={value.orderId === o.id} onClick={() => onChange({ ...value, orderId: value.orderId === o.id ? undefined : o.id })}>
-                №{o.number}
-                {/* v1.52: the day the car came — the stage's words are shown nowhere (the status audit 05/12). */}
-                <span className="chip-note">{formatDate(o.arrivedAt ?? o.createdAt)}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </Box>
-    );
-  }
-  return (
-    <Box style={{ position: 'relative' }}>
-      <TextInput
-        leftSection={<IconSearch size={18} />}
-        placeholder={t('ledger.linkSearch')}
-        value={q}
-        onChange={(e) => setQ(e.currentTarget.value)}
-        autoComplete="off"
-      />
-      {hits.length > 0 && (
-        <Stack gap={0} mt={6} className="surface-soft" style={{ overflow: 'hidden' }}>
-          {hits.map((h) => (
-            <UnstyledButton key={`${h.customer.id}-${h.vehicle?.id ?? ''}`} onClick={() => void pick(h)} className="tap" style={{ padding: '10px 12px', borderBottom: '0.5px solid var(--app-hairline)' }}>
-              <Group gap="sm" wrap="nowrap">
-                {h.vehicle ? <PlateText plate={h.vehicle.plate} size="xs" /> : <IconUser size={18} />}
-                <Box style={{ minWidth: 0 }}>
-                  <Text size="sm" fw={600} lineClamp={1}>
-                    {h.vehicle ? [h.vehicle.make, h.vehicle.model].filter(Boolean).join(' ') : h.customer.name || t('customer.noName')}
-                  </Text>
-                  <Text size="xs" c="dimmed" lineClamp={1}>
-                    {[h.vehicle ? h.customer.name : '', h.customer.phone ? formatPhone(h.customer.phone) : ''].filter(Boolean).join(' · ')}
-                  </Text>
-                </Box>
-              </Group>
-            </UnstyledButton>
-          ))}
-        </Stack>
-      )}
-    </Box>
-  );
-}
-
 /** Whose debt a "debt payment" is, and the job to pay off first — or (v0.62) the months to pay off first. */
 export interface DebtPick {
   customerId?: string;
@@ -446,7 +332,7 @@ export interface DebtPick {
 
 /**
  * The customer of a "debt payment" — optional. Those who owe are offered at once (who owes most first), anyone
- * else is found by name, phone or plate. A customer picked shows their debts and where this sum goes: the oldest
+ * else is found in the finder (v1.110, LinkPicker.tsx: by a car, a name, a phone, a plate). A customer picked shows their debts and where this sum goes: the oldest
  * first; a tap on a job pays that one first. What nobody owes is shown as money in with no debt to it.
  *
  * v0.62: debts of two months or more (or invoices from before the app) — by month, each month a card with its jobs under
@@ -462,24 +348,37 @@ function DebtorField({ value, onChange, amountFils, onAmount }: { value: DebtPic
   const lang = useLang();
   const debtors = useLiveQuery(loadDebtors, []);
   const picked = useLiveQuery(async () => (value.customerId ? (await db.customers.get(value.customerId)) ?? null : null), [value.customerId]);
-  const [q, setQ] = useState('');
-  const [hits, setHits] = useState<SearchHit[]>([]);
+  const [finding, setFinding] = useState(false);
   // The long months opened to pick their invoices one by one (v0.63).
   const [opened, setOpened] = useState<string[]>([]);
-  useEffect(() => {
-    let alive = true;
-    const query = q.trim();
-    if (query.length < 2) {
-      setHits([]);
-      return;
-    }
-    const timer = window.setTimeout(() => void search(query, 6).then((h) => alive && setHits(h)), 150);
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [q]);
   const nameOf = (c: { type: string; companyName?: string; name: string }) => (c.type === 'company' && c.companyName ? c.companyName : c.name) || t('customer.noName');
+  // (the finder beside either face of the field: one picked, its sheet slides away — it is not gone in a blink with the field it came from)
+  const withFinder = (face: ReactNode) => (
+    <>
+      {face}
+      <SheetFor value={finding}>
+        {(_, o) => (
+          <CarFinder
+            opened={o}
+            title={t('debt.who')}
+            debtors={debtors}
+            onClose={() => setFinding(false)}
+            onPick={(f) => {
+              setFinding(false);
+              if (!('car' in f)) return onChange({ customerId: f.customerId });
+              // Found by a car: its debt is the one to pay off first — the job found by its number, when it is owed for. Who owes is the
+              // customer that job was made for, or who left on a debt with this car — its owner now may be another.
+              const owes = (id?: string) => debtors?.find((d) => (!id || d.customer.id === id) && d.cars.some((c) => c.vehicle.id === f.car.id));
+              const debtor = f.job ? owes(f.job.customerId) : (owes(f.car.car.customerId) ?? owes());
+              const customerId = debtor?.customer.id ?? (f.job?.customerId || f.car.car.customerId);
+              const jobs = debtor?.cars.find((c) => c.vehicle.id === f.car.id)?.jobs;
+              onChange({ customerId, orderId: (jobs?.find((j) => j.order.id === f.job?.id) ?? jobs?.[0])?.order.id });
+            }}
+          />
+        )}
+      </SheetFor>
+    </>
+  );
 
   if (value.customerId) {
     const debtor = debtors?.find((d) => d.customer.id === value.customerId);
@@ -552,7 +451,7 @@ function DebtorField({ value, onChange, amountFils, onAmount }: { value: DebtPic
         </SelectCard>
       );
     };
-    return (
+    return withFinder(
       <Stack gap={8} className="debt-pick">
         <Group justify="space-between" wrap="nowrap" gap="sm">
           <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
@@ -645,7 +544,7 @@ function DebtorField({ value, onChange, amountFils, onAmount }: { value: DebtPic
       </Stack>
     );
   }
-  return (
+  return withFinder(
     <Stack gap={8}>
       {!!debtors?.length && (
         <div className="chip-row bleed" aria-label={t('money.debts')}>
@@ -657,37 +556,7 @@ function DebtorField({ value, onChange, amountFils, onAmount }: { value: DebtPic
           ))}
         </div>
       )}
-      <TextInput leftSection={<IconSearch size={18} />} placeholder={t('debt.search')} value={q} onChange={(e) => setQ(e.currentTarget.value)} autoComplete="off" />
-      {hits.length > 0 && (
-        <Stack gap={0} className="surface-soft" style={{ overflow: 'hidden' }}>
-          {hits.map((h) => (
-            <UnstyledButton
-              key={`${h.customer.id}-${h.vehicle?.id ?? ''}`}
-              onClick={() => {
-                setQ('');
-                setHits([]);
-                // Found by a car: its debt is the one to pay off first.
-                const job = h.vehicle ? debtors?.find((d) => d.customer.id === h.customer.id)?.cars.find((c) => c.vehicle.id === h.vehicle!.id)?.jobs[0] : undefined;
-                onChange({ customerId: h.customer.id, orderId: job?.order.id });
-              }}
-              className="tap"
-              style={{ padding: '10px 12px', borderBottom: '0.5px solid var(--app-hairline)' }}
-            >
-              <Group gap="sm" wrap="nowrap">
-                {h.vehicle ? <PlateText plate={h.vehicle.plate} size="xs" /> : <IconUser size={18} />}
-                <Box style={{ minWidth: 0 }}>
-                  <Text size="sm" fw={600} lineClamp={1}>
-                    {nameOf(h.customer)}
-                  </Text>
-                  <Text size="xs" c="dimmed" lineClamp={1}>
-                    {[h.vehicle ? [h.vehicle.make, h.vehicle.model].filter(Boolean).join(' ') : '', h.customer.phone ? formatPhone(h.customer.phone) : ''].filter(Boolean).join(' · ')}
-                  </Text>
-                </Box>
-              </Group>
-            </UnstyledButton>
-          ))}
-        </Stack>
-      )}
+      <FindField label={t('debt.search')} onOpen={() => setFinding(true)} />
     </Stack>
   );
 }
@@ -747,8 +616,13 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const [receipt, setReceipt] = useState<File>();
   const [over, setOver] = useState('');
   const [spent, setSpent] = useState(0);
-  // On credit (v0.61): whom the garage owes — to be said each time.
+  // The shop, a supplier of the base (v1.110, №127): picked by a chip on credit; its name is the seller's (`vendor`).
+  const [shopId, setShopId] = useState<string>();
+  // On credit (v0.61): whom the garage owes. v1.110: the shop, until another one is picked by hand — he stays whatever the shop.
   const [owed, setOwed] = useState<OwedPick>();
+  const [owedByHand, setOwedByHand] = useState(false);
+  // Owed to a supplier and no shop said: asked once — «Записать» again saves it so.
+  const [shopAsked, setShopAsked] = useState(false);
   // A debt given back (v1.61, «Долги»): whom it is paid to, and his signature if the manager takes it (a new pad each time).
   const [paidTo, setPaidTo] = useState<OwedPick>();
   const sign = useRef<SignFieldHandle>(null);
@@ -791,7 +665,10 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
     setVatAuto(true);
     setReceipt(preset?.receipt);
     setOver('');
+    setShopId(undefined);
     setOwed(undefined);
+    setOwedByHand(false);
+    setShopAsked(false);
     setPaidTo(undefined);
     setSigned(false);
     setSignKey((k) => k + 1);
@@ -826,11 +703,14 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   useEffect(() => {
     if (opened && !expenseCat && cats?.length && preset?.receipt) setExpenseCat(cats.find((c) => c.code === 'parts')?.id ?? cats[0].id);
   }, [opened, cats, expenseCat, preset]);
-  // «The seller» picked as the one owed follows the seller's name as it is typed (erased — nobody picked).
-  useEffect(() => {
-    const name = vendor.trim();
-    setOwed((o) => (o?.kind !== 'seller' ? o : name ? (o.name === name ? o : { kind: 'seller', name }) : undefined));
-  }, [vendor]);
+  // The shop as the one owed: a supplier of the base, else the name typed. Nobody else picked — the garage owes the shop.
+  const shop: OwedPick | undefined = !vendor.trim() ? undefined : shopId ? { kind: 'supplier', id: shopId, name: vendor.trim() } : { kind: 'seller', name: vendor.trim() };
+  const owes = owedByHand ? owed : shop;
+  const pickShop = async (id: string | undefined) => {
+    const name = id ? (await db.suppliers.get(id))?.name : undefined;
+    setShopId(name ? id : undefined);
+    setVendor(name ?? '');
+  };
   // The category picked was taken out of the chips (here, or before the sheet opened): the first one offered instead.
   // One not in the list yet (just added — the list follows a moment later) stays.
   useEffect(() => {
@@ -877,7 +757,9 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const onCredit = kind === 'out' && !debtOut && (parts ? parts.includes('credit') : method === 'credit');
   // What stops the button, said (v0.99, audit Ф12): a grey «Записать» did nothing and did not say why. A debt payment with
   // nobody picked (the audit of 30/11, Д2): it went in as plain income — the debt stayed, and it could not be set right later.
-  const missing = !amount ? 'amount' : debtIn && !debt.customerId ? 'customer' : byAi && !saysSomething(said) ? 'catNote' : kind === 'out' && !cat && !byAi ? 'category' : debtOut && !paidTo ? 'paidTo' : kind === 'out' && !!parts && !split ? 'parts' : onCredit && !owed ? 'owed' : overLimit && !over.trim() ? 'over' : null;
+  const missing = !amount ? 'amount' : debtIn && !debt.customerId ? 'customer' : byAi && !saysSomething(said) ? 'catNote' : kind === 'out' && !cat && !byAi ? 'category' : debtOut && !paidTo ? 'paidTo' : kind === 'out' && !!parts && !split ? 'parts' : onCredit && !owes ? 'owed' : overLimit && !over.trim() ? 'over' : null;
+  // v1.110 (№127): a supplier is owed and nobody said where it was bought — he may have paid for another shop, or be the shop himself.
+  const noShop = !missing && onCredit && !!owes && !isPerson(owes) && !shop;
   // A debt payment more than all the customer owes (v0.99, audit Ф16): a typo 2500 for 250 is asked once more. A job's payment
   // over what it owes — the same.
   const owedAll = debtIn && debt.customerId ? debtors?.find((d) => d.customer.id === debt.customerId)?.totalFils : undefined;
@@ -885,6 +767,11 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const save = () => {
     if (missing) {
       setTried(true);
+      haptic('warning');
+      return;
+    }
+    if (noShop && !shopAsked) {
+      setShopAsked(true);
       haptic('warning');
       return;
     }
@@ -933,13 +820,14 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           amountFils: amount ?? 0,
           vatFils: vatShown,
           vendor,
+          supplierId: shopId,
           method,
           parts: split,
           note,
           lines: preset?.expense?.lines,
           overLimitComment: over,
           receipt,
-          owedTo: onCredit ? owed : undefined,
+          owedTo: onCredit ? owes : undefined,
           ...link,
         });
         if (!cat) sortSoon();
@@ -1020,7 +908,21 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           onParts={kind === 'out' && !debtOut ? setParts : undefined}
         />
         {kind === 'out' && !debtOut && parts && <SplitRows amountFils={amount} ways={parts} typed={typed} onTyped={setTyped} />}
-        {onCredit && <OwedToField value={owed} onChange={setOwed} seller={vendor.trim() ? { kind: 'seller', name: vendor.trim() } : undefined} missing={!owed} />}
+        {/* v1.110 (№127): on credit — where it was bought and whom the garage owes, one under the other: two different ones at times. */}
+        {onCredit && (
+          <>
+            <ShopField value={shopId} name={shopId ? undefined : vendor.trim() || undefined} onChange={(id) => void pickShop(id)} missing={noShop} />
+            <OwedToField
+              value={owes}
+              onChange={(p) => {
+                setOwed(p);
+                setOwedByHand(!shop || pickKey(p) !== pickKey(shop));
+              }}
+              seller={shop}
+              missing={!owes}
+            />
+          </>
+        )}
         {/* The job's own payment (Д1): no category — it is the job's money. */}
         <div hidden={!!job}>
           <Text size="sm" fw={500} mb={6}>
@@ -1142,7 +1044,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           <Stack gap="sm">
             {kind === 'out' && (
               <>
-                <TextInput label={t('expense.vendor')} value={vendor} onChange={(e) => setVendor(e.currentTarget.value)} />
+                <TextInput label={t('expense.vendor')} value={vendor} onChange={(e) => (setShopId(undefined), setVendor(e.currentTarget.value))} />
                 <MoneyInput
                   label={t('expense.vat')}
                   value={vat ?? (vatShown || undefined)}
@@ -1170,9 +1072,9 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
         )}
         {/* At the bottom in reach while the form scrolls (v0.99, audit Ф13); lit always — a tap says what is missing. */}
         <div className="sheet-footer" style={{ '--sheet-bg': 'var(--mantine-color-body)' } as React.CSSProperties}>
-          {tried && missing && missing !== 'amount' && (
-            <Text size="sm" c="orange" fw={600} ta="center" mb={8} data-entry-missing>
-              {t(`ledger.missing.${missing}`)}
+          {((tried && missing && missing !== 'amount') || (noShop && shopAsked)) && (
+            <Text size="sm" c="orange" fw={600} ta="center" mb={8} data-entry-missing={missing ?? 'shop'}>
+              {t(`ledger.missing.${missing ?? 'shop'}`)}
             </Text>
           )}
           <Button

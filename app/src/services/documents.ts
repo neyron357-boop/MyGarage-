@@ -1,3 +1,4 @@
+import { isFirstQuote } from '../domain/wholeQuote';
 import { db } from '../db/db';
 import { dubaiDate, formatDate, formatDocDate } from '../domain/dates';
 import { activeInvoice, buyerName, invoiceBuyer, invoicePaidAt, invoiceSince, paidNet, paidOnInvoice } from '../domain/invoice';
@@ -84,7 +85,7 @@ export async function versionPdf(versionId: string): Promise<PdfFile> {
   const v = await db.versions.get(versionId);
   if (!v) throw new AppError('err.notFound');
   const order = await db.orders.get(v.orderId);
-  const filename = documentFileName(v.number > 1 ? `Quotation v${v.number}` : 'Quotation', await carOf(order?.id));
+  const filename = documentFileName(!isFirstQuote(v) ? `Quotation v${v.number}` : 'Quotation', await carOf(order?.id));
   // A quote sent before v1.51 held only its own lines: going again, it is the whole job as the customer has been told it now —
   // drawn each time, not kept (the one kept is what went then).
   const again = quoteAgain(v, await db.items.where('orderId').equals(v.orderId).toArray());
@@ -104,7 +105,7 @@ export async function keptVersionPdf(versionId: string): Promise<string | undefi
   if (had) return had.id;
   const v = await db.versions.get(versionId);
   if (!v) return undefined;
-  const filename = documentFileName(v.number > 1 ? `Quotation v${v.number}` : 'Quotation', await carOf(v.orderId));
+  const filename = documentFileName(!isFirstQuote(v) ? `Quotation v${v.number}` : 'Quotation', await carOf(v.orderId));
   await keep('version', versionId, filename, async () => (await pdf()).renderVersion(versionId));
   return (await stored(versionId))?.id;
 }

@@ -96,6 +96,21 @@ export function sellerKey(name: string): string {
     .join('');
 }
 
+/** Words every parts shop's name has: two names that share only these are two shops. */
+const TRADE = new Set(['auto', 'autos', 'car', 'cars', 'spare', 'spares', 'part', 'parts', 'motor', 'motors', 'garage', 'shop', 'store', 'used', 'new', 'al', 'el', 'the', 'and', 'for', 'of']);
+
+/**
+ * Two names that may be one seller, called another way since (v1.110): a word of his own in both, or one of them in Arabic (the base
+ * is put into English — domain/supplierTidy.ts). «Star Spares» and «Sharjah Star Auto Parts» — one; «Corner Shop» and «AHMAD» — two.
+ */
+export function maybeOneSeller(a: string, b: string): boolean {
+  if (sellerKey(a) === sellerKey(b)) return true;
+  const words = (s: string) => s.toLowerCase().split(/[^a-z0-9؀-ۿЀ-ӿ]+/).filter((w) => w.length >= 2 && !LEGAL.has(w) && !TRADE.has(w));
+  if (/[؀-ۿ]/.test(a) !== /[؀-ۿ]/.test(b)) return true;
+  const of = new Set(words(a));
+  return words(b).some((w) => of.has(w));
+}
+
 /** The supplier already in the base that this one is: the same phone, else the same name (letters and digits only). */
 export function alreadyInBase<T extends Pick<Supplier, 'id' | 'name' | 'phone' | 'archivedAt'>>(list: T[], v: { id?: string; name?: string; phone?: string }): T | undefined {
   const others = list.filter((s) => s.id !== v.id && !s.archivedAt);

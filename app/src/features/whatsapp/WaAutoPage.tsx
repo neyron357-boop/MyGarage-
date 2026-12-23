@@ -7,8 +7,8 @@ import { dubaiTime } from '../../domain/dates';
 import type { Lang } from '../../domain/types';
 import { waAutoOf, type WaAuto, type WaTarget } from '../../domain/waAuto';
 import { getSettings } from '../../services/settings';
-import { saveWaAuto } from '../../services/waAuto';
-import { dropOutbox, outboxStatus, retryOutbox } from '../../services/waOutbox';
+import { retrySend, saveWaAuto } from '../../services/waAuto';
+import { dropOutbox, outboxStatus } from '../../services/waOutbox';
 import { waCan, type OutboxFace } from '../../services/whatsapp';
 import { useWaSel } from '../../ui/waSel';
 import { db } from '../../db/db';
@@ -287,7 +287,7 @@ export function WaAutoPage() {
                       q.state === 'failed' || q.state === 'queued' ? (
                         <span className="wa-queue-actions">
                           {q.state === 'failed' && (
-                            <ActionIcon variant="light" size={34} radius="xl" aria-label={t('wa.gate.retry')} onClick={() => void run(async () => (await retryOutbox(q.key), loadQueue()))}>
+                            <ActionIcon variant="light" size={34} radius="xl" aria-label={t('wa.gate.retry')} onClick={() => void run(async () => (await retrySend(q.key), loadQueue()))}>
                               <IconRefresh size={17} />
                             </ActionIcon>
                           )}

@@ -50,6 +50,7 @@ const EN = {
     over: 'Cash counted: {sum} over',
   },
   notPaid: 'Not paid yet',
+  owedTo: 'owed to {who}',
   paidFull: 'paid in full',
   stillToPay: '{sum} still to pay',
   /** («Counted» is said of the banknotes only.) */
@@ -118,6 +119,7 @@ const RU: Dict = {
     over: 'Наличные пересчитаны: лишних {sum}',
   },
   notPaid: 'Ещё не оплачено',
+  owedTo: 'гараж должен: {who}',
   paidFull: 'оплачено полностью',
   stillToPay: 'осталось доплатить {sum}',
   notCounted: 'В суммы больше не входит',

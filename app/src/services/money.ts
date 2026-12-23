@@ -19,7 +19,7 @@ import { addSignature } from './payroll';
 import { assertDayOpen, assertJobOpen } from './monthLock';
 import { recordDecisions, sendVersion, setDone, setDoneMany } from './estimate';
 import { settleGroups } from './groupFlags';
-import { owedFields } from './lenders';
+import { owedFields, paidFields } from './lenders';
 import { addMedia } from './media';
 import { bundleAmountDue, loadOrderBundle, logEvent, tryStage } from './orders';
 import { oneAtATime } from './serial';
@@ -505,7 +505,6 @@ export async function addExpense(input: ExpenseInput): Promise<Expense> {
   const vats = split ? shareVat(input.vatFils, parts) : [input.vatFils];
   const createdAt = nowIso();
   const owe = input.owedTo && parts.some((p) => p.method === 'credit') ? input.owedTo : undefined;
-  const to = owe ?? input.paidTo;
   const list: Expense[] = [];
   for (const [i, p] of parts.entries()) {
     // The receipt with each part: a part is an operation of its own (deleted with its photos).
@@ -534,15 +533,14 @@ export async function addExpense(input: ExpenseInput): Promise<Expense> {
   }
   const cash = list.filter((e) => e.method === 'cash').map((e) => ({ e, movementId: uid() }));
   await db.transaction('rw', db.expenses, db.cashMovements, db.lenders, async () => {
-    // Whom it is owed to (v0.61): a person — on the credit part; a supplier or a seller — the seller of every part.
-    // Whom it is paid to (v1.61): a person — on every part.
-    if (to) {
-      const f = await owedFields(to, { vendor: list[0].vendor, supplierId: list[0].supplierId });
-      for (const e of list) {
-        e.vendor = f.vendor || undefined;
-        e.supplierId = f.supplierId || undefined;
-        if (f.lenderId && (!owe || e.method === 'credit')) e.lenderId = f.lenderId;
-      }
+    // Whom it is owed to (v0.61; v1.110 — a supplier who paid for another shop too): on the credit part; the seller of every part
+    // stays the shop. Whom it is paid to (v1.61, «Долги»): on every part, a supplier — its seller.
+    if (owe) {
+      const f = await owedFields(owe, list[0]);
+      for (const e of list) if (e.method === 'credit') Object.assign(e, f);
+    } else if (input.paidTo) {
+      const f = await paidFields(input.paidTo);
+      for (const e of list) Object.assign(e, { ...(f.lenderId ? { lenderId: f.lenderId } : {}), vendor: f.vendor || undefined, supplierId: f.supplierId || undefined });
     }
     await db.expenses.bulkAdd(list);
     for (const { e, movementId } of cash) {

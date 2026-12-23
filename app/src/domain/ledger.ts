@@ -1,5 +1,5 @@
 import { dubaiDate, inRange } from './dates';
-import { owedToOf, type OwedIndex } from './debts';
+import { owedToOf, type OwedIndex, shopBeside } from './debts';
 import { expenseNoteLine, paperOf } from './paperLines';
 import { machineNote } from './payroll';
 import type { CashClosing, CashMovement, CreditPayment, Expense, ExpenseMethod, Income, Order, PaperLine, Payment, SalaryPayment } from './types';
@@ -52,6 +52,8 @@ export interface LedgerEntry {
    * таблице при экспорте»): whom the garage owes — the person who paid for it, else the seller (`owedToOf`).
    */
   owedTo?: string;
+  /** The shop it was bought at, when the one owed is another (v1.110, №127 — `shopBeside`). */
+  shop?: string;
   note?: string;
   /** Expenses: where it was bought and the note as typed (`note` shows both, and the positions after them). */
   vendor?: string;
@@ -174,13 +176,16 @@ export function incomeEntry(i: Income): Omit<LedgerEntry, 'cashAfter' | 'cardAft
 
 /**
  * A line's note beside whom it is owed to (v0.61): the seller owed is named once — «Al Noor · pads» owed to Al Noor is
- * «pads» under the name.
+ * «pads» under the name; v1.110: also when the seller is called another way now than on the purchase (his old name — no second one).
  */
-export function noteBesides(e: Pick<LedgerEntry, 'note' | 'owedTo'>): string | undefined {
-  const name = e.owedTo?.trim();
-  if (!name || !e.note) return e.note;
-  if (e.note === name) return undefined;
-  return e.note.startsWith(`${name} · `) ? e.note.slice(name.length + 3) || undefined : e.note;
+export function noteBesides(e: Pick<LedgerEntry, 'note' | 'owedTo'> & Partial<Pick<LedgerEntry, 'vendor' | 'shop'>>): string | undefined {
+  if (!e.owedTo?.trim() || !e.note) return e.note;
+  for (const name of [e.owedTo.trim(), e.shop ? undefined : e.vendor?.trim()]) {
+    if (!name) continue;
+    if (e.note === name) return undefined;
+    if (e.note.startsWith(`${name} · `)) return e.note.slice(name.length + 3) || undefined;
+  }
+  return e.note;
 }
 
 /** A cash movement as a line of the book (without the links of its job and the balances after it). */
@@ -281,14 +286,18 @@ export function buildLedger(input: LedgerInput): LedgerResult {
   const expenses = new Map(input.expenses.map((e) => [e.id, e]));
   // What is paid towards each expense taken on credit (its line says what is left).
   const paid = new Map<string, number>();
-  const owedTo = (e: Expense) => (input.owed ? owedToOf(e, input.owed)?.name : undefined);
+  const owed = (e: Expense): Pick<LedgerEntry, 'owedTo' | 'shop'> => {
+    const to = input.owed ? owedToOf(e, input.owed) : undefined;
+    const shop = shopBeside(e, to);
+    return { owedTo: to?.name, ...(shop ? { shop } : {}) };
+  };
   for (const c of input.creditPayments ?? []) if (!c.voidedAt) paid.set(c.expenseId, (paid.get(c.expenseId) ?? 0) + c.amountFils);
   const salaries = new Map((input.salaries ?? []).filter((p) => p.expenseId).map((p) => [p.expenseId!, p]));
   for (const e of input.expenses) {
     if (e.voidedAt) continue;
     // On credit (v0.58): a line of its own purse — no money moved; its payments are lines of the money that did.
     // A debt given back to a person (v1.61, «Долги»): the line names him, as it names whom a credit is owed to.
-    const left = e.method === 'credit' ? { leftFils: Math.max(0, e.amountFils - (paid.get(e.id) ?? 0)), owedTo: owedTo(e) } : e.lenderId ? { owedTo: owedTo(e) } : {};
+    const left = e.method === 'credit' ? { leftFils: Math.max(0, e.amountFils - (paid.get(e.id) ?? 0)), ...owed(e) } : e.lenderId ? owed(e) : {};
     // A salary (v1.25): the line says whose and for which month; the note written before («advance 2026-11») is not the manager's.
     const sp = salaries.get(e.id);
     const shown = sp && e.note === machineNote(sp) ? { ...e, note: undefined } : e;
@@ -297,7 +306,7 @@ export function buildLedger(input: LedgerInput): LedgerResult {
   for (const c of input.creditPayments ?? []) {
     const e = expenses.get(c.expenseId);
     if (c.voidedAt || !e) continue;
-    raw.push({ ...creditEntry(c, e), owedTo: owedTo(e), ...linkOf(e.orderId, e.vehicleId, e.customerId) });
+    raw.push({ ...creditEntry(c, e), ...owed(e), ...linkOf(e.orderId, e.vehicleId, e.customerId) });
   }
   // Cash movements not shown through their payment, income, expense or payment of a credit: parts bought for
   // cash, supplier refunds, handing cash to the owner, corrections. Reversals of cancelled entries are

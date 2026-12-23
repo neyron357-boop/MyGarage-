@@ -3,7 +3,7 @@ import { moneyLogSettled } from '../db/moneyLog';
 import { dubaiDate, nowIso } from '../domain/dates';
 import { canBeFunded, customerTitle, financeOps, isAdvance, opKey, ownerSetupOf, ownerTookOf, recordedAtOf, type FinContext, type FinOp, type MoneyTagLike, type OwnerSetup, type TxnType } from '../domain/finance';
 import { advancesOf, financeReport, type Advance, type FinanceReport, type Period } from '../domain/financeReport';
-import type { Customer, Employee, ExpenseCategory, Income, IncomeCategory, MoneyLogRow, MoneyTag, Order, Settings, Vehicle } from '../domain/types';
+import type { Customer, Employee, ExpenseCategory, Income, IncomeCategory, Lender, MoneyLogRow, MoneyTag, Order, Settings, Vehicle } from '../domain/types';
 import { AppError } from './errors';
 import { addIncome, loadLedgerWith } from './ledger';
 import { proofIndex } from './proofs';
@@ -27,6 +27,7 @@ export interface FinanceLookups {
   vehicles: Map<string, Vehicle>;
   customers: Map<string, Customer>;
   employees: Map<string, Employee>;
+  lenders: Map<string, Lender>;
 }
 
 export interface FinanceData {
@@ -46,7 +47,7 @@ export async function loadFinance(): Promise<FinanceData> {
   // (a live read does not wait: it hears the log itself, and a wait of another kind than the base's own takes the read out of Dexie's
   // hearing — until v1.109 the open page of the tracker showed nothing of what was changed meanwhile)
   if (!inLiveQuery()) await moneyLogSettled();
-  const [book, settings, expenseCats, incomeCats, vehicles, customers, employees, tags, log] = await Promise.all([
+  const [book, settings, expenseCats, incomeCats, vehicles, customers, employees, tags, log, lenders] = await Promise.all([
     loadLedgerWith(),
     getSettings(),
     db.expenseCategories.toArray(),
@@ -56,6 +57,7 @@ export async function loadFinance(): Promise<FinanceData> {
     db.employees.toArray(),
     db.moneyTags.toArray(),
     db.moneyLog.toArray(),
+    db.lenders.toArray(),
   ]);
   const { raw } = book;
   const owner = ownerSetupOf(settings, incomeCats);
@@ -88,6 +90,7 @@ export async function loadFinance(): Promise<FinanceData> {
       vehicles: new Map(vehicles.map((v) => [v.id, v])),
       customers: customerBy,
       employees: employeeBy,
+      lenders: new Map(lenders.map((l) => [l.id, l])),
     },
     log: log.sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)),
   };

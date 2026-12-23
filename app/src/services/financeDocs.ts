@@ -35,6 +35,8 @@ export interface OpView {
   source: string;
   who: string;
   supplier: string;
+  /** On credit (v1.110, №127): the shop and whom it is owed to — «Bought from Al Noor Auto · owed to Ahmed»; one and the same — «owed to …». */
+  sides: string;
   category: string;
   order: string;
   vehicle: string;
@@ -112,7 +114,9 @@ export function opView(o: FinOp, n: number, data: FinanceData, r: FinanceReport,
     holder: t(`fin.holder.${o.holder}`),
     source,
     who: o.counterparty ?? '',
-    supplier: o.kind === 'out' ? e?.vendor || e?.owedTo || '' : '',
+    // (the seller only: whom a credit is owed to is `who` — named as the shop, he read as the one it was bought from, №127)
+    supplier: o.kind !== 'out' ? '' : o.type === 'credit_purchase' && e?.vendor ? (e.shop ?? o.counterparty ?? e.vendor) : e?.vendor || '',
+    sides: o.type === 'credit_purchase' && o.counterparty ? [e?.shop ? t('fin.doc.boughtFrom', { name: e.shop }) : '', t('fin.doc.owedTo', { name: o.counterparty })].filter(Boolean).join(' · ') : '',
     category: catName,
     order: order ? `#${order.number}` : '',
     vehicle: car ? [car.make, car.model].filter(Boolean).join(' ') : '',
@@ -183,7 +187,7 @@ const TABLE_SOURCE: Record<string, string> = { payments: 'payment', incomes: 'in
 const PAYMENT_KIND: Record<string, string> = { payment: 'customer_payment', prepayment: 'customer_deposit', refund: 'customer_refund' };
 /** Ids that mean nothing to a reader — the record's words say it already. */
 // v1.97 (note #85): the advances are gone from the words — a link of money to one (`funds`, `advance`) is not said either.
-const HIDDEN = new Set(['lenderId', 'supplierId', 'expenseId', 'funds', 'advance']);
+const HIDDEN = new Set(['supplierId', 'owedSupplierId', 'expenseId', 'funds', 'advance']);
 const shownKeys = (c: MoneyLogRow) => [...new Set([...Object.keys(c.was ?? {}), ...Object.keys(c.now ?? {})])].filter((k) => !HIDDEN.has(k));
 /** A word on a record that only linked it to an advance — nothing left to say. */
 const said = (c: MoneyLogRow) => c.table !== 'moneyTags' || shownKeys(c).length > 0;
@@ -259,9 +263,13 @@ function changeMaker(data: FinanceData, lang: DocLang, ops: Map<string, OpView>)
     const said = (op ? ops.get(op.key)?.what : undefined) || [c.was?.note, c.was?.vendor, c.was?.comment, c.now?.note, c.now?.vendor, c.now?.comment].find((x) => typeof x === 'string' && x) || '';
     const amount = (c.now ?? c.was)?.amountFils ?? (c.table === 'moneyTags' ? op?.amountFils : undefined);
     const record = [t(`fin.chg.table.${c.table}`), said, typeof amount === 'number' ? aed(amount, lang) : ''].filter(Boolean).join(' · ');
-    const keys = shownKeys(c);
+    // The one owed is one word, a person (`lenderId`) or a supplier (`owedName`): «creditor: AHMAD → Omar Khan», not «→ —».
+    const keys = [...new Set(shownKeys(c).map((k) => (k === 'lenderId' ? 'owedName' : k)))];
+    // (neither named — the shop itself is owed)
+    const val = (x: MoneyLogRow['was'], k: string): unknown => (k === 'owedName' ? ((x?.lenderId ? L.lenders.get(String(x.lenderId))?.name : undefined) ?? x?.owedName ?? x?.vendor ?? t('owed.seller')) : x?.[k]);
     let detail: string;
-    if (c.act === 'edit') detail = keys.map((k) => `${field(k)}: ${show(c.table, k, c.was?.[k])} → ${show(c.table, k, c.now?.[k])}`).join('; ');
+    // (the shop put right on an old credit moves the payer to his own place: owed to him as before — nothing to say)
+    if (c.act === 'edit') detail = keys.filter((k) => k !== 'owedName' || val(c.was, k) !== val(c.now, k)).map((k) => `${field(k)}: ${show(c.table, k, val(c.was, k))} → ${show(c.table, k, val(c.now, k))}`).join('; ');
     else if (c.act === 'delete') detail = ['date', 'receivedAt', 'at', 'method', 'note', 'vendor', 'comment'].filter((k) => c.was?.[k] !== undefined).map((k) => `${field(k)}: ${show(c.table, k, c.was?.[k])}`).join('; ');
     else if (c.table === 'moneyTags') detail = keys.map((k) => `${field(k)}: ${show(c.table, k, c.now?.[k])}`).join('; ');
     else {

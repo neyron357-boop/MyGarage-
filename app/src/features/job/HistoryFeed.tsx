@@ -107,13 +107,15 @@ function Meta({ at, waiting, children }: { at: ReactNode; waiting?: boolean; chi
   );
 }
 
-const EntryRow = memo(function EntryRow({ e, suppliers, onPdf }: { e: HistoryEntry; suppliers?: Suppliers; onPdf: (e: HistoryEntry) => void }) {
+const EntryRow = memo(function EntryRow({ e, suppliers, onPdf, onShots }: { e: HistoryEntry; suppliers?: Suppliers; onPdf: (e: HistoryEntry) => void; onShots: (ids: string[]) => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   const w = feedWords(e, t, lang, suppliers);
   const { Sign, tone } = signOf(e);
   // A quote, an invoice, a credit note: a tap opens its PDF.
   const doc = e.what === 'quote' || e.what === 'invoice' || e.what === 'credit';
+  // v1.110: a yes with its screenshot — a tap opens it.
+  const shots = e.mediaIds?.length ? e.mediaIds : undefined;
   const inside = (
     <>
       <span className="hf-sign" aria-hidden>
@@ -134,6 +136,10 @@ const EntryRow = memo(function EntryRow({ e, suppliers, onPdf }: { e: HistoryEnt
     <li className="hf-row" data-hist={e.what} data-tone={tone}>
       {doc ? (
         <button type="button" className="hf-line" onClick={() => onPdf(e)}>
+          {inside}
+        </button>
+      ) : shots ? (
+        <button type="button" className="hf-line" onClick={() => onShots(shots)} data-hist-shots={shots.length}>
           {inside}
         </button>
       ) : (
@@ -369,13 +375,16 @@ export function HistoryFeed({ b, editable, history, suppliers }: { b: OrderBundl
   const { limit, more } = useMoreRows(total, only ?? '', 20, 0, 8);
 
   const onPhoto = useCallback((id: string) => setViewing(id), []);
+  // The screenshots of one yes (v1.110): only they, side by side — not among the car's photos.
+  const [yes, setYes] = useState<{ ids: string[]; at: number } | null>(null);
+  const onShots = useCallback((ids: string[]) => setYes({ ids, at: 0 }), []);
   const at = useRef(new Map<string, string>());
   at.current = new Map(b.notes.flatMap((n) => (n.mediaId ? [[n.mediaId, n.createdAt] as const] : [])));
   const onFilm = useCallback((id: string, url: string, round?: boolean) => openFilm(id, at.current.get(id) ?? '', url, round), [openFilm]);
   const onPdf = useCallback((e: HistoryEntry) => void run(async () => openPdf(await (e.what === 'quote' ? versionPdf(e.id) : invoicePdf(e.id)))), [run]);
 
   const row = (it: FeedItem) => {
-    if (it.k === 'entry') return <EntryRow key={it.id} e={it.e} suppliers={suppliers} onPdf={onPdf} />;
+    if (it.k === 'entry') return <EntryRow key={it.id} e={it.e} suppliers={suppliers} onPdf={onPdf} onShots={onShots} />;
     if (it.k === 'small')
       return it.fold ? (
         <SmallRow key={it.id} list={it.list} suppliers={suppliers} />
@@ -464,6 +473,7 @@ export function HistoryFeed({ b, editable, history, suppliers }: { b: OrderBundl
       {kit.bar}
       {kit.layers}
       <LazySheet opened={gallery}>{(o) => <GallerySheet opened={o} onClose={() => setGallery(false)} items={media ?? []} onPhoto={onPhoto} onFilm={onFilm} />}</LazySheet>
+      {yes && <PhotoViewer items={yes.ids.map((id) => ({ id }))} index={yes.at} onIndex={(at) => setYes({ ...yes, at })} onClose={() => setYes(null)} />}
       {viewing && (
         <PhotoViewer
           items={(photos.some((p) => p.id === viewing) ? photos : [{ id: viewing, title: undefined }]).map((p) => ({ id: p.id, title: p.title }))}

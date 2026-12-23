@@ -29,7 +29,8 @@ import { CreditSheet } from './Debts';
 import { ShareEntryButton } from './ShareEntry';
 import { PaperLines } from './PaperLines';
 import { AiMark } from '../ai/Ai';
-import { EntrySheet, expenseCatOrder, IncomeChips, LinkPicker, PURSE_ICON, PursePicker, SplitParts, useCompany, useIncomeCategories, useIncomeLabel, wayLabel, type EntryPreset } from './MoneyEntry';
+import { EntrySheet, expenseCatOrder, IncomeChips, PURSE_ICON, PursePicker, SplitParts, useCompany, useIncomeCategories, useIncomeLabel, wayLabel, type EntryPreset } from './MoneyEntry';
+import { LinkPicker } from './LinkPicker';
 import { ExpenseOwedTo, OwedName } from './OwedTo';
 import { PaidSignLine } from './PaidSign';
 import { ExpenseSeller } from './ExpenseSeller';
@@ -305,8 +306,9 @@ export function EntryDetails({
       undoToast(t('ledger.removed'), t('common.undo'), () => void restoreEntry(removed));
     });
   return (
-    // Whom it was paid to is said once (Л18: «Al Futtaim Parts» in the title and again in the sheet's own row).
-    <Modal opened={opened} onClose={onClose} title={entry.vendor && !entry.owedTo ? `${label} · ${entry.vendor}` : label}>
+    // Whom it was paid to is said once (Л18: «Al Futtaim Parts» in the title and again in the sheet's own row). v1.110 (№127): the shop
+    // when another one paid for it.
+    <Modal opened={opened} onClose={onClose} title={[label, entry.shop ?? (entry.owedTo ? undefined : entry.vendor)].filter(Boolean).join(' · ')}>
       <Stack gap="md">
         <Group justify="space-between" align="center" wrap="nowrap" gap="sm" mih={44}>
           {pricing ? (
@@ -359,7 +361,13 @@ export function EntryDetails({
           <PursePicker value={entry.method ?? 'cash'} onChange={(method) => method !== entry.method && change({ method })} kind={entry.source === 'payment' ? 'in' : entry.kind} credit={entry.source === 'expense' && !salary && !debtGiven} cheque={chequeOk} />
         )}
         {entry.source === 'expense' && entry.splitId && <SplitParts splitId={entry.splitId} current={entry.id} />}
-        {entry.source === 'expense' && entry.method === 'credit' && live && <ExpenseOwedTo expenseId={entry.id} />}
+        {/* v1.110 (№127): where it was bought, then whom the garage owes — the one who brought it is not always the one who paid. */}
+        {entry.source === 'expense' && entry.method === 'credit' && live && (
+          <>
+            <ExpenseSeller expenseId={entry.id} credit />
+            <ExpenseOwedTo expenseId={entry.id} />
+          </>
+        )}
         {debtGiven && live && <ExpenseOwedTo expenseId={entry.id} title={t('debtPay.to')} />}
         {entry.source === 'expense' && entry.method === 'credit' && <CreditLeft expenseId={entry.id} />}
         {debt && <DebtParts entry={entry} />}

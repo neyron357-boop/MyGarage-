@@ -3822,3 +3822,15 @@ html.desk .dt-thumb > .dt-queue {
 html.desk .dboard-queue {
   margin-right: 8px;
 }
+
+/* v1.110 (the owner's note №126): the finder of a car or a customer — a window of one height; the row Enter takes is tinted. */
+html.desk .car-find {
+  --find-head: 60px;
+  height: min(680px, calc(100dvh - 20vh));
+}
+html.desk .car-find-group .list-row {
+  padding-inline: 10px;
+  border-radius: 12px;
+  /* (gone up to with ↑: under the title and the field that stand over the rows it was not seen — and Enter takes it) */
+  scroll-margin-block: calc(var(--find-head) + 62px) 8px;
+}

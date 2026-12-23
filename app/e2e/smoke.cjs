@@ -3011,7 +3011,9 @@ async function launchBrowser() {
     await dlg.getByText('Запчасти · 2').waitFor();
     // (A person's pause: the chips come where «Поставщик» was tapped — ui/tapGuard.ts drops a tap there at once.)
     await page.waitForTimeout(700);
-    await dlg.locator('[aria-label="Поставщик"] button.chip-supplier').first().click();
+    // (the job is any of the demo's: both parts may have one supplier already — his chip is on, a tap would take him off)
+    const first = dlg.locator('[aria-label="Поставщик"] button.chip-supplier').first();
+    if ((await first.getAttribute('data-active')) !== 'true') await first.click();
     await shot('41b-parts-batch');
     await dlg.getByRole('button', { name: /^Применить · 2/ }).click();
     await dlg.waitFor({ state: 'detached' });

@@ -139,6 +139,14 @@ var LEGAL = /* @__PURE__ */ new Set(["llc", "fze", "fzco", "fzc", "fz", "est", "
 function sellerKey(name) {
   return name.toLowerCase().replace(/\bl\.l\.c\.?/g, " llc ").split(/[^a-z0-9؀-ۿЀ-ӿ]+/).filter((w) => w && !LEGAL.has(w)).join("");
 }
+var TRADE = /* @__PURE__ */ new Set(["auto", "autos", "car", "cars", "spare", "spares", "part", "parts", "motor", "motors", "garage", "shop", "store", "used", "new", "al", "el", "the", "and", "for", "of"]);
+function maybeOneSeller(a, b) {
+  if (sellerKey(a) === sellerKey(b)) return true;
+  const words = (s) => s.toLowerCase().split(/[^a-z0-9؀-ۿЀ-ӿ]+/).filter((w) => w.length >= 2 && !LEGAL.has(w) && !TRADE.has(w));
+  if (/[؀-ۿ]/.test(a) !== /[؀-ۿ]/.test(b)) return true;
+  const of = new Set(words(a));
+  return words(b).some((w) => of.has(w));
+}
 
 // src/domain/debts.ts
 var DEFAULT_PAY_DAY = 15;
@@ -264,14 +272,29 @@ function owedIndex(suppliers, lenders = []) {
   }
   return { lenders: new Map(lenders.map((l) => [l.id, l])), suppliers: new Map(suppliers.map((s) => [s.id, s])), byKey };
 }
-function owedToOf(e, idx) {
-  const lender = e.lenderId ? idx.lenders.get(e.lenderId) : void 0;
-  if (lender) return { key: `l:${lender.id}`, name: lender.name, phone: lender.phone || void 0, lender: { id: lender.id, name: lender.name, phone: lender.phone } };
+var APART_SINCE = "2026-12-24";
+function payerAsShop(e, supplier) {
+  if (!supplier || !e.vendor?.trim() || e.lenderId || e.owedSupplierId || e.owedName) return false;
+  return e.method === "credit" && !!e.createdAt && e.createdAt < APART_SINCE && !maybeOneSeller(e.vendor, supplier.name);
+}
+function sellerOwed(e, idx) {
   const vendorKey = sellerKey(e.vendor ?? "");
-  const supplier = (e.supplierId ? idx.suppliers.get(e.supplierId) : void 0) ?? (vendorKey.length >= 3 ? idx.byKey.get(vendorKey) : void 0);
+  const by = e.supplierId ? idx.suppliers.get(e.supplierId) : void 0;
+  const supplier = (payerAsShop(e, by) ? void 0 : by) ?? (vendorKey.length >= 3 ? idx.byKey.get(vendorKey) : void 0);
   if (supplier) return { key: `s:${supplier.id}`, name: supplier.name, phone: supplier.phone || void 0, supplier: { id: supplier.id, name: supplier.name, phone: supplier.phone } };
   if (vendorKey.length >= 3) return { key: `v:${vendorKey}`, name: e.vendor.trim() };
   return void 0;
+}
+function owedToOf(e, idx) {
+  const lender = e.lenderId ? idx.lenders.get(e.lenderId) : void 0;
+  if (lender) return { key: `l:${lender.id}`, name: lender.name, phone: lender.phone || void 0, lender: { id: lender.id, name: lender.name, phone: lender.phone } };
+  const other = (e.method ?? "credit") === "credit" && (e.owedSupplierId || e.owedName) ? sellerOwed({ supplierId: e.owedSupplierId, vendor: e.owedName }, idx) : void 0;
+  return other ?? sellerOwed({ supplierId: e.supplierId, vendor: e.vendor }, idx);
+}
+function shopBeside(e, owedTo) {
+  const shop = e.vendor?.trim();
+  if (!shop || !owedTo || !(e.lenderId || e.owedSupplierId || e.owedName || payerAsShop(e, owedTo.supplier))) return void 0;
+  return sellerKey(shop) === sellerKey(owedTo.name) || shop.toLowerCase() === owedTo.name.trim().toLowerCase() ? void 0 : shop;
 }
 function groupCredits(list, suppliers, lenders = []) {
   const idx = owedIndex(suppliers, lenders);
@@ -630,10 +653,13 @@ function incomeEntry(i) {
   };
 }
 function noteBesides(e) {
-  const name = e.owedTo?.trim();
-  if (!name || !e.note) return e.note;
-  if (e.note === name) return void 0;
-  return e.note.startsWith(`${name} · `) ? e.note.slice(name.length + 3) || void 0 : e.note;
+  if (!e.owedTo?.trim() || !e.note) return e.note;
+  for (const name of [e.owedTo.trim(), e.shop ? void 0 : e.vendor?.trim()]) {
+    if (!name) continue;
+    if (e.note === name) return void 0;
+    if (e.note.startsWith(`${name} · `)) return e.note.slice(name.length + 3) || void 0;
+  }
+  return e.note;
 }
 function movementEntry(m) {
   const date = dubaiDate(m.at);
@@ -700,12 +726,16 @@ function buildLedger(input) {
   }
   const expenses = new Map(input.expenses.map((e) => [e.id, e]));
   const paid = /* @__PURE__ */ new Map();
-  const owedTo = (e) => input.owed ? owedToOf(e, input.owed)?.name : void 0;
+  const owed = (e) => {
+    const to = input.owed ? owedToOf(e, input.owed) : void 0;
+    const shop = shopBeside(e, to);
+    return { owedTo: to?.name, ...shop ? { shop } : {} };
+  };
   for (const c of input.creditPayments ?? []) if (!c.voidedAt) paid.set(c.expenseId, (paid.get(c.expenseId) ?? 0) + c.amountFils);
   const salaries = new Map((input.salaries ?? []).filter((p) => p.expenseId).map((p) => [p.expenseId, p]));
   for (const e of input.expenses) {
     if (e.voidedAt) continue;
-    const left = e.method === "credit" ? { leftFils: Math.max(0, e.amountFils - (paid.get(e.id) ?? 0)), owedTo: owedTo(e) } : e.lenderId ? { owedTo: owedTo(e) } : {};
+    const left = e.method === "credit" ? { leftFils: Math.max(0, e.amountFils - (paid.get(e.id) ?? 0)), ...owed(e) } : e.lenderId ? owed(e) : {};
     const sp = salaries.get(e.id);
     const shown = sp && e.note === machineNote(sp) ? { ...e, note: void 0 } : e;
     raw.push({ ...expenseEntry(shown), ...left, ...linkOf(e.orderId, e.vehicleId, e.customerId), ...sp ? { salary: salaryOf(sp) } : {} });
@@ -713,7 +743,7 @@ function buildLedger(input) {
   for (const c of input.creditPayments ?? []) {
     const e = expenses.get(c.expenseId);
     if (c.voidedAt || !e) continue;
-    raw.push({ ...creditEntry(c, e), owedTo: owedTo(e), ...linkOf(e.orderId, e.vehicleId, e.customerId) });
+    raw.push({ ...creditEntry(c, e), ...owed(e), ...linkOf(e.orderId, e.vehicleId, e.customerId) });
   }
   for (const m of input.movements) {
     if (m.paymentId || m.expenseId || m.incomeId || m.creditPaymentId) continue;
@@ -818,6 +848,7 @@ var EN = {
     over: "Cash counted: {sum} over"
   },
   notPaid: "Not paid yet",
+  owedTo: "owed to {who}",
   paidFull: "paid in full",
   stillToPay: "{sum} still to pay",
   /** («Counted» is said of the banknotes only.) */
@@ -884,6 +915,7 @@ var RU = {
     over: "Наличные пересчитаны: лишних {sum}"
   },
   notPaid: "Ещё не оплачено",
+  owedTo: "гараж должен: {who}",
   paidFull: "оплачено полностью",
   stillToPay: "осталось доплатить {sum}",
   notCounted: "В суммы больше не входит",
@@ -1194,8 +1226,10 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
       way: wayOf(o)
     };
     const paper = e?.source === "expense" ? { note: e.expenseNote, lines: e.lines } : e?.source === "credit" ? { note: void 0, lines: void 0 } : { note: e ? noteBesides(e) : void 0, lines: void 0 };
-    const who = kind === "from_you" || kind === "to_you" || kind === "count" ? void 0 : nameOf(o.counterparty);
+    const shop = kind === "credit_buy" && e?.vendor ? nameOf(e.shop ?? o.counterparty) : void 0;
+    const who = kind === "from_you" || kind === "to_you" || kind === "count" ? void 0 : kind === "credit_buy" ? shop : nameOf(o.counterparty);
     if (who) out.who = who;
+    if (kind === "credit_buy" && o.counterparty && nameOf(o.counterparty) !== who) out.owe = nameOf(o.counterparty);
     if (e?.source === "credit") {
       const bought2 = expenses.get(e.credit?.expenseId ?? "");
       const p = bought2 ? paperOf(bought2) : void 0;
@@ -1264,14 +1298,15 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
   const paidOff = groupBy(r.creditPayments, (p) => p.expenseId);
   const credits = r.expenses.filter((e) => e.method === "credit" && !e.voidedAt).map((expense) => ({ expense, leftFils: creditLeft(expense, paidOff.get(expense.id) ?? []) }));
   const { creditors, loose } = groupCredits(credits, r.suppliers, r.lenders);
-  const bought = (c) => {
+  const bought = (c, to) => {
     const p = paperOf(c.expense);
     const what = p.lines.length ? p.lines.map((l) => l.qty !== 1 ? `${l.name} × ${l.qty}` : l.name).join(", ") : p.note;
-    return { k: opKey("expense", c.expense.id), d: c.expense.date, f: c.expense.amountFils, left: c.leftFils, ...what ? { what } : {} };
+    const shop = shopBeside(c.expense, to);
+    return { k: opKey("expense", c.expense.id), d: c.expense.date, f: c.expense.amountFils, left: c.leftFils, ...what ? { what } : {}, ...shop ? { shop: nameOf(shop) } : {} };
   };
   const owedTo = [
-    ...creditors.map((c) => ({ id: c.key, who: nameOf(c.name), f: c.leftFils, items: c.credits.map(bought) })),
-    ...loose.length ? [{ id: "loose", f: loose.reduce((s, c) => s + c.leftFils, 0), items: loose.map(bought) }] : []
+    ...creditors.map((c) => ({ id: c.key, who: nameOf(c.name), f: c.leftFils, items: c.credits.map((x) => bought(x, c)) })),
+    ...loose.length ? [{ id: "loose", f: loose.reduce((s, c) => s + c.leftFils, 0), items: loose.map((x) => bought(x)) }] : []
   ];
   const list = debtors.map((d) => debtorRow(d, today, carOf)).sort((a, b) => (b.late ?? 0) - (a.late ?? 0) || b.f - a.f);
   const head = {
@@ -1341,7 +1376,7 @@ var QUIET_MS = 3e4;
 var MOST_MS = 3 * 6e4;
 var MANY = 5;
 var factsOf = (o) => [o.dir, o.f, o.kind === "count" ? "" : o.way, o.d].join("|");
-var draftOf = (o) => [factsOf(o), o.kind, o.cat ?? "", o.who ?? "", o.note ?? "", o.job?.n ?? "", o.lines?.length ?? 0].join("|");
+var draftOf = (o) => [factsOf(o), o.kind, o.cat ?? "", o.who ?? "", o.owe ?? "", o.note ?? "", o.job?.n ?? "", o.lines?.length ?? 0].join("|");
 function wasOf(t, op) {
   if (!t?.first || !t.fixedAt) return void 0;
   const was = op.count ? { ...t.first.count && t.first.count.diff !== op.count.diff ? { diff: t.first.count.diff } : {} } : { ...t.first.f !== op.f ? { f: t.first.f } : {}, ...t.first.way !== op.way ? { way: t.first.way } : {}, ...t.first.d !== op.d ? { d: t.first.d } : {} };
@@ -1410,6 +1445,7 @@ function under(g, cats, lang, today, now, how = false) {
   const kind = o.kind === "salary" || o.kind === "refund" || o.kind === "debt_paid" || o.kind === "customer" && (o.pre || o.paid) ? kindWord(o, lang) : "";
   const cat = catName(o, cats, lang);
   const car = o.job && [o.job.car, o.job.plate].filter(Boolean).join(" · ");
+  const owe = g.find((x) => x.owe)?.owe;
   return lines(
     comma(
       title,
@@ -1418,11 +1454,12 @@ function under(g, cats, lang, today, now, how = false) {
       !how && o.kind === "customer" && !o.pre && o.inv && (o.inv.due > 0 ? fill(w.stillToPay, { sum: sum(o.inv.due) }) : w.paidFull),
       how && g.length === 1 && o.kind !== "credit_buy" && o.way !== "you" && w.by[o.way]
     ),
-    // One purchase, several ways.
-    g.length > 1 && splitText(g, lang),
+    // One purchase, several ways (v1.110: its part on credit — whom the garage owes, when another one paid for the shop).
+    g.length > 1 && comma(splitText(g, lang), paidOf(g).length > 0 && owe && fill(w.owedTo, { who: owe })),
     o.kind === "debt_paid" && o.note && calm(o.note),
     car || (o.kind === "expense" || o.kind === "credit_buy") && cat !== title && cat,
-    o.kind === "credit_buy" && !paidOf(g).length && w.notPaid,
+    // v1.110: another one paid for the shop — whom the garage owes.
+    o.kind === "credit_buy" && !paidOf(g).length && comma(w.notPaid, owe && fill(w.owedTo, { who: owe })),
     day,
     cash
   );

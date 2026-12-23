@@ -306,6 +306,22 @@ describe('the evening’s summary: when it is prepared (v1.90)', () => {
   });
 });
 
+describe('v1.110 (the owner’s note №127): the shop and the one the garage owes', () => {
+  it('bought at one shop, paid for by another — the shop in the title, the payer said owed; the shop itself owed — said once', async () => {
+    at('09:00');
+    for (const [id, name] of [['shop', 'Star Spares'], ['payer', 'AHMAD']]) await db.suppliers.add({ id, name, createdAt: '2027-01-01T00:00:00.000Z' });
+    const buy = (x: Partial<Parameters<typeof addExpense>[0]>) => cat('parts').then((categoryId) => addExpense({ date: DAY, categoryId, amountFils: 50_000, vatFils: 0, method: 'credit', vendor: 'Star Spares', supplierId: 'shop', ...x }));
+    await buy({ note: 'RADIATOR', owedTo: { kind: 'supplier', id: 'payer', name: 'AHMAD' } });
+    at('10:00');
+    await buy({ amountFils: 7_000 });
+    const v = dayView(await loadDay(DAY), 'en', '2027-03-10T17:10:00.000Z', new Map());
+    expect(v.credits!.rows.map((r) => [r.title, r.sub.join(' | ')])).toEqual([
+      ['Parts · Star Spares', 'owed to AHMAD · RADIATOR'],
+      ['Parts · Star Spares', ''],
+    ]);
+  });
+});
+
 describe('v1.93: a debt taken and paid off the same day', () => {
   it('bought on credit and paid off today: both said, the money once, the cash as it is; a car left on credit and paid back today too', async () => {
     at('09:00');

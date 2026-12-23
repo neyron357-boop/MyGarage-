@@ -125,6 +125,11 @@ export type HistoryWhat =
   | 'renumbered'
   | 'signed'
   | 'hold'
+  // v1.110 (№128): the purchase confirmed — the customer's screenshot, the owner asked, his yes, that taken back
+  | 'buyClient'
+  | 'buyAsked'
+  | 'buyOk'
+  | 'buyOkOff'
   | 'claim';
 
 /** What a message to the customer was about (its template). */
@@ -149,6 +154,10 @@ export interface HistoryEntry {
   change?: LineChange;
   /** Who said it: the customer in person, a channel. */
   via?: string;
+  /** v1.110: how many parts it is about. */
+  count?: number;
+  /** v1.110: the screenshots kept with it — a tap opens them. */
+  mediaIds?: string[];
 }
 
 export interface HistoryInput {
@@ -181,6 +190,7 @@ const ORDER_FIELDS: Record<string, string> = { complaint: 'complaint', promisedR
 
 const minutes = (a: string, b: string) => Math.abs(Date.parse(b) - Date.parse(a)) / 60_000;
 const str = (x: unknown): string | undefined => (typeof x === 'string' && x.trim() ? x : undefined);
+const ids = (x: unknown): string[] => (Array.isArray(x) ? x.filter((v): v is string => typeof v === 'string' && !!v) : []);
 const num = (x: unknown): number | undefined => (typeof x === 'number' && Number.isFinite(x) ? x : undefined);
 /** A pair from the journal (synced through JSON: undefined comes back as null). */
 const pair = <T>(x: unknown): [T | undefined, T | undefined] | undefined =>
@@ -332,6 +342,20 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
       case 'hold':
         one('hold', { word: str(p.reason) ?? 'off' });
         break;
+      // v1.110 (№128): the customer → the owner → the shop (domain/buyOk.ts)
+      case 'buy_asked':
+      case 'buy_ok': {
+        const n = Array.isArray(p.lines) ? p.lines.length : undefined;
+        const shots = ids(p.mediaIds);
+        one(e.type === 'buy_ok' ? 'buyOk' : 'buyAsked', { ...(n ? { count: n } : {}), fils: num(p.sumFils), word: str(p.pay), via: str(e.type === 'buy_ok' ? p.by : p.via), ...(shots.length ? { mediaIds: shots } : {}) });
+        break;
+      }
+      case 'buy_ok_off':
+        one('buyOkOff');
+        break;
+      case 'buy_client':
+        one('buyClient', { names: ids(p.itemIds).flatMap((id) => names.get(id) ?? []), mediaIds: ids(p.mediaIds) });
+        break;
       case 'closed_unpaid':
       case 'closed_owner':
         one(e.type === 'closed_owner' ? 'closedOwner' : 'closedUnpaid', { fils: num(p.fils) });
@@ -398,6 +422,9 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
     if (v.kind === 'price_change' || v.sentVia === 'in_person' || v.sentVia === 'limit' || v.sentVia === 'b_preapproved') continue;
     put({ id: v.id, at: v.sentAt, what: 'quote', ref: String(v.number), fils: shownQuote(v).fixedGross, via: v.sentVia });
   }
+  // The yes a screenshot shows is the screenshot's own row (v1.110): kept a moment after his answer was written — not said twice.
+  const shown = input.events.filter((e) => e.type === 'buy_client').map((e) => ({ at: e.at, ids: new Set(ids(e.payload?.itemIds)) }));
+  const onShot = (d: ItemDecision) => d.decision === 'approve' && d.via === 'messenger' && shown.some((s) => s.ids.has(d.itemId) && s.at >= d.decidedAt && minutes(s.at, d.decidedAt) <= 1);
   // The customer's answers: one entry for the lines answered so at once.
   const answers = new Map<string, HistoryEntry>();
   // Its lines named in the job's order.
@@ -407,6 +434,7 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
     if (d.decision !== 'approve' && d.decision !== 'decline') continue;
     // Agreed by «Готово» at the invoice (v1.52): a company's — nobody was asked; a person's — verbally, at the invoice.
     if (d.atInvoice && input.consent === 'none') continue;
+    if (onShot(d)) continue;
     const via = d.atInvoice ? 'at_invoice' : d.via;
     const key = `${d.versionId}|${d.decision}|${via}|${d.decidedAt.slice(0, 16)}`;
     const name = names.get(d.itemId);

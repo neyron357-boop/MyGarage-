@@ -26,6 +26,8 @@ import {
   IconReceiptRefund,
   IconRotate,
   IconSend,
+  IconShieldCheck,
+  IconShieldOff,
   IconSignature,
   IconStethoscope,
   IconTag,
@@ -97,6 +99,10 @@ const ICON: Record<HistoryWhat, Icon> = {
   back: IconArrowBackUp,
   reopened: IconRotate,
   hold: IconPlayerPause,
+  buyClient: IconThumbUp,
+  buyAsked: IconSend,
+  buyOk: IconShieldCheck,
+  buyOkOff: IconShieldOff,
   closedUnpaid: IconCircleOff,
   closedOwner: IconCash,
   repairDeclined: IconX,
@@ -116,7 +122,7 @@ const ICON: Record<HistoryWhat, Icon> = {
 };
 
 /** Meaning in colour, and only there: money in, the customer's yes — green; their no, money back — red. */
-const TONE: Partial<Record<HistoryWhat, 'green' | 'red'>> = { payment: 'green', prepayment: 'green', agreed: 'green', declined: 'red', refund: 'red' };
+const TONE: Partial<Record<HistoryWhat, 'green' | 'red'>> = { payment: 'green', prepayment: 'green', agreed: 'green', buyClient: 'green', declined: 'red', refund: 'red' };
 
 const MAX_NAMES = 6;
 
@@ -145,6 +151,10 @@ function changeWords(c: LineChange, t: TFunction, lang: Lang, suppliers?: Readon
   if (c.by) out.push(c.by === 'reply' && c.who ? t('jobHistory.by.replyWho', { who: c.who }) : t(`jobHistory.by.${c.by}`));
   return out;
 }
+
+/** Of a purchase asked about or confirmed: how, how many parts, how it is paid. */
+const buyMore = (e: HistoryEntry, t: TFunction): string =>
+  [e.via ? t(`jobHistory.buyHow.${e.via}`, { defaultValue: '' }) : '', e.count ? t('buyOk.parts', { count: e.count }) : '', e.word ? t(`buyOk.pays.${e.word}`, { defaultValue: '' }).toLowerCase() : ''].filter(Boolean).join(' · ');
 
 /** What the entry says: its main words and, quieter after them, the details. */
 export function historyWords(e: HistoryEntry, t: TFunction, lang: Lang, suppliers?: ReadonlyMap<string, string>): { main: string; more?: string } {
@@ -239,6 +249,14 @@ export function historyWords(e: HistoryEntry, t: TFunction, lang: Lang, supplier
       return { main: t('jobHistory.back') };
     case 'hold':
       return { main: e.word && e.word !== 'off' ? t('jobHistory.hold', { why: t(`status.hold.${e.word}`) }) : t('jobHistory.holdOff') };
+    // v1.110 (№128): the purchase confirmed — his yes on a screenshot, the owner asked, his yes and how, that taken back
+    case 'buyClient':
+      return { main: names ? t('jobHistory.agreed', { names }) : t('jobHistory.agreedAll'), more: t('jobHistory.buyHow.shot') };
+    case 'buyAsked':
+    case 'buyOk':
+      return { main: t(`jobHistory.${e.what}`), more: [buyMore(e, t), e.fils ? aed(e.fils) : ''].filter(Boolean).join(' · ') || undefined };
+    case 'buyOkOff':
+      return { main: t('jobHistory.buyOkOff') };
     case 'reopened':
       return { main: t(e.word === 'work' ? 'jobHistory.backToWork' : e.word === 'gone' ? 'jobHistory.backToWorkUndone' : 'jobHistory.reopened') };
     case 'closedUnpaid':
@@ -292,6 +310,11 @@ export function feedWords(e: HistoryEntry, t: TFunction, lang: Lang, suppliers?:
       return { main: t(e.via === 'in_person' ? 'feed.agreedPerson' : 'jobHistory.agreedAll'), more: [via, names].filter(Boolean).join(' · ') || undefined };
     case 'declined':
       return { main: t('jobHistory.declinedAll'), more: [via, names].filter(Boolean).join(' · ') || undefined };
+    case 'buyClient':
+      return { main: t('jobHistory.agreedAll'), more: [t('jobHistory.buyHow.shot'), names].filter(Boolean).join(' · ') };
+    case 'buyAsked':
+    case 'buyOk':
+      return { main: t(`jobHistory.${e.what}`), more: buyMore(e, t) || undefined, fils: e.fils };
     case 'invoice':
       return { main: t('jobHistory.invoice', { ref: e.ref }), fils: e.fils };
     case 'invoiceChanged':

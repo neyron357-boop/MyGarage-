@@ -114,8 +114,11 @@ const paymentsOf = (page, orderId) =>
       await tap(top('button').filter({ hasText: /^\s*Приход\s*$/ }).first());
       await sheet().waitFor();
       await page.waitForTimeout(400);
-      await sheet().getByPlaceholder(/Номер машины/).fill('71202');
-      await tap(sheet().locator('.tap').filter({ hasText: /Kia/ }).first());
+      // v1.110: the field opens the finder
+      await tap(sheet().locator('[data-link-find]'));
+      await page.locator('[data-car-finder] input').fill('71202');
+      await tap(page.locator('[data-car-finder] [data-link-car]').filter({ hasText: /Kia/ }).first());
+      await page.locator('[data-car-finder]').waitFor({ state: 'detached' });
       await page.waitForTimeout(1200);
       check((await sheet().locator('.chip[data-active="true"]', { hasText: 'Оплата долга' }).count()) === 1, `${view}: «Оплата долга» picked for the car gone on credit`);
       const way = sheet().locator('.chip[data-way="cheque"]');

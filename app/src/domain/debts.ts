@@ -1,7 +1,7 @@
 import { daysBetween, dubaiDate } from './dates';
 import { activeInvoice, amountDue } from './invoice';
 import { summarize } from './items';
-import { sellerKey } from './suppliers';
+import { maybeOneSeller, sellerKey } from './suppliers';
 import type { CreditPayment, Customer, Debt, Expense, HistoryInvoice, Income, Invoice, Lender, Order, OrderItem, Payment, Supplier, Vehicle } from './types';
 
 /*
@@ -390,19 +390,61 @@ export function owedIndex(suppliers: SupplierLike[], lenders: LenderLike[] = [])
   return { lenders: new Map(lenders.map((l) => [l.id, l])), suppliers: new Map(suppliers.map((s) => [s.id, s])), byKey };
 }
 
+/** What an expense on credit says of the shop and of the one owed. */
+export type OwedExpense = Pick<Expense, 'vendor' | 'supplierId' | 'lenderId' | 'owedSupplierId' | 'owedName'> & Partial<Pick<Expense, 'method' | 'createdAt'>>;
+
+/** The one owed was kept apart from the shop since this day (v1.110). */
+export const APART_SINCE = '2026-12-24';
 /**
- * Whom an expense on credit is owed to (v0.61): its lender (a person who paid for it); else (v0.50.2) the supplier it
- * was bought from (`supplierId`), else the garage's supplier of the same name (its company words aside — `sellerKey`),
- * else the seller's name as written. Nobody — undefined (an old credit typed with no seller).
+ * A credit written before v1.110 by a receipt with its shop's name on it, and another supplier picked as the one owed: he took the
+ * shop's place in `supplierId`, the name on the paper stayed in `vendor`. The shop is that name; he is owed. (A supplier called another
+ * way since looks the same: names that may be one — `maybeOneSeller` — are one.)
  */
-export function owedToOf(e: Pick<Expense, 'vendor' | 'supplierId' | 'lenderId'>, idx: OwedIndex): OwedTo | undefined {
-  const lender = e.lenderId ? idx.lenders.get(e.lenderId) : undefined;
-  if (lender) return { key: `l:${lender.id}`, name: lender.name, phone: lender.phone || undefined, lender: { id: lender.id, name: lender.name, phone: lender.phone } };
+export function payerAsShop(e: OwedExpense, supplier: Pick<Supplier, 'name'> | undefined): boolean {
+  if (!supplier || !e.vendor?.trim() || e.lenderId || e.owedSupplierId || e.owedName) return false;
+  return e.method === 'credit' && !!e.createdAt && e.createdAt < APART_SINCE && !maybeOneSeller(e.vendor, supplier.name);
+}
+
+/** The seller of an expense as one the garage can owe: the supplier of the base, else the one of the same name, else the name. */
+export function sellerOwed(e: OwedExpense, idx: OwedIndex): OwedTo | undefined {
   const vendorKey = sellerKey(e.vendor ?? '');
-  const supplier = (e.supplierId ? idx.suppliers.get(e.supplierId) : undefined) ?? (vendorKey.length >= 3 ? idx.byKey.get(vendorKey) : undefined);
+  const by = e.supplierId ? idx.suppliers.get(e.supplierId) : undefined;
+  const supplier = (payerAsShop(e, by) ? undefined : by) ?? (vendorKey.length >= 3 ? idx.byKey.get(vendorKey) : undefined);
   if (supplier) return { key: `s:${supplier.id}`, name: supplier.name, phone: supplier.phone || undefined, supplier: { id: supplier.id, name: supplier.name, phone: supplier.phone } };
   if (vendorKey.length >= 3) return { key: `v:${vendorKey}`, name: e.vendor!.trim() };
   return undefined;
+}
+
+/**
+ * Whom an expense on credit is owed to (v0.61): its lender (a person who paid for it); else (v1.110) the other supplier who paid
+ * for the shop (`owedSupplierId`, `owedName`); else (v0.50.2) the supplier it was bought from (`supplierId`), else the garage's
+ * supplier of the same name (its company words aside — `sellerKey`), else the seller's name as written. Nobody — undefined (an old
+ * credit typed with no seller).
+ */
+export function owedToOf(e: OwedExpense, idx: OwedIndex): OwedTo | undefined {
+  const lender = e.lenderId ? idx.lenders.get(e.lenderId) : undefined;
+  if (lender) return { key: `l:${lender.id}`, name: lender.name, phone: lender.phone || undefined, lender: { id: lender.id, name: lender.name, phone: lender.phone } };
+  const other = (e.method ?? 'credit') === 'credit' && (e.owedSupplierId || e.owedName) ? sellerOwed({ supplierId: e.owedSupplierId, vendor: e.owedName }, idx) : undefined;
+  // (as the seller of the base, whatever name is written: before v1.110 the payer stood there — `payerAsShop`)
+  return other ?? sellerOwed({ supplierId: e.supplierId, vendor: e.vendor }, idx);
+}
+
+/**
+ * The suppliers a list of expenses names — the shops and those who paid for them (v1.110): what `owedIndex` needs of the base (it has a
+ * thousand and more). One place: a reader that asked for the shops only named the shop as the one owed.
+ */
+export function owedSupplierIds(list: Pick<Expense, 'supplierId' | 'owedSupplierId'>[]): string[] {
+  return [...new Set(list.flatMap((e) => [e.supplierId, e.owedSupplierId]).filter((id): id is string => !!id))];
+}
+
+/**
+ * The shop an expense was bought at, when the one owed for it is another — said beside him; the same one — nothing. Told by who they are,
+ * not by their names: a supplier called another way since the purchase is still one, not «bought from … · owed to …».
+ */
+export function shopBeside(e: OwedExpense, owedTo: Pick<OwedTo, 'name' | 'supplier'> | undefined): string | undefined {
+  const shop = e.vendor?.trim();
+  if (!shop || !owedTo || !(e.lenderId || e.owedSupplierId || e.owedName || payerAsShop(e, owedTo.supplier))) return undefined;
+  return sellerKey(shop) === sellerKey(owedTo.name) || shop.toLowerCase() === owedTo.name.trim().toLowerCase() ? undefined : shop;
 }
 
 /** Whom the garage owes (v0.50.2: a seller; v0.61: a person too): one card, its credits inside. */
@@ -421,7 +463,7 @@ export interface Creditor<T> extends OwedTo {
  * `owedToOf`. A credit owed to nobody is on its own (`loose`). The one owed most first; one owed nothing any more is not
  * among them — its paid-off credits are under the ones still owed (`settled`).
  */
-export function groupCredits<T extends { expense: Pick<Expense, 'id' | 'vendor' | 'supplierId' | 'lenderId' | 'date'>; leftFils: number }>(
+export function groupCredits<T extends { expense: OwedExpense & Pick<Expense, 'id' | 'date'>; leftFils: number }>(
   list: T[],
   suppliers: SupplierLike[],
   lenders: LenderLike[] = [],

@@ -14,7 +14,7 @@ import { isMuted, isRemote } from './syncHooks';
 const FIELDS: Record<string, readonly string[]> = {
   payments: ['orderId', 'kind', 'method', 'amountFils', 'receivedAt', 'reference'],
   incomes: ['date', 'category', 'method', 'amountFils', 'orderId', 'customerId', 'note', 'voidedAt'],
-  expenses: ['date', 'categoryId', 'method', 'amountFils', 'vatFils', 'vendor', 'supplierId', 'lenderId', 'orderId', 'note', 'voidedAt'],
+  expenses: ['date', 'categoryId', 'method', 'amountFils', 'vatFils', 'vendor', 'supplierId', 'lenderId', 'owedSupplierId', 'owedName', 'orderId', 'note', 'voidedAt'],
   creditPayments: ['expenseId', 'date', 'method', 'amountFils', 'note', 'voidedAt'],
   cashMovements: ['at', 'direction', 'amountFils', 'reason', 'note'],
   cashClosings: ['date', 'expectedFils', 'actualFils', 'diffFils', 'comment'],

@@ -7,11 +7,13 @@ import { nameKey } from '../../domain/drivers';
 import { isPerson, pickKey, pickOf, type OwedPick } from '../../domain/lenders';
 import { formatPhone } from '../../domain/phone';
 import { formatAed } from '../../domain/money';
-import { owedChoices, owedOf, searchOwed, setOwedTo, updateLender } from '../../services/lenders';
-import { FormRow, PersonAvatar, RowGroup } from '../../ui/components';
+import { shortSupplier } from '../../domain/suppliers';
+import { owedChoices, owedOf, searchOwed, setOwedTo, undoOwedTo, updateLender } from '../../services/lenders';
+import { FormRow, PersonAvatar, RowGroup, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { useAction } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
+import { SupplierChips } from '../job/PartTools';
 
 /*
  * Whom the garage owes for an expense on credit (v0.61, the user: «когда делается расход в долг, важно указать, кому;
@@ -28,6 +30,39 @@ export function OwedName({ name }: { name: string }) {
       <IconUserDollar size={13} stroke={2.2} aria-hidden />
       <span className="owed-name-text">{name}</span>
     </span>
+  );
+}
+
+/**
+ * «Где купили» of an expense on credit (v1.110, the owner's note №127: «привозит один магазин, а за него платить другой человек, а мы
+ * должны этому человеку. Но приложение думает, что покупка была у этого человека, а не у магазина»): the shop, a supplier of the base —
+ * above «Кому должны», a row of its own. A seller known only by the name written (`name`) — a lit chip of it. `missing` — orange.
+ */
+export function ShopField({ value, name, onChange, make, service, missing }: { value?: string; name?: string; onChange: (id: string | undefined) => void; make?: string; service?: boolean; missing?: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <div data-owed-shop data-missing={missing || undefined}>
+      <Group gap={6} mb={6} wrap="nowrap">
+        <IconBuildingStore size={16} color={missing ? 'var(--mantine-color-orange-6)' : undefined} />
+        <Text size="sm" fw={missing ? 600 : 500} c={missing ? 'orange.7' : undefined}>
+          {t('owed.shop')}
+        </Text>
+      </Group>
+      <SupplierChips
+        value={value}
+        onChange={onChange}
+        make={make}
+        service={service}
+        label={t('owed.shop')}
+        lead={
+          name && !value ? (
+            <button type="button" className="chip chip-supplier" data-active="true" aria-pressed onClick={() => onChange(undefined)} data-shop-named={name}>
+              <span className="chip-name">{name}</span>
+            </button>
+          ) : undefined
+        }
+      />
+    </div>
   );
 }
 
@@ -83,7 +118,8 @@ export function OwedToField({
           return (
             <button key={k} type="button" className="chip chip-supplier" data-active={k === on} aria-pressed={k === on} data-owed-chip={p.name} onClick={() => onChange(p)}>
               <I size={15} stroke={2} aria-hidden />
-              <span className="chip-name">{p.name}</span>
+              {/* (a shop as its chip above says it — «New Diamond» in both rows; a person — as he is written) */}
+              <span className="chip-name">{isPerson(p) ? p.name : shortSupplier(p.name)}</span>
               {seller && k === pickKey(seller) && <span className="chip-note">{t('owed.seller')}</span>}
               {sums.has(k) && <span className="chip-note tnum">{formatAed(sums.get(k)!)}</span>}
             </button>
@@ -154,6 +190,7 @@ function OwedFindSheet({ opened, title, onClose, onPick }: { opened: boolean; ti
  * v1.61 — «Кому отдали» of a debt given back (`title`): paid to that one.
  */
 export function ExpenseOwedTo({ expenseId, title }: { expenseId: string; title?: string }) {
+  const { t } = useTranslation();
   const { run } = useAction();
   const data = useLiveQuery(async () => (await owedOf(expenseId)) ?? null, [expenseId]);
   if (!data) return null;
@@ -168,8 +205,9 @@ export function ExpenseOwedTo({ expenseId, title }: { expenseId: string; title?:
         value && pickKey(p) === pickKey(value)
           ? undefined
           : run(async () => {
-              await setOwedTo(expenseId, p);
+              const back = await setOwedTo(expenseId, p);
               haptic('light');
+              undoToast(title ? `${title}: ${p.name}` : t('owed.changed', { name: p.name }), t('common.undo'), () => void run(() => undoOwedTo(back)));
             })
       }
     />

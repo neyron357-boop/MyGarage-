@@ -247,7 +247,18 @@ fs.mkdirSync(OUT, { recursive: true });
       });
       await wait(500);
       await shot('13-buy');
-      check(await sheet().locator('[data-buy-go]').isEnabled(), '№118: any supplier chosen — it can be sent');
+      // (v1.110, №128: and then the golden rule — its price, the customer, the owner; only after them the order)
+      check(/1/.test(await sheet().locator('[data-buy-next="price"]').innerText()), '№118: any supplier chosen — the one part without a price is asked for');
+      await sheet().locator('[data-buy-next="price"]').tap();
+      await wait(600);
+      await sheet().locator('[data-buy-part][data-open] input').fill('15');
+      await wait(400);
+      await sheet().locator('[data-buy-step="client"] [data-buy-spoken]').tap();
+      await sheet().locator('[data-buy-step="client"][data-state="ok"]').waitFor({ timeout: 8000 });
+      await wait(500);
+      await sheet().locator('[data-buy-step="owner"] [data-buy-spoken]').tap();
+      await sheet().locator('[data-buy-go]').waitFor({ timeout: 8000 });
+      check(await sheet().locator('[data-buy-go]').isEnabled(), '№118: the customer and the owner said yes — it can be sent');
       await closeSheet();
     });
 

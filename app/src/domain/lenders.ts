@@ -1,4 +1,4 @@
-import { owedToOf, type OwedIndex, type OwedTo } from './debts';
+import { owedToOf, type OwedExpense, type OwedIndex, type OwedTo } from './debts';
 import { nameKey, phoneQueryDigits } from './drivers';
 import { sellerKey } from './suppliers';
 import type { Expense, Lender, Supplier } from './types';
@@ -41,7 +41,7 @@ export const isPerson = (p: OwedPick): boolean => p.kind === 'lender' || p.kind 
  * expenses on credit (`owedToOf`), and the people added and not owed yet. The chips under «Кому должны».
  */
 export function recentOwed(
-  credits: Pick<Expense, 'vendor' | 'supplierId' | 'lenderId' | 'createdAt' | 'method' | 'voidedAt'>[],
+  credits: (OwedExpense & Pick<Expense, 'createdAt' | 'method' | 'voidedAt'>)[],
   idx: OwedIndex,
   lenders: Pick<Lender, 'id' | 'name' | 'phone' | 'createdAt'>[],
   limit = 8,

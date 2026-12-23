@@ -8,7 +8,7 @@ import { SheetFor } from '../../ui/lazy';
 import { EntryDetails } from '../money/LedgerTab';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
-import { owedIndex, owedToOf } from '../../domain/debts';
+import { owedIndex, owedSupplierIds, owedToOf } from '../../domain/debts';
 import { invoiceBuyer } from '../../domain/invoice';
 import { addDays, dubaiDate, formatDate, nowIso } from '../../domain/dates';
 import { formatAed } from '../../domain/money';
@@ -175,7 +175,7 @@ export function ReportsPage() {
     const ex = data.expenses.filter((e) => e.date >= f && e.date <= tt);
     // On credit (v0.61): whom it is owed to — the person who paid for it, else the seller.
     const credit = ex.filter((e) => e.method === 'credit');
-    const [lenders, sellers] = await Promise.all([credit.length ? db.lenders.toArray() : [], db.suppliers.bulkGet([...new Set(credit.map((e) => e.supplierId).filter((id): id is string => !!id))])]);
+    const [lenders, sellers] = await Promise.all([credit.length ? db.lenders.toArray() : [], db.suppliers.bulkGet(owedSupplierIds(credit))]);
     const owed = owedIndex(sellers.filter((s) => !!s), lenders);
     await downloadBlob(
       toCsv([

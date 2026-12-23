@@ -1,6 +1,6 @@
 import { db, uid } from '../db/db';
 import { dubaiDate, nowIso } from '../domain/dates';
-import { owedIndex } from '../domain/debts';
+import { owedIndex, owedSupplierIds } from '../domain/debts';
 import { buildLedger, openingCash, type LedgerResult } from '../domain/ledger';
 import type { CashClosing, CashMovement, CreditPayment, Expense, Income, Order, PayMethod, Payment, SalaryPayment } from '../domain/types';
 import { aiTrust } from './aiTrust';
@@ -45,7 +45,7 @@ export async function loadLedgerWith(): Promise<LedgerResult & { cashStartFils: 
   // Whom the credits are owed to (v0.61): the people, and the suppliers the credits were bought from — only those (the
   // base has a thousand and more); a seller written by its name is named as written.
   const credits = expenses.filter((e) => e.method === 'credit');
-  const supplierIds = [...new Set(credits.map((e) => e.supplierId).filter((id): id is string => !!id))];
+  const supplierIds = owedSupplierIds(credits);
   // (A debt given back to a person — v1.61 — names him too: the people are read when one is paid to.)
   const people = credits.length || expenses.some((e) => e.lenderId);
   const [lenders, suppliers] = await Promise.all([people ? db.lenders.toArray() : [], db.suppliers.bulkGet(supplierIds)]);

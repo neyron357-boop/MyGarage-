@@ -343,7 +343,8 @@ export function financeWorkbook({ v, sheet }: FinanceBookInput): Uint8Array {
       cell(o.time ?? ''),
       cell(x.what, S.wrap),
       money(o.amountFils, o.type === 'credit_purchase' ? { ...S.money, color: ORANGE } : S.moneyOut),
-      cell(x.who),
+      // (bought on credit: nobody was given anything — whom it is owed to)
+      cell(o.type === 'credit_purchase' && x.who ? t('fin.doc.owedTo', { name: x.who }) : x.who),
       cell(x.supplier),
       cell(x.category),
       cell(x.method),
@@ -421,13 +422,14 @@ export function financeWorkbook({ v, sheet }: FinanceBookInput): Uint8Array {
   const creditTotalRow = creditRows.length;
   creditRows.push([], [cell(t('fin.doc.s5'), S.section)]);
   const coHead = creditRows.length + 1;
-  creditRows.push(heads([t('fin.col.date'), t('fin.col.creditor'), t('fin.col.what'), t('fin.col.taken'), t('fin.col.repaid'), t('fin.col.paidBy'), t('fin.col.order')]));
+  // v1.110 (№127): the shop beside the one owed — one brings the parts, another pays for them.
+  creditRows.push(heads([t('fin.col.date'), t('fin.col.creditor'), t('fin.col.what'), t('fin.col.taken'), t('fin.col.repaid'), t('fin.col.paidBy'), t('fin.col.order'), t('fin.col.supplier')]));
   for (const o of cr.ops) {
     const x = v.ops.get(o.key);
     const creditor = r.credit.creditors.find((c) => c.ops.includes(o))?.name ?? x?.who ?? '';
-    creditRows.push([day(o.date), cell(creditor), cell(x?.what ?? '', S.wrap), o.type === 'credit_purchase' ? money(o.amountFils, { ...S.money, color: ORANGE }) : cell(''), o.type === 'credit_repayment' ? money(o.amountFils, S.moneyOut) : cell(''), cell(o.type === 'credit_purchase' ? '' : t(`fin.holder.${o.holder}`)), cell(x?.order ?? '')]);
+    creditRows.push([day(o.date), cell(creditor), cell(x?.what ?? '', S.wrap), o.type === 'credit_purchase' ? money(o.amountFils, { ...S.money, color: ORANGE }) : cell(''), o.type === 'credit_repayment' ? money(o.amountFils, S.moneyOut) : cell(''), cell(o.type === 'credit_purchase' ? '' : t(`fin.holder.${o.holder}`)), cell(x?.order ?? ''), cell(x?.supplier ?? '')]);
   }
-  const creditSheet: XSheet = { name: name.credit, rows: creditRows, cols: [20, 14, 34, 14, 14, 14, 9], freeze: cHead, heights: { [cHead]: 30, [coHead]: 30 }, tab: 'E69138', conditional: [{ range: `D${cFirst}:D${cLast}`, rules: [{ when: 'greaterThan', value: '0', style: { color: ORANGE, bold: true } }] }] };
+  const creditSheet: XSheet = { name: name.credit, rows: creditRows, cols: [20, 14, 34, 14, 14, 14, 9, 20], freeze: cHead, heights: { [cHead]: 30, [coHead]: 30 }, tab: 'E69138', conditional: [{ range: `D${cFirst}:D${cLast}`, rules: [{ when: 'greaterThan', value: '0', style: { color: ORANGE, bold: true } }] }] };
 
   /* ---------- Reconciliation ---------- */
   const rcHead = 4;

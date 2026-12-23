@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
 import { daysBetween, dubaiDate, formatDate, monthLong } from '../../domain/dates';
-import { accountDue, billingOf, byMonths, creditMonths, creditSince, debtorLateDays, monthMoved, overdue, payDayOf, spread, type Creditor, type DebtJob, type DebtMonth, type Debtor } from '../../domain/debts';
+import { accountDue, billingOf, byMonths, creditMonths, creditSince, debtorLateDays, monthMoved, overdue, payDayOf, shopBeside, spread, type Creditor, type DebtJob, type DebtMonth, type Debtor } from '../../domain/debts';
 import { creditEntry } from '../../domain/ledger';
 import { keepTogether, NBSP } from '../../domain/nbsp';
 import { expenseNoteLine } from '../../domain/paperLines';
@@ -37,6 +37,7 @@ import { useTabSwipe } from '../../ui/tabSwipe';
 import { SimpleGrid } from '../../ui/SimpleGrid';
 import { EntryDetails } from './LedgerTab';
 import { EntrySheet, PursePicker, wayLabel, type EntryPreset } from './MoneyEntry';
+import { ExpenseSeller } from './ExpenseSeller';
 import { ExpenseOwedTo, LenderSheet } from './OwedTo';
 import { SignField, type SignFieldHandle } from './PaidSign';
 import { StatementSheet } from './Statement';
@@ -388,8 +389,8 @@ const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onC
   const [open, setOpen] = useState(false);
   const [past, setPast] = useState(false);
   const phone = c.phone;
-  // A person's credit says where it was bought (the seller is not who is owed).
-  const where = (e: CompanyDebt['expense']) => (c.lender ? e.vendor ?? '' : '');
+  // A credit says where it was bought when the seller is not who is owed (a person; v1.110 — another supplier who paid).
+  const where = (e: CompanyDebt['expense']) => shopBeside(e, c) ?? '';
   // v0.62: credits of two months or more — by month (a supplier's monthly statement); a month's row pays that month.
   const months = creditMonths(c.credits);
   // A month's row shows its credits (v1.18.3, audit Д4: it opened the payment at once); paying — «Оплатить» below.
@@ -578,7 +579,7 @@ function SupplierPaySheet({ c, months: start, opened, onClose }: { c: Creditor<C
                 <ListRow
                   key={p.key}
                   title={formatDate(d.expense.date)}
-                  subtitle={[c.lender ? d.expense.vendor ?? '' : '', expenseNoteLine(d.expense) ?? ''].filter(Boolean).join(' · ') || undefined}
+                  subtitle={[shopBeside(d.expense, c) ?? '', expenseNoteLine(d.expense) ?? ''].filter(Boolean).join(' · ') || undefined}
                   right={
                     <Text size="sm" className="tnum">
                       <Money fils={p.amountFils} size="sm" /> <span className="chip-note">{t('debt.ofTotal', { sum: formatAed(d.leftFils) })}</span>
@@ -714,7 +715,8 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
               {[formatDate(d.expense.date), expenseNoteLine(d.expense) ?? ''].filter(Boolean).join(' · ')}
             </Text>
           </Box>
-          {/* Whom it is owed to (v0.61): said here, changed with a tap. */}
+          {/* The shop (v1.110, №127) and whom it is owed to (v0.61): said here, changed with a tap. */}
+          <ExpenseSeller expenseId={expenseId} credit />
           <ExpenseOwedTo expenseId={expenseId} />
           {d.paid.length > 0 && (
             <Box>

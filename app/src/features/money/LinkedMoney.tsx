@@ -8,6 +8,7 @@ import { expenseEntry, incomeEntry, type LedgerEntry } from '../../domain/ledger
 import { formatAed } from '../../domain/money';
 import type { ExpenseMethod } from '../../domain/types';
 import { moneyOf, type Links } from '../../services/ledger';
+import { owedNames } from '../../services/lenders';
 import { proofIndex } from '../../services/proofs';
 import { List, ListRow, MediaImage } from '../../ui/components';
 import { useScreenLiveQuery } from '../../ui/hooks';
@@ -40,8 +41,8 @@ export function useOpenedEntry(shown: OpenedEntry | null): LedgerEntry | undefin
     }
     const e = await db.expenses.get(shown.id);
     if (!e || e.voidedAt) return null;
-    // Whom it is owed or paid to (a person — v0.61, v1.61): named in its sheet, as the book names him.
-    const to = e.lenderId ? (await db.lenders.get(e.lenderId))?.name : undefined;
+    // Whom it is owed or paid to, when not the seller (v0.61, v1.61, v1.110): named in its sheet, as the book names him.
+    const to = (await owedNames([e])).get(e.id);
     return { ...expenseEntry(e), ...(to ? { owedTo: to } : {}), ...ENTRY_AFTER };
   }, [shown?.source, shown?.id]);
   return opened && shown && opened.id === shown.id ? opened : undefined;

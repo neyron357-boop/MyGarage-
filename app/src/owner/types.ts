@@ -47,6 +47,8 @@ export interface FeedOp {
   way: Way;
   /** Whom it came from or went to: a customer, a seller, an employee. */
   who?: string;
+  /** Bought on credit: whom the garage owes, when it is not the shop (`who`) — another one paid for it (v1.110). */
+  owe?: string;
   /** What it was for, as the manager wrote it. */
   note?: string;
   /** The category's key (`Feed.cats`). */
@@ -109,7 +111,7 @@ export interface FeedCreditor {
   who?: string;
   f: number;
   /** What was bought and is still owed, the oldest first: the operation's key. */
-  items: { k: string; d: string; f: number; left: number; what?: string }[];
+  items: { k: string; d: string; f: number; left: number; what?: string; /** The shop, when it is not he. */ shop?: string }[];
 }
 
 export interface FeedMonth {

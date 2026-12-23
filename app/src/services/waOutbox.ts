@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
+import type { BuyPay } from '../domain/buyOk';
 import type { PartAsk } from '../domain/types';
+import type { OwnerBuyNote } from './buyOk';
 import type { TodaySend } from './todayBatch';
 import { SyncError } from './sync/api';
 import { askToSend } from './waConfirm';
@@ -51,9 +53,14 @@ export interface OutItem {
   /** A supplier's request (audit 27/11): kept on its job once it really went (`keepSentAsks`), never sent to the server. */
   ask?: { orderId: string; ask: PartAsk };
   /** An order to a supplier (audit 27/11): its lines «заказано» once it really went (`keepSentBuys`), never sent to the server. */
-  buy?: { orderId: string; supplierId: string; lines: { itemId: string; costFils?: number }[]; expectedAt?: string };
+  buy?: { orderId: string; supplierId: string; lines: { itemId: string; costFils?: number; again?: true }[]; expectedAt?: string; pay?: BuyPay };
   /** v1.18.7 (Е10): an expense to the boss — `Expense.toBoss` once it went, never sent to the server. */
   boss?: { expenseId: string; orderId?: string };
+  /**
+   * v1.110 (№128): the owner is asked to confirm a purchase and its payment — `buy_asked` in the job's journal once it went
+   * (`keepSentOwnerAsks`), never sent to the server.
+   */
+  ownerBuy?: OwnerBuyNote;
   /** A customer's message of «Сегодня» (audit 27/11): the thing leaves the list once it really went (`keepSentToday`), never sent to the server. */
   today?: TodaySend;
   chat?: string;
@@ -115,7 +122,7 @@ export async function queueWa(raw: OutItem[], { confirmed = false, auto = false 
     askToSend(raw, { auto });
     return raw.map((it) => ({ key: it.key, state: 'confirm' as const }));
   }
-  const items = raw.map(({ note: _note, ask: _ask, buy: _buy, today: _today, boss: _boss, ...item }) => item);
+  const items = raw.map(({ note: _note, ask: _ask, buy: _buy, today: _today, boss: _boss, ownerBuy: _ownerBuy, ...item }) => item);
   try {
     const out: OutboxFace[] = [];
     // A few at a time: a request's sheets of diagrams make each item large.
@@ -159,10 +166,12 @@ export async function flushWaOutbox(): Promise<number> {
   }
 }
 export const pendingWaCount = (): number => readPending().length;
+/** Kept here, not handed to the server yet: it does not know this key. */
+export const isPendingWa = (key: string): boolean => readPending().some((x) => x.key === key);
 
 /** Where these items stand (sent, waiting, failed) — kept in the WhatsApp store too. */
-export async function outboxStatus(keys?: string[]): Promise<{ items: OutboxFace[]; queued: number; failed: number; sent: number }> {
-  const r = await waCall<{ items: OutboxFace[]; queued: number; failed: number; sent: number }>('outbox', { query: keys?.length ? { keys: keys.join(',') } : undefined, timeout: 20_000 });
+export async function outboxStatus(keys?: string[], timeout = 20_000): Promise<{ items: OutboxFace[]; queued: number; failed: number; sent: number }> {
+  const r = await waCall<{ items: OutboxFace[]; queued: number; failed: number; sent: number }>('outbox', { query: keys?.length ? { keys: keys.join(',') } : undefined, timeout });
   keepOutbox(r.items ?? []);
   return r;
 }

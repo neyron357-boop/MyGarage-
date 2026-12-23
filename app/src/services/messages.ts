@@ -10,7 +10,7 @@ import { builtIn } from '../domain/vin';
 import { signed, type SignFrom } from '../domain/signature';
 import { tFor } from '../i18n';
 import { detailCaps, tidyDetail } from '../domain/lineDetail';
-import { shownQuote } from '../domain/wholeQuote';
+import { shownQuote, isFirstQuote } from '../domain/wholeQuote';
 
 export function whatsappUrl(phone: string, text: string): string {
   // A number kept as typed (a supplier added before v0.24: «050 123 4567») opens the same chat as its E.164.
@@ -356,7 +356,7 @@ export function versionMessage(ctx: MsgContext, v: EstimateVersion): string {
   const lines: string[] = [];
   const b = base(ctx, lang);
   const q = shownQuote(v);
-  if (v.number === 1) lines.push(tidy(t('msg.estimateHeader', { ...b, version: v.number })));
+  if (isFirstQuote(v)) lines.push(tidy(t('msg.estimateHeader', { ...b, version: v.number })));
   else if (v.whole) lines.push(tidy(t('msg.updatedHeader', { ...b, version: v.number })));
   else lines.push(tidy(t('msg.supplementHeader', { ...b, version: v.number, reason: v.reason ?? '' })));
   for (const block of ['A', 'B', 'C'] as const) {

@@ -302,11 +302,14 @@ function moveRow(x: DayEntry, d: DayData, k: Words, album: Album, opts: { cash?:
     if (note) sub.push(note);
   } else {
     // Whose: the employee or the seller, the one owed; then the job, its car and customer.
-    const to = e.owedTo ? k.w('owedTo', { name: e.owedTo }) : (e.vendor ?? '');
+    // v1.110 (№127): bought on credit — the shop in the title; the one owed, when it is not the shop, under it.
+    const credit = e.source === 'expense' && e.purse === 'credit';
+    const owed = credit && e.owedTo && (!e.vendor || e.shop) ? k.w('oweTo', { name: e.owedTo }) : '';
+    const to = credit ? (e.shop ?? (e.vendor ? (e.owedTo ?? e.vendor) : '')) : e.owedTo ? k.w('owedTo', { name: e.owedTo }) : (e.vendor ?? '');
     if (to) title = `${title} · ${to}`;
     const who = k.jobWho(e.orderId, e.vehicleId, e.customerId);
     if (who) sub.push(who);
-    const said = [positions(e), e.source === 'expense' ? e.expenseNote : noteBesides(e)].filter((s): s is string => !!s && s !== e.vendor);
+    const said = [owed, positions(e), e.source === 'expense' ? e.expenseNote : noteBesides(e)].filter((s): s is string => !!s && s !== e.vendor);
     if (said.length) sub.push(said.join(' · '));
     // v1.93: bought on credit today and paid off today — both said on its line: taken, paid today, left.
     if (x.credit && x.credit.paidTodayFils > 0) sub.push(k.w('creditToday', { taken: money(e.amountFils), paid: money(x.credit.paidTodayFils), left: money(x.credit.leftFils) }));
@@ -512,8 +515,8 @@ function msgWhat(x: DayEntry, d: DayData, k: Words): string {
   const job = [o ? `№${o.number}` : '', k.car(v)].filter(Boolean).join(' ');
   if (e.source === 'payment') return [job || k.label(e), k.person(d.customers.get(e.customerId ?? o?.customerId ?? ''))].filter(Boolean).join(' · ');
   if (e.source === 'income' && e.category === 'debt') return [k.label(e), k.person(d.customers.get(e.customerId ?? ''))].filter(Boolean).join(' · ');
-  const to = e.owedTo ?? e.vendor ?? '';
-  return [k.label(e), to, job].filter(Boolean).join(' · ');
+  // (money that moved — whom it was given to; a purchase on credit is not in these lists)
+  return [k.label(e), e.owedTo ?? e.vendor ?? '', job].filter(Boolean).join(' · ');
 }
 
 /** Something the manager fixes before he sends the day (v1.97): the owner's file says what there is, not what is missing. */

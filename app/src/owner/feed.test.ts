@@ -15,6 +15,7 @@ import { addCashMovement, addExpense, addPayment, cashState, closeCashDay, paySa
 import { bundleAmountDue, changeStage, checkIn, loadOrderBundle } from '../services/orders';
 import { ensureSeed } from '../services/seed';
 import { isPaperSlot, OWNER_TABLES, ownerFeed, type OwnerRecords } from './feed';
+import { pick } from './sums';
 import type { Feed, FeedOp } from './types';
 
 /*
@@ -114,6 +115,22 @@ async function aDay() {
 }
 
 describe('the owner’s feed (v1.109)', () => {
+  it('v1.110 (note №127): bought at one shop, paid by another — «Bought from» is the shop, the payer is whom the garage owes', async () => {
+    at('09:00');
+    for (const [id, name] of [['shop', 'AL NOOR AUTO'], ['payer', 'AHMAD']]) await db.suppliers.add({ id, name, createdAt: '2026-01-01T00:00:00.000Z' });
+    const e = await addExpense({ date: DAY, categoryId: await cat('parts'), amountFils: 30_000, vatFils: 0, method: 'credit', vendor: 'AL NOOR AUTO', supplierId: 'shop', note: 'BRAKE PADS', owedTo: { kind: 'supplier', id: 'payer', name: 'AHMAD' } });
+    const own = await addExpense({ date: DAY, categoryId: await cat('parts'), amountFils: 7_000, vatFils: 0, method: 'credit', vendor: 'AL NOOR AUTO', supplierId: 'shop', note: 'OIL FILTER' });
+    const f = await feedNow();
+    const buy = one(f, (o) => o.k === `expense:${e.id}`);
+    expect(buy).toMatchObject({ kind: 'credit_buy', left: 30_000, note: 'BRAKE PADS' });
+    expect([buy.who, buy.owe]).toEqual(['Al Noor Auto', 'Ahmad']);
+    const same = one(f, (o) => o.k === `expense:${own.id}`);
+    expect([same.who, same.owe]).toEqual(['Al Noor Auto', undefined]);
+    expect(f.head.debts.weOwe.list.map((c) => [c.who, c.f, c.items[0].shop])).toEqual([['Ahmad', 30_000, 'Al Noor Auto'], ['Al Noor Auto', 7_000, undefined]]);
+    // Everything with him: what he paid for is found under his name, and under the shop's.
+    expect(pick(all(f), { who: 'Ahmad' }).map((o) => o.k)).toEqual([buy.k]);
+    expect(pick(all(f), { who: 'Al Noor Auto' })).toHaveLength(2);
+  });
   it('every operation of the day, each said for what it is', async () => {
     const { a, gave, paid, parts, dueA, credit } = await aDay();
     const f = await feedNow();
