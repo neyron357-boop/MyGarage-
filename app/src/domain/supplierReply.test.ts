@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { partsRequestText } from '../services/messages';
 import { supplierOrderText } from './supplierOrder';
-import { isTyre, kindOnly, netUnit, numbersSaid, parseReply, saysPrice, type AskLine, type ParsedReply } from './supplierReply';
+import { isTyre, kindOnly, netUnit, numbersSaid, ownLines, parseReply, saysPrice, type AskLine, type ParsedReply, plainAnswer } from './supplierReply';
 
 /*
  * The suppliers' answers in the formats the garage's own suppliers use (read in its WhatsApp, v0.79) — every car,
@@ -361,8 +361,13 @@ describe('v1.110 (the calm-decisions audit, A20): times, years, our own order, r
       expect(r.unmatched).toEqual([]);
     }
     expect(saysPrice(text)).toBe(false);
-    expect(short(parseReply(text.replace('180.00 AED', '180.00 AED   195'), two))).toEqual({ 0: ['aftermarket? 195 unsaid'] });
-    expect(short(parseReply(text.replace('1,250.00 AED', '1,250.00 AED NA'), two))).toEqual({ 1: ['NA'] });
+    expect(short(parseReply(text.replace('180.00 AED + VAT', '180.00 AED + VAT   195'), two))).toEqual({ 0: ['aftermarket? 195 unsaid'] });
+    expect(short(parseReply(text.replace('1,250.00 AED + VAT each', '1,250.00 AED + VAT each NA'), two))).toEqual({ 1: ['NA'] });
+    // v1.113: our price changed in our own line — his answer; the lines he left as they were — ours
+    const mine = ownLines([text]);
+    expect(parseReply(text, two, { mine }).lines).toEqual([]);
+    expect(short(parseReply(text.replace('180.00 AED', '195.00 AED'), two, { mine }))).toEqual({ 0: ['aftermarket? 195 net'] });
+    expect(short(parseReply(text.replace('1,250.00 AED', '1,300 AED'), two, { mine }))[1]?.[0]).toMatch(/1300 net/);
   });
 
   it('«only left» — that side is there; «nothing left» — not available', () => {
@@ -503,5 +508,17 @@ describe('a real price beside a time, a year, a size (the review of v1.110)', ()
 
   it('two tyres, each with its year and price', () => {
     expect(short(parseReply('2025 bridgestone 245 2024 bridgestone 215', ask(['TYRE 205/55R16', 4])))).toEqual({ 0: ['aftermarket 245 unsaid [BRIDGESTONE] «2025»', 'aftermarket 215 unsaid [BRIDGESTONE] «2024»'] });
+  });
+});
+
+describe('v1.113: an answer to «is your price still the same?», wholly understood or not', () => {
+  const two = ['WATER PUMP', 'THERMOSTAT'];
+  it('plain', () => {
+    for (const w of ['235', '235+vat', '235 aed', 'AED 235', 'now 235', 'sorry bro now 235', 'increased 235', '235 org', 'org 235', '235 org 90 dup', 'original 235\ncopy 130', '1,250', 'not available', 'sorry not available', 'no stock now', 'NOT AVL', 'out of stock', 'finished', '65 each', 'last price 235', 'original not available', 'copy no stock']) expect(plainAnswer(w, ['WATER PUMP']), w).toBe(true);
+    for (const w of ['1. 235\n2. 65', 'pump 235\nthermostat 65', '1. 220\n2. not available', 'thermostat not available', 'not available', '1- 235\n2- 65']) expect(plainAnswer(w, two), w).toBe(true);
+  });
+  it('not plain', () => {
+    for (const w of ['235 copy 130', '235/130', '20 more', '120 total', '120 for 2', '235 tomorrow', 'come 235', 'no have copy', 'dont have copy', 'not available original', 'not finished', 'available after 45', 'i think 235 or 240', 'original not available, copy 130']) expect(plainAnswer(w, ['WATER PUMP']), w).toBe(false);
+    for (const w of ['only pump', 'have only pump', 'one not available', 'some not available', 'all not available except pump', 'pump same\nother not available', '1 same\n2 not available', 'pump no have, thermostat same', 'pump 235 thermostat 65', 'pump 220\nnot available', 'org 235\ncopy 130', 'left not available', 'rear finished']) expect(plainAnswer(w, two), w).toBe(false);
   });
 });

@@ -182,7 +182,7 @@ describe('«Заказать» — an order to a supplier', () => {
     expect(mine).toHaveLength(1);
     const text = mine[0].item.parts[0].text ?? '';
     expect(text).toContain('1. FRONT BRAKE PADS — 150.00 AED');
-    expect(text).toContain('2. CABIN FILTER × 2 — 20.00 AED\n');
+    expect(text).toContain('2. CABIN FILTER × 2 — 20.00 AED + VAT each\n');
     // (what the customer pays is never said to a supplier)
     expect(text).not.toMatch(/300|315|60\.00|63\.00/);
     await sendAsked(mine);

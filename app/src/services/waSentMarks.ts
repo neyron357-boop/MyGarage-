@@ -13,7 +13,7 @@ import { onOutboxFaces, type OutboxFace } from './whatsapp';
  */
 
 export interface HeldMark {
-  item: Pick<OutItem, 'key' | 'note' | 'ask' | 'buy' | 'today' | 'boss' | 'ownerBuy' | 'title' | 'chat' | 'phone' | 'parts' | 'after'>;
+  item: Pick<OutItem, 'key' | 'note' | 'ask' | 'buy' | 'today' | 'boss' | 'ownerBuy' | 'still' | 'title' | 'chat' | 'phone' | 'parts' | 'after'>;
   at: number;
   /** The server could not send it: why. */
   failed?: string;
@@ -43,7 +43,7 @@ function keep() {
 }
 
 // (A supplier's request is kept at hand-over — its failure read by `askedOnJob`, the queue's steps need it at once.)
-const means = (it: OutItem) => !!(it.note || it.buy || it.today || it.boss || it.ownerBuy);
+const means = (it: OutItem) => !!(it.note || it.buy || it.today || it.boss || it.ownerBuy || it.still);
 
 /** What writes the marks of a message gone (services/waAuto.ts gives it — no import cycle). */
 export function setMarkWriter(w: Writer) {
@@ -56,7 +56,7 @@ export async function holdMarks(items: OutItem[], states: { key: string; state: 
   if (!keep1.length) return;
   const at = Date.now();
   const byKey = new Set(keep1.map((i) => i.key));
-  list = [...list.filter((m) => !byKey.has(m.item.key)), ...keep1.map((i) => ({ item: { key: i.key, note: i.note, ask: i.ask, buy: i.buy, today: i.today, boss: i.boss, ownerBuy: i.ownerBuy, title: i.title, chat: i.chat, phone: i.phone, ...(i.after ? { after: i.after } : {}), parts: i.parts.filter((p) => p.text || p.caption).map((p) => ({ text: p.text, caption: p.caption })) }, at }))];
+  list = [...list.filter((m) => !byKey.has(m.item.key)), ...keep1.map((i) => ({ item: { key: i.key, note: i.note, ask: i.ask, buy: i.buy, today: i.today, boss: i.boss, ownerBuy: i.ownerBuy, still: i.still, title: i.title, chat: i.chat, phone: i.phone, ...(i.after ? { after: i.after } : {}), parts: i.parts.filter((p) => p.text || p.caption).map((p) => ({ text: p.text, caption: p.caption })) }, at }))];
   keep();
   await settleMarks(states.map((s) => ({ key: s.key, state: s.state as OutboxFace['state'] })));
 }
@@ -117,7 +117,7 @@ export function useHeldMarks(): readonly HeldMark[] {
 
 /** The messages of a job (or of «Сегодня» — no job) that did not go: shown in red with why. */
 export function notGone(orderId?: string): HeldMark[] {
-  return list.filter((m) => m.failed && (!orderId || [m.item.note?.orderId, m.item.ask?.orderId, m.item.buy?.orderId, m.item.boss?.orderId, m.item.ownerBuy?.orderId, m.item.today && 'orderId' in m.item.today ? (m.item.today as { orderId?: string }).orderId : undefined].includes(orderId)));
+  return list.filter((m) => m.failed && (!orderId || [m.item.note?.orderId, m.item.ask?.orderId, m.item.buy?.orderId, m.item.boss?.orderId, m.item.ownerBuy?.orderId, m.item.still?.orderId, m.item.today && 'orderId' in m.item.today ? (m.item.today as { orderId?: string }).orderId : undefined].includes(orderId)));
 }
 export function useNotGone(orderId?: string): HeldMark[] {
   useSyncExternalStore(

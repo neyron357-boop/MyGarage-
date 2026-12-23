@@ -19,6 +19,7 @@ import { bundleAmountDue, loadOrderBundle } from './orders';
 import { getSettings, saveSettings } from './settings';
 import { buyStands, keepSentOwnerAsks } from './buyOk';
 import { keepSentBuys } from './supplierOrder';
+import { keepSentStills } from './shopAnswers';
 import { keepSentToday } from './todayBatch';
 import { keepSentAsks } from './waAsk';
 import { askToSend, forgetAsks, waAsks, type WaAsk } from './waConfirm';
@@ -145,7 +146,7 @@ export async function retrySend(key: string): Promise<void> {
   try {
     await retryOutbox(key);
   } catch (e) {
-    if (!m || !(m.item.buy || m.item.ownerBuy) || !(e instanceof SyncError && e.status === 404)) throw e;
+    if (!m || !(m.item.buy || m.item.ownerBuy || m.item.still) || !(e instanceof SyncError && e.status === 404)) throw e;
     const item: OutItem = { ...m.item, parts: m.item.parts ?? [] };
     await holdMarks([item], await queueWa([item], { confirmed: true }));
   }
@@ -179,6 +180,7 @@ export async function writeSentMarks(items: OutItem[]): Promise<void> {
   await rememberSent(items);
   await keepSentBuys(items);
   await keepSentOwnerAsks(items);
+  await keepSentStills(items);
   await keepSentToday(items);
 }
 setMarkWriter(writeSentMarks);

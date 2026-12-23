@@ -1,7 +1,8 @@
 import { db } from '../db/db';
+import { buySum } from '../domain/buyOk';
 import { itemTitle } from '../domain/items';
 import { garageSigner } from '../domain/signature';
-import { orderKind, supplierOrderText, toBuy, type Collect, type OrderLine } from '../domain/supplierOrder';
+import { orderKind, sellsNoVat, supplierOrderText, toBuy, type Collect, type OrderLine } from '../domain/supplierOrder';
 import type { Order, OrderItem, PartAsk, PartOffer, Supplier } from '../domain/types';
 import { waDigits } from '../domain/whatsapp';
 import type { BuyPay } from '../domain/buyOk';
@@ -48,7 +49,7 @@ export interface BuyNote {
  * WhatsApp», or another branch's mobile, while the lines were already «заказано»): the number it answered this job from (the
  * price taken came from there), else its working WhatsApp (v1.08, `resolveSupplierWa`); none working — not sent, named.
  */
-async function orderNumber(order: Order, supplier: Supplier, msgs: Set<string>): Promise<string> {
+export async function orderNumber(order: Order, supplier: Supplier, msgs: Set<string>): Promise<string> {
   const asks = (order.asks ?? []).filter((a) => a.supplierId === supplier.id && waDigits(a.phone));
   const last = (a: PartAsk) => a.replies?.[a.replies.length - 1]?.at ?? a.at;
   const newest = (list: PartAsk[]) => [...list].sort((a, b) => last(b).localeCompare(last(a)))[0];
@@ -93,8 +94,8 @@ export async function orderedByHand(order: OrderByHand): Promise<{ undo: () => P
       for (const i of was) {
         const now = await db.items.get(i.id);
         // (changed since — received, another shop's: left as it is)
-        if (!now || now.procurementStatus !== 'ordered' || now.supplierId !== supplierId || i.procurementStatus === 'ordered') continue;
-        await db.items.update(i.id, { procurementStatus: i.procurementStatus, supplierId: i.supplierId, costPriceFils: i.costPriceFils, expectedAt: i.expectedAt, orderedAt: i.orderedAt });
+        if (!now || now.procurementStatus !== 'ordered' || now.supplierId !== supplierId || (i.procurementStatus === 'ordered' && !lines.find((l) => l.itemId === i.id)?.again)) continue;
+        await db.items.update(i.id, { procurementStatus: i.procurementStatus, supplierId: i.supplierId, costPriceFils: i.costPriceFils, expectedAt: i.expectedAt, orderedAt: i.orderedAt, purchaseVatFils: i.purchaseVatFils, shopSaid: i.shopSaid, returnBy: i.returnBy, noReturn: i.noReturn });
       }
     },
   };
@@ -124,10 +125,11 @@ async function makeOrder(orderId: string, supplierId: string, picks: BuyPick[], 
   const lines: OrderLine[] = items.map((i) => {
     const o = offerOf(i);
     // v1.98 (note #88): the kind as the line's description says it, else as the supplier said it — never the app's guess
-    return { name: itemTitle(i, 'en'), qty: i.qty, kind: orderKind(i, o), brand: o?.brand ?? (i.brand?.trim() || undefined), costFils: costOf(i) };
+    return { name: itemTitle(i, 'en'), qty: i.qty, kind: orderKind(i, o), brand: o?.brand ?? (i.brand?.trim() || undefined), costFils: costOf(i), noVat: sellsNoVat(i, supplierId) };
   });
   const title = [vehicle?.make, vehicle?.model, vehicle?.year].filter(Boolean).join(' ');
-  const text = supplierOrderText({ title, vin: vehicle?.vin }, lines, collect, garageSigner(await getSettings()));
+  // v1.113: the job's number, and the total as it is asked for at the door — with VAT, a shop without VAT as it sells
+  const text = supplierOrderText({ title, vin: vehicle?.vin, number: order.number }, lines, collect, garageSigner(await getSettings()), buySum(items.map((i) => ({ item: i, costFils: costOf(i), supplierId }))));
   const buy: BuyNote = { orderId, supplierId, lines: items.map((i) => ({ itemId: i.id, costFils: costOf(i), ...(toBuy(i) ? {} : { again: true as const }) })), expectedAt: collect.expectedAt, pay };
   const item: OutItem = { key: buyKey(orderId, supplierId, items.map((i) => i.id)), phone, title: `#${order.number} · ${supplier.name}`, parts: [{ text }], buy };
   const [r] = await queueWa([item]);
@@ -136,6 +138,8 @@ async function makeOrder(orderId: string, supplierId: string, picks: BuyPick[], 
   // takes its place. (Its other parts are still to buy, with the owner's word; kept, it bought these twice.)
   const older = (x: Pick<OutItem, 'key' | 'buy'>) => x.key !== item.key && x.buy?.orderId === orderId && x.buy.lines.some((l) => items.some((i) => i.id === l.itemId));
   forgetAsks(waAsks().filter((a) => older(a.item)).map((a) => a.id));
+  // (v1.113: and a question about the old price of these parts, prepared and not sent — they are being ordered)
+  forgetAsks(waAsks().filter((a) => a.item.still?.orderId === orderId && a.item.still.itemIds.some((id) => items.some((i) => i.id === id))).map((a) => a.id));
   const failed = heldMarks().filter((m) => m.failed && older(m.item)).map((m) => m.item.key);
   for (const k of failed) forgetMark(k);
   if (failed.length) void takeBackWa(failed);
@@ -151,9 +155,11 @@ export async function keepSentBuys(items: OutItem[]): Promise<void> {
     if (!b) continue;
     for (const l of b.lines) {
       const now = await db.items.get(l.itemId);
-      // Bought or here already (another device, by hand): left as it is.
-      if (!now || now.kind !== 'part' || (now.procurementStatus && now.procurementStatus !== 'needed')) continue;
-      await setProcurement(l.itemId, { status: 'ordered', supplierId: b.supplierId, ...(l.costFils ? { costPriceFils: l.costFils } : {}), ...(b.expectedAt ? { expectedAt: b.expectedAt } : {}) });
+      // Bought or here already (another device, by hand): left as it is — v1.113: unless it was ordered again on purpose (it never came):
+      // of this shop, from now.
+      const again = !!l.again && (now?.procurementStatus === 'ordered' || now?.procurementStatus === 'in_transit');
+      if (!now || now.kind !== 'part' || (now.procurementStatus && now.procurementStatus !== 'needed' && !again)) continue;
+      await setProcurement(l.itemId, { status: 'ordered', again, supplierId: b.supplierId, ...(l.costFils ? { costPriceFils: l.costFils } : {}), ...(b.expectedAt ? { expectedAt: b.expectedAt } : {}) });
     }
   }
 }

@@ -2,6 +2,7 @@ import { dubaiTime, formatDateTime } from './dates';
 import { isAwaitingClient, itemCostPaid, keptBuyVat } from './items';
 import type { Consent } from './jobStatus';
 import { formatAed } from './money';
+import { sellsNoVat } from './supplierOrder';
 import type { DecisionVia, EstimateVersion, ItemDecision, Lang, OrderEvent, OrderItem } from './types';
 
 /*
@@ -197,15 +198,18 @@ export function clientStep(i: { items: OrderItem[]; consent: Consent; decisions:
 
 /* ---------- The money ---------- */
 
-/** What these parts cost: without VAT, the VAT, together — each as the job counts a purchase (`itemCostPaid`). */
-export function buySum(list: { item: OrderItem; costFils?: number }[]): { net: number; vat: number; sum: number } {
+/**
+ * What these parts cost: without VAT, the VAT, together — each as the job counts a purchase (`itemCostPaid`). v1.113: a part sold to the
+ * customer without VAT is still bought with it; «без VAT» of the line's own supplier is not another shop's (`supplierId`).
+ */
+export function buySum(list: { item: OrderItem; costFils?: number; supplierId?: string }[]): { net: number; vat: number; sum: number } {
   let net = 0;
   let sum = 0;
-  for (const { item: i, costFils } of list) {
+  for (const { item: i, costFils, supplierId } of list) {
     if (!costFils) continue;
-    const line = { kind: 'part' as const, costPriceFils: costFils, qty: i.qty, vatRateBp: i.vatRateBp };
+    const line = { kind: 'part' as const, costPriceFils: costFils, qty: i.qty, vatRateBp: i.vatRateBp || 500 };
     net += itemCostPaid({ ...line, purchaseVatFils: 0 });
-    sum += itemCostPaid({ ...line, purchaseVatFils: keptBuyVat(i, costFils, i.qty) });
+    sum += itemCostPaid({ ...line, purchaseVatFils: i.purchaseVatFils === 0 && !sellsNoVat(i, supplierId) ? undefined : keptBuyVat(i, costFils, i.qty) });
   }
   return { net, vat: sum - net, sum };
 }

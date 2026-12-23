@@ -7,6 +7,7 @@ import { db } from '../../db/db';
 import { daysBetween, dubaiDate, formatDate, shiftDay } from '../../domain/dates';
 import { itemCostPaid } from '../../domain/items';
 import { formatAed } from '../../domain/money';
+import { shortSupplier } from '../../domain/suppliers';
 import type { OrderItem, PayMethod } from '../../domain/types';
 import { updateItem } from '../../services/estimate';
 import { syncStage } from '../../services/flow';
@@ -41,6 +42,8 @@ export function ReturnTerms({ item, withProof = true }: { item: OrderItem; withP
       <div className="group-title">
         {t('parts.returnTitle')}
         {item.returnBy && !item.noReturn ? ` · ${t('parts.returnUntil', { date: formatDate(item.returnBy).slice(0, 5) })}` : ''}
+        {/* v1.113: the shop's own answer to the order, put by itself */}
+        {item.shopSaid?.back?.who && !item.shopSaid.back.hand && (item.returnBy || item.noReturn) ? <span data-return-said>{` · ${t('parts.returnSaid', { who: shortSupplier(item.shopSaid.back.who) })}`}</span> : null}
       </div>
       <div className="chip-row wrap" aria-label={t('parts.returnTitle')}>
         <button type="button" className="chip" data-active={!!item.noReturn} onClick={() => void set(item.noReturn ? undefined : 'none')}>

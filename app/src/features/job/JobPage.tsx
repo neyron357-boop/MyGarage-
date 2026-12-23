@@ -134,6 +134,7 @@ import { useSortable } from '../../ui/sortable';
 import { useAction, useLang, useOrderBundle, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { labourByWords, labourHowText } from './LabourHow';
 import { useCalmQuery } from '../../ui/calmQuery';
+import { comingOf } from '../../domain/shopTalk';
 import { shortSupplier } from '../../domain/suppliers';
 import { historyOffersFor, priceFromHistory, undoHistoryPrices, type HistoryOffer } from '../../services/priceBook';
 import { putOnStock, removeStockPart, retakeStock, returnToStock, stockForJob, stockNo, takeFromStock, undoStockNo, undoTakeFromStock } from '../../services/stock';
@@ -1469,6 +1470,7 @@ export function JobPage() {
     return b.items.some((i) => toBuy(i) && going.has(i.id)) ? { state: 'going' as const, at: undefined } : undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [b, held]);
+  const coming = useMemo(() => comingOf(b?.items ?? [], nowIso()), [b]);
   const shelfByLine = useMemo(() => {
     const m = new Map<string, PlannedUse[]>();
     for (const u of shelfJs?.plan ?? []) m.set(u.lineId, [...(m.get(u.lineId) ?? []), u]);
@@ -2897,6 +2899,17 @@ export function JobPage() {
                 chevron
               />
             )}
+            {/* v1.113 (the calm-decisions audit, Н9): when the parts come, in the shop's own words to the order — until that time. */}
+            {onChosen &&
+              editable &&
+              coming.map((c) => (
+                <ListRow
+                  key={`${c.who}${c.at}`}
+                  left={stateLeft(<IconTruckDelivery size={20} stroke={1.9} color="var(--app-label-2)" aria-hidden />)}
+                  title={t('buy.coming', { who: shortSupplier(c.who), at: whenShort(c.at, nowIso()).replace(' ', NBSP) })}
+                  subtitle={<span data-coming>{c.items.map((i) => itemTitle(i, 'en')).join(', ')}</span>}
+                />
+              ))}
           </List>
         )}
         {/* v1.106 (the owner's note №105): what the rules and the garage's AI found in the lines — under them, each with what to do. */}
@@ -3410,7 +3423,7 @@ export function JobPage() {
         )}
       </LazySheet>
       <SheetFor value={pay}>{(kind, o) => <PaymentModal b={b} opened={o} onClose={() => setPay(null)} kind={kind} />}</SheetFor>
-      <LazySheet opened={discountOpen}>{(o) => <DiscountSheet b={b} opened={o} onClose={() => setDiscountOpen(false)} />}</LazySheet>
+      <LazySheet opened={discountOpen}>{(o) => <DiscountSheet b={b} profit={profit} opened={o} onClose={() => setDiscountOpen(false)} />}</LazySheet>
       <LazySheet opened={customerOpen} keyboard>{(o) => <CustomerModal opened={o} onClose={() => setCustomerOpen(false)} customer={c} orderId={oid} />}</LazySheet>
       <SendDialog customer={c} request={sv.send} onClose={() => sv.setSend(null)} onSent={() => void syncStage(oid)} />
       <SendDialog customer={c} request={send} onClose={() => setSend(null)} />

@@ -144,7 +144,7 @@ export function ownerAskWords(i: {
       plate: i.vehicle ? formatPlate(i.vehicle.plate, lang) : '',
       number: i.order.number,
       shops: [...shops.values()],
-      ...buySum(i.rows.map((r) => ({ item: r.item, costFils: r.costFils }))),
+      ...buySum(i.rows.map((r) => ({ item: r.item, costFils: r.costFils, supplierId: r.supplier?.id }))),
       client: i.client,
       company: i.customer?.type === 'company',
       pay: i.pay,
@@ -172,7 +172,7 @@ export function askOwner(orderId: string, asks: BuyAsk[], pay: BuyPay, opts: { t
     const client = needClient(f);
     const lines = dealLines(f.items, asks);
     const [settings, cash] = await Promise.all([getSettings(), cashState()]);
-    const { sum } = buySum(f.items.map((item, k) => ({ item, costFils: lines[k].costFils })));
+    const { sum } = buySum(f.items.map((item, k) => ({ item, costFils: lines[k].costFils, supplierId: lines[k].supplierId })));
     if (pay === 'cash' && cashShort(sum, cash.expected) > 0) throw new AppError('buyOk.err.cash');
     const suppliers = new Map((await db.suppliers.bulkGet([...new Set(lines.map((l) => l.supplierId).filter((x): x is string => !!x))])).flatMap((s) => (s ? [[s.id, s] as const] : [])));
     const by = new Map(asks.map((a) => [a.itemId, a]));
@@ -401,7 +401,7 @@ export function confirmByOwner(orderId: string, how: { by: YesBy; files?: Blob[]
     if (was.state === 'ok' && (how.by === 'spoken' || was.by === 'shot')) return undoOf(was.okIds[was.okIds.length - 1]);
     if (how.by === 'shot' && !how.files?.length) throw new AppError('buyOk.err.noShot');
     const cash = await cashState();
-    const { sum } = buySum(f.items.map((item, k) => ({ item, costFils: lines[k].costFils })));
+    const { sum } = buySum(f.items.map((item, k) => ({ item, costFils: lines[k].costFils, supplierId: lines[k].supplierId })));
     if (pay === 'cash' && cashShort(sum, cash.expected) > 0) throw new AppError('buyOk.err.cash');
     const mediaIds = how.by === 'shot' ? await keepShots(orderId, 'buyOwnerOk', how.files ?? []) : [];
     const id = uid();

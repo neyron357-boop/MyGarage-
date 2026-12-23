@@ -153,6 +153,12 @@ function offLines(text: string, names: string[]): string[] {
   return partWordsIn(text).filter((w) => !on(w));
 }
 
+/** v1.113: words of another part than these — «fuel pump» beside a WATER PUMP is not it, though both are pumps. */
+export function strayWords(text: string, names: string[]): string[] {
+  const on = near(names.flatMap((n) => wordsOf(n)));
+  return wordsOf(text).filter((w) => (PART_WORDS.has(w) || GENERIC.has(w)) && !on(w)).concat(offLines(text, names));
+}
+
 /** The car a message names without its VIN: its model (four letters or more), or its make and its model. */
 function namesCar(text: string, job: ThreadJob): boolean {
   const w = new Set(wordsOf(text));

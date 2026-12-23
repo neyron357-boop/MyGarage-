@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import type { BuyPay } from '../domain/buyOk';
 import type { PartAsk } from '../domain/types';
 import type { OwnerBuyNote } from './buyOk';
+import type { StillNote } from './shopAnswers';
 import type { TodaySend } from './todayBatch';
 import { SyncError } from './sync/api';
 import { askToSend } from './waConfirm';
@@ -61,6 +62,8 @@ export interface OutItem {
    * (`keepSentOwnerAsks`), never sent to the server.
    */
   ownerBuy?: OwnerBuyNote;
+  /** v1.113: an old price asked again of a shop — `shop_asked` in the job's journal once it went (`keepSentStills`), never sent to the server. */
+  still?: StillNote;
   /** A customer's message of «Сегодня» (audit 27/11): the thing leaves the list once it really went (`keepSentToday`), never sent to the server. */
   today?: TodaySend;
   chat?: string;
@@ -122,7 +125,7 @@ export async function queueWa(raw: OutItem[], { confirmed = false, auto = false 
     askToSend(raw, { auto });
     return raw.map((it) => ({ key: it.key, state: 'confirm' as const }));
   }
-  const items = raw.map(({ note: _note, ask: _ask, buy: _buy, today: _today, boss: _boss, ownerBuy: _ownerBuy, ...item }) => item);
+  const items = raw.map(({ note: _note, ask: _ask, buy: _buy, today: _today, boss: _boss, ownerBuy: _ownerBuy, still: _still, ...item }) => item);
   try {
     const out: OutboxFace[] = [];
     // A few at a time: a request's sheets of diagrams make each item large.

@@ -3,7 +3,7 @@ import { IconListNumbers, IconPlayerPause } from '@tabler/icons-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dubaiTime } from '../../domain/dates';
-import { turnView, type StepFace } from '../../domain/askTurns';
+import { stepFace, turnView, type StepFace } from '../../domain/askTurns';
 import { shortSupplier } from '../../domain/suppliers';
 import type { OrderItem, Supplier } from '../../domain/types';
 import { db } from '../../db/db';
@@ -27,7 +27,7 @@ export function AskTurnsRow({ b }: { b: OrderBundle }) {
   const q = activeTurns(b.order).at(-1) ?? all.filter((x) => x.done?.why === 'priced' && Date.now() - Date.parse(x.done.at) < 6 * 3600_000).at(-1);
   const keys = q ? q.steps.map((s) => s.key) : [];
   useOutboxKeys(keys);
-  const faceKey = useWaSel((st) => keys.map((k) => `${st.outbox[k]?.state ?? ''}|${st.outbox[k]?.after ?? ''}|${st.outbox[k]?.at ?? ''}|${st.outbox[k]?.heard ?? ''}`).join(','));
+  const faceKey = useWaSel((st) => keys.map((k) => `${st.outbox[k]?.state ?? ''}|${st.outbox[k]?.after ?? ''}|${st.outbox[k]?.at ?? ''}|${st.outbox[k]?.heard ?? ''}|${st.outbox[k]?.done ?? ''}`).join(','));
   const ids = q ? q.steps.map((s) => s.supplierId) : [];
   const names = useScreenLiveQuery(async () => new Map((await db.suppliers.bulkGet(ids)).filter((s): s is Supplier => !!s).map((s) => [s.id, shortSupplier(s.name)] as const)), [ids.join(',')]);
   const view = useMemo(() => {
@@ -35,8 +35,8 @@ export function AskTurnsRow({ b }: { b: OrderBundle }) {
     const parts = faceKey.split(',');
     const faces: Record<string, StepFace | undefined> = {};
     keys.forEach((k, n) => {
-      const [state, after, at, heard] = (parts[n] ?? '').split('|');
-      if (state) faces[k] = { state: state as StepFace['state'], after: Number(after) || undefined, at: Number(at) || undefined, heard: Number(heard) || undefined };
+      const [state, after, at, heard, done] = (parts[n] ?? '').split('|');
+      if (state) faces[k] = stepFace({ state: state as StepFace['state'], after: Number(after) || undefined, at: Number(at) || undefined, heard: Number(heard) || undefined, done: Number(done) || undefined });
     });
     const items = new Map(b.items.map((i: OrderItem) => [i.id, i]));
     return turnView(q, { items, faces, asks: new Map((b.order.asks ?? []).map((a) => [a.id, a])) });

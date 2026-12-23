@@ -82,6 +82,8 @@ const KIND: Record<HistoryWhat, FeedKind> = {
   buyAsked: 'garage',
   buyOk: 'garage',
   buyOkOff: 'garage',
+  shopAsked: 'suppliers',
+  shopSaid: 'suppliers',
   claim: 'client',
 };
 
@@ -117,6 +119,7 @@ const KEY: ReadonlySet<HistoryWhat> = new Set<HistoryWhat>([
   'buyAsked',
   'buyOk',
   'buyOkOff',
+  'shopSaid',
   'claim',
 ]);
 

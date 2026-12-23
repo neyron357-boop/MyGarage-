@@ -1,12 +1,12 @@
 import { db } from '../db/db';
 import { nowIso } from '../domain/dates';
 import { garageSigner } from '../domain/signature';
-import { hasSaid, partSettled, turnPlan, type AskTurns, type StepFace } from '../domain/askTurns';
+import { hasSaid, partSettled, stepFace, turnPlan, type AskTurns, type StepFace } from '../domain/askTurns';
 import { lineName } from '../domain/items';
 import type { Order, OrderItem, PartAsk, Vehicle } from '../domain/types';
 import { kindOf } from '../domain/whatsapp';
 import { aiTurn } from './ai';
-import { partsRequestText } from './messages';
+import { partPhotos, partsRequestText, PHOTOS_LINE } from './messages';
 import { getSettings } from './settings';
 import { dropOutbox, outboxStatus, queueWa, type OutItem } from './waOutbox';
 import { chatOfPhone, fetchChatMessages, keepOutbox, numberOnWa, onWaEvent, waCall, waReady, waStore, type OutboxFace } from './whatsapp';
@@ -25,7 +25,7 @@ export const activeTurns = (o: Pick<Order, 'askTurns'>): AskTurns[] => (o.askTur
 async function facesOf(keys: string[]): Promise<Record<string, StepFace | undefined>> {
   if (keys.length && waReady()) await outboxStatus(keys).catch(() => undefined);
   const box = waStore().outbox;
-  return Object.fromEntries(keys.map((k) => [k, box[k] as StepFace | undefined]));
+  return Object.fromEntries(keys.map((k) => [k, stepFace(box[k] as StepFace | undefined)]));
 }
 
 async function updateStep(key: string, patch: { parts?: OutItem['parts']; after?: number; gate?: OutItem['gate'] | null; hold?: boolean }): Promise<void> {
@@ -120,10 +120,13 @@ async function settleOne(orderId: string, turn: string): Promise<void> {
     const from = garageSigner(await getSettings());
     for (const st of plan.steps) {
       const step = q.steps.find((s) => s.key === st.key)!;
-      const text = partsRequestText(vehicle as Vehicle, linesOf(st.parts, items), { from });
+      // v1.113: the parts' photos go on with a narrowed step, of the parts it still asks
+      const parts = linesOf(st.parts, items);
+      const pics = asks.get(step.ask)?.text.includes(PHOTOS_LINE) ? partPhotos(parts) : [];
+      const text = partsRequestText(vehicle as Vehicle, parts, { photos: pics.length > 0, from });
       try {
         // going now — no gate: nothing to wait for (v1.10.3: the server asked WhatsApp first, seconds more)
-        await updateStep(st.key, { parts: [{ text }], after: st.after, gate: st.after ? st.gate : null });
+        await updateStep(st.key, { parts: [{ text }, ...pics.map((media) => ({ media }))], after: st.after, gate: st.after ? st.gate : null });
       } catch {
         // sent meanwhile, or the server away: as it was
         continue;
@@ -203,6 +206,12 @@ export async function stopTurns(orderId: string, turn: string): Promise<() => Pr
     const before = q.steps.slice(0, q.steps.indexOf(s));
     return { key: s.key, phone: s.phone, parts: [{ text: a?.text ?? '' }], title: `#${order.number}`, gap: 8, ...(faces[s.key]?.after ? { after: faces[s.key]!.after } : {}), gate: { keys: before.map((b) => b.key), phones: before.map((b) => b.phone), since: Date.now() + k } };
   });
+  const items = new Map((await db.items.bulkGet(q.parts)).filter((i): i is OrderItem => !!i).map((i) => [i.id, i]));
+  for (const [k, s] of pending.entries()) {
+    const a = asks.get(s.ask);
+    // (v1.113: the text says the photos are attached — they go on with it)
+    if (a?.text.includes(PHOTOS_LINE)) kept[k].parts.push(...partPhotos(linesOf(a.items, items)).map((media) => ({ media })));
+  }
   const keptAsks = pending.map((s) => asks.get(s.ask)).filter((a): a is PartAsk => !!a);
   for (const s of pending) await dropStep(s.key);
   await writeTurns(orderId, { dropAsks: new Set(pending.map((s) => s.ask)), turn, patch: { done: { at: nowIso(), why: 'stopped' } } });

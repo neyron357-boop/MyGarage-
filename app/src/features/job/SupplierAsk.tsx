@@ -9,7 +9,7 @@ import { formatPhone, normalizePhone } from '../../domain/phone';
 import { shortSupplier } from '../../domain/suppliers';
 import { ActionIcon, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconBrandWhatsapp, IconCircle, IconCircleCheckFilled, IconClock, IconRobot, IconSend, IconStarFilled } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconCheck, IconCircle, IconCircleCheckFilled, IconClock, IconRobot, IconSend, IconStarFilled } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { itemTitle } from '../../domain/items';
@@ -22,7 +22,7 @@ import { AiMark, useAiWorking } from '../ai/Ai';
 import { partsType } from '../../domain/supplierTidy';
 import type { OrderItem, Supplier } from '../../domain/types';
 import { chatIdOf, searchDigits } from '../../domain/whatsapp';
-import { partsRequestText, whatsappUrl } from '../../services/messages';
+import { partPhotos, partsRequestText, whatsappUrl } from '../../services/messages';
 import { partsAgentPrompt } from '../../domain/partsPrompt';
 import { builtIn, vinBuilt } from '../../domain/vin';
 import { tidyDetail } from '../../domain/lineDetail';
@@ -137,6 +137,7 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
     setWho(new Set());
     autoPicked.current = new Set();
     setQuery('');
+    setNoPhotos(false);
     preset.current = false;
     setAiPicks(null);
     setAiWait(false);
@@ -267,7 +268,11 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
   const pickedRows = [...sellers, ...notFor].filter((r) => who.has(r.supplier.id) && !shown.includes(r));
   // The best three with a number to write to.
   const best = useMemo(() => firstOf(sellers, 3, (r) => !!r.supplier.phone && !saidNoOf(r) && waTarget(r.supplier).state !== 'none').map((r) => r.supplier.id), [sellers]);
-  const text = b.vehicle && asked.length ? partsRequestText(b.vehicle, asked, { from: garageSigner(settings) }) : '';
+  // v1.113 (Н8): the picked parts' own photos go with the words, unless taken off — the shop sees which part it is.
+  const photos = partPhotos(asked);
+  const [noPhotos, setNoPhotos] = useState(false);
+  const withPhotos = photos.length > 0 && !noPhotos && canSend;
+  const text = b.vehicle && asked.length ? partsRequestText(b.vehicle, asked, { photos: withPhotos, from: garageSigner(settings) }) : '';
   const toggle = (set: Set<string>, id: string) => {
     const n = new Set(set);
     if (n.has(id)) n.delete(id);
@@ -284,7 +289,7 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
         b.order.id,
         // v1.09: one the sheet says was asked about all of them — picked again on purpose
         queueOrder.map((supplierId) => ({ supplierId, again: fullIds.has(supplierId) || undefined })),
-        { items: asked, sheets: [], usedFiles: [], after, seen: true, turns },
+        { items: asked, sheets: [], usedFiles: [], photos: withPhotos, after, seen: true, turns },
       );
       haptic('success');
       if (r.noNumber.length) notifications.show({ color: 'orange', message: t('ask.noNumber', { names: r.noNumber.join(', ') }) });
@@ -413,6 +418,14 @@ export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opene
               <summary>{t('ask.textTitle')}</summary>
               <pre>{text}</pre>
             </details>
+          )}
+          {canSend && photos.length > 0 && (
+            <div className="ask-mode-chips ask-photos">
+              <button type="button" className="chip" aria-pressed={withPhotos} data-active={withPhotos} onClick={() => (setNoPhotos((x) => !x), haptic('selection'))} data-ask-photos>
+                {withPhotos && <IconCheck size={15} stroke={2.6} aria-hidden />}
+                {t('ask.photos', { n: photos.length })}
+              </button>
+            </div>
           )}
           {/* v1.10: two or more picked — in turn (the next one if the one before is silent or has nothing) or all at once */}
           {canSend && turnsOk && who.size > 1 && (

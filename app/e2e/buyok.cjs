@@ -21,12 +21,23 @@ const H = Number(process.env.H || (desk ? 900 : 844));
 const SCHEME = process.env.SCHEME || 'light';
 const L = process.env.LANG_UI || 'ru';
 const T = {
-  ru: { order: 'Заказать', price: /Нужна цена · 1/, clientQ: 'Клиент согласен?', ask: /^Владельцу на подтверждение$/, short: /В кассе 120\.00 · не хватает 226\.50/, okShot: /Подтвердил · скрин/, go: /Заказать · 3 · 346\.50/, waits: /^ждём владельца · \d\d:\d\d/, said: /^владелец подтвердил · \d\d:\d\d/, off: 'Снять', undo: 'Отменить', original: /оригинал/i, hist: [/Клиент согласен/, /Владельцу на подтверждение закупки/, /Владелец подтвердил закупку/, /Подтверждение владельца снято/], send: /^Отправить/ },
-  en: { order: 'Order', price: /Price needed · 1/, clientQ: 'Customer agrees?', ask: /^Ask the owner$/, short: /In the till 120\.00 · short 226\.50/, okShot: /Confirmed · screenshot/, go: /Order · 3 · 346\.50/, waits: /^waiting for the owner · \d\d:\d\d/, said: /^owner confirmed · \d\d:\d\d/, off: 'Take back', undo: 'Undo', original: /original|genuine/i, hist: [/customer agreed/i, /Purchase sent to the owner/, /Owner confirmed the purchase/, /confirmation taken back/], send: /^Send/ },
+  ru: { order: 'Заказать', price: /Нужна цена · 1/, clientQ: 'Клиент согласен?', ask: /^Владельцу на подтверждение$/, short: /В кассе 120\.00 · не хватает 226\.50/, okShot: /Подтвердил · скрин/, go: /Заказать · 346\.50 с VAT/, waits: /^ждём владельца · \d\d:\d\d/, said: /^владелец подтвердил · \d\d:\d\d/, off: 'Снять', undo: 'Отменить', original: /оригинал/i, hist: [/Клиент согласен/, /Владельцу на подтверждение закупки/, /Владелец подтвердил закупку/, /Подтверждение владельца снято/], send: /^Отправить/ },
+  en: { order: 'Order', price: /Price needed · 1/, clientQ: 'Customer agrees?', ask: /^Ask the owner$/, short: /In the till 120\.00 · short 226\.50/, okShot: /Confirmed · screenshot/, go: /Order · 346\.50 with VAT/, waits: /^waiting for the owner · \d\d:\d\d/, said: /^owner confirmed · \d\d:\d\d/, off: 'Take back', undo: 'Undo', original: /original|genuine/i, hist: [/customer agreed/i, /Purchase sent to the owner/, /Owner confirmed the purchase/, /confirmation taken back/], send: /^Send/ },
 }[L];
 
+async function launch() {
+  for (const channel of [process.env.E2E_BROWSER, undefined, 'chrome', 'msedge'].filter((x, i) => x || i === 1)) {
+    try {
+      return await chromium.launch(channel ? { channel } : {});
+    } catch {
+      // next
+    }
+  }
+  throw new Error('no browser');
+}
+
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await launch();
   const errors = [];
   const check = (ok, what) => {
     console.log(`${ok ? 'ok' : 'FAIL'} ${what}`);
@@ -311,7 +322,7 @@ const T = {
     await press(sheet.locator('[data-buy-when="deliver"]'));
     await wait(400);
     await press(sheet.locator('[data-buy-go]'));
-    const orders = page.locator('.mantine-Modal-content').filter({ hasText: 'Please keep for us' });
+    const orders = page.locator('.mantine-Modal-content').filter({ hasText: /ORDER \d+ — please/ });
     await orders.waitFor({ timeout: 10000 });
     await wait(500);
     await shot('13-orders');

@@ -49,6 +49,9 @@ const FOUR = /\bALL\s+(?:4|FOUR)\b|\b(?:4|FOUR)\s*(?:WHEELS|TYRES|TIRES|SIDES|DO
 const X_MAKES = /\b(?:BMW|GEELY|CHERY|JETOUR|BAIC|HAVAL|EXEED|GAC|TESLA|MODEL|CHANGAN|JAC|DONGFENG|FOTON|SOUEAST|KAIYI|LIFAN|ZOTYE)\s+[X×]\s*\d/;
 
 /** How many of it the name asks for — none when it says nothing (or one). */
+/** v1.113 (A21): a name that says both sides — «LINK ROD LEFT AND RIGHT»: two parts, one of them may be all the shop has. */
+export const bothSides = (title: string): boolean => BOTH.some((re) => re.test(lineName(title.trim())));
+
 export function nameCount(title: string): number | undefined {
   const s = lineName(title.trim());
   if (!s) return undefined;

@@ -85,6 +85,8 @@ export interface ProcurementUpdate {
   costPriceFils?: number;
   purchaseVatFils?: number;
   expectedAt?: string;
+  /** v1.113: ordered a second time — from now, by this shop's words. */
+  again?: boolean;
   receipt?: Blob;
   paidCash?: boolean;
 }
@@ -98,7 +100,17 @@ export async function setProcurement(itemId: string, u: ProcurementUpdate): Prom
   if (u.costPriceFils !== undefined) patch.costPriceFils = u.costPriceFils;
   if (u.purchaseVatFils !== undefined) patch.purchaseVatFils = u.purchaseVatFils;
   if (u.expectedAt !== undefined) patch.expectedAt = u.expectedAt || undefined;
-  if (u.status === 'ordered' && !item.orderedAt) patch.orderedAt = now;
+  if (u.status === 'ordered' && (!item.orderedAt || u.again)) patch.orderedAt = now;
+  // v1.113: ordered from another shop than the one that answered — its days of return and its time are not this one's
+  const told = item.shopSaid;
+  if ((u.status === 'ordered' || u.status === 'needed') && u.supplierId && item.supplierId && item.supplierId !== u.supplierId && item.purchaseVatFils === 0 && u.purchaseVatFils === undefined) patch.purchaseVatFils = undefined;
+  if (u.status === 'ordered' && told && (u.again || (told.by && u.supplierId && told.by !== u.supplierId))) {
+    if (told.back && !told.back.hand) Object.assign(patch, { returnBy: undefined, noReturn: undefined });
+    if (told.when && u.expectedAt === undefined) patch.expectedAt = undefined;
+    patch.shopSaid = u.again && told.back?.hand ? { by: told.by, back: told.back } : undefined;
+  }
+  // (the time of the first order, that never came)
+  if (u.status === 'ordered' && u.again && u.expectedAt === undefined) patch.expectedAt = undefined;
   if (u.status === 'received') patch.receivedAt = now;
   if (u.receipt) {
     const m = await addMedia({ ownerType: 'item', ownerId: itemId, slot: 'receipt', file: u.receipt });
@@ -129,7 +141,8 @@ export async function setReturnTerms(itemId: string, terms: { returnBy?: string;
   const item = await db.items.get(itemId);
   if (!item) throw new AppError('err.notFound');
   await db.transaction('rw', db.items, db.events, async () => {
-    await db.items.update(itemId, { returnBy: terms.returnBy || undefined, noReturn: terms.noReturn || undefined });
+    // (v1.113: by hand — the shop's later words do not move it)
+    await db.items.update(itemId, { returnBy: terms.returnBy || undefined, noReturn: terms.noReturn || undefined, shopSaid: { ...item.shopSaid, by: item.supplierId, back: { at: nowIso(), hand: true } } });
     await logEvent(item.orderId, 'return_terms', { itemId, returnBy: terms.returnBy, noReturn: !!terms.noReturn });
   });
 }

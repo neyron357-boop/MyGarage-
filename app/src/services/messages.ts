@@ -9,6 +9,8 @@ import { sumAmounts } from '../domain/vat';
 import { builtIn } from '../domain/vin';
 import { signed, type SignFrom } from '../domain/signature';
 import { isTyre } from '../domain/supplierReply';
+import { PRICE_ONLY } from '../domain/shopTalk';
+import { bothSides } from '../domain/sides';
 import { tFor } from '../i18n';
 import { detailCaps, tidyDetail } from '../domain/lineDetail';
 import { shownQuote, isFirstQuote } from '../domain/wholeQuote';
@@ -215,9 +217,15 @@ export function partRequestText(vehicle: Pick<Vehicle, 'make' | 'model' | 'year'
   if (vehicle.vin) out.push(`VIN: ${vehicle.vin}`);
   out.push('', `Part: ${item.titleEn || item.titleRu || ''}${item.qty > 1 ? ` × ${item.qty}` : ''}`);
   if (item.partNumber) out.push(`Part No: ${item.partNumber}`);
-  out.push('', 'Price and availability, please: original / aftermarket?');
+  out.push('', PRICE_ONLY, 'Price and availability, please: original / aftermarket?');
   return out.join('\n');
 }
+
+/** v1.113: said when the parts' own photos go with the list; at most so many. */
+export const PHOTOS_LINE = 'Photos of the parts attached.';
+const ASK_PHOTOS = 4;
+/** The parts' own photos (media ids) that go with a request about them. */
+export const partPhotos = (items: Pick<OrderItem, 'mediaIds'>[]): string[] => [...new Set(items.flatMap((i) => i.mediaIds ?? []))].slice(0, ASK_PHOTOS);
 
 /**
  * All of a job's parts to ask a supplier about at once (v0.38, the job's suppliers): the car, its VIN, the parts.
@@ -230,7 +238,8 @@ export function partsRequestText(
   items: Pick<OrderItem, 'titleEn' | 'titleRu' | 'partNumber' | 'qty'>[],
   /** `used` (v0.71): to a seller of used parts — the car's and the parts' photos with it, its own last line. */
   /** `from` (v1.19): the garage's name, signed under it small; v1.88 — and its TRN and address (domain/signature.ts). */
-  opts: { diagrams?: boolean; used?: boolean; from?: SignFrom } = {},
+  /** `photos` (v1.113, Н8): the parts' own photos go with it. */
+  opts: { diagrams?: boolean; used?: boolean; photos?: boolean; from?: SignFrom } = {},
 ): string {
   // «*» would break WhatsApp's bold (and a car never has one)
   const car = [vehicle.make, vehicle.model, vehicle.year, vehicle.engine].filter(Boolean).join(' ').replace(/\*/g, '').trim();
@@ -244,13 +253,15 @@ export function partsRequestText(
   const parts = items.map((i, k) => {
     const name = lineName((i.titleEn || i.titleRu || '').trim());
     const number = i.partNumber?.trim();
-    return `${k + 1}. ${name}${i.qty > 1 ? ` × ${i.qty}` : ''}${number ? ` (${number})` : ''}`;
+    // v1.113 (A21): two sides asked — both here, or only one (a job stood on the other for days)
+    const both = i.qty === 2 && bothSides(name) ? ' (both sides in stock?)' : '';
+    return `${k + 1}. ${name}${i.qty > 1 ? ` × ${i.qty}` : ''}${number ? ` (${number})` : ''}${both}`;
   });
   // v1.110 (the calm-decisions audit, Н2): a tyre is priced by its size, year and country — asked at once
   const tyres = items.some((i) => isTyre(i.titleEn || i.titleRu || '')) ? ['Tyres: size, year (DOT), country?'] : [];
   const end = opts.used
-    ? ['Photos of the car and the parts attached.', ...tyres, 'Used parts — price and availability, please?']
-    : [...(opts.diagrams ? ['Diagrams in the photos — the same numbers.'] : []), ...tyres, 'Price and availability, please: original / aftermarket?'];
+    ? ['Photos of the car and the parts attached.', ...tyres, PRICE_ONLY, 'Used parts — price and availability, please?']
+    : [...(opts.diagrams ? ['Diagrams in the photos — the same numbers.'] : []), ...(opts.photos ? [PHOTOS_LINE] : []), ...tyres, PRICE_ONLY, 'Price and availability, please: original / aftermarket?'];
   return signed([...head, ...(head.length ? [''] : []), ...parts, '', ...end].join('\n'), opts.from);
 }
 

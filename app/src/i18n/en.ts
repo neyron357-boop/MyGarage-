@@ -614,7 +614,7 @@ export const en: typeof ru = {
   },
   payShot: { transfer: 'Transfer', card: 'Card', record: 'Record', onShot: 'on the screenshot {{sum}}', saved: 'Payment recorded' },
   // v1.108 (№118): any part of the job, any supplier, the price for one.
-  buy: { title: 'Order', parts: 'Parts', each: 'each · before VAT', supplier: 'Supplier', to: 'To', asOffered: 'Who offered', noSupplier: 'no supplier picked', priceOf: '{{name}}’s price', price: 'Price', bought: 'ordered already', waits: 'not agreed yet', none: 'No parts on the job', when: 'When', go: 'Order · {{n}}', pickParts: 'Pick the parts', pickSupplier: 'Pick a supplier', whens: { soon: 'Collect now', evening: 'Today 17:00', morning: 'Tomorrow 9:00', deliver: 'Deliver' }, kind: { oem: 'original', aftermarket: 'aftermarket', used: 'used' } },
+  buy: { title: 'Order', parts: 'Parts', each: 'each · before VAT', supplier: 'Supplier', to: 'To', asOffered: 'Who offered', noSupplier: 'no supplier picked', priceOf: '{{name}}’s price', price: 'Price', bought: 'ordered already', waits: 'not agreed yet', none: 'No parts on the job', when: 'When', go: 'Order · {{n}}', goVat: 'Order · {{sum}} with VAT', goSum: 'Order · {{sum}}', old: 'price {{n}} d old', askedOld: 'asked again {{at}}', nowPrice: 'shop: {{sum}} now', stillGoing: 'price question ready', still: 'Ask the price again · {{n}}', gone: 'shop: none left', comes: 'comes {{at}}', coming: '{{who}}: brings it {{at}}', prepaid: 'The customer has paid {{sum}}', cashOnly: '{{name}} gives no credit', weOwe: 'we owe {{sum}}', pickParts: 'Pick the parts', pickSupplier: 'Pick a supplier', whens: { soon: 'Collect now', evening: 'Today 17:00', morning: 'Tomorrow 9:00', deliver: 'Deliver' }, kind: { oem: 'original', aftermarket: 'aftermarket', used: 'used' } },
   // v1.111 (№128): the golden rule of buying — the customer, then the owner, then the shop
   buyOk: {
     pay: 'Payment',
@@ -671,7 +671,7 @@ export const en: typeof ru = {
   price: { add: 'Add a price', word: 'Price', cost: 'Cost', sell: 'Customer price', withVat: 'incl. VAT', noCarN: 'No car · {{n}}', grossEach: 'each · with VAT', isGross: '= {{sum}} with VAT each', markupChip: '+{{n}}%', round: 'Round', next: 'Next', prevLine: 'Previous line', nextLine: 'Next line', lines: 'The job’s lines', leftN: '{{n}} without a price' },
   // v0.82: a line's own discount; the job's «Suppliers» sheet.
   lineOff: { title: 'Discount', amount: 'Amount', amountLabel: 'Discount, AED', none: 'none' },
-  ask: { title: 'Suppliers', parts: 'Parts', who: 'To', search: 'Find a supplier', noParts: 'No parts', noSuppliers: 'Nobody found', send: 'Send · {{n}}', noWa: 'WhatsApp is not linked', sent: 'Sent to suppliers: {{n}}', queuedReview: 'Check and send · {{n}}', best: 'Best · {{n}}', textTitle: 'The request', noNumber: 'No number: {{names}}', noWaFor: 'Not sent — no WhatsApp: {{names}}. Enter a working number on the supplier’s card.', used: 'used', answersFor: '{{make}} · answered {{n}}', replies: 'answers in ~{{time}}', top: 'Main', soldFor: 'Bought {{part}} for {{model}}', sold: 'Bought: {{part}}', asked: 'Already asked', askedAt: 'asked {{when}}', answered: 'answered', noAnswer: 'no answer yet', inReview: 'waiting in “Check and send”', goesAt: 'goes {{when}}', newOf: '{{n}} new', onlyNew: 'Only the new ones go · {{n}}', again: 'Will be sent again', sendAgain: 'Send again · {{n}}', already: 'Already asked — not sent again: {{names}}', partAsked: 'asked {{n}}', saidNo: 'Out of stock · {{part}} · {{when}}', notForMake: 'Not for {{make}}', onlyMakes: 'Only {{makes}}', aiPicking: 'AI is picking', aiPicked: 'Picked by AI', aiWhy: 'AI: {{why}}' },
+  ask: { title: 'Suppliers', parts: 'Parts', who: 'To', search: 'Find a supplier', noParts: 'No parts', noSuppliers: 'Nobody found', send: 'Send · {{n}}', noWa: 'WhatsApp is not linked', sent: 'Sent to suppliers: {{n}}', queuedReview: 'Check and send · {{n}}', best: 'Best · {{n}}', textTitle: 'The request', photos: 'Photos of the parts · {{n}}', noNumber: 'No number: {{names}}', noWaFor: 'Not sent — no WhatsApp: {{names}}. Enter a working number on the supplier’s card.', used: 'used', answersFor: '{{make}} · answered {{n}}', replies: 'answers in ~{{time}}', top: 'Main', soldFor: 'Bought {{part}} for {{model}}', sold: 'Bought: {{part}}', asked: 'Already asked', askedAt: 'asked {{when}}', answered: 'answered', noAnswer: 'no answer yet', inReview: 'waiting in “Check and send”', goesAt: 'goes {{when}}', newOf: '{{n}} new', onlyNew: 'Only the new ones go · {{n}}', again: 'Will be sent again', sendAgain: 'Send again · {{n}}', already: 'Already asked — not sent again: {{names}}', partAsked: 'asked {{n}}', saidNo: 'Out of stock · {{part}} · {{when}}', notForMake: 'Not for {{make}}', onlyMakes: 'Only {{makes}}', aiPicking: 'AI is picking', aiPicked: 'Picked by AI', aiWhy: 'AI: {{why}}' },
   // v1.05: the multi-scanner of the suppliers' old invoices.
   // v1.77: the invoice a part was bought on, found by its line — its photo at once
   invoiceFind: {
@@ -1646,6 +1646,7 @@ export const en: typeof ru = {
     came: 'Arrived',
     returnTitle: 'Returns',
     returnUntil: 'until {{date}}',
+    returnSaid: '{{who}} said',
     noReturn: 'No returns',
     returnDays: '{{n}} d',
     proof: 'Receipt',
@@ -1759,6 +1760,8 @@ export const en: typeof ru = {
     before: 'Without discount',
     off: 'Discount',
     after: 'To pay',
+    profit: 'Profit',
+    noCost: 'not every cost is known',
     hint: 'How much less the customer pays (incl. VAT). VAT goes down with the price.',
     pctHint: 'A percentage of labour and parts; recalculated when the lines change.',
     remove: 'Remove discount',
@@ -4219,6 +4222,9 @@ export const en: typeof ru = {
     buyAsked: 'Purchase sent to the owner to confirm',
     buyOk: 'Owner confirmed the purchase',
     buyOkOff: 'Owner’s confirmation taken back',
+    shopAsked: 'Price asked again: {{who}}',
+    shopSaid: '{{who}}: {{what}}',
+    shop: { same: 'the price is the same', when: 'comes {{at}}', back: 'return within {{n}} d', noBack: 'no returns' },
     buyHow: { shot: 'screenshot', spoken: 'in person', share: 'sent by hand' },
     reopened: 'Job reopened',
     backToWork: 'Car back in work',
@@ -4531,6 +4537,7 @@ export const en: typeof ru = {
     condition: 'New or used',
     cond: { new: 'New', used: 'Used', both: 'New and used' },
     contractor: 'Contractor',
+    cashOnly: 'No credit',
     makes: 'Makes',
     otherMake: 'Other make',
     onlyMakes: 'Only these makes',

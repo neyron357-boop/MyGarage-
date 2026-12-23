@@ -633,7 +633,7 @@ export const ru = {
   },
   payShot: { transfer: 'Перевод', card: 'Карта', record: 'Записать', onShot: 'на скриншоте {{sum}}', saved: 'Оплата записана' },
   // v1.108 (№118): любые детали заказа, любой поставщик, цена за штуку.
-  buy: { title: 'Заказать', parts: 'Детали', each: 'за шт. · без VAT', supplier: 'Поставщик', to: 'Кому', asOffered: 'Кто предложил', noSupplier: 'поставщик не выбран', priceOf: 'цена от {{name}}', price: 'Цена', bought: 'уже заказано', waits: 'клиент ещё не согласен', none: 'На заказе нет деталей', when: 'Когда', go: 'Заказать · {{n}}', pickParts: 'Выберите детали', pickSupplier: 'Выберите поставщика', whens: { soon: 'Заберём сейчас', evening: 'Сегодня 17:00', morning: 'Завтра 9:00', deliver: 'Привезите' }, kind: { oem: 'оригинал', aftermarket: 'копия', used: 'б/у' } },
+  buy: { title: 'Заказать', parts: 'Детали', each: 'за шт. · без VAT', supplier: 'Поставщик', to: 'Кому', asOffered: 'Кто предложил', noSupplier: 'поставщик не выбран', priceOf: 'цена от {{name}}', price: 'Цена', bought: 'уже заказано', waits: 'клиент ещё не согласен', none: 'На заказе нет деталей', when: 'Когда', go: 'Заказать · {{n}}', goVat: 'Заказать · {{sum}} с VAT', goSum: 'Заказать · {{sum}}', old: 'цене {{n}} дн.', askedOld: 'переспросили {{at}}', nowPrice: 'магазин: теперь {{sum}}', stillGoing: 'вопрос о цене готов', still: 'Переспросить цену · {{n}}', gone: 'магазин: уже нет', comes: 'будет {{at}}', coming: '{{who}}: привезёт {{at}}', prepaid: 'Клиент уже заплатил {{sum}}', cashOnly: '{{name}} в долг не даёт', weOwe: 'должны {{sum}}', pickParts: 'Выберите детали', pickSupplier: 'Выберите поставщика', whens: { soon: 'Заберём сейчас', evening: 'Сегодня 17:00', morning: 'Завтра 9:00', deliver: 'Привезите' }, kind: { oem: 'оригинал', aftermarket: 'копия', used: 'б/у' } },
   // v1.111 (№128): золотое правило закупки — сначала клиент, потом владелец, потом магазин
   buyOk: {
     pay: 'Оплата',
@@ -690,7 +690,7 @@ export const ru = {
   price: { add: 'Добавить цену', word: 'Цена', cost: 'Закупка', sell: 'Цена клиенту', withVat: 'с VAT', noCarN: 'Без машины · {{n}}', grossEach: 'за шт. · с VAT', isGross: '= {{sum}} с VAT за шт.', markupChip: '+{{n}} %', round: 'Округлить', next: 'Дальше', prevLine: 'Предыдущая позиция', nextLine: 'Следующая позиция', lines: 'Позиции заказа', leftN: 'без цены · {{n}}' },
   // v0.82: скидка строки; лист «Поставщики» заказа.
   lineOff: { title: 'Скидка', amount: 'Сумма', amountLabel: 'Скидка, AED', none: 'нет' },
-  ask: { title: 'Поставщики', parts: 'Детали', who: 'Кому', search: 'Найти поставщика', noParts: 'Нет деталей', noSuppliers: 'Никого не нашлось', send: 'Отправить · {{n}}', noWa: 'WhatsApp не подключён', sent: 'Отправлено поставщикам: {{n}}', queuedReview: 'Проверьте и отправьте · {{n}}', best: 'Лучшие · {{n}}', textTitle: 'Текст заявки', noNumber: 'Без номера: {{names}}', noWaFor: 'Не отправлено — нет WhatsApp: {{names}}. Впишите рабочий номер в карточке поставщика.', used: 'б/у', answersFor: '{{make}} · ответил {{n}}', replies: 'отвечает за ~{{time}}', top: 'Главный', soldFor: 'Брали {{part}} для {{model}}', sold: 'Брали: {{part}}', asked: 'Уже спрошены', askedAt: 'спрошен {{when}}', answered: 'ответил', noAnswer: 'ждём ответа', inReview: 'ждёт в «Проверить и отправить»', goesAt: 'уйдёт {{when}}', newOf: 'новых {{n}}', onlyNew: 'Уйдут только новые · {{n}}', again: 'Отправим ещё раз', sendAgain: 'Отправить ещё раз · {{n}}', already: 'Уже спрошены — повторно не отправлено: {{names}}', partAsked: 'спрошено у {{n}}', saidNo: 'Нет в наличии · {{part}} · {{when}}', notForMake: 'Не для {{make}}', onlyMakes: 'Только {{makes}}', aiPicking: 'ИИ подбирает', aiPicked: 'Выбрал ИИ', aiWhy: 'ИИ: {{why}}' },
+  ask: { title: 'Поставщики', parts: 'Детали', who: 'Кому', search: 'Найти поставщика', noParts: 'Нет деталей', noSuppliers: 'Никого не нашлось', send: 'Отправить · {{n}}', noWa: 'WhatsApp не подключён', sent: 'Отправлено поставщикам: {{n}}', queuedReview: 'Проверьте и отправьте · {{n}}', best: 'Лучшие · {{n}}', textTitle: 'Текст заявки', photos: 'Фото деталей · {{n}}', noNumber: 'Без номера: {{names}}', noWaFor: 'Не отправлено — нет WhatsApp: {{names}}. Впишите рабочий номер в карточке поставщика.', used: 'б/у', answersFor: '{{make}} · ответил {{n}}', replies: 'отвечает за ~{{time}}', top: 'Главный', soldFor: 'Брали {{part}} для {{model}}', sold: 'Брали: {{part}}', asked: 'Уже спрошены', askedAt: 'спрошен {{when}}', answered: 'ответил', noAnswer: 'ждём ответа', inReview: 'ждёт в «Проверить и отправить»', goesAt: 'уйдёт {{when}}', newOf: 'новых {{n}}', onlyNew: 'Уйдут только новые · {{n}}', again: 'Отправим ещё раз', sendAgain: 'Отправить ещё раз · {{n}}', already: 'Уже спрошены — повторно не отправлено: {{names}}', partAsked: 'спрошено у {{n}}', saidNo: 'Нет в наличии · {{part}} · {{when}}', notForMake: 'Не для {{make}}', onlyMakes: 'Только {{makes}}', aiPicking: 'ИИ подбирает', aiPicked: 'Выбрал ИИ', aiWhy: 'ИИ: {{why}}' },
   // v0.91.7: прайс-лист — цены из ответов поставщиков.
   // v1.05: мультисканер старых инвойсов поставщиков.
   // v1.77: the invoice a part was bought on, found by its line — its photo at once
@@ -1679,6 +1679,7 @@ export const ru = {
     came: 'Пришло',
     returnTitle: 'Возврат',
     returnUntil: 'до {{date}}',
+    returnSaid: 'сказал {{who}}',
     noReturn: 'Без возврата',
     returnDays: '{{n}} дн.',
     proof: 'Чек',
@@ -1798,6 +1799,8 @@ export const ru = {
     before: 'Без скидки',
     off: 'Скидка',
     after: 'К оплате',
+    profit: 'Прибыль',
+    noCost: 'закупка известна не вся',
     hint: 'Сумма, на которую клиент заплатит меньше (с VAT). VAT уменьшится вместе с ценой.',
     pctHint: 'Процент от работ и запчастей; пересчитается сам, если позиции поменяются.',
     remove: 'Убрать скидку',
@@ -4317,6 +4320,9 @@ export const ru = {
     buyAsked: 'Владельцу на подтверждение закупки',
     buyOk: 'Владелец подтвердил закупку',
     buyOkOff: 'Подтверждение владельца снято',
+    shopAsked: 'Переспросили цену: {{who}}',
+    shopSaid: '{{who}}: {{what}}',
+    shop: { same: 'цена та же', when: 'будет {{at}}', back: 'возврат {{n}} дн.', noBack: 'без возврата' },
     buyHow: { shot: 'скрин', spoken: 'устно', share: 'отправлено вручную' },
     reopened: 'Заказ открыт снова',
     backToWork: 'Машина снова в работе',
@@ -4638,6 +4644,7 @@ export const ru = {
     condition: 'Новые или б/у',
     cond: { new: 'Новые', used: 'Б/у', both: 'Новые и б/у' },
     contractor: 'Подрядчик',
+    cashOnly: 'В долг не даёт',
     makes: 'Марки',
     otherMake: 'Другая марка',
     onlyMakes: 'Только эти марки',

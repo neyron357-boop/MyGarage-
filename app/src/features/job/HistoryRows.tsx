@@ -44,6 +44,7 @@ import {
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
+import { whenShort } from '../../domain/buyOk';
 import { dubaiTime, formatDate, formatDateTime, weekdayShort } from '../../domain/dates';
 import type { HistoryEntry, HistoryWhat, LineChange } from '../../domain/jobHistory';
 import { formatAed } from '../../domain/money';
@@ -104,6 +105,8 @@ const ICON: Record<HistoryWhat, Icon> = {
   buyAsked: IconSend,
   buyOk: IconShieldCheck,
   buyOkOff: IconShieldOff,
+  shopAsked: IconSend,
+  shopSaid: IconBuildingStore,
   closedUnpaid: IconCircleOff,
   closedOwner: IconCash,
   repairDeclined: IconX,
@@ -154,6 +157,11 @@ function changeWords(c: LineChange, t: TFunction, lang: Lang, suppliers?: Readon
 }
 
 /** Of a purchase asked about or confirmed: how, how many parts, how it is paid. */
+/** What a shop answered (v1.113): its price holds, when it comes, how many days to return it. */
+function shopWords(e: HistoryEntry, t: TFunction): string {
+  return [e.via === 'still' ? t('jobHistory.shop.same') : '', typeof e.to === 'string' ? t('jobHistory.shop.when', { at: whenShort(e.to, e.at) }) : '', e.days === undefined ? '' : e.days ? t('jobHistory.shop.back', { n: e.days }) : t('jobHistory.shop.noBack')].filter(Boolean).join(' · ');
+}
+
 const buyMore = (e: HistoryEntry, t: TFunction): string =>
   [e.via ? t(`jobHistory.buyHow.${e.via}`, { defaultValue: '' }) : '', e.count ? t('buyOk.parts', { count: e.count }) : '', e.word ? t(`buyOk.pays.${e.word}`, { defaultValue: '' }).toLowerCase() : ''].filter(Boolean).join(' · ');
 
@@ -260,6 +268,10 @@ export function historyWords(e: HistoryEntry, t: TFunction, lang: Lang, supplier
       return { main: t(`jobHistory.${e.what}`), more: [buyMore(e, t), e.fils ? aed(e.fils) : ''].filter(Boolean).join(' · ') || undefined };
     case 'buyOkOff':
       return { main: t('jobHistory.buyOkOff') };
+    case 'shopAsked':
+      return { main: t('jobHistory.shopAsked', { who: e.word ?? '' }), more: names || undefined };
+    case 'shopSaid':
+      return { main: t('jobHistory.shopSaid', { who: e.word ?? '', what: shopWords(e, t) }), more: names || undefined };
     case 'reopened':
       return { main: t(e.word === 'work' ? 'jobHistory.backToWork' : e.word === 'gone' ? 'jobHistory.backToWorkUndone' : 'jobHistory.reopened') };
     case 'closedUnpaid':

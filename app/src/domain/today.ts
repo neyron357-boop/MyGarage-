@@ -1,6 +1,7 @@
 import { SOON_DAYS, type ServiceKey } from './regularService';
 import { SERVICE_MIN_DAYS, type ServiceForecast } from './serviceDue';
 import { addDays, dubaiDate, hoursBetween, nowIso, shiftDay } from './dates';
+import { detailChips } from './lineDetail';
 import type { Phase } from './flow';
 import { isLate, isOpen, prioOf, todoMoment } from './todos';
 import type { Debt, Order, OrderItem, Reminder, Todo, Vehicle } from './types';
@@ -202,6 +203,8 @@ export const DECLINED_UNTIL = 60;
 const BOOKED_EVE_UTC = 'T13:00:00.000Z';
 /** A part's return deadline shows this many days ahead. */
 const RETURN_AHEAD = 2;
+/** …a used one a day earlier (v1.113, A19): it is to be put on and tried before it can go back. */
+const RETURN_AHEAD_USED = 3;
 
 const OIL = /\boil\b|масл/i;
 /** A job that was an oil service (the reminder for the next one). */
@@ -246,7 +249,7 @@ export function todayTasks(input: TodayInput): Task[] {
     for (const i of j.items) {
       // (v1.52.1: its return terms are set only for a part bought — no state of buying needed for it)
       if (i.kind !== 'part' || !i.returnBy || i.noReturn || i.done) continue;
-      if (i.returnBy > shiftDay(today, RETURN_AHEAD)) continue;
+      if (i.returnBy > shiftDay(today, detailChips(i.detail).kind === 'used' ? RETURN_AHEAD_USED : RETURN_AHEAD)) continue;
       tasks.push({ ...base, kind: 'returnBy', key: `return:${i.id}`, at: `${i.returnBy}T00:00:00.000Z`, late: i.returnBy < today, itemId: i.id, supplierId: i.supplierId });
     }
     // Work outside due back.

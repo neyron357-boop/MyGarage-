@@ -255,9 +255,9 @@ async function launch() {
     await sheet.locator('[data-buy-step="owner"] [data-buy-spoken]').click();
     await sheet.locator('[data-buy-go]').waitFor({ timeout: 8000 });
     await sheet.locator('[data-buy-go]').click();
-    const review = page.locator('.mantine-Modal-content').filter({ hasText: 'Please keep for us' });
+    const review = page.locator('.mantine-Modal-content').filter({ hasText: /ORDER \d+ — please/ });
     await review.waitFor({ timeout: 10000 });
-    check(((await review.textContent()) ?? '').includes('FRONT BRAKE PADS (copy TRW) — 140.00 AED'), 'the order to the supplier, seen before it goes');
+    check(((await review.textContent()) ?? '').includes('FRONT BRAKE PADS (copy TRW) — 140.00 AED + VAT'), 'the order to the supplier, seen before it goes');
     await shot('phone-09-buy-review');
     await review.getByRole('button', { name: /^Отправить/ }).first().click();
     // (A page's async waitForFunction returns at once — polled from here.)

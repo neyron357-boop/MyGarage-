@@ -132,6 +132,9 @@ export type HistoryWhat =
   | 'buyAsked'
   | 'buyOk'
   | 'buyOkOff'
+  // v1.113: an old price asked again of a shop; what a shop answered (the price holds, when it comes, how many days to return it)
+  | 'shopAsked'
+  | 'shopSaid'
   | 'claim';
 
 /** What a message to the customer was about (its template). */
@@ -158,6 +161,8 @@ export interface HistoryEntry {
   via?: string;
   /** v1.111: how many parts it is about. */
   count?: number;
+  /** v1.113: within how many days the shop takes it back; 0 — it does not. */
+  days?: number;
   /** v1.111: the screenshots kept with it — a tap opens them. */
   mediaIds?: string[];
   /** The customer's own words with his answer (v1.110, the calm-decisions audit, D4) — kept with the decision. */
@@ -365,6 +370,12 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
         break;
       case 'buy_client':
         one('buyClient', { names: ids(p.itemIds).flatMap((id) => names.get(id) ?? []), mediaIds: ids(p.mediaIds) });
+        break;
+      case 'shop_asked':
+        one('shopAsked', { names: ids(p.itemIds).flatMap((id) => names.get(id) ?? []), word: str(p.who) });
+        break;
+      case 'shop_said':
+        one('shopSaid', { names: ids(p.itemIds).flatMap((id) => names.get(id) ?? []), word: str(p.who), ...(p.still ? { via: 'still' } : {}), ...(num(p.returnDays) !== undefined ? { days: num(p.returnDays) } : {}), ...(str(p.when) ? { to: str(p.when) } : {}) });
         break;
       case 'closed_unpaid':
       case 'closed_owner':

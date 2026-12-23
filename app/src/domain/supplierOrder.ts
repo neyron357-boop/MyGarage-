@@ -2,6 +2,7 @@ import { addDays, dubaiAt, dubaiDate, dubaiTime, nowIso, shiftDay } from './date
 import { detailChips } from './lineDetail';
 import { formatAed } from './money';
 import type { OrderItem, PartOffer } from './types';
+import { orderHead, RETURN_ASK, RETURN_ASK_USED, stillHead, PRICE_ONLY, WHEN_HERE } from './shopTalk';
 import { signed, type SignFrom } from './signature';
 
 /*
@@ -20,6 +21,8 @@ export interface OrderLine {
   brand?: string;
   /** The supplier's price for one, without VAT (fils), as they said it. */
   costFils?: number;
+  /** v1.113: this shop sells it without VAT (the line's own «Куплено без VAT»): said so, no VAT added at the door. */
+  noVat?: boolean;
 }
 
 export type Collect = { by: 'pickup'; at: string } | { by: 'deliver' };
@@ -40,19 +43,39 @@ export function orderKind(item: Pick<OrderItem, 'detail'>, offer?: Pick<PartOffe
   return offer && !offer.unsure ? offer.kind : undefined;
 }
 
-/** The order to the supplier: the car, each part as offered, when it is collected. `at` — «today 16:00», as said. */
-export function supplierOrderText(car: { title: string; vin?: string }, lines: OrderLine[], collect: Collect, from?: SignFrom): string {
-  const out = [`*${car.title.trim()}*${car.vin ? ` · VIN ${car.vin}` : ''}`, '', 'Please keep for us:'];
-  for (const [k, l] of lines.entries()) {
-    const what = [l.kind ? KIND[l.kind] ?? l.kind : '', l.brand ?? ''].filter(Boolean).join(' ');
-    const qty = l.qty > 1 ? ` × ${l.qty}` : '';
-    const price = l.costFils ? ` — ${formatAed(l.costFils, 'en')}` : '';
-    out.push(`${k + 1}. ${l.name}${what ? ` (${what})` : ''}${qty}${price}`);
-  }
-  out.push('', collect.by === 'deliver' ? 'Please deliver to the garage.' : `We will collect ${collect.at}.`, 'Thank you!');
+/** A part as the shop reads it: «1. FRONT BRAKE PADS (original) × 2 — 180.00 AED + VAT each». */
+const partLine = (l: OrderLine, k: number): string => {
+  const what = [l.kind ? KIND[l.kind] ?? l.kind : '', l.brand ?? ''].filter(Boolean).join(' ');
+  const qty = l.qty > 1 ? ` × ${l.qty}` : '';
+  // v1.113: the price is one piece's and without VAT — said, or the shop's man at the door asks for more than was agreed.
+  const price = l.costFils ? ` — ${formatAed(l.costFils, 'en')}${l.noVat ? '' : ' + VAT'}${l.qty > 1 ? ' each' : ''}${l.noVat ? ', no VAT' : ''}` : '';
+  return `${k + 1}. ${l.name}${what ? ` (${what})` : ''}${qty}${price}`;
+};
+const carLine = (car: { title: string; vin?: string }): string => `*${car.title.trim()}*${car.vin ? ` · VIN ${car.vin}` : ''}`;
+
+/**
+ * The order to the supplier: the car, each part as offered, when it is collected. `at` — «today 16:00», as said.
+ * v1.113 (the calm-decisions audit, A2, A4, A6, Н9): it begins with the word ORDER and the job's number — not to be taken for a
+ * question about prices, nor the question for an order; the total with VAT (`sum`, as the garage counts the purchase); when it comes
+ * (they bring it) and how many days to return it — asked in the same message, the answer is read by itself (services/shopAnswers.ts).
+ */
+export function supplierOrderText(car: { title: string; vin?: string; number?: number }, lines: OrderLine[], collect: Collect, from?: SignFrom, sum?: { sum: number; vat: number }): string {
+  const out = [carLine(car), '', orderHead(car.number, collect.by), ...lines.map(partLine)];
+  if (sum?.sum && lines.every((l) => l.costFils)) out.push(`Total${sum.vat ? ' with VAT' : ''}: ${formatAed(sum.sum, 'en')}${sum.vat ? '' : ', no VAT'}`);
+  out.push('', collect.by === 'deliver' ? 'Please deliver to the garage.' : `We will collect ${collect.at}.`);
+  if (collect.by === 'deliver') out.push(WHEN_HERE);
+  out.push(lines.some((l) => l.kind === 'used') ? RETURN_ASK_USED : RETURN_ASK, 'Thank you!');
   // v1.19: the garage's name under it, small (domain/signature.ts)
   return signed(out.join('\n'), from);
 }
+
+/** v1.113 (A22): prices said days ago, asked again before the order — short, and not an order. */
+export function stillText(car: { title: string; vin?: string; number?: number }, lines: OrderLine[], from?: SignFrom): string {
+  return signed([carLine(car), '', stillHead(car.number), ...lines.map(partLine), '', PRICE_ONLY].join('\n'), from);
+}
+
+/** This shop sells the part without VAT: said on the line for its own supplier — not told to another shop. */
+export const sellsNoVat = (i: Pick<OrderItem, 'purchaseVatFils' | 'supplierId'>, supplierId?: string): boolean => i.purchaseVatFils === 0 && (!i.supplierId || !supplierId || i.supplierId === supplierId);
 
 type Buyable = Pick<OrderItem, 'kind' | 'customerSupplied' | 'procurementStatus' | 'approvalState' | 'unconfirmed'>;
 

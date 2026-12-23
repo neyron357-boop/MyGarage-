@@ -322,10 +322,12 @@ export function searchBought(points: PricePoint[], words: { tokens: string[]; ca
  * on a draft without a customer's price, or with the one the history put — the customer's price by the garage's markup
  * (`withMarkup`, in the line's VAT mode, as «+ Цена» counts it). The AI's and the answers' marks go: the history set it.
  */
-export function historyPatch(item: Pick<OrderItem, 'approvalState' | 'unitPriceFils' | 'unitGrossFils' | 'vatRateBp' | 'costFrom'> & { partNumber?: string }, point: Pick<PricePoint, 'id' | 'costFils' | 'supplierId' | 'at'> & { partNumber?: string }, s: { defaultMarkupBp: number; vatRateBp: number; pricesIncludeVat: boolean }): Partial<OrderItem> {
+export function historyPatch(item: Pick<OrderItem, 'approvalState' | 'unitPriceFils' | 'unitGrossFils' | 'vatRateBp' | 'costFrom'> & Partial<Pick<OrderItem, 'partNumber' | 'supplierId' | 'purchaseVatFils'>>, point: Pick<PricePoint, 'id' | 'costFils' | 'supplierId' | 'at'> & { partNumber?: string }, s: { defaultMarkupBp: number; vatRateBp: number; pricesIncludeVat: boolean }): Partial<OrderItem> {
   const fils = point.costFils ?? 0;
-  const from: NonNullable<OrderItem['costFrom']> = { point: point.id, fils, at: point.at };
+  const from: NonNullable<OrderItem['costFrom']> = { point: point.id, fils, at: point.at, ...(point.supplierId ? { supplierId: point.supplierId } : {}) };
   const patch: Partial<OrderItem> = { costPriceFils: fils, supplierId: point.supplierId, costAi: undefined, costBy: undefined };
+  // (v1.113: «без VAT» was the other shop's)
+  if (item.purchaseVatFils === 0 && item.supplierId && item.supplierId !== point.supplierId) patch.purchaseVatFils = undefined;
   const byHistory = item.costFrom?.price !== undefined && item.unitPriceFils === item.costFrom.price;
   if (item.approvalState === 'draft' && (!item.unitPriceFils || byHistory)) {
     const rate = item.vatRateBp || s.vatRateBp;
@@ -347,7 +349,7 @@ export function historyPatch(item: Pick<OrderItem, 'approvalState' | 'unitPriceF
 export function historyPick(item: Pick<OrderItem, 'partNumber' | 'supplierId'>, point: Pick<PricePoint, 'id' | 'costFils' | 'supplierId' | 'at'> & { partNumber?: string }): Partial<OrderItem> {
   return {
     ...(point.supplierId ? { supplierId: point.supplierId } : {}),
-    costFrom: { point: point.id, fils: point.costFils ?? 0, at: point.at },
+    costFrom: { point: point.id, fils: point.costFils ?? 0, at: point.at, ...(point.supplierId ? { supplierId: point.supplierId } : {}) },
     costAi: undefined,
     costBy: undefined,
     ...(!item.partNumber?.trim() && point.partNumber ? { partNumber: point.partNumber } : {}),
@@ -358,6 +360,7 @@ export function historyPick(item: Pick<OrderItem, 'partNumber' | 'supplierId'>, 
 export const historyBefore = (i: OrderItem): Partial<OrderItem> => ({
   partNumber: i.partNumber,
   costPriceFils: i.costPriceFils,
+  purchaseVatFils: i.purchaseVatFils,
   supplierId: i.supplierId,
   unitPriceFils: i.unitPriceFils,
   unitGrossFils: i.unitGrossFils,

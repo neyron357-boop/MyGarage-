@@ -1,4 +1,4 @@
-import type { PartAsk, PartOffer } from './types';
+import type { OrderItem, PartAsk, PartOffer } from './types';
 
 /*
  * Where a supplier's offer came from (v1.93, the owner: «по нажатию на предложение переход к исходному сообщению WhatsApp с
@@ -25,6 +25,27 @@ export function offerSource(o: Pick<PartOffer, 'msg' | 'supplierId'>, asks: Part
   }
   const ask = asks.find((a) => a.supplierId === o.supplierId && a.phone);
   return { msg: o.msg, chat: own ?? (ask ? `${ask.phone}@c.us` : undefined) };
+}
+
+/**
+ * When a price was said (v1.113, A22: how old it is): his last word on it — the answer it was read from, or his «yes, the same» since; a
+ * line's cost put by an answer or off the history. Typed by the manager — his own word, no age.
+ */
+export function priceSaidAt(i: Pick<OrderItem, 'costBy' | 'costFrom' | 'shopSaid' | 'supplierId' | 'offers'>, c: { offer?: PartOffer; costFils?: number; supplierId?: string; priceOf?: string }, asks: PartAsk[] = []): string | undefined {
+  // (another shop's price, shown for want of this one's — nothing this shop said)
+  if (!c.costFils || c.priceOf) return undefined;
+  if (c.offer && c.offer.costFils === c.costFils) {
+    const at = c.offer.still ?? offerSource(c.offer, asks)?.at ?? (i.costBy?.offer === c.offer.id ? i.costBy.at : undefined);
+    if (at) return at;
+  }
+  if (c.supplierId && i.supplierId !== c.supplierId) return undefined;
+  if (i.shopSaid?.price?.fils === c.costFils && i.shopSaid.by === i.supplierId) return i.shopSaid.price.at;
+  if (i.costBy?.fils === c.costFils) {
+    // The line's supplier changed since: the price is of the one who answered.
+    const by = i.offers?.find((o) => o.id === i.costBy!.offer)?.supplierId;
+    return !by || by === i.supplierId ? i.costBy.at : undefined;
+  }
+  return i.costFrom?.fils === c.costFils && (!i.costFrom.supplierId || i.costFrom.supplierId === i.supplierId) ? i.costFrom.at : undefined;
 }
 
 /** The offers as the screen lists them: priced first, the cheapest first; then the ones without a price; «нет в наличии» last. */

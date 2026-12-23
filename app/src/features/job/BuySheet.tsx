@@ -1,22 +1,27 @@
 import { Button, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconChevronDown, IconCircle, IconCircleCheckFilled, IconShoppingCart, IconUsers } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconChevronDown, IconCircle, IconCircleCheckFilled, IconShoppingCart, IconUsers } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
-import { buySum, buyWords, cashShort, clientStep, ownerStep, type BuyOkLine, type BuyPay } from '../../domain/buyOk';
-import { formatDateTime } from '../../domain/dates';
+import { buySum, buyWords, cashShort, clientStep, ownerStep, whenShort, type BuyOkLine, type BuyPay } from '../../domain/buyOk';
+import { formatDateTime, formatDate, nowIso } from '../../domain/dates';
 import { unpriced } from '../../domain/flow';
+import { paidNet } from '../../domain/invoice';
 import { itemTitle } from '../../domain/items';
 import { formatAed } from '../../domain/money';
 import { consentOf } from '../../domain/jobStatus';
+import { offerSource, priceSaidAt } from '../../domain/offerSource';
+import { priceOldDays } from '../../domain/shopTalk';
 import { buyChoice, collectOf, collectWhens, orderable, orderKind, takenFirst, toBuy, type BuyChoice, type CollectWhen } from '../../domain/supplierOrder';
 import { shortSupplier } from '../../domain/suppliers';
 import type { OrderItem, PartOffer, Supplier } from '../../domain/types';
 import { waAutoOf, type WaTarget } from '../../domain/waAuto';
 import { agreeByClient, askOwner, buysGoing, confirmByOwner, openBuyOf, ownerAskOnWay, ownerAskWords, takeBackClient, takeBackOk, type BuyAsk } from '../../services/buyOk';
+import { openCreditors } from '../../services/debtPay';
 import { cashState } from '../../services/money';
 import type { OrderBundle } from '../../services/orders';
+import { askStill, stillsOnWay, type StillPick } from '../../services/shopAnswers';
 import { orderedByHand, orderFromSupplier, type BuyPick, type OrderByHand } from '../../services/supplierOrder';
 import { saveWaAuto } from '../../services/waAuto';
 import { useWaAsks } from '../../services/waConfirm';
@@ -29,6 +34,7 @@ import { haptic } from '../../ui/haptics';
 import { useAction, useErrorText, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { holdKeyboard } from '../../ui/keyboard';
 import { useWaSel } from '../../ui/waSel';
+import { CustomerLineView, useCustomerLine } from '../customers/CustomerLine';
 import { ChatPicker } from '../whatsapp/ChatPicker';
 import { usePasteFiles } from '../whatsapp/Files';
 import { BuyByHand, BuyPayRow, BuySteps, type StepsHandle, type Who } from './BuyOk';
@@ -106,7 +112,7 @@ export function BuySheet({ b, opened, onClose }: { b: OrderBundle; opened: boole
   const allOn = free.length > 0 && free.every(({ i, c }) => isOn(i, c));
   // How it is paid: cash while the cash box has enough for all of it; not — the card, by itself.
   const cash = useScreenLiveQuery(() => (opened ? cashState().then((c) => c.expected) : undefined), [opened]);
-  const total = buySum(chosen.map(({ i, c }) => ({ item: i, costFils: c.costFils }))).sum;
+  const { sum: total, vat } = buySum(chosen.map(({ i, c }) => ({ item: i, costFils: c.costFils, supplierId: c.supplierId })));
   const short = cash === undefined ? 0 : cashShort(total, cash);
   const pay: BuyPay = short && (wayPicked ?? 'cash') === 'cash' ? 'card' : (wayPicked ?? 'cash');
   // The two yeses, read from the job's own records.
@@ -135,6 +141,69 @@ export function BuySheet({ b, opened, onClose }: { b: OrderBundle; opened: boole
   const handNow = step === 'go' ? byHand.filter((h) => h.of === ofShop(h.id)) : [];
   const ready = useWaSel(waReady);
   const boss = waAutoOf(b.settings.waAuto).boss.to;
+  // v1.113 (the calm-decisions audit, A22): a shop's price of days ago — said on its row, asked again by one tap before the order.
+  const now = nowIso();
+  const askedAt = useMemo(() => {
+    const out = new Map<string, string>();
+    for (const e of b.events) if (e.type === 'shop_asked') for (const id of (e.payload?.itemIds as string[] | undefined) ?? []) out.set(`${e.payload?.supplierId}:${id}`, e.at);
+    return out;
+  }, [b.events]);
+  // Being asked already: prepared in «Проверить и отправить», or handed over and not gone.
+  const asking = stillsOnWay(b.order.id);
+  const saidAt = (o: PartOffer) => offerSource(o, b.order.asks)?.at ?? '';
+  /** Its price, how many days old; asked about it since — when; another one said since — `now` (the line keeps the price the manager set). */
+  const oldOf = (i: OrderItem, c: BuyChoice): OldPrice | undefined => {
+    if (!toBuy(i) || going.has(i.id) || !c.supplierId) return undefined;
+    const asked = askedAt.get(`${c.supplierId}:${i.id}`);
+    // (looked for among his offers, not on the choice: the one the owner was asked about may be gone, its price with it)
+    const since = asked ? (i.offers ?? []).filter((o) => o.supplierId === c.supplierId && !o.na && !!o.costFils && saidAt(o) > asked && (!c.offer || c.offer.unsure || o.unsure || o.kind === c.offer.kind)).sort((x, y) => Number(y.kind === c.offer?.kind) - Number(x.kind === c.offer?.kind) || saidAt(y).localeCompare(saidAt(x))) : [];
+    // («the same» said to it since — it holds)
+    const holds = !!asked && ((c.offer?.costFils === c.costFils && (c.offer?.still ?? '') > asked) || (i.shopSaid?.price?.fils === c.costFils && i.shopSaid?.by === c.supplierId && (i.shopSaid?.price?.at ?? '') > asked));
+    if (!holds && since.length && c.costFils && !since.some((o) => o.costFils === c.costFils)) return { now: since[0].costFils };
+    if (asking.has(`${c.supplierId}:${i.id}`)) return { going: true };
+    const at = priceSaidAt(i, c, b.order.asks);
+    const days = priceOldDays(at, (c.costFils ?? 0) * i.qty, now);
+    if (!days) return undefined;
+    return { days, ...(asked && asked > at! ? { asked } : {}) };
+  };
+  /** The shop said since that it has none: its price stands on the line, the part is not there. */
+  const goneOf = (i: OrderItem, c: BuyChoice): boolean => {
+    const his = (i.offers ?? []).filter((o) => o.supplierId === c.supplierId);
+    if (!toBuy(i) || !c.supplierId || !his.length || his.some((o) => !o.na)) return false;
+    // (his «no» after that price was said or asked about — a price agreed by phone after it is not «gone»)
+    const price = priceSaidAt(i, c, b.order.asks) ?? askedAt.get(`${c.supplierId}:${i.id}`);
+    return !!price && his.some((o) => saidAt(o) > price);
+  };
+  const old = chosen.filter(({ i, c }) => {
+    const o = oldOf(i, c);
+    return !!o?.days && !o.asked && !goneOf(i, c);
+  });
+  const askOld = () =>
+    run(async () => {
+      const by = new Map<string, StillPick[]>();
+      for (const { i, c } of old) by.set(c.supplierId!, [...(by.get(c.supplierId!) ?? []), { itemId: i.id, costFils: c.costFils!, offer: c.offer }]);
+      let went = false;
+      let failed: unknown;
+      // (a shop with no WhatsApp does not keep the others from being asked)
+      for (const [id, picks] of by) {
+        try {
+          went = (await askStill(b.order.id, id, picks)) || went;
+        } catch (e) {
+          failed ??= e;
+        }
+      }
+      if (failed) throw failed;
+      if (!went) return;
+      haptic('success');
+      // («Проверить и отправить» comes up over the job)
+      onClose();
+    });
+  // Whose debt and money this is (C2, C14): his cars gone unpaid, what he has already paid for this job.
+  const his = useCustomerLine(opened ? b.order.customerId : undefined, true);
+  const prepaid = paidNet(b.payments);
+  // A shop that gives nothing on credit any more (C29) — with «В долг» picked: said, with what is owed to it.
+  const cashOnly = pay === 'credit' ? [...bySupplier.keys()].flatMap((id) => (suppliers ?? []).filter((s): s is Supplier => !!s && s.id === id && !!s.cashOnly)) : [];
+  const owed = useScreenLiveQuery(() => (cashOnly.length ? openCreditors(1000) : undefined), [cashOnly.map((s) => s.id).join()]);
   const asks = (): BuyAsk[] => chosen.map(({ i, c }) => ({ itemId: i.id, costFils: c.costFils, supplierId: c.supplierId, offerId: c.offer?.id }));
 
   // Opened again: the parts, prices, shops and the way of payment as the owner was asked about them — until they are ordered.
@@ -293,7 +362,8 @@ export function BuySheet({ b, opened, onClose }: { b: OrderBundle; opened: boole
     // (his name and the sum — over the button: together they are wider than a phone)
     ask: t('buyOk.ask'),
     confirm: t('buyOk.okShot'),
-    go: [t('buy.go', { n: chosen.length }), sumWords].filter(Boolean).join(' · '),
+    // (v1.113: the sum the shop's man asks for at the door — with VAT, said so; how many — at the top of the parts)
+    go: total ? t(vat ? 'buy.goVat' : 'buy.goSum', { sum: sumWords }) : t('buy.go', { n: chosen.length }),
   }[step];
   const openRow = (i: OrderItem) => {
     const opening = open !== i.id;
@@ -305,6 +375,16 @@ export function BuySheet({ b, opened, onClose }: { b: OrderBundle; opened: boole
   return (
     <Modal opened={opened} onClose={onClose} title={t('buy.title')} classNames={{ content: 'sheet-grouped buy-sheet' }}>
       <Stack gap="md">
+        {(!!his?.owesFils || prepaid > 0) && (
+          <div className="buy-client" data-buy-client>
+            {his && <CustomerLineView line={his} debt />}
+            {prepaid > 0 && (
+              <span className="tnum" data-buy-prepaid>
+                {t('buy.prepaid', { sum: formatAed(prepaid, lang) })}
+              </span>
+            )}
+          </div>
+        )}
         {parts.length ? (
           <div>
             <div className="buy-head">
@@ -332,6 +412,8 @@ export function BuySheet({ b, opened, onClose }: { b: OrderBundle; opened: boole
                   offers={offersOf(i)}
                   waits={waits(i)}
                   going={going.has(i.id)}
+                  old={oldOf(i, c)}
+                  gone={goneOf(i, c)}
                   nameOf={nameOf}
                   onTick={() => (setTicked((x) => ({ ...x, [i.id]: !isOn(i, c) })), haptic('selection'))}
                   onOpen={() => openRow(i)}
@@ -345,6 +427,11 @@ export function BuySheet({ b, opened, onClose }: { b: OrderBundle; opened: boole
                 />
               ))}
             </div>
+            {old.length > 0 && ready && (
+              <Button variant="light" color="gray" fullWidth mt={8} leftSection={<IconBrandWhatsapp size={18} />} loading={busy} onClick={() => void askOld()} data-buy-still>
+                {t('buy.still', { n: old.length })}
+              </Button>
+            )}
           </div>
         ) : (
           <Text c="dimmed" size="sm">
@@ -382,7 +469,19 @@ export function BuySheet({ b, opened, onClose }: { b: OrderBundle; opened: boole
             ))}
           </div>
         </div>
-        {parts.length > 0 && <BuyPayRow pay={pay} onPay={setWay} cashFils={cash} short={short} />}
+        {parts.length > 0 && (
+          <div>
+            <BuyPayRow pay={pay} onPay={setWay} cashFils={cash} short={short} />
+            {cashOnly.map((s) => {
+              const left = owed?.find((x) => x.pick.kind === 'supplier' && x.pick.id === s.id)?.leftFils;
+              return (
+                <div key={s.id} className="buy-note" data-buy-cash-only={s.id}>
+                  {[t('buy.cashOnly', { name: shortSupplier(s.name) }), left ? t('buy.weOwe', { sum: formatAed(left, lang) }) : ''].filter(Boolean).join(' · ')}
+                </div>
+              );
+            })}
+          </div>
+        )}
         {parts.length > 0 && (
           <BuySteps
             handle={steps}
@@ -407,7 +506,7 @@ export function BuySheet({ b, opened, onClose }: { b: OrderBundle; opened: boole
               {/* to whom the button sends: the owner, or the shops (the other steps send nothing) */}
               {(step === 'go' || step === 'supplier' || step === 'ask') && bySupplier.size > 0 && (
                 <div className="buy-to" data-buy-to>
-                  {step === 'ask' ? [boss?.name, total ? formatAed(total, lang) : ''].filter(Boolean).join(' · ') : [...bySupplier].map(([id, list]) => (bySupplier.size > 1 ? `${nameOf(id)} · ${list.length}` : nameOf(id))).join(', ')}
+                  {step === 'ask' ? [boss?.name, total ? formatAed(total, lang) : ''].filter(Boolean).join(' · ') : [...bySupplier].map(([id, list]) => (bySupplier.size > 1 ? `${nameOf(id)} ${formatAed(buySum(list.map(({ i, c }) => ({ item: i, costFils: c.costFils, supplierId: id }))).sum, lang, false)}` : nameOf(id))).join(', ')}
                 </div>
               )}
               {step === 'go' ? (
@@ -446,7 +545,16 @@ export function BuySheet({ b, opened, onClose }: { b: OrderBundle; opened: boole
 }
 
 /** One part: taken or not, from whom and what kind, its price; opened — the offers and the price typed. */
-function BuyRow({ i, c, on, open, name, from, priceOf, offers, waits, going, nameOf, onTick, onOpen, onOffer, onPrice }: {
+/** A shop's price of days ago (v1.113): its age, when he was asked again; or the other price he said to that. */
+interface OldPrice {
+  days?: number;
+  asked?: string;
+  now?: number;
+  /** The question is on its way. */
+  going?: boolean;
+}
+
+function BuyRow({ i, c, on, open, name, from, priceOf, offers, waits, going, old, gone, nameOf, onTick, onOpen, onOffer, onPrice }: {
   i: OrderItem;
   c: BuyChoice;
   on: boolean;
@@ -460,13 +568,18 @@ function BuyRow({ i, c, on, open, name, from, priceOf, offers, waits, going, nam
   waits: boolean;
   /** In an order to a shop not gone yet. */
   going: boolean;
+  /** v1.113: the shop's price is days old; asked about it since. */
+  old?: OldPrice;
+  /** v1.113: the shop says it has none now. */
+  gone?: boolean;
   nameOf: (id?: string) => string;
   onTick: () => void;
   onOpen: () => void;
   onOffer: (o: PartOffer) => void;
   onPrice: (fils: number | undefined) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language === 'en' ? 'en' : 'ru';
   const kind = orderKind(i, c.offer);
   const box = useRef<HTMLDivElement>(null);
   const typed = !offers.length;
@@ -495,7 +608,16 @@ function BuyRow({ i, c, on, open, name, from, priceOf, offers, waits, going, nam
               {from === null && <span className="buy-row-warn">{t('buy.noSupplier')}</span>}
               {dim && <span>{dim}</span>}
               {priceOf && <span className="buy-row-warn" data-buy-price-of>{t('buy.priceOf', { name: priceOf })}</span>}
+              {gone && <span className="buy-row-warn" data-buy-gone>{t('buy.gone')}</span>}
+              {old && !gone && (
+                <span className={old.asked || old.going ? undefined : 'buy-row-warn'} data-buy-old={old.days ?? (old.now ? 'new' : 'going')}>
+                  {old.going ? t('buy.stillGoing') : old.now ? t('buy.nowPrice', { sum: formatAed(old.now, lang, false) }) : old.asked ? t('buy.askedOld', { at: whenShort(old.asked, nowIso()) }) : t('buy.old', { n: old.days })}
+                </span>
+              )}
               {!toBuy(i) && <span>{t('buy.bought')}</span>}
+              {/* v1.113: what the shop answered to the order */}
+              {(i.procurementStatus === 'ordered' || i.procurementStatus === 'in_transit') && i.shopSaid?.when && i.expectedAt && <span data-buy-comes>{t('buy.comes', { at: whenShort(i.expectedAt, nowIso()) })}</span>}
+              {!toBuy(i) && i.shopSaid?.back && !i.shopSaid.back.hand && (i.noReturn || i.returnBy) && <span data-buy-back>{i.noReturn ? t('parts.noReturn') : t('parts.returnUntil', { date: formatDate(i.returnBy!).slice(0, 5) })}</span>}
               {going && <span data-buy-going>{t('buyOk.going')}</span>}
               {waits && !going && <span data-buy-waits>{t('buy.waits')}</span>}
             </span>

@@ -3,6 +3,7 @@ import { anyCountryPart } from './carOrigin';
 import { roundFils } from './money';
 import { PART_WORDS, partWordsIn, partWordsOf } from './partWords';
 import { isSignatureLine } from './signature';
+import { isShopHead, isShopTotal, isShopWord } from './shopTalk';
 
 /*
  * A supplier's answer to the garage's parts request, read without AI (v0.79, the user: «прочитать переписки с
@@ -99,6 +100,11 @@ export interface ParsedReply {
    * theirs, not every line's (set by services/waAsk.ts from the thread).
    */
   focus?: number[];
+  /**
+   * v1.113: the lines (their indexes) whose old price we asked him about just before («is your price still the same?»): what he says of one
+   * takes that price's place — a number without a kind is of the kind he sold it as, «not available» — none of it any more.
+   */
+  still?: { index: number; fils?: number; kind?: OfferKind }[];
   /** v1.94: the message whose prices a kind alone is about (our kind question quoted it — services/waAsk.ts). */
   kindMsg?: string;
 }
@@ -137,6 +143,8 @@ const clean = (s: string) =>
   s
     .replace(/\r/g, '')
     .replace(/[‒-―−]/g, '-')
+    // v1.113: our question on a line of two sides, sent back with it
+    .replace(/\(\s*both sides in stock\s*\??\s*\)/gi, ' ')
     .replace(/×/g, 'x')
     // v1.04 (read in the garage's chats): «140X× 2» — the sign typed twice; «× 2....265» — dots part the price as dashes do;
     // «295+TAX AFTER MARKET» — one word
@@ -350,12 +358,14 @@ function nameTokens(name: string) {
 function ours(line: string): boolean {
   const l = line.trim();
   if (!l) return true;
-  if (/^(vin\b|made in\b|price and availability|diagrams in the photos|photos of the car|used parts|part no\b|part:|tyres: size, year\b)/i.test(l)) return true;
+  if (/^(vin\b|made in\b|price and availability|diagrams in the photos|photos of the (?:car|parts)|used parts|part no\b|part:|tyres: size, year\b)/i.test(l)) return true;
+  // v1.113: our order, our question about an old price, «PRICE ONLY» (domain/shopTalk.ts)
+  if (isShopWord(l)) return true;
   if (/^[A-HJ-NPR-Z0-9]{17}$/i.test(l)) return true;
   // v1.19: our signature under the request, pasted back with it
   if (isSignatureLine(l)) return true;
   // v1.110: our order (domain/supplierOrder.ts): its car line, when we come
-  if (/·\s*VIN\s+[A-Z0-9]{8,17}$/i.test(l) || /^(please keep for us|we will collect|please deliver to the garage)\b/i.test(l)) return true;
+  if (/·\s*VIN\s+[A-Z0-9]{8,17}$/i.test(l)) return true;
   // our car line, as we write it: «Toyota Camry 2019» (a model's year, no price words)
   // (v1.94: and its engine — «Toyota HiLux 2019 2.4L 2GD»: until v1.94 its year was read as a price)
   if (/^\*?[A-Za-z][\w -]{1,40}\s(19|20)\d{2}(\s+\d(\.\d)?\s*L)?(\s+(?=[\w-]*[A-Za-z])[\w-]{2,14})?\*?$/i.test(l) && !/\b(org|dup|vat|tax|aed)\b|--/i.test(l)) return true;
@@ -363,18 +373,90 @@ function ours(line: string): boolean {
 }
 
 /**
- * v1.110 (the calm-decisions audit, A20): our own order sent back («Please keep for us: ⏎ 1. BRAKE PADS (original) — 180.00 AED») —
- * our words, not an answer (read as three prices: 180, the car's year, the hour we come). What he wrote after a line of it is his.
+ * v1.110 (the calm-decisions audit, A20): our own order sent back («ORDER 512 — please send: ⏎ 1. BRAKE PADS (original) — 180.00 AED
+ * + VAT») — our words, not an answer (read as three prices: 180, the car's year, the hour we come). What he wrote after a line of it
+ * is his. v1.113: `mine` — the lines as we sent them: one with the price changed in it («… — 190.00 AED + VAT») is his answer.
  */
-function withoutOrder(lines: string[]): string[] {
-  if (!lines.some((l) => /^\s*please keep for us\s*:?\s*$/i.test(l))) return lines;
+const ownLine = (l: string): string => clean(l).toUpperCase().replace(/[^\p{L}\p{N}.+]+/gu, ' ').trim();
+/** Our order's and price question's part lines, as they are compared (`parseReply` `mine`). */
+export const ownLines = (texts: string[]): Set<string> => new Set(texts.flatMap((t) => clean(t).split('\n')).filter((l) => /^\s*\d{1,2}\.\s.*\sAED\b/i.test(l)).map(ownLine));
+
+function withoutOrder(lines: string[], mine?: ReadonlySet<string>): string[] {
+  if (!lines.some(isShopHead)) return lines;
   return lines.flatMap((l) => {
-    if (/^\s*thank you!?\s*$/i.test(l)) return [];
-    const m = /^(\s*\d{1,2}\.\s.*?)\s+-\s+[\d,]+\.\d{2}\s*AED\b(.*)$/i.exec(l);
-    if (m) return m[2].trim() ? [`${m[1]} ${m[2].trim()}`] : [];
+    if (/^\s*thank you!?\s*$/i.test(l) || isShopTotal(l)) return [];
+    const m = /^(\s*\d{1,2}\.\s.*?)\s+-\s+([\d,]+(\.\d{2})?\s*AED\b(?:\s*\+\s*VAT\b)?(?:\s*each\b)?(?:,\s*no\s+VAT\b)?)(.*)$/i.exec(l);
+    // (we write two decimals: a round number is his)
+    if (m && !m[3] && !mine?.size) return [l];
+    if (m && mine?.size && !mine.has(ownLine(`${m[1]} - ${m[2]}`))) return [`${m[1].replace(/\([^()]*\)/g, ' ').replace(/x\s*\d+\s*$/i, '')} ${m[2].replace(/\bAED\b|\beach\b|,\s*no\s+VAT\b/gi, ' ')} ${m[4].trim()}`.trim()];
+    if (m) return m[4].trim() ? [`${m[1]} ${m[4].trim()}`] : [];
     // (a line with no price of ours, nothing after it)
     return /^\s*\d{1,2}\.\s[^()]*(?:\([^()]*\))?\s*(?:x\s*\d+)?\s*$/i.test(l) && !atoms(l.replace(/^\s*\d{1,2}\./, '').replace(/x\s*\d+\s*$/i, '')).length && !isNa(l) ? [] : [l];
   });
+}
+
+/* ---------- An answer to «is your price still the same?» ---------- */
+
+const set = (s: string): ReadonlySet<string> => new Set(s.split(' '));
+const CALL = 'bro brother boss sir dear my friend habibi sorry now it is its the this ya please pls thanks thank you today';
+const CALLS = set(CALL);
+const NO_WORDS = set(`${CALL} no not na n nil available availble avilable avail avl avbl have stock out of finish finished we i dont`);
+const PRICE_WORDS = set(`${CALL} yes ok okay okk yeah sure aed dh dhs dhm dirham dirhams vat tax plus each pc pcs piece only price new last final best rate available avl have increased changed become becomes became for will be`);
+/** «Left not available» — of which part? A side is on more lines than one, or half of one. */
+const SIDE = set('left right front rear back upper lower inner outer lh rh fr rr both one');
+const OF_NO = /(?:^|[^a-z])(?:n\/?a|nil|not?|dont|out of stock|finish\w*)(?:[^a-z]|$)/i;
+
+/**
+ * v1.113: the whole of his answer is plain — one price a line («235», «sorry now 235+vat», «2. pump 190»), each price with its kind
+ * («235 org 90 dup»), or «not available» of a named line or of everything. Such an answer takes the place of the price we asked about;
+ * any other («235 copy 130», «only pump», «120 total», «pump no have, thermostat same») is left to the manager: four reviews of
+ * exceptions kept finding one more, so every word is to be known, as in `termsSaid` (domain/shopTalk.ts).
+ */
+export function plainAnswer(text: string, titles: string[], o: { mine?: ReadonlySet<string>; brands?: string[]; car?: string } = {}): boolean {
+  const names = titles.map((t) => new Set(t.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1)));
+  const known = new Set([...names.flatMap((n) => [...n]), ...(o.brands ?? []).flatMap((b) => b.toLowerCase().split(/[^a-z0-9]+/))]);
+  // («Total» is an oil's name too: «120 total» — of what?)
+  known.delete('total');
+  // («+10» — how much it moved)
+  if (/(?:^|\s)\+\s?\d/.test(text)) return false;
+  let no = 0;
+  let noAll = false;
+  let rows = 0;
+  let same = false;
+  /** The kinds of prices on lines that name no part. */
+  const loose = new Set<string>();
+  for (const raw of withoutOrder(clean(text).split('\n'), o.mine)) {
+    const line = raw.toLowerCase().trim();
+    if (!line || isShopWord(line) || isShopHead(line) || isSignatureLine(raw) || /·\s*vin\s/.test(line) || (o.car && line.startsWith(o.car.toLowerCase()))) continue;
+    const at = /^\d{1,2}\s*(?:[.):]|-)\s+(?=\S)/.exec(line);
+    const body = line.slice(at?.[0].length ?? 0).replace(/['’]/g, '');
+    const said: string[] = body.match(/\d[\d,]*(?:\.\d+)?|[a-z]+|[^\x00-\x7f\s]+/g) ?? [];
+    const about = names.filter((n) => said.some((w) => n.has(w))).length;
+    if (titles.length > 1 && about > 1) return false;
+    const rest = said.filter((w) => !known.has(w));
+    if (rest.some((w) => w === 'same')) same = true;
+    if (!rest.length || rest.every((w) => /^(?:ok|okay|yes|same|bro|brother|boss|sir)$/.test(w))) continue;
+    rows++;
+    const nums = rest.filter((w) => /^\d/.test(w));
+    if (!nums.length) {
+      if (!at && said.some((w) => SIDE.has(w))) return false;
+      // («no have copy» — the copy; «not finished» — there is)
+      if (/\bnot\s+(?:finish\w*|out)\b/.test(body)) return false;
+      const k = rest.findIndex((w) => !!kindOfWord(w.toUpperCase()));
+      if (k >= 0 && rest.slice(0, k).some((w) => NO_WORDS.has(w) && !CALLS.has(w))) return false;
+      if (!OF_NO.test(body) || !rest.every((w) => NO_WORDS.has(w) || !!kindOfWord(w.toUpperCase()))) return false;
+      no++;
+      if (!at && !about) noAll = true;
+      continue;
+    }
+    const kinds = rest.map((w) => (/^\d/.test(w) ? '#' : kindOfWord(w.toUpperCase()) ? 'K' : PRICE_WORDS.has(w) ? '' : '?')).join('');
+    if (kinds.includes('?') || !(nums.length === 1 ? /^K*#K*$/ : /^(?:(?:#K)+|(?:K#)+)$/).test(kinds)) return false;
+    if (!at && !about) for (const w of rest) loose.add(kindOfWord(w.toUpperCase()) ?? '');
+  }
+  // («not available» of everything beside another answer; «one same, one not»)
+  // («org 235», «copy 130» on two lines — of one part or of two?)
+  loose.delete('');
+  return !(no && same) && !(noAll && rows > 1) && !(titles.length > 1 && loose.size > 1);
 }
 
 /* ---------- Prices ---------- */
@@ -786,6 +868,8 @@ export function parseReply(
      * «3. Gear Oil 6»; «1. ENGINE BELT 1432»).
      */
     sent?: string;
+    /** v1.113: the part lines of our own orders and price questions in this chat (`ownLines`). */
+    mine?: ReadonlySet<string>;
   } = {},
 ): ParsedReply {
   const out: ParsedReply = { lines: [], unmatched: [] };
@@ -796,7 +880,7 @@ export function parseReply(
   if (opts.kind && /^(yes+|yeah|yup|yes\s+(?:bro|brother|boss|sir|habibi)|correct|right|sure|haa?n?)[\s.!]*$/i.test(all.trim())) return { ...out, ack: true, kindAll: opts.kind };
   if (ACK.test(all.trim())) return { ...out, ack: true };
   if (BILL_TALK.test(all)) return { ...out, unmatched: [all.trim()] };
-  const raw = withoutOrder(all.split('\n')).map((l) => l.trim());
+  const raw = withoutOrder(all.split('\n'), opts.mine).map((l) => l.trim());
   const car = aboutCar(opts);
   /** v1.110: a line's numbers read before its part is known: as a tyre's only when nothing else was asked. */
   const about: About = { ...car, tyre: ask.every((a) => isTyre(a.name)) };

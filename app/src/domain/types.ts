@@ -1250,7 +1250,7 @@ export interface OrderItem {
    * v1.06: its cost taken from the garage's history (a part bought before for this car — a paper invoice, or a supplier's word on
    * another job): the record (`PricePoint`), its cost, and the customer's price it put by the markup. Typed by hand — gone.
    */
-  costFrom?: { point: string; fils: number; price?: number; at?: string };
+  costFrom?: { point: string; fils: number; price?: number; at?: string; supplierId?: string };
   /**
    * v1.73: a service's price put by itself from the garage's history (domain/servicePrice.ts): the net it put, which car's it is —
    * this car, the customer's same model (`fleet`), the same model, the customer's same kind of car, the same kind — that car's
@@ -1345,6 +1345,18 @@ export interface OrderItem {
   returnBy?: string;
   /** The seller said: no returns. */
   noReturn?: boolean;
+  /**
+   * v1.113: what the shop answered to the order — the days of return (`returnBy`/`noReturn`), when it comes (`expectedAt`): the message it
+   * was said in, when, whose; `hand` — the manager set the terms himself since, his word stays (services/shopAnswers.ts).
+   */
+  shopSaid?: {
+    /** Whose words (the supplier's id): ordered from another shop — these go. */
+    by?: string;
+    back?: { at: string; msg?: string; who?: string; hand?: true };
+    when?: { at: string; msg?: string; who?: string };
+    /** «The price is the same» — to a price that is on the line itself, not among his offers. */
+    price?: { at: string; fils: number };
+  };
   /** Work done outside (paint shop, machining, alignment, a mobile electrician): who, when it comes back, paid or not. */
   outsource?: Outsource;
   /** Who does this line (one of the mechanics); otherwise the job's mechanic. */
@@ -1716,6 +1728,8 @@ export interface PartOffer {
   note?: string;
   /** Read by the AI (v0.86): the app's own rules found no price in the message. */
   ai?: true;
+  /** v1.113: he said the price still holds — when (services/shopAnswers.ts): it is as old as this. */
+  still?: string;
 }
 
 /**
@@ -1876,6 +1890,11 @@ export interface Supplier {
   origins?: ('jp' | 'kr' | 'us' | 'de' | 'eu' | 'cn' | 'in')[];
   /** New parts, used ones, or both. */
   condition?: 'new' | 'used' | 'both';
+  /**
+   * v1.113 (the calm-decisions audit, C29): gives nothing on credit any more — since when. «Заказать» with «В долг» warns; the shop stays in
+   * every list.
+   */
+  cashOnly?: string;
   /** What they sell or do, in a few words ("gearbox, electrics", "headlights"). */
   parts?: string;
   /** A contractor (paint, machining, alignment, mobile electrician) rather than a parts shop. */

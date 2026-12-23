@@ -35,6 +35,7 @@ import { DocImportButton } from './DocImport';
 import { FormRow, PageHeader, PlateText, RowGroup, StickyBar, undoToast } from '../../ui/components';
 import { CarThumb } from '../job/CarCover';
 import { PrevVisit } from '../job/PrevVisit';
+import { CustomerLineOf } from '../customers/CustomerLine';
 import { DateTimeField, DayPill } from '../../ui/DateFields';
 import { typedOnly, useAction, useLang, usePhone, useSettings } from '../../ui/hooks';
 import { DeskSplit } from '../../ui/desk';
@@ -990,6 +991,8 @@ export function NewOrderPage() {
                         <Text size="sm" c="dimmed" lineClamp={1}>
                           {who(picked.owner, noName)}
                         </Text>
+                        {/* v1.113 (C2): what he owes is seen before his car is taken in */}
+                        {picked.owner && <CustomerLineOf customerId={picked.owner.id} debt />}
                       </Box>
                     </Group>
                     <Button variant="subtle" size="compact-md" onClick={() => setPicked(undefined)}>
@@ -1061,6 +1064,7 @@ export function NewOrderPage() {
                             {/* Whose it is, not a service phrase (v0.99, audit П13): the name and the number. */}
                             {[who(auto.owner, noName), auto.owner?.phone].filter(Boolean).join(' · ')}
                           </Text>
+                          {auto.owner && <CustomerLineOf customerId={auto.owner.id} debt />}
                         </Box>
                       </Group>
                       {/* It comes again (v0.44): its last visit — when, its mileage then, what was done — as on the job's card. */}
@@ -1109,6 +1113,7 @@ export function NewOrderPage() {
                             <Text size="xs" c="dimmed" lineClamp={1} mt={2}>
                               {who(c.owner, noName)}
                             </Text>
+                            {c.owner && <CustomerLineOf customerId={c.owner.id} debt />}
                             {/* Its own line (v1.18.6, А1: «Уже в работе: заказ №…» was cut by the ellipsis). */}
                             {c.activeOrder && (
                               <Text size="xs" c="orange.7" fw={600} mt={2} data-in-work={c.activeOrder.number}>
@@ -1286,9 +1291,12 @@ export function NewOrderPage() {
                       {suggestions.map((c) => (
                         <button key={c.id} type="button" className="suggest rise-enter" onClick={() => setPickedCustomer(c)}>
                           <IconUser size={20} color="var(--mantine-color-cobalt-6)" style={{ flexShrink: 0 }} />
-                          <Text size="sm" fw={500} style={{ flex: 1, minWidth: 0 }} lineClamp={1}>
-                            {who(c, noName)}
-                          </Text>
+                          <Box style={{ flex: 1, minWidth: 0 }}>
+                            <Text size="sm" fw={500} lineClamp={1}>
+                              {who(c, noName)}
+                            </Text>
+                            <CustomerLineOf customerId={c.id} debt />
+                          </Box>
                           <Text size="sm" c="cobalt.6" fw={600} style={{ flexShrink: 0 }}>
                             {t('newOrder.useThis')}
                           </Text>

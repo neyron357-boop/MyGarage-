@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bestOffer, buyable, buyChoice, collectOf, collectWhens, orderable, orderKind, supplierOrderText, takenFirst, toBuy } from './supplierOrder';
+import { bestOffer, buyable, buyChoice, collectOf, collectWhens, orderable, orderKind, stillText, supplierOrderText, takenFirst, toBuy } from './supplierOrder';
 
 describe('the order to a supplier (audit 27/11)', () => {
   it('the car, each part as offered with its price, when it is collected — in English', () => {
@@ -7,8 +7,25 @@ describe('the order to a supplier (audit 27/11)', () => {
       { name: 'FRONT BRAKE PADS', qty: 1, kind: 'oem', costFils: 18000 },
       { name: 'OIL FILTER', qty: 2, kind: 'aftermarket', brand: 'TRW' },
     ], { by: 'pickup', at: 'today at 16:00' });
-    expect(text).toBe('*Toyota Camry 2018* · VIN JTNB11HK103456789\n\nPlease keep for us:\n1. FRONT BRAKE PADS (original) — 180.00 AED\n2. OIL FILTER (copy TRW) × 2\n\nWe will collect today at 16:00.\nThank you!');
-    expect(supplierOrderText({ title: 'Nissan Patrol' }, [{ name: 'BATTERY', qty: 1 }], { by: 'deliver' })).toContain('Please deliver to the garage.');
+    expect(text).toBe('*Toyota Camry 2018* · VIN JTNB11HK103456789\n\nORDER — please prepare:\n1. FRONT BRAKE PADS (original) — 180.00 AED + VAT\n2. OIL FILTER (copy TRW) × 2\n\nWe will collect today at 16:00.\nIf a part does not fit, how many days to return it?\nThank you!');
+    expect(supplierOrderText({ title: 'Nissan Patrol' }, [{ name: 'BATTERY', qty: 1 }], { by: 'deliver' })).toContain('Please deliver to the garage.\nWhen will it be here?');
+  });
+
+  // v1.113 (the calm-decisions audit, A2, A4, A6, A19)
+  it('ORDER and the job’s number; each price + VAT, the total with VAT as it is asked at the door', () => {
+    const lines = [{ name: 'FRONT BRAKE PADS', qty: 2, kind: 'oem', costFils: 18000 }, { name: 'OIL FILTER', qty: 1, costFils: 2500 }];
+    const text = supplierOrderText({ title: 'Toyota Camry 2018', number: 512 }, lines, { by: 'deliver' }, undefined, { sum: 40425, vat: 1925 });
+    expect(text.split('\n').slice(2, 6)).toEqual(['ORDER 512 — please send:', '1. FRONT BRAKE PADS (original) × 2 — 180.00 AED + VAT each', '2. OIL FILTER — 25.00 AED + VAT', 'Total with VAT: 404.25 AED']);
+    // a shop that sells without VAT
+    const bare = supplierOrderText({ title: 'Kia Rio', number: 7 }, lines.map((l) => ({ ...l, noVat: true })), { by: 'deliver' }, undefined, { sum: 38500, vat: 0 });
+    expect(bare).toContain('1. FRONT BRAKE PADS (original) × 2 — 180.00 AED each, no VAT');
+    expect(bare).toContain('Total: 385.00 AED, no VAT');
+    // a part without a price: no total is made up
+    expect(supplierOrderText({ title: 'Kia Rio' }, [...lines, { name: 'BELT', qty: 1 }], { by: 'deliver' }, undefined, { sum: 40425, vat: 1925 })).not.toContain('Total');
+    expect(supplierOrderText({ title: 'Kia Rio' }, [{ name: 'ENGINE', qty: 1, kind: 'used' }], { by: 'deliver' })).toContain('Used part — how many days to check and return it?');
+  });
+  it('an old price asked again is not an order', () => {
+    expect(stillText({ title: 'Kia Rio', number: 7 }, [{ name: 'BELT', qty: 1, costFils: 9000 }])).toBe('*Kia Rio*\n\nJOB 7 — is your price still the same?\n1. BELT — 90.00 AED + VAT\n\nPRICE ONLY — not an order yet.');
   });
 });
 

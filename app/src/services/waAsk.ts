@@ -9,7 +9,7 @@ import { wholeTable } from './tableCache';
 import { nowIso } from '../domain/dates';
 import { itemTitle, lineName } from '../domain/items';
 import { withMarkup } from '../domain/money';
-import { kindOnly, netUnit, numbersSaid, parseReply, saysPrice, type AskLine, type ParsedReply } from '../domain/supplierReply';
+import { kindOnly, netUnit, numbersSaid, ownLines, parseReply, plainAnswer, saysPrice, type AskLine, type ParsedReply } from '../domain/supplierReply';
 import { focusIndexes, namesLine, readThreads, type Thread, type ThreadJob } from '../domain/supplierThread';
 import { aiPictureText, aiReadReply, aiVoiceText, type AiReply } from './ai';
 import { kindOf, msgKey, type WaMessage } from '../domain/whatsapp';
@@ -22,7 +22,7 @@ import { pricesNews, quoteNews } from './newsWatch';
 import { keepSupplierWords } from './notes';
 import { copiesToNotes } from '../domain/supplierNote';
 import { updateItem } from './estimate';
-import { partsRequestText } from './messages';
+import { partPhotos, partsRequestText } from './messages';
 import { saveSupplier } from './parts';
 import { oneAtATime } from './serial';
 import { getSettings } from './settings';
@@ -31,6 +31,7 @@ import { waAsks } from './waConfirm';
 import { chatOfPhone, fetchChatMessages, loadChatRoles, numberOnWa, onWaEvent, subscribeWa, waReady, waStore } from './whatsapp';
 import { onStreamBack } from './sync/engine';
 import { aiTrust } from './aiTrust';
+import { aboutOther, askedOffers, notThePrice, ourShopWords, readShopAnswers, type Asked, type ShopAnswers } from './shopAnswers';
 
 /*
  * Parts asked of suppliers through the garage's WhatsApp, and their answers read (v0.79, the user: «автоотправка
@@ -102,6 +103,10 @@ export async function askSuppliers(
     items: OrderItem[];
     sheets: File[];
     usedFiles: File[];
+    /**
+     * v1.113 (the calm-decisions audit, Н8: the wrong part is a common loss): with the parts' own photos, kept on the garage's server.
+     */
+    photos?: boolean;
     /** v0.91.7 (#76): sent then, not now (ms). */
     after?: number;
     /**
@@ -181,12 +186,14 @@ export async function askSuppliers(
     if (fresh.length < x.items.length) onlyNew++;
     const isUsed = !!pick?.used;
     const files = isUsed ? used : sheets;
-    const text = partsRequestText(vehicle as Vehicle, fresh, { diagrams: !isUsed && sheets.length > 0, used: isUsed, from: garageSigner(settings) });
+    // (of the parts this one is asked about)
+    const pics = x.photos ? partPhotos(fresh) : [];
+    const text = partsRequestText(vehicle as Vehicle, fresh, { diagrams: !isUsed && sheets.length > 0, used: isUsed, photos: !isUsed && pics.length > 0, from: garageSigner(settings) });
     const key = `ask:${orderId}:${batch}:${sup.id}`;
     // Asked when it goes: an answer is looked for after it.
     const ask: PartAsk = { id: `${batch}:${sup.id}`, supplierId: sup.id, phone, at: later ? new Date(later).toISOString() : nowIso(), items: fresh.map((i) => i.id), text, via: 'server', key, used: isUsed || undefined };
     asks.push(ask);
-    items.push({ key, phone, gap: s.ask.gapSec, title: `#${order.number} · ${sup.name}`, parts: [{ text }, ...files], ask: { orderId, ask }, ...(later ? { after: later } : {}) });
+    items.push({ key, phone, gap: s.ask.gapSec, title: `#${order.number} · ${sup.name}`, parts: [{ text }, ...files, ...pics.map((media) => ({ media }))], ask: { orderId, ask }, ...(later ? { after: later } : {}) });
   }
   if (!items.length) return { asked: 0, noNumber, noWa, queued: false, already, onlyNew };
   // v1.10: in turn — the first now (or at its time), each next one a supplier's time later and held by the server while one
@@ -268,10 +275,14 @@ async function openAskPhones(): Promise<Set<string>> {
 async function handPhones(orders: Order[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (!orders.length) return out;
-  const needs = await whereAnyOf(db.items, 'orderId', orders.map((o) => o.id)).then((items) => items.some((i) => i.kind === 'part' && (!i.procurementStatus || i.procurementStatus === 'needed') && !i.customerSupplied));
-  if (!needs) return out;
+  const items = await whereAnyOf(db.items, 'orderId', orders.map((o) => o.id));
+  const needs = items.some((i) => i.kind === 'part' && (!i.procurementStatus || i.procurementStatus === 'needed') && !i.customerSupplied);
+  // v1.113: the shops an order went to these days — what they say of it (when it comes, its return) is read too
+  const since = new Date(Date.now() - 5 * 24 * 3600_000).toISOString();
+  const ordered = new Set(items.flatMap((i) => (i.supplierId && (i.procurementStatus === 'ordered' || i.procurementStatus === 'in_transit') && (i.orderedAt ?? '') > since ? [i.supplierId] : [])));
+  if (!needs && !ordered.size) return out;
   for (const s of await wholeTable(db.suppliers)) {
-    if (s.archivedAt) continue;
+    if (s.archivedAt || (!needs && !ordered.has(s.id))) continue;
     for (const p of [waDigits(s.whatsapp), waDigits(s.phone)]) if (p && !out.has(p)) out.set(p, s.id);
   }
   return out;
@@ -557,18 +568,32 @@ async function readChat(phone: string, ctx: ReadCtx): Promise<number> {
     return 0;
   }
   const { orders, jobs, settings, s } = ctx;
+  // v1.113: his answers to our order and to «is your price still the same?» — on the ordered lines, on his prices
+  const asked = await oneAtATime('wa-replies', () => readShopAnswers(msgs, supplierId, orders)).catch((): ShopAnswers => ({ still: new Map(), told: new Set() }));
+  const mine = ownLines(ourShopWords(msgs));
   const memo = readHere();
   const threads = readThreads(
     msgs.map((m) => ({ id: m.id, t: m.t, me: m.me, text: m.text, quote: m.quote ? { id: m.quote.id, text: m.quote.text } : undefined })),
-    asks.map((x) => ({ id: x.ask.id, orderId: x.order.id, at: Date.parse(x.ask.at), text: x.ask.text, items: x.ask.items })),
+    // (the questions about old prices are read by `readShopAnswers`: kept as requests they would cut the first request's talk short)
+    asks.filter((x) => !x.ask.id.startsWith('s:')).map((x) => ({ id: x.ask.id, orderId: x.order.id, at: Date.parse(x.ask.at), text: x.ask.text, items: x.ask.items })),
     jobs,
   );
   const seen = new Set(asks.flatMap((a) => (a.ask.replies ?? []).map((r) => r.id)));
   let priced = 0;
   for (const raw of msgs) {
     if (raw.me || seen.has(raw.id) || memo.has(raw.id)) continue;
-    const th = threads.get(raw.id);
-    const x = th?.ask ? asks.find((a) => a.ask.id === th.ask) : th?.chat ? byHand(th.chat, orders, phone, supplierId) : undefined;
+    // «1 hour», «7 days return», «14» to our order: no part's price
+    if (asked.told.has(raw.id)) {
+      memo.set(raw.id, raw.t);
+      continue;
+    }
+    // v1.113: to «is your price still the same?» — by that question's own job and list, whatever request the talk before it was about
+    // — unless he named another car («Patrol 450»)
+    let q = asked.still.get(raw.id);
+    const talk = threads.get(raw.id);
+    const inTalk = talk?.ask ? asks.find((a) => a.ask.id === talk.ask) : talk?.chat ? byHand(talk.chat, orders, phone, supplierId) : undefined;
+    if (q && talk?.why === 'car' && inTalk?.order.id !== q.order.id) q = undefined;
+    let x = q ? openOf(q, orders, phone, supplierId) : inTalk;
     // About no request of ours (another car, parts asked by hand of no open job, nothing said before it): put nowhere.
     if (!x || raw.t < Date.parse(x.ask.at) - 60_000) continue;
     // Read already for its request (v1.72.1: older than all of a full list of its answers too).
@@ -582,8 +607,15 @@ async function readChat(phone: string, ctx: ReadCtx): Promise<number> {
     }
     const m = heard ? { ...raw, text: heard } : raw;
     if (!(m.text ?? '').trim()) continue;
+    // (his voice or his photo turned out to be about something else)
+    if (q && heard && aboutOther(heard, q)) {
+      q = undefined;
+      x = inTalk;
+      if (!x || raw.t < Date.parse(x.ask.at) - 60_000 || readAlready(x.ask, raw)) continue;
+    }
+    const th = q ? undefined : talk;
     const how = heard ? heardHow(raw) : undefined;
-    const got = await answer(x, { id: m.id, t: m.t, text: m.text ?? '', quote: m.quote?.text, how }, th, settings, s, { heard: !!heard, context: contextOf(msgs, threads, raw) });
+    const got = await answer(x, { id: m.id, t: m.t, text: m.text ?? '', quote: m.quote?.text, how }, th, settings, s, { heard: !!heard, context: contextOf(msgs, threads, raw), mine, still: q });
     if (got === undefined) {
       memo.set(raw.id, raw.t);
       continue;
@@ -615,6 +647,14 @@ function handSpoke(ctx: ReadCtx): string[] {
 function heardHow(m: WaMessage): 'voice' | 'photo' | 'file' {
   const kind = kindOf(m.type);
   return kind === 'voice' || kind === 'audio' ? 'voice' : kind === 'photo' ? 'photo' : 'file';
+}
+
+/** Our question about old prices as a request of its own (v1.113): its job, its parts in its order; kept once its answer gives something. */
+function openOf(q: Asked, orders: Order[], phone: string, supplierId: string): Open | undefined {
+  const order = orders.find((o) => o.id === q.order.id);
+  if (!order) return undefined;
+  const id = `s:${msgKey(q.msg).slice(-16)}:${supplierId}`;
+  return { order, ask: order.asks?.find((a) => a.id === id) ?? { id, supplierId, phone, at: new Date(q.at).toISOString(), items: q.parts.map((p) => p.item.id), text: q.text, via: 'chat' } };
 }
 
 /** A request asked by hand in the chat (v1.04): kept on its job only once its answer gives something. */
@@ -652,7 +692,8 @@ async function answer(
   th: Thread | undefined,
   settings: Awaited<ReturnType<typeof getSettings>>,
   s: ReturnType<typeof waAutoOf>,
-  o: { heard: boolean; context: string[] },
+  /** `mine` — our own order's lines (`ownLines`); `still` — the question about old prices it answers (v1.113). */
+  o: { heard: boolean; context: string[]; mine?: ReadonlySet<string>; still?: Asked },
 ): Promise<number | undefined> {
   const order = await db.orders.get(x.order.id);
   if (!order) return undefined;
@@ -662,7 +703,7 @@ async function answer(
   const v = await db.vehicles.get(order.vehicleId);
   const focus = focusIndexes(th, x.ask.items);
   // v1.94: and what the chat says around it — their «no» right after the request, the kind our question asked, our own words
-  let parsed: ParsedReply & { ai?: true } = parseReply(m.text, lines, { make: v?.make, car, focus, direct: th?.direct, kind: th?.kind, sent: x.ask.text });
+  let parsed: ParsedReply & { ai?: true } = parseReply(m.text, lines, { make: v?.make, car, focus, direct: th?.direct, kind: th?.kind, sent: x.ask.text, mine: o.mine });
   // A list longer than this request: another request's answer.
   if (parsed.other) return undefined;
   // v1.94: a kind alone is about the lines the talk was about («Ball joint original ?» — «ORIGINAL»)
@@ -674,10 +715,27 @@ async function answer(
     // A voice message with only «no have» in it and no line named (the card machine, the account): not about the parts.
     if (parsed.lines.length && parsed.lines.every((l) => l.offers.every((of) => of.na)) && !lines.some((l) => namesLine(m.text, l.name))) parsed = { ...parsed, lines: [] };
   }
+  // v1.113: said to «is your price still the same?» — about those lines' old prices
+  const still = o.still?.parts.flatMap((p) => { const index = x.ask.items.indexOf(p.item.id); return index < 0 ? [] : [{ index, fils: p.fils, kind: p.kind }]; });
+  if (still) {
+    // Put only when all of it is understood (domain/supplierReply.ts `plainAnswer`); and not «20 more», nor the sum of two pieces.
+    const brands = parsed.lines.flatMap((l) => l.offers.flatMap((of) => of.brand ?? []));
+    const plain = plainAnswer(m.text, still.map((p) => lines[p.index]?.name ?? ''), { mine: o.mine, brands, car: v?.make });
+    const wrong = parsed.lines.some((l) => {
+      const p = still.find((y) => y.index === l.index);
+      const q = lines[l.index]?.qty ?? 1;
+      return l.offers.some((of) => {
+        if (of.unitFils === undefined || !p?.fils || (of.kindSaid && of.kind !== p.kind)) return false;
+        return notThePrice(m.text, of.unitFils, p.fils) || (/increas/i.test(m.text) && of.unitFils <= p.fils) || (q > 1 && Math.abs(of.unitFils - p.fils * q) < Math.abs(of.unitFils - p.fils));
+      });
+    });
+    if (!plain || wrong) return undefined;
+    parsed = { ...parsed, still };
+  }
   // The app's own rules placed nothing and there are digits in it (v0.86): the AI reads it — with the talk before it.
   // v1.94: only digits that may be a price (not a time, a phone, «1 inner», bank details — read in the garage's chats 18/12:
   // 79 such questions in three weeks, a third of them about nothing)
-  if (!parsed.lines.length && !o.heard && saysPrice(m.text, lines, { make: v?.make, car, sent: x.ask.text })) parsed = (await aiRead(m, lines, car, focus, o.context)) ?? parsed;
+  if (!parsed.lines.length && !o.heard && saysPrice(m.text, lines, { make: v?.make, car, sent: x.ask.text })) parsed = { ...((await aiRead(m, lines, car, focus, o.context)) ?? parsed), ...(still ? { still } : {}) };
   // Asked by hand: kept on the job only for an answer that gives something.
   if (!stored && !parsed.lines.length) return undefined;
   // v1.81: the chats are read a few at once — what goes onto the jobs, one at a time (two suppliers answering the same job at the
@@ -799,20 +857,32 @@ async function applyReply(orderId: string, askId: string, m: Said, parsed: Parse
     // «original» on its own: the kind of what this supplier said last without one.
     const asked = (o: PartOffer) => !parsed.kindMsg || (!!o.msg && msgKey(o.msg) === msgKey(parsed.kindMsg));
     if (kind && (!parsed.focus || parsed.focus.includes(n))) offers = offers.map((o) => (mine(o) && o.unsure && asked(o) ? { ...o, kind, unsure: undefined } : o));
-    const line = parsed.lines.find((l) => l.index === n);
+    let line = parsed.lines.find((l) => l.index === n);
+    // v1.113: what he says to «is your price still the same?» is about that very price — a number takes its place, of its kind; «not
+    // available» — it is no more. What he offered besides stays.
+    const old = line && parsed.still?.find((s) => s.index === n);
+    const again = !!old;
+    // (what he said later of that price — «sorry, available» — stands)
+    const since = (o: PartOffer) => !!o.still && Date.parse(o.still) > m.t;
+    const sold = old ? askedOffers({ offers }, old, ask.supplierId, order.asks, new Date(m.t).toISOString()).filter((o) => !since(o)) : [];
+    // (one bare number; of two — «230/120» — which is of which was not said)
+    const one = (line?.offers.filter((o) => !o.kindSaid && !o.na && o.unitFils !== undefined).length ?? 0) <= 1;
+    if (line && old && one && (sold.length || old.kind)) line = { ...line, offers: line.offers.map((o) => (o.kindSaid || (!o.na && o.unitFils === undefined) ? o : { ...o, kind: sold[0]?.kind ?? old.kind!, kindSaid: !sold[0]?.unsure, brand: o.brand ?? sold[0]?.brand })) };
+    const answered = new Set(line?.offers.some((o) => o.na || o.unitFils !== undefined) ? sold.filter((x) => line!.offers.some((o) => o.kind === x.kind && (one || o.kindSaid))).map((o) => o.id) : []);
     // «na» to the whole request: only for the parts this supplier has not answered.
-    if (line && !(parsed.naAll && offers.some(mine))) {
+    if (line && !(parsed.naAll && !again && offers.some(mine))) {
       // v1.72.1: what his newer answer said of a kind stays — an older message read late does not bring his old price back.
       const newer = (kind: PartOffer['kind']) => offers.some((o) => o.supplierId === ask.supplierId && !!o.msg && o.msg !== m.id && (said.get(o.msg) ?? 0) > m.t && o.kind === kind);
-      const keep = line.offers.filter((o) => !newer(o.kind));
+      const all = line.offers;
+      const keep = all.filter((o) => !newer(o.kind));
       // v1.110 (the calm-decisions audit, A20): «only left» after his price — that price stays, his words go to its note
       const words = keep.length && keep.every((o) => !o.na && !o.pending && o.unitFils === undefined) ? keep[0].note : undefined;
       const hisPrice = (o: PartOffer) => o.supplierId === ask.supplierId && !!o.msg && !o.na && o.costFils !== undefined && (said.get(o.msg) ?? 0) <= m.t;
       const onPrice = !!words && offers.some(hisPrice);
       if (onPrice) offers = offers.map((o) => (hisPrice(o) && !o.note?.includes(words) ? { ...o, note: [o.note, words].filter(Boolean).join(' · ') } : o));
-      const fresh = (onPrice ? [] : keep).map((o) => offerOf(o, { msg: m.id, supplierId: ask.supplierId, n: `wa:${short}:${n}:${line.offers.indexOf(o)}`, vat: s.ask.vat, vatBp: item.vatRateBp || settings.vatRateBp, ai }));
-      const older = (o: PartOffer) => o.supplierId === ask.supplierId && !!o.msg && o.msg !== m.id && (said.get(o.msg) ?? 0) <= m.t && fresh.some((f) => f.kind === o.kind);
-      offers = offers.filter((o) => o.msg !== m.id && !older(o));
+      const fresh = (onPrice ? [] : keep).map((o) => offerOf(o, { msg: m.id, supplierId: ask.supplierId, n: `wa:${short}:${n}:${all.indexOf(o)}`, vat: s.ask.vat, vatBp: item.vatRateBp || settings.vatRateBp, ai }));
+      const older = (o: PartOffer) => o.supplierId === ask.supplierId && !!o.msg && o.msg !== m.id && (said.get(o.msg) ?? 0) <= m.t && !since(o) && fresh.some((f) => f.kind === o.kind);
+      offers = offers.filter((o) => o.msg !== m.id && !older(o) && !answered.has(o.id));
       offers.push(...fresh);
       if (keep.some((o) => !o.na && !o.pending && o.unitFils !== undefined)) priced++;
     }
@@ -829,6 +899,8 @@ async function applyReply(orderId: string, askId: string, m: Said, parsed: Parse
     if (best && best.costFils !== undefined && free && (prices === 'cost' || prices === 'price') && (best.costFils !== item.costPriceFils || best.id !== item.costBy?.offer)) {
       patch.costPriceFils = best.costFils;
       patch.supplierId = best.supplierId;
+      // v1.113: «без VAT» was the other shop's
+      if (item.supplierId && best.supplierId !== item.supplierId && item.purchaseVatFils === 0) patch.purchaseVatFils = undefined;
       // Put by the AI's reading: said so on the line (v0.86).
       patch.costAi = best.ai ? true : undefined;
       // v1.48 (audit У1): the AI's reading put as the cost — counted (typed over by hand later — «edited», services/estimate.ts)

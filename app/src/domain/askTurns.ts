@@ -89,11 +89,16 @@ export function partSettled(i: OrderItem | undefined, seen: Set<string>, has?: S
 }
 
 /** What the server's outbox says of a step (services/whatsapp.ts `OutboxFace`). */
+/** v1.113: its words have gone, a photo of the parts is still on its way to the server — asked already, not «waiting». */
+export const stepFace = <F extends StepFace | undefined>(f: F): F => (f && !!f.done && (f.state === 'queued' || f.state === 'held') ? { ...f, state: 'sent', at: f.after ?? f.at } : f);
+
 export interface StepFace {
   state: 'queued' | 'sending' | 'sent' | 'failed' | 'dropped' | 'none' | 'held';
   at?: number;
   after?: number;
   heard?: number;
+  /** v1.113: how many of its parts have gone. */
+  done?: number;
   /** v1.10.1: who the server heard (a number's digits, or a chat) — the step held for. */
   heardFrom?: string;
   /** The chat a sent step went to (as WhatsApp named it). */

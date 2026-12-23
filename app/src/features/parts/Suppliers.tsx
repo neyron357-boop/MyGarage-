@@ -13,7 +13,7 @@ import { keptMakeRules, pickMake } from '../../domain/supplierMakes';
 import { formatPhone, normalizePhone } from '../../domain/phone';
 import { alreadyInBase, cardName, phonesInText, shortSupplier, supplierMatches } from '../../domain/suppliers';
 import { starsOf, useOf, type SupplierKnow } from '../../domain/supplierRank';
-import { dayShort, formatDate } from '../../domain/dates';
+import { dayShort, dubaiDate, formatDate } from '../../domain/dates';
 import { formatAed } from '../../domain/money';
 import { supplierPaperStats } from '../../services/papers';
 import { JOB_SUPPLIER_TABLES, suppliersRanked } from '../../services/supplierRank';
@@ -271,6 +271,10 @@ export function SupplierSheet({
           </div>
           <FormRow label={t('suppliers.contractor')}>
             <Switch aria-label={t('suppliers.contractor')} checked={!!v.service} onChange={(e) => setV({ ...v, service: e.currentTarget.checked || undefined })} />
+          </FormRow>
+          {/* v1.113: it gives nothing on credit any more — «Заказать» warns when «В долг» is picked */}
+          <FormRow label={t('suppliers.cashOnly')}>
+            <Switch aria-label={t('suppliers.cashOnly')} checked={!!v.cashOnly} onChange={(e) => setV({ ...v, cashOnly: e.currentTarget.checked ? dubaiDate() : undefined })} data-cash-only />
           </FormRow>
           {/* The manager's stars (v0.38): a tap — that many, the same star again — none. */}
           <FormRow label={t('suppliers.rating')}>

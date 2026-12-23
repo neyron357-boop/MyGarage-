@@ -1,10 +1,13 @@
 import { Box, Button, Group, Modal, NumberInput, SegmentedControl, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
+import { IconEye } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { currentDiscount, discountBase, discountGross, grossOf, roundTotals, type DiscountSpec } from '../../domain/discount';
+import { currentDiscount, discountBase, discountGross, discountLines, grossOf, roundTotals, type DiscountSpec } from '../../domain/discount';
 import { activeInvoice, paidNet } from '../../domain/invoice';
+import { liveLines } from '../../domain/flow';
 import { formatAed } from '../../domain/money';
+import type { Profit } from '../../domain/profit';
 import { setDiscount } from '../../services/discount';
 import { discountInInvoice, discountIssuedInvoice } from '../../services/money';
 import type { OrderBundle } from '../../services/orders';
@@ -24,7 +27,7 @@ const sameSpec = (a: DiscountSpec | null, b: DiscountSpec | null) =>
  * the invoice it changes the lines; once the invoice is out it is written into it (v1.107: its number and day stay), or — the
  * accountant's way — given with a credit note and a new invoice.
  */
-export function DiscountSheet({ b, opened, onClose }: { b: OrderBundle; opened: boolean; onClose: () => void }) {
+export function DiscountSheet({ b, opened, onClose, profit }: { b: OrderBundle; opened: boolean; onClose: () => void; profit?: Profit }) {
   const { t } = useTranslation();
   const lang = useLang();
   const { run, busy } = useAction();
@@ -36,8 +39,11 @@ export function DiscountSheet({ b, opened, onClose }: { b: OrderBundle; opened: 
   const [total, setTotal] = useState<number | undefined>();
   const [pct, setPct] = useState<number | string>('');
   const [confirm, setConfirm] = useState<DiscountSpec | null | false>(false);
+  // v1.113 (the calm-decisions audit, D17): the profit, as it is and with this discount — behind the eye, as on the job.
+  const [shown, setShown] = useState(false);
   useEffect(() => {
     if (!opened) return;
+    setShown(false);
     const pctNow = now && 'pctBp' in now ? now.pctBp / 100 : undefined;
     setMode(pctNow ? 'pct' : 'aed');
     setPct(pctNow ?? '');
@@ -62,6 +68,10 @@ export function DiscountSheet({ b, opened, onClose }: { b: OrderBundle; opened: 
   const off = spec ? discountGross(spec, before) : 0;
   const after = before - off;
   const paid = paidNet(b.payments);
+  // (counted as the job counts it — `jobProfit`, with the discount it has now; a part whose cost is not known — no figure)
+  const costs = liveLines(b.items).filter((i) => !i.customerSupplied && (i.kind === 'part' || !!i.outsource));
+  const known = !!profit?.known && costs.every((i) => i.costPriceFils !== undefined);
+  const profitAfter = known ? profit!.profit - grossOf(discountLines(b.items)) - off : undefined;
   const error = off > before || (mode === 'total' && total !== undefined && total > before) ? t('err.discountTooBig') : inv && after < paid ? t('err.discountOverPaid') : undefined;
   const changed = !sameSpec(spec, now);
 
@@ -154,6 +164,26 @@ export function DiscountSheet({ b, opened, onClose }: { b: OrderBundle; opened: 
                 <Text fw={700}>{t('discount.after')}</Text>
                 <Money fils={after} fw={700} />
               </Group>
+              {!!profit?.known && (
+                <button type="button" className="discount-profit" aria-expanded={shown} onClick={() => setShown((s) => !s)} data-discount-profit>
+                  <span>{t('discount.profit')}</span>
+                  {shown ? (
+                    known ? (
+                      <span className="tnum" data-low={profitAfter! < 0 || undefined}>
+                        {off || now ? `${formatAed(profit!.profit, lang, false)} → ` : ''}
+                        <b>{formatAed(profitAfter!, lang)}</b>
+                      </span>
+                    ) : (
+                      <span>{t('discount.noCost')}</span>
+                    )
+                  ) : (
+                    <span className="profit-hidden">
+                      <IconEye size={18} stroke={1.8} aria-hidden />
+                      <span aria-hidden>•••</span>
+                    </span>
+                  )}
+                </button>
+              )}
             </Stack>
           </Box>
           {error && (
