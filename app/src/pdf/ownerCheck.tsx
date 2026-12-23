@@ -1,5 +1,5 @@
 import { Document, Image, Page, Text, View } from '@react-pdf/renderer';
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { formatAed } from '../domain/money';
 import type { OwnerCheck, OwnerLine } from '../domain/ownerCheck';
 import { renderDoc } from './documents';
@@ -16,6 +16,8 @@ import { COLOR } from './garage';
  * v1.62 (the owner: «нет общей суммы вместе с налогом… просто значок равно и общая сумма вместе с налогом»; «подшипники левый и
  * правый — сначала одна штука, потом 2 штуки»; «где доход без учёта налога — также с учётом налога»): under each amount «+ VAT 15.00»
  * and «= 315.00»; a line of more than one piece — «140.00 × 2» over its sum; the profit — «+ VAT» and with VAT too.
+ * v1.115.1: one page again, however many lines (the three rows of an amount had taken 14 lines to a second one) — `AIR`: drawn as
+ * designed; too long — the VAT and the sum with it on one row; then with less air; a job longer than any A4 — a taller page.
  */
 
 export interface OwnerCheckWords {
@@ -72,7 +74,21 @@ const RED = '#c62828';
 const ORANGE = '#b45309';
 const DIM = '#6b7280';
 // Read on a phone (sent in WhatsApp): a size larger than the invoices' — one page has room for a job's lines.
-const W = { supplier: 158, buy: 74, sell: 74, margin: 68 };
+const WIDE = { supplier: 158, buy: 74, sell: 74, margin: 68 };
+const ONE_ROW = { supplier: 122, buy: 98, sell: 98, margin: 60 };
+
+/**
+ * The air at each step, in pt — nothing said is left out and no type is made smaller. `oneRow` — «+ VAT 15.00 = 315.00» on one row: the
+ * money's columns are wider for it, the supplier's narrower.
+ */
+const AIR = [
+  { top: 26, bottom: 30, photo: [96, 60], band: 8, head: 12, group: 7, row: 5, small: 3, totals: 14, box: 8, after: 8, oneRow: false, W: WIDE },
+  { top: 24, bottom: 24, photo: [84, 52], band: 8, head: 10, group: 6, row: 3.5, small: 3, totals: 12, box: 7, after: 7, oneRow: true, W: ONE_ROW },
+  { top: 18, bottom: 16, photo: [64, 40], band: 5, head: 6, group: 4, row: 2, small: 2, totals: 7, box: 5, after: 4, oneRow: true, W: ONE_ROW },
+] as const;
+const AirContext = createContext<(typeof AIR)[number]>(AIR[0]);
+const useAir = () => useContext(AirContext);
+const A4_WIDTH = 595.28;
 
 function Cell({ w, right, bold, color, size = 10, children }: { w?: number; right?: boolean; bold?: boolean; color?: string; size?: number; children: ReactNode }) {
   return <Text style={{ ...(w ? { width: w } : { flex: 1 }), fontSize: size, textAlign: right ? 'right' : 'left', fontWeight: bold ? 'bold' : 'normal', color: color ?? COLOR.ink, paddingHorizontal: 3 }}>{children}</Text>;
@@ -109,8 +125,9 @@ function MoneyHead({ w, label, ex }: { w: number; label: string; ex: string }) {
 }
 
 function Head({ w }: { w: OwnerCheckWords }) {
+  const { W, head } = useAir();
   return (
-    <View style={{ flexDirection: 'row', backgroundColor: COLOR.bar, paddingVertical: 5, marginTop: 12, alignItems: 'center' }} fixed>
+    <View style={{ flexDirection: 'row', backgroundColor: COLOR.bar, paddingVertical: Math.min(5, head - 3), marginTop: head, alignItems: 'center' }}>
       <Cell bold size={9}>
         {w.item}
       </Cell>
@@ -129,17 +146,25 @@ function Head({ w }: { w: OwnerCheckWords }) {
  * just «=»). `each` — one piece, a line of more than one: «140.00 × 2» small over the sum.
  */
 function Amount({ w, net, vat, words, bold, color, each, qty, minus }: { w: number; net: number; vat?: number; words: OwnerCheckWords; bold?: boolean; color?: string; each?: number; qty?: number; /** The job's discount: «−47.62 · − VAT 2.38 · = −50.00». */ minus?: boolean }) {
+  const { oneRow } = useAir();
   const m = minus ? '−' : '';
+  const tax = vat ? (minus ? `− ${words.plusVat.replace('+ ', '').replace('{v}', n(vat))}` : words.plusVat.replace('{v}', n(vat))) : '';
+  const whole = vat ? `= ${m}${n(net + vat)}` : '';
   return (
     <View style={{ width: w, paddingHorizontal: 3 }}>
       {each !== undefined && qty !== undefined ? <Text style={{ fontSize: 7.5, textAlign: 'right', color: DIM, marginBottom: 1 }}>{`${n(each)} × ${qty}`}</Text> : null}
       <Text style={{ fontSize: 10, textAlign: 'right', fontWeight: bold ? 'bold' : 'normal', color: color ?? COLOR.ink }}>{m + n(net)}</Text>
-      {vat ? (
+      {!vat ? null : oneRow ? (
+        <Text style={{ fontSize: 7.5, textAlign: 'right', color: DIM, marginTop: 0.5 }}>
+          {`${tax} `}
+          <Text style={{ color: color ?? COLOR.ink }}>{whole}</Text>
+        </Text>
+      ) : (
         <>
-          <Text style={{ fontSize: 7.5, textAlign: 'right', color: DIM, marginTop: 1 }}>{minus ? `− ${words.plusVat.replace('+ ', '').replace('{v}', n(vat))}` : words.plusVat.replace('{v}', n(vat))}</Text>
-          <Text style={{ fontSize: 7.5, textAlign: 'right', color: color ?? COLOR.ink, marginTop: 1 }}>{`= ${m}${n(net + vat)}`}</Text>
+          <Text style={{ fontSize: 7.5, textAlign: 'right', color: DIM, marginTop: 1 }}>{tax}</Text>
+          <Text style={{ fontSize: 7.5, textAlign: 'right', color: color ?? COLOR.ink, marginTop: 1 }}>{whole}</Text>
         </>
-      ) : null}
+      )}
     </View>
   );
 }
@@ -147,13 +172,14 @@ function Amount({ w, net, vat, words, bold, color, each, qty, minus }: { w: numb
 /** A group's name, a thin row in the table (parts; work and services; other costs). */
 function Group({ title }: { title: string }) {
   return (
-    <View style={{ paddingTop: 7, paddingBottom: 2, borderBottomWidth: 0.6, borderColor: COLOR.boxRule }}>
+    <View style={{ paddingTop: useAir().group, paddingBottom: 2, borderBottomWidth: 0.6, borderColor: COLOR.boxRule }}>
       <Text style={{ fontSize: 8.5, fontWeight: 'bold', color: COLOR.head }}>{title.toUpperCase()}</Text>
     </View>
   );
 }
 
 function Row({ l, v }: { l: OwnerLine; v: OwnerCheckView }) {
+  const { W, row } = useAir();
   const w = v.words;
   const seller = l.supplierId ? v.sellers.get(l.supplierId) : undefined;
   const margin = l.buy && l.sale.gross ? l.sale.net - l.buy.net : undefined;
@@ -174,7 +200,7 @@ function Row({ l, v }: { l: OwnerLine; v: OwnerCheckView }) {
     </Cell>
   );
   return (
-    <View wrap={false} style={{ flexDirection: 'row', paddingVertical: 5, borderBottomWidth: 0.4, borderColor: COLOR.rowRule, alignItems: 'center' }}>
+    <View wrap={false} style={{ flexDirection: 'row', paddingVertical: row, borderBottomWidth: 0.4, borderColor: COLOR.rowRule, alignItems: 'center' }}>
       <View style={{ flex: 1, paddingHorizontal: 3 }}>
         <Text style={{ fontSize: 10, fontWeight: 'bold' }}>{l.name}</Text>
         {note ? <Text style={{ fontSize: 8.5, color: DIM, marginTop: 1 }}>{note}</Text> : null}
@@ -203,7 +229,7 @@ function Row({ l, v }: { l: OwnerLine; v: OwnerCheckView }) {
 
 function Total({ label, value, color, big, sub, total }: { label: string; value: string; color?: string; big?: boolean; sub?: string; total?: string }) {
   return (
-    <View style={{ flex: 1, borderWidth: 0.6, borderColor: COLOR.boxBorder, borderRadius: 6, paddingVertical: 8, paddingHorizontal: 10, marginRight: 8 }}>
+    <View style={{ flex: 1, borderWidth: 0.6, borderColor: COLOR.boxBorder, borderRadius: 6, paddingVertical: useAir().box, paddingHorizontal: 10, marginRight: 8 }}>
       <Text style={{ fontSize: 9, color: DIM }}>{label}</Text>
       <Text style={{ fontSize: big ? 17 : 14, fontWeight: 'bold', color: color ?? COLOR.ink, marginTop: 2 }}>{`AED ${value}`}</Text>
       {sub ? <Text style={{ fontSize: 8.5, color: DIM, marginTop: 1 }}>{sub}</Text> : null}
@@ -212,13 +238,32 @@ function Total({ label, value, color, big, sub, total }: { label: string; value:
   );
 }
 
+/**
+ * The job's lines are its page's, whatever their number: each step is drawn only when the one before took two pages. Few draws — the sheet
+ * waits for them, and each one keeps its fonts in memory (pdf/render.tsx): a long job goes from the first step to the last.
+ */
 export async function renderOwnerCheck(v: OwnerCheckView): Promise<Blob> {
+  const lines = v.check.parts.length + v.check.work.length + v.check.extra.length;
+  for (const step of lines > 18 ? ([0, 2] as const) : ([0, 1, 2] as const)) {
+    const { blob, pages } = await draw(v, step);
+    if (pages <= 1) return blob;
+  }
+  // Longer than an A4 holds at all: the same page, as tall as what is on it.
+  return (await draw(v, 2, true)).blob;
+}
+
+async function draw(v: OwnerCheckView, step: 0 | 1 | 2, tall = false): Promise<{ blob: Blob; pages: number }> {
+  let pages = 1;
+  const air = AIR[step];
+  const { W } = air;
   const w = v.words;
   const c = v.check;
   const say = (s: string, values: Record<string, string>) => s.replace(/\{(\w+)\}/g, (_, k: string) => values[k] ?? '');
-  return renderDoc((fam) => (
+  const blob = await renderDoc((fam) => (
     <Document title={`${v.number} ${v.car}`}>
-      <Page size="A4" style={{ fontSize: 9, paddingTop: 26, paddingHorizontal: 28, paddingBottom: 30, color: '#000', fontFamily: fam }}>
+      {/* (A width alone: the page is as tall as its content.) */}
+      <Page size={tall ? [A4_WIDTH] : 'A4'} wrap={!tall} style={{ fontSize: 9, paddingTop: air.top, paddingHorizontal: 28, paddingBottom: air.bottom, color: '#000', fontFamily: fam }}>
+        <AirContext.Provider value={air}>
         {/* The garage, the job, the car — one band. */}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -233,8 +278,8 @@ export async function renderOwnerCheck(v: OwnerCheckView): Promise<Blob> {
             <Text style={{ fontSize: 9, color: DIM }}>{v.date}</Text>
           </View>
         </View>
-        <View style={{ flexDirection: 'row', marginTop: 8, alignItems: 'center', backgroundColor: COLOR.bar, borderRadius: 6, padding: 6 }}>
-          {v.photo ? <Image src={v.photo} style={{ width: 96, height: 60, objectFit: 'cover', borderRadius: 4, marginRight: 8 }} /> : null}
+        <View style={{ flexDirection: 'row', marginTop: air.band, alignItems: 'center', backgroundColor: COLOR.bar, borderRadius: 6, padding: Math.min(6, air.band) }}>
+          {v.photo ? <Image src={v.photo} style={{ width: air.photo[0], height: air.photo[1], objectFit: 'cover', borderRadius: 4, marginRight: 8 }} /> : null}
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 15, fontWeight: 'bold' }}>{v.car}</Text>
             <Text style={{ fontSize: 10, marginTop: 2 }}>{[v.plate, v.customer ? `${w.customer}: ${v.customer}` : ''].filter(Boolean).join('  ·  ')}</Text>
@@ -253,7 +298,7 @@ export async function renderOwnerCheck(v: OwnerCheckView): Promise<Blob> {
         ))}
         {c.extra.length > 0 && <Group title={w.extra} />}
         {c.extra.map((x, k) => (
-          <View key={`x${k}`} wrap={false} style={{ flexDirection: 'row', paddingVertical: 3, borderBottomWidth: 0.4, borderColor: COLOR.rowRule }}>
+          <View key={`x${k}`} wrap={false} style={{ flexDirection: 'row', paddingVertical: air.small, borderBottomWidth: 0.4, borderColor: COLOR.rowRule }}>
             <Cell>{x.name}</Cell>
             <Cell w={W.supplier}> </Cell>
             <Amount w={W.buy} net={x.buy.net} vat={x.buy.vat} words={w} />
@@ -264,7 +309,7 @@ export async function renderOwnerCheck(v: OwnerCheckView): Promise<Blob> {
           </View>
         ))}
         {c.discount.gross !== 0 && (
-          <View wrap={false} style={{ flexDirection: 'row', paddingVertical: 3, borderBottomWidth: 0.4, borderColor: COLOR.rowRule }}>
+          <View wrap={false} style={{ flexDirection: 'row', paddingVertical: air.small, borderBottomWidth: 0.4, borderColor: COLOR.rowRule }}>
             <Cell bold color={GREEN}>
               {w.discount}
             </Cell>
@@ -276,22 +321,31 @@ export async function renderOwnerCheck(v: OwnerCheckView): Promise<Blob> {
         )}
 
         {/* What it comes to. */}
-        <View wrap={false} style={{ flexDirection: 'row', marginTop: 14, marginRight: -8 }}>
+        <View wrap={false} style={{ flexDirection: 'row', marginTop: air.totals, marginRight: -8 }}>
           <Total label={w.toClient} value={n(c.sale.net)} sub={c.sale.vat ? w.plusVat.replace('{v}', n(c.sale.vat)) : undefined} total={c.sale.vat ? w.withVat.replace('{v}', `AED ${n(c.sale.gross)}`) : undefined} big />
           <Total label={w.spent} value={n(c.buy.net)} sub={c.buy.vat ? w.plusVat.replace('{v}', n(c.buy.vat)) : undefined} total={c.buy.vat ? w.withVat.replace('{v}', `AED ${n(c.buy.gross)}`) : undefined} />
           {/* v1.62: the profit with its VAT too (what is left to pay the tax office, VAT in − out) and the sum with it. */}
           <Total label={w.profit} value={n(c.profit.net)} color={c.profit.net >= 0 ? GREEN : RED} big sub={c.vat.due ? w.plusVat.replace('{v}', n(c.vat.due)) : undefined} total={c.vat.due ? w.withVat.replace('{v}', `AED ${n(c.profit.net + c.vat.due)}`) : undefined} />
         </View>
-        <Text style={{ fontSize: 9.5, color: DIM, marginTop: 8 }}>{say(w.vatLine, { out: n(c.vat.out), in: n(c.vat.in), due: n(c.vat.due) })}</Text>
+        <Text style={{ fontSize: 9.5, color: DIM, marginTop: air.after }}>{say(w.vatLine, { out: n(c.vat.out), in: n(c.vat.in), due: n(c.vat.due) })}</Text>
         {(c.unpriced > 0 || c.noCost > 0) && (
           <Text style={{ fontSize: 10, color: ORANGE, marginTop: 5, fontWeight: 'bold' }}>
             {[c.unpriced > 0 ? w.warnUnpriced.replace('{n}', String(c.unpriced)) : '', c.noCost > 0 ? w.warnNoCost.replace('{n}', String(c.noCost)) : ''].filter(Boolean).join('  ·  ')}
           </Text>
         )}
-        <Text style={{ fontSize: 8, color: DIM, marginTop: 10 }} fixed>
-          {w.footer}
-        </Text>
+        <Text style={{ fontSize: 8, color: DIM, marginTop: air.after + 2 }}>{w.footer}</Text>
+        </AirContext.Provider>
+        <Text
+          fixed
+          style={{ position: 'absolute', bottom: 4, left: 28, fontSize: 1 }}
+          render={({ totalPages }) => {
+            // (asked while the page is laid out too — no count yet)
+            if (totalPages) pages = totalPages;
+            return '';
+          }}
+        />
       </Page>
     </Document>
   ));
+  return { blob, pages };
 }
