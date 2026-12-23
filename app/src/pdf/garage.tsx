@@ -2,9 +2,8 @@ import { Image, Page, Rect, Svg, Text, View } from '@react-pdf/renderer';
 import type { ReactNode } from 'react';
 import { createContext, useContext } from 'react';
 import { detailCaps } from '../domain/lineDetail';
-import { formatAed } from '../domain/money';
 import { formatPhone } from '../domain/phone';
-import type { Settings } from '../domain/types';
+import { aed, NUMBER_LABEL, type DocRow, type Letterhead } from '../domain/invoicePage';
 import { barRuns, code128, qrModules } from './codes';
 
 /*
@@ -61,8 +60,8 @@ export const AR_LABEL = {
   telephone: 'الهاتف',
   email: 'البريد الإلكتروني',
   taxId: 'الرقم الضريبي',
-  invoiceNumber: 'رقم الفاتورة',
-  creditNumber: 'رقم الإشعار',
+  invoiceNumber: NUMBER_LABEL.invoice.ar,
+  creditNumber: NUMBER_LABEL.credit.ar,
   quotationNumber: 'رقم عرض السعر',
   option: 'الخيار',
   order: 'رقم الطلب',
@@ -111,8 +110,7 @@ export const AR_LABEL = {
   balanceBefore: 'الرصيد السابق',
 };
 
-/** "AED 571.43", as the garage's documents write amounts. */
-export const aed = (fils: number) => `${fils < 0 ? '-' : ''}AED ${formatAed(Math.abs(fils), 'en', false)}`;
+export { aed } from '../domain/invoicePage';
 
 /*
  * v1.58.5 (the owner: «при многих позициях смета становится на 2 страницы, и вторая печатается парой строк на целый лист… сделать
@@ -228,7 +226,7 @@ export function BiLine({ en, ar, value, size = 9, color, right, bold, colon = tr
 }
 
 /** Company in English (left), logo (middle), company in Arabic (right). `compact`: half-page (A5) documents. */
-export function GarageHeader({ s, compact }: { s: Settings; compact?: boolean }) {
+export function GarageHeader({ s, compact }: { s: Letterhead; compact?: boolean }) {
   const phone = s.phone ? formatPhone(s.phone) : '';
   const k = compact ? 0.72 : 1;
   return (
@@ -284,24 +282,7 @@ export function BlockLabel({ en, ar, right }: { en: string; ar: string; right?: 
   );
 }
 
-export interface DocRow {
-  description: string;
-  /** v1.19.4: a few words under the name, small and grey (what the part is, its warranty) — `OrderItem.detail`. */
-  detail?: string;
-  /** Unit price excl. VAT; undefined → shown empty (a price range). */
-  price?: number;
-  /** The line's part of the discount, excl. VAT (positive). */
-  discount?: number;
-  /** VAT of the line (after its discount). */
-  vat?: number;
-  qty: number;
-  /** The line's total after its discount. */
-  total: number;
-  /** Shown instead of the total (a price range "AED 300.00 – 500.00"). */
-  totalText?: string;
-  /** v1.56: the job's part it is in — two or more in a table: a heading before each and its total after it. */
-  section?: string;
-}
+export type { DocRow } from '../domain/invoicePage';
 
 /** Table text size and the cells' side padding. */
 const FS = 9.8;
@@ -576,7 +557,7 @@ export function Signatures({ company, customer, left, right }: { company: string
 }
 
 /** Thin rule and "GARAGE: Thank you for your business…  نشكركم…" under the document. */
-export function GarageFooter({ s, en }: { s: Settings; en?: string }) {
+export function GarageFooter({ s, en }: { s: Letterhead; en?: string }) {
   const text = en ?? s.docFooter.en ?? '';
   const air = useAir();
   return (

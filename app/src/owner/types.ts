@@ -27,8 +27,12 @@ export interface FeedJob {
   n: number;
   car?: string;
   plate?: string;
-  /** Its customer. */
+  /** Its customer, and their id. */
   who?: string;
+  c?: string;
+  /** v1.112: the car's photo at that visit (a media id), and its model's reference photo (`public/cars`) — shown where it has none. */
+  pic?: string;
+  model?: string;
 }
 
 export interface FeedOp {
@@ -47,6 +51,8 @@ export interface FeedOp {
   way: Way;
   /** Whom it came from or went to: a customer, a seller, an employee. */
   who?: string;
+  /** The customer's id (v1.112). */
+  c?: string;
   /** Bought on credit: whom the garage owes, when it is not the shop (`who`) — another one paid for it (v1.111). */
   owe?: string;
   /** What it was for, as the manager wrote it. */
@@ -114,6 +120,68 @@ export interface FeedCreditor {
   items: { k: string; d: string; f: number; left: number; what?: string; /** The shop, when it is not he. */ shop?: string }[];
 }
 
+/** An invoice's line as it stands on the paper. */
+export interface InvoiceRow {
+  n: string;
+  /** How many; one is not said. */
+  q?: number;
+  /** Its sum with VAT, its own discount taken off. */
+  f: number;
+  /** Work, not a part. */
+  w?: 1;
+  /** Its description («AFTERMARKET», a warranty). */
+  x?: string;
+  /** The job's part it is in, where it has several. */
+  s?: string;
+}
+
+/**
+ * An invoice given to a customer (v1.112, «добавь туда же доступ к выпущенным инвойсам»): what it says and how it stands. Its phones,
+ * TRN and VIN are not here — they are on the paper itself, asked for when it is opened (`invoicePaper`).
+ */
+export interface FeedInvoice {
+  id: string;
+  /** Its number («INV-2026-447»), and the job's. */
+  n: string;
+  j: number;
+  /** The day it was issued (Dubai), and the moment. */
+  d: string;
+  at: string;
+  who?: string;
+  /** The customer's id — the same as a debtor's. */
+  c?: string;
+  car?: string;
+  plate?: string;
+  pic?: string;
+  model?: string;
+  f: number;
+  vat: number;
+  paid: number;
+  due: number;
+  /** Paid in full · in part · not yet · closed without payment (or nothing was charged) · cancelled by a credit note, no other in its place. */
+  st: 'paid' | 'part' | 'open' | 'free' | 'off';
+  /** The day its debt is due. */
+  by?: string;
+  /** The day it was paid in full. */
+  on?: string;
+  /** The whole of it paid to the owner himself. */
+  you?: 1;
+  /** The car is still in the garage: what is left to pay is no debt yet. */
+  here?: 1;
+  lines: InvoiceRow[];
+  /** The discount on the whole of it, with VAT (positive). */
+  off?: number;
+}
+/** A month's invoices in short: how many, what they came to, what is still to pay; cancelled ones are in none of it. */
+export interface FeedInvoiceMonth {
+  m: string;
+  n: number;
+  f: number;
+  due: number;
+  /** As `FeedMonth.h`. */
+  h: string;
+}
+
 export interface FeedMonth {
   m: string;
   n: number;
@@ -133,6 +201,8 @@ export interface FeedHead {
   /** Newest first. */
   months: FeedMonth[];
   cats: Record<string, { en: string; ru: string }>;
+  /** v1.112: the invoices' months, newest first; none — a garage's server from before. */
+  inv?: FeedInvoiceMonth[];
   debts: { toUs: { f: number; list: FeedDebtor[] }; weOwe: { f: number; list: FeedCreditor[] } };
 }
 
@@ -141,4 +211,6 @@ export interface Feed {
   head: FeedHead;
   /** By month, each the oldest first. */
   ops: Record<string, FeedOp[]>;
+  /** The invoices by the month they were issued in, each the oldest first. */
+  inv: Record<string, FeedInvoice[]>;
 }

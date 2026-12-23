@@ -172,6 +172,8 @@ export interface Picked {
   way?: Way;
   /** Money of this person — or on a job of theirs: everything with them. */
   who?: string;
+  /** This customer's (their id): of two with one name — the right one. */
+  c?: string;
   /** Exactly the operations under this name (a line of `byWho`); '' — those with no name. */
   name?: string;
   /** Of the counts — those that did not match. */
@@ -197,6 +199,7 @@ export function pick(all: readonly FeedOp[], p: Picked, cats: FeedHead['cats'] =
       (p.cat === undefined || purposeOf(o) === p.cat) &&
       (!p.way || (o.way === p.way && o.kind !== 'count')) &&
       (!p.who || o.who === p.who || o.owe === p.who || o.job?.who === p.who) &&
+      (!p.c || o.c === p.c || o.job?.c === p.c) &&
       (p.name === undefined || (p.name ? whoKey(o, cats) === p.name : !o.who)) &&
       (!p.diff || !!o.count?.diff) &&
       (!p.car || carKey(o) === p.car) &&

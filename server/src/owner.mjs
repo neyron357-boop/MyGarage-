@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { randomCode } from './client.mjs';
-import { dayMessage, dubaiDate, dubaiTime, factsOf, messagesOf, OWNER_TABLES, ownerFeed, wasOf, whatIsNew, wordsOf } from './gen/owner.mjs';
+import { dayMessage, dubaiDate, dubaiTime, factsOf, invoiceKept, invoicePaper, messagesOf, OWNER_TABLES, ownerFeed, wasOf, whatIsNew, wordsOf } from './gen/owner.mjs';
 import { keyHash } from './relay.mjs';
 import { httpError } from './store.mjs';
 
@@ -22,7 +22,7 @@ import { httpError } from './store.mjs';
  * from before it is told. Not taken by the push service (no internet) — tried again for two days.
  *
  * He reads money and nothing else: no way from this key to the garage's other data, its chats or its writing; the files — only the
- * photos and signatures the feed names. The manager makes the link, sees the phones it is on, turns it off (`/api/owner`).
+ * photos and signatures the feed names; v1.112 — the invoices given to customers, each opened as the paper it is (`do: 'invoice'`). The manager makes the link, sees the phones it is on, turns it off (`/api/owner`).
  */
 
 const PAGE = 'https://neyron357-boop.github.io/owner/';
@@ -143,7 +143,10 @@ export function createOwner({ store, push, relay, log = () => {}, page = PAGE, n
     for (const t of stale) tables.set(t, t === 'settings' ? store.record('settings', 'main') : store.rowsOf(t, { papers: t === 'media' }));
     stale.clear();
     feed = ownerFeed(Object.fromEntries(tables), new Date(at).toISOString(), (op) => wasOf(told.get(op.k), op));
-    files = new Set(Object.values(feed.ops).flatMap((l) => l.flatMap((o) => [...(o.pics ?? []), ...(o.sign ? [o.sign] : [])])));
+    files = new Set([
+      ...Object.values(feed.ops).flatMap((l) => l.flatMap((o) => [...(o.pics ?? []), ...(o.sign ? [o.sign] : []), ...(o.job?.pic ? [o.job.pic] : [])])),
+      ...Object.values(feed.inv).flatMap((l) => l.flatMap((i) => (i.pic ? [i.pic] : []))),
+    ]);
     const v = crypto.createHash('sha256').update(JSON.stringify(feed.head)).digest('base64url').slice(0, 16);
     if (v !== ver) {
       ver = v;
@@ -418,7 +421,29 @@ export function createOwner({ store, push, relay, log = () => {}, page = PAGE, n
           const have = b.have && typeof b.have === 'object' ? b.have : {};
           const ops = {};
           for (const m of f.head.months) if (have[m.m] !== m.h) ops[m.m] = f.ops[m.m];
-          return { ok: true, ver, head: f.head, ops, push: push.publicKey(), me: { mode: c.mode, on: !!c.sub } };
+          // (a page from before v1.112 does not ask for the invoices)
+          let inv;
+          if (b.inv && typeof b.inv === 'object') {
+            inv = {};
+            for (const m of f.head.inv) if (b.inv[m.m] !== m.h) inv[m.m] = f.inv[m.m];
+          }
+          return { ok: true, ver, head: f.head, ops, ...(inv ? { inv } : {}), push: push.publicKey(), me: { mode: c.mode, on: !!c.sub } };
+        }
+        // An invoice as the paper the customer was given (v1.112): drawn on his phone from this (app/src/owner/app/paper.tsx).
+        case 'invoice': {
+          const f = make();
+          const i = String(b.id ?? '');
+          const all = Object.fromEntries(tables);
+          const paper = Object.values(f.inv).some((l) => l.some((x) => x.id === i)) ? invoicePaper(all, i) : undefined;
+          if (!paper) throw httpError(404, 'no such invoice');
+          // (not paid yet: the very file the customer was given, where the garage has it — as the manager's app opens it)
+          const pdf = invoiceKept(all, i, store.pdfsOf(i));
+          const file = pdf && store.file(pdf, 'blob');
+          if (b.file) {
+            if (!file) throw httpError(404, 'no such file');
+            return { file };
+          }
+          return { ok: true, paper: file ? { ...paper, kept: 1 } : paper };
         }
         case 'file': {
           const f = String(b.id ?? '');

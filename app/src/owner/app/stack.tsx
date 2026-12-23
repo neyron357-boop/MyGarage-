@@ -22,8 +22,8 @@ export interface Nav<R> {
   /** `now` — there at once, without a motion (what a notification opens). */
   open(route: R, opts?: { rise?: boolean; now?: boolean }): void;
   back(): void;
-  /** Another place; the one he is in — its first screen, at its top. */
-  tab(id: string): void;
+  /** Another place, as he left it; the one he is in — its first screen, at its top. `route` — that place begun anew from it. */
+  tab(id: string, route?: R): void;
   top(): R;
 }
 export interface Place<R> {
@@ -57,6 +57,13 @@ export function Stack<R>({ places, render, onNav }: { places: Place<R>[]; render
   const [state, setState] = useState<State<R>>(() => ({ tab: places[0].id, stacks: Object.fromEntries(places.map((p, id) => [p.id, [{ id, route: p.route }]])) }));
   const now = useRef(state);
   const n = useRef(places.length);
+  // (a place that was not there when the app opened: the garage's server learned the invoices meanwhile)
+  const late = places.filter((p) => !state.stacks[p.id]);
+  if (late.length) {
+    const next = { ...state, stacks: { ...state.stacks, ...Object.fromEntries(late.map((p) => [p.id, [{ id: n.current++, route: p.route }]])) } };
+    now.current = next;
+    setState(next);
+  }
   const els = useRef(new Map<number, HTMLElement>());
   /** Those that come with a motion. */
   const coming = useRef(new Set<number>());
@@ -135,9 +142,16 @@ export function Stack<R>({ places, render, onNav }: { places: Place<R>[]; render
         step(next);
         leave(next);
       },
-      tab(id) {
+      tab(id, route) {
         moving.current?.end();
         const s = now.current;
+        if (route) {
+          // (from a card that says what is there: this very thing, not what was left open in that place)
+          (document.activeElement as HTMLElement | null)?.blur?.();
+          const next: State<R> = { tab: id, stacks: { ...s.stacks, [id]: [{ id: n.current++, route }] } };
+          step(next);
+          return put(next);
+        }
         if (s.tab === id && s.stacks[id].length < 2) return void els.current.get(s.stacks[id][0].id)?.querySelector('.scroll')?.scrollTo({ top: 0, behavior: still() ? 'auto' : 'smooth' });
         (document.activeElement as HTMLElement | null)?.blur?.();
         const next = s.tab === id ? { ...s, stacks: { ...s.stacks, [id]: s.stacks[id].slice(0, 1) } } : { ...s, tab: id };
@@ -195,7 +209,7 @@ export function Stack<R>({ places, render, onNav }: { places: Place<R>[]; render
     <NavContext.Provider value={nav as Nav<unknown>}>
       {places.map((p) => (
         <div key={p.id} className="place" data-off={state.tab !== p.id || undefined}>
-          {(rest || been.current.has(p.id) ? state.stacks[p.id] : []).map((s, i, l) => (
+          {((rest || been.current.has(p.id)) ? (state.stacks[p.id] ?? []) : []).map((s, i, l) => (
             <Screen key={s.id} s={s} depth={i} top={i === l.length - 1 && state.tab === p.id} covered={i < l.length - 1} els={els.current} coming={coming.current} moving={moving} onLeave={steps() ? undefined : pulled}>
               {render(s.route)}
             </Screen>
@@ -257,7 +271,7 @@ const Screen = memo(function Screen<R>({ s, depth, top, covered, els, coming, mo
       <RootContext.Provider value={depth === 0}>
         <div className="page" ref={ref} data-rise={s.rise || undefined} aria-hidden={!top || undefined}>
           {children}
-          {depth > 0 && !s.rise && onLeave && <Edge page={ref} moving={moving} onLeave={onLeave} />}
+          {depth > 0 && top && !s.rise && onLeave && <Edge page={ref} moving={moving} onLeave={onLeave} />}
         </div>
       </RootContext.Provider>
     </TopContext.Provider>
@@ -271,8 +285,8 @@ function Edge({ page, moving, onLeave }: { page: { current: HTMLDivElement | nul
   const cb = useRef(onLeave);
   cb.current = onLeave;
   useEffect(() => {
-    // (the page itself listens, not a strip laid over its list: the list scrolls and its rows are tapped at the very edge too)
-    const el0 = page.current!;
+    // (the whole window listens, not a strip laid over the list: the list scrolls and its rows are tapped at the very edge too — and a
+    // finger half off the glass, over the page's empty margin, is said by some browsers to be over nothing at all)
     let id = -1;
     let x0 = 0;
     let y0 = 0;
@@ -284,7 +298,8 @@ function Edge({ page, moving, onLeave }: { page: { current: HTMLDivElement | nul
       id = -1;
       if (moving.current || e.touches.length > 1) return;
       const t = e.changedTouches[0];
-      if (t.clientX >= EDGE || (e.target as Element).closest('.bar')) return;
+      const left = page.current?.getBoundingClientRect().left ?? 0;
+      if (t.clientX < left || t.clientX >= left + EDGE || (e.target as Element).closest?.('.bar, .places, .sheet')) return;
       id = t.identifier;
       x0 = t.clientX;
       y0 = t.clientY;
@@ -338,15 +353,15 @@ function Edge({ page, moving, onLeave }: { page: { current: HTMLDivElement | nul
       moving.current = { in: false, end: done };
       b.onfinish = done;
     };
-    el0.addEventListener('touchstart', start, { passive: true });
-    el0.addEventListener('touchmove', move, { passive: false });
-    el0.addEventListener('touchend', end);
-    el0.addEventListener('touchcancel', end);
+    window.addEventListener('touchstart', start, { passive: true });
+    window.addEventListener('touchmove', move, { passive: false });
+    window.addEventListener('touchend', end);
+    window.addEventListener('touchcancel', end);
     return () => {
-      el0.removeEventListener('touchstart', start);
-      el0.removeEventListener('touchmove', move);
-      el0.removeEventListener('touchend', end);
-      el0.removeEventListener('touchcancel', end);
+      window.removeEventListener('touchstart', start);
+      window.removeEventListener('touchmove', move);
+      window.removeEventListener('touchend', end);
+      window.removeEventListener('touchcancel', end);
     };
   }, [page, moving]);
   return null;

@@ -8,13 +8,16 @@ import { loadDay } from '../services/dayReport';
 import { updateEntry } from '../services/entries';
 import { addItem } from '../services/estimate';
 import { saveOwner, setOpType } from '../services/finance';
-import { approveAll, closeUnpaid, leaveOnDebt } from '../services/flow';
+import { invoicePaidAt } from '../domain/invoice';
+import { invoicePageView } from '../pdf/documents';
+import { setCover } from '../services/cover';
+import { amendInvoice, approveAll, closeUnpaid, editInvoice, leaveOnDebt, reviseLine } from '../services/flow';
 import { addIncomeCategory } from '../services/incomeCategories';
 import { addIncome, setOpeningBalances } from '../services/ledger';
-import { addCashMovement, addExpense, addPayment, cashState, closeCashDay, paySalary, quickInvoice } from '../services/money';
+import { addCashMovement, addExpense, addPayment, cashState, closeCashDay, discountIssuedInvoice, paySalary, quickInvoice } from '../services/money';
 import { bundleAmountDue, changeStage, checkIn, loadOrderBundle } from '../services/orders';
 import { ensureSeed } from '../services/seed';
-import { isPaperSlot, OWNER_TABLES, ownerFeed, type OwnerRecords } from './feed';
+import { invoiceKept, invoicePaper, isOwnerSlot, OWNER_TABLES, ownerFeed, type OwnerRecords } from './feed';
 import { pick } from './sums';
 import type { Feed, FeedOp } from './types';
 
@@ -28,12 +31,12 @@ const at = (hhmm: string, day = DAY) => vi.setSystemTime(new Date(`${day}T${hhmm
 const cat = async (code: string) => (await db.expenseCategories.where('code').equals(code).first())!.id;
 const sig = () => new Blob(['sig'], { type: 'image/png' });
 
-/** The records as the server has them: every table's rows, the media only of papers. */
+/** The records as the server has them: every table's rows, the media only of papers and the cars' main photos. */
 export async function records(): Promise<OwnerRecords> {
   const out: Record<string, unknown> = {};
   for (const t of OWNER_TABLES) {
     const rows = JSON.parse(JSON.stringify(await db.table(t).toArray())) as { slot?: string; id: string }[];
-    out[t] = t === 'settings' ? rows.find((r) => r.id === 'main') : t === 'media' ? rows.filter((r) => isPaperSlot(r.slot ?? '')) : rows;
+    out[t] = t === 'settings' ? rows.find((r) => r.id === 'main') : t === 'media' ? rows.filter((r) => isOwnerSlot(r.slot ?? '')) : rows;
   }
   return out as unknown as OwnerRecords;
 }
@@ -197,6 +200,126 @@ describe('the owner’s feed (v1.109)', () => {
     const g = await feedNow();
     expect(g.head.months[1].h).not.toBe(before.head.months[0].h);
     expect(one(g, (o) => o.k === `expense:${parts.id}`).f).toBe(13_600);
+  });
+
+  it('v1.112: the invoices given to customers — what each came to, what is paid, when the rest is due', async () => {
+    const { a, b, c, dueA } = await aDay();
+    const f = await feedNow();
+    const list = Object.values(f.inv).flat();
+    const [ia, ib, ic] = [a, b, c].map((o) => list.find((i) => i.j === o.number)!);
+    expect(list).toHaveLength(3);
+    expect(ia).toMatchObject({ n: `INV-2027-${a.number}`, d: DAY, who: 'Ahmed Saleh', c: a.customerId, car: 'Toyota Camry', plate: 'Dubai A 11111', model: 'toyota-camry', f: dueA, paid: dueA, due: 0, st: 'paid', on: DAY, lines: [{ n: 'FRONT BRAKE PADS', f: dueA }] });
+    // Left on a debt, paid twice in part: what the debt still is, and its day.
+    const owes = f.head.debts.toUs.list[0];
+    expect(ib.lines).toEqual([{ n: 'GEARBOX OVERHAUL', f: ib.f, w: 1 }]);
+    expect(ib.here).toBeUndefined();
+    expect(ib).toMatchObject({ st: 'part', paid: 60_000, due: ib.f - 60_000, by: '2027-03-15', c: owes.id });
+    expect(owes.rows.flatMap((r) => r.jobs).find((j) => j.n === b.number)!.f).toBe(ib.due);
+    // Paid to the owner himself: paid, and it says to whom.
+    expect(ic).toMatchObject({ st: 'paid', due: 0, you: 1, paid: ic.f });
+    expect(f.head.inv).toEqual([{ m: '2027-03', n: 3, f: ia.f + ib.f + ic.f, due: ib.due, h: expect.any(String) }]);
+    // Each invoice is the records' own, to the fils: its lines give its total.
+    for (const i of list) {
+      const rec = (await db.invoices.get(i.id))!;
+      expect([i.f, i.vat]).toEqual([rec.totalFils, rec.vatFils]);
+      expect(i.lines.reduce((n, l) => n + l.f, 0) - (i.off ?? 0)).toBe(i.f);
+    }
+    // What the garage paid for the parts is nowhere.
+    expect(JSON.stringify(f.inv)).not.toContain('12000');
+  });
+
+  it('v1.112: a discount, a changed and a cancelled invoice; the car’s photo of that visit', async () => {
+    at('09:00');
+    const o = await car('44444', 'Lexus', 'ES', 'Daniel Okoye', '050 444 5566');
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'RADIATOR', detail: 'AFTERMARKET', unitPriceFils: 50_000 });
+    await approveAll(o.id);
+    await setCover(o.vehicleId, new Blob(['jpg'], { type: 'image/jpeg' }), o.id);
+    await quickInvoice(o.id);
+    const one = async () => Object.values((await feedNow()).inv).flat();
+    const [first] = await one();
+    expect(first).toMatchObject({ st: 'open', paid: 0, due: 52_500, f: 52_500, lines: [{ n: 'RADIATOR', f: 52_500, x: 'AFTERMARKET' }] });
+    // (still in the garage: not a debt yet, no day it is due)
+    expect(first.by).toBeUndefined();
+    expect(first.here).toBe(1);
+    const cover = (await db.media.where('ownerId').equals(o.vehicleId).toArray()).find((m) => m.slot === 'cover')!;
+    expect(first.pic).toBe(cover.id);
+    await discountIssuedInvoice(o.id, { pctBp: 1000 });
+    const [less, ...rest] = await one();
+    expect(rest).toHaveLength(0);
+    expect(less).toMatchObject({ n: first.n, f: 47_250, off: 5_250, lines: [{ n: 'RADIATOR', f: 52_500, x: 'AFTERMARKET' }] });
+    // Cancelled, nothing in its place yet: said so, and in no sum.
+    await amendInvoice(o.id);
+    const f = await feedNow();
+    expect(Object.values(f.inv).flat()).toMatchObject([{ st: 'off', due: 0, paid: 0 }]);
+    expect(f.head.inv).toMatchObject([{ n: 0, f: 0, due: 0 }]);
+    // The new one takes its place.
+    await quickInvoice(o.id);
+    expect((await one()).map((i) => i.st)).toEqual(['open']);
+  });
+
+  it('v1.112: closed without payment, a part of it paid; the rest given to the owner; open for changes — it stands as it was', async () => {
+    at('09:00');
+    const make = async (plate: string, who: string, phone: string) => {
+      const o = await car(plate, 'Toyota', 'Camry', who, phone);
+      await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'RADIATOR', unitPriceFils: 100_000 });
+      await approveAll(o.id);
+      await quickInvoice(o.id);
+      return o;
+    };
+    const a = await make('55551', 'AHMED', '050 555 0001');
+    const b = await make('55552', 'AHMED', '050 555 0002');
+    const c = await make('55553', 'SALEM', '050 555 0003');
+    await addPayment(a.id, { kind: 'payment', amountFils: 30_000, method: 'card' });
+    await closeUnpaid(a.id);
+    await addPayment(b.id, { kind: 'payment', amountFils: 30_000, method: 'card' });
+    await closeUnpaid(b.id, 'owner');
+    const of = async (o: { number: number }) => Object.values((await feedNow()).inv).flat().find((i) => i.j === o.number)!;
+    // Nobody will pay the rest: not «paid».
+    expect(await of(a)).toMatchObject({ st: 'free', f: 105_000, paid: 30_000, due: 0 });
+    expect(await of(b)).toMatchObject({ st: 'paid', f: 105_000, paid: 105_000, due: 0 });
+    expect((await of(b)).you).toBeUndefined();
+    // Two customers of one name: each operation says whose it is.
+    const mine = Object.values((await feedNow()).ops).flat().filter((o) => o.c === a.customerId);
+    expect(mine.length).toBeGreaterThan(0);
+    expect(mine.every((o) => o.job?.n === a.number)).toBe(true);
+    // The manager changes it: its line is a draft again — for the owner nothing has changed yet.
+    const before = await of(c);
+    await editInvoice(c.id);
+    const line = (await db.items.where('orderId').equals(c.id).toArray()).find((i) => i.titleEn === 'RADIATOR')!;
+    await reviseLine(line.id);
+    expect(await of(c)).toEqual(before);
+    expect(invoicePaper(await records(), before.id)!.view.number).toBe(before.n);
+  });
+
+  it('v1.112: not paid yet — the file it was given as; paid, changed since, numbered anew — drawn', async () => {
+    const { a, b } = await aDay();
+    const r = await records();
+    const list = Object.values(ownerFeed(r).inv).flat();
+    const [ia, ib] = [a, b].map((o) => list.find((i) => i.j === o.number)!);
+    const kept = (i: { n: string }, x = {}) => [{ id: 'pdf', createdAt: '2099-01-01T00:00:00.000Z', name: `${i.n} - Car.pdf`, ...x }];
+    expect(invoiceKept(r, ia.id, kept(ia))).toBeUndefined();
+    expect(invoiceKept(r, ib.id, kept(ib))).toBeUndefined();
+    const not = { ...r, payments: [], orders: r.orders.map((o) => ({ ...o, waived: undefined })) };
+    expect(invoiceKept(not, ia.id, kept(ia))).toBe('pdf');
+    expect(invoiceKept(not, ia.id, kept(ia, { name: 'INV-2027-1 - Car.pdf' }))).toBeUndefined();
+    const changed = { ...not, invoices: not.invoices.map((i) => (i.id === ia.id ? { ...i, edits: [{ at: '2099-06-01T00:00:00.000Z', was: {} }] } : i)) } as typeof r;
+    expect(invoiceKept(changed, ia.id, kept(ia))).toBeUndefined();
+  });
+
+  it('v1.112: an invoice opened is the very paper the customer was given', async () => {
+    const { a, b } = await aDay();
+    const r = await records();
+    const list = Object.values(ownerFeed(r).inv).flat();
+    for (const o of [a, b]) {
+      const id = list.find((i) => i.j === o.number)!.id;
+      const [invoices, payments] = await Promise.all([db.invoices.where('orderId').equals(o.id).toArray(), db.payments.where('orderId').equals(o.id).toArray()]);
+      const paper = invoicePaper(r, id)!;
+      const page = await invoicePageView(id, invoicePaidAt(invoices.find((i) => i.id === id)!, invoices, payments, (await db.orders.get(o.id))!));
+      expect(JSON.parse(JSON.stringify(paper.view))).toEqual(JSON.parse(JSON.stringify(page)));
+      expect(paper.name).toMatch(/^INV-2027-\d+ - (Toyota Camry|Nissan Patrol) - Dubai A \d+\.pdf$/);
+    }
+    expect(invoicePaper(r, list.find((i) => i.j === a.number)!.id)!.view.paidAt).toBeTruthy();
+    expect(invoicePaper(r, 'nothing')).toBeUndefined();
   });
 
   it('moved between the cash box and the bank — neither an income nor an expense of anybody', async () => {

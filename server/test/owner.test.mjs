@@ -139,6 +139,50 @@ describe('the owner’s money app (v1.109)', () => {
     assert.equal((await ask({ k: key, v: V, do: 'feed', ver: r.body.ver })).body.same, true);
   });
 
+  it('v1.112: the invoices given to customers, the car’s photo; one opened — the paper the customer has', async () => {
+    const line = { description: 'RADIATOR', kind: 'part', qty: 1, unit: 'pcs', unitPriceFils: 50_000, net: 50_000, vatRateBp: 500, vat: 2_500, gross: 52_500 };
+    put('customers', { id: 'cu1', name: 'OMAR HADDAD', phone: '+971501112233', trn: '100222222222223', type: 'person' });
+    put('vehicles', { id: 'v1', make: 'Toyota', model: 'Camry', plate: { emirate: 'DXB', code: 'A', number: '11111' }, vin: '4T1BF1FK0HU000001' });
+    put('orders', { id: 'or1', number: 412, customerId: 'cu1', vehicleId: 'v1', stage: 'ready', createdAt: iso('09:00'), arrivedAt: iso('09:00') });
+    put('invoices', { id: 'in1', number: 'INV-2027-412', type: 'tax_invoice', orderId: 'or1', issuedAt: iso('09:30'), status: 'issued', currency: 'AED', seller: { name: 'Test Garage', trn: '100000000000003' }, buyer: { name: 'OMAR HADDAD', phone: '+971501112233' }, lines: [line], subtotalFils: 50_000, vatFils: 2_500, totalFils: 52_500 });
+    put('media', { id: 'cover1', ownerType: 'vehicle', ownerId: 'v1', slot: 'cover', kind: 'photo', visit: 'or1', createdAt: iso('09:05') });
+    const tmp = path.join(dir, 'cover1.tmp');
+    fs.writeFileSync(tmp, 'bytes of cover1');
+    store.keepFile('cover1', 'thumb', 'image/jpeg', tmp, fs.statSync(tmp).size, 'x');
+    const r = await ask({ k: key, v: V, do: 'feed', inv: {} });
+    assert.deepEqual(r.body.head.inv.map(({ m, n, f, due }) => ({ m, n, f, due })), [{ m: '2027-03', n: 1, f: 52_500, due: 52_500 }]);
+    const [i] = r.body.inv['2027-03'];
+    assert.deepEqual([i.id, i.n, i.j, i.who, i.car, i.plate, i.pic, i.st, i.due], ['in1', 'INV-2027-412', 412, 'Omar Haddad', 'Toyota Camry', 'Dubai A 11111', 'cover1', 'open', 52_500]);
+    // Not the customer's phone, TRN, VIN: they are on the paper, asked for by itself.
+    for (const x of ['971501112233', '100222222222223', '4T1BF1FK0HU000001', 'Mulkiya', 'mulkiya']) assert.ok(!JSON.stringify(r.body).includes(x), x);
+    // What he has is not sent again; a page from before does not ask, and is not given them.
+    assert.deepEqual((await ask({ k: key, v: V, do: 'feed', inv: { '2027-03': r.body.head.inv[0].h } })).body.inv, {});
+    assert.equal('inv' in (await ask({ k: key, v: V, do: 'feed' })).body, false);
+    const p = await ask({ k: key, v: V, do: 'invoice', id: 'in1' });
+    assert.equal(p.status, 200);
+    assert.equal(p.body.paper.name, 'INV-2027-412 - Toyota Camry - Dubai A 11111.pdf');
+    const { view } = p.body.paper;
+    assert.deepEqual([view.number, view.total, view.vat, view.buyer.name, view.car.vin, view.rows.length], ['INV-2027-412', 52_500, 2_500, 'OMAR HADDAD', '4T1BF1FK0HU000001', 1]);
+    assert.equal(view.paidAt, undefined);
+    // Not paid yet, and the garage kept the file it was given as: that very file, only of the invoices he sees.
+    assert.equal(p.body.paper.kept, undefined);
+    assert.equal((await ask({ k: key, v: V, do: 'invoice', id: 'in1', file: 1 })).status, 404);
+    put('media', { id: 'pdf1', ownerType: 'invoice', ownerId: 'in1', slot: 'document_pdf', kind: 'pdf', name: 'INV-2027-412 - Toyota Camry - Dubai A 11111.pdf', createdAt: iso('09:31') });
+    fs.writeFileSync(tmp, '%PDF of in1');
+    store.keepFile('pdf1', 'blob', 'application/pdf', tmp, fs.statSync(tmp).size, 'y');
+    assert.equal((await ask({ k: key, v: V, do: 'invoice', id: 'in1' })).body.paper.kept, 1);
+    assert.equal((await ask({ k: key, v: V, do: 'invoice', id: 'in1', file: 1 })).body.toString(), '%PDF of in1');
+    assert.equal((await ask({ k: key, v: V, do: 'file', id: 'pdf1' })).status, 404);
+    // Only the invoices he sees, only with his key.
+    assert.equal((await ask({ k: key, v: V, do: 'invoice', id: 'or1' })).status, 404);
+    assert.equal((await ask({ k: 'B'.repeat(22), v: V, do: 'invoice', id: 'in1' })).status, 404);
+    // The car's photo — yes; its Mulkiya — never.
+    assert.equal((await ask({ k: key, v: V, do: 'file', id: 'cover1', size: 'thumb' })).status, 200);
+    assert.equal((await ask({ k: key, v: V, do: 'file', id: 'mulkiya', size: 'card' })).status, 404);
+    // (gone again: the tests after this one count their own operations)
+    for (const [t, k] of [['invoices', 'in1'], ['orders', 'or1'], ['vehicles', 'v1'], ['customers', 'cu1'], ['media', 'cover1'], ['media', 'pdf1']]) del(t, k);
+  });
+
   it('a photo of the feed — whole, in the size there is; no other file of the garage', async () => {
     const f = await ask({ k: key, v: V, do: 'file', id: 'pic-old', size: 'thumb' });
     assert.equal(f.body.toString(), 'bytes of pic-old');

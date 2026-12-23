@@ -4,7 +4,10 @@
  */
 const VER = '__VER__';
 const FILES = __FILES__;
+/** What an invoice's PDF is drawn with: kept once it was needed; the same file of the next version is not brought again. */
+const LATER = __LATER__;
 const APP = 'mg-owner-app-';
+const MORE = 'mg-owner-more';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
@@ -26,12 +29,28 @@ self.addEventListener('activate', (e) => {
     caches
       .keys()
       .then((ks) => Promise.all(ks.filter((k) => k.startsWith(APP) && k !== APP + VER).map((k) => caches.delete(k))))
+      .then(async () => {
+        const c = await caches.open(MORE);
+        for (const r of await c.keys()) if (!LATER.some((f) => r.url.endsWith(f))) await c.delete(r);
+      })
       .then(() => self.clients.claim()),
   );
 });
 self.addEventListener('fetch', (e) => {
   const r = e.request;
   if (r.method !== 'GET' || !r.url.startsWith(self.registration.scope)) return;
+  if (LATER.some((f) => r.url.endsWith(f))) {
+    e.respondWith(
+      caches.open(MORE).then(async (c) => {
+        const hit = await c.match(r.url);
+        if (hit) return hit;
+        const got = await fetch(r);
+        if (got.ok) e.waitUntil(c.put(r.url, got.clone()));
+        return got;
+      }),
+    );
+    return;
+  }
   // The page is one, whatever is after its address (`?open=…`).
   const page = r.mode === 'navigate';
   e.respondWith(caches.open(APP + VER).then((c) => c.match(page ? './' : r, { ignoreSearch: true }).then((hit) => hit || fetch(r))));

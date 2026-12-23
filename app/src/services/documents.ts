@@ -5,6 +5,7 @@ import { activeInvoice, buyerName, invoiceBuyer, invoicePaidAt, invoiceSince, pa
 import { debtReceiptOf } from '../domain/payReceipt';
 import type { DebtReceiptView } from '../pdf/documents';
 import { formatPlate } from '../domain/plates';
+import { documentName, keptPdfHolds } from '../domain/invoicePage';
 import { groupsOf } from '../domain/lineGroups';
 import type { Invoice, Media, MediaOwner, Vehicle } from '../domain/types';
 import { AppError } from './errors';
@@ -62,10 +63,7 @@ const pdf = () => import('../pdf/documents');
  * A document's file name: what it is, then the car and its plate — "Quotation - Honda Accord - Dubai R 7720.pdf",
  * "INV-2026-00005 - Honda Accord - Dubai R 7720.pdf" — so a file sent or saved says whose it is.
  */
-export function documentFileName(what: string, car?: Pick<Vehicle, 'make' | 'model' | 'plate'>): string {
-  const name = car ? [[car.make, car.model].filter(Boolean).join(' '), formatPlate(car.plate, 'en')].filter(Boolean).join(' - ') : '';
-  return `${[what, name].filter(Boolean).join(' - ').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim()}.pdf`;
-}
+export const documentFileName = documentName;
 
 /** The car of a job (for the file name of its documents). */
 async function carOf(orderId: string | undefined): Promise<Vehicle | undefined> {
@@ -179,7 +177,7 @@ export async function invoicePdf(invoiceId: string): Promise<PdfFile> {
   }
   // Kept under its number: an invoice numbered again (v0.42.3 — as its job, as in Eaglecart) is drawn and kept anew.
   // Changed in place (v1.107) — drawn anew too: only a PDF kept since its last change is it.
-  return keep('invoice', invoiceId, filename, make, (m) => (!inv.edits?.length || m.createdAt >= invoiceSince(inv)) && (!m.name || m.name.startsWith(`${inv.number} `) || m.name === `${inv.number}.pdf`));
+  return keep('invoice', invoiceId, filename, make, (m) => keptPdfHolds(inv, m));
 }
 
 /**

@@ -39,11 +39,14 @@ const page = path.join(own, 'index.html');
 fs.writeFileSync(page, fs.readFileSync(path.join(own, 'owner.html'), 'utf8').replace(/\.\/owner\//g, './'));
 fs.rmSync(path.join(own, 'owner.html'));
 for (const f of fs.readdirSync(path.join(app, 'owner'))) if (f !== 'sw.js') fs.copyFileSync(path.join(app, 'owner', f), path.join(own, f));
-const kept = ['./', ...fs.readdirSync(path.join(own, 'assets')).map((f) => `assets/${f}`), 'icon.svg', 'icon-180.png', 'icon-192.png', 'badge.png'];
+// (v1.112: what an invoice's PDF is drawn with — five megabytes — is brought by the first invoice opened, and kept from then on)
+const assets = fs.readdirSync(path.join(own, 'assets')).map((f) => `assets/${f}`);
+const later = assets.filter((f) => /\/(paper|pdf\.worker)[.-]|\.ttf$/.test(f));
+const kept = ['./', ...assets.filter((f) => !later.includes(f)), 'icon.svg', 'icon-180.png', 'icon-192.png', 'badge.png'];
 const ver = crypto.createHash('sha256');
 const worker = fs.readFileSync(path.join(app, 'owner', 'sw.js'), 'utf8');
 for (const f of kept) ver.update(fs.readFileSync(f === './' ? page : path.join(own, f)));
-fs.writeFileSync(path.join(own, 'sw.js'), worker.replace('__VER__', ver.update(worker).digest('hex').slice(0, 12)).replace('__FILES__', JSON.stringify(kept)));
+fs.writeFileSync(path.join(own, 'sw.js'), worker.replace('__VER__', ver.update(worker + later.join()).digest('hex').slice(0, 12)).replace('__FILES__', JSON.stringify(kept)).replace('__LATER__', JSON.stringify(later)));
 fs.writeFileSync(path.join(out, '.nojekyll'), '');
 fs.writeFileSync(path.join(out, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
 fs.writeFileSync(path.join(out, 'README.md'), '# Pages\n\nThe customers’ pages of their cars (`app/src/client`) and the owner’s money app (`app/src/owner`), made by MyGarage (`npm run site:publish`). Nothing to edit here.\n');

@@ -2,18 +2,18 @@ import { bodyShapeOf, orderMarks, partLabelKey, partOfMark } from '../domain/car
 import { liveLines } from '../domain/flow';
 import { liveOptions, optionItems, optionName } from '../domain/quoteOptions';
 import { bySections, groupName, groupQuote, groupsOf, groupsParts, groupsToSend, sectionsOf } from '../domain/lineGroups';
-import { Document, Font, Image, Page, pdf, StyleSheet, Text, View } from '@react-pdf/renderer';
-import { Children, cloneElement, isValidElement, type ReactNode } from 'react';
+import { Document, Image, Page, StyleSheet, Text, View } from '@react-pdf/renderer';
+import type { ReactNode } from 'react';
 import { db } from '../db/db';
 import { addDays, formatDate, formatDateTime, formatDocDate, nowIso } from '../domain/dates';
-import { discountInTotals, discountPctLabel } from '../domain/discount';
-import { activeInvoice, buyerName, invoiceBuyer, paidNet, paidOnInvoice } from '../domain/invoice';
+import { discountInTotals } from '../domain/discount';
+import { activeInvoice, buyerName, paidNet } from '../domain/invoice';
 import { REQUIRED_SLOTS } from '../domain/inspection';
 import { checkLabel, lightLabel } from '../domain/quickLists';
 import { itemAmounts, itemOff, itemTitle, lineName } from '../domain/items';
 import { formatAed } from '../domain/money';
 import { formatPhone } from '../domain/phone';
-import { formatPlate, normalizePlate } from '../domain/plates';
+import { formatPlate } from '../domain/plates';
 import type { Report } from '../domain/reports';
 import type { Customer, ExpenseCategory, Invoice, Lang, Order, OrderItem, Payment, PayMethod, Settings, SnapshotItem, Vehicle, WholeQuote } from '../domain/types';
 import { shownQuote, isFirstQuote } from '../domain/wholeQuote';
@@ -21,19 +21,22 @@ import { tFor } from '../i18n';
 import { mediaDataUrl } from '../services/media';
 import { loadOrderBundle } from '../services/orders';
 import { getSettings } from '../services/settings';
-import tinosBold from './fonts/Tinos-Bold.ttf?url';
-import tinosRegular from './fonts/Tinos-Regular.ttf?url';
 import notoBold from './fonts/NotoSans-Bold.ttf?url';
 import notoRegular from './fonts/NotoSans-Regular.ttf?url';
-import arabicBold from './fonts/MarkaziText-Bold.ttf?url';
-import arabicRegular from './fonts/MarkaziText-Regular.ttf?url';
-import { aed, Ar, AR_LABEL, BiLine, BlockLabel, Codes, COLOR, GarageFooter, GarageHeader, ItemsTable, PaidStamp, Sheet, SheetRunContext, Signatures, TitleBar, Totals, useAir, type DocRow, type Fit, type SheetRun } from './garage';
+import { aed, Ar, AR_LABEL, BiLine, BlockLabel, COLOR, GarageFooter, GarageHeader, ItemsTable, PaidStamp, Sheet, Signatures, TitleBar, Totals, type DocRow } from './garage';
 import { tidyDetail } from '../domain/lineDetail';
-import { AdvicePage, adviceRows } from './advice';
+import { AdvicePage } from './advice';
+import { CustomerBlock, InvoicePage, PartyBlocks, SellerBlock } from './invoicePage';
+import { FACES, render } from './render';
+import { adviceCar, adviceRows, invoicePageOf, METHOD_EN, netDiscount, oneRate, pctLabel, carShown, type InvoicePageView } from '../domain/invoicePage';
 import { aedWords, receiptFigures, type DebtReceiptRow } from '../domain/payReceipt';
 import { onA4 } from '../domain/paperPage';
 
-Font.registerHyphenationCallback((w) => [w]);
+// v1.90: the owner's reports in Noto Sans (latin and cyrillic, SIL OFL — fonts/NotoSans-OFL.txt).
+FACES.sans = { regular: notoRegular, bold: notoBold };
+export { InvoicePage } from './invoicePage';
+export { render as renderDoc, type DocFace } from './render';
+export type { InvoicePageView } from '../domain/invoicePage';
 
 const s = StyleSheet.create({
   page: { fontSize: 9, paddingTop: 42, paddingHorizontal: 34.5, paddingBottom: 48, color: '#000' },
@@ -110,101 +113,6 @@ function Parties({ customer, vehicle, order, lang }: { customer: Customer; vehic
     </View>
   );
 }
-
-let queue: Promise<unknown> = Promise.resolve();
-let fontSeq = 0;
-
-/** The face a document is set in: Times like the garage's own papers, or a sans for the owner's reports (v1.90, the day report). */
-export type DocFace = 'serif' | 'sans';
-
-/**
- * Each document gets its own freshly registered font family: reusing one font object between
- * documents makes react-pdf drop glyphs that an earlier document already used ("AED" became "ED").
- * Rendering is serialized so documents never share a font object.
- */
-function draw(build: (fontFamily: string) => ReactNode, sheets: SheetRun, face: DocFace = 'serif'): Promise<Blob> {
-  fontSeq += 1;
-  // Times-like text (Tinos) with Arabic (Markazi Text) as the fallback for Arabic letters.
-  const latin = `${face === 'sans' ? 'Sans' : 'Tinos'}${fontSeq}`;
-  const arabic = `Arabic${fontSeq}`;
-  // v1.90: the owner's reports in Noto Sans (latin and cyrillic, SIL OFL — fonts/NotoSans-OFL.txt).
-  Font.register({ family: latin, fonts: face === 'sans' ? [{ src: notoRegular }, { src: notoBold, fontWeight: 'bold' }] : [{ src: tinosRegular }, { src: tinosBold, fontWeight: 'bold' }] });
-  Font.register({ family: arabic, fonts: [{ src: arabicRegular }, { src: arabicBold, fontWeight: 'bold' }] });
-  return pdf((<SheetRunContext.Provider value={sheets}>{build([latin, arabic] as unknown as string)}</SheetRunContext.Provider>) as React.ReactElement).toBlob();
-}
-
-/** The one-sheet pages of a quotation and of a tax invoice (credit note), as `render` tells them apart. */
-const quoteSheet = (number: string) => `q:${number}`;
-const invoiceSheet = (v: Pick<InvoicePageView, 'number' | 'dateText'>) => `i:${v.number}:${v.dateText}`;
-
-/**
- * Lines a sheet holds, measured with the full letterhead and a company's every detail (short lines · with a description under each):
- * as designed 8 · 8, at fit 1 14 · 12, at fit 2 21 · 17. More than `FIT1_MOST` — fit 1 is not tried; more than `NEVER_ONE_SHEET` —
- * not tried at all (a shorter head leaves room for a few more).
- */
-const FIT1_MOST = 16;
-const NEVER_ONE_SHEET = 26;
-
-/** The one-sheet page (garage.tsx `Sheet` id) an element of a document is, if it is one. */
-function sheetOf(el: ReactNode): string | undefined {
-  if (!isValidElement(el)) return undefined;
-  if (el.type === QuotationDocument) return quoteSheet((el.props as { number: string }).number);
-  if (el.type === InvoicePage) return invoiceSheet((el.props as { v: InvoicePageView }).v);
-  return undefined;
-}
-
-/** The document with only its page `id` (a statement's other invoices and its summary are not drawn); `whole` — it has no other. */
-function pageOnly(doc: ReactNode, id: string): { doc: ReactNode; whole: boolean } | undefined {
-  if (!isValidElement(doc)) return undefined;
-  const pages = Children.toArray((doc.props as { children?: ReactNode }).children);
-  const page = pages.find((p) => sheetOf(p) === id);
-  return page ? { doc: cloneElement(doc, undefined, page), whole: pages.length === 1 } : undefined;
-}
-
-/**
- * v1.58.5 (garage.tsx `Sheet`): the document is drawn as designed — most are one sheet a page, and that is all. A one-sheet page
- * that took two is drawn alone with less air (fit 1, then 2; a long one — 2 at once) until it is one sheet, then the document once
- * more with it so (a document of that page alone — the page as drawn alone); one that
- * is not one sheet even at fit 2, took three sheets or has more lines than ever fit stays as designed (its sheets, broken well).
- */
-function render(build: (fontFamily: string) => ReactNode, face: DocFace = 'serif'): Promise<Blob> {
-  const run = queue.then(async () => {
-    const took = new Map<string, { sheets: number; lines: number }>();
-    const first = await draw(build, { fit: () => 0, took: (id, sheets, lines) => took.set(id, { sheets, lines }) }, face);
-    const fits = new Map<string, Fit>();
-    let last: { blob: Blob; whole: boolean } | undefined;
-    for (const [id, { sheets, lines }] of took) {
-      if (sheets !== 2 || lines > NEVER_ONE_SHEET) continue;
-      for (const fit of lines > FIT1_MOST ? ([2] as const) : ([1, 2] as const)) {
-        let whole = false;
-        let n = 0;
-        const blob = await draw(
-          (fam) => {
-            const only = pageOnly(build(fam), id);
-            whole = !only || only.whole;
-            return only ? only.doc : build(fam);
-          },
-          { fit: (k) => (k === id ? fit : 0), took: (k, s) => k === id && (n = s) },
-          face,
-        );
-        if (n === 1) {
-          fits.set(id, fit);
-          last = { blob, whole };
-          break;
-        }
-      }
-    }
-    if (!fits.size) return first;
-    // A document of that one page only is the page as just drawn.
-    if (fits.size === 1 && last?.whole) return last.blob;
-    return draw(build, { fit: (id) => fits.get(id) ?? 0, took: () => undefined }, face);
-  });
-  queue = run.catch(() => undefined);
-  return run;
-}
-
-/** The same, for documents made in their own files (a statement of account — pdf/statement.tsx). */
-export const renderDoc = render;
 
 export async function renderInspection(inspectionId: string): Promise<Blob> {
   const insp = await db.inspections.get(inspectionId);
@@ -325,72 +233,11 @@ export async function renderInspection(inspectionId: string): Promise<Blob> {
 
 /* ---------------- Quotation and tax invoice, as the garage's own documents ---------------- */
 
-const METHOD_EN: Record<PayMethod, string> = { cash: 'Cash', card: 'Card', transfer: 'Bank transfer', cheque: 'Cheque', outside: 'Paid to the owner' };
-
-/** "CC 78728", "5 / 87920" (a number code, as Abu Dhabi plates were written there). */
-const plateText = (v: Vehicle) => {
-  const p = normalizePlate(v.plate);
-  return [p.code, p.number].filter(Boolean).join(/^\d+$/.test(p.code) ? ' / ' : ' ');
-};
-
-function SellerBlock({ s, lines }: { s: { name: string; phone?: string; email?: string; trn?: string }; lines: ReactNode }) {
-  const air = useAir();
-  return (
-    <View style={{ width: 290, paddingLeft: 3.7 }}>
-      <BlockLabel en="SELLER" ar={AR_LABEL.seller} />
-      <Text style={{ fontSize: 12, marginBottom: air.name }}>{s.name}</Text>
-      {s.phone ? <BiLine en="Telephone" ar={AR_LABEL.telephone} value={formatPhone(s.phone)} /> : null}
-      {s.email ? <BiLine en="Email" ar={AR_LABEL.email} value={s.email} /> : null}
-      <BiLine en="Tax ID" ar={AR_LABEL.taxId} value={`(TRN): ${s.trn || '—'}`} colon={false} />
-      {lines}
-    </View>
-  );
-}
-
-/** A car as a document shows it: its make and model, its plate, its VIN. */
-const carShown = (v: Vehicle) => ({ name: [v.make, v.model].filter(Boolean).join(' '), plate: plateText(v), ...(v.vin ? { vin: v.vin } : {}) });
-
-/** "BILL TO" / "QUOTATION TO": the customer and the car (as the document has it — `shown`), right-aligned. */
-function CustomerBlock({ en, ar, party, vehicle, shown }: { en: string; ar: string; party: { name: string; phone?: string; email?: string; trn?: string; address?: string }; vehicle?: Vehicle; shown?: { name: string; plate: string; vin?: string } }) {
-  const as = shown ?? (vehicle ? carShown(vehicle) : { name: '', plate: '' });
-  const car = as.name;
-  const plate = as.plate;
-  const gap = useAir().line - 0.3;
-  return (
-    <View style={{ width: 236, alignItems: 'flex-end', paddingRight: 3.7 }}>
-      <BlockLabel en={en} ar={ar} right />
-      <Text style={{ fontSize: 12, textAlign: 'right', marginBottom: gap }}>{party.name || '—'}</Text>
-      {party.phone ? <Text style={{ fontSize: 9.8, marginBottom: gap }}>{formatPhone(party.phone)}</Text> : null}
-      {party.email ? <Text style={{ fontSize: 9.8, marginBottom: gap }}>{party.email}</Text> : null}
-      {party.trn ? <BiLine right en="Tax ID" ar={AR_LABEL.taxId} value={`(TRN): ${party.trn}`} colon={false} /> : null}
-      {party.address ? <Text style={{ fontSize: 9, textAlign: 'right', marginBottom: gap }}>{party.address}</Text> : null}
-      {car ? <Text style={{ fontSize: 9, marginTop: gap, marginBottom: gap }}>{car}</Text> : null}
-      {plate ? <BiLine right en="PLATE" ar={AR_LABEL.plate} value={plate} /> : null}
-      {as.vin ? <BiLine right en="VIN / Chassis Num  (VIN)" ar={AR_LABEL.vin} value={as.vin} /> : null}
-    </View>
-  );
-}
-
-/** The seller's and the customer's blocks side by side under the title bar. */
-function PartyBlocks({ children }: { children: ReactNode }) {
-  return <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: useAir().blocks }}>{children}</View>;
-}
-
 /** Customer of a quotation (the invoice keeps its own snapshot of the buyer — `invoiceBuyer`). */
 const partyOf = (c: Customer) => ({ name: buyerName(c), phone: c.phone, email: c.email, trn: c.trn, address: c.address });
 
-/** A document's discount without VAT (its discount lines' net and the lines' own discounts — v0.82, negative); none — 0. */
-const netDiscount = (lines: { kind: string; net: number; discountFils?: number }[]) =>
-  lines.filter((l) => l.kind === 'discount').reduce((a, l) => a + l.net, 0) - lines.filter((l) => l.kind !== 'discount').reduce((a, l) => a + (l.discountFils ?? 0), 0);
-/** «Discount 10%» only when the job's discount alone is: lines with their own discount say the amount only. */
-const pctLabel = (lines: { kind: string; discountFils?: number }[], titles: string[]) => (lines.some((l) => l.kind !== 'discount' && l.discountFils) ? undefined : discountPctLabel(titles));
-
-/** The one VAT rate of a document's lines (not its discounts) — "VAT 5%"; rates that differ — none ("VAT"). */
-function oneRate(lines: { kind: string; vatRateBp?: number }[]): number | undefined {
-  const rates = new Set(lines.filter((l) => l.kind !== 'discount').map((l) => l.vatRateBp));
-  return rates.size === 1 ? [...rates][0] : undefined;
-}
-
+/** (its one-sheet page, as `render` tells it apart) */
+QuotationDocument.sheet = (p: { number: string }) => `q:${p.number}`;
 function QuotationDocument({ fam, settings, customer, vehicle, number, date, validUntil, rows, totals, note, option, paid }: {
   fam: string;
   settings: Settings;
@@ -410,7 +257,7 @@ function QuotationDocument({ fam, settings, customer, vehicle, number, date, val
 }) {
   const party = partyOf(customer);
   return (
-    <Sheet id={quoteSheet(number)} fam={fam} label={`Quotation ${number}`} lines={rows.length}>
+    <Sheet id={QuotationDocument.sheet({ number })} fam={fam} label={`Quotation ${number}`} lines={rows.length}>
       <GarageHeader s={settings} />
       {/* As the invoice's: capitals, spaced (Б3: «Quotation» in small letters, «TAX INVOICE» in capitals). */}
       <TitleBar en="QUOTATION" ar={AR_LABEL.quotation} />
@@ -489,7 +336,7 @@ export async function renderVersion(versionId: string, again?: WholeQuote): Prom
         paid={upTo ? undefined : prepaidOf(b)}
       />
       {/* v1.63: the job's recommendations — a page of their own. */}
-      {advice.length ? <AdvicePage fam={fam} settings={b.settings} vehicle={b.vehicle} number={b.order.number} rows={advice} /> : null}
+      {advice.length ? <AdvicePage fam={fam} settings={b.settings} car={adviceCar(b.vehicle)} number={b.order.number} rows={advice} /> : null}
     </Document>
   ));
 }
@@ -599,91 +446,9 @@ export async function renderQuotation(orderId: string, group?: string): Promise<
         paid={k >= 0 ? undefined : prepaidOf(b)}
       />
       {/* v1.63: the job's recommendations — a page of their own (the job's quote, not a group's). */}
-      {k < 0 && advice.length ? <AdvicePage fam={fam} settings={b.settings} vehicle={b.vehicle} number={b.order.number} rows={advice} /> : null}
+      {k < 0 && advice.length ? <AdvicePage fam={fam} settings={b.settings} car={adviceCar(b.vehicle)} number={b.order.number} rows={advice} /> : null}
     </Document>
   ));
-}
-
-/**
- * Tax invoice (and credit note) as the garage's own: seller with TRN, the invoice number (it is the job's, v0.42.3),
- * the customer with the car, lines with price excl. VAT, their part of the discount and VAT, totals incl.
- * VAT (Subtotal − Discount = Total), barcodes and a QR code with the invoice summary. Always in English
- * with Arabic labels (UAE tax invoice).
- */
-/**
- * A tax invoice's page as it is drawn (v0.45: the garage's own invoices and those from before this app, in a customer's
- * report, go through the one page): the letterhead, the seller with the document's number and day, the buyer with the
- * car as the document has it, the lines, the totals, the codes.
- */
-export interface InvoicePageView {
-  head: Settings;
-  seller: { name: string; phone?: string; email?: string; trn?: string };
-  credit?: boolean;
-  /** "Invoice Number" (or a job's "Job ID" on an invoice from before), and the number. */
-  numberLabel: { en: string; ar: string };
-  number: string;
-  reference?: string;
-  dateText: string;
-  buyer: { name: string; phone?: string; email?: string; trn?: string; address?: string };
-  /** The car as the document has it: "Nissan Urvan (White)", "W 93527", its VIN. */
-  car: { name: string; plate: string; vin?: string };
-  rows: DocRow[];
-  qty: number;
-  discount: number;
-  discountLabel?: string;
-  vat: number;
-  vatRateBp?: number;
-  total: number;
-  /** Paid of it so far (v1.58.4): «Paid» and «Balance due» under the total. */
-  paidFils?: number;
-  paidAt?: string;
-  paymentMethod?: string;
-  bankDetails?: string;
-  codes?: { invoiceNo: string; qrText: string };
-}
-
-export function InvoicePage({ fam, v }: { fam: string; v: InvoicePageView }) {
-  return (
-    <Sheet id={invoiceSheet(v)} fam={fam} label={`${v.credit ? 'Credit note' : 'Invoice'} ${v.number}`} lines={v.rows.length}>
-      <GarageHeader s={v.head} />
-      <TitleBar en={v.credit ? 'TAX CREDIT NOTE' : 'TAX INVOICE'} ar={v.credit ? AR_LABEL.creditNote : AR_LABEL.taxInvoice} />
-      <PartyBlocks>
-        <SellerBlock
-          s={v.seller}
-          lines={
-            <>
-              <BiLine en={v.numberLabel.en} ar={v.numberLabel.ar} value={v.number} />
-              {v.reference ? <BiLine en="Reference" ar={AR_LABEL.reference} value={v.reference} /> : null}
-              <BiLine en="Date" ar={AR_LABEL.date} value={v.dateText} />
-            </>
-          }
-        />
-        <CustomerBlock en="BILL TO" ar={AR_LABEL.billTo} party={v.buyer} shown={v.car} />
-      </PartyBlocks>
-      {/* v1.58.5: the totals, the codes and the footer stay with the last lines — never alone on a sheet. */}
-      <ItemsTable rows={v.rows}>
-        <Totals
-          qty={v.qty}
-          discount={v.discount}
-          discountLabel={v.discountLabel}
-          vat={v.vat}
-          vatRateBp={v.vatRateBp}
-          total={v.total}
-          paid={v.paidFils}
-          notes={
-            <>
-              {v.paidAt ? <PaidStamp on={formatDate(v.paidAt)} /> : null}
-              {v.paymentMethod ? <BiLine en="Payment method" ar={AR_LABEL.paymentMethod} value={v.paymentMethod} color={COLOR.head} /> : null}
-              {v.bankDetails ? <Text style={{ fontSize: 8, color: COLOR.head, marginTop: 2 }}>{v.bankDetails}</Text> : null}
-            </>
-          }
-        />
-        {/* Only the invoice's own number (v0.42.3, the user: «только инвойс номер в инвойсе, убери job номер»). */}
-        {v.codes ? <Codes invoiceNo={v.codes.invoiceNo} qrText={v.codes.qrText} /> : null}
-        <GarageFooter s={v.head} />
-      </ItemsTable>
-    </Sheet>
-  );
 }
 
 /** The page of one of this app's invoices (or credit notes). `paidAt` — paid in full then: the PAID stamp. */
@@ -691,53 +456,8 @@ export async function invoicePageView(invoiceId: string, paidAt?: string): Promi
   const inv = await db.invoices.get(invoiceId);
   if (!inv) throw new Error('not found');
   const b = (await loadOrderBundle(inv.orderId))!;
-  const credit = inv.type === 'credit_note';
   const original = inv.originalInvoiceId ? await db.invoices.get(inv.originalInvoiceId) : undefined;
-  // The seller as it was when the invoice was issued; Arabic name/address from settings for older invoices.
-  const seller = { ...inv.seller, nameAr: inv.seller.nameAr ?? b.settings.nameAr, addressAr: inv.seller.addressAr ?? b.settings.addressAr };
-  const head: Settings = { ...b.settings, name: seller.name, address: seller.address ?? '', phone: seller.phone ?? '', nameAr: seller.nameAr, addressAr: seller.addressAr };
-  // The lines at their own prices; the job's discount once, in the totals (v1.62).
-  const spread = discountInTotals(inv.lines);
-  const rows: DocRow[] = [
-    ...spread.lines.map(({ line: l, discount, vat, gross }) => ({
-      description: lineName(l.description, l.kind) + (l.customerSupplied ? ' (customer supplied part)' : ''),
-      detail: l.detail,
-      price: l.unitPriceFils,
-      ...(l.section ? { section: l.section } : {}),
-      discount,
-      vat,
-      qty: l.qty,
-      total: gross,
-    })),
-  ];
-  const discountLabel = pctLabel(inv.lines, inv.lines.filter((l) => l.kind === 'discount').map((l) => l.description));
-  const qty = inv.lines.filter((l) => l.kind !== 'discount').reduce((a, l) => a + l.qty, 0);
-  const methods = [...new Set(b.payments.filter((p) => p.kind !== 'refund').map((p) => METHOD_EN[p.method]))].join(', ');
-  const qrText = [seller.name, `TRN ${seller.trn || '-'}`, `${credit ? 'Tax Credit Note' : 'Tax Invoice'} ${inv.number}`, formatDocDate(inv.issuedAt), `Total ${aed(inv.totalFils)}`, `VAT ${aed(inv.vatFils)}`].join('\n');
-  return {
-    head,
-    seller,
-    credit,
-    numberLabel: credit ? { en: 'Credit Note Number', ar: AR_LABEL.creditNumber } : { en: 'Invoice Number', ar: AR_LABEL.invoiceNumber },
-    number: inv.number,
-    ...(original ? { reference: `${original.number}${inv.reason ? ` — ${inv.reason}` : ''}` } : {}),
-    dateText: formatDocDate(inv.issuedAt),
-    // The buyer it was issued to; what that left blank — the job's customer now (added after the invoice).
-    buyer: invoiceBuyer(inv.buyer, b.customer),
-    car: carShown(b.vehicle),
-    rows,
-    qty,
-    discount: netDiscount(inv.lines),
-    discountLabel,
-    vat: inv.vatFils,
-    vatRateBp: oneRate(inv.lines),
-    total: inv.totalFils,
-    ...(paidOnInvoice(inv, b.invoices, b.payments) ? { paidFils: paidOnInvoice(inv, b.invoices, b.payments) } : {}),
-    ...(paidAt ? { paidAt } : {}),
-    ...(methods ? { paymentMethod: methods } : {}),
-    ...(b.settings.bankDetails ? { bankDetails: b.settings.bankDetails } : {}),
-    codes: { invoiceNo: inv.number, qrText },
-  };
+  return invoicePageOf({ invoice: inv, original, invoices: b.invoices, payments: b.payments, customer: b.customer, vehicle: b.vehicle, settings: b.settings }, paidAt);
 }
 
 /** `paidAt` — paid in full then (v0.38): the PAID stamp beside the totals. */
@@ -750,7 +470,7 @@ export async function renderInvoice(invoiceId: string, paidAt?: string): Promise
   return render((fam) => (
     <Document title={v.number}>
       <InvoicePage fam={fam} v={v} />
-      {b && advice.length ? <AdvicePage fam={fam} settings={b.settings} vehicle={b.vehicle} number={b.order.number} rows={advice} /> : null}
+      {b && advice.length ? <AdvicePage fam={fam} settings={b.settings} car={adviceCar(b.vehicle)} number={b.order.number} rows={advice} /> : null}
     </Document>
   ));
 }

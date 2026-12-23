@@ -100,8 +100,8 @@ const RU: Dict = {
   },
   pay: { salary: 'Зарплата', advance: 'Аванс', bonus: 'Премия', deduction: 'Удержание' },
   payFor: '{kind} за {month}',
-  way: { cash: 'Наличные', card: 'Карта', transfer: 'Перевод', cheque: 'Чек', youIn: 'Заплатили вам', youOut: 'Заплатили вы', credit: 'В долг' },
-  by: { cash: 'наличными', card: 'картой', transfer: 'переводом', cheque: 'чеком', you: 'вами', youIn: 'вам', credit: 'в долг' },
+  way: { cash: 'Наличные', card: 'Карта', transfer: 'Перевод', cheque: 'Банковский чек', youIn: 'Заплатили вам', youOut: 'Заплатили вы', credit: 'В долг' },
+  by: { cash: 'наличными', card: 'картой', transfer: 'переводом', cheque: 'банковским чеком', you: 'вами', youIn: 'вам', credit: 'в долг' },
   count: { even: 'Сошлось', short: 'Не хватило {sum}', over: 'Лишних {sum}' },
   did: {
     in: 'Пришло {sum}',

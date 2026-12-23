@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { FeedHead, FeedOp } from '../types';
+import type { FeedHead, FeedInvoice, FeedOp } from '../types';
 import type { OwnerLang } from '../words';
 import { buryKey, holdKey, installed, keyIn, takeKey } from './link';
 import { answer, forgetFiles, NoAnswer, type Me } from './net';
@@ -16,6 +16,8 @@ export interface Live {
   state: 'opening' | 'ready' | 'no-link' | 'unknown' | 'off';
   head?: FeedHead;
   ops: Record<string, FeedOp[]>;
+  /** The invoices by month (v1.112). */
+  inv: Record<string, FeedInvoice[]>;
   /** The server answered, and answers now; not — since when (ms). */
   online: boolean;
   lostAt?: number;
@@ -37,7 +39,7 @@ const langKept = (): OwnerLang => {
   }
 };
 
-let state: Live = { state: 'opening', ops: {}, online: false, fresh: new Set(), lang: langKept() };
+let state: Live = { state: 'opening', ops: {}, inv: {}, online: false, fresh: new Set(), lang: langKept() };
 const listeners = new Set<() => void>();
 const set = (next: Partial<Live>) => {
   state = { ...state, ...next };
@@ -56,6 +58,7 @@ interface Kept {
   ver: string;
   head: FeedHead;
   ops: Record<string, FeedOp[]>;
+  inv?: Record<string, FeedInvoice[]>;
   at: number;
   me?: Me;
   push?: string;
@@ -89,7 +92,7 @@ let saving: ReturnType<typeof setTimeout> | undefined;
 function save(now = false) {
   clearTimeout(saving);
   const write = () => {
-    if (state.key && state.head) void kept('readwrite', (s) => s.put({ key: state.key, ver, head: state.head, ops: state.ops, at: state.asOf ?? Date.now(), me: state.me, push: state.push } as Kept, 'feed'));
+    if (state.key && state.head) void kept('readwrite', (s) => s.put({ key: state.key, ver, head: state.head, ops: state.ops, inv: state.inv, at: state.asOf ?? Date.now(), me: state.me, push: state.push } as Kept, 'feed'));
   };
   if (now) write();
   else saving = setTimeout(write, 400);
@@ -126,18 +129,19 @@ async function run() {
     try {
       const asked: string = state.key ?? '';
       const have = Object.fromEntries((state.head?.months ?? []).filter((m) => state.ops[m.m]).map((m) => [m.m, m.h]));
-      const r = await answer(asked, { do: 'feed', ver: ver || undefined, have, wait: first ? 0 : 1, on: 1, app: installed(), lang: state.lang }, { ms: first ? 15_000 : 40_000, signal });
+      const inv = Object.fromEntries((state.head?.inv ?? []).filter((m) => state.inv[m.m]).map((m) => [m.m, m.h]));
+      const r = await answer(asked, { do: 'feed', ver: ver || undefined, have, inv, wait: first ? 0 : 1, on: 1, app: installed(), lang: state.lang }, { ms: first ? 15_000 : 40_000, signal });
       if (signal.aborted || state.key !== asked) break;
       fails = 0;
       first = false;
-      if (r.head && r.ops) take(r.head, r.ops, r.ver, r.me, r.push);
+      if (r.head && r.ops) take(r.head, r.ops, r.inv, r.ver, r.me, r.push);
       else set({ state: 'ready', online: true, lostAt: undefined, asOf: Date.now(), ...(r.me && (r.me.on !== state.me?.on || r.me.mode !== state.me?.mode) ? { me: r.me } : {}) });
       save();
     } catch (e) {
       if (signal.aborted) break;
       if (e instanceof NoAnswer && e.why !== 'net') {
         await forget();
-        set({ state: e.why, head: undefined, ops: {}, online: false, fresh: new Set() });
+        set({ state: e.why, head: undefined, ops: {}, inv: {}, online: false, fresh: new Set() });
         break;
       }
       fails++;
@@ -149,7 +153,7 @@ async function run() {
   if (running === ctl) running = undefined;
 }
 
-function take(head: FeedHead, came: Record<string, FeedOp[]>, v: string, me?: Me, push?: string) {
+function take(head: FeedHead, came: Record<string, FeedOp[]>, invoices: Record<string, FeedInvoice[]> | undefined, v: string, me?: Me, push?: string) {
   const ops: Record<string, FeedOp[]> = {};
   const fresh = new Set(state.fresh);
   const had = new Set(state.head ? Object.values(state.ops).flatMap((l) => l.map((o) => o.k)) : []);
@@ -157,8 +161,9 @@ function take(head: FeedHead, came: Record<string, FeedOp[]>, v: string, me?: Me
     ops[m.m] = came[m.m] ?? state.ops[m.m] ?? [];
     if (state.head && came[m.m]) for (const o of came[m.m]) if (!had.has(o.k)) fresh.add(o.k);
   }
+  const inv = Object.fromEntries((head.inv ?? []).map((m) => [m.m, invoices?.[m.m] ?? state.inv[m.m] ?? []]));
   ver = v;
-  set({ state: 'ready', head, ops, online: true, lostAt: undefined, asOf: Date.now(), fresh, ...(me ? { me } : {}), ...(push ? { push } : {}) });
+  set({ state: 'ready', head, ops, inv, online: true, lostAt: undefined, asOf: Date.now(), fresh, ...(me ? { me } : {}), ...(push ? { push } : {}) });
 }
 
 const stop = () => {
@@ -176,8 +181,9 @@ export async function start() {
   if (!key) return set({ state: 'no-link' });
   const k = (await kept('readonly', (s) => s.get('feed') as IDBRequest<Kept | undefined>)) as Kept | undefined;
   if (k && k.key === key) {
-    ver = k.ver;
-    set({ key, state: 'ready', head: k.head, ops: k.ops, asOf: k.at, me: k.me, push: k.push });
+    // (kept by the app of before v1.112: asked for whole, the invoices with it — the same `ver` would say «nothing new»)
+    ver = k.inv ? k.ver : '';
+    set({ key, state: 'ready', head: k.head, ops: k.ops, inv: k.inv ?? {}, asOf: k.at, me: k.me, push: k.push });
   } else {
     if (k) await forget();
     set({ key });
@@ -199,7 +205,7 @@ export async function pasteKey(key: string) {
   await forget();
   buryKey(state.key, key);
   holdKey(key);
-  set({ key, state: 'opening', head: undefined, ops: {}, me: undefined, fresh: new Set() });
+  set({ key, state: 'opening', head: undefined, ops: {}, inv: {}, me: undefined, fresh: new Set() });
   void run();
 }
 

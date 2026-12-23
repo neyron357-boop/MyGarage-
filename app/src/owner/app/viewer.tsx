@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Velocity } from '../../ui/fling';
+import { paperKey, paperOf, sharePaper, type Paper } from './papers';
 import { Photo, Sign, useMoney, type Route } from './parts';
 import { useNav } from './stack';
 
@@ -9,7 +10,8 @@ import { useNav } from './stack';
  */
 const MAX = 6;
 
-export function Viewer({ ids, at: first, title }: { ids: string[]; at: number; title: string }) {
+/** `ids` — photos; `pages` — pictures already here (an invoice's paper), and what sends it. */
+export function Viewer({ ids, at: first, titles, pages, share }: { ids: string[]; at: number; titles: string[]; pages?: string[]; share?: () => void }) {
   const { t } = useMoney();
   const nav = useNav<Route>();
   const track = useRef<HTMLDivElement>(null);
@@ -203,18 +205,74 @@ export function Viewer({ ids, at: first, title }: { ids: string[]; at: number; t
       <div className="track" ref={track}>
         {ids.map((id, i) => (
           <div className="slide" key={id}>
-            <div className="shot">{Math.abs(i - at) < 2 && <Photo id={id} size={sharp.has(i) ? 'blob' : 'card'} />}</div>
+            <div className="shot">{Math.abs(i - at) < 2 && (pages ? <img src={pages[i]} alt="" draggable={false} /> : <Photo id={id} size={sharp.has(i) ? 'blob' : 'card'} />)}</div>
           </div>
         ))}
       </div>
-      <header className="bar">
-        <button className="ic" aria-label={t.close} onClick={() => nav.back()}>
-          {Sign.close}
-        </button>
-        <div className="mid">
-          <h1>{ids.length > 1 ? `${at + 1} / ${ids.length}` : title}</h1>
-        </div>
-      </header>
+      <ViewerBar title={titles[at] ?? ''} n={ids.length > 1 ? `${at + 1} / ${ids.length}` : undefined} share={share} close={t.close} say={t.share} />
+    </div>
+  );
+}
+const ViewerBar = ({ title, n, share, close, say }: { title: string; n?: string; share?: () => void; close: string; say: string }) => {
+  const nav = useNav<Route>();
+  return (
+    <header className="bar">
+      <button className="ic" aria-label={close} onClick={() => nav.back()} data-close>
+        <span>{Sign.close}</span>
+      </button>
+      <h1>
+        <span>{title}</span>
+        {n && <small>{n}</small>}
+      </h1>
+      <span className="end">
+        {share && (
+          <button className="ic" aria-label={say} onClick={share} data-share-paper>
+            <span>{Sign.share}</span>
+          </button>
+        )}
+      </span>
+    </header>
+  );
+};
+
+/** An invoice's paper (v1.112): drawn on this phone, looked at as a photo is. */
+export function PaperView({ id }: { id: string }) {
+  const { bills, fileKey, t } = useMoney();
+  const i = bills?.find((x) => x.id === id);
+  const [got, setGot] = useState<{ paper: Paper; pages: string[] }>();
+  const [bad, setBad] = useState(false);
+  const [n, setN] = useState(0);
+  const of = paperKey(i);
+  useEffect(() => {
+    let alive = true;
+    setBad(false);
+    paperOf(fileKey, id, of)
+      .then(async (paper) => ({ paper, pages: await paper.pages() }))
+      .then(
+        (x) => alive && setGot(x),
+        () => alive && setBad(true),
+      );
+    return () => {
+      alive = false;
+    };
+  }, [fileKey, id, of, n]);
+  const title = i?.n ?? '';
+  if (got) return <Viewer ids={got.pages} pages={got.pages} at={0} titles={got.pages.map(() => title)} share={() => void sharePaper(got.paper.file)} />;
+  return (
+    <div className="viewer">
+      <div className="making">
+        {bad ? (
+          <>
+            <p>{t.paperFailed}</p>
+            <button className="main small" onClick={() => setN((x) => x + 1)}>
+              {t.again}
+            </button>
+          </>
+        ) : (
+          <span className="spin" role="status" aria-label={t.paperMaking} />
+        )}
+      </div>
+      <ViewerBar title={title} close={t.close} say={t.share} />
     </div>
   );
 }
